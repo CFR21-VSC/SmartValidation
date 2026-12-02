@@ -22,7 +22,6 @@ const tomos = (() => { // tomos: se aplanan en orden
 })();
 
 const ordenes = {
-  '2 wizard-state.js (generador IA)': lista('js/ai-generator/wizard-state.js', 'const CASCADE_ORDER'),
   '3 suite-ui.js (selector del editor)': lista('js/validation-suite/ui/suite-ui.js', "const ORDER = ['HLRA'", '];'),
   '4 logica-modular.js (panel lateral)': lista('js/logica-modular.js', "const ORDER = ['HLRA'", '];'),
   '5 logica-modular.js TOMOS_CONFIG (dossier)': tomos.flat(),

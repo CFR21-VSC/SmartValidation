@@ -272,15 +272,7 @@
     }
 
     function _collectDocs() {
-        // 1. Wizard state — documentos aprobados del generador IA
-        const projectId = VS.projects && VS.projects.getActiveId ? VS.projects.getActiveId() : null;
-        if (projectId && VS.AIGenerator && VS.AIGenerator.WizardState) {
-            const state = VS.AIGenerator.WizardState.load(projectId);
-            if (state && state.approvedDocs && Object.keys(state.approvedDocs).length) {
-                return { ...state.approvedDocs };
-            }
-        }
-        // 2. getPackageDocs() — función legacy de la Suite
+        // getPackageDocs() — función legacy de la Suite
         if (typeof getPackageDocs === 'function') {
             const pdocs = getPackageDocs();
             if (pdocs && pdocs.length) {
@@ -289,7 +281,7 @@
                 if (Object.keys(map).length) return map;
             }
         }
-        // 3. window.packageDocs — modo demo y proyectos cargados en la Suite
+        // window.packageDocs — modo demo y proyectos cargados en la Suite
         const pkg = (typeof window !== 'undefined' && window.packageDocs) || VS.packageDocs || [];
         if (Array.isArray(pkg) && pkg.length) {
             const map = {};
