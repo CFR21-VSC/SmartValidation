@@ -181,7 +181,19 @@ async function crearProyecto(base, datos) {
       await m.evaluate((h) => { location.hash = h; }, hash);
       await m.waitForFunction((t) => { const h = document.querySelector('h1'); return h && h.innerText === t; }, def.titulo, { timeout: 15000 });
       if (def.nativa) {
-        await m.waitForSelector('table.sv-tabla tbody tr, .sv-vacio, .sv-aviso--error', { timeout: 15000 });
+        await m.waitForSelector('table.sv-tabla tbody tr, .sv-vacio, .sv-aviso--error, section.sv-tarjeta', { timeout: 15000 });
+        if (def.acciones.length) {
+          // Pantalla nativa que conserva sus acciones clasicas en la vista "Editor clasico" (Documentos): ninguna queda inalcanzable.
+          ok(!(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (la lista no muestra la pagina clasica)');
+          await m.getByRole('button', { name: 'Editor clásico', exact: true }).click();
+          await m.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
+          await m.waitForSelector('.sv-zona-clasica .sv-barra-acciones button', { timeout: 10000 });
+          if (await m.locator('.sv-zona-clasica details.sv-mas summary').count()) await m.locator('.sv-zona-clasica details.sv-mas summary').click();
+          const rot = await m.locator('.sv-zona-clasica .sv-barra-acciones button').allTextContents();
+          const falt = def.acciones.filter(k => !rot.map(x => x.trim()).includes(etiqueta.get(k)));
+          ok(falt.length === 0 && await m.locator('iframe').isVisible(), '(c) ' + clave + ': el editor clasico ofrece las ' + def.acciones.length + ' acciones' + (falt.length ? ' - FALTAN: ' + falt.join(', ') : ''));
+          continue;
+        }
         ok(await m.locator('.sv-barra-acciones button').count() === 0 && !(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (sin pagina clasica ni botones clasicos)');
         continue;
       }

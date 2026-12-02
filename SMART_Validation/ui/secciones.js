@@ -21,8 +21,10 @@ export const SECCIONES = {
     acciones: [],
     aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones del proyecto están en ', enlace: 'Ejecución', destino: { vista: 'proyecto', seccion: 'ejecucion' } }
   },
+  // Pantalla propia (ui/screens/documentos.js): la lista es nueva; estas acciones siguen en su vista "Editor clasico".
   documentos: {
     titulo: 'Documentos',
+    nativa: true,
     acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':27', DOC + ':39']
   },
   ejecucion: {

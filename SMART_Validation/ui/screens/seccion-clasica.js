@@ -41,8 +41,9 @@ export async function renderSeccionClasica(ctx) {
   const barra = el('div', { class: 'sv-barra-acciones', 'aria-label': 'Acciones de la sección', hidden: true });
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, ctx.titulo);
   vaciar(ctx.vista);
+  // sinCabecera: la pantalla que lo incrusta ya tiene su propio titulo (h1).
   ctx.vista.append(
-    el('div', { class: 'sv-cabecera' },
+    ctx.sinCabecera ? null : el('div', { class: 'sv-cabecera' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, ctx.subtitulo ? el('span', { class: 'sv-sub' }, ctx.subtitulo) : null)),
     avisos,
     barra
