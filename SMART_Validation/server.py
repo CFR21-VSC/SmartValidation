@@ -348,6 +348,14 @@ def _is_valid_doc_type(v: str) -> bool:
     return bool(v and _DOC_TYPE_RE.match(v))
 
 
+_WRITE_ROLES = frozenset({"admin"})   # roles que escriben ejecuciones y evidencias; cualquier otro (o ninguno) no
+
+
+def _role_can_write(user) -> bool:
+    """Decision unica de rol para escribir ejecuciones/evidencias. Falla cerrado: rol ausente o desconocido = False."""
+    return isinstance(user, dict) and user.get("r") in _WRITE_ROLES
+
+
 def _normalize_doc_status(v) -> str:
     """Unica regla para el estado de un documento que llega del cliente: solo 'draft' o
     'needs_revision'; cualquier otro valor (incluidos 'approved'/'for_review' del sistema viejo
@@ -3263,7 +3271,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not _is_valid_doc_type(test_id):
             return self._send_json(400, {"ok": False, "error": "test_id inválido"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._assert_project_write(db, user, proj_id):
             return
         data = self._read_json_body()
         if data is None:
@@ -3300,8 +3308,11 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_delete_one(self, proj_id: str, compound_id: str, user):
         """DELETE /api/projects/{id}/evidence/{compound_id} — borra una imagen de R2 y DB."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._assert_project_write(db, user, proj_id):
             return
+        # El compound_id es clave global: no se borra (ni de R2 ni de la base) lo que es de otro proyecto.
+        if self._evidence_owned_by_other(db, compound_id, proj_id):
+            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         # Borrar de R2
         if _r2 and _r2.is_configured():
             _r2.delete_image(compound_id)
@@ -3368,7 +3379,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_delete_all(self, proj_id: str, user):
         """DELETE /api/projects/{id}/evidence — borra TODAS las imágenes del proyecto."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._assert_project_write(db, user, proj_id):   # borrado masivo: solo admin (= rol de escritura)
             return
         # Borrar de R2
         r2_count = 0
@@ -3403,6 +3414,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         """Persist one evidence image.
         Always stores the data-URI inline in SQLite (guaranteed retrieval).
         Also uploads to R2 when configured — R2 is a CDN backup, not the source of truth."""
+        # compound_id es clave global: nunca crear/reemplazar una imagen que pertenece a otro proyecto
+        # (los llamadores ya responden 403; esto cubre cualquier ruta nueva y se repite en el UPSERT por carreras).
+        cid = str(cid)[:300]
+        if self._evidence_owned_by_other(db, cid, proj_id):
+            return False
         # Reencode PNG sin pérdida (píxeles verificados idénticos) y huellas SHA-256 de lo recibido y lo guardado.
         data_uri, _info = image_opt.optimizar_data_uri(data_uri)
         use_r2 = _r2 is not None and _r2.is_configured()
@@ -3417,8 +3433,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(compound_id) DO UPDATE SET "
                 "data=excluded.data, size_bytes=excluded.size_bytes, updated_at=excluded.updated_at, "
-                "sha256=excluded.sha256, orig_sha256=excluded.orig_sha256",
-                (str(cid)[:300], proj_id, stored_data, stored_size, now, _info["sha256"], _info["orig_sha256"])
+                "sha256=excluded.sha256, orig_sha256=excluded.orig_sha256 "
+                "WHERE evidence_images.project_id = excluded.project_id",
+                (cid, proj_id, stored_data, stored_size, now, _info["sha256"], _info["orig_sha256"])
             )
             return True
         except Exception as exc:
@@ -3566,7 +3583,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_images_upload(self, proj_id, user):
         """POST /api/projects/{id}/evidence — subida masiva {images: {cid: dataUri}}."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._assert_project_write(db, user, proj_id):
             return
         body = self._read_json_body()
         if body is None:
@@ -3576,7 +3593,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {"ok": False, "error": "images debe ser un objeto"})
         now = time.time()
         saved = 0
-        for cid, data in list(images.items())[:500]:  # cap 500 imágenes por llamada
+        lote = list(images.items())[:500]  # cap 500 imágenes por llamada
+        # Todo o nada: si algún identificador es de otro proyecto se rechaza el pedido entero, sin guardar nada.
+        if any(self._evidence_owned_by_other(db, str(cid)[:300], proj_id) for cid, _ in lote):
+            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+        for cid, data in lote:
             if not isinstance(data, str) or not data.startswith("data:"):
                 continue
             if len(data) > self._MAX_EVIDENCE_BYTES:
@@ -3588,8 +3609,10 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_image_upload(self, proj_id, compound_id, user):
         """POST /api/projects/{id}/evidence/{compound_id} — subida individual."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._assert_project_write(db, user, proj_id):
             return
+        if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
+            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         body = self._read_json_body()
         if body is None:
             return
@@ -3625,8 +3648,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not proj_id:
             return self._send_json(400, {"ok": False, "error": "compound_id inválido"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._assert_project_write(db, user, proj_id):
             return
+        if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
+            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         body = self._read_json_body()
         if body is None:
             return
@@ -3845,6 +3870,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         compound_id. Mismo criterio que _api_evidence_batch_get: se omite (no se guarda)
         cualquier entrada cuyo proyecto no pertenezca al usuario, no se aborta el resto.
         """
+        if not _role_can_write(user):   # mismo permiso de escritura que el resto; el acceso por proyecto sigue por id
+            return self._send_json(403, {"ok": False, "error": "Tu rol es de solo lectura. No podés modificar evidencias."})
         data = self._read_json_body()
         images = data.get("images", {}) if isinstance(data, dict) else {}
         if not isinstance(images, dict) or len(images) > 100:
@@ -3949,6 +3976,24 @@ class SyncHandler(BaseHTTPRequestHandler):
             return True
         self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         return False
+
+    def _assert_project_write(self, db, user, proj_id) -> bool:
+        """Permiso de ESCRITURA sobre ejecuciones y evidencias de un proyecto (unico punto de decision: lo usan
+        todas las rutas que escriben o borran). Primero el acceso al proyecto (404/403 de siempre); despues el rol:
+        solo admin escribe. client (cualquier access_level: su unica escritura es firmar, que va por Firmas) y
+        auditor son solo lectura; un rol desconocido falla cerrado. Envia 403 si no."""
+        if not self._assert_project_access(db, user, proj_id):
+            return False
+        if _role_can_write(user):
+            return True
+        self._send_json(403, {"ok": False, "error": "Tu rol es de solo lectura. No podés modificar ejecuciones ni evidencias."})
+        return False
+
+    @staticmethod
+    def _evidence_owned_by_other(db, compound_id: str, proj_id: str) -> bool:
+        """True si ese compound_id (clave GLOBAL de evidence_images) ya pertenece a OTRO proyecto."""
+        row = db.execute("SELECT project_id FROM evidence_images WHERE compound_id=?", (compound_id,)).fetchone()
+        return bool(row) and row["project_id"] != proj_id
 
     def _has_project_access_silent(self, db, user, proj_id) -> bool:
         """VULN-16 (2026-09-29, security-checklist -- IDOR cross-tenant en evidencia):
