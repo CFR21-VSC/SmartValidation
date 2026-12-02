@@ -28,7 +28,6 @@ docs-privados/
 Proyecto_Prueba_2026_RECOVERED.json
 proj_*.project.json
 SMART_Validation/proj_*.project.json
-MapeoGxP.html
 
 # ── Revisión de seguridad local (scripts y hallazgos, no runtime) ────────────
 security-review/
