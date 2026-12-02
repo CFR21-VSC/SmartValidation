@@ -173,7 +173,7 @@ def test_local_con_origin_ajeno_no_entra(local_srv, origin):
     r = _pide(local_srv, "GET", "/api/projects", headers={"Origin": origin})
     assert r.status_code == 401
     r = _pide(local_srv, "PUT", "/api/projects/x1/documents/URS", headers={"Origin": origin}, json={"a": 1})
-    assert r.status_code == 401
+    assert r.status_code in (401, 403)      # 403: ahora lo corta antes la verificacion de Origin (CSRF); 401: sin identidad
 
 
 def test_local_nunca_emite_cors_comodin(local_srv):

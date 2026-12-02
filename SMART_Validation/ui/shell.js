@@ -24,6 +24,7 @@ const botonMenu = document.getElementById('sv-menu');
 
 let usuario = null;
 let ticket = 0;
+let controlRuta = null; // cancela los pedidos en segundo plano de la pantalla anterior
 let avisoPendiente = null;
 let primeraVez = true;
 let rutaActual = null;
@@ -107,6 +108,9 @@ function mostrarErrorConexion(ruta, reintentar) {
 
 async function enrutar() {
   const mio = ++ticket;
+  if (controlRuta) controlRuta.abort();
+  controlRuta = new AbortController();
+  const senal = controlRuta.signal;
   const vigente = () => mio === ticket;
   const ruta = parseRoute(location.hash);
   rutaActual = ruta;
@@ -154,7 +158,7 @@ async function enrutar() {
       irAProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: 'ejecucion' }); },
       nuevoProyecto: () => { location.hash = buildHash({ vista: 'gestionar' }); },
       gestionarProyectos: () => { location.hash = buildHash({ vista: 'gestionar' }); },
-      vigente
+      vigente, senal
     });
   } else if (ruta.vista === 'admin' && ruta.seccion === 'usuarios') {
     // Pantalla propia del marco (reemplaza la accion clasica 'Gestionar usuarios').

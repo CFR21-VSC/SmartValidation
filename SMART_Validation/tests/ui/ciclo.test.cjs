@@ -63,6 +63,44 @@ const assert = require('assert');
   caso('cada etapa trae su nombre', () => {
     assert.deepStrictEqual(avanceCiclo({}).etapas.map((e) => e.nombre), ETAPAS.map((e) => e.nombre));
   });
+  const F = (docs) => ({ disponible: true, documentos: Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, { estado: v }])) });
+  caso('con firma disponible: aprobado solo si Firmas dice "aprobado" (el estado local no cuenta)', () => {
+    const r = avanceCiclo({ HLRA: 'approved', VP: 'approved' }, F({ HLRA: 'aprobado', VP: 'en_revision' }));
+    assert.deepStrictEqual(estados(r)[0], 'en-curso');
+    assert.strictEqual(r.aprobados, 1); assert.strictEqual(r.presentes, 2);
+    assert.strictEqual(r.texto, '1 de 2 documentos aprobados');
+    assert.ok(!('sinDatoFirmas' in r));
+  });
+  caso('con firma disponible: etapa completa solo si todos sus documentos presentes estan aprobados', () => {
+    const r = avanceCiclo({ HLRA: 'draft', VP: 'draft', URS: 'draft' }, F({ HLRA: 'aprobado', VP: 'aprobado', URS: 'en_aprobacion' }));
+    assert.deepStrictEqual(estados(r), ['completa', 'en-curso', 'pendiente', 'pendiente', 'pendiente']);
+    assert.strictEqual(r.texto, '2 de 3 documentos aprobados');
+  });
+  caso('con firma disponible y ninguno aprobado: "0 de N documentos aprobados"', () => {
+    const r = avanceCiclo({ HLRA: 'draft', VP: 'draft' }, F({ HLRA: 'no_enviado', VP: 'en_revision' }));
+    assert.strictEqual(r.texto, '0 de 2 documentos aprobados'); assert.strictEqual(r.aprobados, 0);
+  });
+  caso('con firma disponible: un documento ausente en la respuesta (omitido) no se cuenta aprobado', () => {
+    const r = avanceCiclo({ HLRA: 'approved', VP: 'approved' }, F({ HLRA: 'aprobado' }));
+    assert.strictEqual(r.aprobados, 1); assert.deepStrictEqual(estados(r)[0], 'en-curso');
+  });
+  caso('con firma disponible: tipos en minuscula y estados raros', () => {
+    const r = avanceCiclo({ hlra: 'draft', VP: 'draft' }, F({ HLRA: 'aprobado', VP: 'Aprobado' }));
+    assert.strictEqual(r.aprobados, 1);
+  });
+  caso('con firma disponible y sin documentos: "Sin documentos"', () => {
+    assert.strictEqual(avanceCiclo({}, F({})).texto, 'Sin documentos');
+  });
+  caso('sin dato de Firmas: texto "N documentos generados", sinDatoFirmas, y nada aprobado aunque el estado local diga approved', () => {
+    const r = avanceCiclo({ HLRA: 'approved', VP: 'approved', URS: 'draft' }, { disponible: false, documentos: {} });
+    assert.strictEqual(r.texto, '3 documentos generados'); assert.strictEqual(r.sinDatoFirmas, true);
+    assert.strictEqual(r.aprobados, 0);
+    assert.deepStrictEqual(estados(r), ['en-curso', 'en-curso', 'pendiente', 'pendiente', 'pendiente']);
+    assert.strictEqual(avanceCiclo({ HLRA: 'draft' }, { disponible: false }).texto, '1 documento generado');
+  });
+  caso('firma invalida (no objeto, sin disponible true) se trata como sin dato', () => {
+    assert.strictEqual(avanceCiclo({ HLRA: 'approved' }, { disponible: 'true', documentos: { HLRA: { estado: 'aprobado' } } }).aprobados, 0);
+  });
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
   process.exit(fallos ? 1 : 0);
 })();

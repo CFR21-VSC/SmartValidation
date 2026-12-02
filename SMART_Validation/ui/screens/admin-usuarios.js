@@ -10,8 +10,6 @@ import {
 const SOLO_SUPER = 'Solo el superadministrador';
 const SOLO_SUPER_AVISO = 'Tu cuenta es administradora pero no superadministradora: podés ver los usuarios y gestionar los accesos a proyectos. '
   + 'Crear, editar, suspender, desbloquear, cambiar credenciales y eliminar usuarios es solo del superadministrador.';
-// UUID bien formado que no existe: sirve para saber, sin efectos, si la cuenta es superadministradora (ver sonda()).
-const UUID_SONDA = '00000000-0000-4000-8000-000000000000';
 
 let contador = 0;
 const nuevoId = (p) => p + '-' + (++contador);
@@ -157,14 +155,13 @@ export async function renderAdminUsuarios(ctx) {
   };
   const reservada = () => esSuper === false;
 
-  // El servidor no informa en /auth/session ni en /api/me si la cuenta es superadministradora.
-  // Sonda sin efectos: POST de desbloqueo sobre un usuario inexistente. Superadmin -> 404, otro admin -> 403.
-  async function sonda() {
-    try { await api('/admin/users/' + UUID_SONDA + '/unlock', { metodo: 'POST', cuerpo: {} }); return null; } catch (e) {
-      if (e && e.estado === 403) return false;
-      if (e && e.estado === 404) return true;
-      return null;
-    }
+  // El servidor informa isSuperadmin en /auth/session. Si no se pudo saber (error o dato ausente) queda null:
+  // no se deshabilita nada y el servidor sigue siendo quien decide.
+  async function soySuper() {
+    try {
+      const d = await api('/auth/session');
+      return typeof d.isSuperadmin === 'boolean' ? d.isSuperadmin : null;
+    } catch (_) { return null; }
   }
 
   // Boton de fila. reservadaSuper: accion solo del superadministrador; motivo: otra razon para deshabilitar.
@@ -249,7 +246,7 @@ export async function renderAdminUsuarios(ctx) {
         el('tbody', null, visibles.map(filaUsuario)))));
   }
 
-  async function cargar(conSonda) {
+  async function cargar(conSesion) {
     if (!usuarios.length) {
       vaciar(cuerpo);
       cuerpo.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Cargando usuarios…'));
@@ -257,7 +254,7 @@ export async function renderAdminUsuarios(ctx) {
     try {
       const [datos, sup] = await Promise.all([
         api('/admin/users'),
-        conSonda || esSuper === null ? sonda() : Promise.resolve(esSuper)
+        conSesion || esSuper === null ? soySuper() : Promise.resolve(esSuper)
       ]);
       if (!ctx.vigente()) return;
       esSuper = sup;

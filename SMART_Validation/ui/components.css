@@ -169,6 +169,7 @@ textarea.sv-campo { padding: var(--sv-e-2) var(--sv-e-3); min-height: 96px; }
 .sv-etapas__seg--completa { background: var(--sv-bien); }
 .sv-etapas__seg--en-curso { background: var(--sv-dorado); }
 .sv-etapas__texto { font-size: var(--sv-t-1); color: var(--sv-texto-suave); }
+.sv-etapas__sin-dato { font-size: var(--sv-t-1); }
 
 /* Pestañas */
 .sv-tabs {

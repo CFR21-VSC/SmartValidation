@@ -13,6 +13,7 @@ para que dispositivos en la misma red puedan acceder via http://IP-PC:11294
 """
 
 import base64
+import collections
 import gzip
 import hashlib
 import hmac
@@ -482,6 +483,7 @@ _RE_PROJ_FOLDER      = re.compile(r'^/api/projects/([^/]+)/folder$')
 _RE_PROJ_FOLDER_SCAN = re.compile(r'^/api/projects/([^/]+)/folder-scan$')
 _RE_PROJ_FOLDER_IMPORT = re.compile(r'^/api/projects/([^/]+)/folder-import$')
 _RE_PROJ_DOCS     = re.compile(r'^/api/projects/([^/]+)/documents$')
+_RE_PROJ_FIRMA_STATUS = re.compile(r'^/api/projects/([^/]+)/firma-status$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
 _RE_PROJ_DOC_SEND_FIRMAS     = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)/send-to-firmas$')
@@ -1079,6 +1081,57 @@ def _send_cors_headers(handler, *, methods: bool = True) -> None:
         handler.send_header("Vary", "Origin")
 
 
+# -- CSRF: verificacion de Origin / Referer en metodos que modifican ------------------------------------
+# Con cookie de sesion SameSite no alcanza (subdominios, navegadores viejos). Si el navegador manda Origin
+# (o Referer como respaldo) y no es el de este servidor -> 403 antes de ejecutar nada. Sin ninguna de las dos
+# cabeceras (curl, pruebas, clientes no navegador) se permite. El "origen propio" sale del Host del pedido
+# (el que Railway deja pasar tal cual) y de la configuracion (PUBLIC_URL / RAILWAY_PUBLIC_DOMAIN / ALLOWED_ORIGIN);
+# NUNCA de X-Forwarded-*, que lo controla quien hace el pedido.
+# CSRF_ORIGIN_CHECK = true (bloquea) | log (solo registra) | false (apagado).
+# Por defecto: true fuera de produccion, log en produccion (no se pudo probar contra el proxy real de Railway).
+_CSRF_MODE = os.environ.get("CSRF_ORIGIN_CHECK", "").strip().lower()
+if _CSRF_MODE not in ("true", "log", "false"):
+    _CSRF_MODE = "log" if _IS_PROD else "true"
+_CSRF_EXEMPT_PREFIXES = ("/api/bridge/",)            # servidor-a-servidor: X-Bridge-Key, nunca cookie
+_CSRF_EXEMPT_EXACT = ("/sync/photo",)                 # token propio (movil por QR)
+_CSRF_EXEMPT_STARTS = ("/sync/session/",)             # idem
+_CSRF_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def _csrf_netloc(value: str):
+    """'https://host:puerto/ruta' -> 'host:puerto' en minusculas; None si no es http(s) bien formado."""
+    try:
+        u = urlparse(value.strip())
+        if u.scheme.lower() not in ("http", "https") or not u.netloc or u.username or u.password:
+            return None
+        return u.netloc.lower()
+    except Exception:
+        return None
+
+
+def _csrf_allowed_netlocs() -> set:
+    out = set()
+    for v in (_PUBLIC_URL, _ALLOWED_ORIGIN if _ALLOWED_ORIGIN_EXPLICIT else ""):
+        n = _csrf_netloc(v) if v else None
+        if n:
+            out.add(n)
+    return out
+
+
+def _csrf_origin_ok(handler) -> bool:
+    """True si el pedido puede seguir. Origin manda; Referer solo si no hay Origin; ninguno -> permitido."""
+    origin = handler.headers.get("Origin")
+    if origin is None:
+        origin = handler.headers.get("Referer")
+        if origin is None:
+            return True
+    n = _csrf_netloc(origin)
+    if n is None:
+        return False                      # 'null', esquemas raros, basura
+    host = (handler.headers.get("Host") or "").strip().lower()
+    return n == host or n in _csrf_allowed_netlocs()
+
+
 def _check_auth(handler) -> dict:
     """Devuelve payload del usuario autenticado o {} si no autenticado.
     ALLOW_NO_AUTH=true otorga la identidad de desarrollo SOLO a conexiones de loopback (y sin
@@ -1238,7 +1291,8 @@ def _verify_bridge_key(handler) -> bool:
     return hmac.compare_digest(provided, _BRIDGE_API_KEY)
 
 
-def _bridge_request(method: str, path: str, payload: dict | None = None) -> dict:
+def _bridge_request(method: str, path: str, payload: dict | None = None, *, timeout: float = 15,
+                    max_bytes: int | None = None) -> dict:
     """Llamada síncrona al bridge de la Suite de Revisión y Firmas (a diferencia de
     _send_email, acá NO corre en un thread daemon -- quien llama necesita saber si
     funcionó antes de decirle algo al usuario en la respuesta HTTP). Devuelve siempre un
@@ -1256,8 +1310,11 @@ def _bridge_request(method: str, path: str, payload: dict | None = None) -> dict
         method=method,
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            body = json.loads(resp.read() or b"{}")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read() if max_bytes is None else resp.read(max_bytes + 1)
+            if max_bytes is not None and len(raw) > max_bytes:
+                return {"ok": False, "error": "Respuesta demasiado grande", "status": resp.status}
+            body = json.loads(raw or b"{}")
             body["ok"] = True
             body["status"] = resp.status
             return body
@@ -1332,6 +1389,120 @@ def _bridge_pull_comments(proj_id: str, doc_type: str) -> dict:
     no se persisten acá, Firmas sigue siendo la única fuente de verdad de comentarios."""
     path = f"/bridge/projects/{quote(proj_id, safe='')}/documents/{quote(doc_type, safe='')}/comments"
     return _bridge_request("GET", path)
+
+
+# ── Estado de aprobacion consultado a Firmas (solo lectura, caché corto, falla cerrado) ──────────────
+# Firmas es la unica fuente de verdad: aca nunca se persiste. Cualquier duda -> "sin dato" (no aprobado).
+_FIRMA_TIMEOUT_S = 3
+_FIRMA_TTL_OK_S = float(os.environ.get("FIRMA_STATUS_TTL_S", "30") or 30)
+_FIRMA_TTL_FALLO_S = float(os.environ.get("FIRMA_STATUS_TTL_FALLO_S", "5") or 5)
+_FIRMA_CACHE_MAX = 500
+_FIRMA_MAX_BYTES = 2 * 1024 * 1024
+_FIRMA_CACHE: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()   # proj_id -> (vence, remoto|None)
+_FIRMA_CACHE_LOCK = threading.Lock()
+_FIRMA_ROUNDS = (None, "open", "sealed", "cancelled")
+
+
+def _firma_entrada_valida(d) -> tuple:
+    """Valida UN documento de la respuesta de Firmas campo por campo. Devuelve (doc_type, entrada|None):
+    entrada None = documento invalido (se omite, nunca se corrige); doc_type None = ni siquiera se sabe cual es."""
+    if not isinstance(d, dict):
+        return None, None
+    t = d.get("doc_type")
+    if not isinstance(t, str) or not _is_valid_doc_type(t):
+        return None, None
+    t = t.upper()
+    def _int(v):
+        return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10000
+    status, locked, rc = d.get("status"), d.get("locked"), d.get("review_closed")
+    rnd, sealed_at, jh = d.get("approval_round"), d.get("sealed_at"), d.get("json_hash")
+    tot, sig = d.get("signers_total"), d.get("signers_signed")
+    if status not in ("in_review", "locked") or not isinstance(locked, bool) or not isinstance(rc, bool):
+        return t, None
+    if rnd not in _FIRMA_ROUNDS or (rnd is not None and not isinstance(rnd, str)):
+        return t, None
+    if sealed_at is not None and (not isinstance(sealed_at, str) or len(sealed_at) > 64):
+        return t, None
+    if jh is not None and (not isinstance(jh, str) or len(jh) > 128):
+        return t, None
+    if not _int(tot) or not _int(sig) or sig > tot:
+        return t, None
+    if locked and rnd == "sealed":
+        estado = "aprobado"
+    elif rnd == "open":
+        estado = "en_aprobacion"
+    else:
+        estado = "en_revision"
+    # sealed_at solo acompana a un sellado afirmado por Firmas; json_hash queda guardado para comparar mas adelante.
+    return t, {"estado": estado, "sealed_at": sealed_at if estado == "aprobado" else None,
+               "signers_total": tot, "signers_signed": sig, "json_hash": jh if estado == "aprobado" else None}
+
+
+def _firma_parsear(body) -> dict | None:
+    """Respuesta de Firmas -> {DOC_TYPE: entrada|None} o None si la respuesta entera no es confiable.
+    Un doc_type repetido es ambiguo: queda en None (omitido)."""
+    if not isinstance(body, dict) or body.get("ok") is not True or not isinstance(body.get("documents"), list):
+        return None
+    out: dict = {}
+    for d in body["documents"][:2000]:
+        t, e = _firma_entrada_valida(d)
+        if t is None:
+            continue
+        out[t] = None if (t in out or e is None) else e
+    return out
+
+
+def _firma_remoto(proj_id: str) -> dict | None:
+    """Estado remoto de los documentos de un proyecto (con caché), o None si no hay dato confiable.
+    El proj_id se valida antes de ir a la ruta; la URL de Firmas sale solo de configuracion."""
+    if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+        return None
+    now = time.monotonic()
+    with _FIRMA_CACHE_LOCK:
+        hit = _FIRMA_CACHE.get(proj_id)
+        if hit is not None:
+            if now < hit[0]:
+                return hit[1]
+            _FIRMA_CACHE.pop(proj_id, None)         # nunca se sirve un valor vencido
+    remoto = None
+    try:
+        r = _bridge_request("GET", f"/bridge/projects/{quote(proj_id, safe='')}/documents-status",
+                            timeout=_FIRMA_TIMEOUT_S, max_bytes=_FIRMA_MAX_BYTES)
+        if r.get("ok"):
+            remoto = _firma_parsear(r)
+    except Exception as e:
+        print(f"[firma-status] error inesperado: {type(e).__name__}")
+    ttl = _FIRMA_TTL_OK_S if remoto is not None else _FIRMA_TTL_FALLO_S
+    with _FIRMA_CACHE_LOCK:
+        _FIRMA_CACHE.pop(proj_id, None)
+        t = time.monotonic()
+        for k in [k for k, v in _FIRMA_CACHE.items() if t >= v[0]]:
+            _FIRMA_CACHE.pop(k, None)
+        while len(_FIRMA_CACHE) >= _FIRMA_CACHE_MAX:
+            _FIRMA_CACHE.popitem(last=False)         # descarta el mas viejo
+        _FIRMA_CACHE[proj_id] = (t + ttl, remoto)
+    return remoto
+
+
+def _firma_estados(proj_id: str, doc_types) -> dict:
+    """{'disponible': bool, 'documentos': {DOC_TYPE: {estado, sealed_at, signers_total, signers_signed}}}
+    para los documentos que existen en Validation. Nunca lanza."""
+    try:
+        remoto = _firma_remoto(proj_id)
+    except Exception:
+        remoto = None
+    if remoto is None:
+        return {"disponible": False, "documentos": {}}
+    docs = {}
+    for t in doc_types:
+        k = str(t).upper()
+        if k not in remoto:
+            docs[t] = {"estado": "no_enviado", "sealed_at": None, "signers_total": 0, "signers_signed": 0}
+        elif remoto[k] is not None:                  # invalido -> omitido
+            e = remoto[k]
+            docs[t] = {"estado": e["estado"], "sealed_at": e["sealed_at"],
+                       "signers_total": e["signers_total"], "signers_signed": e["signers_signed"]}
+    return {"disponible": True, "documentos": docs}
 
 
 def _call_analytics_analyze(proj_id: str, documents_upper: dict) -> dict | None:
@@ -1804,6 +1975,23 @@ class SyncHandler(BaseHTTPRequestHandler):
             if xff:
                 return xff.split(",")[-1].strip()
         return self.client_address[0]
+
+    def _csrf_blocked(self, path: str) -> bool:
+        """True si ya respondio 403 (origen ajeno). Ver _csrf_origin_ok para las reglas y excepciones."""
+        if _CSRF_MODE == "false" or self.command not in _CSRF_METHODS:
+            return False
+        if (path in _CSRF_EXEMPT_EXACT or path.startswith(_CSRF_EXEMPT_PREFIXES)
+                or path.startswith(_CSRF_EXEMPT_STARTS)):
+            return False
+        if _csrf_origin_ok(self):
+            return False
+        shown = (self.headers.get("Origin") or self.headers.get("Referer") or "")[:120]
+        print(f"[csrf] origen no permitido en {self.command} {path[:80]}: {shown!r}"
+              + (" (solo registro)" if _CSRF_MODE == "log" else ""), file=sys.stderr)
+        if _CSRF_MODE == "log":
+            return False
+        self._send_json(403, {"ok": False, "error": "Origen no permitido"})
+        return True
 
     def _anti_scanner(self) -> bool:
         """Protección anti-scanner automático. Solo actúa en producción.
@@ -3794,7 +3982,24 @@ class SyncHandler(BaseHTTPRequestHandler):
             "FROM documents WHERE project_id=? ORDER BY updated_at DESC",
             (proj_id,)
         ).fetchall()
-        return self._send_json(200, {"ok": True, "documents": [dict(r) for r in rows]})
+        docs = [dict(r) for r in rows]
+        # Estado de firma de cada documento (misma funcion y cache que /firma-status). Sin dato -> firma None.
+        est = _firma_estados(proj_id, [d["doc_type"] for d in docs])
+        for d in docs:
+            d["firma"] = est["documentos"].get(d["doc_type"]) if est["disponible"] else None
+        return self._send_json(200, {"ok": True, "documents": docs, "firma_disponible": est["disponible"]})
+
+    def _api_firma_status(self, proj_id, user):
+        """GET /api/projects/{id}/firma-status -- estado de aprobacion de cada documento segun Firmas.
+        Mismo control de acceso por proyecto que /documents. Firmas caido/invalido -> disponible:false (nunca 500)."""
+        db = _get_db()
+        if not self._assert_project_access(db, user, proj_id):
+            return
+        if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
+            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+        rows = db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
+        est = _firma_estados(proj_id, [r["doc_type"] for r in rows])
+        return self._send_json(200, {"ok": True, **est})
 
     def _api_coherence_pack(self, proj_id, user):
         """
@@ -4044,6 +4249,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             "username": user.get("u"),
             "display_name": user.get("d"),
             "role": user.get("r", "admin"),
+            "isSuperadmin": _is_superadmin(user),
         }
         if user.get("r") == "client":
             db = _get_db()
@@ -4609,7 +4815,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             # Portales viejos eliminados (2026-09-02: el estático /firmas/ y, antes, /client/)
             # — redirigen a la Suite de Revisión y Firmas real (servicio separado).
             self.send_response(302)
-            self.send_header("Location", _FIRMAS_BASE_URL or "/")
+            self.send_header("Location", _FIRMAS_BASE_URL or "/sin-acceso.html")
             self.end_headers()
             return
 
@@ -4771,6 +4977,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "username": user["u"],
                 "displayName": user["d"],
                 "role": user.get("r", "admin"),
+                "isSuperadmin": _is_superadmin(user),
             }
             if user.get("r") == "client":
                 db = _get_db()
@@ -4840,9 +5047,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         # Clientes: la Suite Documental no tiene nada para ellos -- van directo a Firmas.
         if user and user.get("r") == "client":
             is_html = path in ("/", "") or path.endswith(".html")
+            # Sin FIRMAS_BASE_URL no hay a donde mandarlo: pagina estatica minima (evita el bucle "/" -> "/").
+            if is_html and path == "/sin-acceso.html" and not _FIRMAS_BASE_URL:
+                return self._serve_static()
             if is_html:
                 self.send_response(302)
-                self.send_header("Location", _FIRMAS_BASE_URL or "/")
+                self.send_header("Location", _FIRMAS_BASE_URL or "/sin-acceso.html")
                 self.end_headers()
                 return
 
@@ -4874,6 +5084,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_DOCS.match(path)
         if m:
             return self._api_docs_list(m.group(1), user)
+        m = _RE_PROJ_FIRMA_STATUS.match(path)
+        if m:
+            return self._api_firma_status(m.group(1), user)
         m = _RE_COHERENCE_PACK.match(path)
         if m:
             return self._api_coherence_pack(m.group(1), user)
@@ -4996,6 +5209,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if self._anti_scanner():
             return
         path = urlparse(self.path).path
+        if self._csrf_blocked(path):
+            return
 
         # ── Rutas públicas de auth ────────────────────────────────────────────
         if path == "/auth/login":
@@ -5365,6 +5580,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if self._anti_scanner():
             return
         path = urlparse(self.path).path
+        if self._csrf_blocked(path):
+            return
 
         # Mobile sync — no cookie required; bloqueado en producción igual que GET/POST
         if path.startswith("/sync/session/"):
@@ -5423,6 +5640,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if self._anti_scanner():
             return
         path = urlparse(self.path).path
+        if self._csrf_blocked(path):
+            return
         user = _check_auth(self)
         if self._require_auth(user): return
 
@@ -5444,6 +5663,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if self._anti_scanner():
             return
         path = urlparse(self.path).path
+        if self._csrf_blocked(path):
+            return
         user = _check_auth(self)
         if self._require_auth(user): return
         if path.startswith("/admin/"):

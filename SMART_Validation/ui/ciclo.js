@@ -9,24 +9,41 @@ export const ETAPAS = [
 
 const APROBADO = 'approved';
 
-export function avanceCiclo(docStatus) {
+// firma (opcional): respuesta de GET /api/projects/{id}/firma-status = { disponible, documentos: {TIPO: {estado}} }.
+//  - firma con disponible:true: un documento cuenta como aprobado SOLO si Firmas lo afirma (estado 'aprobado').
+//  - firma con disponible:false: Firmas no respondio; no se afirma ninguna aprobacion y se agrega sinDatoFirmas.
+//  - sin firma: comportamiento anterior (estado local del documento).
+export function avanceCiclo(docStatus, firma) {
   const estados = {};
   if (docStatus && typeof docStatus === 'object') {
     for (const [tipo, estado] of Object.entries(docStatus)) estados[String(tipo).toUpperCase()] = estado;
   }
+  const hayFirma = !!firma && typeof firma === 'object';
+  const conDato = hayFirma && firma.disponible === true;
+  const sinDatoFirmas = hayFirma && !conDato;
+  const deFirma = {};
+  if (conDato && firma.documentos && typeof firma.documentos === 'object') {
+    for (const [tipo, d] of Object.entries(firma.documentos)) deFirma[String(tipo).toUpperCase()] = d;
+  }
+  const aprobado = (t) => {
+    if (conDato) return !!deFirma[t] && deFirma[t].estado === 'aprobado';
+    if (sinDatoFirmas) return false;
+    return estados[t] === APROBADO;
+  };
   const tipos = Object.keys(estados);
   const presentes = tipos.length;
-  const aprobados = tipos.filter((t) => estados[t] === APROBADO).length;
+  const aprobados = tipos.filter(aprobado).length;
   const etapas = ETAPAS.map((etapa) => {
     const mios = etapa.docs.filter((d) => d in estados);
     let estado = 'pendiente';
-    if (mios.length) estado = mios.every((d) => estados[d] === APROBADO) ? 'completa' : 'en-curso';
+    if (mios.length) estado = mios.every(aprobado) ? 'completa' : 'en-curso';
     return { nombre: etapa.nombre, estado };
   });
-  // Hoy el servidor casi nunca registra "aprobado" (las aprobaciones viven en Firmas): sin aprobados se informa
-  // solo lo que se puede afirmar, cuantos documentos hay.
+  // Sin datos de Firmas se informa solo lo que se puede afirmar: cuantos documentos hay.
   let texto = 'Sin documentos';
-  if (presentes && aprobados) texto = aprobados + ' de ' + presentes + ' documentos aprobados';
+  if (presentes && (conDato || (!sinDatoFirmas && aprobados))) texto = aprobados + ' de ' + presentes + ' documentos aprobados';
   else if (presentes) texto = presentes === 1 ? '1 documento generado' : presentes + ' documentos generados';
-  return { etapas, aprobados, presentes, texto };
+  const r = { etapas, aprobados, presentes, texto };
+  if (sinDatoFirmas) r.sinDatoFirmas = true;
+  return r;
 }

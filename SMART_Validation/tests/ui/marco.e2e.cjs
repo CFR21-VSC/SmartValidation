@@ -1,5 +1,6 @@
 // Prueba e2e del marco nuevo (app.html) con base aislada en un puerto libre; el servidor se detiene siempre al terminar.
 const { spawn, execFileSync } = require('child_process');
+const http = require('http');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const { chromium } = require('C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/node_modules/@playwright/test');
 
@@ -29,8 +30,21 @@ async function crearProyecto(base, datos) {
   const base0 = process.env.SV_TMP_BASE || os.tmpdir();
   fs.mkdirSync(base0, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(base0, 'sv_marco_'));
+  // Firmas simulado (servidor HTTP minimo): el estado de aprobacion se pregunta a Firmas, nunca se lee de la base local.
+  const CLAVE = 'clave-puente-' + Math.random().toString(16).slice(2);
+  const firmas = { modo: 'ok', docs: {} };    // docs: id de proyecto -> documentos que "devuelve" Firmas
+  const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_closed: true, approval_round: 'sealed', sealed_at: '2026-12-02T15:04:05+00:00', json_hash: 'a'.repeat(64), signers_total: 2, signers_signed: 2 });
+  const enRevision = (t) => ({ doc_type: t, status: 'in_review', locked: false, review_closed: false, approval_round: null, sealed_at: null, json_hash: null, signers_total: 0, signers_signed: 0 });
+  const firmasSrv = http.createServer((req, res) => {
+    const m = /^\/bridge\/projects\/([^/]+)\/documents-status$/.exec(req.url);
+    if (req.headers['x-bridge-key'] !== CLAVE || !m) { res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"detail":"no"}'); }
+    if (firmas.modo === 'caido') { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end('{"detail":"caido"}'); }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, documents: firmas.docs[decodeURIComponent(m[1])] || [] }));
+  });
+  await new Promise((r) => firmasSrv.listen(0, '127.0.0.1', r));
   const env = { ...process.env, ALLOW_NO_AUTH: 'true', DB_PATH: path.join(tmp, 't.db'), DATA_DIR: tmp,
-    DATABASE_URL: '', FIRMAS_BASE_URL: '', BRIDGE_API_KEY: '', PORT: String(port) };
+    DATABASE_URL: '', FIRMAS_BASE_URL: 'http://127.0.0.1:' + firmasSrv.address().port, BRIDGE_API_KEY: CLAVE, FIRMA_STATUS_TTL_S: '1', FIRMA_STATUS_TTL_FALLO_S: '1', PORT: String(port) };
   delete env.AUTH_SECRET_KEY;
   const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
   const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
@@ -42,14 +56,15 @@ async function crearProyecto(base, datos) {
     ok(arriba, 'servidor aislado arriba en ' + port);
     const idSeguro = await crearProyecto(base, { name: 'Control de calidad Emara', system_name: 'EMQC-001', cliente: 'Emara', gamp_category: '4' });
     const idXss = await crearProyecto(base, { name: '<img src=x onerror="window.__xss=1">', system_name: 'XSS-001', cliente: '<b>Cliente</b>', gamp_category: '3' });
-    // Documentos del ciclo para la columna Avance: se crean por la API (quedan en borrador) y los aprobados se marcan
-    // directo en la base AISLADA de esta prueba (aprobar real pasa por Firmas, que aca no existe).
+    // Documentos del ciclo para la columna Avance: se crean por la API. Lo aprobado lo dice Firmas (HLRA y VP sellados);
+    // en la base local URS figura "approved" a proposito: sin Firmas que lo afirme NO debe contar como aprobado.
     for (const t of ['HLRA', 'VP', 'URS', 'EVRA']) {
       const r = await fetch(base + '/api/projects/' + idSeguro + '/documents/' + t, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'draft', content: { type: t } }) });
       if (!r.ok) throw new Error('PUT ' + t + ' ' + r.status);
     }
-    execFileSync(PY, ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE documents SET status=\'approved\' WHERE project_id=? AND doc_type IN (\'HLRA\',\'VP\')", (sys.argv[2],)); c.commit(); c.close()', path.join(tmp, 't.db'), idSeguro]);
+    execFileSync(PY, ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE documents SET status=\'approved\' WHERE project_id=? AND doc_type IN (\'URS\')", (sys.argv[2],)); c.commit(); c.close()', path.join(tmp, 't.db'), idSeguro]);
+    firmas.docs[idSeguro] = [sellado('HLRA'), sellado('VP'), enRevision('URS')];
     browser = await chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const p = await ctx.newPage();
@@ -71,7 +86,8 @@ async function crearProyecto(base, datos) {
     ok(await p.evaluate(() => window.__xss === undefined), '(b) window.__xss indefinido (HTML del nombre no se ejecuta)');
     ok((await p.locator('table.sv-tabla').innerText()).includes('<img src=x'), '(b) el nombre con HTML se ve como texto');
     ok(await p.locator('table.sv-tabla img').count() === 0, '(b) ningun <img> dentro de la tabla');
-    // Avance del ciclo y acceso
+    // Avance del ciclo y acceso. La tabla se pinta primero y el estado de Firmas llega despues, fila por fila.
+    await p.waitForFunction(() => /2 de 4 documentos aprobados/.test(document.querySelector('table.sv-tabla').innerText), null, { timeout: 10000 });
     const cabeceras = (await p.locator('table.sv-tabla thead th').allInnerTexts()).map(s => s.trim());
     ok(cabeceras.join('|').toLowerCase() === 'proyecto|cliente|gamp|avance|estado|acceso|última actividad', '(avance) columnas: ' + cabeceras.join('|'));
     const filaAv = p.locator('table.sv-tabla tbody tr', { hasText: 'Control de calidad' });
@@ -83,6 +99,29 @@ async function crearProyecto(base, datos) {
     ok((await filaSin.locator('.sv-etapas__texto').innerText()).trim() === 'Sin documentos', '(avance) proyecto sin documentos: "Sin documentos"');
     ok(/Cierre pendiente\. Sin documentos\.$/.test(await filaSin.locator('[role="img"]').getAttribute('aria-label')), '(avance) aria-label de un proyecto sin documentos');
     ok((await filaAv.locator('td').nth(5).innerText()).trim() === 'Solo administradores', '(acceso) sin accesos explicitos: "Solo administradores"');
+    ok(await filaAv.locator('.sv-etapas__sin-dato').count() === 0, '(firmas) con Firmas disponible no aparece "Sin dato de Firmas"');
+    // URS figura "approved" en la base local pero Firmas lo tiene en revision: no cuenta (2 aprobados, no 3)
+    ok((await filaAv.locator('.sv-etapas__texto').innerText()).trim() === '2 de 4 documentos aprobados', '(firmas) el estado local "approved" de URS no cuenta como aprobado');
+    // Firmas caido: la tabla sigue usable, no se afirma ninguna aprobacion y se dice por que
+    firmas.modo = 'caido';
+    await esperar(1300);   // vence el cache (TTL 1 s en esta prueba)
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('table.sv-tabla tbody tr', { timeout: 10000 });
+    await p.waitForFunction(() => document.querySelectorAll('.sv-etapas__sin-dato').length >= 1, null, { timeout: 10000 });
+    const filaCaida = p.locator('table.sv-tabla tbody tr', { hasText: 'Control de calidad' });
+    ok((await filaCaida.locator('.sv-etapas__texto').innerText()).trim() === '4 documentos generados', '(firmas caido) texto "4 documentos generados", sin "aprobados"');
+    ok((await filaCaida.locator('.sv-etapas__sin-dato').innerText()).trim() === 'Sin dato de Firmas', '(firmas caido) "Sin dato de Firmas" bajo la barra');
+    ok(/Sin dato de Firmas\.$/.test(await filaCaida.locator('[role="img"]').getAttribute('aria-label')), '(firmas caido) aria-label de la barra lo dice');
+    ok(await filaCaida.locator('.sv-etapas__seg--completa').count() === 0, '(firmas caido) ninguna etapa figura completa');
+    await p.fill('input[type=search]', 'emqc');
+    ok(await p.locator('table.sv-tabla tbody tr').count() === 1, '(firmas caido) la tabla sigue usable: el filtro funciona');
+    await p.fill('input[type=search]', '');
+    ok(await p.locator('table.sv-tabla tbody tr', { hasText: 'Control de calidad' }).locator('.sv-etapas__sin-dato').count() === 1, '(firmas caido) tras filtrar sigue el aviso');
+    firmas.modo = 'ok';
+    await esperar(1300);
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => /2 de 4 documentos aprobados/.test(document.querySelector('table.sv-tabla') ? document.querySelector('table.sv-tabla').innerText : ''), null, { timeout: 10000 });
+    ok(true, '(firmas) al volver Firmas se recupera "2 de 4 documentos aprobados"');
     await p.fill('input[type=search]', 'emqc');
     ok(await p.locator('table.sv-tabla tbody tr').count() === 1, '(b) el filtro de texto reduce a 1 fila');
     await p.fill('input[type=search]', '');
@@ -425,6 +464,7 @@ async function crearProyecto(base, datos) {
     console.log('FALLA excepcion: ' + (e && e.stack || e)); fallos++;
   } finally {
     if (browser) await browser.close().catch(() => {});
+    try { firmasSrv.close(); } catch (_) {}
     try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { srv.kill(); } catch (__) {} }
     await esperar(500);
     let sigue = false; try { sigue = (await fetch(base + '/health')).ok; } catch (_) {}

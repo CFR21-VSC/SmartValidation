@@ -7,8 +7,13 @@ export class ErrorApi extends Error {
 }
 
 export async function api(ruta, opciones) {
-  const { metodo = 'GET', cuerpo, limiteMs = 20000 } = opciones || {};
+  const { metodo = 'GET', cuerpo, limiteMs = 20000, senal } = opciones || {};
   const control = new AbortController();
+  // senal externa (p. ej. al salir de la pantalla): cancela este pedido; el que llama lo reconoce por estado 0 + senal.aborted.
+  if (senal) {
+    if (senal.aborted) throw new ErrorApi(0, 'Pedido cancelado');
+    senal.addEventListener('abort', () => control.abort(), { once: true });
+  }
   const reloj = setTimeout(() => control.abort(), limiteMs);
   let resp;
   try {
@@ -19,7 +24,7 @@ export async function api(ruta, opciones) {
     }
     resp = await fetch(ruta, init);
   } catch (e) {
-    throw new ErrorApi(0, e && e.name === 'AbortError' ? 'El servidor tardó demasiado en responder' : 'No se pudo conectar con el servidor');
+    throw new ErrorApi(0, e && e.name === 'AbortError' ? (senal && senal.aborted ? 'Pedido cancelado' : 'El servidor tardó demasiado en responder') : 'No se pudo conectar con el servidor');
   } finally {
     clearTimeout(reloj);
   }

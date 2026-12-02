@@ -39,13 +39,28 @@ export function formatearFecha(valor) {
 
 const ESTADO_ETAPA = { 'completa': 'completa', 'en-curso': 'en curso', 'pendiente': 'pendiente' };
 
-export function celdaAvance(docStatus) {
-  const av = avanceCiclo(docStatus);
-  const descripcion = 'Avance del ciclo: ' + av.etapas.map((e) => e.nombre + ' ' + ESTADO_ETAPA[e.estado]).join(', ') + '. ' + av.texto + '.';
+// firma: respuesta de /firma-status ({disponible, documentos}) cuando ya llego; sin ella se muestra lo generado.
+export function celdaAvance(docStatus, firma) {
+  // Mientras Firmas no respondio (firma ausente) tampoco se afirma ninguna aprobacion: solo "N documentos generados".
+  const av = avanceCiclo(docStatus, firma || { disponible: false, documentos: {} });
+  const sinDato = !!firma && av.sinDatoFirmas === true;
+  const descripcion = 'Avance del ciclo: ' + av.etapas.map((e) => e.nombre + ' ' + ESTADO_ETAPA[e.estado]).join(', ') + '. ' + av.texto + '.'
+    + (sinDato ? ' Sin dato de Firmas.' : '');
   return el('div', { class: 'sv-etapas' },
     el('div', { class: 'sv-etapas__barra', role: 'img', 'aria-label': descripcion },
       av.etapas.map((e) => el('span', { class: 'sv-etapas__seg sv-etapas__seg--' + e.estado, title: e.nombre + ': ' + ESTADO_ETAPA[e.estado] }))),
-    el('span', { class: 'sv-etapas__texto' }, av.texto));
+    el('span', { class: 'sv-etapas__texto' }, av.texto),
+    sinDato ? el('div', { class: 'sv-suave sv-etapas__sin-dato' }, 'Sin dato de Firmas') : null);
+}
+
+const FIRMAS_EN_PARALELO = 4;
+
+// Solo se acepta lo que tiene la forma esperada; cualquier otra cosa es "sin dato" (nunca se arregla).
+export function normalizarFirma(datos) {
+  if (datos && datos.ok === true && datos.disponible === true && datos.documentos && typeof datos.documentos === 'object' && !Array.isArray(datos.documentos)) {
+    return { disponible: true, documentos: datos.documentos };
+  }
+  return { disponible: false, documentos: {} };
 }
 
 export function textoAcceso(n) {
@@ -77,6 +92,7 @@ export async function renderProyectos(ctx) {
   );
 
   let proyectos = [];
+  const firmas = {};   // id de proyecto -> firma-status ya recibido (la tabla se repinta al filtrar)
 
   function pintarTabla() {
     vaciar(cuerpo);
@@ -106,7 +122,7 @@ export async function renderProyectos(ctx) {
         (p.code || p.system_name) ? el('div', { class: 'sv-codigo sv-suave' }, p.code || p.system_name) : null),
       el('td', null, p.cliente || '—'),
       el('td', null, p.gamp_category || '—'),
-      el('td', null, celdaAvance(p.doc_status)),
+      el('td', { 'data-avance': p.id }, celdaAvance(p.doc_status, firmas[p.id])),
       el('td', null, pildoraEstado(p.status)),
       conAcceso ? el('td', { class: 'sv-suave' }, textoAcceso(p.access_count)) : null,
       el('td', { class: 'sv-suave' }, formatearFecha(p.updated_at))
@@ -119,6 +135,36 @@ export async function renderProyectos(ctx) {
         el('tbody', null, filas))));
   }
 
+  function actualizarAvance(id) {
+    for (const td of cuerpo.querySelectorAll('td[data-avance]')) {
+      if (td.getAttribute('data-avance') === id) { vaciar(td); td.appendChild(celdaAvance((proyectos.find((p) => p.id === id) || {}).doc_status, firmas[id])); }
+    }
+  }
+
+  // Estado de aprobacion de cada proyecto: despues de pintar, sin bloquear la tabla, 4 pedidos a la vez.
+  // Se cancela al salir de la pantalla (ctx.senal) y nunca se muestra "aprobado" sin que Firmas lo afirme.
+  async function cargarFirmas(lista) {
+    const cola = lista.map((p) => p.id);
+    const senal = ctx.senal;
+    const trabajador = async () => {
+      while (cola.length) {
+        if (!ctx.vigente() || (senal && senal.aborted)) return;
+        const id = cola.shift();
+        let f;
+        try {
+          f = normalizarFirma(await api('/api/projects/' + encodeURIComponent(id) + '/firma-status', { senal, limiteMs: 8000 }));
+        } catch (e) {
+          if (!ctx.vigente() || (senal && senal.aborted)) return;
+          f = { disponible: false, documentos: {} };
+        }
+        if (!ctx.vigente() || (senal && senal.aborted)) return;
+        firmas[id] = f;
+        actualizarAvance(id);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FIRMAS_EN_PARALELO, cola.length) }, trabajador));
+  }
+
   async function cargar() {
     vaciar(cuerpo);
     cuerpo.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Cargando proyectos…'));
@@ -127,6 +173,7 @@ export async function renderProyectos(ctx) {
       if (!ctx.vigente()) return;
       proyectos = Array.isArray(datos.projects) ? datos.projects : [];
       pintarTabla();
+      cargarFirmas(proyectos).catch(() => {});   // sin await: la tabla ya es usable
     } catch (e) {
       if (!ctx.vigente()) return;
       vaciar(cuerpo);

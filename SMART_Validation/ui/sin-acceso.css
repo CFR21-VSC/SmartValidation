@@ -1,0 +1,10 @@
+/* Pagina /sin-acceso.html: solo disposicion; los colores salen de tokens.css. */
+.sin-acceso {
+  max-width: 520px;
+  margin: 12vh auto 0;
+  padding: var(--sv-e-5);
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  border-radius: 8px;
+}
+.sin-acceso__acciones { margin-top: var(--sv-e-4); }

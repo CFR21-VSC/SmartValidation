@@ -295,6 +295,8 @@ async function login(base, usuario, clave) {
     ok(await dlg(p).locator('img').count() === 0 && (await dlg(p).locator('input').first().inputValue()) === dnXss, '(xss) el dialogo tampoco interpreta el HTML');
     await p.keyboard.press('Escape');
     ok(await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length })).then(x => x.l === 0 && x.s === 0), '(secretos) nada en localStorage ni sessionStorage');
+    ok(!p.peticiones.some((x) => /0{8}-0{4}-4000-8000-0{12}\/unlock$/.test(x)), '(superadmin) ya no hay sonda: ningun POST de desbloqueo sobre un usuario inexistente (' + p.peticiones.join(', ') + ')');
+    ok(await p.evaluate(async () => (await (await fetch('/auth/session', { credentials: 'same-origin' })).json()).isSuperadmin) === true, '(superadmin) /auth/session informa isSuperadmin: true');
     ok(p.errores.length === 0, '(superadmin) sin errores de JavaScript' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
 
     // ===== administrador que no es superadministrador =====
@@ -302,6 +304,8 @@ async function login(base, usuario, clave) {
     await a.goto(base + '/#admin/usuarios', { waitUntil: 'domcontentloaded' });
     await a.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
     ok(await a.locator('tbody tr').count() >= 6, '(admin) ve la tabla de usuarios');
+    ok(!a.peticiones.some((x) => /0{8}-0{4}-4000-8000-0{12}\/unlock$/.test(x)), '(admin) ya no hay sonda: ningun POST de desbloqueo sobre un usuario inexistente');
+    ok(await a.evaluate(async () => (await (await fetch('/auth/session', { credentials: 'same-origin' })).json()).isSuperadmin) === false, '(admin) /auth/session informa isSuperadmin: false');
     ok((await a.locator('.sv-aviso--atencion').innerText()).includes('no superadministradora'), '(admin) aviso que explica los permisos');
     const editar = fila(a, 'cli3').getByRole('button', { name: /^Editar/ });
     ok(await editar.getAttribute('aria-disabled') === 'true' && await editar.getAttribute('title') === 'Solo el superadministrador', '(admin) "Editar" deshabilitado con el texto "Solo el superadministrador"');
