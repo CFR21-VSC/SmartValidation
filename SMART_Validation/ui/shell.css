@@ -241,3 +241,38 @@ body { overflow: hidden; }
 }
 .sv-saltar:focus { transform: none; outline: 2px solid var(--sv-dorado); outline-offset: 2px; }
 .sv-contenido:focus { outline: none; }
+
+/* Usuarios y accesos */
+.sv-select--filtro { width: auto; min-width: 180px; }
+.sv-fuerte { font-weight: 600; overflow-wrap: anywhere; }
+.sv-chico { font-size: var(--sv-t-1); }
+.sv-pildoras { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-1) var(--sv-e-2); }
+.sv-tabla--usuarios { min-width: 900px; }
+.sv-tabla--usuarios th:first-child { width: 26%; }
+.sv-tabla--usuarios td:last-child { width: 44%; }
+.sv-acciones-fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-2); }
+
+/* Dialogos con formulario */
+.sv-dialogo { max-height: calc(100vh - 64px); overflow-y: auto; }
+.sv-dialogo--ancho { width: min(720px, calc(100vw - 32px)); }
+.sv-dialogo__texto { margin: 0; color: var(--sv-texto-suave); }
+.sv-form { display: flex; flex-direction: column; gap: var(--sv-e-3); }
+.sv-form [hidden] { display: none; }
+.sv-etiqueta { display: flex; flex-direction: column; gap: var(--sv-e-1); font-weight: 500; }
+.sv-ayuda { color: var(--sv-texto-suave); font-size: var(--sv-t-2); font-weight: 400; }
+.sv-subtitulo { margin: var(--sv-e-2) 0 0; font-size: var(--sv-t-3); font-weight: 600; }
+.sv-accesos { display: flex; flex-direction: column; gap: var(--sv-e-3); }
+.sv-lista-accesos { display: flex; flex-direction: column; gap: var(--sv-e-2); margin: 0; padding: 0; list-style: none; }
+.sv-acceso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sv-e-2) var(--sv-e-3);
+  padding: var(--sv-e-3);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+}
+.sv-acceso__nombre { display: flex; flex-direction: column; min-width: 0; }
+.sv-acceso .sv-acciones-fila { grid-column: 1 / -1; }
+.sv-otorgar { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: var(--sv-e-2); }
+.sv-btn[hidden], .sv-campo[hidden], .sv-select[hidden] { display: none; }

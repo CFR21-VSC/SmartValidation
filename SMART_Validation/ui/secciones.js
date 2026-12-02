@@ -49,7 +49,8 @@ export const SECCIONES = {
   },
   auditoria: { titulo: 'Audit trail', acciones: [ADM + ':1'] },
   planillas: { titulo: 'Planillas', acciones: rango(PLAN, 0, 5) },
-  'admin/usuarios': { titulo: 'Usuarios y accesos', acciones: [ADM + ':0'] },
+  // Pantalla propia (ui/screens/admin-usuarios.js): reemplaza la accion clasica dropSuiteAdmin:0 (ver REEMPLAZADAS en inventario.e2e.cjs).
+  'admin/usuarios': { titulo: 'Usuarios y accesos', acciones: [], nativa: true },
   'admin/auditoria': { titulo: 'Audit trail', acciones: [ADM + ':1'] },
   'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':2', ADM + ':3'] }
 };

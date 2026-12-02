@@ -1,0 +1,357 @@
+// Prueba e2e de la pantalla Usuarios y accesos (#admin/usuarios) con autenticacion REAL (sin ALLOW_NO_AUTH),
+// base aislada en un puerto libre; el servidor se detiene siempre al terminar.
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
+const { chromium } = require('C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/node_modules/@playwright/test');
+
+const SRV = path.resolve(__dirname, '..', '..');
+const PY = process.env.SV_PYTHON || 'C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/SMART_Validation/.venv/Scripts/python.exe';
+const SCRATCH = 'C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad';
+const SHOTS = process.env.SV_SHOTS_DIR || SCRATCH + '/shots-nuevo';
+const PASS = 'clave-de-prueba-1';
+const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+let fallos = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
+
+const SEMILLA = `
+import sqlite3, sys, json, os, hashlib, time, uuid
+db, spec = sys.argv[1], json.loads(sys.argv[2])
+def h(p):
+    salt = os.urandom(16)
+    return 'pbkdf2_sha256$1000$%s$%s' % (salt.hex(), hashlib.pbkdf2_hmac('sha256', p.encode(), salt, 1000).hex())
+c = sqlite3.connect(db, timeout=10)
+now = time.time()
+for pid, name in spec['projects']:
+    c.execute("INSERT INTO projects (id,name,system_name,cliente,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", (pid, name, 'SYS-' + pid[:4], 'Cliente', 'in_progress', now, now))
+ids = {}
+for u in spec['users']:
+    uid = str(uuid.uuid4()); ids[u['u']] = uid
+    locked = now + 900 if u.get('locked') else None
+    c.execute("INSERT INTO users (id,username,display_name,email,password_hash,role,is_active,is_superadmin,pin_set,failed_attempts,locked_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (uid, u['u'], u['d'], u.get('email'), h(u.get('p', '${PASS}')), u['role'], 0 if u.get('susp') else 1, 1 if u.get('sa') else 0, 1 if u.get('pin') else 0, 5 if locked else 0, locked, now, now))
+for uname, pid, lvl in spec['access']:
+    c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids[uname], pid, lvl, now))
+c.commit(); c.close()
+`;
+const P1 = '11111111-1111-4111-8111-111111111111', P2 = '22222222-2222-4222-8222-222222222222', P3 = '33333333-3333-4333-8333-333333333333';
+const SPEC = {
+  projects: [[P1, 'Control de calidad Emara'], [P2, 'Sistema de pesaje'], [P3, 'Planilla de estabilidad']],
+  users: [
+    { u: 'sup', d: 'Federico Bonanno', email: 'federico@example.com', role: 'admin', sa: true },
+    { u: 'adm', d: 'Lucía Fernández', role: 'admin' },
+    { u: 'aud', d: 'Marta Ruiz', role: 'auditor', susp: true },
+    { u: 'cli1', d: 'Pablo Giménez (Emara)', role: 'client', pin: true },
+    { u: 'cli2', d: 'Sofía Molina (Emara)', role: 'client', locked: true },
+    { u: 'cli3', d: 'Diego Torres (Laboratorio)', role: 'client' }
+  ],
+  access: [['cli1', P1, 'sign'], ['cli1', P2, 'read'], ['cli2', P1, 'read']]
+};
+
+async function login(base, usuario, clave) {
+  const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: usuario, password: clave || PASS }) });
+  if (!r.ok) throw new Error('login ' + usuario + ' ' + r.status + ' ' + await r.text());
+  const m = /smart_token=([^;]+)/.exec(r.headers.get('set-cookie') || '');
+  if (!m) throw new Error('sin cookie para ' + usuario);
+  return m[1];
+}
+
+(async () => {
+  const port = await libre();
+  if ([11294, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
+  const base0 = process.env.SV_TMP_BASE || SCRATCH + '/adm';
+  fs.mkdirSync(base0, { recursive: true });
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(base0, 'sv_adm_'));
+  const dbPath = path.join(tmp, 't.db');
+  const env = { ...process.env, DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', FIRMAS_BASE_URL: '', BRIDGE_API_KEY: '', RESEND_API_KEY: '',
+    AUTH_SECRET_KEY: 'test-secret-' + 'x'.repeat(40), PORT: String(port) };
+  delete env.ALLOW_NO_AUTH; delete env.ALLOW_NO_AUTH_LAN;
+  const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
+  const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
+  const base = `http://127.0.0.1:${port}`;
+  let browser;
+  try {
+    let arriba = false;
+    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    ok(arriba, 'servidor aislado con autenticacion real arriba en ' + port);
+    execFileSync(PY, ['-c', SEMILLA, dbPath, JSON.stringify(SPEC)]);
+
+    // ---- Archivos nuevos: nada de style=, handlers inline, alert/confirm/prompt, innerHTML ----
+    const nuevos = ['ui/screens/admin-usuarios.js', 'ui/usuarios-reglas.js'];
+    for (const f of nuevos) {
+      const t = fs.readFileSync(path.join(SRV, f), 'utf8');
+      const malo = [/style="/, /\son[a-z]+\s*=/i, /\balert\s*\(/, /\bconfirm\s*\(/, /\bprompt\s*\(/, /innerHTML/, /localStorage|sessionStorage/].filter(re => re.test(t));
+      ok(malo.length === 0, 'sin style=, handlers inline, alert/confirm/prompt, innerHTML ni almacenamiento local en ' + f + (malo.length ? ' ' + malo : ''));
+    }
+    const css = fs.readFileSync(path.join(SRV, 'ui/shell.css'), 'utf8');
+    ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/.test(css), 'shell.css sin colores literales');
+
+    // ---- Reglas del cliente = reglas del servidor ----
+    const reglas = await import('data:text/javascript;base64,' + fs.readFileSync(path.join(SRV, 'ui/usuarios-reglas.js')).toString('base64'));
+    ok(reglas.REGLAS.claveMin === 8 && reglas.REGLAS.claveMax === 256 && reglas.REGLAS.pinMin === 6 && reglas.REGLAS.pinMax === 8
+      && reglas.REGLAS.usuarioMax === 50 && reglas.REGLAS.nombreMax === 100 && reglas.REGLAS.emailMax === 254, 'reglas: clave 8-256, PIN 6-8, usuario 50, nombre 100, correo 254');
+    ok(reglas.validarClave('1234567') !== null && reglas.validarClave('12345678') === null && reglas.validarClave(' '.repeat(3) + 'abc') !== null, 'reglas: la clave se mide recortada, minimo 8');
+    ok(reglas.validarPin('12345') !== null && reglas.validarPin('123456') === null && reglas.validarPin('12345678') === null && reglas.validarPin('123456789') !== null && reglas.validarPin('12a456') !== null, 'reglas: PIN de 6 a 8 digitos');
+    ok(reglas.validarUsuario('') !== null && reglas.validarUsuario('x'.repeat(51)) !== null && reglas.validarUsuario('X'.repeat(50)) === null, 'reglas: usuario obligatorio, hasta 50');
+    ok(reglas.validarEmail('') === null && reglas.validarEmail('sin-arroba') !== null && reglas.validarEmail('a@b') === null, 'reglas: correo opcional, con @');
+
+    // ---- Sesiones reales (una por usuario: el servidor admite una sesion activa por cuenta) ----
+    const cookieSup = await login(base, 'sup');
+    const cookieAdm = await login(base, 'adm');
+    browser = await chromium.launch();
+    const abrir = async (cookie) => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await ctx.addCookies([{ name: 'smart_token', value: cookie, url: base }]);
+      const p = await ctx.newPage();
+      p.errores = [];
+      p.on('pageerror', e => p.errores.push(String(e)));
+      p.peticiones = [];
+      p.on('request', r => { if (r.method() !== 'GET') p.peticiones.push(r.method() + ' ' + new URL(r.url()).pathname); });
+      return p;
+    };
+    const fila = (p, usuario) => p.locator('tbody tr').filter({ has: p.locator('.sv-codigo', { hasText: new RegExp('^' + usuario + '( \\(vos\\))?$') }) });
+    const dlg = (p) => p.locator('dialog[open]');
+    const enDialogo = (p) => p.evaluate(() => !!document.activeElement.closest('dialog[open]'));
+    const aviso = async (p) => (await dlg(p).locator('.sv-aviso--error').innerText()).trim();
+
+    // ===== superadministrador =====
+    const p = await abrir(cookieSup);
+    await p.goto(base + '/#admin/usuarios', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
+    ok((await p.locator('h1').innerText()) === 'Usuarios y accesos', '(listar) h1 "Usuarios y accesos"');
+    ok(await p.locator('iframe').count() === 0, '(listar) sin iframe: pantalla propia del marco');
+    ok(await p.locator('#umModal').count() === 0, '(listar) no aparece el modal clasico');
+    ok(await p.locator('tbody tr').count() === 6, '(listar) 6 usuarios');
+    ok((await p.locator('thead th').allInnerTexts()).map(s => s.trim().toLowerCase()).join('|') === 'nombre|rol|estado|proyectos|acciones', '(listar) columnas Nombre, Rol, Estado, Proyectos, Acciones');
+    ok((await fila(p, 'sup').innerText()).includes('Superadministrador'), '(listar) el superadministrador actual esta marcado');
+    ok((await fila(p, 'adm').innerText()).includes('Administrador') && (await fila(p, 'adm').innerText()).includes('Todos'), '(listar) admin: rol y "Todos" los proyectos');
+    ok((await fila(p, 'aud').innerText()).includes('Suspendido') && (await fila(p, 'aud').innerText()).includes('Auditor'), '(listar) auditor suspendido');
+    ok(/Bloqueado hasta \d\d:\d\d/.test(await fila(p, 'cli2').innerText()), '(listar) cliente bloqueado muestra "Bloqueado hasta HH:MM"');
+    ok((await fila(p, 'cli1').innerText()).includes('2 proyectos') && (await fila(p, 'cli3').innerText()).includes('Ninguno'), '(listar) clientes: cantidad de proyectos');
+    ok(await fila(p, 'cli2').getByRole('button', { name: /^Desbloquear/ }).count() === 1 && await fila(p, 'cli1').getByRole('button', { name: /^Desbloquear/ }).count() === 0, '(listar) "Desbloquear" solo en el bloqueado');
+    ok(await p.locator('tbody [aria-disabled="true"]').count() === 2, '(listar) como superadmin solo estan deshabilitadas las acciones sobre uno mismo (suspender, eliminar)');
+    await p.screenshot({ path: SHOTS + '/admin-usuarios.png' });
+    // filtros
+    await p.locator('select[aria-label="Filtrar por rol"]').selectOption('client');
+    ok(await p.locator('tbody tr').count() === 3, '(filtro) rol Cliente: 3 usuarios');
+    await p.locator('select[aria-label="Filtrar por rol"]').selectOption('');
+    await p.getByLabel('Buscar usuarios').fill('lucía');
+    ok(await p.locator('tbody tr').count() === 1, '(filtro) busqueda por nombre');
+    await p.getByLabel('Buscar usuarios').fill('');
+
+    // accesos del cliente con proyectos (captura)
+    await fila(p, 'cli1').getByRole('button', { name: /^Accesos/ }).click();
+    await p.waitForSelector('dialog[open] .sv-lista-accesos', { timeout: 10000 });
+    ok(await enDialogo(p), '(foco) el foco queda dentro del dialogo');
+    ok(await dlg(p).locator('.sv-acceso').count() === 2, '(accesos) cli1 tiene 2 proyectos con acceso');
+    await p.screenshot({ path: SHOTS + '/admin-usuarios-accesos.png' });
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
+    ok(await p.evaluate(() => document.activeElement && document.activeElement.textContent === 'Accesos'), '(foco) Escape cierra y el foco vuelve al boton "Accesos"');
+
+    // ===== crear usuario =====
+    p.peticiones.length = 0;
+    await p.getByRole('button', { name: 'Nuevo usuario' }).click();
+    await dlg(p).waitFor();
+    ok(await p.evaluate(() => document.activeElement.closest('dialog') && document.activeElement.type === 'text'), '(foco) el foco va al primer campo del dialogo');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    ok((await aviso(p)).includes('obligatorio'), '(crear) usuario vacio rechazado en el cliente');
+    await dlg(p).getByLabel('Usuario', { exact: true }).fill('nuevo.aud');
+    await dlg(p).getByLabel('Rol').selectOption('auditor');
+    await dlg(p).getByLabel('Contraseña inicial').fill('corta');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    ok((await aviso(p)).includes('al menos 8'), '(crear) contrasena corta rechazada en el cliente: ' + await aviso(p));
+    ok(p.peticiones.filter(x => x === 'POST /admin/users').length === 0, '(crear) la contrasena corta no llego al servidor');
+    ok(await dlg(p).getByLabel('Contraseña inicial').getAttribute('type') === 'password' && await dlg(p).getByLabel('Contraseña inicial').getAttribute('autocomplete') === 'new-password', '(crear) campo de contrasena type=password autocomplete=new-password');
+    ok(/entre 8 y 256/i.test(await dlg(p).innerText()) , '(crear) la ayuda dice 8 y 256');
+    await dlg(p).getByLabel('Usuario', { exact: true }).fill('adm');
+    await dlg(p).getByLabel('Contraseña inicial').fill('una-clave-larga-1');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    await dlg(p).locator('.sv-aviso--error:not([hidden])').waitFor({ timeout: 10000 });
+    ok(/ya existe/.test(await aviso(p)) && await dlg(p).count() === 1, '(crear) usuario duplicado: error del servidor "' + await aviso(p) + '" y el dialogo sigue abierto');
+    await dlg(p).getByLabel('Usuario', { exact: true }).fill('nuevo.aud');
+    await dlg(p).getByLabel('Nombre', { exact: true }).fill('Nora Auditora');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await fila(p, 'nuevo.aud').waitFor();
+    ok((await fila(p, 'nuevo.aud').innerText()).includes('Nora Auditora'), '(crear) el usuario nuevo aparece en la tabla');
+    ok(await p.locator('.sv-avisos .sv-aviso--bien').innerText() === 'Usuario creado: nuevo.aud.', '(crear) aviso de exito');
+    ok(await p.evaluate(() => document.activeElement.textContent === 'Nuevo usuario'), '(foco) al cerrar vuelve a "Nuevo usuario"');
+    ok(await p.locator('input[type="password"]').count() === 0, '(secretos) no queda ningun campo de contrasena en el DOM');
+
+    // ===== editar nombre y rol =====
+    await fila(p, 'nuevo.aud').getByRole('button', { name: /^Editar/ }).click();
+    await dlg(p).getByRole('button', { name: 'Guardar cambios' }).click();
+    ok((await aviso(p)).includes('No hay cambios'), '(editar) sin cambios: aviso');
+    await dlg(p).getByLabel('Nombre').fill('Nora Administradora');
+    await dlg(p).getByLabel('Rol').selectOption('admin');
+    await dlg(p).getByRole('button', { name: 'Guardar cambios' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => document.body.innerText.includes('Nora Administradora'), null, { timeout: 5000 });
+    const txt = await fila(p, 'nuevo.aud').innerText();
+    ok(txt.includes('Nora Administradora') && txt.includes('Administrador'), '(editar) nombre y rol actualizados');
+
+    // ===== suspender y activar =====
+    await fila(p, 'nuevo.aud').getByRole('button', { name: /^Suspender/ }).click();
+    await dlg(p).getByRole('button', { name: 'Suspender', exact: true }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('nuevo.aud') && t.innerText.includes('Suspendido')), null, { timeout: 5000 });
+    ok(true, '(suspender) queda Suspendido');
+    await fila(p, 'nuevo.aud').getByRole('button', { name: /^Activar/ }).click();
+    await dlg(p).getByRole('button', { name: 'Activar', exact: true }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('nuevo.aud') && t.innerText.includes('Activo')), null, { timeout: 5000 });
+    ok(true, '(activar) vuelve a Activo');
+
+    // ===== desbloquear =====
+    await fila(p, 'cli2').getByRole('button', { name: /^Desbloquear/ }).click();
+    await dlg(p).getByRole('button', { name: 'Desbloquear', exact: true }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => ![...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cli2') && t.innerText.includes('Bloqueado')), null, { timeout: 5000 });
+    ok(true, '(desbloquear) cli2 deja de estar bloqueado');
+
+    // ===== cambiar contrasena =====
+    await fila(p, 'nuevo.aud').getByRole('button', { name: /^Cambiar contraseña/ }).click();
+    await dlg(p).getByLabel('Contraseña nueva').fill('clave-nueva-123');
+    await dlg(p).getByLabel('Repetir contraseña').fill('otra-distinta-1');
+    await dlg(p).getByRole('button', { name: 'Cambiar contraseña' }).click();
+    ok((await aviso(p)).includes('no coinciden'), '(clave) las dos contrasenas deben coincidir');
+    await dlg(p).getByLabel('Repetir contraseña').fill('clave-nueva-123');
+    await dlg(p).getByRole('button', { name: 'Cambiar contraseña' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    let entro = true;
+    try { await login(base, 'nuevo.aud', 'clave-nueva-123'); } catch (_) { entro = false; }
+    ok(entro, '(clave) la contrasena nueva sirve para ingresar');
+
+    // ===== cliente: crear, PIN, accesos =====
+    await p.getByRole('button', { name: 'Nuevo usuario' }).click();
+    await dlg(p).getByLabel('Usuario', { exact: true }).fill('cliente.nuevo');
+    await dlg(p).getByLabel('Nombre', { exact: true }).fill('Cliente Nuevo');
+    await dlg(p).getByLabel(/^PIN inicial/).fill('12');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    ok((await aviso(p)).includes('entre 6 y 8'), '(cliente) PIN corto rechazado en el cliente');
+    await dlg(p).getByLabel(/^PIN inicial/).fill('123456');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await fila(p, 'cliente.nuevo').waitFor();
+    ok((await fila(p, 'cliente.nuevo').innerText()).includes('Cliente'), '(cliente) creado con rol Cliente');
+
+    await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Restablecer PIN/ }).click();
+    await dlg(p).getByLabel('PIN nuevo').fill('12345678');
+    await dlg(p).getByLabel('Repetir PIN').fill('12345678');
+    await dlg(p).getByRole('button', { name: 'Restablecer PIN' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    ok((await p.locator('.sv-avisos .sv-aviso--bien').innerText()).includes('PIN de cliente.nuevo restablecido'), '(PIN) restablecido');
+
+    await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Accesos/ }).click();
+    await p.waitForSelector('dialog[open] .sv-otorgar', { timeout: 10000 });
+    ok((await dlg(p).innerText()).includes('Todavía no tiene acceso'), '(accesos) cliente nuevo sin accesos');
+    await dlg(p).getByLabel('Proyecto').selectOption({ label: 'Control de calidad Emara' });
+    await dlg(p).getByLabel('Nivel de acceso').selectOption('sign');
+    await dlg(p).getByRole('button', { name: 'Otorgar acceso' }).click();
+    await dlg(p).locator('.sv-acceso').first().waitFor({ timeout: 10000 });
+    ok((await dlg(p).locator('.sv-acceso').innerText()).includes('Puede firmar'), '(accesos) otorgado con nivel firma');
+    await dlg(p).getByRole('button', { name: /^Pasar a lectura/ }).click();
+    await dlg(p).locator('.sv-acceso', { hasText: 'Solo lectura' }).waitFor({ timeout: 10000 });
+    ok(true, '(accesos) cambio de nivel a lectura');
+    await dlg(p).getByRole('button', { name: /^Revocar acceso/ }).click();
+    ok((await dlg(p).innerText()).includes('¿Revocar el acceso?'), '(accesos) la revocacion pide confirmacion dentro del dialogo');
+    await dlg(p).getByRole('button', { name: /^Sí, revocar/ }).click();
+    await dlg(p).locator('.sv-acceso').waitFor({ state: 'detached', timeout: 10000 });
+    ok(true, '(accesos) revocado');
+    await dlg(p).getByLabel('Proyecto').selectOption({ label: 'Sistema de pesaje' });
+    await dlg(p).getByRole('button', { name: 'Otorgar acceso' }).click();
+    await dlg(p).locator('.sv-acceso').first().waitFor({ timeout: 10000 });
+    await dlg(p).getByRole('button', { name: 'Cerrar' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cliente.nuevo') && t.innerText.includes('1 proyecto')), null, { timeout: 5000 });
+    ok(true, '(accesos) al cerrar la tabla muestra "1 proyecto"');
+
+    // ===== eliminar con confirmacion por nombre =====
+    await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Eliminar/ }).click();
+    const borrar = dlg(p).getByRole('button', { name: 'Eliminar usuario' });
+    ok(await borrar.isDisabled(), '(eliminar) el boton empieza deshabilitado');
+    await dlg(p).getByLabel(/^Para confirmar/).fill('otro');
+    ok(await borrar.isDisabled(), '(eliminar) un nombre distinto no habilita');
+    await dlg(p).getByLabel(/^Para confirmar/).fill('cliente.nuevo');
+    ok(await borrar.isEnabled(), '(eliminar) el nombre exacto habilita');
+    await borrar.click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => ![...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cliente.nuevo')), null, { timeout: 5000 });
+    ok(true, '(eliminar) el usuario desaparece');
+
+    // ===== HTML en el nombre se muestra como texto =====
+    const dnXss = '<img src=x onerror="window.__xss=1">';
+    const r = await p.evaluate(async (dn) => (await fetch('/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'xss.user', display_name: dn, role: 'client' }) })).status, dnXss);
+    ok(r === 201, '(xss) usuario con HTML en el nombre creado por la API');
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
+    await esperar(300);
+    ok((await p.locator('table.sv-tabla').innerText()).includes('<img src=x'), '(xss) el nombre con HTML se ve como texto');
+    ok(await p.locator('table.sv-tabla img').count() === 0 && await p.evaluate(() => window.__xss === undefined), '(xss) ningun <img> y window.__xss indefinido');
+    await fila(p, 'xss.user').getByRole('button', { name: /^Editar/ }).click();
+    ok(await dlg(p).locator('img').count() === 0 && (await dlg(p).locator('input').first().inputValue()) === dnXss, '(xss) el dialogo tampoco interpreta el HTML');
+    await p.keyboard.press('Escape');
+    ok(await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length })).then(x => x.l === 0 && x.s === 0), '(secretos) nada en localStorage ni sessionStorage');
+    ok(p.errores.length === 0, '(superadmin) sin errores de JavaScript' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
+
+    // ===== administrador que no es superadministrador =====
+    const a = await abrir(cookieAdm);
+    await a.goto(base + '/#admin/usuarios', { waitUntil: 'domcontentloaded' });
+    await a.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
+    ok(await a.locator('tbody tr').count() >= 6, '(admin) ve la tabla de usuarios');
+    ok((await a.locator('.sv-aviso--atencion').innerText()).includes('no superadministradora'), '(admin) aviso que explica los permisos');
+    const editar = fila(a, 'cli3').getByRole('button', { name: /^Editar/ });
+    ok(await editar.getAttribute('aria-disabled') === 'true' && await editar.getAttribute('title') === 'Solo el superadministrador', '(admin) "Editar" deshabilitado con el texto "Solo el superadministrador"');
+    ok(await a.getByRole('button', { name: 'Nuevo usuario' }).getAttribute('aria-disabled') === 'true', '(admin) "Nuevo usuario" deshabilitado');
+    a.peticiones.length = 0;
+    await editar.click({ force: true });
+    await a.getByRole('button', { name: 'Nuevo usuario' }).click({ force: true });
+    for (const n of [/^Suspender/, /^Eliminar/, /^Restablecer PIN/]) await fila(a, 'cli3').getByRole('button', { name: n }).click({ force: true });
+    await esperar(400);
+    ok(await a.locator('dialog[open]').count() === 0 && a.peticiones.length === 0, '(admin) las acciones reservadas no abren dialogo ni llaman al servidor');
+    await fila(a, 'cli3').getByRole('button', { name: /^Accesos/ }).click();
+    await a.waitForSelector('dialog[open] .sv-otorgar', { timeout: 10000 });
+    await a.locator('dialog[open]').getByLabel('Proyecto').selectOption({ label: 'Planilla de estabilidad' });
+    await a.locator('dialog[open]').getByRole('button', { name: 'Otorgar acceso' }).click();
+    await a.locator('dialog[open] .sv-acceso').first().waitFor({ timeout: 10000 });
+    ok(true, '(admin) si puede otorgar accesos a proyectos');
+    ok(a.errores.length === 0, '(admin) sin errores de JavaScript' + (a.errores.length ? ': ' + a.errores.join(' | ') : ''));
+    // el servidor es la autoridad aunque se salte la interfaz
+    const st = await a.evaluate(async () => (await fetch('/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'colado', role: 'client' }) })).status);
+    ok(st === 403, '(admin) el servidor rechaza con 403 crear usuarios sin ser superadmin (' + st + ')');
+
+    // ===== auditor (no es admin): el servidor responde 403 y la pantalla lo explica =====
+    const mk = await p.evaluate(async () => (await fetch('/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'aud.activo', role: 'auditor', password: 'clave-de-prueba-1' }) })).status);
+    ok(mk === 201, '(auditor) auditor activo creado para la prueba');
+    const cookieAud = await login(base, 'aud.activo');
+    const u = await abrir(cookieAud);
+    await u.goto(base + '/#admin/usuarios', { waitUntil: 'domcontentloaded' });
+    await u.getByText('No tenés permiso para ver esta sección.').waitFor({ timeout: 15000 });
+    ok(await u.locator('table').count() === 0 && !(await u.getByRole('button', { name: 'Nuevo usuario' }).isVisible()), '(auditor) ve "No tenés permiso para ver esta sección." sin tabla ni acciones');
+    ok(u.errores.length === 0, '(auditor) sin errores de JavaScript');
+
+    // ===== cliente: el servidor decide (no entra al marco y la API admin responde 403) =====
+    const cookieCli = await login(base, 'cli1');
+    const rr = await fetch(base + '/', { redirect: 'manual', headers: { Cookie: 'smart_token=' + cookieCli } });
+    ok(rr.status === 302, '(cliente) el servidor no le entrega el marco (' + rr.status + ')');
+    const lc = await fetch(base + '/admin/users', { headers: { Cookie: 'smart_token=' + cookieCli } });
+    ok(lc.status === 403, '(cliente) el servidor responde 403 a GET /admin/users (' + lc.status + ')');
+    const lp = await fetch(base + '/admin/users', { method: 'POST', headers: { Cookie: 'smart_token=' + cookieCli, 'Content-Type': 'application/json' }, body: '{}' });
+    ok(lp.status === 403, '(cliente) el servidor responde 403 a POST /admin/users (' + lp.status + ')');
+  } catch (e) {
+    console.log('FALLA excepcion: ' + (e && e.stack || e)); fallos++;
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { srv.kill(); } catch (__) {} }
+    await esperar(500);
+    let sigue = false; try { sigue = (await fetch(base + '/health')).ok; } catch (_) {}
+    ok(!sigue, 'servidor detenido (puerto ' + port + ' sin escucha)');
+  }
+  console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
+  process.exit(fallos ? 1 : 0);
+})();

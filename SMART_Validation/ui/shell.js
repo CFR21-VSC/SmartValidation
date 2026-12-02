@@ -7,6 +7,7 @@ import { iniciarInactividad, tiemposDePrueba } from './inactividad.js';
 import { SECCIONES } from './secciones.js';
 import { renderProyectos } from './screens/proyectos.js';
 import { renderSeccionClasica } from './screens/seccion-clasica.js';
+import { renderAdminUsuarios } from './screens/admin-usuarios.js';
 
 const ROLES = { admin: 'Administrador', superadmin: 'Superadministrador', auditor: 'Auditor', client: 'Cliente' };
 const TITULOS_PROYECTO = {
@@ -55,7 +56,7 @@ function renderNav(ruta, proyecto) {
     const grupo = el('div', { class: 'sv-nav__grupo' },
       enlace('← Todos los proyectos', '#proyectos', false),
       el('div', { class: 'sv-nav__proyecto' },
-        proyecto && proyecto.system_name ? el('span', { class: 'sv-nav__codigo' }, proyecto.system_name) : null,
+        proyecto && (proyecto.code || proyecto.system_name) ? el('span', { class: 'sv-nav__codigo' }, proyecto.code || proyecto.system_name) : null,
         el('span', { class: 'sv-nav__proyecto-nombre' }, (proyecto && proyecto.name) || 'Proyecto'),
         proyecto && proyecto.local ? el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Solo en este equipo') : null));
     SECCIONES_PROYECTO.forEach((s) => {
@@ -155,6 +156,12 @@ async function enrutar() {
       gestionarProyectos: () => { location.hash = buildHash({ vista: 'gestionar' }); },
       vigente
     });
+  } else if (ruta.vista === 'admin' && ruta.seccion === 'usuarios') {
+    // Pantalla propia del marco (reemplaza la accion clasica 'Gestionar usuarios').
+    principal.classList.remove('sv-contenido--clasica');
+    ocultarClasica();
+    document.title = 'Usuarios y accesos · SMART Validation';
+    titulo = await renderAdminUsuarios({ vista, usuario, vigente });
   } else {
     principal.classList.add('sv-contenido--clasica');
     let clave;

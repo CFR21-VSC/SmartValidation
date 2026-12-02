@@ -80,6 +80,11 @@ const MAPA_ESPERADO = {
   "dropSuiteAdmin:2": "Contexto del sistema",
   "dropSuiteAdmin:3": "API Key Anthropic"
 };
+// Acciones de la clasica que una pantalla NUEVA del marco reemplaza por completo (key -> pantalla que la reemplaza).
+// Cuentan como cubiertas en (a); el detalle de lo que cubre cada una esta en docs-privados/fase1-inventario-funciones.md.
+const REEMPLAZADAS = {
+  'dropSuiteAdmin:0': 'admin/usuarios (ui/screens/admin-usuarios.js)'
+};
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
@@ -149,13 +154,14 @@ async function crearProyecto(base, datos) {
     // SECCIONES (modulo ES sin imports: se carga por data URL)
     const texto = fs.readFileSync(path.join(SRV, 'ui', 'secciones.js'), 'utf8');
     const { SECCIONES } = await import('data:text/javascript;base64,' + Buffer.from(texto).toString('base64'));
-    const usadas = new Set(Object.values(SECCIONES).flatMap(s => s.acciones));
+    const usadas = new Set([...Object.values(SECCIONES).flatMap(s => s.acciones), ...Object.keys(REEMPLAZADAS)]);
 
     // (a) toda accion tiene lugar
     const sinLugar = acciones.filter(a => !usadas.has(a.key));
     ok(sinLugar.length === 0, '(a) toda accion de la clasica aparece en alguna seccion' + (sinLugar.length ? ' - FALTAN: ' + sinLugar.map(a => a.key + ' (' + a.label + ')').join(', ') : ''));
     // (b) toda key usada existe
     const inexistentes = [...usadas].filter(k => !etiqueta.has(k));
+    ok(Object.keys(REEMPLAZADAS).every(k => !Object.values(SECCIONES).some(sec => sec.acciones.includes(k))), '(a) una accion reemplazada ya no figura como boton clasico en ninguna seccion');
     ok(inexistentes.length === 0, '(b) toda key usada en SECCIONES existe' + (inexistentes.length ? ' - NO EXISTEN: ' + inexistentes.join(', ') : ''));
 
     // (c) abrir cada seccion en el marco: hay un boton por accion
@@ -172,6 +178,11 @@ async function crearProyecto(base, datos) {
       const def = SECCIONES[clave];
       await m.evaluate((h) => { location.hash = h; }, hash);
       await m.waitForFunction((t) => { const h = document.querySelector('h1'); return h && h.innerText === t; }, def.titulo, { timeout: 15000 });
+      if (def.nativa) {
+        await m.waitForSelector('table.sv-tabla tbody tr, .sv-vacio, .sv-aviso--error', { timeout: 15000 });
+        ok(await m.locator('.sv-barra-acciones button').count() === 0 && !(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (sin pagina clasica ni botones clasicos)');
+        continue;
+      }
       await m.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
       if (clave === 'gestionar') await esperar(500);
       const n = await m.locator('.sv-barra-acciones button').count();
