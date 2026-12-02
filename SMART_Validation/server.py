@@ -89,6 +89,27 @@ def _release_db():
     db_adapter.release_db()
 
 
+# Esquema final de documents: un documento por (project_id, code); ya NO unico por tipo.
+# Los indices (unico por codigo y por tipo) se crean en _ensure_documents_by_code, nunca aca:
+# en una base vieja la columna code todavia no existe y SQLite abortaria el script entero.
+_DOCUMENTS_TABLE_DDL = """CREATE TABLE IF NOT EXISTS documents (
+            id           TEXT PRIMARY KEY,
+            project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            doc_type     TEXT NOT NULL,
+            code         TEXT,
+            title        TEXT,
+            file_name    TEXT,
+            version      INTEGER DEFAULT 1,
+            rev          INTEGER DEFAULT 1,
+            status       TEXT DEFAULT 'draft',
+            json_data    TEXT NOT NULL,
+            created_by   TEXT,
+            created_at   REAL,
+            updated_by   TEXT,
+            updated_at   REAL
+        )"""
+
+
 def _db_init():
     """Create tables if they don't exist. Called once at startup."""
     db = _get_db()
@@ -107,18 +128,7 @@ def _db_init():
             updated_at   REAL
         );
 
-        CREATE TABLE IF NOT EXISTS documents (
-            id           TEXT PRIMARY KEY,
-            project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-            doc_type     TEXT NOT NULL,
-            version      INTEGER DEFAULT 1,
-            status       TEXT DEFAULT 'draft',
-            json_data    TEXT NOT NULL,
-            created_by   TEXT,
-            created_at   REAL,
-            updated_at   REAL,
-            UNIQUE(project_id, doc_type)
-        );
+        """ + _DOCUMENTS_TABLE_DDL + """;
 
         CREATE TABLE IF NOT EXISTS audit_events (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -306,9 +316,6 @@ def _db_init():
         # por la presencia del LOGO (acción explícita), no por `cliente` solo: muchos proyectos
         # ya tienen cliente cargado como dato informativo sin pedir una segunda marca.
         "ALTER TABLE projects ADD COLUMN partner_logo TEXT",
-        # UNIQUE index en documents(project_id, doc_type) — puede faltar si la tabla
-        # se creó antes de que el constraint apareciera en el DDL. Idempotente.
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_proj_type ON documents(project_id, doc_type)",
     ]:
         try:
             db.execute(_migration)
@@ -316,6 +323,8 @@ def _db_init():
             pass
 
     _ensure_project_code_column(db)
+    # documents pasa a ser unico por (project_id, code) en vez de por tipo; nunca lanza ni tumba el arranque
+    _ensure_documents_by_code(db)
 
     # Índices de rendimiento (CREATE INDEX IF NOT EXISTS es idempotente)
     db.executescript("""
@@ -361,6 +370,411 @@ def _normalize_doc_status(v) -> str:
     'needs_revision'; cualquier otro valor (incluidos 'approved'/'for_review' del sistema viejo
     de firma, vacios o no-string) pasa a 'draft'. La aprobacion vive en la Suite de Firmas."""
     return v if isinstance(v, str) and v in ("draft", "needs_revision") else "draft"
+
+
+# ── Documentos por codigo: una sola forma de json_data + migracion de esquema ──────────────────
+_DOC_CODE_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$')
+_DOC_CODE_MAXLEN = 80
+
+# _DOCS_BY_CODE: columnas nuevas presentes y relleno de codigos hecho.
+# _DOCS_MULTI_PER_TYPE: ya no hay unicidad por tipo Y existe el indice unico por codigo.
+_DOCS_BY_CODE = False
+_DOCS_MULTI_PER_TYPE = False
+
+# Columnas de documents en el esquema final (constantes; son las unicas que arma el SQL dinamico).
+_DOC_COLUMNS = ("id", "project_id", "doc_type", "code", "title", "file_name", "version", "rev",
+                "status", "json_data", "created_by", "created_at", "updated_by", "updated_at")
+
+
+def _is_valid_doc_code(v) -> bool:
+    return isinstance(v, str) and bool(_DOC_CODE_RE.match(v))
+
+
+def _normalize_doc_payload(obj):
+    """(contrato, meta). Desenvuelve UN nivel la envoltura del cliente {type, code, version, title,
+    data, fileName, ...} devolviendo el MISMO objeto `data` (sin copiar ni reordenar claves). Si no es
+    envoltura, el contrato es el propio objeto y meta == {}. No dict -> (None, {})."""
+    if not isinstance(obj, dict):
+        return None, {}
+    inner = obj.get("data")
+    if isinstance(inner, dict) and "secciones" not in obj and "document" not in obj:
+        meta = {}
+        for src, dst in (("code", "code"), ("title", "title"), ("fileName", "file_name")):
+            v = obj.get(src)
+            if isinstance(v, str):
+                meta[dst] = v
+        return inner, meta
+    return obj, {}
+
+
+def _doc_code_of(contrato, doc_type) -> str:
+    """document.code -> package.code -> doc_type (mismo criterio que addPackageDoc del cliente)."""
+    if isinstance(contrato, dict):
+        for k in ("document", "package"):
+            sec = contrato.get(k)
+            if isinstance(sec, dict):
+                c = sec.get("code")
+                if isinstance(c, str) and c.strip():
+                    return c.strip()
+    return doc_type.strip() if isinstance(doc_type, str) else ""
+
+
+def _doc_title_of(contrato):
+    """document.titleEs -> headerTitle -> titleEn; None si no hay ninguno."""
+    doc = contrato.get("document") if isinstance(contrato, dict) else None
+    if isinstance(doc, dict):
+        for k in ("titleEs", "headerTitle", "titleEn"):
+            t = doc.get(k)
+            if isinstance(t, str) and t.strip():
+                return t.strip()
+    return None
+
+
+def _doc_dumps(contrato) -> str:
+    """Serializacion unica de json_data (Firmas calcula la huella sobre exactamente esto)."""
+    return json.dumps(contrato, ensure_ascii=False)
+
+
+def _doc_content(row):
+    """Contrato normalizado de una fila de documents, o None si json_data no es JSON valido.
+    Es el unico lector de json_data que deben usar el resto de las funciones."""
+    try:
+        raw = row["json_data"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    if not isinstance(raw, str):
+        return None
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    contrato, _meta = _normalize_doc_payload(obj)
+    return contrato
+
+
+def _row_code(row) -> str:
+    """Codigo de una fila: la columna code si no esta vacia; si no, el derivado del contenido."""
+    try:
+        c = row["code"]
+    except (KeyError, IndexError, TypeError):
+        c = None
+    if isinstance(c, str) and c.strip():
+        return c
+    return _doc_code_of(_doc_content(row) or {}, row["doc_type"])
+
+
+def _sanitize_doc_code(raw, doc_type) -> str:
+    """Fuerza un codigo valido segun _DOC_CODE_RE: caracteres fuera de [A-Za-z0-9._-] -> '-',
+    primer caracter alfanumerico, maximo 80. Sin nada util, usa el tipo (o 'DOC')."""
+    def _clean(s):
+        s = re.sub(r'[^A-Za-z0-9._-]', '-', s if isinstance(s, str) else "")
+        s = re.sub(r'^[^A-Za-z0-9]+', '', s)
+        return s[:_DOC_CODE_MAXLEN]
+    return _clean(raw) or _clean(doc_type) or "DOC"
+
+
+def _unique_doc_code(code: str, doc_type, taken) -> str:
+    """Si `code` ya esta en `taken` (mismo proyecto), agrega -<TIPO> (y -2, -3... si hace falta)."""
+    if code not in taken:
+        return code
+    suffix = "-" + _sanitize_doc_code(doc_type, "DOC")
+    cand = code[:_DOC_CODE_MAXLEN - len(suffix)] + suffix
+    n = 2
+    while cand in taken:
+        suf = f"{suffix}-{n}"
+        cand = code[:_DOC_CODE_MAXLEN - len(suf)] + suf
+        n += 1
+    return cand
+
+
+def _backfill_plan(row, taken):
+    """Calcula (sin escribir) los valores a guardar para una fila sin code. `taken` = codigos ya
+    usados en el proyecto (se actualiza). Devuelve dict con code, title, file_name, json_data y las
+    marcas unwrapped/sanitized/collision/corrupt."""
+    doc_type = row["doc_type"]
+    plan = {"unwrapped": False, "sanitized": False, "collision": False, "corrupt": False,
+            "title": None, "file_name": None, "json_data": None}
+    contrato = None
+    meta = {}
+    try:
+        obj = json.loads(row["json_data"]) if isinstance(row["json_data"], str) else None
+    except (ValueError, TypeError):
+        obj = None
+    if obj is not None:
+        contrato, meta = _normalize_doc_payload(obj)
+    if contrato is None:
+        plan["corrupt"] = True
+        cand = doc_type if isinstance(doc_type, str) else ""
+    else:
+        plan["unwrapped"] = contrato is not obj
+        plan["json_data"] = _doc_dumps(contrato)
+        plan["title"] = _doc_title_of(contrato) or (meta.get("title") or "").strip() or None
+        plan["file_name"] = (meta.get("file_name") or "").strip() or None
+        mc = (meta.get("code") or "").strip()
+        cand = mc if _is_valid_doc_code(mc) else _doc_code_of(contrato, doc_type)
+    if not _is_valid_doc_code(cand):
+        cand = _sanitize_doc_code(cand, doc_type)
+        plan["sanitized"] = True
+    code = _unique_doc_code(cand, doc_type, taken)
+    plan["collision"] = code != cand
+    plan["orig"] = cand
+    plan["code"] = code
+    taken.add(code)
+    return plan
+
+
+def _heal_null_codes(db, proj_id: str) -> int:
+    """Completa code/title de las filas del proyecto con code NULL (insertadas por SQL o por escritores
+    que todavia no conocen el codigo). Mismas reglas de saneo y colision que la migracion; no toca
+    json_data. Nunca lanza; devuelve cuantas filas completo."""
+    n = 0
+    try:
+        rows = db.execute(
+            "SELECT id, doc_type, json_data FROM documents WHERE project_id=? AND code IS NULL",
+            (proj_id,)).fetchall()
+        if not rows:
+            return 0
+        taken = {r["code"] for r in db.execute(
+            "SELECT code FROM documents WHERE project_id=? AND code IS NOT NULL", (proj_id,)).fetchall()}
+        for r in rows:
+            plan = _backfill_plan(r, taken)
+            db.execute("UPDATE documents SET code=?, title=COALESCE(title, ?) WHERE id=? AND code IS NULL",
+                       (plan["code"], plan["title"], r["id"]))
+            n += 1
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] documentos por codigo: no se pudieron completar codigos ({type(e).__name__}): {e}")
+    return n
+
+
+def _backfill_documents_codes(db) -> dict:
+    """Relleno unico de code/title/file_name y desenvoltura de json_data, fila por fila en lotes de 50
+    (una transaccion por lote). Devuelve los conteos. Lanza si una escritura falla."""
+    import db_adapter  # noqa: PLC0415
+    order = "created_at, id" if db_adapter.USE_PG else "rowid"
+    stats = {"filled": 0, "unwrapped": 0, "sanitized": 0, "collisions": 0, "corrupt": 0}
+    ids = [r["id"] for r in db.execute(
+        f"SELECT id FROM documents WHERE code IS NULL ORDER BY {order}").fetchall()]   # {order}: constante
+    if not ids:
+        return stats
+    taken_by_proj = {}
+    for start in range(0, len(ids), 50):
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            for did in ids[start:start + 50]:
+                row = db.execute("SELECT id, project_id, doc_type, json_data FROM documents WHERE id=?",
+                                 (did,)).fetchone()
+                if row is None:
+                    continue
+                pid = row["project_id"]
+                if pid not in taken_by_proj:
+                    taken_by_proj[pid] = {r["code"] for r in db.execute(
+                        "SELECT code FROM documents WHERE project_id=? AND code IS NOT NULL",
+                        (pid,)).fetchall()}
+                plan = _backfill_plan(row, taken_by_proj[pid])
+                if plan["json_data"] is not None:
+                    db.execute("UPDATE documents SET code=?, title=?, file_name=?, json_data=? WHERE id=?",
+                               (plan["code"], plan["title"], plan["file_name"], plan["json_data"], did))
+                else:   # JSON corrupto: json_data intacto
+                    db.execute("UPDATE documents SET code=? WHERE id=?", (plan["code"], did))
+                stats["filled"] += 1
+                stats["unwrapped"] += plan["unwrapped"]
+                stats["sanitized"] += plan["sanitized"]
+                stats["corrupt"] += plan["corrupt"]
+                if plan["sanitized"]:
+                    print(f"[DB] documentos por codigo: codigo saneado en proyecto {pid}: "
+                          f"{plan['orig']!r} (tipo {row['doc_type']})")
+                if plan["corrupt"]:
+                    print(f"[DB] documentos por codigo: json_data corrupto en proyecto {pid}, "
+                          f"tipo {row['doc_type']}: se conserva intacto")
+                if plan["collision"]:
+                    stats["collisions"] += 1
+                    print(f"[DB] documentos por codigo: colision de codigo en proyecto {pid}: "
+                          f"{plan['orig']} -> {plan['code']}")
+            db.execute("COMMIT")
+        except Exception:
+            _db_rollback_quiet(db)
+            raise
+    print("[DB] documentos por codigo: relleno de {filled} filas ({unwrapped} desenvueltas, "
+          "{sanitized} saneadas, {collisions} colisiones, {corrupt} corruptas)".format(**stats))
+    return stats
+
+
+def _pg_drop_type_uniques(db) -> list:
+    """PostgreSQL: quita la unicidad por (project_id, doc_type): el indice idx_doc_proj_type y las
+    restricciones UNIQUE cuyas columnas sean exactamente {project_id, doc_type}. Los nombres salen del
+    catalogo (nunca de entrada del usuario) y se citan con comillas dobles. Devuelve los nombres de
+    restricciones quitadas."""
+    db.execute("DROP INDEX IF EXISTS idx_doc_proj_type")
+    rows = db.execute(
+        "SELECT c.conname AS conname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
+        "WHERE t.relname = 'documents' AND c.contype = 'u' AND pg_table_is_visible(t.oid) "
+        "AND (SELECT array_agg(a.attname::text ORDER BY a.attname::text) FROM pg_attribute a "
+        "WHERE a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)) = ARRAY['doc_type', 'project_id']"
+    ).fetchall()
+    dropped = []
+    for r in rows:
+        name = r["conname"]
+        db.execute('ALTER TABLE documents DROP CONSTRAINT "' + str(name).replace('"', '""') + '"')
+        dropped.append(name)
+    return dropped
+
+
+def _rebuild_documents_sqlite(db) -> bool:
+    """SQLite: respaldo (VACUUM INTO) y reconstruccion de documents sin UNIQUE(project_id, doc_type),
+    en una sola transaccion. True si la unicidad por tipo quedo fuera; False si no se reconstruyo
+    (respaldo fallido, restos de una corrida vieja o error: la tabla queda como estaba)."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents_old_v1'").fetchone():
+        print("[DB] documentos por codigo: ADVERTENCIA existe la tabla documents_old_v1 (restos de una "
+              "migracion cortada). No se toca nada: requiere intervencion manual.")
+        return False
+    db.execute("DROP INDEX IF EXISTS idx_doc_proj_type")
+    row = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='documents'").fetchone()
+    ddl = re.sub(r"\s+", "", (row[0] if row else "") or "").lower()
+    if "unique(project_id,doc_type)" not in ddl:
+        return True
+    # Respaldo ANTES de reconstruir: si falla, no se reconstruye.
+    dbfile = ""
+    for r in db.execute("PRAGMA database_list").fetchall():
+        if r[1] == "main":
+            dbfile = r[2] or ""
+    if not dbfile:
+        print("[DB] documentos por codigo: ADVERTENCIA base sin archivo, no hay donde respaldar: "
+              "no se reconstruye la tabla documents (sigue unica por tipo).")
+        return False
+    backup = os.path.join(os.path.dirname(os.path.abspath(dbfile)),
+                          f"respaldo-documentos-por-codigo-{int(time.time())}.db")
+    try:
+        db.execute("VACUUM INTO ?", (backup,))
+        if not (os.path.isfile(backup) and os.path.getsize(backup) > 0):
+            raise OSError("respaldo vacio o ausente")
+    except Exception as e:
+        print(f"[DB] documentos por codigo: ADVERTENCIA el respaldo fallo ({type(e).__name__}): {e}. "
+              f"No se reconstruye la tabla documents (sigue unica por tipo).")
+        return False
+    cols = ", ".join(_DOC_COLUMNS)   # constantes de modulo
+    n_before = db.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    # Las bases reales pueden tener documentos huerfanos (project_id sin proyecto: se insertaron con las
+    # claves foraneas apagadas). Con foreign_keys=ON la copia fallaria; se apagan SOLO durante la
+    # reconstruccion (el PRAGMA no tiene efecto dentro de una transaccion) y se restauran despues.
+    # Las filas huerfanas se copian tal cual: no se borra ni se "arregla" ninguna.
+    fk_prev = None
+    try:
+        fk_row = db.execute("PRAGMA foreign_keys").fetchone()
+        fk_prev = fk_row[0] if fk_row else None
+        if fk_prev:
+            db.execute("PRAGMA foreign_keys=OFF")
+    except Exception:
+        fk_prev = None
+    try:
+        return _rebuild_documents_tx(db, cols, n_before, backup)
+    finally:
+        if fk_prev:
+            try:
+                db.execute("PRAGMA foreign_keys=ON")
+            except Exception:
+                print("[DB] documentos por codigo: ADVERTENCIA no se pudo reactivar foreign_keys")
+
+
+def _rebuild_documents_tx(db, cols: str, n_before: int, backup: str) -> bool:
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("DROP INDEX IF EXISTS idx_doc_proj_code")
+        db.execute("DROP INDEX IF EXISTS idx_doc_proj_type_nu")
+        db.execute("ALTER TABLE documents RENAME TO documents_old_v1")
+        db.execute(_DOCUMENTS_TABLE_DDL)
+        db.execute(f"INSERT INTO documents ({cols}) SELECT {cols} FROM documents_old_v1")
+        n_after = db.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        if n_after != n_before:
+            raise RuntimeError(f"la copia tiene {n_after} filas y la original {n_before}")
+        db.execute("DROP TABLE documents_old_v1")
+        db.execute("COMMIT")
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] documentos por codigo: ADVERTENCIA la reconstruccion fallo y se revirtio "
+              f"({type(e).__name__}): {e}. La tabla documents queda como estaba "
+              f"(respaldo: {os.path.basename(backup)}).")
+        return False
+    print(f"[DB] documentos por codigo: tabla documents reconstruida sin unicidad por tipo "
+          f"({n_after} filas, respaldo: {os.path.basename(backup)})")
+    try:
+        huerfanos = db.execute("SELECT COUNT(*) FROM documents d WHERE NOT EXISTS "
+                               "(SELECT 1 FROM projects p WHERE p.id = d.project_id)").fetchone()[0]
+        if huerfanos:
+            print(f"[DB] documentos por codigo: {huerfanos} documentos sin proyecto (huerfanos) conservados sin cambios")
+    except Exception:
+        pass
+    return True
+
+
+def _ensure_documents_by_code(db) -> bool:
+    """Migra documents a 'un documento por (project_id, code)'. Idempotente y a prueba de fallos: cada
+    paso en su propio try/except, nunca lanza ni pierde filas. Fija _DOCS_BY_CODE y
+    _DOCS_MULTI_PER_TYPE. Devuelve _DOCS_BY_CODE."""
+    global _DOCS_BY_CODE, _DOCS_MULTI_PER_TYPE
+    import db_adapter  # noqa: PLC0415
+    _DOCS_BY_CODE = False
+    _DOCS_MULTI_PER_TYPE = False
+    # 1) columnas nuevas
+    for col in ("code TEXT", "title TEXT", "file_name TEXT", "rev INTEGER DEFAULT 1", "updated_by TEXT"):
+        try:
+            db.execute("ALTER TABLE documents ADD COLUMN " + col)   # constantes
+        except Exception as e:
+            msg = str(e).lower()
+            if "duplicate column" not in msg and "already exists" not in msg:
+                print(f"[DB] documentos por codigo: ALTER {col.split()[0]} fallo ({type(e).__name__}): {e}")
+            _db_rollback_quiet(db)
+    try:
+        db.execute("SELECT code, rev FROM documents WHERE 1=0").fetchall()
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] documentos por codigo: ADVERTENCIA las columnas nuevas no existen "
+              f"({type(e).__name__}): {e}. Los documentos siguen funcionando por tipo.")
+        return False
+    # 2) relleno
+    try:
+        _backfill_documents_codes(db)
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] documentos por codigo: ADVERTENCIA el relleno de codigos fallo "
+              f"({type(e).__name__}): {e}. Los documentos siguen funcionando por tipo.")
+        return False
+    _DOCS_BY_CODE = True
+    # 3) quitar la unicidad por tipo
+    type_free = False
+    try:
+        if db_adapter.USE_PG:
+            _pg_drop_type_uniques(db)
+            type_free = True
+        else:
+            type_free = _rebuild_documents_sqlite(db)
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] documentos por codigo: ADVERTENCIA no se pudo quitar la unicidad por tipo "
+              f"({type(e).__name__}): {e}")
+    # 4) indices
+    code_unique = False
+    try:
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_proj_code ON documents(project_id, code)")
+        code_unique = True
+    except Exception as e:
+        _db_rollback_quiet(db)
+        try:
+            dups = db.execute("SELECT project_id, code, COUNT(*) AS n FROM documents WHERE code IS NOT NULL "
+                              "GROUP BY project_id, code HAVING COUNT(*) > 1").fetchall()
+            pares = ", ".join(f"({d['project_id']}, {d['code']})" for d in dups)
+        except Exception:
+            _db_rollback_quiet(db)
+            pares = "?"
+        print(f"[DB] documentos por codigo: ADVERTENCIA no se pudo crear el indice unico por codigo "
+              f"({type(e).__name__}): {e}. Duplicados: {pares}")
+    try:
+        db.execute("CREATE INDEX IF NOT EXISTS idx_doc_proj_type_nu ON documents(project_id, doc_type)")
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] documentos por codigo: indice por tipo fallo ({type(e).__name__}): {e}")
+    _DOCS_MULTI_PER_TYPE = bool(type_free and code_unique)
+    return _DOCS_BY_CODE
 
 
 _PROJECT_CODE_MAXLEN = 64
