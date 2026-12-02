@@ -7,10 +7,11 @@ const { test, expect } = require('@playwright/test');
  * Cubre: proyecto → documentos → ronda revisión → firma → sello →
  *        ronda aprobación → firma → sello → archivo → revocación
  *
- * Pre-requisito: servidor corriendo en localhost:11294 (INICIAR.bat o DEV.bat)
+ * Pre-requisito: node tests/run-aislado.cjs (levanta server.py + Suite de Firmas aislados)
  */
 
-const BASE = 'http://localhost:11294';
+// Apuntable a un servidor aislado: SV_BASE_URL=http://127.0.0.1:PUERTO (por defecto, el 11294 de desarrollo).
+const BASE = (process.env.SV_BASE_URL || 'http://localhost:11294').replace(/\/$/, '');
 const ADMIN_USER = 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123'; // ajustar si hace falta
 
@@ -73,7 +74,7 @@ test('F0 — Login como admin', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
   // en modo ALLOW_NO_AUTH no hay form — el sistema carga directamente
-  await expect(page).toHaveURL(/localhost:11294/);
+  await expect(page).toHaveURL(new RegExp(new URL(BASE).host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   console.log('✅ Login OK (o ALLOW_NO_AUTH activo)');
 });
 
@@ -179,11 +180,49 @@ test('F3 — Verificar documentos en Suite Validación', async ({ page }) => {
   console.log(`✅ Documentos en proyecto: ${types.join(', ')}`);
 });
 
+// ─── TRAMO VIGENTE: puente Validación -> Suite de Firmas ──────────────────────
+// Requiere la Suite de Firmas conectada por el puente (FIRMAS_BASE_URL + BRIDGE_API_KEY en server.py)
+// y credenciales de un usuario DRP de Firmas (FIRMAS_USER / FIRMAS_PASS). `node tests/run-aislado.cjs`
+// lo levanta y lo configura todo en entorno aislado.
+const FIRMAS_BASE = (process.env.FIRMAS_BASE_URL || '').replace(/\/$/, '');
+const FIRMAS_USER = process.env.FIRMAS_USER || '';
+const FIRMAS_PASS = process.env.FIRMAS_PASS || '';
+
+test('FB1 — Enviar URS a la Suite de Firmas por el puente', async ({ page }) => {
+  test.skip(!FIRMAS_BASE, 'Sin FIRMAS_BASE_URL: la Suite de Firmas no esta conectada (usar tests/run-aislado.cjs)');
+  await page.goto(`${BASE}/index.html`);
+  PROJECT_ID = PROJECT_ID || await page.evaluate(() => localStorage.getItem('_e2e_proj_id'));
+  expect(PROJECT_ID).toBeTruthy();
+  const r = await apiPost(page, `/api/projects/${PROJECT_ID}/documents/URS/send-to-firmas`, {});
+  expect(r.ok, `send-to-firmas fallo: ${JSON.stringify(r)}`).toBeTruthy();
+});
+
+test('FB2 — La Suite de Firmas ve el proyecto y el documento enviados', async ({ playwright }) => {
+  test.skip(!FIRMAS_BASE || !FIRMAS_USER, 'Sin FIRMAS_BASE_URL / FIRMAS_USER / FIRMAS_PASS');
+  const ctx = await playwright.request.newContext({ baseURL: FIRMAS_BASE });
+  try {
+    const login = await ctx.post('/auth/login', { data: { username: FIRMAS_USER, password: FIRMAS_PASS } });
+    expect(login.ok(), `login en Firmas: HTTP ${login.status()}`).toBeTruthy();
+
+    const projs = await (await ctx.get('/projects')).json();
+    expect(projs.projects.map(p => p.id)).toContain(PROJECT_ID);
+
+    const docs = await (await ctx.get(`/projects/${encodeURIComponent(PROJECT_ID)}/documents`)).json();
+    expect(docs.ok).toBeTruthy();
+    expect(docs.documents.map(d => d.doc_type)).toContain('URS');
+  } finally {
+    await ctx.dispose();
+  }
+});
+
+// CIRCUITO VIEJO RETIRADO: este paso usa endpoints de rondas de firma / People Book / Validation Book / portal /client/ que ya no existen en server.py (los portales viejos se eliminaron; la revision y firma viven en la Suite de Revision y Firmas con otra API y otra autenticacion). El tramo vigente (enviar por el puente y verificar en Firmas) esta cubierto por las pruebas FB1/FB2. Reescribir el resto contra la API de Firmas o borrar.
+// (aplica a F4..F12 y RESUMEN, marcados test.fixme)
+
 // ─── FASE 4: Crear ronda de revisión ─────────────────────────────────────────
 
 let ROUND_ID = '';
 
-test('F4 — Crear ronda de revisión con firmante invitado', async ({ page }) => {
+test.fixme('F4 — Crear ronda de revisión con firmante invitado', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -216,7 +255,7 @@ test('F4 — Crear ronda de revisión con firmante invitado', async ({ page }) =
 
 // ─── FASE 5: Activar PIN del firmante invitado ────────────────────────────────
 
-test('F5 — Activar PIN del firmante (simular onboarding)', async ({ page }) => {
+test.fixme('F5 — Activar PIN del firmante (simular onboarding)', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -246,7 +285,7 @@ test('F5 — Activar PIN del firmante (simular onboarding)', async ({ page }) =>
 
 // ─── FASE 6: Firmar en Portal Firmas ─────────────────────────────────────────
 
-test('F6 — Firmante entra al Portal y firma', async ({ page }) => {
+test.fixme('F6 — Firmante entra al Portal y firma', async ({ page }) => {
   await page.goto(`${BASE}/client/`);
   await page.waitForTimeout(1500);
 
@@ -273,7 +312,7 @@ test('F6 — Firmante entra al Portal y firma', async ({ page }) => {
 
 // ─── FASE 7: Admin firma y sella ronda de revisión ───────────────────────────
 
-test('F7 — Admin sella la ronda de revisión', async ({ page }) => {
+test.fixme('F7 — Admin sella la ronda de revisión', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -300,7 +339,7 @@ test('F7 — Admin sella la ronda de revisión', async ({ page }) => {
 
 let APPROVAL_ROUND_ID = '';
 
-test('F8 — Crear ronda de APROBACIÓN', async ({ page }) => {
+test.fixme('F8 — Crear ronda de APROBACIÓN', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -331,7 +370,7 @@ test('F8 — Crear ronda de APROBACIÓN', async ({ page }) => {
 
 // ─── FASE 9: Sellar aprobación → doc.status='approved' ───────────────────────
 
-test('F9 — Sellar ronda de aprobación', async ({ page }) => {
+test.fixme('F9 — Sellar ronda de aprobación', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -361,7 +400,7 @@ test('F9 — Sellar ronda de aprobación', async ({ page }) => {
 
 // ─── FASE 10: Verificar Archivo del Proyecto ─────────────────────────────────
 
-test('F10 — Verificar People Book y Archivo', async ({ page }) => {
+test.fixme('F10 — Verificar People Book y Archivo', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -390,7 +429,7 @@ test('F10 — Verificar People Book y Archivo', async ({ page }) => {
 
 // ─── FASE 11: Revocar acceso del firmante ────────────────────────────────────
 
-test('F11 — Revocar acceso del firmante invitado', async ({ page }) => {
+test.fixme('F11 — Revocar acceso del firmante invitado', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 
@@ -409,7 +448,7 @@ test('F11 — Revocar acceso del firmante invitado', async ({ page }) => {
 
 // ─── FASE 12: Verificar que el firmante revocado no puede acceder ─────────────
 
-test('F12 — Firmante revocado no puede acceder al portal', async ({ page }) => {
+test.fixme('F12 — Firmante revocado no puede acceder al portal', async ({ page }) => {
   await page.goto(`${BASE}/client/`);
   await page.waitForTimeout(1000);
 
@@ -432,7 +471,7 @@ test('F12 — Firmante revocado no puede acceder al portal', async ({ page }) =>
 
 // ─── RESUMEN ──────────────────────────────────────────────────────────────────
 
-test('RESUMEN — Estado final del proyecto', async ({ page }) => {
+test.fixme('RESUMEN — Estado final del proyecto', async ({ page }) => {
   await page.goto(BASE);
   await login(page);
 

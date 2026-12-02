@@ -1,10 +1,10 @@
 // Prueba end-to-end con la aplicación real (Chrome headless) y dos sesiones contra un servidor
 // descartable: reproduce el defecto original (una sesión atrasada reabría lo que otra finalizó).
-// Uso: node tests/e2e_sync_delta_app.cjs      (Playwright se toma del skill gxp-evidencias)
+// Uso: node tests/e2e_sync_delta_app.cjs      (Playwright se resuelve con tests/_playwright.cjs)
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const SRV = path.resolve(__dirname, '..');
-const { chromium } = require(path.resolve(SRV, '..', '.claude/skills/gxp-evidencias/node_modules/playwright'));
+const { chromium } = require('./_playwright.cjs');
 
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
@@ -31,7 +31,7 @@ async function hasta(fn, ms = 15000, paso = 300) {
     const A = await (await b.newContext()).newPage(), B = await (await b.newContext()).newPage();
     A.on('pageerror', e => console.log('  [A pageerror]', e.message));
     B.on('pageerror', e => console.log('  [B pageerror]', e.message));
-    await A.goto(base + '/', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await A.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
 
     // 1) A crea el proyecto (la página recarga sola) y arma protocolo, carpeta y dos pruebas
     await A.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'E2E delta' }).catch(() => {}));
@@ -53,7 +53,7 @@ async function hasta(fn, ms = 15000, paso = 300) {
     ok(lleg && lleg.groups[0]._srev > 0, 'los elementos quedaron sellados con su revisión (_srev)');
 
     // 2) B abre el proyecto desde el servidor (otro navegador)
-    await B.goto(base + '/', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await B.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
     await B.evaluate((pid) => window.ValidationSuite.projects.switchTo(pid).catch(() => {}), PID);
     await esperar(3500); await B.waitForLoadState('domcontentloaded'); await esperar(1500);
     const bTiene = await hasta(() => B.evaluate(() => tests.length === 3 && groups.length === 2));
@@ -108,7 +108,7 @@ async function hasta(fn, ms = 15000, paso = 300) {
     //    (caso del skill de evidencias: perfil limpio de Chrome)
     const C = await (await b.newContext()).newPage();
     C.on('pageerror', e => console.log('  [C pageerror]', e.message));
-    await C.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await C.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
     const cOk = await hasta(() => C.evaluate(() => window.ValidationSuite.projects.getActiveId() && tests.length === 3 ? true : null), 20000);
     ok(!!cOk, 'un navegador nuevo descarga el proyecto del servidor al arrancar');
     ok(await C.evaluate((pid) => window.VS.Storage.hasDeltaBase(pid) && window.VS.Storage.getBaseRev(pid) > 0, PID), 'ese navegador adoptó la revisión del servidor (puede guardar por diferencias)');

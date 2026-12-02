@@ -1,24 +1,148 @@
 """
 test_bridge_client.py
 ======================
-Integration tests for the bridge Documental -> Firmas (Fase 4): send-to-firmas and
+Pruebas de integracion del puente Documental -> Firmas (Fase 4): send-to-firmas y
 firmas-comments.
 
-Run against http://localhost:11294 (Suite Documental, ALLOW_NO_AUTH=true) AND against
-the Suite de Revision y Firmas running at FIRMAS_BASE_URL (same value the server under
-test has configured) -- both must be up before running these tests, same convention as
-test_revision_workflow.py.
+Autocontenido: levanta SU PROPIO server.py (DB_PATH/DATA_DIR temporales, ALLOW_NO_AUTH=true,
+puerto libre) apuntado a un Firmas simulado (stub HTTP en este archivo) con BRIDGE_API_KEY
+configurada. No toca el servidor del usuario en 11294 ni su base. La contraparte real del
+puente (rutas /bridge/* de Firmas) se prueba en suite-revision-firmas/tests/test_bridge.py.
+
+Antes esta prueba apuntaba a http://localhost:11294 fijo: contra el servidor real del usuario
+(con auth) devolvia 401 "No autenticado", y sin Firmas levantado el puente da 503.
 
 Endpoint reference:
   POST /api/projects/{proj}/documents/{type}/send-to-firmas    -> push document
   GET  /api/projects/{proj}/documents/{type}/firmas-comments   -> pull comments
 """
 
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import pytest
 import requests
 
-BASE = "http://localhost:11294"
+SERVER_PY = Path(__file__).resolve().parent.parent / "server.py"
+BRIDGE_KEY = "test-bridge-key-" + uuid.uuid4().hex
+
+# Estado del Firmas simulado: (proyecto, doc_type) enviados.
+_pushed: set = set()
+_RE_PUSH = re.compile(r"^/bridge/projects/([^/]+)/documents/([^/]+)$")
+_RE_COMM = re.compile(r"^/bridge/projects/([^/]+)/documents/([^/]+)/comments$")
+_RE_PROJ = re.compile(r"^/bridge/projects/([^/]+)$")
+
+
+class _FirmasStub(BaseHTTPRequestHandler):
+    def log_message(self, *a):  # silencio
+        pass
+
+    def _reply(self, code, body):
+        raw = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _authed(self):
+        if self.headers.get("X-Bridge-Key") != BRIDGE_KEY:
+            self._reply(401, {"detail": "Bridge key invalida"})
+            return False
+        return True
+
+    def do_PUT(self):
+        if not self._authed():
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(n)
+        m = _RE_PUSH.match(self.path)
+        if m:
+            _pushed.add((m.group(1), m.group(2)))
+            return self._reply(200, {"ok": True})
+        if _RE_PROJ.match(self.path):
+            return self._reply(200, {"ok": True, "created": True})
+        self._reply(404, {"detail": "Not Found"})
+
+    def do_GET(self):
+        if not self._authed():
+            return
+        m = _RE_COMM.match(self.path)
+        if m:
+            if (m.group(1), m.group(2)) not in _pushed:
+                return self._reply(404, {"detail": "Documento no encontrado en Firmas"})
+            return self._reply(200, {"ok": True, "comments": []})
+        self._reply(404, {"detail": "Not Found"})
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def bridge_base():
+    stub = ThreadingHTTPServer(("127.0.0.1", 0), _FirmasStub)
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    port = _free_port()
+    tmp = tempfile.mkdtemp(prefix="smart_validation_bridge_")
+    env = {
+        **os.environ,
+        "DATA_DIR": tmp,
+        "DB_PATH": os.path.join(tmp, "smart_validation.db"),
+        "ALLOW_NO_AUTH": "true",
+        "PORT": str(port),
+        "FIRMAS_BASE_URL": f"http://127.0.0.1:{stub.server_address[1]}",
+        "BRIDGE_API_KEY": BRIDGE_KEY,
+    }
+    env.pop("AUTH_SECRET_KEY", None)
+    env["DATABASE_URL"] = ""
+    log = open(os.path.join(tmp, "server_test.log"), "w", encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, "-u", str(SERVER_PY), str(port)],
+                            cwd=str(SERVER_PY.parent), env=env, stdout=log, stderr=subprocess.STDOUT)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                if requests.get(f"{base}/health", timeout=1).status_code == 200:
+                    break
+            except requests.RequestException:
+                pass
+            if proc.poll() is not None:
+                raise RuntimeError("server.py termino antes de levantar; ver " + log.name)
+            time.sleep(0.3)
+        else:
+            raise RuntimeError("server.py no respondio /health a tiempo")
+        yield base
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log.close()
+        stub.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def _bind_base(bridge_base):
+    global BASE
+    BASE = bridge_base
+
+
+BASE = ""
 sess = requests.Session()
 
 

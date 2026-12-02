@@ -1,0 +1,97 @@
+// Utilidades compartidas por las pruebas a_..e_ de tests/defectos (servidor aislado, proyecto sembrado, contadores).
+// No toca el servidor del usuario ni su base: DB_PATH y DATA_DIR van a una carpeta temporal nueva y el puerto es libre.
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
+const { chromium } = require('C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/node_modules/@playwright/test');
+
+const SRV = path.resolve(__dirname, '..', '..');
+const FIX = path.join(SRV, 'js', 'validation-suite', 'fixtures');
+const PY = process.env.SV_PYTHON || 'C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/SMART_Validation/.venv/Scripts/python.exe';
+const TMP_BASE = process.env.SV_TMP_BASE || 'C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad/dedit';
+
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const fixture = (nombre) => JSON.parse(fs.readFileSync(path.join(FIX, nombre + '.json'), 'utf8'));
+
+function contadores(titulo) {
+  const c = { fallos: 0 };
+  c.ok = (cond, msg) => { console.log((cond ? 'OK   ' : 'FALLA') + ' ' + msg); if (!cond) c.fallos++; };
+  c.info = (msg) => console.log('INFO ' + msg);
+  c.fin = () => { console.log(c.fallos ? titulo + ': FALLARON ' + c.fallos : titulo + ': TODO OK'); return c.fallos ? 1 : 0; };
+  return c;
+}
+
+async function levantar() {
+  const port = await libre();
+  if ([11294, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
+  fs.mkdirSync(TMP_BASE, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(TMP_BASE, 'def_'));
+  const env = { ...process.env, ALLOW_NO_AUTH: 'true', DB_PATH: path.join(tmp, 't.db'), DATA_DIR: tmp,
+    DATABASE_URL: '', FIRMAS_BASE_URL: '', BRIDGE_API_KEY: '', PORT: String(port) };
+  delete env.AUTH_SECRET_KEY;
+  const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
+  const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
+  const base = `http://127.0.0.1:${port}`;
+  let arriba = false;
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+  if (!arriba) { try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) {} throw new Error('servidor no arranco, ver ' + tmp); }
+  const detener = async () => {
+    try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { srv.kill(); } catch (__) {} }
+    await esperar(500);
+    let sigue = false; try { sigue = (await fetch(base + '/health')).ok; } catch (_) {}
+    return !sigue;
+  };
+  return { base, port, tmp, detener };
+}
+
+// Crea un proyecto con snapshot y, opcionalmente, documentos del paquete (se guardan tambien en la tabla documents).
+async function crearProyecto(base, datos, docs) {
+  const r = await fetch(base + '/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+  const j = await r.json();
+  if (!j.ok) throw new Error('no se pudo crear ' + datos.name + ': ' + JSON.stringify(j));
+  const packageDocs = (docs || []).map(d => ({ type: d.type, code: d.document.code, version: d.document.version, title: d.document.titleEs,
+    data: d, fileName: d.type + '.json', loadedAt: new Date().toISOString() }));
+  const snap = { version: '3.0', systemInfo: { systemName: datos.system_name || '', gampCategory: datos.gamp_category || '', cliente: datos.cliente || '' },
+    protocols: [], groups: [], tests: [], projectData: {}, packageDocs };
+  const s = await fetch(base + '/api/projects/' + j.id + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snapshot: snap, projectName: datos.name, baseRev: 0 }) });
+  if (!s.ok) throw new Error('snapshot ' + s.status);
+  return j.id;
+}
+
+async function docServidor(base, id, tipo) {
+  const r = await fetch(`${base}/api/projects/${id}/documents/${tipo}`);
+  if (!r.ok) return null;
+  const j = await r.json();
+  let c = j.document && j.document.content;
+  if (c && c.data && c.data.type && !c.secciones) c = c.data; // forma envuelta del snapshot
+  return c;
+}
+
+// Abre el marco nuevo en el proyecto y devuelve {p, marco}; el marco es el iframe con la pagina clasica.
+async function abrirMarco(ctx, base, id, seccion) {
+  const p = await ctx.newPage();
+  await p.goto(`${base}/#proyecto/${id}/${seccion || 'documentos'}`, { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 60000 });
+  const marco = p.frames().find(f => f !== p.mainFrame());
+  return { p, marco };
+}
+
+// Abre la pagina clasica sola (sin marco) con el proyecto activo: switchTo recarga la pagina.
+async function abrirClasica(ctx, base, id) {
+  const p = await ctx.newPage();
+  await p.goto(`${base}/index.html?embed=1`, { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.SVLegacy && document.readyState === 'complete', null, { timeout: 60000 });
+  await esperar(1500);
+  const ya = await p.evaluate(() => window.SVLegacy.activeProjectId());
+  if (ya !== id) {
+    await p.evaluate((i) => { window.SVLegacy.switchProject(i); }, id);
+    await p.waitForNavigation({ waitUntil: 'load', timeout: 60000 }).catch(() => {});
+    await p.waitForFunction((i) => window.SVLegacy && window.SVLegacy.activeProjectId() === i, id, { timeout: 60000 });
+  }
+  await p.waitForFunction(() => !document.querySelector('.app-toolbar .tb-dropdown'), null, { timeout: 60000 });
+  await esperar(1000);
+  return p;
+}
+
+module.exports = { chromium, SRV, FIX, esperar, fixture, contadores, levantar, crearProyecto, docServidor, abrirMarco, abrirClasica };

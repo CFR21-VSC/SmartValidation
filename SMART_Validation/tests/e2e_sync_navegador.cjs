@@ -1,9 +1,9 @@
 // Prueba end-to-end del cliente de sincronización contra un servidor descartable (base temporal).
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
-// Playwright se toma del skill gxp-evidencias (npm install allí). Uso: node tests/e2e_sync_navegador.cjs
+// Playwright se resuelve con tests/_playwright.cjs (npm install allí). Uso: node tests/e2e_sync_navegador.cjs
 const SRV = path.resolve(__dirname, '..');
-const { chromium } = require(path.resolve(SRV, '..', '.claude/skills/gxp-evidencias/node_modules/playwright'));
+const { chromium } = require('./_playwright.cjs');
 
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
@@ -25,8 +25,8 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
     const A = await ctxA.newPage(), B = await ctxB.newPage();
     const posts = [];
     A.on('request', r => { if (r.method() === 'POST' && /\/snapshot$/.test(r.url())) posts.push({ enc: r.headers()['content-encoding'], t: Date.now() }); });
-    await A.goto(base + '/', { waitUntil: 'domcontentloaded' }); await esperar(2500);
-    await B.goto(base + '/', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await A.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await B.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
     const tieneVS = await A.evaluate(() => !!(window.VS && window.VS.Storage && window.VS.Storage.getBaseRev));
     ok(tieneVS, 'VS.Storage con control de versión cargado en la página');
 

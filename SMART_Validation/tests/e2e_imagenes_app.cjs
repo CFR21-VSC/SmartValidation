@@ -1,11 +1,11 @@
 // Imágenes de evidencia con la aplicación real: carga bajo demanda (no todas en memoria al abrir),
 // el flag hasImage sobrevive a guardar sin haber cargado la imagen, sincronización por índice liviano
 // (solo se bajan las que faltan) y optimización sin pérdida en el servidor.
-// Uso: node tests/e2e_imagenes_app.cjs      (Playwright se toma del skill gxp-evidencias)
+// Uso: node tests/e2e_imagenes_app.cjs      (Playwright se resuelve con tests/_playwright.cjs)
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const SRV = path.resolve(__dirname, '..');
-const { chromium } = require(path.resolve(SRV, '..', '.claude/skills/gxp-evidencias/node_modules/playwright'));
+const { chromium } = require('./_playwright.cjs');
 
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
@@ -31,7 +31,7 @@ const N = 30;
     const A = await (await b.newContext()).newPage(), B = await (await b.newContext()).newPage();
     A.on('pageerror', e => console.log('  [A pageerror]', e.message));
     B.on('pageerror', e => console.log('  [B pageerror]', e.message));
-    await A.goto(base + '/', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await A.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
     await A.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'E2E imagenes' }).catch(() => {}));
     await esperar(3500); await A.waitForLoadState('domcontentloaded');
     const PID = await hasta(() => A.evaluate(() => window.ValidationSuite.projects.getActiveId()));
@@ -78,7 +78,7 @@ const N = 30;
     // 4) B (navegador sin imágenes) abre el proyecto: baja solo lo que falta, con el índice
     const reqs = [];
     B.on('request', r => { const u = r.url(); if (/\/evidence/.test(u)) reqs.push(u.replace(base, '')); });
-    await B.goto(base + '/', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await B.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
     await B.evaluate((pid) => window.ValidationSuite.projects.switchTo(pid).catch(() => {}), PID);
     await esperar(3500); await B.waitForLoadState('domcontentloaded'); await esperar(1500);
     await B.evaluate((pid) => _downloadAllEvidenceFromServer(pid), PID);

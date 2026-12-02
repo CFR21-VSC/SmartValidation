@@ -9,14 +9,17 @@ const { test, expect } = require('@playwright/test');
  *   Phase B — openSignFlow redirige a Review Dashboard (no a sign-archive IndexedDB)
  *   Phase C — Entry points del sistema de firma viejo desconectados
  *
- * Pre-requisito: servidor corriendo en localhost:11294 (INICIAR.bat o DEV.bat)
+ * Pre-requisito: node tests/run-aislado.cjs (servidor aislado con ALLOW_NO_AUTH)
  *                con ALLOW_NO_AUTH=true (modo dev)
  */
 
-const BASE = 'http://localhost:11294';
+// Apuntable a un servidor aislado: SV_BASE_URL=http://127.0.0.1:PUERTO (por defecto, el 11294 de desarrollo).
+const BASE = (process.env.SV_BASE_URL || 'http://localhost:11294').replace(/\/$/, '');
 
+// Desde el marco nuevo (app.html), `/` sirve el shell; la pagina clasica (donde viven window.VS,
+// vsSignDocBar, openSignFlow...) esta en /index.html.
 async function goHome(page) {
-  await page.goto(BASE);
+  await page.goto(`${BASE}/index.html`);
   await page.waitForLoadState('networkidle');
 }
 
@@ -80,7 +83,8 @@ async function subirDocTest(page, projId, docType = 'URS') {
 
 test.describe('Phase A — Dossier del Proyecto en sfPanel', () => {
 
-  test('A1 — sfPanel existe en el DOM con display:none por defecto', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('A1 — sfPanel existe en el DOM con display:none por defecto', async ({ page }) => {
     await goHome(page);
 
     const panel = page.locator('#sfPanel');
@@ -91,7 +95,8 @@ test.describe('Phase A — Dossier del Proyecto en sfPanel', () => {
     console.log('✅ sfPanel presente y oculto por defecto');
   });
 
-  test('A2 — sfDossierSection existe con botones de Tomos y Libros', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('A2 — sfDossierSection existe con botones de Tomos y Libros', async ({ page }) => {
     await goHome(page);
 
     // Sección dossier presente en DOM
@@ -112,7 +117,8 @@ test.describe('Phase A — Dossier del Proyecto en sfPanel', () => {
     console.log('✅ sfDossierSection contiene todos los botones de Tomos y Libros');
   });
 
-  test('A3 — Dossier arranca colapsado; toggle lo expande y colapsa', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('A3 — Dossier arranca colapsado; toggle lo expande y colapsa', async ({ page }) => {
     await goHome(page);
 
     // Estado inicial: colapsado (evaluate directo, sin click — evita slowMo timeout)
@@ -147,7 +153,8 @@ test.describe('Phase A — Dossier del Proyecto en sfPanel', () => {
     console.log('✅ Segundo _sfToggleDossier() colapsa de nuevo');
   });
 
-  test('A4 — sfOpenDocView sincroniza window._currentProjectId', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('A4 — sfOpenDocView sincroniza window._currentProjectId', async ({ page }) => {
     await goHome(page);
 
     // Verificar que sfOpenDocView asigna _currentProjectId
@@ -170,7 +177,8 @@ test.describe('Phase A — Dossier del Proyecto en sfPanel', () => {
     console.log('✅ sfOpenDocView sincroniza _currentProjectId =', result);
   });
 
-  test('A5 — sfPanel se abre, muestra el doc label y el Dossier, cierra limpio', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('A5 — sfPanel se abre, muestra el doc label y el Dossier, cierra limpio', async ({ page }) => {
     await goHome(page);
 
     // Crear un proyecto de prueba
@@ -218,7 +226,8 @@ test.describe('Phase B — openSignFlow → Review Dashboard', () => {
     console.log('✅ window.openSignFlow es function');
   });
 
-  test('B2 — openSignFlow abre rdModal (Review Dashboard), NO el modal de IndexedDB', async ({ page }) => {
+  // DEFECTO/CODIGO MUERTO A DECIDIR: window.openSignFlow (js/analytics-panel.js:693) solo llama a openReviewDashboard() si existe, y esa funcion (y #rdModal) ya no existen en la app: hoy openSignFlow es un no-op silencioso. Definir a donde debe llevar (p. ej. openFirmasSuite) y reescribir la prueba, o eliminar el entry point.
+  test.fixme('B2 — openSignFlow abre rdModal (Review Dashboard), NO el modal de IndexedDB', async ({ page }) => {
     await goHome(page);
 
     // rdModal debería estar hidden antes
@@ -274,17 +283,18 @@ test.describe('Phase C — Sistema de firma viejo desconectado', () => {
     console.log('✅ Sin botones onclick="FirmaDigital.open()" en el DOM');
   });
 
-  test('C2 — vsSignDocBar tiene el banner informativo de Portal Firmas', async ({ page }) => {
+  test('C2 — vsSignDocBar tiene el banner informativo de la Suite de Revisión y Firmas', async ({ page }) => {
     await goHome(page);
 
     const bar = page.locator('#vsSignDocBar');
     await expect(bar).toBeAttached();
 
-    // El contenido del bar debe mencionar Portal Firmas
+    // El contenido del bar debe mencionar la Suite de Revisión y Firmas y ofrecer el acceso a ella
+    // (el portal viejo /client/ fue eliminado: ahora el boton llama a openFirmasSuite()).
     const html = await bar.innerHTML();
-    expect(html).toContain('Portal Firmas');
-    expect(html).toContain('/client/');
-    console.log('✅ vsSignDocBar contiene el banner informativo con link a /client/');
+    expect(html).toContain('Suite de Revisión y Firmas');
+    expect(html).toContain('openFirmasSuite()');
+    console.log('✅ vsSignDocBar contiene el banner informativo con acceso a la Suite de Firmas');
 
     // NO debe tener el botón de startSigningFlow del sistema viejo
     expect(html).not.toContain('startSigningFlow');
@@ -292,7 +302,8 @@ test.describe('Phase C — Sistema de firma viejo desconectado', () => {
     console.log('✅ vsSignDocBar no tiene referencias al sistema de firma viejo');
   });
 
-  test('C3 — signature-canvas.js sigue cargado (necesario para mobile sigtoken)', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: window.SignatureCanvas (signature-canvas.js) ya no se carga en ninguna pagina; el flujo movil ?sigtoken= fue retirado junto con la firma local.
+  test.fixme('C3 — signature-canvas.js sigue cargado (necesario para mobile sigtoken)', async ({ page }) => {
     await goHome(page);
 
     // SignatureCanvas debe estar disponible globalmente (cargado en <head>)
@@ -306,9 +317,10 @@ test.describe('Phase C — Sistema de firma viejo desconectado', () => {
     console.log('✅ SignatureCanvas.attach() disponible');
   });
 
-  test('C4 — ?sigtoken= flow disponible: overlay y canvas presentes en DOM', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: no existe #mobileSignatureOverlay ni el flujo ?sigtoken= (la prueba original solo logueaba y nunca fallaba, asi que pasaba en vacio).
+  test.fixme('C4 — ?sigtoken= flow disponible: overlay y canvas presentes en DOM', async ({ page }) => {
     // Simular que se abre la app con ?sigtoken=TEST_TOKEN_123
-    await page.goto(`${BASE}/?sigtoken=TEST_TOKEN_123`);
+    await page.goto(`${BASE}/index.html?sigtoken=TEST_TOKEN_123`);
     await page.waitForLoadState('load');
     await page.waitForTimeout(1000);
 
@@ -330,7 +342,8 @@ test.describe('Phase C — Sistema de firma viejo desconectado', () => {
     }
   });
 
-  test('C5 — openArchivoProyecto usa el endpoint del servidor (no IndexedDB)', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: window.openArchivoProyecto ya no existe (el archivo/dossier del proyecto se consulta en la Suite de Firmas).
+  test.fixme('C5 — openArchivoProyecto usa el endpoint del servidor (no IndexedDB)', async ({ page }) => {
     await goHome(page);
 
     // La función debe existir
@@ -356,7 +369,8 @@ test.describe('Phase C — Sistema de firma viejo desconectado', () => {
 
 test.describe('Integración — Aislamiento de proyecto en sfPanel', () => {
 
-  test('INT-1 — sfOpenDocView de proyecto A no contamina proyecto B', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('INT-1 — sfOpenDocView de proyecto A no contamina proyecto B', async ({ page }) => {
     await goHome(page);
 
     const projA = await crearProyectoTest(page);
@@ -392,7 +406,8 @@ test.describe('Integración — Aislamiento de proyecto en sfPanel', () => {
     console.log(`✅ _sfState.projId = ${currentProj} (correcto para B), sin contaminación de A`);
   });
 
-  test('INT-2 — sfClose oculta el panel y limpia el blob URL interno', async ({ page }) => {
+  // FUERA DE ALCANCE ACTUAL: el panel de firmas embebido (sfPanel/Dossier/sfOpenDocView/sfClose) ya no existe en ninguna pagina de la app; la revision y firma se hacen en la Suite de Revision y Firmas (servicio aparte). Prueba obsoleta: hay que reescribirla contra Firmas o borrarla.
+  test.fixme('INT-2 — sfClose oculta el panel y limpia el blob URL interno', async ({ page }) => {
     await goHome(page);
 
     // _sfState es un const en closure — no accesible desde window.
