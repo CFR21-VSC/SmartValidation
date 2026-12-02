@@ -999,6 +999,157 @@ def _ensure_project_code_column(db) -> bool:
     return _HAS_PROJECT_CODE
 
 
+_FLAG_ACCESOS_EXPLICITOS = "accesos_explicitos_v1"
+_MIGRACION_GRANTED_BY = "migracion-roles-2026-12"
+# Tablas con project_id que pueden quedar con filas huerfanas (constantes: van a SQL dinamico).
+_TABLAS_CON_PROJECT_ID = ("evidence_images", "test_executions", "documents", "audit_events")
+_MAX_SIN_MIEMBROS_LOG = 50
+
+
+def _ensure_schema_flags(db) -> bool:
+    """Crea schema_flags (banderas de migraciones de una sola vez). Tolerante: ante un error lo registra,
+    devuelve False y el servidor sigue (la migracion que la necesita se reintenta en el proximo arranque)."""
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS schema_flags "
+                   "(name TEXT PRIMARY KEY, applied_at REAL NOT NULL)")
+        return True
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] ADVERTENCIA: no se pudo crear schema_flags ({type(e).__name__}): {e}")
+        return False
+
+
+def _schema_flag(db, name: str) -> bool:
+    return bool(db.execute("SELECT 1 FROM schema_flags WHERE name = ?", (name,)).fetchone())
+
+
+def _set_schema_flag(db, name: str) -> None:
+    db.execute("INSERT INTO schema_flags (name, applied_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
+               (name, time.time()))
+
+
+def _contar(db, sql: str, params: tuple = ()) -> int:
+    row = db.execute(sql, params).fetchone()
+    return int(row["n"] or 0) if row else 0
+
+
+def _diagnostico_accesos(db) -> dict:
+    """Solo informa (nunca lanza): filas con project_id inexistente y proyectos sin ningun miembro de trabajo
+    (un proyecto asi solo lo ve el superadministrador, que no trabaja dentro de el)."""
+    huerfanas, sin_miembros = {}, []
+    for tabla in _TABLAS_CON_PROJECT_ID:
+        try:
+            n = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id IS NOT NULL AND project_id <> '' "
+                            "AND project_id NOT IN (SELECT id FROM projects)")
+            if n:
+                huerfanas[tabla] = n
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[DB] accesos explicitos: no se pudo contar huerfanas de {tabla} ({type(e).__name__})")
+    try:
+        rows = db.execute(
+            "SELECT p.id, p.name FROM projects p WHERE NOT EXISTS ("
+            "SELECT 1 FROM project_access pa JOIN users u ON u.id = pa.user_id "
+            "WHERE pa.project_id = p.id AND COALESCE(u.is_superadmin, 0) = 0 "
+            "AND u.role IN ('admin', 'analyst', 'auditor')) ORDER BY p.created_at, p.id").fetchall()
+        sin_miembros = [(r["id"], r["name"]) for r in rows]
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] accesos explicitos: no se pudo listar proyectos sin miembros ({type(e).__name__})")
+    aviso_cuentas = False
+    try:
+        aviso_cuentas = bool(sin_miembros) and _contar(
+            db, "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND COALESCE(is_superadmin, 0) = 0 "
+                "AND is_active = 1") == 0
+    except Exception:
+        _db_rollback_quiet(db)
+    if huerfanas:
+        print(f"[DB] accesos explicitos: filas huerfanas (project_id inexistente): {huerfanas}")
+    if sin_miembros:
+        # repr(): un nombre de proyecto con saltos de linea no puede falsificar lineas del log
+        lista = ", ".join(f"{i}: {str(n)[:60]!r}" for i, n in sin_miembros[:_MAX_SIN_MIEMBROS_LOG])
+        extra = f" (+{len(sin_miembros) - _MAX_SIN_MIEMBROS_LOG} mas)" if len(sin_miembros) > _MAX_SIN_MIEMBROS_LOG else ""
+        print(f"[DB] accesos explicitos: proyectos sin miembros: {len(sin_miembros)} ({lista}){extra}")
+    if aviso_cuentas:
+        print("[DB] accesos explicitos: AVISO: hay proyectos y ninguna cuenta de administrador de trabajo activa "
+              "(distinta de la de superadministracion). Crear la cuenta de trabajo y asignarla a cada proyecto.")
+    return {"huerfanas": huerfanas, "sin_miembros": sin_miembros}
+
+
+def _migrar_accesos_explicitos(db) -> dict:
+    """Da acceso explicito (fila en project_access) a cada administrador y auditor existente sobre cada proyecto
+    existente, y borra las filas del superadministrador. Una sola vez (bandera accesos_explicitos_v1),
+    en UNA transaccion: ante cualquier error hace ROLLBACK, no deja bandera ni filas a medias y se reintenta
+    en el proximo arranque. Nunca lanza. SQL estandar (SQLite y PostgreSQL)."""
+    if not _ensure_schema_flags(db):
+        print("[DB] accesos explicitos: ADVERTENCIA: sin schema_flags no se aplica la migracion")
+        return {"error": "sin_schema_flags"}
+    try:
+        if _schema_flag(db, _FLAG_ACCESOS_EXPLICITOS):
+            print("[DB] accesos explicitos: ya aplicada")
+            _diagnostico_accesos(db)
+            return {"ya_aplicada": True}
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] accesos explicitos: ADVERTENCIA: no se pudo leer la bandera ({type(e).__name__}): {e}")
+        return {"error": "bandera"}
+    now = time.time()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        if _schema_flag(db, _FLAG_ACCESOS_EXPLICITOS):   # otro proceso la aplico mientras esperabamos el candado
+            db.execute("ROLLBACK")
+            print("[DB] accesos explicitos: ya aplicada")
+            return {"ya_aplicada": True}
+        antes = _contar(db, "SELECT COUNT(*) AS n FROM project_access")
+        db.execute(
+            "INSERT INTO project_access (user_id, project_id, access_level, granted_by, granted_at) "
+            "SELECT u.id, p.id, 'read', ?, ? FROM users u CROSS JOIN projects p "
+            "WHERE u.role IN ('admin', 'auditor') AND COALESCE(u.is_superadmin, 0) = 0 "
+            "ON CONFLICT(user_id, project_id) DO NOTHING", (_MIGRACION_GRANTED_BY, now))
+        creadas = _contar(db, "SELECT COUNT(*) AS n FROM project_access") - antes
+        sa_filas = _contar(db, "SELECT COUNT(*) AS n FROM project_access WHERE user_id IN "
+                               "(SELECT id FROM users WHERE COALESCE(is_superadmin, 0) = 1)")
+        db.execute("DELETE FROM project_access WHERE user_id IN "
+                   "(SELECT id FROM users WHERE COALESCE(is_superadmin, 0) = 1)")
+        db.execute(
+            "INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+            "VALUES (NULL, NULL, 'sistema', 'migracion_accesos', ?, NULL, ?)",
+            (f"Accesos explicitos: {creadas} fila(s) creada(s) para administradores y auditores; "
+             f"{sa_filas} fila(s) del superadministrador borrada(s)", now))
+        _set_schema_flag(db, _FLAG_ACCESOS_EXPLICITOS)
+        db.execute("COMMIT")
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] accesos explicitos: ADVERTENCIA: la migracion fallo y se revirtio entera "
+              f"({type(e).__name__}): {e}. Se reintenta en el proximo arranque.")
+        return {"error": type(e).__name__}
+    diag = _diagnostico_accesos(db)
+    print(f"[DB] accesos explicitos: {creadas} fila(s) creada(s), {sa_filas} fila(s) del superadministrador "
+          f"borrada(s), huerfanas: {diag['huerfanas'] or 0}, proyectos sin miembros: {len(diag['sin_miembros'])}")
+    return {"filas_creadas": creadas, "filas_superadmin_borradas": sa_filas,
+            "huerfanas": diag["huerfanas"], "sin_miembros": diag["sin_miembros"]}
+
+
+def _dar_acceso_creador(db, user, proj_id: str, ip: str) -> None:
+    """Quien crea un proyecto (administrador; nunca el superadministrador ni el modo desarrollo) queda como
+    miembro. Se llama dentro de la transaccion de la creacion: si falla, lanza y la creacion se revierte."""
+    ident = _identidad(user)
+    if ident is None or ident["sa"] or ident["dev"] or ident["role"] not in ROLES_DE_TRABAJO:
+        return
+    row = db.execute("SELECT id FROM users WHERE username = ?", (ident["username"],)).fetchone()
+    if not row:
+        return
+    now = time.time()
+    db.execute(
+        "INSERT INTO project_access (user_id, project_id, access_level, granted_by, granted_at) "
+        "VALUES (?, ?, 'read', ?, ?) ON CONFLICT(user_id, project_id) DO NOTHING",
+        (row["id"], proj_id, ident["username"], now))
+    db.execute(
+        "INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+        "VALUES (?, NULL, ?, 'admin_access_grant', ?, ?, ?)",
+        (proj_id, ident["username"], "Acceso automático por crear el proyecto", ip, now))
+
+
 def _clean_project_code(v):
     """None = ausente/invalido (no pisar); '' = vacio o solo espacios (borrar); str = codigo valido
     (recortado, max 64). Se rechazan caracteres de control (Cc), de formato/bidi/ancho cero (Cf) y
@@ -3579,8 +3730,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True})
 
     def _api_projects_create(self, user):
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede crear proyectos"})
+        if not self._exigir(_get_db(), user, "crear_proyecto"):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -3635,6 +3786,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
                 VALUES (?, NULL, ?, 'project_create', ?, ?, ?)
             """, (proj_id, user.get("u"), f"Creó proyecto '{name}'", self._get_client_ip(), now))
+            _dar_acceso_creador(db, user, proj_id, self._get_client_ip())
             db.execute("COMMIT")
         except Exception as e:
             try:
@@ -3691,7 +3843,13 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         No se propaga sola a Firmas: viaja junto con el próximo documento que se envíe (ver
         _bridge_push_document), igual que ya pasa con correcciones de documentos."""
-        if user.get("r") != "admin":
+        db = _get_db()
+        crea = not _proyecto_existe(db, proj_id)
+        if crea:
+            # Creacion implicita: solo quien puede crear proyectos y no es el superadministrador.
+            if not self._exigir_creacion_implicita(db, user, proj_id):
+                return
+        elif user.get("r") != "admin":
             return self._send_json(403, {"ok": False, "error": "Solo admin puede editar el proyecto"})
         data = self._read_json_body()
         if data is None:
@@ -3708,24 +3866,32 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {"ok": False, "error": "partner_logo debe ser un data URL de imagen"})
         if len(partner_logo) > 2_000_000:
             return self._send_json(400, {"ok": False, "error": "El logo es demasiado grande (máx ~1.5MB)"})
-        db = _get_db()
         now = time.time()
-        db.execute("""
-            INSERT INTO projects (id, name, cliente, partner_logo, status, created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'in_progress', ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at
-        """, (proj_id, proj_id, cliente or None, partner_logo or None, user.get("u"), now, now))
-        if touch_cliente:
-            db.execute("UPDATE projects SET cliente=? WHERE id=?", (cliente or None, proj_id))
-        if touch_logo:
-            db.execute("UPDATE projects SET partner_logo=? WHERE id=?", (partner_logo or None, proj_id))
-        db.execute("""
-            INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
-            VALUES (?, NULL, ?, 'project_branding_set', ?, ?, ?)
-        """, (proj_id, user.get("u"),
-              f"Actualizó datos de cliente/partner: '{cliente}'" if cliente else "Quitó el cliente/partner",
-              self._get_client_ip(), now))
-        db.commit()
+        try:
+            _db_rollback_quiet(db)   # limpia una transaccion abortada que haya quedado en la conexion
+            db.execute("BEGIN")
+            db.execute("""
+                INSERT INTO projects (id, name, cliente, partner_logo, status, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'in_progress', ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at
+            """, (proj_id, proj_id, cliente or None, partner_logo or None, user.get("u"), now, now))
+            if touch_cliente:
+                db.execute("UPDATE projects SET cliente=? WHERE id=?", (cliente or None, proj_id))
+            if touch_logo:
+                db.execute("UPDATE projects SET partner_logo=? WHERE id=?", (partner_logo or None, proj_id))
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'project_branding_set', ?, ?, ?)
+            """, (proj_id, user.get("u"),
+                  f"Actualizó datos de cliente/partner: '{cliente}'" if cliente else "Quitó el cliente/partner",
+                  self._get_client_ip(), now))
+            if crea:
+                _dar_acceso_creador(db, user, proj_id, self._get_client_ip())
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[DB] Error al guardar branding: {type(e).__name__}: {e}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar el proyecto."})
         return self._send_json(200, {"ok": True})
 
     def _api_project_export(self, proj_id, user):
@@ -3781,8 +3947,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_import(self, user):
         """Importa un proyecto desde un bundle JSON exportado. Crea proyecto y documentos nuevos."""
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede importar proyectos"})
+        if not self._exigir(_get_db(), user, "crear_proyecto"):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -3816,6 +3982,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     user.get("u"), now, now,
                 )
             )
+            _dar_acceso_creador(db, user, new_proj_id, self._get_client_ip())
             db.execute("COMMIT")
         except Exception as e:
             try:
@@ -4060,11 +4227,17 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_snapshot_save(self, proj_id, user):
         """Write-through: stores full snapshot + extracts packageDocs (atomic)."""
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede sincronizar proyectos"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
-            return
+        if not _proyecto_existe(db, proj_id):
+            # Creacion implicita (primera vez que el proyecto llega al servidor): solo quien puede crear
+            # proyectos y no es el superadministrador; el resto recibe el mismo 404 que un proyecto ajeno.
+            if not self._exigir_creacion_implicita(db, user, proj_id):
+                return
+        else:
+            if user.get("r") != "admin":
+                return self._send_json(403, {"ok": False, "error": "Solo admin puede sincronizar proyectos"})
+            if not self._assert_project_access(db, user, proj_id):
+                return
         data = self._read_json_body()
         if data is None:
             return
@@ -4160,6 +4333,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 sys_info.get("client") or sys_info.get("cliente"),
                 "in_progress", snapshot_str, now, user.get("u"), now, now
             ) + ((_code,) if _HAS_PROJECT_CODE else ()))
+            if not _cur:
+                _dar_acceso_creador(db, user, proj_id, self._get_client_ip())
             db.execute("COMMIT")
         except Exception as e:
             try:
@@ -5081,6 +5256,18 @@ class SyncHandler(BaseHTTPRequestHandler):
         if decision == PERMITIDO:
             return True
         estado, cuerpo = _respuesta_denegada(decision)
+        self._send_json(estado, cuerpo)
+        return False
+
+    def _exigir_creacion_implicita(self, db, user, proj_id: str) -> bool:
+        """Para rutas que crean el proyecto si no existe (snapshot, branding): True solo si el id es valido,
+        la identidad puede crear_proyecto y NO es el superadministrador. Si no, 404 sin_acceso (el mismo
+        cuerpo que un proyecto ajeno) o 401 sin sesion."""
+        decision = decidir(db, user, "crear_proyecto")
+        ident = _identidad(user)
+        if (decision == PERMITIDO and _is_valid_proj_id(proj_id) and ident is not None and not ident["sa"]):
+            return True
+        estado, cuerpo = _respuesta_denegada(SIN_SESION if decision == SIN_SESION else SIN_ACCESO)
         self._send_json(estado, cuerpo)
         return False
 
@@ -7282,6 +7469,7 @@ def main():
         _ensure_env_users()
         _migrate_to_unified_users()
         _bootstrap_superadmin()
+        _migrar_accesos_explicitos(_get_db())   # despues de marcar al superadministrador (no recibe filas)
         db = _get_db()
         n_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
         if _dba.USE_PG:
