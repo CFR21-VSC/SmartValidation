@@ -23,7 +23,7 @@ from importlib import import_module
 I = import_module('identidad')
 RAIZ = I.RAIZ
 
-FIXTURE = os.path.join(RAIZ, 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json')
+FIXTURE = os.path.join(RAIZ, 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json')
 BASE = json.load(open(FIXTURE, encoding='utf-8-sig'))
 
 fallos = 0

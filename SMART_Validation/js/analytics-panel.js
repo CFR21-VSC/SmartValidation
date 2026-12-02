@@ -243,7 +243,7 @@
         // Recopilar documentos del ciclo activo (aprobados o cargados en la Suite)
         const docs = _collectDocs();
         if (!Object.keys(docs).length) {
-            _showError('No hay documentos en el ciclo activo. Abrí un proyecto o la demo desde el menú de proyectos.');
+            _showError('No hay documentos en el ciclo activo. Abrí un proyecto desde el menú de proyectos.');
             return;
         }
 
@@ -281,7 +281,7 @@
                 if (Object.keys(map).length) return map;
             }
         }
-        // window.packageDocs — modo demo y proyectos cargados en la Suite
+        // window.packageDocs — proyectos cargados en la Suite
         const pkg = (typeof window !== 'undefined' && window.packageDocs) || VS.packageDocs || [];
         if (Array.isArray(pkg) && pkg.length) {
             const map = {};

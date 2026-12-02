@@ -15,7 +15,7 @@
     // ════════════════════════════════════════════════════════════════════
     // ESTADO DE CONTEXTO DEL EDITOR
     // Indica de dónde viene el doc actualmente cargado:
-    //   { kind: 'project'|'template'|'example'|null, projectDocIndex, type, code, version, name }
+    //   { kind: 'project'|'template'|null, projectDocIndex, type, code, version, name }
     // El botón "Guardar al proyecto" solo se habilita cuando kind === 'project'.
     // ════════════════════════════════════════════════════════════════════
     let _vsEditorContext = { kind: null };
@@ -42,23 +42,9 @@
             selector._vsBound = true;
         }
 
-        // Listener del selector de ejemplos pre-completados (botón rojo).
-        // Comparte handler con el selector de plantillas: ambos disparan
-        // vsLoadTemplate() que lee el `value` del select que cambió.
-        // Para evitar confusión, cuando uno cambia el otro se resetea.
-        const examplesSelector = document.getElementById('vsExamplesSelector');
-        if (examplesSelector && !examplesSelector._vsBound) {
-            examplesSelector.addEventListener('change', function (e) {
-                if (selector) selector.value = '';
-                if (projDocSelector) projDocSelector.value = '';
-                vsLoadTemplate(e);
-            });
-            examplesSelector._vsBound = true;
-        }
-        // Cross-reset entre los 3 selectores
+        // Cross-reset entre los selectores
         if (selector && !selector._vsResetCross) {
             selector.addEventListener('change', function () {
-                if (examplesSelector) examplesSelector.value = '';
                 if (projDocSelector) projDocSelector.value = '';
             });
             selector._vsResetCross = true;
@@ -79,19 +65,10 @@
         }
 
         // Preseleccionar plantilla si fue indicada desde el menu unificado.
-        // Buscar primero en el selector de plantillas, luego en el de ejemplos.
         if (preselectTemplate) {
             if (selector && Array.from(selector.options).some(o => o.value === preselectTemplate)) {
                 if (selector.value !== preselectTemplate) {
                     selector.value = preselectTemplate;
-                    if (examplesSelector) examplesSelector.value = '';
-                    vsLoadTemplate();
-                    return;
-                }
-            } else if (examplesSelector && Array.from(examplesSelector.options).some(o => o.value === preselectTemplate)) {
-                if (examplesSelector.value !== preselectTemplate) {
-                    examplesSelector.value = preselectTemplate;
-                    if (selector) selector.value = '';
                     vsLoadTemplate();
                     return;
                 }
@@ -327,9 +304,7 @@
         }
         // Reset de los otros selectores
         const tpl = document.getElementById('vsTemplateSelector');
-        const ex = document.getElementById('vsExamplesSelector');
         if (tpl) tpl.value = '';
-        if (ex) ex.value = '';
 
         const editor = document.getElementById('vsJsonEditor');
         if (editor) editor.value = JSON.stringify(entry.data, null, 2);
@@ -509,10 +484,6 @@
             vsNotify('No hay un proyecto activo donde guardar.', 'warning');
             return false;
         }
-        if (global.ValidationSuite.projects.DEMO_PROJECT_ID && pid === global.ValidationSuite.projects.DEMO_PROJECT_ID) {
-            vsNotify('El proyecto demo no se guarda en el servidor.', 'info');
-            return false;
-        }
 
         _vsSaving = true;
         try {
@@ -618,7 +589,7 @@
         const sendFirmasBtn = document.getElementById('vsBtnSendFirmas');
         const firmasAviso = document.getElementById('vsFirmasAviso');
         // Enviar a Firmas y el aviso de comentarios pendientes solo tienen sentido para el doc real del proyecto
-        // (ctx.kind==='project') -- un ejemplo o plantilla todavía no tiene nada guardado
+        // (ctx.kind==='project') -- una plantilla todavía no tiene nada guardado
         // en la DB del servidor para empujar.
         const showFirmasBtns = !!(_vsEditorContext && _vsEditorContext.kind === 'project');
         if (sendFirmasBtn) sendFirmasBtn.style.display = showFirmasBtns ? '' : 'none';
@@ -645,11 +616,6 @@
             icon = '📄';
             label = 'Editando plantilla vacía: <code>' + escapeHtml(ctx.name || '?') + '</code>';
             meta = 'NO asociada al proyecto — descargá el JSON o importalo después';
-            if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
-        } else if (ctx.kind === 'example') {
-            icon = '★';
-            label = 'Inspeccionando ejemplo: <code>' + escapeHtml(ctx.name || '?') + '</code>';
-            meta = 'Modo lectura informativa — no se persiste';
             if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
         } else {
             badge.style.display = 'none';
@@ -1115,9 +1081,7 @@
         if (!value) {
             // Fallback: leer del selector que tenga value seteado
             const tplSel = document.getElementById('vsTemplateSelector');
-            const exSel = document.getElementById('vsExamplesSelector');
             if (tplSel && tplSel.value) { value = tplSel.value; sourceSelector = tplSel; }
-            else if (exSel && exSel.value) { value = exSel.value; sourceSelector = exSel; }
         }
         if (!value) return;
 
@@ -1139,12 +1103,8 @@
             }
             vsValidateJSONLive();
 
-            // Detectar si vino del selector de plantillas vacías o del de ejemplos
-            // para setear el contexto del editor correctamente. El badge cambia
-            // de color: azul (plantilla) vs rojo (ejemplo).
-            const isExample = sourceSelector && sourceSelector.id === 'vsExamplesSelector';
             _vsEditorContext = {
-                kind: isExample ? 'example' : 'template',
+                kind: 'template',
                 name: value,
                 type: data.type || null,
                 code: (data.document && data.document.code) || null,
@@ -1173,9 +1133,7 @@
         const ctx = _vsEditorContext;
         const p = document.getElementById('vsProjectDocSelector');
         const t = document.getElementById('vsTemplateSelector');
-        const x = document.getElementById('vsExamplesSelector');
         if (t) t.value = '';
-        if (x) x.value = '';
         if (p) p.value = (ctx && ctx.kind === 'project') ? 'pkg-' + ctx.projectDocIndex : '';
     }
 
@@ -1294,9 +1252,7 @@
                 var listResp = await fetch('/api/projects');
                 if (!listResp.ok) throw new Error('Sin conexión al servidor (' + listResp.status + ')');
                 var listData = await listResp.json();
-                var projects = (listData.projects || []).filter(function (p) {
-                    return !/^__demo/.test(p.name || p.id || '');
-                });
+                var projects = listData.projects || [];
                 if (!projects.length) { alert('No hay proyectos para exportar.'); return; }
                 var chosen = projects.length === 1 ? projects[0] : await vsShowProjectPicker(projects);
                 if (!chosen) return;
@@ -1394,7 +1350,7 @@
 
             function isRealProject(p) {
                 var n = p.name || p.id || '';
-                return !/^proj_|^__demo/.test(n);
+                return !/^proj_/.test(n);
             }
 
             projects.forEach(function (p) {
@@ -1644,16 +1600,14 @@
     };
 
     // Carga silenciosa del proyecto activo desde el servidor.
-    // Excluye proyectos demo. Si queda 1 proyecto, lo carga directamente;
+    // Si queda 1 proyecto, lo carga directamente;
     // si quedan múltiples, muestra el picker para que el usuario elija.
     global.vsAutoLoadProjectDocs = async function () {
         try {
             var listResp = await fetch('/api/projects');
             if (!listResp.ok) return;
             var listData = await listResp.json();
-            var projects = (listData.projects || listData.data || []).filter(function (p) {
-                return !/^__demo/.test(p.name || p.id || '');
-            });
+            var projects = listData.projects || listData.data || [];
             if (projects.length === 0) return;
             var chosen = projects.length === 1 ? projects[0] : await vsShowProjectPicker(projects);
             if (!chosen) return;
@@ -1674,7 +1628,7 @@
 
             // Auto-cargar si hay exactamente 1 proyecto con nombre real
             var realProjects = projects.filter(function (p) {
-                return !/^proj_|^__demo/.test(p.name || p.id || '');
+                return !/^proj_/.test(p.name || p.id || '');
             });
             var chosen = (realProjects.length === 1) ? realProjects[0] : await vsShowProjectPicker(projects);
             if (!chosen) return;

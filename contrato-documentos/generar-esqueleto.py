@@ -54,7 +54,7 @@ migrar, cargar = _m1.migrar, _m1.cargar
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 FUENTES = [
-    ('URS', 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json', False,
+    ('URS', 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json', False,
      'contrato-documentos/urs.skeleton.v3.json'),
     ('VP', 'proj_1786639073632_2h83bp.project.json', True,
      'contrato-documentos/vp.skeleton.v3.json'),

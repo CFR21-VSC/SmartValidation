@@ -639,7 +639,7 @@ def asignar(doc, contrato=URS_V3):
 
 
 DOCUMENTOS = [
-    ('fixture URS', 'URS', 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json'),
+    ('fixture URS', 'URS', 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json'),
     ('URS real', 'URS', 'C:/Users/fjbon/OneDrive/Escritorio/EMQC_Emara/Proyecto demo 1 - Emara/ai-docs/URS-EMQC-001.json'),
     ('VP real', 'VP', 'contrato-documentos/ejemplos/vp.instancia.valida.json'),
 ]

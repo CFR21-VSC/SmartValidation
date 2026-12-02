@@ -470,7 +470,7 @@ window.addEventListener('vs:docs-sync', (ev) => {
 function _vsProyectoActivo() {
     const pm = window.ValidationSuite && window.ValidationSuite.projects;
     const pid = pm && pm.getActiveId();
-    return (!pid || pid === pm.DEMO_PROJECT_ID) ? null : pid;
+    return pid || null;
 }
 
 /** Boton fijo "N documentos sin guardar": aparece mientras haya algo que el servidor no tiene. */
@@ -798,12 +798,12 @@ window.vsAbrirSinGuardar = async function () {
     }
 };
 
-/** Documentos con cambios que el servidor todavia no tiene (proyecto activo, no demo). */
+/** Documentos con cambios que el servidor todavia no tiene (proyecto activo). */
 function _vsDocsSinGuardar() {
     try {
         const pm = window.ValidationSuite && window.ValidationSuite.projects;
         const pid = pm && pm.getActiveId();
-        if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return [];
+        if (!pid || !window.VS || !window.VS.Docs) return [];
         return packageDocs.filter(e => e && e.type !== 'PEOPLE' && e.data && window.VS.Docs.isDirty(e));
     } catch (_) { return []; }
 }
@@ -1475,14 +1475,13 @@ document.addEventListener('DOMContentLoaded', async function () {
         try {
             if (!window.ValidationSuite || !window.ValidationSuite.projects || !window.VS || !window.VS.Storage) return;
             const localId = window.ValidationSuite.projects.getActiveId();
-            const DEMO_ID = window.ValidationSuite.projects.DEMO_PROJECT_ID;
             // Documentos: si cambio algo en el servidor (docsSig), se traen sin banner. Aparte del resto del proyecto.
-            if (localId && localId !== DEMO_ID) {
+            if (localId) {
                 try { await _vsPollDocs(localId); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
             }
             // Con base de diferencias: sincronización completa en ambos sentidos (sube lo pendiente y
             // baja lo que otras sesiones cambiaron), sin listar proyectos ni bajar el snapshot entero.
-            if (localId && localId !== DEMO_ID && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
+            if (localId && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
                 const srvRev0 = await window.VS.Storage.getRev(localId);
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
@@ -1492,18 +1491,18 @@ document.addEventListener('DOMContentLoaded', async function () {
             }
             // Consulta liviana: si la revisión del servidor es la que ya tenemos, no hay nada que
             // bajar ni que listar (antes se listaban todos los proyectos cada 15 s).
-            if (localId && localId !== DEMO_ID && window.VS.Storage.getRev) {
+            if (localId && window.VS.Storage.getRev) {
                 const srvRev = await window.VS.Storage.getRev(localId);
                 if (srvRev !== null && srvRev > 0 && srvRev <= window.VS.Storage.getBaseRev(localId) + 0.001) return;
             }
             const serverList = await window.VS.Storage.listProjects();
             if (!serverList || !serverList.length) return;
-            const real = serverList.filter(p => p.id !== DEMO_ID);
+            const real = serverList.slice();
             if (!real.length) return;
-            // Si el browser está en el demo o sin proyecto, o tiene un proyecto distinto al más reciente del servidor
+            // Si el browser no tiene proyecto, o tiene un proyecto distinto al más reciente del servidor
             real.sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
             const newest = real[0];
-            if (localId && localId !== DEMO_ID && localId === newest.id) {
+            if (localId && localId === newest.id) {
                 // Mismo proyecto — ver si el server tiene versión más nueva.
                 // _serverSyncFrom_ solo se actualiza cuando BAJAMOS del server (no al subir),
                 // así que un upload propio no confunde la comparación.
@@ -1560,12 +1559,12 @@ document.addEventListener('DOMContentLoaded', async function () {
                 return;
             }
             // Este banner ofrece CAMBIAR de proyecto -- solo tiene sentido si el browser
-            // todavía no eligió uno a propósito (recién abierto / cayó en el demo). Si ya
+            // todavía no eligió uno a propósito (recién abierto). Si ya
             // hay un proyecto real activo, no hay que insistir con otro solo porque alguien
             // lo tocó más recientemente en otro lado -- eso no significa que haga falta
             // abandonar en lo que se está trabajando. El merge/banner de "este MISMO
             // proyecto tiene cambios" (arriba) sigue andando igual, sin esto.
-            if (localId && localId !== DEMO_ID) return;
+            if (localId) return;
 
             // Mostrar banner persistente (idempotente: sin esto, al pasar a chequeo periódico
             // se apilaría un banner nuevo en cada tick mientras la condición siga siendo cierta)
@@ -1808,7 +1807,7 @@ async function _syncDocsToServer() {
     try {
         const pm = window.ValidationSuite && window.ValidationSuite.projects;
         const pid = pm && pm.getActiveId();
-        if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return;
+        if (!pid || !window.VS || !window.VS.Docs) return;
         const res = await window.VS.Docs.syncPackage(pid, packageDocs);
         _vsActualizarSinGuardar();
         _vsProgramarReintento();
@@ -2831,7 +2830,6 @@ function renderDossierView() {
     if (!el) return;
 
     const projId = localStorage.getItem('vscActiveProjectId') || '';
-    const isDemo = projId === '__demo_drp_sis_001__';
     const fetchedAt = _lastDossierFetch
         ? new Date(_lastDossierFetch).toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit', second:'2-digit'})
         : '—';
@@ -2901,10 +2899,10 @@ function renderDossierView() {
         ${mkBadge('◉', nLocal,     '#1565C0', 'Solo local')}
         ${mkBadge('○', nPendiente, '#999',    'Pendientes')}
         <span style="margin-left:auto; font-size:10px; color:#aaa;">
-          ${isDemo ? 'modo demo' : `actualizado ${fetchedAt}`}
-          ${!isDemo ? `<button onclick="refreshServerDocStatus()" style="margin-left:8px;
+          actualizado ${fetchedAt}
+          <button onclick="refreshServerDocStatus()" style="margin-left:8px;
             background:none; border:none; color:#1565C0; cursor:pointer; font-size:11px; padding:0 2px;
-            text-decoration:underline;">↻ actualizar</button>` : ''}
+            text-decoration:underline;">↻ actualizar</button>
         </span>
       </div>`;
 
@@ -2913,7 +2911,7 @@ function renderDossierView() {
 
 async function refreshServerDocStatus() {
     const projId = localStorage.getItem('vscActiveProjectId');
-    if (!projId || projId === '__demo_drp_sis_001__') {
+    if (!projId) {
         renderDossierView();
         return;
     }
@@ -2960,7 +2958,7 @@ async function removePackageDocAndRefresh(code) {
     // Si el servidor ya lo tiene, primero se borra ahí; si falla, no se quita de la copia local.
     const pm = window.ValidationSuite && window.ValidationSuite.projects;
     const pid = pm && pm.getActiveId();
-    if (removedDoc.serverRev !== undefined && pid && pid !== pm.DEMO_PROJECT_ID && window.VS && window.VS.Docs) {
+    if (removedDoc.serverRev !== undefined && pid && window.VS && window.VS.Docs) {
         const r = await window.VS.Docs.remove(pid, removedDoc);
         if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'No se pudo borrar el documento en el servidor.' };
     }

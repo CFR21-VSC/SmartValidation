@@ -6,7 +6,7 @@ const H = require('./_helper.cjs');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { esperar, hasta, sql, getJson } = H;
 
-const FIX = path.resolve(__dirname, '..', '..', 'js', 'validation-suite', 'fixtures');
+const FIX = path.resolve(__dirname, '..', 'fixtures');
 const TIPOS = ['urs', 'ra', 'ira', 'piq', 'hlra', 'vp'];            // 6 tipos distintos del paquete
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 

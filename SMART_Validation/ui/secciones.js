@@ -22,7 +22,7 @@ export const SECCIONES = {
   documentos: {
     titulo: 'Documentos',
     nativa: true,
-    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':27', DOC + ':39']
+    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':38']
   },
   ejecucion: {
     titulo: 'Ejecución',
@@ -34,13 +34,13 @@ export const SECCIONES = {
       'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto', 'btnReabrirProyecto'
     ]
   },
-  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':38', DOC + ':39'] },
+  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':37', DOC + ':38'] },
   firmas: {
     titulo: 'Firmas',
     acciones: [],
     aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones de cada documento están en ', enlace: 'Documentos', destino: { vista: 'proyecto', seccion: 'documentos' } }
   },
-  libro: { titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 28, 37)] },
+  libro: { titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 27, 36)] },
   // Pantalla propia (ui/screens/proyecto-accesos.js).
   accesos: { titulo: 'Accesos', acciones: [], nativa: true },
   // Pantalla propia (ui/screens/reporte-ejecuciones.js).

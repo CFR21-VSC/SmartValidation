@@ -398,6 +398,37 @@
     global.downloadBookTomoI       = () => runBookWithLoading(1, 'download');
     global.downloadBookTomoII      = () => runBookWithLoading(2, 'download');
 
+    /** Descarga el Tomo III del paquete actual (ZIP con evidencias raw, manifiesto e índice). */
+    global.downloadTomoIII = async function () {
+        const pkg = global.packageDocs || [];
+        if (!Array.isArray(pkg) || pkg.length === 0) {
+            alert('No hay paquete documental cargado.');
+            return;
+        }
+        if (!VS || !VS.tomoIII || typeof VS.tomoIII.generate !== 'function') {
+            alert('Módulo Tomo III no disponible.');
+            return;
+        }
+        const stats = VS.tomoIII.stats(pkg);
+        if (stats.aexCount === 0) {
+            alert('El paquete actual no tiene anexos AEX con evidencias. El Tomo III solo aplica a paquetes con ejecución registrada.');
+            return;
+        }
+
+        const notify = global.showNotification || ((msg) => console.log('[tomoIII]', msg));
+        notify(`Generando Tomo III · ${stats.aexCount} AEX · ${stats.evidenciaCount} evidencia(s)...`);
+
+        try {
+            const result = await VS.tomoIII.generate(pkg, {
+                onProgress: (msg) => notify(msg)
+            });
+            notify(`Tomo III descargado: ${result.fileName} · ${result.manifest.stats.totalEvidencias} evidencia(s)`);
+        } catch (e) {
+            console.error('[tomoIII]', e);
+            alert('Error generando Tomo III:\n\n' + e.message);
+        }
+    };
+
     // ════════════════════════════════════════════════════════════════
     // VISIBILIDAD ADAPTATIVA DEL MENÚ "Suite Libro de Validación"
     //
@@ -406,8 +437,8 @@
     // botones igual y el usuario hacía click sin obtener resultado.
     //
     // Ahora ocultamos esos bloques y mostramos un hint ámbar
-    // explicando que hay que cargar paquete. Los Demo y la info
-    // siguen visibles porque trabajan sin paquete previo.
+    // explicando que hay que cargar paquete. La info sigue visible
+    // porque trabaja sin paquete previo.
     // ════════════════════════════════════════════════════════════════
     function updateBookMenuVisibility() {
         const hasPackage = Array.isArray(global.packageDocs) && global.packageDocs.length > 0;

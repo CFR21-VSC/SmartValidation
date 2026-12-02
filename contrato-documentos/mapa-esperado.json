@@ -2,7 +2,7 @@
   "_nota": "Mapa ESPERADO, escrito a mano leyendo cada documento. NO se genera con el asignador: si se generara con el, el test compararia el algoritmo consigo mismo y no probaria nada. Cada entrada es indice de seccion en el documento -> clave canonica del contrato.",
   "_comoSeReviso": "Se listo cada documento con tipo, titulo (o subtitulo) y columnas, y se asigno la clave leyendo el contenido. Las tres listas estan en el dialogo, rondas 12 y 14.",
   "fixture URS": {
-    "archivo": "SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json",
+    "archivo": "SMART_Validation/tests/fixtures/urs-drp-sis-001.json",
     "tipo": "URS",
     "mapa": {
       "0": "proposito",
@@ -136,7 +136,7 @@
     }
   },
   "VP drp-sis": {
-    "archivo": "SMART_Validation/js/validation-suite/fixtures/vp-drp-sis-001.json",
+    "archivo": "SMART_Validation/tests/fixtures/vp-drp-sis-001.json",
     "tipo": "VP",
     "_leido": "decisiones viene como subseccion 9.1 + tabla sin titulo; post-validacion como 10.1 \"Sistema en produccion\"; incluye caja-criterio de cierre",
     "mapa": {
@@ -247,7 +247,7 @@
     }
   },
   "HLRA drp-sis": {
-    "archivo": "SMART_Validation/js/validation-suite/fixtures/hlra-drp-sis-001.json",
+    "archivo": "SMART_Validation/tests/fixtures/hlra-drp-sis-001.json",
     "tipo": "HLRA",
     "_leido": "4 tarjetas de gap; responsabilidades con 2 columnas; firmas titulada FIRMAS DE EJECUCION",
     "mapa": {

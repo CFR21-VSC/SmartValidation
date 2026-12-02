@@ -281,7 +281,7 @@
     async function _rehydratePackageDocs(projectId, snapshot, local, tope) {
         const D = global.VS && global.VS.Docs;
         const entries = JSON.parse(JSON.stringify(Array.isArray(local) ? local : []));
-        if (!D || projectId === DEMO_PROJECT_ID) { snapshot.packageDocs = entries; return null; }
+        if (!D) { snapshot.packageDocs = entries; return null; }
         let timer = null;
         const trabajo = D.pull(projectId, entries);
         const espera = tope ? new Promise((res) => { timer = setTimeout(() => res('tope'), tope); }) : null;
@@ -358,7 +358,7 @@
         if (!target) throw new Error('Proyecto no encontrado: ' + id);
         writeSnapshot(target.snapshot || null);
         setActiveId(id);
-        if (id !== DEMO_PROJECT_ID && global.VS && global.VS.Storage && global.VS.Storage.setLastProject) global.VS.Storage.setLastProject(id);
+        if (global.VS && global.VS.Storage && global.VS.Storage.setLastProject) global.VS.Storage.setLastProject(id);
         // La copia local pasa a ser la del servidor: su revisión es la nueva base para las subidas.
         if (global.VS && global.VS.Storage && target.serverRev &&
             Number(target.serverRev) > global.VS.Storage.getBaseRev(id) + 1e-9) {
@@ -592,32 +592,26 @@
     // ====================================================================
     async function bootstrap() {
         try {
+            // El proyecto demo se retiró: se borra la copia que haya quedado en este navegador (si estaba
+            // abierto se suelta también su snapshot, para que no se convierta en un "Proyecto inicial").
+            const DEMO_RETIRADO = '__demo_drp_sis_001__';
+            if (getActiveId() === DEMO_RETIRADO) { setActiveId(null); writeSnapshot(null); }
+            await dbDelete(DEMO_RETIRADO).catch(() => {});
             const activeId = getActiveId();
             if (activeId) {
                 let proj = await dbGet(activeId);
                 if (proj) {
-                    // Si el demo activo tiene snapshot viejo (sin protocolos), reconstruir
-                    // y reescribir vscTestsData_v3 ANTES de que loadFromStorage lo lea.
-                    if (activeId === DEMO_PROJECT_ID &&
-                        (!proj.snapshot || !Array.isArray(proj.snapshot.protocols) ||
-                         proj.snapshot.protocols.length === 0)) {
-                        console.info('[projects-demo] Reconstruyendo demo (sin protocolos)...');
-                        proj = await ensureDemoProject();
-                        writeSnapshot(proj.snapshot);
-                    } else {
-                        // Proyecto normal — reescribir snapshot en localStorage para que
-                        // loadFromStorage() lea datos frescos desde IndexedDB (no localStorage stale)
-                        if (proj.snapshot && activeId !== DEMO_PROJECT_ID) {
-                            // Documentos: con copia local se compara con el servidor (tope de 8 s; sin respuesta se sigue con lo local).
-                            try {
-                                await _rehydratePackageDocs(activeId, proj.snapshot, proj.snapshot.packageDocs, 8000);
-                                proj = refreshFromSnapshot(proj, proj.snapshot);
-                                await dbPut(proj);
-                            } catch (e) { console.warn('[projects] sincronizacion de documentos al abrir fallo:', e); }
-                        }
-                        if (proj.snapshot) writeSnapshot(proj.snapshot);
-                        ensureDemoProject().catch(e => console.warn('[projects-demo] ensure falló:', e));
+                    // Proyecto normal — reescribir snapshot en localStorage para que
+                    // loadFromStorage() lea datos frescos desde IndexedDB (no localStorage stale)
+                    if (proj.snapshot) {
+                        // Documentos: con copia local se compara con el servidor (tope de 8 s; sin respuesta se sigue con lo local).
+                        try {
+                            await _rehydratePackageDocs(activeId, proj.snapshot, proj.snapshot.packageDocs, 8000);
+                            proj = refreshFromSnapshot(proj, proj.snapshot);
+                            await dbPut(proj);
+                        } catch (e) { console.warn('[projects] sincronizacion de documentos al abrir fallo:', e); }
                     }
+                    if (proj.snapshot) writeSnapshot(proj.snapshot);
                     return proj;
                 }
                 // IndexedDB vacía para este activeId — intentar recuperar snapshot del servidor
@@ -646,7 +640,6 @@
                             writeSnapshot(snapshot);
                             global.VS.Storage.adoptRev(activeId);
                             console.info('[projects] Proyecto restaurado desde servidor:', activeId);
-                            ensureDemoProject().catch(() => {});
                             return entry;
                         }
                     } catch (e) {
@@ -655,8 +648,6 @@
                 }
                 setActiveId(null); // stale
             }
-            // Sin proyecto activo — garantizar demo en background
-            ensureDemoProject().catch(e => console.warn('[projects-demo] ensure falló:', e));
             // No hay proyecto activo. Si hay snapshot en localStorage, migrar.
             const snapshot = readCurrentSnapshot();
             const hasData = snapshot && (
@@ -671,7 +662,7 @@
             if (hasData && global.VS && global.VS.Storage && typeof global.VS.Storage.listProjectsStrict === 'function') {
                 try {
                     const sr = await global.VS.Storage.listProjectsStrict();
-                    _servidorConProyectos = !!(sr.ok && (sr.projects || []).some(p => p.id !== DEMO_PROJECT_ID));
+                    _servidorConProyectos = !!(sr.ok && (sr.projects || []).length > 0);
                 } catch (_) {}
             }
             if (hasData && _servidorConProyectos) {
@@ -705,7 +696,7 @@
                     const serverProjects = await global.VS.Storage.listProjects();
                     if (serverProjects && serverProjects.length > 0) {
                         const real = serverProjects
-                            .filter(p => p.id !== DEMO_PROJECT_ID)
+                            .slice()
                             .sort((a, b) => (b.updated_at || b.last_opened_at || 0) - (a.updated_at || a.last_opened_at || 0));
                         // Con más de un proyecto real no se adivina por fecha de modificación (puede ser otro distinto
                         // del que se está validando): se abre el último que ESTE usuario abrió en cualquier navegador
@@ -744,137 +735,6 @@
         const id = getActiveId();
         if (!id) return null;
         return await dbGet(id);
-    }
-
-    // ====================================================================
-    // PROYECTO DEMO — fijo, reservado, autoseed con paquete DRP-SIS-001
-    // ====================================================================
-
-    const DEMO_PROJECT_ID = '__demo_drp_sis_001__';
-    const DEMO_FIXTURES = [
-        'hlra-drp-sis-001', 'vp-drp-sis-001', 'urs-drp-sis-001',
-        'ra-drp-sis-001', 'ira-drp-sis-001', 'rrm-drp-sis-001',
-        'mtr-drp-sis-001', 'piq-drp-sis-001', 'iiq-drp-sis-001',
-        'riq-drp-sis-001', 'poq-drp-sis-001', 'ioq-drp-sis-001',
-        'ncr-drp-sis-001', 'roq-drp-sis-001', 'ppq-drp-sis-001',
-        'ipq-drp-sis-001', 'rpq-drp-sis-001', 'vsr-drp-sis-001',
-        'aex-drp-sis-001', 'people-drp-sis-001'
-    ];
-
-    /** Carga los 20 fixtures del demo como packageDocs[]. */
-    async function loadDemoFixtures() {
-        const docs = [];
-        for (const code of DEMO_FIXTURES) {
-            try {
-                const r = await fetch('js/validation-suite/fixtures/' + code + '.json');
-                if (!r.ok) { console.warn('[projects-demo] no encontrado:', code); continue; }
-                const data = await r.json();
-                if (!data || !data.type) { console.warn('[projects-demo] sin type:', code); continue; }
-                docs.push({
-                    type: data.type,
-                    code: (data.document && data.document.code) || data.type + '-DEMO',
-                    version: (data.document && data.document.version) || '1.0',
-                    title: (data.document && data.document.titleEs) || data.type,
-                    data: data,
-                    fileName: code + '.json',
-                    loadedAt: new Date().toISOString()
-                });
-            } catch (e) { console.warn('[projects-demo] fetch falló:', code, e); }
-        }
-        return docs;
-    }
-
-    /** Construye el snapshot del proyecto demo desde cero. */
-    async function buildDemoSnapshot() {
-        const packageDocs = await loadDemoFixtures();
-
-        // Cargar protocolos IQ/OQ/PQ desde el fixture de evidencias
-        let protocols = [], groups = [], tests = [];
-        try {
-            const resp = await fetch('js/validation-suite/fixtures/evidence-iq-demo.json');
-            if (resp.ok) {
-                const ev = await resp.json();
-                protocols = Array.isArray(ev.protocols) ? ev.protocols : [];
-                groups    = Array.isArray(ev.groups)    ? ev.groups    : [];
-                tests     = Array.isArray(ev.tests)     ? ev.tests     : [];
-            }
-        } catch (_) { /* sin conexión o archivo faltante — demo funciona sin evidencias */ }
-
-        return {
-            version: '3.0',
-            storageMethod: 'indexeddb',
-            systemInfo: {
-                empresa: 'DRP Assurance Solutions',
-                cliente: 'DRP Assurance Solutions',
-                nombreSistema: 'DRP-GAMP Categorizador',
-                codigoSistema: 'DRP-SIS-001',
-                versionSistema: '1.1',
-                categoriaGamp: 'GAMP 3',
-                tipoSistema: 'Web SaaS',
-                proveedor: 'DRP Assurance Solutions',
-                revisor: '', aprobador: '', auditor: '',
-                fechaInicio: '', fechaCierre: '',
-                notasProyecto: 'Proyecto DEMO — paquete pre-cargado del ciclo de validación completo DRP-SIS-001 (20 docs + protocolos IQ/OQ/PQ). Editable y firmable como cualquier proyecto, sin contaminar tus proyectos reales.'
-            },
-            executor: 'Federico Bongiovanni',
-            protocols: protocols,
-            groups:    groups,
-            tests:     tests,
-            projectData: { finalized: false, conclusion: '', resultado: '' },
-            packageDocs: packageDocs,
-            lastSaved: new Date().toISOString()
-        };
-    }
-
-    /** Crea (si no existe) el proyecto demo reservado. Idempotente.
-     *  Si existe pero no tiene protocolos (snapshot viejo), lo reconstruye. */
-    async function ensureDemoProject() {
-        const existing = await dbGet(DEMO_PROJECT_ID);
-        const hasProtocols = existing && existing.snapshot &&
-            Array.isArray(existing.snapshot.protocols) &&
-            existing.snapshot.protocols.length > 0;
-        if (existing && hasProtocols) return existing;
-        if (existing) await dbDelete(DEMO_PROJECT_ID);
-        const snapshot = await buildDemoSnapshot();
-        const entry = {
-            id: DEMO_PROJECT_ID,
-            name: '⭐ Demo DRP-SIS-001 (pre-cargado)',
-            cliente: 'DRP Assurance Solutions',
-            sistemaCode: 'DRP-SIS-001',
-            sistemaName: 'DRP-GAMP Categorizador',
-            gampCat: 'GAMP 3',
-            createdAt: new Date().toISOString(),
-            lastOpenedAt: new Date().toISOString(),
-            archived: false,
-            isDemo: true,
-            snapshot: snapshot,
-            stats: computeStats(snapshot)
-        };
-        await dbPut(refreshFromSnapshot(entry, snapshot));
-        if (global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
-            global.AuditTrail.logAction('SUITE_PROJECT_CREATE', 'project', DEMO_PROJECT_ID,
-                { name: entry.name, demo: true }, 'Proyecto demo auto-creado');
-        }
-        return entry;
-    }
-
-    /** Abre el proyecto demo. Siempre reconstruye desde fixtures para garantizar
-     *  que los 20 docs (incluye OQ/PQ/PPQ) estén presentes y actualizados. */
-    async function openDemo() {
-        await dbDelete(DEMO_PROJECT_ID);
-        await ensureDemoProject();
-        await switchTo(DEMO_PROJECT_ID);
-    }
-
-    /** Borra el proyecto demo y lo recrea desde fixtures. Útil cuando el demo
-     *  quedó modificado por pruebas y se quiere volver al estado canónico. */
-    async function resetDemo() {
-        const currentId = getActiveId();
-        await dbDelete(DEMO_PROJECT_ID);
-        await ensureDemoProject();
-        if (currentId === DEMO_PROJECT_ID) {
-            await switchTo(DEMO_PROJECT_ID);
-        }
     }
 
     // ====================================================================
@@ -917,9 +777,5 @@
     VS.projects.exportProject = exportProject;
     VS.projects.importProject = importProject;
     VS.projects.computeStats = computeStats;
-    VS.projects.openDemo = openDemo;
-    VS.projects.ensureDemoProject = ensureDemoProject;
-    VS.projects.resetDemo = resetDemo;
-    VS.projects.DEMO_PROJECT_ID = DEMO_PROJECT_ID;
 
 })(window);

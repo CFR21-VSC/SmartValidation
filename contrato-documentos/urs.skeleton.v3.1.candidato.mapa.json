@@ -1,6 +1,6 @@
 {
   "fixture": {
-    "archivo": "SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json",
+    "archivo": "SMART_Validation/tests/fixtures/urs-drp-sis-001.json",
     "asignaciones": {
       "proposito": {
         "indice": 0,

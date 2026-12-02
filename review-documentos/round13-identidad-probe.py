@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'contrato-documentos'))
 from identidad import asignar
 
-with open(os.path.join(ROOT, 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json'), encoding='utf-8') as f:
+with open(os.path.join(ROOT, 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json'), encoding='utf-8') as f:
     original = json.load(f)
 
 doc = copy.deepcopy(original)

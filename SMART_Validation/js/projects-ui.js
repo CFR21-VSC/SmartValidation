@@ -96,7 +96,7 @@
             const localOnly = localList.filter(p => !serverIds.has(p.id));
             if (_storage() && localOnly.length > 0) {
                 localOnly
-                    .filter(p => p.id && p.snapshot && !p.id.startsWith('__demo') && !_syncedThisSession.has(p.id))
+                    .filter(p => p.id && p.snapshot && !_syncedThisSession.has(p.id))
                     .forEach(p => {
                         _syncedThisSession.add(p.id);
                         _storage().syncSnapshot(p.id, p.snapshot, p.name).catch(() => {});
@@ -166,47 +166,26 @@
             '<span title="Tamano del snapshot">' + stats.sizeKB + ' KB</span>' +
             '</div>';
 
-        const isDemo = !!p.isDemo;
-
         const openBtn = isActive
             ? '<button class="proj-btn proj-btn-active-state" disabled>&#10003; Abierto</button>'
             : '<button class="proj-btn proj-btn-primary" onclick="handleProjectSwitch(\'' + p.id + '\')" title="Cerrar el proyecto actual y abrir este">Abrir</button>';
 
-        // Demo: "Abrir" reconstruye desde fixtures (openDemo) para garantizar
-        // que los protocolos IQ/OQ/PQ estén siempre presentes.
-        const demoOpenBtn = isActive
-            ? '<button class="proj-btn proj-btn-active-state" disabled>&#10003; Abierto</button>'
-            : '<button class="proj-btn proj-btn-primary" onclick="handleDemoOpen()" title="Reconstruir la demo desde fixtures y abrir">Abrir</button>';
-
-        // Acciones — el proyecto Demo solo permite Abrir / Resetear (no renombrar/borrar/duplicar/archivar).
-        let actions;
-        if (isDemo) {
-            const resetBtn = isActive
-                ? '<button class="proj-btn proj-btn-danger" onclick="handleDemoReset()" title="Borrar la demo y recargar los 20 docs del paquete canónico DRP-SIS-001">⟲ Resetear demo</button>'
-                : '<button class="proj-btn" onclick="handleDemoReset()" title="Borrar la demo y recargar los 20 docs del paquete canónico DRP-SIS-001">⟲ Resetear demo</button>';
-            actions = demoOpenBtn + resetBtn;
-        } else {
-            const deleteBtn = !isActive
-                ? '<button class="proj-btn proj-btn-danger" onclick="handleProjectDelete(\'' + p.id + '\')" title="Eliminar definitivamente">X</button>'
-                : '';
-            actions = openBtn +
-                '<button class="proj-btn" onclick="handleProjectDuplicate(\'' + p.id + '\')" title="Crear copia con un nombre nuevo">Duplicar</button>' +
-                '<button class="proj-btn" onclick="handleProjectRename(\'' + p.id + '\')" title="Renombrar">Renombrar</button>' +
-                '<button class="proj-btn" onclick="handleProjectExport(\'' + p.id + '\')" title="Descargar copia de seguridad del proyecto">Exportar</button>' +
-                '<button class="proj-btn" onclick="handleProjectArchive(\'' + p.id + '\', ' + (!p.archived) + ')" title="' + (p.archived ? 'Desarchivar' : 'Archivar') + '">' + (p.archived ? 'Desarchivar' : 'Archivar') + '</button>' +
-                deleteBtn;
-        }
-
-        const demoBadge = isDemo
-            ? '<span class="proj-card-demo-badge" title="Proyecto de demostración pre-cargado — editable, no contamina tus proyectos reales">DEMO</span>'
+        // Acciones del proyecto
+        const deleteBtn = !isActive
+            ? '<button class="proj-btn proj-btn-danger" onclick="handleProjectDelete(\'' + p.id + '\')" title="Eliminar definitivamente">X</button>'
             : '';
+        const actions = openBtn +
+            '<button class="proj-btn" onclick="handleProjectDuplicate(\'' + p.id + '\')" title="Crear copia con un nombre nuevo">Duplicar</button>' +
+            '<button class="proj-btn" onclick="handleProjectRename(\'' + p.id + '\')" title="Renombrar">Renombrar</button>' +
+            '<button class="proj-btn" onclick="handleProjectExport(\'' + p.id + '\')" title="Descargar copia de seguridad del proyecto">Exportar</button>' +
+            '<button class="proj-btn" onclick="handleProjectArchive(\'' + p.id + '\', ' + (!p.archived) + ')" title="' + (p.archived ? 'Desarchivar' : 'Archivar') + '">' + (p.archived ? 'Desarchivar' : 'Archivar') + '</button>' +
+            deleteBtn;
 
         return '' +
-            '<div class="proj-card ' + (isActive ? 'proj-card-active' : '') + (isDemo ? ' proj-card-demo' : '') + '" data-id="' + p.id + '">' +
+            '<div class="proj-card ' + (isActive ? 'proj-card-active' : '') + '" data-id="' + p.id + '">' +
                 '<div class="proj-card-header">' +
                     '<div class="proj-card-name-row">' +
                         '<div class="proj-card-name" title="' + escapeHtml(p.name) + '">' + escapeHtml(p.name) + '</div>' +
-                        demoBadge +
                         gampBadge +
                     '</div>' +
                     archivedBadge +
@@ -658,10 +637,6 @@
     }
 
     async function handleProjectRename(id) {
-        if (id === VS.projects.DEMO_PROJECT_ID) {
-            alert('El proyecto Demo no se puede renombrar — es fijo del sistema.');
-            return;
-        }
         const entry = await VS.projects.get(id);
         if (!entry) return;
         const name = prompt('Nuevo nombre del proyecto:', entry.name);
@@ -679,10 +654,6 @@
     }
 
     async function handleProjectDelete(id) {
-        if (id === VS.projects.DEMO_PROJECT_ID) {
-            alert('El proyecto Demo no se puede eliminar — usá "Resetear demo" si querés volver al estado original.');
-            return;
-        }
         const entry = await VS.projects.get(id);
         if (!entry) return;
         const stats = entry.stats || {};
@@ -692,22 +663,6 @@
         if (!confirm(msg)) return;
         try { await VS.projects.deleteProject(id); await refresh(); }
         catch (e) { alert('Error eliminando: ' + e.message); }
-    }
-
-    /** Resetear demo: borra y recrea el proyecto demo desde fixtures canónicos. */
-    async function handleDemoOpen() {
-        try {
-            await VS.projects.openDemo();
-        } catch (e) { alert('Error abriendo demo: ' + e.message); }
-    }
-
-    async function handleDemoReset() {
-        if (!confirm('Resetear el proyecto Demo a su estado original?\n\nSe pierden las firmas y modificaciones que hayas hecho al demo. Los demás proyectos no se tocan.')) return;
-        try {
-            await VS.projects.resetDemo();
-            await refresh();
-            alert('Proyecto Demo restaurado.');
-        } catch (e) { alert('Error reseteando demo: ' + e.message); }
     }
 
     async function handleProjectExport(id) {
@@ -761,8 +716,6 @@
     global.handleProjectRename = handleProjectRename;
     global.handleProjectArchive = handleProjectArchive;
     global.handleProjectDelete = handleProjectDelete;
-    global.handleDemoOpen  = handleDemoOpen;
-    global.handleDemoReset = handleDemoReset;
     global.handleProjectDownload = handleProjectDownload;
     global.handleProjectExport = handleProjectExport;
     global.handleProjectImport = handleProjectImport;

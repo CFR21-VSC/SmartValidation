@@ -19,7 +19,7 @@ const SHARED = path.join(RAIZ, 'SMART_Validation/js/validation-suite/core/shared
 
 function leer(p) { let s = fs.readFileSync(p, 'utf8'); if (s.charCodeAt(0) === 0xFEFF) s = s.slice(1); return JSON.parse(s); }
 
-function origenURS() { return leer(path.join(RAIZ, 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json')); }
+function origenURS() { return leer(path.join(RAIZ, 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json')); }
 function origenVP() {
   const snap = leer(path.join(RAIZ, 'proj_1786639073632_2h83bp.project.json'));
   return snap.documents.map(d => d && d.content && d.content.data).find(d => d && d.type === 'VP');
