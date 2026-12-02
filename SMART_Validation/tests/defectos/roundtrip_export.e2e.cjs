@@ -176,10 +176,7 @@ async function escenario(clave) {
     f(srvN.acc.length === srvO.acc.length, 'accesos de usuarios iguales', `accesos project_access (usuario cliente): ${srvO.acc.length} -> ${srvN.acc.length}`);
     // G. fotos moviles
     f(srvN.fotos.length === srvO.fotos.length, `fotos moviles: ${srvO.fotos.length}`, `fotos moviles en DATA_DIR/photos: ${srvO.fotos.length} -> ${srvN.fotos.length}`);
-    // H. estado local: workflow, asociados, auditoria, backups
-    const wfN = cliN.ls['doc_workflow_' + nuevoPid];
-    const wfO = cliO.ls['doc_workflow_' + orig.pid];
-    f(!!wfN && wfN === wfO, 'doc_workflow restaurado igual', `doc_workflow_<proyecto> (estados URS=approved, RA=in_review): ${wfO ? 'existia' : 'no'} -> ${wfN ? 'restaurado' : 'AUSENTE'}`);
+    // H. estado local: asociados, auditoria, backups
     const asocN = ((cliN.dbs.GestorEvidencias_DocsDB || {}).associatedDocs || { vals: [] }).vals;
     f(asocN.some(d => d.id === 'docasoc_rt'), 'documento asociado restaurado', 'documentos asociados (GestorEvidencias_DocsDB): original 1 -> restaurado ' + asocN.length);
     const audO = ((cliO.dbs.GestorEvidenciasDB || {}).auditTrail || { vals: [] }).vals.length;

@@ -116,16 +116,7 @@ const AUDIT_ACTIONS = {
     USER_DELETE:           'USER_DELETE',           // admin elimino user
 
     // Edición de docs del proyecto vía Suite Validación
-    DOC_UPDATED_IN_PROJECT: 'DOC_UPDATED_IN_PROJECT',  // entry de packageDocs actualizado
-
-    // Document Workflow GxP (Bloque 2)
-    DOC_SUBMITTED_FOR_REVIEW: 'DOC_SUBMITTED_FOR_REVIEW',  // draft → in_review
-    DOC_RETURNED_TO_DRAFT:    'DOC_RETURNED_TO_DRAFT',     // in_review → draft (reviewer)
-    DOC_APPROVED:             'DOC_APPROVED',              // in_review → approved
-    DOC_LOCKED:               'DOC_LOCKED',               // approved → locked
-    DOC_REOPENED:             'DOC_REOPENED',             // locked/approved → draft (con justificación)
-    DOC_SIGNED:               'DOC_SIGNED',               // firma con certification statement
-    DOC_SIGNATURES_INVALIDATED: 'DOC_SIGNATURES_INVALIDATED' // firmas invalidadas por edición post-firma
+    DOC_UPDATED_IN_PROJECT: 'DOC_UPDATED_IN_PROJECT'  // entry de packageDocs actualizado
 };
 
 /* ====================================================================

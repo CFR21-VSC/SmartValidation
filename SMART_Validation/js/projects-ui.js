@@ -139,37 +139,6 @@
         }
     }
 
-    function renderCycleProgress(projectId, totalDocs) {
-        if (typeof CycleDashboard === 'undefined') return '';
-        const s = CycleDashboard.getCycleStats(projectId, totalDocs);
-        if (s.total === 0) return '';
-
-        const t = s.total;
-        const wLocked   = Math.round((s.locked   / t) * 100);
-        const wApproved = Math.round((s.approved / t) * 100);
-        const wReview   = Math.round((s.in_review / t) * 100);
-        const wDraft    = Math.max(0, 100 - wLocked - wApproved - wReview);
-
-        let segs = '';
-        if (wLocked   > 0) segs += '<div class="proj-cyc-seg proj-cyc-locked"   style="width:' + wLocked   + '%"></div>';
-        if (wApproved > 0) segs += '<div class="proj-cyc-seg proj-cyc-approved" style="width:' + wApproved + '%"></div>';
-        if (wReview   > 0) segs += '<div class="proj-cyc-seg proj-cyc-review"   style="width:' + wReview   + '%"></div>';
-        if (wDraft    > 0) segs += '<div class="proj-cyc-seg proj-cyc-draft"    style="width:' + wDraft    + '%"></div>';
-
-        const parts = [];
-        if (s.locked)    parts.push(s.locked    + ' bloq.');
-        if (s.approved)  parts.push(s.approved  + ' aprobado' + (s.approved  !== 1 ? 's' : ''));
-        if (s.in_review) parts.push(s.in_review + ' en revisión');
-        if (s.draft)     parts.push(s.draft     + ' borrador' + (s.draft     !== 1 ? 'es' : ''));
-
-        const label = s.completionPct + '% completo · ' + parts.join(' · ');
-
-        return '<div class="proj-cycle">' +
-            '<div class="proj-cyc-bar">' + (segs || '<div class="proj-cyc-seg proj-cyc-draft" style="width:100%"></div>') + '</div>' +
-            '<div class="proj-cyc-label">' + escapeHtml(label) + '</div>' +
-            '</div>';
-    }
-
     function renderCard(p, activeId) {
         const isActive = (p.id === activeId);
         const stats = p.stats || { tests: 0, evidences: 0, protocols: 0, packageDocs: 0, sizeKB: 0 };
@@ -196,8 +165,6 @@
             '<span title="Documentos en paquete">DOC ' + stats.packageDocs + '</span>' +
             '<span title="Tamano del snapshot">' + stats.sizeKB + ' KB</span>' +
             '</div>';
-
-        const cycleProgress = renderCycleProgress(p.id, stats.packageDocs);
 
         const isDemo = !!p.isDemo;
 
@@ -247,7 +214,6 @@
                 clienteLine +
                 sistemaLine +
                 statsLine +
-                cycleProgress +
                 '<div class="proj-card-footer">' +
                     '<span class="proj-card-time">Ultima edicion: ' + relativeTime(p.lastOpenedAt) + '</span>' +
                 '</div>' +

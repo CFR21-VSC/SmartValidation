@@ -274,7 +274,6 @@
             sel.innerHTML = '<option value="">📂 Sin docs en el proyecto activo</option>';
             sel.disabled = true;
             sel.style.opacity = '0.6';
-            vsUpdateCycleProgressBar(null, 0);
             return;
         }
         sel.disabled = false;
@@ -291,15 +290,8 @@
                 const realIdx = global.packageDocs.indexOf(d);
                 const code = d.code || '(sin código)';
                 const ver = d.version ? ' v' + d.version : '';
-                const docId = d.code || d.type;
-                // Estado workflow para etiqueta de estado (3.2)
-                const pid = (global.ValidationSuite && global.ValidationSuite.projects)
-                    ? global.ValidationSuite.projects.getActiveId() : null;
-                const estado = (typeof CycleDashboard !== 'undefined' && pid && docId)
-                    ? CycleDashboard.getDocState(pid, docId) : 'draft';
-                const estadoLabel = { draft: '○', in_review: '◑', approved: '●', locked: '⬡' }[estado] || '○';
                 return '<option value="pkg-' + realIdx + '">' +
-                       estadoLabel + ' ' + escapeHtml(d.type) + ' · ' + escapeHtml(code) + escapeHtml(ver) +
+                       escapeHtml(d.type) + ' · ' + escapeHtml(code) + escapeHtml(ver) +
                        '</option>';
             }).join('');
         // Restaurar selección si todavía es válida
@@ -311,51 +303,6 @@
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
-        // Actualizar barra de progreso del ciclo (3.2)
-        const activePid = (global.ValidationSuite && global.ValidationSuite.projects)
-            ? global.ValidationSuite.projects.getActiveId() : null;
-        vsUpdateCycleProgressBar(activePid, pkg.length);
-    }
-
-    // Renderiza/actualiza la barra de progreso del ciclo debajo del selector (tarea 3.2)
-    function vsUpdateCycleProgressBar(projectId, totalDocs) {
-        const sel = document.getElementById('vsProjectDocSelector');
-        if (!sel) return;
-        // Obtener o crear el contenedor de progreso
-        let bar = document.getElementById('vsCycleProgressBar');
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'vsCycleProgressBar';
-            bar.style.cssText = 'margin-top:4px;';
-            sel.parentNode && sel.parentNode.insertBefore(bar, sel.nextSibling);
-        }
-        if (!projectId || typeof CycleDashboard === 'undefined') {
-            bar.innerHTML = '';
-            return;
-        }
-        const s = CycleDashboard.getCycleStats(projectId, totalDocs);
-        if (s.total === 0) { bar.innerHTML = ''; return; }
-
-        const t = s.total;
-        const wLocked   = Math.round((s.locked   / t) * 100);
-        const wApproved = Math.round((s.approved / t) * 100);
-        const wReview   = Math.round((s.in_review / t) * 100);
-        const wDraft    = Math.max(0, 100 - wLocked - wApproved - wReview);
-
-        const segs = (wLocked   ? '<div class="proj-cyc-seg proj-cyc-locked"   style="width:' + wLocked   + '%"></div>' : '') +
-                     (wApproved ? '<div class="proj-cyc-seg proj-cyc-approved" style="width:' + wApproved + '%"></div>' : '') +
-                     (wReview   ? '<div class="proj-cyc-seg proj-cyc-review"   style="width:' + wReview   + '%"></div>' : '') +
-                     (wDraft    ? '<div class="proj-cyc-seg proj-cyc-draft"    style="width:' + wDraft    + '%"></div>' : '');
-
-        const parts = [];
-        if (s.locked)    parts.push(s.locked    + ' bloq.');
-        if (s.approved)  parts.push(s.approved  + ' aprobado' + (s.approved  !== 1 ? 's' : ''));
-        if (s.in_review) parts.push(s.in_review + ' en revisión');
-
-        bar.innerHTML = '<div class="proj-cyc-bar" style="border-radius:3px;">' + segs + '</div>' +
-            '<div class="proj-cyc-label">' +
-            escapeHtml(s.completionPct + '% ciclo completo' + (parts.length ? ' · ' + parts.join(' · ') : '')) +
-            '</div>';
     }
 
     function escapeHtml(s) {
@@ -655,16 +602,6 @@
                     contentSize: text.length
                 }, 'Doc actualizado en proyecto: ' + entry.code);
             }
-            // Invalidar firmas locales si el doc fue editado post-firma (GxP — trazabilidad)
-            if (typeof DocWorkflow !== 'undefined') {
-                const _docId = entry.id || entry.code || entry.type;
-                const _invalidated = DocWorkflow.invalidateSignatures(_docId, pid);
-                if (_invalidated > 0 && global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
-                    global.AuditTrail.logAction('DOC_SIGNATURES_INVALIDATED', 'document', _docId, {
-                        signaturesInvalidated: _invalidated, reason: 'Edición post-firma'
-                    }, 'Firmas invalidadas por edición del documento.');
-                }
-            }
             vsNotify('Documento guardado en el servidor · ' + entry.type + ' ' + entry.code, 'success');
             return true;
         } finally {
@@ -700,20 +637,7 @@
         let icon, label, meta;
         if (ctx.kind === 'project') {
             icon = '✓';
-            // Badge de estado workflow (3.6)
-            let stateBadge = '';
-            try {
-                if (typeof CycleDashboard !== 'undefined' && global.ValidationSuite && global.ValidationSuite.projects) {
-                    const pid = global.ValidationSuite.projects.getActiveId();
-                    const did = ctx.code || ctx.type;
-                    if (pid && did) {
-                        const estado = CycleDashboard.getDocState(pid, did);
-                        const labels = { draft: 'Borrador', in_review: 'En Revisión', approved: 'Aprobado', locked: 'Bloqueado' };
-                        stateBadge = ' <span class="vs-state-badge vs-state-' + escapeHtml(estado) + '">' + escapeHtml(labels[estado] || estado) + '</span>';
-                    }
-                }
-            } catch (_) {}
-            label = 'Editando del proyecto activo: <code>' + escapeHtml(ctx.type) + '</code> · <strong>' + escapeHtml(ctx.code || '?') + '</strong>' + (ctx.version ? ' v' + escapeHtml(ctx.version) : '') + stateBadge;
+            label = 'Editando del proyecto activo: <code>' + escapeHtml(ctx.type) + '</code> · <strong>' + escapeHtml(ctx.code || '?') + '</strong>' + (ctx.version ? ' v' + escapeHtml(ctx.version) : '');
             meta = ctx.fromChip
                 ? 'Abierto desde el acceso directo ' + escapeHtml(ctx.fromChip) + '. La plantilla vacía sigue disponible en el selector de plantillas.'
                 : 'Los cambios se persisten con <strong>💾 Guardar al proyecto</strong>';
@@ -1382,11 +1306,6 @@
                 return;
             }
             var bundle = await resp.json();
-            // Adjuntar el DocWorkflow del cliente (localStorage) al bundle antes de descargar
-            var wfRaw = localStorage.getItem('doc_workflow_' + pid);
-            if (wfRaw) {
-                try { bundle.workflow = JSON.parse(wfRaw); } catch (_) {}
-            }
             var disposition = resp.headers.get('Content-Disposition') || '';
             var fnMatch = disposition.match(/filename="([^"]+)"/);
             var fileName = fnMatch ? fnMatch[1] : ((bundle.project && bundle.project.name
@@ -1442,11 +1361,6 @@
             });
             var result = await resp.json();
             if (!result.ok) { alert('Error al importar: ' + result.error); return; }
-            // Restaurar DocWorkflow en localStorage bajo el NUEVO project id
-            if (result.workflow && Object.keys(result.workflow).length > 0) {
-                try { localStorage.setItem('doc_workflow_' + result.project_id, JSON.stringify(result.workflow)); }
-                catch (_) {}
-            }
             // Cargar el proyecto recién importado
             await vsDoLoadProject({ id: result.project_id, name: result.project_name });
             if (typeof global.showNotification === 'function')
