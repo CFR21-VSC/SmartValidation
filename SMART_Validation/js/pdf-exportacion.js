@@ -2394,41 +2394,6 @@ function buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo)
         }
     ];
 
-    // Agregar firma del ejecutor si existe
-    try {
-        const ejecutorSig = typeof getSignatureByRole === 'function' ? getSignatureByRole('ejecutor') : null;
-        if (ejecutorSig && ejecutorSig.image) {
-            content.push(
-                {
-                    text: 'FIRMA DEL EJECUTOR',
-                    fontSize: 12,
-                    bold: true,
-                    color: COLORS.primary,
-                    margin: [0, 30, 0, 10],
-                    pageBreak: 'before'
-                },
-                {
-                    table: {
-                        widths: ['*'],
-                        body: [[{
-                            stack: [
-                                { image: ejecutorSig.image, width: 160, height: 60, alignment: 'center', margin: [0, 10, 0, 8] },
-                                { text: ejecutorSig.name, fontSize: 10, bold: true, alignment: 'center', color: COLORS.primary, margin: [0, 0, 0, 4] },
-                                { text: `Fecha: ${new Date().toLocaleDateString('es-AR')}`, fontSize: 8, alignment: 'center', color: COLORS.neutral }
-                            ],
-                            margin: [15, 10, 15, 10]
-                        }]]
-                    },
-                    layout: {
-                        hLineWidth: () => 1, vLineWidth: () => 1,
-                        hLineColor: () => COLORS.neutral, vLineColor: () => COLORS.neutral
-                    },
-                    margin: [120, 0, 120, 0]
-                }
-            );
-        }
-    } catch (e) { /* firmas no disponibles */ }
-
     return content;
 }
 /* ============================================================================
@@ -4806,7 +4771,7 @@ function buildProjectSignaturesPage(exportData) {
         });
     }
 
-    // Helper: construir celda de firma (sellada con timestamp si existe, imagen canvas, o línea en blanco)
+    // Helper: construir celda de firma (sellada con timestamp si existe, o línea en blanco)
     function buildSignatureCell(role, nombre) {
         const sealed = _sealedByRole[role];
         if (sealed) {
@@ -4816,18 +4781,6 @@ function buildProjectSignaturesPage(exportData) {
                     { text: '✓ Firmado electrónicamente', fontSize: 8, color: '#27a855', bold: true, alignment: 'center', margin: [0, 14, 0, 2] },
                     { text: fmtTs(sealed.signed_at), fontSize: 8, color: COLORS.neutral, alignment: 'center' },
                     { text: sealed.audit_hash ? `ID: ${sealed.audit_hash.slice(0, 14)}…` : '', fontSize: 7, color: COLORS.neutral, alignment: 'center', italics: true, margin: [0, 2, 0, 4] },
-                ],
-                margin: [10, 5, 10, 5]
-            };
-        }
-        let sigData = null;
-        try { sigData = typeof getSignatureByRole === 'function' ? getSignatureByRole(role) : null; } catch (e) {}
-
-        if (sigData && sigData.image) {
-            return {
-                stack: [
-                    { image: sigData.image, width: 120, height: 45, alignment: 'center', margin: [0, 8, 0, 4] },
-                    { text: sigData.name, fontSize: 8, color: COLORS.neutral, alignment: 'center', italics: true }
                 ],
                 margin: [10, 5, 10, 5]
             };

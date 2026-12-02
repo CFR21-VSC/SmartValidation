@@ -115,14 +115,6 @@ const AUDIT_ACTIONS = {
     USER_CREATE:           'USER_CREATE',           // admin creo nuevo user
     USER_DELETE:           'USER_DELETE',           // admin elimino user
 
-    // Firmantes del paquete (PeopleManager + firma manuscrita)
-    SIGNER_REGISTERED:     'SIGNER_REGISTERED',     // nuevo firmante registrado en el paquete
-    SIGNER_UPDATED:        'SIGNER_UPDATED',        // datos del firmante editados
-    SIGNER_DELETED:        'SIGNER_DELETED',        // firmante eliminado
-    SIGNATURE_CAPTURED:    'SIGNATURE_CAPTURED',    // trazado manuscrito guardado
-    SIGN_INSERTED:         'SIGN_INSERTED',         // firma insertada en un doc via PIN
-    SIGN_PIN_FAILED:       'SIGN_PIN_FAILED',       // intento de firma con PIN incorrecto
-
     // Edición de docs del proyecto vía Suite Validación
     DOC_UPDATED_IN_PROJECT: 'DOC_UPDATED_IN_PROJECT',  // entry de packageDocs actualizado
 

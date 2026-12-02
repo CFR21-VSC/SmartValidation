@@ -4157,43 +4157,6 @@
         </div>
     </div>
 
-    <!-- Modal: Firma Electronica -->
-    <div id="modalSignature" class="modal modal-theme-evidence">
-        <div class="modal-content" style="max-width: 520px;">
-            <h3>Firma Electronica</h3>
-            <p style="font-size: 12px; color: var(--vsc-gris); margin-bottom: 12px;">Dibuja tu firma en el recuadro. Se guardara para reutilizar en futuros documentos.</p>
-
-            <div class="form-group">
-                <label for="signatureRole">Rol del firmante:</label>
-                <select id="signatureRole">
-                    <option value="ejecutor">Ejecutor</option>
-                    <option value="revisor">Revisor</option>
-                    <option value="aprobador">Aprobador</option>
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label for="signatureName">Nombre completo:</label>
-                <input type="text" id="signatureName" placeholder="Nombre y apellido">
-            </div>
-
-            <div style="border: 2px solid var(--vsc-gris); border-radius: var(--border-radius); background: #FAFBFC; position: relative; margin-bottom: 16px;">
-                <canvas id="signatureCanvas" width="456" height="180" style="display: block; cursor: crosshair; width: 100%;"></canvas>
-                <button id="btnClearSignature" style="position: absolute; top: 6px; right: 6px; background: var(--vsc-gris-claro); border: none; border-radius: 4px; padding: 4px 10px; font-size: 11px; cursor: pointer; color: var(--vsc-texto);">Limpiar</button>
-            </div>
-
-            <div id="savedSignaturesSection" style="display: none; margin-bottom: 16px;">
-                <label style="font-size: 12px; font-weight: 600; color: var(--vsc-azul-medio); margin-bottom: 8px; display: block;">Firmas guardadas:</label>
-                <div id="savedSignaturesList" style="display: flex; gap: 8px; flex-wrap: wrap;"></div>
-            </div>
-
-            <div class="modal-actions">
-                <button class="btn-cancel" data-close="modalSignature">Cancelar</button>
-                <button class="btn-confirm" id="btnSaveSignature">Guardar Firma</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Notificaciones -->
     <div id="notificationContainer" class="notification-container"></div>
 
