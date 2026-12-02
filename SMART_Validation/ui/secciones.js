@@ -51,6 +51,11 @@ export const SECCIONES = {
   planillas: { titulo: 'Planillas', acciones: rango(PLAN, 0, 5) },
   // Pantalla propia (ui/screens/admin-usuarios.js): reemplaza la accion clasica dropSuiteAdmin:0 (ver REEMPLAZADAS en inventario.e2e.cjs).
   'admin/usuarios': { titulo: 'Usuarios y accesos', acciones: [], nativa: true },
-  'admin/auditoria': { titulo: 'Audit trail', acciones: [ADM + ':1'] },
+  // Pantalla propia (ui/screens/admin-auditoria.js): registro central del servidor. El registro local del navegador sigue en la pagina clasica.
+  'admin/auditoria': { titulo: 'Registro de auditoría del servidor', acciones: [], nativa: true },
+  'admin/auditoria-local': {
+    titulo: 'Registro local de este navegador', acciones: [ADM + ':1'],
+    aviso: { texto: 'Este registro guarda solo lo que se hizo en este navegador. El registro central de todos los usuarios está en ', enlace: 'Registro de auditoría del servidor', destino: { vista: 'admin', seccion: 'auditoria' } }
+  },
   'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':2', ADM + ':3'] }
 };

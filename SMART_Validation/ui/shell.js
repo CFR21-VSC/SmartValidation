@@ -8,6 +8,7 @@ import { SECCIONES } from './secciones.js';
 import { renderProyectos } from './screens/proyectos.js';
 import { renderSeccionClasica } from './screens/seccion-clasica.js';
 import { renderAdminUsuarios } from './screens/admin-usuarios.js';
+import { renderAdminAuditoria } from './screens/admin-auditoria.js';
 
 const ROLES = { admin: 'Administrador', superadmin: 'Superadministrador', auditor: 'Auditor', client: 'Cliente' };
 const TITULOS_PROYECTO = {
@@ -72,7 +73,7 @@ function renderNav(ruta, proyecto) {
       nav.appendChild(el('div', { class: 'sv-nav__grupo' },
         el('span', { class: 'sv-nav__titulo' }, 'Administración'),
         enlace('Usuarios y accesos', '#admin/usuarios', ruta.vista === 'admin' && ruta.seccion === 'usuarios'),
-        enlace('Audit trail', '#admin/auditoria', ruta.vista === 'admin' && ruta.seccion === 'auditoria'),
+        enlace('Auditoría', '#admin/auditoria', ruta.vista === 'admin' && (ruta.seccion === 'auditoria' || ruta.seccion === 'auditoria-local')),
         enlace('Configuración', '#admin/configuracion', ruta.vista === 'admin' && ruta.seccion === 'configuracion')));
     }
   }
@@ -166,6 +167,12 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Usuarios y accesos · SMART Validation';
     titulo = await renderAdminUsuarios({ vista, usuario, vigente });
+  } else if (ruta.vista === 'admin' && ruta.seccion === 'auditoria') {
+    // Pantalla propia del marco: registro central del servidor (el local de este navegador sigue en 'auditoria-local').
+    principal.classList.remove('sv-contenido--clasica');
+    ocultarClasica();
+    document.title = 'Registro de auditoría del servidor · SMART Validation';
+    titulo = await renderAdminAuditoria({ vista, vigente });
   } else {
     principal.classList.add('sv-contenido--clasica');
     let clave;

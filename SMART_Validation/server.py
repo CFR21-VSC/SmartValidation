@@ -14,9 +14,12 @@ para que dispositivos en la misma red puedan acceder via http://IP-PC:11294
 
 import base64
 import collections
+import csv
+import datetime
 import gzip
 import hashlib
 import hmac
+import io
 import html as _html_mod
 import json
 import os
@@ -4319,6 +4322,176 @@ class SyncHandler(BaseHTTPRequestHandler):
             ).fetchall()
         return self._send_json(200, {"ok": True, "users": [dict(r) for r in rows]})
 
+    # ── Registro de auditoría del servidor (solo lectura, solo admin) ────────
+    def _admin_audit_events(self, user, export=False):
+        """GET /admin/audit-events[/export]. Lee audit_events; no existe ninguna ruta que la modifique.
+        Filtros opcionales: desde, hasta, usuario, accion (prefijo), project_id; limit/offset (solo JSON)."""
+        qs = parse_qs(urlparse(self.path).query, keep_blank_values=True, max_num_fields=40)
+
+        def uno(nombre):
+            return qs.get(nombre, [None])[0]
+
+        def falla(msg):
+            return self._send_json(400, {"ok": False, "error": msg})
+
+        def texto(nombre, maximo, etiqueta):
+            v = uno(nombre)
+            if v is None or v.strip() == "":
+                return None, None
+            v = v.strip()
+            if len(v) > maximo or any(ord(c) < 32 or ord(c) == 127 for c in v):
+                return None, f"El filtro «{etiqueta}» no es válido (hasta {maximo} caracteres, sin caracteres de control)."
+            return v, None
+
+        usuario, e1 = texto("usuario", 100, "usuario")
+        accion, e2 = texto("accion", 64, "acción")
+        proyecto, e3 = texto("project_id", 100, "proyecto")
+        for e in (e1, e2, e3):
+            if e:
+                return falla(e)
+
+        def fecha(nombre, es_hasta):
+            v = uno(nombre)
+            if v is None or v.strip() == "":
+                return None, None
+            v = v.strip()
+            msg = (f"El valor de «{nombre}» no es una fecha válida. Usá AAAA-MM-DD o "
+                   f"AAAA-MM-DDThh:mm[:ss][Z|±hh:mm].")
+            if len(v) > 40:
+                return None, msg
+            mm = re.fullmatch(
+                r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+\- ]\d{2}:\d{2})?)?", v)
+            if not mm:
+                return None, msg
+            try:
+                y, mo, d = int(mm.group(1)), int(mm.group(2)), int(mm.group(3))
+                solo_fecha = mm.group(4) is None
+                hh = int(mm.group(4) or 0)
+                mi = int(mm.group(5) or 0)
+                ss = int(mm.group(6) or 0)
+                zona = mm.group(7)
+                if zona and zona != "Z":
+                    signo = -1 if zona[0] == "-" else 1   # un "+" sin codificar llega como espacio
+                    zh, zm = int(zona[1:3]), int(zona[4:6])
+                    if zh > 23 or zm > 59:
+                        return None, msg
+                    delta = datetime.timedelta(hours=zh, minutes=zm) * signo
+                else:
+                    delta = datetime.timedelta(0)
+                if y < 1970:
+                    return None, msg
+                dt = datetime.datetime(y, mo, d, hh, mi, ss)
+                seg = (dt - delta - datetime.datetime(1970, 1, 1)).total_seconds()
+            except (ValueError, OverflowError):
+                return None, msg
+            if solo_fecha and es_hasta:
+                return (seg + 86400.0, False), None   # "hasta" con solo fecha incluye todo ese día
+            return (seg, True), None
+
+        desde, e = fecha("desde", False)
+        if e:
+            return falla(e)
+        hasta, e = fecha("hasta", True)
+        if e:
+            return falla(e)
+        if desde and hasta and desde[0] > hasta[0]:
+            return falla("La fecha «desde» no puede ser posterior a «hasta».")
+
+        def entero(nombre, defecto, minimo):
+            v = uno(nombre)
+            if v is None:
+                return defecto, None
+            if not re.fullmatch(r"-?\d{1,12}", v.strip()):
+                return None, f"«{nombre}» tiene que ser un número entero."
+            n = int(v.strip())
+            if n < minimo or n > 10**9:
+                return None, f"«{nombre}» está fuera de rango."
+            return n, None
+
+        # limit/offset se validan siempre; el CSV los ignora (sale todo lo filtrado, hasta 5000 filas).
+        limit, e = entero("limit", 50, 1)
+        if e:
+            return falla(e)
+        limit = min(limit, 200)
+        offset, e = entero("offset", 0, 0)
+        if e:
+            return falla(e)
+
+        cond, params = [], []
+        if desde:
+            cond.append("created_at >= ?")
+            params.append(desde[0])
+        if hasta:
+            cond.append("created_at <= ?" if hasta[1] else "created_at < ?")
+            params.append(hasta[0])
+        if usuario:
+            cond.append("LOWER(username) = LOWER(?)")
+            params.append(usuario)
+        if accion:
+            esc = accion.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            cond.append("action LIKE ? ESCAPE '\\'")
+            params.append(esc + "%")
+        if proyecto:
+            cond.append("project_id = ?")
+            params.append(proyecto)
+        donde = (" WHERE " + " AND ".join(cond)) if cond else ""
+        cols = "id, project_id, doc_type, username, action, detail, ip, created_at"
+        db = _get_db()
+        try:
+            if export:
+                rows = db.execute(
+                    f"SELECT {cols} FROM audit_events{donde} ORDER BY created_at DESC, id DESC LIMIT 5000",
+                    tuple(params)).fetchall()
+                total = len(rows)
+            else:
+                total = db.execute(f"SELECT COUNT(*) AS n FROM audit_events{donde}", tuple(params)).fetchone()["n"]
+                rows = db.execute(
+                    f"SELECT {cols} FROM audit_events{donde} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                    tuple(params) + (limit, offset)).fetchall()
+        except Exception:
+            return self._send_json(500, {"ok": False, "error": "No se pudo leer el registro de auditoría."})
+        eventos = [dict(r) for r in rows]
+        if not export:
+            return self._send_json(200, {"ok": True, "total": int(total), "eventos": eventos})
+
+        def celda(v):
+            if v is None:
+                return ""
+            s = str(v)
+            return ("'" + s) if s and s[0] in "=+-@\t\r" else s
+
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\r\n")
+        w.writerow(["id", "fecha_hora_utc", "usuario", "accion", "proyecto", "documento", "detalle", "ip"])
+        for ev in eventos:
+            try:
+                f = (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=float(ev["created_at"]))).strftime("%Y-%m-%d %H:%M:%S")
+            except (TypeError, ValueError, OverflowError):
+                f = ""
+            w.writerow([ev["id"], f, celda(ev["username"]), celda(ev["action"]), celda(ev["project_id"]),
+                        celda(ev["doc_type"]), celda(ev["detail"]), celda(ev["ip"])])
+        # Constancia: quién exportó el registro y con qué filtros (INSERT del propio servidor, no de la API).
+        try:
+            filtros = ", ".join(f"{k}={v}" for k, v in (("desde", uno("desde")), ("hasta", uno("hasta")), ("usuario", usuario),
+                                                       ("accion", accion), ("proyecto", proyecto)) if v)
+            db.execute(
+                "INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+                "VALUES (NULL, NULL, ?, 'admin_audit_export', ?, ?, ?)",
+                (user.get("u"), f"Exportó el registro de auditoría ({len(eventos)} filas" + (f"; {filtros}" if filtros else "") + ")",
+                 self._get_client_ip(), time.time()))
+        except Exception:
+            pass
+        body = ("﻿" + buf.getvalue()).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="registro-auditoria.csv"')
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        _send_cors_headers(self)
+        _add_sec_headers(self)
+        self.end_headers()
+        self.wfile.write(body)
+
     def _admin_user_get(self, user_id, user):
         # NEW-05: validar UUID para prevenir timing oracle y errores de DB
         if not _is_valid_uuid(user_id):
@@ -5137,6 +5310,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(403, {"ok": False, "error": "Requiere rol admin"})
             if path == "/admin/users":
                 return self._admin_users_list(user)
+            if path == "/admin/audit-events":
+                return self._admin_audit_events(user, export=False)
+            if path == "/admin/audit-events/export":
+                return self._admin_audit_events(user, export=True)
             m = _RE_ADMIN_USER_ID.match(path)
             if m:
                 return self._admin_user_get(m.group(1), user)

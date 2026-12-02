@@ -252,6 +252,20 @@ body { overflow: hidden; }
 .sv-tabla--usuarios td:last-child { width: 44%; }
 .sv-acciones-fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-2); }
 
+/* Registro de auditoria del servidor */
+.sv-nota { margin: 0; max-width: 78ch; }
+.sv-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sv-e-3); }
+.sv-filtros .sv-etiqueta { min-width: 160px; }
+.sv-filtros__botones { display: flex; gap: var(--sv-e-2); }
+.sv-tabla--auditoria { min-width: 900px; }
+.sv-tabla--auditoria td { vertical-align: top; }
+.sv-nowrap { white-space: nowrap; }
+.sv-detalle { overflow-wrap: anywhere; }
+.sv-paginacion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-3); margin-top: var(--sv-e-3); }
+.sv-paginacion .sv-suave { margin-right: auto; }
+.sv-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+a.sv-btn { text-decoration: none; display: inline-flex; align-items: center; }
+
 /* Dialogos con formulario */
 .sv-dialogo { max-height: calc(100vh - 64px); overflow-y: auto; }
 .sv-dialogo--ancho { width: min(720px, calc(100vw - 32px)); }

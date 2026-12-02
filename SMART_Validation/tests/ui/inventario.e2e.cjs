@@ -167,7 +167,7 @@ async function crearProyecto(base, datos) {
     // (c) abrir cada seccion en el marco: hay un boton por accion
     const rutas = {
       gestionar: '#proyectos/gestionar', planillas: '#planillas',
-      'admin/usuarios': '#admin/usuarios', 'admin/auditoria': '#admin/auditoria', 'admin/configuracion': '#admin/configuracion'
+      'admin/usuarios': '#admin/usuarios', 'admin/auditoria': '#admin/auditoria', 'admin/auditoria-local': '#admin/auditoria-local', 'admin/configuracion': '#admin/configuracion'
     };
     ['resumen', 'documentos', 'ejecucion', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
     const m = await ctx.newPage();
@@ -194,7 +194,7 @@ async function crearProyecto(base, datos) {
         const a = m.locator('.sv-aviso a');
         ok(await a.count() === 1 && await a.isVisible(), '(c) ' + clave + ': aviso con enlace visible');
         const destino = await a.getAttribute('href');
-        ok(/^#(proyecto\/.+\/(ejecucion|documentos)|admin\/usuarios)$/.test(destino), '(c) ' + clave + ': el enlace lleva a ' + destino);
+        ok(/^#(proyecto\/.+\/(ejecucion|documentos)|admin\/usuarios|admin\/auditoria)$/.test(destino), '(c) ' + clave + ': el enlace lleva a ' + destino);
       } else {
         ok(await m.locator('.sv-aviso').count() === 0, '(c) ' + clave + ': sin aviso (tiene funciones propias)');
       }
