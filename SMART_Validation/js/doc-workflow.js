@@ -51,15 +51,15 @@
     // Estados que bloquean edición
     var LOCKED_STATES = ['approved', 'locked'];
 
-    // Orden estricto de la cascada documental GxP
+    // Orden estricto de la cascada documental GxP (orden canónico del libro).
+    // getBlockingPrerequisite/transition siguen sin llamadores: ver docs-privados/plans/2026-12-02-guardado-documentos.md (Task 3).
     var CASCADE_ORDER = [
         'HLRA','VP','URS','FRS','DS',
-        'RA','IRA','RRM',
-        'MTR',
-        'PIQ','POQ','PPQ',
-        'IIQ','IOQ','IPQ',
-        'RIQ','ROQ','RPQ',
-        'NCR','VSR'
+        'RA','IRA','RRM','MTR',
+        'PIQ','IIQ','RIQ',
+        'POQ','IOQ','NCR','ROQ',
+        'PPQ','IPQ','RPQ',
+        'VSR'
     ];
 
     // ── Storage por proyecto ─────────────────────────────────────────────

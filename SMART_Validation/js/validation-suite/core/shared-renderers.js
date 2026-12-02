@@ -597,6 +597,46 @@
     };
 
     // ====================================================================
+    // FIRMAS ELECTRONICAS SELLADAS (Suite de Revision y Firmas)
+    // signers: [{role_label, display_name, signature_name?, signed_at (epoch s),
+    //            audit_hash?, json_hash?, username}]. Misma estética que renderFirmasHorizontal
+    // (esa función no se toca). Devuelve [] si no hay firmantes.
+    // ====================================================================
+    VS.shared.renderSealedSigners = function (signers, tb) {
+        if (!Array.isArray(signers) || signers.length === 0) return [];
+        const C = tb.VS_COLORS;
+        const fmt = (t) => {
+            const n = Number(t);
+            if (!isFinite(n) || n <= 0) return '—';
+            try {
+                return new Date(n * 1000).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            } catch (e) { return '—'; }
+        };
+        const card = (f) => {
+            const nombre = f.display_name || f.username || '—';
+            const huella = f.audit_hash || f.json_hash || '';
+            return {
+                unbreakable: true,
+                stack: [
+                    { text: f.role_label || '—', fontSize: 8, bold: true, color: C.textSoft, margin: [0, 6, 0, 2] },
+                    { text: nombre, fontSize: 9, bold: true, color: C.text, margin: [0, 0, 0, 2] },
+                    { text: f.signature_name || nombre, font: 'DancingScript', fontSize: 16, color: C.primary, margin: [0, 4, 0, 2] },
+                    { text: fmt(f.signed_at), fontSize: 8, italics: true, color: C.textSoft, margin: [0, 0, 0, 3] },
+                    { text: 'Huella (SHA-256):', fontSize: 7, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
+                    { text: huella || '—', fontSize: 7, italics: true, color: C.text, margin: [0, 0, 0, 4] },
+                    { text: 'Firmado electrónicamente. El documento sellado no puede modificarse; cualquier cambio exige reabrirlo en la Suite de Firmas.', fontSize: 7, italics: true, color: C.textSoft, margin: [0, 0, 0, 6] }
+                ],
+                fillColor: '#F4F6F8',
+                margin: [0, 0, 0, 6]
+            };
+        };
+        return [
+            ...tb.sectionTitle('Firmas electrónicas (Suite de Revisión y Firmas)'),
+            ...signers.map(card)
+        ];
+    };
+
+    // ====================================================================
     // CAJA CONCLUSION
     // ====================================================================
     VS.shared.renderCajaConclusion = function (sec, tb) {

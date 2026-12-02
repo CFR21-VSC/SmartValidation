@@ -211,6 +211,13 @@
         const trazabilidadBlock = (VS.shared && VS.shared.renderTrazabilidadDetallada)
             ? VS.shared.renderTrazabilidadDetallada(data, tb)
             : [];
+        // 3b. Firmas electrónicas selladas (Suite de Firmas): solo si el dato viene y no está vacío;
+        //     sin él, la definición pdfMake queda idéntica a la anterior.
+        const sealedBlock = (Array.isArray(data._sealedSigners) && data._sealedSigners.length > 0
+            && VS.shared && VS.shared.renderSealedSigners)
+            ? VS.shared.renderSealedSigners(data._sealedSigners, tb)
+            : [];
+        if (sealedBlock.length) sealedBlock[sealedBlock.length - 1].pageBreak = 'after';
         // 4. Contenido específico del tipo de documento
         const specific = renderer(data) || [];
 
@@ -224,7 +231,7 @@
         // interna de pdfMake pegada al documento que se sigue editando, y si se guardaba
         // así quedaba persistida (se veía como JSON crudo en vez del texto/tabla real).
         const content = JSON.parse(JSON.stringify(
-            [...cover, ...controlAndAppr, ...trazabilidadBlock, ...specific]
+            [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
         ));
 
         // Obtener estado workflow del doc para watermark

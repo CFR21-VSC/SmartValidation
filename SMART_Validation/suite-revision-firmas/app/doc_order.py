@@ -1,7 +1,7 @@
 """Orden de tipos de documento GxP.
 
-Dos niveles: el orden de CASCADA (mismo criterio que ya usa la Suite de Validación,
-`CASCADE_ORDER` en `js/doc-workflow.js`, cliente) es el DEFAULT hasta que DRP reordena a mano
+Dos niveles: el orden del LIBRO DE VALIDACIÓN (mismo criterio que usa la Suite de Validación,
+`js/validation-suite/core/book-builder.js`, cliente) es el DEFAULT hasta que DRP reordena a mano
 un proyecto puntual (`rf_documents.display_order`, pedido explícito del usuario, 2026-09-19:
 "quiero poder reordenar a piacere y que se guarde" -- la primera versión de esto solo traía el
 orden de cascada fijo, sin poder tocarlo, y no era lo que había pedido). Reemplaza el
@@ -13,10 +13,12 @@ DOC_TYPE_ORDER = [
     "HLRA", "VP", "URS", "FRS", "DS",
     "RA", "IRA", "RRM",
     "MTR",
-    "PIQ", "POQ", "PPQ",
-    "IIQ", "IOQ", "IPQ",
-    "RIQ", "ROQ", "RPQ",
-    "NCR", "VSR",
+    "PIQ", "IIQ", "RIQ",
+    "POQ", "IOQ",
+    "NCR",
+    "ROQ",
+    "PPQ", "IPQ", "RPQ",
+    "VSR", "AEX",
     "EVRA", "EVPROT", "EVIR",
 ]
 

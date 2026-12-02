@@ -119,6 +119,54 @@ def documents_status(project_id: str, actor: dict = Depends(require_service_toke
     return {"ok": True, "documents": out}
 
 
+# Firmantes de documentos SELLADOS. Una sola consulta, sin N+1. La ronda vigente se elige con el
+# mismo criterio que _DOCS_STATUS_SQL; solo cuentan documentos locked=1 con esa ronda 'sealed'.
+# No se selecciona justification_text ni json_data (datos que el puente no necesita).
+_SEALED_SIGNERS_SQL = """
+SELECT d.doc_type, d.json_hash, s.role_label, s.display_name_at_signing, s.signature_name_at_signing,
+       s.username, s.sign_order, s.signed_at, s.content_fingerprint
+  FROM rf_documents d
+  JOIN rf_approval_rounds r
+    ON r.id = (SELECT r2.id FROM rf_approval_rounds r2
+                WHERE r2.document_id = d.id
+                ORDER BY r2.created_at DESC, r2.id DESC LIMIT 1)
+  JOIN rf_approval_signers s ON s.round_id = r.id
+ WHERE d.project_id = ?
+   AND d.locked = 1
+   AND r.status = 'sealed'
+   AND s.signed_at IS NOT NULL
+   AND s.invalidated_at IS NULL
+ ORDER BY d.doc_type, s.sign_order
+"""
+
+
+@project_router.get("/{project_id}/sealed-signers")
+def sealed_signers(project_id: str, actor: dict = Depends(require_service_token)):
+    """Firmantes de los documentos sellados de un proyecto, SOLO LECTURA, para que la Suite
+    Documental arme la matriz de aprobaciones. Contiene nombres de personas: solo responde con
+    el token del puente. Nunca incluye justification_text ni el contenido del documento.
+    Proyecto inexistente -> entries vacío."""
+    if not project_id or not _ID_RE.match(project_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "project_id inválido")
+    db = get_db()
+    entries = []
+    for row in db.execute(_SEALED_SIGNERS_SQL, (project_id,)).fetchall():
+        entries.append({
+            "doc_type": row["doc_type"],
+            "round_status": "sealed",
+            "phase": "approval",
+            "signed_at": float(row["signed_at"]),
+            "role_label": row["role_label"],
+            "display_name": row["display_name_at_signing"] or row["username"],
+            "signature_name": row["signature_name_at_signing"],
+            "username": row["username"],
+            "sign_order": row["sign_order"],
+            "audit_hash": row["content_fingerprint"],
+            "json_hash": row["json_hash"] or None,
+        })
+    return {"ok": True, "entries": entries}
+
+
 class BrandingBody(BaseModel):
     name: str
     logo: str | None = None

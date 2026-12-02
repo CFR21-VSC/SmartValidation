@@ -2227,7 +2227,7 @@ function renderPackagePanel() {
     panel.style.display = 'block';
 
     // Ordenar por tipo según jerarquía estándar (URS upstream → IIQ/IOQ downstream)
-    const ORDER = ['HLRA', 'VP', 'URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'POQ', 'IOQ', 'PPQ', 'IPQ', 'NOTIF'];
+    const ORDER = ['HLRA', 'VP', 'URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'NCR', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'VSR', 'AEX', 'EVRA', 'EVPROT', 'EVIR', 'NOTIF'];
     const sorted = packageDocs.slice().sort((a, b) => {
         const ai = ORDER.indexOf(a.type); const bi = ORDER.indexOf(b.type);
         return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
@@ -2274,15 +2274,16 @@ const TOMOS_CONFIG = [
     { num: 'I',   title: 'Planificación y Requisitos', color: '#1F3C56',
       docs: ['HLRA','VP','URS','FRS','DS'] },
     { num: 'II',  title: 'Análisis de Riesgos',        color: '#B85F0F',
-      docs: ['RA','IRA','RRM','MTR'] },
-    { num: 'III', title: 'Calificación IQ',            color: '#1E7E34',
+      docs: ['RA','IRA','RRM','MTR'] },    { num: 'III', title: 'Calificación IQ',            color: '#1E7E34',
       docs: ['PIQ','IIQ','RIQ'] },
     { num: 'IV',  title: 'Calificación OQ',            color: '#3F6688',
-      docs: ['POQ','IOQ','ROQ'] },
+      docs: ['POQ','IOQ','NCR','ROQ'] },
     { num: 'V',   title: 'Calificación PQ',            color: '#7B1F1F',
       docs: ['PPQ','IPQ','RPQ'] },
     { num: 'VI',  title: 'Cierre y Sumario',           color: '#5a2d82',
-      docs: ['NCR','VSR'] },
+      docs: ['VSR'] },
+    { num: 'VII', title: 'Anexos y planillas',         color: '#5a5a5a',
+      docs: ['AEX','EVRA','EVPROT','EVIR'] },
 ];
 
 const DOC_LABELS = {

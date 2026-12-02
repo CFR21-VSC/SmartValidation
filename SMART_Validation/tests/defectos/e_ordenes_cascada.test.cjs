@@ -30,6 +30,7 @@ const ordenes = {
   '6 book-builder.js (libro de validacion)': lista('js/validation-suite/core/book-builder.js', 'const PHASE_ORDER'),
   '7 vsr.js (informe final, no estaba en el relevamiento)': lista('js/validation-suite/templates/vsr.js', "const PHASE_ORDER = ['HLRA'", '];'),
   '8 doc_order.py (listado de Firmas, no estaba en el relevamiento)': lista('suite-revision-firmas/app/doc_order.py', 'DOC_TYPE_ORDER', ']'),
+  '9 ui/orden-documentos.js (marco)': lista('ui/orden-documentos.js', 'export const ORDEN_CICLO'),
 };
 const CICLO = ['HLRA', 'VP', 'URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'NCR', 'VSR'];
 

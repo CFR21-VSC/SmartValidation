@@ -15,17 +15,34 @@
         'hlra', 'vp', 'urs', 'frs', 'ds',
         // Fase 2 — Riesgo
         'ra', 'ira', 'rrm',
+        // Trazabilidad (orden del libro: MTR va tras RRM; la generación lo difiere, ver GENERATION_DEFER)
+        'mtr',
         // Fase 3 — Calificación IQ
         'piq', 'iiq', 'riq',
-        // Fase 4 — Calificación OQ
-        'poq', 'ioq', 'roq',
+        // Fase 4 — Calificación OQ (NCR entre IOQ y ROQ, como en el libro)
+        'poq', 'ioq', 'ncr', 'roq',
         // Fase 5 — Calificación PQ
         'ppq', 'ipq', 'rpq',
-        // Fase 6 — Trazabilidad (después de todos los protocolos — usa TC-IDs reales)
-        'mtr',
         // Fase 7 — Cierre
-        'ncr', 'vsr'
+        'vsr'
     ];
+
+    // La generación NO sigue el orden del libro: MTR usa los ids de casos reales, así que se genera
+    // después de RPQ, y NCR después de MTR. Clave = tipo diferido, valor = tipo tras el cual se genera.
+    const GENERATION_DEFER = { mtr: 'rpq', ncr: 'mtr' };
+
+    // Secuencia de generación derivada del orden canónico.
+    const GENERATION_ORDER = (function () {
+        const seq = CASCADE_ORDER.filter(t => !(t in GENERATION_DEFER));
+        const place = function (t) {
+            if (seq.indexOf(t) >= 0) return;
+            const after = GENERATION_DEFER[t];
+            if (after in GENERATION_DEFER) place(after);
+            seq.splice(seq.indexOf(after) + 1, 0, t);
+        };
+        Object.keys(GENERATION_DEFER).forEach(place);
+        return seq;
+    })();
 
     // Tipos que admiten múltiples instancias de módulo (PIQ-MOD01, POQ-MOD02, etc.)
     const MULTI_INSTANCE_TYPES = new Set(['piq', 'poq', 'ppq', 'iiq', 'ioq', 'ipq', 'riq', 'roq', 'rpq']);
@@ -39,7 +56,7 @@
     function _activeCascade(state) {
         const instances = state.moduleInstances || [];
         const result = [];
-        CASCADE_ORDER.forEach(type => {
+        GENERATION_ORDER.forEach(type => {
             result.push(type);
             instances
                 .filter(inst => inst.baseType === type)
