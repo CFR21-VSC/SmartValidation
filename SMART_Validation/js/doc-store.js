@@ -384,7 +384,7 @@
     return rep;
   }
 
-  Object.assign(Docs, { hash, isDirty, list, get, save, remove, syncPackage, pull, docsSig,
+  Object.assign(Docs, { noteFailure: _anotarFallo, hash, isDirty, list, get, save, remove, syncPackage, pull, docsSig,
     pending, retryNow, inspect, adoptServer, overwrite, recreate, PERMANENTES });
   global.VS.Docs = Docs;
 })(typeof window !== "undefined" ? window : this);

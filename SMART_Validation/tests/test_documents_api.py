@@ -596,8 +596,8 @@ def test_legacy_approved_status_blocks_put_and_delete(srv):
     antes = _rows(srv, pid)
     r = put(srv, pid, "URS", contrato("URS-DOC", extra="cambio"))
     assert r.status_code == 409 and r.json()["reason"] == "aprobado" and r.json()["ok"] is False
-    assert "«URS-DOC» está aprobado en la Suite de Firmas" in r.json()["error"]
-    assert "reabrirlo en Firmas" in r.json()["error"]
+    assert "«URS-DOC» está aprobado y sellado en la Suite de Firmas" in r.json()["error"]
+    assert "No se puede modificar" in r.json()["error"] and "reabr" not in r.json()["error"]
     r = requests.delete(url(srv, pid, "URS"), timeout=10)
     assert r.status_code == 409 and r.json()["reason"] == "aprobado"
     assert _rows(srv, pid) == antes

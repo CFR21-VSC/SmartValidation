@@ -418,6 +418,9 @@ def _doc_code_of(contrato, doc_type) -> str:
                 c = sec.get("code")
                 if isinstance(c, str) and c.strip():
                     return c.strip()
+        c = contrato.get("code")  # documentos "esqueleto": el codigo vive en el nivel superior
+        if isinstance(c, str) and c.strip():
+            return c.strip()
     return doc_type.strip() if isinstance(doc_type, str) else ""
 
 
@@ -2161,9 +2164,15 @@ def _multi_firmas_error(db, proj_id: str, doc_type: str, verbo: str = "enviar", 
     if len(rows) <= 1:
         return None
     codes = sorted(_row_code(r) for r in rows)
+    # El primero (el mas antiguo) del tipo SI se puede enviar/consultar: es el que Firmas va a tener. Los demas, por ahora no.
+    primero = _row_code(min(rows, key=lambda r: (r["created_at"] or 0, str(r["id"]))))
+    if code is not None and verbo in ("enviar", "consultar") and code == primero:
+        return None
+    extra = (f" Por ahora solo se puede {verbo} «{primero}», el primer {t} del proyecto."
+             if code is not None and verbo in ("enviar", "consultar") else "")
     return _doc_err(409, "multi_firmas",
                     f"La Suite de Firmas todavía recibe un documento por tipo; «{code or codes[0]}» no se puede "
-                    f"{verbo} mientras haya otro {t} en el proyecto.", codes=codes)
+                    f"{verbo} mientras haya otro {t} en el proyecto.{extra}", codes=codes, first=primero)
 
 
 def _doc_lock_state(db, proj_id: str, doc_type: str, row, fresh: bool = True) -> str:
@@ -2254,7 +2263,7 @@ def _snapshot_entry_code(db, proj_id: str, t: str, ent: dict):
 def _doc_lock_error(lock: str, label: str):
     if lock == "aprobado":
         return _doc_err(409, "aprobado",
-                        f"«{label}» está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas.")
+                        f"«{label}» está aprobado y sellado en la Suite de Firmas. No se puede modificar.")
     if lock == "sin_dato":
         return _doc_err(503, "firmas_sin_dato",
                         f"No se pudo confirmar con la Suite de Firmas si «{label}» está aprobado. "
@@ -2307,6 +2316,11 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
         desired = meta_code
     else:
         desired = _doc_code_of(contrato, t)
+    # El cuerpo trae un codigo propio? Si no, guardar un documento existente NO le cambia el codigo.
+    _pk = contrato.get("package")
+    body_has_code = bool(has_doc_code or meta_code
+                         or (isinstance(contrato.get("code"), str) and contrato["code"].strip())
+                         or (isinstance(_pk, dict) and isinstance(_pk.get("code"), str) and _pk["code"].strip()))
     if not _is_valid_doc_code(desired) or (code is not None and not _is_valid_doc_code(code)):
         return _doc_err(400, "invalid_code", _MSG_INVALID_CODE + ".")
     # 3) tamano
@@ -2346,6 +2360,8 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
             _db_rollback_quiet(db)
             return _doc_lock_error("aprobado", _row_code(row))
         cur_code = _row_code(row) if row is not None else None
+        if row is not None and not body_has_code:
+            desired = cur_code
         label = cur_code or desired
         # 6) concurrencia
         if expected_rev is not None:
@@ -6337,7 +6353,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._api_me_get(user)
 
         # ── API de almacenamiento (GET) ───────────────────────────────────────
-        if path == "/api/projects":
+        if path in ("/api/projects", "/api/projects/"):
             return self._api_projects_list(user)
         m = _RE_PROJ_EXPORT.match(path)
         if m:
