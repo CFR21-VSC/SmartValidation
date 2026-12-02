@@ -28,16 +28,7 @@
         // Listener del selector verde "Docs del proyecto activo"
         const projDocSelector = document.getElementById('vsProjectDocSelector');
         if (projDocSelector && !projDocSelector._vsBound) {
-            projDocSelector.addEventListener('change', function() {
-                vsLoadFromProject.call(this);
-                const delBtn = document.getElementById('vsDeleteDocBtn');
-                if (delBtn) {
-                    const hasSelection = !!this.value && this.value.startsWith('pkg-');
-                    delBtn.disabled = !hasSelection;
-                    delBtn.style.opacity = hasSelection ? '1' : '0.4';
-                    delBtn.style.cursor  = hasSelection ? 'pointer' : 'default';
-                }
-            });
+            projDocSelector.addEventListener('change', function() { vsOnProjectDocChange(this); });
             projDocSelector._vsBound = true;
         }
         // Repoblar dinámicamente cada vez que se abre el modal (puede haber
@@ -131,6 +122,31 @@
         vsSwitchEditMode('visual');
     };
 
+    // Cambio en el selector verde "Docs del proyecto activo": con cambios sin guardar pide confirmación;
+    // si se cancela, el selector vuelve al documento que sigue abierto y el editor no se toca.
+    async function vsOnProjectDocChange(sel) {
+        const value = sel.value;
+        const delBtn = document.getElementById('vsDeleteDocBtn');
+        const setDel = (v) => {
+            if (!delBtn) return;
+            const has = !!v && v.startsWith('pkg-');
+            delBtn.disabled = !has;
+            delBtn.style.opacity = has ? '1' : '0.4';
+            delBtn.style.cursor = has ? 'pointer' : 'default';
+        };
+        if (value && value.startsWith('pkg-')) {
+            const dest = (global.packageDocs || [])[parseInt(value.slice(4), 10)];
+            if (!(await vsConfirmDiscard('«' + ((dest && dest.code) || 'el documento elegido') + '»'))) {
+                const ctx = _vsEditorContext;
+                sel.value = (ctx && ctx.kind === 'project') ? 'pkg-' + ctx.projectDocIndex : '';
+                setDel(sel.value);
+                return;
+            }
+        }
+        vsLoadFromProject.call(sel);
+        setDel(sel.value);
+    }
+
     // ════════════════════════════════════════════════════════════════════
     // TOGGLE Vista documento ↔ JSON
     // ════════════════════════════════════════════════════════════════════
@@ -201,6 +217,7 @@
         }
         try {
             VSref.visualEditor.render(data, visualEditor);
+            vsComputeBaseNorm();
         } catch (renderErr) {
             // Si el render falla (tipo de sección no soportado, etc.) mostrar fallback legible
             visualEditor.innerHTML =
@@ -359,7 +376,7 @@
         const idx = parseInt(value.slice(4), 10);
         const entry = (global.packageDocs || [])[idx];
         if (!entry || !entry.data) {
-            alert('No se pudo cargar el doc del proyecto (entry no encontrado).');
+            vsNotify('No se pudo abrir el documento del proyecto: no se encontró en el paquete.', 'error');
             return;
         }
         // Reset de los otros selectores
@@ -379,6 +396,7 @@
             version: entry.version,
             name: entry.type + ' · ' + (entry.code || '?')
         };
+        vsMarkBase();
         try { localStorage.setItem('vscActiveDocType', entry.type); } catch(_) {}
         vsUpdateContextBadge();
         if (typeof global._vsRefreshFirmasBadge === 'function') global._vsRefreshFirmasBadge();
@@ -393,131 +411,268 @@
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // GUARDAR EL DOC EDITADO AL PROYECTO (reemplaza packageDocs[idx].data)
+    // AVISOS, BASE DEL EDITOR Y GUARDIA DE CAMBIOS SIN GUARDAR
     // ════════════════════════════════════════════════════════════════════
-    async function vsSaveToProject() {
-        if (!_vsEditorContext || _vsEditorContext.kind !== 'project') {
-            alert('Este doc no fue cargado desde el proyecto. Para guardarlo al proyecto, cargalo primero desde "Docs del proyecto activo".');
-            return false;
-        }
-        const idx = _vsEditorContext.projectDocIndex;
-        const entry = (global.packageDocs || [])[idx];
-        if (!entry) {
-            alert('No se encontró el entry en el paquete del proyecto. Recargá la página.');
-            return false;
-        }
-
-        // Si estamos en modo visual, volcar los cambios al textarea antes de guardar.
-        // Esto permite que "Guardar al proyecto" funcione directamente desde la vista
-        // documento sin necesidad de presionar primero "Guardar cambios".
-        if (_vsEditMode === 'visual') {
-            const _ve = document.getElementById('vsVisualEditor');
-            const _ed = document.getElementById('vsJsonEditor');
-            const _vsr = global.ValidationSuite;
-            if (_ve && _ed && _vsr && _vsr.visualEditor) {
-                let _orig;
-                try { _orig = JSON.parse(_ed.value || '{}'); } catch (e) { _orig = {}; }
-                const _flushed = _vsr.visualEditor.serialize(_orig, _ve);
-                _ed.value = JSON.stringify(_flushed, null, 2);
-            }
-        }
-
-        const editor = document.getElementById('vsJsonEditor');
-        let data;
-        try {
-            data = JSON.parse(editor.value);
-        } catch (err) {
-            alert('El documento del editor no es válido. Corregí los errores antes de guardar:\n\n' + err.message);
-            return false;
-        }
-        if (!data.type) {
-            alert('El documento no tiene campo "type" — no se puede guardar al paquete.');
-            return false;
-        }
-        if (data.type !== entry.type) {
-            if (!confirm('El tipo del documento (' + data.type + ') cambió respecto al original (' + entry.type + '). ¿Continuar y reasignar el tipo?')) return false;
-        }
-
-        // Actualizar el entry
-        const oldVersion = entry.version;
-        const oldCode = entry.code;
-        entry.data = data;
-        entry.type = data.type;
-        entry.code = (data.document && data.document.code) || entry.code;
-        entry.version = (data.document && data.document.version) || entry.version;
-        entry.title = (data.document && data.document.titleEs) || entry.title;
-        entry.loadedAt = new Date().toISOString();
-
-        // Persistir en localStorage
-        if (typeof global.saveToStorage === 'function') {
-            try { await global.saveToStorage(); } catch (e) { console.warn('[suite-ui] save fallo:', e); }
-        }
-
-        // Sincronizar a la DB del servidor (fuente de verdad para el cliente y las rondas de firma)
-        if (_activeSrvProjectId) {
-            try {
-                const _syncResp = await fetch(
-                    '/api/projects/' + encodeURIComponent(_activeSrvProjectId) +
-                    '/documents/' + encodeURIComponent(data.type),
-                    {
-                        method: 'PUT',
-                        credentials: 'include',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(data)
-                    }
-                );
-                if (!_syncResp.ok) {
-                    console.warn('[suite-ui] sync a DB fallo HTTP', _syncResp.status);
-                    if (typeof global.showNotification === 'function') {
-                        global.showNotification('⚠ Guardado local OK, pero falló la sincronización al servidor.', 'warning');
-                    }
-                }
-            } catch (_e) {
-                console.warn('[suite-ui] sync a DB error:', _e);
-                if (typeof global.showNotification === 'function') {
-                    global.showNotification('⚠ Sin conexión al servidor. El doc está guardado localmente pero no visible para el cliente.', 'warning');
-                }
-            }
-        }
-
-        if (typeof global.renderPackagePanel === 'function') {
-            try { global.renderPackagePanel(); } catch (e) {}
-        }
-        // Actualizar contexto (puede haber cambiado code/version)
-        _vsEditorContext.code = entry.code;
-        _vsEditorContext.version = entry.version;
-        _vsEditorContext.name = entry.type + ' · ' + (entry.code || '?');
-        vsUpdateContextBadge();
-        // Repopular el selector para reflejar code/version nuevos
-        vsPopulateProjectDocs();
-        // Re-seleccionar el doc que acabamos de guardar
-        const sel = document.getElementById('vsProjectDocSelector');
-        if (sel) sel.value = 'pkg-' + idx;
-
-        if (global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
-            global.AuditTrail.logAction('DOC_UPDATED_IN_PROJECT', 'document', entry.code, {
-                type: entry.type, oldCode, oldVersion, newVersion: entry.version,
-                contentSize: editor.value.length
-            }, 'Doc actualizado en proyecto: ' + entry.code);
-        }
-        // Invalidar firmas si el doc fue editado post-firma (GxP — trazabilidad)
-        if (typeof DocWorkflow !== 'undefined') {
-            const _pid = (global.ValidationSuite && global.ValidationSuite.projects &&
-                typeof global.ValidationSuite.projects.getActiveId === 'function')
-                ? global.ValidationSuite.projects.getActiveId() : 'default';
-            const _docId = entry.id || entry.code || entry.type;
-            const _invalidated = DocWorkflow.invalidateSignatures(_docId, _pid);
-            if (_invalidated > 0 && global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
-                global.AuditTrail.logAction('DOC_SIGNATURES_INVALIDATED', 'document', _docId, {
-                    signaturesInvalidated: _invalidated, reason: 'Edición post-firma'
-                }, 'Firmas invalidadas por edición del documento.');
-            }
-        }
+    function vsNotify(msg, tipo, ms) {
         if (typeof global.showNotification === 'function') {
-            global.showNotification('Doc guardado en el proyecto · ' + entry.type + ' ' + entry.code, 'success');
+            global.showNotification(msg, tipo || 'info', ms || (tipo === 'error' || tipo === 'warning' ? 9000 : 3500));
+        } else {
+            console.warn('[suite-ui] ' + msg);
         }
-        return true;
     }
+
+    function vsActiveProjectId() {
+        const P = global.ValidationSuite && global.ValidationSuite.projects;
+        return (P && typeof P.getActiveId === 'function') ? P.getActiveId() : null;
+    }
+
+    // Vuelca la vista documento al textarea (si está activa) y devuelve el texto actual del editor.
+    function vsCurrentEditorText() {
+        const ed = document.getElementById('vsJsonEditor');
+        if (!ed) return '';
+        if (_vsEditMode === 'visual') {
+            const ve = document.getElementById('vsVisualEditor');
+            const V = global.ValidationSuite;
+            if (ve && V && V.visualEditor && typeof V.visualEditor.serialize === 'function') {
+                let orig;
+                try { orig = JSON.parse(ed.value || '{}'); } catch (e) { orig = {}; }
+                try { ed.value = JSON.stringify(V.visualEditor.serialize(orig, ve), null, 2); } catch (e) { /* queda el texto */ }
+            }
+        }
+        return ed.value;
+    }
+
+    // Marca el texto actual del editor como "lo que hay guardado / abierto".
+    function vsMarkBase() {
+        const ed = document.getElementById('vsJsonEditor');
+        if (_vsEditorContext && _vsEditorContext.kind) {
+            _vsEditorContext.baseText = ed ? ed.value : '';
+            delete _vsEditorContext.baseNorm;
+        }
+    }
+
+    // La vista documento no devuelve exactamente lo que recibe (agrega estados, pierde campos de formato): para saber si el
+    // usuario cambió algo en ella se guarda cómo queda el documento recién abierto después de volcarlo (baseNorm).
+    function vsComputeBaseNorm() {
+        const ctx = _vsEditorContext;
+        const ed = document.getElementById('vsJsonEditor');
+        const ve = document.getElementById('vsVisualEditor');
+        const V = global.ValidationSuite;
+        if (!ctx || !ctx.kind || typeof ctx.baseText !== 'string' || ctx.baseNorm !== undefined) return;
+        if (!ed || !ve || !V || !V.visualEditor || typeof V.visualEditor.serialize !== 'function') return;
+        if (ed.value !== ctx.baseText) return;
+        try { ctx.baseNorm = JSON.stringify(V.visualEditor.serialize(JSON.parse(ctx.baseText), ve)); } catch (_) { /* sin base normalizada */ }
+    }
+
+    // Quita lo "vacío" ('', [], {}, null): la vista documento agrega/quita esos campos al volcarse y no es un cambio del usuario.
+    function _vsPrune(v) {
+        if (Array.isArray(v)) return v.map(_vsPrune);
+        if (v && typeof v === 'object') {
+            const o = {};
+            Object.keys(v).forEach(function (k) {
+                const x = _vsPrune(v[k]);
+                const vacio = x === '' || x === null || x === undefined ||
+                    (Array.isArray(x) && x.length === 0) ||
+                    (typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 0);
+                if (!vacio) o[k] = x;
+            });
+            return o;
+        }
+        return v;
+    }
+
+    function _vsSameJson(a, b) {
+        if (a === b) return true;
+        const H = global.VS && global.VS.Docs && global.VS.Docs.hash;
+        if (!H) return false;
+        try { return H(_vsPrune(JSON.parse(a))) === H(_vsPrune(JSON.parse(b))); } catch (_) { return false; }
+    }
+
+    function vsIsDirty() {
+        const ctx = _vsEditorContext;
+        if (!ctx || !ctx.kind || typeof ctx.baseText !== 'string') return false;
+        const txt = vsCurrentEditorText();
+        if (_vsSameJson(txt, ctx.baseText)) return false;
+        return !(typeof ctx.baseNorm === 'string' && _vsSameJson(txt, ctx.baseNorm));
+    }
+    global.vsIsDirty = vsIsDirty;
+
+    // Si hay cambios sin guardar pide confirmación; true = se puede seguir. El editor no cambia mientras el diálogo está abierto.
+    async function vsConfirmDiscard(destino) {
+        if (!vsIsDirty()) return true;
+        const cod = (_vsEditorContext && (_vsEditorContext.code || _vsEditorContext.name)) || 'el documento';
+        const msg = 'Hay cambios sin guardar en «' + escapeHtml(cod) + '». ¿Descartarlos y abrir ' + escapeHtml(destino) + '?';
+        if (typeof global.drpConfirm !== 'function') return false;
+        return !!(await global.drpConfirm(msg, 'Cambios sin guardar', 'warning'));
+    }
+
+    // Entrada de packageDocs del documento abierto (por índice y, si el paquete se reordenó, por código).
+    function vsCtxEntry() {
+        const ctx = _vsEditorContext;
+        if (!ctx || ctx.kind !== 'project') return null;
+        const pkg = global.packageDocs || [];
+        const e = pkg[ctx.projectDocIndex];
+        if (e && (e.code === ctx.code || e.serverCode === ctx.code)) return e;
+        return pkg.find(d => d && d.type !== 'PEOPLE' && (d.code === ctx.code || d.serverCode === ctx.code)) || e || null;
+    }
+
+    // Textos al usuario por `reason` (nunca por el texto del servidor); sin reason conocido se usa el texto que mandó.
+    function vsSaveErrorText(r, code) {
+        const c = '«' + (code || 'el documento') + '»';
+        switch (r && r.reason) {
+            case 'aprobado':
+                return c + ' está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas. Tus cambios siguen en pantalla, sin guardar.';
+            case 'firmas_sin_dato':
+                return 'No se guardó ' + c + ': no se pudo confirmar con la Suite de Firmas si está aprobado. Tus cambios siguen en pantalla; probá de nuevo en unos minutos.';
+            case 'code_taken':
+                return 'No se guardó ' + c + ': el código ya lo usa otro documento del proyecto. Elegí otro código; tus cambios siguen en pantalla.';
+            case 'network':
+                return 'No se pudo guardar ' + c + ': sin conexión con el servidor. Tus cambios siguen en pantalla; probá de nuevo cuando vuelva la conexión.';
+            case 'unauthorized':
+                return 'No se pudo guardar ' + c + ': la sesión venció. Volvé a iniciar sesión; tus cambios siguen en pantalla.';
+            case 'too_large':
+                return 'No se pudo guardar ' + c + ': el documento es demasiado grande para el servidor.';
+            case 'conflict':
+                return 'Otra persona guardó ' + c + ' mientras lo editabas. Tus cambios siguen en pantalla, sin guardar.';
+            default:
+                return 'No se pudo guardar ' + c + ': ' + ((r && r.error) || 'el servidor rechazó el guardado') + '. Tus cambios siguen en pantalla.';
+        }
+    }
+
+    // Entradas viejas (sin serverRev): si el servidor tiene lo mismo, adopta su rev sin subir nada.
+    async function vsEnsureBaseline(pid, entry) {
+        const D = global.VS && global.VS.Docs;
+        if (!D || entry.serverRev !== undefined) return;
+        const g = await D.get(pid, entry.type, entry.code);
+        if (g.ok && g.doc && typeof g.doc.rev === 'number' && g.content && D.hash(g.content) === D.hash(entry.data)) {
+            entry.serverRev = g.doc.rev;
+            entry.serverCode = g.doc.code || entry.code;
+            entry.serverHash = D.hash(entry.data);
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // GUARDAR EL DOC EDITADO AL PROYECTO
+    // El servidor es el dueño: se guarda con VS.Docs.save ANTES de tocar la entrada local.
+    // ════════════════════════════════════════════════════════════════════
+    let _vsSaving = false;
+    async function vsSaveToProject() {
+        if (_vsSaving) return false;
+        if (!_vsEditorContext || _vsEditorContext.kind !== 'project') {
+            vsNotify('Este documento no fue abierto desde el proyecto. Para guardarlo, abrilo desde "Docs del proyecto activo".', 'warning');
+            return false;
+        }
+        const entry = vsCtxEntry();
+        if (!entry) {
+            vsNotify('No se encontró el documento en el paquete del proyecto. Recargá la página; el texto del editor no se tocó.', 'error');
+            return false;
+        }
+        const Docs = global.VS && global.VS.Docs;
+        const pid = vsActiveProjectId();
+        if (!Docs || !pid) {
+            vsNotify('No hay un proyecto activo donde guardar.', 'warning');
+            return false;
+        }
+        if (global.ValidationSuite.projects.DEMO_PROJECT_ID && pid === global.ValidationSuite.projects.DEMO_PROJECT_ID) {
+            vsNotify('El proyecto demo no se guarda en el servidor.', 'info');
+            return false;
+        }
+
+        _vsSaving = true;
+        try {
+            const text = vsCurrentEditorText();
+            let data;
+            try {
+                data = JSON.parse(text);
+            } catch (err) {
+                vsNotify('El documento del editor no es válido (' + err.message + '). Corregilo antes de guardar.', 'error');
+                return false;
+            }
+            if (!data || typeof data !== 'object' || !data.type) {
+                vsNotify('El documento no tiene el campo "type": no se puede guardar.', 'error');
+                return false;
+            }
+
+            if (!vsIsDirty() && entry.serverRev !== undefined && !Docs.isDirty(entry)) {
+                vsNotify('No hay cambios para guardar.', 'info');
+                return true;
+            }
+            await vsEnsureBaseline(pid, entry);
+            if (!vsIsDirty() && !Docs.isDirty(entry)) {
+                vsNotify('No hay cambios para guardar.', 'info');
+                return true;
+            }
+
+            // Candidato: la entrada local no se toca hasta que el servidor confirme
+            const oldVersion = entry.version, oldCode = entry.code;
+            const nuevoCodigo = (data.document && data.document.code) || entry.code;
+            const cand = Object.assign({}, entry, { data: data, type: entry.type, code: nuevoCodigo });
+            cand.serverCode = (entry.serverRev !== undefined) ? (entry.serverCode || entry.code) : nuevoCodigo;
+
+            let r = await Docs.save(pid, cand);
+            if (!r.ok && r.reason === 'conflict' && typeof r.currentRev === 'number') {
+                const quiere = typeof global.drpConfirm === 'function' && await global.drpConfirm(
+                    'Otra persona guardó «' + escapeHtml(oldCode) + '» mientras lo editabas. ¿Reemplazar la versión del servidor con la tuya?',
+                    'Conflicto al guardar', 'warning');
+                if (!quiere) return false;
+                r = await Docs.save(pid, cand, { expectedRev: r.currentRev });
+            }
+            if (!r.ok) {
+                vsNotify(vsSaveErrorText(r, oldCode), 'error');
+                return false;
+            }
+
+            // Éxito: recién ahora cambia la entrada local
+            entry.data = data;
+            entry.type = cand.type;
+            entry.code = cand.code;
+            entry.serverCode = cand.serverCode;
+            entry.serverRev = cand.serverRev;
+            entry.serverHash = cand.serverHash;
+            delete entry.conflict;
+            entry.version = (data.document && data.document.version) || entry.version;
+            entry.title = (data.document && data.document.titleEs) || entry.title;
+            entry.loadedAt = new Date().toISOString();
+            if (_vsEditorContext) _vsEditorContext.baseText = text;
+
+            if (typeof global.saveToStorage === 'function') {
+                try { await global.saveToStorage(); } catch (e) { console.warn('[suite-ui] save local fallo:', e); }
+            }
+            if (typeof global.renderPackagePanel === 'function') {
+                try { global.renderPackagePanel(); } catch (e) {}
+            }
+            _vsEditorContext.code = entry.code;
+            _vsEditorContext.version = entry.version;
+            _vsEditorContext.name = entry.type + ' · ' + (entry.code || '?');
+            _vsEditorContext.projectDocIndex = (global.packageDocs || []).indexOf(entry);
+            vsUpdateContextBadge();
+            vsPopulateProjectDocs();
+            const sel = document.getElementById('vsProjectDocSelector');
+            if (sel) sel.value = 'pkg-' + _vsEditorContext.projectDocIndex;
+
+            if (global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
+                global.AuditTrail.logAction('DOC_UPDATED_IN_PROJECT', 'document', entry.code, {
+                    type: entry.type, oldCode, oldVersion, newVersion: entry.version,
+                    contentSize: text.length
+                }, 'Doc actualizado en proyecto: ' + entry.code);
+            }
+            // Invalidar firmas locales si el doc fue editado post-firma (GxP — trazabilidad)
+            if (typeof DocWorkflow !== 'undefined') {
+                const _docId = entry.id || entry.code || entry.type;
+                const _invalidated = DocWorkflow.invalidateSignatures(_docId, pid);
+                if (_invalidated > 0 && global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
+                    global.AuditTrail.logAction('DOC_SIGNATURES_INVALIDATED', 'document', _docId, {
+                        signaturesInvalidated: _invalidated, reason: 'Edición post-firma'
+                    }, 'Firmas invalidadas por edición del documento.');
+                }
+            }
+            vsNotify('Documento guardado en el servidor · ' + entry.type + ' ' + entry.code, 'success');
+            return true;
+        } finally {
+            _vsSaving = false;
+        }
+    }
+
 
     // ════════════════════════════════════════════════════════════════════
     // BADGE DE CONTEXTO + estado del botón "Guardar al proyecto"
@@ -560,7 +715,9 @@
                 }
             } catch (_) {}
             label = 'Editando del proyecto activo: <code>' + escapeHtml(ctx.type) + '</code> · <strong>' + escapeHtml(ctx.code || '?') + '</strong>' + (ctx.version ? ' v' + escapeHtml(ctx.version) : '') + stateBadge;
-            meta = 'Los cambios se persisten con <strong>💾 Guardar al proyecto</strong>';
+            meta = ctx.fromChip
+                ? 'Abierto desde el acceso directo ' + escapeHtml(ctx.fromChip) + '. La plantilla vacía sigue disponible en el selector de plantillas.'
+                : 'Los cambios se persisten con <strong>💾 Guardar al proyecto</strong>';
             if (saveBtn) { saveBtn.disabled = false; saveBtn.style.opacity = '1'; }
         } else if (ctx.kind === 'template') {
             icon = '📄';
@@ -581,6 +738,7 @@
     }
 
     global.vsSaveToProject = vsSaveToProject;
+    global.vsCurrentProjectEntry = vsCtxEntry;
     global.vsPopulateProjectDocs = vsPopulateProjectDocs;
 
     /** Elimina el documento seleccionado en el selector verde del proyecto. */
@@ -592,35 +750,24 @@
         if (!doc) return;
 
         const label = (doc.type || '').toUpperCase() + (doc.code ? ' · ' + doc.code : '');
-        if (!confirm(`¿Eliminar "${label}" del proyecto?\n\nEsta acción no se puede deshacer.`)) return;
+        const quiere = typeof global.drpConfirm === 'function' && await global.drpConfirm(
+            '¿Eliminar «' + escapeHtml(label) + '» del proyecto? Esta acción no se puede deshacer.',
+            'Eliminar documento', 'danger');
+        if (!quiere) return;
 
-        const projId = global.ValidationSuite && global.ValidationSuite.projects
-            ? global.ValidationSuite.projects.getActiveId() : null;
-        if (!projId) { alert('No hay proyecto activo.'); return; }
+        if (!vsActiveProjectId()) { vsNotify('No hay proyecto activo.', 'warning'); return; }
 
-        const docType = (doc.type || '').toLowerCase();
-
-        try {
-            const res = await fetch(`/api/projects/${projId}/documents/${docType}`, { method: 'DELETE' });
-            if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                // 404 = no está en el servidor, solo en localStorage — igual lo quitamos del frontend
-                if (res.status !== 404) {
-                    alert('Error al eliminar: ' + (err.error || res.status));
-                    return;
-                }
-            }
-        } catch (e) {
-            alert('Error de red al eliminar: ' + e.message);
+        // El borrado (servidor + copia local) lo hace removePackageDocAndRefresh
+        if (typeof global.removePackageDocAndRefresh !== 'function') {
+            vsNotify('No se pudo eliminar: falta la función de borrado del paquete.', 'error');
             return;
         }
-
-        // Quitar del packageDocs local (usa la función existente que también limpia el editor y persiste)
-        if (typeof removePackageDocAndRefresh === 'function') {
-            await removePackageDocAndRefresh(doc.code || doc.type);
-        } else {
-            global.packageDocs.splice(idx, 1);
-            if (typeof global.vsOnPackageDocRemoved === 'function') global.vsOnPackageDocRemoved(doc.code || doc.type);
+        let res;
+        try { res = await global.removePackageDocAndRefresh(doc.code || doc.type); }
+        catch (e) { res = { ok: false, error: e && e.message }; }
+        if (res && res.ok === false) {
+            vsNotify('No se pudo eliminar «' + label + '»' + (res.error ? ': ' + res.error : '.'), 'error');
+            return;
         }
 
         // Resetear botón y selector
@@ -629,6 +776,7 @@
         sel.value = '';
         vsPopulateProjectDocs();
     };
+
 
     /** Limpia el editor: cierra el documento actual sin borrar nada del proyecto. */
     global.vsClearEditor = function () {
@@ -671,6 +819,57 @@
         vsPopulateProjectDocs();
     };
 
+    // Plantilla vacía de cada tipo (los chips del menú "Editor GxP")
+    function vsTemplateFor(t) {
+        if (t === 'RIQ' || t === 'ROQ' || t === 'RPQ') return 'release-template-vacio';
+        if (t === 'AEX') return 'aex-test-sample';
+        return t.toLowerCase() + '-template-vacio';
+    }
+
+    /**
+     * Chips de tipo: abre el documento del proyecto (el primero por código; para reportes de decisión
+     * el primero de RIQ, ROQ, RPQ). Sin documentos de ese tipo abre la plantilla vacía, como antes.
+     * `type` puede ser una lista separada por comas en orden canónico ('RIQ,ROQ,RPQ').
+     */
+    global.vsOpenDocType = async function (type) {
+        const tipos = String(type || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+        if (!tipos.length) return;
+        const pkg = global.packageDocs || [];
+        let entry = null;
+        for (const t of tipos) {
+            const del = pkg.filter(d => d && d.type && d.type !== 'PEOPLE' && String(d.type).toUpperCase() === t && d.data)
+                .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+            if (del.length) { entry = del[0]; break; }
+        }
+        if (entry) {
+            // Ya es el documento abierto: no hace nada (solo se asegura de mostrar el editor)
+            if (_vsEditorContext && _vsEditorContext.kind === 'project' && vsCtxEntry() === entry) {
+                const m = document.getElementById('modalValidationSuite');
+                if (m) m.style.display = 'block';
+                return;
+            }
+            if (!(await vsConfirmDiscard('«' + (entry.code || entry.type) + '»'))) return;
+            global.openValidationSuite();
+            const idx = pkg.indexOf(entry);
+            const sel = document.getElementById('vsProjectDocSelector');
+            if (!sel || !sel.querySelector('option[value="pkg-' + idx + '"]')) return;
+            sel.value = 'pkg-' + idx;
+            vsLoadFromProject.call(sel);
+            if (_vsEditorContext && _vsEditorContext.kind === 'project') {
+                _vsEditorContext.fromChip = tipos.length > 1 ? String(entry.type).toUpperCase() : tipos[0];
+                vsUpdateContextBadge();
+            }
+            const delBtn = document.getElementById('vsDeleteDocBtn');
+            if (delBtn) { delBtn.disabled = false; delBtn.style.opacity = '1'; delBtn.style.cursor = 'pointer'; }
+            return;
+        }
+        // Sin documentos de ese tipo: plantilla vacía
+        if (!(await vsConfirmDiscard('la plantilla vacía de ' + tipos[0]))) return;
+        _vsGuardOk = true;
+        global.openValidationSuite(vsTemplateFor(tipos[0]));
+        _vsGuardOk = false;
+    };
+
     /**
      * Atajo para abrir Suite Validación directamente con un doc del proyecto
      * pre-cargado en el editor. Se invoca desde el botón "✏️ Editar" del
@@ -680,9 +879,15 @@
         if (!docCode) return;
         // Encontrar el entry por code (debe ser único dentro del paquete)
         const pkg = global.packageDocs || [];
-        const idx = pkg.findIndex(d => d && d.code === docCode);
+        const idx = pkg.findIndex(d => d && (d.code === docCode || d.serverCode === docCode));
         if (idx < 0) {
-            alert('Doc no encontrado en el paquete: ' + docCode);
+            vsNotify('Documento no encontrado en el paquete: ' + docCode, 'error');
+            return;
+        }
+        // Ya es el documento abierto: solo se muestra el editor, sin recargar (no se pisa lo escrito)
+        if (_vsEditorContext && _vsEditorContext.kind === 'project' && vsCtxEntry() === pkg[idx]) {
+            const m = document.getElementById('modalValidationSuite');
+            if (m) m.style.display = 'block';
             return;
         }
         // Abrir el modal Suite Validación (esto popula el selector verde)
@@ -988,6 +1193,13 @@
         }
         if (!value) return;
 
+        // Guardia de cambios sin guardar (vsOpenDocType ya la resolvió si vino de un chip)
+        const yaConfirmado = _vsGuardOk; _vsGuardOk = false;
+        if (!yaConfirmado && !(await vsConfirmDiscard('la plantilla ' + value))) {
+            vsSyncSelectorsToContext();
+            return;
+        }
+
         try {
             const resp = await fetch(`js/validation-suite/fixtures/${value}.json`);
             if (!resp.ok) throw new Error(`No se pudo cargar la plantilla (${resp.status})`);
@@ -1010,6 +1222,7 @@
                 code: (data.document && data.document.code) || null,
                 version: (data.document && data.document.version) || null
             };
+            vsMarkBase();
             vsUpdateContextBadge();
 
             // Reset el selector que disparó la carga para poder recargar la misma plantilla
@@ -1021,8 +1234,21 @@
             // Auto-generar preview de la plantilla cargada
             setTimeout(() => vsRenderPreview(), 100);
         } catch (err) {
-            alert('Error cargando plantilla: ' + err.message);
+            vsNotify('Error cargando la plantilla: ' + err.message, 'error');
         }
+    }
+
+    let _vsGuardOk = false;   // la guardia de cambios ya se resolvió para la próxima carga de plantilla
+
+    // Deja los selectores como corresponde al documento abierto (tras cancelar un cambio).
+    function vsSyncSelectorsToContext() {
+        const ctx = _vsEditorContext;
+        const p = document.getElementById('vsProjectDocSelector');
+        const t = document.getElementById('vsTemplateSelector');
+        const x = document.getElementById('vsExamplesSelector');
+        if (t) t.value = '';
+        if (x) x.value = '';
+        if (p) p.value = (ctx && ctx.kind === 'project') ? 'pkg-' + ctx.projectDocIndex : '';
     }
 
     // ====================================================================
@@ -1089,11 +1315,12 @@
                 if (editor) {
                     editor.value = JSON.stringify(parsed, null, 2);
                 }
+                vsMarkBase();
                 vsValidateJSONLive();
                 if (_vsEditMode === 'visual') vsRenderVisualFromJSON();
                 setTimeout(function () { vsRenderPreview(); }, 100);
             } catch (err) {
-                alert('El archivo no es un documento válido: ' + err.message);
+                vsNotify('El archivo no es un documento válido: ' + err.message, 'error');
             }
         };
         reader.readAsText(file);
@@ -1300,6 +1527,34 @@
         });
     }
 
+    // Trae del servidor (por código) los documentos indicados y los deja en packageDocs con su rev del servidor.
+    async function vsLoadServerDocs(projectId, items) {
+        var loaded = 0, errors = [];
+        var pkg = global.packageDocs || [];
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            try {
+                var g = await global.VS.Docs.get(projectId, it.doc_type, it.code);
+                if (!g.ok) { errors.push(it.code); continue; }
+                var content = g.content;
+                if (!content || !content.type) { errors.push(it.code + ' (vacío)'); continue; }
+                if (content.data && content.data.type && !content.package && !content.secciones) content = content.data;
+                if (typeof global.addPackageDoc !== 'function') { errors.push(it.code); continue; }
+                var entry = global.addPackageDoc(content, { fileName: it.file_name || (it.doc_type + '.json') });
+                // El código lo define el servidor (puede ser CODIGO-TIPO si el proyecto repetía código)
+                entry.code = it.code;
+                entry.serverCode = it.code;
+                entry.serverRev = it.rev;
+                entry.serverHash = global.VS.Docs.hash(content);
+                for (var j = pkg.length - 1; j >= 0; j--) {
+                    if (pkg[j] !== entry && pkg[j] && pkg[j].type !== 'PEOPLE' && (pkg[j].serverCode || pkg[j].code) === it.code) pkg.splice(j, 1);
+                }
+                loaded++;
+            } catch (e) { errors.push(it.code); }
+        }
+        return { loaded: loaded, errors: errors };
+    }
+
     async function vsDoLoadProject(proj) {
         var projName = proj.name || proj.id;
 
@@ -1334,40 +1589,19 @@
             } catch (_) { /* silencioso — la carga continúa igual */ }
         }
 
-        // 3. Cargar todos los documentos del proyecto desde la DB
-        var docsResp = await fetch('/api/projects/' + proj.id + '/documents');
-        if (!docsResp.ok) throw new Error('Error obteniendo documentos (' + docsResp.status + ')');
-        var docsData = await docsResp.json();
-        var docList  = docsData.documents || [];
+        // 3. Cargar todos los documentos del proyecto desde la DB, por código
+        var lst = await global.VS.Docs.list(proj.id);
+        if (!lst.ok) throw new Error('Error obteniendo documentos (' + (lst.error || lst.reason) + ')');
+        var docList = lst.documents || [];
 
         if (!docList.length) {
             vsInitFolderStrip(proj.id, folderPath);
-            if (typeof global.showNotification === 'function') {
-                global.showNotification('"' + projName + '" cargado — sin documentos todavía. Agregá JSONs a la carpeta ai-docs y volvé a abrir.', 'info');
-            } else {
-                alert('Proyecto cargado. Aún no tiene documentos. Agregá JSONs a la carpeta ai-docs/ y volvé a cargar.');
-            }
+            vsNotify('"' + projName + '" cargado — sin documentos todavía. Agregá JSONs a la carpeta ai-docs y volvé a abrir.', 'info');
             return;
         }
 
-        var loaded = 0, errors = [];
-        for (var i = 0; i < docList.length; i++) {
-            var docMeta = docList[i];
-            try {
-                var docResp = await fetch('/api/projects/' + proj.id + '/documents/' + encodeURIComponent(docMeta.doc_type));
-                if (!docResp.ok) { errors.push(docMeta.doc_type); continue; }
-                var docData  = await docResp.json();
-                var content  = docData.document && docData.document.content;
-                if (!content || !content.type) { errors.push(docMeta.doc_type + ' (vacío)'); continue; }
-                if (content.data && content.data.type && !content.package && !content.secciones) {
-                    content = content.data;
-                }
-                if (typeof global.addPackageDoc === 'function') {
-                    global.addPackageDoc(content, { fileName: docMeta.doc_type + '.json' });
-                    loaded++;
-                }
-            } catch (e) { errors.push(docMeta.doc_type); }
-        }
+        var res = await vsLoadServerDocs(proj.id, docList);
+        var loaded = res.loaded, errors = res.errors;
 
         if (typeof global.saveToStorage === 'function') {
             try { await global.saveToStorage(); } catch (_) {}
@@ -1783,19 +2017,19 @@
                 body: JSON.stringify({ filenames: filenames })
             });
             var data = await r.json();
-            if (!data.ok) { alert('Error al importar: ' + (data.error || 'desconocido')); return 0; }
+            if (!data.ok) { vsNotify('Error al importar: ' + (data.error || 'desconocido'), 'error'); return 0; }
             // Recargar docs en el paquete activo
             var ok = data.results ? data.results.filter(function (r) { return r.ok; }) : [];
-            for (var i = 0; i < ok.length; i++) {
-                try {
-                    var docR = await fetch('/api/projects/' + encodeURIComponent(_activeSrvProjectId) + '/documents/' + encodeURIComponent(ok[i].doc_type));
-                    if (!docR.ok) continue;
-                    var docData = await docR.json();
-                    var content = docData.document && docData.document.content;
-                    if (!content || !content.type) continue;
-                    if (content.data && content.data.type && !content.package && !content.secciones) content = content.data;
-                    if (typeof global.addPackageDoc === 'function') global.addPackageDoc(content, { fileName: ok[i].doc_type + '.json' });
-                } catch (_) {}
+            // Por código: se traen los documentos de los tipos importados
+            var tipos = {};
+            ok.forEach(function (x) { tipos[String(x.doc_type || '').toUpperCase()] = true; });
+            var lst = await global.VS.Docs.list(_activeSrvProjectId);
+            if (lst.ok) {
+                var items = (lst.documents || []).filter(function (d) { return tipos[String(d.doc_type || '').toUpperCase()]; });
+                var res = await vsLoadServerDocs(_activeSrvProjectId, items);
+                if (res.errors.length) vsNotify('No se pudieron traer: ' + res.errors.join(', '), 'warning');
+            } else {
+                vsNotify('Se importó, pero no se pudo leer la lista de documentos del servidor.', 'warning');
             }
             if (typeof global.saveToStorage === 'function') { try { await global.saveToStorage(); } catch (_) {} }
             vsPopulateProjectDocs();
@@ -1840,6 +2074,18 @@
             // para no pisar lastValidJSON (el JSON en edición) con el campo de marca.
             const previewData = Object.assign({}, lastValidJSON);
             previewData._partnerBranding = await VS.fetchPartnerBranding();
+            // La vista previa muestra lo mismo que la descarga: firmantes sellados de la fase de aprobación (sin avisos acá)
+            try {
+                const projId = vsActiveProjectId();
+                const docType = String(lastValidJSON.type || '').toUpperCase();
+                if (projId && docType) {
+                    const pb = await vsFetchPeopleBook(projId);
+                    const sellados = pb.entries.filter(e =>
+                        String(e.doc_type || '').toUpperCase() === docType && e.round_status === 'sealed' &&
+                        (e.phase || 'review') === 'approval' && e.signed_at);
+                    if (sellados.length) previewData._sealedSigners = sellados;
+                }
+            } catch (_) { /* la vista previa sigue sin firmas */ }
             const blob = await VS.renderDocument(previewData, { download: false });
 
             // Limpiar URL anterior si existe
@@ -1877,6 +2123,20 @@
         }
     };
 
+    // People Book del proyecto. failed=true si no se pudo consultar (red o respuesta que no es JSON);
+    // disponible:false (Firmas no configurado) no es un fallo.
+    async function vsFetchPeopleBook(projId) {
+        try {
+            const r = await fetch('/api/projects/' + encodeURIComponent(projId) + '/people-book', { credentials: 'include' });
+            const j = await r.json();
+            if (j && j.ok) return { failed: false, entries: Array.isArray(j.entries) ? j.entries : [] };
+            if (j && j.disponible === false) return { failed: false, entries: [] };
+            return { failed: true, entries: [] };
+        } catch (_) {
+            return { failed: true, entries: [] };
+        }
+    }
+
     // ====================================================================
     // DESCARGAR PDF FINAL
     // ====================================================================
@@ -1899,10 +2159,12 @@
                 const projId = VS.projects && VS.projects.getActiveId ? VS.projects.getActiveId() : null;
                 const docType = (lastValidJSON.type || '').toUpperCase();
                 if (projId && docType) {
-                    const pb = await fetch(`/api/projects/${projId}/people-book`, {credentials:'include'}).then(r=>r.json()).catch(()=>null);
-                    if (pb?.ok) {
-                        const approvalSigners = (pb.entries || []).filter(e =>
-                            e.doc_type === docType && e.round_status === 'sealed' &&
+                    const pb = await vsFetchPeopleBook(projId);
+                    if (pb.failed) {
+                        vsNotify('No se pudo consultar las firmas: el PDF sale sin firmas electrónicas.', 'warning');
+                    } else {
+                        const approvalSigners = pb.entries.filter(e =>
+                            String(e.doc_type || '').toUpperCase() === docType && e.round_status === 'sealed' &&
                             (e.phase || 'review') === 'approval' && e.signed_at
                         );
                         if (approvalSigners.length) renderData._sealedSigners = approvalSigners;
@@ -1945,8 +2207,12 @@
         try {
             const projId = VS.projects && VS.projects.getActiveId ? VS.projects.getActiveId() : null;
             if (projId) {
-                const pb = await fetch(`/api/projects/${projId}/people-book`, {credentials:'include'}).then(r=>r.json()).catch(()=>null);
-                if (pb?.ok) _pbEntries = pb.entries || [];
+                const pb = await vsFetchPeopleBook(projId);
+                if (pb.failed) {
+                    vsNotify('No se pudo consultar las firmas: el PDF sale sin firmas electrónicas.', 'warning');
+                } else {
+                    _pbEntries = pb.entries;
+                }
             }
         } catch (_) {}
         const _partnerBranding = await VS.fetchPartnerBranding();
@@ -1961,7 +2227,7 @@
                 const docType = (doc.data && doc.data.type || '').toUpperCase();
                 if (docType && _pbEntries.length) {
                     const approvalSigners = _pbEntries.filter(e =>
-                        e.doc_type === docType && e.round_status === 'sealed' &&
+                        String(e.doc_type || '').toUpperCase() === docType && e.round_status === 'sealed' &&
                         (e.phase || 'review') === 'approval' && e.signed_at
                     );
                     if (approvalSigners.length) renderData._sealedSigners = approvalSigners;

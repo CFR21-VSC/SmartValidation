@@ -11,6 +11,7 @@
 
   global.VS = global.VS || {};
   const BASE = "";
+  const Docs = {};   // se completa al final (sessionExpired la usa _req)
 
   // ── Huella (solo para detectar cambios; no es de integridad) ────────────────
   function _stable(v) {
@@ -40,13 +41,28 @@
     let res;
     try {
       const opts = { method, credentials: "include", headers: { "Content-Type": "application/json" } };
-      if (body !== undefined) opts.body = JSON.stringify(body);
+      if (body !== undefined) {
+        const txt = JSON.stringify(body);
+        opts.body = txt;
+        // Mismo mecanismo que storage-server.js (_apiFetch): gzip sobre 8 KB si el navegador puede.
+        const St = global.VS && global.VS.Storage;
+        if (txt.length > 8192 && St && typeof St.gzip === "function") {
+          const gz = await St.gzip(txt).catch(() => null);
+          if (gz) { opts.body = gz; opts.headers["Content-Encoding"] = "gzip"; }
+        }
+      }
       res = await global.fetch(BASE + path, opts);
     } catch (_) {
       return { ok: false, status: 0, reason: "network", error: "No se pudo conectar con el servidor." };
     }
     const json = await res.json().catch(() => ({}));
     if (res.status >= 200 && res.status < 300 && json && json.ok !== false) return { ok: true, status: res.status, json };
+    if (res.status === 401) {
+      // Sesion vencida o reemplazada: el manejo (ir al ingreso / aviso de sesion reemplazada) es el de storage-server.js.
+      // Lo local queda intacto (entradas sucias): se sube cuando el usuario vuelva a ingresar.
+      Docs.sessionExpired = true;
+      try { const St = global.VS && global.VS.Storage; if (St && typeof St.handleUnauthorized === "function") St.handleUnauthorized(json); } catch (_) { /* sin avisos */ }
+    }
     const f = {
       ok: false, status: res.status,
       reason: (json && json.reason) || (res.status === 401 ? "unauthorized" : "error"),
@@ -154,6 +170,8 @@
   }
 
   // ── Bajada ──────────────────────────────────────────────────────────────────
+  const _UP = (t) => String(t || "").toUpperCase();   // el servidor puede traer tipos en minuscula en datos viejos
+
   async function pull(projectId, entries) {
     const rep = { updated: [], removed: [], uploaded: [], adopted: [], rescued: [], conflicts: [], failed: [] };
     const l = await list(projectId);
@@ -161,25 +179,46 @@
 
     const aplicar = (e, s, content) => {
       e.data = content;
+      e.type = _UP(s.doc_type || e.type);
       e.title = s.title; e.fileName = s.file_name; e.version = s.doc_version;
       e.serverRev = s.rev; e.serverCode = s.code; e.code = s.code;
       e.serverHash = hash(content);
       delete e.conflict;
     };
-    const traer = async (s) => {
-      const g = await get(projectId, s.doc_type, s.code);
-      if (!g.ok) { rep.failed.push({ code: s.code, reason: g.reason, error: g.error }); return null; }
+
+    // 1) Emparejar cada documento del servidor con su entrada local.
+    const pares = l.documents.map((s) => {
+      const e = entries.find((x) => x.type !== "PEOPLE" && x.serverRev !== undefined && (x.serverCode || x.code) === s.code)
+        || entries.find((x) => x.type !== "PEOPLE" && x.serverRev === undefined && x.code === s.code);
+      return { s, e };
+    });
+
+    // 2) Contenidos que hacen falta, con un maximo de 4 pedidos a la vez.
+    const necesita = ({ s, e }) => !e || e.serverRev === undefined || s.rev > e.serverRev;
+    const traidos = new Map();
+    const cola = pares.filter(necesita);
+    const trabajador = async () => {
+      while (cola.length) {
+        const { s } = cola.shift();
+        traidos.set(s.code, await get(projectId, s.doc_type, s.code));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, cola.length) }, trabajador));
+    const traer = (s) => {
+      const g = traidos.get(s.code);
+      if (!g || !g.ok || g.content === undefined || g.content === null) {
+        rep.failed.push({ code: s.code, reason: g ? g.reason : "error", error: g ? g.error : "No se pudo traer el documento." });
+        return null;
+      }
       return g.content;
     };
 
     const vistos = new Set();
-    for (const s of l.documents) {
-      const e = entries.find((x) => x.type !== "PEOPLE" && x.serverRev !== undefined && (x.serverCode || x.code) === s.code)
-        || entries.find((x) => x.type !== "PEOPLE" && x.serverRev === undefined && x.code === s.code);
+    for (const { s, e } of pares) {
       if (!e) {
-        const content = await traer(s);
+        const content = traer(s);
         if (content === null) continue;
-        entries.push({ type: s.doc_type, code: s.code, version: s.doc_version, title: s.title, data: content,
+        entries.push({ type: _UP(s.doc_type), code: s.code, version: s.doc_version, title: s.title, data: content,
           fileName: s.file_name, loadedAt: new Date().toISOString(), serverRev: s.rev, serverCode: s.code, serverHash: hash(content) });
         rep.updated.push(s.code);
         continue;
@@ -187,12 +226,13 @@
       vistos.add(e);
       if (e.serverRev !== undefined) {
         if (s.rev > e.serverRev) {
+          const content = traer(s);
+          if (content === null) continue;
+          // Se evalua DESPUES de traer el contenido: el usuario pudo editar mientras tanto.
           if (_elegible(e) && isDirty(e)) {
             e.conflict = { currentRev: s.rev, at: Date.now(), hash: hash(e.data) };
             rep.conflicts.push(s.code);
           } else {
-            const content = await traer(s);
-            if (content === null) continue;
             aplicar(e, s, content);
             rep.updated.push(s.code);
           }
@@ -200,25 +240,32 @@
         continue;
       }
       // copia local anterior a este esquema (sin serverRev)
-      const content = await traer(s);
+      const content = traer(s);
       if (content === null) continue;
       if (hash(e.data) === hash(content)) {
         e.serverRev = s.rev; e.serverCode = s.code; e.serverHash = hash(content);
+        e.type = _UP(e.type);
         rep.adopted.push(s.code);
       } else {
-        rep.rescued.push({ code: e.code, data: e.data });
+        rep.rescued.push({ code: e.code, data: e.data, reason: "distinta" });
         aplicar(e, s, content);
         rep.updated.push(s.code);
       }
     }
 
+    // Una subida en vuelo puede estar dando de alta justo ahora un documento que esta lista (tomada antes) no trae:
+    // en ese caso no se quita nada.
+    const subiendo = !!(_sync[projectId] && _sync[projectId].running);
     for (const e of entries.slice()) {
       if (vistos.has(e) || e.type === "PEOPLE" || !_elegible(e)) continue;
       if (e.serverRev !== undefined) {
-        if (l.documents.some((s) => s.code === (e.serverCode || e.code))) continue; // recién agregada
+        if (subiendo) continue;
+        if (l.documents.some((s) => s.code === (e.serverCode || e.code))) continue;
+        // Otra persona lo borro. Si tenia cambios mios sin subir, no se pierden: quedan para descargar como archivo.
+        if (isDirty(e)) rep.rescued.push({ code: e.code, data: e.data, reason: "borrada" });
         entries.splice(entries.indexOf(e), 1);
         rep.removed.push(e.code);
-      } else if (e.serverRev === undefined && !l.documents.some((s) => s.code === e.code)) {
+      } else if (!l.documents.some((s) => s.code === e.code)) {
         const code = e.code;
         const r = await save(projectId, e, { expectedRev: 0 });
         if (r.ok) rep.uploaded.push(e.code);
@@ -228,5 +275,6 @@
     return rep;
   }
 
-  global.VS.Docs = { hash, isDirty, list, get, save, remove, syncPackage, pull, docsSig };
+  Object.assign(Docs, { hash, isDirty, list, get, save, remove, syncPackage, pull, docsSig });
+  global.VS.Docs = Docs;
 })(typeof window !== "undefined" ? window : this);

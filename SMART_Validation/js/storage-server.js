@@ -33,6 +33,12 @@
     document.body.appendChild(el);
   }
 
+  /** 401: sesion reemplazada (aviso) o vencida (ingreso). Lo usan _apiFetch y VS.Docs (js/doc-store.js). */
+  function _handleUnauthorized(errData) {
+    if (errData && errData.code === "SUPERSEDED") { _showSupersededModal(); return; }
+    SVNav.toTop("/login.html");
+  }
+
   // ── Internal fetch wrapper ──────────────────────────────────────────────────
 
   /** Comprime un string a gzip (null si el navegador no soporta CompressionStream: se manda sin comprimir). */
@@ -80,11 +86,7 @@
       }
       if (res.status === 401) {
         const errData = await res.json().catch(() => ({}));
-        if (errData && errData.code === "SUPERSEDED") {
-          _showSupersededModal();
-          return null;
-        }
-        SVNav.toTop("/login.html");
+        _handleUnauthorized(errData);
         return null;
       }
       // El 429 del servidor viene sin cuerpo: antes res.json() fallaba y se informaba "servidor no disponible".
@@ -183,7 +185,7 @@
     return null;
   }
   function _saveBase(id, rev, snap) {
-    const b = { rev: Number(rev) || 0, snap };
+    const b = { rev: Number(rev) || 0, snap: _sinDocs(snap) };
     _bases[id] = b;
     try {
       localStorage.setItem("_baseSnap_" + id, JSON.stringify(b));
@@ -195,11 +197,23 @@
     try { localStorage.removeItem("_baseSnap_" + id); } catch (_) {}
   }
 
+  /** Indice de documentos para el snapshot: {type, code} por entrada. El contenido viaja solo por la API de documentos (VS.Docs). */
+  function _docsIndex(list) {
+    return (Array.isArray(list) ? list : [])
+      .filter((e) => e && typeof e === "object" && e.type && e.code)
+      .map((e) => ({ type: e.type, code: e.code }));
+  }
+  /** Copia del snapshot sin el contenido de los documentos (lo que se manda y lo que se guarda como base). */
+  function _sinDocs(snap) {
+    if (!snap || typeof snap !== "object" || !("packageDocs" in snap)) return snap;
+    return Object.assign({}, snap, { packageDocs: _docsIndex(snap.packageDocs) });
+  }
+
   function _postSnapshot(projectId, snapshot, projectName, baseRev) {
     // Conflicto ya detectado para este proyecto: no seguir intentando hasta que el usuario
     // baje la versión del servidor (evita insistir en cada autoguardado).
     if (_conflicts[projectId]) return Promise.resolve({ status: 409, data: { ok: false, conflict: true } });
-    const body = { snapshot, baseRev: Number(baseRev) || 0 };
+    const body = { snapshot: _sinDocs(snapshot), baseRev: Number(baseRev) || 0 };
     if (projectName) body.projectName = String(projectName);
     return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot`, body)
       .then((r) => {
@@ -365,6 +379,19 @@
       return Number(r.data.rev) || 0;
     },
 
+    /** {rev, docsSig} vigentes en el servidor (consulta liviana). null si no se pudo consultar. */
+    async getRevInfo(projectId) {
+      const r = await _apiFetch("GET", `/api/projects/${encodeURIComponent(projectId)}/rev`);
+      if (!r || r.status !== 200 || !r.data || !r.data.ok) return null;
+      return { rev: Number(r.data.rev) || 0, docsSig: r.data.docs_sig === undefined || r.data.docs_sig === null ? "" : String(r.data.docs_sig) };
+    },
+
+    /** Comprime un texto a gzip (null si el navegador no puede). Lo usa VS.Docs para los PUT de documentos. */
+    gzip: _gzip,
+
+    /** Manejo comun del 401 (ver _handleUnauthorized). */
+    handleUnauthorized: _handleUnauthorized,
+
     async listProjects() {
       const r = await _apiFetch("GET", "/api/projects");
       if (!r || r.status !== 200) return [];
@@ -385,13 +412,24 @@
       return { ok: true, status: 200, projects: r.data.projects || [] };
     },
 
+    // Compatibilidad: los documentos se leen y escriben con VS.Docs (js/doc-store.js, API por codigo).
+    // Con varios documentos del mismo tipo, estas tres operan sobre el primero por codigo.
+    async _docsDelTipo(projectId, docType) {
+      const l = await global.VS.Docs.list(projectId);
+      if (!l.ok) return null;
+      const T = String(docType).toUpperCase();
+      return l.documents.filter((d) => String(d.doc_type).toUpperCase() === T)
+        .sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    },
+
     async getDocument(projectId, docType) {
-      const r = await _apiFetch(
-        "GET",
-        `/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(docType)}`
-      );
-      if (!r || r.status !== 200) return null;
-      return r.data.document || null;
+      const Docs = global.VS && global.VS.Docs;
+      if (!Docs) return null;
+      const mine = await Storage._docsDelTipo(projectId, docType);
+      if (!mine || !mine.length) return null;
+      const g = await Docs.get(projectId, mine[0].doc_type, mine[0].code);
+      if (!g.ok) return null;
+      return Object.assign({}, g.doc, { content: g.content, json_data: g.doc.json_data !== undefined ? g.doc.json_data : g.content });
     },
 
     async listDocuments(projectId) {
@@ -404,20 +442,25 @@
     },
 
     async saveDocument(projectId, docType, content, status) {
-      const r = await _apiFetch(
-        "POST",
-        `/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(docType)}`,
-        { content, status: status || "draft" }
-      );
-      return !!(r && r.data && r.data.ok);
+      const Docs = global.VS && global.VS.Docs;
+      if (!Docs || !content || typeof content !== "object") return false;
+      const mine = await Storage._docsDelTipo(projectId, docType);
+      if (!mine) return false;
+      const first = mine[0];
+      const code = first ? first.code
+        : ((content.document && content.document.code) || (content.package && content.package.code) || String(docType).toUpperCase());
+      const entry = { type: String(docType).toUpperCase(), code, serverCode: code, data: content, serverRev: first ? first.rev : 0 };
+      const r = await Docs.save(projectId, entry);
+      return !!(r && r.ok);
     },
 
     async deleteDocument(projectId, docType) {
-      const r = await _apiFetch(
-        "DELETE",
-        `/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(docType)}`
-      );
-      return !!(r && r.data && r.data.ok);
+      const Docs = global.VS && global.VS.Docs;
+      if (!Docs) return false;
+      const mine = await Storage._docsDelTipo(projectId, docType);
+      if (!mine || !mine.length) return false;
+      const r = await Docs.remove(projectId, { type: String(docType).toUpperCase(), code: mine[0].code });
+      return !!(r && r.ok);
     },
 
     async deleteProject(projectId) {

@@ -20,7 +20,9 @@ const J = { 'Content-Type': 'application/json' };
       const snap = { version: '3.0', systemInfo: { systemName: 'C2-001' }, protocols: [], groups: [], tests: [], projectData: {}, packageDocs: docs };
       return H.getJson(`${s.base}/api/projects/${P}/snapshot`, { method: 'POST', headers: J, body: JSON.stringify({ snapshot: snap, projectName: 'C2', baseRev: rev && rev.rev || 0 }) });
     };
-    const entrada = (type, code, titulo, extra) => Object.assign({ type, code, version: '1.0', title: titulo, data: H.docUrs(code, ['URS-001'], titulo), fileName: type + '.json', loadedAt: new Date().toISOString() }, extra || {});
+    // el `type` del contrato tiene que coincidir con el tipo de la ruta/entrada (el servidor rechaza type_mismatch)
+    const contratoDe = (type, code, titulo) => Object.assign(H.docUrs(code, ['URS-001'], titulo), { type });
+    const entrada = (type, code, titulo, extra) => Object.assign({ type, code, version: '1.0', title: titulo, data: contratoDe(type, code, titulo), fileName: type + '.json', loadedAt: new Date().toISOString() }, extra || {});
     const estado = (t) => H.sql(s, 'SELECT status, version, json_data FROM documents WHERE project_id=? AND doc_type=?', [P, t])[0];
 
     ok((await full([])).status === 200, 'alta del proyecto con snapshot vacio');
@@ -42,15 +44,17 @@ const J = { 'Content-Type': 'application/json' };
     ok(e.status !== 'approved', 'un cliente no puede aprobar via snapshot (queda ' + e.status + ')');
 
     // 4) EXTRA: documento APROBADO en el servidor (se marca en la base aislada, como hace Firmas) y llega un snapshot completo
-    await H.getJson(`${s.base}/api/projects/${P}/documents/FRS`, { method: 'PUT', headers: J, body: JSON.stringify({ status: 'draft', content: H.docUrs('FRS-DOC', ['URS-001'], 'FRS aprobado v1') }) });
+    const putFrs = await H.getJson(`${s.base}/api/projects/${P}/documents/FRS`, { method: 'PUT', headers: J, body: JSON.stringify({ status: 'draft', content: contratoDe('FRS', 'FRS-DOC', 'FRS aprobado v1') }) });
+    ok(putFrs.status === 200, 'precondicion [EXTRA]: FRS creado por PUT (' + putFrs.status + ')');
     H.sql(s, "UPDATE documents SET status='approved' WHERE project_id=? AND doc_type='FRS'", [P]);
     const antes = estado('FRS');
+    ok(antes && antes.status === 'approved', 'precondicion [EXTRA]: FRS marcado aprobado en la base');
     await full([entrada('URS', 'URS-DOC', 'x'), entrada('FRS', 'FRS-DOC', 'FRS PISADO por el snapshot')]);
     const desp = estado('FRS');
     info(`EXTRA documento aprobado: estado ${antes.status}->${desp.status}, version ${antes.version}->${desp.version}, contenido cambiado: ${antes.json_data !== desp.json_data}`);
     ok(!(desp.status === 'approved' && antes.json_data !== desp.json_data),
        '[EXTRA, CORRECTO] un snapshot no reescribe el contenido de un documento aprobado dejandolo "aprobado" (PUT si abre un ciclo nuevo y sube la version)');
-  } catch (e) { console.log('ERROR', e.stack || e.message); process.exitCode = 1; }
+  } catch (e) { console.log('ERROR', e.stack || e.message); process.exitCode = 1; ok(false, 'el script fallo antes de terminar todas las comprobaciones: ' + (e.message || e)); }
   finally {
     await b.close(); H.detener(s);
     const muerto = await H.verificarMuerto(s); console.log(muerto ? '(servidor detenido)' : '!! EL SERVIDOR SIGUE VIVO');

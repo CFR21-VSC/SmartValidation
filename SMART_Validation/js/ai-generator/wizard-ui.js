@@ -2543,22 +2543,80 @@ Respondé con SOLO este JSON:
         _notify(`Modo regenerar-solo: ${docType.toUpperCase()} — los posteriores se conservan`, 'info', 3000);
     }
 
-    async function _syncDocToServer(projId, docType, docJson) {
+    // Motivo (por `reason` de la respuesta, nunca por el texto) en lenguaje para el usuario.
+    function _motivoGuardado(r) {
+        switch (r && r.reason) {
+            case 'conflict':       return 'otra persona o pestaña lo modificó en el servidor; recargá el proyecto antes de volver a guardar';
+            case 'aprobado':       return 'el documento ya está aprobado en Firmas y no se puede modificar';
+            case 'multi_firmas':   return 'hay más de un documento de ese tipo en Firmas y no se puede decidir cuál es';
+            case 'multi_disabled': return 'el proyecto no admite varios documentos de ese tipo';
+            case 'firmas_sin_dato':return 'no se pudo consultar Firmas; reintentá en unos minutos';
+            case 'code_taken':     return 'ya existe otro documento con ese código';
+            case 'type_mismatch':  return 'el tipo del documento no coincide con el de la ruta';
+            case 'invalid_code':   return 'el código del documento no es válido';
+            case 'too_large':      return 'el documento es demasiado grande';
+            case 'unauthorized':   return 'la sesión venció; volvé a iniciar sesión';
+            case 'network':        return 'no se pudo conectar con el servidor';
+            default:               return 'el servidor no lo aceptó';
+        }
+    }
+
+    function _persistLocal() {
+        try { if (typeof saveToStorage === 'function') { const p = saveToStorage(); if (p && p.catch) p.catch(() => {}); } } catch (_) {}
+    }
+
+    /**
+     * Agrega o reemplaza el documento en el paquete (copia local) y lo sube con VS.Docs.save.
+     * El tipo de la ruta sale de docJson.type y el código de docJson.document.code (no de la clave del asistente).
+     * Nunca lanza: devuelve {ok, code, reason?, error?}. Ante un fallo el documento queda en la copia local.
+     */
+    async function saveDocToProject(projectId, docJson, opts) {
+        let entry = null;
+        const codigoDoc = (docJson && docJson.document && docJson.document.code) || (docJson && docJson.type) || '';
         try {
-            const res = await fetch(`/api/projects/${projId}/documents/${docType}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: 'draft', content: docJson })
-            });
-            if (res.ok) {
-                console.info(`[AIGen] ${docType.toUpperCase()} → servidor ✓`);
-            } else {
-                const err = await res.json().catch(() => ({}));
-                console.warn(`[AIGen] sync ${docType} falló (${res.status}):`, err.error || '');
+            const previo = (window.packageDocs || []).find(d => d.code === codigoDoc);
+            entry = addPackageDoc(docJson, { fileName: `${codigoDoc || docJson.type}-ai-generated.json` });
+            // addPackageDoc reemplaza la entrada: se conservan los datos del servidor para no perder la versión esperada.
+            if (previo && entry && entry.serverRev === undefined && previo.serverRev !== undefined) {
+                entry.serverRev = previo.serverRev;
+                entry.serverCode = previo.serverCode;
+                entry.serverHash = previo.serverHash;
             }
         } catch (e) {
-            console.warn(`[AIGen] sync ${docType} error de red:`, e.message);
+            return { ok: false, code: codigoDoc, reason: 'invalid', error: e.message };
         }
+        if (!(window.VS && window.VS.Docs && typeof window.VS.Docs.save === 'function')) {
+            return { ok: false, code: entry.code, reason: 'network', error: 'El cliente de documentos no está disponible.' };
+        }
+        let r;
+        try { r = await window.VS.Docs.save(projectId, entry); }
+        catch (e) { r = { ok: false, reason: 'network', error: e.message }; }
+        _persistLocal();
+        const code = (r && r.code) || entry.code;
+        if (r && r.ok) return { ok: true, code, changed: r.changed, created: r.created };
+        const falla = { ok: false, code, reason: (r && r.reason) || 'error', error: r && r.error };
+        if (!(opts && opts.silent)) {
+            _notify(`${code} no se subió al servidor (queda en la copia local): ${_motivoGuardado(falla)}.`, 'warning', 8000);
+        }
+        return falla;
+    }
+
+    function _syncResumen(resultados) {
+        const buenos = resultados.filter(r => r.ok).length;
+        const malos = resultados.filter(r => !r.ok);
+        if (!malos.length) return `${buenos} documentos guardados en el proyecto ✓`;
+        const det = malos.map(r => `${r.code}: ${_motivoGuardado(r)}`).join('; ');
+        return `${buenos} guardados, ${malos.length} no se subieron al servidor (siguen en la copia local). ${det}.`;
+    }
+
+    async function _syncDocToServer(projId, docType, docJson) {
+        const r = await saveDocToProject(projId, docJson);
+        if (!r.ok) {
+            console.warn(`[AIGen] sync ${docType} falló (${r.reason})`);
+        } else {
+            console.info(`[AIGen] ${(r.code || docType).toUpperCase()} → servidor ✓`);
+        }
+        return r;
     }
 
     async function _syncAllDocsToServer() {
@@ -2567,25 +2625,11 @@ Respondé con SOLO este JSON:
         if (!types.length) return;
         const btn = document.getElementById('aigBtnSyncAll');
         if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
-        let ok = 0, fail = 0;
-        for (const t of types) {
-            try {
-                const res = await fetch(`/api/projects/${_state.projectId}/documents/${t}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'draft', content: approved[t] })
-                });
-                if (res.ok) ok++; else fail++;
-            } catch { fail++; }
-        }
+        const resultados = [];
+        for (const t of types) resultados.push(await saveDocToProject(_state.projectId, approved[t], { silent: true }));
         if (btn) { btn.disabled = false; btn.textContent = '↑ Guardar en proyecto'; }
-        _notify(
-            fail === 0
-                ? `${ok} documentos guardados en el proyecto ✓`
-                : `${ok} guardados, ${fail} fallaron. Verificá la sesión.`,
-            fail === 0 ? 'ok' : 'warning',
-            5000
-        );
+        const fallo = resultados.some(r => !r.ok);
+        _notify(_syncResumen(resultados), fallo ? 'warning' : 'ok', fallo ? 10000 : 5000);
     }
 
     function _approve() {
@@ -2862,6 +2906,8 @@ Respondé con SOLO este JSON:
     }
 
     VS.AIGenerator.WizardUI         = WizardUI;
+    VS.AIGenerator.saveDocToProject = saveDocToProject;
+    VS.AIGenerator._syncResumen     = _syncResumen;
     VS.AIGenerator._buildUserPrompt = _buildUserPrompt;
     VS.AIGenerator._extractJson     = _extractJson;
 

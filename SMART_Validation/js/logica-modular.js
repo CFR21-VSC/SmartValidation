@@ -360,6 +360,112 @@ async function _refreshPendingSyncIndicator() {
     return all;
 }
 
+/* ====================================================================
+   SINCRONIZACION DE DOCUMENTOS (VS.Docs, js/doc-store.js)
+   Los documentos del paquete viajan solo por la API de documentos. Cada entrada de
+   packageDocs lleva serverRev/serverCode/serverHash; lo que no se pudo subir sigue
+   guardado en este navegador (localStorage/IndexedDB) y se reintenta en el proximo guardado.
+   ==================================================================== */
+const _vsAvisosDoc = new Set();   // "proyecto|codigo|causa": un aviso por documento y causa, no uno por autoguardado
+
+function _vsAvisoDoc(pid, code, causa, mensaje, tipo) {
+    const k = pid + '|' + code + '|' + causa;
+    if (_vsAvisosDoc.has(k)) return;
+    _vsAvisosDoc.add(k);
+    showNotification(mensaje, tipo || 'warning', 7000);
+}
+function _vsLimpiarAvisosDoc(pid, code) {
+    Array.from(_vsAvisosDoc).forEach(k => { if (k.startsWith(pid + '|' + code + '|')) _vsAvisosDoc.delete(k); });
+}
+
+/** Descarga la copia local de un documento como archivo (Blob, sin HTML). Devuelve el nombre del archivo. */
+function _vsDescargarRescate(code, data) {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const sello = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+    const nombre = `rescate-${String(code).replace(/[^\w.\-]+/g, '_').substring(0, 80)}-${sello}.json`;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 100);
+    return nombre;
+}
+
+/** Resultado de VS.Docs.pull: rescates (una sola vez por proyecto+codigo+contenido), conflictos y fallos. */
+window._vsHandleDocsPull = function (pid, rep) {
+    if (!rep) return;
+    (rep.rescued || []).forEach((r) => {
+        const clave = '_docRescate_' + pid + '|' + r.code + '|' + window.VS.Docs.hash(r.data);
+        try { if (localStorage.getItem(clave)) return; } catch (_) {}
+        const nombre = _vsDescargarRescate(r.code, r.data);
+        try { localStorage.setItem(clave, new Date().toISOString()); } catch (_) {}
+        showNotification(r.reason === 'borrada'
+            ? `«${r.code}» fue borrado del servidor por otra persona y tenías cambios sin guardar. Tu copia quedó descargada como ${nombre}.`
+            : `Tu copia local de «${r.code}» era distinta de la del servidor. Se usa la del servidor; tu copia quedó descargada como ${nombre}.`,
+            'warning', 12000);
+    });
+    (rep.conflicts || []).forEach((code) => _vsAvisoDoc(pid, code, 'conflict',
+        `Otra persona guardó «${code}» mientras lo editabas. Tu versión sigue en este navegador y no se subió: abrilo en el editor para reemplazar la del servidor o rehacer tus cambios.`, 'error'));
+    (rep.failed || []).forEach((f) => {
+        if (f.code === '*' || f.reason === 'unauthorized') return;
+        _vsAvisoDoc(pid, f.code, f.reason || 'error', `No se pudo traer o guardar «${f.code}»: ${f.error || 'error del servidor'}`, 'error');
+    });
+};
+
+/** Avisos del guardado de documentos (evento vs:docs-sync de VS.Docs.syncPackage). */
+window.addEventListener('vs:docs-sync', (ev) => {
+    const d = ev.detail || {};
+    const pid = d.projectId;
+    (d.saved || []).forEach((code) => _vsLimpiarAvisosDoc(pid, code));
+    (d.conflicts || []).forEach((code) => _vsAvisoDoc(pid, code, 'conflict',
+        `Otra persona guardó «${code}» mientras lo editabas. Tu versión sigue en este navegador y no se subió: abrilo en el editor para reemplazar la del servidor o rehacer tus cambios.`, 'error'));
+    (d.failed || []).forEach((f) => {
+        if (f.reason === 'unauthorized') return;   // la pagina va al ingreso; lo local queda sin subir
+        if (f.reason === 'network') {
+            _vsAvisoDoc(pid, f.code, 'network', `No se pudo guardar «${f.code}» en el servidor (sin conexión). Queda pendiente y se reintenta al próximo guardado.`, 'warning');
+        } else {
+            _vsAvisoDoc(pid, f.code, f.reason || 'error', `No se pudo guardar «${f.code}» en el servidor: ${f.error || 'error del servidor'}`, 'error');
+        }
+    });
+});
+
+/** Documentos con cambios que el servidor todavia no tiene (proyecto activo, no demo). */
+function _vsDocsSinGuardar() {
+    try {
+        const pm = window.ValidationSuite && window.ValidationSuite.projects;
+        const pid = pm && pm.getActiveId();
+        if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return [];
+        return packageDocs.filter(e => e && e.type !== 'PEOPLE' && e.data && window.VS.Docs.isDirty(e));
+    } catch (_) { return []; }
+}
+// Unico dialogo nativo permitido: solo si hay documentos sin subir y la sesion sigue vigente
+// (con la sesion vencida se va al ingreso y lo local queda guardado en este navegador).
+window.addEventListener('beforeunload', (ev) => {
+    if (window.VS && window.VS.Docs && window.VS.Docs.sessionExpired) return;
+    if (_vsDocsSinGuardar().length === 0) return;
+    ev.preventDefault();
+    ev.returnValue = '';
+});
+
+/** Trae del servidor lo que cambio en los documentos (sondeo de 15 s, sin banner). */
+const _vsDocsSigVista = {};
+async function _vsPollDocs(pid) {
+    const D = window.VS && window.VS.Docs, St = window.VS && window.VS.Storage;
+    if (!D || !St || typeof St.getRevInfo !== 'function') return;
+    const info = await St.getRevInfo(pid);
+    if (!info || _vsDocsSigVista[pid] === info.docsSig) return;
+    const rep = await D.pull(pid, packageDocs);
+    if ((rep.failed || []).some(f => f.code === '*')) return;      // sin respuesta: se reintenta en el proximo sondeo
+    _vsDocsSigVista[pid] = info.docsSig;
+    window._vsHandleDocsPull(pid, rep);
+    const cambio = rep.updated.length || rep.removed.length || rep.adopted.length || rep.uploaded.length || rep.conflicts.length;
+    if (!cambio) return;
+    try { renderPackagePanel(); } catch (_) {}
+    try { if (typeof vsPopulateProjectDocs === 'function') vsPopulateProjectDocs(); } catch (_) {}
+    saveToStorage().catch(() => {});
+}
+
 function _enqueuePendingSync(kind, key, payload) {
     _pendingSyncPut({ key, kind, payload, createdAt: Date.now() }).then(_refreshPendingSyncIndicator);
 }
@@ -996,6 +1102,10 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (!window.ValidationSuite || !window.ValidationSuite.projects || !window.VS || !window.VS.Storage) return;
             const localId = window.ValidationSuite.projects.getActiveId();
             const DEMO_ID = window.ValidationSuite.projects.DEMO_PROJECT_ID;
+            // Documentos: si cambio algo en el servidor (docsSig), se traen sin banner. Aparte del resto del proyecto.
+            if (localId && localId !== DEMO_ID) {
+                try { await _vsPollDocs(localId); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
+            }
             // Con base de diferencias: sincronización completa en ambos sentidos (sube lo pendiente y
             // baja lo que otras sesiones cambiaron), sin listar proyectos ni bajar el snapshot entero.
             if (localId && localId !== DEMO_ID && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
@@ -1032,7 +1142,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                     // carpeta/test) sin pedirle al usuario que recargue la página.
                     let plan = null;
                     try {
-                        const entry = await window.ValidationSuite.projects.downloadFromServer(localId);
+                        const entry = await window.ValidationSuite.projects.downloadFromServer(localId, { skipDocs: true });
                         if (entry && entry.snapshot) plan = _planStructuralMerge(entry.snapshot);
                     } catch (e) {
                         console.warn('[cross-browser sync] descarga para merge falló:', e);
@@ -1303,6 +1413,44 @@ function migrateFromV2ToV3(oldData) {
     return oldData;
 }
 
+function _scheduleProjectSnapshotSync() {
+    if (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId()) {
+        clearTimeout(window._projectSnapshotSyncTO);
+        window._projectSnapshotSyncTO = setTimeout(() => {
+            window.ValidationSuite.projects.saveCurrentToActive()
+                .then(() => {
+                    if (typeof window.refreshActiveProjectChip === 'function') {
+                        window.refreshActiveProjectChip();
+                    }
+                })
+                .catch(e => console.warn('[projects] saveCurrentToActive falló:', e));
+        }, 800);
+    }
+}
+
+/** Sube los documentos con cambios (VS.Docs.syncPackage sobre el arreglo vivo). Si algo cambio de marcas
+ *  (guardado o conflicto), vuelve a escribir vscTestsData_v3 SIN disparar otra sincronizacion. */
+async function _syncDocsToServer() {
+    try {
+        const pm = window.ValidationSuite && window.ValidationSuite.projects;
+        const pid = pm && pm.getActiveId();
+        if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return;
+        const res = await window.VS.Docs.syncPackage(pid, packageDocs);
+        if (res && ((res.saved || []).length || (res.conflicts || []).length)) {
+            // Se parte de lo que haya AHORA en localStorage (otro guardado pudo escribir mientras tanto) y solo se reemplazan los documentos.
+            const raw = localStorage.getItem('vscTestsData_v3');
+            if (raw) {
+                const d = JSON.parse(raw);
+                d.packageDocs = packageDocs;
+                localStorage.setItem('vscTestsData_v3', JSON.stringify(d));
+                _scheduleProjectSnapshotSync();
+            }
+        }
+    } catch (e) {
+        console.warn('[docs] sincronizacion de documentos fallo:', e);
+    }
+}
+
 /**
  * Guardar todos los datos en localStorage
  */
@@ -1414,18 +1562,7 @@ async function saveToStorage() {
         // Sync con multi-proyecto: si hay proyecto activo, replicar el snapshot
         // al entry de IndexedDB (con stats derivados). Throttle suave para no
         // sobrecargar — el writeback es barato pero mejor agruparlo.
-        if (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId()) {
-            clearTimeout(window._projectSnapshotSyncTO);
-            window._projectSnapshotSyncTO = setTimeout(() => {
-                window.ValidationSuite.projects.saveCurrentToActive()
-                    .then(() => {
-                        if (typeof window.refreshActiveProjectChip === 'function') {
-                            window.refreshActiveProjectChip();
-                        }
-                    })
-                    .catch(e => console.warn('[projects] saveCurrentToActive falló:', e));
-            }, 800);
-        }
+        _scheduleProjectSnapshotSync();
 
         updateDesviosBadge();
 
@@ -1437,6 +1574,8 @@ async function saveToStorage() {
                 _syncTestExecution(_execProjId, _execTest).catch(() => {});
             }
         }
+
+        await _syncDocsToServer();
 
         return true;
     } catch (error) {
@@ -1814,6 +1953,9 @@ function addPackageDoc(data, opts) {
     // Reemplazar si existe con mismo code, agregar si no
     const idx = packageDocs.findIndex(d => d.code === code);
     if (idx >= 0) {
+        // Es el mismo documento: conserva lo que sabe del servidor (version esperada, codigo y huella).
+        const previa = packageDocs[idx];
+        ['serverRev', 'serverCode', 'serverHash'].forEach(k => { if (previa[k] !== undefined) entry[k] = previa[k]; });
         packageDocs[idx] = entry;
     } else {
         packageDocs.push(entry);
@@ -1958,9 +2100,7 @@ async function loadPackageFiles(fileList) {
 
     let okCount = 0;
     let failCount = 0;
-    let skippedCount = 0;
     const errors = [];
-    const skipped = []; // [{ type, fileName }]
     const protocolCandidates = []; // [{ data, fileName }]
     const sessionCandidates = [];  // [{ data, fileName }]
     const refCount = { upstream: 0, informe: 0, otros: 0 };
@@ -1968,12 +2108,12 @@ async function loadPackageFiles(fileList) {
     const PROTOCOL_TYPES = ['PIQ', 'POQ', 'PPQ'];
     const INFORME_TYPES = ['IIQ', 'IOQ', 'IPQ'];
 
-    // Filtro de contexto para Suite Evidencias: URS + RA + IRA + los 3 protocolos.
-    // IRA aporta trazabilidad de componentes de infraestructura. Los otros docs
-    // (HLRA, VP, FRS, DS, RRM, MTR, informes, reportes, NCR, VSR, AEX) no
-    // aportan trazabilidad cruzada útil para la captura de evidencia. Para
-    // cargar todos los docs (Libro de Validación), usar la Demo.
-    const EVIDENCIAS_CONTEXT_TYPES = ['URS', 'RA', 'IRA', 'PIQ', 'POQ', 'PPQ'];
+    // Tipos que admite el paquete: los 20 del ciclo y los anexos AEX, EVRA, EVPROT, EVIR.
+    // Copia de ORDEN_CICLO + ORDEN_ANEXOS de ui/orden-documentos.js (modulo ES: el clasico no lo puede importar). Mantener iguales.
+    const TIPOS_PAQUETE = [
+        'HLRA', 'VP', 'URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'RIQ',
+        'POQ', 'IOQ', 'NCR', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'VSR', 'AEX', 'EVRA', 'EVPROT', 'EVIR'
+    ];
 
     // PASO 1 — Parse + categorizar todos los archivos
     for (const file of files) {
@@ -1994,10 +2134,10 @@ async function loadPackageFiles(fileList) {
                 continue;
             }
 
-            // Filtrar tipos que NO aportan contexto a la captura de evidencia
-            if (EVIDENCIAS_CONTEXT_TYPES.indexOf(data.type) < 0) {
-                skippedCount++;
-                skipped.push({ type: data.type, fileName: file.name });
+            if (TIPOS_PAQUETE.indexOf(data.type) < 0) {
+                failCount++;
+                errors.push(`${file.name}: tipo «${data.type}» no reconocido`);
+                showNotification(`No se cargó ${file.name}: el tipo de documento «${data.type}» no es de los que admite el paquete.`, 'error', 7000);
                 continue;
             }
 
@@ -2017,17 +2157,6 @@ async function loadPackageFiles(fileList) {
             failCount++;
             errors.push(`${file.name}: ${e.message}`);
         }
-    }
-
-    // Notificar archivos ignorados por filtro de contexto (no es error, solo info)
-    if (skippedCount > 0) {
-        const tiposIgnorados = [...new Set(skipped.map(s => s.type))].join(', ');
-        showNotification(
-            `${skippedCount} archivo(s) ignorado(s) — tipos no relevantes para captura de evidencia: ${tiposIgnorados}. ` +
-            `Solo URS/RA/IRA/PIQ/POQ/PPQ generan trazabilidad. Para incluirlos en el Libro de Validación, cargá la Demo completa.`,
-            'info'
-        );
-        skipped.forEach(s => console.info(`[loadPackage] ignorado: ${s.fileName} (type=${s.type})`));
     }
 
     renderPackagePanel();
@@ -2261,7 +2390,7 @@ function renderPackagePanel() {
                 </div>
                 <div style="display:flex; gap:2px; flex-shrink:0;">
                     ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${d.code.replace(/'/g, "\\'")}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'">✏️</button>` : ''}
-                    <button onclick="removePackageDocAndRefresh('${d.code.replace(/'/g, "\\'")}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>
+                    <button onclick="quitarDocDelPanel('${d.code.replace(/'/g, "\\'")}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>
                 </div>
             </div>
         `;
@@ -2450,8 +2579,17 @@ async function removePackageDocAndRefresh(code) {
     // Capturar el tipo antes de remover (para limpiar Suite Evidencias después)
     const removedDoc = getPackageDoc(code);
     const removedType = removedDoc ? (removedDoc.type || '').toUpperCase() : null;
+    if (!removedDoc) return { ok: false, error: 'No se encontró el documento «' + code + '» en el paquete.' };
 
-    if (!removePackageDoc(code)) return;
+    // Si el servidor ya lo tiene, primero se borra ahí; si falla, no se quita de la copia local.
+    const pm = window.ValidationSuite && window.ValidationSuite.projects;
+    const pid = pm && pm.getActiveId();
+    if (removedDoc.serverRev !== undefined && pid && pid !== pm.DEMO_PROJECT_ID && window.VS && window.VS.Docs) {
+        const r = await window.VS.Docs.remove(pid, removedDoc);
+        if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'No se pudo borrar el documento en el servidor.' };
+    }
+
+    if (!removePackageDoc(code)) return { ok: true };
     renderPackagePanel();
     if (typeof vsOnPackageDocRemoved === 'function') vsOnPackageDocRemoved(code);
 
@@ -2470,7 +2608,15 @@ async function removePackageDocAndRefresh(code) {
     }
 
     await saveToStorage();
+    return { ok: true };
 }
+
+/** Boton "quitar" del panel del paquete: si el servidor no deja borrar, lo avisa. */
+async function quitarDocDelPanel(code) {
+    const r = await removePackageDocAndRefresh(code);
+    if (r && !r.ok) showNotification('No se quitó «' + code + '»: ' + (r.error || 'el servidor no respondió.'), 'error', 7000);
+}
+window.quitarDocDelPanel = quitarDocDelPanel;
 
 window.loadPackageFiles = loadPackageFiles;
 window.renderPackagePanel = renderPackagePanel;

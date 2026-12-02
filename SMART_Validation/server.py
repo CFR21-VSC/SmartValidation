@@ -1754,7 +1754,7 @@ def _bridge_request(method: str, path: str, payload: dict | None = None, *, time
         return {"ok": False, "error": str(exc), "status": None}
 
 
-def _bridge_push_document(proj_id: str, doc_type: str) -> dict:
+def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None) -> dict:
     """Empuja el json_data de un documento propio hacia Firmas. El documento tiene que
     existir localmente -- esta función no valida el proyecto/rol, eso queda del lado
     del endpoint que la invoque (Fase 4).
@@ -1764,15 +1764,14 @@ def _bridge_push_document(proj_id: str, doc_type: str) -> dict:
     renderer que acá). No es push automático: se actualiza en Firmas recién en el
     próximo envío de un documento, igual que las correcciones."""
     db = _get_db()
-    row = db.execute(
-        "SELECT json_data FROM documents WHERE project_id=? AND UPPER(doc_type)=? ORDER BY created_at, id",
-        (proj_id, str(doc_type).upper())
-    ).fetchone()
+    row, err = _doc_resolve(db, proj_id, str(doc_type).upper(), code)
+    if err:
+        return err
     if not row:
-        return {"ok": False, "error": "Documento no encontrado", "status": 404}
-    try:
-        content = json.loads(row["json_data"])
-    except Exception:
+        return {"ok": False, "error": "Documento no encontrado", "reason": "not_found", "status": 404}
+    # Firmas recibe siempre el contrato crudo (nunca la envoltura del cliente)
+    content = _doc_content(row)
+    if not isinstance(content, dict):
         return {"ok": False, "error": "json_data corrupto, no se pudo parsear", "status": 500}
 
     proj_row = db.execute(
@@ -1933,6 +1932,40 @@ def _firma_estados(proj_id: str, doc_types) -> dict:
     return {"disponible": True, "documentos": docs}
 
 
+# Motor de analitica: configuracion (nunca entrada de usuario); permite probar con un motor falso en un puerto libre.
+_ANALYTICS_BASE = (os.environ.get("ANALYTICS_BASE_URL", "") or "http://127.0.0.1:8765").strip().rstrip("/")
+
+
+def _docs_for_engine(db, proj_id: str) -> dict:
+    """{DOC_TYPE: contrato} de los documentos del proyecto para el motor de analitica, leidos con _doc_content
+    (contrato crudo aunque la fila vieja guarde la envoltura). Si un tipo tiene varios documentos, el contrato
+    es sintetico: copia superficial del primero (por codigo) con `secciones` = concatenacion de las `secciones`
+    de todos en orden de codigo (asi el inventario de ids cubre todos los modulos). Filas ilegibles se omiten."""
+    _heal_null_codes(db, proj_id)
+    rows = db.execute("SELECT * FROM documents WHERE project_id=?", (proj_id,)).fetchall()
+    por_tipo: dict = {}
+    for r in rows:
+        c = _doc_content(r)
+        if not isinstance(c, dict):
+            continue
+        por_tipo.setdefault(str(r["doc_type"] or "").upper(), []).append((_row_code(r), str(r["id"]), c))
+    out = {}
+    for t, items in por_tipo.items():
+        items.sort(key=lambda x: (x[0], x[1]))
+        if len(items) == 1:
+            out[t] = items[0][2]
+            continue
+        merged = dict(items[0][2])
+        secciones = []
+        for _c, _i, contrato in items:
+            s = contrato.get("secciones")
+            if isinstance(s, list):
+                secciones.extend(s)
+        merged["secciones"] = secciones
+        out[t] = merged
+    return out
+
+
 def _call_analytics_analyze(proj_id: str, documents_upper: dict) -> dict | None:
     """POST a analytics-service /analyze (mismo host/puerto que ya usa _api_coherence_pack --
     127.0.0.1:8765, solo alcanzable desde este proceso, por eso el bridge de correcciones desde
@@ -1946,7 +1979,7 @@ def _call_analytics_analyze(proj_id: str, documents_upper: dict) -> dict | None:
     payload = json.dumps({"projectId": proj_id, "documents": documents_lower}).encode()
     try:
         req = urllib.request.Request(
-            "http://127.0.0.1:8765/analyze", data=payload,
+            _ANALYTICS_BASE + "/analyze", data=payload,
             headers={"Content-Type": "application/json"}, method="POST",
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
@@ -2041,6 +2074,20 @@ def _doc_resolve(db, proj_id: str, doc_type: str, code) -> tuple:
     return None, _doc_err(409, "ambiguous",
                           f"Hay más de un documento de tipo {t} en este proyecto: indicá cuál con el código.",
                           codes=codes)
+
+
+def _multi_firmas_error(db, proj_id: str, doc_type: str, verbo: str = "enviar", code=None):
+    """La Suite de Firmas identifica los documentos por tipo: si el proyecto tiene mas de un documento de este
+    tipo no se puede enviar/corregir/leer comentarios de ninguno (409 multi_firmas). None si hay uno o ninguno."""
+    _heal_null_codes(db, proj_id)
+    t = str(doc_type).upper()
+    rows = db.execute("SELECT * FROM documents WHERE project_id=? AND UPPER(doc_type)=?", (proj_id, t)).fetchall()
+    if len(rows) <= 1:
+        return None
+    codes = sorted(_row_code(r) for r in rows)
+    return _doc_err(409, "multi_firmas",
+                    f"La Suite de Firmas todavía recibe un documento por tipo; «{code or codes[0]}» no se puede "
+                    f"{verbo} mientras haya otro {t} en el proyecto.", codes=codes)
 
 
 def _doc_lock_state(db, proj_id: str, doc_type: str, row, fresh: bool = True) -> str:
@@ -3208,7 +3255,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "INNER JOIN users u ON u.id = pa.user_id WHERE u.username = ?",
                     (user.get("u", ""),)).fetchall()
             for dr in doc_rows:
-                doc_status.setdefault(dr["project_id"], {})[dr["doc_type"]] = dr["status"]
+                # por tipo (en mayusculas); con varios documentos del mismo tipo, needs_revision gana
+                por_tipo = doc_status.setdefault(dr["project_id"], {})
+                tk = str(dr["doc_type"] or "").upper()
+                if por_tipo.get(tk) != "needs_revision":
+                    por_tipo[tk] = dr["status"]
         except Exception as e:
             print(f"[DB] doc_status no disponible: {e}")
         # Cantidad de personas con acceso explícito: dato de administración, solo admin/superadmin
@@ -3417,6 +3468,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if user.get("r") not in ("admin", "auditor"):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         db = _get_db()
+        if not self._assert_project_access(db, user, proj_id):
+            return
         proj = db.execute(
             "SELECT id, name, system_name, system_type, gamp_category, cliente, "
             "status, created_at, updated_at FROM projects WHERE id=?",
@@ -3424,21 +3477,25 @@ class SyncHandler(BaseHTTPRequestHandler):
         ).fetchone()
         if not proj:
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+        _heal_null_codes(db, proj_id)
         docs = db.execute(
-            "SELECT doc_type, version, status, json_data, created_at, updated_at "
-            "FROM documents WHERE project_id=? ORDER BY updated_at ASC",
+            "SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id",
             (proj_id,)
         ).fetchall()
+        # schemaVersion sigue "2.0": code, title, rev y content (contrato crudo) son campos opcionales nuevos
         bundle = {
             "schemaVersion": "2.0",
             "exportedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "project": dict(proj),
             "documents": [
                 {
-                    "docType": d["doc_type"],
+                    "docType": str(d["doc_type"] or "").upper(),
+                    "code": _row_code(d),
+                    "title": d["title"],
                     "version": d["version"],
+                    "rev": int(d["rev"] or 1),
                     "status": d["status"],
-                    "content": json.loads(d["json_data"]) if d["json_data"] else {},
+                    "content": (_doc_content(d) if d["json_data"] else {}),
                     "createdAt": d["created_at"],
                     "updatedAt": d["updated_at"],
                 }
@@ -3494,43 +3551,6 @@ class SyncHandler(BaseHTTPRequestHandler):
                     user.get("u"), now, now,
                 )
             )
-            imported = 0
-            for doc in documents:
-                doc_type = str(doc.get("docType") or doc.get("doc_type") or "").strip().upper()
-                if not doc_type or not _is_valid_doc_type(doc_type):
-                    continue
-                content = doc.get("content", {})
-                content_str = json.dumps(content, ensure_ascii=False)
-                if len(content_str) > 5 * 1024 * 1024:
-                    continue
-                # 'for_review'/'approved' eran del sistema viejo de firma/revisión (eliminado
-                # 2026-09-02) -- un export viejo puede traerlos, se normalizan a 'draft' para
-                # no reintroducir documentos bloqueados sin forma de desbloquearlos.
-                doc_status = _normalize_doc_status(doc.get("status", "draft"))
-                db.execute("""
-                    INSERT INTO documents
-                      (id, project_id, doc_type, version, status, json_data,
-                       created_by, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                      json_data=excluded.json_data,
-                      status=excluded.status,
-                      updated_at=excluded.updated_at
-                """, (
-                    f"{new_proj_id}_{doc_type}", new_proj_id, doc_type,
-                    doc.get("version", 1), doc_status,
-                    content_str, user.get("u"), now, now,
-                ))
-                imported += 1
-            db.execute("""
-                INSERT INTO audit_events
-                  (project_id, doc_type, username, action, detail, ip, created_at)
-                VALUES (?, NULL, ?, 'project_import', ?, ?, ?)
-            """, (
-                new_proj_id, user.get("u"),
-                f"Importó proyecto '{name}' con {imported} doc(s)",
-                self._get_client_ip(), now,
-            ))
             db.execute("COMMIT")
         except Exception as e:
             try:
@@ -3539,11 +3559,61 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error al importar proyecto: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al importar el proyecto."})
+        # Los documentos entran por _doc_write (unica via de escritura de `documents`), uno por uno: cada uno es
+        # atomico; los rechazados se informan en `skipped` en lugar de omitirse en silencio.
+        imported = 0
+        skipped = []
+        ip = self._get_client_ip()
+        if not isinstance(documents, list):
+            documents = []
+        for doc in documents[:500]:
+            if not isinstance(doc, dict):
+                skipped.append({"docType": None, "code": None, "reason": "bad_request"})
+                continue
+            raw_type = doc.get("docType") or doc.get("doc_type") or ""
+            doc_type = str(raw_type).strip().upper()
+            raw_code = doc.get("code")
+            code_out = raw_code if isinstance(raw_code, str) else None
+            if not doc_type or not _is_valid_doc_type(doc_type):
+                skipped.append({"docType": str(raw_type)[:40], "code": code_out, "reason": "bad_request"})
+                continue
+            content = doc.get("content", {})
+            if not isinstance(content, dict):
+                skipped.append({"docType": doc_type, "code": code_out, "reason": "bad_request"})
+                continue
+            contrato, _meta = _normalize_doc_payload(content)
+            cand = raw_code if _is_valid_doc_code(raw_code) else _doc_code_of(contrato, doc_type)
+            # 'for_review'/'approved' eran del sistema viejo de firma/revisión (eliminado
+            # 2026-09-02) -- un export viejo puede traerlos, se normalizan a 'draft' (lo hace _doc_write).
+            res = _doc_write(db, new_proj_id, doc_type, content,
+                             code=_snapshot_entry_code(db, new_proj_id, doc_type, {"code": cand}),
+                             expected_rev=None, username=user.get("u"), ip=ip, source="import",
+                             requested_status=doc.get("status", "draft"))
+            if res.get("ok"):
+                imported += 1
+            else:
+                skipped.append({"docType": doc_type, "code": code_out or cand, "reason": res.get("reason") or "internal"})
+        try:
+            db.execute("""
+                INSERT INTO audit_events
+                  (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'project_import', ?, ?, ?)
+            """, (
+                new_proj_id, user.get("u"),
+                f"Importó proyecto '{name}' con {imported} doc(s)"
+                + (f", {len(skipped)} omitido(s)" if skipped else ""),
+                ip, now,
+            ))
+            db.commit()
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[DB] Error al registrar la importación: {type(e).__name__}")
         return self._send_json(201, {
             "ok": True,
             "project_id": new_proj_id,
             "project_name": name,
             "doc_count": imported,
+            "skipped": skipped,
             "workflow": workflow,
         })
 
@@ -3580,6 +3650,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if user.get("r") not in ("admin", "auditor"):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         db = _get_db()
+        if not self._assert_project_access(db, user, proj_id):
+            return
         row = db.execute("SELECT folder_path FROM projects WHERE id=?", (proj_id,)).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
@@ -3588,9 +3660,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "folder_path": None, "files": []})
         if not os.path.isdir(folder_path):
             return self._send_json(400, {"ok": False, "error": "La carpeta ya no existe en el servidor"})
-        imported_types = {
-            r["doc_type"] for r in
-            db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
+        # ya importado = existe un documento de ese tipo con ese codigo (no basta con el tipo: puede haber varios)
+        _heal_null_codes(db, proj_id)
+        imported_codes = {
+            (str(r["doc_type"] or "").upper(), _row_code(r)) for r in
+            db.execute("SELECT * FROM documents WHERE project_id=?", (proj_id,)).fetchall()
         }
         files = []
         for fname in sorted(os.listdir(folder_path)):
@@ -3603,15 +3677,23 @@ class SyncHandler(BaseHTTPRequestHandler):
                 # "Unexpected UTF-8 BOM" — el archivo se reportaba como ilegible.
                 with open(fpath, "r", encoding="utf-8-sig") as f:
                     data = json.load(f)
-                doc_type = str(data.get("type", "")).upper()
-                version  = str(data.get("document", {}).get("version", "")) if isinstance(data.get("document"), dict) else ""
-                status   = str(data.get("document", {}).get("status", "")) if isinstance(data.get("document"), dict) else ""
+                contrato, _meta = _normalize_doc_payload(data)
+                if contrato is None:
+                    raise ValueError("el archivo no es un documento JSON")
+                doc_type = str(contrato.get("type", "")).upper()
+                version  = str(contrato.get("document", {}).get("version", "")) if isinstance(contrato.get("document"), dict) else ""
+                status   = str(contrato.get("document", {}).get("status", "")) if isinstance(contrato.get("document"), dict) else ""
+                code = _doc_code_of(contrato, doc_type) if doc_type else None
+                # con un codigo compartido por varios tipos, la fila lleva el sufijo -TIPO
+                ya = bool(doc_type) and ((doc_type, code) in imported_codes
+                                         or (doc_type, f"{code}-{doc_type}") in imported_codes)
                 files.append({
                     "filename": fname,
                     "doc_type": doc_type or None,
+                    "code": code,
                     "version": version or None,
                     "status": status or None,
-                    "already_imported": doc_type in imported_types if doc_type else False,
+                    "already_imported": ya,
                 })
             except Exception as exc:
                 files.append({"filename": fname, "doc_type": None, "error": str(exc)})
@@ -3628,15 +3710,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not isinstance(filenames, list) or not filenames:
             return self._send_json(400, {"ok": False, "error": "filenames requerido"})
         db = _get_db()
+        if not self._assert_project_access(db, user, proj_id):
+            return
         row = db.execute("SELECT folder_path FROM projects WHERE id=?", (proj_id,)).fetchone()
         if not row or not row["folder_path"]:
             return self._send_json(400, {"ok": False, "error": "Proyecto sin carpeta vinculada"})
         folder_path = row["folder_path"]
         results = []
         now = time.time()
-        for fname in filenames:
+        for fname in filenames[:200]:
             # Seguridad: no path traversal
-            if any(c in fname for c in ("/", "\\", "..")):
+            if not isinstance(fname, str) or any(c in fname for c in ("/", "\\", "..")):
                 results.append({"filename": fname, "ok": False, "error": "nombre inválido"})
                 continue
             fpath = os.path.join(folder_path, fname)
@@ -3648,7 +3732,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                 # carpeta ai-docs fallaba en TODOS los documentos por el BOM.
                 with open(fpath, "r", encoding="utf-8-sig") as f:
                     json_data = json.load(f)
-                doc_type = str(json_data.get("type", "")).upper()
+                contrato, _meta = _normalize_doc_payload(json_data)
+                if contrato is None:
+                    results.append({"filename": fname, "ok": False, "error": "el archivo no es un documento JSON"})
+                    continue
+                doc_type = str(contrato.get("type", "")).upper()
                 if not doc_type:
                     results.append({"filename": fname, "ok": False, "error": "sin campo 'type'"})
                     continue
@@ -3656,19 +3744,21 @@ class SyncHandler(BaseHTTPRequestHandler):
                 if not _is_valid_doc_type(doc_type):
                     results.append({"filename": fname, "ok": False, "error": "doc_type inválido"})
                     continue
-                db.execute("""
-                    INSERT INTO documents
-                        (id, project_id, doc_type, version, status, json_data, created_by, created_at, updated_at)
-                    VALUES (?, ?, ?, 1, 'draft', ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        json_data=excluded.json_data,
-                        updated_at=excluded.updated_at,
-                        version=version+1
-                """, (f"{proj_id}_{doc_type}", proj_id, doc_type, json.dumps(json_data, ensure_ascii=False),
-                      user.get("u"), now, now))
-                results.append({"filename": fname, "ok": True, "doc_type": doc_type})
+                # por _doc_write (unica via de escritura): por codigo, con rev y audit "vía folder"
+                cand = _doc_code_of(contrato, doc_type)
+                res = _doc_write(db, proj_id, doc_type, json_data,
+                                 code=_snapshot_entry_code(db, proj_id, doc_type, {"code": cand}),
+                                 expected_rev=None, username=user.get("u"), ip=self._get_client_ip(),
+                                 source="folder")
+                if res.get("ok"):
+                    results.append({"filename": fname, "ok": True, "doc_type": doc_type, "code": res.get("code"),
+                                    "changed": bool(res.get("changed"))})
+                else:
+                    results.append({"filename": fname, "ok": False, "doc_type": doc_type,
+                                    "reason": res.get("reason"), "error": res.get("error")})
             except Exception as exc:
-                results.append({"filename": fname, "ok": False, "error": str(exc)})
+                print(f"[folder-import] {fname}: {type(exc).__name__}")
+                results.append({"filename": fname, "ok": False, "error": "no se pudo leer el archivo"})
         db.execute("UPDATE projects SET updated_at=? WHERE id=?", (now, proj_id))
         db.commit()
         imported = [r for r in results if r.get("ok")]
@@ -4845,7 +4935,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
         rows = db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
-        est = _firma_estados(proj_id, [r["doc_type"] for r in rows])
+        tipos = sorted({str(r["doc_type"] or "").upper() for r in rows})     # una entrada por tipo, en mayusculas
+        est = _firma_estados(proj_id, tipos)
         return self._send_json(200, {"ok": True, **est})
 
     def _api_coherence_pack(self, proj_id, user):
@@ -4865,18 +4956,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         qs = _up.parse_qs(_up.urlparse(self.path).query)
         generating_for = (qs.get('for', [''])[0] or '').upper()
 
-        # Leer todos los documentos CON su json_data
-        rows = db.execute(
-            "SELECT doc_type, json_data FROM documents WHERE project_id=?",
-            (proj_id,)
-        ).fetchall()
-
-        documents = {}
-        for row in rows:
-            try:
-                documents[row['doc_type']] = json.loads(row['json_data'])
-            except Exception:
-                pass
+        # Todos los documentos como contratos crudos {TIPO: contrato} (varios del mismo tipo: secciones unidas)
+        documents = _docs_for_engine(db, proj_id)
 
         if not documents:
             return self._send_json(200, {
@@ -4892,7 +4973,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "note": "No hay documentos en este proyecto aún.",
             })
 
-        analytics_url = "http://127.0.0.1:8765/coherence-pack"
+        analytics_url = _ANALYTICS_BASE + "/coherence-pack"
         payload = json.dumps({
             "projectId": proj_id,
             "documents": documents,
@@ -4990,17 +5071,14 @@ class SyncHandler(BaseHTTPRequestHandler):
         actor_username = str(data.get("actor_username") or "suite-firmas")
 
         db = _get_db()
-        rows = db.execute(
-            "SELECT doc_type, json_data FROM documents WHERE project_id=?", (proj_id,)
-        ).fetchall()
-        documents_before = {}
-        for row in rows:
-            try:
-                documents_before[row["doc_type"]] = json.loads(row["json_data"])
-            except Exception:
-                pass
+        t = doc_type.upper()
+        # Firmas identifica por tipo: con mas de un documento del tipo no hay forma de saber cual se corrige
+        multi = _multi_firmas_error(db, proj_id, t, "corregir")
+        if multi:
+            return self._send_doc_result(multi)
+        documents_before = _docs_for_engine(db, proj_id)
         documents_after = dict(documents_before)
-        documents_after[doc_type] = content
+        documents_after[t] = content
 
         analysis_before = _call_analytics_analyze(proj_id, documents_before) or {}
         analysis_after = _call_analytics_analyze(proj_id, documents_after)
@@ -5021,12 +5099,12 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "issues": new_issues,
             })
 
-        result = _upsert_document_row(
-            db, proj_id, doc_type, content, actor_username, self._get_client_ip(),
-            action="corrected_via_firmas",
+        result = _doc_write(
+            db, proj_id, doc_type, content, code=None, expected_rev=None, username=actor_username,
+            ip=self._get_client_ip(), source="bridge", requested_status="draft", action="corrected_via_firmas",
         )
         if not result.get("ok"):
-            return self._send_json(result.get("status") or 500, result)
+            return self._send_doc_result(result)
         return self._send_json(200, {**result, "issues": new_issues})
 
     def _api_doc_send_to_firmas(self, proj_id, doc_type, user):
@@ -5041,9 +5119,18 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._assert_project_access(db, user, proj_id):
             return
-        result = _bridge_push_document(proj_id, doc_type)
+        code, code_ok = _doc_query_code(self)
+        if not code_ok:
+            return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
+        multi = _multi_firmas_error(db, proj_id, doc_type, "enviar", code)
+        if multi:
+            return self._send_doc_result(multi)
+        result = _bridge_push_document(proj_id, doc_type, code)
         if not result.get("ok"):
-            return self._send_json(result.get("status") or 502, {"ok": False, "error": result.get("error")})
+            out = {"ok": False, "error": result.get("error")}
+            if result.get("reason"):
+                out["reason"] = result["reason"]
+            return self._send_json(result.get("status") or 502, out)
         db.execute("""
             INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -5060,6 +5147,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._assert_project_access(db, user, proj_id):
             return
+        code, code_ok = _doc_query_code(self)
+        if not code_ok:
+            return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
+        multi = _multi_firmas_error(db, proj_id, doc_type, "consultar", code)
+        if multi:
+            return self._send_doc_result(multi)
         result = _bridge_pull_comments(proj_id, doc_type)
         if not result.get("ok"):
             return self._send_json(result.get("status") or 502, {"ok": False, "error": result.get("error")})

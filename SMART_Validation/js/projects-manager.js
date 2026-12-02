@@ -267,39 +267,59 @@
         return entry;
     }
 
-    /** Rehidrata los packageDocs de un snapshot descargado del servidor.
-     *  El servidor guarda snapshot_json sin el campo `data` de cada doc para ahorrar espacio.
-     *  Los docs completos están en la tabla documents — los re-fetcheamos en paralelo
-     *  y reinyectamos `data` para que el snapshot quede idéntico al original. */
-    async function _rehydratePackageDocs(projectId, snapshot) {
-        const pkgDocs = snapshot.packageDocs || [];
-        if (pkgDocs.length === 0 || !global.VS || !global.VS.Storage || !global.VS.Storage.getDocument) return;
-        const promises = pkgDocs.map(async (doc) => {
-            const docType = doc.type || doc.docType;
-            if (!docType) return doc;
-            try {
-                const full = await global.VS.Storage.getDocument(projectId, docType);
-                if (full && full.json_data) {
-                    const parsed = typeof full.json_data === 'string'
-                        ? JSON.parse(full.json_data) : full.json_data;
-                    return Object.assign({}, doc, { data: parsed.data || parsed });
-                }
-            } catch (e) {
-                console.warn('[projects] rehidratación falló para', docType, e);
+    /** Informa a la pagina (logica-modular.js) el resultado de VS.Docs.pull: rescates, conflictos y fallos. */
+    function _informarPull(projectId, rep) {
+        try { if (rep && typeof global._vsHandleDocsPull === 'function') global._vsHandleDocsPull(projectId, rep); }
+        catch (e) { console.warn('[projects] informe de sincronizacion de documentos fallo:', e); }
+    }
+
+    /** Deja en snapshot.packageDocs los documentos del proyecto.
+     *  Los documentos viajan SOLO por la API de documentos (el snapshot del servidor trae un indice sin contenido):
+     *  sin copia local salen de VS.Docs.list + get (maximo 4 pedidos a la vez); con copia local, VS.Docs.pull
+     *  (servidor gana si cambio, la copia local distinta se rescata, lo que solo existe local se sube).
+     *  tope: milisegundos maximos de espera (si el servidor no responde se sigue con lo local). */
+    async function _rehydratePackageDocs(projectId, snapshot, local, tope) {
+        const D = global.VS && global.VS.Docs;
+        const entries = JSON.parse(JSON.stringify(Array.isArray(local) ? local : []));
+        if (!D || projectId === DEMO_PROJECT_ID) { snapshot.packageDocs = entries; return null; }
+        let timer = null;
+        const trabajo = D.pull(projectId, entries);
+        const espera = tope ? new Promise((res) => { timer = setTimeout(() => res('tope'), tope); }) : null;
+        const rep = await (espera ? Promise.race([trabajo, espera]) : trabajo).catch((e) => { console.warn('[projects] pull de documentos fallo:', e); return null; });
+        if (timer) clearTimeout(timer);
+        if (rep === 'tope' || rep === null) {
+            // Sin respuesta a tiempo: se sigue con las copias locales. El pull que quedo en vuelo trabaja sobre `entries`
+            // (una copia) y no toca lo que se muestra.
+            if (rep === 'tope') trabajo.catch(() => {});
+            snapshot.packageDocs = Array.isArray(local) ? local : [];
+            if (typeof global.showNotification === 'function') {
+                global.showNotification('Sin conexión con el servidor: se muestran las copias locales de los documentos.', 'warning');
             }
-            return doc;
-        });
-        snapshot.packageDocs = await Promise.all(promises);
+            return null;
+        }
+        snapshot.packageDocs = entries;
+        _informarPull(projectId, rep);
+        const falloLista = (rep.failed || []).some((f) => f.code === '*');
+        if (falloLista && typeof global.showNotification === 'function') {
+            global.showNotification('Sin conexión con el servidor: se muestran las copias locales de los documentos.', 'warning');
+        }
+        return rep;
     }
 
     /** Descarga el snapshot de un proyecto desde el servidor y lo hidrata en IndexedDB. */
-    async function downloadFromServer(id) {
+    async function downloadFromServer(id, opts) {
         if (!global.VS || !global.VS.Storage) throw new Error('Storage no disponible');
         const snapshot = await global.VS.Storage.getSnapshot(id);
         if (!snapshot) throw new Error('Proyecto no disponible en el servidor');
-        await _rehydratePackageDocs(id, snapshot);
-        const si = (snapshot.systemInfo) || {};
         const existing = await dbGet(id);
+        const local = existing && existing.snapshot && Array.isArray(existing.snapshot.packageDocs) ? existing.snapshot.packageDocs : [];
+        if (opts && opts.skipDocs) {
+            // Solo interesa el resto del snapshot (pruebas, carpetas, protocolos): los documentos locales quedan como estan.
+            snapshot.packageDocs = JSON.parse(JSON.stringify(local));
+        } else {
+            await _rehydratePackageDocs(id, snapshot, local);
+        }
+        const si = (snapshot.systemInfo) || {};
         const entry = existing || {
             id,
             name: si.nombreSistema || si.projectName || 'Proyecto restaurado',
@@ -554,6 +574,10 @@
         // Sincronizar al servidor para que sea visible desde todos los navegadores
         if (global.VS && global.VS.Storage && entry.snapshot) {
             try { await global.VS.Storage.syncSnapshot(newId, entry.snapshot, entry.name); } catch (_) {}
+            // Los documentos viajan por la API de documentos; los que no suban ahora se suben al abrir el proyecto.
+            if (global.VS.Docs && Array.isArray(entry.snapshot.packageDocs)) {
+                try { await global.VS.Docs.syncPackage(newId, entry.snapshot.packageDocs); await dbPut(entry); } catch (_) {}
+            }
         }
         if (global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
             global.AuditTrail.logAction('SUITE_PROJECT_IMPORT', 'project', newId, {
@@ -583,6 +607,14 @@
                     } else {
                         // Proyecto normal — reescribir snapshot en localStorage para que
                         // loadFromStorage() lea datos frescos desde IndexedDB (no localStorage stale)
+                        if (proj.snapshot && activeId !== DEMO_PROJECT_ID) {
+                            // Documentos: con copia local se compara con el servidor (tope de 8 s; sin respuesta se sigue con lo local).
+                            try {
+                                await _rehydratePackageDocs(activeId, proj.snapshot, proj.snapshot.packageDocs, 8000);
+                                proj = refreshFromSnapshot(proj, proj.snapshot);
+                                await dbPut(proj);
+                            } catch (e) { console.warn('[projects] sincronizacion de documentos al abrir fallo:', e); }
+                        }
                         if (proj.snapshot) writeSnapshot(proj.snapshot);
                         ensureDemoProject().catch(e => console.warn('[projects-demo] ensure falló:', e));
                     }
@@ -593,7 +625,7 @@
                     try {
                         const snapshot = await global.VS.Storage.getSnapshot(activeId);
                         if (snapshot) {
-                            await _rehydratePackageDocs(activeId, snapshot);
+                            await _rehydratePackageDocs(activeId, snapshot, []);
                             const sysInfo = snapshot.systemInfo || {};
                             let entry = {
                                 id: activeId,

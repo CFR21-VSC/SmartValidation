@@ -413,13 +413,17 @@
             return;
         }
 
-        const resp = await fetch(`/api/projects/${projId}/documents/${docType}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: docType, data: docJson }),
-            credentials: 'include'
-        });
-        if (!resp.ok) throw new Error(`Error guardando ${docType}: HTTP ${resp.status}`);
+        if (!(global.VS && global.VS.Docs && typeof global.VS.Docs.save === 'function')) {
+            throw new Error(`Error guardando ${docType}: el cliente de documentos no está disponible`);
+        }
+        // Una sola forma: el contrato crudo ({content: docJson}); tipo y código salen del propio documento.
+        const tipo = String((docJson && docJson.type) || docType).toUpperCase();
+        const code = (docJson && docJson.document && docJson.document.code) || tipo;
+        const entry = { type: tipo, code: code, data: docJson };
+        const r = await global.VS.Docs.save(projId, entry);
+        if (!r || !r.ok) {
+            throw new Error(`Error guardando ${code}: ${(r && (r.error || r.reason)) || 'sin respuesta'}`);
+        }
     }
 
     // ── Public API ────────────────────────────────────────────────────────

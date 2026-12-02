@@ -642,35 +642,35 @@
                     <hr class="sp-sep">
                     <span class="sp-sub-label">Análisis y planeamiento</span>
                     <div class="sp-doc-grid">
-                        <button class="sp-doc-chip" onclick="openValidationSuite('hlra-template-vacio')" title="HLRA — High Level Risk Assessment">HLRA</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('vp-template-vacio')" title="VP — Validation Plan">VP</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('HLRA')" title="HLRA — High Level Risk Assessment">HLRA</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('VP')" title="VP — Validation Plan">VP</button>
                     </div>
                     <span class="sp-sub-label">Requerimientos</span>
                     <div class="sp-doc-grid">
-                        <button class="sp-doc-chip" onclick="openValidationSuite('urs-template-vacio')" title="URS">URS</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('frs-template-vacio')" title="FRS">FRS</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ds-template-vacio')" title="DS">DS</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ira-template-vacio')" title="IRA">IRA</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('URS')" title="URS">URS</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('FRS')" title="FRS">FRS</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('DS')" title="DS">DS</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('IRA')" title="IRA">IRA</button>
                     </div>
                     <span class="sp-sub-label">Riesgo y hallazgos</span>
                     <div class="sp-doc-grid">
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ra-template-vacio')" title="RA">RA</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ncr-template-vacio')" title="NCR">NCR</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('RA')" title="RA">RA</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('NCR')" title="NCR">NCR</button>
                     </div>
                     <span class="sp-sub-label">Calificación IQ / OQ / PQ</span>
                     <div class="sp-doc-grid">
-                        <button class="sp-doc-chip" onclick="openValidationSuite('piq-template-vacio')" title="PIQ">PIQ</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('iiq-template-vacio')" title="IIQ">IIQ</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('poq-template-vacio')" title="POQ">POQ</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ioq-template-vacio')" title="IOQ">IOQ</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ppq-template-vacio')" title="PPQ">PPQ</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('ipq-template-vacio')" title="IPQ">IPQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('PIQ')" title="PIQ">PIQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('IIQ')" title="IIQ">IIQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('POQ')" title="POQ">POQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('IOQ')" title="IOQ">IOQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('PPQ')" title="PPQ">PPQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('IPQ')" title="IPQ">IPQ</button>
                     </div>
                     <span class="sp-sub-label">Liberación y cierre</span>
                     <div class="sp-doc-grid">
-                        <button class="sp-doc-chip" onclick="openValidationSuite('release-template-vacio')" title="RIQ/ROQ/RPQ">RIQ/ROQ/RPQ</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('vsr-template-vacio')" title="VSR">VSR</button>
-                        <button class="sp-doc-chip" onclick="openValidationSuite('aex-test-sample')" title="AEX">AEX</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('RIQ,ROQ,RPQ')" title="RIQ/ROQ/RPQ">RIQ/ROQ/RPQ</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('VSR')" title="VSR">VSR</button>
+                        <button class="sp-doc-chip" onclick="vsOpenDocType('AEX')" title="AEX">AEX</button>
                     </div>
                 </div>
 
@@ -3911,62 +3911,46 @@
             };
 
             window.vsSendToFirmas = async function() {
-                const projId = localStorage.getItem('vscActiveProjectId');
-                if (!projId) { alert('Abrí un documento del proyecto activo antes de enviarlo a Firmas.'); return; }
+                const note = (m, t) => { if (typeof showNotification === 'function') showNotification(m, t || 'error', 9000); else alert(m); };
+                const projId = (window.ValidationSuite && ValidationSuite.projects && ValidationSuite.projects.getActiveId && ValidationSuite.projects.getActiveId())
+                    || localStorage.getItem('vscActiveProjectId');
+                if (!projId) { note('Abrí un documento del proyecto activo antes de enviarlo a Firmas.', 'warning'); return; }
 
-                const editor = document.getElementById('vsJsonEditor');
-                let data;
-                try {
-                    data = JSON.parse(editor ? editor.value : '');
-                } catch (err) {
-                    alert('El documento del editor no es válido. Corregí los errores antes de enviarlo a Firmas:\n\n' + err.message);
-                    return;
-                }
-
-                // FIX (2026-09-23, reportado por el usuario: "mande el HLRA a firmar, y me
-                // mando el IIQ"): docType salía de localStorage['vscActiveDocType'], una clave
-                // que ningún código del editor escribe -- quedaba stale para siempre con lo que
-                // sea que haya estado ahí (en este caso "IIQ"), así que TODO envío a Firmas
-                // mandaba ese mismo tipo sin importar qué documento estuviera realmente abierto.
-                // data.type (recién parseado del contenido actual del editor, dos líneas arriba)
-                // es la fuente correcta -- ya se estaba leyendo para guardar el documento, pero
-                // se ignoraba para decidir a qué doc_type mandarlo.
-                const docType = data && data.type;
-                if (!docType) { alert('El documento del editor no tiene un campo "type" válido.'); return; }
+                // Se guarda con el editor (VS.Docs.save, por código) solo si hay cambios; luego se envía ese mismo código.
+                const entry = typeof vsCurrentProjectEntry === 'function' ? vsCurrentProjectEntry() : null;
+                if (!entry) { note('Abrí un documento del proyecto activo antes de enviarlo a Firmas.', 'warning'); return; }
 
                 const btn = document.getElementById('vsBtnSendFirmas');
                 const originalText = btn ? btn.textContent : '';
                 if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+                const fin = () => { if (btn) { btn.disabled = false; btn.textContent = originalText; } };
 
-                // Guarda directo con los MISMOS ids (projId/docType) que se van a usar para el
-                // push -- a propósito NO delega en vsSaveToProject(), que persiste al servidor
-                // solo si _activeSrvProjectId está seteada (variable de la feature de "carpeta
-                // vinculada", ajena a esto). Si esa variable no coincidía con el proyecto activo,
-                // el guardado se salteaba en silencio -- el toast "Doc guardado" igual aparecía,
-                // pero el servidor se quedaba con la versión anterior, y esta función terminaba
-                // empujando esa versión vieja a Firmas (bug real reportado por el usuario
-                // 2026-09-02: el documento llegaba aplanado / sin secciones).
-                const saveResp = await fetch(`/api/projects/${encodeURIComponent(projId)}/documents/${encodeURIComponent(docType)}`, {
-                    method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data),
-                }).then(r => r.json().then(d => ({ status: r.status, data: d }))).catch(() => null);
-
-                if (!saveResp || !saveResp.data || !saveResp.data.ok) {
-                    if (btn) { btn.disabled = false; btn.textContent = originalText; }
-                    alert('No se pudo guardar el documento antes de enviarlo a Firmas: ' +
-                        (saveResp && saveResp.data && saveResp.data.error ? saveResp.data.error : 'error desconocido'));
-                    return;
+                if (typeof vsIsDirty === 'function' && (vsIsDirty() || VS.Docs.isDirty(entry))) {
+                    const guardado = await vsSaveToProject();
+                    if (!guardado) { fin(); return; }   // el aviso de por qué no se guardó ya lo mostró el guardado
                 }
+                const code = entry.code;
+                const docType = String(entry.type || '').toUpperCase();
 
-                const r = await fetch(`/api/projects/${projId}/documents/${docType}/send-to-firmas`, {
+                const r = await fetch(`/api/projects/${encodeURIComponent(projId)}/documents/${encodeURIComponent(docType)}/send-to-firmas?code=${encodeURIComponent(code)}`, {
                     method: 'POST', credentials: 'include',
                 }).then(r => r.json().then(data => ({ status: r.status, data }))).catch(() => null);
-                if (btn) { btn.disabled = false; btn.textContent = originalText; }
-                if (!r || !r.data || !r.data.ok) {
-                    alert('No se pudo enviar a Firmas: ' + (r && r.data && r.data.error ? r.data.error : 'error desconocido'));
+                fin();
+                if (!r || !r.data) { note('No se pudo enviar a Firmas: sin conexión con el servidor. Probá de nuevo.'); return; }
+                if (!r.data.ok) {
+                    const reason = r.data.reason;
+                    const msgs = {
+                        multi_firmas: 'No se pudo enviar «' + code + '»: hay más de un documento ' + docType + ' en el proyecto y Firmas todavía maneja uno solo por tipo.',
+                        multi_disabled: 'No se pudo enviar «' + code + '»: este proyecto no admite más de un documento ' + docType + ' en Firmas.',
+                        aprobado: '«' + code + '» está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas.',
+                        firmas_sin_dato: 'No se pudo confirmar con la Suite de Firmas el estado de «' + code + '». Probá de nuevo en unos minutos.',
+                        ambiguous: 'No se pudo enviar: hay varios documentos ' + docType + ' y no se pudo elegir uno.',
+                        not_found: 'No se pudo enviar «' + code + '»: el servidor no lo tiene guardado.',
+                    };
+                    note(msgs[reason] || ('No se pudo enviar a Firmas: ' + (r.data.error || 'el servidor rechazó el envío') + '.'));
                     return;
                 }
-                alert(`"${docType}" enviado a la Suite de Revisión y Firmas.`);
+                note('«' + code + '» enviado a la Suite de Revisión y Firmas.', 'success');
                 _vsRefreshFirmasBadge();
             };
 
@@ -4734,29 +4718,30 @@
 
             if (typesToPreload.length > 0) {
                 const pkg = Array.isArray(window.packageDocs) ? window.packageDocs : [];
-                await Promise.all(typesToPreload.map(async function(type) {
-                    if (pkg.find(function(d) { return d && d.type && d.type.toUpperCase() === type; })) return;
-                    try {
-                        const resp = await fetch('/api/projects/' + projId + '/documents/' + type, { credentials: 'include' });
-                        if (!resp.ok) return;
-                        const apiData = await resp.json();
-                        if (!apiData.ok || !apiData.document) return;
-                        const doc = apiData.document;
-                        const parsed = typeof doc.content === 'object' ? doc.content
-                            : JSON.parse(doc.json_data || doc.content || '{}');
-                        if (!parsed || !parsed.type) return;
-                        pkg.push({
-                            type: parsed.type,
-                            code: (parsed.document && parsed.document.code) || type,
-                            version: (parsed.document && parsed.document.version) || '1.0',
-                            title: (parsed.document && (parsed.document.titleEs || parsed.document.headerTitle)) || type,
-                            data: parsed,
-                            fileName: 'server-preload',
-                            loadedAt: new Date().toISOString(),
-                            derivedRefs: []
-                        });
-                    } catch(e) { /* silencioso — el fallback en validator-book.html maneja el caso */ }
-                }));
+                const lst = await VS.Docs.list(projId);
+                if (lst.ok) {
+                    await Promise.all(typesToPreload.map(async function(type) {
+                        if (pkg.find(function(d) { return d && d.type && d.type.toUpperCase() === type; })) return;
+                        const item = lst.documents.filter(function(x) { return String(x.doc_type || '').toUpperCase() === type; })
+                            .sort(function(a, b) { return String(a.code).localeCompare(String(b.code)); })[0];
+                        if (!item) return;
+                        try {
+                            const g = await VS.Docs.get(projId, type, item.code);
+                            const parsed = g.ok ? g.content : null;
+                            if (!parsed || !parsed.type) return;
+                            pkg.push({
+                                type: parsed.type,
+                                code: item.code,
+                                version: (parsed.document && parsed.document.version) || '1.0',
+                                title: (parsed.document && (parsed.document.titleEs || parsed.document.headerTitle)) || type,
+                                data: parsed,
+                                fileName: 'server-preload',
+                                loadedAt: new Date().toISOString(),
+                                derivedRefs: []
+                            });
+                        } catch(e) { /* silencioso — el fallback en validator-book.html maneja el caso */ }
+                    }));
+                }
             }
 
             const url = '/validator-book.html?project=' + encodeURIComponent(projId) + '&doc=' + docType;
