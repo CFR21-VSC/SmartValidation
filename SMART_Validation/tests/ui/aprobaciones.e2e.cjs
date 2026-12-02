@@ -94,7 +94,7 @@ const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_cl
     const ini = Date.now();
     while (m2.iniciados < 4 && Date.now() - ini < 5000) await esperar(50);
     ok(m2.iniciados === 4, '(2) arrancan 4 pedidos y los demas esperan (' + m2.iniciados + ')');
-    await q.evaluate(() => { location.hash = '#admin/usuarios'; });
+    await q.evaluate(() => { location.hash = '#planillas'; });
     await q.waitForFunction(() => document.querySelector('h1') && document.querySelector('h1').innerText !== 'Proyectos', null, { timeout: 8000 });
     await esperar(3500);
     ok(m2.iniciados === 4, '(2) al salir de Proyectos no se piden los 3 restantes (iniciados: ' + m2.iniciados + ')');

@@ -316,6 +316,7 @@ async function crearProyecto(base, datos) {
     // (4) proyecto demo (solo local): "Cargar demo" deja el marco en la seccion del demo, sin aviso de error
     const d = await ctx.newPage();
     await d.goto(base + '/#proyecto/' + idSeguro + '/documentos', { waitUntil: 'domcontentloaded' });
+    await d.getByRole('button', { name: 'Editor clásico', exact: true }).click();
     await d.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
     await d.locator('details.sv-mas summary').click();
     await d.getByRole('button', { name: 'Cargar demo DRP-SIS-001' }).click();

@@ -290,3 +290,34 @@ a.sv-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .sv-acceso .sv-acciones-fila { grid-column: 1 / -1; }
 .sv-otorgar { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: var(--sv-e-2); }
 .sv-btn[hidden], .sv-campo[hidden], .sv-select[hidden] { display: none; }
+
+/* Documentos y Resumen */
+.sv-tabs button[aria-pressed="true"] { border-bottom-color: var(--sv-dorado); color: var(--sv-texto); }
+.sv-tabs button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+.sv-alternar { border-bottom: 0; }
+.sv-lista-doc { display: flex; flex-direction: column; gap: var(--sv-e-4); }
+.sv-zona-clasica { display: flex; flex-direction: column; gap: var(--sv-e-3); }
+.sv-zona-clasica[hidden], .sv-lista-doc[hidden] { display: none; }
+.sv-tabla--documentos { min-width: 980px; }
+.sv-tabla--documentos .sv-celda-codigo { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--sv-texto); background: transparent; font-size: var(--sv-t-3); }
+.sv-sin-crear { display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.sv-sin-crear .sv-subtitulo { margin: 0; }
+.sv-tipos-lista { display: flex; flex-wrap: wrap; gap: var(--sv-e-2) var(--sv-e-3); margin: 0; padding: 0; list-style: none; }
+.sv-tipo-item { display: inline-flex; align-items: center; gap: var(--sv-e-2); }
+.sv-sin-crear .sv-tipo-item { padding: var(--sv-e-1) var(--sv-e-3); border: 1px dashed var(--sv-linea); border-radius: var(--sv-radio); background: var(--sv-superficie); }
+.sv-tarjetas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sv-e-4); align-items: start; }
+.sv-tarjeta { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sv-e-3); }
+.sv-tarjeta .sv-panel__titulo { margin: 0; }
+.sv-tarjeta .sv-tipos-lista { width: 100%; }
+.sv-tarjeta .sv-tipo-item--estado { gap: var(--sv-e-1); padding: var(--sv-e-1) var(--sv-e-2); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); }
+.sv-cabecera-tarjeta { margin: 0; }
+.sv-progreso { width: 100%; height: 10px; accent-color: var(--sv-bien); }
+.sv-cifras { display: flex; flex-wrap: wrap; gap: var(--sv-e-3) var(--sv-e-5); margin: 0; }
+.sv-cifra { display: flex; flex-direction: column-reverse; }
+.sv-cifra__valor { margin: 0; font-size: var(--sv-t-6); font-weight: 600; line-height: 1.2; }
+.sv-cifra__rotulo { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+.sv-sin-dato { margin: 0; }
+.sv-actividad { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; list-style: none; }
+.sv-actividad__item { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: var(--sv-e-3); padding: var(--sv-e-2) 0; border-bottom: 1px solid var(--sv-linea); }
+.sv-actividad__item:last-child { border-bottom: 0; }
+@media (max-width: 1099px) { .sv-tarjetas { grid-template-columns: minmax(0, 1fr); } }

@@ -1,0 +1,113 @@
+// Ayudas compartidas de las pruebas e2e de Documentos y Resumen: servidor aislado (puertos 13050-13099),
+// Firmas simulado y siembra de datos inventados. Este archivo solo exporta funciones.
+const { spawn, execFileSync } = require('child_process');
+const http = require('http');
+const fs = require('fs'), path = require('path'), net = require('net');
+const pw = require('../_playwright.cjs');
+
+const SRV = path.resolve(__dirname, '..', '..');
+const PY = pw.pythonExe();
+const PASS = 'clave-de-prueba-1';
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+const prueba = (p) => new Promise(r => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
+const usados = new Set();
+async function puertoLibre() {
+  const d = Number(process.env.SV_PUERTO_BASE) || 13050;
+  for (let p = d; p < Math.min(d + 50, 13100); p++) if (!usados.has(p) && await prueba(p)) { usados.add(p); return p; }
+  throw new Error('sin puerto libre en 13050-13099');
+}
+
+const SEMILLA = [
+  'import sqlite3, sys, json, os, hashlib, time, uuid',
+  'db, spec = sys.argv[1], json.loads(sys.argv[2])',
+  'def h(p):',
+  '    salt = os.urandom(16)',
+  "    return 'pbkdf2_sha256$1000$%s$%s' % (salt.hex(), hashlib.pbkdf2_hmac('sha256', p.encode(), salt, 1000).hex())",
+  'c = sqlite3.connect(db, timeout=10)',
+  'now = time.time()',
+  "for pr in spec['projects']:",
+  "    pid, name = pr[0], pr[1]; code = pr[2] if len(pr) > 2 else 'SYS-' + pr[0][:4]",
+  '    c.execute("INSERT INTO projects (id,name,system_name,cliente,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", (pid, name, code, \'Cliente\', \'in_progress\', now, now))',
+  "for u in spec.get('users', []):",
+  '    uid = str(uuid.uuid4())',
+  '    c.execute("INSERT INTO users (id,username,display_name,email,password_hash,role,is_active,is_superadmin,pin_set,failed_attempts,locked_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (uid, u[\'u\'], u[\'d\'], None, h(spec[\'pass\']), u[\'role\'], 1, 0, 0, 0, None, now, now))',
+  "    for pr in spec['projects']:", "        pid = pr[0]",
+  '        c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (uid, pid, \'write\', now))',
+  "for i, d in enumerate(spec.get('docs', [])):",
+  '    c.execute("INSERT INTO documents (id,project_id,doc_type,code,title,version,rev,status,json_data,created_by,created_at,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (str(uuid.uuid4()), d[\'p\'], d[\'t\'], d[\'code\'], d[\'title\'], 1, d.get(\'rev\', 1), \'draft\', \'{}\', \'maria\', now - 1000 + i, d.get(\'by\', \'maria\'), d[\'at\']))',
+  "for e in spec.get('exec', []):",
+  '    c.execute("INSERT INTO test_executions (id,project_id,test_id,status,notes,observations,evidence_ids,finalized,executed_by,executed_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (e[\'p\'] + \'_\' + e[\'id\'], e[\'p\'], e[\'id\'], e[\'status\'], \'\', \'\', \'[]\', e.get(\'fin\', 0), \'maria\', now, now))',
+  'c.commit(); c.close()'
+].join('\n');
+const sembrar = (dbPath, spec) => execFileSync(PY, ['-c', SEMILLA, dbPath, JSON.stringify(spec)]);
+
+// Entradas que "devuelve" Firmas.
+const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_closed: true, approval_round: 'sealed', sealed_at: '2026-12-02T15:04:05+00:00', json_hash: 'a'.repeat(64), signers_total: 2, signers_signed: 2 });
+const enRevision = (t) => ({ doc_type: t, status: 'in_review', locked: false, review_closed: false, approval_round: null, sealed_at: null, json_hash: null, signers_total: 0, signers_signed: 0 });
+const enAprobacion = (t) => ({ doc_type: t, status: 'in_review', locked: false, review_closed: false, approval_round: 'open', sealed_at: null, json_hash: null, signers_total: 3, signers_signed: 1 });
+
+// opciones: { auth: bool, conFirmas: bool }. firmas.docs[idProyecto] = lista de entradas; firmas.modo = 'ok' | 'caido'.
+async function arrancar(opciones) {
+  const o = opciones || {};
+  const port = await puertoLibre();
+  if ([11294, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
+  const baseTmp = pw.tmpBase('ui');
+  fs.mkdirSync(baseTmp, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(baseTmp, 'sv_pant_'));
+  const dbPath = path.join(tmp, 't.db');
+  const CLAVE = 'clave-puente-' + Math.random().toString(16).slice(2);
+  const firmas = { modo: 'ok', docs: {} };
+  let firmasSrv = null;
+  if (o.conFirmas) {
+    firmasSrv = http.createServer((req, res) => {
+      const m = /^\/bridge\/projects\/([^/]+)\/documents-status$/.exec(req.url);
+      if (req.headers['x-bridge-key'] !== CLAVE || !m) { res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"detail":"no"}'); }
+      if (firmas.modo === 'caido') { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end('{"detail":"caido"}'); }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, documents: firmas.docs[decodeURIComponent(m[1])] || [] }));
+    });
+    await new Promise((r) => firmasSrv.listen(0, '127.0.0.1', r));
+  }
+  const env = { ...process.env, DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', RESEND_API_KEY: '', PORT: String(port),
+    FIRMAS_BASE_URL: firmasSrv ? 'http://127.0.0.1:' + firmasSrv.address().port : '', BRIDGE_API_KEY: firmasSrv ? CLAVE : '',
+    FIRMA_STATUS_TTL_S: '1', FIRMA_STATUS_TTL_FALLO_S: '1' };
+  delete env.ALLOW_NO_AUTH_LAN;
+  if (o.auth) { delete env.ALLOW_NO_AUTH; env.AUTH_SECRET_KEY = 'test-secret-' + 'x'.repeat(40); }
+  else { env.ALLOW_NO_AUTH = 'true'; delete env.AUTH_SECRET_KEY; }
+  const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
+  const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
+  const base = `http://127.0.0.1:${port}`;
+  let arriba = false;
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+  if (!arriba) { try { srv.kill(); } catch (_) {} throw new Error('el servidor de prueba no arranco'); }
+  const detener = async () => {
+    try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { srv.kill(); } catch (__) {} }
+    if (firmasSrv) { try { firmasSrv.close(); } catch (_) {} }
+    await esperar(500);
+    let sigue = false; try { sigue = (await fetch(base + '/health')).ok; } catch (_) {}
+    return !sigue;
+  };
+  return { base, port, pid: srv.pid, tmp, dbPath, firmas, detener };
+}
+
+async function login(base, usuario) {
+  const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: usuario, password: PASS }) });
+  if (!r.ok) throw new Error('login ' + usuario + ' ' + r.status);
+  const m = /smart_token=([^;]+)/.exec(r.headers.get('set-cookie') || '');
+  if (!m) throw new Error('sin cookie para ' + usuario);
+  return m[1];
+}
+
+// Reglas de la interfaz nueva sobre los archivos indicados (rutas relativas a SMART_Validation/).
+function archivosLimpios(archivos) {
+  const malos = [];
+  for (const f of archivos) {
+    const t = fs.readFileSync(path.join(SRV, f), 'utf8');
+    for (const [nombre, re] of [['innerHTML', /innerHTML|outerHTML|insertAdjacentHTML/], ['style=', /style\s*=/], ['.style.', /\.style\b/],
+      ['onclick=', /\bon[a-z]+\s*=/i], ['alert(', /\balert\s*\(/], ['confirm(', /\bconfirm\s*\(/], ['prompt(', /\bprompt\s*\(/],
+      ['color literal', /#[0-9a-fA-F]{3,8}\b/]]) if (re.test(t)) malos.push(f + ': ' + nombre);
+  }
+  return malos;
+}
+
+module.exports = { SRV, PY, PASS, esperar, arrancar, sembrar, login, sellado, enRevision, enAprobacion, archivosLimpios, chromium: pw.chromium, pw };
