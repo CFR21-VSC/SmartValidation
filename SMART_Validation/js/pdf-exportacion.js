@@ -4771,7 +4771,7 @@ function buildProjectSignaturesPage(exportData) {
         });
     }
 
-    // Helper: construir celda de firma (sellada con timestamp si existe, o línea en blanco)
+    // Helper: construir celda de firma (sellada con timestamp si existe, o celda vacía)
     function buildSignatureCell(role, nombre) {
         const sealed = _sealedByRole[role];
         if (sealed) {
@@ -4785,7 +4785,7 @@ function buildProjectSignaturesPage(exportData) {
                 margin: [10, 5, 10, 5]
             };
         }
-        return { text: 'Firma: _________________', fontSize: 9, alignment: 'center', margin: [10, 30, 10, 5] };
+        return { text: '', fontSize: 9, alignment: 'center', margin: [10, 30, 10, 5] };
     }
 
     const _buildFechaCell = (role, fallback) => {
