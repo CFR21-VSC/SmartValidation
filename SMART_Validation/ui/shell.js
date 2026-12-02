@@ -12,6 +12,7 @@ import { renderAdminAuditoria } from './screens/admin-auditoria.js';
 import { renderProyectoAccesos } from './screens/proyecto-accesos.js';
 import { renderReporteEjecuciones } from './screens/reporte-ejecuciones.js';
 import { renderDocumentos } from './screens/documentos.js';
+import { renderResumen } from './screens/resumen.js';
 import { etiquetaRol, puede, seccionesProyecto, seccionInicialProyecto, navegacionGeneral, accionesClasicas } from './permisos.js';
 
 const TITULOS_ADMIN = { usuarios: 'Usuarios y accesos', auditoria: 'Auditoría', configuracion: 'Configuración' };
@@ -230,7 +231,7 @@ async function enrutar() {
     document.title = TITULOS_PROYECTO[ruta.seccion] + ' · SMART Validation';
     const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx) : await renderReporteEjecuciones(ctx);
-  } else if (ruta.vista === 'proyecto' && ruta.seccion === 'documentos') {
+  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'documentos' || ruta.seccion === 'resumen')) {
     // Pantallas propias del marco. Documentos puede mostrar la clasica dentro de si misma (modoClasica).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
@@ -240,7 +241,7 @@ async function enrutar() {
       modoClasica: (activo) => { if (vigente()) principal.classList.toggle('sv-contenido--clasica', activo); },
       alFallarProyecto: () => irAProyectos('No se pudo abrir el proyecto')
     };
-    titulo = await renderDocumentos(ctx);
+    titulo = ruta.seccion === 'documentos' ? await renderDocumentos(ctx) : await renderResumen(ctx);
   } else {
     principal.classList.add('sv-contenido--clasica');
     let clave;
