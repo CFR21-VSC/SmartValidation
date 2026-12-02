@@ -321,3 +321,57 @@ a.sv-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .sv-actividad__item { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: var(--sv-e-3); padding: var(--sv-e-2) 0; border-bottom: 1px solid var(--sv-linea); }
 .sv-actividad__item:last-child { border-bottom: 0; }
 @media (max-width: 1099px) { .sv-tarjetas { grid-template-columns: minmax(0, 1fr); } }
+
+/* Reporte de ejecuciones (solo lectura) */
+.sv-rep { display: flex; flex-direction: column; gap: var(--sv-e-4); }
+.sv-rep-generado { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+.sv-rep-generado[hidden] { display: none; }
+.sv-rep-resumen .sv-cifras { gap: var(--sv-e-3) var(--sv-e-6); }
+.sv-rep-filtros .sv-select--filtro { min-width: 240px; }
+.sv-rep-check { display: inline-flex; align-items: center; gap: var(--sv-e-2); min-height: var(--sv-alto-control); font-weight: 500; }
+.sv-rep-contador { margin: 0; }
+.sv-rep-lista { display: flex; flex-direction: column; gap: var(--sv-e-5); }
+.sv-rep-protocolo { display: flex; flex-direction: column; gap: var(--sv-e-3); }
+.sv-rep-protocolo > .sv-panel__titulo { margin: 0; }
+.sv-rep-carpeta { display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.sv-rep-carpeta > .sv-subtitulo { margin: 0; }
+.sv-tabla--reporte { min-width: 880px; }
+.sv-tabla--reporte th,
+.sv-tabla--reporte td { vertical-align: top; }
+.sv-tabla--reporte tbody th { font-weight: 400; text-transform: none; letter-spacing: normal; }
+.sv-rep-prueba { display: table-cell; width: 26%; }
+.sv-rep-prueba .sv-codigo,
+.sv-rep-prueba .sv-rep-nombre { display: block; overflow-wrap: anywhere; }
+.sv-tabla--reporte .sv-btn { white-space: nowrap; }
+.sv-rep-final { display: block; margin-top: var(--sv-e-1); }
+.sv-rep-notas { width: 30%; overflow-wrap: anywhere; }
+.sv-rep-notas p { margin: 0 0 var(--sv-e-1); white-space: pre-wrap; }
+.sv-rep-detalle > td { background: var(--sv-fondo); }
+.sv-rep-miniaturas { display: flex; flex-wrap: wrap; gap: var(--sv-e-3); margin: 0; padding: 0; list-style: none; }
+.sv-rep-item { display: flex; flex-direction: column; gap: var(--sv-e-1); max-width: 180px; }
+.sv-rep-miniatura { padding: 0; border: 1px solid var(--sv-texto-suave); border-radius: var(--sv-radio); background: var(--sv-superficie); cursor: pointer; line-height: 0; }
+.sv-rep-miniatura:hover { border-color: var(--sv-marino); }
+.sv-rep-miniatura:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+.sv-rep-img { display: block; width: 160px; height: 110px; object-fit: cover; border-radius: var(--sv-radio); }
+.sv-rep-pie { overflow-wrap: anywhere; color: var(--sv-texto-suave); }
+.sv-rep-falla { margin: 0; }
+.sv-rep-dialogo { text-align: center; }
+.sv-rep-dialogo .sv-dialogo__titulo { text-align: left; overflow-wrap: anywhere; }
+.sv-rep-grande { max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; }
+
+/* Impresion: el reporte legible, sin barra lateral ni controles */
+@media print {
+  html, body { height: auto; overflow: visible; }
+  .sv-base { background: var(--sv-superficie); }
+  .sv-marco { display: block; height: auto; }
+  .sv-nav, .sv-barra, .sv-saltar, .sv-rep-filtros, .sv-rep-acciones, .sv-rep-contador { display: none; }
+  .sv-contenido { display: block; overflow: visible; padding: 0; }
+  .sv-vista { display: block; }
+  .sv-tabla-caja { overflow: visible; border: 0; }
+  .sv-tabla-caja .sv-tabla,
+  .sv-tabla--reporte { min-width: 0; }
+  .sv-tabla thead { display: table-header-group; }
+  .sv-tabla tr { break-inside: avoid; }
+  .sv-rep-carpeta > .sv-subtitulo { break-after: avoid; }
+  .sv-btn { display: none; }
+}
