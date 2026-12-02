@@ -325,7 +325,7 @@ def srvmod(monkeypatch):
 def test_h2_loopback_obtiene_identidad_dev(srvmod, monkeypatch, addr):
     monkeypatch.setenv("ALLOW_NO_AUTH", "true")
     u = srvmod._check_auth(_Handler(addr))
-    assert u == {"u": "dev", "d": "Desarrollador", "r": "admin"}
+    assert u == {"u": "dev", "d": "Desarrollador", "r": "admin", "__dev": True}
 
 
 @pytest.mark.parametrize("addr", ["192.168.1.50", "10.0.0.7", "172.16.4.4", "8.8.8.8",

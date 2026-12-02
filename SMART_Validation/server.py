@@ -358,12 +358,190 @@ def _is_valid_doc_type(v: str) -> bool:
     return bool(v and _DOC_TYPE_RE.match(v))
 
 
+# Lo reemplaza _ACCIONES_POR_ROL (nucleo de permisos, mas abajo); la Task 10 elimina _WRITE_ROLES.
 _WRITE_ROLES = frozenset({"admin"})   # roles que escriben ejecuciones y evidencias; cualquier otro (o ninguno) no
 
 
 def _role_can_write(user) -> bool:
     """Decision unica de rol para escribir ejecuciones/evidencias. Falla cerrado: rol ausente o desconocido = False."""
     return isinstance(user, dict) and user.get("r") in _WRITE_ROLES
+
+
+# ── Nucleo de permisos (roles y proyectos privados) ──────────────────────────
+# Una sola funcion de decision, decidir(), y un solo metodo de respuesta, SyncHandler._exigir().
+# Sin HTTP, falla cerrada. Los controles viejos (_role_can_write, _assert_project_access, ...) siguen
+# hasta que cada ruta se migre a _exigir.
+ROLES_VALIDOS = ("admin", "analyst", "auditor", "client")
+ROLES_DE_TRABAJO = frozenset({"admin", "analyst", "auditor"})
+ROLES_CON_CLAVE = ROLES_DE_TRABAJO        # usan contrasena; "client" usa PIN
+TIPOS_PROTOCOLO = frozenset({"PIQ", "POQ", "PPQ", "EVPROT"})
+
+ACCIONES_PROYECTO = frozenset({
+    "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
+    "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
+    "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "borrar_proyecto",
+})
+ACCIONES_GLOBALES = frozenset({
+    "listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria", "configurar_sistema",
+    "usar_ia", "usar_analitica", "usar_captura_movil", "usar_mapeo",
+})
+
+_ACCIONES_POR_ROL = {
+    "admin": frozenset({
+        "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
+        "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
+        "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto",
+        "listar_proyectos", "crear_proyecto", "ver_auditoria", "configurar_sistema", "usar_ia",
+        "usar_analitica", "usar_captura_movil", "usar_mapeo",
+    }),
+    "analyst": frozenset({
+        "ver_proyecto", "listar_documentos", "leer_documentos", "leer_ejecucion", "registrar_ejecucion",
+        "leer_reporte_ejecuciones", "listar_proyectos", "usar_captura_movil",
+    }),
+    "auditor": frozenset({"ver_proyecto", "leer_reporte_ejecuciones", "listar_proyectos"}),
+}
+# El superadministrador no trabaja dentro de los proyectos: solo administracion.
+_ACCIONES_SUPERADMIN = frozenset({
+    "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto",
+    "borrar_proyecto", "listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria",
+    "configurar_sistema",
+})
+# Exclusivas del superadministrador (se deciden sin consultar el proyecto). administrar_accesos YA NO lo es:
+# el administrador la tiene, acotada por rol_destino.
+_ACCIONES_SOLO_SUPERADMIN = frozenset({"borrar_proyecto", "gestionar_usuarios"})
+# Roles a los que un administrador (no superadministrador) puede dar o quitar acceso.
+_ROLES_ASIGNABLES_POR_ADMIN = frozenset({"analyst", "auditor"})
+
+PERMITIDO = "ok"
+SIN_SESION = "sin_sesion"
+SIN_ACCESO = "sin_acceso"
+SIN_PERMISO = "sin_permiso"
+SUPERADMIN_SIN_TAREAS = "superadmin_sin_tareas"
+
+
+def _identidad(user):
+    """{"username","role","sa","dev"} de la identidad, o None si no hay identidad utilizable
+    (vacia, no dict, o sesion reemplazada). `dev` solo con __dev is True; `sa` solo con sa is True."""
+    if not user or not isinstance(user, dict) or user.get("__superseded"):
+        return None
+    username = user.get("u")
+    role = user.get("r")
+    return {
+        "username": username if isinstance(username, str) else "",
+        "role": role if isinstance(role, str) else "",
+        "sa": user.get("sa") is True,
+        "dev": user.get("__dev") is True,
+    }
+
+
+def _es_miembro(db, username: str, project_id: str) -> bool:
+    row = db.execute(
+        "SELECT 1 FROM project_access pa JOIN users u ON u.id = pa.user_id "
+        "WHERE u.username = ? AND pa.project_id = ? AND u.is_active = 1",
+        (username, project_id)).fetchone()
+    return bool(row)
+
+
+def _proyecto_existe(db, project_id: str) -> bool:
+    if not isinstance(project_id, str) or not _is_valid_proj_id(project_id):
+        return False
+    return bool(db.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone())
+
+
+def decidir(db, user, accion: str, project_id=None, *, doc_type=None, rol_destino=None) -> str:
+    """Decision unica de permisos. Devuelve PERMITIDO, SIN_SESION, SIN_ACCESO, SIN_PERMISO o
+    SUPERADMIN_SIN_TAREAS. Nunca lanza: ante un error de base falla cerrada.
+    rol_destino (solo administrar_accesos): rol del usuario al que se da o quita acceso; el
+    administrador solo puede con analyst o auditor. Sin rol_destino la decision para un administrador
+    miembro es ok: el manejador debe volver a llamar con el rol real del destinatario antes de escribir."""
+    es_proyecto = accion in ACCIONES_PROYECTO
+    if not es_proyecto and accion not in ACCIONES_GLOBALES:
+        print(f"[PERMISOS] accion desconocida: {accion!r}")
+        return SIN_PERMISO
+    ident = _identidad(user)
+    if ident is None:
+        return SIN_SESION
+    try:
+        if ident["sa"]:
+            if accion not in _ACCIONES_SUPERADMIN:
+                return SUPERADMIN_SIN_TAREAS
+            if es_proyecto and not _proyecto_existe(db, project_id):
+                return SIN_ACCESO
+            return PERMITIDO
+        if accion in _ACCIONES_SOLO_SUPERADMIN:
+            return SIN_PERMISO
+        efectivo = "admin" if ident["dev"] else ident["role"]
+        acciones = _ACCIONES_POR_ROL.get(efectivo)
+        if not es_proyecto:
+            return PERMITIDO if acciones is not None and accion in acciones else SIN_PERMISO
+        if acciones is None or not _proyecto_existe(db, project_id):
+            return SIN_ACCESO
+        if not ident["dev"] and not _es_miembro(db, ident["username"], project_id):
+            return SIN_ACCESO
+        if accion not in acciones:
+            return SIN_PERMISO
+        if efectivo == "analyst" and accion == "leer_documentos":
+            if not isinstance(doc_type, str) or doc_type.upper() not in TIPOS_PROTOCOLO:
+                return SIN_PERMISO
+        if (efectivo == "admin" and accion == "administrar_accesos" and rol_destino is not None
+                and rol_destino not in _ROLES_ASIGNABLES_POR_ADMIN):
+            return SIN_PERMISO
+        return PERMITIDO
+    except Exception as e:
+        print(f"[PERMISOS] error al decidir {accion!r}: {type(e).__name__}")
+        _db_rollback_quiet(db)
+        return SIN_ACCESO if es_proyecto else SIN_PERMISO
+
+
+def autorizado(db, user, accion: str, project_id=None, *, doc_type=None, rol_destino=None) -> bool:
+    return decidir(db, user, accion, project_id, doc_type=doc_type, rol_destino=rol_destino) == PERMITIDO
+
+
+def _proyectos_visibles(db, user):
+    """None = todos (superadministrador y modo desarrollo); lista de ids donde es miembro activo para
+    administrador, analista y auditor; [] para el resto o ante cualquier error."""
+    ident = _identidad(user)
+    if ident is None:
+        return []
+    if ident["sa"] or ident["dev"]:
+        return None
+    if ident["role"] not in ROLES_DE_TRABAJO:
+        return []
+    try:
+        rows = db.execute(
+            "SELECT pa.project_id FROM project_access pa JOIN users u ON u.id = pa.user_id "
+            "WHERE u.username = ? AND u.is_active = 1", (ident["username"],)).fetchall()
+        return [r["project_id"] for r in rows]
+    except Exception as e:
+        print(f"[PERMISOS] error al listar proyectos visibles: {type(e).__name__}")
+        _db_rollback_quiet(db)
+        return []
+
+
+def _tipos_documento_visibles(user):
+    """Tipos de documento que el rol puede leer: TIPOS_PROTOCOLO para el analista; None (sin filtro)
+    para quien lee sin restriccion de tipo."""
+    ident = _identidad(user)
+    if ident is not None and not ident["sa"] and not ident["dev"] and ident["role"] == "analyst":
+        return TIPOS_PROTOCOLO
+    return None
+
+
+_RECHAZOS = {
+    SIN_SESION: (401, {"ok": False, "error": "No autenticado"}),
+    SIN_ACCESO: (404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"}),
+    SIN_PERMISO: (403, {"ok": False, "reason": "sin_permiso", "error": "Tu rol no permite esta acción."}),
+    SUPERADMIN_SIN_TAREAS: (403, {
+        "ok": False, "reason": "superadmin_sin_tareas",
+        "error": "La cuenta de superadministración no trabaja dentro de los proyectos. "
+                 "Para trabajar, entrá con tu cuenta de trabajo."}),
+}
+
+
+def _respuesta_denegada(decision: str):
+    """(estado, cuerpo) de un rechazo. Una decision desconocida se trata como sin_permiso (falla cerrada)."""
+    estado, cuerpo = _RECHAZOS.get(decision, _RECHAZOS[SIN_PERMISO])
+    return estado, dict(cuerpo)
 
 
 def _normalize_doc_status(v) -> str:
@@ -1346,7 +1524,7 @@ def _validate_token_against_db(payload: dict) -> dict:
         return {}
     db = _get_db()
     row = db.execute(
-        "SELECT role, is_active, is_superadmin FROM users WHERE username = ?", (payload["u"],)
+        "SELECT role, is_active, is_superadmin, display_name FROM users WHERE username = ?", (payload["u"],)
     ).fetchone()
     if not row or not row["is_active"] or row["role"] != payload["r"]:
         return {}
@@ -1369,7 +1547,18 @@ def _validate_token_against_db(payload: dict) -> dict:
             dead = [k for k, v in list(_SESSION_ACTIVITY.items()) if v < cutoff]
             for k in dead:
                 _SESSION_ACTIVITY.pop(k, None)
-    return {**payload, "sa": bool(row["is_superadmin"])}
+    # Solo claves firmadas o propias del token: la firma HMAC no cubre claves extra del JSON, asi que
+    # (por ejemplo) un "__dev": true agregado a mano NO debe llegar a la identidad. El nombre visible
+    # `d` tampoco esta firmado: se lee siempre de la base, nunca del token.
+    return {
+        "u": payload["u"],
+        "d": row["display_name"] or payload["u"],
+        "r": row["role"],
+        "e": payload.get("e"),
+        "n": payload.get("n"),
+        "s": payload.get("s"),
+        "sa": bool(row["is_superadmin"]),
+    }
 
 
 def _get_token(handler) -> str:
@@ -1567,7 +1756,7 @@ def _check_auth(handler) -> dict:
     En producción (ENV=production) ambas variables se ignoran — nunca pueden bypassear auth.
     Cualquier otro origen sigue la autenticación normal; sin AUTH_SECRET_KEY, acceso denegado."""
     if _dev_identity_allowed(handler):
-        return {"u": "dev", "d": "Desarrollador", "r": "admin"}
+        return {"u": "dev", "d": "Desarrollador", "r": "admin", "__dev": True}
     if not _AUTH_SECRET:
         return {}  # denegar — no auto-abrir si falta la clave por accidente
     return _validate_token_against_db(_decode_token(_get_token(handler)))
@@ -3240,9 +3429,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not row:
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
         now = time.time()
-        is_first_login = bool(row["must_change_password"]) if role in ("admin", "auditor") else not bool(row["pin_set"])
+        is_first_login = bool(row["must_change_password"]) if role in ROLES_CON_CLAVE else not bool(row["pin_set"])
 
-        if role in ("admin", "auditor"):
+        if role in ROLES_CON_CLAVE:
             new_pass = str(data.get("new_password", "")).strip()
             if not new_pass or len(new_pass) < 8 or len(new_pass) > 256:
                 return self._send_json(400, {"ok": False, "error": "La contraseña debe tener entre 8 y 256 caracteres"})
@@ -4885,6 +5074,16 @@ class SyncHandler(BaseHTTPRequestHandler):
         except Exception:
             self._send_json(503, {"ok": False, "error": "Motor de analytics no disponible. Intentá en unos segundos."})
 
+    def _exigir(self, db, user, accion: str, project_id=None, *, doc_type=None, rol_destino=None) -> bool:
+        """Unico punto de respuesta de permisos: True si decidir() permite; si no, envia el rechazo
+        canonico (401/403/404) y devuelve False. Llamar ANTES de leer el cuerpo o tocar la base."""
+        decision = decidir(db, user, accion, project_id, doc_type=doc_type, rol_destino=rol_destino)
+        if decision == PERMITIDO:
+            return True
+        estado, cuerpo = _respuesta_denegada(decision)
+        self._send_json(estado, cuerpo)
+        return False
+
     def _assert_project_access(self, db, user, proj_id) -> bool:
         """Retorna True si admin/auditor o si el cliente tiene acceso. Envía 403 si no.
         VULN-12: valida formato de ID antes de consultar la DB (previene timing oracle)."""
@@ -5372,7 +5571,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         # ADV-08: whitelist de roles válidos para evitar consultas con valores arbitrarios
         _raw_role = parse_qs(urlparse(self.path).query).get("role", [None])[0]
-        role_filter = _raw_role if _raw_role in ("admin", "auditor", "client") else None
+        role_filter = _raw_role if _raw_role in ROLES_VALIDOS else None
         base_q = """
             SELECT u.id, u.username, u.display_name, u.email, u.role, u.is_active,
                    u.pin_set, u.created_by, u.created_at, u.last_login,
@@ -5604,8 +5803,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {"ok": False, "error": f"display_name demasiado largo (máx {_MAX_DISPLAYNAME_LEN})"})
         if email and len(email) > _MAX_EMAIL_LEN:
             return self._send_json(400, {"ok": False, "error": f"email demasiado largo (máx {_MAX_EMAIL_LEN})"})
-        if role not in ("admin", "auditor", "client"):
-            return self._send_json(400, {"ok": False, "error": "role debe ser admin, auditor o client"})
+        if role not in ROLES_VALIDOS:
+            return self._send_json(400, {"ok": False, "error": "El rol debe ser admin, analyst, auditor o client"})
         if email and "@" not in email:
             return self._send_json(400, {"ok": False, "error": "email inválido"})
 
@@ -5619,7 +5818,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pin_hash = _pbkdf2_hash(pin)
         else:
             if not password:
-                return self._send_json(400, {"ok": False, "error": "password requerido para admin/auditor"})
+                return self._send_json(400, {"ok": False, "error": "password requerido para admin/analyst/auditor"})
             if len(password) < 8:
                 return self._send_json(400, {"ok": False, "error": "password debe tener al menos 8 caracteres"})
             if len(password) > 256:
@@ -5703,9 +5902,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                 audit_details.append(f"email: '{row['email'] or ''}' → '{em or ''}'")
             if "role" in data:
                 r = str(data["role"]).strip()
-                if r not in ("admin", "auditor", "client"):
+                if r not in ROLES_VALIDOS:
                     db.execute("ROLLBACK")
-                    return self._send_json(400, {"ok": False, "error": "role inválido"})
+                    return self._send_json(400, {"ok": False, "error": "El rol debe ser admin, analyst, auditor o client"})
                 # ADV-18: proteger al último admin de ser degradado a otro rol
                 if row["role"] == "admin" and r != "admin":
                     admin_count = db.execute(
