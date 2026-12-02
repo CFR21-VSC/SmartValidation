@@ -101,7 +101,6 @@ async function login(base, usuario) {
     }, id);
     // Fuerza abiertos los desplegables de suites para poder medir cada boton por su propio estilo.
     const abrirMenus = async (p) => { await p.addStyleTag({ content: '.tb-dropdown{display:block !important;visibility:visible !important}' }); await esperar(300); };
-    const menuUsuarios = (p) => p.evaluate(() => { const e = document.getElementById('menuUserMgmt'); return !!e && e.style.display !== 'none'; });
     const menuFirmas = (p) => p.evaluate(() => { const e = document.getElementById('menuReviewDashboard'); return !!e && e.style.display !== 'none'; });
     const chip = async (p) => (await p.locator('.user-chip-role').innerText()).trim();
 
@@ -115,7 +114,6 @@ async function login(base, usuario) {
     ok(!(await visible(ana, 'dropSuiteDoc')), '(analista) oculto: menu Documental');
     ok(await visible(ana, 'btnCapturarPantalla'), '(analista) visible: btnCapturarPantalla');
     ok(await visible(ana, 'btnSubirImagen'), '(analista) visible: btnSubirImagen');
-    ok(!(await menuUsuarios(ana)), '(analista) sin menu de usuarios');
     ok(!(await menuFirmas(ana)), '(analista) sin menu de rondas de revision');
     // El modal Editar proyecto no se abre y avisa.
     await ana.evaluate(() => window.openEditProject());
@@ -130,7 +128,6 @@ async function login(base, usuario) {
     ok(await chip(adm) === 'Administrador', '(admin) el chip dice Administrador');
     ok(await adm.evaluate(() => document.body.dataset.rol) === 'admin', '(admin) body[data-rol]=admin');
     for (const id of OCULTAS.concat(DOCUMENTALES, ['btnCapturarPantalla', 'dropSuiteDoc'])) ok(await visible(adm, id), '(admin) visible: ' + id);
-    ok(!(await menuUsuarios(adm)), '(admin) el menu de usuarios no aparece');
     ok(await menuFirmas(adm), '(admin) ve las rondas de revision');
     ok(adm.errores.length === 0, '(admin) sin errores de pagina' + (adm.errores.length ? ' ' + adm.errores : ''));
 
@@ -138,14 +135,12 @@ async function login(base, usuario) {
     const sup = await abrir('sup');
     ok(await chip(sup) === 'Superadministrador', '(superadmin) el chip dice Superadministrador');
     ok(await sup.evaluate(() => document.body.dataset.rol) === 'superadmin', '(superadmin) body[data-rol]=superadmin');
-    ok(await menuUsuarios(sup), '(superadmin) ve el menu de usuarios');
     ok(!(await menuFirmas(sup)), '(superadmin) no ve las rondas de revision del sistema viejo');
 
     // ===== auditor =====
     const aud = await abrir('aud');
     ok(await chip(aud) === 'Auditor', '(auditor) el chip dice Auditor');
     ok(await aud.evaluate(() => document.body.dataset.rol) === 'auditor', '(auditor) body[data-rol]=auditor');
-    ok(!(await menuUsuarios(aud)), '(auditor) sin menu de usuarios');
   } finally {
     if (browser) await browser.close().catch(() => {});
     srv.kill();

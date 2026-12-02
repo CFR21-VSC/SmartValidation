@@ -459,7 +459,6 @@
             </button>
             <button id="btnUserOptions" onclick="toggleUserMenu(event)" title="Menu de usuario" style="display:none; background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#FFF; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:11px;">▾</button>
             <div id="userOptionsMenu" style="display:none; position:fixed; top:42px; right:14px; background:#1F3C56; border:1px solid #405A75; border-radius:5px; padding:6px; min-width:200px; box-shadow:0 4px 16px rgba(0,0,0,0.4); z-index:99000;">
-                <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openUserMgmt();" class="user-menu-item" id="menuUserMgmt">👥 Gestionar usuarios</button>
                 <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openFirmasSuite();" class="user-menu-item" id="menuReviewDashboard">✍ Suite de Firmas</button>
                 <button onclick="document.getElementById('userOptionsMenu').style.display='none'; handleLogout();" class="user-menu-item user-menu-item-danger">→ Cerrar sesión</button>
             </div>
@@ -889,11 +888,6 @@
             <div class="tb-dropdown tb-dropdown-wide" id="dropSuiteAdmin">
                 <div class="sp-col">
                     <span class="sp-col-title">Gestión</span>
-                    <button class="sp-item sp-item-primary" onclick="openUserMgmt()" title="Gestionar usuarios del sistema">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-                        Gestionar usuarios
-                    </button>
-                    <hr class="sp-sep">
                     <button class="sp-item" onclick="openSuiteAuditTrail()" title="Ver audit trail completo del proyecto">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
                         Audit trail del proyecto
@@ -1652,153 +1646,6 @@
                 <button type="submit" class="auth-btn auth-btn-primary">Restablecer contraseña</button>
                 <a href="#" class="auth-link" onclick="event.preventDefault(); closeRecoveryModal(); openLoginModal();">Cancelar</a>
             </form>
-        </div>
-    </div>
-
-    <!-- ═══ MODAL — GESTIÓN DE USUARIOS (unificado) ═══ -->
-    <style>
-        .um-btn { border-radius:3px; padding:3px 10px; cursor:pointer; font-size:12px; border:1px solid transparent; margin-left:3px; }
-        .um-btn-blue { background:#1E4A6E; border-color:#2D6A9F; color:#B0D0F0; }
-        .um-btn-blue:hover { background:#2A5A8E; }
-        .um-btn-green { background:#1A5E1A; border-color:#2A8A2A; color:#A0F0A0; }
-        .um-btn-green:hover { background:#226622; }
-        .um-btn-warn { background:#5E4A1A; border-color:#8A7020; color:#F0D080; }
-        .um-btn-warn:hover { background:#6E5A22; }
-        .um-btn-red { background:#5C1A1A; border-color:#8B2020; color:#F0A0A0; }
-        .um-btn-red:hover { background:#6C2222; }
-        .um-filter-btn { border-radius:4px; padding:5px 14px; cursor:pointer; font-size:11px; font-weight:700; letter-spacing:0.5px; text-transform:uppercase; transition:background 0.15s, border-color 0.15s; }
-        .um-input { width:100%; box-sizing:border-box; background:#0E2A40; border:1px solid #2D5278; color:#E0EAF5; padding:7px 10px; border-radius:4px; font-size:13px; }
-        .um-input:focus { outline:none; border-color:#3A8ACE; }
-        .um-label { display:block; font-size:11px; color:#8FA8C4; margin-bottom:4px; text-transform:uppercase; letter-spacing:0.5px; }
-        .um-panel { border-radius:6px; padding:14px; margin-bottom:10px; }
-    </style>
-
-    <div id="umModal" class="modal modal-theme-auth" style="display:none;">
-        <div class="modal-content" style="max-width:900px;width:96vw;max-height:90vh;overflow:hidden;display:flex;flex-direction:column;padding:0;">
-
-            <!-- Header -->
-            <div class="modal-themed-header">
-                <div style="flex:1">
-                    <h3 style="margin:0">👥 Gestión de usuarios</h3>
-                    <div class="modal-themed-subtitle">Administradores · Auditores · Clientes del portal</div>
-                </div>
-                <button onclick="umShowCreate()" style="background:#C8921A;color:#0B2341;font-weight:700;padding:7px 14px;font-size:12px;border:none;border-radius:4px;cursor:pointer;margin-right:8px">+ Nuevo usuario</button>
-                <button class="modal-themed-close" onclick="closeUserMgmt()">Cerrar</button>
-            </div>
-
-            <!-- Body scrolleable -->
-            <div style="flex:1;overflow-y:auto;padding:16px 22px;display:flex;flex-direction:column;gap:10px;">
-
-                <!-- Panel crear usuario -->
-                <div id="umCreatePanel" style="display:none;" class="um-panel" style="background:rgba(20,50,80,0.5);border:1px solid #2D5278;">
-                    <div style="font-size:11px;color:#8FA8C4;margin-bottom:12px;text-transform:uppercase;letter-spacing:0.5px;font-weight:700">Nuevo usuario</div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px;">
-                        <div>
-                            <label class="um-label">Usuario *</label>
-                            <input id="umCreateUsername" type="text" class="um-input" placeholder="ej: juan.perez" autocomplete="off">
-                        </div>
-                        <div>
-                            <label class="um-label">Nombre visible</label>
-                            <input id="umCreateDisplay" type="text" class="um-input" placeholder="ej: Juan Pérez" autocomplete="off">
-                        </div>
-                        <div>
-                            <label class="um-label">Rol</label>
-                            <select id="umCreateRole" class="um-input" onchange="umUpdateCreateFields()">
-                                <option value="client">Cliente (portal)</option>
-                                <option value="auditor">Auditor</option>
-                                <option value="admin">Administrador</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
-                        <div id="umFieldPin">
-                            <label class="um-label">PIN inicial (4-6 dígitos) — opcional</label>
-                            <input id="umCreatePin" type="text" inputmode="numeric" maxlength="6" class="um-input" placeholder="ej: 1234" autocomplete="off">
-                        </div>
-                        <div id="umFieldPassword" style="display:none">
-                            <label class="um-label">Contraseña *</label>
-                            <input id="umCreatePassword" type="password" class="um-input" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
-                        </div>
-                    </div>
-                    <div style="display:flex;gap:8px">
-                        <button onclick="umSubmitCreate()" class="um-btn um-btn-green" style="padding:6px 18px;font-size:13px">Crear usuario</button>
-                        <button onclick="umHidePanel('umCreatePanel')" class="um-btn um-btn-blue" style="padding:6px 14px;font-size:13px">Cancelar</button>
-                    </div>
-                </div>
-
-                <!-- Panel cambiar contraseña -->
-                <div id="umPasswordPanel" style="display:none;background:rgba(20,40,70,0.5);border:1px solid #2D4A8E;" class="um-panel">
-                    <div style="font-size:11px;color:#8FA8C4;margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px;font-weight:700">
-                        🔑 Nueva contraseña para <strong id="umPwdUsername" style="color:#B0D0F0"></strong>
-                    </div>
-                    <div style="display:flex;gap:10px;align-items:flex-end;">
-                        <div style="flex:1">
-                            <label class="um-label">Contraseña (mín. 6 caracteres)</label>
-                            <input id="umNewPassword" type="password" class="um-input" autocomplete="new-password">
-                        </div>
-                        <button onclick="umSubmitPassword()" class="um-btn um-btn-blue" style="padding:6px 16px;font-size:13px">Guardar</button>
-                        <button onclick="umHidePanel('umPasswordPanel')" class="um-btn um-btn-blue" style="padding:6px 14px;font-size:13px">Cancelar</button>
-                    </div>
-                </div>
-
-                <!-- Panel PIN cliente -->
-                <div id="umPinPanel" style="display:none;background:rgba(60,40,10,0.4);border:1px solid #6A4A10;" class="um-panel">
-                    <div style="font-size:11px;color:#C8A050;margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px;font-weight:700">
-                        🔑 PIN temporal para <strong id="umPinUsername" style="color:#E0C070"></strong>
-                    </div>
-                    <div style="display:flex;gap:10px;align-items:flex-end;">
-                        <div style="flex:1">
-                            <label class="um-label">PIN (4-6 dígitos) — el cliente deberá cambiarlo al entrar</label>
-                            <input id="umNewPin" type="text" inputmode="numeric" maxlength="6" class="um-input" style="border-color:#6A4A10" placeholder="ej: 1234" autocomplete="off">
-                        </div>
-                        <button onclick="umSubmitPin()" class="um-btn um-btn-warn" style="padding:6px 16px;font-size:13px">Guardar PIN</button>
-                        <button onclick="umHidePanel('umPinPanel')" class="um-btn um-btn-blue" style="padding:6px 14px;font-size:13px">Cancelar</button>
-                    </div>
-                </div>
-
-                <!-- Panel proyectos cliente -->
-                <div id="umProjectsPanel" style="display:none;background:rgba(15,40,65,0.5);border:1px solid #2D5278;" class="um-panel">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                        <div style="font-size:11px;color:#8FA8C4;text-transform:uppercase;letter-spacing:0.5px;font-weight:700">
-                            📁 Proyectos de <strong id="umProjUsername" style="color:#C8921A"></strong>
-                        </div>
-                        <button onclick="umHidePanel('umProjectsPanel')" class="um-btn um-btn-blue" style="padding:2px 10px;font-size:11px">✕ Cerrar</button>
-                    </div>
-                    <div id="umProjList"></div>
-                </div>
-
-                <!-- Filtros por rol -->
-                <div style="display:flex;gap:6px;margin-bottom:4px;flex-wrap:wrap">
-                    <button class="um-filter-btn" data-role="all" onclick="umSetFilter('all')"
-                        style="background:#2A5A8F;border:1px solid #3A7ABF;color:#B0D0F0">Todos</button>
-                    <button class="um-filter-btn" data-role="admin" onclick="umSetFilter('admin')"
-                        style="background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);color:#B0C8E0">Admin</button>
-                    <button class="um-filter-btn" data-role="auditor" onclick="umSetFilter('auditor')"
-                        style="background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);color:#B0C8E0">Auditor</button>
-                    <button class="um-filter-btn" data-role="client" onclick="umSetFilter('client')"
-                        style="background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);color:#B0C8E0">Clientes</button>
-                    <span style="margin-left:auto;font-size:11px;color:#4A6A8A;align-self:center">Clientes y firmantes acceden a la <a href="/firmas/" target="_blank" style="color:#5a9aee;">Suite de Firmas</a> · Admin/Auditor con contraseña</span>
-                </div>
-
-                <!-- Tabla -->
-                <div style="overflow-x:auto;">
-                    <table style="width:100%;border-collapse:collapse;font-size:13px;">
-                        <thead>
-                            <tr style="color:#8FA8C4;border-bottom:1px solid #2D5278;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">
-                                <th style="text-align:left;padding:6px 10px">Usuario</th>
-                                <th style="text-align:left;padding:6px 10px">Nombre</th>
-                                <th style="text-align:left;padding:6px 10px">Rol</th>
-                                <th style="text-align:center;padding:6px 10px">Auth</th>
-                                <th style="text-align:right;padding:6px 10px">Acciones</th>
-                            </tr>
-                        </thead>
-                        <tbody id="umTableBody">
-                            <tr><td colspan="5" style="color:#8FA8C4;padding:20px;text-align:center">Cargando...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-
-            </div>
         </div>
     </div>
 
@@ -4191,7 +4038,6 @@
     <script src="js/logica-modular.js"></script>
     <script src="js/projects-ui.js"></script>
     <script src="js/auth-ui.js"></script>
-    <script src="js/user-management.js"></script>
     <script src="js/pdf-exportacion.js"></script>
     <script src="js/audit-trail.js"></script>
 

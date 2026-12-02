@@ -101,7 +101,6 @@ async function login(base, usuario) {
     ok((await p.locator('h1').innerText()) === 'Registro de auditoría del servidor', '(listar) h1 "Registro de auditoría del servidor"');
     ok((await p.locator('.sv-nota').innerText()).includes('registro central') && (await p.locator('.sv-nota').innerText()).includes('todos los usuarios'), '(listar) aclara que es el registro central de todos los usuarios');
     ok(await p.locator('iframe').isVisible().catch(() => false) === false, '(listar) sin pagina clasica: pantalla propia del marco');
-    ok(await p.locator('#umModal').count() === 0, '(listar) sin modal clasico');
     ok((await p.locator('thead th').allInnerTexts()).map(s => s.trim().toLowerCase()).join('|') === 'fecha y hora|usuario|acción|proyecto|detalle', '(listar) columnas Fecha y hora, Usuario, Acción, Proyecto, Detalle');
     ok(await p.locator('tbody tr').count() === 50, '(listar) 50 filas por pagina');
     const primera = await p.locator('tbody tr').first().innerText();
