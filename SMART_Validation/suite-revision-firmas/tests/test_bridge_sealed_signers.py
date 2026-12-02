@@ -51,7 +51,7 @@ def _fp(drp, doc_type="HLRA"):
 
 def _open_round(drp, cliente, doc_type="HLRA"):
     cli, uid = cliente
-    drp.post(f"/users/{uid}/grants", json={"project_id": "proj-1", "doc_type": doc_type})
+    drp._admin.post(f"/users/{uid}/grants", json={"project_id": "proj-1", "doc_type": doc_type})  # proyecto del puente: privado, asigna el superadmin
     grant_self(drp, "proj-1", doc_type)
     assert drp.post(f"/projects/proj-1/documents/{doc_type}/close-review", json={"pin": "9999"}).status_code == 200
     r = drp.post(

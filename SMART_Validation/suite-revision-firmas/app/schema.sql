@@ -361,3 +361,10 @@ CREATE TABLE IF NOT EXISTS rf_usage_counters (
     n             INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (period, counter_key)
 );
+
+-- Marcas de migraciones de arranque que corren UNA sola vez (ver db.py, init_db). La fila
+-- existe = esa migración ya se hizo y no se repite ni reotorga nada que después se quite.
+CREATE TABLE IF NOT EXISTS rf_schema_flags (
+    flag          TEXT PRIMARY KEY,
+    set_at        REAL NOT NULL
+);

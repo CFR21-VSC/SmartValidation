@@ -148,17 +148,79 @@ def check_can_sign(user: dict, project_id: str, doc_type: str) -> None:
         )
 
 
-def assert_owner_if_private(db, user: dict, project_id: str) -> None:
-    """Para endpoints exclusivos de DRP a nivel PROYECTO, sin mecanismo de grant propio
-    (renombrar, cerrar/archivar/borrar, marca del partner, audit-log, libro compilado, listado
-    de accesos otorgados, orden de documentos): un proyecto privado es invisible incluso para
-    otro DRP que no sea su dueño. 404, mismo motivo que en check_document_access -- no
-    confirmar existencia. No hay atajo de "grant" acá porque estos endpoints nunca lo tuvieron
-    -- ya eran DRP-only antes de que existiera la privacidad."""
+def can_see_ownerless_private(db, user: dict, project_id: str) -> bool:
+    """Para LISTAR un proyecto privado SIN dueño (los que nacen por el puente): lo ve un DRP con
+    al menos una asignación (grant) en él y el superadministrador (releído fresco de la base,
+    nunca del token) para poder asignarlo. Ver un proyecto NO es poder gestionarlo: eso lo
+    decide project_manage_state."""
+    if user.get("r") != "drp":
+        return False
+    uid = user.get("uid")
+    return is_superadmin_fresh(db, user) or (bool(uid) and has_any_grant_in_project(db, uid, project_id))
+
+
+def is_ownerless_private(db, project_id: str) -> bool:
+    row = db.execute("SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    return bool(row) and bool(row["is_private"]) and row["owner_user_id"] is None
+
+
+def project_manage_state(db, user: dict, project_id: str) -> str:
+    """¿Puede esta persona GESTIONAR el proyecto (cerrar, reabrir, archivar, borrar, renombrar,
+    marca, reordenar, cargar/borrar/reabrir/enviar documentos, ver quién tiene acceso, auditoría
+    y libro del proyecto)? Devuelve "ok", "hidden" (404: ni se entera de que existe) o
+    "denied" (403: ve el proyecto, pero no le corresponde gestionarlo).
+      - sin fila o público: "ok" (como siempre, cualquier DRP).
+      - privado CON dueño: solo el dueño; los demás "hidden".
+      - privado SIN dueño: solo el superadministrador (fresco); un DRP con alguna asignación es
+        "denied" (la asignación le da trabajo sobre SUS documentos, no gestión); sin asignación
+        "hidden"."""
     row = db.execute(
         "SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)
     ).fetchone()
-    if row and row["is_private"] and row["owner_user_id"] != user.get("uid"):
+    if not row or not row["is_private"]:
+        return "ok"
+    uid = user.get("uid")
+    if row["owner_user_id"] is not None:
+        return "ok" if row["owner_user_id"] == uid else "hidden"
+    if user.get("r") == "drp" and is_superadmin_fresh(db, user):
+        return "ok"
+    if uid and has_any_grant_in_project(db, uid, project_id):
+        return "denied"
+    return "hidden"
+
+
+def assert_owner_if_private(db, user: dict, project_id: str) -> None:
+    """Para endpoints exclusivos de DRP a nivel PROYECTO, sin mecanismo de grant propio
+    (renombrar, cerrar/archivar/borrar, marca del partner, audit-log, libro compilado, listado
+    de accesos otorgados, orden de documentos, cargar/borrar/enviar documentos): un proyecto
+    privado es invisible incluso para otro DRP que no sea su dueño (404, no confirmar
+    existencia). En un privado SIN dueño (nacido por el puente) gestiona solo el
+    superadministrador; quien tiene una asignación lo ve pero recibe 403. Ver
+    project_manage_state."""
+    estado = project_manage_state(db, user, project_id)
+    if estado == "hidden":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
+    if estado == "denied":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Solo el superadministrador o el dueño del proyecto pueden hacer esto.",
+        )
+
+
+def assert_can_assign_in_project(db, user: dict, project_id: str) -> None:
+    """Quién puede dar o quitar asignaciones (grants) en un proyecto. Público: cualquier DRP,
+    como siempre. Privado: solo su dueño o el superadministrador (fresco de la base) -- un DRP
+    con asignación NO puede asignar a otros ni autoasignarse más documentos. 404 con el MISMO
+    cuerpo "Proyecto no encontrado" para uno privado ajeno y para uno que no existe (sin fila
+    en rf_projects ni documentos): nunca se revela que un proyecto privado existe."""
+    row = db.execute(
+        "SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)
+    ).fetchone()
+    if row is None:
+        if not db.execute("SELECT 1 FROM rf_documents WHERE project_id=? LIMIT 1", (project_id,)).fetchone():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
+        return  # documentos viejos sin fila de proyecto (la migración de arranque los vuelve privados)
+    if row["is_private"] and row["owner_user_id"] != user.get("uid") and not is_superadmin_fresh(db, user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
 
 

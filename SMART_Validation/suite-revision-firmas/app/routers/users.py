@@ -14,7 +14,7 @@ from pydantic import BaseModel, EmailStr
 from .. import config, email_resend, security
 from ..audit import log_system_event
 from ..db import get_db
-from ..deps import is_superadmin_fresh, require_drp
+from ..deps import assert_can_assign_in_project, is_superadmin_fresh, require_drp
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -326,12 +326,25 @@ def reset_credentials(user_id: str, user: dict = Depends(require_drp)):
     }
 
 
+def _assert_target_not_superadmin(target) -> None:
+    if target["is_superadmin"]:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "El superadministrador no recibe asignaciones de firma.",
+        )
+
+
 @router.post("/{user_id}/grants")
 def grant_document_access(user_id: str, body: GrantBody, user: dict = Depends(require_drp)):
+    """Asigna un documento. Proyecto privado: solo su dueño o el superadministrador (404
+    "Proyecto no encontrado" para cualquier otro, idéntico al de un proyecto inexistente). El
+    superadministrador no recibe asignaciones (separación de funciones)."""
     db = get_db()
-    target = db.execute("SELECT display_name, email FROM rf_users WHERE id=?", (user_id,)).fetchone()
+    target = db.execute("SELECT display_name, email, is_superadmin FROM rf_users WHERE id=?", (user_id,)).fetchone()
     if not target:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+    _assert_target_not_hidden_superadmin(db, user, target)
+    _assert_target_not_superadmin(target)
+    assert_can_assign_in_project(db, user, body.project_id)
 
     now = time.time()
     cur = db.execute(
@@ -367,15 +380,20 @@ def grant_all_project_documents(user_id: str, body: BulkGrantBody, user: dict = 
     proyecto con 15-20 documentos mandaría esa misma cantidad de mails de una, que es spam
     para lo que en la práctica es una sola acción del DRP."""
     db = get_db()
-    target = db.execute("SELECT display_name, email FROM rf_users WHERE id=?", (user_id,)).fetchone()
+    target = db.execute("SELECT display_name, email, is_superadmin FROM rf_users WHERE id=?", (user_id,)).fetchone()
     if not target:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+    _assert_target_not_hidden_superadmin(db, user, target)
+    _assert_target_not_superadmin(target)
+    # La privacidad se chequea ANTES que "tiene documentos": un privado ajeno (con o sin
+    # documentos) y un proyecto inexistente responden lo mismo.
+    assert_can_assign_in_project(db, user, body.project_id)
 
     doc_rows = db.execute(
         "SELECT doc_type FROM rf_documents WHERE project_id=?", (body.project_id,)
     ).fetchall()
     if not doc_rows:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "El proyecto no existe o no tiene documentos")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
 
     now = time.time()
     granted = 0
@@ -407,7 +425,18 @@ def list_grants(user_id: str, user: dict = Depends(require_drp)):
         "FROM rf_document_access_grants WHERE user_id=? ORDER BY granted_at DESC",
         (user_id,),
     ).fetchall()
-    return {"ok": True, "grants": [dict(r) for r in rows]}
+    # Se omiten las asignaciones de proyectos privados donde quien consulta no es dueño ni
+    # superadmin: listarlas revelaría que esos proyectos existen.
+    privados = {
+        r["id"]: r["owner_user_id"]
+        for r in db.execute("SELECT id, owner_user_id FROM rf_projects WHERE is_private=1").fetchall()
+    }
+    ve_todo = is_superadmin_fresh(db, user)
+    visibles = [
+        r for r in rows
+        if ve_todo or r["project_id"] not in privados or privados[r["project_id"]] == user.get("uid")
+    ]
+    return {"ok": True, "grants": [dict(r) for r in visibles]}
 
 
 @router.delete("/{user_id}/grants/{grant_id}")
@@ -418,6 +447,9 @@ def revoke_grant(user_id: str, grant_id: int, user: dict = Depends(require_drp))
         "JOIN rf_users u ON u.id = g.user_id WHERE g.id=? AND g.user_id=?",
         (grant_id, user_id),
     ).fetchone()
+    if grant:
+        # Quitar una asignación en un privado exige ser su dueño o superadmin (404 si no).
+        assert_can_assign_in_project(db, user, grant["project_id"])
     db.execute(
         "DELETE FROM rf_document_access_grants WHERE id=? AND user_id=?",
         (grant_id, user_id),

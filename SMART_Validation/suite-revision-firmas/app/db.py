@@ -249,6 +249,131 @@ def init_db() -> None:
     _migrate_add_signature_display_name(db)
     _migrate_normalize_usernames_lowercase(db)
     _migrate_hash_invite_tokens(db)
+    _migrate_projects_to_private(db)
+
+
+_FLAG_PROYECTOS_PRIVADOS = "proyectos_privados_v1"
+
+# Trabajo de una persona sobre un documento (solo revisores y firmantes): (pid, dt, uid|NULL, uname|NULL). Una consulta
+# por fuente (sin UNION: portable y fácil de leer). Los nombres de usuario se guardan como
+# texto en varias tablas; user_id solo donde existe la columna.
+_PARTICIPACION_SQL = (
+    # comentó (raíz o respuesta)
+    "SELECT d.project_id AS pid, d.doc_type AS dt, c.user_id AS uid, c.username AS uname "
+    "FROM rf_section_comments c JOIN rf_documents d ON d.id = c.document_id",
+    # corrigió (tabla vieja de correcciones por sección)
+    "SELECT d.project_id AS pid, d.doc_type AS dt, NULL AS uid, c.updated_by AS uname "
+    "FROM rf_section_corrections c JOIN rf_documents d ON d.id = c.document_id",
+    # firmó una revisión
+    "SELECT d.project_id AS pid, d.doc_type AS dt, s.user_id AS uid, s.username AS uname "
+    "FROM rf_review_signatures s JOIN rf_documents d ON d.id = s.document_id",
+    # designado en una ronda de aprobación (haya firmado o no)
+    "SELECT d.project_id AS pid, d.doc_type AS dt, s.user_id AS uid, s.username AS uname "
+    "FROM rf_approval_signers s JOIN rf_approval_rounds r ON r.id = s.round_id "
+    "JOIN rf_documents d ON d.id = r.document_id",
+)
+
+
+def _migrate_projects_to_private(db) -> None:
+    """Los proyectos que YA existían pasan a PRIVADOS (is_private=1) conservando el acceso de
+    quienes ya participaban (decisión del dueño, roles y proyectos privados, 2026-12-02).
+
+    Antes un proyecto público lo veía cualquier DRP; ahora un proyecto privado sin dueño lo ve
+    solo quien tiene una asignación (grant) en él. Para que nadie pierda de golpe lo que ya
+    hacía, a cada persona que trabajó un documento (ya tenía asignación, firmó una revisión o
+    una aprobación, está designada en una ronda, comentó o corrigió: los revisores) se le deja
+    una asignación a ESE documento, con el mecanismo que ya existe (rf_document_access_grants,
+    granted_by='migracion-privacidad'). Quien solo creó o cargó el proyecto, sin hacer nada de
+    eso, NO recibe asignaciones por crearlo: si el proyecto tiene dueño registrado lo sigue
+    siendo; si no, queda para que el superadministrador asigne. El superadministrador no
+    recibe asignaciones. Los proyectos que ya eran privados no se tocan. Un proyecto con
+    documentos pero sin fila en rf_projects (anterior a la fase 5) también se vuelve privado.
+
+    Corre UNA vez: la fila de rf_schema_flags actúa de marca (y de árbitro si dos procesos
+    arrancan a la vez: el INSERT de la marca es lo primero dentro de la transacción) y no
+    reotorga accesos que después se quiten. Todo en una sola transacción: si algo falla se
+    deshace entera (sin marca) y el arranque falla en voz alta -- fallar cerrado antes que dejar
+    proyectos a medio migrar. Portable: SQLite y PostgreSQL (BEGIN IMMEDIATE se traduce a
+    BEGIN, INSERT OR IGNORE a ON CONFLICT DO NOTHING)."""
+    if db.execute("SELECT 1 FROM rf_schema_flags WHERE flag=?", (_FLAG_PROYECTOS_PRIVADOS,)).fetchone():
+        return
+    now = time.time()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        marca = db.execute(
+            "INSERT OR IGNORE INTO rf_schema_flags (flag, set_at) VALUES (?,?)",
+            (_FLAG_PROYECTOS_PRIVADOS, now),
+        )
+        if marca.rowcount == 0:  # otro proceso la hizo entre medio
+            db.execute("ROLLBACK")
+            return
+
+        pendientes = {
+            r["id"]: r["created_by"]
+            for r in db.execute(
+                "SELECT id, created_by FROM rf_projects WHERE COALESCE(is_private,0)=0"
+            ).fetchall()
+        }
+        sin_fila = [
+            r["project_id"] for r in db.execute(
+                "SELECT DISTINCT d.project_id FROM rf_documents d "
+                "WHERE NOT EXISTS (SELECT 1 FROM rf_projects p WHERE p.id = d.project_id)"
+            ).fetchall()
+        ]
+        for pid in sin_fila:
+            pendientes[pid] = "sistema"
+
+        # Personas que pueden recibir asignaciones: todas menos el superadministrador.
+        por_id, por_nombre = set(), {}
+        for u in db.execute("SELECT id, username FROM rf_users WHERE COALESCE(is_superadmin,0)=0").fetchall():
+            por_id.add(u["id"])
+            por_nombre[(u["username"] or "").strip().lower()] = u["id"]
+
+        def resolver(uid, uname):
+            if uid and uid in por_id:
+                return uid
+            return por_nombre.get((uname or "").strip().lower()) if uname else None
+
+        # (project_id, doc_type, user_id) a asignar
+        a_asignar = set()
+        for sql in _PARTICIPACION_SQL:
+            for r in db.execute(sql).fetchall():
+                if r["pid"] in pendientes:
+                    quien = resolver(r["uid"], r["uname"])
+                    if quien:
+                        a_asignar.add((r["pid"], r["dt"], quien))
+
+        nuevas = {}
+        for pid, dt, quien in sorted(a_asignar):
+            cur = db.execute(
+                "INSERT OR IGNORE INTO rf_document_access_grants "
+                "(user_id, project_id, doc_type, granted_by, granted_at) VALUES (?,?,?,?,?)",
+                (quien, pid, dt, "migracion-privacidad", now),
+            )
+            if cur.rowcount:
+                nuevas[pid] = nuevas.get(pid, 0) + 1
+
+        for pid in sorted(pendientes):
+            if pid in sin_fila:
+                db.execute(
+                    "INSERT INTO rf_projects (id, status, created_by, created_at, updated_at, is_private, owner_user_id) "
+                    "VALUES (?,'active','sistema',?,?,1,NULL)",
+                    (pid, now, now),
+                )
+            else:
+                db.execute("UPDATE rf_projects SET is_private=1, updated_at=? WHERE id=?", (now, pid))
+            db.execute(
+                "INSERT INTO rf_system_audit_log "
+                "(user_id, username, event_type, project_id, doc_type, description, created_at) "
+                "VALUES (NULL,?,?,?,NULL,?,?)",
+                ("sistema", "project_made_private", pid,
+                 f"El proyecto pasó a privado; se conservó el acceso de quienes ya participaban "
+                 f"({nuevas.get(pid, 0)} asignación(es) nueva(s))", now),
+            )
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
 
 
 def _migrate_hash_invite_tokens(db) -> None:
@@ -747,6 +872,7 @@ def reset_db_for_tests() -> None:
     """Solo para tests: vacía todas las tablas rf_* sin borrar el esquema."""
     db = get_db()
     for table in (
+        "rf_schema_flags",
         "rf_usage_counters",
         "rf_system_audit_log",
         "rf_projects",

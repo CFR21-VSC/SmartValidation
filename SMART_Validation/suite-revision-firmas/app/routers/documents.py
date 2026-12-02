@@ -25,7 +25,7 @@ from ..audit import log_event, log_system_event
 from ..db import get_db
 from ..deps import (
     assert_owner_if_private, check_document_access, ensure_project_active, get_current_user,
-    has_sign_access, require_drp,
+    has_sign_access, is_ownerless_private, require_drp,
 )
 from ..doc_order import sort_docs
 from .book import (
@@ -175,7 +175,9 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
             "VALUES (?,?,?,?,?,?,?)",
             (doc_id, project_id, doc_type, json.dumps(json_data), actor["u"], now, now),
         )
-    created_project = ensure_project(db, project_id, actor["u"])
+    # El puente (actor de servicio, sin uid) crea el proyecto PRIVADO y sin dueño; un DRP que
+    # carga a mano un proyecto nuevo lo sigue creando público como siempre.
+    created_project = ensure_project(db, project_id, actor["u"], private=actor.get("uid") is None)
     db.commit()
     if created_project:
         log_system_event(actor, "project_created", f"{actor['u']} creó el proyecto", project_id=project_id)
@@ -463,7 +465,14 @@ def reopen_document(
     if user.get("r") not in ("drp", "partner"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Requiere rol DRP o partner con acceso a este documento")
     db = get_db()
-    check_document_access(user, project_id, doc_type)
+    if is_ownerless_private(db, project_id):
+        # Reabrir invalida firmas: en un privado sin dueño (puente) solo el superadmin; un
+        # asignado (DRP o partner) recibe 403 y quien no tiene acceso, 404.
+        assert_owner_if_private(db, user, project_id)
+        if user.get("r") != "drp":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el superadministrador o el dueño del proyecto pueden hacer esto.")
+    else:
+        check_document_access(user, project_id, doc_type)
     reason = body.reason.strip()
     if not reason:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El motivo de reapertura es obligatorio")
@@ -678,7 +687,9 @@ def get_people_book(project_id: str, doc_type: str, user: dict = Depends(require
     """Libro de Validación, sección People — audit trail del documento (sección 6).
     Sin interfaz visual todavía: expone los datos crudos para que DRP los consulte."""
     db = get_db()
-    assert_owner_if_private(db, user, project_id)
+    # Trabajo sobre el documento (no gestión del proyecto): lo ve quien puede ver ESE documento
+    # (en un privado, dueño o asignado a él).
+    check_document_access(user, project_id, doc_type)
     rows = db.execute(
         "SELECT username, event_type, description, created_at FROM rf_people_book_events "
         "WHERE project_id=? AND doc_type=? ORDER BY created_at",
@@ -720,7 +731,8 @@ def resolve_comment(
     comentarios ahí conociendo los IDs, igual que ya lo tienen load_document/delete_document/
     list_document_grants/set_documents_order/push_to_validacion/get_people_book."""
     db = get_db()
-    assert_owner_if_private(db, user, project_id)
+    # Resolver comentarios es trabajo sobre el documento asignado, no gestión del proyecto.
+    check_document_access(user, project_id, doc_type)
     doc = _get_document_or_404(db, project_id, doc_type)
     comment = db.execute(
         "SELECT user_id FROM rf_section_comments WHERE id=? AND document_id=? AND section_key=?",

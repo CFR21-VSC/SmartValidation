@@ -45,9 +45,13 @@ def ensure_project_endpoint(
 
     display_name solo se aplica si el proyecto es nuevo (created=True) -- si ya existía, puede
     tener un nombre puesto a mano en Firmas (PATCH /projects/{id}/display-name) que no hay que
-    pisar con cada creación de proyecto en Validación."""
+    pisar con cada creación de proyecto en Validación.
+
+    Un proyecto que llega por el puente nace PRIVADO y sin dueño: nadie lo ve en Firmas hasta
+    que el superadministrador asigna a un DRP a alguno de sus documentos. Un proyecto que ya
+    existe no cambia."""
     db = get_db()
-    created = ensure_project(db, project_id, actor["u"])
+    created = ensure_project(db, project_id, actor["u"], private=True)
     if created and body.display_name:
         db.execute("UPDATE rf_projects SET display_name=? WHERE id=?", (body.display_name.strip(), project_id))
     db.commit()

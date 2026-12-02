@@ -100,12 +100,17 @@ def make_work_drp(admin_client, pin: str = "9999", username: str = "drp-trabajo"
     if accept_consent:
         accept_signature_consent(cli)
     cli.uid = created.json()["user_id"]
+    # Task 7: en un proyecto privado (los que llegan por el puente) un DRP no se autoasigna;
+    # la asignación la hace el superadministrador (o el dueño). Se guarda quién la hace.
+    cli._admin = admin_client
     return cli
 
 
 def grant_self(work_client, project_id: str, doc_type: str) -> None:
-    """Le da a la cuenta de trabajo la asignación (grant) al documento -- firmar la exige."""
-    r = work_client.post(f"/users/{work_client.uid}/grants", json={"project_id": project_id, "doc_type": doc_type})
+    """Le da a la cuenta de trabajo la asignación (grant) al documento -- firmar la exige. La
+    otorga el admin que creó la cuenta (en un proyecto privado, un DRP no se autoasigna)."""
+    asigna = getattr(work_client, "_admin", work_client)
+    r = asigna.post(f"/users/{work_client.uid}/grants", json={"project_id": project_id, "doc_type": doc_type})
     assert r.status_code == 200, r.text
 
 

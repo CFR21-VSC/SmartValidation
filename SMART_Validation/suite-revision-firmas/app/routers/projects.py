@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from ..audit import log_system_event
 from ..db import get_db
-from ..deps import assert_owner_if_private, get_current_user, has_any_grant_in_project, is_superadmin_fresh, require_drp
+from ..deps import assert_owner_if_private, can_see_ownerless_private, get_current_user, has_any_grant_in_project, is_superadmin_fresh, require_drp
 from ..doc_order import sort_docs
 
 
@@ -99,17 +99,20 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 audit_router = APIRouter(tags=["audit"])
 
 
-def ensure_project(db, project_id: str, username: str) -> bool:
+def ensure_project(db, project_id: str, username: str, *, private: bool = False) -> bool:
     """Crea la fila rf_projects si no existe todavía. Idempotente.
-    Devuelve True solo si la creó recién ahora (para loguear project_created una sola vez)."""
+    Devuelve True solo si la creó recién ahora (para loguear project_created una sola vez).
+    `private=True` (lo usa el puente con la Suite Documental) la crea privada y SIN dueño
+    (is_private=1, owner_user_id NULL): solo la ven quienes tengan una asignación. Un proyecto
+    que ya existe no cambia nunca, ni de privacidad ni de dueño."""
     existing = db.execute("SELECT id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
     if existing:
         return False
     now = time.time()
     db.execute(
-        "INSERT INTO rf_projects (id, status, created_by, created_at, updated_at) "
-        "VALUES (?,'active',?,?,?)",
-        (project_id, username, now, now),
+        "INSERT INTO rf_projects (id, status, created_by, created_at, updated_at, is_private, owner_user_id) "
+        "VALUES (?,'active',?,?,?,?,NULL)",
+        (project_id, username, now, now, 1 if private else 0),
     )
     return True
 
@@ -134,8 +137,9 @@ def _get_project_or_404(db, project_id: str, user: dict) -> dict:
         ensure_project(db, project_id, "sistema")
         db.commit()
         proj = dict(db.execute("SELECT * FROM rf_projects WHERE id=?", (project_id,)).fetchone())
-    if proj["is_private"] and proj["owner_user_id"] != user.get("uid"):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
+    # Gestionar un proyecto privado: su dueño, o el superadmin si no tiene dueño (puente). Quien
+    # solo tiene una asignación lo ve pero no lo gestiona (403); sin asignación, 404.
+    assert_owner_if_private(db, user, project_id)
     return proj
 
 
@@ -336,7 +340,10 @@ def list_projects(include_archived: bool = False, user: dict = Depends(get_curre
             continue
         is_owner = m["owner_user_id"] == user.get("uid")
         if m["is_private"] and not is_owner and not has_any_grant_in_project(db, user.get("uid"), pid):
-            continue
+            # El superadmin sí ve en su lista los privados SIN dueño (nacidos por el puente):
+            # es quien tiene que asignarlos. Los privados con dueño ajeno siguen ocultos.
+            if not (m["owner_user_id"] is None and can_see_ownerless_private(db, user, pid)):
+                continue
         result.append({
             "id": pid, "status": m["status"], "display_name": m["display_name"],
             "partner_name": m["partner_name"], "partner_logo": m["partner_logo"],

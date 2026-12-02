@@ -17,6 +17,16 @@ def cliente_client(drp_client):
     return cli, created.json()["user_id"]
 
 
+def _make_project(drp_client, project_id, doc_type):
+    """Task 7: asignar en un proyecto que no existe responde 404 (igual que un privado ajeno,
+    para no revelar cuáles existen) -- estos tests ahora crean el proyecto antes de asignar."""
+    r = drp_client.put(
+        f"/projects/{project_id}/documents/{doc_type}",
+        json={"json_data": {"type": doc_type, "metadata": {"title": "x"}, "secciones": []}},
+    )
+    assert r.status_code == 200, r.text
+
+
 def test_invite_link_puts_token_in_fragment_not_query_string(drp_client):
     """Ronda 20 (2026-09-21): el token vivía en el query string (?token=...), que SÍ se manda
     al servidor -- queda expuesto en logs de acceso/proxy y en el header Referer de cualquier
@@ -121,6 +131,7 @@ def test_grant_and_revoke_document_access(drp_client):
         "/users", json={"username": "gr1", "email": "g1@example.com", "display_name": "G1", "role": "cliente"}
     )
     user_id = created.json()["user_id"]
+    _make_project(drp_client, "proj-1", "HLRA")
 
     grant = drp_client.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
     assert grant.status_code == 200
@@ -149,6 +160,7 @@ def test_grant_is_idempotent_per_user_project_doctype(drp_client):
     )
     user_id = created.json()["user_id"]
     body = {"project_id": "proj-9", "doc_type": "FRS"}
+    _make_project(drp_client, "proj-9", "FRS")
     drp_client.post(f"/users/{user_id}/grants", json=body)
     drp_client.post(f"/users/{user_id}/grants", json=body)  # segunda vez, no debe duplicar
     grants = drp_client.get(f"/users/{user_id}/grants").json()["grants"]
@@ -169,6 +181,7 @@ def test_grant_notifies_by_email_only_once(drp_client, monkeypatch):
     )
     user_id = created.json()["user_id"]
     body = {"project_id": "proj-9", "doc_type": "FRS"}
+    _make_project(drp_client, "proj-9", "FRS")
 
     drp_client.post(f"/users/{user_id}/grants", json=body)
     assert calls == [("g3@example.com", "proj-9", "FRS")]
@@ -276,6 +289,7 @@ def test_deactivate_reactivate_preserves_grants(drp_client):
     """Desactivar/reactivar no debe tocar los accesos ya otorgados -- pedido explícito del
     usuario: quiere poder reactivar a alguien que vuelve a trabajar sin re-armarle todo."""
     user_id, _cli = _invite_and_activate(drp_client, "grantskeep", "grantskeep@example.com")
+    _make_project(drp_client, "proj-1", "HLRA")
     drp_client.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
 
     drp_client.patch(f"/users/{user_id}/deactivate")

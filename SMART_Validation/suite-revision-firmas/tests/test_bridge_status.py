@@ -64,7 +64,7 @@ def _docs(client):
 
 def _open_round(drp, cliente, doc_type="HLRA"):
     cli, uid = cliente
-    drp.post(f"/users/{uid}/grants", json={"project_id": "proj-1", "doc_type": doc_type})
+    drp._admin.post(f"/users/{uid}/grants", json={"project_id": "proj-1", "doc_type": doc_type})  # proyecto del puente: privado, asigna el superadmin
     grant_self(drp, "proj-1", doc_type)
     assert drp.post(f"/projects/proj-1/documents/{doc_type}/close-review", json={"pin": "9999"}).status_code == 200
     r = drp.post(
@@ -171,7 +171,7 @@ def test_reopened_after_partial_signing_cannot_conclude_approved(client, drp, cl
     _push(client)
     _open_round(drp, cliente)
     _sign_first(drp, cliente)
-    r = drp.post("/projects/proj-1/documents/HLRA/reopen", json={"reason": "corregir"})
+    r = drp._admin.post("/projects/proj-1/documents/HLRA/reopen", json={"reason": "corregir"})
     assert r.status_code == 200, r.text
     d = _docs(client)["HLRA"]
     assert d["approval_round"] == "cancelled"
@@ -184,7 +184,7 @@ def test_reopened_after_partial_signing_cannot_conclude_approved(client, drp, cl
 def test_new_round_after_reopen_is_the_one_reported(client, drp, cliente):
     _push(client)
     _open_round(drp, cliente)
-    drp.post("/projects/proj-1/documents/HLRA/reopen", json={"reason": "corregir"})
+    drp._admin.post("/projects/proj-1/documents/HLRA/reopen", json={"reason": "corregir"})
     assert _docs(client)["HLRA"]["approval_round"] == "cancelled"
     _open_round(drp, cliente)
     d = _docs(client)["HLRA"]

@@ -38,6 +38,9 @@ def test_push_document_with_correct_key_creates_document(client):
 
 
 def test_push_document_replaces_existing_source(client, drp_client):
+    from tests.conftest import grant_self, make_work_drp
+    # El proyecto del puente nace privado: lo lee un DRP con asignación (el superadmin no).
+    work = make_work_drp(drp_client)
     client.put(
         "/bridge/projects/proj-1/documents/HLRA",
         json={"json_data": SAMPLE_JSON},
@@ -51,7 +54,8 @@ def test_push_document_replaces_existing_source(client, drp_client):
     )
     assert r.status_code == 200
 
-    got = drp_client.get("/projects/proj-1/documents/HLRA")
+    grant_self(work, "proj-1", "HLRA")
+    got = work.get("/projects/proj-1/documents/HLRA")
     assert got.json()["document"]["json_data"]["metadata"]["title"] == "Versión corregida vía bridge"
 
 
