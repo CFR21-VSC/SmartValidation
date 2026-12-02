@@ -1,6 +1,7 @@
 // Pantalla Proyectos: tabla con filtro, estados de carga, vacio y error.
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
+import { avanceCiclo } from '../ciclo.js';
 
 const ESTADOS = {
   in_progress: ['En curso', 'atencion'],
@@ -36,10 +37,26 @@ export function formatearFecha(valor) {
   return d(f.getDate()) + '/' + d(f.getMonth() + 1) + '/' + f.getFullYear() + ' ' + d(f.getHours()) + ':' + d(f.getMinutes());
 }
 
+const ESTADO_ETAPA = { 'completa': 'completa', 'en-curso': 'en curso', 'pendiente': 'pendiente' };
+
+export function celdaAvance(docStatus) {
+  const av = avanceCiclo(docStatus);
+  const descripcion = 'Avance del ciclo: ' + av.etapas.map((e) => e.nombre + ' ' + ESTADO_ETAPA[e.estado]).join(', ') + '. ' + av.texto + '.';
+  return el('div', { class: 'sv-etapas' },
+    el('div', { class: 'sv-etapas__barra', role: 'img', 'aria-label': descripcion },
+      av.etapas.map((e) => el('span', { class: 'sv-etapas__seg sv-etapas__seg--' + e.estado, title: e.nombre + ': ' + ESTADO_ETAPA[e.estado] }))),
+    el('span', { class: 'sv-etapas__texto' }, av.texto));
+}
+
+export function textoAcceso(n) {
+  if (n === 0) return 'Solo administradores';
+  return n === 1 ? '1 persona' : n + ' personas';
+}
+
 function coincide(p, filtro) {
   if (!filtro) return true;
   const q = filtro.toLowerCase();
-  return [p.name, p.cliente, p.system_name].some((v) => v && String(v).toLowerCase().includes(q));
+  return [p.name, p.cliente, p.system_name, p.code].some((v) => v && String(v).toLowerCase().includes(q));
 }
 
 // ctx: { vista, aviso?, irAProyecto(id), nuevoProyecto(), gestionarProyectos(), vigente() }
@@ -77,6 +94,8 @@ export async function renderProyectos(ctx) {
       cuerpo.appendChild(el('div', { class: 'sv-vacio' }, el('p', { class: 'sv-vacio__titulo' }, 'Ningún proyecto coincide con "' + filtro + '"')));
       return;
     }
+    // La columna Acceso solo existe si el servidor mando access_count (solo para administradores).
+    const conAcceso = proyectos.some((p) => typeof p.access_count === 'number');
     const filas = visibles.map((p) => el('tr', { class: 'sv-fila-click', on: { click: () => ctx.irAProyecto(p.id) } },
       el('td', null,
         el('a', {
@@ -84,16 +103,19 @@ export async function renderProyectos(ctx) {
           href: '#proyecto/' + encodeURIComponent(p.id) + '/ejecucion',
           on: { click: (ev) => ev.stopPropagation() }
         }, p.name || 'Sin nombre'),
-        p.system_name ? el('div', { class: 'sv-codigo sv-suave' }, p.system_name) : null),
+        (p.code || p.system_name) ? el('div', { class: 'sv-codigo sv-suave' }, p.code || p.system_name) : null),
       el('td', null, p.cliente || '—'),
       el('td', null, p.gamp_category || '—'),
+      el('td', null, celdaAvance(p.doc_status)),
       el('td', null, pildoraEstado(p.status)),
+      conAcceso ? el('td', { class: 'sv-suave' }, textoAcceso(p.access_count)) : null,
       el('td', { class: 'sv-suave' }, formatearFecha(p.updated_at))
     ));
+    const columnas = ['Proyecto', 'Cliente', 'GAMP', 'Avance', 'Estado', conAcceso ? 'Acceso' : null, 'Última actividad'].filter(Boolean);
     cuerpo.appendChild(el('div', { class: 'sv-tabla-caja' },
       el('table', { class: 'sv-tabla' },
         el('thead', null, el('tr', null,
-          ['Proyecto', 'Cliente', 'GAMP', 'Estado', 'Última actividad'].map((t) => el('th', { scope: 'col' }, t)))),
+          columnas.map((t) => el('th', { scope: 'col' }, t)))),
         el('tbody', null, filas))));
   }
 

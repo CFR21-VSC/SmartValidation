@@ -1996,6 +1996,37 @@ class SyncHandler(BaseHTTPRequestHandler):
                 ORDER BY p.updated_at DESC
             """, (user.get("u", ""),)).fetchall()
         projects = [dict(r) for r in rows]
+        # Estado de cada documento por proyecto (una sola consulta agregada, sin json_data), limitado
+        # a los proyectos que este usuario ya puede ver. La tabla `documents` es la fuente.
+        doc_status = {}
+        try:
+            if role in ("admin", "auditor"):
+                doc_rows = db.execute("SELECT project_id, doc_type, status FROM documents").fetchall()
+            else:
+                doc_rows = db.execute(
+                    "SELECT d.project_id, d.doc_type, d.status FROM documents d "
+                    "INNER JOIN project_access pa ON pa.project_id = d.project_id "
+                    "INNER JOIN users u ON u.id = pa.user_id WHERE u.username = ?",
+                    (user.get("u", ""),)).fetchall()
+            for dr in doc_rows:
+                doc_status.setdefault(dr["project_id"], {})[dr["doc_type"]] = dr["status"]
+        except Exception as e:
+            print(f"[DB] doc_status no disponible: {e}")
+        # Cantidad de personas con acceso explícito: dato de administración, solo admin/superadmin
+        # (auditor y cliente no lo reciben; si el rol no es claramente admin, no se envía).
+        access_counts = None
+        if role == "admin" or user.get("sa") is True:
+            try:
+                access_counts = {
+                    ar["project_id"]: ar["n"] for ar in db.execute(
+                        "SELECT project_id, COUNT(*) AS n FROM project_access GROUP BY project_id").fetchall()
+                }
+            except Exception as e:
+                print(f"[DB] access_count no disponible: {e}")
+        for p in projects:
+            p["doc_status"] = doc_status.get(p["id"], {})
+            if access_counts is not None:
+                p["access_count"] = int(access_counts.get(p["id"], 0))
         # Último proyecto que este usuario abrió (en cualquier PC/navegador): el cliente lo abre solo
         # al entrar desde un navegador nuevo, en vez de adivinar por fecha de modificación.
         try:

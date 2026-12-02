@@ -42,6 +42,14 @@ async function crearProyecto(base, datos) {
     ok(arriba, 'servidor aislado arriba en ' + port);
     const idSeguro = await crearProyecto(base, { name: 'Control de calidad Emara', system_name: 'EMQC-001', cliente: 'Emara', gamp_category: '4' });
     const idXss = await crearProyecto(base, { name: '<img src=x onerror="window.__xss=1">', system_name: 'XSS-001', cliente: '<b>Cliente</b>', gamp_category: '3' });
+    // Documentos del ciclo para la columna Avance: se crean por la API (quedan en borrador) y los aprobados se marcan
+    // directo en la base AISLADA de esta prueba (aprobar real pasa por Firmas, que aca no existe).
+    for (const t of ['HLRA', 'VP', 'URS', 'EVRA']) {
+      const r = await fetch(base + '/api/projects/' + idSeguro + '/documents/' + t, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'draft', content: { type: t } }) });
+      if (!r.ok) throw new Error('PUT ' + t + ' ' + r.status);
+    }
+    execFileSync(PY, ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE documents SET status=\'approved\' WHERE project_id=? AND doc_type IN (\'HLRA\',\'VP\')", (sys.argv[2],)); c.commit(); c.close()', path.join(tmp, 't.db'), idSeguro]);
     browser = await chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const p = await ctx.newPage();
@@ -63,6 +71,18 @@ async function crearProyecto(base, datos) {
     ok(await p.evaluate(() => window.__xss === undefined), '(b) window.__xss indefinido (HTML del nombre no se ejecuta)');
     ok((await p.locator('table.sv-tabla').innerText()).includes('<img src=x'), '(b) el nombre con HTML se ve como texto');
     ok(await p.locator('table.sv-tabla img').count() === 0, '(b) ningun <img> dentro de la tabla');
+    // Avance del ciclo y acceso
+    const cabeceras = (await p.locator('table.sv-tabla thead th').allInnerTexts()).map(s => s.trim());
+    ok(cabeceras.join('|').toLowerCase() === 'proyecto|cliente|gamp|avance|estado|acceso|última actividad', '(avance) columnas: ' + cabeceras.join('|'));
+    const filaAv = p.locator('table.sv-tabla tbody tr', { hasText: 'Control de calidad' });
+    const etiqueta = await filaAv.locator('[role="img"]').getAttribute('aria-label');
+    ok(etiqueta === 'Avance del ciclo: Planificación completa, Requisitos y riesgo en curso, IQ pendiente, OQ y PQ pendiente, Cierre pendiente. 2 de 4 documentos aprobados.', '(avance) aria-label en palabras: ' + etiqueta);
+    ok((await filaAv.locator('.sv-etapas__texto').innerText()).trim() === '2 de 4 documentos aprobados', '(avance) texto bajo la barra');
+    ok(await filaAv.locator('.sv-etapas__seg--completa').count() === 1 && await filaAv.locator('.sv-etapas__seg--en-curso').count() === 1 && await filaAv.locator('.sv-etapas__seg').count() === 5, '(avance) 5 segmentos: 1 completa, 1 en curso');
+    const filaSin = p.locator('table.sv-tabla tbody tr', { hasText: 'XSS-001' });
+    ok((await filaSin.locator('.sv-etapas__texto').innerText()).trim() === 'Sin documentos', '(avance) proyecto sin documentos: "Sin documentos"');
+    ok(/Cierre pendiente\. Sin documentos\.$/.test(await filaSin.locator('[role="img"]').getAttribute('aria-label')), '(avance) aria-label de un proyecto sin documentos');
+    ok((await filaAv.locator('td').nth(5).innerText()).trim() === 'Solo administradores', '(acceso) sin accesos explicitos: "Solo administradores"');
     await p.fill('input[type=search]', 'emqc');
     ok(await p.locator('table.sv-tabla tbody tr').count() === 1, '(b) el filtro de texto reduce a 1 fila');
     await p.fill('input[type=search]', '');
@@ -388,7 +408,7 @@ async function crearProyecto(base, datos) {
     ok(await ac.evaluate(() => document.activeElement.id) === 'sv-menu', '(10) y devuelve el foco al boton de menu');
 
     // (g)
-    const archivos = ['app.html', ...['shell.css', 'shell.js', 'router.js', 'api.js', 'legacy-frame.js', 'dom.js', 'secciones.js', 'inactividad.js',
+    const archivos = ['app.html', ...['shell.css', 'shell.js', 'router.js', 'api.js', 'legacy-frame.js', 'dom.js', 'secciones.js', 'inactividad.js', 'ciclo.js',
       'screens/proyectos.js', 'screens/seccion-clasica.js'].map(a => 'ui/' + a)];
     const prohibidos = ['style="', ' onclick=', 'alert(', 'confirm(', 'prompt(', 'innerHTML'];
     for (const a of archivos) {
