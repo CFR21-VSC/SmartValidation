@@ -387,7 +387,8 @@ _DOC_COLUMNS = ("id", "project_id", "doc_type", "code", "title", "file_name", "v
 
 
 def _is_valid_doc_code(v) -> bool:
-    return isinstance(v, str) and bool(_DOC_CODE_RE.match(v))
+    # fullmatch: con match() el `$` del patron acepta un salto de linea final ("URS-1\n")
+    return isinstance(v, str) and bool(_DOC_CODE_RE.fullmatch(v))
 
 
 def _normalize_doc_payload(obj):
@@ -1764,8 +1765,8 @@ def _bridge_push_document(proj_id: str, doc_type: str) -> dict:
     próximo envío de un documento, igual que las correcciones."""
     db = _get_db()
     row = db.execute(
-        "SELECT json_data FROM documents WHERE project_id=? AND doc_type=?",
-        (proj_id, doc_type)
+        "SELECT json_data FROM documents WHERE project_id=? AND UPPER(doc_type)=? ORDER BY created_at, id",
+        (proj_id, str(doc_type).upper())
     ).fetchone()
     if not row:
         return {"ok": False, "error": "Documento no encontrado", "status": 404}
@@ -1877,16 +1878,18 @@ def _firma_parsear(body) -> dict | None:
     return out
 
 
-def _firma_remoto(proj_id: str) -> dict | None:
+def _firma_remoto(proj_id: str, fresh: bool = False) -> dict | None:
     """Estado remoto de los documentos de un proyecto (con caché), o None si no hay dato confiable.
-    El proj_id se valida antes de ir a la ruta; la URL de Firmas sale solo de configuracion."""
+    El proj_id se valida antes de ir a la ruta; la URL de Firmas sale solo de configuracion.
+    fresh=True ignora la caché para LEER (las escrituras no pueden decidir con un dato de hace 30 s: el
+    documento pudo sellarse justo ahora); igual guarda el resultado para las lecturas de pantalla."""
     if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
         return None
     now = time.monotonic()
     with _FIRMA_CACHE_LOCK:
         hit = _FIRMA_CACHE.get(proj_id)
         if hit is not None:
-            if now < hit[0]:
+            if now < hit[0] and not fresh:
                 return hit[1]
             _FIRMA_CACHE.pop(proj_id, None)         # nunca se sirve un valor vencido
     remoto = None
@@ -1977,77 +1980,407 @@ def _diff_new_issues(before: dict, after: dict) -> dict:
     return result
 
 
-def _upsert_document_row(db, proj_id: str, doc_type: str, content, username: str, ip: str,
-                          action: str | None = None, requested_status: str = "draft") -> dict:
-    """Inserta o actualiza un documento (fila SQL + audit event) -- extraído de
-    _api_doc_upsert para poder reusarlo desde el bridge servidor-a-servidor (correcciones que
-    llegan desde Firmas) sin pasar por la capa HTTP humana. `action` permite loguear una
-    acción de audit distinta de doc_create/doc_update (p.ej. "corrected_via_firmas"); si es
-    None usa el default de siempre. Devuelve {"ok": True, "id": ...} o
-    {"ok": False, "error": ..., "status": <código HTTP>}; nunca lanza."""
-    requested_status = _normalize_doc_status(requested_status)
-    content_str = json.dumps(content)
-    if len(content_str) > 5 * 1024 * 1024:  # 5 MB max por documento
-        return {"ok": False, "error": "Contenido del documento demasiado grande (máx 5 MB)", "status": 413}
+_DOC_MAX_BYTES = 5 * 1024 * 1024           # tope por documento (serializado, en bytes UTF-8)
+_DOC_BODY_MAX_BYTES = 16 * 1024 * 1024     # tope del cuerpo del PUT (comprimido o ya descomprimido)
+_DOC_ORIGINS = ("api", "snapshot", "import", "folder", "bridge")
+
+
+def _doc_err(status: int, reason: str, error: str, **extra) -> dict:
+    """Error de la API de documentos. Los clientes deciden por `reason`, nunca por el texto."""
+    d = {"ok": False, "status": status, "reason": reason, "error": error}
+    d.update(extra)
+    return d
+
+
+def _is_integrity_error(e) -> bool:
+    """IntegrityError de SQLite o de psycopg2 (UniqueViolation hereda de IntegrityError)."""
+    return any(c.__name__ == "IntegrityError" for c in type(e).__mro__)
+
+
+def _doc_query_code(handler) -> tuple:
+    """Lee `code` de la query. (None, True): no vino. (valor, True): vino y es valido.
+    (valor, False): vino pero es invalido (vacio, repetido o con caracteres no permitidos)."""
+    try:
+        q = parse_qs(urlparse(handler.path).query, keep_blank_values=True)
+    except Exception:
+        return None, True
+    vals = q.get("code")
+    if not vals:
+        return None, True
+    if len(vals) != 1 or not _is_valid_doc_code(vals[0]):
+        return vals[0], False
+    return vals[0], True
+
+
+_MSG_INVALID_CODE = ("El código del documento solo puede tener letras, números, punto, guion y guion bajo "
+                     "(máximo 80)")
+
+
+def _doc_resolve(db, proj_id: str, doc_type: str, code) -> tuple:
+    """(fila|None, error|None). Completa antes los codigos NULL del proyecto. Con `code`: la fila de ese
+    proyecto con ese codigo (si su tipo difiere del pedido -> type_mismatch). Sin `code`: la unica fila de
+    ese tipo (sin importar mayusculas: los datos reales tienen tipos en minuscula); ninguna -> (None, None);
+    varias -> ambiguous con los codigos ordenados."""
+    _heal_null_codes(db, proj_id)
+    t = str(doc_type).upper()
+    if code is not None:
+        row = db.execute("SELECT * FROM documents WHERE project_id=? AND code=?", (proj_id, code)).fetchone()
+        if row is None:
+            return None, None
+        if str(row["doc_type"] or "").upper() != t:
+            return None, _doc_err(400, "type_mismatch",
+                                  f"«{code}» no es un documento de tipo {t}.")
+        return row, None
+    rows = db.execute("SELECT * FROM documents WHERE project_id=? AND UPPER(doc_type)=? ORDER BY created_at, id",
+                      (proj_id, t)).fetchall()
+    if not rows:
+        return None, None
+    if len(rows) == 1:
+        return rows[0], None
+    codes = sorted(_row_code(r) for r in rows)
+    return None, _doc_err(409, "ambiguous",
+                          f"Hay más de un documento de tipo {t} en este proyecto: indicá cuál con el código.",
+                          codes=codes)
+
+
+def _doc_lock_state(db, proj_id: str, doc_type: str, row, fresh: bool = True) -> str:
+    """'libre' | 'aprobado' | 'sin_dato'. Falla cerrado: ante cualquier error inesperado, 'sin_dato'.
+    - estado 'approved' en la fila (dato heredado del sistema viejo) -> aprobado.
+    - Firmas sin configurar -> libre.
+    - Firmas responde: el tipo figura aprobado -> aprobado (con varios documentos del tipo, todos).
+    - Firmas no responde (o su dato de ese tipo no es confiable) -> sin_dato SOLO si el documento ya se
+      mando a Firmas (audit 'sent_to_firmas' de ese proyecto y tipo); si nunca se mando, libre."""
+    try:
+        if row is not None and (row["status"] or "") == "approved":
+            return "aprobado"
+        if not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+            return "libre"
+        t = str(doc_type).upper()
+        remoto = _firma_remoto(proj_id, fresh=fresh)
+        if remoto is not None:
+            if t not in remoto:
+                return "libre"                           # Firmas no tiene ese tipo: nunca se mando
+            ent = remoto[t]
+            if ent is not None:
+                return "aprobado" if ent.get("estado") == "aprobado" else "libre"
+        enviado = db.execute(
+            "SELECT 1 FROM audit_events WHERE project_id=? AND action='sent_to_firmas' AND UPPER(doc_type)=? LIMIT 1",
+            (proj_id, t)).fetchone()
+        return "sin_dato" if enviado else "libre"
+    except Exception as e:
+        print(f"[docs] no se pudo evaluar el bloqueo ({type(e).__name__}): {e}")
+        return "sin_dato"
+
+
+def _docs_signature(db, proj_id: str) -> str:
+    """Huella corta del conjunto de documentos del proyecto: sha256 de 'codigo:rev' ordenado por codigo
+    (primeros 16 hex). Cambia con cualquier alta, cambio o baja. "0" si no hay documentos."""
+    _heal_null_codes(db, proj_id)
+    rows = db.execute("SELECT code, rev FROM documents WHERE project_id=?", (proj_id,)).fetchall()
+    items = sorted((str(r["code"] or ""), int(r["rev"] or 1)) for r in rows)
+    if not items:
+        return "0"
+    return hashlib.sha256("\n".join(f"{c}:{v}" for c, v in items).encode("utf-8")).hexdigest()[:16]
+
+
+def _docs_index(db, proj_id: str) -> list:
+    """Lista de documentos del proyecto para el snapshot, SIEMPRE desde la tabla `documents` (nunca de lo que
+    guardo un cliente) y sin contenido: [{type, code, version, title, fileName, loadedAt, serverRev}] por created_at.
+    `version` es la version del documento (document.version del contrato); `loadedAt` ISO UTC de updated_at."""
+    _heal_null_codes(db, proj_id)
+    rows = db.execute("SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)).fetchall()
+    out = []
+    for r in rows:
+        content = _doc_content(r)
+        sec = content.get("document") if isinstance(content, dict) else None
+        dv = sec.get("version") if isinstance(sec, dict) else None
+        ts = r["updated_at"] if r["updated_at"] is not None else r["created_at"]
+        try:
+            loaded = (datetime.datetime.fromtimestamp(float(ts), tz=datetime.timezone.utc)
+                      .isoformat().replace("+00:00", "Z"))
+        except (TypeError, ValueError, OverflowError, OSError):
+            loaded = None
+        out.append({"type": str(r["doc_type"] or "").upper(), "code": _row_code(r),
+                    "version": dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None,
+                    "title": r["title"], "fileName": r["file_name"], "loadedAt": loaded,
+                    "serverRev": int(r["rev"] or 1)})
+    return out
+
+
+def _snapshot_entry_code(db, proj_id: str, t: str, ent: dict):
+    """`code` que se le pasa a _doc_write para una entrada de packageDocs de un guardado completo.
+    Candidato: serverCode, si no code. Solo se usa para ELEGIR la fila (o para dar de alta un segundo
+    documento del tipo): si el candidato es el codigo de una fila de OTRO tipo (proyectos donde todos los
+    documentos traen el codigo del proyecto) o no hay ninguna fila del tipo, se pasa None (sufijo -TIPO)."""
+    cand = None
+    for k in ("serverCode", "code"):
+        v = ent.get(k)
+        if _is_valid_doc_code(v):
+            cand = v
+            break
+    if cand is None:
+        return None
+    row = db.execute("SELECT doc_type FROM documents WHERE project_id=? AND code=?", (proj_id, cand)).fetchone()
+    if row is not None:
+        return cand if str(row["doc_type"] or "").upper() == t else None
+    if db.execute("SELECT 1 FROM documents WHERE project_id=? AND UPPER(doc_type)=? LIMIT 1", (proj_id, t)).fetchone():
+        return cand       # el tipo ya tiene documentos y este codigo es nuevo: segundo documento del tipo
+    return None
+
+
+def _doc_lock_error(lock: str, label: str):
+    if lock == "aprobado":
+        return _doc_err(409, "aprobado",
+                        f"«{label}» está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas.")
+    if lock == "sin_dato":
+        return _doc_err(503, "firmas_sin_dato",
+                        f"No se pudo confirmar con la Suite de Firmas si «{label}» está aprobado. "
+                        f"No se guardó; probá de nuevo en unos minutos.")
+    return None
+
+
+def _doc_conflict(row, label: str) -> dict:
+    return _doc_err(409, "conflict",
+                    f"Otra persona guardó «{label}» mientras lo editabas. Tus cambios no se guardaron.",
+                    current_rev=int(row["rev"] or 1) if row is not None else None,
+                    updated_by=(row["updated_by"] or row["created_by"]) if row is not None else None,
+                    updated_at=(row["updated_at"] or row["created_at"]) if row is not None else None)
+
+
+def _doc_write(db, proj_id: str, doc_type: str, payload, *, code=None, expected_rev=None, username: str = "",
+               ip: str = "", source: str = "api", requested_status=None, action=None) -> dict:
+    """UNICA funcion que escribe filas de `documents`. Devuelve {"ok": True, id, code, doc_type, rev, version,
+    changed, created} o {"ok": False, status, reason, error, ...}; nunca lanza. Ver las reglas en el plan
+    (guardado de documentos, Task 6). `source`: api | snapshot | import | folder | bridge (el puente desde
+    Firmas se salta el bloqueo por aprobacion: es la unica via para corregir un documento aprobado)."""
+    try:
+        return _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, username, ip, source,
+                                requested_status, action)
+    except Exception as e:
+        _db_rollback_quiet(db)
+        print(f"[DB] Error al guardar documento {doc_type}: {type(e).__name__}: {e}")
+        return _doc_err(500, "internal", "Error interno al guardar documento.")
+
+
+def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, username, ip, source,
+                     requested_status, action) -> dict:
+    if not _DOCS_BY_CODE:
+        return _doc_err(500, "internal", "El servidor no pudo preparar el esquema de documentos. Avisá al administrador.")
+    if source not in _DOC_ORIGINS:
+        source = "api"
+    t = str(doc_type).upper()
+    # 1) forma del documento y tipo
+    contrato, meta = _normalize_doc_payload(payload)
+    if not isinstance(contrato, dict):
+        return _doc_err(400, "bad_request", "El documento tiene que ser un objeto JSON.")
+    ctype = contrato.get("type")
+    if isinstance(ctype, str) and ctype.upper() != t:
+        return _doc_err(400, "type_mismatch", f"El documento es de tipo {ctype} y se está guardando como {t}.")
+    # 2) codigo nuevo
+    doc_sec = contrato.get("document")
+    has_doc_code = isinstance(doc_sec, dict) and isinstance(doc_sec.get("code"), str) and bool(doc_sec["code"].strip())
+    meta_code = (meta.get("code") or "").strip() if isinstance(meta.get("code"), str) else ""
+    if not has_doc_code and _is_valid_doc_code(meta_code):
+        desired = meta_code
+    else:
+        desired = _doc_code_of(contrato, t)
+    if not _is_valid_doc_code(desired) or (code is not None and not _is_valid_doc_code(code)):
+        return _doc_err(400, "invalid_code", _MSG_INVALID_CODE + ".")
+    # 3) tamano
+    new_json = _doc_dumps(contrato)
+    try:
+        size = len(new_json.encode("utf-8"))
+    except UnicodeEncodeError:
+        return _doc_err(400, "bad_request", "El documento tiene caracteres que no se pueden guardar.")
+    if size > _DOC_MAX_BYTES:
+        return _doc_err(413, "too_large", "El documento supera el tamaño máximo de 5 MB.")
+    new_title = _doc_title_of(contrato) or (meta.get("title") or "").strip() or None
+    new_file = (meta.get("file_name") or "").strip() or None
+    explicit = code is not None
+    # 4) fila existente (todavia sin transaccion: la consulta a Firmas puede tardar y no debe tener tomada la base)
+    _heal_null_codes(db, proj_id)
+    row, err = _doc_resolve(db, proj_id, t, code)
+    if err:
+        return err
+    # 5) bloqueo por aprobacion (el puente desde Firmas no lo respeta: es como se corrige un aprobado)
+    # Un alta de un tipo que todavia no tiene ningun documento no tiene nada que proteger (y no necesita
+    # consultar a Firmas); un alta de un tipo que YA tiene documentos si se frena si ese tipo esta aprobado.
+    if source != "bridge" and (row is not None or db.execute(
+            "SELECT 1 FROM documents WHERE project_id=? AND UPPER(doc_type)=? LIMIT 1", (proj_id, t)).fetchone()):
+        lock = _doc_lock_state(db, proj_id, t, row, fresh=True)
+        e = _doc_lock_error(lock, _row_code(row) if row is not None else desired)
+        if e:
+            return e
     now = time.time()
-    # ADV-01: BEGIN IMMEDIATE para hacer atómica la verificación de estado + escritura
     db.execute("BEGIN IMMEDIATE")
     try:
-        # NEW-03: los documentos aprobados inician nuevo ciclo (incrementan versión)
-        existing = db.execute(
-            "SELECT version, status, json_data FROM documents WHERE project_id=? AND doc_type=?",
-            (proj_id, doc_type)
-        ).fetchone()
-        if existing and existing["status"] == "approved":
-            new_version = (existing["version"] or 1) + 1
-            requested_status = "draft"
-        else:
-            new_version = existing["version"] if existing else 1
-        is_create = existing is None
-        doc_action = action or ("doc_create" if is_create else "doc_update")
-        db.execute("""
-            INSERT INTO documents
-              (id, project_id, doc_type, version, status, json_data,
-               created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              json_data=excluded.json_data,
-              status=excluded.status,
-              version=excluded.version,
-              updated_at=excluded.updated_at
-        """, (
-            f"{proj_id}_{doc_type}", proj_id, doc_type,
-            new_version, requested_status,
-            content_str, username, now, now
-        ))
-        # ALCOA+: audit trail de creación/modificación de documento GxP
-        prev_status = existing["status"] if existing else None
-        prev_hash = (
-            hashlib.sha256(existing["json_data"].encode("utf-8")).hexdigest()[:16]
-            if existing and existing["json_data"] else None
-        )
-        detail = (
-            f"{'Creó' if is_create else 'Modificó'} documento '{doc_type}'"
-            + (" vía Suite de Revisión y Firmas" if action else "")
-            + f" (estado: {requested_status}"
-            + (f", estado previo: {prev_status}" if prev_status else "")
-            + (f", hash_previo: {prev_hash}" if prev_hash else "")
-            + ")"
-        )
-        db.execute("""
-            INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (proj_id, doc_type, username, doc_action, detail, ip, now))
-        db.execute("COMMIT")
-    except Exception as e:
-        try:
-            db.execute("ROLLBACK")
-        except Exception:
-            pass
-        print(f"[DB] Error al guardar documento {doc_type}: {e}")
-        return {"ok": False, "error": "Error interno al guardar documento.", "status": 500}
+        # se vuelve a leer ya con la base tomada: si alguien escribio entre medio, se ve
+        row, err = _doc_resolve(db, proj_id, t, code)
+        if err:
+            _db_rollback_quiet(db)
+            return err
+        if source != "bridge" and row is not None and (row["status"] or "") == "approved":
+            _db_rollback_quiet(db)
+            return _doc_lock_error("aprobado", _row_code(row))
+        cur_code = _row_code(row) if row is not None else None
+        label = cur_code or desired
+        # 6) concurrencia
+        if expected_rev is not None:
+            if row is None:
+                if expected_rev > 0:
+                    _db_rollback_quiet(db)
+                    return _doc_err(404, "not_found", f"«{label}» ya no existe en el servidor: lo borró otra persona.")
+            elif int(row["rev"] or 1) != expected_rev:
+                # Reintento idempotente: si lo que llega ya es exactamente lo guardado (contenido, codigo,
+                # titulo y, si se pidio, estado), no hay nada que pisar: ok sin cambios (un reintento despues
+                # de un corte de red no debe decir "otra persona guardo").
+                same_code = desired == _row_code(row)
+                if not same_code:
+                    oth = db.execute("SELECT doc_type FROM documents WHERE project_id=? AND code=? AND id<>?",
+                                     (proj_id, desired, row["id"])).fetchone()
+                    same_code = oth is not None and str(oth["doc_type"] or "").upper() != t
+                same_status = (requested_status is None
+                               or _normalize_doc_status(requested_status) == _normalize_doc_status(row["status"]))
+                if (new_json == row["json_data"] and same_code and same_status
+                        and (new_title is None or new_title == row["title"])):
+                    _db_rollback_quiet(db)
+                    return {"ok": True, "id": row["id"], "code": _row_code(row), "doc_type": t,
+                            "rev": int(row["rev"] or 1), "version": row["version"] or 1,
+                            "changed": False, "created": False}
+                _db_rollback_quiet(db)
+                return _doc_conflict(row, label)
+        status = None
+        if requested_status is not None:
+            status = _normalize_doc_status(requested_status)
 
-    return {"ok": True, "id": f"{proj_id}_{doc_type}"}
+        if row is not None:
+            # 7) renombre
+            new_code = cur_code
+            if desired != cur_code:
+                other = db.execute("SELECT doc_type FROM documents WHERE project_id=? AND code=? AND id<>?",
+                                   (proj_id, desired, row["id"])).fetchone()
+                if other is None:
+                    new_code = desired
+                elif str(other["doc_type"] or "").upper() == t:
+                    _db_rollback_quiet(db)
+                    return _doc_err(409, "code_taken",
+                                    f"Ya existe otro documento {t} con el código «{desired}» en este proyecto.")
+                # else: el codigo deseado es el de OTRO tipo (proyectos donde todos traen el codigo del
+                # proyecto): no es un renombre, la fila conserva el suyo.
+            eff_status = status if status is not None else _normalize_doc_status(row["status"])
+            eff_title = new_title if new_title is not None else row["title"]
+            eff_file = new_file if new_file is not None else row["file_name"]
+            cur_rev = int(row["rev"] or 1)
+            # 8) sin cambios
+            if (new_json == row["json_data"] and new_code == cur_code and eff_title == row["title"]
+                    and eff_file == row["file_name"] and eff_status == (row["status"] or "draft")):
+                _db_rollback_quiet(db)
+                return {"ok": True, "id": row["id"], "code": cur_code, "doc_type": t, "rev": cur_rev,
+                        "version": row["version"] or 1, "changed": False, "created": False}
+            # 9) actualizacion con control optimista (vale tambien en PostgreSQL, donde BEGIN IMMEDIATE no bloquea)
+            prev_hash = (hashlib.sha256(row["json_data"].encode("utf-8")).hexdigest()[:16]
+                         if row["json_data"] else None)
+            cur = db.execute(
+                "UPDATE documents SET doc_type=?, json_data=?, code=?, title=?, file_name=?, status=?, "
+                "rev=COALESCE(rev,1)+1, updated_by=?, updated_at=? WHERE id=? AND COALESCE(rev,1)=?",
+                (t, new_json, new_code, eff_title, eff_file, eff_status, username, now, row["id"], cur_rev))
+            if cur.rowcount != 1:
+                _db_rollback_quiet(db)
+                actual = db.execute("SELECT * FROM documents WHERE id=?", (row["id"],)).fetchone()
+                return _doc_conflict(actual, label) if actual is not None else _doc_err(
+                    404, "not_found", f"«{label}» ya no existe en el servidor: lo borró otra persona.")
+            new_rev = cur_rev + 1
+            created = False
+            did = row["id"]
+            version = row["version"] or 1
+            prev_status = row["status"]
+            old_code = cur_code if new_code != cur_code else None
+            fin_code = new_code
+            fin_status = eff_status
+        else:
+            # 10) alta
+            if not _DOCS_MULTI_PER_TYPE and db.execute(
+                    "SELECT 1 FROM documents WHERE project_id=? AND UPPER(doc_type)=? LIMIT 1", (proj_id, t)).fetchone():
+                _db_rollback_quiet(db)
+                return _doc_err(409, "multi_disabled",
+                                "Este servidor todavía no admite dos documentos del mismo tipo; avisá al administrador.")
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
+                _db_rollback_quiet(db)
+                return _doc_err(404, "not_found", "Proyecto no encontrado.")
+            fin_code = desired
+            taken = db.execute("SELECT doc_type FROM documents WHERE project_id=? AND code=?",
+                               (proj_id, desired)).fetchone()
+            if taken is not None:
+                if explicit or str(taken["doc_type"] or "").upper() == t:
+                    _db_rollback_quiet(db)
+                    return _doc_err(409, "code_taken",
+                                    f"Ya existe otro documento con el código «{desired}» en este proyecto.")
+                # alta sin ?code= cuyo codigo ya usa un documento de OTRO tipo: <codigo>-<TIPO>
+                fin_code = _unique_doc_code(desired, t, {desired})
+                if db.execute("SELECT 1 FROM documents WHERE project_id=? AND code=?", (proj_id, fin_code)).fetchone():
+                    _db_rollback_quiet(db)
+                    return _doc_err(409, "code_taken",
+                                    f"Ya existe otro documento con el código «{fin_code}» en este proyecto.")
+            did = f"{proj_id}_{t}"
+            if db.execute("SELECT 1 FROM documents WHERE id=?", (did,)).fetchone():
+                did = f"{proj_id}_{t}_{uuid.uuid4().hex[:8]}"
+            fin_status = status if status is not None else "draft"
+            try:
+                db.execute(
+                    "INSERT INTO documents (id, project_id, doc_type, code, title, file_name, version, rev, status, "
+                    "json_data, created_by, created_at, updated_by, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)",
+                    (did, proj_id, t, fin_code, new_title, new_file, fin_status, new_json, username, now, username, now))
+            except Exception as ie:
+                _db_rollback_quiet(db)
+                if _is_integrity_error(ie):
+                    return _doc_err(409, "code_taken",
+                                    f"Ya existe otro documento con el código «{fin_code}» en este proyecto.")
+                raise
+            new_rev = 1
+            created = True
+            version = 1
+            prev_status = None
+            prev_hash = None
+            old_code = None
+        # 12) audit en la misma transaccion
+        if action:
+            doc_action = action
+        else:
+            doc_action = "doc_create" if created else "doc_update"
+        via = ""
+        if action:
+            via = " vía Suite de Revisión y Firmas"
+        elif source == "snapshot":
+            via = " vía guardado completo"
+        elif source in ("import", "folder"):
+            via = f" vía {source}"
+        detail = (f"{'Creó' if created else 'Modificó'} documento '{fin_code}' (tipo {t}){via}"
+                  + (f", código anterior: '{old_code}'" if old_code else "")
+                  + f" (origen: {source}, rev {new_rev}, estado: {fin_status}"
+                  + (f", estado previo: {prev_status}" if prev_status else "")
+                  + (f", hash_previo: {prev_hash}" if prev_hash else "")
+                  + (", sin versión esperada" if expected_rev is None else "")
+                  + ")")
+        db.execute("INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)", (proj_id, t, username, doc_action, detail, ip, now))
+        db.execute("COMMIT")
+        return {"ok": True, "id": did, "code": fin_code, "doc_type": t, "rev": new_rev, "version": version,
+                "changed": True, "created": created}
+    except Exception:
+        _db_rollback_quiet(db)
+        raise
+
+
+def _upsert_document_row(db, proj_id: str, doc_type: str, content, username: str, ip: str,
+                          action: str | None = None, requested_status: str = "draft") -> dict:
+    """Envoltorio de compatibilidad sobre _doc_write (lo usa el puente servidor-a-servidor: correcciones que
+    llegan desde Firmas). `action` permite loguear una accion de audit distinta de doc_create/doc_update
+    (p.ej. "corrected_via_firmas"); con `action` el origen es 'bridge' y NO se respeta el bloqueo por
+    aprobacion. Sin version esperada. Devuelve {"ok": True, ...} o {"ok": False, "error", "status", ...};
+    nunca lanza."""
+    return _doc_write(db, proj_id, doc_type, content, code=None, expected_rev=None, username=username, ip=ip,
+                      source="bridge" if action else "api", requested_status=requested_status, action=action)
 
 
 def _send_security_alert(subject: str, body_html: str) -> None:
@@ -3384,16 +3717,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not snapshot:
             return self._send_json(400, {"ok": False, "error": "snapshot requerido"})
         now = time.time()
-        # Almacenar snapshot sin el campo `data` de cada packageDoc:
-        # los documentos ya se persisten en la tabla `documents` líneas abajo,
-        # guardarlos también en snapshot_json duplica hasta 1MB+ por proyecto
-        # y ese campo nunca es leído por ningún endpoint del servidor.
+        # snapshot_json NO lleva packageDocs: los documentos son de la tabla `documents` (se escriben por
+        # _doc_write despues de guardar el proyecto) y GET /snapshot arma la lista desde la tabla.
         _snapshot_light = dict(snapshot)
-        if "packageDocs" in _snapshot_light:
-            _snapshot_light["packageDocs"] = [
-                {k: v for k, v in doc.items() if k != "data"}
-                for doc in (_snapshot_light["packageDocs"] or [])
-            ]
+        _snapshot_light.pop("packageDocs", None)
         snapshot_str = json.dumps(_snapshot_light)
         if len(snapshot_str) > 5 * 1024 * 1024:  # 5 MB max por snapshot
             return self._send_json(413, {"ok": False, "error": "Snapshot demasiado grande (máx 5 MB)"})
@@ -3403,7 +3730,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         name = (_body_name
                 or sys_info.get("projectName") or sys_info.get("name")
                 or sys_info.get("nombreSistema") or sys_info.get("systemName") or proj_id)
-        package_docs = (snapshot.get("packageDocs") or [])[:50]  # cap: un paquete GxP tiene ≤ 20 tipos
+        _pd = snapshot.get("packageDocs")
+        package_docs = (_pd if isinstance(_pd, list) else [])[:50]  # cap: un paquete GxP tiene ≤ 20 tipos
         db = _get_db()
         # Antes del upsert: si esta es la primera vez que el proyecto llega al servidor (creado
         # en el wizard, vive solo en IndexedDB hasta ahora), hay que vincularlo en Firmas acá --
@@ -3477,38 +3805,6 @@ class SyncHandler(BaseHTTPRequestHandler):
                 sys_info.get("client") or sys_info.get("cliente"),
                 "in_progress", snapshot_str, now, user.get("u"), now, now
             ) + ((_code,) if _HAS_PROJECT_CODE else ()))
-            synced_types = []
-            for doc in package_docs:
-                doc_type = doc.get("type") or doc.get("docType")
-                if not doc_type:
-                    continue
-                # El estado del cliente se normaliza (nunca 'approved'); si el cliente no manda
-                # estado, se conserva el del servidor (p. ej. un 'needs_revision' vigente).
-                _st_in = doc.get("status")
-                _has_st = 0 if (_st_in is None or _st_in == "") else 1
-                db.execute("""
-                    INSERT INTO documents
-                      (id, project_id, doc_type, version, status, json_data,
-                       created_by, created_at, updated_at)
-                    VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                      json_data=excluded.json_data,
-                      status=CASE WHEN ? = 1 THEN excluded.status ELSE documents.status END,
-                      updated_at=excluded.updated_at
-                """, (
-                    f"{proj_id}_{doc_type}", proj_id, doc_type,
-                    _normalize_doc_status(_st_in),
-                    json.dumps(doc), user.get("u"), now, now, _has_st
-                ))
-                synced_types.append(doc_type)
-            # ALCOA+: una entrada de audit por sincronización (evita N entradas en bulk)
-            if synced_types:
-                db.execute("""
-                    INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
-                    VALUES (?, NULL, ?, 'snapshot_sync', ?, ?, ?)
-                """, (proj_id, user.get("u"),
-                      f"Sincronizó {len(synced_types)} doc(s): {', '.join(synced_types[:20])}",
-                      self._get_client_ip(), now))
             db.execute("COMMIT")
         except Exception as e:
             try:
@@ -3519,7 +3815,57 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al sincronizar documentos."})
         if is_new_project:
             _bridge_ensure_project(proj_id, name)
-        return self._send_json(200, {"ok": True, "docs_synced": len(package_docs), "updated_at": now, "rev": now})
+        # Documentos (compatibilidad con pestañas viejas): cada entrada con `data` dict pasa por _doc_write,
+        # una por una y fuera de la transaccion del proyecto (_doc_write abre la suya). Un error de un
+        # documento no aborta el resto. Las entradas sin `data` (cliente nuevo) se ignoran.
+        skipped, written, synced_types = [], 0, []
+        ip = self._get_client_ip()
+        for ent in package_docs:
+            if not isinstance(ent, dict) or not isinstance(ent.get("data"), dict):
+                continue
+            t_raw = ent.get("type") or ent.get("docType")
+            cod_lbl = ent.get("serverCode") if isinstance(ent.get("serverCode"), str) else (
+                ent.get("code") if isinstance(ent.get("code"), str) else None)
+            if not isinstance(t_raw, str) or not _is_valid_doc_type(t_raw):
+                skipped.append({"code": cod_lbl, "reason": "bad_request",
+                                "error": "Un documento del paquete no trae un tipo válido."})
+                continue
+            t = t_raw.upper()
+            try:
+                code = _snapshot_entry_code(db, proj_id, t, ent)
+            except Exception as e:
+                print(f"[DB] Error al ubicar documento {t}: {type(e).__name__}")
+                skipped.append({"code": cod_lbl, "reason": "internal", "error": "Error interno al guardar documento."})
+                continue
+            er = ent.get("serverRev")
+            er = er if isinstance(er, int) and not isinstance(er, bool) and er >= 0 else None
+            st = ent.get("status")
+            res = _doc_write(db, proj_id, t, ent, code=code, expected_rev=er, username=user.get("u") or "",
+                             ip=ip, source="snapshot",
+                             requested_status=None if (st is None or st == "") else st)
+            if res.get("ok"):
+                written += 1
+                if res.get("changed"):
+                    synced_types.append(res.get("code") or t)
+            else:
+                skipped.append({"code": cod_lbl or code, "reason": res.get("reason") or "internal",
+                                "error": res.get("error") or "No se guardó el documento."})
+        # ALCOA+: una entrada de audit resumida por sincronizacion (cada documento cambiado ya dejo su doc_update)
+        if written or skipped:
+            try:
+                db.execute("""
+                    INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                    VALUES (?, NULL, ?, 'snapshot_sync', ?, ?, ?)
+                """, (proj_id, user.get("u"),
+                      f"Sincronizó {written} doc(s) vía guardado completo"
+                      + (f", cambiados: {', '.join(synced_types[:20])}" if synced_types else "")
+                      + (f", omitidos: {len(skipped)}" if skipped else ""),
+                      ip, now))
+                db.commit()
+            except Exception as e:
+                print(f"[DB] Error al registrar sincronización: {type(e).__name__}")
+        return self._send_json(200, {"ok": True, "docs_synced": written, "docs_skipped": skipped,
+                                     "updated_at": now, "rev": now})
 
     def _api_snapshot_delta(self, proj_id, user):
         """POST /api/projects/{id}/snapshot/delta — sube solo lo que cambió, con fusión por elemento.
@@ -3558,6 +3904,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                                              "error": "Hace falta un guardado completo"})
             snap = json.loads(row["snapshot_json"])
             before = json.loads(row["snapshot_json"])
+            # Los documentos no viajan por el delta: una clave packageDocs en `changes` no se mira (solo se
+            # procesan tests/groups/protocols/meta) y una copia vieja dentro del snapshot guardado se descarta.
+            snap.pop("packageDocs", None)
+            before.pop("packageDocs", None)
             cur_rev = sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], snap)
             conflicts, changed = sync_delta.apply_delta(snap, changes, base, cur_rev, now)
             new_rev = cur_rev
@@ -3628,7 +3978,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         except Exception:
             _sn = {}
         return self._send_json(200, {"ok": True, "rev": sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], _sn),
-                                     "updated_at": row["updated_at"] or 0})
+                                     "updated_at": row["updated_at"] or 0,
+                                     "docs_sig": _docs_signature(db, proj_id)})
 
     def _api_snapshot_get(self, proj_id, user):
         """Devuelve el snapshot almacenado para restaurar IndexedDB en un navegador nuevo."""
@@ -3644,6 +3995,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             snapshot = json.loads(row["snapshot_json"])
         except Exception:
             return self._send_json(500, {"ok": False, "error": "Snapshot corrupto"})
+        if not isinstance(snapshot, dict):
+            return self._send_json(500, {"ok": False, "error": "Snapshot corrupto"})
+        snapshot["packageDocs"] = _docs_index(db, proj_id)   # siempre desde la tabla, nunca de lo que guardo un cliente
         return self._send_json(200, {"ok": True, "snapshot": snapshot,
                                      "rev": sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], snapshot)})
 
@@ -4435,21 +4789,52 @@ class SyncHandler(BaseHTTPRequestHandler):
         """, (username, proj_id)).fetchone()
         return bool(row)
 
+    def _send_doc_result(self, result: dict):
+        """Responde con el resultado de _doc_write / _doc_resolve: el estado HTTP va en la cabecera y el cuerpo
+        queda {ok, reason, error, ...} (sin el campo `status`)."""
+        status = result.get("status") or (200 if result.get("ok") else 500)
+        body = {k: v for k, v in result.items() if k != "status"}
+        return self._send_json(status, body)
+
+    @staticmethod
+    def _doc_public(row, with_content: bool) -> dict:
+        """Forma publica de una fila de documents para la API. doc_type siempre en mayusculas."""
+        content = _doc_content(row)
+        doc_sec = content.get("document") if isinstance(content, dict) else None
+        dv = doc_sec.get("version") if isinstance(doc_sec, dict) else None
+        d = {
+            "id": row["id"], "doc_type": str(row["doc_type"] or "").upper(), "code": _row_code(row),
+            "title": row["title"], "file_name": row["file_name"], "version": row["version"],
+            "doc_version": dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None,
+            "rev": int(row["rev"] or 1), "status": row["status"],
+            "created_at": row["created_at"], "updated_at": row["updated_at"], "updated_by": row["updated_by"],
+        }
+        if with_content:
+            d["project_id"] = row["project_id"]
+            d["created_by"] = row["created_by"]
+            d["content"] = content
+            d["json_data"] = row["json_data"]
+        return d
+
     def _api_docs_list(self, proj_id, user):
         db = _get_db()
         if not self._assert_project_access(db, user, proj_id):
             return
+        _heal_null_codes(db, proj_id)
         rows = db.execute(
-            "SELECT id, doc_type, version, status, created_at, updated_at "
-            "FROM documents WHERE project_id=? ORDER BY updated_at DESC",
-            (proj_id,)
+            "SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)
         ).fetchall()
-        docs = [dict(r) for r in rows]
-        # Estado de firma de cada documento (misma funcion y cache que /firma-status). Sin dato -> firma None.
-        est = _firma_estados(proj_id, [d["doc_type"] for d in docs])
+        docs = [self._doc_public(r, False) for r in rows]
+        por_tipo: dict = {}
         for d in docs:
-            d["firma"] = est["documentos"].get(d["doc_type"]) if est["disponible"] else None
-        return self._send_json(200, {"ok": True, "documents": docs, "firma_disponible": est["disponible"]})
+            por_tipo[d["doc_type"]] = por_tipo.get(d["doc_type"], 0) + 1
+        # Estado de firma de cada documento (misma funcion y cache que /firma-status). Sin dato, o con mas de
+        # un documento del mismo tipo (Firmas identifica por tipo), firma None.
+        est = _firma_estados(proj_id, list(por_tipo))
+        for d in docs:
+            d["firma"] = est["documentos"].get(d["doc_type"]) if (est["disponible"] and por_tipo[d["doc_type"]] == 1) else None
+        return self._send_json(200, {"ok": True, "documents": docs, "firma_disponible": est["disponible"],
+                                     "docs_sig": _docs_signature(db, proj_id)})
 
     def _api_firma_status(self, proj_id, user):
         """GET /api/projects/{id}/firma-status -- estado de aprobacion de cada documento segun Firmas.
@@ -4534,18 +4919,15 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._assert_project_access(db, user, proj_id):
             return
-        row = db.execute(
-            "SELECT * FROM documents WHERE project_id=? AND doc_type=?",
-            (proj_id, doc_type)
-        ).fetchone()
-        if not row:
-            return self._send_json(404, {"ok": False, "error": "Documento no encontrado"})
-        d = dict(row)
-        try:
-            d["content"] = json.loads(d["json_data"])
-        except Exception:
-            d["content"] = d["json_data"]
-        return self._send_json(200, {"ok": True, "document": d})
+        code, code_ok = _doc_query_code(self)
+        if not code_ok:
+            return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
+        row, err = _doc_resolve(db, proj_id, doc_type.upper(), code)
+        if err:
+            return self._send_doc_result(err)
+        if row is None:
+            return self._send_doc_result(_doc_err(404, "not_found", "Documento no encontrado"))
+        return self._send_json(200, {"ok": True, "document": self._doc_public(row, True)})
 
     def _api_doc_upsert(self, proj_id, doc_type, user):
         if not _is_valid_doc_type(doc_type):
@@ -4555,19 +4937,37 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._assert_project_access(db, user, proj_id):
             return
-        data = self._read_json_body()
+        code, code_ok = _doc_query_code(self)
+        if not code_ok:
+            return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
+        data = self._read_json_body(max_bytes=_DOC_BODY_MAX_BYTES, api_errors=True)
         if data is None:
             return
-        # ADV-03: el status solo puede ser 'draft' o 'needs_revision' vía upsert; el sistema gestiona los demás
-        requested_status = str(data.get("status", "draft")).strip()
-        content = data.get("content") or data
-        result = _upsert_document_row(
-            db, proj_id, doc_type, content, user.get("u"), self._get_client_ip(),
-            requested_status=requested_status,
-        )
-        if not result.get("ok"):
-            return self._send_json(result.get("status") or 500, result)
-        return self._send_json(200, result)
+        if not isinstance(data, dict):
+            return self._send_doc_result(_doc_err(400, "bad_request", "El cuerpo tiene que ser un objeto JSON."))
+        expected_rev = None
+        if isinstance(data.get("content"), dict):
+            # sobre nuevo {content, expectedRev?, status?}
+            payload = data["content"]
+            requested_status = data.get("status")
+            if "expectedRev" in data and data["expectedRev"] is not None:
+                er = data["expectedRev"]
+                if not isinstance(er, int) or isinstance(er, bool) or er < 0:
+                    return self._send_doc_result(_doc_err(
+                        400, "bad_request", "expectedRev tiene que ser un número entero mayor o igual que 0."))
+                expected_rev = er
+        else:
+            # compatibilidad: el cuerpo entero es el documento (editor viejo, /gxp-generate, curl)
+            payload = data
+            requested_status = data.get("status")
+            if requested_status not in ("draft", "needs_revision"):
+                requested_status = None
+        if requested_status is not None and not isinstance(requested_status, str):
+            requested_status = None
+        result = _doc_write(
+            db, proj_id, doc_type, payload, code=code, expected_rev=expected_rev, username=user.get("u"),
+            ip=self._get_client_ip(), source="api", requested_status=requested_status)
+        return self._send_doc_result(result)
 
     def _api_bridge_validate_and_push(self, proj_id, doc_type):
         """POST /api/bridge/projects/{id}/documents/{doc_type}/validate-and-push -- dirección
@@ -4673,33 +5073,43 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._assert_project_access(db, user, proj_id):
             return
-        doc = db.execute(
-            "SELECT status FROM documents WHERE project_id=? AND doc_type=?",
-            (proj_id, doc_type)
-        ).fetchone()
-        if not doc:
-            return self._send_json(404, {"ok": False, "error": "Documento no encontrado"})
+        code, code_ok = _doc_query_code(self)
+        if not code_ok:
+            return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
+        t = doc_type.upper()
+        row, err = _doc_resolve(db, proj_id, t, code)
+        if err:
+            return self._send_doc_result(err)
+        if row is None:
+            return self._send_doc_result(_doc_err(404, "not_found", "Documento no encontrado"))
+        label = _row_code(row)
+        # mismo bloqueo que la escritura (paso 5): consulta a Firmas sin cache, antes de tomar la base
+        e = _doc_lock_error(_doc_lock_state(db, proj_id, t, row, fresh=True), label)
+        if e:
+            return self._send_doc_result(e)
         # ADV-19: DELETE + audit en una sola transacción — si el proceso muere entre ambos el
         # audit no queda huérfano (ALCOA+ Contemporáneo + ANMAT 4159 integridad de registros)
         now = time.time()
-        db.execute("BEGIN")
+        db.execute("BEGIN IMMEDIATE")
         try:
-            db.execute(
-                "DELETE FROM documents WHERE project_id=? AND doc_type=?",
-                (proj_id, doc_type)
-            )
+            # se vuelve a leer con la base tomada: el documento pudo aprobarse (estado heredado) o borrarse en el medio
+            cur_row = db.execute("SELECT * FROM documents WHERE id=?", (row["id"],)).fetchone()
+            if cur_row is None:
+                _db_rollback_quiet(db)
+                return self._send_doc_result(_doc_err(404, "not_found", "Documento no encontrado"))
+            if (cur_row["status"] or "") == "approved":
+                _db_rollback_quiet(db)
+                return self._send_doc_result(_doc_lock_error("aprobado", label))
+            db.execute("DELETE FROM documents WHERE id=?", (row["id"],))
             db.execute("""
                 INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
                 VALUES (?, ?, ?, 'doc_delete', ?, ?, ?)
-            """, (proj_id, doc_type, user.get("u"),
-                  f"Eliminó documento '{doc_type}' (estado previo: {doc['status']})",
+            """, (proj_id, t, user.get("u"),
+                  f"Eliminó documento '{label}' (tipo {t}, estado previo: {cur_row['status']}, rev {int(cur_row['rev'] or 1)})",
                   self._get_client_ip(), now))
             db.execute("COMMIT")
         except Exception:
-            try:
-                db.execute("ROLLBACK")
-            except Exception:
-                pass
+            _db_rollback_quiet(db)
             raise
         return self._send_json(200, {"ok": True})
 
@@ -5389,25 +5799,52 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     # ── Firma server-side con PIN ─────────────────────────────────────────────
 
-    def _read_json_body(self):
+    def _read_json_body(self, max_bytes=None, api_errors=False):
+        """Lee y parsea el cuerpo JSON. max_bytes (default MAX_SESSION_BYTES) topa tanto el cuerpo tal como llega
+        como el ya descomprimido. api_errors=True responde con la forma de la API de documentos
+        {ok, reason, error} (413 -> too_large) y descarta (sin guardarlo) un cuerpo demasiado grande para que el
+        cliente alcance a leer la respuesta."""
+        limit = max_bytes or MAX_SESSION_BYTES
+
+        def _fail(status, reason, msg):
+            if api_errors:
+                self._send_json(status, {"ok": False, "reason": reason, "error": msg})
+            else:
+                self._send_json(status, {"error": msg})
+            return None
+
         try:
             length = int(self.headers.get("Content-Length", 0))
         except (ValueError, TypeError):
             length = 0
         # NEW-10: Content-Length negativo causaría rfile.read(-1) que bloquea el thread leyendo hasta EOF
         if length < 0:
-            self._send_json(400, {"error": "Content-Length inválido"})
-            return None
-        if length > MAX_SESSION_BYTES:
-            self._send_json(413, {"error": "Payload demasiado grande"})
-            return None
+            return _fail(400, "bad_request", "Content-Length inválido")
+        if length > limit:
+            if api_errors and length <= 4 * limit:
+                try:
+                    self.connection.settimeout(30)
+                    restante = length
+                    while restante > 0:
+                        chunk = self.rfile.read(min(restante, 1024 * 1024))
+                        if not chunk:
+                            break
+                        restante -= len(chunk)
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        self.connection.settimeout(None)
+                    except Exception:
+                        pass
+            return _fail(413, "too_large", "El documento supera el tamaño máximo de 5 MB." if api_errors
+                         else "Payload demasiado grande")
         # ALTA-2: timeout en lectura para prevenir slowloris (cliente lento bloquea el thread)
         try:
             self.connection.settimeout(30)
             raw = self.rfile.read(length)
         except (OSError, Exception):
-            self._send_json(408, {"error": "Timeout leyendo request"})
-            return None
+            return _fail(408, "timeout", "Timeout leyendo request")
         finally:
             try:
                 self.connection.settimeout(None)
@@ -5419,21 +5856,18 @@ class SyncHandler(BaseHTTPRequestHandler):
         if _enc in ("gzip", "x-gzip"):
             try:
                 _d = zlib.decompressobj(16 + zlib.MAX_WBITS)
-                raw = _d.decompress(raw, MAX_SESSION_BYTES)
+                raw = _d.decompress(raw, limit)
                 if _d.unconsumed_tail:
-                    self._send_json(413, {"error": "Payload demasiado grande"})
-                    return None
+                    return _fail(413, "too_large", "El documento supera el tamaño máximo de 5 MB." if api_errors
+                                 else "Payload demasiado grande")
             except zlib.error:
-                self._send_json(400, {"error": "Cuerpo comprimido inválido"})
-                return None
+                return _fail(400, "bad_request", "Cuerpo comprimido inválido")
         elif _enc not in ("", "identity"):
-            self._send_json(415, {"error": "Content-Encoding no soportado"})
-            return None
+            return _fail(415, "unsupported_encoding", "Content-Encoding no soportado")
         try:
             return json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
-            self._send_json(400, {"error": "JSON inválido"})
-            return None
+            return _fail(400, "bad_request", "JSON inválido")
 
     def _serve_static(self):
         """Sirve archivos estaticos desde ROOT_DIR (default index.html)."""

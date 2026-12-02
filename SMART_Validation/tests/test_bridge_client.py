@@ -41,6 +41,7 @@ _pushed: set = set()
 _RE_PUSH = re.compile(r"^/bridge/projects/([^/]+)/documents/([^/]+)$")
 _RE_COMM = re.compile(r"^/bridge/projects/([^/]+)/documents/([^/]+)/comments$")
 _RE_PROJ = re.compile(r"^/bridge/projects/([^/]+)$")
+_RE_STATUS = re.compile(r"^/bridge/projects/([^/]+)/documents-status$")
 
 
 class _FirmasStub(BaseHTTPRequestHandler):
@@ -77,6 +78,15 @@ class _FirmasStub(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._authed():
             return
+        ms = _RE_STATUS.match(self.path)
+        if ms:
+            # Igual que el Firmas real (bridge.documents_status): un documento enviado y todavia en
+            # revision (sin ronda de aprobacion, sin sellar) figura in_review/locked=false/sealed_at=null.
+            docs = [{"doc_type": t, "status": "in_review", "locked": False, "review_closed": False,
+                     "approval_round": None, "sealed_at": None, "json_hash": None,
+                     "signers_total": 0, "signers_signed": 0}
+                    for (p, t) in sorted(_pushed) if p == ms.group(1)]
+            return self._reply(200, {"ok": True, "documents": docs})
         m = _RE_COMM.match(self.path)
         if m:
             if (m.group(1), m.group(2)) not in _pushed:
