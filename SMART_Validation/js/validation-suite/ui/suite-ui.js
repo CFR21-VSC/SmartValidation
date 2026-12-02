@@ -870,6 +870,43 @@
     };
 
     /**
+     * Abre en el editor + preview un documento del proyecto activo, identificado por código (el tipo solo
+     * sirve cuando no se indica código). Lo usa el marco nuevo (SVLegacy.openDocument). Nunca descarta
+     * cambios: si el editor tiene cambios sin guardar de OTRO documento, no hace nada y lo informa.
+     * Devuelve { ok: true, code } o { ok: false, reason, code? }; reason: 'editor_no_disponible' |
+     * 'proyecto_distinto' | 'no_encontrado' | 'cambios_sin_guardar' | 'error'.
+     */
+    global.vsOpenProjectDocument = async function (opts) {
+        const o = opts || {};
+        const code = String(o.code || '').trim();
+        const type = String(o.type || '').trim().toUpperCase();
+        if (!document.getElementById('modalValidationSuite')) return { ok: false, reason: 'editor_no_disponible' };
+        if (o.projectId && vsActiveProjectId() !== o.projectId) return { ok: false, reason: 'proyecto_distinto' };
+        const pkg = global.packageDocs || [];
+        const abiertos = pkg.filter(d => d && d.type && d.type !== 'PEOPLE' && d.data);
+        let entry = null;
+        if (code) entry = abiertos.find(d => d.code === code || d.serverCode === code) || null;
+        else if (type) entry = abiertos.filter(d => String(d.type).toUpperCase() === type)
+            .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')))[0] || null;
+        if (!entry) return { ok: false, reason: 'no_encontrado' };
+        const abierto = _vsEditorContext && _vsEditorContext.kind === 'project' && vsCtxEntry() === entry;
+        if (!abierto && vsIsDirty()) {
+            const ctx = _vsEditorContext || {};
+            return { ok: false, reason: 'cambios_sin_guardar', code: ctx.code || ctx.name || '' };
+        }
+        global.openValidationSuite();
+        if (abierto) return { ok: true, code: entry.code };
+        const sel = document.getElementById('vsProjectDocSelector');
+        const value = 'pkg-' + pkg.indexOf(entry);
+        if (!sel || !sel.querySelector('option[value="' + value + '"]')) return { ok: false, reason: 'error' };
+        sel.value = value;
+        vsLoadFromProject.call(sel);
+        const delBtn = document.getElementById('vsDeleteDocBtn');
+        if (delBtn) { delBtn.disabled = false; delBtn.style.opacity = '1'; delBtn.style.cursor = 'pointer'; }
+        return { ok: true, code: entry.code };
+    };
+
+    /**
      * Atajo para abrir Suite Validación directamente con un doc del proyecto
      * pre-cargado en el editor. Se invoca desde el botón "✏️ Editar" del
      * sidebar de Documentos del Proyecto (renderPackagePanel).

@@ -5,7 +5,8 @@ import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { puede, accionesClasicas } from '../permisos.js';
 import { SECCIONES } from '../secciones.js';
-import { ocultarClasica } from '../legacy-frame.js';
+import { ocultarClasica, abrirDocumento } from '../legacy-frame.js';
+import { buildHash } from '../router.js';
 import { renderSeccionClasica } from './seccion-clasica.js';
 import { formatearFecha } from './proyectos.js';
 import { ESTADOS, nombreTipo, estadoDocumento, ordenarDocumentos, tiposSinCrear, intervaloDeRefresco } from '../documentos-datos.js';
@@ -67,12 +68,32 @@ export async function renderDocumentos(ctx) {
   let sig = null;
   let vista = 'lista';
   let hayDatos = false;
+  let intento = 0; // cada apertura de documento invalida a la anterior
 
   function aviso(texto, clase) {
     avisos.appendChild(el('div', { class: 'sv-aviso' + (clase ? ' sv-aviso--' + clase : ''), role: clase === 'error' ? 'alert' : 'note' }, texto));
   }
 
-  async function mostrarClasica(accion, doc) {
+  // El enlace de la barra de direcciones recuerda el documento abierto (sin recargar ni agregar historial).
+  function fijarEnlace(codigo) {
+    const ruta = { vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'documentos' };
+    if (codigo) ruta.doc = codigo;
+    try { history.replaceState(history.state, '', buildHash(ruta)); } catch (_) { /* sin historial: el enlace no se actualiza */ }
+  }
+
+  function textoFallo(razon, codigo) {
+    const d = '«' + codigo + '»';
+    switch (razon) {
+      case 'no_encontrado': return 'No se encontró ' + d + ' en este proyecto: puede haberse eliminado o cambiado de código. Volvé a la lista y elegí otro documento.';
+      case 'proyecto_distinto': return 'El editor clásico tiene abierto otro proyecto, por eso no se abrió ' + d + '. Volvé a la lista o recargá la pantalla.';
+      case 'cambios_sin_guardar': return 'El editor tiene cambios sin guardar en otro documento, por eso no se abrió ' + d + '. Guardalos o descartalos en el editor y volvé a tocar Abrir.';
+      case 'tarde': return 'El editor clásico tardó demasiado en estar listo y no se abrió ' + d + '. Probá de nuevo en unos segundos.';
+      default: return 'No se pudo abrir ' + d + ' en el editor. Probá de nuevo; si sigue igual, usá las acciones del editor clásico.';
+    }
+  }
+
+  async function mostrarClasica(accion, codigo, tipo) {
+    const mio = ++intento;
     vista = 'clasica';
     btnLista.setAttribute('aria-pressed', 'false');
     btnClasica.setAttribute('aria-pressed', 'true');
@@ -80,9 +101,9 @@ export async function renderDocumentos(ctx) {
     zonaClasica.hidden = false;
     ctx.modoClasica(true);
     vaciar(notaAbrir);
-    if (doc) {
-      notaAbrir.appendChild(el('div', { class: 'sv-aviso', role: 'note' },
-        'Para trabajar «' + doc + '» usá "Documentos asociados" o "Abrir editor + preview" en las acciones de abajo.'));
+    fijarEnlace(codigo || null);
+    if (codigo) {
+      notaAbrir.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Abriendo «' + codigo + '» en el editor…'));
     }
     await renderSeccionClasica({
       vista: zonaClasica, clasica: ctx.clasica, titulo: 'Documentos', sinCabecera: true,
@@ -90,9 +111,20 @@ export async function renderDocumentos(ctx) {
       proyectoId: ctx.proyectoId, autoEjecutar: accion || null,
       vigente: ctx.vigente, alFallarProyecto: ctx.alFallarProyecto
     });
+    if (!codigo || mio !== intento || !ctx.vigente()) return;
+    const r = await abrirDocumento({ code: tipo ? '' : codigo, type: tipo || undefined, projectId: ctx.proyectoId });
+    if (mio !== intento || !ctx.vigente()) return;
+    vaciar(notaAbrir);
+    if (r.ok) return;
+    fijarEnlace(null);
+    notaAbrir.appendChild(el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'alert' },
+      textoFallo(r.reason, codigo), ' ',
+      el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => mostrarLista() } }, 'Volver a la lista')));
   }
 
   function mostrarLista() {
+    intento++;
+    fijarEnlace(null);
     vista = 'lista';
     btnLista.setAttribute('aria-pressed', 'true');
     btnClasica.setAttribute('aria-pressed', 'false');
@@ -136,7 +168,7 @@ export async function renderDocumentos(ctx) {
       el('td', null, el('span', { class: 'sv-nowrap' }, formatearFecha(d.updated_at)), d.updated_by ? el('div', { class: 'sv-suave sv-chico' }, d.updated_by) : null),
       el('td', null, el('button', {
         type: 'button', class: 'sv-btn sv-btn--secundario', 'aria-label': 'Abrir ' + codigo,
-        on: { click: () => mostrarClasica(null, codigo) }
+        on: { click: () => mostrarClasica(null, d.code || tipo, d.code ? null : tipo) }
       }, 'Abrir')));
   }
 
@@ -218,5 +250,7 @@ export async function renderDocumentos(ctx) {
   estadoSel.addEventListener('change', () => { if (hayDatos) pintar(); });
   await cargar(false);
   if (ctx.vigente()) reloj = setTimeout(revisar, intervalo);
+  // Enlace con ?doc=<codigo> (p. ej. al recargar): vuelve directo al editor con ese documento.
+  if (ctx.vigente() && ctx.doc && puedeClasica) mostrarClasica(null, ctx.doc);
   return titulo;
 }

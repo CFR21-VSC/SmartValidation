@@ -24,6 +24,11 @@ const assert = require('assert');
   caso('#admin/configuracion', '#admin/configuracion', { vista: 'admin', seccion: 'configuracion' });
   caso('#planillas', '#planillas', { vista: 'planillas' });
   caso('#proyectos/gestionar', '#proyectos/gestionar', { vista: 'gestionar' });
+  caso('documentos con doc', '#proyecto/abc/documentos?doc=URS-002', { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos', doc: 'URS-002' });
+  caso('doc codificado', '#proyecto/abc/documentos?doc=A%2FB%20C', { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos', doc: 'A/B C' });
+  caso('doc vacio se ignora', '#proyecto/abc/documentos?doc=', { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' });
+  caso('doc en otra seccion se ignora', '#proyecto/abc/libro?doc=URS-001', { vista: 'proyecto', proyectoId: 'abc', seccion: 'libro' });
+  caso('doc demasiado largo se ignora', '#proyecto/abc/documentos?doc=' + 'x'.repeat(200), { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' });
   caso('#cualquiera', '#cualquiera', { vista: 'proyectos' });
   caso('proyecto sin id', '#proyecto', { vista: 'proyectos' });
   caso('id mal codificado', '#proyecto/%E0%A4%A/libro', { vista: 'proyectos' });
@@ -33,6 +38,7 @@ const assert = require('assert');
     { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' },
     { vista: 'proyecto', proyectoId: 'a/b c?#', seccion: 'libro' },
     { vista: 'proyecto', proyectoId: 'abc', seccion: 'reporte' },
+    { vista: 'proyecto', proyectoId: 'a/b c?#', seccion: 'documentos', doc: 'URS-002 &?#' },
     { vista: 'admin', seccion: 'auditoria' }, { vista: 'admin', seccion: 'usuarios' }
   ];
   for (const r of validos) {

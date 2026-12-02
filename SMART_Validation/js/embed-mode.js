@@ -99,6 +99,15 @@
         if (VS && VS.auth && VS.auth.logout) VS.auth.logout();
       } catch (_) {}
     },
+    // Abre un documento del proyecto activo en el editor + preview. Promesa: { ok: true } o { ok: false, reason }.
+    openDocument: function (opts) {
+      if (typeof window.vsOpenProjectDocument !== 'function') {
+        return Promise.resolve({ ok: false, reason: 'editor_no_disponible' });
+      }
+      return Promise.resolve(window.vsOpenProjectDocument(opts)).catch(function () {
+        return { ok: false, reason: 'error' };
+      });
+    },
     switchProject: function (id) {
       var VS = window.ValidationSuite;
       if (!VS || !VS.projects || !VS.projects.switchTo) {

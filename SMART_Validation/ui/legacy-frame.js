@@ -166,6 +166,20 @@ export async function ejecutar(key) {
   return L ? Promise.resolve(L.runAction(key)) : false;
 }
 
+// Abre un documento del proyecto en el editor de la clasica (espera a que este lista). Nunca lanza:
+// devuelve { ok: true } o { ok: false, reason }.
+export async function abrirDocumento(datos) {
+  if (estado !== 'listo') {
+    try { await siguienteListo(LIMITE_MS); } catch (_) { return { ok: false, reason: 'tarde' }; }
+  }
+  const L = legacy();
+  if (!L || typeof L.openDocument !== 'function') return { ok: false, reason: 'editor_no_disponible' };
+  try {
+    const r = await L.openDocument(datos);
+    return r && typeof r === 'object' ? r : { ok: false, reason: 'error' };
+  } catch (_) { return { ok: false, reason: 'error' }; }
+}
+
 export async function nombreProyectoActivo() {
   const L = legacy();
   try { return L && L.activeProjectName ? await L.activeProjectName() : null; } catch (_) { return null; }

@@ -33,7 +33,7 @@ async function crearProyecto(base, nombre, sistema) {
     const id1 = await crearProyecto(base, 'Planilla de estabilidad', 'PLA-001');
     const id2 = await crearProyecto(base, 'Proyecto vacio', 'VACIO-001');
     // Insertados a proposito en desorden: la tabla debe mostrarlos en el orden oficial.
-    const D = (t, code, title, rev, at, by) => ({ p: id1, t, code, title, rev, at, by });
+    const D = (t, code, title, rev, at, by) => ({ p: id1, t, code, title, rev, at, by, json: { type: t, code, title, secciones: [] } });
     A.sembrar(s1.dbPath, { projects: [], docs: [
       D('RA', 'RA-001', 'Análisis de riesgos del sistema', 2, T0 - 5000, 'pedro'),
       D('URS', 'URS-002', 'Requisitos adicionales de reportes', 1, T0 - 4000, 'maria'),
@@ -122,11 +122,13 @@ async function crearProyecto(base, nombre, sistema) {
 
     ok(metodos.length === 0, '(solo lectura) la lista (antes de abrir la clásica) no hizo pedidos que modifiquen datos' + (metodos.length ? ': ' + metodos : ''));
 
-    // ===== Abrir: lleva a la vista clásica (la clásica no recibe qué documento mostrar) =====
+    // ===== Abrir: lleva al editor clásico con ESE documento (el detalle está en documentos-abrir.e2e.cjs) =====
     await fila('URS-001').getByRole('button', { name: 'Abrir' }).click();
     await p.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 60000 });
     ok(await p.locator('iframe').isVisible(), '(abrir) muestra la clásica embebida');
-    ok((await p.locator('.sv-aviso').first().innerText()).includes('URS-001'), '(abrir) avisa qué documento buscar y cómo');
+    const mc = p.frames().find(f => f !== p.mainFrame());
+    await mc.waitForFunction(() => { try { return JSON.parse(document.getElementById('vsJsonEditor').value).code === 'URS-001'; } catch (_) { return false; } }, null, { timeout: 30000 });
+    ok(true, '(abrir) el editor clásico muestra URS-001');
     ok(await p.locator('h1').count() === 1 && (await p.locator('h1').innerText()) === 'Documentos', '(abrir) sigue un solo h1 "Documentos"');
     const { SECCIONES } = await import('data:text/javascript;base64,' + fs.readFileSync(path.join(A.SRV, 'ui', 'secciones.js')).toString('base64'));
     const esperadas = SECCIONES.documentos.acciones;

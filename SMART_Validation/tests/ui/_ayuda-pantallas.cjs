@@ -13,8 +13,9 @@ const prueba = (p) => new Promise(r => { const s = net.createServer(); s.once('e
 const usados = new Set();
 async function puertoLibre() {
   const d = Number(process.env.SV_PUERTO_BASE) || 13050;
-  for (let p = d; p < Math.min(d + 50, 13100); p++) if (!usados.has(p) && await prueba(p)) { usados.add(p); return p; }
-  throw new Error('sin puerto libre en 13050-13099');
+  const tope = process.env.SV_PUERTO_BASE ? d + 50 : 13100;
+  for (let p = d; p < tope; p++) if (!usados.has(p) && await prueba(p)) { usados.add(p); return p; }
+  throw new Error('sin puerto libre desde ' + d);
 }
 
 const SEMILLA = [
@@ -34,7 +35,7 @@ const SEMILLA = [
   "    for pr in spec['projects']:", "        pid = pr[0]",
   '        c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (uid, pid, \'write\', now))',
   "for i, d in enumerate(spec.get('docs', [])):",
-  '    c.execute("INSERT INTO documents (id,project_id,doc_type,code,title,version,rev,status,json_data,created_by,created_at,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (str(uuid.uuid4()), d[\'p\'], d[\'t\'], d[\'code\'], d[\'title\'], 1, d.get(\'rev\', 1), \'draft\', \'{}\', \'maria\', now - 1000 + i, d.get(\'by\', \'maria\'), d[\'at\']))',
+  '    c.execute("INSERT INTO documents (id,project_id,doc_type,code,title,version,rev,status,json_data,created_by,created_at,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (str(uuid.uuid4()), d[\'p\'], d[\'t\'], d[\'code\'], d[\'title\'], 1, d.get(\'rev\', 1), \'draft\', json.dumps(d[\'json\']) if \'json\' in d else \'{}\', \'maria\', now - 1000 + i, d.get(\'by\', \'maria\'), d[\'at\']))',
   "for e in spec.get('exec', []):",
   '    c.execute("INSERT INTO test_executions (id,project_id,test_id,status,notes,observations,evidence_ids,finalized,executed_by,executed_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (e[\'p\'] + \'_\' + e[\'id\'], e[\'p\'], e[\'id\'], e[\'status\'], \'\', \'\', \'[]\', e.get(\'fin\', 0), \'maria\', now, now))',
   'c.commit(); c.close()'
