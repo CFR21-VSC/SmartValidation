@@ -2,12 +2,12 @@
 // No toca el servidor del usuario ni su base: DB_PATH y DATA_DIR van a una carpeta temporal nueva y el puerto es libre.
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
-const { chromium } = require('C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/node_modules/@playwright/test');
+const { chromium } = require('../_playwright.cjs');
 
 const SRV = path.resolve(__dirname, '..', '..');
 const FIX = path.join(SRV, 'js', 'validation-suite', 'fixtures');
-const PY = process.env.SV_PYTHON || 'C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/SMART_Validation/.venv/Scripts/python.exe';
-const TMP_BASE = process.env.SV_TMP_BASE || 'C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad/dedit';
+const PY = require('../_playwright.cjs').pythonExe();
+const TMP_BASE = require('../_playwright.cjs').tmpBase('dedit');
 
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });

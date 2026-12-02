@@ -5,10 +5,9 @@
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 
-const PY = process.env.SV_PYTHON || 'C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/SMART_Validation/.venv/Scripts/python.exe';
+const PY = require('../_playwright.cjs').pythonExe();
 const SRV = process.env.SV_SRV_DIR || path.resolve(__dirname, '..', '..');
-const TMP_BASE = process.env.SV_TMP_BASE ||
-  'C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad/dsync';
+const TMP_BASE = require('../_playwright.cjs').tmpBase('dsync');
 
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
@@ -95,4 +94,4 @@ function docUrs(code, ids, titulo) {
 }
 
 module.exports = { PY, SRV, TMP_BASE, esperar, hasta, ok, info, iniciarServidor, detener, verificarMuerto, sql, getJson,
-  crearProyectoEnApp, abrirEnNavegadorLimpio, resumen, docUrs, chromium: require('C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/node_modules/@playwright/test').chromium };
+  crearProyectoEnApp, abrirEnNavegadorLimpio, resumen, docUrs, chromium: require('../_playwright.cjs').chromium };

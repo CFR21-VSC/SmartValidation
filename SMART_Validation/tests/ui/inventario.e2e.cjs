@@ -1,10 +1,10 @@
 // Inventario de funciones: ninguna accion de la pagina clasica queda sin lugar en el marco nuevo con base aislada en un puerto libre; el servidor se detiene siempre al terminar.
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
-const { chromium } = require('C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/node_modules/@playwright/test');
+const { chromium } = require('../_playwright.cjs');
 
 const SRV = path.resolve(__dirname, '..', '..');
-const PY = process.env.SV_PYTHON || 'C:/Users/fjbon/OneDrive/Escritorio/SMART Validation/SMART_Validation/.venv/Scripts/python.exe';
+const PY = require('../_playwright.cjs').pythonExe();
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 // Mapa fijo key -> rotulo de TODAS las acciones de la clasica (generado del estado actual).
