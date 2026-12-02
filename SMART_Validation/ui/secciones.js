@@ -42,11 +42,10 @@ export const SECCIONES = {
     aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones de cada documento están en ', enlace: 'Documentos', destino: { vista: 'proyecto', seccion: 'documentos' } }
   },
   libro: { titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 28, 37)] },
-  accesos: {
-    titulo: 'Accesos',
-    acciones: [],
-    aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora la gestión de usuarios está en ', enlace: 'Usuarios y accesos', destino: { vista: 'admin', seccion: 'usuarios' } }
-  },
+  // Pantalla propia (ui/screens/proyecto-accesos.js).
+  accesos: { titulo: 'Accesos', acciones: [], nativa: true },
+  // Pantalla propia (ui/screens/reporte-ejecuciones.js).
+  reporte: { titulo: 'Reporte de ejecuciones', acciones: [], nativa: true },
   auditoria: { titulo: 'Audit trail', acciones: [ADM + ':1'] },
   planillas: { titulo: 'Planillas', acciones: rango(PLAN, 0, 5) },
   // Pantalla propia (ui/screens/admin-usuarios.js): reemplaza la accion clasica dropSuiteAdmin:0 (ver REEMPLAZADAS en inventario.e2e.cjs).

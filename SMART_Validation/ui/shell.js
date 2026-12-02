@@ -1,5 +1,5 @@
 // Marco de SMART Validation: navegacion lateral, rutas por hash y pantallas.
-import { parseRoute, buildHash, SECCIONES_PROYECTO } from './router.js';
+import { parseRoute, buildHash } from './router.js';
 import { el, vaciar } from './dom.js';
 import { api } from './api.js';
 import { ocultarClasica, alRecargarPorSuCuenta, proyectoActivo, nombreProyectoActivo, cerrarSesionClasica, reenviarActividad, alActividadClasica } from './legacy-frame.js';
@@ -9,10 +9,13 @@ import { renderProyectos } from './screens/proyectos.js';
 import { renderSeccionClasica } from './screens/seccion-clasica.js';
 import { renderAdminUsuarios } from './screens/admin-usuarios.js';
 import { renderAdminAuditoria } from './screens/admin-auditoria.js';
+import { renderProyectoAccesos } from './screens/proyecto-accesos.js';
+import { renderReporteEjecuciones } from './screens/reporte-ejecuciones.js';
+import { etiquetaRol, puede, seccionesProyecto, seccionInicialProyecto, navegacionGeneral, accionesClasicas } from './permisos.js';
 
-const ROLES = { admin: 'Administrador', superadmin: 'Superadministrador', auditor: 'Auditor', client: 'Cliente' };
+const TITULOS_ADMIN = { usuarios: 'Usuarios y accesos', auditoria: 'Auditoría', configuracion: 'Configuración' };
 const TITULOS_PROYECTO = {
-  resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', trazabilidad: 'Trazabilidad',
+  resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
   firmas: 'Firmas', libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Audit trail'
 };
 
@@ -61,20 +64,20 @@ function renderNav(ruta, proyecto) {
         proyecto && (proyecto.code || proyecto.system_name) ? el('span', { class: 'sv-nav__codigo' }, proyecto.code || proyecto.system_name) : null,
         el('span', { class: 'sv-nav__proyecto-nombre' }, (proyecto && proyecto.name) || 'Proyecto'),
         proyecto && proyecto.local ? el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Solo en este equipo') : null));
-    SECCIONES_PROYECTO.forEach((s) => {
+    seccionesProyecto(usuario).forEach((s) => {
       grupo.appendChild(enlace(TITULOS_PROYECTO[s], buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s));
     });
     nav.appendChild(grupo);
   } else {
+    const general = navegacionGeneral(usuario);
     nav.appendChild(el('div', { class: 'sv-nav__grupo' },
       enlace('Proyectos', '#proyectos', ruta.vista === 'proyectos' || ruta.vista === 'gestionar'),
-      enlace('Planillas', '#planillas', ruta.vista === 'planillas')));
-    if (usuario && usuario.role !== 'client') {
+      general.planillas ? enlace('Planillas', '#planillas', ruta.vista === 'planillas') : null));
+    if (general.admin.length) {
       nav.appendChild(el('div', { class: 'sv-nav__grupo' },
         el('span', { class: 'sv-nav__titulo' }, 'Administración'),
-        enlace('Usuarios y accesos', '#admin/usuarios', ruta.vista === 'admin' && ruta.seccion === 'usuarios'),
-        enlace('Auditoría', '#admin/auditoria', ruta.vista === 'admin' && (ruta.seccion === 'auditoria' || ruta.seccion === 'auditoria-local')),
-        enlace('Configuración', '#admin/configuracion', ruta.vista === 'admin' && ruta.seccion === 'configuracion')));
+        general.admin.map((s) => enlace(TITULOS_ADMIN[s], '#admin/' + s, ruta.vista === 'admin'
+          && (ruta.seccion === s || (s === 'auditoria' && ruta.seccion === 'auditoria-local'))))));
     }
   }
 
@@ -82,13 +85,49 @@ function renderNav(ruta, proyecto) {
     el('div', { class: 'sv-nav__avatar', 'aria-hidden': 'true' }, iniciales(usuario && usuario.displayName)),
     el('div', { class: 'sv-nav__quien' },
       el('span', { class: 'sv-nav__persona' }, (usuario && (usuario.displayName || usuario.username)) || ''),
-      el('span', { class: 'sv-nav__rol' }, ROLES[usuario && usuario.role] || (usuario && usuario.role) || '')),
+      el('span', { class: 'sv-nav__rol' }, etiquetaRol(usuario))),
     el('button', { type: 'button', class: 'sv-nav__salir', on: { click: cerrarSesion } }, 'Cerrar sesión')));
 }
 
 function cerrarMenu() {
   marco.classList.remove('sv-marco--menu');
   botonMenu.setAttribute('aria-expanded', 'false');
+}
+
+// Seccion con la que se abre un proyecto segun el rol.
+function seccionInicial() {
+  return seccionInicialProyecto(usuario) || 'ejecucion';
+}
+
+// Rutas que el rol no puede ver: devuelve el hash al que hay que ir, o null si puede quedarse.
+function redireccion(ruta) {
+  if (ruta.vista === 'proyecto') {
+    if (!seccionesProyecto(usuario).includes(ruta.seccion)) {
+      const inicial = seccionInicialProyecto(usuario);
+      return inicial ? buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: inicial }) : null;
+    }
+  } else if (ruta.vista === 'admin') {
+    // El registro local del navegador cuelga de Auditoría: se permite a quien ve Auditoría.
+    const clave = ruta.seccion === 'auditoria-local' ? 'auditoria' : ruta.seccion;
+    if (!navegacionGeneral(usuario).admin.includes(clave)) return '#proyectos';
+  } else if (ruta.vista === 'planillas') {
+    if (!navegacionGeneral(usuario).planillas) return '#proyectos';
+  } else if (ruta.vista === 'gestionar') {
+    if (!puede(usuario, 'crear_proyecto')) return '#proyectos';
+  }
+  return null;
+}
+
+function mostrarSinAcceso(ruta) {
+  renderNav(ruta, null);
+  principal.classList.remove('sv-contenido--clasica');
+  ocultarClasica();
+  const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Sin acceso');
+  vaciar(vista);
+  vista.append(
+    el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo)),
+    el('div', { class: 'sv-aviso', role: 'note' }, 'Tu cuenta no tiene acceso a SMART Validation.'));
+  return titulo;
 }
 
 function irAProyectos(aviso) {
@@ -119,6 +158,16 @@ async function enrutar() {
   cerrarMenu();
   let titulo = null;
   let proyecto = null;
+
+  // La interfaz solo oculta: el servidor rechaza igual. Aca se evita mostrar pantallas que el rol no usa.
+  const destino = redireccion(ruta);
+  if (destino) { location.replace(destino); return; }
+  if (ruta.vista === 'proyecto' && !seccionInicialProyecto(usuario)) {
+    const t = mostrarSinAcceso(ruta);
+    if (vigente() && !primeraVez) t.focus({ preventScroll: true });
+    primeraVez = false;
+    return;
+  }
 
   if (ruta.vista === 'proyecto') {
     try {
@@ -156,7 +205,7 @@ async function enrutar() {
     document.title = 'Proyectos · SMART Validation';
     titulo = await renderProyectos({
       vista, aviso,
-      irAProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: 'ejecucion' }); },
+      irAProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: seccionInicial() }); },
       nuevoProyecto: () => { location.hash = buildHash({ vista: 'gestionar' }); },
       gestionarProyectos: () => { location.hash = buildHash({ vista: 'gestionar' }); },
       vigente, senal
@@ -173,6 +222,13 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Registro de auditoría del servidor · SMART Validation';
     titulo = await renderAdminAuditoria({ vista, vigente });
+  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte')) {
+    // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
+    principal.classList.remove('sv-contenido--clasica');
+    ocultarClasica();
+    document.title = TITULOS_PROYECTO[ruta.seccion] + ' · SMART Validation';
+    const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
+    titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx) : await renderReporteEjecuciones(ctx);
   } else {
     principal.classList.add('sv-contenido--clasica');
     let clave;
@@ -189,7 +245,7 @@ async function enrutar() {
         hash: buildHash(d.vista === 'proyecto' ? { vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: d.seccion } : d) };
     }
     titulo = await renderSeccionClasica({
-      vista, clasica, titulo: def.titulo, subtitulo, acciones: def.acciones, aviso,
+      vista, clasica, titulo: def.titulo, subtitulo, acciones: accionesClasicas(clave, usuario, def.acciones), aviso,
       alMostrar: () => { if (vigente() && ruta.vista === 'gestionar') idAlEntrar = proyectoActivo(); },
       proyectoId: ruta.vista === 'proyecto' ? ruta.proyectoId : null,
       autoEjecutar: ruta.vista === 'gestionar' ? 'btnSuiteProyectos' : null,
@@ -206,7 +262,7 @@ alRecargarPorSuCuenta((idNuevo) => {
   if (!idNuevo || !rutaActual) return;
   const cambio = (rutaActual.vista === 'proyecto' && rutaActual.proyectoId !== idNuevo)
     || (rutaActual.vista === 'gestionar' && idNuevo !== idAlEntrar);
-  if (cambio) location.hash = buildHash({ vista: 'proyecto', proyectoId: idNuevo, seccion: 'ejecucion' });
+  if (cambio) location.hash = buildHash({ vista: 'proyecto', proyectoId: idNuevo, seccion: seccionInicial() });
 });
 
 function activarInactividad() {
@@ -235,7 +291,7 @@ async function iniciar() {
   window.addEventListener('hashchange', enrutar);
   try {
     const sesion = await api('/auth/session');
-    usuario = { username: sesion.username, displayName: sesion.displayName, role: sesion.role };
+    usuario = { username: sesion.username, displayName: sesion.displayName, role: sesion.role, isSuperadmin: sesion.isSuperadmin === true };
   } catch (e) {
     if (e.estado === 401) return;
     vaciar(vista);

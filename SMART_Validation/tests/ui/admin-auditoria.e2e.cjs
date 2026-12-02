@@ -201,8 +201,9 @@ async function login(base, usuario) {
     const cookieAud = await login(base, 'aud');
     const u = await abrir(cookieAud);
     await u.goto(base + '/#admin/auditoria', { waitUntil: 'domcontentloaded' });
-    await u.getByText('No tenés permiso para ver esta sección.').waitFor({ timeout: 15000 });
-    ok(await u.locator('table').count() === 0 && !(await u.getByRole('link', { name: 'Descargar CSV' }).isVisible()), '(auditor) ve "No tenés permiso para ver esta sección." sin tabla ni descarga');
+    // Roles y proyectos privados (Task 4): el auditor ya no entra a Auditoría; el marco lo devuelve a Proyectos.
+    await u.waitForFunction(() => location.hash === '#proyectos', null, { timeout: 15000 });
+    ok((await u.locator('h1').innerText()).trim() !== 'Registro de auditoría del servidor' && !(await u.getByRole('link', { name: 'Descargar CSV' }).isVisible()), '(auditor) #admin/auditoria lo devuelve a #proyectos, sin tabla ni descarga');
     ok(u.errores.length === 0, '(auditor) sin errores de JavaScript');
     const rc = await u.evaluate(async () => (await fetch('/admin/audit-events/export')).status);
     ok(rc === 403, '(auditor) el servidor rechaza el CSV con 403 (' + rc + ')');

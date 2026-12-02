@@ -301,27 +301,11 @@ async function login(base, usuario, clave) {
 
     // ===== administrador que no es superadministrador =====
     const a = await abrir(cookieAdm);
+    // Roles y proyectos privados (Task 4): el administrador ya no ve Usuarios y accesos; el marco lo devuelve a Proyectos.
     await a.goto(base + '/#admin/usuarios', { waitUntil: 'domcontentloaded' });
-    await a.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
-    ok(await a.locator('tbody tr').count() >= 6, '(admin) ve la tabla de usuarios');
-    ok(!a.peticiones.some((x) => /0{8}-0{4}-4000-8000-0{12}\/unlock$/.test(x)), '(admin) ya no hay sonda: ningun POST de desbloqueo sobre un usuario inexistente');
+    await a.waitForFunction(() => location.hash === '#proyectos', null, { timeout: 15000 });
+    ok(await a.locator('table.sv-tabla th', { hasText: 'Rol' }).count() === 0 || (await a.locator('h1').innerText()) !== 'Usuarios y accesos', '(admin) #admin/usuarios lo devuelve a #proyectos sin mostrar la pantalla');
     ok(await a.evaluate(async () => (await (await fetch('/auth/session', { credentials: 'same-origin' })).json()).isSuperadmin) === false, '(admin) /auth/session informa isSuperadmin: false');
-    ok((await a.locator('.sv-aviso--atencion').innerText()).includes('no superadministradora'), '(admin) aviso que explica los permisos');
-    const editar = fila(a, 'cli3').getByRole('button', { name: /^Editar/ });
-    ok(await editar.getAttribute('aria-disabled') === 'true' && await editar.getAttribute('title') === 'Solo el superadministrador', '(admin) "Editar" deshabilitado con el texto "Solo el superadministrador"');
-    ok(await a.getByRole('button', { name: 'Nuevo usuario' }).getAttribute('aria-disabled') === 'true', '(admin) "Nuevo usuario" deshabilitado');
-    a.peticiones.length = 0;
-    await editar.click({ force: true });
-    await a.getByRole('button', { name: 'Nuevo usuario' }).click({ force: true });
-    for (const n of [/^Suspender/, /^Eliminar/, /^Restablecer PIN/]) await fila(a, 'cli3').getByRole('button', { name: n }).click({ force: true });
-    await esperar(400);
-    ok(await a.locator('dialog[open]').count() === 0 && a.peticiones.length === 0, '(admin) las acciones reservadas no abren dialogo ni llaman al servidor');
-    await fila(a, 'cli3').getByRole('button', { name: /^Accesos/ }).click();
-    await a.waitForSelector('dialog[open] .sv-otorgar', { timeout: 10000 });
-    await a.locator('dialog[open]').getByLabel('Proyecto').selectOption({ label: 'Planilla de estabilidad' });
-    await a.locator('dialog[open]').getByRole('button', { name: 'Otorgar acceso' }).click();
-    await a.locator('dialog[open] .sv-acceso').first().waitFor({ timeout: 10000 });
-    ok(true, '(admin) si puede otorgar accesos a proyectos');
     ok(a.errores.length === 0, '(admin) sin errores de JavaScript' + (a.errores.length ? ': ' + a.errores.join(' | ') : ''));
     // el servidor es la autoridad aunque se salte la interfaz
     const st = await a.evaluate(async () => (await fetch('/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -335,8 +319,8 @@ async function login(base, usuario, clave) {
     const cookieAud = await login(base, 'aud.activo');
     const u = await abrir(cookieAud);
     await u.goto(base + '/#admin/usuarios', { waitUntil: 'domcontentloaded' });
-    await u.getByText('No tenés permiso para ver esta sección.').waitFor({ timeout: 15000 });
-    ok(await u.locator('table').count() === 0 && !(await u.getByRole('button', { name: 'Nuevo usuario' }).isVisible()), '(auditor) ve "No tenés permiso para ver esta sección." sin tabla ni acciones');
+    await u.waitForFunction(() => location.hash === '#proyectos', null, { timeout: 15000 });
+    ok(await u.locator('table.sv-tabla th', { hasText: 'Rol' }).count() === 0 && !(await u.getByRole('button', { name: 'Nuevo usuario' }).isVisible()), '(auditor) #admin/usuarios lo devuelve a #proyectos, sin tabla ni acciones');
     ok(u.errores.length === 0, '(auditor) sin errores de JavaScript');
 
     // ===== cliente: el servidor decide (no entra al marco y la API admin responde 403) =====

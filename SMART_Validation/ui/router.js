@@ -1,5 +1,5 @@
 // Rutas del marco por hash. Funciones puras: sin DOM.
-export const SECCIONES_PROYECTO = ['resumen', 'documentos', 'ejecucion', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'];
+export const SECCIONES_PROYECTO = ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'];
 export const SECCIONES_ADMIN = ['usuarios', 'auditoria', 'auditoria-local', 'configuracion'];
 
 function decodificar(texto) {

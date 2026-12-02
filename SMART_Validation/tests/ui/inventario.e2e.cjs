@@ -169,12 +169,14 @@ async function crearProyecto(base, datos) {
       gestionar: '#proyectos/gestionar', planillas: '#planillas',
       'admin/usuarios': '#admin/usuarios', 'admin/auditoria': '#admin/auditoria', 'admin/auditoria-local': '#admin/auditoria-local', 'admin/configuracion': '#admin/configuracion'
     };
-    ['resumen', 'documentos', 'ejecucion', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
+    ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
     const m = await ctx.newPage();
     m.on('pageerror', e => errores.push(String(e)));
     await m.goto(base + '/', { waitUntil: 'domcontentloaded' });
     await m.waitForSelector('table.sv-tabla tbody tr', { timeout: 10000 });
     for (const [clave, hash] of Object.entries(rutas)) {
+      // Usuarios y accesos es solo del superadministrador (Task 4); en modo desarrollo el marco lo devuelve a Proyectos. Lo cubre admin-usuarios.e2e.cjs.
+      if (clave === 'admin/usuarios') continue;
       const def = SECCIONES[clave];
       await m.evaluate((h) => { location.hash = h; }, hash);
       await m.waitForFunction((t) => { const h = document.querySelector('h1'); return h && h.innerText === t; }, def.titulo, { timeout: 15000 });

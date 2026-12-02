@@ -19,6 +19,7 @@ const assert = require('assert');
   caso('#proyecto/abc (por defecto ejecucion)', '#proyecto/abc', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
   caso('seccion inexistente', '#proyecto/abc/inexistente', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
   caso('id codificado', '#proyecto/a%2Fb/libro', { vista: 'proyecto', proyectoId: 'a/b', seccion: 'libro' });
+  caso('#proyecto/abc/reporte', '#proyecto/abc/reporte', { vista: 'proyecto', proyectoId: 'abc', seccion: 'reporte' });
   caso('#admin (por defecto usuarios)', '#admin', { vista: 'admin', seccion: 'usuarios' });
   caso('#admin/configuracion', '#admin/configuracion', { vista: 'admin', seccion: 'configuracion' });
   caso('#planillas', '#planillas', { vista: 'planillas' });
@@ -31,6 +32,7 @@ const assert = require('assert');
     { vista: 'proyectos' }, { vista: 'gestionar' }, { vista: 'planillas' },
     { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' },
     { vista: 'proyecto', proyectoId: 'a/b c?#', seccion: 'libro' },
+    { vista: 'proyecto', proyectoId: 'abc', seccion: 'reporte' },
     { vista: 'admin', seccion: 'auditoria' }, { vista: 'admin', seccion: 'usuarios' }
   ];
   for (const r of validos) {
