@@ -1822,6 +1822,7 @@ async function saveToStorage() {
             for (const evidence of test.evidences) {
                 // Solo guardar imágenes que existen
                 if (evidence.image && !evidence.isEmpty) {
+                    _sellarHashOriginal(evidence);
                     // ID único y ESTABLE: testId_evidenceUid (nunca cambia aunque se
                     // reordene/borre otra evidencia, a diferencia del step -- ver nota junto
                     // a evidenceImageKey)
@@ -2132,12 +2133,11 @@ async function exportSessionJSON() {
         }
 
         // Pedir nombre de archivo al usuario
-        // Naming: AEX-{code}-{fecha} para consistencia con el modelo AEX
-        // (el gestor ahora almacena la documentación de los TCs sin generar
-        // PDF propio — los exports salen del suite).
+        // Naming: SESION-{code}-{fecha}. No lleva el prefijo AEX: este archivo es la sesión completa (con las imágenes a tamaño
+        // completo), no el anexo de evidencias en PDF. Al cargarlo se acepta cualquier nombre (los AEX-*.json viejos siguen valiendo).
         const dateStr = new Date().toISOString().split('T')[0];
-        const code = systemInfo.codigoSistema || 'backup';
-        const defaultName = `AEX-${code}-${dateStr}`;
+        const code = (systemInfo.codigoSistema || 'backup').replace(/[^A-Za-z0-9._-]/g, '_');
+        const defaultName = `SESION-${code}-${dateStr}`;
         const customName = prompt('Nombre del archivo (sin extensión .json):', defaultName);
 
         if (!customName || customName.trim() === '') {
@@ -3126,6 +3126,18 @@ async function buildAexFromGestor() {
 
     await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
 
+    // SHA-256 de cada evidencia. Las cargadas con esta versión traen el del ORIGINAL (sha256Original, calculado sobre los bytes
+    // del archivo antes de cualquier reducción). Las anteriores no lo tienen y NO se inventa: se calcula sobre la imagen que
+    // hay guardada y se rotula como tal ('almacenada'), para que nadie lo tome por el hash del original.
+    const huellaAlmacenada = new Map();
+    for (const t of testsConEvidencia) {
+        for (const ev of (t.evidences || [])) {
+            if (ev.isEmpty || ev.sha256Original || !ev.image) continue;
+            const h = await sha256DeDataUri(ev.image);
+            if (h) huellaAlmacenada.set(ev, h);
+        }
+    }
+
     // Stats por estado del TC
     const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
     testsConEvidencia.forEach(t => {
@@ -3183,7 +3195,8 @@ async function buildAexFromGestor() {
             cameraMake: (ev.exif && ev.exif.cameraMake) || ev.cameraMake || null,
             cameraModel: (ev.exif && ev.exif.cameraModel) || ev.cameraModel || null,
             size: ev.size || ((ev.exif && ev.exif.size) ? ev.exif.size : null),
-            hash: ev.hash || null
+            hash: ev.sha256Original || huellaAlmacenada.get(ev) || ev.hash || null,
+            hashTipo: ev.sha256Original ? 'original' : (huellaAlmacenada.get(ev) ? 'almacenada' : (ev.hash ? 'original' : null))
         }));
 
         return {
@@ -3664,14 +3677,44 @@ async function exportarAex() {
         showNotification('Generando AEX vía Validation Suite...');
         aexJson._partnerBranding = typeof VS.fetchPartnerBranding === 'function'
             ? await VS.fetchPartnerBranding() : null;
-        await VS.renderDocument(aexJson, { download: true, fileName: fileName });
+        const pdfAex = await VS.renderDocument(aexJson, { download: true, fileName: fileName });
         showNotification('AEX generado: ' + fileName);
+        // El AEX sale del sistema y no se guarda: solo queda el registro (quién, cuándo, cuántas evidencias, SHA-256 del PDF).
+        registrarAexGenerado(aexJson, pdfAex).then((r) => {
+            if (!r || r.ok !== true) showNotification('El AEX se generó, pero no se pudo dejar el registro de auditoría en el servidor.', 'error');
+        });
     } catch (e) {
         console.error('[exportarAex] error:', e);
         showNotification('Error generando AEX: ' + e.message, 'error');
     }
 }
 
+/**
+ * Registra en la auditoría del servidor el AEX recién generado. Calcula el SHA-256 de los bytes del PDF que se entregan.
+ * El servidor toma el usuario de la sesión: acá solo se mandan datos del documento. Devuelve {ok} o null si falla.
+ */
+async function registrarAexGenerado(aexJson, pdfBlob) {
+    try {
+        const VSS = window.VS && window.VS.Storage;
+        const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        if (!VSS || typeof VSS.registrarAex !== 'function' || !pid || !pdfBlob || typeof pdfBlob.arrayBuffer !== 'function') return null;
+        const h = new Uint8Array(await window.crypto.subtle.digest('SHA-256', await pdfBlob.arrayBuffer()));
+        const sec = (aexJson.secciones || []).find(s => s.tipo === 'aex-registro-tc') || {};
+        const tcs = sec.tests || [];
+        const r = await VSS.registrarAex(pid, {
+            codigo: String((aexJson.document && aexJson.document.code) || 'AEX').replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 64),
+            protocolo: String((protocols.find(p => p.id === activeProtocolId) || {}).code || '').replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 64),
+            evidencias: tcs.reduce((n, t) => n + (t.evidencias || []).length, 0),
+            pruebas: tcs.length,
+            pdf_sha256: Array.from(h).map(x => x.toString(16).padStart(2, '0')).join(''),
+            pdf_bytes: Math.max(1, pdfBlob.size),
+            ancho_max: AEX_IMG_LADO_MAX,
+            calidad: AEX_IMG_CALIDAD[0]
+        });
+        return r && r.data ? r.data : null;
+    } catch (e) { console.warn('[aex] registro de auditoría:', e); return null; }
+}
+window.registrarAexGenerado = registrarAexGenerado;
 window.buildAexFromGestor = buildAexFromGestor;
 window.mergeExecutionResultsIntoInforme = mergeExecutionResultsIntoInforme;
 window.actualizarInformeDesdeGestor = actualizarInformeDesdeGestor;
@@ -8608,9 +8651,43 @@ function stopAutoCapture() {
 }
 
 /**
+ * SHA-256 (hex) de los bytes de un data URI (sin fetch: la política de seguridad del sitio no lo permite).
+ * Devuelve null si no se puede calcular (formato no base64 o sin crypto.subtle).
+ */
+async function sha256DeDataUri(uri) {
+    try {
+        if (typeof uri !== 'string' || !uri.startsWith('data:') || !window.crypto || !window.crypto.subtle) return null;
+        const i = uri.indexOf(',');
+        if (i < 0 || !/;base64$/i.test(uri.slice(0, i))) return null;
+        const bin = atob(uri.slice(i + 1));
+        const bytes = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+        const h = new Uint8Array(await window.crypto.subtle.digest('SHA-256', bytes));
+        return Array.from(h).map(x => x.toString(16).padStart(2, '0')).join('');
+    } catch (_) { return null; }
+}
+window.sha256DeDataUri = sha256DeDataUri;
+
+// SHA-256 de la captura ORIGINAL (los bytes del archivo o del pegado, antes de la reducción de compressImage), por imagen
+// guardada. saveToStorage lo copia a evidence.sha256Original, que viaja con la evidencia (sesión, snapshot, exportación).
+const _hashOriginalPorImagen = new Map();
+function _recordarHashOriginal(dataUriGuardada, hex) {
+    if (!hex || typeof dataUriGuardada !== 'string') return;
+    if (_hashOriginalPorImagen.size >= 400) _hashOriginalPorImagen.delete(_hashOriginalPorImagen.keys().next().value);
+    _hashOriginalPorImagen.set(dataUriGuardada, hex);
+}
+function _sellarHashOriginal(evidence) {
+    if (!evidence || !evidence.image) return;
+    const h = _hashOriginalPorImagen.get(evidence.image);
+    if (h) evidence.sha256Original = h;
+}
+
+/**
  * Comprimir imagen usando Canvas
  */
 function compressImage(img, callback, sourceType = 'unknown') {
+    // Huella de los bytes originales (img.src es el data URI del archivo tal como llegó), calculada en paralelo.
+    const _huellaOrig = sha256DeDataUri(img && img.src);
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
 
@@ -8661,7 +8738,9 @@ function compressImage(img, callback, sourceType = 'unknown') {
     const PNG_MAX_BYTES = 1.6 * 1024 * 1024;
     const entregar = (blob) => {
         const reader = new FileReader();
-        reader.onload = function (e) { callback(e.target.result, blob.size); };
+        reader.onload = function (e) {
+            _huellaOrig.then((hex) => { _recordarHashOriginal(e.target.result, hex); callback(e.target.result, blob.size); });
+        };
         reader.readAsDataURL(blob);
     };
     const comoJpeg = () => canvas.toBlob((blob) => entregar(blob), 'image/jpeg', quality);
@@ -9325,23 +9404,36 @@ window.imagenAPng = imagenAPng;
 // Todo PDF creado con pdfMake prepara antes sus imágenes: las WebP (pdfMake no las lee) y las PNG/JPEG pesadas pasan a JPEG liviano
 // (máx. 1400 px de lado, calidad 0,82) y se procesan de a pocas por vez. Antes se convertían todas juntas a PNG sin comprimir:
 // con cientos de capturas la pestaña se quedaba sin memoria (AEX de 120 MB que se colgaba). Los originales sin pérdida quedan en el servidor.
+// Capturas del AEX (nodos marcados con `evidenciaAex` por la plantilla): TODAS pasan por la reducción, sea cual sea su peso.
+// Parámetros elegidos con prueba de legibilidad (docs-privados/sdd-fase1/aex-legibilidad): el ancho es lo que decide si el texto
+// chico de pantalla se lee (por debajo de 1600 px se vuelve ilegible), la calidad JPEG casi no. Por eso: lado mayor 1600 px,
+// JPEG 0,70 y, si la imagen pesa más que el objetivo, 0,60 (piso: más abajo aparecen manchas en texto claro sobre fondo oscuro).
+// Una captura que ya pesa <= objetivo y no supera el lado máximo entra tal cual (lo más fiel y ya liviano).
+const AEX_IMG_LADO_MAX = 1600;
+const AEX_IMG_CALIDAD = [0.70, 0.60];
+const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
 (function () {
     if (!window.pdfMake || typeof window.pdfMake.createPdf !== 'function' || window.pdfMake.__imgLiviana) return;
     const original = window.pdfMake.createPdf.bind(window.pdfMake);
     const MAX_LADO = 1400, CALIDAD = 0.82, UMBRAL_CHARS = 200000, DE_A = 6;
+    const PERFIL_AEX = { lado: AEX_IMG_LADO_MAX, calidades: AEX_IMG_CALIDAD, objetivo: AEX_IMG_OBJETIVO_BYTES, aex: true };
+    const PERFIL_GENERAL = { lado: MAX_LADO, calidades: [CALIDAD], objetivo: 0, aex: false };
     // Conversión a JPEG liviano. Camino rápido: createImageBitmap + OffscreenCanvas (decodifica y codifica fuera del hilo principal);
     // si el navegador no lo soporta, el camino clásico con <img> + canvas.
-    const aJpegClasico = (dataUri) => new Promise((resolve) => {
+    const aJpegClasico = (dataUri, perfil) => new Promise((resolve) => {
         const esWebp = dataUri.startsWith('data:image/webp');
         const im = new Image();
         im.onload = () => {
             try {
-                const esc = Math.min(1, MAX_LADO / Math.max(im.naturalWidth, im.naturalHeight));
+                const lado = Math.max(im.naturalWidth, im.naturalHeight);
+                const esc = Math.min(1, perfil.lado / lado);
+                if (perfil.aex && esc === 1 && !esWebp && dataUri.length * 0.75 <= perfil.objetivo) { resolve(dataUri); return; }
                 const c = document.createElement('canvas');
                 c.width = Math.max(1, Math.round(im.naturalWidth * esc)); c.height = Math.max(1, Math.round(im.naturalHeight * esc));
                 const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
-                const out = c.toDataURL('image/jpeg', CALIDAD);
-                resolve(esWebp || out.length < dataUri.length ? out : dataUri);
+                let out = c.toDataURL('image/jpeg', perfil.calidades[0]);
+                for (let i = 1; i < perfil.calidades.length && out.length * 0.75 > perfil.objetivo; i++) out = c.toDataURL('image/jpeg', perfil.calidades[i]);
+                resolve(esWebp || esc < 1 || out.length < dataUri.length ? out : dataUri);
             } catch (_) { resolve(dataUri); }
         };
         im.onerror = () => resolve(dataUri);
@@ -9357,8 +9449,8 @@ window.imagenAPng = imagenAPng;
     const rapido = typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function';
     // Memoria entre exportaciones: la misma imagen (mismo texto) no se vuelve a convertir mientras no se recargue la página.
     const memoria = (window.__imgPdfMemoria = window.__imgPdfMemoria || new Map());
-    const aJpegLiviano = async (dataUri) => {
-        const clave = dataUri.length + ':' + dataUri.slice(-64) + ':' + dataUri.slice(40, 104);
+    const aJpegLiviano = async (dataUri, perfil = PERFIL_GENERAL) => {
+        const clave = (perfil.aex ? 'aex:' : '') + dataUri.length + ':' + dataUri.slice(-64) + ':' + dataUri.slice(40, 104);
         const est = (window.__pdfStats = window.__pdfStats || { hits: 0, convertidas: 0, rapidas: 0 });
         if (memoria.has(clave)) { est.hits++; return memoria.get(clave); }
         est.convertidas++;
@@ -9368,16 +9460,22 @@ window.imagenAPng = imagenAPng;
                 const esWebp = dataUri.startsWith('data:image/webp');
                 const blob = uriABlob(dataUri);   // sin fetch: la política de seguridad (CSP) del sitio no permite fetch de data:
                 const bmp = await createImageBitmap(blob);
-                const esc = Math.min(1, MAX_LADO / Math.max(bmp.width, bmp.height));
+                const esc = Math.min(1, perfil.lado / Math.max(bmp.width, bmp.height));
                 const w = Math.max(1, Math.round(bmp.width * esc)), h = Math.max(1, Math.round(bmp.height * esc));
-                const oc = new OffscreenCanvas(w, h); const g = oc.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.drawImage(bmp, 0, 0, w, h);
-                bmp.close && bmp.close();
-                const salida = await aDataUri(await oc.convertToBlob({ type: 'image/jpeg', quality: CALIDAD }));
-                out = (esWebp || salida.length < dataUri.length) ? salida : dataUri;
+                if (perfil.aex && esc === 1 && !esWebp && dataUri.length * 0.75 <= perfil.objetivo) {
+                    bmp.close && bmp.close(); out = dataUri;   // ya es liviana y no supera el lado máximo: entra sin tocar
+                } else {
+                    const oc = new OffscreenCanvas(w, h); const g = oc.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.drawImage(bmp, 0, 0, w, h);
+                    bmp.close && bmp.close();
+                    let salida = await aDataUri(await oc.convertToBlob({ type: 'image/jpeg', quality: perfil.calidades[0] }));
+                    for (let i = 1; i < perfil.calidades.length && salida.length * 0.75 > perfil.objetivo; i++)
+                        salida = await aDataUri(await oc.convertToBlob({ type: 'image/jpeg', quality: perfil.calidades[i] }));
+                    out = (esWebp || esc < 1 || salida.length < dataUri.length) ? salida : dataUri;
+                }
                 est.rapidas++;
             } catch (_) { out = null; }
         }
-        if (out === null) out = await aJpegClasico(dataUri);
+        if (out === null) out = await aJpegClasico(dataUri, perfil);
         memoria.set(clave, out);
         return out;
     };
@@ -9389,7 +9487,10 @@ window.imagenAPng = imagenAPng;
         visto.add(nodo);
         for (const k of Object.keys(nodo)) {
             const v = nodo[k];
-            if (typeof v === 'string') { if (necesita(v)) lista.push([nodo, k]); }
+            if (typeof v === 'string') {
+                if (k === 'image' && nodo.evidenciaAex && v.startsWith('data:image/') && !v.startsWith('data:image/svg') && !v.startsWith('data:image/gif')) lista.push([nodo, k, PERFIL_AEX]);
+                else if (necesita(v)) lista.push([nodo, k]);
+            }
             else if (v && typeof v === 'object') { if (typeof Node !== 'undefined' && v instanceof Node) continue; reunir(v, lista, visto, nivel + 1); }
         }
     };
@@ -9406,9 +9507,9 @@ window.imagenAPng = imagenAPng;
         }
         const cache = new Map();   // la misma imagen repetida en el documento se convierte una sola vez
         for (let i = 0; i < lista.length; i += DE_A) {
-            await Promise.all(lista.slice(i, i + DE_A).map(async ([nodo, k]) => {
-                const v = nodo[k]; if (!cache.has(v)) cache.set(v, aJpegLiviano(v));
-                nodo[k] = await cache.get(v);
+            await Promise.all(lista.slice(i, i + DE_A).map(async ([nodo, k, perfil]) => {
+                const v = nodo[k]; const ck = (perfil ? 'aex:' : '') + v; if (!cache.has(ck)) cache.set(ck, aJpegLiviano(v, perfil));
+                nodo[k] = await cache.get(ck);
             }));
             if (aviso) aviso.textContent = 'Preparando imágenes del PDF… ' + Math.min(i + DE_A, lista.length) + '/' + lista.length;
             await new Promise((r) => setTimeout(r, 0));   // cede el hilo: la página no se congela
@@ -9426,7 +9527,7 @@ window.imagenAPng = imagenAPng;
             visto.add(nodo);
             for (const k of Object.keys(nodo)) {
                 const v = nodo[k];
-                if (k === 'image' && typeof v === 'string' && v.startsWith('data:image/') && v.length < UMBRAL_CHARS) {
+                if (k === 'image' && typeof v === 'string' && v.startsWith('data:image/') && v.length < UMBRAL_CHARS && !nodo.evidenciaAex) {
                     if (!nombres.has(v)) { const n = 'img_rep_' + nombres.size; nombres.set(v, n); dic[n] = v; }
                     nodo[k] = nombres.get(v);
                 } else if (v && typeof v === 'object') { if (typeof Node !== 'undefined' && v instanceof Node) continue; nombrar(v, visto, nivel + 1); }
@@ -12808,6 +12909,7 @@ async function processMobilePhoto(photo) {
 
     // Llenar la evidencia con los datos de la foto + metadata
     targetEvidence.image = photo.image;
+    delete targetEvidence.sha256Original;   // la foto del móvil no pasó por compressImage: no hay hash del original
     targetEvidence.description = photo.description || targetEvidence.description || 'Foto desde movil';
     targetEvidence.operacion = photo.operacion || targetEvidence.operacion || '';
     targetEvidence.resultado = photo.resultado || 'PASA';

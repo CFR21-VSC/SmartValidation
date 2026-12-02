@@ -322,7 +322,7 @@
                     Array.isArray(t.evidences) && t.evidences.some(ev => !ev.isEmpty && ev.image));
                 if (testsConFotos.length > 0) {
                     try {
-                        const aexDinamico = global.drpBuildAexFromGestor();
+                        const aexDinamico = await global.drpBuildAexFromGestor();
                         if (aexDinamico && aexDinamico.type === 'AEX') {
                             // Reemplazar o agregar AEX en la copia del paquete
                             const aexIdx = pkg.findIndex(d => d.type === 'AEX');
