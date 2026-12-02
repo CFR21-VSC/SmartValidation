@@ -27,7 +27,7 @@ from test_firma_status import BRIDGE_KEY, Firmas, doc as firma_doc, sellado
 ROOT = Path(__file__).resolve().parent.parent
 PW = "clave-de-prueba-1"
 SCRATCH = os.environ.get("SV_SCRATCH_DOCAPI") or (
-    "C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad/docapi")
+    os.path.join(tempfile.gettempdir(), "sv_tests_docapi"))
 
 
 def _tmp(prefijo):

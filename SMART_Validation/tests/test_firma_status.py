@@ -22,7 +22,7 @@ from test_hallazgos_servidor import Srv
 
 BRIDGE_KEY = "test-bridge-key-" + uuid.uuid4().hex
 SCRATCH = os.environ.get("SV_SCRATCH_APROB") or (
-    "C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad/aprob")
+    os.path.join(tempfile.gettempdir(), "sv_tests_aprob"))
 
 _RE_STATUS = re.compile(r"^/bridge/projects/([^/]+)/documents-status$")
 

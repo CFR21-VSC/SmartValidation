@@ -1,8 +1,7 @@
 // Biblioteca de la prueba de ida y vuelta de exportacion/importacion de proyecto (roundtrip_export.e2e.cjs).
 // Solo ayudas: arma un proyecto representativo, vuelca el estado (servidor + navegador) y compara.
 // No toca codigo de la aplicacion. Reutiliza _helper.cjs sin modificarlo.
-process.env.SV_TMP_BASE = process.env.SV_TMP_BASE ||
-  'C:/Users/fjbon/AppData/Local/Temp/claude/663062e186c3064a/0d014408-818f-4973-b2cf-66994723645a/scratchpad/rt';
+process.env.SV_TMP_BASE = require('../_playwright.cjs').tmpBase('rt');
 const H = require('./_helper.cjs');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { esperar, hasta, sql, getJson } = H;
