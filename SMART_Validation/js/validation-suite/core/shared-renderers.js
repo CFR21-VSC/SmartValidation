@@ -624,7 +624,7 @@
                     { text: fmt(f.signed_at), fontSize: 8, italics: true, color: C.textSoft, margin: [0, 0, 0, 3] },
                     { text: 'Huella (SHA-256):', fontSize: 7, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
                     { text: huella || '—', fontSize: 7, italics: true, color: C.text, margin: [0, 0, 0, 4] },
-                    { text: 'Firmado electrónicamente. El documento sellado no puede modificarse; cualquier cambio exige reabrirlo en la Suite de Firmas.', fontSize: 7, italics: true, color: C.textSoft, margin: [0, 0, 0, 6] }
+                    { text: 'Firmado electrónicamente. El documento sellado no puede modificarse.', fontSize: 7, italics: true, color: C.textSoft, margin: [0, 0, 0, 6] }
                 ],
                 fillColor: '#F4F6F8',
                 margin: [0, 0, 0, 6]

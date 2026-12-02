@@ -3940,9 +3940,9 @@
                 if (!r.data.ok) {
                     const reason = r.data.reason;
                     const msgs = {
-                        multi_firmas: 'No se pudo enviar «' + code + '»: hay más de un documento ' + docType + ' en el proyecto y Firmas todavía maneja uno solo por tipo.',
+                        multi_firmas: 'No se pudo enviar «' + code + '»: hay más de un documento ' + docType + ' en el proyecto y Firmas todavía maneja uno solo por tipo.' + (r.data.first ? ' Por ahora solo se puede enviar «' + r.data.first + '».' : ''),
                         multi_disabled: 'No se pudo enviar «' + code + '»: este proyecto no admite más de un documento ' + docType + ' en Firmas.',
-                        aprobado: '«' + code + '» está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas.',
+                        aprobado: '«' + code + '» está aprobado y sellado en la Suite de Firmas. No se puede modificar.',
                         firmas_sin_dato: 'No se pudo confirmar con la Suite de Firmas el estado de «' + code + '». Probá de nuevo en unos minutos.',
                         ambiguous: 'No se pudo enviar: hay varios documentos ' + docType + ' y no se pudo elegir uno.',
                         not_found: 'No se pudo enviar «' + code + '»: el servidor no lo tiene guardado.',

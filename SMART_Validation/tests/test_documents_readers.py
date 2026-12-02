@@ -277,19 +277,27 @@ def test_send_to_firmas_multi_type_409(env):
     assert put(s, pid, "PIQ", contrato("PIQ-MOD01", "PIQ"), code="PIQ-MOD01").status_code == 200
     assert put(s, pid, "PIQ", contrato("PIQ-MOD02", "PIQ"), code="PIQ-MOD02").status_code == 200
     firmas.reset()
-    for sufijo in ("", "?code=PIQ-MOD01"):
-        r = requests.post(f"{s.base}/api/projects/{pid}/documents/PIQ/send-to-firmas{sufijo}", timeout=20)
-        assert r.status_code == 409, r.text
-        j = r.json()
-        assert j["ok"] is False and j["reason"] == "multi_firmas"
-        assert "«PIQ-MOD0" in j["error"] and "otro PIQ en el proyecto" in j["error"]
-        assert j["error"].startswith("La Suite de Firmas todavía recibe un documento por tipo; «PIQ-MOD0")
+    # sin decir cual (hay dos): no se adivina
+    r = requests.post(f"{s.base}/api/projects/{pid}/documents/PIQ/send-to-firmas", timeout=20)
+    assert r.status_code == 409 and r.json()["reason"] == "multi_firmas", r.text
+    # el segundo (mas nuevo) no se manda por ahora, y el aviso explica cual si se puede
+    r = requests.post(f"{s.base}/api/projects/{pid}/documents/PIQ/send-to-firmas?code=PIQ-MOD02", timeout=20)
+    assert r.status_code == 409, r.text
+    j = r.json()
+    assert j["ok"] is False and j["reason"] == "multi_firmas"
+    assert j["error"].startswith("La Suite de Firmas todavía recibe un documento por tipo; «PIQ-MOD02»")
+    assert "otro PIQ en el proyecto" in j["error"] and "solo se puede enviar «PIQ-MOD01»" in j["error"]
     g = requests.get(f"{s.base}/api/projects/{pid}/documents/PIQ/firmas-comments?code=PIQ-MOD02", timeout=20)
     assert g.status_code == 409 and g.json()["reason"] == "multi_firmas"
     g = requests.get(f"{s.base}/api/projects/{pid}/documents/PIQ/firmas-comments", timeout=20)
     assert g.status_code == 409 and g.json()["reason"] == "multi_firmas"
     assert firmas.puts == []                                  # nada llego a Firmas
     assert _audit(s, pid, "sent_to_firmas") == []
+    # el primero (el mas antiguo) SI se puede enviar
+    r = requests.post(f"{s.base}/api/projects/{pid}/documents/PIQ/send-to-firmas?code=PIQ-MOD01", timeout=20)
+    assert r.status_code == 200, r.text
+    assert len(firmas.puts) == 1 and firmas.puts[0][1]["json_data"]["document"]["code"] == "PIQ-MOD01"
+    assert len(_audit(s, pid, "sent_to_firmas")) == 1
 
 
 # ───────────────────────── correcciones desde Firmas ─────────────────────────

@@ -488,7 +488,7 @@
         const c = '«' + (code || 'el documento') + '»';
         switch (r && r.reason) {
             case 'aprobado':
-                return c + ' está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas. Tus cambios siguen en pantalla, sin guardar.';
+                return c + ' está aprobado y sellado en la Suite de Firmas. No se puede modificar. Lo que escribiste queda en la lista de documentos sin guardar, donde podés descargarlo.';
             case 'firmas_sin_dato':
                 return 'No se guardó ' + c + ': no se pudo confirmar con la Suite de Firmas si está aprobado. Tus cambios siguen en pantalla; probá de nuevo en unos minutos.';
             case 'code_taken':
@@ -516,6 +516,19 @@
             entry.serverCode = g.doc.code || entry.code;
             entry.serverHash = D.hash(entry.data);
         }
+    }
+
+    // El guardado fallo: pasa lo escrito a la entrada local con la marca del motivo (mismo mecanismo que la
+    // sincronizacion en segundo plano: espera creciente si es transitorio, bloqueado si es permanente) y lo persiste.
+    async function vsKeepUnsaved(entry, data, r) {
+        const D = global.VS && global.VS.Docs;
+        if (!D || typeof D.noteFailure !== 'function') return;
+        try {
+            entry.data = data;
+            D.noteFailure(entry, r);
+            if (typeof global.saveToStorage === 'function') await global.saveToStorage();
+            if (typeof global.renderPackagePanel === 'function') global.renderPackagePanel();
+        } catch (e) { console.warn('[suite-ui] no se pudo conservar lo escrito:', e); }
     }
 
     // Vuelve a cargar en el editor el contenido de la entrada (después de quedarse con la versión del servidor).
@@ -601,6 +614,9 @@
                 r = { ok: true };
             }
             if (!r.ok) {
+                // Lo escrito no se pierde: queda en la copia local de la entrada (marcada con el motivo), sale en la
+                // lista "documentos sin guardar", sobrevive a recargar y se sube solo cuando se pueda (VS.Docs).
+                if (r.reason !== 'conflict') await vsKeepUnsaved(entry, data, r);
                 vsNotify(vsSaveErrorText(r, oldCode), 'error');
                 return false;
             }
@@ -612,7 +628,7 @@
             entry.serverCode = cand.serverCode;
             entry.serverRev = cand.serverRev;
             entry.serverHash = cand.serverHash;
-            delete entry.conflict;
+            delete entry.conflict; delete entry.blocked; delete entry.retry;
             entry.version = (data.document && data.document.version) || entry.version;
             entry.title = (data.document && data.document.titleEs) || entry.title;
             entry.loadedAt = new Date().toISOString();

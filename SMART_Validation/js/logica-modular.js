@@ -416,7 +416,7 @@ window._vsHandleDocsPull = function (pid, rep) {
 /** Textos para el usuario por `reason` (nunca se decide por el texto que manda el servidor). */
 function _vsMotivoTexto(reason) {
     switch (reason) {
-        case 'aprobado': return 'Está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas.';
+        case 'aprobado': return 'Está aprobado y sellado en la Suite de Firmas. No se puede modificar.';
         case 'too_large': return 'Es demasiado grande para el servidor.';
         case 'type_mismatch': return 'El tipo del documento no coincide con el del documento que ya existe en el servidor con ese código.';
         case 'invalid_code': return 'El código del documento no es válido.';
@@ -479,6 +479,7 @@ function _vsActualizarSinGuardar() {
         const pid = _vsProyectoActivo();
         const lista = (pid && window.VS && window.VS.Docs) ? window.VS.Docs.pending(packageDocs) : [];
         let btn = document.getElementById('docsSinGuardarBtn');
+        try { _vsProgramarReintento(); } catch (_) {}
         if (!lista.length) { if (btn) btn.remove(); return; }
         if (!btn) {
             btn = document.createElement('button');
@@ -638,10 +639,11 @@ window.vsAbrirConflicto = async function (pid, entry, opts) {
             nodos.push(_vsParrafo('Si aceptás el borrado, tu versión se descarga antes como archivo de rescate y el documento se quita de este proyecto.'));
         } else if (aprobado) {
             tituloVentana = 'El documento está aprobado';
-            nodos.push(_vsParrafo('Este documento está aprobado en la Suite de Firmas, por eso no se puede guardar. Para cambiarlo hay que reabrirlo en la Suite de Firmas. Tu versión sigue en este navegador.'));
+            nodos.push(_vsParrafo('Este documento está aprobado y sellado en la Suite de Firmas. No se puede modificar. Tu versión sigue en este navegador: podés descargarla para no perderla.'));
             if (quien || cuando) nodos.push(_vsParrafo(`Versión del servidor: guardada${quien ? ' por ' + quien : ''}${cuando ? ' el ' + _vsFechaHora(cuando) : ''}.`));
             botones = [
-                { texto: 'Quedarme con la versión del servidor', valor: 'server', clase: 'drp-dialog-btn-ok' },
+                { texto: 'Descargar lo que escribí', valor: 'descargar', clase: 'drp-dialog-btn-ok' },
+                { texto: 'Quedarme con la versión del servidor', valor: 'server', clase: 'drp-dialog-btn-cancel' },
                 { texto: 'Decidir después', valor: 'later', clase: 'drp-dialog-btn-cancel' },
             ];
             nodos.push(_vsParrafo('Si te quedás con la del servidor, tu versión se descarga antes como archivo de rescate.'));
@@ -671,6 +673,10 @@ window.vsAbrirConflicto = async function (pid, entry, opts) {
             }
             _vsActualizarSinGuardar();
             return { resolved: 'later' };
+        }
+        if (eleccion === 'descargar') {
+            novedad = `Tu versión quedó descargada como ${_vsDescargarRescate(codigo, local)}.`;
+            continue;
         }
         if (eleccion === 'server') {
             const nombre = _vsDescargarRescate(codigo, local);
@@ -747,6 +753,16 @@ window.vsAbrirSinGuardar = async function () {
                 else txt = 'Todavía no se subió.';
                 motivo.textContent = txt;
                 li.appendChild(motivo);
+                const bd = document.createElement('button');
+                bd.type = 'button';
+                bd.className = 'drp-dialog-btn-cancel docs-sin-guardar-descargar';
+                bd.textContent = 'Descargar lo escrito';
+                bd.setAttribute('aria-label', 'Descargar lo escrito de ' + it.code);
+                bd.addEventListener('click', () => {
+                    const nombre = _vsDescargarRescate(it.code, it.entry.data);
+                    showNotification('Lo escrito de «' + it.code + '» quedó descargado como ' + nombre + '.', 'info', 6000);
+                });
+                li.appendChild(bd);
                 if (it.state === 'conflict' || (it.state === 'blocked' && it.reason === 'aprobado')) {
                     const b = document.createElement('button');
                     b.type = 'button';
@@ -873,6 +889,12 @@ async function _flushPendingSyncQueue() {
 }
 
 window.addEventListener('online', () => _flushPendingSyncQueue().catch(() => {}));
+// Volvio la red: lo que quedo esperando por falta de conexion se reintenta ya (sin esperar el turno creciente).
+window.addEventListener('online', () => {
+    let hubo = false;
+    packageDocs.forEach(e => { if (e && e.retry && e.retry.reason === 'network') { delete e.retry; hubo = true; } });
+    if (hubo) _syncDocsToServer().catch(() => {});
+});
 setTimeout(() => _flushPendingSyncQueue().catch(() => {}), 4000);  // por si quedó algo de una sesión anterior
 setInterval(() => _flushPendingSyncQueue().catch(() => {}), 20000);
 

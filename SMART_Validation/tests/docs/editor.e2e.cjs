@@ -104,7 +104,7 @@ const c = B.contadores('Editor Task 10');
       await pg.close();
     }
 
-    // (d) documento aprobado: aviso, entrada local sin cambios, el texto sigue en el editor
+    // (d) documento aprobado: aviso, lo escrito se conserva en la entrada local (bloqueado), el texto sigue en el editor
     {
       const { pg, st } = await nueva();
       await pg.route(RUTA_URS, rt => rt.request().method() === 'PUT'
@@ -114,8 +114,8 @@ const c = B.contadores('Editor Task 10');
       const antes = await tituloEntrada(pg, COD);
       await editarTitulo(pg, 'TITULO-APROBADO');
       await guardar(pg);
-      c.ok(await hayAviso(st, 'aprobado en la Suite de Firmas'), '(d) aviso "aprobado en la Suite de Firmas": ' + JSON.stringify(await st.avisos()));
-      c.ok(await tituloEntrada(pg, COD) === antes, '(d) la entrada local no cambio');
+      c.ok(await hayAviso(st, 'aprobado y sellado en la Suite de Firmas'), '(d) aviso "aprobado en la Suite de Firmas": ' + JSON.stringify(await st.avisos()));
+      c.ok(await tituloEntrada(pg, COD) === 'TITULO-APROBADO' && antes !== 'TITULO-APROBADO', '(d) lo escrito queda en la copia local (bloqueado, en la lista de no guardados), no se pierde');
       c.ok(await tituloEditor(pg) === 'TITULO-APROBADO', '(d) el editor conserva lo escrito');
       await pg.unroute(RUTA_URS);
       await pg.close();
@@ -129,6 +129,10 @@ const c = B.contadores('Editor Task 10');
       await guardar(pg);
       c.ok(await hayAviso(st, 'ya lo usa otro documento'), '(e) aviso de codigo en uso: ' + JSON.stringify(await st.avisos()));
       c.ok(await pg.evaluate((cod) => window.packageDocs.some(d => d.code === cod), COD), '(e) la entrada local sigue con su codigo');
+      c.ok(await pg.evaluate((cod) => window.VS.Docs.pending(window.packageDocs).some(x => x.code === cod && x.state === 'blocked' && x.reason === 'code_taken'), COD), '(e) lo escrito queda en la lista de no guardados, bloqueado por codigo en uso');
+      // se descarta lo escrito (se vuelve a la version del servidor) para no arrastrarlo a los casos siguientes
+      await pg.evaluate(async (cod) => { const e = window.packageDocs.find(d => d.code === cod); await window.VS.Docs.adoptServer(window.vsActiveProjectId ? window.vsActiveProjectId() : window.ValidationSuite.projects.getActiveId(), e); await window.saveToStorage(); }, COD);
+      await B.esperar(1800);
       const a = await srvDoc(COD), b = await srvDoc(COD2);
       c.ok(a && a.ok && b && b.ok && a.document.content.document.code === COD && b.document.content.document.code === COD2, '(e) el servidor conserva ambos documentos');
       await pg.close();
@@ -177,11 +181,12 @@ const c = B.contadores('Editor Task 10');
     // (h) enviar a Firmas con dos PIQ: aviso multi_firmas
     {
       const { pg, st } = await nueva();
-      await pg.evaluate((cod) => window.openProjectDocEditor(cod), piq.document.code);
-      await pg.waitForFunction((cod) => document.getElementById('vsJsonEditor').value.includes('"' + cod + '"'), piq.document.code, { timeout: 15000 });
+      // el segundo PIQ (el mas nuevo) no se manda por ahora; el aviso dice cual si se puede
+      await pg.evaluate((cod) => window.openProjectDocEditor(cod), piq2.document.code);
+      await pg.waitForFunction((cod) => document.getElementById('vsJsonEditor').value.includes('"' + cod + '"'), piq2.document.code, { timeout: 15000 });
       await pg.evaluate(() => window.vsSendToFirmas());
       await B.esperar(1500);
-      c.ok(await hayAviso(st, 'más de un documento PIQ'), '(h) aviso de multi_firmas: ' + JSON.stringify(await st.avisos()));
+      c.ok(await hayAviso(st, 'más de un documento PIQ') && await hayAviso(st, 'Por ahora solo se puede enviar «' + piq.document.code + '»'), '(h) aviso de multi_firmas que explica cual se puede enviar: ' + JSON.stringify(await st.avisos()));
       c.ok(st.nativos.length === 0, '(h) sin dialogos nativos (' + st.nativos.join(' | ') + ')');
       c.ok(!st.pedidos.some(p => p.startsWith('PUT')), '(h) sin cambios no se hace PUT antes de enviar (' + st.pedidos.join(', ') + ')');
       await pg.close();

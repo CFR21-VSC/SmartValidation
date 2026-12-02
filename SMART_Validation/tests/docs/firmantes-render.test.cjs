@@ -26,7 +26,7 @@ const c = B.contadores('firmantes-render');
     const ahora = Math.floor(Date.now() / 1000);
     const f1 = { doc_type: 'URS', round_status: 'sealed', phase: 'approval', signed_at: ahora, role_label: 'Aprobador', display_name: 'Ana Aprobadora', signature_name: 'Ana A.', username: 'ana', audit_hash: HASH };
     const f2 = { doc_type: 'URS', round_status: 'sealed', phase: 'approval', signed_at: ahora, role_label: 'Revisor', display_name: 'Beto Revisor', username: 'beto', json_hash: 'JSONHASH' + HASH };
-    const LEY = 'Firmado electrónicamente. El documento sellado no puede modificarse; cualquier cambio exige reabrirlo en la Suite de Firmas.';
+    const LEY = 'Firmado electrónicamente. El documento sellado no puede modificarse.';
 
     const a = await render(JSON.parse(JSON.stringify(urs)));
     c.ok(!a.includes('Firmas electrónicas') && !a.includes('Firmado electrónicamente'), '(a) sin _sealedSigners no hay bloque ni leyenda');

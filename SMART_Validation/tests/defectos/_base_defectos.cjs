@@ -10,7 +10,13 @@ const PY = require('../_playwright.cjs').pythonExe();
 const TMP_BASE = require('../_playwright.cjs').tmpBase('dedit');
 
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
-const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+// Puerto libre; con SV_PORT_MIN/SV_PORT_MAX se busca dentro de ese rango (por defecto, uno cualquiera libre).
+const libre = async () => {
+  const min = parseInt(process.env.SV_PORT_MIN || '0', 10), max = parseInt(process.env.SV_PORT_MAX || '0', 10);
+  const probar = (puerto) => new Promise(r => { const s = net.createServer(); s.once('error', () => r(0)); s.listen(puerto, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  if (min && max >= min) { for (let p = min; p <= max; p++) { const ok = await probar(p); if (ok) return ok; } throw new Error('sin puertos libres en ' + min + '-' + max); }
+  return probar(0);
+};
 const fixture = (nombre) => JSON.parse(fs.readFileSync(path.join(FIX, nombre + '.json'), 'utf8'));
 
 function contadores(titulo) {
