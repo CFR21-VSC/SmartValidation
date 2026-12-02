@@ -283,6 +283,156 @@ t('19 pull: si el usuario edita mientras se trae el contenido, no se pisa (confl
   assert.ok(e.conflict);
 });
 
+// ── Correccion 1 y 2: reintentos, lista de no guardados y resolucion de conflictos ─────────────
+const fallo = (status, reason, extra) => ({ status, json: Object.assign({ ok: false, reason, error: 'texto del servidor' }, extra || {}) });
+const sucia = (o) => entry(Object.assign({ code: 'A', serverRev: 1, serverCode: 'A', serverHash: 'otro' }, o || {}));
+const PERMANENTES = [['aprobado', 409], ['too_large', 413], ['type_mismatch', 400], ['invalid_code', 400], ['code_taken', 409], ['multi_disabled', 409], ['multi_firmas', 409], ['ambiguous', 409]];
+
+t('20 motivo permanente: queda bloqueada con motivo y huella; no se reintenta hasta que cambie el contenido', async () => {
+  for (const [reason, status] of PERMANENTES) {
+    const { D, pedidos } = crear(() => fallo(status, reason));
+    const e = sucia();
+    const r1 = await D.syncPackage('P', [e]);
+    assert.strictEqual(pedidos.length, 1, reason);
+    assert.strictEqual(e.blocked.reason, reason);
+    assert.strictEqual(e.blocked.hash, D.hash(e.data));
+    deep(r1.failed.map(f => f.reason), [reason]);
+    await D.syncPackage('P', [e]); await D.syncPackage('P', [e]);
+    assert.strictEqual(pedidos.length, 1, reason + ': sin reintentos mientras el contenido no cambie');
+    e.data = { type: 'URS', a: 2 };
+    await D.syncPackage('P', [e]);
+    assert.strictEqual(pedidos.length, 2, reason + ': al modificarlo se reintenta una vez');
+    assert.strictEqual(e.blocked.hash, D.hash(e.data), 'la huella nueva');
+    await D.syncPackage('P', [e]);
+    assert.strictEqual(pedidos.length, 2, reason + ': y vuelve a quedar bloqueada');
+  }
+});
+t('21 motivo transitorio: espera creciente 1, 2, 5, 10 min (tope 10) y no se reintenta antes', async () => {
+  for (const [status, reason] of [[0, 'network'], [503, 'firmas_sin_dato'], [500, 'internal'], [504, 'timeout']]) {
+    let ahora = 1000000;
+    const { D, pedidos } = crear(() => (status === 0 ? new Error('red') : fallo(status, reason)));
+    D.now = () => ahora;
+    const e = sucia();
+    const espera = [];
+    for (let i = 0; i < 6; i++) {
+      await D.syncPackage('P', [e]);
+      const n = pedidos.length;
+      assert.strictEqual(n, i + 1, reason + ' intento ' + i);
+      espera.push((e.retry.nextAt - ahora) / 60000);
+      await D.syncPackage('P', [e]);              // otro autoguardado enseguida: no sube
+      assert.strictEqual(pedidos.length, n, reason + ' no reintenta en cada autoguardado');
+      ahora = e.retry.nextAt;                     // llega la hora
+    }
+    deep(espera, [1, 2, 5, 10, 10, 10]);
+  }
+});
+t('21b transitoria: el aviso sale una sola vez (los fallos siguientes no vienen marcados como primeros)', async () => {
+  let ahora = 0;
+  const { D, eventos } = crear(() => new Error('red'));
+  D.now = () => ahora;
+  const e = sucia();
+  await D.syncPackage('P', [e]);
+  assert.strictEqual(eventos[0].detail.failed[0].first, true, 'el primero si');
+  const antes = eventos.length;
+  ahora = e.retry.nextAt; await D.syncPackage('P', [e]);
+  const nuevos = eventos.slice(antes).filter(ev => (ev.detail.failed || []).some(f => f.first));
+  assert.strictEqual(nuevos.length, 0, 'el segundo fallo no es "first"');
+});
+t('22 al guardar bien se limpian bloqueo y espera; retryNow las limpia sin esperar', async () => {
+  let ok1 = false;
+  const { D, pedidos } = crear(() => (ok1 ? ok({ code: 'A', rev: 2 }) : fallo(409, 'aprobado')));
+  const e = sucia();
+  await D.syncPackage('P', [e]);
+  assert.ok(e.blocked);
+  ok1 = true;
+  await D.syncPackage('P', [e]);
+  assert.strictEqual(pedidos.length, 1, 'sigue bloqueada aunque el servidor ya lo permita');
+  assert.strictEqual(D.retryNow([e]), 1);
+  assert.strictEqual(e.blocked, undefined);
+  await D.syncPackage('P', [e]);
+  assert.strictEqual(pedidos.length, 2);
+  assert.strictEqual(e.blocked, undefined); assert.strictEqual(e.retry, undefined);
+  assert.strictEqual(D.isDirty(e), false);
+});
+t('23 pending: lista que no esta guardado, el estado y el porque', async () => {
+  const { D } = crear(() => ok({}));
+  const limpia = entry({ code: 'L', serverRev: 1, serverCode: 'L' }); limpia.serverHash = D.hash(limpia.data);
+  const conf = sucia({ code: 'C' }); conf.conflict = { currentRev: 3, at: 1, hash: D.hash(conf.data), updatedBy: 'ana', updatedAt: '2026-01-01' };
+  const blo = sucia({ code: 'B' }); blo.blocked = { reason: 'aprobado', hash: D.hash(blo.data), error: 'x', at: 1 };
+  const viejoBlo = sucia({ code: 'V' }); viejoBlo.blocked = { reason: 'aprobado', hash: 'otra', error: 'x', at: 1 };
+  const ret = sucia({ code: 'R' }); ret.retry = { reason: 'network', fails: 2, nextAt: 99, error: 'x' };
+  const nueva = entry({ code: 'N' });
+  const peo = { type: 'PEOPLE', code: 'PEOPLE', data: { a: 1 } };
+  const p = D.pending([limpia, conf, blo, viejoBlo, ret, nueva, peo]);
+  deep(p.map(x => x.code + ':' + x.state + ':' + (x.reason || '')), ['C:conflict:conflict', 'B:blocked:aprobado', 'V:pending:', 'R:retry:network', 'N:pending:']);
+  assert.strictEqual(p[0].updatedBy, 'ana');
+  assert.strictEqual(p[3].nextAt, 99);
+});
+t('24 409 conflict guarda quien y cuando; 404 en PUT marca documento borrado', async () => {
+  const { D } = crear(() => fallo(409, 'conflict', { current_rev: 4, updated_by: 'ana', updated_at: '2026-02-03 10:00:00' }));
+  const e = sucia();
+  const r = await D.syncPackage('P', [e]);
+  assert.strictEqual(e.conflict.updatedBy, 'ana');
+  assert.strictEqual(e.conflict.updatedAt, '2026-02-03 10:00:00');
+  assert.strictEqual(e.conflict.currentRev, 4);
+  deep(r.conflicts, ['A']);
+  const { D: D2, pedidos } = crear(() => fallo(404, 'not_found'));
+  const e2 = sucia();
+  const r2 = await D2.syncPackage('P', [e2]);
+  assert.strictEqual(e2.conflict.deleted, true);
+  deep(r2.conflicts, ['A']);
+  await D2.syncPackage('P', [e2]);
+  assert.strictEqual(pedidos.length, 1, 'no se reintenta solo');
+});
+t('25 overwrite: lee la rev actual con GET y guarda con expectedRev = esa rev', async () => {
+  const { D, pedidos } = crear((p) => p.method === 'GET'
+    ? ok({ document: { code: 'A', doc_type: 'URS', rev: 7, updated_by: 'ana', updated_at: 'ayer', content: { z: 1 } } })
+    : ok({ code: 'A', rev: 8, changed: true }));
+  const e = sucia(); e.conflict = { currentRev: 7, at: 1, hash: D.hash(e.data) };
+  const r = await D.overwrite('P', e, { shownRev: 7 });
+  assert.strictEqual(r.ok, true);
+  deep(pedidos.map(p => p.method), ['GET', 'PUT']);
+  assert.strictEqual(pedidos[1].body.expectedRev, 7);
+  assert.strictEqual(e.serverRev, 8); assert.strictEqual(e.conflict, undefined);
+});
+t('25b overwrite: si el servidor cambio otra vez, no pisa: devuelve changed con el conflicto actualizado', async () => {
+  const { D, pedidos } = crear(() => ok({ document: { code: 'A', doc_type: 'URS', rev: 9, updated_by: 'beto', updated_at: 'hoy', content: { z: 2 } } }));
+  const e = sucia(); e.conflict = { currentRev: 7, at: 1, hash: D.hash(e.data), updatedBy: 'ana' };
+  const r = await D.overwrite('P', e, { shownRev: 7 });
+  assert.strictEqual(r.ok, false); assert.strictEqual(r.reason, 'changed');
+  assert.strictEqual(pedidos.length, 1, 'ningun PUT');
+  assert.strictEqual(e.conflict.currentRev, 9); assert.strictEqual(e.conflict.updatedBy, 'beto');
+});
+t('25c overwrite: aprobado se informa; documento borrado (GET 404) se informa', async () => {
+  const { D } = crear((p) => p.method === 'GET'
+    ? ok({ document: { code: 'A', doc_type: 'URS', rev: 7, content: {} } })
+    : fallo(409, 'aprobado'));
+  const e = sucia();
+  const r = await D.overwrite('P', e, { shownRev: 7 });
+  assert.strictEqual(r.reason, 'aprobado');
+  assert.strictEqual(e.blocked.reason, 'aprobado');
+  const { D: D2, pedidos } = crear(() => fallo(404, 'not_found'));
+  const r2 = await D2.overwrite('P', sucia(), { shownRev: 7 });
+  assert.strictEqual(r2.reason, 'not_found');
+  assert.strictEqual(pedidos.length, 1);
+});
+t('26 adoptServer reemplaza la copia local por la del servidor y limpia marcas; recreate usa expectedRev 0', async () => {
+  const { D, pedidos } = crear((p) => p.method === 'GET'
+    ? ok({ document: { code: 'A', doc_type: 'URS', rev: 7, title: 'T', file_name: 'f.json', doc_version: '2', content: { type: 'URS', srv: true } } })
+    : ok({ code: 'A', rev: 1, created: true }));
+  const e = sucia(); e.conflict = { currentRev: 7, at: 1, hash: 'x' }; e.blocked = { reason: 'aprobado', hash: 'x' }; e.retry = { nextAt: 5 };
+  const r = await D.adoptServer('P', e);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(e.data.srv, true); assert.strictEqual(e.serverRev, 7);
+  assert.ok(!e.conflict && !e.blocked && !e.retry);
+  assert.strictEqual(D.isDirty(e), false);
+  const e2 = sucia(); e2.conflict = { deleted: true, at: 1, hash: 'x' };
+  const r2 = await D.recreate('P', e2);
+  assert.strictEqual(r2.ok, true);
+  assert.strictEqual(pedidos[pedidos.length - 1].body.expectedRev, 0);
+  assert.ok(!e2.conflict); assert.strictEqual(e2.serverRev, 1);
+});
+
 (async () => {
   let fallos = 0;
   for (const [n, f] of tests) {

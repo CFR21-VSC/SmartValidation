@@ -217,7 +217,6 @@
         }
         try {
             VSref.visualEditor.render(data, visualEditor);
-            vsComputeBaseNorm();
         } catch (renderErr) {
             // Si el render falla (tipo de sección no soportado, etc.) mostrar fallback legible
             visualEditor.innerHTML =
@@ -447,53 +446,21 @@
         const ed = document.getElementById('vsJsonEditor');
         if (_vsEditorContext && _vsEditorContext.kind) {
             _vsEditorContext.baseText = ed ? ed.value : '';
-            delete _vsEditorContext.baseNorm;
         }
     }
 
-    // La vista documento no devuelve exactamente lo que recibe (agrega estados, pierde campos de formato): para saber si el
-    // usuario cambió algo en ella se guarda cómo queda el documento recién abierto después de volcarlo (baseNorm).
-    function vsComputeBaseNorm() {
-        const ctx = _vsEditorContext;
-        const ed = document.getElementById('vsJsonEditor');
-        const ve = document.getElementById('vsVisualEditor');
-        const V = global.ValidationSuite;
-        if (!ctx || !ctx.kind || typeof ctx.baseText !== 'string' || ctx.baseNorm !== undefined) return;
-        if (!ed || !ve || !V || !V.visualEditor || typeof V.visualEditor.serialize !== 'function') return;
-        if (ed.value !== ctx.baseText) return;
-        try { ctx.baseNorm = JSON.stringify(V.visualEditor.serialize(JSON.parse(ctx.baseText), ve)); } catch (_) { /* sin base normalizada */ }
-    }
-
-    // Quita lo "vacío" ('', [], {}, null): la vista documento agrega/quita esos campos al volcarse y no es un cambio del usuario.
-    function _vsPrune(v) {
-        if (Array.isArray(v)) return v.map(_vsPrune);
-        if (v && typeof v === 'object') {
-            const o = {};
-            Object.keys(v).forEach(function (k) {
-                const x = _vsPrune(v[k]);
-                const vacio = x === '' || x === null || x === undefined ||
-                    (Array.isArray(x) && x.length === 0) ||
-                    (typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 0);
-                if (!vacio) o[k] = x;
-            });
-            return o;
-        }
-        return v;
-    }
-
+    // Mismo contenido (sin importar el orden de las claves ni los espacios del texto).
     function _vsSameJson(a, b) {
         if (a === b) return true;
         const H = global.VS && global.VS.Docs && global.VS.Docs.hash;
         if (!H) return false;
-        try { return H(_vsPrune(JSON.parse(a))) === H(_vsPrune(JSON.parse(b))); } catch (_) { return false; }
+        try { return H(JSON.parse(a)) === H(JSON.parse(b)); } catch (_) { return false; }
     }
 
     function vsIsDirty() {
         const ctx = _vsEditorContext;
         if (!ctx || !ctx.kind || typeof ctx.baseText !== 'string') return false;
-        const txt = vsCurrentEditorText();
-        if (_vsSameJson(txt, ctx.baseText)) return false;
-        return !(typeof ctx.baseNorm === 'string' && _vsSameJson(txt, ctx.baseNorm));
+        return !_vsSameJson(vsCurrentEditorText(), ctx.baseText);
     }
     global.vsIsDirty = vsIsDirty;
 
@@ -549,6 +516,16 @@
             entry.serverCode = g.doc.code || entry.code;
             entry.serverHash = D.hash(entry.data);
         }
+    }
+
+    // Vuelve a cargar en el editor el contenido de la entrada (después de quedarse con la versión del servidor).
+    function vsReloadFromEntry(entry) {
+        const idx = (global.packageDocs || []).indexOf(entry);
+        const sel = document.getElementById('vsProjectDocSelector');
+        if (idx < 0 || !sel) return;
+        vsPopulateProjectDocs();
+        sel.value = 'pkg-' + idx;
+        vsLoadFromProject();
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -610,12 +587,18 @@
             cand.serverCode = (entry.serverRev !== undefined) ? (entry.serverCode || entry.code) : nuevoCodigo;
 
             let r = await Docs.save(pid, cand);
-            if (!r.ok && r.reason === 'conflict' && typeof r.currentRev === 'number') {
-                const quiere = typeof global.drpConfirm === 'function' && await global.drpConfirm(
-                    'Otra persona guardó «' + escapeHtml(oldCode) + '» mientras lo editabas. ¿Reemplazar la versión del servidor con la tuya?',
-                    'Conflicto al guardar', 'warning');
-                if (!quiere) return false;
-                r = await Docs.save(pid, cand, { expectedRev: r.currentRev });
+            if (!r.ok && r.reason === 'conflict' && typeof global.vsAbrirConflicto === 'function') {
+                // La misma ventana que usa la página para los conflictos que detecta al sincronizar.
+                const res = await global.vsAbrirConflicto(pid, entry, { local: data });
+                if (res.resolved === 'server') {
+                    vsReloadFromEntry(entry);
+                    return false;
+                }
+                if (res.resolved !== 'mine' && res.resolved !== 'recreate') return false;
+                // La ventana ya guardó en el servidor y dejó la entrada con la rev nueva: se sigue con el cierre normal.
+                cand.serverRev = entry.serverRev; cand.serverHash = entry.serverHash;
+                cand.serverCode = entry.serverCode; cand.code = entry.code;
+                r = { ok: true };
             }
             if (!r.ok) {
                 vsNotify(vsSaveErrorText(r, oldCode), 'error');

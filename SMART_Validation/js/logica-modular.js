@@ -368,11 +368,11 @@ async function _refreshPendingSyncIndicator() {
    ==================================================================== */
 const _vsAvisosDoc = new Set();   // "proyecto|codigo|causa": un aviso por documento y causa, no uno por autoguardado
 
-function _vsAvisoDoc(pid, code, causa, mensaje, tipo) {
+function _vsAvisoDoc(pid, code, causa, mensaje, tipo, alHacerClic) {
     const k = pid + '|' + code + '|' + causa;
     if (_vsAvisosDoc.has(k)) return;
     _vsAvisosDoc.add(k);
-    showNotification(mensaje, tipo || 'warning', 7000);
+    showNotification(mensaje, tipo || 'warning', 7000, alHacerClic);
 }
 function _vsLimpiarAvisosDoc(pid, code) {
     Array.from(_vsAvisosDoc).forEach(k => { if (k.startsWith(pid + '|' + code + '|')) _vsAvisosDoc.delete(k); });
@@ -405,30 +405,382 @@ window._vsHandleDocsPull = function (pid, rep) {
             : `Tu copia local de «${r.code}» era distinta de la del servidor. Se usa la del servidor; tu copia quedó descargada como ${nombre}.`,
             'warning', 12000);
     });
-    (rep.conflicts || []).forEach((code) => _vsAvisoDoc(pid, code, 'conflict',
-        `Otra persona guardó «${code}» mientras lo editabas. Tu versión sigue en este navegador y no se subió: abrilo en el editor para reemplazar la del servidor o rehacer tus cambios.`, 'error'));
+    (rep.conflicts || []).forEach((code) => _vsAvisoConflicto(pid, code));
     (rep.failed || []).forEach((f) => {
         if (f.code === '*' || f.reason === 'unauthorized') return;
-        _vsAvisoDoc(pid, f.code, f.reason || 'error', `No se pudo traer o guardar «${f.code}»: ${f.error || 'error del servidor'}`, 'error');
+        _vsAvisoDoc(pid, f.code, f.reason || 'error', `No se pudo traer o guardar «${f.code}»: ${_vsMotivoTexto(f.reason)}`, 'error');
     });
+    _vsActualizarSinGuardar();
 };
+
+/** Textos para el usuario por `reason` (nunca se decide por el texto que manda el servidor). */
+function _vsMotivoTexto(reason) {
+    switch (reason) {
+        case 'aprobado': return 'Está aprobado en la Suite de Firmas. Para cambiarlo hay que reabrirlo en Firmas.';
+        case 'too_large': return 'Es demasiado grande para el servidor.';
+        case 'type_mismatch': return 'El tipo del documento no coincide con el del documento que ya existe en el servidor con ese código.';
+        case 'invalid_code': return 'El código del documento no es válido.';
+        case 'code_taken': return 'Otro documento del proyecto ya usa ese código.';
+        case 'multi_disabled': return 'El proyecto no admite más de un documento de este tipo.';
+        case 'multi_firmas': return 'Hay varios documentos de este tipo y uno ya está en Firmas: hay que resolverlo allá.';
+        case 'ambiguous': return 'Hay varios documentos de este tipo y no se sabe a cuál corresponde.';
+        case 'network': return 'No hay conexión con el servidor.';
+        case 'timeout': return 'El servidor tardó demasiado en responder.';
+        case 'firmas_sin_dato': return 'No se pudo confirmar con la Suite de Firmas si está aprobado.';
+        case 'unauthorized': return 'La sesión venció.';
+        case 'conflict': return 'Otra persona lo guardó mientras lo editabas.';
+        case 'not_found': return 'Otra persona lo borró del servidor.';
+        default: return 'El servidor no pudo guardarlo.';
+    }
+}
+
+/** Aviso de conflicto: una vez por documento; al hacer clic abre la ventana para resolverlo. */
+function _vsAvisoConflicto(pid, code) {
+    _vsAvisoDoc(pid, code, 'conflict',
+        `Otra persona guardó «${code}» mientras lo editabas. Tu versión sigue en este navegador y no se subió. Hacé clic acá para decidir qué hacer.`,
+        'error', () => window.vsAbrirConflicto(pid, _vsEntradaPorCodigo(code)));
+}
+
+function _vsEntradaPorCodigo(code) {
+    return packageDocs.find(e => e && e.type !== 'PEOPLE' && (e.code === code || e.serverCode === code)) || null;
+}
 
 /** Avisos del guardado de documentos (evento vs:docs-sync de VS.Docs.syncPackage). */
 window.addEventListener('vs:docs-sync', (ev) => {
     const d = ev.detail || {};
     const pid = d.projectId;
     (d.saved || []).forEach((code) => _vsLimpiarAvisosDoc(pid, code));
-    (d.conflicts || []).forEach((code) => _vsAvisoDoc(pid, code, 'conflict',
-        `Otra persona guardó «${code}» mientras lo editabas. Tu versión sigue en este navegador y no se subió: abrilo en el editor para reemplazar la del servidor o rehacer tus cambios.`, 'error'));
+    (d.conflicts || []).forEach((code) => _vsAvisoConflicto(pid, code));
     (d.failed || []).forEach((f) => {
         if (f.reason === 'unauthorized') return;   // la pagina va al ingreso; lo local queda sin subir
-        if (f.reason === 'network') {
-            _vsAvisoDoc(pid, f.code, 'network', `No se pudo guardar «${f.code}» en el servidor (sin conexión). Queda pendiente y se reintenta al próximo guardado.`, 'warning');
-        } else {
-            _vsAvisoDoc(pid, f.code, f.reason || 'error', `No se pudo guardar «${f.code}» en el servidor: ${f.error || 'error del servidor'}`, 'error');
-        }
+        if (f.first === false) return;             // el aviso sale una sola vez; el estado se ve en la lista
+        const permanente = window.VS.Docs.PERMANENTES.indexOf(f.reason) >= 0;
+        _vsAvisoDoc(pid, f.code, f.reason || 'error',
+            `No se pudo guardar «${f.code}» en el servidor. ${_vsMotivoTexto(f.reason)} ` +
+            (permanente ? 'No se reintenta hasta que lo modifiques. ' : 'Se reintenta solo más tarde. ') + 'Hacé clic acá para ver qué documentos faltan guardar.',
+            permanente ? 'error' : 'warning', () => window.vsAbrirSinGuardar());
     });
+    _vsActualizarSinGuardar();
 });
+
+/* --------------------------------------------------------------------
+   Lista de documentos sin guardar + ventana para resolver un conflicto
+   (una sola implementacion; el editor la usa tambien)
+   -------------------------------------------------------------------- */
+function _vsProyectoActivo() {
+    const pm = window.ValidationSuite && window.ValidationSuite.projects;
+    const pid = pm && pm.getActiveId();
+    return (!pid || pid === pm.DEMO_PROJECT_ID) ? null : pid;
+}
+
+/** Boton fijo "N documentos sin guardar": aparece mientras haya algo que el servidor no tiene. */
+function _vsActualizarSinGuardar() {
+    try {
+        const pid = _vsProyectoActivo();
+        const lista = (pid && window.VS && window.VS.Docs) ? window.VS.Docs.pending(packageDocs) : [];
+        let btn = document.getElementById('docsSinGuardarBtn');
+        if (!lista.length) { if (btn) btn.remove(); return; }
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'docsSinGuardarBtn';
+            btn.className = 'docs-sin-guardar-pill';
+            btn.addEventListener('click', () => window.vsAbrirSinGuardar());
+            document.body.appendChild(btn);
+        }
+        const txt = lista.length === 1 ? '1 documento sin guardar en el servidor' : `${lista.length} documentos sin guardar en el servidor`;
+        btn.textContent = txt;
+        btn.title = 'Ver qué documentos no se guardaron y por qué';
+    } catch (_) { /* el indicador es una ayuda: nunca debe romper el guardado */ }
+}
+
+/** Reintento automatico de los fallos transitorios a la hora que le toca a cada uno (1, 2, 5, 10 min). */
+let _vsTimerReintento = null;
+function _vsProgramarReintento() {
+    clearTimeout(_vsTimerReintento);
+    let min = Infinity;
+    packageDocs.forEach(e => { if (e && e.retry && e.retry.nextAt) min = Math.min(min, e.retry.nextAt); });
+    if (min === Infinity) return;
+    _vsTimerReintento = setTimeout(() => { _syncDocsToServer(); }, Math.max(1000, min - Date.now() + 500));
+}
+
+function _vsFechaHora(v) {
+    if (!v) return '';
+    // El servidor manda segundos desde 1970 (SQLite) o texto ISO.
+    const num = Number(v);
+    const d = (typeof v === 'number' || (v !== '' && isFinite(num) && String(v).trim() !== ''))
+        ? new Date(num < 1e11 ? num * 1000 : num)
+        : new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(v)) ? '' : 'Z'));
+    if (isNaN(d.getTime())) return String(v);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+/** Ventana modal con los nodos que le pasen (nunca innerHTML con datos). Devuelve una promesa con el valor del boton
+ *  elegido; Escape elige `porEscape`. Foco al primer boton al abrir y de vuelta al elemento anterior al cerrar. */
+function _vsVentana(cfg) {
+    return new Promise((resolve) => {
+        const previo = document.activeElement;
+        const themeMatch = document.body.className.match(/body-theme-(project|validation|evidence|compare|book)/);
+        const overlay = document.createElement('div');
+        overlay.className = 'drp-dialog-overlay';
+        const dlg = document.createElement('div');
+        dlg.className = 'drp-dialog drp-dialog-docs' + (themeMatch ? ` drp-dialog-theme-${themeMatch[1]}` : '');
+        dlg.setAttribute('role', 'dialog');
+        dlg.setAttribute('aria-modal', 'true');
+        const idT = '_vsVentanaTitulo' + Date.now();
+        dlg.setAttribute('aria-labelledby', idT);
+        const tit = document.createElement('div');
+        tit.className = 'drp-dialog-title'; tit.id = idT; tit.textContent = cfg.titulo;
+        dlg.appendChild(tit);
+        const cuerpo = document.createElement('div');
+        cuerpo.className = 'drp-dialog-message drp-dialog-docs-cuerpo';
+        (cfg.nodos || []).forEach(n => cuerpo.appendChild(n));
+        dlg.appendChild(cuerpo);
+        const acc = document.createElement('div');
+        acc.className = 'drp-dialog-actions' + (cfg.columna ? ' drp-dialog-actions-col' : '');
+        const botones = [];
+        (cfg.botones || []).forEach(b => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = b.clase || 'drp-dialog-btn-cancel';
+            btn.textContent = b.texto;
+            if (b.id) btn.id = b.id;
+            btn.addEventListener('click', () => cerrar(b.valor));
+            acc.appendChild(btn);
+            botones.push(btn);
+        });
+        dlg.appendChild(acc);
+        overlay.appendChild(dlg);
+
+        function cerrar(valor) {
+            document.removeEventListener('keydown', teclas, true);
+            overlay.remove();
+            try { if (previo && typeof previo.focus === 'function' && document.contains(previo)) previo.focus(); } catch (_) {}
+            resolve(valor);
+        }
+        function teclas(e) {
+            // Solo la ventana de arriba atiende el teclado (por ejemplo, no cuando encima hay una confirmacion).
+            const overlays = document.querySelectorAll('.drp-dialog-overlay');
+            if (overlays[overlays.length - 1] !== overlay) return;
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(cfg.porEscape); return; }
+            if (e.key === 'Tab') {   // el foco no se escapa de la ventana
+                const foc = Array.from(dlg.querySelectorAll('button'));
+                if (!foc.length) return;
+                const i = foc.indexOf(document.activeElement);
+                if (e.shiftKey && i <= 0) { e.preventDefault(); foc[foc.length - 1].focus(); }
+                else if (!e.shiftKey && i === foc.length - 1) { e.preventDefault(); foc[0].focus(); }
+            }
+        }
+        document.addEventListener('keydown', teclas, true);
+        document.body.appendChild(overlay);
+        (cfg.foco != null && botones[cfg.foco] ? botones[cfg.foco] : botones[0]).focus();
+    });
+}
+
+function _vsParrafo(txt, clase) {
+    const p = document.createElement('p');
+    p.className = clase || 'drp-dialog-docs-parrafo';
+    p.textContent = txt;
+    return p;
+}
+
+/**
+ * Ventana para resolver un documento en conflicto, aprobado en Firmas o borrado en el servidor.
+ * opts.local: contenido local si no es el de la entrada (el editor pasa lo que tiene en pantalla).
+ * Devuelve {resolved: 'server'|'mine'|'recreate'|'deleted'|'later'}.
+ */
+window.vsAbrirConflicto = async function (pid, entry, opts) {
+    opts = opts || {};
+    const D = window.VS && window.VS.Docs;
+    if (!D || !pid || !entry) return { resolved: 'later' };
+    const local = opts.local !== undefined ? opts.local : entry.data;
+    const work = opts.local !== undefined ? Object.assign({}, entry, { data: local }) : entry;
+    const copiarMarcas = () => {
+        if (work === entry) return;
+        entry.data = local;
+        ['serverRev', 'serverCode', 'serverHash', 'code'].forEach(k => { entry[k] = work[k]; });
+        delete entry.conflict; delete entry.blocked; delete entry.retry;
+    };
+    const terminar = async (resolved, aviso) => {
+        _vsLimpiarAvisosDoc(pid, entry.code);
+        try { await saveToStorage(); } catch (_) {}
+        try { renderPackagePanel(); } catch (_) {}
+        try { if (typeof vsPopulateProjectDocs === 'function') vsPopulateProjectDocs(); } catch (_) {}
+        _vsActualizarSinGuardar();
+        if (aviso) showNotification(aviso, 'success', 6000);
+        return { resolved };
+    };
+    const codigo = entry.code;
+    let info = await D.inspect(pid, work);
+    let forzado = null;      // 'aprobado' | 'borrado' cuando el servidor lo acaba de informar
+    let novedad = '';
+
+    for (;;) {
+        const borrado = forzado === 'borrado' || (!info.ok && info.reason === 'not_found');
+        const aprobado = forzado === 'aprobado' || (!borrado && entry.blocked && entry.blocked.reason === 'aprobado' && entry.blocked.hash === D.hash(local));
+        const c = entry.conflict || {};
+        const quien = info.ok ? info.updatedBy : c.updatedBy;
+        const cuando = info.ok ? info.updatedAt : c.updatedAt;
+        const nodos = [];
+        const titulo = work.title || entry.title || '';
+        nodos.push(_vsParrafo(`«${codigo}»` + (titulo ? ` · ${titulo}` : ''), 'drp-dialog-docs-doc'));
+        if (novedad) nodos.push(_vsParrafo(novedad, 'drp-dialog-docs-novedad'));
+        let botones, tituloVentana;
+        if (borrado) {
+            tituloVentana = 'El documento fue borrado del servidor';
+            nodos.push(_vsParrafo('Otra persona borró este documento del servidor mientras lo editabas. Tu versión sigue en este navegador.'));
+            botones = [
+                { texto: 'Volver a crearlo con mi versión', valor: 'recreate', clase: 'drp-dialog-btn-ok' },
+                { texto: 'Aceptar el borrado', valor: 'accept-delete', clase: 'drp-dialog-btn-danger' },
+                { texto: 'Decidir después', valor: 'later', clase: 'drp-dialog-btn-cancel' },
+            ];
+            nodos.push(_vsParrafo('Si aceptás el borrado, tu versión se descarga antes como archivo de rescate y el documento se quita de este proyecto.'));
+        } else if (aprobado) {
+            tituloVentana = 'El documento está aprobado';
+            nodos.push(_vsParrafo('Este documento está aprobado en la Suite de Firmas, por eso no se puede guardar. Para cambiarlo hay que reabrirlo en la Suite de Firmas. Tu versión sigue en este navegador.'));
+            if (quien || cuando) nodos.push(_vsParrafo(`Versión del servidor: guardada${quien ? ' por ' + quien : ''}${cuando ? ' el ' + _vsFechaHora(cuando) : ''}.`));
+            botones = [
+                { texto: 'Quedarme con la versión del servidor', valor: 'server', clase: 'drp-dialog-btn-ok' },
+                { texto: 'Decidir después', valor: 'later', clase: 'drp-dialog-btn-cancel' },
+            ];
+            nodos.push(_vsParrafo('Si te quedás con la del servidor, tu versión se descarga antes como archivo de rescate.'));
+        } else {
+            tituloVentana = 'Otra persona guardó este documento';
+            nodos.push(_vsParrafo('Otra persona guardó este documento mientras lo editabas. Tu versión todavía no se subió.'));
+            nodos.push(_vsParrafo(quien || cuando
+                ? `Versión del servidor: guardada${quien ? ' por ' + quien : ''}${cuando ? ' el ' + _vsFechaHora(cuando) : ''}.`
+                : 'No se pudo consultar quién la guardó ni cuándo.'));
+            botones = [
+                { texto: 'Quedarme con la versión del servidor', valor: 'server', clase: 'drp-dialog-btn-ok' },
+                { texto: 'Guardar la mía encima', valor: 'mine', clase: 'drp-dialog-btn-danger' },
+                { texto: 'Decidir después', valor: 'later', clase: 'drp-dialog-btn-cancel' },
+            ];
+            nodos.push(_vsParrafo('Si te quedás con la del servidor, tu versión se descarga antes como archivo de rescate. Si guardás la tuya encima, se reemplaza la del servidor.'));
+        }
+        novedad = '';
+        const eleccion = await _vsVentana({ titulo: tituloVentana, nodos, botones, columna: true, porEscape: 'later' });
+
+        if (eleccion === 'later') {
+            // El documento queda marcado en conflicto (visible en la lista) y el sistema no lo sube solo.
+            if (work !== entry) {
+                entry.data = local;
+                if (!aprobado && !borrado) entry.conflict = { currentRev: info.ok ? info.rev : c.currentRev, at: Date.now(), hash: D.hash(local), updatedBy: quien, updatedAt: cuando };
+                if (borrado) entry.conflict = { currentRev: null, deleted: true, at: Date.now(), hash: D.hash(local) };
+                try { await saveToStorage(); } catch (_) {}
+            }
+            _vsActualizarSinGuardar();
+            return { resolved: 'later' };
+        }
+        if (eleccion === 'server') {
+            const nombre = _vsDescargarRescate(codigo, local);
+            const r = await D.adoptServer(pid, entry);
+            if (!r.ok) {
+                showNotification(`No se pudo traer la versión del servidor de «${codigo}»: ${_vsMotivoTexto(r.reason)} Tu versión quedó descargada como ${nombre}.`, 'error', 9000);
+                info = await D.inspect(pid, work);
+                continue;
+            }
+            return terminar('server', `Te quedaste con la versión del servidor de «${codigo}». Tu versión quedó descargada como ${nombre}.`);
+        }
+        if (eleccion === 'accept-delete') {
+            const nombre = _vsDescargarRescate(codigo, local);
+            const i = packageDocs.indexOf(entry);
+            if (i >= 0) packageDocs.splice(i, 1);
+            return terminar('deleted', `Se aceptó el borrado de «${codigo}». Tu versión quedó descargada como ${nombre}.`);
+        }
+        if (eleccion === 'mine') {
+            const ok = await drpConfirm(
+                `Vas a reemplazar la versión del servidor de «${escapeHtml(codigo)}»` +
+                `${quien ? ' (guardada por ' + escapeHtml(quien) + ')' : ''} con la tuya. Lo que guardó la otra persona se pierde de este documento. ¿Querés continuar?`,
+                'Guardar la tuya encima', 'warning');
+            if (!ok) { continue; }
+            const r = await D.overwrite(pid, work, { shownRev: info.ok ? info.rev : undefined });
+            if (r.ok) { copiarMarcas(); return terminar('mine', `Se guardó tu versión de «${codigo}» en el servidor.`); }
+            if (r.reason === 'changed') {
+                info = Object.assign({ ok: true }, { rev: r.rev, updatedBy: r.updatedBy, updatedAt: r.updatedAt });
+                if (work !== entry) { entry.conflict = work.conflict; }
+                novedad = 'Mientras decidías, otra persona volvió a guardar este documento. Revisá los datos y elegí de nuevo; no se guardó nada.';
+                continue;
+            }
+            if (r.reason === 'aprobado') { forzado = 'aprobado'; if (work !== entry) { entry.blocked = work.blocked; } info = await D.inspect(pid, work); novedad = ''; continue; }
+            if (r.reason === 'not_found') { forzado = 'borrado'; info = r; continue; }
+            showNotification(`No se guardó «${codigo}»: ${_vsMotivoTexto(r.reason)} Tu versión sigue en este navegador.`, 'error', 9000);
+            continue;
+        }
+        if (eleccion === 'recreate') {
+            const r = await D.recreate(pid, work);
+            if (r.ok) { copiarMarcas(); return terminar('recreate', `Se volvió a crear «${codigo}» en el servidor con tu versión.`); }
+            showNotification(`No se pudo volver a crear «${codigo}»: ${_vsMotivoTexto(r.reason)} Tu versión sigue en este navegador.`, 'error', 9000);
+            continue;
+        }
+        return { resolved: 'later' };
+    }
+};
+
+/** Lista de documentos que el servidor todavia no tiene, con el motivo de cada uno. */
+window.vsAbrirSinGuardar = async function () {
+    const D = window.VS && window.VS.Docs;
+    const pid = _vsProyectoActivo();
+    if (!D || !pid) return;
+    for (;;) {
+        const lista = D.pending(packageDocs);
+        const nodos = [];
+        if (!lista.length) {
+            nodos.push(_vsParrafo('Todos los documentos están guardados en el servidor.'));
+        } else {
+            nodos.push(_vsParrafo('Estos documentos tienen cambios que solo están en este navegador. Mientras no se guarden, otra persona no los ve.'));
+            const ul = document.createElement('ul');
+            ul.className = 'docs-sin-guardar-lista';
+            lista.forEach((it, i) => {
+                const li = document.createElement('li');
+                li.className = 'docs-sin-guardar-item';
+                const cod = document.createElement('strong');
+                cod.className = 'docs-sin-guardar-codigo';
+                cod.textContent = it.code + (it.title ? ' · ' + it.title : '');
+                li.appendChild(cod);
+                const motivo = document.createElement('span');
+                motivo.className = 'docs-sin-guardar-motivo';
+                let txt;
+                if (it.state === 'conflict') txt = it.deleted ? _vsMotivoTexto('not_found') + ' Falta decidir qué hacer.' : 'Otra persona lo guardó mientras lo editabas. Falta decidir qué hacer.';
+                else if (it.state === 'blocked') txt = _vsMotivoTexto(it.reason) + ' No se reintenta hasta que lo modifiques.';
+                else if (it.state === 'retry') txt = _vsMotivoTexto(it.reason) + ' Se reintenta a las ' + _vsFechaHora(it.nextAt).slice(11) + '.';
+                else txt = 'Todavía no se subió.';
+                motivo.textContent = txt;
+                li.appendChild(motivo);
+                if (it.state === 'conflict' || (it.state === 'blocked' && it.reason === 'aprobado')) {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'drp-dialog-btn-cancel docs-sin-guardar-resolver';
+                    b.textContent = 'Resolver';
+                    b.setAttribute('aria-label', 'Resolver ' + it.code);
+                    b.dataset.idx = String(i);
+                    li.appendChild(b);
+                }
+                ul.appendChild(li);
+            });
+            nodos.push(ul);
+        }
+        // Los botones "Resolver" de cada fila cierran la ventana con su indice.
+        let resolverIdx = null;
+        nodos.forEach(n => n.querySelectorAll && n.querySelectorAll('.docs-sin-guardar-resolver').forEach(b => {
+            b.addEventListener('click', () => { resolverIdx = parseInt(b.dataset.idx, 10); const x = document.getElementById('docsSinGuardarCerrar'); if (x) x.click(); });
+        }));
+        const botones = [];
+        if (lista.some(it => it.state === 'blocked' || it.state === 'retry')) botones.push({ texto: 'Reintentar ahora', valor: 'reintentar', clase: 'drp-dialog-btn-ok' });
+        botones.push({ texto: 'Cerrar', valor: 'cerrar', clase: 'drp-dialog-btn-cancel', id: 'docsSinGuardarCerrar' });
+        const v = await _vsVentana({ titulo: 'Documentos sin guardar en el servidor', nodos, botones, porEscape: 'cerrar' });
+        if (v === 'reintentar') {
+            D.retryNow(packageDocs);
+            await _syncDocsToServer();
+            continue;
+        }
+        if (resolverIdx !== null && lista[resolverIdx]) {
+            await window.vsAbrirConflicto(pid, lista[resolverIdx].entry);
+            continue;
+        }
+        return;
+    }
+};
 
 /** Documentos con cambios que el servidor todavia no tiene (proyecto activo, no demo). */
 function _vsDocsSinGuardar() {
@@ -1436,7 +1788,9 @@ async function _syncDocsToServer() {
         const pid = pm && pm.getActiveId();
         if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return;
         const res = await window.VS.Docs.syncPackage(pid, packageDocs);
-        if (res && ((res.saved || []).length || (res.conflicts || []).length)) {
+        _vsActualizarSinGuardar();
+        _vsProgramarReintento();
+        if (res && ((res.saved || []).length || (res.conflicts || []).length || (res.failed || []).length)) {
             // Se parte de lo que haya AHORA en localStorage (otro guardado pudo escribir mientras tanto) y solo se reemplazan los documentos.
             const raw = localStorage.getItem('vscTestsData_v3');
             if (raw) {
@@ -5525,13 +5879,22 @@ function closeModal(modalId) {
  * @param {string} message - Mensaje a mostrar
  * @param {string} type - Tipo: 'info', 'error', 'warning'
  */
-function showNotification(message, type = 'info', duration = 3500) {
+function showNotification(message, type = 'info', duration = 3500, onClick) {
     const container = document.getElementById('notificationContainer');
     if (!container) return;
 
     const notification = document.createElement('div');
     notification.className = `notification notification-${type}`;
     notification.textContent = message;
+    if (typeof onClick === 'function') {
+        // Aviso con accion: se activa con clic o con Enter/Espacio.
+        notification.classList.add('notification-accion');
+        notification.setAttribute('role', 'button');
+        notification.tabIndex = 0;
+        const accion = () => { notification.remove(); onClick(); };
+        notification.addEventListener('click', accion);
+        notification.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); accion(); } });
+    }
 
     container.appendChild(notification);
 

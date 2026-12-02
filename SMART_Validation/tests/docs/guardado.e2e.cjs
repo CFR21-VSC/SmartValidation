@@ -78,9 +78,16 @@ const avisos = (p) => p.evaluate(() => window.__avisos || []);
     await A.unroute(/\/api\/projects\/[^/]+\/documents\//);
     let putOk = null;
     A.on('response', r => { if (r.request().method() === 'PUT' && /\/documents\//.test(r.url())) putOk = r.status(); });
+    // Con espera creciente, otro autoguardado enseguida NO repite el pedido; "Reintentar ahora" de la lista si.
     await A.evaluate(() => saveToStorage());
+    await esperar(500);
+    ok(putOk === null, '(b) otro autoguardado enseguida no repite el PUT (espera creciente)');
+    await A.locator('#docsSinGuardarBtn').dispatchEvent('click');
+    await A.waitForSelector('.drp-dialog-docs');
+    await A.getByRole('button', { name: 'Reintentar ahora' }).dispatchEvent('click');
     await hasta(async () => (await tituloSrv()) === 'Titulo sin red', 6000);
-    ok(putOk === 200 && await tituloSrv() === 'Titulo sin red', '(b) al volver la red el siguiente guardado hace PUT 200 y el servidor tiene el cambio (PUT ' + putOk + ')');
+    await A.getByRole('button', { name: 'Cerrar' }).dispatchEvent('click');
+    ok(putOk === 200 && await tituloSrv() === 'Titulo sin red', '(b) al volver la red, "Reintentar ahora" hace PUT 200 y el servidor tiene el cambio (PUT ' + putOk + ')');
 
     // ---- (c) traer cambios sin recargar (<= 20 s) ----
     const ctxD = await b.newContext({ acceptDownloads: true });

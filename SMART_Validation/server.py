@@ -22,6 +22,7 @@ import hmac
 import io
 import html as _html_mod
 import json
+import math
 import os
 import re
 import secrets
@@ -910,6 +911,7 @@ _RE_PROJ_FOLDER_SCAN = re.compile(r'^/api/projects/([^/]+)/folder-scan$')
 _RE_PROJ_FOLDER_IMPORT = re.compile(r'^/api/projects/([^/]+)/folder-import$')
 _RE_PROJ_DOCS     = re.compile(r'^/api/projects/([^/]+)/documents$')
 _RE_PROJ_FIRMA_STATUS = re.compile(r'^/api/projects/([^/]+)/firma-status$')
+_RE_PROJ_PEOPLE_BOOK = re.compile(r'^/api/projects/([^/]+)/people-book$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
 _RE_PROJ_DOC_SEND_FIRMAS     = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)/send-to-firmas$')
@@ -1930,6 +1932,80 @@ def _firma_estados(proj_id: str, doc_types) -> dict:
             docs[t] = {"estado": e["estado"], "sealed_at": e["sealed_at"],
                        "signers_total": e["signers_total"], "signers_signed": e["signers_signed"]}
     return {"disponible": True, "documentos": docs}
+
+
+# ── Firmantes sellados (people-book del proyecto): solo lectura, nombres de personas, falla cerrado ─────
+_SIGNERS_CACHE: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()   # proj_id -> (vence, lista|None)
+_SIGNERS_CACHE_LOCK = threading.Lock()
+_SIGNERS_MAX_ENTRIES = 5000
+_SIGNERS_CAMPOS = ("doc_type", "round_status", "phase", "signed_at", "role_label", "display_name",
+                   "signature_name", "username", "sign_order", "audit_hash", "json_hash")
+
+
+def _signer_entrada_valida(d) -> dict | None:
+    """Valida UNA entrada de sealed-signers campo por campo. Devuelve solo los campos del contrato
+    (doc_type en mayusculas) o None si es invalida (se omite, nunca se corrige)."""
+    if not isinstance(d, dict):
+        return None
+    t = d.get("doc_type")
+    if not isinstance(t, str) or not _is_valid_doc_type(t):
+        return None
+    sa = d.get("signed_at")
+    if isinstance(sa, bool) or not isinstance(sa, (int, float)) or not math.isfinite(sa) or sa <= 0:
+        return None
+    if d.get("round_status") != "sealed":
+        return None
+
+    def _txt(v, maximo, obligatorio=False):
+        if v is None:
+            return not obligatorio
+        return isinstance(v, str) and len(v) <= maximo and (not obligatorio or bool(v.strip()))
+    so = d.get("sign_order")
+    if so is not None and (isinstance(so, bool) or not isinstance(so, int) or not 0 <= so <= 10000):
+        return None
+    if not (_txt(d.get("phase"), 200) and _txt(d.get("role_label"), 200) and _txt(d.get("display_name"), 200, True)
+            and _txt(d.get("signature_name"), 200) and _txt(d.get("username"), 200)
+            and _txt(d.get("audit_hash"), 128) and _txt(d.get("json_hash"), 128)):
+        return None
+    out = {k: d.get(k) for k in _SIGNERS_CAMPOS}
+    out["doc_type"] = t.upper()
+    return out
+
+
+def _bridge_get_sealed_signers(proj_id: str) -> list | None:
+    """Firmantes sellados de un proyecto desde Firmas (GET /bridge/projects/{p}/sealed-signers), validados entrada
+    por entrada, o None = sin dato (puente sin configurar, Firmas caido/lento, respuesta no confiable). Nunca lanza.
+    Timeout 3 s, tope 2 MB, cache corta (los fallos tambien). No registra nombres en logs."""
+    if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+        return None
+    now = time.monotonic()
+    with _SIGNERS_CACHE_LOCK:
+        hit = _SIGNERS_CACHE.pop(proj_id, None)
+        if hit is not None and now < hit[0]:
+            _SIGNERS_CACHE[proj_id] = hit
+            return hit[1]
+    lista = None
+    try:
+        r = _bridge_request("GET", f"/bridge/projects/{quote(proj_id, safe='')}/sealed-signers",
+                            timeout=_FIRMA_TIMEOUT_S, max_bytes=_FIRMA_MAX_BYTES)
+        if r.get("ok") is True and isinstance(r.get("entries"), list):
+            lista = []
+            for d in r["entries"][:_SIGNERS_MAX_ENTRIES]:
+                e = _signer_entrada_valida(d)
+                if e is not None:
+                    lista.append(e)
+    except Exception as e:
+        print(f"[people-book] error inesperado: {type(e).__name__}")
+        lista = None
+    ttl = _FIRMA_TTL_OK_S if lista is not None else _FIRMA_TTL_FALLO_S
+    with _SIGNERS_CACHE_LOCK:
+        t = time.monotonic()
+        for k in [k for k, v in _SIGNERS_CACHE.items() if t >= v[0]]:
+            _SIGNERS_CACHE.pop(k, None)
+        while len(_SIGNERS_CACHE) >= _FIRMA_CACHE_MAX:
+            _SIGNERS_CACHE.popitem(last=False)
+        _SIGNERS_CACHE[proj_id] = (t + ttl, lista)
+    return lista
 
 
 # Motor de analitica: configuracion (nunca entrada de usuario); permite probar con un motor falso en un puerto libre.
@@ -4939,6 +5015,38 @@ class SyncHandler(BaseHTTPRequestHandler):
         est = _firma_estados(proj_id, tipos)
         return self._send_json(200, {"ok": True, **est})
 
+    def _api_people_book(self, proj_id, user):
+        """GET /api/projects/{id}/people-book -- firmantes sellados (Firmas) de los documentos APROBADOS cuyo tipo
+        tiene un solo documento en Validation. Solo lectura, mismo control de acceso que /documents.
+        Sin Firmas o sin respuesta confiable -> {ok, disponible:false, entries:[]} (nunca 500). No registra nombres."""
+        db = _get_db()
+        if not self._assert_project_access(db, user, proj_id):
+            return
+        if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
+            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+        sin_dato = {"ok": True, "disponible": False, "entries": []}
+        try:
+            rows = db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
+            por_tipo: dict = {}
+            for r in rows:
+                k = str(r["doc_type"] or "").upper()
+                por_tipo[k] = por_tipo.get(k, 0) + 1
+            est = _firma_estados(proj_id, list(por_tipo))
+            if not est["disponible"]:
+                return self._send_json(200, sin_dato)
+            aprobados = {t for t, e in est["documentos"].items()
+                         if e.get("estado") == "aprobado" and por_tipo.get(t) == 1}
+            if not aprobados:
+                return self._send_json(200, {"ok": True, "disponible": True, "entries": []})
+            lista = _bridge_get_sealed_signers(proj_id)
+            if lista is None:
+                return self._send_json(200, sin_dato)
+            entries = [e for e in lista if e["doc_type"] in aprobados]
+        except Exception as e:
+            print(f"[people-book] error inesperado: {type(e).__name__}")
+            return self._send_json(200, sin_dato)
+        return self._send_json(200, {"ok": True, "disponible": True, "entries": entries})
+
     def _api_coherence_pack(self, proj_id, user):
         """
         GET /api/projects/{id}/coherence-pack[?for=IOQ]
@@ -6246,6 +6354,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_FIRMA_STATUS.match(path)
         if m:
             return self._api_firma_status(m.group(1), user)
+        m = _RE_PROJ_PEOPLE_BOOK.match(path)
+        if m:
+            return self._api_people_book(m.group(1), user)
         m = _RE_COHERENCE_PACK.match(path)
         if m:
             return self._api_coherence_pack(m.group(1), user)

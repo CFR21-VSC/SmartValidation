@@ -75,6 +75,13 @@
         return txt.trim();
     }
 
+    // Escribe out[key] solo si el valor del formulario difiere de lo que el documento ya tenia (un campo ausente equivale a '').
+    // Asi abrir y volcar sin tocar nada no agrega campos vacios ni reescribe valores que no eran texto (listas, numeros).
+    function _textoDe(v) { return v === undefined || v === null ? '' : (Array.isArray(v) ? v.join(',') : String(v)); }
+    function setIfChanged(out, key, value) {
+        if (_textoDe(out[key]) !== value) out[key] = value;
+    }
+
     function makeAddBtn(label, onClick) {
         return el('button', {
             className: 've-mini-btn',
@@ -469,6 +476,7 @@
 
     function renderBloque(b) {
         const block = el('div', { className: 've-bloque' });
+        block._rawBloque = b;   // el bloque original: conserva los campos que el editor no muestra
         block.appendChild(el('div', {
             className: 've-bloque-subtitulo',
             contentEditable: true,
@@ -682,9 +690,9 @@
         // y formato legacy: campos[].{label, value}
         let filas;
         if (Array.isArray(sec.filas) && sec.filas.length > 0 && sec.filas[0].campo !== undefined) {
-            filas = sec.filas.map(f => ({ label: f.campo || '', value: f.valor != null ? f.valor : '' }));
+            filas = sec.filas.map(f => ({ label: f.campo || '', value: f.valor != null ? f.valor : '', raw: f }));
         } else if (Array.isArray(sec.campos)) {
-            filas = sec.campos.map(c => ({ label: c.label || '', value: c.value != null ? c.value : '' }));
+            filas = sec.campos.map(c => ({ label: c.label || '', value: c.value != null ? c.value : '', raw: c }));
         } else {
             filas = [];
         }
@@ -696,6 +704,7 @@
 
     function renderInfoCampo(c) {
         const row = el('div', { className: 've-info-row' });
+        row._rawFila = c.raw || null;   // la fila original: conserva boldValor, colorValor y todo lo que el editor no muestra
         row.appendChild(el('input', { className: 've-info-key', attrs: { type: 'text', value: c.label || '', placeholder: 'Etiqueta' } }));
         row.appendChild(el('span', { className: 've-info-sep', text: ':' }));
         row.appendChild(el('input', { className: 've-info-value', attrs: { type: 'text', value: c.value != null ? c.value : '', placeholder: 'Valor' } }));
@@ -1045,7 +1054,7 @@
             const exec = card.querySelector('.ve-tc-ejecucion');
             if (exec) {
                 const sel = exec.querySelector('[data-field="estado"]');
-                if (sel) base.estado = sel.value;
+                if (sel && sel.value !== String(base.estado || 'PENDIENTE').toUpperCase()) base.estado = sel.value;
                 const rr = exec.querySelector('[data-field="resultadoReal"]');
                 if (rr) { const v = readEditableMultiline(rr); if (v) base.resultadoReal = v; }
                 const co = exec.querySelector('[data-field="criterioObservado"]');
@@ -1128,6 +1137,7 @@
             }
             sel.appendChild(o);
         });
+        sel.dataset.initial = sel.value;   // la decision que se muestra al abrir: si no cambia, no se reescribe
         decRow.appendChild(sel);
         body.appendChild(decRow);
 
@@ -1154,11 +1164,11 @@
 
     function serializeVsrDecisionBody(out, secEl) {
         const sel = secEl.querySelector('[data-field="decision"]');
-        if (sel) out.decision = sel.value;
+        if (sel && sel.value !== sel.dataset.initial) out.decision = sel.value;
         const tf = secEl.querySelector('[data-field="textoFormal"]');
-        if (tf) { const v = readEditableMultiline(tf); if (v) out.textoFormal = v; else delete out.textoFormal; }
+        if (tf) { const v = readEditableMultiline(tf); if (v !== _textoDe(out.textoFormal).trim()) { if (v) out.textoFormal = v; else delete out.textoFormal; } }
         const val = secEl.querySelector('[data-field="validez"]');
-        if (val) { if (val.value) out.validez = val.value; else delete out.validez; }
+        if (val && val.value !== _textoDe(out.validez)) { if (val.value) out.validez = val.value; else delete out.validez; }
     }
 
     // Calcula anchos porcentuales para columnas de tablas dinámicas según nombre/clave camelCase
@@ -2126,13 +2136,18 @@
     function serializeHeader(data, container) {
         const titleEl = container.querySelector('.ve-doc-title');
         if (titleEl) {
-            data.document = data.document || {};
-            data.document.titleEs = readEditableText(titleEl);
+            const t = readEditableText(titleEl);
+            if (_textoDe(data.document && data.document.titleEs) !== t) {
+                data.document = data.document || {};
+                data.document.titleEs = t;
+            }
         }
         container.querySelectorAll('.ve-field-input').forEach(inp => {
             const field = inp.dataset.field;
             if (!field) return;
             const [parent, key] = field.split('.');
+            const actual = data[parent] && data[parent][key];
+            if (_textoDe(actual) === inp.value) return;   // sin cambios: no se agrega ni se reescribe
             data[parent] = data[parent] || {};
             data[parent][key] = inp.value;
         });
@@ -2157,7 +2172,7 @@
                 tr.querySelectorAll('td[data-cc-field]').forEach(td => { obj[td.dataset.ccField] = readEditableMultiline(td); });
                 if (Object.values(obj).some(v => v)) rows.push(obj);
             });
-            data.controlCambios = rows;
+            if (rows.length || Array.isArray(data.controlCambios)) data.controlCambios = rows;
         }
         // Matriz de aprobaciones
         const maBlock = container.querySelector('[data-header-block="matrizAprobaciones"]');
@@ -2172,7 +2187,7 @@
                 }
                 if (Object.values(obj).some(v => v)) rows.push(obj);
             });
-            data.matrizAprobaciones = rows;
+            if (rows.length || Array.isArray(data.matrizAprobaciones)) data.matrizAprobaciones = rows;
         }
     }
 
@@ -2183,7 +2198,7 @@
 
         // Título común
         const titEl = secEl.querySelector(':scope > .ve-section-title');
-        if (titEl) out.titulo = readEditableText(titEl);
+        if (titEl) setIfChanged(out, 'titulo', readEditableText(titEl));
 
         switch (tipo) {
             case 'texto':                    serializeTextoBody(out, secEl); break;
@@ -2225,14 +2240,22 @@
                     if (t) bullets.push(t);
                 });
             }
-            const obj = {};
-            if (sub) obj.subtitulo = sub;
-            if (tex) obj.texto = tex;
-            if (bullets.length) obj.bullets = bullets;
-            if (Object.keys(obj).length) bloques.push(obj);
+            const raw = bEl._rawBloque && typeof bEl._rawBloque === 'object' ? bEl._rawBloque : null;
+            const obj = raw ? JSON.parse(JSON.stringify(raw)) : {};
+            if (!raw || _textoDe(raw.subtitulo) !== sub) { if (sub) obj.subtitulo = sub; else delete obj.subtitulo; }
+            if (!raw || _textoDe(raw.texto) !== tex) { if (tex) obj.texto = tex; else delete obj.texto; }
+            if (!raw || JSON.stringify(raw.bullets || []) !== JSON.stringify(bullets)) { if (bullets.length) obj.bullets = bullets; else delete obj.bullets; }
+            if (raw || Object.keys(obj).length) bloques.push(obj);
         });
+        // Documento con "contenido"/"texto" suelto: si el usuario no cambio el texto, queda como estaba.
+        if (!Array.isArray(out.bloques)) {
+            const suelto = out.contenido || out.texto || '';
+            const inicial = suelto ? [{ texto: suelto }] : [];
+            if (JSON.stringify(inicial) === JSON.stringify(bloques)) return;
+        } else if (JSON.stringify(out.bloques) === JSON.stringify(bloques)) {
+            return;
+        }
         out.bloques = bloques;
-        // Si había un campo legacy "contenido" o "texto" suelto, lo limpiamos
         delete out.contenido;
         delete out.texto;
     }
@@ -2247,8 +2270,8 @@
                 const t = readEditableText(li.querySelector('.ve-bullet-text'));
                 if (t) items.push(t);
             });
-            out[key] = items;
-            if (subtit) out[subKey] = subtit; else delete out[subKey];
+            if (items.length || Array.isArray(out[key])) out[key] = items;
+            if (subtit) out[subKey] = subtit; else if (out[subKey]) delete out[subKey];
         });
     }
 
@@ -2317,19 +2340,27 @@
     function serializeTablaInfoBody(out, secEl) {
         const list = secEl.querySelector('[data-collection="campos"]');
         if (!list) return;
+        // Formato canonico filas[].{campo, valor}; el legacy campos[].{label, value} se escribe de vuelta como legacy.
+        const canonico = Array.isArray(out.filas) && out.filas.length > 0 && out.filas[0].campo !== undefined;
+        const legacy = !canonico && Array.isArray(out.campos);
+        const kEtq = legacy ? 'label' : 'campo', kVal = legacy ? 'value' : 'valor';
         const filas = [];
         list.querySelectorAll(':scope > .ve-info-row').forEach(row => {
             const campo = (row.querySelector('.ve-info-key') || {}).value || '';
             const valor = (row.querySelector('.ve-info-value') || {}).value || '';
-            if (campo.trim() || valor.trim()) filas.push({ campo, valor });
+            const raw = row._rawFila && typeof row._rawFila === 'object' ? row._rawFila : null;
+            if (!raw && !campo.trim() && !valor.trim()) return;
+            const fila = Object.assign({}, raw || {});
+            if (!raw || _textoDe(raw[kEtq]) !== campo) fila[kEtq] = campo;
+            if (!raw || _textoDe(raw[kVal]) !== valor) fila[kVal] = valor;
+            filas.push(fila);
         });
-        out.filas = filas;
-        delete out.campos; // eliminar key legacy si existía
+        if (legacy) out.campos = filas; else if (filas.length || Array.isArray(out.filas)) out.filas = filas;
     }
 
     function serializeArbolGampBody(out, secEl) {
         const introEl = secEl.querySelector('[data-field="intro"]');
-        if (introEl) out.intro = readEditableMultiline(introEl);
+        if (introEl) setIfChanged(out, 'intro', readEditableMultiline(introEl));
         const list = secEl.querySelector('[data-collection="preguntas"]');
         if (!list) return;
         const preguntas = [];
@@ -2343,12 +2374,12 @@
 
     function serializeCajaResultadoBody(out, secEl) {
         const inp = secEl.querySelector('[data-field="subtitulo"]');
-        if (inp) out.subtitulo = inp.value;
+        if (inp) setIfChanged(out, 'subtitulo', inp.value);
     }
 
     function serializeTablaFirmasFinalBody(out, secEl) {
         const introEl = secEl.querySelector('[data-field="intro"]');
-        if (introEl) out.intro = readEditableMultiline(introEl);
+        if (introEl) setIfChanged(out, 'intro', readEditableMultiline(introEl));
         const roles = [];
         secEl.querySelectorAll('.ve-role-input').forEach(function(inp) {
             if (inp.value.trim()) roles.push(inp.value.trim());
@@ -2360,13 +2391,13 @@
     function serializeTarjetaGapBody(out, secEl) {
         secEl.querySelectorAll('.ve-gap-input').forEach(function(inp) {
             var key = inp.dataset.gapField;
-            if (key) out[key] = inp.value;
+            if (key) setIfChanged(out, key, inp.value);
         });
     }
 
     function serializeTablaDocsBody(out, secEl) {
         const introEl = secEl.querySelector('[data-field="intro"]');
-        if (introEl) out.intro = readEditableMultiline(introEl);
+        if (introEl) setIfChanged(out, 'intro', readEditableMultiline(introEl));
         var COLS = ['documento', 'estado', 'aplicacion'];
         var filas = [];
         secEl.querySelectorAll('.ve-tabla-docs tbody > tr').forEach(function(tr) {
@@ -2383,7 +2414,7 @@
     function serializeSubseccionBody(out, secEl) {
         const intro = readEditableMultiline(secEl.querySelector('.ve-subseccion-intro'));
         if (intro) out.intro = intro;
-        else delete out.intro;
+        else if (out.intro) delete out.intro;   // un intro '' que ya venia asi queda como estaba
     }
 
     function serializeCajaBody(out, secEl) {
@@ -2394,6 +2425,8 @@
             const t = readEditableMultiline(row.querySelector('.ve-parrafo-text'));
             if (t) parrafos.push(t);
         });
+        const inicial = Array.isArray(out.parrafos) ? out.parrafos : ((out.contenido || out.texto) ? [out.contenido || out.texto] : []);
+        if (JSON.stringify(inicial) === JSON.stringify(parrafos)) return;   // sin cambios: queda como estaba
         out.parrafos = parrafos;
         delete out.contenido;
         delete out.texto;

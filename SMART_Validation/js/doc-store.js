@@ -4,7 +4,11 @@
  * Sin DOM, sin avisos: devuelve resultados y emite el evento window 'vs:docs-sync'.
  *
  * Campos que agrega a cada entrada de packageDocs:
- *   serverRev, serverCode, serverHash, conflict {currentRev, at, hash}
+ *   serverRev, serverCode, serverHash,
+ *   conflict {currentRev, at, hash, updatedBy, updatedAt, deleted}   (otra persona guardo o borro el documento)
+ *   blocked  {reason, hash, error, at}   (el servidor lo rechaza por un motivo permanente: no se reintenta
+ *                                         mientras el contenido tenga la misma huella)
+ *   retry    {reason, error, fails, nextAt}   (fallo transitorio: se reintenta con espera creciente)
  */
 (function (global) {
   "use strict";
@@ -12,6 +16,11 @@
   global.VS = global.VS || {};
   const BASE = "";
   const Docs = {};   // se completa al final (sessionExpired la usa _req)
+
+  // Motivos por los que reintentar no sirve de nada hasta que cambie algo (el contenido, o el estado en Firmas).
+  const PERMANENTES = ["aprobado", "too_large", "type_mismatch", "invalid_code", "code_taken", "multi_disabled", "multi_firmas", "ambiguous"];
+  const ESPERAS_MIN = [1, 2, 5, 10];   // espera entre reintentos de un fallo transitorio; el ultimo valor es el tope
+  const _ahora = () => (typeof Docs.now === "function" ? Docs.now() : Date.now());
 
   // ── Huella (solo para detectar cambios; no es de integridad) ────────────────
   function _stable(v) {
@@ -70,6 +79,8 @@
     };
     if (json && typeof json.current_rev === "number") f.currentRev = json.current_rev;
     if (json && Array.isArray(json.codes)) f.codes = json.codes;
+    if (json && json.updated_by) f.updatedBy = json.updated_by;
+    if (json && json.updated_at) f.updatedAt = json.updated_at;
     return f;
   }
 
@@ -98,7 +109,7 @@
     const enviado = entry.data;
     const r = await _req("PUT", _url(projectId, entry.type, code), { content: enviado, expectedRev });
     if (!r.ok) {
-      if (r.reason === "conflict") entry.conflict = { currentRev: r.currentRev, at: Date.now(), hash: hash(enviado) };
+      if (r.reason === "conflict") entry.conflict = { currentRev: r.currentRev, at: _ahora(), hash: hash(enviado), updatedBy: r.updatedBy, updatedAt: r.updatedAt };
       return r;
     }
     const j = r.json;
@@ -106,8 +117,95 @@
     entry.serverCode = j.code || code;
     entry.code = entry.serverCode;
     entry.serverHash = hash(enviado);
-    delete entry.conflict;
+    _limpiarMarcas(entry);
     return { ok: true, id: j.id, code: entry.code, rev: j.rev, changed: j.changed, created: j.created };
+  }
+
+  function _limpiarMarcas(e) { delete e.conflict; delete e.blocked; delete e.retry; }
+
+  // Lo que quedo sin subir y por que (para la lista "Sin guardar" y para decidir si se reintenta).
+  function _estado(e) {
+    if (e.conflict) return { state: "conflict", reason: e.conflict.deleted ? "not_found" : "conflict", updatedBy: e.conflict.updatedBy, updatedAt: e.conflict.updatedAt, deleted: !!e.conflict.deleted };
+    if (e.blocked && e.blocked.hash === hash(e.data)) return { state: "blocked", reason: e.blocked.reason, error: e.blocked.error };
+    if (e.retry) return { state: "retry", reason: e.retry.reason, error: e.retry.error, nextAt: e.retry.nextAt, fails: e.retry.fails };
+    return { state: "pending" };
+  }
+  function pending(entries) {
+    return entries.filter((e) => _elegible(e) && isDirty(e)).map((e) => Object.assign({ code: e.code, type: e.type, title: e.title, entry: e }, _estado(e)));
+  }
+  // "Reintentar ahora": olvida bloqueos y esperas (los conflictos no: esos se resuelven en su ventana).
+  function retryNow(entries) {
+    let n = 0;
+    entries.forEach((e) => {
+      if (_elegible(e) && isDirty(e) && (e.blocked || e.retry)) { delete e.blocked; delete e.retry; n++; }
+    });
+    return n;
+  }
+  // Registra el motivo de un fallo y devuelve si es la primera vez (el aviso sale una sola vez).
+  function _anotarFallo(e, r) {
+    if (r.reason === "conflict") return true;
+    if (r.reason === "not_found") {
+      e.conflict = { currentRev: null, deleted: true, at: _ahora(), hash: hash(e.data) };
+      return true;
+    }
+    if (PERMANENTES.indexOf(r.reason) >= 0) {
+      const nuevo = !(e.blocked && e.blocked.reason === r.reason);
+      e.blocked = { reason: r.reason, hash: hash(e.data), error: r.error, at: _ahora() };
+      delete e.retry;
+      return nuevo;
+    }
+    const fails = ((e.retry && e.retry.fails) || 0) + 1;
+    const min = ESPERAS_MIN[Math.min(fails - 1, ESPERAS_MIN.length - 1)];
+    e.retry = { reason: r.reason, error: r.error, fails, nextAt: _ahora() + min * 60000 };
+    return fails === 1;
+  }
+
+  // ── Resolucion de conflictos (ventana de la pagina clasica) ───────────────────
+  const _infoDe = (d) => ({ rev: d.rev, updatedBy: d.updated_by, updatedAt: d.updated_at, title: d.title, code: d.code });
+
+  // Estado actual del documento en el servidor: {ok, rev, updatedBy, updatedAt, content} o {ok:false, reason}.
+  async function inspect(projectId, entry) {
+    const g = await get(projectId, entry.type, entry.serverCode || entry.code);
+    if (!g.ok) return g;
+    return Object.assign({ ok: true, content: g.content, doc: g.doc }, _infoDe(g.doc));
+  }
+
+  // Reemplaza la copia local por la del servidor (el rescate de la copia local lo descarga quien llama, antes).
+  async function adoptServer(projectId, entry) {
+    const g = await get(projectId, entry.type, entry.serverCode || entry.code);
+    if (!g.ok) return g;
+    if (g.content === undefined || g.content === null) return { ok: false, reason: "error", error: "El servidor no devolvió el contenido." };
+    _aplicar(entry, g.doc, g.content);
+    return { ok: true, rev: g.doc.rev };
+  }
+
+  // "Guardar la mia encima": lee la rev actual y guarda con expectedRev = esa rev. Si el servidor cambio de nuevo
+  // desde lo que el usuario vio (shownRev), no guarda y devuelve reason "changed" con el conflicto actualizado.
+  async function overwrite(projectId, entry, opts) {
+    const i = await inspect(projectId, entry);
+    if (!i.ok) return i;
+    const shownRev = opts && opts.shownRev;
+    const marcar = (rev, by, at) => { entry.conflict = { currentRev: rev, at: _ahora(), hash: hash(entry.data), updatedBy: by, updatedAt: at }; };
+    if (shownRev !== undefined && shownRev !== null && i.rev !== shownRev) {
+      marcar(i.rev, i.updatedBy, i.updatedAt);
+      return { ok: false, reason: "changed", rev: i.rev, updatedBy: i.updatedBy, updatedAt: i.updatedAt };
+    }
+    const r = await save(projectId, entry, { expectedRev: i.rev });
+    if (r.ok) return r;
+    if (r.reason === "conflict") {
+      marcar(r.currentRev, r.updatedBy, r.updatedAt);
+      return { ok: false, reason: "changed", rev: r.currentRev, updatedBy: r.updatedBy, updatedAt: r.updatedAt };
+    }
+    if (r.reason === "not_found") return r;
+    _anotarFallo(entry, r);
+    return r;
+  }
+
+  // Documento borrado en el servidor: volver a crearlo con la copia local.
+  async function recreate(projectId, entry) {
+    const r = await save(projectId, entry, { expectedRev: 0 });
+    if (!r.ok && r.reason !== "conflict") _anotarFallo(entry, r);
+    return r;
   }
 
   async function remove(projectId, entry) {
@@ -135,15 +233,24 @@
   // ── Subida: una corrida por proyecto; si llegan más, se reduce a la última ──
   const _sync = {};
   async function _runSync(projectId, entries) {
-    const res = { saved: [], failed: [], conflicts: [] };
+    const res = { saved: [], failed: [], conflicts: [], skipped: [] };
     for (const e of entries.slice()) {
-      if (!_elegible(e) || !isDirty(e)) continue;
-      if (e.conflict && e.conflict.hash === hash(e.data)) { res.conflicts.push(e.code); continue; }
+      if (!_elegible(e)) continue;
+      if (!isDirty(e)) { delete e.blocked; delete e.retry; continue; }
+      const h = hash(e.data);
+      if (e.conflict && e.conflict.hash === h) { res.conflicts.push(e.code); continue; }
+      // Rechazado por un motivo permanente con este mismo contenido: no se reintenta. Si el usuario lo modifica, una vez mas.
+      if (e.blocked && e.blocked.hash === h) { res.skipped.push({ code: e.code, reason: e.blocked.reason }); continue; }
+      // Fallo transitorio: espera creciente, no un pedido por cada autoguardado.
+      if (e.retry && e.retry.nextAt > _ahora()) { res.skipped.push({ code: e.code, reason: e.retry.reason }); continue; }
       const code = e.code;
       const r = await save(projectId, e);
       if (r.ok) res.saved.push(e.code);
-      else if (r.reason === "conflict") res.conflicts.push(code);
-      else res.failed.push({ code, reason: r.reason, error: r.error });
+      else {
+        const primera = _anotarFallo(e, r);
+        if (e.conflict && (r.reason === "conflict" || r.reason === "not_found")) res.conflicts.push(code);
+        else res.failed.push({ code, reason: r.reason, error: r.error, first: primera });
+      }
     }
     _emit(projectId, res);
     return res;
@@ -172,19 +279,21 @@
   // ── Bajada ──────────────────────────────────────────────────────────────────
   const _UP = (t) => String(t || "").toUpperCase();   // el servidor puede traer tipos en minuscula en datos viejos
 
+  function _aplicar(e, s, content) {
+    e.data = content;
+    e.type = _UP(s.doc_type || e.type);
+    e.title = s.title; e.fileName = s.file_name; e.version = s.doc_version;
+    e.serverRev = s.rev; e.serverCode = s.code; e.code = s.code;
+    e.serverHash = hash(content);
+    _limpiarMarcas(e);
+  }
+
   async function pull(projectId, entries) {
     const rep = { updated: [], removed: [], uploaded: [], adopted: [], rescued: [], conflicts: [], failed: [] };
     const l = await list(projectId);
     if (!l.ok) { rep.failed.push({ code: "*", reason: l.reason, error: l.error }); return rep; }
 
-    const aplicar = (e, s, content) => {
-      e.data = content;
-      e.type = _UP(s.doc_type || e.type);
-      e.title = s.title; e.fileName = s.file_name; e.version = s.doc_version;
-      e.serverRev = s.rev; e.serverCode = s.code; e.code = s.code;
-      e.serverHash = hash(content);
-      delete e.conflict;
-    };
+    const aplicar = _aplicar;
 
     // 1) Emparejar cada documento del servidor con su entrada local.
     const pares = l.documents.map((s) => {
@@ -230,7 +339,7 @@
           if (content === null) continue;
           // Se evalua DESPUES de traer el contenido: el usuario pudo editar mientras tanto.
           if (_elegible(e) && isDirty(e)) {
-            e.conflict = { currentRev: s.rev, at: Date.now(), hash: hash(e.data) };
+            e.conflict = { currentRev: s.rev, at: _ahora(), hash: hash(e.data), updatedBy: s.updated_by, updatedAt: s.updated_at };
             rep.conflicts.push(s.code);
           } else {
             aplicar(e, s, content);
@@ -275,6 +384,7 @@
     return rep;
   }
 
-  Object.assign(Docs, { hash, isDirty, list, get, save, remove, syncPackage, pull, docsSig });
+  Object.assign(Docs, { hash, isDirty, list, get, save, remove, syncPackage, pull, docsSig,
+    pending, retryNow, inspect, adoptServer, overwrite, recreate, PERMANENTES });
   global.VS.Docs = Docs;
 })(typeof window !== "undefined" ? window : this);
