@@ -22,6 +22,7 @@ const ACCIONES = {
   doc_update: 'Documento modificado',
   doc_delete: 'Documento eliminado',
   sent_to_firmas: 'Documento enviado a Firmas',
+  aex_generado: 'Anexo de evidencias (AEX) generado',
   admin_user_create: 'Usuario creado',
   admin_user_update: 'Usuario modificado',
   admin_user_delete: 'Usuario eliminado',
@@ -42,7 +43,8 @@ const GRUPOS = [
   ['project_', 'Proyectos'],
   ['snapshot_', 'Sincronización de proyectos'],
   ['doc_', 'Documentos'],
-  ['sent_to_firmas', 'Envíos a Firmas']
+  ['sent_to_firmas', 'Envíos a Firmas'],
+  ['aex_', 'Anexos de evidencias (AEX)']
 ];
 
 export function accionLegible(accion) {

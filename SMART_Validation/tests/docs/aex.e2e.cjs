@@ -1,0 +1,147 @@
+// AEX liviano: huella SHA-256 del original, reduccion de TODAS las capturas dentro del PDF, registro de auditoria
+// y ciclo exportar sesion -> navegador limpio -> AEX con el mismo contenido.
+// Servidores de prueba: puerto 12500-12599, base y carpeta temporales, 127.0.0.1; se matan solo los propios.
+// Uso: node tests/docs/aex.e2e.cjs     (variable opcional SV_PYTHON; Playwright via tests/_playwright.cjs)
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), net = require('net'), crypto = require('crypto');
+const SRV = path.resolve(__dirname, '..', '..');
+const { chromium } = require('../_playwright.cjs');
+const PY = process.env.SV_PYTHON || 'python';
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+let fallos = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; return !!c; };
+const propios = [];
+
+function puertoLibre() {
+  return new Promise((resolve, reject) => {
+    const probar = (p) => {
+      if (p > 12599) return reject(new Error('sin puertos en 12500-12599'));
+      const s = net.createServer(); s.once('error', () => probar(p + 1));
+      s.listen(p, '127.0.0.1', () => s.close(() => resolve(p)));
+    };
+    probar(12500 + Math.floor(Math.random() * 90));
+  });
+}
+async function servidor() {
+  const port = await puertoLibre();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_aex_'));
+  const env = { ...process.env, ALLOW_NO_AUTH: 'true', DB_PATH: path.join(tmp, 't.db'), DATA_DIR: tmp, DATABASE_URL: '', FIRMAS_BASE_URL: '', BRIDGE_API_KEY: '', PORT: String(port) };
+  delete env.AUTH_SECRET_KEY;
+  const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
+  const proc = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
+  const s = { proc, port, tmp, base: `http://127.0.0.1:${port}` };
+  propios.push(s);
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(s.base + '/health')).ok) return s; } catch (_) {} await esperar(300); }
+  throw new Error('el servidor de prueba no arranco: ' + tmp);
+}
+function matar() { for (const s of propios) { try { execFileSync('taskkill', ['/PID', String(s.proc.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { s.proc.kill(); } catch (_) {} } fs.rmSync(s.tmp, { recursive: true, force: true }); } }
+
+// Capturas sinteticas con texto chico, generadas en el navegador (PNG sin perdida = "original")
+async function crearCapturas(page) {
+  return page.evaluate(() => {
+    const hacer = (w, h, filas, tam) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#222'; g.font = tam + 'px Arial';
+      for (let i = 0; i < filas; i++) g.fillText('TC-OQ-' + String(i).padStart(3, '0') + '  Verificar que el usuario no pueda modificar el lote ' + (4000 + i * 7) + '  2026-11-04 10:' + String(i % 60).padStart(2, '0'), 20, 24 + i * (tam + 6));
+      return c.toDataURL('image/png'); };
+    return [hacer(1920, 1080, 60, 13), hacer(1920, 1080, 3, 13), hacer(640, 360, 6, 13)];   // densa, liviana (<150 KB a 1920 px), chica
+  });
+}
+const sha = (uri) => crypto.createHash('sha256').update(Buffer.from(uri.split(',')[1], 'base64')).digest('hex');
+
+async function armarProyecto(page, imgs) {
+  await page.evaluate(async (imgs) => {
+    document.getElementById('empresa').value = 'Emp'; document.getElementById('nombreSistema').value = 'Sis';
+    document.getElementById('codigoSistema').value = 'SIS-9'; document.getElementById('proveedor').value = 'Prov'; document.getElementById('ejecutor').value = 'Ejec';
+    systemInfo = { empresa: 'Emp', nombreSistema: 'Sis', codigoSistema: 'SIS-9', proveedor: 'Prov' }; executor = 'Ejec';
+    protocols.push({ id: 'p1', code: 'POQ-001', name: 'P', type: 'POQ', finalized: false });
+    groups.push({ id: 'g1', name: 'G', protocolId: 'p1', finalized: false });
+    const t = { id: 't1', tcId: 'TC-OQ-001', name: 'Prueba', groupId: 'g1', evidences: [], finalized: false, resultado: 'PASS' };
+    tests.push(t);
+    for (let i = 0; i < imgs.length; i++) {
+      // camino real de carga: el archivo original pasa por compressImage
+      const comprimida = await new Promise((res) => { const im = new Image(); im.onload = () => compressImage(im, (d) => res(d), 'paste'); im.src = imgs[i]; });
+      t.evidences.push(createEvidenceSlot({ step: i + 1, description: 'ev ' + i, isEmpty: false, image: comprimida, resultado: 'PASA' }));
+    }
+    await saveToStorage();
+  }, imgs);
+}
+
+(async () => {
+  const b = await chromium.launch();
+  try {
+    const s1 = await servidor(), s2 = await servidor();
+    ok(s1.port >= 12500 && s1.port <= 12599 && s2.port >= 12500 && s2.port <= 12599 && s1.port !== s2.port, `servidores propios en ${s1.port} y ${s2.port} (PID ${s1.proc.pid}, ${s2.proc.pid})`);
+    const ctxA = await b.newContext({ acceptDownloads: true }); const A = await ctxA.newPage();
+    A.on('pageerror', e => console.log('  [A pageerror]', e.message));
+    A.on('dialog', d => d.accept(d.defaultValue()));
+    await A.goto(s1.base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+    await A.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'E2E AEX' }).catch(() => {}));
+    await esperar(3500); await A.waitForLoadState('domcontentloaded');
+    const PID = await (async () => { for (let i = 0; i < 40; i++) { const v = await A.evaluate(() => window.ValidationSuite.projects.getActiveId()).catch(() => null); if (v) return v; await esperar(300); } })();
+    ok(!!PID, 'proyecto creado ' + PID);
+
+    const imgs = await crearCapturas(A); const huellas = imgs.map(sha);
+    await armarProyecto(A, imgs);
+
+    // 1) SHA-256 del ORIGINAL al cargar la evidencia
+    const guardadas = await A.evaluate(() => tests[0].evidences.map(e => e.sha256Original || null));
+    ok(JSON.stringify(guardadas) === JSON.stringify(huellas), 'cada evidencia guarda el SHA-256 de los bytes originales (antes de reducir)');
+    const distinta = await A.evaluate(() => tests[0].evidences[0].image.length);
+    ok(distinta > 0, 'la imagen guardada sigue en el sistema (no se modifica)');
+
+    // 2) el AEX arma el hash y lo muestra
+    const aex = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const t = j.secciones.find(s => s.tipo === 'aex-registro-tc').tests[0]; return t.evidencias.map(e => ({ hash: e.hash, tipo: e.hashTipo })); });
+    ok(aex.length === 3 && aex.every((e, i) => e.hash === huellas[i] && e.tipo === 'original'), 'el JSON del AEX lleva el hash del original y lo rotula como original');
+
+    // 2b) evidencia vieja (sin hash del original): no se inventa; se calcula sobre lo almacenado y se rotula como tal
+    const vieja = await A.evaluate(async () => { const ev = tests[0].evidences[2]; const guardado = ev.sha256Original; delete ev.sha256Original; activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const e = j.secciones.find(s => s.tipo === 'aex-registro-tc').tests[0].evidencias[2]; const esperado = await sha256DeDataUri(ev.image); ev.sha256Original = guardado; return { hash: e.hash, tipo: e.hashTipo, esperado }; });
+    ok(vieja.tipo === 'almacenada' && vieja.hash === vieja.esperado, 'evidencia sin hash del original: el AEX muestra el de la imagen almacenada y lo rotula "almacenada", sin pasarlo por original');
+
+    // 3) PDF: reduccion de todas las capturas + hash visible
+    const r = await A.evaluate(async () => {
+      let def = null; const prev = window.pdfMake.createPdf;
+      window.pdfMake.createPdf = function (d, ...x) { def = d; return prev.call(this, d, ...x); };
+      activeProtocolId = 'p1'; const j = await buildAexFromGestor();
+      const blob = await window.ValidationSuite.renderDocument(j, { download: false });
+      window.pdfMake.createPdf = prev;
+      // pdfMake mueve las imagenes en linea a def.images ($$pdfmake$$N) al procesar el documento
+      const marcadas = Object.keys(def.images || {}).filter(k => k.startsWith('$$pdfmake$$')).map(k => def.images[k]);
+      const dims = await Promise.all(marcadas.map(u => new Promise(res => { if (!u.startsWith('data:image/')) return res({ w: 99999, h: 99999, mime: u.slice(0, 30), kb: 0 }); const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight, mime: u.slice(5, u.indexOf(';')), kb: Math.round(u.length * 0.75 / 1024) }); im.onerror = () => res(null); im.src = u; })));
+      return { pdfKB: Math.round(blob.size / 1024), dims, texto: JSON.stringify(def).includes('') };
+    });
+    console.log('     PDF ' + r.pdfKB + ' KB; imagenes en el PDF: ' + JSON.stringify(r.dims));
+    ok(r.dims.length === 3 && r.dims.every(d => d && Math.max(d.w, d.h) <= 1600), 'TODAS las capturas del AEX (incluida la de 1920 px y menor a 150 KB) quedan con lado mayor <= 1600 px');
+    const defTexto = await A.evaluate(async () => { let def = null; const prev = window.pdfMake.createPdf; window.pdfMake.createPdf = function (d, ...x) { def = d; return prev.call(this, d, ...x); }; activeProtocolId = 'p1'; const j = await buildAexFromGestor(); await window.ValidationSuite.renderDocument(j, { download: false }); window.pdfMake.createPdf = prev; return JSON.stringify(def, (k, v) => (k === 'image' && typeof v === 'string' && v.length > 200 ? '[img]' : v)); });
+    ok(huellas.every(h => defTexto.includes(h)), 'el PDF muestra los 3 SHA-256 completos (64 caracteres)');
+    ok(/original/i.test(defTexto) && /reducid/i.test(defTexto), 'el PDF aclara que la imagen es una copia reducida y que el hash es del original');
+
+    // 4) registro de auditoria del AEX generado
+    const reg = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const blob = await window.ValidationSuite.renderDocument(j, { download: false }); return typeof registrarAexGenerado === 'function' ? await registrarAexGenerado(j, blob) : 'no existe'; });
+    ok(reg && reg.ok === true, 'registrarAexGenerado envia el registro al servidor (' + JSON.stringify(reg) + ')');
+    const ev = await (await fetch(`${s1.base}/admin/audit-events?accion=aex_generado&project_id=${PID}`)).json();
+    const fila = (ev.eventos || [])[0];
+    ok(!!fila && /[0-9a-f]{64}/.test(fila.detail || '') && /3 evidencias/.test(fila.detail || ''), 'audit_events tiene el AEX con 3 evidencias y SHA-256 del PDF');
+
+    // 5) ciclo: exportar sesion -> navegador limpio (otro servidor y otro contexto) -> AEX igual
+    const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 30000 }), A.evaluate(() => { exportSessionJSON(); })]);
+    const nombre = dl.suggestedFilename();
+    ok(/^SESION-SIS-9-\d{4}-\d{2}-\d{2}\.json$/.test(nombre) && !/^AEX/i.test(nombre), 'exportar sesion se llama SESION-<codigo>-<fecha>.json, no AEX (' + nombre + ')');
+    const archivo = path.join(os.tmpdir(), 'sv_aex_' + Date.now() + '_' + nombre); await dl.saveAs(archivo);
+    const antiguo = path.join(os.tmpdir(), 'AEX-SIS-9-2026-11-04.json');   // nombre viejo: se sigue aceptando
+    fs.copyFileSync(archivo, antiguo);
+    for (const [etq, f] of [['nuevo', archivo], ['viejo AEX-*.json', antiguo]]) {
+      const ctxB = await b.newContext(); const B = await ctxB.newPage(); B.on('dialog', d => d.accept(d.defaultValue())); B.on('pageerror', e => console.log('  [B pageerror]', e.message));
+      await B.goto(s2.base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
+      await B.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'Limpio' }).catch(() => {})); await esperar(3500); await B.waitForLoadState('domcontentloaded'); await esperar(1500);
+      const limpio = await B.evaluate(() => tests.length === 0);
+      const b64 = fs.readFileSync(f).toString('base64');
+      await B.evaluate((b64) => { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < a.length; i++) a[i] = bin.charCodeAt(i); importSessionJSON(new File([a], 'x.json', { type: 'application/json' })); }, b64);
+      await esperar(3000);
+      const res = await B.evaluate(async () => { activeProtocolId = (protocols[0] || {}).id; const j = await buildAexFromGestor(); const t = (j.secciones.find(s => s.tipo === 'aex-registro-tc') || {}).tests || []; return t.flatMap(x => x.evidencias.map(e => ({ step: e.step, hash: e.hash, tieneImagen: typeof e.image === 'string' && e.image.startsWith('data:image') }))); });
+      ok(limpio && res.length === 3 && res.every((e, i) => e.hash === huellas[i] && e.tieneImagen), `ciclo (${etq}): navegador limpio carga la sesion y el AEX tiene las mismas 3 evidencias con los mismos hashes`);
+      await ctxB.close();
+    }
+  } catch (e) { console.log('ERROR de la prueba:', e.stack || e); fallos++; }
+  finally { await b.close(); matar(); }
+  console.log(fallos ? `\n${fallos} FALLA(S)` : '\nTODO OK');
+  process.exit(fallos ? 1 : 0);
+})();

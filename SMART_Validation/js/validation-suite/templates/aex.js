@@ -276,7 +276,9 @@
         pushMeta('Dimensiones', (ev.dimensions && Number(ev.dimensions.width) > 0 && Number(ev.dimensions.height) > 0)
             ? (ev.dimensions.width + ' × ' + ev.dimensions.height + ' px')
             : null);
-        pushMeta('Hash/SHA', ev.hash || ev.sha256);
+        // La huella va aparte (64 caracteres, ancho completo): ver más abajo.
+        const huella = ev.hash || ev.sha256 || '';
+        const huellaEsOriginal = huella && ev.hashTipo !== 'almacenada';
 
         if (metaRows.length > 0) {
             const tableRows = [];
@@ -313,8 +315,24 @@
         if (paso) altoTexto += lineas((paso.instruccion || '').length, 112) * 10 + (paso.resultadoEsperado ? lineas(paso.resultadoEsperado.length, 118) * 9.4 : 0) + 12;
         if (dictamen) altoTexto += 14 + (ev.observacion ? lineas(ev.observacion.length, 125) * 9.4 : 0) + 6;
         altoTexto += Math.ceil(metaRows.length / 2) * 17 + 8;
+        if (huella) {
+            altoTexto += huellaEsOriginal ? 22 : 31;
+            blocks.push({
+                text: [
+                    { text: huellaEsOriginal ? 'SHA-256 de la captura original (sin reducir): ' : 'SHA-256 de la imagen almacenada (no es el del original: esta evidencia se cargó antes de que el sistema registrara el del original): ', bold: true, fontSize: 7, color: colors.textSoft },
+                    { text: huella, fontSize: 7, color: colors.text, characterSpacing: 0.2 }
+                ],
+                margin: [0, 0, 0, 4]
+            });
+        } else {
+            altoTexto += 12;
+            blocks.push({ text: 'SHA-256: no disponible (la evidencia no tiene imagen en este momento).', fontSize: 7, italics: true, color: colors.textSoft, margin: [0, 0, 0, 4] });
+        }
         const altoImg = Math.max(150, Math.min(460, 672 - altoTexto));
-        blocks.push(renderImageOnly(ev.image, [455, altoImg], colors));
+        const bloqueImg = renderImageOnly(ev.image, [455, altoImg], colors);
+        // Marca para el reductor de imágenes del PDF: toda captura del AEX se reduce (ver logica-modular.js, AEX_IMG_*).
+        if (bloqueImg && typeof bloqueImg.image === 'string') bloqueImg.evidenciaAex = true;
+        blocks.push(bloqueImg);
 
         return blocks;
     }
@@ -709,12 +727,12 @@
                         { text: 'EVIDENCIAS RAW · TOMO III DIGITAL', fontSize: 9, bold: true, color: '#B85F0F', characterSpacing: 1.5, margin: [0, 0, 0, 4] },
                         {
                             text: [
-                                { text: 'Las imágenes embebidas en este anexo son representaciones optimizadas al formato libro (fit a página portrait). ', fontSize: 9, color: C0.text },
-                                { text: 'Los archivos originales de evidencia ', fontSize: 9, color: C0.text },
-                                { text: '(PNG/JPG/SVG en resolución completa, metadata EXIF, timestamps y hashes SHA-256)', fontSize: 9, bold: true, color: C0.text },
-                                { text: ' se conservan en un paquete ZIP independiente que acompaña este libro como ', fontSize: 9, color: C0.text },
+                                { text: 'Las imágenes embebidas en este anexo son copias reducidas (lado mayor de 1600 px, JPEG) para que el documento sea liviano; no son los archivos originales. ', fontSize: 9, color: C0.text },
+                                { text: 'La captura original sin reducir ', fontSize: 9, color: C0.text },
+                                { text: '(resolución completa, metadata y fecha de captura)', fontSize: 9, bold: true, color: C0.text },
+                                { text: ' se conserva en el registro de evidencias del sistema, y su huella SHA-256, indicada en cada evidencia, permite verificarla. Este anexo se genera a pedido y no se almacena; el sistema registra cuándo se generó y la huella SHA-256 de este PDF. El detalle completo de originales y huellas se entrega en el ', fontSize: 9, color: C0.text },
                                 { text: 'Tomo III digital', fontSize: 9, bold: true, color: '#B85F0F' },
-                                { text: '. Esa carpeta es la fuente autoritativa para inspección regulatoria y visualización full-resolution.', fontSize: 9, color: C0.text }
+                                { text: ', fuente autoritativa para inspección regulatoria.', fontSize: 9, color: C0.text }
                             ],
                             alignment: 'justify', lineHeight: 1.35
                         }

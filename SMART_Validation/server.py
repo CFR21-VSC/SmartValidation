@@ -1252,6 +1252,7 @@ _RE_PROJ_PHOTOS   = re.compile(r'^/api/projects/([^/]+)/photos$')
 _RE_PROJ_PHOTO_ID = re.compile(r'^/api/projects/([^/]+)/photos/([^/]+)$')
 _RE_EVIDENCE_BULK = re.compile(r'^/api/projects/([^/]+)/evidence$')
 _RE_EVIDENCE_ONE  = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)$')
+_RE_AEX_REGISTRO  = re.compile(r'^/api/projects/([^/]+)/aex-registro$')
 _RE_EVIDENCE_BATCH_PROJ = re.compile(r'^/api/projects/([^/]+)/evidence/batch$')
 _RE_EXECUTIONS    = re.compile(r'^/api/projects/([^/]+)/executions$')
 _RE_EXECUTION_ONE = re.compile(r'^/api/projects/([^/]+)/executions/([^/]+)$')
@@ -4936,6 +4937,46 @@ class SyncHandler(BaseHTTPRequestHandler):
             return "_".join(parts[:3])
         return None
 
+    def _api_aex_registro(self, proj_id, user):
+        """POST /api/projects/{id}/aex-registro -- deja en audit_events el rastro de un AEX generado en el navegador
+        (el PDF no se guarda): codigo, cantidad de evidencias y SHA-256 del PDF. Quien lo generó sale de la sesion,
+        nunca del cuerpo. Exige acceso al proyecto; entrada validada y con tope de tamaño."""
+        db = _get_db()
+        if not self._assert_project_access(db, user, proj_id):
+            return
+        if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
+            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+        body = self._read_json_body(max_bytes=4096)
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            return self._send_json(400, {"ok": False, "error": "Cuerpo inválido"})
+
+        def _entero(v, maximo, minimo=0):
+            return isinstance(v, int) and not isinstance(v, bool) and minimo <= v <= maximo
+
+        def _numero(v, minimo, maximo):
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and minimo <= v <= maximo
+
+        codigo, protocolo = body.get("codigo"), body.get("protocolo", "")
+        etiqueta = re.compile(r'^[A-Za-z0-9._ -]{1,64}$')
+        sha = body.get("pdf_sha256")
+        if not (isinstance(codigo, str) and etiqueta.match(codigo)
+                and isinstance(protocolo, str) and (protocolo == "" or etiqueta.match(protocolo))
+                and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{64}', sha)
+                and _entero(body.get("evidencias"), 100000) and _entero(body.get("pruebas", 0), 100000)
+                and _entero(body.get("pdf_bytes"), 2 ** 31, 1)
+                and _numero(body.get("ancho_max", 0), 0, 20000) and _numero(body.get("calidad", 0), 0, 1)):
+            return self._send_json(400, {"ok": False, "error": "Datos del registro inválidos"})
+        detalle = (f"AEX {codigo}{(' (' + protocolo + ')') if protocolo else ''}: {body['evidencias']} evidencias, "
+                   f"{body.get('pruebas', 0)} pruebas, PDF {body['pdf_bytes']} bytes, SHA-256 {sha}")
+        db.execute("""
+            INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (proj_id, "AEX", user.get("u"), "aex_generado", detalle, self._get_client_ip(), time.time()))
+        db.commit()
+        return self._send_json(200, {"ok": True})
+
     def _api_evidence_save(self, compound_id, user):
         """POST /api/evidence/{compound_id} — guarda imagen; usa R2 si configurado.
         VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto en absoluto --
@@ -6946,6 +6987,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_EVIDENCE_ONE.match(path)
         if m:
             return self._api_evidence_image_upload(m.group(1), m.group(2), user)
+        m = _RE_AEX_REGISTRO.match(path)
+        if m:
+            return self._api_aex_registro(m.group(1), user)
         m = _RE_ANALYTICS.match(path)
         if m:
             return self._proxy_analytics(m.group(1) or "/", user)

@@ -497,6 +497,12 @@
       ).catch(() => null);
     },
 
+    /** Deja en la auditoría del servidor el rastro de un AEX generado (el PDF no se guarda). El usuario lo pone el servidor. */
+    registrarAex(projectId, registro) {
+      if (!projectId) return Promise.resolve(null);
+      return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/aex-registro`, registro).catch(() => null);
+    },
+
     /** Índice liviano de las imágenes del proyecto {compoundId: {sha256, size}} (sin los datos). null si el servidor no lo soporta. */
     async fetchEvidenceIndex(projectId) {
       const r = await _apiFetch("GET", `/api/projects/${encodeURIComponent(projectId)}/evidence?index=1`);
