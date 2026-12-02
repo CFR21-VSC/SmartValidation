@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muestra del sistema de diseño</title>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./components.css">
+<style>
+  /* Solo disposición de la muestra; los colores salen de los tokens. */
+  .muestra { max-width: 1040px; margin: 0 auto; padding: var(--sv-e-6) var(--sv-e-5); display: flex; flex-direction: column; gap: var(--sv-e-6); }
+  .muestra__titulo { margin: 0; font-size: var(--sv-t-6); font-weight: 600; }
+  .muestra__sub { margin: 0 0 var(--sv-e-3); font-size: var(--sv-t-5); font-weight: 600; }
+  .muestra__nota { margin: 0; color: var(--sv-texto-suave); }
+  .muestra__fila { display: flex; flex-wrap: wrap; gap: var(--sv-e-3); }
+  .muestra__grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sv-e-4); align-items: start; }
+  .muestra__pila { display: flex; flex-direction: column; gap: var(--sv-e-2); }
+  .muestra__etiqueta { display: flex; flex-direction: column; gap: var(--sv-e-1); font-weight: 500; }
+  .muestra__tabla { border: 1px solid var(--sv-linea); border-radius: 8px; overflow-x: auto; background: var(--sv-superficie); }
+  .muestra__avance { --sv-avance-valor: 82%; margin: var(--sv-e-2) 0 var(--sv-e-4); }
+  .muestra__tabs { margin-top: var(--sv-e-2); }
+</style>
+</head>
+<body class="sv-base">
+<main class="muestra">
+  <h1 class="muestra__titulo">Sistema de diseño</h1>
+  <p class="muestra__nota">Muestra de componentes con contenido real del dominio.</p>
+
+  <section class="muestra__bloque" aria-labelledby="t-botones">
+    <h2 id="t-botones" class="muestra__sub">Botones</h2>
+    <div class="muestra__fila">
+      <button type="button" class="sv-btn sv-btn--primario">Generar siguiente: VSR</button>
+      <button type="button" class="sv-btn sv-btn--secundario">Verificar coherencia</button>
+      <button type="button" class="sv-btn sv-btn--discreto">Cancelar</button>
+      <button type="button" class="sv-btn sv-btn--peligro">Eliminar documento</button>
+      <button type="button" class="sv-btn sv-btn--secundario" disabled>Importar</button>
+    </div>
+  </section>
+
+  <section class="muestra__bloque" aria-labelledby="t-campos">
+    <h2 id="t-campos" class="muestra__sub">Campos</h2>
+    <div class="muestra__grilla">
+      <label class="muestra__etiqueta">Buscar proyecto
+        <input class="sv-campo" type="search" placeholder="Nombre, cliente o código">
+      </label>
+      <label class="muestra__etiqueta">Categoría GAMP
+        <select class="sv-select">
+          <option>GAMP 3</option>
+          <option>GAMP 4</option>
+          <option>GAMP 5</option>
+        </select>
+      </label>
+      <label class="muestra__etiqueta">Código del proyecto
+        <input class="sv-campo sv-codigo" type="text" value="DRP-SIS-001" aria-invalid="true">
+      </label>
+    </div>
+  </section>
+
+  <section class="muestra__bloque" aria-labelledby="t-tabla">
+    <h2 id="t-tabla" class="muestra__sub">Tabla de documentos</h2>
+    <div class="muestra__tabla">
+      <table class="sv-tabla">
+        <thead>
+          <tr><th scope="col">Sigla</th><th scope="col">Documento</th><th scope="col">Versión</th><th scope="col">Estado</th></tr>
+        </thead>
+        <tbody>
+          <tr class="sv-tabla__grupo"><th colspan="4" scope="colgroup">Planificación</th></tr>
+          <tr><td class="sv-codigo">HLRA</td><td>Análisis de riesgo de alto nivel</td><td class="sv-codigo">v1.0</td><td><span class="sv-pildora sv-pildora--bien">Aprobado</span></td></tr>
+          <tr><td class="sv-codigo">VP</td><td>Plan de validación</td><td class="sv-codigo">v1.0</td><td><span class="sv-pildora sv-pildora--bien">Aprobado</span></td></tr>
+          <tr class="sv-tabla__grupo"><th colspan="4" scope="colgroup">Requisitos y riesgo</th></tr>
+          <tr class="sv-tabla__destacada"><td class="sv-codigo">URS</td><td>Requerimientos de usuario</td><td class="sv-codigo">v1.0</td><td><span class="sv-pildora sv-pildora--bien">Aprobado</span></td></tr>
+          <tr class="sv-tabla__apagada"><td class="sv-codigo">FRS</td><td>Especificación funcional</td><td></td><td><span class="sv-pildora sv-pildora--neutro">No aplica en GAMP 3</span></td></tr>
+          <tr><td class="sv-codigo">RA</td><td>Análisis de riesgos (FMEA)</td><td class="sv-codigo">v1.1</td><td><span class="sv-pildora sv-pildora--bien">Aprobado</span></td></tr>
+          <tr class="sv-tabla__grupo"><th colspan="4" scope="colgroup">Calificación</th></tr>
+          <tr><td class="sv-codigo">OQ</td><td>POQ · IOQ · ROQ</td><td></td><td><span class="sv-pildora sv-pildora--atencion">ROQ en revisión</span></td></tr>
+          <tr><td class="sv-codigo">NCR</td><td>Hallazgos y no conformidades</td><td class="sv-codigo">v2.0</td><td><span class="sv-pildora sv-pildora--error">2 sin cerrar</span></td></tr>
+          <tr><td class="sv-codigo">VSR</td><td>Informe final de validación</td><td></td><td><span class="sv-pildora sv-pildora--neutro">Sin empezar</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="muestra__bloque" aria-labelledby="t-avance">
+    <h2 id="t-avance" class="muestra__sub">Avance y pestañas</h2>
+    <p class="muestra__nota">14 de 17 documentos aprobados</p>
+    <div class="sv-avance muestra__avance" role="progressbar" aria-label="Documentos aprobados" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82"></div>
+    <div class="sv-tabs muestra__tabs" role="tablist" aria-label="Secciones de ejecución">
+      <button type="button" role="tab" aria-selected="true">Pruebas</button>
+      <button type="button" role="tab" aria-selected="false">Evidencias</button>
+      <button type="button" role="tab" aria-selected="false">Observaciones</button>
+    </div>
+  </section>
+
+  <section class="muestra__bloque" aria-labelledby="t-panel">
+    <h2 id="t-panel" class="muestra__sub">Panel, avisos y estado vacío</h2>
+    <div class="muestra__grilla">
+      <article class="sv-panel">
+        <h3 class="sv-panel__titulo">Requerimientos de usuario</h3>
+        <p class="sv-codigo">URS-DRP-SIS-001 · v1.0</p>
+        <p>Lo usan RA, RRM, MTR, POQ, IOQ y ROQ. Cambiarlo obliga a revisar esos seis.</p>
+      </article>
+      <div class="muestra__pila">
+        <div class="sv-aviso sv-aviso--bien">Sin problemas críticos de coherencia.</div>
+        <div class="sv-aviso sv-aviso--atencion">Hay 4 requisitos diferidos: URS-014, URS-046, URS-048 y URS-NF-005.</div>
+        <div class="sv-aviso sv-aviso--error">No se pudo abrir el proyecto.</div>
+        <div class="sv-aviso">Guardado hace 2 minutos.</div>
+      </div>
+      <div class="sv-vacio">
+        <p class="sv-vacio__titulo">Todavía no hay proyectos</p>
+        <p>Creá el primer proyecto para empezar el ciclo de validación.</p>
+        <button type="button" class="sv-btn sv-btn--primario">Nuevo proyecto</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="muestra__bloque" aria-labelledby="t-dialogo">
+    <h2 id="t-dialogo" class="muestra__sub">Diálogo</h2>
+    <button type="button" class="sv-btn sv-btn--secundario" id="abrir-dialogo">Abrir diálogo de ejemplo</button>
+    <dialog class="sv-dialogo" id="dialogo-ejemplo" aria-labelledby="dialogo-titulo">
+      <h3 class="sv-dialogo__titulo" id="dialogo-titulo">Reabrir documento firmado</h3>
+      <p>Al reabrir el URS se descartan las firmas de la versión 1.0 y queda registrado en el audit trail.</p>
+      <div class="sv-dialogo__acciones">
+        <button type="button" class="sv-btn sv-btn--discreto" id="cerrar-dialogo">Cancelar</button>
+        <button type="button" class="sv-btn sv-btn--peligro">Reabrir</button>
+      </div>
+    </dialog>
+  </section>
+</main>
+<script>
+  (function () {
+    var dlg = document.getElementById('dialogo-ejemplo');
+    document.getElementById('abrir-dialogo').addEventListener('click', function () { dlg.showModal(); });
+    document.getElementById('cerrar-dialogo').addEventListener('click', function () { dlg.close(); });
+  })();
+</script>
+</body>
+</html>

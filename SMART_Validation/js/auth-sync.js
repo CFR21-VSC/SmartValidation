@@ -107,7 +107,7 @@
             localStorage.removeItem(SESSION_KEY);
         }
 
-        window.location.replace('/login.html');
+        SVNav.toTop('/login.html');
     };
 
     // Ejecutar sincronización al cargar

@@ -1,0 +1,257 @@
+/* SMART Validation - componentes. Solo variables de tokens.css, sin colores literales. */
+
+.sv-base {
+  margin: 0;
+  background: var(--sv-fondo);
+  color: var(--sv-texto);
+  font-family: var(--sv-fuente);
+  font-size: var(--sv-t-3);
+  line-height: 1.5;
+}
+
+/* Foco visible en todo lo interactivo */
+.sv-btn:focus-visible,
+.sv-campo:focus-visible,
+.sv-select:focus-visible,
+.sv-tabs button:focus-visible,
+.sv-tabs a:focus-visible {
+  outline: 2px solid var(--sv-marino);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--sv-superficie);
+}
+
+/* Botones */
+.sv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sv-e-2);
+  min-height: var(--sv-alto-control);
+  padding: 0 var(--sv-e-4);
+  border: 1px solid var(--sv-texto-suave);
+  border-radius: var(--sv-radio);
+  background: var(--sv-superficie);
+  color: var(--sv-texto);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+.sv-btn:hover { background: var(--sv-fondo); }
+.sv-btn[disabled],
+.sv-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+
+.sv-btn--primario {
+  background: var(--sv-marino);
+  border-color: var(--sv-marino);
+  color: var(--sv-superficie);
+}
+.sv-btn--primario:hover { background: var(--sv-marino-2); }
+
+.sv-btn--secundario {
+  background: var(--sv-superficie);
+  border-color: var(--sv-texto-suave);
+  color: var(--sv-texto);
+}
+
+.sv-btn--discreto {
+  background: transparent;
+  border-color: transparent;
+  color: var(--sv-texto);
+}
+.sv-btn--discreto:hover { background: var(--sv-neutro-fondo); }
+
+.sv-btn--peligro {
+  background: var(--sv-superficie);
+  border-color: var(--sv-error);
+  color: var(--sv-error);
+}
+.sv-btn--peligro:hover { background: var(--sv-error-fondo); }
+
+/* Campos */
+.sv-campo,
+.sv-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--sv-alto-control);
+  padding: 0 var(--sv-e-3);
+  border: 1px solid var(--sv-texto-suave);
+  border-radius: var(--sv-radio);
+  background: var(--sv-superficie);
+  color: var(--sv-texto);
+  font: inherit;
+}
+.sv-campo::placeholder { color: var(--sv-texto-suave); }
+.sv-campo[aria-invalid="true"] { border-color: var(--sv-error); }
+textarea.sv-campo { padding: var(--sv-e-2) var(--sv-e-3); min-height: 96px; }
+
+/* Tabla */
+.sv-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--sv-superficie);
+  font-size: var(--sv-t-3);
+}
+.sv-tabla th,
+.sv-tabla td {
+  padding: var(--sv-e-3) var(--sv-e-4);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--sv-linea);
+}
+.sv-tabla thead th {
+  background: var(--sv-fondo);
+  color: var(--sv-texto-suave);
+  font-size: var(--sv-t-1);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sv-tabla tbody tr:last-child td { border-bottom: 0; }
+.sv-tabla tbody tr:hover td { background: var(--sv-fondo); }
+.sv-tabla .sv-tabla__grupo th {
+  background: var(--sv-fondo);
+  color: var(--sv-texto-suave);
+  font-size: var(--sv-t-1);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sv-tabla .sv-tabla__destacada td {
+  background: color-mix(in srgb, var(--sv-dorado) 12%, var(--sv-superficie));
+}
+.sv-tabla .sv-tabla__destacada td:first-child { box-shadow: inset 3px 0 0 var(--sv-dorado); }
+.sv-tabla .sv-tabla__apagada td { color: var(--sv-texto-suave); }
+
+/* Pildoras de estado */
+.sv-pildora {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--sv-neutro-fondo);
+  color: var(--sv-neutro);
+  font-size: var(--sv-t-1);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.sv-pildora--bien { background: var(--sv-bien-fondo); color: var(--sv-bien); }
+.sv-pildora--atencion { background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+.sv-pildora--error { background: var(--sv-error-fondo); color: var(--sv-error); }
+.sv-pildora--neutro { background: var(--sv-neutro-fondo); color: var(--sv-neutro); }
+
+/* Barra de avance: el ancho llega por --sv-avance-valor (0% a 100%) */
+.sv-avance {
+  --sv-avance-valor: 0%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sv-neutro-fondo);
+  overflow: hidden;
+}
+.sv-avance::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: var(--sv-avance-valor);
+  border-radius: 999px;
+  background: var(--sv-bien);
+}
+
+/* Pestañas */
+.sv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sv-e-1);
+  border-bottom: 1px solid var(--sv-linea);
+}
+.sv-tabs button,
+.sv-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sv-alto-control);
+  padding: 0 var(--sv-e-4);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--sv-texto-suave);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+.sv-tabs [aria-selected="true"],
+.sv-tabs [aria-current="page"] {
+  border-bottom-color: var(--sv-dorado);
+  color: var(--sv-texto);
+}
+
+/* Panel */
+.sv-panel {
+  box-sizing: border-box;
+  padding: var(--sv-e-5);
+  border: 1px solid var(--sv-linea);
+  border-radius: 8px;
+  background: var(--sv-superficie);
+}
+.sv-panel__titulo {
+  margin: 0 0 var(--sv-e-3);
+  font-size: var(--sv-t-5);
+  font-weight: 600;
+}
+
+/* Diálogo (elemento <dialog>) */
+.sv-dialogo {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  padding: var(--sv-e-5);
+  border: 1px solid var(--sv-linea);
+  border-radius: 8px;
+  background: var(--sv-superficie);
+  color: var(--sv-texto);
+  font-family: var(--sv-fuente);
+}
+.sv-dialogo::backdrop { background: color-mix(in srgb, var(--sv-marino) 55%, transparent); }
+.sv-dialogo__titulo { margin: 0 0 var(--sv-e-3); font-size: var(--sv-t-5); font-weight: 600; }
+.sv-dialogo__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sv-e-2);
+  margin-top: var(--sv-e-5);
+}
+
+/* Avisos */
+.sv-aviso {
+  box-sizing: border-box;
+  padding: var(--sv-e-3) var(--sv-e-4);
+  border-left: 4px solid var(--sv-neutro);
+  border-radius: var(--sv-radio);
+  background: var(--sv-neutro-fondo);
+  color: var(--sv-neutro);
+  font-size: var(--sv-t-3);
+}
+.sv-aviso--bien { border-left-color: var(--sv-bien); background: var(--sv-bien-fondo); color: var(--sv-bien); }
+.sv-aviso--atencion { border-left-color: var(--sv-atencion); background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+.sv-aviso--error { border-left-color: var(--sv-error); background: var(--sv-error-fondo); color: var(--sv-error); }
+
+/* Estado vacío */
+.sv-vacio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sv-e-2);
+  padding: var(--sv-e-6) var(--sv-e-5);
+  border: 1px dashed var(--sv-texto-suave);
+  border-radius: 8px;
+  background: var(--sv-superficie);
+  color: var(--sv-texto-suave);
+  text-align: center;
+}
+.sv-vacio__titulo { margin: 0; color: var(--sv-texto); font-size: var(--sv-t-4); font-weight: 600; }
+
+/* Códigos (ids, versiones) */
+.sv-codigo {
+  font-family: var(--sv-mono);
+  font-size: var(--sv-t-2);
+  font-weight: 400;
+}

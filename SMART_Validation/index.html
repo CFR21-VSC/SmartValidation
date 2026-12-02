@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
+    <script src="js/embed-mode.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Validation Suite v3.0 | DRP</title>
 
@@ -5119,7 +5120,7 @@ window.addEventListener('message', (e) => {
     clearInterval(checkInterval);
     dismissWarn();
     try { await fetch('/auth/logout', { method: 'POST', credentials: 'include' }); } catch(_) {}
-    window.location.href = '/';
+    SVNav.toTop('/');
   }
 
   function tick() {

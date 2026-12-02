@@ -28,7 +28,7 @@
       '<div style="font-size:36px;margin-bottom:14px;">⚡</div>' +
       '<div style="font-size:17px;font-weight:700;margin-bottom:8px;">Sesión reemplazada</div>' +
       '<div style="font-size:13px;color:#94a3b8;line-height:1.6;margin-bottom:22px;">Iniciaste sesión desde otro navegador o dispositivo.<br>Tu sesión aquí fue cerrada automáticamente.</div>' +
-      '<button onclick="window.location.replace(\'/session-ended.html\')" style="background:#0891b2;color:#fff;border:none;padding:11px 28px;border-radius:7px;font-size:14px;font-weight:700;cursor:pointer;width:100%;">Ver detalles de la desconexión</button>' +
+      '<button onclick="window.SVNav.toTop(\'/session-ended.html\')" style="background:#0891b2;color:#fff;border:none;padding:11px 28px;border-radius:7px;font-size:14px;font-weight:700;cursor:pointer;width:100%;">Ver detalles de la desconexión</button>' +
       "</div>";
     document.body.appendChild(el);
   }
@@ -84,7 +84,7 @@
           _showSupersededModal();
           return null;
         }
-        window.location.replace("/login.html");
+        SVNav.toTop("/login.html");
         return null;
       }
       // El 429 del servidor viene sin cuerpo: antes res.json() fallaba y se informaba "servidor no disponible".
@@ -597,7 +597,7 @@
         if (res.status === 401) {
           const body = await res.json().catch(() => ({}));
           if (body && body.code === "SUPERSEDED") {
-            window.location.replace("/session-ended.html");
+            SVNav.toTop("/session-ended.html");
           }
           // 401 sin SUPERSEDED = no autenticado normalmente, dejar al handler existente
         }

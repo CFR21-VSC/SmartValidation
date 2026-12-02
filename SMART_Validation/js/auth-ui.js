@@ -316,7 +316,7 @@
             await fetch('/auth/logout', { method: 'POST', credentials: 'include' });
         } catch (_) {}
         try { VS.auth.logout(); } catch (_) {}
-        window.location.replace('/login.html');
+        SVNav.toTop('/login.html');
     }
 
     // ====================================================================

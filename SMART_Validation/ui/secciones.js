@@ -1,0 +1,55 @@
+// Acciones de la pagina clasica (keys de SVLegacy.listActions()) que corresponden a cada seccion.
+// tests/ui/inventario.e2e.cjs verifica que ninguna accion quede afuera.
+// 'aviso' (opcional): para secciones sin acciones propias todavia; 'destino' es la ruta donde estan hoy.
+const VAL = 'dropSuiteVal';
+const DOC = 'dropSuiteDoc';
+const PLAN = 'dropSuitePlan';
+const ADM = 'dropSuiteAdmin';
+const rango = (menu, desde, hasta) => {
+  const salida = [];
+  for (let i = desde; i <= hasta; i++) salida.push(menu + ':' + i);
+  return salida;
+};
+
+export const SECCIONES = {
+  gestionar: {
+    titulo: 'Gestionar proyectos',
+    acciones: ['btnSuiteProyectos', 'btnCargarPaquete', 'btnRestaurarBackup', 'btnExportarJSON']
+  },
+  resumen: {
+    titulo: 'Resumen',
+    acciones: [],
+    aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones del proyecto están en ', enlace: 'Ejecución', destino: { vista: 'proyecto', seccion: 'ejecucion' } }
+  },
+  documentos: {
+    titulo: 'Documentos',
+    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':27', DOC + ':39']
+  },
+  ejecucion: {
+    titulo: 'Ejecución',
+    acciones: [
+      'btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba',
+      'btnCapturarPantalla', 'btnSubirImagen', 'btnImportarFotos', 'btnSubirCarpeta', 'btnInsertarTabla', 'btnEvidenciaVacia', VAL + ':5',
+      'btnCargarSesion', 'btnGuardarSesion', 'btnExportarAex', 'btnActualizarInforme',
+      'btnExportarPDF', 'btnExportarExcel', 'btnExportarJSON', VAL + ':13',
+      'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto', 'btnReabrirProyecto'
+    ]
+  },
+  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':38', DOC + ':39'] },
+  firmas: {
+    titulo: 'Firmas',
+    acciones: [],
+    aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones de cada documento están en ', enlace: 'Documentos', destino: { vista: 'proyecto', seccion: 'documentos' } }
+  },
+  libro: { titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 28, 37)] },
+  accesos: {
+    titulo: 'Accesos',
+    acciones: [],
+    aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora la gestión de usuarios está en ', enlace: 'Usuarios y accesos', destino: { vista: 'admin', seccion: 'usuarios' } }
+  },
+  auditoria: { titulo: 'Audit trail', acciones: [ADM + ':1'] },
+  planillas: { titulo: 'Planillas', acciones: rango(PLAN, 0, 5) },
+  'admin/usuarios': { titulo: 'Usuarios y accesos', acciones: [ADM + ':0'] },
+  'admin/auditoria': { titulo: 'Audit trail', acciones: [ADM + ':1'] },
+  'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':2', ADM + ':3'] }
+};

@@ -244,6 +244,8 @@
     </div>
 
     <script>
+        // Si el servidor redirigio aca dentro de un iframe (sesion vencida), se abre en la ventana de arriba.
+        try { if (window.top !== window.self) window.top.location.replace(window.location.href); } catch (_) {}
         let _pendingRole = null;
         const _mobileToken = new URLSearchParams(window.location.search).get('mobile') || '';
         const _nextUrl = _mobileToken ? `/?mobile=${encodeURIComponent(_mobileToken)}` : (new URLSearchParams(window.location.search).get('next') || '/');

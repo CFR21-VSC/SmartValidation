@@ -1,0 +1,44 @@
+// Prueba de router.js (Node puro): parseRoute y buildHash.
+const path = require('path');
+const assert = require('assert');
+
+(async () => {
+  // router.js es un modulo ES sin dependencias y no hay package.json con type=module: se importa desde su texto.
+  const fuente = require('fs').readFileSync(path.resolve(__dirname, '..', '..', 'ui', 'router.js'), 'utf8');
+  const { parseRoute, buildHash } = await import('data:text/javascript;base64,' + Buffer.from(fuente).toString('base64'));
+  let fallos = 0;
+  const caso = (nombre, hash, esperado) => {
+    try {
+      assert.deepStrictEqual(parseRoute(hash), esperado);
+      console.log('OK   parseRoute ' + nombre);
+    } catch (e) { console.log('FALLA parseRoute ' + nombre + ': ' + JSON.stringify(parseRoute(hash))); fallos++; }
+  };
+  caso('vacio', '', { vista: 'proyectos' });
+  caso('#proyectos', '#proyectos', { vista: 'proyectos' });
+  caso('#proyecto/abc/documentos', '#proyecto/abc/documentos', { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' });
+  caso('#proyecto/abc (por defecto ejecucion)', '#proyecto/abc', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
+  caso('seccion inexistente', '#proyecto/abc/inexistente', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
+  caso('id codificado', '#proyecto/a%2Fb/libro', { vista: 'proyecto', proyectoId: 'a/b', seccion: 'libro' });
+  caso('#admin (por defecto usuarios)', '#admin', { vista: 'admin', seccion: 'usuarios' });
+  caso('#admin/configuracion', '#admin/configuracion', { vista: 'admin', seccion: 'configuracion' });
+  caso('#planillas', '#planillas', { vista: 'planillas' });
+  caso('#proyectos/gestionar', '#proyectos/gestionar', { vista: 'gestionar' });
+  caso('#cualquiera', '#cualquiera', { vista: 'proyectos' });
+  caso('proyecto sin id', '#proyecto', { vista: 'proyectos' });
+  caso('id mal codificado', '#proyecto/%E0%A4%A/libro', { vista: 'proyectos' });
+
+  const validos = [
+    { vista: 'proyectos' }, { vista: 'gestionar' }, { vista: 'planillas' },
+    { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' },
+    { vista: 'proyecto', proyectoId: 'a/b c?#', seccion: 'libro' },
+    { vista: 'admin', seccion: 'auditoria' }, { vista: 'admin', seccion: 'usuarios' }
+  ];
+  for (const r of validos) {
+    try {
+      assert.deepStrictEqual(parseRoute(buildHash(r)), r);
+      console.log('OK   ida y vuelta ' + buildHash(r));
+    } catch (e) { console.log('FALLA ida y vuelta ' + JSON.stringify(r)); fallos++; }
+  }
+  console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
+  process.exit(fallos ? 1 : 0);
+})();

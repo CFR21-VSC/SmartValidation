@@ -4301,7 +4301,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         """Sirve archivos estaticos desde ROOT_DIR (default index.html)."""
         path = urlparse(self.path).path
         if path in ("/", ""):
-            path = "/index.html"
+            path = "/app.html"
         elif path.endswith("/") and path != "/":
             # Subdirectorio: intentar servir su index.html (ej. /captura/ → /captura/index.html)
             path = path + "index.html"
@@ -4680,7 +4680,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         # En producción: proteger la app principal detrás del auth del servidor.
         # Sin esto, en Railway un usuario sin cookie recibe index.html pero todas
         # las llamadas API fallan con 401 (el login modal de IndexedDB no sirve cookies).
-        if _is_auth_required() and path in ("/", "/index.html"):
+        if _is_auth_required() and path in ("", "/", "/app.html", "/index.html"):
             if not _check_auth(self):
                 qs = urlparse(self.path).query
                 params = parse_qs(qs)

@@ -75,7 +75,7 @@
             });
 
             if (res.status === 401) {
-                window.location.replace('/login.html');
+                (window.SVNav ? SVNav.toTop('/login.html') : window.location.replace('/login.html'));
                 throw new Error('Sesión expirada');
             }
             if (!res.ok) {
