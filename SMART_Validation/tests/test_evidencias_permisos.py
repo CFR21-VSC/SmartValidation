@@ -3,8 +3,11 @@ Permisos de escritura sobre ejecuciones y evidencias, y aislamiento entre proyec
 
 Defecto 1: una imagen de evidencia que pertenece al proyecto B no puede crearse, reemplazarse ni borrarse
            desde una ruta del proyecto A (el compound_id es clave global).
-Defecto 2: solo el rol admin escribe ejecuciones/evidencia y borra evidencia; client (cualquier access_level)
-           y auditor son solo lectura. Rol desconocido: falla cerrado.
+Defecto 2: solo administrador (y analista, que registra pero no borra todo) escriben ejecuciones/evidencia; el
+           auditor lee solo la evidencia (reporte), nunca ejecuciones ni fotos; client (cualquier access_level) y un
+           proyecto ajeno responden 404 sin_acceso. Rol desconocido: falla cerrado.
+(Task 10 de "roles y proyectos privados": el modelo viejo "admin y auditor ven todo, el cliente con fila lee"
+ ya no existe; cada asercion cambiada dice cual era el valor anterior.)
 
 server.py real en un proceso aparte, con base y DATA_DIR descartables (nunca la base real).
 """
@@ -106,6 +109,11 @@ def entorno():
     for p in (PA, PB):
         con.execute("INSERT INTO projects (id,name,system_name,cliente,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                     (p, "P" + p[-6:], "S", "C", "in_progress", now, now))
+    # modelo nuevo: el administrador (en A y en B, para que los cruces lleguen a la comprobacion de dueno de evidencia)
+    # y el auditor (solo A) necesitan fila en project_access
+    con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["adm"], PA, "read", now))
+    con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["adm"], PB, "read", now))
+    con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["aud"], PA, "read", now))
     con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["cread"], PA, "read", now))
     con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["csign"], PA, "sign", now))
     con.commit()
@@ -168,26 +176,37 @@ ESCR = [e[0] for e in _escrituras()]
 LECT = [e[0] for e in _lecturas()]
 
 # rol -> (codigo esperado en escritura, codigo esperado en lectura sobre A)
+# Antes: aud 403/200, cread 403/200, csign 403/200, cnone 403/403. Ahora los clientes quedan fuera (404 sin_acceso).
 MATRIZ = {
     "adm":        (200, 200),
     "aud":        (403, 200),
-    "cread":      (403, 200),
-    "csign":      (403, 200),
-    "cnone":      (403, 403),
+    "cread":      (404, 404),
+    "csign":      (404, 404),
+    "cnone":      (404, 404),
     "sin_sesion": (401, 401),
 }
+# el auditor lee solo el reporte y la evidencia: ejecuciones y fotos son del espacio de ejecucion (antes 200)
+LECT_AUDITOR_403 = {"ejecuciones", "fotos"}
+
+
+def _esperado_escritura(rol, nombre):
+    if nombre == "batch_upload" and rol not in ("adm", "sin_sesion"):
+        return 200                      # antes 403 para los roles de solo lectura; ahora se omite el id sin permiso
+    return MATRIZ[rol][0]
 
 
 @pytest.mark.parametrize("nombre", ESCR)
 @pytest.mark.parametrize("rol", list(MATRIZ))
 def test_matriz_escritura(limpio, rol, nombre):
     s, ses = limpio
-    esperado = MATRIZ[rol][0]
+    esperado = _esperado_escritura(rol, nombre)
     _, metodo, ruta, cuerpo = next(e for e in _escrituras() if e[0] == nombre)
     antes = _estado(s)
     r = _pedir(ses[rol], s, metodo, ruta, cuerpo)
     assert r.status_code == esperado, (rol, nombre, r.status_code, r.text[:200])
-    if esperado != 200:
+    if rol != "adm":
+        if nombre == "batch_upload" and rol != "sin_sesion":
+            assert r.json()["saved"] == 0, r.text
         assert _estado(s) == antes, f"{rol} {nombre}: la base cambio pese al rechazo"
         assert not os.path.exists(os.path.join(s.tmp, "evidence", PA + "_nueva3.png")), "escribio en disco pese al rechazo"
     # la victima (B) nunca cambia, sea cual sea el rol
@@ -199,20 +218,27 @@ def test_matriz_escritura(limpio, rol, nombre):
 def test_matriz_lectura(limpio, rol, nombre):
     s, ses = limpio
     esperado = MATRIZ[rol][1]
+    if rol == "aud" and nombre in LECT_AUDITOR_403:
+        esperado = 403
     _, metodo, ruta, cuerpo = next(e for e in _lecturas() if e[0] == nombre)
     r = _pedir(ses[rol], s, metodo, ruta, cuerpo)
-    if nombre == "batch_global" and rol == "cnone":
+    if nombre == "batch_global" and rol in ("cread", "csign", "cnone"):
         # diseno existente: el batch global omite los ids ajenos (null) en vez de abortar el pedido
         assert r.status_code == 200 and r.json()["results"][A_IMG] is None, r.text
         return
     assert r.status_code == esperado, (rol, nombre, r.status_code, r.text[:200])
 
 
-def test_lectura_cliente_devuelve_los_datos(limpio):
+def test_lectura_devuelve_los_datos_a_quien_corresponde(limpio):
     s, ses = limpio
+    # antes: el cliente con fila leia la imagen (200) y el auditor las ejecuciones (200)
     r = ses["cread"].get(f"{s.base}/api/projects/{PA}/evidence/{A_IMG}", timeout=10)
+    assert r.status_code == 404 and r.json()["reason"] == "sin_acceso"
+    r = ses["aud"].get(f"{s.base}/api/projects/{PA}/evidence/{A_IMG}", timeout=10)
     assert r.status_code == 200 and r.json()["data"] == A_DATA
     r = ses["aud"].get(f"{s.base}/api/projects/{PA}/executions", timeout=10)
+    assert r.status_code == 403 and r.json()["reason"] == "sin_permiso"
+    r = ses["adm"].get(f"{s.base}/api/projects/{PA}/executions", timeout=10)
     assert r.status_code == 200 and [e["test_id"] for e in r.json()["executions"]] == ["TC-1"]
 
 
@@ -220,9 +246,10 @@ def test_cliente_con_acceso_a_A_no_toca_B_ni_lee_B(limpio):
     s, ses = limpio
     antes = _estado(s)
     for rol in ("cread", "csign"):
-        assert ses[rol].get(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", timeout=10).status_code == 403
-        assert ses[rol].post(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", json={"data": ATACANTE}, timeout=10).status_code == 403
-        assert ses[rol].delete(f"{s.base}/api/projects/{PB}/evidence", timeout=10).status_code == 403
+        # antes 403 "Acceso denegado"; ahora 404 sin_acceso (un proyecto ajeno responde igual que uno inexistente)
+        assert ses[rol].get(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", timeout=10).status_code == 404
+        assert ses[rol].post(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", json={"data": ATACANTE}, timeout=10).status_code == 404
+        assert ses[rol].delete(f"{s.base}/api/projects/{PB}/evidence", timeout=10).status_code == 404
     assert _estado(s) == antes
 
 
@@ -316,6 +343,12 @@ def dev():
 def test_modo_dev_sigue_siendo_admin_local(dev):
     s = dev
     _seed(s)
+    con = _con(s)
+    for p in (PA, PB):      # modelo nuevo: la identidad de desarrollo es miembro de todo proyecto EXISTENTE
+        con.execute("INSERT OR IGNORE INTO projects (id,name,system_name,cliente,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                    (p, "P" + p[-6:], "S", "C", "in_progress", 1.0, 1.0))
+    con.commit()
+    con.close()
     b = s.base
     assert requests.post(f"{b}/api/projects/{PA}/evidence/{PA}_dev", json={"data": ATACANTE}, timeout=10).status_code == 200
     assert requests.post(f"{b}/api/projects/{PA}/executions/TC-5", json={"status": "pass"}, timeout=10).status_code == 200
@@ -345,9 +378,12 @@ def test_rol_desconocido_no_escribe():
         if r.status_code != 200:
             pytest.skip("el login ya rechaza roles desconocidos (cerrado antes de llegar a las rutas)")
         antes = _estado(s)
-        for _, metodo, ruta, cuerpo in _escrituras():
+        for nombre, metodo, ruta, cuerpo in _escrituras():
             r = _pedir(se, s, metodo, ruta, cuerpo)
-            assert r.status_code in (401, 403), (ruta, r.status_code)
+            if nombre == "batch_upload":          # por lote: se omite (200, saved 0) en vez de cortar el pedido
+                assert r.status_code == 200 and r.json()["saved"] == 0, (ruta, r.status_code)
+            else:                                  # antes (401, 403); ahora un rol desconocido es 404 sin_acceso
+                assert r.status_code in (401, 403, 404), (ruta, r.status_code)
         assert _estado(s) == antes
     finally:
         s.stop()

@@ -92,5 +92,9 @@ def test_notify_desvios_is_cut_at_the_daily_cap_per_user(capped_server):
         "recipients": ["alguien@example.com"],
         "projectName": "p",
     }
+    # Task 10: el aviso exige projectId (registrar_ejecucion sobre ese proyecto); el modo dev es miembro de todo proyecto existente
+    creado = requests.post(f"{capped_server}/api/projects", json={"name": "p"}, timeout=30)
+    assert creado.status_code == 201, creado.text
+    body["projectId"] = creado.json()["id"]
     codes = [requests.post(f"{capped_server}/api/notify-desvios", json=body, timeout=30).status_code for _ in range(3)]
     assert codes == [200, 200, 429], codes

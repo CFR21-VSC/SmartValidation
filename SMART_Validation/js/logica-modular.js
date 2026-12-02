@@ -13906,6 +13906,8 @@ async function sendDesviosReport() {
             method: 'POST', credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+                projectId:   (window.ValidationSuite && window.ValidationSuite.projects
+                              && window.ValidationSuite.projects.getActiveId()) || null,
                 desvios:     selected,
                 recipients,
                 projectName: [document.getElementById('empresa')?.value, document.getElementById('nombreSistema')?.value].filter(Boolean).join(' — '),

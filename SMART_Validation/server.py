@@ -358,19 +358,9 @@ def _is_valid_doc_type(v: str) -> bool:
     return bool(v and _DOC_TYPE_RE.match(v))
 
 
-# Lo reemplaza _ACCIONES_POR_ROL (nucleo de permisos, mas abajo); la Task 10 elimina _WRITE_ROLES.
-_WRITE_ROLES = frozenset({"admin"})   # roles que escriben ejecuciones y evidencias; cualquier otro (o ninguno) no
-
-
-def _role_can_write(user) -> bool:
-    """Decision unica de rol para escribir ejecuciones/evidencias. Falla cerrado: rol ausente o desconocido = False."""
-    return isinstance(user, dict) and user.get("r") in _WRITE_ROLES
-
-
 # ── Nucleo de permisos (roles y proyectos privados) ──────────────────────────
 # Una sola funcion de decision, decidir(), y un solo metodo de respuesta, SyncHandler._exigir().
-# Sin HTTP, falla cerrada. Los controles viejos (_role_can_write, _assert_project_access, ...) siguen
-# hasta que cada ruta se migre a _exigir.
+# Sin HTTP, falla cerrada. Toda ruta con datos de proyecto decide con ellas.
 ROLES_VALIDOS = ("admin", "analyst", "auditor", "client")
 ROLES_DE_TRABAJO = frozenset({"admin", "analyst", "auditor"})
 ROLES_CON_CLAVE = ROLES_DE_TRABAJO        # usan contrasena; "client" usa PIN
@@ -1278,6 +1268,7 @@ _RE_AEX_REGISTRO  = re.compile(r'^/api/projects/([^/]+)/aex-registro$')
 _RE_EVIDENCE_BATCH_PROJ = re.compile(r'^/api/projects/([^/]+)/evidence/batch$')
 _RE_EXECUTIONS    = re.compile(r'^/api/projects/([^/]+)/executions$')
 _RE_EXECUTION_ONE = re.compile(r'^/api/projects/([^/]+)/executions/([^/]+)$')
+_RE_PROJ_EXEC_REPORT = re.compile(r'^/api/projects/([^/]+)/execution-report$')
 _RE_MAPEO_LIST    = re.compile(r'^/api/mapeo/projects$')
 _RE_MAPEO_ONE     = re.compile(r'^/api/mapeo/projects/([^/]+)$')
 _RE_ADMIN_USER_ID = re.compile(r'^/admin/users/([^/]+)$')
@@ -3148,6 +3139,67 @@ def cleanup_expired_sessions():
         pass
 
 
+def _cerrar_sesion_movil(token: str) -> None:
+    """Borra una sesion movil de la memoria y de sync_sessions. Nunca lanza."""
+    SESSIONS.pop(token, None)
+    try:
+        _get_db().execute("DELETE FROM sync_sessions WHERE token=?", (token,))
+    except Exception:
+        pass
+
+
+def _cerrar_sesiones_moviles(db, username: str, project_id: "str | None" = None) -> int:
+    """Cierra (memoria y sync_sessions) las sesiones moviles abiertas por `username`; con `project_id`, solo
+    las de ese proyecto. Devuelve cuantas cerro. La usan las rutas que revocan accesos o desactivan usuarios."""
+    tokens = set()
+    for t, s in list(SESSIONS.items()):
+        if s.get("created_by") == username and (project_id is None or s.get("project_id") == project_id):
+            tokens.add(t)
+    sql, args = "SELECT token FROM sync_sessions WHERE created_by=?", [username]
+    if project_id is not None:
+        sql += " AND project_id=?"
+        args.append(project_id)
+    try:
+        tokens.update(r["token"] for r in db.execute(sql, tuple(args)).fetchall())
+    except Exception as e:
+        print(f"[SYNC] error al buscar sesiones moviles de un usuario: {type(e).__name__}")
+        _db_rollback_quiet(db)
+    for t in tokens:
+        SESSIONS.pop(t, None)
+        try:
+            db.execute("DELETE FROM sync_sessions WHERE token=?", (t,))
+        except Exception as e:
+            print(f"[SYNC] error al cerrar una sesion movil: {type(e).__name__}")
+            _db_rollback_quiet(db)
+    return len(tokens)
+
+
+def _sync_sesion_vigente(sess: dict) -> bool:
+    """True si quien abrio la sesion movil sigue teniendo el permiso con el que la abrio: relee de la base al
+    usuario `created_by` (activo, rol, superadministrador) y decide `registrar_ejecucion` sobre el proyecto de la
+    sesion (o `usar_captura_movil` si no tiene proyecto) con una identidad armada desde la base, nunca la guardada.
+    Falla cerrado ante cualquier error o dato inesperado."""
+    try:
+        creador = sess.get("created_by")
+        if not isinstance(creador, str) or not creador:
+            return False
+        db = _get_db()
+        if creador == "dev" and _no_auth_mode() != "off":
+            ident = {"u": "dev", "d": "Desarrollador", "r": "admin", "__dev": True}
+        else:
+            row = db.execute("SELECT role, is_active, is_superadmin FROM users WHERE username=?", (creador,)).fetchone()
+            if not row or not row["is_active"]:
+                return False
+            ident = {"u": creador, "r": row["role"], "sa": bool(row["is_superadmin"])}
+        proj = sess.get("project_id")
+        if isinstance(proj, str) and proj:
+            return decidir(db, ident, "registrar_ejecucion", proj) == PERMITIDO
+        return decidir(db, ident, "usar_captura_movil") == PERMITIDO
+    except Exception as e:
+        print(f"[SYNC] error al revalidar una sesion movil: {type(e).__name__}")
+        return False
+
+
 def _get_valid_sync_session(token: str) -> "dict | None":
     """Busca una sesión de sync vigente por token -- primero en memoria, con fallback a
     DB (sobrevive reinicios). SEC-FIX-SYNC03: antes cada ruta (/sync/session/,
@@ -3155,8 +3207,10 @@ def _get_valid_sync_session(token: str) -> "dict | None":
     de DB revalidaba el vencimiento (WHERE expires_at>?) -- una sesión que ya estaba
     cacheada en SESSIONS se aceptaba sin repreguntar su antigüedad, así hubiera pasado
     SESSION_TTL hace rato y cleanup_expired_sessions() todavía no hubiera pasado a
-    purgarla (esa limpieza es perezosa, solo corre cuando otra ruta la dispara)."""
-    if not token:
+    purgarla (esa limpieza es perezosa, solo corre cuando otra ruta la dispara).
+    La capacidad es el token, pero en cada uso se revalida que quien abrió la sesión siga
+    teniendo el permiso (_sync_sesion_vigente): si no, la sesión se borra y no se sirve."""
+    if not token or not isinstance(token, str):
         return None
     now = time.time()
     sess = SESSIONS.get(token)
@@ -3167,7 +3221,7 @@ def _get_valid_sync_session(token: str) -> "dict | None":
         try:
             db = _get_db()
             row = db.execute(
-                "SELECT session_data, project_id, created_at FROM sync_sessions WHERE token=? AND expires_at>?",
+                "SELECT session_data, project_id, created_by, created_at FROM sync_sessions WHERE token=? AND expires_at>?",
                 (token, now)
             ).fetchone()
             if row:
@@ -3176,12 +3230,33 @@ def _get_valid_sync_session(token: str) -> "dict | None":
                     "project_id": row["project_id"] or "",
                     "photos": [],
                     "created_at": row["created_at"],
-                    "created_by": "restored",
+                    "created_by": row["created_by"] or "",
                 }
                 SESSIONS[token] = sess
         except Exception:
             pass
+    if sess is not None and not _sync_sesion_vigente(sess):
+        _cerrar_sesion_movil(token)
+        return None
     return sess
+
+
+def _reporte_sanear(valor, profundidad: int = 0):
+    """Copia segura de un valor del snapshot para el reporte de ejecuciones: quita las claves que empiezan con
+    `_`, reemplaza por None todo string que empiece con `data:` (imagenes embebidas) y corta a None todo
+    contenedor por debajo de la profundidad 20."""
+    if isinstance(valor, str):
+        return None if valor.startswith("data:") else valor
+    if isinstance(valor, dict):
+        if profundidad >= 20:
+            return None
+        return {k: _reporte_sanear(v, profundidad + 1) for k, v in valor.items()
+                if isinstance(k, str) and not k.startswith("_")}
+    if isinstance(valor, list):
+        if profundidad >= 20:
+            return None
+        return [_reporte_sanear(v, profundidad + 1) for v in valor]
+    return valor
 
 
 def _safe_filename(name: str, fallback: str) -> str:
@@ -3199,8 +3274,18 @@ def _save_photo_to_disk(project_id: str, photo: dict):
         photos_dir = os.path.join(DATA_DIR, "photos", safe_proj)
         os.makedirs(photos_dir, exist_ok=True)
         safe_id = _safe_filename(photo.get("id", ""), f"photo_{int(time.time() * 1000)}")
-        with open(os.path.join(photos_dir, f"{safe_id}.json"), "w", encoding="utf-8") as f:
-            json.dump(photo, f, ensure_ascii=False)
+        destino = os.path.join(photos_dir, f"{safe_id}.json")
+        parcial = destino + ".part"      # se escribe aparte y se renombra: nunca queda una foto a medias en el disco
+        try:
+            with open(parcial, "w", encoding="utf-8") as f:
+                json.dump(photo, f, ensure_ascii=False)
+            os.replace(parcial, destino)
+        finally:
+            if os.path.exists(parcial):
+                try:
+                    os.remove(parcial)
+                except OSError:
+                    pass
     except Exception as e:
         _safe_log_id = str(photo.get('id', '')).replace('\n', ' ').replace('\r', ' ')[:100]
         print(f"[Photo] Error al persistir foto {_safe_log_id}: {e}")
@@ -4613,7 +4698,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         """GET /api/projects/{id}/executions?since={ts}
         Devuelve solo las ejecuciones actualizadas después de `since` (0 = todas)."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         try:
             since = float(urlparse(self.path).query.replace("since=", "") or 0)
@@ -4634,14 +4719,68 @@ class SyncHandler(BaseHTTPRequestHandler):
             executions.append(e)
         return self._send_json(200, {"ok": True, "executions": executions, "server_ts": time.time()})
 
+    _REPORTE_MAX_BYTES = 8 * 1024 * 1024
+
+    def _api_execution_report(self, proj_id, user):
+        """GET /api/projects/{id}/execution-report — lo UNICO que ve el auditor: protocolos, carpetas, pruebas y
+        ejecuciones del proyecto, livianos (sin imagenes embebidas: `evidence_ids` para pedirlas aparte con
+        /evidence/{id}) y sin systemInfo, exportConfig, packageDocs, projectData ni documentos. El superadministrador
+        no figura como autor de una ejecucion (executed_by = null). Mas de 8 MB -> 413 too_large."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
+            return
+        row = db.execute("SELECT id, name, " + _pcode_sel() + "snapshot_json FROM projects WHERE id=?",
+                         (proj_id,)).fetchone()
+        if not row:
+            return self._send_json(404, _respuesta_denegada(SIN_ACCESO)[1])
+        try:
+            snap = json.loads(row["snapshot_json"]) if row["snapshot_json"] else {}
+        except Exception:
+            snap = {}
+        if not isinstance(snap, dict):
+            snap = {}
+
+        def _lista(clave):
+            v = snap.get(clave)
+            return _reporte_sanear(v) if isinstance(v, list) else []
+
+        code = row["code"] if _HAS_PROJECT_CODE else None
+        nombres_sa = _nombres_superadmin(db)
+        ejecuciones = []
+        for e in db.execute(
+                "SELECT test_id, status, finalized, notes, observations, evidence_ids, executed_by, executed_at, updated_at "
+                "FROM test_executions WHERE project_id=? ORDER BY updated_at ASC, test_id ASC", (proj_id,)).fetchall():
+            try:
+                ids = json.loads(e["evidence_ids"]) if e["evidence_ids"] else []
+            except Exception:
+                ids = []
+            ejecuciones.append({
+                "test_id": e["test_id"], "status": e["status"], "finalized": bool(e["finalized"]),
+                "notes": e["notes"], "observations": e["observations"],
+                "evidence_ids": [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else [],
+                "executed_by": _enmascarar_actor(e["executed_by"], user, nombres_sa),
+                "executed_at": e["executed_at"], "updated_at": e["updated_at"],
+            })
+        cuerpo = {
+            "ok": True,
+            "project": {"id": row["id"], "name": row["name"], "code": code if isinstance(code, str) and code else None},
+            "generado": time.time(),
+            "protocolos": _lista("protocols"), "carpetas": _lista("groups"), "pruebas": _lista("tests"),
+            "ejecuciones": ejecuciones,
+        }
+        if len(json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")) > self._REPORTE_MAX_BYTES:
+            return self._send_json(413, {"ok": False, "reason": "too_large",
+                                         "error": "El reporte es demasiado grande para mostrarse."})
+        return self._send_json(200, cuerpo)
+
     def _api_execution_upsert(self, proj_id, test_id, user):
         """POST /api/projects/{id}/executions/{test_id}
         Guarda el estado de ejecución de un test case. Idempotente."""
+        db = _get_db()
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
         if not _is_valid_doc_type(test_id):
             return self._send_json(400, {"ok": False, "error": "test_id inválido"})
-        db = _get_db()
-        if not self._assert_project_write(db, user, proj_id):
-            return
         data = self._read_json_body()
         if data is None:
             return
@@ -4677,7 +4816,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_delete_one(self, proj_id: str, compound_id: str, user):
         """DELETE /api/projects/{id}/evidence/{compound_id} — borra una imagen de R2 y DB."""
         db = _get_db()
-        if not self._assert_project_write(db, user, proj_id):
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
         # El compound_id es clave global: no se borra (ni de R2 ni de la base) lo que es de otro proyecto.
         if self._evidence_owned_by_other(db, compound_id, proj_id):
@@ -4756,7 +4895,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_delete_all(self, proj_id: str, user):
         """DELETE /api/projects/{id}/evidence — borra TODAS las imágenes del proyecto."""
         db = _get_db()
-        if not self._assert_project_write(db, user, proj_id):   # borrado masivo: solo admin (= rol de escritura)
+        if not self._exigir(db, user, "borrar_ejecuciones", proj_id):   # borrado masivo: solo administrador
             return
         # Borrar de R2
         r2_count = 0
@@ -4822,27 +4961,11 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_images_get(self, proj_id, user):
         """GET /api/projects/{id}/evidence — todas las imágenes del proyecto."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
             return
         # ?index=1: solo huella y tamaño de cada imagen, sin los datos (el cliente baja únicamente las que le faltan)
         if "index=1" in (urlparse(self.path).query or "").split("&"):
-            rows = db.execute(
-                "SELECT compound_id, data, size_bytes, sha256, orig_sha256 FROM evidence_images WHERE project_id=?", (proj_id,)
-            ).fetchall()
-            index = {}
-            for r in rows:
-                h = r["sha256"]
-                if not h:  # imágenes anteriores a la columna: se calcula una vez y se guarda
-                    h = image_opt.sha256_data_uri(self._resolve_evidence_data(r["data"] or "") or "")
-                    try:
-                        db.execute("UPDATE evidence_images SET sha256=? WHERE compound_id=? AND project_id=?",
-                                   (h, r["compound_id"], proj_id))
-                    except Exception:
-                        pass
-                index[r["compound_id"]] = {"sha256": h, "size": r["size_bytes"] or 0}
-                if r["orig_sha256"] and r["orig_sha256"] != h:
-                    index[r["compound_id"]]["orig_sha256"] = r["orig_sha256"]   # huella de lo que subió el cliente (PNG)
-            return self._send_json(200, {"ok": True, "index": index})
+            return self._send_json(200, {"ok": True, "index": self._evidence_index(db, proj_id)})
         rows = db.execute(
             "SELECT compound_id, data FROM evidence_images WHERE project_id=?", (proj_id,)
         ).fetchall()
@@ -4853,12 +4976,36 @@ class SyncHandler(BaseHTTPRequestHandler):
                 images[r["compound_id"]] = resolved
         return self._send_json(200, {"ok": True, "images": images})
 
+    def _evidence_index(self, db, proj_id: str) -> dict:
+        """{compound_id: {sha256, size[, orig_sha256]}} de las imagenes del proyecto SIN leer sus bytes: el SELECT
+        del indice no trae la columna `data`. Solo las imagenes anteriores a la columna sha256 (sin huella) se leen
+        de a una para calcularla una vez y guardarla."""
+        rows = db.execute(
+            "SELECT compound_id, size_bytes, sha256, orig_sha256 FROM evidence_images WHERE project_id=?", (proj_id,)
+        ).fetchall()
+        index = {}
+        for r in rows:
+            h = r["sha256"]
+            if not h:
+                fila = db.execute("SELECT data FROM evidence_images WHERE compound_id=? AND project_id=?",
+                                  (r["compound_id"], proj_id)).fetchone()
+                h = image_opt.sha256_data_uri(self._resolve_evidence_data((fila["data"] if fila else "") or "") or "")
+                try:
+                    db.execute("UPDATE evidence_images SET sha256=? WHERE compound_id=? AND project_id=?",
+                               (h, r["compound_id"], proj_id))
+                except Exception:
+                    pass
+            index[r["compound_id"]] = {"sha256": h, "size": r["size_bytes"] or 0}
+            if r["orig_sha256"] and r["orig_sha256"] != h:
+                index[r["compound_id"]]["orig_sha256"] = r["orig_sha256"]   # huella de lo que subió el cliente (PNG)
+        return index
+
     def _api_evidence_batch_project(self, proj_id, user):
         """POST /api/projects/{id}/evidence/batch — varias imágenes del proyecto en UNA petición.
         Body: {ids: [compound_id, ...]} (máx 25). Responde {results: {id: data URI | null}}.
         Existe para no superar el límite de solicitudes por minuto al sincronizar decenas de imágenes."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
             return
         data = self._read_json_body()
         ids = data.get("ids") if isinstance(data, dict) else None
@@ -4875,29 +5022,31 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "results": results})
 
     def _admin_evidence_optimize(self, user):
-        """POST /admin/evidence/optimize {projectId?, after?, limit?} — migra imágenes PNG ya guardadas a WebP SIN
+        """POST /admin/evidence/optimize {projectId, after?, limit?} — migra imágenes PNG ya guardadas a WebP SIN
         PÉRDIDA, por lotes. Cada imagen se reemplaza solo si los píxeles son idénticos (image_opt lo verifica) y
         pesa menos; si no, queda como está. Se pagina con `after` (último compound_id procesado) hasta done=true."""
         data = self._read_json_body()
         if data is None:
             return
+        if not isinstance(data, dict):
+            return self._send_json(400, {"ok": False, "error": "Body inválido"})
+        # El proyecto viene en el cuerpo y es obligatorio: se decide el permiso ANTES de cualquier otra validacion.
+        proj = data.get("projectId")
+        if not isinstance(proj, str) or not proj:
+            return self._send_json(400, {"ok": False, "error": "projectId requerido"})
+        db = _get_db()
+        if not self._exigir(db, user, "borrar_ejecuciones", proj):
+            return
         try:
-            limit = max(1, min(int((data or {}).get("limit", 15)), 40))
+            limit = max(1, min(int(data.get("limit", 15)), 40))
         except (TypeError, ValueError):
             limit = 15
-        proj = (data or {}).get("projectId")
-        after = (data or {}).get("after") or ""
-        if proj is not None and (not isinstance(proj, str) or not _is_valid_proj_id(proj)):
-            return self._send_json(400, {"ok": False, "error": "projectId inválido"})
+        after = data.get("after") or ""
         if not isinstance(after, str):
             return self._send_json(400, {"ok": False, "error": "after inválido"})
-        db = _get_db()
         # El patrón va como parámetro: un "%" literal en el SQL rompe psycopg2 (Postgres) cuando hay parámetros.
-        sql = "SELECT compound_id, project_id, data FROM evidence_images WHERE data LIKE ? AND compound_id > ?"
-        args = ["data:image/png%", after]
-        if proj:
-            sql += " AND project_id=?"
-            args.append(proj)
+        sql = "SELECT compound_id, project_id, data FROM evidence_images WHERE data LIKE ? AND compound_id > ? AND project_id=?"
+        args = ["data:image/png%", after, proj]
         sql += " ORDER BY compound_id LIMIT ?"
         args.append(limit)
         convertidas = conservadas = antes = despues = 0
@@ -4933,7 +5082,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_image_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{compound_id} — una imagen."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
             return
         row = db.execute(
             "SELECT data, sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
@@ -4960,7 +5109,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_images_upload(self, proj_id, user):
         """POST /api/projects/{id}/evidence — subida masiva {images: {cid: dataUri}}."""
         db = _get_db()
-        if not self._assert_project_write(db, user, proj_id):
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
         body = self._read_json_body()
         if body is None:
@@ -4986,7 +5135,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_evidence_image_upload(self, proj_id, compound_id, user):
         """POST /api/projects/{id}/evidence/{compound_id} — subida individual."""
         db = _get_db()
-        if not self._assert_project_write(db, user, proj_id):
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
@@ -5059,13 +5208,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         """POST /api/evidence/{compound_id} — guarda imagen; usa R2 si configurado.
         VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto en absoluto --
         cualquier usuario autenticado podía sobrescribir evidencia de otro proyecto/cliente
-        con solo conocer o adivinar el compound_id. Mismo _assert_project_access que ya
-        usan _api_evidence_image_upload y el resto del sistema."""
+        con solo conocer o adivinar el compound_id. La decide la funcion unica de permisos (`registrar_ejecucion`
+        sobre el proyecto deducido del id; no deducible: 404 sin_acceso)."""
         proj_id = self._proj_id_from_compound(compound_id)
-        if not proj_id:
-            return self._send_json(400, {"ok": False, "error": "compound_id inválido"})
         db = _get_db()
-        if not self._assert_project_write(db, user, proj_id):
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id or ""):   # no deducible: 404 sin_acceso
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
@@ -5117,9 +5264,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         usuario autenticado podía leer evidencia de otro proyecto/cliente con solo conocer
         o adivinar el compound_id."""
         proj_id = self._proj_id_from_compound(compound_id)
-        if not proj_id:
-            return self._send_json(400, {"ok": False, "error": "compound_id inválido"})
-        if not self._assert_project_access(_get_db(), user, proj_id):
+        if not self._exigir(_get_db(), user, "leer_reporte_ejecuciones", proj_id or ""):   # no deducible: 404 sin_acceso
             return
         if _r2 is not None and _r2.is_configured():
             data_uri = _r2.get_image(compound_id)
@@ -5156,8 +5301,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto en absoluto --
         un solo request de hasta 500 ids permitía sondear evidencia de cualquier proyecto.
-        Se chequea por id (con `_has_project_access_silent`, que NO manda 403 y corta el
-        resto del batch -- un id sin acceso simplemente se omite, mismo criterio que ya
+        Se chequea por id (con `autorizado(...)`, que NO manda respuesta y corta el
+        resto del batch -- un id sin permiso simplemente se omite, mismo criterio que ya
         aplica para un id con formato inválido) con un cache por proyecto para no repetir
         la consulta de acceso una vez por id cuando varios comparten el mismo proyecto.
         """
@@ -5178,7 +5323,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 results[raw_id] = None
                 continue
             if proj_id not in access_cache:
-                access_cache[proj_id] = self._has_project_access_silent(db, user, proj_id)
+                access_cache[proj_id] = autorizado(db, user, "leer_reporte_ejecuciones", proj_id)
             if not access_cache[proj_id]:
                 results[raw_id] = None
                 continue
@@ -5210,14 +5355,21 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_notify_desvios(self, user):
         """POST /api/notify-desvios — envía email con desvíos seleccionados.
-        Body: {desvios:[{tcId,tcName,step,description,dictamen,observacion}],
+        Body: {projectId:"...", desvios:[{tcId,tcName,step,description,dictamen,observacion}],
                recipients:["email"],projectName:"...",executor:"..."}
+        projectId es obligatorio: exige `registrar_ejecucion` sobre ese proyecto.
         No-op silencioso si RESEND_API_KEY no está configurada.
         """
         import datetime as _dt
         data = self._read_json_body()
         if not isinstance(data, dict):
             return self._send_json(400, {"ok": False, "error": "Body inválido"})
+        # El proyecto viene en el cuerpo: se lo exige y se decide el permiso ANTES de cualquier otra validacion.
+        proj_id = data.get("projectId")
+        if not isinstance(proj_id, str) or not proj_id:
+            return self._send_json(400, {"ok": False, "error": "projectId requerido"})
+        if not self._exigir(_get_db(), user, "registrar_ejecucion", proj_id):
+            return
 
         desvios      = data.get("desvios", [])[:50]
         recipients   = [r for r in data.get("recipients", [])[:10] if r and "@" in r]
@@ -5287,8 +5439,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         compound_id. Mismo criterio que _api_evidence_batch_get: se omite (no se guarda)
         cualquier entrada cuyo proyecto no pertenezca al usuario, no se aborta el resto.
         """
-        if not _role_can_write(user):   # mismo permiso de escritura que el resto; el acceso por proyecto sigue por id
-            return self._send_json(403, {"ok": False, "error": "Tu rol es de solo lectura. No podés modificar evidencias."})
         data = self._read_json_body()
         images = data.get("images", {}) if isinstance(data, dict) else {}
         if not isinstance(images, dict) or len(images) > 100:
@@ -5305,7 +5455,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if proj_id is None:
                 continue
             if proj_id not in access_cache:
-                access_cache[proj_id] = self._has_project_access_silent(db, user, proj_id)
+                access_cache[proj_id] = autorizado(db, user, "registrar_ejecucion", proj_id)
             if not access_cache[proj_id]:
                 continue
             try:
@@ -5392,75 +5542,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         self._send_json(estado, cuerpo)
         return False
 
-    def _assert_project_access(self, db, user, proj_id) -> bool:
-        """Retorna True si admin/auditor o si el cliente tiene acceso. Envía 403 si no.
-        VULN-12: valida formato de ID antes de consultar la DB (previene timing oracle)."""
-        if not _is_valid_proj_id(proj_id):
-            self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
-            return False
-        if user.get("r") in ("admin", "auditor"):
-            return True
-        username = user.get("u", "")
-        # Chequear is_active antes de cualquier acceso
-        active_row = db.execute(
-            "SELECT is_active FROM users WHERE username=?", (username,)
-        ).fetchone()
-        if not active_row or not active_row["is_active"]:
-            self._send_json(403, {"ok": False, "error": "Usuario inactivo. Contactá al administrador."})
-            return False
-        row = db.execute("""
-            SELECT 1 FROM project_access pa
-            INNER JOIN users u ON u.id = pa.user_id
-            WHERE u.username=? AND pa.project_id=?
-        """, (username, proj_id)).fetchone()
-        if row:
-            return True
-        self._send_json(403, {"ok": False, "error": "Acceso denegado"})
-        return False
-
-    def _assert_project_write(self, db, user, proj_id) -> bool:
-        """Permiso de ESCRITURA sobre ejecuciones y evidencias de un proyecto (unico punto de decision: lo usan
-        todas las rutas que escriben o borran). Primero el acceso al proyecto (404/403 de siempre); despues el rol:
-        solo admin escribe. client (cualquier access_level: su unica escritura es firmar, que va por Firmas) y
-        auditor son solo lectura; un rol desconocido falla cerrado. Envia 403 si no."""
-        if not self._assert_project_access(db, user, proj_id):
-            return False
-        if _role_can_write(user):
-            return True
-        self._send_json(403, {"ok": False, "error": "Tu rol es de solo lectura. No podés modificar ejecuciones ni evidencias."})
-        return False
-
     @staticmethod
     def _evidence_owned_by_other(db, compound_id: str, proj_id: str) -> bool:
         """True si ese compound_id (clave GLOBAL de evidence_images) ya pertenece a OTRO proyecto."""
         row = db.execute("SELECT project_id FROM evidence_images WHERE compound_id=?", (compound_id,)).fetchone()
         return bool(row) and row["project_id"] != proj_id
-
-    def _has_project_access_silent(self, db, user, proj_id) -> bool:
-        """VULN-16 (2026-09-29, security-checklist -- IDOR cross-tenant en evidencia):
-        misma lógica que _assert_project_access, pero SIN mandar ninguna respuesta HTTP.
-        _assert_project_access no sirve dentro de un loop de batch (_api_evidence_batch_get/
-        _api_evidence_batch_upload) porque un solo ID sin acceso mandaría un 403 y cortaría
-        el resto del request -- el comportamiento correcto ahí es omitir ESE id del
-        resultado (mismo criterio que ya usa el código para un id con formato inválido),
-        no abortar la respuesta batch entera. No duplica el mensaje de "usuario inactivo"
-        vs "acceso denegado" porque el llamador no necesita distinguirlos, solo un bool."""
-        if not _is_valid_proj_id(proj_id):
-            return False
-        if user.get("r") in ("admin", "auditor"):
-            return True
-        username = user.get("u", "")
-        active_row = db.execute(
-            "SELECT is_active FROM users WHERE username=?", (username,)
-        ).fetchone()
-        if not active_row or not active_row["is_active"]:
-            return False
-        row = db.execute("""
-            SELECT 1 FROM project_access pa
-            INNER JOIN users u ON u.id = pa.user_id
-            WHERE u.username=? AND pa.project_id=?
-        """, (username, proj_id)).fetchone()
-        return bool(row)
 
     def _send_doc_result(self, result: dict):
         """Responde con el resultado de _doc_write / _doc_resolve: el estado HTTP va en la cabecera y el cuerpo
@@ -6475,7 +6561,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_photos_list(self, proj_id, user):
         """Lista fotos persistidas de un proyecto (sin campo image, solo metadata)."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         photos_dir = os.path.join(DATA_DIR, "photos", os.path.basename(proj_id))
         if not os.path.isdir(photos_dir):
@@ -6496,7 +6582,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_photo_get(self, proj_id, photo_id, user):
         """Devuelve una foto completa (incluyendo imagen base64)."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         safe_id = _safe_filename(photo_id, "unknown_photo")
         fpath = os.path.join(DATA_DIR, "photos", os.path.basename(proj_id),
@@ -6838,8 +6924,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         # SEC-FIX-SEC01: /sync/info requiere auth admin (expone IPs LAN y sesiones activas)
         if path == "/sync/info":
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+            if not self._exigir(_get_db(), user, "usar_captura_movil"):
+                return
             return self._send_json(200, {
                 "ip": get_local_ip(),
                 "sessions": len(SESSIONS),
@@ -6879,6 +6965,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_EXECUTIONS.match(path)
         if m:
             return self._api_executions_get(m.group(1), user)
+        m = _RE_PROJ_EXEC_REPORT.match(path)
+        if m:
+            return self._api_execution_report(m.group(1), user)
         m = _RE_EVIDENCE_BULK.match(path)
         if m:
             return self._api_evidence_images_get(m.group(1), user)
@@ -7100,14 +7189,16 @@ class SyncHandler(BaseHTTPRequestHandler):
         if m:
             return self._api_doc_upsert(m.group(1), m.group(2), user)
 
+        # Optimizar evidencia es una accion de proyecto (borrar_ejecuciones): la decide la funcion unica, no la guarda /admin/.
+        if path == "/admin/evidence/optimize":
+            return self._admin_evidence_optimize(user)
+
         # ── Admin API (POST) — requiere rol admin ─────────────────────────────
         if path.startswith("/admin/"):
             if user.get("r") != "admin":
                 return self._send_json(403, {"ok": False, "error": "Requiere rol admin"})
             if path == "/admin/users":
                 return self._admin_user_create(user)
-            if path == "/admin/evidence/optimize":
-                return self._admin_evidence_optimize(user)
             m = _RE_ADMIN_USR_PIN.match(path)
             if m:
                 return self._admin_user_pin_set(m.group(1), user)
@@ -7242,19 +7333,29 @@ class SyncHandler(BaseHTTPRequestHandler):
             if data is None:
                 return
 
+            # El permiso se decide antes de validar el resto: con proyecto, `registrar_ejecucion` sobre el;
+            # sin proyecto, `usar_captura_movil`. Un id con formato invalido NO se degrada a "sin proyecto":
+            # se trata como un proyecto que no existe (404 sin_acceso).
+            # SEC-FIX-SYNC01: sin esto, cualquier usuario autenticado podía pedir un token
+            # móvil para un project_id ajeno y usarlo para escribir fotos en ese proyecto.
+            raw_proj_v = data.get("project_id", "") if isinstance(data, dict) else ""
+            if raw_proj_v is None:
+                raw_proj_v = ""
+            if not isinstance(raw_proj_v, str):
+                return self._send_json(400, {"error": "project_id inválido"})
+            safe_project_id = raw_proj_v      # ADV-10: o vacio, o un id que decidir() acepta (formato valido y existente)
+            if safe_project_id:
+                if not self._exigir(_get_db(), user, "registrar_ejecucion", safe_project_id):
+                    return
+            elif not self._exigir(_get_db(), user, "usar_captura_movil"):
+                return
+            if not isinstance(data, dict):
+                return self._send_json(400, {"error": "Body inválido"})
             session_data = data.get("session_data")
             if not session_data:
                 return self._send_json(400, {"error": "session_data requerido"})
 
             token = secrets.token_urlsafe(32)  # criptográficamente seguro, servidor-generado
-            # ADV-10: validar que project_id tenga formato válido o vacío — previene contaminación de directorios
-            raw_proj = str(data.get("project_id", "") or "")
-            safe_project_id = raw_proj if _is_valid_proj_id(raw_proj) else ""
-            # SEC-FIX-SYNC01: sin esto, cualquier usuario autenticado podía pedir un token
-            # móvil para un project_id ajeno (mismo permiso que cargar evidencia normal,
-            # ver _api_evidence_images_upload) y usarlo para escribir fotos en ese proyecto.
-            if safe_project_id and not self._assert_project_access(_get_db(), user, safe_project_id):
-                return
             cleanup_expired_sessions()
             if len(SESSIONS) >= MAX_SESSIONS:
                 return self._send_json(503, {"error": f"Demasiadas sesiones activas ({MAX_SESSIONS} máx). Intentá más tarde."})
@@ -7264,7 +7365,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "project_id": safe_project_id,
                 "photos": [],
                 "created_at": now,
-                "created_by": user.get("u", "unknown"),
+                "created_by": user.get("u", "unknown"),    # se revalida contra la base en cada uso (_sync_sesion_vigente)
             }
             # Persistir en DB para sobrevivir reinicios del servidor
             try:
@@ -7363,6 +7464,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         session_bytes = sum(len(p.get("image", "")) for p in sess["photos"])
         if session_bytes + len(photo["image"]) > MAX_SESSION_BYTES:
             return self._send_json(413, {"error": "Límite de almacenamiento de sesión alcanzado (50 MB)"})
+        # Ultima comprobacion antes de tocar el disco: si le quitaron el acceso mientras llegaba la foto, no se guarda.
+        if not _sync_sesion_vigente(sess):
+            _cerrar_sesion_movil(token)
+            return self._send_json(404, {"error": "Sesion no encontrada"})
         sess["photos"].append(photo)
         if sess.get("project_id"):
             _save_photo_to_disk(sess["project_id"], photo)
