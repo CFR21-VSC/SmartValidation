@@ -82,6 +82,17 @@
         if (_textoDe(out[key]) !== value) out[key] = value;
     }
 
+    // Igual que setIfChanged para texto multilinea: el editor lo lee recortado y con saltos normalizados,
+    // asi que se compara contra el original con el mismo criterio.
+    function setIfChangedMultiline(out, key, value) {
+        if (_textoDe(out[key]).split(String.fromCharCode(13)).join('').trim() !== value) out[key] = value;
+    }
+    // Un campo que el documento ya tenia y el usuario vacio se conserva con valor vacio (no se elimina la clave).
+    function setTextoOpcional(obj, key, value) {
+        if (value) obj[key] = value;
+        else if (Object.prototype.hasOwnProperty.call(obj, key)) obj[key] = '';
+    }
+
     function makeAddBtn(label, onClick) {
         return el('button', {
             className: 've-mini-btn',
@@ -1055,14 +1066,14 @@
             if (exec) {
                 const sel = exec.querySelector('[data-field="estado"]');
                 if (sel && sel.value !== String(base.estado || 'PENDIENTE').toUpperCase()) base.estado = sel.value;
+                // Cada caja se compara contra lo que el TC tenia: igual = no se toca (ni se agrega si no existia),
+                // distinto = se guarda lo que hay en pantalla, incluido el vacio (el usuario borro el contenido).
                 const rr = exec.querySelector('[data-field="resultadoReal"]');
-                if (rr) { const v = readEditableMultiline(rr); if (v) base.resultadoReal = v; }
-                const co = exec.querySelector('[data-field="criterioObservado"]');
-                if (co && co.value) base.criterioObservado = co.value;
-                const exe = exec.querySelector('[data-field="ejecutor"]');
-                if (exe && exe.value) base.ejecutor = exe.value;
-                const fecha = exec.querySelector('[data-field="fechaEjecucion"]');
-                if (fecha && fecha.value) base.fechaEjecucion = fecha.value;
+                if (rr) setIfChangedMultiline(base, 'resultadoReal', readEditableMultiline(rr));
+                ['criterioObservado', 'ejecutor', 'fechaEjecucion'].forEach(k => {
+                    const inp = exec.querySelector('[data-field="' + k + '"]');
+                    if (inp) setIfChanged(base, k, inp.value);
+                });
             }
             newTcs.push(base);
         });
@@ -1166,9 +1177,9 @@
         const sel = secEl.querySelector('[data-field="decision"]');
         if (sel && sel.value !== sel.dataset.initial) out.decision = sel.value;
         const tf = secEl.querySelector('[data-field="textoFormal"]');
-        if (tf) { const v = readEditableMultiline(tf); if (v !== _textoDe(out.textoFormal).trim()) { if (v) out.textoFormal = v; else delete out.textoFormal; } }
+        if (tf) { const v = readEditableMultiline(tf); if (v !== _textoDe(out.textoFormal).trim()) setTextoOpcional(out, 'textoFormal', v); }
         const val = secEl.querySelector('[data-field="validez"]');
-        if (val && val.value !== _textoDe(out.validez)) { if (val.value) out.validez = val.value; else delete out.validez; }
+        if (val && val.value !== _textoDe(out.validez)) setTextoOpcional(out, 'validez', val.value);
     }
 
     // Calcula anchos porcentuales para columnas de tablas dinámicas según nombre/clave camelCase
@@ -2242,8 +2253,8 @@
             }
             const raw = bEl._rawBloque && typeof bEl._rawBloque === 'object' ? bEl._rawBloque : null;
             const obj = raw ? JSON.parse(JSON.stringify(raw)) : {};
-            if (!raw || _textoDe(raw.subtitulo) !== sub) { if (sub) obj.subtitulo = sub; else delete obj.subtitulo; }
-            if (!raw || _textoDe(raw.texto) !== tex) { if (tex) obj.texto = tex; else delete obj.texto; }
+            if (!raw || _textoDe(raw.subtitulo) !== sub) setTextoOpcional(obj, 'subtitulo', sub);
+            if (!raw || _textoDe(raw.texto) !== tex) setTextoOpcional(obj, 'texto', tex);
             if (!raw || JSON.stringify(raw.bullets || []) !== JSON.stringify(bullets)) { if (bullets.length) obj.bullets = bullets; else delete obj.bullets; }
             if (raw || Object.keys(obj).length) bloques.push(obj);
         });
@@ -2271,7 +2282,7 @@
                 if (t) items.push(t);
             });
             if (items.length || Array.isArray(out[key])) out[key] = items;
-            if (subtit) out[subKey] = subtit; else if (out[subKey]) delete out[subKey];
+            if (_textoDe(out[subKey]) !== subtit) setTextoOpcional(out, subKey, subtit);
         });
     }
 
@@ -2413,8 +2424,7 @@
 
     function serializeSubseccionBody(out, secEl) {
         const intro = readEditableMultiline(secEl.querySelector('.ve-subseccion-intro'));
-        if (intro) out.intro = intro;
-        else if (out.intro) delete out.intro;   // un intro '' que ya venia asi queda como estaba
+        if (intro !== _textoDe(out.intro).trim()) setTextoOpcional(out, 'intro', intro);   // sin cambios no se toca; vaciado queda ''
     }
 
     function serializeCajaBody(out, secEl) {
