@@ -2,22 +2,25 @@
 routers/bridge.py — Integración servicio-a-servicio con la Suite Documental (server.py).
 
 Todo acá vive bajo Depends(require_service_token) -- nunca sesión de usuario, nunca cookie.
-La Suite Documental es siempre quien llama (push de documentos, lectura de comentarios);
-este servicio nunca llama de vuelta. Reusa la misma lógica interna que ya usan los
+La Suite Documental es siempre quien llama, y este servicio nunca inicia una llamada hacia
+ella: Validación empuja documentos y proyectos (escritura), y consulta comentarios y el
+estado de firma de los documentos de un proyecto (lectura: GET .../documents-status, solo
+SELECT, sin contenido ni datos personales). Reusa la misma lógica interna que ya usan los
 endpoints de usuario (_upsert_document, _list_comments en documents.py) para no duplicar
 validaciones -- documento sellado, proyecto activo, etc. quedan cubiertas igual acá.
 """
 import time
+from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from ..audit import log_system_event
 from ..db import get_db
 from ..deps import require_service_token
 from .documents import _list_comments, _upsert_document
-from .projects import ensure_project
+from .projects import _ID_RE, ensure_project
 
 router = APIRouter(prefix="/bridge/projects/{project_id}/documents", tags=["bridge"])
 
@@ -51,6 +54,69 @@ def ensure_project_endpoint(
     if created:
         log_system_event(actor, "project_created", f"Proyecto vinculado automáticamente desde la Suite Documental", project_id=project_id)
     return {"ok": True, "created": created}
+
+
+def _iso_utc(ts) -> str | None:
+    """Epoch (float) -> ISO 8601 en UTC. None si falta o es inválido (falla cerrado)."""
+    try:
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+# Una sola consulta, sin N+1. "Ronda vigente" = la MÁS RECIENTE del documento (created_at DESC,
+# desempate por id; mismo criterio que GET approval-round en signatures.py). Tras una reapertura
+# esa ronda queda 'cancelled' y el documento unlocked, así que nunca se puede leer "aprobado".
+# Los firmantes solo se cuentan si la ronda vigente está open/sealed y sin invalidar.
+_DOCS_STATUS_SQL = """
+SELECT d.doc_type, d.status, d.locked, d.review_closed_at, d.json_hash,
+       r.status AS round_status, r.sealed_at AS round_sealed_at,
+       CASE WHEN r.status IN ('open','sealed') THEN
+            (SELECT COUNT(*) FROM rf_approval_signers s
+              WHERE s.round_id = r.id AND s.invalidated_at IS NULL)
+            ELSE 0 END AS signers_total,
+       CASE WHEN r.status IN ('open','sealed') THEN
+            (SELECT COUNT(*) FROM rf_approval_signers s
+              WHERE s.round_id = r.id AND s.invalidated_at IS NULL AND s.signed_at IS NOT NULL)
+            ELSE 0 END AS signers_signed
+  FROM rf_documents d
+  LEFT JOIN rf_approval_rounds r
+    ON r.id = (SELECT r2.id FROM rf_approval_rounds r2
+                WHERE r2.document_id = d.id
+                ORDER BY r2.created_at DESC, r2.id DESC LIMIT 1)
+ WHERE d.project_id = ?
+ ORDER BY d.doc_type
+"""
+
+
+@project_router.get("/{project_id}/documents-status")
+def documents_status(project_id: str, actor: dict = Depends(require_service_token)):
+    """Estado de firma de cada documento de un proyecto, SOLO LECTURA (sin contenido ni
+    nombres de firmantes). Proyecto inexistente en Firmas -> lista vacía (para quien consulta
+    significa "nada enviado"). Solo `sealed` + `locked` permite concluir "aprobado"; en
+    cualquier otro caso sealed_at y json_hash van en null."""
+    if not project_id or not _ID_RE.match(project_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "project_id inválido")
+    db = get_db()
+    out = []
+    for row in db.execute(_DOCS_STATUS_SQL, (project_id,)).fetchall():
+        locked = bool(row["locked"])
+        rstatus = row["round_status"]
+        if rstatus not in ("open", "sealed", "cancelled"):
+            rstatus = None
+        sealed = locked and rstatus == "sealed"
+        out.append({
+            "doc_type": row["doc_type"],
+            "status": row["status"],
+            "locked": locked,
+            "review_closed": row["review_closed_at"] is not None,
+            "approval_round": rstatus,
+            "sealed_at": _iso_utc(row["round_sealed_at"]) if sealed else None,
+            "json_hash": (row["json_hash"] or None) if sealed else None,
+            "signers_total": int(row["signers_total"] or 0),
+            "signers_signed": int(row["signers_signed"] or 0),
+        })
+    return {"ok": True, "documents": out}
 
 
 class BrandingBody(BaseModel):
