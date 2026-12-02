@@ -412,6 +412,9 @@ _ACCIONES_SOLO_SUPERADMIN = frozenset({"borrar_proyecto", "gestionar_usuarios"})
 # Roles a los que un administrador (no superadministrador) puede dar o quitar acceso.
 _ROLES_ASIGNABLES_POR_ADMIN = frozenset({"analyst", "auditor"})
 
+# Claves del snapshot que son datos de proyecto: solo las cambia quien puede escribir_documentos (el analista no).
+_CLAVES_SNAPSHOT_DE_PROYECTO = ("systemInfo", "exportConfig", "projectData")
+
 PERMITIDO = "ok"
 SIN_SESION = "sin_sesion"
 SIN_ACCESO = "sin_acceso"
@@ -542,6 +545,22 @@ def _respuesta_denegada(decision: str):
     """(estado, cuerpo) de un rechazo. Una decision desconocida se trata como sin_permiso (falla cerrada)."""
     estado, cuerpo = _RECHAZOS.get(decision, _RECHAZOS[SIN_PERMISO])
     return estado, dict(cuerpo)
+
+
+def _nombres_superadmin(db) -> frozenset:
+    """Usuarios con is_superadmin=1 (activos o no). Una consulta por pedido, no por fila. Si la consulta
+    falla la excepcion sube: un 500 es preferible a mostrar a quien no debe el nombre del superadministrador."""
+    rows = db.execute("SELECT username FROM users WHERE COALESCE(is_superadmin, 0) = 1").fetchall()
+    return frozenset(r["username"] for r in rows if r["username"])
+
+
+def _enmascarar_actor(valor, user, nombres_sa: frozenset):
+    """El superadministrador no figura en las salidas: devuelve `valor` si quien pide es el superadministrador
+    o si `valor` no es un superadministrador; None si `valor` es uno."""
+    ident = _identidad(user)
+    if ident is not None and ident["sa"]:
+        return valor
+    return None if valor in nombres_sa else valor
 
 
 def _normalize_doc_status(v) -> str:
@@ -3638,64 +3657,60 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_projects_list(self, user):
         db = _get_db()
-        role = user.get("r")
-        if role in ("admin", "auditor"):
-            rows = db.execute(
-                "SELECT id, name, system_name, system_type, gamp_category, cliente, "
-                "partner_logo, " + _pcode_sel() +
-                "status, created_by, created_at, updated_at "
-                "FROM projects ORDER BY updated_at DESC"
-            ).fetchall()
+        if not self._exigir(db, user, "listar_proyectos"):
+            return
+        ident = _identidad(user)
+        es_sa = ident["sa"]
+        ve_admin = (not es_sa) and (ident["dev"] or ident["role"] == "admin")
+        visibles = _proyectos_visibles(db, user)          # None = todos (superadministrador y modo desarrollo)
+        permitidos = None if visibles is None else set(visibles)
+        if es_sa:
+            # El superadministrador administra: solo metadatos (sin datos de trabajo, ni logo, ni autores).
+            cols = "id, name, system_name, gamp_category, cliente, " + _pcode_sel() + "status, created_at, updated_at"
         else:
-            rows = db.execute("""
-                SELECT p.id, p.name, p.system_name, p.system_type, p.gamp_category,
-                       p.cliente, p.partner_logo, """ + _pcode_sel("p.") + """
-                       p.status, p.created_by, p.created_at, p.updated_at,
-                       pa.access_level
-                FROM projects p
-                INNER JOIN project_access pa ON pa.project_id = p.id
-                INNER JOIN users u ON u.id = pa.user_id
-                WHERE u.username = ?
-                ORDER BY p.updated_at DESC
-            """, (user.get("u", ""),)).fetchall()
-        projects = [dict(r) for r in rows]
-        # Estado de cada documento por proyecto (una sola consulta agregada, sin json_data), limitado
-        # a los proyectos que este usuario ya puede ver. La tabla `documents` es la fuente.
+            cols = ("id, name, system_name, system_type, gamp_category, cliente, partner_logo, " + _pcode_sel() +
+                    "status, created_by, created_at, updated_at")
+        rows = db.execute("SELECT " + cols + " FROM projects ORDER BY updated_at DESC").fetchall()   # cols: constante
+        projects = [dict(r) for r in rows if permitidos is None or r["id"] in permitidos]
+        # Estado de cada documento por proyecto (una sola consulta agregada, sin json_data): solo quien trabaja
+        # los documentos (administrador y modo desarrollo). La tabla `documents` es la fuente.
         doc_status = {}
-        try:
-            if role in ("admin", "auditor"):
-                doc_rows = db.execute("SELECT project_id, doc_type, status FROM documents").fetchall()
-            else:
-                doc_rows = db.execute(
-                    "SELECT d.project_id, d.doc_type, d.status FROM documents d "
-                    "INNER JOIN project_access pa ON pa.project_id = d.project_id "
-                    "INNER JOIN users u ON u.id = pa.user_id WHERE u.username = ?",
-                    (user.get("u", ""),)).fetchall()
-            for dr in doc_rows:
-                # por tipo (en mayusculas); con varios documentos del mismo tipo, needs_revision gana
-                por_tipo = doc_status.setdefault(dr["project_id"], {})
-                tk = str(dr["doc_type"] or "").upper()
-                if por_tipo.get(tk) != "needs_revision":
-                    por_tipo[tk] = dr["status"]
-        except Exception as e:
-            print(f"[DB] doc_status no disponible: {e}")
-        # Cantidad de personas con acceso explícito: dato de administración, solo admin/superadmin
-        # (auditor y cliente no lo reciben; si el rol no es claramente admin, no se envía).
+        if ve_admin:
+            try:
+                for dr in db.execute("SELECT project_id, doc_type, status FROM documents").fetchall():
+                    if permitidos is not None and dr["project_id"] not in permitidos:
+                        continue
+                    # por tipo (en mayusculas); con varios documentos del mismo tipo, needs_revision gana
+                    por_tipo = doc_status.setdefault(dr["project_id"], {})
+                    tk = str(dr["doc_type"] or "").upper()
+                    if por_tipo.get(tk) != "needs_revision":
+                        por_tipo[tk] = dr["status"]
+            except Exception as e:
+                print(f"[DB] doc_status no disponible: {e}")
+        # Cantidad de personas con acceso explicito (sin contar superadministradores): dato de administracion,
+        # solo superadministrador, administrador y modo desarrollo.
         access_counts = None
-        if role == "admin" or user.get("sa") is True:
+        if es_sa or ve_admin:
             try:
                 access_counts = {
                     ar["project_id"]: ar["n"] for ar in db.execute(
-                        "SELECT project_id, COUNT(*) AS n FROM project_access GROUP BY project_id").fetchall()
+                        "SELECT pa.project_id, COUNT(*) AS n FROM project_access pa "
+                        "INNER JOIN users u ON u.id = pa.user_id WHERE COALESCE(u.is_superadmin, 0) = 0 "
+                        "GROUP BY pa.project_id").fetchall()
                 }
             except Exception as e:
                 print(f"[DB] access_count no disponible: {e}")
+                access_counts = {}
+        nombres_sa = frozenset() if es_sa else _nombres_superadmin(db)
         for p in projects:
             if not (isinstance(p.get("code"), str) and p["code"]):
                 p.pop("code", None)    # NULL y '' = sin código
-            p["doc_status"] = doc_status.get(p["id"], {})
+            if ve_admin:
+                p["doc_status"] = doc_status.get(p["id"], {})
             if access_counts is not None:
                 p["access_count"] = int(access_counts.get(p["id"], 0))
+            if "created_by" in p:
+                p["created_by"] = _enmascarar_actor(p["created_by"], user, nombres_sa)
         # Último proyecto que este usuario abrió (en cualquier PC/navegador): el cliente lo abre solo
         # al entrar desde un navegador nuevo, en vez de adivinar por fecha de modificación.
         try:
@@ -3714,14 +3729,13 @@ class SyncHandler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
-        proj_id = (data or {}).get("projectId")
+        proj_id = data.get("projectId") if isinstance(data, dict) else None
         db = _get_db()
-        if not isinstance(proj_id, str) or not self._assert_project_access(db, user, proj_id):
-            if not isinstance(proj_id, str):
-                self._send_json(400, {"ok": False, "error": "projectId requerido"})
+        if not isinstance(proj_id, str):
+            return self._send_json(400, {"ok": False, "error": "projectId requerido"})
+        # El proyecto viene en el cuerpo: se lee, se valida el id y se decide antes de cualquier otra cosa.
+        if not self._exigir(db, user, "ver_proyecto", proj_id):
             return
-        if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
-            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
         db.execute(
             "INSERT INTO user_last_project (username, project_id, updated_at) VALUES (?,?,?) "
             "ON CONFLICT(username) DO UPDATE SET project_id=excluded.project_id, updated_at=excluded.updated_at",
@@ -3801,14 +3815,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_get(self, proj_id, user):
         db = _get_db()
-        if user.get("r") not in ("admin", "auditor"):
-            access = db.execute("""
-                SELECT pa.access_level FROM project_access pa
-                INNER JOIN users u ON u.id = pa.user_id
-                WHERE u.username = ? AND pa.project_id = ?
-            """, (user.get("u", ""), proj_id)).fetchone()
-            if not access:
-                return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+        if not self._exigir(db, user, "ver_proyecto", proj_id):
+            return
         row = db.execute(
             "SELECT id, name, system_name, system_type, gamp_category, cliente, "
             "partner_logo, " + _pcode_sel() +
@@ -3820,6 +3828,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         _proj = dict(row)
         if not (isinstance(_proj.get("code"), str) and _proj["code"]):
             _proj.pop("code", None)
+        if not autorizado(db, user, "escribir_documentos", proj_id):
+            _proj.pop("folder_path", None)       # la carpeta del servidor es dato de quien trabaja los documentos
+        _proj["created_by"] = _enmascarar_actor(_proj.get("created_by"), user, _nombres_superadmin(db))
         return self._send_json(200, {"ok": True, "project": _proj})
 
     def _api_project_set_branding(self, proj_id, user):
@@ -3850,8 +3861,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             # Creacion implicita: solo quien puede crear proyectos y no es el superadministrador.
             if not self._exigir_creacion_implicita(db, user, proj_id):
                 return
-        elif user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede editar el proyecto"})
+        elif not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -3897,10 +3908,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_export(self, proj_id, user):
         """Exporta un proyecto completo (metadata + documentos) como bundle JSON portable."""
-        if user.get("r") not in ("admin", "auditor"):
-            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "exportar_proyecto", proj_id):
             return
         proj = db.execute(
             "SELECT id, name, system_name, system_type, gamp_category, cliente, "
@@ -4054,8 +4063,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_set_folder(self, proj_id, user):
         """Vincula (o desvincula) una carpeta del disco local al proyecto."""
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin"})
+        if not self._exigir(_get_db(), user, "escribir_documentos", proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -4080,10 +4089,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_folder_scan(self, proj_id, user):
         """Lista los JSON de la carpeta vinculada e indica cuáles ya están importados."""
-        if user.get("r") not in ("admin", "auditor"):
-            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "escribir_documentos", proj_id):
             return
         row = db.execute("SELECT folder_path FROM projects WHERE id=?", (proj_id,)).fetchone()
         if not row:
@@ -4134,17 +4141,15 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_folder_import(self, proj_id, user):
         """Importa uno o más archivos JSON desde la carpeta vinculada al proyecto."""
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede importar"})
+        db = _get_db()
+        if not self._exigir(db, user, "escribir_documentos", proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
         filenames = data.get("filenames", [])
         if not isinstance(filenames, list) or not filenames:
             return self._send_json(400, {"ok": False, "error": "filenames requerido"})
-        db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
-            return
         row = db.execute("SELECT folder_path FROM projects WHERE id=?", (proj_id,)).fetchone()
         if not row or not row["folder_path"]:
             return self._send_json(400, {"ok": False, "error": "Proyecto sin carpeta vinculada"})
@@ -4198,11 +4203,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "results": results, "imported": len(imported)})
 
     def _api_project_delete(self, proj_id, user):
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede eliminar proyectos"})
-        if not _is_valid_proj_id(proj_id):
-            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
         db = _get_db()
+        if not self._exigir(db, user, "borrar_proyecto", proj_id):
+            return
         db.execute("BEGIN IMMEDIATE")
         try:
             proj = db.execute("SELECT name FROM projects WHERE id=?", (proj_id,)).fetchone()
@@ -4234,11 +4237,13 @@ class SyncHandler(BaseHTTPRequestHandler):
             # proyectos y no es el superadministrador; el resto recibe el mismo 404 que un proyecto ajeno.
             if not self._exigir_creacion_implicita(db, user, proj_id):
                 return
+            puede_proyecto = True       # quien crea el proyecto lo escribe entero
+        elif not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
         else:
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Solo admin puede sincronizar proyectos"})
-            if not self._assert_project_access(db, user, proj_id):
-                return
+            # Quien registra ejecuciones pero no escribe documentos (el analista) guarda sus pruebas, carpetas y
+            # protocolos; los documentos y los datos de proyecto del pedido se ignoran (y se informa en `ignorado`).
+            puede_proyecto = autorizado(db, user, "escribir_documentos", proj_id)
         data = self._read_json_body()
         if data is None:
             return
@@ -4261,6 +4266,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                 or sys_info.get("nombreSistema") or sys_info.get("systemName") or proj_id)
         _pd = snapshot.get("packageDocs")
         package_docs = (_pd if isinstance(_pd, list) else [])[:50]  # cap: un paquete GxP tiene ≤ 20 tipos
+        ignorado = []
+        if not puede_proyecto:
+            if any(isinstance(e, dict) and isinstance(e.get("data"), dict) for e in package_docs):
+                ignorado.append("packageDocs")
+            package_docs = []           # ninguna llamada a _doc_write con datos de quien no escribe documentos
         db = _get_db()
         # Antes del upsert: si esta es la primera vez que el proyecto llega al servidor (creado
         # en el wizard, vive solo en IndexedDB hasta ahora), hay que vincularlo en Firmas acá --
@@ -4279,7 +4289,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             # revisión sobre la que trabajó (baseRev); si el servidor ya avanzó, se rechaza con 409
             # sin escribir nada y el cliente debe bajar la versión del servidor.
             _cur = db.execute(
-                "SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?", (proj_id,)
+                "SELECT snapshot_json, snapshot_rev, updated_at, name, system_name, system_type, gamp_category, "
+                "cliente FROM projects WHERE id=?", (proj_id,)
             ).fetchone()
             if _cur and _cur["snapshot_json"]:
                 try:
@@ -4312,8 +4323,28 @@ class SyncHandler(BaseHTTPRequestHandler):
                 _old_snap = json.loads(_cur["snapshot_json"]) if (_cur and _cur["snapshot_json"]) else {}
             except Exception:
                 _old_snap = {}
-            snapshot_str = json.dumps(sync_delta.stamp_entities(_old_snap, _snapshot_light, now))
+            _datos_proyecto = (name, sys_info.get("systemName") or sys_info.get("system_name"),
+                               sys_info.get("systemType") or sys_info.get("system_type"),
+                               sys_info.get("gampCategory") or sys_info.get("gamp_category"),
+                               sys_info.get("client") or sys_info.get("cliente"))
             _code = _extract_project_code(snapshot)   # None = clave ausente/invalida: no pisa el existente
+            if not puede_proyecto:
+                # Lo que el analista no puede cambiar queda como estaba guardado: las claves de proyecto del
+                # snapshot, el nombre y las columnas del proyecto (nunca lo que trae el pedido).
+                for _k in _CLAVES_SNAPSHOT_DE_PROYECTO:
+                    if _k in _snapshot_light and (_k not in _old_snap or not sync_delta._same(_snapshot_light[_k], _old_snap[_k])):
+                        ignorado.append(_k)
+                    if _k in _old_snap:
+                        _snapshot_light[_k] = _old_snap[_k]
+                    else:
+                        _snapshot_light.pop(_k, None)
+                if _body_name and _body_name != (_cur["name"] if _cur else None):
+                    ignorado.append("projectName")
+                if _cur:
+                    _datos_proyecto = (_cur["name"], _cur["system_name"], _cur["system_type"], _cur["gamp_category"],
+                                       _cur["cliente"])
+                _code = None
+            snapshot_str = json.dumps(sync_delta.stamp_entities(_old_snap, _snapshot_light, now))
             _c_col, _c_val, _c_set = ((", code", ", ?", ",\n                  code=COALESCE(excluded.code, projects.code)")
                                       if _HAS_PROJECT_CODE else ("", "", ""))
             db.execute("""
@@ -4327,12 +4358,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                   cliente=excluded.cliente, snapshot_json=excluded.snapshot_json,
                   snapshot_rev=excluded.snapshot_rev, updated_at=excluded.updated_at""" + _c_set + """
             """, (
-                proj_id, name,
-                sys_info.get("systemName") or sys_info.get("system_name"),
-                sys_info.get("systemType") or sys_info.get("system_type"),
-                sys_info.get("gampCategory") or sys_info.get("gamp_category"),
-                sys_info.get("client") or sys_info.get("cliente"),
-                "in_progress", snapshot_str, now, user.get("u"), now, now
+                (proj_id,) + _datos_proyecto + ("in_progress", snapshot_str, now, user.get("u"), now, now)
             ) + ((_code,) if _HAS_PROJECT_CODE else ()))
             if not _cur:
                 _dar_acceso_creador(db, user, proj_id, self._get_client_ip())
@@ -4395,8 +4421,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 db.commit()
             except Exception as e:
                 print(f"[DB] Error al registrar sincronización: {type(e).__name__}")
-        return self._send_json(200, {"ok": True, "docs_synced": written, "docs_skipped": skipped,
-                                     "updated_at": now, "rev": now})
+        resp = {"ok": True, "docs_synced": written, "docs_skipped": skipped, "updated_at": now, "rev": now}
+        if not puede_proyecto:
+            resp["ignorado"] = ignorado
+        return self._send_json(200, resp)
 
     def _api_snapshot_delta(self, proj_id, user):
         """POST /api/projects/{id}/snapshot/delta — sube solo lo que cambió, con fusión por elemento.
@@ -4404,11 +4432,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         Body: {baseRev, changes:{tests|groups|protocols:{upsert:[...],remove:[ids]}, meta:{...}}}.
         Un elemento solo se rechaza si OTRA sesión lo modificó después de baseRev; el resto se
         aplica. Responde lo que cambió en el servidor y el cliente aún no tiene (serverChanges)."""
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede sincronizar proyectos"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        puede_proyecto = autorizado(db, user, "escribir_documentos", proj_id)
         data = self._read_json_body()
         if data is None:
             return
@@ -4439,6 +4466,23 @@ class SyncHandler(BaseHTTPRequestHandler):
             # procesan tests/groups/protocols/meta) y una copia vieja dentro del snapshot guardado se descarta.
             snap.pop("packageDocs", None)
             before.pop("packageDocs", None)
+            ignorado, meta_ignorada = [], []
+            if not puede_proyecto:
+                # Quien no escribe documentos no cambia los datos de proyecto: se quitan de `changes`.
+                changes = dict(changes)
+                if "packageDocs" in changes:
+                    ignorado.append("packageDocs")
+                    changes.pop("packageDocs", None)
+                _meta_in = changes.get("meta")
+                if isinstance(_meta_in, dict):
+                    _meta_in = dict(_meta_in)
+                    for _k in _CLAVES_SNAPSHOT_DE_PROYECTO:
+                        if _k in _meta_in:
+                            if _k not in snap or not sync_delta._same(snap[_k], _meta_in[_k]):
+                                ignorado.append(_k)
+                            meta_ignorada.append(_k)
+                            _meta_in.pop(_k)
+                    changes["meta"] = _meta_in
             cur_rev = sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], snap)
             conflicts, changed = sync_delta.apply_delta(snap, changes, base, cur_rev, now)
             new_rev = cur_rev
@@ -4482,6 +4526,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                           "entity_finalized" if _t == "finalizada" else "entity_reopened",
                           f"{_k} {_i}: {_t}", self._get_client_ip(), now))
             server_changes = sync_delta.changes_since(snap, base, exclude_rev=now if changed else None)
+            for _k in meta_ignorada:
+                # lo que el servidor realmente tiene, para que la base del cliente quede alineada
+                if _k in snap and _k in ignorado:
+                    server_changes.setdefault("meta", {})[_k] = snap[_k]
             db.execute("COMMIT")
         except Exception as e:
             try:
@@ -4490,14 +4538,17 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error en snapshot/delta: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al sincronizar."})
-        return self._send_json(200, {"ok": True, "rev": new_rev, "updated_at": new_rev,
-                                     "conflicts": conflicts, "serverChanges": server_changes})
+        resp = {"ok": True, "rev": new_rev, "updated_at": new_rev, "conflicts": conflicts,
+                "serverChanges": server_changes}
+        if not puede_proyecto:
+            resp["ignorado"] = ignorado
+        return self._send_json(200, resp)
 
     def _api_project_rev(self, proj_id, user):
         """GET /api/projects/{id}/rev — revisión vigente del snapshot (consulta liviana para detectar
         cambios de otra sesión sin bajar el snapshot ni listar todos los proyectos)."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         row = db.execute(
             "SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?", (proj_id,)
@@ -4515,7 +4566,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_snapshot_get(self, proj_id, user):
         """Devuelve el snapshot almacenado para restaurar IndexedDB en un navegador nuevo."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         row = db.execute(
             "SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?", (proj_id,)
@@ -4529,6 +4580,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not isinstance(snapshot, dict):
             return self._send_json(500, {"ok": False, "error": "Snapshot corrupto"})
         snapshot["packageDocs"] = _docs_index(db, proj_id)   # siempre desde la tabla, nunca de lo que guardo un cliente
+        _visibles = _tipos_documento_visibles(user)          # el analista solo ve el indice de los protocolos
+        if _visibles is not None:
+            snapshot["packageDocs"] = [e for e in snapshot["packageDocs"] if str(e.get("type") or "").upper() in _visibles]
         return self._send_json(200, {"ok": True, "snapshot": snapshot,
                                      "rev": sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], snapshot)})
 
@@ -4628,6 +4682,8 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_mapeo_list(self, user):
         """GET /api/mapeo/projects — proyectos del usuario autenticado."""
         db = _get_db()
+        if not self._exigir(db, user, "usar_mapeo"):
+            return
         rows = db.execute(
             "SELECT id, name, owner, created_at, updated_at FROM mapeo_projects WHERE owner=? ORDER BY updated_at DESC",
             (user["u"],)
@@ -4638,6 +4694,8 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_mapeo_get(self, mapeo_id: str, user):
         """GET /api/mapeo/projects/{id}."""
         db = _get_db()
+        if not self._exigir(db, user, "usar_mapeo"):
+            return
         row = db.execute(
             "SELECT id, name, owner, state_json, created_at, updated_at FROM mapeo_projects WHERE id=? AND owner=?",
             (mapeo_id, user["u"])
@@ -4653,6 +4711,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_mapeo_save(self, mapeo_id: str, user):
         """POST /api/mapeo/projects/{id} — crear o actualizar."""
+        if not self._exigir(_get_db(), user, "usar_mapeo"):
+            return
         body = self._read_json_body()
         if not body:
             return self._send_json(400, {"ok": False, "error": "Body requerido"})
@@ -4672,6 +4732,8 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_mapeo_delete(self, mapeo_id: str, user):
         """DELETE /api/mapeo/projects/{id}."""
         db = _get_db()
+        if not self._exigir(db, user, "usar_mapeo"):
+            return
         db.execute("DELETE FROM mapeo_projects WHERE id=? AND owner=?", (mapeo_id, user["u"]))
         return self._send_json(200, {"ok": True})
 
@@ -4942,7 +5004,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         (el PDF no se guarda): codigo, cantidad de evidencias y SHA-256 del PDF. Quien lo generó sale de la sesion,
         nunca del cuerpo. Exige acceso al proyecto; entrada validada y con tope de tamaño."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
         if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
@@ -5254,6 +5316,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         """Proxy /api/analytics/* → analytics FastAPI service en 127.0.0.1:8765.
         Permite usar el motor de analytics desde Railway (HTTPS) sin exponer el puerto 8765."""
         import http.client as _http_client
+        if not self._exigir(_get_db(), user, "usar_analitica"):
+            return
         # Leer body raw (no parsear JSON — lo forwarda intacto)
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -5387,6 +5451,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         queda {ok, reason, error, ...} (sin el campo `status`)."""
         status = result.get("status") or (200 if result.get("ok") else 500)
         body = {k: v for k, v in result.items() if k != "status"}
+        if isinstance(body.get("updated_by"), str) and body["updated_by"] in _nombres_superadmin(_get_db()):
+            body["updated_by"] = None      # el superadministrador no figura en ninguna salida (quien ve documentos nunca lo es)
         return self._send_json(status, body)
 
     @staticmethod
@@ -5411,13 +5477,19 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_docs_list(self, proj_id, user):
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "listar_documentos", proj_id):
             return
         _heal_null_codes(db, proj_id)
         rows = db.execute(
             "SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)
         ).fetchall()
+        tipos_visibles = _tipos_documento_visibles(user)     # el analista solo ve los protocolos
+        if tipos_visibles is not None:
+            rows = [r for r in rows if str(r["doc_type"] or "").upper() in tipos_visibles]
         docs = [self._doc_public(r, False) for r in rows]
+        nombres_sa = _nombres_superadmin(db)
+        for d in docs:
+            d["updated_by"] = _enmascarar_actor(d.get("updated_by"), user, nombres_sa)
         por_tipo: dict = {}
         for d in docs:
             por_tipo[d["doc_type"]] = por_tipo.get(d["doc_type"], 0) + 1
@@ -5433,7 +5505,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         """GET /api/projects/{id}/firma-status -- estado de aprobacion de cada documento segun Firmas.
         Mismo control de acceso por proyecto que /documents. Firmas caido/invalido -> disponible:false (nunca 500)."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_documentos", proj_id):
             return
         if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
@@ -5447,7 +5519,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         tiene un solo documento en Validation. Solo lectura, mismo control de acceso que /documents.
         Sin Firmas o sin respuesta confiable -> {ok, disponible:false, entries:[]} (nunca 500). No registra nombres."""
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_documentos", proj_id):
             return
         if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
@@ -5485,7 +5557,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         import urllib.request as _ur
 
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_documentos", proj_id):
             return
 
         qs = _up.parse_qs(_up.urlparse(self.path).query)
@@ -5533,7 +5605,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not _is_valid_doc_type(doc_type):
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_documentos", proj_id, doc_type=doc_type):
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
@@ -5543,15 +5615,17 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_doc_result(err)
         if row is None:
             return self._send_doc_result(_doc_err(404, "not_found", "Documento no encontrado"))
-        return self._send_json(200, {"ok": True, "document": self._doc_public(row, True)})
+        doc = self._doc_public(row, True)
+        nombres_sa = _nombres_superadmin(db)
+        for _k in ("created_by", "updated_by"):
+            doc[_k] = _enmascarar_actor(doc.get(_k), user, nombres_sa)
+        return self._send_json(200, {"ok": True, "document": doc})
 
     def _api_doc_upsert(self, proj_id, doc_type, user):
         if not _is_valid_doc_type(doc_type):
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede crear o modificar documentos"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "escribir_documentos", proj_id):
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
@@ -5649,10 +5723,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         que _api_doc_upsert: solo admin, y solo con acceso al proyecto."""
         if not _is_valid_doc_type(doc_type):
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
-        if user.get("r") != "admin":
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede enviar documentos a Firmas"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "enviar_a_firmas", proj_id):
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
@@ -5680,7 +5752,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not _is_valid_doc_type(doc_type):
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "leer_documentos", proj_id):
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
@@ -5696,10 +5768,8 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_doc_delete(self, proj_id, doc_type, user):
         if not _is_valid_doc_type(doc_type):
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
-        if user.get("r") not in ("admin",):
-            return self._send_json(403, {"ok": False, "error": "Solo admin puede eliminar documentos"})
         db = _get_db()
-        if not self._assert_project_access(db, user, proj_id):
+        if not self._exigir(db, user, "escribir_documentos", proj_id):
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
@@ -6844,9 +6914,9 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         # ── Rutas protegidas ─────────────────────────────────────────────────
         if path == "/ai/status":
-            # A-5: solo admin puede ver el estado/prefijo de la API key
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Solo admin puede ver el estado de la API key"})
+            # A-5: solo quien configura el sistema puede ver el estado/prefijo de la API key
+            if not self._exigir(_get_db(), user, "configurar_sistema"):
+                return
             key = _get_api_key()
             if key:
                 return self._send_json(200, {
@@ -6861,6 +6931,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(200, {"ok": False, "key_found": False})
 
         if path == "/ai/ping":
+            if not self._exigir(_get_db(), user, "configurar_sistema"):
+                return
             key = _get_api_key()
             if not key:
                 return self._send_json(500, {"ok": False, "error": "No API key"})
@@ -7035,8 +7107,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         # ── Rutas protegidas ─────────────────────────────────────────────────
         if path == "/ai/generate":
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Solo admin puede usar la generación IA."})
+            if not self._exigir(_get_db(), user, "usar_ia"):
+                return
             ip = self._get_client_ip()
             if not _rate_limit(_AI_ATTEMPTS, ip, _MAX_AI_PER_MIN):
                 return self._send_json(429, {"ok": False, "error": "Demasiadas solicitudes. Esperá un momento antes de generar otro documento."})
@@ -7109,11 +7181,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(500, {"ok": False, "error": "Error interno al generar. Intentá nuevamente."})
 
         if path == "/ai/key":
-            # C-3: solo admin puede cambiar la API key; deshabilitado en producción
+            # C-3: solo quien configura el sistema puede cambiar la API key; deshabilitado en producción
+            if not self._exigir(_get_db(), user, "configurar_sistema"):
+                return
             if _IS_PROD:
                 return self._send_json(403, {"ok": False, "error": "Operación no disponible en producción"})
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Solo admin puede cambiar la API key"})
             data = self._read_json_body()
             if data is None:
                 return

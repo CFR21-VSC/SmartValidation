@@ -69,6 +69,9 @@ def entorno():
         con.execute("INSERT INTO projects (id,name,system_name,cliente,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                     (p, "P" + p[-6:], "S", "C", "in_progress", now, now))
     con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["cread"], PA, "read", now))
+    # roles y proyectos privados: el administrador necesita acceso explicito al proyecto (el auditor lo tiene pero no registra)
+    for u in ("adm", "aud"):
+        con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids[u], PA, "read", now))
     con.commit()
     con.close()
     ses = {"sin_sesion": requests.Session()}
@@ -101,7 +104,10 @@ def test_admin_registra_y_el_usuario_sale_de_la_sesion(entorno):
     assert "otro" not in detalle
 
 
-@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("aud", 200), ("cread", 200), ("cnone", 403), ("sin_sesion", 401)])
+# modelo nuevo (accion registrar_ejecucion: administrador y analista miembros; el analista tambien genera el AEX, ver
+# test_permisos_rutas_proyecto): el auditor ve el proyecto pero no registra: 403; un cliente,
+# con o sin fila, y quien no es miembro reciben 404 sin_acceso)
+@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("aud", 403), ("cread", 404), ("cnone", 404), ("sin_sesion", 401)])
 def test_permisos_por_rol(entorno, rol, esperado):
     s, ses = entorno
     n0 = len(_eventos(s))
@@ -113,7 +119,7 @@ def test_permisos_por_rol(entorno, rol, esperado):
 def test_proyecto_ajeno_sin_acceso(entorno):
     s, ses = entorno
     n0 = len(_eventos(s))
-    assert _post(ses["cread"], s, PB, _cuerpo()).status_code == 403
+    assert _post(ses["cread"], s, PB, _cuerpo()).status_code == 404
     assert _post(ses["adm"], s, "no-es-un-proyecto", _cuerpo()).status_code == 404
     assert len(_eventos(s)) == n0
 

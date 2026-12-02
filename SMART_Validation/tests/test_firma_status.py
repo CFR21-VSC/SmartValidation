@@ -305,6 +305,8 @@ def con_auth():
         con.execute("INSERT INTO documents (id,project_id,doc_type,version,status,json_data,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
                     (str(uuid.uuid4()), p, "HLRA", 1, "draft", "{}", now, now))
     con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["cli"], P1, "read", now))
+    # roles y proyectos privados: el administrador necesita acceso explicito (solo a P1; P2 le es ajeno)
+    con.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (ids["adm"], P1, "read", now))
     con.commit()
     con.close()
     yield s, f, P1, P2
@@ -324,15 +326,14 @@ def test_acceso_por_proyecto(con_auth):
     s, f, P1, P2 = con_auth
     f.docs["*"] = [sellado("HLRA")]
     assert requests.get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 401
-    cli = _sesion(s, "cli")
-    r = cli.get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10)            # control positivo
-    assert r.status_code == 200 and r.json()["documentos"]["HLRA"]["estado"] == "aprobado"
-    r = cli.get(f"{s.base}/api/projects/{P2}/firma-status", timeout=10)            # sin acceso
-    assert r.status_code == 403 and "documentos" not in r.json()
-    cli2 = _sesion(s, "cli2")
-    assert cli2.get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 403
+    # modelo nuevo: el administrador miembro es el control positivo; sin acceso (o cliente) es 404 sin_acceso
     adm = _sesion(s, "adm")
-    assert adm.get(f"{s.base}/api/projects/{P2}/firma-status", timeout=10).status_code == 200
+    r = adm.get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10)            # control positivo
+    assert r.status_code == 200 and r.json()["documentos"]["HLRA"]["estado"] == "aprobado"
+    r = adm.get(f"{s.base}/api/projects/{P2}/firma-status", timeout=10)            # sin acceso
+    assert r.status_code == 404 and "documentos" not in r.json()
+    assert _sesion(s, "cli").get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 404
+    assert _sesion(s, "cli2").get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 404
 
 
 def test_puente_sin_configurar_es_no_disponible():

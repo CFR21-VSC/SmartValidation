@@ -171,7 +171,9 @@ def test_endpoint_flujo_completo_dos_sesiones(live_server):
 def test_endpoint_sin_snapshot_previo_pide_guardado_completo(live_server):
     r = requests.post(f"{live_server}/api/projects/proj_sin_snapshot_{uuid.uuid4().hex[:6]}/snapshot/delta",
                       json={"baseRev": 5, "changes": {}}, timeout=10)
-    assert r.status_code in (403, 409)
+    # roles y proyectos privados: un proyecto que no existe es 404 sin_acceso (antes 409: un delta solo
+    # aplica a un proyecto ya guardado; el primer guardado es el completo)
+    assert r.status_code in (404, 409)
 
 
 def test_endpoint_validacion_de_entrada(live_server):

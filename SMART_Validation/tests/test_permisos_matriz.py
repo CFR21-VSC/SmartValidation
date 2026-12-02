@@ -262,6 +262,9 @@ _f("R81", "POST", "==/ai/generate", "accion", "/ai/generate", "usar_ia", {})
 _f("R82", "POST", "==/ai/key", "accion", "/ai/key", "configurar_sistema", {"key": ""})   # clave vacia: nunca escribe .env
 _f("R83", "POST", "==/sync/session", "accion", "/sync/session", "registrar_ejecucion",
    {"session_data": {"x": 1}, "project_id": "{P}"})
+_f("R97", "POST", "re:_RE_AEX_REGISTRO", "accion", "/api/projects/{P}/aex-registro", "registrar_ejecucion",
+   {"codigo": "AEX-1", "protocolo": "", "evidencias": 3, "pruebas": 1, "pdf_sha256": "a" * 64,
+    "pdf_bytes": 100, "ancho_max": 1600, "calidad": 0.7})      # ruta nueva (rama fase1-aex), fuera de la tabla del plan
 # DELETE
 _f("R84", "DELETE", "sw:/sync/session/", "token", "/sync/session/tokeninexistente")
 _f("R85", "DELETE", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C}", "registrar_ejecucion")

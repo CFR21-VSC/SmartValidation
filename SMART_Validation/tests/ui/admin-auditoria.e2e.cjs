@@ -27,6 +27,8 @@ c.execute("INSERT INTO projects (id,name,system_name,cliente,status,created_at,u
 for u, role in [('adm', 'admin'), ('aud', 'auditor'), ('cli', 'client')]:
     c.execute("INSERT INTO users (id,username,display_name,email,password_hash,role,is_active,is_superadmin,pin_set,failed_attempts,locked_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (str(uuid.uuid4()), u, u, None, h('${PASS}'), role, 1, 0, 1, 0, None, now, now))
+# roles y proyectos privados: el administrador ve solo los proyectos donde tiene acceso explicito
+c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) SELECT id, ?, 'read', ? FROM users WHERE username = 'adm'", (p1, now))
 base = now - 30 * 86400
 rows = [(p1, 'URS', 'maria', 'doc_update', 'Actualizó URS v%d' % i, '10.0.0.1', base + i * 60) for i in range(120)]
 rows += [(None, None, 'pedro', 'admin_user_create', "=CMD()", '10.0.0.2', base + 5000), (None, None, 'pedro', 'accion_rara_xyz', '<b>negrita</b>', None, base + 5001)]

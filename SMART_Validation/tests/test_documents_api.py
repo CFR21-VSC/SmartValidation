@@ -157,6 +157,10 @@ def entorno_auth():
               (PA, "PA", "S", "C", "in_progress", now, now))
     c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)",
               (ids["cread"], PA, "read", now))
+    # roles y proyectos privados: el administrador y el auditor necesitan acceso explicito al proyecto
+    for u in ("adm", "aud"):
+        c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)",
+                  (ids[u], PA, "read", now))
     c.commit()
     c.close()
     ses = {}
@@ -811,31 +815,34 @@ def test_client_without_access_403_no_leak(entorno_auth):
     existe = cnone.get(url(s, PA, "URS", "URS-A"), timeout=10)
     no_existe = cnone.get(url(s, PA, "URS", "URS-NO"), timeout=10)
     sin_codigo = cnone.get(url(s, PA, "URS"), timeout=10)
-    assert existe.status_code == no_existe.status_code == sin_codigo.status_code == 403
+    # modelo nuevo: quien no ve el proyecto recibe 404 sin_acceso (antes 403), el mismo cuerpo exista o no el codigo
+    assert existe.status_code == no_existe.status_code == sin_codigo.status_code == 404
     assert existe.json() == no_existe.json() == sin_codigo.json()
     assert "URS-A" not in existe.text
-    assert cnone.get(f"{s.base}/api/projects/{PA}/documents", timeout=10).status_code == 403
-    assert cnone.get(f"{s.base}/api/projects/{PA}/rev", timeout=10).status_code == 403
-    # escritura: 403 igual exista o no el codigo
+    assert cnone.get(f"{s.base}/api/projects/{PA}/documents", timeout=10).status_code == 404
+    assert cnone.get(f"{s.base}/api/projects/{PA}/rev", timeout=10).status_code == 404
+    # escritura: 404 igual exista o no el codigo
     for cod in ("URS-A", "URS-NO"):
-        assert cnone.put(url(s, PA, "URS", cod), json=contrato(cod), timeout=10).status_code == 403
-        assert cnone.delete(url(s, PA, "URS", cod), timeout=10).status_code == 403
-    # el cliente con acceso lee pero no escribe
+        assert cnone.put(url(s, PA, "URS", cod), json=contrato(cod), timeout=10).status_code == 404
+        assert cnone.delete(url(s, PA, "URS", cod), timeout=10).status_code == 404
+    # el cliente (aun con fila de acceso) quedo fuera de SMART Validation: 404 en todo, lectura incluida
     cread = ses["cread"]
-    assert cread.get(url(s, PA, "URS", "URS-A"), timeout=10).status_code == 200
-    assert cread.put(url(s, PA, "URS", "URS-A"), json=contrato("URS-A", extra="x"), timeout=10).status_code == 403
-    assert cread.delete(url(s, PA, "URS", "URS-A"), timeout=10).status_code == 403
+    assert cread.get(url(s, PA, "URS", "URS-A"), timeout=10).status_code == 404
+    assert cread.put(url(s, PA, "URS", "URS-A"), json=contrato("URS-A", extra="x"), timeout=10).status_code == 404
+    assert cread.delete(url(s, PA, "URS", "URS-A"), timeout=10).status_code == 404
     assert json.loads(_rows(s, PA)[0]["json_data"]) == contrato("URS-A")
 
 
 def test_auditor_can_read_cannot_write(entorno_auth):
+    # modelo nuevo: el auditor de un proyecto solo ve el reporte de ejecuciones; ni lee ni lista documentos (403)
     s, ses = entorno_auth
     aud = ses["aud"]
     ses["adm"].put(url(s, PA, "RA"), json=contrato("RA-1", "RA"), timeout=10)
-    assert aud.get(url(s, PA, "RA"), timeout=10).status_code == 200
-    assert aud.get(url(s, PA, "RA", "RA-1"), timeout=10).json()["document"]["content"] == contrato("RA-1", "RA")
-    assert aud.get(f"{s.base}/api/projects/{PA}/documents", timeout=10).status_code == 200
-    assert aud.get(f"{s.base}/api/projects/{PA}/rev", timeout=10).json()["docs_sig"] != "0"
+    assert aud.get(url(s, PA, "RA"), timeout=10).status_code == 403
+    assert aud.get(url(s, PA, "RA", "RA-1"), timeout=10).status_code == 403
+    assert aud.get(f"{s.base}/api/projects/{PA}/documents", timeout=10).status_code == 403
+    assert aud.get(f"{s.base}/api/projects/{PA}/rev", timeout=10).status_code == 403
+    assert ses["adm"].get(f"{s.base}/api/projects/{PA}/rev", timeout=10).json()["docs_sig"] != "0"
     antes = _rows(s, PA)
     assert aud.put(url(s, PA, "RA"), json=contrato("RA-1", "RA", extra="x"), timeout=10).status_code == 403
     assert aud.post(url(s, PA, "RA"), json=contrato("RA-1", "RA", extra="x"), timeout=10).status_code == 403

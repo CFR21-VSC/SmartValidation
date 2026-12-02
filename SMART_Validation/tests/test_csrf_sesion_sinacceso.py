@@ -138,10 +138,13 @@ def test_csrf_origin_null_y_basura_se_rechazan(srv):
 
 def test_csrf_otros_metodos(srv):
     se = _ses(srv, "sup")
-    pid = _crear(se, srv, {"Origin": srv.base}).json()["id"]
+    # roles y proyectos privados: el superadministrador no escribe documentos; el PUT lo hace el administrador que
+    # creo el proyecto (queda con acceso). El borrado del proyecto sigue siendo del superadministrador.
+    adm = _ses(srv, "adm")
+    pid = _crear(adm, srv, {"Origin": srv.base}).json()["id"]
     d = srv.base + f"/api/projects/{pid}/documents/HLRA"
     assert se.put(d, json={"type": "HLRA"}, headers={"Origin": EVIL}, timeout=10).status_code == 403
-    assert se.put(d, json={"type": "HLRA"}, headers={"Origin": srv.base}, timeout=10).status_code in (200, 201)
+    assert adm.put(d, json={"type": "HLRA"}, headers={"Origin": srv.base}, timeout=10).status_code in (200, 201)
     assert se.delete(srv.base + f"/api/projects/{pid}", headers={"Origin": EVIL}, timeout=10).status_code == 403
     assert se.patch(srv.base + "/admin/users/x", json={}, headers={"Origin": EVIL}, timeout=10).status_code == 403
     assert se.get(srv.base + "/api/projects", headers={"Origin": EVIL}, timeout=10).status_code == 200   # GET no se toca

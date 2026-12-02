@@ -77,7 +77,9 @@ def auth_env():
             con.execute("INSERT INTO users (id, username, display_name, password_hash, role, is_active, is_superadmin, "
                         "created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?)",
                         (uid, uname, uname, _hash(PASS), role, sa, now, now))
-        for uname, k in (("cli1", "p1"), ("cli2", "p1"), ("cli2", "p2")):
+        # roles y proyectos privados: el administrador es miembro de los tres; el auditor, de p1 y p2
+        for uname, k in (("cli1", "p1"), ("cli2", "p1"), ("cli2", "p2"), ("adm", "p1"), ("adm", "p2"), ("adm", "p3"),
+                         ("aud", "p1"), ("aud", "p2")):
             con.execute("INSERT INTO project_access (user_id, project_id, access_level, granted_at) VALUES (?,?,?,?)",
                         (users[uname], ids[k], "read", now))
         con.commit()
@@ -111,9 +113,10 @@ def test_admin_recibe_doc_status_y_access_count(auth_env):
     ids = auth_env["ids"]
     assert ps[ids["p1"]]["doc_status"] == {"URS": "draft", "VP": "approved", "EVRA": "needs_revision"}
     assert ps[ids["p2"]]["doc_status"] == {"URS": "approved"}
-    assert ps[ids["p1"]]["access_count"] == 2
-    assert ps[ids["p2"]]["access_count"] == 1
-    assert ps[ids["p3"]]["access_count"] == 0
+    # miembros por proyecto (sin contar superadministradores): p1 = cli1, cli2, adm, aud; p2 = cli2, adm, aud; p3 = adm
+    assert ps[ids["p1"]]["access_count"] == 4
+    assert ps[ids["p2"]]["access_count"] == 3
+    assert ps[ids["p3"]]["access_count"] == 1
 
 
 def test_proyecto_sin_documentos_da_objeto_vacio(auth_env):
@@ -123,28 +126,28 @@ def test_proyecto_sin_documentos_da_objeto_vacio(auth_env):
 
 def test_superadmin_recibe_access_count(auth_env):
     ps = _listar(auth_env, "sup")
-    assert ps[auth_env["ids"]["p1"]]["access_count"] == 2
+    assert ps[auth_env["ids"]["p1"]]["access_count"] == 4
+    assert set(ps) == set(auth_env["ids"].values())          # el superadministrador lista todos los proyectos
 
 
 def test_auditor_ve_todo_pero_no_recibe_access_count(auth_env):
+    # modelo nuevo: el auditor ve solo los proyectos donde es miembro y no recibe ni access_count ni doc_status
     ps = _listar(auth_env, "aud")
-    assert set(ps) == set(auth_env["ids"].values())
+    ids = auth_env["ids"]
+    assert set(ps) == {ids["p1"], ids["p2"]}
     for p in ps.values():
         assert "access_count" not in p
-        assert "doc_status" in p
+        assert "doc_status" not in p
 
 
 def test_cliente_solo_ve_sus_proyectos_sin_access_count(auth_env):
-    ids = auth_env["ids"]
-    ps1 = _listar(auth_env, "cli1")
-    assert set(ps1) == {ids["p1"]}
-    assert ps1[ids["p1"]]["doc_status"] == {"URS": "draft", "VP": "approved", "EVRA": "needs_revision"}
-    assert "access_count" not in ps1[ids["p1"]]
-    ps2 = _listar(auth_env, "cli2")
-    assert set(ps2) == {ids["p1"], ids["p2"]}
-    # el estado de documentos de un proyecto ajeno nunca se filtra
-    assert ids["p3"] not in ps2
-    assert all("access_count" not in p for p in ps2.values())
+    # modelo nuevo: el cliente quedo fuera de SMART Validation; el listado le responde 403 sin_permiso
+    for u in ("cli1", "cli2"):
+        s = requests.Session()
+        assert s.post(f"{auth_env['base']}/auth/login", json={"username": u, "password": PASS}, timeout=15).status_code == 200
+        r = s.get(f"{auth_env['base']}/api/projects", timeout=10)
+        assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", r.text
+        assert "projects" not in r.json()
 
 
 def test_campos_previos_no_cambian(auth_env):
@@ -153,8 +156,8 @@ def test_campos_previos_no_cambian(auth_env):
     assert CAMPOS_PREVIOS <= set(p)
     assert p["name"] == "Proyecto Uno" and p["system_name"] == "SYS-p1" and p["cliente"] == "Cliente p1"
     assert "snapshot_json" not in p and "code" not in p
-    cli = _listar(auth_env, "cli1")[auth_env["ids"]["p1"]]
-    assert "access_level" in cli  # el campo previo para clientes se conserva
+    ana = _listar(auth_env, "aud")[auth_env["ids"]["p1"]]
+    assert "access_level" not in p and "access_level" not in ana   # access_level dejo de devolverse
 
 
 def test_doc_status_via_put_en_servidor_dev(live_server):
