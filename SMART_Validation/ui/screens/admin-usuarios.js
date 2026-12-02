@@ -2,8 +2,9 @@
 // el servidor decide los permisos, aca solo se explica y se evita pedir lo que se sabe que fallara.
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
+import { ETIQUETA_ROL } from '../permisos.js';
 import {
-  ETIQUETA_ROL, NIVELES, AYUDA,
+  ROLES, AYUDA,
   validarUsuario, validarNombre, validarEmail, validarClave, validarPin, normalizarUsuario
 } from '../usuarios-reglas.js';
 
@@ -121,7 +122,7 @@ const entradaPin = () => entrada('password', { autocomplete: 'new-password', inp
 
 function selectorRol(valor) {
   return el('select', { class: 'sv-select' },
-    ['client', 'auditor', 'admin'].map((r) => el('option', { value: r, selected: r === valor }, ETIQUETA_ROL[r])));
+    ROLES.map((r) => el('option', { value: r, selected: r === valor }, ETIQUETA_ROL[r])));
 }
 
 // ---- Pantalla -------------------------------------------------------------------------------
@@ -135,7 +136,7 @@ export async function renderAdminUsuarios(ctx) {
   const buscador = el('input', { class: 'sv-campo sv-campo--busqueda', type: 'search', placeholder: 'Nombre, usuario o correo', 'aria-label': 'Buscar usuarios' });
   const filtroRol = el('select', { class: 'sv-select sv-select--filtro', 'aria-label': 'Filtrar por rol' },
     el('option', { value: '' }, 'Todos los roles'),
-    ['admin', 'auditor', 'client'].map((r) => el('option', { value: r }, ETIQUETA_ROL[r])));
+    ROLES.map((r) => el('option', { value: r }, ETIQUETA_ROL[r])));
   const nuevo = el('button', { type: 'button', class: 'sv-btn sv-btn--primario', 'data-foco': 'nuevo' }, 'Nuevo usuario');
   const avisos = el('div', { class: 'sv-avisos', role: 'status' });
   const cuerpo = el('div', { class: 'sv-proyectos__cuerpo' });
@@ -190,7 +191,7 @@ export async function renderAdminUsuarios(ctx) {
   }
 
   function celdaProyectos(u) {
-    if (u.role !== 'client') return 'Todos';
+    if (u.role === 'client') return 'No entra a SMART Validation';
     const n = Number(u.project_count) || 0;
     return n === 0 ? 'Ninguno' : (n === 1 ? '1 proyecto' : n + ' proyectos');
   }
@@ -199,7 +200,7 @@ export async function renderAdminUsuarios(ctx) {
     const soyYo = !!yo && u.username === yo;
     const acciones = [
       boton('Editar', 'editar', u, abrirEditar, { reservadaSuper: true }),
-      u.role === 'client' ? boton('Accesos', 'accesos', u, abrirAccesos) : null,
+      u.role !== 'client' ? boton('Accesos', 'accesos', u, abrirAccesos) : null,
       u.role === 'client'
         ? boton('Restablecer PIN', 'pin', u, abrirPin, { reservadaSuper: true })
         : boton('Cambiar contraseña', 'clave', u, abrirClave, { reservadaSuper: true }),
@@ -327,7 +328,7 @@ export async function renderAdminUsuarios(ctx) {
     crearDialogo(vista, {
       titulo: 'Editar a ' + u.username, primerCampo: iNombre, textoOk: 'Guardar cambios',
       campos: [campo('Nombre', iNombre, AYUDA.nombre), campo('Correo electrónico', iEmail, AYUDA.email),
-        campo('Rol', iRol, 'Cambiar el rol no cambia las credenciales: si pasa de Cliente a Administrador o Auditor, definile una contraseña.')],
+        campo('Rol', iRol, 'Cambiar el rol no cambia las credenciales: si pasa de Cliente a Administrador, Analista o Auditor, definile una contraseña.')],
       alEnviar: async () => {
         let m = validarNombre(iNombre.value, true); if (m) throw new ErrorCampo(m, iNombre);
         m = validarEmail(iEmail.value); if (m) throw new ErrorCampo(m, iEmail);
@@ -440,36 +441,26 @@ export async function renderAdminUsuarios(ctx) {
       const sProyecto = el('select', { class: 'sv-select', 'aria-label': 'Proyecto' },
         el('option', { value: '' }, libres.length ? 'Elegí un proyecto' : 'No quedan proyectos para otorgar'),
         libres.map((p) => el('option', { value: p.id }, p.name || p.id)));
-      const sNivel = el('select', { class: 'sv-select', 'aria-label': 'Nivel de acceso' },
-        el('option', { value: 'read' }, NIVELES.read), el('option', { value: 'sign' }, NIVELES.sign));
       const otorgar = el('button', { type: 'button', class: 'sv-btn sv-btn--primario' }, 'Otorgar acceso');
       otorgar.addEventListener('click', async () => {
         d.limpiarError();
         if (!sProyecto.value) { d.error('Elegí un proyecto.', sProyecto); return; }
         otorgar.disabled = true;
         try {
-          await llamar(ruta(u, '/access'), 'POST', { project_id: sProyecto.value, access_level: sNivel.value });
+          await llamar(ruta(u, '/access'), 'POST', { project_id: sProyecto.value, access_level: 'read' });
           await pintarAccesos();
         } catch (e) { otorgar.disabled = false; aviso(e && e.message ? e.message : 'No se pudo otorgar el acceso.'); }
       });
-      if (!libres.length) { sProyecto.disabled = true; sNivel.disabled = true; otorgar.disabled = true; }
+      if (!libres.length) { sProyecto.disabled = true; otorgar.disabled = true; }
       lista.appendChild(el('h3', { class: 'sv-subtitulo' }, 'Otorgar acceso'));
-      lista.appendChild(el('div', { class: 'sv-otorgar' }, sProyecto, sNivel, otorgar));
+      lista.appendChild(el('div', { class: 'sv-otorgar' }, sProyecto, otorgar));
     }
 
     function filaAcceso(a) {
       const nombre = a.project_name || a.project_id;
-      const nivelNuevo = a.access_level === 'sign' ? 'read' : 'sign';
       const acciones = el('div', { class: 'sv-acciones-fila' });
       const normal = () => {
         vaciar(acciones);
-        const cambiar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', 'aria-label': (nivelNuevo === 'sign' ? 'Pasar a firma' : 'Pasar a lectura') + ': ' + nombre },
-          nivelNuevo === 'sign' ? 'Pasar a firma' : 'Pasar a lectura');
-        cambiar.addEventListener('click', async () => {
-          d.limpiarError(); cambiar.disabled = true;
-          try { await llamar(ruta(u, '/access'), 'POST', { project_id: a.project_id, access_level: nivelNuevo }); await pintarAccesos(); }
-          catch (e) { cambiar.disabled = false; aviso(e && e.message ? e.message : 'No se pudo cambiar el nivel.'); }
-        });
         const revocar = el('button', { type: 'button', class: 'sv-btn sv-btn--peligro', 'aria-label': 'Revocar acceso: ' + nombre }, 'Revocar');
         revocar.addEventListener('click', () => {
           vaciar(acciones);
@@ -483,20 +474,19 @@ export async function renderAdminUsuarios(ctx) {
           acciones.append(el('span', { class: 'sv-suave' }, '¿Revocar el acceso?'), si, no);
           si.focus();
         });
-        acciones.append(cambiar, revocar);
+        acciones.append(revocar);
       };
       normal();
       return el('li', { class: 'sv-acceso' },
         el('div', { class: 'sv-acceso__nombre' },
           el('span', { class: 'sv-fuerte' }, nombre),
           el('span', { class: 'sv-codigo sv-suave' }, a.project_id)),
-        el('span', { class: 'sv-pildora ' + (a.access_level === 'sign' ? 'sv-pildora--atencion' : 'sv-pildora--neutro') }, NIVELES[a.access_level] || String(a.access_level)),
         acciones);
     }
 
     d = crearDialogo(vista, {
       titulo: 'Accesos a proyectos de ' + u.username, ancho: true, textoCancelar: 'Cerrar',
-      intro: 'Un cliente solo ve los proyectos a los que tiene acceso.',
+      intro: 'Quien tiene acceso ve el proyecto y trabaja en él según su rol.',
       campos: [lista],
       alCerrar: () => cargar(false)
     });

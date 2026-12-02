@@ -62,12 +62,12 @@ export function navegacionGeneral(sesion) {
   return { planillas: false, admin: [] };
 }
 
-// Acciones de la pagina clasica que crean o borran estructura, o escriben documentos: el analista no las ve.
-// dropSuiteVal:5 es "Captura desde movil" (registrar ejecucion: el analista la tiene) y dropSuiteVal:13 es
-// "Raw Data (ZIP)" (descarga local de imagenes que el analista ya lee): ninguna de las dos crea ni borra estructura
-// ni escribe documentos, por eso quedan visibles.
+// Acciones de la pagina clasica que crean o borran estructura, escriben documentos o descargan el proyecto: el analista no las ve.
+// dropSuiteVal:5 es "Captura desde movil" (registrar ejecucion: el analista la tiene). btnExportarJSON (exportar datos del
+// proyecto) y dropSuiteVal:13 ("Raw Data (ZIP)") son descargas del proyecto: el analista no descarga proyectos.
+// Exportar PDF y Excel quedan visibles.
 export const OCULTAS_PARA_ANALISTA = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion',
-  'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
+  'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON', 'dropSuiteVal:13'];
 
 export function accionesClasicas(clave, sesion, acciones) {
   if (sesion && sesion.role === 'analyst' && sesion.isSuperadmin !== true) {

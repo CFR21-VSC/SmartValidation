@@ -88,17 +88,22 @@ const assert = require('assert');
 
   // acciones clasicas
   const todas = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCapturarPantalla', 'btnSubirImagen', 'dropSuiteVal:5',
-    'btnCargarSesion', 'btnGuardarSesion', 'btnExportarAex', 'btnActualizarInforme', 'btnExportarPDF', 'dropSuiteVal:13',
+    'btnCargarSesion', 'btnGuardarSesion', 'btnExportarAex', 'btnActualizarInforme', 'btnExportarPDF', 'btnExportarJSON', 'dropSuiteVal:13',
     'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
   const paraAna = P.accionesClasicas('ejecucion', ANA, todas);
   caso('analista: ninguna oculta queda en ejecucion', P.OCULTAS_PARA_ANALISTA.filter((k) => paraAna.includes(k)), []);
   caso('analista conserva btnCapturarPantalla', paraAna.includes('btnCapturarPantalla'), true);
-  caso('analista conserva Captura desde movil (dropSuiteVal:5) y Raw Data (:13)', paraAna.includes('dropSuiteVal:5') && paraAna.includes('dropSuiteVal:13'), true);
+  caso('analista conserva Captura desde movil (dropSuiteVal:5)', paraAna.includes('dropSuiteVal:5'), true);
+  caso('analista no ve exportar proyecto ni Raw Data (ZIP)', paraAna.includes('btnExportarJSON') || paraAna.includes('dropSuiteVal:13'), false);
+  caso('analista conserva exportar PDF', paraAna.includes('btnExportarPDF'), true);
+  caso('analista conserva exportar Excel', P.accionesClasicas('ejecucion', ANA, ['btnExportarExcel']).includes('btnExportarExcel'), true);
+  const html = fs.readFileSync(path.resolve(__dirname, '..', '..', 'index.html'), 'utf8');
+  caso('index.html tiene id btnExportarJSON y la opcion 13 "Raw Data (ZIP)"', html.includes('id="btnExportarJSON"') && /Raw Data \(ZIP\)/.test(html), true);
   caso('analista conserva guardar sesion y finalizar prueba', paraAna.includes('btnGuardarSesion') && paraAna.includes('btnFinalizarPrueba'), true);
   caso('admin recibe todas las acciones', P.accionesClasicas('ejecucion', ADM, todas), todas);
   caso('auditor recibe lo mismo que se le pasa', P.accionesClasicas('ejecucion', AUD, todas), todas);
   caso('lista de ocultas exacta', P.OCULTAS_PARA_ANALISTA,
-    ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto']);
+    ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON', 'dropSuiteVal:13']);
   caso('ETIQUETA_ROL', P.ETIQUETA_ROL, { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente' });
 
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');

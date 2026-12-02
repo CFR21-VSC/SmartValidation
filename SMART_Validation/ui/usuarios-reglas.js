@@ -14,9 +14,7 @@ export const REGLAS = {
   pinMax: 8
 };
 
-export const ROLES = ['admin', 'auditor', 'client'];
-export const ETIQUETA_ROL = { admin: 'Administrador', auditor: 'Auditor', client: 'Cliente' };
-export const NIVELES = { read: 'Solo lectura', sign: 'Puede firmar' };
+export const ROLES = ['admin', 'analyst', 'auditor', 'client'];
 
 // El servidor cuenta caracteres (puntos de codigo), no unidades UTF-16.
 const largo = (s) => Array.from(String(s)).length;

@@ -107,6 +107,8 @@ async function login(base, usuario, clave) {
       p.errores = [];
       p.on('pageerror', e => p.errores.push(String(e)));
       p.peticiones = [];
+      p.cuerpos = [];
+      p.on('request', r => { if (r.method() === 'POST' && /\/access$/.test(new URL(r.url()).pathname)) p.cuerpos.push(r.postData() || ''); });
       p.on('request', r => { if (r.method() !== 'GET') p.peticiones.push(r.method() + ' ' + new URL(r.url()).pathname); });
       return p;
     };
@@ -125,10 +127,14 @@ async function login(base, usuario, clave) {
     ok(await p.locator('tbody tr').count() === 6, '(listar) 6 usuarios');
     ok((await p.locator('thead th').allInnerTexts()).map(s => s.trim().toLowerCase()).join('|') === 'nombre|rol|estado|proyectos|acciones', '(listar) columnas Nombre, Rol, Estado, Proyectos, Acciones');
     ok((await fila(p, 'sup').innerText()).includes('Superadministrador'), '(listar) el superadministrador actual esta marcado');
-    ok((await fila(p, 'adm').innerText()).includes('Administrador') && (await fila(p, 'adm').innerText()).includes('Todos'), '(listar) admin: rol y "Todos" los proyectos');
+    ok((await fila(p, 'adm').innerText()).includes('Administrador') && (await fila(p, 'adm').innerText()).includes('Ninguno'), '(listar) admin: rol y cantidad de proyectos "Ninguno" (ya no existe "Todos")');
+    ok(!(await p.locator('tbody td').allInnerTexts()).some((t) => /Todos/.test(t)), '(listar) ninguna celda dice "Todos"');
+    ok((await fila(p, 'cli1').innerText()).includes('No entra a SMART Validation') && (await fila(p, 'cli3').innerText()).includes('No entra a SMART Validation'), '(listar) clientes: columna Proyectos dice "No entra a SMART Validation"');
+    ok((await p.locator('select[aria-label="Filtrar por rol"] option').allInnerTexts()).join('|') === 'Todos los roles|Administrador|Analista|Auditor|Cliente', '(filtro) el filtro de rol ofrece Administrador, Analista, Auditor, Cliente');
     ok((await fila(p, 'aud').innerText()).includes('Suspendido') && (await fila(p, 'aud').innerText()).includes('Auditor'), '(listar) auditor suspendido');
     ok(/Bloqueado hasta \d\d:\d\d/.test(await fila(p, 'cli2').innerText()), '(listar) cliente bloqueado muestra "Bloqueado hasta HH:MM"');
-    ok((await fila(p, 'cli1').innerText()).includes('2 proyectos') && (await fila(p, 'cli3').innerText()).includes('Ninguno'), '(listar) clientes: cantidad de proyectos');
+    ok(await fila(p, 'cli1').getByRole('button', { name: /^Accesos/ }).count() === 0, '(listar) un cliente no tiene boton "Accesos"');
+    ok(await fila(p, 'adm').getByRole('button', { name: /^Accesos/ }).count() === 1 && await fila(p, 'aud').getByRole('button', { name: /^Accesos/ }).count() === 1, '(listar) admin y auditor tienen boton "Accesos"');
     ok(await fila(p, 'cli2').getByRole('button', { name: /^Desbloquear/ }).count() === 1 && await fila(p, 'cli1').getByRole('button', { name: /^Desbloquear/ }).count() === 0, '(listar) "Desbloquear" solo en el bloqueado');
     ok(await p.locator('tbody [aria-disabled="true"]').count() === 2, '(listar) como superadmin solo estan deshabilitadas las acciones sobre uno mismo (suspender, eliminar)');
     await p.screenshot({ path: SHOTS + '/admin-usuarios.png' });
@@ -141,10 +147,18 @@ async function login(base, usuario, clave) {
     await p.getByLabel('Buscar usuarios').fill('');
 
     // accesos del cliente con proyectos (captura)
-    await fila(p, 'cli1').getByRole('button', { name: /^Accesos/ }).click();
-    await p.waitForSelector('dialog[open] .sv-lista-accesos', { timeout: 10000 });
+    await fila(p, 'aud').getByRole('button', { name: /^Accesos/ }).click();
+    await p.waitForSelector('dialog[open] .sv-otorgar', { timeout: 10000 });
     ok(await enDialogo(p), '(foco) el foco queda dentro del dialogo');
-    ok(await dlg(p).locator('.sv-acceso').count() === 2, '(accesos) cli1 tiene 2 proyectos con acceso');
+    ok((await dlg(p).innerText()).includes('Quien tiene acceso ve el proyecto y trabaja en él según su rol.'), '(accesos) texto auxiliar del dialogo');
+    ok(await dlg(p).locator('select[aria-label="Nivel de acceso"]').count() === 0 && !/Solo lectura|Puede firmar|Pasar a firma|Pasar a lectura/.test(await dlg(p).innerText()), '(accesos) ya no existe ningun control de nivel lectura/firma');
+    p.cuerpos.length = 0;
+    await dlg(p).getByLabel('Proyecto').selectOption({ label: 'Control de calidad Emara' });
+    await dlg(p).getByRole('button', { name: 'Otorgar acceso' }).click();
+    await dlg(p).locator('.sv-acceso').first().waitFor({ timeout: 10000 });
+    ok(p.cuerpos.length === 1 && JSON.parse(p.cuerpos[0]).access_level === 'read' && JSON.parse(p.cuerpos[0]).project_id === P1, '(accesos) al otorgar se manda siempre access_level "read"');
+    ok(await dlg(p).getByLabel('Proyecto').locator('option', { hasText: 'Control de calidad Emara' }).count() === 0, '(accesos) el diálogo no ofrece proyectos donde ya tiene acceso');
+    ok(await dlg(p).locator('.sv-acceso').count() === 1, '(accesos) el auditor tiene 1 proyecto con acceso');
     await p.screenshot({ path: SHOTS + '/admin-usuarios-accesos.png' });
     await p.keyboard.press('Escape');
     await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
@@ -244,17 +258,30 @@ async function login(base, usuario, clave) {
     await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
     ok((await p.locator('.sv-avisos .sv-aviso--bien').innerText()).includes('PIN de cliente.nuevo restablecido'), '(PIN) restablecido');
 
-    await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Accesos/ }).click();
+    ok(await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Accesos/ }).count() === 0, '(cliente) un cliente no tiene boton "Accesos"');
+
+    // ===== analista: crear con contrasena, accesos =====
+    await p.getByRole('button', { name: 'Nuevo usuario' }).click();
+    await dlg(p).waitFor();
+    ok((await dlg(p).getByLabel('Rol').locator('option').allInnerTexts()).join('|') === 'Administrador|Analista|Auditor|Cliente', '(analista) el selector de rol ofrece Administrador, Analista, Auditor, Cliente');
+    ok(await dlg(p).getByLabel('Rol').locator('option').evaluateAll((o) => o.map((x) => x.value).join('|')) === 'admin|analyst|auditor|client', '(analista) valores internos admin, analyst, auditor, client');
+    await dlg(p).getByLabel('Usuario', { exact: true }).fill('ana.nueva');
+    await dlg(p).getByLabel('Nombre', { exact: true }).fill('Ana Analista');
+    await dlg(p).getByLabel('Rol').selectOption('analyst');
+    ok(await dlg(p).getByLabel('Contraseña inicial').isVisible(), '(analista) el analista se crea con contrasena');
+    await dlg(p).getByLabel('Contraseña inicial').fill('una-clave-larga-1');
+    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await fila(p, 'ana.nueva').waitFor();
+    ok((await fila(p, 'ana.nueva').innerText()).includes('Analista') && (await fila(p, 'ana.nueva').innerText()).includes('Ninguno'), '(analista) aparece con "Analista" y "Ninguno"');
+    ok(await fila(p, 'ana.nueva').getByRole('button', { name: /^Accesos/ }).count() === 1, '(analista) tiene boton "Accesos"');
+    await fila(p, 'ana.nueva').getByRole('button', { name: /^Accesos/ }).click();
     await p.waitForSelector('dialog[open] .sv-otorgar', { timeout: 10000 });
-    ok((await dlg(p).innerText()).includes('Todavía no tiene acceso'), '(accesos) cliente nuevo sin accesos');
-    await dlg(p).getByLabel('Proyecto').selectOption({ label: 'Control de calidad Emara' });
-    await dlg(p).getByLabel('Nivel de acceso').selectOption('sign');
+    ok((await dlg(p).innerText()).includes('Todavía no tiene acceso'), '(accesos) analista nuevo sin accesos');
+    await dlg(p).getByLabel('Proyecto').selectOption({ label: 'Sistema de pesaje' });
     await dlg(p).getByRole('button', { name: 'Otorgar acceso' }).click();
     await dlg(p).locator('.sv-acceso').first().waitFor({ timeout: 10000 });
-    ok((await dlg(p).locator('.sv-acceso').innerText()).includes('Puede firmar'), '(accesos) otorgado con nivel firma');
-    await dlg(p).getByRole('button', { name: /^Pasar a lectura/ }).click();
-    await dlg(p).locator('.sv-acceso', { hasText: 'Solo lectura' }).waitFor({ timeout: 10000 });
-    ok(true, '(accesos) cambio de nivel a lectura');
+    ok(await dlg(p).locator('.sv-acceso').count() === 1, '(accesos) acceso otorgado al analista');
     await dlg(p).getByRole('button', { name: /^Revocar acceso/ }).click();
     ok((await dlg(p).innerText()).includes('¿Revocar el acceso?'), '(accesos) la revocacion pide confirmacion dentro del dialogo');
     await dlg(p).getByRole('button', { name: /^Sí, revocar/ }).click();
@@ -265,8 +292,18 @@ async function login(base, usuario, clave) {
     await dlg(p).locator('.sv-acceso').first().waitFor({ timeout: 10000 });
     await dlg(p).getByRole('button', { name: 'Cerrar' }).click();
     await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
-    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cliente.nuevo') && t.innerText.includes('1 proyecto')), null, { timeout: 5000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('ana.nueva') && t.innerText.includes('1 proyecto')), null, { timeout: 5000 });
     ok(true, '(accesos) al cerrar la tabla muestra "1 proyecto"');
+    // auditor: revocar el acceso otorgado al principio
+    await fila(p, 'aud').getByRole('button', { name: /^Accesos/ }).click();
+    await p.waitForSelector('dialog[open] .sv-lista-accesos', { timeout: 10000 });
+    await dlg(p).getByRole('button', { name: /^Revocar acceso/ }).click();
+    await dlg(p).getByRole('button', { name: /^Sí, revocar/ }).click();
+    await dlg(p).locator('.sv-acceso').waitFor({ state: 'detached', timeout: 10000 });
+    await dlg(p).getByRole('button', { name: 'Cerrar' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('aud') && t.innerText.includes('Ninguno') && t.innerText.includes('Auditor')), null, { timeout: 5000 });
+    ok(true, '(accesos) auditor: quitado el acceso, vuelve a "Ninguno"');
 
     // ===== eliminar con confirmacion por nombre =====
     await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Eliminar/ }).click();
