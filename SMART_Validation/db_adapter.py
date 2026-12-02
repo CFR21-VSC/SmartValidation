@@ -19,9 +19,22 @@ USE_PG: bool = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _DATA_DIR = os.path.join(_HERE, "..", "data")
-SQLITE_PATH: str = os.environ.get(
-    "DB_PATH", os.path.join(_DATA_DIR, "smart_validation.db")
-)
+
+
+def _resolve_sqlite_path(environ) -> str:
+    """Ruta de la base SQLite. Precedencia: DB_PATH > DATA_DIR/smart_validation.db > <repo>/data/.
+    Valores vacios o solo espacios cuentan como no definidos. Mismo criterio que server.py
+    (DATA_DIR), asi quien define solo DATA_DIR usa la base que cree usar."""
+    db_path = (environ.get("DB_PATH") or "").strip()
+    if db_path:
+        return db_path
+    data_dir = (environ.get("DATA_DIR") or "").strip()
+    if data_dir:
+        return os.path.join(data_dir, "smart_validation.db")
+    return os.path.join(_DATA_DIR, "smart_validation.db")
+
+
+SQLITE_PATH: str = _resolve_sqlite_path(os.environ)
 
 # ─── DDL adaptation (SQLite → PostgreSQL) ────────────────────────────────────
 

@@ -66,7 +66,7 @@ if os.path.isfile(_dotenv_path):
 
 # ── Persistent storage (SQLite + filesystem) ──────────────────────────────────
 # Local: <repo>/data/   Docker/Railway: /data  (DATA_DIR env var overrides)
-DATA_DIR     = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(ROOT_DIR), "data"))
+DATA_DIR     = (os.environ.get("DATA_DIR") or "").strip() or os.path.join(os.path.dirname(ROOT_DIR), "data")
 DB_PATH      = os.path.join(DATA_DIR, "smart_validation.db")
 EVIDENCE_DIR = os.path.join(DATA_DIR, "evidence")   # server-side image storage
 
@@ -311,6 +311,8 @@ def _db_init():
         except Exception:
             pass
 
+    _ensure_project_code_column(db)
+
     # Índices de rendimiento (CREATE INDEX IF NOT EXISTS es idempotente)
     db.executescript("""
         CREATE INDEX IF NOT EXISTS idx_audit_project
@@ -340,6 +342,130 @@ _DOC_TYPE_RE = re.compile(r'^[a-zA-Z0-9_-]{1,60}$')
 
 def _is_valid_doc_type(v: str) -> bool:
     return bool(v and _DOC_TYPE_RE.match(v))
+
+
+def _normalize_doc_status(v) -> str:
+    """Unica regla para el estado de un documento que llega del cliente: solo 'draft' o
+    'needs_revision'; cualquier otro valor (incluidos 'approved'/'for_review' del sistema viejo
+    de firma, vacios o no-string) pasa a 'draft'. La aprobacion vive en la Suite de Firmas."""
+    return v if isinstance(v, str) and v in ("draft", "needs_revision") else "draft"
+
+
+_PROJECT_CODE_MAXLEN = 64
+
+# La columna projects.code (codigo del sistema, p. ej. EMQC-001) se agrega en el arranque; si por algun
+# motivo no existe, el servidor sigue funcionando sin ella (listas y guardados degradan, sin 500).
+_HAS_PROJECT_CODE = True
+
+
+def _pcode_sel(prefix: str = "") -> str:
+    """Fragmento de SELECT para la columna code (constante de modulo, nunca input)."""
+    return f"{prefix}code, " if _HAS_PROJECT_CODE else ""
+
+
+def _db_rollback_quiet(db) -> None:
+    try:
+        db.execute("ROLLBACK")
+    except Exception:
+        pass
+
+
+def _ensure_project_code_column(db) -> bool:
+    """Agrega projects.code (TEXT, nullable; NULL = no evaluado, '' = sin codigo) y verifica que
+    exista con una consulta valida en SQLite y PostgreSQL. Solo se tolera 'la columna ya existe';
+    cualquier otro error se registra. Devuelve y fija _HAS_PROJECT_CODE."""
+    global _HAS_PROJECT_CODE
+    try:
+        db.execute("ALTER TABLE projects ADD COLUMN code TEXT")
+    except Exception as e:
+        msg = str(e).lower()
+        if "duplicate column" not in msg and "already exists" not in msg:
+            print(f"[DB] migracion projects.code fallo ({type(e).__name__}): {e}")
+        _db_rollback_quiet(db)
+    try:
+        db.execute("SELECT code FROM projects WHERE 1=0").fetchall()
+        _HAS_PROJECT_CODE = True
+    except Exception as e:
+        _db_rollback_quiet(db)
+        _HAS_PROJECT_CODE = False
+        print(f"[DB] ADVERTENCIA: projects.code no existe ({type(e).__name__}): {e}. "
+              f"El servidor sigue sin el codigo de proyecto.")
+    return _HAS_PROJECT_CODE
+
+
+def _clean_project_code(v):
+    """None = ausente/invalido (no pisar); '' = vacio o solo espacios (borrar); str = codigo valido
+    (recortado, max 64). Se rechazan caracteres de control (Cc), de formato/bidi/ancho cero (Cf) y
+    sustitutos sueltos (Cs); no se restringe a ASCII."""
+    if not isinstance(v, str):
+        return None
+    import unicodedata
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in v):
+        return None
+    return v.strip()[:_PROJECT_CODE_MAXLEN].strip()
+
+
+def _extract_project_code(snapshot):
+    """Codigo del proyecto desde un snapshot (dict): systemInfo.codigoSistema (el cliente tambien
+    conoce la variante systemCode). None si la clave no vino o no es valida (se conserva el valor del
+    servidor); '' si vino vacia (se guarda vacio, la API lo trata como ausente)."""
+    if not isinstance(snapshot, dict):
+        return None
+    si = snapshot.get("systemInfo")
+    if not isinstance(si, dict):
+        return None
+    blank = False
+    for k in ("codigoSistema", "systemCode"):
+        c = _clean_project_code(si.get(k))
+        if c:
+            return c
+        if c == "":
+            blank = True
+    return "" if blank else None
+
+
+def _backfill_project_codes(db, batch: int = 20, pause: float = 0.2) -> int:
+    """Relleno unico de projects.code para proyectos existentes (code NULL con snapshot), pensado para
+    correr en segundo plano. De a un proyecto, por lotes con pausa, tolerante a errores: un snapshot
+    corrupto no afecta a los demas. Marca '' los que no traen codigo (no se reintentan)."""
+    if not _HAS_PROJECT_CODE:
+        return 0
+    try:
+        ids = [r["id"] for r in db.execute(
+            "SELECT id FROM projects WHERE code IS NULL AND snapshot_json IS NOT NULL").fetchall()]
+    except Exception as e:
+        print(f"[DB] relleno de codigos omitido: {e}")
+        return 0
+    n = 0
+    for i, pid in enumerate(ids, 1):
+        try:
+            row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (pid,)).fetchone()
+            try:
+                code = _extract_project_code(json.loads(row["snapshot_json"])) if row and row["snapshot_json"] else None
+            except Exception:
+                code = None
+            db.execute("UPDATE projects SET code=? WHERE id=? AND code IS NULL", (code or "", pid))
+            db.commit()
+            n += 1
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[DB] relleno de codigo fallo para un proyecto: {e}")
+        if pause and i % batch == 0:
+            time.sleep(pause)
+    return n
+
+
+def _backfill_project_codes_thread() -> None:
+    try:
+        _backfill_project_codes(_get_db())
+    except Exception as e:
+        print(f"[DB] relleno de codigos interrumpido: {e}")
+    finally:
+        try:
+            _release_db()
+        except Exception:
+            pass
+
 
 # ── API route patterns ────────────────────────────────────────────────────────
 _RE_PROJ_ID          = re.compile(r'^/api/projects/([^/]+)$')
@@ -387,6 +513,7 @@ _AUTH_SECRET = os.environ.get("AUTH_SECRET_KEY", "").strip()
 _TOKEN_EXPIRE_H = int(os.environ.get("AUTH_TOKEN_HOURS", "8"))
 _IS_PROD = os.environ.get("ENV", "").lower() == "production"
 _ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "").strip()
+_ALLOWED_ORIGIN_EXPLICIT = bool(_ALLOWED_ORIGIN)
 if not _ALLOWED_ORIGIN:
     _ALLOWED_ORIGIN = "null" if _IS_PROD else "*"  # ALTA-3: no wildcard en producción
 _RESEND_API_KEY      = os.environ.get("RESEND_API_KEY", "").strip()
@@ -824,12 +951,141 @@ def _get_token(handler) -> str:
     return ""
 
 
+def _is_loopback_addr(addr) -> bool:
+    """True solo para direcciones de loopback reales (127.x, ::1, IPv4 mapeado). Cualquier cosa
+    que no parsee como IP (vacío, basura) es NO loopback: falla cerrado."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(str(addr).split("%", 1)[0])
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None) is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+# Cabeceras que agrega un proxy/túnel: un túnel en esta misma máquina (ngrok, cloudflared) llega
+# como loopback, pero NO es un pedido local. Solo se usan para NEGAR la identidad de desarrollo.
+_PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "X-Forwarded-Host",
+                  "X-Forwarded-Proto", "X-Forwarded-Server", "Via", "True-Client-IP")
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+
+
+def _split_host_port(h):
+    """'host[:puerto]' -> (host_en_minusculas, puerto|None); None si no es un host:puerto bien formado."""
+    h = h.strip().lower()
+    if h.startswith("["):
+        end = h.find("]")
+        if end < 0:
+            return None
+        host, rest = h[:end + 1], h[end + 1:]
+        if rest == "":
+            return host, None
+        if rest.startswith(":") and rest[1:].isascii() and rest[1:].isdigit():
+            return host, int(rest[1:])
+        return None
+    host, sep, pt = h.partition(":")
+    if not sep:
+        return host, None
+    if pt.isascii() and pt.isdigit():
+        return host, int(pt)
+    return None
+
+
+def _is_local_hostport(hp: str, server_port) -> bool:
+    """Host local (localhost / 127.0.0.1 / [::1]) con el puerto en que escucha el servidor
+    (sin puerto solo vale si el servidor escucha en el 80)."""
+    parsed = _split_host_port(hp)
+    if not parsed:
+        return False
+    host, port = parsed
+    if host not in _LOCAL_HOSTS:
+        return False
+    return port == server_port or (port is None and server_port == 80)
+
+
+def _is_local_origin(origin: str, server_port) -> bool:
+    """Origin del mismo origen local: esquema http, host local permitido y el puerto del servidor.
+    'null' y cualquier otra cosa se rechazan."""
+    if not isinstance(origin, str) or not origin.lower().startswith("http://"):
+        return False
+    return _is_local_hostport(origin[7:], server_port)
+
+
+def _no_auth_mode() -> str:
+    """'off' | 'local' | 'lan'. ALLOW_NO_AUTH=true => 'local' (solo loopback); con
+    ALLOW_NO_AUTH_LAN=true además => 'lan' (cualquier equipo de la red, explícito). En
+    producción ambas se ignoran."""
+    if _IS_PROD or os.environ.get("ALLOW_NO_AUTH", "").strip().lower() != "true":
+        return "off"
+    return "lan" if os.environ.get("ALLOW_NO_AUTH_LAN", "").strip().lower() == "true" else "local"
+
+
+def _dev_identity_allowed(handler) -> bool:
+    mode = _no_auth_mode()
+    if mode == "off":
+        return False
+    if mode == "lan":
+        return True
+    hdrs = getattr(handler, "headers", None)
+    if hdrs is None:
+        return False
+    if any(hdrs.get(h) is not None for h in _PROXY_HEADERS):   # presente (aunque vacia) = viene de un proxy
+        return False
+    addr = (getattr(handler, "client_address", None) or ("",))[0]
+    if not _is_loopback_addr(addr):
+        return False
+    # Defensa contra paginas web y DNS rebinding: el navegador del desarrollador tambien es "loopback".
+    port = getattr(getattr(handler, "server", None), "server_port", None)
+    host = hdrs.get("Host")
+    if port is None or host is None or not _is_local_hostport(host, port):
+        return False
+    origin = hdrs.get("Origin")
+    if origin is not None and not _is_local_origin(origin, port):
+        return False
+    return True
+
+
+def _cors_origin(handler):
+    """Valor de Access-Control-Allow-Origin para esta respuesta, o None para no emitir CORS.
+    Produccion y ALLOWED_ORIGIN explicito: sin cambios. En modo sin login nunca se emite '*': en modo
+    local solo se refleja un origen local del mismo puerto; en modo LAN no se emite (la captura por QR
+    es mismo origen). Con login normal en desarrollo se conserva '*'."""
+    if _IS_PROD or _ALLOWED_ORIGIN_EXPLICIT:
+        return _ALLOWED_ORIGIN
+    mode = _no_auth_mode()
+    if mode == "off":
+        return _ALLOWED_ORIGIN
+    if mode == "lan":
+        return None
+    origin = handler.headers.get("Origin")
+    port = getattr(getattr(handler, "server", None), "server_port", None)
+    if origin is not None and port is not None and _is_local_origin(origin, port):
+        return origin
+    return None
+
+
+def _send_cors_headers(handler, *, methods: bool = True) -> None:
+    ao = _cors_origin(handler)
+    if ao is None:
+        return
+    handler.send_header("Access-Control-Allow-Origin", ao)
+    if methods:
+        handler.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        handler.send_header("Access-Control-Allow-Headers", "Content-Type")
+    if ao != "*":
+        if ao == _ALLOWED_ORIGIN:
+            handler.send_header("Access-Control-Allow-Credentials", "true")
+        handler.send_header("Vary", "Origin")
+
+
 def _check_auth(handler) -> dict:
     """Devuelve payload del usuario autenticado o {} si no autenticado.
-    ALLOW_NO_AUTH=true tiene prioridad absoluta (modo dev local).
-    En producción (ENV=production) esta variable se ignora — nunca puede bypassear auth.
-    Sin AUTH_SECRET_KEY Y sin ALLOW_NO_AUTH, acceso denegado."""
-    if os.environ.get("ALLOW_NO_AUTH", "").lower() == "true" and not _IS_PROD:
+    ALLOW_NO_AUTH=true otorga la identidad de desarrollo SOLO a conexiones de loopback (y sin
+    cabeceras de proxy); ALLOW_NO_AUTH_LAN=true la extiende a toda la red (opt-in explícito).
+    En producción (ENV=production) ambas variables se ignoran — nunca pueden bypassear auth.
+    Cualquier otro origen sigue la autenticación normal; sin AUTH_SECRET_KEY, acceso denegado."""
+    if _dev_identity_allowed(handler):
         return {"u": "dev", "d": "Desarrollador", "r": "admin"}
     if not _AUTH_SECRET:
         return {}  # denegar — no auto-abrir si falta la clave por accidente
@@ -1133,8 +1389,7 @@ def _upsert_document_row(db, proj_id: str, doc_type: str, content, username: str
     acción de audit distinta de doc_create/doc_update (p.ej. "corrected_via_firmas"); si es
     None usa el default de siempre. Devuelve {"ok": True, "id": ...} o
     {"ok": False, "error": ..., "status": <código HTTP>}; nunca lanza."""
-    if requested_status not in ("draft", "needs_revision"):
-        requested_status = "draft"
+    requested_status = _normalize_doc_status(requested_status)
     content_str = json.dumps(content)
     if len(content_str) > 5 * 1024 * 1024:  # 5 MB max por documento
         return {"ok": False, "error": "Contenido del documento demasiado grande (máx 5 MB)", "status": 413}
@@ -1594,9 +1849,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _require_auth(self, user: dict) -> bool:
         """Verifica auth y envía la respuesta de error apropiada. Retorna True si debe abortar."""
-        if not _is_auth_required():
-            return False
-        if not user:
+        if not user:   # falla cerrado: sin identidad no se pasa, haya o no AUTH_SECRET_KEY
             self._send_json(401, {"ok": False, "error": "No autenticado"})
             return True
         if user.get("__superseded"):
@@ -1619,12 +1872,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", _ALLOWED_ORIGIN)
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        if _ALLOWED_ORIGIN != "*":
-            self.send_header("Access-Control-Allow-Credentials", "true")
-            self.send_header("Vary", "Origin")
+        _send_cors_headers(self)
         _add_sec_headers(self)
         _etag = getattr(self, "_etag_pendiente", None)
         if _etag and status == 200:
@@ -1654,6 +1902,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _handle_auth_login(self):
+        if not _AUTH_SECRET:
+            # Sin AUTH_SECRET_KEY no se pueden emitir sesiones validas: fallar antes de verificar
+            # credenciales (no auditar un "login exitoso" que dejaria una cookie inservible).
+            return self._send_json(503, {"ok": False, "error": "El inicio de sesión no está disponible: "
+                                         "falta configurar AUTH_SECRET_KEY en el servidor."})
         ip = self._get_client_ip()
         if not _check_rate_limit(ip):
             return self._send_json(429, {"ok": False, "error": "Demasiados intentos. Esperá 1 minuto."})
@@ -1979,14 +2232,14 @@ class SyncHandler(BaseHTTPRequestHandler):
         if role in ("admin", "auditor"):
             rows = db.execute(
                 "SELECT id, name, system_name, system_type, gamp_category, cliente, "
-                "partner_logo, "
+                "partner_logo, " + _pcode_sel() +
                 "status, created_by, created_at, updated_at "
                 "FROM projects ORDER BY updated_at DESC"
             ).fetchall()
         else:
             rows = db.execute("""
                 SELECT p.id, p.name, p.system_name, p.system_type, p.gamp_category,
-                       p.cliente, p.partner_logo,
+                       p.cliente, p.partner_logo, """ + _pcode_sel("p.") + """
                        p.status, p.created_by, p.created_at, p.updated_at,
                        pa.access_level
                 FROM projects p
@@ -2024,6 +2277,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 print(f"[DB] access_count no disponible: {e}")
         for p in projects:
+            if not (isinstance(p.get("code"), str) and p["code"]):
+                p.pop("code", None)    # NULL y '' = sin código
             p["doc_status"] = doc_status.get(p["id"], {})
             if access_counts is not None:
                 p["access_count"] = int(access_counts.get(p["id"], 0))
@@ -2141,13 +2396,16 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         row = db.execute(
             "SELECT id, name, system_name, system_type, gamp_category, cliente, "
-            "partner_logo, "
+            "partner_logo, " + _pcode_sel() +
             "status, folder_path, created_by, created_at, updated_at FROM projects WHERE id=?",
             (proj_id,)
         ).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
-        return self._send_json(200, {"ok": True, "project": dict(row)})
+        _proj = dict(row)
+        if not (isinstance(_proj.get("code"), str) and _proj["code"]):
+            _proj.pop("code", None)
+        return self._send_json(200, {"ok": True, "project": _proj})
 
     def _api_project_set_branding(self, proj_id, user):
         """Guarda `cliente` (nombre) y/o `partner_logo` del proyecto, escritura directa e
@@ -2302,9 +2560,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 # 'for_review'/'approved' eran del sistema viejo de firma/revisión (eliminado
                 # 2026-09-02) -- un export viejo puede traerlos, se normalizan a 'draft' para
                 # no reintroducir documentos bloqueados sin forma de desbloquearlos.
-                doc_status = str(doc.get("status", "draft"))
-                if doc_status not in ("draft", "needs_revision"):
-                    doc_status = "draft"
+                doc_status = _normalize_doc_status(doc.get("status", "draft"))
                 db.execute("""
                     INSERT INTO documents
                       (id, project_id, doc_type, version, status, json_data,
@@ -2587,16 +2843,19 @@ class SyncHandler(BaseHTTPRequestHandler):
             except Exception:
                 _old_snap = {}
             snapshot_str = json.dumps(sync_delta.stamp_entities(_old_snap, _snapshot_light, now))
+            _code = _extract_project_code(snapshot)   # None = clave ausente/invalida: no pisa el existente
+            _c_col, _c_val, _c_set = ((", code", ", ?", ",\n                  code=COALESCE(excluded.code, projects.code)")
+                                      if _HAS_PROJECT_CODE else ("", "", ""))
             db.execute("""
                 INSERT INTO projects
                   (id, name, system_name, system_type, gamp_category, cliente,
-                   status, snapshot_json, snapshot_rev, created_by, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   status, snapshot_json, snapshot_rev, created_by, created_at, updated_at""" + _c_col + """)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?""" + _c_val + """)
                 ON CONFLICT(id) DO UPDATE SET
                   name=excluded.name, system_name=excluded.system_name,
                   system_type=excluded.system_type, gamp_category=excluded.gamp_category,
                   cliente=excluded.cliente, snapshot_json=excluded.snapshot_json,
-                  snapshot_rev=excluded.snapshot_rev, updated_at=excluded.updated_at
+                  snapshot_rev=excluded.snapshot_rev, updated_at=excluded.updated_at""" + _c_set + """
             """, (
                 proj_id, name,
                 sys_info.get("systemName") or sys_info.get("system_name"),
@@ -2604,24 +2863,29 @@ class SyncHandler(BaseHTTPRequestHandler):
                 sys_info.get("gampCategory") or sys_info.get("gamp_category"),
                 sys_info.get("client") or sys_info.get("cliente"),
                 "in_progress", snapshot_str, now, user.get("u"), now, now
-            ))
+            ) + ((_code,) if _HAS_PROJECT_CODE else ()))
             synced_types = []
             for doc in package_docs:
                 doc_type = doc.get("type") or doc.get("docType")
                 if not doc_type:
                     continue
+                # El estado del cliente se normaliza (nunca 'approved'); si el cliente no manda
+                # estado, se conserva el del servidor (p. ej. un 'needs_revision' vigente).
+                _st_in = doc.get("status")
+                _has_st = 0 if (_st_in is None or _st_in == "") else 1
                 db.execute("""
                     INSERT INTO documents
                       (id, project_id, doc_type, version, status, json_data,
                        created_by, created_at, updated_at)
                     VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
-                      json_data=excluded.json_data, status=excluded.status,
+                      json_data=excluded.json_data,
+                      status=CASE WHEN ? = 1 THEN excluded.status ELSE documents.status END,
                       updated_at=excluded.updated_at
                 """, (
                     f"{proj_id}_{doc_type}", proj_id, doc_type,
-                    doc.get("status", "draft"),
-                    json.dumps(doc), user.get("u"), now, now
+                    _normalize_doc_status(_st_in),
+                    json.dumps(doc), user.get("u"), now, now, _has_st
                 ))
                 synced_types.append(doc_type)
             # ALCOA+: una entrada de audit por sincronización (evita N entradas en bulk)
@@ -2696,9 +2960,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                 if len(snapshot_str) > 5 * 1024 * 1024:
                     db.execute("ROLLBACK")
                     return self._send_json(413, {"ok": False, "error": "Snapshot demasiado grande (máx 5 MB)"})
-                db.execute(
-                    "UPDATE projects SET snapshot_json=?, snapshot_rev=?, updated_at=? WHERE id=?",
-                    (snapshot_str, now, now, proj_id))
+                if _HAS_PROJECT_CODE:
+                    db.execute(
+                        "UPDATE projects SET snapshot_json=?, snapshot_rev=?, updated_at=?, "
+                        "code=COALESCE(?, code) WHERE id=?",
+                        (snapshot_str, now, now, _extract_project_code(snap), proj_id))
+                else:
+                    db.execute(
+                        "UPDATE projects SET snapshot_json=?, snapshot_rev=?, updated_at=? WHERE id=?",
+                        (snapshot_str, now, now, proj_id))
                 new_rev = now
                 _n = {k: len((changes.get(k) or {}).get("upsert") or []) + len((changes.get(k) or {}).get("remove") or [])
                       for k in sync_delta.KINDS}
@@ -3457,8 +3727,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_response(resp.status)
             self.send_header("Content-Type", resp.getheader("Content-Type", "application/json"))
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Access-Control-Allow-Origin", _ALLOWED_ORIGIN)
-            self.send_header("Access-Control-Allow-Credentials", "true")
+            _send_cors_headers(self, methods=False)
             self.end_headers()
             self.wfile.write(data)
         except Exception:
@@ -4440,12 +4709,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if self._anti_scanner():
             return
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", _ALLOWED_ORIGIN)
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        if _ALLOWED_ORIGIN != "*":
-            self.send_header("Access-Control-Allow-Credentials", "true")
-            self.send_header("Vary", "Origin")
+        _send_cors_headers(self)
         self.end_headers()
 
     def do_GET(self):
@@ -4562,7 +4826,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         # /firmas y /captura son públicos — cada uno maneja su propia autenticación vía token
         _is_firmas = path in ("/firmas", "/firmas/", "/firmas/index.html")
         _is_captura = path in ("/captura", "/captura/", "/captura/index.html")
-        if _is_auth_required() and not _is_firmas and not _is_captura:
+        if (_is_auth_required() or not user) and not _is_firmas and not _is_captura:
             if not user:
                 if path in ("/", "", "/client", "/client/") or path.endswith(".html"):
                     return self._redirect_to_login()
@@ -5293,10 +5557,25 @@ def main():
         print(f"  IPs alternativas detectadas: {', '.join(a for a in all_ips if a != ip)}")
         print(f"  (Si la principal no funciona, prueba con las alternativas)")
     print("=" * 60)
+    _mode = _no_auth_mode()
     if _is_auth_required():
         print("  MODO PRODUCCION: Autenticacion activa")
     else:
         print("  MODO LOCAL: Sin autenticacion (AUTH_SECRET_KEY no configurado)")
+    if _mode == "local":
+        print("  SIN LOGIN (ALLOW_NO_AUTH): activo solo para este equipo (localhost).")
+        print("  Los demas equipos de la red NO tienen acceso (reciben 401).")
+        print("  OJO: reenvios de puertos locales (tuneles, portproxy, ssh -R) exponen este modo sin login.")
+    elif _mode == "lan":
+        print("  *** ADVERTENCIA: SIN LOGIN EN LA RED LOCAL (ALLOW_NO_AUTH_LAN=true) ***")
+        print("  *** Cualquier equipo de la misma red entra como ADMINISTRADOR. ***")
+        print("  *** Usalo solo en una red de confianza y apagalo al terminar.   ***")
+    elif os.environ.get("ALLOW_NO_AUTH", "").strip().lower() == "true":
+        print("  ALLOW_NO_AUTH ignorado: ENV=production.")
+    else:
+        print("  Sin login desactivado: se requiere iniciar sesion.")
+    import db_adapter as _dba0
+    print(f"  Base de datos efectiva: {'PostgreSQL (DATABASE_URL)' if _dba0.USE_PG else _dba0.SQLITE_PATH}")
     print("  IMPORTANTE:")
     print("  - El celular debe estar en la misma red WiFi")
     print("  - Si Windows pregunta por permitir el acceso, click 'Permitir'")
@@ -5325,6 +5604,8 @@ def main():
     print()
 
     server = _BoundedServer(("0.0.0.0", port), SyncHandler)
+    # Relleno unico de projects.code: en segundo plano, ya con el servidor escuchando (no demora el arranque)
+    threading.Thread(target=_backfill_project_codes_thread, name="backfill-project-code", daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
