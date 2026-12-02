@@ -67,7 +67,7 @@ export function navegacionGeneral(sesion) {
 // proyecto) y dropSuiteVal:13 ("Raw Data (ZIP)") son descargas del proyecto: el analista no descarga proyectos.
 // Exportar PDF y Excel quedan visibles.
 export const OCULTAS_PARA_ANALISTA = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion',
-  'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON', 'dropSuiteVal:13'];
+  'btnActualizarInforme', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON'];
 
 export function accionesClasicas(clave, sesion, acciones) {
   if (sesion && sesion.role === 'analyst' && sesion.isSuperadmin !== true) {

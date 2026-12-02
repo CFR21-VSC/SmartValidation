@@ -94,7 +94,8 @@ const assert = require('assert');
   caso('analista: ninguna oculta queda en ejecucion', P.OCULTAS_PARA_ANALISTA.filter((k) => paraAna.includes(k)), []);
   caso('analista conserva btnCapturarPantalla', paraAna.includes('btnCapturarPantalla'), true);
   caso('analista conserva Captura desde movil (dropSuiteVal:5)', paraAna.includes('dropSuiteVal:5'), true);
-  caso('analista no ve exportar proyecto ni Raw Data (ZIP)', paraAna.includes('btnExportarJSON') || paraAna.includes('dropSuiteVal:13'), false);
+  caso('analista no ve exportar proyecto (JSON)', paraAna.includes('btnExportarJSON'), false);
+  caso('analista conserva AEX y Raw Data (ZIP)', paraAna.includes('btnExportarAex') && paraAna.includes('dropSuiteVal:13'), true);
   caso('analista conserva exportar PDF', paraAna.includes('btnExportarPDF'), true);
   caso('analista conserva exportar Excel', P.accionesClasicas('ejecucion', ANA, ['btnExportarExcel']).includes('btnExportarExcel'), true);
   const html = fs.readFileSync(path.resolve(__dirname, '..', '..', 'index.html'), 'utf8');
@@ -103,7 +104,7 @@ const assert = require('assert');
   caso('admin recibe todas las acciones', P.accionesClasicas('ejecucion', ADM, todas), todas);
   caso('auditor recibe lo mismo que se le pasa', P.accionesClasicas('ejecucion', AUD, todas), todas);
   caso('lista de ocultas exacta', P.OCULTAS_PARA_ANALISTA,
-    ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON', 'dropSuiteVal:13']);
+    ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON']);
   caso('ETIQUETA_ROL', P.ETIQUETA_ROL, { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente' });
 
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');

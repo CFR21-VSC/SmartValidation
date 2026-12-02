@@ -16,7 +16,7 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
 
 // Mismos ids que OCULTAS_PARA_ANALISTA de ui/permisos.js y de js/auth-ui.js.
 const OCULTAS = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion',
-  'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
+  'btnActualizarInforme', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
 const DOCUMENTALES = ['btnCargarPaquete', 'btnImportarJSON', 'btnRestaurarBackup'];
 
 const SEMILLA = `

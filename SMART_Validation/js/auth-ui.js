@@ -49,7 +49,7 @@
     // Espejo de OCULTAS_PARA_ANALISTA en ui/permisos.js: si cambia una lista, cambia la otra.
     // Solo ordena la pantalla: el rechazo real lo decide el servidor.
     const OCULTAS_PARA_ANALISTA = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion',
-        'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
+        'btnActualizarInforme', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
     global.OCULTAS_PARA_ANALISTA = OCULTAS_PARA_ANALISTA;
 
     // ====================================================================
