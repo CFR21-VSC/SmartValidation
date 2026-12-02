@@ -345,7 +345,6 @@
         vsMarkBase();
         try { localStorage.setItem('vscActiveDocType', entry.type); } catch(_) {}
         vsUpdateContextBadge();
-        if (typeof global._vsRefreshFirmasBadge === 'function') global._vsRefreshFirmasBadge();
         vsValidateJSONLive();
         if (_vsEditMode === 'visual') vsRenderVisualFromJSON();
         setTimeout(() => vsRenderPreview(), 100);
@@ -617,13 +616,13 @@
         const badge = document.getElementById('vsContextBadge');
         const saveBtn = document.getElementById('vsBtnSaveToProject');
         const sendFirmasBtn = document.getElementById('vsBtnSendFirmas');
-        const firmasCommentsBtn = document.getElementById('vsBtnFirmasComments');
-        // Enviar/Comentarios Firmas solo tienen sentido para el doc real del proyecto
+        const firmasAviso = document.getElementById('vsFirmasAviso');
+        // Enviar a Firmas y el aviso de comentarios pendientes solo tienen sentido para el doc real del proyecto
         // (ctx.kind==='project') -- un ejemplo o plantilla todavía no tiene nada guardado
         // en la DB del servidor para empujar.
         const showFirmasBtns = !!(_vsEditorContext && _vsEditorContext.kind === 'project');
         if (sendFirmasBtn) sendFirmasBtn.style.display = showFirmasBtns ? '' : 'none';
-        if (firmasCommentsBtn) firmasCommentsBtn.style.display = showFirmasBtns ? '' : 'none';
+        if (firmasAviso && !showFirmasBtns) firmasAviso.style.display = 'none';
         if (!badge) return;
 
         const ctx = _vsEditorContext || { kind: null };
@@ -916,6 +915,7 @@
     // ====================================================================
     // INFO BAR — identificacion del documento cargado
     // ====================================================================
+    let _vsAvisoClave = '';
     function vsUpdateInfoBar(data) {
         const bar = document.getElementById('vsInfoBar');
         if (!bar) return;
@@ -938,6 +938,11 @@
         const sectionCount = (data.secciones || []).length;
 
         document.getElementById('vsDocBadge').textContent = tipo;
+        // El aviso de comentarios pendientes de Firmas se consulta al cambiar de documento (no en cada tecla).
+        if (_vsAvisoClave !== tipo + '|' + code) {
+            _vsAvisoClave = tipo + '|' + code;
+            if (typeof global._vsRefreshFirmasAviso === 'function') global._vsRefreshFirmasAviso();
+        }
         document.getElementById('vsDocCode').textContent = code;
         document.getElementById('vsDocVersion').textContent = version;
         document.getElementById('vsDocSystem').textContent = sysName;

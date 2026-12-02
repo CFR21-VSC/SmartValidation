@@ -3519,8 +3519,8 @@
                 <div class="vs-hdr-group">
                     <button id="vsBtnSendFirmas" class="vs-hdr-btn vs-btn-action" onclick="vsSendToFirmas()"
                         style="display:none;" title="Enviar este documento a la Suite de Revisión y Firmas">📤 Enviar a Firmas</button>
-                    <button id="vsBtnFirmasComments" class="vs-hdr-btn" onclick="openFirmasPanel()"
-                        style="display:none;" title="Ver comentarios de revisión de Firmas">💬 Comentarios Firmas <span id="vsFirmasBadge" style="background:#e87a8a;color:#fff;border-radius:8px;padding:1px 6px;font-size:10px;font-weight:700;margin-left:4px;display:none;"></span></button>
+                    <button id="vsFirmasAviso" class="vs-hdr-btn" onclick="openFirmasSuite()"
+                        style="display:none; background:transparent; border:none; color:#e87a8a; font-size:11px; font-weight:600; cursor:pointer;" title="Abrir la Suite de Revisión y Firmas"></button>
                 </div>
 
                 <!-- Spacer + cerrar -->
@@ -3675,17 +3675,6 @@
                     <div id="vmpFeedback" class="vmp-feedback"></div>
                 </div>
             </div>
-
-            <!-- ── Panel de Comentarios de Firmas (bridge, solo lectura) ─────── -->
-            <div id="vsFirmasPanel" class="vs-macro-panel" onclick="event.stopPropagation();" onmousedown="event.stopPropagation();">
-              <div class="vmp-header">
-                <span class="vmp-title">💬 Comentarios de Firmas</span>
-                <button class="vmp-close" onclick="closeFirmasPanel()">✕</button>
-              </div>
-              <div class="vmp-body" id="vsFirmasBody" style="gap:0;">
-                <div style="color:#4a6a86;font-size:13px;padding:8px 0;">Cargando...</div>
-              </div>
-            </div>
         </div>
 
         <input type="file" id="vsImportFileInput" accept=".json" style="display: none;">
@@ -3792,26 +3781,21 @@
                     return;
                 }
                 note('«' + code + '» enviado a la Suite de Revisión y Firmas.', 'success');
-                _vsRefreshFirmasBadge();
+                _vsRefreshFirmasAviso();
             };
 
-            window.openFirmasPanel = function() {
-                document.getElementById('vsFirmasPanel').classList.add('open');
-                _vsLoadFirmasComments();
-            };
-            window.closeFirmasPanel = function() {
-                document.getElementById('vsFirmasPanel').classList.remove('open');
-            };
-
-            function _vsSetFirmasBadge(pending) {
-                const badge = document.getElementById('vsFirmasBadge');
-                if (badge) { badge.textContent = pending; badge.style.display = pending ? '' : 'none'; }
+            // Aviso discreto junto al documento: cuántos comentarios de revisión siguen pendientes en
+            // la Suite de Firmas (el número sale de firmas-comments). Los comentarios se leen y se
+            // resuelven en Firmas; el clic abre esa Suite.
+            function _vsSetFirmasAviso(pending) {
+                const aviso = document.getElementById('vsFirmasAviso');
+                if (!aviso) return;
+                aviso.textContent = pending + (pending === 1 ? ' comentario pendiente' : ' comentarios pendientes') + ' en la Suite de Firmas';
+                aviso.style.display = pending ? '' : 'none';
             }
 
-            // Refresca solo el número del badge, sin abrir el panel — se llama al abrir un
-            // documento para que la alerta de "hay comentarios" no dependa de haber entrado
-            // antes al panel (pedido por el usuario: que no pase inadvertido).
-            window._vsRefreshFirmasBadge = async function() {
+            // Refresca el aviso de comentarios pendientes; se llama al abrir un documento.
+            window._vsRefreshFirmasAviso = async function() {
                 const projId = localStorage.getItem('vscActiveProjectId');
                 // FIX (2026-09-23): vscActiveDocType nunca se escribe en ningún lado -- quedaba
                 // stale para siempre (ver misma nota en vsSendToFirmas más arriba). #vsDocBadge
@@ -3819,63 +3803,14 @@
                 // editor -- es la fuente confiable de "qué documento está abierto ahora".
                 const badgeEl = document.getElementById('vsDocBadge');
                 const docType = badgeEl && badgeEl.textContent !== '—' ? badgeEl.textContent : null;
-                if (!projId || !docType) { _vsSetFirmasBadge(0); return; }
+                if (!projId || !docType) { _vsSetFirmasAviso(0); return; }
                 const r = await fetch(`/api/projects/${projId}/documents/${docType}/firmas-comments`, { credentials: 'include' })
                     .then(r => r.json()).catch(() => null);
-                if (!r || !r.ok) { _vsSetFirmasBadge(0); return; }
+                if (!r || !r.ok) { _vsSetFirmasAviso(0); return; }
                 const pending = (r.comments || []).filter(c => !c.resolved).length;
-                _vsSetFirmasBadge(pending);
+                _vsSetFirmasAviso(pending);
             };
-            function _vsRefreshFirmasBadge() { window._vsRefreshFirmasBadge(); }
-
-            async function _vsLoadFirmasComments() {
-                const body = document.getElementById('vsFirmasBody');
-                if (!body) return;
-                body.innerHTML = '<div style="color:#4a6a86;font-size:13px;">Cargando...</div>';
-                const projId = localStorage.getItem('vscActiveProjectId');
-                // FIX (2026-09-23): mismo motivo que _vsRefreshFirmasBadge más arriba --
-                // vscActiveDocType nunca se escribe, #vsDocBadge sí está siempre al día.
-                const badgeEl = document.getElementById('vsDocBadge');
-                const docType = badgeEl && badgeEl.textContent !== '—' ? badgeEl.textContent : null;
-                if (!projId || !docType) {
-                    body.innerHTML = '<div style="color:#4a6a86;font-size:13px;">Abrí un documento para ver sus comentarios.</div>';
-                    return;
-                }
-                const r = await fetch(`/api/projects/${projId}/documents/${docType}/firmas-comments`, { credentials: 'include' })
-                    .then(r => r.json()).catch(() => null);
-                if (!r || !r.ok) {
-                    body.innerHTML = '<div style="color:#e87a8a;font-size:13px;">' +
-                        (r && r.error === 'Documento no encontrado'
-                            ? 'Este documento todavía no fue enviado a Firmas.'
-                            : 'Error al cargar comentarios' + (r && r.error ? ': ' + esc(r.error) : '') + '.') +
-                        '</div>';
-                    _vsSetFirmasBadge(0);
-                    return;
-                }
-                const comments = r.comments || [];
-                _vsSetFirmasBadge(comments.filter(c => !c.resolved).length);
-                if (!comments.length) {
-                    body.innerHTML = '<div style="color:#4a6a86;font-size:13px;padding:8px 0;">Sin comentarios de revisión para este documento.</div>';
-                    return;
-                }
-                const fmtTs = ts => ts ? new Date(ts * 1000).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
-                let html = '';
-                comments.forEach(c => {
-                    const resolved = !!c.resolved;
-                    html += `<div style="border:1px solid ${resolved ? '#1a3a20' : '#5a2030'};border-radius:8px;padding:10px 12px;margin-bottom:10px;background:${resolved ? '#0d1e14' : '#1a0d10'};">
-                        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
-                            <div>
-                                <span style="font-size:11px;font-weight:700;color:#C8921A;">[${esc(c.section_key || '')}]</span>
-                                <span style="font-size:12px;font-weight:700;color:${resolved ? '#27c459' : '#e87a8a'};margin-left:6px;">${esc(c.username || '?')}</span>
-                                <span style="font-size:11px;color:#4a6a86;"> · ${fmtTs(c.created_at)}</span>
-                            </div>
-                            <span style="font-size:10px;font-weight:700;color:${resolved ? '#27c459' : '#e87a8a'};white-space:nowrap;">${resolved ? '✓ Resuelto' : 'Pendiente'}</span>
-                        </div>
-                        <div style="font-size:13px;color:#d8e4f0;margin-top:8px;white-space:pre-wrap;">${esc(c.content || '')}</div>
-                    </div>`;
-                });
-                body.innerHTML = html;
-            }
+            function _vsRefreshFirmasAviso() { window._vsRefreshFirmasAviso(); }
 
             window.macroToggleAllDocs = function(checked) {
                 document.querySelectorAll('#vmpDocList input[type=checkbox]')
