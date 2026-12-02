@@ -20,7 +20,7 @@ const T0 = Math.floor(Date.now() / 1000) - 86400;
     console.log('servidor puerto ' + s1.port + ' pid ' + s1.pid);
     ok(true, 'servidor aislado arriba en ' + s1.port);
     const D = (t, code, title, rev, at, by) => ({ p: P1, t, code, title, rev, at, by });
-    A.sembrar(s1.dbPath, { pass: A.PASS, projects: [[P1, 'Control de calidad Emara'], [P2, 'Proyecto vacio']],
+    A.sembrar(s1.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad'], [P2, 'Proyecto vacio']],
       users: [{ u: 'adm', d: 'Lucia', role: 'admin' }, { u: 'ana', d: 'Ana', role: 'analyst' }, { u: 'aud', d: 'Marta', role: 'auditor' }],
       docs: [
         D('RA', 'RA-001', 'Análisis de riesgos del sistema', 2, T0 - 5000, 'pedro'),

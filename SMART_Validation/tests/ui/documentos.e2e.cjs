@@ -30,7 +30,7 @@ async function crearProyecto(base, nombre, sistema) {
     console.log('servidor 1 (desarrollo) puerto ' + s1.port + ' pid ' + s1.pid);
     ok(true, 'servidor aislado arriba en ' + s1.port);
     const { base } = s1;
-    const id1 = await crearProyecto(base, 'Control de calidad Emara', 'EMQC-001');
+    const id1 = await crearProyecto(base, 'Planilla de estabilidad', 'PLA-001');
     const id2 = await crearProyecto(base, 'Proyecto vacio', 'VACIO-001');
     // Insertados a proposito en desorden: la tabla debe mostrarlos en el orden oficial.
     const D = (t, code, title, rev, at, by) => ({ p: id1, t, code, title, rev, at, by });
@@ -208,7 +208,7 @@ async function crearProyecto(base, nombre, sistema) {
     // ===== roles: analista y auditor no llegan =====
     s2 = await A.arrancar({ auth: true });
     console.log('servidor 2 (autenticacion real) puerto ' + s2.port + ' pid ' + s2.pid);
-    A.sembrar(s2.dbPath, { pass: A.PASS, projects: [[P1, 'Control de calidad Emara'], [P2, 'Otro']], docs: [{ p: P1, t: 'URS', code: 'URS-001', title: 'Requisitos', rev: 1, at: T0 }],
+    A.sembrar(s2.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad'], [P2, 'Otro']], docs: [{ p: P1, t: 'URS', code: 'URS-001', title: 'Requisitos', rev: 1, at: T0 }],
       users: [{ u: 'adm', d: 'Lucia', role: 'admin' }, { u: 'ana', d: 'Ana', role: 'analyst' }, { u: 'aud', d: 'Marta', role: 'auditor' }] });
     const entrar = async (u, hash, esperaHash) => {
       const cookie = await A.login(s2.base, u);
