@@ -445,14 +445,12 @@ function renderSignersTable(signers) {
 
 // ─── Formulario de creación de ronda (solo DRP) ────────────────────────────
 function sortedUsersForSelect() {
-    return [...usersList].sort((a, b) => {
-        if (!!a.is_superadmin === !!b.is_superadmin) return 0;
-        return a.is_superadmin ? 1 : -1;
-    });
+    // El superadministrador no firma documentos: no se ofrece como firmante.
+    return usersList.filter(u => !u.is_superadmin);
 }
 function userOptionLabel(u) {
     const base = `${u.display_name} (${u.email})`;
-    return u.is_superadmin ? `★ ${base} — DRP, debe firmar último` : base;
+    return u.role === 'drp' ? `★ ${base} — DRP` : base;
 }
 
 function renderCreateForm() {
@@ -479,8 +477,8 @@ function renderCreateForm() {
     <div class="rf-card">
         <div class="rf-label" style="color:var(--text); font-size:13px; margin-bottom:12px;">Abrir ronda de aprobación</div>
         <div class="ap-help">
-            El firmante con mayor orden (el último) debe ser un usuario DRP marcado con ★ — el backend lo exige para poder sellar el documento.
-            Cada firmante que no sea DRP debe tener acceso habilitado a este documento (si no, la creación de la ronda se rechaza).
+            El firmante con mayor orden (el último) debe ser una cuenta de trabajo DRP marcada con ★ — el backend lo exige para poder sellar el documento. El superadministrador no firma documentos.
+            Todos los firmantes deben tener acceso habilitado a este documento (si no, la creación de la ronda se rechaza).
         </div>
         ${matrixHtml}
         <div id="signer-rows">${rowsHtml}</div>

@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import VALID_PDF_B64, accept_signature_consent
+from tests.conftest import VALID_PDF_B64, accept_signature_consent, grant_self, make_work_drp
 
 KEY = {"X-Bridge-Key": "test-bridge-key"}
 URL = "/bridge/projects/proj-1/documents-status"
@@ -35,14 +35,12 @@ def cliente(drp_client):
 
 @pytest.fixture
 def drp(drp_client):
-    drp_client.post("/auth/set-pin", json={"pin": "9999"})
-    accept_signature_consent(drp_client)
-    return drp_client
+    """Cuenta de trabajo DRP (no superadmin): el superadministrador no firma documentos."""
+    return make_work_drp(drp_client)
 
 
-def _drp_id():
-    from app.db import get_db
-    return get_db().execute("SELECT id FROM rf_users WHERE is_superadmin=1").fetchone()["id"]
+def _drp_id(drp):
+    return drp.uid
 
 
 def _push(client, doc_type="HLRA", data=None):
@@ -67,12 +65,13 @@ def _docs(client):
 def _open_round(drp, cliente, doc_type="HLRA"):
     cli, uid = cliente
     drp.post(f"/users/{uid}/grants", json={"project_id": "proj-1", "doc_type": doc_type})
+    grant_self(drp, "proj-1", doc_type)
     assert drp.post(f"/projects/proj-1/documents/{doc_type}/close-review", json={"pin": "9999"}).status_code == 200
     r = drp.post(
         f"/projects/proj-1/documents/{doc_type}/approval-round",
         json={"signers": [
             {"user_id": uid, "role_label": "Revisor", "sign_order": 1},
-            {"user_id": _drp_id(), "role_label": "Aprobador", "sign_order": 2},
+            {"user_id": _drp_id(drp), "role_label": "Aprobador", "sign_order": 2},
         ]},
     )
     assert r.status_code == 200, r.text

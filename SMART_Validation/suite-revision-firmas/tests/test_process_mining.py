@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.db import get_db
 from app.main import app
 from app.process_mining import STAGE_KEYS
-from tests.conftest import VALID_PDF_B64, accept_signature_consent
+from tests.conftest import VALID_PDF_B64, accept_signature_consent, work_drp_for
 
 SAMPLE_JSON = {"type": "HLRA", "metadata": {"title": "Demo"}, "secciones": []}
 
@@ -54,17 +54,18 @@ def _seal_document(drp_with_pin, cliente_tuple, project_id="proj-1", doc_type="H
     cli, user_id = cliente_tuple
     drp_with_pin.put(f"/projects/{project_id}/documents/{doc_type}", json={"json_data": SAMPLE_JSON})
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": project_id, "doc_type": doc_type})
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, project_id, doc_type)
+    drp_id = work.uid
     fp = drp_with_pin.get(f"/projects/{project_id}/documents/{doc_type}").json()["content_fingerprint"]
 
     assert cli.post(
         f"/projects/{project_id}/documents/{doc_type}/review-signatures",
         json={"pin": "1234", "content_fingerprint": fp},
     ).status_code == 200
-    assert drp_with_pin.post(
+    assert work.post(
         f"/projects/{project_id}/documents/{doc_type}/close-review", json={"pin": "9999"}
     ).status_code == 200
-    assert drp_with_pin.post(
+    assert work.post(
         f"/projects/{project_id}/documents/{doc_type}/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
@@ -75,7 +76,7 @@ def _seal_document(drp_with_pin, cliente_tuple, project_id="proj-1", doc_type="H
         f"/projects/{project_id}/documents/{doc_type}/approval-round/sign",
         json={"pin": "1234", "justification_text": "ok", "content_fingerprint": fp},
     ).status_code == 200
-    sealed = drp_with_pin.post(
+    sealed = work.post(
         f"/projects/{project_id}/documents/{doc_type}/approval-round/sign",
         json={"pin": "9999", "justification_text": "ok", "pdf_base64": VALID_PDF_B64, "content_fingerprint": fp},
     )

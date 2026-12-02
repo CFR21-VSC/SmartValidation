@@ -3,7 +3,8 @@ routers/signatures.py — Firma de Revisión y Firma de Aprobación (sección 5)
 
 5.1 Revisión: sin orden, solo PIN, bloqueada si hay correcciones sin resolver.
 5.2 Aprobación: orden configurado por DRP, PIN + texto justificativo obligatorio,
-    DRP (superadmin) firma último y esa firma sella e inmoviliza el documento
+    el último firmante es una cuenta de trabajo DRP (rol drp, nunca el superadministrador,
+    que no firma documentos) y esa firma sella e inmoviliza el documento
     (hash de JSON siempre; hash de PDF si se adjunta al firmar el sellado).
 """
 import base64
@@ -227,7 +228,7 @@ def close_review(project_id: str, doc_type: str, body: CloseReviewBody, user: di
     2026-09-23 (precaución del usuario, mismo día): ese primer fix usó check_document_access,
     que deja pasar a CUALQUIER DRP en un proyecto no privado sin asignación -- cerrar la
     revisión es una acción formal GxP, misma familia que firmar, así que ahora usa
-    check_can_sign (ver deps.py): hace falta asignación (o ser superadmin) para poder
+    check_can_sign (ver deps.py): hace falta asignación para poder
     cerrarla, no solo ser DRP."""
     check_can_sign(user, project_id, doc_type)
     db = get_db()
@@ -305,7 +306,7 @@ def create_approval_round(
     placeholders = ",".join("?" for _ in signer_ids)
     users_by_id = {
         r["id"]: r for r in db.execute(
-            f"SELECT id, username, is_superadmin FROM rf_users WHERE id IN ({placeholders})",
+            f"SELECT id, username, role, is_superadmin FROM rf_users WHERE id IN ({placeholders})",
             tuple(signer_ids),
         )
     }
@@ -318,23 +319,24 @@ def create_approval_round(
         ):
             grants_by_id[r["user_id"]] = True
 
-    is_superadmin_by_id: dict[str, bool] = {}
     for s in body.signers:
         urow = users_by_id.get(s["user_id"])
         if not urow:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Usuario {s['user_id']} no encontrado")
-        is_superadmin_by_id[s["user_id"]] = bool(urow["is_superadmin"])
-        if not urow["is_superadmin"] and not grants_by_id.get(s["user_id"]):
+        if urow["is_superadmin"]:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "El superadministrador no firma documentos. Designá una cuenta de trabajo.",
+            )
+        if not grants_by_id.get(s["user_id"]):
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
                 f"El firmante {s['user_id']} no tiene acceso habilitado a este documento",
             )
 
     last_signer = max(body.signers, key=lambda s: s["sign_order"])
-    if not is_superadmin_by_id[last_signer["user_id"]]:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "El último firmante (mayor sign_order) debe ser DRP (superadmin)"
-        )
+    if users_by_id[last_signer["user_id"]]["role"] != "drp":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El último firmante tiene que ser una cuenta DRP.")
 
     now = time.time()
     round_id = str(uuid.uuid4())
@@ -377,7 +379,7 @@ def sign_approval(
     project_id: str, doc_type: str, body: ApprovalSignBody, user: dict = Depends(get_current_user)
 ):
     # En la práctica esto ya estaba cubierto de forma transitiva -- create_approval_round exige
-    # grant (o superadmin) para designar a alguien firmante, así que nadie llega hasta acá sin
+    # grant para designar a alguien firmante, así que nadie llega hasta acá sin
     # eso. Se pone el mismo chequeo explícito igual, en vez de confiar en esa invariante
     # indirecta (defensa en profundidad -- ver check_can_sign en deps.py).
     check_can_sign(user, project_id, doc_type)
@@ -429,8 +431,8 @@ def sign_approval(
     display_name_at_signing = (urow["display_name"] if urow else None) or user["u"]
     # 2026-09-23: mismo criterio que sign_review -- ver esa nota.
     signature_name_at_signing = (urow["signature_display_name"] if urow else None) or display_name_at_signing
-    if is_last and not is_superadmin:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "El último firmante debe ser DRP (superadmin)")
+    if is_superadmin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "El superadministrador no firma documentos.")
     if is_last and not body.pdf_base64:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "La firma de sellado requiere adjuntar el PDF final (pdf_base64)"

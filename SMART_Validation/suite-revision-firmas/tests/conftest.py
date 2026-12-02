@@ -80,3 +80,41 @@ def accept_signature_consent(client) -> None:
     from app.signature_consent import CURRENT_CONSENT_VERSION
     r = client.post("/auth/signature-consent", json={"version": CURRENT_CONSENT_VERSION})
     assert r.status_code == 200, r.text
+
+
+def make_work_drp(admin_client, pin: str = "9999", username: str = "drp-trabajo", accept_consent: bool = True):
+    """Cuenta de trabajo DRP (rol 'drp', NO superadmin) con PIN y consentimiento de firma.
+    Desde la regla "el superadministrador no firma" es quien cierra revisiones, abre rondas
+    y firma la aprobación final en los tests. `admin_client` es el superadmin ya logueado.
+    Devuelve un TestClient logueado con el atributo `.uid`. Los grants se piden aparte
+    (grant_self) porque firmar exige asignación al documento puntual."""
+    created = admin_client.post(
+        "/users",
+        json={"username": username, "email": f"{username}@example.com", "display_name": username, "role": "drp"},
+    )
+    assert created.status_code == 200, created.text
+    token = created.json()["invite_link"].split("token=")[-1]
+    cli = TestClient(app)
+    acc = cli.post("/invite/accept", json={"token": token, "password": "password123", "pin": pin})
+    assert acc.status_code == 200, acc.text
+    if accept_consent:
+        accept_signature_consent(cli)
+    cli.uid = created.json()["user_id"]
+    return cli
+
+
+def grant_self(work_client, project_id: str, doc_type: str) -> None:
+    """Le da a la cuenta de trabajo la asignación (grant) al documento -- firmar la exige."""
+    r = work_client.post(f"/users/{work_client.uid}/grants", json={"project_id": project_id, "doc_type": doc_type})
+    assert r.status_code == 200, r.text
+
+
+def work_drp_for(admin_client, project_id: str, doc_type: str, pin: str = "9999"):
+    """Cuenta de trabajo DRP única por cliente admin (se crea la primera vez y se reutiliza)
+    ya asignada (grant) al documento pedido. Para helpers que sellan más de un documento."""
+    work = getattr(admin_client, "_work_drp", None)
+    if work is None:
+        work = make_work_drp(admin_client, pin=pin)
+        admin_client._work_drp = work
+    admin_client.post(f"/users/{work.uid}/grants", json={"project_id": project_id, "doc_type": doc_type})
+    return work

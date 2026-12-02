@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.db import get_db
 from app.main import app
 from app.signature_consent import CURRENT_CONSENT_VERSION, SIGNATURE_CONSENT_STATEMENT_V1
-from tests.conftest import VALID_PDF_B64, accept_signature_consent
+from tests.conftest import VALID_PDF_B64, accept_signature_consent, grant_self, make_work_drp, work_drp_for
 
 SAMPLE_JSON = {"type": "HLRA", "metadata": {"title": "Análisis"}, "secciones": []}
 
@@ -35,7 +35,9 @@ def _fp(client, project_id="proj-1", doc_type="HLRA"):
 
 def test_sign_review_blocked_without_consent(drp_with_pin):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    r = drp_with_pin.post(
+    work = make_work_drp(drp_with_pin, accept_consent=False)  # el superadmin no firma
+    grant_self(work, "proj-1", "HLRA")
+    r = work.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": _fp(drp_with_pin)},
     )
@@ -45,8 +47,10 @@ def test_sign_review_blocked_without_consent(drp_with_pin):
 
 def test_accept_consent_then_sign_review_succeeds(drp_with_pin):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    accept_signature_consent(drp_with_pin)
-    r = drp_with_pin.post(
+    work = make_work_drp(drp_with_pin, accept_consent=False)
+    grant_self(work, "proj-1", "HLRA")
+    accept_signature_consent(work)
+    r = work.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": _fp(drp_with_pin)},
     )
@@ -57,24 +61,25 @@ def test_full_review_and_approval_flow_with_consent(drp_with_pin):
     """Circuito completo (revisión + aprobación que sella) con consentimiento aceptado --
     equivalente al que Codex corrió por API con un usuario de prueba de PIN conocido."""
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    accept_signature_consent(drp_with_pin)
+    work = make_work_drp(drp_with_pin)
+    grant_self(work, "proj-1", "HLRA")
     fp = _fp(drp_with_pin)
 
-    r1 = drp_with_pin.post(
+    r1 = work.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp},
     )
     assert r1.status_code == 200, r1.text
 
-    drp_id = get_db().execute("SELECT id FROM rf_users WHERE is_superadmin=1").fetchone()["id"]
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    round_r = drp_with_pin.post(
+    drp_id = work.uid
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    round_r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
     assert round_r.status_code == 200, round_r.text
 
-    seal_r = drp_with_pin.post(
+    seal_r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "ok",
@@ -93,12 +98,12 @@ def test_signature_records_the_consent_id_that_enabled_it():
     habilitó su emisión" -- cada fila de firma tiene que guardar el id de la fila de
     consentimiento vigente al momento de firmar, no inferirlo después consultando el estado
     actual del usuario."""
-    client = TestClient(app)
-    client.post("/auth/login", json={"username": "fbongiovanni", "password": "test-superadmin-pw-123"})
-    client.post("/auth/set-pin", json={"pin": "9999"})
-    client.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    accept_signature_consent(client)
-    fp = _fp(client)
+    admin = TestClient(app)
+    admin.post("/auth/login", json={"username": "fbongiovanni", "password": "test-superadmin-pw-123"})
+    admin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    client = make_work_drp(admin)  # el superadmin no firma
+    grant_self(client, "proj-1", "HLRA")
+    fp = _fp(admin)
     r = client.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp},
@@ -125,12 +130,13 @@ def test_mixed_consent_does_not_attribute_one_document_signature_to_another(drp_
 
     drp_with_pin.put("/projects/proj-mixed/documents/HLRA", json={"json_data": SAMPLE_JSON})
     drp_with_pin.put("/projects/proj-mixed/documents/URS", json={"json_data": {"type": "URS", "secciones": []}})
-    accept_signature_consent(drp_with_pin)
-
-    uid = get_db().execute("SELECT id FROM rf_users WHERE is_superadmin=1").fetchone()["id"]
+    work = make_work_drp(drp_with_pin)
+    grant_self(work, "proj-mixed", "HLRA")
+    grant_self(work, "proj-mixed", "URS")
+    uid = work.uid
 
     fp_hlra = _fp(drp_with_pin, project_id="proj-mixed", doc_type="HLRA")
-    r1 = drp_with_pin.post(
+    r1 = work.post(
         "/projects/proj-mixed/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp_hlra},
     )
@@ -146,7 +152,7 @@ def test_mixed_consent_does_not_attribute_one_document_signature_to_another(drp_
     get_db().commit()
 
     fp_urs = _fp(drp_with_pin, project_id="proj-mixed", doc_type="URS")
-    r2 = drp_with_pin.post(
+    r2 = work.post(
         "/projects/proj-mixed/documents/URS/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp_urs},
     )
@@ -282,9 +288,10 @@ def test_book_package_signature_chapter_excludes_unsealed_documents(drp_with_pin
     del libro compilado, aunque sí puede aparecer en la previsualización suelta
     (/signature-book)."""
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    accept_signature_consent(drp_with_pin)
+    work = make_work_drp(drp_with_pin)
+    grant_self(work, "proj-1", "HLRA")
     fp = _fp(drp_with_pin)
-    r = drp_with_pin.post(
+    r = work.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp},
     )

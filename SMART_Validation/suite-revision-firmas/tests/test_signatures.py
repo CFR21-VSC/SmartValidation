@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import VALID_PDF_B64, accept_signature_consent
+from tests.conftest import VALID_PDF_B64, accept_signature_consent, grant_self, make_work_drp, work_drp_for
 
 SAMPLE_JSON = {"type": "HLRA", "metadata": {"title": "Análisis"}, "secciones": []}
 
@@ -197,8 +197,9 @@ def test_pin_lockout_is_scoped_per_user(drp_with_pin, cliente):
             json={"pin": "0000", "content_fingerprint": fp},
         )
 
-    # DRP (otro usuario, PIN propio) sigue pudiendo firmar sin problema.
-    r = drp_with_pin.post(
+    # DRP de trabajo (otro usuario, PIN propio) sigue pudiendo firmar sin problema.
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    r = work.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp},
     )
@@ -239,67 +240,60 @@ def test_review_sign_duplicate_rejected(drp_with_pin, cliente):
     assert r.status_code == 409
 
 
-def test_approval_round_requires_superadmin_last(drp_with_pin, cliente):
+def test_approval_round_requires_drp_last(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    r = drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": user_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
     assert r.status_code == 400
-    assert "DRP" in r.text
+    assert "El último firmante tiene que ser una cuenta DRP." in r.text
 
 
-def test_approval_sign_last_signer_superadmin_checked_live(drp_with_pin, cliente):
-    """El chequeo de "último firmante debe ser superadmin" tiene que releer la base en
-    el momento de firmar, no confiar en el atributo `sa` fijado en el token al loguearse
-    -- si alguien pierde is_superadmin después de loguearse, su sesión ya abierta no debe
+def test_approval_sign_superadmin_checked_live(drp_with_pin, cliente):
+    """El chequeo "el superadmin no firma" tiene que releer la base en el momento de firmar,
+    no confiar en el atributo `sa` fijado en el token al loguearse -- si alguien GANA
+    is_superadmin después de loguearse, su sesión ya abierta (token con sa=false) no debe
     poder sellar igual, tal como is_active ya se revalida en cada request (deps.py)."""
     from app.db import get_db
 
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    cli, user_id = cliente
-    drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-
-    db = get_db()
-    # Promoción temporal: necesaria para poder crear la ronda (el creador ya exige
-    # is_superadmin=1 en base para el último firmante) y para que el re-login emita
-    # un token con sa=true.
-    db.execute("UPDATE rf_users SET is_superadmin=1 WHERE id=?", (user_id,))
-    db.commit()
-    cli.post("/auth/login", json={"username": "firmante", "password": "password123"})
-
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    created = drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    created = work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
-        json={"signers": [{"user_id": user_id, "role_label": "Aprobador", "sign_order": 1}]},
+        json={"signers": [{"user_id": work.uid, "role_label": "Aprobador", "sign_order": 1}]},
     )
     assert created.status_code == 200, created.text
 
-    # Se revoca is_superadmin en la base sin que la sesión ya emitida de "firmante" se
-    # entere -- su token sigue firmado con sa=true.
-    db.execute("UPDATE rf_users SET is_superadmin=0 WHERE id=?", (user_id,))
+    # Se asigna is_superadmin en la base sin que la sesión ya emitida se entere -- su token
+    # sigue firmado con sa=false.
+    db = get_db()
+    db.execute("UPDATE rf_users SET is_superadmin=1 WHERE id=?", (work.uid,))
     db.commit()
 
-    r = cli.post(
+    r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
-            "pin": "1234", "justification_text": "Apruebo", "pdf_base64": VALID_PDF_B64,
+            "pin": "9999", "justification_text": "Apruebo", "pdf_base64": VALID_PDF_B64,
             "content_fingerprint": _fp(drp_with_pin),
         },
     )
     assert r.status_code == 403
-    assert "DRP" in r.text
+    assert "El superadministrador no firma documentos." in r.text
 
 
 def test_approval_round_rejects_signer_without_document_access(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
-    drp_id = _superadmin_id(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    r = drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
@@ -314,10 +308,11 @@ def test_full_approval_flow_seals_document(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = _superadmin_id(drp_with_pin)
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
 
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    created = drp_with_pin.post(
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    created = work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor (Key User)", "sign_order": 1},
@@ -328,7 +323,7 @@ def test_full_approval_flow_seals_document(drp_with_pin, cliente):
     fp = _fp(drp_with_pin)
 
     # El firmante 2 (DRP) no puede firmar todavía — falta el firmante 1.
-    early = drp_with_pin.post(
+    early = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "Conforme", "pdf_base64": VALID_PDF_B64,
@@ -346,14 +341,14 @@ def test_full_approval_flow_seals_document(drp_with_pin, cliente):
     assert r1.json()["sealed"] is False
 
     # DRP firma último sin adjuntar PDF -> rechazado.
-    missing_pdf = drp_with_pin.post(
+    missing_pdf = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={"pin": "9999", "justification_text": "Apruebo", "content_fingerprint": fp},
     )
     assert missing_pdf.status_code == 400
 
     # DRP firma último con PDF -> sella.
-    r2 = drp_with_pin.post(
+    r2 = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "Apruebo", "pdf_base64": VALID_PDF_B64,
@@ -379,16 +374,17 @@ def test_approval_sign_out_of_turn_rejected(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = _superadmin_id(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
             {"user_id": drp_id, "role_label": "Aprobador", "sign_order": 2},
         ]},
     )
-    r = drp_with_pin.post(
+    r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "x", "pdf_base64": "eA==",
@@ -403,9 +399,10 @@ def test_approval_sign_twice_rejected(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = _superadmin_id(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
@@ -455,14 +452,15 @@ def test_cannot_open_second_approval_round_while_one_is_open(drp_with_pin, clien
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = _superadmin_id(drp_with_pin)
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
     body = {"signers": [
         {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
         {"user_id": drp_id, "role_label": "Aprobador", "sign_order": 2},
     ]}
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/approval-round", json=body)
-    r = drp_with_pin.post("/projects/proj-1/documents/HLRA/approval-round", json=body)
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post("/projects/proj-1/documents/HLRA/approval-round", json=body)
+    r = work.post("/projects/proj-1/documents/HLRA/approval-round", json=body)
     assert r.status_code == 409
 
 
@@ -477,10 +475,12 @@ def test_review_sign_rejected_for_drp_without_grant(drp_with_pin, unassigned_drp
     # can_sign (2026-09-23): el frontend usa este campo para no mostrar el menú de firmas
     # habilitado a un DRP sin asignación (reportado por el usuario: "tenía disponible todo
     # el menú de firmas... como si nunca hubiera perdido la funcionalidad"). El superadmin
-    # (drp_with_pin) sí puede firmar -- confirma que el campo distingue por usuario, no por
-    # rol ni por documento.
+    # (drp_with_pin) ya no firma documentos (can_sign False) y una cuenta de trabajo con
+    # asignación sí (True) -- confirma que el campo distingue por usuario.
     assert seen.json()["can_sign"] is False
-    assert drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["can_sign"] is True
+    assert drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["can_sign"] is False
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    assert work.get("/projects/proj-1/documents/HLRA").json()["can_sign"] is True
     r = cli.post(
         "/projects/proj-1/documents/HLRA/review-signatures",
         json={"pin": "5678", "role_label": "Revisor", "content_fingerprint": seen.json()["content_fingerprint"]},
@@ -499,8 +499,9 @@ def test_close_review_rejected_for_drp_without_grant(drp_with_pin, unassigned_dr
 def test_approval_round_open_rejected_for_drp_without_grant(drp_with_pin, unassigned_drp):
     cli, _user_id = unassigned_drp
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    assert drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"}).status_code == 200
-    drp_id = _superadmin_id(drp_with_pin)
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    assert work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"}).status_code == 200
+    drp_id = work.uid
     r = cli.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
@@ -574,9 +575,10 @@ def test_signed_render_include_pending_adds_own_unsigned_signature(drp_with_pin,
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = _superadmin_id(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
@@ -588,12 +590,12 @@ def test_signed_render_include_pending_adds_own_unsigned_signature(drp_with_pin,
         json={"pin": "1234", "justification_text": "ok", "content_fingerprint": _fp(drp_with_pin)},
     )
 
-    without_pending = drp_with_pin.get("/projects/proj-1/documents/HLRA/signed-render")
+    without_pending = work.get("/projects/proj-1/documents/HLRA/signed-render")
     fh = next(s for s in without_pending.json()["data"]["secciones"] if s.get("tipo") == "firmas-horizontales")
     assert len(fh["firmasAprobacion"]) == 1  # solo la del cliente, DRP todavía no firmó
     assert fh["firmasRevision"] == []
 
-    with_pending = drp_with_pin.get("/projects/proj-1/documents/HLRA/signed-render?include_pending=true")
+    with_pending = work.get("/projects/proj-1/documents/HLRA/signed-render?include_pending=true")
     fh2 = next(s for s in with_pending.json()["data"]["secciones"] if s.get("tipo") == "firmas-horizontales")
     assert len(fh2["firmasAprobacion"]) == 2
     assert fh2["firmasAprobacion"][1]["rol"] == "Aprobador CEO"

@@ -103,10 +103,11 @@ def has_sign_access(user: dict, project_id: str, doc_type: str) -> bool:
     botón (reportado por el usuario 2026-09-23: "entré [sin asignación] y tenía disponible
     todo el menú de firmas... como si nunca hubiera perdido la funcionalidad"). Se asume que
     quien llama YA pasó check_document_access (puede ver el documento) -- acá solo falta el
-    criterio más estricto de firma: dueño, superadmin, o grant."""
+    criterio más estricto de firma: dueño o grant. El superadministrador no firma documentos
+    (separación de funciones): siempre False, releído fresco de la base."""
     db = get_db()
     if is_superadmin_fresh(db, user):
-        return True
+        return False
     proj = db.execute("SELECT owner_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
     if proj and proj["owner_user_id"] == user.get("uid"):
         return True
@@ -120,11 +121,9 @@ def check_can_sign(user: dict, project_id: str, doc_type: str) -> None:
     check_document_access, sin cambios), pero no para FIRMARLO -- necesita una asignación
     (grant) explícita a ese documento puntual, igual que un partner o un cliente. Un DRP puede
     autoasignarse ese grant (es admin, puede otorgárselo a sí mismo desde Usuarios) pero hasta
-    que lo haga, no puede firmar. Superadmin sigue firmando cualquier documento sin grant --
-    ya era así para designar firmantes de aprobación (`grants_by_id`, ver create_approval_round
-    en signatures.py); esto extiende el MISMO criterio a la firma de revisión y al cierre de
-    revisión, que hasta ahora pasaban por el chequeo laxo de check_document_access (cualquier
-    DRP, sin asignación). 404 (no 403) para proyecto privado ajeno -- mismo motivo de no
+    que lo haga, no puede firmar. El superadministrador NO firma documentos (separación de
+    funciones, roles y proyectos privados): 403 siempre, releído fresco de la base. El dueño de
+    un proyecto privado sí puede firmar sin grant. 404 (no 403) para proyecto privado ajeno -- mismo motivo de no
     confirmar existencia que check_document_access; 403 para "sos DRP pero no estás asignado a
     este documento", que no es información sensible (el proyecto ya es visible)."""
     db = get_db()
@@ -135,8 +134,11 @@ def check_can_sign(user: dict, project_id: str, doc_type: str) -> None:
     if proj and proj["is_private"] and not is_owner:
         if not _has_document_grant(db, user.get("uid"), project_id, doc_type):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+    if is_superadmin_fresh(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "El superadministrador no firma documentos.")
+    if proj and proj["is_private"] and not is_owner:
         return
-    if is_owner or is_superadmin_fresh(db, user):
+    if is_owner:
         return
     if not _has_document_grant(db, user.get("uid"), project_id, doc_type):
         raise HTTPException(

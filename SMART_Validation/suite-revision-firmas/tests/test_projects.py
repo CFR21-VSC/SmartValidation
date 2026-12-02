@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import VALID_PDF_B64, accept_signature_consent
+from tests.conftest import VALID_PDF_B64, accept_signature_consent, work_drp_for
 
 SAMPLE_JSON = {"type": "HLRA", "metadata": {"title": "Demo"}, "secciones": [
     {"titulo": "Propósito", "contenido": "texto original"}
@@ -33,21 +33,21 @@ def _seal_document(drp_with_pin, cliente_tuple, project_id="proj-1", doc_type="H
     cli, user_id = cliente_tuple
     drp_with_pin.put(f"/projects/{project_id}/documents/{doc_type}", json={"json_data": SAMPLE_JSON})
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": project_id, "doc_type": doc_type})
-    drp_id = drp_with_pin.get("/users").json()["users"]
-    drp_id = [u["id"] for u in drp_id if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, project_id, doc_type)
+    drp_id = work.uid
     fp = drp_with_pin.get(f"/projects/{project_id}/documents/{doc_type}").json()["content_fingerprint"]
 
     cli.post(
         f"/projects/{project_id}/documents/{doc_type}/review-signatures",
         json={"pin": "1234", "content_fingerprint": fp},
     )
-    drp_with_pin.post(
+    work.post(
         f"/projects/{project_id}/documents/{doc_type}/review-signatures",
         json={"pin": "9999", "content_fingerprint": fp},
     )
 
-    drp_with_pin.post(f"/projects/{project_id}/documents/{doc_type}/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work.post(f"/projects/{project_id}/documents/{doc_type}/close-review", json={"pin": "9999"})
+    work.post(
         f"/projects/{project_id}/documents/{doc_type}/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
@@ -58,7 +58,7 @@ def _seal_document(drp_with_pin, cliente_tuple, project_id="proj-1", doc_type="H
         f"/projects/{project_id}/documents/{doc_type}/approval-round/sign",
         json={"pin": "1234", "justification_text": "ok", "content_fingerprint": fp},
     )
-    drp_with_pin.post(
+    work.post(
         f"/projects/{project_id}/documents/{doc_type}/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "ok", "pdf_base64": VALID_PDF_B64,
@@ -553,13 +553,14 @@ def test_dossier_flags_open_approval_round_until_sealed(drp_with_pin, cliente):
     cli, user_id = cliente
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
 
     before = drp_with_pin.get("/projects/proj-1/dossier").json()["documents"][0]
     assert before["has_open_approval_round"] is False
 
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [
             {"user_id": user_id, "role_label": "Revisor", "sign_order": 1},
@@ -574,7 +575,7 @@ def test_dossier_flags_open_approval_round_until_sealed(drp_with_pin, cliente):
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={"pin": "1234", "justification_text": "ok", "content_fingerprint": fp},
     )
-    drp_with_pin.post(
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "ok", "pdf_base64": VALID_PDF_B64,

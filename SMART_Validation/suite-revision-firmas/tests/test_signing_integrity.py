@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import VALID_PDF_B64, accept_signature_consent
+from tests.conftest import VALID_PDF_B64, accept_signature_consent, work_drp_for
 
 SAMPLE_JSON = {"type": "HLRA", "metadata": {"title": "Análisis"}, "secciones": []}
 FAKE_PDF_B64 = VALID_PDF_B64  # sign_approval exige un PDF estructuralmente válido (F-02)
@@ -102,14 +102,15 @@ def test_reopen_rejected_if_already_sealed(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
     fp = _fp(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
-    sealed = drp_with_pin.post(
+    sealed = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={"pin": "9999", "justification_text": "ok", "pdf_base64": FAKE_PDF_B64, "content_fingerprint": fp},
     )
@@ -129,18 +130,19 @@ def test_sealing_flips_document_status_to_aprobado(drp_with_pin, cliente):
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
     cli, user_id = cliente
     drp_with_pin.post(f"/users/{user_id}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
 
     before = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()
     assert "document" not in before["document"]["json_data"]  # SAMPLE_JSON no trae ese campo
 
     fp = _fp(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
-    sealed = drp_with_pin.post(
+    sealed = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={"pin": "9999", "justification_text": "ok", "pdf_base64": FAKE_PDF_B64, "content_fingerprint": fp},
     )
@@ -205,9 +207,10 @@ def test_delete_not_blocked_by_merely_designated_unsigned_round(drp_with_pin):
     sola. Acá la ronda existe (DRP designado como único firmante, válido porque el último
     firmante tiene que ser superadmin) pero NADIE firmó todavía."""
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    r = drp_with_pin.post(
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
@@ -311,16 +314,17 @@ def test_reopen_rolls_back_completely_on_mid_write_failure(drp_with_pin, cliente
 # ─── ALTA #5: ausencia de branding fijada, en las dos direcciones ──────────────
 
 def _seal_solo(drp_with_pin, project_id="proj-1", doc_type="HLRA"):
-    """Sella con un único firmante DRP (ronda de un solo aprobador, DRP es superadmin) --
+    """Sella con un único firmante DRP (ronda de un solo aprobador, cuenta de trabajo DRP, el superadmin no firma) --
     suficiente para estos tests de branding, que no necesitan el circuito de dos firmantes."""
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, project_id, doc_type)
+    drp_id = work.uid
     fp = drp_with_pin.get(f"/projects/{project_id}/documents/{doc_type}").json()["content_fingerprint"]
-    drp_with_pin.post(f"/projects/{project_id}/documents/{doc_type}/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work.post(f"/projects/{project_id}/documents/{doc_type}/close-review", json={"pin": "9999"})
+    work.post(
         f"/projects/{project_id}/documents/{doc_type}/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
-    r = drp_with_pin.post(
+    r = work.post(
         f"/projects/{project_id}/documents/{doc_type}/approval-round/sign",
         json={"pin": "9999", "justification_text": "ok", "pdf_base64": FAKE_PDF_B64, "content_fingerprint": fp},
     )
@@ -441,14 +445,15 @@ def test_seal_rejects_non_pdf_attachment(drp_with_pin):
     """El adjunto tiene que empezar con la firma de archivo %PDF- -- antes se hasheaba y
     guardaba el texto base64 tal cual llegara, sin validar que fuera siquiera un PDF."""
     drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    drp_id = [u["id"] for u in drp_with_pin.get("/users").json()["users"] if u["is_superadmin"]][0]
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    drp_id = work.uid
     fp = _fp(drp_with_pin)
-    drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
-    drp_with_pin.post(
+    work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work.post(
         "/projects/proj-1/documents/HLRA/approval-round",
         json={"signers": [{"user_id": drp_id, "role_label": "Aprobador", "sign_order": 1}]},
     )
-    r = drp_with_pin.post(
+    r = work.post(
         "/projects/proj-1/documents/HLRA/approval-round/sign",
         json={
             "pin": "9999", "justification_text": "ok",
@@ -524,7 +529,8 @@ def test_reopen_also_clears_review_closed(drp_with_pin, cliente):
         json={"pin": "1234", "content_fingerprint": _fp(drp_with_pin)},
     )
     assert r1.status_code == 200, r1.text
-    closed = drp_with_pin.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
+    work = work_drp_for(drp_with_pin, "proj-1", "HLRA")
+    closed = work.post("/projects/proj-1/documents/HLRA/close-review", json={"pin": "9999"})
     assert closed.status_code == 200, closed.text
     assert drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["document"]["review_closed_at"]
 
