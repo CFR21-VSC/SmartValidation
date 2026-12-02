@@ -78,6 +78,12 @@ async function docServidor(base, id, tipo) {
 async function abrirMarco(ctx, base, id, seccion) {
   const p = await ctx.newPage();
   await p.goto(`${base}/#proyecto/${id}/${seccion || 'documentos'}`, { waitUntil: 'domcontentloaded' });
+  // Documentos abre en la lista nueva: el editor de siempre esta en la pestana "Editor clásico".
+  if ((seccion || 'documentos') === 'documentos') {
+    const pestana = p.getByText('Editor clásico', { exact: true }).first();
+    await pestana.waitFor({ state: 'visible', timeout: 30000 });
+    await pestana.click();
+  }
   await p.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 60000 });
   const marco = p.frames().find(f => f !== p.mainFrame());
   return { p, marco };

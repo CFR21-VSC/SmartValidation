@@ -237,7 +237,7 @@ async function enrutar() {
     ocultarClasica();
     document.title = TITULOS_PROYECTO[ruta.seccion] + ' · SMART Validation';
     const ctx = {
-      vista, clasica, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal,
+      vista, clasica, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null,
       modoClasica: (activo) => { if (vigente()) principal.classList.toggle('sv-contenido--clasica', activo); },
       alFallarProyecto: () => irAProyectos('No se pudo abrir el proyecto')
     };
