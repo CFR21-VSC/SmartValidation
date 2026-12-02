@@ -539,6 +539,11 @@
     }
 
     async function openEditProject() {
+        // El analista no edita datos del proyecto (el servidor lo rechaza igual).
+        if (document.body.dataset.rol === 'analyst') {
+            if (typeof global.showNotification === 'function') global.showNotification('Tu rol no permite editar los datos del proyecto.', 'warning');
+            return;
+        }
         const modal = document.getElementById('modalEditProject');
         if (!modal) return;
         const snap     = JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');

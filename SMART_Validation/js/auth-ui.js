@@ -17,23 +17,40 @@
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // Rol efectivo para mostrar: el superadministrador es role='admin' + isSuperadmin.
+    function effectiveRole(sess) {
+        if (!sess) return '';
+        return sess.isSuperadmin === true ? 'superadmin' : sess.role;
+    }
+
     function roleLabel(role) {
         return ({
-            admin:   'Administrador',
-            auditor: 'Auditor (read-only)',
-            client:  'Cliente',
-            user:    'Usuario'
+            superadmin: 'Superadministrador',
+            admin:      'Administrador',
+            analyst:    'Analista',
+            auditor:    'Auditor',
+            client:     'Cliente',
+            user:       'Usuario'
         })[role] || role;
     }
 
     function roleBadgeColor(role) {
         return ({
-            admin:   '#A52A2A',
-            auditor: '#586574',
-            client:  '#1A5276',
-            user:    '#1E7E34'
+            superadmin: '#6B1D1D',
+            admin:      '#A52A2A',
+            analyst:    '#2E6B4F',
+            auditor:    '#586574',
+            client:     '#1A5276',
+            user:       '#1E7E34'
         })[role] || '#586574';
     }
+
+    // Botones de la pagina clasica que el analista no usa (CSS body[data-rol="analyst"] en css/estilos.css).
+    // Espejo de OCULTAS_PARA_ANALISTA en ui/permisos.js: si cambia una lista, cambia la otra.
+    // Solo ordena la pantalla: el rechazo real lo decide el servidor.
+    const OCULTAS_PARA_ANALISTA = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion',
+        'btnActualizarInforme', 'btnExportarAex', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
+    global.OCULTAS_PARA_ANALISTA = OCULTAS_PARA_ANALISTA;
 
     // ====================================================================
     // LOGIN MODAL
@@ -267,28 +284,31 @@
         if (!sess) {
             chip.style.display = 'none';
             if (optBtn) optBtn.style.display = 'none';
+            delete document.body.dataset.rol;
             return;
         }
+        const rolEfectivo = effectiveRole(sess);
+        document.body.dataset.rol = rolEfectivo;
         chip.style.display = '';
         if (optBtn) optBtn.style.display = '';
         const nameEl = chip.querySelector('.user-chip-name');
         const roleEl = chip.querySelector('.user-chip-role');
         if (nameEl) nameEl.textContent = sess.displayName || sess.username;
         if (roleEl) {
-            roleEl.textContent = roleLabel(sess.role);
-            roleEl.style.background = roleBadgeColor(sess.role);
+            roleEl.textContent = roleLabel(rolEfectivo);
+            roleEl.style.background = roleBadgeColor(rolEfectivo);
         }
         chip.title = 'Usuario: ' + (sess.displayName || sess.username) +
-                     '\nRol: ' + roleLabel(sess.role) +
+                     '\nRol: ' + roleLabel(rolEfectivo) +
                      '\nSesion expira: ' + new Date(sess.expiresAt).toLocaleString('es-AR');
-        // Gestion de usuarios solo visible para admin
+        // Gestion de usuarios: solo el superadministrador
         if (menuUserMgmt) {
-            menuUserMgmt.style.display = (sess.role === 'admin') ? '' : 'none';
+            menuUserMgmt.style.display = (sess.isSuperadmin === true) ? '' : 'none';
         }
-        // Rondas de revisión: admin y auditor únicamente (endpoint requiere ambos roles)
+        // Rondas de revisión del sistema viejo: solo el administrador que no es superadministrador
         const menuReview = document.getElementById('menuReviewDashboard');
         if (menuReview) {
-            menuReview.style.display = (sess.role === 'admin' || sess.role === 'auditor') ? '' : 'none';
+            menuReview.style.display = (sess.role === 'admin' && sess.isSuperadmin !== true) ? '' : 'none';
         }
     }
 

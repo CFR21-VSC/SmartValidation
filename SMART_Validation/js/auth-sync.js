@@ -35,6 +35,7 @@
             displayName: serverUser.displayName || serverUser.username,
             email:       serverUser.email || '',
             role:        serverUser.role || 'admin',
+            isSuperadmin: serverUser.isSuperadmin === true,
             loggedInAt:  new Date().toISOString(),
             expiresAt:   expires,
             remember:    false,
@@ -66,8 +67,12 @@
             // Si ya hay sesión local con el mismo usuario, solo actualizar role si cambió
             const local = _readLocalSession();
             if (local && local.username === serverUser.username) {
-                if (local.role !== serverUser.role) {
+                const esSuper = serverUser.isSuperadmin === true;
+                if (local.role !== serverUser.role || local.isSuperadmin !== esSuper
+                    || (serverUser.displayName && local.displayName !== serverUser.displayName)) {
                     local.role = serverUser.role;
+                    local.isSuperadmin = esSuper;
+                    if (serverUser.displayName) local.displayName = serverUser.displayName;
                     localStorage.setItem(SESSION_KEY, JSON.stringify(local));
                     if (typeof global.refreshUserChip === 'function') global.refreshUserChip();
                 }

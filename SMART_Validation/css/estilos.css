@@ -4013,3 +4013,23 @@ body.body-theme-validation #workArea { background-color: #EFF3F8; }
 body.body-theme-evidence   #workArea { background-color: #EFF6F8; }
 body.body-theme-compare    #workArea { background-color: #F2F5F9; }
 body.body-theme-book       #workArea { background-color: #EFF3F7; }
+
+/* ── Minimo por rol en la pagina clasica ─────────────────────────────
+   El analista no crea estructura ni escribe documentos: se ocultan esos
+   botones (lista espejo de OCULTAS_PARA_ANALISTA en js/auth-ui.js y en
+   ui/permisos.js). Es solo orden visual: el rechazo real lo decide el servidor. */
+body[data-rol="analyst"] #btnNuevoProtocolo,
+body[data-rol="analyst"] #btnNuevaCarpeta,
+body[data-rol="analyst"] #btnNuevaPrueba,
+body[data-rol="analyst"] #btnCargarSesion,
+body[data-rol="analyst"] #btnActualizarInforme,
+body[data-rol="analyst"] #btnExportarAex,
+body[data-rol="analyst"] #btnFinalizarProyecto,
+body[data-rol="analyst"] #btnReabrirProyecto,
+body[data-rol="analyst"] #btnCargarPaquete,
+body[data-rol="analyst"] #btnImportarJSON,
+body[data-rol="analyst"] #btnRestaurarBackup,
+body[data-rol="analyst"] #dropSuiteDoc,
+body[data-rol="analyst"] .suite-tab-btn[data-dropdown="dropSuiteDoc"] {
+    display: none !important;
+}
