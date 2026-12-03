@@ -206,7 +206,8 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Proyectos · SMART Validation';
     titulo = await renderProyectos({
-      vista, aviso,
+      vista, aviso, usuario,
+      alCrearProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: 'accesos' }); },
       irAProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: seccionInicial() }); },
       nuevoProyecto: () => { location.hash = buildHash({ vista: 'gestionar' }); },
       gestionarProyectos: () => { location.hash = buildHash({ vista: 'gestionar' }); },
