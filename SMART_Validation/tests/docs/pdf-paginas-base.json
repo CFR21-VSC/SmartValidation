@@ -1,0 +1,5 @@
+{
+  "nota": "antes = paginas medidas el 2026-12-03 sobre f6c589a, antes de arreglar el clon del layout (solo informativo). base = referencia vigente de la prueba pdf-linea-base.test.cjs.",
+  "antes": {"aex-drp-sis-001":15,"ds-lims-medicorp":10,"evra-planilla-estabilidad":5,"frs-lims-medicorp":15,"hlra-drp-sis-001":12,"iiq-drp-sis-001":17,"ioq-drp-sis-001":19,"ipq-drp-sis-001":13,"ira-drp-sis-001":8,"mtr-drp-sis-001":13,"ncr-drp-sis-001":9,"piq-drp-sis-001":18,"poq-drp-sis-001":68,"ppq-drp-sis-001":18,"ra-drp-sis-001":12,"riq-drp-sis-001":5,"roq-drp-sis-001":5,"rpq-drp-sis-001":5,"rrm-drp-sis-001":22,"urs-drp-sis-001":16,"vp-drp-sis-001":13,"vsr-drp-sis-001":9},
+  "base": {"aex-drp-sis-001":15,"ds-lims-medicorp":10,"evra-planilla-estabilidad":5,"frs-lims-medicorp":15,"hlra-drp-sis-001":12,"iiq-drp-sis-001":17,"ioq-drp-sis-001":19,"ipq-drp-sis-001":13,"ira-drp-sis-001":8,"mtr-drp-sis-001":13,"ncr-drp-sis-001":9,"piq-drp-sis-001":18,"poq-drp-sis-001":68,"ppq-drp-sis-001":18,"ra-drp-sis-001":12,"riq-drp-sis-001":5,"roq-drp-sis-001":5,"rpq-drp-sis-001":5,"rrm-drp-sis-001":22,"urs-drp-sis-001":16,"vp-drp-sis-001":13,"vsr-drp-sis-001":9}
+}
