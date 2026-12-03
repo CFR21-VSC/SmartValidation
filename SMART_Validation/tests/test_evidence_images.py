@@ -129,16 +129,15 @@ def proyecto(live_server):
     return live_server
 
 
-def test_el_servidor_guarda_la_imagen_optimizada_y_pixel_identica(proyecto):
+def test_el_servidor_guarda_los_bytes_tal_como_llegan(proyecto):
+    """Paso 1.2: ya no se recodifica; la huella es la de lo recibido (antes el servidor lo pasaba a WebP)."""
     im, raw = _png_captura(nivel=1)
     assert _subir(proyecto, "t1_evidence_a", _uri(raw)).status_code == 200
     r = requests.get(f"{proyecto}/api/projects/{PID}/evidence/{PID}_t1_evidence_a", timeout=10)
     assert r.status_code == 200
-    data = r.json()["data"]
-    guardado = base64.b64decode(data.split(",", 1)[1])
-    assert len(guardado) < len(raw)
-    assert Image.open(io.BytesIO(guardado)).tobytes() == im.tobytes()
-    assert r.json()["sha256"] == hashlib.sha256(guardado).hexdigest()
+    guardado = base64.b64decode(r.json()["data"].split(",", 1)[1])
+    assert guardado == raw
+    assert r.json()["sha256"] == hashlib.sha256(raw).hexdigest()
 
 
 def test_indice_liviano_no_trae_datos(proyecto):
@@ -204,21 +203,7 @@ def test_lote_ignora_ids_con_caracteres_peligrosos(proyecto):
     assert requests.get(f"{proyecto}/api/projects/{PID}/evidence?index=1", timeout=10).json()["ok"]
 
 
-def test_migracion_convierte_png_guardados_a_webp_con_pixeles_identicos(proyecto):
-    import os, sqlite3
-    im, raw = _png_captura(nivel=9)
-    cid = f"{PID}_t_mig_evidence_a"
-    con = sqlite3.connect(os.environ["SV_TEST_DB_PATH"])
-    con.execute("INSERT OR REPLACE INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) "
-                "VALUES (?,?,?,?,?,?,?)", (cid, PID, _uri(raw), len(_uri(raw)), 1.0, hashlib.sha256(raw).hexdigest(), hashlib.sha256(raw).hexdigest()))
-    con.commit(); con.close()
+def test_la_migracion_a_webp_esta_retirada(proyecto):
+    """/admin/evidence/optimize ya no recodifica nada (410): cambiaria la huella de lo guardado."""
     r = requests.post(f"{proyecto}/admin/evidence/optimize", json={"projectId": PID, "limit": 40}, timeout=60)
-    assert r.status_code == 200 and r.json()["ok"] and r.json()["convertidas"] >= 1 and r.json()["done"]
-    data = requests.get(f"{proyecto}/api/projects/{PID}/evidence/{cid}", timeout=10).json()["data"]
-    assert data.startswith("data:image/webp;base64,")
-    assert Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1]))).convert("RGBA").tobytes() == im.convert("RGBA").tobytes()
-    idx = requests.get(f"{proyecto}/api/projects/{PID}/evidence?index=1", timeout=10).json()["index"][cid]
-    assert idx["orig_sha256"] == hashlib.sha256(raw).hexdigest()    # el navegador que subió el PNG lo reconoce como al día
-    # idempotente: una segunda pasada no vuelve a tocar nada
-    r2 = requests.post(f"{proyecto}/admin/evidence/optimize", json={"projectId": PID, "limit": 40}, timeout=60).json()
-    assert r2["convertidas"] == 0
+    assert r.status_code == 410 and r.json()["reason"] == "retirado"
