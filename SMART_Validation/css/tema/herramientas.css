@@ -1,1 +1,175 @@
 /* Tema nuevo sobre la pagina clasica: herramientas. Colores solo desde ui/tokens.css. */
+
+/* ===== Acceso: modal de ingreso y recuperacion de la clasica (modalLogin / modalRecovery) ===== */
+.auth-modal {
+    background: var(--sv-marino);
+    font-family: var(--sv-fuente);
+}
+.auth-card {
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-top: 3px solid var(--sv-dorado);
+    border-radius: 8px;
+    box-shadow: 0 16px 48px color-mix(in srgb, var(--sv-marino) 55%, transparent);
+    backdrop-filter: none;
+    color: var(--sv-texto);
+}
+.auth-header { border-bottom: 1px solid var(--sv-linea); }
+.auth-header svg path { fill: var(--sv-marino); }
+.auth-header svg text { font-family: var(--sv-fuente); }
+.auth-title {
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-6);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--sv-marino);
+}
+.auth-subtitle {
+    font-size: var(--sv-t-2);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--sv-texto-suave);
+}
+.auth-form label {
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--sv-texto);
+}
+.auth-form input[type="text"],
+.auth-form input[type="password"] {
+    min-height: var(--sv-alto-control);
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    font-family: var(--sv-fuente);
+}
+.auth-form input::placeholder { color: var(--sv-texto-suave); }
+.auth-form input[type="text"]:focus,
+.auth-form input[type="password"]:focus {
+    outline: none;
+    border-color: var(--sv-marino);
+    box-shadow: 0 0 0 2px var(--sv-superficie), 0 0 0 4px var(--sv-marino);
+}
+.auth-checkbox {
+    font-size: var(--sv-t-2);
+    color: var(--sv-texto-suave);
+    text-transform: none;
+    letter-spacing: 0;
+}
+.auth-form label.auth-checkbox { font-weight: 400; color: var(--sv-texto-suave); }
+.auth-checkbox input[type="checkbox"] { accent-color: var(--sv-marino); }
+.auth-btn {
+    min-height: 42px;
+    border-radius: var(--sv-radio);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+}
+.auth-btn-primary {
+    background: var(--sv-marino);
+    border: 1px solid var(--sv-marino);
+    color: var(--sv-superficie);
+}
+.auth-btn-primary:hover:not(:disabled) { background: var(--sv-marino-2); }
+.auth-btn-primary:disabled { background: var(--sv-texto-suave); border-color: var(--sv-texto-suave); opacity: .85; }
+.auth-btn:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+.auth-link {
+    font-size: var(--sv-t-2);
+    color: var(--sv-marino-2);
+    text-decoration: underline;
+}
+.auth-link:hover { color: var(--sv-marino); }
+.auth-link:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; border-radius: 2px; }
+.auth-error {
+    background: var(--sv-error-fondo);
+    color: var(--sv-error);
+    border: 1px solid var(--sv-error);
+    border-left-width: 4px;
+    border-radius: var(--sv-radio);
+    padding: 10px 12px;
+    font-size: var(--sv-t-2);
+    font-weight: 500;
+}
+.auth-info-block {
+    background: var(--sv-fondo);
+    border-left: 3px solid var(--sv-dorado);
+    border-radius: var(--sv-radio);
+}
+.auth-info-label {
+    font-size: var(--sv-t-1);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--sv-texto-suave);
+}
+.auth-info-value { font-size: var(--sv-t-3); color: var(--sv-texto); }
+.auth-footer {
+    border-top: 1px solid var(--sv-linea);
+    font-size: var(--sv-t-1);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--sv-texto-suave);
+}
+/* Leyenda regulatoria: dorado oscuro (el dorado de marca no alcanza contraste sobre blanco). */
+.auth-footer-tag { color: var(--sv-atencion); font-weight: 600; }
+
+/* ===== Generar con IA (vsEVAIModal): reemplaza el panel oscuro por el marco claro ===== */
+#vsEVAIModal { background: color-mix(in srgb, var(--sv-marino) 55%, transparent) !important; font-family: var(--sv-fuente); }
+#vsEVAIModal > div {
+    background: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-linea) !important;
+    border-top: 3px solid var(--sv-dorado) !important;
+    border-radius: 8px !important;
+    box-shadow: 0 16px 48px color-mix(in srgb, var(--sv-marino) 40%, transparent) !important;
+    color: var(--sv-texto);
+}
+#vsEVAIModal h3 { color: var(--sv-marino) !important; font-size: var(--sv-t-5) !important; font-weight: 600; }
+#vsEVAIModal p { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; line-height: 1.5; }
+#vsEVAIModal label > span { color: var(--sv-texto) !important; font-size: var(--sv-t-2) !important; font-weight: 600; }
+#vsEVAIModal textarea,
+#vsEVAIModal input {
+    background: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-linea) !important;
+    border-radius: var(--sv-radio) !important;
+    color: var(--sv-texto) !important;
+    font-size: var(--sv-t-3) !important;
+    font-family: var(--sv-fuente);
+    min-height: 36px;
+}
+#vsEVAIModal textarea { min-height: 96px; }
+#vsEVAIModal textarea::placeholder,
+#vsEVAIModal input::placeholder { color: var(--sv-texto-suave); }
+#vsEVAIModal textarea:focus,
+#vsEVAIModal input:focus { outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino) !important; }
+#vsEVAIModal button { font-family: var(--sv-fuente); min-height: 36px; border-radius: var(--sv-radio) !important; font-size: var(--sv-t-3) !important; }
+#vsEVAIModal button[onclick="vsCloseEVAIModal()"] {
+    background: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-linea) !important;
+    color: var(--sv-texto) !important;
+}
+#vsEVAIModal button[onclick="vsCloseEVAIModal()"]:hover { background: var(--sv-fondo) !important; }
+#vsEVAIModal #vsEVAIRunBtn { background: var(--sv-marino) !important; border: 1px solid var(--sv-marino) !important; color: var(--sv-superficie) !important; font-weight: 600 !important; }
+#vsEVAIModal #vsEVAIRunBtn:hover:not(:disabled) { background: var(--sv-marino-2) !important; }
+#vsEVAIModal #vsEVAIRunBtn:disabled { opacity: .6; cursor: default; }
+#vsEVAIModal button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+
+/* ===== Aviso "Sesion reemplazada" (lo crea js/storage-server.js) ===== */
+#_smartSessionSuperseded { background: color-mix(in srgb, var(--sv-marino) 70%, transparent) !important; font-family: var(--sv-fuente) !important; }
+
+/* ===== Pantalla de bienvenida de la clasica suelta (#splashScreen): marino liso y tipografia del marco ===== */
+#splashScreen { background: var(--sv-marino); font-family: var(--sv-fuente); color: var(--sv-superficie); }
+#splashScreen .splash-vsc-text,
+#splashScreen .splash-brand-big,
+#splashScreen .splash-brand-small,
+#splashScreen .splash-tagline { font-family: var(--sv-fuente); }
+#splashScreen .splash-vsc-text { font-weight: 600; letter-spacing: 4px; }
+#splashScreen .splash-brand-small { color: var(--sv-dorado); font-weight: 600; letter-spacing: 6px; }
+#splashScreen .splash-brand-big { font-weight: 600; letter-spacing: 3px; text-shadow: none; }
+#splashScreen .splash-tagline { color: var(--sv-sobre-marino); font-size: var(--sv-t-2); font-weight: 400; letter-spacing: 2px; }
+#splashScreen .splash-tagline strong { color: var(--sv-dorado); font-weight: 600; }

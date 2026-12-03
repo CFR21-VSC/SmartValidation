@@ -36,13 +36,13 @@
 
     function roleBadgeColor(role) {
         return ({
-            superadmin: '#6B1D1D',
-            admin:      '#A52A2A',
-            analyst:    '#2E6B4F',
-            auditor:    '#586574',
-            client:     '#1A5276',
-            user:       '#1E7E34'
-        })[role] || '#586574';
+            superadmin: 'var(--sv-error)',
+            admin:      'var(--sv-marino-2)',
+            analyst:    'var(--sv-bien)',
+            auditor:    'var(--sv-texto-suave)',
+            client:     'var(--sv-neutro)',
+            user:       'var(--sv-bien)'
+        })[role] || 'var(--sv-neutro)';
     }
 
     // Botones de la pagina clasica que el analista no usa (CSS body[data-rol="analyst"] en css/estilos.css).

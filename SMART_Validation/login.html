@@ -4,166 +4,166 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SMART Validation — Acceso</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        /* Tema nuevo (marco SMART Validation). Esta pagina se sirve SIN sesion y el servidor no entrega /ui/ sin sesion,
+           asi que los valores de ui/tokens.css se repiten aqui, con los mismos nombres. Si cambia un token, cambiar aqui. */
+        @font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/IBMPlexSans-Regular.woff2") format("woff2"); }
+        @font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/IBMPlexSans-Medium.woff2") format("woff2"); }
+        @font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+        :root {
+            --sv-marino: #0b2341; --sv-marino-2: #17365e; --sv-dorado: #c8921a;
+            --sv-fondo: #f4f5f7; --sv-superficie: #ffffff; --sv-linea: #d9dee6;
+            --sv-texto: #0b2341; --sv-texto-suave: #54637a;
+            --sv-atencion: #7a4f00; --sv-atencion-fondo: #fbefd2;
+            --sv-error: #a3321f; --sv-error-fondo: #fbe6e1;
+            --sv-sobre-marino: #dbe4f0; --sv-sobre-marino-suave: #9db0c8;
+            --sv-fuente: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+        }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
-            font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-            background:
-                radial-gradient(ellipse at 50% 0%, rgba(200,146,26,0.08) 0%, transparent 60%),
-                linear-gradient(160deg, #06101E 0%, #0B2341 60%, #071528 100%);
+            font-family: var(--sv-fuente);
+            background: var(--sv-marino);
             display: flex;
             align-items: center;
             justify-content: center;
             min-height: 100vh;
-            color: #dde6f0;
+            padding: 24px;
+            color: var(--sv-texto);
         }
 
         .card {
-            background: rgba(11,35,65,0.7);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(200,146,26,0.25);
-            border-top: 2px solid rgba(200,146,26,0.6);
-            border-radius: 14px;
-            padding: 48px 44px 40px;
+            background: var(--sv-superficie);
+            border: 1px solid var(--sv-linea);
+            border-top: 3px solid var(--sv-dorado);
+            border-radius: 8px;
+            padding: 40px 40px 32px;
             width: 100%;
             max-width: 400px;
-            box-shadow:
-                0 24px 64px rgba(0,0,0,.5),
-                0 0 0 1px rgba(255,255,255,0.04) inset;
+            box-shadow: 0 16px 48px color-mix(in srgb, var(--sv-marino) 55%, transparent);
         }
 
-        /* Logo */
-        .logo { text-align: center; margin-bottom: 36px; }
+        .logo { text-align: center; margin-bottom: 28px; }
         .logo-icon {
-            width: 64px; height: 64px;
-            background: linear-gradient(135deg, #0B2341 0%, #1F3C56 100%);
-            border: 2px solid rgba(200,146,26,0.5);
-            border-radius: 16px;
+            width: 56px; height: 56px;
+            background: var(--sv-marino);
+            border-radius: 12px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 28px;
-            margin-bottom: 16px;
-            box-shadow: 0 4px 20px rgba(200,146,26,0.2), 0 0 0 4px rgba(200,146,26,0.06);
+            font-size: 26px;
+            margin-bottom: 14px;
         }
         .logo-wordmark {
-            font-size: 11px;
-            font-weight: 700;
-            color: #C8921A;
-            letter-spacing: 3.5px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--sv-atencion);
+            letter-spacing: 2px;
             text-transform: uppercase;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
         }
         .logo h1 {
-            font-size: 20px;
-            font-weight: 700;
-            color: #eef3f8;
-            letter-spacing: -.3px;
+            font-size: 24px;
+            font-weight: 600;
+            color: var(--sv-marino);
         }
         .logo p {
-            margin-top: 5px;
-            font-size: 11px;
-            color: rgba(200,146,26,0.6);
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
+            margin-top: 4px;
+            font-size: 13px;
+            color: var(--sv-texto-suave);
         }
-
-        /* Divider */
         .logo-divider {
             width: 40px;
             height: 2px;
-            background: linear-gradient(90deg, transparent, rgba(200,146,26,0.5), transparent);
-            margin: 14px auto 0;
+            background: var(--sv-dorado);
+            margin: 16px auto 0;
         }
 
-        /* Form */
-        .field { margin-bottom: 18px; }
+        .field { margin-bottom: 16px; }
         label {
             display: block;
-            font-size: 10px;
-            font-weight: 700;
-            color: rgba(200,146,26,0.75);
-            text-transform: uppercase;
-            letter-spacing: 1.2px;
-            margin-bottom: 7px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--sv-texto);
+            margin-bottom: 6px;
         }
         input[type="text"],
         input[type="password"] {
             width: 100%;
-            padding: 10px 13px;
-            background: rgba(6,16,30,0.6);
-            border: 1.5px solid rgba(255,255,255,0.1);
-            border-radius: 8px;
-            color: #dde6f0;
+            min-height: 40px;
+            padding: 9px 12px;
+            background: var(--sv-superficie);
+            border: 1px solid var(--sv-linea);
+            border-radius: 6px;
+            color: var(--sv-texto);
             font-size: 14px;
             font-family: inherit;
             outline: none;
             transition: border-color .15s, box-shadow .15s;
         }
+        input::placeholder { color: var(--sv-texto-suave); }
         input:focus {
-            border-color: rgba(200,146,26,0.7);
-            box-shadow: 0 0 0 3px rgba(200,146,26,0.1);
+            border-color: var(--sv-marino);
+            box-shadow: 0 0 0 2px var(--sv-superficie), 0 0 0 4px var(--sv-marino);
         }
 
         .error {
             display: none;
-            background: rgba(42,14,14,0.8);
-            border: 1px solid rgba(107,34,34,0.8);
-            border-radius: 7px;
-            padding: 10px 13px;
+            background: var(--sv-error-fondo);
+            border: 1px solid var(--sv-error);
+            border-radius: 6px;
+            padding: 10px 12px;
             font-size: 13px;
-            color: #f09090;
-            margin-bottom: 18px;
+            font-weight: 500;
+            color: var(--sv-error);
+            margin-bottom: 16px;
             line-height: 1.4;
         }
 
         .btn {
             width: 100%;
-            padding: 11px;
-            background: #C8921A;
-            border: none;
-            border-radius: 8px;
-            color: #0B2341;
+            min-height: 42px;
+            padding: 10px;
+            background: var(--sv-marino);
+            border: 1px solid var(--sv-marino);
+            border-radius: 6px;
+            color: var(--sv-superficie);
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 600;
             font-family: inherit;
             cursor: pointer;
-            transition: background .15s, transform .1s, box-shadow .15s;
+            transition: background .15s;
             margin-top: 6px;
-            letter-spacing: .3px;
-            box-shadow: 0 2px 12px rgba(200,146,26,0.3);
         }
-        .btn:hover:not(:disabled) {
-            background: #DBA020;
-            box-shadow: 0 4px 18px rgba(200,146,26,0.4);
-        }
-        .btn:active:not(:disabled) { transform: scale(.99); }
-        .btn:disabled { opacity: .45; cursor: default; }
+        .btn:hover:not(:disabled) { background: var(--sv-marino-2); }
+        .btn:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+        .btn:disabled { opacity: .6; cursor: default; }
 
         .footer {
             text-align: center;
-            margin-top: 28px;
-            font-size: 10.5px;
-            color: rgba(90,122,150,0.8);
+            margin-top: 24px;
+            padding-top: 16px;
+            border-top: 1px solid var(--sv-linea);
+            font-size: 13px;
+            color: var(--sv-texto-suave);
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 6px;
         }
-        .footer svg { opacity: .5; flex-shrink: 0; }
+        .footer svg { flex-shrink: 0; }
+        .footer svg rect { fill: var(--sv-texto-suave); }
+        .footer svg path { stroke: var(--sv-texto-suave); }
 
         /* Panel de cambio obligatorio de credenciales */
         #changePanel { display: none; }
         .change-banner {
-            background: rgba(11,35,65,0.5);
-            border: 1px solid rgba(200,146,26,0.35);
-            border-radius: 8px;
+            background: var(--sv-atencion-fondo);
+            border: 1px solid var(--sv-dorado);
+            border-radius: 6px;
             padding: 12px 14px;
             font-size: 13px;
-            color: rgba(200,146,26,0.9);
+            color: var(--sv-atencion);
             margin-bottom: 20px;
             line-height: 1.4;
         }
