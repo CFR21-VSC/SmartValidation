@@ -43,7 +43,7 @@ Generador del documento **IPQ (Performance Qualification Report / Informe de Cal
 ni `criterioAceptacion` del PPQ — ese detalle procedimental queda únicamente en el
 protocolo. El IPQ conserva identificación y trazabilidad (`tcId`, `titulo`,
 `objetivo`, `grupo`, `raScore`, `nivel`, `ursVinculados`, `raVinculado`) más los
-campos de ejecución y las métricas observadas.
+campos de ejecución y las métricas observadas. `raScore` y `nivel` se copian del protocolo sin recalcular; `document.escalaRiesgo` es la misma escala que declara el RA y el protocolo (`_escala-de-riesgo.md`).
 
 ## Schema del Test Case PQ con campos de ejecución
 
