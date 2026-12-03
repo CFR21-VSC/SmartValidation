@@ -503,3 +503,33 @@ html body .book-step.done { color: var(--sv-bien); }
 html body .book-step.done .bs-icon { background: var(--sv-bien); color: var(--sv-superficie); }
 html body .book-step.active { color: var(--sv-marino); background: var(--sv-neutro-fondo); }
 html body .book-step.active .bs-icon { background: var(--sv-marino); color: var(--sv-superficie); }
+
+/* ── 10. Barra de acciones de la suite: envuelve a dos filas, sin desplazamiento horizontal ──
+   Fila 1: marca, selector de documento, Guardar y cerrar (siempre visibles).
+   Fila 2: el resto (plantillas, archivo, limpiar/macro, Preview/PDF, firmas).
+   Solo CSS: no cambia el orden del DOM (se usa "order") ni ids ni textos. */
+html body .vs-header {
+  flex-wrap: wrap;
+  height: auto !important;
+  min-height: 52px;
+  overflow: visible !important;
+  row-gap: var(--sv-e-2);
+  column-gap: var(--sv-e-2);
+  padding: var(--sv-e-2) var(--sv-e-3) !important;
+  align-content: center;
+}
+html body .vs-header > .vs-hdr-sep { display: none; }
+html body .vs-header > .vs-hdr-brand { order: 0; }
+html body .vs-header > .vs-hdr-group:nth-of-type(1) { order: 1; }
+html body .vs-header > .vs-hdr-group { order: 10; flex-wrap: wrap; gap: var(--sv-e-2); }
+html body .vs-header > .vs-hdr-group:nth-child(3) { order: 1; flex-wrap: nowrap; }
+/* el grupo de Guardar se "disuelve" para ordenar sus botones por separado */
+html body .vs-header > .vs-hdr-group:nth-child(9) { display: contents; }
+html body .vs-header > .vs-hdr-group:nth-child(9) > .vs-hdr-btn { order: 10; }
+html body .vs-header > .vs-hdr-group:nth-child(9) > #vsBtnSaveToProject { order: 2; }
+/* el espaciador fuerza el salto de fila */
+html body .vs-header > .vs-hdr-spacer { order: 4; flex: 0 0 100%; min-width: 100%; height: 0; }
+html body .vs-header > .vs-close { order: 3; margin-left: auto; }
+html body .vs-header select.vs-hdr-select-project { max-width: 320px; }
+html body .vs-header select.vs-hdr-select { max-width: 200px; }
+html body .vs-header button.vs-hdr-btn { padding: 0 10px !important; }
