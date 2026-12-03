@@ -53,15 +53,16 @@ export async function renderDocumentos(ctx) {
   const filtros = el('div', { class: 'sv-filtros' },
     el('label', { class: 'sv-etiqueta', for: 'sv-doc-filtro' }, 'Buscar', campo),
     el('label', { class: 'sv-etiqueta', for: 'sv-doc-estado' }, 'Estado', estadoSel));
-  const acciones = el('div', { class: 'sv-barra-acciones', 'aria-label': 'Acciones de documentos' });
+  const acciones = el('div', { class: 'sv-barra-acciones', role: 'group', 'aria-label': 'Acciones de documentos' });
   const cuerpo = el('div', { class: 'sv-doc-cuerpo' });
   const sinCrear = el('section', { class: 'sv-sin-crear', 'aria-labelledby': 'sv-sin-crear-t' });
 
   vaciar(ctx.vista);
   ctx.vista.append(
-    el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo, contexto), alternar),
+    el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo, contexto), acciones),
+    alternar,
     avisos, zonaLista, notaAbrir, zonaClasica);
-  zonaLista.append(acciones, filtros, cuerpo, sinCrear);
+  zonaLista.append(filtros, cuerpo, sinCrear);
 
   let docs = [];
   let firmaDisponible = false;
@@ -106,8 +107,8 @@ export async function renderDocumentos(ctx) {
       notaAbrir.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Abriendo «' + codigo + '» en el editor…'));
     }
     await renderSeccionClasica({
-      vista: zonaClasica, clasica: ctx.clasica, titulo: 'Documentos', sinCabecera: true,
-      acciones: accionesClasicas('documentos', ctx.usuario, SECCIONES.documentos.acciones),
+      vista: zonaClasica, clasica: ctx.clasica, titulo: 'Documentos', sinCabecera: true, slotAcciones: acciones,
+      acciones: accionesClasicas('documentos', ctx.usuario, SECCIONES.documentos.acciones), principales: SECCIONES.documentos.principales,
       proyectoId: ctx.proyectoId, autoEjecutar: accion || null,
       vigente: ctx.vigente, alFallarProyecto: ctx.alFallarProyecto
     });
@@ -133,18 +134,25 @@ export async function renderDocumentos(ctx) {
     vaciar(notaAbrir);
     ocultarClasica();
     ctx.modoClasica(false);
+    pintarAccionesLista();
     if (hayDatos) cargar(true);
   }
 
-  if (puedeEscribir) {
-    ACCIONES_LISTA.forEach((a) => acciones.appendChild(el('button', {
-      type: 'button', class: 'sv-btn ' + (a.primaria ? 'sv-btn--primario' : 'sv-btn--secundario'),
-      on: { click: () => mostrarClasica(a.key) }
-    }, a.texto)));
+  // Acciones de la vista Lista (en el encabezado); en la vista Editor clasico las pone renderSeccionClasica en el mismo lugar.
+  function pintarAccionesLista() {
+    vaciar(acciones);
+    if (puedeEscribir) {
+      ACCIONES_LISTA.forEach((a) => acciones.appendChild(el('button', {
+        type: 'button', class: 'sv-btn ' + (a.primaria ? 'sv-btn--primario' : 'sv-btn--secundario'),
+        on: { click: () => mostrarClasica(a.key) }
+      }, a.texto)));
+    }
+    if (puedeClasica) {
+      acciones.appendChild(el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', on: { click: () => mostrarClasica() } }, 'Más en el editor clásico'));
+    }
+    acciones.hidden = !acciones.firstChild;
   }
-  if (puedeClasica) {
-    acciones.appendChild(el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', on: { click: () => mostrarClasica() } }, 'Más acciones en el editor clásico'));
-  } else acciones.hidden = true;
+  pintarAccionesLista();
 
   function resumen() {
     const aprobados = docs.filter((d) => estadoDocumento(d, firmaDisponible).clave === 'aprobado').length;

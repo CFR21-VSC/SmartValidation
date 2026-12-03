@@ -137,7 +137,7 @@ async function crearProyecto(base, datos) {
     ok(await marco.evaluate(() => window.SVLegacy.activeProjectId()) === idSeguro, '(c) activeProjectId() es el proyecto elegido');
     ok(await p.locator('iframe').isVisible(), '(c) el iframe esta visible cuando termina de abrir');
     await p.waitForSelector('.sv-barra-acciones button', { timeout: 5000 });
-    ok(await p.locator('.sv-barra-acciones > button').count() === 8, '(c) ejecucion muestra 8 acciones visibles');
+    ok(await p.locator('.sv-barra-acciones > button').count() === 4, '(c) ejecucion muestra 4 acciones a la vista (el resto en Mas acciones)');
     ok(await p.locator('details.sv-mas summary').isVisible(), '(c) hay "Mas acciones" para el resto');
     await p.locator('details.sv-mas summary').click();
     ok(await p.locator('details.sv-mas .sv-mas__panel button').first().isVisible(), '(c) el panel de mas acciones se despliega');
