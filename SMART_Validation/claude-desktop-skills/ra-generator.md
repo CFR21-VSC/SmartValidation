@@ -43,6 +43,50 @@ Este es el principio rector de FMEA conforme ICH Q9 R1 e ISO 31000:
 - Si `RR < S`, el cálculo está mal: revisar y volver a calcular sin tocar S.
 - En el JSON, el campo `RR` viene **ya calculado por el skill** respetando esta regla. El renderer solo lo pinta con su nivel coloreado.
 
+## Escala de riesgo única (criterio de todo el sistema)
+
+Este es el ÚNICO lugar donde se definen los números de la escala de riesgo S × P × D. Los demás skills, el motor de análisis
+y las plantillas remiten a esta sección y no repiten umbrales.
+
+**Escala v2 (la que usan los RA nuevos):**
+
+| Factor | Rango | Notas |
+|---|---|---|
+| S (Severidad) | 1 a 5 | Ver descriptores abajo |
+| P (Probabilidad) | 1 a 3 | 1 improbable, 3 probable |
+| D (Detectabilidad) | 1 a 3 | 3 = difícil de detectar |
+| Índice | S × P × D, de 1 a 45 | |
+
+| Nivel | Índice | Color | Acción | Profundidad de prueba |
+|---|---|---|---|---|
+| BAJO | 1 a 8 | verde `#27AE60` | Aceptable. Monitoreo estándar. | Cubierto por una prueba general |
+| MEDIO | 9 a 18 | naranja `#E67E22` | Mitigación obligatoria. TC dedicado en OQ. | Prueba dedicada con al menos un caso negativo |
+| ALTO | 20 a 45 | rojo `#C0392B` | Requiere control compensatorio documentado. | Caso positivo, casos negativos y casos límite |
+
+- Son tres niveles. No existe el nivel "CRÍTICO".
+- El 19 no se puede obtener con S 1-5, P 1-3 y D 1-3, por eso el ALTO empieza en 20.
+- **Regla adicional:** un riesgo con S = 5 nunca queda en BAJO. Si su índice da BAJO (por ejemplo S=5, P=1, D=1 → 5), se clasifica como MEDIO.
+- Los TC se dimensionan por **nivel** (columna "Profundidad de prueba"), no por número.
+
+**Descriptores de Severidad (1 a 5):**
+
+| S | Nivel | Descripción |
+|---|---|---|
+| 1 | Muy baja | Sin impacto en la calidad del producto, la seguridad del paciente ni la integridad de datos GxP. |
+| 2 | Baja | Impacto indirecto en el proceso GxP; el resultado auditable queda comprometido parcialmente. |
+| 3 | Media | Impacto directo en la validez del reporte, la integridad de datos o una categorización incorrecta, corregible antes de afectar al producto. |
+| 4 | Alta | Impacto directo en la calidad del producto o en registros GxP críticos: datos alterados o perdidos pero recuperables, o una decisión de calidad basada en un resultado incorrecto. |
+| 5 | Muy alta | Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos. |
+
+P y D conservan sus descriptores de siempre (ver `escalaP` y `escalaD` en la sección 3.2).
+
+**Campo de escala (obligatorio en RA nuevos):** `document.escalaRiesgo: "v2"`. Un RA sin ese campo se interpreta como **v1**
+(S, P, D de 1 a 3; BAJO 1-6, MEDIO 7-14, ALTO 15-27). Los RA ya emitidos quedan en v1: no se recalculan ni se migran.
+Con v1 los descriptores de S son los tres originales (1 Baja, 2 Media, 3 Alta).
+
+**Validación:** si S, P o D salen del rango de la escala declarada, el motor lo informa en `blockingIssues`
+(`riesgo_fuera_de_escala`) y no se genera el documento siguiente hasta corregirlo.
+
 ## Diferencia clave HLRA vs RA
 
 | | HLRA | RA |
@@ -73,6 +117,7 @@ Este es el principio rector de FMEA conforme ICH Q9 R1 e ISO 31000:
     "processOwner": "<NOMBRE>",
     "gampCategory": "<de HLRA, ej: GAMP 3 — COTS no configurado>",
     "normativeFramework": "<de HLRA>",
+    "escalaRiesgo": "v2",
     "extras": {
       "Documento base (URS)": "URS-<CODE> v<X.Y> — <N> requerimientos",
       "Metodología": "FMEA — ICH Q9 R1 — GAMP 5 2da Ed.",
@@ -126,9 +171,11 @@ Texto explicando: para cada función → identificar modos de fallo → evaluar 
   "tipo": "escalas-fmea",
   "titulo": "3.2 Escalas de Puntuación",
   "escalaS": [
-    { "valor": 1, "nivel": "Baja", "descripcion": "Sin impacto en datos GxP ni en validez del reporte." },
-    { "valor": 2, "nivel": "Media", "descripcion": "Impacto indirecto en proceso GxP; resultado auditable comprometido parcialmente." },
-    { "valor": 3, "nivel": "Alta", "descripcion": "Impacto directo en validez del reporte, integridad de datos o categorización incorrecta." }
+    { "valor": 1, "nivel": "Muy baja", "descripcion": "Sin impacto en la calidad del producto, la seguridad del paciente ni la integridad de datos GxP." },
+    { "valor": 2, "nivel": "Baja", "descripcion": "Impacto indirecto en el proceso GxP; el resultado auditable queda comprometido parcialmente." },
+    { "valor": 3, "nivel": "Media", "descripcion": "Impacto directo en la validez del reporte, la integridad de datos o una categorización incorrecta, corregible antes de afectar al producto." },
+    { "valor": 4, "nivel": "Alta", "descripcion": "Impacto directo en la calidad del producto o en registros GxP críticos: datos alterados o perdidos pero recuperables, o una decisión de calidad basada en un resultado incorrecto." },
+    { "valor": 5, "nivel": "Muy alta", "descripcion": "Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos." }
   ],
   "escalaP": [
     { "valor": 1, "nivel": "Baja", "descripcion": "El fallo es improbable bajo uso normal." },
@@ -141,15 +188,15 @@ Texto explicando: para cada función → identificar modos de fallo → evaluar 
     { "valor": 3, "nivel": "Baja detección", "descripcion": "El fallo puede no detectarse hasta impactar un proceso GxP downstream." }
   ],
   "niveles": [
-    { "rango": "1-6", "nivel": "BAJO", "accion": "Aceptable. Monitoreo estándar." },
-    { "rango": "7-14", "nivel": "MEDIO", "accion": "Mitigación obligatoria. TC dedicado en OQ." },
-    { "rango": "15-27", "nivel": "ALTO", "accion": "Requiere control compensatorio documentado." }
+    { "rango": "1-8", "nivel": "BAJO", "accion": "Aceptable. Monitoreo estándar." },
+    { "rango": "9-18", "nivel": "MEDIO", "accion": "Mitigación obligatoria. TC dedicado en OQ." },
+    { "rango": "20-45", "nivel": "ALTO", "accion": "Requiere control compensatorio documentado." }
   ],
-  "nota": "Objetivo de mitigación: todos los riesgos con RI ALTO (≥15) deberán reducirse a RR MEDIO o BAJO. La SEVERIDAD nunca se reduce con mitigación: es propiedad inherente del peligro."
+  "nota": "Un riesgo con S = 5 nunca queda en BAJO (como mínimo MEDIO). Objetivo de mitigación: todos los riesgos con RI ALTO (≥20) deberán reducirse a RR MEDIO o BAJO. La SEVERIDAD nunca se reduce con mitigación: es propiedad inherente del peligro."
 }
 ```
 
-Las escalas estándar son S/P/D de 1-3 (escala simple). El renderer las muestra en grid 2×2 (S+P arriba, D+Niveles abajo) y la `nota` queda destacada con borde azul.
+Las escalas estándar son las de la sección "Escala de riesgo única" (S 1-5, P y D 1-3, escala v2). Para un RA v1 (sin `escalaRiesgo`) las tres escalas son de 1-3 con niveles 1-6 / 7-14 / 15-27. El renderer las muestra en grid 2×2 (S+P arriba, D+Niveles abajo) y la `nota` queda destacada con borde azul.
 
 ### 4. MATRIZ DE RIESGOS FMEA (LA TABLA PRINCIPAL — `tipo: "tabla-fmea"`)
 
@@ -183,9 +230,7 @@ Las escalas estándar son S/P/D de 1-3 (escala simple). El renderer las muestra 
 - El renderer **NO recalcula** `RR` — toma el valor que vino. El skill garantiza que `RR = S × P_post × D_post` con S inmutable.
 
 **Colores de niveles:**
-- BAJO (1-6) → verde `#27AE60`
-- MEDIO (7-14) → naranja `#E67E22`
-- ALTO (15-27) → rojo `#C0392B`
+- BAJO → verde `#27AE60`, MEDIO → naranja `#E67E22`, ALTO → rojo `#C0392B` (rangos en "Escala de riesgo única").
 
 #### Cómo escribir un buen riesgo en RA
 
@@ -234,7 +279,7 @@ Tabla con totales por módulo:
   "tipo": "tabla",
   "titulo": "RESUMEN DE RESULTADOS",
   "intro": "La siguiente tabla muestra los riesgos medios o superiores y su análisis de riesgo residual. Los riesgos bajos no se incluyen en la tabla, ya que si bien son desafiados, funcionalmente están mitigados por diseño.",
-  "columnas": ["Módulo", "Riesgos evaluados", "RI ALTO (≥15)", "RI MEDIO (7-14)", "RR ALTO"],
+  "columnas": ["Módulo", "Riesgos evaluados", "RI ALTO (≥20)", "RI MEDIO (9-18)", "RR ALTO"],
   "widths": [165, 80, 70, 80, 60],
   "filas": [
     ["A — <Nombre>", { "text": "<N>", "alignment": "center" }, { "text": "<N>", "alignment": "center" }, { "text": "<N>", "alignment": "center" }, { "text": "<N>", "alignment": "center" }],
@@ -306,11 +351,11 @@ Tabla 2 columnas (`Código / Referencia | Título`). Incluir SIEMPRE:
 ### Distribución típica por nivel
 
 En sistemas bien diseñados (la mayoría de casos):
-- **RI ALTO (≥15)**: 0-2 riesgos (excepcional)
-- **RI MEDIO (7-14)**: 50-70% de los riesgos
-- **RI BAJO (≤6)**: 30-50% de los riesgos
+- **RI ALTO (≥20)**: 0-2 riesgos (excepcional)
+- **RI MEDIO (9-18)**: 50-70% de los riesgos
+- **RI BAJO (≤8)**: 30-50% de los riesgos
 - **RR ALTO**: idealmente 0 (si queda algún ALTO al final → es un GAP nuevo)
-- **RR BAJO (≤6)**: idealmente 100%
+- **RR BAJO (≤8)**: idealmente 100% (salvo riesgos con S = 5, que no bajan de MEDIO)
 
 ---
 

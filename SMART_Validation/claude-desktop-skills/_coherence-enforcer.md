@@ -168,8 +168,11 @@ Antes de entregar el JSON generado al usuario, realizar esta checklist:
 □ 6. CONSISTENCIA DE TEXTO: El objetivo/descripción de cada TC coincide con
       lo que describe el URS o RA vinculado (leer ambos y verificar).
 
-□ 7. PROFUNDIDAD VS RIESGO: Si RA vinculado es CRÍTICO → nivel "Exhaustivo" (≥ 3 pasos).
-      ALTO → "Estándar" (≥ 2 pasos). MEDIO/BAJO → "Básico" (≥ 1 paso).
+□ 7. PROFUNDIDAD VS RIESGO (por NIVEL del RA vinculado, con la escala que declara el RA):
+      ALTO → "Exhaustiva" (caso positivo + casos negativos + casos límite).
+      MEDIO → "Estándar" (prueba dedicada con al menos un caso negativo).
+      BAJO → "Básica" (cubierto por una prueba general).
+      Los umbrales numéricos viven solo en `ra-generator.md` (sección "Escala de riesgo única").
 
 □ 8. SIN CAMPOS VACÍOS OBLIGATORIOS: tcId, ursVinculados, objetivo, pasosPrueba,
       criterioAceptacion, resultado (= "Pendiente") deben estar siempre presentes.
@@ -205,7 +208,8 @@ Content-Type: application/json
 El resultado incluye:
 - `cascadeIssues`: incoherencias entre documentos consecutivos
 - `gaps`: URS sin cobertura de TC
-- `coherenceIssues`: TCs con profundidad insuficiente para su score de riesgo
+- `coherenceIssues`: TCs con profundidad insuficiente para el nivel de su riesgo, y `raScore` de un TC que no coincide con el S×P×D del RA
+- `blockingIssues`: incluye `riesgo_fuera_de_escala` (S, P o D fuera del rango de la escala declarada)
 - `score`: 0-100 (70% cobertura URS + 30% mitigación riesgos)
 
 **Objetivo mínimo GxP**: `score ≥ 85` y `gaps` vacío antes de ejecutar protocolos.

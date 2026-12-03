@@ -464,9 +464,7 @@ table: {
 3. **`aceptacion-riesgo-residual`** — caja conclusion + items numerados + tabla mini de firmas (default 2: Process Owner + Gerente QA).
 
 ### Colores de niveles de riesgo (FMEA standard)
-- BAJO (1-6) → verde `#27AE60`
-- MEDIO (7-14) → naranja `#E67E22`
-- ALTO (15-27) → rojo `#C0392B`
+- BAJO → verde `#27AE60`, MEDIO → naranja `#E67E22`, ALTO → rojo `#C0392B` (tres niveles; los rangos numéricos de la escala v1 y v2 están solo en `ra-generator.md` (sección "Escala de riesgo única")).
 - Estos colores se aplican automáticamente por el renderer en RI y RR.
 
 ### Anchos verificados RA tabla-fmea (suman 401, FIJOS — usa layout denso)
@@ -497,7 +495,7 @@ table: {
 ## Lecciones específicas de IRA
 
 ### IRA NO es lo mismo que RA — distinta metodología
-- **RA** usa `S × P × D` (FMEA clásico) con niveles 1-6 BAJO / 7-14 MEDIO / 15-27 ALTO. Granularidad por modo de fallo. Tiene mitigación con RR.
+- **RA** usa `S × P × D` (FMEA clásico) con niveles BAJO / MEDIO / ALTO según la escala que declara (`document.escalaRiesgo`; rangos en `ra-generator.md` (sección "Escala de riesgo única")). Granularidad por modo de fallo. Tiene mitigación con RR.
 - **IRA** usa `P × G × I` (Proceso GxP × Gravedad × Integridad de Datos) con niveles **1-4 BAJO / 5-8 MEDIO / 9-27 ALTO** (rangos distintos). Granularidad por componente técnico. NO tiene mitigación: el IQ mismo es la "verificación" que justifica el componente.
 - Output operativo del RA = test cases del POQ. Output del IRA = alcance y profundidad del PIQ.
 
