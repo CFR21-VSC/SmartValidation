@@ -82,7 +82,7 @@ function cadenas(node, acc = []) {
         const pr = P.proyecto;
         c.ok(/ID: OQ-MUESTRA-001/.test(pr[0]), 'proyecto: la portada completa (hasta la linea ID) queda en la pagina 1');
         c.ok(!/RESUMEN EJECUTIVO/.test(pr[0]) && /RESUMEN EJECUTIVO/.test(pr[1].trim().slice(0, 300)), 'proyecto: el resumen empieza en la pagina 2 sin mezclarse con la portada');
-        c.ok(/COBERTURA POR SECCI/i.test(pr[1]) && /Registro de lotes/.test(pr[1]), 'proyecto: el resumen entero (hasta la ultima seccion) esta en la pagina 2');
+        c.ok(/CONFORMIDAD POR SECCI/i.test(pr[1]) && /Registro de lotes/.test(pr[1]), 'proyecto: el resumen entero (hasta la ultima seccion) esta en la pagina 2');
         c.ok(/DETALLEMETODOL/i.test(pr[2].replace(/\s/g, '')), 'proyecto: la pagina 3 es el detalle metodologico (el resumen no se derrama)');
         const pos0 = E.palabrasConPosicion(R.proyecto.file); const pos = pos0 && pos0.filter((w) => w.p === 1);
         if (pos) c.ok(pos.length > 0 && Math.max(...pos.map((w) => w.y1)) <= LIMITE_Y, 'proyecto: ningun texto de la portada pasa de la zona del pie'); else c.info('AVISO: pdftotext sin -bbox; se omite la medida por posicion');
