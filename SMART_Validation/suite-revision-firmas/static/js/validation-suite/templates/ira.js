@@ -6,10 +6,12 @@
    determinar el alcance y profundidad de verificacion en el PIQ
    (Installation Qualification Protocol).
 
+   Escala de riesgo: la MISMA que el RA y los demas documentos que evaluan riesgo
+   (claude-desktop-skills/_escala-de-riesgo.md; VS.riskScale en ra.js). Un IRA nuevo declara
+   document.escalaRiesgo = "v2" y se evalua con S x P x D (S 1-5, P y D 1-3). Un IRA sin el
+   campo es anterior: se lee con su escala anterior (P x G x I), que vive solo en VS.riskScale.
+
    Diferencias clave con RA:
-   - Metodologia P x G x I (Proceso GxP x Gravedad x Integridad de
-     Datos) en vez de S x P x D (FMEA clasico).
-   - Niveles: 1-4 BAJO, 5-8 MEDIO, 9-27 ALTO.
    - No hay analisis de mitigacion (no hay RR). Evalua el componente
      "as-is" para determinar la profundidad del IQ.
    - Granularidad por componente (servidor, BD, firewall, modulo),
@@ -29,10 +31,10 @@
    - Todos los compartidos (texto, tabla, tabla-info, subseccion,
      lista-incluido-excluido, caja-nota, caja-justificacion,
      caja-criterio, caja-conclusion)
-   - escalas-ira : 4 mini tablas en grid con escalas P, G, I y
-     niveles de profundidad de IQ (BAJO/MEDIO/ALTO).
-   - tabla-componentes-ira : matriz principal con columnas P/G/I/IRA
-     coloreadas por nivel + Verificacion IQ + TC-IQ.
+   - escalas-ira : 4 mini tablas en grid con las escalas del IRA (v2: S, P, D;
+     anterior: P, G, I) y niveles de profundidad de IQ (BAJO/MEDIO/ALTO).
+   - tabla-componentes-ira : matriz principal con columnas S/P/D/Riesgo (v2) o
+     P/G/I/IRA (anterior) coloreadas por nivel + Verificacion IQ + TC-IQ.
    - tabla-alcance-piq : tabla detallada de criterios de aceptacion
      por componente para el PIQ.
    ==================================================================== */
@@ -46,14 +48,23 @@
         return;
     }
 
-    // Niveles IRA y colores asociados
-    // BAJO 1-4 verde | MEDIO 5-8 naranja | ALTO 9-27 rojo
-    function nivelIRA(score) {
-        const n = parseInt(score, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A', verificacion: '—' };
-        if (n <= 4) return { nivel: 'BAJO', color: '#27AE60', verificacion: 'Básica' };
-        if (n <= 8) return { nivel: 'MEDIO', color: '#E67E22', verificacion: 'Estándar' };
-        return { nivel: 'ALTO', color: '#C0392B', verificacion: 'Exhaustiva' };
+    // Niveles y colores: los cortes NO estan aca; salen de VS.riskScale (templates/ra.js), segun la escala
+    // que declara el documento (document.escalaRiesgo; sin campo, la escala anterior del IRA).
+    const COLOR_NIVEL = { BAJO: '#27AE60', MEDIO: '#E67E22', ALTO: '#C0392B' };
+    const VERIFICACION = { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' };
+
+    function infoNivel(nivel) {
+        if (!nivel) return { nivel: '—', color: '#717D8A', verificacion: '—' };
+        return { nivel: nivel, color: COLOR_NIVEL[nivel], verificacion: VERIFICACION[nivel] };
+    }
+
+    function nivelIRA(score, escala, s) {
+        const rs = VS.riskScale;
+        return infoNivel(rs ? rs.nivelIra(score, escala, s) : null);
+    }
+
+    function escalaDe(data) {
+        return VS.riskScale ? VS.riskScale.escalaDeDocumento(data) : 'v1';
     }
 
     // ====================================================================
@@ -78,9 +89,11 @@
     //   "nota": "Texto opcional al final"
     // }
     // ====================================================================
-    function renderEscalasIra(sec, tb) {
+    function renderEscalasIra(sec, tb, escala) {
         const C = tb.VS_COLORS;
         const out = [];
+        // La escala v2 trae escalaS / escalaP / escalaD; la anterior, escalaP / escalaG / escalaI.
+        const esV2 = escala === 'v2' || Array.isArray(sec.escalaS);
 
         if (sec.intro) {
             out.push({
@@ -123,7 +136,7 @@
             ]];
             (items || []).forEach((it, i) => {
                 const bg = i % 2 === 1 ? C.bgSoft : null;
-                const niv = nivelIRA(it.nivel === 'ALTO' ? 9 : it.nivel === 'MEDIO' ? 5 : 1);
+                const niv = infoNivel(String(it.nivel || '').toUpperCase());
                 body.push([
                     tb.vsTd(it.rango || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
                     tb.vsTd(it.nivel || '', { alignment: 'center', bold: true, color: niv.color, fillColor: bg, fontSize: 8 }),
@@ -132,8 +145,8 @@
             });
             return {
                 stack: [
-                    { text: 'Niveles de Riesgo (IRA-Score)', fontSize: 10, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
-                    { text: 'IRA = P × G × I', fontSize: 8, italics: true, color: C.textSoft, margin: [0, 0, 0, 4] },
+                    { text: esV2 ? 'Niveles de Riesgo' : 'Niveles de Riesgo (IRA-Score)', fontSize: 10, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                    { text: esV2 ? 'Índice = S × P × D' : 'IRA = P × G × I', fontSize: 8, italics: true, color: C.textSoft, margin: [0, 0, 0, 4] },
                     {
                         table: { widths: [40, 40, '*'], body: body, headerRows: 1, dontBreakRows: true },
                         layout: tb.vsTableLayout()
@@ -147,7 +160,10 @@
             unbreakable: true,
             table: {
                 widths: ['*', '*'],
-                body: [
+                body: esV2 ? [
+                    [miniEscala('S — Severidad del fallo', sec.escalaS), miniEscala('P — Probabilidad de fallo', sec.escalaP)],
+                    [miniEscala('D — Detectabilidad', sec.escalaD), miniNiveles(sec.niveles)]
+                ] : [
                     [miniEscala('P — Proceso GxP', sec.escalaP), miniEscala('G — Gravedad de Fallo', sec.escalaG)],
                     [miniEscala('I — Integridad de Datos', sec.escalaI), miniNiveles(sec.niveles)]
                 ]
@@ -216,7 +232,7 @@
     //   IRA = P * G * I (mostrado con nivel coloreado y profundidad
     //   de verificacion deducida automaticamente).
     // ====================================================================
-    function renderTablaComponentesIra(sec, tb) {
+    function renderTablaComponentesIra(sec, tb, escala) {
         const C = tb.VS_COLORS;
         const out = [];
 
@@ -228,6 +244,8 @@
             });
         }
 
+        // v2: columnas S / P / D / Riesgo. Escala anterior: P / G / I / IRA.
+        const esV2 = escala === 'v2';
         // Header denso: fontSize 8, margin lateral chico para que entren los textos
         const thIra = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: 8, margin: [3, 6, 3, 6] }, extra || {}));
         const body = [[
@@ -235,10 +253,10 @@
             thIra('Tipo', { alignment: 'center' }),
             thIra('Componente'),
             thIra('Descripción'),
-            thIra('P', { alignment: 'center' }),
-            thIra('G', { alignment: 'center' }),
-            thIra('I', { alignment: 'center' }),
-            thIra('IRA', { alignment: 'center' }),
+            thIra(esV2 ? 'S' : 'P', { alignment: 'center' }),
+            thIra(esV2 ? 'P' : 'G', { alignment: 'center' }),
+            thIra(esV2 ? 'D' : 'I', { alignment: 'center' }),
+            thIra(esV2 ? 'Riesgo' : 'IRA', { alignment: 'center' }),
             thIra('Verif. IQ', { alignment: 'center' }),
             thIra('TC-IQ', { alignment: 'center' })
         ]];
@@ -262,11 +280,13 @@
             }
 
             const bg = (i % 2 === 1) ? C.bgSoft : null;
-            const P = parseInt(f.P, 10) || 0;
-            const G = parseInt(f.G, 10) || 0;
-            const I = parseInt(f.I, 10) || 0;
-            const ira = (P > 0 && G > 0 && I > 0) ? (P * G * I) : null;
-            const nIra = ira != null ? nivelIRA(ira) : null;
+            // Tres factores en el orden de las columnas: v2 = S, P, D; anterior = P, G, I.
+            const P = parseInt(esV2 ? f.S : f.P, 10) || 0;
+            const G = parseInt(esV2 ? f.P : f.G, 10) || 0;
+            const I = parseInt(esV2 ? f.D : f.I, 10) || 0;
+            const cls = (P > 0 && G > 0 && I > 0 && VS.riskScale) ? VS.riskScale.clasificarComponenteIra(f, escala) : null;
+            const ira = cls && cls.indice != null ? cls.indice : null;
+            const nIra = ira != null ? infoNivel(cls.nivel) : null;
 
             body.push([
                 tb.vsTd(f.id || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 7 }),
@@ -335,7 +355,7 @@
     //   ]
     // }
     // ====================================================================
-    function renderTablaAlcancePiq(sec, tb) {
+    function renderTablaAlcancePiq(sec, tb, escala, nivelesPorComp) {
         const C = tb.VS_COLORS;
         const out = [];
 
@@ -351,7 +371,7 @@
         const body = [[
             thAlc('COMP-ID', { alignment: 'center' }),
             thAlc('Componente'),
-            thAlc('IRA', { alignment: 'center' }),
+            thAlc(escala === 'v2' ? 'Riesgo' : 'IRA', { alignment: 'center' }),
             thAlc('Verificación requerida IQ'),
             thAlc('Criterio de aceptación'),
             thAlc('TC-IQ', { alignment: 'center' })
@@ -361,7 +381,8 @@
         filas.forEach((f, i) => {
             const bg = (i % 2 === 1) ? C.bgSoft : null;
             const ira = parseInt(f.ira, 10) || 0;
-            const nIra = ira > 0 ? nivelIRA(ira) : null;
+            // El nivel sale del componente de la matriz (aplica la regla de S = 5); si no esta, del indice.
+            const nIra = ira > 0 ? (nivelesPorComp[f.compId] ? infoNivel(nivelesPorComp[f.compId]) : nivelIRA(ira, escala)) : null;
 
             body.push([
                 tb.vsTd(f.compId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 7 }),
@@ -421,6 +442,15 @@
         const shared = VS.shared;
         const out = [];
         const secciones = data.secciones || [];
+        const escala = escalaDe(data);
+        // Nivel de cada componente segun la matriz (para la tabla de alcance).
+        const nivelesPorComp = {};
+        secciones.forEach((sec) => {
+            if (sec.tipo !== 'tabla-componentes-ira' || !VS.riskScale) return;
+            (sec.filas || []).forEach((f) => {
+                if (f && f.id && f.subheader == null) nivelesPorComp[f.id] = VS.riskScale.clasificarComponenteIra(f, escala).nivel;
+            });
+        });
 
         const numberer = (VS.shared && VS.shared.createSectionNumberer) ? VS.shared.createSectionNumberer() : (() => null);
         secciones.forEach((sec, idx) => {
@@ -448,9 +478,9 @@
                 case 'caja-justificacion': contentBlock = shared.renderCajaJustificacion(sec, tb); titleBlock = []; break;
                 case 'caja-criterio': contentBlock = shared.renderCajaCriterio(sec, tb); titleBlock = []; break;
                 case 'caja-conclusion': contentBlock = shared.renderCajaConclusion(sec, tb); titleBlock = []; break;
-                case 'escalas-ira': contentBlock = renderEscalasIra(sec, tb); break;
-                case 'tabla-componentes-ira': contentBlock = renderTablaComponentesIra(sec, tb); break;
-                case 'tabla-alcance-piq': contentBlock = renderTablaAlcancePiq(sec, tb); break;
+                case 'escalas-ira': contentBlock = renderEscalasIra(sec, tb, escala); break;
+                case 'tabla-componentes-ira': contentBlock = renderTablaComponentesIra(sec, tb, escala); break;
+                case 'tabla-alcance-piq': contentBlock = renderTablaAlcancePiq(sec, tb, escala, nivelesPorComp); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:
                     contentBlock = [{
