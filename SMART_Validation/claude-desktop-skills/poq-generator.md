@@ -18,7 +18,7 @@ Generador del documento **POQ (Operational Qualification Protocol / Protocolo de
 - Inputs típicos:
   - PIQ aprobado del paquete actual (estado de aprobación).
   - URS (requerimientos funcionales y no funcionales).
-  - RAI (riesgos funcionales con RPN — los TCs cubren cada riesgo de RPN ≥ 12 típicamente).
+  - RAI (riesgos funcionales con RPN — los TCs cubren cada riesgo de nivel MEDIO o ALTO típicamente; ver "Escala de riesgo única" en `ra-generator.md`).
   - HLRA (categoría GAMP, IRO).
   - MCN (matriz de cumplimiento normativo — para identificar GAPs que requieren TC específico).
 
@@ -52,8 +52,8 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
   "tipoTC": "POSITIVO",
   "grupo": "Autenticación y Seguridad de Acceso",
   "grupoFuncional": "Autenticación y Seguridad de Acceso",
-  "raScore": 27,
-  "nivel": "CRÍTICO",
+  "raScore": 20,
+  "nivel": "ALTO",
   "ursVinculados": ["URS-001", "URS-002"],
   "raVinculado": "RAI-001",
   "objetivo": "Verificar que el sistema autentica con credenciales válidas y rechaza credenciales inválidas.",
@@ -79,8 +79,8 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
 2. `tipoTC`: `"POSITIVO"` (verifica que el sistema HACE algo) o `"NEGATIVO"` (verifica que el sistema RECHAZA algo). El renderer muestra badge distintivo.
 3. `grupo`: nombre del grupo funcional (ej. "Autenticación", "Roles y Permisos", "Cuestionario GAMP", "Reporte PDF"). Es el campo de agrupación en la matriz.
 4. `grupoFuncional`: opcional — usar si el grupo administrativo difiere del grupo funcional. Si no, repetir el de `grupo`.
-5. `raScore`: número (RPN heredado del RAI). Típicamente 6, 9, 12, 18, 27.
-6. `nivel`: derivado del raScore — `"CRÍTICO"` (RPN ≥ 27), `"ALTO"` (18-26), `"MEDIO"` (9-17), `"BAJO"` (≤ 8).
+5. `raScore`: número, el índice S×P×D del riesgo vinculado en el RA (`raVinculado`), copiado tal cual. No se recalcula ni se inventa.
+6. `nivel`: `"ALTO"` / `"MEDIO"` / `"BAJO"`, el nivel que el RA asigna a ese riesgo con la escala que declara (`document.escalaRiesgo`). Los umbrales NO se repiten acá: ver "Escala de riesgo única" en `ra-generator.md`. No existe el nivel "CRÍTICO".
 7. `procedimiento`: array de objetos `{paso, instruccion, resultadoEsperado}`. Mínimo 3 pasos, máximo 12. **No micro-prescribir clicks** — cada paso debe ser una acción operacional significativa.
 8. `criterioAceptacion`: string consolidado (1-3 oraciones) que determina PASS/FAIL del TC global.
 9. **NO incluir** campos de ejecución (`resultadoReal` por paso, `criterioObservado`, `estado`, `ejecutor`, `fechaEjecucion`, `firma`, `evidenciasGestor`, `hallazgos`). Esos son del IOQ.
@@ -116,7 +116,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
     "extras": {
       "URL Sistema": "<URL>",
       "Documento base (RA/RAI)": "RAI-<CODE> v<X> — <N> riesgos funcionales",
-      "Total TCs OQ": "<N> TCs (X CRÍTICO / Y ALTO / Z MEDIO / W BAJO)",
+      "Total TCs OQ": "<N> TCs (X ALTO / Y MEDIO / Z BAJO)",
       "TCs negativos": "<N> TCs (TC-OQ-XXX, TC-OQ-YYY)",
       "Pre-requisito": "PIQ-<CODE> aprobado (TODOS los TCs PASS)"
     }
@@ -168,7 +168,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
    - Array `tcs` con todos los TCs.
 
 7. **JUSTIFICACIÓN DE PROPORCIONALIDAD (CRITICAL THINKING)** (`tipo: "texto"`)
-   - Distribución de TCs por nivel (CRÍTICO/ALTO/MEDIO/BAJO).
+   - Distribución de TCs por nivel (ALTO/MEDIO/BAJO).
    - Cobertura URS↔TC (cada URS funcional debe estar cubierta por al menos 1 TC).
    - Justificación de TCs negativos incluidos.
    - Aceptación del enfoque CSA aplicado al OQ.
@@ -187,7 +187,8 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
 Distribución típica:
 - POSITIVOS: 80-90% del total.
 - NEGATIVOS: 10-20% (cobertura mínima de seguridad/validación).
-- Por nivel: CRÍTICO 30-50%, ALTO 30-40%, MEDIO 10-25%, BAJO 5-15%.
+- Por nivel (orientativo): ALTO 55-75%, MEDIO 15-30%, BAJO 5-15%.
+- Profundidad por nivel: ALTO = caso positivo + negativos + límites; MEDIO = prueba dedicada con al menos un caso negativo; BAJO = cubierto por una prueba general.
 
 ## Reglas estrictas (NUNCA violar)
 
@@ -197,13 +198,13 @@ Distribución típica:
 4. **Cada TC con procedimiento de 3-12 pasos** — menos es trivial, más es sobre-scripting.
 5. **Cada TC con un único `criterioAceptacion` consolidado** — no múltiples criterios paralelos al estilo IQ.
 6. **TCs negativos identificados con `tipoTC: "NEGATIVO"`** — un OQ sin TCs negativos es sospechoso de cobertura insuficiente.
-7. **`raScore` y `nivel` consistentes** — `nivel` se deriva de `raScore` (no inventar).
+7. **`raScore` y `nivel` consistentes** — `raScore` es el índice S×P×D del RA vinculado y `nivel` es el que el RA le asigna (no inventar; el motor avisa si el `raScore` no coincide).
 8. **`ursVinculados` debe trazar a URS reales** del paquete — si no traza, falla la matriz de trazabilidad.
 9. **`agruparPorGrupo: true`** en `tabla-test-case` para que el renderer agrupe por grupo funcional.
 10. **Mencionar pre-requisito PIQ aprobado** explícitamente en propósito + condiciones de ejecución (sin esto el OQ no debería ejecutarse).
 
 ## Ejemplo de input mínimo
 
-> "Generá el POQ para DRP-GAMP Categorizador™. Tengo PIQ-DRP-SIS-001 v0.1 aprobado (15/15 TCs PASS), URS-DRP-SIS-001 con 55 URS, RAI-DRP-SIS-001 con 24 riesgos funcionales (RPN 9-27). HLRA categoriza GAMP 3 con IRO 32. Process Owner Federico Bongiovanni. Sistema cloud SaaS Python/Django. URL https://categorizador.drpassurance.com/. Cuentas de prueba: contacto@test.com (Usuario Final), bloqueo_test@test.com (prueba bloqueo), admin (Administrador). Quiero 8 grupos funcionales: Autenticación, Roles y Permisos, Registro, Cuestionario GAMP, GAMPI y Analytics, Reporte PDF, SHA-256 y QR, Infraestructura/NF."
+> "Generá el POQ para DRP-GAMP Categorizador™. Tengo PIQ-DRP-SIS-001 v0.1 aprobado (15/15 TCs PASS), URS-DRP-SIS-001 con 55 URS, RAI-DRP-SIS-001 con 24 riesgos funcionales (índices S×P×D del RA). HLRA categoriza GAMP 3 con IRO 32. Process Owner Federico Bongiovanni. Sistema cloud SaaS Python/Django. URL https://categorizador.drpassurance.com/. Cuentas de prueba: contacto@test.com (Usuario Final), bloqueo_test@test.com (prueba bloqueo), admin (Administrador). Quiero 8 grupos funcionales: Autenticación, Roles y Permisos, Registro, Cuestionario GAMP, GAMPI y Analytics, Reporte PDF, SHA-256 y QR, Infraestructura/NF."
 
-El skill genera el JSON POQ con: ~47 TCs (1+ por riesgo del RAI con RPN ≥ 12), agrupados por los 8 grupos funcionales, procedimiento de 4-8 pasos por TC, criterioAceptacion consolidado al pie, 2 TCs negativos identificados (TC-OQ-020, TC-OQ-023), distribución CRÍTICO/ALTO/MEDIO/BAJO según RPN, justificación CSA al final, firmas completadas.
+El skill genera el JSON POQ con: ~47 TCs (1+ por riesgo del RA de nivel MEDIO o ALTO), agrupados por los 8 grupos funcionales, procedimiento de 4-8 pasos por TC, criterioAceptacion consolidado al pie, 2 TCs negativos identificados (TC-OQ-020, TC-OQ-023), distribución ALTO/MEDIO/BAJO según el nivel del RA, justificación CSA al final, firmas completadas.

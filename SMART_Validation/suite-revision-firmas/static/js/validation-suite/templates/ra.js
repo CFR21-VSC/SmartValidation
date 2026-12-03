@@ -44,14 +44,85 @@
         return;
     }
 
-    // Niveles de riesgo y colores asociados (FMEA standard)
-    // BAJO: 1-6 verde | MEDIO: 7-14 naranja | ALTO: 15-27 rojo
-    function nivelRiesgo(score) {
-        const n = parseInt(score, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A' };
-        if (n <= 6) return { nivel: 'BAJO', color: '#27AE60' };
-        if (n <= 14) return { nivel: 'MEDIO', color: '#E67E22' };
-        return { nivel: 'ALTO', color: '#C0392B' };
+    // ====================================================================
+    // ESCALA DE RIESGO UNICA (equivalente JS de analytics-service/app/riesgo.py)
+    //
+    // Es la UNICA funcion que convierte S x P x D en nivel; el validador, el editor
+    // visual y este renderer la usan via VS.riskScale. Los rangos se definen en
+    // claude-desktop-skills/ra-generator.md ("Escala de riesgo unica").
+    //   v1 (por defecto; documentos existentes): S, P, D de 1 a 3.
+    //      BAJO 1-6, MEDIO 7-14, ALTO 15-27.
+    //   v2: S de 1 a 5, P y D de 1 a 3. Indice 1-45.
+    //      BAJO 1-8, MEDIO 9-18, ALTO 20-45. Con S = 5 nunca BAJO (minimo MEDIO).
+    // El RA declara su escala en document.escalaRiesgo ("v1" | "v2"). Sin campo = v1.
+    // ====================================================================
+    const ESCALAS_RIESGO = {
+        v1: { rangos: { S: [1, 3], P: [1, 3], D: [1, 3] }, niveles: [['BAJO', 1, 6], ['MEDIO', 7, 14], ['ALTO', 15, 27]], sMaxMinimo: null },
+        v2: { rangos: { S: [1, 5], P: [1, 3], D: [1, 3] }, niveles: [['BAJO', 1, 8], ['MEDIO', 9, 18], ['ALTO', 20, 45]], sMaxMinimo: 'MEDIO' }
+    };
+    const ORDEN_NIVEL = { BAJO: 0, MEDIO: 1, ALTO: 2 };
+    const COLOR_NIVEL = { BAJO: '#27AE60', MEDIO: '#E67E22', ALTO: '#C0392B' };
+
+    function normalizarEscala(v) {
+        const t = String(v == null ? '' : v).trim().toLowerCase();
+        return ESCALAS_RIESGO[t] ? t : null;
+    }
+
+    // Escala declarada por un documento RA ('v1' si no declara o no se reconoce).
+    function escalaDeDocumento(doc) {
+        if (!doc || typeof doc !== 'object') return 'v1';
+        const d = doc.document;
+        const bruto = (d && d.escalaRiesgo != null && d.escalaRiesgo !== '') ? d.escalaRiesgo : doc.escalaRiesgo;
+        return normalizarEscala(bruto) || 'v1';
+    }
+
+    function _entero(v) {
+        if (typeof v === 'boolean' || v == null || String(v).trim() === '') return null;
+        const f = Number(String(v).trim().replace(',', '.'));
+        return (isFinite(f) && Math.floor(f) === f) ? f : null;
+    }
+
+    // clasificarRiesgo(S, P, D, escala) -> { escala, S, P, D, indice, nivel, fueraDeRango: [] }
+    function clasificarRiesgo(s, p, d, escala) {
+        const esc = normalizarEscala(escala) || 'v1';
+        const cfg = ESCALAS_RIESGO[esc];
+        const vals = { S: _entero(s), P: _entero(p), D: _entero(d) };
+        const problemas = [];
+        ['S', 'P', 'D'].forEach(function (k) {
+            const lo = cfg.rangos[k][0], hi = cfg.rangos[k][1];
+            if (vals[k] == null) problemas.push(k + ': sin valor o no es un numero entero (rango ' + lo + '-' + hi + ')');
+            else if (vals[k] < lo || vals[k] > hi) problemas.push(k + '=' + vals[k] + ' (rango ' + lo + '-' + hi + ')');
+        });
+        if (problemas.length) return { escala: esc, S: vals.S, P: vals.P, D: vals.D, indice: null, nivel: null, fueraDeRango: problemas };
+        const indice = vals.S * vals.P * vals.D;
+        return { escala: esc, S: vals.S, P: vals.P, D: vals.D, indice: indice, nivel: nivelDeIndice(indice, esc, vals.S), fueraDeRango: [] };
+    }
+
+    // Nivel de un indice ya calculado (ej. RR). Si se pasa S, aplica la regla de S maxima.
+    function nivelDeIndice(indice, escala, s) {
+        const esc = normalizarEscala(escala) || 'v1';
+        const cfg = ESCALAS_RIESGO[esc];
+        const n = _entero(indice);
+        if (n == null || n < 1) return null;
+        let nivel = 'ALTO';
+        for (let i = 0; i < cfg.niveles.length; i++) {
+            if (n <= cfg.niveles[i][2]) { nivel = cfg.niveles[i][0]; break; }
+        }
+        if (cfg.sMaxMinimo && _entero(s) === cfg.rangos.S[1] && ORDEN_NIVEL[nivel] < ORDEN_NIVEL[cfg.sMaxMinimo]) nivel = cfg.sMaxMinimo;
+        return nivel;
+    }
+
+    VS.riskScale = {
+        ESCALAS: ESCALAS_RIESGO, COLORES: COLOR_NIVEL,
+        normalizarEscala: normalizarEscala, escalaDeDocumento: escalaDeDocumento,
+        clasificarRiesgo: clasificarRiesgo, nivelDeIndice: nivelDeIndice
+    };
+
+    // Nivel + color de un indice (para pintar RI/RR). `s` solo se usa para la regla de S maxima.
+    function nivelRiesgo(score, escala, s) {
+        const nivel = nivelDeIndice(score, escala, s);
+        if (!nivel) return { nivel: '—', color: '#717D8A' };
+        return { nivel: nivel, color: COLOR_NIVEL[nivel] };
     }
 
     // ====================================================================
@@ -69,15 +140,15 @@
     //   ],
     //   "escalaP": [...],
     //   "escalaD": [...],
-    //   "niveles": [
-    //     { "rango": "1-6", "nivel": "BAJO", "accion": "Aceptable. Monitoreo estandar." },
-    //     { "rango": "7-14", "nivel": "MEDIO", "accion": "Mitigacion obligatoria. TC dedicado en OQ." },
-    //     { "rango": "15-27", "nivel": "ALTO", "accion": "Requiere control compensatorio documentado." }
+    //   "niveles": [   // rangos de la escala declarada (document.escalaRiesgo); ejemplo v2:
+    //     { "rango": "1-8", "nivel": "BAJO", "accion": "Aceptable. Monitoreo estandar." },
+    //     { "rango": "9-18", "nivel": "MEDIO", "accion": "Mitigacion obligatoria. TC dedicado en OQ." },
+    //     { "rango": "20-45", "nivel": "ALTO", "accion": "Requiere control compensatorio documentado." }
     //   ],
     //   "nota": "Texto opcional al final"
     // }
     // ====================================================================
-    function renderEscalasFmea(sec, tb) {
+    function renderEscalasFmea(sec, tb, escala) {
         const C = tb.VS_COLORS;
         const out = [];
 
@@ -107,7 +178,7 @@
                 stack: [
                     { text: titulo, fontSize: 10, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
                     {
-                        table: { widths: [25, 40, '*'], body: body, headerRows: 1, dontBreakRows: true },
+                        table: { widths: [25, 48, '*'], body: body, headerRows: 1, dontBreakRows: true },
                         layout: tb.vsTableLayout()
                     }
                 ]
@@ -122,7 +193,7 @@
             ]];
             (items || []).forEach((it, i) => {
                 const bg = i % 2 === 1 ? C.bgSoft : null;
-                const niv = nivelRiesgo(it.nivel === 'ALTO' ? 15 : it.nivel === 'MEDIO' ? 7 : 1);
+                const niv = { color: COLOR_NIVEL[String(it.nivel || '').toUpperCase()] || '#717D8A' };
                 body.push([
                     tb.vsTd(it.rango || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
                     tb.vsTd(it.nivel || '', { alignment: 'center', bold: true, color: niv.color, fillColor: bg, fontSize: 8 }),
@@ -219,7 +290,7 @@
     //        Desktop) respetando S inmutable. El renderer solo lo
     //        muestra con nivel coloreado.
     // ====================================================================
-    function renderTablaFmea(sec, tb) {
+    function renderTablaFmea(sec, tb, escala) {
         const C = tb.VS_COLORS;
         const out = [];
 
@@ -270,8 +341,8 @@
             const RI = (S > 0 && P > 0 && D > 0) ? (S * P * D) : null;
             const RR = (f.RR != null) ? parseInt(f.RR, 10) : null;
 
-            const nRI = RI != null ? nivelRiesgo(RI) : null;
-            const nRR = RR != null ? nivelRiesgo(RR) : null;
+            const nRI = RI != null ? nivelRiesgo(RI, escala, S) : null;
+            const nRR = RR != null ? nivelRiesgo(RR, escala, S) : null;
 
             body.push([
                 tb.vsTd(f.id || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 8 }),
@@ -464,6 +535,7 @@
         const shared = VS.shared;
         const out = [];
         const secciones = data.secciones || [];
+        const escala = escalaDeDocumento(data);
 
         const numberer = (VS.shared && VS.shared.createSectionNumberer) ? VS.shared.createSectionNumberer() : (() => null);
         secciones.forEach((sec, idx) => {
@@ -491,8 +563,8 @@
                 case 'caja-justificacion': contentBlock = shared.renderCajaJustificacion(sec, tb); titleBlock = []; break;
                 case 'caja-criterio': contentBlock = shared.renderCajaCriterio(sec, tb); titleBlock = []; break;
                 case 'caja-conclusion': contentBlock = shared.renderCajaConclusion(sec, tb); titleBlock = []; break;
-                case 'escalas-fmea': contentBlock = renderEscalasFmea(sec, tb); break;
-                case 'tabla-fmea': contentBlock = renderTablaFmea(sec, tb); break;
+                case 'escalas-fmea': contentBlock = renderEscalasFmea(sec, tb, escala); break;
+                case 'tabla-fmea': contentBlock = renderTablaFmea(sec, tb, escala); break;
                 case 'aceptacion-riesgo-residual': contentBlock = renderAceptacionRiesgoResidual(sec, tb); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:

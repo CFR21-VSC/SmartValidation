@@ -9,7 +9,7 @@
    - Procedimiento numerado (escenarios de uso real con pasos numerados).
    - Criterio de aceptación único consolidado al pie de cada TC.
    - TCs identificados como POSITIVO o NEGATIVO.
-   - Nivel de criticidad (CRÍTICO/ALTO/MEDIO/BAJO) derivado del RPN del RA.
+   - Nivel de riesgo (ALTO/MEDIO/BAJO) del RA vinculado (escala unica: ver ra.js, VS.riskScale).
 
    Diferencia PQ vs OQ:
    - OQ: verifica que funciones específicas operan según diseño.

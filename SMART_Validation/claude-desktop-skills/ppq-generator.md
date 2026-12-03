@@ -54,8 +54,8 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
   "tipoTC": "POSITIVO",
   "grupo": "Categorización end-to-end",
   "grupoFuncional": "Categorización end-to-end",
-  "raScore": 27,
-  "nivel": "CRÍTICO",
+  "raScore": 20,
+  "nivel": "ALTO",
   "ursVinculados": ["URS-001", "URS-017", "URS-035", "URS-041"],
   "raVinculado": "RAI-001",
   "objetivo": "Verificar que un usuario real (no operador interno) puede ejecutar el flujo completo de categorización: alta de cuenta, primer login, registro de sistema, cuestionario, resultado, descarga de reporte PDF y verificación por QR.",
@@ -82,8 +82,8 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
 1. `tcId` formato exacto: `TC-PQ-NNN` (3 dígitos).
 2. `tipoTC`: `"POSITIVO"` (flujo end-to-end completo) o `"NEGATIVO"` (escenario adverso — usuario sin permisos, datos inválidos, condición límite).
 3. `grupo`: nombre del **escenario de negocio** (ej. "Categorización end-to-end", "Gestión de cuentas", "Verificación pública", "Operación bajo carga").
-4. `raScore`: número (RPN del RAI). Típicamente 18-27 (los escenarios end-to-end suelen ser ALTO o CRÍTICO).
-5. `nivel`: `"CRÍTICO"`/`"ALTO"`/`"MEDIO"`/`"BAJO"` derivado de raScore.
+4. `raScore`: número, el índice S×P×D del riesgo vinculado en el RA, copiado tal cual (los escenarios end-to-end suelen vincularse a riesgos de nivel ALTO).
+5. `nivel`: `"ALTO"`/`"MEDIO"`/`"BAJO"`, el que el RA asigna a ese riesgo con la escala que declara; umbrales: ver "Escala de riesgo única" en `ra-generator.md`. No existe el nivel "CRÍTICO".
 6. `procedimiento`: array de pasos. **Para PQ típicamente 5-15 pasos** (escenarios más largos que OQ, pero igual no sobre-scriptear).
 7. `criterioAceptacion`: string consolidado que mide el éxito del escenario completo (incluyendo métricas de performance si aplican).
 8. **NO incluir** campos de ejecución (`resultadoReal`, `criterioObservado`, `estado`, etc.). Eso es del IPQ.
@@ -115,7 +115,7 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
     "extras": {
       "URL Sistema": "<URL>",
       "Documento base (URS + RAI)": "URS-<CODE> v<X> + RAI-<CODE> v<X>",
-      "Total TCs PQ": "<N> TCs (X CRÍTICO / Y ALTO / Z MEDIO)",
+      "Total TCs PQ": "<N> TCs (X ALTO / Y MEDIO / Z BAJO)",
       "TCs negativos": "<N> TCs (TC-PQ-XXX, TC-PQ-YYY)",
       "Pre-requisito": "PIQ-<CODE> + POQ-<CODE> aprobados (TODOS los TCs PASS)"
     }
@@ -166,7 +166,7 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
 4. **Cada TC con 5-15 pasos** representativos del escenario real.
 5. **`criterioAceptacion` consolidado** con métricas de performance si aplican (tiempos, concurrencia).
 6. **TCs negativos identificados** — sin escenarios adversos, cobertura insuficiente.
-7. **`raScore` y `nivel` consistentes**.
+7. **`raScore` y `nivel` consistentes** con el riesgo vinculado en el RA.
 8. **`ursVinculados` debe trazar a URS reales** — un PQ TC típicamente toca varios URS (es end-to-end).
 9. **`agruparPorGrupo: true`** para mostrar escenarios agrupados.
 10. **Mencionar pre-requisito PIQ + POQ aprobados** explícitamente.

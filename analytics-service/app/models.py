@@ -89,6 +89,7 @@ class AnalyzeResponse(BaseModel):
     matrix: list[MatrixRow] = []
     gaps: list[TraceabilityGap] = []
     coherenceIssues: list[CoherenceIssue] = []
+    blockingIssues: list[dict] = []   # ej. riesgo_fuera_de_escala
     cascadeIssues: list[CascadeIssue] = []
     regMatrix: list[RegRequirement] = []
     executionGaps: list[ExecutionGap] = []

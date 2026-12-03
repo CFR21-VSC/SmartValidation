@@ -1250,14 +1250,17 @@
         body.appendChild(el('div', { className: 've-smart-note', text: 'Vista de solo lectura — editá esta sección en modo JSON para modificar filas.' }));
     }
 
-    // BAJO/MEDIO/ALTO — mismos umbrales y colores que templates/ra.js (nivelRiesgo), para que
+    // BAJO/MEDIO/ALTO — misma funcion y colores que templates/ra.js (VS.riskScale), para que
     // el editor visual y el PDF final coincidan al mostrar un mismo puntaje.
-    function _nivelRiesgo(score) {
-        var n = parseInt(score, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: 'var(--sv-neutro)' };
-        if (n <= 6) return { nivel: 'BAJO', color: 'var(--sv-bien)' };
-        if (n <= 14) return { nivel: 'MEDIO', color: 'var(--sv-atencion)' };
-        return { nivel: 'ALTO', color: 'var(--sv-error)' };
+    // Los umbrales NO estan aca: salen de VS.riskScale (templates/ra.js), segun la escala que
+    // declara el RA (document.escalaRiesgo, sin campo = v1). _escalaRiesgoDoc se fija en render().
+    var _escalaRiesgoDoc = 'v1';
+    var _COLOR_NIVEL_VAR = { BAJO: 'var(--sv-bien)', MEDIO: 'var(--sv-atencion)', ALTO: 'var(--sv-error)' };
+    function _nivelRiesgo(score, s) {
+        var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
+        var nivel = rs ? rs.nivelDeIndice(score, _escalaRiesgoDoc, s) : null;
+        if (!nivel) return { nivel: '—', color: 'var(--sv-neutro)' };
+        return { nivel: nivel, color: _COLOR_NIVEL_VAR[nivel] };
     }
 
     // Matriz FMEA (tabla-fmea) -- columnas fijas y conocidas (no inferidas como en
@@ -1301,12 +1304,12 @@
             COLS.forEach(function (c) {
                 var key = c[0];
                 if (key === 'ri') {
-                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(RI) }));
+                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(RI, S) }));
                     return;
                 }
                 if (key === 'RR') {
                     var rr = fila.RR != null ? parseInt(fila.RR, 10) : null;
-                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(rr) }));
+                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(rr, S) }));
                     return;
                 }
                 var v = fila[key];
@@ -1321,9 +1324,9 @@
         body.appendChild(el('div', { className: 've-smart-note', text: 'Vista de solo lectura — editá esta sección en modo JSON para modificar filas. RI se calcula (S×P×D), no se edita acá.' }));
     }
 
-    function _fmeaScoreHtml(score) {
+    function _fmeaScoreHtml(score, s) {
         if (score == null) return '<span class="ve-fmea-score-num">—</span>';
-        var n = _nivelRiesgo(score);
+        var n = _nivelRiesgo(score, s);
         return '<span class="ve-fmea-score-num">' + score + '</span>'
             + '<span class="ve-fmea-score-nivel" style="color:' + n.color + '">' + n.nivel + '</span>';
     }
@@ -2489,6 +2492,8 @@
             container.appendChild(el('div', { className: 've-empty', text: 'No hay JSON cargado. Cargá un doc desde el dropdown de plantillas o el paquete.' }));
             return;
         }
+        _escalaRiesgoDoc = (global.ValidationSuite && global.ValidationSuite.riskScale)
+            ? global.ValidationSuite.riskScale.escalaDeDocumento(data) : 'v1';
         container.appendChild(renderHeader(data));
         const secs = el('div', { className: 've-sections' });
         (data.secciones || []).forEach((sec, idx) => {

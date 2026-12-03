@@ -56,6 +56,65 @@
     }
 
     // ====================================================================
+    // VALIDADOR: RA (escala de riesgo S x P x D)
+    // Usa VS.riskScale (templates/ra.js): unica fuente de rangos y niveles.
+    // Escala declarada en document.escalaRiesgo ("v1" | "v2"); sin campo = v1.
+    // ====================================================================
+    VS.validators.RA = function validateRA(data) {
+        const report = {
+            valid: true, errors: [], warnings: [], info: [],
+            summary: { escala: 'v1', riesgosTotal: 0, porNivel: { BAJO: 0, MEDIO: 0, ALTO: 0 } }
+        };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        const rs = VS.riskScale;
+        if (!rs) {
+            warn('La escala de riesgo (templates/ra.js) no esta cargada: no se pudieron validar S, P y D.');
+            return report;
+        }
+
+        const doc = (data && data.document) || {};
+        const declarada = doc.escalaRiesgo != null && doc.escalaRiesgo !== '' ? doc.escalaRiesgo : (data && data.escalaRiesgo);
+        if (declarada != null && declarada !== '' && !rs.normalizarEscala(declarada)) {
+            err('Escala de riesgo desconocida: "' + declarada + '". Esperado: "v1" o "v2" (document.escalaRiesgo).', 'document.escalaRiesgo');
+        }
+        const escala = rs.escalaDeDocumento(data);
+        report.summary.escala = escala;
+        report.info.push({ msg: 'Escala de riesgo: ' + escala + (declarada ? '' : ' (el documento no declara document.escalaRiesgo: se asume v1)') });
+
+        const vistos = new Set();
+        (data.secciones || []).forEach(function (sec) {
+            if (!sec || sec.tipo !== 'tabla-fmea' || !Array.isArray(sec.filas)) return;
+            sec.filas.forEach(function (f) {
+                if (!f || f.subheader != null) return;
+                const id = String(f.id || '').trim();
+                const ctx = id || 'fila sin id';
+                if (!matchesIdPattern(id, 'RA')) err('RA-ID con formato invalido: "' + id + '". Esperado: RA-NNN', ctx);
+                else if (vistos.has(id)) err('RA-ID duplicado: ' + id, ctx);
+                vistos.add(id);
+                report.summary.riesgosTotal++;
+
+                const vacia = [f.S, f.P, f.D].every(function (v) { return v == null || v === '' || Number(v) === 0; });
+                if (vacia && !String(f.peligro || '').trim()) { warn('Fila de riesgo sin completar.', ctx); return; }
+                const c = rs.clasificarRiesgo(f.S, f.P, f.D, escala);
+                if (c.fueraDeRango.length) {
+                    c.fueraDeRango.forEach(function (p) {
+                        err('Riesgo fuera de la escala ' + escala + ': ' + p + (escala === 'v1' ? '. Si el RA usa la escala v2, declarar document.escalaRiesgo = "v2"' : ''), ctx);
+                    });
+                    return;
+                }
+                report.summary.porNivel[c.nivel]++;
+                if (f.RR != null && f.RR !== '') {
+                    const rr = parseInt(f.RR, 10);
+                    if (isNaN(rr) || rr < 1) err('RR invalido: "' + f.RR + '"', ctx);
+                    else if (rr < c.S) warn('RR (' + rr + ') menor que S (' + c.S + '): la severidad no se reduce con mitigacion (RR >= S).', ctx);
+                }
+            });
+        });
+        return report;
+    };
+
+    // ====================================================================
     // VALIDADOR: MTR
     // ====================================================================
     VS.validators.MTR = function validateMTR(data) {
@@ -232,7 +291,7 @@
     // - OQ: componente OPCIONAL (los TCs verifican comportamiento, no
     //   componentes físicos). Schema modo "procedimiento": cada TC con
     //   procedimiento[] (3-12 pasos) + criterioAceptacion (string).
-    //   tipoTC: POSITIVO|NEGATIVO. nivel: CRÍTICO|ALTO|MEDIO|BAJO.
+    //   tipoTC: POSITIVO|NEGATIVO. nivel: ALTO|MEDIO|BAJO (CRÍTICO se acepta en documentos viejos).
     //
     // En modo informe (IIQ/IOQ/IPQ):
     // - Cada TC con estado != null debe tener ejecutor + fechaEjecucion.
@@ -344,11 +403,13 @@
                 }
             }
 
-            // 4. raScore numérico (1-27 = rango RPN/RA-Score)
+            // 4. raScore numérico. IQ: score del IRA (1-27). OQ/PQ: índice S×P×D del RA vinculado
+            // (1-27 en escala v1, 1-45 en v2; el rango exacto lo valida el RA).
             if (tc.raScore != null) {
                 const n = parseInt(tc.raScore, 10);
-                if (isNaN(n) || n < 1 || n > 27) {
-                    err(`raScore fuera de rango: "${tc.raScore}". Esperado: número 1-27`, ctx);
+                const max = isOq ? 45 : 27;
+                if (isNaN(n) || n < 1 || n > max) {
+                    err(`raScore fuera de rango: "${tc.raScore}". Esperado: número 1-${max}`, ctx);
                 }
             }
 
@@ -381,14 +442,14 @@
                 }
             }
 
-            // 7b. nivel (OQ explícito): CRÍTICO/ALTO/MEDIO/BAJO
+            // 7b. nivel (OQ explícito): ALTO/MEDIO/BAJO (CRÍTICO solo en documentos anteriores a la escala única)
             if (tc.nivel) {
                 const n = String(tc.nivel)
                     .normalize('NFD').replace(/[̀-ͯ]/g, '')
                     .toUpperCase().trim();
                 const validos = ['CRITICO', 'ALTO', 'MEDIO', 'BAJO'];
                 if (!validos.includes(n)) {
-                    warn(`Nivel no estándar: "${tc.nivel}". Esperado: CRÍTICO / ALTO / MEDIO / BAJO`, ctx);
+                    warn(`Nivel no estándar: "${tc.nivel}". Esperado: ALTO / MEDIO / BAJO`, ctx);
                 }
             }
 
