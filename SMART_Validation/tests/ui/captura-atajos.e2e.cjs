@@ -158,6 +158,55 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
     await p.screenshot({ path: path.join(process.env.SV_CAPTURAS || tmp, 'nota-rapida.png') });
     await p.click('#qno-never');
     ok(await p.evaluate(() => localStorage.getItem('sv_captura_pedir_nota')) === '0' && await p.locator('#quick-note-overlay').count() === 0, '(11) "No pedir mas nota" apaga la preferencia y cierra el cuadro');
+
+    // (12) nota desde la flotante: se pide DENTRO de la flotante, no en la pagina principal
+    const flujoPip = (desdePip) => p.evaluate(async (dp) => {
+      localStorage.setItem('sv_captura_pedir_nota', '1');
+      const f = document.createElement('iframe'); f.id = 'fake-pip'; document.body.appendChild(f);
+      f.contentDocument.body.innerHTML = '<div id="pip-barra"><button id="pip-btn-capture">c</button></div><div id="pip-nota-fila" hidden>' +
+        '<span id="pip-nota-titulo"></span><span id="pip-nota-timer"></span><button id="pip-nota-skip">s</button><input id="pip-nota-input"></div>';
+      pipWindow = f.contentWindow;
+      const o = { ensure: ensureCaptureSession, grab: grabFrame, fill: smartFillEmptyEvidence, snd: playShutterSound, quick: showQuickNoteInput, pipN: showPipNoteInput, sync: _syncPipWindow };
+      let principal = 0, flot = 0;
+      ensureCaptureSession = async () => true; grabFrame = async () => ({ dataURL: 'data:image/jpeg;base64,AAAA', width: 2, height: 2 });
+      smartFillEmptyEvidence = async () => {}; playShutterSound = () => {}; _syncPipWindow = () => {};
+      showQuickNoteInput = async () => { principal++; return ''; }; showPipNoteInput = async () => { flot++; return ''; };
+      try { if (dp) _captureDesdePip = true; await captureForStep(1); } finally {
+        ensureCaptureSession = o.ensure; grabFrame = o.grab; smartFillEmptyEvidence = o.fill; playShutterSound = o.snd;
+        showQuickNoteInput = o.quick; showPipNoteInput = o.pipN; _syncPipWindow = o.sync; pipWindow = null; f.remove();
+      }
+      return { principal, flot, desdePip: _captureDesdePip };
+    }, desdePip);
+    let r12 = await flujoPip(true);
+    ok(r12.principal === 0 && r12.flot === 1 && r12.desdePip === false, '(12) origen flotante + nota activada: no se abre el cuadro de la pagina principal, se pide en la flotante');
+    r12 = await flujoPip(false);
+    ok(r12.principal === 1 && r12.flot === 0, '(12b) origen pagina principal: sigue el cuadro de siempre');
+    const entrada = (tecla, escribir) => p.evaluate(async ([t, txt]) => {
+      const f = document.createElement('iframe'); document.body.appendChild(f);
+      f.contentDocument.body.innerHTML = '<div id="pip-barra"><button id="pip-btn-capture">c</button></div><div id="pip-nota-fila" hidden>' +
+        '<span id="pip-nota-titulo"></span><span id="pip-nota-timer"></span><button id="pip-nota-skip">s</button><input id="pip-nota-input"></div>';
+      pipWindow = f.contentWindow;
+      const pr = showPipNoteInput(3);
+      const d = f.contentDocument, inp = d.getElementById('pip-nota-input');
+      const visible = !d.getElementById('pip-nota-fila').hidden && d.getElementById('pip-barra').hidden;
+      const foco = d.activeElement === inp;
+      inp.value = txt;
+      // Espacio dentro del campo de nota no captura ni se intercepta
+      const esp = capturaTeclaDecision({ key: ' ', repeat: false, target: inp }, { sesion: true, prueba: true, ocupado: false, enFlotante: true });
+      inp.dispatchEvent(new f.contentWindow.KeyboardEvent('keydown', { key: t, bubbles: true, cancelable: true }));
+      const val = await pr;
+      const vuelve = d.getElementById('pip-nota-fila').hidden && !d.getElementById('pip-barra').hidden && d.activeElement === d.getElementById('pip-btn-capture');
+      pipWindow = null; f.remove();
+      return { visible, foco, espCapt: esp.capturar, espPrev: esp.prevenir, val, vuelve };
+    }, [tecla, escribir]);
+    let n1 = await entrada('Enter', '  observacion de prueba ');
+    ok(n1.visible && n1.foco, '(12c) la nota reemplaza la barra y el campo toma el foco');
+    ok(n1.espCapt === false && n1.espPrev === false, '(12d) Espacio dentro del campo de nota escribe un espacio (no captura)');
+    ok(n1.val === 'observacion de prueba' && n1.vuelve, '(12e) Enter guarda la nota, vuelve la barra y el foco al boton Capturar');
+    n1 = await entrada('Escape', 'algo');
+    ok(n1.val === '' && n1.vuelve, '(12f) Escape = sin nota y vuelve la barra');
+    n1 = await entrada('Enter', '   ');
+    ok(n1.val === '', '(12g) nota vacia = sin nota');
   } catch (e) {
     console.log('FALLA excepcion: ' + e.message); fallos++;
   } finally {
