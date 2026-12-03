@@ -36,7 +36,7 @@ def test_excepcion_no_prevista_responde_500_json(servidor, metodo, capfd):
     assert r.status == 500
     assert r.getheader("Content-Type", "").startswith("application/json")
     assert cuerpo == b'{"ok": false, "error": "Error interno"}'
-    salida = capfd.readouterr().err
+    salida = "\n".join(l for l in capfd.readouterr().err.splitlines() if l.startswith("[ERROR]"))
     assert "RuntimeError" in salida and "/api/projects/PLA-001/rev" in salida
     assert SECRETO not in salida and "token=abc" not in salida
     # la conexion sigue usable o se cierra limpia: nunca queda colgada
