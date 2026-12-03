@@ -11002,7 +11002,29 @@ async function clearCanvas() {
 }
 
 
-function confirmImageEditor() {
+// Reemplazo de la imagen de una evidencia ya cargada (editor, rotacion): primero la sube; si el servidor la RECHAZA
+// (prueba o proyecto finalizado, sin permiso) no se cambia nada: queda la imagen anterior y se muestra el mensaje del
+// servidor. Sin red o con error 5xx el cambio se aplica y la subida queda en la cola de reintentos (saveImageToDB).
+async function _reemplazarImagenEvidencia(imageId, dataURL) {
+    if (window.VS && window.VS.Storage) {
+        const r = await window.VS.Storage.uploadEvidence(imageId, dataURL).catch(() => null);
+        const c = _clasificarEscrituraEvidencia(r);
+        if (c === 'rechazo') {
+            showNotification(_mensajeRechazoEvidencia(r), 'error', 9000);
+            return false;
+        }
+        await saveImageToDB(imageId, dataURL, { upload: c !== 'ok' }).catch(() => {});
+        if (c === 'ok') {
+            const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+            if (pid) _markServerImageKnownPresent(pid, imageId);
+        }
+        return true;
+    }
+    await saveImageToDB(imageId, dataURL, { upload: false }).catch(() => {});
+    return true;
+}
+
+async function confirmImageEditor() {
     if (!fabricCanvas || currentEditingIndex === null) return;
 
     const test = tests.find(t => t.id === activeTestId);
@@ -11016,15 +11038,17 @@ function confirmImageEditor() {
         quality: 0.9
     });
 
-    evidence.image = dataURL;
-    evidence.timestamp = new Date().toISOString();
-
     // Subir imagen editada al servidor para sincronización multi-sesión.
     // saveToStorage() usa upload:false para evitar re-subir imágenes que
-    // YA vienen del servidor; acá es una edición local nueva → upload:true.
+    // YA vienen del servidor; acá es una edición local nueva (se sube primero, ver _reemplazarImagenEvidencia).
     const _editImageId = evidenceImageKey(test, evidence);
-    saveImageToDB(_editImageId, dataURL, { upload: true }).catch(() => {});
+    const _aceptada = await _reemplazarImagenEvidencia(_editImageId, dataURL);
+    if (_aceptada) {
+        evidence.image = dataURL;
+        evidence.timestamp = new Date().toISOString();
+    }
 
+    if (!fabricCanvas) return;   // se cerro el editor mientras se subia
     fabricCanvas.dispose();
     fabricCanvas = null;
     currentEditingIndex = null;
@@ -11032,6 +11056,7 @@ function confirmImageEditor() {
     closeModal('modalImageEditor');
 
     renderWorkArea();
+    if (!_aceptada) return;   // el servidor lo rechazo: queda la imagen anterior (ya se aviso)
     saveToStorage();
 
     showNotification('Imagen editada correctamente');
@@ -13791,10 +13816,11 @@ function rotateEvidence(index) {
     if (!evidence || evidence.isEmpty || !evidence.image) return;
 
     const img = new Image();
-    img.onload = function () {
+    img.onload = async function () {
         const currentRotation = evidence._rotation || 0;
         const newRotation = (currentRotation + 90) % 360;
         const newDataUrl = compressWithRotation(img, newRotation);
+        if (!await _reemplazarImagenEvidencia(evidenceImageKey(test, evidence), newDataUrl)) return;   // rechazada: queda la anterior
         evidence.image = newDataUrl;
         evidence._rotation = newRotation;
         const swap = newRotation === 90 || newRotation === 270;
@@ -13802,7 +13828,6 @@ function rotateEvidence(index) {
         if (parts.length === 2) {
             evidence.dimensions = swap ? `${parts[1]}x${parts[0]}` : `${parts[0]}x${parts[1]}`;
         }
-        try { saveImageToDB(evidenceImageKey(test, evidence), newDataUrl); } catch (e) { /* silenciar */ }
         saveToStorage();
         renderWorkArea();
     };

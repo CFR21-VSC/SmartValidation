@@ -152,6 +152,37 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     ok(estado3.n === 0 && !estado3.local, '1b. control: sin rechazo se borra del navegador y de la pantalla');
     ok(!Object.keys(await indice(A)).some(k => k.includes('tG_evidence_ug1')), '1b. control: y del servidor');
 
+    // ===== 1c. Reemplazo desde el editor de imagen rechazado =====
+    const kH = await sembrar(p, 'tH', 'uh1', PNG1);
+    ok(!!(await hasta(async () => Object.keys(await indice(A)).some(k => k.includes('tH_evidence_uh1')), 12000)), '1c. la imagen de tH llegó al servidor');
+    await p.evaluate(async () => { tests.find(t => t.id === 'tH').finalized = true; await saveToStorage(); });
+    ok(!!(await hasta(async () => /"id":\s*"tH"[^}]*"finalized":\s*true|"finalized":\s*true[^}]*"id":\s*"tH"/.test(JSON.stringify(await J(`/api/projects/${A}/snapshot`))), 15000)), '1c. el servidor tiene tH finalizada');
+    await p.evaluate(async ([img2]) => {
+      window.__antes = tests.find(t => t.id === 'tH').evidences[0].image;
+      activeTestId = 'tH'; currentEditingIndex = 0;
+      fabricCanvas = { toDataURL: () => img2, dispose() {} };
+      await confirmImageEditor();
+    }, [PNG2]);
+    await esperar(1500);
+    const e1 = await p.evaluate(async (k) => ({ igual: tests.find(t => t.id === 'tH').evidences[0].image === window.__antes, local: await getImageFromDB(k, { serverFallback: false }) }), kH);
+    ok(e1.igual && e1.local === PNG1, '1c. editor rechazado: se conserva la imagen anterior en pantalla y en el navegador');
+    ok((await avisos(p)).some(t => /finalizad/i.test(t)), '1c. editor rechazado: se avisa con el mensaje del servidor');
+    const srv1 = await (await fetch(`${base}/api/projects/${A}/evidence/${encodeURIComponent(Object.keys(await indice(A)).find(k => k.includes('tH_evidence_uh1')))}`)).json();
+    ok(srv1.data === PNG1, '1c. el servidor conserva la imagen anterior');
+    // Rotar (otro reemplazo de imagen) tambien respeta el rechazo
+    await p.evaluate(() => { activeTestId = 'tH'; rotateEvidence(0); });
+    await esperar(2500);
+    const e2 = await p.evaluate(() => tests.find(t => t.id === 'tH').evidences[0].image === window.__antes);
+    ok(e2, '1c. rotar rechazado: tambien se conserva la imagen anterior');
+    // Control: sin finalizar, el editor reemplaza (pantalla, navegador y servidor)
+    await p.evaluate(async () => { tests.find(t => t.id === 'tH').finalized = false; await saveToStorage(); });
+    ok(!!(await hasta(async () => !/"id":\s*"tH"[^}]*"finalized":\s*true/.test(JSON.stringify(await J(`/api/projects/${A}/snapshot`))), 15000)), '1c. control: tH ya no finalizada en el servidor');
+    await p.evaluate(async ([img2]) => { activeTestId = 'tH'; currentEditingIndex = 0; fabricCanvas = { toDataURL: () => img2, dispose() {} }; await confirmImageEditor(); }, [PNG2]);
+    await esperar(1500);
+    const e3 = await p.evaluate((k) => tests.find(t => t.id === 'tH').evidences[0].image, kH);
+    const srv2 = await (await fetch(`${base}/api/projects/${A}/evidence/${encodeURIComponent(Object.keys(await indice(A)).find(k => k.includes('tH_evidence_uh1')))}`)).json();
+    ok(e3 === PNG2 && srv2.data && srv2.data.startsWith('data:image/') && srv2.data !== PNG1, '1c. control: sin rechazo el editor cambia la imagen y el servidor la recibe');
+
     await p.close();
   } catch (e) { console.log('ERROR', e.stack || e.message); fallos++; }
   finally {
