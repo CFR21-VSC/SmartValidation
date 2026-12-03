@@ -646,3 +646,251 @@
 #modalBookInfo h3 + button { color: var(--sv-texto-suave) !important; }
 #modalBookInfo h3 + button:hover { color: var(--sv-marino) !important; }
 #modalBookInfo h3 + button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+
+/* ══════════════════════════════════════════════════════════════════════
+   TANDA 2 — editor de imagen, editor de tabla, captura desde el celular,
+   mapa de procesos y tres defectos menores.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── Aviso "info": icono propio (circulo con "i"), distinto del tilde de exito ── */
+.notification.notification-info::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='17' x2='12' y2='11'/%3E%3Cline x1='12' y1='7.5' x2='12.01' y2='7.5'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='17' x2='12' y2='11'/%3E%3Cline x1='12' y1='7.5' x2='12.01' y2='7.5'/%3E%3C/svg%3E");
+    -webkit-mask-size: 18px; mask-size: 18px;
+}
+
+/* ── Casillas de verificacion: casilla y texto juntos, fila clickeable ── */
+.form-group > label:has(> input[type="checkbox"]),
+.form-group > label:has(> input[type="radio"]),
+.upload-options label {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0;
+    cursor: pointer;
+    color: var(--sv-texto);
+    font-size: var(--sv-t-3);
+    font-weight: 500;
+}
+.form-group > label:has(> input[type="checkbox"]) input,
+.form-group > label:has(> input[type="radio"]) input,
+.upload-options label input {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+.form-group > label:has(> input[type="checkbox"]) span { font-size: var(--sv-t-3) !important; color: var(--sv-texto); }
+
+/* ── Editor de imagen ── */
+#modalImageEditor .editor-toolbar {
+    background: var(--sv-fondo);
+    border: 1px solid var(--sv-linea);
+    gap: 8px;
+    align-items: center;
+}
+#modalImageEditor .tool-btn {
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2);
+    transform: none;
+}
+#modalImageEditor .tool-btn:hover {
+    background: var(--sv-neutro-fondo);
+    color: var(--sv-marino);
+    border-color: var(--sv-marino);
+    transform: none;
+}
+#modalImageEditor .tool-btn.active {
+    background: var(--sv-marino);
+    color: var(--sv-superficie);
+    border-color: var(--sv-marino);
+    box-shadow: none;
+}
+#modalImageEditor .tool-btn:focus-visible,
+#modalImageEditor .color-quick-btn:focus-visible,
+#modalImageEditor #drawColorPicker:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+#modalImageEditor .toolbar-divider { background: var(--sv-linea); width: 1px; margin: 0 4px; align-self: stretch; }
+#modalImageEditor .editor-toolbar label[for="drawColorPicker"] { color: var(--sv-texto) !important; font-size: var(--sv-t-2) !important; }
+#modalImageEditor #drawColorPicker { border: 1px solid var(--sv-linea) !important; border-radius: var(--sv-radio) !important; }
+#modalImageEditor .color-quick-btn { border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); transform: none; }
+#modalImageEditor .color-quick-btn:hover { border-color: var(--sv-marino); transform: none; box-shadow: 0 0 0 2px var(--sv-neutro-fondo); }
+#modalImageEditor .canvas-container {
+    background: var(--sv-neutro-fondo);
+    border: 1px solid var(--sv-linea);
+}
+
+/* ── Editor de tabla ── */
+#modalEditTable .modal-content > div[style*="gris-claro"] {
+    background: var(--sv-fondo) !important;
+    border: 1px solid var(--sv-linea);
+}
+#modalEditTable .modal-content > div[style*="gris-claro"] label {
+    color: var(--sv-texto-suave) !important;
+    font-size: var(--sv-t-1) !important;
+    font-weight: 600;
+}
+#modalEditTable .modal-content > div[style*="gris-claro"] input,
+#modalEditTable .modal-content > div[style*="gris-claro"] select,
+#modalEditTable .modal-content > div[style*="gris-claro"] textarea {
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea) !important;
+    border-radius: var(--sv-radio) !important;
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+}
+#modalEditTable .modal-content > div[style*="gris-claro"] input:focus,
+#modalEditTable .modal-content > div[style*="gris-claro"] select:focus,
+#modalEditTable .modal-content > div[style*="gris-claro"] textarea:focus {
+    outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino) !important;
+}
+/* Barra de filas y columnas (era marino con botones dorado y rojo literal) */
+#modalEditTable .modal-content > div[style*="azul-medio"] {
+    background: var(--sv-fondo) !important;
+    border: 1px solid var(--sv-linea);
+    flex-wrap: wrap;
+    align-items: center;
+}
+#modalEditTable .modal-content > div[style*="azul-medio"] > div[style*="width: 2px"] { background: var(--sv-linea) !important; width: 1px !important; align-self: stretch; }
+#modalEditTable .modal-content > div[style*="azul-medio"] button {
+    background: var(--sv-superficie) !important;
+    color: var(--sv-texto) !important;
+    border: 1px solid var(--sv-linea) !important;
+    border-radius: var(--sv-radio);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+    padding: 7px 12px;
+}
+#modalEditTable .modal-content > div[style*="azul-medio"] button:hover { background: var(--sv-neutro-fondo) !important; }
+#modalEditTable .modal-content > div[style*="azul-medio"] button[onclick^="remove"] {
+    color: var(--sv-error) !important;
+    border-color: var(--sv-error) !important;
+}
+#modalEditTable .modal-content > div[style*="azul-medio"] button[onclick^="remove"]:hover { background: var(--sv-error-fondo) !important; }
+#modalEditTable .modal-content > div[style*="azul-medio"] button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+#modalEditTable .modal-content > div[style*="azul-medio"] label {
+    color: var(--sv-texto) !important;
+    font-size: var(--sv-t-2) !important;
+    cursor: pointer;
+}
+#modalEditTable .modal-content > div[style*="max-height"] {
+    border: 1px solid var(--sv-linea) !important;
+    background: var(--sv-superficie) !important;
+}
+#modalEditTable .editing-table td input,
+#modalEditTable .editing-table td textarea {
+    color: var(--sv-texto);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+}
+#modalEditTable .editing-table td { border-color: var(--sv-linea) !important; }
+
+/* ── Captura desde el celular (ventana en la PC) ── */
+#modalMobileCapture .modal-content > p { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
+#modalMobileCapture #mobileCaptureSetup > div[style*="FAFBFC"] {
+    background: var(--sv-fondo) !important;
+    border: 1px solid var(--sv-linea) !important;
+}
+#modalMobileCapture #mobileQrImage { border-color: var(--sv-superficie) !important; background: var(--sv-superficie) !important; box-shadow: 0 2px 8px color-mix(in srgb, var(--sv-marino) 14%, transparent) !important; }
+#modalMobileCapture #mobileQrUrl { color: var(--sv-texto-suave); }
+#modalMobileCapture #mobileCaptureSetup [style*="font-size: 11px"] { font-size: var(--sv-t-2) !important; }
+#modalMobileCapture #mobileCaptureSetup [style*="font-size: 10px"] { font-size: var(--sv-t-1) !important; color: var(--sv-texto-suave) !important; }
+#modalMobileCapture #mobileCaptureSetup [style*="font-size: 12px"] { font-size: var(--sv-t-2) !important; }
+#modalMobileCapture #mobileIpSelectorContainer {
+    background: var(--sv-atencion-fondo) !important;
+    border-left: 3px solid var(--sv-atencion) !important;
+}
+#modalMobileCapture #mobileIpSelectorContainer label { color: var(--sv-atencion) !important; }
+#modalMobileCapture #mobileIpSelector {
+    background: var(--sv-superficie); color: var(--sv-texto);
+    border: 1px solid var(--sv-linea) !important; border-radius: var(--sv-radio) !important; font-family: var(--sv-fuente);
+}
+#modalMobileCapture #mobileSyncStatus { background: var(--sv-marino) !important; color: var(--sv-superficie) !important; font-size: var(--sv-t-2) !important; }
+#modalMobileCapture .spinner-mobile {
+    border-color: color-mix(in srgb, var(--sv-superficie) 35%, transparent) !important;
+    border-top-color: var(--sv-superficie) !important;
+}
+#modalMobileCapture #mobileCaptureSetup div[style*="gris-claro"] { background: var(--sv-fondo) !important; border: 1px solid var(--sv-linea); }
+#modalMobileCapture #mobilePhotosCount,
+#modalMobileCapture #mobileSessionToken { color: var(--sv-marino) !important; }
+#modalMobileCapture #mobileLastPhoto {
+    background: var(--sv-bien-fondo) !important;
+    border-left: 3px solid var(--sv-bien) !important;
+}
+#modalMobileCapture #mobileLastPhoto strong { color: var(--sv-bien) !important; }
+#modalMobileCapture #mobileLastPhotoText { color: var(--sv-texto) !important; font-size: var(--sv-t-2); }
+
+/* ── Vista del celular (pagina ?mobile=): mismas paletas, letra legible ── */
+#mobileViewOverlay { background: var(--sv-fondo); color: var(--sv-texto); font-family: var(--sv-fuente); }
+#mobileViewOverlay .mvHeader { background: var(--sv-marino); color: var(--sv-superficie); box-shadow: 0 2px 6px color-mix(in srgb, var(--sv-marino) 25%, transparent); }
+#mobileViewOverlay .mvHeader h2 { font-size: var(--sv-t-5); font-weight: 600; }
+#mobileViewOverlay .mvBack { background: color-mix(in srgb, var(--sv-superficie) 16%, transparent); color: var(--sv-superficie); }
+#mobileViewOverlay .mvBack:focus-visible,
+#mobileViewOverlay .mvBtn:focus-visible,
+#mobileViewOverlay .mvQueueNav:focus-visible,
+#mobileViewOverlay .mvRotateBtn:focus-visible,
+#mobileViewOverlay .mvCard:focus-visible,
+#mobileViewOverlay .mvCaptureLabel:focus-within { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+#mobileViewOverlay .mvHeader .mvBack:focus-visible { outline-color: var(--sv-superficie); }
+#mobileViewOverlay .mvSubtitle { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvCard { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-left: 4px solid var(--sv-bien); box-shadow: none; }
+#mobileViewOverlay .mvCard.finalized { border-left-color: var(--sv-neutro); opacity: 1; }
+#mobileViewOverlay .mvCard h3 { color: var(--sv-marino); font-size: var(--sv-t-4); }
+#mobileViewOverlay .mvCard .mvMeta { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvBadge { font-size: var(--sv-t-1); }
+#mobileViewOverlay .mvBadge.green { background: var(--sv-bien-fondo); color: var(--sv-bien); }
+#mobileViewOverlay .mvBadge.gray { background: var(--sv-neutro-fondo); color: var(--sv-neutro); }
+#mobileViewOverlay .mvForm label { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvForm input,
+#mobileViewOverlay .mvForm select,
+#mobileViewOverlay .mvForm textarea { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); font-size: var(--sv-t-4); }
+#mobileViewOverlay .mvForm input:focus,
+#mobileViewOverlay .mvForm select:focus,
+#mobileViewOverlay .mvForm textarea:focus { outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino); }
+#mobileViewOverlay .mvBtn.primary,
+#mobileViewOverlay .mvBtn.success { background: var(--sv-marino); color: var(--sv-superficie); }
+#mobileViewOverlay .mvBtn:disabled { opacity: 0.55; }
+#mobileViewOverlay .mvBtn.secondary { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); }
+#mobileViewOverlay .mvPhotoPreview { background: var(--sv-neutro-fondo); }
+#mobileViewOverlay .mvCaptureLabel { border-color: var(--sv-marino); background: var(--sv-superficie); }
+#mobileViewOverlay .mvCaptureLabel svg { stroke: var(--sv-marino); }
+#mobileViewOverlay .mvCaptureLabel .mvCaptureTxt { color: var(--sv-marino); }
+#mobileViewOverlay .mvCaptureLabel .mvCaptureSub { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvCaptureLabel.mvCaptureAlt { border-color: var(--sv-linea); }
+#mobileViewOverlay .mvCaptureLabel.mvCaptureAlt svg { stroke: var(--sv-neutro); }
+#mobileViewOverlay .mvCaptureLabel.mvCaptureAlt .mvCaptureTxt { color: var(--sv-neutro); }
+#mobileViewOverlay .mvSpinner { border-color: var(--sv-neutro-fondo); border-top-color: var(--sv-marino); }
+#mobileViewOverlay .mvEmpty { color: var(--sv-texto-suave); font-size: var(--sv-t-3); }
+#mobileViewOverlay .mvQueueNav,
+#mobileViewOverlay .mvRotateBtn { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); }
+#mobileViewOverlay .mvQueueLabel { color: var(--sv-texto); font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvRotateBtn { font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvToast { background: var(--sv-marino); color: var(--sv-superficie); font-size: var(--sv-t-2); }
+#mobileViewOverlay .mvToast.success,
+.mvToast.success { background: var(--sv-bien); }
+#mobileViewOverlay .mvToast.error,
+.mvToast.error { background: var(--sv-error); }
+/* colores y tamanos fijados en linea dentro de la vista del celular */
+#mobileViewOverlay [style*="717D8A"] { color: var(--sv-texto-suave) !important; }
+#mobileViewOverlay [style*="font-size: 11px"] { font-size: var(--sv-t-2) !important; }
+#mobileViewOverlay [style*="font-size: 10px"] { font-size: var(--sv-t-1) !important; }
+#mobileViewOverlay [style*="ffc000"] { color: var(--sv-atencion) !important; }
+#mobileViewOverlay #mvSyncIndicator { color: var(--sv-bien) !important; }
+#mobileViewOverlay #mvSyncIndicator > span { background: var(--sv-bien) !important; }
+#mobileViewOverlay #mvSyncIndicator[style*="220, 53, 69"] { color: var(--sv-error) !important; }
+#mobileViewOverlay #mvSyncIndicator[style*="220, 53, 69"] > span { background: var(--sv-error) !important; }
+
+/* ── Mapa de procesos (envoltorio; el mapa en si es process-map.html) ── */
+#modalProcessMap { font-family: var(--sv-fuente); }
+#modalProcessMap button:hover { background: color-mix(in srgb, var(--sv-superficie) 14%, transparent) !important; }
+#modalProcessMap button:focus-visible { outline: 2px solid var(--sv-superficie); outline-offset: 2px; }
+#mobileViewOverlay #mvSyncIndicator[style*="255, 192, 0"] { color: var(--sv-atencion) !important; }
+#mobileViewOverlay #mvSyncIndicator[style*="255, 192, 0"] > span { background: var(--sv-atencion) !important; }
