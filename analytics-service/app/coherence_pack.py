@@ -19,7 +19,9 @@ Un salto (RA-001, RA-003 sin RA-002) es una no-conformidad.
 import re
 from typing import Any
 
-from .riesgo import riesgos_fuera_de_escala
+from .riesgo import (
+    riesgos_fuera_de_escala, componentes_ira, leer_hlra, riesgos_evra, escala_de_documento,
+)
 
 
 # ── Patrones de ID (deben coincidir con tracer.py) ────────────────────────────
@@ -387,10 +389,26 @@ def build_coherence_pack(
             })
 
     # Riesgos del RA con S, P o D fuera del rango de la escala declarada (document.escalaRiesgo).
+    # Lo mismo para IRA, HLRA y EVRA: la escala es una sola (riesgo.py).
     from .tracer import _extract_ra_risks
     ra_doc = documents.get('RA')
     if isinstance(ra_doc, dict) and ra_doc:
-        blocking.extend(riesgos_fuera_de_escala(ra_doc, _extract_ra_risks(ra_doc)))
+        blocking.extend(riesgos_fuera_de_escala(ra_doc, _extract_ra_risks(ra_doc), 'RA'))
+    ira_doc = documents.get('IRA')
+    if isinstance(ira_doc, dict) and ira_doc:
+        blocking.extend(riesgos_fuera_de_escala(ira_doc, componentes_ira(ira_doc), 'IRA'))
+    hlra_doc = documents.get('HLRA')
+    if isinstance(hlra_doc, dict) and hlra_doc:
+        hl = leer_hlra(hlra_doc)
+        if hl['fueraDeRango']:
+            blocking.extend(riesgos_fuera_de_escala({}, {'IRO': hl}, 'HLRA'))
+    evra_doc = documents.get('EVRA')
+    if isinstance(evra_doc, dict) and evra_doc:
+        blocking.extend(riesgos_fuera_de_escala(evra_doc, riesgos_evra(evra_doc), 'EVRA'))
+
+    # Escala declarada por cada documento que evalua riesgo (los protocolos declaran la del documento de origen).
+    risk_scales = {t: escala_de_documento(documents[t])[0] for t in ('RA', 'IRA', 'HLRA', 'EVRA')
+                   if isinstance(documents.get(t), dict) and documents.get(t)}
 
     # 3. Calcular cobertura de URS
     urs_with_iq:  set[str] = set()
@@ -518,6 +536,14 @@ def build_coherence_pack(
         'generationConstraints': generating_constraints,
         'isClean': not sequence_gaps and not reference_errors and not blocking,
     }
+    pack['riskScales'] = risk_scales
+    # Documento que se va a generar -> escala que debe declarar en document.escalaRiesgo.
+    origen_escala = {'PIQ': 'IRA', 'IIQ': 'IRA', 'RIQ': 'IRA', 'POQ': 'RA', 'IOQ': 'RA', 'ROQ': 'RA',
+                     'PPQ': 'RA', 'IPQ': 'RA', 'RPQ': 'RA'}
+    if generating_for in ('RA', 'IRA', 'HLRA', 'EVRA'):
+        pack['generationConstraints']['escalaRiesgo'] = 'v2'      # documento nuevo: siempre v2
+    elif generating_for in origen_escala and origen_escala[generating_for] in risk_scales:
+        pack['generationConstraints']['escalaRiesgo'] = risk_scales[origen_escala[generating_for]]
     if no_data:
         pack['note'] = ('Sin datos: no se recibio ningun documento de los tipos que aportan ids '
                         f'({", ".join(DOC_ORDER)}). Los inventarios estan vacios porque no hay '
