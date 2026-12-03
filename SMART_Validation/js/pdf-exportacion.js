@@ -35,15 +35,15 @@ function showWatermarkPicker() {
         if (existing) existing.remove();
         const overlay = document.createElement('div');
         overlay.id = 'wm-picker-overlay';
-        overlay.setAttribute('style', 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:99999;display:flex;align-items:center;justify-content:center;');
+        overlay.setAttribute('style', 'position:fixed;inset:0;background:color-mix(in srgb, var(--sv-marino) 55%, transparent);z-index:99999;display:flex;align-items:center;justify-content:center;');
         overlay.innerHTML = `
-            <div style="background:#1e2d3e;border:1px solid #3a5068;border-radius:10px;padding:24px 28px;min-width:320px;box-shadow:0 8px 32px rgba(0,0,0,0.5);">
-                <div style="font-size:13px;font-weight:700;color:#7ab3d4;margin-bottom:16px;text-align:center;text-transform:uppercase;letter-spacing:.5px;">Marca de agua</div>
+            <div style="background:var(--sv-superficie);border:1px solid var(--sv-linea);border-radius:8px;padding:24px 28px;min-width:320px;box-shadow:0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent);font-family:var(--sv-fuente);">
+                <div style="font-size:15px;font-weight:600;color:var(--sv-marino);margin-bottom:16px;text-align:center;">Marca de agua</div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                    <button data-val="none" style="padding:10px;font-size:12px;font-weight:700;background:#213b50;color:#e0e8f4;border:1px solid #3a5068;border-radius:6px;cursor:pointer;">Sin marca</button>
-                    <button data-val="borrador" style="padding:10px;font-size:12px;font-weight:700;background:#4a1a1a;color:#e74c3c;border:1px solid #e74c3c;border-radius:6px;cursor:pointer;">BORRADOR</button>
-                    <button data-val="confidencial" style="padding:10px;font-size:12px;font-weight:700;background:#1a2a4a;color:#2980B9;border:1px solid #2980B9;border-radius:6px;cursor:pointer;">CONFIDENCIAL</button>
-                    <button data-val="aprobado" style="padding:10px;font-size:12px;font-weight:700;background:#1a4a2a;color:#27AE60;border:1px solid #27AE60;border-radius:6px;cursor:pointer;">APROBADO</button>
+                    <button data-val="none" style="padding:10px;font-size:13px;font-weight:700;background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-radius:6px;cursor:pointer;">Sin marca</button>
+                    <button data-val="borrador" style="padding:10px;font-size:13px;font-weight:700;background:var(--sv-error-fondo);color:var(--sv-error);border:1px solid var(--sv-error);border-radius:6px;cursor:pointer;">BORRADOR</button>
+                    <button data-val="confidencial" style="padding:10px;font-size:13px;font-weight:700;background:var(--sv-neutro-fondo);color:var(--sv-neutro);border:1px solid var(--sv-neutro);border-radius:6px;cursor:pointer;">CONFIDENCIAL</button>
+                    <button data-val="aprobado" style="padding:10px;font-size:13px;font-weight:700;background:var(--sv-bien-fondo);color:var(--sv-bien);border:1px solid var(--sv-bien);border-radius:6px;cursor:pointer;">APROBADO</button>
                 </div>
             </div>`;
         document.body.appendChild(overlay);
