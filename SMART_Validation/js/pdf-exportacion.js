@@ -956,7 +956,6 @@ function calculateTestStats(evidences) {
 // ---- Resumen de resultados (prueba, carpeta y proyecto): pocos numeros clave y una tabla limpia con barras finas ----
 // Mismos colores del informe; en lugar de la torta y las cajas de numeros gigantes.
 function _pdfNumerosClave(celdas) {
-    const n = celdas.length;
     return {
         table: {
             widths: celdas.map(() => '*'),
@@ -972,8 +971,7 @@ function _pdfNumerosClave(celdas) {
         },
         layout: {
             hLineWidth: () => 0,
-            vLineWidth: (i) => (i > 0 && i < n) ? 3 : 0,
-            vLineColor: () => COLORS.white
+            vLineWidth: () => 0
         },
         margin: [0, 0, 0, 10]
     };
