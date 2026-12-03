@@ -593,7 +593,8 @@ def _estado_finalizado(db, proj_id: str) -> dict:
     """Que esta finalizado en el servidor: {'proyecto': bool, 'pruebas': set(ids saneados)}. La regla es la del canal
     snapshot/delta (sync_delta: un registro finalizado es inmutable): manda el snapshot; para las pruebas que el
     snapshot no tiene se usa la fila de test_executions."""
-    finalizadas, conocidas, proyecto = set(), set(), False
+    finalizadas, conocidas, proyecto, referenciadas = set(), set(), False, set()
+    pref = _limpiar_id_evidencia(proj_id) + "_"
     row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
     if row and row["snapshot_json"]:
         try:
@@ -609,22 +610,47 @@ def _estado_finalizado(db, proj_id: str) -> dict:
                     conocidas.add(tid)
                     if t.get("finalized"):
                         finalizadas.add(tid)
-    for r in db.execute("SELECT test_id, finalized FROM test_executions WHERE project_id=?", (proj_id,)).fetchall():
+                    for ev in t.get("evidences") or []:
+                        clave = (ev.get("uid") or ev.get("step")) if isinstance(ev, dict) else None
+                        if clave is not None and clave != "":
+                            referenciadas.add(_limpiar_id_evidencia(f"{pref}{tid}_evidence_{clave}")[:300])
+    for r in db.execute("SELECT test_id, finalized, evidence_ids FROM test_executions WHERE project_id=?",
+                        (proj_id,)).fetchall():
         tid = _limpiar_id_evidencia(r["test_id"])
         if tid not in conocidas and r["finalized"]:
             finalizadas.add(tid)
-    return {"proyecto": proyecto, "pruebas": finalizadas}
+        try:
+            ids = json.loads(r["evidence_ids"]) if r["evidence_ids"] else []
+        except Exception:
+            ids = []
+        for i in ids if isinstance(ids, list) else []:
+            if isinstance(i, str):
+                referenciadas.add(_limpiar_id_evidencia(i)[:300])
+    return {"proyecto": proyecto, "pruebas": finalizadas, "referenciadas": referenciadas}
 
 
-def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str):
-    """Mensaje de rechazo (409) si la evidencia es de una prueba o de un proyecto finalizado; None si se puede tocar."""
+def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
+    return bool(db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
+                           (str(compound_id)[:300], proj_id)).fetchone())
+
+
+def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str, existe=None):
+    """Mensaje de rechazo (409) si la evidencia es de una prueba o de un proyecto finalizado; None si se puede tocar.
+    `existe`: None = no admite excepción (borrado); False = es una subida y el servidor todavía no tiene esa imagen:
+    se acepta la PRIMERA subida de una imagen que la prueba finalizada ya tenía referenciada (el navegador sube en
+    segundo plano y la persona pudo finalizar antes). Reemplazar (True) o agregar una no referenciada se rechaza."""
+    cid = str(compound_id)[:300]
     if estado["proyecto"]:
-        return "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia. Reabrilo primero."
-    tid = _evidencia_test_id(proj_id, compound_id)
-    if tid is not None and tid in estado["pruebas"]:
-        return (f"La prueba {tid} está finalizada: no se puede subir, cambiar ni borrar su evidencia. "
-                "Reabrila primero.")
-    return None
+        msg = "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia. Reabrilo primero."
+    else:
+        tid = _evidencia_test_id(proj_id, cid)
+        if tid is None or tid not in estado["pruebas"]:
+            return None
+        msg = (f"La prueba {tid} está finalizada: no se puede subir, cambiar ni borrar su evidencia. "
+               "Reabrila primero.")
+    if existe is False and cid in estado["referenciadas"]:
+        return None
+    return msg
 
 
 def _nombres_superadmin(db) -> frozenset:
@@ -5377,7 +5403,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         # Evidencia de una prueba o un proyecto finalizado: se rechaza el pedido entero (todo o nada).
         estado = _estado_finalizado(db, proj_id)
         for cid, _ in lote:
-            bloqueo = _evidencia_bloqueada(estado, proj_id, str(cid)[:300])
+            bloqueo = _evidencia_bloqueada(estado, proj_id, str(cid)[:300],
+                                           _evidencia_existe(db, proj_id, str(cid)[:300]))
             if bloqueo:
                 return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         altas, reemplazos = [], []
@@ -5392,10 +5419,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             if self._store_evidence(db, cid, proj_id, data, now):
                 saved += 1
                 (reemplazos if existia else altas).append(cid)
-        self._auditar_subida(db, user, proj_id, altas, reemplazos)
+        self._auditar_subida(db, user, proj_id, altas, reemplazos, estado)
         return self._send_json(200, {"ok": True, "saved": saved})
 
-    def _auditar_subida(self, db, user, proj_id, altas, reemplazos):
+    def _auditar_subida(self, db, user, proj_id, altas, reemplazos, estado=None):
         """Deja constancia de evidencias subidas (altas) y reemplazadas, sin el contenido de las imágenes."""
         for ids, accion, verbo in ((altas, "evidence_upload", "Subió"), (reemplazos, "evidence_replace", "Reemplazó")):
             if not ids:
@@ -5403,9 +5430,13 @@ class SyncHandler(BaseHTTPRequestHandler):
             tids = sorted({t for t in (_evidencia_test_id(proj_id, i) for i in ids) if t})
             pref = _limpiar_id_evidencia(proj_id) + "_"
             cortos = [i[len(pref):] if i.startswith(pref) else i for i in ids]     # sin el prefijo del proyecto
+            # Primera subida tardía: la prueba (o el proyecto) ya estaba finalizada cuando llegó la imagen.
+            tardia = bool(estado) and accion == "evidence_upload" and any(
+                _evidencia_bloqueada(estado, proj_id, i) for i in ids)
             _auditar(db, user, accion, proj_id, None,
                      f"{verbo} {len(ids)} evidencia(s): {_ids_resumen(cortos, 4)}"
-                     + (f" (prueba {_ids_resumen(tids, 4)})" if tids else ""), self._get_client_ip())
+                     + (f" (prueba {_ids_resumen(tids, 4)})" if tids else "")
+                     + (" - subida tardía: la prueba ya estaba finalizada" if tardia else ""), self._get_client_ip())
 
     def _api_evidence_image_upload(self, proj_id, compound_id, user):
         """POST /api/projects/{id}/evidence/{compound_id} — subida individual."""
@@ -5414,7 +5445,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
-        bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, str(compound_id)[:300])
+        estado = _estado_finalizado(db, proj_id)
+        bloqueo = _evidencia_bloqueada(estado, proj_id, str(compound_id)[:300],
+                                       _evidencia_existe(db, proj_id, compound_id))
         if bloqueo:
             return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         body = self._read_json_body()
@@ -5431,7 +5464,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                              (cid, proj_id)).fetchone()
         if not self._store_evidence(db, cid, proj_id, data, now):
             return self._send_json(500, {"ok": False, "error": "Error al guardar imagen"})
-        self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [])
+        self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [], estado)
         return self._send_json(200, {"ok": True})
 
     @staticmethod
@@ -5498,7 +5531,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
-        bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, str(compound_id)[:300])
+        estado = _estado_finalizado(db, proj_id)
+        _en_disco = any(os.path.exists(os.path.join(EVIDENCE_DIR, str(compound_id) + _e))
+                        for _e in (".jpg", ".png", ".webp", ".gif"))
+        bloqueo = _evidencia_bloqueada(estado, proj_id, str(compound_id)[:300],
+                                       _evidencia_existe(db, proj_id, compound_id) or _en_disco)
         if bloqueo:
             return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         body = self._read_json_body()
@@ -5516,7 +5553,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not self._store_evidence(db, compound_id, proj_id, raw, time.time()):
                 return self._send_json(500, {"ok": False, "error": "Error guardando imagen"})
             cid = str(compound_id)[:300]
-            self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [])
+            self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [], estado)
             return self._send_json(200, {"ok": True})
 
         # Fallback: filesystem (dev / sin R2)
@@ -5548,7 +5585,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             print(f"[EVIDENCE] Error guardando {compound_id}: {exc}")
             return self._send_json(500, {"ok": False, "error": "Error guardando imagen"})
         _cid = str(compound_id)[:300]
-        self._auditar_subida(db, user, proj_id, [] if _existia_fs else [_cid], [_cid] if _existia_fs else [])
+        self._auditar_subida(db, user, proj_id, [] if _existia_fs else [_cid], [_cid] if _existia_fs else [], estado)
         return self._send_json(200, {"ok": True})
 
     def _api_evidence_get(self, compound_id, user):
