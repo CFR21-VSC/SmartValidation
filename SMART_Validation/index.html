@@ -442,10 +442,9 @@
                 <span class="sys-chip-val proj-chip-name" style="color:#FFD9B0;">—</span>
             </button>
             <button class="sys-chip" onclick="openEditProject()" title="Editar datos del proyecto activo — GAMP, cliente, firmantes" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.2);padding:4px 10px;">
-                <span style="font-size:13px;">⚙</span>
+                <span class="sys-chip-label">Editar</span>
             </button>
             <button class="sys-chip" onclick="openFirmasSuite()" title="Abrir Suite de Revisión y Firmas" style="background:rgba(76,175,80,0.15);border-color:rgba(76,175,80,0.4);padding:4px 12px;gap:5px;">
-                <span style="font-size:13px;">✍</span>
                 <span class="sys-chip-label" style="color:#A5D6A7;">Suite Firmas</span>
             </button>
             <button class="sys-chip sys-panel-trigger" onclick="toggleSysPanel()" title="Empresa · Sistema · Ejecutor" style="gap:6px;">
@@ -470,7 +469,7 @@
             </button>
             <button id="btnUserOptions" onclick="toggleUserMenu(event)" title="Menu de usuario" style="display:none; background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#FFF; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:11px;">▾</button>
             <div id="userOptionsMenu" style="display:none; position:fixed; top:42px; right:14px; background:#1F3C56; border:1px solid #405A75; border-radius:5px; padding:6px; min-width:200px; box-shadow:0 4px 16px rgba(0,0,0,0.4); z-index:99000;">
-                <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openFirmasSuite();" class="user-menu-item" id="menuReviewDashboard">✍ Suite de Firmas</button>
+                <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openFirmasSuite();" class="user-menu-item" id="menuReviewDashboard">Suite de Firmas</button>
                 <button onclick="document.getElementById('userOptionsMenu').style.display='none'; handleLogout();" class="user-menu-item user-menu-item-danger">→ Cerrar sesión</button>
             </div>
         </div>
@@ -997,7 +996,7 @@
             <span class="csb-sep">·</span>
             <!-- Modo manual -->
             <span id="csb-manual" class="csb-section">
-                <button class="csb-capture-now" onclick="captureNextEmpty()" title="Capturar ahora (también F9)">📷 Capturar</button>
+                <button class="csb-capture-now" onclick="captureNextEmpty()" title="Capturar ahora (también F9)">Capturar</button>
                 <span class="csb-sep">·</span>
                 <span class="csb-hint">Ráfaga automática:</span>
                 <button class="csb-rafaga" onclick="startAutoCapture(3)">3s</button>
@@ -1009,9 +1008,9 @@
                 <span class="csb-auto-label">Auto-captura cada <strong id="csb-interval-val">—</strong>s</span>
                 <span class="csb-sep">·</span>
                 <span>Próxima en <strong id="csb-countdown">—</strong>s</span>
-                <button class="csb-stop-auto" onclick="stopAutoCapture()">⏹ Pausar</button>
+                <button class="csb-stop-auto" onclick="stopAutoCapture()">Pausar</button>
             </span>
-            <button onclick="openCapturePiP()" class="csb-pip" title="Abrir ventana flotante (flota sobre otras apps)">🗗 Flotante</button>
+            <button onclick="openCapturePiP()" class="csb-pip" title="Abrir ventana flotante (flota sobre otras apps)">Flotante</button>
             <button onclick="stopCaptureSession()" class="csb-stop">✕ Cerrar sesión</button>
         </div>
 
@@ -1092,7 +1091,7 @@
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
                 <h3 style="flex:1; margin:0; color:#FFF; font-size:15px;">Vista Previa del Libro de Validación</h3>
                 <span id="bookPreviewMeta" style="font-size:11px; color:#C8DCEE; font-style:italic;">— compilado —</span>
-                <button id="bookAttachBtn" onclick="ValidationSuite.bookPreview.attachToProject()" style="background:#C8921A; color:#1F3C56; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:700; font-size:12px;" title="Adjuntar este PDF a la carpeta del proyecto activo (IndexedDB)">📎 Adjuntar al proyecto</button>
+                <button id="bookAttachBtn" onclick="ValidationSuite.bookPreview.attachToProject()" style="background:#C8921A; color:#1F3C56; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:700; font-size:12px;" title="Adjuntar este PDF a la carpeta del proyecto activo (IndexedDB)">Adjuntar al proyecto</button>
                 <button onclick="ValidationSuite.bookPreview.download()" style="background:#1E7E34; color:#FFF; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:600; font-size:12px;">Descargar PDF</button>
                 <button onclick="ValidationSuite.bookPreview.close()" style="background:rgba(255,255,255,0.15); color:#FFF; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-size:18px; line-height:1;">&times;</button>
             </div>
@@ -1204,7 +1203,7 @@
     <div id="modalBookInfo" class="modal modal-theme-book" style="display:none;">
         <div class="modal-content" style="max-width:620px; max-height:85vh; overflow:auto;">
             <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-                <h3 style="flex:1; margin:0; color:#1E7E34;">★ Libro de Validación</h3>
+                <h3 style="flex:1; margin:0; color:#1E7E34;">Libro de Validación</h3>
                 <button onclick="document.getElementById('modalBookInfo').style.display='none'" style="background:none; border:none; font-size:24px; cursor:pointer; color:#586574;">&times;</button>
             </div>
             <p style="margin:0 0 12px 0; font-size:13px; line-height:1.5; color:#1F2A36;">
@@ -1237,7 +1236,7 @@
             <div style="background:#EAF1F8; padding:10px 12px; border-left:3px solid #1F3C56; border-radius:4px; font-size:12px;">
                 <strong>Cómo se genera:</strong><br>
                 1. Al crear un proyecto nuevo desde <strong>Suite Proyectos</strong>, los docs base (HLRA + VP + URS + RA + IRA) se cargan automáticamente. Para sumar otros docs, usá <strong>Suite Evidencias → Importar docs al proyecto</strong>, o cargá la Demo DRP.<br>
-                2. Suite Libro de Validación → <strong>★ Generar Libro de Validación</strong>.<br>
+                2. Suite Libro de Validación → <strong>Generar Libro de Validación</strong>.<br>
                 3. Confirmá la decisión global y el período del ciclo.<br>
                 4. Se descarga el PDF compilado.
             </div>
@@ -1619,7 +1618,6 @@
     <div id="modalRecovery" class="modal auth-modal" style="display:none;">
         <div class="auth-card">
             <div class="auth-header">
-                <div style="font-size:42px; line-height:1;">🔐</div>
                 <div class="auth-title">Recuperar contraseña</div>
                 <div class="auth-subtitle">Responde tu pregunta secreta para restablecer</div>
             </div>
@@ -2260,7 +2258,7 @@
                     <button onclick="copyDesviosToClipboard()"
                             style="padding:6px 14px; border:1px solid #64748b; border-radius:5px;
                                    background:none; cursor:pointer; font-size:12px; color:#374151; white-space:nowrap;">
-                        📋 Copiar
+                        Copiar
                     </button>
                     <button id="btnEnviarDesvios" onclick="sendDesviosReport()"
                             style="padding:6px 16px; border:none; border-radius:5px;
@@ -3406,7 +3404,6 @@
 
                 <!-- Branding -->
                 <div class="vs-hdr-brand">
-                    <span class="vs-hdr-icon">⚗️</span>
                     <span class="vs-hdr-title">Suite GxP</span>
                 </div>
                 <span class="vs-hdr-sep"></span>
@@ -3415,10 +3412,10 @@
                 <div class="vs-hdr-group">
                     <select id="vsProjectDocSelector" class="vs-hdr-select vs-hdr-select-project"
                         title="Editar un documento del proyecto activo (los cambios se guardan al paquete)">
-                        <option value="">📂 Proyecto activo</option>
+                        <option value="">Proyecto activo</option>
                     </select>
                     <button id="vsDeleteDocBtn" class="vs-hdr-btn vs-hdr-btn-danger"
-                        onclick="vsDeleteSelectedDoc()" disabled title="Eliminar documento del proyecto">🗑</button>
+                        onclick="vsDeleteSelectedDoc()" disabled title="Eliminar documento del proyecto" aria-label="Eliminar documento del proyecto">Quitar</button>
                 </div>
                 <span class="vs-hdr-sep"></span>
 
@@ -3458,13 +3455,13 @@
                 <!-- Grupo 3: Archivo / portabilidad -->
                 <div class="vs-hdr-group">
                     <button class="vs-hdr-btn" onclick="vsImportJSON()"
-                        title="Importar documento desde un archivo JSON">📥 Importar</button>
+                        title="Importar documento desde un archivo JSON">Importar</button>
                     <button class="vs-hdr-btn" onclick="vsExportProject()"
-                        title="Exportar proyecto completo (todos sus documentos)">📤 Exportar proy.</button>
+                        title="Exportar proyecto completo (todos sus documentos)">Exportar proy.</button>
                     <button class="vs-hdr-btn" onclick="vsImportProject()"
-                        title="Importar un proyecto desde archivo .project.json">📦 Importar proy.</button>
+                        title="Importar un proyecto desde archivo .project.json">Importar proy.</button>
                     <button class="vs-hdr-btn" onclick="vsExportJSON()"
-                        title="Descargar el documento actual como JSON">⬇ JSON</button>
+                        title="Descargar el documento actual como JSON">JSON</button>
                 </div>
                 <span class="vs-hdr-sep"></span>
 
@@ -3472,32 +3469,32 @@
                 <div class="vs-hdr-group">
                     <button id="vsBtnSaveToProject" class="vs-hdr-btn vs-hdr-btn-save vs-btn-action"
                         onclick="vsSaveToProject()" disabled
-                        title="Guardar cambios del documento en el proyecto activo">💾 Guardar</button>
+                        title="Guardar cambios del documento en el proyecto activo">Guardar</button>
                     <button id="vsBtnGenEV" class="vs-hdr-btn vs-hdr-btn-ai vs-btn-action"
                         onclick="vsOpenEVAIModal()"
-                        title="Generar documento con IA" style="display:none;">✨ Generar IA</button>
+                        title="Generar documento con IA" style="display:none;">Generar IA</button>
                     <button class="vs-hdr-btn" onclick="vsClearEditor()"
                         title="Cerrar documento actual sin eliminar nada">✕ Limpiar</button>
                     <button class="vs-hdr-btn" onclick="openMacroPanel()"
-                        title="Configuración macro: cambiar campos en todos los documentos">⚙ Macro</button>
+                        title="Configuración macro: cambiar campos en todos los documentos">Macro</button>
                 </div>
                 <span class="vs-hdr-sep"></span>
 
                 <!-- Grupo 5: Preview y descarga PDF -->
                 <div class="vs-hdr-group">
                     <button class="vs-hdr-btn vs-hdr-btn-primary vs-btn-action"
-                        onclick="vsRenderPreview()" title="Generar PDF y mostrar preview">👁 Preview</button>
+                        onclick="vsRenderPreview()" title="Generar PDF y mostrar preview">Preview</button>
                     <button class="vs-hdr-btn vs-hdr-btn-primary vs-btn-action"
-                        onclick="vsDownloadPDF()" title="Descargar PDF final">⬇ PDF</button>
+                        onclick="vsDownloadPDF()" title="Descargar PDF final">PDF</button>
                     <button id="vsBtnDownloadAll" class="vs-hdr-btn vs-btn-secondary"
-                        onclick="vsDownloadAllPDFs()" title="Descargar todos los PDFs del proyecto">⬇ Todos</button>
+                        onclick="vsDownloadAllPDFs()" title="Descargar todos los PDFs del proyecto">Todos</button>
                 </div>
                 <span class="vs-hdr-sep"></span>
 
                 <!-- Grupo 6: Suite de Revisión y Firmas (bridge) -->
                 <div class="vs-hdr-group">
                     <button id="vsBtnSendFirmas" class="vs-hdr-btn vs-btn-action" onclick="vsSendToFirmas()"
-                        style="display:none;" title="Enviar este documento a la Suite de Revisión y Firmas">📤 Enviar a Firmas</button>
+                        style="display:none;" title="Enviar este documento a la Suite de Revisión y Firmas">Enviar a Firmas</button>
                     <button id="vsFirmasAviso" class="vs-hdr-btn" onclick="openFirmasSuite()"
                         style="display:none; background:transparent; border:none; color:#e87a8a; font-size:11px; font-weight:600; cursor:pointer;" title="Abrir la Suite de Revisión y Firmas"></button>
                 </div>
@@ -3523,14 +3520,13 @@
 
             <!-- FIRMAS BAR: banner informativo — la firma ya no es por doc sino por rondas en Portal Firmas -->
             <div id="vsSignDocBar" style="display:none; padding:6px 16px; background:#081526; border-bottom:1px solid rgba(200,146,26,0.2); align-items:center; gap:10px; flex-wrap:wrap; font-size:12px;">
-                <span style="font-size:13px;">🔏</span>
                 <span style="font-weight:700; color:#C8921A; font-size:11px;">Este documento tiene sección de firmas.</span>
                 <span style="color:#7A9AB8; font-size:11px;">La revisión y firma se gestionan desde la Suite de Revisión y Firmas.</span>
                 <span style="margin-left:auto; font-size:10px; color:#3A5A72; font-style:italic;">Compliance 21 CFR Part 11 · hash SHA-256</span>
                 <button type="button"
                     onclick="openFirmasSuite()"
                     style="padding:4px 14px; font-size:11px; font-weight:700; background:#C8921A; color:#0B2341; border:none; border-radius:5px; cursor:pointer;">
-                    ✍ Suite Firmas →
+                    Suite Firmas →
                 </button>
             </div>
 
@@ -3563,8 +3559,8 @@
                 <div class="vs-pane vs-pane-left">
                     <div class="vs-pane-header" style="display:flex; align-items:center; gap:8px;">
                         <div class="vs-edit-toggle" role="tablist" aria-label="Modo de edición">
-                            <button id="vsEditModeVisual" type="button" class="vs-edit-toggle-btn active" title="Vista documento — editás como en Word">📄 Vista documento</button>
-                            <button id="vsEditModeJson" type="button" class="vs-edit-toggle-btn" title="Modo técnico avanzado">⚙ Técnico</button>
+                            <button id="vsEditModeVisual" type="button" class="vs-edit-toggle-btn active" title="Vista documento — editás como en Word">Vista documento</button>
+                            <button id="vsEditModeJson" type="button" class="vs-edit-toggle-btn" title="Modo técnico avanzado">Técnico</button>
                         </div>
                         <span id="vsJsonStats" style="font-weight: normal; font-size: 11px; color: var(--vsc-gris); margin-left:auto;">—</span>
                     </div>
@@ -3580,7 +3576,7 @@
                     <!-- Barra de guardado de la vista visual -->
                     <div id="vsVisualSaveBar" class="vs-visual-save-bar">
                         <span class="vs-visual-save-hint">Editás en modo documento. Click <strong>Guardar cambios</strong> para confirmar las ediciones.</span>
-                        <button id="vsVisualApplyBtn" class="vs-btn-action" style="background:#1E7E34;" type="button">💾 Guardar cambios</button>
+                        <button id="vsVisualApplyBtn" class="vs-btn-action" style="background:#1E7E34;" type="button">Guardar cambios</button>
                     </div>
                 </div>
 
@@ -3602,14 +3598,14 @@
             <!-- ── Panel de Configuración Macro ──────────────────────────────── -->
             <div id="vsMacroPanel" class="vs-macro-panel" onclick="event.stopPropagation();" onmousedown="event.stopPropagation();" onchange="event.stopPropagation();">
                 <div class="vmp-header">
-                    <span class="vmp-title">⚙ Configuración Macro</span>
+                    <span class="vmp-title">Configuración Macro</span>
                     <button class="vmp-close" onclick="closeMacroPanel()" title="Cerrar">×</button>
                 </div>
                 <div class="vmp-body">
 
                     <!-- Sección 1: Datos del Proyecto (systemInfo) -->
                     <div class="vmp-section">
-                        <div class="vmp-section-title">📋 Datos del Proyecto</div>
+                        <div class="vmp-section-title">Datos del Proyecto</div>
                         <div class="vmp-desc">Actualiza el systemInfo compartido por todos los documentos del proyecto. Los campos vacíos no se modifican.</div>
                         <div class="vmp-row"><label>Empresa</label><input id="mac_empresa" type="text" placeholder="(sin cambios)"></div>
                         <div class="vmp-row"><label>Cliente</label><input id="mac_cliente" type="text" placeholder="(sin cambios)"></div>
@@ -3625,16 +3621,16 @@
 
                     <!-- Sección 2: Cambios masivos en documentos -->
                     <div class="vmp-section">
-                        <div class="vmp-section-title">📄 Metadatos de Documentos</div>
+                        <div class="vmp-section-title">Metadatos de Documentos</div>
                         <div class="vmp-desc">Aplica cambios masivos a los documentos cargados en el paquete.</div>
 
                         <div class="vmp-row">
                             <label>Estado</label>
                             <div class="vmp-radio-group">
                                 <label><input type="radio" name="mac_status" value="" checked> Sin cambios</label>
-                                <label><input type="radio" name="mac_status" value="aprobado"> ✅ APROBADO</label>
-                                <label><input type="radio" name="mac_status" value="borrador"> 📝 BORRADOR</label>
-                                <label><input type="radio" name="mac_status" value="en-revision"> 🔍 EN REVISIÓN</label>
+                                <label><input type="radio" name="mac_status" value="aprobado"> APROBADO</label>
+                                <label><input type="radio" name="mac_status" value="borrador"> BORRADOR</label>
+                                <label><input type="radio" name="mac_status" value="en-revision"> EN REVISIÓN</label>
                             </div>
                         </div>
 
@@ -3648,7 +3644,7 @@
                             <div style="font-size:11px;color:#3A5A72;padding:6px 0;">Abrí el panel con documentos cargados.</div>
                         </div>
 
-                        <button class="vmp-btn vmp-btn-apply" onclick="macroApplyDocs()">⚡ Aplicar a seleccionados</button>
+                        <button class="vmp-btn vmp-btn-apply" onclick="macroApplyDocs()">Aplicar a seleccionados</button>
                     </div>
 
                     <div id="vmpFeedback" class="vmp-feedback"></div>
@@ -3810,7 +3806,7 @@
                 snap.systemInfo = Object.assign(snap.systemInfo || {}, updates);
                 _writeSnap(snap);
                 try { VS && VS.projects && VS.projects.saveCurrentToActive(); } catch(e) {}
-                _macroFeedback('✅ systemInfo actualizado: ' + Object.keys(updates).join(', ') + '.', 'ok');
+                _macroFeedback('systemInfo actualizado: ' + Object.keys(updates).join(', ') + '.', 'ok');
             };
 
             window.macroApplyDocs = function() {
@@ -3845,7 +3841,7 @@
                 _writeSnap(snap);
                 try { VS && VS.projects && VS.projects.saveCurrentToActive(); } catch(e) {}
                 const s = updated !== 1 ? 's' : '';
-                _macroFeedback('✅ ' + updated + ' documento' + s + ' actualizado' + s + ' y guardado' + s + '.', 'ok');
+                _macroFeedback('' + updated + ' documento' + s + ' actualizado' + s + ' y guardado' + s + '.', 'ok');
             };
 
             function _macroSetField(data, field, value) {
@@ -4470,7 +4466,7 @@
             if (active) {
                 stripEl.classList.remove('no-project');
                 stripEl.innerHTML =
-                    '<span>📂 Trabajando sobre proyecto:</span>' +
+                    '<span>Trabajando sobre proyecto:</span>' +
                     '<span class="vs-project-strip-name">' + escapeHtml(active.name) + '</span>' +
                     '<button class="vs-project-strip-action" onclick="openProjectsModal()">Cambiar</button>';
             } else {

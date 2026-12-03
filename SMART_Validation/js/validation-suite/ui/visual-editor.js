@@ -307,7 +307,7 @@
         const bar = el('div', { className: 've-section-approval-bar' });
 
         // Badge "APROBADA" (visible solo cuando approved)
-        const badge = el('span', { className: 've-section-approved-badge', text: '🔒 APROBADA' });
+        const badge = el('span', { className: 've-section-approved-badge', text: 'APROBADA' });
         if (sec.approvedAt) {
             const ts = new Date(sec.approvedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
             badge.title = 'Aprobado: ' + ts + (sec.approvedBy ? ' por ' + sec.approvedBy : '');
@@ -317,7 +317,7 @@
         // Botón aprobar / reabrir
         const btn = el('button', { attrs: { type: 'button' } });
         btn.className = sec.approved ? 'btn-reopen-section' : 'btn-approve-section';
-        btn.textContent = sec.approved ? '🔓 Reabrir sección' : '✓ Aprobar sección';
+        btn.textContent = sec.approved ? 'Reabrir sección' : '✓ Aprobar sección';
 
         btn.addEventListener('click', function () {
             // Leer el estado actual desde _rawSection (fuente de verdad)
@@ -340,10 +340,10 @@
                 wrap._rawSection.approvedBy  = userName || 'Usuario';
                 wrap._rawSection.reopenReason = null;
 
-                badge.textContent = '🔒 APROBADA';
+                badge.textContent = 'APROBADA';
                 badge.title = 'Aprobado: ' + new Date(now).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + ' por ' + (userName || 'Usuario');
                 btn.className = 'btn-reopen-section';
-                btn.textContent = '🔓 Reabrir sección';
+                btn.textContent = 'Reabrir sección';
                 _applySectionApprovedState(wrap, true);
             } else {
                 // --- REABRIR ---
@@ -359,7 +359,7 @@
                 wrap._rawSection.approvedBy   = null;
                 wrap._rawSection.reopenReason = reason.trim();
 
-                badge.textContent = '🔒 APROBADA';
+                badge.textContent = 'APROBADA';
                 badge.title = '';
                 btn.className = 'btn-approve-section';
                 btn.textContent = '✓ Aprobar sección';
@@ -1134,7 +1134,7 @@
         sel.dataset.field = 'decision';
         const cur = String(sec.decision || 'PENDIENTE').toUpperCase();
         [
-            { val: 'APROBADO',                   label: '✔ SISTEMA VALIDADO Y AUTORIZADO' },
+            { val: 'APROBADO',                   label: 'SISTEMA VALIDADO Y AUTORIZADO' },
             { val: 'APROBADO CON CONDICIONES',    label: '⚠ SISTEMA VALIDADO CON CONDICIONES' },
             { val: 'PENDIENTE',                   label: '◌ PENDIENTE / EN CURSO' },
             { val: 'RECHAZADO',                   label: '✖ VALIDACIÓN NO COMPLETADA' }

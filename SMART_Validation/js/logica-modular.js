@@ -350,7 +350,7 @@ function _updatePendingSyncIndicator(count) {
         el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
         document.body.appendChild(el);
     }
-    el.textContent = `⏳ ${count} cambio(s) sin sincronizar`;
+    el.textContent = `${count} cambio(s) sin sincronizar`;
     el.title = 'Hay cambios guardados en este dispositivo que todavía no llegaron al servidor. Se reintenta solo, no cierres el navegador sin conexión.';
 }
 
@@ -1524,7 +1524,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                         const added = plan.addedProtocols.length + plan.addedGroups.length + plan.addedTests.length;
                         if (added > 0) {
                             _applyStructuralMerge(plan);
-                            showNotification(`🔄 ${added} elemento(s) nuevo(s) del proyecto sincronizados`);
+                            showNotification(`${added} elemento(s) nuevo(s) del proyecto sincronizados`);
                         }
                         await imageSyncPromise;
                         localStorage.setItem(`_serverSyncFrom_${localId}`, String(serverUpdated));
@@ -1539,7 +1539,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                         ub.id = '_serverUpdateBanner';
                         ub.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--sv-marino);color:var(--sv-superficie);padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);font-size:13px;max-width:92vw;';
                         ub.innerHTML = `<span>Hay cambios nuevos del proyecto en el servidor.</span>
-                            <button id="_btnReloadUpdate" style="background:var(--sv-superficie);color:var(--sv-marino);border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">🔄 Actualizar</button>
+                            <button id="_btnReloadUpdate" style="background:var(--sv-superficie);color:var(--sv-marino);border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">Actualizar</button>
                             <button id="_btnDismissUpdate" style="background:none;border:none;color:var(--sv-sobre-marino);font-size:16px;cursor:pointer;line-height:1;padding:0 4px;">✕</button>`;
                         document.body.appendChild(ub);
                         document.getElementById('_btnDismissUpdate').onclick = () => ub.remove();
@@ -1648,7 +1648,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         if (conflicts.length) {
             showNotification(`⚠ ${conflicts.length} elemento(s) fueron modificados en otra sesión: se conservó la versión del servidor`, 'error');
         } else if (n > 0) {
-            showNotification(`🔄 ${n} cambio(s) de otra sesión sincronizados`);
+            showNotification(`${n} cambio(s) de otra sesión sincronizados`);
         }
     }
     window.addEventListener('vs:sync-rejected', (ev) => {
@@ -1656,7 +1656,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         const ahora = Date.now();
         if (window._lastSyncRejected && window._lastSyncRejected.v === v && ahora - window._lastSyncRejected.t < 60000) return;
         window._lastSyncRejected = { v, t: ahora };
-        showNotification('⛔ El servidor rechazó el cambio: ' + v, 'error');
+        showNotification('El servidor rechazó el cambio: ' + v, 'error');
     });
     window.addEventListener('vs:server-changes', (ev) => {
         try { _applyServerChangesToLive(ev.detail); } catch (e) { console.warn('[sync] no se pudo aplicar cambios del servidor:', e); }
@@ -2764,7 +2764,7 @@ function renderPackagePanel() {
                     ${refsLine ? `<div style="font-size:10px; color:#5a5a5a; font-style:italic; margin-top:2px;">${refsLine}</div>` : ''}
                 </div>
                 <div style="display:flex; gap:2px; flex-shrink:0;">
-                    ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${d.code.replace(/'/g, "\\'")}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'">✏️</button>` : ''}
+                    ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${d.code.replace(/'/g, "\\'")}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'" aria-label="Editar documento">Editar</button>` : ''}
                     <button onclick="quitarDocDelPanel('${d.code.replace(/'/g, "\\'")}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>
                 </div>
             </div>
@@ -3399,7 +3399,7 @@ async function buildAexFromGestor() {
                 parrafos: [
                     testsConEvidencia.length === 0
                         ? (testsAlcance.length > 0
-                            ? 'Hay ' + testsAlcance.length + ' Test Cases registrados sin fotos adjuntas. Use "📸 Cargar fotos reales (JSON)" en el menú principal para importar las evidencias del protocolo y generar el AEX completo.'
+                            ? 'Hay ' + testsAlcance.length + ' Test Cases registrados sin fotos adjuntas. Use "Cargar fotos reales (JSON)" en el menú principal para importar las evidencias del protocolo y generar el AEX completo.'
                             : 'No se ha capturado evidencia documentada en esta sesión. Este anexo se emite vacío como registro estructural.')
                         : ('Los ' + testsConEvidencia.length + ' Test Cases ejecutados con evidencia documentada arrojan: ' + stats.PASS + ' PASS, ' + stats.FAIL + ' FAIL, ' + stats.OBS + ' OBS' + (stats.NA ? ', ' + stats.NA + ' NA' : '') + '. Total de ' + totalEvidencias + ' evidencias capturadas formalmente.'),
                     'La evidencia capturada cumple los requisitos de integridad y trazabilidad establecidos en 21 CFR Part 11 §11.10(b) y EU Annex 11 §9. Cada captura está vinculada a su Test Case origen, su requisito URS y su componente IRA correspondiente (cuando aplica).',
@@ -3774,7 +3774,7 @@ async function mergeEvidencePhotos(file) {
 
     const ok = await drpConfirm(
         `Cargar ${raw.tests.length} tests con ${totalPhotos} foto(s) del archivo "${file.name}"?\n\nLos documentos del paquete (packageDocs) no se modifican.`,
-        '📸 Cargar evidencias reales', 'info'
+        'Cargar evidencias reales', 'info'
     );
     if (!ok) return;
 
@@ -6833,7 +6833,7 @@ function createTestElement(test) {
 
     testDiv.innerHTML = `
         <div class="test-item-header">
-            <span class="test-item-icon">📋</span>
+            <span class="test-item-icon" aria-hidden="true"></span>
             <span>${tcBadge}${escapeHtml(test.name)}${finalized}</span>
             <span class="test-item-count">${evidenceCount}</span>
         </div>
@@ -7123,8 +7123,8 @@ function renderWorkArea() {
                     const locked = projLocked || protoLocked || grpLocked;
                     const reason = projLocked ? 'proyecto' : protoLocked ? 'protocolo' : grpLocked ? 'carpeta' : '';
                     return locked
-                        ? `<span class="ej-cerrada">🔒 Cerrada (${reason} finalizado)</span>`
-                        : `<button class="ej-reabrir" onclick="reopenTest()">🔓 Reabrir prueba</button>`;
+                        ? `<span class="ej-cerrada">Cerrada (${reason} finalizado)</span>`
+                        : `<button class="ej-reabrir" onclick="reopenTest()">Reabrir prueba</button>`;
                 })() : ''}
             </div>
         </div>
@@ -7350,7 +7350,7 @@ function renderProtocolGuidancePanel(g, src) {
     return `
         <div style="background:var(--sv-fondo);border:1px solid var(--sv-linea);border-left:4px solid var(--sv-marino);padding:14px 18px;border-radius:4px;margin-bottom:18px;font-size:13px;line-height:1.5;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--sv-linea);padding-bottom:8px;">
-                <strong style="color:var(--sv-marino);font-size:13px;letter-spacing:0.3px;">📋 GUÍA DEL PROTOCOLO (read-only)${tipoBadge}</strong>
+                <strong style="color:var(--sv-marino);font-size:13px;letter-spacing:0.3px;">GUÍA DEL PROTOCOLO (read-only)${tipoBadge}</strong>
                 ${sourceTag}
             </div>
             ${blocks.join('')}
@@ -7548,19 +7548,19 @@ function openEvidenceFullsize(testId, step) {
     const meta = [];
     if (evidence.description) meta.push(escapeHtml(evidence.description));
     if (evidence.captureTimestamp || evidence.timestamp) {
-        meta.push('⏰ ' + formatDateTime24h(evidence.captureTimestamp || evidence.timestamp));
+        meta.push('Captura: ' + formatDateTime24h(evidence.captureTimestamp || evidence.timestamp));
     }
-    if (evidence.dimensions) meta.push('📐 ' + escapeHtml(evidence.dimensions));
-    if (evidence.size) meta.push('💾 ' + escapeHtml(evidence.size));
+    if (evidence.dimensions) meta.push('Dimensiones: ' + escapeHtml(evidence.dimensions));
+    if (evidence.size) meta.push('Tamaño: ' + escapeHtml(evidence.size));
     if (evidence.exif && evidence.exif.cameraModel) {
         const cam = (evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel;
-        meta.push('📷 ' + escapeHtml(cam.trim()));
+        meta.push('Cámara: ' + escapeHtml(cam.trim()));
     }
     if (evidence.exif && evidence.exif.gpsLatitude && evidence.exif.gpsLongitude) {
-        meta.push('📍 GPS ' + evidence.exif.gpsLatitude + ', ' + evidence.exif.gpsLongitude);
+        meta.push('GPS ' + evidence.exif.gpsLatitude + ', ' + evidence.exif.gpsLongitude);
     }
     if (evidence.sourceType === 'mobile-camera') {
-        meta.push('📱 Captura desde móvil');
+        meta.push('Captura desde móvil');
     }
 
     const overlay = document.createElement('div');
@@ -7630,7 +7630,7 @@ function renderEvidenceItem(evidence, index, test) {
                      ondragover="event.preventDefault(); event.currentTarget.classList.add('drag-over')"
                      ondragleave="event.currentTarget.classList.remove('drag-over')"
                      onclick="handleClickPlaceholder(${index})">
-                    <div class="placeholder-icon" aria-hidden="true">📷</div>
+                    <div class="placeholder-icon" aria-hidden="true"></div>
                     <div class="placeholder-text">
                         ${descHtml}
                         <p>Arrastrá, pegá (Ctrl+V) o usá los botones de captura</p>
@@ -7647,19 +7647,19 @@ function renderEvidenceItem(evidence, index, test) {
                 <div class="evidence-header">
                     <div class="evidence-step">Paso #${stepNumber} - TABLA</div>
                     <div class="evidence-actions">
-                        <button onclick="saveTableInline(${index})" title="Guardar cambios de tabla" style="background: var(--vsc-verde); color: var(--vsc-azul); font-weight: 700;">💾 Guardar</button>
-                        <button onclick="editTable(${index})" title="Editar en modal">✏️ Editor</button>
-                        <button onclick="deleteTable(${index})" title="Eliminar tabla">🗑️</button>
+                        <button onclick="saveTableInline(${index})" title="Guardar cambios de tabla" style="background: var(--vsc-verde); color: var(--vsc-azul); font-weight: 700;">Guardar</button>
+                        <button onclick="editTable(${index})" title="Editar en modal">Editor</button>
+                        <button onclick="deleteTable(${index})" title="Eliminar tabla" aria-label="Eliminar tabla">Eliminar</button>
                     </div>
                 </div>
                 <div class="table-container" id="tableContainer_${index}" style="margin: 10px 0; overflow-x: auto;">
                     ${evidence.tableHTML}
                 </div>
                 <div class="evidence-metadata">
-                    <span style="font-weight: 700; color: var(--vsc-azul);">📊 ${evidence.title}</span>
+                    <span style="font-weight: 700; color: var(--vsc-azul);">${evidence.title}</span>
                     <span>${evidence.rows} filas × ${evidence.cols} columnas</span>
-                    <span>⏰ ${formatDateTime24h(evidence.timestamp)}</span>
-                    <span>👤 ${evidence.executor || 'N/A'}</span>
+                    <span>${formatDateTime24h(evidence.timestamp)}</span>
+                    <span>Ejecutor: ${evidence.executor || 'N/A'}</span>
                 </div>
             </div>
         `;
@@ -7679,7 +7679,6 @@ function renderEvidenceItem(evidence, index, test) {
                         </div>
                     </div>
                     <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px;gap:8px;">
-                        <div style="font-size:22px;">🔄</div>
                         <div style="font-size:13px;color:var(--vsc-azul-medio,#4a6fa5);font-weight:600;">Imagen no disponible en servidor</div>
                         ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#555)">${evidence.description}</div>` : ''}
                     </div>
@@ -7724,7 +7723,6 @@ function renderEvidenceItem(evidence, index, test) {
                     </div>
                 </div>
                 <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:160px;gap:8px;">
-                    <div style="font-size:24px;">⏳</div>
                     <div style="font-size:13px;color:var(--vsc-azul-medio,#4a6fa5);font-weight:600;">Cargando imagen del servidor…</div>
                     ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#333)">${evidence.description}</div>` : ''}
                 </div>
@@ -7741,7 +7739,7 @@ function renderEvidenceItem(evidence, index, test) {
                     <button onclick="moveEvidenceUp(${index})"  title="Mover arriba" aria-label="Mover paso arriba">↑</button>
                     <button onclick="moveEvidenceDown(${index})"  title="Mover abajo" aria-label="Mover paso abajo">↓</button>
                     <button onclick="rotateEvidence(${index})" title="Rotar 90°">↻ Rotar</button>
-                    <button onclick="openImageEditor(${index})" >✏️ Editar imagen</button>
+                    <button onclick="openImageEditor(${index})" >Editar imagen</button>
                     <button onclick="replaceEvidenceImage(${index})" >Cambiar imagen</button>
                     <button onclick="editEvidence(${index})" >Editar</button>
                     <button onclick="showInsertBeforeModal(${index})" >Insertar antes</button>
@@ -7773,17 +7771,17 @@ function renderEvidenceItem(evidence, index, test) {
             ${evidence.exif ? `
                 <div class="evidence-metadata" style="border-top: 1px solid var(--vsc-gris-claro); padding-top: 8px; margin-top: 8px; flex-wrap: wrap;">
                     ${evidence.sourceType === 'mobile-camera' ?
-                `<span style="grid-column: 1 / -1; color: var(--vsc-azul-medio); font-weight: 600;">📱 Captura desde móvil</span>` : ''}
+                `<span style="grid-column: 1 / -1; color: var(--vsc-azul-medio); font-weight: 600;">Captura desde móvil</span>` : ''}
                     ${evidence.exif.originalFileName ?
-                `<span style="grid-column: 1 / -1;"><strong>📁 Archivo:</strong> ${escapeHtml(evidence.exif.originalFileName)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Archivo:</strong> ${escapeHtml(evidence.exif.originalFileName)}</span>` : ''}
                     ${evidence.exif.relativePath ?
-                `<span style="grid-column: 1 / -1;"><strong>📂 Ruta:</strong> ${escapeHtml(evidence.exif.relativePath)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Ruta:</strong> ${escapeHtml(evidence.exif.relativePath)}</span>` : ''}
                     ${evidence.exif.captureDate ?
-                `<span style="grid-column: 1 / -1;"><strong>📅 Fecha captura EXIF:</strong> ${formatDateTime24h(evidence.exif.captureDate)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Fecha captura EXIF:</strong> ${formatDateTime24h(evidence.exif.captureDate)}</span>` : ''}
                     ${evidence.exif.cameraModel ?
-                `<span style="grid-column: 1 / -1;"><strong>📷 Cámara:</strong> ${escapeHtml((evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel).trim()}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Cámara:</strong> ${escapeHtml((evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel).trim()}</span>` : ''}
                     ${(evidence.exif.gpsLatitude != null && evidence.exif.gpsLongitude != null) ?
-                `<span style="grid-column: 1 / -1;"><strong>📍 GPS:</strong> ${escapeHtml(String(evidence.exif.gpsLatitude))}${evidence.exif.gpsLatitudeRef ? ' ' + evidence.exif.gpsLatitudeRef : ''}, ${escapeHtml(String(evidence.exif.gpsLongitude))}${evidence.exif.gpsLongitudeRef ? ' ' + evidence.exif.gpsLongitudeRef : ''}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>GPS:</strong> ${escapeHtml(String(evidence.exif.gpsLatitude))}${evidence.exif.gpsLatitudeRef ? ' ' + evidence.exif.gpsLatitudeRef : ''}, ${escapeHtml(String(evidence.exif.gpsLongitude))}${evidence.exif.gpsLongitudeRef ? ' ' + evidence.exif.gpsLongitudeRef : ''}</span>` : ''}
                 </div>
             ` : ''}
         </div>
@@ -8167,7 +8165,7 @@ function showQuickNoteInput(stepNumber) {
         overlay.innerHTML = `
             <div class="qno-box">
                 <div class="qno-header">
-                    <span class="qno-title">📝 Paso #${String(stepNumber).padStart(3,'0')} — Nota rápida</span>
+                    <span class="qno-title">Paso #${String(stepNumber).padStart(3,'0')} — Nota rápida</span>
                     <span class="qno-timer-chip" id="qno-timer">6s</span>
                 </div>
                 <input type="text" id="qno-input" maxlength="180"
@@ -8713,12 +8711,12 @@ function compressImage(img, callback, sourceType = 'unknown') {
         // CAPTURAS DE PANTALLA: Máxima calidad, casi sin compresión
         maxDimension = 1920;
         quality = 0.95;  // Alta calidad (antes: 0.85)
-        label = '📸 Captura de pantalla - ALTA CALIDAD';
+        label = 'Captura de pantalla - ALTA CALIDAD';
     } else {
         // FOTOS DE ARCHIVO: Compresión ligera, buena calidad
         maxDimension = 1600;
         quality = 0.80;  // Buena calidad (antes: 0.60)
-        label = '📷 Foto de archivo - Compresión ligera';
+        label = 'Foto de archivo - Compresión ligera';
     }
 
     // Calcular dimensiones manteniendo aspect ratio
@@ -10862,12 +10860,12 @@ async function saveEditedEvidence() {
     const newCriterioRef = (document.getElementById('editCriterioRef')?.value || '').trim();
 
     if (!newDescription) {
-        showNotification('❌ La descripción no puede estar vacía', 'error');
+        showNotification('La descripción no puede estar vacía', 'error');
         return;
     }
 
     if (!newOperacion) {
-        showNotification('❌ La operación probada no puede estar vacía', 'error');
+        showNotification('La operación probada no puede estar vacía', 'error');
         return;
     }
 

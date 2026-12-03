@@ -178,7 +178,7 @@
     <div class="ana-spacer"></div>
     <label class="ana-file-lbl" title="Subir Excel de ejecución para análisis de resultados">
       <input type="file" id="anaFileInput" accept=".xlsx,.xls">
-      ⬆ Excel ejecución
+      Excel ejecución
     </label>
     <button class="ana-btn ana-btn-primary" id="anaBtnAnalyze">Analizar ciclo</button>
     <button class="ana-btn ana-btn-secondary" id="anaBtnExport" style="display:none">Exportar CSV</button>
