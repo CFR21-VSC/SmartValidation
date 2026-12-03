@@ -537,6 +537,96 @@ def _respuesta_denegada(decision: str):
     return estado, dict(cuerpo)
 
 
+_AUDIT_DETALLE_MAX = 500
+
+
+def _auditar(db, user, action, project_id=None, doc_type=None, detail="", ip=None):
+    """Unico punto para registrar en audit_events (mismas columnas que los INSERT historicos). `user` es el dict de
+    sesion (o el nombre). El detalle se recorta (sin contenido de imagenes ni textos largos). Un fallo de la
+    auditoria se informa en el registro del servidor pero no tira abajo la operacion ya hecha. True si quedo escrito."""
+    nombre = user.get("u") if isinstance(user, dict) else user
+    texto = re.sub(r"[\x00-\x1f\x7f]", " ", str(detail or ""))
+    if len(texto) > _AUDIT_DETALLE_MAX:
+        texto = texto[:_AUDIT_DETALLE_MAX - 3] + "..."
+    try:
+        db.execute(
+            "INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (project_id, doc_type, nombre, action, texto, ip, time.time()))
+        return True
+    except Exception as exc:
+        print(f"[AUDIT] No se pudo registrar {action}: {type(exc).__name__}: {exc}")
+        return False
+
+
+def _ids_resumen(ids, maximo=6):
+    """Lista corta de ids para el detalle de auditoria: los primeros `maximo` y cuantos mas hay."""
+    ids = [str(i)[:80] for i in ids]
+    txt = ", ".join(ids[:maximo])
+    return txt + (f" y {len(ids) - maximo} más" if len(ids) > maximo else "")
+
+
+_SIN_RESULTADO = ("", "pending", "pendiente", "none", "null")
+
+
+def _tiene_resultado(status) -> bool:
+    return isinstance(status, str) and status.strip().lower() not in _SIN_RESULTADO
+
+
+def _limpiar_id_evidencia(texto) -> str:
+    """Mismo saneado que hace el navegador al armar el compound_id (storage-server.js)."""
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", str(texto))
+
+
+def _evidencia_test_id(proj_id: str, compound_id: str):
+    """test_id (saneado) al que pertenece una evidencia: el compound_id es '{proyecto}_{prueba}_evidence_{uid}'.
+    None si el id no sigue ese formato."""
+    prefijo = _limpiar_id_evidencia(proj_id) + "_"
+    cid = str(compound_id)
+    if not cid.startswith(prefijo):
+        return None
+    m = re.match(r"^(.+?)_evidence_.+$", cid[len(prefijo):])
+    return m.group(1) if m else None
+
+
+def _estado_finalizado(db, proj_id: str) -> dict:
+    """Que esta finalizado en el servidor: {'proyecto': bool, 'pruebas': set(ids saneados)}. La regla es la del canal
+    snapshot/delta (sync_delta: un registro finalizado es inmutable): manda el snapshot; para las pruebas que el
+    snapshot no tiene se usa la fila de test_executions."""
+    finalizadas, conocidas, proyecto = set(), set(), False
+    row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
+    if row and row["snapshot_json"]:
+        try:
+            snap = json.loads(row["snapshot_json"])
+        except Exception:
+            snap = {}
+        if isinstance(snap, dict):
+            pd = snap.get("projectData")
+            proyecto = bool(pd.get("finalized")) if isinstance(pd, dict) else False
+            for t in snap.get("tests") or []:
+                if isinstance(t, dict) and t.get("id") is not None:
+                    tid = _limpiar_id_evidencia(t["id"])
+                    conocidas.add(tid)
+                    if t.get("finalized"):
+                        finalizadas.add(tid)
+    for r in db.execute("SELECT test_id, finalized FROM test_executions WHERE project_id=?", (proj_id,)).fetchall():
+        tid = _limpiar_id_evidencia(r["test_id"])
+        if tid not in conocidas and r["finalized"]:
+            finalizadas.add(tid)
+    return {"proyecto": proyecto, "pruebas": finalizadas}
+
+
+def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str):
+    """Mensaje de rechazo (409) si la evidencia es de una prueba o de un proyecto finalizado; None si se puede tocar."""
+    if estado["proyecto"]:
+        return "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia. Reabrilo primero."
+    tid = _evidencia_test_id(proj_id, compound_id)
+    if tid is not None and tid in estado["pruebas"]:
+        return (f"La prueba {tid} está finalizada: no se puede subir, cambiar ni borrar su evidencia. "
+                "Reabrila primero.")
+    return None
+
+
 def _nombres_superadmin(db) -> frozenset:
     """Usuarios con is_superadmin=1 (activos o no). Una consulta por pedido, no por fila. Si la consulta
     falla la excepcion sube: un 500 es preferible a mostrar a quien no debe el nombre del superadministrador."""
@@ -4109,6 +4199,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             "SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id",
             (proj_id,)
         ).fetchall()
+        _auditar(db, user, "project_export", proj_id, None,
+                 f"Exportó el proyecto ({len(docs)} documentos)", self._get_client_ip())
         # schemaVersion sigue "2.0": code, title, rev y content (contrato crudo) son campos opcionales nuevos
         bundle = {
             "schemaVersion": "2.0",
@@ -4879,7 +4971,20 @@ class SyncHandler(BaseHTTPRequestHandler):
         now = time.time()
         evidence_ids = data.get("evidence_ids") or []
         finalized = 1 if data.get("finalized") else 0
+        status = data.get("status")
+        eid = f"{proj_id}_{test_id}"
         try:
+            db.execute("BEGIN IMMEDIATE")
+            prev = db.execute(
+                "SELECT status, finalized, evidence_ids, executed_by, executed_at FROM test_executions WHERE id=?",
+                (eid,)).fetchone()
+            # Quien ejecutó y cuándo lo pone el servidor: se fija al recibir el resultado y no se pisa con guardados
+            # posteriores (autoguardados, otra persona) mientras el resultado no cambie. `executed_at` del cliente se ignora.
+            mismo_resultado = bool(prev) and str(prev["status"] or "").strip() == str(status or "").strip()
+            if mismo_resultado and prev["executed_by"]:
+                ejecutor, fecha = prev["executed_by"], prev["executed_at"] or now
+            else:
+                ejecutor, fecha = user.get("u"), now
             db.execute("""
                 INSERT INTO test_executions
                   (id, project_id, test_id, status, notes, observations,
@@ -4895,12 +5000,40 @@ class SyncHandler(BaseHTTPRequestHandler):
                   executed_at=excluded.executed_at,
                   updated_at=excluded.updated_at
             """, (
-                f"{proj_id}_{test_id}", proj_id, test_id,
-                data.get("status"), data.get("notes"), data.get("observations"),
+                eid, proj_id, test_id,
+                status, data.get("notes"), data.get("observations"),
                 json.dumps(evidence_ids), finalized,
-                user.get("u"), data.get("executed_at") or now, now
+                ejecutor, fecha, now
             ))
+            # Auditoría solo cuando algo de lo que importa cambia (no por cada autoguardado idéntico).
+            try:
+                ev_prev = json.loads(prev["evidence_ids"]) if prev and prev["evidence_ids"] else []
+            except Exception:
+                ev_prev = []
+            ev_prev = {str(i) for i in ev_prev} if isinstance(ev_prev, list) else set()
+            ev_new = {str(i) for i in evidence_ids} if isinstance(evidence_ids, list) else set()
+            res_prev = str(prev["status"] or "").strip() if prev else ""
+            res_new = str(status or "").strip()
+            fin_prev = bool(prev["finalized"]) if prev else False
+            partes, accion = [], "execution_save"
+            if res_prev != res_new:
+                partes.append("resultado %s -> %s" % (res_prev[:40] or "sin resultado", res_new[:40] or "sin resultado"))
+                if prev and prev["executed_by"] and prev["executed_by"] != user.get("u"):
+                    partes.append("ejecutor anterior " + str(prev["executed_by"])[:60])
+            if bool(finalized) != fin_prev:
+                partes.append("finalizó la prueba" if finalized else "reabrió la prueba")
+                accion = "execution_finalize" if finalized else "execution_reopen"
+            if ev_prev != ev_new:
+                partes.append("evidencias %d -> %d" % (len(ev_prev), len(ev_new)))
+            if partes:
+                _auditar(db, user, accion, proj_id, None, f"Prueba {test_id}: " + "; ".join(partes),
+                         self._get_client_ip())
+            db.execute("COMMIT")
         except Exception as e:
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
             print(f"[DB] Error al guardar ejecución {test_id}: {e}")
             return self._send_json(500, {"ok": False, "error": "Error al guardar ejecución."})
         return self._send_json(200, {"ok": True, "updated_at": now})
@@ -4913,6 +5046,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         # El compound_id es clave global: no se borra (ni de R2 ni de la base) lo que es de otro proyecto.
         if self._evidence_owned_by_other(db, compound_id, proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+        # Una prueba (o un proyecto) finalizada no admite borrar su evidencia: misma regla que el canal snapshot/delta.
+        bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, compound_id)
+        if bloqueo:
+            return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
+        existia = db.execute("SELECT sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
+                             (compound_id, proj_id)).fetchone()
         # Borrar de R2
         if _r2 and _r2.is_configured():
             _r2.delete_image(compound_id)
@@ -4922,6 +5061,13 @@ class SyncHandler(BaseHTTPRequestHandler):
                        (compound_id, proj_id))
         except Exception as e:
             print(f"[DB] Error borrando evidencia {compound_id}: {e}")
+        else:
+            if existia:
+                tid = _evidencia_test_id(proj_id, compound_id)
+                _auditar(db, user, "evidence_delete", proj_id, None,
+                         f"Borró la evidencia {str(compound_id)[:120]}" + (f" de la prueba {tid}" if tid else "")
+                         + (f" (huella {str(existia['sha256'])[:12]})" if existia["sha256"] else ""),
+                         self._get_client_ip())
         return self._send_json(200, {"ok": True})
 
     # ── MapeoGxP REST endpoints ───────────────────────────────────────────────
@@ -4989,6 +5135,13 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._exigir(db, user, "borrar_ejecuciones", proj_id):   # borrado masivo: solo administrador
             return
+        estado = _estado_finalizado(db, proj_id)
+        if estado["proyecto"] or estado["pruebas"]:
+            return self._send_json(409, {"ok": False, "reason": "finalizado", "error": (
+                "El proyecto está finalizado: no se puede borrar su evidencia. Reabrilo primero." if estado["proyecto"]
+                else "Hay pruebas finalizadas: no se puede borrar toda la evidencia. Reabrí esas pruebas primero.")})
+        n_img = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE project_id=?", (proj_id,)).fetchone()["n"]
+        n_ej = db.execute("SELECT COUNT(*) AS n FROM test_executions WHERE project_id=?", (proj_id,)).fetchone()["n"]
         # Borrar de R2
         r2_count = 0
         if _r2 and _r2.is_configured():
@@ -5004,6 +5157,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         except Exception as e:
             print(f"[DB] Error borrando ejecuciones del proyecto {proj_id}: {e}")
         print(f"[Evidence] Borradas {r2_count} imágenes R2 + registros DB para proyecto {proj_id}")
+        _auditar(db, user, "evidence_delete_all", proj_id, None,
+                 f"Borró todas las evidencias ({n_img}) y las ejecuciones ({n_ej}) del proyecto", self._get_client_ip())
         return self._send_json(200, {"ok": True, "r2_deleted": r2_count})
 
     def _resolve_evidence_data(self, raw_data: str) -> "str | None":
@@ -5166,6 +5321,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             print(f"[Evidence] optimize falló: {type(exc).__name__}: {exc}")
             return self._send_json(500, {"ok": False, "error": "No se pudo optimizar este lote"})
         print(f"[Evidence] optimize por {user.get('u')}: {convertidas} convertidas, {conservadas} sin cambio, {antes}->{despues} bytes")
+        if rows:
+            _auditar(db, user, "evidence_optimize", proj, None,
+                     f"Optimizó imágenes sin pérdida: {len(rows)} revisadas, {convertidas} convertidas, {conservadas} sin cambio, "
+                     f"{antes} -> {despues} bytes", self._get_client_ip())
         return self._send_json(200, {"ok": True, "procesadas": len(rows), "convertidas": convertidas,
                                      "conservadas": conservadas, "bytes_antes": antes, "bytes_despues": despues,
                                      "next": rows[-1]["compound_id"] if rows else after,
@@ -5215,14 +5374,38 @@ class SyncHandler(BaseHTTPRequestHandler):
         # Todo o nada: si algún identificador es de otro proyecto se rechaza el pedido entero, sin guardar nada.
         if any(self._evidence_owned_by_other(db, str(cid)[:300], proj_id) for cid, _ in lote):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+        # Evidencia de una prueba o un proyecto finalizado: se rechaza el pedido entero (todo o nada).
+        estado = _estado_finalizado(db, proj_id)
+        for cid, _ in lote:
+            bloqueo = _evidencia_bloqueada(estado, proj_id, str(cid)[:300])
+            if bloqueo:
+                return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
+        altas, reemplazos = [], []
         for cid, data in lote:
             if not isinstance(data, str) or not data.startswith("data:"):
                 continue
             if len(data) > self._MAX_EVIDENCE_BYTES:
                 continue
-            if self._store_evidence(db, str(cid)[:300], proj_id, data, now):
+            cid = str(cid)[:300]
+            existia = db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
+                                 (cid, proj_id)).fetchone()
+            if self._store_evidence(db, cid, proj_id, data, now):
                 saved += 1
+                (reemplazos if existia else altas).append(cid)
+        self._auditar_subida(db, user, proj_id, altas, reemplazos)
         return self._send_json(200, {"ok": True, "saved": saved})
+
+    def _auditar_subida(self, db, user, proj_id, altas, reemplazos):
+        """Deja constancia de evidencias subidas (altas) y reemplazadas, sin el contenido de las imágenes."""
+        for ids, accion, verbo in ((altas, "evidence_upload", "Subió"), (reemplazos, "evidence_replace", "Reemplazó")):
+            if not ids:
+                continue
+            tids = sorted({t for t in (_evidencia_test_id(proj_id, i) for i in ids) if t})
+            pref = _limpiar_id_evidencia(proj_id) + "_"
+            cortos = [i[len(pref):] if i.startswith(pref) else i for i in ids]     # sin el prefijo del proyecto
+            _auditar(db, user, accion, proj_id, None,
+                     f"{verbo} {len(ids)} evidencia(s): {_ids_resumen(cortos, 4)}"
+                     + (f" (prueba {_ids_resumen(tids, 4)})" if tids else ""), self._get_client_ip())
 
     def _api_evidence_image_upload(self, proj_id, compound_id, user):
         """POST /api/projects/{id}/evidence/{compound_id} — subida individual."""
@@ -5231,6 +5414,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+        bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, str(compound_id)[:300])
+        if bloqueo:
+            return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         body = self._read_json_body()
         if body is None:
             return
@@ -5240,8 +5426,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         if len(data) > self._MAX_EVIDENCE_BYTES:
             return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 8 MB)"})
         now = time.time()
-        if not self._store_evidence(db, str(compound_id)[:300], proj_id, data, now):
+        cid = str(compound_id)[:300]
+        existia = db.execute("SELECT sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
+                             (cid, proj_id)).fetchone()
+        if not self._store_evidence(db, cid, proj_id, data, now):
             return self._send_json(500, {"ok": False, "error": "Error al guardar imagen"})
+        self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [])
         return self._send_json(200, {"ok": True})
 
     @staticmethod
@@ -5308,6 +5498,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
+        bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, str(compound_id)[:300])
+        if bloqueo:
+            return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         body = self._read_json_body()
         if body is None:
             return
@@ -5318,11 +5511,17 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 8 MB)"})
 
         if _r2 is not None and _r2.is_configured():
+            existia = db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
+                                 (str(compound_id)[:300], proj_id)).fetchone()
             if not self._store_evidence(db, compound_id, proj_id, raw, time.time()):
                 return self._send_json(500, {"ok": False, "error": "Error guardando imagen"})
+            cid = str(compound_id)[:300]
+            self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [])
             return self._send_json(200, {"ok": True})
 
         # Fallback: filesystem (dev / sin R2)
+        _existia_fs = any(os.path.exists(os.path.join(EVIDENCE_DIR, str(compound_id) + _e))
+                          for _e in (".jpg", ".png", ".webp", ".gif"))
         mime = "image/jpeg"
         b64 = raw
         if "," in raw:
@@ -5348,6 +5547,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         except OSError as exc:
             print(f"[EVIDENCE] Error guardando {compound_id}: {exc}")
             return self._send_json(500, {"ok": False, "error": "Error guardando imagen"})
+        _cid = str(compound_id)[:300]
+        self._auditar_subida(db, user, proj_id, [] if _existia_fs else [_cid], [_cid] if _existia_fs else [])
         return self._send_json(200, {"ok": True})
 
     def _api_evidence_get(self, compound_id, user):
@@ -5537,6 +5738,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {"ok": False, "error": "images debe ser objeto ≤100 entradas"})
         db = _get_db()
         access_cache = {}
+        estado_cache = {}
         saved = 0
         for compound_id, data_url in images.items():
             if not isinstance(compound_id, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', compound_id):
@@ -5550,6 +5752,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 access_cache[proj_id] = autorizado(db, user, "registrar_ejecucion", proj_id)
             if not access_cache[proj_id]:
                 continue
+            if proj_id not in estado_cache:
+                estado_cache[proj_id] = _estado_finalizado(db, proj_id)
+            if _evidencia_bloqueada(estado_cache[proj_id], proj_id, compound_id):
+                continue    # prueba o proyecto finalizado: no se toca su evidencia (se omite, como lo ajeno)
             try:
                 header, b64 = data_url.split(",", 1)
                 mime = header.split(";")[0].replace("data:", "") or "image/jpeg"

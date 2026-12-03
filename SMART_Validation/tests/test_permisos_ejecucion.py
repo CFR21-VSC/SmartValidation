@@ -45,7 +45,7 @@ CLAVES_EJECUCION = {"test_id", "status", "finalized", "notes", "observations", "
 SNAPSHOT = {
     "systemInfo": {"empresa": "Secreta SA"},
     "exportConfig": {"x": 1},
-    "projectData": {"finalized": True},
+    "projectData": {"finalized": False},
     "packageDocs": [{"type": "URS"}],
     "protocols": [{"id": "pr1", "name": "IQ", "_srev": 5}],
     "groups": [{"id": "g1", "name": "Carpeta", "protocolId": "pr1"}],
