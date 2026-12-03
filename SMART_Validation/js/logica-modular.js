@@ -1149,13 +1149,24 @@ async function _bulkSyncImagesToServer(projectId) {
         return;
     }
     // Pasar IDs locales directamente; bulkUploadEvidence forma los compound IDs con el projId real
+    // La base de imágenes del navegador es una sola para todos los proyectos (las claves no llevan el id del proyecto):
+    // se suben SOLO las que pertenecen a pruebas del proyecto abierto, para no meter imágenes de otro proyecto bajo este.
+    const idsPruebas = new Set((typeof tests !== 'undefined' && Array.isArray(tests) ? tests : []).map(t => String(t.id)));
+    if (!idsPruebas.size) return;   // todavia sin pruebas cargadas: no se marca como sincronizado, se reintenta al abrir
+    const esDeEsteProyecto = (k) => {
+        const m = /^(.*?)_evidence_/.exec(k);
+        if (m) return idsPruebas.has(m[1]);
+        for (const tid of idsPruebas) if (k.startsWith(tid + '_')) return true;   // claves antiguas: <prueba>_<paso>
+        return false;
+    };
     const toUpload = {};
     for (const localId of keys) {
-        toUpload[localId] = allImages[localId];
+        if (esDeEsteProyecto(localId)) toUpload[localId] = allImages[localId];
     }
-    await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => {});
+    const nSubir = Object.keys(toUpload).length;
+    if (nSubir) await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => {});
     localStorage.setItem(flagKey, '1');
-    console.log(`[BulkSync] ${keys.length} imágenes sincronizadas al servidor`);
+    console.log(`[BulkSync] ${nSubir} de ${keys.length} imágenes locales sincronizadas al servidor (las demás son de otros proyectos)`);
 }
 
 /**
@@ -1870,6 +1881,11 @@ function guardarLocalLiberando(clave, valor) {
  * Guardar todos los datos en localStorage
  */
 async function saveToStorage() {
+    // Otra pestana abrio otro proyecto: guardar aca pisaria sus datos locales (clave compartida) y su proyecto en el servidor.
+    try {
+        if (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.pestanaDesactualizada
+            && window.ValidationSuite.projects.pestanaDesactualizada()) return;
+    } catch (_) {}
     try {
         // console.log('💾 Guardando sesión...');
 
@@ -9230,6 +9246,10 @@ async function confirmEvidence() {
         // Agregar al final
         test.evidences.push(evidence);
     }
+
+    // La imagen se guarda en el navegador y se sube al servidor ya (saveToStorage solo la guarda local, sin subir).
+    // Si la subida falla queda en la cola de reintentos (saveImageToDB).
+    try { saveImageToDB(evidenceImageKey(test, evidence), evidence.image).catch(() => {}); } catch (_) { /* queda local */ }
 
     // Limpiar pendingImage
     pendingImage = {

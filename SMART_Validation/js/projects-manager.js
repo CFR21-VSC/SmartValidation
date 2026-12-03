@@ -193,10 +193,38 @@
     function getActiveId() {
         return localStorage.getItem(ACTIVE_ID_KEY) || null;
     }
+    // Proyecto que esta pestana tiene abierto. El id activo vive en localStorage y es COMPARTIDO entre pestanas: si otra
+    // pestana abre o crea otro proyecto, el id cambia sin que esta se entere, y al guardar escribiria SU contenido bajo
+    // el proyecto de la otra. Se detecta comparando contra lo que esta misma pestana fijo (03-H2).
+    let _idPropio = localStorage.getItem(ACTIVE_ID_KEY) || null;
+    let _avisoDesactualizada = false;
     function setActiveId(id) {
+        _idPropio = id || null;
         if (id) localStorage.setItem(ACTIVE_ID_KEY, id);
         else localStorage.removeItem(ACTIVE_ID_KEY);
     }
+    /** true si otra pestana cambio el proyecto activo: esta pestana no debe guardar hasta recargarse. */
+    function pestanaDesactualizada() {
+        return (localStorage.getItem(ACTIVE_ID_KEY) || null) !== _idPropio;
+    }
+    function _avisarDesactualizada() {
+        if (_avisoDesactualizada || !pestanaDesactualizada()) return;
+        _avisoDesactualizada = true;
+        try {
+            const d = document.createElement('div');
+            d.id = 'avisoProyectoCambiado';
+            d.setAttribute('role', 'alert');
+            d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#b3261e;color:#fff;padding:10px 16px;font:14px/1.4 sans-serif;text-align:center';
+            d.appendChild(document.createTextNode('Se abrió otro proyecto en otra pestaña. Esta pestaña no guarda cambios para no mezclar proyectos: recargala para seguir. '));
+            const b = document.createElement('button');
+            b.textContent = 'Recargar';
+            b.style.cssText = 'margin-left:8px;padding:4px 12px;cursor:pointer';
+            b.onclick = () => { try { global.onbeforeunload = null; } catch (_) {} location.reload(); };
+            d.appendChild(b);
+            document.body.appendChild(d);
+        } catch (_) {}
+    }
+    global.addEventListener('storage', (e) => { if (e.key === ACTIVE_ID_KEY) _avisarDesactualizada(); });
 
     // ====================================================================
     // DERIVADOS — stats a partir del snapshot
@@ -238,6 +266,7 @@
     async function saveCurrentToActive() {
         const id = getActiveId();
         if (!id) return null;
+        if (pestanaDesactualizada()) { _avisarDesactualizada(); return null; }   // otra pestana cambio de proyecto: no mezclar
         const snapshot = readCurrentSnapshot();
         let entry = await dbGet(id);
         if (!entry) return null;
@@ -778,6 +807,7 @@
     VS.projects.getActiveId = getActiveId;
     VS.projects.getActive = getActive;
     VS.projects.saveCurrentToActive = saveCurrentToActive;
+    VS.projects.pestanaDesactualizada = pestanaDesactualizada;
     VS.projects.switchTo = switchTo;
     VS.projects.createNew = createNew;
     VS.projects.duplicate = duplicate;
