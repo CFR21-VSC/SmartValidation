@@ -943,8 +943,10 @@ const MONITORED_FUNCTIONS = [
     // ========== EXPORTACIÓN/IMPORTACIÓN ==========
     { name: 'exportSessionJSON', action: 'EXPORT_JSON', entity: 'session', wrapper: 'simple' },
     { name: 'importSessionJSON', action: 'IMPORT_JSON', entity: 'session', wrapper: 'simple' },
+    { name: 'exportEvidence', action: 'EXPORT_PDF', entity: 'evidence', wrapper: 'contextual' },
     { name: 'exportTest', action: 'EXPORT_PDF', entity: 'test', wrapper: 'contextual' },
     { name: 'exportFolder', action: 'EXPORT_PDF', entity: 'group', wrapper: 'contextual' },
+    { name: 'exportProject', action: 'EXPORT_PDF', entity: 'project', wrapper: 'contextual' },
     { name: 'exportToExcel', action: 'EXPORT_EXCEL', entity: 'project', wrapper: 'simple' },
 
     // ========== PROYECTO ==========
@@ -995,6 +997,10 @@ function wrapSimple(fnName, actionType, entityType) {
     return true;
 }
 
+// Exportaciones a PDF: devuelven true (se generó), false (falló: ya se avisó en pantalla) o null (el usuario canceló).
+// Atrapan su propio error, así que el wrapper no puede fiarse de "no lanzó excepción": usa el valor devuelto.
+const EXPORT_PDF_FNS = ['exportEvidence', 'exportTest', 'exportFolder', 'exportProject'];
+
 /**
  * Wrapper CONTEXTUAL - Captura before/after y contexto real (para funciones críticas)
  */
@@ -1016,6 +1022,15 @@ function wrapContextual(fnName, actionType, entityType) {
             result = await originalFn.apply(this, args);
         } catch (e) {
             error = e;
+        }
+
+        // Exportaciones PDF: false = falló sin lanzar (se registra como fallo); null = canceló (no hay nada que registrar)
+        const esExportPDF = EXPORT_PDF_FNS.includes(fnName);
+        if (esExportPDF && !error && result == null) return result;
+        if (esExportPDF && !error && result === false) {
+            error = new Error(window.__ultimoFalloExportPDF || 'La exportación no se completó');
+            window.__ultimoFalloExportPDF = null;
+            error.yaAvisado = true;
         }
 
         // Capturar contexto DESPUÉS
@@ -1040,6 +1055,7 @@ function wrapContextual(fnName, actionType, entityType) {
             console.error(`Error logging ${fnName}:`, auditError);
         }
 
+        if (error && error.yaAvisado) return false;   // el fallo de exportación ya se mostró al usuario: se devuelve false como antes
         if (error) throw error;
         return result;
     };
@@ -1350,6 +1366,16 @@ function captureAfterContext(fnName, result, args, error) {
                     }
                 }
             }
+        }
+
+        // Exportación de evidencia individual (args: paso, id de la prueba) y de proyecto
+        if (fnName === 'exportEvidence') {
+            const test = window.tests?.find(t => t.id === args[1]);
+            context.entityId = args[1];
+            context.entityName = test ? `${test.name} - paso ${args[0]}` : `paso ${args[0]}`;
+        } else if (fnName === 'exportProject') {
+            context.entityId = 'project';
+            context.entityName = 'Proyecto completo';
         }
 
         // Para export functions
