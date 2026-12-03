@@ -8012,6 +8012,7 @@ const _AUTO_CAPTURE_WORKER_SRC = `let iv=null;self.onmessage=function(e){if(e.da
 const CAPTURA_PREF_NOTA = 'sv_captura_pedir_nota';
 const CAPTURA_PREF_AVISOS = 'sv_captura_avisos';
 const CAPTURA_PREF_BANNER_MIN = 'sv_captura_banner_min';
+let _captureDesdePip = false; // la captura en curso la pidió la ventana flotante (la nota se pide allí)
 let _captureBusy = false; // hay una captura en curso: se ignoran pedidos simultaneos
 
 /** Lee una preferencia sí/no. Por defecto "sí" (comportamiento anterior). */
@@ -8071,7 +8072,7 @@ function capturaManejarTecla(e, enFlotante) {
         enFlotante: !!enFlotante
     });
     if (d.prevenir) e.preventDefault();
-    if (d.capturar) { captureNextEmpty(); return true; }
+    if (d.capturar) { _captureDesdePip = !!enFlotante; captureNextEmpty(); return true; }
     return false;
 }
 
@@ -8225,7 +8226,7 @@ async function captureForStep(stepNumber, withCountdown) {
     if (_captureBusy) return; // ya hay una captura en curso (Espacio/F9 repetidos, ráfaga, clic doble)
     _captureBusy = true;
     try { await _captureForStepImpl(stepNumber, withCountdown); }
-    finally { _captureBusy = false; _syncPipWindow(); }
+    finally { _captureBusy = false; _captureDesdePip = false; _syncPipWindow(); }
 }
 
 async function _captureForStepImpl(stepNumber, withCountdown) {
@@ -8267,7 +8268,9 @@ async function _captureForStepImpl(stepNumber, withCountdown) {
     flashPipWindow();
     // Solo en modo manual (no durante ráfaga automática)
     if (!autoCaptureWorker && capturaPref(CAPTURA_PREF_NOTA)) {
-        const note = await showQuickNoteInput(stepNumber);
+        const note = (_captureDesdePip && pipWindow && !pipWindow.closed)
+            ? await showPipNoteInput(stepNumber)
+            : await showQuickNoteInput(stepNumber);
         if (note) {
             const updatedTest = tests.find(t => t.id === activeTestId);
             if (updatedTest) {
@@ -8452,6 +8455,45 @@ function playShutterSound() {
     } catch(e) {}
 }
 
+/**
+ * Nota rápida DENTRO de la ventana flotante: un campo de una línea reemplaza la barra.
+ * Enter = guardar, Escape o vacío = sin nota, mismo límite de 6 s que el cuadro de la página principal.
+ * Devuelve Promise<string>. El texto se lee con .value y se escribe con textContent.
+ */
+function showPipNoteInput(stepNumber) {
+    return new Promise(resolve => {
+        const pd = pipWindow.document;
+        const barra = pd.getElementById('pip-barra'), fila = pd.getElementById('pip-nota-fila');
+        const input = pd.getElementById('pip-nota-input'), timer = pd.getElementById('pip-nota-timer');
+        if (!barra || !fila || !input) { resolve(''); return; }
+        input.value = '';
+        pd.getElementById('pip-nota-titulo').textContent = 'Nota paso ' + String(stepNumber).padStart(3, '0');
+        barra.hidden = true; fila.hidden = false;
+        let restante = 6, cerrado = false;
+        timer.textContent = restante + 's';
+        const iv = setInterval(() => {
+            restante--; timer.textContent = restante + 's';
+            if (restante <= 0) done(input.value.trim());
+        }, 1000);
+        function done(val) {
+            if (cerrado) return;
+            cerrado = true;
+            clearInterval(iv);
+            input.removeEventListener('keydown', onKey);
+            fila.hidden = true; barra.hidden = false;
+            try { const b = pd.getElementById('pip-btn-capture'); if (b) b.focus(); } catch (_) {}
+            resolve(val);
+        }
+        function onKey(e) {
+            if (e.key === 'Enter') { e.preventDefault(); done(input.value.trim()); }
+            else if (e.key === 'Escape') { e.preventDefault(); done(''); }
+        }
+        input.addEventListener('keydown', onKey);
+        pd.getElementById('pip-nota-skip').onclick = () => done('');
+        input.focus();
+    });
+}
+
 /** Flash en la ventana PiP para confirmar que la captura se guardó (el color sale de --sv-bien, declarado en la flotante). */
 function flashPipWindow() {
     if (!pipWindow || pipWindow.closed) return;
@@ -8515,6 +8557,12 @@ const _PIP_ESTILOS = `
     .chico[aria-pressed="true"]{border-color:var(--sv-sobre-marino);}
     .chico[aria-pressed="false"]{opacity:.8;}
     button:focus-visible{outline:2px solid var(--sv-superficie);outline-offset:2px;}
+    #pip-nota-fila{display:flex;flex-direction:column;gap:4px;}
+    #pip-nota-titulo{flex:1;font-size:13px;font-weight:600;color:var(--sv-sobre-marino);}
+    #pip-nota-timer{font-size:13px;font-weight:600;color:var(--sv-dorado);}
+    #pip-nota-skip{flex:0 0 auto;padding:0 8px;}
+    #pip-nota-input{width:100%;height:28px;font-size:13px;padding:0 8px;border-radius:5px;border:1px solid var(--sv-sobre-marino-suave);
+         background:var(--sv-superficie);color:var(--sv-marino);user-select:text;}
     [hidden]{display:none !important;}
 `;
 
@@ -8538,6 +8586,7 @@ async function openCapturePiP() {
 
     // Plantilla fija, sin datos del usuario (el nombre de la ventana y los pasos se escriben con textContent)
     pip.document.body.innerHTML = `
+        <div id="pip-barra">
         <div class="fila">
             <button id="pip-btn-capture" type="button" title="Capturar ahora (Espacio o F9)">Capturar (Espacio)</button>
             <span id="pip-cd" hidden></span>
@@ -8548,6 +8597,15 @@ async function openCapturePiP() {
             <button id="pip-btn-stop-auto" class="chico" type="button" hidden>Parar</button>
             <button id="pip-btn-avisos" class="chico" type="button" title="Mostrar avisos de captura (los errores se muestran siempre)"></button>
             <button id="pip-btn-close" class="chico" type="button" title="Terminar la sesión de captura">Terminar</button>
+        </div>
+        </div>
+        <div id="pip-nota-fila" hidden>
+            <div class="fila">
+                <span id="pip-nota-titulo"></span>
+                <span id="pip-nota-timer"></span>
+                <button id="pip-nota-skip" class="chico" type="button">Sin nota</button>
+            </div>
+            <input id="pip-nota-input" type="text" maxlength="180" placeholder="Nota (Enter guarda, Esc salta)">
         </div>
     `;
 
