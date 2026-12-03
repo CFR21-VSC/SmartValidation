@@ -428,7 +428,7 @@ function renderCaptureView() {
         <label for="mvStepSel">Paso pendiente (opcional)</label>
         <select id="mvStepSel">
             <option value="">Nuevo paso al final</option>
-            ${empty.map(e => `<option value="${e.step}">Paso #${String(e.step).padStart(3,'0')}${e.description ? ' — ' + _esc(e.description.substring(0,40)) : ''}</option>`).join('')}
+            ${empty.map(e => `<option value="${_esc(String(e.step))}">Paso #${String(e.step).padStart(3,'0')}${e.description ? ' — ' + _esc(e.description.substring(0,40)) : ''}</option>`).join('')}
         </select>
     ` : '';
 

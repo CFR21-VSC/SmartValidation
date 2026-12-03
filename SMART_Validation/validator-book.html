@@ -477,7 +477,7 @@ function buildSidebar() {
     dot.className = 'lvl-dot ' + levelDotClass(tc.nivel || tc.profundidad);
     const info = document.createElement('div');
     info.className = 'tc-item-info';
-    info.innerHTML = `<div class="tc-item-id">${tc.tcId || `TC-${i+1}`}</div><div class="tc-item-name">${tc.titulo || ''}</div>`;
+    info.innerHTML = `<div class="tc-item-id">${escHtml(tc.tcId || `TC-${i+1}`)}</div><div class="tc-item-name">${escHtml(tc.titulo || '')}</div>`;
     item.appendChild(dot);
     item.appendChild(info);
     item.addEventListener('click', () => navigate(i - currentIdx));
@@ -637,7 +637,7 @@ function buildGuideCard(tc, meta) {
     pasos.forEach((paso, i) => {
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td class="step-num">${paso.paso || (i + 1)}</td>
+        <td class="step-num">${escHtml(paso.paso || (i + 1))}</td>
         <td>${escHtml(paso.instruccion || '')}</td>
         <td class="step-res">${escHtml(paso.resultadoEsperado || '')}</td>`;
       tbody.appendChild(tr);
@@ -701,7 +701,7 @@ function buildGuideCard(tc, meta) {
   if (tcRpn != null) {
     const mi = div('mitem');
     const rpnLabel = tc.raScore != null && tc.rpn == null ? 'RA Score' : 'RPN';
-    mi.innerHTML = `<span class="mlbl">${rpnLabel}:</span> <span class="mtag mtag-rpn">${tcRpn}</span>`;
+    mi.innerHTML = `<span class="mlbl">${rpnLabel}:</span> <span class="mtag mtag-rpn">${escHtml(tcRpn)}</span>`;
     foot.appendChild(mi);
   }
   if (foot.children.length) card.appendChild(foot);
@@ -715,7 +715,7 @@ function buildTrazeCard(tc, meta) {
   const card = div('t-card');
 
   const hdr = div('t-hdr');
-  hdr.innerHTML = `<span class="t-hdr-title">TRAZABILIDAD CRUZADA</span><span class="t-hdr-code">${meta.type} ${meta.code} v${meta.version}</span>`;
+  hdr.innerHTML = `<span class="t-hdr-title">TRAZABILIDAD CRUZADA</span><span class="t-hdr-code">${escHtml(meta.type)} ${escHtml(meta.code)} v${escHtml(meta.version)}</span>`;
   card.appendChild(hdr);
 
   const body = div('t-body');
@@ -827,9 +827,9 @@ function showError(title, msg, detail) {
     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke-width="1.8">
       <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
     </svg>
-    <h2>${title}</h2>
-    <p>${msg}</p>
-    ${detail ? `<p class="err-detail">${detail}</p>` : ''}`;
+    <h2>${escHtml(title)}</h2>
+    <p>${escHtml(msg)}</p>
+    ${detail ? `<p class="err-detail">${escHtml(detail)}</p>` : ''}`;
 }
 
 // ── DOM helpers ────────────────────────────────────────────────────────────
@@ -837,7 +837,7 @@ function div(cls)  { const e = document.createElement('div');  if (cls) e.classN
 function span(cls) { const e = document.createElement('span'); if (cls) e.className = cls; return e; }
 function p(cls, txt) { const e = document.createElement('p'); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
 function escHtml(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 // ── Badge helpers ──────────────────────────────────────────────────────────
@@ -984,7 +984,7 @@ function buildPrintGuideCard(tc, idx) {
     const tbody = document.createElement('tbody');
     pasos.forEach((paso, i) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td class="pv-step-num">${paso.paso || (i + 1)}</td><td>${escHtml(paso.instruccion || '')}</td><td class="pv-step-res">${escHtml(paso.resultadoEsperado || '')}</td>`;
+      tr.innerHTML = `<td class="pv-step-num">${escHtml(paso.paso || (i + 1))}</td><td>${escHtml(paso.instruccion || '')}</td><td class="pv-step-res">${escHtml(paso.resultadoEsperado || '')}</td>`;
       tbody.appendChild(tr);
     });
     tbl.appendChild(tbody);
@@ -1038,7 +1038,7 @@ function buildPrintGuideCard(tc, idx) {
   }
   if (tc.rpn != null) {
     const fi = div('pv-foot-item');
-    fi.innerHTML = `<span class="pv-foot-label">RPN:</span> <span class="pv-foot-tag pv-foot-tag-rpn">${tc.rpn}</span>`;
+    fi.innerHTML = `<span class="pv-foot-label">RPN:</span> <span class="pv-foot-tag pv-foot-tag-rpn">${escHtml(tc.rpn)}</span>`;
     foot.appendChild(fi);
   }
   if (foot.children.length) wrap.appendChild(foot);

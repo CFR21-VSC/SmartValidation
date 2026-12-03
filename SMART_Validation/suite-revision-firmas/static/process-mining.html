@@ -112,7 +112,7 @@ function renderSopForm(sop) {
     body.innerHTML = sop.definition.stages.map(s => `
         <div class="pm-stage-row">
             <span class="pm-stage-label">${escHtml(s.label)}</span>
-            <input class="rf-input" type="number" min="0.1" step="0.5" data-stage-key="${escHtml(s.key)}" value="${s.max_hours}"> hs máx.
+            <input class="rf-input" type="number" min="0.1" step="0.5" data-stage-key="${escHtml(s.key)}" value="${escHtml(s.max_hours)}"> hs máx.
         </div>
     `).join('');
     document.getElementById('sop-max-rework').value = sop.definition.max_rework_count;
