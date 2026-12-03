@@ -172,7 +172,7 @@ Antes de entregar el JSON generado al usuario, realizar esta checklist:
       ALTO → "Exhaustiva" (caso positivo + casos negativos + casos límite).
       MEDIO → "Estándar" (prueba dedicada con al menos un caso negativo).
       BAJO → "Básica" (cubierto por una prueba general).
-      Los umbrales numéricos viven solo en `ra-generator.md` (sección "Escala de riesgo única").
+      Los umbrales numéricos viven solo en `_escala-de-riesgo.md`.
 
 □ 8. SIN CAMPOS VACÍOS OBLIGATORIOS: tcId, ursVinculados, objetivo, pasosPrueba,
       criterioAceptacion, resultado (= "Pendiente") deben estar siempre presentes.

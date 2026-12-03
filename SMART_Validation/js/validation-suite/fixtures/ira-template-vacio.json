@@ -23,9 +23,10 @@
     "normativeFramework": "",
     "extras": {
       "Componentes evaluados": "",
-      "Metodología": "IRA-Score = P × G × I | GAMP 5 §8.2 | ICH Q9 R1",
+      "Metodología": "Riesgo = S × P × D (escala de riesgo v2) | GAMP 5 §8.2 | ICH Q9 R1",
       "Fuente de datos": ""
-    }
+    },
+    "escalaRiesgo": "v2"
   },
   "controlCambios": [],
   "matrizAprobaciones": [
@@ -72,76 +73,86 @@
     },
     {
       "tipo": "escalas-ira",
-      "titulo": "METODOLOGÍA: IRA-Score = P × G × I",
+      "titulo": "METODOLOGÍA: Riesgo = S × P × D",
+      "escalaS": [
+        {
+          "valor": 1,
+          "nivel": "Muy baja",
+          "descripcion": "El fallo del componente no afecta la continuidad del servicio ni la integridad de datos GxP, y el componente no se vincula con un proceso GxP."
+        },
+        {
+          "valor": 2,
+          "nivel": "Baja",
+          "descripcion": "Impacto indirecto en el proceso GxP: el fallo interrumpe parcialmente una función de soporte; el resultado auditable queda comprometido parcialmente. Sin pérdida de datos GxP."
+        },
+        {
+          "valor": 3,
+          "nivel": "Media",
+          "descripcion": "Impacto directo en la validez de un registro, la integridad de datos o la continuidad de un proceso GxP, corregible antes de afectar al producto (interrupción parcial del servicio, dato que se puede corregir)."
+        },
+        {
+          "valor": 4,
+          "nivel": "Alta",
+          "descripcion": "Impacto directo en la calidad del producto o en registros GxP críticos: servicio GxP no disponible, datos alterados o perdidos pero recuperables (restauración desde un respaldo verificado), o una decisión de calidad basada en un resultado incorrecto."
+        },
+        {
+          "valor": 5,
+          "nivel": "Muy alta",
+          "descripcion": "Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos (sin respaldo válido o con el audit trail comprometido)."
+        }
+      ],
       "escalaP": [
         {
           "valor": 1,
-          "nivel": "Bajo",
-          "descripcion": "Sin vinculación directa a proceso GxP."
-        },
-        {
-          "valor": 2,
-          "nivel": "Medio",
-          "descripcion": "Soporte indirecto a proceso GxP."
-        },
-        {
-          "valor": 3,
-          "nivel": "Alto",
-          "descripcion": "Directamente involucrado en proceso GxP crítico."
-        }
-      ],
-      "escalaG": [
-        {
-          "valor": 1,
           "nivel": "Baja",
-          "descripcion": "Fallo no afecta continuidad del servicio."
+          "descripcion": "Fallo improbable: componente estándar y maduro, configuración simple y documentada, con soporte vigente y redundancia o respaldo."
         },
         {
           "valor": 2,
           "nivel": "Media",
-          "descripcion": "Fallo interrumpe parcialmente el servicio."
+          "descripcion": "El fallo puede ocurrir ocasionalmente: configuración manual o compleja, cambios frecuentes, o exposición a redes externas sin redundancia."
         },
         {
           "valor": 3,
           "nivel": "Alta",
-          "descripcion": "Fallo total: servicio no disponible o datos comprometidos."
+          "descripcion": "Fallo probable o ya ocurrido en componentes similares: desarrollo propio o sin soporte del proveedor, versión fuera de soporte, sin redundancia ni mantenimiento."
         }
       ],
-      "escalaI": [
+      "escalaD": [
         {
           "valor": 1,
-          "nivel": "Baja",
-          "descripcion": "Fallo no compromete integridad de datos GxP."
+          "nivel": "Alta detección",
+          "descripcion": "El fallo se detecta de inmediato y de forma automática: monitoreo con alertas, chequeos de estado, registros revisados."
         },
         {
           "valor": 2,
-          "nivel": "Media",
-          "descripcion": "Fallo puede comprometer integridad de forma recuperable."
+          "nivel": "Media detección",
+          "descripcion": "El fallo se detecta con controles periódicos o manuales: revisión programada de registros, chequeos de rutina o verificación en el uso."
         },
         {
           "valor": 3,
-          "nivel": "Alta",
-          "descripcion": "Fallo compromete irreversiblemente datos GxP."
+          "nivel": "Baja detección",
+          "descripcion": "El fallo puede no detectarse hasta impactar un proceso GxP posterior: sin monitoreo, falla silenciosa (por ejemplo un respaldo que no se puede restaurar)."
         }
       ],
       "niveles": [
         {
-          "rango": "1-4",
+          "rango": "1-8",
           "nivel": "BAJO",
           "verificacion": "Verificación Básica"
         },
         {
-          "rango": "5-8",
+          "rango": "9-18",
           "nivel": "MEDIO",
           "verificacion": "Verificación Estándar"
         },
         {
-          "rango": "9-27",
+          "rango": "20-45",
           "nivel": "ALTO",
           "verificacion": "Verificación Exhaustiva"
         }
       ],
-      "nota": "El IRA-Score determina la profundidad del IQ (no la mitigación). La Gravedad (G) es propiedad inherente del componente: nunca se reduce."
+      "nota": "El nivel de riesgo determina la profundidad del IQ (no la mitigación). La Severidad (S) es propiedad inherente del componente: nunca se reduce. Un componente con S = 5 nunca queda en BAJO (como mínimo MEDIO)."
     },
     {
       "tipo": "tabla-componentes-ira",
@@ -156,9 +167,9 @@
           "tipo": "Software",
           "componente": "",
           "descripcion": "",
+          "S": 0,
           "P": 0,
-          "G": 0,
-          "I": 0,
+          "D": 0,
           "tcIq": ""
         }
       ]
@@ -170,9 +181,9 @@
       "columnas": [
         "Categoría",
         "Total",
-        "IRA ALTO (9-27)",
-        "IRA MEDIO (5-8)",
-        "IRA BAJO (1-4)"
+        "Riesgo ALTO (20-45)",
+        "Riesgo MEDIO (9-18)",
+        "Riesgo BAJO (1-8)"
       ],
       "widths": [
         165,

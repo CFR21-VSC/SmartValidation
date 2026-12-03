@@ -3,8 +3,10 @@
    Evaluación de Riesgo de Planilla de Cálculo (GxP/GAMP 5).
 
    Tipos soportados además de los compartidos:
-   - tabla-riesgos : Matriz de riesgos con probabilidad, severidad,
-     riesgo inherente (coloreado), control propuesto y riesgo residual.
+   - tabla-riesgos : Matriz de riesgos con control propuesto, riesgo inherente y residual (coloreados).
+     Escala v2 (document.escalaRiesgo = "v2"): severidad 1-5, probabilidad 1-3 y detectabilidad 1-3; el nivel
+     se calcula con VS.riskScale (templates/ra.js, unica definicion de la escala). Sin el campo: matriz anterior
+     Probabilidad x Severidad (Baja/Media/Alta), solo para leer planillas ya evaluadas.
    ==================================================================== */
 
 (function (global) {
@@ -33,7 +35,80 @@
         };
     }
 
+    // Celda de nivel v2: nivel e indice calculados con la escala unica (no se confia en el texto del JSON).
+    function nivelCellV2(res, tb) {
+        if (!res || !res.nivel) return riskCell(null, tb);
+        const rs = VS.riskScale;
+        const nombre = res.nivel.charAt(0) + res.nivel.slice(1).toLowerCase();
+        const c = riskCell(nombre, tb);
+        c.text = nombre + '\n(' + res.indice + ')';
+        c.color = rs.COLORES[res.nivel] || c.color;
+        return c;
+    }
+
+    function numCell(v, fill) {
+        return { text: v == null || v === '' ? '—' : String(v), fontSize: 9, bold: true, alignment: 'center', fillColor: fill, margin: [2, 3, 2, 3] };
+    }
+
+    function renderTablaRiesgosV2(sec, tb) {
+        const C = tb.VS_COLORS;
+        const rs = VS.riskScale;
+        const riesgos = sec.riesgos || [];
+        const body = [[
+            tb.vsTh('ID',            { alignment: 'center' }),
+            tb.vsTh('Categoría'),
+            tb.vsTh('Descripción / Causa / Efecto GxP'),
+            tb.vsTh('S',             { alignment: 'center' }),
+            tb.vsTh('P',             { alignment: 'center' }),
+            tb.vsTh('D',             { alignment: 'center' }),
+            tb.vsTh('R.I.',          { alignment: 'center' }),
+            tb.vsTh('Control propuesto'),
+            tb.vsTh('P res.',        { alignment: 'center' }),
+            tb.vsTh('D res.',        { alignment: 'center' }),
+            tb.vsTh('R.R.',          { alignment: 'center' })
+        ]];
+        riesgos.forEach((r, i) => {
+            const bg = i % 2 === 1 ? C.bgSoft : null;
+            const c = rs.clasificarRiesgoEvra(r, 'v2');
+            const desc = [
+                r.descripcion || '',
+                r.causa ? `\nCausa: ${r.causa}` : '',
+                r.efectoGxP ? `\nEfecto GxP: ${r.efectoGxP}` : ''
+            ].join('');
+            body.push([
+                tb.vsTd(r.id || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
+                tb.vsTd(r.categoria || '', { fillColor: bg, fontSize: 8, bold: true }),
+                { text: desc, fontSize: 8, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
+                numCell(r.severidad, bg), numCell(r.probabilidad, bg), numCell(r.detectabilidad, bg),
+                nivelCellV2(c.inherente, tb),
+                { text: r.control || '', fontSize: 8, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
+                numCell(r.probabilidadResidual, bg), numCell(r.detectabilidadResidual, bg),
+                nivelCellV2(c.residual, tb)
+            ]);
+        });
+        return [{
+            text: [
+                { text: 'S', bold: true }, ' = Severidad (1-5)   ',
+                { text: 'P', bold: true }, ' = Probabilidad (1-3)   ',
+                { text: 'D', bold: true }, ' = Detectabilidad (3 = difícil de detectar)   ',
+                { text: 'R.I.', bold: true }, ' = Riesgo Inherente (S×P×D)   ',
+                { text: 'P res. / D res.', bold: true }, ' = con el control aplicado   ',
+                { text: 'R.R.', bold: true }, ' = Riesgo Residual (misma S)'
+            ],
+            fontSize: 8, color: C.textSoft, margin: [0, 0, 0, 6]
+        }, {
+            table: {
+                widths: tb.vsScaleWidths([26, 56, 112, 18, 18, 18, 32, 92, 20, 20, 32]),
+                body,
+                headerRows: 1
+            },
+            layout: tb.vsTableLayout(),
+            margin: [0, 0, 0, 0]
+        }];
+    }
+
     function renderTablaRiesgos(sec, tb) {
+        if (currentEscala === 'v2' && VS.riskScale) return renderTablaRiesgosV2(sec, tb);
         const C = tb.VS_COLORS;
         const riesgos = sec.riesgos || [];
 
@@ -126,7 +201,10 @@
     // ====================================================================
     // RENDERER PRINCIPAL
     // ====================================================================
+    let currentEscala = 'v1';
+
     VS.registerRenderer('EVRA', function renderEVRA(data) {
+        currentEscala = VS.riskScale ? VS.riskScale.escalaDeDocumento(data) : 'v1';
         const tb = VS.templateBase;
         const shared = VS.shared;
         const out = [];

@@ -37,16 +37,52 @@ Para el campo `categoria` en cada riesgo, usar alguno de estos:
 - **Portabilidad** — comportamiento diferente en distintas versiones de Excel
 - **Trazabilidad** — falta de registro de quién y cuándo llenó la planilla
 
-## Escala de riesgo (Probabilidad × Severidad)
+## Escala de riesgo
 
-| | Baja severidad | Media severidad | Alta severidad |
-|--|--|--|--|
-| **Alta probabilidad** | Medio | Alto | Alto |
-| **Media probabilidad** | Bajo | Medio | Alto |
-| **Baja probabilidad** | Bajo | Bajo | Medio |
+Este documento usa la **escala de riesgo única** (S × P × D). Los rangos, los niveles, los colores y la regla de S = 5 están
+**solo** en [`_escala-de-riesgo.md`](./_escala-de-riesgo.md); no se repiten acá. Un EVRA nuevo declara
+`document.escalaRiesgo: "v2"`. Un EVRA sin ese campo es anterior y se lee con la matriz Probabilidad × Severidad que figura en
+"Escalas anteriores" de ese archivo.
 
-Valores para `probabilidad` y `severidad`: "Baja", "Media", "Alta"
-Valores para `riesgoInherente` y `riesgoResidual`: "Bajo", "Medio", "Alto"
+### Guía de puntuación para planillas
+
+**S — Severidad (1 a 5)**: la consecuencia en el proceso GxP si el riesgo se materializa y nadie lo corrige.
+
+| S | La planilla... |
+|---|---|
+| 1 | Falla sin consecuencia en la calidad del producto ni en un registro GxP (formato, estética, un dato informativo). |
+| 2 | Produce un resultado auxiliar incorrecto que no se usa para decidir; el registro auditable queda comprometido solo en parte. |
+| 3 | Produce un resultado incorrecto en un registro o reporte GxP, corregible antes de afectar una decisión sobre el producto. |
+| 4 | Produce un resultado incorrecto que fundamenta una decisión de calidad (aceptación o rechazo de lote, liberación, calibración, OOS) o altera registros GxP críticos de forma recuperable. |
+| 5 | La falla puede afectar la seguridad del paciente (por ejemplo una dosis, una potencia o un límite de seguridad mal calculados) o perder o alterar de forma no recuperable datos GxP críticos. |
+
+**P — Probabilidad (1 a 3)**: qué tan probable es que la causa ocurra con la planilla tal como está, **antes** de aplicar el control.
+
+| P | Criterio |
+|---|---|
+| 1 | Improbable: la causa exige una acción deliberada o excepcional (por ejemplo hojas y fórmulas protegidas con contraseña bajo control del responsable). |
+| 2 | Posible: la causa puede ocurrir en el uso normal por un error de operación (por ejemplo tipear un dato fuera de rango en una celda sin validación). |
+| 3 | Probable: la causa ocurre con frecuencia o ya ocurrió en planillas similares (por ejemplo fórmulas sin protección que el usuario edita a diario, o varias copias circulando). |
+
+**D — Detectabilidad (1 a 3)**: qué tan difícil es notar el fallo **antes** de que el resultado se use. Es difícil de detectar cuanto
+menos controles automáticos y menos verificación independiente existan.
+
+| D | Criterio |
+|---|---|
+| 1 | Fácil: el fallo se ve de inmediato (error de Excel visible, validación de datos que rechaza el ingreso, formato condicional que marca el valor fuera de rango). |
+| 2 | Intermedio: el fallo solo se ve si un segundo analista verifica contra un cálculo independiente o contra el original; no hay una señal automática. |
+| 3 | Difícil: el resultado parece razonable y no hay verificación independiente (por ejemplo una fórmula modificada que da un valor plausible, o una macro que corre sin registro de lo que hizo). |
+
+**Residual**: se puntúa con la P y la D que quedan **con el control propuesto aplicado** (`probabilidadResidual`,
+`detectabilidadResidual`). **La severidad no baja con un control**: el riesgo residual usa la misma S. Si un control no cambia la P
+ni la D, repetir los valores originales.
+
+Profundidad de prueba en el EVPROT según el nivel del riesgo: ver la columna "Planilla (EVPROT)" de la tabla de profundidad en
+`_escala-de-riesgo.md`.
+
+Valores del documento: `severidad` entero 1-5; `probabilidad`, `detectabilidad`, `probabilidadResidual` y
+`detectabilidadResidual` enteros 1-3; `riesgoInherente` y `riesgoResidual` el nivel resultante ("Bajo", "Medio", "Alto"), que el
+documento imprime calculado con la función de la escala y no con este texto.
 
 ## Output esperado
 
@@ -64,7 +100,8 @@ Valores para `riesgoInherente` y `riesgoResidual`: "Bajo", "Medio", "Alto"
     "titleEs": "Evaluación de Riesgo — Planilla [Nombre]",
     "version": "1.0",
     "status": "draft",
-    "issueDate": "YYYY-MM-DD"
+    "issueDate": "YYYY-MM-DD",
+    "escalaRiesgo": "v2"
   },
   "spreadsheet": {
     "fileName": "nombre-planilla.xlsx",
@@ -121,7 +158,7 @@ Valores para `riesgoInherente` y `riesgoResidual`: "Bajo", "Medio", "Alto"
       "numero": "4",
       "titulo": "METODOLOGÍA DE EVALUACIÓN DE RIESGO",
       "tipo": "texto",
-      "contenido": "Se aplica matriz Probabilidad × Severidad de 3 niveles (Baja/Media/Alta). El riesgo inherente se calcula sin controles. El riesgo residual considera los controles propuestos. Un riesgo residual ALTO requiere controles adicionales antes de aprobar el uso GxP."
+      "contenido": "Se aplica la escala de riesgo única (S × P × D): S = Severidad (1 a 5), P = Probabilidad (1 a 3), D = Detectabilidad (1 a 3, 3 = difícil de detectar). El riesgo inherente se calcula sin controles; el residual con la P y la D que quedan al aplicar el control, con la misma S. Niveles: Bajo 1-8, Medio 9-18, Alto 20-45; un riesgo con S = 5 nunca es Bajo. Un riesgo residual ALTO requiere un control compensatorio documentado antes de aprobar el uso GxP."
     },
     {
       "numero": "5",
@@ -134,10 +171,13 @@ Valores para `riesgoInherente` y `riesgoResidual`: "Bajo", "Medio", "Alto"
           "descripcion": "Descripción clara del riesgo",
           "causa": "Causa raíz del riesgo",
           "efectoGxP": "Impacto en calidad, seguridad del paciente o integridad de datos",
-          "probabilidad": "Media",
-          "severidad": "Alta",
+          "severidad": 4,
+          "probabilidad": 2,
+          "detectabilidad": 3,
           "riesgoInherente": "Alto",
           "control": "Control propuesto para mitigar el riesgo",
+          "probabilidadResidual": 1,
+          "detectabilidadResidual": 1,
           "riesgoResidual": "Bajo"
         }
       ]
@@ -157,6 +197,8 @@ Valores para `riesgoInherente` y `riesgoResidual`: "Bajo", "Medio", "Alto"
 1. **Mínimo 5 riesgos** para planillas Cat 4 con fórmulas críticas. Cubrir al menos: integridad de fórmulas, control de acceso, control de versión, integridad de datos de entrada, y uno específico del contexto.
 2. **Si `hasVBA: true`**: agregar riesgo de Macros VBA obligatoriamente.
 3. **Si `hasExternalLinks: true`**: agregar riesgo de Vínculos externos.
-4. **Si `hasProtection: false`**: el control de "protección de hojas" es prioritario y el riesgo de Integridad de fórmulas tiene probabilidad Alta.
+4. **Si `hasProtection: false`**: el control de "protección de hojas" es prioritario y el riesgo de Integridad de fórmulas tiene P = 3.
 5. El `efectoGxP` debe describir el impacto real en términos regulatorios: "decisión incorrecta sobre aceptación del lote", "riesgo para la seguridad del paciente", "dato incorrecto en registro de lote", etc.
 6. **No usar riesgoResidual: "Alto"** sin justificación explícita de por qué no se puede mitigar más.
+7. **`document.escalaRiesgo: "v2"`** en todo EVRA nuevo, con `severidad`, `probabilidad` y `detectabilidad` numéricas y los dos campos residuales. Los niveles escritos deben coincidir con S × P × D.
+8. **El EVPROT y el EVIR no se dimensionan con un número**: heredan los R-IDs de este documento y el nivel de cada riesgo, leído con la escala que declara este EVRA.

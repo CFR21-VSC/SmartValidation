@@ -91,17 +91,12 @@ Copiar el bloque `package` del contexto del paquete sin cambiar ningún campo. S
 
 ---
 
-## IRO — fórmula y rangos
+## IRO — escala de riesgo única
 
-Formula: `IRO = P × G × D × I × PR × S` (cada factor vale 1, 2 o 3).
-
-| Resultado | Nivel |
-|---|---|
-| 1 – 50 | BAJO |
-| 51 – 200 | BAJO-MEDIO o MEDIO |
-| 201 – 486 | ALTO |
-
-Rangos para el campo `rangos` del JSON: `"Rango: 1-50 = Bajo | 51-200 = Bajo-Medio / Medio | 201-486 = Alto"`
+El IRO de un HLRA nuevo se calcula con la escala de riesgo única: `IRO = S × P × D` (ver `_escala-de-riesgo.md`, que es el único
+lugar con los rangos). El resultado es un nivel BAJO / MEDIO / ALTO. Los seis factores anteriores (proceso, GAMP, dato GxP,
+impacto, proveedor, servicio) quedan como factores de contexto que justifican S, P y D; ver `hlra-generator.md`. Un HLRA sin
+`document.escalaRiesgo` es anterior y se lee con su escala anterior.
 
 ---
 

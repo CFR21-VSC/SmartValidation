@@ -817,11 +817,13 @@
             if (s.indexOf('MEDIO') >= 0) return { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' };
             if (s.indexOf('BAJO') >= 0) return { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' };
         }
+        // Sin nivel declarado: el nivel sale del indice (raScore) con VS.riskScale y la escala que declara
+        // el documento (_escalaRiesgoDoc, se fija en render()). Los cortes no estan aca.
         var n = parseInt(tc && tc.raScore, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A', verif: '—' };
-        if (n <= 4) return { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' };
-        if (n <= 8) return { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' };
-        return { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' };
+        var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
+        var nivel = (!isNaN(n) && n >= 1 && rs) ? rs.nivelIra(n, _escalaRiesgoDoc) : null;
+        if (!nivel) return { nivel: '—', color: '#717D8A', verif: '—' };
+        return { nivel: nivel, color: _COLOR_NIVEL_HEX[nivel], verif: { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' }[nivel] };
     }
 
     function _tcMetaRow(label, value, color) {
@@ -1229,14 +1231,18 @@
         body.appendChild(el('div', { className: 've-smart-note', text: 'Vista de solo lectura — editá esta sección en modo JSON para modificar filas.' }));
     }
 
-    // BAJO/MEDIO/ALTO — mismos umbrales y colores que templates/ra.js (nivelRiesgo), para que
+    // BAJO/MEDIO/ALTO — misma funcion y colores que templates/ra.js (VS.riskScale), para que
     // el editor visual y el PDF final coincidan al mostrar un mismo puntaje.
-    function _nivelRiesgo(score) {
-        var n = parseInt(score, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A' };
-        if (n <= 6) return { nivel: 'BAJO', color: '#27AE60' };
-        if (n <= 14) return { nivel: 'MEDIO', color: '#E67E22' };
-        return { nivel: 'ALTO', color: '#C0392B' };
+    // Los umbrales NO estan aca: salen de VS.riskScale (templates/ra.js), segun la escala que
+    // declara el documento (document.escalaRiesgo, sin campo = v1). _escalaRiesgoDoc se fija en render().
+    var _escalaRiesgoDoc = 'v1';
+    var _docActual = null;   // documento que se esta mostrando (se fija en render())
+    var _COLOR_NIVEL_HEX = { BAJO: '#27AE60', MEDIO: '#E67E22', ALTO: '#C0392B' };
+    function _nivelRiesgo(score, s) {
+        var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
+        var nivel = rs ? rs.nivelDeIndice(score, _escalaRiesgoDoc, s) : null;
+        if (!nivel) return { nivel: '—', color: '#717D8A' };
+        return { nivel: nivel, color: _COLOR_NIVEL_HEX[nivel] };
     }
 
     // Matriz FMEA (tabla-fmea) -- columnas fijas y conocidas (no inferidas como en
@@ -1280,12 +1286,12 @@
             COLS.forEach(function (c) {
                 var key = c[0];
                 if (key === 'ri') {
-                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(RI) }));
+                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(RI, S) }));
                     return;
                 }
                 if (key === 'RR') {
                     var rr = fila.RR != null ? parseInt(fila.RR, 10) : null;
-                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(rr) }));
+                    tr2.appendChild(el('td', { className: 've-td ve-fmea-score', html: _fmeaScoreHtml(rr, S) }));
                     return;
                 }
                 var v = fila[key];
@@ -1300,9 +1306,9 @@
         body.appendChild(el('div', { className: 've-smart-note', text: 'Vista de solo lectura — editá esta sección en modo JSON para modificar filas. RI se calcula (S×P×D), no se edita acá.' }));
     }
 
-    function _fmeaScoreHtml(score) {
+    function _fmeaScoreHtml(score, s) {
         if (score == null) return '<span class="ve-fmea-score-num">—</span>';
-        var n = _nivelRiesgo(score);
+        var n = _nivelRiesgo(score, s);
         return '<span class="ve-fmea-score-num">' + score + '</span>'
             + '<span class="ve-fmea-score-nivel" style="color:' + n.color + '">' + n.nivel + '</span>';
     }
@@ -1349,8 +1355,11 @@
             [['rango', 'Rango'], ['nivel', 'Nivel'], ['accion', 'Acción']]);
     }
     function renderEscalasIraBody(sec, body) {
-        _renderEscalasGenericas(sec, body,
-            [['escalaP', 'Probabilidad (P)'], ['escalaG', 'Gravedad (G)'], ['escalaI', 'Impacto GxP (I)']],
+        // v2: escalaS / escalaP / escalaD (misma escala que el RA). Anterior: escalaP / escalaG / escalaI.
+        var defs = Array.isArray(sec.escalaS)
+            ? [['escalaS', 'Severidad del fallo (S)'], ['escalaP', 'Probabilidad de fallo (P)'], ['escalaD', 'Detectabilidad (D)']]
+            : [['escalaP', 'Proceso GxP (P)'], ['escalaG', 'Gravedad de fallo (G)'], ['escalaI', 'Integridad de datos (I)']];
+        _renderEscalasGenericas(sec, body, defs,
             [['rango', 'Rango'], ['nivel', 'Nivel'], ['verificacion', 'Verificación']]);
     }
 
@@ -1451,7 +1460,25 @@
         _readOnlyNote(body);
     }
 
+    // HLRA con escala v2: el calculo, el nivel y los rangos salen de VS.riskScale a partir de los factores
+    // S, P, D (igual que el PDF); con la escala anterior se muestra lo escrito en el JSON.
+    function _hlraV2() {
+        var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
+        if (!rs || !_docActual || rs.escalaDeDocumento(_docActual) !== 'v2') return null;
+        var h = rs.clasificarHlra(_docActual);
+        return h.hayFactores ? { h: h, rs: rs } : null;
+    }
+
     function renderBoxResultadoRaiBody(sec, body) {
+        var v2 = _hlraV2();
+        if (v2) {
+            var nombre = { BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' };
+            sec = Object.assign({}, sec, {
+                nivel: v2.h.nivel || '—',
+                calculo: v2.h.indice != null ? (v2.h.S + ' × ' + v2.h.P + ' × ' + v2.h.D + ' = ' + v2.h.indice) : '—',
+                rangos: 'Rango: ' + v2.rs.ESCALAS.v2.niveles.map(function (n) { return n[1] + '-' + n[2] + ' = ' + nombre[n[0]]; }).join(' | ')
+            });
+        }
         var row = el('div', { className: 've-rai-row' });
         var left = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--vsc-azul);color:#fff;' } });
         if (sec.labelCalculo) left.appendChild(el('div', { className: 've-escala-titulo', text: sec.labelCalculo, attrs: { style: 'color:#fff;' } }));
@@ -1473,6 +1500,15 @@
             { key: 'var', label: 'Var', width: 8 }, { key: 'factor', label: 'Factor', width: 18 },
             { key: 'descripcion', label: 'Descripción', width: 44 }, { key: 'escala', label: 'Escala', width: 15 }, { key: 'valor', label: 'Valor', width: 10 },
         ];
+        // Escala v2: factores descriptivos del sistema (no se multiplican; justifican S, P y D).
+        if (Array.isArray(sec.entradas) && sec.entradas.length) {
+            body.appendChild(el('div', { className: 've-escala-titulo', text: 'Factores de contexto (no se multiplican)' }));
+            body.appendChild(_buildSmartTable([
+                { key: 'factor', label: 'Factor', width: 18 }, { key: 'informaA', label: 'Informa a', width: 10 },
+                { key: 'nivel', label: 'Valoración', width: 12 }, { key: 'descripcion', label: 'Descripción', width: 60 },
+            ], sec.entradas));
+            body.appendChild(el('div', { className: 've-escala-titulo', text: 'Puntuación del IRO', attrs: { style: 'margin-top:10px;' } }));
+        }
         body.appendChild(_buildSmartTable(cols, sec.factores, 'Sin factores.'));
         _readOnlyNote(body);
     }
@@ -1584,6 +1620,29 @@
     // de columnas, P/S/RI/RR en vez de S/P/D/RI/RR, y sin subheaders de módulo).
     function renderTablaRiesgosBody(sec, body) {
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
+        var rsEv = global.ValidationSuite && global.ValidationSuite.riskScale;
+        if (rsEv && _docActual && rsEv.escalaDeDocumento(_docActual) === 'v2') {
+            // Escala unica v2: el nivel se calcula con S, P y D (no se muestra el texto del JSON).
+            var nv = function (res) {
+                return res && res.nivel ? _badgeSpan(res.nivel + ' (' + res.indice + ')', rsEv.COLORES[res.nivel]) : '';
+            };
+            var colsV2 = [
+                { key: 'id', label: 'ID', width: 6 }, { key: 'categoria', label: 'Categoría', width: 13 },
+                { key: 'desc', label: 'Descripción / Causa / Efecto GxP', width: 26, render: function (r) {
+                    var parts = [r.descripcion, r.causa ? ('Causa: ' + r.causa) : '', r.efectoGxP ? ('Efecto GxP: ' + r.efectoGxP) : ''].filter(Boolean);
+                    return parts.join(' — ');
+                } },
+                { key: 'severidad', label: 'S', width: 4 }, { key: 'probabilidad', label: 'P', width: 4 }, { key: 'detectabilidad', label: 'D', width: 4 },
+                { key: 'ri', label: 'R.I.', width: 9, render: function (r) { return nv(rsEv.clasificarRiesgoEvra(r, 'v2').inherente); } },
+                { key: 'control', label: 'Control propuesto', width: 20 },
+                { key: 'probabilidadResidual', label: 'P res.', width: 5 }, { key: 'detectabilidadResidual', label: 'D res.', width: 5 },
+                { key: 'rr', label: 'R.R.', width: 9, render: function (r) { return nv(rsEv.clasificarRiesgoEvra(r, 'v2').residual); } },
+            ];
+            body.appendChild(el('div', { className: 've-smart-note', text: 'S = Severidad (1-5) · P = Probabilidad (1-3) · D = Detectabilidad (3 = difícil de detectar) · R.I. = S×P×D · P res./D res. = con el control aplicado · R.R. = Riesgo Residual', attrs: { style: 'border-top:none;padding:0 0 8px;' } }));
+            body.appendChild(_buildSmartTable(colsV2, sec.riesgos, 'Sin riesgos.'));
+            _readOnlyNote(body);
+            return;
+        }
         var cols = [
             { key: 'id', label: 'ID', width: 6 }, { key: 'categoria', label: 'Categoría', width: 15 },
             { key: 'desc', label: 'Descripción / Causa / Efecto GxP', width: 30, render: function (r) {
@@ -2446,6 +2505,9 @@
             container.appendChild(el('div', { className: 've-empty', text: 'No hay JSON cargado. Cargá un doc desde el dropdown de plantillas o el paquete.' }));
             return;
         }
+        _docActual = data;
+        _escalaRiesgoDoc = (global.ValidationSuite && global.ValidationSuite.riskScale)
+            ? global.ValidationSuite.riskScale.escalaDeDocumento(data) : 'v1';
         container.appendChild(renderHeader(data));
         const secs = el('div', { className: 've-sections' });
         (data.secciones || []).forEach((sec, idx) => {

@@ -56,6 +56,23 @@
     }
 
     // ====================================================================
+    // ESCALA DE RIESGO DECLARADA (RA, IRA, HLRA, EVRA): mismo campo y mismo criterio.
+    // Valida document.escalaRiesgo y devuelve la escala con la que hay que leer el documento.
+    // ====================================================================
+    function leerEscalaDeclarada(data, report, err) {
+        const rs = VS.riskScale;
+        const doc = (data && data.document) || {};
+        const declarada = doc.escalaRiesgo != null && doc.escalaRiesgo !== '' ? doc.escalaRiesgo : (data && data.escalaRiesgo);
+        if (declarada != null && declarada !== '' && !rs.normalizarEscala(declarada)) {
+            err('Escala de riesgo desconocida: "' + declarada + '". Esperado: "v1" o "v2" (document.escalaRiesgo).', 'document.escalaRiesgo');
+        }
+        const escala = rs.escalaDeDocumento(data);
+        report.summary.escala = escala;
+        report.info.push({ msg: 'Escala de riesgo: ' + escala + (declarada ? '' : ' (el documento no declara document.escalaRiesgo: se asume la escala anterior, v1)') });
+        return escala;
+    }
+
+    // ====================================================================
     // VALIDADOR: RA (escala de riesgo S x P x D)
     // Usa VS.riskScale (templates/ra.js): unica fuente de rangos y niveles.
     // Escala declarada en document.escalaRiesgo ("v1" | "v2"); sin campo = v1.
@@ -73,14 +90,7 @@
             return report;
         }
 
-        const doc = (data && data.document) || {};
-        const declarada = doc.escalaRiesgo != null && doc.escalaRiesgo !== '' ? doc.escalaRiesgo : (data && data.escalaRiesgo);
-        if (declarada != null && declarada !== '' && !rs.normalizarEscala(declarada)) {
-            err('Escala de riesgo desconocida: "' + declarada + '". Esperado: "v1" o "v2" (document.escalaRiesgo).', 'document.escalaRiesgo');
-        }
-        const escala = rs.escalaDeDocumento(data);
-        report.summary.escala = escala;
-        report.info.push({ msg: 'Escala de riesgo: ' + escala + (declarada ? '' : ' (el documento no declara document.escalaRiesgo: se asume v1)') });
+        const escala = leerEscalaDeclarada(data, report, err);
 
         const vistos = new Set();
         (data.secciones || []).forEach(function (sec) {
@@ -108,6 +118,171 @@
                     const rr = parseInt(f.RR, 10);
                     if (isNaN(rr) || rr < 1) err('RR invalido: "' + f.RR + '"', ctx);
                     else if (rr < c.S) warn('RR (' + rr + ') menor que S (' + c.S + '): la severidad no se reduce con mitigacion (RR >= S).', ctx);
+                }
+            });
+        });
+        return report;
+    };
+
+    // ====================================================================
+    // VALIDADOR: IRA (riesgo por componente; escala unica v2 o escala anterior P x G x I)
+    // Declara document.escalaRiesgo ("v1" | "v2"); sin campo = escala anterior.
+    // ====================================================================
+    VS.validators.IRA = function validateIRA(data) {
+        const report = {
+            valid: true, errors: [], warnings: [], info: [],
+            summary: { escala: 'v1', componentesTotal: 0, porNivel: { BAJO: 0, MEDIO: 0, ALTO: 0 } }
+        };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        const rs = VS.riskScale;
+        if (!rs) {
+            warn('La escala de riesgo (templates/ra.js) no esta cargada: no se pudieron validar los componentes.');
+            return report;
+        }
+        const escala = leerEscalaDeclarada(data, report, err);
+        const nivelPorComp = {}, indicePorComp = {};
+        const vistos = new Set();
+
+        (data.secciones || []).forEach(function (sec) {
+            if (!sec) return;
+            if (sec.tipo === 'escalas-ira') {
+                const v2 = Array.isArray(sec.escalaS);
+                if (escala === 'v2' && !v2) err('El IRA declara escala v2 pero la seccion de escalas no trae escalaS / escalaP / escalaD.', sec.titulo);
+                if (escala === 'v1' && v2) err('La seccion de escalas usa S / P / D (v2) pero el documento no declara document.escalaRiesgo = "v2".', sec.titulo);
+            }
+            if (sec.tipo === 'tabla-componentes-ira' && Array.isArray(sec.filas)) {
+                sec.filas.forEach(function (f) {
+                    if (!f || f.subheader != null) return;
+                    const id = String(f.id || '').trim();
+                    const ctx = id || 'fila sin id';
+                    if (!matchesIdPattern(id, 'IRA')) err('COMP-ID con formato invalido: "' + id + '". Esperado: COMP-SW/INF/SEC-NN', ctx);
+                    else if (vistos.has(id)) err('COMP-ID duplicado: ' + id, ctx);
+                    vistos.add(id);
+                    report.summary.componentesTotal++;
+                    const factores = escala === 'v2' ? [f.S, f.P, f.D] : [f.P, f.G, f.I];
+                    const vacia = factores.every(function (v) { return v == null || v === '' || Number(v) === 0; });
+                    if (vacia && !String(f.componente || '').trim()) { warn('Fila de componente sin completar.', ctx); return; }
+                    const c = rs.clasificarComponenteIra(f, escala);
+                    if (c.fueraDeRango.length) {
+                        c.fueraDeRango.forEach(function (p) {
+                            err('Componente fuera de la escala ' + escala + ': ' + p + (escala === 'v1' ? '. Si el IRA usa la escala v2, declarar document.escalaRiesgo = "v2" y puntuar S, P y D' : ''), ctx);
+                        });
+                        return;
+                    }
+                    nivelPorComp[id] = c.nivel; indicePorComp[id] = c.indice;
+                    report.summary.porNivel[c.nivel]++;
+                });
+            }
+        });
+        // Alcance del PIQ: el indice declarado debe ser el del componente.
+        (data.secciones || []).forEach(function (sec) {
+            if (!sec || sec.tipo !== 'tabla-alcance-piq' || !Array.isArray(sec.filas)) return;
+            sec.filas.forEach(function (f) {
+                if (!f || indicePorComp[f.compId] == null) return;
+                if (parseInt(f.ira, 10) !== indicePorComp[f.compId]) {
+                    // En v2 es un error; en documentos anteriores solo se avisa (no se alarma sobre lo ya emitido).
+                    (escala === 'v2' ? err : warn)('Alcance PIQ: ' + f.compId + ' declara indice ' + f.ira + ' pero la matriz da ' + indicePorComp[f.compId] + '.', f.compId);
+                }
+            });
+        });
+        return report;
+    };
+
+    // ====================================================================
+    // VALIDADOR: HLRA (analisis de criticidad: IRO)
+    // v2 (document.escalaRiesgo = "v2"): IRO = S x P x D con la escala unica; los factores descriptivos
+    // van en `entradas` y no se multiplican. Sin el campo: IRO anterior (producto de seis factores).
+    // ====================================================================
+    VS.validators.HLRA = function validateHLRA(data) {
+        const report = {
+            valid: true, errors: [], warnings: [], info: [],
+            summary: { escala: 'v1', indice: null, nivel: null }
+        };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        const rs = VS.riskScale;
+        if (!rs) {
+            warn('La escala de riesgo (templates/ra.js) no esta cargada: no se pudo validar el IRO.');
+            return report;
+        }
+        const escala = leerEscalaDeclarada(data, report, err);
+        const h = rs.clasificarHlra(data);
+        report.summary.indice = h.indice; report.summary.nivel = h.nivel;
+        if (!h.hayFactores) { warn('El HLRA no trae la seccion de factores del IRO.'); return report; }
+
+        const sec = (data.secciones || []).find(function (x) { return x && Array.isArray(x.factores) && x.factores.length; });
+        const todosVacios = sec.factores.every(function (f) { return f == null || f.valor == null || f.valor === '' || Number(f.valor) === 0; });
+        if (todosVacios) { warn('Analisis de criticidad sin completar.'); return report; }
+
+        if (escala === 'v2') {
+            ['S', 'P', 'D'].forEach(function (v) {
+                if (!sec.factores.some(function (f) { return f && String(f.var || '').trim().toUpperCase() === v; })) {
+                    err('Falta el factor ' + v + ' del IRO (escala v2: S, P y D).', 'formula-rai');
+                }
+            });
+            h.fueraDeRango.forEach(function (p) { err('IRO fuera de la escala v2: ' + p, 'formula-rai'); });
+            (sec.entradas || []).forEach(function (e) {
+                if (['S', 'P', 'D'].indexOf(String(e && e.informaA || '').trim().toUpperCase()) < 0) {
+                    warn('Factor de contexto "' + (e && e.factor) + '" sin informaA (S, P o D).', 'formula-rai');
+                }
+            });
+            if (h.nivel) {
+                const caja = (data.secciones || []).find(function (x) { return x && x.tipo === 'box-resultado-rai'; });
+                const decl = caja && rs.nivelDeclarado(caja.nivel);
+                if (caja && caja.nivel && decl !== h.nivel) {
+                    err('El nivel escrito en el resultado (' + caja.nivel + ') no coincide con el calculado con S x P x D = ' + h.indice + ' (' + h.nivel + ').', 'box-resultado-rai');
+                }
+            }
+        } else {
+            h.fueraDeRango.forEach(function (p) { err('IRO fuera de la escala anterior: ' + p + '. Si el HLRA usa la escala v2, declarar document.escalaRiesgo = "v2" con los factores S, P y D', 'formula-rai'); });
+        }
+        return report;
+    };
+
+    // ====================================================================
+    // VALIDADOR: EVRA (riesgos de una planilla)
+    // v2: severidad 1-5, probabilidad y detectabilidad 1-3, residual con probabilidadResidual y
+    // detectabilidadResidual (la severidad no baja con un control). Sin escalaRiesgo: matriz anterior.
+    // ====================================================================
+    VS.validators.EVRA = function validateEVRA(data) {
+        const report = {
+            valid: true, errors: [], warnings: [], info: [],
+            summary: { escala: 'v1', riesgosTotal: 0, porNivel: { BAJO: 0, MEDIO: 0, ALTO: 0 } }
+        };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        const rs = VS.riskScale;
+        if (!rs) {
+            warn('La escala de riesgo (templates/ra.js) no esta cargada: no se pudieron validar los riesgos.');
+            return report;
+        }
+        const escala = leerEscalaDeclarada(data, report, err);
+        const orden = { BAJO: 0, MEDIO: 1, ALTO: 2 };
+        (data.secciones || []).forEach(function (sec) {
+            if (!sec || sec.tipo !== 'tabla-riesgos') return;
+            (sec.riesgos || []).forEach(function (r) {
+                const ctx = r.id || 'riesgo';
+                report.summary.riesgosTotal++;
+                const c = rs.clasificarRiesgoEvra(r, escala);
+                c.fueraDeRango.forEach(function (p) {
+                    err('Riesgo fuera de la escala ' + escala + ': ' + p + (escala === 'v1' ? '. Si el EVRA usa la escala v2, declarar document.escalaRiesgo = "v2"' : ''), ctx);
+                });
+                if (c.inherente.nivel) report.summary.porNivel[c.inherente.nivel]++;
+                if (escala !== 'v2') return;
+                const decl = rs.nivelDeclarado(r.riesgoInherente);
+                if (c.inherente.nivel && r.riesgoInherente && decl !== c.inherente.nivel) {
+                    err('Riesgo inherente declarado (' + r.riesgoInherente + ') no coincide con el calculado S x P x D = ' + c.inherente.indice + ' (' + c.inherente.nivel + ').', ctx);
+                }
+                if (c.residual && c.residual.nivel) {
+                    const declR = rs.nivelDeclarado(r.riesgoResidual);
+                    if (r.riesgoResidual && declR !== c.residual.nivel) {
+                        err('Riesgo residual declarado (' + r.riesgoResidual + ') no coincide con el calculado (' + c.residual.indice + ', ' + c.residual.nivel + ').', ctx);
+                    }
+                    if (orden[c.residual.nivel] > orden[c.inherente.nivel]) warn('El riesgo residual (' + c.residual.nivel + ') es mayor que el inherente (' + c.inherente.nivel + ').', ctx);
+                    if (c.residual.nivel === 'ALTO') warn('Riesgo residual ALTO: requiere control compensatorio documentado y justificacion.', ctx);
+                } else if (r.control) {
+                    warn('El riesgo tiene control pero no probabilidadResidual ni detectabilidadResidual.', ctx);
                 }
             });
         });
@@ -403,13 +578,19 @@
                 }
             }
 
-            // 4. raScore numérico. IQ: score del IRA (1-27). OQ/PQ: índice S×P×D del RA vinculado
-            // (1-27 en escala v1, 1-45 en v2; el rango exacto lo valida el RA).
+            // 4. raScore numérico. IQ: índice del componente en el IRA (1-27 con la escala anterior, 1-45 en v2,
+            // según document.escalaRiesgo del PIQ/IIQ). OQ/PQ: índice S×P×D del RA vinculado (el rango exacto
+            // lo valida el RA; sin escala declarada se admite hasta 45).
             if (tc.raScore != null) {
                 const n = parseInt(tc.raScore, 10);
-                const max = isOq ? 45 : 27;
+                const declaraEscala = VS.riskScale && VS.riskScale.escalaDeDocumento(data) === 'v2';
+                const max = (isOq || declaraEscala) ? 45 : 27;
                 if (isNaN(n) || n < 1 || n > max) {
                     err(`raScore fuera de rango: "${tc.raScore}". Esperado: número 1-${max}`, ctx);
+                }
+                // Con escala v2 el indice solo no da el nivel (regla de S = 5): el TC declara el nivel del componente.
+                if (declaraEscala && !isOq && !tc.nivel) {
+                    warn('TC de IQ con escala v2 sin `nivel`: declarar el nivel (BAJO/MEDIO/ALTO) que el IRA da al componente.', ctx);
                 }
             }
 

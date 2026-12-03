@@ -17,6 +17,7 @@ import openpyxl
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
     PRUEBA_POR_NIVEL, DESCRIPCION_PRUEBA, riesgos_fuera_de_escala,
+    componentes_ira, leer_hlra, riesgos_evra, nivel_declarado,
 )
 from .models import (
     TraceabilityGap, CoherenceIssue, ExecutionGap,
@@ -141,6 +142,7 @@ def _extract_tcs_from_protocol(proto_doc: dict) -> list[dict]:
                 'raVinculado':   str(tc.get('raVinculado', tc.get('raId', ''))).strip(),
                 'nivel':         str(tc.get('profundidad', tc.get('nivel', tc.get('nivelPrueba', '')))).strip(),
                 'raScore':       tc.get('raScore'),
+                'componente':    str(tc.get('componente', '')).strip(),
                 'phase':         phase,
             })
     return tcs
@@ -204,6 +206,11 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     all_urs_ids = set(urs_row_map.keys())
     ra_risks    = _extract_ra_risks(ra_doc)
     mtr_rows    = _extract_mtr_rows(mtr_doc)
+    # IRA, HLRA y EVRA se leen con la misma escala unica que el RA (riesgo.py).
+    ira_doc     = documents.get('ira',  {})
+    ira_comps   = componentes_ira(ira_doc)
+    hlra_res    = leer_hlra(documents.get('hlra', {}))
+    evra_risks  = riesgos_evra(documents.get('evra', {}))
 
     # Recopilar TCs de todos los protocolos (con deduplicación interna por protocolo)
     proto_keys = [k for k in documents
@@ -298,21 +305,23 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             ))
 
     # ── Gap 4b: raScore declarado por el TC vs S×P×D del riesgo que referencia ──
-    # Advertencia (no bloqueante). Solo OQ/PQ: en IQ el raScore es del IRA (otra escala).
+    # Advertencia (no bloqueante). OQ/PQ se comparan con el RA vinculado; IQ, con el componente del IRA
+    # (ver Gap 4c). Un raScore que no es un numero entero tambien se informa.
+    def _num(v):
+        try:
+            f = float(str(v).strip().replace(',', '.'))
+            return int(f) if f == int(f) else f
+        except (TypeError, ValueError):
+            return None
+
     for tc in all_tcs:
         ra_id = tc['raVinculado']
         if tc['phase'] == 'IQ' or ra_id not in ra_risks or tc.get('raScore') in (None, ''):
             continue
         indice = ra_risks[ra_id].get('indice')
-        declarado = None
-        try:
-            f = float(str(tc['raScore']).strip().replace(',', '.'))
-            declarado = int(f) if f == int(f) else f
-        except (TypeError, ValueError):
-            pass
         if indice is None:
             continue
-        if declarado != indice:
+        if _num(tc['raScore']) != indice:
             coherence.append(CoherenceIssue(
                 docType='Protocolo',
                 tcId=tc['tcId'],
@@ -321,6 +330,62 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                 severity='MENOR',
             ))
 
+    # ── Gap 4c: casos de prueba de IQ contra el componente del IRA ──────────────
+    # Misma regla que OQ/PQ, con el IRA: el raScore es el indice del componente y la profundidad se
+    # dimensiona por NIVEL (ALTO exhaustiva, MEDIO estandar, BAJO basica). Solo se avisa sub-testing.
+    for tc in all_tcs:
+        comp = ira_comps.get(tc.get('componente', ''))
+        if tc['phase'] != 'IQ' or not comp or comp.get('indice') is None:
+            continue
+        if tc.get('raScore') not in (None, '') and _num(tc['raScore']) != comp['indice']:
+            coherence.append(CoherenceIssue(
+                docType='Protocolo',
+                tcId=tc['tcId'],
+                issue=(f'{tc["tcId"]}: declara raScore {tc["raScore"]} pero el IRA da a {tc["componente"]} '
+                       f'un indice {comp["indice"]} (escala {comp["escala"]}).'),
+                severity='MENOR',
+            ))
+        req, actual = comp.get('nivel'), nivel_de_texto(tc['nivel'])
+        if req and actual and rango_nivel(actual) < rango_nivel(req):
+            coherence.append(CoherenceIssue(
+                docType='Protocolo',
+                tcId=tc['tcId'],
+                issue=(f'{tc["tcId"]}: profundidad "{PRUEBA_POR_NIVEL[actual]}" insuficiente — '
+                       f'{tc["componente"]} ({req}) requiere "{PRUEBA_POR_NIVEL[req]}" ({DESCRIPCION_PRUEBA[req]}).'),
+                severity='MAYOR',
+            ))
+
+    # ── Gap 4d: nivel declarado vs nivel calculado (solo escala v2) ──────────────
+    # En documentos con la escala anterior el nivel escrito a mano (HLRA) no siempre coincide con el
+    # calculo: no se avisa para no generar alarmas nuevas sobre documentos ya emitidos.
+    if hlra_res['escala'] == 'v2' and hlra_res['nivel'] and hlra_res['declarado']:
+        if nivel_declarado(hlra_res['declarado']) != hlra_res['nivel']:
+            coherence.append(CoherenceIssue(
+                docType='HLRA',
+                issue=(f'HLRA: declara nivel {hlra_res["declarado"]} pero S×P×D = {hlra_res["indice"]} '
+                       f'da {hlra_res["nivel"]} (escala v2).'),
+                severity='MAYOR',
+            ))
+    for rid, r in evra_risks.items():
+        if r['escala'] != 'v2':
+            continue
+        for etiqueta, calc, decl in (('inherente', r['inherente'], r['declaradoInherente']),
+                                     ('residual', r['residual'], r['declaradoResidual'])):
+            if calc and calc['nivel'] and decl not in (None, '') and nivel_declarado(decl) != calc['nivel']:
+                coherence.append(CoherenceIssue(
+                    docType='EVRA',
+                    issue=(f'{rid}: declara riesgo {etiqueta} {decl} pero S×P×D = {calc["indice"]} '
+                           f'da {calc["nivel"]} (escala v2).'),
+                    severity='MAYOR',
+                ))
+        res = r['residual']
+        if res and res['indice'] is not None and r['inherente']['indice'] is not None and res['indice'] > r['inherente']['indice']:
+            coherence.append(CoherenceIssue(
+                docType='EVRA',
+                issue=f'{rid}: el riesgo residual (indice {res["indice"]}) es mayor que el inherente '
+                      f'(indice {r["inherente"]["indice"]}); un control no puede aumentar el riesgo.',
+                severity='MENOR',
+            ))
     # ── Gap 5: MTR vs protocolos ──────────────────────────────────────────
     if mtr_rows and all_tcs:
         mtr_urs_ids = {r['ursId'] for r in mtr_rows}
@@ -391,6 +456,13 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             covPQ=bool(tc_pq),
         ))
 
+    # Riesgos fuera de la escala declarada, en RA, IRA, HLRA y EVRA (bloquean el documento siguiente).
+    blocking = riesgos_fuera_de_escala(documents.get('ra', {}), ra_risks, 'RA')
+    blocking += riesgos_fuera_de_escala(ira_doc, ira_comps, 'IRA')
+    if hlra_res['fueraDeRango']:
+        blocking += riesgos_fuera_de_escala({}, {'IRO': hlra_res}, 'HLRA')
+    blocking += riesgos_fuera_de_escala(documents.get('evra', {}), evra_risks, 'EVRA')
+
     # ── Score y status ────────────────────────────────────────────────────
     # Score: 70% cobertura URS + 30% mitigación de riesgos + penalización por
     # issues de profundidad (max -10 pts). Se premia que lo crítico esté cubierto.
@@ -459,7 +531,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             parts.append(f'{len(unmitigated)} riesgos sin mitigar')
         if coherence:
             parts.append(f'{len(coherence)} observaciones de coherencia')
-        if any(r.get('fueraDeRango') for r in ra_risks.values()):
+        if blocking:
             parts.append('hay riesgos fuera de la escala declarada (ver blockingIssues)')
         if exec_gaps:
             parts.append(f'{len(exec_gaps)} gaps en ejecución')
@@ -469,7 +541,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
         'matrix':    matrix,
         'gaps':      gaps,
         'coherence': coherence,
-        'blocking':  riesgos_fuera_de_escala(documents.get('ra', {}), ra_risks),
+        'blocking':  blocking,
         'execGaps':  exec_gaps,
         'score':     score,
         'status':    status,

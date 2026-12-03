@@ -43,7 +43,7 @@ Generador del documento **IOQ (Operational Qualification Report / Informe de Cal
 queda únicamente en el protocolo, y el auditor lo consulta ahí si lo necesita. El IOQ
 conserva la identificación y trazabilidad del TC (`tcId`, `titulo`, `objetivo`,
 `grupo`, `componente`, `raScore`, `nivel`, `ursVinculados`, `raVinculado` — la matriz
-resumen los necesita) más los campos de ejecución. Antes de este cambio se copiaba
+resumen los necesita) más los campos de ejecución. `raScore` y `nivel` se copian del protocolo sin recalcular, y `document.escalaRiesgo` es la misma escala que declara el RA y el protocolo (`_escala-de-riesgo.md`). Antes de este cambio se copiaba
 todo el TC del POQ tal cual y solo se agregaban los campos de ejecución encima —
 eso duplicaba contenido extenso (pasos, criterios) que ya vive, palabra por palabra,
 en el documento del que el IOQ depende.

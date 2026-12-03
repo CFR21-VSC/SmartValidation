@@ -9,6 +9,7 @@ Cadena: HLRA → VP → URS → RA → (IRA → PIQ) → (VP scope → protocolo
 import re
 from typing import Any
 from .models import CascadeIssue
+from .riesgo import leer_hlra, escala_de_documento
 
 
 def _gamp_num(s: str) -> int | None:
@@ -29,18 +30,11 @@ def _extras(doc: dict) -> dict:
 
 
 def _iro_from_factores(hlra: dict) -> int | None:
-    """Calcula el IRO multiplicando los valores de los factores del HLRA."""
-    for sec in hlra.get('secciones', []):
-        factores = sec.get('factores')
-        if not factores:
-            continue
-        vals = [int(f['valor']) for f in factores if isinstance(f, dict) and 'valor' in f]
-        if vals:
-            product = 1
-            for v in vals:
-                product *= v
-            return product
-    return None
+    """Indice IRO del HLRA, leido con la escala que declara (riesgo.leer_hlra).
+
+    Escala anterior (sin escalaRiesgo): producto de los seis factores. Escala v2: S x P x D.
+    """
+    return leer_hlra(hlra)['indice']
 
 
 def _iro_from_text(doc: dict) -> int | None:
@@ -285,6 +279,17 @@ def _check_ira_piq(ira: dict, piq: dict) -> list[CascadeIssue]:
             issue=f'PIQ declara {piq_declared} componentes IRA, pero el IRA tiene {comp_count}.',
             severity='MAYOR',
             detail='El número de TCs del PIQ debe reflejar todos los componentes del IRA. Una discrepancia indica componentes sin TC de instalación o TCs sin componente origen.',
+        ))
+
+    # La escala de riesgo del PIQ debe ser la del IRA de donde hereda el nivel de cada componente.
+    i_esc, p_esc = escala_de_documento(ira)[0], escala_de_documento(piq)[0]
+    if i_esc != p_esc:
+        issues.append(CascadeIssue(
+            fromDoc='IRA', toDoc='PIQ',
+            issue=f'Escala de riesgo diferente: IRA declara {i_esc}, PIQ declara {p_esc}.',
+            severity='MAYOR',
+            detail='El PIQ hereda el raScore y la profundidad de cada componente del IRA: debe declarar la misma escala '
+                   '(document.escalaRiesgo), o el nivel de cada componente se leería con una escala distinta.',
         ))
 
     # GAMP

@@ -47,7 +47,8 @@ Generador del documento **HLRA (High Level Risk Assessment)** según GAMP 5 Segu
     "status": "Aprobado | Borrador | En revisión",
     "processOwner": "<NOMBRE>",
     "gampCategory": "GAMP <N> — <Descripción>",
-    "normativeFramework": "<Marco normativo aplicable>"
+    "normativeFramework": "<Marco normativo aplicable>",
+    "escalaRiesgo": "v2"
   },
   "controlCambios": [
     { "version": "1.0", "fecha": "<fecha>", "autor": "<nombre>", "descripcion": "Versión inicial" }
@@ -132,7 +133,7 @@ Define para qué se hace este HLRA. **Siempre 4-6 líneas justificadas.**
   "filas": [
     ["GAMP 5", "Good Automated Manufacturing Practice — Guía de validación..."],
     ["HLRA", "High Level Risk Assessment — Análisis de criticidad..."],
-    ["IRO", "Índice de Riesgo Operativo — calculado mediante fórmula multidimensional"],
+    ["IRO", "Índice de Riesgo Operativo — S × P × D con la escala de riesgo única; resultado BAJO, MEDIO o ALTO"],
     ["GAMP <N>", "<descripción de la categoría>"],
     ["GxP", "Conjunto de regulaciones de buenas prácticas..."],
     ["GAP", "Brecha regulatoria que requiere control compensatorio"]
@@ -235,27 +236,82 @@ Si el Protocolo es `"Obligatorio"`, el Informe y el Reporte también son `"Oblig
 
 **Importante: usar IRO, no RAI.**
 
+> **Leer primero [`_escala-de-riesgo.md`](./_escala-de-riesgo.md).** El IRO de un HLRA nuevo se calcula con la escala única de
+> riesgo: `IRO = S × P × D` (Severidad 1-5, Probabilidad 1-3, Detectabilidad 1-3) y su resultado es un nivel **BAJO / MEDIO /
+> ALTO**. Los rangos y cortes están solo en ese archivo. Un HLRA sin `document.escalaRiesgo` es anterior (producto de seis
+> factores) y se lee con esa escala; no se recalcula ni se migra.
+
+**Qué se hizo con los seis factores anteriores (P, G, D, I, PR, S).** No se pueden reducir a S, P y D sin perder información
+(son seis aspectos distintos del sistema: proceso, categoría GAMP, dato, impacto, proveedor, servicio), así que **no se
+multiplican más**. Quedan como **factores de contexto** (`entradas`): se valoran Baja / Media / Alta con las descripciones de
+siempre, y cada uno **justifica** el puntaje de uno de los tres factores de la escala:
+
+| Factor de contexto | Informa a | Baja | Media | Alta |
+|---|---|---|---|---|
+| Proceso | S | Sin impacto en proceso GxP | Impacto indirecto (apoyo) | Impacto directo en proceso productivo |
+| Dato GxP | S | Sin datos GxP | Datos auditables (reportes) | Datos críticos para decisiones GxP |
+| Impacto | S | Sin impacto en producto | Impacto en decisiones | Impacto directo en calidad / seguridad |
+| GAMP | P | Cat. 1 | Cat. 3-4 | Cat. 5 |
+| Proveedor | P | Vendor con QMS y soporte | Vendor conocido | Sin vendor / desarrollo interno |
+| Servicio | D | Manual + SOPs disponibles | Documentación parcial | Sin documentación |
+
+**Cómo se puntúa cada factor de la escala (con descripción justificada en el JSON):**
+
+- **S — Severidad (1 a 5):** qué pasa con la calidad del producto, la seguridad del paciente y los datos GxP si el sistema falla.
+  Se apoya en Proceso, Dato GxP e Impacto: tomar la gravedad mayor de las tres.
+
+  | S | Nivel | Descripción (sistema) |
+  |---|---|---|
+  | 1 | Muy baja | Un fallo del sistema no tiene impacto en la calidad del producto, la seguridad del paciente ni los datos GxP. |
+  | 2 | Baja | Impacto indirecto: el sistema apoya un proceso GxP; un fallo compromete parcialmente el resultado auditable. |
+  | 3 | Media | Impacto directo en la validez de un reporte o registro, o en una categorización, corregible antes de afectar al producto. |
+  | 4 | Alta | Impacto directo en la calidad del producto o en registros GxP críticos: datos alterados o perdidos pero recuperables, o una decisión de calidad basada en un resultado incorrecto. |
+  | 5 | Muy alta | Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos. |
+
+- **P — Probabilidad (1 a 3):** qué tan probable es que el sistema falle o se use mal. Se apoya en GAMP y Proveedor.
+
+  | P | Nivel | Criterio |
+  |---|---|---|
+  | 1 | Baja | Fallo improbable: software estándar (categoría baja), proveedor con QMS y soporte. |
+  | 2 | Media | El fallo puede ocurrir ocasionalmente: software configurado, o proveedor conocido sin QMS formal. |
+  | 3 | Alta | Fallo probable: desarrollo a medida (categoría 5), sin proveedor o desarrollo interno sin soporte. |
+
+- **D — Detectabilidad (1 a 3, 3 = difícil de detectar):** qué tan probable es ver el fallo antes de que llegue a un registro
+  GxP. Se apoya en Servicio (manual, SOPs y controles de revisión de las salidas del sistema).
+
+  | D | Nivel | Criterio |
+  |---|---|---|
+  | 1 | Alta detección | El fallo es evidente: el sistema valida sus resultados y los SOPs prevén revisar cada salida GxP. |
+  | 2 | Media detección | Parte de las salidas se revisa; la documentación es parcial. |
+  | 3 | Baja detección | Sin SOPs ni revisión de las salidas: un error puede llegar a un registro GxP sin que nadie lo vea. |
+
+Estos descriptores se copian en el campo `descripcion` de cada factor solo como **justificación** del valor elegido (una o dos
+frases del caso concreto), no como tabla de escala.
+
 ```json
 {
   "tipo": "formula-rai",
   "titulo": "ANÁLISIS DE CRITICIDAD OPERATIVA",
-  "intro": "El Índice de Riesgo Operativo (IRO) se calcula mediante la siguiente fórmula multidimensional...",
-  "formula": "IRO = P × G × D × I × PR × S",
+  "intro": "El Índice de Riesgo Operativo (IRO) se calcula con la escala de riesgo única (S × P × D). Los factores de contexto describen el sistema y justifican la puntuación de S, P y D.",
+  "formula": "IRO = S × P × D",
+  "entradas": [
+    { "factor": "Proceso",   "informaA": "S", "nivel": "Baja | Media | Alta", "descripcion": "<caso concreto>" },
+    { "factor": "Dato GxP",  "informaA": "S", "nivel": "Baja | Media | Alta", "descripcion": "<caso concreto>" },
+    { "factor": "Impacto",   "informaA": "S", "nivel": "Baja | Media | Alta", "descripcion": "<caso concreto>" },
+    { "factor": "GAMP",      "informaA": "P", "nivel": "Baja | Media | Alta", "descripcion": "<caso concreto>" },
+    { "factor": "Proveedor", "informaA": "P", "nivel": "Baja | Media | Alta", "descripcion": "<caso concreto>" },
+    { "factor": "Servicio",  "informaA": "D", "nivel": "Baja | Media | Alta", "descripcion": "<caso concreto>" }
+  ],
   "factores": [
-    { "var": "P",  "factor": "Proceso",   "descripcion": "<...>", "escala": "1-3", "valor": <1|2|3> },
-    { "var": "G",  "factor": "GAMP",      "descripcion": "<...>", "escala": "1-3", "valor": <1|2|3> },
-    { "var": "D",  "factor": "Dato GxP",  "descripcion": "<...>", "escala": "1-3", "valor": <1|2|3> },
-    { "var": "I",  "factor": "Impacto",   "descripcion": "<...>", "escala": "1-3", "valor": <1|2|3> },
-    { "var": "PR", "factor": "Proveedor", "descripcion": "<...>", "escala": "1-3", "valor": <1|2|3> },
-    { "var": "S",  "factor": "Servicio",  "descripcion": "<...>", "escala": "1-3", "valor": <1|2|3> }
+    { "var": "S", "factor": "Severidad",      "descripcion": "<justificación del valor, apoyada en Proceso, Dato GxP e Impacto>", "escala": "1-5", "valor": <1|2|3|4|5> },
+    { "var": "P", "factor": "Probabilidad",   "descripcion": "<justificación del valor, apoyada en GAMP y Proveedor>",            "escala": "1-3", "valor": <1|2|3> },
+    { "var": "D", "factor": "Detectabilidad", "descripcion": "<justificación del valor, apoyada en Servicio>",                    "escala": "1-3", "valor": <1|2|3> }
   ]
 }
 ```
 
-**Cálculo del IRO**: multiplicación directa de los 6 valores. Rangos:
-- 1-50 = **BAJO**
-- 51-200 = **BAJO-MEDIO** o **MEDIO**
-- 201-486 = **ALTO**
+**Cálculo del IRO**: `S × P × D` con la función única (BAJO / MEDIO / ALTO; con S = 5 nunca BAJO). El renderer calcula el índice y
+el nivel a partir de `factores`; el skill no inventa el nivel.
 
 ### 10. RESULTADO IRO (`tipo: "box-resultado-rai"`)
 
@@ -264,11 +320,13 @@ Si el Protocolo es `"Obligatorio"`, el Informe y el Reporte también son `"Oblig
   "tipo": "box-resultado-rai",
   "titulo": "Resultado IRO",
   "labelCalculo": "IRO CALCULADO",
-  "calculo": "<P> × <G> × <D> × <I> × <PR> × <S> = <RESULTADO>",
-  "nivel": "BAJO | BAJO-MEDIO | MEDIO | ALTO",
-  "rangos": "Rango: 1-50 = Bajo | 51-200 = Bajo-Medio / Medio | 201-486 = Alto"
+  "calculo": "<S> × <P> × <D> = <RESULTADO>",
+  "nivel": "BAJO | MEDIO | ALTO"
 }
 ```
+
+`rangos` no se escribe: el renderer lo arma con los rangos de la escala. `calculo` y `nivel` deben coincidir con lo que da la
+escala (el renderer y el motor avisan si no coinciden).
 
 ### 11. PROCESOS GxP IMPACTADOS (`tipo: "tabla"`)
 
@@ -387,7 +445,7 @@ Lista los documentos que se generarán en el proceso. **INCLUIR SIEMPRE las 20 f
   "titulo": "CONCLUSIÓN",
   "parrafos": [
     "<Párrafo 1: Confirmación de la categoría GAMP determinada>",
-    "<Párrafo 2: IRO calculado y nivel de riesgo>",
+    "<Párrafo 2: IRO calculado (S × P × D) y nivel de riesgo>",
     "<Párrafo 3: GAPs identificados y conclusión sobre la viabilidad de continuar>"
   ]
 }
@@ -460,17 +518,6 @@ Esta tabla **es la fuente de verdad** para completar la sección 8. Usarla direc
 - OQ siempre va completo: POQ + IOQ + ROQ (los tres Obligatorio)
 - PQ va completo o no va: PPQ + IPQ + RPQ (los tres con el mismo estado)
 
-### Cálculo del IRO — escalas (1-3 cada factor)
-
-| Factor | Valor 1 (Bajo) | Valor 2 (Medio) | Valor 3 (Alto) |
-|---|---|---|---|
-| **P** Proceso | Sin impacto en proceso GxP | Impacto indirecto (apoyo) | Impacto directo en proceso productivo |
-| **G** GAMP | Cat. 1 | Cat. 3-4 | Cat. 5 |
-| **D** Dato GxP | Sin datos GxP | Datos auditables (reportes) | Datos críticos para decisiones GxP |
-| **I** Impacto | Sin impacto en producto | Impacto en decisiones | Impacto directo en calidad/seguridad |
-| **PR** Proveedor | Vendor con QMS y soporte | Vendor conocido | Sin vendor / desarrollo interno |
-| **S** Servicio | Manual + SOPs disponibles | Documentación parcial | Sin documentación |
-
 ### Marco normativo típico (Argentina)
 
 Para sistemas en mercado argentino con compliance internacional:
@@ -495,6 +542,7 @@ Si solo es local: `"ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5"`
 9. **La sección 8 SIEMPRE contiene los 20 documentos**, en el orden de la matriz de gobernanza. No acortar con `...`. No omitir ningún documento.
 10. **Tríada de calificación inseparable**: si PIQ es Obligatorio → IIQ y RIQ también son Obligatorio. Si POQ es Obligatorio → IOQ y ROQ también. Si PPQ es No aplica → IPQ y RPQ también. Nunca marcar solo el Protocolo sin los correspondientes Informe y Reporte.
 11. **Siglas canónicas en filas de la sección 8**: usar exactamente `PIQ`, `IIQ`, `RIQ`, `POQ`, `IOQ`, `ROQ`, `PPQ`, `IPQ`, `RPQ`, `NCR`, `VSR`. No usar nombres alternativos ni legacy.
+12. **`document.escalaRiesgo: "v2"`** en todo HLRA nuevo. El IRO se puntúa con S, P y D de `_escala-de-riesgo.md`; los seis factores anteriores son solo contexto (`entradas`) y no se multiplican.
 
 ---
 
@@ -527,7 +575,8 @@ Si solo es local: `"ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5"`
     "status": "Borrador",
     "processOwner": "Juan Pérez",
     "gampCategory": "GAMP 4 — Configurado",
-    "normativeFramework": "ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5"
+    "normativeFramework": "ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5",
+    "escalaRiesgo": "v2"
   },
   ...
 }

@@ -12,6 +12,14 @@
    - tabla-docs-aplicables       : Tabla con columna de estado coloreado
    - formula-rai                 : Caja con formula + tabla de factores + resultado
    - box-resultado-rai           : Dos boxes lado a lado (calculo + nivel)
+
+   Escala de riesgo (analisis de criticidad, IRO): la MISMA que el RA y los demas documentos
+   de riesgo (claude-desktop-skills/_escala-de-riesgo.md; VS.riskScale en ra.js).
+   - HLRA nuevo (document.escalaRiesgo = "v2"): IRO = S x P x D. `formula-rai` trae tres factores
+     (var S, P, D) y, aparte, `entradas`: factores descriptivos del sistema (proceso, dato GxP,
+     impacto, GAMP, proveedor, servicio) que justifican el puntaje pero NO se multiplican.
+     El renderer calcula el indice y el nivel (BAJO / MEDIO / ALTO) con la funcion unica.
+   - HLRA sin el campo: se lee con su escala anterior (producto de seis factores), tal cual.
    - tarjeta-gap                 : Tarjeta con header de color por severidad
    - caja-conclusion             : Caja con borde para conclusion final
    ==================================================================== */
@@ -298,6 +306,37 @@
             });
         }
 
+        // Escala v2: factores descriptivos del sistema (no se multiplican; justifican S, P y D)
+        if (sec.entradas && sec.entradas.length > 0) {
+            stack.push({
+                text: 'Factores de contexto del sistema (describen el sistema; no se multiplican, justifican la puntuación de S, P y D)',
+                fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4]
+            });
+            const bodyE = [
+                [tb.vsTh('Factor'),
+                 tb.vsTh('Informa a', { alignment: 'center' }),
+                 tb.vsTh('Valoración', { alignment: 'center' }),
+                 tb.vsTh('Descripción')]
+            ];
+            sec.entradas.forEach((e, idx) => {
+                const bg = idx % 2 === 1 ? C.bgSoft : null;
+                bodyE.push([
+                    tb.vsTd(e.factor || '—', { bold: true, fillColor: bg }),
+                    tb.vsTd(e.informaA || '—', { alignment: 'center', bold: true, color: C.primary, fillColor: bg }),
+                    tb.vsTd(e.nivel || '—', { alignment: 'center', fillColor: bg }),
+                    tb.vsTd(e.descripcion || '—', { fillColor: bg })
+                ]);
+            });
+            stack.push({
+                table: { widths: tb.vsScaleWidths([70, 50, 55, 280]), body: bodyE, dontBreakRows: true, headerRows: 1 },
+                layout: tb.vsTableLayout(),
+                margin: [0, 0, 0, 12]
+            });
+            if (sec.factores && sec.factores.length > 0) {
+                stack.push({ text: 'Puntuación del IRO', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4] });
+            }
+        }
+
         // Tabla de factores
         if (sec.factores && sec.factores.length > 0) {
             const body = [
@@ -318,7 +357,7 @@
                 ]);
             });
             stack.push({
-                table: { widths: tb.vsScaleWidths([40, 70, 200, 50, 45]), body: body, dontBreakRows: true, headerRows: 1 },
+                table: { widths: tb.vsScaleWidths(sec.entradas ? [40, 70, 245, 50, 50] : [40, 70, 200, 50, 45]), body: body, dontBreakRows: true, headerRows: 1 },
                 layout: tb.vsTableLayout(),
                 margin: [0, 0, 0, 14]
             });
@@ -330,10 +369,31 @@
         return stack;
     }
 
-    function renderBoxResultadoRai(sec, tb) {
+    // Escala v2: el calculo, el nivel y los rangos salen de VS.riskScale a partir de los factores S, P, D
+    // (no del texto escrito en el JSON). Devuelve null si el HLRA es anterior o no hay factores.
+    function resultadoV2(data) {
+        const rs = VS.riskScale;
+        if (!rs || rs.escalaDeDocumento(data) !== 'v2') return null;
+        const h = rs.clasificarHlra(data);
+        if (!h.hayFactores) return null;
+        const e = rs.ESCALAS.v2;
+        const nombre = { BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' };
+        return {
+            nivel: h.nivel,
+            calculo: h.indice != null ? (h.S + ' × ' + h.P + ' × ' + h.D + ' = ' + h.indice) : '—',
+            rangos: 'Rango: ' + e.niveles.map(function (n) { return n[1] + '-' + n[2] + ' = ' + nombre[n[0]]; }).join(' | '),
+            color: h.nivel ? rs.COLORES[h.nivel] : null
+        };
+    }
+
+    function renderBoxResultadoRai(sec, tb, data) {
         const C = tb.VS_COLORS;
-        const nivelColor = nivelToColor(sec.nivel, C);
+        const v2 = data ? resultadoV2(data) : null;
+        if (v2) sec = Object.assign({}, sec, { nivel: v2.nivel || '—', calculo: v2.calculo, rangos: v2.rangos });
+        const nivelColor = (v2 && v2.color) || nivelToColor(sec.nivel, C);
         const labelCalc = sec.labelCalculo || 'IRO CALCULADO';
+        // Fondo claro segun el nivel (solo escala v2; el HLRA anterior conserva el fondo de siempre)
+        const fondo = v2 && v2.nivel === 'ALTO' ? '#FDEDEC' : v2 && v2.nivel === 'MEDIO' ? '#FEF5E7' : C.bgGreen;
 
         return [{
             unbreakable: true,
@@ -365,7 +425,7 @@
                                 { text: sec.nivel || '—', fontSize: 16, bold: true, color: nivelColor, alignment: 'center' },
                                 sec.rangos ? { text: sec.rangos, fontSize: 8, italics: true, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 0] } : null
                             ].filter(Boolean),
-                            fillColor: C.bgGreen,
+                            fillColor: fondo,
                             margin: [12, 14, 12, 14],
                             border: [false, false, false, false]
                         }]]
@@ -568,7 +628,7 @@
                 case 'caja-resultado': contentBlock = renderCajaResultado(sec, tb); break;
                 case 'tabla-docs-aplicables': contentBlock = renderTablaDocsAplicables(sec, tb); break;
                 case 'formula-rai': contentBlock = renderFormulaRai(sec, tb); break;
-                case 'box-resultado-rai': contentBlock = renderBoxResultadoRai(sec, tb); break;
+                case 'box-resultado-rai': contentBlock = renderBoxResultadoRai(sec, tb, data); break;
                 case 'tarjeta-gap': contentBlock = renderTarjetaGap(sec, tb); break;
                 case 'caja-conclusion': contentBlock = renderCajaConclusion(sec, tb); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;

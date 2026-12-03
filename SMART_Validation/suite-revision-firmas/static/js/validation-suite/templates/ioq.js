@@ -355,6 +355,8 @@
         const tb = VS.templateBase;
         const shared = VS.shared;
         const iq = VS.iqShared;
+        // Escala de riesgo del documento (document.escalaRiesgo) para leer el nivel de cada TC.
+        if (iq.setEscala) iq.setEscala(data);
         const out = [];
         const secciones = data.secciones || [];
 

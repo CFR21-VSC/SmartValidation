@@ -112,10 +112,119 @@
         return nivel;
     }
 
+    // ====================================================================
+    // IRA, HLRA y EVRA con la MISMA escala
+    //
+    // Los documentos nuevos de los cuatro tipos (RA, IRA, HLRA, EVRA) declaran document.escalaRiesgo = "v2" y
+    // se clasifican con clasificarRiesgo(S, P, D, 'v2'). Para leer documentos ya emitidos (sin el campo),
+    // quedan tres calculos ANTERIORES, uno por documento; no se usan en documentos nuevos y no se copian a
+    // otro archivo (analytics-service/app/riesgo.py tiene sus equivalentes):
+    //   IRA anterior : P x G x I (1-3 cada uno). BAJO 1-4, MEDIO 5-8, ALTO 9-27.
+    //   HLRA anterior: IRO = producto de seis factores (1-3). BAJO 1-50, MEDIO 51-200 (BAJO-MEDIO), ALTO 201-486.
+    //   EVRA anterior: matriz Probabilidad x Severidad (Baja/Media/Alta).
+    // ====================================================================
+    function _resultado(esc, c, extra) {
+        const r = { escala: esc, S: c.S == null ? null : c.S, P: c.P == null ? null : c.P, D: c.D == null ? null : c.D,
+                    indice: c.indice, nivel: c.nivel, fueraDeRango: c.fueraDeRango };
+        return Object.assign(r, extra || {});
+    }
+
+    function _rango13(nombre, v) {
+        const n = _entero(v);
+        if (n == null) return nombre + ': sin valor o no es un numero entero (rango 1-3)';
+        return (n < 1 || n > 3) ? nombre + '=' + n + ' (rango 1-3)' : null;
+    }
+
+    // Nivel de un indice de IRA. v2: misma funcion que el RA. Anterior: cortes propios del IRA.
+    function nivelIra(indice, escala, s) {
+        const esc = normalizarEscala(escala) || 'v1';
+        if (esc === 'v2') return nivelDeIndice(indice, 'v2', s);
+        const n = _entero(indice);
+        if (n == null || n < 1) return null;
+        return n <= 4 ? 'BAJO' : n <= 8 ? 'MEDIO' : 'ALTO';
+    }
+
+    // Fila de la matriz de componentes: v2 usa S, P, D; la escala anterior usa P, G, I.
+    function clasificarComponenteIra(fila, escala) {
+        const esc = normalizarEscala(escala) || 'v1';
+        const f = fila || {};
+        if (esc === 'v2') return _resultado(esc, clasificarRiesgo(f.S, f.P, f.D, 'v2'));
+        const problemas = [_rango13('P', f.P), _rango13('G', f.G), _rango13('I', f.I)].filter(Boolean);
+        if (problemas.length) return _resultado(esc, { indice: null, nivel: null, fueraDeRango: problemas });
+        const n = _entero(f.P) * _entero(f.G) * _entero(f.I);
+        return _resultado(esc, { indice: n, nivel: nivelIra(n, 'v1'), fueraDeRango: [] });
+    }
+
+    // Analisis de criticidad del HLRA (IRO). v2: seccion formula-rai con tres factores (var S, P, D).
+    // Anterior: producto de todos los factores[].valor. `declarado` es el nivel escrito en box-resultado-rai.
+    function clasificarHlra(doc) {
+        const esc = escalaDeDocumento(doc);
+        let factores = null, declarado = null;
+        ((doc && doc.secciones) || []).forEach(function (sec) {
+            if (!factores && sec && Array.isArray(sec.factores) && sec.factores.length) factores = sec.factores;
+            if (declarado == null && sec && sec.tipo === 'box-resultado-rai' && sec.nivel) declarado = String(sec.nivel).trim();
+        });
+        if (!factores) return _resultado(esc, { indice: null, nivel: null, fueraDeRango: [] }, { declarado: declarado, hayFactores: false });
+        if (esc === 'v2') {
+            const por = {};
+            factores.forEach(function (f) { if (f && f.var != null) por[String(f.var).trim().toUpperCase()] = f.valor; });
+            return _resultado(esc, clasificarRiesgo(por.S, por.P, por.D, 'v2'), { declarado: declarado, hayFactores: true });
+        }
+        const vals = factores.filter(function (f) { return f && f.valor !== undefined; }).map(function (f) { return f.valor; });
+        const problemas = vals.map(function (v, i) { return _rango13('factor ' + (i + 1), v); }).filter(Boolean);
+        if (!vals.length || vals.some(function (v) { return _entero(v) == null; })) {
+            return _resultado(esc, { indice: null, nivel: null, fueraDeRango: problemas }, { declarado: declarado, hayFactores: true });
+        }
+        const n = vals.reduce(function (a, v) { return a * _entero(v); }, 1);
+        return _resultado(esc, { indice: n, nivel: problemas.length ? null : (n <= 50 ? 'BAJO' : n <= 200 ? 'MEDIO' : 'ALTO'), fueraDeRango: problemas },
+            { declarado: declarado, hayFactores: true });
+    }
+
+    // Nivel declarado como texto -> BAJO / MEDIO / ALTO ('Bajo-Medio' del IRO anterior se lee como MEDIO).
+    function nivelDeclarado(texto) {
+        const t = String(texto == null ? '' : texto).trim().toUpperCase().replace(/\s+/g, '').replace(/_/g, '-').replace('/', '-');
+        if (t === 'BAJO-MEDIO') return 'MEDIO';
+        return ORDEN_NIVEL.hasOwnProperty(t) ? t : null;
+    }
+
+    const _MATRIZ_EVRA_ANTERIOR = {
+        'ALTA|BAJA': 'MEDIO', 'ALTA|MEDIA': 'ALTO', 'ALTA|ALTA': 'ALTO',
+        'MEDIA|BAJA': 'BAJO', 'MEDIA|MEDIA': 'MEDIO', 'MEDIA|ALTA': 'ALTO',
+        'BAJA|BAJA': 'BAJO', 'BAJA|MEDIA': 'BAJO', 'BAJA|ALTA': 'MEDIO'
+    };
+
+    // Un riesgo del EVRA. v2: severidad (1-5), probabilidad y detectabilidad (1-3). El residual
+    // (probabilidadResidual, detectabilidadResidual) conserva la severidad. Anterior: matriz P x S.
+    // Devuelve { inherente, residual|null, fueraDeRango: [] }.
+    function clasificarRiesgoEvra(r, escala) {
+        const esc = normalizarEscala(escala) || 'v1';
+        const x = r || {};
+        if (esc === 'v2') {
+            const inh = _resultado(esc, clasificarRiesgo(x.severidad, x.probabilidad, x.detectabilidad, 'v2'));
+            let res = null;
+            const hayRes = (x.probabilidadResidual != null && x.probabilidadResidual !== '') || (x.detectabilidadResidual != null && x.detectabilidadResidual !== '');
+            if (hayRes) {
+                res = _resultado(esc, clasificarRiesgo(x.severidad,
+                    x.probabilidadResidual != null && x.probabilidadResidual !== '' ? x.probabilidadResidual : x.probabilidad,
+                    x.detectabilidadResidual != null && x.detectabilidadResidual !== '' ? x.detectabilidadResidual : x.detectabilidad, 'v2'));
+            }
+            return { inherente: inh, residual: res, fueraDeRango: inh.fueraDeRango.concat(res ? res.fueraDeRango.map(function (p) { return 'residual: ' + p; }) : []) };
+        }
+        const p = String(x.probabilidad == null ? '' : x.probabilidad).trim().toUpperCase();
+        const sv = String(x.severidad == null ? '' : x.severidad).trim().toUpperCase();
+        const problemas = [['probabilidad', p], ['severidad', sv]].filter(function (a) { return ['BAJA', 'MEDIA', 'ALTA'].indexOf(a[1]) < 0; })
+            .map(function (a) { return a[0] + ': "' + a[1] + '" no es Baja, Media ni Alta'; });
+        const nivel = problemas.length ? null : _MATRIZ_EVRA_ANTERIOR[p + '|' + sv];
+        return { inherente: _resultado(esc, { indice: null, nivel: nivel, fueraDeRango: problemas }), residual: null, fueraDeRango: problemas };
+    }
+
     VS.riskScale = {
         ESCALAS: ESCALAS_RIESGO, COLORES: COLOR_NIVEL,
         normalizarEscala: normalizarEscala, escalaDeDocumento: escalaDeDocumento,
-        clasificarRiesgo: clasificarRiesgo, nivelDeIndice: nivelDeIndice
+        clasificarRiesgo: clasificarRiesgo, nivelDeIndice: nivelDeIndice,
+        nivelIra: nivelIra, clasificarComponenteIra: clasificarComponenteIra,
+        clasificarHlra: clasificarHlra, nivelDeclarado: nivelDeclarado,
+        clasificarRiesgoEvra: clasificarRiesgoEvra
     };
 
     // Nivel + color de un indice (para pintar RI/RR). `s` solo se usa para la regla de S maxima.

@@ -18,7 +18,7 @@ Generador del documento **POQ (Operational Qualification Protocol / Protocolo de
 - Inputs típicos:
   - PIQ aprobado del paquete actual (estado de aprobación).
   - URS (requerimientos funcionales y no funcionales).
-  - RAI (riesgos funcionales con RPN — los TCs cubren cada riesgo de nivel MEDIO o ALTO típicamente; ver "Escala de riesgo única" en `ra-generator.md`).
+  - RAI (riesgos funcionales con RPN — los TCs cubren cada riesgo de nivel MEDIO o ALTO típicamente; ver `_escala-de-riesgo.md`).
   - HLRA (categoría GAMP, IRO).
   - MCN (matriz de cumplimiento normativo — para identificar GAPs que requieren TC específico).
 
@@ -80,7 +80,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
 3. `grupo`: nombre del grupo funcional (ej. "Autenticación", "Roles y Permisos", "Cuestionario GAMP", "Reporte PDF"). Es el campo de agrupación en la matriz.
 4. `grupoFuncional`: opcional — usar si el grupo administrativo difiere del grupo funcional. Si no, repetir el de `grupo`.
 5. `raScore`: número, el índice S×P×D del riesgo vinculado en el RA (`raVinculado`), copiado tal cual. No se recalcula ni se inventa.
-6. `nivel`: `"ALTO"` / `"MEDIO"` / `"BAJO"`, el nivel que el RA asigna a ese riesgo con la escala que declara (`document.escalaRiesgo`). Los umbrales NO se repiten acá: ver "Escala de riesgo única" en `ra-generator.md`. No existe el nivel "CRÍTICO".
+6. `nivel`: `"ALTO"` / `"MEDIO"` / `"BAJO"`, el nivel que el RA asigna a ese riesgo con la escala que declara (`document.escalaRiesgo`). Los umbrales NO se repiten acá: ver `_escala-de-riesgo.md`. No existe el nivel "CRÍTICO".
 7. `procedimiento`: array de objetos `{paso, instruccion, resultadoEsperado}`. Mínimo 3 pasos, máximo 12. **No micro-prescribir clicks** — cada paso debe ser una acción operacional significativa.
 8. `criterioAceptacion`: string consolidado (1-3 oraciones) que determina PASS/FAIL del TC global.
 9. **NO incluir** campos de ejecución (`resultadoReal` por paso, `criterioObservado`, `estado`, `ejecutor`, `fechaEjecucion`, `firma`, `evidenciasGestor`, `hallazgos`). Esos son del IOQ.
