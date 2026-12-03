@@ -17,121 +17,124 @@
 
     // ── CSS ───────────────────────────────────────────────────────────
     const CSS = `
-/* DRP Assurance — Analytics Panel dark theme v4 */
-#anaModal { position:fixed;inset:0;background:#050E1E;z-index:9100;display:none;align-items:stretch;justify-content:stretch; }
-#anaModal .ana-box { background:#0B1829;border-radius:0;width:100%;height:100%;max-width:none;max-height:none;display:flex;flex-direction:column;overflow:hidden;border:none; }
-#anaModal .ana-header { background:linear-gradient(90deg,#071528,#0B2341);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;border-bottom:2px solid rgba(200,146,26,0.35); }
-#anaModal .ana-title { font-size:15px;font-weight:700;letter-spacing:.3px;flex:1;color:#DDE6F0; }
-#anaModal .ana-ping { font-size:11px;padding:2px 9px;border-radius:10px;font-weight:600; }
-#anaModal .ana-ping.online  { background:rgba(46,125,50,0.25);color:#81C784;border:1px solid rgba(129,199,132,0.4); }
-#anaModal .ana-ping.offline { background:rgba(183,28,28,0.25);color:#EF9A9A;border:1px solid rgba(239,154,154,0.4); }
-#anaModal .ana-ping.checking{ background:rgba(255,255,255,0.06);color:#7A9AB8; }
-#anaModal .ana-close { background:none;border:none;color:#5A7A96;font-size:18px;cursor:pointer;line-height:1; }
-#anaModal .ana-close:hover { color:#C8921A; }
+/* Panel de trazabilidad — tema claro del marco nuevo (tokens de ui/tokens.css) */
+#anaModal { position:fixed;inset:0;background:var(--sv-fondo);z-index:9100;display:none;align-items:stretch;justify-content:stretch;font-family:var(--sv-fuente);color:var(--sv-texto); }
+#anaModal .ana-box { background:var(--sv-fondo);border-radius:0;width:100%;height:100%;max-width:none;max-height:none;display:flex;flex-direction:column;overflow:hidden;border:none; }
+#anaModal .ana-header { background:var(--sv-superficie);color:var(--sv-texto);padding:12px 20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--sv-linea); }
+#anaModal .ana-title { font-size:var(--sv-t-5);font-weight:600;flex:1;color:var(--sv-marino); }
+#anaModal .ana-ping { font-size:var(--sv-t-1);padding:3px 10px;border-radius:999px;font-weight:600; }
+#anaModal .ana-ping.online  { background:var(--sv-bien-fondo);color:var(--sv-bien); }
+#anaModal .ana-ping.offline { background:var(--sv-error-fondo);color:var(--sv-error); }
+#anaModal .ana-ping.checking{ background:var(--sv-neutro-fondo);color:var(--sv-neutro); }
+#anaModal .ana-close { background:var(--sv-superficie);border:1px solid var(--sv-linea);border-radius:var(--sv-radio);color:var(--sv-texto);font-size:var(--sv-t-4);cursor:pointer;line-height:1;width:34px;height:34px; }
+#anaModal .ana-close:hover { color:var(--sv-error);border-color:var(--sv-error);background:var(--sv-error-fondo); }
+#anaModal button:focus-visible, #anaModal .ana-file-lbl:focus-within { outline:2px solid var(--sv-marino-2);outline-offset:1px; }
 
 /* Score bar */
-#anaModal .ana-score-bar { background:#081526;padding:14px 20px;display:flex;align-items:center;gap:20px;border-bottom:1px solid rgba(255,255,255,0.06);flex-wrap:wrap; }
-#anaModal .ana-score-circle { width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;flex-shrink:0; }
-#anaModal .ana-score-circle.ok      { background:rgba(46,125,50,0.2);color:#81C784;border:3px solid #4CAF50; }
-#anaModal .ana-score-circle.warn    { background:rgba(230,81,0,0.2);color:#FFB74D;border:3px solid #FF9800; }
-#anaModal .ana-score-circle.bad     { background:rgba(183,28,28,0.2);color:#EF9A9A;border:3px solid #F44336; }
+#anaModal .ana-score-bar { background:var(--sv-superficie);padding:14px 20px;display:flex;align-items:center;gap:20px;border-bottom:1px solid var(--sv-linea);flex-wrap:wrap; }
+#anaModal .ana-score-circle { width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;flex-shrink:0; }
+#anaModal .ana-score-circle.ok      { background:var(--sv-bien-fondo);color:var(--sv-bien);border:3px solid var(--sv-bien); }
+#anaModal .ana-score-circle.warn    { background:var(--sv-atencion-fondo);color:var(--sv-atencion);border:3px solid var(--sv-atencion); }
+#anaModal .ana-score-circle.bad     { background:var(--sv-error-fondo);color:var(--sv-error);border:3px solid var(--sv-error); }
 #anaModal .ana-kpis { display:flex;gap:12px;flex-wrap:wrap; }
-#anaModal .ana-kpi { background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:7px;padding:8px 14px;min-width:100px; }
-#anaModal .ana-kpi-val { font-size:18px;font-weight:700;color:#C8921A; }
-#anaModal .ana-kpi-lbl { font-size:10px;color:#5A7A96;text-transform:uppercase;letter-spacing:.5px;margin-top:1px; }
-#anaModal .ana-summary-text { font-size:12px;color:#8AA8C0;line-height:1.5;flex:1;min-width:180px; }
+#anaModal .ana-kpi { background:var(--sv-fondo);border:1px solid var(--sv-linea);border-radius:var(--sv-radio);padding:8px 14px;min-width:100px; }
+#anaModal .ana-kpi-val { font-size:var(--sv-t-5);font-weight:600;color:var(--sv-marino); }
+#anaModal .ana-kpi-lbl { font-size:var(--sv-t-1);color:var(--sv-texto-suave);margin-top:1px; }
+#anaModal .ana-summary-text { font-size:var(--sv-t-2);color:var(--sv-texto-suave);line-height:1.5;flex:1;min-width:180px; }
 
 /* Matriz */
-#anaModal .ana-sev-tag { display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap; }
-#anaModal .ana-sev-tag.CRÍTICO,#anaModal .ana-sev-tag.CRITICO { background:rgba(183,28,28,0.2);color:#EF9A9A; }
-#anaModal .ana-sev-tag.ALTO    { background:rgba(230,81,0,0.2);color:#FFB74D; }
-#anaModal .ana-sev-tag.MEDIO   { background:rgba(245,127,23,0.2);color:#FFD54F; }
-#anaModal .ana-sev-tag.BAJO    { background:rgba(46,125,50,0.2);color:#81C784; }
-#anaModal tr.row-covered td:first-child { border-left:3px solid #4CAF50; }
-#anaModal tr.row-partial td:first-child { border-left:3px solid #FF9800; }
-#anaModal tr.row-gap    td:first-child { border-left:3px solid #F44336;background:rgba(183,28,28,0.05); }
-#anaModal .tc-pill { display:inline-block;background:rgba(31,60,86,0.5);color:#7AABCC;border-radius:3px;padding:1px 5px;font-size:10px;font-weight:600;margin:1px; }
+#anaModal .ana-sev-tag { display:inline-block;padding:2px 8px;border-radius:4px;font-size:var(--sv-t-1);font-weight:600;white-space:nowrap; }
+#anaModal .ana-sev-tag.CRÍTICO,#anaModal .ana-sev-tag.CRITICO { background:var(--sv-error-fondo);color:var(--sv-error); }
+#anaModal .ana-sev-tag.ALTO    { background:var(--sv-error-fondo);color:var(--sv-error); }
+#anaModal .ana-sev-tag.MEDIO   { background:var(--sv-atencion-fondo);color:var(--sv-atencion); }
+#anaModal .ana-sev-tag.BAJO    { background:var(--sv-bien-fondo);color:var(--sv-bien); }
+#anaModal tr.row-covered td:first-child { border-left:3px solid var(--sv-bien); }
+#anaModal tr.row-partial td:first-child { border-left:3px solid var(--sv-atencion); }
+#anaModal tr.row-gap    td:first-child { border-left:3px solid var(--sv-error);background:var(--sv-error-fondo); }
+#anaModal .tc-pill { display:inline-block;background:var(--sv-neutro-fondo);color:var(--sv-neutro);border-radius:4px;padding:1px 6px;font-size:var(--sv-t-1);font-weight:500;margin:1px;font-family:var(--sv-mono); }
 
 /* Toolbar */
-#anaModal .ana-toolbar { padding:10px 20px;border-bottom:1px solid rgba(255,255,255,0.06);display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#081526; }
-#anaModal .ana-tab { background:none;border:1px solid rgba(255,255,255,0.1);border-radius:5px;padding:4px 12px;font-size:12px;cursor:pointer;color:#5A7A96;transition:all .15s; }
-#anaModal .ana-tab:hover { border-color:rgba(200,146,26,0.5);color:#DDE6F0; }
-#anaModal .ana-tab.active { background:#C8921A;color:#0B2341;border-color:#C8921A;font-weight:700; }
+#anaModal .ana-toolbar { padding:10px 20px;border-bottom:1px solid var(--sv-linea);display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--sv-superficie); }
+#anaModal .ana-tab { background:var(--sv-superficie);border:1px solid var(--sv-linea);border-radius:var(--sv-radio);padding:6px 14px;font-size:var(--sv-t-2);cursor:pointer;color:var(--sv-texto);font-family:var(--sv-fuente); }
+#anaModal .ana-tab:hover { border-color:var(--sv-marino-2);background:var(--sv-fondo); }
+#anaModal .ana-tab.active { background:var(--sv-marino);color:var(--sv-superficie);border-color:var(--sv-marino);font-weight:600; }
 #anaModal .ana-spacer { flex:1; }
-#anaModal .ana-btn { padding:5px 13px;border-radius:5px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid; }
-#anaModal .ana-btn-primary { background:#C8921A;color:#0B2341;border-color:#A57010; }
-#anaModal .ana-btn-primary:hover { background:#DBA020; }
-#anaModal .ana-btn-secondary { background:rgba(255,255,255,0.06);color:#A0B8CC;border-color:rgba(255,255,255,0.12); }
-#anaModal .ana-btn-secondary:hover { background:rgba(255,255,255,0.1); }
-#anaModal .ana-btn:disabled { opacity:.4;cursor:not-allowed; }
-#anaModal .ana-file-lbl { font-size:11px;color:#5A7A96;cursor:pointer;padding:4px 10px;border:1px dashed rgba(255,255,255,0.15);border-radius:5px; }
-#anaModal .ana-file-lbl:hover { border-color:rgba(200,146,26,0.5);color:#C8921A; }
+#anaModal .ana-btn { padding:7px 16px;border-radius:var(--sv-radio);font-size:var(--sv-t-2);font-weight:600;cursor:pointer;border:1px solid;font-family:var(--sv-fuente); }
+#anaModal .ana-btn-primary { background:var(--sv-marino);color:var(--sv-superficie);border-color:var(--sv-marino); }
+#anaModal .ana-btn-primary:hover { background:var(--sv-marino-2);border-color:var(--sv-marino-2); }
+#anaModal .ana-btn-secondary { background:var(--sv-superficie);color:var(--sv-texto);border-color:var(--sv-linea); }
+#anaModal .ana-btn-secondary:hover { background:var(--sv-neutro-fondo);border-color:var(--sv-marino-2); }
+#anaModal .ana-btn:disabled { opacity:.45;cursor:not-allowed; }
+#anaModal .ana-file-lbl { font-size:var(--sv-t-2);color:var(--sv-texto);cursor:pointer;padding:6px 12px;border:1px dashed var(--sv-texto-suave);border-radius:var(--sv-radio);background:var(--sv-superficie); }
+#anaModal .ana-file-lbl:hover { border-color:var(--sv-marino-2);background:var(--sv-fondo); }
 #anaModal #anaFileInput { display:none; }
 
 /* Body / table */
-#anaModal .ana-body { flex:1;overflow-y:auto;padding:0; }
-#anaModal .ana-empty { text-align:center;padding:60px 20px;color:#3A5A72;font-size:14px; }
-#anaModal .ana-table { width:100%;border-collapse:collapse;font-size:12px; }
-#anaModal .ana-table th { background:#081526;color:#5A7A96;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:8px 14px;text-align:left;border-bottom:2px solid rgba(255,255,255,0.06);position:sticky;top:0;z-index:2; }
-#anaModal .ana-table td { padding:8px 14px;border-bottom:1px solid rgba(255,255,255,0.04);vertical-align:top;color:#A8C0D6; }
-#anaModal .ana-table tr:hover td { background:rgba(200,146,26,0.04); }
-#anaModal .ana-sev { display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700; }
-#anaModal .ana-sev.CRITICO { background:rgba(183,28,28,0.2);color:#EF9A9A; }
-#anaModal .ana-sev.MAYOR   { background:rgba(230,81,0,0.2);color:#FFB74D; }
-#anaModal .ana-sev.MENOR   { background:rgba(21,101,192,0.2);color:#90CAF9; }
-#anaModal .ana-phase { font-size:10px;background:rgba(31,60,86,0.5);color:#7AABCC;padding:2px 7px;border-radius:4px;font-weight:600; }
+#anaModal .ana-body { flex:1;overflow-y:auto;padding:0;background:var(--sv-superficie); }
+#anaModal .ana-empty { text-align:center;padding:60px 20px;color:var(--sv-texto-suave);font-size:var(--sv-t-3); }
+#anaModal .ana-table { width:100%;border-collapse:collapse;font-size:var(--sv-t-2); }
+#anaModal .ana-table th { background:var(--sv-neutro-fondo);color:var(--sv-marino);font-size:var(--sv-t-1);font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:9px 14px;text-align:left;border-bottom:1px solid var(--sv-linea);position:sticky;top:0;z-index:2; }
+#anaModal .ana-table td { padding:9px 14px;border-bottom:1px solid var(--sv-linea);vertical-align:top;color:var(--sv-texto); }
+#anaModal .ana-table tr:hover td { background:var(--sv-fondo); }
+#anaModal .ana-table code, #anaModal code { font-family:var(--sv-mono);font-size:var(--sv-t-2); }
+#anaModal .ana-sev { display:inline-block;padding:2px 8px;border-radius:4px;font-size:var(--sv-t-1);font-weight:600; }
+#anaModal .ana-sev.CRITICO { background:var(--sv-error-fondo);color:var(--sv-error); }
+#anaModal .ana-sev.MAYOR   { background:var(--sv-atencion-fondo);color:var(--sv-atencion); }
+#anaModal .ana-sev.MENOR   { background:var(--sv-neutro-fondo);color:var(--sv-neutro); }
+#anaModal .ana-sev.ok      { background:var(--sv-bien-fondo);color:var(--sv-bien); }
+#anaModal .ana-phase { font-size:var(--sv-t-1);background:var(--sv-neutro-fondo);color:var(--sv-neutro);padding:2px 8px;border-radius:4px;font-weight:600; }
 
 /* Normativa regulatoria */
 #anaModal .reg-group { margin-bottom:0; }
-#anaModal .reg-group-header { background:#081526;padding:8px 14px;font-size:11px;font-weight:700;color:#C8921A;text-transform:uppercase;letter-spacing:.5px;display:flex;align-items:center;gap:10px;border-bottom:2px solid rgba(255,255,255,0.06);position:sticky;top:0;z-index:3; }
-#anaModal .reg-group-badge { font-size:10px;padding:2px 8px;border-radius:10px;font-weight:700; }
-#anaModal .reg-group-badge.ok  { background:rgba(46,125,50,0.2);color:#81C784; }
-#anaModal .reg-group-badge.nok { background:rgba(183,28,28,0.2);color:#EF9A9A; }
-#anaModal .reg-row { display:flex;align-items:flex-start;gap:10px;padding:9px 14px;border-bottom:1px solid rgba(255,255,255,0.04); }
-#anaModal .reg-row:hover { background:rgba(200,146,26,0.04); }
-#anaModal .reg-icon { font-size:14px;flex-shrink:0;margin-top:1px; }
+#anaModal .reg-group-header { background:var(--sv-neutro-fondo);padding:9px 14px;font-size:var(--sv-t-2);font-weight:600;color:var(--sv-marino);display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--sv-linea);position:sticky;top:0;z-index:2; }
+#anaModal .reg-group-badge { font-size:var(--sv-t-1);padding:2px 8px;border-radius:999px;font-weight:600; }
+#anaModal .reg-group-badge.ok  { background:var(--sv-bien-fondo);color:var(--sv-bien); }
+#anaModal .reg-group-badge.nok { background:var(--sv-error-fondo);color:var(--sv-error); }
+#anaModal .reg-row { display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border-bottom:1px solid var(--sv-linea); }
+#anaModal .reg-row:hover { background:var(--sv-fondo); }
+#anaModal .reg-icon { font-size:var(--sv-t-3);flex-shrink:0;margin-top:1px; }
 #anaModal .reg-info { flex:1; }
-#anaModal .reg-art { font-size:10px;font-weight:700;color:#5A7A96;margin-bottom:2px; }
-#anaModal .reg-req { font-size:12px;color:#A8C0D6;line-height:1.4; }
+#anaModal .reg-art { font-size:var(--sv-t-1);font-weight:600;color:var(--sv-texto-suave);margin-bottom:2px; }
+#anaModal .reg-req { font-size:var(--sv-t-2);color:var(--sv-texto);line-height:1.4; }
 #anaModal .reg-docs { margin-top:4px;display:flex;gap:4px;flex-wrap:wrap; }
-#anaModal .reg-doc-chip { font-size:10px;padding:1px 7px;border-radius:3px;font-weight:600;text-transform:uppercase; }
-#anaModal .reg-doc-chip.present { background:rgba(46,125,50,0.2);color:#81C784; }
-#anaModal .reg-doc-chip.missing { background:rgba(183,28,28,0.15);color:#EF9A9A;border:1px dashed rgba(239,154,154,0.4); }
-#anaModal .reg-gap { font-size:10px;color:#EF9A9A;margin-top:4px;line-height:1.4;font-style:italic; }
+#anaModal .reg-doc-chip { font-size:var(--sv-t-1);padding:2px 8px;border-radius:4px;font-weight:600;text-transform:uppercase; }
+#anaModal .reg-doc-chip.present { background:var(--sv-bien-fondo);color:var(--sv-bien); }
+#anaModal .reg-doc-chip.missing { background:var(--sv-error-fondo);color:var(--sv-error);border:1px dashed var(--sv-error); }
+#anaModal .reg-gap { font-size:var(--sv-t-1);color:var(--sv-error);margin-top:4px;line-height:1.4; }
 
 /* RTM */
-#anaModal .rtm-tipo { font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;text-transform:uppercase; }
-#anaModal .rtm-tipo.F  { background:rgba(31,60,86,0.5);color:#7AABCC; }
-#anaModal .rtm-tipo.NF { background:rgba(194,24,91,0.2);color:#F48FB1; }
-#anaModal .rtm-cov { display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:10px;font-weight:700; }
-#anaModal .rtm-cov.yes { background:rgba(46,125,50,0.2);color:#81C784; }
-#anaModal .rtm-cov.no  { background:rgba(183,28,28,0.2);color:#EF9A9A; }
+#anaModal .rtm-tipo { font-size:var(--sv-t-1);font-weight:600;padding:1px 6px;border-radius:4px;text-transform:uppercase; }
+#anaModal .rtm-tipo.F  { background:var(--sv-neutro-fondo);color:var(--sv-neutro); }
+#anaModal .rtm-tipo.NF { background:var(--sv-atencion-fondo);color:var(--sv-atencion); }
+#anaModal .rtm-cov { display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:var(--sv-t-1);font-weight:600; }
+#anaModal .rtm-cov.yes { background:var(--sv-bien-fondo);color:var(--sv-bien); }
+#anaModal .rtm-cov.no  { background:var(--sv-error-fondo);color:var(--sv-error); }
 
 /* Cascada */
 #anaModal .cas-chain { padding:16px 20px;display:flex;flex-direction:column;gap:0; }
 #anaModal .cas-step { display:flex;flex-direction:column;position:relative; }
-#anaModal .cas-connector { width:2px;height:18px;background:rgba(255,255,255,0.08);margin-left:19px; }
+#anaModal .cas-connector { width:2px;height:18px;background:var(--sv-linea);margin-left:19px; }
 #anaModal .cas-row { display:flex;align-items:flex-start;gap:12px; }
-#anaModal .cas-node { width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;flex-shrink:0;border:2px solid; }
-#anaModal .cas-node.ok      { background:rgba(46,125,50,0.2);color:#81C784;border-color:#4CAF50; }
-#anaModal .cas-node.warn    { background:rgba(230,81,0,0.2);color:#FFB74D;border-color:#FF9800; }
-#anaModal .cas-node.bad     { background:rgba(183,28,28,0.2);color:#EF9A9A;border-color:#F44336; }
-#anaModal .cas-node.skip    { background:rgba(255,255,255,0.04);color:#3A5A72;border-color:rgba(255,255,255,0.1); }
+#anaModal .cas-node { width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:var(--sv-t-1);font-weight:600;flex-shrink:0;border:2px solid; }
+#anaModal .cas-node.ok      { background:var(--sv-bien-fondo);color:var(--sv-bien);border-color:var(--sv-bien); }
+#anaModal .cas-node.warn    { background:var(--sv-atencion-fondo);color:var(--sv-atencion);border-color:var(--sv-atencion); }
+#anaModal .cas-node.bad     { background:var(--sv-error-fondo);color:var(--sv-error);border-color:var(--sv-error); }
+#anaModal .cas-node.skip    { background:var(--sv-neutro-fondo);color:var(--sv-texto-suave);border-color:var(--sv-linea); }
 #anaModal .cas-info { flex:1;padding:6px 0; }
-#anaModal .cas-pair { font-size:12px;font-weight:700;color:#DDE6F0; }
-#anaModal .cas-pair-status { font-size:10px;color:#5A7A96;margin-top:1px; }
+#anaModal .cas-pair { font-size:var(--sv-t-2);font-weight:600;color:var(--sv-texto); }
+#anaModal .cas-pair-status { font-size:var(--sv-t-1);color:var(--sv-texto-suave);margin-top:1px; }
 #anaModal .cas-issues-list { margin-top:6px;display:flex;flex-direction:column;gap:4px; }
-#anaModal .cas-issue-card { background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:5px;padding:7px 10px;border-left:3px solid; }
-#anaModal .cas-issue-card.CRITICO { border-left-color:#F44336; }
-#anaModal .cas-issue-card.MAYOR   { border-left-color:#FF9800; }
-#anaModal .cas-issue-card.MENOR   { border-left-color:#2196F3; }
-#anaModal .cas-issue-title { font-size:11px;font-weight:600;color:#DDE6F0;margin-bottom:2px; }
-#anaModal .cas-issue-detail { font-size:10px;color:#5A7A96;line-height:1.45; }
-#anaModal .cas-no-pair { background:rgba(255,255,255,0.03);border-radius:6px;padding:8px 12px;font-size:11px;color:#3A5A72;font-style:italic; }
+#anaModal .cas-issue-card { background:var(--sv-fondo);border:1px solid var(--sv-linea);border-radius:var(--sv-radio);padding:8px 10px;border-left:3px solid; }
+#anaModal .cas-issue-card.CRITICO { border-left-color:var(--sv-error); }
+#anaModal .cas-issue-card.MAYOR   { border-left-color:var(--sv-atencion); }
+#anaModal .cas-issue-card.MENOR   { border-left-color:var(--sv-neutro); }
+#anaModal .cas-issue-title { font-size:var(--sv-t-2);font-weight:600;color:var(--sv-texto);margin-bottom:2px; }
+#anaModal .cas-issue-detail { font-size:var(--sv-t-1);color:var(--sv-texto-suave);line-height:1.45; }
+#anaModal .cas-no-pair { background:var(--sv-fondo);border-radius:var(--sv-radio);padding:8px 12px;font-size:var(--sv-t-2);color:var(--sv-texto-suave); }
 
 /* Spinner */
-#anaModal .ana-spinner { display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 20px;gap:14px; }
-#anaModal .ana-spin-ring { width:40px;height:40px;border:4px solid rgba(255,255,255,0.08);border-top-color:#C8921A;border-radius:50%;animation:anaSpin .8s linear infinite; }
+#anaModal .ana-spinner { display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 20px;gap:14px;color:var(--sv-texto-suave); }
+#anaModal .ana-spin-ring { width:40px;height:40px;border:4px solid var(--sv-linea);border-top-color:var(--sv-marino);border-radius:50%;animation:anaSpin .8s linear infinite; }
 @keyframes anaSpin { to { transform:rotate(360deg); } }
 `;
 
@@ -325,7 +328,7 @@
     }
 
     function _pills(ids) {
-        if (!ids || !ids.length) return '<span style="color:#bbb">—</span>';
+        if (!ids || !ids.length) return '<span style="color:var(--sv-texto-suave)">—</span>';
         return ids.map(id => `<span class="tc-pill">${_esc(id)}</span>`).join(' ');
     }
 
@@ -340,11 +343,11 @@
             const rows = r.matrix.map(row => {
                 const cls = row.covered ? 'row-covered' : 'row-gap';
                 const statusIcon  = row.covered ? '✓' : '✕';
-                const statusColor = row.covered ? '#2e7d32' : '#b71c1c';
+                const statusColor = row.covered ? 'var(--sv-bien)' : 'var(--sv-error)';
                 return `<tr class="${cls}">
                     <td><code style="font-weight:700">${_esc(row.ursId)}</code></td>
-                    <td>${row.raVinculado !== '—' ? `<code>${_esc(row.raVinculado)}</code>` : '<span style="color:#bbb">—</span>'}</td>
-                    <td>${row.raScore !== '—' ? `<span class="ana-sev-tag ${_esc(row.raScore)}">${_esc(row.raScore)}</span>` : '<span style="color:#bbb">—</span>'}</td>
+                    <td>${row.raVinculado !== '—' ? `<code>${_esc(row.raVinculado)}</code>` : '<span style="color:var(--sv-texto-suave)">—</span>'}</td>
+                    <td>${row.raScore !== '—' ? `<span class="ana-sev-tag ${_esc(row.raScore)}">${_esc(row.raScore)}</span>` : '<span style="color:var(--sv-texto-suave)">—</span>'}</td>
                     <td>${_pills(row.tcIQ)}</td>
                     <td>${_pills(row.tcOQ)}</td>
                     <td>${_pills(row.tcPQ)}</td>
@@ -354,11 +357,11 @@
             const covCount  = r.matrix.filter(r => r.covered).length;
             const gapCount  = r.matrix.filter(r => !r.covered).length;
             body.innerHTML = `
-                <div style="padding:8px 14px;background:#f8f9fb;border-bottom:1px solid #eef2f5;font-size:11px;color:#4a5a6a;">
-                    <span style="color:#2e7d32;font-weight:600">✓ ${covCount} URS cubiertos</span>
-                    ${gapCount ? `&nbsp;·&nbsp;<span style="color:#b71c1c;font-weight:600">✕ ${gapCount} URS sin TC</span>` : '&nbsp;·&nbsp;<span style="color:#7a8898">Sin gaps de cobertura</span>'}
-                    &nbsp;·&nbsp;Leyenda: <span style="border-left:3px solid #4caf50;padding-left:4px">con cobertura</span>
-                    &nbsp;<span style="border-left:3px solid #f44336;padding-left:4px">sin TC asignado</span>
+                <div style="padding:8px 14px;background:var(--sv-fondo);border-bottom:1px solid var(--sv-linea);font-size:12px;color:var(--sv-texto-suave);">
+                    <span style="color:var(--sv-bien);font-weight:600">✓ ${covCount} URS cubiertos</span>
+                    ${gapCount ? `&nbsp;·&nbsp;<span style="color:var(--sv-error);font-weight:600">✕ ${gapCount} URS sin TC</span>` : '&nbsp;·&nbsp;<span style="color:var(--sv-texto-suave)">Sin gaps de cobertura</span>'}
+                    &nbsp;·&nbsp;Leyenda: <span style="border-left:3px solid var(--sv-bien);padding-left:4px">con cobertura</span>
+                    &nbsp;<span style="border-left:3px solid var(--sv-error);padding-left:4px">sin TC asignado</span>
                 </div>
                 <table class="ana-table">
                     <thead><tr>
@@ -383,12 +386,12 @@
                 const tipoBadge = `<span class="rtm-tipo ${_esc(row.tipo)}">${_esc(row.tipo)}</span>`;
                 const scoreBadge = row.raScore !== '—'
                     ? `<span class="ana-sev-tag ${_esc(row.raScore)}">${_esc(row.raScore)}</span>`
-                    : '<span style="color:#bbb">—</span>';
+                    : '<span style="color:var(--sv-texto-suave)">—</span>';
                 return `<tr class="${cls}">
                     <td><code style="font-weight:700">${_esc(row.ursId)}</code></td>
                     <td>${tipoBadge}</td>
-                    <td style="max-width:240px;font-size:11px;color:#4a5a6a">${_esc(row.description || '—')}</td>
-                    <td>${row.raVinculado !== '—' ? `<code>${_esc(row.raVinculado)}</code>` : '<span style="color:#bbb">—</span>'}</td>
+                    <td style="max-width:240px;font-size:12px;color:var(--sv-texto-suave)">${_esc(row.description || '—')}</td>
+                    <td>${row.raVinculado !== '—' ? `<code>${_esc(row.raVinculado)}</code>` : '<span style="color:var(--sv-texto-suave)">—</span>'}</td>
                     <td>${scoreBadge}</td>
                     <td style="text-align:center">${covIQ}</td>
                     <td style="text-align:center">${covOQ}</td>
@@ -398,7 +401,7 @@
             const fCount = r.matrix.filter(m => m.tipo === 'F').length;
             const nfCount = r.matrix.filter(m => m.tipo === 'NF').length;
             body.innerHTML = `
-                <div style="padding:8px 14px;background:#f8f9fb;border-bottom:1px solid #eef2f5;font-size:11px;color:#4a5a6a;display:flex;gap:16px;">
+                <div style="padding:8px 14px;background:var(--sv-fondo);border-bottom:1px solid var(--sv-linea);font-size:12px;color:var(--sv-texto-suave);display:flex;gap:16px;">
                     <span>Total: <strong>${r.matrix.length}</strong></span>
                     <span><span class="rtm-tipo F">F</span> Funcional: <strong>${fCount}</strong></span>
                     <span><span class="rtm-tipo NF">NF</span> No funcional: <strong>${nfCount}</strong></span>
@@ -430,13 +433,13 @@
             const compPct  = Math.round(totalSat / reqs.length * 100);
             const badgeCls = compPct >= 90 ? 'ok' : 'nok';
 
-            let html = `<div style="padding:10px 14px;background:#f8f9fb;border-bottom:1px solid #eef2f5;font-size:12px;color:#1a2a3a;font-weight:600;">
+            let html = `<div style="padding:10px 14px;background:var(--sv-fondo);border-bottom:1px solid var(--sv-linea);font-size:12px;color:var(--sv-texto);font-weight:600;">
                 Cumplimiento global: ${totalSat}/${reqs.length} requisitos (${compPct}%)
                 <span class="ana-sev ${compPct>=90?'ok':'CRITICO'}" style="margin-left:8px">${compPct>=90?'CONFORME':'REQUIERE ATENCIÓN'}</span>
             </div>`;
 
             const SORDER = {'CRITICO':0,'MAYOR':1,'MENOR':2};
-            const SEV_COLOR = {CRITICO:'#b71c1c', MAYOR:'#e65100', MENOR:'#1565c0'};
+            const SEV_COLOR = {CRITICO:'var(--sv-error)', MAYOR:'var(--sv-atencion)', MENOR:'var(--sv-neutro)'};
 
             for (const [reg, items] of Object.entries(groups)) {
                 const sat  = items.filter(i => i.satisfied).length;
@@ -451,7 +454,7 @@
                 const sorted = [...items].sort((a,b) => (a.satisfied?1:0)-(b.satisfied?1:0) || SORDER[a.severity]-SORDER[b.severity]);
                 for (const req of sorted) {
                     const icon = req.satisfied ? '✓' : '✕';
-                    const iconColor = req.satisfied ? '#2e7d32' : SEV_COLOR[req.severity] || '#b71c1c';
+                    const iconColor = req.satisfied ? 'var(--sv-bien)' : SEV_COLOR[req.severity] || 'var(--sv-error)';
                     const docList = req.docsRequired.length ? req.docsRequired : req.docsAny;
                     const chips = docList.map(d => {
                         const present = req.docsPresent.includes(d);
@@ -555,7 +558,7 @@
                         <div class="cas-info">
                             <div class="cas-pair">${pair.label}</div>
                             <div class="cas-pair-status">${pair.desc}</div>
-                            <div class="cas-pair-status" style="margin-top:2px;font-weight:600;color:${!pairIssues.length?'#2e7d32':hasCritico?'#b71c1c':'#e65100'}">${statusText}</div>
+                            <div class="cas-pair-status" style="margin-top:2px;font-weight:600;color:${!pairIssues.length?'var(--sv-bien)':hasCritico?'var(--sv-error)':'var(--sv-atencion)'}">${statusText}</div>
                             ${issueCards ? `<div class="cas-issues-list">${issueCards}</div>` : ''}
                         </div>
                     </div>
@@ -565,11 +568,11 @@
 
             const totalIssues = issues.length;
             const banner = totalIssues
-                ? `<div style="padding:10px 20px;background:#fff8e1;border-bottom:1px solid #ffe082;font-size:12px;color:#e65100;">
+                ? `<div style="padding:10px 20px;background:var(--sv-atencion-fondo);border-bottom:1px solid var(--sv-atencion);font-size:12px;color:var(--sv-atencion);">
                     <strong>⚠ ${totalIssues} hallazgo${totalIssues>1?'s':''} de coherencia en cascada.</strong>
                     Revisá los puntos marcados antes de generar el libro de validación.
                    </div>`
-                : `<div style="padding:10px 20px;background:#e8f5e9;border-bottom:1px solid #a5d6a7;font-size:12px;color:#2e7d32;">
+                : `<div style="padding:10px 20px;background:var(--sv-bien-fondo);border-bottom:1px solid var(--sv-bien);font-size:12px;color:var(--sv-bien);">
                     <strong>✓ Cadena documental coherente.</strong>
                     Todos los pares verificados cumplen con los criterios de consistencia GxP.
                    </div>`;
@@ -604,13 +607,13 @@
         document.getElementById('anaBody').innerHTML = `
             <div class="ana-spinner">
                 <div class="ana-spin-ring"></div>
-                <span style="color:#7a8898;font-size:13px">Analizando ciclo con el motor Python…</span>
+                <span style="color:var(--sv-texto-suave);font-size:13px">Analizando ciclo con el motor Python…</span>
             </div>`;
     }
 
     function _showError(msg) {
         document.getElementById('anaBody').innerHTML =
-            `<div class="ana-empty" style="color:#b71c1c">${_esc(msg)}</div>`;
+            `<div class="ana-empty" style="color:var(--sv-error)">${_esc(msg)}</div>`;
     }
 
     function _esc(s) {

@@ -1,1 +1,505 @@
-/* Tema nuevo sobre la pagina clasica: documentos. Colores solo desde ui/tokens.css. */
+/* Tema nuevo sobre la pagina clasica: documentos. Colores solo desde ui/tokens.css.
+   Cubre la parte documental: panel "Documentos del proyecto", Suite de Validacion
+   (barra, visor, editor visual y JSON), diferencias de versiones y vistas del libro.
+   NO toca el documento exportado a PDF (core/document-renderer.js).
+
+   Los estilos viejos viven en css/estilos.css (con !important) y en bloques <style> de
+   index.html; por eso aca se usa el prefijo "html body" para ganar por especificidad. */
+
+/* ── 0. Variables viejas de la suite remapeadas a tokens (solo dentro de la suite) ── */
+html body .vs-modal {
+  --vsc-azul: var(--sv-marino);
+  --vsc-azul-medio: var(--sv-marino-2);
+  --vsc-verde: var(--sv-dorado);
+  --vsc-gris: var(--sv-texto-suave);
+  --vsc-gris-claro: var(--sv-linea);
+  --vsc-texto: var(--sv-texto);
+  --vsc-blanco: var(--sv-superficie);
+  --vsc-rojo: var(--sv-error);
+  font-family: var(--sv-fuente);
+  color: var(--sv-texto);
+}
+
+/* ── 1. Panel "Documentos del proyecto" (barra lateral de la clasica) ── */
+html body #packagePanel {
+  border-top: 1px solid var(--sv-linea) !important;
+  background: var(--sv-superficie);
+  padding: 10px 12px !important;
+  max-height: 260px !important;
+}
+html body #packagePanel > div:first-child > span {
+  font-family: var(--sv-fuente);
+  font-size: var(--sv-t-1) !important;
+  font-weight: 600 !important;
+  color: var(--sv-texto-suave) !important;
+  letter-spacing: 0.04em !important;
+}
+html body #btnClearPackage {
+  font-family: var(--sv-fuente);
+  font-size: var(--sv-t-2) !important;
+  color: var(--sv-error) !important;
+  border: 1px solid var(--sv-linea) !important;
+  background: var(--sv-superficie) !important;
+  border-radius: var(--sv-radio) !important;
+  padding: 3px 10px !important;
+  cursor: pointer;
+}
+html body #btnClearPackage:hover { background: var(--sv-error-fondo) !important; border-color: var(--sv-error) !important; }
+html body #packageList { font-size: var(--sv-t-2) !important; font-family: var(--sv-fuente); }
+html body #packageList > div { border-bottom: 1px solid var(--sv-linea) !important; padding: 7px 0 !important; }
+html body #packageList > div:last-child { border-bottom: 0 !important; }
+/* chip de sigla: marino con texto claro; legible a 12px */
+html body #packageList span[style*="display:inline-block"] {
+  background: var(--sv-marino) !important;
+  color: var(--sv-superficie) !important;
+  font-size: var(--sv-t-1) !important;
+  font-family: var(--sv-fuente);
+  font-weight: 600 !important;
+  padding: 2px 7px !important;
+  border-radius: 4px !important;
+  min-width: 34px;
+  text-align: center;
+}
+html body #packageList span[style*="font-weight:600"] {
+  color: var(--sv-texto) !important;
+  font-family: var(--sv-fuente);
+  font-size: var(--sv-t-2) !important;
+  font-weight: 500 !important;
+}
+html body #packageList div[style*="font-style:italic"] { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-1) !important; font-style: normal !important; }
+html body #packageList button {
+  border: 1px solid var(--sv-linea) !important;
+  background: var(--sv-superficie) !important;
+  color: var(--sv-texto) !important;
+  border-radius: var(--sv-radio) !important;
+  min-width: 28px; height: 28px;
+  padding: 0 6px !important;
+  font-size: var(--sv-t-3) !important;
+  cursor: pointer;
+}
+html body #packageList button:hover { background: var(--sv-neutro-fondo) !important; border-color: var(--sv-marino-2) !important; }
+html body #packageList button[onclick^="quitarDocDelPanel"] { color: var(--sv-error) !important; }
+html body #packageList button[onclick^="quitarDocDelPanel"]:hover { background: var(--sv-error-fondo) !important; border-color: var(--sv-error) !important; }
+html body #packageList button:focus-visible,
+html body #btnClearPackage:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: 1px; }
+
+/* ── 2. Suite de Validacion: marco, cabecera y barra de acciones ── */
+html body .vs-modal { background: var(--sv-fondo) !important; backdrop-filter: none; }
+html body .vs-modal-content {
+  background: var(--sv-fondo) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+html body .vs-header {
+  background: var(--sv-superficie) !important;
+  color: var(--sv-texto);
+  border-bottom: 1px solid var(--sv-linea) !important;
+  height: 52px;
+  padding: 0 var(--sv-e-4);
+}
+html body .vs-hdr-title { color: var(--sv-marino); font-size: var(--sv-t-2); letter-spacing: 0.12em; font-weight: 600; }
+html body .vs-hdr-sep { background: var(--sv-linea); }
+html body .vs-hdr-group { gap: var(--sv-e-1); }
+html body .vs-hdr-sep { margin: 0 var(--sv-e-2) !important; }
+html body .vs-header { padding: 0 var(--sv-e-3); }
+/* selectores */
+html body .vs-header select.vs-hdr-select,
+html body .vs-header .vs-toolbar select {
+  height: 34px;
+  padding: 0 var(--sv-e-3);
+  background: var(--sv-superficie) !important;
+  border: 1px solid var(--sv-linea) !important;
+  border-radius: var(--sv-radio);
+  color: var(--sv-texto) !important;
+  font-size: var(--sv-t-2);
+  font-family: var(--sv-fuente);
+}
+html body .vs-header select.vs-hdr-select-project { border-color: var(--sv-marino-2) !important; font-weight: 600; max-width: 190px; }
+html body .vs-header select.vs-hdr-select { max-width: 140px; padding: 0 4px; }
+html body .vs-header button.vs-hdr-btn { padding: 0 8px !important; }
+html body .vs-header select.vs-hdr-select-examples { color: var(--sv-texto) !important; }
+html body .vs-header select.vs-hdr-select:focus { border-color: var(--sv-marino-2) !important; outline: 2px solid var(--sv-marino-2); outline-offset: 1px; }
+/* botones: secundario por defecto */
+html body .vs-header button.vs-hdr-btn,
+html body .vs-header .vs-toolbar button.vs-btn-action {
+  height: 34px;
+  padding: 0 9px;
+  background: var(--sv-superficie) !important;
+  border: 1px solid var(--sv-linea) !important;
+  border-radius: var(--sv-radio);
+  color: var(--sv-texto) !important;
+  font-size: var(--sv-t-2);
+  font-weight: 500 !important;
+  font-family: var(--sv-fuente);
+  gap: 6px;
+}
+html body .vs-header button.vs-hdr-btn:hover:not(:disabled) {
+  background: var(--sv-neutro-fondo) !important;
+  border-color: var(--sv-marino-2) !important;
+  color: var(--sv-texto) !important;
+}
+html body .vs-header button.vs-hdr-btn:disabled { opacity: 0.45; }
+html body .vs-header button.vs-hdr-btn:focus-visible,
+html body .vs-header .vs-close:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: 1px; }
+/* primario: Guardar */
+html body .vs-header button.vs-hdr-btn-save {
+  background: var(--sv-marino) !important;
+  border-color: var(--sv-marino) !important;
+  color: var(--sv-superficie) !important;
+  font-weight: 600 !important;
+}
+html body .vs-header button.vs-hdr-btn-save:hover:not(:disabled) {
+  background: var(--sv-marino-2) !important;
+  border-color: var(--sv-marino-2) !important;
+  color: var(--sv-superficie) !important;
+}
+/* Preview / PDF: secundarios con borde marcado */
+html body .vs-header button.vs-hdr-btn-primary { border-color: var(--sv-marino-2) !important; font-weight: 600 !important; }
+html body .vs-header button.vs-hdr-btn-ai { border-color: var(--sv-linea) !important; color: var(--sv-texto) !important; }
+/* destructivo */
+html body .vs-header button.vs-hdr-btn-danger {
+  color: var(--sv-error) !important;
+  border-color: var(--sv-error) !important;
+  background: var(--sv-superficie) !important;
+}
+html body .vs-header button.vs-hdr-btn-danger:hover:not(:disabled) { background: var(--sv-error-fondo) !important; color: var(--sv-error) !important; }
+html body .vs-header .vs-close {
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  color: var(--sv-texto);
+  width: 34px; height: 34px;
+}
+html body .vs-header .vs-close:hover { background: var(--sv-error-fondo); color: var(--sv-error); border-color: var(--sv-error); }
+/* aviso de firmas pendientes (boton con estilo propio dentro de la barra) */
+html body #vsFirmasAviso { border-color: var(--sv-atencion) !important; color: var(--sv-atencion) !important; background: var(--sv-atencion-fondo) !important; }
+
+/* Cartel de contexto ("Editando del proyecto activo...") */
+html body .vs-context-badge { font-size: var(--sv-t-2); border-bottom: 1px solid var(--sv-linea); font-family: var(--sv-fuente); }
+html body .vs-context-badge-project { background: var(--sv-bien-fondo); color: var(--sv-bien); border-left-color: var(--sv-bien); }
+html body .vs-context-badge-template { background: var(--sv-neutro-fondo); color: var(--sv-neutro); border-left-color: var(--sv-neutro); }
+html body .vs-context-badge-example { background: var(--sv-error-fondo); color: var(--sv-error); border-left-color: var(--sv-error); }
+html body .vs-context-badge code { background: var(--sv-superficie); border: 1px solid var(--sv-linea); font-family: var(--sv-mono); font-size: var(--sv-t-1); }
+html body .vs-context-badge-meta { font-size: var(--sv-t-1); opacity: 1; color: var(--sv-texto-suave); }
+
+/* Barra de proyecto activo (Libro / Comparacion) */
+html body .vs-project-strip { background: var(--sv-bien-fondo); color: var(--sv-bien); border-left-color: var(--sv-bien); font-size: var(--sv-t-2); border-bottom: 1px solid var(--sv-linea); }
+html body .vs-project-strip.no-project { background: var(--sv-neutro-fondo); color: var(--sv-neutro); border-left-color: var(--sv-neutro); }
+html body .vs-project-strip .vs-project-strip-action {
+  background: var(--sv-marino); color: var(--sv-superficie); font-size: var(--sv-t-2);
+  padding: 5px 12px; border-radius: var(--sv-radio);
+}
+html body .vs-project-strip .vs-project-strip-action:hover,
+html body .vs-project-strip.no-project .vs-project-strip-action { background: var(--sv-marino-2); }
+
+/* ── 3. Barra de informacion del documento (sigla, codigo, estado) ── */
+html body .vs-info-bar {
+  background: var(--sv-superficie) !important;
+  border-bottom: 1px solid var(--sv-linea) !important;
+  color: var(--sv-texto) !important;
+  padding: 10px var(--sv-e-5);
+  font-size: var(--sv-t-2);
+}
+html body .vs-info-bar .vs-doc-badge {
+  background: var(--sv-marino) !important; color: var(--sv-superficie);
+  font-size: var(--sv-t-2); font-weight: 600; padding: 4px 10px; border-radius: 4px; letter-spacing: 0.06em;
+}
+html body .vs-info-bar .vs-doc-code { color: var(--sv-texto) !important; font-family: var(--sv-mono); font-size: var(--sv-t-3); font-weight: 500; }
+html body .vs-info-bar .vs-doc-field { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2); }
+html body .vs-info-bar .vs-doc-field strong { color: var(--sv-texto) !important; font-weight: 600; }
+html body .vs-info-bar .vs-doc-status { font-size: var(--sv-t-1); padding: 3px 10px; border-radius: 999px; }
+html body .vs-info-bar .vs-doc-status.vs-status-aprobado { background: var(--sv-bien-fondo) !important; color: var(--sv-bien) !important; }
+html body .vs-info-bar .vs-doc-status.vs-status-borrador { background: var(--sv-atencion-fondo) !important; color: var(--sv-atencion) !important; }
+html body .vs-info-bar .vs-doc-status.vs-status-revision { background: var(--sv-neutro-fondo) !important; color: var(--sv-neutro) !important; }
+
+/* Barras de firmas y de plantillas NCR (tienen estilo en linea en index.html) */
+html body #vsSignDocBar,
+html body #vsNcrSnippetBar {
+  background: var(--sv-atencion-fondo) !important;
+  border-bottom: 1px solid var(--sv-linea) !important;
+  color: var(--sv-atencion);
+  font-size: var(--sv-t-2) !important;
+}
+html body #vsSignDocBar span,
+html body #vsNcrSnippetBar > span { color: var(--sv-atencion) !important; font-size: var(--sv-t-2) !important; }
+html body #vsSignDocBar button {
+  background: var(--sv-marino) !important; color: var(--sv-superficie) !important;
+  font-size: var(--sv-t-2) !important; padding: 6px 14px !important; border-radius: var(--sv-radio) !important; font-weight: 600 !important;
+}
+html body #vsNcrSnippetBar button.vs-btn-secondary { font-size: var(--sv-t-2) !important; padding: 5px 12px !important; }
+
+/* ── 4. Panel de estructura (indice del documento) ── */
+html body .vs-sidebar { background: var(--sv-superficie) !important; border-right: 1px solid var(--sv-linea) !important; }
+html body .vs-pane-header#vsOutlineHeader,
+html body .vs-sidebar .vs-pane-header { background: var(--sv-fondo) !important; }
+html body .vs-tree-group {
+  color: var(--sv-texto-suave) !important; border-top: 1px solid var(--sv-linea) !important;
+  font-size: var(--sv-t-1); font-weight: 600; letter-spacing: 0.06em;
+}
+html body .vs-tree-item {
+  color: var(--sv-texto) !important; font-size: var(--sv-t-2);
+  border-left: 3px solid transparent !important; padding-top: 7px; padding-bottom: 7px;
+}
+html body .vs-tree-item:hover { background: var(--sv-fondo) !important; border-left-color: var(--sv-linea) !important; color: var(--sv-texto) !important; }
+html body .vs-tree-item.active {
+  background: var(--sv-neutro-fondo) !important; border-left-color: var(--sv-dorado) !important;
+  color: var(--sv-marino) !important; font-weight: 600 !important;
+}
+html body .vs-tree-item .vs-tree-num { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-1); }
+html body .vs-tree-item .vs-tree-tipo {
+  background: var(--sv-neutro-fondo); color: var(--sv-neutro); border: 0;
+  font-size: var(--sv-t-1); padding: 1px 7px; border-radius: 999px; text-transform: uppercase;
+}
+html body .vs-sidebar-empty { color: var(--sv-texto-suave); font-size: var(--sv-t-2); font-style: normal; }
+html body .vs-tree-item:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: -2px; }
+@keyframes vs-nav-flash-anim { 0% { background: var(--sv-atencion-fondo); } 100% { background: transparent; } }
+
+/* ── 5. Paneles de editor y previsualizacion ── */
+html body .vs-pane-left { border-right: 1px solid var(--sv-linea) !important; }
+html body .vs-pane-header {
+  background: var(--sv-fondo) !important; color: var(--sv-texto) !important;
+  border-bottom: 1px solid var(--sv-linea) !important; font-size: var(--sv-t-2); font-weight: 600;
+  padding: 10px var(--sv-e-4);
+}
+html body .vs-pane-header > span:last-child:not(:first-child) { color: var(--sv-texto-suave); font-weight: 400; }
+html body .vs-editor {
+  background: var(--sv-superficie) !important; color: var(--sv-texto) !important;
+  font-family: var(--sv-mono); font-size: var(--sv-t-2); line-height: 1.6;
+}
+html body .vs-editor:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: -2px; }
+html body .vs-preview-frame { background: var(--sv-fondo) !important; }
+html body .vs-empty-preview { color: var(--sv-texto-suave); font-size: var(--sv-t-3); }
+html body .vs-status-bar {
+  background: var(--sv-superficie) !important; color: var(--sv-texto-suave) !important;
+  border-top: 1px solid var(--sv-linea) !important; font-size: var(--sv-t-1); font-family: var(--sv-fuente);
+}
+html body .vs-status-bar.vs-status-error { background: var(--sv-error-fondo) !important; color: var(--sv-error) !important; }
+html body .vs-status-bar.vs-status-ok { background: var(--sv-bien-fondo) !important; color: var(--sv-bien) !important; }
+
+/* Alternador Vista documento / Tecnico */
+html body .vs-edit-toggle { border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); background: var(--sv-superficie); }
+html body .vs-edit-toggle-btn { background: var(--sv-superficie); color: var(--sv-texto); font-size: var(--sv-t-2); font-weight: 500; padding: 6px 14px; font-family: var(--sv-fuente); }
+html body .vs-edit-toggle-btn:hover { background: var(--sv-fondo); }
+html body .vs-edit-toggle-btn.active { background: var(--sv-marino); color: var(--sv-superficie); font-weight: 600; }
+html body .vs-edit-toggle-btn:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: -2px; }
+
+/* Barra "Guardar cambios" de la vista documento (aviso de cambios sin guardar) */
+html body .vs-visual-save-bar {
+  background: var(--sv-atencion-fondo); border-top: 1px solid var(--sv-linea);
+  color: var(--sv-atencion); font-size: var(--sv-t-2); padding: 10px var(--sv-e-4); font-family: var(--sv-fuente);
+}
+html body .vs-visual-save-bar button {
+  background: var(--sv-marino) !important; color: var(--sv-superficie) !important;
+  border: 1px solid var(--sv-marino) !important; border-radius: var(--sv-radio) !important;
+  font-size: var(--sv-t-2) !important; font-weight: 600 !important; padding: 7px 16px !important;
+  font-family: var(--sv-fuente); cursor: pointer;
+}
+html body .vs-visual-save-bar button:hover { background: var(--sv-marino-2) !important; }
+
+/* Botones genericos de la suite (los de la barra de NCR, dialogos propios, etc.) */
+html body .vs-modal .vs-btn-secondary:not(.vs-hdr-btn),
+html body .vs-btn-secondary:not(.vs-hdr-btn) {
+  background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio); font-family: var(--sv-fuente); cursor: pointer; font-weight: 500;
+}
+html body .vs-btn-secondary:not(.vs-hdr-btn):hover { background: var(--sv-neutro-fondo); border-color: var(--sv-marino-2); }
+
+/* ── 6. Editor visual (vista documento) ── */
+html body .vs-visual-editor {
+  background: var(--sv-superficie); color: var(--sv-texto);
+  font-family: var(--sv-fuente); font-size: var(--sv-t-3); line-height: 1.6;
+  padding: var(--sv-e-5) var(--sv-e-6);
+}
+html body .vs-visual-editor .ve-empty { color: var(--sv-texto-suave); font-style: normal; }
+html body .vs-visual-editor [contenteditable=true]:empty::before { color: var(--sv-texto-suave); font-style: normal; }
+html body .vs-visual-editor [contenteditable=true] { border-radius: 3px; }
+html body .vs-visual-editor [contenteditable=true]:hover { background: var(--sv-fondo); }
+html body .vs-visual-editor [contenteditable=true]:focus {
+  outline: 2px solid var(--sv-marino-2); outline-offset: 1px; background: var(--sv-superficie);
+}
+html body .ve-header { border-bottom: 2px solid var(--sv-marino); }
+html body .ve-doc-title { color: var(--sv-marino); font-size: var(--sv-t-6); }
+html body .ve-field label,
+html body .ve-extras-label,
+html body .ve-cc-title { color: var(--sv-texto-suave); font-size: var(--sv-t-1); letter-spacing: 0.05em; }
+html body .ve-cc-title { color: var(--sv-marino); }
+html body .ve-field-input, html body .ve-extra-key, html body .ve-extra-value,
+html body .ve-info-key, html body .ve-info-value, html body .ve-gap-input,
+html body .ve-role-input, html body .ve-pregunta-q, html body .ve-pregunta-r {
+  border: 1px solid var(--sv-linea); border-radius: var(--sv-radio);
+  padding: 7px 10px; font-size: var(--sv-t-2); font-family: var(--sv-fuente);
+  color: var(--sv-texto); background: var(--sv-superficie);
+}
+html body .ve-pregunta-r { color: var(--sv-bien); }
+html body .ve-field-input:focus, html body .ve-extra-key:focus, html body .ve-extra-value:focus,
+html body .ve-info-key:focus, html body .ve-info-value:focus, html body .ve-gap-input:focus,
+html body .ve-role-input:focus, html body .ve-pregunta-q:focus, html body .ve-pregunta-r:focus {
+  outline: 2px solid var(--sv-marino-2); outline-offset: 0; border-color: var(--sv-marino-2);
+  box-shadow: none; background: var(--sv-superficie);
+}
+html body .ve-extra-sep, html body .ve-info-sep { color: var(--sv-texto-suave); }
+html body .ve-cc-block, html body .ve-ma-block { border-top: 1px solid var(--sv-linea); }
+
+/* Secciones */
+html body .ve-section { border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); background: var(--sv-superficie); }
+html body .ve-section:hover { border-color: var(--sv-texto-suave); box-shadow: none; }
+html body .ve-section-type-badge {
+  background: var(--sv-neutro-fondo); color: var(--sv-neutro); border: 1px solid var(--sv-linea);
+  font-size: var(--sv-t-1); font-weight: 600; letter-spacing: 0.04em;
+}
+html body .ve-section-title { color: var(--sv-marino); font-size: var(--sv-t-5); border-bottom: 1px solid var(--sv-linea); }
+html body .ve-section-note { background: var(--sv-fondo); border-left: 3px solid var(--sv-linea); color: var(--sv-texto-suave); font-size: var(--sv-t-2); font-style: normal; }
+html body .ve-bloque { background: var(--sv-fondo); border-left: 3px solid var(--sv-linea); }
+html body .ve-bloque-subtitulo { color: var(--sv-marino); font-size: var(--sv-t-3); }
+html body .ve-bloque-texto { font-size: var(--sv-t-3); color: var(--sv-texto); }
+html body .ve-lista-block { background: var(--sv-fondo); border-left: 3px solid var(--sv-dorado); }
+html body .ve-lista-label { color: var(--sv-marino); font-size: var(--sv-t-2); }
+html body .ve-lista-subtitulo { font-size: var(--sv-t-2); }
+
+/* Tablas: encabezado claro y lineas finas */
+html body .ve-tabla { font-size: var(--sv-t-2); }
+html body .ve-tabla .ve-th, html body .ve-tabla .ve-td { border: 1px solid var(--sv-linea); padding: 8px 10px; }
+html body .ve-tabla .ve-th { background: var(--sv-neutro-fondo); color: var(--sv-marino); font-weight: 600; }
+html body .ve-th-actions, html body .ve-td-actions { background: var(--sv-fondo); }
+html body .ve-tabla-smart .ve-td-subheader { background: var(--sv-marino-2); color: var(--sv-superficie); font-size: var(--sv-t-2); }
+html body .ve-smart-intro { background: var(--sv-fondo); border-left: 3px solid var(--sv-linea); color: var(--sv-texto); font-size: var(--sv-t-2); }
+html body .ve-smart-note { color: var(--sv-texto-suave); border-top: 1px dashed var(--sv-linea); font-size: var(--sv-t-1); font-style: normal; }
+html body .ve-smart-empty, html body .ve-smart-more, html body .ve-smart-count { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+html body .ve-smart-kv { border-bottom: 1px solid var(--sv-linea); font-size: var(--sv-t-2); }
+html body .ve-smart-key { color: var(--sv-texto-suave); }
+html body .ve-smart-array-item { color: var(--sv-texto-suave); border-left: 2px solid var(--sv-linea); font-size: var(--sv-t-1); }
+html body .ve-fmea-score-nivel { font-size: var(--sv-t-1); }
+html body .ve-escala-titulo { color: var(--sv-marino); font-size: var(--sv-t-1); }
+html body .ve-escala-desc { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body .ve-escala-items, html body .ve-escala-nivel { font-size: var(--sv-t-2); }
+
+/* Cajas (parrafos de nota / justificacion) */
+html body .ve-parrafo { background: var(--sv-atencion-fondo); border-left: 3px solid var(--sv-atencion); }
+html body .ve-caja-resultado-subtitulo { background: var(--sv-bien-fondo); border: 1px solid var(--sv-bien); color: var(--sv-bien); }
+html body .ve-pregunta-row { background: var(--sv-fondo); border-left: 3px solid var(--sv-marino); }
+html body .ve-empty-banner { background: var(--sv-bien-fondo); color: var(--sv-bien); border: 1px solid var(--sv-bien); font-size: var(--sv-t-2); }
+html body .ve-badge { font-size: var(--sv-t-1); }
+
+/* Tarjetas de casos de prueba y su registro de ejecucion */
+html body .ve-tc-intro { color: var(--sv-texto-suave); font-size: var(--sv-t-2); font-style: normal; }
+html body .ve-tc-card, html body .ve-ncr-card { border: 1px solid var(--sv-linea); background: var(--sv-superficie); border-radius: var(--sv-radio); }
+html body .ve-tc-id { color: var(--sv-marino); background: var(--sv-neutro-fondo); font-family: var(--sv-mono); font-size: var(--sv-t-1); }
+html body .ve-tc-titulo { color: var(--sv-texto); font-size: var(--sv-t-3); }
+html body .ve-tc-badge { font-size: var(--sv-t-1); }
+html body .ve-tc-badge-nivel { background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+html body .ve-tc-badge-tipo { background: var(--sv-bien-fondo); color: var(--sv-bien); }
+html body .ve-tc-traz-label { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body .ve-tc-pill { font-size: var(--sv-t-1); }
+html body .ve-tc-pill-urs { background: var(--sv-neutro-fondo); color: var(--sv-neutro); border: 1px solid var(--sv-linea); }
+html body .ve-tc-pill-ra { background: var(--sv-atencion-fondo); color: var(--sv-atencion); border: 1px solid var(--sv-linea); }
+html body .ve-tc-meta { background: var(--sv-fondo); font-size: var(--sv-t-2); }
+html body .ve-tc-meta-label { color: var(--sv-texto-suave); }
+html body .ve-tc-meta-val, html body .ve-tc-objetivo, html body .ve-tc-criterio, html body .ve-tc-pasos, html body .ve-tc-paso-inst { color: var(--sv-texto); font-size: var(--sv-t-2); }
+html body .ve-tc-pasos-summary, html body .ve-tc-paso-re { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+html body .ve-tc-ejecucion { background: var(--sv-fondo); border: 1px solid var(--sv-linea); border-top: 2px solid var(--sv-marino); }
+html body .ve-tc-exec-title { color: var(--sv-marino); font-size: var(--sv-t-1); }
+html body .ve-tc-exec-label { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body .ve-tc-exec-select, html body .ve-tc-exec-input, html body .ve-tc-exec-text,
+html body .ve-vsr-dec-select, html body .ve-vsr-dec-validez {
+  border: 1px solid var(--sv-linea); background: var(--sv-superficie); color: var(--sv-texto);
+  font-size: var(--sv-t-2); font-family: var(--sv-fuente); border-radius: var(--sv-radio);
+}
+html body .ve-vsr-dec-select { border: 1px solid var(--sv-marino-2); }
+html body .ve-tc-exec-text:focus, html body .ve-tc-exec-select:focus, html body .ve-tc-exec-input:focus {
+  outline: 2px solid var(--sv-marino-2); border-color: var(--sv-marino-2);
+}
+html body .ve-fallback-chip { background: var(--sv-neutro-fondo); border: 1px solid var(--sv-linea); color: var(--sv-neutro); opacity: 1; font-size: var(--sv-t-2); }
+html body .ve-kpi-cell { background: var(--sv-fondo); border: 1px solid var(--sv-linea); }
+html body .ve-kpi-value { color: var(--sv-marino); }
+html body .ve-kpi-label { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body .ve-ncr-card-title { color: var(--sv-marino); font-size: var(--sv-t-3); }
+html body .ve-capa-box { border: 1px solid var(--sv-linea); }
+html body .ve-capa-componentes { color: var(--sv-texto); background: var(--sv-superficie); font-size: var(--sv-t-2); }
+html body .ve-capa-arrow { color: var(--sv-texto-suave); }
+html body .ve-formula-box { background: var(--sv-neutro-fondo); color: var(--sv-marino); }
+
+/* Botones chicos del editor (+ fila, x borrar, etc.) */
+html body .ve-mini-btn {
+  background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio); padding: 4px 10px; font-size: var(--sv-t-2); font-weight: 500; font-family: var(--sv-fuente);
+}
+html body .ve-mini-btn:hover { background: var(--sv-neutro-fondo); border-color: var(--sv-marino-2); }
+html body .ve-mini-btn:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: 1px; }
+html body .ve-mini-btn-danger { color: var(--sv-error); border-color: var(--sv-linea); padding: 2px 8px; font-size: var(--sv-t-4); }
+html body .ve-mini-btn-danger:hover { background: var(--sv-error-fondo); border-color: var(--sv-error); }
+
+/* Bloqueo de seccion aprobada */
+html body .ve-section-approved-badge { background: var(--sv-bien-fondo); color: var(--sv-bien); border: 1px solid var(--sv-bien); font-size: var(--sv-t-1); }
+html body .section-approved { border-left: 3px solid var(--sv-bien) !important; background: var(--sv-superficie) !important; }
+html body .btn-approve-section {
+  border: 1px solid var(--sv-bien); color: var(--sv-bien); background: var(--sv-superficie);
+  font-size: var(--sv-t-2); font-weight: 500; font-family: var(--sv-fuente); border-radius: var(--sv-radio); padding: 4px 12px;
+}
+html body .btn-approve-section:hover { background: var(--sv-bien); color: var(--sv-superficie); }
+html body .btn-reopen-section {
+  border: 1px solid var(--sv-atencion); color: var(--sv-atencion); background: var(--sv-superficie);
+  font-size: var(--sv-t-2); font-weight: 500; font-family: var(--sv-fuente); border-radius: var(--sv-radio); padding: 4px 12px;
+}
+html body .btn-reopen-section:hover { background: var(--sv-atencion); color: var(--sv-superficie); }
+
+/* ── 7. Panel de macros (lateral derecho de la suite) ── */
+html body .vs-macro-panel { background: var(--sv-superficie); border-left: 1px solid var(--sv-linea); box-shadow: -8px 0 24px color-mix(in srgb, var(--sv-marino) 12%, transparent); }
+html body .vmp-header { background: var(--sv-superficie); border-bottom: 1px solid var(--sv-linea); height: 52px; }
+html body .vmp-title { color: var(--sv-marino); font-size: var(--sv-t-3); font-weight: 600; }
+html body .vmp-close { border: 1px solid var(--sv-linea); background: var(--sv-superficie); color: var(--sv-texto); }
+html body .vmp-close:hover { border-color: var(--sv-error); color: var(--sv-error); }
+html body .vmp-section-title { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body .vmp-desc, html body .vmp-row label, html body .vmp-radio-group label { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+html body .vmp-row input, html body .vmp-row select {
+  background: var(--sv-superficie); border: 1px solid var(--sv-linea); color: var(--sv-texto); font-size: var(--sv-t-2); border-radius: var(--sv-radio);
+}
+html body .vmp-row input:focus, html body .vmp-row select:focus { outline: 2px solid var(--sv-marino-2); border-color: var(--sv-marino-2); color: var(--sv-texto); }
+html body .vmp-row input::placeholder { color: var(--sv-texto-suave); }
+html body .vmp-radio-group input[type=radio], html body .vmp-doc-item input[type=checkbox] { accent-color: var(--sv-marino); }
+html body .vmp-divider { background: var(--sv-linea); }
+html body .vmp-btn { font-size: var(--sv-t-2); border-radius: var(--sv-radio); }
+html body .vmp-btn-primary { background: var(--sv-superficie); border: 1px solid var(--sv-marino-2); color: var(--sv-marino); }
+html body .vmp-btn-primary:hover { background: var(--sv-neutro-fondo); }
+html body .vmp-btn-apply { background: var(--sv-marino); border: 1px solid var(--sv-marino); color: var(--sv-superficie); font-size: var(--sv-t-2); }
+html body .vmp-btn-apply:hover { background: var(--sv-marino-2); }
+html body .vmp-doc-item { background: var(--sv-fondo); border: 1px solid var(--sv-linea); color: var(--sv-texto); font-size: var(--sv-t-2); }
+html body .vmp-doc-item:hover { border-color: var(--sv-marino-2); }
+html body .vmp-check-all { color: var(--sv-marino-2); font-size: var(--sv-t-2); }
+html body .vmp-check-all:hover { color: var(--sv-marino); }
+html body .vmp-feedback { background: var(--sv-bien-fondo); color: var(--sv-bien); border: 1px solid var(--sv-bien); font-size: var(--sv-t-2); }
+
+/* ── 8. Comparacion de versiones (contenido; la ventana en si es de "ventanas") ── */
+html body #modalCmpDiff .cmp-diff-slot-empty, html body #modalCmpDiff .cmp-diff-slot-ready {
+  background: var(--sv-superficie); border-color: var(--sv-linea); color: var(--sv-texto); font-family: var(--sv-fuente);
+}
+html body #modalCmpDiff .cmp-diff-slot-code { color: var(--sv-texto); font-family: var(--sv-mono); }
+html body #modalCmpDiff .cmp-diff-slot-file, html body #modalCmpDiff .cmp-diff-slot-ver { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body #modalCmpDiff #cmpDiffRunBtn { background: var(--sv-marino) !important; color: var(--sv-superficie); border-radius: var(--sv-radio); font-size: var(--sv-t-2); font-weight: 600; border: 0; font-family: var(--sv-fuente); }
+html body #modalCmpDiff #cmpDiffRunBtn:disabled { opacity: 0.5; }
+html body #modalCmpDiff .cmp-kpi { background: var(--sv-superficie); border: 1px solid var(--sv-linea); }
+html body #modalCmpDiff .cmp-kpi-label { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+html body #modalCmpDiff .cmp-filter-btn { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); font-size: var(--sv-t-2); border-radius: var(--sv-radio); }
+html body #modalCmpDiff .cmp-filter-btn.active { background: var(--sv-marino); color: var(--sv-superficie); border-color: var(--sv-marino); }
+html body #modalCmpDiff .diff-ver-arrow { color: var(--sv-marino-2); }
+html body #modalCmpDiff .diff-ver-a { background: var(--sv-neutro-fondo); color: var(--sv-neutro); }
+html body #modalCmpDiff .diff-ver-b { background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+html body #modalCmpDiff .diff-title-add { background: var(--sv-bien); }
+html body #modalCmpDiff .diff-title-rem { background: var(--sv-error); }
+html body #modalCmpDiff .diff-title-mod { background: var(--sv-atencion); }
+html body #modalCmpDiff .diff-section-card.diff-add { border-left-color: var(--sv-bien); background: var(--sv-bien-fondo); }
+html body #modalCmpDiff .diff-section-card.diff-rem { border-left-color: var(--sv-error); background: var(--sv-error-fondo); }
+html body #modalCmpDiff .diff-section-card.diff-mod { border-left-color: var(--sv-atencion); background: var(--sv-atencion-fondo); }
+html body #modalCmpDiff .diff-item-row.diff-add { background: var(--sv-bien-fondo); color: var(--sv-bien); }
+html body #modalCmpDiff .diff-item-row.diff-rem { background: var(--sv-error-fondo); color: var(--sv-error); }
+html body #modalCmpDiff .diff-item-row.diff-mod { background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+html body #modalCmpDiff .diff-doc-tag { background: var(--sv-marino); color: var(--sv-superficie); }
+html body #modalCmpDiff .diff-doc-code { color: var(--sv-texto); font-family: var(--sv-mono); }
+
+/* ── 9. Libro de validacion: pasos de compilacion ── */
+html body .book-spinner { border-color: var(--sv-linea); border-top-color: var(--sv-marino); }
+html body .book-step { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+html body .book-step .bs-icon { background: var(--sv-neutro-fondo); color: var(--sv-neutro); font-size: var(--sv-t-1); }
+html body .book-step.done { color: var(--sv-bien); }
+html body .book-step.done .bs-icon { background: var(--sv-bien); color: var(--sv-superficie); }
+html body .book-step.active { color: var(--sv-marino); background: var(--sv-neutro-fondo); }
+html body .book-step.active .bs-icon { background: var(--sv-marino); color: var(--sv-superficie); }
