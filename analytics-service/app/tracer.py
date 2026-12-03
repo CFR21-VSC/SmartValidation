@@ -393,8 +393,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # Solo los URS funcionales sin TC son GAPS_FOUND.
     # Los URS-NF sin TC son WARNINGS (verificación alternativa aceptable).
     uncovered = all_urs_ids - urs_with_tc
-    urs_func_uncovered  = bool(u for u in uncovered if not URS_NF_RE.match(u))
-    urs_nf_uncovered    = bool(u for u in uncovered if URS_NF_RE.match(u))
+    urs_func_uncovered  = any(not URS_NF_RE.match(u) for u in uncovered)
+    urs_nf_uncovered    = any(URS_NF_RE.match(u) for u in uncovered)
 
     if urs_func_uncovered or critical_risks_unmitigated:
         status = 'GAPS_FOUND'

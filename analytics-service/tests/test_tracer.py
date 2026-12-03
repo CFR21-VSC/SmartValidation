@@ -61,7 +61,6 @@ def test_estado_riesgo_critico_sin_mitigar_es_gaps_found():
     assert r['status'] == 'GAPS_FOUND'
 
 
-@pytest.mark.xfail(strict=True, reason='A1: el estado sale siempre GAPS_FOUND (bool de un generador)')
 def test_estado_todo_cubierto_es_ok():
     docs = _basico(['URS-001', 'URS-002'],
                    [tc('TC-OQ-001', ['URS-001', 'URS-002'], 'RA-001')],
@@ -71,14 +70,12 @@ def test_estado_todo_cubierto_es_ok():
     assert r['status'] == 'OK'
 
 
-@pytest.mark.xfail(strict=True, reason='A1: el estado sale siempre GAPS_FOUND (bool de un generador)')
 def test_estado_solo_urs_no_funcional_sin_tc_es_warnings():
     r = tracer.analyze(_basico(['URS-001', 'URS-NF-001'], [tc('TC-OQ-001', ['URS-001'])]), None)
     assert r['stats'].orphanedURS == ['URS-NF-001']
     assert r['status'] == 'WARNINGS'
 
 
-@pytest.mark.xfail(strict=True, reason='A1: el estado sale siempre GAPS_FOUND (bool de un generador)')
 def test_estado_riesgo_bajo_sin_mitigar_es_warnings():
     docs = _basico(['URS-001'], [tc('TC-OQ-001', ['URS-001'])], riesgos=[('RA-001', 'URS-001', 1, 1, 1)])
     r = tracer.analyze(docs, None)
