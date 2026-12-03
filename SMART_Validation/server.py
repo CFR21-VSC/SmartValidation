@@ -3601,10 +3601,21 @@ class SyncHandler(BaseHTTPRequestHandler):
         return "Server"
 
     # Silenciar logs ruidosos del polling
-    def log_message(self, format, *args):
-        if "/sync/photos/" in self.path and "GET" in args[0]:
+    def log_request(self, code="-", size="-"):
+        # Solo metodo, ruta SIN query string y codigo: la query puede traer datos que no deben quedar en el registro.
+        ruta = (getattr(self, "path", "") or "").split("?", 1)[0].split("#", 1)[0]
+        if "/sync/photos/" in ruta and getattr(self, "command", "") == "GET":
             return  # silenciar polling
-        sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), format % args))
+        code = getattr(code, "value", code)
+        sys.stderr.write("[%s] %s %s %s\n" % (self.log_date_time_string(), getattr(self, "command", "-"), ruta, code))
+
+    def log_message(self, format, *args):
+        # Errores del protocolo (log_error): sin la linea de pedido ni la query.
+        try:
+            texto = format % args
+        except Exception:
+            texto = str(format)
+        sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), texto.split("?", 1)[0]))
 
     # ---------- Helpers ----------
 
@@ -4616,12 +4627,23 @@ class SyncHandler(BaseHTTPRequestHandler):
                 db.execute("ROLLBACK")
                 return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
             now = time.time()
+            # Todo lo del proyecto en la misma transaccion; audit_events NO se toca nunca.
+            conteo = {}
+            for etiqueta, tabla in (("evidencias", "evidence_images"), ("ejecuciones", "test_executions"),
+                                    ("documentos", "documents"), ("accesos", "project_access"),
+                                    ("sesiones moviles", "sync_sessions"), ("ultimo proyecto", "user_last_project")):
+                # tabla viene de la tupla constante de arriba
+                conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
+                db.execute(f"DELETE FROM {tabla} WHERE project_id=?", (proj_id,))
+            db.execute("DELETE FROM user_project_access WHERE project_id=?", (proj_id,))
             db.execute("DELETE FROM projects WHERE id=?", (proj_id,))
             # ADV-19: audit trail de eliminación de proyecto
+            resumen = ", ".join(f"{n} {k}" for k, n in conteo.items() if n)
             db.execute("""
                 INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
                 VALUES (NULL, NULL, ?, 'project_delete', ?, ?, ?)
-            """, (user.get("u"), f"Eliminó proyecto '{proj['name']}' (id: {proj_id})",
+            """, (user.get("u"), f"Eliminó proyecto '{proj['name']}' (id: {proj_id})"
+                  + (f"; borrado: {resumen}" if resumen else ""),
                   self._get_client_ip(), now))
             db.execute("COMMIT")
         except Exception:
@@ -4630,7 +4652,18 @@ class SyncHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             raise
-        return self._send_json(200, {"ok": True})
+        # Copia externa (R2): despues de confirmar la base y tolerante a fallos (si falla, la base ya quedo bien).
+        r2_borrados, r2_error = 0, False
+        if _r2 is not None and _r2.is_configured():
+            try:
+                r2_borrados = _r2.delete_project_images(proj_id)
+            except Exception as exc:
+                r2_error = True
+                print(f"[R2] No se pudieron borrar los objetos del proyecto {proj_id}: {type(exc).__name__}")
+        out = {"ok": True}
+        if r2_error:
+            out["r2_pendiente"] = True
+        return self._send_json(200, out)
 
     def _api_snapshot_save(self, proj_id, user):
         """Write-through: stores full snapshot + extracts packageDocs (atomic)."""
@@ -5005,6 +5038,34 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     _MAX_EVIDENCE_BYTES = 8 * 1024 * 1024   # 8 MB base64 por imagen (~6 MB original)
     _MAX_EVIDENCE_TOTAL = 500 * 1024 * 1024  # 500 MB por proyecto
+
+    @staticmethod
+    def _tam_imagen_sql() -> str:
+        # Tamano guardado; si es 0/NULL (filas viejas) se mide con LENGTH en la base, sin traer los bytes.
+        return "COALESCE(NULLIF(size_bytes, 0), LENGTH(data), 0)"
+
+    def _uso_evidencia(self, db, proj_id: str) -> int:
+        row = db.execute(f"SELECT COALESCE(SUM({self._tam_imagen_sql()}), 0) AS n FROM evidence_images "
+                         "WHERE project_id=?", (proj_id,)).fetchone()
+        return int(row["n"] or 0) if row else 0
+
+    def _rechazar_si_supera_tope(self, db, proj_id: str, nuevas: dict) -> bool:
+        """nuevas = {compound_id: largo del data URI}. Cuenta la diferencia al reemplazar (no la suma). Si el
+        total superaria el tope por proyecto responde 413 {reason: tope_proyecto} y devuelve True."""
+        if not nuevas:
+            return False
+        uso = self._uso_evidencia(db, proj_id)
+        for c, largo in nuevas.items():
+            fila = db.execute(f"SELECT {self._tam_imagen_sql()} AS n FROM evidence_images "
+                              "WHERE compound_id=? AND project_id=?", (c, proj_id)).fetchone()
+            uso += int(largo) - (int(fila["n"] or 0) if fila else 0)
+        if uso <= self._MAX_EVIDENCE_TOTAL:
+            return False
+        mb = self._MAX_EVIDENCE_TOTAL // (1024 * 1024)
+        self._send_json(413, {"ok": False, "reason": "tope_proyecto", "error": (
+            f"El proyecto alcanzó el límite de {mb} MB de evidencias. Para subir más imágenes, "
+            "borrá evidencias que ya no se necesiten o consultá con el administrador.")})
+        return True
 
     # ── Test executions — sync granular por test case ─────────────────────────
 
@@ -5518,6 +5579,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                                            _evidencia_existe(db, proj_id, str(cid)[:300]))
             if bloqueo:
                 return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
+        nuevas = {str(c)[:300]: len(d) for c, d in lote
+                  if isinstance(d, str) and d.startswith("data:") and len(d) <= self._MAX_EVIDENCE_BYTES}
+        if self._rechazar_si_supera_tope(db, proj_id, nuevas):     # todo o nada
+            return
         altas, reemplazos = [], []
         for cid, data in lote:
             if not isinstance(data, str) or not data.startswith("data:"):
@@ -5571,6 +5636,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 8 MB)"})
         now = time.time()
         cid = str(compound_id)[:300]
+        if self._rechazar_si_supera_tope(db, proj_id, {cid: len(data)}):
+            return
         existia = db.execute("SELECT sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
                              (cid, proj_id)).fetchone()
         if not self._store_evidence(db, cid, proj_id, data, now):
@@ -5659,6 +5726,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 8 MB)"})
 
         if _r2 is not None and _r2.is_configured():
+            if self._rechazar_si_supera_tope(db, proj_id, {str(compound_id)[:300]: len(raw)}):
+                return
             existia = db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
                                  (str(compound_id)[:300], proj_id)).fetchone()
             if not self._store_evidence(db, compound_id, proj_id, raw, time.time()):
