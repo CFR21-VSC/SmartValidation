@@ -816,12 +816,18 @@ window.addEventListener('beforeunload', (ev) => {
     ev.returnValue = '';
 });
 
-/** Trae del servidor lo que cambio en los documentos (sondeo de 15 s, sin banner). */
+// ¿La clasica esta a la vista (pestana visible y, dentro del marco, iframe mostrado)? Si no, los sondeos se saltean
+// y se retoman con una consulta inmediata al volver (ver SVVista en embed-mode.js).
+function _svVisible() {
+    return !window.SVVista || window.SVVista.visible();
+}
+
+/** Trae del servidor lo que cambio en los documentos (sondeo de 15 s, sin banner). `infoPrevia` = respuesta de /rev ya pedida en este ciclo. */
 const _vsDocsSigVista = {};
-async function _vsPollDocs(pid) {
+async function _vsPollDocs(pid, infoPrevia) {
     const D = window.VS && window.VS.Docs, St = window.VS && window.VS.Storage;
     if (!D || !St || typeof St.getRevInfo !== 'function') return;
-    const info = await St.getRevInfo(pid);
+    const info = infoPrevia !== undefined ? infoPrevia : await St.getRevInfo(pid);
     if (!info || _vsDocsSigVista[pid] === info.docsSig) return;
     const rep = await D.pull(pid, packageDocs);
     if ((rep.failed || []).some(f => f.code === '*')) return;      // sin respuesta: se reintenta en el proximo sondeo
@@ -1143,13 +1149,24 @@ async function _bulkSyncImagesToServer(projectId) {
         return;
     }
     // Pasar IDs locales directamente; bulkUploadEvidence forma los compound IDs con el projId real
+    // La base de imágenes del navegador es una sola para todos los proyectos (las claves no llevan el id del proyecto):
+    // se suben SOLO las que pertenecen a pruebas del proyecto abierto, para no meter imágenes de otro proyecto bajo este.
+    const idsPruebas = new Set((typeof tests !== 'undefined' && Array.isArray(tests) ? tests : []).map(t => String(t.id)));
+    if (!idsPruebas.size) return;   // todavia sin pruebas cargadas: no se marca como sincronizado, se reintenta al abrir
+    const esDeEsteProyecto = (k) => {
+        const m = /^(.*?)_evidence_/.exec(k);
+        if (m) return idsPruebas.has(m[1]);
+        for (const tid of idsPruebas) if (k.startsWith(tid + '_')) return true;   // claves antiguas: <prueba>_<paso>
+        return false;
+    };
     const toUpload = {};
     for (const localId of keys) {
-        toUpload[localId] = allImages[localId];
+        if (esDeEsteProyecto(localId)) toUpload[localId] = allImages[localId];
     }
-    await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => {});
+    const nSubir = Object.keys(toUpload).length;
+    if (nSubir) await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => {});
     localStorage.setItem(flagKey, '1');
-    console.log(`[BulkSync] ${keys.length} imágenes sincronizadas al servidor`);
+    console.log(`[BulkSync] ${nSubir} de ${keys.length} imágenes locales sincronizadas al servidor (las demás son de otros proyectos)`);
 }
 
 /**
@@ -1419,13 +1436,13 @@ document.addEventListener('DOMContentLoaded', async function () {
         renderPackagePanel();
     }
 
-    // Auto-save cada 30 segundos
-    setInterval(saveToStorage, 30000);
+    // Auto-save cada 30 segundos (con la clasica oculta no se guarda a ciegas: cada accion ya guarda)
+    setInterval(() => { if (_svVisible()) saveToStorage(); }, 30000);
 
     // Poll de ejecuciones: detectar cambios de otros usuarios cada 5s
     // Llamada inmediata para que Federico vea los datos de Lucas desde el primer render
-    _pollTestExecutions();
-    setInterval(_pollTestExecutions, 5000);
+    if (_svVisible()) _pollTestExecutions();
+    setInterval(() => { if (_svVisible()) _pollTestExecutions(); }, 5000);
 
     // Merge estructural sin reload: cubre el caso común (la sesión que subió el snapshot
     // más nuevo agregó protocolos/carpetas/tests) sin pedirle al usuario que haga clic en
@@ -1476,13 +1493,16 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (!window.ValidationSuite || !window.ValidationSuite.projects || !window.VS || !window.VS.Storage) return;
             const localId = window.ValidationSuite.projects.getActiveId();
             // Documentos: si cambio algo en el servidor (docsSig), se traen sin banner. Aparte del resto del proyecto.
+            // Un solo /rev por ciclo: la misma respuesta sirve para los documentos (docsSig) y para el proyecto (rev).
+            let revInfo = null;
             if (localId) {
-                try { await _vsPollDocs(localId); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
+                try { revInfo = await window.VS.Storage.getRevInfo(localId); } catch (_) { revInfo = null; }
+                try { await _vsPollDocs(localId, revInfo); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
             }
             // Con base de diferencias: sincronización completa en ambos sentidos (sube lo pendiente y
             // baja lo que otras sesiones cambiaron), sin listar proyectos ni bajar el snapshot entero.
             if (localId && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
-                const srvRev0 = await window.VS.Storage.getRev(localId);
+                const srvRev0 = revInfo ? revInfo.rev : null;
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
                 try { snapLocal = JSON.parse(localStorage.getItem('vscTestsData_v3') || 'null'); } catch (_) {}
@@ -1492,7 +1512,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             // Consulta liviana: si la revisión del servidor es la que ya tenemos, no hay nada que
             // bajar ni que listar (antes se listaban todos los proyectos cada 15 s).
             if (localId && window.VS.Storage.getRev) {
-                const srvRev = await window.VS.Storage.getRev(localId);
+                const srvRev = revInfo ? revInfo.rev : null;
                 if (srvRev !== null && srvRev > 0 && srvRev <= window.VS.Storage.getBaseRev(localId) + 0.001) return;
             }
             const serverList = await window.VS.Storage.listProjects();
@@ -1573,7 +1593,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             banner.id = '_serverSyncBanner';
             banner.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--sv-marino);color:var(--sv-superficie);padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);font-size:13px;max-width:92vw;';
             const _varios = real.length > 1;
-            const _nombre = String(newest.name || '').replace(/[<>&"]/g, '');
+            const _nombre = escUsuario(newest.name || '');
             banner.innerHTML = (_varios
                 ? `<span>El servidor tiene <strong>${real.length} proyectos</strong>. Elegí cuál abrir.</span>`
                 : `<span>El servidor tiene el proyecto <strong>${_nombre}</strong> disponible.</span>`) +
@@ -1688,8 +1708,10 @@ document.addEventListener('DOMContentLoaded', async function () {
         };
     });
 
-    setTimeout(_checkServerProjectUpdates, 2000);
-    setInterval(_checkServerProjectUpdates, 15000);
+    setTimeout(() => { if (_svVisible()) _checkServerProjectUpdates(); }, 2000);
+    setInterval(() => { if (_svVisible()) _checkServerProjectUpdates(); }, 15000);
+    // Al volver a mostrar la clasica (pestana o iframe) se consulta enseguida, sin esperar al proximo ciclo.
+    if (window.SVVista) window.SVVista.alVolver(() => { _pollTestExecutions(); _checkServerProjectUpdates(); });
 
     // Forzar sync al servidor cuando el usuario oculta la tab (cambia de navegador/pestaña)
     document.addEventListener('visibilitychange', () => {
@@ -1859,6 +1881,11 @@ function guardarLocalLiberando(clave, valor) {
  * Guardar todos los datos en localStorage
  */
 async function saveToStorage() {
+    // Otra pestana abrio otro proyecto: guardar aca pisaria sus datos locales (clave compartida) y su proyecto en el servidor.
+    try {
+        if (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.pestanaDesactualizada
+            && window.ValidationSuite.projects.pestanaDesactualizada()) return;
+    } catch (_) {}
     try {
         // console.log('💾 Guardando sesión...');
 
@@ -2625,7 +2652,7 @@ async function loadPackageFiles(fileList) {
 
             const totalEv = tests.reduce((s, t) => s + (Array.isArray(t.evidences) ? t.evidences.filter(e => !e.isEmpty).length : 0), 0);
             const proceed = await drpConfirm(
-                `Hay un runtime activo con ${tests.length} test(s)` + (totalEv > 0 ? ` y ${totalEv} evidencia(s) capturada(s)` : '') + `. ¿Sobrescribir con ${elegidoCode}?\n\nSi cancelás, ${elegidoCode} se agrega al paquete sin tocar el runtime actual.`,
+                `Hay un runtime activo con ${tests.length} test(s)` + (totalEv > 0 ? ` y ${totalEv} evidencia(s) capturada(s)` : '') + `. ¿Sobrescribir con ${escUsuario(elegidoCode)}?\n\nSi cancelás, ${escUsuario(elegidoCode)} se agrega al paquete sin tocar el runtime actual.`,
                 'Activar protocolo nuevo?', 'warning'
             );
             if (!proceed) {
@@ -2799,8 +2826,8 @@ function renderPackagePanel() {
                     ${refsLine ? `<div style="font-size:10px; color:#5a5a5a; font-style:italic; margin-top:2px;">${refsLine}</div>` : ''}
                 </div>
                 <div style="display:flex; gap:2px; flex-shrink:0;">
-                    ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${d.code.replace(/'/g, "\\'")}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'" aria-label="Editar documento">Editar</button>` : ''}
-                    <button onclick="quitarDocDelPanel('${d.code.replace(/'/g, "\\'")}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>
+                    ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${escapeJsAttr(d.code)}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'" aria-label="Editar documento">Editar</button>` : ''}
+                    <button onclick="quitarDocDelPanel('${escapeJsAttr(d.code)}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>
                 </div>
             </div>
         `;
@@ -2882,7 +2909,7 @@ function renderDossierView() {
             else if (st === 'local')  nLocal++;
             else                      nPendiente++;
             const server = _serverDocs[type];
-            const verTag = server ? ` v${server.version || 1}` : '';
+            const verTag = server ? ` v${escUsuario(server.version || 1)}` : '';
             return `<div title="${DOC_LABELS[type] || type}${verTag}" style="
                 background:${cfg.bg}; border:1px solid ${cfg.border};
                 border-radius:6px; padding:8px 10px;
@@ -3808,7 +3835,7 @@ async function mergeEvidencePhotos(file) {
         s + (t.evidences || []).filter(ev => ev.image && !ev.isEmpty).length, 0);
 
     const ok = await drpConfirm(
-        `Cargar ${raw.tests.length} tests con ${totalPhotos} foto(s) del archivo "${file.name}"?\n\nLos documentos del paquete (packageDocs) no se modifican.`,
+        `Cargar ${raw.tests.length} tests con ${totalPhotos} foto(s) del archivo "${escUsuario(file.name)}"?\n\nLos documentos del paquete (packageDocs) no se modifican.`,
         'Cargar evidencias reales', 'info'
     );
     if (!ok) return;
@@ -3855,7 +3882,7 @@ async function importProtocolJSON(data, opts) {
         // Confirmación de sobrescritura (skip si el caller ya preguntó o si es merge)
         if (!opts.skipConfirm && !merge && (tests.length > 0 || groups.length > 0 || protocols.length > 0)) {
             if (!await drpConfirm(
-                `Esto reemplazara TODO el contenido actual con el protocolo ${code} v${version} (${tcs.length} Test Cases).`,
+                `Esto reemplazara TODO el contenido actual con el protocolo ${escUsuario(code)} v${escUsuario(version)} (${tcs.length} Test Cases).`,
                 'Cargar protocolo?', 'warning'
             )) return;
         }
@@ -4482,9 +4509,9 @@ function showRestoreBackupModal() {
         try {
             const data = JSON.parse(localStorage.getItem(key));
             const testCount = data.tests ? data.tests.length : 0;
-            html += `<button onclick="restoreBackup('${key}')" style="padding: 12px; border: 1px solid var(--sv-linea); background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit; font-size: 13px; border-radius: 6px; cursor: pointer; text-align: left;">
+            html += `<button onclick="restoreBackup('${escapeJsAttr(key)}')" style="padding: 12px; border: 1px solid var(--sv-linea); background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit; font-size: 13px; border-radius: 6px; cursor: pointer; text-align: left;">
                 <strong>${label}</strong><br>
-                <span style="color: var(--sv-texto-suave); font-size: 12px;">${testCount} pruebas | ${data.systemInfo?.nombreSistema || 'Sin nombre'}</span>
+                <span style="color: var(--sv-texto-suave); font-size: 12px;">${testCount} pruebas | ${escUsuario(data.systemInfo?.nombreSistema || 'Sin nombre')}</span>
             </button>`;
         } catch (e) { /* skip corrupt */ }
     });
@@ -4965,10 +4992,10 @@ async function renderAssociatedDocsList() {
                 <div style="font-size: 12px; font-weight: 600; color: var(--vsc-texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(doc.name)}</div>
                 <div style="font-size: 10px; color: var(--vsc-gris);">${formatSize(doc.size)} | ${new Date(doc.addedDate).toLocaleDateString('es-AR')}</div>
             </div>
-            <select onchange="updateDocCategory('${escapeHtml(doc.id)}', this.value)" style="font-size: 11px; padding: 2px 4px; border: 1px solid var(--vsc-gris-claro); border-radius: 4px; color: var(--vsc-azul); background: var(--vsc-gris-claro);">
-                ${categories.map(c => `<option value="${c}" ${doc.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+            <select onchange="updateDocCategory('${escapeJsAttr(doc.id)}', this.value)" style="font-size: 11px; padding: 2px 4px; border: 1px solid var(--vsc-gris-claro); border-radius: 4px; color: var(--vsc-azul); background: var(--vsc-gris-claro);">
+                ${categories.map(c => `<option value="${escUsuario(c)}" ${doc.category === c ? 'selected' : ''}>${escUsuario(c)}</option>`).join('')}
             </select>
-            <button onclick="removeAssociatedDoc('${escapeHtml(doc.id)}')" style="background: none; border: none; cursor: pointer; color: var(--vsc-gris); padding: 4px;" title="Eliminar">
+            <button onclick="removeAssociatedDoc('${escapeJsAttr(doc.id)}')" style="background: none; border: none; cursor: pointer; color: var(--vsc-gris); padding: 4px;" title="Eliminar">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
         </div>
@@ -6031,8 +6058,8 @@ async function deleteProtocol(protocolId) {
     }
 
     const msg = groupsInProtocol.length > 0
-        ? `Se eliminará el protocolo "${protocol.name}" y sus ${groupsInProtocol.length} carpeta(s) vacía(s).`
-        : `Se eliminará el protocolo "${protocol.name}".`;
+        ? `Se eliminará el protocolo "${escUsuario(protocol.name)}" y sus ${groupsInProtocol.length} carpeta(s) vacía(s).`
+        : `Se eliminará el protocolo "${escUsuario(protocol.name)}".`;
     if (!await drpConfirm(msg, 'Eliminar protocolo?', 'danger')) return;
 
     // Cascade: eliminar grupos vacíos del protocolo
@@ -6093,13 +6120,13 @@ function editProtocolType(protocolId) {
     if (!protocol) return;
 
     let html = `<div style="padding: 20px;">
-        <h3 style="margin-bottom: 15px;">Cambiar tipo de "${protocol.name}"</h3>
-        <p style="margin-bottom: 15px; color: var(--vsc-gris); font-size: 12px;">Tipo actual: <strong>${protocol.type}</strong></p>
+        <h3 style="margin-bottom: 15px;">Cambiar tipo de "${escUsuario(protocol.name)}"</h3>
+        <p style="margin-bottom: 15px; color: var(--vsc-gris); font-size: 12px;">Tipo actual: <strong>${escUsuario(protocol.type)}</strong></p>
         <div style="display: flex; flex-direction: column; gap: 8px;">`;
 
     ['IQ', 'OQ', 'PQ'].forEach(type => {
         const isActive = protocol.type === type ? 'background: rgba(194,224,59,0.2); border-color: var(--vsc-verde); font-weight: 700;' : '';
-        html += `<button onclick="confirmProtocolType('${protocolId}', '${type}')" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer; font-size: 13px; ${isActive}">${type} - ${type === 'IQ' ? 'Calificación de Instalación' : type === 'OQ' ? 'Calificación Operacional' : 'Calificación de Desempeño'}</button>`;
+        html += `<button onclick="confirmProtocolType('${escapeJsAttr(protocolId)}', '${type}')" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer; font-size: 13px; ${isActive}">${type} - ${type === 'IQ' ? 'Calificación de Instalación' : type === 'OQ' ? 'Calificación Operacional' : 'Calificación de Desempeño'}</button>`;
     });
 
     html += `</div></div>`;
@@ -6197,16 +6224,16 @@ function showMoveEvidenceModal(evidenceIndex) {
     }
 
     let html = `<div style="padding: 20px;">
-        <h3 style="margin-bottom: 10px;">Mover evidencia #${String(evidence.step).padStart(3, '0')}</h3>
-        <p style="margin-bottom: 15px; color: var(--vsc-gris); font-size: 12px;">Desde: <strong>${sourceTest.name}</strong></p>
+        <h3 style="margin-bottom: 10px;">Mover evidencia #${escUsuario(String(evidence.step).padStart(3, '0'))}</h3>
+        <p style="margin-bottom: 15px; color: var(--vsc-gris); font-size: 12px;">Desde: <strong>${escUsuario(sourceTest.name)}</strong></p>
         <p style="margin-bottom: 15px; font-size: 12px;">Selecciona la prueba destino:</p>
         <div style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto;">`;
 
     availableTests.forEach(t => {
         const folder = groups.find(g => g.id === t.groupId);
         const folderName = folder ? folder.name + ' / ' : '';
-        html += `<button onclick="moveEvidenceToTest(${evidenceIndex}, '${t.id}'); closeCustomModal();" style="padding: 10px 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12px;">
-            <span style="color: var(--vsc-gris); font-size: 11px;">${folderName}</span>${t.name}
+        html += `<button onclick="moveEvidenceToTest(${numSeguro(evidenceIndex)}, '${escapeJsAttr(t.id)}'); closeCustomModal();" style="padding: 10px 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12px;">
+            <span style="color: var(--vsc-gris); font-size: 11px;">${escUsuario(folderName)}</span>${escUsuario(t.name)}
             <span style="color: var(--vsc-gris); font-size: 11px;"> (${t.evidences.filter(e => !e.isEmpty).length} ev.)</span>
         </button>`;
     });
@@ -6349,8 +6376,8 @@ async function deleteTest(testId) {
 
     const evidenceCount = test.evidences.length;
     const confirmMsg = evidenceCount > 0
-        ? `Se eliminara "${test.name}" con ${evidenceCount} evidencia(s).`
-        : `Se eliminara "${test.name}".`;
+        ? `Se eliminara "${escUsuario(test.name)}" con ${evidenceCount} evidencia(s).`
+        : `Se eliminara "${escUsuario(test.name)}".`;
 
     if (!await drpConfirm(confirmMsg, 'Eliminar prueba?', 'danger')) return;
 
@@ -6516,7 +6543,7 @@ async function deleteGroup(groupId) {
         return;
     }
 
-    if (!await drpConfirm(`Se eliminara la carpeta "${group.name}".`, 'Eliminar carpeta?', 'danger')) return;
+    if (!await drpConfirm(`Se eliminara la carpeta "${escUsuario(group.name)}".`, 'Eliminar carpeta?', 'danger')) return;
 
     groups = groups.filter(g => g.id !== groupId);
     renderTests();
@@ -6757,12 +6784,12 @@ function createProtocolElement(protocol, searchQuery) {
         : '';
 
     header.innerHTML = `
-        <span class="protocol-icon" onclick="toggleProtocol('${escapeHtml(protocol.id)}')">${icon}</span>
+        <span class="protocol-icon" onclick="toggleProtocol('${escapeJsAttr(protocol.id)}')">${icon}</span>
         ${typeChip}
-        <span class="protocol-name" onclick="selectProtocol('${escapeHtml(protocol.id)}')">${escapeHtml(protocol.name)}</span>
+        <span class="protocol-name" onclick="selectProtocol('${escapeJsAttr(protocol.id)}')">${escapeHtml(protocol.name)}</span>
         ${codeChip}
         ${finalizedBadge}
-        <button class="test-menu-btn" onclick="showProtocolContextMenu(event, '${escapeHtml(protocol.id)}')">⋮</button>
+        <button class="test-menu-btn" onclick="showProtocolContextMenu(event, '${escapeJsAttr(protocol.id)}')">⋮</button>
     `;
 
     protocolDiv.appendChild(header);
@@ -6818,7 +6845,7 @@ function createGroupElement(group, searchQuery) {
     header.innerHTML = `
         <span>${(group.collapsed && !searchQuery) ? '▶' : '▼'}</span>
         <span>${escapeHtml(group.name)}${folderFinTag}</span>
-        <button class="test-menu-btn" onclick="showGroupContextMenu(event, '${escapeHtml(group.id)}')">⋮</button>
+        <button class="test-menu-btn" onclick="showGroupContextMenu(event, '${escapeJsAttr(group.id)}')">⋮</button>
     `;
 
     header.addEventListener('click', (e) => {
@@ -6874,7 +6901,7 @@ function createTestElement(test) {
             <span>${tcBadge}${escapeHtml(test.name)}${finalized}</span>
             <span class="test-item-count">${evidenceCount}</span>
         </div>
-        <button class="test-menu-btn" onclick="showTestContextMenu(event, '${escapeHtml(test.id)}')">⋮</button>
+        <button class="test-menu-btn" onclick="showTestContextMenu(event, '${escapeJsAttr(test.id)}')">⋮</button>
     `;
 
     // Click para seleccionar
@@ -6912,18 +6939,18 @@ function showTestContextMenu(event, testId) {
         items = `<button disabled>Bloqueado (${reason} finalizado)</button>`;
     } else if (test && test.finalized) {
         items = `
-            <button onclick="duplicateTest('${testId}')">Duplicar prueba</button>
-            <button onclick="moveTestUp('${testId}')">Subir</button>
-            <button onclick="moveTestDown('${testId}')">Bajar</button>
+            <button onclick="duplicateTest('${escapeJsAttr(testId)}')">Duplicar prueba</button>
+            <button onclick="moveTestUp('${escapeJsAttr(testId)}')">Subir</button>
+            <button onclick="moveTestDown('${escapeJsAttr(testId)}')">Bajar</button>
         `;
     } else {
         items = `
-            <button onclick="editTestName('${testId}')">Editar (nombre + TC)</button>
-            <button onclick="showMoveTestModal('${testId}')">Mover a carpeta</button>
-            <button onclick="duplicateTest('${testId}')">Duplicar prueba</button>
-            <button onclick="moveTestUp('${testId}')">Subir</button>
-            <button onclick="moveTestDown('${testId}')">Bajar</button>
-            <button onclick="deleteTest('${testId}')" style="color:var(--vsc-rojo);">Eliminar</button>
+            <button onclick="editTestName('${escapeJsAttr(testId)}')">Editar (nombre + TC)</button>
+            <button onclick="showMoveTestModal('${escapeJsAttr(testId)}')">Mover a carpeta</button>
+            <button onclick="duplicateTest('${escapeJsAttr(testId)}')">Duplicar prueba</button>
+            <button onclick="moveTestUp('${escapeJsAttr(testId)}')">Subir</button>
+            <button onclick="moveTestDown('${escapeJsAttr(testId)}')">Bajar</button>
+            <button onclick="deleteTest('${escapeJsAttr(testId)}')" style="color:var(--vsc-rojo);">Eliminar</button>
         `;
     }
 
@@ -6970,17 +6997,17 @@ function showProtocolContextMenu(event, protocolId) {
 
     // Opciones de edición — bloqueadas si el protocolo o el proyecto está finalizado
     if (!isFinalized && !projectLocked) {
-        items += `<button onclick="editProtocolName('${protocolId}')">Renombrar</button>`;
-        items += `<button onclick="editProtocolCode('${protocolId}')">Editar código</button>`;
-        items += `<button onclick="editProtocolType('${protocolId}')">Cambiar tipo</button>`;
+        items += `<button onclick="editProtocolName('${escapeJsAttr(protocolId)}')">Renombrar</button>`;
+        items += `<button onclick="editProtocolCode('${escapeJsAttr(protocolId)}')">Editar código</button>`;
+        items += `<button onclick="editProtocolType('${escapeJsAttr(protocolId)}')">Cambiar tipo</button>`;
         items += `<hr class="ctx-sep">`;
     }
 
     // Acciones de ciclo de vida del protocolo
     if (!isFinalized && !projectLocked) {
-        items += `<button onclick="finalizeProtocol('${protocolId}')" style="color:#1E7E34;font-weight:600;">Finalizar protocolo</button>`;
+        items += `<button onclick="finalizeProtocol('${escapeJsAttr(protocolId)}')" style="color:#1E7E34;font-weight:600;">Finalizar protocolo</button>`;
     } else if (isFinalized && !projectLocked) {
-        items += `<button onclick="reopenProtocol('${protocolId}')" style="color:#B85F0F;">Reabrir protocolo</button>`;
+        items += `<button onclick="reopenProtocol('${escapeJsAttr(protocolId)}')" style="color:#B85F0F;">Reabrir protocolo</button>`;
     } else if (projectLocked) {
         items += `<button disabled style="color:var(--vsc-gris);">Proyecto finalizado — sin acciones</button>`;
     }
@@ -6988,7 +7015,7 @@ function showProtocolContextMenu(event, protocolId) {
     // Eliminar — solo si no está finalizado
     if (!isFinalized && !projectLocked) {
         items += `<hr class="ctx-sep">`;
-        items += `<button onclick="deleteProtocol('${protocolId}')" style="color:var(--vsc-rojo);">Eliminar</button>`;
+        items += `<button onclick="deleteProtocol('${escapeJsAttr(protocolId)}')" style="color:var(--vsc-rojo);">Eliminar</button>`;
     }
 
     menu.innerHTML = items;
@@ -7033,16 +7060,16 @@ function showGroupContextMenu(event, groupId) {
     let items = '';
 
     if (grpFinalized && !grpLocked) {
-        items += `<button onclick="reopenFolder('${groupId}')">Reabrir carpeta</button>`;
+        items += `<button onclick="reopenFolder('${escapeJsAttr(groupId)}')">Reabrir carpeta</button>`;
     }
 
     if (!grpFinalized && !grpLocked) {
         items += `
-            <button onclick="editGroupName('${groupId}')">Renombrar</button>
-            <button onclick="moveFolderToProtocol('${groupId}')">Mover a Protocolo</button>
-            <button onclick="moveGroupUp('${groupId}')">Subir</button>
-            <button onclick="moveGroupDown('${groupId}')">Bajar</button>
-            <button onclick="deleteGroup('${groupId}')" style="color:var(--vsc-rojo);">Eliminar</button>
+            <button onclick="editGroupName('${escapeJsAttr(groupId)}')">Renombrar</button>
+            <button onclick="moveFolderToProtocol('${escapeJsAttr(groupId)}')">Mover a Protocolo</button>
+            <button onclick="moveGroupUp('${escapeJsAttr(groupId)}')">Subir</button>
+            <button onclick="moveGroupDown('${escapeJsAttr(groupId)}')">Bajar</button>
+            <button onclick="deleteGroup('${escapeJsAttr(groupId)}')" style="color:var(--vsc-rojo);">Eliminar</button>
         `;
     }
 
@@ -7079,16 +7106,16 @@ function showMoveTestModal(testId) {
     if (!test) return;
 
     let html = `<div style="padding: 20px;">
-        <h3 style="margin-bottom: 20px;">Mover "${test.name}" a:</h3>
+        <h3 style="margin-bottom: 20px;">Mover "${escUsuario(test.name)}" a:</h3>
         <div style="display: flex; flex-direction: column; gap: 10px;">
-            <button onclick="moveTestToGroup('${testId}', null); closeCustomModal();" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer;">
+            <button onclick="moveTestToGroup('${escapeJsAttr(testId)}', null); closeCustomModal();" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer;">
                 Sin carpeta
             </button>`;
 
     groups.forEach(group => {
         html += `
-            <button onclick="moveTestToGroup('${testId}', '${group.id}'); closeCustomModal();" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer;">
-                ${group.name}
+            <button onclick="moveTestToGroup('${escapeJsAttr(testId)}', '${escapeJsAttr(group.id)}'); closeCustomModal();" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer;">
+                ${escUsuario(group.name)}
             </button>`;
     });
 
@@ -7145,7 +7172,7 @@ function renderWorkArea() {
         <div class="ej-cabecera">
             <div class="ej-cabecera-fila">
                 <div>
-                    <h2 class="ej-cabecera-titulo">${test.name}</h2>
+                    <h2 class="ej-cabecera-titulo">${escUsuario(test.name)}</h2>
                     <div class="ej-cabecera-datos">
                         <span>Evidencias: ${test.evidences.filter(e => !e.isEmpty).length}</span>
                         <span>Estado: ${test.finalized ? 'FINALIZADO' : 'En progreso'}</span>
@@ -7279,7 +7306,7 @@ function renderProtocolGuidancePanel(g, src) {
     }
 
     const sourceTag = src
-        ? `<span style="font-size:13px;color:var(--sv-texto-suave);font-style:italic;font-weight:500;">${escapeHtml(src.type || '')} ${escapeHtml(src.code || '')} v${escapeHtml(src.version || '')}</span>`
+        ? `<span style="font-size:13px;color:var(--sv-texto-suave);font-style:italic;font-weight:500;">${escUsuario(src.type || '')} ${escUsuario(src.code || '')} v${escUsuario(src.version || '')}</span>`
         : '';
 
     const blocks = [];
@@ -7456,7 +7483,7 @@ function renderTraceabilityPanel(tcId) {
     function docRefLine(tipo, srcDoc) {
         const formal = srcDoc || lookupDocFormalName(tipo);
         if (formal && formal.code) {
-            return `<div style="font-size:13px; color:var(--sv-texto-suave); margin-top:2px;">Origen: <strong style="color:var(--sv-marino-2);">${escapeHtml(formal.code)}</strong>${formal.version ? ` v${escapeHtml(formal.version)}` : ''}</div>`;
+            return `<div style="font-size:13px; color:var(--sv-texto-suave); margin-top:2px;">Origen: <strong style="color:var(--sv-marino-2);">${escUsuario(formal.code)}</strong>${formal.version ? ` v${escUsuario(formal.version)}` : ''}</div>`;
         }
         return `<div style="font-size:13px; color:var(--sv-error); margin-top:2px; font-style:italic;">⚠ Documento ${tipo} no presente en el paquete cargado</div>`;
     }
@@ -7472,7 +7499,7 @@ function renderTraceabilityPanel(tcId) {
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     ${badge('URS', 'var(--sv-marino)')}
                     <strong style="color:var(--sv-marino); font-size:13px;">${escapeHtml(u.id || u)}</strong>
-                    ${u.prioridad ? `<span style="font-size:13px; font-weight:700; color:${prioColor};">${escapeHtml(u.prioridad)}</span>` : ''}
+                    ${u.prioridad ? `<span style="font-size:13px; font-weight:700; color:${prioColor};">${escUsuario(u.prioridad)}</span>` : ''}
                 </div>
                 ${enriched ? `<div style="font-size:13px; color:var(--sv-texto); margin-top:3px; line-height:1.4;">${escapeHtml(u.descripcion)}</div>` : ''}
                 ${docRefLine('URS', u.sourceDoc)}
@@ -7487,7 +7514,7 @@ function renderTraceabilityPanel(tcId) {
                 <div style="display:flex; align-items:center; gap:6px;">
                     ${badge('RA', 'var(--sv-atencion)')}
                     <strong style="color:var(--sv-marino); font-size:13px;">${escapeHtml(r.id || r)}</strong>
-                    ${r.rpn ? `<span style="font-size:13px; color:var(--sv-atencion); font-weight:700;">RPN ${r.rpn}</span>` : ''}
+                    ${r.rpn ? `<span style="font-size:13px; color:var(--sv-atencion); font-weight:700;">RPN ${escUsuario(r.rpn)}</span>` : ''}
                 </div>
                 ${enriched && r.descripcion ? `<div style="font-size:13px; color:var(--sv-texto); margin-top:3px;">${escapeHtml(r.descripcion)}</div>` : ''}
                 ${docRefLine('RA', r.sourceDoc)}
@@ -7503,7 +7530,7 @@ function renderTraceabilityPanel(tcId) {
                     ${badge('IRA', 'var(--sv-atencion)')}
                     <strong style="color:var(--sv-marino); font-size:13px;">${escapeHtml(c.id || c)}</strong>
                     ${c.componente ? `<span style="font-size:13px; color:var(--sv-texto);">— ${escapeHtml(c.componente)}</span>` : ''}
-                    ${c.iraScore ? `<span style="font-size:13px; color:var(--sv-atencion); font-weight:700;">IRA ${c.iraScore}</span>` : ''}
+                    ${c.iraScore ? `<span style="font-size:13px; color:var(--sv-atencion); font-weight:700;">IRA ${escUsuario(c.iraScore)}</span>` : ''}
                 </div>
                 ${enriched && c.verificacion ? `<div style="font-size:13px; color:var(--sv-texto); margin-top:3px; font-style:italic;">${escapeHtml(c.verificacion)}</div>` : ''}
                 ${docRefLine('IRA', c.sourceDoc)}
@@ -7529,14 +7556,14 @@ function renderTraceabilityPanel(tcId) {
     if (trace.related && trace.related.length > 0) {
         const items = trace.related.map(r => {
             const est = estadoStyle(r.estado);
-            const typeColor = TYPE_COLORS[r.sourceDoc.type] || 'var(--sv-texto-suave)';
+            const typeColor = TYPE_COLORS[String(r.sourceDoc.type)] || 'var(--sv-texto-suave)';
             return `
                 <div style="display:flex; align-items:center; gap:6px; padding:4px 0; font-size:13px;">
                     ${badge(r.sourceDoc.type, typeColor)}
-                    <strong style="color:var(--sv-marino);">${escapeHtml(r.tcId)}</strong>
-                    <span style="color:${est.color}; font-weight:700; font-size:13px;">${escapeHtml(est.label)}</span>
-                    <span style="color:var(--sv-texto-suave); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(r.titulo)}</span>
-                    <span style="font-size:13px; color:var(--sv-texto-suave); font-style:italic;">comparte ${r.sharedUrs ? r.sharedUrs.join(',') : ''}</span>
+                    <strong style="color:var(--sv-marino);">${escUsuario(r.tcId)}</strong>
+                    <span style="color:${est.color}; font-weight:700; font-size:13px;">${escUsuario(est.label)}</span>
+                    <span style="color:var(--sv-texto-suave); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escUsuario(r.titulo)}</span>
+                    <span style="font-size:13px; color:var(--sv-texto-suave); font-style:italic;">comparte ${r.sharedUrs ? escUsuario(r.sharedUrs.join(',')) : ''}</span>
                 </div>
             `;
         }).join('');
@@ -7553,7 +7580,7 @@ function renderTraceabilityPanel(tcId) {
     // Source info — qué doc del paquete tiene este TC
     const src = trace.sourceDoc;
     const srcInfo = src
-        ? `<span style="font-size:13px; color:var(--sv-texto-suave); font-style:italic;">${escapeHtml(src.type || '')} ${escapeHtml(src.code || '')} v${escapeHtml(src.version || '')}</span>`
+        ? `<span style="font-size:13px; color:var(--sv-texto-suave); font-style:italic;">${escUsuario(src.type || '')} ${escUsuario(src.code || '')} v${escUsuario(src.version || '')}</span>`
         : '';
 
     return `
@@ -7594,7 +7621,7 @@ function openEvidenceFullsize(testId, step) {
         meta.push('Cámara: ' + escapeHtml(cam.trim()));
     }
     if (evidence.exif && evidence.exif.gpsLatitude && evidence.exif.gpsLongitude) {
-        meta.push('GPS ' + evidence.exif.gpsLatitude + ', ' + evidence.exif.gpsLongitude);
+        meta.push('GPS ' + escUsuario(evidence.exif.gpsLatitude) + ', ' + escUsuario(evidence.exif.gpsLongitude));
     }
     if (evidence.sourceType === 'mobile-camera') {
         meta.push('Captura desde móvil');
@@ -7605,7 +7632,7 @@ function openEvidenceFullsize(testId, step) {
     overlay.className = 'evidence-fullsize-modal';
     overlay.innerHTML = `
         <button class="evidence-fullsize-close" onclick="closeEvidenceFullsize()" aria-label="Cerrar">×</button>
-        <img src="${evidence.image}" alt="Evidencia paso ${step}">
+        <img src="${escapeHtml(evidence.image)}" alt="Evidencia paso ${escUsuario(step)}">
         ${meta.length ? `<div class="evidence-fullsize-meta">${meta.join(' &nbsp;·&nbsp; ')}</div>` : ''}
     `;
     overlay.addEventListener('click', (e) => {
@@ -7632,8 +7659,9 @@ function closeEvidenceFullsize() {
 function renderEvidenceItem(evidence, index, test) {
     const isPlaceholder = evidence.isEmpty;
     const isTable = evidence.type === 'table';
-    const stepNumber = String(evidence.step).padStart(3, '0');
+    const stepNumber = escUsuario(String(evidence.step).padStart(3, '0'));
     const resultado = evidence.resultado || 'PASA';
+    const pasoNum = numSeguro(evidence.step);   // para onclick="f(${pasoNum})": nunca lleva codigo
 
     // Mapear resultado a clase CSS
     let resultadoClass = 'pasa';
@@ -7649,15 +7677,15 @@ function renderEvidenceItem(evidence, index, test) {
 
     if (isPlaceholder) {
         const descHtml = evidence.description && evidence.description !== 'Evidencia pendiente'
-            ? `<p class="ej-ph-desc">${evidence.description}</p>`
+            ? `<p class="ej-ph-desc">${escUsuario(evidence.description)}</p>`
             : '';
         return `
-            <div class="evidence-item" data-step="${evidence.step}">
+            <div class="evidence-item" data-step="${escUsuario(evidence.step)}">
                 <div class="evidence-header">
                     <div class="evidence-step">Paso #${stepNumber} - PENDIENTE</div>
                     <div class="evidence-actions ej-acciones-pend">
-                        <button class="capture-now-btn" onclick="captureForStep(${evidence.step})" title="Capturar pantalla y asignar a este paso">Capturar</button>
-                        <button class="capture-cd-btn" onclick="captureForStep(${evidence.step}, true)" title="3 segundos para cambiar de ventana, luego captura automática">Capturar en 3 s</button>
+                        <button class="capture-now-btn" onclick="captureForStep(${pasoNum})" title="Capturar pantalla y asignar a este paso">Capturar</button>
+                        <button class="capture-cd-btn" onclick="captureForStep(${pasoNum}, true)" title="3 segundos para cambiar de ventana, luego captura automática">Capturar en 3 s</button>
                         <button class="ej-eliminar" onclick="deleteEvidence(${index})">Eliminar</button>
                     </div>
                 </div>
@@ -7690,13 +7718,13 @@ function renderEvidenceItem(evidence, index, test) {
                     </div>
                 </div>
                 <div class="table-container" id="tableContainer_${index}" style="margin: 10px 0; overflow-x: auto;">
-                    ${evidence.tableHTML}
+                    ${sanitizarHtmlTabla(evidence.tableHTML)}
                 </div>
                 <div class="evidence-metadata">
-                    <span style="font-weight: 700; color: var(--vsc-azul);">${evidence.title}</span>
-                    <span>${evidence.rows} filas × ${evidence.cols} columnas</span>
+                    <span style="font-weight: 700; color: var(--vsc-azul);">${escUsuario(evidence.title)}</span>
+                    <span>${escUsuario(evidence.rows)} filas × ${escUsuario(evidence.cols)} columnas</span>
                     <span>${formatDateTime24h(evidence.timestamp)}</span>
-                    <span>Ejecutor: ${evidence.executor || 'N/A'}</span>
+                    <span>Ejecutor: ${escUsuario(evidence.executor || 'N/A')}</span>
                 </div>
             </div>
         `;
@@ -7711,13 +7739,13 @@ function renderEvidenceItem(evidence, index, test) {
                     <div class="evidence-header">
                         <div class="evidence-step">Paso #${stepNumber}</div>
                         <div class="evidence-actions">
-                            <button onclick="(function(){var t=tests.find(t=>t.id==='${test.id}');var ev=t&&t.evidences.find(e=>e.step===${evidence.step});if(ev){ev._imgFailed=false;ev._imgLoading=false;}renderWorkArea();})()" >Reintentar</button>
+                            <button onclick="(function(){var t=tests.find(t=>t.id==='${escapeJsAttr(test.id)}');var ev=t&&t.evidences.find(e=>e.step===${pasoNum});if(ev){ev._imgFailed=false;ev._imgLoading=false;}renderWorkArea();})()" >Reintentar</button>
                             <button onclick="deleteEvidence(${index})">Eliminar</button>
                         </div>
                     </div>
                     <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px;gap:8px;">
                         <div style="font-size:13px;color:var(--vsc-azul-medio,#4a6fa5);font-weight:600;">Imagen no disponible en servidor</div>
-                        ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#555)">${evidence.description}</div>` : ''}
+                        ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#555)">${escUsuario(evidence.description)}</div>` : ''}
                     </div>
                 </div>
             `;
@@ -7761,7 +7789,7 @@ function renderEvidenceItem(evidence, index, test) {
                 </div>
                 <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:160px;gap:8px;">
                     <div style="font-size:13px;color:var(--vsc-azul-medio,#4a6fa5);font-weight:600;">Cargando imagen del servidor…</div>
-                    ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#333)">${evidence.description}</div>` : ''}
+                    ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#333)">${escUsuario(evidence.description)}</div>` : ''}
                 </div>
             </div>
         `;
@@ -7782,43 +7810,43 @@ function renderEvidenceItem(evidence, index, test) {
                     <button onclick="showInsertBeforeModal(${index})" >Insertar antes</button>
                     <button onclick="duplicateEvidence(${index})" >Duplicar</button>
                     <button onclick="showMoveEvidenceModal(${index})" >Mover a prueba</button>
-                    <button onclick="openCompareModal(${evidence.step})" title="Comparar con otro paso">⇄ Comparar</button>
+                    <button onclick="openCompareModal(${pasoNum})" title="Comparar con otro paso">⇄ Comparar</button>
                     <button class="ej-eliminar" onclick="deleteEvidence(${index})" >Eliminar</button>
                 </div>
             </div>
-            <img src="${evidence.image}"
+            <img src="${escapeHtml(evidence.image)}"
                  alt="Evidencia ${stepNumber}"
                  class="evidence-image"
-                 data-step="${evidence.step}"
-                 data-test="${test.id}"
-                 onclick="openEvidenceFullsize('${test.id}', ${evidence.step})"
+                 data-step="${escUsuario(evidence.step)}"
+                 data-test="${escUsuario(test.id)}"
+                 onclick="openEvidenceFullsize('${escapeJsAttr(test.id)}', ${pasoNum})"
                  title="Click para ver tamaño completo">
-            <div class="evidence-description">${evidence.description || 'Sin descripción'}</div>
+            <div class="evidence-description">${escUsuario(evidence.description || 'Sin descripción')}</div>
             <div class="evidence-metadata">
-                <span class="evidence-resultado ${resultadoClass}">${resultado}</span>
+                <span class="evidence-resultado ${resultadoClass}">${escUsuario(resultado)}</span>
                 ${evidence.captureTimestamp
                     ? `<span class="ej-meta-captura" title="Momento de la captura de pantalla">Captura: ${formatDateTime24h(evidence.captureTimestamp)}</span>`
                     : evidence.timestamp
                         ? `<span>Fecha: ${formatDateTime24h(evidence.timestamp)}</span>`
                         : ''}
-                <span>Tamaño: ${evidence.size || 'N/A'}</span>
-                <span>Dimensiones: ${evidence.dimensions || 'N/A'}</span>
-                <span>Usuario: ${evidence.executor || 'N/A'}</span>
+                <span>Tamaño: ${escUsuario(evidence.size || 'N/A')}</span>
+                <span>Dimensiones: ${escUsuario(evidence.dimensions || 'N/A')}</span>
+                <span>Usuario: ${escUsuario(evidence.executor || 'N/A')}</span>
             </div>
             ${evidence.exif ? `
                 <div class="evidence-metadata" style="border-top: 1px solid var(--vsc-gris-claro); padding-top: 8px; margin-top: 8px; flex-wrap: wrap;">
                     ${evidence.sourceType === 'mobile-camera' ?
                 `<span style="grid-column: 1 / -1; color: var(--vsc-azul-medio); font-weight: 600;">Captura desde móvil</span>` : ''}
                     ${evidence.exif.originalFileName ?
-                `<span style="grid-column: 1 / -1;"><strong>Archivo:</strong> ${escapeHtml(evidence.exif.originalFileName)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Archivo:</strong> ${escUsuario(evidence.exif.originalFileName)}</span>` : ''}
                     ${evidence.exif.relativePath ?
-                `<span style="grid-column: 1 / -1;"><strong>Ruta:</strong> ${escapeHtml(evidence.exif.relativePath)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Ruta:</strong> ${escUsuario(evidence.exif.relativePath)}</span>` : ''}
                     ${evidence.exif.captureDate ?
                 `<span style="grid-column: 1 / -1;"><strong>Fecha captura EXIF:</strong> ${formatDateTime24h(evidence.exif.captureDate)}</span>` : ''}
                     ${evidence.exif.cameraModel ?
-                `<span style="grid-column: 1 / -1;"><strong>Cámara:</strong> ${escapeHtml((evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel).trim()}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Cámara:</strong> ${escUsuario(((evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel).trim())}</span>` : ''}
                     ${(evidence.exif.gpsLatitude != null && evidence.exif.gpsLongitude != null) ?
-                `<span style="grid-column: 1 / -1;"><strong>GPS:</strong> ${escapeHtml(String(evidence.exif.gpsLatitude))}${evidence.exif.gpsLatitudeRef ? ' ' + evidence.exif.gpsLatitudeRef : ''}, ${escapeHtml(String(evidence.exif.gpsLongitude))}${evidence.exif.gpsLongitudeRef ? ' ' + evidence.exif.gpsLongitudeRef : ''}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>GPS:</strong> ${escapeHtml(String(evidence.exif.gpsLatitude))}${evidence.exif.gpsLatitudeRef ? ' ' + escUsuario(evidence.exif.gpsLatitudeRef) : ''}, ${escapeHtml(String(evidence.exif.gpsLongitude))}${evidence.exif.gpsLongitudeRef ? ' ' + escUsuario(evidence.exif.gpsLongitudeRef) : ''}</span>` : ''}
                 </div>
             ` : ''}
         </div>
@@ -7841,12 +7869,12 @@ function openCompareModal(stepA) {
     overlay.id = 'compare-picker-overlay';
     overlay.innerHTML = `
         <div class="cmp-picker-box">
-            <div class="cmp-picker-title">Comparar Paso #${String(stepA).padStart(3,'0')} con:</div>
+            <div class="cmp-picker-title">Comparar Paso #${escUsuario(String(stepA).padStart(3,'0'))} con:</div>
             <div class="cmp-picker-list">
                 ${withImg.map(ev => `
-                    <div class="cmp-picker-item" onclick="renderCompareModal(${stepA}, ${ev.step}); document.getElementById('compare-picker-overlay').remove();">
-                        <img src="${ev.image}" class="cmp-thumb">
-                        <span>Paso #${String(ev.step).padStart(3,'0')}<br><small>${ev.description || ''}</small></span>
+                    <div class="cmp-picker-item" onclick="renderCompareModal(${numSeguro(stepA)}, ${numSeguro(ev.step)}); document.getElementById('compare-picker-overlay').remove();">
+                        <img src="${escapeHtml(ev.image)}" class="cmp-thumb">
+                        <span>Paso #${escUsuario(String(ev.step).padStart(3,'0'))}<br><small>${escUsuario(ev.description || '')}</small></span>
                     </div>`).join('')}
             </div>
             <button onclick="document.getElementById('compare-picker-overlay').remove()" class="cmp-cancel-btn">Cancelar</button>
@@ -7866,20 +7894,20 @@ function renderCompareModal(stepA, stepB) {
     modal.id = 'compare-modal';
     modal.innerHTML = `
         <div class="cmp-header">
-            <span class="cmp-title">COMPARACIÓN — Paso #${String(stepA).padStart(3,'0')} vs Paso #${String(stepB).padStart(3,'0')}</span>
+            <span class="cmp-title">COMPARACIÓN — Paso #${escUsuario(String(stepA).padStart(3,'0'))} vs Paso #${escUsuario(String(stepB).padStart(3,'0'))}</span>
             <button class="cmp-close" onclick="document.getElementById('compare-modal').remove()">✕</button>
         </div>
         <div class="cmp-body">
             <div class="cmp-side">
-                <div class="cmp-side-label">Paso #${String(stepA).padStart(3,'0')}</div>
-                <div class="cmp-side-desc">${evA.description || ''}</div>
-                <img src="${evA.image}" class="cmp-img">
+                <div class="cmp-side-label">Paso #${escUsuario(String(stepA).padStart(3,'0'))}</div>
+                <div class="cmp-side-desc">${escUsuario(evA.description || '')}</div>
+                <img src="${escapeHtml(evA.image)}" class="cmp-img">
             </div>
             <div class="cmp-divider"></div>
             <div class="cmp-side">
-                <div class="cmp-side-label">Paso #${String(stepB).padStart(3,'0')}</div>
-                <div class="cmp-side-desc">${evB.description || ''}</div>
-                <img src="${evB.image}" class="cmp-img">
+                <div class="cmp-side-label">Paso #${escUsuario(String(stepB).padStart(3,'0'))}</div>
+                <div class="cmp-side-desc">${escUsuario(evB.description || '')}</div>
+                <img src="${escapeHtml(evB.image)}" class="cmp-img">
             </div>
         </div>`;
     document.body.appendChild(modal);
@@ -8211,7 +8239,7 @@ function showQuickNoteInput(stepNumber) {
         overlay.innerHTML = `
             <div class="qno-box">
                 <div class="qno-header">
-                    <span class="qno-title">Paso #${String(stepNumber).padStart(3,'0')} — Nota rápida</span>
+                    <span class="qno-title">Paso #${escUsuario(String(stepNumber).padStart(3,'0'))} — Nota rápida</span>
                     <span class="qno-timer-chip" id="qno-timer">6s</span>
                 </div>
                 <input type="text" id="qno-input" maxlength="180"
@@ -9062,7 +9090,7 @@ function refreshTestDataDatalists() {
     function fill(datalistId, values) {
         const dl = document.getElementById(datalistId);
         if (!dl) return;
-        dl.innerHTML = values.map(v => `<option value="${v.replace(/"/g, '&quot;')}">`).join('');
+        dl.innerHTML = values.map(v => `<option value="${escUsuario(v)}">`).join('');
     }
     fill('dlUsuariosPrueba', usuarios);
     fill('dlRolesPrueba', roles);
@@ -9081,7 +9109,7 @@ function showDescriptionModal() {
     // Mostrar preview de la imagen
     const preview = document.getElementById('imagePreview');
     if (preview && pendingImage.data) {
-        preview.innerHTML = `<img src="${pendingImage.data}" alt="Preview" style="width: 100%; display: block;">`;
+        preview.innerHTML = `<img src="${escapeHtml(pendingImage.data)}" alt="Preview" style="width: 100%; display: block;">`;
     }
 
     // Mostrar metadatos del archivo si existen
@@ -9218,6 +9246,10 @@ async function confirmEvidence() {
         // Agregar al final
         test.evidences.push(evidence);
     }
+
+    // La imagen se guarda en el navegador y se sube al servidor ya (saveToStorage solo la guarda local, sin subir).
+    // Si la subida falla queda en la cola de reintentos (saveImageToDB).
+    try { saveImageToDB(evidenceImageKey(test, evidence), evidence.image).catch(() => {}); } catch (_) { /* queda local */ }
 
     // Limpiar pendingImage
     pendingImage = {
@@ -9887,7 +9919,7 @@ function generateTableHTML(title, rows, cols, hasHeader, alternateRows, withBord
 
     // Título (si existe)
     if (title) {
-        html += `<div style="margin-bottom: 10px; font-weight: 700; font-size: 14px; color: var(--vsc-azul);">${title}</div>`;
+        html += `<div style="margin-bottom: 10px; font-weight: 700; font-size: 14px; color: var(--vsc-azul);">${escUsuario(title)}</div>`;
     }
 
     // Estilos de la tabla
@@ -10002,7 +10034,7 @@ function extractTableData(tableHTML, rows, cols, hasHeader) {
 
     // Crear un elemento temporal para parsear el HTML
     const temp = document.createElement('div');
-    temp.innerHTML = tableHTML;
+    temp.innerHTML = sanitizarHtmlTabla(tableHTML);
 
     const table = temp.querySelector('table');
     if (!table) {
@@ -10053,7 +10085,7 @@ function renderEditingTable() {
             html += `
                 <th style="background: var(--vsc-azul); color: white; padding: 10px; border: 1px solid var(--vsc-gris); font-weight: 700;">
                     <input type="text" 
-                           value="${headerValue}" 
+                           value="${escUsuario(headerValue)}" 
                            onchange="updateEditingTableCell(0, ${c}, this.value)"
                            style="width: 100%; background: transparent; border: none; color: white; font-weight: 700; text-align: left;">
                 </th>
@@ -10075,7 +10107,7 @@ function renderEditingTable() {
             html += `
                 <td style="padding: 8px 10px; border: 1px solid var(--vsc-gris);">
                     <input type="text" 
-                           value="${cellValue}" 
+                           value="${escUsuario(cellValue)}" 
                            onchange="updateEditingTableCell(${r}, ${c}, this.value)"
                            style="width: 100%; background: transparent; border: none;">
                 </td>
@@ -10229,7 +10261,7 @@ function generateTableHTMLFromData(title, data, hasHeader) {
 
     // Título
     if (title) {
-        html += `<div style="margin-bottom: 10px; font-weight: 700; font-size: 14px; color: var(--vsc-azul);">${title}</div>`;
+        html += `<div style="margin-bottom: 10px; font-weight: 700; font-size: 14px; color: var(--vsc-azul);">${escUsuario(title)}</div>`;
     }
 
     const tableStyle = `
@@ -10256,7 +10288,7 @@ function generateTableHTMLFromData(title, data, hasHeader) {
                 font-weight: 700;
                 text-align: left;
             `.trim();
-            html += `<th style="${headerStyle}" contenteditable="true">${data[0][c] || `Columna ${c + 1}`}</th>`;
+            html += `<th style="${headerStyle}" contenteditable="true">${escUsuario(data[0][c]) || `Columna ${c + 1}`}</th>`;
         }
         html += '</tr></thead>';
     }
@@ -10275,7 +10307,7 @@ function generateTableHTMLFromData(title, data, hasHeader) {
                 border: 1px solid var(--vsc-gris);
                 text-align: left;
             `.trim();
-            html += `<td style="${cellStyle}" contenteditable="true">${data[r][c] || '&nbsp;'}</td>`;
+            html += `<td style="${cellStyle}" contenteditable="true">${escUsuario(data[r][c]) || '&nbsp;'}</td>`;
         }
 
         html += '</tr>';
@@ -10297,7 +10329,7 @@ async function deleteTable(index) {
     const evidence = test.evidences[index];
     if (!evidence || evidence.type !== 'table') return;
 
-    if (!await drpConfirm(`Se eliminara la tabla "${evidence.title}".`, 'Eliminar tabla?', 'danger')) return;
+    if (!await drpConfirm(`Se eliminara la tabla "${escUsuario(evidence.title)}".`, 'Eliminar tabla?', 'danger')) return;
 
     // La tabla en sí no tiene foto, pero renumberSteps de abajo corre sobre TODAS las
     // evidencias del test -- reparar primero cualquier evidencia con foto sin uid.
@@ -10362,7 +10394,7 @@ function saveTableInline(index) {
 function extractTableDataFromEditedHTML(tableHTML, hasHeader) {
     const data = [];
     const temp = document.createElement('div');
-    temp.innerHTML = tableHTML;
+    temp.innerHTML = sanitizarHtmlTabla(tableHTML);
 
     const table = temp.querySelector('table');
     if (!table) {
@@ -11576,7 +11608,7 @@ async function reopenTest() {
         return;
     }
 
-    if (!await drpConfirm(`Se eliminara la conclusion de "${test.name}".`, 'Reabrir prueba?', 'warning')) {
+    if (!await drpConfirm(`Se eliminara la conclusion de "${escUsuario(test.name)}".`, 'Reabrir prueba?', 'warning')) {
         return;
     }
 
@@ -11609,7 +11641,7 @@ async function reopenFolder(groupId) {
         return;
     }
 
-    if (!await drpConfirm(`Se eliminara la conclusion de "${group.name}".\n\nLas pruebas permaneceran finalizadas (podes reabrirlas individualmente).`, 'Reabrir carpeta?', 'warning')) {
+    if (!await drpConfirm(`Se eliminara la conclusion de "${escUsuario(group.name)}".\n\nLas pruebas permaneceran finalizadas (podes reabrirlas individualmente).`, 'Reabrir carpeta?', 'warning')) {
         return;
     }
 
@@ -12341,7 +12373,7 @@ function populateTestSelector() {
         const activeTest = tests.find(t => t.id === activeTestId);
         if (activeTest) {
             const evidenceCount = activeTest.evidences.filter(e => !e.isEmpty).length;
-            testSelector.innerHTML += `<option value="${activeTest.id}" selected>${activeTest.name} (${evidenceCount} evidencias) - Prueba actual</option>`;
+            testSelector.innerHTML += `<option value="${escUsuario(activeTest.id)}" selected>${escUsuario(activeTest.name)} (${evidenceCount} evidencias) - Prueba actual</option>`;
         }
     }
 
@@ -12349,7 +12381,7 @@ function populateTestSelector() {
     testsWithoutFolder.forEach(test => {
         if (test.id !== activeTestId) {
             const evidenceCount = test.evidences.filter(e => !e.isEmpty).length;
-            testSelector.innerHTML += `<option value="${test.id}">${test.name} (${evidenceCount} evidencias)</option>`;
+            testSelector.innerHTML += `<option value="${escUsuario(test.id)}">${escUsuario(test.name)} (${evidenceCount} evidencias)</option>`;
         }
     });
 
@@ -12370,7 +12402,7 @@ function populateTestSelector() {
             if (test.id !== activeTestId) {
                 const evidenceCount = test.evidences.filter(e => !e.isEmpty).length;
                 const groupName = group ? group.name : 'Sin carpeta';
-                testSelector.innerHTML += `<option value="${test.id}">${test.name} (${evidenceCount} evidencias) - ${groupName}</option>`;
+                testSelector.innerHTML += `<option value="${escUsuario(test.id)}">${escUsuario(test.name)} (${evidenceCount} evidencias) - ${escUsuario(groupName)}</option>`;
             }
         });
     });
@@ -12400,7 +12432,7 @@ function populateFolderSelector() {
         if (activeTest && activeTest.groupId) {
             const activeGroup = groups.find(g => g.id === activeTest.groupId);
             if (activeGroup) {
-                folderSelector.innerHTML += `<option value="${activeGroup.id}" selected>${activeGroup.name} (carpeta actual)</option>`;
+                folderSelector.innerHTML += `<option value="${escUsuario(activeGroup.id)}" selected>${escUsuario(activeGroup.name)} (carpeta actual)</option>`;
             }
         }
     }
@@ -12411,7 +12443,7 @@ function populateFolderSelector() {
         const isActive = activeTestId && tests.find(t => t.id === activeTestId)?.groupId === group.id;
 
         if (!isActive) {
-            folderSelector.innerHTML += `<option value="${group.id}">${group.name} (${testsCount} pruebas)</option>`;
+            folderSelector.innerHTML += `<option value="${escUsuario(group.id)}">${escUsuario(group.name)} (${testsCount} pruebas)</option>`;
         }
     });
 }
@@ -12492,7 +12524,7 @@ function validateConclusionBeforeExport() {
         const unfinalizedTests = testsInFolder.filter(t => !t.finalized);
 
         if (unfinalizedTests.length > 0) {
-            const testNames = unfinalizedTests.map(t => '• ' + t.name).join('\n');
+            const testNames = unfinalizedTests.map(t => '• ' + escUsuario(t.name)).join('\n');
             drpAlert('Todas las pruebas deben estar finalizadas.\n\nPendientes:\n' + testNames, 'Pruebas sin finalizar', 'warning');
             return { valid: false };
         }
@@ -12913,7 +12945,7 @@ function populateIpSelector(allIps, currentIp) {
 
     container.style.display = 'block';
     select.innerHTML = allIps.map(ip => `
-        <option value="${ip}" ${ip === currentIp ? 'selected' : ''}>${ip}${ip === currentIp ? ' (actual)' : ''}</option>
+        <option value="${escUsuario(ip)}" ${ip === currentIp ? 'selected' : ''}>${escUsuario(ip)}${ip === currentIp ? ' (actual)' : ''}</option>
     `).join('');
 }
 
@@ -13461,7 +13493,7 @@ function renderMobileTestList() {
 
     let html = `
         <div class="mvHeader">
-            <h2>${mobileViewSession.systemInfo?.nombreSistema || 'Sistema'}</h2>
+            <h2>${escUsuario(mobileViewSession.systemInfo?.nombreSistema || 'Sistema')}</h2>
             <button class="mvBack" onclick="refreshMobileView()" title="Refrescar">&#x21bb;</button>
         </div>
         <div class="mvBody">
@@ -13481,12 +13513,12 @@ function renderMobileTestList() {
         groups.forEach(g => {
             const folderTests = tests.filter(t => t.groupId === g.id);
             if (folderTests.length === 0) return;
-            html += `<div style="font-size: 11px; color: #717D8A; margin: 14px 0 8px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">${g.name}</div>`;
+            html += `<div style="font-size: 11px; color: #717D8A; margin: 14px 0 8px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">${escUsuario(g.name)}</div>`;
             folderTests.forEach(t => {
                 const finalizedClass = t.finalized ? 'finalized' : '';
                 const emptyCount = (t.emptyEvidences || []).length;
                 html += `
-                    <div class="mvCard ${finalizedClass}" onclick="openMobileTest('${t.id}')">
+                    <div class="mvCard ${finalizedClass}" onclick="openMobileTest('${escapeJsAttr(t.id)}')">
                         <h3>${escapeHtml(t.name)}</h3>
                         <div class="mvMeta">
                             <span class="mvBadge ${t.finalized ? 'gray' : 'green'}">${t.finalized ? 'Finalizada' : 'Activa'}</span>
@@ -13505,7 +13537,7 @@ function renderMobileTestList() {
             noFolder.forEach(t => {
                 const finalizedClass = t.finalized ? 'finalized' : '';
                 html += `
-                    <div class="mvCard ${finalizedClass}" onclick="openMobileTest('${t.id}')">
+                    <div class="mvCard ${finalizedClass}" onclick="openMobileTest('${escapeJsAttr(t.id)}')">
                         <h3>${escapeHtml(t.name)}</h3>
                         <div class="mvMeta">
                             <span class="mvBadge ${t.finalized ? 'gray' : 'green'}">${t.finalized ? 'Finalizada' : 'Activa'}</span>
@@ -13595,7 +13627,7 @@ function renderMobileCaptureView() {
                     <label for="mvStepSelect">PASO PENDIENTE (opcional)</label>
                     <select id="mvStepSelect">
                         <option value="">Crear nuevo paso al final</option>
-                        ${empty.map(e => `<option value="${e.step}">Paso #${String(e.step).padStart(3, '0')}${e.description ? ` - ${escapeHtml(e.description.substring(0, 40))}` : ''}</option>`).join('')}
+                        ${empty.map(e => `<option value="${escUsuario(e.step)}">Paso #${escUsuario(String(e.step).padStart(3, '0'))}${e.description ? ` - ${escapeHtml(e.description.substring(0, 40))}` : ''}</option>`).join('')}
                     </select>
                 ` : ''}
 
@@ -13895,6 +13927,49 @@ function escapeHtml(s) {
     return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Texto de usuario (puede venir como numero o vacio) listo para insertar en HTML: siempre se escapa.
+function escUsuario(v) {
+    return escapeHtml(v == null ? '' : String(v));
+}
+
+// Valor para usar DENTRO de una cadena JS entre comillas simples dentro de un atributo HTML:
+// onclick="f('${escapeJsAttr(id)}')". Primero se escapa para JS y despues para HTML, porque el navegador decodifica
+// el atributo antes de ejecutarlo (escapeHtml solo no alcanza: &#39; vuelve a ser una comilla dentro del JS).
+function escapeJsAttr(v) {
+    const js = (v == null ? '' : String(v))
+        .replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\x22')
+        .replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+        .replace(/</g, '\\x3c').replace(/>/g, '\\x3e');
+    return escapeHtml(js);
+}
+
+// Numero seguro para usar sin comillas dentro de un atributo onclick (un paso o un indice nunca debe llevar codigo).
+function numSeguro(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+// HTML de una tabla de evidencia (se edita en pantalla, por eso se conserva el formato): se quita todo lo que pueda
+// ejecutar codigo (script, iframe, atributos on*, javascript:). El analisis se hace en un <template> inerte.
+function sanitizarHtmlTabla(html) {
+    if (typeof html !== 'string' || !html) return '';
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math').forEach(n => n.remove());
+    tpl.content.querySelectorAll('*').forEach(el => {
+        for (const a of Array.from(el.attributes)) {
+            const n = a.name.toLowerCase();
+            const v = String(a.value).replace(/[\u0000-\u0020]/g, '').toLowerCase();
+            const esUrl = n === 'href' || n === 'src' || n === 'action' || n === 'formaction' || n === 'xlink:href';
+            if (n.startsWith('on') || n === 'srcdoc' || (esUrl && /^(javascript|vbscript|data:text)/.test(v))
+                || (n === 'style' && /(expression|javascript|url\()/.test(v))) el.removeAttribute(a.name);
+        }
+    });
+    const cont = document.createElement('div');
+    cont.appendChild(tpl.content.cloneNode(true));
+    return cont.innerHTML;
+}
+
 // Auto-detectar modo movil al cargar la pagina
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', checkMobileMode);
@@ -13978,9 +14053,9 @@ function showDesviosPanel() {
                         <span style="font-weight:700;font-size:13px;">${escapeHtml(d.tcId)}</span>
                         <span style="font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.tcName)}</span>
                         <span style="margin-left:auto;background:${color};color:#fff;font-size:10px;
-                              font-weight:700;padding:1px 7px;border-radius:3px;">${d.dictamen}</span>
+                              font-weight:700;padding:1px 7px;border-radius:3px;">${escUsuario(d.dictamen)}</span>
                     </div>
-                    <div style="font-size:12px;color:#374151;">Paso ${d.step}: ${escapeHtml(d.description)}</div>
+                    <div style="font-size:12px;color:#374151;">Paso ${escUsuario(d.step)}: ${escUsuario(d.description)}</div>
                     ${d.observacion ? `<div style="font-size:11px;color:#6b7280;margin-top:3px;">Obs: ${escapeHtml(d.observacion)}</div>` : ''}
                 </div>
             </label>`;

@@ -15,6 +15,47 @@
     destino.location.replace(url);
   };
 
+  // SVVista: ¿la clasica esta a la vista? Pestana visible y, si va dentro del marco, con su iframe mostrado (un iframe
+  // con display:none conserva su tamano, asi que se mira el propio iframe y un IntersectionObserver). Los sondeos
+  // periodicos se pausan mientras no lo esta (visible()) y vuelven con una consulta inmediata (alVolver) al mostrarse.
+  // No depende de que el marco avise: lo deduce la propia pagina.
+  var SVVista = window.SVVista = window.SVVista || {};
+  var _alVolver = [];
+  var _estabaVisible = true;
+  var _ioVisible = true;
+  var _enMarco = false;
+  try { _enMarco = window.self !== window.top; } catch (_) { _enMarco = true; }
+  SVVista.visible = function () {
+    try {
+      if (document.visibilityState === 'hidden') return false;
+      if (_enMarco) {
+        if (!_ioVisible) return false;
+        var fe = window.frameElement;   // mismo origen: se ve si el iframe esta mostrado
+        if (fe && fe.getClientRects().length === 0) return false;
+      }
+    } catch (_) {}
+    return true;
+  };
+  SVVista.alVolver = function (f) { if (typeof f === 'function') _alVolver.push(f); };
+  function _revisarVista() {
+    var ahora = SVVista.visible();
+    if (ahora && !_estabaVisible) {
+      _alVolver.slice().forEach(function (f) { try { f(); } catch (_) {} });
+    }
+    _estabaVisible = ahora;
+  }
+  _estabaVisible = SVVista.visible();
+  document.addEventListener('visibilitychange', _revisarVista);
+  window.addEventListener('pageshow', _revisarVista);
+  if (_enMarco && typeof IntersectionObserver === 'function') {
+    try {
+      new IntersectionObserver(function (es) {
+        _ioVisible = !!es[es.length - 1].isIntersecting;
+        _revisarVista();
+      }).observe(document.documentElement);
+    } catch (_) {}
+  }
+
   var embebido = false;
   try { embebido = new URLSearchParams(window.location.search).get('embed') === '1'; } catch (_) {}
   if (!embebido) return;

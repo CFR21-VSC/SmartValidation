@@ -189,7 +189,7 @@
         catch (e) {
             visualEditor.innerHTML =
                 '<div class="ve-empty" style="color:var(--sv-error);">Formato inválido — corregilo en modo Técnico antes de cambiar a vista documento.' +
-                '<br><small style="display:block; margin-top:8px;">' + String(e.message || e) + '</small></div>';
+                '<br><small style="display:block; margin-top:8px;">' + escapeHtml(String(e.message || e)) + '</small></div>';
             return;
         }
         try {
@@ -198,7 +198,7 @@
             // Si el render falla (tipo de sección no soportado, etc.) mostrar fallback legible
             visualEditor.innerHTML =
                 '<div class="ve-empty" style="color:var(--sv-atencion); padding:16px;">Error al renderizar la vista documento.<br>' +
-                '<small style="display:block; margin-top:6px;">' + String(renderErr.message || renderErr) + '</small>' +
+                '<small style="display:block; margin-top:6px;">' + escapeHtml(String(renderErr.message || renderErr)) + '</small>' +
                 '<br><button type="button" onclick="vsSwitchEditMode(\'json\')" ' +
                 'style="margin-top:10px;padding:4px 12px;background:var(--sv-dorado);color:var(--sv-marino);border:none;border-radius:4px;cursor:pointer;font-weight:700;">' +
                 'Ver en modo Técnico</button></div>';
@@ -1035,11 +1035,11 @@
     }
 
     function buildTreeItem(label, searchKey, icon, num, tipo, visualTarget) {
-        const escLabel  = (label || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const escSearch = (searchKey || '').replace(/"/g, '&quot;');
-        const escVT     = visualTarget != null ? String(visualTarget) : '';
-        const numHtml   = num != null ? `<span class="vs-tree-num">${num}.</span>` : (icon ? `<span class="vs-tree-num">${icon}</span>` : '');
-        const tipoHtml  = tipo ? `<span class="vs-tree-tipo">${escLabel === tipo ? '' : tipo}</span>` : '';
+        const escLabel  = escapeHtml(label || '');
+        const escSearch = escapeHtml(searchKey || '');
+        const escVT     = escapeHtml(visualTarget != null ? String(visualTarget) : '');
+        const numHtml   = num != null ? `<span class="vs-tree-num">${escapeHtml(num)}.</span>` : (icon ? `<span class="vs-tree-num">${icon}</span>` : '');
+        const tipoHtml  = tipo ? `<span class="vs-tree-tipo">${escLabel === escapeHtml(tipo) ? '' : escapeHtml(tipo)}</span>` : '';
         return `<div class="vs-tree-item" data-search="${escSearch}" data-visual-target="${escVT}">${numHtml}<span class="vs-tree-label" title="${escLabel}">${escLabel}</span>${tipoHtml}</div>`;
     }
 

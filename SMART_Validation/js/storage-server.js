@@ -637,6 +637,7 @@
   (function _startHeartbeat() {
     const INTERVAL_MS = 30000;
     async function _beat() {
+      if (window.SVVista && !window.SVVista.visible()) return;   // la clasica no esta a la vista: se retoma al volver
       try {
         const res = await fetch("/auth/session", {
           method: "GET",
@@ -654,5 +655,6 @@
       }
     }
     setInterval(_beat, INTERVAL_MS);
+    if (window.SVVista) window.SVVista.alVolver(_beat);
   })();
 })(window);

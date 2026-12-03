@@ -31,6 +31,12 @@
     // HELPERS
     // ──────────────────────────────────────────────────────────────────
 
+    // Texto de documento (lo escribe una persona o la IA) listo para insertar en HTML.
+    function _escHtml(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     function el(tag, opts, children) {
         const e = document.createElement(tag);
         if (opts) {
@@ -963,8 +969,8 @@
                 const ol = el('ol', { className: 've-tc-pasos' });
                 pasos.forEach(p => {
                     const li = el('li', {});
-                    li.innerHTML = '<span class="ve-tc-paso-inst">' + (p.instruccion || p.accion || '') + '</span>' +
-                        (p.resultadoEsperado ? '<span class="ve-tc-paso-re"> → ' + p.resultadoEsperado + '</span>' : '');
+                    li.innerHTML = '<span class="ve-tc-paso-inst">' + _escHtml(p.instruccion || p.accion || '') + '</span>' +
+                        (p.resultadoEsperado ? '<span class="ve-tc-paso-re"> → ' + _escHtml(p.resultadoEsperado) + '</span>' : '');
                     ol.appendChild(li);
                 });
                 pasosWrap.appendChild(ol);
@@ -1327,7 +1333,7 @@
     function _fmeaScoreHtml(score, s) {
         if (score == null) return '<span class="ve-fmea-score-num">—</span>';
         var n = _nivelRiesgo(score, s);
-        return '<span class="ve-fmea-score-num">' + score + '</span>'
+        return '<span class="ve-fmea-score-num">' + _escHtml(score) + '</span>'
             + '<span class="ve-fmea-score-nivel" style="color:' + n.color + '">' + n.nivel + '</span>';
     }
 
@@ -2118,7 +2124,7 @@
                 body.appendChild(row2);
             } else if (Array.isArray(v)) {
                 var badge = el('div', { className: 've-smart-array-badge' });
-                badge.innerHTML = '<strong>' + k + '</strong> <span class="ve-smart-count">' + v.length + ' elemento(s)</span>';
+                badge.innerHTML = '<strong>' + _escHtml(k) + '</strong> <span class="ve-smart-count">' + v.length + ' elemento(s)</span>';
                 body.appendChild(badge);
                 // Previsualizar hasta 3 items
                 var preview = v.slice(0, 3);

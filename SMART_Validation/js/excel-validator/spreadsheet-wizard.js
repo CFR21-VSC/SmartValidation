@@ -309,7 +309,7 @@
         const grid = document.getElementById('swSheetsGrid');
         grid.innerHTML = _analysis.sheets.map(s => `
             <div class="sw-sheet-card ${s.isCritical ? 'critical' : ''}">
-                <div class="sw-sheet-name">${s.isCritical ? '⚠️ ' : ''}${s.name}</div>
+                <div class="sw-sheet-name">${s.isCritical ? '⚠️ ' : ''}${String(s.name == null ? '' : s.name).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</div>
                 <div class="sw-sheet-meta">${s.formulaCount} fórmulas${s.hasProtection ? ' · protegida' : ''}</div>
             </div>
         `).join('');
@@ -394,7 +394,7 @@
         } catch (err) {
             console.error(`[SpreadsheetWizard] Error generando ${docType}:`, err);
             card.className = 'sw-doc-card';
-            status.innerHTML = '❌ Error: ' + err.message;
+            status.textContent = '❌ Error: ' + err.message;
         }
     }
 

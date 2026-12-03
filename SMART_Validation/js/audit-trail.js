@@ -1112,7 +1112,8 @@ function captureBeforeContext(fnName, args) {
                     // Intentar extraer info de la tabla
                     if (ev.tableHTML) {
                         const tempDiv = document.createElement('div');
-                        tempDiv.innerHTML = ev.tableHTML;
+                        tempDiv.innerHTML = '';
+                        tempDiv.appendChild(new DOMParser().parseFromString(ev.tableHTML, 'text/html').body);   // inerte: sin ejecutar nada
                         const rows = tempDiv.querySelectorAll('tr');
                         context.tableRows = rows.length;
                         if (rows.length > 0) {
@@ -1332,7 +1333,8 @@ function captureAfterContext(fnName, result, args, error) {
                     const lastEvidence = test.evidences[test.evidences.length - 1];
                     if (lastEvidence.tableHTML) {
                         const tempDiv = document.createElement('div');
-                        tempDiv.innerHTML = lastEvidence.tableHTML;
+                        tempDiv.innerHTML = '';
+                        tempDiv.appendChild(new DOMParser().parseFromString(lastEvidence.tableHTML, 'text/html').body);   // inerte: sin ejecutar nada
                         const rows = tempDiv.querySelectorAll('tr');
                         context.tableRows = rows.length;
                         if (rows.length > 0) {
@@ -1505,14 +1507,14 @@ async function showAuditTrailViewer() {
             <select id="filterAction" style="padding: 8px 12px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 13px; min-width: 180px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
                 <option value="">Todas las acciones</option>
                 ${[...new Set(entries.map(e => e.action))].sort().map(action =>
-                    `<option value="${action}" style="background:var(--sv-superficie)">${action.replace(/_/g, ' ')}</option>`
+                    `<option value="${_auditEscapar(action)}" style="background:var(--sv-superficie)">${_auditEscapar(action).replace(/_/g, ' ')}</option>`
                 ).join('')}
             </select>
 
             <select id="filterEntity" style="padding: 8px 12px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 13px; min-width: 150px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
                 <option value="">Todas las entidades</option>
                 ${[...new Set(entries.map(e => e.entityType))].sort().map(entity =>
-                    `<option value="${entity}" style="background:var(--sv-superficie)">${entity.charAt(0).toUpperCase() + entity.slice(1)}</option>`
+                    `<option value="${_auditEscapar(entity)}" style="background:var(--sv-superficie)">${_auditEscapar(entity.charAt(0).toUpperCase() + entity.slice(1))}</option>`
                 ).join('')}
             </select>
 
@@ -1618,9 +1620,25 @@ async function showAuditTrailViewer() {
 }
 
 /**
+ * Escapa para HTML todo texto de una entrada del audit trail antes de dibujarla (nombres de pruebas, descripciones,
+ * usuario, etc. los escribe una persona). Devuelve una copia: la entrada guardada (y su hash) no se toca.
+ */
+function _auditEscapar(v) {
+    if (typeof v === 'string') return v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    if (Array.isArray(v)) return v.map(_auditEscapar);
+    if (v && typeof v === 'object') {
+        const o = {};
+        Object.keys(v).forEach(k => { o[k] = _auditEscapar(v[k]); });
+        return o;
+    }
+    return v;
+}
+
+/**
  * Generar HTML legible de los detalles (sin JSON técnico)
  */
 function generateReadableDetails(entry) {
+    entry = _auditEscapar(entry);
     const after = entry.details?.after || {};
     const before = entry.details?.before || {};
     const details = entry.details || {};
@@ -1763,6 +1781,8 @@ function generateReadableDetails(entry) {
  * Mostrar modal con detalles completos de una entrada (VERSIÓN LEGIBLE)
  */
 function showEntryDetailsModal(entry) {
+    const entrySinEscapar = entry;
+    entry = _auditEscapar(entry);
     const modal = document.createElement('div');
     modal.id = 'entryDetailsModal';
     modal.style.cssText = `
@@ -1789,7 +1809,7 @@ function showEntryDetailsModal(entry) {
         second: '2-digit'
     });
 
-    const readableDetailsHTML = generateReadableDetails(entry);
+    const readableDetailsHTML = generateReadableDetails(entrySinEscapar);
 
     modal.innerHTML = `
         <div style="background: var(--sv-superficie); border-radius: 10px; border: 1px solid var(--sv-linea); max-width: 800px; width: 90%; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 64px color-mix(in srgb, var(--sv-marino) 45%, transparent);">
@@ -1910,6 +1930,7 @@ function showEntryDetailsModal(entry) {
  * Generar HTML de fila de audit trail
  */
 function generateAuditRowHTML(entry, index) {
+    entry = _auditEscapar(entry);
     const date = new Date(entry.timestamp);
     const timeStr = date.toLocaleString('es-AR', {
         year: 'numeric',

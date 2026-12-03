@@ -468,7 +468,7 @@
                             <div class="reg-docs">${chips}</div>
                             ${!req.satisfied ? `<div class="reg-gap">${_esc(req.gap)}</div>` : ''}
                         </div>
-                        ${!req.satisfied ? `<span class="ana-sev ${req.severity}" style="flex-shrink:0">${req.severity}</span>` : ''}
+                        ${!req.satisfied ? `<span class="ana-sev ${_esc(req.severity)}" style="flex-shrink:0">${_esc(req.severity)}</span>` : ''}
                     </div>`;
                 }
                 html += '</div>';
@@ -489,7 +489,7 @@
                         <td><code>${_esc(g.ursId)}</code></td>
                         <td>${_esc(g.description)}</td>
                         <td><span class="ana-phase">${_esc(g.phase)}</span></td>
-                        <td><span class="ana-sev ${g.severity}">${g.severity}</span></td>
+                        <td><span class="ana-sev ${_esc(g.severity)}">${_esc(g.severity)}</span></td>
                     </tr>`).join('')}
                 </tbody>
             </table>`;
@@ -507,7 +507,7 @@
                         <td>${_esc(c.docType)}</td>
                         <td>${c.tcId ? `<code>${_esc(c.tcId)}</code>` : '—'}</td>
                         <td>${_esc(c.issue)}</td>
-                        <td><span class="ana-sev ${c.severity}">${c.severity}</span></td>
+                        <td><span class="ana-sev ${_esc(c.severity)}">${_esc(c.severity)}</span></td>
                     </tr>`).join('')}
                 </tbody>
             </table>`;
@@ -617,7 +617,7 @@
     }
 
     function _esc(s) {
-        return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
 
     function _fileToBase64(file) {
