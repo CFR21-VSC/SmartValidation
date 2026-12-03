@@ -2770,8 +2770,7 @@ function extractTableDataFromHTML(tableHTML, rows, cols, hasHeader) {
     }
 
     const data = [];
-    const temp = document.createElement('div');
-    temp.innerHTML = tableHTML;
+    const temp = new DOMParser().parseFromString(String(tableHTML || ''), 'text/html').body;   // inerte: no ejecuta nada
 
     const table = temp.querySelector('table');
     if (!table) {

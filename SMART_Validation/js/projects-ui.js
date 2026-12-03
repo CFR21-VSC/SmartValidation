@@ -25,6 +25,15 @@
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // Valor dentro de una cadena JS entre comillas simples dentro de un atributo HTML (onclick="f('...')"):
+    // primero escapa para JS y despues para HTML (el navegador decodifica el atributo antes de ejecutarlo).
+    function escapeJsAttr(v) {
+        const js = String(v == null ? '' : v)
+            .replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\x22')
+            .replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/</g, '\\x3c').replace(/>/g, '\\x3e');
+        return escapeHtml(js);
+    }
+
     function relativeTime(iso) {
         if (!iso) return 'nunca';
         const then = new Date(iso).getTime();
@@ -160,29 +169,29 @@
 
         const statsLine =
             '<div class="proj-card-stats">' +
-            '<span title="Test Cases">TC ' + stats.tests + '</span>' +
-            '<span title="Evidencias">EV ' + stats.evidences + '</span>' +
-            '<span title="Documentos en paquete">DOC ' + stats.packageDocs + '</span>' +
-            '<span title="Tamaño del snapshot">' + stats.sizeKB + ' KB</span>' +
+            '<span title="Test Cases">TC ' + escapeHtml(stats.tests) + '</span>' +
+            '<span title="Evidencias">EV ' + escapeHtml(stats.evidences) + '</span>' +
+            '<span title="Documentos en paquete">DOC ' + escapeHtml(stats.packageDocs) + '</span>' +
+            '<span title="Tamaño del snapshot">' + escapeHtml(stats.sizeKB) + ' KB</span>' +
             '</div>';
 
         const openBtn = isActive
             ? '<button class="proj-btn proj-btn-active-state" disabled>&#10003; Abierto</button>'
-            : '<button class="proj-btn proj-btn-primary" onclick="handleProjectSwitch(\'' + p.id + '\')" title="Cerrar el proyecto actual y abrir este">Abrir</button>';
+            : '<button class="proj-btn proj-btn-primary" onclick="handleProjectSwitch(\'' + escapeJsAttr(p.id) + '\')" title="Cerrar el proyecto actual y abrir este">Abrir</button>';
 
         // Acciones del proyecto
         const deleteBtn = !isActive
-            ? '<button class="proj-btn proj-btn-danger" onclick="handleProjectDelete(\'' + p.id + '\')" title="Eliminar definitivamente">X</button>'
+            ? '<button class="proj-btn proj-btn-danger" onclick="handleProjectDelete(\'' + escapeJsAttr(p.id) + '\')" title="Eliminar definitivamente">X</button>'
             : '';
         const actions = openBtn +
-            '<button class="proj-btn" onclick="handleProjectDuplicate(\'' + p.id + '\')" title="Crear copia con un nombre nuevo">Duplicar</button>' +
-            '<button class="proj-btn" onclick="handleProjectRename(\'' + p.id + '\')" title="Renombrar">Renombrar</button>' +
-            '<button class="proj-btn" onclick="handleProjectExport(\'' + p.id + '\')" title="Descargar copia de seguridad del proyecto">Exportar</button>' +
-            '<button class="proj-btn" onclick="handleProjectArchive(\'' + p.id + '\', ' + (!p.archived) + ')" title="' + (p.archived ? 'Desarchivar' : 'Archivar') + '">' + (p.archived ? 'Desarchivar' : 'Archivar') + '</button>' +
+            '<button class="proj-btn" onclick="handleProjectDuplicate(\'' + escapeJsAttr(p.id) + '\')" title="Crear copia con un nombre nuevo">Duplicar</button>' +
+            '<button class="proj-btn" onclick="handleProjectRename(\'' + escapeJsAttr(p.id) + '\')" title="Renombrar">Renombrar</button>' +
+            '<button class="proj-btn" onclick="handleProjectExport(\'' + escapeJsAttr(p.id) + '\')" title="Descargar copia de seguridad del proyecto">Exportar</button>' +
+            '<button class="proj-btn" onclick="handleProjectArchive(\'' + escapeJsAttr(p.id) + '\', ' + (!p.archived) + ')" title="' + (p.archived ? 'Desarchivar' : 'Archivar') + '">' + (p.archived ? 'Desarchivar' : 'Archivar') + '</button>' +
             deleteBtn;
 
         return '' +
-            '<div class="proj-card ' + (isActive ? 'proj-card-active' : '') + '" data-id="' + p.id + '">' +
+            '<div class="proj-card ' + (isActive ? 'proj-card-active' : '') + '" data-id="' + escapeHtml(p.id) + '">' +
                 '<div class="proj-card-header">' +
                     '<div class="proj-card-name-row">' +
                         '<div class="proj-card-name" title="' + escapeHtml(p.name) + '">' + escapeHtml(p.name) + '</div>' +
@@ -369,12 +378,12 @@
         const sumEl = document.getElementById('wizSummary');
         if (!sumEl) return;
         const rows = [];
-        rows.push(['Nombre', d.name]);
-        if (d.cliente) rows.push(['Cliente', d.cliente]);
-        if (d.sistemaName) rows.push(['Sistema', d.sistemaName]);
+        rows.push(['Nombre', escapeHtml(d.name)]);
+        if (d.cliente) rows.push(['Cliente', escapeHtml(d.cliente)]);
+        if (d.sistemaName) rows.push(['Sistema', escapeHtml(d.sistemaName)]);
         if (d.sistemaCode) rows.push(['Código', '<code>' + escapeHtml(d.sistemaCode) + '</code>']);
-        if (d.gampCat) rows.push(['Categoría GAMP', d.gampCat]);
-        if (d.tipoSistema) rows.push(['Tipo', d.tipoSistema]);
+        if (d.gampCat) rows.push(['Categoría GAMP', escapeHtml(d.gampCat)]);
+        if (d.tipoSistema) rows.push(['Tipo', escapeHtml(d.tipoSistema)]);
         rows.push(['Documentos iniciales', 'HLRA · VP · URS · RA · IRA (5 templates)']);
         sumEl.innerHTML = rows.map(([label, val]) =>
             '<div class="wiz-summary-row"><div class="wiz-summary-label">' + label + '</div><div class="wiz-summary-value">' + val + '</div></div>'

@@ -3687,7 +3687,7 @@
                             const label = (d.code || d.type || '?') + ' — ' + (d.title || d.type || '?');
                             return `<div class="vmp-doc-item" onclick="event.stopPropagation();if(event.target.tagName!=='INPUT'){var cb=this.querySelector('input');cb.checked=!cb.checked;}">
                                 <input type="checkbox" data-idx="${i}" checked onclick="event.stopPropagation();">
-                                <span>${label}</span>
+                                <span>${String(label).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}</span>
                             </div>`;
                         }).join('');
                     }
@@ -4165,7 +4165,7 @@
                 new RegExp(escapedQueryForRegex, 'gi'),
                 function(m) { return '<mark>' + m + '</mark>'; }
             );
-            return '<div class="sr-item" onclick="openProjectDocEditor(\'' + esc(r.docCode).replace(/'/g, "\\'") + '\')">' +
+            return '<div class="sr-item" onclick="openProjectDocEditor(\'' + esc(String(r.docCode == null ? '' : r.docCode).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/</g, '\\x3c')).replace(/'/g, '&#39;') + '\')">' +
                 '<div class="sr-item-header">' +
                 '<span class="sr-badge">' + esc(r.docType) + '</span>' +
                 '<span class="sr-doc">' + esc(r.docTitle) + '</span>' +
