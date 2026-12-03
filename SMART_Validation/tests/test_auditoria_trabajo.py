@@ -21,7 +21,7 @@ from test_hallazgos_servidor import Srv
 SECRET = "t" * 40
 P = "proj_1900000101_aaaaaa"
 P2 = "proj_1900000102_bbbbbb"
-PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-prueba").decode()
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-prueba").decode()
 SNAP = {"systemInfo": {}, "groups": [], "protocols": [],
         "tests": [{"id": "PLA-001", "name": "Planilla de estabilidad"}, {"id": "PLA-002", "name": "Otra"}]}
 
@@ -143,7 +143,7 @@ def test_subir_reemplazar_y_borrar_evidencia(ent):
     assert [e["action"] for e in ev] == ["evidence_upload"]
     assert ev[0]["username"] == "ana" and "PLA-002_evidence_u1" in ev[0]["detail"] and "PLA-002" in ev[0]["detail"]
     assert "base64" not in ev[0]["detail"]
-    png2 = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-otra").decode()
+    png2 = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-otra").decode()
     assert ent.llamar("adm", "POST", f"/api/projects/{P}/evidence/{cid}", {"data": png2}).status_code == 200
     ev = ent.eventos(prefijo="evidence_")
     assert ev[-1]["action"] == "evidence_replace" and ev[-1]["username"] == "adm"
@@ -178,7 +178,7 @@ def test_borrado_masivo_audita_cantidades(ent):
     assert "ejecuciones (1)" in ev[0]["detail"]
 
 
-def test_optimizar_deja_evento(ent):
+def test_optimizar_esta_retirado_y_no_toca_nada(ent):
     cid = P2 + "_PLA-002_evidence_o1"
     c = ent.con()
     c.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at) VALUES (?,?,?,?,?)",
@@ -186,9 +186,11 @@ def test_optimizar_deja_evento(ent):
     c.commit()
     c.close()
     r = ent.llamar("adm", "POST", "/admin/evidence/optimize", {"projectId": P2})
-    assert r.status_code == 200 and r.json()["procesadas"] >= 1
-    ev = ent.eventos(P2, "evidence_optimize")
-    assert len(ev) == 1 and ev[0]["username"] == "adm" and "revisadas" in ev[0]["detail"]
+    assert r.status_code == 410 and r.json()["reason"] == "retirado"
+    assert ent.eventos(P2, "evidence_optimize") == []
+    c = ent.con()
+    assert c.execute("SELECT data FROM evidence_images WHERE compound_id=?", (cid,)).fetchone()["data"] == PNG
+    c.close()
 
 
 def test_exportar_proyecto_deja_evento(ent):

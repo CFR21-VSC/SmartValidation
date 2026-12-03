@@ -18,8 +18,8 @@ from test_hallazgos_servidor import Srv
 SECRET = "t" * 40
 P = "proj_1900000201_aaaaaa"      # PLA-001 abierta, PLA-002 finalizada (snapshot), PLA-003 finalizada solo en ejecuciones
 PF = "proj_1900000202_bbbbbb"     # proyecto finalizado
-PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-prueba").decode()
-PNG2 = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-otra").decode()
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-prueba").decode()
+PNG2 = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-otra").decode()
 SNAP = {"systemInfo": {}, "groups": [], "protocols": [], "projectData": {},
         "tests": [{"id": "PLA-001", "finalized": False},
                   {"id": "PLA-002", "finalized": True,

@@ -62,6 +62,44 @@ def tipo_por_firma(datos: bytes):
     return None
 
 
+def dimensiones(datos: bytes):
+    """(ancho, alto) leidos de la cabecera de un PNG, JPEG o WebP, o None si no se pueden determinar. Solo
+    lee estructura (no decodifica pixeles): no necesita Pillow ni gasta memoria."""
+    try:
+        tipo = tipo_por_firma(datos)
+        if tipo == "image/png" and len(datos) >= 24:
+            return int.from_bytes(datos[16:20], "big"), int.from_bytes(datos[20:24], "big")
+        if tipo == "image/webp" and len(datos) >= 30:
+            fmt = datos[12:16]
+            if fmt == b"VP8X":
+                return 1 + int.from_bytes(datos[24:27], "little"), 1 + int.from_bytes(datos[27:30], "little")
+            if fmt == b"VP8L" and datos[20] == 0x2F:
+                bits = int.from_bytes(datos[21:25], "little")
+                return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
+            if fmt == b"VP8 " and datos[23:26] == b"\x9d\x01\x2a":
+                return int.from_bytes(datos[26:28], "little") & 0x3FFF, int.from_bytes(datos[28:30], "little") & 0x3FFF
+        if tipo == "image/jpeg":
+            i, n = 2, len(datos)
+            while i + 9 < n:
+                if datos[i] != 0xFF:
+                    i += 1
+                    continue
+                marca = datos[i + 1]
+                if marca == 0xFF:
+                    i += 1
+                    continue
+                if marca in (0xD8, 0x01) or 0xD0 <= marca <= 0xD7:
+                    i += 2
+                    continue
+                largo = int.from_bytes(datos[i + 2:i + 4], "big")
+                if 0xC0 <= marca <= 0xCF and marca not in (0xC4, 0xC8, 0xCC):
+                    return int.from_bytes(datos[i + 7:i + 9], "big"), int.from_bytes(datos[i + 5:i + 7], "big")
+                i += 2 + max(largo, 2)
+    except Exception:
+        return None
+    return None
+
+
 def _tramo_ok(t):
     return t not in ("", ".", "..") and bool(_SEGMENTO.match(t))
 

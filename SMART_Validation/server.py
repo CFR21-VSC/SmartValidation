@@ -325,6 +325,9 @@ def _db_init():
         "ALTER TABLE evidence_images ADD COLUMN created_at DOUBLE PRECISION",
         "ALTER TABLE evidence_images ADD COLUMN created_by TEXT",
         "ALTER TABLE evidence_images ADD COLUMN updated_by TEXT",
+        # Paso 1.2: 1 = el servidor recodifico esta imagen antes de dejar de hacerlo (sha256 = lo guardado,
+        # orig_sha256 = lo que subio el cliente). No se reescribe ninguna imagen; solo se marca para poder consultarlas.
+        "ALTER TABLE evidence_images ADD COLUMN recodificada_antes INTEGER DEFAULT 0",
         # Logo de la empresa partner/cliente (projects.cliente, ya existente, es el nombre --
         # no se duplica el campo). Cuando hay logo cargado, sale junto al de DRP Assurance en
         # portada/header/footer de TODOS los PDF del proyecto (ver template-base.js). Gateado
@@ -336,6 +339,15 @@ def _db_init():
             db.execute(_migration)
         except Exception:
             pass
+
+    # Marca idempotente de las imagenes que el servidor recodifico (las nuevas siempre tienen sha256 = orig_sha256,
+    # asi que nunca coinciden con la condicion; una imagen reemplazada vuelve a 0 al guardarse).
+    try:
+        db.execute("UPDATE evidence_images SET recodificada_antes=1 WHERE COALESCE(recodificada_antes, 0)=0 "
+                   "AND sha256 IS NOT NULL AND sha256<>'' AND orig_sha256 IS NOT NULL AND orig_sha256<>'' "
+                   "AND sha256<>orig_sha256")
+    except Exception:
+        pass
 
     _ensure_project_code_column(db)
     # documents pasa a ser unico por (project_id, code) en vez de por tipo; nunca lanza ni tumba el arranque
@@ -747,6 +759,25 @@ def _borrar_r2_plano_de_proyecto(db, proj_id: str, claves: "list[str]") -> "tupl
 
 class _AlmacenamientoCaido(Exception):
     """El objeto de una evidencia guardada fuera de la base no responde y la fila no tiene copia en `data`."""
+
+
+def _inspeccionar_data_uri(uri):
+    """(tipo_real, bytes_estimados) de un data URI de imagen, mirando solo el comienzo del contenido: el tipo sale de
+    la FIRMA de los bytes (PNG, JPEG o WebP) y se ignora el tipo declarado. (None, 0) si no es una imagen admitida."""
+    if not isinstance(uri, str) or not uri.startswith("data:") or "," not in uri[:200]:
+        return None, 0
+    cabecera, b64 = uri.split(",", 1)
+    if ";base64" not in cabecera:
+        return None, 0
+    inicio = b64[:32]
+    try:
+        tipo = evidence_store.tipo_por_firma(base64.b64decode(inicio + "=" * (-len(inicio) % 4), validate=False))
+    except Exception:
+        return None, 0
+    if not tipo:
+        return None, 0
+    relleno = 2 if b64.endswith("==") else (1 if b64.endswith("=") else 0)
+    return tipo, max(0, len(b64) * 3 // 4 - relleno)
 
 
 def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
@@ -5593,37 +5624,52 @@ class SyncHandler(BaseHTTPRequestHandler):
             return data                                   # red de seguridad: el objeto no responde, la fila conserva data
         raise _AlmacenamientoCaido(storage)
 
-    def _store_evidence(self, db, cid: str, proj_id: str, data_uri: str, now: float) -> bool:
-        """Persist one evidence image.
-        Always stores the data-URI inline in SQLite (guaranteed retrieval).
-        Also uploads to R2 when configured — R2 is a CDN backup, not the source of truth."""
+    def _store_evidence(self, db, cid: str, proj_id: str, raw: bytes, mime: str, user, now: float) -> "dict | None":
+        """Guarda UNA imagen de evidencia con los bytes exactamente como llegaron (sin recodificar). `mime` ya es el
+        tipo real (de la firma). La huella unica es el SHA-256 de esos bytes: sha256 == orig_sha256.
+        Devuelve {sha256, size, alta, igual, anterior, created_at} o None si el id es de otro proyecto o la base fallo.
+        `igual`: ya estaba guardada esa misma huella (no se escribe nada; el llamador no audita)."""
         # compound_id es clave global: nunca crear/reemplazar una imagen que pertenece a otro proyecto
         # (los llamadores ya responden 403; esto cubre cualquier ruta nueva y se repite en el UPSERT por carreras).
         cid = str(cid)[:300]
         if self._evidence_owned_by_other(db, cid, proj_id):
-            return False
-        # Reencode PNG sin pérdida (píxeles verificados idénticos) y huellas SHA-256 de lo recibido y lo guardado.
-        data_uri, _info = image_opt.optimizar_data_uri(data_uri)
-        use_r2 = _r2 is not None and _r2.is_configured()
-        if use_r2:
-            ok = _r2.put_image(cid, data_uri)
-            if not ok:
-                print(f"[R2] Fallo al subir {cid} (no crítico — imagen guardada en SQLite)")
-        stored_data = data_uri  # siempre inline: SQLite es la fuente de verdad del servidor
-        stored_size = len(data_uri)
+            return None
+        sha = hashlib.sha256(raw).hexdigest()
+        previa = db.execute("SELECT sha256, storage, object_key, created_at FROM evidence_images "
+                            "WHERE compound_id=? AND project_id=?", (cid, proj_id)).fetchone()
+        if previa and previa["sha256"] == sha:
+            return {"sha256": sha, "size": len(raw), "alta": False, "igual": True, "anterior": sha,
+                    "created_at": previa["created_at"]}
+        data_uri = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+        if _r2 is not None and _r2.is_configured():
+            if not _r2.put_image(cid, data_uri):
+                print(f"[R2] Fallo al subir {cid} (no crítico — imagen guardada en la base)")
+        dim = evidence_store.dimensiones(raw)
+        ancho, alto = (dim if dim and dim[0] > 0 and dim[1] > 0 else (None, None))
+        quien = (user or {}).get("u") if isinstance(user, dict) else None
         try:
             db.execute(
-                "INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(compound_id) DO UPDATE SET "
+                "INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256, "
+                "storage, object_key, mime, width, height, created_at, created_by, updated_by, recodificada_antes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'db', NULL, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(compound_id) DO UPDATE SET "
                 "data=excluded.data, size_bytes=excluded.size_bytes, updated_at=excluded.updated_at, "
-                "sha256=excluded.sha256, orig_sha256=excluded.orig_sha256 "
+                "sha256=excluded.sha256, orig_sha256=excluded.orig_sha256, storage='db', object_key=NULL, "
+                "mime=excluded.mime, width=excluded.width, height=excluded.height, "
+                "updated_by=excluded.updated_by, recodificada_antes=0 "
                 "WHERE evidence_images.project_id = excluded.project_id",
-                (cid, proj_id, stored_data, stored_size, now, _info["sha256"], _info["orig_sha256"])
+                (cid, proj_id, data_uri, len(raw), now, sha, sha, mime, ancho, alto, now, quien,
+                 quien if previa else None)
             )
-            return True
         except Exception as exc:
             print(f"[DB] Error al registrar evidencia {cid}: {exc}")
-            return False
+            return None
+        if previa and (previa["storage"] or "db") in ("disk", "r2") and previa["object_key"]:
+            try:                                           # el objeto viejo ya no lo usa nadie: se borra despues de la fila
+                evidence_store.borrar(previa["storage"], previa["object_key"])
+            except Exception as exc:
+                print(f"[Evidence] No se pudo borrar el objeto anterior de {cid[:60]}: {type(exc).__name__}")
+        return {"sha256": sha, "size": len(raw), "alta": not previa, "igual": False,
+                "anterior": (previa["sha256"] or "") if previa else "", "created_at": now}
 
     def _api_evidence_images_get(self, proj_id, user):
         """GET /api/projects/{id}/evidence — todas las imágenes del proyecto."""
@@ -5652,7 +5698,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         del indice no trae la columna `data`. Solo las imagenes anteriores a la columna sha256 (sin huella) se leen
         de a una para calcularla una vez y guardarla."""
         rows = db.execute(
-            "SELECT compound_id, size_bytes, sha256, orig_sha256 FROM evidence_images WHERE project_id=?", (proj_id,)
+            "SELECT compound_id, size_bytes, sha256, orig_sha256, mime, width, height, recodificada_antes "
+            "FROM evidence_images WHERE project_id=?", (proj_id,)
         ).fetchall()
         index = {}
         for r in rows:
@@ -5674,6 +5721,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             index[r["compound_id"]] = {"sha256": h, "size": r["size_bytes"] or 0}
             if r["orig_sha256"] and r["orig_sha256"] != h:
                 index[r["compound_id"]]["orig_sha256"] = r["orig_sha256"]   # huella de lo que subió el cliente (PNG)
+            if r["mime"]:
+                index[r["compound_id"]]["mime"] = r["mime"]
+            if r["width"] and r["height"]:
+                index[r["compound_id"]]["width"], index[r["compound_id"]]["height"] = r["width"], r["height"]
+            if r["recodificada_antes"]:
+                index[r["compound_id"]]["recodificada"] = True      # el servidor la recodifico antes del paso 1.2
         return index
 
     def _api_evidence_batch_project(self, proj_id, user):
@@ -5703,66 +5756,21 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "results": results})
 
     def _admin_evidence_optimize(self, user):
-        """POST /admin/evidence/optimize {projectId, after?, limit?} — migra imágenes PNG ya guardadas a WebP SIN
-        PÉRDIDA, por lotes. Cada imagen se reemplaza solo si los píxeles son idénticos (image_opt lo verifica) y
-        pesa menos; si no, queda como está. Se pagina con `after` (último compound_id procesado) hasta done=true."""
+        """POST /admin/evidence/optimize — RETIRADO (paso 1.2). Recodificar cambiaba la huella de lo guardado y el
+        servidor ahora conserva los bytes tal como llegan. Se decide el permiso como antes (las respuestas de
+        acceso no cambian) y, si pasa, se responde 410. El evento `evidence_optimize` queda en el historial."""
         data = self._read_json_body()
         if data is None:
             return
         if not isinstance(data, dict):
             return self._send_json(400, {"ok": False, "error": "Body inválido"})
-        # El proyecto viene en el cuerpo y es obligatorio: se decide el permiso ANTES de cualquier otra validacion.
         proj = data.get("projectId")
         if not isinstance(proj, str) or not proj:
             return self._send_json(400, {"ok": False, "error": "projectId requerido"})
-        db = _get_db()
-        if not self._exigir(db, user, "borrar_ejecuciones", proj):
+        if not self._exigir(_get_db(), user, "borrar_ejecuciones", proj):
             return
-        try:
-            limit = max(1, min(int(data.get("limit", 15)), 40))
-        except (TypeError, ValueError):
-            limit = 15
-        after = data.get("after") or ""
-        if not isinstance(after, str):
-            return self._send_json(400, {"ok": False, "error": "after inválido"})
-        # El patrón va como parámetro: un "%" literal en el SQL rompe psycopg2 (Postgres) cuando hay parámetros.
-        sql = "SELECT compound_id, project_id, data FROM evidence_images WHERE data LIKE ? AND compound_id > ? AND project_id=?"
-        args = ["data:image/png%", after, proj]
-        sql += " ORDER BY compound_id LIMIT ?"
-        args.append(limit)
-        convertidas = conservadas = antes = despues = 0
-        try:
-            rows = db.execute(sql, tuple(args)).fetchall()
-            for r in rows:
-                nuevo, info = image_opt.optimizar_data_uri(r["data"])
-                antes += len(r["data"])
-                if info.get("optimizado") and nuevo != r["data"]:
-                    db.execute("UPDATE evidence_images SET data=?, size_bytes=?, sha256=? WHERE compound_id=? AND project_id=?",
-                               (nuevo, len(nuevo), info["sha256"], r["compound_id"], r["project_id"]))
-                    if _r2 is not None and _r2.is_configured():
-                        _r2.put_image(r["compound_id"], nuevo)
-                    convertidas += 1
-                    despues += len(nuevo)
-                else:
-                    conservadas += 1
-                    despues += len(r["data"])
-            db.commit()
-        except Exception as exc:
-            try:
-                db.rollback()
-            except Exception:
-                pass
-            print(f"[Evidence] optimize falló: {type(exc).__name__}: {exc}")
-            return self._send_json(500, {"ok": False, "error": "No se pudo optimizar este lote"})
-        print(f"[Evidence] optimize por {user.get('u')}: {convertidas} convertidas, {conservadas} sin cambio, {antes}->{despues} bytes")
-        if rows:
-            _auditar(db, user, "evidence_optimize", proj, None,
-                     f"Optimizó imágenes sin pérdida: {len(rows)} revisadas, {convertidas} convertidas, {conservadas} sin cambio, "
-                     f"{antes} -> {despues} bytes", self._get_client_ip())
-        return self._send_json(200, {"ok": True, "procesadas": len(rows), "convertidas": convertidas,
-                                     "conservadas": conservadas, "bytes_antes": antes, "bytes_despues": despues,
-                                     "next": rows[-1]["compound_id"] if rows else after,
-                                     "done": len(rows) < limit})
+        return self._send_json(410, {"ok": False, "reason": "retirado", "error": (
+            "Esta función se retiró: el servidor guarda las imágenes tal como llegan y no las recodifica.")})
 
     def _api_evidence_image_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{compound_id} — una imagen."""
@@ -5820,27 +5828,41 @@ class SyncHandler(BaseHTTPRequestHandler):
                                            _evidencia_existe(db, proj_id, str(cid)[:300]))
             if bloqueo:
                 return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
-        nuevas = {str(c)[:300]: len(d) for c, d in lote
-                  if isinstance(d, str) and d.startswith("data:") and len(d) <= self._MAX_EVIDENCE_BYTES}
-        if self._rechazar_si_supera_tope(db, proj_id, nuevas):     # todo o nada
-            return
-        altas, reemplazos = [], []
+        # Tipo real por la firma de los bytes (no por lo que diga el data URI): todo o nada.
+        validas, tipos_malos, nuevas = [], [], {}
         for cid, data in lote:
-            if not isinstance(data, str) or not data.startswith("data:"):
-                continue
-            if len(data) > self._MAX_EVIDENCE_BYTES:
+            if not isinstance(data, str) or not data.startswith("data:") or len(data) > self._MAX_EVIDENCE_BYTES:
                 continue
             cid = str(cid)[:300]
-            existia = db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
-                                 (cid, proj_id)).fetchone()
-            if self._store_evidence(db, cid, proj_id, data, now):
-                saved += 1
-                (reemplazos if existia else altas).append(cid)
-        self._auditar_subida(db, user, proj_id, altas, reemplazos, estado)
+            tipo, tam = _inspeccionar_data_uri(data)
+            if not tipo:
+                tipos_malos.append(cid)
+                continue
+            validas.append((cid, data))
+            nuevas[cid] = tam
+        if tipos_malos:
+            return self._send_json(415, {"ok": False, "reason": "tipo_no_admitido", "ids": tipos_malos[:20], "error": (
+                f"{len(tipos_malos)} archivo(s) no son una imagen PNG, JPEG o WebP: no se guardó ninguno.")})
+        if self._rechazar_si_supera_tope(db, proj_id, nuevas):     # todo o nada
+            return
+        altas, reemplazos, huellas = [], [], {}
+        for cid, data in validas:
+            tipo, raw = image_opt._split(data)
+            res = self._store_evidence(db, cid, proj_id, raw, evidence_store.tipo_por_firma(raw), user, now)
+            if res is None:
+                continue
+            saved += 1
+            if res["igual"]:
+                continue
+            (altas if res["alta"] else reemplazos).append(cid)
+            if not res["alta"]:
+                huellas[cid] = (res["anterior"], res["sha256"])
+        self._auditar_subida(db, user, proj_id, altas, reemplazos, estado, huellas)
         return self._send_json(200, {"ok": True, "saved": saved})
 
-    def _auditar_subida(self, db, user, proj_id, altas, reemplazos, estado=None):
-        """Deja constancia de evidencias subidas (altas) y reemplazadas, sin el contenido de las imágenes."""
+    def _auditar_subida(self, db, user, proj_id, altas, reemplazos, estado=None, huellas=None):
+        """Deja constancia de evidencias subidas (altas) y reemplazadas, sin el contenido de las imágenes. En los
+        reemplazos suma la huella anterior y la nueva (12 caracteres de cada una)."""
         for ids, accion, verbo in ((altas, "evidence_upload", "Subió"), (reemplazos, "evidence_replace", "Reemplazó")):
             if not ids:
                 continue
@@ -5850,13 +5872,18 @@ class SyncHandler(BaseHTTPRequestHandler):
             # Primera subida tardía: la prueba (o el proyecto) ya estaba finalizada cuando llegó la imagen.
             tardia = bool(estado) and accion == "evidence_upload" and any(
                 _evidencia_bloqueada(estado, proj_id, i) for i in ids)
+            cambios = ""
+            if accion == "evidence_replace" and huellas:
+                pares = [f"{(huellas[i][0] or 'sin huella')[:12]} -> {huellas[i][1][:12]}" for i in ids if i in huellas]
+                if pares:
+                    cambios = " (huella " + "; ".join(pares[:4]) + ("; ..." if len(pares) > 4 else "") + ")"
             _auditar(db, user, accion, proj_id, None,
                      f"{verbo} {len(ids)} evidencia(s): {_ids_resumen(cortos, 4)}"
-                     + (f" (prueba {_ids_resumen(tids, 4)})" if tids else "")
+                     + (f" (prueba {_ids_resumen(tids, 4)})" if tids else "") + cambios
                      + (" - subida tardía: la prueba ya estaba finalizada" if tardia else ""), self._get_client_ip())
 
     def _api_evidence_image_upload(self, proj_id, compound_id, user):
-        """POST /api/projects/{id}/evidence/{compound_id} — subida individual."""
+        """POST /api/projects/{id}/evidence/{compound_id} — subida individual (JSON con data URI)."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
@@ -5871,21 +5898,30 @@ class SyncHandler(BaseHTTPRequestHandler):
         body = self._read_json_body()
         if body is None:
             return
-        data = body.get("data", "")
+        data = body.get("data", "") if isinstance(body, dict) else ""
         if not isinstance(data, str) or not data.startswith("data:"):
             return self._send_json(400, {"ok": False, "error": "data URI inválida"})
         if len(data) > self._MAX_EVIDENCE_BYTES:
             return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 8 MB)"})
-        now = time.time()
+        tipo, tam = _inspeccionar_data_uri(data)
+        if not tipo:
+            return self._send_json(415, self._cuerpo_tipo_no_admitido())
         cid = str(compound_id)[:300]
-        if self._rechazar_si_supera_tope(db, proj_id, {cid: len(data)}):
+        if self._rechazar_si_supera_tope(db, proj_id, {cid: tam}):
             return
-        existia = db.execute("SELECT sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
-                             (cid, proj_id)).fetchone()
-        if not self._store_evidence(db, cid, proj_id, data, now):
+        _m, raw = image_opt._split(data)
+        res = self._store_evidence(db, cid, proj_id, raw, tipo, user, time.time())
+        if res is None:
             return self._send_json(500, {"ok": False, "error": "Error al guardar imagen"})
-        self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [], estado)
-        return self._send_json(200, {"ok": True})
+        if not res["igual"]:
+            self._auditar_subida(db, user, proj_id, [cid] if res["alta"] else [], [] if res["alta"] else [cid], estado,
+                                 {cid: (res["anterior"], res["sha256"])})
+        return self._send_json(200, {"ok": True, "sha256": res["sha256"], "size": res["size"]})
+
+    @staticmethod
+    def _cuerpo_tipo_no_admitido():
+        return {"ok": False, "reason": "tipo_no_admitido",
+                "error": "El archivo no es una imagen PNG, JPEG o WebP. Solo se guardan esos tipos."}
 
     def _api_aex_registro(self, proj_id, user):
         """POST /api/projects/{id}/aex-registro -- deja en audit_events el rastro de un AEX generado en el navegador
@@ -6536,6 +6572,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                             "FROM evidence_images GROUP BY COALESCE(storage, 'db')").fetchall():
             por.setdefault(r["st"], {"cantidad": 0, "bytes": 0}).update({"cantidad": int(r["n"]), "bytes": int(r["b"])})
         sin_huella = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE sha256 IS NULL OR sha256 = ''").fetchone()["n"]
+        recod = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM evidence_images "
+                           "WHERE recodificada_antes=1").fetchone()
         return self._send_json(200, {
             "ok": True,
             "destino_elegido": evidence_store.elegir_destino(os.environ, os.environ.get("DATABASE_URL", ""), r2_conf),
@@ -6543,6 +6581,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             "r2": {"configurado": r2_conf, "responde": r2_resp},
             "por_storage": por,
             "filas_sin_huella": int(sin_huella),
+            "recodificadas_antes": {"cantidad": int(recod["n"]), "bytes": int(recod["b"])},
         })
 
     # ── Registro de auditoría del servidor (solo lectura, solo admin) ────────

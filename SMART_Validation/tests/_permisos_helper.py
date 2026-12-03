@@ -86,7 +86,7 @@ def sembrar_proyecto(db_path, project_id, name="P", *, creado_por=None, ejecutad
             "executed_at": now, "updated_at": now,
         })
         cid = f"{project_id}_TC-IQ-001_1"
-        data = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-" + cid.encode()).decode()
+        data = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-" + cid.encode()).decode()
         _insertar(con, "evidence_images", {
             "compound_id": cid, "project_id": project_id, "data": data, "size_bytes": len(data),
             "updated_at": now, "sha256": "h-" + cid, "orig_sha256": "o-" + cid,

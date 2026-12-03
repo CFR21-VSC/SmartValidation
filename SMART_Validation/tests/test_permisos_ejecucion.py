@@ -33,7 +33,7 @@ P_AJENO = "proj_1900000003_cccccc"
 P_GRANDE = "proj_1900000004_dddddd"       # snapshot enorme
 P_BORRAR = "proj_1900000005_eeeeee"       # para las pruebas destructivas
 CID = P1 + "_TC-IQ-001_1"                 # lo siembra sembrar_proyecto
-PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-prueba").decode()
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-prueba").decode()
 
 USUARIOS = {"sa_u": ("admin", True), "adm_a": ("admin", False), "adm_b": ("admin", False),
             "ana_a": ("analyst", False), "aud_a": ("auditor", False), "cli_a": ("client", False)}
@@ -351,7 +351,7 @@ def test_optimize_exige_proyecto(ent):
     r = ent.llamar("sa_u", "POST", "/admin/evidence/optimize", {"projectId": P1})
     assert (r.status_code, _razon(r)) == (403, "superadmin_sin_tareas"), r.text
     r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert r.status_code == 200 and r.json()["ok"] is True, r.text
+    assert r.status_code == 410 and _razon(r) == "retirado", r.text      # paso 1.2: pasa el permiso y la funcion esta retirada
 
 
 # ───────────────────────── sesion movil (Review Focus 3, lado servidor) ─────────────────────────
@@ -474,7 +474,7 @@ def test_cruce_de_evidencia_sigue_bloqueado(ent):
     sembrar.commit()
     sembrar.close()
     antes = ent.fila("SELECT data, project_id FROM evidence_images WHERE compound_id=?", (ajena,))
-    otro = "data:image/png;base64," + base64.b64encode(b"\x89PNG-atacante").decode()
+    otro = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-atacante").decode()
     r = ent.llamar("adm_a", "POST", f"/api/projects/{P1}/evidence/{ajena}", {"data": otro})
     assert r.status_code == 403, r.text
     r = ent.llamar("adm_a", "POST", f"/api/projects/{P1}/evidence", {"images": {ajena: otro, P1 + "_ok_1": otro}})
@@ -514,7 +514,8 @@ def test_indice_de_evidencia_no_lee_los_bytes_de_las_imagenes(srvmod):
     db.row_factory = sqlite3.Row
     db.executescript("CREATE TABLE evidence_images (compound_id TEXT PRIMARY KEY, project_id TEXT, data TEXT, "
                      "size_bytes INTEGER, updated_at REAL, sha256 TEXT, orig_sha256 TEXT, "
-                     "storage TEXT DEFAULT 'db', object_key TEXT, mime TEXT);")
+                     "storage TEXT DEFAULT 'db', object_key TEXT, mime TEXT, width INTEGER, height INTEGER, "
+                     "recodificada_antes INTEGER DEFAULT 0);")
     db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('p_a', 'P', 'data:image/png;base64,AAAA', 24, 1, 'h-a', 'o-a')")
     db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('p_b', 'P', 'data:image/png;base64,BBBB', 24, 1, 'h-b', 'h-b')")
     db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('p_viejo', 'P', 'data:image/png;base64,CCCC', 24, 1, NULL, NULL)")
