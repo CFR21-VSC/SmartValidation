@@ -62,7 +62,7 @@ html body #packageList span[style*="display:inline-block"] {
 }
 html body #packageList span[style*="font-weight:600"] {
   color: var(--sv-texto) !important;
-  font-family: var(--sv-mono);
+  font-family: var(--sv-fuente);
   font-size: var(--sv-t-2) !important;
   font-weight: 500 !important;
 }
@@ -100,7 +100,9 @@ html body .vs-header {
 }
 html body .vs-hdr-title { color: var(--sv-marino); font-size: var(--sv-t-2); letter-spacing: 0.12em; font-weight: 600; }
 html body .vs-hdr-sep { background: var(--sv-linea); }
-html body .vs-hdr-group { gap: var(--sv-e-2); }
+html body .vs-hdr-group { gap: var(--sv-e-1); }
+html body .vs-hdr-sep { margin: 0 var(--sv-e-2) !important; }
+html body .vs-header { padding: 0 var(--sv-e-3); }
 /* selectores */
 html body .vs-header select.vs-hdr-select,
 html body .vs-header .vs-toolbar select {
@@ -113,14 +115,16 @@ html body .vs-header .vs-toolbar select {
   font-size: var(--sv-t-2);
   font-family: var(--sv-fuente);
 }
-html body .vs-header select.vs-hdr-select-project { border-color: var(--sv-marino-2) !important; font-weight: 600; max-width: 280px; }
+html body .vs-header select.vs-hdr-select-project { border-color: var(--sv-marino-2) !important; font-weight: 600; max-width: 190px; }
+html body .vs-header select.vs-hdr-select { max-width: 140px; padding: 0 4px; }
+html body .vs-header button.vs-hdr-btn { padding: 0 8px !important; }
 html body .vs-header select.vs-hdr-select-examples { color: var(--sv-texto) !important; }
 html body .vs-header select.vs-hdr-select:focus { border-color: var(--sv-marino-2) !important; outline: 2px solid var(--sv-marino-2); outline-offset: 1px; }
 /* botones: secundario por defecto */
 html body .vs-header button.vs-hdr-btn,
 html body .vs-header .vs-toolbar button.vs-btn-action {
   height: 34px;
-  padding: 0 var(--sv-e-3);
+  padding: 0 9px;
   background: var(--sv-superficie) !important;
   border: 1px solid var(--sv-linea) !important;
   border-radius: var(--sv-radio);
