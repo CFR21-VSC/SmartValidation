@@ -21,6 +21,7 @@
     "processOwner": "",
     "gampCategory": "",
     "normativeFramework": "",
+    "escalaRiesgo": "v2",
     "extras": {
       "Documento base (URS)": "",
       "Metodología": "FMEA — ICH Q9 R1 — GAMP 5 2da Ed.",
@@ -94,18 +95,28 @@
       "escalaS": [
         {
           "valor": 1,
-          "nivel": "Baja",
-          "descripcion": ""
+          "nivel": "Muy baja",
+          "descripcion": "Sin impacto en la calidad del producto, la seguridad del paciente ni la integridad de datos GxP."
         },
         {
           "valor": 2,
-          "nivel": "Media",
-          "descripcion": ""
+          "nivel": "Baja",
+          "descripcion": "Impacto indirecto en el proceso GxP; el resultado auditable queda comprometido parcialmente."
         },
         {
           "valor": 3,
+          "nivel": "Media",
+          "descripcion": "Impacto directo en la validez del reporte, la integridad de datos o una categorización incorrecta, corregible antes de afectar al producto."
+        },
+        {
+          "valor": 4,
           "nivel": "Alta",
-          "descripcion": ""
+          "descripcion": "Impacto directo en la calidad del producto o en registros GxP críticos: datos alterados o perdidos pero recuperables, o una decisión de calidad basada en un resultado incorrecto."
+        },
+        {
+          "valor": 5,
+          "nivel": "Muy alta",
+          "descripcion": "Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos."
         }
       ],
       "escalaP": [
@@ -144,22 +155,22 @@
       ],
       "niveles": [
         {
-          "rango": "1-6",
+          "rango": "1-8",
           "nivel": "BAJO",
           "accion": "Aceptable. Monitoreo estándar."
         },
         {
-          "rango": "7-14",
+          "rango": "9-18",
           "nivel": "MEDIO",
           "accion": "Mitigación obligatoria. TC dedicado en OQ."
         },
         {
-          "rango": "15-27",
+          "rango": "20-45",
           "nivel": "ALTO",
           "accion": "Requiere control compensatorio documentado."
         }
       ],
-      "nota": "Objetivo de mitigación: todos los riesgos con RI ALTO (≥15) deberán reducirse a RR MEDIO o BAJO tras aplicar controles. La SEVERIDAD nunca se reduce con mitigación: es propiedad inherente del peligro."
+      "nota": "Un riesgo con S = 5 nunca queda en BAJO (como mínimo MEDIO). Objetivo de mitigación: todos los riesgos con RI ALTO (≥20) deberán reducirse a RR MEDIO o BAJO tras aplicar controles. La SEVERIDAD nunca se reduce con mitigación: es propiedad inherente del peligro."
     },
     {
       "tipo": "tabla-fmea",
@@ -189,8 +200,8 @@
       "columnas": [
         "Módulo",
         "Riesgos evaluados",
-        "RI ALTO (≥15)",
-        "RI MEDIO (7-14)",
+        "RI ALTO (≥20)",
+        "RI MEDIO (9-18)",
         "RR ALTO"
       ],
       "widths": [

@@ -9,7 +9,7 @@
    - Procedimiento numerado (3-12 pasos por TC) — comportamiento operacional.
    - Criterio de aceptación único consolidado al pie de cada TC.
    - TCs identificados como POSITIVO o NEGATIVO.
-   - Nivel de criticidad (CRÍTICO/ALTO/MEDIO/BAJO) derivado del RPN del RA.
+   - Nivel de riesgo (ALTO/MEDIO/BAJO) del RA vinculado (escala unica: ver ra.js, VS.riskScale).
 
    Estructura típica del POQ:
    1. Propósito y objetivo
