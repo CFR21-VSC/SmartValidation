@@ -2,7 +2,7 @@
 // titulo a la izquierda y, a la derecha, las acciones de la seccion (la primaria en marino, las demas secundarias
 // y las poco frecuentes dentro de "Mas acciones"). Los rotulos se normalizan al pintar; las claves no se tocan.
 import { el, vaciar } from '../dom.js';
-import { mostrarClasica, abrirProyecto, listarAcciones, ejecutar, alCambiarEstado, estadoClasica } from '../legacy-frame.js';
+import { mostrarClasica, abrirProyecto, listarAcciones, ejecutar, alCambiarEstado, estadoClasica, fijarSeccion, cerrarVentanas, ocultarClasica } from '../legacy-frame.js';
 import { rotuloAccion, repartirAcciones } from '../acciones.js';
 
 function botonAccion(accion, clase, alFallar) {
@@ -65,7 +65,7 @@ function armarBarra(barra, claves, principales, avisar) {
   if (resto.length) { escucharMenus(); barra.appendChild(menuMasAcciones(resto, avisar)); }
 }
 
-// ctx: { vista, clasica, titulo, subtitulo?, acciones, principales?, aviso?: {texto, enlace, hash}, proyectoId?, autoEjecutar?,
+// ctx: { vista, clasica, seccion (clave que se le informa a la clasica), sinClasica?, titulo, subtitulo?, acciones, principales?, aviso?: {texto, enlace, hash}, proyectoId?, autoEjecutar?,
 //        sinCabecera?, slotAcciones?, vigente(), alFallarProyecto() }
 // sinCabecera: la pantalla que lo incrusta ya tiene su propio encabezado (h1) y pasa slotAcciones, el lugar de sus acciones.
 export async function renderSeccionClasica(ctx) {
@@ -74,12 +74,13 @@ export async function renderSeccionClasica(ctx) {
   if (ctx.slotAcciones) vaciar(barra);
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, ctx.titulo);
   vaciar(ctx.vista);
-  ctx.vista.append(
-    ctx.sinCabecera ? null : el('div', { class: 'sv-cabecera' },
+  // Node.append() escribe "null" si recibe null: solo se agregan nodos reales.
+  if (!ctx.sinCabecera) {
+    ctx.vista.appendChild(el('div', { class: 'sv-cabecera' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, ctx.subtitulo ? el('span', { class: 'sv-sub' }, ctx.subtitulo) : null),
-      barra),
-    avisos
-  );
+      barra));
+  }
+  ctx.vista.appendChild(avisos);
   if (ctx.aviso) {
     avisos.appendChild(el('div', { class: 'sv-aviso', role: 'note' },
       ctx.aviso.texto, el('a', { href: ctx.aviso.hash }, ctx.aviso.enlace), '.'));
@@ -88,6 +89,14 @@ export async function renderSeccionClasica(ctx) {
     vaciar(avisos);
     avisos.appendChild(el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'status' }, texto));
   };
+  if (ctx.sinClasica) {
+    // Seccion sin pantalla clasica: solo el aviso. Se cierra lo que haya quedado abierto de la seccion anterior.
+    fijarSeccion(ctx.seccion);
+    cerrarVentanas();
+    ocultarClasica();
+    return titulo;
+  }
+  fijarSeccion(ctx.seccion);
   try {
     await mostrarClasica(ctx.clasica);
     if (!ctx.vigente()) return titulo;

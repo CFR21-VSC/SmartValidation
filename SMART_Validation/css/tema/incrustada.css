@@ -1,1 +1,126 @@
-/* Tema nuevo sobre la pagina clasica: incrustada. Colores solo desde ui/tokens.css. */
+/* Tema nuevo sobre la pagina clasica: incrustada. Colores solo desde ui/tokens.css.
+   Todo lo de este archivo aplica unicamente con ?embed=1 (clase sv-embed en <html>).
+   El marco le dice a la clasica en que seccion esta (SVLegacy.setSection, js/embed-mode.js):
+     html.sv-sec-<clave>  seccion actual
+     html.sv-sec-pagina   la seccion NO es Ejecucion: se oculta el arbol y la zona de trabajo y su ventana ocupa el area
+     html.sv-sec-vacia    la ventana de la seccion esta cerrada (o la seccion no tiene): se muestra #svSecVacia */
+
+/* ---------- 1. Cada seccion muestra solo lo suyo ---------- */
+html.sv-embed.sv-sec-pagina,
+html.sv-embed.sv-sec-pagina body {
+  background: var(--sv-fondo);
+  color: var(--sv-texto);
+  font-family: var(--sv-fuente);
+}
+/* El arbol de pruebas y la zona de ejecucion solo existen en Ejecucion. */
+html.sv-embed.sv-sec-pagina .app-body,
+html.sv-embed.sv-sec-pagina #capture-session-banner {
+  display: none !important;
+}
+
+/* ---------- 2. La ventana de la seccion ocupa el area como una pagina ---------- */
+/* Suite de proyectos y dossier: la superposicion oscura y la tarjeta flotante pasan a ser la pagina. */
+html.sv-embed.sv-sec-pagina :is(#modalProyectos, #modalDossier) {
+  background: var(--sv-fondo);
+  padding: 0 !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+}
+html.sv-embed.sv-sec-pagina :is(#modalProyectos, #modalDossier) > .modal-content {
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: none !important;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Contexto del sistema: de panel desplegable a pagina. */
+html.sv-embed.sv-sec-pagina #sysInfoPanel.open {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--sv-superficie);
+}
+html.sv-embed.sv-sec-pagina #sysInfoPanel.open .sys-panel-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--sv-e-5);
+  box-sizing: border-box;
+}
+
+/* Sin boton de cerrar que deje la seccion vacia (en Documentos el editor si se puede cerrar: tiene su aviso). */
+html.sv-embed.sv-sec-pagina:not(.sv-sec-documentos) :is(
+  #modalProyectos .modal-themed-close,
+  #modalDossier button[onclick="closeDossierPanel()"],
+  #anaModal .ana-close,
+  #closeAuditViewer
+) {
+  display: none !important;
+}
+
+/* ---------- 3. Estado vacio: la ventana de la seccion esta cerrada ---------- */
+#svSecVacia { display: none; }
+html.sv-embed.sv-sec-vacia #svSecVacia {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;                 /* debajo de las ventanas (9100 o mas), encima de todo lo demas */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sv-e-4);
+  padding: var(--sv-e-6);
+  background: var(--sv-fondo);
+  color: var(--sv-texto);
+  font-family: var(--sv-fuente);
+  text-align: center;
+}
+#svSecVacia .sv-sec-vacia__texto {
+  margin: 0;
+  max-width: 48ch;
+  font-size: var(--sv-t-3);
+  color: var(--sv-texto-suave);
+}
+#svSecVacia .sv-sec-vacia__boton {
+  min-height: 36px;
+  padding: 0 var(--sv-e-4);
+  border: 1px solid var(--sv-marino);
+  border-radius: var(--sv-radio);
+  background: var(--sv-marino);
+  color: var(--sv-superficie);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#svSecVacia .sv-sec-vacia__boton:hover { background: var(--sv-marino-2); }
+#svSecVacia .sv-sec-vacia__boton:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+#svSecVacia .sv-sec-vacia__boton[hidden] { display: none; }
+
+/* ---------- 4. Ventanas dentro del alto del iframe ---------- */
+/* Toda ventana entra en el alto disponible, con desplazamiento interno; el pie de botones queda siempre a la vista. */
+html.sv-embed .modal > .modal-content,
+html.sv-embed .drp-dialog {
+  max-height: calc(100vh - var(--sv-e-5) * 2);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+html.sv-embed .modal > .modal-content > .modal-actions:last-child,
+html.sv-embed #modalBookCoverConfig > .modal-content > div:last-child {
+  position: sticky;
+  bottom: calc(-1 * var(--spacing-xl, 32px));   /* el padding de la ventana queda por debajo del pie */
+  z-index: 1;
+  padding-bottom: var(--sv-e-3);
+  background: var(--sv-superficie);
+}
+
+/* ---------- 5. Encabezado del protocolo en el arbol: el titulo usa el ancho disponible ---------- */
+/* El codigo y las marcas pasan a otra linea en vez de aplastar el titulo a una palabra por linea. */
+html.sv-embed .protocol-header { flex-wrap: wrap; row-gap: var(--sv-e-1); }
+html.sv-embed .protocol-header .protocol-name { flex: 1 1 9em; min-width: 9em; overflow-wrap: break-word; }

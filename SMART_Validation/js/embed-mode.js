@@ -25,7 +25,9 @@
     ':root.sv-embed{--h-header:0px;--h-toolbar:0px;--h-body:100vh;}' +
     '.sv-embed .app-header,.sv-embed .app-toolbar,.sv-embed #splashScreen{display:none!important;}' +
     // El aviso de inactividad lo muestra el marco (una sola vez); la logica de cierre de la clasica sigue activa.
-    '.sv-embed #_idleWarnToast{display:none!important;}';
+    '.sv-embed #_idleWarnToast{display:none!important;}' +
+    // El proyecto lo elige el marco: la clasica no ofrece el aviso "el servidor tiene el proyecto...".
+    '.sv-embed #_serverSyncBanner{display:none!important;}';
   document.head.appendChild(estilo);
 
   function texto(el) {
@@ -69,6 +71,124 @@
     } catch (_) { return null; }
   }
 
+
+  // ---- Secciones del marco ----
+  // El marco le dice a la clasica en que seccion esta (SVLegacy.setSection). La clasica es una sola pantalla
+  // (arbol de pruebas + zona de ejecucion + ventanas); en cada seccion se muestra solo lo propio:
+  //  - 'ventana': la ventana de la seccion, que pasa a ocupar el area como una pagina (ver css/tema/incrustada.css).
+  //  - 'abierta': como saber si esa ventana esta abierta; 'abrir': accion (key de listActions) que la abre.
+  //  - 'mensaje' / 'boton': texto y boton del estado vacio (ventana cerrada o seccion sin ventana).
+  // Ejecucion es la unica que muestra el arbol y la zona de trabajo.
+  var SECCIONES = {
+    ejecucion: null,
+    gestionar: { ventana: '#modalProyectos', abrir: 'btnSuiteProyectos', mensaje: 'La suite de proyectos está cerrada.', boton: 'Abrir la suite de proyectos' },
+    trazabilidad: { ventana: '#anaModal', abrir: 'dropSuiteDoc:37', mensaje: 'El análisis de trazabilidad está cerrado.', boton: 'Abrir trazabilidad' },
+    libro: { ventana: '#modalDossier', abrir: 'dropSuiteDoc:26', mensaje: 'El dossier en vivo está cerrado.', boton: 'Abrir el dossier en vivo' },
+    auditoria: { ventana: '#auditTrailViewerModal', abrir: 'dropSuiteAdmin:0', mensaje: 'El audit trail está cerrado.', boton: 'Abrir el audit trail' },
+    'admin-auditoria-local': { ventana: '#auditTrailViewerModal', abrir: 'dropSuiteAdmin:0', mensaje: 'El registro local está cerrado.', boton: 'Abrir el registro local' },
+    'admin-configuracion': { ventana: '#sysInfoPanel.open', abrir: 'dropSuiteAdmin:1', mensaje: 'El contexto del sistema está cerrado.', boton: 'Abrir el contexto del sistema' },
+    documentos: { ventana: '#modalValidationSuite', abrir: null, mensaje: 'No hay ningún documento abierto en el editor. Elegí uno de la lista o abrí el editor con los botones de arriba.', boton: 'Abrir el editor', abrirBoton: 'dropSuiteDoc:8', auto: false },
+    firmas: { ventana: null, mensaje: 'Las firmas de cada documento se gestionan desde su ficha en Documentos.' },
+    planillas: { ventana: null, mensaje: 'Elegí una herramienta de planillas con los botones de arriba.' }
+  };
+
+  var seccionActual = null;
+  var vacia = null;
+  var reloj = null;
+  var graciaHasta = 0; // mientras se abre sola la ventana de la seccion no se muestra el estado vacio
+
+  function claveSegura(clave) {
+    return String(clave || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  }
+
+  function ventanaAbierta(def) {
+    if (!def || !def.ventana) return false;
+    var e = document.querySelector(def.ventana);
+    if (!e) return false;
+    var cs = window.getComputedStyle(e);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  }
+
+  // Cierra toda ventana o panel que haya quedado abierto. Usa el cierre propio de cada una (los datos del editor
+  // y de los formularios no se descartan: cerrarlas solo las oculta) y, si queda alguna, la oculta.
+  function cerrarTodo() {
+    var intentar = function (f) { try { f(); } catch (_) {} };
+    intentar(function () { if (typeof window.closeProjectsModal === 'function') window.closeProjectsModal(); });
+    intentar(function () { if (typeof window.closeDossierPanel === 'function') window.closeDossierPanel(); });
+    intentar(function () { if (typeof window.closeComparisonMatrix === 'function') window.closeComparisonMatrix(); });
+    intentar(function () { if (typeof window.closeValidationSuite === 'function') window.closeValidationSuite(); });
+    intentar(function () { if (typeof window.closeApiKeyModal === 'function') window.closeApiKeyModal(); });
+    intentar(function () { var a = document.getElementById('auditTrailViewerModal'); if (a) a.remove(); });
+    intentar(function () { var c = document.getElementById('customModal'); if (c) c.remove(); });
+    intentar(function () { var p = document.getElementById('sysInfoPanel'); if (p) p.classList.remove('open'); });
+    intentar(function () {
+      var resto = document.querySelectorAll('[id^="modal"]');
+      for (var i = 0; i < resto.length; i++) {
+        var e = resto[i];
+        if (e.parentElement !== document.body) continue;
+        if (window.getComputedStyle(e).display !== 'none') e.style.display = 'none';
+      }
+    });
+    actualizarVacia();
+  }
+
+  function crearVacia() {
+    if (vacia || !document.body) return;
+    vacia = document.createElement('div');
+    vacia.id = 'svSecVacia';
+    vacia.setAttribute('role', 'status');
+    var texto = document.createElement('p');
+    texto.className = 'sv-sec-vacia__texto';
+    var boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'sv-sec-vacia__boton';
+    boton.addEventListener('click', function () {
+      var def = SECCIONES[seccionActual];
+      var clave = def && (def.abrirBoton || def.abrir);
+      if (clave) window.SVLegacy.runAction(clave);
+      setTimeout(actualizarVacia, 50);
+    });
+    vacia.appendChild(texto);
+    vacia.appendChild(boton);
+    document.body.appendChild(vacia);
+  }
+
+  function actualizarVacia() {
+    var raiz = document.documentElement;
+    var def = seccionActual ? SECCIONES[seccionActual] : null;
+    if (!def) { raiz.classList.remove('sv-sec-vacia'); return; }
+    crearVacia();
+    if (!vacia) return;
+    var abierta = ventanaAbierta(def);
+    if (abierta) graciaHasta = 0; // ya se abrio: si ahora se cierra, corresponde el estado vacio
+    var sinVentana = !def.ventana || (!abierta && Date.now() > graciaHasta);
+    vacia.querySelector('.sv-sec-vacia__texto').textContent = def.mensaje || '';
+    var boton = vacia.querySelector('.sv-sec-vacia__boton');
+    boton.textContent = def.boton || '';
+    boton.hidden = !(def.boton && (def.abrirBoton || def.abrir));
+    raiz.classList.toggle('sv-sec-vacia', sinVentana);
+  }
+
+  function fijarSeccion(clave) {
+    var nueva = claveSegura(clave);
+    var raiz = document.documentElement;
+    var cambio = nueva !== seccionActual;
+    Array.prototype.slice.call(raiz.classList).forEach(function (c) {
+      if (c.indexOf('sv-sec-') === 0 && c !== 'sv-sec-vacia') raiz.classList.remove(c);
+    });
+    if (cambio) { graciaHasta = 0; cerrarTodo(); }
+    seccionActual = nueva || null;
+    if (nueva) raiz.classList.add('sv-sec-' + nueva);
+    raiz.classList.toggle('sv-sec-pagina', !!(nueva && SECCIONES[nueva]));
+    raiz.classList.toggle('sv-sec-ejecucion', nueva === 'ejecucion');
+    var def = SECCIONES[nueva];
+    if (def && def.ventana && def.abrir && def.auto !== false && cambio) { graciaHasta = Date.now() + 3000; window.SVLegacy.runAction(def.abrir); }
+    actualizarVacia();
+    clearInterval(reloj);
+    if (def) reloj = setInterval(actualizarVacia, 400);
+    return true;
+  }
+
   window.SVLegacy = {
     listActions: function () {
       return elementos().map(function (a) { return { key: a.key, menu: a.menu, label: a.label }; });
@@ -80,6 +200,9 @@
       }
       return false;
     },
+    // Seccion del marco en la que esta la clasica (ver SECCIONES). Cierra las ventanas de la seccion anterior.
+    setSection: fijarSeccion,
+    closeAll: cerrarTodo,
     activeProjectId: proyectoActivo,
     // Promesa con el nombre del proyecto activo (de IndexedDB) o null.
     activeProjectName: function () {

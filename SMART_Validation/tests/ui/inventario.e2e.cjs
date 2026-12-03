@@ -191,6 +191,14 @@ async function crearProyecto(base, datos) {
         ok(propios.length === 0 && !(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (sin pagina clasica ni botones clasicos)');
         continue;
       }
+      if (def.sinClasica) {
+        // Seccion sin pantalla clasica (Firmas): solo el aviso con su enlace; la pagina clasica no se muestra.
+        await m.waitForSelector('.sv-aviso a', { timeout: 10000 });
+        ok(def.acciones.length === 0 && await m.locator('.sv-barra-acciones button').count() === 0 && !(await m.locator('iframe').isVisible()), '(c) ' + clave + ': sin acciones clasicas ni pagina clasica (solo el aviso)');
+        const destino = await m.locator('.sv-aviso a').getAttribute('href');
+        ok(/^#proyecto\/.+\/documentos$/.test(destino), '(c) ' + clave + ': el enlace lleva a ' + destino);
+        continue;
+      }
       await m.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
       if (clave === 'gestionar') await esperar(500);
       const n = await m.locator('.sv-barra-acciones button').count();

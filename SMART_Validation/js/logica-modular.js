@@ -6714,16 +6714,18 @@ function createProtocolElement(protocol, searchQuery) {
     header.className = 'protocol-header' + (protocol.id === activeProtocolId ? ' active' : '') + (protocol.finalized ? ' finalized' : '');
 
     const icon = (protocol.collapsed && !searchQuery) ? '▶' : '▼';
-    const typeLabel = `[${protocol.type}]`;
+    // Sin tipo o sin codigo (protocolos importados o antiguos) no se muestra el chip vacio ni "[undefined]".
+    const typeChip = protocol.type ? `<span class="protocol-type">${escapeHtml(`[${protocol.type}]`)}</span>` : '';
+    const codeChip = protocol.code ? `<span class="protocol-code">${escapeHtml(protocol.code)}</span>` : '';
     const finalizedBadge = protocol.finalized
         ? `<span class="protocol-finalized-badge" title="Protocolo finalizado el ${protocol.finalizedDate ? new Date(protocol.finalizedDate).toLocaleDateString('es-AR') : ''}">FINALIZADO</span>`
         : '';
 
     header.innerHTML = `
         <span class="protocol-icon" onclick="toggleProtocol('${escapeHtml(protocol.id)}')">${icon}</span>
-        <span class="protocol-type">${escapeHtml(typeLabel)}</span>
+        ${typeChip}
         <span class="protocol-name" onclick="selectProtocol('${escapeHtml(protocol.id)}')">${escapeHtml(protocol.name)}</span>
-        <span class="protocol-code">${escapeHtml(protocol.code)}</span>
+        ${codeChip}
         ${finalizedBadge}
         <button class="test-menu-btn" onclick="showProtocolContextMenu(event, '${escapeHtml(protocol.id)}')">⋮</button>
     `;
@@ -7088,8 +7090,8 @@ function renderWorkArea() {
     if (!activeTestId) {
         container.innerHTML = `
             <div class="empty-state">
-                <p>Selecciona una prueba para comenzar</p>
-                <p>o crea una nueva desde el menú GESTIÓN</p>
+                <p>Selecciona una prueba del árbol para comenzar</p>
+                <p>o creá un protocolo o una prueba con los botones de arriba</p>
             </div>
         `;
         return;
