@@ -1087,7 +1087,7 @@
             <div style="display:flex; align-items:center; gap:12px; padding:12px 18px; background:#1F3C56; color:#FFF; border-radius:6px 6px 0 0;">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
                 <h3 style="flex:1; margin:0; color:#FFF; font-size:15px;">Vista Previa del Libro de Validación</h3>
-                <span id="bookPreviewMeta" style="font-size:11px; color:#C8DCEE; italic:true;">— compilado —</span>
+                <span id="bookPreviewMeta" style="font-size:11px; color:#C8DCEE; font-style:italic;">— compilado —</span>
                 <button id="bookAttachBtn" onclick="ValidationSuite.bookPreview.attachToProject()" style="background:#C8921A; color:#1F3C56; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:700; font-size:12px;" title="Adjuntar este PDF a la carpeta del proyecto activo (IndexedDB)">📎 Adjuntar al proyecto</button>
                 <button onclick="ValidationSuite.bookPreview.download()" style="background:#1E7E34; color:#FFF; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:600; font-size:12px;">Descargar PDF</button>
                 <button onclick="ValidationSuite.bookPreview.close()" style="background:rgba(255,255,255,0.15); color:#FFF; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-size:18px; line-height:1;">&times;</button>
@@ -4725,14 +4725,14 @@
 <!-- ═══════════════════════════════════════════════════
      MODAL — MapeoGxP (iframe overlay, process-map.html)
      ═══════════════════════════════════════════════════ -->
-<div id="modalProcessMap" style="display:none; position:fixed; inset:0; z-index:9800; flex-direction:column; background:#0f172a;">
+<div id="modalProcessMap" style="display:none; position:fixed; inset:0; z-index:9800; flex-direction:column; background:var(--sv-fondo);">
 
     <!-- Barra superior del modal -->
-    <div style="height:46px; background:#0f172a; border-bottom:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; padding:0 16px; gap:12px; flex-shrink:0;">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#C8921A" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-        <span style="font-size:13px; color:#94a3b8; font-family:Inter,system-ui,sans-serif;"><strong style="color:#C8921A">Mapeo</strong><strong style="color:#f1f5f9">GxP</strong> <span style="color:#64748b; font-weight:400;">— Mapeador de Procesos</span></span>
+    <div style="height:46px; background:var(--sv-marino); border-bottom:1px solid var(--sv-dorado); display:flex; align-items:center; padding:0 16px; gap:12px; flex-shrink:0;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="stroke:var(--sv-dorado)" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span style="font-size:14px; color:var(--sv-sobre-marino); font-family:var(--sv-fuente);"><strong style="color:var(--sv-dorado)">Mapeo</strong><strong style="color:var(--sv-superficie)">GxP</strong> <span style="color:var(--sv-sobre-marino-suave); font-weight:400;">— Mapeador de Procesos</span></span>
         <div style="flex:1"></div>
-        <button onclick="closeProcessMap()" style="background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.12); color:#cbd5e1; padding:5px 14px; border-radius:5px; font-size:12px; font-family:inherit; cursor:pointer; display:flex; align-items:center; gap:6px;">
+        <button onclick="closeProcessMap()" style="background:transparent; border:1px solid var(--sv-sobre-marino-suave); color:var(--sv-superficie); padding:6px 14px; border-radius:var(--sv-radio); font-size:13px; font-family:inherit; cursor:pointer; display:flex; align-items:center; gap:6px;">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             Cerrar mapa
         </button>
