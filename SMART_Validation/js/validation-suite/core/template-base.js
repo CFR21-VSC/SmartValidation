@@ -162,6 +162,9 @@
     // Identificador de documento GxP en una sola pieza (TC-OQ-029, URS-NF-001, RA-007, COMP-SW-01, GAP-001...)
     const RE_ID_GXP = /^[A-Z]{2,5}(-[A-Z0-9]{1,5}){0,3}-\d{2,4}$/;
 
+    // Palabra suelta de encabezado de tabla ("Paso", "Valor", "Estado"): no deberia partirse en dos renglones
+    const RE_PALABRA = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9.]{3,14}$/;
+
     /** Ancho estimado (pt) de un texto en Roboto, a proposito un poco por encima del real (se prefiere sobrar). */
     function vsAnchoEstimado(texto, fontSize, bold) {
         let em = 0;
@@ -175,7 +178,7 @@
     }
 
     /** Recorre el contenido pdfMake y, en cada tabla de anchos numericos, ensancha las columnas cuyo identificador
-     *  (TC-OQ-029, URS-001...) no entra en una sola linea, quitandoles el ancho a las columnas mas anchas. La suma de
+     *  (TC-OQ-029, URS-001...) o palabra de encabezado no entra en una sola linea, quitandoles el ancho a las columnas mas anchas. La suma de
      *  anchos no cambia: el borde derecho de la tabla queda donde estaba. Modifica el arbol en el lugar (se llama
      *  sobre el clon que usa renderDocument). */
     function vsAjustarColumnasId(nodos) {
@@ -189,28 +192,40 @@
         };
         function ajustar(tabla) {
             const w = tabla.widths, body = tabla.body;
-            if (!Array.isArray(w) || !Array.isArray(body) || !w.length || !w.every(x => typeof x === 'number')) return;
-            const need = w.map(() => 0);
-            body.forEach(fila => Array.isArray(fila) && fila.forEach((c, i) => {
+            if (!Array.isArray(w) || !Array.isArray(body) || !w.length) return;
+            if (!w.every(x => typeof x === 'number' || x === '*')) return;
+            const conEstrella = w.some(x => x === '*');
+            const needId = w.map(() => 0), needHdr = w.map(() => 0);
+            body.forEach((fila, r) => Array.isArray(fila) && fila.forEach((c, i) => {
                 if (i >= w.length || c == null || (c.colSpan && c.colSpan > 1)) return;
-                const t = typeof c === 'string' ? c : (typeof c.text === 'string' ? c.text : null);
-                if (!t || !RE_ID_GXP.test(t.trim())) return;
-                const e = vsAnchoEstimado(t.trim(), (c && c.fontSize) || 10, !!(c && c.bold)) + margenH(c && c.margin) + 1;
-                if (e > need[i]) need[i] = e;
+                const t0 = typeof c === 'string' ? c : (typeof c.text === 'string' ? c.text : null);
+                const t = t0 && t0.trim();
+                if (!t) return;
+                const e = () => vsAnchoEstimado(t, (c && c.fontSize) || 10, !!(c && c.bold)) + margenH(c && c.margin) + 1;
+                // identificadores de hasta 12 caracteres en cualquier fila; en el encabezado, tambien palabras sueltas ("Paso")
+                if (t.length <= 12 && RE_ID_GXP.test(t)) needId[i] = Math.max(needId[i], e());
+                else if (r === 0 && RE_PALABRA.test(t)) needHdr[i] = Math.max(needHdr[i], e());
             }));
-            if (!need.some((n, i) => n > w[i])) return;
-            const orig = w.slice();
-            const piso = (j) => Math.max(need[j], MIN_COL, Math.floor(orig[j] * 0.7));
-            for (let i = 0; i < w.length; i++) {
-                let falta = Math.ceil(need[i] - w[i]);
-                if (falta <= 0) continue;
-                const donantes = w.map((_, j) => j).filter(j => j !== i).sort((a, b) => w[b] - w[a]);
-                for (const j of donantes) {
-                    if (falta <= 0) break;
-                    const da = Math.min(falta, Math.max(0, w[j] - piso(j)));
-                    w[j] -= da; w[i] += da; falta -= da;
+            const orig = w.map(x => (typeof x === 'number' ? x : 0));
+            // Se atiende primero a los identificadores y despues a los encabezados; las columnas numericas pasan a
+            // ensancharse a costa de la '*' (si la hay) o de las columnas mas anchas (sin bajar del 70 % de su ancho).
+            function atender(need) {
+                for (let i = 0; i < w.length; i++) {
+                    if (typeof w[i] !== 'number') continue;
+                    let falta = Math.ceil(need[i] - w[i]);
+                    if (falta <= 0) continue;
+                    if (conEstrella) { w[i] += falta; continue; }
+                    const piso = (j) => Math.max(needId[j], need[j], MIN_COL, Math.floor(orig[j] * 0.7));
+                    const donantes = w.map((_, j) => j).filter(j => j !== i).sort((a, b) => w[b] - w[a]);
+                    for (const j of donantes) {
+                        if (falta <= 0) break;
+                        const da = Math.min(falta, Math.max(0, w[j] - piso(j)));
+                        w[j] -= da; w[i] += da; falta -= da;
+                    }
                 }
             }
+            atender(needId);
+            atender(needHdr);
         }
         function recorrer(n) {
             if (n == null || typeof n !== 'object') return;

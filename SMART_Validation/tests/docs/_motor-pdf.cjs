@@ -78,7 +78,9 @@ function medirDefinicion(dd, anchoUtil) {
       (t.body || []).forEach(fila => (fila || []).forEach((celda, c) => {
         if (typeof w[c] !== 'number' || celda == null) return;
         const texto = typeof celda === 'string' ? celda : (celda && typeof celda.text === 'string' ? celda.text : null);
-        if (!texto || celda.colSpan > 1 || !/^[A-Z]{2,5}(-[A-Z0-9]{1,5}){0,3}-\d{2,4}$/.test(texto.trim())) return;
+        const esId = texto && texto.trim().length <= 12 && /^[A-Z]{2,5}(-[A-Z0-9]{1,5}){0,3}-\d{2,4}$/.test(texto.trim());
+        const esPalabraEncabezado = texto && fila === t.body[0] && /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9.]{3,14}$/.test(texto.trim());
+        if (!texto || celda.colSpan > 1 || !(esId || esPalabraEncabezado)) return;
         const m = (celda && celda.margin) || 0;
         const mh = typeof m === 'number' ? m * 2 : (m.length === 4 ? m[0] + m[2] : (m.length === 2 ? m[0] * 2 : 0));
         const necesita = window.__medirTexto(texto.trim(), (celda && celda.fontSize) || 10, !!(celda && celda.bold));

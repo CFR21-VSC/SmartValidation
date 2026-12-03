@@ -27,25 +27,25 @@
   "base": {
     "aex-drp-sis-001": 14,
     "ds-lims-medicorp": 10,
-    "evra-planilla-estabilidad": 4,
+    "evra-planilla-estabilidad": 5,
     "frs-lims-medicorp": 15,
     "hlra-drp-sis-001": 13,
     "iiq-drp-sis-001": 17,
-    "ioq-drp-sis-001": 19,
+    "ioq-drp-sis-001": 20,
     "ipq-drp-sis-001": 14,
     "ira-drp-sis-001": 9,
     "mtr-drp-sis-001": 14,
     "ncr-drp-sis-001": 9,
     "piq-drp-sis-001": 18,
-    "poq-drp-sis-001": 71,
+    "poq-drp-sis-001": 70,
     "ppq-drp-sis-001": 18,
     "ra-drp-sis-001": 13,
     "riq-drp-sis-001": 5,
     "roq-drp-sis-001": 5,
     "rpq-drp-sis-001": 5,
-    "rrm-drp-sis-001": 23,
-    "urs-drp-sis-001": 16,
+    "rrm-drp-sis-001": 24,
+    "urs-drp-sis-001": 17,
     "vp-drp-sis-001": 13,
-    "vsr-drp-sis-001": 9
+    "vsr-drp-sis-001": 10
   }
 }

@@ -5,7 +5,7 @@
 //   3. que ninguna tabla llega a pdfMake con el layout perdido (objeto vacio: lo que deja un clon por JSON);
 //   4. que ninguna tabla con anchos numericos supera el ancho util de la pagina (suma de anchos + rellenos + lineas);
 //   5. que las tablas de ancho completo terminan todas en el mismo borde derecho (tolerancia 1 pt);
-//   6. que ningun identificador (TC-OQ-029, URS-001...) se parte en varios renglones por columna angosta.
+//   6. que ningun identificador (TC-OQ-029, URS-001...) ni palabra de encabezado ("Paso") se parte en varios renglones por columna angosta.
 // Para registrar las paginas actuales como nueva referencia: node tests/docs/pdf-linea-base.test.cjs --actualizar
 const fs = require('fs');
 const path = require('path');
