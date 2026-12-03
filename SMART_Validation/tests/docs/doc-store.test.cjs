@@ -433,6 +433,28 @@ t('26 adoptServer reemplaza la copia local por la del servidor y limpia marcas; 
   assert.ok(!e2.conflict); assert.strictEqual(e2.serverRev, 1);
 });
 
+t('27 409 bloqueos_de_coherencia: es permanente, NO es un conflicto de version y lleva la lista del servidor', async () => {
+  const lista = [{ tipo: 'id_mal_formado', documento: 'URS', valor: 'URS-1', sugerencia: 'URS-001' }];
+  const { D, pedidos, eventos } = crear(() => fallo(409, 'bloqueos_de_coherencia', { blockingIssues: lista }));
+  const e = sucia({ code: 'RA-001', type: 'RA' });
+  const r1 = await D.syncPackage('P', [e]);
+  assert.ok(!e.conflict, 'no se confunde con el conflicto de version');
+  deep(r1.conflicts, []);
+  deep(r1.failed.map(f => f.reason), ['bloqueos_de_coherencia']);
+  deep(r1.failed[0].blockingIssues, lista);
+  assert.strictEqual(r1.failed[0].first, true);
+  assert.strictEqual(e.blocked.reason, 'bloqueos_de_coherencia');
+  deep(e.blocked.blockingIssues, lista);
+  assert.ok(D.PERMANENTES.indexOf('bloqueos_de_coherencia') >= 0);
+  await D.syncPackage('P', [e]); await D.syncPackage('P', [e]);
+  assert.strictEqual(pedidos.length, 1, 'no se reintenta mientras el contenido no cambie');
+  const ev = eventos.find(x => x.type === 'vs:docs-sync');
+  deep(ev.detail.failed[0].blockingIssues, lista);
+  const p = D.pending([e]);
+  assert.strictEqual(p[0].state, 'blocked'); assert.strictEqual(p[0].reason, 'bloqueos_de_coherencia');
+  deep(p[0].blockingIssues, lista);
+});
+
 (async () => {
   let fallos = 0;
   for (const [n, f] of tests) {
