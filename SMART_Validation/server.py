@@ -695,6 +695,56 @@ def _borrar_objetos_de_proyecto(proj_id: str) -> "tuple[int, bool]":
     return borrados, error
 
 
+def _claves_r2_planas(db, proj_id: str) -> "list[str]":
+    """Claves de R2 (objetos planos viejos, sin carpeta `ev/`) que figuran en filas de evidencia DE ESTE proyecto:
+    el compound_id de la fila (copia de respaldo que se subia con ese nombre), la clave de una fila vieja
+    `data='r2:{clave}'` y el `object_key` de una fila con storage 'r2'. La fuente de verdad es la base (por
+    project_id), nunca un prefijo de texto del id: 'proj_1_ab' es prefijo de 'proj_1_ab_x'. Hay que llamarla
+    ANTES de borrar las filas."""
+    claves = []
+    for r in db.execute("SELECT compound_id, storage, object_key, SUBSTR(data, 1, 400) AS ini "
+                        "FROM evidence_images WHERE project_id=?", (proj_id,)).fetchall():
+        claves.append(r["compound_id"])
+        if (r["ini"] or "").startswith("r2:"):
+            claves.append(r["ini"][3:])
+        if (r["storage"] or "db") == "r2" and r["object_key"]:
+            claves.append(r["object_key"])
+    return list(dict.fromkeys(c for c in claves if c))
+
+
+def _borrar_r2_plano_de_proyecto(db, proj_id: str, claves: "list[str]") -> "tuple[int, int]":
+    """Borra de R2 las claves planas de las filas del proyecto (ver _claves_r2_planas). Devuelve (borradas, pendientes).
+    Pendientes: objetos con el prefijo de texto del proyecto que NO tienen fila de ningun proyecto y por eso no se
+    sabe de quien son (pueden ser de este, de otro con id que empieza igual o de uno ya borrado): falla cerrado, no se
+    borran y se informan. Los que son de otro proyecto (por fila, o porque su clave empieza con el id de otro
+    proyecto existente cuyo id es mas largo y empieza con este) se ignoran. Tolerante a fallos de R2."""
+    if _r2 is None or not _r2.is_configured():
+        return 0, 0
+    borradas = 0
+    for clave in claves:
+        if clave.startswith(evidence_store.PREFIJO_BASE + "/"):
+            continue                                  # las claves nuevas se borran por su carpeta (_borrar_objetos_de_proyecto)
+        if _r2.delete_image(clave):
+            borradas += 1
+    propio = _limpiar_id_evidencia(proj_id)
+    propias, pendientes = set(claves), 0
+    try:
+        otros = [_limpiar_id_evidencia(r["id"]) for r in db.execute("SELECT id FROM projects WHERE id<>?", (proj_id,)).fetchall()]
+        mas_largos = [o for o in otros if len(o) > len(propio) and o.startswith(propio + "_")]
+        for clave in _r2.list_prefix(propio + "_"):
+            if clave in propias or any(clave.startswith(o + "_") for o in mas_largos):
+                continue
+            if db.execute("SELECT 1 FROM evidence_images WHERE compound_id=?", (clave,)).fetchone():
+                continue                              # tiene fila (de otro proyecto): no es de este ni queda pendiente
+            pendientes += 1
+    except Exception as exc:
+        print(f"[R2] No se pudo revisar objetos sin fila del proyecto {proj_id}: {type(exc).__name__}")
+        pendientes += 1                               # ante la duda se informa como pendiente
+    if pendientes:
+        print(f"[R2] Proyecto {proj_id}: {pendientes} objeto(s) sin fila no se borraron (no se sabe de que proyecto son)")
+    return borradas, pendientes
+
+
 class _AlmacenamientoCaido(Exception):
     """El objeto de una evidencia guardada fuera de la base no responde y la fila no tiene copia en `data`."""
 
@@ -4662,6 +4712,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             now = time.time()
             # Todo lo del proyecto en la misma transaccion; audit_events NO se toca nunca.
             conteo = {}
+            claves_r2 = _claves_r2_planas(db, proj_id) if _r2 is not None and _r2.is_configured() else []
             for etiqueta, tabla in (("evidencias", "evidence_images"), ("ejecuciones", "test_executions"),
                                     ("documentos", "documents"), ("accesos", "project_access"),
                                     ("sesiones moviles", "sync_sessions"), ("ultimo proyecto", "user_last_project")):
@@ -4686,16 +4737,16 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             raise
         # Copia externa (R2): despues de confirmar la base y tolerante a fallos (si falla, la base ya quedo bien).
-        r2_borrados, r2_error = 0, False
+        r2_borrados, r2_error, r2_pendientes = 0, False, 0
         if _r2 is not None and _r2.is_configured():
             try:
-                r2_borrados = _r2.delete_project_images(proj_id)
+                r2_borrados, r2_pendientes = _borrar_r2_plano_de_proyecto(db, proj_id, claves_r2)
             except Exception as exc:
                 r2_error = True
                 print(f"[R2] No se pudieron borrar los objetos del proyecto {proj_id}: {type(exc).__name__}")
         _n_obj, obj_error = _borrar_objetos_de_proyecto(proj_id)
         out = {"ok": True}
-        if r2_error or obj_error:
+        if r2_error or obj_error or r2_pendientes:
             out["r2_pendiente"] = True
         return self._send_json(200, out)
 
@@ -5382,9 +5433,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         n_img = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE project_id=?", (proj_id,)).fetchone()["n"]
         n_ej = db.execute("SELECT COUNT(*) AS n FROM test_executions WHERE project_id=?", (proj_id,)).fetchone()["n"]
         # Borrar de R2
-        r2_count = 0
+        r2_count, r2_pendientes = 0, 0
+        claves_r2 = _claves_r2_planas(db, proj_id) if _r2 and _r2.is_configured() else []
         if _r2 and _r2.is_configured():
-            r2_count = _r2.delete_project_images(proj_id)
+            r2_count, r2_pendientes = _borrar_r2_plano_de_proyecto(db, proj_id, claves_r2)
         # Borrar de DB
         try:
             db.execute("DELETE FROM evidence_images WHERE project_id=?", (proj_id,))
@@ -5400,7 +5452,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         print(f"[Evidence] Borradas {r2_count} imágenes R2 + registros DB para proyecto {proj_id}")
         _auditar(db, user, "evidence_delete_all", proj_id, None,
                  f"Borró todas las evidencias ({n_img}) y las ejecuciones ({n_ej}) del proyecto", self._get_client_ip())
-        return self._send_json(200, {"ok": True, "r2_deleted": r2_count})
+        return self._send_json(200, {"ok": True, "r2_deleted": r2_count, "r2_pendientes": r2_pendientes})
 
     @staticmethod
     def _col(row, nombre):

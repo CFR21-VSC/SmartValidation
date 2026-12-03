@@ -51,11 +51,6 @@ def delete_image(key):
     return _OBJ.pop(key, None) is not None
 
 
-def delete_project_images(proj_id):
-    _reg("delete_project " + proj_id)
-    return 0
-
-
 def put_bytes(key, datos, mime="application/octet-stream"):
     _reg("put_bytes " + key)
     _BYTES[key] = (bytes(datos), mime)
@@ -74,7 +69,7 @@ def head_object(key):
 
 
 def list_prefix(prefix):
-    return [k for k in list(_BYTES) if k.startswith(prefix)]
+    return [k for k in list(_BYTES) + list(_OBJ) if k.startswith(prefix)]
 
 
 def delete_prefix(prefix):
@@ -82,6 +77,7 @@ def delete_prefix(prefix):
     n = 0
     for k in list_prefix(prefix):
         _BYTES.pop(k, None)
+        _OBJ.pop(k, None)
         n += 1
     return n
 
@@ -90,8 +86,6 @@ fake.ping = lambda: not _CAIDO
 fake.put_bytes, fake.get_bytes, fake.head_object = put_bytes, get_bytes, head_object
 fake.list_prefix, fake.delete_prefix = list_prefix, delete_prefix
 fake.put_image, fake.get_image, fake.delete_image = put_image, get_image, delete_image
-fake.delete_project_images = delete_project_images
-fake.list_project_keys = lambda p: [k for k in _OBJ if k.startswith(p + "_")]
 sys.modules["r2_adapter"] = fake
 sys.argv = [str(ROOT / "server.py"), sys.argv[1]]
 runpy.run_path(str(ROOT / "server.py"), run_name="__main__")

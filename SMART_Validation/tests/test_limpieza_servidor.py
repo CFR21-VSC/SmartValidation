@@ -309,3 +309,67 @@ def test_rutas_globales_retiradas_dan_404_con_sesion_y_401_sin_ella(ent):
         assert r.status_code == 401, (metodo, ruta, r.status_code)
     assert _sin_fila(ent, c)
     assert not list((Path(ent.tmp) / "evidence").glob("*")) if (Path(ent.tmp) / "evidence").exists() else True
+
+
+# ---------- 7. Prefijo ambiguo en R2: borrar un proyecto no alcanza los objetos de otro cuyo id empieza igual ----------
+
+PC = "proj_1900000304_dddddd"
+PCL = PC + "_x"                      # id mas largo que EMPIEZA con el id de PC (los ids admiten guion bajo)
+
+
+def _servidor_prefijo(tmp):
+    """Servidor con R2 falso, dos proyectos de ids con prefijo comun y una evidencia plana vieja en cada uno."""
+    propia, ajena = cid(PC, "propia"), cid(PCL, "ajena")
+    huerfana = cid(PC, "sin_fila")
+    s = _Srv2(tmp, seed=",".join([propia, ajena, huerfana]))
+    sembrar_usuario(s.db, "sup", "admin", superadmin=True)
+    sembrar_usuario(s.db, "adm", "admin")
+    for p in (PC, PCL):
+        sembrar_proyecto(s.db, p, "Proyecto " + p[-6:])
+        dar_acceso(s.db, "adm", p)
+    c = sqlite3.connect(s.db, timeout=10)
+    for cc, p in ((propia, PC), (ajena, PCL)):
+        c.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256) "
+                  "VALUES (?,?,?,?,?,?)", (cc, p, PNG, len(PNG), 1.0, "h"))
+    c.commit()
+    c.close()
+    return s, propia, ajena, huerfana
+
+
+def _hdr(s, usuario):
+    return {"Cookie": "smart_token=" + cookie_para(s.db, SECRET, usuario)["smart_token"]}
+
+
+def test_borrar_toda_la_evidencia_no_borra_objetos_planos_de_otro_proyecto_con_prefijo_comun():
+    tmp = tempfile.mkdtemp(prefix="sv_r2p_")
+    s, propia, ajena, huerfana = _servidor_prefijo(tmp)
+    try:
+        r = requests.delete(f"{s.base}/api/projects/{PC}/evidence", headers=_hdr(s, "adm"), timeout=20)
+        assert r.status_code == 200, r.text
+        borradas = [l.split(" ", 1)[1] for l in s.llamadas() if l.startswith("delete ")]
+        assert ajena not in borradas, s.llamadas()                 # el objeto del otro proyecto NO se toca
+        assert not any(l.startswith("delete_project") for l in s.llamadas()), s.llamadas()   # sin barrido por prefijo
+        assert propia in borradas
+        assert huerfana not in borradas                            # sin fila: no se sabe de quien es; queda pendiente
+        c = sqlite3.connect(s.db)
+        assert c.execute("SELECT COUNT(*) FROM evidence_images WHERE compound_id=?", (ajena,)).fetchone()[0] == 1
+        c.close()
+        assert r.json().get("r2_pendientes", 0) >= 1               # se informa el objeto que no se pudo atribuir
+    finally:
+        s.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_borrar_proyecto_no_borra_objetos_planos_de_otro_proyecto_con_prefijo_comun():
+    tmp = tempfile.mkdtemp(prefix="sv_r2q_")
+    s, propia, ajena, huerfana = _servidor_prefijo(tmp)
+    try:
+        r = requests.delete(f"{s.base}/api/projects/{PC}", headers=_hdr(s, "sup"), timeout=20)
+        assert r.status_code == 200, r.text
+        borradas = [l.split(" ", 1)[1] for l in s.llamadas() if l.startswith("delete ")]
+        assert ajena not in borradas, s.llamadas()
+        assert propia in borradas
+        assert r.json().get("r2_pendiente") is True                # hay un objeto sin fila que no se borro: se avisa
+    finally:
+        s.stop()
+        shutil.rmtree(tmp, ignore_errors=True)

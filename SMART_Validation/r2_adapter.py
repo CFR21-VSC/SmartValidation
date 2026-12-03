@@ -81,24 +81,6 @@ def get_image(key: str) -> "str | None":
         return None
 
 
-def list_project_keys(proj_id: str) -> "list[str]":
-    """List all R2 keys for a project (prefix = proj_id + '_')."""
-    c = _get_client()
-    if not c:
-        return []
-    try:
-        prefix = proj_id + "_"
-        paginator = c.get_paginator("list_objects_v2")
-        keys = []
-        for page in paginator.paginate(Bucket=_R2_BUCKET, Prefix=prefix):
-            for obj in page.get("Contents", []):
-                keys.append(obj["Key"])
-        return keys
-    except Exception as exc:
-        print(f"[R2] Error al listar {proj_id}: {exc}")
-        return []
-
-
 def delete_image(key: str) -> bool:
     """Delete one image from R2 by key. Returns True on success."""
     c = _get_client()
@@ -110,16 +92,6 @@ def delete_image(key: str) -> bool:
     except Exception as exc:
         print(f"[R2] Error al borrar {key}: {exc}")
         return False
-
-
-def delete_project_images(proj_id: str) -> int:
-    """Delete ALL R2 images for a project. Returns number of keys deleted."""
-    keys = list_project_keys(proj_id)
-    count = 0
-    for key in keys:
-        if delete_image(key):
-            count += 1
-    return count
 
 
 # ── Objetos binarios (capa de almacenamiento de evidencias, evidence_store.py) ───────────────────────────────
