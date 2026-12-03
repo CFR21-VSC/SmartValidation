@@ -124,6 +124,24 @@
         return t;
     }
 
+    /**
+     * Copia profunda de un arbol pdfMake que CONSERVA las funciones (p. ej. los `layout` de las tablas:
+     * hLineWidth, paddingLeft...). JSON.parse(JSON.stringify()) las borraba y las tablas llegaban a pdfMake con
+     * el layout vacio (bordes negros, rellenos distintos a los calculados). Mantiene el resto de la semantica del
+     * clon por JSON: no se comparte ningun objeto ni arreglo con el original (pdfMake muta los nodos que recibe),
+     * las claves con valor undefined se omiten y un undefined dentro de un arreglo queda null.
+     */
+    function clonarArbol(v) {
+        if (v === null || typeof v !== 'object') return v;
+        if (typeof v.toJSON === 'function') return v.toJSON();
+        if (Array.isArray(v)) return v.map(function (x) { return x === undefined ? null : clonarArbol(x); });
+        const out = {};
+        Object.keys(v).forEach(function (k) {
+            if (v[k] !== undefined) out[k] = clonarArbol(v[k]);
+        });
+        return out;
+    }
+
     function sanitizeContentTree(nodes, insideUnbreakable) {
         if (!Array.isArray(nodes)) return;
         nodes.forEach(function (node) {
@@ -230,9 +248,9 @@
         // lugar. Sin clonar antes de eso, cada preview o descarga iba dejando esa "basura"
         // interna de pdfMake pegada al documento que se sigue editando, y si se guardaba
         // así quedaba persistida (se veía como JSON crudo en vez del texto/tabla real).
-        const content = JSON.parse(JSON.stringify(
+        const content = clonarArbol(
             [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
-        ));
+        );
 
         // Marca de agua según el estado que declara el propio JSON del documento.
         // Con un proyecto activo el PDF sale sin marca de agua de estado (así se comportaba cuando el
@@ -293,6 +311,8 @@
 
         // Sanitizar todo el árbol de contenido: pdfMake crashea con undefined en celdas de tabla
         sanitizeContentTree(docDefinition.content);
+        // Columnas de identificadores (TC-OQ-029...) con ancho suficiente para no partirse en varios renglones.
+        if (tb.vsAjustarColumnasId) tb.vsAjustarColumnasId(docDefinition.content);
         // Sustituir los glifos que la fuente embebida no cubre (saldrían como cuadrito).
         // Va sobre el clon, nunca sobre el documento original.
         sanitizeGlyphs(docDefinition.content);
