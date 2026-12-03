@@ -278,7 +278,8 @@ async function etiquetasBarra(pagina) {
 // ---------- Programa ----------
 (async () => {
   fs.mkdirSync(salida, { recursive: true });
-  for (const f of fs.readdirSync(salida)) if (/\.png$/.test(f) || f === '_informe.json') fs.unlinkSync(path.join(salida, f));
+  const SOLO = process.env.SV_SOLO === 'sueltas'; // SV_SOLO=sueltas: solo las paginas fuera del marco (no borra lo anterior)
+  if (!SOLO) for (const f of fs.readdirSync(salida)) if (/\.png$/.test(f) || f === '_informe.json') fs.unlinkSync(path.join(salida, f));
   if (PRUEBA_PUERTOS_PROHIBIDOS.includes(PUERTO)) throw new Error('puerto prohibido');
   if (!(await puertoLibre(PUERTO))) throw new Error('el puerto ' + PUERTO + ' ya esta en uso: no se toca');
   const M = await cargarModulos();
@@ -310,7 +311,7 @@ async function etiquetasBarra(pagina) {
     browser = await chromium.launch();
 
     // ===== 1) Todas las rutas del marco, por rol =====
-    for (const U of USUARIOS) {
+    for (const U of SOLO ? [] : USUARIOS) {
       log('== ' + U.rol);
       const cookie = await login(base, U.u);
       const R = await nuevoContexto(browser, base, cookie);
@@ -405,7 +406,7 @@ async function etiquetasBarra(pagina) {
     let sigue = false; try { sigue = (await fetch(base + '/health')).ok; } catch (_) {}
     informe.puertoLiberado = !sigue;
     log(sigue ? 'ATENCION: el puerto ' + PUERTO + ' sigue respondiendo' : 'servidor detenido: el puerto ' + PUERTO + ' ya no responde');
-    fs.writeFileSync(path.join(salida, '_informe.json'), JSON.stringify(informe, null, 1));
+    fs.writeFileSync(path.join(salida, SOLO ? '_informe-sueltas.json' : '_informe.json'), JSON.stringify(informe, null, 1));
     const porRol = {};
     informe.capturas.filter((c) => c.archivo).forEach((c) => { porRol[c.rol] = (porRol[c.rol] || 0) + 1; });
     log('capturas por rol: ' + JSON.stringify(porRol) + ' | fallos: ' + informe.fallos.length);
@@ -419,7 +420,6 @@ async function paginasSueltas(browser, base, cookie) {
   const anon = await nuevoContexto(browser, base, null);
   const otras = [
     ['login', '/login.html', 'pantalla'],
-    ['muestra', '/ui/muestra.html', 'pantalla'],
     ['sesion-terminada', '/session-ended.html', 'pantalla'],
     ['sin-acceso', '/sin-acceso.html', 'sin-sesion'],
     ['app-sin-sesion', '/app.html', 'redirige-al-login']
@@ -449,6 +449,7 @@ async function paginasSueltas(browser, base, cookie) {
   // Con sesion de administrador
   const A = await nuevoContexto(browser, base, cookie);
   const sueltas = [
+    ['muestra', '/ui/muestra.html', 'pantalla'],
     ['process-map', '/process-map.html', 'pantalla'],
     ['sin-acceso', '/sin-acceso.html', 'con-sesion'],
     ['validator-book', '/validator-book.html', 'pantalla'],
@@ -473,7 +474,7 @@ async function paginasSueltas(browser, base, cookie) {
   if (token) {
     const T = await nuevoContexto(browser, base, null, { width: 390, height: 844 });
     await paso(T, 'captura movil con token', async (p) => {
-      await p.goto(base + '/index.html?mobile=' + encodeURIComponent(token), { waitUntil: 'domcontentloaded' });
+      await p.goto(base + '/captura/?mobile=' + encodeURIComponent(token), { waitUntil: 'domcontentloaded' });
       await esperar(3000);
       await foto(p, 'anonimo', 'captura-movil', 'celular-con-token-390x844', { fija: true, ancho: 390, alto: 844, pagina: true });
     });
