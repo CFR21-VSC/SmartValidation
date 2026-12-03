@@ -48,7 +48,7 @@ FUENTES = {
         'esqueleto': 'contrato-documentos/urs.skeleton.v3.json',
         'candidato': 'contrato-documentos/urs.skeleton.v3.1.candidato.json',
         'documentos': [
-            ('fixture', 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json'),
+            ('fixture', 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json'),
             ('real', 'C:/Users/fjbon/OneDrive/Escritorio/EMQC_Emara/Proyecto demo 1 - Emara/ai-docs/URS-EMQC-001.json'),
             ('plantilla', 'SMART_Validation/js/validation-suite/fixtures/urs-template-vacio.json'),
         ],
@@ -60,7 +60,7 @@ FUENTES = {
         'candidato': 'contrato-documentos/vp.skeleton.v3.1.candidato.json',
         'documentos': [
             ('real', 'contrato-documentos/ejemplos/vp.instancia.valida.json'),
-            ('drp-sis', 'SMART_Validation/js/validation-suite/fixtures/vp-drp-sis-001.json'),
+            ('drp-sis', 'SMART_Validation/tests/fixtures/vp-drp-sis-001.json'),
             ('plantilla', 'SMART_Validation/js/validation-suite/fixtures/vp-template-vacio.json'),
         ],
         'instancia': ('contrato-documentos/ejemplos/vp.instancia.valida.json',

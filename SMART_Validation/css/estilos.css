@@ -2476,21 +2476,6 @@ body {
     text-transform: uppercase;
     flex-shrink: 0;
 }
-.proj-card-demo-badge {
-    background: #FFF4E5;
-    color: #B85F0F;
-    padding: 1px 7px;
-    border-radius: 3px;
-    font-size: 9.5px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    flex-shrink: 0;
-    border: 1px solid #F0DEB0;
-}
-.proj-card-demo {
-    background: linear-gradient(135deg, #FFFBF3 0%, #FFFFFF 100%);
-    border-left: 3px solid #E67E22;
-}
 .proj-card-badge {
     padding: 2px 8px;
     border-radius: 10px;
@@ -2544,52 +2529,6 @@ body {
     font-family: ui-monospace, monospace;
     font-weight: 600;
 }
-
-/* ── Cycle Progress Bar (Bloque 3) ─────────────────────────────────── */
-.proj-cycle {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 6px 0 2px;
-}
-.proj-cyc-bar {
-    display: flex;
-    height: 6px;
-    border-radius: 3px;
-    overflow: hidden;
-    background: #E8ECF0;
-}
-.proj-cyc-seg {
-    height: 100%;
-    transition: width 0.3s ease;
-}
-.proj-cyc-locked   { background: #0E5285; }
-.proj-cyc-approved { background: #27AE60; }
-.proj-cyc-review   { background: #F39C12; }
-.proj-cyc-draft    { background: #B0BEC5; }
-.proj-cyc-label {
-    font-size: 10px;
-    color: #8898A8;
-    letter-spacing: 0.1px;
-}
-
-/* ── Estado badge (suite-ui context badge + doc selector) ───────────── */
-.vs-state-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 7px;
-    border-radius: 3px;
-    font-size: 9.5px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
-    flex-shrink: 0;
-    vertical-align: middle;
-}
-.vs-state-draft    { background: #F0F2F4; color: #586574; border: 1px solid #C8D2DC; }
-.vs-state-in_review { background: #FFF8E6; color: #A0670A; border: 1px solid #F0DEB0; }
-.vs-state-approved { background: #E6F5EC; color: #1B7A41; border: 1px solid #A8DFBC; }
-.vs-state-locked   { background: #E6EEF6; color: #0E5285; border: 1px solid #A8C2DB; }
 
 .proj-card-footer {
     font-size: 10.5px;

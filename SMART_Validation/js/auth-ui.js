@@ -278,7 +278,6 @@
     function refreshUserChip() {
         const chip = document.getElementById('userSessionChip');
         const optBtn = document.getElementById('btnUserOptions');
-        const menuUserMgmt = document.getElementById('menuUserMgmt');
         if (!chip) return;
         const sess = VS.auth.getActiveSession();
         if (!sess) {
@@ -301,10 +300,6 @@
         chip.title = 'Usuario: ' + (sess.displayName || sess.username) +
                      '\nRol: ' + roleLabel(rolEfectivo) +
                      '\nSesion expira: ' + new Date(sess.expiresAt).toLocaleString('es-AR');
-        // Gestion de usuarios: solo el superadministrador
-        if (menuUserMgmt) {
-            menuUserMgmt.style.display = (sess.isSuperadmin === true) ? '' : 'none';
-        }
         // Rondas de revisión del sistema viejo: solo el administrador que no es superadministrador
         const menuReview = document.getElementById('menuReviewDashboard');
         if (menuReview) {

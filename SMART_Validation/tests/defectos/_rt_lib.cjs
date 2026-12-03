@@ -6,7 +6,7 @@ const H = require('./_helper.cjs');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { esperar, hasta, sql, getJson } = H;
 
-const FIX = path.resolve(__dirname, '..', '..', 'js', 'validation-suite', 'fixtures');
+const FIX = path.resolve(__dirname, '..', 'fixtures');
 const TIPOS = ['urs', 'ra', 'ira', 'piq', 'hlra', 'vp'];            // 6 tipos distintos del paquete
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -80,11 +80,7 @@ async function construir(page, s, nombre) {
     await saveToStorage();
     const pid = window.ValidationSuite.projects.getActiveId();
     for (const t of tests) await _syncTestExecution(pid, t);
-    // estado local "sensible": workflow, firmas locales, documento asociado, audit trail
-    localStorage.setItem('doc_workflow_' + pid, JSON.stringify({
-      URS: { estado: 'approved', updatedAt: '2026-11-20T10:00:00.000Z', updatedBy: 'Aprobador RT', signatures: [{ role: 'approver', name: 'Apr Dos', at: '2026-11-20T10:00:00.000Z' }] },
-      RA: { estado: 'in_review', updatedAt: '2026-11-21T10:00:00.000Z', updatedBy: 'Rev Uno', signatures: [] } }));
-    localStorage.setItem('vscSignatures', JSON.stringify([{ id: 'signature_rev_1', role: 'revisor', name: 'Rev Uno', image: logo, timestamp: '2026-11-20T09:00:00.000Z' }]));
+    // estado local "sensible": documento asociado, audit trail
     await saveDocToDB({ id: 'docasoc_rt', name: 'manual-proveedor.pdf', type: 'application/pdf', size: 100, category: 'manual',
       data: 'data:application/pdf;base64,JVBERi0xLjQK', uploadedAt: '2026-11-05T10:00:00.000Z' });
     try { await window.AuditTrail.logAction('RT_ACCION_PRUEBA', 'test', 'test_rt_1', { x: 1 }, 'Accion de prueba RT'); } catch (_) {}

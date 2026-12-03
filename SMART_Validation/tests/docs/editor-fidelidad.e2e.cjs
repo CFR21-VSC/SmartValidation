@@ -9,8 +9,7 @@ const c = B.contadores('Editor fidelidad');
   const S = await B.levantar();
   let browser;
   try {
-    const archivos = fs.readdirSync(B.FIX).filter(f => f.endsWith('.json') && !f.startsWith('people') && !f.startsWith('evidence-iq'));
-    const docs = archivos.map(f => ({ f, d: JSON.parse(fs.readFileSync(path.join(B.FIX, f), 'utf8')) })).filter(x => x.d && x.d.type && x.d.secciones);
+    const docs = B.todosLosFixtures().map(f => ({ f: path.basename(f), d: JSON.parse(fs.readFileSync(f, 'utf8')) })).filter(x => x.d && x.d.type && x.d.secciones);
     const urs = B.fixture('urs-drp-sis-001');
     const id = await B.crearProyecto(S.base, { name: 'Fidelidad', system_name: 'F-1', cliente: 'X', gamp_category: '4' }, [urs]);
     browser = await B.chromium.launch();

@@ -290,7 +290,7 @@
     "otros": []
   },
   "drp-sis": {
-    "archivo": "SMART_Validation/js/validation-suite/fixtures/vp-drp-sis-001.json",
+    "archivo": "SMART_Validation/tests/fixtures/vp-drp-sis-001.json",
     "asignaciones": {
       "proposito": {
         "indice": 0,

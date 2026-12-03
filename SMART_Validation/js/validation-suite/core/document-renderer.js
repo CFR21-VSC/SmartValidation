@@ -234,22 +234,15 @@
             [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
         ));
 
-        // Obtener estado workflow del doc para watermark
-        // 'none' = sin watermark cuando no hay proyecto ni estado explícito
+        // Marca de agua según el estado que declara el propio JSON del documento.
+        // Con un proyecto activo el PDF sale sin marca de agua de estado (así se comportaba cuando el
+        // estado local, que nunca cambiaba, devolvía siempre "borrador"); sin proyecto se usa el del JSON.
+        // 'none' y 'draft' = sin marca de agua.
         let wfState = 'none';
-        try {
-            if (typeof DocWorkflow !== 'undefined' && VS.projects && VS.projects.getActiveId) {
-                const pid = VS.projects.getActiveId();
-                const did = (data.document && data.document.code) || data.type;
-                if (pid && did) {
-                    const st = DocWorkflow.getState(did, pid).estado;
-                    if (st) wfState = st;
-                }
-            }
-        } catch (_) {}
-
-        // Fallback: leer estado del propio JSON del documento
-        if (wfState === 'none') {
+        const hayProyectoActivo = !!(VS.projects && VS.projects.getActiveId && VS.projects.getActiveId());
+        if (hayProyectoActivo) {
+            wfState = 'draft';
+        } else {
             const rawEstado = (data.document && (data.document.estado || data.document.status)) ||
                               data.estado ||
                               (data.metadata && data.metadata.estado);

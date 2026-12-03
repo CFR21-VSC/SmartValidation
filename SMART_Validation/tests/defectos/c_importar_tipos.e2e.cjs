@@ -33,7 +33,7 @@ const TIPOS = [
       await B.esperar(800);
       await p.evaluate(() => { window.__avisos = []; const o = window.showNotification; window.showNotification = function (m) { window.__avisos.push(String(m)); return o && o.apply(this, arguments); }; });
     }
-    const rutaFix = (n) => path.join(B.FIX, n + '.json');
+    const rutaFix = (n) => B.rutaFixture(n);
 
     // Parte 1 — la puerta "Cargar paquete" (input #loadPackageInput) con un fixture de cada tipo
     for (const [tipo, fx] of TIPOS) {

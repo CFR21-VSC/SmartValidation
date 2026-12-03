@@ -6,7 +6,7 @@
 const path = require('path'), fs = require('fs');
 const H = require('../defectos/_helper.cjs');
 const { ok, info, esperar, hasta } = H;
-const FIX = path.join(__dirname, '..', '..', 'js', 'validation-suite', 'fixtures');
+const FIX = path.join(__dirname, '..', 'fixtures');
 
 const piq = (code, tcs, titulo) => ({ type: 'PIQ', document: { code, version: '1.0', status: 'draft', titleEs: titulo },
   secciones: [{ id: 's1', titulo: 'Casos de prueba', tipo: 'tcs', tcs: tcs.map(t => ({ tcId: t, titulo: 'Caso ' + t })) }],

@@ -15,7 +15,7 @@
     // ════════════════════════════════════════════════════════════════════
     // ESTADO DE CONTEXTO DEL EDITOR
     // Indica de dónde viene el doc actualmente cargado:
-    //   { kind: 'project'|'template'|'example'|null, projectDocIndex, type, code, version, name }
+    //   { kind: 'project'|'template'|null, projectDocIndex, type, code, version, name }
     // El botón "Guardar al proyecto" solo se habilita cuando kind === 'project'.
     // ════════════════════════════════════════════════════════════════════
     let _vsEditorContext = { kind: null };
@@ -42,23 +42,9 @@
             selector._vsBound = true;
         }
 
-        // Listener del selector de ejemplos pre-completados (botón rojo).
-        // Comparte handler con el selector de plantillas: ambos disparan
-        // vsLoadTemplate() que lee el `value` del select que cambió.
-        // Para evitar confusión, cuando uno cambia el otro se resetea.
-        const examplesSelector = document.getElementById('vsExamplesSelector');
-        if (examplesSelector && !examplesSelector._vsBound) {
-            examplesSelector.addEventListener('change', function (e) {
-                if (selector) selector.value = '';
-                if (projDocSelector) projDocSelector.value = '';
-                vsLoadTemplate(e);
-            });
-            examplesSelector._vsBound = true;
-        }
-        // Cross-reset entre los 3 selectores
+        // Cross-reset entre los selectores
         if (selector && !selector._vsResetCross) {
             selector.addEventListener('change', function () {
-                if (examplesSelector) examplesSelector.value = '';
                 if (projDocSelector) projDocSelector.value = '';
             });
             selector._vsResetCross = true;
@@ -79,19 +65,10 @@
         }
 
         // Preseleccionar plantilla si fue indicada desde el menu unificado.
-        // Buscar primero en el selector de plantillas, luego en el de ejemplos.
         if (preselectTemplate) {
             if (selector && Array.from(selector.options).some(o => o.value === preselectTemplate)) {
                 if (selector.value !== preselectTemplate) {
                     selector.value = preselectTemplate;
-                    if (examplesSelector) examplesSelector.value = '';
-                    vsLoadTemplate();
-                    return;
-                }
-            } else if (examplesSelector && Array.from(examplesSelector.options).some(o => o.value === preselectTemplate)) {
-                if (examplesSelector.value !== preselectTemplate) {
-                    examplesSelector.value = preselectTemplate;
-                    if (selector) selector.value = '';
                     vsLoadTemplate();
                     return;
                 }
@@ -274,7 +251,6 @@
             sel.innerHTML = '<option value="">📂 Sin docs en el proyecto activo</option>';
             sel.disabled = true;
             sel.style.opacity = '0.6';
-            vsUpdateCycleProgressBar(null, 0);
             return;
         }
         sel.disabled = false;
@@ -291,15 +267,8 @@
                 const realIdx = global.packageDocs.indexOf(d);
                 const code = d.code || '(sin código)';
                 const ver = d.version ? ' v' + d.version : '';
-                const docId = d.code || d.type;
-                // Estado workflow para etiqueta de estado (3.2)
-                const pid = (global.ValidationSuite && global.ValidationSuite.projects)
-                    ? global.ValidationSuite.projects.getActiveId() : null;
-                const estado = (typeof CycleDashboard !== 'undefined' && pid && docId)
-                    ? CycleDashboard.getDocState(pid, docId) : 'draft';
-                const estadoLabel = { draft: '○', in_review: '◑', approved: '●', locked: '⬡' }[estado] || '○';
                 return '<option value="pkg-' + realIdx + '">' +
-                       estadoLabel + ' ' + escapeHtml(d.type) + ' · ' + escapeHtml(code) + escapeHtml(ver) +
+                       escapeHtml(d.type) + ' · ' + escapeHtml(code) + escapeHtml(ver) +
                        '</option>';
             }).join('');
         // Restaurar selección si todavía es válida
@@ -311,51 +280,6 @@
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
-        // Actualizar barra de progreso del ciclo (3.2)
-        const activePid = (global.ValidationSuite && global.ValidationSuite.projects)
-            ? global.ValidationSuite.projects.getActiveId() : null;
-        vsUpdateCycleProgressBar(activePid, pkg.length);
-    }
-
-    // Renderiza/actualiza la barra de progreso del ciclo debajo del selector (tarea 3.2)
-    function vsUpdateCycleProgressBar(projectId, totalDocs) {
-        const sel = document.getElementById('vsProjectDocSelector');
-        if (!sel) return;
-        // Obtener o crear el contenedor de progreso
-        let bar = document.getElementById('vsCycleProgressBar');
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'vsCycleProgressBar';
-            bar.style.cssText = 'margin-top:4px;';
-            sel.parentNode && sel.parentNode.insertBefore(bar, sel.nextSibling);
-        }
-        if (!projectId || typeof CycleDashboard === 'undefined') {
-            bar.innerHTML = '';
-            return;
-        }
-        const s = CycleDashboard.getCycleStats(projectId, totalDocs);
-        if (s.total === 0) { bar.innerHTML = ''; return; }
-
-        const t = s.total;
-        const wLocked   = Math.round((s.locked   / t) * 100);
-        const wApproved = Math.round((s.approved / t) * 100);
-        const wReview   = Math.round((s.in_review / t) * 100);
-        const wDraft    = Math.max(0, 100 - wLocked - wApproved - wReview);
-
-        const segs = (wLocked   ? '<div class="proj-cyc-seg proj-cyc-locked"   style="width:' + wLocked   + '%"></div>' : '') +
-                     (wApproved ? '<div class="proj-cyc-seg proj-cyc-approved" style="width:' + wApproved + '%"></div>' : '') +
-                     (wReview   ? '<div class="proj-cyc-seg proj-cyc-review"   style="width:' + wReview   + '%"></div>' : '') +
-                     (wDraft    ? '<div class="proj-cyc-seg proj-cyc-draft"    style="width:' + wDraft    + '%"></div>' : '');
-
-        const parts = [];
-        if (s.locked)    parts.push(s.locked    + ' bloq.');
-        if (s.approved)  parts.push(s.approved  + ' aprobado' + (s.approved  !== 1 ? 's' : ''));
-        if (s.in_review) parts.push(s.in_review + ' en revisión');
-
-        bar.innerHTML = '<div class="proj-cyc-bar" style="border-radius:3px;">' + segs + '</div>' +
-            '<div class="proj-cyc-label">' +
-            escapeHtml(s.completionPct + '% ciclo completo' + (parts.length ? ' · ' + parts.join(' · ') : '')) +
-            '</div>';
     }
 
     function escapeHtml(s) {
@@ -380,9 +304,7 @@
         }
         // Reset de los otros selectores
         const tpl = document.getElementById('vsTemplateSelector');
-        const ex = document.getElementById('vsExamplesSelector');
         if (tpl) tpl.value = '';
-        if (ex) ex.value = '';
 
         const editor = document.getElementById('vsJsonEditor');
         if (editor) editor.value = JSON.stringify(entry.data, null, 2);
@@ -398,7 +320,6 @@
         vsMarkBase();
         try { localStorage.setItem('vscActiveDocType', entry.type); } catch(_) {}
         vsUpdateContextBadge();
-        if (typeof global._vsRefreshFirmasBadge === 'function') global._vsRefreshFirmasBadge();
         vsValidateJSONLive();
         if (_vsEditMode === 'visual') vsRenderVisualFromJSON();
         setTimeout(() => vsRenderPreview(), 100);
@@ -563,10 +484,6 @@
             vsNotify('No hay un proyecto activo donde guardar.', 'warning');
             return false;
         }
-        if (global.ValidationSuite.projects.DEMO_PROJECT_ID && pid === global.ValidationSuite.projects.DEMO_PROJECT_ID) {
-            vsNotify('El proyecto demo no se guarda en el servidor.', 'info');
-            return false;
-        }
 
         _vsSaving = true;
         try {
@@ -655,16 +572,6 @@
                     contentSize: text.length
                 }, 'Doc actualizado en proyecto: ' + entry.code);
             }
-            // Invalidar firmas locales si el doc fue editado post-firma (GxP — trazabilidad)
-            if (typeof DocWorkflow !== 'undefined') {
-                const _docId = entry.id || entry.code || entry.type;
-                const _invalidated = DocWorkflow.invalidateSignatures(_docId, pid);
-                if (_invalidated > 0 && global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
-                    global.AuditTrail.logAction('DOC_SIGNATURES_INVALIDATED', 'document', _docId, {
-                        signaturesInvalidated: _invalidated, reason: 'Edición post-firma'
-                    }, 'Firmas invalidadas por edición del documento.');
-                }
-            }
             vsNotify('Documento guardado en el servidor · ' + entry.type + ' ' + entry.code, 'success');
             return true;
         } finally {
@@ -680,13 +587,13 @@
         const badge = document.getElementById('vsContextBadge');
         const saveBtn = document.getElementById('vsBtnSaveToProject');
         const sendFirmasBtn = document.getElementById('vsBtnSendFirmas');
-        const firmasCommentsBtn = document.getElementById('vsBtnFirmasComments');
-        // Enviar/Comentarios Firmas solo tienen sentido para el doc real del proyecto
-        // (ctx.kind==='project') -- un ejemplo o plantilla todavía no tiene nada guardado
+        const firmasAviso = document.getElementById('vsFirmasAviso');
+        // Enviar a Firmas y el aviso de comentarios pendientes solo tienen sentido para el doc real del proyecto
+        // (ctx.kind==='project') -- una plantilla todavía no tiene nada guardado
         // en la DB del servidor para empujar.
         const showFirmasBtns = !!(_vsEditorContext && _vsEditorContext.kind === 'project');
         if (sendFirmasBtn) sendFirmasBtn.style.display = showFirmasBtns ? '' : 'none';
-        if (firmasCommentsBtn) firmasCommentsBtn.style.display = showFirmasBtns ? '' : 'none';
+        if (firmasAviso && !showFirmasBtns) firmasAviso.style.display = 'none';
         if (!badge) return;
 
         const ctx = _vsEditorContext || { kind: null };
@@ -700,20 +607,7 @@
         let icon, label, meta;
         if (ctx.kind === 'project') {
             icon = '✓';
-            // Badge de estado workflow (3.6)
-            let stateBadge = '';
-            try {
-                if (typeof CycleDashboard !== 'undefined' && global.ValidationSuite && global.ValidationSuite.projects) {
-                    const pid = global.ValidationSuite.projects.getActiveId();
-                    const did = ctx.code || ctx.type;
-                    if (pid && did) {
-                        const estado = CycleDashboard.getDocState(pid, did);
-                        const labels = { draft: 'Borrador', in_review: 'En Revisión', approved: 'Aprobado', locked: 'Bloqueado' };
-                        stateBadge = ' <span class="vs-state-badge vs-state-' + escapeHtml(estado) + '">' + escapeHtml(labels[estado] || estado) + '</span>';
-                    }
-                }
-            } catch (_) {}
-            label = 'Editando del proyecto activo: <code>' + escapeHtml(ctx.type) + '</code> · <strong>' + escapeHtml(ctx.code || '?') + '</strong>' + (ctx.version ? ' v' + escapeHtml(ctx.version) : '') + stateBadge;
+            label = 'Editando del proyecto activo: <code>' + escapeHtml(ctx.type) + '</code> · <strong>' + escapeHtml(ctx.code || '?') + '</strong>' + (ctx.version ? ' v' + escapeHtml(ctx.version) : '');
             meta = ctx.fromChip
                 ? 'Abierto desde el acceso directo ' + escapeHtml(ctx.fromChip) + '. La plantilla vacía sigue disponible en el selector de plantillas.'
                 : 'Los cambios se persisten con <strong>💾 Guardar al proyecto</strong>';
@@ -722,11 +616,6 @@
             icon = '📄';
             label = 'Editando plantilla vacía: <code>' + escapeHtml(ctx.name || '?') + '</code>';
             meta = 'NO asociada al proyecto — descargá el JSON o importalo después';
-            if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
-        } else if (ctx.kind === 'example') {
-            icon = '★';
-            label = 'Inspeccionando ejemplo: <code>' + escapeHtml(ctx.name || '?') + '</code>';
-            meta = 'Modo lectura informativa — no se persiste';
             if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
         } else {
             badge.style.display = 'none';
@@ -1029,6 +918,7 @@
     // ====================================================================
     // INFO BAR — identificacion del documento cargado
     // ====================================================================
+    let _vsAvisoClave = '';
     function vsUpdateInfoBar(data) {
         const bar = document.getElementById('vsInfoBar');
         if (!bar) return;
@@ -1051,6 +941,11 @@
         const sectionCount = (data.secciones || []).length;
 
         document.getElementById('vsDocBadge').textContent = tipo;
+        // El aviso de comentarios pendientes de Firmas se consulta al cambiar de documento (no en cada tecla).
+        if (_vsAvisoClave !== tipo + '|' + code) {
+            _vsAvisoClave = tipo + '|' + code;
+            if (typeof global._vsRefreshFirmasAviso === 'function') global._vsRefreshFirmasAviso();
+        }
         document.getElementById('vsDocCode').textContent = code;
         document.getElementById('vsDocVersion').textContent = version;
         document.getElementById('vsDocSystem').textContent = sysName;
@@ -1223,9 +1118,7 @@
         if (!value) {
             // Fallback: leer del selector que tenga value seteado
             const tplSel = document.getElementById('vsTemplateSelector');
-            const exSel = document.getElementById('vsExamplesSelector');
             if (tplSel && tplSel.value) { value = tplSel.value; sourceSelector = tplSel; }
-            else if (exSel && exSel.value) { value = exSel.value; sourceSelector = exSel; }
         }
         if (!value) return;
 
@@ -1247,12 +1140,8 @@
             }
             vsValidateJSONLive();
 
-            // Detectar si vino del selector de plantillas vacías o del de ejemplos
-            // para setear el contexto del editor correctamente. El badge cambia
-            // de color: azul (plantilla) vs rojo (ejemplo).
-            const isExample = sourceSelector && sourceSelector.id === 'vsExamplesSelector';
             _vsEditorContext = {
-                kind: isExample ? 'example' : 'template',
+                kind: 'template',
                 name: value,
                 type: data.type || null,
                 code: (data.document && data.document.code) || null,
@@ -1281,9 +1170,7 @@
         const ctx = _vsEditorContext;
         const p = document.getElementById('vsProjectDocSelector');
         const t = document.getElementById('vsTemplateSelector');
-        const x = document.getElementById('vsExamplesSelector');
         if (t) t.value = '';
-        if (x) x.value = '';
         if (p) p.value = (ctx && ctx.kind === 'project') ? 'pkg-' + ctx.projectDocIndex : '';
     }
 
@@ -1402,9 +1289,7 @@
                 var listResp = await fetch('/api/projects');
                 if (!listResp.ok) throw new Error('Sin conexión al servidor (' + listResp.status + ')');
                 var listData = await listResp.json();
-                var projects = (listData.projects || []).filter(function (p) {
-                    return !/^__demo/.test(p.name || p.id || '');
-                });
+                var projects = listData.projects || [];
                 if (!projects.length) { alert('No hay proyectos para exportar.'); return; }
                 var chosen = projects.length === 1 ? projects[0] : await vsShowProjectPicker(projects);
                 if (!chosen) return;
@@ -1419,11 +1304,6 @@
                 return;
             }
             var bundle = await resp.json();
-            // Adjuntar el DocWorkflow del cliente (localStorage) al bundle antes de descargar
-            var wfRaw = localStorage.getItem('doc_workflow_' + pid);
-            if (wfRaw) {
-                try { bundle.workflow = JSON.parse(wfRaw); } catch (_) {}
-            }
             var disposition = resp.headers.get('Content-Disposition') || '';
             var fnMatch = disposition.match(/filename="([^"]+)"/);
             var fileName = fnMatch ? fnMatch[1] : ((bundle.project && bundle.project.name
@@ -1479,11 +1359,6 @@
             });
             var result = await resp.json();
             if (!result.ok) { alert('Error al importar: ' + result.error); return; }
-            // Restaurar DocWorkflow en localStorage bajo el NUEVO project id
-            if (result.workflow && Object.keys(result.workflow).length > 0) {
-                try { localStorage.setItem('doc_workflow_' + result.project_id, JSON.stringify(result.workflow)); }
-                catch (_) {}
-            }
             // Cargar el proyecto recién importado
             await vsDoLoadProject({ id: result.project_id, name: result.project_name });
             if (typeof global.showNotification === 'function')
@@ -1512,7 +1387,7 @@
 
             function isRealProject(p) {
                 var n = p.name || p.id || '';
-                return !/^proj_|^__demo/.test(n);
+                return !/^proj_/.test(n);
             }
 
             projects.forEach(function (p) {
@@ -1762,16 +1637,14 @@
     };
 
     // Carga silenciosa del proyecto activo desde el servidor.
-    // Excluye proyectos demo. Si queda 1 proyecto, lo carga directamente;
+    // Si queda 1 proyecto, lo carga directamente;
     // si quedan múltiples, muestra el picker para que el usuario elija.
     global.vsAutoLoadProjectDocs = async function () {
         try {
             var listResp = await fetch('/api/projects');
             if (!listResp.ok) return;
             var listData = await listResp.json();
-            var projects = (listData.projects || listData.data || []).filter(function (p) {
-                return !/^__demo/.test(p.name || p.id || '');
-            });
+            var projects = listData.projects || listData.data || [];
             if (projects.length === 0) return;
             var chosen = projects.length === 1 ? projects[0] : await vsShowProjectPicker(projects);
             if (!chosen) return;
@@ -1792,7 +1665,7 @@
 
             // Auto-cargar si hay exactamente 1 proyecto con nombre real
             var realProjects = projects.filter(function (p) {
-                return !/^proj_|^__demo/.test(p.name || p.id || '');
+                return !/^proj_/.test(p.name || p.id || '');
             });
             var chosen = (realProjects.length === 1) ? realProjects[0] : await vsShowProjectPicker(projects);
             if (!chosen) return;

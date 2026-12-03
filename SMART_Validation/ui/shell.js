@@ -213,7 +213,7 @@ async function enrutar() {
       vigente, senal
     });
   } else if (ruta.vista === 'admin' && ruta.seccion === 'usuarios') {
-    // Pantalla propia del marco (reemplaza la accion clasica 'Gestionar usuarios').
+    // Pantalla propia del marco.
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
     document.title = 'Usuarios y accesos · SMART Validation';

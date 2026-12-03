@@ -313,24 +313,6 @@ async function crearProyecto(base, datos) {
     ok(await marcoDe(b).locator('#modalNewProtocol').isVisible(), '(6) la accion pedida durante la carga se ejecuto al terminar');
     ok(await b.locator('.sv-barra-acciones > button').first().isEnabled(), '(6) al terminar de cargar los botones vuelven a estar habilitados');
 
-    // (4) proyecto demo (solo local): "Cargar demo" deja el marco en la seccion del demo, sin aviso de error
-    const d = await ctx.newPage();
-    await d.goto(base + '/#proyecto/' + idSeguro + '/documentos', { waitUntil: 'domcontentloaded' });
-    await d.getByRole('button', { name: 'Editor clásico', exact: true }).click();
-    await d.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
-    await d.locator('details.sv-mas summary').click();
-    await d.getByRole('button', { name: 'Cargar demo DRP-SIS-001' }).click();
-    await d.waitForFunction(() => /^#proyecto\/__demo_drp_sis_001__\//.test(location.hash), null, { timeout: 60000 });
-    await d.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 60000 });
-    await esperar(1500);
-    const hashDemo = await d.evaluate(() => location.hash);
-    ok(hashDemo === '#proyecto/__demo_drp_sis_001__/ejecucion', '(4) el marco queda en la seccion del demo (' + hashDemo + ')');
-    ok(await d.locator('.sv-aviso--error').count() === 0, '(4) sin aviso de error');
-    ok(await d.locator('iframe').isVisible(), '(4) el iframe esta visible');
-    ok(await d.locator('nav .sv-pildora--neutro').innerText() === 'Solo en este equipo', '(4) la navegacion marca "Solo en este equipo"');
-    const nombreDemo = await d.locator('nav .sv-nav__proyecto-nombre').innerText();
-    ok(nombreDemo.trim().length > 0 && nombreDemo !== 'Proyecto', '(4) la navegacion muestra un nombre para el demo: "' + nombreDemo + '"');
-
     // (1) sesion vencida con el iframe abierto: el login se abre en la ventana de arriba
     for (const variante of ['redireccion del servidor', 'solo el marco (login sin frame-buster)']) {
       const v = await ctx.newPage();

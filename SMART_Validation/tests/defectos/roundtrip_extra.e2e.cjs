@@ -100,7 +100,7 @@ async function manipulacion() {
     R.contenidoGigante = filas.some(x => x.doc_type === 'GRANDE');
     R.auditImport = H.sql(s, "SELECT detail FROM audit_events WHERE action='project_import' AND project_id=?", [nuevo]);
     linea(JSON.stringify(R, null, 1));
-    // 4) por la interfaz: el workflow falso queda en el navegador y cambia el estado de documentos
+    // 4) por la interfaz: el workflow falso ya no se guarda en el navegador (ls debe ser null)
     const tmpf = path.join(SALIDA, 'tamper_falso.project.json');
     mod.documents = mod.documents.filter(d => !['GRANDE'].includes(d.docType)); fs.writeFileSync(tmpf, JSON.stringify(mod));
     const B = await L.paginaNueva(b, s.base, dl);
@@ -108,7 +108,7 @@ async function manipulacion() {
     await fc.setFiles(tmpf); await esperar(8000);
     const l = (await H.getJson(`${s.base}/api/projects`)).json.projects; const ids = l.map(p => p.id);
     const nid = ids.find(i => i !== o.pid && i !== nuevo);
-    R.ui = await B.page.evaluate((id) => ({ ls: localStorage.getItem('doc_workflow_' + id), estadoURS: (window.DocWorkflow.getState('URS', id) || {}).estado, estadoRA: (window.DocWorkflow.getState('RA', id) || {}).estado, firmas: ((window.DocWorkflow.getState('URS', id) || {}).signatures || []).length }), nid);
+    R.ui = await B.page.evaluate((id) => ({ ls: localStorage.getItem('doc_workflow_' + id) }), nid);
     linea('UI importar falsificado: ' + JSON.stringify(R.ui));
     // 5) P2 manipulado: resultados y firmas cambiados + snapshot gigante (>5 MB)
     const m2 = JSON.parse(JSON.stringify(b2)); m2.project.snapshot.tests.forEach(t => { t.resultado = 'PASA'; t.conclusion = 'FALSIFICADO'; t.finalized = true; });

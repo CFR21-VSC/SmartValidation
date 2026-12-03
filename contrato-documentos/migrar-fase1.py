@@ -141,7 +141,7 @@ def cargar(origen):
 
 
 ORIGENES = [
-    ('URS', 'SMART_Validation/js/validation-suite/fixtures/urs-drp-sis-001.json', False,
+    ('URS', 'SMART_Validation/tests/fixtures/urs-drp-sis-001.json', False,
      'contrato-documentos/ejemplos/urs.instancia.valida.json'),
     ('VP', 'proj_1786639073632_2h83bp.project.json', True,
      'contrato-documentos/ejemplos/vp.instancia.valida.json'),

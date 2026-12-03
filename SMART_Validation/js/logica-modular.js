@@ -470,7 +470,7 @@ window.addEventListener('vs:docs-sync', (ev) => {
 function _vsProyectoActivo() {
     const pm = window.ValidationSuite && window.ValidationSuite.projects;
     const pid = pm && pm.getActiveId();
-    return (!pid || pid === pm.DEMO_PROJECT_ID) ? null : pid;
+    return pid || null;
 }
 
 /** Boton fijo "N documentos sin guardar": aparece mientras haya algo que el servidor no tiene. */
@@ -798,12 +798,12 @@ window.vsAbrirSinGuardar = async function () {
     }
 };
 
-/** Documentos con cambios que el servidor todavia no tiene (proyecto activo, no demo). */
+/** Documentos con cambios que el servidor todavia no tiene (proyecto activo). */
 function _vsDocsSinGuardar() {
     try {
         const pm = window.ValidationSuite && window.ValidationSuite.projects;
         const pid = pm && pm.getActiveId();
-        if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return [];
+        if (!pid || !window.VS || !window.VS.Docs) return [];
         return packageDocs.filter(e => e && e.type !== 'PEOPLE' && e.data && window.VS.Docs.isDirty(e));
     } catch (_) { return []; }
 }
@@ -1475,14 +1475,13 @@ document.addEventListener('DOMContentLoaded', async function () {
         try {
             if (!window.ValidationSuite || !window.ValidationSuite.projects || !window.VS || !window.VS.Storage) return;
             const localId = window.ValidationSuite.projects.getActiveId();
-            const DEMO_ID = window.ValidationSuite.projects.DEMO_PROJECT_ID;
             // Documentos: si cambio algo en el servidor (docsSig), se traen sin banner. Aparte del resto del proyecto.
-            if (localId && localId !== DEMO_ID) {
+            if (localId) {
                 try { await _vsPollDocs(localId); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
             }
             // Con base de diferencias: sincronización completa en ambos sentidos (sube lo pendiente y
             // baja lo que otras sesiones cambiaron), sin listar proyectos ni bajar el snapshot entero.
-            if (localId && localId !== DEMO_ID && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
+            if (localId && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
                 const srvRev0 = await window.VS.Storage.getRev(localId);
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
@@ -1492,18 +1491,18 @@ document.addEventListener('DOMContentLoaded', async function () {
             }
             // Consulta liviana: si la revisión del servidor es la que ya tenemos, no hay nada que
             // bajar ni que listar (antes se listaban todos los proyectos cada 15 s).
-            if (localId && localId !== DEMO_ID && window.VS.Storage.getRev) {
+            if (localId && window.VS.Storage.getRev) {
                 const srvRev = await window.VS.Storage.getRev(localId);
                 if (srvRev !== null && srvRev > 0 && srvRev <= window.VS.Storage.getBaseRev(localId) + 0.001) return;
             }
             const serverList = await window.VS.Storage.listProjects();
             if (!serverList || !serverList.length) return;
-            const real = serverList.filter(p => p.id !== DEMO_ID);
+            const real = serverList.slice();
             if (!real.length) return;
-            // Si el browser está en el demo o sin proyecto, o tiene un proyecto distinto al más reciente del servidor
+            // Si el browser no tiene proyecto, o tiene un proyecto distinto al más reciente del servidor
             real.sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
             const newest = real[0];
-            if (localId && localId !== DEMO_ID && localId === newest.id) {
+            if (localId && localId === newest.id) {
                 // Mismo proyecto — ver si el server tiene versión más nueva.
                 // _serverSyncFrom_ solo se actualiza cuando BAJAMOS del server (no al subir),
                 // así que un upload propio no confunde la comparación.
@@ -1560,12 +1559,12 @@ document.addEventListener('DOMContentLoaded', async function () {
                 return;
             }
             // Este banner ofrece CAMBIAR de proyecto -- solo tiene sentido si el browser
-            // todavía no eligió uno a propósito (recién abierto / cayó en el demo). Si ya
+            // todavía no eligió uno a propósito (recién abierto). Si ya
             // hay un proyecto real activo, no hay que insistir con otro solo porque alguien
             // lo tocó más recientemente en otro lado -- eso no significa que haga falta
             // abandonar en lo que se está trabajando. El merge/banner de "este MISMO
             // proyecto tiene cambios" (arriba) sigue andando igual, sin esto.
-            if (localId && localId !== DEMO_ID) return;
+            if (localId) return;
 
             // Mostrar banner persistente (idempotente: sin esto, al pasar a chequeo periódico
             // se apilaría un banner nuevo en cada tick mientras la condición siga siendo cierta)
@@ -1808,7 +1807,7 @@ async function _syncDocsToServer() {
     try {
         const pm = window.ValidationSuite && window.ValidationSuite.projects;
         const pid = pm && pm.getActiveId();
-        if (!pid || pid === pm.DEMO_PROJECT_ID || !window.VS || !window.VS.Docs) return;
+        if (!pid || !window.VS || !window.VS.Docs) return;
         const res = await window.VS.Docs.syncPackage(pid, packageDocs);
         _vsActualizarSinGuardar();
         _vsProgramarReintento();
@@ -2831,7 +2830,6 @@ function renderDossierView() {
     if (!el) return;
 
     const projId = localStorage.getItem('vscActiveProjectId') || '';
-    const isDemo = projId === '__demo_drp_sis_001__';
     const fetchedAt = _lastDossierFetch
         ? new Date(_lastDossierFetch).toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit', second:'2-digit'})
         : '—';
@@ -2901,10 +2899,10 @@ function renderDossierView() {
         ${mkBadge('◉', nLocal,     '#1565C0', 'Solo local')}
         ${mkBadge('○', nPendiente, '#999',    'Pendientes')}
         <span style="margin-left:auto; font-size:10px; color:#aaa;">
-          ${isDemo ? 'modo demo' : `actualizado ${fetchedAt}`}
-          ${!isDemo ? `<button onclick="refreshServerDocStatus()" style="margin-left:8px;
+          actualizado ${fetchedAt}
+          <button onclick="refreshServerDocStatus()" style="margin-left:8px;
             background:none; border:none; color:#1565C0; cursor:pointer; font-size:11px; padding:0 2px;
-            text-decoration:underline;">↻ actualizar</button>` : ''}
+            text-decoration:underline;">↻ actualizar</button>
         </span>
       </div>`;
 
@@ -2913,7 +2911,7 @@ function renderDossierView() {
 
 async function refreshServerDocStatus() {
     const projId = localStorage.getItem('vscActiveProjectId');
-    if (!projId || projId === '__demo_drp_sis_001__') {
+    if (!projId) {
         renderDossierView();
         return;
     }
@@ -2960,7 +2958,7 @@ async function removePackageDocAndRefresh(code) {
     // Si el servidor ya lo tiene, primero se borra ahí; si falla, no se quita de la copia local.
     const pm = window.ValidationSuite && window.ValidationSuite.projects;
     const pid = pm && pm.getActiveId();
-    if (removedDoc.serverRev !== undefined && pid && pid !== pm.DEMO_PROJECT_ID && window.VS && window.VS.Docs) {
+    if (removedDoc.serverRev !== undefined && pid && window.VS && window.VS.Docs) {
         const r = await window.VS.Docs.remove(pid, removedDoc);
         if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'No se pudo borrar el documento en el servidor.' };
     }
@@ -4138,9 +4136,6 @@ function initUI() {
     // Indicador de almacenamiento
     updateStorageIndicator();
 
-    // Pad de firma electrónica
-    initSignaturePad();
-
     // Documentos asociados
     initAssociatedDocs();
 
@@ -4770,193 +4765,6 @@ async function executeZipExport() {
         progressDiv.style.display = 'none';
         document.getElementById('btnExportZip').disabled = false;
     }
-}
-
-/* ====================================================================
-   FIRMA ELECTRONICA — Canvas de captura + almacenamiento IndexedDB
-   ==================================================================== */
-
-let signatureCtx = null;
-let isDrawingSignature = false;
-
-function initSignaturePad() {
-    const canvas = document.getElementById('signatureCanvas');
-    if (!canvas) return;
-
-    signatureCtx = canvas.getContext('2d');
-    signatureCtx.strokeStyle = '#213B50';
-    signatureCtx.lineWidth = 2.5;
-    signatureCtx.lineCap = 'round';
-    signatureCtx.lineJoin = 'round';
-
-    let lastX = 0, lastY = 0;
-
-    function getPos(e) {
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
-    }
-
-    function startDraw(e) {
-        e.preventDefault();
-        isDrawingSignature = true;
-        const pos = getPos(e);
-        lastX = pos.x;
-        lastY = pos.y;
-    }
-
-    function draw(e) {
-        if (!isDrawingSignature) return;
-        e.preventDefault();
-        const pos = getPos(e);
-        signatureCtx.beginPath();
-        signatureCtx.moveTo(lastX, lastY);
-        signatureCtx.lineTo(pos.x, pos.y);
-        signatureCtx.stroke();
-        lastX = pos.x;
-        lastY = pos.y;
-    }
-
-    function stopDraw() { isDrawingSignature = false; }
-
-    canvas.addEventListener('mousedown', startDraw);
-    canvas.addEventListener('mousemove', draw);
-    canvas.addEventListener('mouseup', stopDraw);
-    canvas.addEventListener('mouseleave', stopDraw);
-    canvas.addEventListener('touchstart', startDraw, { passive: false });
-    canvas.addEventListener('touchmove', draw, { passive: false });
-    canvas.addEventListener('touchend', stopDraw);
-
-    // Limpiar canvas
-    document.getElementById('btnClearSignature')?.addEventListener('click', () => {
-        signatureCtx.clearRect(0, 0, canvas.width, canvas.height);
-    });
-
-    // Guardar firma
-    document.getElementById('btnSaveSignature')?.addEventListener('click', (e) => saveSignature(e));
-}
-
-async function saveSignature() {
-    const canvas = document.getElementById('signatureCanvas');
-    const name = document.getElementById('signatureName')?.value.trim();
-    const role = document.getElementById('signatureRole')?.value;
-
-    if (!name) {
-        showNotification('Ingresa el nombre del firmante', 'error');
-        return;
-    }
-
-    // Verificar que el canvas no esté vacío
-    const blank = document.createElement('canvas');
-    blank.width = canvas.width;
-    blank.height = canvas.height;
-    if (canvas.toDataURL() === blank.toDataURL()) {
-        showNotification('Dibuja tu firma primero', 'error');
-        return;
-    }
-
-    const signatureData = canvas.toDataURL('image/png');
-    const signatureId = `signature_${role}_${Date.now()}`;
-
-    const signatureRecord = {
-        id: signatureId,
-        role: role,
-        name: name,
-        image: signatureData,
-        timestamp: new Date().toISOString()
-    };
-
-    // Guardar en localStorage (las firmas son pequeñas)
-    try {
-        let signatures = JSON.parse(localStorage.getItem('vscSignatures') || '[]');
-
-        // Reemplazar firma existente del mismo rol si existe
-        signatures = signatures.filter(s => s.role !== role);
-        signatures.push(signatureRecord);
-
-        localStorage.setItem('vscSignatures', JSON.stringify(signatures));
-
-        closeModal('modalSignature');
-        showNotification(`Firma de ${role} guardada: ${name}`);
-    } catch (e) {
-        showNotification('Error al guardar firma: ' + e.message, 'error');
-    }
-}
-
-function getSignatureByRole(role) {
-    try {
-        const signatures = JSON.parse(localStorage.getItem('vscSignatures') || '[]');
-        return signatures.find(s => s.role === role) || null;
-    } catch (e) {
-        return null;
-    }
-}
-
-function getAllSignatures() {
-    try {
-        return JSON.parse(localStorage.getItem('vscSignatures') || '[]');
-    } catch (e) {
-        return [];
-    }
-}
-
-function openSignatureModal() {
-    const canvas = document.getElementById('signatureCanvas');
-    if (canvas && signatureCtx) {
-        signatureCtx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-
-    // Pre-llenar nombre si hay ejecutor
-    const ejecutor = document.getElementById('ejecutor')?.value || '';
-    const nameInput = document.getElementById('signatureName');
-    if (nameInput && !nameInput.value) nameInput.value = ejecutor;
-
-    // Mostrar firmas guardadas
-    loadSavedSignaturesPreview();
-
-    showModal('modalSignature');
-}
-
-function loadSavedSignaturesPreview() {
-    const signatures = getAllSignatures();
-    const section = document.getElementById('savedSignaturesSection');
-    const list = document.getElementById('savedSignaturesList');
-    if (!section || !list) return;
-
-    if (signatures.length === 0) {
-        section.style.display = 'none';
-        return;
-    }
-
-    section.style.display = 'block';
-    list.innerHTML = '';
-
-    signatures.forEach(sig => {
-        const item = document.createElement('div');
-        item.style.cssText = 'border: 1px solid var(--vsc-gris); border-radius: 6px; padding: 6px; text-align: center; cursor: pointer; background: white; width: 130px;';
-        item.innerHTML = `
-            <img src="${sig.image}" style="width: 120px; height: 45px; object-fit: contain; display: block; margin: 0 auto 4px;">
-            <div style="font-size: 10px; color: var(--vsc-azul); font-weight: 600;">${sig.name}</div>
-            <div style="font-size: 9px; color: var(--vsc-gris); text-transform: uppercase;">${sig.role}</div>
-        `;
-        item.title = `Usar firma de ${sig.name} (${sig.role})`;
-        item.addEventListener('click', () => {
-            // Cargar firma en el canvas
-            const canvas = document.getElementById('signatureCanvas');
-            const img = new Image();
-            img.onload = () => {
-                signatureCtx.clearRect(0, 0, canvas.width, canvas.height);
-                signatureCtx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            };
-            img.src = sig.image;
-            document.getElementById('signatureName').value = sig.name;
-            document.getElementById('signatureRole').value = sig.role;
-        });
-        list.appendChild(item);
-    });
 }
 
 /* ====================================================================

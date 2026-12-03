@@ -123,7 +123,6 @@ async function login(base, usuario, clave) {
     await p.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
     ok((await p.locator('h1').innerText()) === 'Usuarios y accesos', '(listar) h1 "Usuarios y accesos"');
     ok(await p.locator('iframe').count() === 0, '(listar) sin iframe: pantalla propia del marco');
-    ok(await p.locator('#umModal').count() === 0, '(listar) no aparece el modal clasico');
     ok(await p.locator('tbody tr').count() === 6, '(listar) 6 usuarios');
     ok((await p.locator('thead th').allInnerTexts()).map(s => s.trim().toLowerCase()).join('|') === 'nombre|rol|estado|proyectos|acciones', '(listar) columnas Nombre, Rol, Estado, Proyectos, Acciones');
     ok((await fila(p, 'sup').innerText()).includes('Superadministrador'), '(listar) el superadministrador actual esta marcado');

@@ -5,7 +5,9 @@ const fs = require('fs'), os = require('os'), path = require('path'), net = requ
 const { chromium } = require('../_playwright.cjs');
 
 const SRV = path.resolve(__dirname, '..', '..');
-const FIX = path.join(SRV, 'js', 'validation-suite', 'fixtures');
+// Documentos de ejemplo de las pruebas (tests/fixtures) y plantillas vacias de la aplicacion (js/validation-suite/fixtures).
+const FIX = path.join(SRV, 'tests', 'fixtures');
+const FIX_APP = path.join(SRV, 'js', 'validation-suite', 'fixtures');
 const PY = require('../_playwright.cjs').pythonExe();
 const TMP_BASE = require('../_playwright.cjs').tmpBase('dedit');
 
@@ -17,7 +19,10 @@ const libre = async () => {
   if (min && max >= min) { for (let p = min; p <= max; p++) { const ok = await probar(p); if (ok) return ok; } throw new Error('sin puertos libres en ' + min + '-' + max); }
   return probar(0);
 };
-const fixture = (nombre) => JSON.parse(fs.readFileSync(path.join(FIX, nombre + '.json'), 'utf8'));
+const rutaFixture = (nombre) => [FIX, FIX_APP].map(d => path.join(d, nombre + '.json')).find(f => fs.existsSync(f)) || path.join(FIX, nombre + '.json');
+const fixture = (nombre) => JSON.parse(fs.readFileSync(rutaFixture(nombre), 'utf8'));
+// Todos los .json de documentos de ejemplo (de pruebas) y plantillas (de la aplicacion).
+const todosLosFixtures = () => [FIX, FIX_APP].flatMap(d => fs.readdirSync(d).filter(f => f.endsWith('.json')).map(f => path.join(d, f)));
 
 function contadores(titulo) {
   const c = { fallos: 0 };
@@ -106,4 +111,4 @@ async function abrirClasica(ctx, base, id) {
   return p;
 }
 
-module.exports = { chromium, SRV, FIX, esperar, fixture, contadores, levantar, crearProyecto, docServidor, abrirMarco, abrirClasica };
+module.exports = { chromium, SRV, FIX, FIX_APP, rutaFixture, todosLosFixtures, esperar, fixture, contadores, levantar, crearProyecto, docServidor, abrirMarco, abrirClasica };

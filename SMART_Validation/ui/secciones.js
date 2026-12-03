@@ -22,7 +22,7 @@ export const SECCIONES = {
   documentos: {
     titulo: 'Documentos',
     nativa: true,
-    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':27', DOC + ':39']
+    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':38']
   },
   ejecucion: {
     titulo: 'Ejecución',
@@ -34,26 +34,26 @@ export const SECCIONES = {
       'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto', 'btnReabrirProyecto'
     ]
   },
-  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':38', DOC + ':39'] },
+  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':37', DOC + ':38'] },
   firmas: {
     titulo: 'Firmas',
     acciones: [],
     aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones de cada documento están en ', enlace: 'Documentos', destino: { vista: 'proyecto', seccion: 'documentos' } }
   },
-  libro: { titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 28, 37)] },
+  libro: { titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 27, 36)] },
   // Pantalla propia (ui/screens/proyecto-accesos.js).
   accesos: { titulo: 'Accesos', acciones: [], nativa: true },
   // Pantalla propia (ui/screens/reporte-ejecuciones.js).
   reporte: { titulo: 'Reporte de ejecuciones', acciones: [], nativa: true },
-  auditoria: { titulo: 'Audit trail', acciones: [ADM + ':1'] },
+  auditoria: { titulo: 'Audit trail', acciones: [ADM + ':0'] },
   planillas: { titulo: 'Planillas', acciones: rango(PLAN, 0, 5) },
-  // Pantalla propia (ui/screens/admin-usuarios.js): reemplaza la accion clasica dropSuiteAdmin:0 (ver REEMPLAZADAS en inventario.e2e.cjs).
+  // Pantalla propia (ui/screens/admin-usuarios.js).
   'admin/usuarios': { titulo: 'Usuarios y accesos', acciones: [], nativa: true },
   // Pantalla propia (ui/screens/admin-auditoria.js): registro central del servidor. El registro local del navegador sigue en la pagina clasica.
   'admin/auditoria': { titulo: 'Registro de auditoría del servidor', acciones: [], nativa: true },
   'admin/auditoria-local': {
-    titulo: 'Registro local de este navegador', acciones: [ADM + ':1'],
+    titulo: 'Registro local de este navegador', acciones: [ADM + ':0'],
     aviso: { texto: 'Este registro guarda solo lo que se hizo en este navegador. El registro central de todos los usuarios está en ', enlace: 'Registro de auditoría del servidor', destino: { vista: 'admin', seccion: 'auditoria' } }
   },
-  'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':2', ADM + ':3'] }
+  'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':1', ADM + ':2'] }
 };
