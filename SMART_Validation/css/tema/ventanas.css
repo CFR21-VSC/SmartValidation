@@ -587,3 +587,62 @@
 #dropMapaProcesos button:hover { background: var(--sv-neutro-fondo); color: var(--sv-marino); }
 .tb-dropdown.tb-dropdown-libro button:hover svg { color: var(--sv-marino); }
 .tb-dropdown.tb-dropdown-libro hr.tb-dropdown-sep { border-top-color: var(--sv-linea); }
+
+/* Login y recuperacion: pantalla bloqueante, opaca (no deja ver la app detras) */
+.modal.auth-modal { background: var(--sv-marino); }
+
+/* Dossier de validacion: cabecera marino con tokens y textos legibles */
+#modalDossier .modal-content > div:first-child { background: var(--sv-marino) !important; color: var(--sv-superficie) !important; }
+#modalDossier .modal-content > div:first-child [style*="a0b4c8"] { color: var(--sv-sobre-marino) !important; font-size: var(--sv-t-1) !important; }
+#modalDossier .modal-content > div:first-child [style*="1E7E34"] { background: var(--sv-bien-fondo) !important; }
+#modalDossier #dossierTomos > div[style*="#aaa"] { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-3) !important; }
+
+/* ── Ventana de proyectos: tarjetas ── */
+.proj-card { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: 8px; font-family: var(--sv-fuente); }
+.proj-card:hover { border-color: var(--sv-marino); box-shadow: 0 4px 14px color-mix(in srgb, var(--sv-marino) 14%, transparent); }
+.proj-card-active { border: 2px solid var(--sv-dorado); background: var(--sv-superficie); }
+.proj-card-name { color: var(--sv-marino); font-size: var(--sv-t-4); font-weight: 600; }
+.proj-card-gamp { background: var(--sv-neutro-fondo); color: var(--sv-neutro); font-size: var(--sv-t-1); }
+.proj-card-badge { font-size: var(--sv-t-1); }
+.proj-badge-active { background: var(--sv-marino); color: var(--sv-superficie); }
+.proj-badge-archived { background: var(--sv-neutro-fondo); color: var(--sv-neutro); }
+.proj-card-cliente { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+.proj-card-cliente strong,
+.proj-card-system { color: var(--sv-texto); font-size: var(--sv-t-2); }
+.proj-card-system code { background: var(--sv-neutro-fondo); color: var(--sv-marino); font-family: var(--sv-mono); font-size: var(--sv-t-1); }
+.proj-card-empty-line,
+.proj-card-footer { color: var(--sv-texto-suave); font-size: var(--sv-t-1); }
+.proj-card-stats { color: var(--sv-texto-suave); font-size: var(--sv-t-1); border-color: var(--sv-linea); }
+.proj-card-stats span { font-family: var(--sv-mono); }
+.proj-btn { background: var(--sv-superficie); border: 1px solid var(--sv-linea); color: var(--sv-texto); font-size: var(--sv-t-2); border-radius: var(--sv-radio); padding: 6px 12px; }
+.proj-btn:hover { background: var(--sv-neutro-fondo); border-color: var(--sv-linea); }
+.proj-btn-primary { background: var(--sv-marino); color: var(--sv-superficie); border-color: var(--sv-marino); }
+.proj-btn-primary:hover { background: var(--sv-marino-2); color: var(--sv-superficie); border-color: var(--sv-marino-2); }
+.proj-btn-active-state { background: var(--sv-bien-fondo); color: var(--sv-bien); border-color: var(--sv-bien); }
+.proj-btn-danger { background: var(--sv-superficie); color: var(--sv-error); border-color: var(--sv-error); }
+.proj-btn-danger:hover { background: var(--sv-error-fondo); border-color: var(--sv-error); }
+.proj-btn:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+.proj-empty { background: var(--sv-fondo); border: 1.5px dashed var(--sv-linea); }
+.proj-empty-title { color: var(--sv-marino); font-size: var(--sv-t-4); }
+.proj-empty-text { color: var(--sv-texto-suave); font-size: var(--sv-t-3); }
+
+/* ── Libro de validacion: vista previa e informacion (solo la cascara) ── */
+#modalBookPreview .modal-content > div:first-child { background: var(--sv-marino) !important; color: var(--sv-superficie) !important; }
+#modalBookPreview .modal-content > div:first-child h3 { color: var(--sv-superficie) !important; font-size: var(--sv-t-5) !important; }
+#modalBookPreview #bookPreviewMeta { color: var(--sv-sobre-marino) !important; font-size: var(--sv-t-2) !important; }
+#modalBookPreview #bookAttachBtn,
+#modalBookPreview button[onclick*="bookPreview.download"] {
+    background: var(--sv-superficie) !important; color: var(--sv-marino) !important;
+    border: 1px solid var(--sv-superficie) !important; border-radius: var(--sv-radio) !important;
+    font-size: var(--sv-t-2) !important; font-weight: 600 !important; padding: 7px 14px !important;
+}
+#modalBookPreview button[onclick*="bookPreview.close"] {
+    background: transparent !important; color: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-sobre-marino-suave) !important; border-radius: var(--sv-radio) !important;
+}
+#modalBookPreview .modal-content > div:last-child { background: var(--sv-fondo) !important; color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
+#modalBookPreview button:focus-visible { outline: 2px solid var(--sv-superficie); outline-offset: 2px; }
+#modalBookInfo h3 { color: var(--sv-marino) !important; }
+#modalBookInfo h3 + button { color: var(--sv-texto-suave) !important; }
+#modalBookInfo h3 + button:hover { color: var(--sv-marino) !important; }
+#modalBookInfo h3 + button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }

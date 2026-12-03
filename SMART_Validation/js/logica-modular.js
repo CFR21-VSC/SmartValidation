@@ -2855,15 +2855,15 @@ function renderDossierView() {
               <div style="display:flex; align-items:center; gap:5px;">
                 <span style="color:${cfg.color}; font-size:16px; line-height:1;">${cfg.dot}</span>
                 <span style="font-weight:700; font-size:11px; color:${cfg.color}; letter-spacing:0.5px;">${type}</span>
-                ${verTag ? `<span style="font-size:9px; color:#aaa; margin-left:auto;">${verTag}</span>` : ''}
+                ${verTag ? `<span style="font-size:12px; color:var(--sv-texto-suave); margin-left:auto;">${verTag}</span>` : ''}
               </div>
-              <div style="font-size:10px; color:#555; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${DOC_LABELS[type] || ''}</div>
+              <div style="font-size:12px; color:var(--sv-texto); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${DOC_LABELS[type] || ''}</div>
               <div style="font-size:9px; font-weight:700; color:${cfg.color}; text-transform:uppercase; letter-spacing:0.6px;">${cfg.label}</div>
             </div>`;
         }).join('');
 
         const pct = Math.round(tomoDone / tomo.docs.length * 100);
-        const pctColor = pct === 100 ? '#1E7E34' : tomo.color;
+        const pctColor = pct === 100 ? 'var(--sv-bien)' : tomo.color;
 
         return `<div style="margin-bottom:22px;">
           <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
@@ -2871,11 +2871,11 @@ function renderDossierView() {
               padding:3px 10px; border-radius:4px; letter-spacing:0.5px; white-space:nowrap;">
               TOMO ${tomo.num}
             </div>
-            <span style="font-weight:600; font-size:13px; color:#1F3C56;">${tomo.title}</span>
+            <span style="font-weight:600; font-size:13px; color:var(--sv-marino);">${tomo.title}</span>
             <span style="margin-left:auto; font-size:11px; color:${pctColor}; font-weight:600; white-space:nowrap;">
               ${tomoDone}/${tomo.docs.length} aprobados
             </span>
-            <div style="width:80px; height:6px; background:#e0e0e0; border-radius:3px; overflow:hidden; flex-shrink:0;">
+            <div style="width:80px; height:6px; background:var(--sv-linea); border-radius:3px; overflow:hidden; flex-shrink:0;">
               <div style="width:${pct}%; height:100%; background:${pctColor}; border-radius:3px; transition:width 0.5s;"></div>
             </div>
           </div>
@@ -2887,17 +2887,17 @@ function renderDossierView() {
         `<div style="display:flex; align-items:center; gap:4px;">
            <span style="color:${color}; font-size:16px;">${dot}</span>
            <strong style="color:${color};">${n}</strong>
-           <span style="color:#666; font-size:11px;">${lbl}</span>
+           <span style="color:var(--sv-texto-suave); font-size:12px;">${lbl}</span>
          </div>`;
 
     const summary = `
       <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;
-        padding:10px 16px; background:#f8f9fb; border-radius:8px; border:1px solid #e0e0e0; margin-bottom:20px;">
-        <span style="font-weight:700; color:#1F3C56;">Progreso del dossier</span>
-        ${mkBadge('●', nAprobado,  '#1E7E34', 'Aprobados')}
-        ${mkBadge('◑', nRevision,  '#E65100', 'En revisión')}
-        ${mkBadge('◉', nLocal,     '#1565C0', 'Solo local')}
-        ${mkBadge('○', nPendiente, '#999',    'Pendientes')}
+        padding:10px 16px; background:var(--sv-fondo); border-radius:8px; border:1px solid var(--sv-linea); margin-bottom:20px;">
+        <span style="font-weight:700; color:var(--sv-marino);">Progreso del dossier</span>
+        ${mkBadge('●', nAprobado,  'var(--sv-bien)', 'Aprobados')}
+        ${mkBadge('◑', nRevision,  'var(--sv-atencion)', 'En revisión')}
+        ${mkBadge('◉', nLocal,     'var(--sv-neutro)', 'Solo local')}
+        ${mkBadge('○', nPendiente, 'var(--sv-texto-suave)',    'Pendientes')}
         <span style="margin-left:auto; font-size:10px; color:#aaa;">
           actualizado ${fetchedAt}
           <button onclick="refreshServerDocStatus()" style="margin-left:8px;
