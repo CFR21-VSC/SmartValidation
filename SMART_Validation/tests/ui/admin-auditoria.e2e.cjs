@@ -115,7 +115,7 @@ async function login(base, usuario) {
     await p.getByRole('button', { name: 'Filtrar' }).click();
     await p.getByText('Mostrando 1–50 de 120').waitFor({ timeout: 10000 });
     const txt = await p.locator('tbody tr').first().innerText();
-    ok(txt.includes('Documento modificado') && txt.includes('Control de calidad Emara') && txt.includes('Actualizó URS v119'), '(filtro) acción en lenguaje legible, nombre del proyecto y detalle; más nueva primero');
+    ok(txt.includes('Guardó un documento') && txt.includes('Control de calidad Emara') && txt.includes('Actualizó URS v119'), '(filtro) acción en lenguaje legible, nombre del proyecto y detalle; más nueva primero');
     ok(!txt.includes('doc_update'), '(filtro) no se muestra el código interno de la acción conocida');
     // paginacion
     ok(await p.getByRole('button', { name: 'Anterior' }).isDisabled(), '(paginación) "Anterior" deshabilitado en la primera página');
@@ -134,7 +134,7 @@ async function login(base, usuario) {
     await p.getByRole('button', { name: 'Filtrar' }).click();
     await p.waitForFunction(() => /de 1\b/.test(document.querySelector('.sv-paginacion')?.innerText || ''), null, { timeout: 10000 });
     const adm = await p.locator('tbody tr').first().innerText();
-    ok(adm.includes('Usuario creado') && adm.includes('=CMD()'), '(filtro) por grupo de acciones; el detalle se muestra como texto');
+    ok(adm.includes('Creó un usuario') && adm.includes('=CMD()'), '(filtro) por grupo de acciones; el detalle se muestra como texto');
     await p.getByLabel('Acción').selectOption('');
     await p.getByLabel('Usuario').fill('pedro');
     await p.getByRole('button', { name: 'Filtrar' }).click();

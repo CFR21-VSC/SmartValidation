@@ -9,6 +9,7 @@ import { renderProyectos } from './screens/proyectos.js';
 import { renderSeccionClasica } from './screens/seccion-clasica.js';
 import { renderAdminUsuarios } from './screens/admin-usuarios.js';
 import { renderAdminAuditoria } from './screens/admin-auditoria.js';
+import { renderProyectoAuditoria } from './screens/proyecto-auditoria.js';
 import { renderProyectoAccesos } from './screens/proyecto-accesos.js';
 import { renderReporteEjecuciones } from './screens/reporte-ejecuciones.js';
 import { renderDocumentos } from './screens/documentos.js';
@@ -260,13 +261,14 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Registro de auditoría del servidor · SMART Validation';
     titulo = await renderAdminAuditoria({ vista, vigente });
-  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte')) {
+  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte' || ruta.seccion === 'auditoria')) {
     // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
     document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · SMART Validation';
     const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
-    titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx) : await renderReporteEjecuciones(ctx);
+    titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx)
+      : ruta.seccion === 'auditoria' ? await renderProyectoAuditoria(ctx) : await renderReporteEjecuciones(ctx);
   } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'documentos' || ruta.seccion === 'resumen')) {
     // Pantallas propias del marco. Documentos puede mostrar la clasica dentro de si misma (modoClasica).
     principal.classList.remove('sv-contenido--clasica');

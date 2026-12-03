@@ -2,37 +2,9 @@
 // y ofrece la descarga CSV del mismo filtro. El servidor decide los permisos (solo administradores).
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
+import { accionLegible, esAccionConocida, fechaHora, isoLocal } from '../auditoria-comun.js';
 
 const POR_PAGINA = 50;
-
-const ACCIONES = {
-  login: 'Inicio de sesión',
-  login_failed: 'Intento de ingreso fallido',
-  login_lockout: 'Cuenta bloqueada por intentos fallidos',
-  change_credentials: 'Cambio de contraseña o PIN propio',
-  pin_set: 'PIN de firma establecido',
-  project_create: 'Proyecto creado',
-  project_branding_set: 'Marca del proyecto modificada',
-  project_import: 'Proyecto importado',
-  project_delete: 'Proyecto eliminado',
-  snapshot_conflict: 'Conflicto al guardar un proyecto',
-  snapshot_sync: 'Proyecto sincronizado',
-  snapshot_delta: 'Cambios de proyecto sincronizados',
-  doc_create: 'Documento creado',
-  doc_update: 'Documento modificado',
-  doc_delete: 'Documento eliminado',
-  sent_to_firmas: 'Documento enviado a Firmas',
-  aex_generado: 'Anexo de evidencias (AEX) generado',
-  admin_user_create: 'Usuario creado',
-  admin_user_update: 'Usuario modificado',
-  admin_user_delete: 'Usuario eliminado',
-  admin_user_unlock: 'Cuenta desbloqueada',
-  admin_set_password: 'Contraseña de un usuario cambiada',
-  admin_pin_reset: 'PIN de un usuario restablecido',
-  admin_access_grant: 'Acceso a un proyecto otorgado',
-  admin_access_revoke: 'Acceso a un proyecto revocado',
-  admin_audit_export: 'Registro de auditoría exportado'
-};
 
 // Grupos para el filtro: el valor es el prefijo que entiende el servidor.
 const GRUPOS = [
@@ -46,31 +18,6 @@ const GRUPOS = [
   ['sent_to_firmas', 'Envíos a Firmas'],
   ['aex_', 'Anexos de evidencias (AEX)']
 ];
-
-export function accionLegible(accion) {
-  if (!accion) return '—';
-  return ACCIONES[accion] || String(accion);
-}
-
-const dos = (n) => String(n).padStart(2, '0');
-
-export function fechaHora(segundos) {
-  const n = Number(segundos);
-  if (!Number.isFinite(n)) return '—';
-  const f = new Date(n * 1000);
-  if (Number.isNaN(f.getTime())) return '—';
-  return dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + '/' + f.getFullYear() + ' '
-    + dos(f.getHours()) + ':' + dos(f.getMinutes()) + ':' + dos(f.getSeconds());
-}
-
-function isoLocal(valor, finDelDia) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor || '');
-  if (!m) return null;
-  const f = finDelDia
-    ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59)
-    : new Date(+m[1], +m[2] - 1, +m[3], 0, 0, 0);
-  return Number.isNaN(f.getTime()) ? null : f.toISOString().replace(/\.\d+Z$/, 'Z');
-}
 
 // ctx: { vista, vigente() }
 export async function renderAdminAuditoria(ctx) {
@@ -134,7 +81,7 @@ export async function renderAdminAuditoria(ctx) {
       el('td', { class: 'sv-nowrap' }, fechaHora(ev.created_at)),
       el('td', null, ev.username ? el('span', { class: 'sv-codigo' }, ev.username) : '—'),
       el('td', null, el('div', { class: 'sv-fuerte' }, accionLegible(ev.action)),
-        ACCIONES[ev.action] ? null : el('div', { class: 'sv-codigo sv-suave' }, ev.action || '')),
+        esAccionConocida(ev.action) ? null : el('div', { class: 'sv-codigo sv-suave' }, ev.action || '')),
       el('td', null, ev.project_id
         ? [el('div', null, nombre || 'Proyecto sin nombre'), el('div', { class: 'sv-codigo sv-suave sv-chico' }, ev.project_id)]
         : '—'),

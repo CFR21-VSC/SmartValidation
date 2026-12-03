@@ -54,7 +54,8 @@ export const SECCIONES = {
   accesos: { titulo: 'Accesos', acciones: [], nativa: true },
   // Pantalla propia (ui/screens/reporte-ejecuciones.js).
   reporte: { titulo: 'Reporte de ejecuciones', acciones: [], nativa: true },
-  auditoria: { titulo: 'Auditoría del proyecto', acciones: [ADM + ':0'], principales: [ADM + ':0'] },
+  // Pantalla propia (ui/screens/proyecto-auditoria.js): registro del servidor filtrado por proyecto.
+  auditoria: { titulo: 'Auditoría del proyecto', acciones: [], nativa: true },
   planillas: { titulo: 'Planillas', acciones: rango(PLAN, 0, 5), principales: rango(PLAN, 0, 3) },
   // Pantalla propia (ui/screens/admin-usuarios.js).
   'admin/usuarios': { titulo: 'Usuarios y accesos', acciones: [], nativa: true },

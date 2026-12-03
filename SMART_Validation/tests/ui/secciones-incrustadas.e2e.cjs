@@ -53,7 +53,6 @@ const SECCIONES = [
   { clave: 'trazabilidad', hash: '#proyecto/' + P1 + '/trazabilidad', titulo: 'Trazabilidad', ventana: '#anaModal' },
   { clave: 'firmas', hash: '#proyecto/' + P1 + '/firmas', titulo: 'Firmas', sinClasica: true },
   { clave: 'libro', hash: '#proyecto/' + P1 + '/libro', titulo: 'Libro de validación', ventana: '#modalDossier > .modal-content' },
-  { clave: 'auditoria', hash: '#proyecto/' + P1 + '/auditoria', titulo: 'Auditoría del proyecto', ventana: '#auditTrailViewerModal' },
   { clave: 'admin/configuracion', hash: '#admin/configuracion', titulo: 'Configuración', ventana: '#sysInfoPanel.open' },
   { clave: 'admin/auditoria-local', hash: '#admin/auditoria-local', titulo: 'Registro local de este navegador', ventana: '#auditTrailViewerModal' },
   { clave: 'gestionar', hash: '#proyectos/gestionar', titulo: 'Gestionar proyectos', ventana: '#modalProyectos > .modal-content' },
@@ -188,8 +187,8 @@ const SECCIONES = [
       // Al pasar de Audit trail a Ejecucion no queda ninguna ventana abierta.
       {
         const rot = '(' + ancho + ' cambio de seccion) ';
-        await ir(SECCIONES.find(d => d.clave === 'auditoria'));
-        ok((await ventanasAbiertas()).includes('auditTrailViewerModal'), rot + 'en Auditoria del proyecto hay una ventana abierta');
+        await ir(SECCIONES.find(d => d.clave === 'admin/auditoria-local'));
+        ok((await ventanasAbiertas()).includes('auditTrailViewerModal'), rot + 'en el registro local hay una ventana abierta');
         await ir(SECCIONES[0]);
         const abiertas = await ventanasAbiertas();
         ok(abiertas.length === 0, rot + 'en Ejecucion no queda ninguna ventana abierta [' + abiertas.join(',') + ']');
