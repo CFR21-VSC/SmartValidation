@@ -221,7 +221,7 @@ def test_borrado_individual_con_id_sin_prefijo_da_403_aunque_tenga_fila_propia(e
 class _Srv2:
     """server.py con R2 falso: registra cada llamada a R2 en un archivo."""
 
-    def __init__(self, tmp, seed=""):
+    def __init__(self, tmp, seed="", extra_env=None):
         import test_hallazgos_servidor as h
         self.tmp = tmp
         self.db = os.path.join(tmp, "smart_validation.db")
@@ -230,7 +230,7 @@ class _Srv2:
         port = h._free_port()
         env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db, "DATABASE_URL": "", "FIRMAS_BASE_URL": "",
                "BRIDGE_API_KEY": "", "PORT": str(port), "AUTH_SECRET_KEY": SECRET, "FAKE_R2_LOG": self.log_r2,
-               "FAKE_R2_SEED": seed}
+               "FAKE_R2_SEED": seed, **(extra_env or {})}
         for k in ("ALLOW_NO_AUTH", "ALLOW_NO_AUTH_LAN", "ENV"):
             env.pop(k, None)
         self.out = open(os.path.join(tmp, "srv2.log"), "w", encoding="utf-8")

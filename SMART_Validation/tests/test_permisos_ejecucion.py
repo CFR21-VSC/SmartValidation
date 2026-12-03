@@ -529,11 +529,12 @@ def test_indice_de_evidencia_no_lee_los_bytes_de_las_imagenes(srvmod):
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
     db.executescript("CREATE TABLE evidence_images (compound_id TEXT PRIMARY KEY, project_id TEXT, data TEXT, "
-                     "size_bytes INTEGER, updated_at REAL, sha256 TEXT, orig_sha256 TEXT);")
-    db.execute("INSERT INTO evidence_images VALUES ('p_a', 'P', 'data:image/png;base64,AAAA', 24, 1, 'h-a', 'o-a')")
-    db.execute("INSERT INTO evidence_images VALUES ('p_b', 'P', 'data:image/png;base64,BBBB', 24, 1, 'h-b', 'h-b')")
-    db.execute("INSERT INTO evidence_images VALUES ('p_viejo', 'P', 'data:image/png;base64,CCCC', 24, 1, NULL, NULL)")
-    db.execute("INSERT INTO evidence_images VALUES ('q_otro', 'Q', 'data:image/png;base64,DDDD', 24, 1, 'h-q', NULL)")
+                     "size_bytes INTEGER, updated_at REAL, sha256 TEXT, orig_sha256 TEXT, "
+                     "storage TEXT DEFAULT 'db', object_key TEXT, mime TEXT);")
+    db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('p_a', 'P', 'data:image/png;base64,AAAA', 24, 1, 'h-a', 'o-a')")
+    db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('p_b', 'P', 'data:image/png;base64,BBBB', 24, 1, 'h-b', 'h-b')")
+    db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('p_viejo', 'P', 'data:image/png;base64,CCCC', 24, 1, NULL, NULL)")
+    db.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) VALUES ('q_otro', 'Q', 'data:image/png;base64,DDDD', 24, 1, 'h-q', NULL)")
     espia = _EspiaDb(db)
     h = object.__new__(srvmod.SyncHandler)
     indice = h._evidence_index(espia, "P")

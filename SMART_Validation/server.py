@@ -42,6 +42,7 @@ from urllib.parse import urlparse, parse_qs, quote
 
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
+import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 
 try:
     import r2_adapter as _r2
@@ -76,6 +77,7 @@ if os.path.isfile(_dotenv_path):
 DATA_DIR     = (os.environ.get("DATA_DIR") or "").strip() or os.path.join(os.path.dirname(ROOT_DIR), "data")
 DB_PATH      = os.path.join(DATA_DIR, "smart_validation.db")
 EVIDENCE_DIR = os.path.join(DATA_DIR, "evidence")   # server-side image storage
+evidence_store.configurar(DATA_DIR, _r2)            # destinos de evidencia: carpeta DATA_DIR/evidencias y R2
 
 def _get_db():
     """Return a thread-local database connection.
@@ -315,6 +317,15 @@ def _db_init():
         # Huella de cada imagen de evidencia: sha256 de lo guardado y de lo recibido (integridad / ETag)
         "ALTER TABLE evidence_images ADD COLUMN sha256 TEXT",
         "ALTER TABLE evidence_images ADD COLUMN orig_sha256 TEXT",
+        # Capa de almacenamiento (paso 1.1): donde vive el contenido y metadatos. storage='db' = en `data`.
+        "ALTER TABLE evidence_images ADD COLUMN storage TEXT DEFAULT 'db'",
+        "ALTER TABLE evidence_images ADD COLUMN object_key TEXT",
+        "ALTER TABLE evidence_images ADD COLUMN mime TEXT",
+        "ALTER TABLE evidence_images ADD COLUMN width INTEGER",
+        "ALTER TABLE evidence_images ADD COLUMN height INTEGER",
+        "ALTER TABLE evidence_images ADD COLUMN created_at DOUBLE PRECISION",
+        "ALTER TABLE evidence_images ADD COLUMN created_by TEXT",
+        "ALTER TABLE evidence_images ADD COLUMN updated_by TEXT",
         # Logo de la empresa partner/cliente (projects.cliente, ya existente, es el nombre --
         # no se duplica el campo). Cuando hay logo cargado, sale junto al de DRP Assurance en
         # portada/header/footer de TODOS los PDF del proyecto (ver template-base.js). Gateado
@@ -668,6 +679,25 @@ def _estado_finalizado(db, proj_id: str) -> dict:
             if isinstance(i, str):
                 referenciadas.add(_limpiar_id_evidencia(i)[:300])
     return {"proyecto": proyecto, "pruebas": finalizadas, "referenciadas": referenciadas}
+
+
+def _borrar_objetos_de_proyecto(proj_id: str) -> "tuple[int, bool]":
+    """Borra los objetos de evidencia del proyecto (`ev/{proyecto}/`) del disco y de R2. Tolerante a fallos: la base
+    ya quedo bien; devuelve (cantidad borrada, hubo_error)."""
+    borrados, error = 0, False
+    prefijo = f"{evidence_store.PREFIJO_BASE}/{evidence_store.limpiar(proj_id)}/"
+    destinos = ["disk"] + (["r2"] if _r2 is not None and _r2.is_configured() else [])
+    for nombre in destinos:
+        try:
+            borrados += evidence_store.borrar_prefijo(nombre, prefijo)
+        except Exception as exc:
+            error = True
+            print(f"[Evidence] No se pudieron borrar los objetos ({nombre}) del proyecto {proj_id}: {type(exc).__name__}")
+    return borrados, error
+
+
+class _AlmacenamientoCaido(Exception):
+    """El objeto de una evidencia guardada fuera de la base no responde y la fila no tiene copia en `data`."""
 
 
 def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
@@ -4666,8 +4696,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 r2_error = True
                 print(f"[R2] No se pudieron borrar los objetos del proyecto {proj_id}: {type(exc).__name__}")
+        _n_obj, obj_error = _borrar_objetos_de_proyecto(proj_id)
         out = {"ok": True}
-        if r2_error:
+        if r2_error or obj_error:
             out["r2_pendiente"] = True
         return self._send_json(200, out)
 
@@ -5254,7 +5285,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, compound_id)
         if bloqueo:
             return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
-        existia = db.execute("SELECT sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
+        existia = db.execute("SELECT sha256, storage, object_key FROM evidence_images WHERE compound_id=? AND project_id=?",
                              (compound_id, proj_id)).fetchone()
         # Borrar de R2 solo un objeto que tiene fila propia: sin fila no se sabe de quien es (puede ser de otro proyecto)
         if existia and _r2 and _r2.is_configured():
@@ -5266,6 +5297,13 @@ class SyncHandler(BaseHTTPRequestHandler):
         except Exception as e:
             print(f"[DB] Error borrando evidencia {compound_id}: {e}")
         else:
+            # Objeto externo de la fila (disco o R2): se borra despues de la fila; si falla queda un huerfano, no una
+            # imagen sin fila servida.
+            if existia and (existia["storage"] or "db") in ("disk", "r2") and existia["object_key"]:
+                try:
+                    evidence_store.borrar(existia["storage"], existia["object_key"])
+                except Exception as exc:
+                    print(f"[Evidence] No se pudo borrar el objeto de {str(compound_id)[:60]}: {type(exc).__name__}")
             if existia:
                 tid = _evidencia_test_id(proj_id, compound_id)
                 _auditar(db, user, "evidence_delete", proj_id, None,
@@ -5360,22 +5398,58 @@ class SyncHandler(BaseHTTPRequestHandler):
             db.execute("DELETE FROM test_executions WHERE project_id=?", (proj_id,))
         except Exception as e:
             print(f"[DB] Error borrando ejecuciones del proyecto {proj_id}: {e}")
+        _n_obj, _obj_error = _borrar_objetos_de_proyecto(proj_id)
+        r2_count += _n_obj
         print(f"[Evidence] Borradas {r2_count} imágenes R2 + registros DB para proyecto {proj_id}")
         _auditar(db, user, "evidence_delete_all", proj_id, None,
                  f"Borró todas las evidencias ({n_img}) y las ejecuciones ({n_ej}) del proyecto", self._get_client_ip())
         return self._send_json(200, {"ok": True, "r2_deleted": r2_count})
 
-    def _resolve_evidence_data(self, raw_data: str) -> "str | None":
-        """Return the data-URI for a stored evidence row.
-
-        If stored as 'r2:{key}', fetches from R2.
-        If stored as a data-URI directly (legacy PostgreSQL rows), returns as-is.
-        """
-        if raw_data and raw_data.startswith("r2:"):
-            if _r2 and _r2.is_configured():
-                return _r2.get_image(raw_data[3:])
+    @staticmethod
+    def _col(row, nombre):
+        """Valor de una columna de la fila o None si la fila no la trae (bases de prueba sin el esquema nuevo)."""
+        try:
+            return row[nombre]
+        except (KeyError, IndexError):
             return None
-        return raw_data if raw_data else None
+
+    def _leer_evidencia(self, row) -> "tuple[bytes, str] | None":
+        """(bytes, tipo) de una fila de evidence_images, o None si la fila no tiene contenido.
+        Entiende: (i) storage='db' con data URI en `data`; (ii) filas viejas con data='r2:{clave}' (R2 plano);
+        (iii) storage externo ('disk' o 'r2') con object_key. Si el objeto externo no responde pero la fila todavia
+        tiene `data` con contenido, sirve desde `data` (red de seguridad de la migracion); si no, levanta
+        _AlmacenamientoCaido (el llamador responde 503, no un 404 engañoso)."""
+        uri = self._evidencia_data_uri(row)
+        if not uri:
+            return None
+        mime, raw = image_opt._split(uri)
+        return (raw, mime or "application/octet-stream") if raw is not None else None
+
+    def _evidencia_data_uri(self, row) -> "str | None":
+        """Igual que _leer_evidencia pero como data URI (lo que consumen hoy las rutas JSON). Una fila `db` con data
+        URI en `data` se devuelve tal cual, sin decodificar ni volver a codificar."""
+        data = self._col(row, "data") or ""
+        storage = self._col(row, "storage") or "db"
+        if storage == "db":
+            if data.startswith("r2:"):
+                if _r2 and _r2.is_configured():
+                    return _r2.get_image(data[3:])
+                return None
+            return data or None
+        clave = self._col(row, "object_key")
+        got = None
+        if storage in evidence_store.DESTINOS and clave:
+            try:
+                got = evidence_store.leer(storage, clave)
+            except (evidence_store.ClaveInvalida, evidence_store.AlmacenamientoError, OSError):
+                got = None
+        if got:
+            datos, tipo = got
+            mime = self._col(row, "mime") or tipo
+            return f"data:{mime};base64," + base64.b64encode(datos).decode("ascii")
+        if data.startswith("data:"):
+            return data                                   # red de seguridad: el objeto no responde, la fila conserva data
+        raise _AlmacenamientoCaido(storage)
 
     def _store_evidence(self, db, cid: str, proj_id: str, data_uri: str, now: float) -> bool:
         """Persist one evidence image.
@@ -5418,13 +5492,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         if "index=1" in (urlparse(self.path).query or "").split("&"):
             return self._send_json(200, {"ok": True, "index": self._evidence_index(db, proj_id)})
         rows = db.execute(
-            "SELECT compound_id, data FROM evidence_images WHERE project_id=?", (proj_id,)
+            "SELECT compound_id, data, storage, object_key, mime FROM evidence_images WHERE project_id=?", (proj_id,)
         ).fetchall()
         images = {}
-        for r in rows:
-            resolved = self._resolve_evidence_data(r["data"] or "")
-            if resolved:
-                images[r["compound_id"]] = resolved
+        try:
+            for r in rows:
+                resolved = self._evidencia_data_uri(r)
+                if resolved:
+                    images[r["compound_id"]] = resolved
+        except _AlmacenamientoCaido:
+            return self._send_json(503, {"ok": False, "reason": "almacenamiento",
+                                         "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
         return self._send_json(200, {"ok": True, "images": images})
 
     def _evidence_index(self, db, proj_id: str) -> dict:
@@ -5438,9 +5516,14 @@ class SyncHandler(BaseHTTPRequestHandler):
         for r in rows:
             h = r["sha256"]
             if not h:
-                fila = db.execute("SELECT data FROM evidence_images WHERE compound_id=? AND project_id=?",
-                                  (r["compound_id"], proj_id)).fetchone()
-                h = image_opt.sha256_data_uri(self._resolve_evidence_data((fila["data"] if fila else "") or "") or "")
+                fila = db.execute("SELECT data, storage, object_key, mime FROM evidence_images "
+                                  "WHERE compound_id=? AND project_id=?", (r["compound_id"], proj_id)).fetchone()
+                try:
+                    uri = self._evidencia_data_uri(fila) if fila else None
+                except _AlmacenamientoCaido:
+                    index[r["compound_id"]] = {"sha256": "", "size": r["size_bytes"] or 0}   # sin huella: no se inventa
+                    continue
+                h = image_opt.sha256_data_uri(uri or "")
                 try:
                     db.execute("UPDATE evidence_images SET sha256=? WHERE compound_id=? AND project_id=?",
                                (h, r["compound_id"], proj_id))
@@ -5467,9 +5550,14 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not isinstance(cid, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', cid):
                 continue
             row = db.execute(
-                "SELECT data FROM evidence_images WHERE compound_id=? AND project_id=?", (cid, proj_id)
+                "SELECT data, storage, object_key, mime FROM evidence_images WHERE compound_id=? AND project_id=?",
+                (cid, proj_id)
             ).fetchone()
-            results[cid] = (self._resolve_evidence_data(row["data"] or "") if row else None) or None
+            try:
+                results[cid] = (self._evidencia_data_uri(row) if row else None) or None
+            except _AlmacenamientoCaido:
+                return self._send_json(503, {"ok": False, "reason": "almacenamiento",
+                                             "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
         return self._send_json(200, {"ok": True, "results": results})
 
     def _admin_evidence_optimize(self, user):
@@ -5540,12 +5628,16 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
             return
         row = db.execute(
-            "SELECT data, sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
+            "SELECT data, sha256, storage, object_key, mime FROM evidence_images WHERE compound_id=? AND project_id=?",
             (compound_id, proj_id)
         ).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Imagen no encontrada"})
-        resolved = self._resolve_evidence_data(row["data"] or "")
+        try:
+            resolved = self._evidencia_data_uri(row)
+        except _AlmacenamientoCaido:
+            return self._send_json(503, {"ok": False, "reason": "almacenamiento",
+                                         "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
         if not resolved:
             return self._send_json(404, {"ok": False, "error": "Imagen no disponible"})
         etag = '"' + (row["sha256"] or image_opt.sha256_data_uri(resolved)) + '"'
@@ -6542,6 +6634,32 @@ class SyncHandler(BaseHTTPRequestHandler):
                 base_q + "GROUP BY u.id ORDER BY u.role, u.created_at DESC"
             ).fetchall()
         return self._send_json(200, {"ok": True, "users": [dict(r) for r in rows]})
+
+    def _admin_evidence_storage_status(self, user):
+        """GET /admin/evidence/storage-status (solo superadministrador, solo lectura): destino de evidencias que
+        elegiria la configuracion, si R2 esta configurado y responde, y cuantas imagenes (y bytes) hay por destino.
+        No devuelve credenciales ni direcciones."""
+        db = _get_db()
+        if not self._exigir(db, user, "gestionar_usuarios"):
+            return
+        r2_conf = bool(_r2 is not None and _r2.is_configured())
+        try:
+            r2_resp = bool(r2_conf and evidence_store.destino("r2").responde())
+        except Exception:
+            r2_resp = False
+        por = {n: {"cantidad": 0, "bytes": 0} for n in evidence_store.DESTINOS}
+        for r in db.execute("SELECT COALESCE(storage, 'db') AS st, COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b "
+                            "FROM evidence_images GROUP BY COALESCE(storage, 'db')").fetchall():
+            por.setdefault(r["st"], {"cantidad": 0, "bytes": 0}).update({"cantidad": int(r["n"]), "bytes": int(r["b"])})
+        sin_huella = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE sha256 IS NULL OR sha256 = ''").fetchone()["n"]
+        return self._send_json(200, {
+            "ok": True,
+            "destino_elegido": evidence_store.elegir_destino(os.environ, os.environ.get("DATABASE_URL", ""), r2_conf),
+            "escritura_actual": "db",               # hasta el paso 1.4 todo se sigue guardando inline en la base
+            "r2": {"configurado": r2_conf, "responde": r2_resp},
+            "por_storage": por,
+            "filas_sin_huella": int(sin_huella),
+        })
 
     # ── Registro de auditoría del servidor (solo lectura, solo admin) ────────
     def _admin_audit_events(self, user, export=False):
@@ -7710,6 +7828,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._admin_audit_events(user, export=False)
             if path == "/admin/audit-events/export":
                 return self._admin_audit_events(user, export=True)
+            if path == "/admin/evidence/storage-status":
+                return self._admin_evidence_storage_status(user)
             m = _RE_ADMIN_USER_ID.match(path)
             if m:
                 return self._admin_user_get(m.group(1), user)
