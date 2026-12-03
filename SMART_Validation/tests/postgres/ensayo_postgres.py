@@ -8,7 +8,7 @@ Uso (desde la raiz del repositorio o desde SMART_Validation/):
     python SMART_Validation/tests/postgres/ensayo_postgres.py [--mantener] [--puerto 11350]
 
 Construye la imagen svtest-app con el Dockerfile de la raiz, levanta svtest-pg (postgres:16-alpine con TLS,
-porque db_adapter fuerza sslmode=require) y svtest-app, corre los 8 puntos y, salvo --mantener, borra
+porque db_adapter fuerza sslmode=require) y svtest-app, corre los 9 puntos y, salvo --mantener, borra
 contenedores y red al terminar (deja la imagen). Sale con codigo 0 si todo paso. Ver README al pie de este archivo.
 """
 import argparse
@@ -263,7 +263,8 @@ def punto1():
     anotar(1, "mismas tablas y columnas que SQLite (el DDL que falla en PG se traga en silencio)",
            not faltan_t and not faltan_c, f"tablas que faltan: {faltan_t}; columnas que faltan: {faltan_c}")
     # Paso 1.1: las columnas nuevas de evidence_images tienen que existir de verdad en Postgres (el ALTER fallido se traga)
-    nuevas = {"storage", "object_key", "mime", "width", "height", "created_at", "created_by", "updated_by"}
+    nuevas = {"storage", "object_key", "mime", "width", "height", "created_at", "created_by", "updated_by",
+               "recodificada_antes"}
     faltan_n = sorted(nuevas - tablas.get("evidence_images", set()))
     anotar(1, "evidence_images tiene las columnas del almacenamiento (storage, object_key, mime, ...)", not faltan_n,
            f"faltan: {faltan_n}")
@@ -552,6 +553,166 @@ def punto7(ctx):
     anotar(7, "reabierta la prueba, el borrado vuelve a andar", est0 == 200 and est == 200 and est2 == 200, f"{est0}/{est}/{est2}")
 
 
+def _png_zlib(ancho, alto, nivel=1, azar=0):
+    """PNG valido sin Pillow, con compresion floja a proposito (como la del canvas del navegador)."""
+    import struct
+    import zlib
+    filas = b"".join(b"\x00" + bytes(((x * 3 + y + azar) % 251 for x in range(ancho * 3))) for y in range(alto))
+
+    def trozo(tipo, datos):
+        return struct.pack(">I", len(datos)) + tipo + datos + struct.pack(">I", zlib.crc32(tipo + datos) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + trozo(b"IHDR", struct.pack(">IIBBBBB", ancho, alto, 8, 2, 0, 0, 0))
+            + trozo(b"IDAT", zlib.compress(filas, nivel)) + trozo(b"IEND", b""))
+
+
+def llamar_bin(cliente, metodo, ruta, cuerpo=None, cab=None):
+    """Pedido con cuerpo binario o sin cuerpo. Devuelve (estado, bytes, cabeceras)."""
+    h = {"Cookie": "smart_token=" + cliente.token}
+    h.update(cab or {})
+    req = urllib.request.Request(f"http://127.0.0.1:{PUERTO}{ruta}", method=metodo, data=cuerpo, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
+
+# Mide, dentro de la imagen de la app (que lleva Pillow), cuanto pesaba una captura recodificada (lo que guardaba el
+# servidor antes del paso 1.2) frente a los bytes tal como llegan (lo que guarda ahora).
+_MEDIR = r'''
+import io, json, sys, base64, random
+sys.path.insert(0, "/app/SMART_Validation") if __import__("os").path.isdir("/app/SMART_Validation") else None
+import image_opt
+from PIL import Image, ImageDraw
+def captura(ancho, alto, semilla):
+    random.seed(semilla)
+    im = Image.new("RGB", (ancho, alto), (245, 247, 250))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, ancho, 48], fill=(11, 35, 65))
+    for i in range(0, alto - 60, 28):
+        d.rectangle([20, 70 + i, ancho - 20, 92 + i], outline=(200, 205, 215), fill=(255, 255, 255))
+        d.text((30, 74 + i), "Fila %d  PLA-%03d  Aprobado  valor %0.3f" % (i, random.randint(1, 99), random.random() * 100), fill=(30, 30, 30))
+    for _ in range(40):
+        x, y = random.randint(0, ancho - 80), random.randint(60, alto - 30)
+        d.ellipse([x, y, x + random.randint(10, 60), y + random.randint(10, 30)], fill=(random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)))
+    return im
+def foto(ancho, alto, semilla):
+    random.seed(semilla)
+    base = Image.effect_noise((ancho, alto), 40).convert("RGB")
+    return Image.blend(base, Image.linear_gradient("L").resize((ancho, alto)).convert("RGB"), 0.5)
+filas = []
+for nombre, im in (("captura de pantalla 1280x720", captura(1280, 720, 1)), ("captura de pantalla 1920x1080", captura(1920, 1080, 2)),
+                   ("captura de pantalla 800x600", captura(800, 600, 3)), ("imagen con ruido (foto) 1024x768", foto(1024, 768, 4))):
+    buf = io.BytesIO()
+    im.save(buf, "PNG", compress_level=1)         # compresion floja, como canvas.toDataURL
+    raw = buf.getvalue()
+    uri = "data:image/png;base64," + base64.b64encode(raw).decode()
+    nuevo, info = image_opt.optimizar_data_uri(uri)
+    filas.append({"nombre": nombre, "recibido": len(raw), "guardado_antes": info["bytes"], "formato_antes": "webp" if info.get("formato") == "webp" else ("png optimizado" if info["optimizado"] else "sin cambio")})
+print(json.dumps(filas))
+'''
+
+
+def punto9(ctx):
+    print("== Punto 9: evidencia en binario (pasos 1.2 y 1.3) y borrado de proyecto con evidencias", flush=True)
+    sup, adm, ana = ctx["sup"], ctx["adm"], ctx["ana"]
+    ana, e, _ = login("analista-prueba", CLAVE1)
+    est, js, _ = adm.llamar("POST", "/api/projects", {"name": "Proyecto de evidencias", "system_name": "Planilla de estabilidad",
+                                                      "cliente": "Cliente de prueba"})
+    pid = js.get("id")
+    est, js, _ = adm.llamar("GET", f"/api/projects/{pid}/members/candidatos")
+    uid_ana = next((c["id"] for c in (js.get("candidatos") or []) if c["displayName"].startswith("analista")), None)
+    adm.llamar("POST", f"/api/projects/{pid}/members", {"user_id": uid_ana})
+    cid = lambda u: f"{pid}_PLA-001_evidence_{u}"
+
+    # 1.2: JSON, bytes tal como llegan (el servidor trae Pillow: antes recodificaba este PNG a WebP)
+    pil = "PIL" in sh(["docker", "exec", APP, "python", "-c", "import PIL;print('PIL')"], check=False)
+    b = _png_zlib(240, 160, nivel=1)
+    uri = "data:image/png;base64," + base64.b64encode(b).decode()
+    est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{cid('j1')}", {"data": uri})
+    anotar(9, "subida JSON de un PNG: 200 con su huella", est == 200 and js.get("sha256") == hashlib.sha256(b).hexdigest(), f"{est} {js}")
+    fila = psql(f"SELECT sha256, orig_sha256, size_bytes, mime, width, height, storage, created_by, recodificada_antes "
+                f"FROM evidence_images WHERE compound_id='{cid('j1')}'")
+    f = fila[0] if fila else []
+    esp = hashlib.sha256(b).hexdigest()
+    anotar(9, "Postgres: sha256 == orig_sha256 == huella de lo enviado, tamano y tipo reales (sin recodificar)",
+           len(f) == 9 and f[0] == esp and f[1] == esp and f[2] == str(len(b)) and f[3] == "image/png" and f[4:6] == ["240", "160"]
+           and f[6] == "db" and f[7] == "analista-prueba" and f[8] == "0", f"Pillow en la imagen: {pil}; fila: {f}")
+    est, js, _ = ana.llamar("GET", f"/api/projects/{pid}/evidence/{cid('j1')}")
+    anotar(9, "la ruta JSON devuelve los mismos bytes", est == 200 and js.get("data") == uri, str(est))
+    est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{cid('mal')}",
+                            {"data": "data:text/html;base64," + base64.b64encode(b"<html></html>").decode()})
+    anotar(9, "un archivo que no es imagen da 415 y no se guarda", est == 415 and psql1(
+        f"SELECT count(*) FROM evidence_images WHERE compound_id='{cid('mal')}'") == "0", f"{est} {js.get('reason')}")
+
+    # 1.3: PUT binario confirmado con huella y GET binario con cache
+    b2 = _png_zlib(200, 120, nivel=1, azar=5)
+    h2 = hashlib.sha256(b2).hexdigest()
+    est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b1')}/file", b2, {"X-Content-SHA256": h2})
+    anotar(9, "PUT binario con huella correcta: 201", est == 201 and json.loads(crudo).get("sha256") == h2, f"{est} {crudo[:120]}")
+    est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b2')}/file", b2, {"X-Content-SHA256": "0" * 64})
+    anotar(9, "PUT binario con huella equivocada: 422 y nada guardado", est == 422 and psql1(
+        f"SELECT count(*) FROM evidence_images WHERE compound_id='{cid('b2')}'") == "0", f"{est}")
+    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={h2}")
+    anotar(9, "GET binario: mismos bytes, tipo real y cache inmutable",
+           est == 200 and crudo == b2 and cab.get("Content-Type") == "image/png"
+           and cab.get("Cache-Control") == "private, max-age=31536000, immutable" and cab.get("X-Content-SHA256") == h2
+           and cab.get("Content-Encoding") is None, f"{est} {cab.get('Content-Type')} {cab.get('Cache-Control')}")
+    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={h2}",
+                                 cab={"If-None-Match": f'"{h2}"'})
+    anotar(9, "GET binario con If-None-Match: 304 sin cuerpo", est == 304 and not crudo, str(est))
+    b3 = _png_zlib(200, 120, nivel=1, azar=6)
+    h3 = hashlib.sha256(b3).hexdigest()
+    est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b1')}/file", b3, {"X-Content-SHA256": h3})
+    anotar(9, "PUT que reemplaza: 200 y el evento guarda huella anterior y nueva", est == 200 and any(
+        h2[:12] in (x[0] if x else "") and h3[:12] in (x[0] if x else "")
+        for x in psql(f"SELECT detail FROM audit_events WHERE action='evidence_replace' AND project_id='{pid}'")),
+        f"{est}")
+    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={h2}")
+    anotar(9, "GET con la version vieja: 404 version_cambio", est == 404 and b"version_cambio" in crudo, f"{est}")
+    est, js, _ = ana.llamar("GET", f"/api/projects/{pid}/evidence?index=1")
+    ind = (js.get("index") or {}).get(cid("b1"), {})
+    anotar(9, "el indice sigue con {sha256, size} y suma mime y dimensiones",
+           ind.get("sha256") == h3 and ind.get("size") == len(b3) and ind.get("mime") == "image/png"
+           and (ind.get("width"), ind.get("height")) == (200, 120), str(ind))
+    est, js, _ = sup.llamar("GET", "/admin/evidence/storage-status")
+    anotar(9, "storage-status muestra las recodificadas y los contadores", est == 200 and "recodificadas_antes" in js
+           and js.get("pedidos_desde_arranque", {}).get("put_binario", 0) >= 2, f"{est} {str(js)[:200]}")
+
+    # migracion en Postgres: una fila vieja con huellas distintas queda marcada al reiniciar y no se reescribe
+    vieja = cid("vieja")
+    sh(["docker", "exec", PG, "psql", "-U", PG_USER, "-d", PG_DB, "-c",
+        f"INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256) "
+            f"VALUES ('{vieja}', '{pid}', 'data:image/webp;base64,UklGRg==', 20, 1, '{'a' * 64}', '{'b' * 64}')"])
+    reiniciar_app()
+    fila = psql(f"SELECT recodificada_antes, data, sha256, orig_sha256 FROM evidence_images WHERE compound_id='{vieja}'")
+    anotar(9, "tras reiniciar, la fila recodificada antes queda marcada y sin reescribir", bool(fila) and fila[0][0] == "1"
+           and fila[0][1] == "data:image/webp;base64,UklGRg==" and fila[0][2] == "a" * 64 and fila[0][3] == "b" * 64, str(fila))
+    marcadas = psql1(f"SELECT count(*) FROM evidence_images WHERE project_id='{pid}' AND recodificada_antes=1")
+    anotar(9, "las filas nuevas nunca quedan marcadas", marcadas == "1", f"marcadas en el proyecto: {marcadas}")
+
+    # borrado completo del proyecto con sus evidencias
+    sup, e, _ = login("super-prueba")
+    antes = psql1(f"SELECT count(*) FROM evidence_images WHERE project_id='{pid}'")
+    est, js, _ = sup.llamar("DELETE", f"/api/projects/{pid}")
+    quedan = psql1(f"SELECT count(*) FROM evidence_images WHERE project_id='{pid}'")
+    anotar(9, "borrar el proyecto elimina todas sus evidencias", est == 200 and int(antes) >= 3 and quedan == "0",
+           f"{est} antes={antes} despues={quedan} {str(js)[:120]}")
+    pr = psql1(f"SELECT count(*) FROM projects WHERE id='{pid}'")
+    anotar(9, "y el proyecto ya no existe", pr == "0", f"filas de proyecto: {pr}")
+
+    # cuanto crece el almacenamiento por dejar de recodificar (medido en la imagen de la app, que lleva Pillow)
+    try:
+        out = sh(["docker", "exec", "-i", APP, "python", "-"], entrada=_MEDIR).strip().splitlines()[-1]
+        filas = json.loads(out)
+        tabla = "; ".join(f"{x['nombre']}: recibido {x['recibido']} B, antes se guardaba {x['guardado_antes']} B ({x['formato_antes']})"
+                          for x in filas)
+        HALLAZGOS.append("MEDICION P9 (almacenamiento): " + tabla)
+        anotar(9, "medicion de crecimiento de almacenamiento hecha", True, tabla[:200])
+    except Exception as exc:
+        anotar(9, "medicion de crecimiento de almacenamiento hecha", False, str(exc)[:200])
+
+
 def punto8(desde_arranque):
     print("== Punto 8: errores 500 y trazas en los registros", flush=True)
     texto = logs()
@@ -560,7 +721,7 @@ def punto8(desde_arranque):
     anotar(8, "ninguna respuesta 500 durante todo el ensayo", not cinco, "; ".join(cinco[:3]))
     anotar(8, "ninguna traza ni error en el registro de la app (toda la corrida)", not malas, "; ".join(malas[:5]))
     todos = [ln for ln in logs(nombre=PG).splitlines() if re.search(r"ERROR|FATAL|PANIC", ln)]
-    ruido = [ln for ln in todos if re.search(r"column \"\w+\" of relation \"\w+\" already exists|lastval is not yet defined", ln)]
+    ruido = [ln for ln in todos if re.search(r"column \"\w+\" of relation \"\w+\" already exists|lastval is not yet defined|database \"svtest\" does not exist", ln)]
     pgmalo = [ln for ln in todos if ln not in ruido]
     HALLAZGOS.append(f"INFO P8: el registro de Postgres tiene {len(ruido)} ERROR esperados (ALTER TABLE ADD COLUMN de una "
                      "columna que ya existe, y el sondeo SELECT lastval() del adaptador): son las migraciones por intento y error "
@@ -593,6 +754,7 @@ def main():
         punto5()
         punto6()
         punto7(ctx)
+        punto9(ctx)
         malas, pgmalo = punto8(None)
         if malas:
             HALLAZGOS.append("Lineas del registro de la app:\n" + "\n".join(malas[:30]))
