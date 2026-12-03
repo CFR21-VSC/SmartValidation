@@ -42,6 +42,25 @@ function _pdfRecortar(texto, max) {
     return corte.replace(/[\s\-|,;:]+$/, '') + '…';
 }
 
+// Aviso de imagenes que no estaban (ni en el equipo ni en el servidor): el PDF sale igual con "Imagen no disponible"
+// en esas hojas, y aca se le dice al usuario cuantas fueron y de que pruebas. Los nombres se escapan (van a innerHTML).
+function _pdfEsc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function _pdfAvisarImagenesFaltantes(tests) {
+    const porPrueba = [];
+    let total = 0;
+    (tests || []).forEach(t => {
+        const pasos = (t.evidences || []).filter(e => !e.isEmpty && e.type !== 'table' && !e.image).map(e => '#' + String(e.step).padStart(3, '0'));
+        if (pasos.length) { porPrueba.push({ nombre: t.name || 'Prueba', pasos }); total += pasos.length; }
+    });
+    if (!total) return 0;
+    const lineas = porPrueba.map(x => `<li>${_pdfEsc(x.nombre)}: ${x.pasos.map(_pdfEsc).join(', ')}</li>`).join('');
+    const msg = `${total === 1 ? 'Faltó 1 imagen' : 'Faltaron ' + total + ' imágenes'} y esa${total === 1 ? '' : 's'} hoja${total === 1 ? '' : 's'} del PDF dice${total === 1 ? '' : 'n'} "Imagen no disponible". El PDF se generó igual.<ul style="text-align:left;margin:8px 0 0 18px;">${lineas}</ul>`;
+    if (typeof drpAlert === 'function') drpAlert(msg, 'Imágenes faltantes en el informe', 'warning');
+    return total;
+}
+
 function showWatermarkPicker() {
     return new Promise(resolve => {
         const existing = document.getElementById('wm-picker-overlay');
@@ -586,10 +605,12 @@ async function exportEvidence(evidenceStep, testId) {
         const watermark_ev = await showWatermarkPicker();
         if (watermark_ev) docDefinition.watermark = watermark_ev;
         pdfMake.createPdf(docDefinition).download(fileName);
+        _pdfAvisarImagenesFaltantes([{ name: test.name, evidences: [evidence] }]);
 
         return true;
 
     } catch (error) {
+        window.__ultimoFalloExportPDF = error.message;   // lo lee el registro de auditoria
         alert('Error al exportar evidencia: ' + error.message);
         return false;
     }
@@ -710,10 +731,12 @@ async function exportTest(testId, userConclusion) {
         const watermark_test = await showWatermarkPicker();
         if (watermark_test) docDefinition.watermark = watermark_test;
         pdfMake.createPdf(docDefinition).download(fileName);
+        _pdfAvisarImagenesFaltantes([test]);
 
         return true;
 
     } catch (error) {
+        window.__ultimoFalloExportPDF = error.message;
         alert('Error al exportar test: ' + error.message);
         return false;
     }
@@ -1477,10 +1500,12 @@ async function exportFolder(groupId, userConclusion) {
         const watermark_folder = await showWatermarkPicker();
         if (watermark_folder) docDefinition.watermark = watermark_folder;
         pdfMake.createPdf(docDefinition).download(fileName);
+        _pdfAvisarImagenesFaltantes(testsInFolder);
 
         return true;
 
     } catch (error) {
+        window.__ultimoFalloExportPDF = error.message;
         alert('Error al exportar carpeta:\n\n' + error.message);
         return false;
     }
@@ -4820,14 +4845,20 @@ function buildProjectSignaturesPage(exportData) {
 /**
  * Exportar proyecto completo con portada y resumen ejecutivo
  */
+let _exportProjectPendiente = null; // modal de proyecto abierto y sin confirmar
+
 async function exportProject() {
     try {
     //         console.log('=== EXPORTAR PROYECTO COMPLETO ===');
 
         // Un PDF por protocolo (uno de IQ, otro de OQ): se elige cuál. La portada, el resumen y el cuerpo salen de ESE protocolo.
         const _pidSel = (typeof window.elegirProtocolo === 'function') ? await window.elegirProtocolo('¿De qué protocolo es el PDF?') : null;
-        if (typeof window.elegirProtocolo === 'function' && !_pidSel) return;
+        if (typeof window.elegirProtocolo === 'function' && !_pidSel) return null; // canceló la elección
         if (_pidSel && typeof window.setProtocoloActivo === 'function') window.setProtocoloActivo(_pidSel);
+
+        // Si quedó un modal anterior sin confirmar (el usuario lo cerró), se descarta: si no, su escucha seguía viva
+        // y al confirmar el modal nuevo se exportaba dos veces, y a los 5 minutos saltaba un error de "Timeout".
+        if (_exportProjectPendiente) _exportProjectPendiente.cancelar();
 
         // Abrir modal y esperar datos
         showModal('modalExportProject');
@@ -4839,7 +4870,13 @@ async function exportProject() {
         }
 
         // Crear promesa que se resuelve cuando el usuario confirma
-        const userConfirmed = new Promise((resolve, reject) => {
+        const userConfirmed = new Promise((resolve) => {
+            let temporizador = null;
+            const soltar = () => {
+                clearTimeout(temporizador);
+                btnConfirm.removeEventListener('click', confirmHandler);
+                if (_exportProjectPendiente && _exportProjectPendiente.soltar === soltar) _exportProjectPendiente = null;
+            };
             const confirmHandler = async () => {
                 const exportData = validateAndGetProjectExportData();
                 if (!exportData) {
@@ -4847,21 +4884,21 @@ async function exportProject() {
                 }
 
                 // Limpiar listener
-                btnConfirm.removeEventListener('click', confirmHandler);
+                soltar();
                 closeModal('modalExportProject');
                 resolve(exportData);
             };
 
             btnConfirm.addEventListener('click', confirmHandler);
+            // Cancelar = soltar la escucha y resolver sin datos (no es un error)
+            _exportProjectPendiente = { soltar, cancelar: () => { soltar(); resolve(null); } };
 
-            // Timeout de 5 minutos
-            setTimeout(() => {
-                btnConfirm.removeEventListener('click', confirmHandler);
-                reject(new Error('Timeout: Modal cerrado sin confirmacion'));
-            }, 300000);
+            // Si nadie confirma en 5 minutos se da por cancelado, sin avisos
+            temporizador = setTimeout(() => { soltar(); resolve(null); }, 300000);
         });
 
         const exportData = await userConfirmed;
+        if (!exportData) return null; // cancelado por el usuario: no se exporta ni se registra
     //         console.log('Datos de exportacion:', exportData);
 
         // Cargar sesion
@@ -5164,12 +5201,13 @@ async function exportProject() {
         const watermark_proj = await showWatermarkPicker();
         if (watermark_proj) docDefinition.watermark = watermark_proj;
         pdfMake.createPdf(docDefinition).download(fileName);
-    //         console.log('âœ… PDF generado:', fileName);
+        _pdfAvisarImagenesFaltantes(sessionData.tests);
 
         return true;
 
     } catch (error) {
     //         console.error('âŒ Error al exportar proyecto:', error);
+        window.__ultimoFalloExportPDF = error.message;
         alert('Error al exportar proyecto: ' + error.message);
         return false;
     }

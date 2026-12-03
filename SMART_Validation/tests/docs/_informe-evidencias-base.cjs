@@ -39,7 +39,7 @@ async function abrir(opts = {}) {
     window.escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     window.evidenceImageKey = (t, e) => t.id + '_evidence_' + e.uid;
     window.loadEvidenceImage = async (t, e) => window.__imgs[t.id + '_evidence_' + e.uid] || null;
-    window.showModal = (id) => { if (id === 'modalExportProject') setTimeout(() => document.getElementById('btnConfirmExportProject').click(), 50); };
+    window.showModal = (id) => { if (id === 'modalExportProject' && !window.__noConfirm) setTimeout(() => document.getElementById('btnConfirmExportProject').click(), 50); };
     window.closeModal = () => {};
     window.validateAndGetProjectExportData = () => ({
       documentCode: 'OQ-MUESTRA-001', version: 'v1.0.0', empresa: o.empresa === undefined ? 'Empresa de Muestra S.A.' : o.empresa,
@@ -62,7 +62,7 @@ async function abrir(opts = {}) {
       window.__defTxt = JSON.stringify(def, (k, v) => (typeof v === 'string' && v.startsWith('data:image') ? 'IMG' : v));
       window.__def = def;
       const p = wrapped(def);
-      return { download(name) { p.getBuffer((buf) => { window.__out = { name, bytes: buf }; }); } };
+      return { download(name) { window.__nDesc = (window.__nDesc || 0) + 1; p.getBuffer((buf) => { window.__out = { name, bytes: buf }; }); } };
     };
     window.showWatermarkPicker = () => Promise.resolve(window.__wm || null);
   });
