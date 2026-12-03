@@ -816,12 +816,18 @@ window.addEventListener('beforeunload', (ev) => {
     ev.returnValue = '';
 });
 
-/** Trae del servidor lo que cambio en los documentos (sondeo de 15 s, sin banner). */
+// ¿La clasica esta a la vista (pestana visible y, dentro del marco, iframe mostrado)? Si no, los sondeos se saltean
+// y se retoman con una consulta inmediata al volver (ver SVVista en embed-mode.js).
+function _svVisible() {
+    return !window.SVVista || window.SVVista.visible();
+}
+
+/** Trae del servidor lo que cambio en los documentos (sondeo de 15 s, sin banner). `infoPrevia` = respuesta de /rev ya pedida en este ciclo. */
 const _vsDocsSigVista = {};
-async function _vsPollDocs(pid) {
+async function _vsPollDocs(pid, infoPrevia) {
     const D = window.VS && window.VS.Docs, St = window.VS && window.VS.Storage;
     if (!D || !St || typeof St.getRevInfo !== 'function') return;
-    const info = await St.getRevInfo(pid);
+    const info = infoPrevia !== undefined ? infoPrevia : await St.getRevInfo(pid);
     if (!info || _vsDocsSigVista[pid] === info.docsSig) return;
     const rep = await D.pull(pid, packageDocs);
     if ((rep.failed || []).some(f => f.code === '*')) return;      // sin respuesta: se reintenta en el proximo sondeo
@@ -1419,13 +1425,13 @@ document.addEventListener('DOMContentLoaded', async function () {
         renderPackagePanel();
     }
 
-    // Auto-save cada 30 segundos
-    setInterval(saveToStorage, 30000);
+    // Auto-save cada 30 segundos (con la clasica oculta no se guarda a ciegas: cada accion ya guarda)
+    setInterval(() => { if (_svVisible()) saveToStorage(); }, 30000);
 
     // Poll de ejecuciones: detectar cambios de otros usuarios cada 5s
     // Llamada inmediata para que Federico vea los datos de Lucas desde el primer render
-    _pollTestExecutions();
-    setInterval(_pollTestExecutions, 5000);
+    if (_svVisible()) _pollTestExecutions();
+    setInterval(() => { if (_svVisible()) _pollTestExecutions(); }, 5000);
 
     // Merge estructural sin reload: cubre el caso común (la sesión que subió el snapshot
     // más nuevo agregó protocolos/carpetas/tests) sin pedirle al usuario que haga clic en
@@ -1476,13 +1482,16 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (!window.ValidationSuite || !window.ValidationSuite.projects || !window.VS || !window.VS.Storage) return;
             const localId = window.ValidationSuite.projects.getActiveId();
             // Documentos: si cambio algo en el servidor (docsSig), se traen sin banner. Aparte del resto del proyecto.
+            // Un solo /rev por ciclo: la misma respuesta sirve para los documentos (docsSig) y para el proyecto (rev).
+            let revInfo = null;
             if (localId) {
-                try { await _vsPollDocs(localId); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
+                try { revInfo = await window.VS.Storage.getRevInfo(localId); } catch (_) { revInfo = null; }
+                try { await _vsPollDocs(localId, revInfo); } catch (e) { console.warn('[docs] sondeo de documentos fallo:', e); }
             }
             // Con base de diferencias: sincronización completa en ambos sentidos (sube lo pendiente y
             // baja lo que otras sesiones cambiaron), sin listar proyectos ni bajar el snapshot entero.
             if (localId && window.VS.Storage.hasDeltaBase && window.VS.Storage.hasDeltaBase(localId)) {
-                const srvRev0 = await window.VS.Storage.getRev(localId);
+                const srvRev0 = revInfo ? revInfo.rev : null;
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
                 try { snapLocal = JSON.parse(localStorage.getItem('vscTestsData_v3') || 'null'); } catch (_) {}
@@ -1492,7 +1501,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             // Consulta liviana: si la revisión del servidor es la que ya tenemos, no hay nada que
             // bajar ni que listar (antes se listaban todos los proyectos cada 15 s).
             if (localId && window.VS.Storage.getRev) {
-                const srvRev = await window.VS.Storage.getRev(localId);
+                const srvRev = revInfo ? revInfo.rev : null;
                 if (srvRev !== null && srvRev > 0 && srvRev <= window.VS.Storage.getBaseRev(localId) + 0.001) return;
             }
             const serverList = await window.VS.Storage.listProjects();
@@ -1688,8 +1697,10 @@ document.addEventListener('DOMContentLoaded', async function () {
         };
     });
 
-    setTimeout(_checkServerProjectUpdates, 2000);
-    setInterval(_checkServerProjectUpdates, 15000);
+    setTimeout(() => { if (_svVisible()) _checkServerProjectUpdates(); }, 2000);
+    setInterval(() => { if (_svVisible()) _checkServerProjectUpdates(); }, 15000);
+    // Al volver a mostrar la clasica (pestana o iframe) se consulta enseguida, sin esperar al proximo ciclo.
+    if (window.SVVista) window.SVVista.alVolver(() => { _pollTestExecutions(); _checkServerProjectUpdates(); });
 
     // Forzar sync al servidor cuando el usuario oculta la tab (cambia de navegador/pestaña)
     document.addEventListener('visibilitychange', () => {
