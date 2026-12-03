@@ -2896,7 +2896,9 @@ def _send_security_alert(subject: str, body_html: str) -> None:
 
 
 def _bootstrap_superadmin() -> None:
-    """Marca como superadmin al usuario definido en SUPERADMIN_USERNAME. Idempotente."""
+    """Marca como superadmin al usuario definido en SUPERADMIN_USERNAME y le quita la marca a cualquier otro
+    (la superadministracion es de una sola cuenta: la marca vieja de una cuenta anterior la dejaba sin poder
+    trabajar en proyectos). Si la cuenta definida no existe, no se toca a nadie. Idempotente."""
     if not _SUPERADMIN_USERNAME:
         return
     try:
@@ -2905,6 +2907,24 @@ def _bootstrap_superadmin() -> None:
             "UPDATE users SET is_superadmin=1 WHERE username=?",
             (_SUPERADMIN_USERNAME,)
         )
+        if db.execute("SELECT 1 FROM users WHERE username=? AND is_superadmin=1",
+                      (_SUPERADMIN_USERNAME,)).fetchone():
+            otros = [r["username"] for r in db.execute(
+                "SELECT username FROM users WHERE is_superadmin=1 AND username<>?",
+                (_SUPERADMIN_USERNAME,)).fetchall()]
+            if otros:
+                db.execute("UPDATE users SET is_superadmin=0 WHERE is_superadmin=1 AND username<>?",
+                           (_SUPERADMIN_USERNAME,))
+                db.execute("INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (None, None, "sistema", "superadmin_unico",
+                            f"Se quito la marca de superadministracion a {len(otros)} cuenta(s) anterior(es)",
+                            None, time.time()))
+                try:
+                    db.commit()
+                except Exception:
+                    pass
+                print(f"[superadmin] marca retirada a {len(otros)} cuenta(s) anterior(es)", flush=True)
     except Exception as e:
         sys.stderr.write(f"[superadmin] No se pudo marcar superadmin: {e}\n")
 

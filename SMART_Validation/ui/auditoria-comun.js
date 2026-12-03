@@ -23,6 +23,7 @@ export const ACCIONES = {
   doc_delete: 'Eliminó un documento',
   corrected_via_firmas: 'Corrigió un documento desde Firmas',
   sent_to_firmas: 'Envió un documento a Firmas',
+  superadmin_unico: 'El sistema dejó la superadministración en una sola cuenta',
   aex_generado: 'Generó el anexo de evidencias (AEX)',
   admin_user_create: 'Creó un usuario',
   admin_user_update: 'Modificó un usuario',
