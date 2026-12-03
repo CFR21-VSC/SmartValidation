@@ -642,9 +642,7 @@ async function exportTest(testId, userConclusion) {
         // Calcular estadísticas
         const stats = calculateTestStats(validEvidences);
 
-        // Generar hash del documento
-        const documentHash = await generateDocumentHash(test, validEvidences);
-
+        // (sin hash: el que se calculaba incluia la hora de generacion y no las imagenes, no era verificable)
         // Construir contenido del PDF
         const content = [];
 
@@ -679,8 +677,8 @@ async function exportTest(testId, userConclusion) {
         // 5. TABLA RESUMEN DE EVIDENCIAS
         content.push(...buildEvidencesSummaryTable(validEvidences, contextInfo));
 
-        // 6. CONCLUSIÓN Y HASH
-        content.push(...buildConclusionAndHashPage(conclusion, documentHash, contextInfo));
+        // 6. CONCLUSIÓN
+        content.push(...buildConclusionAndHashPage(conclusion, null, contextInfo));
 
         // Crear PDF
         const docDefinition = {
@@ -1303,52 +1301,6 @@ function buildConclusionAndHashPage(conclusion, documentHash, contextInfo) {
                 vLineColor: function () { return COLORS.neutral; }
             },
             margin: [0, 0, 0, 40]
-        },
-        {
-            text: 'INTEGRIDAD DEL DOCUMENTO',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 15]
-        },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            stack: [
-                                {
-                                    text: 'Hash SHA-256:',
-                                    fontSize: 9,
-                                    bold: true,
-                                    margin: [0, 0, 0, 8]
-                                },
-                                {
-                                    text: documentHash,
-                                    fontSize: 8,
-                                    color: COLORS.primary,
-                                    margin: [0, 0, 0, 8]
-                                },
-                                {
-                                    text: 'Este hash garantiza la integridad del contenido del documento. Cualquier modificación alterará este valor.',
-                                    fontSize: 8,
-                                    italics: true,
-                                    color: COLORS.neutral
-                                }
-                            ],
-                            fillColor: COLORS.background,
-                            margin: [15, 15, 15, 15]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 1; },
-                vLineWidth: function () { return 1; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
         }
     ];
 }
@@ -1432,9 +1384,6 @@ async function exportFolder(groupId, userConclusion) {
         // Calcular estadísticas globales
         const globalStats = calculateFolderStats(testsInFolder);
 
-        // Generar hash del documento
-        const documentHash = await generateFolderHash(group, testsInFolder, allEvidences);
-
         // Construir contenido del PDF
         const content = [];
 
@@ -1495,8 +1444,8 @@ async function exportFolder(groupId, userConclusion) {
         // 5. TABLA RESUMEN DE EVIDENCIAS (por prueba)
         content.push(...buildFolderEvidencesSummaryTable(testsInFolder, contextInfo));
 
-        // 6. CONCLUSIÓN Y HASH
-        content.push(...buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo));
+        // 6. CONCLUSIÓN
+        content.push(...buildFolderConclusionAndHashPage(conclusion, null, contextInfo));
 
         // Crear PDF
         const docDefinition = {
@@ -2031,24 +1980,6 @@ function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
         margin: [20, 0, 0, 0]
     });
 
-    // SECCIÓN 3: Trazabilidad
-    content.push({
-        text: 'TRAZABILIDAD E INTEGRIDAD (SHA-256)',
-        fontSize: 11,
-        bold: true,
-        color: COLORS.primary,
-        decoration: 'underline',
-        linkToDestination: 'hash_integridad',
-        margin: [0, 15, 0, 5]
-    });
-    content.push({
-        text: 'Hash criptográfico SHA-256 que garantiza la integridad del documento',
-        fontSize: 8,
-        color: COLORS.neutral,
-        italics: true,
-        margin: [20, 0, 0, 0]
-    });
-
     // Separador
     content.push({
         table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.neutral, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [1] },
@@ -2254,54 +2185,6 @@ function buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo)
                 vLineColor: function () { return COLORS.neutral; }
             },
             margin: [0, 0, 0, 40]
-        },
-        {
-            text: 'INTEGRIDAD DEL DOCUMENTO',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before',
-            id: 'hash_integridad'
-        },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            stack: [
-                                {
-                                    text: 'Hash SHA-256:',
-                                    fontSize: 9,
-                                    bold: true,
-                                    margin: [0, 0, 0, 8]
-                                },
-                                {
-                                    text: documentHash,
-                                    fontSize: 8,
-                                    color: COLORS.primary,
-                                    margin: [0, 0, 0, 8]
-                                },
-                                {
-                                    text: 'Este hash garantiza la integridad del contenido del documento. Cualquier modificación alterará este valor.',
-                                    fontSize: 8,
-                                    italics: true,
-                                    color: COLORS.neutral
-                                }
-                            ],
-                            fillColor: COLORS.background,
-                            margin: [15, 15, 15, 15]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 1; },
-                vLineWidth: function () { return 1; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
         },
         // TÍTULO: INFORMACIÓN DE EXPORTACIÓN (fuera de la caja)
         {
