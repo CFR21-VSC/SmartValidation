@@ -180,7 +180,13 @@
         if (snap == null) {
             localStorage.removeItem(SNAPSHOT_KEY);
         } else {
-            localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
+            // Sin lugar en el navegador: se liberan copias de resguardo viejas antes de fallar (ver guardarLocalLiberando)
+            const texto = JSON.stringify(snap);
+            if (typeof global.guardarLocalLiberando === 'function') {
+                if (!global.guardarLocalLiberando(SNAPSHOT_KEY, texto)) throw new DOMException('Sin lugar en el navegador', 'QuotaExceededError');
+            } else {
+                localStorage.setItem(SNAPSHOT_KEY, texto);
+            }
         }
     }
 
@@ -666,7 +672,13 @@
                 } catch (_) {}
             }
             if (hasData && _servidorConProyectos) {
-                try { localStorage.setItem('_copiaHuerfana_' + Date.now(), JSON.stringify(snapshot)); } catch (_) {}
+                try {
+                    // Se conserva una sola copia de resguardo: las anteriores llenaban el almacenamiento del navegador
+                    const viejas = [];
+                    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('_copiaHuerfana_') === 0) viejas.push(k); }
+                    viejas.forEach((k) => localStorage.removeItem(k));
+                    localStorage.setItem('_copiaHuerfana_' + Date.now(), JSON.stringify(snapshot));
+                } catch (_) {}
                 writeSnapshot(null);
                 console.info('[projects] Datos locales sin proyecto activo resguardados; se consulta el servidor');
             }

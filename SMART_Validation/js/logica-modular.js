@@ -1817,13 +1817,42 @@ async function _syncDocsToServer() {
             if (raw) {
                 const d = JSON.parse(raw);
                 d.packageDocs = packageDocs;
-                localStorage.setItem('vscTestsData_v3', JSON.stringify(d));
+                guardarLocalLiberando('vscTestsData_v3', JSON.stringify(d));
                 _scheduleProjectSnapshotSync();
             }
         }
     } catch (e) {
         console.warn('[docs] sincronizacion de documentos fallo:', e);
     }
+}
+
+/**
+ * Guarda una clave en el navegador. Si el navegador no tiene mas lugar, libera copias de resguardo viejas
+ * (los datos de trabajo viven en el servidor) y reintenta. Devuelve true si quedo guardada.
+ * Orden de liberacion: copias automaticas, copias de datos sin proyecto, respaldos previos a una actualizacion
+ * y bases de sincronizacion de proyectos que no son el activo.
+ */
+function guardarLocalLiberando(clave, valor) {
+    const esCuota = (e) => !!e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014);
+    const intentar = () => { try { localStorage.setItem(clave, valor); return true; } catch (e) { if (!esCuota(e)) throw e; return false; } };
+    if (intentar()) return true;
+    let activo = null;
+    try { activo = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId(); } catch (_) {}
+    const etapas = [
+        (k) => k.startsWith('vscBackup_'),
+        (k) => k.startsWith('_copiaHuerfana_'),
+        (k) => k.startsWith('_localBackup_'),
+        (k) => k.startsWith('_baseSnap_') && k !== '_baseSnap_' + activo
+    ];
+    for (const coincide of etapas) {
+        const claves = [];
+        try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k !== clave && coincide(k)) claves.push(k); } } catch (_) {}
+        if (!claves.length) continue;
+        claves.forEach((k) => { try { localStorage.removeItem(k); } catch (_) {} });
+        console.info('[almacenamiento] sin lugar en el navegador: se liberaron ' + claves.length + ' copias de resguardo');
+        if (intentar()) return true;
+    }
+    return false;
 }
 
 /**
@@ -1916,14 +1945,20 @@ async function saveToStorage() {
         // =======================
         // PASO 3: Guardar metadata en localStorage
         // =======================
-        localStorage.setItem('vscTestsData_v3', jsonString);
+        // Si el navegador se queda sin lugar se liberan copias viejas y se reintenta. Si aun asi no entra, se avisa
+        // una sola vez y el guardado en el servidor sigue igual: antes se cortaba aca y el trabajo no llegaba al servidor.
+        const _guardadoLocal = guardarLocalLiberando('vscTestsData_v3', jsonString);
+        if (!_guardadoLocal && !window._avisoSinLugarLocal) {
+            window._avisoSinLugarLocal = true;
+            showNotification('El navegador se quedó sin lugar para la copia local. Tu trabajo se sigue guardando en el servidor.', 'warning');
+        }
 
         // =======================
         // PASO 4: Auto-backup (cada 5 guardados)
         // =======================
         if (!window._saveCount) window._saveCount = 0;
         window._saveCount++;
-        if (window._saveCount % 5 === 0) {
+        if (_guardadoLocal && window._saveCount % 5 === 0) {
             createAutoBackup();
         }
 
