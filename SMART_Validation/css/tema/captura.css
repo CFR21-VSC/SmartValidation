@@ -1,1 +1,62 @@
 /* Tema nuevo sobre la pagina clasica: captura. Colores solo desde ui/tokens.css. */
+
+/* ── Banner de sesión de captura (marino sobre claro, botón dorado) ── */
+html body #capture-session-banner {
+  background: var(--sv-marino); color: var(--sv-sobre-marino);
+  border-bottom: 2px solid var(--sv-dorado);
+  font-family: var(--sv-fuente); font-size: var(--sv-t-2);
+  flex-wrap: wrap; row-gap: var(--sv-e-1);
+  /* Flotante abajo a la derecha: antes quedaba como una columna alta dentro de .app-body (junto al panel lateral) */
+  position: fixed; top: auto; right: 16px; bottom: 16px; left: auto; z-index: 500;
+  max-width: calc(100vw - 32px); padding: 8px 12px; border: 1px solid var(--sv-marino-2);
+  border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--sv-marino) 35%, transparent);
+}
+html body #capture-session-banner .csb-dot { background: var(--sv-dorado); }
+html body #capture-session-banner .csb-hint { opacity: 1; color: var(--sv-sobre-marino-suave); font-size: var(--sv-t-2); }
+html body #capture-session-banner .csb-auto-label { color: var(--sv-dorado); }
+html body #capture-session-banner button {
+  font-family: var(--sv-fuente); font-size: var(--sv-t-2); font-weight: 500; line-height: 1.3;
+  padding: 3px 10px; border-radius: 6px; cursor: pointer;
+  background: transparent; color: var(--sv-sobre-marino); border: 1px solid var(--sv-sobre-marino-suave);
+}
+html body #capture-session-banner button:hover { background: var(--sv-marino-2); color: var(--sv-superficie); }
+html body #capture-session-banner button:focus-visible { outline: 2px solid var(--sv-superficie); outline-offset: 2px; }
+html body #capture-session-banner .csb-capture-now {
+  background: var(--sv-dorado); color: var(--sv-marino); border-color: var(--sv-dorado); font-weight: 600;
+}
+html body #capture-session-banner .csb-capture-now:hover { background: var(--sv-superficie); color: var(--sv-marino); border-color: var(--sv-superficie); }
+html body #capture-session-banner .csb-toggle[aria-pressed="true"] { border-color: var(--sv-sobre-marino); }
+html body #capture-session-banner .csb-toggle[aria-pressed="false"] { opacity: .85; }
+html body #capture-session-banner .csb-stop { margin-left: 0; }
+/* Minimizado: queda solo el punto, el botón de capturar y los controles de expandir/cerrar */
+html body #capture-session-banner.csb-minimizado .csb-window,
+html body #capture-session-banner.csb-minimizado .csb-sep,
+html body #capture-session-banner.csb-minimizado .csb-hint,
+html body #capture-session-banner.csb-minimizado .csb-rafaga,
+html body #capture-session-banner.csb-minimizado #csb-toggles,
+html body #capture-session-banner.csb-minimizado .csb-pip { display: none; }
+
+/* ── Cuadro de nota rápida ── */
+html body #quick-note-overlay { background: color-mix(in srgb, var(--sv-marino) 45%, transparent); font-family: var(--sv-fuente); }
+html body #quick-note-overlay .qno-box {
+  background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: 10px;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--sv-marino) 25%, transparent);
+}
+html body #quick-note-overlay .qno-title { color: var(--sv-texto); font-size: var(--sv-t-2); text-transform: none; letter-spacing: 0; }
+html body #quick-note-overlay .qno-timer-chip { background: var(--sv-neutro-fondo); color: var(--sv-neutro); font-size: var(--sv-t-2); }
+html body #quick-note-overlay .qno-timer-chip.urgent { color: var(--sv-error); background: var(--sv-error-fondo); }
+html body #quick-note-overlay #qno-input {
+  background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); font-size: var(--sv-t-3);
+}
+html body #quick-note-overlay #qno-input:focus { border-color: var(--sv-marino); outline: 2px solid var(--sv-marino); outline-offset: 1px; }
+html body #quick-note-overlay .qno-actions button {
+  font-family: var(--sv-fuente); font-size: var(--sv-t-2); font-weight: 500; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+}
+html body #quick-note-overlay .qno-btn-save { background: var(--sv-marino); color: var(--sv-superficie); border: 1px solid var(--sv-marino); }
+html body #quick-note-overlay .qno-btn-save:hover { background: var(--sv-marino-2); }
+html body #quick-note-overlay .qno-btn-skip,
+html body #quick-note-overlay .qno-btn-never { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); }
+html body #quick-note-overlay .qno-btn-never { margin-right: auto; color: var(--sv-texto-suave); }
+html body #quick-note-overlay .qno-actions button:hover { background: var(--sv-neutro-fondo); }
+html body #quick-note-overlay .qno-btn-save:hover { background: var(--sv-marino-2); }
+html body #quick-note-overlay .qno-actions button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
