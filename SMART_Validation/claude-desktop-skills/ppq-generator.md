@@ -83,7 +83,7 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
 2. `tipoTC`: `"POSITIVO"` (flujo end-to-end completo) o `"NEGATIVO"` (escenario adverso — usuario sin permisos, datos inválidos, condición límite).
 3. `grupo`: nombre del **escenario de negocio** (ej. "Categorización end-to-end", "Gestión de cuentas", "Verificación pública", "Operación bajo carga").
 4. `raScore`: número, el índice S×P×D del riesgo vinculado en el RA, copiado tal cual (los escenarios end-to-end suelen vincularse a riesgos de nivel ALTO).
-5. `nivel`: `"ALTO"`/`"MEDIO"`/`"BAJO"`, el que el RA asigna a ese riesgo con la escala que declara; umbrales: ver "Escala de riesgo única" en `ra-generator.md`. No existe el nivel "CRÍTICO".
+5. `nivel`: `"ALTO"`/`"MEDIO"`/`"BAJO"`, el que el RA asigna a ese riesgo con la escala que declara; umbrales: ver `_escala-de-riesgo.md`. No existe el nivel "CRÍTICO".
 6. `procedimiento`: array de pasos. **Para PQ típicamente 5-15 pasos** (escenarios más largos que OQ, pero igual no sobre-scriptear).
 7. `criterioAceptacion`: string consolidado que mide el éxito del escenario completo (incluyendo métricas de performance si aplican).
 8. **NO incluir** campos de ejecución (`resultadoReal`, `criterioObservado`, `estado`, etc.). Eso es del IPQ.

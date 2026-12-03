@@ -16,6 +16,7 @@ Este modo usa un proyecto de Claude Desktop con Knowledge estático (skills) + J
 2. En el campo **Project Instructions** del proyecto: pegar el contenido completo de [`_INSTRUCCIONES-PROYECTO.md`](./_INSTRUCCIONES-PROYECTO.md) (es el system prompt del proyecto).
 3. En **Project Knowledge**: cargar los siguientes archivos de esta carpeta:
    - `_orquestador-paquete.md`
+   - `_escala-de-riesgo.md` (escala de riesgo única: la usan RA, IRA, HLRA y EVRA)
    - Todos los `*-generator.md` (hlra, vp, urs, frs, ds, ra, ira, rrm, mtr, piq, iiq, riq, poq, ioq, roq, ppq, ipq, rpq, ncr, vsr)
 
 ### Por cada proyecto de validación
@@ -84,6 +85,7 @@ Este modo usa un proyecto de Claude Desktop con Knowledge estático (skills) + J
 ## Documentación de soporte
 
 - [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) — Patrones, reglas y errores frecuentes detectados durante la implementación. **Leer antes de crear un skill nuevo.**
+- [`_escala-de-riesgo.md`](./_escala-de-riesgo.md) — Escala de riesgo única (S × P × D, niveles BAJO / MEDIO / ALTO). Única definición de los números; todos los documentos que evalúan riesgo remiten acá.
 
 ## Flujo de trabajo recomendado
 

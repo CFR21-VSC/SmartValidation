@@ -215,7 +215,7 @@ Todo documento nuevo arranca en `document.version: "1.0"`. El primer registro de
   - ⚠️ Nunca usar `"NC CRÍTICA"` — el prefijo `"NC "` está prohibido. El valor canónico es `"CRÍTICA"` a secas.
   - ⚠️ Nunca usar la escala masculina (`ALTO`, `CRÍTICO`) para clasificar NCs.
 - **Intensidad de prioridad** (masculino): `CRÍTICO / ALTO / MEDIO / BAJO` → usar en MTR (criticidad de trazabilidad), severidad de impacto de TC.
-- **RA / IRA** usan numérico S/P/D/RR. El nivel de riesgo del RA tiene solo tres valores (`BAJO / MEDIO / ALTO`, sin CRÍTICO) y sus umbrales se definen únicamente en `ra-generator.md` (sección "Escala de riesgo única"); el IRA tiene su propia escala P×G×I.
+- **RA, IRA, HLRA y EVRA** (todo documento que evalúa riesgo) usan la misma escala S/P/D: tres niveles (`BAJO / MEDIO / ALTO`, sin CRÍTICO) y umbrales definidos únicamente en `_escala-de-riesgo.md`. El RA agrega RR.
 - **Severidad inmutable**: en RA, la `S` NO baja con mitigación. Solo P y D bajan. `RR = S × P_post × D_post`, siempre `RR ≥ S`.
 
 ### 8. Trazabilidad obligatoria — sin huérfanos

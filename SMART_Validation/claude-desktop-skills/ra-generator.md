@@ -43,49 +43,13 @@ Este es el principio rector de FMEA conforme ICH Q9 R1 e ISO 31000:
 - Si `RR < S`, el cálculo está mal: revisar y volver a calcular sin tocar S.
 - En el JSON, el campo `RR` viene **ya calculado por el skill** respetando esta regla. El renderer solo lo pinta con su nivel coloreado.
 
-## Escala de riesgo única (criterio de todo el sistema)
+## Escala de riesgo única
 
-Este es el ÚNICO lugar donde se definen los números de la escala de riesgo S × P × D. Los demás skills, el motor de análisis
-y las plantillas remiten a esta sección y no repiten umbrales.
+Los números de la escala (rangos de S, P y D, cortes de nivel, regla de S = 5, colores y campo `document.escalaRiesgo`) están
+definidos solo en [`_escala-de-riesgo.md`](./_escala-de-riesgo.md). Leerlo antes de generar; este skill no los repite.
 
-**Escala v2 (la que usan los RA nuevos):**
-
-| Factor | Rango | Notas |
-|---|---|---|
-| S (Severidad) | 1 a 5 | Ver descriptores abajo |
-| P (Probabilidad) | 1 a 3 | 1 improbable, 3 probable |
-| D (Detectabilidad) | 1 a 3 | 3 = difícil de detectar |
-| Índice | S × P × D, de 1 a 45 | |
-
-| Nivel | Índice | Color | Acción | Profundidad de prueba |
-|---|---|---|---|---|
-| BAJO | 1 a 8 | verde `#27AE60` | Aceptable. Monitoreo estándar. | Cubierto por una prueba general |
-| MEDIO | 9 a 18 | naranja `#E67E22` | Mitigación obligatoria. TC dedicado en OQ. | Prueba dedicada con al menos un caso negativo |
-| ALTO | 20 a 45 | rojo `#C0392B` | Requiere control compensatorio documentado. | Caso positivo, casos negativos y casos límite |
-
-- Son tres niveles. No existe el nivel "CRÍTICO".
-- El 19 no se puede obtener con S 1-5, P 1-3 y D 1-3, por eso el ALTO empieza en 20.
-- **Regla adicional:** un riesgo con S = 5 nunca queda en BAJO. Si su índice da BAJO (por ejemplo S=5, P=1, D=1 → 5), se clasifica como MEDIO.
-- Los TC se dimensionan por **nivel** (columna "Profundidad de prueba"), no por número.
-
-**Descriptores de Severidad (1 a 5):**
-
-| S | Nivel | Descripción |
-|---|---|---|
-| 1 | Muy baja | Sin impacto en la calidad del producto, la seguridad del paciente ni la integridad de datos GxP. |
-| 2 | Baja | Impacto indirecto en el proceso GxP; el resultado auditable queda comprometido parcialmente. |
-| 3 | Media | Impacto directo en la validez del reporte, la integridad de datos o una categorización incorrecta, corregible antes de afectar al producto. |
-| 4 | Alta | Impacto directo en la calidad del producto o en registros GxP críticos: datos alterados o perdidos pero recuperables, o una decisión de calidad basada en un resultado incorrecto. |
-| 5 | Muy alta | Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos. |
-
-P y D conservan sus descriptores de siempre (ver `escalaP` y `escalaD` en la sección 3.2).
-
-**Campo de escala (obligatorio en RA nuevos):** `document.escalaRiesgo: "v2"`. Un RA sin ese campo se interpreta como **v1**
-(S, P, D de 1 a 3; BAJO 1-6, MEDIO 7-14, ALTO 15-27). Los RA ya emitidos quedan en v1: no se recalculan ni se migran.
-Con v1 los descriptores de S son los tres originales (1 Baja, 2 Media, 3 Alta).
-
-**Validación:** si S, P o D salen del rango de la escala declarada, el motor lo informa en `blockingIssues`
-(`riesgo_fuera_de_escala`) y no se genera el documento siguiente hasta corregirlo.
+En el RA: S, P y D se puntúan con los descriptores de la sección 3.2 (S de 1 a 5, P y D de 1 a 3). El RA nuevo declara
+`document.escalaRiesgo: "v2"`; un RA sin el campo es anterior y se lee con su escala anterior.
 
 ## Diferencia clave HLRA vs RA
 
@@ -196,7 +160,7 @@ Texto explicando: para cada función → identificar modos de fallo → evaluar 
 }
 ```
 
-Las escalas estándar son las de la sección "Escala de riesgo única" (S 1-5, P y D 1-3, escala v2). Para un RA v1 (sin `escalaRiesgo`) las tres escalas son de 1-3 con niveles 1-6 / 7-14 / 15-27. El renderer las muestra en grid 2×2 (S+P arriba, D+Niveles abajo) y la `nota` queda destacada con borde azul.
+Las escalas estándar son las de `_escala-de-riesgo.md` (escala v2; los rangos del JSON de arriba se copian de ahí, no se inventan). Un RA anterior (sin `escalaRiesgo`) se lee con su escala anterior. El renderer las muestra en grid 2×2 (S+P arriba, D+Niveles abajo) y la `nota` queda destacada con borde azul.
 
 ### 4. MATRIZ DE RIESGOS FMEA (LA TABLA PRINCIPAL — `tipo: "tabla-fmea"`)
 
@@ -230,7 +194,7 @@ Las escalas estándar son las de la sección "Escala de riesgo única" (S 1-5, P
 - El renderer **NO recalcula** `RR` — toma el valor que vino. El skill garantiza que `RR = S × P_post × D_post` con S inmutable.
 
 **Colores de niveles:**
-- BAJO → verde `#27AE60`, MEDIO → naranja `#E67E22`, ALTO → rojo `#C0392B` (rangos en "Escala de riesgo única").
+- BAJO → verde `#27AE60`, MEDIO → naranja `#E67E22`, ALTO → rojo `#C0392B` (rangos en `_escala-de-riesgo.md`).
 
 #### Cómo escribir un buen riesgo en RA
 
@@ -351,9 +315,9 @@ Tabla 2 columnas (`Código / Referencia | Título`). Incluir SIEMPRE:
 ### Distribución típica por nivel
 
 En sistemas bien diseñados (la mayoría de casos):
-- **RI ALTO (≥20)**: 0-2 riesgos (excepcional)
-- **RI MEDIO (9-18)**: 50-70% de los riesgos
-- **RI BAJO (≤8)**: 30-50% de los riesgos
+- **RI ALTO**: 0-2 riesgos (excepcional)
+- **RI MEDIO**: 50-70% de los riesgos
+- **RI BAJO**: 30-50% de los riesgos
 - **RR ALTO**: idealmente 0 (si queda algún ALTO al final → es un GAP nuevo)
 - **RR BAJO (≤8)**: idealmente 100% (salvo riesgos con S = 5, que no bajan de MEDIO)
 
