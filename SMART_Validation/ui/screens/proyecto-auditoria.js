@@ -11,6 +11,8 @@ const GRUPOS = [
   ['doc_', 'Documentos guardados o eliminados'],
   ['sent_to_firmas', 'Envíos a Firmas'],
   ['aex_', 'Anexos de evidencias (AEX)'],
+  ['execution_', 'Ejecución de pruebas'],
+  ['evidence_', 'Evidencias subidas, reemplazadas o borradas'],
   ['snapshot_', 'Guardados del proyecto'],
   ['entity_', 'Finalizaciones y reaperturas'],
   ['admin_access_', 'Accesos de personas'],
