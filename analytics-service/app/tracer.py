@@ -70,17 +70,33 @@ def _score_from_spd(s, p, d) -> str:
 
 # ── Extractores ──────────────────────────────────────────────────────────────
 
+def _urs_desc_col(sec: dict) -> int | None:
+    """Indice de la columna con el texto del requisito, segun los encabezados de la tabla."""
+    for i, h in enumerate(sec.get('columnas') or []):
+        h = _text(h).lower()
+        if 'deber' in h or 'descrip' in h or 'requisito' in h or 'requerimiento' in h:
+            return i
+    return None
+
+
 def _extract_urs_rows(urs_doc: dict) -> list[dict]:
-    """Extrae filas de URS: {ursId, description, tipo}."""
+    """Extrae filas de URS: {ursId, description, tipo}.
+
+    La descripcion es el texto del requisito: la columna que indican los encabezados o, si la
+    tabla no los trae, la tercera (id, fuente/referencia, texto), como hace tracer.js. La segunda
+    columna es la referencia al procedimiento y no se usa como descripcion.
+    """
     rows = []
     for sec in urs_doc.get('secciones', []):
+        desc_col = _urs_desc_col(sec)
         for fila in sec.get('filas', []):
             if not isinstance(fila, list) or not fila:
                 continue
             urs_id = _text(fila[0])
             if not _is_urs(urs_id):
                 continue
-            desc = _text(fila[1]) if len(fila) > 1 else ''
+            col = desc_col if desc_col is not None and desc_col > 0 else 2
+            desc = _text(fila[col]) if len(fila) > col else (_text(fila[1]) if len(fila) > 1 else '')
             tipo = 'NF' if URS_NF_RE.match(urs_id) else 'F'
             rows.append({'ursId': urs_id, 'description': desc, 'tipo': tipo})
     return rows

@@ -116,21 +116,18 @@ def test_urs_presente_pero_sin_requisitos_reconocibles_dice_sin_datos():
 
 # ── D (M3): descripcion de la matriz ─────────────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason='M3: la descripcion de la matriz trae la referencia al procedimiento, no el texto')
 def test_matriz_trae_el_texto_del_requisito():
     docs = {'urs': urs_doc(['URS-001'], {'URS-001': 'El sistema deberá registrar cada acceso'})}
     row = tracer.analyze(docs, None)['matrix'][0]
     assert row.description == 'El sistema deberá registrar cada acceso'
 
 
-@pytest.mark.xfail(strict=True, reason='M3: la descripcion de la matriz trae la referencia al procedimiento, no el texto')
 def test_matriz_descripcion_con_fixtures_no_es_la_referencia(docs_min):
     row = tracer.analyze(docs_min, None)['matrix'][0]
     assert 'SOP' not in row.description and 'MAN §' not in row.description
     assert len(row.description) > 20
 
 
-@pytest.mark.xfail(strict=True, reason='M3: la descripcion de la matriz trae la referencia al procedimiento, no el texto')
 def test_matriz_descripcion_sin_encabezados_usa_la_tercera_columna():
     doc = {'secciones': [{'filas': [['URS-001', 'REF-1', 'Texto del requisito', 'M', 'ALTA']]}]}
     assert tracer._extract_urs_rows(doc)[0]['description'] == 'Texto del requisito'
