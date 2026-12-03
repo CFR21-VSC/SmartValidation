@@ -441,6 +441,9 @@ def check_cascade(documents: dict[str, Any]) -> list[CascadeIssue]:
     """
     issues: list[CascadeIssue] = []
 
+    # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('HLRA' o 'hlra').
+    documents = {str(k).lower(): v for k, v in (documents or {}).items()}
+
     hlra = documents.get('hlra', {})
     vp   = documents.get('vp',   {})
     urs  = documents.get('urs',  {})

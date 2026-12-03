@@ -46,14 +46,12 @@ def test_version_distinta_entre_vp_y_urs_es_mayor():
     assert ('VP', 'URS', 'MAYOR') in _textos(issues)
 
 
-@pytest.mark.xfail(strict=True, reason='A2: claves en MAYUSCULA se ignoran en silencio y devuelve "sin observaciones"')
 def test_claves_en_mayuscula_dan_las_mismas_observaciones(docs_min, docs_may):
     a = cc.check_cascade(docs_min)
     b = cc.check_cascade(docs_may)
     assert [i.model_dump() for i in b] == [i.model_dump() for i in a]
 
 
-@pytest.mark.xfail(strict=True, reason='A2: claves en MAYUSCULA se ignoran en silencio')
 def test_gamp_distinta_con_claves_en_mayuscula():
     issues = cc.check_cascade({'HLRA': _doc(gamp=4), 'VP': _doc(gamp=5)})
     assert ('HLRA', 'VP', 'CRITICO') in _textos(issues)

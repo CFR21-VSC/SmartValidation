@@ -208,6 +208,10 @@ def build_coherence_pack(
     Salida: Context Pack completo para inyectar en el prompt de generación.
     """
 
+    # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('URS' o 'urs').
+    documents = {str(k).upper(): v for k, v in (documents or {}).items()}
+    generating_for = str(generating_for or '').strip().upper()
+
     # 1. Cosechar todos los IDs por prefijo
     all_urs:   list[str] = []
     all_urs_nf: list[str] = []
@@ -358,9 +362,14 @@ def build_coherence_pack(
         all_urs_ids, all_ra_ids,
     )
 
-    return {
+    # Sin ningun documento de los tipos que aportan ids, los inventarios vacios significan
+    # "no hay datos", no "la secuencia esta completa".
+    no_data = not any(isinstance(documents.get(t), dict) and documents.get(t) for t in DOC_ORDER)
+
+    pack = {
         'projectId':        project_id,
         'generatingFor':    generating_for,
+        'noData':           no_data,
         'idInventory': {
             'URS':    seq_urs,
             'URS-NF': seq_urs_nf,
@@ -393,6 +402,11 @@ def build_coherence_pack(
         'generationConstraints': generating_constraints,
         'isClean': not sequence_gaps and not reference_errors,
     }
+    if no_data:
+        pack['note'] = ('Sin datos: no se recibio ningun documento de los tipos que aportan ids '
+                        f'({", ".join(DOC_ORDER)}). Los inventarios estan vacios porque no hay '
+                        'informacion, no porque las secuencias esten completas.')
+    return pack
 
 
 def _constraints_for(

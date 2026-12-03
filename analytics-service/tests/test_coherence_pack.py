@@ -72,7 +72,6 @@ def test_cobertura_por_fase_y_ra():
 
 # ── A2: contrato de claves y "sin datos" ─────────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_claves_en_minuscula_dan_el_mismo_inventario(docs_min, docs_may):
     a = _pack(docs_may)
     b = _pack(docs_min)
@@ -80,14 +79,12 @@ def test_claves_en_minuscula_dan_el_mismo_inventario(docs_min, docs_may):
     assert b['coverage'] == a['coverage']
 
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_sin_documentos_reconocidos_lo_dice_explicitamente():
     p = _pack({'xyz': {'secciones': []}})
     assert p['noData'] is True
     assert p['note']
 
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_con_documentos_reconocidos_no_hay_sin_datos(docs_may):
     assert _pack(docs_may)['noData'] is False
 

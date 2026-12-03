@@ -210,6 +210,9 @@ def _extract_mtr_rows(mtr_doc: dict) -> list[dict]:
 # ── Análisis principal ────────────────────────────────────────────────────────
 
 def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
+    # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('URS' o 'urs').
+    documents = {str(k).lower(): v for k, v in (documents or {}).items()}
+
     gaps: list[TraceabilityGap]     = []
     coherence: list[CoherenceIssue] = []
     exec_gaps: list[ExecutionGap]   = []
@@ -399,7 +402,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     depth_penalty = min(10, len(coherence))
     exec_penalty  = min(10, len(exec_gaps))
     base_score   = int(urs_cov_pct * 70 + risk_mit_pct * 30)
-    score        = max(0, base_score - depth_penalty - exec_penalty)
+    score        = 0 if not all_urs_ids else max(0, base_score - depth_penalty - exec_penalty)
 
     # Riesgos críticos/altos sin mitigar = GAPS_FOUND
     critical_risks_unmitigated = any(
@@ -412,7 +415,12 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     urs_func_uncovered  = any(not URS_NF_RE.match(u) for u in uncovered)
     urs_nf_uncovered    = any(URS_NF_RE.match(u) for u in uncovered)
 
-    if urs_func_uncovered or critical_risks_unmitigated:
+    # Sin ningun URS reconocido no hay cobertura que medir: no es "100 %", es "sin datos".
+    no_data = not all_urs_ids
+
+    if no_data:
+        status = 'NO_DATA'
+    elif urs_func_uncovered or critical_risks_unmitigated:
         status = 'GAPS_FOUND'
     elif urs_nf_uncovered or coherence or exec_gaps or unmitigated:
         status = 'WARNINGS'
@@ -425,7 +433,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     stats = TraceabilityStats(
         ursTotal=urs_total,
         ursWithTC=urs_covered,
-        ursCoverage=round(urs_covered / urs_total * 100, 1) if urs_total else 100.0,
+        ursCoverage=round(urs_covered / urs_total * 100, 1) if urs_total else 0.0,
         orphanedURS=sorted(all_urs_ids - urs_with_tc),
         orphanedTC=orphaned_tc,
         risksMitigated=len(ra_risks) - len(unmitigated),
@@ -435,7 +443,16 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     )
 
     parts = []
-    if status == 'OK':
+    if status == 'NO_DATA':
+        reconocidos = sorted(k for k in documents
+                             if k in ('urs', 'ra', 'mtr') or re.match(r'^(piq|poq|ppq)(-mod\d+)?$', k))
+        if not reconocidos:
+            parts.append('Sin datos: no se recibio ningun documento de los tipos que analiza '
+                         '(URS, RA, MTR, PIQ, POQ, PPQ), por eso no se calculo la cobertura.')
+        else:
+            parts.append('Sin datos: no se encontro ningun requisito URS en los documentos recibidos '
+                         f'({", ".join(reconocidos)}), por eso no se calculo la cobertura.')
+    elif status == 'OK':
         parts = [f'Trazabilidad completa — {urs_covered}/{urs_total} URS cubiertos, {len(ra_risks)} riesgos mitigados ✓']
     else:
         parts.append(f'Cobertura URS: {stats.ursCoverage}% ({urs_covered}/{urs_total})')

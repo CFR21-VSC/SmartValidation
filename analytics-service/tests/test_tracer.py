@@ -85,7 +85,6 @@ def test_estado_riesgo_bajo_sin_mitigar_es_warnings():
 
 # ── A2: contrato de mayusculas/minusculas y "sin datos" ──────────────────────
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_claves_en_mayuscula_dan_el_mismo_resultado(docs_min, docs_may):
     a = tracer.analyze(docs_min, None)
     b = tracer.analyze(docs_may, None)
@@ -93,7 +92,6 @@ def test_claves_en_mayuscula_dan_el_mismo_resultado(docs_min, docs_may):
     assert b['status'] == a['status'] and b['score'] == a['score']
 
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_sin_ningun_documento_reconocido_dice_sin_datos():
     r = tracer.analyze({'xyz': {'secciones': []}}, None)
     assert r['status'] == 'NO_DATA'
@@ -101,14 +99,12 @@ def test_sin_ningun_documento_reconocido_dice_sin_datos():
     assert 'sin datos' in r['summary'].lower() or 'no se' in r['summary'].lower()
 
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_documentos_vacios_dicen_sin_datos():
     r = tracer.analyze({}, None)
     assert r['status'] == 'NO_DATA'
     assert r['stats'].ursTotal == 0 and r['stats'].ursCoverage != 100.0
 
 
-@pytest.mark.xfail(strict=True, reason="A2: contrato de mayusculas/minusculas y falta de aviso de 'sin datos' (0 de 0 = 100 %)")
 def test_urs_presente_pero_sin_requisitos_reconocibles_dice_sin_datos():
     r = tracer.analyze({'urs': {'secciones': [{'filas': [['texto', 'otro']]}]}}, None)
     assert r['status'] == 'NO_DATA'
