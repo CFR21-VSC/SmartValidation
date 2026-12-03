@@ -8006,6 +8006,7 @@ const _AUTO_CAPTURE_WORKER_SRC = `let iv=null;self.onmessage=function(e){if(e.da
 const CAPTURA_PREF_NOTA = 'sv_captura_pedir_nota';
 const CAPTURA_PREF_AVISOS = 'sv_captura_avisos';
 const CAPTURA_PREF_BANNER_MIN = 'sv_captura_banner_min';
+const CAPTURA_PREF_FLOTANTE_AUTO = 'sv_captura_flotante_auto'; // abrir la barra flotante al iniciar la sesión (sí por defecto)
 let _captureDesdePip = false; // la captura en curso la pidió la ventana flotante (la nota se pide allí)
 let _captureBusy = false; // hay una captura en curso: se ignoran pedidos simultaneos
 
@@ -8088,6 +8089,12 @@ async function ensureCaptureSession() {
         showNotification('Tu browser no soporta captura de pantalla. Usá Chrome o Edge.', 'error');
         return false;
     }
+    // La ventana flotante se pide ANTES del selector de pantalla, dentro del mismo gesto del usuario (después la
+    // activación ya se gastó y el navegador la rechaza). Si el selector se cancela, se cierra.
+    let abrioFlotante = false;
+    if (capturaPref(CAPTURA_PREF_FLOTANTE_AUTO) && capturaFlotanteSoporte() && !(pipWindow && !pipWindow.closed)) {
+        abrioFlotante = await llevarAFlotante(true);
+    }
     try {
         const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5 }, audio: false });
         const video = document.createElement('video');
@@ -8105,8 +8112,10 @@ async function ensureCaptureSession() {
         };
         updateCaptureSessionBanner();
         capturaAviso('Sesión iniciada — Espacio o F9 para capturar el siguiente paso', 'success');
+        if (!capturaFlotanteSoporte()) showNotification(CAPTURA_AYUDA_SIN_SOPORTE, 'warning', 8000);
         return true;
     } catch (err) {
+        if (abrioFlotante && pipWindow && !pipWindow.closed) { try { pipWindow.close(); } catch (_) {} }
         if (err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
             showNotification('No se pudo iniciar la captura: ' + err.message, 'error');
         }
@@ -8282,9 +8291,9 @@ async function _captureForStepImpl(stepNumber, withCountdown) {
 
 /** F9 / botón manual: captura el siguiente paso vacío, o crea uno nuevo si todos están llenos. */
 async function captureNextEmpty() {
-    if (!activeTestId || _captureBusy) return;
+    if (!activeTestId || _captureBusy) { if (!_captureBusy) _captureDesdePip = false; return; }
     const test = tests.find(t => t.id === activeTestId);
-    if (!test) return;
+    if (!test) { _captureDesdePip = false; return; }
     let nextEmpty = test.evidences.find(e => e.isEmpty);
     if (!nextEmpty) {
         addExtraEvidenceStep(true);
@@ -8361,9 +8370,17 @@ function _ensureBannerExtras(banner) {
         const avisos = mk('csb-avisos', 'Avisos');
         avisos.title = 'Mostrar avisos de captura (los errores se muestran siempre)';
         avisos.addEventListener('click', () => capturaSetPref(CAPTURA_PREF_AVISOS, !capturaPref(CAPTURA_PREF_AVISOS)));
-        grupo.append(nota, avisos);
+        const flot = mk('csb-flot-auto', 'Flotante auto');
+        flot.title = 'Abrir la barra flotante al iniciar la sesión de captura';
+        flot.addEventListener('click', () => capturaSetPref(CAPTURA_PREF_FLOTANTE_AUTO, !capturaPref(CAPTURA_PREF_FLOTANTE_AUTO)));
+        grupo.append(nota, avisos, flot);
         const pip = banner.querySelector('.csb-pip');
         banner.insertBefore(grupo, pip || null);
+        // El botón de llevar la barra a la otra ventana va primero (es lo principal de la sesión) y una línea de ayuda debajo
+        if (pip) banner.insertBefore(pip, banner.querySelector('#csb-manual'));
+        const ayuda = document.createElement('div');
+        ayuda.id = 'csb-ayuda'; ayuda.className = 'csb-ayuda'; ayuda.setAttribute('role', 'status'); ayuda.hidden = true;
+        banner.appendChild(ayuda);
         const min = mk('csb-min', 'Minimizar');
         min.addEventListener('click', () => {
             const ahora = !banner.classList.contains('csb-minimizado');
@@ -8386,6 +8403,7 @@ function _syncCapturaToggles() {
     };
     pinta(document, 'csb-nota', 'Nota', nota);
     pinta(document, 'csb-avisos', 'Avisos', avisos);
+    pinta(document, 'csb-flot-auto', 'Flotante auto', capturaPref(CAPTURA_PREF_FLOTANTE_AUTO));
     const banner = document.getElementById('capture-session-banner');
     if (banner) {
         let min = false;
@@ -8407,6 +8425,21 @@ function updateCaptureSessionBanner() {
     if (!captureSession.active) { banner.style.display = 'none'; return; }
     banner.style.display = 'flex';
     _ensureBannerExtras(banner);
+    // Barra llevada a la otra ventana: acá queda solo una tira con el botón para traerla de vuelta
+    const llevada = capturaFlotanteAbierta(), soporte = capturaFlotanteSoporte();
+    banner.classList.toggle('csb-llevada', llevada);
+    const botonPip = banner.querySelector('.csb-pip');
+    if (botonPip) {
+        botonPip.textContent = llevada ? 'Traer de vuelta' : 'Llevar a la otra ventana';
+        botonPip.disabled = !soporte;
+        botonPip.title = !soporte ? CAPTURA_AYUDA_SIN_SOPORTE
+            : (llevada ? 'Volver a mostrar la barra en SMART Validation' : 'Llevar esta barra a una ventana que flota sobre las demás, para capturar desde otra pantalla');
+    }
+    const ayuda = document.getElementById('csb-ayuda');
+    if (ayuda) {
+        ayuda.textContent = llevada ? 'La barra está en la ventana flotante.' : (soporte ? CAPTURA_AYUDA_LLEVAR : CAPTURA_AYUDA_SIN_SOPORTE);
+        ayuda.hidden = false;
+    }
     const nameEl = document.getElementById('capture-window-name');
     if (nameEl) nameEl.textContent = captureSession.windowName;
     const manualEl = document.getElementById('csb-manual');
@@ -8560,19 +8593,86 @@ const _PIP_ESTILOS = `
     [hidden]{display:none !important;}
 `;
 
-/** Abre la ventana flotante PiP: barra compacta con Capturar, paso a capturar, Nota, Avisos y Terminar. */
-async function openCapturePiP() {
-    if (!('documentPictureInPicture' in window)) {
-        showNotification('Tu browser no soporta ventana flotante. Usá Chrome/Edge 116+', 'warning');
-        return;
+// --- Ventana flotante (Document Picture-in-Picture) ---
+// El navegador solo deja abrirla desde el documento de nivel superior. La clasica corre a veces dentro de un iframe
+// (marco nuevo, app.html): ahi le pide al marco que la abra (mensaje del mismo origen) y el marco se la entrega con
+// SVCaptura.adoptarFlotante. Fuera del marco la abre ella misma. Los clics de la barra los atiende siempre la clasica.
+const CAPTURA_MOTIVOS_FLOTANTE = ['sin-soporte', 'sin-gesto', 'clasica', 'error', 'sin-respuesta'];
+const CAPTURA_AYUDA_SIN_SOPORTE = 'Tu navegador no permite la barra flotante. Usá Chrome o Edge, o la ráfaga automática.';
+const CAPTURA_AYUDA_LLEVAR = "Para capturar desde otra ventana, tocá 'Llevar a la otra ventana'";
+
+function capturaFlotanteSoporte() {
+    return 'documentPictureInPicture' in window;
+}
+function capturaEnMarco() {
+    try { return window.parent !== window; } catch (_) { return false; }
+}
+function capturaFlotanteAbierta() {
+    return !!(pipWindow && !pipWindow.closed);
+}
+
+/** Pide al marco (documento de nivel superior) que abra la flotante. Resuelve {ok, motivo}. */
+function _pedirFlotanteAlMarco() {
+    return new Promise(resolve => {
+        let reloj = null;
+        const alMensaje = (e) => {
+            if (e.origin !== window.location.origin || e.source !== window.parent) return;
+            const d = e.data;
+            if (!d || d.sv !== 'captura-flotante-resultado') return;
+            window.removeEventListener('message', alMensaje);
+            clearTimeout(reloj);
+            resolve({ ok: d.ok === true, motivo: CAPTURA_MOTIVOS_FLOTANTE.includes(d.motivo) ? d.motivo : 'error' });
+        };
+        window.addEventListener('message', alMensaje);
+        reloj = setTimeout(() => { window.removeEventListener('message', alMensaje); resolve({ ok: false, motivo: 'sin-respuesta' }); }, 4000);
+        try { window.parent.postMessage({ sv: 'captura-flotante', accion: 'abrir' }, window.location.origin); }
+        catch (_) { window.removeEventListener('message', alMensaje); clearTimeout(reloj); resolve({ ok: false, motivo: 'error' }); }
+    });
+}
+
+/**
+ * Lleva la barra a la ventana flotante. automatico=true: intento al iniciar la sesión (si no se puede, deja la
+ * ayuda de una línea en la barra en vez de un aviso). Devuelve true si la flotante quedó abierta.
+ */
+async function llevarAFlotante(automatico) {
+    if (!capturaFlotanteSoporte()) {
+        if (!automatico) showNotification(CAPTURA_AYUDA_SIN_SOPORTE, 'warning');
+        return false;
     }
+    if (capturaFlotanteAbierta()) { try { pipWindow.focus(); } catch (_) {} return true; }
+    let r;
+    try {
+        if (capturaEnMarco()) r = await _pedirFlotanteAlMarco();
+        else { adoptarFlotante(await window.documentPictureInPicture.requestWindow({ width: 260, height: 70 })); r = { ok: true, motivo: '' }; }
+    } catch (e) {
+        r = { ok: false, motivo: e && e.name === 'NotAllowedError' ? 'sin-gesto' : 'error' };
+    }
+    const abierta = r.ok && capturaFlotanteAbierta();
+    if (!abierta) {
+        if (!automatico) showNotification('No se pudo abrir la barra flotante (' + (r.motivo || 'error') + '). Probá de nuevo con el botón.', 'warning');
+    }
+    updateCaptureSessionBanner();
+    return abierta;
+}
+
+/** Botón del banner: lleva la barra a la otra ventana, o la trae de vuelta si ya está allá. */
+async function openCapturePiP() {
+    if (capturaFlotanteAbierta()) { try { pipWindow.close(); } catch (_) {} pipWindow = null; updateCaptureSessionBanner(); return; }
     if (!captureSession.active) {
+        // Antes de iniciar la sesión no hay nada que llevar: se inicia (selector de pantalla) y la flotante se abre en el mismo gesto
         showNotification('Abrí una sesión de captura primero', 'warning');
         return;
     }
-    if (pipWindow && !pipWindow.closed) { pipWindow.focus(); return; }
+    await llevarAFlotante(false);
+}
 
-    const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 70 });
+/** Dibuja la barra dentro de la ventana flotante recibida y engancha sus botones. Devuelve true si la adoptó. */
+function adoptarFlotante(pip) {
+    // Solo se adopta la ventana flotante real del navegador (la que figura en documentPictureInPicture.window)
+    let real = null;
+    try { real = (capturaEnMarco() ? window.parent : window).documentPictureInPicture.window; } catch (_) { real = null; }
+    if (!pip || pip.closed || !real || real !== pip) return false;
+    if (pipWindow === pip) return true;
 
     const estilo = pip.document.createElement('style');
     estilo.textContent = _PIP_ESTILOS;
@@ -8603,7 +8703,8 @@ async function openCapturePiP() {
         </div>
     `;
 
-    pip.document.getElementById('pip-btn-capture').addEventListener('click', captureNextEmpty);
+    // La captura la pidió la flotante: la nota se pide allí (no en la página principal, que queda detrás de la otra ventana)
+    pip.document.getElementById('pip-btn-capture').addEventListener('click', () => { _captureDesdePip = true; captureNextEmpty(); });
     pip.document.getElementById('pip-btn-nota').addEventListener('click', () => capturaSetPref(CAPTURA_PREF_NOTA, !capturaPref(CAPTURA_PREF_NOTA)));
     pip.document.getElementById('pip-btn-avisos').addEventListener('click', () => capturaSetPref(CAPTURA_PREF_AVISOS, !capturaPref(CAPTURA_PREF_AVISOS)));
     pip.document.getElementById('pip-btn-stop-auto').addEventListener('click', () => stopAutoCapture());
@@ -8613,11 +8714,16 @@ async function openCapturePiP() {
     pip.document.addEventListener('keydown', (e) => { capturaManejarTecla(e, true); });
     // En un botón, Espacio hace clic al soltar: se anula para que no capture dos veces
     pip.document.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
-    pip.addEventListener('pagehide', () => { pipWindow = null; });
+    // Cerrada con su X (o por código): la barra vuelve a esta página y la sesión sigue
+    pip.addEventListener('pagehide', () => { if (pipWindow === pip) pipWindow = null; updateCaptureSessionBanner(); });
 
     pipWindow = pip;
     _syncPipWindow();
+    updateCaptureSessionBanner();
+    return true;
 }
+// Lo usa el marco (ui/captura-flotante.js) para entregar la flotante que abrió desde el documento de nivel superior
+window.SVCaptura = { adoptarFlotante: adoptarFlotante };
 
 /** Inicia ráfaga: captura automática cada intervalSeconds segundos usando Web Worker (no se throttlea en background). */
 function startAutoCapture(intervalSeconds) {
