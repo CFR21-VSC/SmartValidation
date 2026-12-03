@@ -1,1 +1,309 @@
-/* Tema nuevo sobre la pagina clasica: navegacion. Colores solo desde ui/tokens.css. */
+/* Tema nuevo sobre la pagina clasica: navegacion. Colores solo desde ui/tokens.css.
+   Cubre: cabecera y barra de herramientas (clasica suelta), chips, pestanas de suite, panel de sistema,
+   menu de usuario, y la navegacion del panel izquierdo. En modo embed la cabecera y la barra siguen ocultas
+   (js/embed-mode.js). Varios elementos de la cabecera traen colores en style="" dentro de index.html: por eso
+   esos casos usan !important (no se toca index.html). */
+
+/* ===================================================================
+   1. CABECERA (.app-header): marino, texto sobre marino, dorado de acento
+   =================================================================== */
+.app-header {
+    background: var(--sv-marino);
+    border-bottom: 1px solid var(--sv-marino-2);
+    font-family: var(--sv-fuente);
+    color: var(--sv-sobre-marino);
+}
+.app-brand {
+    color: var(--sv-sobre-marino);
+    font-size: var(--sv-t-3);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+}
+.app-brand strong {
+    color: var(--sv-dorado);
+    font-weight: 600;
+    font-size: var(--sv-t-4);
+    letter-spacing: 0.04em;
+}
+.app-version {
+    color: var(--sv-sobre-marino-suave);
+    font-size: var(--sv-t-1);
+}
+
+/* Chips de la cabecera: proyecto, ajustes, firmas, empresa, usuario */
+.app-header .sys-chip,
+.app-header .api-key-btn,
+.app-header #btnUserOptions {
+    box-sizing: border-box;
+    min-height: 32px;
+    padding: 0 var(--sv-e-3) !important;
+    gap: var(--sv-e-2);
+    background: var(--sv-marino-2) !important;
+    border: 1px solid var(--sv-sobre-marino-suave) !important;
+    border-radius: var(--sv-radio);
+    color: var(--sv-sobre-marino) !important;
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2) !important;
+    font-weight: 500;
+    line-height: 1.2;
+    transition: background 0.12s, border-color 0.12s;
+}
+.app-header .sys-chip:hover,
+.app-header .api-key-btn:hover,
+.app-header #btnUserOptions:hover,
+.app-header .proj-chip:hover,
+.app-header .user-session-chip:hover {
+    background: var(--sv-marino) !important;
+    border-color: var(--sv-dorado) !important;
+    color: var(--sv-superficie) !important;
+}
+.app-header .sys-chip:focus-visible,
+.app-header .api-key-btn:focus-visible,
+.app-header #btnUserOptions:focus-visible {
+    outline: 2px solid var(--sv-dorado);
+    outline-offset: 2px;
+}
+.app-header .sys-chip-label {
+    color: var(--sv-sobre-marino-suave) !important;
+    font-size: var(--sv-t-1);
+    font-weight: 500;
+    letter-spacing: 0.06em;
+}
+.app-header .sys-chip-val {
+    color: var(--sv-superficie) !important;
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+    max-width: 180px;
+}
+/* El chip de proyecto activo es el eje de la pantalla: borde dorado para distinguirlo */
+.app-header .proj-chip {
+    border-color: var(--sv-dorado) !important;
+}
+.app-header .sys-chip svg { opacity: 1 !important; }
+/* El rotulo "Suite Firmas" traia su color en style="" */
+.app-header .sys-chip .sys-chip-label[style] { color: var(--sv-sobre-marino) !important; font-size: var(--sv-t-1); }
+/* Rol del usuario: el color de fondo lo pone auth-ui.js; aca solo tamano legible */
+.app-header .user-chip-role {
+    font-size: var(--sv-t-1) !important;
+    padding: 2px 8px !important;
+    border-radius: 999px !important;
+    letter-spacing: 0.04em !important;
+    color: var(--sv-superficie) !important;
+}
+.app-header .app-header-right { gap: var(--sv-e-3); }
+
+/* Indicador de guardado y fecha */
+.app-save-badge {
+    background: transparent;
+    color: var(--sv-sobre-marino);
+    border: 1px solid var(--sv-sobre-marino-suave);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: var(--sv-t-2);
+    font-weight: 500;
+}
+.app-date {
+    color: var(--sv-sobre-marino-suave);
+    font-size: var(--sv-t-2);
+}
+
+/* Menu del usuario (abre con la flecha): cabeza clara como el resto de los desplegables */
+#userOptionsMenu {
+    background: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-linea) !important;
+    border-radius: var(--sv-radio) !important;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--sv-marino) 22%, transparent) !important;
+    font-family: var(--sv-fuente);
+}
+.user-menu-item {
+    min-height: 36px;
+    padding: 0 var(--sv-e-3);
+    color: var(--sv-texto);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2);
+    border-radius: var(--sv-radio);
+}
+.user-menu-item:hover { background: var(--sv-neutro-fondo); color: var(--sv-marino); }
+.user-menu-item:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: -2px; }
+.user-menu-item-danger {
+    color: var(--sv-error);
+    border-top: 1px solid var(--sv-linea);
+    border-radius: 0 0 var(--sv-radio) var(--sv-radio);
+    margin-top: var(--sv-e-1);
+    padding-top: 0;
+}
+.user-menu-item-danger:hover { background: var(--sv-error-fondo); color: var(--sv-error); }
+
+/* ===================================================================
+   2. BARRA DE HERRAMIENTAS (.app-toolbar) con las 4 pestanas de suite
+   Activa = subrayado dorado + peso 600 + texto blanco (no solo color).
+   =================================================================== */
+.app-toolbar {
+    background: var(--sv-marino-2);
+    border-bottom: 3px solid var(--sv-dorado);
+    box-shadow: none;
+    font-family: var(--sv-fuente);
+    padding: 0 var(--sv-e-4);
+    gap: var(--sv-e-1);
+}
+.app-toolbar::-webkit-scrollbar-thumb { background: var(--sv-sobre-marino-suave); }
+.tb-split .suite-tab-btn {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 0 var(--sv-e-4);
+    color: var(--sv-sobre-marino);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+    font-weight: 500;
+    letter-spacing: 0;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -3px;
+}
+.tb-split .suite-tab-btn:hover {
+    color: var(--sv-superficie);
+    background: var(--sv-marino);
+    border-bottom-color: var(--sv-sobre-marino-suave);
+}
+.tb-split.open .suite-tab-btn {
+    color: var(--sv-superficie);
+    background: var(--sv-marino);
+    font-weight: 600;
+    border-bottom-color: var(--sv-dorado);
+}
+.tb-split .suite-tab-btn:focus-visible {
+    outline: 2px solid var(--sv-dorado);
+    outline-offset: -3px;
+}
+.suite-tab-icon { opacity: 0.85; }
+.suite-tab-chevron { opacity: 0.7; }
+.tb-split .suite-tab-btn:hover .suite-tab-icon,
+.tb-split.open .suite-tab-icon,
+.tb-split.open .suite-tab-chevron { opacity: 1; }
+
+/* Desvios (aparece solo si hay pasos con falla): su color venia en style="" */
+#btnDesvios {
+    background: var(--sv-error) !important;
+    color: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-superficie) !important;
+    border-radius: var(--sv-radio) !important;
+    min-height: 32px;
+    padding: 0 var(--sv-e-3) !important;
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2) !important;
+}
+#btnDesvios:focus-visible { outline: 2px solid var(--sv-dorado); outline-offset: 2px; }
+#desviosBadge { font-size: var(--sv-t-1) !important; border-radius: 999px !important; padding: 0 var(--sv-e-2) !important; }
+
+/* Items de los desplegables de suite: se cortaban textos largos y la zona era baja */
+.tb-dropdown.tb-dropdown-wide .sp-col { min-width: 220px; }
+.sp-col .sp-item,
+.sp-col .sp-item-label {
+    min-height: 32px;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+}
+.sp-col .sp-doc-chip { min-height: 32px; font-size: var(--sv-t-1); }
+.sp-col-title { font-size: var(--sv-t-1); font-weight: 600; }
+.tb-dropdown button { min-height: 32px; }
+
+/* ===================================================================
+   3. PANEL DE INFORMACION DEL SISTEMA (#sysInfoPanel): seccion con subrayado dorado
+   =================================================================== */
+.sys-panel {
+    font-family: var(--sv-fuente);
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-top: 3px solid var(--sv-dorado);
+    color: var(--sv-texto);
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent);
+}
+.sys-panel-section { border-top-color: var(--sv-linea); }
+.sys-panel-section-title {
+    color: var(--sv-marino);
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    border-bottom: 2px solid var(--sv-dorado);
+}
+.sys-panel-field label {
+    color: var(--sv-texto);
+    font-size: var(--sv-t-1);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+.req { color: var(--sv-error); }
+.sys-panel-field input,
+.sys-panel-field select {
+    min-height: 32px;
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    color: var(--sv-texto);
+    background: var(--sv-superficie);
+    font-size: var(--sv-t-2);
+}
+.sys-panel-field input:focus,
+.sys-panel-field select:focus {
+    outline: 2px solid var(--sv-marino);
+    outline-offset: 1px;
+    border-color: var(--sv-marino);
+    box-shadow: none;
+}
+
+/* ===================================================================
+   4. PANEL IZQUIERDO: buscador, contadores, barra de almacenamiento, plegado
+   (la base la pone ejecucion.css; aca solo la navegacion)
+   =================================================================== */
+.sb-search { min-height: 44px; }
+.sb-search input {
+    min-height: 32px;
+    text-overflow: ellipsis;
+}
+.sb-search-icon circle,
+.sb-search-icon path { stroke: var(--sv-texto-suave); }
+.sb-search-icon { opacity: 1; }
+.sb-stat {
+    border: 1px solid var(--sv-linea);
+    border-radius: 999px;
+    padding: 3px 10px;
+}
+#storageIndicator,
+#storageIndicator span {
+    font-size: var(--sv-t-1);
+    color: var(--sv-texto-suave);
+}
+.sb-toggle { min-height: 40px; }
+.sb-toggle:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: -2px; }
+.left-panel.collapsed .sb-toggle { border-top: none; }
+
+/* Documentos del proyecto (lista plegable al pie del panel): los colores venian en style="" */
+#packagePanel { border-top: 1px solid var(--sv-linea) !important; font-family: var(--sv-fuente); }
+#packagePanel > div:first-child > span { color: var(--sv-texto) !important; font-size: var(--sv-t-1) !important; letter-spacing: 0.06em !important; }
+#btnClearPackage {
+    color: var(--sv-error) !important;
+    font-size: var(--sv-t-2) !important;
+    min-height: 32px;
+    padding: 0 var(--sv-e-2) !important;
+    border-radius: var(--sv-radio);
+}
+#btnClearPackage:hover { background: var(--sv-error-fondo) !important; }
+#btnClearPackage:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 1px; }
+#packageList { font-size: var(--sv-t-1) !important; }
+
+/* ===================================================================
+   5. Asistente de crear proyecto: indicador de pasos con estado distinguible sin color
+   =================================================================== */
+.modal-themed-step { font-size: var(--sv-t-2); font-family: var(--sv-fuente); color: var(--sv-texto-suave); }
+.modal-themed-step.active { color: var(--sv-marino); font-weight: 600; text-decoration: underline; text-decoration-color: var(--sv-dorado); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.modal-themed-step.done { color: var(--sv-bien); }
+.modal-themed-step-num { background: var(--sv-linea); color: var(--sv-texto); font-size: var(--sv-t-1); }
+.modal-theme-project .modal-themed-step.active .modal-themed-step-num,
+.modal-theme-validation .modal-themed-step.active .modal-themed-step-num,
+.modal-theme-compare .modal-themed-step.active .modal-themed-step-num {
+    background: var(--sv-marino);
+    color: var(--sv-superficie);
+    box-shadow: none;
+}
+.modal-themed-step.done .modal-themed-step-num { background: var(--sv-bien); color: var(--sv-superficie); }
+.modal-themed-step-divider { background: var(--sv-linea); }
+.modal-themed-step-divider.passed { background: var(--sv-bien); }

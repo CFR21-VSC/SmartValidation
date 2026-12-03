@@ -4350,11 +4350,11 @@ async function updateStorageIndicator() {
 
         const usageMB = (stats.usage / 1024 / 1024).toFixed(1);
         const percent = stats.usagePercent || 0;
-        const barColor = percent > 80 ? 'var(--vsc-rojo)' : percent > 50 ? '#F39C12' : 'var(--vsc-verde)';
+        const barColor = percent > 80 ? 'var(--sv-error)' : percent > 50 ? 'var(--sv-atencion)' : 'var(--sv-marino)';
 
         el.innerHTML = `
             <div style="display:flex;align-items:center;gap:6px;">
-                <div style="flex:1;height:3px;background:var(--vsc-gris-claro);border-radius:2px;overflow:hidden;">
+                <div style="flex:1;height:6px;background:var(--sv-linea);border-radius:3px;overflow:hidden;">
                     <div style="width:${Math.min(percent, 100)}%;height:100%;background:${barColor};border-radius:2px;"></div>
                 </div>
                 <span>${usageMB} MB (${stats.count} img)</span>
