@@ -624,6 +624,12 @@ def _evidencia_test_id(proj_id: str, compound_id: str):
     return m.group(1) if m else None
 
 
+def _evidencia_es_del_proyecto(proj_id: str, compound_id) -> bool:
+    """True si el id de evidencia empieza con el id (saneado) del proyecto. Todo id que arma el cliente es
+    '{proyecto}_{prueba}_evidence_{uid}'; una ruta del proyecto no acepta ni borra ids que no cumplan eso."""
+    return str(compound_id).startswith(_limpiar_id_evidencia(proj_id) + "_")
+
+
 def _estado_finalizado(db, proj_id: str) -> dict:
     """Que esta finalizado en el servidor: {'proyecto': bool, 'pruebas': set(ids saneados)}. La regla es la del canal
     snapshot/delta (sync_delta: un registro finalizado es inmutable): manda el snapshot; para las pruebas que el
@@ -5242,7 +5248,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
         # El compound_id es clave global: no se borra (ni de R2 ni de la base) lo que es de otro proyecto.
-        if self._evidence_owned_by_other(db, compound_id, proj_id):
+        if not _evidencia_es_del_proyecto(proj_id, compound_id) or self._evidence_owned_by_other(db, compound_id, proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         # Una prueba (o un proyecto) finalizada no admite borrar su evidencia: misma regla que el canal snapshot/delta.
         bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, compound_id)
@@ -5250,8 +5256,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         existia = db.execute("SELECT sha256 FROM evidence_images WHERE compound_id=? AND project_id=?",
                              (compound_id, proj_id)).fetchone()
-        # Borrar de R2
-        if _r2 and _r2.is_configured():
+        # Borrar de R2 solo un objeto que tiene fila propia: sin fila no se sabe de quien es (puede ser de otro proyecto)
+        if existia and _r2 and _r2.is_configured():
             _r2.delete_image(compound_id)
         # Borrar del registro en DB
         try:
@@ -5570,7 +5576,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         saved = 0
         lote = list(images.items())[:500]  # cap 500 imágenes por llamada
         # Todo o nada: si algún identificador es de otro proyecto se rechaza el pedido entero, sin guardar nada.
-        if any(self._evidence_owned_by_other(db, str(cid)[:300], proj_id) for cid, _ in lote):
+        if any(not _evidencia_es_del_proyecto(proj_id, str(cid)[:300])
+               or self._evidence_owned_by_other(db, str(cid)[:300], proj_id) for cid, _ in lote):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         # Evidencia de una prueba o un proyecto finalizado: se rechaza el pedido entero (todo o nada).
         estado = _estado_finalizado(db, proj_id)
@@ -5619,7 +5626,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
-        if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
+        if (not _evidencia_es_del_proyecto(proj_id, str(compound_id)[:300])
+                or self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id)):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         estado = _estado_finalizado(db, proj_id)
         bloqueo = _evidencia_bloqueada(estado, proj_id, str(compound_id)[:300],
@@ -5644,6 +5652,23 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error al guardar imagen"})
         self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [], estado)
         return self._send_json(200, {"ok": True})
+
+    @classmethod
+    def _proyecto_global(cls, db, compound_id: str) -> "str | None":
+        """Proyecto al que las rutas globales (/api/evidence*) le atribuyen un id, o None si no se puede atribuir
+        con certeza (falla cerrado: 404 sin_acceso / se omite). Se descarta cuando (a) otro proyecto cuyo id es
+        MAS LARGO y empieza igual es el verdadero dueño del prefijo (los ids admiten guion bajo: 'proj_1_ab' y
+        'proj_1_ab_x'), o (b) el id ya tiene una fila de OTRO proyecto."""
+        proj_id = cls._proj_id_from_compound(compound_id)
+        if proj_id is None:
+            return None
+        cid = str(compound_id)[:300]
+        if db.execute("SELECT 1 FROM projects WHERE LENGTH(id) > ? AND SUBSTR(?, 1, LENGTH(id) + 1) = id || '_'",
+                      (len(proj_id), cid)).fetchone():
+            return None
+        if cls._evidence_owned_by_other(db, cid, proj_id):
+            return None
+        return proj_id
 
     @staticmethod
     def _proj_id_from_compound(compound_id: str) -> "str | None":
@@ -5703,8 +5728,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         cualquier usuario autenticado podía sobrescribir evidencia de otro proyecto/cliente
         con solo conocer o adivinar el compound_id. La decide la funcion unica de permisos (`registrar_ejecucion`
         sobre el proyecto deducido del id; no deducible: 404 sin_acceso)."""
-        proj_id = self._proj_id_from_compound(compound_id)
         db = _get_db()
+        proj_id = self._proyecto_global(db, compound_id)
         if not self._exigir(db, user, "registrar_ejecucion", proj_id or ""):   # no deducible: 404 sin_acceso
             return
         if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
@@ -5773,8 +5798,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto -- cualquier
         usuario autenticado podía leer evidencia de otro proyecto/cliente con solo conocer
         o adivinar el compound_id."""
-        proj_id = self._proj_id_from_compound(compound_id)
-        if not self._exigir(_get_db(), user, "leer_reporte_ejecuciones", proj_id or ""):   # no deducible: 404 sin_acceso
+        db = _get_db()
+        proj_id = self._proyecto_global(db, compound_id)
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id or ""):   # no deducible: 404 sin_acceso
             return
         if _r2 is not None and _r2.is_configured():
             data_uri = _r2.get_image(compound_id)
@@ -5828,7 +5854,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not isinstance(raw_id, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', raw_id):
                 results[raw_id] = None
                 continue
-            proj_id = self._proj_id_from_compound(raw_id)
+            proj_id = self._proyecto_global(db, raw_id)
             if proj_id is None:
                 results[raw_id] = None
                 continue
@@ -5962,7 +5988,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 continue
             if not isinstance(data_url, str) or not data_url.startswith("data:"):
                 continue
-            proj_id = self._proj_id_from_compound(compound_id)
+            proj_id = self._proyecto_global(db, compound_id)
             if proj_id is None:
                 continue
             if proj_id not in access_cache:

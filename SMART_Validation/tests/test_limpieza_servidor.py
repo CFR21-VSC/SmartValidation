@@ -166,3 +166,178 @@ def test_log_no_guarda_query_string(ent):
     assert "VALOR-SENSIBLE-123" not in log
     assert "secreto" not in log
     assert "GET /health 200" in log
+
+
+# ---------- 5. Paso 1.0: todo id de evidencia empieza con el proyecto; R2 solo se toca con fila propia ----------
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+LANZADOR_R2 = Path(__file__).resolve().parent / "_servidor_r2_falso.py"
+RAIZ = Path(__file__).resolve().parent.parent
+AJENO_SIN_PREFIJO = "otro_proyecto_PLA-001_evidence_x1"
+R = "proj_1900000303_cccccc"      # proyecto propio de esta seccion (P se borra en la prueba 1)
+
+
+@pytest.fixture(autouse=True)
+def _proyecto_r(ent):
+    if ent.n("SELECT COUNT(*) FROM projects WHERE id=?", R) == 0:
+        sembrar_proyecto(ent.db, R, "Proyecto R")
+        dar_acceso(ent.db, "ana", R)
+
+
+def _sin_fila(ent, c):
+    return ent.n("SELECT COUNT(*) FROM evidence_images WHERE compound_id=?", c) == 0
+
+
+def test_subida_individual_con_id_sin_prefijo_del_proyecto_da_403(ent):
+    for c in (AJENO_SIN_PREFIJO, cid(Q, "cruzada")):             # sin prefijo y con el prefijo de OTRO proyecto
+        r = ent.llamar("ana", "POST", f"/api/projects/{R}/evidence/{c}", {"data": PNG})
+        assert r.status_code == 403, (c, r.status_code, r.text)
+        assert _sin_fila(ent, c)
+
+
+def test_subida_masiva_con_un_id_sin_prefijo_rechaza_todo_el_pedido(ent):
+    buenos = cid(R, "masiva_ok")
+    r = ent.llamar("ana", "POST", f"/api/projects/{R}/evidence", {"images": {buenos: PNG, AJENO_SIN_PREFIJO: PNG}})
+    assert r.status_code == 403, r.text
+    assert _sin_fila(ent, buenos) and _sin_fila(ent, AJENO_SIN_PREFIJO)       # todo o nada
+
+
+def test_borrado_individual_con_id_sin_prefijo_da_403_aunque_tenga_fila_propia(ent):
+    # fila heredada (anterior a esta regla) del proyecto P con un id sin prefijo: no se borra por esta ruta
+    c = ent.con()
+    c.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256) "
+              "VALUES (?,?,?,?,?,?)", ("heredada_sin_prefijo_1", R, PNG, len(PNG), 1.0, "h"))
+    c.commit()
+    c.close()
+    r = ent.llamar("ana", "DELETE", f"/api/projects/{R}/evidence/heredada_sin_prefijo_1")
+    assert r.status_code == 403, r.text
+    assert ent.n("SELECT COUNT(*) FROM evidence_images WHERE compound_id='heredada_sin_prefijo_1'") == 1
+
+
+class _Srv2:
+    """server.py con R2 falso: registra cada llamada a R2 en un archivo."""
+
+    def __init__(self, tmp, seed=""):
+        import test_hallazgos_servidor as h
+        self.tmp = tmp
+        self.db = os.path.join(tmp, "smart_validation.db")
+        self.log_r2 = os.path.join(tmp, "r2.log")
+        Path(self.log_r2).write_text("", encoding="utf-8")
+        port = h._free_port()
+        env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db, "DATABASE_URL": "", "FIRMAS_BASE_URL": "",
+               "BRIDGE_API_KEY": "", "PORT": str(port), "AUTH_SECRET_KEY": SECRET, "FAKE_R2_LOG": self.log_r2,
+               "FAKE_R2_SEED": seed}
+        for k in ("ALLOW_NO_AUTH", "ALLOW_NO_AUTH_LAN", "ENV"):
+            env.pop(k, None)
+        self.out = open(os.path.join(tmp, "srv2.log"), "w", encoding="utf-8")
+        self.proc = subprocess.Popen([sys.executable, "-u", str(LANZADOR_R2), str(port)], cwd=str(RAIZ), env=env,
+                                     stdout=self.out, stderr=subprocess.STDOUT)
+        self.base = f"http://127.0.0.1:{port}"
+        fin = time.time() + 25
+        while time.time() < fin:
+            try:
+                if requests.get(self.base + "/health", timeout=1).status_code == 200:
+                    return
+            except requests.RequestException:
+                pass
+            time.sleep(0.3)
+        self.stop()
+        raise RuntimeError("no levanto el servidor con R2 falso")
+
+    def llamadas(self):
+        return [l for l in Path(self.log_r2).read_text(encoding="utf-8").splitlines() if l]
+
+    def stop(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        self.out.close()
+
+
+def test_borrado_individual_no_toca_r2_sin_fila_propia():
+    tmp = tempfile.mkdtemp(prefix="sv_r2f_")
+    propia, huerfana, ajena = cid(P, "propia"), cid(P, "huerfana"), cid(Q, "ajena")
+    # el servidor arranca primero (crea la base); se siembra despues y se llama
+    s = _Srv2(tmp, seed=",".join([propia, huerfana, ajena, AJENO_SIN_PREFIJO]))
+    try:
+        sembrar_usuario(s.db, "ana", "analyst")
+        for p in (P, Q):
+            sembrar_proyecto(s.db, p, "Proyecto " + p[-6:])
+        dar_acceso(s.db, "ana", P)
+        c = sqlite3.connect(s.db, timeout=10)
+        c.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256) "
+                  "VALUES (?,?,?,?,?,?)", (propia, P, PNG, len(PNG), 1.0, "h"))
+        c.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256) "
+                  "VALUES (?,?,?,?,?,?)", (ajena, Q, PNG, len(PNG), 1.0, "h"))
+        c.commit()
+        c.close()
+        h = {"Cookie": "smart_token=" + cookie_para(s.db, SECRET, "ana")["smart_token"]}
+
+        def borrar(c_):
+            return requests.delete(f"{s.base}/api/projects/{P}/evidence/{c_}", headers=h, timeout=20)
+
+        assert borrar(AJENO_SIN_PREFIJO).status_code == 403          # sin prefijo: ni se mira R2
+        assert borrar(ajena).status_code == 403                      # fila de otro proyecto
+        r = borrar(huerfana)                                         # prefijo propio pero SIN fila: objeto de nadie
+        assert r.status_code == 200, r.text
+        assert [l for l in s.llamadas() if l.startswith("delete ")] == [], s.llamadas()
+        assert borrar(propia).status_code == 200                     # con fila propia si se borra el objeto
+        assert [l for l in s.llamadas() if l.startswith("delete ")] == ["delete " + propia], s.llamadas()
+    finally:
+        s.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------- 6. rutas globales (/api/evidence*): mismo criterio de permisos que las del proyecto ----------
+
+PL = R + "_secreto"        # proyecto distinto cuyo id EMPIEZA con el id de P (los ids admiten guion bajo)
+
+
+def _sembrar_largo(ent):
+    if ent.n("SELECT COUNT(*) FROM projects WHERE id=?", PL) == 0:
+        sembrar_proyecto(ent.db, PL, "Proyecto largo")       # ana NO tiene acceso a PL
+    ed = Path(ent.tmp) / "evidence"
+    ed.mkdir(exist_ok=True)
+    c = f"{PL}_PLA-001_evidence_g1"
+    (ed / (c + ".png")).write_bytes(b"\x89PNG-secreto-de-PL")
+    (ed / (c + ".meta")).write_text("image/png")
+    return c
+
+
+def test_globales_no_dejan_leer_evidencia_de_un_proyecto_sin_acceso(ent):
+    c = _sembrar_largo(ent)
+    r = ent.llamar("ana", "GET", f"/api/evidence/{c}")
+    assert r.status_code in (403, 404), r.text
+    assert "data" not in r.json()
+    r = ent.llamar("ana", "POST", "/api/evidence-batch", {"ids": [c]})
+    assert r.status_code == 200 and r.json()["results"].get(c) is None, r.text
+
+
+def test_globales_no_dejan_escribir_evidencia_de_un_proyecto_sin_acceso(ent):
+    c = _sembrar_largo(ent)
+    archivo = Path(ent.tmp) / "evidence" / (c + ".png")
+    antes = archivo.read_bytes()
+    r = ent.llamar("ana", "POST", f"/api/evidence/{c}", {"data": PNG})
+    assert r.status_code in (403, 404), r.text
+    nueva = f"{PL}_PLA-001_evidence_g2"
+    r = ent.llamar("ana", "POST", f"/api/evidence/{nueva}", {"data": PNG})
+    assert r.status_code in (403, 404), r.text
+    r = ent.llamar("ana", "POST", "/api/evidence-batch-upload", {"images": {c: PNG, nueva: PNG}})
+    assert r.status_code == 200 and r.json()["saved"] == 0, r.text
+    assert archivo.read_bytes() == antes
+    assert not (Path(ent.tmp) / "evidence" / (nueva + ".png")).exists()
+    assert _sin_fila(ent, nueva)
+
+
+def test_globales_siguen_funcionando_para_el_proyecto_propio(ent):
+    propio = cid(R, "global_ok")
+    r = ent.llamar("ana", "POST", f"/api/evidence/{propio}", {"data": PNG})
+    assert r.status_code == 200, r.text
+    r = ent.llamar("ana", "GET", f"/api/evidence/{propio}")
+    assert r.status_code == 200 and r.json()["data"].startswith("data:image/png"), r.text
