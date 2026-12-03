@@ -1,0 +1,212 @@
+{
+  "schemaVersion": "1.0",
+  "type": "EVRA",
+  "package": {
+    "code": "PLA-001",
+    "client": "Cliente de prueba"
+  },
+  "document": {
+    "titleEs": "Evaluación de Riesgo — Planilla de estabilidad",
+    "version": "1.0",
+    "status": "draft",
+    "issueDate": "2026-01-15"
+  },
+  "spreadsheet": {
+    "fileName": "planilla-estabilidad.xlsx",
+    "purpose": "Cálculo de contenido y vida útil de muestras de estabilidad",
+    "gampCategory": "Cat 4",
+    "department": "Control de Calidad",
+    "responsible": "Usuario de prueba",
+    "frequency": "Por lote",
+    "version": "v1.0",
+    "location": "Servidor de prueba",
+    "sheets": [
+      {
+        "name": "Calculo",
+        "purpose": "Cálculo de contenido",
+        "formulaCount": 12,
+        "isCritical": true
+      }
+    ],
+    "hasVBA": false,
+    "hasExternalLinks": false,
+    "hasProtection": false
+  },
+  "secciones": [
+    {
+      "numero": "1",
+      "titulo": "PROPÓSITO Y ALCANCE",
+      "tipo": "texto",
+      "contenido": "Evaluación de los riesgos de la planilla de estabilidad (ficticia, para pruebas)."
+    },
+    {
+      "numero": "2",
+      "titulo": "CLASIFICACIÓN GxP",
+      "tipo": "tabla-info",
+      "items": [
+        {
+          "label": "Nombre del archivo",
+          "valor": ""
+        },
+        {
+          "label": "Categoría GAMP 5",
+          "valor": "Categoría 4 — Herramienta configurada"
+        },
+        {
+          "label": "Impacto GxP",
+          "valor": ""
+        },
+        {
+          "label": "Departamento responsable",
+          "valor": ""
+        },
+        {
+          "label": "Frecuencia de uso",
+          "valor": ""
+        },
+        {
+          "label": "Versión evaluada",
+          "valor": ""
+        },
+        {
+          "label": "Responsable de uso",
+          "valor": ""
+        }
+      ]
+    },
+    {
+      "numero": "3",
+      "titulo": "ESTRUCTURA DE LA PLANILLA",
+      "tipo": "tabla",
+      "columnas": [
+        "Hoja",
+        "Propósito",
+        "Fórmulas",
+        "Crítica GxP"
+      ],
+      "filas": [
+        [
+          "Calculo",
+          "Cálculo de contenido",
+          "12",
+          "Sí"
+        ]
+      ]
+    },
+    {
+      "numero": "4",
+      "titulo": "METODOLOGÍA DE EVALUACIÓN DE RIESGO",
+      "tipo": "texto",
+      "contenido": "Se aplica una matriz Probabilidad × Severidad de 3 niveles (Baja / Media / Alta). El riesgo inherente se calcula sin controles. El riesgo residual considera los controles propuestos. Un riesgo residual ALTO requiere controles adicionales antes de aprobar el uso GxP."
+    },
+    {
+      "numero": "5",
+      "titulo": "EVALUACIÓN DE RIESGOS",
+      "tipo": "tabla-riesgos",
+      "riesgos": [
+        {
+          "id": "R-001",
+          "categoria": "Integridad de fórmulas",
+          "descripcion": "Riesgo de prueba Integridad de fórmulas",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Alta",
+          "severidad": "Alta",
+          "riesgoInherente": "Alto",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-002",
+          "categoria": "Control de acceso",
+          "descripcion": "Riesgo de prueba Control de acceso",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Media",
+          "severidad": "Media",
+          "riesgoInherente": "Medio",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-003",
+          "categoria": "Control de versión",
+          "descripcion": "Riesgo de prueba Control de versión",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Alta",
+          "severidad": "Media",
+          "riesgoInherente": "Alto",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-004",
+          "categoria": "Integridad de datos de entrada",
+          "descripcion": "Riesgo de prueba Integridad de datos de entrada",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Baja",
+          "severidad": "Baja",
+          "riesgoInherente": "Bajo",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-005",
+          "categoria": "Trazabilidad",
+          "descripcion": "Riesgo de prueba Trazabilidad",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Media",
+          "severidad": "Baja",
+          "riesgoInherente": "Bajo",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-006",
+          "categoria": "Macros VBA",
+          "descripcion": "Riesgo de prueba Macros VBA",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Alta",
+          "severidad": "Baja",
+          "riesgoInherente": "Medio",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-007",
+          "categoria": "Vínculos externos",
+          "descripcion": "Riesgo de prueba Vínculos externos",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Baja",
+          "severidad": "Alta",
+          "riesgoInherente": "Medio",
+          "control": "Control de prueba",
+          "riesgoResidual": "Bajo"
+        },
+        {
+          "id": "R-008",
+          "categoria": "Portabilidad",
+          "descripcion": "Riesgo de prueba Portabilidad",
+          "causa": "Causa de prueba",
+          "efectoGxP": "Dato incorrecto en el registro de prueba",
+          "probabilidad": "Media",
+          "severidad": "Alta",
+          "riesgoInherente": "Alto",
+          "control": "Control de prueba",
+          "riesgoResidual": "Medio"
+        }
+      ]
+    },
+    {
+      "numero": "6",
+      "titulo": "CONCLUSIÓN",
+      "tipo": "caja-conclusion",
+      "contenido": "Conclusión de prueba."
+    }
+  ]
+}

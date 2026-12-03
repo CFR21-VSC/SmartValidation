@@ -112,6 +112,38 @@ t('raScore de TC: OQ acepta hasta 45, IQ hasta 27', () => {
   assert.strictEqual(rangoErr(VS.validators.POQ(doc('TC-OQ-001', 46))), true);
 });
 
+// ── IRA, HLRA y EVRA: lo que declaran HOY los documentos de ejemplo (v1) ─────────────────────
+// Reglas v1 reescritas aca de forma independiente: fijan el comportamiento actual.
+const leer = (n) => JSON.parse(fs.readFileSync(path.join(FIX, n), 'utf8'));
+const ira1 = (p, g, i) => { const n = p * g * i; return [n, n <= 4 ? 'BAJO' : n <= 8 ? 'MEDIO' : 'ALTO']; };
+const iro1 = (vals) => { const n = vals.reduce((a, b) => a * b, 1); return [n, n <= 50 ? 'BAJO' : n <= 200 ? 'MEDIO' : 'ALTO']; };
+const MATRIZ_EVRA1 = { 'Alta|Baja': 'Medio', 'Alta|Media': 'Alto', 'Alta|Alta': 'Alto', 'Media|Baja': 'Bajo', 'Media|Media': 'Medio', 'Media|Alta': 'Alto', 'Baja|Baja': 'Bajo', 'Baja|Media': 'Bajo', 'Baja|Alta': 'Medio' };
+
+t('v1 fixture IRA: indices del alcance y profundidad de los TC del PIQ', () => {
+  const ira = leer('ira-drp-sis-001.json'), piq = leer('piq-drp-sis-001.json');
+  const comps = {};
+  ira.secciones.filter((s) => s.tipo === 'tabla-componentes-ira').forEach((s) => s.filas.filter((f) => f.id).forEach((f) => { comps[f.id] = ira1(f.P, f.G, f.I); }));
+  ira.secciones.filter((s) => s.tipo === 'tabla-alcance-piq').forEach((s) => s.filas.forEach((f) => assert.strictEqual(comps[f.compId][0], f.ira, f.compId)));
+  const prof = { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' };
+  piq.secciones.forEach((s) => (s.tcs || []).filter((tc) => tc.raScore != null).forEach((tc) => {
+    assert.strictEqual(comps[tc.componente][0], tc.raScore, tc.tcId);
+    assert.strictEqual(prof[comps[tc.componente][1]], tc.profundidad, tc.tcId);
+  }));
+});
+t('v1 fixture HLRA: IRO 32, nivel BAJO', () => {
+  const h = leer('hlra-drp-sis-001.json');
+  const fac = h.secciones.find((s) => s.tipo === 'formula-rai').factores;
+  const caja = h.secciones.find((s) => s.tipo === 'box-resultado-rai');
+  assert.deepStrictEqual(iro1(fac.map((f) => f.valor)), [32, 'BAJO']);
+  assert.strictEqual(caja.nivel.toUpperCase(), 'BAJO');
+});
+t('v1 fixture EVRA: matriz Probabilidad x Severidad', () => {
+  const e = leer('evra-planilla-estabilidad.json');
+  const rs = e.secciones.find((s) => s.tipo === 'tabla-riesgos').riesgos;
+  assert.strictEqual(rs.length, 8);
+  rs.forEach((r) => assert.strictEqual(MATRIZ_EVRA1[r.probabilidad + '|' + r.severidad], r.riesgoInherente, r.id));
+});
+
 (async () => {
   let fallos = 0;
   for (const [n, f] of tests) {
