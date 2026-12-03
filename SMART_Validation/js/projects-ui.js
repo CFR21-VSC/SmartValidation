@@ -121,9 +121,9 @@
                 .join('');
 
             const aviso = serverError
-                ? '<div style="grid-column:1/-1;background:#8A1C1C;color:#fff;padding:12px 16px;border-radius:8px;font-size:13px;display:flex;gap:14px;align-items:center;justify-content:space-between;">' +
+                ? '<div style="grid-column:1/-1;background:var(--sv-error-fondo);color:var(--sv-error);border:1px solid var(--sv-error);padding:12px 16px;border-radius:8px;font-size:13px;display:flex;gap:14px;align-items:center;justify-content:space-between;">' +
                   '<span><strong>No se pudo consultar el servidor</strong> (' + escapeHtml(serverError) + '). Esta lista muestra solo copias guardadas en este navegador; puede faltar el proyecto real.</span>' +
-                  '<button type="button" onclick="VS.projectsUI.refresh()" style="background:#fff;color:#8A1C1C;border:none;border-radius:5px;padding:7px 14px;font-weight:700;cursor:pointer;white-space:nowrap;">Reintentar</button></div>'
+                  '<button type="button" onclick="VS.projectsUI.refresh()" style="background:var(--sv-superficie);color:var(--sv-error);border:1px solid var(--sv-error);border-radius:5px;padding:7px 14px;font-weight:700;cursor:pointer;white-space:nowrap;">Reintentar</button></div>'
                 : '';
             if (all.length === 0) {
                 container.innerHTML = aviso +
@@ -399,9 +399,9 @@
             const nameEl    = document.getElementById('wizFolderName');
             const previewEl = document.getElementById('wizFolderPreview');
             if (nameEl)    nameEl.textContent = result.folderName;
-            if (nameEl)    nameEl.style.cssText = 'font-size:12px;color:#2E7D32;font-weight:600;font-style:normal;';
+            if (nameEl)    nameEl.style.cssText = 'font-size:12px;color:var(--sv-bien);font-weight:600;font-style:normal;';
             if (previewEl) previewEl.textContent = result.folderName + '/ai-docs · fuente · fotos · exports';
-            if (btn) { btn.disabled = false; btn.textContent = '✓ ' + result.folderName; btn.style.color = '#2E7D32'; }
+            if (btn) { btn.disabled = false; btn.textContent = '✓ ' + result.folderName; btn.style.color = 'var(--sv-bien)'; }
         } catch (e) {
             const btn = document.getElementById('wizFolderBtn');
             if (btn) { btn.disabled = false; btn.textContent = 'Elegir carpeta'; }
@@ -606,11 +606,11 @@
         try {
             const result = await VS.projects.forceSyncToServer();
             btn.textContent = '✓ Subido';
-            btn.style.color = '#2E7D32';
+            btn.style.color = 'var(--sv-bien)';
             setTimeout(() => { btn.textContent = orig; btn.style.color = ''; btn.disabled = false; }, 3000);
         } catch (e) {
             btn.textContent = '✗ Error: ' + e.message;
-            btn.style.color = '#C62828';
+            btn.style.color = 'var(--sv-error)';
             setTimeout(() => { btn.textContent = orig; btn.style.color = ''; btn.disabled = false; }, 4000);
         }
     }

@@ -1537,10 +1537,10 @@ document.addEventListener('DOMContentLoaded', async function () {
                     if (!document.getElementById('_serverUpdateBanner')) {
                         const ub = document.createElement('div');
                         ub.id = '_serverUpdateBanner';
-                        ub.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1A3550;color:#fff;padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 4px 16px rgba(0,0,0,.35);font-size:13px;max-width:92vw;';
+                        ub.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--sv-marino);color:var(--sv-superficie);padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);font-size:13px;max-width:92vw;';
                         ub.innerHTML = `<span>Hay cambios nuevos del proyecto en el servidor.</span>
-                            <button id="_btnReloadUpdate" style="background:#3D8FD1;color:#fff;border:none;border-radius:5px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">🔄 Actualizar</button>
-                            <button id="_btnDismissUpdate" style="background:none;border:none;color:#9CB8CC;font-size:16px;cursor:pointer;line-height:1;padding:0 4px;">✕</button>`;
+                            <button id="_btnReloadUpdate" style="background:var(--sv-superficie);color:var(--sv-marino);border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">🔄 Actualizar</button>
+                            <button id="_btnDismissUpdate" style="background:none;border:none;color:var(--sv-sobre-marino);font-size:16px;cursor:pointer;line-height:1;padding:0 4px;">✕</button>`;
                         document.body.appendChild(ub);
                         document.getElementById('_btnDismissUpdate').onclick = () => ub.remove();
                         document.getElementById('_btnReloadUpdate').onclick = async () => {
@@ -1571,14 +1571,14 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (document.getElementById('_serverSyncBanner')) return;
             const banner = document.createElement('div');
             banner.id = '_serverSyncBanner';
-            banner.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1A3550;color:#fff;padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 4px 16px rgba(0,0,0,.35);font-size:13px;max-width:92vw;';
+            banner.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--sv-marino);color:var(--sv-superficie);padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);font-size:13px;max-width:92vw;';
             const _varios = real.length > 1;
             const _nombre = String(newest.name || '').replace(/[<>&"]/g, '');
             banner.innerHTML = (_varios
                 ? `<span>El servidor tiene <strong>${real.length} proyectos</strong>. Elegí cuál abrir.</span>`
                 : `<span>El servidor tiene el proyecto <strong>${_nombre}</strong> disponible.</span>`) +
-                `<button id="_btnLoadServer" style="background:#3D8FD1;color:#fff;border:none;border-radius:5px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">${_varios ? 'Elegir proyecto' : 'Cargar proyecto'}</button>
-                <button id="_btnDismissServer" style="background:none;border:none;color:#9CB8CC;font-size:16px;cursor:pointer;line-height:1;padding:0 4px;">✕</button>`;
+                `<button id="_btnLoadServer" style="background:var(--sv-superficie);color:var(--sv-marino);border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">${_varios ? 'Elegir proyecto' : 'Cargar proyecto'}</button>
+                <button id="_btnDismissServer" style="background:none;border:none;color:var(--sv-sobre-marino);font-size:16px;cursor:pointer;line-height:1;padding:0 4px;">✕</button>`;
             document.body.appendChild(banner);
             document.getElementById('_btnDismissServer').onclick = () => banner.remove();
             document.getElementById('_btnLoadServer').onclick = async () => {
@@ -3080,13 +3080,13 @@ function elegirProtocolo(titulo) {
     if (lista.length <= 1) return Promise.resolve(lista.length === 1 ? lista[0].id : (activeProtocolId || null));
     return new Promise((resolve) => {
         const ov = document.createElement('div');
-        ov.style.cssText = 'position:fixed;inset:0;background:rgba(11,35,65,.72);z-index:100000;display:flex;align-items:center;justify-content:center;';
+        ov.style.cssText = 'position:fixed;inset:0;background:color-mix(in srgb, var(--sv-marino) 55%, transparent);z-index:100000;display:flex;align-items:center;justify-content:center;';
         const card = document.createElement('div');
-        card.style.cssText = 'background:#fff;border-radius:10px;padding:26px 28px;max-width:520px;width:92vw;box-shadow:0 10px 40px rgba(0,0,0,.45);font-family:inherit;';
+        card.style.cssText = 'background:var(--sv-superficie);border:1px solid var(--sv-linea);border-radius:8px;padding:26px 28px;max-width:520px;width:92vw;box-shadow:0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent);font-family:var(--sv-fuente);';
         const h = document.createElement('div'); h.textContent = titulo || '¿De qué protocolo?';
-        h.style.cssText = 'font-size:17px;font-weight:700;color:#0B2341;margin-bottom:6px;';
+        h.style.cssText = 'font-size:18px;font-weight:600;color:var(--sv-marino);margin-bottom:6px;';
         const sub = document.createElement('div'); sub.textContent = 'Cada documento cierra un solo protocolo.';
-        sub.style.cssText = 'font-size:13px;color:#5b6b7b;margin-bottom:16px;';
+        sub.style.cssText = 'font-size:13px;color:var(--sv-texto-suave);margin-bottom:16px;';
         card.appendChild(h); card.appendChild(sub);
         const cerrar = (v) => { ov.remove(); resolve(v); };
         lista.forEach((p) => {
@@ -3094,12 +3094,12 @@ function elegirProtocolo(titulo) {
             const ev = ts.reduce((n, t) => n + (t.evidences || []).filter(e => !e.isEmpty).length, 0);
             const b = document.createElement('button');
             b.textContent = p.code + ' · ' + ts.length + ' pruebas · ' + ev + ' evidencias' + (p.finalized ? ' · finalizado' : '');
-            b.style.cssText = 'display:block;width:100%;text-align:left;padding:12px 14px;margin:0 0 8px;border:2px solid ' + (p.id === activeProtocolId ? '#C8921A' : '#cfd8e3') + ';border-radius:8px;background:#f7f9fb;font-size:14px;font-weight:600;color:#0B2341;cursor:pointer;';
+            b.style.cssText = 'display:block;width:100%;text-align:left;padding:12px 14px;margin:0 0 8px;border:2px solid ' + (p.id === activeProtocolId ? 'var(--sv-dorado)' : 'var(--sv-linea)') + ';border-radius:6px;background:var(--sv-superficie);font-size:14px;font-weight:600;color:var(--sv-marino);cursor:pointer;';
             b.onclick = () => cerrar(p.id);
             card.appendChild(b);
         });
         const c = document.createElement('button'); c.textContent = 'Cancelar';
-        c.style.cssText = 'margin-top:6px;padding:8px 16px;border:none;background:none;color:#5b6b7b;font-size:13px;cursor:pointer;text-decoration:underline;';
+        c.style.cssText = 'margin-top:6px;padding:8px 16px;border:none;background:none;color:var(--sv-texto-suave);font-size:13px;cursor:pointer;text-decoration:underline;';
         c.onclick = () => cerrar(null); card.appendChild(c); ov.appendChild(card); document.body.appendChild(ov);
     });
 }
@@ -9331,7 +9331,7 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
         let aviso = null;
         if (lista.length > 20) {
             aviso = document.createElement('div');
-            aviso.style.cssText = 'position:fixed;top:16px;right:16px;z-index:100001;background:#0B2341;color:#fff;padding:12px 18px;border-radius:8px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.4);border-left:4px solid #C8921A;';
+            aviso.style.cssText = 'position:fixed;top:16px;right:16px;z-index:100001;background:var(--sv-marino);color:var(--sv-superficie);padding:12px 18px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);border-left:4px solid var(--sv-dorado);';
             aviso.textContent = 'Preparando imágenes del PDF… 0/' + lista.length;
             document.body.appendChild(aviso);
         }

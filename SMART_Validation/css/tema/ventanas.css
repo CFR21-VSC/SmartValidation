@@ -1,1 +1,589 @@
 /* Tema nuevo sobre la pagina clasica: ventanas. Colores solo desde ui/tokens.css. */
+/* Capa 1: clases compartidas de modal, formulario, aviso, dialogo, menu.
+   Se carga despues de estilos.css, que todavia trae el tema oscuro "DRP v4":
+   aca se lo reemplaza por el tema claro del marco. */
+
+/* ── Superposicion y tarjeta ───────────────────────────────────────── */
+.modal,
+.drp-dialog-overlay {
+    background: color-mix(in srgb, var(--sv-marino) 55%, transparent);
+    font-family: var(--sv-fuente);
+}
+
+.modal-content,
+.drp-dialog {
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea);
+    border-radius: 8px;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent);
+    font-family: var(--sv-fuente);
+}
+.modal[class*="modal-theme-"] > .modal-content,
+.drp-dialog[class*="drp-dialog-theme-"] {
+    border: 1px solid var(--sv-linea);
+    border-top: 3px solid var(--sv-dorado);
+}
+.modal[class*="modal-theme-"] > .modal-content:has(> .modal-themed-header) { border-top: 1px solid var(--sv-linea); }
+.modal-content.modal-full { border-radius: 8px; }
+
+/* ── Titulos ───────────────────────────────────────────────────────── */
+.modal-content h3,
+.modal[class*="modal-theme-"] > .modal-content > h3:first-of-type:not(.modal-themed-header) {
+    color: var(--sv-marino);
+    font-size: var(--sv-t-5);
+    font-weight: 600;
+    border-bottom: 1px solid var(--sv-linea);
+}
+.drp-dialog-title,
+.drp-dialog[class*="drp-dialog-theme-"] .drp-dialog-title {
+    color: var(--sv-marino);
+    font-size: var(--sv-t-5);
+    font-weight: 600;
+}
+.drp-dialog-message { color: var(--sv-texto); font-size: var(--sv-t-3); }
+
+/* ── Formularios ───────────────────────────────────────────────────── */
+.form-group label,
+.wiz-label,
+.wiz-label-sm {
+    color: var(--sv-texto-suave);
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+}
+.form-group input,
+.form-group select,
+.form-group textarea,
+.modal-themed-input,
+.modal-themed-select,
+.rf-input {
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    font-size: var(--sv-t-3);
+}
+.form-group input::placeholder,
+.form-group textarea::placeholder,
+.modal-themed-input::placeholder { color: var(--sv-texto-suave); opacity: 0.75; }
+.form-group select option,
+.modal-themed-select option { background: var(--sv-superficie); color: var(--sv-texto); }
+
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus,
+.modal-themed-input:focus,
+.modal-themed-select:focus,
+.rf-input:focus,
+[class*="modal-theme-"] .modal-themed-input:focus,
+[class*="modal-theme-"] .modal-themed-select:focus {
+    outline: 2px solid var(--sv-marino);
+    outline-offset: 1px;
+    border-color: var(--sv-marino);
+    box-shadow: none;
+}
+
+.radio-group {
+    background: var(--sv-fondo);
+    border: 1px solid var(--sv-linea);
+    color: var(--sv-texto);
+}
+.radio-group label:hover { background: var(--sv-neutro-fondo); }
+.radio-group input[type="radio"]:checked + span { color: var(--sv-marino); font-weight: 600; }
+
+.warning-box {
+    background: var(--sv-atencion-fondo);
+    border: 1px solid var(--sv-atencion);
+}
+.warning-box p { color: var(--sv-atencion); font-size: var(--sv-t-2); }
+.upload-options { background: var(--sv-fondo); }
+.upload-options label { color: var(--sv-texto); }
+
+/* ── Pie de acciones y botones ─────────────────────────────────────── */
+.modal-actions { border-top: 1px solid var(--sv-linea); }
+.modal-actions button,
+.drp-dialog-actions button {
+    border-radius: var(--sv-radio);
+    font-size: var(--sv-t-3);
+    font-weight: 600;
+}
+.modal-actions button:focus-visible,
+.drp-dialog-actions button:focus-visible,
+.modal-themed-btn-primary:focus-visible,
+.modal-themed-btn-secondary:focus-visible,
+.modal-themed-close:focus-visible,
+.rf-btn:focus-visible {
+    outline: 2px solid var(--sv-marino);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--sv-superficie);
+}
+
+/* secundario / cancelar */
+.btn-cancel,
+.drp-dialog-btn-cancel,
+.modal-themed-btn-secondary,
+.modal-themed-close,
+.rf-btn-secondary {
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea);
+    filter: none;
+}
+.btn-cancel:hover,
+.drp-dialog-btn-cancel:hover,
+.modal-themed-btn-secondary:hover,
+.modal-themed-close:hover,
+.rf-btn-secondary:hover {
+    background: var(--sv-neutro-fondo);
+    color: var(--sv-texto);
+    border-color: var(--sv-linea);
+    filter: none;
+}
+.btn-secondary { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); }
+.btn-secondary:hover { background: var(--sv-neutro-fondo); }
+
+/* primario */
+.btn-confirm,
+.modal.modal-theme-project .btn-confirm,
+.modal.modal-theme-validation .btn-confirm,
+.modal.modal-theme-evidence .btn-confirm,
+.modal.modal-theme-compare .btn-confirm,
+.modal.modal-theme-book .btn-confirm,
+.modal.modal-theme-auth .btn-confirm,
+.drp-dialog-btn-ok,
+.drp-dialog.drp-dialog-theme-project .drp-dialog-btn-ok,
+.drp-dialog.drp-dialog-theme-validation .drp-dialog-btn-ok,
+.drp-dialog.drp-dialog-theme-evidence .drp-dialog-btn-ok,
+.drp-dialog.drp-dialog-theme-compare .drp-dialog-btn-ok,
+.drp-dialog.drp-dialog-theme-book .drp-dialog-btn-ok,
+.modal-themed-btn-primary,
+.modal-theme-project .modal-themed-btn-primary,
+.modal-theme-validation .modal-themed-btn-primary,
+.modal-theme-evidence .modal-themed-btn-primary,
+.modal-theme-compare .modal-themed-btn-primary,
+.modal-theme-book .modal-themed-btn-primary,
+.modal-theme-auth .modal-themed-btn-primary,
+.rf-btn-primary {
+    background: var(--sv-marino);
+    color: var(--sv-superficie);
+    border: 1px solid var(--sv-marino);
+    box-shadow: none;
+    filter: none;
+}
+.btn-confirm:hover,
+.modal.modal-theme-project .btn-confirm:hover,
+.modal.modal-theme-validation .btn-confirm:hover,
+.modal.modal-theme-evidence .btn-confirm:hover,
+.modal.modal-theme-compare .btn-confirm:hover,
+.modal.modal-theme-book .btn-confirm:hover,
+.modal.modal-theme-auth .btn-confirm:hover,
+.drp-dialog-btn-ok:hover,
+.modal-themed-btn-primary:hover,
+.rf-btn-primary:hover {
+    background: var(--sv-marino-2);
+    border-color: var(--sv-marino-2);
+    color: var(--sv-superficie);
+    box-shadow: none;
+    filter: none;
+}
+.modal-themed-btn-primary:disabled,
+.btn-confirm:disabled { opacity: 0.55; }
+
+/* destructivo */
+.btn-danger,
+.drp-dialog-btn-danger {
+    background: var(--sv-superficie);
+    color: var(--sv-error);
+    border: 1px solid var(--sv-error);
+}
+.btn-danger:hover,
+.drp-dialog-btn-danger:hover {
+    background: var(--sv-error-fondo);
+    color: var(--sv-error);
+}
+
+/* ── Cabecera con tema (editar proyecto, asistente, proyectos...) ─── */
+.modal-theme-project .modal-themed-header,
+.modal-theme-validation .modal-themed-header,
+.modal-theme-evidence .modal-themed-header,
+.modal-theme-compare .modal-themed-header,
+.modal-theme-book .modal-themed-header,
+.modal-theme-auth .modal-themed-header,
+.modal-theme-danger .modal-themed-header,
+.modal-themed-header {
+    background: var(--sv-superficie);
+    color: var(--sv-marino);
+    border-bottom: 1px solid var(--sv-linea);
+    border-radius: 8px 8px 0 0;
+}
+.modal-theme-danger .modal-themed-header { border-bottom-color: var(--sv-error); }
+.modal-themed-header h3 {
+    color: var(--sv-marino);
+    font-size: var(--sv-t-5);
+    font-weight: 600;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+.modal-themed-header .modal-themed-subtitle {
+    color: var(--sv-texto-suave);
+    font-size: var(--sv-t-2);
+}
+.modal-themed-header svg { color: var(--sv-marino); }
+.modal-themed-close { font-size: var(--sv-t-2); border-radius: var(--sv-radio); }
+.modal-themed-btn-primary,
+.modal-themed-btn-secondary { border-radius: var(--sv-radio); letter-spacing: 0; }
+
+/* ── Cuadros de informacion y error dentro de modales ──────────────── */
+.modal-themed-info,
+[class*="modal-theme-"] .modal-themed-info {
+    background: var(--sv-neutro-fondo);
+    border-left: 3px solid var(--sv-dorado);
+    color: var(--sv-texto);
+    font-size: var(--sv-t-2);
+}
+.modal-themed-error {
+    background: var(--sv-error-fondo);
+    color: var(--sv-error);
+    border-left: 3px solid var(--sv-error);
+    font-size: var(--sv-t-2);
+}
+
+/* ── Pasos del asistente ───────────────────────────────────────────── */
+.modal-themed-stepper { background: var(--sv-fondo); border-bottom: 1px solid var(--sv-linea); }
+.modal-themed-step { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+.modal-themed-step.active { color: var(--sv-marino); }
+.modal-themed-step-num {
+    background: var(--sv-superficie);
+    color: var(--sv-texto-suave);
+    border: 2px solid var(--sv-linea);
+}
+.modal-themed-step.active .modal-themed-step-num,
+[class*="modal-theme-"] .modal-themed-step.active .modal-themed-step-num {
+    background: var(--sv-marino);
+    border-color: var(--sv-marino);
+    color: var(--sv-superficie);
+    box-shadow: none;
+}
+.modal-themed-step.done .modal-themed-step-num {
+    background: var(--sv-bien-fondo);
+    border-color: var(--sv-bien);
+    color: var(--sv-bien);
+}
+.modal-themed-step-divider { background: var(--sv-linea); }
+.modal-themed-step-divider.passed { background: var(--sv-bien); }
+
+/* ── Avisos (showNotification) ─────────────────────────────────────── */
+.notification {
+    background: var(--sv-bien-fondo);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-bien);
+    border-left: 4px solid var(--sv-bien);
+    border-radius: var(--sv-radio);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--sv-marino) 22%, transparent);
+}
+.notification::before { background: var(--sv-bien); }
+.notification.notification-info {
+    background: var(--sv-neutro-fondo);
+    border-color: var(--sv-neutro);
+    border-left-color: var(--sv-neutro);
+}
+.notification.notification-info::before { background: var(--sv-neutro); }
+.notification.notification-warning {
+    background: var(--sv-atencion-fondo);
+    border-color: var(--sv-atencion);
+    border-left-color: var(--sv-atencion);
+}
+.notification.notification-warning::before { background: var(--sv-atencion); }
+.notification.notification-error {
+    background: var(--sv-error-fondo);
+    border-color: var(--sv-error);
+    border-left-color: var(--sv-error);
+}
+.notification.notification-error::before { background: var(--sv-error); }
+.notification.notification-accion:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+
+/* ── Iconos del dialogo ────────────────────────────────────────────── */
+.drp-dialog-icon.info,
+.drp-dialog-icon.confirm,
+.drp-dialog[class*="drp-dialog-theme-"] .drp-dialog-icon.confirm { background: var(--sv-neutro-fondo); color: var(--sv-marino); }
+.drp-dialog-icon.warning { background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+.drp-dialog-icon.error { background: var(--sv-error-fondo); color: var(--sv-error); }
+.drp-dialog-docs-novedad { border-left-color: var(--sv-atencion); background: var(--sv-atencion-fondo); }
+.docs-sin-guardar-item { border-top-color: var(--sv-linea); }
+.docs-sin-guardar-pill { background: var(--sv-dorado); color: var(--sv-marino); }
+
+/* ── Menus desplegables y contextual ───────────────────────────────── */
+.tb-dropdown,
+.context-menu {
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--sv-marino) 22%, transparent);
+    font-family: var(--sv-fuente);
+}
+.tb-dropdown button,
+.context-menu button {
+    color: var(--sv-texto);
+    font-size: var(--sv-t-2);
+}
+.tb-dropdown button:hover,
+.context-menu button:hover {
+    background: var(--sv-neutro-fondo);
+    color: var(--sv-marino);
+}
+.tb-dropdown button:focus-visible,
+.context-menu button:focus-visible {
+    outline: 2px solid var(--sv-marino);
+    outline-offset: -2px;
+}
+.tb-dropdown button.tb-danger,
+.context-menu button.danger,
+.context-menu button.ctx-danger { color: var(--sv-error); }
+.tb-dropdown button.tb-danger:hover { background: var(--sv-error-fondo); color: var(--sv-error); }
+.tb-dropdown-label { color: var(--sv-texto-suave); }
+.tb-dropdown-sep { border-color: var(--sv-linea); background: var(--sv-linea); }
+
+/* ── Especificidad de botones del pie (estilos.css los fija con .x button) ── */
+.drp-dialog-actions .drp-dialog-btn-cancel,
+.modal-actions .btn-cancel {
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea);
+}
+.drp-dialog-actions .drp-dialog-btn-cancel:hover,
+.modal-actions .btn-cancel:hover { background: var(--sv-neutro-fondo); }
+.drp-dialog-actions .drp-dialog-btn-ok,
+.modal-actions .btn-confirm { border: 1px solid var(--sv-marino); }
+.drp-dialog-actions .drp-dialog-btn-danger,
+.modal-actions .btn-danger { border: 1px solid var(--sv-error); }
+
+/* ── Capa 2: estilos en linea de index.html que usan colores del tema viejo ── */
+/* Pie de los modales con cabecera (fondo/borde fijados en el atributo style) */
+.modal-content > div[style*="border-top"][style*="flex-shrink"] {
+    background: var(--sv-fondo) !important;
+    border-top-color: var(--sv-linea) !important;
+}
+/* Boton "+ Nuevo proyecto" de la ventana de proyectos: primario */
+.modal-themed-header .modal-themed-btn-secondary[onclick="handleProjectNew()"] {
+    background: var(--sv-marino) !important;
+    color: var(--sv-superficie) !important;
+    border-color: var(--sv-marino) !important;
+    font-weight: 600 !important;
+}
+
+/* Ventana de la clave de API (no usa la clase .modal) */
+#modalApiKey { background: color-mix(in srgb, var(--sv-marino) 55%, transparent) !important; font-family: var(--sv-fuente); }
+#modalApiKey > div {
+    background: var(--sv-superficie) !important;
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea) !important;
+    border-top: 3px solid var(--sv-dorado) !important;
+    border-radius: 8px !important;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent) !important;
+}
+#modalApiKey h3 { color: var(--sv-marino) !important; font-size: var(--sv-t-5) !important; font-weight: 600 !important; border: 0; padding: 0; }
+#modalApiKey h3 + button { color: var(--sv-texto-suave) !important; }
+#modalApiKey h3 + button:hover { color: var(--sv-marino) !important; }
+#modalApiKey label { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
+#modalApiKey #apiKeyCurrentStatus {
+    background: var(--sv-neutro-fondo) !important;
+    color: var(--sv-texto) !important;
+    font-size: var(--sv-t-2) !important;
+}
+#modalApiKey #apiKeyCurrentStatus[style*="165, 214, 167"] { background: var(--sv-bien-fondo) !important; color: var(--sv-bien) !important; }
+#modalApiKey #apiKeyCurrentStatus[style*="229, 115, 115"] { background: var(--sv-error-fondo) !important; color: var(--sv-error) !important; }
+#modalApiKey #apiKeyCurrentStatus code,
+#modalApiKey code { background: var(--sv-superficie) !important; color: var(--sv-texto); border: 1px solid var(--sv-linea); }
+#modalApiKey #apiKeyInput {
+    background: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-linea) !important;
+    color: var(--sv-texto) !important;
+    font-family: var(--sv-mono) !important;
+}
+#modalApiKey #apiKeyInput:focus { outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino) !important; }
+#modalApiKey button[onclick="saveApiKey()"] {
+    background: var(--sv-marino) !important; color: var(--sv-superficie) !important; border: 1px solid var(--sv-marino) !important;
+}
+#modalApiKey button[onclick="pingApiKey()"] {
+    background: var(--sv-superficie) !important; color: var(--sv-texto) !important; border: 1px solid var(--sv-linea) !important; font-size: var(--sv-t-3) !important;
+}
+#modalApiKey button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+#modalApiKey #apiKeyFeedback { color: var(--sv-texto); }
+#modalApiKey #apiKeyFeedback ~ div { border-top-color: var(--sv-linea) !important; color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
+
+/* Titulos dentro de cabeceras armadas con div (sin borde propio) y controles nativos */
+.modal-content div > h3 { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.modal-content input[type="radio"],
+.modal-content input[type="checkbox"],
+.modal-content input[type="range"],
+.drp-dialog input[type="checkbox"],
+.drp-dialog input[type="radio"] { accent-color: var(--sv-marino); }
+
+/* Los atributos style="" de los modales usan var(--vsc-*) del tema viejo: dentro de las
+   ventanas se re-mapean a los tokens nuevos (no cambia nada fuera de ellas). */
+.modal,
+.drp-dialog-overlay,
+#modalApiKey {
+    --vsc-azul: var(--sv-marino);
+    --vsc-azul-medio: var(--sv-marino-2);
+    --vsc-verde: var(--sv-dorado);
+    --vsc-gris: var(--sv-texto-suave);
+    --vsc-gris-claro: var(--sv-neutro-fondo);
+    --vsc-texto: var(--sv-texto);
+    --vsc-blanco: var(--sv-superficie);
+    --vsc-rojo: var(--sv-error);
+}
+/* Encabezados de seccion dentro de formularios largos (eran dorado sobre blanco) */
+.modal-content h3[style*="--vsc-verde"] {
+    color: var(--sv-marino) !important;
+    border-bottom: 1px solid var(--sv-linea) !important;
+    font-size: var(--sv-t-3) !important;
+    font-weight: 600 !important;
+}
+.modal-content h2 { color: var(--sv-marino); font-size: var(--sv-t-5); font-weight: 600; }
+/* Asteriscos de campo obligatorio, avisos en rojo literal */
+.modal-content span[style*="#DC3545"],
+.modal-content strong[style*="#d32f2f"] { color: var(--sv-error) !important; }
+/* Boton secundario de "Limpiar cache" (gris literal) */
+#modalClearCache button[onclick="confirmClearCache(false)"] {
+    background: var(--sv-superficie) !important; color: var(--sv-texto) !important; border: 1px solid var(--sv-linea) !important;
+}
+#modalClearCache button[onclick="confirmClearCache(true)"] {
+    background: var(--sv-marino) !important; color: var(--sv-superficie) !important; border: 1px solid var(--sv-marino) !important; box-shadow: none !important;
+}
+#modalClearCache button[onclick="cancelClearCache()"] { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
+
+/* ── Menu contextual (⋮ de protocolos, carpetas y pruebas) ── */
+.context-menu { min-width: 190px; padding: 4px 0; overflow: hidden; }
+.context-menu button { padding: 9px 14px; font-size: var(--sv-t-2); }
+.context-menu button[style*="vsc-rojo"] { color: var(--sv-error) !important; }
+.context-menu button[style*="vsc-rojo"]:hover { background: var(--sv-error-fondo); }
+.context-menu button:disabled { color: var(--sv-texto-suave); cursor: default; }
+.context-menu button:disabled:hover { background: transparent; }
+
+/* ── Comparar evidencias (estilos en index.html, por eso ids + clases) ── */
+#compare-picker-overlay { background: color-mix(in srgb, var(--sv-marino) 55%, transparent); font-family: var(--sv-fuente); }
+#compare-picker-overlay .cmp-picker-box {
+    background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-top: 3px solid var(--sv-dorado);
+    border-radius: 8px; box-shadow: 0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent);
+}
+#compare-picker-overlay .cmp-picker-title { color: var(--sv-marino); font-size: var(--sv-t-4); font-weight: 600; }
+#compare-picker-overlay .cmp-picker-item { background: var(--sv-superficie); border: 1px solid var(--sv-linea); color: var(--sv-texto); font-size: var(--sv-t-2); }
+#compare-picker-overlay .cmp-picker-item:hover { background: var(--sv-neutro-fondo); border-color: var(--sv-marino); }
+#compare-picker-overlay .cmp-cancel-btn {
+    background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea);
+    font-size: var(--sv-t-2); padding: 7px 16px; border-radius: var(--sv-radio);
+}
+#compare-picker-overlay .cmp-cancel-btn:hover { background: var(--sv-neutro-fondo); }
+#compare-modal { background: var(--sv-fondo); color: var(--sv-texto); font-family: var(--sv-fuente); }
+#compare-modal .cmp-header { background: var(--sv-superficie); border-bottom: 1px solid var(--sv-linea); }
+#compare-modal .cmp-title { color: var(--sv-marino); font-size: var(--sv-t-4); letter-spacing: 0; text-transform: none; font-weight: 600; }
+#compare-modal .cmp-close {
+    background: var(--sv-superficie); color: var(--sv-error); border: 1px solid var(--sv-error);
+    border-radius: var(--sv-radio); padding: 5px 14px;
+}
+#compare-modal .cmp-close:hover { background: var(--sv-error-fondo); }
+#compare-modal .cmp-side-label { color: var(--sv-marino); font-size: var(--sv-t-2); }
+#compare-modal .cmp-side-desc { color: var(--sv-texto-suave); font-size: var(--sv-t-2); }
+#compare-modal .cmp-img { border: 1px solid var(--sv-linea); }
+#compare-modal .cmp-divider { background: var(--sv-linea); }
+
+/* ── Boton de accion de la suite dentro de modales (comparar versiones, etc.) ── */
+.modal-content .vs-btn-action {
+    background: var(--sv-marino) !important; color: var(--sv-superficie) !important;
+    border: 1px solid var(--sv-marino) !important; border-radius: var(--sv-radio) !important;
+    font-size: var(--sv-t-3) !important; font-weight: 600 !important; letter-spacing: 0;
+}
+.modal-content .vs-btn-action:hover:not(:disabled) { background: var(--sv-marino-2) !important; }
+.modal-content .vs-btn-action:disabled {
+    background: var(--sv-neutro-fondo) !important; color: var(--sv-texto-suave) !important;
+    border-color: var(--sv-linea) !important; cursor: not-allowed;
+}
+#modalCmpDiff div[style*="5B3A8C"] { color: var(--sv-marino) !important; }
+.modal-content [style*="background:#F4F6F8"],
+.modal-content [style*="background: #F4F6F8"] { background: var(--sv-fondo) !important; }
+.modal-content [style*="border-bottom:1px solid #C8D2DC"],
+.modal-content [style*="border-bottom: 1px solid #C8D2DC"] { border-bottom-color: var(--sv-linea) !important; }
+
+/* Casillas sueltas dentro de .form-group (heredaban ancho 100 %) */
+.form-group input[type="checkbox"],
+.form-group input[type="radio"] { width: auto; }
+
+/* ── Campo del dialogo de texto (drpPrompt) ── */
+.drp-dialog-input {
+    width: 100%;
+    margin: 0 0 20px;
+    padding: 10px 12px;
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+    box-sizing: border-box;
+}
+.drp-dialog-input:focus { outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino); }
+
+/* ── Panel de las 4 suites (menu ancho de columnas): fondo blanco, texto marino ── */
+.tb-dropdown.tb-dropdown-wide,
+.tb-dropdown.tb-dropdown-libro {
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-top: 3px solid var(--sv-dorado);
+    border-radius: 0 0 8px 8px;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent);
+}
+.sp-col { border-right: 1px solid var(--sv-linea); }
+.sp-col-title,
+.sp-sub-label,
+.tb-dropdown.tb-dropdown-libro .tb-dropdown-label {
+    color: var(--sv-texto-suave);
+    border-bottom-color: var(--sv-linea);
+    font-size: var(--sv-t-1);
+    letter-spacing: 1px;
+}
+.sp-col .sp-item,
+.sp-col .sp-item-label,
+.sp-col .sp-item-primary,
+.sp-col .sp-doc-chip {
+    color: var(--sv-texto);
+    font-size: var(--sv-t-2);
+}
+.sp-col .sp-item-primary { font-weight: 600; }
+.sp-col .sp-item:hover,
+.sp-col .sp-item-label:hover,
+.sp-col .sp-item-primary:hover,
+.sp-col .sp-doc-chip:hover {
+    background: var(--sv-neutro-fondo);
+    color: var(--sv-marino);
+}
+.sp-col .sp-item svg,
+.sp-col .sp-item-label svg,
+.sp-col .sp-item-primary svg { color: var(--sv-texto-suave); }
+.sp-col .sp-item:hover svg,
+.sp-col .sp-item-label:hover svg,
+.sp-col .sp-item-primary:hover svg { color: var(--sv-marino); }
+.sp-col .sp-item-danger,
+.sp-col .sp-item-danger svg { color: var(--sv-error); }
+.sp-col .sp-item-danger:hover { background: var(--sv-error-fondo); color: var(--sv-error); }
+.sp-col .sp-item-danger:hover svg { color: var(--sv-error); }
+.sp-col .sp-item-disabled,
+.sp-col .sp-item-disabled:hover { color: var(--sv-texto-suave); opacity: 0.6; background: none; }
+.sp-sep { background: var(--sv-linea); }
+.sp-col .sp-item:focus-visible,
+.sp-col .sp-item-label:focus-visible,
+.sp-col .sp-doc-chip:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: -2px; }
+
+/* Variantes verde (libro) y azul (mapa de procesos): mismo criterio que el resto */
+.tb-dropdown.tb-dropdown-libro .tb-dropdown-label { background: var(--sv-neutro-fondo); border-radius: 3px; margin: 2px 6px; }
+.tb-dropdown.tb-dropdown-libro button.tb-item-pri,
+#dropMapaProcesos button.tb-item-pri { color: var(--sv-marino); background: var(--sv-neutro-fondo); font-weight: 600; }
+.tb-dropdown.tb-dropdown-libro button.tb-item-pri:hover,
+.tb-dropdown.tb-dropdown-libro button:hover,
+#dropMapaProcesos button.tb-item-pri:hover,
+#dropMapaProcesos button:hover { background: var(--sv-neutro-fondo); color: var(--sv-marino); }
+.tb-dropdown.tb-dropdown-libro button:hover svg { color: var(--sv-marino); }
+.tb-dropdown.tb-dropdown-libro hr.tb-dropdown-sep { border-top-color: var(--sv-linea); }
