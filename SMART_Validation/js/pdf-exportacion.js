@@ -718,7 +718,7 @@ function buildTestCoverPage(testData, contextInfo) {
                     x: 0,
                     y: 0,
                     w: 760,
-                    h: 520,
+                    h: 485,
                     color: COLORS.background,
                     fillOpacity: 0.3
                 }
@@ -733,7 +733,7 @@ function buildTestCoverPage(testData, contextInfo) {
                     x: 0,
                     y: 0,
                     w: 760,
-                    h: 520,
+                    h: 485,
                     lineWidth: 12,
                     lineColor: COLORS.accent
                 }
@@ -886,7 +886,8 @@ function buildTestCoverPage(testData, contextInfo) {
                         },
                     ]
                 }
-            ]
+            ],
+            pageBreak: 'after' // la portada ocupa su propia hoja: el resumen arranca en la siguiente
         }
     ];
 }
@@ -1630,7 +1631,7 @@ function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats
                     x: 0,
                     y: 0,
                     w: 760,
-                    h: 520,
+                    h: 485,
                     color: COLORS.background,
                     fillOpacity: 0.3
                 }
@@ -1645,7 +1646,7 @@ function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats
                     x: 0,
                     y: 0,
                     w: 760,
-                    h: 520,
+                    h: 485,
                     lineWidth: 12,
                     lineColor: COLORS.accent
                 }
@@ -1798,7 +1799,8 @@ function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats
                         }
                     ]
                 }
-            ]
+            ],
+            pageBreak: 'after' // la portada ocupa su propia hoja: el resumen arranca en la siguiente
         }
     ];
 }
@@ -3202,8 +3204,14 @@ Construir portada profesional LANDSCAPE para PDF de PROYECTO
  */
 function buildProjectCoverPage(projectData, globalStats, exportData) {
     const projectName = projectData.systemInfo?.nombreSistema || 'Sistema sin nombre';
-    const empresa = 'Emara SRL';
+    // Empresa: la que carga el usuario en el formulario de exportacion; si no hay dato no se muestra ninguna.
+    const empresa = ((exportData && exportData.empresa) || '').toString().trim();
     const executor = projectData.executor || 'No especificado';
+
+    // Estado real: FINALIZADO solo si todas las pruebas del protocolo estan finalizadas; sin pruebas no se muestra estado.
+    const _pruebas = projectData.tests || [];
+    const estadoTexto = _pruebas.length === 0 ? '' : (_pruebas.every(t => t.finalized) ? 'FINALIZADO' : 'EN PROGRESO');
+    const estadoColor = estadoTexto === 'FINALIZADO' ? COLORS.pass : COLORS.passObs;
 
     // Fecha de finalizacion (usar la mas reciente de las pruebas)
     let fechaFinalizacion = new Date();
@@ -3216,6 +3224,9 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
         }
     }
 
+    // Si no todo esta finalizado no hay "fecha de finalizacion": se muestra la de emision.
+    if (estadoTexto !== 'FINALIZADO') fechaFinalizacion = new Date();
+    const etiquetaFecha = estadoTexto === 'FINALIZADO' ? 'FECHA DE FINALIZACIÓN' : 'FECHA DE EMISIÓN';
     const fechaStr = fechaFinalizacion.toLocaleDateString('es-AR', {
         day: '2-digit',
         month: '2-digit',
@@ -3248,7 +3259,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
             bold: true,
             color: COLORS.white,
             alignment: 'center',
-            margin: [0, 20, 0, 5]
+            margin: [0, 10, 0, 4]
         },
         {
             text: 'DOCUMENTACION DE CALIDAD GxP',
@@ -3263,7 +3274,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
             fontSize: 10,
             color: COLORS.accent,
             alignment: 'center',
-            margin: [0, 0, 0, 15]
+            margin: [0, 0, 0, 10]
         },
 
         // LINEA VERDE SEPARADORA
@@ -3279,7 +3290,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                     lineColor: COLORS.accent
                 }
             ],
-            margin: [0, 0, 0, 20]
+            margin: [0, 0, 0, 12]
         },
 
         // CAJAS DE INFORMACION (MISMO ANCHO)
@@ -3307,7 +3318,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                                             bold: true,
                                             margin: [0, 0, 0, 10]
                                         },
-                                        {
+                                        ...(empresa ? [{
                                             text: 'EMPRESA',
                                             fontSize: 8,
                                             color: COLORS.accent,
@@ -3319,7 +3330,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                                             fontSize: 10,
                                             color: COLORS.white,
                                             margin: [0, 0, 0, 0]
-                                        }
+                                        }] : [])
                                     ],
                                     fillColor: COLORS.secondary,
                                     margin: [12, 12, 12, 12],
@@ -3359,7 +3370,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                                             bold: true,
                                             margin: [0, 0, 0, 10]
                                         },
-                                        {
+                                        ...(estadoTexto ? [{
                                             text: 'ESTADO',
                                             fontSize: 8,
                                             color: COLORS.accent,
@@ -3367,12 +3378,12 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                                             margin: [0, 0, 0, 4]
                                         },
                                         {
-                                            text: 'FINALIZADO',
+                                            text: estadoTexto,
                                             fontSize: 10,
-                                            color: COLORS.pass,
+                                            color: estadoColor,
                                             bold: true,
                                             margin: [0, 0, 0, 0]
-                                        }
+                                        }] : [])
                                     ],
                                     fillColor: COLORS.secondary,
                                     margin: [12, 12, 12, 12],
@@ -3387,17 +3398,18 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                     }
                 }
             ],
-            margin: [60, 0, 60, 30]
+            margin: [60, 0, 60, 16]
         },
 
         // NOMBRE DEL SISTEMA (GRANDE)
         {
             text: projectName.toUpperCase(),
-            fontSize: 32,
+            // el tamano baja con los nombres largos para que no se parta en 3 renglones y empuje el resto fuera de la hoja
+            fontSize: projectName.length > 48 ? 20 : (projectName.length > 30 ? 26 : 32),
             bold: true,
             color: COLORS.white,
             alignment: 'center',
-            margin: [0, 15, 0, 35],
+            margin: [0, 8, 0, 16],
             characterSpacing: 2
         },
 
@@ -3413,20 +3425,20 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                                     text: `${globalStats.totalEvidences} EVIDENCIAS DOCUMENTADAS`,
                                     fontSize: 15,
                                     bold: true,
-                                    color: '#000000',  // Negro PURO para máximo contraste
+                                    color: COLORS.white,  // blanco sobre el fondo marino (el negro no se leía)
                                     alignment: 'center',
                                     margin: [0, 0, 0, 8]
                                 },
                                 {
-                                    text: `${globalStats.totalGroups} Carpetas  |  ${globalStats.totalTests} Pruebas  |  Hash verificado`,
+                                    text: `${globalStats.totalGroups} Carpetas  |  ${globalStats.totalTests} Pruebas`,
                                     fontSize: 10,
-                                    color: COLORS.primary,  // Azul oscuro
+                                    color: COLORS.accent,
                                     bold: true,
                                     alignment: 'center'
                                 }
                             ],
                             fillColor: COLORS.accent,
-                            margin: [25, 15, 25, 15],
+                            margin: [25, 10, 25, 10],
                             border: [false, false, false, false]
                         }
                     ]
@@ -3436,7 +3448,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                 hLineWidth: () => 0,
                 vLineWidth: () => 0
             },
-            margin: [180, 0, 180, 25]
+            margin: [180, 0, 180, 14]
         },
 
         // EJECUTOR Y FECHA
@@ -3466,7 +3478,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                     width: '50%',
                     stack: [
                         {
-                            text: 'FECHA DE FINALIZACIÓN',
+                            text: etiquetaFecha,
                             fontSize: 8,
                             color: COLORS.accent,
                             bold: true,
@@ -3483,7 +3495,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                     ]
                 }
             ],
-            margin: [100, 0, 100, 25]
+            margin: [100, 0, 100, 14]
         },
 
         // LINEA VERDE SEPARADORA INFERIOR
@@ -3499,7 +3511,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                     lineColor: COLORS.accent
                 }
             ],
-            margin: [0, 0, 0, 10]
+            margin: [0, 0, 0, 8]
         },
 
         // FOOTER: TRAZABILIDAD
@@ -3515,7 +3527,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                             alignment: 'center'
                         },
                         {
-                            text: 'Version GAMP 5 Segunda Edicion | Documento con integridad verificada',
+                            text: 'Version GAMP 5 Segunda Edicion',
                             fontSize: 6,
                             color: COLORS.accent,
                             alignment: 'center',
@@ -3524,7 +3536,8 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
                     ]
                 }
             ],
-            margin: [60, 0, 60, 0]
+            margin: [60, 0, 60, 0],
+            pageBreak: 'after' // la portada ocupa su propia hoja
         }
     ];
 }
@@ -3548,11 +3561,11 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: valor, fontSize: 30, bold: true, color: color || COLORS.primary, alignment: 'center', margin: [0, 0, 0, 4] },
+                        { text: valor, fontSize: 24, bold: true, color: color || COLORS.primary, alignment: 'center', margin: [0, 0, 0, 4] },
                         { text: label, fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
                     ],
                     fillColor: COLORS.background,
-                    margin: [8, 12, 8, 12],
+                    margin: [8, 7, 8, 7],
                     border: [false, false, false, false]
                 }]]
             },
@@ -3580,14 +3593,14 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                     { text: 'RESUMEN EJECUTIVO', fontSize: 22, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 3 },
                     { text: projectData.systemInfo?.nombreSistema || 'Sistema', fontSize: 11, color: COLORS.accent, alignment: 'center', margin: [0, 8, 0, 0], bold: true }
                 ],
-                fillColor: COLORS.primary, margin: [20, 20, 20, 20], border: [false, false, false, false]
+                fillColor: COLORS.primary, margin: [20, 12, 20, 12], border: [false, false, false, false]
             }]] },
             layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
             margin: [0, 0, 0, 0]
         },
 
         // Barra de acento
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [4] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 15] },
+        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [4] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 8] },
 
         // IDENTIFICACIÓN - 2 filas
         {
@@ -3600,7 +3613,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                             { text: projectData.systemInfo?.nombreSistema || 'Sin nombre', fontSize: 11, color: COLORS.primary, bold: true, margin: [0, 4, 0, 2] },
                             { text: exportData.version || 'v1.0', fontSize: 8, color: COLORS.neutral }
                         ],
-                        margin: [10, 10, 10, 10], border: [false, false, false, false]
+                        margin: [10, 6, 10, 6], border: [false, false, false, false]
                     }]] },
                     layout: { hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0, hLineColor: () => COLORS.accent }
                 },
@@ -3613,12 +3626,12 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                             { text: `Categoria ${exportData.gampCategory} | Criticidad: ${exportData.criticidad}`, fontSize: 10, color: COLORS.primary, bold: true, margin: [0, 4, 0, 2] },
                             { text: 'Risk-based Approach', fontSize: 8, color: COLORS.neutral }
                         ],
-                        margin: [10, 10, 10, 10], border: [false, false, false, false]
+                        margin: [10, 6, 10, 6], border: [false, false, false, false]
                     }]] },
                     layout: { hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0, hLineColor: () => COLORS.primary }
                 }
             ],
-            margin: [40, 0, 40, 8]
+            margin: [40, 0, 40, 4]
         },
         // Marco regulatorio - fila completa
         {
@@ -3630,7 +3643,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                 margin: [10, 8, 10, 8], border: [false, false, false, false]
             }]] },
             layout: { hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0, hLineColor: () => COLORS.secondary },
-            margin: [40, 0, 40, 15]
+            margin: [40, 0, 40, 8]
         },
 
         // KPI DASHBOARD - 4 métricas grandes
@@ -3643,7 +3656,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                 kpiBox(`${conformidad}%`, 'CONFORMIDAD', confColor)
             ],
             columnGap: 8,
-            margin: [40, 0, 40, 15]
+            margin: [40, 0, 40, 8]
         },
 
         // TIMELINE
@@ -3657,7 +3670,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                             { text: 'INICIO', fontSize: 7, color: COLORS.neutral, bold: true },
                             { text: exportData.fechaInicio, fontSize: 10, color: COLORS.primary, bold: true, margin: [0, 3, 0, 0] }
                         ],
-                        margin: [10, 8, 10, 8], border: [false, false, false, false]
+                        margin: [10, 4, 10, 4], border: [false, false, false, false]
                     },
                     {
                         stack: [
@@ -3668,19 +3681,19 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                                 margin: [20, 6, 20, 0]
                             }
                         ],
-                        fillColor: COLORS.secondary, margin: [15, 10, 15, 10], border: [false, false, false, false]
+                        fillColor: COLORS.secondary, margin: [15, 4, 15, 4], border: [false, false, false, false]
                     },
                     {
                         stack: [
                             { text: 'FIN', fontSize: 7, color: COLORS.neutral, bold: true, alignment: 'right' },
                             { text: exportData.fechaFin, fontSize: 10, color: COLORS.primary, bold: true, alignment: 'right', margin: [0, 3, 0, 0] }
                         ],
-                        margin: [10, 8, 10, 8], border: [false, false, false, false]
+                        margin: [10, 4, 10, 4], border: [false, false, false, false]
                     }
                 ]]
             },
             layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [40, 0, 40, 12]
+            margin: [40, 0, 40, 6]
         },
 
         // SECCIONES EVALUADAS

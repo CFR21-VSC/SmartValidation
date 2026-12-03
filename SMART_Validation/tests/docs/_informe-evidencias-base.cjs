@@ -58,6 +58,8 @@ async function abrir(opts = {}) {
   await page.evaluate(() => {
     const wrapped = window.pdfMake.createPdf;
     window.pdfMake.createPdf = function (def) {
+      // copia antes de que pdfMake procese la definicion (despues muta las posiciones de los canvas)
+      window.__defTxt = JSON.stringify(def, (k, v) => (typeof v === 'string' && v.startsWith('data:image') ? 'IMG' : v));
       window.__def = def;
       const p = wrapped(def);
       return { download(name) { p.getBuffer((buf) => { window.__out = { name, bytes: buf }; }); } };
@@ -144,7 +146,7 @@ async function sembrar(page, modo, N, opts = {}) {
 
 // Ejecuta una variante: 'evidencia' | 'prueba' | 'prueba3' | 'carpeta' | 'proyecto' (y 'escala' + opts.esc)
 async function generar(page, modo, opts = {}) {
-  await page.evaluate(() => { window.__out = null; window.__def = null; window.__alerts = []; window.__drp = []; });
+  await page.evaluate(() => { window.__out = null; window.__def = null; window.__defTxt = null; window.__alerts = []; window.__drp = []; });
   const rep = await page.evaluate(async ({ modo, opts }) => {
     let r;
     if (modo === 'evidencia') r = await exportEvidence(opts.ev || 1, opts.evTest || 'test_1_aaa');
@@ -159,7 +161,7 @@ async function generar(page, modo, opts = {}) {
     const b64 = await new Promise((rs) => { const fr = new FileReader(); fr.onload = () => rs(fr.result.split(',')[1]); fr.readAsDataURL(new Blob([b])); });
     return { ok: r, name: window.__out.name, b64, size: b.length, alerts: window.__alerts, drp: window.__drp };
   }, { modo, opts });
-  const def = await page.evaluate(() => (window.__def ? JSON.stringify(window.__def, (k, v) => (typeof v === 'string' && v.startsWith('data:image') ? 'IMG' : v)) : null));
+  const def = await page.evaluate(() => window.__defTxt);
   return { ...rep, docDef: def ? JSON.parse(def) : null };
 }
 
