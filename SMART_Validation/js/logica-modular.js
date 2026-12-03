@@ -11138,28 +11138,32 @@ async function deleteEvidence(index) {
     // junto a ensureTestEvidenceUidsMigrated).
     await ensureTestEvidenceUidsMigrated(test);
 
-    // Borrar imagen de IndexedDB y del servidor (R2 + DB) antes de quitar del array
+    // Borrar imagen del servidor (R2 + DB) y de IndexedDB antes de quitar del array.
+    // Primero el servidor: si lo rechaza (prueba/proyecto finalizado, sin permiso) o no responde, NO se borra nada
+    // del navegador ni de la pantalla y se muestra el mensaje del servidor. Solo se quita local con su confirmacion.
     if (!evidence.isEmpty && (evidence.image || evidence.hasImage)) {
         const imageId = evidenceImageKey(test, evidence);
-        deleteImageFromDB(imageId).catch(() => {});
-        if (window.VS && window.VS.Storage) {
-            window.VS.Storage.deleteEvidence(imageId).catch(() => {});
-        }
         // Compat (2026-10-07): si esta evidencia es de antes del fix y nunca se auto-reparó
         // (nunca se leyó en esta sesión), la foto real puede seguir viviendo SOLO bajo la
         // clave vieja por step -- borrar también esa, o quedaría huérfana y un vecino que
         // más tarde herede ese mismo step (renumberSteps) podría "encontrarla" por el
         // fallback de loadEvidenceImage y mostrarla como propia -- el mismo bug original,
         // acotado a datos que todavía no pasaron por este fix.
+        const ids = [imageId];
         if (evidence.step != null) {
             const legacyId = `${test.id}_evidence_${evidence.step}`;
-            if (legacyId !== imageId) {
-                deleteImageFromDB(legacyId).catch(() => {});
-                if (window.VS && window.VS.Storage) {
-                    window.VS.Storage.deleteEvidence(legacyId).catch(() => {});
+            if (legacyId !== imageId) ids.push(legacyId);
+        }
+        if (window.VS && window.VS.Storage) {
+            for (const id of ids) {
+                const r = await window.VS.Storage.deleteEvidence(id).catch(() => ({ ok: false, error: 'No se pudo contactar con el servidor: la evidencia no se eliminó.' }));
+                if (r && r.ok === false) {
+                    showNotification(r.error || 'El servidor no permitió eliminar la evidencia.', 'error', 9000);
+                    return;
                 }
             }
         }
+        for (const id of ids) deleteImageFromDB(id).catch(() => {});
     }
 
     // Eliminar del array en memoria
@@ -12282,9 +12286,14 @@ async function clearEvidenceImagesOnly() {
 
     showNotification('Borrando imágenes del servidor…', 'info');
 
-    // 1. Borrar de R2 + evidence_images + test_executions en el servidor
+    // 1. Borrar de R2 + evidence_images + test_executions en el servidor. Si lo rechaza (proyecto o pruebas
+    //    finalizadas, sin permiso) o no responde, no se toca nada del navegador y se muestra el mensaje del servidor.
     if (window.VS && window.VS.Storage) {
-        await window.VS.Storage.deleteAllEvidence(projId).catch(() => {});
+        const r = await window.VS.Storage.deleteAllEvidence(projId).catch(() => null);
+        if (!r || !r.data || r.data.ok !== true) {
+            showNotification((r && r.data && r.data.error) || 'No se pudo contactar con el servidor: las imágenes no se borraron.', 'error', 9000);
+            return;
+        }
     }
 
     // 2. Borrar de IndexedDB local

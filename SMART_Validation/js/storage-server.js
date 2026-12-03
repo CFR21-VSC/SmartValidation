@@ -583,14 +583,20 @@
 
     /** Borra una imagen del servidor (R2 + DB). rawImageId es el ID local (sin prefijo). */
     async deleteEvidence(rawImageId) {
-      if (!rawImageId) return;
+      // Devuelve {ok, status?, reason?, error?}: ok=true si el servidor confirmo (o no habia nada que borrar, 404) o si
+      // no hay proyecto de servidor; ok=false si lo rechazo (409 finalizado, 403...) o no se pudo contactar.
+      if (!rawImageId) return { ok: true, local: true };
       const projId = (global.ValidationSuite && global.ValidationSuite.projects &&
                       global.ValidationSuite.projects.getActiveId()) || null;
-      if (!projId) return;
+      if (!projId) return { ok: true, local: true };
       const compoundId = (projId + "_" + rawImageId).replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 300);
-      await _apiFetch("DELETE",
+      const r = await _apiFetch("DELETE",
         `/api/projects/${encodeURIComponent(projId)}/evidence/${encodeURIComponent(compoundId)}`
-      ).catch(() => {});
+      ).catch(() => null);
+      if (!r) return { ok: false, red: true, error: "No se pudo contactar con el servidor: la evidencia no se eliminó." };
+      if ((r.data && r.data.ok) || r.status === 404) return { ok: true };
+      const d = r.data || {};
+      return { ok: false, status: r.status, reason: d.reason, error: d.error || ("El servidor rechazó el borrado (HTTP " + r.status + ").") };
     },
 
     /** Borra TODAS las imágenes y ejecuciones del proyecto del servidor (R2 + DB). */

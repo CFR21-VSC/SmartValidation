@@ -125,6 +125,33 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     ok(sigueLocal, '1a. la imagen sigue guardada en el navegador');
     await ctx.unroute(/\/evidence\/[^/?]*tR_evidence_ur1$/);
 
+    // ===== 1b. Borrado rechazado =====
+    const kG = await sembrar(p, 'tG', 'ug1', PNG1);
+    ok(!!(await hasta(async () => Object.keys(await indice(A)).some(k => k.includes('tG_evidence_ug1')), 12000)), '1b. la imagen de tG llegó al servidor');
+    await p.evaluate(async () => { tests.find(t => t.id === 'tG').finalized = true; await saveToStorage(); });
+    ok(!!(await hasta(async () => /"id":\s*"tG"[^}]*"finalized":\s*true|"finalized":\s*true[^}]*"id":\s*"tG"/.test(JSON.stringify(await J(`/api/projects/${A}/snapshot`))), 15000)), '1b. el servidor tiene tG finalizada');
+    await p.evaluate(() => { window.drpConfirm = async () => true; activeTestId = 'tG'; });
+    await p.evaluate(() => deleteEvidence(0));
+    await esperar(1500);
+    const estado1 = await p.evaluate(async (k) => ({ enPantalla: tests.find(t => t.id === 'tG').evidences.length, local: !!(await getImageFromDB(k, { serverFallback: false })) }), kG);
+    ok(estado1.enPantalla === 1 && estado1.local, '1b. rechazado: la evidencia sigue en pantalla y la imagen en el navegador');
+    ok((await avisos(p)).some(t => /finalizad/i.test(t)), '1b. se muestra el mensaje del servidor (' + JSON.stringify(await avisos(p)) + ')');
+    ok(Object.keys(await indice(A)).some(k => k.includes('tG_evidence_ug1')), '1b. el servidor conserva la imagen');
+    // Borrado masivo rechazado (hay pruebas finalizadas)
+    await p.evaluate(() => clearEvidenceImagesOnly());
+    await esperar(1500);
+    const estado2 = await p.evaluate(async (k) => ({ hasImage: tests.find(t => t.id === 'tG').evidences[0].hasImage, local: !!(await getImageFromDB(k, { serverFallback: false })) }), kG);
+    ok(estado2.hasImage && estado2.local, '1b. borrado masivo rechazado: no se vacía nada en el navegador');
+    ok(Object.keys(await indice(A)).some(k => k.includes('tG_evidence_ug1')), '1b. borrado masivo rechazado: el servidor conserva las imágenes');
+    // Control: una prueba sin finalizar sí se borra (servidor y navegador)
+    await p.evaluate(async () => { tests.find(t => t.id === 'tG').finalized = false; tests.find(t => t.id === 'tF').finalized = false; tests.find(t => t.id === 'tR').finalized = false; await saveToStorage(); });
+    ok(!!(await hasta(async () => !/"finalized":\s*true/.test(JSON.stringify(await J(`/api/projects/${A}/snapshot`))), 15000)), '1b. control: el servidor ya no tiene pruebas finalizadas');
+    await p.evaluate(() => { activeTestId = 'tG'; return deleteEvidence(0); });
+    await esperar(1500);
+    const estado3 = await p.evaluate(async (k) => ({ n: tests.find(t => t.id === 'tG').evidences.filter(e => !e.isEmpty).length, local: !!(await getImageFromDB(k, { serverFallback: false })) }), kG);
+    ok(estado3.n === 0 && !estado3.local, '1b. control: sin rechazo se borra del navegador y de la pantalla');
+    ok(!Object.keys(await indice(A)).some(k => k.includes('tG_evidence_ug1')), '1b. control: y del servidor');
+
     await p.close();
   } catch (e) { console.log('ERROR', e.stack || e.message); fallos++; }
   finally {
