@@ -144,7 +144,7 @@ table: {
 
 ### Renombrar siglas confusas
 - `RAI` → `IRO` (Índice de Riesgo Operativo). Evita confusión con "Risk Assessment Indicators".
-- En el fixture: `formula: "IRO = P × G × D × I × PR × S"`, `labelCalculo: "IRO CALCULADO"`.
+- En un HLRA nuevo: `formula: "IRO = S × P × D"` (escala única), `labelCalculo: "IRO CALCULADO"`. El fixture anterior usa `IRO = P × G × D × I × PR × S`.
 
 ---
 

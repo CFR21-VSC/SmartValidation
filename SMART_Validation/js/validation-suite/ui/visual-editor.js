@@ -1257,6 +1257,7 @@
     // Los umbrales NO estan aca: salen de VS.riskScale (templates/ra.js), segun la escala que
     // declara el RA (document.escalaRiesgo, sin campo = v1). _escalaRiesgoDoc se fija en render().
     var _escalaRiesgoDoc = 'v1';
+    var _docActual = null;   // documento que se esta mostrando (se fija en render())
     var _COLOR_NIVEL_VAR = { BAJO: 'var(--sv-bien)', MEDIO: 'var(--sv-atencion)', ALTO: 'var(--sv-error)' };
     function _nivelRiesgo(score, s) {
         var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
@@ -1480,7 +1481,25 @@
         _readOnlyNote(body);
     }
 
+    // HLRA con escala v2: el calculo, el nivel y los rangos salen de VS.riskScale a partir de los factores
+    // S, P, D (igual que el PDF); con la escala anterior se muestra lo escrito en el JSON.
+    function _hlraV2() {
+        var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
+        if (!rs || !_docActual || rs.escalaDeDocumento(_docActual) !== 'v2') return null;
+        var h = rs.clasificarHlra(_docActual);
+        return h.hayFactores ? { h: h, rs: rs } : null;
+    }
+
     function renderBoxResultadoRaiBody(sec, body) {
+        var v2 = _hlraV2();
+        if (v2) {
+            var nombre = { BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' };
+            sec = Object.assign({}, sec, {
+                nivel: v2.h.nivel || '—',
+                calculo: v2.h.indice != null ? (v2.h.S + ' × ' + v2.h.P + ' × ' + v2.h.D + ' = ' + v2.h.indice) : '—',
+                rangos: 'Rango: ' + v2.rs.ESCALAS.v2.niveles.map(function (n) { return n[1] + '-' + n[2] + ' = ' + nombre[n[0]]; }).join(' | ')
+            });
+        }
         var row = el('div', { className: 've-rai-row' });
         var left = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--vsc-azul);color:var(--sv-superficie);' } });
         if (sec.labelCalculo) left.appendChild(el('div', { className: 've-escala-titulo', text: sec.labelCalculo, attrs: { style: 'color:var(--sv-superficie);' } }));
@@ -1502,6 +1521,15 @@
             { key: 'var', label: 'Var', width: 8 }, { key: 'factor', label: 'Factor', width: 18 },
             { key: 'descripcion', label: 'Descripción', width: 44 }, { key: 'escala', label: 'Escala', width: 15 }, { key: 'valor', label: 'Valor', width: 10 },
         ];
+        // Escala v2: factores descriptivos del sistema (no se multiplican; justifican S, P y D).
+        if (Array.isArray(sec.entradas) && sec.entradas.length) {
+            body.appendChild(el('div', { className: 've-escala-titulo', text: 'Factores de contexto (no se multiplican)' }));
+            body.appendChild(_buildSmartTable([
+                { key: 'factor', label: 'Factor', width: 18 }, { key: 'informaA', label: 'Informa a', width: 10 },
+                { key: 'nivel', label: 'Valoración', width: 12 }, { key: 'descripcion', label: 'Descripción', width: 60 },
+            ], sec.entradas));
+            body.appendChild(el('div', { className: 've-escala-titulo', text: 'Puntuación del IRO', attrs: { style: 'margin-top:10px;' } }));
+        }
         body.appendChild(_buildSmartTable(cols, sec.factores, 'Sin factores.'));
         _readOnlyNote(body);
     }
@@ -2497,6 +2525,7 @@
             container.appendChild(el('div', { className: 've-empty', text: 'No hay JSON cargado. Cargá un doc desde el dropdown de plantillas o el paquete.' }));
             return;
         }
+        _docActual = data;
         _escalaRiesgoDoc = (global.ValidationSuite && global.ValidationSuite.riskScale)
             ? global.ValidationSuite.riskScale.escalaDeDocumento(data) : 'v1';
         container.appendChild(renderHeader(data));

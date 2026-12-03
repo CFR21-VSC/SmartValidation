@@ -20,7 +20,8 @@
     "status": "Borrador",
     "processOwner": "",
     "gampCategory": "",
-    "normativeFramework": ""
+    "normativeFramework": "",
+    "escalaRiesgo": "v2"
   },
   "controlCambios": [],
   "matrizAprobaciones": [
@@ -121,8 +122,68 @@
       "tipo": "formula-rai",
       "titulo": "ANÁLISIS DE CRITICIDAD OPERATIVA",
       "intro": "",
-      "formula": "IRO = P × G × D × I × PR × S",
-      "factores": []
+      "formula": "IRO = S × P × D",
+      "entradas": [
+        {
+          "factor": "Proceso",
+          "informaA": "S",
+          "nivel": "",
+          "descripcion": ""
+        },
+        {
+          "factor": "Dato GxP",
+          "informaA": "S",
+          "nivel": "",
+          "descripcion": ""
+        },
+        {
+          "factor": "Impacto",
+          "informaA": "S",
+          "nivel": "",
+          "descripcion": ""
+        },
+        {
+          "factor": "GAMP",
+          "informaA": "P",
+          "nivel": "",
+          "descripcion": ""
+        },
+        {
+          "factor": "Proveedor",
+          "informaA": "P",
+          "nivel": "",
+          "descripcion": ""
+        },
+        {
+          "factor": "Servicio",
+          "informaA": "D",
+          "nivel": "",
+          "descripcion": ""
+        }
+      ],
+      "factores": [
+        {
+          "var": "S",
+          "factor": "Severidad",
+          "descripcion": "",
+          "escala": "1-5",
+          "valor": null
+        },
+        {
+          "var": "P",
+          "factor": "Probabilidad",
+          "descripcion": "",
+          "escala": "1-3",
+          "valor": null
+        },
+        {
+          "var": "D",
+          "factor": "Detectabilidad",
+          "descripcion": "",
+          "escala": "1-3",
+          "valor": null
+        }
+      ]
     },
     {
       "tipo": "box-resultado-rai",
@@ -130,7 +191,7 @@
       "labelCalculo": "IRO CALCULADO",
       "calculo": "",
       "nivel": "",
-      "rangos": "Rango: 1-50 = Bajo | 51-200 = Medio | 201-486 = Alto"
+      "rangos": "Rango: 1-8 = Bajo | 9-18 = Medio | 20-45 = Alto"
     },
     {
       "tipo": "tabla",

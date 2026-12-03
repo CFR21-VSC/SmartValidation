@@ -10,7 +10,7 @@ function cargar() {
   sb.window = sb;
   sb.document = { createElement: () => ({}) };
   vm.createContext(sb);
-  for (const rel of ['core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/ra.js', 'templates/_iq-shared.js', 'templates/ira.js', 'templates/piq.js', 'templates/iiq.js', 'core/document-validator.js']) {
+  for (const rel of ['core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/ra.js', 'templates/_iq-shared.js', 'templates/ira.js', 'templates/hlra.js', 'templates/piq.js', 'templates/iiq.js', 'core/document-validator.js']) {
     vm.runInContext(fs.readFileSync(path.join(VSDIR, rel), 'utf8'), sb, { filename: rel });
   }
   return sb.ValidationSuite;
@@ -248,6 +248,74 @@ t('IQ: raScore hasta 27 con la escala anterior y hasta 45 con v2; TC v2 sin nive
   assert.strictEqual(rangoErr(VS.validators.PIQ(doc('v2', 45))), false); assert.strictEqual(rangoErr(VS.validators.PIQ(doc('v2', 46))), true);
   assert.ok(VS.validators.PIQ(doc('v2', 20)).warnings.some((w) => /sin `nivel`/.test(w.msg)));
   assert.ok(!VS.validators.PIQ(doc('v2', 20, 'ALTO')).warnings.some((w) => /sin `nivel`/.test(w.msg)));
+});
+
+// ── HLRA con la escala unica ─────────────────────────────────────────────────────────────────
+const spd = (s, p, d) => [{ var: 'S', factor: 'Severidad', escala: '1-5', valor: s, descripcion: 'j' }, { var: 'P', factor: 'Probabilidad', escala: '1-3', valor: p, descripcion: 'j' }, { var: 'D', factor: 'Detectabilidad', escala: '1-3', valor: d, descripcion: 'j' }];
+const hlraDoc = (esc, factores, nivel, extra) => ({ type: 'HLRA', document: esc ? { escalaRiesgo: esc } : {}, secciones: [Object.assign({ tipo: 'formula-rai', titulo: 'A', formula: 'IRO', factores }, extra || {}), { tipo: 'box-resultado-rai', titulo: 'R', labelCalculo: 'IRO CALCULADO', calculo: 'x', nivel: nivel || '', rangos: 'r' }] });
+const textos = (doc) => JSON.stringify(VS.renderers.HLRA(doc));
+
+BORDES.forEach(([s, p, d, ind, niv]) => t(`HLRA v2: ${s}x${p}x${d} = ${ind} ${niv}, misma funcion que el RA`, () => {
+  const h = R.clasificarHlra(hlraDoc('v2', spd(s, p, d)));
+  assert.deepStrictEqual([h.indice, h.nivel, h.fueraDeRango.length], [ind, niv, 0]);
+  assert.strictEqual(h.nivel, R.clasificarRiesgo(s, p, d, 'v2').nivel);
+}));
+t('HLRA: IRO anterior (producto de seis factores) intacto', () => {
+  const casos = [[[1, 1, 1, 1, 1, 1], 1, 'BAJO'], [[2, 1, 2, 2, 2, 2], 32, 'BAJO'], [[2, 2, 2, 2, 3, 1], 48, 'BAJO'], [[3, 3, 3, 2, 1, 1], 54, 'MEDIO'], [[2, 2, 2, 2, 2, 2], 64, 'MEDIO'],
+    [[3, 3, 3, 3, 1, 2], 162, 'MEDIO'], [[3, 3, 3, 2, 2, 2], 216, 'ALTO'], [[3, 3, 3, 3, 3, 3], 729, 'ALTO']];
+  casos.forEach(([vals, iro, niv]) => {
+    const h = R.clasificarHlra(hlraDoc(null, vals.map((v) => ({ var: 'x', valor: v }))));
+    assert.deepStrictEqual([h.indice, h.nivel], [iro, niv], vals.join('x'));
+    assert.deepStrictEqual(iro1(vals), [iro, niv]);
+  });
+});
+t('HLRA: fuera de rango en v2 y en la escala anterior', () => {
+  [spd(6, 1, 1), spd(1, 4, 1), spd(1, 1, 0), spd(null, 1, 1)].forEach((f) => assert.ok(R.clasificarHlra(hlraDoc('v2', f)).fueraDeRango.length));
+  assert.ok(R.clasificarHlra(hlraDoc(null, [{ valor: 4 }, { valor: 1 }, { valor: 1 }, { valor: 1 }, { valor: 1 }, { valor: 1 }])).fueraDeRango.length);
+  assert.ok(R.clasificarHlra(hlraDoc('v2', [{ var: 'S', valor: 3 }, { var: 'P', valor: 2 }])).fueraDeRango.length);   // falta D
+});
+t('HLRA: nivelDeclarado lee Bajo-Medio como MEDIO', () => {
+  assert.deepStrictEqual(['Bajo', 'BAJO-MEDIO', 'Bajo-Medio', 'medio', 'Alto', 'x', ''].map((x) => R.nivelDeclarado(x)), ['BAJO', 'MEDIO', 'MEDIO', 'MEDIO', 'ALTO', null, null]);
+});
+t('HLRA: el renderer v2 calcula el nivel desde S, P, D (no del texto del JSON)', () => {
+  const n = (doc) => { const x = textos(doc); return [(x.match(/"text":"(\d × \d × \d = \d+)"/) || [])[1], (x.match(/"text":"(BAJO|MEDIO|ALTO)","fontSize":16/) || [])[1]]; };
+  assert.deepStrictEqual(n(hlraDoc('v2', spd(3, 3, 2), 'ALTO')), ['3 × 3 × 2 = 18', 'MEDIO']);        // 18: MEDIO aunque el texto diga ALTO
+  assert.deepStrictEqual(n(hlraDoc('v2', spd(5, 1, 1), 'BAJO')), ['5 × 1 × 1 = 5', 'MEDIO']);         // S = 5 nunca BAJO
+  assert.deepStrictEqual(n(hlraDoc('v2', spd(5, 2, 2), '')), ['5 × 2 × 2 = 20', 'ALTO']);
+  assert.ok(/Rango: 1-8 = Bajo \| 9-18 = Medio \| 20-45 = Alto/.test(textos(hlraDoc('v2', spd(1, 1, 1)))));
+});
+t('HLRA: el renderer anterior muestra lo escrito en el JSON, igual que antes (ejemplo IRO 32)', () => {
+  const h = leer('hlra-drp-sis-001.json');
+  const x = textos(h);
+  const caja = h.secciones.find((q) => q.tipo === 'box-resultado-rai');
+  assert.ok(x.includes(JSON.stringify(caja.calculo).slice(1, -1)) && x.includes('"text":"' + caja.nivel + '","fontSize":16'));
+  assert.ok(!/Factores de contexto/.test(x));
+});
+t('HLRA: el renderer v2 muestra los factores de contexto y la puntuacion', () => {
+  const doc = hlraDoc('v2', spd(3, 2, 2), 'MEDIO', { entradas: [{ factor: 'GAMP', informaA: 'P', nivel: 'Medio', descripcion: 'x' }] });
+  const x = textos(doc);
+  assert.ok(/Factores de contexto/.test(x) && /Puntuación del IRO/.test(x));
+});
+t('HLRA: validador. Ejemplo anterior sin errores; v2 valido; nivel escrito distinto es error; falta un factor', () => {
+  const ej = VS.validators.HLRA(leer('hlra-drp-sis-001.json'));
+  assert.strictEqual(ej.summary.escala, 'v1'); assert.strictEqual(ej.errors.length, 0, JSON.stringify(ej.errors));
+  assert.deepStrictEqual([ej.summary.indice, ej.summary.nivel], [32, 'BAJO']);
+  assert.strictEqual(VS.validators.HLRA(hlraDoc('v2', spd(3, 2, 2), 'Medio')).valid, true);
+  const mal = VS.validators.HLRA(hlraDoc('v2', spd(3, 3, 2), 'ALTO'));
+  assert.strictEqual(mal.valid, false); assert.ok(/no coincide/.test(mal.errors[0].msg));
+  assert.strictEqual(VS.validators.HLRA(hlraDoc('v2', [{ var: 'S', valor: 3 }, { var: 'P', valor: 2 }], 'MEDIO')).valid, false);
+  assert.strictEqual(VS.validators.HLRA(hlraDoc('v2', spd(6, 2, 2), 'ALTO')).valid, false);
+  assert.strictEqual(VS.validators.HLRA(hlraDoc('v7', spd(1, 1, 1))).valid, false);
+  const sinEscala = VS.validators.HLRA(hlraDoc(null, spd(5, 1, 1)));
+  assert.strictEqual(sinEscala.valid, false);   // 5 no es un valor de la escala anterior
+});
+t('HLRA: plantilla vacia es v2 con S, P, D y seis factores de contexto; valida sin errores', () => {
+  const doc = leer('../../js/validation-suite/fixtures/hlra-template-vacio.json');
+  assert.strictEqual(doc.document.escalaRiesgo, 'v2');
+  const f = doc.secciones.find((x) => x.tipo === 'formula-rai');
+  assert.deepStrictEqual([f.formula, f.factores.map((q) => q.var).join(''), f.entradas.length], ['IRO = S × P × D', 'SPD', 6]);
+  assert.strictEqual(VS.validators.HLRA(doc).errors.length, 0);
+  assert.ok(textos(doc).length > 0);
 });
 
 (async () => {

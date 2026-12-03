@@ -190,6 +190,57 @@
     };
 
     // ====================================================================
+    // VALIDADOR: HLRA (analisis de criticidad: IRO)
+    // v2 (document.escalaRiesgo = "v2"): IRO = S x P x D con la escala unica; los factores descriptivos
+    // van en `entradas` y no se multiplican. Sin el campo: IRO anterior (producto de seis factores).
+    // ====================================================================
+    VS.validators.HLRA = function validateHLRA(data) {
+        const report = {
+            valid: true, errors: [], warnings: [], info: [],
+            summary: { escala: 'v1', indice: null, nivel: null }
+        };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        const rs = VS.riskScale;
+        if (!rs) {
+            warn('La escala de riesgo (templates/ra.js) no esta cargada: no se pudo validar el IRO.');
+            return report;
+        }
+        const escala = leerEscalaDeclarada(data, report, err);
+        const h = rs.clasificarHlra(data);
+        report.summary.indice = h.indice; report.summary.nivel = h.nivel;
+        if (!h.hayFactores) { warn('El HLRA no trae la seccion de factores del IRO.'); return report; }
+
+        const sec = (data.secciones || []).find(function (x) { return x && Array.isArray(x.factores) && x.factores.length; });
+        const todosVacios = sec.factores.every(function (f) { return f == null || f.valor == null || f.valor === '' || Number(f.valor) === 0; });
+        if (todosVacios) { warn('Analisis de criticidad sin completar.'); return report; }
+
+        if (escala === 'v2') {
+            ['S', 'P', 'D'].forEach(function (v) {
+                if (!sec.factores.some(function (f) { return f && String(f.var || '').trim().toUpperCase() === v; })) {
+                    err('Falta el factor ' + v + ' del IRO (escala v2: S, P y D).', 'formula-rai');
+                }
+            });
+            h.fueraDeRango.forEach(function (p) { err('IRO fuera de la escala v2: ' + p, 'formula-rai'); });
+            (sec.entradas || []).forEach(function (e) {
+                if (['S', 'P', 'D'].indexOf(String(e && e.informaA || '').trim().toUpperCase()) < 0) {
+                    warn('Factor de contexto "' + (e && e.factor) + '" sin informaA (S, P o D).', 'formula-rai');
+                }
+            });
+            if (h.nivel) {
+                const caja = (data.secciones || []).find(function (x) { return x && x.tipo === 'box-resultado-rai'; });
+                const decl = caja && rs.nivelDeclarado(caja.nivel);
+                if (caja && caja.nivel && decl !== h.nivel) {
+                    err('El nivel escrito en el resultado (' + caja.nivel + ') no coincide con el calculado con S x P x D = ' + h.indice + ' (' + h.nivel + ').', 'box-resultado-rai');
+                }
+            }
+        } else {
+            h.fueraDeRango.forEach(function (p) { err('IRO fuera de la escala anterior: ' + p + '. Si el HLRA usa la escala v2, declarar document.escalaRiesgo = "v2" con los factores S, P y D', 'formula-rai'); });
+        }
+        return report;
+    };
+
+    // ====================================================================
     // VALIDADOR: MTR
     // ====================================================================
     VS.validators.MTR = function validateMTR(data) {
