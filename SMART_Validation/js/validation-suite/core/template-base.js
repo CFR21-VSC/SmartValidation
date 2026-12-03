@@ -105,22 +105,32 @@
         return text;
     }
 
+    /** Ancho (pt) que pueden sumar las columnas numericas de una tabla de nCols columnas para que, con el relleno
+     *  de celda y las lineas verticales (0,5 pt cada una, nCols + 1) que pdfMake suma FUERA de los widths, la tabla
+     *  termine justo en el margen derecho (CONTENT_WIDTH). */
+    function vsAnchoDisponible(nCols, paddingPerCell) {
+        const PAD = (typeof paddingPerCell === 'number') ? paddingPerCell : 12;
+        return Math.floor(CONTENT_WIDTH - PAD * nCols - 0.5 * (nCols + 1));
+    }
+
     /** Normaliza widths numéricos para que la tabla ocupe el ancho completo de la página.
-     *  pdfMake agrega padding por celda FUERA de los widths:
+     *  pdfMake agrega padding por celda y lineas FUERA de los widths:
      *    - vsTableLayout (regular): 6+6 = 12pt/celda → paddingPerCell omitido o 12
      *    - vsTableLayoutDense:      3+3 = 6pt/celda  → paddingPerCell = 6
-     *  Siempre escala (sube o baja) para llenar el ancho disponible.
+     *    - vsBoxLayout:             sin relleno      → paddingPerCell = 0
+     *  Siempre escala (sube o baja) para llenar el ancho disponible; el resto del redondeo va a la columna mas
+     *  ancha, de modo que todas las tablas terminan en el mismo borde derecho.
+     *  `minimos` (opcional): arreglo con el ancho minimo de cada columna (p. ej. el de su identificador mas largo).
      *  Arrays con '*' o 'auto' se devuelven intactos. */
-    function vsScaleWidths(widths, paddingPerCell) {
+    function vsScaleWidths(widths, paddingPerCell, minimos) {
         if (!Array.isArray(widths)) return widths;
         if (!widths.every(w => typeof w === 'number')) return widths;
-        const PAD       = (typeof paddingPerCell === 'number') ? paddingPerCell : 12;
         const MIN_COL   = 20;   // mínimo absoluto por columna (≈4 chars a 9pt)
-        const MARGEN    = 4;
         const nCols     = widths.length;
-        const realLimit = CONTENT_WIDTH - MARGEN - (PAD * nCols);
+        const realLimit = vsAnchoDisponible(nCols, paddingPerCell);
         const sum       = widths.reduce((a, b) => a + b, 0);
         if (sum === 0) return widths;
+        const mins = widths.map((_, i) => Math.max(MIN_COL, Math.ceil((minimos && minimos[i]) || 0)));
 
         // Escalar proporcionalmente
         const scale  = realLimit / sum;
@@ -128,18 +138,91 @@
 
         // Aplicar mínimo: si alguna columna quedó angosta, tomar el déficit de las más anchas
         let deficit = 0;
-        scaled = scaled.map(w => { if (w < MIN_COL) { deficit += MIN_COL - w; return MIN_COL; } return w; });
+        scaled = scaled.map((w, i) => { if (w < mins[i]) { deficit += mins[i] - w; return mins[i]; } return w; });
         if (deficit > 0) {
             // Ordenar índices de más ancho a más angosto y descontar el déficit
             const order = scaled.map((w, i) => i).sort((a, b) => scaled[b] - scaled[a]);
             for (const i of order) {
                 if (deficit <= 0) break;
-                const give = Math.min(deficit, scaled[i] - MIN_COL);
+                const give = Math.min(deficit, scaled[i] - mins[i]);
                 scaled[i] -= give;
                 deficit   -= give;
             }
         }
+        // El sobrante del redondeo (si lo hay) va a la columna más ancha
+        const resto = realLimit - scaled.reduce((a, b) => a + b, 0);
+        if (resto > 0) {
+            let imax = 0;
+            scaled.forEach((w, i) => { if (w > scaled[imax]) imax = i; });
+            scaled[imax] += resto;
+        }
         return scaled;
+    }
+
+    // Identificador de documento GxP en una sola pieza (TC-OQ-029, URS-NF-001, RA-007, COMP-SW-01, GAP-001...)
+    const RE_ID_GXP = /^[A-Z]{2,5}(-[A-Z0-9]{1,5}){0,3}-\d{2,4}$/;
+
+    /** Ancho estimado (pt) de un texto en Roboto, a proposito un poco por encima del real (se prefiere sobrar). */
+    function vsAnchoEstimado(texto, fontSize, bold) {
+        let em = 0;
+        for (const ch of String(texto)) {
+            if (ch === '-') em += 0.33;
+            else if (/[0-9]/.test(ch)) em += 0.58;
+            else if (/[A-Z]/.test(ch)) em += 0.66;
+            else em += 0.55;
+        }
+        return em * (fontSize || 10) * (bold ? 1.04 : 1);
+    }
+
+    /** Recorre el contenido pdfMake y, en cada tabla de anchos numericos, ensancha las columnas cuyo identificador
+     *  (TC-OQ-029, URS-001...) no entra en una sola linea, quitandoles el ancho a las columnas mas anchas. La suma de
+     *  anchos no cambia: el borde derecho de la tabla queda donde estaba. Modifica el arbol en el lugar (se llama
+     *  sobre el clon que usa renderDocument). */
+    function vsAjustarColumnasId(nodos) {
+        const MIN_COL = 24;
+        const margenH = (m) => {
+            if (m == null) return 0;
+            if (typeof m === 'number') return m * 2;
+            if (m.length === 4) return m[0] + m[2];
+            if (m.length === 2) return m[0] * 2;
+            return 0;
+        };
+        function ajustar(tabla) {
+            const w = tabla.widths, body = tabla.body;
+            if (!Array.isArray(w) || !Array.isArray(body) || !w.length || !w.every(x => typeof x === 'number')) return;
+            const need = w.map(() => 0);
+            body.forEach(fila => Array.isArray(fila) && fila.forEach((c, i) => {
+                if (i >= w.length || c == null || (c.colSpan && c.colSpan > 1)) return;
+                const t = typeof c === 'string' ? c : (typeof c.text === 'string' ? c.text : null);
+                if (!t || !RE_ID_GXP.test(t.trim())) return;
+                const e = vsAnchoEstimado(t.trim(), (c && c.fontSize) || 10, !!(c && c.bold)) + margenH(c && c.margin) + 1;
+                if (e > need[i]) need[i] = e;
+            }));
+            if (!need.some((n, i) => n > w[i])) return;
+            const orig = w.slice();
+            const piso = (j) => Math.max(need[j], MIN_COL, Math.floor(orig[j] * 0.7));
+            for (let i = 0; i < w.length; i++) {
+                let falta = Math.ceil(need[i] - w[i]);
+                if (falta <= 0) continue;
+                const donantes = w.map((_, j) => j).filter(j => j !== i).sort((a, b) => w[b] - w[a]);
+                for (const j of donantes) {
+                    if (falta <= 0) break;
+                    const da = Math.min(falta, Math.max(0, w[j] - piso(j)));
+                    w[j] -= da; w[i] += da; falta -= da;
+                }
+            }
+        }
+        function recorrer(n) {
+            if (n == null || typeof n !== 'object') return;
+            if (Array.isArray(n)) { n.forEach(recorrer); return; }
+            if (n.table && n.table.body) {
+                ajustar(n.table);
+                n.table.body.forEach(f => Array.isArray(f) && f.forEach(recorrer));
+            }
+            ['stack', 'columns', 'ul', 'ol'].forEach(k => { if (Array.isArray(n[k])) recorrer(n[k]); });
+        }
+        recorrer(nodos);
+        return nodos;
     }
 
     // ====================================================================
@@ -314,7 +397,7 @@
                     // Total: 135 + 320 = 455 (= CONTENT_WIDTH)
                     // Label narrower (135), value wider (320) — más espacio para
                     // valores largos como Marco Normativo o URLs, evita overflow.
-                    widths: vsScaleWidths([121, 287]),
+                    widths: vsScaleWidths([121, 287], 0),
                     body: metadataRows,
                     dontBreakRows: true
                 },
@@ -765,6 +848,8 @@
         vsTh,
         vsTd,
         vsScaleWidths,
+        vsAnchoDisponible,
+        vsAjustarColumnasId,
         vsFormatTitleCasing,
         vsToSentenceCase,
         getDocumentCode,

@@ -313,9 +313,6 @@
         //
         // Fórmula: realLimit = 455 - margen_visual - 12*N
         // Si la suma de widths excede realLimit → escalar proporcionalmente.
-        const PADDING_PER_CELL = 12; // 6 izq + 6 der (vsTableLayout default)
-        const MARGEN_VISUAL = 4;     // colchón mínimo — tablas siempre llenan el ancho
-        const ANCHO_UTIL = 455;
         // Columnas efectivas: prioridad cols > max fila > 1
         // Esto garantiza que widths y colCount siempre coincidan.
         const effectiveCols = cols.length ||
@@ -325,29 +322,10 @@
         let widths = sec.widths || (cols.length > 1 ? _autoWidthsGxP(cols) :
                      effectiveCols > 1   ? Array(effectiveCols).fill('*') : ['*']);
 
-        // Normalización de anchos: escala siempre (sube o baja) para llenar el ancho disponible.
+        // Normalización de anchos: escala siempre (sube o baja) para llenar el ancho disponible, descontando
+        // el relleno de celda y las lineas que pdfMake suma fuera de los widths (ver vsScaleWidths).
         // Para arrays mixtos ('*' + números) pdfMake distribuye el sobrante nativamente.
-        if (Array.isArray(widths) && widths.every(w => typeof w === 'number')) {
-            const MIN_COL   = 20;
-            const nCols     = widths.length;
-            const realLimit = ANCHO_UTIL - MARGEN_VISUAL - (PADDING_PER_CELL * nCols);
-            const sum       = widths.reduce((a, b) => a + b, 0);
-            if (sum > 0) {
-                const scale  = realLimit / sum;
-                widths       = widths.map(w => Math.floor(w * scale));
-                // Mínimo por columna: si escaló demasiado angosto, compensar desde las más anchas
-                let deficit  = 0;
-                widths = widths.map(w => { if (w < MIN_COL) { deficit += MIN_COL - w; return MIN_COL; } return w; });
-                if (deficit > 0) {
-                    const order = widths.map((w, i) => i).sort((a, b) => widths[b] - widths[a]);
-                    for (const i of order) {
-                        if (deficit <= 0) break;
-                        const give = Math.min(deficit, widths[i] - MIN_COL);
-                        widths[i] -= give; deficit -= give;
-                    }
-                }
-            }
-        }
+        widths = tb.vsScaleWidths(widths);
 
         // Si widths no coincide con cols.length, recalcular con heurística GxP.
         // Ocurre cuando el JSON tiene sec.widths con menos entradas que sec.columnas
@@ -356,12 +334,7 @@
         // crashea con "Cannot set properties of undefined (setting '_minWidth')".
         if (cols.length > 0 && widths.length !== cols.length) {
             widths = _autoWidthsGxP(cols);
-            if (Array.isArray(widths) && widths.every(w => typeof w === 'number')) {
-                const nC2 = widths.length;
-                const rl2 = ANCHO_UTIL - MARGEN_VISUAL - PADDING_PER_CELL * nC2;
-                const sm2 = widths.reduce((a, b) => a + b, 0);
-                if (sm2 > 0) widths = widths.map(w => Math.floor(w * rl2 / sm2));
-            }
+            widths = tb.vsScaleWidths(widths);
         }
 
         // colCount = número real de columnas que pdfMake va a usar (= widths.length)
@@ -473,7 +446,8 @@
         const C = tb.VS_COLORS;
         const filas = sec.filas || [];
         const labelWidth = sec.labelWidth || 150;
-        const valueWidth = tb.CONTENT_WIDTH - labelWidth;
+        // El relleno de celda y las lineas se suman fuera de los widths: el valor ocupa lo que queda hasta el margen.
+        const valueWidth = Math.floor(tb.vsAnchoDisponible(2) - labelWidth);
         const compact = filas.length > 6;
         const fs = compact ? 9 : 10;
         const cm = compact ? [5, 3, 5, 3] : [6, 5, 6, 5];

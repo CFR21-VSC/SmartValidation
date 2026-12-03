@@ -52,6 +52,9 @@ function medirDefinicion(dd, anchoUtil) {
     } else info.layout = 'otro';
     info.layoutPerdido = info.layout === 'VACIO';
     const w = t.widths;
+    info.anchos = Array.isArray(w) ? w.slice() : w;
+    const celda0 = t.body && t.body[0] && t.body[0][0];
+    info.muestra = String(celda0 && typeof celda0 === 'object' ? (typeof celda0.text === 'string' ? celda0.text : JSON.stringify(celda0.text || '').slice(0, 40)) : celda0 || '').slice(0, 40);
     if (Array.isArray(w) && w.length) {
       const num = w.filter(x => typeof x === 'number');
       const otros = w.filter(x => typeof x !== 'number');
@@ -68,6 +71,20 @@ function medirDefinicion(dd, anchoUtil) {
       // columnas numericas que no alcanzan para su identificador mas largo en una sola linea (se mide con la fuente real)
       info.exceso = (avail != null && otros.length === 0) ? Math.round((info.total - avail) * 100) / 100 : null;
       info.desborda = info.exceso != null && info.exceso > 1;
+    }
+    // Identificadores (TC-OQ-029, URS-001, RA-007...) que no entran en una sola linea de su columna (solo anchos numericos)
+    info.idsPartidos = [];
+    if (Array.isArray(w) && window.__medirTexto) {
+      (t.body || []).forEach(fila => (fila || []).forEach((celda, c) => {
+        if (typeof w[c] !== 'number' || celda == null) return;
+        const texto = typeof celda === 'string' ? celda : (celda && typeof celda.text === 'string' ? celda.text : null);
+        if (!texto || celda.colSpan > 1 || !/^[A-Z]{2,5}(-[A-Z0-9]{1,5}){0,3}-\d{2,4}$/.test(texto.trim())) return;
+        const m = (celda && celda.margin) || 0;
+        const mh = typeof m === 'number' ? m * 2 : (m.length === 4 ? m[0] + m[2] : (m.length === 2 ? m[0] * 2 : 0));
+        const necesita = window.__medirTexto(texto.trim(), (celda && celda.fontSize) || 10, !!(celda && celda.bold));
+        const disponible = w[c] - mh;
+        if (necesita > disponible + 0.2) info.idsPartidos.push({ texto: texto.trim(), necesita: Math.round(necesita * 10) / 10, disponible: Math.round(disponible * 10) / 10 });
+      }));
     }
     tablas.push(info);
   }
@@ -99,6 +116,20 @@ async function abrir() {
     if (!fs.existsSync(s)) throw new Error('falta ' + s);
     await page.addScriptTag({ path: s });
   }
+  await page.evaluate(async () => {
+    // Tipografia real del PDF (Roboto embebida) para medir textos con canvas
+    const fam = (clave, peso) => {
+      const f = pdfMake.fonts && pdfMake.fonts.Roboto && pdfMake.fonts.Roboto[clave];
+      const b64 = f && pdfMake.vfs && pdfMake.vfs[f];
+      if (!b64) return null;
+      const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return new FontFace('SVRoboto', u8.buffer, { weight: peso }).load().then(ff => { document.fonts.add(ff); return true; });
+    };
+    await Promise.all([fam('normal', '400'), fam('bold', '700')]);
+    const cv = document.createElement('canvas').getContext('2d');
+    window.__medirTexto = (txt, size, bold) => { cv.font = (bold ? '700 ' : '400 ') + size + 'px SVRoboto'; return cv.measureText(txt).width; };
+  });
   await page.evaluate((fnMedir) => {
     window.__medir = new Function('return ' + fnMedir)();
     window.__ultimo = null;

@@ -154,7 +154,7 @@
         const C = tb.VS_COLORS;
         const filas = sec.filas || [];
         const labelWidth = sec.labelWidth || 150;
-        const valueWidth = tb.CONTENT_WIDTH - labelWidth;
+        const valueWidth = Math.floor(tb.vsAnchoDisponible(2) - labelWidth);
         const compact = filas.length > 6;
         const fs = compact ? 9 : 10;
         const cm = compact ? [5, 3, 5, 3] : [6, 5, 6, 5];
