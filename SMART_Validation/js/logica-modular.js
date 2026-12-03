@@ -6622,7 +6622,7 @@ function renderTests() {
     if (protocols.length === 0) {
         // Sin protocolos: aviso al final (no reemplaza las pruebas sueltas si las hay)
         const msg = document.createElement('p');
-        msg.style.cssText = 'text-align: center; color: var(--vsc-gris); padding: 20px; font-size: 12px;';
+        msg.className = 'ej-arbol-vacio';
         msg.innerHTML = 'No hay protocolos creados<br><strong>Crea un Protocolo (IQ/OQ/PQ) primero</strong>';
         container.appendChild(msg);
         // Stats al cierre
@@ -6657,7 +6657,7 @@ function renderTests() {
     });
 
     if (searchQuery && !hasVisibleContent) {
-        container.innerHTML = `<p style="text-align: center; color: var(--vsc-gris); padding: 20px; font-size: 12px;">Sin resultados para "<strong>${escapeHtml(searchQuery)}</strong>"</p>`;
+        container.innerHTML = `<p class="ej-arbol-vacio">Sin resultados para "<strong>${escapeHtml(searchQuery)}</strong>"</p>`;
     }
 
     // Actualizar stats
@@ -6687,14 +6687,12 @@ function createOrphanTestsSection(orphanTests, searchQuery) {
 
     const header = document.createElement('div');
     header.className = 'protocol-header';
-    header.style.background = '#FFF8E1';
-    header.style.color = '#B85F0F';
-    header.style.borderLeft = '3px solid #F39C12';
+    header.classList.add('ej-sueltas');
     header.innerHTML = `
-        <span class="protocol-icon" style="color:#B85F0F;">📋</span>
-        <span class="protocol-type" style="color:#B85F0F;">[SUELTAS]</span>
-        <span class="protocol-name" style="color:#B85F0F;">Pruebas sueltas</span>
-        <span class="protocol-code" style="color:#B85F0F;">${filtered.length}</span>
+        <span class="protocol-icon">📋</span>
+        <span class="protocol-type">[SUELTAS]</span>
+        <span class="protocol-name">Pruebas sueltas</span>
+        <span class="protocol-code">${filtered.length}</span>
     `;
     wrapper.appendChild(header);
 
@@ -6720,7 +6718,7 @@ function createProtocolElement(protocol, searchQuery) {
     const icon = (protocol.collapsed && !searchQuery) ? '▶' : '▼';
     const typeLabel = `[${protocol.type}]`;
     const finalizedBadge = protocol.finalized
-        ? `<span class="protocol-finalized-badge" title="Protocolo finalizado el ${protocol.finalizedDate ? new Date(protocol.finalizedDate).toLocaleDateString('es-AR') : ''}" style="background:#1E7E34;color:white;font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;margin-left:4px;">FINALIZADO</span>`
+        ? `<span class="protocol-finalized-badge" title="Protocolo finalizado el ${protocol.finalizedDate ? new Date(protocol.finalizedDate).toLocaleDateString('es-AR') : ''}">FINALIZADO</span>`
         : '';
 
     header.innerHTML = `
@@ -6752,7 +6750,7 @@ function createProtocolElement(protocol, searchQuery) {
 
         if (groupsInProtocol.length === 0 && !searchQuery) {
             content.innerHTML = `
-                <p style="color: var(--vsc-gris); font-size: 11px; padding: 15px 10px; text-align: center; font-style: italic;">
+                <p class="ej-arbol-vacio">
                     Sin carpetas - Crea una carpeta para empezar
                 </p>
             `;
@@ -6781,7 +6779,7 @@ function createGroupElement(group, searchQuery) {
     // Header de carpeta — siempre mostrar menú contextual (incluso finalizadas, para reabrir)
     const header = document.createElement('div');
     header.className = 'group-header' + (group.finalized ? ' finalized' : '');
-    const folderFinTag = group.finalized ? ' <span style="color:#388E3C;font-size:10px;font-weight:700;">[FINALIZADA]</span>' : '';
+    const folderFinTag = group.finalized ? ' <span class="ej-fin-tag">[FINALIZADA]</span>' : '';
     header.innerHTML = `
         <span>${(group.collapsed && !searchQuery) ? '▶' : '▼'}</span>
         <span>${escapeHtml(group.name)}${folderFinTag}</span>
@@ -6808,7 +6806,7 @@ function createGroupElement(group, searchQuery) {
         }
 
         if (testsInGroup.length === 0 && !searchQuery) {
-            content.innerHTML = '<p style="color: var(--vsc-gris); font-size: 11px; padding: 10px; text-align: center;">Sin pruebas</p>';
+            content.innerHTML = '<p class="ej-arbol-vacio">Sin pruebas</p>';
         } else {
             testsInGroup.forEach(test => {
                 content.appendChild(createTestElement(test));
@@ -6832,7 +6830,7 @@ function createTestElement(test) {
     const finalized = test.finalized ? ' [FINALIZADO]' : '';
     // Si el test tiene un TC formal asociado, mostrarlo como prefijo en azul.
     const tcBadge = test.tcId
-        ? `<span class="test-item-tcid" style="color: #1F3C56; font-weight: 700; font-size: 11px; margin-right: 6px;">[${escapeHtml(test.tcId)}]</span>`
+        ? `<span class="test-item-tcid">[${escapeHtml(test.tcId)}]</span> `
         : '';
 
     testDiv.innerHTML = `
@@ -7109,11 +7107,11 @@ function renderWorkArea() {
 
     // Header del test
     let html = `
-        <div style="background: white; padding: 20px; border-radius: 6px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="ej-cabecera">
+            <div class="ej-cabecera-fila">
                 <div>
-                    <h2 style="color: var(--vsc-azul); margin-bottom: 10px;">${test.name}</h2>
-                    <div style="display: flex; gap: 20px; font-size: 12px; color: var(--vsc-gris);">
+                    <h2 class="ej-cabecera-titulo">${test.name}</h2>
+                    <div class="ej-cabecera-datos">
                         <span>Evidencias: ${test.evidences.filter(e => !e.isEmpty).length}</span>
                         <span>Estado: ${test.finalized ? 'FINALIZADO' : 'En progreso'}</span>
                     </div>
@@ -7127,8 +7125,8 @@ function renderWorkArea() {
                     const locked = projLocked || protoLocked || grpLocked;
                     const reason = projLocked ? 'proyecto' : protoLocked ? 'protocolo' : grpLocked ? 'carpeta' : '';
                     return locked
-                        ? `<span style="background:#E8F5E9;color:#388E3C;padding:8px 16px;border-radius:4px;font-weight:600;font-size:12px;">🔒 Cerrada (${reason} finalizado)</span>`
-                        : `<button onclick="reopenTest()" style="background: var(--vsc-verde); color: var(--vsc-azul); border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 13px;">🔓 Reabrir prueba</button>`;
+                        ? `<span class="ej-cerrada">🔒 Cerrada (${reason} finalizado)</span>`
+                        : `<button class="ej-reabrir" onclick="reopenTest()">🔓 Reabrir prueba</button>`;
                 })() : ''}
             </div>
         </div>
@@ -7192,8 +7190,8 @@ function renderWorkArea() {
         <button class="batch-btn batch-na" onclick="batchSetResultado('NO APLICA', false)">— NO APLICA</button>
         <span class="batch-sep">|</span>
         <span class="batch-label">Solo sin resultado:</span>
-        <button class="batch-btn batch-pasa" onclick="batchSetResultado('PASA', true)">✓</button>
-        <button class="batch-btn batch-nopasa" onclick="batchSetResultado('NO PASA', true)">✗</button>
+        <button class="batch-btn batch-pasa" onclick="batchSetResultado('PASA', true)" title="Marcar PASA solo los pasos que todavía no tienen resultado">✓ PASA</button>
+        <button class="batch-btn batch-nopasa" onclick="batchSetResultado('NO PASA', true)" title="Marcar NO PASA solo los pasos que todavía no tienen resultado">✗ NO PASA</button>
     </div>`;
         }
 
@@ -7205,12 +7203,8 @@ function renderWorkArea() {
     // Botón para agregar pasos extra (siempre visible al final)
     if (!isLocked) {
         html += `
-            <div style="text-align:center; padding: 16px 0 24px;">
-                <button onclick="addExtraEvidenceStep()" style="
-                    background: transparent; border: 2px dashed #b0b8c8;
-                    color: #6b7a90; padding: 10px 24px; border-radius: 6px;
-                    cursor: pointer; font-size: 13px; font-weight: 600;
-                    transition: all .15s;">
+            <div class="ej-extra">
+                <button class="ej-extra-btn" onclick="addExtraEvidenceStep()">
                     ＋ Agregar evidencia extra
                 </button>
             </div>
@@ -7243,14 +7237,14 @@ function renderProtocolGuidancePanel(g, src) {
     if (g.tipoTC) {
         const t = String(g.tipoTC).toUpperCase();
         if (t === 'POSITIVO') {
-            tipoBadge = `<span style="background:#E8F5E9;color:#1E7E34;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;letter-spacing:0.3px;margin-left:8px;">POSITIVO</span>`;
+            tipoBadge = `<span style="background:var(--sv-bien-fondo);color:var(--sv-bien);padding:2px 8px;border-radius:10px;font-size:13px;font-weight:700;letter-spacing:0.3px;margin-left:8px;">POSITIVO</span>`;
         } else if (t === 'NEGATIVO') {
-            tipoBadge = `<span style="background:#FDECEA;color:#A52A2A;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;letter-spacing:0.3px;margin-left:8px;">NEGATIVO</span>`;
+            tipoBadge = `<span style="background:var(--sv-error-fondo);color:var(--sv-error);padding:2px 8px;border-radius:10px;font-size:13px;font-weight:700;letter-spacing:0.3px;margin-left:8px;">NEGATIVO</span>`;
         }
     }
 
     const sourceTag = src
-        ? `<span style="font-size:10px;color:#5a5a5a;font-style:italic;font-weight:500;">${escapeHtml(src.type || '')} ${escapeHtml(src.code || '')} v${escapeHtml(src.version || '')}</span>`
+        ? `<span style="font-size:13px;color:var(--sv-texto-suave);font-style:italic;font-weight:500;">${escapeHtml(src.type || '')} ${escapeHtml(src.code || '')} v${escapeHtml(src.version || '')}</span>`
         : '';
 
     const blocks = [];
@@ -7258,8 +7252,8 @@ function renderProtocolGuidancePanel(g, src) {
     if (g.objetivo) {
         blocks.push(`
             <div style="margin-bottom:10px;">
-                <strong style="color:#1F3C56;display:block;margin-bottom:3px;">Objetivo</strong>
-                <div style="color:#333;">${escapeHtml(g.objetivo)}</div>
+                <strong style="color:var(--sv-marino);display:block;margin-bottom:3px;">Objetivo</strong>
+                <div style="color:var(--sv-texto);">${escapeHtml(g.objetivo)}</div>
             </div>
         `);
     }
@@ -7268,8 +7262,8 @@ function renderProtocolGuidancePanel(g, src) {
         const items = g.precondiciones.map(p => `<li>${escapeHtml(p)}</li>`).join('');
         blocks.push(`
             <div style="margin-bottom:10px;">
-                <strong style="color:#1F3C56;display:block;margin-bottom:3px;">Precondiciones</strong>
-                <ul style="margin:0;padding-left:20px;color:#333;">${items}</ul>
+                <strong style="color:var(--sv-marino);display:block;margin-bottom:3px;">Precondiciones</strong>
+                <ul style="margin:0;padding-left:20px;color:var(--sv-texto);">${items}</ul>
             </div>
         `);
     }
@@ -7280,21 +7274,21 @@ function renderProtocolGuidancePanel(g, src) {
         const rows = g.procedimiento.map((p, i) => {
             const num = p.paso != null ? p.paso : (i + 1);
             return `
-                <tr style="border-bottom:1px solid #e0e0e0;">
-                    <td style="padding:6px 8px;font-weight:700;color:#1F3C56;width:36px;text-align:center;vertical-align:top;background:#fff;">${escapeHtml(String(num))}</td>
-                    <td style="padding:6px 8px;color:#333;vertical-align:top;background:#fff;">${escapeHtml(p.instruccion || '')}</td>
-                    <td style="padding:6px 8px;color:#333;vertical-align:top;background:#fff;font-style:italic;">${escapeHtml(p.resultadoEsperado || '')}</td>
+                <tr style="border-bottom:1px solid var(--sv-linea);">
+                    <td style="padding:6px 8px;font-weight:700;color:var(--sv-marino);width:36px;text-align:center;vertical-align:top;background:var(--sv-superficie);">${escapeHtml(String(num))}</td>
+                    <td style="padding:6px 8px;color:var(--sv-texto);vertical-align:top;background:var(--sv-superficie);">${escapeHtml(p.instruccion || '')}</td>
+                    <td style="padding:6px 8px;color:var(--sv-texto);vertical-align:top;background:var(--sv-superficie);font-style:italic;">${escapeHtml(p.resultadoEsperado || '')}</td>
                 </tr>`;
         }).join('');
         blocks.push(`
             <div style="margin-bottom:10px;">
-                <strong style="color:#1F3C56;display:block;margin-bottom:6px;">Procedimiento</strong>
-                <table style="width:100%;border-collapse:collapse;border:1px solid #d0d8de;font-size:12px;background:#fff;border-radius:3px;overflow:hidden;">
+                <strong style="color:var(--sv-marino);display:block;margin-bottom:6px;">Procedimiento</strong>
+                <table style="width:100%;border-collapse:collapse;border:1px solid var(--sv-linea);font-size:13px;background:var(--sv-superficie);border-radius:3px;overflow:hidden;">
                     <thead>
-                        <tr style="background:#EAF1F8;">
-                            <th style="padding:5px 8px;text-align:center;font-weight:700;color:#1F3C56;border-bottom:1px solid #d0d8de;width:36px;">Paso</th>
-                            <th style="padding:5px 8px;text-align:left;font-weight:700;color:#1F3C56;border-bottom:1px solid #d0d8de;">Instrucción</th>
-                            <th style="padding:5px 8px;text-align:left;font-weight:700;color:#1F3C56;border-bottom:1px solid #d0d8de;">Resultado esperado</th>
+                        <tr style="background:var(--sv-neutro-fondo);">
+                            <th style="padding:5px 8px;text-align:center;font-weight:700;color:var(--sv-marino);border-bottom:1px solid var(--sv-linea);width:36px;">Paso</th>
+                            <th style="padding:5px 8px;text-align:left;font-weight:700;color:var(--sv-marino);border-bottom:1px solid var(--sv-linea);">Instrucción</th>
+                            <th style="padding:5px 8px;text-align:left;font-weight:700;color:var(--sv-marino);border-bottom:1px solid var(--sv-linea);">Resultado esperado</th>
                         </tr>
                     </thead>
                     <tbody>${rows}</tbody>
@@ -7304,29 +7298,29 @@ function renderProtocolGuidancePanel(g, src) {
 
         if (g.criterioAceptacion) {
             blocks.push(`
-                <div style="margin-bottom:10px;background:#FFF8E1;border-left:3px solid #C9A227;padding:8px 12px;border-radius:3px;">
-                    <strong style="color:#1F3C56;display:block;margin-bottom:3px;">Criterio de aceptación</strong>
-                    <div style="color:#333;">${escapeHtml(g.criterioAceptacion)}</div>
+                <div style="margin-bottom:10px;background:var(--sv-atencion-fondo);border-left:3px solid var(--sv-dorado);padding:8px 12px;border-radius:3px;">
+                    <strong style="color:var(--sv-marino);display:block;margin-bottom:3px;">Criterio de aceptación</strong>
+                    <div style="color:var(--sv-texto);">${escapeHtml(g.criterioAceptacion)}</div>
                 </div>
             `);
         }
     } else {
         // IQ legacy: criterios consolidados
         if (Array.isArray(g.criterios) && g.criterios.length > 0) {
-            const items = g.criterios.map((c, i) => `<li><strong style="color:#1F3C56;">${i + 1}.</strong> ${escapeHtml(c)}</li>`).join('');
+            const items = g.criterios.map((c, i) => `<li><strong style="color:var(--sv-marino);">${i + 1}.</strong> ${escapeHtml(c)}</li>`).join('');
             blocks.push(`
                 <div style="margin-bottom:10px;">
-                    <strong style="color:#1F3C56;display:block;margin-bottom:3px;">Criterios de aceptación</strong>
-                    <ol style="margin:0;padding-left:22px;color:#333;list-style:none;">${items}</ol>
+                    <strong style="color:var(--sv-marino);display:block;margin-bottom:3px;">Criterios de aceptación</strong>
+                    <ol style="margin:0;padding-left:22px;color:var(--sv-texto);list-style:none;">${items}</ol>
                 </div>
             `);
         }
 
         if (g.evidenciaEsperada) {
             blocks.push(`
-                <div style="margin-bottom:10px;background:#FFF8E1;border-left:3px solid #C9A227;padding:8px 12px;border-radius:3px;">
-                    <strong style="color:#1F3C56;display:block;margin-bottom:3px;">Evidencia esperada</strong>
-                    <div style="color:#333;">${escapeHtml(g.evidenciaEsperada)}</div>
+                <div style="margin-bottom:10px;background:var(--sv-atencion-fondo);border-left:3px solid var(--sv-dorado);padding:8px 12px;border-radius:3px;">
+                    <strong style="color:var(--sv-marino);display:block;margin-bottom:3px;">Evidencia esperada</strong>
+                    <div style="color:var(--sv-texto);">${escapeHtml(g.evidenciaEsperada)}</div>
                 </div>
             `);
         }
@@ -7335,7 +7329,7 @@ function renderProtocolGuidancePanel(g, src) {
     // Metadatos compactos al pie — adaptan IQ vs OQ
     const meta = [];
     if (g.nivel) {
-        const nivColor = { 'CRÍTICO': '#7B1F1F', 'CRITICO': '#7B1F1F', 'ALTO': '#C0392B', 'MEDIO': '#E67E22', 'BAJO': '#27AE60' }[String(g.nivel).toUpperCase()] || '#1F3C56';
+        const nivColor = { 'CRÍTICO': 'var(--sv-error)', 'CRITICO': 'var(--sv-error)', 'ALTO': 'var(--sv-error)', 'MEDIO': 'var(--sv-atencion)', 'BAJO': 'var(--sv-bien)' }[String(g.nivel).toUpperCase()] || 'var(--sv-marino)';
         meta.push(`Nivel: <strong style="color:${nivColor};">${escapeHtml(g.nivel)}</strong>`);
     }
     if (g.profundidad) meta.push(`Profundidad: <strong>${escapeHtml(g.profundidad)}</strong>`);
@@ -7350,15 +7344,15 @@ function renderProtocolGuidancePanel(g, src) {
     }
 
     const metaHtml = meta.length > 0
-        ? `<div style="font-size:11px;color:#5a5a5a;border-top:1px solid #d0d8de;padding-top:8px;margin-top:6px;">${meta.join(' &nbsp;·&nbsp; ')}</div>`
+        ? `<div style="font-size:13px;color:var(--sv-texto-suave);border-top:1px solid var(--sv-linea);padding-top:8px;margin-top:6px;">${meta.join(' &nbsp;·&nbsp; ')}</div>`
         : '';
 
     if (blocks.length === 0 && metaHtml === '') return '';
 
     return `
-        <div style="background:#F5F8FA;border:1px solid #d0d8de;border-left:4px solid #1F3C56;padding:14px 18px;border-radius:4px;margin-bottom:18px;font-size:13px;line-height:1.5;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid #d0d8de;padding-bottom:8px;">
-                <strong style="color:#1F3C56;font-size:13px;letter-spacing:0.3px;">📋 GUÍA DEL PROTOCOLO (read-only)${tipoBadge}</strong>
+        <div style="background:var(--sv-fondo);border:1px solid var(--sv-linea);border-left:4px solid var(--sv-marino);padding:14px 18px;border-radius:4px;margin-bottom:18px;font-size:13px;line-height:1.5;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--sv-linea);padding-bottom:8px;">
+                <strong style="color:var(--sv-marino);font-size:13px;letter-spacing:0.3px;">📋 GUÍA DEL PROTOCOLO (read-only)${tipoBadge}</strong>
                 ${sourceTag}
             </div>
             ${blocks.join('')}
@@ -7391,20 +7385,20 @@ function renderTraceabilityPanel(tcId) {
     // Helper para colorear estado
     function estadoStyle(estado) {
         const e = String(estado || '').toUpperCase();
-        if (e === 'PASS' || e === 'PASA') return { color: '#1E7E34', bg: '#E8F5E9', label: 'PASS' };
-        if (e === 'FAIL' || e === 'NO PASA') return { color: '#A52A2A', bg: '#FDECEA', label: 'FAIL' };
-        if (e === 'OBS' || e === 'PASS_OBS') return { color: '#B85F0F', bg: '#FFF4E5', label: 'OBS' };
-        if (e === 'NA' || e === 'N/A') return { color: '#717D8A', bg: '#F4F6F8', label: 'N/A' };
-        return { color: '#717D8A', bg: '#F4F6F8', label: estado || 'pendiente' };
+        if (e === 'PASS' || e === 'PASA') return { color: 'var(--sv-bien)', bg: 'var(--sv-bien-fondo)', label: 'PASS' };
+        if (e === 'FAIL' || e === 'NO PASA') return { color: 'var(--sv-error)', bg: 'var(--sv-error-fondo)', label: 'FAIL' };
+        if (e === 'OBS' || e === 'PASS_OBS') return { color: 'var(--sv-atencion)', bg: 'var(--sv-atencion-fondo)', label: 'OBS' };
+        if (e === 'NA' || e === 'N/A') return { color: 'var(--sv-neutro)', bg: 'var(--sv-neutro-fondo)', label: 'N/A' };
+        return { color: 'var(--sv-neutro)', bg: 'var(--sv-neutro-fondo)', label: estado || 'pendiente' };
     }
 
     function badge(text, color) {
-        return `<span style="background:${color};color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:3px;letter-spacing:0.3px;">${escapeHtml(text)}</span>`;
+        return `<span style="background:${color};color:var(--sv-superficie);font-size:13px;font-weight:700;padding:2px 6px;border-radius:3px;letter-spacing:0.3px;">${escapeHtml(text)}</span>`;
     }
 
     const TYPE_COLORS = {
-        PIQ: '#1E7E34', IIQ: '#1E7E34', POQ: '#3F6688', IOQ: '#3F6688',
-        PPQ: '#7B1F1F', IPQ: '#7B1F1F'
+        PIQ: 'var(--sv-bien)', IIQ: 'var(--sv-bien)', POQ: 'var(--sv-marino-2)', IOQ: 'var(--sv-marino-2)',
+        PPQ: 'var(--sv-error)', IPQ: 'var(--sv-error)'
     };
 
     const blocks = [];
@@ -7427,25 +7421,25 @@ function renderTraceabilityPanel(tcId) {
     function docRefLine(tipo, srcDoc) {
         const formal = srcDoc || lookupDocFormalName(tipo);
         if (formal && formal.code) {
-            return `<div style="font-size:10px; color:#5a5a5a; margin-top:2px;">Origen: <strong style="color:#3F6688;">${escapeHtml(formal.code)}</strong>${formal.version ? ` v${escapeHtml(formal.version)}` : ''}</div>`;
+            return `<div style="font-size:13px; color:var(--sv-texto-suave); margin-top:2px;">Origen: <strong style="color:var(--sv-marino-2);">${escapeHtml(formal.code)}</strong>${formal.version ? ` v${escapeHtml(formal.version)}` : ''}</div>`;
         }
-        return `<div style="font-size:10px; color:#A52A2A; margin-top:2px; font-style:italic;">⚠ Documento ${tipo} no presente en el paquete cargado</div>`;
+        return `<div style="font-size:13px; color:var(--sv-error); margin-top:2px; font-style:italic;">⚠ Documento ${tipo} no presente en el paquete cargado</div>`;
     }
 
     trace.upstream.urs.forEach(u => {
         const enriched = u && u.descripcion;
-        const prioColor = u.prioridad === 'CRÍTICO' ? '#7B1F1F'
-                       : u.prioridad === 'ALTO' ? '#C0392B'
-                       : u.prioridad === 'MEDIO' ? '#E67E22'
-                       : u.prioridad === 'BAJO' ? '#27AE60' : '#5a5a5a';
+        const prioColor = u.prioridad === 'CRÍTICO' ? 'var(--sv-error)'
+                       : u.prioridad === 'ALTO' ? 'var(--sv-error)'
+                       : u.prioridad === 'MEDIO' ? 'var(--sv-atencion)'
+                       : u.prioridad === 'BAJO' ? 'var(--sv-bien)' : 'var(--sv-texto-suave)';
         upstreamItems.push(`
-            <div style="margin-bottom:6px; padding:6px 8px; background:#fff; border-left:3px solid #1F3C56; border-radius:2px;">
+            <div style="margin-bottom:6px; padding:6px 8px; background:var(--sv-superficie); border-left:3px solid var(--sv-marino); border-radius:2px;">
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    ${badge('URS', '#1F3C56')}
-                    <strong style="color:#1F3C56; font-size:12px;">${escapeHtml(u.id || u)}</strong>
-                    ${u.prioridad ? `<span style="font-size:9px; font-weight:700; color:${prioColor};">${escapeHtml(u.prioridad)}</span>` : ''}
+                    ${badge('URS', 'var(--sv-marino)')}
+                    <strong style="color:var(--sv-marino); font-size:13px;">${escapeHtml(u.id || u)}</strong>
+                    ${u.prioridad ? `<span style="font-size:13px; font-weight:700; color:${prioColor};">${escapeHtml(u.prioridad)}</span>` : ''}
                 </div>
-                ${enriched ? `<div style="font-size:11px; color:#333; margin-top:3px; line-height:1.4;">${escapeHtml(u.descripcion)}</div>` : ''}
+                ${enriched ? `<div style="font-size:13px; color:var(--sv-texto); margin-top:3px; line-height:1.4;">${escapeHtml(u.descripcion)}</div>` : ''}
                 ${docRefLine('URS', u.sourceDoc)}
             </div>
         `);
@@ -7454,13 +7448,13 @@ function renderTraceabilityPanel(tcId) {
     trace.upstream.ra.forEach(r => {
         const enriched = r && r.enriched !== false && (r.descripcion || r.modo || r.causa);
         upstreamItems.push(`
-            <div style="margin-bottom:6px; padding:6px 8px; background:#fff; border-left:3px solid #B85F0F; border-radius:2px;">
+            <div style="margin-bottom:6px; padding:6px 8px; background:var(--sv-superficie); border-left:3px solid var(--sv-atencion); border-radius:2px;">
                 <div style="display:flex; align-items:center; gap:6px;">
-                    ${badge('RA', '#B85F0F')}
-                    <strong style="color:#1F3C56; font-size:12px;">${escapeHtml(r.id || r)}</strong>
-                    ${r.rpn ? `<span style="font-size:10px; color:#B85F0F; font-weight:700;">RPN ${r.rpn}</span>` : ''}
+                    ${badge('RA', 'var(--sv-atencion)')}
+                    <strong style="color:var(--sv-marino); font-size:13px;">${escapeHtml(r.id || r)}</strong>
+                    ${r.rpn ? `<span style="font-size:13px; color:var(--sv-atencion); font-weight:700;">RPN ${r.rpn}</span>` : ''}
                 </div>
-                ${enriched && r.descripcion ? `<div style="font-size:11px; color:#333; margin-top:3px;">${escapeHtml(r.descripcion)}</div>` : ''}
+                ${enriched && r.descripcion ? `<div style="font-size:13px; color:var(--sv-texto); margin-top:3px;">${escapeHtml(r.descripcion)}</div>` : ''}
                 ${docRefLine('RA', r.sourceDoc)}
             </div>
         `);
@@ -7469,14 +7463,14 @@ function renderTraceabilityPanel(tcId) {
     trace.upstream.ira.forEach(c => {
         const enriched = c && c.componente;
         upstreamItems.push(`
-            <div style="margin-bottom:6px; padding:6px 8px; background:#fff; border-left:3px solid #B85F0F; border-radius:2px;">
+            <div style="margin-bottom:6px; padding:6px 8px; background:var(--sv-superficie); border-left:3px solid var(--sv-atencion); border-radius:2px;">
                 <div style="display:flex; align-items:center; gap:6px;">
-                    ${badge('IRA', '#B85F0F')}
-                    <strong style="color:#1F3C56; font-size:12px;">${escapeHtml(c.id || c)}</strong>
-                    ${c.componente ? `<span style="font-size:11px; color:#333;">— ${escapeHtml(c.componente)}</span>` : ''}
-                    ${c.iraScore ? `<span style="font-size:10px; color:#B85F0F; font-weight:700;">IRA ${c.iraScore}</span>` : ''}
+                    ${badge('IRA', 'var(--sv-atencion)')}
+                    <strong style="color:var(--sv-marino); font-size:13px;">${escapeHtml(c.id || c)}</strong>
+                    ${c.componente ? `<span style="font-size:13px; color:var(--sv-texto);">— ${escapeHtml(c.componente)}</span>` : ''}
+                    ${c.iraScore ? `<span style="font-size:13px; color:var(--sv-atencion); font-weight:700;">IRA ${c.iraScore}</span>` : ''}
                 </div>
-                ${enriched && c.verificacion ? `<div style="font-size:11px; color:#333; margin-top:3px; font-style:italic;">${escapeHtml(c.verificacion)}</div>` : ''}
+                ${enriched && c.verificacion ? `<div style="font-size:13px; color:var(--sv-texto); margin-top:3px; font-style:italic;">${escapeHtml(c.verificacion)}</div>` : ''}
                 ${docRefLine('IRA', c.sourceDoc)}
             </div>
         `);
@@ -7485,7 +7479,7 @@ function renderTraceabilityPanel(tcId) {
     if (upstreamItems.length > 0) {
         blocks.push(`
             <div style="margin-bottom:10px;">
-                <div style="font-size:10px; font-weight:700; color:#1F3C56; letter-spacing:0.5px; margin-bottom:4px;">UPSTREAM — Origen del requisito</div>
+                <div style="font-size:13px; font-weight:700; color:var(--sv-marino); letter-spacing:0.5px; margin-bottom:4px;">UPSTREAM — Origen del requisito</div>
                 ${upstreamItems.join('')}
             </div>
         `);
@@ -7500,20 +7494,20 @@ function renderTraceabilityPanel(tcId) {
     if (trace.related && trace.related.length > 0) {
         const items = trace.related.map(r => {
             const est = estadoStyle(r.estado);
-            const typeColor = TYPE_COLORS[r.sourceDoc.type] || '#5a5a5a';
+            const typeColor = TYPE_COLORS[r.sourceDoc.type] || 'var(--sv-texto-suave)';
             return `
-                <div style="display:flex; align-items:center; gap:6px; padding:4px 0; font-size:11px;">
+                <div style="display:flex; align-items:center; gap:6px; padding:4px 0; font-size:13px;">
                     ${badge(r.sourceDoc.type, typeColor)}
-                    <strong style="color:#1F3C56;">${escapeHtml(r.tcId)}</strong>
-                    <span style="color:${est.color}; font-weight:700; font-size:10px;">${escapeHtml(est.label)}</span>
-                    <span style="color:#5a5a5a; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(r.titulo)}</span>
-                    <span style="font-size:9px; color:#999; font-style:italic;">comparte ${r.sharedUrs ? r.sharedUrs.join(',') : ''}</span>
+                    <strong style="color:var(--sv-marino);">${escapeHtml(r.tcId)}</strong>
+                    <span style="color:${est.color}; font-weight:700; font-size:13px;">${escapeHtml(est.label)}</span>
+                    <span style="color:var(--sv-texto-suave); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(r.titulo)}</span>
+                    <span style="font-size:13px; color:var(--sv-texto-suave); font-style:italic;">comparte ${r.sharedUrs ? r.sharedUrs.join(',') : ''}</span>
                 </div>
             `;
         }).join('');
         blocks.push(`
             <div style="margin-bottom:6px;">
-                <div style="font-size:10px; font-weight:700; color:#1F3C56; letter-spacing:0.5px; margin-bottom:4px;">TCs RELACIONADOS — Validan los mismos URS en otros protocolos</div>
+                <div style="font-size:13px; font-weight:700; color:var(--sv-marino); letter-spacing:0.5px; margin-bottom:4px;">TCs RELACIONADOS — Validan los mismos URS en otros protocolos</div>
                 ${items}
             </div>
         `);
@@ -7524,13 +7518,13 @@ function renderTraceabilityPanel(tcId) {
     // Source info — qué doc del paquete tiene este TC
     const src = trace.sourceDoc;
     const srcInfo = src
-        ? `<span style="font-size:10px; color:#5a5a5a; font-style:italic;">${escapeHtml(src.type || '')} ${escapeHtml(src.code || '')} v${escapeHtml(src.version || '')}</span>`
+        ? `<span style="font-size:13px; color:var(--sv-texto-suave); font-style:italic;">${escapeHtml(src.type || '')} ${escapeHtml(src.code || '')} v${escapeHtml(src.version || '')}</span>`
         : '';
 
     return `
-        <div style="background:#F0F4F8; border:1px solid #d0d8de; border-left:4px solid #3F6688; padding:14px 18px; border-radius:4px; margin-bottom:18px; font-size:13px; line-height:1.5;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #d0d8de; padding-bottom:8px;">
-                <strong style="color:#1F3C56; font-size:13px; letter-spacing:0.3px;">TRAZABILIDAD CRUZADA</strong>
+        <div style="background:var(--sv-fondo); border:1px solid var(--sv-linea); border-left:4px solid var(--sv-marino-2); padding:14px 18px; border-radius:4px; margin-bottom:18px; font-size:13px; line-height:1.5;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid var(--sv-linea); padding-bottom:8px;">
+                <strong style="color:var(--sv-marino); font-size:13px; letter-spacing:0.3px;">TRAZABILIDAD CRUZADA</strong>
                 ${srcInfo}
             </div>
             ${blocks.join('')}
@@ -7620,16 +7614,16 @@ function renderEvidenceItem(evidence, index, test) {
 
     if (isPlaceholder) {
         const descHtml = evidence.description && evidence.description !== 'Evidencia pendiente'
-            ? `<p style="font-size:12px;font-weight:600;color:var(--vsc-azul-medio);margin:0 0 6px 0;text-align:left;">${evidence.description}</p>`
+            ? `<p class="ej-ph-desc">${evidence.description}</p>`
             : '';
         return `
             <div class="evidence-item" data-step="${evidence.step}">
                 <div class="evidence-header">
                     <div class="evidence-step">Paso #${stepNumber} - PENDIENTE</div>
-                    <div class="evidence-actions">
-                        <button class="capture-now-btn" onclick="captureForStep(${evidence.step})" title="Capturar pantalla y asignar a este paso">📷 Capturar</button>
-                        <button class="capture-cd-btn" onclick="captureForStep(${evidence.step}, true)" title="3 segundos para cambiar de ventana, luego captura automática">⏱ 3s</button>
-                        <button onclick="deleteEvidence(${index})">Eliminar</button>
+                    <div class="evidence-actions ej-acciones-pend">
+                        <button class="capture-now-btn" onclick="captureForStep(${evidence.step})" title="Capturar pantalla y asignar a este paso">Capturar</button>
+                        <button class="capture-cd-btn" onclick="captureForStep(${evidence.step}, true)" title="3 segundos para cambiar de ventana, luego captura automática">Capturar en 3 s</button>
+                        <button class="ej-eliminar" onclick="deleteEvidence(${index})">Eliminar</button>
                     </div>
                 </div>
                 <div class="evidence-placeholder"
@@ -7638,10 +7632,10 @@ function renderEvidenceItem(evidence, index, test) {
                      ondragover="event.preventDefault(); event.currentTarget.classList.add('drag-over')"
                      ondragleave="event.currentTarget.classList.remove('drag-over')"
                      onclick="handleClickPlaceholder(${index})">
-                    <div class="placeholder-icon">📷</div>
+                    <div class="placeholder-icon" aria-hidden="true">📷</div>
                     <div class="placeholder-text">
                         ${descHtml}
-                        <p>Arrastra, pegá (Ctrl+V) o usá los botones de captura</p>
+                        <p>Arrastrá, pegá (Ctrl+V) o usá los botones de captura</p>
                     </div>
                 </div>
             </div>
@@ -7745,9 +7739,9 @@ function renderEvidenceItem(evidence, index, test) {
         <div class="evidence-item">
             <div class="evidence-header">
                 <div class="evidence-step">Paso #${stepNumber}</div>
-                <div class="evidence-actions">
-                    <button onclick="moveEvidenceUp(${index})"  title="Mover arriba">↑</button>
-                    <button onclick="moveEvidenceDown(${index})"  title="Mover abajo">↓</button>
+                <div class="evidence-actions ej-acciones-paso">
+                    <button onclick="moveEvidenceUp(${index})"  title="Mover arriba" aria-label="Mover paso arriba">↑</button>
+                    <button onclick="moveEvidenceDown(${index})"  title="Mover abajo" aria-label="Mover paso abajo">↓</button>
                     <button onclick="rotateEvidence(${index})" title="Rotar 90°">↻ Rotar</button>
                     <button onclick="openImageEditor(${index})" >✏️ Editar imagen</button>
                     <button onclick="replaceEvidenceImage(${index})" >Cambiar imagen</button>
@@ -7756,7 +7750,7 @@ function renderEvidenceItem(evidence, index, test) {
                     <button onclick="duplicateEvidence(${index})" >Duplicar</button>
                     <button onclick="showMoveEvidenceModal(${index})" >Mover a prueba</button>
                     <button onclick="openCompareModal(${evidence.step})" title="Comparar con otro paso">⇄ Comparar</button>
-                    <button onclick="deleteEvidence(${index})" >Eliminar</button>
+                    <button class="ej-eliminar" onclick="deleteEvidence(${index})" >Eliminar</button>
                 </div>
             </div>
             <img src="${evidence.image}"
@@ -7770,13 +7764,13 @@ function renderEvidenceItem(evidence, index, test) {
             <div class="evidence-metadata">
                 <span class="evidence-resultado ${resultadoClass}">${resultado}</span>
                 ${evidence.captureTimestamp
-                    ? `<span title="Momento de la captura de pantalla" style="color:var(--vsc-azul-medio);font-weight:600;">📸 ${formatDateTime24h(evidence.captureTimestamp)}</span>`
+                    ? `<span class="ej-meta-captura" title="Momento de la captura de pantalla">Captura: ${formatDateTime24h(evidence.captureTimestamp)}</span>`
                     : evidence.timestamp
-                        ? `<span>⏰ ${formatDateTime24h(evidence.timestamp)}</span>`
+                        ? `<span>Fecha: ${formatDateTime24h(evidence.timestamp)}</span>`
                         : ''}
-                <span>💾 ${evidence.size || 'N/A'}</span>
-                <span>📐 ${evidence.dimensions || 'N/A'}</span>
-                <span>👤 ${evidence.executor || 'N/A'}</span>
+                <span>Tamaño: ${evidence.size || 'N/A'}</span>
+                <span>Dimensiones: ${evidence.dimensions || 'N/A'}</span>
+                <span>Usuario: ${evidence.executor || 'N/A'}</span>
             </div>
             ${evidence.exif ? `
                 <div class="evidence-metadata" style="border-top: 1px solid var(--vsc-gris-claro); padding-top: 8px; margin-top: 8px; flex-wrap: wrap;">

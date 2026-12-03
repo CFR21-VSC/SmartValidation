@@ -1,1 +1,413 @@
-/* Tema nuevo sobre la pagina clasica: ejecucion. Colores solo desde ui/tokens.css. */
+/* Tema nuevo - pantalla de EJECUCION de la pagina clasica (arbol, cabecera, "Marcar todos", pasos).
+   Solo variables de ui/tokens.css (--sv-*). Se carga despues de estilos.css. */
+
+/* ---------- Fondo y texto base de la zona ---------- */
+.app-main,
+#workArea {
+  background: var(--sv-fondo);
+  color: var(--sv-texto);
+  font-family: var(--sv-fuente);
+}
+#workArea { padding: var(--sv-e-5); }
+
+/* Foco de teclado visible en lo que se pinta en esta pantalla */
+#workArea button:focus-visible,
+#workArea select:focus-visible,
+#workArea input:focus-visible,
+#workArea textarea:focus-visible,
+#workArea .evidence-placeholder:focus-visible,
+.left-panel button:focus-visible,
+.left-panel input:focus-visible,
+.left-panel .test-item:focus-visible,
+.left-panel .protocol-header:focus-visible,
+.left-panel .group-header:focus-visible {
+  outline: 2px solid var(--sv-marino);
+  outline-offset: 2px;
+}
+
+/* ---------- Panel izquierdo: buscador, contadores, arbol ---------- */
+.left-panel {
+  background: var(--sv-superficie);
+  border-right: 1px solid var(--sv-linea);
+  font-family: var(--sv-fuente);
+}
+.sb-search,
+.sb-stats { border-bottom-color: var(--sv-linea); }
+.sb-search input { font-size: var(--sv-t-2); color: var(--sv-texto); font-family: var(--sv-fuente); }
+.sb-search input::placeholder { color: var(--sv-texto-suave); }
+.sb-stat {
+  font-size: var(--sv-t-2);
+  font-weight: 500;
+  color: var(--sv-neutro);
+  background: var(--sv-neutro-fondo);
+}
+.sb-toggle {
+  background: var(--sv-fondo);
+  border-top-color: var(--sv-linea);
+  color: var(--sv-texto-suave);
+}
+.sb-toggle:hover { background: var(--sv-neutro-fondo); color: var(--sv-texto); }
+
+.protocol-item {
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+  background: var(--sv-superficie);
+}
+.protocol-header {
+  background: var(--sv-marino);
+  color: var(--sv-superficie);
+  border-bottom: 2px solid var(--sv-dorado);
+  font-size: var(--sv-t-2);
+  font-weight: 600;
+  position: relative;               /* el menu de tres puntos se ancla al encabezado y no al panel */
+  padding: var(--sv-e-3) 34px var(--sv-e-3) var(--sv-e-3);
+}
+.protocol-header .test-menu-btn { color: var(--sv-sobre-marino); }
+.protocol-header .test-menu-btn:hover { background: var(--sv-marino-2); color: var(--sv-superficie); }
+.protocol-header:hover { background: var(--sv-marino-2); filter: none; }
+.protocol-header.active { background: var(--sv-marino-2); color: var(--sv-superficie); }
+.protocol-name { font-size: var(--sv-t-2); min-width: 0; overflow-wrap: anywhere; }
+.protocol-type {
+  background: var(--sv-dorado);
+  color: var(--sv-marino);
+  font-size: var(--sv-t-1);
+  font-weight: 600;
+  border-radius: var(--sv-radio);
+  letter-spacing: 0;
+}
+.protocol-header.active .protocol-type { background: var(--sv-dorado); color: var(--sv-marino); }
+.protocol-code {
+  font-family: var(--sv-mono);
+  font-size: var(--sv-t-1);
+  opacity: 1;
+  color: var(--sv-sobre-marino);
+  background: transparent;
+  border: 1px solid var(--sv-sobre-marino-suave);
+  border-radius: var(--sv-radio);
+  white-space: nowrap;
+}
+.protocol-finalized-badge {
+  background: var(--sv-bien-fondo);
+  color: var(--sv-bien);
+  font-size: var(--sv-t-1);
+  font-weight: 600;
+  padding: 1px var(--sv-e-2);
+  border-radius: var(--sv-radio);
+  white-space: nowrap;
+}
+.protocol-content { background: var(--sv-fondo); padding: var(--sv-e-2); }
+.protocol-header.ej-sueltas {
+  background: var(--sv-atencion-fondo);
+  color: var(--sv-atencion);
+  border-bottom-color: var(--sv-dorado);
+}
+.protocol-header.ej-sueltas .protocol-type { background: var(--sv-atencion); color: var(--sv-atencion-fondo); }
+.protocol-header.ej-sueltas .protocol-code { color: var(--sv-atencion); border-color: var(--sv-atencion); }
+
+.group-header {
+  background: var(--sv-superficie);
+  color: var(--sv-marino);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+  font-size: var(--sv-t-2);
+  font-weight: 600;
+  padding: var(--sv-e-2) 34px var(--sv-e-2) var(--sv-e-3);
+}
+.group-header:hover { background: var(--sv-neutro-fondo); box-shadow: none; }
+.group-header.finalized { background: var(--sv-bien-fondo); }
+.ej-fin-tag { color: var(--sv-bien); font-size: var(--sv-t-1); font-weight: 600; }
+.group-content {
+  border-left: 2px solid var(--sv-dorado);
+}
+
+.test-item {
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  border-left: 3px solid transparent;
+  border-radius: var(--sv-radio);
+  padding: var(--sv-e-2) 34px var(--sv-e-2) var(--sv-e-3);
+}
+.test-item:hover { background: var(--sv-neutro-fondo); border-left-color: var(--sv-dorado); }
+.test-item.active {
+  background: var(--sv-neutro-fondo);
+  border-color: var(--sv-marino);
+  border-left: 3px solid var(--sv-dorado);
+  font-weight: 600;
+}
+.test-item-header {
+  font-size: var(--sv-t-2);
+  color: var(--sv-texto);
+  align-items: flex-start;
+}
+.test-item-header > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.test-item-tcid { color: var(--sv-marino); font-weight: 600; font-size: var(--sv-t-2); margin-right: var(--sv-e-1); white-space: nowrap; }
+.test-item-count {
+  flex-shrink: 0;
+  background: var(--sv-neutro-fondo);
+  color: var(--sv-neutro);
+  border: 1px solid var(--sv-linea);
+  font-size: var(--sv-t-1);
+  font-weight: 600;
+  padding: 0 var(--sv-e-2);
+  border-radius: 10px;
+  min-width: 18px;
+  text-align: center;
+}
+.test-item.active .test-item-count { background: var(--sv-superficie); }
+.test-menu-btn { color: var(--sv-texto-suave); }
+.test-menu-btn:hover { background: var(--sv-neutro-fondo); color: var(--sv-texto); }
+.group-header .test-menu-btn { color: var(--sv-texto-suave); }
+.ej-arbol-vacio {
+  text-align: center;
+  color: var(--sv-texto-suave);
+  font-size: var(--sv-t-2);
+  padding: var(--sv-e-4) var(--sv-e-2);
+  margin: 0;
+}
+
+/* Estado vacio */
+.empty-state { color: var(--sv-texto-suave); }
+.empty-state p { font-size: var(--sv-t-4); }
+.empty-state p:last-child { font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+
+/* ---------- Cabecera de la prueba ---------- */
+.ej-cabecera {
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+  padding: var(--sv-e-4) var(--sv-e-5);
+  margin-bottom: var(--sv-e-4);
+}
+.ej-cabecera-fila { display: flex; justify-content: space-between; align-items: center; gap: var(--sv-e-4); flex-wrap: wrap; }
+.ej-cabecera-titulo { color: var(--sv-marino); font-size: var(--sv-t-5); font-weight: 600; margin: 0 0 var(--sv-e-2); }
+.ej-cabecera-datos { display: flex; gap: var(--sv-e-5); flex-wrap: wrap; font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.ej-cerrada {
+  background: var(--sv-bien-fondo);
+  color: var(--sv-bien);
+  padding: var(--sv-e-2) var(--sv-e-4);
+  border-radius: var(--sv-radio);
+  font-weight: 600;
+  font-size: var(--sv-t-2);
+}
+.ej-reabrir {
+  background: var(--sv-marino);
+  color: var(--sv-superficie);
+  border: 1px solid var(--sv-marino);
+  border-radius: var(--sv-radio);
+  padding: var(--sv-e-2) var(--sv-e-4);
+  font: inherit;
+  font-size: var(--sv-t-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.ej-reabrir:hover { background: var(--sv-marino-2); }
+
+/* ---------- Barra "Marcar todos" ---------- */
+.batch-toolbar {
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+  padding: var(--sv-e-2) var(--sv-e-4);
+  gap: var(--sv-e-2);
+  margin-bottom: var(--sv-e-4);
+}
+.batch-label { font-size: var(--sv-t-2); color: var(--sv-texto); font-weight: 600; }
+.batch-sep { color: var(--sv-texto-suave); padding: 0 var(--sv-e-2); }
+.batch-btn {
+  padding: 5px var(--sv-e-3);
+  font-family: inherit;
+  font-size: var(--sv-t-2);
+  font-weight: 600;
+  border-radius: var(--sv-radio);
+  border: 1px solid transparent;
+}
+.batch-pasa  { background: var(--sv-bien-fondo);     color: var(--sv-bien);     border-color: var(--sv-bien); }
+.batch-nopasa{ background: var(--sv-error-fondo);    color: var(--sv-error);    border-color: var(--sv-error); }
+.batch-obs   { background: var(--sv-atencion-fondo); color: var(--sv-atencion); border-color: var(--sv-atencion); }
+.batch-na    { background: var(--sv-neutro-fondo);   color: var(--sv-neutro);   border-color: var(--sv-neutro); }
+.batch-pasa:hover  { background: var(--sv-bien);     color: var(--sv-superficie); }
+.batch-nopasa:hover{ background: var(--sv-error);    color: var(--sv-superficie); }
+.batch-obs:hover   { background: var(--sv-atencion); color: var(--sv-superficie); }
+.batch-na:hover    { background: var(--sv-neutro);   color: var(--sv-superficie); }
+
+/* ---------- Tarjeta de paso ---------- */
+.evidence-item {
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+  box-shadow: none;
+  padding: var(--sv-e-4) var(--sv-e-5);
+  margin-bottom: var(--sv-e-4);
+}
+.evidence-item.selected { outline: 2px solid var(--sv-dorado); outline-offset: -2px; box-shadow: none; }
+.evidence-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sv-e-2) var(--sv-e-4);
+  border-bottom: 1px solid var(--sv-linea);
+  padding-bottom: var(--sv-e-3);
+  margin-bottom: var(--sv-e-4);
+}
+.evidence-step {
+  font-size: var(--sv-t-4);
+  font-weight: 600;
+  color: var(--sv-marino);
+  white-space: nowrap;
+}
+
+/* Fila de acciones: envuelve prolijo, sin cortar textos, con grupos separados */
+.evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sv-e-2);
+  min-width: 0;
+}
+.evidence-actions button {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--sv-texto-suave);
+  border-radius: var(--sv-radio);
+  background: var(--sv-superficie);
+  color: var(--sv-texto);
+  font-family: inherit;
+  font-size: var(--sv-t-2);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.evidence-actions button:hover { background: var(--sv-neutro-fondo); border-color: var(--sv-marino); }
+.evidence-actions button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+/* Eliminar: destructivo, siempre al final de la fila */
+.evidence-actions .ej-eliminar,
+.evidence-actions button.ej-eliminar {
+  color: var(--sv-error);
+  border-color: var(--sv-error);
+  margin-left: auto;
+}
+.evidence-actions .ej-eliminar:hover { background: var(--sv-error-fondo); border-color: var(--sv-error); }
+
+/* Paso con imagen: la fila baja debajo del titulo y ocupa todo el ancho;
+   separacion visual entre grupos (orden | imagen | paso | comparar | eliminar) */
+.ej-acciones-paso { flex: 1 1 100%; }
+.ej-acciones-paso > :nth-child(3),
+.ej-acciones-paso > :nth-child(5),
+.ej-acciones-paso > :nth-child(9) { margin-right: var(--sv-e-2); }
+.ej-acciones-paso > :nth-child(1),
+.ej-acciones-paso > :nth-child(2) { min-width: 32px; padding: 0; font-size: var(--sv-t-4); }
+
+/* Paso pendiente: los dos controles de captura ahora se leen */
+.evidence-actions .capture-now-btn,
+.evidence-actions .capture-cd-btn {
+  background: var(--sv-marino);
+  border-color: var(--sv-marino);
+  color: var(--sv-superficie);
+  font-weight: 600;
+}
+.evidence-actions .capture-now-btn:hover,
+.evidence-actions .capture-cd-btn:hover { background: var(--sv-marino-2); border-color: var(--sv-marino-2); }
+.evidence-actions .capture-cd-btn {
+  background: var(--sv-superficie);
+  color: var(--sv-marino);
+  border-color: var(--sv-marino);
+}
+.evidence-actions .capture-cd-btn:hover { background: var(--sv-neutro-fondo); color: var(--sv-marino); border-color: var(--sv-marino); }
+
+/* Imagen, descripcion, pie */
+.evidence-image {
+  background: var(--sv-fondo);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+}
+.evidence-image:hover { border-color: var(--sv-marino); box-shadow: none; }
+.evidence-description {
+  color: var(--sv-texto);
+  font-size: var(--sv-t-3);
+  line-height: 1.5;
+  margin-bottom: var(--sv-e-3);
+}
+.evidence-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sv-e-2) var(--sv-e-4);
+  font-size: var(--sv-t-2);
+  color: var(--sv-texto-suave);
+}
+.ej-meta-captura { color: var(--sv-texto); font-weight: 500; }
+.evidence-resultado {
+  padding: 2px var(--sv-e-3);
+  border-radius: var(--sv-radio);
+  border: 1px solid transparent;
+  font-size: var(--sv-t-2);
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.evidence-resultado.pasa,
+.evidence-resultado.ok                      { background: var(--sv-bien-fondo);     color: var(--sv-bien);     border-color: var(--sv-bien); }
+.evidence-resultado.no-pasa,
+.evidence-resultado.nok                     { background: var(--sv-error-fondo);    color: var(--sv-error);    border-color: var(--sv-error); }
+.evidence-resultado.pasa-con-observaciones  { background: var(--sv-atencion-fondo); color: var(--sv-atencion); border-color: var(--sv-atencion); }
+.evidence-resultado.no-aplica               { background: var(--sv-neutro-fondo);   color: var(--sv-neutro);   border-color: var(--sv-neutro); }
+
+/* Zona de arrastre */
+.evidence-placeholder {
+  background: var(--sv-fondo);
+  border: 2px dashed var(--sv-texto-suave);
+  border-radius: var(--sv-radio);
+  padding: var(--sv-e-6);
+}
+.evidence-placeholder:hover { border-color: var(--sv-marino); background: var(--sv-neutro-fondo); }
+.evidence-placeholder.drag-over { border-color: var(--sv-marino); background: var(--sv-neutro-fondo); transform: none; }
+.placeholder-icon { font-size: 32px; color: var(--sv-texto-suave); margin-bottom: var(--sv-e-2); }
+.placeholder-text p { color: var(--sv-texto); font-size: var(--sv-t-3); margin: 0; }
+.placeholder-text p.ej-ph-desc { color: var(--sv-marino); font-size: var(--sv-t-3); font-weight: 600; text-align: center; margin: 0 0 var(--sv-e-2); }
+
+/* Boton "Agregar evidencia extra" */
+.ej-extra { text-align: center; padding: var(--sv-e-4) 0 var(--sv-e-5); }
+.ej-extra-btn {
+  background: var(--sv-superficie);
+  border: 1px dashed var(--sv-texto-suave);
+  color: var(--sv-texto);
+  padding: var(--sv-e-3) var(--sv-e-5);
+  border-radius: var(--sv-radio);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--sv-t-2);
+  font-weight: 600;
+}
+.ej-extra-btn:hover { border-color: var(--sv-marino); background: var(--sv-neutro-fondo); }
+
+/* ---------- Ventana "Editar evidencia" (campos del paso y selector de resultado) ---------- */
+#modalEditEvidence .modal-content { background: var(--sv-superficie); color: var(--sv-texto); font-family: var(--sv-fuente); }
+#modalEditEvidence h3 { color: var(--sv-marino); font-weight: 600; }
+#modalEditEvidence label { color: var(--sv-texto); font-size: var(--sv-t-2); font-weight: 600; }
+#modalEditEvidence input,
+#modalEditEvidence textarea,
+#modalEditEvidence select {
+  box-sizing: border-box;
+  width: 100%;
+  background: var(--sv-superficie);
+  color: var(--sv-texto);
+  border: 1px solid var(--sv-texto-suave);
+  border-radius: var(--sv-radio);
+  font-family: inherit;
+  font-size: var(--sv-t-3);
+  padding: var(--sv-e-2) var(--sv-e-3);
+}
+#modalEditEvidence input:focus-visible,
+#modalEditEvidence textarea:focus-visible,
+#modalEditEvidence select:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 1px; }
+#modalEditEvidence details { background: var(--sv-fondo) !important; border: 1px solid var(--sv-linea); }
+#modalEditEvidence summary { color: var(--sv-marino) !important; font-size: var(--sv-t-2) !important; }
+#modalEditEvidence details small { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
+#modalEditEvidence details label { font-size: var(--sv-t-2) !important; }
+#modalEditEvidence .btn-confirm { background: var(--sv-marino); color: var(--sv-superficie); border: 1px solid var(--sv-marino); border-radius: var(--sv-radio); }
+#modalEditEvidence .btn-confirm:hover { background: var(--sv-marino-2); }
+#modalEditEvidence .btn-cancel { background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-texto-suave); border-radius: var(--sv-radio); }
+#modalEditEvidence .btn-cancel:hover { background: var(--sv-neutro-fondo); }
