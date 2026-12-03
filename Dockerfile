@@ -21,5 +21,6 @@ EXPOSE 8080
 ENV PORT=8080
 ENV ENV=production
 ENV DATA_DIR=/data
+ENV PYTHONUNBUFFERED=1
 
-CMD ["python", "server.py"]
+CMD ["python", "-u", "server.py"]

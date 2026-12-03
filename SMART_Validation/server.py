@@ -16,6 +16,7 @@ import base64
 import collections
 import csv
 import datetime
+import functools
 import gzip
 import hashlib
 import hmac
@@ -31,6 +32,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import urllib.error
 import uuid
@@ -308,6 +310,8 @@ def _db_init():
         # PostgreSQL: corrige la columna si ya se había creado como REAL (4 bytes, redondeaba la revisión).
         # En SQLite esta sentencia falla y se ignora (la columna ya es de doble precisión).
         "ALTER TABLE projects ALTER COLUMN snapshot_rev TYPE DOUBLE PRECISION",
+        # Mayor sello (_srev) del snapshot, calculado al escribir: permite que /rev responda sin leer el JSON.
+        "ALTER TABLE projects ADD COLUMN snapshot_stamp DOUBLE PRECISION",
         # Huella de cada imagen de evidencia: sha256 de lo guardado y de lo recibido (integridad / ETag)
         "ALTER TABLE evidence_images ADD COLUMN sha256 TEXT",
         "ALTER TABLE evidence_images ADD COLUMN orig_sha256 TEXT",
@@ -333,7 +337,38 @@ def _db_init():
             ON audit_events(project_id);
         CREATE INDEX IF NOT EXISTS idx_proj_access_project
             ON project_access(project_id);
+        CREATE INDEX IF NOT EXISTS idx_audit_created
+            ON audit_events(created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_proj_created
+            ON audit_events(project_id, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_user_created
+            ON audit_events(LOWER(username), created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_proj_action
+            ON audit_events(project_id, action);
+        CREATE INDEX IF NOT EXISTS idx_ev_img_proj_cover
+            ON evidence_images(project_id, compound_id, size_bytes, sha256);
+        CREATE INDEX IF NOT EXISTS idx_doc_proj_type_up
+            ON documents(project_id, UPPER(doc_type));
+        CREATE INDEX IF NOT EXISTS idx_sync_sess_creator
+            ON sync_sessions(created_by, project_id);
     """)
+    _backfill_snapshot_stamp(db)
+
+
+def _backfill_snapshot_stamp(db):
+    """Calcula projects.snapshot_stamp (mayor sello del snapshot) para las filas que no lo tienen. Idempotente:
+    solo toca las que estan en NULL; un fallo se registra y no tumba el arranque (/rev recalcula en ese caso)."""
+    try:
+        ids = [r["id"] for r in db.execute("SELECT id FROM projects WHERE snapshot_stamp IS NULL").fetchall()]
+        for pid in ids:
+            row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (pid,)).fetchone()
+            try:
+                stamp = sync_delta.max_stamp(json.loads(row["snapshot_json"])) if row and row["snapshot_json"] else 0.0
+            except Exception:
+                stamp = 0.0
+            db.execute("UPDATE projects SET snapshot_stamp=? WHERE id=? AND snapshot_stamp IS NULL", (stamp, pid))
+    except Exception as e:
+        print(f"[DB] ADVERTENCIA: no se pudo calcular snapshot_stamp ({type(e).__name__})")
 
 
 # VULN-12: validación de formato para path params — previene path traversal y SQL injection.
@@ -1483,35 +1518,51 @@ def _load_server_users() -> dict:
 
 
 def _ensure_env_users():
-    """Sincroniza usuarios de env vars en cada startup.
+    """Cuentas definidas por variables de entorno USER{n}_*.
 
-    INSERT para usuarios nuevos + UPDATE de password_hash/lockout para existentes.
-    Las env vars son siempre fuente de verdad para usuarios del sistema — esto
-    permite recuperar acceso cambiando USER{n}_HASH en Railway y redeployando.
+    La contraseña de la variable se aplica (a) cuando la cuenta se crea y (b) cuando el valor de USER{n}_HASH
+    cambio respecto del ultimo que el servidor aplico (se guarda una huella SHA-256 por usuario en
+    env_user_applied; nunca el hash). Si no cambio, no se toca la contraseña ni el bloqueo: un reinicio no
+    deshace un cambio hecho en la aplicacion. Cambiar la variable en Railway sigue sirviendo para recuperar
+    el acceso. Primera corrida con una cuenta existente y sin huella: solo se registra la huella.
     """
     db = _get_db()
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS env_user_applied "
+                   "(username TEXT PRIMARY KEY, hash_fp TEXT NOT NULL, applied_at REAL)")
+    except Exception as e:
+        print(f"[DB] ADVERTENCIA: no se pudo crear env_user_applied ({type(e).__name__}); no se tocan cuentas de la configuracion")
+        return
     now = time.time()
     for uname, u in _load_server_users().items():
         try:
-            db.execute(
-                "INSERT OR IGNORE INTO users "
-                "(id, username, display_name, email, password_hash, role, is_active, created_by, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, 1, 'system', ?, ?)",
-                (str(uuid.uuid4()), uname, u["display"], u.get("email"),
-                 u["hash"], u.get("role", "admin"), now, now)
-            )
-        except Exception:
-            pass
-        # Siempre actualizar hash + desbloquear — la env var gana sobre lo que hay en DB.
-        # Permite recuperar acceso sin consola solo cambiando USER{n}_HASH en Railway.
-        try:
-            db.execute(
-                "UPDATE users SET password_hash=?, failed_attempts=0, locked_until=NULL, "
-                "updated_at=? WHERE username=?",
-                (u["hash"], now, uname)
-            )
-        except Exception:
-            pass
+            fp = hashlib.sha256(u["hash"].encode("utf-8")).hexdigest()
+            existe = db.execute("SELECT 1 FROM users WHERE username=?", (uname,)).fetchone()
+            previa = db.execute("SELECT hash_fp FROM env_user_applied WHERE username=?", (uname,)).fetchone()
+            if not existe:
+                db.execute(
+                    "INSERT OR IGNORE INTO users "
+                    "(id, username, display_name, email, password_hash, role, is_active, created_by, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 1, 'system', ?, ?)",
+                    (str(uuid.uuid4()), uname, u["display"], u.get("email"),
+                     u["hash"], u.get("role", "admin"), now, now))
+                aplicar = False
+            else:
+                aplicar = bool(previa) and previa["hash_fp"] != fp
+            if aplicar:
+                db.execute(
+                    "UPDATE users SET password_hash=?, failed_attempts=0, locked_until=NULL, "
+                    "updated_at=? WHERE username=?", (u["hash"], now, uname))
+                db.execute(
+                    "INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+                    "VALUES (NULL, NULL, 'sistema', 'clave_desde_configuracion', ?, NULL, ?)",
+                    (f"Se aplico la contraseña de la configuracion del servidor a la cuenta {uname}", now))
+            if aplicar or not previa:
+                db.execute("DELETE FROM env_user_applied WHERE username=?", (uname,))
+                db.execute("INSERT INTO env_user_applied (username, hash_fp, applied_at) VALUES (?, ?, ?)",
+                           (uname, fp, now))
+        except Exception as e:
+            print(f"[DB] ADVERTENCIA: no se pudo sincronizar la cuenta de la configuracion {uname} ({type(e).__name__})")
 
 
 def _migrate_to_unified_users():
@@ -3376,6 +3427,54 @@ def _save_photo_to_disk(project_id: str, photo: dict):
         print(f"[Photo] Error al persistir foto {_safe_log_id}: {e}")
 
 
+def _cond_rev(rev_esperada, prefijo=""):
+    """Condicion SQL (y su parametro) para 'la revision guardada sigue siendo la que lei'. Valida en SQLite y
+    PostgreSQL: con NULL se usa IS NULL. El nombre de columna es constante, nunca input."""
+    if rev_esperada is None:
+        return f"{prefijo}snapshot_rev IS NULL", ()
+    return f"{prefijo}snapshot_rev = ?", (rev_esperada,)
+
+
+def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
+    """Guardado completo del snapshot (alta o actualizacion) condicionado a que la revision guardada siga siendo
+    `rev_esperada` (la que se leyo antes de decidir). En PostgreSQL BEGIN IMMEDIATE no bloquea, asi que la
+    atomicidad la da el UPDATE condicionado. Devuelve False si otra sesion se adelanto (no se escribio nada)."""
+    cond, cparams = _cond_rev(rev_esperada, "projects.")
+    c_col, c_val, c_set = ((", code", ", ?", ", code=COALESCE(excluded.code, projects.code)")
+                           if _HAS_PROJECT_CODE else ("", "", ""))
+    cur = db.execute("""
+        INSERT INTO projects
+          (id, name, system_name, system_type, gamp_category, cliente,
+           status, snapshot_json, snapshot_rev, snapshot_stamp, created_by, created_at, updated_at""" + c_col + """)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?""" + c_val + """)
+        ON CONFLICT(id) DO UPDATE SET
+          name=excluded.name, system_name=excluded.system_name,
+          system_type=excluded.system_type, gamp_category=excluded.gamp_category,
+          cliente=excluded.cliente, snapshot_json=excluded.snapshot_json,
+          snapshot_rev=excluded.snapshot_rev, snapshot_stamp=excluded.snapshot_stamp,
+          updated_at=excluded.updated_at""" + c_set + """
+        WHERE """ + cond + """
+    """, ((proj_id,) + tuple(datos_proyecto) + ("in_progress", snapshot_str, now, stamp, usuario, now, now))
+         + ((code,) if _HAS_PROJECT_CODE else ()) + cparams)
+    return cur.rowcount == 1
+
+
+def _snapshot_guardar_delta(db, proj_id, snapshot_str, now, stamp, code, rev_esperada):
+    """Escritura de la sincronizacion por diferencias, condicionada a la revision leida (ver
+    _snapshot_guardar_completo). Devuelve False si otra sesion se adelanto."""
+    cond, cparams = _cond_rev(rev_esperada)
+    if _HAS_PROJECT_CODE:
+        cur = db.execute(
+            "UPDATE projects SET snapshot_json=?, snapshot_rev=?, snapshot_stamp=?, updated_at=?, "
+            "code=COALESCE(?, code) WHERE id=? AND " + cond,
+            (snapshot_str, now, stamp, now, code, proj_id) + cparams)
+    else:
+        cur = db.execute(
+            "UPDATE projects SET snapshot_json=?, snapshot_rev=?, snapshot_stamp=?, updated_at=? WHERE id=? AND " + cond,
+            (snapshot_str, now, stamp, now, proj_id) + cparams)
+    return cur.rowcount == 1
+
+
 class SyncHandler(BaseHTTPRequestHandler):
     """Handler que sirve archivos estaticos + endpoints /sync/*"""
 
@@ -4462,6 +4561,22 @@ class SyncHandler(BaseHTTPRequestHandler):
         # en el wizard, vive solo en IndexedDB hasta ahora), hay que vincularlo en Firmas acá --
         # _api_projects_create no es el único camino de alta, este upsert también lo es.
         is_new_project = not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone()
+
+        def _rechazo_conflicto(server_rev):
+            try:
+                db.execute("""
+                    INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                    VALUES (?, NULL, ?, 'snapshot_conflict', ?, ?, ?)
+                """, (proj_id, user.get("u"),
+                      "Subida rechazada: copia local atrasada respecto del servidor",
+                      self._get_client_ip(), now))
+                db.commit()
+            except Exception:
+                pass
+            return self._send_json(409, {
+                "ok": False, "conflict": True, "server_rev": server_rev,
+                "error": "El servidor tiene una versión más nueva del proyecto"})
+
         try:
             # Defensive: clear any stale aborted transaction left in the pooled connection.
             # get_transaction_status() == TRANSACTION_STATUS_INERROR means aborted.
@@ -4490,19 +4605,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     _base = None
                 if _base is None or _base + 0.001 < _cur_rev:
                     db.execute("ROLLBACK")
-                    try:
-                        db.execute("""
-                            INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
-                            VALUES (?, NULL, ?, 'snapshot_conflict', ?, ?, ?)
-                        """, (proj_id, user.get("u"),
-                              "Subida rechazada: copia local atrasada respecto del servidor",
-                              self._get_client_ip(), now))
-                        db.commit()
-                    except Exception:
-                        pass
-                    return self._send_json(409, {
-                        "ok": False, "conflict": True, "server_rev": _cur_rev,
-                        "error": "El servidor tiene una versión más nueva del proyecto"})
+                    return _rechazo_conflicto(_cur_rev)
             # Sellado por elemento (`_srev`): conserva el de lo que no cambió y marca lo nuevo, para que la
             # sincronización por diferencias sepa qué tocó cada sesión.
             try:
@@ -4530,22 +4633,22 @@ class SyncHandler(BaseHTTPRequestHandler):
                     _datos_proyecto = (_cur["name"], _cur["system_name"], _cur["system_type"], _cur["gamp_category"],
                                        _cur["cliente"])
                 _code = None
-            snapshot_str = json.dumps(sync_delta.stamp_entities(_old_snap, _snapshot_light, now))
-            _c_col, _c_val, _c_set = ((", code", ", ?", ",\n                  code=COALESCE(excluded.code, projects.code)")
-                                      if _HAS_PROJECT_CODE else ("", "", ""))
-            db.execute("""
-                INSERT INTO projects
-                  (id, name, system_name, system_type, gamp_category, cliente,
-                   status, snapshot_json, snapshot_rev, created_by, created_at, updated_at""" + _c_col + """)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?""" + _c_val + """)
-                ON CONFLICT(id) DO UPDATE SET
-                  name=excluded.name, system_name=excluded.system_name,
-                  system_type=excluded.system_type, gamp_category=excluded.gamp_category,
-                  cliente=excluded.cliente, snapshot_json=excluded.snapshot_json,
-                  snapshot_rev=excluded.snapshot_rev, updated_at=excluded.updated_at""" + _c_set + """
-            """, (
-                (proj_id,) + _datos_proyecto + ("in_progress", snapshot_str, now, user.get("u"), now, now)
-            ) + ((_code,) if _HAS_PROJECT_CODE else ()))
+            _estampado = sync_delta.stamp_entities(_old_snap, _snapshot_light, now)
+            snapshot_str = json.dumps(_estampado)
+            _stamp = sync_delta.max_stamp(_estampado)
+            if not _snapshot_guardar_completo(db, proj_id, _datos_proyecto, snapshot_str, now, _stamp,
+                                              user.get("u"), _code, _cur["snapshot_rev"] if _cur else None):
+                # Otra sesion guardo entre mi lectura y mi escritura: mismo rechazo que una copia atrasada.
+                db.execute("ROLLBACK")
+                _fila = db.execute("SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?",
+                                   (proj_id,)).fetchone()
+                try:
+                    _sn = json.loads(_fila["snapshot_json"]) if _fila and _fila["snapshot_json"] else {}
+                except Exception:
+                    _sn = {}
+                _srv_rev = (sync_delta.effective_rev(_fila["snapshot_rev"], _fila["updated_at"], _sn)
+                            if _fila else now)
+                return _rechazo_conflicto(_srv_rev)
             if not _cur:
                 _dar_acceso_creador(db, user, proj_id, self._get_client_ip())
             db.execute("COMMIT")
@@ -4684,15 +4787,13 @@ class SyncHandler(BaseHTTPRequestHandler):
                 if len(snapshot_str) > 5 * 1024 * 1024:
                     db.execute("ROLLBACK")
                     return self._send_json(413, {"ok": False, "error": "Snapshot demasiado grande (máx 5 MB)"})
-                if _HAS_PROJECT_CODE:
-                    db.execute(
-                        "UPDATE projects SET snapshot_json=?, snapshot_rev=?, updated_at=?, "
-                        "code=COALESCE(?, code) WHERE id=?",
-                        (snapshot_str, now, now, _extract_project_code(snap), proj_id))
-                else:
-                    db.execute(
-                        "UPDATE projects SET snapshot_json=?, snapshot_rev=?, updated_at=? WHERE id=?",
-                        (snapshot_str, now, now, proj_id))
+                if not _snapshot_guardar_delta(db, proj_id, snapshot_str, now, sync_delta.max_stamp(snap),
+                                               _extract_project_code(snap), row["snapshot_rev"]):
+                    # Otra sesion guardo entre mi lectura y mi escritura: se pide un guardado completo, que
+                    # compara contra la revision vigente (no se pisa nada).
+                    db.execute("ROLLBACK")
+                    return self._send_json(409, {"ok": False, "needFull": True,
+                                                 "error": "Hace falta un guardado completo"})
                 new_rev = now
                 _n = {k: len((changes.get(k) or {}).get("upsert") or []) + len((changes.get(k) or {}).get("remove") or [])
                       for k in sync_delta.KINDS}
@@ -4737,15 +4838,25 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         row = db.execute(
-            "SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?", (proj_id,)
+            "SELECT snapshot_rev, updated_at, snapshot_stamp FROM projects WHERE id=?", (proj_id,)
         ).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
-        try:
-            _sn = json.loads(row["snapshot_json"]) if row["snapshot_json"] else {}
-        except Exception:
-            _sn = {}
-        return self._send_json(200, {"ok": True, "rev": sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], _sn),
+        _stamp = row["snapshot_stamp"]
+        if _stamp is None:
+            # Fila anterior a la columna derivada (o escrita por fuera): se calcula una vez y se guarda.
+            _f = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
+            try:
+                _stamp = sync_delta.max_stamp(json.loads(_f["snapshot_json"])) if _f and _f["snapshot_json"] else 0.0
+            except Exception:
+                _stamp = 0.0
+            try:
+                db.execute("UPDATE projects SET snapshot_stamp=? WHERE id=? AND snapshot_stamp IS NULL", (_stamp, proj_id))
+            except Exception:
+                pass
+        # Mismo valor que effective_rev sobre el snapshot completo: el sello ya viene calculado en la columna.
+        _rev = max(sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], {}), float(_stamp or 0))
+        return self._send_json(200, {"ok": True, "rev": _rev,
                                      "updated_at": row["updated_at"] or 0,
                                      "docs_sig": _docs_signature(db, proj_id)})
 
@@ -7836,6 +7947,47 @@ class SyncHandler(BaseHTTPRequestHandler):
 # connections would create 50 threads. This subclass rejects connections beyond _MAX_THREADS.
 _MAX_THREADS = 32
 
+def _con_manejo_global(fn):
+    """Envuelve un do_*: una excepcion no prevista responde 500 JSON generico (si aun no se enviaron cabeceras),
+    registra en stderr solo el tipo de error, la ruta (sin query) y el lugar del codigo, y cierra la conexion."""
+    @functools.wraps(fn)
+    def envoltura(self):
+        self._cabeceras_enviadas = False
+        try:
+            return fn(self)
+        except (BrokenPipeError, ConnectionError, socket.timeout, TimeoutError):
+            self.close_connection = True      # el cliente se fue: nada que responder
+        except Exception as e:
+            try:
+                _ruta = urlparse(self.path).path[:200]
+                _tb = traceback.extract_tb(e.__traceback__)
+                _donde = f"{os.path.basename(_tb[-1].filename)}:{_tb[-1].lineno}" if _tb else "?"
+                sys.stderr.write(f"[ERROR] {type(e).__name__} en {self.command} {_ruta} ({_donde})\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+            self.close_connection = True
+            if not getattr(self, "_cabeceras_enviadas", False):
+                try:
+                    self._send_json(500, {"ok": False, "error": "Error interno"})
+                except Exception:
+                    pass
+    return envoltura
+
+
+def _marcar_cabeceras(fn):
+    @functools.wraps(fn)
+    def envoltura(self, *a, **k):
+        self._cabeceras_enviadas = True
+        return fn(self, *a, **k)
+    return envoltura
+
+
+for _m in ("do_GET", "do_POST", "do_PUT", "do_PATCH", "do_DELETE", "do_OPTIONS", "do_TRACE", "do_CONNECT"):
+    setattr(SyncHandler, _m, _con_manejo_global(getattr(SyncHandler, _m)))
+SyncHandler.send_response = _marcar_cabeceras(SyncHandler.send_response)
+
+
 class _BoundedServer(ThreadingHTTPServer):
     """ThreadingHTTPServer with a hard cap on concurrent request threads."""
     daemon_threads = True
@@ -7906,8 +8058,6 @@ def main():
                  "--host", "127.0.0.1", "--port", "8765",
                  "--log-level", "warning", "--no-access-log"],
                 cwd=_analytics_dir,
-                stdout=_subprocess.DEVNULL,
-                stderr=_subprocess.DEVNULL,
             )
             print(f"  Analytics service: arrancando en 127.0.0.1:8765 (PID {_analytics_proc.pid})")
         except Exception as _e:
