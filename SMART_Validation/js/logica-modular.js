@@ -106,7 +106,10 @@ function saveImageToDB(id, imageData, { upload = true } = {}) {
                 const projId = (window.ValidationSuite && window.ValidationSuite.projects
                     && window.ValidationSuite.projects.getActiveId()) || null;
                 window.VS.Storage.uploadEvidence(id, imageData).then((r) => {
-                    if (r && r.data && r.data.ok) {
+                    if (_clasificarEscrituraEvidencia(r) === 'rechazo') {
+                        // El servidor la rechazo (p. ej. prueba finalizada): reintentar no sirve; se avisa una sola vez.
+                        _avisarRechazoEvidencia(r);
+                    } else if (r && r.data && r.data.ok) {
                         // Ya está confirmado en el servidor -- si una lectura posterior en esta
                         // misma sesión la busca, que no la de por "sabida ausente" (ver caché en
                         // getImageFromDB) por un inventario corrido antes de esta subida.
@@ -845,10 +848,37 @@ function _enqueuePendingSync(kind, key, payload) {
 }
 window._enqueuePendingSync = _enqueuePendingSync;
 
+// Respuesta del servidor a una escritura de evidencia (subir, reemplazar, borrar):
+//  'ok' = confirmada; 'rechazo' = el servidor dijo que no (4xx que no es 401/408/429: reintentar no sirve);
+//  'reintentar' = sin red, 5xx, 401, 408 o 429 (puede salir bien mas tarde).
+function _clasificarEscrituraEvidencia(r) {
+    if (!r) return 'reintentar';
+    if (r.data && r.data.ok) return 'ok';
+    const st = Number(r.status) || 0;
+    if (st >= 400 && st < 500 && st !== 401 && st !== 408 && st !== 429) return 'rechazo';
+    return 'reintentar';
+}
+function _mensajeRechazoEvidencia(r) {
+    const d = (r && r.data) || {};
+    if (d.reason === 'finalizado') return 'No se pudo cambiar la evidencia porque la prueba está finalizada. Reabrila para modificarla.';
+    return d.error ? String(d.error) : ('El servidor rechazó el cambio de la evidencia (HTTP ' + ((r && r.status) || '?') + ').');
+}
+const _avisosEvidenciaDados = new Set();
+function _avisarRechazoEvidencia(r) {
+    const msg = _mensajeRechazoEvidencia(r);
+    if (_avisosEvidenciaDados.has(msg)) return;
+    _avisosEvidenciaDados.add(msg);
+    showNotification(msg, 'error', 9000);
+}
+
+// Reintentos de subida de imagenes: espera creciente (20 s x 2^intentos, tope 30 min) y tope de intentos.
+const _EVID_MAX_INTENTOS = 8;
 async function _retryEvidenceUpload(payload) {
-    if (!window.VS || !window.VS.Storage) return false;
-    const r = await window.VS.Storage.uploadEvidence(payload.rawImageId, payload.imageData).catch(() => null);
-    return !!(r && r.data && r.data.ok);
+    if (!window.VS || !window.VS.Storage) return 'reintentar';
+    const r = await window.VS.Storage.uploadEvidence(payload.rawImageId, payload.imageData, payload.projId).catch(() => null);
+    const c = _clasificarEscrituraEvidencia(r);
+    if (c === 'rechazo') _avisarRechazoEvidencia(r);
+    return c;
 }
 
 async function _retrySnapshotSync(payload) {
@@ -873,16 +903,38 @@ async function _retryExecutionSync(payload) {
 }
 
 let _flushingPendingSync = false;
-async function _flushPendingSyncQueue() {
+let _reabrirAgotados = true;   // la primera pasada de cada sesion vuelve a intentar lo que se habia dado por agotado
+async function _flushPendingSyncQueue(ignorarEspera) {
     if (_flushingPendingSync) return;
     if (navigator.onLine === false) return;  // ni intentar si el browser ya sabe que no hay red
     _flushingPendingSync = true;
     try {
         const items = await _pendingSyncAll();
+        const reabrir = _reabrirAgotados; _reabrirAgotados = false;
         for (const item of items) {
             let ok = false;
+            if (item.kind === 'evidence') {
+                if (item.agotado && !reabrir) continue;
+                if (!ignorarEspera && item.nextAt && item.nextAt > Date.now() && !(item.agotado && reabrir)) continue;
+                let c = 'reintentar';
+                try { c = await _retryEvidenceUpload(item.payload); } catch (_) { c = 'reintentar'; }
+                if (c === 'ok' || c === 'rechazo') { await _pendingSyncDelete(item.key); continue; }
+                item.attempts = (item.agotado && reabrir ? 0 : (item.attempts || 0)) + 1;
+                item.agotado = false;
+                if (item.attempts >= _EVID_MAX_INTENTOS) {
+                    item.agotado = true; item.nextAt = 0;
+                    if (!_avisosEvidenciaDados.has('agotado')) {
+                        _avisosEvidenciaDados.add('agotado');
+                        showNotification('Hay evidencias que no se pudieron subir al servidor. Siguen guardadas en este navegador; se vuelve a intentar al abrir la página de nuevo.', 'error', 9000);
+                    }
+                } else {
+                    item.nextAt = Date.now() + Math.min(20000 * Math.pow(2, item.attempts), 30 * 60 * 1000);
+                }
+                await _pendingSyncPut(item);
+                continue;
+            }
             try {
-                if (item.kind === 'evidence') ok = await _retryEvidenceUpload(item.payload);
+                if (false) { }
                 else if (item.kind === 'snapshot') ok = await _retrySnapshotSync(item.payload);
                 else if (item.kind === 'execution') ok = await _retryExecutionSync(item.payload);
             } catch (_) { ok = false; }
@@ -894,7 +946,7 @@ async function _flushPendingSyncQueue() {
     }
 }
 
-window.addEventListener('online', () => _flushPendingSyncQueue().catch(() => {}));
+window.addEventListener('online', () => _flushPendingSyncQueue(true).catch(() => {}));
 // Volvio la red: lo que quedo esperando por falta de conexion se reintenta ya (sin esperar el turno creciente).
 window.addEventListener('online', () => {
     let hubo = false;
@@ -1159,14 +1211,30 @@ async function _bulkSyncImagesToServer(projectId) {
         for (const tid of idsPruebas) if (k.startsWith(tid + '_')) return true;   // claves antiguas: <prueba>_<paso>
         return false;
     };
+    // Lo ya confirmado por el servidor en una pasada anterior no se vuelve a subir.
+    const hechasKey = `_imgSyncedIds_${projectId}`;
+    let hechas = new Set();
+    try { hechas = new Set(JSON.parse(localStorage.getItem(hechasKey) || '[]')); } catch (_) { hechas = new Set(); }
     const toUpload = {};
     for (const localId of keys) {
-        if (esDeEsteProyecto(localId)) toUpload[localId] = allImages[localId];
+        if (esDeEsteProyecto(localId) && !hechas.has(localId)) toUpload[localId] = allImages[localId];
     }
     const nSubir = Object.keys(toUpload).length;
-    if (nSubir) await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => {});
-    localStorage.setItem(flagKey, '1');
-    console.log(`[BulkSync] ${nSubir} de ${keys.length} imágenes locales sincronizadas al servidor (las demás son de otros proyectos)`);
+    let fallidas = 0;
+    if (nSubir) {
+        const res = await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => null);
+        if (res && Array.isArray(res.confirmed)) {
+            res.confirmed.forEach(k => hechas.add(k));
+            try { localStorage.setItem(hechasKey, JSON.stringify([...hechas])); } catch (_) {}
+            fallidas = (res.failed || []).length;
+            if (res.rechazo) _avisarRechazoEvidencia(res.rechazo);
+        } else {
+            fallidas = nSubir;   // sin respuesta del servidor
+        }
+    }
+    // La bandera solo se marca si el servidor confirmo TODAS; si alguna fallo, se reintenta (solo esas) en la proxima apertura.
+    if (!fallidas) localStorage.setItem(flagKey, '1');
+    console.log(`[BulkSync] ${nSubir - fallidas} de ${nSubir} imágenes subidas (de ${keys.length} locales; las demás son de otros proyectos o ya estaban confirmadas)${fallidas ? `; ${fallidas} sin confirmar, se reintenta al abrir` : ''}`);
 }
 
 /**
@@ -3208,17 +3276,34 @@ async function buildAexFromGestor() {
 
     await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
 
-    // SHA-256 de cada evidencia. Las cargadas con esta versión traen el del ORIGINAL (sha256Original, calculado sobre los bytes
-    // del archivo antes de cualquier reducción). Las anteriores no lo tienen y NO se inventa: se calcula sobre la imagen que
-    // hay guardada y se rotula como tal ('almacenada'), para que nadie lo tome por el hash del original.
-    const huellaAlmacenada = new Map();
+    // Huella de cada evidencia: SHA-256 de los bytes EXACTOS de la imagen guardada (la que se sube al servidor), calculada al
+    // exportar: siempre refleja la imagen vigente (si se edita o se reemplaza, cambia) y sirve igual para evidencias viejas
+    // (el original sin reducir no se conserva, asi que no hay nada que verificar contra el). Se coteja con el indice del
+    // servidor (sha256 de lo que guarda, u orig_sha256 de lo que recibio) y el resultado queda en hashVerificado.
+    const huellaGuardada = new Map();
     for (const t of testsConEvidencia) {
         for (const ev of (t.evidences || [])) {
-            if (ev.isEmpty || ev.sha256Original || !ev.image) continue;
+            if (ev.isEmpty || !ev.image) continue;
             const h = await sha256DeDataUri(ev.image);
-            if (h) huellaAlmacenada.set(ev, h);
+            if (h) huellaGuardada.set(ev, h);
         }
     }
+    let _indiceServidor = null;
+    try {
+        const pidAex = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        if (pidAex && window.VS && window.VS.Storage && window.VS.Storage.fetchEvidenceIndex && huellaGuardada.size) {
+            _indiceServidor = { pid: pidAex, idx: await window.VS.Storage.fetchEvidenceIndex(pidAex) };
+        }
+    } catch (_) { _indiceServidor = null; }
+    const _verificarConServidor = (t, ev, h) => {
+        if (!_indiceServidor || !_indiceServidor.idx || !h) return null;
+        const cid = (_indiceServidor.pid + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
+        const e = _indiceServidor.idx[cid];
+        if (!e) return null;   // el servidor aun no tiene esa imagen
+        const coincide = h === e.sha256 || h === e.orig_sha256;
+        if (!coincide) console.warn('[AEX] la huella local de ' + cid + ' no coincide con la del servidor');
+        return coincide;
+    };
 
     // Stats por estado del TC
     const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
@@ -3277,8 +3362,9 @@ async function buildAexFromGestor() {
             cameraMake: (ev.exif && ev.exif.cameraMake) || ev.cameraMake || null,
             cameraModel: (ev.exif && ev.exif.cameraModel) || ev.cameraModel || null,
             size: ev.size || ((ev.exif && ev.exif.size) ? ev.exif.size : null),
-            hash: ev.sha256Original || huellaAlmacenada.get(ev) || ev.hash || null,
-            hashTipo: ev.sha256Original ? 'original' : (huellaAlmacenada.get(ev) ? 'almacenada' : (ev.hash ? 'original' : null))
+            hash: huellaGuardada.get(ev) || null,
+            hashTipo: 'guardada',
+            hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev))
         }));
 
         return {
@@ -10950,7 +11036,29 @@ async function clearCanvas() {
 }
 
 
-function confirmImageEditor() {
+// Reemplazo de la imagen de una evidencia ya cargada (editor, rotacion): primero la sube; si el servidor la RECHAZA
+// (prueba o proyecto finalizado, sin permiso) no se cambia nada: queda la imagen anterior y se muestra el mensaje del
+// servidor. Sin red o con error 5xx el cambio se aplica y la subida queda en la cola de reintentos (saveImageToDB).
+async function _reemplazarImagenEvidencia(imageId, dataURL) {
+    if (window.VS && window.VS.Storage) {
+        const r = await window.VS.Storage.uploadEvidence(imageId, dataURL).catch(() => null);
+        const c = _clasificarEscrituraEvidencia(r);
+        if (c === 'rechazo') {
+            showNotification(_mensajeRechazoEvidencia(r), 'error', 9000);
+            return false;
+        }
+        await saveImageToDB(imageId, dataURL, { upload: c !== 'ok' }).catch(() => {});
+        if (c === 'ok') {
+            const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+            if (pid) _markServerImageKnownPresent(pid, imageId);
+        }
+        return true;
+    }
+    await saveImageToDB(imageId, dataURL, { upload: false }).catch(() => {});
+    return true;
+}
+
+async function confirmImageEditor() {
     if (!fabricCanvas || currentEditingIndex === null) return;
 
     const test = tests.find(t => t.id === activeTestId);
@@ -10964,15 +11072,17 @@ function confirmImageEditor() {
         quality: 0.9
     });
 
-    evidence.image = dataURL;
-    evidence.timestamp = new Date().toISOString();
-
     // Subir imagen editada al servidor para sincronización multi-sesión.
     // saveToStorage() usa upload:false para evitar re-subir imágenes que
-    // YA vienen del servidor; acá es una edición local nueva → upload:true.
+    // YA vienen del servidor; acá es una edición local nueva (se sube primero, ver _reemplazarImagenEvidencia).
     const _editImageId = evidenceImageKey(test, evidence);
-    saveImageToDB(_editImageId, dataURL, { upload: true }).catch(() => {});
+    const _aceptada = await _reemplazarImagenEvidencia(_editImageId, dataURL);
+    if (_aceptada) {
+        evidence.image = dataURL;
+        evidence.timestamp = new Date().toISOString();
+    }
 
+    if (!fabricCanvas) return;   // se cerro el editor mientras se subia
     fabricCanvas.dispose();
     fabricCanvas = null;
     currentEditingIndex = null;
@@ -10980,6 +11090,7 @@ function confirmImageEditor() {
     closeModal('modalImageEditor');
 
     renderWorkArea();
+    if (!_aceptada) return;   // el servidor lo rechazo: queda la imagen anterior (ya se aviso)
     saveToStorage();
 
     showNotification('Imagen editada correctamente');
@@ -11086,28 +11197,32 @@ async function deleteEvidence(index) {
     // junto a ensureTestEvidenceUidsMigrated).
     await ensureTestEvidenceUidsMigrated(test);
 
-    // Borrar imagen de IndexedDB y del servidor (R2 + DB) antes de quitar del array
+    // Borrar imagen del servidor (R2 + DB) y de IndexedDB antes de quitar del array.
+    // Primero el servidor: si lo rechaza (prueba/proyecto finalizado, sin permiso) o no responde, NO se borra nada
+    // del navegador ni de la pantalla y se muestra el mensaje del servidor. Solo se quita local con su confirmacion.
     if (!evidence.isEmpty && (evidence.image || evidence.hasImage)) {
         const imageId = evidenceImageKey(test, evidence);
-        deleteImageFromDB(imageId).catch(() => {});
-        if (window.VS && window.VS.Storage) {
-            window.VS.Storage.deleteEvidence(imageId).catch(() => {});
-        }
         // Compat (2026-10-07): si esta evidencia es de antes del fix y nunca se auto-reparó
         // (nunca se leyó en esta sesión), la foto real puede seguir viviendo SOLO bajo la
         // clave vieja por step -- borrar también esa, o quedaría huérfana y un vecino que
         // más tarde herede ese mismo step (renumberSteps) podría "encontrarla" por el
         // fallback de loadEvidenceImage y mostrarla como propia -- el mismo bug original,
         // acotado a datos que todavía no pasaron por este fix.
+        const ids = [imageId];
         if (evidence.step != null) {
             const legacyId = `${test.id}_evidence_${evidence.step}`;
-            if (legacyId !== imageId) {
-                deleteImageFromDB(legacyId).catch(() => {});
-                if (window.VS && window.VS.Storage) {
-                    window.VS.Storage.deleteEvidence(legacyId).catch(() => {});
+            if (legacyId !== imageId) ids.push(legacyId);
+        }
+        if (window.VS && window.VS.Storage) {
+            for (const id of ids) {
+                const r = await window.VS.Storage.deleteEvidence(id).catch(() => ({ ok: false, error: 'No se pudo contactar con el servidor: la evidencia no se eliminó.' }));
+                if (r && r.ok === false) {
+                    showNotification(r.error || 'El servidor no permitió eliminar la evidencia.', 'error', 9000);
+                    return;
                 }
             }
         }
+        for (const id of ids) deleteImageFromDB(id).catch(() => {});
     }
 
     // Eliminar del array en memoria
@@ -12230,9 +12345,14 @@ async function clearEvidenceImagesOnly() {
 
     showNotification('Borrando imágenes del servidor…', 'info');
 
-    // 1. Borrar de R2 + evidence_images + test_executions en el servidor
+    // 1. Borrar de R2 + evidence_images + test_executions en el servidor. Si lo rechaza (proyecto o pruebas
+    //    finalizadas, sin permiso) o no responde, no se toca nada del navegador y se muestra el mensaje del servidor.
     if (window.VS && window.VS.Storage) {
-        await window.VS.Storage.deleteAllEvidence(projId).catch(() => {});
+        const r = await window.VS.Storage.deleteAllEvidence(projId).catch(() => null);
+        if (!r || !r.data || r.data.ok !== true) {
+            showNotification((r && r.data && r.data.error) || 'No se pudo contactar con el servidor: las imágenes no se borraron.', 'error', 9000);
+            return;
+        }
     }
 
     // 2. Borrar de IndexedDB local
@@ -13730,10 +13850,11 @@ function rotateEvidence(index) {
     if (!evidence || evidence.isEmpty || !evidence.image) return;
 
     const img = new Image();
-    img.onload = function () {
+    img.onload = async function () {
         const currentRotation = evidence._rotation || 0;
         const newRotation = (currentRotation + 90) % 360;
         const newDataUrl = compressWithRotation(img, newRotation);
+        if (!await _reemplazarImagenEvidencia(evidenceImageKey(test, evidence), newDataUrl)) return;   // rechazada: queda la anterior
         evidence.image = newDataUrl;
         evidence._rotation = newRotation;
         const swap = newRotation === 90 || newRotation === 270;
@@ -13741,7 +13862,6 @@ function rotateEvidence(index) {
         if (parts.length === 2) {
             evidence.dimensions = swap ? `${parts[1]}x${parts[0]}` : `${parts[0]}x${parts[1]}`;
         }
-        try { saveImageToDB(evidenceImageKey(test, evidence), newDataUrl); } catch (e) { /* silenciar */ }
         saveToStorage();
         renderWorkArea();
     };

@@ -1,4 +1,4 @@
-// AEX liviano: huella SHA-256 del original, reduccion de TODAS las capturas dentro del PDF, registro de auditoria
+// AEX liviano: huella SHA-256 de la imagen de evidencia guardada, reduccion de TODAS las capturas dentro del PDF, registro de auditoria
 // y ciclo exportar sesion -> navegador limpio -> AEX con el mismo contenido.
 // Servidores de prueba: puerto 12500-12599, base y carpeta temporales, 127.0.0.1; se matan solo los propios.
 // Uso: node tests/docs/aex.e2e.cjs     (variable opcional SV_PYTHON; Playwright via tests/_playwright.cjs)
@@ -82,19 +82,19 @@ async function armarProyecto(page, imgs) {
     const imgs = await crearCapturas(A); const huellas = imgs.map(sha);
     await armarProyecto(A, imgs);
 
-    // 1) SHA-256 del ORIGINAL al cargar la evidencia
-    const guardadas = await A.evaluate(() => tests[0].evidences.map(e => e.sha256Original || null));
-    ok(JSON.stringify(guardadas) === JSON.stringify(huellas), 'cada evidencia guarda el SHA-256 de los bytes originales (antes de reducir)');
+    // 1) SHA-256 de la imagen guardada: la huella es de los bytes exactos de la imagen que se guarda (y se sube)
+    const huellasG = (await A.evaluate(() => tests[0].evidences.map(e => e.image))).map(sha);
+    ok(huellasG.length === 3 && huellasG.every(h => /^[0-9a-f]{64}$/.test(h)), 'hay 3 imagenes guardadas con huella calculable (' + huellasG.length + ')');
     const distinta = await A.evaluate(() => tests[0].evidences[0].image.length);
     ok(distinta > 0, 'la imagen guardada sigue en el sistema (no se modifica)');
 
     // 2) el AEX arma el hash y lo muestra
     const aex = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const t = j.secciones.find(s => s.tipo === 'aex-registro-tc').tests[0]; return t.evidencias.map(e => ({ hash: e.hash, tipo: e.hashTipo })); });
-    ok(aex.length === 3 && aex.every((e, i) => e.hash === huellas[i] && e.tipo === 'original'), 'el JSON del AEX lleva el hash del original y lo rotula como original');
+    ok(aex.length === 3 && aex.every((e, i) => e.hash === huellasG[i] && e.tipo === 'guardada'), 'el JSON del AEX lleva el SHA-256 de la imagen guardada y la rotula como guardada');
 
-    // 2b) evidencia vieja (sin hash del original): no se inventa; se calcula sobre lo almacenado y se rotula como tal
-    const vieja = await A.evaluate(async () => { const ev = tests[0].evidences[2]; const guardado = ev.sha256Original; delete ev.sha256Original; activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const e = j.secciones.find(s => s.tipo === 'aex-registro-tc').tests[0].evidencias[2]; const esperado = await sha256DeDataUri(ev.image); ev.sha256Original = guardado; return { hash: e.hash, tipo: e.hashTipo, esperado }; });
-    ok(vieja.tipo === 'almacenada' && vieja.hash === vieja.esperado, 'evidencia sin hash del original: el AEX muestra el de la imagen almacenada y lo rotula "almacenada", sin pasarlo por original');
+    // 2b) evidencia vieja (solo con sha256Original, un hash que ya no se usa): se exporta igual, con la huella de la imagen guardada
+    const vieja = await A.evaluate(async () => { const ev = tests[0].evidences[2]; const guardado = ev.sha256Original; ev.sha256Original = 'f'.repeat(64); activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const e = j.secciones.find(s => s.tipo === 'aex-registro-tc').tests[0].evidencias[2]; const esperado = await sha256DeDataUri(ev.image); ev.sha256Original = guardado; return { hash: e.hash, tipo: e.hashTipo, esperado }; });
+    ok(vieja.tipo === 'guardada' && vieja.hash === vieja.esperado && vieja.hash === huellasG[2], 'evidencia vieja con sha256Original: el AEX muestra la huella de la imagen guardada, no la del original');
 
     // 3) PDF: reduccion de todas las capturas + hash visible
     const r = await A.evaluate(async () => {
@@ -111,8 +111,8 @@ async function armarProyecto(page, imgs) {
     console.log('     PDF ' + r.pdfKB + ' KB; imagenes en el PDF: ' + JSON.stringify(r.dims));
     ok(r.dims.length === 3 && r.dims.every(d => d && Math.max(d.w, d.h) <= 1600), 'TODAS las capturas del AEX (incluida la de 1920 px y menor a 150 KB) quedan con lado mayor <= 1600 px');
     const defTexto = await A.evaluate(async () => { let def = null; const prev = window.pdfMake.createPdf; window.pdfMake.createPdf = function (d, ...x) { def = d; return prev.call(this, d, ...x); }; activeProtocolId = 'p1'; const j = await buildAexFromGestor(); await window.ValidationSuite.renderDocument(j, { download: false }); window.pdfMake.createPdf = prev; return JSON.stringify(def, (k, v) => (k === 'image' && typeof v === 'string' && v.length > 200 ? '[img]' : v)); });
-    ok(huellas.every(h => defTexto.includes(h)), 'el PDF muestra los 3 SHA-256 completos (64 caracteres)');
-    ok(/original/i.test(defTexto) && /reducid/i.test(defTexto), 'el PDF aclara que la imagen es una copia reducida y que el hash es del original');
+    ok(huellasG.every(h => defTexto.includes(h)), 'el PDF muestra los 3 SHA-256 completos (64 caracteres)');
+    ok(/SHA-256 de la imagen de evidencia guardada/.test(defTexto) && /reducid/i.test(defTexto) && !/captura original \(sin reducir\)/.test(defTexto), 'el PDF rotula la huella como de la imagen de evidencia guardada y aclara que la imagen del anexo es una copia reducida');
 
     // 4) registro de auditoria del AEX generado
     const reg = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const blob = await window.ValidationSuite.renderDocument(j, { download: false }); return typeof registrarAexGenerado === 'function' ? await registrarAexGenerado(j, blob) : 'no existe'; });
@@ -137,7 +137,7 @@ async function armarProyecto(page, imgs) {
       await B.evaluate((b64) => { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < a.length; i++) a[i] = bin.charCodeAt(i); importSessionJSON(new File([a], 'x.json', { type: 'application/json' })); }, b64);
       await esperar(3000);
       const res = await B.evaluate(async () => { activeProtocolId = (protocols[0] || {}).id; const j = await buildAexFromGestor(); const t = (j.secciones.find(s => s.tipo === 'aex-registro-tc') || {}).tests || []; return t.flatMap(x => x.evidencias.map(e => ({ step: e.step, hash: e.hash, tieneImagen: typeof e.image === 'string' && e.image.startsWith('data:image') }))); });
-      ok(limpio && res.length === 3 && res.every((e, i) => e.hash === huellas[i] && e.tieneImagen), `ciclo (${etq}): navegador limpio carga la sesion y el AEX tiene las mismas 3 evidencias con los mismos hashes`);
+      ok(limpio && res.length === 3 && res.every((e, i) => e.hash === huellasG[i] && e.tieneImagen), `ciclo (${etq}): navegador limpio carga la sesion y el AEX tiene las mismas 3 evidencias con los mismos hashes`);
       await ctxB.close();
     }
   } catch (e) { console.log('ERROR de la prueba:', e.stack || e); fallos++; }
