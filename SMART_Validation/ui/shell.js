@@ -27,6 +27,9 @@ const principal = document.getElementById('sv-contenido');
 const vista = document.getElementById('sv-vista');
 const clasica = document.getElementById('sv-clasica');
 const botonMenu = document.getElementById('sv-menu');
+// Ruta de navegacion (migas): arriba del contenido, antes de la vista. Se arma en renderNav.
+const migas = el('nav', { class: 'sv-migas', 'aria-label': 'Ruta de navegación', hidden: true });
+principal.insertBefore(migas, vista);
 
 let usuario = null;
 let ticket = 0;
@@ -51,7 +54,31 @@ async function cerrarSesion() {
   location.replace('/login.html');
 }
 
+// Migas: donde estoy y como volver. En Proyectos no hacen falta. El ultimo tramo es la pagina actual.
+function renderMigas(ruta, proyecto) {
+  vaciar(migas);
+  let tramos = null;
+  if (ruta.vista === 'proyecto') {
+    tramos = [['Proyectos', '#proyectos'],
+      [(proyecto && proyecto.name) || 'Proyecto', buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: seccionInicial() })],
+      [TITULOS_PROYECTO[ruta.seccion] || 'Sección', null]];
+  } else if (ruta.vista === 'gestionar') {
+    tramos = [['Proyectos', '#proyectos'], ['Gestionar proyectos', null]];
+  } else if (ruta.vista === 'admin') {
+    tramos = [['Administración', null], [ruta.seccion === 'auditoria-local' ? 'Registro local' : (TITULOS_ADMIN[ruta.seccion] || 'Sección'), null]];
+  }
+  migas.hidden = !tramos;
+  if (!tramos) return;
+  migas.appendChild(el('ol', { class: 'sv-migas__lista' }, tramos.map(([texto, hash], i) => {
+    const ultimo = i === tramos.length - 1;
+    return el('li', { class: 'sv-migas__item' }, hash && !ultimo
+      ? el('a', { href: hash }, texto)
+      : el('span', { class: ultimo ? 'sv-migas__actual' : null, 'aria-current': ultimo ? 'page' : null }, texto));
+  })));
+}
+
 function renderNav(ruta, proyecto) {
+  renderMigas(ruta, proyecto);
   vaciar(nav);
   nav.appendChild(el('div', { class: 'sv-nav__marca' },
     el('div', { class: 'sv-nav__logo', 'aria-hidden': 'true' }, 'SV'),
@@ -60,16 +87,19 @@ function renderNav(ruta, proyecto) {
       el('span', { class: 'sv-nav__org' }, 'DRP Assurance'))));
 
   if (ruta.vista === 'proyecto') {
-    const grupo = el('div', { class: 'sv-nav__grupo' },
-      enlace('← Todos los proyectos', '#proyectos', false),
-      el('div', { class: 'sv-nav__proyecto' },
+    nav.appendChild(el('div', { class: 'sv-nav__grupo' },
+      el('a', { class: 'sv-nav__item sv-nav__volver', href: '#proyectos' },
+        el('span', { class: 'sv-nav__flecha', 'aria-hidden': 'true' }, '←'), 'Todos los proyectos'),
+      el('div', { class: 'sv-nav__proyecto', role: 'group', 'aria-label': 'Proyecto abierto' },
         proyecto && (proyecto.code || proyecto.system_name) ? el('span', { class: 'sv-nav__codigo' }, proyecto.code || proyecto.system_name) : null,
         el('span', { class: 'sv-nav__proyecto-nombre' }, (proyecto && proyecto.name) || 'Proyecto'),
-        proyecto && proyecto.local ? el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Solo en este equipo') : null));
-    seccionesProyecto(usuario).forEach((s) => {
-      grupo.appendChild(enlace(TITULOS_PROYECTO[s], buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s));
-    });
-    nav.appendChild(grupo);
+        proyecto && proyecto.local ? el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Solo en este equipo') : null)));
+    const secciones = seccionesProyecto(usuario);
+    if (secciones.length) {
+      nav.appendChild(el('div', { class: 'sv-nav__grupo', role: 'group', 'aria-labelledby': 'sv-nav-secciones' },
+        el('span', { class: 'sv-nav__titulo', id: 'sv-nav-secciones' }, 'Secciones'),
+        secciones.map((s) => enlace(TITULOS_PROYECTO[s], buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s))));
+    }
   } else {
     const general = navegacionGeneral(usuario);
     nav.appendChild(el('div', { class: 'sv-nav__grupo' },
@@ -130,6 +160,11 @@ function mostrarSinAcceso(ruta) {
     el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo)),
     el('div', { class: 'sv-aviso', role: 'note' }, 'Tu cuenta no tiene acceso a SMART Validation.'));
   return titulo;
+}
+
+// Titulo de la pestaña del navegador: seccion · proyecto · SMART Validation.
+function tituloProyecto(proyecto) {
+  return proyecto && proyecto.name ? ' · ' + proyecto.name : '';
 }
 
 function irAProyectos(aviso) {
@@ -206,7 +241,8 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Proyectos · SMART Validation';
     titulo = await renderProyectos({
-      vista, aviso,
+      vista, aviso, usuario,
+      alCrearProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: 'accesos' }); },
       irAProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: seccionInicial() }); },
       nuevoProyecto: () => { location.hash = buildHash({ vista: 'gestionar' }); },
       gestionarProyectos: () => { location.hash = buildHash({ vista: 'gestionar' }); },
@@ -228,14 +264,14 @@ async function enrutar() {
     // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = TITULOS_PROYECTO[ruta.seccion] + ' · SMART Validation';
+    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · SMART Validation';
     const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx) : await renderReporteEjecuciones(ctx);
   } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'documentos' || ruta.seccion === 'resumen')) {
     // Pantallas propias del marco. Documentos puede mostrar la clasica dentro de si misma (modoClasica).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = TITULOS_PROYECTO[ruta.seccion] + ' · SMART Validation';
+    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · SMART Validation';
     const ctx = {
       vista, clasica, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null,
       modoClasica: (activo) => { if (vigente()) principal.classList.toggle('sv-contenido--clasica', activo); },
@@ -250,7 +286,7 @@ async function enrutar() {
     else if (ruta.vista === 'admin') clave = 'admin/' + ruta.seccion;
     else clave = ruta.vista;
     const def = SECCIONES[clave] || { titulo: 'Sección', acciones: [] };
-    document.title = def.titulo + ' · SMART Validation';
+    document.title = def.titulo + (ruta.vista === 'proyecto' ? tituloProyecto(proyecto) : '') + ' · SMART Validation';
     let aviso = null;
     if (def.aviso) {
       const d = def.aviso.destino;
@@ -258,7 +294,7 @@ async function enrutar() {
         hash: buildHash(d.vista === 'proyecto' ? { vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: d.seccion } : d) };
     }
     titulo = await renderSeccionClasica({
-      vista, clasica, titulo: def.titulo, subtitulo, acciones: accionesClasicas(clave, usuario, def.acciones), aviso,
+      vista, clasica, titulo: def.titulo, subtitulo, acciones: accionesClasicas(clave, usuario, def.acciones), principales: def.principales, aviso,
       alMostrar: () => { if (vigente() && ruta.vista === 'gestionar') idAlEntrar = proyectoActivo(); },
       proyectoId: ruta.vista === 'proyecto' ? ruta.proyectoId : null,
       autoEjecutar: ruta.vista === 'gestionar' ? 'btnSuiteProyectos' : null,
@@ -266,6 +302,7 @@ async function enrutar() {
       alFallarProyecto: () => irAProyectos('No se pudo abrir el proyecto')
     });
   }
+  if (vigente()) principal.scrollTop = 0;   // cada seccion empieza arriba
   if (vigente() && titulo && !primeraVez) titulo.focus({ preventScroll: true });
   primeraVez = false;
 }

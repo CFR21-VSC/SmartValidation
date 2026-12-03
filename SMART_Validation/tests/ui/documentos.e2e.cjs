@@ -134,10 +134,10 @@ async function crearProyecto(base, nombre, sistema) {
     const esperadas = SECCIONES.documentos.acciones;
     const marcoClasico = p.frames().find(f => f !== p.mainFrame());
     const etiquetas = new Map((await marcoClasico.evaluate(() => window.SVLegacy.listActions())).map(a => [a.key, a.label]));
-    await p.waitForSelector('.sv-zona-clasica .sv-barra-acciones button', { timeout: 10000 });
-    const rotulos = await p.locator('.sv-zona-clasica .sv-barra-acciones button').allTextContents();
-    await p.locator('.sv-zona-clasica details.sv-mas summary').click();
-    const rotulosTodos = (await p.locator('.sv-zona-clasica .sv-barra-acciones button').allTextContents()).map(s => s.trim());
+    await p.waitForSelector('.sv-cabecera .sv-barra-acciones button', { timeout: 10000 });
+    const rotulos = await p.locator('.sv-cabecera .sv-barra-acciones button').allTextContents();
+    await p.locator('.sv-cabecera details.sv-mas summary').click();
+    const rotulosTodos = (await p.locator('.sv-cabecera .sv-barra-acciones button').allTextContents()).map(s => s.trim());
     const faltanAcc = esperadas.filter(k => !rotulosTodos.includes(etiquetas.get(k)));
     ok(esperadas.length >= 20 && faltanAcc.length === 0, '(clásica) la barra conserva las ' + esperadas.length + ' acciones de Documentos' + (faltanAcc.length ? ' - FALTAN ' + faltanAcc : ''));
     ok(rotulos.length > 0, '(clásica) barra de acciones visible');

@@ -98,7 +98,7 @@ async function crearProyecto(base, datos) {
     const filaSin = p.locator('table.sv-tabla tbody tr', { hasText: 'XSS-001' });
     ok((await filaSin.locator('.sv-etapas__texto').innerText()).trim() === 'Sin documentos', '(avance) proyecto sin documentos: "Sin documentos"');
     ok(/Cierre pendiente\. Sin documentos\.$/.test(await filaSin.locator('[role="img"]').getAttribute('aria-label')), '(avance) aria-label de un proyecto sin documentos');
-    ok((await filaAv.locator('td').nth(5).innerText()).trim() === 'Solo administradores', '(acceso) sin accesos explicitos: "Solo administradores"');
+    ok((await filaAv.locator('td').nth(5).innerText()).trim() === 'Sin personas asignadas', '(acceso) sin accesos explicitos: "Sin personas asignadas"');
     ok(await filaAv.locator('.sv-etapas__sin-dato').count() === 0, '(firmas) con Firmas disponible no aparece "Sin dato de Firmas"');
     // URS figura "approved" en la base local pero Firmas lo tiene en revision: no cuenta (2 aprobados, no 3)
     ok((await filaAv.locator('.sv-etapas__texto').innerText()).trim() === '2 de 4 documentos aprobados', '(firmas) el estado local "approved" de URS no cuenta como aprobado');
@@ -137,7 +137,7 @@ async function crearProyecto(base, datos) {
     ok(await marco.evaluate(() => window.SVLegacy.activeProjectId()) === idSeguro, '(c) activeProjectId() es el proyecto elegido');
     ok(await p.locator('iframe').isVisible(), '(c) el iframe esta visible cuando termina de abrir');
     await p.waitForSelector('.sv-barra-acciones button', { timeout: 5000 });
-    ok(await p.locator('.sv-barra-acciones > button').count() === 8, '(c) ejecucion muestra 8 acciones visibles');
+    ok(await p.locator('.sv-barra-acciones > button').count() === 4, '(c) ejecucion muestra 4 acciones a la vista (el resto en Mas acciones)');
     ok(await p.locator('details.sv-mas summary').isVisible(), '(c) hay "Mas acciones" para el resto');
     await p.locator('details.sv-mas summary').click();
     ok(await p.locator('details.sv-mas .sv-mas__panel button').first().isVisible(), '(c) el panel de mas acciones se despliega');

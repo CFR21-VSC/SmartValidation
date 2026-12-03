@@ -179,14 +179,16 @@ async function crearProyecto(base, datos) {
           ok(!(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (la lista no muestra la pagina clasica)');
           await m.getByRole('button', { name: 'Editor clásico', exact: true }).click();
           await m.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
-          await m.waitForSelector('.sv-zona-clasica .sv-barra-acciones button', { timeout: 10000 });
-          if (await m.locator('.sv-zona-clasica details.sv-mas summary').count()) await m.locator('.sv-zona-clasica details.sv-mas summary').click();
-          const rot = await m.locator('.sv-zona-clasica .sv-barra-acciones button').allTextContents();
+          await m.waitForSelector('.sv-cabecera .sv-barra-acciones button', { timeout: 10000 });
+          if (await m.locator('.sv-cabecera details.sv-mas summary').count()) await m.locator('.sv-cabecera details.sv-mas summary').click();
+          const rot = await m.locator('.sv-cabecera .sv-barra-acciones button').allTextContents();
           const falt = def.acciones.filter(k => !rot.map(x => x.trim()).includes(etiqueta.get(k)));
           ok(falt.length === 0 && await m.locator('iframe').isVisible(), '(c) ' + clave + ': el editor clasico ofrece las ' + def.acciones.length + ' acciones' + (falt.length ? ' - FALTAN: ' + falt.join(', ') : ''));
           continue;
         }
-        ok(await m.locator('.sv-barra-acciones button').count() === 0 && !(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (sin pagina clasica ni botones clasicos)');
+        // Solo se admiten botones propios del marco ('Sumar persona' en Accesos); ninguno de la pagina clasica.
+        const propios = (await m.locator('.sv-barra-acciones button').allTextContents()).map(x => x.trim()).filter(x => x !== 'Sumar persona' && x !== 'Nuevo proyecto');
+        ok(propios.length === 0 && !(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (sin pagina clasica ni botones clasicos)');
         continue;
       }
       await m.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });

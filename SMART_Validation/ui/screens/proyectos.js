@@ -2,6 +2,8 @@
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { avanceCiclo } from '../ciclo.js';
+import { puede, nuevoProyectoNativo, seccionInicialProyecto } from '../permisos.js';
+import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 
 const ESTADOS = {
   in_progress: ['En curso', 'atencion'],
@@ -64,7 +66,7 @@ export function normalizarFirma(datos) {
 }
 
 export function textoAcceso(n) {
-  if (n === 0) return 'Solo administradores';
+  if (n === 0) return 'Sin personas asignadas';
   return n === 1 ? '1 persona' : n + ' personas';
 }
 
@@ -74,19 +76,28 @@ function coincide(p, filtro) {
   return [p.name, p.cliente, p.system_name, p.code].some((v) => v && String(v).toLowerCase().includes(q));
 }
 
-// ctx: { vista, aviso?, irAProyecto(id), nuevoProyecto(), gestionarProyectos(), vigente() }
+const CATEGORIAS_GAMP = [['', 'Sin definir'], ['1', 'Categoría 1'], ['3', 'Categoría 3'], ['4', 'Categoría 4'], ['5', 'Categoría 5']];
+
+// ctx: { vista, usuario, aviso?, irAProyecto(id), alCrearProyecto(id), nuevoProyecto(), gestionarProyectos(), vigente() }
+// Lo que se muestra depende del rol, pero solo para ordenar la pantalla: el servidor decide y rechaza lo que no corresponde.
 export async function renderProyectos(ctx) {
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Proyectos');
   const resumen = el('span', { class: 'sv-sub' }, '');
   const campo = el('input', { class: 'sv-campo sv-campo--busqueda', type: 'search', placeholder: 'Proyecto, cliente o código', 'aria-label': 'Filtrar proyectos' });
-  const nuevo = el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: () => ctx.nuevoProyecto() } }, 'Nuevo proyecto');
-  const mas = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => ctx.gestionarProyectos() } }, 'Más acciones de proyectos');
+  const puedeCrear = puede(ctx.usuario, 'crear_proyecto');
+  const puedeGestionar = puede(ctx.usuario, 'editar_datos_proyecto');   // administrador
+  const nativo = nuevoProyectoNativo(ctx.usuario);                       // superadministrador
+  const seccionFila = seccionInicialProyecto(ctx.usuario) || 'ejecucion';
+  const crear = () => (nativo ? dialogoNuevo() : ctx.nuevoProyecto());
+  const nuevo = puedeCrear ? el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: crear } }, 'Nuevo proyecto') : null;
+  const mas = puedeGestionar ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => ctx.gestionarProyectos() } }, 'Más acciones de proyectos') : null;
   const cuerpo = el('div', { class: 'sv-proyectos__cuerpo' });
   vaciar(ctx.vista);
   ctx.vista.append(
     el('div', { class: 'sv-cabecera' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, resumen),
-      campo, mas, nuevo),
+      campo,
+      (mas || nuevo) ? el('div', { class: 'sv-barra-acciones', role: 'group', 'aria-label': 'Acciones de proyectos' }, mas, nuevo) : null),
     ...(ctx.aviso ? [el('div', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, ctx.aviso)] : []),
     cuerpo
   );
@@ -100,10 +111,14 @@ export async function renderProyectos(ctx) {
     const visibles = proyectos.filter((p) => coincide(p, filtro));
     resumen.textContent = proyectos.length === 1 ? '1 proyecto' : proyectos.length + ' proyectos';
     if (!proyectos.length) {
-      cuerpo.appendChild(el('div', { class: 'sv-vacio' },
-        el('p', { class: 'sv-vacio__titulo' }, 'Todavía no hay proyectos'),
-        el('p', null, 'Creá el primero para empezar el ciclo de validación.'),
-        el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: () => ctx.nuevoProyecto() } }, 'Nuevo proyecto')));
+      cuerpo.appendChild(puedeCrear
+        ? el('div', { class: 'sv-vacio' },
+          el('p', { class: 'sv-vacio__titulo' }, 'Todavía no hay proyectos'),
+          el('p', null, 'Creá el primero para empezar el ciclo de validación.'),
+          el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: crear } }, 'Nuevo proyecto'))
+        : el('div', { class: 'sv-vacio' },
+          el('p', { class: 'sv-vacio__titulo' }, 'Todavía no tenés acceso a ningún proyecto.'),
+          el('p', null, 'Pedile acceso a quien administra el sistema.')));
       return;
     }
     if (!visibles.length) {
@@ -112,22 +127,24 @@ export async function renderProyectos(ctx) {
     }
     // La columna Acceso solo existe si el servidor mando access_count (solo para administradores).
     const conAcceso = proyectos.some((p) => typeof p.access_count === 'number');
+    // La columna Avance solo existe si el servidor mando doc_status (solo para quien trabaja los documentos).
+    const conAvance = proyectos.some((p) => p.doc_status !== undefined && p.doc_status !== null);
     const filas = visibles.map((p) => el('tr', { class: 'sv-fila-click', on: { click: () => ctx.irAProyecto(p.id) } },
       el('td', null,
         el('a', {
           class: 'sv-enlace-fila',
-          href: '#proyecto/' + encodeURIComponent(p.id) + '/ejecucion',
+          href: '#proyecto/' + encodeURIComponent(p.id) + '/' + seccionFila,
           on: { click: (ev) => ev.stopPropagation() }
         }, p.name || 'Sin nombre'),
         (p.code || p.system_name) ? el('div', { class: 'sv-codigo sv-suave' }, p.code || p.system_name) : null),
       el('td', null, p.cliente || '—'),
       el('td', null, p.gamp_category || '—'),
-      el('td', { 'data-avance': p.id }, celdaAvance(p.doc_status, firmas[p.id])),
+      conAvance ? el('td', { 'data-avance': p.id }, celdaAvance(p.doc_status, firmas[p.id])) : null,
       el('td', null, pildoraEstado(p.status)),
       conAcceso ? el('td', { class: 'sv-suave' }, textoAcceso(p.access_count)) : null,
       el('td', { class: 'sv-suave' }, formatearFecha(p.updated_at))
     ));
-    const columnas = ['Proyecto', 'Cliente', 'GAMP', 'Avance', 'Estado', conAcceso ? 'Acceso' : null, 'Última actividad'].filter(Boolean);
+    const columnas = ['Proyecto', 'Cliente', 'GAMP', conAvance ? 'Avance' : null, 'Estado', conAcceso ? 'Acceso' : null, 'Última actividad'].filter(Boolean);
     cuerpo.appendChild(el('div', { class: 'sv-tabla-caja' },
       el('table', { class: 'sv-tabla' },
         el('thead', null, el('tr', null,
@@ -173,7 +190,8 @@ export async function renderProyectos(ctx) {
       if (!ctx.vigente()) return;
       proyectos = Array.isArray(datos.projects) ? datos.projects : [];
       pintarTabla();
-      cargarFirmas(proyectos).catch(() => {});   // sin await: la tabla ya es usable
+      // sin await: la tabla ya es usable. Sin doc_status no hay columna Avance y no se pide nada a Firmas.
+      if (proyectos.some((p) => p.doc_status !== undefined && p.doc_status !== null)) cargarFirmas(proyectos).catch(() => {});
     } catch (e) {
       if (!ctx.vigente()) return;
       vaciar(cuerpo);
@@ -182,6 +200,28 @@ export async function renderProyectos(ctx) {
         ' ',
         el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: cargar } }, 'Reintentar')));
     }
+  }
+
+  // Superadministrador: alta nativa. Solo el nombre es obligatorio; el servidor valida de nuevo y genera el id.
+  function dialogoNuevo() {
+    const nombre = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off' });
+    const cliente = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off' });
+    const sistema = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off' });
+    const gamp = el('select', { class: 'sv-select' }, CATEGORIAS_GAMP.map(([v, t]) => el('option', { value: v }, t)));
+    abrirDialogo(ctx.vista, {
+      titulo: 'Nuevo proyecto',
+      intro: 'Después de crearlo vas a poder elegir quién trabaja en él.',
+      campos: [campoEtiquetado('Nombre (obligatorio)', nombre), campoEtiquetado('Cliente', cliente), campoEtiquetado('Sistema', sistema), campoEtiquetado('Categoría GAMP', gamp)],
+      textoOk: 'Crear proyecto',
+      primerCampo: nombre,
+      validar: () => (nombre.value.trim() ? null : 'Escribí el nombre del proyecto.'),
+      destinoFoco: () => nuevo,
+      alEnviar: async () => {
+        const r = await api('/api/projects', { metodo: 'POST', cuerpo: {
+          name: nombre.value.trim(), cliente: cliente.value.trim(), system_name: sistema.value.trim(), gamp_category: gamp.value } });
+        if (ctx.alCrearProyecto && r && typeof r.id === 'string') ctx.alCrearProyecto(r.id);
+      }
+    });
   }
 
   campo.addEventListener('input', pintarTabla);
