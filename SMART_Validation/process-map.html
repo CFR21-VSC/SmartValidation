@@ -1564,9 +1564,9 @@ function buildSystemAssocSection(id){
     sysHtml += `Ninguno todavía.`;
   } else {
     linked.forEach(sis=>{
-      sysHtml += `<div class="sys-mini" onclick="selectSystemFromDiagram('${sis.id}')">
-        <div class="n">${sis.nombre}</div>
-        <div class="c">${sis.codigo} · ${sis.gamp}</div>
+      sysHtml += `<div class="sys-mini" onclick="selectSystemFromDiagram('${jsAttr(sis.id)}')">
+        <div class="n">${escapeHtml(sis.nombre)}</div>
+        <div class="c">${escapeHtml(sis.codigo)} · ${escapeHtml(sis.gamp)}</div>
       </div>`;
     });
   }
@@ -1576,7 +1576,7 @@ function buildSystemAssocSection(id){
     assocHtml += `
       <select id="existingSysSelect">
         <option value="">— Seleccionar —</option>
-        ${available.map(sis=>`<option value="${sis.id}">${sis.codigo} · ${sis.nombre}</option>`).join('')}
+        ${available.map(sis=>`<option value="${escapeHtml(sis.id)}">${escapeHtml(sis.codigo)} · ${escapeHtml(sis.nombre)}</option>`).join('')}
       </select>
       <button type="button" class="btn secondary" id="btnAssocExisting" style="width:100%; margin-top:6px;">Asociar a esta figura</button>
     `;
@@ -1607,7 +1607,7 @@ function fontSizeFieldHtml(s){
     <div class="field">
       <label>Tamaño de letra</label>
       <div style="display:flex; gap:8px; align-items:center;">
-        <input type="number" id="insFontSize" min="7" max="40" step="1" placeholder="Auto" value="${s.fontSize||''}" style="margin-bottom:0; width:90px;">
+        <input type="number" id="insFontSize" min="7" max="40" step="1" placeholder="Auto" value="${escapeHtml(s.fontSize||'')}" style="margin-bottom:0; width:90px;">
         <span style="color:var(--ink-soft);">px</span>
         <button type="button" class="btn secondary small" id="insFontSizeAuto" style="margin-left:auto;">↺ Automático</button>
       </div>
@@ -1640,7 +1640,7 @@ function showInspectorForShape(id){
         <label>${binding.label}</label>
         <select id="insBind">
           <option value="">— Seleccionar —</option>
-          ${list.map(e=>`<option value="${e.id}" ${s[binding.idField]===e.id?'selected':''}>${binding.optionLabel(e)}</option>`).join('')}
+          ${list.map(e=>`<option value="${escapeHtml(e.id)}" ${s[binding.idField]===e.id?'selected':''}>${escapeHtml(binding.optionLabel(e))}</option>`).join('')}
         </select>
         ${list.length===0 ? `<div style="font-size:13px; color:var(--ink-soft); margin-top:4px;">${binding.emptyListMsg}</div>` : ''}
       </div>
@@ -1652,7 +1652,7 @@ function showInspectorForShape(id){
         ${bindHtml}
         <div class="field">
           <label>Observaciones</label>
-          <textarea id="insObs" placeholder="Notas adicionales sobre esta figura (no se muestran en el dibujo)">${(s.observaciones||'').replace(/</g,'&lt;')}</textarea>
+          <textarea id="insObs" placeholder="Notas adicionales sobre esta figura (no se muestran en el dibujo)">${escapeHtml(s.observaciones||'')}</textarea>
         </div>
         <div class="field">
           <label>Tamaño (ancho × alto, px)</label>
@@ -1702,7 +1702,7 @@ function showInspectorForShape(id){
     <div class="field">
       <label>Ubicación de almacenamiento</label>
       <select id="insStorage">
-        ${STORAGE_OPTIONS.map(o=>`<option value="${o}" ${s.storage===o?'selected':''}>${o}</option>`).join('')}
+        ${STORAGE_OPTIONS.map(o=>`<option value="${escapeHtml(o)}" ${s.storage===o?'selected':''}>${escapeHtml(o)}</option>`).join('')}
       </select>
     </div>
   ` : '';
@@ -1711,11 +1711,11 @@ function showInspectorForShape(id){
     <div class="sp-body">
       <div class="field">
         <label>Leyenda / texto de la figura</label>
-        <textarea id="insText">${s.text.replace(/</g,'&lt;')}</textarea>
+        <textarea id="insText">${escapeHtml(s.text)}</textarea>
       </div>
       <div class="field">
         <label>Observaciones</label>
-        <textarea id="insObs" placeholder="Notas adicionales sobre esta figura (no se muestran en el dibujo)">${(s.observaciones||'').replace(/</g,'&lt;')}</textarea>
+        <textarea id="insObs" placeholder="Notas adicionales sobre esta figura (no se muestran en el dibujo)">${escapeHtml(s.observaciones||'')}</textarea>
       </div>
       <div class="field">
         <label>Tamaño (ancho × alto, px)</label>
@@ -1778,12 +1778,12 @@ function showInspectorForConnector(id){
       </div>
       <div class="field">
         <label>Etiqueta del conector (ej. sí / no / +/-)</label>
-        <input type="text" id="insLabel" value="${(c.label||'').replace(/"/g,'&quot;')}">
+        <input type="text" id="insLabel" value="${escapeHtml(c.label||'')}">
       </div>
       <div class="field">
         <label>Color de la línea</label>
         <div style="display:flex; align-items:center; gap:10px;">
-          <input type="color" id="insColor" value="${c.color || '#94A3B8'}" style="height:34px; width:56px; padding:2px; cursor:pointer; flex:none;">
+          <input type="color" id="insColor" value="${escapeHtml(c.color || '#94A3B8')}" style="height:34px; width:56px; padding:2px; cursor:pointer; flex:none;">
           <button type="button" class="btn secondary small" id="insColorAuto">↺ Automático</button>
         </div>
       </div>
@@ -2401,11 +2401,11 @@ document.getElementById('btnImportDiagram').addEventListener('change', (e)=>{
 /* ======================= INVENTORY TAB (starts empty) ======================= */
 function badgeImpacto(v){
   const cls = v==='Directo'?'impacto-directo': v==='Indirecto'?'impacto-indirecto':'impacto-sin';
-  return `<span class="badge ${cls}">${v}</span>`;
+  return `<span class="badge ${cls}">${escapeHtml(v)}</span>`;
 }
 function badgeEstado(v){
   const cls = v==='Validado'?'estado-validado': v==='En curso'?'estado-curso':'estado-no';
-  return `<span class="badge ${cls}">${v}</span>`;
+  return `<span class="badge ${cls}">${escapeHtml(v)}</span>`;
 }
 function renderInventory(){
   const body = document.getElementById('invBody');
@@ -2415,18 +2415,18 @@ function renderInventory(){
   sistemas.forEach(s=>{
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td style="font-family:var(--mono);">${s.codigo}</td>
-      <td><b>${s.nombre}</b><br><span style="color:var(--ink-soft); font-size:13px;">${(s.descripcion||'').slice(0,70)}${(s.descripcion||'').length>70?'…':''}</span></td>
-      <td>${s.alcance}</td>
-      <td style="font-family:var(--mono); font-size:13px;">${s.gamp}</td>
+      <td style="font-family:var(--mono);">${escapeHtml(s.codigo)}</td>
+      <td><b>${escapeHtml(s.nombre)}</b><br><span style="color:var(--ink-soft); font-size:13px;">${escapeHtml((s.descripcion||'').slice(0,70))}${(s.descripcion||'').length>70?'…':''}</span></td>
+      <td>${escapeHtml(s.alcance)}</td>
+      <td style="font-family:var(--mono); font-size:13px;">${escapeHtml(s.gamp)}</td>
       <td>${badgeImpacto(s.impacto)}</td>
-      <td>${s.registro}</td>
+      <td>${escapeHtml(s.registro)}</td>
       <td>${badgeEstado(s.estado)}</td>
-      <td>${s.repositorio||'—'}</td>
-      <td style="font-family:var(--mono); font-size:13px;">${s.equipo||'N/A'}</td>
+      <td>${escapeHtml(s.repositorio||'—')}</td>
+      <td style="font-family:var(--mono); font-size:13px;">${escapeHtml(s.equipo||'N/A')}</td>
             <td class="row-actions">
-        <button title="Editar" onclick="openEditModal('${s.id}')">✎</button>
-        <button title="Eliminar" onclick="deleteSystem('${s.id}')">🗑</button>
+        <button title="Editar" onclick="openEditModal('${jsAttr(s.id)}')">✎</button>
+        <button title="Eliminar" onclick="deleteSystem('${jsAttr(s.id)}')">🗑</button>
       </td>
     `;
     body.appendChild(tr);
@@ -2456,12 +2456,12 @@ function renderUsuariosInv(){
   usuariosInv.forEach(u=>{
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td>${u.puesto||'—'}</td>
-      <td>${u.rol||'—'}</td>
-      <td>${u.area||'—'}</td>
+      <td>${escapeHtml(u.puesto||'—')}</td>
+      <td>${escapeHtml(u.rol||'—')}</td>
+      <td>${escapeHtml(u.area||'—')}</td>
             <td class="row-actions">
-        <button title="Editar" onclick="openEditUserModal('${u.id}')">✎</button>
-        <button title="Eliminar" onclick="deleteUsuario('${u.id}')">🗑</button>
+        <button title="Editar" onclick="openEditUserModal('${jsAttr(u.id)}')">✎</button>
+        <button title="Eliminar" onclick="deleteUsuario('${jsAttr(u.id)}')">🗑</button>
       </td>
     `;
     body.appendChild(tr);
@@ -2491,13 +2491,13 @@ function renderCalculosInv(){
     const sis = sistemas.find(x=>x.id===c.sistemaId);
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td style="font-family:var(--mono);">${c.idCalculo}</td>
-      <td>${(c.calculo||'').slice(0,60)}${(c.calculo||'').length>60?'…':''}</td>
-      <td>${(c.especificacion||'').slice(0,60)}${(c.especificacion||'').length>60?'…':''}</td>
-      <td>${sis? (sis.codigo+' · '+sis.nombre) : '—'}</td>
+      <td style="font-family:var(--mono);">${escapeHtml(c.idCalculo)}</td>
+      <td>${escapeHtml((c.calculo||'').slice(0,60))}${(c.calculo||'').length>60?'…':''}</td>
+      <td>${escapeHtml((c.especificacion||'').slice(0,60))}${(c.especificacion||'').length>60?'…':''}</td>
+      <td>${sis? escapeHtml(sis.codigo+' · '+sis.nombre) : '—'}</td>
             <td class="row-actions">
-        <button title="Editar" onclick="openEditCalcModal('${c.id}')">✎</button>
-        <button title="Eliminar" onclick="deleteCalculo('${c.id}')">🗑</button>
+        <button title="Editar" onclick="openEditCalcModal('${jsAttr(c.id)}')">✎</button>
+        <button title="Eliminar" onclick="deleteCalculo('${jsAttr(c.id)}')">🗑</button>
       </td>
     `;
     body.appendChild(tr);
@@ -2530,7 +2530,7 @@ function buildNodeChecks(selected){
     const id = 'chk_'+sh.id;
     const label = document.createElement('label');
     const shortText = sh.text.split('\n')[0];
-    label.innerHTML = `<input type="checkbox" id="${id}" value="${sh.id}" ${selected&&selected.includes(sh.id)?'checked':''}> ${shortText} <span style="color:var(--ink-soft);">(${TYPE_LABEL[sh.type]})</span>`;
+    label.innerHTML = `<input type="checkbox" id="${escapeHtml(id)}" value="${escapeHtml(sh.id)}" ${selected&&selected.includes(sh.id)?'checked':''}> ${escapeHtml(shortText)} <span style="color:var(--ink-soft);">(${TYPE_LABEL[sh.type]})</span>`;
     wrap.appendChild(label);
   });
 }
@@ -2661,7 +2661,7 @@ function renderFirmantesDraft(){
     const row = document.createElement('div');
     row.style.cssText = 'display:flex; gap:8px; align-items:center;';
     row.innerHTML = `
-      <input type="text" data-idx="${idx}" value="${nombre.replace(/"/g,'&quot;')}" style="flex:1; padding:7px 9px; border:1px solid var(--line); border-radius:4px; font-family:var(--sans); font-size:13px;">
+      <input type="text" data-idx="${idx}" value="${escapeHtml(nombre)}" style="flex:1; padding:7px 9px; border:1px solid var(--line); border-radius:4px; font-family:var(--sans); font-size:13px;">
       <button type="button" class="btn warn small" data-remove="${idx}">Quitar</button>
     `;
     firmantesList.appendChild(row);
@@ -2768,7 +2768,7 @@ const calcForm = document.getElementById('calcForm');
 function populateCalcSistemaSelect(selectedId){
   const sel = document.getElementById('c_sistema');
   sel.innerHTML = '<option value="">— Seleccionar —</option>' +
-    sistemas.map(s=>`<option value="${s.id}" ${selectedId===s.id?'selected':''}>${s.codigo} · ${s.nombre}</option>`).join('');
+    sistemas.map(s=>`<option value="${escapeHtml(s.id)}" ${selectedId===s.id?'selected':''}>${escapeHtml(s.codigo)} · ${escapeHtml(s.nombre)}</option>`).join('');
 }
 function openAddCalcModal(){
   editingCalcId = null;
@@ -3355,7 +3355,11 @@ document.getElementById('btnPrint').addEventListener('click', exportPdf);
 
 /* ======================= UTIL ======================= */
 function escapeHtml(str){
-  return String(str==null?'':str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(str==null?'':str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+// Id dentro de onclick="f('...')": primero cadena JS y despues atributo HTML (el navegador decodifica el atributo antes de correr el JS).
+function jsAttr(v){
+  return escapeHtml(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'"));
 }
 // Guarda un objeto como archivo .json. Si el navegador soporta el selector nativo de
 // guardado (Chrome/Edge), deja elegir carpeta y nombre de verdad; si no está disponible
