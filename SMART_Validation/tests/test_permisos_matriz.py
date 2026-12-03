@@ -168,10 +168,11 @@ _f("R11c", "GET", "in:/firmas|/firmas/|/firmas/index.html", "guarda", "/firmas")
 _f("R11d", "GET", "in:/captura|/captura/|/captura/index.html", "guarda", "/captura")
 _f("R11e", "GET", "==/sin-acceso.html", "guarda", "/sin-acceso.html")
 _f("R11f", "GET", "in:|/|/app.html|/index.html", "guarda", "/app.html")
+_f("R11h", "GET", "==/index.html", "guarda", "/index.html")   # SA y auditor van a /app.html (Task 11)
 _f("R11g", "GET", "in:/|", "guarda", "/")      # no figura en la tabla del plan; el servidor la usa (guarda de cliente)
 _f("R12", "GET", "==/sync/info", "accion", "/sync/info", "usar_captura_movil")
 _f("R13", "GET", "==/api/me", "propio", "/api/me")
-_f("R14", "GET", "==/api/projects", "accion", "/api/projects", "listar_proyectos")
+_f("R14", "GET", "in:/api/projects|/api/projects/", "accion", "/api/projects", "listar_proyectos")
 _f("R15", "GET", "re:_RE_PROJ_EXPORT", "accion", "/api/projects/{P}/export", "exportar_proyecto")
 _f("R16", "GET", "re:_RE_PROJ_FOLDER_SCAN", "accion", "/api/projects/{P}/folder-scan", "escribir_documentos")
 _f("R17", "GET", "re:_RE_PROJ_ID", "accion", "/api/projects/{P}", "ver_proyecto")
@@ -202,6 +203,8 @@ _f("R40", "GET", "re:_RE_ADMIN_USER_ID", "accion", "/admin/users/{U}", "gestiona
 _f("R41", "GET", "==/ai/status", "accion", "/ai/status", "configurar_sistema")
 _f("R42", "GET", "==/ai/ping", "accion", "/ai/ping", "configurar_sistema")
 _f("R44", "GET", "re:_RE_PROJ_MEMBERS", "accion", "/api/projects/{P}/members", "ver_miembros")      # nueva (Task 11)
+_f("R44b", "GET", "re:_RE_PROJ_MEMBERS_CAND", "accion", "/api/projects/{P}/members/candidatos",
+   "administrar_accesos")                                                                            # nueva (Task 11)
 _f("R45", "GET", "re:_RE_PROJ_EXEC_REPORT", "accion", "/api/projects/{P}/execution-report",
    "leer_reporte_ejecuciones")                                                                       # nueva (Task 10)
 # POST
@@ -258,6 +261,8 @@ _f("R78", "POST", "re:_RE_ADMIN_USR_PWD", "accion", "/admin/users/{U}/password",
 _f("R79", "POST", "re:_RE_ADMIN_USR_UNLOCK", "accion", "/admin/users/{U}/unlock", "gestionar_usuarios", {})
 _f("R80", "POST", "re:_RE_ADMIN_ACCESS", "accion", "/admin/users/{U}/access", "administrar_accesos",
    {"project_id": "{P}"})
+_f("R80b", "POST", "re:_RE_PROJ_MEMBERS", "accion", "/api/projects/{P}/members", "administrar_accesos",
+   {"user_id": "{U}"})                                                                               # nueva (Task 11)
 _f("R81", "POST", "==/ai/generate", "accion", "/ai/generate", "usar_ia", {})
 _f("R82", "POST", "==/ai/key", "accion", "/ai/key", "configurar_sistema", {"key": ""})   # clave vacia: nunca escribe .env
 _f("R83", "POST", "==/sync/session", "accion", "/sync/session", "registrar_ejecucion",
@@ -274,6 +279,7 @@ _f("R88", "DELETE", "re:_RE_MAPEO_ONE", "accion", "/api/mapeo/projects/m1", "usa
 _f("R89", "DELETE", "re:_RE_PROJ_ID", "accion", "/api/projects/{P}", "borrar_proyecto")
 _f("R90", "DELETE", "sw:/admin/", "guarda", "/admin/x")
 _f("R91", "DELETE", "re:_RE_ADMIN_ACC_P", "accion", "/admin/users/{U}/access/{P}", "administrar_accesos")
+_f("R91b", "DELETE", "re:_RE_PROJ_MEMBER_ONE", "accion", "/api/projects/{P}/members/{U}", "administrar_accesos")
 _f("R92", "DELETE", "re:_RE_ADMIN_USER_ID", "accion", "/admin/users/{U}", "gestionar_usuarios")
 # PUT / PATCH
 _f("R93", "PUT", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}", "escribir_documentos", {})
@@ -610,7 +616,7 @@ def test_toda_ruta_del_servidor_tiene_fila():
     sin_fila = sorted(en_server - en_tabla)
     sin_ruta = sorted(en_tabla - en_server)
     assert not sin_fila and not sin_ruta, (
-        "rutas sin fila en RUTAS: %s | filas sin ruta en server.py (esperado hoy: R44 y R45): %s" % (sin_fila, sin_ruta))
+        "rutas sin fila en RUTAS: %s | filas sin ruta en server.py : %s" % (sin_fila, sin_ruta))
 
 
 def test_toda_accion_de_la_tabla_existe_en_el_servidor():

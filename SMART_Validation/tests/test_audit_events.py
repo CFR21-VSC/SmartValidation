@@ -34,10 +34,12 @@ def _pbkdf2(p):
 def _siembra(db_path):
     con = sqlite3.connect(db_path, timeout=10)
     now = time.time()
-    for u, role in [("adm", "admin"), ("aud", "auditor"), ("cli", "client")]:
+    # "sup" es el superadministrador (ve todo el registro); "adm" es un administrador sin proyectos (modelo de
+    # roles y proyectos privados: el administrador solo ve eventos de SUS proyectos).
+    for u, role, sa in [("sup", "admin", 1), ("adm", "admin", 0), ("aud", "auditor", 0), ("cli", "client", 0)]:
         con.execute("INSERT INTO users (id,username,display_name,email,password_hash,role,is_active,is_superadmin,pin_set,"
                     "failed_attempts,locked_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (str(uuid.uuid4()), u, u, None, _pbkdf2(CLAVE), role, 1, 0, 1, 0, None, now, now))
+                    (str(uuid.uuid4()), u, u, None, _pbkdf2(CLAVE), role, 1, sa, 1, 0, None, now, now))
     # 120 eventos "evt_NNN" entre usuarios/acciones/proyectos, uno por hora desde T0, mas casos puntuales.
     filas = []
     for i in range(120):
@@ -82,11 +84,18 @@ def ses(srv, u):
     return _SES[k]
 
 
-def get(srv, qs="", u="adm", ruta="/admin/audit-events"):
+def get(srv, qs="", u="sup", ruta="/admin/audit-events"):
     return ses(srv, u).get(srv.base + ruta + (("?" + qs) if qs else ""), timeout=15)
 
 
 # ---------- permisos ----------
+
+def test_administrador_sin_proyectos_no_ve_eventos(srv):
+    # el administrador solo ve eventos de proyectos donde es miembro (aqui, ninguno): ni los globales
+    j = get(srv, u="adm").json()
+    assert j == {"ok": True, "total": 0, "eventos": []}
+    assert len(_csv(get(srv, u="adm", ruta="/admin/audit-events/export"))) == 1
+
 
 def test_admin_ve_eventos(srv):
     r = get(srv)
@@ -300,4 +309,4 @@ def test_exportar_deja_constancia_en_el_registro(srv):
     get(srv, "usuario=nadie", ruta="/admin/audit-events/export")
     assert _cuenta(srv.db_path) == antes + 1
     ult = get(srv, "limit=1").json()["eventos"][0]
-    assert ult["action"] == "admin_audit_export" and ult["username"] == "adm"
+    assert ult["action"] == "admin_audit_export" and ult["username"] == "sup"

@@ -77,14 +77,16 @@ async function login(base, usuario) {
     execFileSync(PY, ['-c', SEMILLA, dbPath, JSON.stringify(SPEC)]);
 
     browser = await chromium.launch();
-    const abrir = async (usuario) => {
-      const cookie = await login(base, usuario);
+    const cookies = {};
+    const entrar = async (u) => cookies[u] || (cookies[u] = await login(base, u));
+    const abrir = async (usuario, embebida) => {
+      const cookie = await entrar(usuario);
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       await ctx.addCookies([{ name: 'smart_token', value: cookie, url: base }]);
       const p = await ctx.newPage();
       p.errores = [];
       p.on('pageerror', e => p.errores.push(String(e)));
-      await p.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+      await p.goto(base + '/index.html' + (embebida ? '?embed=1' : ''), { waitUntil: 'domcontentloaded' });
       // El chip se pinta cuando auth-sync.js crea la sesion local desde /auth/session.
       await p.waitForFunction(() => {
         const r = document.querySelector('.user-chip-role');
@@ -135,14 +137,19 @@ async function login(base, usuario) {
     ok(adm.errores.length === 0, '(admin) sin errores de pagina' + (adm.errores.length ? ' ' + adm.errores : ''));
 
     // ===== superadministrador =====
-    const sup = await abrir('sup');
+    // El superadministrador y el auditor no navegan la clasica suelta: el servidor los manda al marco nuevo.
+    for (const u of ['sup', 'aud']) {
+      const r = await fetch(base + '/index.html', { headers: { cookie: 'smart_token=' + await entrar(u) }, redirect: 'manual' });
+      ok(r.status === 302 && r.headers.get('location') === '/app.html', '(' + u + ') la clasica suelta redirige al marco nuevo');
+    }
+    const sup = await abrir('sup', true);
     ok(await chip(sup) === 'Superadministrador', '(superadmin) el chip dice Superadministrador');
     ok(await sup.evaluate(() => document.body.dataset.rol) === 'superadmin', '(superadmin) body[data-rol]=superadmin');
     ok(await menuUsuarios(sup), '(superadmin) ve el menu de usuarios');
     ok(!(await menuFirmas(sup)), '(superadmin) no ve las rondas de revision del sistema viejo');
 
     // ===== auditor =====
-    const aud = await abrir('aud');
+    const aud = await abrir('aud', true);
     ok(await chip(aud) === 'Auditor', '(auditor) el chip dice Auditor');
     ok(await aud.evaluate(() => document.body.dataset.rol) === 'auditor', '(auditor) body[data-rol]=auditor');
     ok(!(await menuUsuarios(aud)), '(auditor) sin menu de usuarios');

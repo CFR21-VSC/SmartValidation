@@ -24,9 +24,11 @@ def h(p):
 c = sqlite3.connect(db, timeout=10)
 now = time.time()
 c.execute("INSERT INTO projects (id,name,system_name,cliente,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", (p1, 'Control de calidad Emara', 'SYS-1111', 'Cliente', 'in_progress', now, now))
-for u, role in [('adm', 'admin'), ('aud', 'auditor'), ('cli', 'client')]:
+# 'sup' es el superadministrador (ve todo el registro); 'adm' es un administrador con acceso solo a P1: no ve
+# los eventos globales ni los del superadministrador (Task 11)
+for u, role, sa in [('sup', 'admin', 1), ('adm', 'admin', 0), ('aud', 'auditor', 0), ('cli', 'client', 0)]:
     c.execute("INSERT INTO users (id,username,display_name,email,password_hash,role,is_active,is_superadmin,pin_set,failed_attempts,locked_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              (str(uuid.uuid4()), u, u, None, h('${PASS}'), role, 1, 0, 1, 0, None, now, now))
+              (str(uuid.uuid4()), u, u, None, h('${PASS}'), role, 1, sa, 1, 0, None, now, now))
 # roles y proyectos privados: el administrador ve solo los proyectos donde tiene acceso explicito
 c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) SELECT id, ?, 'read', ? FROM users WHERE username = 'adm'", (p1, now))
 base = now - 30 * 86400
@@ -74,7 +76,7 @@ async function login(base, usuario) {
     const css = fs.readFileSync(path.join(SRV, 'ui/shell.css'), 'utf8');
     ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/.test(css), 'shell.css sin colores literales');
 
-    const cookieAdm = await login(base, 'adm');
+    const cookieAdm = await login(base, 'sup');
     browser = await chromium.launch();
     const abrir = async (cookie) => {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });

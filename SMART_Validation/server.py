@@ -1269,6 +1269,9 @@ _RE_EVIDENCE_BATCH_PROJ = re.compile(r'^/api/projects/([^/]+)/evidence/batch$')
 _RE_EXECUTIONS    = re.compile(r'^/api/projects/([^/]+)/executions$')
 _RE_EXECUTION_ONE = re.compile(r'^/api/projects/([^/]+)/executions/([^/]+)$')
 _RE_PROJ_EXEC_REPORT = re.compile(r'^/api/projects/([^/]+)/execution-report$')
+_RE_PROJ_MEMBERS      = re.compile(r'^/api/projects/([^/]+)/members$')
+_RE_PROJ_MEMBERS_CAND = re.compile(r'^/api/projects/([^/]+)/members/candidatos$')
+_RE_PROJ_MEMBER_ONE   = re.compile(r'^/api/projects/([^/]+)/members/([^/]+)$')
 _RE_MAPEO_LIST    = re.compile(r'^/api/mapeo/projects$')
 _RE_MAPEO_ONE     = re.compile(r'^/api/mapeo/projects/([^/]+)$')
 _RE_ADMIN_USER_ID = re.compile(r'^/admin/users/([^/]+)$')
@@ -4709,8 +4712,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             (proj_id, since)
         ).fetchall()
         executions = []
+        nombres_sa = _nombres_superadmin(db)
         for r in rows:
             e = dict(r)
+            e["executed_by"] = _enmascarar_actor(e.get("executed_by"), user, nombres_sa)
             if e.get("evidence_ids"):
                 try:
                     e["evidence_ids"] = json.loads(e["evidence_ids"])
@@ -5967,8 +5972,19 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     # ── Admin handlers (role=admin required) ─────────────────────────────────
 
+    def _guarda_admin(self, user) -> bool:
+        """Guarda de las rutas /admin/: solo un rol admin (superadministrador, administrador o modo desarrollo)
+        pasa; el resto recibe el 403 canonico. Cada manejador decide ademas su accion con _exigir."""
+        if isinstance(user, dict) and user.get("r") == "admin":
+            return True
+        estado, cuerpo = _respuesta_denegada(SIN_SESION if not user else SIN_PERMISO)
+        self._send_json(estado, cuerpo)
+        return False
+
     def _admin_users_list(self, user):
         db = _get_db()
+        if not self._exigir(db, user, "gestionar_usuarios"):
+            return
         # ADV-08: whitelist de roles válidos para evitar consultas con valores arbitrarios
         _raw_role = parse_qs(urlparse(self.path).query).get("role", [None])[0]
         role_filter = _raw_role if _raw_role in ROLES_VALIDOS else None
@@ -5995,6 +6011,9 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _admin_audit_events(self, user, export=False):
         """GET /admin/audit-events[/export]. Lee audit_events; no existe ninguna ruta que la modifique.
         Filtros opcionales: desde, hasta, usuario, accion (prefijo), project_id; limit/offset (solo JSON)."""
+        db = _get_db()
+        if not self._exigir(db, user, "ver_auditoria"):
+            return
         qs = parse_qs(urlparse(self.path).query, keep_blank_values=True, max_num_fields=40)
 
         def uno(nombre):
@@ -6103,9 +6122,19 @@ class SyncHandler(BaseHTTPRequestHandler):
         if proyecto:
             cond.append("project_id = ?")
             params.append(proyecto)
+        # Quien no es superadministrador (ni el modo desarrollo) NO ve los eventos del superadministrador ni los de
+        # proyectos donde no es miembro. El filtro va en el SQL (no despues de paginar): el total y las paginas no
+        # delatan que hay eventos ocultos. "Autor superadministrador" = el username del evento coincide (sin
+        # distinguir mayusculas) con un usuario que HOY tiene is_superadmin=1. Los eventos se registran siempre.
+        ident = _identidad(user)
+        if not (ident["sa"] or ident["dev"]):
+            cond.append("NOT EXISTS (SELECT 1 FROM users su WHERE COALESCE(su.is_superadmin, 0) = 1 "
+                        "AND LOWER(su.username) = LOWER(audit_events.username))")
+            cond.append("project_id IN (SELECT pa.project_id FROM project_access pa JOIN users mu "
+                        "ON mu.id = pa.user_id WHERE mu.username = ? AND mu.is_active = 1)")
+            params.append(ident["username"])
         donde = (" WHERE " + " AND ".join(cond)) if cond else ""
         cols = "id, project_id, doc_type, username, action, detail, ip, created_at"
-        db = _get_db()
         try:
             if export:
                 rows = db.execute(
@@ -6162,10 +6191,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _admin_user_get(self, user_id, user):
+        db = _get_db()
+        if not self._exigir(db, user, "gestionar_usuarios"):
+            return
         # NEW-05: validar UUID para prevenir timing oracle y errores de DB
         if not _is_valid_uuid(user_id):
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
-        db = _get_db()
         row = db.execute(
             "SELECT id, username, display_name, email, role, is_active, pin_set, "
             "created_by, created_at, updated_at, last_login FROM users WHERE id=?", (user_id,)
@@ -6183,8 +6214,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "user": result})
 
     def _admin_user_create(self, user):
-        if not _is_superadmin(user):
-            return self._send_json(403, {"ok": False, "error": "Solo el superadministrador puede crear usuarios."})
+        if not self._exigir(_get_db(), user, "gestionar_usuarios"):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -6257,8 +6288,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(201, {"ok": True, "id": user_id, "username": username, "role": role})
 
     def _admin_user_update(self, user_id, admin_user):
-        if not _is_superadmin(admin_user):
-            return self._send_json(403, {"ok": False, "error": "Solo el superadministrador puede modificar usuarios."})
+        if not self._exigir(_get_db(), admin_user, "gestionar_usuarios"):
+            return
         if not _is_valid_uuid(user_id):
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
         data = self._read_json_body()
@@ -6267,6 +6298,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         # BEGIN IMMEDIATE: los checks de "último admin" y el UPDATE deben ser atómicos.
         # Sin esto, dos PATCH concurrentes pueden degradar ambos admins simultáneamente (TOCTOU).
+        desactivado = False
         db.execute("BEGIN IMMEDIATE")
         try:
             row = db.execute("SELECT id, username, role, display_name, email, is_active FROM users WHERE id=?", (user_id,)).fetchone()
@@ -6333,6 +6365,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                             "error": "No se puede desactivar el último administrador activo."
                         })
                 fields.append("is_active=?"); vals.append(new_active)
+                desactivado = not new_active
                 audit_details.append(f"is_active: {'activo' if row['is_active'] else 'inactivo'} → {'activo' if new_active else 'inactivo'}")
             if not fields:
                 db.execute("ROLLBACK")
@@ -6349,6 +6382,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                   f"Actualizó usuario '{row['username']}': {', '.join(audit_details)}",
                   self._get_client_ip(), now))
             db.execute("COMMIT")
+            if desactivado:
+                _cerrar_sesiones_moviles(db, row["username"])
         except Exception:
             try:
                 db.execute("ROLLBACK")
@@ -6358,8 +6393,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True})
 
     def _admin_user_delete(self, user_id, admin_user):
-        if not _is_superadmin(admin_user):
-            return self._send_json(403, {"ok": False, "error": "Solo el superadministrador puede eliminar usuarios."})
+        if not self._exigir(_get_db(), admin_user, "gestionar_usuarios"):
+            return
         if not _is_valid_uuid(user_id):
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
         db = _get_db()
@@ -6393,6 +6428,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             """, (admin_user.get("u"), f"Eliminó usuario '{target['username']}' (rol: {target['role']})",
                   self._get_client_ip(), now))
             db.execute("COMMIT")
+            _cerrar_sesiones_moviles(db, target["username"])
             _send_security_alert(
                 f"Usuario eliminado: {target['username']}",
                 f"<p><strong>{_html_mod.escape(admin_user.get('d', admin_user.get('u', '?')))}</strong> eliminó "
@@ -6411,8 +6447,8 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _admin_user_unlock(self, user_id, admin_user):
         """Desbloquea una cuenta bloqueada por intentos fallidos y resetea el contador."""
         # SEC-FIX-AUTH008: solo superadmin puede desbloquear cuentas
-        if not _is_superadmin(admin_user):
-            return self._send_json(403, {"ok": False, "error": "Solo el superadministrador puede desbloquear cuentas"})
+        if not self._exigir(_get_db(), admin_user, "gestionar_usuarios"):
+            return
         if not _is_valid_uuid(user_id):
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
         db = _get_db()
@@ -6433,8 +6469,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _admin_user_set_password(self, user_id, admin_user):
         # SEC-FIX-AUTH002: solo superadmin puede cambiar contraseñas (incluida la del superadmin)
-        if not _is_superadmin(admin_user):
-            return self._send_json(403, {"ok": False, "error": "Solo el superadministrador puede cambiar contraseñas"})
+        if not self._exigir(_get_db(), admin_user, "gestionar_usuarios"):
+            return
         # NEW-05: validar UUID
         if not _is_valid_uuid(user_id):
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
@@ -6465,8 +6501,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _admin_user_pin_set(self, user_id, admin_user):
         # SEC-FIX-F03: solo superadmin puede resetear PIN de clientes (impersonación en firmas electrónicas)
-        if not _is_superadmin(admin_user):
-            return self._send_json(403, {"ok": False, "error": "Solo el superadministrador puede resetear PINs"})
+        if not self._exigir(_get_db(), admin_user, "gestionar_usuarios"):
+            return
         if not _is_valid_uuid(user_id):
             return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
         data = self._read_json_body()
@@ -6496,25 +6532,63 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True})
 
     def _admin_access_grant(self, user_id, user):
-        # NEW-05: validar UUID
-        if not _is_valid_uuid(user_id):
-            return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
+        """POST /admin/users/{uid}/access: lo usan el superadministrador (cualquier proyecto) y el administrador
+        miembro (solo hacia analistas y auditores). El proyecto viene en el cuerpo: se lee, se decide y recien
+        despues se valida el resto."""
         data = self._read_json_body()
         if data is None:
             return
-        project_id   = str(data.get("project_id", "")).strip()
-        access_level = str(data.get("access_level", "read")).strip()
-        if not project_id or not _is_valid_proj_id(project_id):
-            return self._send_json(400, {"ok": False, "error": "project_id requerido o inválido"})
-        if access_level not in ("read", "sign"):
-            return self._send_json(400, {"ok": False, "error": "access_level debe ser 'read' o 'sign'"})
-        db = _get_db()
-        target = db.execute("SELECT username FROM users WHERE id=?", (user_id,)).fetchone()
+        project_id = data.get("project_id")
+        if not isinstance(project_id, str):
+            project_id = ""
+        project_id = project_id.strip()
+        if not self._exigir(_get_db(), user, "administrar_accesos", project_id):
+            return
+        level = data.get("access_level", "read")
+        res = self._acceso_dar(user, project_id, user_id, level.strip() if isinstance(level, str) else "")
+        if res is not None:
+            return self._send_json(200, {"ok": True})
+
+    def _acceso_destino(self, db, user, project_id, user_id):
+        """Lee el destinatario y decide administrar_accesos con SU rol real (para el administrador: solo
+        analyst o auditor; el superadministrador cuenta como admin). Devuelve la fila o None (ya respondio)."""
+        if not isinstance(user_id, str) or not _is_valid_uuid(user_id):
+            self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
+            return None
+        target = db.execute("SELECT id, username, role, is_active, COALESCE(is_superadmin, 0) AS sa "
+                            "FROM users WHERE id=?", (user_id,)).fetchone()
         if not target:
-            return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
+            self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
+            return None
+        rol_destino = "admin" if target["sa"] else (target["role"] or "")
+        if not self._exigir(db, user, "administrar_accesos", project_id, rol_destino=rol_destino):
+            return None
+        return target
+
+    def _acceso_dar(self, user, project_id, user_id, access_level):
+        """Da acceso a un proyecto. Devuelve {"user_id","project_id"} o None si ya respondio."""
+        db = _get_db()
+        if not self._exigir(db, user, "administrar_accesos", project_id):
+            return None
+        target = self._acceso_destino(db, user, project_id, user_id)
+        if target is None:
+            return None
+        if target["sa"]:
+            self._send_json(400, {"ok": False, "error": "El superadministrador no trabaja en proyectos: no necesita acceso."})
+            return None
+        if target["role"] == "client":
+            self._send_json(400, {"ok": False, "error": "Los clientes no entran a SMART Validation; su acceso se da en la Suite de Firmas."})
+            return None
+        if target["role"] not in ROLES_DE_TRABAJO:
+            self._send_json(400, {"ok": False, "error": "Ese rol no trabaja en proyectos."})
+            return None
+        if access_level not in ("read", "sign"):
+            self._send_json(400, {"ok": False, "error": "access_level debe ser 'read' o 'sign'"})
+            return None
         proj = db.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone()
         if not proj:
-            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+            self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+            return None
         now = time.time()
         db.execute("""
             INSERT INTO project_access
@@ -6524,37 +6598,103 @@ class SyncHandler(BaseHTTPRequestHandler):
               access_level=excluded.access_level,
               granted_by=excluded.granted_by,
               granted_at=excluded.granted_at
-        """, (user_id, project_id, access_level, user.get("u"), now))
-        # NEW-11: audit trail para otorgamiento de acceso
+        """, (target["id"], project_id, access_level, user.get("u"), now))
+        # NEW-11: audit trail para otorgamiento de acceso (quien, a quien, que proyecto)
         db.execute("""
             INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
             VALUES (?, NULL, ?, 'admin_access_grant', ?, ?, ?)
         """, (project_id, user.get("u"),
               f"Otorgó acceso '{access_level}' a '{target['username']}' en proyecto '{proj['name']}'",
               self._get_client_ip(), now))
-        return self._send_json(200, {"ok": True})
+        return {"user_id": target["id"], "project_id": project_id}
 
     def _admin_access_revoke(self, user_id, project_id, user):
-        # NEW-05: validar formato de IDs
-        if not _is_valid_uuid(user_id) or not _is_valid_proj_id(project_id):
-            return self._send_json(404, {"ok": False, "error": "Recurso no encontrado"})
+        """DELETE /admin/users/{uid}/access/{pid} (superadministrador o administrador miembro)."""
+        res = self._acceso_quitar(user, project_id, user_id)
+        if res is not None:
+            return self._send_json(200, {"ok": True, "removed": res["removed"]})
+
+    def _acceso_quitar(self, user, project_id, user_id):
+        """Quita el acceso a un proyecto y corta las sesiones moviles de ese usuario en ese proyecto.
+        Devuelve {"user_id","project_id","removed"} o None si ya respondio."""
         db = _get_db()
-        target = db.execute("SELECT username FROM users WHERE id=?", (user_id,)).fetchone()
-        proj = db.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone()
-        db.execute(
-            "DELETE FROM project_access WHERE user_id=? AND project_id=?",
-            (user_id, project_id)
-        )
-        # NEW-11: audit trail para revocación de acceso
-        target_name = target["username"] if target else user_id
-        proj_name = proj["name"] if proj else project_id
-        db.execute("""
-            INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
-            VALUES (?, NULL, ?, 'admin_access_revoke', ?, ?, ?)
-        """, (project_id, user.get("u"),
-              f"Revocó acceso de '{target_name}' en proyecto '{proj_name}'",
-              self._get_client_ip(), time.time()))
-        return self._send_json(200, {"ok": True})
+        if not self._exigir(db, user, "administrar_accesos", project_id):
+            return None
+        target = self._acceso_destino(db, user, project_id, user_id)
+        if target is None:
+            return None
+        existia = db.execute("SELECT 1 FROM project_access WHERE user_id=? AND project_id=?",
+                             (target["id"], project_id)).fetchone() is not None
+        if existia:
+            db.execute("DELETE FROM project_access WHERE user_id=? AND project_id=?", (target["id"], project_id))
+            proj = db.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone()
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'admin_access_revoke', ?, ?, ?)
+            """, (project_id, user.get("u"),
+                  f"Revocó acceso de '{target['username']}' en proyecto '{proj['name'] if proj else project_id}'",
+                  self._get_client_ip(), time.time()))
+        _cerrar_sesiones_moviles(db, target["username"], project_id)
+        return {"user_id": target["id"], "project_id": project_id, "removed": existia}
+
+    # ── Accesos por proyecto (administrador y superadministrador) ────────────
+
+    def _api_project_members(self, proj_id, user):
+        """GET /api/projects/{P}/members -> {ok, members:[{user_id, username, display_name, role, is_active,
+        granted_at, granted_by}]} ordenados por nombre visible. Nunca incluye al superadministrador."""
+        db = _get_db()
+        if not self._exigir(db, user, "ver_miembros", proj_id):
+            return
+        rows = db.execute(
+            "SELECT u.id, u.username, u.display_name, u.role, u.is_active, pa.granted_at, pa.granted_by "
+            "FROM project_access pa JOIN users u ON u.id = pa.user_id "
+            "WHERE pa.project_id = ? AND COALESCE(u.is_superadmin, 0) = 0 "
+            "AND u.role IN ('admin', 'analyst', 'auditor')", (proj_id,)).fetchall()
+        nombres_sa = _nombres_superadmin(db)
+        miembros = [{
+            "user_id": r["id"], "username": r["username"], "display_name": r["display_name"] or r["username"],
+            "role": r["role"], "is_active": bool(r["is_active"]),
+            "granted_at": float(r["granted_at"]) if r["granted_at"] is not None else None,
+            "granted_by": _enmascarar_actor(r["granted_by"], user, nombres_sa),
+        } for r in rows]
+        miembros.sort(key=lambda m: (m["display_name"].lower(), m["username"]))
+        return self._send_json(200, {"ok": True, "members": miembros})
+
+    def _api_project_member_candidates(self, proj_id, user):
+        """GET /api/projects/{P}/members/candidatos -> {ok, candidatos:[{id, displayName, role}]}: usuarios activos
+        analyst o auditor que todavia no son miembros. Nada mas (sin correo, PIN ni fechas)."""
+        db = _get_db()
+        if not self._exigir(db, user, "administrar_accesos", proj_id):
+            return
+        rows = db.execute(
+            "SELECT u.id, u.display_name, u.username, u.role FROM users u "
+            "WHERE u.is_active = 1 AND COALESCE(u.is_superadmin, 0) = 0 AND u.role IN ('analyst', 'auditor') "
+            "AND NOT EXISTS (SELECT 1 FROM project_access pa WHERE pa.user_id = u.id AND pa.project_id = ?)",
+            (proj_id,)).fetchall()
+        cands = [{"id": r["id"], "displayName": r["display_name"] or r["username"], "role": r["role"]} for r in rows]
+        cands.sort(key=lambda c: (c["displayName"].lower(), c["id"]))
+        return self._send_json(200, {"ok": True, "candidatos": cands})
+
+    def _api_project_member_add(self, proj_id, user):
+        """POST /api/projects/{P}/members {user_id} -> {ok, user_id, project_id}."""
+        db = _get_db()
+        if not self._exigir(db, user, "administrar_accesos", proj_id):
+            return
+        data = self._read_json_body()
+        if data is None:
+            return
+        uid = data.get("user_id")
+        if not isinstance(uid, str) or not uid.strip():
+            return self._send_json(400, {"ok": False, "error": "user_id requerido"})
+        res = self._acceso_dar(user, proj_id, uid.strip(), "read")
+        if res is not None:
+            return self._send_json(200, {"ok": True, **res})
+
+    def _api_project_member_remove(self, proj_id, uid, user):
+        """DELETE /api/projects/{P}/members/{U} -> {ok, user_id, project_id, removed}."""
+        res = self._acceso_quitar(user, proj_id, uid)
+        if res is not None:
+            return self._send_json(200, {"ok": True, **res})
 
     # ── Fotos persistidas en filesystem ──────────────────────────────────────
 
@@ -6922,6 +7062,16 @@ class SyncHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
 
+        # El superadministrador y el auditor no navegan la pagina clasica (index.html): van al marco nuevo. El marco la
+        # embebe con ?embed=1 (el superadministrador usa Configuracion y el registro local ahi): eso se sirve.
+        if (user and not user.get("__superseded") and not user.get("__dev") and path == "/index.html"
+                and (user.get("sa") is True or user.get("r") == "auditor")
+                and parse_qs(urlparse(self.path).query).get("embed", [""])[0] != "1"):
+            self.send_response(302)
+            self.send_header("Location", "/app.html")
+            self.end_headers()
+            return
+
         # SEC-FIX-SEC01: /sync/info requiere auth admin (expone IPs LAN y sesiones activas)
         if path == "/sync/info":
             if not self._exigir(_get_db(), user, "usar_captura_movil"):
@@ -6956,6 +7106,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_PEOPLE_BOOK.match(path)
         if m:
             return self._api_people_book(m.group(1), user)
+        m = _RE_PROJ_MEMBERS.match(path)
+        if m:
+            return self._api_project_members(m.group(1), user)
+        m = _RE_PROJ_MEMBERS_CAND.match(path)
+        if m:
+            return self._api_project_member_candidates(m.group(1), user)
         m = _RE_COHERENCE_PACK.match(path)
         if m:
             return self._api_coherence_pack(m.group(1), user)
@@ -7005,8 +7161,8 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         # ── Admin API (GET) — requiere rol admin ─────────────────────────────
         if path.startswith("/admin/"):
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Requiere rol admin"})
+            if not self._guarda_admin(user):
+                return
             if path == "/admin/users":
                 return self._admin_users_list(user)
             if path == "/admin/audit-events":
@@ -7185,6 +7341,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_DOC_SEND_FIRMAS.match(path)
         if m:
             return self._api_doc_send_to_firmas(m.group(1), m.group(2), user)
+        m = _RE_PROJ_MEMBERS.match(path)
+        if m:
+            return self._api_project_member_add(m.group(1), user)
         m = _RE_PROJ_DOC.match(path)
         if m:
             return self._api_doc_upsert(m.group(1), m.group(2), user)
@@ -7193,10 +7352,16 @@ class SyncHandler(BaseHTTPRequestHandler):
         if path == "/admin/evidence/optimize":
             return self._admin_evidence_optimize(user)
 
+        # Accesos por proyecto: los decide la funcion unica (administrar_accesos) antes que la guarda por rol; el
+        # administrador miembro los usa, y quien no es miembro recibe 404 sin_acceso como en cualquier proyecto.
+        m = _RE_ADMIN_ACCESS.match(path)
+        if m:
+            return self._admin_access_grant(m.group(1), user)
+
         # ── Admin API (POST) — requiere rol admin ─────────────────────────────
         if path.startswith("/admin/"):
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Requiere rol admin"})
+            if not self._guarda_admin(user):
+                return
             if path == "/admin/users":
                 return self._admin_user_create(user)
             m = _RE_ADMIN_USR_PIN.match(path)
@@ -7208,9 +7373,6 @@ class SyncHandler(BaseHTTPRequestHandler):
             m = _RE_ADMIN_USR_UNLOCK.match(path)
             if m:
                 return self._admin_user_unlock(m.group(1), user)
-            m = _RE_ADMIN_ACCESS.match(path)
-            if m:
-                return self._admin_access_grant(m.group(1), user)
 
         # ── Rutas protegidas ─────────────────────────────────────────────────
         if path == "/ai/generate":
@@ -7509,17 +7671,21 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_MAPEO_ONE.match(path)
         if m:
             return self._api_mapeo_delete(m.group(1), user)
+        m = _RE_PROJ_MEMBER_ONE.match(path)
+        if m:
+            return self._api_project_member_remove(m.group(1), m.group(2), user)
         m = _RE_PROJ_ID.match(path)
         if m:
             return self._api_project_delete(m.group(1), user)
 
+        m = _RE_ADMIN_ACC_P.match(path)
+        if m:
+            return self._admin_access_revoke(m.group(1), m.group(2), user)
+
         # ── Admin API (DELETE) — requiere rol admin ───────────────────────────
         if path.startswith("/admin/"):
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Requiere rol admin"})
-            m = _RE_ADMIN_ACC_P.match(path)
-            if m:
-                return self._admin_access_revoke(m.group(1), m.group(2), user)
+            if not self._guarda_admin(user):
+                return
             m = _RE_ADMIN_USER_ID.match(path)
             if m:
                 return self._admin_user_delete(m.group(1), user)
@@ -7565,8 +7731,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         user = _check_auth(self)
         if self._require_auth(user): return
         if path.startswith("/admin/"):
-            if user.get("r") != "admin":
-                return self._send_json(403, {"ok": False, "error": "Requiere rol admin"})
+            if not self._guarda_admin(user):
+                return
             m = _RE_ADMIN_USER_ID.match(path)
             if m:
                 return self._admin_user_update(m.group(1), user)
