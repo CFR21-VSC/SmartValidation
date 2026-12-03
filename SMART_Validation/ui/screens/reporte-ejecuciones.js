@@ -9,15 +9,40 @@ import { resultadoLegible } from './resumen.js';
 const MAX_PEDIDOS_IMAGEN = 4;
 const SIN_EJECUTAR = 'Sin ejecutar';
 const SIN_PROTOCOLO = '__sin_protocolo__';
-const TONO = { 'Pasa': 'bien', 'No pasa': 'error', 'Pasa con observaciones': 'atencion', 'No aplica': 'neutro', 'Otro resultado': 'neutro', 'Sin ejecutar': 'neutro' };
+const EN_CURSO = 'En curso';
+const TONO = { 'Pasa': 'bien', 'No pasa': 'error', 'Pasa con observaciones': 'atencion', 'No aplica': 'neutro', 'Otro resultado': 'neutro', 'En curso': 'atencion', 'Sin ejecutar': 'neutro' };
 
 const texto = (v) => (v === null || v === undefined ? '' : String(v));
 const objetos = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : []);
 
-// Resultado visible de una prueba: lo que guarda la clasica, o "Sin ejecutar" si no hay resultado.
+const pasosDe = (ejec) => (ejec ? objetos(ejec.pasos) : []);
+const idsDe = (ejec) => (ejec && Array.isArray(ejec.evidence_ids) ? ejec.evidence_ids.filter((x) => typeof x === 'string') : []);
+
+// Resultado visible de una prueba. REGLA: (1) si la ejecucion tiene estado propio, ese; (2) si no lo tiene pero hay
+// pasos o evidencias registrados, "En curso" (solo cuenta lo registrado: el veredicto lo da la persona al finalizar
+// la prueba, el reporte no lo inventa); (3) "Sin ejecutar" solo si no hay estado, ni pasos, ni evidencias.
 export function resultadoDe(ejec) {
   const estado = ejec ? texto(ejec.status).trim() : '';
-  return estado === '' ? SIN_EJECUTAR : resultadoLegible(estado);
+  if (estado !== '') return resultadoLegible(estado);
+  return pasosDe(ejec).length || idsDe(ejec).length ? EN_CURSO : SIN_EJECUTAR;
+}
+
+const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
+
+// Texto que acompana a "En curso": cuenta lo registrado, sin dar veredicto.
+export function detalleEnCurso(ejec) {
+  const pasos = pasosDe(ejec);
+  if (!pasos.length) { const n = idsDe(ejec).length; return plural(n, 'evidencia cargada', 'evidencias cargadas'); }
+  const por = (r) => pasos.filter((x) => resultadoLegible(x.resultado) === r && texto(x.resultado).trim() !== '').length;
+  const pasan = por('Pasa'), noPasan = por('No pasa');
+  const partes = [plural(pasos.length, 'paso', 'pasos'), plural(pasan, 'pasa', 'pasan')];
+  if (noPasan) partes.push(plural(noPasan, 'no pasa', 'no pasan'));
+  return partes.join(', ');
+}
+
+export function nombreEjecutor(ejec) {
+  if (!ejec) return '—';
+  return texto(ejec.executed_by_name).trim() || texto(ejec.executed_by).trim() || '—';
 }
 
 // Ordena el trabajo como lo organiza la clasica: protocolo > carpeta > prueba. Lo que no encaja va a "Sin protocolo" / "Sin carpeta".
@@ -49,7 +74,7 @@ export function armarEstructura(datos) {
     destino.pruebas.push({
       clave: texto(t.id), tcId: texto(t.tcId), nombre: texto(t.name) || texto(t.tcId) || texto(t.id), huerfana,
       ejec, resultado: resultadoDe(ejec),
-      conObservaciones: (ejec && texto(ejec.observations).trim() !== '') || resultadoDe(ejec) === 'Pasa con observaciones'
+      conObservaciones: (ejec && texto(ejec.observations).trim() !== '') || pasosDe(ejec).some((x) => texto(x.observacion).trim() !== '') || resultadoDe(ejec) === 'Pasa con observaciones'
     });
   };
   pruebas.forEach((t) => agregar(carpetaPorId.get(texto(t.groupId)) || sinCarpeta, t, false));
@@ -119,6 +144,7 @@ export async function renderReporteEjecuciones(ctx) {
   const cola = crearCola(MAX_PEDIDOS_IMAGEN);
   const imagenes = new Map(); // cid -> Promise<data URI>; solo se guardan los aciertos
   const abiertas = new Set(); // pruebas con la evidencia desplegada (sobrevive a los filtros)
+  const pasosAbiertos = new Set(); // pruebas con la lista de pasos desplegada
   let numero = 0;
 
   function pedirImagen(cid) {
@@ -153,9 +179,27 @@ export async function renderReporteEjecuciones(ctx) {
     return li;
   }
 
+  // Fila desplegable con los pasos que la clasica registro: texto plano, sin claves internas.
+  function filaPasos(t, pasos, id) {
+    const items = pasos.map((x) => {
+      const res = texto(x.resultado).trim() === '' ? '' : resultadoLegible(x.resultado);
+      const cuando = texto(x.capturado_en).trim();
+      const fecha = cuando ? (formatearFecha(cuando) === '—' ? cuando : formatearFecha(cuando)) : '';
+      return el('li', { class: 'sv-rep-paso' },
+        el('span', { class: 'sv-rep-paso__n sv-fuerte' }, 'Paso ' + texto(x.n)),
+        el('span', { class: 'sv-rep-paso__desc' }, texto(x.descripcion) || '—'),
+        res ? el('span', { class: 'sv-pildora sv-pildora--' + (TONO[res] || 'neutro') }, res) : el('span', { class: 'sv-suave sv-chico' }, 'Sin resultado'),
+        fecha ? el('span', { class: 'sv-rep-paso__fecha sv-suave sv-chico sv-nowrap' }, fecha) : null,
+        texto(x.observacion).trim() ? el('span', { class: 'sv-rep-paso__obs' }, el('span', { class: 'sv-suave' }, 'Observación: '), texto(x.observacion)) : null);
+    });
+    return el('tr', { class: 'sv-rep-detalle sv-rep-detalle--pasos', id },
+      el('td', { colspan: 6 }, el('ol', { class: 'sv-rep-pasos', 'aria-label': 'Pasos de ' + (t.tcId || t.nombre) }, items)));
+  }
+
   function filaPrueba(t, cuerpoTabla, indice) {
     const ejec = t.ejec;
-    const ids = ejec && Array.isArray(ejec.evidence_ids) ? ejec.evidence_ids.filter((x) => typeof x === 'string') : [];
+    const ids = idsDe(ejec);
+    const pasos = pasosDe(ejec);
     const idDetalle = 'sv-rep-det-' + numero + '-' + indice;
     const detalle = el('tr', { class: 'sv-rep-detalle', id: idDetalle, hidden: !abiertas.has(t.clave) },
       el('td', { colspan: 6 }, el('ul', { class: 'sv-rep-miniaturas', 'aria-label': 'Evidencias de ' + (t.tcId || t.nombre) })));
@@ -165,6 +209,17 @@ export async function renderReporteEjecuciones(ctx) {
       cargada = true;
       detalle.querySelector('ul').append(...ids.map(miniatura));
     };
+    const detallePasos = pasos.length ? filaPasos(t, pasos, 'sv-rep-pasos-' + numero + '-' + indice) : null;
+    const botonPasos = pasos.length ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', 'aria-expanded': pasosAbiertos.has(t.clave) ? 'true' : 'false', 'aria-controls': detallePasos.id }, 'Ver pasos (' + pasos.length + ')') : null;
+    if (botonPasos) {
+      detallePasos.hidden = !pasosAbiertos.has(t.clave);
+      botonPasos.addEventListener('click', () => {
+        const abrir = detallePasos.hidden;
+        detallePasos.hidden = !abrir;
+        botonPasos.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+        if (abrir) pasosAbiertos.add(t.clave); else pasosAbiertos.delete(t.clave);
+      });
+    }
     let celdaEvidencia;
     if (ids.length) {
       const boton = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', 'aria-expanded': abiertas.has(t.clave) ? 'true' : 'false', 'aria-controls': idDetalle }, 'Ver evidencia (' + ids.length + ')');
@@ -176,11 +231,11 @@ export async function renderReporteEjecuciones(ctx) {
       });
       celdaEvidencia = boton;
       if (abiertas.has(t.clave)) llenar();
-    } else celdaEvidencia = el('span', { class: 'sv-suave' }, 'Sin evidencias');
+    } else celdaEvidencia = pasos.length ? null : el('span', { class: 'sv-suave' }, 'Sin evidencias');
 
     const notas = ejec ? texto(ejec.notes).trim() : '';
     const obs = ejec ? texto(ejec.observations).trim() : '';
-    const quien = ejec && texto(ejec.executed_by).trim() ? texto(ejec.executed_by) : '—';
+    const quien = nombreEjecutor(ejec);
     const principal = el('tr', { class: 'sv-rep-fila' },
       el('th', { scope: 'row', class: 'sv-rep-prueba' },
         t.tcId ? el('span', { class: 'sv-codigo sv-fuerte' }, t.tcId) : null,
@@ -188,6 +243,7 @@ export async function renderReporteEjecuciones(ctx) {
         t.huerfana ? el('span', { class: 'sv-suave sv-chico' }, 'Ya no figura en el protocolo') : null),
       el('td', null,
         el('span', { class: 'sv-pildora sv-pildora--' + (TONO[t.resultado] || 'neutro') }, t.resultado),
+        t.resultado === EN_CURSO ? el('span', { class: 'sv-suave sv-chico sv-rep-final' }, detalleEnCurso(ejec)) : null,
         el('span', { class: 'sv-suave sv-chico sv-rep-final' }, 'Finalizada: ' + (ejec && ejec.finalized === true ? 'Sí' : 'No'))),
       el('td', null, quien),
       el('td', { class: 'sv-nowrap' }, ejec ? formatearFecha(ejec.executed_at) : '—'),
@@ -195,8 +251,9 @@ export async function renderReporteEjecuciones(ctx) {
         notas ? el('p', null, el('span', { class: 'sv-suave' }, 'Notas: '), notas) : null,
         obs ? el('p', null, el('span', { class: 'sv-suave' }, 'Observaciones: '), obs) : null,
         !notas && !obs ? el('span', { class: 'sv-suave' }, '—') : null),
-      el('td', null, celdaEvidencia));
+      el('td', { class: 'sv-rep-evid' }, celdaEvidencia, botonPasos));
     cuerpoTabla.append(principal, detalle);
+    if (detallePasos) cuerpoTabla.append(detallePasos);
   }
 
   function seccion(p, inicio) {
@@ -220,12 +277,12 @@ export async function renderReporteEjecuciones(ctx) {
     const todas = contar(estructura);
     const por = {};
     todas.forEach((t) => { por[t.resultado] = (por[t.resultado] || 0) + 1; });
-    const ejecutadas = todas.filter((t) => t.resultado !== SIN_EJECUTAR).length;
+    const ejecutadas = todas.filter((t) => t.resultado !== SIN_EJECUTAR && t.resultado !== EN_CURSO).length;
     const pares = [['Pruebas totales', todas.length], ['Ejecutadas', ejecutadas], ['Finalizadas', todas.filter((t) => t.ejec && t.ejec.finalized === true).length],
       ['Pasa', por['Pasa'] || 0], ['No pasa', por['No pasa'] || 0], ['Pasa con observaciones', por['Pasa con observaciones'] || 0]];
     if (por['No aplica']) pares.push(['No aplica', por['No aplica']]);
     if (por['Otro resultado']) pares.push(['Otro resultado', por['Otro resultado']]);
-    pares.push(['Sin ejecutar', por[SIN_EJECUTAR] || 0]);
+    pares.push([EN_CURSO, por[EN_CURSO] || 0], ['Sin ejecutar', por[SIN_EJECUTAR] || 0]);
 
     const f = { texto: '', resultado: '', protocolo: '', soloObs: false };
     const contador = el('p', { class: 'sv-rep-contador sv-fuerte', role: 'status' });
@@ -241,7 +298,7 @@ export async function renderReporteEjecuciones(ctx) {
       visibles.forEach((p) => { lista.append(seccion(p, inicio)); inicio += contar([p]).length; });
     };
 
-    const opcionesRes = ['Pasa', 'No pasa', 'Pasa con observaciones', 'No aplica', 'Otro resultado', SIN_EJECUTAR].filter((r) => por[r]);
+    const opcionesRes = ['Pasa', 'No pasa', 'Pasa con observaciones', 'No aplica', 'Otro resultado', EN_CURSO, SIN_EJECUTAR].filter((r) => por[r]);
     const selRes = el('select', { class: 'sv-select sv-select--filtro', id: 'sv-rep-f-res', 'aria-label': 'Resultado', on: { change: (e) => { f.resultado = e.target.value; pintar(); } } },
       el('option', { value: '' }, 'Todos'), opcionesRes.map((r) => el('option', { value: r }, r)));
     const selProto = el('select', { class: 'sv-select sv-select--filtro', id: 'sv-rep-f-proto', 'aria-label': 'Protocolo', on: { change: (e) => { f.protocolo = e.target.value; pintar(); } } },
