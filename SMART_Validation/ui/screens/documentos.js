@@ -9,6 +9,7 @@ import { ocultarClasica, abrirDocumento } from '../legacy-frame.js';
 import { buildHash } from '../router.js';
 import { renderSeccionClasica } from './seccion-clasica.js';
 import { formatearFecha } from './proyectos.js';
+import { ORDEN_CICLO, agruparPorEtapa } from '../orden-documentos.js';
 import { ESTADOS, nombreTipo, estadoDocumento, ordenarDocumentos, tiposSinCrear, intervaloDeRefresco } from '../documentos-datos.js';
 
 // Acciones del editor clasico que se ofrecen sobre la lista (mismos nombres que en la clasica).
@@ -69,6 +70,7 @@ export async function renderDocumentos(ctx) {
   let sig = null;
   let vista = 'lista';
   let hayDatos = false;
+  let sinCrearAbierto = null; // null = decide el programa (abierta con pocos creados); true/false = lo que eligio la persona
   let intento = 0; // cada apertura de documento invalida a la anterior
 
   function aviso(texto, clase) {
@@ -184,6 +186,7 @@ export async function renderDocumentos(ctx) {
     vaciar(cuerpo);
     vaciar(sinCrear);
     resumen();
+    filtros.hidden = !docs.length; // sin documentos no hay nada que filtrar: un solo estado vacio
     if (!docs.length) {
       cuerpo.appendChild(el('div', { class: 'sv-vacio' },
         el('p', { class: 'sv-vacio__titulo' }, 'Este proyecto todavía no tiene documentos'),
@@ -202,13 +205,36 @@ export async function renderDocumentos(ctx) {
             el('tbody', null, visibles.map(filaDe)))));
       }
     }
-    const faltan = tiposSinCrear(docs);
-    if (faltan.length) {
-      sinCrear.append(
+    pintarSinCrear(tiposSinCrear(docs));
+  }
+
+  // Tipos del ciclo sin documento, agrupados por etapa. Abierta mientras hay pocos documentos creados; plegada si ya hay muchos.
+  function pintarSinCrear(faltan) {
+    if (!faltan.length) return;
+    const total = ORDEN_CICLO.length;
+    const creados = total - faltan.length;
+    const ayuda = !docs.length
+      ? 'Los ' + total + ' tipos del ciclo de validación, en el orden del Libro de validación.'
+      : puedeEscribir
+        ? 'Se agregan con «Importar docs al proyecto» o «Agregar doc al proyecto», arriba, o con el asistente del editor clásico.'
+        : 'Todavía no tienen documento en este proyecto.';
+    const grupos = agruparPorEtapa(faltan).map((g) => el('div', { class: 'sv-faltantes__grupo' },
+      el('h3', { class: 'sv-faltantes__etapa' }, g.nombre),
+      el('ul', { class: 'sv-faltantes__lista' }, g.tipos.map((t) => el('li', { class: 'sv-faltantes__tipo', 'data-tipo': t },
+        el('span', { class: 'sv-faltantes__sigla' }, t), el('span', { class: 'sv-faltantes__nombre' }, nombreTipo(t)))))));
+    const detalle = el('details', { class: 'sv-faltantes' },
+      el('summary', { class: 'sv-faltantes__resumen' },
+        el('span', { class: 'sv-faltantes__mostrar' }, 'Mostrar el detalle por etapa'),
+        el('span', { class: 'sv-faltantes__ocultar' }, 'Ocultar el detalle')),
+      el('div', { class: 'sv-faltantes__cuerpo' }, ...grupos));
+    if (sinCrearAbierto === null ? creados < 10 : sinCrearAbierto) detalle.setAttribute('open', '');
+    detalle.addEventListener('toggle', () => { sinCrearAbierto = detalle.open; });
+    sinCrear.append(
+      el('div', { class: 'sv-faltantes__cabecera' },
         el('h2', { class: 'sv-subtitulo', id: 'sv-sin-crear-t' }, 'Todavía sin crear (' + faltan.length + ')'),
-        el('ul', { class: 'sv-tipos-lista' }, faltan.map((t) => el('li', { class: 'sv-tipo-item' },
-          el('span', { class: 'sv-codigo sv-fuerte' }, t), ' ', el('span', { class: 'sv-suave' }, nombreTipo(t))))));
-    }
+        el('span', { class: 'sv-suave sv-faltantes__avance' }, creados + ' de ' + total + ' tipos creados')),
+      el('p', { class: 'sv-suave sv-faltantes__ayuda' }, ayuda),
+      detalle);
   }
 
   // silencioso: refresco automatico; si falla no se pisa lo que ya se ve.

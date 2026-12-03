@@ -1,14 +1,25 @@
 // Orden canonico de los documentos del ciclo de validacion (modulo puro, sin DOM).
 // Referencia: PHASE_ORDER de js/validation-suite/core/book-builder.js (el orden del libro).
 
-export const ORDEN_CICLO = [
-  'HLRA', 'VP', 'URS', 'FRS', 'DS',
-  'RA', 'IRA', 'RRM', 'MTR',
-  'PIQ', 'IIQ', 'RIQ',
-  'POQ', 'IOQ', 'NCR', 'ROQ',
-  'PPQ', 'IPQ', 'RPQ',
-  'VSR',
+// Etapas del ciclo, en el orden del Libro de validacion (dato unico: de aca sale ORDEN_CICLO y la pantalla Documentos).
+export const ETAPAS_DOCUMENTOS = [
+  { clave: 'planificacion', nombre: 'Planificación y requisitos', tipos: ['HLRA', 'VP', 'URS', 'FRS', 'DS'] },
+  { clave: 'riesgos', nombre: 'Análisis de riesgos', tipos: ['RA', 'IRA', 'RRM', 'MTR'] },
+  { clave: 'iq', nombre: 'Calificación de instalación', tipos: ['PIQ', 'IIQ', 'RIQ'] },
+  { clave: 'oq', nombre: 'Calificación operacional', tipos: ['POQ', 'IOQ', 'NCR', 'ROQ'] },
+  { clave: 'pq', nombre: 'Calificación de desempeño', tipos: ['PPQ', 'IPQ', 'RPQ'] },
+  { clave: 'cierre', nombre: 'Cierre', tipos: ['VSR'] },
 ];
+
+export const ORDEN_CICLO = ETAPAS_DOCUMENTOS.reduce((acc, e) => acc.concat(e.tipos), []);
+
+// Reparte una lista de tipos por etapa (en el orden del libro); las etapas sin tipos no aparecen.
+export function agruparPorEtapa(tipos) {
+  const set = new Set((tipos || []).map((t) => String(t == null ? '' : t).toUpperCase()));
+  return ETAPAS_DOCUMENTOS
+    .map((e) => ({ clave: e.clave, nombre: e.nombre, tipos: e.tipos.filter((t) => set.has(t)) }))
+    .filter((g) => g.tipos.length);
+}
 
 export const ORDEN_ANEXOS = ['AEX', 'EVRA', 'EVPROT', 'EVIR'];
 

@@ -52,7 +52,8 @@ async function crearProyecto(base, nombre, sistema) {
     p.on('pageerror', e => errores.push(String(e)));
     p.on('request', r => {
       if (r.method() !== 'GET') metodos.push(r.method() + ' ' + new URL(r.url()).pathname);
-      if (/\/api\/projects\/[^/]+\/rev$/.test(new URL(r.url()).pathname)) revs.push(Date.now());
+      // Solo el marco principal: el editor clasico (iframe oculto) consulta /rev por su cuenta y no depende de esta pantalla.
+      if (r.frame() === p.mainFrame() && /\/api\/projects\/[^/]+\/rev$/.test(new URL(r.url()).pathname)) revs.push(Date.now());
     });
     const filas = () => p.locator('table.sv-tabla tbody tr');
     const codigos = () => p.locator('table.sv-tabla tbody tr th').allInnerTexts().then(a => a.map(s => s.trim()));
@@ -88,8 +89,15 @@ async function crearProyecto(base, nombre, sistema) {
     // Sin crear: tipos del ciclo sin documento, en el orden oficial
     const faltan = ['DS', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'NCR', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'VSR'];
     ok((await p.locator('h2').innerText()).trim() === 'Todavía sin crear (15)', '(sin crear) título "Todavía sin crear (15)"');
-    const lista = (await p.locator('.sv-sin-crear .sv-tipo-item').allInnerTexts()).map(s => s.trim().split(/\s+/)[0]);
+    const lista = (await p.locator('.sv-sin-crear .sv-faltantes__sigla').allInnerTexts()).map(s => s.trim());
     ok(lista.join(',') === faltan.join(','), '(sin crear) 15 tipos en orden oficial: ' + lista.join(','));
+    const grupos = async () => p.evaluate(() => [...document.querySelectorAll('.sv-sin-crear .sv-faltantes__grupo')].map(g => g.querySelector('h3').textContent.trim() + ': ' + [...g.querySelectorAll('.sv-faltantes__sigla')].map(x => x.textContent.trim()).join(',')));
+    ok((await grupos()).join(' | ') === 'Planificación y requisitos: DS | Análisis de riesgos: IRA,RRM,MTR | Calificación de instalación: PIQ,IIQ,RIQ | Calificación operacional: POQ,IOQ,NCR,ROQ | Calificación de desempeño: PPQ,IPQ,RPQ | Cierre: VSR', '(sin crear) cada tipo en su etapa y en el orden del libro; las etapas sin faltantes no aparecen (HLRA, VP, URS, FRS, RA creados): ' + (await grupos()).join(' | '));
+    ok((await p.locator('.sv-faltantes__avance').innerText()).trim() === '5 de 20 tipos creados', '(sin crear) resumen "5 de 20 tipos creados"');
+    ok(await p.locator('details.sv-faltantes').evaluate(d => d.open), '(sin crear) con pocos documentos creados la sección está abierta');
+    ok((await p.locator('.sv-faltantes__ayuda').innerText()).includes('Importar docs al proyecto') && await p.locator('.sv-sin-crear button, .sv-sin-crear a').count() === 0 && await p.locator('.sv-sin-crear summary').count() === 1, '(sin crear) línea de ayuda que nombra las acciones de arriba; sin botones inventados, solo el control de plegar');
+    const col = await p.evaluate(() => { const u = document.querySelector('.sv-faltantes__lista'); return { cols: getComputedStyle(u).gridTemplateColumns.split(' ').length, desborda: u.scrollWidth > u.clientWidth }; });
+    ok(col.cols === 3 && !col.desborda, '(sin crear) a 1440 px la lista va en 3 columnas parejas: ' + col.cols);
     await p.screenshot({ path: path.join(s1.tmp, 'lista.png') });
 
     // ===== datos del modulo (estado desconocido) =====
@@ -194,6 +202,9 @@ async function crearProyecto(base, nombre, sistema) {
     await p.getByText('Este proyecto todavía no tiene documentos').waitFor({ timeout: 15000 });
     ok(await p.locator('table.sv-tabla').count() === 0, '(vacío) estado vacío sin tabla');
     ok((await p.locator('h2').innerText()).trim() === 'Todavía sin crear (20)', '(vacío) se ve todo el ciclo como "sin crear" (20)');
+    ok((await p.locator('.sv-faltantes__avance').innerText()).trim() === '0 de 20 tipos creados' && await p.locator('.sv-faltantes__grupo').count() === 6, '(vacío) "0 de 20 tipos creados" y las 6 etapas');
+    ok(await p.locator('.sv-vacio').count() === 1 && !(await p.locator('.sv-filtros').isVisible()), '(vacío) un solo estado vacío y sin filtros inútiles');
+    await p.screenshot({ path: path.join(s1.tmp, 'vacio.png') });
 
     ok(errores.length === 0, '(admin) sin errores de JavaScript' + (errores.length ? ': ' + errores.join(' | ') : ''));
     await ctx.close();
@@ -205,6 +216,14 @@ async function crearProyecto(base, nombre, sistema) {
     await q.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
     const desborda = await q.evaluate(() => { const m = document.getElementById('sv-contenido'); return m.scrollWidth > m.clientWidth + 1; });
     ok(!desborda, '(1280) la pantalla no desborda en horizontal');
+    const sc = await q.evaluate(() => { const e = document.querySelector('.sv-sin-crear'); const u = document.querySelector('.sv-faltantes__lista'); return { ancho: e.scrollWidth === e.clientWidth, cols: getComputedStyle(u).gridTemplateColumns.split(' ').length }; });
+    ok(sc.ancho && sc.cols === 2, '(1280) "sin crear" no desborda (scrollWidth === clientWidth) y va en 2 columnas: ' + sc.cols);
+    await q.evaluate((i) => { location.hash = '#proyecto/' + i + '/documentos'; }, id2);
+    await q.getByRole('heading', { name: 'Todavía sin crear (20)' }).waitFor({ timeout: 15000 });
+    const sv = await q.evaluate(() => { const e = document.querySelector('.sv-sin-crear'); const m = document.getElementById('sv-contenido'); return e.scrollWidth === e.clientWidth && m.scrollWidth <= m.clientWidth + 1; });
+    ok(sv, '(1280) proyecto vacío con 20 faltantes: nada desborda');
+    await q.evaluate(() => { const d = document.querySelector('details.sv-faltantes'); d.open = false; });
+    ok(await q.locator('.sv-faltantes__grupo').first().isVisible() === false, '(plegar) al plegar se oculta el detalle y queda el encabezado con el resumen');
     await c2.close();
 
     // ===== roles: analista y auditor no llegan =====
