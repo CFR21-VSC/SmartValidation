@@ -48,14 +48,28 @@
     // HELPERS
     // ====================================================================
 
-    // Mapeo legacy IQ: raScore (1-27) → nivel + verificación.
-    // Usado cuando el TC NO declara `nivel` explícito (caso PIQ).
-    function nivelIraScore(score) {
+    // Escala de riesgo del documento que se esta renderizando (document.escalaRiesgo). Cada renderer de
+    // protocolo/informe la fija con setEscala(data); sin campo es la escala anterior ('v1').
+    // Los cortes de nivel NO estan aca: salen de VS.riskScale (templates/ra.js).
+    VS.iqShared.escalaActual = 'v1';
+    function setEscala(data) {
+        VS.iqShared.escalaActual = VS.riskScale ? VS.riskScale.escalaDeDocumento(data) : 'v1';
+    }
+
+    const _NIVEL_VISUAL = {
+        BAJO: { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' },
+        MEDIO: { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' },
+        ALTO: { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' }
+    };
+
+    // Mapeo IQ: raScore (índice del componente en el IRA) → nivel + verificación.
+    // Usado cuando el TC NO declara `nivel` explícito (caso PIQ). Con escala v2 el índice no alcanza para
+    // aplicar la regla de S = 5: los TC de un PIQ v2 declaran `nivel`.
+    function nivelIraScore(score, escala) {
         const n = parseInt(score, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A', verif: '—' };
-        if (n <= 4) return { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' };
-        if (n <= 8) return { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' };
-        return { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' };
+        const nivel = (!isNaN(n) && n >= 1 && VS.riskScale) ? VS.riskScale.nivelIra(n, escala || VS.iqShared.escalaActual) : null;
+        if (!nivel) return { nivel: '—', color: '#717D8A', verif: '—' };
+        return Object.assign({}, _NIVEL_VISUAL[nivel]);
     }
 
     // Resolver nivel del TC. Prioriza `tc.nivel` (explícito en OQ/PQ) y cae
@@ -815,6 +829,7 @@
     VS.iqShared.renderSeccionTabla = renderSeccionTabla;
     VS.iqShared.renderSeccionMatriz = renderSeccionMatriz;
     VS.iqShared.nivelIraScore = nivelIraScore;
+    VS.iqShared.setEscala = setEscala;
     VS.iqShared.getNivelInfo = getNivelInfo;
     VS.iqShared.tipoTCInfo = tipoTCInfo;
     VS.iqShared.estadoTcColor = estadoTcColor;

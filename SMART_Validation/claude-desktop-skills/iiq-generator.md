@@ -39,7 +39,7 @@ Generador del documento **IIQ (Installation Qualification Report / Informe de Ca
 
 **Informe magro (Ronda 21)**: el IIQ ya NO copia `criterios` ni `evidenciaEsperada` del
 PIQ — ese detalle queda únicamente en el protocolo. El IIQ conserva la identificación y
-trazabilidad del TC (`tcId`, `titulo`, `objetivo`, `componente`, `raScore`,
+trazabilidad del TC (`tcId`, `titulo`, `objetivo`, `componente`, `raScore`, `nivel`,
 `ursVinculados`, `raVinculado`, `grupo`, `profundidad` — la matriz resumen los
 necesita) más los campos de ejecución.
 
@@ -51,7 +51,8 @@ necesita) más los campos de ejecución.
   "titulo": "Verificar accesibilidad y versión App Web",
   "componente": "COMP-SW-01",
   "componenteDesc": "App Web (https://...)",
-  "raScore": 27,
+  "raScore": 20,
+  "nivel": "ALTO",
   "ursVinculados": ["URS-044"],
   "raVinculado": "RA-021",
   "grupo": "Aplicación Web",
@@ -121,6 +122,7 @@ Mismo header que PIQ + secciones extras. Estructura completa del JSON raíz:
     "processOwner": "<nombre>",
     "gampCategory": "<categoría GAMP del paquete>",
     "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "escalaRiesgo": "<la misma que declara el PIQ ejecutado>",
     "extras": {
       "Protocolo ejecutado": "PIQ-<CODE> v<X>",
       "Fecha de ejecución": "<DD/MM/AAAA>",

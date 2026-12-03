@@ -494,19 +494,19 @@ table: {
 
 ## Lecciones específicas de IRA
 
-### IRA NO es lo mismo que RA — distinta metodología
+### IRA y RA: misma escala de riesgo, distinta granularidad
 - **RA** usa `S × P × D` (FMEA clásico) con niveles BAJO / MEDIO / ALTO según la escala que declara (`document.escalaRiesgo`; rangos en `_escala-de-riesgo.md`). Granularidad por modo de fallo. Tiene mitigación con RR.
-- **IRA** usa `P × G × I` (Proceso GxP × Gravedad × Integridad de Datos) con niveles **1-4 BAJO / 5-8 MEDIO / 9-27 ALTO** (rangos distintos). Granularidad por componente técnico. NO tiene mitigación: el IQ mismo es la "verificación" que justifica el componente.
+- **IRA** usa la misma escala que el RA (`S × P × D`, ver `_escala-de-riesgo.md`; el IRA nuevo declara `document.escalaRiesgo: "v2"`). Un IRA anterior (sin el campo) se lee con su escala anterior (`P × G × I`, que vive solo en `_escala-de-riesgo.md`). Granularidad por componente técnico. NO tiene mitigación: el IQ mismo es la "verificación" que justifica el componente.
 - Output operativo del RA = test cases del POQ. Output del IRA = alcance y profundidad del PIQ.
 
-### Gravedad inmutable (analogía con S del RA)
-- En IRA, la **G (Gravedad)** es propiedad inherente del componente, igual que la S del RA.
-- Aunque IRA no tenga "RR", el principio aplica: la verificación exhaustiva en el IQ no "baja G" — solo confirma instalación correcta.
+### Severidad inmutable (analogía con S del RA)
+- En IRA, la **S (Severidad)** es propiedad inherente del componente, igual que la S del RA.
+- Aunque IRA no tenga "RR", el principio aplica: la verificación exhaustiva en el IQ no "baja S" — solo confirma instalación correcta.
 - En la `nota` de `escalas-ira` se enuncia este principio explícitamente.
 
 ### Tipos NUEVOS exclusivos de IRA
-1. **`escalas-ira`** — grid 2×2 con escalas P, G, I y niveles de profundidad de IQ. Estructura visual idéntica a `escalas-fmea` pero con métricas y rangos distintos.
-2. **`tabla-componentes-ira`** — matriz principal con 10 columnas: COMP-ID | Tipo | Componente | Descripción | P | G | I | IRA | Verif. IQ | TC-IQ. La columna "Verif. IQ" se rellena automáticamente del nivel calculado (Básica/Estándar/Exhaustiva). Sub-headers por categoría.
+1. **`escalas-ira`** — grid 2×2 con escalas S, P, D y niveles de profundidad de IQ (un IRA anterior trae P, G, I). Estructura visual idéntica a `escalas-fmea`.
+2. **`tabla-componentes-ira`** — matriz principal con 10 columnas: COMP-ID | Tipo | Componente | Descripción | S | P | D | Riesgo | Verif. IQ | TC-IQ (en un IRA anterior: P | G | I | IRA). La columna "Verif. IQ" se rellena automáticamente del nivel calculado (Básica/Estándar/Exhaustiva). Sub-headers por categoría.
 3. **`tabla-alcance-piq`** — tabla detallada componente → IRA → criterio de aceptación → TC-IQ. Es el **output operativo del IRA** que alimenta directamente al PIQ. No incluye sub-headers.
 
 ### Convención de naming componentes
@@ -526,10 +526,8 @@ table: {
 - Tabla Resumen (común, layout estándar): `[165, 60, 80, 80, 70]` suma 455.
 - Recordatorio: las tablas FMEA usan `vsTableLayoutDense()` (padding 3px lateral) — los widths NO incluyen padding.
 
-### Colores de niveles IRA (distintos al RA porque rangos cambian)
-- BAJO (1-4) → verde `#27AE60` (mismo color que RA pero rango distinto)
-- MEDIO (5-8) → naranja `#E67E22`
-- ALTO (9-27) → rojo `#C0392B`
+### Colores de niveles del IRA (los mismos que el RA)
+- BAJO → verde `#27AE60`, MEDIO → naranja `#E67E22`, ALTO → rojo `#C0392B`. Los rangos están solo en `_escala-de-riesgo.md`.
 
 ### División de alcance RA vs IRA en sistemas on-premise
 - RA: software + lógica de negocio + workflows + interfaces + audit trail (lógica)
@@ -663,10 +661,11 @@ Multi-IDs en una celda: separados por ` | ` (con espacios). Ej: `"TC-IQ-002 | TC
 - En el JSON: usar `criterios: [...]` (array corto) + `evidenciaEsperada: "..."` (string descriptivo). NO crear `pasos: [...]` con `instruccion`/`resultadoEsperado`.
 - Sección obligatoria al final del PIQ: "Justificación de Proporcionalidad / Critical Thinking" — explica por qué el alcance es suficiente para la categoría GAMP del sistema. Sin esa sección un auditor pregunta "¿por qué tan poco?".
 
-### Profundidad heredada del IRA-Score
-- IRA-Score 9-27 (ALTO) → `profundidad: "Exhaustiva"`
-- IRA-Score 5-8 (MEDIO) → `profundidad: "Estándar"`
-- IRA-Score 1-4 (BAJO) → `profundidad: "Básica"`
+### Profundidad heredada del nivel de riesgo del IRA
+- Nivel ALTO → `profundidad: "Exhaustiva"`
+- Nivel MEDIO → `profundidad: "Estándar"`
+- Nivel BAJO → `profundidad: "Básica"`
+- El TC declara también `nivel` (el que el IRA da al componente) y `raScore` (el índice del IRA, copiado tal cual). Los rangos están solo en `_escala-de-riesgo.md`.
 - El renderer pinta la profundidad con el color del nivel para que el ejecutor identifique rápido los TCs críticos.
 
 ### Trazabilidad declarativa — sin auto-import
@@ -682,7 +681,7 @@ Multi-IDs en una celda: separados por ` | ` (con espacios). Ej: `"TC-IQ-002 | TC
 
 ### Validador PIQ + IIQ (esEsforme=true para IIQ)
 - Función única `validateIqDocument(data, esInforme)` que se reusa para PIQ e IIQ con flag.
-- Reglas comunes: `tcId` formato regex, unicidad, `componente` formato IRA, `raScore` 1-27, criticidad de URS válida, `criterios` debe tener al menos 1 (sino warning "enfoque CSA requiere criterios consolidados").
+- Reglas comunes: `tcId` formato regex, unicidad, `componente` formato IRA, `raScore` dentro del rango de la escala que declara el documento, criticidad de URS válida, `criterios` debe tener al menos 1 (sino warning "enfoque CSA requiere criterios consolidados").
 - Reglas IIQ extras: TCs con `estado` poblado deben tener `ejecutor` + `fechaEjecucion` (warning si falta), hallazgos formato `NC-NNN`, severidad válida.
 
 ### Anchos verificados PIQ/IIQ (suman 413 + 42 padding denso = 455)

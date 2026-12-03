@@ -15,7 +15,7 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
 - Necesita el protocolo que define los TCs **ANTES** de ejecutarlos.
 - En el PIQ NO van resultados, NO van hallazgos, NO van firmas de ejecución. Solo placeholders. Eso es del IIQ.
 - Inputs típicos:
-  - IRA del paquete actual (16 componentes con RA-Score).
+  - IRA del paquete actual (componentes con su índice de riesgo S × P × D y su nivel).
   - URS (URSs vinculados a cada componente).
   - RA (RA-IDs vinculados).
   - HLRA (categoría GAMP, IRO).
@@ -35,7 +35,7 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
 ### ✅ SÍ generar (estilo CSA moderno)
 - **Matriz unificada** al inicio (vista ejecutiva): 1 fila por TC con su componente, RA, URS, profundidad.
 - **Bloques detallados por TC**: objetivo + precondiciones + criterios consolidados + evidencia esperada.
-- **Profundidad de verificación** explícita según RA Score (Básica/Estándar/Exhaustiva).
+- **Profundidad de verificación** explícita según el nivel de riesgo del componente en el IRA (Básica/Estándar/Exhaustiva).
 - **Justificación de proporcionalidad** al final (por qué este alcance es suficiente para la categoría GAMP del sistema).
 
 ## Schema del Test Case del PIQ (solo especificación — sin campos de ejecución)
@@ -46,7 +46,8 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
   "titulo": "Verificar accesibilidad y versión App Web",
   "componente": "COMP-SW-01",
   "componenteDesc": "App Web (https://...)",
-  "raScore": 27,
+  "raScore": 20,
+  "nivel": "ALTO",
   "ursVinculados": ["URS-044"],
   "raVinculado": "RA-021",
   "grupo": "Aplicación Web",
@@ -66,11 +67,12 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
 **Reglas estrictas del Test Case:**
 1. `tcId` formato exacto: `TC-IQ-NNN` (3 dígitos).
 2. `componente` formato del IRA: `COMP-SW-NN`, `COMP-INF-NN`, `COMP-SEC-NN` o `"—"` si es transversal.
-3. `raScore`: número 1-27 (heredado del IRA-Score). Si no aplica → `null`.
-4. `profundidad`: derivada del raScore — `"Exhaustiva"` (9-27), `"Estándar"` (5-8), `"Básica"` (1-4).
-5. `criterios`: array de strings — qué se verifica. Mínimo 2-3, máximo 6 por TC.
-6. `evidenciaEsperada`: string descriptivo — qué evidencia se va a capturar.
-7. **NO incluir** campos de ejecución (`estado`, `ejecutor`, `fechaEjecucion`, `firma`, `evidenciasGestor`, `hallazgos`). Esos son del IIQ.
+3. `raScore`: el **índice del componente en el IRA** (`S × P × D`), copiado tal cual — no se recalcula ni se inventa. Si no aplica → `null`.
+4. `nivel`: `"ALTO"` / `"MEDIO"` / `"BAJO"`, el nivel que el IRA da al componente (con la escala que declara). Obligatorio. Los umbrales NO se repiten acá: ver `_escala-de-riesgo.md`. No existe el nivel "CRÍTICO".
+5. `profundidad`: derivada del **nivel**, no del número — ALTO → `"Exhaustiva"`, MEDIO → `"Estándar"`, BAJO → `"Básica"`. Qué se verifica en cada profundidad: tabla "Niveles y profundidad de la verificación en el IQ" de `ira-generator.md`.
+6. `criterios`: array de strings — qué se verifica. Mínimo 2-3, máximo 6 por TC.
+7. `evidenciaEsperada`: string descriptivo — qué evidencia se va a capturar.
+8. **NO incluir** campos de ejecución (`estado`, `ejecutor`, `fechaEjecucion`, `firma`, `evidenciasGestor`, `hallazgos`). Esos son del IIQ.
 
 ## Estructura del JSON PIQ
 
@@ -90,6 +92,7 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
     "processOwner": "<nombre>",
     "gampCategory": "<categoría GAMP del paquete>",
     "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "escalaRiesgo": "<la misma que declara el IRA de origen>",
     "extras": {
       "URL Sistema": "<URL>",
       "Documento base (IRA)": "IRA-<CODE> v<X> — <N> componentes",
@@ -149,10 +152,7 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
 | GAMP 4 (COTS configurado) | 15-30 TCs |
 | GAMP 5 (Custom) | 25-50 TCs |
 
-Distribución típica por profundidad (en sistemas SaaS):
-- Exhaustiva (RA ALTO): 60-80%
-- Estándar (RA MEDIO): 10-25%
-- Básica (RA BAJO): 10-20%
+La distribución por profundidad sale de los niveles que el IRA da a cada componente: no hay porcentajes objetivo.
 
 ## Reglas estrictas (NUNCA violar)
 
@@ -160,7 +160,7 @@ Distribución típica por profundidad (en sistemas SaaS):
 2. **NO incluir campos de ejecución** en los TCs (`estado`, `ejecutor`, etc.) — esos son del IIQ.
 3. **NO escribir scripts paso a paso** en lugar de criterios consolidados (estilo CSV viejo).
 4. **Cada TC debe tener componente del IRA** (formato `COMP-XX-NN`) — sin componente, no hay trazabilidad.
-5. **`profundidad` debe coincidir con el raScore**: 9-27 → Exhaustiva, 5-8 → Estándar, 1-4 → Básica.
+5. **`profundidad` debe coincidir con el `nivel` del componente en el IRA**: ALTO → Exhaustiva, MEDIO → Estándar, BAJO → Básica. `raScore` es el índice del IRA, copiado tal cual (el motor avisa si no coincide). El PIQ declara `document.escalaRiesgo` igual al IRA.
 6. **`criterios` array con 2-6 items** — ni 1 (insuficiente) ni 10+ (volvés al CSV viejo).
 7. **`evidenciaEsperada` debe ser concreto** — describir qué se captura, no genérico.
 8. **`agruparPorGrupo: true`** en `tabla-test-case` para que el renderer agrupe por grupo funcional.
@@ -171,4 +171,4 @@ Distribución típica por profundidad (en sistemas SaaS):
 
 > "Generá el PIQ para DRP-GAMP Categorizador™. Tengo IRA-DRP-SIS-001 con 16 componentes, URS-DRP-SIS-001 con 55 URS, RA-DRP-SIS-001 con 24 riesgos, HLRA categoriza GAMP 3 con IRO 32. Process Owner Federico Bongiovanni. Sistema cloud SaaS Python/Django en AWS, URL https://categorizador.drpassurance.com/."
 
-El skill genera el JSON PIQ con: ~15 TCs (1 por componente del IRA), agrupados por categoría funcional (App Web, Seguridad TLS, Panel Admin, Servicios Auxiliares, Infraestructura Cloud, Documentación), profundidad heredada del IRA-Score, criterios consolidados (no scripts), justificación CSA al final.
+El skill genera el JSON PIQ con: ~15 TCs (1 por componente del IRA), agrupados por categoría funcional (App Web, Seguridad TLS, Panel Admin, Servicios Auxiliares, Infraestructura Cloud, Documentación), profundidad heredada del nivel de riesgo del IRA, criterios consolidados (no scripts), justificación CSA al final.

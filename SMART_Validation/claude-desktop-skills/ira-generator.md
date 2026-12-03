@@ -31,39 +31,88 @@ Generador del documento **IRA (Infrastructure Risk Analysis / Análisis de Riesg
 |---|---|---|
 | Pregunta que responde | ¿Qué riesgos operativos tiene cada función? | ¿Qué tan crítico es cada componente y qué profundidad de IQ necesita? |
 | Granularidad | 1 fila por modo de fallo | 1 fila por componente técnico |
-| Metodología | FMEA: `S × P × D` | Componente: `P × G × I` |
-| Niveles | 1-6 BAJO / 7-14 MEDIO / 15-27 ALTO | 1-4 BAJO / 5-8 MEDIO / 9-27 ALTO |
+| Metodología | FMEA: `S × P × D` | La misma: `S × P × D` (escala única, ver `_escala-de-riesgo.md`) |
+| Niveles | BAJO / MEDIO / ALTO | Los mismos, con la misma función y los mismos colores |
 | Mitigación | Sí (RR pre-calculado) | No — el IQ mismo "mitiga" verificando |
 | Output operativo | Test cases priorizados para POQ | Alcance del PIQ (cuántos TCs y de qué profundidad) |
 | Sub-headers | Por módulo funcional | Por categoría: Software / Infraestructura / Seguridad |
 
-## Metodología IRA-Score = P × G × I
+## Escala de riesgo y metodología del IRA
 
-- **P (Proceso GxP)** — vinculación al proceso GxP:
-  - 1 Bajo: sin vinculación directa
-  - 2 Medio: soporte indirecto
-  - 3 Alto: directamente involucrado en proceso GxP crítico
+> **Leer primero [`_escala-de-riesgo.md`](./_escala-de-riesgo.md).** Ahí están, y solo ahí, los rangos de S, P y D, los cortes de
+> nivel, la regla de S = 5, los colores y el campo `document.escalaRiesgo`. Este skill no repite esos números: explica **cómo
+> puntuar S, P y D para un componente de infraestructura**.
 
-- **G (Gravedad de Fallo)** — impacto en continuidad del servicio:
-  - 1 Baja: fallo no afecta continuidad
-  - 2 Media: fallo interrumpe parcialmente
-  - 3 Alta: fallo total, servicio no disponible o datos comprometidos
+Todo IRA nuevo declara `document.escalaRiesgo: "v2"` y puntúa cada componente con **S × P × D**. Un IRA sin ese campo es
+anterior (escala `P × G × I`): se lee con su escala anterior y no se recalcula ni se migra.
 
-- **I (Integridad de Datos)** — impacto en datos GxP:
-  - 1 Baja: no compromete integridad
-  - 2 Media: compromete de forma recuperable
-  - 3 Alta: compromete irreversiblemente datos GxP
+### Qué cambió respecto del IRA anterior (para quien lo compare)
 
-**Cálculo:** `IRA-Score = P × G × I` (rango 1-27).
+| IRA anterior (P × G × I, 1-3 cada uno) | IRA actual (S × P × D) |
+|---|---|
+| P — Proceso GxP (¿está vinculado a un proceso GxP?) | Pasa a ser una de las tres dimensiones de **S** |
+| G — Gravedad de fallo (continuidad del servicio) | Pasa a ser una de las tres dimensiones de **S** |
+| I — Integridad de datos GxP | Pasa a ser una de las tres dimensiones de **S** |
+| (no existía) | **P** — Probabilidad de fallo del componente (1-3) |
+| (no existía) | **D** — Detectabilidad del fallo (1-3, 3 = difícil de detectar) |
 
-**Niveles y profundidad de IQ:**
-- **1-4 BAJO** → Verificación Básica (1 TC funcional simple)
-- **5-8 MEDIO** → Verificación Estándar (1-2 TCs con criterios específicos)
-- **9-27 ALTO** → Verificación Exhaustiva (TCs detallados con múltiples checkpoints)
+Las tres dimensiones del IRA anterior eran, las tres, medidas del **impacto** de un fallo; por eso ahora se agrupan en la
+Severidad. La Probabilidad y la Detectabilidad son factores nuevos para el IRA.
 
-## Principio de Gravedad inmutable (analogía con RA)
+### S — Severidad del fallo del componente (1 a 5)
 
-Igual que en el RA con la Severidad, **la Gravedad (G) en IRA es propiedad inherente del componente y no se reduce**. La verificación exhaustiva en el IQ no "baja G" — solo confirma que el componente está bien instalado/configurado, manteniendo G como propiedad del componente. No hay análisis de mitigación en IRA.
+Para puntuar S, evaluar las tres dimensiones del impacto y **tomar la de mayor gravedad**:
+
+| Dimensión | Pregunta |
+|---|---|
+| Vínculo con el proceso GxP | ¿Qué proceso GxP sostiene el componente y qué pasa con ese proceso si el componente falla? |
+| Continuidad del servicio | ¿El fallo interrumpe parcialmente o por completo el servicio? |
+| Integridad de datos GxP | ¿Los datos GxP quedan comprometidos, y se pueden recuperar? |
+
+| S | Nivel | Descripción (componente de infraestructura) |
+|---|---|---|
+| 1 | Muy baja | El fallo del componente no afecta la continuidad del servicio ni la integridad de datos GxP, y el componente no se vincula con un proceso GxP. |
+| 2 | Baja | Impacto indirecto en el proceso GxP: el fallo interrumpe parcialmente una función de soporte; el resultado auditable queda comprometido parcialmente. Sin pérdida de datos GxP. |
+| 3 | Media | Impacto directo en la validez de un registro, la integridad de datos o la continuidad de un proceso GxP, corregible antes de afectar al producto (interrupción parcial del servicio, dato que se puede corregir). |
+| 4 | Alta | Impacto directo en la calidad del producto o en registros GxP críticos: servicio GxP no disponible, datos alterados o perdidos pero recuperables (restauración desde un respaldo verificado), o una decisión de calidad basada en un resultado incorrecto. |
+| 5 | Muy alta | Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos (sin respaldo válido o con el audit trail comprometido). |
+
+### P — Probabilidad de fallo del componente (1 a 3)
+
+Se puntúa por las características del propio componente, no por lo que pasaría si falla.
+
+| P | Nivel | Criterio para un componente de infraestructura |
+|---|---|---|
+| 1 | Baja | Fallo improbable: componente estándar y maduro, configuración simple y documentada, con soporte vigente y redundancia o respaldo. |
+| 2 | Media | El fallo puede ocurrir ocasionalmente: configuración manual o compleja, cambios frecuentes, o exposición a redes externas sin redundancia. |
+| 3 | Alta | Fallo probable o ya ocurrido en componentes similares: desarrollo propio o sin soporte del proveedor, versión fuera de soporte, sin redundancia ni mantenimiento. |
+
+### D — Detectabilidad del fallo (1 a 3, 3 = difícil de detectar)
+
+Se puntúa por los controles que **ya existen** para ver que el componente falló o se degradó.
+
+| D | Nivel | Criterio para un componente de infraestructura |
+|---|---|---|
+| 1 | Alta detección | El fallo se detecta de inmediato y de forma automática: monitoreo con alertas, chequeos de estado, registros revisados. |
+| 2 | Media detección | El fallo se detecta con controles periódicos o manuales: revisión programada de registros, chequeos de rutina o verificación en el uso. |
+| 3 | Baja detección | El fallo puede no detectarse hasta impactar un proceso GxP posterior: sin monitoreo, falla silenciosa (por ejemplo un respaldo que no se puede restaurar). |
+
+### Niveles y profundidad de la verificación en el IQ
+
+El nivel sale del índice `S × P × D` con la función única (BAJO / MEDIO / ALTO). La profundidad de las pruebas de IQ se dimensiona
+por **nivel**, con el mismo criterio que OQ y PQ, adaptado a la instalación:
+
+| Nivel | Verificación en el IQ | `profundidad` del TC-IQ |
+|---|---|---|
+| ALTO | Verificación positiva (instalado y configurado como se especificó), verificaciones negativas (configuración incorrecta, permiso indebido, componente ausente) y casos límite (versión mínima, capacidad, valores extremos) | Exhaustiva |
+| MEDIO | Prueba dedicada del componente con al menos una verificación negativa | Estándar |
+| BAJO | Cubierto por una verificación general (inventario o lista de chequeo de instalación) | Básica |
+
+## Principio de Severidad inmutable (analogía con RA)
+
+Igual que en el RA, **la Severidad (S) en el IRA es propiedad inherente del componente y no se reduce**. La verificación
+exhaustiva en el IQ no "baja S": solo confirma que el componente está bien instalado y configurado. No hay análisis de
+mitigación en el IRA.
 
 ## Estructura del JSON IRA
 
@@ -85,9 +134,10 @@ Igual que en el RA con la Severidad, **la Gravedad (G) en IRA es propiedad inher
     "processOwner": "<NOMBRE>",
     "gampCategory": "<de HLRA>",
     "normativeFramework": "<de HLRA>",
+    "escalaRiesgo": "v2",
     "extras": {
-      "Componentes evaluados": "<N> (<S> Software / <I> Infraestructura / <SEC> Seguridad)",
-      "Metodología": "IRA-Score = P × G × I | GAMP 5 §8.2 | ICH Q9 R1",
+      "Componentes evaluados": "<N> (<SW> Software / <INF> Infraestructura / <SEC> Seguridad)",
+      "Metodología": "Riesgo = S × P × D (escala de riesgo v2) | GAMP 5 §8.2 | ICH Q9 R1",
       "Fuente de datos": "SOP-ADM-<CODE> v<X> | MAN-<CODE> v<X>"
     }
   },
@@ -110,35 +160,38 @@ Texto en 2 párrafos. Mencionar SIEMPRE:
 - Complementa al RA (riesgos por función) aportando la dimensión técnica de la instalación.
 - Componentes identificados de la documentación fuente oficial (SOP-ADM y MAN).
 
-### 2. METODOLOGÍA: IRA-Score = P × G × I (`tipo: "escalas-ira"`)
+### 2. METODOLOGÍA: Riesgo = S × P × D (`tipo: "escalas-ira"`)
 
-Sección obligatoria con las 4 escalas (P, G, I, niveles):
+Sección obligatoria con las 4 escalas (S, P, D, niveles). Las descripciones de S, P y D son **las de las tablas de arriba, tal cual**;
+los rangos de `niveles` se copian de `_escala-de-riesgo.md`:
 
 ```json
 {
   "tipo": "escalas-ira",
-  "titulo": "METODOLOGÍA: IRA-Score = P × G × I",
+  "titulo": "METODOLOGÍA: Riesgo = S × P × D",
+  "escalaS": [
+    { "valor": 1, "nivel": "Muy baja", "descripcion": "El fallo del componente no afecta la continuidad del servicio ni la integridad de datos GxP, y el componente no se vincula con un proceso GxP." },
+    { "valor": 2, "nivel": "Baja", "descripcion": "Impacto indirecto en el proceso GxP: el fallo interrumpe parcialmente una función de soporte; el resultado auditable queda comprometido parcialmente. Sin pérdida de datos GxP." },
+    { "valor": 3, "nivel": "Media", "descripcion": "Impacto directo en la validez de un registro, la integridad de datos o la continuidad de un proceso GxP, corregible antes de afectar al producto (interrupción parcial del servicio, dato que se puede corregir)." },
+    { "valor": 4, "nivel": "Alta", "descripcion": "Impacto directo en la calidad del producto o en registros GxP críticos: servicio GxP no disponible, datos alterados o perdidos pero recuperables (restauración desde un respaldo verificado), o una decisión de calidad basada en un resultado incorrecto." },
+    { "valor": 5, "nivel": "Muy alta", "descripcion": "Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos (sin respaldo válido o con el audit trail comprometido)." }
+  ],
   "escalaP": [
-    { "valor": 1, "nivel": "Bajo", "descripcion": "Sin vinculación directa a proceso GxP." },
-    { "valor": 2, "nivel": "Medio", "descripcion": "Soporte indirecto a proceso GxP." },
-    { "valor": 3, "nivel": "Alto", "descripcion": "Directamente involucrado en proceso GxP crítico." }
+    { "valor": 1, "nivel": "Baja", "descripcion": "Fallo improbable: componente estándar y maduro, configuración simple y documentada, con soporte vigente y redundancia o respaldo." },
+    { "valor": 2, "nivel": "Media", "descripcion": "El fallo puede ocurrir ocasionalmente: configuración manual o compleja, cambios frecuentes, o exposición a redes externas sin redundancia." },
+    { "valor": 3, "nivel": "Alta", "descripcion": "Fallo probable o ya ocurrido en componentes similares: desarrollo propio o sin soporte del proveedor, versión fuera de soporte, sin redundancia ni mantenimiento." }
   ],
-  "escalaG": [
-    { "valor": 1, "nivel": "Baja", "descripcion": "Fallo no afecta continuidad del servicio." },
-    { "valor": 2, "nivel": "Media", "descripcion": "Fallo interrumpe parcialmente el servicio." },
-    { "valor": 3, "nivel": "Alta", "descripcion": "Fallo total: servicio no disponible o datos comprometidos." }
-  ],
-  "escalaI": [
-    { "valor": 1, "nivel": "Baja", "descripcion": "Fallo no compromete integridad de datos GxP." },
-    { "valor": 2, "nivel": "Media", "descripcion": "Fallo puede comprometer integridad de forma recuperable." },
-    { "valor": 3, "nivel": "Alta", "descripcion": "Fallo compromete irreversiblemente datos GxP." }
+  "escalaD": [
+    { "valor": 1, "nivel": "Alta detección", "descripcion": "El fallo se detecta de inmediato y de forma automática: monitoreo con alertas, chequeos de estado, registros revisados." },
+    { "valor": 2, "nivel": "Media detección", "descripcion": "El fallo se detecta con controles periódicos o manuales: revisión programada de registros, chequeos de rutina o verificación en el uso." },
+    { "valor": 3, "nivel": "Baja detección", "descripcion": "El fallo puede no detectarse hasta impactar un proceso GxP posterior: sin monitoreo, falla silenciosa (por ejemplo un respaldo que no se puede restaurar)." }
   ],
   "niveles": [
-    { "rango": "1-4", "nivel": "BAJO", "verificacion": "Verificación Básica" },
-    { "rango": "5-8", "nivel": "MEDIO", "verificacion": "Verificación Estándar" },
-    { "rango": "9-27", "nivel": "ALTO", "verificacion": "Verificación Exhaustiva" }
+    { "rango": "<BAJO, de _escala-de-riesgo.md>", "nivel": "BAJO", "verificacion": "Verificación Básica" },
+    { "rango": "<MEDIO, de _escala-de-riesgo.md>", "nivel": "MEDIO", "verificacion": "Verificación Estándar" },
+    { "rango": "<ALTO, de _escala-de-riesgo.md>", "nivel": "ALTO", "verificacion": "Verificación Exhaustiva" }
   ],
-  "nota": "El IRA-Score determina la profundidad del IQ (no la mitigación). La Gravedad (G) es propiedad inherente del componente: nunca se reduce."
+  "nota": "El nivel de riesgo determina la profundidad del IQ (no la mitigación). La Severidad (S) es propiedad inherente del componente: nunca se reduce. Un componente con S = 5 nunca queda en BAJO (como mínimo MEDIO)."
 }
 ```
 
@@ -158,7 +211,7 @@ Tabla con 10 columnas, agrupada por categoría usando sub-headers:
       "tipo": "Software",
       "componente": "App Web Principal",
       "descripcion": "<Texto descriptivo + ubicación + referencia a SOP/MAN>",
-      "P": 3, "G": 3, "I": 3,
+      "S": 5, "P": 2, "D": 2,
       "tcIq": "TC-IQ-001"
     },
     ...
@@ -171,14 +224,12 @@ Tabla con 10 columnas, agrupada por categoría usando sub-headers:
 ```
 
 **Cálculo automático:**
-- El renderer calcula `IRA = P × G × I` y lo muestra con su nivel coloreado (BAJO/MEDIO/ALTO).
+- El renderer calcula `Riesgo = S × P × D` con la función única y lo muestra con su nivel coloreado (BAJO/MEDIO/ALTO).
 - La columna "Verif. IQ" se rellena automáticamente del nivel (Básica/Estándar/Exhaustiva).
-- El skill solo provee P, G, I, y los textos.
+- El skill solo provee S, P, D, y los textos. **No** escribir el índice ni el nivel en la matriz.
 
-**Colores de niveles:**
-- BAJO (1-4) → verde `#27AE60`
-- MEDIO (5-8) → naranja `#E67E22`
-- ALTO (9-27) → rojo `#C0392B`
+**Colores de niveles** (los de siempre, iguales en todos los documentos de riesgo): BAJO verde `#27AE60`, MEDIO naranja `#E67E22`,
+ALTO rojo `#C0392B`. Los rangos están en `_escala-de-riesgo.md`.
 
 ### Convención de naming de componentes
 
@@ -211,8 +262,8 @@ Tabla con totales por categoría:
 {
   "tipo": "tabla",
   "titulo": "RESUMEN DE RESULTADOS",
-  "intro": "Distribución de componentes por categoría y nivel de IRA-Score.",
-  "columnas": ["Categoría", "Total", "IRA ALTO (9-27)", "IRA MEDIO (5-8)", "IRA BAJO (1-4)"],
+  "intro": "Distribución de componentes por categoría y nivel de riesgo.",
+  "columnas": ["Categoría", "Total", "Riesgo ALTO (<rango>)", "Riesgo MEDIO (<rango>)", "Riesgo BAJO (<rango>)"],
   "widths": [165, 60, 80, 80, 70],
   "filas": [
     ["Software de Aplicación", { "text": "<N>", "alignment": "center" }, ...],
@@ -238,8 +289,8 @@ Después una `caja-conclusion` con interpretación (ej: "12/16 componentes con I
     {
       "compId": "COMP-SW-01",
       "componente": "App Web",
-      "ira": 27,
-      "verificacion": "<Texto: qué se verifica en el IQ>",
+      "ira": 20,
+      "verificacion": "<Texto: qué se verifica en el IQ, según la profundidad del nivel>",
       "criterio": "<Texto: cuál es el criterio de aceptación específico y verificable>",
       "tcIq": "TC-IQ-001"
     },
@@ -247,6 +298,9 @@ Después una `caja-conclusion` con interpretación (ej: "12/16 componentes con I
   ]
 }
 ```
+
+El campo `ira` es el **índice `S × P × D`** del componente (el mismo número de la matriz). La verificación escrita debe corresponder
+a la profundidad de su nivel (ver "Niveles y profundidad de la verificación en el IQ").
 
 **No hace falta listar todos los componentes** — solo los que requieren verificación en IQ (típicamente los ALTO y algunos MEDIO/BAJO representativos).
 
@@ -286,35 +340,26 @@ Tabla 2 columnas (`Código | Título`). Incluir SIEMPRE:
 - Infraestructura: 30-50%
 - Seguridad: 15-25%
 
-### Distribución típica por nivel
+### Distribución por nivel
 
-En sistemas SaaS centralizados (caso DRP-SIS-001):
-- IRA ALTO: 60-80% (concentración estructural)
-- IRA MEDIO: 10-25%
-- IRA BAJO: 10-20%
+No hay porcentajes objetivo por nivel: la distribución sale de puntuar cada componente. Si casi todos los componentes quedan en el
+mismo nivel, revisar que P y D se estén puntuando por separado de S (un componente muy crítico pero redundante y monitoreado no es
+igual a uno crítico sin respaldo).
 
-En sistemas on-premise distribuidos:
-- IRA ALTO: 40-55% (más componentes auxiliares dispersos)
-- IRA MEDIO: 25-40%
-- IRA BAJO: 15-25%
+### Ejemplos de puntuación (S, P, D)
 
-### Asignación de P, G, I
+Los índices se calculan con la escala única; los ejemplos sirven para calibrar el criterio, no son valores fijos.
 
-**Componente con datos GxP críticos (BD, audit trail, motor de cálculo):**
-- P=3 (proceso GxP directo), G=3 (fallo total), I=3 (compromete integridad)
-- IRA = 27 ALTO
-
-**Componente de soporte (consola admin, monitoreo):**
-- P=2 (soporte indirecto), G=2 (parcial), I=1 (no compromete)
-- IRA = 4 BAJO
-
-**Componente de seguridad central (TLS, firewall):**
-- P=3, G=3, I=2 a 3
-- IRA = 18-27 ALTO
-
-**Componente de notificación (SMTP):**
-- P=2 (no afecta categorización), G=2 (parcial), I=1
-- IRA = 4 BAJO
+| Componente | S | P | D | Índice | Nivel | Por qué |
+|---|---|---|---|---|---|---|
+| Base de datos con datos GxP críticos, sin respaldo verificado | 5 | 2 | 2 | 20 | ALTO | Pérdida no recuperable; configuración manual; se detectaría con revisiones periódicas |
+| Base de datos GxP con respaldo verificado y monitoreo | 4 | 2 | 1 | 8 | BAJO | Los datos se pueden restaurar; el fallo se detecta de inmediato |
+| Audit trail | 5 | 1 | 3 | 15 | MEDIO | Pérdida irreversible del registro; componente maduro; una falla silenciosa es difícil de ver |
+| Respaldo automático de la base GxP | 5 | 1 | 1 | 5 | MEDIO | El índice da BAJO, pero con S = 5 nunca queda en BAJO |
+| Certificado TLS con renovación manual y sin alerta de vencimiento | 4 | 3 | 2 | 24 | ALTO | Vence si nadie lo recuerda y se detecta tarde |
+| Certificado TLS con renovación automática y monitoreo | 4 | 1 | 1 | 4 | BAJO | Mismo impacto, pero improbable y visible |
+| Consola de administración / monitoreo | 2 | 2 | 2 | 8 | BAJO | Función de soporte |
+| Servidor de correo de notificaciones (SMTP) | 2 | 2 | 1 | 4 | BAJO | No afecta la categorización ni los datos; se ve si no llega |
 
 ---
 
@@ -325,13 +370,16 @@ En sistemas on-premise distribuidos:
 3. **Naming obligatorio**: `COMP-SW-NN`, `COMP-INF-NN`, `COMP-SEC-NN`.
 4. **`type: "IRA"`** siempre en mayúsculas.
 5. **`document.extras` debe incluir** `"Componentes evaluados"`, `"Metodología"` y `"Fuente de datos"`.
-6. **El renderer calcula automáticamente** IRA-Score y nivel — el skill solo provee P, G, I.
+6. **El renderer calcula automáticamente** el índice `S × P × D` y el nivel — el skill solo provee S, P, D (cada uno dentro del rango de `_escala-de-riesgo.md`).
 7. **Anchos de tabla `tabla-componentes-ira` son fijos** en el renderer (no configurar). Lo mismo `tabla-alcance-piq`.
 8. **Sub-headers en tabla-componentes-ira**: usar `{ "subheader": "..." }` para agrupar por categoría. El renderer detecta y desactiva `headerRows` automáticamente.
 9. **Para sistemas on-premise**: incluir SIEMPRE componentes de facility (UPS, climatización, detección de incendios). No omitir.
 10. **No hay análisis de mitigación / RR**: el IRA evalúa estado actual del componente. La "mitigación" es la verificación exhaustiva en el IQ.
 11. **`tabla-alcance-piq` solo lista componentes que requieren verificación en IQ** — no es necesario duplicar todo lo de la matriz principal. Típicamente todos los ALTO + algunos MEDIO representativos.
 12. **`recibeDe`: ["HLRA", "VP", "URS", "RA"]`** y **`alimentaA`: ["PIQ", "MTR"]`**.
+13. **`document.escalaRiesgo: "v2"`** en todo IRA nuevo. Las secciones de escalas y la matriz usan S, P, D (no P, G, I).
+14. **Cada componente puntúa S, P y D por separado**, con las tablas de este skill. S toma la mayor de las tres dimensiones de impacto; P y D no se deducen de S.
+15. **El `ira` de `tabla-alcance-piq` es el índice `S × P × D`** del componente, y el PIQ hereda ese índice como `raScore` y el nivel como `nivel`.
 
 ---
 
@@ -341,10 +389,10 @@ En sistemas on-premise distribuidos:
 
 > "Generá el IRA para DRP-GAMP Categorizador™ (DRP-SIS-001). Tengo HLRA-DRP-SIS-001, RA-DRP-SIS-001, URS-DRP-SIS-001, SOP-ADM-GAMP-001 v1.0 y MAN-GAMP-CAT-001 v1.0. Sistema SaaS Python/Django en AWS US-East-1, BD SQLite, motor SHA-256, portal de verificación QR, audit trail, TLS Let's Encrypt, firewall AWS Security Groups."
 
-El skill genera el JSON IRA con ~16 componentes en 3 categorías (Software 8, Infraestructura Cloud 5, Seguridad 3), cada uno con P/G/I evaluados, IRA-Score calculado automáticamente, alcance del PIQ con TCs específicos por componente.
+El skill genera el JSON IRA con ~16 componentes en 3 categorías (Software 8, Infraestructura Cloud 5, Seguridad 3), cada uno con S/P/D evaluados, riesgo calculado automáticamente, alcance del PIQ con TCs específicos por componente.
 
 ### Sistema on-premise (planta industrial)
 
 > "Generá el IRA para LIMS-FarmaCorp en planta de Pilar. Sistema on-premise: 2 servidores físicos Dell R750 (App + DB Oracle), Storage NAS NetApp, BD Oracle 19c, integración con SAP-MM y equipos HPLC vía LIMS-Bridge, AD corporativo, VPN site-to-site con casa central. Datacenter propio con UPS APC Galaxy, climatización Mitsubishi 24/7, detección de incendios FM-200, Switches Cisco Catalyst, Firewall Fortinet, antivirus McAfee. SOP-ADM-LIMS v2.0 documenta toda la infraestructura."
 
-El skill genera el JSON IRA con ~30 componentes incluyendo: Software (8), Infraestructura física con facility (15: servidores, OS, BD, NAS, switches, UPS, climatización, FM-200, backup LTO), Seguridad (7: TLS interno, Fortinet, AD, VPN, política contraseñas, hardening, antivirus). Cada componente con su P/G/I, IRA-Score, y mapeo al PIQ.
+El skill genera el JSON IRA con ~30 componentes incluyendo: Software (8), Infraestructura física con facility (15: servidores, OS, BD, NAS, switches, UPS, climatización, FM-200, backup LTO), Seguridad (7: TLS interno, Fortinet, AD, VPN, política contraseñas, hardening, antivirus). Cada componente con su S/P/D, nivel de riesgo, y mapeo al PIQ.

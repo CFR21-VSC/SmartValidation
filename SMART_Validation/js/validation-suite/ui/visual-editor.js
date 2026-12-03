@@ -837,11 +837,13 @@
             if (s.indexOf('MEDIO') >= 0) return { nivel: 'MEDIO', color: 'var(--sv-atencion)', verif: 'Estándar' };
             if (s.indexOf('BAJO') >= 0) return { nivel: 'BAJO', color: 'var(--sv-bien)', verif: 'Básica' };
         }
+        // Sin nivel declarado: el nivel sale del indice (raScore) con VS.riskScale y la escala que declara
+        // el documento (_escalaRiesgoDoc, se fija en render()). Los cortes no estan aca.
         var n = parseInt(tc && tc.raScore, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: 'var(--sv-neutro)', verif: '—' };
-        if (n <= 4) return { nivel: 'BAJO', color: 'var(--sv-bien)', verif: 'Básica' };
-        if (n <= 8) return { nivel: 'MEDIO', color: 'var(--sv-atencion)', verif: 'Estándar' };
-        return { nivel: 'ALTO', color: 'var(--sv-error)', verif: 'Exhaustiva' };
+        var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
+        var nivel = (!isNaN(n) && n >= 1 && rs) ? rs.nivelIra(n, _escalaRiesgoDoc) : null;
+        if (!nivel) return { nivel: '—', color: 'var(--sv-neutro)', verif: '—' };
+        return { nivel: nivel, color: _COLOR_NIVEL_VAR[nivel], verif: { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' }[nivel] };
     }
 
     function _tcMetaRow(label, value, color) {
@@ -1373,8 +1375,11 @@
             [['rango', 'Rango'], ['nivel', 'Nivel'], ['accion', 'Acción']]);
     }
     function renderEscalasIraBody(sec, body) {
-        _renderEscalasGenericas(sec, body,
-            [['escalaP', 'Probabilidad (P)'], ['escalaG', 'Gravedad (G)'], ['escalaI', 'Impacto GxP (I)']],
+        // v2: escalaS / escalaP / escalaD (misma escala que el RA). Anterior: escalaP / escalaG / escalaI.
+        var defs = Array.isArray(sec.escalaS)
+            ? [['escalaS', 'Severidad del fallo (S)'], ['escalaP', 'Probabilidad de fallo (P)'], ['escalaD', 'Detectabilidad (D)']]
+            : [['escalaP', 'Proceso GxP (P)'], ['escalaG', 'Gravedad de fallo (G)'], ['escalaI', 'Integridad de datos (I)']];
+        _renderEscalasGenericas(sec, body, defs,
             [['rango', 'Rango'], ['nivel', 'Nivel'], ['verificacion', 'Verificación']]);
     }
 
