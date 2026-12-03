@@ -1,1 +1,30 @@
 /* Tema nuevo sobre la pagina clasica: paginas. Colores solo desde ui/tokens.css. */
+
+/* ── Analista: no se ofrece editar ni quitar documentos del paquete (el servidor igual los rechaza) ──
+   Los botones del panel de documentos se arman desde js/logica-modular.js con onclick en linea: se ocultan por atributo.
+   Misma tecnica que body[data-rol="analyst"] de css/estilos.css; solo es orden visual. */
+body[data-rol="analyst"] button[onclick^="openProjectDocEditor("],
+body[data-rol="analyst"] button[onclick^="quitarDocDelPanel("] {
+  display: none !important;
+}
+
+/* ── Contenedor MapeoGxP (iframe de process-map.html): una sola barra clara con un solo "Cerrar" ── */
+#modalProcessMap > div:first-of-type {
+  background: var(--sv-superficie) !important;
+  border-top: 3px solid var(--sv-dorado);
+  border-bottom: 1px solid var(--sv-linea) !important;
+  height: 52px !important;
+}
+#modalProcessMap > div:first-of-type svg { stroke: var(--sv-atencion) !important; }
+#modalProcessMap > div:first-of-type span { color: var(--sv-texto) !important; font-size: 14px !important; }
+#modalProcessMap > div:first-of-type span strong { color: var(--sv-texto) !important; font-weight: 600; }
+#modalProcessMap > div:first-of-type span span { color: var(--sv-texto-suave) !important; }
+#modalProcessMap > div:first-of-type button {
+  background: var(--sv-superficie) !important;
+  border: 1px solid var(--sv-linea) !important;
+  color: var(--sv-texto) !important;
+  min-height: 36px;
+  font-weight: 500;
+}
+#modalProcessMap > div:first-of-type button:hover { background: var(--sv-fondo) !important; }
+#modalProcessMap > div:first-of-type button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }

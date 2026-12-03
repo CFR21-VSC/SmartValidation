@@ -1,10 +1,32 @@
-/* Pagina /sin-acceso.html: solo disposicion; los colores salen de tokens.css. */
+/* Pagina /sin-acceso.html: solo disposicion; los colores salen de tokens.css. Mismo lenguaje que login.html. */
+body.sv-base {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sv-e-4);
+  background: var(--sv-marino);
+}
 .sin-acceso {
-  max-width: 520px;
-  margin: 12vh auto 0;
+  width: 100%;
+  max-width: 440px;
+  margin: 0;
   padding: var(--sv-e-5);
   background: var(--sv-superficie);
   border: 1px solid var(--sv-linea);
+  border-top: 3px solid var(--sv-dorado);
   border-radius: 8px;
 }
+.sin-acceso__marca {
+  margin: 0 0 var(--sv-e-3);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--sv-atencion);
+}
+.sin-acceso .sv-titulo { margin: 0 0 var(--sv-e-3); font-size: 22px; font-weight: 600; }
+.sin-acceso p { font-size: 14px; line-height: 1.6; }
 .sin-acceso__acciones { margin-top: var(--sv-e-4); }
+.sin-acceso__acciones .sv-btn { width: 100%; min-height: 42px; justify-content: center; }

@@ -13,13 +13,18 @@
      seguido de un pageerror no capturado que cortaba el resto del setup). -->
 <script src="lib/pdfmake.min.js"></script>
 <script src="lib/vfs_fonts.js"></script>
+<link rel="stylesheet" href="/ui/tokens.css">
+<script>
+  // Dentro del contenedor MapeoGxP (iframe) la cabecera y el boton Cerrar son del contenedor: aca se ocultan los duplicados.
+  try { if (window.self !== window.top) document.documentElement.classList.add("embebido"); } catch (_) { document.documentElement.classList.add("embebido"); }
+</script>
 <style>
   :root{
-    --bg: #F4F5F7;
-    --panel: #FFFFFF;
-    --ink: #1B2430;
-    --ink-soft: #4A5568;
-    --line: #D7DCE3;
+    --bg: var(--sv-fondo);
+    --panel: var(--sv-superficie);
+    --ink: var(--sv-texto);
+    --ink-soft: var(--sv-texto-suave);
+    --line: var(--sv-linea);
     --proceso: #2C3E50;
     --proceso-bg: #EAF0F5;
     --decision: #9A6B15;
@@ -40,39 +45,46 @@
     --usuarios-bg: #FBF3E1;
     --calculo: #1F7A4D;
     --calculo-bg: #E3F5EA;
-    --warn: #B03A2E;
-    --mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --warn: var(--sv-error);
+    --mono: var(--sv-mono);
+    --sans: var(--sv-fuente);
   }
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:var(--sans);}
   body{padding:0;}
   .app{max-width:100%;margin:0;padding:0 20px 20px;}
+  input[type="range"]{accent-color:var(--sv-marino);}
+  html.embebido body{font-size:14px;}
 
-  /* ── Suite toolbar ── */
+  /* ── Barra superior (tema claro, mismo lenguaje que el marco) ── */
   #suiteToolbar{
-    height:48px; background:#0B2341; border-bottom:2px solid #C8921A;
-    display:flex; align-items:center; gap:8px; padding:0 12px;
+    height:48px; background:var(--sv-superficie); border-bottom:1px solid var(--sv-linea); border-top:3px solid var(--sv-dorado);
+    display:flex; align-items:center; gap:10px; padding:0 16px;
     flex-shrink:0; position:sticky; top:0; z-index:100;
   }
-  .stb-brand{color:#C8921A; font-weight:700; font-size:14px; letter-spacing:.3px; white-space:nowrap;}
-  .stb-brand span{color:#e2e8f0;}
-  .stb-proj{color:#94a8be; font-size:11px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-  .stb-status{font-size:10px; padding:2px 8px; border-radius:10px; background:rgba(255,255,255,.08); color:#94a8be; white-space:nowrap;}
-  .stb-status.saving{color:#C8921A;}
-  .stb-status.saved{color:#00b050;}
-  .stb-status.error{color:#dc3545;}
+  .stb-brand{color:var(--sv-atencion); font-weight:600; font-size:13px; letter-spacing:1.5px; text-transform:uppercase; white-space:nowrap;}
+  .stb-brand span{color:var(--sv-marino);}
+  .stb-proj{color:var(--sv-texto); font-size:13px; font-weight:500; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .stb-status{font-size:13px; padding:2px 10px; border-radius:10px; background:var(--sv-neutro-fondo); color:var(--sv-neutro); white-space:nowrap;}
+  .stb-status.saving{background:var(--sv-atencion-fondo); color:var(--sv-atencion);}
+  .stb-status.saved{background:var(--sv-bien-fondo); color:var(--sv-bien);}
+  .stb-status.error{background:var(--sv-error-fondo); color:var(--sv-error);}
   .stb-spacer{flex:1;}
-  .stb-sep{width:1px; height:22px; background:rgba(255,255,255,.15); flex-shrink:0;}
+  .stb-sep{width:1px; height:22px; background:var(--sv-linea); flex-shrink:0;}
   .stb-btn{
     display:flex; align-items:center; gap:5px;
-    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15);
-    color:#e2e8f0; padding:5px 11px; border-radius:5px; font-size:11px;
-    cursor:pointer; white-space:nowrap; transition:background .15s; font-family:var(--sans);
+    background:var(--sv-superficie); border:1px solid var(--sv-linea);
+    color:var(--sv-texto); padding:6px 14px; min-height:34px; border-radius:6px; font-size:13px; font-weight:500;
+    cursor:pointer; white-space:nowrap; font-family:var(--sans);
   }
-  .stb-btn:hover{background:rgba(255,255,255,.18);}
-  .stb-btn.primary{background:#C8921A; border-color:#C8921A; color:#fff;}
-  .stb-btn.primary:hover{background:#b07d15;}
+  .stb-btn:hover{background:var(--sv-fondo);}
+  .stb-btn.primary{background:var(--sv-marino); border-color:var(--sv-marino); color:var(--sv-superficie);}
+  .stb-btn.primary:hover{background:var(--sv-marino-2);}
+  .stb-btn:focus-visible, .tab-btn:focus-visible, .btn:focus-visible, .shape-btn:focus-visible{outline:2px solid var(--sv-marino); outline-offset:2px;}
+  #autosaveStatus{display:none;} /* repite el texto del indicador de estado de la barra */
+  /* Incrustada en el contenedor MapeoGxP: la cabecera y el "Cerrar" son del contenedor; aca queda solo el estado. */
+  html.embebido .stb-brand, html.embebido .stb-brand + .stb-sep, html.embebido .stb-btn{display:none;}
+  html.embebido #suiteToolbar{border-top:0; height:40px;}
 
   header.top{
     display:flex; justify-content:space-between; align-items:flex-end;
@@ -91,52 +103,53 @@
     padding:34px 38px; width:100%; max-width:360px; box-shadow:0 10px 40px rgba(0,0,0,.14);
   }
   .login-card h1{font-size:18px; margin:0 0 4px 0; text-align:center;}
-  .login-card .sub{font-family:var(--mono); font-size:11px; color:var(--ink-soft); text-align:center; margin-bottom:24px; text-transform:uppercase; letter-spacing:.05em;}
-  .login-card label{display:block; font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin:14px 0 4px 0;}
-  .login-card input{width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:5px; font-family:var(--sans); font-size:13px; background:#FBFCFD;}
+  .login-card .sub{font-family:var(--mono); font-size:12px; color:var(--ink-soft); text-align:center; margin-bottom:24px; text-transform:uppercase; letter-spacing:.05em;}
+  .login-card label{display:block; font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin:14px 0 4px 0;}
+  .login-card input{width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:5px; font-family:var(--sans); font-size:13px; background:var(--sv-superficie);}
   .login-card button{width:100%; margin-top:22px;}
   .login-error{margin-top:12px; font-size:12px; color:var(--warn); background:var(--dato-bg); border:1px solid var(--warn); border-radius:5px; padding:8px 10px;}
 
   .project-bar{
     display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-    background:#F8F9FB; border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin-bottom:14px;
+    background:var(--sv-fondo); border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin-bottom:14px;
   }
-  .project-bar .pb-label{font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft);}
+  .project-bar .pb-label{font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft);}
   .project-bar select{font-family:var(--sans); font-size:12.5px; padding:6px 8px; border:1px solid var(--line); border-radius:5px; background:#fff; min-width:220px; max-width:340px;}
-  .project-bar .pb-meta{font-family:var(--mono); font-size:10.5px; color:var(--ink-soft); margin-left:auto;}
+  .project-bar .pb-meta{font-family:var(--mono); font-size:12px; color:var(--ink-soft); margin-left:auto;}
 
-  .tabs{display:flex; gap:2px; margin-bottom:16px;}
+  .tabs{display:flex; gap:4px; margin-bottom:0; border-bottom:1px solid var(--line);}
   .tab-btn{
-    font-family:var(--sans); font-size:13px; font-weight:600; letter-spacing:.02em;
-    padding:10px 18px; background:#E4E7EC; color:var(--ink-soft); border:1px solid var(--line);
-    border-bottom:none; cursor:pointer; border-radius:6px 6px 0 0;
+    font-family:var(--sans); font-size:14px; font-weight:400;
+    padding:10px 16px; background:transparent; color:var(--ink-soft); border:0;
+    border-bottom:2px solid transparent; margin-bottom:-1px; cursor:pointer; border-radius:0;
   }
-  .tab-btn.active{background:var(--panel); color:#0B2341; border-color:#0B2341; border-bottom-color:#C8921A;}
+  .tab-btn:hover{color:var(--ink);}
+  .tab-btn.active{background:transparent; color:var(--ink); font-weight:600; border-bottom-color:var(--sv-dorado);}
   .toolbar{display:flex; gap:8px; margin-left:auto;}
   .btn{
-    font-family:var(--sans); font-size:12px; font-weight:600; padding:8px 14px;
-    background:#0B2341; color:#fff; border:1px solid #0B2341; border-radius:5px; cursor:pointer;
+    font-family:var(--sans); font-size:13px; font-weight:600; padding:8px 14px; min-height:34px;
+    background:var(--sv-marino); color:var(--sv-superficie); border:1px solid var(--sv-marino); border-radius:6px; cursor:pointer;
   }
-  .btn.secondary{background:#fff; color:var(--ink);}
-  .btn.warn{background:#fff; color:var(--warn); border-color:var(--warn);}
-  .btn.small{padding:5px 10px; font-size:11px;}
+  .btn.secondary{background:var(--sv-superficie); color:var(--ink); border-color:var(--sv-linea);}
+  .btn.warn{background:var(--sv-superficie); color:var(--warn); border-color:var(--warn);}
+  .btn.small{padding:5px 12px; font-size:13px;}
   .btn:hover{opacity:.85;}
-  .btn.toggle.active{background:#C8921A; border-color:#C8921A;}
+  .btn.toggle.active{background:var(--sv-dorado); border-color:var(--sv-dorado); color:var(--sv-marino);}
 
-  .panel-card{background:var(--panel); border:1px solid var(--line); border-radius:0 8px 8px 8px; padding:20px;}
+  .panel-card{background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:20px; margin-top:16px;}
 
   /* ---------- LEGEND ---------- */
-  .legend{display:flex; flex-wrap:wrap; gap:14px; font-size:11px; color:var(--ink-soft); margin-bottom:14px; padding-bottom:12px; border-bottom:1px dashed var(--line);}
+  .legend{display:flex; flex-wrap:wrap; gap:14px; font-size:12px; color:var(--ink-soft); margin-bottom:14px; padding-bottom:12px; border-bottom:1px dashed var(--line);}
   .legend span{display:inline-flex; align-items:center; gap:6px;}
   .swatch{width:13px; height:13px; border-radius:2px; display:inline-block; border:1.5px solid;}
 
   /* ---------- DIAGRAM TOOLBAR (figuras/acciones) ---------- */
-  .diagram-toolbar{background:#F8F9FB; border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:12px;}
+  .diagram-toolbar{background:var(--sv-fondo); border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:12px;}
   .tb-row{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px;}
   .tb-row:last-child{margin-bottom:0;}
-  .tb-label{font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin-right:2px; min-width:58px;}
+  .tb-label{font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin-right:2px; min-width:58px;}
   .shape-btn{
-    display:flex; align-items:center; gap:6px; font-family:var(--sans); font-size:11.5px; font-weight:600;
+    display:flex; align-items:center; gap:6px; font-family:var(--sans); font-size:12px; font-weight:600;
     padding:6px 10px 6px 6px; background:#fff; border:1.5px solid var(--line); border-radius:6px; cursor:pointer; color:var(--ink);
   }
   .shape-btn svg{display:block;}
@@ -145,7 +158,7 @@
   .sep{width:1px; align-self:stretch; background:var(--line); margin:0 4px;}
 
   /* ---------- DIAGRAM CANVAS ---------- */
-  .diagram-wrap{overflow:auto; border:1px solid var(--line); border-radius:6px; background:#FBFCFD; height:620px; position:relative;}
+  .diagram-wrap{overflow:auto; border:1px solid var(--line); border-radius:6px; background:var(--sv-superficie); height:620px; position:relative;}
   #canvasScaleWrap{ position:relative; }
   .diagram-col{flex:1; min-width:0; position:relative;}
   .zoom-control{
@@ -154,7 +167,7 @@
     border-radius:20px; padding:6px 12px; box-shadow:0 2px 8px rgba(0,0,0,.14);
   }
   .zoom-control input[type="range"]{ width:110px; }
-  .zoom-control .zoom-pct{ font-family:var(--mono); font-size:11px; color:var(--ink-soft); min-width:34px; text-align:right; }
+  .zoom-control .zoom-pct{ font-family:var(--mono); font-size:12px; color:var(--ink-soft); min-width:34px; text-align:right; }
   svg#canvas{display:block;}
   .shape-g{cursor:grab;}
   .shape-g.selected .shape-outline{stroke-width:3 !important;}
@@ -198,27 +211,27 @@
     width:340px; flex-shrink:0; background:var(--panel); border:1px solid var(--line); border-radius:8px;
     padding:0; overflow:hidden; position:sticky; top:20px;
   }
-  .side-panel .sp-head{padding:14px 16px; border-bottom:1px solid var(--line); background:#F8F9FB;}
-  .side-panel .sp-head .kind{font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-soft); display:block; margin-bottom:3px;}
+  .side-panel .sp-head{padding:14px 16px; border-bottom:1px solid var(--line); background:var(--sv-fondo);}
+  .side-panel .sp-head .kind{font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-soft); display:block; margin-bottom:3px;}
   .side-panel .sp-head h3{margin:0; font-size:15px;}
   .side-panel .sp-body{padding:16px; font-size:12.5px; line-height:1.5;}
   .side-panel .sp-body .field{margin-bottom:14px;}
-  .side-panel .sp-body .field label{display:block; font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin-bottom:3px;}
-  .side-panel .sp-body textarea, .side-panel .sp-body input{width:100%; font-family:var(--sans); font-size:13px; padding:8px; border:1px solid var(--line); border-radius:5px; background:#FBFCFD;}
+  .side-panel .sp-body .field label{display:block; font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin-bottom:3px;}
+  .side-panel .sp-body textarea, .side-panel .sp-body input{width:100%; font-family:var(--sans); font-size:13px; padding:8px; border:1px solid var(--line); border-radius:5px; background:var(--sv-superficie);}
   .side-panel .sp-body textarea{min-height:64px; resize:vertical;}
   .side-panel .sp-empty{padding:40px 20px; text-align:center; color:var(--ink-soft); font-size:12.5px;}
-  .sys-mini{border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:8px; background:#FBFCFD; cursor:pointer;}
+  .sys-mini{border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:8px; background:var(--sv-superficie); cursor:pointer;}
   .sys-mini .n{font-weight:700; font-size:12px;}
-  .sys-mini .c{font-family:var(--mono); font-size:10px; color:var(--sistema);}
-  .pill{display:inline-block; font-family:var(--mono); font-size:9.5px; padding:2px 7px; border-radius:10px; margin-right:4px; margin-top:4px;}
-  .link-to-inv{font-size:11.5px; color:var(--sistema); cursor:pointer; text-decoration:underline;}
+  .sys-mini .c{font-family:var(--mono); font-size:12px; color:var(--sistema);}
+  .pill{display:inline-block; font-family:var(--mono); font-size:12px; padding:2px 7px; border-radius:10px; margin-right:4px; margin-top:4px;}
+  .link-to-inv{font-size:12px; color:var(--sistema); cursor:pointer; text-decoration:underline;}
 
   /* ---------- INVENTORY TAB ---------- */
   table.inv{width:100%; border-collapse:collapse; font-size:12px;}
-  table.inv th{text-align:left; font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); border-bottom:2px solid var(--ink); padding:8px 8px;}
+  table.inv th{text-align:left; font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); border-bottom:2px solid var(--ink); padding:8px 8px;}
   table.inv td{padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:top;}
-  table.inv tr:hover td{background:#F8F9FB;}
-  .badge{font-family:var(--mono); font-size:10px; padding:2px 7px; border-radius:10px; display:inline-block;}
+  table.inv tr:hover td{background:var(--sv-fondo);}
+  .badge{font-family:var(--mono); font-size:12px; padding:2px 7px; border-radius:10px; display:inline-block;}
   .badge.impacto-directo{background:var(--dato-bg); color:var(--dato);}
   .badge.impacto-indirecto{background:#FFF4E0; color:#9A6B15;}
   .badge.impacto-sin{background:#EEE; color:#777;}
@@ -237,24 +250,24 @@
   .modal h3{margin-top:0; font-size:16px; border-bottom:1px solid var(--line); padding-bottom:10px;}
   .form-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px 14px; margin-top:14px;}
   .form-grid .full{grid-column:1/-1;}
-  .form-grid label{display:block; font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft); margin-bottom:4px;}
+  .form-grid label{display:block; font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft); margin-bottom:4px;}
   .form-grid input, .form-grid select, .form-grid textarea{
-    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:4px; font-family:var(--sans); font-size:12.5px; background:#FBFCFD;
+    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:4px; font-family:var(--sans); font-size:12.5px; background:var(--sv-superficie);
   }
   .form-grid textarea{resize:vertical; min-height:44px;}
   .checks{display:flex; flex-wrap:wrap; gap:8px 12px; padding:6px 0;}
-  .checks label{display:flex; align-items:center; gap:5px; font-family:var(--sans); font-size:11.5px; text-transform:none; letter-spacing:0; color:var(--ink);}
+  .checks label{display:flex; align-items:center; gap:5px; font-family:var(--sans); font-size:12px; text-transform:none; letter-spacing:0; color:var(--ink);}
   .checks input{width:auto;}
-  .checks .empty-note{font-size:11.5px; color:var(--ink-soft); font-style:italic;}
+  .checks .empty-note{font-size:12px; color:var(--ink-soft); font-style:italic;}
   .modal-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:18px; border-top:1px solid var(--line); padding-top:14px;}
 
   .tab-content{display:none;}
   .tab-content.active{display:block;}
 
-  .helper-note{font-size:11.5px; color:var(--ink-soft); background:#F8F9FB; border:1px dashed var(--line); border-radius:6px; padding:10px 12px; margin-bottom:14px;}
+  .helper-note{font-size:12px; color:var(--ink-soft); background:var(--sv-fondo); border:1px dashed var(--line); border-radius:6px; padding:10px 12px; margin-bottom:14px;}
   .helper-note b{color:var(--ink);}
 
-  footer.app-footer{margin-top:22px; font-family:var(--mono); font-size:10.5px; color:var(--ink-soft); text-align:center; border-top:1px solid var(--line); padding-top:12px;}
+  footer.app-footer{margin-top:22px; font-family:var(--mono); font-size:12px; color:var(--ink-soft); text-align:center; border-top:1px solid var(--line); padding-top:12px;}
 
   @media print{
     body{padding:0; background:#fff;}
@@ -277,7 +290,7 @@
   <div class="stb-sep"></div>
   <span class="stb-status" id="stbStatus">—</span>
   <div class="stb-spacer"></div>
-  <span id="autosaveStatus" style="font-family:var(--mono); font-size:10px; color:#94a8be; align-self:center;"></span>
+  <span id="autosaveStatus" style="font-family:var(--mono); font-size:13px; color:#94a8be; align-self:center;"></span>
   <button class="stb-btn" onclick="closeSelf()">✕ Cerrar</button>
 </div>
 
@@ -292,7 +305,7 @@
     </div>
     <div class="toolbar">
       <button class="btn small" id="btnPrint">Exportar a PDF</button>
-      <span id="pdfStatus" style="font-family:var(--mono); font-size:10.5px; color:var(--ink-soft); align-self:center;"></span>
+      <span id="pdfStatus" style="font-family:var(--mono); font-size:13px; color:var(--ink-soft); align-self:center;"></span>
     </div>
   </div>
 
@@ -357,7 +370,7 @@
           <span class="tb-label">Acciones</span>
           <button class="btn secondary small" id="btnSelect">Seleccionar / Mover</button>
           <button class="btn secondary small toggle" id="btnConnect">Conectar figuras →</button>
-          <select id="connKindSelect" style="font-family:var(--sans); font-size:11.5px; padding:6px 8px; border:1.5px solid var(--line); border-radius:6px; background:#fff;">
+          <select id="connKindSelect" style="font-family:var(--sans); font-size:13px; padding:6px 8px; border:1.5px solid var(--line); border-radius:6px; background:#fff;">
             <option value="flujo">Tipo: Flujo</option>
             <option value="cota_uni">Tipo: Flecha cota (unidireccional)</option>
             <option value="cota_bi">Tipo: Flecha cota (bidireccional)</option>
@@ -419,9 +432,9 @@
             </div>
           </div>
           <div class="zoom-control">
-            <span style="font-family:var(--mono); font-size:10px; color:var(--ink-soft);">−</span>
+            <span style="font-family:var(--mono); font-size:13px; color:var(--ink-soft);">−</span>
             <input type="range" id="zoomSlider" min="20" max="150" step="1" value="100">
-            <span style="font-family:var(--mono); font-size:10px; color:var(--ink-soft);">+</span>
+            <span style="font-family:var(--mono); font-size:13px; color:var(--ink-soft);">+</span>
             <span class="zoom-pct" id="zoomPct">100%</span>
           </div>
         </div>
@@ -439,7 +452,7 @@
         <b>Inventario en blanco.</b> Cargá los sistemas que vayas relevando con "+ Agregar sistema". Podés asociar cada uno a una o más figuras del mapeo de proceso una vez que las hayas creado.
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <div style="font-size:12px; color:var(--ink-soft);"><span id="invCount">0</span> sistemas cargados</div>
+        <div style="font-size:13px; color:var(--ink-soft);"><span id="invCount">0</span> sistemas cargados</div>
         <div style="display:flex; gap:8px;">
           <button class="btn secondary small" id="btnExportSys">Exportar (.json)</button>
           <button class="btn secondary small" id="btnImportSysTrigger">Importar (.json)</button>
@@ -477,7 +490,7 @@
         <b>Inventario en blanco.</b> Cargá los perfiles/roles que vayas relevando. La figura "Perfil" del mapeo solo podrá representar perfiles ya cargados acá.
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <div style="font-size:12px; color:var(--ink-soft);"><span id="userCount">0</span> perfiles cargados</div>
+        <div style="font-size:13px; color:var(--ink-soft);"><span id="userCount">0</span> perfiles cargados</div>
         <div style="display:flex; gap:8px;">
           <button class="btn secondary small" id="btnExportUsers">Exportar (.json)</button>
           <button class="btn secondary small" id="btnImportUsersTrigger">Importar (.json)</button>
@@ -509,7 +522,7 @@
         <b>Inventario en blanco.</b> Cargá los cálculos que vayas relevando. La figura "Cálculo" del mapeo solo podrá representar cálculos ya cargados acá.
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <div style="font-size:12px; color:var(--ink-soft);"><span id="calcCount">0</span> cálculos cargados</div>
+        <div style="font-size:13px; color:var(--ink-soft);"><span id="calcCount">0</span> cálculos cargados</div>
         <div style="display:flex; gap:8px;">
           <button class="btn secondary small" id="btnExportCalcs">Exportar (.json)</button>
           <button class="btn secondary small" id="btnImportCalcsTrigger">Importar (.json)</button>
@@ -619,7 +632,7 @@
 <div class="modal-backdrop" id="changelogModalBackdrop">
   <div class="modal" style="max-width:580px;">
     <h3>Novedades / Registro de cambios</h3>
-    <div id="changelogBody" style="max-height:60vh; overflow-y:auto; font-size:12.5px; line-height:1.55;"></div>
+    <div id="changelogBody" style="max-height:60vh; overflow-y:auto; font-size:13px; line-height:1.55;"></div>
     <div class="modal-actions">
       <button type="button" class="btn secondary" id="btnCloseChangelog">Cerrar</button>
     </div>
@@ -1568,9 +1581,9 @@ function buildSystemAssocSection(id){
       <button type="button" class="btn secondary" id="btnAssocExisting" style="width:100%; margin-top:6px;">Asociar a esta figura</button>
     `;
   } else if(sistemas.length>0){
-    assocHtml += `<span style="color:var(--ink-soft); font-size:11.5px;">Todos los sistemas cargados ya están asociados a esta figura.</span>`;
+    assocHtml += `<span style="color:var(--ink-soft); font-size:13px;">Todos los sistemas cargados ya están asociados a esta figura.</span>`;
   } else {
-    assocHtml += `<span style="color:var(--ink-soft); font-size:11.5px;">Todavía no hay sistemas en el inventario.</span>`;
+    assocHtml += `<span style="color:var(--ink-soft); font-size:13px;">Todavía no hay sistemas en el inventario.</span>`;
   }
   assocHtml += `<div style="margin-top:6px;"><span class="link-to-inv" onclick="goToInventoryFor()">+ Crear un sistema nuevo (podrás asociarlo después)</span></div></div>`;
   return sysHtml + assocHtml;
@@ -1598,7 +1611,7 @@ function fontSizeFieldHtml(s){
         <span style="color:var(--ink-soft);">px</span>
         <button type="button" class="btn secondary small" id="insFontSizeAuto" style="margin-left:auto;">↺ Automático</button>
       </div>
-      <div style="font-size:11px; color:var(--ink-soft); margin-top:4px;">Vacío = se ajusta solo al tamaño de la figura (así funcionaba antes).</div>
+      <div style="font-size:13px; color:var(--ink-soft); margin-top:4px;">Vacío = se ajusta solo al tamaño de la figura (así funcionaba antes).</div>
     </div>
   `;
 }
@@ -1629,7 +1642,7 @@ function showInspectorForShape(id){
           <option value="">— Seleccionar —</option>
           ${list.map(e=>`<option value="${e.id}" ${s[binding.idField]===e.id?'selected':''}>${binding.optionLabel(e)}</option>`).join('')}
         </select>
-        ${list.length===0 ? `<div style="font-size:11px; color:var(--ink-soft); margin-top:4px;">${binding.emptyListMsg}</div>` : ''}
+        ${list.length===0 ? `<div style="font-size:13px; color:var(--ink-soft); margin-top:4px;">${binding.emptyListMsg}</div>` : ''}
       </div>
     `;
     const extraSysHtml = binding.showGenericSystemAssoc ? buildSystemAssocSection(id) : '';
@@ -1711,7 +1724,7 @@ function showInspectorForShape(id){
           <span style="color:var(--ink-soft);">×</span>
           <input type="number" id="insH" min="${MIN_SHAPE_H}" step="5" value="${Math.round(s.h)}" style="margin-bottom:0;">
         </div>
-        <div style="font-size:11px; color:var(--ink-soft); margin-top:4px;">También podés arrastrar las manijas verdes de las esquinas de la figura seleccionada (mantienen su forma original).</div>
+        <div style="font-size:13px; color:var(--ink-soft); margin-top:4px;">También podés arrastrar las manijas verdes de las esquinas de la figura seleccionada (mantienen su forma original).</div>
       </div>
       ${fontSizeFieldHtml(s)}
       ${storageHtml}
@@ -1775,7 +1788,7 @@ function showInspectorForConnector(id){
         </div>
       </div>
       <div class="field">
-        <label style="display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:0; font-family:var(--sans); font-size:12.5px; color:var(--ink); cursor:pointer;">
+        <label style="display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:0; font-family:var(--sans); font-size:13px; color:var(--ink); cursor:pointer;">
           <input type="checkbox" id="insInFront" ${c.inFront?'checked':''} style="width:auto;">
           Mostrar por delante de las figuras (por defecto va por detrás)
         </label>
@@ -2025,7 +2038,7 @@ function showGroupPanel(){
     <div class="sp-head"><span class="kind">Selección múltiple</span></div>
     <div class="sp-body">
       <div class="field">${groupSelection.shapes.length} figura(s) y ${groupSelection.conns.length} conector(es) seleccionados.</div>
-      <div class="field" style="font-size:11.5px; color:var(--ink-soft);">Arrastrá cualquiera de las figuras seleccionadas para mover el conjunto.</div>
+      <div class="field" style="font-size:13px; color:var(--ink-soft);">Arrastrá cualquiera de las figuras seleccionadas para mover el conjunto.</div>
       <button class="btn warn" id="insDeleteGroup" style="width:100%;">Eliminar selección</button>
     </div>
   `;
@@ -2403,14 +2416,14 @@ function renderInventory(){
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td style="font-family:var(--mono);">${s.codigo}</td>
-      <td><b>${s.nombre}</b><br><span style="color:var(--ink-soft); font-size:11px;">${(s.descripcion||'').slice(0,70)}${(s.descripcion||'').length>70?'…':''}</span></td>
+      <td><b>${s.nombre}</b><br><span style="color:var(--ink-soft); font-size:13px;">${(s.descripcion||'').slice(0,70)}${(s.descripcion||'').length>70?'…':''}</span></td>
       <td>${s.alcance}</td>
-      <td style="font-family:var(--mono); font-size:10.5px;">${s.gamp}</td>
+      <td style="font-family:var(--mono); font-size:13px;">${s.gamp}</td>
       <td>${badgeImpacto(s.impacto)}</td>
       <td>${s.registro}</td>
       <td>${badgeEstado(s.estado)}</td>
       <td>${s.repositorio||'—'}</td>
-      <td style="font-family:var(--mono); font-size:10.5px;">${s.equipo||'N/A'}</td>
+      <td style="font-family:var(--mono); font-size:13px;">${s.equipo||'N/A'}</td>
             <td class="row-actions">
         <button title="Editar" onclick="openEditModal('${s.id}')">✎</button>
         <button title="Eliminar" onclick="deleteSystem('${s.id}')">🗑</button>
@@ -2648,7 +2661,7 @@ function renderFirmantesDraft(){
     const row = document.createElement('div');
     row.style.cssText = 'display:flex; gap:8px; align-items:center;';
     row.innerHTML = `
-      <input type="text" data-idx="${idx}" value="${nombre.replace(/"/g,'&quot;')}" style="flex:1; padding:7px 9px; border:1px solid var(--line); border-radius:4px; font-family:var(--sans); font-size:12.5px;">
+      <input type="text" data-idx="${idx}" value="${nombre.replace(/"/g,'&quot;')}" style="flex:1; padding:7px 9px; border:1px solid var(--line); border-radius:4px; font-family:var(--sans); font-size:13px;">
       <button type="button" class="btn warn small" data-remove="${idx}">Quitar</button>
     `;
     firmantesList.appendChild(row);
