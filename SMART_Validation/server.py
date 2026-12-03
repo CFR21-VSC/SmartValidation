@@ -3262,6 +3262,68 @@ def _reporte_sanear(valor, profundidad: int = 0):
     return valor
 
 
+_OBS_MAX_JSON = 2 * 1024 * 1024      # mas que esto no se intenta interpretar como JSON
+_OBS_MAX_TEXTO = 4000
+_OBS_MAX_PASOS = 500
+_OBS_EVIDENCIAS_RE = re.compile(r'^\{\s*"evidences"')
+_OBS_CAMPOS_PASO = (("descripcion", "description", 300), ("resultado", "resultado", 60),
+                    ("observacion", "observacion", 2000), ("operacion", "operacion", 300),
+                    ("usuario_prueba", "usuarioPrueba", 300), ("rol_prueba", "rolPrueba", 300),
+                    ("criterio", "criterioRef", 300), ("tamano", "size", 40))
+
+
+def _obs_cadena(v, maximo: int) -> str:
+    return v.strip()[:maximo] if isinstance(v, str) else ""
+
+
+def _reporte_leer_observaciones(valor):
+    """Interpreta el campo `observations` de una ejecucion. La pagina clasica guarda ahi un JSON
+    {"evidences":[{...metadatos de cada evidencia...}]}; no es texto para personas. Devuelve (texto, pasos):
+    `texto` solo si es texto libre de verdad (acotado); `pasos` la lista estructurada y acotada de la clasica.
+    Es dato escrito por el navegador: nada se confia, todo se tipa y se recorta, y no se ejecuta ni se
+    devuelve el JSON crudo (ni de otra forma ni roto)."""
+    if not isinstance(valor, str) or not valor.strip():
+        return "", []
+    crudo = valor.strip()
+    if len(crudo) > _OBS_MAX_JSON:
+        return ("", []) if crudo[0] in "{[" else (crudo[:_OBS_MAX_TEXTO], [])
+    try:
+        obj = json.loads(crudo)
+    except Exception:           # JSON invalido o demasiado anidado (RecursionError)
+        if _OBS_EVIDENCIAS_RE.match(crudo):
+            return "", []       # metadatos de evidencias cortados: no es texto para personas
+        return crudo[:_OBS_MAX_TEXTO], []
+    if isinstance(obj, (dict, list)):
+        pasos = []
+        evs = obj.get("evidences") if isinstance(obj, dict) else None
+        for i, ev in enumerate(evs if isinstance(evs, list) else []):
+            if len(pasos) >= _OBS_MAX_PASOS:
+                break
+            if not isinstance(ev, dict):
+                continue
+            n = ev.get("step")
+            paso = {"n": n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 100000 else i + 1}
+            for destino, origen, maximo in _OBS_CAMPOS_PASO:
+                paso[destino] = _obs_cadena(ev.get(origen), maximo)
+            paso["capturado_en"] = _obs_cadena(ev.get("captureTimestamp") or ev.get("timestamp"), 60)
+            pasos.append(paso)
+        return "", pasos
+    return crudo[:_OBS_MAX_TEXTO], []
+
+
+def _reporte_nombres_visibles(db, usernames) -> dict:
+    """username -> nombre visible, solo para los que existen en `users`. La identidad del modo desarrollo
+    ("dev", sin usuario real con ese nombre) figura como "Modo desarrollo"."""
+    nombres = {}
+    for u in {x for x in usernames if isinstance(x, str) and x}:
+        r = db.execute("SELECT display_name FROM users WHERE username=?", (u,)).fetchone()
+        if r is not None and isinstance(r[0], str) and r[0].strip():
+            nombres[u] = r[0].strip()[:120]
+        elif r is None and u == "dev":
+            nombres[u] = "Modo desarrollo"
+    return nombres
+
+
 def _safe_filename(name: str, fallback: str) -> str:
     """VULN-09: sanitiza nombre de archivo bloqueando dispositivos Windows reservados."""
     safe = os.path.basename(name or fallback) or fallback
@@ -4759,13 +4821,18 @@ class SyncHandler(BaseHTTPRequestHandler):
                 ids = json.loads(e["evidence_ids"]) if e["evidence_ids"] else []
             except Exception:
                 ids = []
+            obs_texto, pasos = _reporte_leer_observaciones(e["observations"])
             ejecuciones.append({
                 "test_id": e["test_id"], "status": e["status"], "finalized": bool(e["finalized"]),
-                "notes": e["notes"], "observations": e["observations"],
+                "notes": e["notes"], "observations": obs_texto, "pasos": pasos,
                 "evidence_ids": [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else [],
                 "executed_by": _enmascarar_actor(e["executed_by"], user, nombres_sa),
+                "executed_by_name": None,
                 "executed_at": e["executed_at"], "updated_at": e["updated_at"],
             })
+        visibles = _reporte_nombres_visibles(db, [x["executed_by"] for x in ejecuciones])
+        for x in ejecuciones:
+            x["executed_by_name"] = visibles.get(x["executed_by"]) if x["executed_by"] else None
         cuerpo = {
             "ok": True,
             "project": {"id": row["id"], "name": row["name"], "code": code if isinstance(code, str) and code else None},

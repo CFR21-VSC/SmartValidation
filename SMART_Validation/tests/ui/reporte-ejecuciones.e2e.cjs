@@ -11,6 +11,10 @@ const PA = '11111111-1111-4111-8111-111111111111'; // Planilla de estabilidad (c
 const PB = '22222222-2222-4222-8222-222222222222'; // Otro proyecto (sin ejecuciones)
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const ROTA = 'data:image/png;base64,AAAA';
+// Formato real que guarda la clasica en `observations` (js/logica-modular.js, _syncTestExecution).
+const meta = (n, extra) => Object.assign({ uid: 'ev_interno_' + n, step: n, description: 'Paso ' + String(n).padStart(3, '0'), resultado: 'PASA', size: '209.4 KB', dimensions: '0x0',
+  captureTimestamp: new Date(Date.UTC(2025, 10, 20, 14, n, 0)).toISOString(), timestamp: '', executor: '', observacion: '', operacion: '', usuarioPrueba: '', rolPrueba: '', criterioRef: '' }, extra || {});
+const OBS_CLASICA = JSON.stringify({ evidences: [meta(1), meta(2, { description: 'Paso con <img src=x onerror=window.__xss2=1>', observacion: 'Demora de dos segundos' }), meta(3)] });
 const XSS = 'Ingreso de lote con <img src=x onerror=window.__xss=1>';
 
 const SEMILLA = [
@@ -62,7 +66,9 @@ const SPEC = {
     { p: PA, id: 't1', status: 'PASA', fin: 1, by: 'maria', at: T0, notes: 'Sin novedades en la carga.', ev: ['ev_t1_a', 'ev_t1_b'] },
     { p: PA, id: 't2', status: 'PASA CON OBSERVACIONES', fin: 0, by: 'pedro', at: T0 + 3600, obs: 'Se advirtió demora al guardar el lote.', ev: ['ev_t2_a'] },
     { p: PA, id: 't3', status: 'NO PASA', fin: 0, by: null, at: T0 + 7200, obs: 'Valor fuera del límite de aceptación.' },
-    { p: PA, id: 't5', status: 'PASA', fin: 1, by: 'maria', at: T0 + 9000 }
+    { p: PA, id: 't4', status: '', fin: 0, by: 'dev', at: T0 + 8000, obs: OBS_CLASICA, ev: ['ev_t4_a', 'ev_t4_b', 'ev_t4_c'] },
+    { p: PA, id: 't5', status: 'PASA', fin: 1, by: 'ana', at: T0 + 9000 },
+    { p: PA, id: 't6', status: '', fin: 0, by: null, at: T0 + 9500, obs: '{"evidences":[{"uid":"ev_cortado' }
   ],
   img: [[PA, 'ev_t1_a', PNG], [PA, 'ev_t1_b', PNG], [PA, 'ev_t2_a', ROTA]]
 };
@@ -111,7 +117,7 @@ const SPEC = {
       const { c, pg, pedidos } = await entrar(u, HASH);
       await pg.locator('.sv-rep-fila').first().waitFor({ timeout: 15000 });
       const n = await cifras(pg);
-      const esperado = { 'Pruebas totales': '6', 'Ejecutadas': '4', 'Pasa': '2', 'No pasa': '1', 'Pasa con observaciones': '1', 'Sin ejecutar': '2', 'Finalizadas': '2' };
+      const esperado = { 'Pruebas totales': '6', 'Ejecutadas': '4', 'Pasa': '2', 'No pasa': '1', 'Pasa con observaciones': '1', 'En curso': '1', 'Sin ejecutar': '1', 'Finalizadas': '2' };
       ok(Object.entries(esperado).every(([k, v]) => n[k] === v), '(' + u + ') resumen en numeros coincide con lo sembrado: ' + JSON.stringify(n));
       ok(await pg.locator('h1').innerText() === 'Reporte de ejecuciones', '(' + u + ') titulo "Reporte de ejecuciones"');
       ok((await pg.locator('.sv-sub').first().innerText()).includes('Planilla de estabilidad'), '(' + u + ') subtitulo con el nombre del proyecto');
@@ -143,7 +149,27 @@ const SPEC = {
     ok((await t('TC-OQ-001')).includes('Finalizada: Sí') && (await t('TC-OQ-002')).includes('Finalizada: No'), '(fila) finalizada dicha con texto');
     ok((await t('TC-OQ-002')).includes('Pasa con observaciones') && (await t('TC-OQ-002')).includes('Se advirtió demora al guardar el lote.'), '(fila) pasa con observaciones y su texto');
     ok((await t('TC-OQ-003')).includes('No pasa') && (await t('TC-OQ-003')).includes('Valor fuera del límite') && (await t('TC-OQ-003')).includes('—'), '(fila) no pasa; ejecutor del superadministrador/ausente se ve "—"');
-    ok((await t('TC-OQ-004')).includes('Sin ejecutar'), '(fila) prueba sin ejecutar lo dice');
+    ok((await t('TC-IQ-002')).includes('Sin ejecutar') && !(await t('TC-IQ-002')).includes('evidences'), '(fila) prueba sin nada registrado (JSON cortado incluido) dice "Sin ejecutar" y no muestra el JSON');
+    {
+      // defecto reportado: JSON crudo de la clasica en la columna de notas, "Sin ejecutar" con pasos y "dev" como ejecutor
+      const f4 = (await t('TC-OQ-004'));
+      ok(!/evidences|uid|ev_interno|dimensions|captureTimestamp|[{}]|criterioRef/.test(f4), '(defecto) la fila no muestra JSON ni claves internas: ' + f4);
+      ok(f4.includes('En curso') && f4.includes('3 pasos, 3 pasan') && !f4.includes('Sin ejecutar'), '(defecto) con pasos y sin estado propio dice "En curso: 3 pasos, 3 pasan", no "Sin ejecutar"');
+      ok(f4.includes('Finalizada: No') && f4.includes('Modo desarrollo') && !/dev/.test(f4.replace('Modo desarrollo', '')), '(defecto) el ejecutor "dev" se ve "Modo desarrollo"');
+      ok((await t('TC-IQ-001')).includes('Ana Analista'), '(ejecuto) con usuario real se muestra el nombre visible');
+      ok((await t('TC-OQ-001')).includes('maria'), '(ejecuto) sin nombre visible se muestra el usuario');
+      const verPasos = fila('TC-OQ-004').getByRole('button', { name: /Ver pasos \(3\)/ });
+      ok(await verPasos.getAttribute('aria-expanded') === 'false' && await p.locator('.sv-rep-pasos').first().isHidden(), '(pasos) lista cerrada al abrir');
+      await verPasos.click();
+      const lista = p.locator('.sv-rep-pasos').first();
+      await lista.waitFor({ state: 'visible', timeout: 5000 });
+      const txt = (await lista.innerText()).replace(/\s+/g, ' ');
+      ok(await lista.locator('li').count() === 3 && txt.includes('Paso 001') && txt.includes('Demora de dos segundos') && /20\/11\/2025 \d\d:\d\d/.test(txt) && (await lista.locator('.sv-pildora--bien').count()) === 3, '(pasos) tres pasos con numero, descripcion, pildora Pasa, observacion y fecha local: ' + txt);
+      ok(!/evidences|uid|ev_interno|dimensions|[{}]/.test(txt) && await p.evaluate(() => window.__xss2 === undefined && !document.querySelector('img[src="x"]')), '(pasos) sin JSON ni claves internas y la descripcion con etiqueta es texto');
+      ok(await verPasos.getAttribute('aria-expanded') === 'true', '(pasos) aria-expanded=true');
+      await verPasos.click();
+      ok(await lista.isHidden(), '(pasos) se vuelve a cerrar');
+    }
     ok((await p.locator('body').innerText()).includes('<img src=x onerror=window.__xss=1>') && await p.evaluate(() => window.__xss === undefined && !document.querySelector('img[src="x"]')), '(XSS) el nombre con etiqueta se ve como texto y no se ejecuta');
     ok((await p.locator('.sv-rep-contador').innerText()).includes('6 de 6'), '(contador) "6 de 6"');
 
@@ -151,7 +177,9 @@ const SPEC = {
     await p.getByLabel('Resultado', { exact: true }).selectOption({ label: 'No pasa' });
     ok(await filas.count() === 1 && (await p.locator('.sv-rep-contador').innerText()).includes('1 de 6'), '(filtro) resultado No pasa: 1 de 6');
     await p.getByLabel('Resultado', { exact: true }).selectOption({ label: 'Sin ejecutar' });
-    ok(await filas.count() === 2, '(filtro) resultado Sin ejecutar: 2');
+    ok(await filas.count() === 1, '(filtro) resultado Sin ejecutar: 1');
+    await p.getByLabel('Resultado', { exact: true }).selectOption({ label: 'En curso' });
+    ok(await filas.count() === 1 && await fila('TC-OQ-004').count() === 1, '(filtro) resultado En curso: 1');
     await p.getByLabel('Resultado', { exact: true }).selectOption('');
     await p.getByLabel('Protocolo', { exact: true }).selectOption({ label: 'PIQ-001 · Protocolo de calificación de instalación' });
     ok(await filas.count() === 2 && await fila('TC-IQ-001').count() === 1 && await p.locator('.sv-rep-protocolo').count() === 1, '(filtro) protocolo de instalacion: 2 pruebas, un solo protocolo');
@@ -162,7 +190,7 @@ const SPEC = {
     ok(await filas.count() === 1 && await fila('TC-OQ-003').count() === 1, '(filtro) texto por nombre');
     await p.getByLabel('Buscar', { exact: true }).fill('');
     await p.getByLabel('Solo con observaciones').check();
-    ok(await filas.count() === 2 && await fila('TC-OQ-002').count() === 1 && await fila('TC-OQ-003').count() === 1, '(filtro) solo con observaciones: 2');
+    ok(await filas.count() === 3 && await fila('TC-OQ-002').count() === 1 && await fila('TC-OQ-003').count() === 1 && await fila('TC-OQ-004').count() === 1, '(filtro) solo con observaciones: 3 (incluye la observacion de un paso)');
     await p.getByLabel('Buscar', { exact: true }).fill('zzz');
     await p.getByText('Ninguna prueba coincide con los filtros').waitFor({ timeout: 5000 });
     ok((await p.locator('.sv-rep-contador').innerText()).includes('0 de 6'), '(filtro) sin coincidencias: mensaje y contador 0 de 6');
@@ -204,7 +232,7 @@ const SPEC = {
     await fila('TC-OQ-002').getByRole('button', { name: /Ver evidencia \(1\)/ }).click();
     await p.getByText(/No se pudo mostrar la evidencia ev_t2_a/).waitFor({ timeout: 10000 });
     ok(true, '(evidencia) una imagen que no carga lo dice con su identificador');
-    ok(await fila('TC-OQ-004').getByRole('button').count() === 0 && (await t('TC-OQ-004')).includes('Sin evidencias'), '(evidencia) una prueba sin evidencias no ofrece boton');
+    ok(await fila('TC-IQ-002').getByRole('button').count() === 0 && (await t('TC-IQ-002')).includes('Sin evidencias'), '(evidencia) una prueba sin evidencias ni pasos no ofrece boton');
 
     // solo lectura absoluta
     const controles = await p.evaluate(() => {
@@ -216,7 +244,7 @@ const SPEC = {
         entradas: [...v.querySelectorAll('input')].map((i) => i.type)
       };
     });
-    ok(controles.botones.every((b) => b === '' || /^(Actualizar|Imprimir|Ver evidencia.*|Ocultar evidencia.*)$/.test(b)), '(solo lectura) botones solo de consulta: ' + [...new Set(controles.botones)].join(' | '));
+    ok(controles.botones.every((b) => b === '' || /^(Actualizar|Imprimir|Ver evidencia.*|Ocultar evidencia.*|Ver pasos.*)$/.test(b)), '(solo lectura) botones solo de consulta: ' + [...new Set(controles.botones)].join(' | '));
     ok(controles.formularios === 0 && controles.enlaces === 0 && controles.entradas.every((x) => x === 'text' || x === 'search' || x === 'checkbox'), '(solo lectura) sin formularios, subidas ni enlaces a otras secciones');
     const nav = await p.locator('#sv-nav').innerText();
     ok(!/Documentos|Resumen|Accesos|Ejecución\b/.test(nav.replace('Reporte de ejecuciones', '')), '(auditor) el menu no ofrece secciones que no tiene');

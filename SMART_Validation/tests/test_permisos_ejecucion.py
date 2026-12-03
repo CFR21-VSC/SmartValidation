@@ -39,8 +39,8 @@ USUARIOS = {"sa_u": ("admin", True), "adm_a": ("admin", False), "adm_b": ("admin
             "ana_a": ("analyst", False), "aud_a": ("auditor", False), "cli_a": ("client", False)}
 
 CLAVES_REPORTE = {"ok", "project", "generado", "protocolos", "carpetas", "pruebas", "ejecuciones"}
-CLAVES_EJECUCION = {"test_id", "status", "finalized", "notes", "observations", "evidence_ids", "executed_by",
-                    "executed_at", "updated_at"}
+CLAVES_EJECUCION = {"test_id", "status", "finalized", "notes", "observations", "pasos", "evidence_ids", "executed_by",
+                    "executed_by_name", "executed_at", "updated_at"}
 
 SNAPSHOT = {
     "systemInfo": {"empresa": "Secreta SA"},
@@ -243,6 +243,34 @@ def test_reporte_forma_exacta(ent):
     assert por_id["t2"]["executed_by"] is None                # lo ejecuto el superadministrador: no figura
     assert por_id["t2"]["evidence_ids"] == [CID] and por_id["t2"]["finalized"] in (1, True)
     assert por_id["t2"]["status"] == "fail" and por_id["t2"]["notes"] == "n2"
+
+
+def test_reporte_observaciones_json_se_interpreta_en_el_servidor(ent):
+    meta = {"evidences": [{"uid": "ev_secreto", "step": 1, "description": "Paso 001", "resultado": "PASA",
+                           "size": "1 KB", "dimensions": "0x0", "captureTimestamp": "2026-11-02T14:03:00.000Z",
+                           "observacion": "demora"}]}
+    c = ent.con()
+    try:
+        for tid, obs, quien in (("t_json", json.dumps(meta), "dev"), ("t_libre", "Texto libre real.", "adm_a"),
+                                ("t_roto", '{"evidences":[{"uid":"ev_se', "ghost")):
+            c.execute("INSERT INTO test_executions (id, project_id, test_id, status, notes, observations, evidence_ids, "
+                      "finalized, executed_by, executed_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      (f"{P1}_{tid}", P1, tid, "", "", obs, "[]", 0, quien, 5.0, 6.0))
+        c.commit()
+        r = ent.llamar("aud_a", "GET", f"/api/projects/{P1}/execution-report")
+        assert r.status_code == 200
+        assert "ev_secreto" not in r.text and "dimensions" not in r.text and "uid" not in r.text
+        por = {e["test_id"]: e for e in r.json()["ejecuciones"]}
+        assert por["t_json"]["observations"] == "" and por["t_json"]["pasos"][0]["observacion"] == "demora"
+        assert por["t_json"]["executed_by_name"] == "Modo desarrollo"
+        assert por["t_libre"]["observations"] == "Texto libre real." and por["t_libre"]["pasos"] == []
+        assert por["t_libre"]["executed_by_name"]
+        assert por["t_roto"]["observations"] == "" and por["t_roto"]["executed_by_name"] is None
+        assert por["t2"]["executed_by_name"] is None            # el superadministrador no figura
+    finally:
+        c.execute("DELETE FROM test_executions WHERE project_id=? AND test_id IN ('t_json','t_libre','t_roto')", (P1,))
+        c.commit()
+        c.close()
 
 
 def test_reporte_lo_ven_administrador_y_analista(ent):
