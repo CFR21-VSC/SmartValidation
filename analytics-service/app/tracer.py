@@ -14,6 +14,10 @@ from typing import Any
 
 import openpyxl
 
+from .riesgo import (
+    clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
+    PRUEBA_POR_NIVEL, DESCRIPCION_PRUEBA, riesgos_fuera_de_escala,
+)
 from .models import (
     TraceabilityGap, CoherenceIssue, ExecutionGap,
     TraceabilityStats, MatrixRow,
@@ -24,27 +28,6 @@ URS_NF_RE = re.compile(r'^URS-NF-(\d+)$')
 RA_RE     = re.compile(r'^RA-(\d+)$')
 TC_RE     = re.compile(r'^TC-(IQ|OQ|PQ)-\d+$')
 
-RISK_DEPTH = {
-    'CRÍTICO': 'Exhaustiva',
-    'CRITICO': 'Exhaustiva',
-    'ALTO':    'Estándar',
-    'MEDIO':   'Básica',
-    'BAJO':    'Básica',
-}
-
-# Algunos protocolos guardan el score del riesgo como profundidad en vez del
-# nombre de profundidad. Normalizamos antes de comparar.
-_DEPTH_ALIAS = {
-    'CRÍTICO': 'Exhaustiva', 'CRITICO': 'Exhaustiva',
-    'ALTO':    'Estándar',
-    'MEDIO':   'Básica',     'BAJO': 'Básica',
-    'EXHAUSTIVA': 'Exhaustiva',
-    'ESTÁNDAR': 'Estándar',  'ESTANDAR': 'Estándar',
-    'BÁSICA': 'Básica',      'BASICA': 'Básica',
-}
-_DEPTH_LEVEL = {'Exhaustiva': 3, 'Estándar': 2, 'Básica': 1}
-
-
 def _text(cell) -> str:
     """Extrae texto de una celda, que puede ser str, dict con 'text', o número."""
     if isinstance(cell, dict):
@@ -54,18 +37,6 @@ def _text(cell) -> str:
 
 def _is_urs(s: str) -> bool:
     return bool(URS_RE.match(s) or URS_NF_RE.match(s))
-
-
-def _score_from_spd(s, p, d) -> str:
-    """Convierte S×P×D en etiqueta de score GxP."""
-    ri = int(s or 1) * int(p or 1) * int(d or 1)
-    if ri >= 9:
-        return 'CRÍTICO'
-    if ri >= 5:
-        return 'ALTO'
-    if ri >= 3:
-        return 'MEDIO'
-    return 'BAJO'
 
 
 # ── Extractores ──────────────────────────────────────────────────────────────
@@ -108,9 +79,11 @@ def _extract_urs_ids(urs_doc: dict) -> list[str]:
 
 def _extract_ra_risks(ra_doc: dict) -> dict[str, dict]:
     """
-    Retorna { raId: { score: str, ursIds: [str] } }.
-    Soporta filas como objetos { id, urs, S, P, D, RR } O como arrays.
+    Retorna { raId: { score: nivel (BAJO/MEDIO/ALTO), ursIds, indice, S, P, D, escala, fueraDeRango } }.
+    El nivel sale de riesgo.clasificar_riesgo con la escala que declara el RA (document.escalaRiesgo;
+    sin campo, v1). Soporta filas como objetos { id, urs, S, P, D, RR } O como arrays.
     """
+    escala, _desconocida = escala_de_ra(ra_doc)
     risks: dict[str, dict] = {}
     for sec in ra_doc.get('secciones', []):
         for fila in sec.get('filas', []):
@@ -122,16 +95,20 @@ def _extract_ra_risks(ra_doc: dict) -> dict[str, dict]:
                 urs_raw = str(fila.get('urs', ''))
                 urs_ids = [u.strip() for u in re.split(r'[|,;/\s]+', urs_raw)
                            if u.strip() and _is_urs(u.strip())]
-                score = _score_from_spd(fila.get('S', 1), fila.get('P', 1), fila.get('D', 1))
-                risks[ra_id] = {'score': score, 'ursIds': urs_ids}
+                c = clasificar_riesgo(fila.get('S'), fila.get('P'), fila.get('D'), escala)
+                risks[ra_id] = {
+                    'score': c['nivel'] or '', 'ursIds': urs_ids, 'indice': c['indice'], 'escala': escala,
+                    'S': c['S'], 'P': c['P'], 'D': c['D'], 'fueraDeRango': c['fuera_de_rango'],
+                }
 
             elif isinstance(fila, list) and len(fila) >= 2:
                 # Formato array heredado: [{ text: "RA-001" }, ..., { text: "CRÍTICO" }]
                 ra_id = _text(fila[0])
                 if not RA_RE.match(ra_id):
                     continue
-                score = _text(fila[-1]).upper()
-                risks[ra_id] = {'score': score, 'ursIds': []}
+                texto = _text(fila[-1]).upper()
+                risks[ra_id] = {'score': nivel_de_texto(texto) or texto, 'ursIds': [], 'indice': None,
+                                'escala': escala, 'fueraDeRango': []}
 
     return risks
 
@@ -163,6 +140,7 @@ def _extract_tcs_from_protocol(proto_doc: dict) -> list[dict]:
                 'ursVinculados': urs_ids,
                 'raVinculado':   str(tc.get('raVinculado', tc.get('raId', ''))).strip(),
                 'nivel':         str(tc.get('profundidad', tc.get('nivel', tc.get('nivelPrueba', '')))).strip(),
+                'raScore':       tc.get('raScore'),
                 'phase':         phase,
             })
     return tcs
@@ -288,8 +266,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     ra_ids_mitigated = {tc['raVinculado'] for tc in all_tcs if tc['raVinculado']}
     unmitigated = [rid for rid in ra_risks if rid not in ra_ids_mitigated]
     for rid in unmitigated:
-        score = ra_risks[rid]['score']
-        sev   = 'CRITICO' if score in ('CRÍTICO', 'CRITICO') else 'MAYOR' if score == 'ALTO' else 'MENOR'
+        score = ra_risks[rid]['score'] or 'sin nivel'
+        sev   = {'ALTO': 'CRITICO', 'MEDIO': 'MAYOR'}.get(score, 'MENOR')
         gaps.append(TraceabilityGap(
             ursId=rid,
             description=f'Riesgo {rid} ({score}) sin caso de prueba mitigante.',
@@ -297,29 +275,50 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             severity=sev,
         ))
 
-    # ── Gap 4: Coherencia profundidad TC vs score de riesgo ──────────────
-    # Solo se flaggea sub-testing (profundidad menor a la requerida).
-    # Si el TC declara mayor profundidad (sobre-testing) no es un defecto GxP.
+    # ── Gap 4: Coherencia profundidad TC vs nivel de riesgo ──────────────
+    # La profundidad se expresa por NIVEL (riesgo.PRUEBA_POR_NIVEL), no por numero:
+    # ALTO = caso positivo + negativos + limites; MEDIO = prueba dedicada con al menos un
+    # caso negativo; BAJO = cubierto por una prueba general.
+    # Solo se flaggea sub-testing. Si el TC declara mayor profundidad no es un defecto GxP.
     for tc in all_tcs:
         ra_id = tc['raVinculado']
         if not ra_id or ra_id not in ra_risks:
             continue
-        expected_name  = RISK_DEPTH.get(ra_risks[ra_id]['score'].upper())
-        if not expected_name:
+        req = nivel_de_texto(ra_risks[ra_id]['score'])
+        actual = nivel_de_texto(tc['nivel'])
+        if not req or not actual:
             continue
-        actual_raw     = tc['nivel'].strip().upper()
-        actual_name    = _DEPTH_ALIAS.get(actual_raw)
-        if not actual_name:
-            continue
-        actual_level   = _DEPTH_LEVEL.get(actual_name, 0)
-        expected_level = _DEPTH_LEVEL.get(expected_name, 0)
-        if actual_level < expected_level:
+        if rango_nivel(actual) < rango_nivel(req):
             coherence.append(CoherenceIssue(
                 docType='Protocolo',
                 tcId=tc['tcId'],
-                issue=(f'{tc["tcId"]}: profundidad "{actual_name}" insuficiente — '
-                       f'{ra_id} ({ra_risks[ra_id]["score"]}) requiere "{expected_name}".'),
+                issue=(f'{tc["tcId"]}: profundidad "{PRUEBA_POR_NIVEL[actual]}" insuficiente — '
+                       f'{ra_id} ({req}) requiere "{PRUEBA_POR_NIVEL[req]}" ({DESCRIPCION_PRUEBA[req]}).'),
                 severity='MAYOR',
+            ))
+
+    # ── Gap 4b: raScore declarado por el TC vs S×P×D del riesgo que referencia ──
+    # Advertencia (no bloqueante). Solo OQ/PQ: en IQ el raScore es del IRA (otra escala).
+    for tc in all_tcs:
+        ra_id = tc['raVinculado']
+        if tc['phase'] == 'IQ' or ra_id not in ra_risks or tc.get('raScore') in (None, ''):
+            continue
+        indice = ra_risks[ra_id].get('indice')
+        declarado = None
+        try:
+            f = float(str(tc['raScore']).strip().replace(',', '.'))
+            declarado = int(f) if f == int(f) else f
+        except (TypeError, ValueError):
+            pass
+        if indice is None:
+            continue
+        if declarado != indice:
+            coherence.append(CoherenceIssue(
+                docType='Protocolo',
+                tcId=tc['tcId'],
+                issue=(f'{tc["tcId"]}: declara raScore {tc["raScore"]} pero {ra_id} tiene S×P×D = {indice} '
+                       f'(escala {ra_risks[ra_id]["escala"]}).'),
+                severity='MENOR',
             ))
 
     # ── Gap 5: MTR vs protocolos ──────────────────────────────────────────
@@ -405,10 +404,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     score        = 0 if not all_urs_ids else max(0, base_score - depth_penalty - exec_penalty)
 
     # Riesgos críticos/altos sin mitigar = GAPS_FOUND
-    critical_risks_unmitigated = any(
-        ra_risks[r]['score'].upper().replace('Í','I') in ('CRITICO', 'ALTO')
-        for r in unmitigated
-    )
+    critical_risks_unmitigated = any(ra_risks[r]['score'] == 'ALTO' for r in unmitigated)
     # Solo los URS funcionales sin TC son GAPS_FOUND.
     # Los URS-NF sin TC son WARNINGS (verificación alternativa aceptable).
     uncovered = all_urs_ids - urs_with_tc
@@ -463,6 +459,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             parts.append(f'{len(unmitigated)} riesgos sin mitigar')
         if coherence:
             parts.append(f'{len(coherence)} observaciones de coherencia')
+        if any(r.get('fueraDeRango') for r in ra_risks.values()):
+            parts.append('hay riesgos fuera de la escala declarada (ver blockingIssues)')
         if exec_gaps:
             parts.append(f'{len(exec_gaps)} gaps en ejecución')
 
@@ -471,6 +469,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
         'matrix':    matrix,
         'gaps':      gaps,
         'coherence': coherence,
+        'blocking':  riesgos_fuera_de_escala(documents.get('ra', {}), ra_risks),
         'execGaps':  exec_gaps,
         'score':     score,
         'status':    status,

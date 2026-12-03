@@ -65,6 +65,7 @@ def analyze_cycle(req: AnalyzeRequest):
         matrix=result['matrix'],
         gaps=result['gaps'],
         coherenceIssues=result['coherence'],
+        blockingIssues=result['blocking'],
         cascadeIssues=cascade,
         regMatrix=reg_mat,
         executionGaps=result['execGaps'],

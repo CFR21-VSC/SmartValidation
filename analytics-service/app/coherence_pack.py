@@ -19,6 +19,8 @@ Un salto (RA-001, RA-003 sin RA-002) es una no-conformidad.
 import re
 from typing import Any
 
+from .riesgo import riesgos_fuera_de_escala
+
 
 # ── Patrones de ID (deben coincidir con tracer.py) ────────────────────────────
 
@@ -383,6 +385,12 @@ def build_coherence_pack(
                 'valor': dup,
                 'sugerencia': None,
             })
+
+    # Riesgos del RA con S, P o D fuera del rango de la escala declarada (document.escalaRiesgo).
+    from .tracer import _extract_ra_risks
+    ra_doc = documents.get('RA')
+    if isinstance(ra_doc, dict) and ra_doc:
+        blocking.extend(riesgos_fuera_de_escala(ra_doc, _extract_ra_risks(ra_doc)))
 
     # 3. Calcular cobertura de URS
     urs_with_iq:  set[str] = set()

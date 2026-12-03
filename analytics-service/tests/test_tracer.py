@@ -31,12 +31,19 @@ def test_fixtures_cobertura_y_riesgos(docs_min):
     assert len(r['matrix']) == 55
 
 
-def test_fixtures_observaciones_de_profundidad_dependen_del_umbral_actual(docs_min):
-    # Comportamiento actual, NO validado por el dueno: las 8 observaciones salen del umbral
-    # S*P*D >= 9 = CRITICO (hallazgo A3). Se fija para ver el efecto cuando se decida la escala.
+def test_fixtures_v1_sin_falsas_alarmas_de_profundidad(docs_min):
+    # El RA de ejemplo es v1 (1-6 BAJO, 7-14 MEDIO, 15-27 ALTO): ya no hay "profundidad insuficiente".
     r = tracer.analyze(docs_min, None)
-    assert sorted(c.tcId for c in r['coherence']) == [
-        'TC-IQ-006', 'TC-OQ-011', 'TC-OQ-024', 'TC-OQ-025', 'TC-OQ-027', 'TC-OQ-039', 'TC-OQ-042', 'TC-OQ-044']
+    assert [c for c in r['coherence'] if 'profundidad' in c.issue] == []
+    assert r['blocking'] == []
+
+
+def test_fixtures_raScore_de_los_tc_no_coincide_con_el_ra(docs_min):
+    # Inconsistencia real del ejemplo: TC-OQ-001 declara raScore 27 y RA-001 vale 3x2x2 = 12.
+    r = tracer.analyze(docs_min, None)
+    avisos = {c.tcId: c for c in r['coherence'] if 'raScore' in c.issue}
+    assert 'TC-OQ-001' in avisos and avisos['TC-OQ-001'].severity == 'MENOR'
+    assert 'raScore 27' in avisos['TC-OQ-001'].issue and 'S×P×D = 12' in avisos['TC-OQ-001'].issue
 
 
 def test_fixtures_matriz_primera_fila(docs_min):
@@ -55,7 +62,7 @@ def test_estado_urs_funcional_sin_tc_es_gaps_found():
 
 
 def test_estado_riesgo_critico_sin_mitigar_es_gaps_found():
-    docs = _basico(['URS-001'], [tc('TC-OQ-001', ['URS-001'])], riesgos=[('RA-001', 'URS-001', 3, 3, 1)])
+    docs = _basico(['URS-001'], [tc('TC-OQ-001', ['URS-001'])], riesgos=[('RA-001', 'URS-001', 3, 3, 2)])
     r = tracer.analyze(docs, None)
     assert r['stats'].unmitigatedRisks == ['RA-001']
     assert r['status'] == 'GAPS_FOUND'
@@ -144,7 +151,9 @@ def test_ra_multiple_en_un_tc_mitiga_a_ambos():
     assert tracer.analyze(docs, None)['stats'].unmitigatedRisks == []
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError, reason='B1: S/P/D no numerico tira ValueError y tumba toda la llamada')
 def test_riesgo_con_texto_en_sps_no_tumba_el_analisis():
+    # B1: antes tiraba ValueError. Ahora se informa como riesgo fuera de escala.
     docs = _basico(['URS-001'], [tc('TC-OQ-001', ['URS-001'])], riesgos=[('RA-001', 'URS-001', 'Alta', 2, 2)])
-    tracer.analyze(docs, None)
+    r = tracer.analyze(docs, None)
+    assert [b['tipo'] for b in r['blocking']] == ['riesgo_fuera_de_escala']
+    assert 'RA-001' in r['blocking'][0]['valor'] and 'Alta' in r['blocking'][0]['valor']
