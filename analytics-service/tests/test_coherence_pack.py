@@ -98,11 +98,7 @@ _FASES = {
 }
 
 
-_PARAMS = [pytest.param(t, p, marks=pytest.mark.xfail(strict=True, reason='A4: IOQ cae en la rama de IQ y recibe TC-IQ'))
-           if t == 'IOQ' else pytest.param(t, p) for t, p in sorted(_FASES.items())]
-
-
-@pytest.mark.parametrize('tipo,prefijo', _PARAMS)
+@pytest.mark.parametrize('tipo,prefijo', sorted(_FASES.items()))
 def test_tipos_de_protocolo_e_informe_reciben_la_fase_correcta(docs_may, tipo, prefijo):
     g = _pack(docs_may, tipo)['generationConstraints']
     assert g['tcPrefix'] == prefijo
@@ -110,24 +106,20 @@ def test_tipos_de_protocolo_e_informe_reciben_la_fase_correcta(docs_may, tipo, p
     assert g['nextTcId'] == esperado
 
 
-@pytest.mark.xfail(strict=True, reason='A4: restricciones por tipo de documento equivocadas o incompletas')
 def test_ioq_recibe_restricciones_de_oq(docs_may):
     g = _pack(docs_may, 'IOQ')['generationConstraints']
     assert g['tcPrefix'] == 'TC-OQ' and g['nextTcId'] == 'TC-OQ-048'
     assert g['lastTcId'] == 'TC-OQ-047'
 
 
-@pytest.mark.xfail(strict=True, reason='A4: restricciones por tipo de documento equivocadas o incompletas')
 def test_tipo_en_minuscula_se_acepta(docs_may):
     assert _pack(docs_may, 'ioq')['generationConstraints']['tcPrefix'] == 'TC-OQ'
 
 
-@pytest.mark.xfail(strict=True, reason='A4: restricciones por tipo de documento equivocadas o incompletas')
 def test_pq_informa_ultimo_tc(docs_may):
     assert _pack(docs_may, 'PPQ')['generationConstraints']['lastTcId'] == 'TC-PQ-008'
 
 
-@pytest.mark.xfail(strict=True, reason='A4: restricciones por tipo de documento equivocadas o incompletas')
 def test_urs_ofrece_siguientes_ids_funcional_y_no_funcional(docs_may):
     g = _pack(docs_may, 'URS')['generationConstraints']
     assert g['nextUrsId'] == 'URS-051'
@@ -135,7 +127,6 @@ def test_urs_ofrece_siguientes_ids_funcional_y_no_funcional(docs_may):
     assert g['nextUrsNfId'] == 'URS-NF-006'     # nombre corregido
 
 
-@pytest.mark.xfail(strict=True, reason='A4: restricciones por tipo de documento equivocadas o incompletas')
 def test_frs_ofrece_siguientes_ids_de_requisito_e_interfaz(docs_may):
     g = _pack(docs_may, 'FRS')['generationConstraints']
     assert g['nextFrsId'] == 'FRS-001'

@@ -409,6 +409,20 @@ def build_coherence_pack(
     return pack
 
 
+# Fase de calificacion de cada tipo de documento que lleva casos de prueba (protocolo, informe de
+# ejecucion o reporte de liberacion). Tabla explicita: no se deduce por subcadenas del nombre.
+_FASE_POR_TIPO = {
+    'PIQ': 'IQ', 'IIQ': 'IQ', 'RIQ': 'IQ',
+    'POQ': 'OQ', 'IOQ': 'OQ', 'ROQ': 'OQ',
+    'PPQ': 'PQ', 'IPQ': 'PQ', 'RPQ': 'PQ',
+}
+_FOCO_POR_FASE = {
+    'IQ': 'Verificar instalación física: hardware, software, infraestructura, accesos',
+    'OQ': 'Verificar funcionamiento operacional: funcionalidades, flujos, alertas, cálculos',
+    'PQ': 'Verificar rendimiento en condiciones reales de producción',
+}
+
+
 def _constraints_for(
     doc_type: str,
     seq_urs, seq_urs_nf, seq_ra,
@@ -429,31 +443,18 @@ def _constraints_for(
         ],
     }
 
-    if doc_type in ('PIQ', 'IOQ') or 'IQ' in doc_type:
+    doc_type = str(doc_type or '').strip().upper()
+    fase = _FASE_POR_TIPO.get(doc_type)
+    if fase:
+        seq = {'IQ': seq_tc_iq, 'OQ': seq_tc_oq, 'PQ': seq_tc_pq}[fase]
+        prefijo = f'TC-{fase}'
         base.update({
-            'nextTcId':      seq_tc_iq['nextId'],
-            'lastTcId':      f"TC-IQ-{seq_tc_iq['lastNum']:03d}" if seq_tc_iq['lastNum'] else None,
-            'tcPrefix':      'TC-IQ',
+            'nextTcId':      seq['nextId'],
+            'lastTcId':      f"{prefijo}-{seq['lastNum']:03d}" if seq['lastNum'] else None,
+            'tcPrefix':      prefijo,
             'ursIdsToUse':   all_urs_ids,
             'raIdsToUse':    all_ra_ids,
-            'focusOn':       'Verificar instalación física: hardware, software, infraestructura, accesos',
-        })
-    elif doc_type in ('POQ', ) or 'OQ' in doc_type:
-        base.update({
-            'nextTcId':      seq_tc_oq['nextId'],
-            'lastTcId':      f"TC-OQ-{seq_tc_oq['lastNum']:03d}" if seq_tc_oq['lastNum'] else None,
-            'tcPrefix':      'TC-OQ',
-            'ursIdsToUse':   all_urs_ids,
-            'raIdsToUse':    all_ra_ids,
-            'focusOn':       'Verificar funcionamiento operacional: funcionalidades, flujos, alertas, cálculos',
-        })
-    elif 'PQ' in doc_type:
-        base.update({
-            'nextTcId':      seq_tc_pq['nextId'],
-            'tcPrefix':      'TC-PQ',
-            'ursIdsToUse':   all_urs_ids,
-            'raIdsToUse':    all_ra_ids,
-            'focusOn':       'Verificar rendimiento en condiciones reales de producción',
+            'focusOn':       _FOCO_POR_FASE[fase],
         })
     elif doc_type == 'RA':
         base.update({
@@ -464,12 +465,14 @@ def _constraints_for(
     elif doc_type == 'URS':
         base.update({
             'nextUrsId':   seq_urs['nextId'],
-            'nextUrNfId':  seq_urs_nf['nextId'],
+            'nextUrsNfId': seq_urs_nf['nextId'],
+            'nextUrNfId':  seq_urs_nf['nextId'],   # nombre historico (errata); se mantiene por compatibilidad
             'focusOn':     'Requisitos funcionales (URS-NNN) y no funcionales (URS-NF-NNN)',
         })
     elif doc_type == 'FRS':
         base.update({
             'nextFrsId':    seq_frs['nextId'],
+            'nextFrsIfId':  seq_frs_if['nextId'],
             'ursIdsToUse':  all_urs_ids,
             'focusOn':      'Cada requisito FRS debe trazar a ≥ 1 URS existente en columna "URS Origen"',
         })
