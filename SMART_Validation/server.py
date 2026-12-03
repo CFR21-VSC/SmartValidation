@@ -6662,15 +6662,20 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_project_member_candidates(self, proj_id, user):
         """GET /api/projects/{P}/members/candidatos -> {ok, candidatos:[{id, displayName, role}]}: usuarios activos
-        analyst o auditor que todavia no son miembros. Nada mas (sin correo, PIN ni fechas)."""
+        de trabajo que todavia no son miembros (para el administrador, solo analyst o auditor). Nada mas (sin correo, PIN ni fechas)."""
         db = _get_db()
         if not self._exigir(db, user, "administrar_accesos", proj_id):
             return
+        # El administrador solo puede sumar analistas y auditores; el superadministrador tambien administradores
+        # (si no, un proyecto que crea el quedaria sin nadie que lo trabaje). Los roles salen de constantes, no de la peticion.
+        ident = _identidad(user)
+        roles = ("admin", "analyst", "auditor") if (ident["sa"] or ident["dev"]) else ("analyst", "auditor")
         rows = db.execute(
             "SELECT u.id, u.display_name, u.username, u.role FROM users u "
-            "WHERE u.is_active = 1 AND COALESCE(u.is_superadmin, 0) = 0 AND u.role IN ('analyst', 'auditor') "
-            "AND NOT EXISTS (SELECT 1 FROM project_access pa WHERE pa.user_id = u.id AND pa.project_id = ?)",
-            (proj_id,)).fetchall()
+            "WHERE u.is_active = 1 AND COALESCE(u.is_superadmin, 0) = 0 "
+            "AND u.role IN (%s) "
+            "AND NOT EXISTS (SELECT 1 FROM project_access pa WHERE pa.user_id = u.id AND pa.project_id = ?)"
+            % ",".join("?" * len(roles)), roles + (proj_id,)).fetchall()
         cands = [{"id": r["id"], "displayName": r["display_name"] or r["username"], "role": r["role"]} for r in rows]
         cands.sort(key=lambda c: (c["displayName"].lower(), c["id"]))
         return self._send_json(200, {"ok": True, "candidatos": cands})

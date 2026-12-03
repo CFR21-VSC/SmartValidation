@@ -134,7 +134,7 @@ const SESION = { db: null };
     await btnSumar.click();
     await sup.waitForSelector('dialog[open] select', { timeout: 5000 });
     const opciones = (await sup.locator('dialog[open] select option').allInnerTexts()).map(t => t.trim());
-    ok(opciones.some(o => /Analista dos/.test(o)) && opciones.some(o => /Auditor dos/.test(o)) && !opciones.some(o => /Administrador|Superusuario/.test(o)), '(SA) el selector ofrece solo lo que devuelve el servidor (analistas y auditores): ' + opciones.join(' | '));
+    ok(opciones.some(o => /Analista dos/.test(o)) && opciones.some(o => /Auditor dos/.test(o)) && opciones.some(o => /Administrador dos/.test(o)) && !opciones.some(o => /Superusuario/.test(o)), '(SA) el selector ofrece lo que devuelve el servidor (administradores, analistas y auditores; nunca el superadministrador): ' + opciones.join(' | '));
     await sup.keyboard.press('Escape');
     await sup.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 });
     ok(await sup.evaluate(() => document.activeElement && document.activeElement.textContent.trim() === 'Sumar persona'), '(SA) al cerrar el dialogo el foco vuelve a "Sumar persona"');

@@ -351,7 +351,12 @@ def test_candidatos(ent):
     assert nombres == sorted(nombres, key=str.lower)
     assert b"@" not in r.content and b"sa_u" not in r.content and b"pin" not in r.content.lower()
     # el superadministrador lo puede pedir; analista, auditor, ajeno, cliente: no
-    assert ent.llamar("sa_u", "GET", f"/api/projects/{P1}/members/candidatos").status_code == 200
+    r_sa = ent.llamar("sa_u", "GET", f"/api/projects/{P1}/members/candidatos")
+    assert r_sa.status_code == 200
+    # el superadministrador tambien puede sumar administradores (los que aun no son miembros); nunca a si mismo ni a clientes
+    ids_sa = {c["id"]: c["role"] for c in r_sa.json()["candidatos"]}
+    assert ids_sa.get(ent.ids["adm_b"]) == "admin" and ent.ids["adm_a"] not in ids_sa
+    assert ent.ids["sa_u"] not in ids_sa and ent.ids["cli_a"] not in ids_sa and esperados <= set(ids_sa)
     for usuario in ("ana_a", "aud_a"):
         _esperar(ent.llamar(usuario, "GET", f"/api/projects/{P1}/members/candidatos"), 403, "sin_permiso")
     for usuario in ("adm_b", "ana_b", "cli_a"):
