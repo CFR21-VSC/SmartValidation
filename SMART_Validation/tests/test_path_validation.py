@@ -64,23 +64,6 @@ def test_safe_filename_normal_name_passes_through():
     assert server._safe_filename("photo_123.json", "fallback") == "photo_123.json"
 
 
-# ── _proj_id_from_compound ───────────────────────────────────────────────────
-
-def test_proj_id_from_compound_extracts_correctly():
-    cid = "proj_1791426727620_lalq34_test_999_evidence_ev_abc123"
-    assert server.SyncHandler._proj_id_from_compound(cid) == "proj_1791426727620_lalq34"
-
-
-@pytest.mark.parametrize("cid", [
-    "",
-    "no_proj_prefix_here",
-    "proj_onlytwoparts",
-    "notproj_123_abc_rest",
-])
-def test_proj_id_from_compound_rejects_malformed(cid):
-    assert server.SyncHandler._proj_id_from_compound(cid) is None
-
-
 # ── _is_valid_doc_type ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value", ["URS", "ra", "TC-IQ", "frs_v2"])

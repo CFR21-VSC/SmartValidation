@@ -62,11 +62,9 @@ def sembrar_usuario(db_path, username, role, *, superadmin=False, activo=True):
     return uid
 
 
-def sembrar_proyecto(db_path, project_id, name="P", *, creado_por=None, ejecutado_por="seed",
-                     archivo_evidencia=False):
+def sembrar_proyecto(db_path, project_id, name="P", *, creado_por=None, ejecutado_por="seed"):
     """Proyecto con snapshot minimo, documentos URS y PIQ, una ejecucion y una imagen de evidencia
-    (compound_id = '{project_id}_TC-IQ-001_1'; _proj_id_from_compound toma los tres primeros tramos).
-    archivo_evidencia=True escribe ademas el archivo en <carpeta de la base>/evidence (lo que lee /api/evidence)."""
+    (compound_id = '{project_id}_TC-IQ-001_1')."""
     now = time.time()
     con = _con(db_path)
     try:
@@ -96,11 +94,6 @@ def sembrar_proyecto(db_path, project_id, name="P", *, creado_por=None, ejecutad
         con.commit()
     finally:
         con.close()
-    if archivo_evidencia:
-        ed = Path(db_path).parent / "evidence"
-        ed.mkdir(exist_ok=True)
-        (ed / f"{cid}.png").write_bytes(b"\x89PNG-fake-" + cid.encode())
-        (ed / f"{cid}.meta").write_text("image/png")
 
 
 def dar_acceso(db_path, username, project_id):

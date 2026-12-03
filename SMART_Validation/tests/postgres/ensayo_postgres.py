@@ -262,6 +262,11 @@ def punto1():
     faltan_c = {t: sorted(sqlite[t] - tablas.get(t, set())) for t in sqlite if t in tablas and sqlite[t] - tablas[t]}
     anotar(1, "mismas tablas y columnas que SQLite (el DDL que falla en PG se traga en silencio)",
            not faltan_t and not faltan_c, f"tablas que faltan: {faltan_t}; columnas que faltan: {faltan_c}")
+    # Paso 1.1: las columnas nuevas de evidence_images tienen que existir de verdad en Postgres (el ALTER fallido se traga)
+    nuevas = {"storage", "object_key", "mime", "width", "height", "created_at", "created_by", "updated_by"}
+    faltan_n = sorted(nuevas - tablas.get("evidence_images", set()))
+    anotar(1, "evidence_images tiene las columnas del almacenamiento (storage, object_key, mime, ...)", not faltan_n,
+           f"faltan: {faltan_n}")
     return tablas
 
 
@@ -358,6 +363,12 @@ def punto3():
     # evidencia (con la prueba abierta)
     est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{c1}", {"data": PNG_1X1})
     anotar(3, "subir evidencia", est == 200 and js.get("ok"), f"{est} {js}")
+    st = psql1(f"SELECT storage FROM evidence_images WHERE compound_id='{c1}'")
+    anotar(3, "la evidencia nueva queda con storage='db' (columna nueva con su valor por defecto)", st == "db", f"storage={st}")
+    est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/otro_proyecto_PLA-001_evidence_x1", {"data": PNG_1X1})
+    sin = psql1("SELECT count(*) FROM evidence_images WHERE compound_id='otro_proyecto_PLA-001_evidence_x1'")
+    anotar(3, "un id de evidencia sin el prefijo del proyecto se rechaza (403) y no se guarda", est == 403 and sin == "0",
+           f"{est} filas {sin}")
     sha_a = psql1(f"SELECT sha256 FROM evidence_images WHERE compound_id='{c1}'")
     est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{c1}", {"data": PNG_OTRA})
     sha_b = psql1(f"SELECT sha256 FROM evidence_images WHERE compound_id='{c1}'")

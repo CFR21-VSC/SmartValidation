@@ -81,24 +81,6 @@ def get_image(key: str) -> "str | None":
         return None
 
 
-def list_project_keys(proj_id: str) -> "list[str]":
-    """List all R2 keys for a project (prefix = proj_id + '_')."""
-    c = _get_client()
-    if not c:
-        return []
-    try:
-        prefix = proj_id + "_"
-        paginator = c.get_paginator("list_objects_v2")
-        keys = []
-        for page in paginator.paginate(Bucket=_R2_BUCKET, Prefix=prefix):
-            for obj in page.get("Contents", []):
-                keys.append(obj["Key"])
-        return keys
-    except Exception as exc:
-        print(f"[R2] Error al listar {proj_id}: {exc}")
-        return []
-
-
 def delete_image(key: str) -> bool:
     """Delete one image from R2 by key. Returns True on success."""
     c = _get_client()
@@ -112,11 +94,75 @@ def delete_image(key: str) -> bool:
         return False
 
 
-def delete_project_images(proj_id: str) -> int:
-    """Delete ALL R2 images for a project. Returns number of keys deleted."""
-    keys = list_project_keys(proj_id)
-    count = 0
-    for key in keys:
-        if delete_image(key):
-            count += 1
-    return count
+# ── Objetos binarios (capa de almacenamiento de evidencias, evidence_store.py) ───────────────────────────────
+
+def put_bytes(key: str, datos: bytes, mime: str = "application/octet-stream") -> bool:
+    """Guarda bytes tal cual en R2. True si se guardo."""
+    c = _get_client()
+    if not c:
+        return False
+    try:
+        c.put_object(Bucket=_R2_BUCKET, Key=key, Body=datos, ContentType=mime or "application/octet-stream")
+        return True
+    except Exception as exc:
+        print(f"[R2] Error al subir {key}: {type(exc).__name__}")
+        return False
+
+
+def get_bytes(key: str) -> "tuple[bytes, str] | None":
+    """(bytes, tipo) del objeto, o None si no existe o R2 no responde."""
+    c = _get_client()
+    if not c:
+        return None
+    try:
+        resp = c.get_object(Bucket=_R2_BUCKET, Key=key)
+        return resp["Body"].read(), resp.get("ContentType") or "application/octet-stream"
+    except Exception as exc:
+        print(f"[R2] Error al descargar {key}: {type(exc).__name__}")
+        return None
+
+
+def head_object(key: str) -> "dict | None":
+    """{'size': int, 'mime': str} del objeto sin bajarlo, o None si no existe o R2 no responde."""
+    c = _get_client()
+    if not c:
+        return None
+    try:
+        resp = c.head_object(Bucket=_R2_BUCKET, Key=key)
+        return {"size": int(resp.get("ContentLength", 0)), "mime": resp.get("ContentType") or "application/octet-stream"}
+    except Exception:
+        return None
+
+
+def list_prefix(prefix: str) -> "list[str]":
+    """Claves que empiezan con `prefix` (con paginado)."""
+    c = _get_client()
+    if not c:
+        return []
+    try:
+        keys = []
+        for page in c.get_paginator("list_objects_v2").paginate(Bucket=_R2_BUCKET, Prefix=prefix):
+            for obj in page.get("Contents", []):
+                keys.append(obj["Key"])
+        return keys
+    except Exception as exc:
+        print(f"[R2] Error al listar {prefix}: {type(exc).__name__}")
+        return []
+
+
+def delete_prefix(prefix: str) -> int:
+    """Borra todos los objetos cuya clave empieza con `prefix`. Devuelve cuantos se borraron."""
+    return sum(1 for k in list_prefix(prefix) if delete_image(k))
+
+
+def ping() -> bool:
+    """True si el bucket responde (HEAD del bucket). Para el estado del almacenamiento; no lee ni escribe objetos."""
+    c = _get_client()
+    if not c:
+        return False
+    try:
+        c.head_bucket(Bucket=_R2_BUCKET)
+        return True
+    except Exception as exc:
+        print(f"[R2] El bucket no responde: {type(exc).__name__}")
+        return False
