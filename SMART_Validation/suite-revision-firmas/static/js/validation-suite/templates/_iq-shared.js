@@ -130,7 +130,7 @@
             tcId: {
                 th: 'TC-ID', width: 35, widthDense: 32,
                 thOpts: { alignment: 'center' },
-                render: (tc, o) => tb.vsTd(tc.tcId || '', { bold: true, color: C.primary, fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 7 : 8 })
+                render: (tc, o) => tb.vsTd(tc.tcId || '', { bold: true, color: C.primary, fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 7 : 8, margin: [1, 5, 1, 5] })
             },
             titulo: {
                 th: 'Título / Objetivo', width: 110, widthDense: 92,
@@ -278,11 +278,17 @@
         // Widths: legacy IQ usa los originales (suma 413, cabe en A4 portrait).
         // Con columnasVisibles densa, usa widthDense de cada columna para que la suma
         // quede dentro del ancho útil A4 portrait (~510pt) y no haya desborde visual.
-        const widths = columns.map(colKey => {
+        const widths0 = columns.map(colKey => {
             const col = registry[colKey];
             if (!col) return 50;
             return (denseMatrix && col.widthDense != null) ? col.widthDense : col.width;
         });
+        // La tabla usa vsTableLayoutDense (relleno 3+3 = 6 pt por celda, fuera de los widths): se escala para que
+        // termine en el margen derecho, y la columna del TC-ID nunca baja de lo que mide su identificador mas largo
+        // (sin esto "TC-OQ-029" se partia en 3 renglones).
+        const idMax = tcs.reduce((m, tc) => Math.max(m, String((tc && tc.tcId) || '').length), 6);
+        const minimos = columns.map(colKey => colKey === 'tcId' ? Math.ceil(idMax * (denseMatrix ? 7 : 8) * 0.66) + 4 : 0);
+        const widths = tb.vsScaleWidths(widths0, 6, minimos);
 
         out.push({
             table: {
