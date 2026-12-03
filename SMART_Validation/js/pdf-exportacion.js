@@ -29,6 +29,19 @@ const COLORS = {
     notApplicable: '#95A5A6'
 };
 
+// Recorta un texto para un lugar de ancho fijo (pie, encabezado, indice): agrega "..." y nunca corta a mitad de palabra
+// ni de identificador (retrocede al ultimo espacio). Los datos de la evidencia NO pasan por aca: fluyen completos.
+function _pdfRecortar(texto, max) {
+    const t = String(texto == null ? '' : texto);
+    if (t.length <= max) return t;
+    let corte = t.slice(0, max - 1);
+    if (t.charAt(max - 1) !== ' ') {
+        const sp = corte.lastIndexOf(' ');
+        if (sp >= Math.floor(max * 0.4)) corte = corte.slice(0, sp);
+    }
+    return corte.replace(/[\s\-|,;:]+$/, '') + '…';
+}
+
 function showWatermarkPicker() {
     return new Promise(resolve => {
         const existing = document.getElementById('wm-picker-overlay');
@@ -157,10 +170,10 @@ function buildEvidencePage_Image(evidence, contextInfo, pageNumber, totalPages, 
     }
 
     // CÓDIGO ORIGINAL PARA IMÁGENES
-    const _pn = (contextInfo.projectName || 'Sin nombre').substring(0, 25);
-    const _pr = (contextInfo.protocol || '').substring(0, 25);
-    const _sc = (contextInfo.section || '').substring(0, 20);
-    const _tc = (contextInfo.testCode || '').substring(0, 35);
+    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
+    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
+    const _sc = _pdfRecortar(contextInfo.section || '', 20);
+    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
     const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')}`;
     const stepId = customStepId || `evidence_${evidence.step}`;;
@@ -258,10 +271,10 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
         return buildTablePage_Metadata(evidence, contextInfo);
     }
 
-    const _pn = (contextInfo.projectName || 'Sin nombre').substring(0, 25);
-    const _pr = (contextInfo.protocol || '').substring(0, 25);
-    const _sc = (contextInfo.section || '').substring(0, 20);
-    const _tc = (contextInfo.testCode || '').substring(0, 35);
+    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
+    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
+    const _sc = _pdfRecortar(contextInfo.section || '', 20);
+    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
     const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')}`;
 
@@ -292,14 +305,14 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
     if (evidence.description) {
         tableData.push([
             { text: 'Descripcion', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.description || '').substring(0, 500), margin: [6, 6, 6, 6], fontSize: 9 }
+            { text: (evidence.description || ''), margin: [6, 6, 6, 6], fontSize: 9 }
         ]);
     }
 
     if (evidence.operacion) {
         tableData.push([
             { text: 'Operacion', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.operacion || '').substring(0, 200), margin: [6, 6, 6, 6], fontSize: 9 }
+            { text: (evidence.operacion || ''), margin: [6, 6, 6, 6], fontSize: 9 }
         ]);
     }
 
@@ -327,22 +340,22 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
 
     tableData.push([
         { text: 'Proyecto', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.projectName || '').substring(0, 60), margin: [6, 6, 6, 6], fontSize: 9 }
+        { text: (contextInfo.projectName || ''), margin: [6, 6, 6, 6], fontSize: 9 }
     ]);
 
     tableData.push([
         { text: 'Protocolo', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.protocol || '').substring(0, 60), margin: [6, 6, 6, 6], fontSize: 9 }
+        { text: (contextInfo.protocol || ''), margin: [6, 6, 6, 6], fontSize: 9 }
     ]);
 
     tableData.push([
         { text: 'Seccion', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.section || '').substring(0, 60), margin: [6, 6, 6, 6], fontSize: 9 }
+        { text: (contextInfo.section || ''), margin: [6, 6, 6, 6], fontSize: 9 }
     ]);
 
     tableData.push([
         { text: 'Prueba', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.testCode || '').substring(0, 60), margin: [6, 6, 6, 6], fontSize: 9 }
+        { text: (contextInfo.testCode || ''), margin: [6, 6, 6, 6], fontSize: 9 }
     ]);
 
     if (evidence.captureTimestamp || evidence.timestamp) {
@@ -363,7 +376,7 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
     if (evidence.executor || contextInfo.executorGlobal) {
         tableData.push([
             { text: 'Ejecutor', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.executor || contextInfo.executorGlobal || '').substring(0, 60), margin: [6, 6, 6, 6], fontSize: 9 }
+            { text: (evidence.executor || contextInfo.executorGlobal || ''), margin: [6, 6, 6, 6], fontSize: 9 }
         ]);
     }
 
@@ -903,7 +916,7 @@ function calculateTestStats(evidences) {
 }
 
 function buildTestSummaryPage(testData, stats, contextInfo) {
-    const breadcrumb = `${(contextInfo.projectName || '').substring(0, 25)} | ${(contextInfo.protocol || '').substring(0, 25)} | ${(contextInfo.section || '').substring(0, 20)} | ${(testData.name || '').substring(0, 35)}`;
+    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(testData.name || '', 35)}`;
 
     // Calcular porcentajes para el gráfico
     const total = stats.total || 1;
@@ -1055,7 +1068,7 @@ function buildPieChartSVG(stats) {
 }
 
 function buildTestIndexPage(evidences, testData, contextInfo) {
-    const breadcrumb = `${(contextInfo.projectName || '').substring(0, 25)} | ${(contextInfo.protocol || '').substring(0, 25)} | ${(contextInfo.section || '').substring(0, 20)} | ${(testData.name || '').substring(0, 35)}`;
+    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(testData.name || '', 35)}`;
 
     const validEvidences = evidences.filter(e => !e.isEmpty);
     const indexRows = [
@@ -1122,7 +1135,7 @@ function buildTestIndexPage(evidences, testData, contextInfo) {
 }
 
 function buildEvidencesSummaryTable(evidences, contextInfo) {
-    const breadcrumb = `${(contextInfo.projectName || '').substring(0, 25)} | ${(contextInfo.protocol || '').substring(0, 25)} | ${(contextInfo.section || '').substring(0, 20)} | ${(contextInfo.testCode || '').substring(0, 35)}`;
+    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(contextInfo.testCode || '', 35)}`;
 
     const validEvidences = evidences.filter(e => !e.isEmpty);
     const tableRows = [
@@ -1264,7 +1277,7 @@ async function generateDocumentHash(testData, evidences) {
 }
 
 function buildConclusionAndHashPage(conclusion, documentHash, contextInfo) {
-    const breadcrumb = `${(contextInfo.projectName || '').substring(0, 25)} | ${(contextInfo.protocol || '').substring(0, 25)} | ${(contextInfo.section || '').substring(0, 20)} | ${(contextInfo.testCode || '').substring(0, 35)}`;
+    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(contextInfo.testCode || '', 35)}`;
 
     return [
         {
@@ -1758,7 +1771,7 @@ function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats
  * Construir resumen ejecutivo de carpeta
  */
 function buildFolderSummaryPage(groupData, globalStats, testsInFolder, contextInfo) {
-    const breadcrumb = `Proyecto: ${(contextInfo.projectName || '').substring(0, 40)} | Protocolo: ${(contextInfo.protocol || '').substring(0, 45)} | Carpeta: ${(groupData.name || '').substring(0, 40)}`;
+    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(groupData.name || '', 40)}`;
 
     // Calcular porcentajes
     const total = globalStats.total || 1;
@@ -1858,7 +1871,7 @@ function buildFolderSummaryPage(groupData, globalStats, testsInFolder, contextIn
  * Construir índice jerárquico (Prueba → Evidencias)
  */
 function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
-    const breadcrumb = `Proyecto: ${(contextInfo.projectName || '').substring(0, 40)} | Protocolo: ${(contextInfo.protocol || '').substring(0, 45)} | Carpeta: ${(groupData.name || '').substring(0, 40)}`;
+    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(groupData.name || '', 40)}`;
 
     const content = [
         {
@@ -2003,7 +2016,7 @@ function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
  * Construir tabla resumen de evidencias (agrupadas por prueba)
  */
 function buildFolderEvidencesSummaryTable(testsInFolder, contextInfo, folderId = '') {
-    const breadcrumb = `Proyecto: ${(contextInfo.projectName || '').substring(0, 40)} | Protocolo: ${(contextInfo.protocol || '').substring(0, 45)} | Carpeta: ${(contextInfo.folderName || '').substring(0, 40)}`;
+    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
 
     const tableRows = [
         [
@@ -2147,7 +2160,7 @@ function buildFolderEvidencesSummaryTable(testsInFolder, contextInfo, folderId =
 }
 
 function buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo) {
-    const breadcrumb = `Proyecto: ${(contextInfo.projectName || '').substring(0, 40)} | Protocolo: ${(contextInfo.protocol || '').substring(0, 45)} | Carpeta: ${(contextInfo.folderName || '').substring(0, 40)}`;
+    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
 
     const content = [
         {
@@ -2292,10 +2305,10 @@ function buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo)
  * @param {Object} contextInfo - Información de contexto
  */
 function buildTablePage_Visual(evidence, contextInfo, customStepId = null) {
-    const _pn = (contextInfo.projectName || 'Sin nombre').substring(0, 25);
-    const _pr = (contextInfo.protocol || '').substring(0, 25);
-    const _sc = (contextInfo.section || '').substring(0, 20);
-    const _tc = (contextInfo.testCode || '').substring(0, 35);
+    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
+    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
+    const _sc = _pdfRecortar(contextInfo.section || '', 20);
+    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
     const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
     const stepId = customStepId || `evidence_${evidence.step}`;
@@ -2377,10 +2390,10 @@ function buildTablePage_Visual(evidence, contextInfo, customStepId = null) {
  * Construir metadata de tabla
  */
 function buildTablePage_Metadata(evidence, contextInfo) {
-    const _pn = (contextInfo.projectName || 'Sin nombre').substring(0, 25);
-    const _pr = (contextInfo.protocol || '').substring(0, 25);
-    const _sc = (contextInfo.section || '').substring(0, 20);
-    const _tc = (contextInfo.testCode || '').substring(0, 35);
+    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
+    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
+    const _sc = _pdfRecortar(contextInfo.section || '', 20);
+    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
     const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
 
@@ -2492,7 +2505,7 @@ function buildTablePage_Metadata(evidence, contextInfo) {
     if (evidence.executor || contextInfo.executorGlobal) {
         tableData.push([
             { text: 'Ejecutor', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.executor || contextInfo.executorGlobal || '').substring(0, 60), margin: [6, 6, 6, 6], fontSize: 9 }
+            { text: (evidence.executor || contextInfo.executorGlobal || ''), margin: [6, 6, 6, 6], fontSize: 9 }
         ]);
     }
 
@@ -2731,7 +2744,7 @@ function extractTableDataFromHTML(tableHTML, rows, cols, hasHeader) {
 }
 
 function buildTestSeparatorPage(test, testNumber, totalTests, contextInfo) {
-    const breadcrumb = `Proyecto: ${(contextInfo.projectName || '').substring(0, 40)} | Protocolo: ${(contextInfo.protocol || '').substring(0, 45)} | Carpeta: ${(contextInfo.folderName || '').substring(0, 40)}`;
+    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
 
     // Objeto breadcrumb con pageBreak condicional
     const breadcrumbObject = {
@@ -2897,7 +2910,7 @@ function buildTestSeparatorPage(test, testNumber, totalTests, contextInfo) {
  * Construir página de conclusión de prueba individual
  */
 function buildTestConclusionPage(test, contextInfo, includeTraceability = true, isLastTest = false) {
-    const breadcrumb = `Proyecto: ${(contextInfo.projectName || '').substring(0, 40)} | Protocolo: ${(contextInfo.protocol || '').substring(0, 45)} | Carpeta: ${(contextInfo.folderName || '').substring(0, 40)}`;
+    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
 
     // Formatear fecha y hora de finalización
     const finalizationDate = test.finalizationDate ? new Date(test.finalizationDate) : new Date();
@@ -3521,7 +3534,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
             table: { widths: ['*'], body: [[{
                 stack: [
                     { text: 'MARCO REGULATORIO', fontSize: 7, color: COLORS.accent, bold: true, characterSpacing: 1 },
-                    { text: (exportData.marcoRegulatorio || 'GAMP 5').substring(0, 200), fontSize: 8, color: COLORS.primary, margin: [0, 4, 0, 0], lineHeight: 1.2 }
+                    { text: (exportData.marcoRegulatorio || 'GAMP 5'), fontSize: 8, color: COLORS.primary, margin: [0, 4, 0, 0], lineHeight: 1.2 }
                 ],
                 margin: [10, 8, 10, 8], border: [false, false, false, false]
             }]] },
@@ -3601,7 +3614,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
 
         page1.push({
             columns: [
-                { width: '30%', text: folder.name.substring(0, 40), fontSize: 8, color: COLORS.text, bold: true, margin: [0, 2, 0, 0] },
+                { width: '30%', text: _pdfRecortar(folder.name, 40), fontSize: 8, color: COLORS.text, bold: true, margin: [0, 2, 0, 0] },
                 {
                     width: '48%',
                     canvas: [
@@ -3641,7 +3654,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
                                 body: [
                                     [
                                         { text: 'Marco Reg.', fontSize: 7, bold: true, color: COLORS.primary, border: [false, false, false, true], margin: [4, 4, 4, 4] },
-                                        { text: (exportData.marcoRegulatorio || 'No especificado').substring(0, 80), fontSize: 7, color: COLORS.text, border: [false, false, false, true], margin: [4, 4, 4, 4] }
+                                        { text: (exportData.marcoRegulatorio || 'No especificado'), fontSize: 7, color: COLORS.text, border: [false, false, false, true], margin: [4, 4, 4, 4] }
                                     ],
                                     [
                                         { text: 'Estandar', fontSize: 7, bold: true, color: COLORS.primary, border: [false, false, false, true], margin: [4, 4, 4, 4] },
@@ -3902,7 +3915,7 @@ function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFold
             table: { widths: ['*'], body: [[{
                 stack: [
                     { text: `SECCION ${folderNumber}`, fontSize: 11, color: COLORS.accent, bold: true, characterSpacing: 3, alignment: 'center' },
-                    { text: folder.name.substring(0, 65).toUpperCase(), fontSize: 22, bold: true, color: COLORS.white, alignment: 'center', margin: [20, 12, 20, 0], characterSpacing: 1 }
+                    { text: _pdfRecortar(folder.name, 65).toUpperCase(), fontSize: 22, bold: true, color: COLORS.white, alignment: 'center', margin: [20, 12, 20, 0], characterSpacing: 1 }
                 ],
                 fillColor: COLORS.primary, margin: [20, 25, 20, 25], border: [false, false, false, false]
             }]] },
@@ -3985,7 +3998,7 @@ function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFold
 
             indexRows.push([
                 { text: (idx + 1).toString(), fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4], fillColor: bg },
-                { text: test.name.substring(0, 55), fontSize: 8, margin: [8, 4, 4, 4], fillColor: bg },
+                { text: _pdfRecortar(test.name, 55), fontSize: 8, margin: [8, 4, 4, 4], fillColor: bg },
                 { text: validEvidences.length.toString(), fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4], fillColor: bg },
                 { text: test.finalized ? 'Finalizada' : 'En progreso', fontSize: 8, alignment: 'center', color: test.finalized ? COLORS.pass : COLORS.passObs, margin: [4, 4, 4, 4], fillColor: bg },
                 { text: resultado, fontSize: 8, alignment: 'center', bold: true, color: resultColor[resultado] || COLORS.text, margin: [4, 4, 4, 4], fillColor: bg }
@@ -4026,7 +4039,7 @@ function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
         {
             table: { widths: ['*'], body: [[{
                 stack: [
-                    { text: contextInfo.folderName.substring(0, 55).toUpperCase(), fontSize: 9, color: COLORS.accent, bold: true, alignment: 'center', characterSpacing: 2 },
+                    { text: _pdfRecortar(contextInfo.folderName, 55).toUpperCase(), fontSize: 9, color: COLORS.accent, bold: true, alignment: 'center', characterSpacing: 2 },
                     { text: `PRUEBA ${testNumber} DE ${totalTests}`, fontSize: 8, color: '#A0B0C0', alignment: 'center', margin: [0, 6, 0, 0] }
                 ],
                 fillColor: COLORS.primary, margin: [20, 15, 20, 15], border: [false, false, false, false]
@@ -4041,7 +4054,7 @@ function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
         // Nombre del test - protagonista
         {
             table: { widths: ['*'], body: [[{
-                text: test.name.substring(0, 75).toUpperCase(),
+                text: _pdfRecortar(test.name, 75).toUpperCase(),
                 fontSize: 20, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 1,
                 fillColor: COLORS.secondary, margin: [30, 25, 30, 25], border: [false, false, false, false]
             }]] },
@@ -4095,8 +4108,8 @@ function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
             table: {
                 widths: ['*', '*'],
                 body: [[
-                    { text: `Proyecto: ${(contextInfo.projectName || '').substring(0, 30)}`, fontSize: 7, color: COLORS.neutral, margin: [6, 5, 6, 5], border: [false, false, false, false] },
-                    { text: `Protocolo: ${(contextInfo.protocol || '').substring(0, 30)}`, fontSize: 7, color: COLORS.neutral, alignment: 'right', margin: [6, 5, 6, 5], border: [false, false, false, false] }
+                    { text: `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 30)}`, fontSize: 7, color: COLORS.neutral, margin: [6, 5, 6, 5], border: [false, false, false, false] },
+                    { text: `Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 30)}`, fontSize: 7, color: COLORS.neutral, alignment: 'right', margin: [6, 5, 6, 5], border: [false, false, false, false] }
                 ]]
             },
             layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
