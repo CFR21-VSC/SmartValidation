@@ -226,14 +226,14 @@
             });
             if (btn) {
                 btn.innerHTML = '✓ Adjuntado';
-                btn.style.background = '#1E7E34';
-                btn.style.color = '#FFF';
+                btn.style.background = 'var(--sv-bien)';
+                btn.style.color = 'var(--sv-superficie)';
                 setTimeout(() => {
                     if (btn) {
                         btn.disabled = false;
                         btn.innerHTML = prevLabel || '📎 Adjuntar al proyecto';
-                        btn.style.background = '#C2E03B';
-                        btn.style.color = '#1F3C56';
+                        btn.style.background = 'var(--sv-dorado)';
+                        btn.style.color = 'var(--sv-marino)';
                     }
                 }, 2200);
             }
@@ -525,12 +525,12 @@
         const optFranja = document.getElementById('bcfDesignOptFranja');
         const optFormal = document.getElementById('bcfDesignOptFormal');
         if (optFranja) {
-            optFranja.style.borderColor = val === 'franja' ? '#1F3C56' : '#C8DCEE';
-            optFranja.style.background  = val === 'franja' ? '#EAF1F8' : '#FFF';
+            optFranja.style.borderColor = val === 'franja' ? 'var(--sv-marino)' : 'var(--sv-linea)';
+            optFranja.style.background  = val === 'franja' ? 'var(--sv-neutro-fondo)' : 'var(--sv-superficie)';
         }
         if (optFormal) {
-            optFormal.style.borderColor = val === 'formal' ? '#1F3C56' : '#C8DCEE';
-            optFormal.style.background  = val === 'formal' ? '#EAF1F8' : '#FFF';
+            optFormal.style.borderColor = val === 'formal' ? 'var(--sv-marino)' : 'var(--sv-linea)';
+            optFormal.style.background  = val === 'formal' ? 'var(--sv-neutro-fondo)' : 'var(--sv-superficie)';
         }
     }
     global._bcfSyncDesignStyle = _bcfSyncDesignStyle;

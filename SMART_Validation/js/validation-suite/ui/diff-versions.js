@@ -369,12 +369,12 @@
         const kpi = (label, val, color) =>
             `<div class="cmp-kpi"><div class="cmp-kpi-label">${label}</div><div class="cmp-kpi-value" style="color:${color}">${val}</div></div>`;
         kpis.innerHTML = [
-            kpi('Total cambios', stats.totalChanges, stats.totalChanges === 0 ? '#1E7E34' : '#5B3A8C'),
-            kpi('+ Secciones', stats.sectionsAdded, '#1E7E34'),
-            kpi('− Secciones', stats.sectionsRemoved, '#A52A2A'),
-            kpi('~ Secciones', stats.sectionsModified, '#B85F0F'),
-            kpi('= sin cambios', stats.sectionsUnchanged, '#586574'),
-            kpi('Metadata', stats.metadataChanges, stats.metadataChanges === 0 ? '#586574' : '#B85F0F')
+            kpi('Total cambios', stats.totalChanges, stats.totalChanges === 0 ? 'var(--sv-bien)' : 'var(--sv-marino-2)'),
+            kpi('+ Secciones', stats.sectionsAdded, 'var(--sv-bien)'),
+            kpi('− Secciones', stats.sectionsRemoved, 'var(--sv-error)'),
+            kpi('~ Secciones', stats.sectionsModified, 'var(--sv-atencion)'),
+            kpi('= sin cambios', stats.sectionsUnchanged, 'var(--sv-neutro)'),
+            kpi('Metadata', stats.metadataChanges, stats.metadataChanges === 0 ? 'var(--sv-neutro)' : 'var(--sv-atencion)')
         ].join('');
         container.appendChild(kpis);
 

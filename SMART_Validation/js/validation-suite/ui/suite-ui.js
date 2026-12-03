@@ -174,7 +174,7 @@
             typeof VSref.visualEditor.render !== 'function') {
             // Fallback: si el visual editor no está listo, mostrar el JSON crudo
             if (visualEditor && editor && editor.value.trim()) {
-                visualEditor.innerHTML = '<pre style="padding:16px;font-size:11px;white-space:pre-wrap;color:#393939;overflow:auto;height:100%;">' +
+                visualEditor.innerHTML = '<pre style="padding:16px;font-size:11px;white-space:pre-wrap;color:var(--sv-texto);overflow:auto;height:100%;">' +
                     editor.value.replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</pre>';
             }
             return;
@@ -188,7 +188,7 @@
         try { data = JSON.parse(txt); }
         catch (e) {
             visualEditor.innerHTML =
-                '<div class="ve-empty" style="color:#A52A2A;">Formato inválido — corregilo en modo Técnico antes de cambiar a vista documento.' +
+                '<div class="ve-empty" style="color:var(--sv-error);">Formato inválido — corregilo en modo Técnico antes de cambiar a vista documento.' +
                 '<br><small style="display:block; margin-top:8px;">' + String(e.message || e) + '</small></div>';
             return;
         }
@@ -197,10 +197,10 @@
         } catch (renderErr) {
             // Si el render falla (tipo de sección no soportado, etc.) mostrar fallback legible
             visualEditor.innerHTML =
-                '<div class="ve-empty" style="color:#7A4500; padding:16px;">Error al renderizar la vista documento.<br>' +
+                '<div class="ve-empty" style="color:var(--sv-atencion); padding:16px;">Error al renderizar la vista documento.<br>' +
                 '<small style="display:block; margin-top:6px;">' + String(renderErr.message || renderErr) + '</small>' +
                 '<br><button type="button" onclick="vsSwitchEditMode(\'json\')" ' +
-                'style="margin-top:10px;padding:4px 12px;background:#C8921A;color:#0B2341;border:none;border-radius:4px;cursor:pointer;font-weight:700;">' +
+                'style="margin-top:10px;padding:4px 12px;background:var(--sv-dorado);color:var(--sv-marino);border:none;border-radius:4px;cursor:pointer;font-weight:700;">' +
                 '⚙ Ver en modo Técnico</button></div>';
         }
     }
@@ -1373,13 +1373,13 @@
     function vsShowProjectPicker(projects) {
         return new Promise(function (resolve) {
             var overlay = document.createElement('div');
-            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;';
+            overlay.style.cssText = 'position:fixed;inset:0;background:color-mix(in srgb,var(--sv-marino) 45%,transparent);z-index:99999;display:flex;align-items:center;justify-content:center;';
 
             var box = document.createElement('div');
-            box.style.cssText = 'background:#1e2940;border-radius:12px;padding:28px 28px 20px;min-width:360px;max-width:520px;width:92%;max-height:80vh;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 48px rgba(0,0,0,.6);';
+            box.style.cssText = 'background:var(--sv-superficie);border-radius:12px;padding:28px 28px 20px;min-width:360px;max-width:520px;width:92%;max-height:80vh;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 48px color-mix(in srgb,var(--sv-marino) 45%,transparent);';
 
             var title = document.createElement('div');
-            title.style.cssText = 'font-size:16px;font-weight:700;color:#e8ecf3;letter-spacing:.3px;';
+            title.style.cssText = 'font-size:16px;font-weight:700;color:var(--sv-texto);letter-spacing:.3px;';
             title.textContent = '☁ Seleccionar proyecto del servidor';
 
             var list = document.createElement('div');
@@ -1394,11 +1394,11 @@
                 var real = isRealProject(p);
                 var row = document.createElement('button');
                 row.style.cssText = 'text-align:left;padding:11px 14px;border-radius:8px;border:1px solid ' +
-                    (real ? '#3a7bd5' : '#252f4a') + ';background:' + (real ? '#1a3458' : '#141c30') +
-                    ';color:#c8d0e0;cursor:pointer;font-size:13px;width:100%;';
+                    (real ? 'var(--sv-marino)' : 'var(--sv-linea)') + ';background:' + (real ? 'var(--sv-superficie)' : 'var(--sv-fondo)') +
+                    ';color:var(--sv-texto);cursor:pointer;font-size:13px;width:100%;';
 
                 var nameEl = document.createElement('div');
-                nameEl.style.cssText = 'font-weight:' + (real ? '600' : '400') + ';color:' + (real ? '#7eb8f7' : '#6a7a98') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                nameEl.style.cssText = 'font-weight:' + (real ? '600' : '400') + ';color:' + (real ? 'var(--sv-texto)' : 'var(--sv-texto-suave)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
                 nameEl.textContent = p.name || p.id;
 
                 var metaParts = [];
@@ -1406,7 +1406,7 @@
                 if (p.client_name)  metaParts.push(p.client_name);
                 if (metaParts.length) {
                     var metaEl = document.createElement('div');
-                    metaEl.style.cssText = 'font-size:11px;color:#5a6a84;margin-top:3px;';
+                    metaEl.style.cssText = 'font-size:11px;color:var(--sv-texto-suave);margin-top:3px;';
                     metaEl.textContent = metaParts.join(' · ');
                     row.appendChild(nameEl);
                     row.appendChild(metaEl);
@@ -1414,8 +1414,8 @@
                     row.appendChild(nameEl);
                 }
 
-                row.onmouseover = function () { this.style.background = real ? '#1f3f6a' : '#1a2440'; };
-                row.onmouseout  = function () { this.style.background = real ? '#1a3458' : '#141c30'; };
+                row.onmouseover = function () { this.style.background = real ? 'var(--sv-neutro-fondo)' : 'var(--sv-fondo)'; };
+                row.onmouseout  = function () { this.style.background = real ? 'var(--sv-fondo)' : 'var(--sv-fondo)'; };
                 row.onclick     = function () { document.body.removeChild(overlay); resolve(p); };
                 list.appendChild(row);
             });
@@ -1424,7 +1424,7 @@
             footer.style.cssText = 'display:flex;justify-content:flex-end;';
             var cancelBtn = document.createElement('button');
             cancelBtn.textContent = 'Cancelar';
-            cancelBtn.style.cssText = 'padding:7px 18px;border-radius:7px;border:1px solid #2e3d5a;background:transparent;color:#6a7a98;cursor:pointer;font-size:13px;';
+            cancelBtn.style.cssText = 'padding:7px 18px;border-radius:7px;border:1px solid var(--sv-linea);background:transparent;color:var(--sv-texto-suave);cursor:pointer;font-size:13px;';
             cancelBtn.onclick = function () { document.body.removeChild(overlay); resolve(null); };
             footer.appendChild(cancelBtn);
 
@@ -1537,16 +1537,16 @@
     // ── Crear nuevo proyecto en Suite Validación (con carpeta en disco) ──────
     global.vsNewSVProject = function () {
         var overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:999999;display:flex;align-items:center;justify-content:center;';
+        overlay.style.cssText = 'position:fixed;inset:0;background:color-mix(in srgb,var(--sv-marino) 45%,transparent);z-index:999999;display:flex;align-items:center;justify-content:center;';
 
         var box = document.createElement('div');
-        box.style.cssText = 'background:#111e33;border-radius:12px;padding:28px;width:520px;max-width:94vw;display:flex;flex-direction:column;gap:16px;box-shadow:0 16px 64px rgba(0,0,0,.9);';
+        box.style.cssText = 'background:var(--sv-superficie);border-radius:12px;padding:28px;width:520px;max-width:94vw;display:flex;flex-direction:column;gap:16px;box-shadow:0 16px 64px color-mix(in srgb,var(--sv-marino) 45%,transparent);';
 
         function row(label, el) {
             var wrap = document.createElement('div');
             wrap.style.cssText = 'display:flex;flex-direction:column;gap:5px;';
             var lbl = document.createElement('label');
-            lbl.style.cssText = 'font-size:11px;color:#6a8aaa;font-weight:600;text-transform:uppercase;letter-spacing:.5px;';
+            lbl.style.cssText = 'font-size:11px;color:var(--sv-texto-suave);font-weight:600;text-transform:uppercase;letter-spacing:.5px;';
             lbl.textContent = label;
             wrap.appendChild(lbl); wrap.appendChild(el);
             return wrap;
@@ -1554,12 +1554,12 @@
         function input(placeholder, value) {
             var el = document.createElement('input');
             el.type = 'text'; el.value = value || ''; el.placeholder = placeholder;
-            el.style.cssText = 'background:#0a1525;color:#c8d8f0;border:1px solid #2a4060;border-radius:6px;padding:9px 12px;font-size:12px;width:100%;box-sizing:border-box;outline:none;';
+            el.style.cssText = 'background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-radius:6px;padding:9px 12px;font-size:12px;width:100%;box-sizing:border-box;outline:none;';
             return el;
         }
 
         var title = document.createElement('div');
-        title.style.cssText = 'font-size:15px;font-weight:700;color:#e8ecf3;';
+        title.style.cssText = 'font-size:15px;font-weight:700;color:var(--sv-texto);';
         title.textContent = '＋ Nuevo proyecto de validación';
 
         var inpName   = input('Nombre del proyecto (ej: Validación Sistema X — PROY-001)');
@@ -1567,23 +1567,23 @@
         var inpFolder = input('Carpeta base en disco (ej: C:\\Users\\fjbon\\OneDrive\\Escritorio\\Proyectos)');
 
         var hint = document.createElement('div');
-        hint.style.cssText = 'font-size:11px;color:#3a6a8a;background:#091522;border-radius:5px;padding:8px 10px;line-height:1.6;';
-        hint.innerHTML = 'Se creará: <code style="color:#5a9abf">&lt;carpeta base&gt;/&lt;nombre proyecto&gt;/ai-docs/</code><br>Los JSON que Claude genere van en esa carpeta. Al abrir el proyecto, se importan solos.';
+        hint.style.cssText = 'font-size:11px;color:var(--sv-texto-suave);background:var(--sv-superficie);border-radius:5px;padding:8px 10px;line-height:1.6;';
+        hint.innerHTML = 'Se creará: <code style="color:var(--sv-texto-suave)">&lt;carpeta base&gt;/&lt;nombre proyecto&gt;/ai-docs/</code><br>Los JSON que Claude genere van en esa carpeta. Al abrir el proyecto, se importan solos.';
 
         var errMsg = document.createElement('div');
-        errMsg.style.cssText = 'font-size:11px;color:#e07070;display:none;';
+        errMsg.style.cssText = 'font-size:11px;color:var(--sv-error);display:none;';
 
         var footer = document.createElement('div');
         footer.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:4px;';
 
         var btnCancel = document.createElement('button');
         btnCancel.textContent = 'Cancelar';
-        btnCancel.style.cssText = 'background:transparent;color:#6a8aaa;border:1px solid #2a3a50;border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;';
+        btnCancel.style.cssText = 'background:transparent;color:var(--sv-texto-suave);border:1px solid var(--sv-linea);border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;';
         btnCancel.onclick = function () { document.body.removeChild(overlay); };
 
         var btnCreate = document.createElement('button');
         btnCreate.textContent = '✓ Crear proyecto';
-        btnCreate.style.cssText = 'background:#0d4a8a;color:#a0d0ff;border:1px solid #1a6aaa;border-radius:6px;padding:8px 20px;font-size:13px;font-weight:700;cursor:pointer;';
+        btnCreate.style.cssText = 'background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);border-radius:6px;padding:8px 20px;font-size:13px;font-weight:700;cursor:pointer;';
         btnCreate.onclick = async function () {
             var name   = inpName.value.trim();
             var sys    = inpSys.value.trim();
@@ -1714,39 +1714,39 @@
 
         // Modal propio (sin prompt nativo)
         var overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:999999;display:flex;align-items:center;justify-content:center;';
+        overlay.style.cssText = 'position:fixed;inset:0;background:color-mix(in srgb,var(--sv-marino) 45%,transparent);z-index:999999;display:flex;align-items:center;justify-content:center;';
 
         var box = document.createElement('div');
-        box.style.cssText = 'background:#111e33;border-radius:10px;padding:24px;width:560px;max-width:94vw;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 48px rgba(0,0,0,.8);';
+        box.style.cssText = 'background:var(--sv-superficie);border-radius:10px;padding:24px;width:560px;max-width:94vw;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 48px color-mix(in srgb,var(--sv-marino) 45%,transparent);';
 
         var title = document.createElement('div');
-        title.style.cssText = 'font-size:14px;font-weight:700;color:#e8ecf3;';
+        title.style.cssText = 'font-size:14px;font-weight:700;color:var(--sv-texto);';
         title.textContent = '📁 Vincular carpeta al proyecto';
 
         var desc = document.createElement('div');
-        desc.style.cssText = 'font-size:12px;color:#6a8aaa;line-height:1.5;';
+        desc.style.cssText = 'font-size:12px;color:var(--sv-texto-suave);line-height:1.5;';
         desc.textContent = 'El servidor va a leer esta carpeta al sincronizar. Ingresá la ruta completa donde guardás los JSON del proyecto (ai-docs).';
 
         var input = document.createElement('input');
         input.type = 'text';
         input.value = currentPath;
         input.placeholder = 'C:\\Users\\fjbon\\OneDrive\\Escritorio\\Proyectos\\Proyecto demo 1\\ai-docs';
-        input.style.cssText = 'background:#0a1525;color:#c8d8f0;border:1px solid #2a4060;border-radius:6px;padding:9px 12px;font-size:12px;font-family:monospace;width:100%;box-sizing:border-box;outline:none;';
+        input.style.cssText = 'background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-radius:6px;padding:9px 12px;font-size:12px;font-family:monospace;width:100%;box-sizing:border-box;outline:none;';
 
         var errMsg = document.createElement('div');
-        errMsg.style.cssText = 'font-size:11px;color:#e07070;display:none;';
+        errMsg.style.cssText = 'font-size:11px;color:var(--sv-error);display:none;';
 
         var footer = document.createElement('div');
         footer.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
 
         var btnCancelar = document.createElement('button');
         btnCancelar.textContent = 'Cancelar';
-        btnCancelar.style.cssText = 'background:transparent;color:#6a8aaa;border:1px solid #2a3a50;border-radius:6px;padding:7px 16px;font-size:12px;cursor:pointer;';
+        btnCancelar.style.cssText = 'background:transparent;color:var(--sv-texto-suave);border:1px solid var(--sv-linea);border-radius:6px;padding:7px 16px;font-size:12px;cursor:pointer;';
         btnCancelar.onclick = function () { document.body.removeChild(overlay); };
 
         var btnOk = document.createElement('button');
         btnOk.textContent = 'Vincular';
-        btnOk.style.cssText = 'background:#0d4a8a;color:#a0d0ff;border:1px solid #1a6aaa;border-radius:6px;padding:7px 18px;font-size:12px;font-weight:700;cursor:pointer;';
+        btnOk.style.cssText = 'background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);border-radius:6px;padding:7px 18px;font-size:12px;font-weight:700;cursor:pointer;';
         btnOk.onclick = async function () {
             var newPath = input.value.trim();
             errMsg.style.display = 'none';
@@ -1814,22 +1814,22 @@
 
     function _vsShowFolderSyncOverlay(folderPath, files) {
         var overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99999;display:flex;align-items:center;justify-content:center;';
+        overlay.style.cssText = 'position:fixed;inset:0;background:color-mix(in srgb,var(--sv-marino) 45%,transparent);z-index:99999;display:flex;align-items:center;justify-content:center;';
 
         var box = document.createElement('div');
-        box.style.cssText = 'background:#111e33;border-radius:12px;padding:24px;min-width:480px;max-width:660px;width:94%;max-height:80vh;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 48px rgba(0,0,0,.7);';
+        box.style.cssText = 'background:var(--sv-superficie);border-radius:12px;padding:24px;min-width:480px;max-width:660px;width:94%;max-height:80vh;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 48px color-mix(in srgb,var(--sv-marino) 45%,transparent);';
 
         var title = document.createElement('div');
-        title.style.cssText = 'font-size:15px;font-weight:700;color:#e8ecf3;';
+        title.style.cssText = 'font-size:15px;font-weight:700;color:var(--sv-texto);';
         title.textContent = '📁 Archivos en la carpeta vinculada';
 
         var pathEl = document.createElement('div');
-        pathEl.style.cssText = 'font-size:10px;font-family:monospace;color:#4a7a9a;background:#0a1525;padding:5px 8px;border-radius:4px;word-break:break-all;';
+        pathEl.style.cssText = 'font-size:10px;font-family:monospace;color:var(--sv-texto-suave);background:var(--sv-superficie);padding:5px 8px;border-radius:4px;word-break:break-all;';
         pathEl.textContent = folderPath;
 
         var newFiles = files.filter(function (f) { return !f.already_imported && f.doc_type && !f.error; });
         var summary = document.createElement('div');
-        summary.style.cssText = 'font-size:12px;color:#7a9abf;';
+        summary.style.cssText = 'font-size:12px;color:var(--sv-texto-suave);';
         summary.textContent = files.length + ' archivo(s) encontrado(s) · ' + newFiles.length + ' nuevo(s) sin importar';
 
         var list = document.createElement('div');
@@ -1838,44 +1838,44 @@
         files.forEach(function (f) {
             var row = document.createElement('div');
             row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;background:' +
-                (f.already_imported ? '#0d2010' : f.error ? '#1a0a0a' : '#0d1e35') + ';border:1px solid ' +
-                (f.already_imported ? '#1a4020' : f.error ? '#3a1010' : '#1a3050') + ';';
+                (f.already_imported ? 'var(--sv-bien-fondo)' : f.error ? 'var(--sv-error-fondo)' : 'var(--sv-fondo)') + ';border:1px solid ' +
+                (f.already_imported ? 'var(--sv-bien)' : f.error ? 'var(--sv-error)' : 'var(--sv-linea)') + ';';
 
             var badge = document.createElement('span');
             badge.style.cssText = 'font-size:11px;font-weight:700;min-width:38px;color:' +
-                (f.already_imported ? '#4a9a60' : f.error ? '#9a4040' : '#5a9adf') + ';';
+                (f.already_imported ? 'var(--sv-bien)' : f.error ? 'var(--sv-error)' : 'var(--sv-marino-2)') + ';';
             badge.textContent = f.doc_type || '??';
 
             var fname = document.createElement('span');
-            fname.style.cssText = 'flex:1;font-size:11px;font-family:monospace;color:#8098b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            fname.style.cssText = 'flex:1;font-size:11px;font-family:monospace;color:var(--sv-texto-suave);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
             fname.textContent = f.filename;
 
             var right = document.createElement('span');
             right.style.cssText = 'font-size:11px;';
             if (f.error) {
-                right.style.color = '#9a4040';
+                right.style.color = 'var(--sv-error)';
                 right.textContent = '⚠ error';
             } else if (f.already_imported) {
-                right.style.color = '#4a9a60';
+                right.style.color = 'var(--sv-bien)';
                 right.textContent = '✓ ya importado';
             } else {
                 var btnImp = document.createElement('button');
-                btnImp.style.cssText = 'background:#0d3a6a;color:#7ab8f7;border:1px solid #1a5280;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;';
+                btnImp.style.cssText = 'background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;';
                 btnImp.textContent = '↓ Importar';
                 btnImp.onclick = async function () {
                     btnImp.disabled = true; btnImp.textContent = '⏳';
                     await _vsImportFolderFiles([f.filename]);
                     f.already_imported = true;
-                    right.style.color = '#4a9a60'; right.textContent = '✓ importado';
-                    row.style.background = '#0d2010'; row.style.borderColor = '#1a4020';
-                    badge.style.color = '#4a9a60';
+                    right.style.color = 'var(--sv-bien)'; right.textContent = '✓ importado';
+                    row.style.background = 'var(--sv-bien-fondo)'; row.style.borderColor = 'var(--sv-bien)';
+                    badge.style.color = 'var(--sv-bien)';
                 };
                 right.appendChild(btnImp);
             }
 
             if (f.version) {
                 var verEl = document.createElement('span');
-                verEl.style.cssText = 'font-size:10px;color:#4a6a8a;';
+                verEl.style.cssText = 'font-size:10px;color:var(--sv-texto-suave);';
                 verEl.textContent = 'v' + f.version;
                 row.appendChild(badge); row.appendChild(fname); row.appendChild(verEl); row.appendChild(right);
             } else {
@@ -1889,7 +1889,7 @@
 
         if (newFiles.length > 0) {
             var btnAll = document.createElement('button');
-            btnAll.style.cssText = 'background:#0d4a8a;color:#a0d0ff;border:1px solid #1a6aaa;border-radius:6px;padding:7px 16px;font-size:12px;font-weight:700;cursor:pointer;';
+            btnAll.style.cssText = 'background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);border-radius:6px;padding:7px 16px;font-size:12px;font-weight:700;cursor:pointer;';
             btnAll.textContent = '↓ Importar todos los nuevos (' + newFiles.length + ')';
             btnAll.onclick = async function () {
                 btnAll.disabled = true; btnAll.textContent = '⏳ Importando...';
@@ -1904,7 +1904,7 @@
         }
 
         var btnClose = document.createElement('button');
-        btnClose.style.cssText = 'background:transparent;color:#6a8aaa;border:1px solid #2a3a50;border-radius:6px;padding:7px 14px;font-size:12px;cursor:pointer;';
+        btnClose.style.cssText = 'background:transparent;color:var(--sv-texto-suave);border:1px solid var(--sv-linea);border-radius:6px;padding:7px 14px;font-size:12px;cursor:pointer;';
         btnClose.textContent = 'Cerrar';
         btnClose.onclick = function () { document.body.removeChild(overlay); };
         footer.appendChild(btnClose);

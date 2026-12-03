@@ -832,16 +832,16 @@
     function _tcNivelInfo(tc) {
         if (tc && tc.nivel) {
             var s = String(tc.nivel).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-            if (s.indexOf('CRITIC') >= 0) return { nivel: 'CRÍTICO', color: '#7B1F1F', verif: 'Exhaustiva' };
-            if (s.indexOf('ALTO') >= 0) return { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' };
-            if (s.indexOf('MEDIO') >= 0) return { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' };
-            if (s.indexOf('BAJO') >= 0) return { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' };
+            if (s.indexOf('CRITIC') >= 0) return { nivel: 'CRÍTICO', color: 'var(--sv-error)', verif: 'Exhaustiva' };
+            if (s.indexOf('ALTO') >= 0) return { nivel: 'ALTO', color: 'var(--sv-error)', verif: 'Exhaustiva' };
+            if (s.indexOf('MEDIO') >= 0) return { nivel: 'MEDIO', color: 'var(--sv-atencion)', verif: 'Estándar' };
+            if (s.indexOf('BAJO') >= 0) return { nivel: 'BAJO', color: 'var(--sv-bien)', verif: 'Básica' };
         }
         var n = parseInt(tc && tc.raScore, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A', verif: '—' };
-        if (n <= 4) return { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' };
-        if (n <= 8) return { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' };
-        return { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' };
+        if (isNaN(n) || n < 1) return { nivel: '—', color: 'var(--sv-neutro)', verif: '—' };
+        if (n <= 4) return { nivel: 'BAJO', color: 'var(--sv-bien)', verif: 'Básica' };
+        if (n <= 8) return { nivel: 'MEDIO', color: 'var(--sv-atencion)', verif: 'Estándar' };
+        return { nivel: 'ALTO', color: 'var(--sv-error)', verif: 'Exhaustiva' };
     }
 
     function _tcMetaRow(label, value, color) {
@@ -1254,10 +1254,10 @@
     // el editor visual y el PDF final coincidan al mostrar un mismo puntaje.
     function _nivelRiesgo(score) {
         var n = parseInt(score, 10);
-        if (isNaN(n) || n < 1) return { nivel: '—', color: '#717D8A' };
-        if (n <= 6) return { nivel: 'BAJO', color: '#27AE60' };
-        if (n <= 14) return { nivel: 'MEDIO', color: '#E67E22' };
-        return { nivel: 'ALTO', color: '#C0392B' };
+        if (isNaN(n) || n < 1) return { nivel: '—', color: 'var(--sv-neutro)' };
+        if (n <= 6) return { nivel: 'BAJO', color: 'var(--sv-bien)' };
+        if (n <= 14) return { nivel: 'MEDIO', color: 'var(--sv-atencion)' };
+        return { nivel: 'ALTO', color: 'var(--sv-error)' };
     }
 
     // Matriz FMEA (tabla-fmea) -- columnas fijas y conocidas (no inferidas como en
@@ -1426,9 +1426,9 @@
     function renderDiagramaArquitecturaBody(sec, body) {
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var capas = Array.isArray(sec.capas) ? sec.capas : [];
-        var COLORS = { primary: '#0B2341', secondary: '#1a56a0', accent: '#C8921A' };
+        var COLORS = { primary: 'var(--sv-marino)', secondary: 'var(--sv-marino-2)', accent: 'var(--sv-dorado)' };
         capas.forEach(function (c, i) {
-            var color = COLORS[c.color] || c.color || '#717D8A';
+            var color = COLORS[c.color] || c.color || 'var(--sv-neutro)';
             var box = el('div', { className: 've-capa-box' });
             var head = el('div', { className: 've-capa-head', attrs: { style: 'background:' + color + ';' } });
             head.appendChild(el('span', { text: c.nombre || '', attrs: { style: 'font-weight:700;' } }));
@@ -1474,14 +1474,14 @@
 
     function renderBoxResultadoRaiBody(sec, body) {
         var row = el('div', { className: 've-rai-row' });
-        var left = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--vsc-azul);color:#fff;' } });
-        if (sec.labelCalculo) left.appendChild(el('div', { className: 've-escala-titulo', text: sec.labelCalculo, attrs: { style: 'color:#fff;' } }));
+        var left = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--vsc-azul);color:var(--sv-superficie);' } });
+        if (sec.labelCalculo) left.appendChild(el('div', { className: 've-escala-titulo', text: sec.labelCalculo, attrs: { style: 'color:var(--sv-superficie);' } }));
         left.appendChild(el('div', { text: sec.calculo || '', attrs: { style: 'font-size:15px;font-weight:700;' } }));
         row.appendChild(left);
-        var right = el('div', { className: 've-rai-box', attrs: { style: 'background:#EAF7EE;' } });
+        var right = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--sv-bien-fondo);' } });
         right.appendChild(el('div', { className: 've-escala-titulo', text: 'NIVEL DE RIESGO' }));
         right.appendChild(el('div', { text: sec.nivel || '', attrs: { style: 'font-size:16px;font-weight:700;color:' + _nivelColor(sec.nivel) + ';' } }));
-        if (sec.rangos) right.appendChild(el('div', { text: sec.rangos, attrs: { style: 'font-size:11px;font-style:italic;color:#666;margin-top:4px;' } }));
+        if (sec.rangos) right.appendChild(el('div', { text: sec.rangos, attrs: { style: 'font-size:11px;font-style:italic;color:var(--sv-texto);margin-top:4px;' } }));
         row.appendChild(right);
         body.appendChild(row);
         _readOnlyNote(body);
@@ -1504,14 +1504,14 @@
         { resultado: 'NO PASA', color: 'fail', significado: 'No cumplió el criterio de aceptación.', impacto: 'Alto.', accion: 'Abrir NCR, definir CAPA.' },
         { resultado: 'NO APLICA', color: 'neutral', significado: 'El test case no aplica al contexto de ejecución.', impacto: 'Ninguno.', accion: 'Justificar y documentar.' },
     ];
-    var _DECISIONES_TC_COLORS = { pass: '#27AE60', passObs: '#E67E22', fail: '#C0392B', neutral: '#717D8A' };
+    var _DECISIONES_TC_COLORS = { pass: 'var(--sv-bien)', passObs: 'var(--sv-atencion)', fail: 'var(--sv-error)', neutral: 'var(--sv-neutro)' };
     function renderTablaDecisionesTcBody(sec, body) {
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var tieneFilas = Array.isArray(sec.filas) && sec.filas.length;
         var filas = tieneFilas ? sec.filas : _DECISIONES_TC_DEFAULT;
         if (!tieneFilas) body.appendChild(el('div', { className: 've-smart-note', text: 'No hay filas propias en el JSON -- se muestra la tabla de referencia estándar (la misma que usa el PDF por default).' }));
         var cols = [
-            { key: 'resultado', label: 'Resultado', width: 22, render: function (f) { return _badgeSpan(f.resultado, _DECISIONES_TC_COLORS[f.color] || '#717D8A'); } },
+            { key: 'resultado', label: 'Resultado', width: 22, render: function (f) { return _badgeSpan(f.resultado, _DECISIONES_TC_COLORS[f.color] || 'var(--sv-neutro)'); } },
             { key: 'significado', label: 'Significado', width: 34 }, { key: 'impacto', label: 'Impacto', width: 22 }, { key: 'accion', label: 'Acción', width: 22 },
         ];
         body.appendChild(_buildSmartTable(cols, filas));
@@ -1526,8 +1526,8 @@
         fases.forEach(function (f) {
             var cell = el('div', { className: 've-cronologia-cell' });
             cell.appendChild(el('div', { text: f.codigo || '', attrs: { style: 'font-size:16px;font-weight:700;color:var(--vsc-azul);' } }));
-            if (f.label) cell.appendChild(el('div', { text: f.label, attrs: { style: 'font-size:11px;color:#666;' } }));
-            if (f.cierre) cell.appendChild(el('div', { text: f.cierre, attrs: { style: 'font-size:11px;color:#666;' } }));
+            if (f.label) cell.appendChild(el('div', { text: f.label, attrs: { style: 'font-size:11px;color:var(--sv-texto);' } }));
+            if (f.cierre) cell.appendChild(el('div', { text: f.cierre, attrs: { style: 'font-size:11px;color:var(--sv-texto);' } }));
             if (f.estado) cell.appendChild(_badgeSpan(f.estado, _estadoColor(f.estado)));
             row.appendChild(cell);
         });
@@ -1542,9 +1542,9 @@
         var cerradas = h.filter(function (x) { return /CERR/.test(String(x.estado || '').toUpperCase()); }).length;
         var criticas = h.filter(function (x) { return /CRITIC/.test(String(x.criticidad || '').toUpperCase()); }).length;
         body.appendChild(_kpiGrid([
-            { label: 'Total', value: h.length }, { label: 'Cerradas', value: cerradas, color: '#27AE60' },
-            { label: 'Abiertas', value: h.length - cerradas, color: (h.length - cerradas) ? '#C0392B' : '#27AE60' },
-            { label: 'Críticas', value: criticas, color: criticas ? '#C0392B' : '#27AE60' },
+            { label: 'Total', value: h.length }, { label: 'Cerradas', value: cerradas, color: 'var(--sv-bien)' },
+            { label: 'Abiertas', value: h.length - cerradas, color: (h.length - cerradas) ? 'var(--sv-error)' : 'var(--sv-bien)' },
+            { label: 'Críticas', value: criticas, color: criticas ? 'var(--sv-error)' : 'var(--sv-bien)' },
         ]));
         var cols = [
             { key: 'id', label: 'NC-ID', width: 8 }, { key: 'criticidad', label: 'Criticidad', width: 10, render: function (x) { return x.criticidad ? _badgeSpan(x.criticidad, _nivelColor(x.criticidad)) : ''; } },
@@ -1589,7 +1589,7 @@
             { key: 'desc', label: 'Descripción / Procedimiento', width: 30, render: function (t) {
                 var wrap = el('div');
                 if (t.descripcion) wrap.appendChild(el('div', { text: t.descripcion, attrs: { style: 'font-weight:700;margin-bottom:3px;' } }));
-                if (t.procedimiento) wrap.appendChild(el('div', { text: t.procedimiento, attrs: { style: 'white-space:pre-wrap;color:#666;' } }));
+                if (t.procedimiento) wrap.appendChild(el('div', { text: t.procedimiento, attrs: { style: 'white-space:pre-wrap;color:var(--sv-texto);' } }));
                 return wrap;
             } },
             { key: 'entradas', label: 'Entradas', width: 13 }, { key: 'resultadoEsperado', label: 'Resultado esperado', width: 17 },
@@ -1655,10 +1655,10 @@
     // pero a partir de la etiqueta ya calculada (varios tipos la traen hecha, no el score).
     function _nivelColor(nivel) {
         var s = String(nivel || '').toUpperCase();
-        if (s.indexOf('ALTO') >= 0 || s.indexOf('CRITIC') >= 0) return '#C0392B';
-        if (s.indexOf('MEDIO') >= 0 || s.indexOf('MAYOR') >= 0) return '#E67E22';
-        if (s.indexOf('BAJO') >= 0 || s.indexOf('MENOR') >= 0) return '#27AE60';
-        return '#717D8A';
+        if (s.indexOf('ALTO') >= 0 || s.indexOf('CRITIC') >= 0) return 'var(--sv-error)';
+        if (s.indexOf('MEDIO') >= 0 || s.indexOf('MAYOR') >= 0) return 'var(--sv-atencion)';
+        if (s.indexOf('BAJO') >= 0 || s.indexOf('MENOR') >= 0) return 'var(--sv-bien)';
+        return 'var(--sv-neutro)';
     }
 
     // Color genérico por estado/decisión -- heurística por regex, cubre los vocabularios
@@ -1674,11 +1674,11 @@
         // negación genérico (es neutral, no una falla) y ANTES del de PEND/APLIC (que matchea
         // "APLIC" suelto).
         var s = String(v || '').toUpperCase();
-        if (/\bN\/A\b|NO\s+APLICA/.test(s)) return '#717D8A';
-        if (/OBSERVA|\bOBS\b|MEDIO|EN\s*CURSO|\bCURSO\b|PENDIENTE/.test(s)) return '#E67E22';
-        if (/\bNO\s+(APROB\w*|PASA\w*|CUMPL\w*|VALID\w*)|\bFALL\w*|\bFAIL\b|ABIERT\w*|CRITIC\w*|RECHAZ\w*/.test(s)) return '#C0392B';
-        if (/\bPASA\b|\bPASS\b|APROB\w*|CERR\w*|CUMPL\w*|VERIF\w*|VALID\w*/.test(s)) return '#27AE60';
-        return '#717D8A';
+        if (/\bN\/A\b|NO\s+APLICA/.test(s)) return 'var(--sv-neutro)';
+        if (/OBSERVA|\bOBS\b|MEDIO|EN\s*CURSO|\bCURSO\b|PENDIENTE/.test(s)) return 'var(--sv-atencion)';
+        if (/\bNO\s+(APROB\w*|PASA\w*|CUMPL\w*|VALID\w*)|\bFALL\w*|\bFAIL\b|ABIERT\w*|CRITIC\w*|RECHAZ\w*/.test(s)) return 'var(--sv-error)';
+        if (/\bPASA\b|\bPASS\b|APROB\w*|CERR\w*|CUMPL\w*|VERIF\w*|VALID\w*/.test(s)) return 'var(--sv-bien)';
+        return 'var(--sv-neutro)';
     }
 
     function _badgeSpan(text, color) {
@@ -1803,16 +1803,16 @@
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var k = sec.kpis || {};
         var fila1 = [
-            ['TCs Ejecutados', k.totalTcsEjecutados], ['PASS', k.pass, '#27AE60'], ['FAIL', k.fail, '#C0392B'],
-            ['OBS', k.obs, '#E67E22'], ['N/A', k.na], ['Cobertura', k.cobertura != null ? k.cobertura + '%' : null],
+            ['TCs Ejecutados', k.totalTcsEjecutados], ['PASS', k.pass, 'var(--sv-bien)'], ['FAIL', k.fail, 'var(--sv-error)'],
+            ['OBS', k.obs, 'var(--sv-atencion)'], ['N/A', k.na], ['Cobertura', k.cobertura != null ? k.cobertura + '%' : null],
         ].filter(function (r) { return r[1] != null; }).map(function (r) { return { label: r[0], value: r[1], color: r[2] }; });
         if (fila1.length) body.appendChild(_kpiGrid(fila1));
         var fila2 = [
-            ['Negativos', k.negativos], ['Negativos FAIL', k.negativosFail, k.negativosFail ? '#C0392B' : null],
-            ['Críticas abiertas', k.criticasAbiertas, k.criticasAbiertas ? '#C0392B' : '#27AE60'],
+            ['Negativos', k.negativos], ['Negativos FAIL', k.negativosFail, k.negativosFail ? 'var(--sv-error)' : null],
+            ['Críticas abiertas', k.criticasAbiertas, k.criticasAbiertas ? 'var(--sv-error)' : 'var(--sv-bien)'],
             ['Estado global', k.estadoGlobal, k.estadoGlobal ? _estadoColor(k.estadoGlobal) : null],
             ['Hallazgos', k.hallazgosTotal], ['Hallazgos cerrados', k.hallazgosCerrados],
-            ['Hallazgos abiertos', k.hallazgosAbiertos, k.hallazgosAbiertos ? '#C0392B' : '#27AE60'],
+            ['Hallazgos abiertos', k.hallazgosAbiertos, k.hallazgosAbiertos ? 'var(--sv-error)' : 'var(--sv-bien)'],
         ].filter(function (r) { return r[1] != null; }).map(function (r) { return { label: r[0], value: r[1], color: r[2] }; });
         if (fila2.length) body.appendChild(_kpiGrid(fila2));
         if (sec.fundamento) body.appendChild(el('div', { className: 've-smart-intro', text: sec.fundamento, attrs: { style: 'margin-top:10px;' } }));
@@ -1941,7 +1941,7 @@
                 var flagsRow = el('div', { className: 've-ncr-flags' });
                 flags.forEach(function (f) {
                     var text = f[2] ? (f[0] + ': ' + (f[1] ? 'Sí' : 'No')) : (f[0] + ': ' + f[1]);
-                    var color = f[2] ? (f[1] ? '#C0392B' : '#27AE60') : '#717D8A';
+                    var color = f[2] ? (f[1] ? 'var(--sv-error)' : 'var(--sv-bien)') : 'var(--sv-neutro)';
                     flagsRow.appendChild(_badgeSpan(text, color));
                 });
                 card.appendChild(flagsRow);
@@ -1983,12 +1983,12 @@
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var r = sec.resumen || {};
         var items = [
-            ['Total NCs', r.totalNcs], ['NCs Cerradas', r.ncCerradas, '#27AE60'], ['NCs Abiertas', r.ncAbiertas, r.ncAbiertas ? '#C0392B' : '#27AE60'],
+            ['Total NCs', r.totalNcs], ['NCs Cerradas', r.ncCerradas, 'var(--sv-bien)'], ['NCs Abiertas', r.ncAbiertas, r.ncAbiertas ? 'var(--sv-error)' : 'var(--sv-bien)'],
             ['NCs Críticas', r.ncCriticas], ['Críticas cerradas', r.criticasCerradas], ['Días prom. cierre', r.diasPromedioCierre],
         ].filter(function (x) { return x[1] != null; }).map(function (x) { return { label: x[0], value: x[1], color: x[2] }; });
         if (items.length) body.appendChild(_kpiGrid(items));
         if (r.factorSistemico != null) {
-            body.appendChild(_badgeSpan('Factor sistémico: ' + (r.factorSistemico ? 'Sí' : 'No'), r.factorSistemico ? '#E67E22' : '#27AE60'));
+            body.appendChild(_badgeSpan('Factor sistémico: ' + (r.factorSistemico ? 'Sí' : 'No'), r.factorSistemico ? 'var(--sv-atencion)' : 'var(--sv-bien)'));
         }
         if (r.decisionFinal) {
             var color = _estadoColor(r.decisionFinal);
@@ -2058,7 +2058,7 @@
         ];
         body.appendChild(_buildSmartTable(cols, rows));
         var estado = tot.FAIL > 0 ? (fase + ' NO APROBADA') : (tot.OBS > 0 ? (fase + ' APROBADA CON OBSERVACIONES') : (fase + ' APROBADA'));
-        var color = tot.FAIL > 0 ? '#C0392B' : (tot.OBS > 0 ? '#E67E22' : '#27AE60');
+        var color = tot.FAIL > 0 ? 'var(--sv-error)' : (tot.OBS > 0 ? 'var(--sv-atencion)' : 'var(--sv-bien)');
         var box = el('div', { className: 've-decision-box', attrs: { style: 'border-color:' + color + ';color:' + color + ';margin-top:10px;' } });
         box.appendChild(el('div', { className: 've-decision-text', text: estado }));
         body.appendChild(box);
