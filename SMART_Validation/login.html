@@ -248,7 +248,13 @@
         try { if (window.top !== window.self) window.top.location.replace(window.location.href); } catch (_) {}
         let _pendingRole = null;
         const _mobileToken = new URLSearchParams(window.location.search).get('mobile') || '';
-        const _nextUrl = _mobileToken ? `/?mobile=${encodeURIComponent(_mobileToken)}` : (new URLSearchParams(window.location.search).get('next') || '/');
+        // Solo rutas internas: un 'next' con otro sitio, '//', barras invertidas o 'javascript:' se descarta
+        function _destinoInterno(n) {
+            if (typeof n !== 'string' || n.length > 512 || n.charAt(0) !== '/' || n.charAt(1) === '/' || n.indexOf(String.fromCharCode(92)) >= 0 || /[^ -~]/.test(n)) return '/';
+            try { const u = new URL(n, window.location.origin); return u.origin === window.location.origin ? u.pathname + u.search + u.hash : '/'; }
+            catch (_) { return '/'; }
+        }
+        const _nextUrl = _mobileToken ? `/?mobile=${encodeURIComponent(_mobileToken)}` : _destinoInterno(new URLSearchParams(window.location.search).get('next'));
 
         document.addEventListener('keydown', function(e) {
             if (e.key !== 'Enter') return;
