@@ -96,7 +96,7 @@ class Ent:
         self.db = self.srv.db_path
         for u, (rol, sa) in USUARIOS.items():
             sembrar_usuario(self.db, u, rol, superadmin=sa)
-        sembrar_proyecto(self.db, P1, "Proyecto uno", creado_por="sa_u", archivo_evidencia=True)
+        sembrar_proyecto(self.db, P1, "Proyecto uno", creado_por="sa_u")
         sembrar_proyecto(self.db, P_VACIO, "Sin snapshot")
         sembrar_proyecto(self.db, P_AJENO, "Ajeno")
         sembrar_proyecto(self.db, P_GRANDE, "Grande")
@@ -179,12 +179,10 @@ def test_analista_registra_y_auditor_no(ent):
             ("POST", f"/api/projects/{P1}/executions/TC-IQ-060", {"status": "pass"}),
             ("POST", f"/api/projects/{P1}/evidence/{P1}_TC-IQ-060_1", {"data": PNG}),
             ("POST", f"/api/projects/{P1}/evidence", {"images": {f"{P1}_TC-IQ-061_1": PNG}}),
-            ("POST", f"/api/evidence/{P1}_TC-IQ-062_1", {"data": PNG}),
             ("DELETE", f"/api/projects/{P1}/evidence/{CID}", None)):
         r = ent.llamar("aud_a", metodo, ruta, cuerpo)
         assert (r.status_code, _razon(r)) == (403, "sin_permiso"), (ruta, r.status_code, r.text)
     assert _estado_ejec(ent, P1) == antes
-    assert not (Path(ent.tmp) / "evidence" / f"{P1}_TC-IQ-062_1.png").exists()
 
 
 def test_cliente_y_ajeno_reciben_404_sin_acceso(ent):
@@ -202,7 +200,7 @@ def test_cliente_y_ajeno_reciben_404_sin_acceso(ent):
 
 def test_superadmin_no_toca_ejecuciones(ent):
     for metodo, ruta in (("GET", f"/api/projects/{P1}/executions"), ("GET", f"/api/projects/{P1}/execution-report"),
-                         ("GET", f"/api/projects/{P1}/evidence/{CID}"), ("GET", f"/api/evidence/{CID}")):
+                         ("GET", f"/api/projects/{P1}/evidence/{CID}")):
         r = ent.llamar("sa_u", metodo, ruta)
         assert (r.status_code, _razon(r)) == (403, "superadmin_sin_tareas"), (ruta, r.status_code, r.text)
 
@@ -212,7 +210,6 @@ def test_auditor_lee_reporte_y_evidencia_pero_no_snapshot(ent):
     r = ent.llamar("aud_a", "GET", f"/api/projects/{P1}/evidence/{CID}")
     assert r.status_code == 200 and r.json()["data"].startswith("data:image/png")
     assert ent.llamar("aud_a", "GET", f"/api/projects/{P1}/evidence?index=1").status_code == 200
-    assert ent.llamar("aud_a", "GET", f"/api/evidence/{CID}").status_code == 200
     assert ent.llamar("aud_a", "POST", f"/api/projects/{P1}/evidence/batch", {"ids": [CID]}).json()["results"][CID]
     for ruta in ("/snapshot", "/executions", "/photos", "/rev"):
         r = ent.llamar("aud_a", "GET", f"/api/projects/{P1}{ruta}")
@@ -294,14 +291,19 @@ def test_reporte_demasiado_grande_413(ent):
 
 # ───────────────────────── compound_id no deducible, borrado, notificaciones, optimize ─────────────────────────
 
-def test_evidencia_cid_no_deducible_404(ent):
-    for u in ("adm_a", "ana_a", "aud_a"):
-        r = ent.llamar(u, "GET", "/api/evidence/abc123")
-        assert (r.status_code, _razon(r)) == (404, "sin_acceso"), (u, r.status_code, r.text)
-    for u in ("adm_a", "ana_a"):
-        r = ent.llamar(u, "POST", "/api/evidence/abc123", {"data": PNG})
-        assert (r.status_code, _razon(r)) == (404, "sin_acceso"), (u, r.status_code, r.text)
-    assert ent.llamar(None, "GET", "/api/evidence/abc123").status_code == 401
+def test_rutas_globales_viejas_de_evidencia_ya_no_existen(ent):
+    """Retiradas en la limpieza de rutas: /api/evidence/{id}, /api/evidence-batch y /api/evidence-batch-upload.
+    Con sesion responden 404 (no quedan ni como rutas protegidas); sin sesion, 401 como el resto del servidor."""
+    rutas = (("GET", f"/api/evidence/{CID}", None), ("POST", f"/api/evidence/{CID}", {"data": PNG}),
+             ("GET", "/api/evidence-batch", None), ("POST", "/api/evidence-batch", {"ids": [CID]}),
+             ("POST", "/api/evidence-batch-upload", {"images": {CID: PNG}}))
+    for u in ("adm_a", "ana_a", "aud_a", "sa_u"):
+        for metodo, ruta, cuerpo in rutas:
+            r = ent.llamar(u, metodo, ruta, cuerpo)
+            assert r.status_code == 404, (u, metodo, ruta, r.status_code, r.text[:200])
+            assert "data:image" not in r.text
+    for metodo, ruta, cuerpo in rutas:
+        assert ent.llamar(None, metodo, ruta, cuerpo).status_code == 401, (metodo, ruta)
 
 
 def test_borrado_masivo_solo_admin(ent):
@@ -350,24 +352,6 @@ def test_optimize_exige_proyecto(ent):
     assert (r.status_code, _razon(r)) == (403, "superadmin_sin_tareas"), r.text
     r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
-
-
-# ───────────────────────── lotes: un id sin permiso se omite ─────────────────────────
-
-def test_lote_global_omite_ids_sin_permiso(ent):
-    ajena = P_AJENO + "_TC-IQ-001_1"
-    sembrar = ent.con()
-    sembrar.execute("INSERT OR IGNORE INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at) "
-                    "VALUES (?,?,?,?,?)", (ajena, P_AJENO, PNG, len(PNG), 1.0))
-    sembrar.commit()
-    sembrar.close()
-    r = ent.llamar("ana_a", "POST", "/api/evidence-batch", {"ids": [CID, ajena]})
-    assert r.status_code == 200
-    res = r.json()["results"]
-    assert res.get(CID) is not None and res.get(ajena) is None
-    r = ent.llamar("aud_a", "POST", "/api/evidence-batch-upload", {"images": {P1 + "_TC-IQ-070_1": PNG}})
-    assert r.status_code == 200 and r.json()["saved"] == 0, r.text           # el auditor no registra: se omite
-    assert not (Path(ent.tmp) / "evidence" / (P1 + "_TC-IQ-070_1.png")).exists()
 
 
 # ───────────────────────── sesion movil (Review Focus 3, lado servidor) ─────────────────────────

@@ -63,14 +63,6 @@ def _seed(s):
                     (f"{pid}_TC-1", pid, "TC-1", "pass", "n", "o", "[]", 0, "seed", 1.0, 1.0))
     con.commit()
     con.close()
-    # /api/evidence/{cid} lee del disco (EVIDENCE_DIR), no de la tabla
-    ed = os.path.join(s.tmp, "evidence")
-    shutil.rmtree(ed, ignore_errors=True)
-    os.makedirs(ed, exist_ok=True)
-    with open(os.path.join(ed, A_IMG + ".png"), "wb") as f:
-        f.write(b"PNG-fake-A-original")
-    with open(os.path.join(ed, A_IMG + ".meta"), "w") as f:
-        f.write("image/png")
 
 
 def _estado(s):
@@ -146,8 +138,6 @@ def _escrituras():
         ("todo_delete",     "DELETE", f"/api/projects/{PA}/evidence", None),
         ("ejecucion_post",  "POST",   f"/api/projects/{PA}/executions/TC-9", {"status": "pass", "notes": "x"}),
         ("ejecucion_pisa",  "POST",   f"/api/projects/{PA}/executions/TC-1", {"status": "fail"}),
-        ("compuesto_post",  "POST",   f"/api/evidence/{PA}_nueva2", {"data": ATACANTE}),
-        ("batch_upload",    "POST",   "/api/evidence-batch-upload", {"images": {PA + "_nueva3": ATACANTE}}),
     ]
 
 
@@ -160,8 +150,6 @@ def _lecturas():
         ("batch_proyecto",  "POST", f"/api/projects/{PA}/evidence/batch", {"ids": [A_IMG]}),
         ("ejecuciones",     "GET",  f"/api/projects/{PA}/executions", None),
         ("fotos",           "GET",  f"/api/projects/{PA}/photos", None),
-        ("compuesto_get",   "GET",  f"/api/evidence/{A_IMG}", None),
-        ("batch_global",    "POST", "/api/evidence-batch", {"ids": [A_IMG]}),
     ]
 
 
@@ -190,8 +178,6 @@ LECT_AUDITOR_403 = {"ejecuciones", "fotos"}
 
 
 def _esperado_escritura(rol, nombre):
-    if nombre == "batch_upload" and rol not in ("adm", "sin_sesion"):
-        return 200                      # antes 403 para los roles de solo lectura; ahora se omite el id sin permiso
     return MATRIZ[rol][0]
 
 
@@ -205,10 +191,7 @@ def test_matriz_escritura(limpio, rol, nombre):
     r = _pedir(ses[rol], s, metodo, ruta, cuerpo)
     assert r.status_code == esperado, (rol, nombre, r.status_code, r.text[:200])
     if rol != "adm":
-        if nombre == "batch_upload" and rol != "sin_sesion":
-            assert r.json()["saved"] == 0, r.text
         assert _estado(s) == antes, f"{rol} {nombre}: la base cambio pese al rechazo"
-        assert not os.path.exists(os.path.join(s.tmp, "evidence", PA + "_nueva3.png")), "escribio en disco pese al rechazo"
     # la victima (B) nunca cambia, sea cual sea el rol
     assert _fila(s, B_IMG)[1] == B_DATA
 
@@ -306,8 +289,8 @@ def test_borrado_masivo_de_A_deja_B_intacta(limpio):
 
 
 def test_cruce_compuesto_con_identificador_de_otro_proyecto_en_la_base(limpio):
-    """/api/evidence/{cid} deduce el proyecto del prefijo del cid. Si ese cid ya existe en la base asignado a otro
-    proyecto (caso de datos inconsistentes), tampoco se pisa."""
+    """Si el cid (con el prefijo de A) ya existe en la base asignado a otro proyecto (datos inconsistentes), la ruta
+    del proyecto A tampoco lo pisa."""
     s, ses = limpio
     con = _con(s)
     cid = PA + "_ajena"
@@ -315,7 +298,7 @@ def test_cruce_compuesto_con_identificador_de_otro_proyecto_en_la_base(limpio):
                 (cid, PB, B_DATA, len(B_DATA), 111.0))
     con.commit()
     con.close()
-    r = ses["adm"].post(f"{s.base}/api/evidence/{cid}", json={"data": ATACANTE}, timeout=10)
+    r = ses["adm"].post(f"{s.base}/api/projects/{PA}/evidence/{cid}", json={"data": ATACANTE}, timeout=10)
     assert r.status_code in (403, 404), r.text
     assert _fila(s, cid)[:2] == (PB, B_DATA)
 

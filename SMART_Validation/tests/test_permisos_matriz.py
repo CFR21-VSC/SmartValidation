@@ -191,8 +191,6 @@ _f("R28", "GET", "re:_RE_PROJ_REV", "accion", "/api/projects/{P}/rev", "leer_eje
 _f("R29", "GET", "re:_RE_MAPEO_LIST", "accion", "/api/mapeo/projects", "usar_mapeo")
 _f("R30", "GET", "re:_RE_MAPEO_ONE", "accion", "/api/mapeo/projects/m1", "usar_mapeo")
 _f("R31", "GET", "re:_RE_ANALYTICS", "accion", "/api/analytics/health", "usar_analitica", red_externa=True)
-_f("R32", "GET", "re:_RE_EVIDENCE", "accion", "/api/evidence/{C}", "leer_reporte_ejecuciones")
-_f("R33", "GET", "==/api/evidence-batch", "propio", "/api/evidence-batch")
 _f("R34", "GET", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}", "leer_documentos")
 _f("R35", "GET", "re:_RE_PROJ_PEOPLE_BOOK", "accion", "/api/projects/{P}/people-book", "leer_documentos")
 _f("R36", "GET", "sw:/admin/", "guarda", "/admin/x")
@@ -240,11 +238,6 @@ _f("R64", "POST", "re:_RE_EVIDENCE_BATCH_PROJ", "accion", "/api/projects/{P}/evi
 _f("R65", "POST", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C}", "registrar_ejecucion", _PNG)
 _f("R66", "POST", "re:_RE_ANALYTICS", "accion", "/api/analytics/coherence-pack", "usar_analitica", {},
    red_externa=True)
-_f("R67", "POST", "re:_RE_EVIDENCE", "accion", "/api/evidence/{C}", "registrar_ejecucion", _PNG)
-_f("R68", "POST", "==/api/evidence-batch", "accion", "/api/evidence-batch", "leer_reporte_ejecuciones",
-   {"ids": ["{C}"]}, por_lote="results")
-_f("R69", "POST", "==/api/evidence-batch-upload", "accion", "/api/evidence-batch-upload", "registrar_ejecucion",
-   {"images": {"{C}": PNG_URI}}, por_lote="saved")
 _f("R70", "POST", "re:_RE_MAPEO_ONE", "accion", "/api/mapeo/projects/m1", "usar_mapeo", {"name": "x", "state": {}})
 _f("R71", "POST", "re:_RE_NOTIFY_DESVIOS", "accion", "/api/notify-desvios", "registrar_ejecucion",
    {"projectId": "{P}", "desvios": []})
@@ -435,8 +428,7 @@ class Entorno:
         """Proyecto NUEVO por caso, con miembros adm_a/ana_a/aud_a/cli_a/raro_a y un usuario destino (analista)."""
         self.n += 1
         P = f"proj_{1800000000 + self.n}_{uuid.uuid4().hex[:6]}"
-        sembrar_proyecto(self.db, P, "P" + P[-6:], creado_por=creado_por, ejecutado_por=ejecutado_por,
-                         archivo_evidencia=True)
+        sembrar_proyecto(self.db, P, "P" + P[-6:], creado_por=creado_por, ejecutado_por=ejecutado_por)
         for u in MIEMBROS:
             dar_acceso(self.db, u, P)
         dest = f"tgt_{self.n}_{uuid.uuid4().hex[:4]}"

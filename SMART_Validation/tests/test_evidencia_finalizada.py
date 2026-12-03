@@ -127,11 +127,6 @@ def test_subida_masiva_es_todo_o_nada(ent):
     assert ent.llamar("ana", "POST", f"/api/projects/{P}/evidence", {"images": {ok: PNG}}).status_code == 200
 
 
-def test_ruta_vieja_api_evidence_tambien_rechaza(ent):
-    c = cid(P, "PLA-002", "f1")
-    assert ent.llamar("ana", "POST", f"/api/evidence/{c}", {"data": PNG2}).status_code == 409
-
-
 def test_proyecto_finalizado_rechaza_todo(ent):
     c = cid(PF, "PLA-001", "a1")
     r = ent.llamar("ana", "POST", f"/api/projects/{PF}/evidence/{c}", {"data": PNG2})

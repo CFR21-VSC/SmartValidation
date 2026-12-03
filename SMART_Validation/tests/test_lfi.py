@@ -96,9 +96,8 @@ def test_photo_endpoints_reject_traversal_in_project_id(live_server):
 
 
 def test_evidence_compound_id_with_traversal_chars_is_rejected(live_server):
-    """_RE_EVIDENCE exige [a-zA-Z0-9_-] -- cualquier otro carácter ni siquiera
-    matchea la ruta, así que el servidor debe responder 404 (no encontró
-    ninguna ruta), nunca intentar abrir un archivo con ese nombre."""
+    """La ruta global /api/evidence/{id} ya no existe: con cualquier id (incluidos los de recorrido de carpetas)
+    el servidor debe responder 404, nunca intentar abrir un archivo con ese nombre."""
     for bad_id in ["../../etc/passwd", "foo/bar", "foo%2fbar", "foo..bar/../x"]:
         resp = requests.get(f"{live_server}/api/evidence/{bad_id}", timeout=5)
         assert resp.status_code in (400, 404), (

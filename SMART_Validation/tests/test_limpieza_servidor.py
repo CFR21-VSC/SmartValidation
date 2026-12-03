@@ -294,50 +294,18 @@ def test_borrado_individual_no_toca_r2_sin_fila_propia():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# ---------- 6. rutas globales (/api/evidence*): mismo criterio de permisos que las del proyecto ----------
+# ---------- 6. rutas globales viejas retiradas: 404 con sesion, 401 sin sesion, y no escriben nada ----------
 
-PL = R + "_secreto"        # proyecto distinto cuyo id EMPIEZA con el id de P (los ids admiten guion bajo)
-
-
-def _sembrar_largo(ent):
-    if ent.n("SELECT COUNT(*) FROM projects WHERE id=?", PL) == 0:
-        sembrar_proyecto(ent.db, PL, "Proyecto largo")       # ana NO tiene acceso a PL
-    ed = Path(ent.tmp) / "evidence"
-    ed.mkdir(exist_ok=True)
-    c = f"{PL}_PLA-001_evidence_g1"
-    (ed / (c + ".png")).write_bytes(b"\x89PNG-secreto-de-PL")
-    (ed / (c + ".meta")).write_text("image/png")
-    return c
-
-
-def test_globales_no_dejan_leer_evidencia_de_un_proyecto_sin_acceso(ent):
-    c = _sembrar_largo(ent)
-    r = ent.llamar("ana", "GET", f"/api/evidence/{c}")
-    assert r.status_code in (403, 404), r.text
-    assert "data" not in r.json()
-    r = ent.llamar("ana", "POST", "/api/evidence-batch", {"ids": [c]})
-    assert r.status_code == 200 and r.json()["results"].get(c) is None, r.text
-
-
-def test_globales_no_dejan_escribir_evidencia_de_un_proyecto_sin_acceso(ent):
-    c = _sembrar_largo(ent)
-    archivo = Path(ent.tmp) / "evidence" / (c + ".png")
-    antes = archivo.read_bytes()
-    r = ent.llamar("ana", "POST", f"/api/evidence/{c}", {"data": PNG})
-    assert r.status_code in (403, 404), r.text
-    nueva = f"{PL}_PLA-001_evidence_g2"
-    r = ent.llamar("ana", "POST", f"/api/evidence/{nueva}", {"data": PNG})
-    assert r.status_code in (403, 404), r.text
-    r = ent.llamar("ana", "POST", "/api/evidence-batch-upload", {"images": {c: PNG, nueva: PNG}})
-    assert r.status_code == 200 and r.json()["saved"] == 0, r.text
-    assert archivo.read_bytes() == antes
-    assert not (Path(ent.tmp) / "evidence" / (nueva + ".png")).exists()
-    assert _sin_fila(ent, nueva)
-
-
-def test_globales_siguen_funcionando_para_el_proyecto_propio(ent):
-    propio = cid(R, "global_ok")
-    r = ent.llamar("ana", "POST", f"/api/evidence/{propio}", {"data": PNG})
-    assert r.status_code == 200, r.text
-    r = ent.llamar("ana", "GET", f"/api/evidence/{propio}")
-    assert r.status_code == 200 and r.json()["data"].startswith("data:image/png"), r.text
+def test_rutas_globales_retiradas_dan_404_con_sesion_y_401_sin_ella(ent):
+    c = cid(R, "global_retirada")
+    rutas = (("GET", f"/api/evidence/{c}", None), ("POST", f"/api/evidence/{c}", {"data": PNG}),
+             ("GET", "/api/evidence-batch", None), ("POST", "/api/evidence-batch", {"ids": [c]}),
+             ("POST", "/api/evidence-batch-upload", {"images": {c: PNG}}))
+    for metodo, ruta, cuerpo in rutas:
+        assert ent.llamar("ana", metodo, ruta, cuerpo).status_code == 404, (metodo, ruta)
+        assert ent.llamar("sup", metodo, ruta, cuerpo).status_code == 404, (metodo, ruta)
+        kw = {"json": cuerpo} if cuerpo is not None else {}
+        r = requests.request(metodo, ent.srv.base + ruta, allow_redirects=False, timeout=20, **kw)
+        assert r.status_code == 401, (metodo, ruta, r.status_code)
+    assert _sin_fila(ent, c)
+    assert not list((Path(ent.tmp) / "evidence").glob("*")) if (Path(ent.tmp) / "evidence").exists() else True

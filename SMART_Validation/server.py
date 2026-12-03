@@ -76,7 +76,6 @@ if os.path.isfile(_dotenv_path):
 # Local: <repo>/data/   Docker/Railway: /data  (DATA_DIR env var overrides)
 DATA_DIR     = (os.environ.get("DATA_DIR") or "").strip() or os.path.join(os.path.dirname(ROOT_DIR), "data")
 DB_PATH      = os.path.join(DATA_DIR, "smart_validation.db")
-EVIDENCE_DIR = os.path.join(DATA_DIR, "evidence")   # server-side image storage
 evidence_store.configurar(DATA_DIR, _r2)            # destinos de evidencia: carpeta DATA_DIR/evidencias y R2
 
 def _get_db():
@@ -1429,8 +1428,6 @@ _RE_PROJ_EXPORT      = re.compile(r'^/api/projects/([^/]+)/export$')
 _RE_PROJ_SNAPSHOT    = re.compile(r'^/api/projects/([^/]+)/snapshot$')
 _RE_PROJ_REV         = re.compile(r'^/api/projects/([^/]+)/rev$')
 _RE_PROJ_SNAPSHOT_DELTA = re.compile(r'^/api/projects/([^/]+)/snapshot/delta$')
-_RE_EVIDENCE         = re.compile(r'^/api/evidence/([a-zA-Z0-9_-]{1,300})$')
-_RE_EVIDENCE_BATCH   = re.compile(r'^/api/evidence-batch$')
 _RE_ANALYTICS        = re.compile(r'^/api/analytics(/.+)?$')
 _RE_NOTIFY_DESVIOS   = re.compile(r'^/api/notify-desvios$')
 _RE_PROJ_BRANDING    = re.compile(r'^/api/projects/([^/]+)/branding$')
@@ -5745,35 +5742,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [], estado)
         return self._send_json(200, {"ok": True})
 
-    @classmethod
-    def _proyecto_global(cls, db, compound_id: str) -> "str | None":
-        """Proyecto al que las rutas globales (/api/evidence*) le atribuyen un id, o None si no se puede atribuir
-        con certeza (falla cerrado: 404 sin_acceso / se omite). Se descarta cuando (a) otro proyecto cuyo id es
-        MAS LARGO y empieza igual es el verdadero dueño del prefijo (los ids admiten guion bajo: 'proj_1_ab' y
-        'proj_1_ab_x'), o (b) el id ya tiene una fila de OTRO proyecto."""
-        proj_id = cls._proj_id_from_compound(compound_id)
-        if proj_id is None:
-            return None
-        cid = str(compound_id)[:300]
-        if db.execute("SELECT 1 FROM projects WHERE LENGTH(id) > ? AND SUBSTR(?, 1, LENGTH(id) + 1) = id || '_'",
-                      (len(proj_id), cid)).fetchone():
-            return None
-        if cls._evidence_owned_by_other(db, cid, proj_id):
-            return None
-        return proj_id
-
-    @staticmethod
-    def _proj_id_from_compound(compound_id: str) -> "str | None":
-        """Extract project_id from a compound_id of the form '{proj_id}_{img_id}'.
-
-        Project IDs always have the format 'proj_{digits}_{6chars}', so the
-        first three underscore-separated tokens reconstruct the project_id.
-        """
-        parts = compound_id.split("_")
-        if len(parts) >= 3 and parts[0] == "proj":
-            return "_".join(parts[:3])
-        return None
-
     def _api_aex_registro(self, proj_id, user):
         """POST /api/projects/{id}/aex-registro -- deja en audit_events el rastro de un AEX generado en el navegador
         (el PDF no se guarda): codigo, cantidad de evidencias y SHA-256 del PDF. Quien lo generó sale de la sesion,
@@ -5813,173 +5781,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         """, (proj_id, "AEX", user.get("u"), "aex_generado", detalle, self._get_client_ip(), time.time()))
         db.commit()
         return self._send_json(200, {"ok": True})
-
-    def _api_evidence_save(self, compound_id, user):
-        """POST /api/evidence/{compound_id} — guarda imagen; usa R2 si configurado.
-        VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto en absoluto --
-        cualquier usuario autenticado podía sobrescribir evidencia de otro proyecto/cliente
-        con solo conocer o adivinar el compound_id. La decide la funcion unica de permisos (`registrar_ejecucion`
-        sobre el proyecto deducido del id; no deducible: 404 sin_acceso)."""
-        db = _get_db()
-        proj_id = self._proyecto_global(db, compound_id)
-        if not self._exigir(db, user, "registrar_ejecucion", proj_id or ""):   # no deducible: 404 sin_acceso
-            return
-        if self._evidence_owned_by_other(db, str(compound_id)[:300], proj_id):
-            return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
-        estado = _estado_finalizado(db, proj_id)
-        _en_disco = any(os.path.exists(os.path.join(EVIDENCE_DIR, str(compound_id) + _e))
-                        for _e in (".jpg", ".png", ".webp", ".gif"))
-        bloqueo = _evidencia_bloqueada(estado, proj_id, str(compound_id)[:300],
-                                       _evidencia_existe(db, proj_id, compound_id) or _en_disco)
-        if bloqueo:
-            return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
-        body = self._read_json_body()
-        if body is None:
-            return
-        raw = body.get("data", "")
-        if not raw or not isinstance(raw, str) or not raw.startswith("data:"):
-            return self._send_json(400, {"ok": False, "error": "data URI inválida"})
-        if len(raw) > self._MAX_EVIDENCE_BYTES:
-            return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 8 MB)"})
-
-        if _r2 is not None and _r2.is_configured():
-            if self._rechazar_si_supera_tope(db, proj_id, {str(compound_id)[:300]: len(raw)}):
-                return
-            existia = db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
-                                 (str(compound_id)[:300], proj_id)).fetchone()
-            if not self._store_evidence(db, compound_id, proj_id, raw, time.time()):
-                return self._send_json(500, {"ok": False, "error": "Error guardando imagen"})
-            cid = str(compound_id)[:300]
-            self._auditar_subida(db, user, proj_id, [] if existia else [cid], [cid] if existia else [], estado)
-            return self._send_json(200, {"ok": True})
-
-        # Fallback: filesystem (dev / sin R2)
-        _existia_fs = any(os.path.exists(os.path.join(EVIDENCE_DIR, str(compound_id) + _e))
-                          for _e in (".jpg", ".png", ".webp", ".gif"))
-        mime = "image/jpeg"
-        b64 = raw
-        if "," in raw:
-            header, b64 = raw.split(",", 1)
-            if ":" in header and ";" in header:
-                mime = header.split(":")[1].split(";")[0].strip()
-        if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
-            mime = "image/jpeg"
-        try:
-            image_bytes = base64.b64decode(b64 + "==")
-        except Exception:
-            return self._send_json(400, {"ok": False, "error": "Datos de imagen inválidos"})
-        if len(image_bytes) > MAX_PHOTO_BYTES:
-            return self._send_json(413, {"ok": False, "error": "Imagen demasiado grande (máx 15 MB)"})
-        ext = {"image/jpeg": ".jpg", "image/png": ".png",
-               "image/webp": ".webp", "image/gif": ".gif"}.get(mime, ".jpg")
-        try:
-            os.makedirs(EVIDENCE_DIR, exist_ok=True)
-            with open(os.path.join(EVIDENCE_DIR, compound_id + ext), "wb") as f:
-                f.write(image_bytes)
-            with open(os.path.join(EVIDENCE_DIR, compound_id + ".meta"), "w", encoding="utf-8") as f:
-                f.write(mime)
-        except OSError as exc:
-            print(f"[EVIDENCE] Error guardando {compound_id}: {exc}")
-            return self._send_json(500, {"ok": False, "error": "Error guardando imagen"})
-        _cid = str(compound_id)[:300]
-        self._auditar_subida(db, user, proj_id, [] if _existia_fs else [_cid], [_cid] if _existia_fs else [], estado)
-        return self._send_json(200, {"ok": True})
-
-    def _api_evidence_get(self, compound_id, user):
-        """GET /api/evidence/{compound_id} — recupera imagen; usa R2 si configurado.
-        VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto -- cualquier
-        usuario autenticado podía leer evidencia de otro proyecto/cliente con solo conocer
-        o adivinar el compound_id."""
-        db = _get_db()
-        proj_id = self._proyecto_global(db, compound_id)
-        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id or ""):   # no deducible: 404 sin_acceso
-            return
-        if _r2 is not None and _r2.is_configured():
-            data_uri = _r2.get_image(compound_id)
-            if data_uri:
-                return self._send_json(200, {"ok": True, "data": data_uri})
-            return self._send_json(404, {"ok": False, "error": "Imagen no encontrada"})
-
-        # Fallback: filesystem
-        img_path = None
-        mime = "image/jpeg"
-        for ext in (".jpg", ".png", ".webp", ".gif"):
-            candidate = os.path.join(EVIDENCE_DIR, compound_id + ext)
-            if os.path.isfile(candidate):
-                img_path = candidate
-                meta = os.path.join(EVIDENCE_DIR, compound_id + ".meta")
-                if os.path.isfile(meta):
-                    with open(meta, "r", encoding="utf-8") as f:
-                        mime = f.read().strip()
-                break
-        if not img_path:
-            return self._send_json(404, {"ok": False, "error": "Imagen no encontrada"})
-        try:
-            with open(img_path, "rb") as f:
-                image_bytes = f.read()
-        except OSError:
-            return self._send_json(500, {"ok": False, "error": "Error leyendo imagen"})
-        data_url = f"data:{mime};base64,{base64.b64encode(image_bytes).decode('ascii')}"
-        return self._send_json(200, {"ok": True, "data": data_url})
-
-    def _api_evidence_batch_get(self, user):
-        """POST /api/evidence-batch — devuelve múltiples imágenes en una sola request.
-        Body: {ids: ["compound_id_1", ...]}  (máx 500)
-        Response: {ok:true, results: {"id": "data:...", ...}}  (null si no existe)
-
-        VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto en absoluto --
-        un solo request de hasta 500 ids permitía sondear evidencia de cualquier proyecto.
-        Se chequea por id (con `autorizado(...)`, que NO manda respuesta y corta el
-        resto del batch -- un id sin permiso simplemente se omite, mismo criterio que ya
-        aplica para un id con formato inválido) con un cache por proyecto para no repetir
-        la consulta de acceso una vez por id cuando varios comparten el mismo proyecto.
-        """
-        data = self._read_json_body()
-        ids = data.get("ids", []) if isinstance(data, dict) else []
-        if not isinstance(ids, list) or len(ids) > 500:
-            return self._send_json(400, {"ok": False, "error": "ids debe ser array ≤500"})
-        db = _get_db()
-        access_cache = {}
-        results = {}
-        use_r2 = _r2 is not None and _r2.is_configured()
-        for raw_id in ids:
-            if not isinstance(raw_id, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', raw_id):
-                results[raw_id] = None
-                continue
-            proj_id = self._proyecto_global(db, raw_id)
-            if proj_id is None:
-                results[raw_id] = None
-                continue
-            if proj_id not in access_cache:
-                access_cache[proj_id] = autorizado(db, user, "leer_reporte_ejecuciones", proj_id)
-            if not access_cache[proj_id]:
-                results[raw_id] = None
-                continue
-            if use_r2:
-                results[raw_id] = _r2.get_image(raw_id)
-                continue
-            # Fallback: filesystem
-            img_path = None
-            mime = "image/jpeg"
-            for ext in (".jpg", ".png", ".webp", ".gif"):
-                candidate = os.path.join(EVIDENCE_DIR, raw_id + ext)
-                if os.path.isfile(candidate):
-                    img_path = candidate
-                    meta = os.path.join(EVIDENCE_DIR, raw_id + ".meta")
-                    if os.path.isfile(meta):
-                        with open(meta, "r", encoding="utf-8") as f:
-                            mime = f.read().strip()
-                    break
-            if not img_path:
-                results[raw_id] = None
-                continue
-            try:
-                with open(img_path, "rb") as f:
-                    image_bytes = f.read()
-                results[raw_id] = f"data:{mime};base64,{base64.b64encode(image_bytes).decode('ascii')}"
-            except OSError:
-                results[raw_id] = None
-        return self._send_json(200, {"ok": True, "results": results})
 
     def _api_notify_desvios(self, user):
         """POST /api/notify-desvios — envía email con desvíos seleccionados.
@@ -6056,60 +5857,6 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         warn = "" if sent else ("RESEND_API_KEY no configurada — reporte no enviado por email" if not _RESEND_API_KEY else "Sin destinatarios válidos")
         return self._send_json(200, {"ok": True, "sent": sent, "warn": warn})
-
-    def _api_evidence_batch_upload(self, user):
-        """POST /api/evidence-batch-upload — sube múltiples imágenes en una sola request.
-        Body: {images: {"compound_id": "data:...", ...}}  (máx 100)
-        Útil para el bulk-sync inicial desde IndexedDB.
-
-        VULN-16 (2026-09-29): antes no chequeaba pertenencia de proyecto -- permitía
-        SOBRESCRIBIR evidencia de cualquier proyecto ajeno con solo conocer sus
-        compound_id. Mismo criterio que _api_evidence_batch_get: se omite (no se guarda)
-        cualquier entrada cuyo proyecto no pertenezca al usuario, no se aborta el resto.
-        """
-        data = self._read_json_body()
-        images = data.get("images", {}) if isinstance(data, dict) else {}
-        if not isinstance(images, dict) or len(images) > 100:
-            return self._send_json(400, {"ok": False, "error": "images debe ser objeto ≤100 entradas"})
-        db = _get_db()
-        access_cache = {}
-        estado_cache = {}
-        saved = 0
-        for compound_id, data_url in images.items():
-            if not isinstance(compound_id, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', compound_id):
-                continue
-            if not isinstance(data_url, str) or not data_url.startswith("data:"):
-                continue
-            proj_id = self._proyecto_global(db, compound_id)
-            if proj_id is None:
-                continue
-            if proj_id not in access_cache:
-                access_cache[proj_id] = autorizado(db, user, "registrar_ejecucion", proj_id)
-            if not access_cache[proj_id]:
-                continue
-            if proj_id not in estado_cache:
-                estado_cache[proj_id] = _estado_finalizado(db, proj_id)
-            if _evidencia_bloqueada(estado_cache[proj_id], proj_id, compound_id):
-                continue    # prueba o proyecto finalizado: no se toca su evidencia (se omite, como lo ajeno)
-            try:
-                header, b64 = data_url.split(",", 1)
-                mime = header.split(";")[0].replace("data:", "") or "image/jpeg"
-                image_bytes = base64.b64decode(b64)
-            except Exception:
-                continue
-            if len(image_bytes) > 20 * 1024 * 1024:
-                continue
-            ext = {"image/jpeg": ".jpg", "image/png": ".png",
-                   "image/webp": ".webp", "image/gif": ".gif"}.get(mime, ".jpg")
-            try:
-                with open(os.path.join(EVIDENCE_DIR, compound_id + ext), "wb") as f:
-                    f.write(image_bytes)
-                with open(os.path.join(EVIDENCE_DIR, compound_id + ".meta"), "w", encoding="utf-8") as f:
-                    f.write(mime)
-                saved += 1
-            except OSError:
-                continue
-        return self._send_json(200, {"ok": True, "saved": saved})
 
     def _proxy_analytics(self, subpath, user):
         """Proxy /api/analytics/* → analytics FastAPI service en 127.0.0.1:8765.
@@ -7809,11 +7556,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_ANALYTICS.match(path)
         if m:
             return self._proxy_analytics(m.group(1) or "/", user)
-        m = _RE_EVIDENCE.match(path)
-        if m:
-            return self._api_evidence_get(m.group(1), user)
-        if path == "/api/evidence-batch":
-            return self._send_json(405, {"ok": False, "error": "Usar POST"})
         m = _RE_PROJ_DOC.match(path)
         if m:
             return self._api_doc_get(m.group(1), m.group(2), user)
@@ -7987,13 +7729,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_ANALYTICS.match(path)
         if m:
             return self._proxy_analytics(m.group(1) or "/", user)
-        m = _RE_EVIDENCE.match(path)
-        if m:
-            return self._api_evidence_save(m.group(1), user)
-        if path == "/api/evidence-batch":
-            return self._api_evidence_batch_get(user)
-        if path == "/api/evidence-batch-upload":
-            return self._api_evidence_batch_upload(user)
         m = _RE_MAPEO_ONE.match(path)
         if m:
             return self._api_mapeo_save(m.group(1), user)
@@ -8503,7 +8238,6 @@ def main():
 
     # Crear directorios de datos necesarios
     os.makedirs(DATA_DIR, exist_ok=True)
-    os.makedirs(EVIDENCE_DIR, exist_ok=True)
 
     # Arrancar analytics service como subproceso interno (puerto 8765, solo localhost)
     _analytics_proc = None
