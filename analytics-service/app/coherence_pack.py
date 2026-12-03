@@ -294,28 +294,37 @@ def build_coherence_pack(
                  'PIQ', 'POQ', 'PPQ', 'IOQ',
                  'MTR', 'VSR', 'ROQ')
 
+    # Documentos donde aparece cada id leido (tal cual esta escrito y en forma canonica),
+    # para decir en que documento esta cada problema.
+    origen: dict[str, set] = {}
+    exactos: set[str] = set()   # ids que aparecen escritos en formato canonico
+
     for doc_type in DOC_ORDER:
         doc = documents.get(doc_type)
         if not doc or not isinstance(doc, dict):
             continue
 
         if doc_type == 'URS':
-            for v in _ids_urs(doc):
+            ids_doc = _ids_urs(doc)
+            for v in ids_doc:
                 (all_urs_nf if _family(v) == 'URS-NF' else all_urs).append(v)
 
         elif doc_type == 'FRS':
-            for v in _ids_frs(doc):
+            ids_doc = _ids_frs(doc)
+            for v in ids_doc:
                 (all_frs_if if _family(v) == 'FRS-IF' else all_frs).append(v)
 
         elif doc_type in ('HLRA', 'RA'):
-            all_ra.extend(_ids_ra(doc))
+            ids_doc = _ids_ra(doc)
+            all_ra.extend(ids_doc)
             ra_urs_links.update(_ra_urs_links(doc))
 
         elif doc_type == 'IRA':
-            all_comp.extend(_ids_comp(doc))
+            ids_doc = _ids_comp(doc)
+            all_comp.extend(ids_doc)
 
         elif doc_type in ('PIQ', 'POQ', 'PPQ', 'IOQ'):
-            tcs = _ids_tc(doc)
+            tcs = ids_doc = _ids_tc(doc)
             for v in tcs:
                 fam = _family(v)
                 clave = (_parse_id(v) or (None, None, v))[2]   # id canonico (o el texto, si no se puede leer)
@@ -326,6 +335,17 @@ def build_coherence_pack(
                 elif fam == 'TC-PQ' and clave not in _seen_pq:
                     all_tc_pq.append(v); _seen_pq.add(clave)
             all_tc_details.extend(_tc_links(doc))
+
+        else:
+            ids_doc = []
+
+        for v in ids_doc:
+            origen.setdefault(v, set()).add(doc_type)
+            p = _parse_id(v)
+            if p:
+                origen.setdefault(p[2], set()).add(doc_type)
+                if p[3]:
+                    exactos.add(v)
 
     # 2. Analizar secuencias (detectar gaps, duplicados, próximo ID)
     seq_urs    = _analyze_sequence('URS',    all_urs)
@@ -342,6 +362,27 @@ def build_coherence_pack(
         w for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if, seq_comp)
         for w in seq['warnings']
     ]
+
+    # Ids mal formados o duplicados: frenan la generacion del documento siguiente hasta corregirlos.
+    blocking: list[dict] = []
+    for w in id_warnings:
+        sug = w['normalizedTo']
+        if sug in exactos and sug != w['raw']:
+            sug = None   # ya existe ese id escrito bien: no se puede deducir cual corresponde
+        blocking.append({
+            'tipo': 'id_mal_formado',
+            'documento': ', '.join(sorted(origen.get(w['raw'], ()))),
+            'valor': w['raw'],
+            'sugerencia': sug,
+        })
+    for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if, seq_comp):
+        for dup in seq['duplicates']:
+            blocking.append({
+                'tipo': 'id_duplicado',
+                'documento': ', '.join(sorted(origen.get(dup, ()))),
+                'valor': dup,
+                'sugerencia': None,
+            })
 
     # 3. Calcular cobertura de URS
     urs_with_iq:  set[str] = set()
@@ -465,8 +506,9 @@ def build_coherence_pack(
         'sequenceGaps':      sequence_gaps,
         'referenceErrors':   reference_errors,
         'idWarnings':        id_warnings,
+        'blockingIssues':    blocking,
         'generationConstraints': generating_constraints,
-        'isClean': not sequence_gaps and not reference_errors,
+        'isClean': not sequence_gaps and not reference_errors and not blocking,
     }
     if no_data:
         pack['note'] = ('Sin datos: no se recibio ningun documento de los tipos que aportan ids '

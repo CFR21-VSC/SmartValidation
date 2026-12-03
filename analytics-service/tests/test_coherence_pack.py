@@ -181,3 +181,52 @@ def test_tcs_casi_correctos_cuentan_en_el_proximo_id():
     docs = {'POQ': proto_doc([tc('TC-OQ-001'), tc('tc-oq-2'), tc('TC-OQ-003')])}
     inv = _pack(docs)['idInventory']['TC-OQ']
     assert inv['existing'] == ['TC-OQ-001', 'TC-OQ-002', 'TC-OQ-003'] and inv['nextId'] == 'TC-OQ-004'
+
+
+# ── Ids mal formados o duplicados frenan la generacion (decision del dueño) ──
+
+def test_id_mal_formado_deja_el_pack_sucio_con_sugerencia():
+    p = _pack({'URS': urs_doc(['URS-001', 'URS-1', 'urs 004'])})
+    assert p['isClean'] is False
+    por_valor = {b['valor']: b for b in p['blockingIssues']}
+    assert por_valor['URS-1']['sugerencia'] is None   # URS-001 ya existe bien escrito: ambiguo
+    assert por_valor['urs 004']['sugerencia'] == 'URS-004'
+    assert por_valor['urs 004']['tipo'] == 'id_mal_formado' and por_valor['urs 004']['documento'] == 'URS'
+    assert len(p['idWarnings']) == 2
+
+
+def test_id_mal_formado_con_sugerencia_deducible():
+    p = _pack({'URS': urs_doc(['URS-001', 'URS-3'])})
+    assert p['isClean'] is False
+    assert p['blockingIssues'] == [
+        {'tipo': 'id_mal_formado', 'documento': 'URS', 'valor': 'URS-3', 'sugerencia': 'URS-003'}]
+
+
+def test_id_ilegible_sin_sugerencia():
+    p = _pack({'URS': urs_doc(['URS-001', 'URS-001 a URS-005'])})
+    assert p['isClean'] is False
+    assert p['blockingIssues'][0]['sugerencia'] is None
+
+
+def test_id_duplicado_frena():
+    p = _pack({'URS': urs_doc(['URS-001', 'URS-002', 'URS-002'])})
+    assert p['isClean'] is False
+    assert p['blockingIssues'] == [
+        {'tipo': 'id_duplicado', 'documento': 'URS', 'valor': 'URS-002', 'sugerencia': None}]
+
+
+def test_documento_limpio_no_tiene_problemas_bloqueantes(docs_may):
+    for docs in ({'URS': urs_doc(['URS-001', 'URS-002'])}, docs_may):
+        p = _pack(docs)
+        assert p['isClean'] is True and p['blockingIssues'] == []
+
+
+def test_sin_datos_sigue_limpio():
+    p = _pack({'VP': {'secciones': []}})
+    assert p['noData'] is True and p['isClean'] is True and p['blockingIssues'] == []
+
+
+def test_saltos_de_numeracion_siguen_como_antes():
+    p = _pack({'URS': urs_doc(['URS-001', 'URS-003'])})
+    assert p['isClean'] is False and p['blockingIssues'] == []
+    assert p['sequenceGaps'][0]['missing'] == ['URS-002']
