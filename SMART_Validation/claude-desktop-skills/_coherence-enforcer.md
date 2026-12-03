@@ -79,6 +79,8 @@ El Context Pack devuelve:
 
 **Si `isClean` es `false`**: detener, reportar los problemas al usuario, y NO generar hasta que se resuelvan. Un documento construido sobre bases incoherentes hereda y amplifica la incoherencia.
 
+**Si `blockingIssues` no está vacío** (ids mal formados o duplicados): no se genera el documento; se informa al usuario cada problema con su `sugerencia` (la forma canónica, o `null` si no se puede deducir) y se espera a que se corrija.
+
 ---
 
 ## FASE 1 — Reglas absolutas de generación
