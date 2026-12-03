@@ -106,7 +106,10 @@ function saveImageToDB(id, imageData, { upload = true } = {}) {
                 const projId = (window.ValidationSuite && window.ValidationSuite.projects
                     && window.ValidationSuite.projects.getActiveId()) || null;
                 window.VS.Storage.uploadEvidence(id, imageData).then((r) => {
-                    if (r && r.data && r.data.ok) {
+                    if (_clasificarEscrituraEvidencia(r) === 'rechazo') {
+                        // El servidor la rechazo (p. ej. prueba finalizada): reintentar no sirve; se avisa una sola vez.
+                        _avisarRechazoEvidencia(r);
+                    } else if (r && r.data && r.data.ok) {
                         // Ya está confirmado en el servidor -- si una lectura posterior en esta
                         // misma sesión la busca, que no la de por "sabida ausente" (ver caché en
                         // getImageFromDB) por un inventario corrido antes de esta subida.
@@ -845,10 +848,37 @@ function _enqueuePendingSync(kind, key, payload) {
 }
 window._enqueuePendingSync = _enqueuePendingSync;
 
+// Respuesta del servidor a una escritura de evidencia (subir, reemplazar, borrar):
+//  'ok' = confirmada; 'rechazo' = el servidor dijo que no (4xx que no es 401/408/429: reintentar no sirve);
+//  'reintentar' = sin red, 5xx, 401, 408 o 429 (puede salir bien mas tarde).
+function _clasificarEscrituraEvidencia(r) {
+    if (!r) return 'reintentar';
+    if (r.data && r.data.ok) return 'ok';
+    const st = Number(r.status) || 0;
+    if (st >= 400 && st < 500 && st !== 401 && st !== 408 && st !== 429) return 'rechazo';
+    return 'reintentar';
+}
+function _mensajeRechazoEvidencia(r) {
+    const d = (r && r.data) || {};
+    if (d.reason === 'finalizado') return 'No se pudo cambiar la evidencia porque la prueba está finalizada. Reabrila para modificarla.';
+    return d.error ? String(d.error) : ('El servidor rechazó el cambio de la evidencia (HTTP ' + ((r && r.status) || '?') + ').');
+}
+const _avisosEvidenciaDados = new Set();
+function _avisarRechazoEvidencia(r) {
+    const msg = _mensajeRechazoEvidencia(r);
+    if (_avisosEvidenciaDados.has(msg)) return;
+    _avisosEvidenciaDados.add(msg);
+    showNotification(msg, 'error', 9000);
+}
+
+// Reintentos de subida de imagenes: espera creciente (20 s x 2^intentos, tope 30 min) y tope de intentos.
+const _EVID_MAX_INTENTOS = 8;
 async function _retryEvidenceUpload(payload) {
-    if (!window.VS || !window.VS.Storage) return false;
-    const r = await window.VS.Storage.uploadEvidence(payload.rawImageId, payload.imageData).catch(() => null);
-    return !!(r && r.data && r.data.ok);
+    if (!window.VS || !window.VS.Storage) return 'reintentar';
+    const r = await window.VS.Storage.uploadEvidence(payload.rawImageId, payload.imageData, payload.projId).catch(() => null);
+    const c = _clasificarEscrituraEvidencia(r);
+    if (c === 'rechazo') _avisarRechazoEvidencia(r);
+    return c;
 }
 
 async function _retrySnapshotSync(payload) {
@@ -873,16 +903,38 @@ async function _retryExecutionSync(payload) {
 }
 
 let _flushingPendingSync = false;
-async function _flushPendingSyncQueue() {
+let _reabrirAgotados = true;   // la primera pasada de cada sesion vuelve a intentar lo que se habia dado por agotado
+async function _flushPendingSyncQueue(ignorarEspera) {
     if (_flushingPendingSync) return;
     if (navigator.onLine === false) return;  // ni intentar si el browser ya sabe que no hay red
     _flushingPendingSync = true;
     try {
         const items = await _pendingSyncAll();
+        const reabrir = _reabrirAgotados; _reabrirAgotados = false;
         for (const item of items) {
             let ok = false;
+            if (item.kind === 'evidence') {
+                if (item.agotado && !reabrir) continue;
+                if (!ignorarEspera && item.nextAt && item.nextAt > Date.now() && !(item.agotado && reabrir)) continue;
+                let c = 'reintentar';
+                try { c = await _retryEvidenceUpload(item.payload); } catch (_) { c = 'reintentar'; }
+                if (c === 'ok' || c === 'rechazo') { await _pendingSyncDelete(item.key); continue; }
+                item.attempts = (item.agotado && reabrir ? 0 : (item.attempts || 0)) + 1;
+                item.agotado = false;
+                if (item.attempts >= _EVID_MAX_INTENTOS) {
+                    item.agotado = true; item.nextAt = 0;
+                    if (!_avisosEvidenciaDados.has('agotado')) {
+                        _avisosEvidenciaDados.add('agotado');
+                        showNotification('Hay evidencias que no se pudieron subir al servidor. Siguen guardadas en este navegador; se vuelve a intentar al abrir la página de nuevo.', 'error', 9000);
+                    }
+                } else {
+                    item.nextAt = Date.now() + Math.min(20000 * Math.pow(2, item.attempts), 30 * 60 * 1000);
+                }
+                await _pendingSyncPut(item);
+                continue;
+            }
             try {
-                if (item.kind === 'evidence') ok = await _retryEvidenceUpload(item.payload);
+                if (false) { }
                 else if (item.kind === 'snapshot') ok = await _retrySnapshotSync(item.payload);
                 else if (item.kind === 'execution') ok = await _retryExecutionSync(item.payload);
             } catch (_) { ok = false; }
@@ -894,7 +946,7 @@ async function _flushPendingSyncQueue() {
     }
 }
 
-window.addEventListener('online', () => _flushPendingSyncQueue().catch(() => {}));
+window.addEventListener('online', () => _flushPendingSyncQueue(true).catch(() => {}));
 // Volvio la red: lo que quedo esperando por falta de conexion se reintenta ya (sin esperar el turno creciente).
 window.addEventListener('online', () => {
     let hubo = false;

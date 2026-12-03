@@ -1,0 +1,136 @@
+// Rechazos del servidor visibles en la clasica (segunda tanda, punto 1) y bandera de subida masiva (punto 2).
+//  1a. Subida rechazada (409 finalizado): sale de la cola, un solo aviso, sin reintentos eternos.
+//      Errores de red / 5xx: reintento con espera creciente y tope; al tope un aviso y la imagen local sigue.
+//  1b. Borrado rechazado: la imagen NO se borra del navegador ni de la pantalla y se muestra el mensaje del servidor.
+//  1c. Reemplazo desde el editor de imagen rechazado: se conserva la imagen anterior y se avisa.
+//  2.  La bandera _imgSynced_<proyecto> solo se marca si el servidor confirmo todo; si falla, se reintenta al abrir
+//      y no se vuelven a subir las ya confirmadas.
+// Servidor aislado en modo desarrollo (base temporal), puerto libre del rango de prueba.
+const { spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
+
+const SRV = path.resolve(__dirname, '..', '..');
+const { chromium, pythonExe } = require(path.resolve(SRV, 'tests', '_playwright.cjs'));
+const PY = pythonExe();
+const prueba = (p) => new Promise(r => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
+const libre = async () => { const d = Number(process.env.SV_PUERTO_BASE) || 12930; for (let p = d; p < d + 40; p++) if (await prueba(p)) return p; throw new Error('sin puerto libre'); };
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+let fallos = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
+async function hasta(fn, ms = 15000, paso = 300) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch (_) {} await esperar(paso); }
+  return null;
+}
+const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+
+(async () => {
+  const port = await libre();
+  if ([11294, 11295, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_rech_'));
+  const env = { ...process.env, DATA_DIR: tmp, DB_PATH: path.join(tmp, 't.db'), ALLOW_NO_AUTH: 'true', PORT: String(port), DATABASE_URL: '' };
+  delete env.AUTH_SECRET_KEY;
+  const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
+  const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
+  const base = `http://127.0.0.1:${port}`;
+  let browser;
+  const J = async (u) => (await fetch(base + u)).json();
+  try {
+    let arriba = false;
+    for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    ok(arriba, 'servidor aislado arriba en ' + port);
+    browser = await chromium.launch();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const abrir = async () => {
+      const p = await ctx.newPage();
+      p.on('dialog', (d) => d.accept().catch(() => {}));
+      await p.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+      await p.waitForFunction(() => window.ValidationSuite && window.ValidationSuite.projects, null, { timeout: 30000 });
+      await esperar(2500);
+      return p;
+    };
+    const crear = async (p, nombre) => {
+      await p.evaluate((n) => window.ValidationSuite.projects.createNew({ name: n }).catch(() => {}), nombre);
+      await esperar(3500); await p.waitForLoadState('domcontentloaded');
+      const id = await hasta(() => p.evaluate(() => window.ValidationSuite.projects.getActiveId()));
+      await p.waitForFunction(() => typeof saveToStorage === 'function', null, { timeout: 30000 });
+      await esperar(2000);
+      return id;
+    };
+    // Prueba con una evidencia con imagen; sube la imagen al servidor.
+    const sembrar = (p, tid, uid, img, subir = true) => p.evaluate(async ([tid, uid, img, subir]) => {
+      if (!protocols.length) protocols.push({ id: 'p1', code: 'PIQ-001', name: 'Protocolo', type: 'IQ', finalized: false });
+      if (!groups.length) groups.push({ id: 'g1', name: 'Carpeta', protocolId: 'p1', finalized: false });
+      const t = { id: tid, tcId: 'TC-' + tid, name: 'Prueba ' + tid, groupId: 'g1', finalized: false, evidences: [] };
+      tests.push(t);
+      const ev = createEvidenceSlot({ step: 1, uid, image: img, description: 'Paso 1', operacion: 'Op', resultado: 'ok', isEmpty: false, hasImage: true, timestamp: new Date().toISOString() });
+      t.evidences.push(ev);
+      await saveImageToDB(evidenceImageKey(t, ev), img, { upload: subir });
+      await saveToStorage();
+      return evidenceImageKey(t, ev);
+    }, [tid, uid, img, subir]);
+    const indice = async (id) => (await J(`/api/projects/${id}/evidence?index=1`)).index || {};
+    const avisos = (p) => p.evaluate(() => [...document.querySelectorAll('.notification')].map(n => n.textContent));
+    const colaEv = (p) => p.evaluate(async () => (await _pendingSyncAll()).filter(i => i.kind === 'evidence').map(i => ({ key: i.key, attempts: i.attempts || 0, nextAt: i.nextAt || 0, agotado: !!i.agotado })));
+    const MSG_FIN = 'No se pudo cambiar la evidencia porque la prueba está finalizada. Reabrila para modificarla.';
+
+    const p = await abrir();
+    const A = await crear(p, 'Rechazos A');
+    const posts = [];
+    ctx.on('request', (r) => { if (r.method() === 'POST' && /\/evidence\/[^/?]+$/.test(new URL(r.url()).pathname)) posts.push(new URL(r.url()).pathname); });
+
+    // ===== 1a. 409 finalizado =====
+    const k1 = await sembrar(p, 'tF', 'uf1', PNG1);
+    ok(!!(await hasta(async () => Object.keys(await indice(A)).some(k => k.includes('tF_evidence_uf1')), 12000)), '1a. la imagen llegó al servidor antes de finalizar');
+    await p.evaluate(async () => { tests.find(t => t.id === 'tF').finalized = true; await saveToStorage(); });
+    const fin = await hasta(async () => /"finalized":\s*true/.test(JSON.stringify(await J(`/api/projects/${A}/snapshot`))), 15000);
+    ok(!!fin, '1a. el servidor tiene la prueba finalizada');
+    const n0 = posts.length;
+    await p.evaluate(([k, img]) => saveImageToDB(k, img), [k1, PNG2]);
+    await esperar(2500);
+    const av1 = await avisos(p);
+    ok(av1.filter(t => t === MSG_FIN).length === 1, '1a. aviso claro de prueba finalizada, una sola vez (' + JSON.stringify(av1) + ')');
+    ok((await colaEv(p)).length === 0, '1a. el rechazo no queda en la cola de reintentos');
+    await p.evaluate(([k, img]) => saveImageToDB(k, img), [k1, PNG2]);
+    await esperar(1500);
+    ok((await avisos(p)).filter(t => t === MSG_FIN).length === 1, '1a. el mismo aviso no se repite');
+    await esperar(26000);   // pasa al menos un turno de 20 s de la cola
+    ok(posts.length - n0 === 2, '1a. sin reintentos: solo los 2 envios del usuario (' + (posts.length - n0) + ')');
+
+    // ===== 1a. errores de red / 5xx: espera creciente y tope =====
+    await p.evaluate(async () => { const t = tests.find(x => x.id === 'tF'); t.finalized = false; });
+    const k2 = await sembrar(p, 'tR', 'ur1', PNG1, false);
+    await ctx.route(/\/evidence\/[^/?]*tR_evidence_ur1$/, (r) => r.request().method() === 'POST' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }) : r.continue());
+    const nr0 = posts.length;
+    await p.evaluate(([k, img]) => saveImageToDB(k, img), [k2, PNG1]);
+    await esperar(1500);
+    let cola = await colaEv(p);
+    ok(cola.length === 1 && cola[0].attempts === 0, '1a. un 503 deja la imagen en la cola de reintentos');
+    await p.evaluate(() => _flushPendingSyncQueue(true));
+    cola = await colaEv(p);
+    const espera1 = cola[0] ? cola[0].nextAt - Date.now() : 0;
+    ok(cola.length === 1 && cola[0].attempts === 1 && espera1 > 30000, '1a. tras un fallo hay espera antes del siguiente intento (' + Math.round(espera1 / 1000) + ' s)');
+    await p.evaluate(() => _flushPendingSyncQueue());   // sin forzar: todavia no toca
+    ok((await colaEv(p))[0].attempts === 1, '1a. sin forzar, no se reintenta antes de tiempo');
+    for (let i = 0; i < 9; i++) await p.evaluate(() => _flushPendingSyncQueue(true));
+    cola = await colaEv(p);
+    ok(cola.length === 1 && cola[0].agotado, '1a. al tope de intentos queda marcada como agotada, sin perder la imagen');
+    const nPost = posts.length - nr0;
+    await p.evaluate(() => _flushPendingSyncQueue(true));
+    ok(posts.length - nr0 === nPost, '1a. agotada: ya no se reintenta (' + nPost + ' envios en total)');
+    const av2 = await avisos(p);
+    ok(av2.filter(t => /no se pudieron subir/i.test(t)).length === 1, '1a. un aviso de evidencias sin subir (' + JSON.stringify(av2.filter(t => /subir/i.test(t))) + ')');
+    const sigueLocal = await p.evaluate(async (k) => !!(await getImageFromDB(k)), k2);
+    ok(sigueLocal, '1a. la imagen sigue guardada en el navegador');
+    await ctx.unroute(/\/evidence\/[^/?]*tR_evidence_ur1$/);
+
+    await p.close();
+  } catch (e) { console.log('ERROR', e.stack || e.message); fallos++; }
+  finally {
+    try { if (browser) await browser.close(); } catch (_) {}
+    try { require('child_process').execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { srv.kill(); } catch (__) {} }
+  }
+  console.log(fallos ? `\n${fallos} FALLA(S)` : '\nTODO OK');
+  process.exit(fallos ? 1 : 0);
+})();

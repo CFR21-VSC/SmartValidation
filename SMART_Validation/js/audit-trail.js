@@ -151,6 +151,12 @@ function initAuditTrailDB() {
                 auditStore.createIndex('user', 'user', { unique: false });
             }
 
+            // Cola de subidas pendientes (v3, la usa logica-modular.js). Si esta apertura es la primera en un navegador
+            // nuevo, tiene que crearla tambien: sin ella la cola de reintentos nunca guardaba nada, en silencio.
+            if (!db.objectStoreNames.contains('pendingSync')) {
+                db.createObjectStore('pendingSync', { keyPath: 'key' });
+            }
+
         };
     });
 }

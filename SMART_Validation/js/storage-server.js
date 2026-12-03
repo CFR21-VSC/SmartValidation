@@ -484,9 +484,10 @@
     },
 
     /** Sube una imagen al servidor. Retorna Promise (awaitable). rawImageId es el ID local (sin prefijo). */
-    uploadEvidence(rawImageId, base64data) {
+    uploadEvidence(rawImageId, base64data, projectId) {
       if (!rawImageId || !base64data) return Promise.resolve(null);
-      const projId = (global.ValidationSuite && global.ValidationSuite.projects &&
+      // projectId: el reintento de la cola sube bajo el proyecto con el que se encolo, no bajo el que este abierto ahora
+      const projId = projectId || (global.ValidationSuite && global.ValidationSuite.projects &&
                       global.ValidationSuite.projects.getActiveId()) || null;
       if (!projId) return Promise.resolve(null);
       const compoundId = (projId + "_" + rawImageId).replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 300);
