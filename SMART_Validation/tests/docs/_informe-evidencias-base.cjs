@@ -20,7 +20,7 @@ function envoltorioImagenes() {
   return lm.slice(ini, ini + m.index + m[0].length);
 }
 
-// opts: { wm, docs, vertical, empresa, estado }
+// opts: { wm, docs, vertical, empresa, enCurso, faltaImagen, nombre2, jsPath (otro pdf-exportacion.js, para comparar) }
 async function abrir(opts = {}) {
   const browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -54,7 +54,7 @@ async function abrir(opts = {}) {
     window.getAssociatedDocs = async () => (window.__docs || []);
   }, opts);
   await page.addScriptTag({ content: envoltorioImagenes() });
-  await page.addScriptTag({ path: path.join(SV, 'js/pdf-exportacion.js') });
+  await page.addScriptTag({ path: opts.jsPath || path.join(SV, 'js/pdf-exportacion.js') });
   await page.evaluate(() => {
     const wrapped = window.pdfMake.createPdf;
     window.pdfMake.createPdf = function (def) {
