@@ -208,7 +208,7 @@
 
         const btn = document.getElementById('bookAttachBtn');
         const prevLabel = btn ? btn.innerHTML : null;
-        if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Adjuntando...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Adjuntando...'; }
 
         try {
             const pkgCode = (active.snapshot && active.snapshot.systemInfo && active.snapshot.systemInfo.codigoSistema)
@@ -231,7 +231,7 @@
                 setTimeout(() => {
                     if (btn) {
                         btn.disabled = false;
-                        btn.innerHTML = prevLabel || '📎 Adjuntar al proyecto';
+                        btn.innerHTML = prevLabel || 'Adjuntar al proyecto';
                         btn.style.background = 'var(--sv-dorado)';
                         btn.style.color = 'var(--sv-marino)';
                     }
@@ -259,7 +259,7 @@
             alert('No se pudo adjuntar el PDF: ' + (e.message || e));
             if (btn) {
                 btn.disabled = false;
-                btn.innerHTML = prevLabel || '📎 Adjuntar al proyecto';
+                btn.innerHTML = prevLabel || 'Adjuntar al proyecto';
             }
         }
     };

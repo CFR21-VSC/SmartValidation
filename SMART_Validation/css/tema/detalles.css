@@ -1,1 +1,259 @@
 /* Tema nuevo sobre la pagina clasica: detalles. Colores solo desde ui/tokens.css. */
+/* Se carga al final: remata lo que las otras hojas dejaron suelto (iconos, editor GxP, pestanas, paleta, ventanas sin cuidar). */
+
+/* ── 1. Iconos de los avisos (showNotification): "info" y "aviso" quedaban como ":" o un punto ─────────
+   Las mascaras SVG de estilos.css y ventanas.css dibujaban solo un trazo y se veian como dos puntos. Se
+   reemplazan por un circulo con "i" / "!" hecho con borde y texto, sin mascara. */
+.notification.notification-info::before,
+.notification.notification-warning::before,
+.notification.notification-error::before {
+    -webkit-mask: none;
+    mask: none;
+    background: transparent;
+    border: 2px solid currentColor;
+    box-sizing: border-box;
+    color: var(--sv-neutro);
+    font: 700 var(--sv-t-1)/1 var(--sv-fuente);
+    align-items: center;
+    justify-content: center;
+}
+.notification.notification-info::before { content: "i"; }
+.notification.notification-warning::before { content: "!"; color: var(--sv-atencion); }
+.notification.notification-error::before { content: "!"; color: var(--sv-error); }
+
+/* ── 2. Editor GxP clasico: avisos neutros y compactos, letra minima de 13 px ───────────── */
+html body .vs-context-badge,
+html body .vs-context-badge-project,
+html body .vs-context-badge-template,
+html body .vs-context-badge-example {
+    background: var(--sv-fondo);
+    color: var(--sv-texto-suave);
+    border-left: 3px solid var(--sv-linea);
+    border-bottom: 1px solid var(--sv-linea);
+    font-size: var(--sv-t-2);
+    padding: 4px var(--sv-e-4);
+    min-height: 0;
+    line-height: 1.4;
+}
+html body .vs-context-badge-project { border-left-color: var(--sv-bien); }
+html body .vs-context-badge code { font-size: var(--sv-t-2); }
+html body .vs-context-badge-meta { font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+html body .vs-context-badge strong { color: var(--sv-texto); }
+
+html body .vs-visual-save-bar {
+    background: var(--sv-fondo);
+    color: var(--sv-texto-suave);
+    border-top: 1px solid var(--sv-linea);
+    font-size: var(--sv-t-2);
+    padding: 6px var(--sv-e-4);
+    gap: var(--sv-e-3);
+}
+html body .vs-visual-save-bar strong { color: var(--sv-texto); }
+html body .vs-visual-save-bar button {
+    padding: 4px 14px !important;
+    font-size: var(--sv-t-2) !important;
+}
+
+/* Botones de las dos barras del editor: nada por debajo de 13 px; solo Guardar es primario. */
+html body .vs-header button,
+html body .vs-header select,
+html body .vs-toolbar button,
+html body .vs-toolbar select,
+html body .vs-header .vs-btn-action,
+html body .vs-sign-bar button,
+html body #vsSignDocBar button {
+    font-size: var(--sv-t-2) !important;
+}
+html body .vs-status-bar,
+html body .vs-sidebar-empty,
+html body .vs-edit-stats,
+html body .vs-hdr-title,
+html body #vsSignDocBar span {
+    font-size: var(--sv-t-2) !important;
+}
+html body #vsSignDocBar { background: var(--sv-fondo) !important; border-bottom: 1px solid var(--sv-linea) !important; color: var(--sv-texto-suave) !important; padding: 4px var(--sv-e-4) !important; }
+html body #vsSignDocBar span { color: var(--sv-texto-suave) !important; font-weight: 400 !important; }
+html body #vsSignDocBar button {
+    background: var(--sv-superficie) !important; color: var(--sv-texto) !important;
+    border: 1px solid var(--sv-linea) !important; font-weight: 500 !important; padding: 4px 12px !important;
+}
+html body #vsSignDocBar button:hover { border-color: var(--sv-marino-2) !important; background: var(--sv-neutro-fondo) !important; }
+
+/* ── 3. Un solo estilo de pestanas: texto, activa con subrayado dorado y peso 600 (patron .sv-tabs del marco) ── */
+html body .vs-edit-toggle {
+    display: inline-flex;
+    gap: var(--sv-e-1);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+}
+html body .vs-edit-toggle-btn {
+    background: transparent;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    color: var(--sv-texto-suave);
+    font-size: var(--sv-t-2);
+    font-weight: 500;
+    padding: 8px var(--sv-e-3);
+}
+html body .vs-edit-toggle-btn:hover { background: var(--sv-fondo); color: var(--sv-texto); }
+html body .vs-edit-toggle-btn.active {
+    background: transparent;
+    border-bottom-color: var(--sv-dorado);
+    color: var(--sv-texto);
+    font-weight: 600;
+}
+
+#anaModal .ana-toolbar .ana-tab {
+    background: transparent;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    color: var(--sv-texto-suave);
+    font-size: var(--sv-t-2);
+    font-weight: 500;
+    padding: 0 var(--sv-e-4);
+    min-height: 44px;
+    margin: -10px 0;
+}
+#anaModal .ana-toolbar .ana-tab:hover { background: var(--sv-fondo); color: var(--sv-texto); border-color: transparent; border-bottom-color: var(--sv-linea); }
+#anaModal .ana-toolbar .ana-tab.active {
+    background: transparent;
+    border-bottom-color: var(--sv-dorado);
+    color: var(--sv-texto);
+    font-weight: 600;
+}
+#anaModal .ana-toolbar .ana-tab:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: -2px; }
+
+/* ── 4. Paleta: enlaces con el color de enlace del sistema, no el azul del navegador ──────── */
+:where(.modal, .vs-modal, #anaModal, .sys-panel) a:not([class]) {
+    color: var(--sv-marino-2);
+    text-decoration: underline;
+}
+:where(.modal, .vs-modal, #anaModal, .sys-panel) a:not([class]):hover { color: var(--sv-marino); }
+
+/* Portada del Libro: cabecera, etiquetas, campos y botones con tokens (traia #1F3C56, #C8DCEE, #EAF1F8) */
+#modalBookCoverConfig .modal-content > div:first-child { background: var(--sv-marino) !important; color: var(--sv-superficie) !important; }
+#modalBookCoverConfig .modal-content > div:first-child h3 { color: var(--sv-superficie) !important; font-size: var(--sv-t-5) !important; font-weight: 600 !important; }
+#modalBookCoverConfig .modal-content > div:first-child button { background: transparent !important; border: 1px solid var(--sv-sobre-marino-suave) !important; color: var(--sv-superficie) !important; width: 32px; height: 32px; padding: 0 !important; }
+#modalBookCoverConfig p { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-3) !important; }
+#modalBookCoverConfig label[style*="uppercase"] {
+    color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; font-weight: 600 !important;
+    text-transform: none !important; letter-spacing: 0 !important;
+}
+#modalBookCoverConfig label span { font-size: var(--sv-t-2) !important; color: var(--sv-texto-suave) !important; text-transform: none !important; }
+#modalBookCoverConfig input[type="text"],
+#modalBookCoverConfig input[type="date"],
+#modalBookCoverConfig textarea,
+#modalBookCoverConfig select {
+    background: var(--sv-superficie) !important; border: 1px solid var(--sv-linea) !important;
+    color: var(--sv-texto) !important; font-size: var(--sv-t-3) !important; border-radius: var(--sv-radio) !important;
+}
+#modalBookCoverConfig label[for="bcfLogo"] {
+    background: var(--sv-superficie) !important; border: 1px solid var(--sv-linea) !important;
+    color: var(--sv-texto) !important; font-size: var(--sv-t-2) !important; border-radius: var(--sv-radio) !important;
+}
+#modalBookCoverConfig #bcfLogoName { font-size: var(--sv-t-2) !important; color: var(--sv-texto-suave) !important; }
+#modalBookCoverConfig #bcfLogoRemove { color: var(--sv-error) !important; }
+#modalBookCoverConfig input[type="radio"] { accent-color: var(--sv-marino); }
+#modalBookCoverConfig label:has(> input[type="radio"]) {
+    border: 1px solid var(--sv-linea) !important; background: var(--sv-superficie) !important; border-radius: var(--sv-radio) !important;
+}
+#modalBookCoverConfig label:has(> input[type="radio"]:checked) { border-color: var(--sv-marino) !important; background: var(--sv-neutro-fondo) !important; }
+#modalBookCoverConfig label:has(> input[type="radio"]) div { font-size: var(--sv-t-2) !important; color: var(--sv-texto-suave) !important; }
+#modalBookCoverConfig label:has(> input[type="radio"]) div:first-child { color: var(--sv-texto) !important; font-weight: 600 !important; }
+#modalBookCoverConfig #bcfBtnCancel {
+    background: var(--sv-superficie) !important; border: 1px solid var(--sv-linea) !important; color: var(--sv-texto) !important;
+    border-radius: var(--sv-radio) !important; font-size: var(--sv-t-3) !important;
+}
+#modalBookCoverConfig #bcfBtnConfirm {
+    background: var(--sv-marino) !important; border: 1px solid var(--sv-marino) !important; color: var(--sv-superficie) !important;
+    border-radius: var(--sv-radio) !important; font-size: var(--sv-t-3) !important; font-weight: 600 !important;
+}
+#modalBookCoverConfig #bcfBtnConfirm:hover { background: var(--sv-marino-2) !important; }
+#modalBookCoverConfig button:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: 2px; }
+
+/* ── 5a. "Documentacion asociada": el boton "Adjuntar documento" estaba aplastado a una franja ── */
+#modalAssociatedDocs .modal-content > div:first-of-type { align-items: stretch; }
+#modalAssociatedDocs .btn-confirm {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--sv-e-2);
+    min-height: var(--sv-alto-control); padding: 0 var(--sv-e-4);
+    font-size: var(--sv-t-3); font-weight: 600; line-height: 1.2;
+}
+#modalAssociatedDocs .btn-confirm svg { margin: 0 !important; flex-shrink: 0; }
+#modalAssociatedDocs p { font-size: var(--sv-t-2) !important; color: var(--sv-texto-suave) !important; }
+#modalAssociatedDocs #associatedDocsList p { font-size: var(--sv-t-3) !important; }
+
+/* ── 5b. "Contexto del sistema": panel con titulo y cierre propios, como una ventana ──────── */
+.sys-panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--sv-e-3);
+    padding-bottom: var(--sv-e-3); border-bottom: 1px solid var(--sv-linea);
+}
+.sys-panel-title { margin: 0; color: var(--sv-marino); font-size: var(--sv-t-5); font-weight: 600; font-family: var(--sv-fuente); }
+.sys-panel-close {
+    min-height: 34px; padding: 0 var(--sv-e-4); background: var(--sv-superficie); color: var(--sv-texto);
+    border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); font: 500 var(--sv-t-2) var(--sv-fuente); cursor: pointer;
+}
+.sys-panel-close:hover { background: var(--sv-neutro-fondo); border-color: var(--sv-marino-2); }
+.sys-panel-close:focus-visible { outline: 2px solid var(--sv-marino-2); outline-offset: 2px; }
+.sys-panel-head + .sys-panel-section { border-top: 0; padding-top: 0; }
+/* Embebida no hay cabecera: la ventana baja unos pixeles y se ve entera, con las cuatro esquinas redondeadas. */
+.sv-embed .sys-panel {
+    top: var(--sv-e-5);
+    border-radius: 8px;
+    max-height: calc(100vh - 2 * var(--sv-e-5));
+}
+.sys-panel-field label { font-size: var(--sv-t-2); }
+
+/* ── 5c. "Comparar versiones": "Cargar archivo" y "Cambiar" con el estilo de botones; sin el violeta propio ── */
+html body #modalCmpDiff .vs-btn-secondary {
+    min-height: 34px; padding: 0 var(--sv-e-4) !important; font-size: var(--sv-t-2) !important; font-weight: 500;
+    font-family: var(--sv-fuente); background: var(--sv-superficie); color: var(--sv-texto);
+    border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); cursor: pointer;
+}
+html body #modalCmpDiff .vs-btn-secondary:hover { background: var(--sv-neutro-fondo); border-color: var(--sv-marino-2); }
+html body #modalCmpDiff div[style*="5B3A8C"] { color: var(--sv-marino-2) !important; }
+html body #modalCmpDiff #cmpDiffRunBtn { min-height: var(--sv-alto-control); font-size: var(--sv-t-3); font-weight: 600; }
+html body #modalCmpDiff #cmpDiffRunBtn:disabled { background: var(--sv-neutro-fondo) !important; color: var(--sv-texto-suave) !important; opacity: 1; cursor: not-allowed; }
+html body #modalCmpDiff .vs-project-strip-action { font-size: var(--sv-t-2); min-height: 32px; }
+html body #modalCmpDiff #cmpDiffWarning { font-size: var(--sv-t-2) !important; }
+
+/* ── 5d. Libro: ayuda "Que es el Libro" con un solo tono y letra minima de 13 px ─────────── */
+#modalBookInfo .modal-content h3 { color: var(--sv-marino) !important; border-bottom: 0; }
+#modalBookInfo .modal-content button[aria-label="Cerrar"] {
+    color: var(--sv-texto-suave) !important; font-size: var(--sv-t-5) !important; line-height: 1;
+}
+#modalBookInfo .modal-content > div[style*="border-left"] {
+    background: var(--sv-fondo) !important; border-left: 3px solid var(--sv-dorado) !important;
+    border-radius: var(--sv-radio) !important; font-size: var(--sv-t-2) !important; color: var(--sv-texto) !important;
+}
+#modalBookInfo .modal-content > div[style*="border-left"] strong[style*="color"] { color: var(--sv-marino) !important; font-size: var(--sv-t-2) !important; }
+#modalBookInfo .modal-content > div[style*="border-left"] ol,
+#modalBookInfo .modal-content > div[style*="border-left"] ul { font-size: var(--sv-t-2) !important; }
+#modalBookInfo .modal-content p { color: var(--sv-texto) !important; font-size: var(--sv-t-3) !important; }
+#modalBookInfo .modal-content { padding-bottom: var(--sv-e-4); }
+#modalBookInfo .btn-confirm { min-height: var(--sv-alto-control); padding: 0 var(--sv-e-5); font-size: var(--sv-t-3); }
+
+/* ── 5e. Dossier en vivo: patron de ventanas.css (cabecera marino), sin colores propios; letra de 12-13 px ── */
+#modalDossier .modal-content { max-width: 1040px; }
+#modalDossier #dossierTomos div[title] { min-height: 0; }
+#modalDossier .modal-content > div:first-child [style*="font-size"] { font-size: var(--sv-t-2) !important; }
+#modalDossier .modal-content > div:first-child h2,
+#modalDossier .modal-content > div:first-child h3 { font-size: var(--sv-t-5) !important; font-weight: 600 !important; }
+
+/* ── 6. "Cerrar" con una sola forma: boton secundario con texto ────────────────────────────── */
+.modal-themed-close,
+.btn-cancel[data-close],
+.cmp-cancel-btn,
+#closeAuditViewer {
+    min-height: 34px;
+    padding: 0 var(--sv-e-4);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2);
+    font-weight: 500;
+}
+
+/* El panel cerrado no debe aportar su boton "Cerrar" al arbol de accesibilidad (ni al foco): solo la cabecera. */
+.sys-panel:not(.open) .sys-panel-head { visibility: hidden; }

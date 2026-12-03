@@ -25,7 +25,6 @@
     el.style.cssText = "position:fixed;inset:0;background:var(--sv-marino);z-index:99999;display:flex;align-items:center;justify-content:center;font-family:var(--sv-fuente);";
     el.innerHTML =
       '<div style="background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-top:3px solid var(--sv-dorado);padding:36px 32px;border-radius:8px;max-width:380px;text-align:center;">' +
-      '<div style="font-size:36px;margin-bottom:14px;">⚡</div>' +
       '<div style="font-size:17px;font-weight:700;margin-bottom:8px;">Sesión reemplazada</div>' +
       '<div style="font-size:14px;color:var(--sv-texto-suave);line-height:1.6;margin-bottom:22px;">Iniciaste sesión desde otro navegador o dispositivo.<br>Tu sesión aquí fue cerrada automáticamente.</div>' +
       '<button onclick="window.SVNav.toTop(\'/session-ended.html\')" style="background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);padding:11px 28px;border-radius:6px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;width:100%;">Ver detalles de la desconexión</button>' +

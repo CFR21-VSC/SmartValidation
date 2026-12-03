@@ -307,7 +307,7 @@ async function verifyAuditTrailIntegrity() {
         totalEntries: entries.length,
         message: tamperedEntries.length === 0
             ? `Audit trail íntegro: ${entries.length} entradas verificadas`
-            : `⚠️ Manipulación detectada: ${tamperedEntries.length} entradas comprometidas`
+            : `⚠ Manipulación detectada: ${tamperedEntries.length} entradas comprometidas`
     };
 }
 
@@ -579,7 +579,7 @@ async function downloadAuditTrailJSON() {
         const entries = await getAllAuditEntries();
 
         if (entries.length === 0) {
-            alert('⚠️ No hay entradas en el audit trail para exportar.\n\nEl sistema registra automáticamente las acciones a medida que trabajas.\n\nSugerencia: Recarga la página (F5) para registrar la entrada inicial del sistema.');
+            alert('⚠ No hay entradas en el audit trail para exportar.\n\nEl sistema registra automáticamente las acciones a medida que trabajas.\n\nSugerencia: Recarga la página (F5) para registrar la entrada inicial del sistema.');
             return false;
         }
 
@@ -614,7 +614,7 @@ async function downloadAuditTrailJSON() {
         return true;
     } catch (error) {
         console.error('Error exportando audit trail JSON:', error);
-        alert('❌ Error al exportar audit trail:\n\n' + error.message + '\n\nRevisa la consola (F12) para más detalles.');
+        alert('Error al exportar audit trail:\n\n' + error.message + '\n\nRevisa la consola (F12) para más detalles.');
         return false;
     }
 }
@@ -627,7 +627,7 @@ async function exportAuditTrailPDF() {
         const entries = await getAllAuditEntries();
 
         if (entries.length === 0) {
-            alert('⚠️ No hay entradas en el audit trail para exportar.\n\nEl sistema registra automáticamente las acciones a medida que trabajas.\n\nSugerencia: Recarga la página (F5) para registrar la entrada inicial del sistema.');
+            alert('⚠ No hay entradas en el audit trail para exportar.\n\nEl sistema registra automáticamente las acciones a medida que trabajas.\n\nSugerencia: Recarga la página (F5) para registrar la entrada inicial del sistema.');
             return false;
         }
 
@@ -1480,11 +1480,11 @@ async function showAuditTrailViewer() {
         `;
         header.innerHTML = `
             <div>
-                <h2 style="margin: 0; font-size: 22px;">Audit Trail - Historial de Acciones</h2>
+                <h2 style="margin: 0; font-size: 22px;">Audit trail: historial de acciones</h2>
                 <p style="margin: 5px 0 0 0; font-size: 13px; opacity: 0.9;">${entries.length} entradas registradas</p>
             </div>
             <button id="closeAuditViewer" style="background: transparent; border: 1.5px solid var(--sv-sobre-marino-suave); color: var(--sv-superficie); padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 700;">
-                Cerrar [ESC]
+                Cerrar
             </button>
         `;
 
@@ -1654,8 +1654,8 @@ function generateReadableDetails(entry) {
             addRow('Descripción anterior', before.description);
         }
         if (after.resultado) addRow('Resultado', after.resultado, true);
-        if (after.hasImage !== undefined) addRow('Tiene imagen', after.hasImage ? 'Sí 🖼️' : 'No');
-        if (after.isTable !== undefined) addRow('Es tabla', after.isTable ? 'Sí 📊' : 'No');
+        if (after.hasImage !== undefined) addRow('Tiene imagen', after.hasImage ? 'Sí (con imagen)' : 'No');
+        if (after.isTable !== undefined) addRow('Es tabla', after.isTable ? 'Sí (tabla)' : 'No');
 
         // Para movimientos
         if (after.direction) {
@@ -1743,7 +1743,7 @@ function generateReadableDetails(entry) {
         html += `
             <tr style="background: var(--sv-error-fondo);">
                 <td colspan="2" style="padding: 12px; color: var(--sv-error); font-weight: 600;">
-                    ⚠️ Error: ${details.error}
+                    ⚠ Error: ${details.error}
                 </td>
             </tr>
         `;
@@ -1799,7 +1799,7 @@ function showEntryDetailsModal(entry) {
                     <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--sv-sobre-marino-suave);">${timeStr}</p>
                 </div>
                 <button id="closeEntryDetails" style="background: transparent; border: 1.5px solid var(--sv-sobre-marino-suave); color: var(--sv-superficie); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">
-                    Cerrar [ESC]
+                    Cerrar
                 </button>
             </div>
 
@@ -1930,7 +1930,7 @@ function generateAuditRowHTML(entry, index) {
     // Mostrar jerarquía si existe
     if (entry.hierarchyPath && entry.hierarchyPath !== '-') {
         contextHTML += `<div style="font-size: 12px; color: var(--sv-texto-suave); margin-bottom: 3px;">
-            📂 ${entry.hierarchyPath}
+            ${entry.hierarchyPath}
         </div>`;
     }
 
@@ -1972,10 +1972,10 @@ function generateAuditRowHTML(entry, index) {
             detailsSummary += `<br><span style="font-size: 12px; padding: 2px 6px; border-radius: 3px; background: ${after.resultado === 'OK' ? 'var(--sv-bien-fondo)' : 'var(--sv-error-fondo)'}; color: ${after.resultado === 'OK' ? 'var(--sv-bien)' : 'var(--sv-error)'};">${after.resultado}</span>`;
         }
         if (after?.hasImage) {
-            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">🖼️</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">con imagen</span>`;
         }
         if (after?.isTable) {
-            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📊</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">tabla</span>`;
         }
 
         // Para movimientos de evidencias
@@ -2011,11 +2011,11 @@ function generateAuditRowHTML(entry, index) {
     else if (entry.action.includes('EXPORT')) {
         detailsSummary = `<strong>${after?.entityName || entry.entityName || 'Exportación'}</strong>`;
         if (entry.action === 'EXPORT_PDF') {
-            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📄</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">PDF</span>`;
         } else if (entry.action === 'EXPORT_JSON' || entry.action === 'EXPORT_AUDIT_JSON') {
-            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📋</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">JSON</span>`;
         } else if (entry.action === 'EXPORT_EXCEL') {
-            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📊</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">Excel</span>`;
         }
     }
     // Para importaciones
@@ -2030,7 +2030,7 @@ function generateAuditRowHTML(entry, index) {
         }
     }
     else if (entry.action === 'CLEAR_CACHE') {
-        detailsSummary = `<strong style="color: var(--sv-atencion);">Cache limpiado</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-atencion);">Caché limpiado</strong>`;
     }
     // Para selecciones
     else if (entry.action.includes('SELECT')) {
@@ -2062,7 +2062,7 @@ function generateAuditRowHTML(entry, index) {
 
     // Agregar errores si existen (SIEMPRE visible)
     if (entry.details?.error) {
-        detailsSummary += `<br><span style="color: var(--sv-error); font-weight: 600; font-size: 12px;">⚠️ ${entry.details.error}</span>`;
+        detailsSummary += `<br><span style="color: var(--sv-error); font-weight: 600; font-size: 12px;">⚠ ${entry.details.error}</span>`;
     }
 
     // Si aún está vacío (no debería pasar), mostrar algo genérico
@@ -2263,7 +2263,7 @@ async function showValidationTeamModal() {
         modal.innerHTML = `
             <div style="background: var(--sv-superficie); padding: 30px; border-radius: 10px; border: 1px solid var(--sv-linea); border-top: 3px solid var(--sv-dorado); max-width: 500px; width: 90%; box-shadow: 0 24px 64px color-mix(in srgb, var(--sv-marino) 45%, transparent);">
                 <h2 style="margin: 0 0 16px 0; color: var(--sv-marino); font-size: 18px;">
-                    📋 Iniciar Sesión de Validación
+                    Iniciar Sesión de Validación
                 </h2>
                 <p style="color: var(--sv-texto-suave); margin-bottom: 20px; font-size: 13px;">
                     Ingresa los datos del equipo de validación para esta sesión.

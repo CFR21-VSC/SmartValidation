@@ -201,7 +201,7 @@
                 '<small style="display:block; margin-top:6px;">' + String(renderErr.message || renderErr) + '</small>' +
                 '<br><button type="button" onclick="vsSwitchEditMode(\'json\')" ' +
                 'style="margin-top:10px;padding:4px 12px;background:var(--sv-dorado);color:var(--sv-marino);border:none;border-radius:4px;cursor:pointer;font-weight:700;">' +
-                '⚙ Ver en modo Técnico</button></div>';
+                'Ver en modo Técnico</button></div>';
         }
     }
 
@@ -248,7 +248,7 @@
         // Conservar el valor seleccionado si todavía existe
         const prev = sel.value;
         if (pkg.length === 0) {
-            sel.innerHTML = '<option value="">📂 Sin docs en el proyecto activo</option>';
+            sel.innerHTML = '<option value="">Sin docs en el proyecto activo</option>';
             sel.disabled = true;
             sel.style.opacity = '0.6';
             return;
@@ -261,7 +261,7 @@
             const ai = ORDER.indexOf(a.type), bi = ORDER.indexOf(b.type);
             return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
         });
-        sel.innerHTML = '<option value="">📂 Docs del proyecto activo (' + sorted.length + ')</option>' +
+        sel.innerHTML = '<option value="">Docs del proyecto activo (' + sorted.length + ')</option>' +
             sorted.map((d, i) => {
                 // El value es el índice en window.packageDocs (no en sorted), para save lookup
                 const realIdx = global.packageDocs.indexOf(d);
@@ -610,10 +610,10 @@
             label = 'Editando del proyecto activo: <code>' + escapeHtml(ctx.type) + '</code> · <strong>' + escapeHtml(ctx.code || '?') + '</strong>' + (ctx.version ? ' v' + escapeHtml(ctx.version) : '');
             meta = ctx.fromChip
                 ? 'Abierto desde el acceso directo ' + escapeHtml(ctx.fromChip) + '. La plantilla vacía sigue disponible en el selector de plantillas.'
-                : 'Los cambios se persisten con <strong>💾 Guardar al proyecto</strong>';
+                : 'Los cambios se persisten con <strong>Guardar al proyecto</strong>';
             if (saveBtn) { saveBtn.disabled = false; saveBtn.style.opacity = '1'; }
         } else if (ctx.kind === 'template') {
-            icon = '📄';
+            icon = '';
             label = 'Editando plantilla vacía: <code>' + escapeHtml(ctx.name || '?') + '</code>';
             meta = 'NO asociada al proyecto — descargá el JSON o importalo después';
             if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
@@ -856,7 +856,7 @@
                 status.textContent = 'Cargá una plantilla para comenzar';
                 status.className = 'vs-status-bar';
             }
-            if (stats) stats.textContent = '0 lineas';
+            if (stats) stats.textContent = '0 líneas';
             vsUpdateInfoBar(null);
             vsRenderOutline(null);
             if (window.ValidationSuite && window.ValidationSuite.ncrSnippets) {
@@ -879,7 +879,7 @@
             const tipo = parsed.type || '?';
 
             if (stats) {
-                stats.textContent = `${tipo} · ${sectionCount} secc. · ${lineCount} lineas · ${(charCount / 1024).toFixed(1)} KB`;
+                stats.textContent = `${tipo} · ${sectionCount} secc. · ${lineCount} líneas · ${(charCount / 1024).toFixed(1)} KB`;
             }
 
             if (status) {
@@ -908,7 +908,7 @@
             }
             if (stats) {
                 const lineCount = text.split('\n').length;
-                stats.textContent = `${lineCount} lineas (con error)`;
+                stats.textContent = `${lineCount} líneas (con error)`;
             }
             // No limpiar info ni outline asi el usuario sigue viendo el doc
             // mientras corrige el error
@@ -981,16 +981,16 @@
 
         // Grupo: Metadata
         html.push('<div class="vs-tree-group">Metadata</div>');
-        html.push(buildTreeItem('Paquete',      `"package":`,      '📦', null, null, 'header'));
-        html.push(buildTreeItem('Documento',    `"document":`,     '📄', null, null, 'header'));
-        html.push(buildTreeItem('Trazabilidad', `"trazabilidad":`, '🔗', null, null, 'header'));
+        html.push(buildTreeItem('Paquete',      `"package":`,      null, null, null, 'header'));
+        html.push(buildTreeItem('Documento',    `"document":`,     null, null, null, 'header'));
+        html.push(buildTreeItem('Trazabilidad', `"trazabilidad":`, null, null, null, 'header'));
 
         // Grupo: Control y Aprobaciones
         const ccCount = (data.controlCambios || []).length;
         const apCount = (data.matrizAprobaciones || []).length;
         html.push('<div class="vs-tree-group">Control & Aprobaciones</div>');
-        html.push(buildTreeItem(`Control de Cambios (${ccCount})`,   `"controlCambios":`,    '📝', null, null, 'cc'));
-        html.push(buildTreeItem(`Matriz Aprobaciones (${apCount})`,  `"matrizAprobaciones":`, '✍️', null, null, 'ma'));
+        html.push(buildTreeItem(`Control de Cambios (${ccCount})`,   `"controlCambios":`,    null, null, null, 'cc'));
+        html.push(buildTreeItem(`Matriz Aprobaciones (${apCount})`,  `"matrizAprobaciones":`, null, null, null, 'ma'));
 
         // Grupo: Secciones del documento
         const secciones = data.secciones || [];
@@ -1016,7 +1016,7 @@
         // Grupo: Otros
         if (data.notaFirmas !== undefined) {
             html.push('<div class="vs-tree-group">Otros</div>');
-            html.push(buildTreeItem('Nota de Firmas', `"notaFirmas":`, '📌', null, null, 'header'));
+            html.push(buildTreeItem('Nota de Firmas', `"notaFirmas":`, null, null, null, 'header'));
         }
 
         tree.innerHTML = html.join('');
@@ -1692,10 +1692,10 @@
             if (folderPath) {
                 if (pathLabel) pathLabel.textContent = folderPath;
                 strip.style.display = 'flex';
-                if (btnVincular) { btnVincular.textContent = '📁 Cambiar carpeta'; btnVincular.style.opacity = '1'; }
+                if (btnVincular) { btnVincular.textContent = 'Cambiar carpeta'; btnVincular.style.opacity = '1'; }
             } else {
                 strip.style.display = 'none';
-                if (btnVincular) { btnVincular.textContent = '📁 Vincular carpeta'; btnVincular.style.opacity = '1'; }
+                if (btnVincular) { btnVincular.textContent = 'Vincular carpeta'; btnVincular.style.opacity = '1'; }
             }
         }
     }
@@ -1721,7 +1721,7 @@
 
         var title = document.createElement('div');
         title.style.cssText = 'font-size:14px;font-weight:700;color:var(--sv-texto);';
-        title.textContent = '📁 Vincular carpeta al proyecto';
+        title.textContent = 'Vincular carpeta al proyecto';
 
         var desc = document.createElement('div');
         desc.style.cssText = 'font-size:12px;color:var(--sv-texto-suave);line-height:1.5;';
@@ -1767,7 +1767,7 @@
                 document.body.removeChild(overlay);
                 vsInitFolderStrip(_activeSrvProjectId, newPath || null);
                 if (typeof global.showNotification === 'function') {
-                    global.showNotification(newPath ? 'Carpeta vinculada. Usá "🔄 Sincronizar" para importar los JSONs.' : 'Carpeta desvinculada.', 'success');
+                    global.showNotification(newPath ? 'Carpeta vinculada. Usá "Sincronizar" para importar los JSONs.' : 'Carpeta desvinculada.', 'success');
                 }
             } catch (e) {
                 errMsg.textContent = '⚠ Error de red: ' + e.message;
@@ -1794,12 +1794,12 @@
     global.vsSyncFromFolder = async function () {
         if (!_activeSrvProjectId) return;
         var btn = document.getElementById('vsBtnSyncFolder');
-        if (btn) { btn.disabled = true; btn.textContent = '⏳ Escaneando...'; }
+        if (btn) { btn.disabled = true; btn.textContent = 'Escaneando...'; }
 
         try {
             var r = await fetch('/api/projects/' + encodeURIComponent(_activeSrvProjectId) + '/folder-scan');
             var data = await r.json();
-            if (btn) { btn.disabled = false; btn.textContent = '🔄 Sincronizar'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Sincronizar'; }
             if (!data.ok) { alert('Error: ' + data.error); return; }
             if (!data.files || !data.files.length) {
                 alert('La carpeta está vacía o no contiene archivos JSON.');
@@ -1807,7 +1807,7 @@
             }
             _vsShowFolderSyncOverlay(data.folder_path, data.files);
         } catch (e) {
-            if (btn) { btn.disabled = false; btn.textContent = '🔄 Sincronizar'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Sincronizar'; }
             alert('Error al escanear carpeta: ' + e.message);
         }
     };
@@ -1821,7 +1821,7 @@
 
         var title = document.createElement('div');
         title.style.cssText = 'font-size:15px;font-weight:700;color:var(--sv-texto);';
-        title.textContent = '📁 Archivos en la carpeta vinculada';
+        title.textContent = 'Archivos en la carpeta vinculada';
 
         var pathEl = document.createElement('div');
         pathEl.style.cssText = 'font-size:10px;font-family:monospace;color:var(--sv-texto-suave);background:var(--sv-superficie);padding:5px 8px;border-radius:4px;word-break:break-all;';
@@ -1863,7 +1863,7 @@
                 btnImp.style.cssText = 'background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;';
                 btnImp.textContent = '↓ Importar';
                 btnImp.onclick = async function () {
-                    btnImp.disabled = true; btnImp.textContent = '⏳';
+                    btnImp.disabled = true; btnImp.textContent = '…';
                     await _vsImportFolderFiles([f.filename]);
                     f.already_imported = true;
                     right.style.color = 'var(--sv-bien)'; right.textContent = '✓ importado';
@@ -1892,7 +1892,7 @@
             btnAll.style.cssText = 'background:var(--sv-marino);color:var(--sv-superficie);border:1px solid var(--sv-marino);border-radius:6px;padding:7px 16px;font-size:12px;font-weight:700;cursor:pointer;';
             btnAll.textContent = '↓ Importar todos los nuevos (' + newFiles.length + ')';
             btnAll.onclick = async function () {
-                btnAll.disabled = true; btnAll.textContent = '⏳ Importando...';
+                btnAll.disabled = true; btnAll.textContent = 'Importando...';
                 var count = await _vsImportFolderFiles(newFiles.map(function (f) { return f.filename; }));
                 document.body.removeChild(overlay);
                 if (typeof global.showNotification === 'function') {

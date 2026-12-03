@@ -158,7 +158,7 @@
   <div class="ana-header">
     <span class="ana-title">Análisis de Trazabilidad GxP</span>
     <span class="ana-ping checking" id="anaPing">Verificando motor…</span>
-    <button class="ana-close" id="anaClose">✕</button>
+    <button class="ana-close" id="anaClose" aria-label="Cerrar" title="Cerrar">✕</button>
   </div>
 
   <div class="ana-score-bar" id="anaScoreBar" style="display:none">
@@ -178,7 +178,7 @@
     <div class="ana-spacer"></div>
     <label class="ana-file-lbl" title="Subir Excel de ejecución para análisis de resultados">
       <input type="file" id="anaFileInput" accept=".xlsx,.xls">
-      ⬆ Excel ejecución
+      Excel ejecución
     </label>
     <button class="ana-btn ana-btn-primary" id="anaBtnAnalyze">Analizar ciclo</button>
     <button class="ana-btn ana-btn-secondary" id="anaBtnExport" style="display:none">Exportar CSV</button>

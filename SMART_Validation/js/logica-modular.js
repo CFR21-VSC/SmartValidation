@@ -350,7 +350,7 @@ function _updatePendingSyncIndicator(count) {
         el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
         document.body.appendChild(el);
     }
-    el.textContent = `⏳ ${count} cambio(s) sin sincronizar`;
+    el.textContent = `${count} cambio(s) sin sincronizar`;
     el.title = 'Hay cambios guardados en este dispositivo que todavía no llegaron al servidor. Se reintenta solo, no cierres el navegador sin conexión.';
 }
 
@@ -1524,7 +1524,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                         const added = plan.addedProtocols.length + plan.addedGroups.length + plan.addedTests.length;
                         if (added > 0) {
                             _applyStructuralMerge(plan);
-                            showNotification(`🔄 ${added} elemento(s) nuevo(s) del proyecto sincronizados`);
+                            showNotification(`${added} elemento(s) nuevo(s) del proyecto sincronizados`);
                         }
                         await imageSyncPromise;
                         localStorage.setItem(`_serverSyncFrom_${localId}`, String(serverUpdated));
@@ -1539,7 +1539,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                         ub.id = '_serverUpdateBanner';
                         ub.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--sv-marino);color:var(--sv-superficie);padding:12px 20px;border-radius:8px;display:flex;align-items:center;gap:14px;z-index:99990;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);font-size:13px;max-width:92vw;';
                         ub.innerHTML = `<span>Hay cambios nuevos del proyecto en el servidor.</span>
-                            <button id="_btnReloadUpdate" style="background:var(--sv-superficie);color:var(--sv-marino);border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">🔄 Actualizar</button>
+                            <button id="_btnReloadUpdate" style="background:var(--sv-superficie);color:var(--sv-marino);border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">Actualizar</button>
                             <button id="_btnDismissUpdate" style="background:none;border:none;color:var(--sv-sobre-marino);font-size:16px;cursor:pointer;line-height:1;padding:0 4px;">✕</button>`;
                         document.body.appendChild(ub);
                         document.getElementById('_btnDismissUpdate').onclick = () => ub.remove();
@@ -1648,7 +1648,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         if (conflicts.length) {
             showNotification(`⚠ ${conflicts.length} elemento(s) fueron modificados en otra sesión: se conservó la versión del servidor`, 'error');
         } else if (n > 0) {
-            showNotification(`🔄 ${n} cambio(s) de otra sesión sincronizados`);
+            showNotification(`${n} cambio(s) de otra sesión sincronizados`);
         }
     }
     window.addEventListener('vs:sync-rejected', (ev) => {
@@ -1656,7 +1656,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         const ahora = Date.now();
         if (window._lastSyncRejected && window._lastSyncRejected.v === v && ahora - window._lastSyncRejected.t < 60000) return;
         window._lastSyncRejected = { v, t: ahora };
-        showNotification('⛔ El servidor rechazó el cambio: ' + v, 'error');
+        showNotification('El servidor rechazó el cambio: ' + v, 'error');
     });
     window.addEventListener('vs:server-changes', (ev) => {
         try { _applyServerChangesToLive(ev.detail); } catch (e) { console.warn('[sync] no se pudo aplicar cambios del servidor:', e); }
@@ -2764,7 +2764,7 @@ function renderPackagePanel() {
                     ${refsLine ? `<div style="font-size:10px; color:#5a5a5a; font-style:italic; margin-top:2px;">${refsLine}</div>` : ''}
                 </div>
                 <div style="display:flex; gap:2px; flex-shrink:0;">
-                    ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${d.code.replace(/'/g, "\\'")}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'">✏️</button>` : ''}
+                    ${d.type !== 'PEOPLE' ? `<button onclick="openProjectDocEditor('${d.code.replace(/'/g, "\\'")}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'" aria-label="Editar documento">Editar</button>` : ''}
                     <button onclick="quitarDocDelPanel('${d.code.replace(/'/g, "\\'")}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>
                 </div>
             </div>
@@ -2775,18 +2775,18 @@ function renderPackagePanel() {
 // ── Dossier en Vivo ──────────────────────────────────────────────────────────
 
 const TOMOS_CONFIG = [
-    { num: 'I',   title: 'Planificación y Requisitos', color: '#1F3C56',
+    { num: 'I',   title: 'Planificación y Requisitos', color: 'var(--sv-marino)',
       docs: ['HLRA','VP','URS','FRS','DS'] },
-    { num: 'II',  title: 'Análisis de Riesgos',        color: '#B85F0F',
-      docs: ['RA','IRA','RRM','MTR'] },    { num: 'III', title: 'Calificación IQ',            color: '#1E7E34',
+    { num: 'II',  title: 'Análisis de Riesgos',        color: 'var(--sv-marino)',
+      docs: ['RA','IRA','RRM','MTR'] },    { num: 'III', title: 'Calificación IQ',            color: 'var(--sv-marino)',
       docs: ['PIQ','IIQ','RIQ'] },
-    { num: 'IV',  title: 'Calificación OQ',            color: '#3F6688',
+    { num: 'IV',  title: 'Calificación OQ',            color: 'var(--sv-marino)',
       docs: ['POQ','IOQ','NCR','ROQ'] },
-    { num: 'V',   title: 'Calificación PQ',            color: '#7B1F1F',
+    { num: 'V',   title: 'Calificación PQ',            color: 'var(--sv-marino)',
       docs: ['PPQ','IPQ','RPQ'] },
-    { num: 'VI',  title: 'Cierre y Sumario',           color: '#5a2d82',
+    { num: 'VI',  title: 'Cierre y Sumario',           color: 'var(--sv-marino)',
       docs: ['VSR'] },
-    { num: 'VII', title: 'Anexos y planillas',         color: '#5a5a5a',
+    { num: 'VII', title: 'Anexos y planillas',         color: 'var(--sv-marino)',
       docs: ['AEX','EVRA','EVPROT','EVIR'] },
 ];
 
@@ -2803,11 +2803,11 @@ const DOC_LABELS = {
 };
 
 const DOSSIER_STATUS_CFG = {
-    pendiente:   { label:'Pendiente',   bg:'#f5f5f5', border:'#ddd',    color:'#999',    dot:'○' },
-    local:       { label:'Local',       bg:'#E3F2FD', border:'#90CAF9', color:'#1565C0', dot:'◉' },
-    publicado:   { label:'Borrador',    bg:'#FFF8E1', border:'#FFE082', color:'#F57F17', dot:'◎' },
-    en_revision: { label:'En revisión', bg:'#FFF3E0', border:'#FFCC80', color:'#E65100', dot:'◑' },
-    aprobado:    { label:'Aprobado',    bg:'#E8F5E9', border:'#A5D6A7', color:'#1E7E34', dot:'●' },
+    pendiente:   { label:'Pendiente',   bg:'var(--sv-fondo)', border:'var(--sv-linea)', color:'var(--sv-texto-suave)', dot:'○' },
+    local:       { label:'Local',       bg:'var(--sv-neutro-fondo)', border:'var(--sv-linea)', color:'var(--sv-neutro)', dot:'◉' },
+    publicado:   { label:'Borrador',    bg:'var(--sv-atencion-fondo)', border:'var(--sv-linea)', color:'var(--sv-atencion)', dot:'◎' },
+    en_revision: { label:'En revisión', bg:'var(--sv-neutro-fondo)', border:'var(--sv-marino-2)', color:'var(--sv-marino-2)', dot:'◑' },
+    aprobado:    { label:'Aprobado',    bg:'var(--sv-bien-fondo)', border:'var(--sv-bien)', color:'var(--sv-bien)', dot:'●' },
 };
 
 let _serverDocs       = {};   // { 'URS': { status, version, updated_at }, … }
@@ -2854,11 +2854,11 @@ function renderDossierView() {
                 display:flex; flex-direction:column; gap:3px; min-width:0;">
               <div style="display:flex; align-items:center; gap:5px;">
                 <span style="color:${cfg.color}; font-size:16px; line-height:1;">${cfg.dot}</span>
-                <span style="font-weight:700; font-size:11px; color:${cfg.color}; letter-spacing:0.5px;">${type}</span>
+                <span style="font-weight:700; font-size:13px; color:${cfg.color}; letter-spacing:0.5px;">${type}</span>
                 ${verTag ? `<span style="font-size:12px; color:var(--sv-texto-suave); margin-left:auto;">${verTag}</span>` : ''}
               </div>
-              <div style="font-size:12px; color:var(--sv-texto); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${DOC_LABELS[type] || ''}</div>
-              <div style="font-size:9px; font-weight:700; color:${cfg.color}; text-transform:uppercase; letter-spacing:0.6px;">${cfg.label}</div>
+              <div style="font-size:13px; color:var(--sv-texto); overflow-wrap:anywhere;">${DOC_LABELS[type] || ''}</div>
+              <div style="font-size:12px; font-weight:600; color:${cfg.color};">${cfg.label}</div>
             </div>`;
         }).join('');
 
@@ -2867,19 +2867,19 @@ function renderDossierView() {
 
         return `<div style="margin-bottom:22px;">
           <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-            <div style="background:${tomo.color}; color:#fff; font-size:10px; font-weight:800;
+            <div style="background:var(--sv-marino); color:var(--sv-superficie); font-size:12px; font-weight:600;
               padding:3px 10px; border-radius:4px; letter-spacing:0.5px; white-space:nowrap;">
               TOMO ${tomo.num}
             </div>
             <span style="font-weight:600; font-size:13px; color:var(--sv-marino);">${tomo.title}</span>
-            <span style="margin-left:auto; font-size:11px; color:${pctColor}; font-weight:600; white-space:nowrap;">
+            <span style="margin-left:auto; font-size:12px; color:${pctColor}; font-weight:600; white-space:nowrap;">
               ${tomoDone}/${tomo.docs.length} aprobados
             </span>
             <div style="width:80px; height:6px; background:var(--sv-linea); border-radius:3px; overflow:hidden; flex-shrink:0;">
               <div style="width:${pct}%; height:100%; background:${pctColor}; border-radius:3px; transition:width 0.5s;"></div>
             </div>
           </div>
-          <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:6px;">${cells}</div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:6px;">${cells}</div>
         </div>`;
     }).join('');
 
@@ -2898,10 +2898,10 @@ function renderDossierView() {
         ${mkBadge('◑', nRevision,  'var(--sv-atencion)', 'En revisión')}
         ${mkBadge('◉', nLocal,     'var(--sv-neutro)', 'Solo local')}
         ${mkBadge('○', nPendiente, 'var(--sv-texto-suave)',    'Pendientes')}
-        <span style="margin-left:auto; font-size:10px; color:#aaa;">
+        <span style="margin-left:auto; font-size:12px; color:var(--sv-texto-suave);">
           actualizado ${fetchedAt}
           <button onclick="refreshServerDocStatus()" style="margin-left:8px;
-            background:none; border:none; color:#1565C0; cursor:pointer; font-size:11px; padding:0 2px;
+            background:none; border:none; color:var(--sv-marino-2); cursor:pointer; font-size:12px; padding:0 2px;
             text-decoration:underline;">↻ actualizar</button>
         </span>
       </div>`;
@@ -3399,7 +3399,7 @@ async function buildAexFromGestor() {
                 parrafos: [
                     testsConEvidencia.length === 0
                         ? (testsAlcance.length > 0
-                            ? 'Hay ' + testsAlcance.length + ' Test Cases registrados sin fotos adjuntas. Use "📸 Cargar fotos reales (JSON)" en el menú principal para importar las evidencias del protocolo y generar el AEX completo.'
+                            ? 'Hay ' + testsAlcance.length + ' Test Cases registrados sin fotos adjuntas. Use "Cargar fotos reales (JSON)" en el menú principal para importar las evidencias del protocolo y generar el AEX completo.'
                             : 'No se ha capturado evidencia documentada en esta sesión. Este anexo se emite vacío como registro estructural.')
                         : ('Los ' + testsConEvidencia.length + ' Test Cases ejecutados con evidencia documentada arrojan: ' + stats.PASS + ' PASS, ' + stats.FAIL + ' FAIL, ' + stats.OBS + ' OBS' + (stats.NA ? ', ' + stats.NA + ' NA' : '') + '. Total de ' + totalEvidencias + ' evidencias capturadas formalmente.'),
                     'La evidencia capturada cumple los requisitos de integridad y trazabilidad establecidos en 21 CFR Part 11 §11.10(b) y EU Annex 11 §9. Cada captura está vinculada a su Test Case origen, su requisito URS y su componente IRA correspondiente (cuando aplica).',
@@ -3774,7 +3774,7 @@ async function mergeEvidencePhotos(file) {
 
     const ok = await drpConfirm(
         `Cargar ${raw.tests.length} tests con ${totalPhotos} foto(s) del archivo "${file.name}"?\n\nLos documentos del paquete (packageDocs) no se modifican.`,
-        '📸 Cargar evidencias reales', 'info'
+        'Cargar evidencias reales', 'info'
     );
     if (!ok) return;
 
@@ -4489,7 +4489,7 @@ async function restoreBackup(backupKey) {
 
 function downloadZipIndex() {
     if (!window._lastZipIndex) {
-        showNotification('Exporta el ZIP primero para generar el indice', 'warning');
+        showNotification('Exportá el ZIP primero para generar el índice', 'warning');
         return;
     }
     const blob = new Blob([window._lastZipIndex], { type: 'text/plain' });
@@ -4500,7 +4500,7 @@ function downloadZipIndex() {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
-    showNotification('Indice de trazabilidad descargado');
+    showNotification('Índice de trazabilidad descargado');
 }
 
 function openZipExportModal() {
@@ -4738,7 +4738,7 @@ async function executeZipExport() {
                 return;
             } catch (pickerErr) {
                 if (pickerErr.name === 'AbortError') {
-                    showNotification('Exportacion cancelada', 'warning');
+                    showNotification('Exportación cancelada', 'warning');
                     progressDiv.style.display = 'none';
                     document.getElementById('btnExportZip').disabled = false;
                     return;
@@ -5125,7 +5125,7 @@ function initButtonListeners() {
             const exportType = document.querySelector('input[name="exportType"]:checked');
 
             if (!exportType) {
-                drpAlert('Selecciona un tipo de exportacion', 'Exportacion', 'warning');
+                drpAlert('Seleccioná un tipo de exportación', 'Exportación', 'warning');
                 return;
             }
 
@@ -5144,7 +5144,7 @@ function initButtonListeners() {
 
                 const selectedEvidence = document.querySelector('.evidence-item.selected');
                 if (!selectedEvidence) {
-                    drpAlert('Selecciona una evidencia primero', 'Sin seleccion', 'warning');
+                    drpAlert('Seleccioná una evidencia primero', 'Sin selección', 'warning');
                     return;
                 }
 
@@ -5162,7 +5162,7 @@ function initButtonListeners() {
                 const selectedTestId = testSelector?.value;
 
                 if (!selectedTestId) {
-                    drpAlert('Selecciona una prueba para exportar', 'Exportacion', 'warning');
+                    drpAlert('Seleccioná una prueba para exportar', 'Exportación', 'warning');
                     return;
                 }
 
@@ -5185,7 +5185,7 @@ function initButtonListeners() {
                 const selectedFolderId = folderSelector?.value;
 
                 if (!selectedFolderId) {
-                    drpAlert('Selecciona una carpeta para exportar', 'Exportacion', 'warning');
+                    drpAlert('Seleccioná una carpeta para exportar', 'Exportación', 'warning');
                     return;
                 }
 
@@ -5308,9 +5308,9 @@ function initButtonListeners() {
             const result = await window.AuditTrail.verifyAuditTrailIntegrity();
 
             if (result.valid) {
-                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}`, 'Integridad Verificada', 'success');
+                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}`, 'Integridad verificada', 'success');
             } else {
-                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}\nEntradas comprometidas: ${result.tamperedEntries.length}`, 'Manipulacion Detectada', 'error');
+                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}\nEntradas comprometidas: ${result.tamperedEntries.length}`, 'Manipulación detectada', 'error');
                 console.error('Entradas con problemas:', result.tamperedEntries);
             }
         });
@@ -5723,8 +5723,8 @@ function closeModal(modalId) {
             pendingFinalize = null;
             window.pendingFinalize = null;
             const h3 = modal.querySelector('h3');
-            if (h3 && h3.textContent.startsWith('Finalizar Protocolo:')) {
-                h3.textContent = 'Finalizar Proyecto';
+            if (h3 && h3.textContent.startsWith('Finalizar protocolo:')) {
+                h3.textContent = 'Finalizar proyecto';
             }
         }
 
@@ -6835,7 +6835,7 @@ function createTestElement(test) {
 
     testDiv.innerHTML = `
         <div class="test-item-header">
-            <span class="test-item-icon">📋</span>
+            <span class="test-item-icon" aria-hidden="true"></span>
             <span>${tcBadge}${escapeHtml(test.name)}${finalized}</span>
             <span class="test-item-count">${evidenceCount}</span>
         </div>
@@ -6877,7 +6877,7 @@ function showTestContextMenu(event, testId) {
         items = `<button disabled>Bloqueado (${reason} finalizado)</button>`;
     } else if (test && test.finalized) {
         items = `
-            <button onclick="duplicateTest('${testId}')">Duplicar Prueba</button>
+            <button onclick="duplicateTest('${testId}')">Duplicar prueba</button>
             <button onclick="moveTestUp('${testId}')">Subir</button>
             <button onclick="moveTestDown('${testId}')">Bajar</button>
         `;
@@ -6885,7 +6885,7 @@ function showTestContextMenu(event, testId) {
         items = `
             <button onclick="editTestName('${testId}')">Editar (nombre + TC)</button>
             <button onclick="showMoveTestModal('${testId}')">Mover a carpeta</button>
-            <button onclick="duplicateTest('${testId}')">Duplicar Prueba</button>
+            <button onclick="duplicateTest('${testId}')">Duplicar prueba</button>
             <button onclick="moveTestUp('${testId}')">Subir</button>
             <button onclick="moveTestDown('${testId}')">Bajar</button>
             <button onclick="deleteTest('${testId}')" style="color:var(--vsc-rojo);">Eliminar</button>
@@ -6936,16 +6936,16 @@ function showProtocolContextMenu(event, protocolId) {
     // Opciones de edición — bloqueadas si el protocolo o el proyecto está finalizado
     if (!isFinalized && !projectLocked) {
         items += `<button onclick="editProtocolName('${protocolId}')">Renombrar</button>`;
-        items += `<button onclick="editProtocolCode('${protocolId}')">Editar Código</button>`;
-        items += `<button onclick="editProtocolType('${protocolId}')">Cambiar Tipo</button>`;
+        items += `<button onclick="editProtocolCode('${protocolId}')">Editar código</button>`;
+        items += `<button onclick="editProtocolType('${protocolId}')">Cambiar tipo</button>`;
         items += `<hr class="ctx-sep">`;
     }
 
     // Acciones de ciclo de vida del protocolo
     if (!isFinalized && !projectLocked) {
-        items += `<button onclick="finalizeProtocol('${protocolId}')" style="color:#1E7E34;font-weight:600;">Finalizar Protocolo</button>`;
+        items += `<button onclick="finalizeProtocol('${protocolId}')" style="color:#1E7E34;font-weight:600;">Finalizar protocolo</button>`;
     } else if (isFinalized && !projectLocked) {
-        items += `<button onclick="reopenProtocol('${protocolId}')" style="color:#B85F0F;">Reabrir Protocolo</button>`;
+        items += `<button onclick="reopenProtocol('${protocolId}')" style="color:#B85F0F;">Reabrir protocolo</button>`;
     } else if (projectLocked) {
         items += `<button disabled style="color:var(--vsc-gris);">Proyecto finalizado — sin acciones</button>`;
     }
@@ -6998,7 +6998,7 @@ function showGroupContextMenu(event, groupId) {
     let items = '';
 
     if (grpFinalized && !grpLocked) {
-        items += `<button onclick="reopenFolder('${groupId}')">Reabrir Carpeta</button>`;
+        items += `<button onclick="reopenFolder('${groupId}')">Reabrir carpeta</button>`;
     }
 
     if (!grpFinalized && !grpLocked) {
@@ -7125,8 +7125,8 @@ function renderWorkArea() {
                     const locked = projLocked || protoLocked || grpLocked;
                     const reason = projLocked ? 'proyecto' : protoLocked ? 'protocolo' : grpLocked ? 'carpeta' : '';
                     return locked
-                        ? `<span class="ej-cerrada">🔒 Cerrada (${reason} finalizado)</span>`
-                        : `<button class="ej-reabrir" onclick="reopenTest()">🔓 Reabrir prueba</button>`;
+                        ? `<span class="ej-cerrada">Cerrada (${reason} finalizado)</span>`
+                        : `<button class="ej-reabrir" onclick="reopenTest()">Reabrir prueba</button>`;
                 })() : ''}
             </div>
         </div>
@@ -7352,7 +7352,7 @@ function renderProtocolGuidancePanel(g, src) {
     return `
         <div style="background:var(--sv-fondo);border:1px solid var(--sv-linea);border-left:4px solid var(--sv-marino);padding:14px 18px;border-radius:4px;margin-bottom:18px;font-size:13px;line-height:1.5;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--sv-linea);padding-bottom:8px;">
-                <strong style="color:var(--sv-marino);font-size:13px;letter-spacing:0.3px;">📋 GUÍA DEL PROTOCOLO (read-only)${tipoBadge}</strong>
+                <strong style="color:var(--sv-marino);font-size:13px;letter-spacing:0.3px;">GUÍA DEL PROTOCOLO (read-only)${tipoBadge}</strong>
                 ${sourceTag}
             </div>
             ${blocks.join('')}
@@ -7550,19 +7550,19 @@ function openEvidenceFullsize(testId, step) {
     const meta = [];
     if (evidence.description) meta.push(escapeHtml(evidence.description));
     if (evidence.captureTimestamp || evidence.timestamp) {
-        meta.push('⏰ ' + formatDateTime24h(evidence.captureTimestamp || evidence.timestamp));
+        meta.push('Captura: ' + formatDateTime24h(evidence.captureTimestamp || evidence.timestamp));
     }
-    if (evidence.dimensions) meta.push('📐 ' + escapeHtml(evidence.dimensions));
-    if (evidence.size) meta.push('💾 ' + escapeHtml(evidence.size));
+    if (evidence.dimensions) meta.push('Dimensiones: ' + escapeHtml(evidence.dimensions));
+    if (evidence.size) meta.push('Tamaño: ' + escapeHtml(evidence.size));
     if (evidence.exif && evidence.exif.cameraModel) {
         const cam = (evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel;
-        meta.push('📷 ' + escapeHtml(cam.trim()));
+        meta.push('Cámara: ' + escapeHtml(cam.trim()));
     }
     if (evidence.exif && evidence.exif.gpsLatitude && evidence.exif.gpsLongitude) {
-        meta.push('📍 GPS ' + evidence.exif.gpsLatitude + ', ' + evidence.exif.gpsLongitude);
+        meta.push('GPS ' + evidence.exif.gpsLatitude + ', ' + evidence.exif.gpsLongitude);
     }
     if (evidence.sourceType === 'mobile-camera') {
-        meta.push('📱 Captura desde móvil');
+        meta.push('Captura desde móvil');
     }
 
     const overlay = document.createElement('div');
@@ -7632,7 +7632,7 @@ function renderEvidenceItem(evidence, index, test) {
                      ondragover="event.preventDefault(); event.currentTarget.classList.add('drag-over')"
                      ondragleave="event.currentTarget.classList.remove('drag-over')"
                      onclick="handleClickPlaceholder(${index})">
-                    <div class="placeholder-icon" aria-hidden="true">📷</div>
+                    <div class="placeholder-icon" aria-hidden="true"></div>
                     <div class="placeholder-text">
                         ${descHtml}
                         <p>Arrastrá, pegá (Ctrl+V) o usá los botones de captura</p>
@@ -7649,19 +7649,19 @@ function renderEvidenceItem(evidence, index, test) {
                 <div class="evidence-header">
                     <div class="evidence-step">Paso #${stepNumber} - TABLA</div>
                     <div class="evidence-actions">
-                        <button onclick="saveTableInline(${index})" title="Guardar cambios de tabla" style="background: var(--vsc-verde); color: var(--vsc-azul); font-weight: 700;">💾 Guardar</button>
-                        <button onclick="editTable(${index})" title="Editar en modal">✏️ Editor</button>
-                        <button onclick="deleteTable(${index})" title="Eliminar tabla">🗑️</button>
+                        <button onclick="saveTableInline(${index})" title="Guardar cambios de tabla" style="background: var(--vsc-verde); color: var(--vsc-azul); font-weight: 700;">Guardar</button>
+                        <button onclick="editTable(${index})" title="Editar en modal">Editor</button>
+                        <button onclick="deleteTable(${index})" title="Eliminar tabla" aria-label="Eliminar tabla">Eliminar</button>
                     </div>
                 </div>
                 <div class="table-container" id="tableContainer_${index}" style="margin: 10px 0; overflow-x: auto;">
                     ${evidence.tableHTML}
                 </div>
                 <div class="evidence-metadata">
-                    <span style="font-weight: 700; color: var(--vsc-azul);">📊 ${evidence.title}</span>
+                    <span style="font-weight: 700; color: var(--vsc-azul);">${evidence.title}</span>
                     <span>${evidence.rows} filas × ${evidence.cols} columnas</span>
-                    <span>⏰ ${formatDateTime24h(evidence.timestamp)}</span>
-                    <span>👤 ${evidence.executor || 'N/A'}</span>
+                    <span>${formatDateTime24h(evidence.timestamp)}</span>
+                    <span>Ejecutor: ${evidence.executor || 'N/A'}</span>
                 </div>
             </div>
         `;
@@ -7681,7 +7681,6 @@ function renderEvidenceItem(evidence, index, test) {
                         </div>
                     </div>
                     <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px;gap:8px;">
-                        <div style="font-size:22px;">🔄</div>
                         <div style="font-size:13px;color:var(--vsc-azul-medio,#4a6fa5);font-weight:600;">Imagen no disponible en servidor</div>
                         ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#555)">${evidence.description}</div>` : ''}
                     </div>
@@ -7726,7 +7725,6 @@ function renderEvidenceItem(evidence, index, test) {
                     </div>
                 </div>
                 <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:160px;gap:8px;">
-                    <div style="font-size:24px;">⏳</div>
                     <div style="font-size:13px;color:var(--vsc-azul-medio,#4a6fa5);font-weight:600;">Cargando imagen del servidor…</div>
                     ${evidence.description && evidence.description !== 'Evidencia pendiente' ? `<div style="font-size:12px;color:var(--vsc-texto,#333)">${evidence.description}</div>` : ''}
                 </div>
@@ -7743,7 +7741,7 @@ function renderEvidenceItem(evidence, index, test) {
                     <button onclick="moveEvidenceUp(${index})"  title="Mover arriba" aria-label="Mover paso arriba">↑</button>
                     <button onclick="moveEvidenceDown(${index})"  title="Mover abajo" aria-label="Mover paso abajo">↓</button>
                     <button onclick="rotateEvidence(${index})" title="Rotar 90°">↻ Rotar</button>
-                    <button onclick="openImageEditor(${index})" >✏️ Editar imagen</button>
+                    <button onclick="openImageEditor(${index})" >Editar imagen</button>
                     <button onclick="replaceEvidenceImage(${index})" >Cambiar imagen</button>
                     <button onclick="editEvidence(${index})" >Editar</button>
                     <button onclick="showInsertBeforeModal(${index})" >Insertar antes</button>
@@ -7775,17 +7773,17 @@ function renderEvidenceItem(evidence, index, test) {
             ${evidence.exif ? `
                 <div class="evidence-metadata" style="border-top: 1px solid var(--vsc-gris-claro); padding-top: 8px; margin-top: 8px; flex-wrap: wrap;">
                     ${evidence.sourceType === 'mobile-camera' ?
-                `<span style="grid-column: 1 / -1; color: var(--vsc-azul-medio); font-weight: 600;">📱 Captura desde móvil</span>` : ''}
+                `<span style="grid-column: 1 / -1; color: var(--vsc-azul-medio); font-weight: 600;">Captura desde móvil</span>` : ''}
                     ${evidence.exif.originalFileName ?
-                `<span style="grid-column: 1 / -1;"><strong>📁 Archivo:</strong> ${escapeHtml(evidence.exif.originalFileName)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Archivo:</strong> ${escapeHtml(evidence.exif.originalFileName)}</span>` : ''}
                     ${evidence.exif.relativePath ?
-                `<span style="grid-column: 1 / -1;"><strong>📂 Ruta:</strong> ${escapeHtml(evidence.exif.relativePath)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Ruta:</strong> ${escapeHtml(evidence.exif.relativePath)}</span>` : ''}
                     ${evidence.exif.captureDate ?
-                `<span style="grid-column: 1 / -1;"><strong>📅 Fecha captura EXIF:</strong> ${formatDateTime24h(evidence.exif.captureDate)}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Fecha captura EXIF:</strong> ${formatDateTime24h(evidence.exif.captureDate)}</span>` : ''}
                     ${evidence.exif.cameraModel ?
-                `<span style="grid-column: 1 / -1;"><strong>📷 Cámara:</strong> ${escapeHtml((evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel).trim()}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>Cámara:</strong> ${escapeHtml((evidence.exif.cameraMake || '') + ' ' + evidence.exif.cameraModel).trim()}</span>` : ''}
                     ${(evidence.exif.gpsLatitude != null && evidence.exif.gpsLongitude != null) ?
-                `<span style="grid-column: 1 / -1;"><strong>📍 GPS:</strong> ${escapeHtml(String(evidence.exif.gpsLatitude))}${evidence.exif.gpsLatitudeRef ? ' ' + evidence.exif.gpsLatitudeRef : ''}, ${escapeHtml(String(evidence.exif.gpsLongitude))}${evidence.exif.gpsLongitudeRef ? ' ' + evidence.exif.gpsLongitudeRef : ''}</span>` : ''}
+                `<span style="grid-column: 1 / -1;"><strong>GPS:</strong> ${escapeHtml(String(evidence.exif.gpsLatitude))}${evidence.exif.gpsLatitudeRef ? ' ' + evidence.exif.gpsLatitudeRef : ''}, ${escapeHtml(String(evidence.exif.gpsLongitude))}${evidence.exif.gpsLongitudeRef ? ' ' + evidence.exif.gpsLongitudeRef : ''}</span>` : ''}
                 </div>
             ` : ''}
         </div>
@@ -8169,7 +8167,7 @@ function showQuickNoteInput(stepNumber) {
         overlay.innerHTML = `
             <div class="qno-box">
                 <div class="qno-header">
-                    <span class="qno-title">📝 Paso #${String(stepNumber).padStart(3,'0')} — Nota rápida</span>
+                    <span class="qno-title">Paso #${String(stepNumber).padStart(3,'0')} — Nota rápida</span>
                     <span class="qno-timer-chip" id="qno-timer">6s</span>
                 </div>
                 <input type="text" id="qno-input" maxlength="180"
@@ -8715,12 +8713,12 @@ function compressImage(img, callback, sourceType = 'unknown') {
         // CAPTURAS DE PANTALLA: Máxima calidad, casi sin compresión
         maxDimension = 1920;
         quality = 0.95;  // Alta calidad (antes: 0.85)
-        label = '📸 Captura de pantalla - ALTA CALIDAD';
+        label = 'Captura de pantalla - ALTA CALIDAD';
     } else {
         // FOTOS DE ARCHIVO: Compresión ligera, buena calidad
         maxDimension = 1600;
         quality = 0.80;  // Buena calidad (antes: 0.60)
-        label = '📷 Foto de archivo - Compresión ligera';
+        label = 'Foto de archivo - Compresión ligera';
     }
 
     // Calcular dimensiones manteniendo aspect ratio
@@ -10864,12 +10862,12 @@ async function saveEditedEvidence() {
     const newCriterioRef = (document.getElementById('editCriterioRef')?.value || '').trim();
 
     if (!newDescription) {
-        showNotification('❌ La descripción no puede estar vacía', 'error');
+        showNotification('La descripción no puede estar vacía', 'error');
         return;
     }
 
     if (!newOperacion) {
-        showNotification('❌ La operación probada no puede estar vacía', 'error');
+        showNotification('La operación probada no puede estar vacía', 'error');
         return;
     }
 
@@ -11596,7 +11594,7 @@ function finalizeProtocol(protocolId) {
     const modal = document.getElementById('modalFinalizeProject');
     if (modal) {
         const h3 = modal.querySelector('h3');
-        if (h3) h3.textContent = `Finalizar Protocolo: ${protocol.code}`;
+        if (h3) h3.textContent = `Finalizar protocolo: ${protocol.code}`;
         const conclusionInput = document.getElementById('projectConclusion');
         if (conclusionInput) conclusionInput.value = '';
         const resInput = document.getElementById('projectResultado');
@@ -11719,7 +11717,7 @@ function finalizeProtocolFromModal() {
     const modal = document.getElementById('modalFinalizeProject');
     if (modal) {
         const h3 = modal.querySelector('h3');
-        if (h3) h3.textContent = 'Finalizar Proyecto';
+        if (h3) h3.textContent = 'Finalizar proyecto';
     }
     closeModal('modalFinalizeProject');
     pendingFinalize = null;
@@ -11753,7 +11751,7 @@ function validateSystemInfo() {
     if (!ejecutorVal) missing.push('Ejecutor');
 
     if (missing.length > 0) {
-        drpAlert('Campos faltantes:\n\n' + missing.map(m => '• ' + m).join('\n') + '\n\nCompleta toda la informacion del sistema antes de exportar.', 'Campos obligatorios', 'warning');
+        drpAlert('Campos faltantes:\n\n' + missing.map(m => '• ' + m).join('\n') + '\n\nCompletá toda la información del sistema antes de exportar.', 'Campos obligatorios', 'warning');
         return false;
     }
 
@@ -12300,7 +12298,7 @@ function toggleFolderSelector() {
 function validateConclusionBeforeExport() {
     const selectedType = document.querySelector('input[name="exportType"]:checked');
     if (!selectedType) {
-        drpAlert('Selecciona un tipo de exportacion', 'Exportacion', 'warning');
+        drpAlert('Seleccioná un tipo de exportación', 'Exportación', 'warning');
         return { valid: false };
     }
 
@@ -12317,7 +12315,7 @@ function validateConclusionBeforeExport() {
         const selectedTestId = testSelector?.value;
 
         if (!selectedTestId) {
-            drpAlert('Selecciona una prueba para exportar', 'Exportacion', 'warning');
+            drpAlert('Seleccioná una prueba para exportar', 'Exportación', 'warning');
             return { valid: false };
         }
 
@@ -12327,7 +12325,7 @@ function validateConclusionBeforeExport() {
             return { valid: false };
         }
         if (!test.finalized) {
-            drpAlert('La prueba debe estar finalizada antes de exportar.\n\nUsa el boton "Finalizar Prueba" en el panel CIERRE.', 'Prueba no finalizada', 'warning');
+            drpAlert('La prueba debe estar finalizada antes de exportar.\n\nUsa el botón "Finalizar prueba" en el panel CIERRE.', 'Prueba no finalizada', 'warning');
             return { valid: false };
         }
         return { valid: true, conclusion: test.conclusion };
@@ -12339,7 +12337,7 @@ function validateConclusionBeforeExport() {
         const selectedFolderId = folderSelector?.value;
 
         if (!selectedFolderId) {
-            drpAlert('Selecciona una carpeta para exportar', 'Exportacion', 'warning');
+            drpAlert('Seleccioná una carpeta para exportar', 'Exportación', 'warning');
             return { valid: false };
         }
 
@@ -12359,7 +12357,7 @@ function validateConclusionBeforeExport() {
         }
 
         if (!selectedGroup.finalized) {
-            drpAlert('La carpeta debe estar finalizada antes de exportar.\n\nUsa el boton "Finalizar Carpeta" en el panel CIERRE.', 'Carpeta no finalizada', 'warning');
+            drpAlert('La carpeta debe estar finalizada antes de exportar.\n\nUsa el botón "Finalizar carpeta" en el panel CIERRE.', 'Carpeta no finalizada', 'warning');
             return { valid: false };
         }
 
@@ -12673,7 +12671,7 @@ let mobileSyncCurrentIp = null;
 async function startMobileCapture() {
     // Verificar que hay tests
     if (!tests || tests.length === 0) {
-        showNotification('Crea al menos una prueba antes de activar captura movil', 'warning');
+        showNotification('Creá al menos una prueba antes de activar la captura desde móvil', 'warning');
         return;
     }
 
@@ -12742,7 +12740,7 @@ async function startMobileCapture() {
     document.getElementById('mobileQrUrl').textContent = url;
     document.getElementById('mobileSessionToken').textContent = serverInfo.token;
     document.getElementById('mobilePhotosCount').textContent = '0';
-    document.getElementById('mobileStatusText').textContent = 'Esperando conexion del movil...';
+    document.getElementById('mobileStatusText').textContent = 'Esperando conexión del móvil...';
 
     // Renderizar QR con la URL actual
     mobileSyncCurrentIp = serverInfo.ip;
@@ -12852,7 +12850,7 @@ async function pollMobilePhotos() {
             if (resp.status === 404) {
                 // Sesion expirada
                 stopMobileCapture(true);
-                showNotification('Sesion movil expirada', 'warning');
+                showNotification('Sesión móvil expirada', 'warning');
             }
             return;
         }
@@ -12862,7 +12860,7 @@ async function pollMobilePhotos() {
         // Detectar conexion del mobile apenas carga la pagina (antes de que haya fotos)
         if (data.mobile_connected && !mobileSyncStatusReceived) {
             mobileSyncStatusReceived = true;
-            document.getElementById('mobileStatusText').textContent = 'Movil conectado';
+            document.getElementById('mobileStatusText').textContent = 'Móvil conectado';
             document.querySelector('.spinner-mobile').style.display = 'none';
         }
 
@@ -13054,7 +13052,7 @@ async function stopMobileCapture(silent) {
     renderWorkArea();
 
     if (!silent) {
-        showNotification('Sesion movil cerrada');
+        showNotification('Sesión móvil cerrada');
     }
 }
 
@@ -13235,7 +13233,7 @@ async function initMobileView() {
     try {
         const resp = await fetch(`/sync/session/${mobileViewToken}`);
         if (!resp.ok) {
-            renderMobileError('Sesion no encontrada o expirada. Pedi un nuevo QR en la PC.');
+            renderMobileError('Sesión no encontrada o expirada. Pedí un nuevo QR en la PC.');
             return;
         }
         const data = await resp.json();
@@ -13275,7 +13273,7 @@ async function autoSyncMobileSession() {
             mobileViewSessionHash = newHash;
             mobileViewLastSync = Date.now();
             renderMobileTestList();
-            showMobileToast('Sesion actualizada desde PC', 'success');
+            showMobileToast('Sesión actualizada desde PC', 'success');
         } else {
             mobileViewLastSync = Date.now();
             updateMobileSyncIndicator();
@@ -13386,13 +13384,13 @@ async function refreshMobileView() {
     try {
         const resp = await fetch(`/sync/session/${mobileViewToken}`);
         if (!resp.ok) {
-            showMobileToast('Sesion expirada', 'error');
+            showMobileToast('Sesión expirada', 'error');
             return;
         }
         const data = await resp.json();
         mobileViewSession = data.session_data;
         renderMobileTestList();
-        showMobileToast('Sesion actualizada', 'success');
+        showMobileToast('Sesión actualizada', 'success');
     } catch (e) {
         showMobileToast('Error: ' + e.message, 'error');
     }
@@ -13428,7 +13426,7 @@ function renderMobileCaptureView() {
                             <circle cx="12" cy="13" r="4"/>
                         </svg>
                         <div class="mvCaptureTxt">Tomar foto</div>
-                        <div class="mvCaptureSub">Abre la camara</div>
+                        <div class="mvCaptureSub">Abre la cámara</div>
                     </label>
                     <label for="mvImageInput" class="mvCaptureLabel mvCaptureAlt">
                         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#586574" stroke-width="2">
@@ -13464,7 +13462,7 @@ function renderMobileCaptureView() {
                 <textarea id="mvDescription" placeholder="Que muestra esta evidencia..." rows="3"></textarea>
 
                 <label for="mvOperacion">OPERACION (opcional)</label>
-                <input type="text" id="mvOperacion" placeholder="Operacion probada">
+                <input type="text" id="mvOperacion" placeholder="Operación probada">
 
                 <label for="mvResultado">RESULTADO</label>
                 <select id="mvResultado">
