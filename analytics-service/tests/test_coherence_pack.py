@@ -143,7 +143,6 @@ def test_ra_mtr_y_tipos_sin_ids_propios(docs_may):
 
 # ── E (A5): ids casi correctos y proximo id ──────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason='A5: ids casi correctos se pierden en silencio y nextId puede chocar')
 def test_next_id_no_choca_con_ids_casi_correctos():
     p = _pack({'URS': urs_doc(['URS-001', 'URS-3', 'URS-003', 'urs-004'])})
     inv = p['idInventory']['URS']
@@ -151,7 +150,6 @@ def test_next_id_no_choca_con_ids_casi_correctos():
     assert inv['existing'] == ['URS-001', 'URS-003', 'URS-004']
 
 
-@pytest.mark.xfail(strict=True, reason='A5: ids casi correctos se pierden en silencio y nextId puede chocar')
 def test_ids_mal_formados_se_informan():
     p = _pack({'URS': urs_doc(['URS-001', 'URS-3', 'urs-004', 'URS 005'])})
     avisos = {a['raw']: a for a in p['idWarnings']}
@@ -161,20 +159,17 @@ def test_ids_mal_formados_se_informan():
     assert avisos['URS 005']['normalizedTo'] == 'URS-005'
 
 
-@pytest.mark.xfail(strict=True, reason='A5: ids casi correctos se pierden en silencio y nextId puede chocar')
 def test_id_mal_formado_repetido_es_duplicado():
     p = _pack({'URS': urs_doc(['URS-003', 'URS-3'])})
     assert p['idInventory']['URS']['duplicates'] == ['URS-003']
 
 
-@pytest.mark.xfail(strict=True, reason='A5: ids casi correctos se pierden en silencio y nextId puede chocar')
 def test_id_que_parece_id_pero_no_se_puede_leer_se_informa():
     p = _pack({'URS': urs_doc(['URS-001', 'URS-001 a URS-005'])})
     assert [a['raw'] for a in p['idWarnings']] == ['URS-001 a URS-005']
     assert p['idWarnings'][0]['normalizedTo'] is None
 
 
-@pytest.mark.xfail(strict=True, reason='A5: ids casi correctos se pierden en silencio y nextId puede chocar')
 def test_ids_bien_formados_no_generan_advertencias(docs_may):
     p = _pack(docs_may)
     assert p['idWarnings'] == []
@@ -182,7 +177,6 @@ def test_ids_bien_formados_no_generan_advertencias(docs_may):
         assert seq['warnings'] == []
 
 
-@pytest.mark.xfail(strict=True, reason='A5: ids casi correctos se pierden en silencio y nextId puede chocar')
 def test_tcs_casi_correctos_cuentan_en_el_proximo_id():
     docs = {'POQ': proto_doc([tc('TC-OQ-001'), tc('tc-oq-2'), tc('TC-OQ-003')])}
     inv = _pack(docs)['idInventory']['TC-OQ']

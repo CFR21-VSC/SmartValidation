@@ -33,6 +33,45 @@ _FRS_IF_RE = re.compile(r'^FRS-IF-(\d+)$')
 _COMP_RE   = re.compile(r'^COMP-(\d+)$')
 
 
+# ── Lectura tolerante de ids ──────────────────────────────────────────────────
+# El formato canonico es el de los patrones de arriba (prefijo en mayuscula, guiones y 3 digitos).
+# Un id "casi correcto" (urs-004, URS-3, URS 005, URS_005) se lee igual y se informa como
+# advertencia: asi nunca se pierde en silencio y nextId no puede chocar con el.
+
+_ID_FLEX_RE = re.compile(
+    r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*(\d+)\s*$', re.I)
+# Algo que empieza como un id pero no se puede leer (ej. "URS-001 a URS-005", "URS-001b").
+_ID_LOOKS_RE = re.compile(
+    r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*\d', re.I)
+
+
+def _prefix_canonico(g: str) -> str:
+    limpio = re.sub(r'[-_\s]+', '', g).upper()
+    for pref in ('URS-NF', 'FRS-IF', 'TC-IQ', 'TC-OQ', 'TC-PQ'):
+        if limpio == pref.replace('-', ''):
+            return pref
+    return limpio
+
+
+def _parse_id(raw: str):
+    """(prefijo, numero, id canonico, ya_estaba_en_formato_canonico) o None si no se puede leer."""
+    m = _ID_FLEX_RE.match(str(raw))
+    if not m:
+        return None
+    pref, n = _prefix_canonico(m.group(1)), int(m.group(2))
+    canon = f"{pref}-{n:03d}"
+    return pref, n, canon, str(raw) == canon
+
+
+def _family(raw: str):
+    """Prefijo canonico al que pertenece un texto que parece un id (aunque este mal formado), o None."""
+    p = _parse_id(raw)
+    if p:
+        return p[0]
+    m = _ID_LOOKS_RE.match(str(raw))
+    return _prefix_canonico(m.group(1)) if m else None
+
+
 def _cell(v: Any) -> str:
     if isinstance(v, dict):
         return str(v.get('text', '')).strip()
@@ -51,7 +90,7 @@ def _ids_urs(doc: dict) -> list[str]:
                 v = str(fila.get('id', fila.get('ursId', ''))).strip()
             else:
                 continue
-            if _URS_RE.match(v) or _URS_NF_RE.match(v):
+            if _family(v) in ('URS', 'URS-NF'):
                 ids.append(v)
     return ids
 
@@ -66,7 +105,7 @@ def _ids_ra(doc: dict) -> list[str]:
                 v = _cell(fila[0])
             else:
                 continue
-            if _RA_RE.match(v):
+            if _family(v) == 'RA':
                 ids.append(v)
     return ids
 
@@ -76,7 +115,7 @@ def _ids_tc(doc: dict) -> list[str]:
     for sec in doc.get('secciones', []):
         for tc in sec.get('tcs', []):
             v = str(tc.get('tcId', '')).strip()
-            if _TC_IQ_RE.match(v) or _TC_OQ_RE.match(v) or _TC_PQ_RE.match(v):
+            if _family(v) in ('TC-IQ', 'TC-OQ', 'TC-PQ'):
                 ids.append(v)
     return ids
 
@@ -91,7 +130,7 @@ def _ids_frs(doc: dict) -> list[str]:
                 v = str(fila.get('id', fila.get('frsId', ''))).strip()
             else:
                 continue
-            if _FRS_RE.match(v) or _FRS_IF_RE.match(v):
+            if _family(v) in ('FRS', 'FRS-IF'):
                 ids.append(v)
     return ids
 
@@ -103,14 +142,14 @@ def _ids_comp(doc: dict) -> list[str]:
             v = _cell(fila[0]) if isinstance(fila, list) and fila else ''
             if not v and isinstance(fila, dict):
                 v = str(fila.get('id', '')).strip()
-            if _COMP_RE.match(v):
+            if _family(v) == 'COMP':
                 ids.append(v)
     return ids
 
 
 # ── Analizador de secuencias ──────────────────────────────────────────────────
 
-def _analyze_sequence(prefix: str, pattern: re.Pattern, raw_ids: list[str]) -> dict:
+def _analyze_sequence(prefix: str, raw_ids: list[str]) -> dict:
     """
     Dado un conjunto de IDs con el mismo prefijo, calcula:
     - existing: lista ordenada
@@ -118,16 +157,32 @@ def _analyze_sequence(prefix: str, pattern: re.Pattern, raw_ids: list[str]) -> d
     - last: último número
     - nextId: próximo ID válido
     - gaps: números faltantes en la secuencia
-    - duplicates: IDs repetidos
+    - duplicates: IDs repetidos (por id canonico: URS-3 y URS-003 son el mismo)
+    - warnings: IDs mal formados o ilegibles (se leen igual si se puede; nunca se pierden en silencio)
     """
     nums: list[int] = []
     seen: dict[str, int] = {}
+    warnings: list[dict] = []
+    avisados: set[str] = set()
     for raw_id in raw_ids:
-        m = pattern.match(raw_id)
-        if m:
-            n = int(m.group(1))
-            nums.append(n)
-            seen[raw_id] = seen.get(raw_id, 0) + 1
+        parsed = _parse_id(raw_id)
+        if parsed is None:
+            if raw_id not in avisados:
+                avisados.add(raw_id)
+                warnings.append({
+                    'raw': raw_id, 'prefix': prefix, 'normalizedTo': None,
+                    'issue': f'"{raw_id}" parece un id {prefix} pero no se puede leer; no se cuenta en el inventario.',
+                })
+            continue
+        _pref, n, canon, exact = parsed
+        nums.append(n)
+        seen[canon] = seen.get(canon, 0) + 1
+        if not exact and raw_id not in avisados:
+            avisados.add(raw_id)
+            warnings.append({
+                'raw': raw_id, 'prefix': prefix, 'normalizedTo': canon,
+                'issue': f'"{raw_id}" no tiene el formato canonico; se leyo como {canon}.',
+            })
 
     duplicates = [k for k, v in seen.items() if v > 1]
     nums_sorted = sorted(set(nums))
@@ -151,6 +206,7 @@ def _analyze_sequence(prefix: str, pattern: re.Pattern, raw_ids: list[str]) -> d
         'nextId':     f"{prefix}-{next_num:03d}",
         'gaps':       gaps,
         'duplicates': duplicates,
+        'warnings':   warnings,
     }
 
 
@@ -183,8 +239,10 @@ def _tc_links(doc: dict) -> list[dict]:
     for sec in doc.get('secciones', []):
         for tc in sec.get('tcs', []):
             tc_id = str(tc.get('tcId', '')).strip()
-            if not (_TC_IQ_RE.match(tc_id) or _TC_OQ_RE.match(tc_id) or _TC_PQ_RE.match(tc_id)):
+            parsed = _parse_id(tc_id)
+            if not parsed or parsed[0] not in ('TC-IQ', 'TC-OQ', 'TC-PQ'):
                 continue
+            tc_id = parsed[2]
             urs_raw = tc.get('ursVinculados', tc.get('ursId', ''))
             if isinstance(urs_raw, list):
                 urs_ids = [u for u in urs_raw if _URS_RE.match(str(u)) or _URS_NF_RE.match(str(u))]
@@ -243,11 +301,11 @@ def build_coherence_pack(
 
         if doc_type == 'URS':
             for v in _ids_urs(doc):
-                (all_urs_nf if _URS_NF_RE.match(v) else all_urs).append(v)
+                (all_urs_nf if _family(v) == 'URS-NF' else all_urs).append(v)
 
         elif doc_type == 'FRS':
             for v in _ids_frs(doc):
-                (all_frs_if if _FRS_IF_RE.match(v) else all_frs).append(v)
+                (all_frs_if if _family(v) == 'FRS-IF' else all_frs).append(v)
 
         elif doc_type in ('HLRA', 'RA'):
             all_ra.extend(_ids_ra(doc))
@@ -259,24 +317,31 @@ def build_coherence_pack(
         elif doc_type in ('PIQ', 'POQ', 'PPQ', 'IOQ'):
             tcs = _ids_tc(doc)
             for v in tcs:
-                if _TC_IQ_RE.match(v) and v not in _seen_iq:
-                    all_tc_iq.append(v); _seen_iq.add(v)
-                elif _TC_OQ_RE.match(v) and v not in _seen_oq:
-                    all_tc_oq.append(v); _seen_oq.add(v)
-                elif _TC_PQ_RE.match(v) and v not in _seen_pq:
-                    all_tc_pq.append(v); _seen_pq.add(v)
+                fam = _family(v)
+                clave = (_parse_id(v) or (None, None, v))[2]   # id canonico (o el texto, si no se puede leer)
+                if fam == 'TC-IQ' and clave not in _seen_iq:
+                    all_tc_iq.append(v); _seen_iq.add(clave)
+                elif fam == 'TC-OQ' and clave not in _seen_oq:
+                    all_tc_oq.append(v); _seen_oq.add(clave)
+                elif fam == 'TC-PQ' and clave not in _seen_pq:
+                    all_tc_pq.append(v); _seen_pq.add(clave)
             all_tc_details.extend(_tc_links(doc))
 
     # 2. Analizar secuencias (detectar gaps, duplicados, próximo ID)
-    seq_urs    = _analyze_sequence('URS',    _URS_RE,    all_urs)
-    seq_urs_nf = _analyze_sequence('URS-NF', _URS_NF_RE, all_urs_nf)
-    seq_ra     = _analyze_sequence('RA',     _RA_RE,     all_ra)
-    seq_tc_iq  = _analyze_sequence('TC-IQ',  _TC_IQ_RE,  all_tc_iq)
-    seq_tc_oq  = _analyze_sequence('TC-OQ',  _TC_OQ_RE,  all_tc_oq)
-    seq_tc_pq  = _analyze_sequence('TC-PQ',  _TC_PQ_RE,  all_tc_pq)
-    seq_frs    = _analyze_sequence('FRS',    _FRS_RE,    all_frs)
-    seq_frs_if = _analyze_sequence('FRS-IF', _FRS_IF_RE, all_frs_if)
-    seq_comp   = _analyze_sequence('COMP',   _COMP_RE,   all_comp)
+    seq_urs    = _analyze_sequence('URS',    all_urs)
+    seq_urs_nf = _analyze_sequence('URS-NF', all_urs_nf)
+    seq_ra     = _analyze_sequence('RA',     all_ra)
+    seq_tc_iq  = _analyze_sequence('TC-IQ',  all_tc_iq)
+    seq_tc_oq  = _analyze_sequence('TC-OQ',  all_tc_oq)
+    seq_tc_pq  = _analyze_sequence('TC-PQ',  all_tc_pq)
+    seq_frs    = _analyze_sequence('FRS',    all_frs)
+    seq_frs_if = _analyze_sequence('FRS-IF', all_frs_if)
+    seq_comp   = _analyze_sequence('COMP',   all_comp)
+
+    id_warnings: list[dict] = [
+        w for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if, seq_comp)
+        for w in seq['warnings']
+    ]
 
     # 3. Calcular cobertura de URS
     urs_with_iq:  set[str] = set()
@@ -399,6 +464,7 @@ def build_coherence_pack(
         },
         'sequenceGaps':      sequence_gaps,
         'referenceErrors':   reference_errors,
+        'idWarnings':        id_warnings,
         'generationConstraints': generating_constraints,
         'isClean': not sequence_gaps and not reference_errors,
     }
