@@ -241,6 +241,55 @@
     };
 
     // ====================================================================
+    // VALIDADOR: EVRA (riesgos de una planilla)
+    // v2: severidad 1-5, probabilidad y detectabilidad 1-3, residual con probabilidadResidual y
+    // detectabilidadResidual (la severidad no baja con un control). Sin escalaRiesgo: matriz anterior.
+    // ====================================================================
+    VS.validators.EVRA = function validateEVRA(data) {
+        const report = {
+            valid: true, errors: [], warnings: [], info: [],
+            summary: { escala: 'v1', riesgosTotal: 0, porNivel: { BAJO: 0, MEDIO: 0, ALTO: 0 } }
+        };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        const rs = VS.riskScale;
+        if (!rs) {
+            warn('La escala de riesgo (templates/ra.js) no esta cargada: no se pudieron validar los riesgos.');
+            return report;
+        }
+        const escala = leerEscalaDeclarada(data, report, err);
+        const orden = { BAJO: 0, MEDIO: 1, ALTO: 2 };
+        (data.secciones || []).forEach(function (sec) {
+            if (!sec || sec.tipo !== 'tabla-riesgos') return;
+            (sec.riesgos || []).forEach(function (r) {
+                const ctx = r.id || 'riesgo';
+                report.summary.riesgosTotal++;
+                const c = rs.clasificarRiesgoEvra(r, escala);
+                c.fueraDeRango.forEach(function (p) {
+                    err('Riesgo fuera de la escala ' + escala + ': ' + p + (escala === 'v1' ? '. Si el EVRA usa la escala v2, declarar document.escalaRiesgo = "v2"' : ''), ctx);
+                });
+                if (c.inherente.nivel) report.summary.porNivel[c.inherente.nivel]++;
+                if (escala !== 'v2') return;
+                const decl = rs.nivelDeclarado(r.riesgoInherente);
+                if (c.inherente.nivel && r.riesgoInherente && decl !== c.inherente.nivel) {
+                    err('Riesgo inherente declarado (' + r.riesgoInherente + ') no coincide con el calculado S x P x D = ' + c.inherente.indice + ' (' + c.inherente.nivel + ').', ctx);
+                }
+                if (c.residual && c.residual.nivel) {
+                    const declR = rs.nivelDeclarado(r.riesgoResidual);
+                    if (r.riesgoResidual && declR !== c.residual.nivel) {
+                        err('Riesgo residual declarado (' + r.riesgoResidual + ') no coincide con el calculado (' + c.residual.indice + ', ' + c.residual.nivel + ').', ctx);
+                    }
+                    if (orden[c.residual.nivel] > orden[c.inherente.nivel]) warn('El riesgo residual (' + c.residual.nivel + ') es mayor que el inherente (' + c.inherente.nivel + ').', ctx);
+                    if (c.residual.nivel === 'ALTO') warn('Riesgo residual ALTO: requiere control compensatorio documentado y justificacion.', ctx);
+                } else if (r.control) {
+                    warn('El riesgo tiene control pero no probabilidadResidual ni detectabilidadResidual.', ctx);
+                }
+            });
+        });
+        return report;
+    };
+
+    // ====================================================================
     // VALIDADOR: MTR
     // ====================================================================
     VS.validators.MTR = function validateMTR(data) {

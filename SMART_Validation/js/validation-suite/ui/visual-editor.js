@@ -1641,6 +1641,29 @@
     // de columnas, P/S/RI/RR en vez de S/P/D/RI/RR, y sin subheaders de módulo).
     function renderTablaRiesgosBody(sec, body) {
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
+        var rsEv = global.ValidationSuite && global.ValidationSuite.riskScale;
+        if (rsEv && _docActual && rsEv.escalaDeDocumento(_docActual) === 'v2') {
+            // Escala unica v2: el nivel se calcula con S, P y D (no se muestra el texto del JSON).
+            var nv = function (res) {
+                return res && res.nivel ? _badgeSpan(res.nivel + ' (' + res.indice + ')', rsEv.COLORES[res.nivel]) : '';
+            };
+            var colsV2 = [
+                { key: 'id', label: 'ID', width: 6 }, { key: 'categoria', label: 'Categoría', width: 13 },
+                { key: 'desc', label: 'Descripción / Causa / Efecto GxP', width: 26, render: function (r) {
+                    var parts = [r.descripcion, r.causa ? ('Causa: ' + r.causa) : '', r.efectoGxP ? ('Efecto GxP: ' + r.efectoGxP) : ''].filter(Boolean);
+                    return parts.join(' — ');
+                } },
+                { key: 'severidad', label: 'S', width: 4 }, { key: 'probabilidad', label: 'P', width: 4 }, { key: 'detectabilidad', label: 'D', width: 4 },
+                { key: 'ri', label: 'R.I.', width: 9, render: function (r) { return nv(rsEv.clasificarRiesgoEvra(r, 'v2').inherente); } },
+                { key: 'control', label: 'Control propuesto', width: 20 },
+                { key: 'probabilidadResidual', label: 'P res.', width: 5 }, { key: 'detectabilidadResidual', label: 'D res.', width: 5 },
+                { key: 'rr', label: 'R.R.', width: 9, render: function (r) { return nv(rsEv.clasificarRiesgoEvra(r, 'v2').residual); } },
+            ];
+            body.appendChild(el('div', { className: 've-smart-note', text: 'S = Severidad (1-5) · P = Probabilidad (1-3) · D = Detectabilidad (3 = difícil de detectar) · R.I. = S×P×D · P res./D res. = con el control aplicado · R.R. = Riesgo Residual', attrs: { style: 'border-top:none;padding:0 0 8px;' } }));
+            body.appendChild(_buildSmartTable(colsV2, sec.riesgos, 'Sin riesgos.'));
+            _readOnlyNote(body);
+            return;
+        }
         var cols = [
             { key: 'id', label: 'ID', width: 6 }, { key: 'categoria', label: 'Categoría', width: 15 },
             { key: 'desc', label: 'Descripción / Causa / Efecto GxP', width: 30, render: function (r) {

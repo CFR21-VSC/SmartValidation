@@ -146,7 +146,7 @@ Cada caso de prueba en `testCases` tiene:
 
 ## Reglas de calidad para el EVPROT
 
-1. **Cada riesgo R-XXX del EVRA debe tener al menos un TC asociado**. Si el EVRA tiene R-001 sobre integridad de fórmulas, el EVPROT debe tener al menos un TC que la verifique.
+1. **Cada riesgo R-XXX del EVRA debe tener al menos un TC asociado**. Si el EVRA tiene R-001 sobre integridad de fórmulas, el EVPROT debe tener al menos un TC que la verifique. La profundidad de los TC de cada riesgo depende de su nivel en el EVRA (ver la columna "Planilla (EVPROT)" de `_escala-de-riesgo.md`); el nivel se lee con la escala que declara el EVRA (`document.escalaRiesgo`), no con un número propio.
 2. **Procedimientos ejecutables**: el ejecutor debe poder seguir los pasos sin ambigüedad. Usar "Celda B5" no "celda de rendimiento".
 3. **Resultados esperados numéricos**: "95.00%" no "el rendimiento correcto". Incluir unidades.
 4. **Si `hasVBA: true`**: agregar sección "Verificación de Macros" con TC de ejecución controlada.

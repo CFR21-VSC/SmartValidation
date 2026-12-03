@@ -9,7 +9,8 @@
     "titleEs": "Evaluación de Riesgo de Planilla de Cálculo",
     "version": "1.0",
     "status": "draft",
-    "issueDate": ""
+    "issueDate": "",
+    "escalaRiesgo": "v2"
   },
   "spreadsheet": {
     "fileName": "",
@@ -97,7 +98,7 @@
       "numero": "4",
       "titulo": "METODOLOGÍA DE EVALUACIÓN DE RIESGO",
       "tipo": "texto",
-      "contenido": "Se aplica una matriz Probabilidad × Severidad de 3 niveles (Baja / Media / Alta). El riesgo inherente se calcula sin controles. El riesgo residual considera los controles propuestos. Un riesgo residual ALTO requiere controles adicionales antes de aprobar el uso GxP."
+      "contenido": "Se aplica la escala de riesgo única (S × P × D). S = Severidad (1 a 5), P = Probabilidad (1 a 3) y D = Detectabilidad (1 a 3, donde 3 es difícil de detectar). El riesgo inherente se calcula sin controles; el riesgo residual se calcula con la probabilidad y la detectabilidad que quedan al aplicar el control propuesto, manteniendo la misma severidad. Niveles: Bajo 1-8, Medio 9-18, Alto 20-45; un riesgo con S = 5 nunca queda en Bajo. Un riesgo residual Alto requiere un control compensatorio documentado antes de aprobar el uso GxP."
     },
     {
       "numero": "5",
@@ -110,10 +111,13 @@
           "descripcion": "",
           "causa": "",
           "efectoGxP": "",
-          "probabilidad": "Media",
-          "severidad": "Alta",
+          "severidad": 4,
+          "probabilidad": 2,
+          "detectabilidad": 3,
           "riesgoInherente": "Alto",
           "control": "",
+          "probabilidadResidual": 1,
+          "detectabilidadResidual": 1,
           "riesgoResidual": "Bajo"
         },
         {
@@ -122,10 +126,13 @@
           "descripcion": "",
           "causa": "",
           "efectoGxP": "",
-          "probabilidad": "Media",
-          "severidad": "Media",
+          "severidad": 3,
+          "probabilidad": 2,
+          "detectabilidad": 2,
           "riesgoInherente": "Medio",
           "control": "",
+          "probabilidadResidual": 1,
+          "detectabilidadResidual": 2,
           "riesgoResidual": "Bajo"
         },
         {
@@ -134,10 +141,13 @@
           "descripcion": "",
           "causa": "",
           "efectoGxP": "",
-          "probabilidad": "Alta",
-          "severidad": "Alta",
+          "severidad": 4,
+          "probabilidad": 3,
+          "detectabilidad": 2,
           "riesgoInherente": "Alto",
           "control": "",
+          "probabilidadResidual": 1,
+          "detectabilidadResidual": 1,
           "riesgoResidual": "Bajo"
         },
         {
@@ -146,10 +156,13 @@
           "descripcion": "",
           "causa": "",
           "efectoGxP": "",
-          "probabilidad": "Media",
-          "severidad": "Media",
+          "severidad": 3,
+          "probabilidad": 2,
+          "detectabilidad": 2,
           "riesgoInherente": "Medio",
           "control": "",
+          "probabilidadResidual": 1,
+          "detectabilidadResidual": 1,
           "riesgoResidual": "Bajo"
         },
         {
@@ -158,10 +171,13 @@
           "descripcion": "",
           "causa": "",
           "efectoGxP": "",
-          "probabilidad": "Media",
-          "severidad": "Media",
+          "severidad": 2,
+          "probabilidad": 2,
+          "detectabilidad": 3,
           "riesgoInherente": "Medio",
           "control": "",
+          "probabilidadResidual": 1,
+          "detectabilidadResidual": 2,
           "riesgoResidual": "Bajo"
         }
       ]

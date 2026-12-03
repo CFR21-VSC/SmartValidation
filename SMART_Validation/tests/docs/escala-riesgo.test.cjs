@@ -10,7 +10,7 @@ function cargar() {
   sb.window = sb;
   sb.document = { createElement: () => ({}) };
   vm.createContext(sb);
-  for (const rel of ['core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/ra.js', 'templates/_iq-shared.js', 'templates/ira.js', 'templates/hlra.js', 'templates/piq.js', 'templates/iiq.js', 'core/document-validator.js']) {
+  for (const rel of ['core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/ra.js', 'templates/_iq-shared.js', 'templates/ira.js', 'templates/hlra.js', 'templates/evra.js', 'templates/piq.js', 'templates/iiq.js', 'core/document-validator.js']) {
     vm.runInContext(fs.readFileSync(path.join(VSDIR, rel), 'utf8'), sb, { filename: rel });
   }
   return sb.ValidationSuite;
@@ -316,6 +316,55 @@ t('HLRA: plantilla vacia es v2 con S, P, D y seis factores de contexto; valida s
   assert.deepStrictEqual([f.formula, f.factores.map((q) => q.var).join(''), f.entradas.length], ['IRO = S × P × D', 'SPD', 6]);
   assert.strictEqual(VS.validators.HLRA(doc).errors.length, 0);
   assert.ok(textos(doc).length > 0);
+});
+
+// ── EVRA con la escala unica ─────────────────────────────────────────────────────────────────
+const evraRiesgo = (id, S, P, D, ri, Pr, Dr, rr) => ({ id, categoria: 'c', descripcion: 'd', causa: 'x', efectoGxP: 'e', severidad: S, probabilidad: P, detectabilidad: D, riesgoInherente: ri, control: 'k', probabilidadResidual: Pr, detectabilidadResidual: Dr, riesgoResidual: rr });
+const evraDoc = (esc, riesgos) => ({ type: 'EVRA', document: esc ? { escalaRiesgo: esc } : {}, secciones: [{ tipo: 'tabla-riesgos', titulo: 'R', riesgos }] });
+const textosEvra = (doc) => JSON.stringify(VS.renderers.EVRA(doc));
+BORDES.forEach(([s, p, d, ind, niv]) => t(`EVRA v2: ${s}x${p}x${d} = ${ind} ${niv}, misma funcion que el RA`, () => {
+  const c = R.clasificarRiesgoEvra({ severidad: s, probabilidad: p, detectabilidad: d }, 'v2');
+  assert.strictEqual(c.inherente.indice, ind); assert.strictEqual(c.inherente.nivel, niv); assert.strictEqual(c.residual, null);
+}));
+t('EVRA v2: el residual conserva la severidad', () => {
+  const c = R.clasificarRiesgoEvra({ severidad: 5, probabilidad: 3, detectabilidad: 3, probabilidadResidual: 1, detectabilidadResidual: 1 }, 'v2');
+  assert.deepStrictEqual([c.inherente.nivel, c.residual.indice, c.residual.nivel], ['ALTO', 5, 'MEDIO']);   // S=5 nunca BAJO
+});
+t('EVRA: matriz anterior intacta y fuera de rango', () => {
+  Object.keys(MATRIZ_EVRA1).forEach((k) => {
+    const [p, sv] = k.split('|');
+    assert.strictEqual(R.clasificarRiesgoEvra({ probabilidad: p, severidad: sv }, 'v1').inherente.nivel, MATRIZ_EVRA1[k].toUpperCase());
+  });
+  assert.ok(R.clasificarRiesgoEvra({ probabilidad: 'Alta', severidad: 4 }, 'v1').fueraDeRango.length);
+  assert.ok(R.clasificarRiesgoEvra({ severidad: 6, probabilidad: 1, detectabilidad: 1 }, 'v2').fueraDeRango.length);
+  assert.ok(R.clasificarRiesgoEvra({ severidad: 2, probabilidad: 1 }, 'v2').fueraDeRango.length);   // falta D
+});
+t('EVRA: el renderer v2 calcula el nivel y agrega la columna D', () => {
+  const x = textosEvra(evraDoc('v2', [evraRiesgo('R-001', 4, 2, 3, 'Bajo', 1, 1, 'Alto')]));   // texto del JSON mal a proposito
+  assert.ok(x.includes('Detectabilidad') && x.includes('Alto\\n(24)') && x.includes('Bajo\\n(4)'), x.slice(0, 400));
+});
+t('EVRA: el renderer anterior sigue mostrando P, S y el texto del JSON', () => {
+  const x = textosEvra(evraDoc(null, [{ id: 'R-001', categoria: 'c', probabilidad: 'Media', severidad: 'Alta', riesgoInherente: 'Alto', control: 'k', riesgoResidual: 'Bajo' }]));
+  assert.ok(!x.includes('Detectabilidad') && /"text":"Media"/.test(x) && /"text":"Alto"/.test(x));
+});
+t('EVRA: validador. Ejemplo anterior sin errores; v2 valido; discrepancias y rangos', () => {
+  const ej = VS.validators.EVRA(leer('evra-planilla-estabilidad.json'));
+  assert.strictEqual(ej.summary.escala, 'v1'); assert.strictEqual(ej.errors.length, 0, JSON.stringify(ej.errors));
+  assert.strictEqual(VS.validators.EVRA(evraDoc('v2', [evraRiesgo('R-001', 4, 2, 3, 'Alto', 1, 1, 'Bajo')])).valid, true);
+  const mal = VS.validators.EVRA(evraDoc('v2', [evraRiesgo('R-001', 4, 2, 3, 'Medio', 1, 1, 'Bajo')]));
+  assert.strictEqual(mal.valid, false); assert.ok(/no coincide/.test(mal.errors[0].msg));
+  assert.strictEqual(VS.validators.EVRA(evraDoc('v2', [evraRiesgo('R-001', 6, 2, 3, 'Alto', 1, 1, 'Bajo')])).valid, false);
+  assert.strictEqual(VS.validators.EVRA(evraDoc('v7', [])).valid, false);
+  const alto = VS.validators.EVRA(evraDoc('v2', [evraRiesgo('R-001', 5, 3, 3, 'Alto', 2, 3, 'Alto')]));
+  assert.ok(alto.warnings.some((w) => /residual ALTO/.test(w.msg)));
+  assert.strictEqual(VS.validators.EVRA(evraDoc(null, [{ id: 'R', probabilidad: 'Media', severidad: 4 }])).valid, false);   // 4 no es de la escala anterior
+});
+t('EVRA: plantilla vacia es v2, valida sin errores y renderiza', () => {
+  const doc = leer('../../js/validation-suite/fixtures/evra-template-vacio.json');
+  assert.strictEqual(doc.document.escalaRiesgo, 'v2');
+  const v = VS.validators.EVRA(doc);
+  assert.strictEqual(v.errors.length, 0, JSON.stringify(v.errors));
+  assert.ok(textosEvra(doc).length > 0);
 });
 
 (async () => {
