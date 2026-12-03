@@ -238,6 +238,39 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     const subidas = bulks.flat();
     ok(subidas.length === 1 && /tI3_evidence_ui3/.test(subidas[0]), '2. no se volvieron a subir las ya confirmadas (' + JSON.stringify(subidas.map(k => k.slice(-22))) + ')');
 
+    // ===== 3. Huella del AEX = SHA-256 de los bytes de la imagen guardada (los del servidor) =====
+    const Hh = await crear(p, 'Huella');
+    await p.evaluate(async ([img]) => {
+      systemInfo = { empresa: 'Emp', nombreSistema: 'Sis', codigoSistema: 'SIS-9', proveedor: 'Prov' }; executor = 'Ejec';
+      protocols.push({ id: 'pH', code: 'POQ-001', name: 'P', type: 'POQ', finalized: false });
+      groups.push({ id: 'gH', name: 'G', protocolId: 'pH', finalized: false });
+      const t = { id: 'tAex', tcId: 'TC-OQ-001', name: 'Prueba', groupId: 'gH', evidences: [], finalized: false, resultado: 'PASS' };
+      tests.push(t);
+      const ev = createEvidenceSlot({ step: 1, uid: 'uax', image: img, description: 'ev', isEmpty: false, hasImage: true, resultado: 'PASA' });
+      t.evidences.push(ev);
+      await saveImageToDB(evidenceImageKey(t, ev), img);
+      await saveToStorage();
+    }, [PNG1]);
+    const cidAex = await hasta(async () => Object.keys(await indice(Hh)).find(k => k.includes('tAex_evidence_uax')), 12000);
+    ok(!!cidAex, '3. la imagen llegó al servidor');
+    const aexHash = () => p.evaluate(async () => { activeProtocolId = 'pH'; const j = await buildAexFromGestor(); const e = j.secciones.find(s => s.tipo === 'aex-registro-tc').tests[0].evidencias[0]; return { hash: e.hash, tipo: e.hashTipo, ver: e.hashVerificado }; });
+    const delServidor = async () => {
+      const e = (await indice(Hh))[cidAex];
+      const bytes = (await (await fetch(`${base}/api/projects/${Hh}/evidence/${encodeURIComponent(cidAex)}`)).json()).data;
+      return { subido: e.orig_sha256 || e.sha256, guardado: e.sha256, deBytes: require('crypto').createHash('sha256').update(Buffer.from(bytes.split(',')[1], 'base64')).digest('hex') };
+    };
+    let a1 = await aexHash(), sv1 = await delServidor();
+    ok(a1.tipo === 'guardada' && a1.hash === sv1.subido, '3. la huella del AEX coincide con la del servidor para esa evidencia (' + (a1.hash || '').slice(0, 12) + ')');
+    ok(sv1.deBytes === sv1.guardado, '3. y la huella del servidor es la de los bytes que devuelve');
+    ok(a1.ver === true, '3. el AEX marca la huella como verificada con el servidor');
+    await p.evaluate(async ([img2]) => { activeTestId = 'tAex'; currentEditingIndex = 0; fabricCanvas = { toDataURL: () => img2, dispose() {} }; await confirmImageEditor(); }, [PNG2]);
+    await esperar(1500);
+    const a2 = await aexHash(), sv2 = await delServidor();
+    ok(a2.hash !== a1.hash && a2.hash === sv2.subido, '3. al reemplazar la imagen la huella cambia y vuelve a coincidir con el servidor');
+    // Evidencia vieja con el sha256Original de antes: se exporta con la huella de la imagen guardada
+    await p.evaluate(() => { tests[0].evidences[0].sha256Original = 'f'.repeat(64); });
+    ok((await aexHash()).hash === a2.hash, '3. evidencia vieja (con sha256Original): se exporta con la huella de la imagen guardada');
+
     await p.close();
   } catch (e) { console.log('ERROR', e.stack || e.message); fallos++; }
   finally {

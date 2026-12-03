@@ -3276,17 +3276,34 @@ async function buildAexFromGestor() {
 
     await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
 
-    // SHA-256 de cada evidencia. Las cargadas con esta versión traen el del ORIGINAL (sha256Original, calculado sobre los bytes
-    // del archivo antes de cualquier reducción). Las anteriores no lo tienen y NO se inventa: se calcula sobre la imagen que
-    // hay guardada y se rotula como tal ('almacenada'), para que nadie lo tome por el hash del original.
-    const huellaAlmacenada = new Map();
+    // Huella de cada evidencia: SHA-256 de los bytes EXACTOS de la imagen guardada (la que se sube al servidor), calculada al
+    // exportar: siempre refleja la imagen vigente (si se edita o se reemplaza, cambia) y sirve igual para evidencias viejas
+    // (el original sin reducir no se conserva, asi que no hay nada que verificar contra el). Se coteja con el indice del
+    // servidor (sha256 de lo que guarda, u orig_sha256 de lo que recibio) y el resultado queda en hashVerificado.
+    const huellaGuardada = new Map();
     for (const t of testsConEvidencia) {
         for (const ev of (t.evidences || [])) {
-            if (ev.isEmpty || ev.sha256Original || !ev.image) continue;
+            if (ev.isEmpty || !ev.image) continue;
             const h = await sha256DeDataUri(ev.image);
-            if (h) huellaAlmacenada.set(ev, h);
+            if (h) huellaGuardada.set(ev, h);
         }
     }
+    let _indiceServidor = null;
+    try {
+        const pidAex = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        if (pidAex && window.VS && window.VS.Storage && window.VS.Storage.fetchEvidenceIndex && huellaGuardada.size) {
+            _indiceServidor = { pid: pidAex, idx: await window.VS.Storage.fetchEvidenceIndex(pidAex) };
+        }
+    } catch (_) { _indiceServidor = null; }
+    const _verificarConServidor = (t, ev, h) => {
+        if (!_indiceServidor || !_indiceServidor.idx || !h) return null;
+        const cid = (_indiceServidor.pid + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
+        const e = _indiceServidor.idx[cid];
+        if (!e) return null;   // el servidor aun no tiene esa imagen
+        const coincide = h === e.sha256 || h === e.orig_sha256;
+        if (!coincide) console.warn('[AEX] la huella local de ' + cid + ' no coincide con la del servidor');
+        return coincide;
+    };
 
     // Stats por estado del TC
     const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
@@ -3345,8 +3362,9 @@ async function buildAexFromGestor() {
             cameraMake: (ev.exif && ev.exif.cameraMake) || ev.cameraMake || null,
             cameraModel: (ev.exif && ev.exif.cameraModel) || ev.cameraModel || null,
             size: ev.size || ((ev.exif && ev.exif.size) ? ev.exif.size : null),
-            hash: ev.sha256Original || huellaAlmacenada.get(ev) || ev.hash || null,
-            hashTipo: ev.sha256Original ? 'original' : (huellaAlmacenada.get(ev) ? 'almacenada' : (ev.hash ? 'original' : null))
+            hash: huellaGuardada.get(ev) || null,
+            hashTipo: 'guardada',
+            hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev))
         }));
 
         return {

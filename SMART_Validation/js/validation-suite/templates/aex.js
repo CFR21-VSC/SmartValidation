@@ -277,8 +277,8 @@
             ? (ev.dimensions.width + ' × ' + ev.dimensions.height + ' px')
             : null);
         // La huella va aparte (64 caracteres, ancho completo): ver más abajo.
+        // SHA-256 de los bytes exactos de la imagen de evidencia guardada (la que se sube al servidor).
         const huella = ev.hash || ev.sha256 || '';
-        const huellaEsOriginal = huella && ev.hashTipo !== 'almacenada';
 
         if (metaRows.length > 0) {
             const tableRows = [];
@@ -316,10 +316,10 @@
         if (dictamen) altoTexto += 14 + (ev.observacion ? lineas(ev.observacion.length, 125) * 9.4 : 0) + 6;
         altoTexto += Math.ceil(metaRows.length / 2) * 17 + 8;
         if (huella) {
-            altoTexto += huellaEsOriginal ? 22 : 31;
+            altoTexto += 22;
             blocks.push({
                 text: [
-                    { text: huellaEsOriginal ? 'SHA-256 de la captura original (sin reducir): ' : 'SHA-256 de la imagen almacenada (no es el del original: esta evidencia se cargó antes de que el sistema registrara el del original): ', bold: true, fontSize: 7, color: colors.textSoft },
+                    { text: 'SHA-256 de la imagen de evidencia guardada: ', bold: true, fontSize: 7, color: colors.textSoft },
                     { text: huella, fontSize: 7, color: colors.text, characterSpacing: 0.2 }
                 ],
                 margin: [0, 0, 0, 4]
@@ -728,9 +728,9 @@
                         {
                             text: [
                                 { text: 'Las imágenes embebidas en este anexo son copias reducidas (lado mayor de 1600 px, JPEG) para que el documento sea liviano; no son los archivos originales. ', fontSize: 9, color: C0.text },
-                                { text: 'La captura original sin reducir ', fontSize: 9, color: C0.text },
+                                { text: 'La imagen de evidencia guardada ', fontSize: 9, color: C0.text },
                                 { text: '(resolución completa, metadata y fecha de captura)', fontSize: 9, bold: true, color: C0.text },
-                                { text: ' se conserva en el registro de evidencias del sistema, y su huella SHA-256, indicada en cada evidencia, permite verificarla. Este anexo se genera a pedido y no se almacena; el sistema registra cuándo se generó y la huella SHA-256 de este PDF. El detalle completo de originales y huellas se entrega en el ', fontSize: 9, color: C0.text },
+                                { text: ' se conserva en el registro de evidencias del sistema, y su huella SHA-256, indicada en cada evidencia y calculada sobre los bytes exactos de esa imagen (no de la copia reducida de este anexo), permite verificarla. Este anexo se genera a pedido y no se almacena; el sistema registra cuándo se generó y la huella SHA-256 de este PDF. El detalle completo de originales y huellas se entrega en el ', fontSize: 9, color: C0.text },
                                 { text: 'Tomo III digital', fontSize: 9, bold: true, color: '#B85F0F' },
                                 { text: ', fuente autoritativa para inspección regulatoria.', fontSize: 9, color: C0.text }
                             ],
