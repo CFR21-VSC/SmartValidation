@@ -1449,7 +1449,7 @@ async function showAuditTrailViewer() {
             left: 0;
             width: 100%;
             height: 100%;
-            background: #050E1E;
+            background: var(--sv-fondo);
             display: flex;
             justify-content: stretch;
             align-items: stretch;
@@ -1458,7 +1458,7 @@ async function showAuditTrailViewer() {
 
         const content = document.createElement('div');
         content.style.cssText = `
-            background: #0B1829;
+            background: var(--sv-superficie);
             border-radius: 0;
             width: 100%;
             height: 100%;
@@ -1470,10 +1470,10 @@ async function showAuditTrailViewer() {
         const header = document.createElement('div');
         header.style.cssText = `
             padding: 18px 30px;
-            background: linear-gradient(90deg, #071528, #0B2341);
-            color: white;
+            background: var(--sv-marino);
+            color: var(--sv-superficie);
             border-radius: 0;
-            border-bottom: 2px solid rgba(200,146,26,0.35);
+            border-bottom: 2px solid var(--sv-dorado);
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -1483,7 +1483,7 @@ async function showAuditTrailViewer() {
                 <h2 style="margin: 0; font-size: 22px;">Audit Trail - Historial de Acciones</h2>
                 <p style="margin: 5px 0 0 0; font-size: 13px; opacity: 0.9;">${entries.length} entradas registradas</p>
             </div>
-            <button id="closeAuditViewer" style="background: rgba(200,146,26,0.15); border: 1.5px solid rgba(200,146,26,0.5); color: #C8921A; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 700;">
+            <button id="closeAuditViewer" style="background: transparent; border: 1.5px solid var(--sv-sobre-marino-suave); color: var(--sv-superficie); padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 700;">
                 Cerrar [ESC]
             </button>
         `;
@@ -1492,35 +1492,35 @@ async function showAuditTrailViewer() {
         const filters = document.createElement('div');
         filters.style.cssText = `
             padding: 12px 30px;
-            background: #081526;
-            border-bottom: 1px solid rgba(255,255,255,0.06);
+            background: var(--sv-fondo);
+            border-bottom: 1px solid var(--sv-linea);
             display: flex;
             gap: 12px;
             align-items: center;
             flex-wrap: wrap;
         `;
         filters.innerHTML = `
-            <input type="text" id="filterSearch" placeholder="Buscar por acción, usuario, entidad..." style="flex: 1; min-width: 250px; padding: 8px 12px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; font-size: 13px; background: rgba(5,14,30,0.7); color: #DDE6F0; font-family: inherit;">
+            <input type="text" id="filterSearch" placeholder="Buscar por acción, usuario, entidad..." style="flex: 1; min-width: 250px; padding: 8px 12px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 13px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
 
-            <select id="filterAction" style="padding: 8px 12px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; font-size: 13px; min-width: 180px; background: rgba(5,14,30,0.7); color: #DDE6F0; font-family: inherit;">
+            <select id="filterAction" style="padding: 8px 12px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 13px; min-width: 180px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
                 <option value="">Todas las acciones</option>
                 ${[...new Set(entries.map(e => e.action))].sort().map(action =>
-                    `<option value="${action}" style="background:#0B1829">${action.replace(/_/g, ' ')}</option>`
+                    `<option value="${action}" style="background:var(--sv-superficie)">${action.replace(/_/g, ' ')}</option>`
                 ).join('')}
             </select>
 
-            <select id="filterEntity" style="padding: 8px 12px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; font-size: 13px; min-width: 150px; background: rgba(5,14,30,0.7); color: #DDE6F0; font-family: inherit;">
+            <select id="filterEntity" style="padding: 8px 12px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 13px; min-width: 150px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
                 <option value="">Todas las entidades</option>
                 ${[...new Set(entries.map(e => e.entityType))].sort().map(entity =>
-                    `<option value="${entity}" style="background:#0B1829">${entity.charAt(0).toUpperCase() + entity.slice(1)}</option>`
+                    `<option value="${entity}" style="background:var(--sv-superficie)">${entity.charAt(0).toUpperCase() + entity.slice(1)}</option>`
                 ).join('')}
             </select>
 
-            <button id="clearFilters" style="padding: 8px 16px; background: rgba(255,255,255,0.06); color: #A0B8CC; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">
+            <button id="clearFilters" style="padding: 8px 16px; background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">
                 Limpiar Filtros
             </button>
 
-            <span id="filterCount" style="margin-left: auto; color: #5A7A96; font-size: 13px; font-weight: 600;">
+            <span id="filterCount" style="margin-left: auto; color: var(--sv-texto-suave); font-size: 13px; font-weight: 600;">
                 ${entries.length} resultados
             </span>
         `;
@@ -1541,15 +1541,15 @@ async function showAuditTrailViewer() {
             font-size: 12px;
         `;
         table.innerHTML = `
-            <thead style="position: sticky; top: 0; background: #081526; color: #5A7A96; z-index: 10;">
+            <thead style="position: sticky; top: 0; background: var(--sv-fondo); color: var(--sv-texto-suave); z-index: 10;">
                 <tr>
-                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06); width: 130px;">Timestamp</th>
-                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06); width: 160px;">Acción</th>
-                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06); width: 110px;">Usuario</th>
-                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06); width: 90px;">Tipo</th>
-                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06); width: 280px;">Contexto / Jerarquía</th>
-                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06);">Detalles</th>
-                    <th style="padding: 10px 15px; text-align: center; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid rgba(255,255,255,0.06); width: 60px;">✓</th>
+                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea); width: 130px;">Timestamp</th>
+                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea); width: 160px;">Acción</th>
+                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea); width: 110px;">Usuario</th>
+                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea); width: 90px;">Tipo</th>
+                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea); width: 280px;">Contexto / Jerarquía</th>
+                    <th style="padding: 10px 15px; text-align: left; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea);">Detalles</th>
+                    <th style="padding: 10px 15px; text-align: center; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--sv-linea); width: 60px;">✓</th>
                 </tr>
             </thead>
             <tbody id="auditTableBody">
@@ -1563,8 +1563,8 @@ async function showAuditTrailViewer() {
         const footer = document.createElement('div');
         footer.style.cssText = `
             padding: 12px 30px;
-            background: #081526;
-            border-top: 1px solid rgba(255,255,255,0.06);
+            background: var(--sv-fondo);
+            border-top: 1px solid var(--sv-linea);
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -1573,15 +1573,15 @@ async function showAuditTrailViewer() {
 
         const stats = generateAuditStats(entries);
         footer.innerHTML = `
-            <div style="font-size: 12px; color: #5A7A96;">
-                <strong style="color:#A0B8CC;">Estadísticas:</strong>
+            <div style="font-size: 12px; color: var(--sv-texto-suave);">
+                <strong style="color:var(--sv-texto);">Estadísticas:</strong>
                 ${stats.creates} creaciones | ${stats.updates} modificaciones | ${stats.deletes} eliminaciones | ${stats.exports} exportaciones
             </div>
             <div style="display: flex; gap: 10px;">
-                <button id="exportFilteredJSON" style="padding: 7px 14px; background: #C8921A; color: #0B2341; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">
+                <button id="exportFilteredJSON" style="padding: 7px 14px; background: var(--sv-marino); color: var(--sv-superficie); border: none; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">
                     Exportar Resultados (JSON)
                 </button>
-                <button id="verifyIntegrityViewer" style="padding: 7px 14px; background: rgba(255,255,255,0.06); color: #A0B8CC; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">
+                <button id="verifyIntegrityViewer" style="padding: 7px 14px; background: var(--sv-superficie); color: var(--sv-texto); border: 1px solid var(--sv-linea); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">
                     Verificar Integridad
                 </button>
             </div>
@@ -1632,11 +1632,11 @@ function generateReadableDetails(entry) {
     const addRow = (label, value, highlight = false) => {
         if (value === undefined || value === null || value === '') return;
 
-        const bgColor = rowIndex % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent';
-        const valueColor = highlight ? 'color: #81C784; font-weight: 600;' : 'color: #DDE6F0;';
+        const bgColor = rowIndex % 2 === 0 ? 'var(--sv-fondo)' : 'transparent';
+        const valueColor = highlight ? 'color: var(--sv-bien); font-weight: 600;' : 'color: var(--sv-texto);';
         html += `
             <tr style="background: ${bgColor};">
-                <td style="padding: 8px; font-weight: 600; color: #5A7A96; width: 180px;">${label}:</td>
+                <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave); width: 180px;">${label}:</td>
                 <td style="padding: 8px; ${valueColor}">${value}</td>
             </tr>
         `;
@@ -1741,8 +1741,8 @@ function generateReadableDetails(entry) {
     // Error si existe
     if (details.error) {
         html += `
-            <tr style="background: #FFEBEE;">
-                <td colspan="2" style="padding: 12px; color: #F44336; font-weight: 600;">
+            <tr style="background: var(--sv-error-fondo);">
+                <td colspan="2" style="padding: 12px; color: var(--sv-error); font-weight: 600;">
                     ⚠️ Error: ${details.error}
                 </td>
             </tr>
@@ -1753,7 +1753,7 @@ function generateReadableDetails(entry) {
 
     // Si no se agregó ninguna fila, mostrar mensaje
     if (rowIndex === 0 && !details.error) {
-        html = '<div style="padding: 15px; text-align: center; color: #3A5A72; background: rgba(255,255,255,0.04); border-radius: 6px;">No hay detalles adicionales para mostrar</div>';
+        html = '<div style="padding: 15px; text-align: center; color: var(--sv-texto-suave); background: var(--sv-neutro-fondo); border-radius: 6px;">No hay detalles adicionales para mostrar</div>';
     }
 
     return html;
@@ -1771,7 +1771,7 @@ function showEntryDetailsModal(entry) {
         left: 0;
         width: 100%;
         height: 100%;
-        background: rgba(5,14,30,0.92);
+        background: color-mix(in srgb, var(--sv-marino) 72%, transparent);
         display: flex;
         justify-content: center;
         align-items: center;
@@ -1792,45 +1792,45 @@ function showEntryDetailsModal(entry) {
     const readableDetailsHTML = generateReadableDetails(entry);
 
     modal.innerHTML = `
-        <div style="background: #0B1829; border-radius: 10px; border: 1px solid rgba(200,146,26,0.2); max-width: 800px; width: 90%; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 64px rgba(0,0,0,0.6);">
-            <div style="padding: 18px 24px; background: linear-gradient(90deg,#071528,#0B2341); border-bottom: 2px solid rgba(200,146,26,0.35); color: white; display: flex; justify-content: space-between; align-items: center;">
+        <div style="background: var(--sv-superficie); border-radius: 10px; border: 1px solid var(--sv-linea); max-width: 800px; width: 90%; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 64px color-mix(in srgb, var(--sv-marino) 45%, transparent);">
+            <div style="padding: 18px 24px; background: var(--sv-marino); border-bottom: 2px solid var(--sv-dorado); color: var(--sv-superficie); display: flex; justify-content: space-between; align-items: center;">
                 <div>
-                    <h3 style="margin: 0; font-size: 17px; color: #DDE6F0;">${entry.action.replace(/_/g, ' ')}</h3>
-                    <p style="margin: 4px 0 0 0; font-size: 12px; color: rgba(200,146,26,0.7);">${timeStr}</p>
+                    <h3 style="margin: 0; font-size: 17px; color: var(--sv-superficie);">${entry.action.replace(/_/g, ' ')}</h3>
+                    <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--sv-sobre-marino-suave);">${timeStr}</p>
                 </div>
-                <button id="closeEntryDetails" style="background: rgba(200,146,26,0.12); border: 1.5px solid rgba(200,146,26,0.4); color: #C8921A; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">
+                <button id="closeEntryDetails" style="background: transparent; border: 1.5px solid var(--sv-sobre-marino-suave); color: var(--sv-superficie); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">
                     Cerrar [ESC]
                 </button>
             </div>
 
-            <div style="flex: 1; overflow-y: auto; padding: 20px; background: #0B1829; color: #A8C0D6;">
+            <div style="flex: 1; overflow-y: auto; padding: 20px; background: var(--sv-superficie); color: var(--sv-texto);">
                 <div style="margin-bottom: 20px;">
-                    <h4 style="margin: 0 0 10px 0; color: #C8921A; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid rgba(200,146,26,0.25); padding-bottom: 6px;">Información General</h4>
+                    <h4 style="margin: 0 0 10px 0; color: var(--sv-marino); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--sv-linea); padding-bottom: 6px;">Información General</h4>
                     <table style="width: 100%; font-size: 12px; border-collapse: collapse;">
-                        <tr style="background: rgba(255,255,255,0.03);">
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96; width: 150px;">Usuario:</td>
-                            <td style="padding: 8px; color: #DDE6F0;">${entry.user}</td>
+                        <tr style="background: var(--sv-fondo);">
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave); width: 150px;">Usuario:</td>
+                            <td style="padding: 8px; color: var(--sv-texto);">${entry.user}</td>
                         </tr>
                         <tr>
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">Tipo de entidad:</td>
-                            <td style="padding: 8px; color: #DDE6F0;">${entry.entityType}</td>
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">Tipo de entidad:</td>
+                            <td style="padding: 8px; color: var(--sv-texto);">${entry.entityType}</td>
                         </tr>
-                        <tr style="background: rgba(255,255,255,0.03);">
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">ID de entidad:</td>
-                            <td style="padding: 8px; font-family: monospace; font-size: 11px; color: #7AABCC;">${entry.entityId}</td>
+                        <tr style="background: var(--sv-fondo);">
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">ID de entidad:</td>
+                            <td style="padding: 8px; font-family: monospace; font-size: 12px; color: var(--sv-marino-2);">${entry.entityId}</td>
                         </tr>
                         <tr>
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">Nombre:</td>
-                            <td style="padding: 8px; color: #DDE6F0;">${entry.entityName || '-'}</td>
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">Nombre:</td>
+                            <td style="padding: 8px; color: var(--sv-texto);">${entry.entityName || '-'}</td>
                         </tr>
-                        <tr style="background: rgba(255,255,255,0.03);">
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">Session ID:</td>
-                            <td style="padding: 8px; font-family: monospace; font-size: 11px; color: #7AABCC;">${entry.sessionId}</td>
+                        <tr style="background: var(--sv-fondo);">
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">Session ID:</td>
+                            <td style="padding: 8px; font-family: monospace; font-size: 12px; color: var(--sv-marino-2);">${entry.sessionId}</td>
                         </tr>
                         ${entry.hierarchyPath ? `
                         <tr>
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">Jerarquía:</td>
-                            <td style="padding: 8px; color: #7AABCC;">${entry.hierarchyPath}</td>
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">Jerarquía:</td>
+                            <td style="padding: 8px; color: var(--sv-marino-2);">${entry.hierarchyPath}</td>
                         </tr>
                         ` : ''}
                     </table>
@@ -1838,24 +1838,24 @@ function showEntryDetailsModal(entry) {
 
                 ${entry.hierarchy && (entry.hierarchy.protocolId || entry.hierarchy.groupId || entry.hierarchy.testId) ? `
                 <div style="margin-bottom: 20px;">
-                    <h4 style="margin: 0 0 10px 0; color: #C8921A; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid rgba(200,146,26,0.25); padding-bottom: 6px;">Contexto Jerárquico</h4>
+                    <h4 style="margin: 0 0 10px 0; color: var(--sv-marino); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--sv-linea); padding-bottom: 6px;">Contexto Jerárquico</h4>
                     <table style="width: 100%; font-size: 12px; border-collapse: collapse;">
                         ${entry.hierarchy.protocolId ? `
-                        <tr style="background: rgba(255,255,255,0.03);">
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96; width: 150px;">Protocolo:</td>
-                            <td style="padding: 8px; color: #DDE6F0;">${entry.hierarchy.protocolName || '-'}</td>
+                        <tr style="background: var(--sv-fondo);">
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave); width: 150px;">Protocolo:</td>
+                            <td style="padding: 8px; color: var(--sv-texto);">${entry.hierarchy.protocolName || '-'}</td>
                         </tr>
                         ` : ''}
                         ${entry.hierarchy.groupId ? `
                         <tr>
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">Carpeta:</td>
-                            <td style="padding: 8px; color: #DDE6F0;">${entry.hierarchy.groupName || '-'}</td>
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">Carpeta:</td>
+                            <td style="padding: 8px; color: var(--sv-texto);">${entry.hierarchy.groupName || '-'}</td>
                         </tr>
                         ` : ''}
                         ${entry.hierarchy.testId ? `
-                        <tr style="background: rgba(255,255,255,0.03);">
-                            <td style="padding: 8px; font-weight: 600; color: #5A7A96;">Prueba:</td>
-                            <td style="padding: 8px; color: #DDE6F0;">${entry.hierarchy.testName || '-'}</td>
+                        <tr style="background: var(--sv-fondo);">
+                            <td style="padding: 8px; font-weight: 600; color: var(--sv-texto-suave);">Prueba:</td>
+                            <td style="padding: 8px; color: var(--sv-texto);">${entry.hierarchy.testName || '-'}</td>
                         </tr>
                         ` : ''}
                     </table>
@@ -1863,18 +1863,18 @@ function showEntryDetailsModal(entry) {
                 ` : ''}
 
                 <div style="margin-bottom: 20px;">
-                    <h4 style="margin: 0 0 10px 0; color: #C8921A; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid rgba(200,146,26,0.25); padding-bottom: 6px;">Detalles de la Acción</h4>
+                    <h4 style="margin: 0 0 10px 0; color: var(--sv-marino); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--sv-linea); padding-bottom: 6px;">Detalles de la Acción</h4>
                     ${readableDetailsHTML}
                 </div>
 
                 <div>
-                    <h4 style="margin: 0 0 10px 0; color: #C8921A; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid rgba(200,146,26,0.25); padding-bottom: 6px;">Hash de Integridad</h4>
-                    <div style="background: rgba(31,60,86,0.35); padding: 12px; border-radius: 6px; font-family: monospace; font-size: 10px; word-break: break-all; color: #7AABCC; border: 1px solid rgba(255,255,255,0.06);">
+                    <h4 style="margin: 0 0 10px 0; color: var(--sv-marino); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--sv-linea); padding-bottom: 6px;">Hash de Integridad</h4>
+                    <div style="background: var(--sv-neutro-fondo); padding: 12px; border-radius: 6px; font-family: monospace; font-size: 12px; word-break: break-all; color: var(--sv-marino-2); border: 1px solid var(--sv-linea);">
                         ${entry.hash}
                     </div>
                     ${entry.previousHash ? `
-                    <div style="margin-top: 8px; font-size: 11px; color: #3A5A72;">
-                        Hash anterior: <code style="font-size: 10px; background: rgba(255,255,255,0.04); padding: 2px 6px; border-radius: 3px; color: #5A7A96;">${entry.previousHash.substring(0, 16)}...</code>
+                    <div style="margin-top: 8px; font-size: 12px; color: var(--sv-texto-suave);">
+                        Hash anterior: <code style="font-size: 12px; background: var(--sv-neutro-fondo); padding: 2px 6px; border-radius: 3px; color: var(--sv-texto-suave);">${entry.previousHash.substring(0, 16)}...</code>
                     </div>
                     ` : ''}
                 </div>
@@ -1922,14 +1922,14 @@ function generateAuditRowHTML(entry, index) {
 
     const success = entry.details?.success !== false;
     const statusIcon = success ? '✓' : '✗';
-    const statusColor = success ? '#4CAF50' : '#F44336';
+    const statusColor = success ? 'var(--sv-bien)' : 'var(--sv-error)';
 
     // ========== GENERAR CONTEXTO/JERARQUÍA ==========
     let contextHTML = '';
 
     // Mostrar jerarquía si existe
     if (entry.hierarchyPath && entry.hierarchyPath !== '-') {
-        contextHTML += `<div style="font-size: 10px; color: #3A5A72; margin-bottom: 3px;">
+        contextHTML += `<div style="font-size: 12px; color: var(--sv-texto-suave); margin-bottom: 3px;">
             📂 ${entry.hierarchyPath}
         </div>`;
     }
@@ -1940,15 +1940,15 @@ function generateAuditRowHTML(entry, index) {
 
     if (entry.entityType === 'evidence' || entry.entityType === 'table') {
         if (after?.step) {
-            contextHTML += `<div style="font-size: 11px; color: #7AABCC; font-weight: 600;">Paso ${after.step}</div>`;
+            contextHTML += `<div style="font-size: 12px; color: var(--sv-marino-2); font-weight: 600;">Paso ${after.step}</div>`;
         }
         if (after?.position !== undefined) {
-            contextHTML += `<div style="font-size: 10px; color: #3A5A72;">Posición: ${after.position + 1} de ${after.totalEvidences || '?'}</div>`;
+            contextHTML += `<div style="font-size: 12px; color: var(--sv-texto-suave);">Posición: ${after.position + 1} de ${after.totalEvidences || '?'}</div>`;
         }
     }
 
     if (!contextHTML) {
-        contextHTML = '<div style="font-size: 10px; color: #2A4A62;">-</div>';
+        contextHTML = '<div style="font-size: 12px; color: var(--sv-texto-suave);">-</div>';
     }
 
     // ========== GENERAR DETALLES ==========
@@ -1956,12 +1956,12 @@ function generateAuditRowHTML(entry, index) {
 
     // Para renombrados
     if (after?.oldName && after?.newName) {
-        detailsSummary = `<strong>${after.oldName}</strong> → <strong style="color: #4CAF50;">${after.newName}</strong>`;
+        detailsSummary = `<strong>${after.oldName}</strong> → <strong style="color: var(--sv-bien);">${after.newName}</strong>`;
     }
     // Para movimientos de tests
     else if (after?.oldGroupName && after?.newGroupName) {
         detailsSummary = `<strong>${entry.entityName || 'Test'}</strong><br>`;
-        detailsSummary += `<span style="font-size: 10px; color: #3A5A72;">${after.oldGroupName} → ${after.newGroupName}</span>`;
+        detailsSummary += `<span style="font-size: 12px; color: var(--sv-texto-suave);">${after.oldGroupName} → ${after.newGroupName}</span>`;
     }
     // Para evidencias
     else if (entry.entityType === 'evidence') {
@@ -1969,18 +1969,18 @@ function generateAuditRowHTML(entry, index) {
             detailsSummary = `<strong>${after.description.substring(0, 60)}${after.description.length > 60 ? '...' : ''}</strong>`;
         }
         if (after?.resultado) {
-            detailsSummary += `<br><span style="font-size: 10px; padding: 2px 6px; border-radius: 3px; background: ${after.resultado === 'OK' ? '#C8E6C9' : '#FFCDD2'}; color: #333;">${after.resultado}</span>`;
+            detailsSummary += `<br><span style="font-size: 12px; padding: 2px 6px; border-radius: 3px; background: ${after.resultado === 'OK' ? 'var(--sv-bien-fondo)' : 'var(--sv-error-fondo)'}; color: ${after.resultado === 'OK' ? 'var(--sv-bien)' : 'var(--sv-error)'};">${after.resultado}</span>`;
         }
         if (after?.hasImage) {
-            detailsSummary += ` <span style="font-size: 10px; color: #3A5A72;">🖼️</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">🖼️</span>`;
         }
         if (after?.isTable) {
-            detailsSummary += ` <span style="font-size: 10px; color: #3A5A72;">📊</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📊</span>`;
         }
 
         // Para movimientos de evidencias
         if (after?.direction) {
-            detailsSummary += `<br><span style="font-size: 10px; color: #3A5A72;">Movido ${after.direction === 'up' ? '↑' : '↓'} (pos ${after.oldPosition} → ${after.newPosition})</span>`;
+            detailsSummary += `<br><span style="font-size: 12px; color: var(--sv-texto-suave);">Movido ${after.direction === 'up' ? '↑' : '↓'} (pos ${after.oldPosition} → ${after.newPosition})</span>`;
         }
     }
     // Para tablas
@@ -1989,48 +1989,48 @@ function generateAuditRowHTML(entry, index) {
             detailsSummary = `<strong>Tabla ${after.tableRows}×${after.tableCols}</strong>`;
         }
         if (after?.step) {
-            detailsSummary += `<br><span style="font-size: 10px; color: #3A5A72;">Paso ${after.step}</span>`;
+            detailsSummary += `<br><span style="font-size: 12px; color: var(--sv-texto-suave);">Paso ${after.step}</span>`;
         }
     }
     // Para creaciones
     else if (entry.action.includes('CREATE')) {
-        detailsSummary = `<strong style="color: #4CAF50;">${after?.entityName || entry.entityName || 'Nueva entidad'}</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-bien);">${after?.entityName || entry.entityName || 'Nueva entidad'}</strong>`;
         if (after?.groupName) {
-            detailsSummary += `<br><span style="font-size: 10px; color: #3A5A72;">En: ${after.groupName}</span>`;
+            detailsSummary += `<br><span style="font-size: 12px; color: var(--sv-texto-suave);">En: ${after.groupName}</span>`;
         }
     }
     // Para eliminaciones
     else if (entry.action.includes('DELETE')) {
-        detailsSummary = `<strong style="color: #F44336;">${before?.entityName || entry.entityName || 'Entidad eliminada'}</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-error);">${before?.entityName || entry.entityName || 'Entidad eliminada'}</strong>`;
     }
     // Para finalizaciones
     else if (entry.action.includes('FINALIZE')) {
-        detailsSummary = `<strong style="color: #FF9800;">${entry.entityName || 'Finalizado'}</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-atencion);">${entry.entityName || 'Finalizado'}</strong>`;
     }
     // Para exportaciones
     else if (entry.action.includes('EXPORT')) {
         detailsSummary = `<strong>${after?.entityName || entry.entityName || 'Exportación'}</strong>`;
         if (entry.action === 'EXPORT_PDF') {
-            detailsSummary += ` <span style="font-size: 10px; color: #3A5A72;">📄</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📄</span>`;
         } else if (entry.action === 'EXPORT_JSON' || entry.action === 'EXPORT_AUDIT_JSON') {
-            detailsSummary += ` <span style="font-size: 10px; color: #3A5A72;">📋</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📋</span>`;
         } else if (entry.action === 'EXPORT_EXCEL') {
-            detailsSummary += ` <span style="font-size: 10px; color: #3A5A72;">📊</span>`;
+            detailsSummary += ` <span style="font-size: 12px; color: var(--sv-texto-suave);">📊</span>`;
         }
     }
     // Para importaciones
     else if (entry.action.includes('IMPORT')) {
-        detailsSummary = `<strong style="color: #2196F3;">Sesión importada</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-marino-2);">Sesión importada</strong>`;
     }
     // Para acciones de sistema
     else if (entry.action === 'SYSTEM_INIT') {
-        detailsSummary = `<strong style="color: #4CAF50;">Sistema iniciado</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-bien);">Sistema iniciado</strong>`;
         if (after?.validationTeam?.executor) {
-            detailsSummary += `<br><span style="font-size: 10px; color: #3A5A72;">Por: ${after.validationTeam.executor}</span>`;
+            detailsSummary += `<br><span style="font-size: 12px; color: var(--sv-texto-suave);">Por: ${after.validationTeam.executor}</span>`;
         }
     }
     else if (entry.action === 'CLEAR_CACHE') {
-        detailsSummary = `<strong style="color: #FF9800;">Cache limpiado</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-atencion);">Cache limpiado</strong>`;
     }
     // Para selecciones
     else if (entry.action.includes('SELECT')) {
@@ -2038,7 +2038,7 @@ function generateAuditRowHTML(entry, index) {
     }
     // Para reaperturas
     else if (entry.action === 'REOPEN_TEST') {
-        detailsSummary = `<strong style="color: #2196F3;">${entry.entityName || 'Test reabierto'}</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-marino-2);">${entry.entityName || 'Test reabierto'}</strong>`;
     }
     // Fallback mejorado - SIEMPRE mostrar algo
     else {
@@ -2051,46 +2051,46 @@ function generateAuditRowHTML(entry, index) {
             detailsSummary = `<strong>${name}</strong>`;
         } else {
             // Último recurso: mostrar el tipo de acción
-            detailsSummary = `<strong style="color: #5A7A96;">${entry.action.replace(/_/g, ' ')}</strong>`;
+            detailsSummary = `<strong style="color: var(--sv-texto-suave);">${entry.action.replace(/_/g, ' ')}</strong>`;
         }
 
         // Agregar función si está disponible
         if (entry.details?.function && entry.details.function !== name) {
-            detailsSummary += `<br><span style="font-size: 10px; color: #999;">${entry.details.function}()</span>`;
+            detailsSummary += `<br><span style="font-size: 12px; color: var(--sv-texto-suave);">${entry.details.function}()</span>`;
         }
     }
 
     // Agregar errores si existen (SIEMPRE visible)
     if (entry.details?.error) {
-        detailsSummary += `<br><span style="color: #F44336; font-weight: 600; font-size: 10px;">⚠️ ${entry.details.error}</span>`;
+        detailsSummary += `<br><span style="color: var(--sv-error); font-weight: 600; font-size: 12px;">⚠️ ${entry.details.error}</span>`;
     }
 
     // Si aún está vacío (no debería pasar), mostrar algo genérico
     if (!detailsSummary || detailsSummary.trim() === '') {
-        detailsSummary = `<span style="color: #999;">Acción registrada</span>`;
+        detailsSummary = `<span style="color: var(--sv-texto-suave);">Acción registrada</span>`;
     }
 
-    const bgColor = index % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)';
+    const bgColor = index % 2 === 0 ? 'transparent' : 'var(--sv-fondo)';
 
     return `
-        <tr style="background: ${bgColor}; border-bottom: 1px solid rgba(255,255,255,0.04); cursor: pointer; transition: background .1s;"
+        <tr style="background: ${bgColor}; border-bottom: 1px solid var(--sv-linea); cursor: pointer; transition: background .1s;"
             data-entry-id="${entry.id}"
             data-action="${entry.action}"
             data-entity="${entry.entityType}"
             title="Click para ver detalles completos"
-            onmouseover="this.style.background='rgba(200,146,26,0.05)'" onmouseout="this.style.background='${bgColor}'">
-            <td style="padding: 8px 12px; color: #3A5A72; font-family: 'Courier New', monospace; font-size: 10px;">${timeStr}</td>
-            <td style="padding: 8px 12px; font-weight: 700; color: #A8C0D6; font-size: 11px;">${entry.action.replace(/_/g, ' ')}</td>
-            <td style="padding: 8px 12px; color: #5A7A96; font-size: 11px;">${entry.user || 'Sistema'}</td>
+            onmouseover="this.style.background='var(--sv-neutro-fondo)'" onmouseout="this.style.background='${bgColor}'">
+            <td style="padding: 8px 12px; color: var(--sv-texto-suave); font-family: 'Courier New', monospace; font-size: 12px;">${timeStr}</td>
+            <td style="padding: 8px 12px; font-weight: 700; color: var(--sv-texto); font-size: 12px;">${entry.action.replace(/_/g, ' ')}</td>
+            <td style="padding: 8px 12px; color: var(--sv-texto-suave); font-size: 12px;">${entry.user || 'Sistema'}</td>
             <td style="padding: 8px 12px;">
-                <span style="background: rgba(31,60,86,0.5); color: #7AABCC; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 700;">
+                <span style="background: var(--sv-neutro-fondo); color: var(--sv-marino-2); padding: 2px 6px; border-radius: 3px; font-size: 12px; font-weight: 700;">
                     ${entry.entityType.toUpperCase()}
                 </span>
             </td>
-            <td style="padding: 8px 12px; color: #6A8AA2; font-size: 11px; line-height: 1.4;">
+            <td style="padding: 8px 12px; color: var(--sv-texto-suave); font-size: 12px; line-height: 1.4;">
                 ${contextHTML}
             </td>
-            <td style="padding: 8px 12px; color: #8AA8BE; font-size: 11px; line-height: 1.4;">
+            <td style="padding: 8px 12px; color: var(--sv-texto); font-size: 12px; line-height: 1.4;">
                 ${detailsSummary}
             </td>
             <td style="padding: 8px 12px; text-align: center;">
@@ -2253,7 +2253,7 @@ async function showValidationTeamModal() {
             left: 0;
             width: 100%;
             height: 100%;
-            background: rgba(5,14,30,0.92);
+            background: color-mix(in srgb, var(--sv-marino) 72%, transparent);
             display: flex;
             justify-content: center;
             align-items: center;
@@ -2261,49 +2261,49 @@ async function showValidationTeamModal() {
         `;
 
         modal.innerHTML = `
-            <div style="background: #0B1829; padding: 30px; border-radius: 10px; border: 1px solid rgba(200,146,26,0.2); border-top: 2px solid rgba(200,146,26,0.5); max-width: 500px; width: 90%; box-shadow: 0 24px 64px rgba(0,0,0,0.6);">
-                <h2 style="margin: 0 0 16px 0; color: #C8921A; font-size: 18px;">
+            <div style="background: var(--sv-superficie); padding: 30px; border-radius: 10px; border: 1px solid var(--sv-linea); border-top: 3px solid var(--sv-dorado); max-width: 500px; width: 90%; box-shadow: 0 24px 64px color-mix(in srgb, var(--sv-marino) 45%, transparent);">
+                <h2 style="margin: 0 0 16px 0; color: var(--sv-marino); font-size: 18px;">
                     📋 Iniciar Sesión de Validación
                 </h2>
-                <p style="color: #5A7A96; margin-bottom: 20px; font-size: 13px;">
+                <p style="color: var(--sv-texto-suave); margin-bottom: 20px; font-size: 13px;">
                     Ingresa los datos del equipo de validación para esta sesión.
                 </p>
 
                 <div style="margin-bottom: 15px;">
-                    <label style="display: block; margin-bottom: 5px; color: rgba(200,146,26,0.75); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">
-                        Ejecutor / Tester: <span style="color:#EF9A9A;">*</span>
+                    <label style="display: block; margin-bottom: 5px; color: var(--sv-texto); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 1px;">
+                        Ejecutor / Tester: <span style="color:var(--sv-error);">*</span>
                     </label>
                     <input type="text" id="auditExecutor" placeholder="Nombre completo"
-                           style="width: 100%; padding: 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; font-size: 14px; background: rgba(5,14,30,0.6); color: #DDE6F0; font-family: inherit;">
+                           style="width: 100%; padding: 10px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 14px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
                 </div>
 
                 <div style="margin-bottom: 15px;">
-                    <label style="display: block; margin-bottom: 5px; color: rgba(200,146,26,0.75); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">
-                        Revisor: <span style="color: #3A5A72;">(opcional)</span>
+                    <label style="display: block; margin-bottom: 5px; color: var(--sv-texto); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 1px;">
+                        Revisor: <span style="color: var(--sv-texto-suave);">(opcional)</span>
                     </label>
                     <input type="text" id="auditReviewer" placeholder="Nombre completo"
-                           style="width: 100%; padding: 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; font-size: 14px; background: rgba(5,14,30,0.6); color: #DDE6F0; font-family: inherit;">
+                           style="width: 100%; padding: 10px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 14px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
                 </div>
 
                 <div style="margin-bottom: 20px;">
-                    <label style="display: block; margin-bottom: 5px; color: rgba(200,146,26,0.75); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">
+                    <label style="display: block; margin-bottom: 5px; color: var(--sv-texto); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 1px;">
                         Rol:
                     </label>
-                    <select id="auditRole" style="width: 100%; padding: 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; font-size: 14px; background: rgba(5,14,30,0.6); color: #DDE6F0; font-family: inherit;">
-                        <option value="QA Tester" style="background:#0B1829">QA Tester</option>
-                        <option value="QA Analyst" style="background:#0B1829">QA Analyst</option>
-                        <option value="QA Lead" style="background:#0B1829">QA Lead</option>
-                        <option value="Validator" style="background:#0B1829">Validator</option>
-                        <option value="Developer" style="background:#0B1829">Developer</option>
+                    <select id="auditRole" style="width: 100%; padding: 10px; border: 1px solid var(--sv-linea); border-radius: 6px; font-size: 14px; background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit;">
+                        <option value="QA Tester" style="background:var(--sv-superficie)">QA Tester</option>
+                        <option value="QA Analyst" style="background:var(--sv-superficie)">QA Analyst</option>
+                        <option value="QA Lead" style="background:var(--sv-superficie)">QA Lead</option>
+                        <option value="Validator" style="background:var(--sv-superficie)">Validator</option>
+                        <option value="Developer" style="background:var(--sv-superficie)">Developer</option>
                     </select>
                 </div>
 
                 <button id="btnStartSession"
-                        style="width: 100%; padding: 12px; background: #C8921A; color: #0B2341; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; letter-spacing: .3px;">
+                        style="width: 100%; padding: 12px; background: var(--sv-marino); color: var(--sv-superficie); border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; letter-spacing: .3px;">
                     Iniciar Sesión
                 </button>
 
-                <p style="margin-top: 14px; font-size: 11px; color: #3A5A72; text-align: center;">
+                <p style="margin-top: 14px; font-size: 12px; color: var(--sv-texto-suave); text-align: center;">
                     Esta información quedará registrada en el Audit Trail
                 </p>
             </div>

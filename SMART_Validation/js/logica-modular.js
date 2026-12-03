@@ -347,7 +347,7 @@ function _updatePendingSyncIndicator(count) {
     if (!el) {
         el = document.createElement('div');
         el.id = '_pendingSyncIndicator';
-        el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:#B8860B;color:#fff;padding:8px 14px;border-radius:20px;font-size:12px;font-weight:600;z-index:99985;box-shadow:0 2px 10px rgba(0,0,0,.3);';
+        el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
         document.body.appendChild(el);
     }
     el.textContent = `⏳ ${count} cambio(s) sin sincronizar`;
@@ -1669,9 +1669,9 @@ document.addEventListener('DOMContentLoaded', async function () {
         if (!pid || document.getElementById('_snapshotConflictBanner')) return;
         const cb = document.createElement('div');
         cb.id = '_snapshotConflictBanner';
-        cb.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);background:#8A1C1C;color:#fff;padding:14px 22px;border-radius:8px;display:flex;align-items:center;gap:16px;z-index:99995;box-shadow:0 4px 18px rgba(0,0,0,.4);font-size:13px;max-width:92vw;';
+        cb.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--sv-error);color:var(--sv-superficie);padding:14px 22px;border-radius:8px;display:flex;align-items:center;gap:16px;z-index:99995;box-shadow:0 4px 18px color-mix(in srgb, var(--sv-marino) 45%, transparent);font-size:13px;max-width:92vw;';
         cb.innerHTML = '<span><strong>Esta copia está desactualizada.</strong> El servidor tiene una versión más nueva del proyecto y tus últimos cambios en este navegador <strong>no se guardaron</strong>. No edites más: actualizá desde el servidor.</span>' +
-            '<button id="_btnConflictReload" style="background:#fff;color:#8A1C1C;border:none;border-radius:5px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">Actualizar desde el servidor</button>';
+            '<button id="_btnConflictReload" style="background:var(--sv-superficie);color:var(--sv-error);border:none;border-radius:5px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">Actualizar desde el servidor</button>';
         document.body.appendChild(cb);
         document.getElementById('_btnConflictReload').onclick = async () => {
             const btn = document.getElementById('_btnConflictReload');
@@ -4341,7 +4341,7 @@ async function updateStorageIndicator() {
 
             const indicator = document.createElement('div');
             indicator.id = 'storageIndicator';
-            indicator.style.cssText = 'padding: 4px 12px; font-size: 10px; color: var(--vsc-gris);';
+            indicator.style.cssText = 'padding: 4px 12px; font-size: 12px; color: var(--sv-texto-suave);';
             statsDiv.parentNode.insertBefore(indicator, statsDiv.nextSibling);
         }
 
@@ -4350,11 +4350,11 @@ async function updateStorageIndicator() {
 
         const usageMB = (stats.usage / 1024 / 1024).toFixed(1);
         const percent = stats.usagePercent || 0;
-        const barColor = percent > 80 ? 'var(--vsc-rojo)' : percent > 50 ? '#F39C12' : 'var(--vsc-verde)';
+        const barColor = percent > 80 ? 'var(--sv-error)' : percent > 50 ? 'var(--sv-atencion)' : 'var(--sv-bien)';
 
         el.innerHTML = `
             <div style="display:flex;align-items:center;gap:6px;">
-                <div style="flex:1;height:3px;background:var(--vsc-gris-claro);border-radius:2px;overflow:hidden;">
+                <div style="flex:1;height:4px;background:var(--sv-linea);border-radius:2px;overflow:hidden;">
                     <div style="width:${Math.min(percent, 100)}%;height:100%;background:${barColor};border-radius:2px;"></div>
                 </div>
                 <span>${usageMB} MB (${stats.count} img)</span>
@@ -4437,7 +4437,7 @@ function showRestoreBackupModal() {
 
     let html = `<div style="padding: 20px;">
         <h3 style="margin-bottom: 15px;">Restaurar desde Backup</h3>
-        <p style="margin-bottom: 15px; color: var(--vsc-gris); font-size: 12px;">Se reemplazarán los datos actuales. Las imágenes en IndexedDB se conservan.</p>
+        <p style="margin-bottom: 15px; color: var(--sv-texto-suave); font-size: 13px;">Se reemplazarán los datos actuales. Las imágenes en IndexedDB se conservan.</p>
         <div style="display: flex; flex-direction: column; gap: 8px;">`;
 
     backupKeys.forEach(key => {
@@ -4447,9 +4447,9 @@ function showRestoreBackupModal() {
         try {
             const data = JSON.parse(localStorage.getItem(key));
             const testCount = data.tests ? data.tests.length : 0;
-            html += `<button onclick="restoreBackup('${key}')" style="padding: 12px; border: 1px solid var(--vsc-gris); background: white; border-radius: 6px; cursor: pointer; text-align: left;">
+            html += `<button onclick="restoreBackup('${key}')" style="padding: 12px; border: 1px solid var(--sv-linea); background: var(--sv-superficie); color: var(--sv-texto); font-family: inherit; font-size: 13px; border-radius: 6px; cursor: pointer; text-align: left;">
                 <strong>${label}</strong><br>
-                <span style="color: var(--vsc-gris); font-size: 11px;">${testCount} pruebas | ${data.systemInfo?.nombreSistema || 'Sin nombre'}</span>
+                <span style="color: var(--sv-texto-suave); font-size: 12px;">${testCount} pruebas | ${data.systemInfo?.nombreSistema || 'Sin nombre'}</span>
             </button>`;
         } catch (e) { /* skip corrupt */ }
     });
