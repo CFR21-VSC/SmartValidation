@@ -2,7 +2,7 @@
 
 Proyecto: Gestor de Evidencias GxP para DRP Assurance / EMARA (Enlace Molecular SRL).
 Directorio principal: `SMART_Validation/` — servidor Python + SQLite + frontend JS.
-Analytics service: `analytics-service/` — FastAPI en puerto 8765.
+Motor de análisis: `analytics-service/app/` — librería de Python que `server.py` importa y llama directo (sin proceso ni puerto aparte).
 Skills de generación: `SMART_Validation/claude-desktop-skills/`
 
 ---
@@ -56,13 +56,16 @@ Puerto 11294: server.py (Python, ThreadingHTTPServer)
   - GET  /api/projects/{id}/documents             → lista docs (sin json_data)
   - GET  /api/projects/{id}/documents/{type}      → un documento con json_data
   - PUT  /api/projects/{id}/documents/{type}      → crear/actualizar documento
+      (crear un TIPO nuevo con `blockingIssues` en el pack → 409 `bloqueos_de_coherencia`; actualizar nunca se bloquea)
   - POST /auth/login                              → login (SQLite)
   - GET  /auth/session                            → sesión activa
 
-Puerto 8765: analytics-service (FastAPI/uvicorn)
-  - POST /analyze                                 → análisis completo post-generación
-  - POST /coherence-pack                          → context pack pre-generación
-  - GET  /health                                  → health check
+Motor de análisis: DENTRO de server.py (no hay puerto 8765 ni subproceso)
+  - POST /api/analytics/analyze                   → análisis completo post-generación
+  - POST /api/analytics/coherence-pack            → context pack pre-generación (mismo cálculo que el GET de arriba)
+  - GET  /api/analytics/health                    → salud del motor
+  Permiso `usar_analitica`; pedido máx. 20 MB; una falla del motor responde JSON claro (500/422/504) y no tira el servidor.
+  `analytics-service/app/main.py` es solo un envoltorio FastAPI opcional sobre el mismo núcleo (`app/motor.py`).
 
 Dev mode: ALLOW_NO_AUTH=true (en DEV.bat e INICIAR.bat)
   → _check_auth devuelve {u:"dev", d:"Desarrollador", r:"admin"} sin cookie

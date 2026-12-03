@@ -1,5 +1,5 @@
 @echo off
-cd /d "%~dp0"
-echo Iniciando SMART Validation Analytics...
-uvicorn app.main:app --host 127.0.0.1 --port 8765 --reload
+echo El motor de analisis ya no se arranca aparte: vive dentro del servidor de SMART Validation.
+echo Para usarlo, inicia el servidor (DEV.bat o INICIAR.bat en SMART_Validation).
+echo (El envoltorio FastAPI de esta carpeta, app.main, solo se usa para pruebas aparte.)
 pause

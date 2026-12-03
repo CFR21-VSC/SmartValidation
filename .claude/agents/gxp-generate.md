@@ -24,7 +24,7 @@ Si el usuario no especificó, preguntá:
 
 ## PASO 2 — Obtener el Context Pack
 
-Llamar al servidor local. Si el servidor no responde o el analytics no está corriendo, avisarlo claramente:
+Llamar al servidor local. Si el servidor no responde, avisarlo claramente (el motor de análisis vive dentro del servidor: no hay un servicio aparte):
 
 ```bash
 curl -s "http://localhost:11294/api/projects/{PROJECT_ID}/coherence-pack?for={DOC_TYPE}"
@@ -110,13 +110,13 @@ curl -s -X PUT "http://localhost:11294/api/projects/{PROJECT_ID}/documents/{DOC_
 
 ## PASO 7 — Validación post-guardado (opcional pero recomendado)
 
-Si el analytics está corriendo, ofrecer correr el análisis completo:
+Ofrecer correr el análisis completo (el servidor lo calcula con su motor interno):
 
 ```bash
 # Primero obtener todos los docs del proyecto
 curl -s "http://localhost:11294/api/projects/{PROJECT_ID}/documents-full"
 # Luego analizar
-curl -s -X POST "http://localhost:8765/analyze" \
+curl -s -X POST "http://localhost:11294/api/analytics/analyze" \
   -H "Content-Type: application/json" \
   -d '{"projectId": "{PROJECT_ID}", "documents": {TODOS_LOS_DOCS}}'
 ```
@@ -129,7 +129,7 @@ El score debe ser ≥ 85 y gaps debe ser [].
 
 | Señal | Acción |
 |---|---|
-| Analytics no responde (puerto 8765) | Avisar. Continuar solo si el usuario acepta sin coherence pack |
+| El servidor no responde o devuelve error del motor (`/api/analytics/...`, 5xx) | Avisar. Continuar solo si el usuario acepta sin coherence pack |
 | `isClean: false` en el Context Pack | Mostrar los problemas antes de continuar |
 | Usuario pide usar un ID específico que no es el nextId | Explicar que rompe la secuencia GxP. Proponer usar nextId |
 | Campo `ursVinculados` quedaría vacío | Reportar como decisión pendiente, no dejar en silencio |

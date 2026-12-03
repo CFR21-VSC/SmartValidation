@@ -80,7 +80,7 @@ El objeto `package` JSON que va **idéntico en los 20 documentos** (canon comple
 
 Flujo comprimido:
 1. `GET /api/projects/{id}/documents` → obtener docs actuales
-2. `POST http://localhost:8765/coherence-pack` con `generatingFor: "TIPO"` → Context Pack
+2. `POST http://localhost:11294/api/analytics/coherence-pack` con `generatingFor: "TIPO"` → Context Pack
 3. Verificar `isClean: true` y `sequenceGaps: []` antes de proceder. Si `blockingIssues` no está vacío, no se genera el documento y se informa al usuario cada problema con su sugerencia.
 4. Usar `nextId` del Context Pack para todos los IDs nuevos
 5. Usar solo IDs de `validReferenceIds` en referencias cruzadas
