@@ -1211,14 +1211,30 @@ async function _bulkSyncImagesToServer(projectId) {
         for (const tid of idsPruebas) if (k.startsWith(tid + '_')) return true;   // claves antiguas: <prueba>_<paso>
         return false;
     };
+    // Lo ya confirmado por el servidor en una pasada anterior no se vuelve a subir.
+    const hechasKey = `_imgSyncedIds_${projectId}`;
+    let hechas = new Set();
+    try { hechas = new Set(JSON.parse(localStorage.getItem(hechasKey) || '[]')); } catch (_) { hechas = new Set(); }
     const toUpload = {};
     for (const localId of keys) {
-        if (esDeEsteProyecto(localId)) toUpload[localId] = allImages[localId];
+        if (esDeEsteProyecto(localId) && !hechas.has(localId)) toUpload[localId] = allImages[localId];
     }
     const nSubir = Object.keys(toUpload).length;
-    if (nSubir) await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => {});
-    localStorage.setItem(flagKey, '1');
-    console.log(`[BulkSync] ${nSubir} de ${keys.length} imágenes locales sincronizadas al servidor (las demás son de otros proyectos)`);
+    let fallidas = 0;
+    if (nSubir) {
+        const res = await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => null);
+        if (res && Array.isArray(res.confirmed)) {
+            res.confirmed.forEach(k => hechas.add(k));
+            try { localStorage.setItem(hechasKey, JSON.stringify([...hechas])); } catch (_) {}
+            fallidas = (res.failed || []).length;
+            if (res.rechazo) _avisarRechazoEvidencia(res.rechazo);
+        } else {
+            fallidas = nSubir;   // sin respuesta del servidor
+        }
+    }
+    // La bandera solo se marca si el servidor confirmo TODAS; si alguna fallo, se reintenta (solo esas) en la proxima apertura.
+    if (!fallidas) localStorage.setItem(flagKey, '1');
+    console.log(`[BulkSync] ${nSubir - fallidas} de ${nSubir} imágenes subidas (de ${keys.length} locales; las demás son de otros proyectos o ya estaban confirmadas)${fallidas ? `; ${fallidas} sin confirmar, se reintenta al abrir` : ''}`);
 }
 
 /**

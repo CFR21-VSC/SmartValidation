@@ -7,6 +7,7 @@
 //      y no se vuelven a subir las ya confirmadas.
 // Servidor aislado en modo desarrollo (base temporal), puerto libre del rango de prueba.
 const { spawn } = require('child_process');
+const zlib = require('zlib');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 
 const SRV = path.resolve(__dirname, '..', '..');
@@ -22,6 +23,8 @@ async function hasta(fn, ms = 15000, paso = 300) {
   while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch (_) {} await esperar(paso); }
   return null;
 }
+// Cuerpo de un pedido (el cliente comprime con gzip lo grande)
+const cuerpo = (req) => { try { const b = req.postDataBuffer(); if (!b) return ''; return (b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b).toString('utf8'); } catch (_) { return ''; } };
 const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
@@ -182,6 +185,58 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     const e3 = await p.evaluate((k) => tests.find(t => t.id === 'tH').evidences[0].image, kH);
     const srv2 = await (await fetch(`${base}/api/projects/${A}/evidence/${encodeURIComponent(Object.keys(await indice(A)).find(k => k.includes('tH_evidence_uh1')))}`)).json();
     ok(e3 === PNG2 && srv2.data && srv2.data.startsWith('data:image/') && srv2.data !== PNG1, '1c. control: sin rechazo el editor cambia la imagen y el servidor la recibe');
+
+    // ===== 2. Bandera de subida masiva (A3) =====
+    const B = await crear(p, 'Bulk');
+    const GRANDE = 'data:image/png;base64,' + 'A'.repeat(3 * 1024 * 1024);   // 3 MB: cada una va en su propio lote
+    await p.evaluate(async ([img]) => {
+      protocols.push({ id: 'pB', code: 'PIQ-009', name: 'Protocolo B', type: 'IQ', finalized: false });
+      groups.push({ id: 'gB', name: 'Carpeta B', protocolId: 'pB', finalized: false });
+      for (const n of [1, 2, 3]) {
+        const t = { id: 'tI' + n, tcId: 'TC-I' + n, name: 'Prueba I' + n, groupId: 'gB', finalized: false, evidences: [] };
+        tests.push(t);
+        const ev = createEvidenceSlot({ step: 1, uid: 'ui' + n, image: img, description: 'Paso', operacion: 'Op', resultado: 'ok', isEmpty: false, hasImage: true, timestamp: new Date().toISOString() });
+        t.evidences.push(ev);
+        await saveImageToDB(evidenceImageKey(t, ev), img, { upload: false });
+      }
+      await saveToStorage();
+    }, [GRANDE]);
+    await esperar(3500);
+    const bulks = [];
+    const recoger = (r) => { const u = new URL(r.url()); if (r.method() === 'POST' && u.pathname === `/api/projects/${B}/evidence`) { try { bulks.push(Object.keys(JSON.parse(cuerpo(r) || '{}').images || {})); } catch (_) { bulks.push(['?']); } } };
+    const reabrir = async () => {
+      await p.evaluate((b) => { localStorage.removeItem('_imgSynced_' + b); }, B);
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await esperar(10000);
+    };
+    const flag = () => p.evaluate((b) => localStorage.getItem('_imgSynced_' + b), B);
+    const hechas = () => p.evaluate((b) => JSON.parse(localStorage.getItem('_imgSyncedIds_' + b) || '[]').length, B);
+    const hayEn = async (n) => Object.keys(await indice(B)).some(k => k.includes('tI' + n + '_evidence_'));
+    // 2a. El servidor falla del todo: no se marca la bandera
+    await ctx.route(new RegExp(`/api/projects/${B}/evidence$`), (r) => r.request().method() === 'POST' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }) : r.continue());
+    await reabrir();
+    ok(!(await flag()), '2. servidor caído: la bandera de subida masiva NO se marca');
+    ok(!(await hayEn(1)) && !(await hayEn(2)) && !(await hayEn(3)), '2. y nada llegó al servidor');
+    await ctx.unroute(new RegExp(`/api/projects/${B}/evidence$`));
+    // 2b. Falla solo la tercera imagen
+    await ctx.route(new RegExp(`/api/projects/${B}/evidence$`), (r) => {
+      if (r.request().method() !== 'POST') return r.continue();
+      const pd = cuerpo(r.request());
+      if (/tI3_evidence_ui3/.test(pd)) return r.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' });
+      return r.continue();
+    });
+    await reabrir();
+    ok(!(await flag()), '2. falla una imagen: la bandera NO se marca');
+    ok((await hayEn(1)) && (await hayEn(2)) && !(await hayEn(3)), '2. llegaron las dos confirmadas y falta la que falló');
+    ok((await hechas()) === 2, '2. se recuerdan las 2 confirmadas (' + (await hechas()) + ')');
+    await ctx.unroute(new RegExp(`/api/projects/${B}/evidence$`));
+    // 2c. Vuelve el servidor: solo se sube la que falta
+    ctx.on('request', recoger);
+    await reabrir();
+    ok(!!(await flag()), '2. con todo confirmado, la bandera se marca');
+    ok(await hayEn(3), '2. la imagen que faltaba llegó');
+    const subidas = bulks.flat();
+    ok(subidas.length === 1 && /tI3_evidence_ui3/.test(subidas[0]), '2. no se volvieron a subir las ya confirmadas (' + JSON.stringify(subidas.map(k => k.slice(-22))) + ')');
 
     await p.close();
   } catch (e) { console.log('ERROR', e.stack || e.message); fallos++; }
