@@ -1,1 +1,76 @@
 /* Tema nuevo sobre la pagina clasica: gestion. Colores solo desde ui/tokens.css. */
+
+/* ===== Configuracion: panel "Contexto del sistema" (empresa, sistema, personas, periodo) ===== */
+.sys-panel {
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-top: 3px solid var(--sv-dorado);
+    border-radius: 0 0 8px 8px;
+    box-shadow: 0 16px 48px color-mix(in srgb, var(--sv-marino) 30%, transparent);
+    font-family: var(--sv-fuente);
+    color: var(--sv-texto);
+}
+.sys-panel-inner { gap: var(--sv-e-4); padding: var(--sv-e-5); }
+.sys-panel-section { border-top: 1px solid var(--sv-linea); padding-top: var(--sv-e-3); }
+.sys-panel-section-title {
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--sv-marino);
+    border-bottom: 2px solid var(--sv-dorado);
+    margin-bottom: var(--sv-e-3);
+}
+.sys-panel-grid { gap: var(--sv-e-3) var(--sv-e-4); }
+.sys-panel-field label {
+    font-size: var(--sv-t-1);
+    font-weight: 600;
+    letter-spacing: .03em;
+    color: var(--sv-texto-suave);
+    margin-bottom: var(--sv-e-1);
+}
+.sys-panel .req, .sys-panel-field label .req { font-size: var(--sv-t-1); color: var(--sv-error); }
+.sys-panel-field input,
+.sys-panel-field select {
+    min-height: var(--sv-alto-control);
+    padding: 8px 10px;
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    font-size: var(--sv-t-3);
+    color: var(--sv-texto);
+    background: var(--sv-superficie);
+}
+.sys-panel-field input::placeholder { color: var(--sv-texto-suave); }
+.sys-panel-field input:hover,
+.sys-panel-field select:hover { border-color: var(--sv-texto-suave); }
+.sys-panel-field input:focus,
+.sys-panel-field select:focus {
+    outline: none;
+    border-color: var(--sv-marino);
+    box-shadow: 0 0 0 2px var(--sv-superficie), 0 0 0 4px var(--sv-marino);
+}
+
+/* ===== Gestionar proyectos: formularios (asistente, editar, exportar) ===== */
+/* Selector de archivo nativo: boton legible con el criterio de boton secundario. */
+.modal input[type="file"] { font-family: var(--sv-fuente); font-size: var(--sv-t-2); color: var(--sv-texto); }
+.modal input[type="file"]::file-selector-button {
+    margin-right: var(--sv-e-3);
+    padding: 6px 12px;
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-2);
+    font-weight: 500;
+    cursor: pointer;
+}
+.modal input[type="file"]::file-selector-button:hover { background: var(--sv-fondo); border-color: var(--sv-texto-suave); }
+/* Numeros de paso del asistente: eran de 11px. */
+.modal-themed-step-num, .step-num-text { font-size: var(--sv-t-1); }
+/* Contadores de caracteres y ayudas de los formularios del proyecto. */
+#marcoRegCharCounter, #alcanceCharCounter, #epPartnerNamePreview { font-size: var(--sv-t-1); color: var(--sv-texto-suave); }
+
+/* Restaurar respaldo (customModal armado desde JS): botones de cada copia, con hover y foco visibles. */
+#customModal .modal-content button { transition: background .12s, border-color .12s; }
+#customModal .modal-content button[onclick^="restoreBackup"]:hover { background: var(--sv-fondo) !important; border-color: var(--sv-marino) !important; }
+#customModal .modal-content button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }

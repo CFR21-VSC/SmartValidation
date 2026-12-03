@@ -1316,7 +1316,7 @@
                             <input type="text" id="epSistemaName" class="modal-themed-input">
                         </div>
                         <div>
-                            <label class="wiz-label">Categoría GAMP <span style="color:#C67C00;font-size:10px;font-weight:400;">(la usa el AI Generator)</span></label>
+                            <label class="wiz-label">Categoría GAMP <span style="color:var(--sv-atencion);font-size:12px;font-weight:400;">(la usa el AI Generator)</span></label>
                             <select id="epGampCat" class="modal-themed-select">
                                 <option value="">— Seleccionar —</option>
                                 <option value="GAMP 1">GAMP 1 — Infraestructura</option>
@@ -1348,11 +1348,11 @@
                             <input type="text" id="epVersion" class="modal-themed-input">
                         </div>
                     </div>
-                    <div style="grid-column:1/-1;margin-top:18px;padding-top:16px;border-top:1px solid #E0E5EA;">
+                    <div style="grid-column:1/-1;margin-top:18px;padding-top:16px;border-top:1px solid var(--sv-linea);">
                         <label class="wiz-label" style="margin-bottom:6px;">
-                            Logo del Cliente / Sponsor en los PDF <span style="color:#7A8592;font-size:10px;font-weight:400;">(opcional)</span>
+                            Logo del Cliente / Sponsor en los PDF <span style="color:var(--sv-texto-suave);font-size:12px;font-weight:400;">(opcional)</span>
                         </label>
-                        <div style="font-size:11px;color:#7A8592;margin-bottom:10px;">
+                        <div style="font-size:12px;color:var(--sv-texto-suave);margin-bottom:10px;">
                             Si cargás un logo acá, "<span id="epPartnerNamePreview">Cliente / Sponsor</span>" (el campo de
                             arriba) va a aparecer junto al logo de DRP Assurance en portada, header y pie de TODOS los
                             PDF del proyecto. Sin logo cargado, los documentos siguen mostrando solo DRP Assurance,
@@ -1361,12 +1361,12 @@
                         <input type="file" id="epPartnerLogoFile" accept="image/png,image/jpeg,image/svg+xml" class="modal-themed-input">
                         <div id="epPartnerLogoPreview" style="margin-top:8px;display:none;">
                             <img id="epPartnerLogoImg" style="max-height:40px;max-width:160px;" alt="Logo cliente/partner">
-                            <button type="button" onclick="epRemovePartnerLogo()" class="modal-themed-btn-secondary" style="padding:2px 8px;font-size:11px;margin-left:8px;">Quitar</button>
+                            <button type="button" onclick="epRemovePartnerLogo()" class="modal-themed-btn-secondary" style="padding:2px 8px;font-size:12px;margin-left:8px;">Quitar</button>
                         </div>
                     </div>
                 </div>
             </div>
-            <div style="display:flex;gap:10px;justify-content:flex-end;padding:14px 22px;background:#F4F6F8;border-top:1px solid #C8D2DC;flex-shrink:0;">
+            <div style="display:flex;gap:10px;justify-content:flex-end;padding:14px 22px;background:var(--sv-fondo);border-top:1px solid var(--sv-linea);flex-shrink:0;">
                 <button type="button" id="epSyncServerBtn" onclick="epForceSyncServer(this)" class="modal-themed-btn-secondary" title="Subir el proyecto al servidor ahora para que aparezca en otros navegadores">
                     ↑ Subir al servidor
                 </button>
@@ -1411,10 +1411,10 @@
 
                 <!-- STEP 1: Datos del proyecto -->
                 <div id="wizStep1" class="wiz-step-content">
-                    <p style="margin:0 0 16px 0; color:#586574; font-size:13px;">Información base del proyecto. El código de sistema será el identificador del paquete documental y va a unificar todos los docs generados.</p>
+                    <p style="margin:0 0 16px 0; color:var(--sv-texto-suave); font-size:13px;">Información base del proyecto. El código de sistema será el identificador del paquete documental y va a unificar todos los docs generados.</p>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px 18px;">
                         <div style="grid-column: 1 / -1;">
-                            <label class="wiz-label">Nombre del proyecto <span style="color:#A52A2A;">*</span></label>
+                            <label class="wiz-label">Nombre del proyecto <span style="color:var(--sv-error);">*</span></label>
                             <input type="text" id="wizProjectName" class="modal-themed-input" placeholder="Ej: Validación SAP EWM 2026" autocapitalize="words">
                         </div>
                         <div>
@@ -1453,20 +1453,20 @@
                     <!-- Almacenamiento: modo servidor (online) vs local (offline) -->
                     <div style="grid-column:1/-1;margin-top:6px;" id="wizFolderSection">
                         <!-- Modo ONLINE: servidor disponible → mostrar confirmación, ocultar carpeta local -->
-                        <div id="wizOnlineStorageInfo" style="display:none; background:#E8F5E9; border:1px solid #A5D6A7; border-radius:6px; padding:10px 14px; font-size:12px; color:#2E7D32;">
+                        <div id="wizOnlineStorageInfo" style="display:none; background:var(--sv-bien-fondo); border:1px solid var(--sv-bien); border-radius:6px; padding:10px 14px; font-size:12px; color:var(--sv-bien);">
                             <strong>✓ Almacenamiento en servidor</strong> — El proyecto quedará guardado en la base de datos del sistema y será accesible desde cualquier navegador o dispositivo con tu cuenta.
                         </div>
                         <!-- Modo OFFLINE: sin servidor → mostrar selector de carpeta local -->
                         <div id="wizOfflineStorageInfo" style="display:none;">
-                            <label class="wiz-label">Carpeta del proyecto <span style="color:#7A8EA0;font-weight:400;">(recomendado)</span></label>
+                            <label class="wiz-label">Carpeta del proyecto <span style="color:var(--sv-texto-suave);font-weight:400;">(recomendado)</span></label>
                             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                                 <button type="button" onclick="wizardPickFolder()" id="wizFolderBtn" class="modal-themed-btn-secondary" style="flex-shrink:0;display:flex;align-items:center;gap:5px;">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
                                     Elegir carpeta
                                 </button>
-                                <span id="wizFolderName" style="font-size:12px;color:#7A8EA0;font-style:italic;">Sin carpeta — los archivos quedan solo en IndexedDB</span>
+                                <span id="wizFolderName" style="font-size:12px;color:var(--sv-texto-suave);font-style:italic;">Sin carpeta — los archivos quedan solo en IndexedDB</span>
                             </div>
-                            <div style="font-size:11px;color:#7A8EA0;margin-top:5px;">Se creará <code id="wizFolderPreview" style="font-size:10px;background:#F0F4F8;padding:1px 5px;border-radius:3px;">{carpeta}/{nombre-proyecto}/ai-docs · fuente · fotos · exports</code></div>
+                            <div style="font-size:12px;color:var(--sv-texto-suave);margin-top:5px;">Se creará <code id="wizFolderPreview" style="font-size:12px;background:var(--sv-fondo);padding:1px 5px;border-radius:3px;">{carpeta}/{nombre-proyecto}/ai-docs · fuente · fotos · exports</code></div>
                         </div>
                     </div>
 
@@ -1477,19 +1477,19 @@
 
                 <!-- STEP 3: Confirmar -->
                 <div id="wizStep3" class="wiz-step-content" style="display:none;">
-                    <p style="margin:0 0 16px 0; color:#586574; font-size:13px;">Revisá los datos antes de crear el proyecto. Al confirmar se va a:</p>
-                    <ul style="margin:0 0 18px 18px; padding:0; color:#1F2C3A; font-size:13px; line-height:1.7;">
+                    <p style="margin:0 0 16px 0; color:var(--sv-texto-suave); font-size:13px;">Revisá los datos antes de crear el proyecto. Al confirmar se va a:</p>
+                    <ul style="margin:0 0 18px 18px; padding:0; color:var(--sv-texto); font-size:13px; line-height:1.7;">
                         <li>Guardar el proyecto actual (si hay uno abierto)</li>
                         <li>Crear el proyecto nuevo con los datos ingresados</li>
                         <li>Sembrar 5 docs vacíos: HLRA, VP, URS, RA, IRA</li>
                         <li>Abrir el proyecto nuevo (recarga la página)</li>
                     </ul>
-                    <div id="wizSummary" style="background:#FFF; border:1px solid #EEF3F4; border-left:4px solid var(--theme-project-main); border-radius:4px; padding:16px;"></div>
+                    <div id="wizSummary" style="background:var(--sv-superficie); border:1px solid var(--sv-linea); border-left:4px solid var(--theme-project-main); border-radius:4px; padding:16px;"></div>
                 </div>
             </div>
 
             <!-- Footer con navigation -->
-            <div style="display:flex; gap:10px; justify-content:space-between; padding:14px 22px; background:#F4F6F8; border-top:1px solid #C8D2DC;">
+            <div style="display:flex; gap:10px; justify-content:space-between; padding:14px 22px; background:var(--sv-fondo); border-top:1px solid var(--sv-linea);">
                 <button type="button" id="wizBtnBack" onclick="wizardBack()" class="modal-themed-btn-secondary" style="display:none;">← Atrás</button>
                 <div style="flex:1;"></div>
                 <button type="button" id="wizBtnNext" onclick="wizardNext()" class="modal-themed-btn-primary">Continuar →</button>
@@ -2141,20 +2141,20 @@
 
             <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 20px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">IDENTIFICACION DEL DOCUMENTO</h3>
             <div class="form-group">
-                <label for="projectDocCode">Codigo del Documento: <span style="color: #DC3545;">*</span></label>
+                <label for="projectDocCode">Codigo del Documento: <span style="color: var(--sv-error);">*</span></label>
                 <input type="text" id="projectDocCode" placeholder="ej: OQ-DRP-SIS-001, IQ-VAL-2026" maxlength="80">
-                <span style="font-size: 10px; color: var(--vsc-gris);">Este nombre aparece en portada, footer y tabla final del PDF</span>
+                <span style="font-size: 12px; color: var(--vsc-gris);">Este nombre aparece en portada, footer y tabla final del PDF</span>
             </div>
             <div class="form-group">
-                <label for="projectVersion">Version del Sistema: <span style="color: #DC3545;">*</span></label>
+                <label for="projectVersion">Version del Sistema: <span style="color: var(--sv-error);">*</span></label>
                 <input type="text" id="projectVersion" placeholder="ej: v3.0.1" maxlength="50">
             </div>
             <div class="form-group">
-                <label for="projectEmpresa">Empresa Propietaria: <span style="color: #DC3545;">*</span></label>
+                <label for="projectEmpresa">Empresa Propietaria: <span style="color: var(--sv-error);">*</span></label>
                 <input type="text" id="projectEmpresa" placeholder="ej: Laboratorios XYZ" maxlength="100">
             </div>
             <div class="form-group">
-                <label>Categoria GAMP: <span style="color: #DC3545;">*</span></label>
+                <label>Categoria GAMP: <span style="color: var(--sv-error);">*</span></label>
                 <div style="display: flex; gap: 15px; margin-top: 8px;">
                     <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="1"> Categoria 1</label>
                     <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="3"> Categoria 3</label>
@@ -2163,7 +2163,7 @@
                 </div>
             </div>
             <div class="form-group">
-                <label>Criticidad GxP: <span style="color: #DC3545;">*</span></label>
+                <label>Criticidad GxP: <span style="color: var(--sv-error);">*</span></label>
                 <div style="display: flex; gap: 20px; margin-top: 8px;">
                     <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Critico"> Critico</label>
                     <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Mayor"> Mayor</label>
@@ -2173,24 +2173,24 @@
 
             <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">VALIDACION</h3>
             <div class="form-group">
-                <label for="projectMarcoReg">Marco Regulatorio: <span style="color: #DC3545;">*</span>
-                    <span id="marcoRegCharCounter" style="font-size: 11px; color: var(--vsc-gris); float: right;">0 / 100 caracteres minimo</span>
+                <label for="projectMarcoReg">Marco Regulatorio: <span style="color: var(--sv-error);">*</span>
+                    <span id="marcoRegCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres minimo</span>
                 </label>
                 <textarea id="projectMarcoReg" rows="2" placeholder="ej: ANMAT Disp 2819/04, FDA 21 CFR Part 11" maxlength="500"></textarea>
             </div>
             <div class="form-group" style="display: flex; gap: 15px;">
                 <div style="flex: 1;">
-                    <label for="projectFechaInicio">Fecha de Inicio: <span style="color: #DC3545;">*</span></label>
+                    <label for="projectFechaInicio">Fecha de Inicio: <span style="color: var(--sv-error);">*</span></label>
                     <input type="date" id="projectFechaInicio">
                 </div>
                 <div style="flex: 1;">
-                    <label for="projectFechaFin">Fecha de Fin: <span style="color: #DC3545;">*</span></label>
+                    <label for="projectFechaFin">Fecha de Fin: <span style="color: var(--sv-error);">*</span></label>
                     <input type="date" id="projectFechaFin">
                 </div>
             </div>
             <div class="form-group">
-                <label for="projectAlcance">Alcance del Sistema: <span style="color: #DC3545;">*</span>
-                    <span id="alcanceCharCounter" style="font-size: 11px; color: var(--vsc-gris); float: right;">0 / 100 caracteres minimo</span>
+                <label for="projectAlcance">Alcance del Sistema: <span style="color: var(--sv-error);">*</span>
+                    <span id="alcanceCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres minimo</span>
                 </label>
                 <textarea id="projectAlcance" rows="4" placeholder="Describe el alcance completo del sistema evaluado..." maxlength="1000"></textarea>
             </div>
