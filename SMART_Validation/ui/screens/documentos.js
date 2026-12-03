@@ -60,7 +60,7 @@ export async function renderDocumentos(ctx) {
   vaciar(ctx.vista);
   ctx.vista.append(
     el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo, contexto), acciones),
-    alternar,
+    ...(alternar ? [alternar] : []),   // append() escribe "null" si recibe null
     avisos, zonaLista, notaAbrir, zonaClasica);
   zonaLista.append(filtros, cuerpo, sinCrear);
 
@@ -107,7 +107,7 @@ export async function renderDocumentos(ctx) {
       notaAbrir.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Abriendo «' + codigo + '» en el editor…'));
     }
     await renderSeccionClasica({
-      vista: zonaClasica, clasica: ctx.clasica, titulo: 'Documentos', sinCabecera: true, slotAcciones: acciones,
+      vista: zonaClasica, clasica: ctx.clasica, seccion: 'documentos', titulo: 'Documentos', sinCabecera: true, slotAcciones: acciones,
       acciones: accionesClasicas('documentos', ctx.usuario, SECCIONES.documentos.acciones), principales: SECCIONES.documentos.principales,
       proyectoId: ctx.proyectoId, autoEjecutar: accion || null,
       vigente: ctx.vigente, alFallarProyecto: ctx.alFallarProyecto

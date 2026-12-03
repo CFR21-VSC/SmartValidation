@@ -20,6 +20,7 @@ let oyentesActividad = [];
 let oyenteEstado = null;
 let textoAbriendo = null;
 let relojLento = null;
+let seccionPedida = null; // seccion del marco que la clasica debe mostrar (se reaplica si la clasica se recarga)
 
 // Actividad del usuario dentro de la clasica (para el temporizador de inactividad del marco).
 export function alActividadClasica(fn) { oyentesActividad.push(fn); }
@@ -49,6 +50,7 @@ window.addEventListener('message', (e) => {
   const datos = e.data;
   if (datos && datos.sv === 'actividad') { oyentesActividad.forEach((f) => f()); return; }
   if (!datos || datos.sv !== 'legacy-ready') return;
+  aplicarSeccion();
   marcar('listo');
   const propio = cargaPropia || aperturas > 0;
   cargaPropia = false;
@@ -71,6 +73,25 @@ function siguienteListo(limiteMs) {
 
 function legacy() {
   try { return (marco && marco.contentWindow && marco.contentWindow.SVLegacy) || null; } catch (_) { return null; }
+}
+
+// Le dice a la clasica en que seccion esta el marco: muestra solo lo de esa seccion y cierra las ventanas de la anterior.
+function aplicarSeccion() {
+  const L = legacy();
+  if (!L || !seccionPedida || typeof L.setSection !== 'function') return;
+  try { L.setSection(seccionPedida); } catch (_) { /* la clasica sigue funcionando sin el ajuste */ }
+}
+
+export function fijarSeccion(clave) {
+  seccionPedida = clave || null;
+  if (estado === 'listo') aplicarSeccion();
+}
+
+// Cierra toda ventana o panel abierto en la clasica (sin descartar lo que haya en el editor).
+export function cerrarVentanas() {
+  const L = legacy();
+  if (!L || typeof L.closeAll !== 'function') return;
+  try { L.closeAll(); } catch (_) { /* nada que cerrar */ }
 }
 
 export function ocultarClasica() {
