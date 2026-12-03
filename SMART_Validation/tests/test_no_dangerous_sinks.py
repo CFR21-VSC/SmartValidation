@@ -53,9 +53,8 @@ def test_subprocess_popen_calls_use_hardcoded_argv():
     -- si el número cambia, hay que revisar el nuevo a mano."""
     source = _read_server_source()
     calls = re.findall(r"\b\w*subprocess\.(?:Popen|run|call|check_call|check_output)\s*\(", source)
-    assert len(calls) == 1, (
-        f"Se esperaba exactamente 1 llamada a subprocess (el lanzador fijo del "
-        f"analytics-service), se encontraron {len(calls)}. Si agregaste una nueva, "
-        f"confirmá a mano que su argv no incorpora ningún dato del request antes "
-        f"de subir este número."
+    assert len(calls) == 0, (
+        f"Se esperaban 0 llamadas a subprocess (el motor de analisis ya corre dentro del servidor, sin "
+        f"subproceso), se encontraron {len(calls)}. Si agregaste una, confirmá a mano que su argv no "
+        f"incorpora ningún dato del request antes de subir este número."
     )

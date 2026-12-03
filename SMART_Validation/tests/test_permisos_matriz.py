@@ -4,7 +4,7 @@ Prueba matriz rol x ruta (roles y proyectos privados).
 Describe el resultado FINAL del plan: hasta la Task 11 la mayoria de test_matriz falla a proposito.
 Entregable de la Task 1: la tabla de rutas (RUTAS), la matriz (MATRIZ), el extractor de rutas por `ast`
 (falla cerrado ante formas nuevas de despachar) y el recorrido de todas las identidades contra un server.py real
-con base descartable. Nunca toca el servidor real (11294), ni 8765 ni 8090: servidores propios en 12600-12649.
+con base descartable. Nunca toca el servidor real (11294) ni 8090: servidores propios en 12600-12649.
 
 Ajustes del director que prevalecen sobre el plan:
   - administrar_accesos: SA OK; ADM miembro OK solo hacia usuarios analyst/auditor (hacia admin, client o el
@@ -524,16 +524,8 @@ def _juzgar(estado, contenido, esp, ctx):
         raise AssertionError("esperado desconocido " + esp)
 
 
-def _analytics_activo():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.3)
-        return s.connect_ex(("127.0.0.1", 8765)) == 0
-
-
 def _correr_caso(entorno, fila, ident):
     esp = esperado(fila, ident)
-    if fila.get("red_externa") and esp == "OK" and _analytics_activo():
-        pytest.skip("hay un servicio escuchando en 8765: no se le mandan pedidos de prueba")
     caso = entorno.caso()
     ruta = _sustituir(fila["ruta"], caso)
     cuerpo = _sustituir(fila["cuerpo"], caso)
@@ -589,8 +581,6 @@ def test_matriz_dev(env_dev, fila):
     caso = env_dev.caso()
     ruta, cuerpo = _sustituir(fila["ruta"], caso), _sustituir(fila["cuerpo"], caso)
     ctx = f"{fila['metodo']} {ruta} como DEV"
-    if fila.get("red_externa") and estado_esp == "OK" and _analytics_activo():
-        pytest.skip("hay un servicio escuchando en 8765")
     estado, contenido = enviar(env_dev, fila["metodo"], ruta, cuerpo)
     if "estado_fijo" in fila:
         assert estado == fila["estado_fijo"], f"{ctx}: vino {estado}"
