@@ -4,6 +4,7 @@ import { el, vaciar } from './dom.js';
 import { api } from './api.js';
 import { ocultarClasica, alRecargarPorSuCuenta, proyectoActivo, nombreProyectoActivo, cerrarSesionClasica, reenviarActividad, alActividadClasica } from './legacy-frame.js';
 import { iniciarInactividad, tiemposDePrueba } from './inactividad.js';
+import { iniciarCapturaFlotante } from './captura-flotante.js';
 import { SECCIONES } from './secciones.js';
 import { renderProyectos } from './screens/proyectos.js';
 import { renderSeccionClasica } from './screens/seccion-clasica.js';
@@ -323,6 +324,7 @@ function activarInactividad() {
     reenviar: reenviarActividad
   });
   alActividadClasica(() => inact.registrar());
+  iniciarCapturaFlotante();
 }
 
 async function iniciar() {

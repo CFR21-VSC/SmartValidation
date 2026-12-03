@@ -18,6 +18,8 @@ let cargaPropia = false; // la primera carga del iframe la inicio el marco
 let aperturas = 0;       // cambios de proyecto iniciados por el marco en curso
 let oyentesActividad = [];
 let oyenteEstado = null;
+let oyentesFlotante = [];
+let oyentesDescarga = [];
 let textoAbriendo = null;
 let relojLento = null;
 let seccionPedida = null; // seccion del marco que la clasica debe mostrar (se reaplica si la clasica se recarga)
@@ -27,6 +29,22 @@ export function alActividadClasica(fn) { oyentesActividad.push(fn); }
 // Un unico oyente de cambios de estado ('cargando' | 'listo'); registrar otro reemplaza al anterior.
 export function alCambiarEstado(fn) { oyenteEstado = fn; }
 export function estadoClasica() { return estado; }
+
+// Pedidos de la barra flotante de captura que llegan de la clasica (los atiende ui/captura-flotante.js).
+export function alPedidoFlotante(fn) { oyentesFlotante.push(fn); }
+// La clasica se esta descargando (recarga o cierre): sus ventanas flotantes quedarian huerfanas.
+export function alDescargarClasica(fn) { oyentesDescarga.push(fn); }
+// Responde a la clasica con un mensaje de la lista cerrada de la barra flotante (solo ordenes y estado, nunca datos).
+export function responderFlotante(ok, motivo) {
+  try { if (marco && marco.contentWindow) marco.contentWindow.postMessage({ sv: 'captura-flotante-resultado', ok: ok === true, motivo: ok === true ? '' : String(motivo || 'error') }, location.origin); } catch (_) { /* la clasica ya no esta */ }
+}
+// Le entrega a la clasica la ventana flotante que abrio el marco (el documento de nivel superior). Devuelve true si la adopto.
+export function entregarFlotante(ventana) {
+  try {
+    const C = marco && marco.contentWindow && marco.contentWindow.SVCaptura;
+    return !!(C && typeof C.adoptarFlotante === 'function' && C.adoptarFlotante(ventana) === true);
+  } catch (_) { return false; }
+}
 
 // El marco avisa (fn(projectId)) cuando la pagina clasica quedo lista por su cuenta
 // (se recargo sola o cambio de proyecto desde su propio modal), no por una orden del marco.
@@ -49,6 +67,7 @@ window.addEventListener('message', (e) => {
   if (!marco || e.source !== marco.contentWindow) return;
   const datos = e.data;
   if (datos && datos.sv === 'actividad') { oyentesActividad.forEach((f) => f()); return; }
+  if (datos && datos.sv === 'captura-flotante') { oyentesFlotante.forEach((f) => f(datos)); return; }
   if (!datos || datos.sv !== 'legacy-ready') return;
   aplicarSeccion();
   marcar('listo');
@@ -117,7 +136,7 @@ export async function mostrarClasica(contenedor) {
           window.location.replace('/login.html');
           return;
         }
-        marco.contentWindow.addEventListener('beforeunload', () => marcar('cargando'));
+        marco.contentWindow.addEventListener('beforeunload', () => { oyentesDescarga.forEach((f) => f()); marcar('cargando'); });
       } catch (_) { /* otro origen: no aplica */ }
     });
     textoAbriendo = el('div', { class: 'sv-abriendo', role: 'status' }, TEXTO_ABRIENDO);

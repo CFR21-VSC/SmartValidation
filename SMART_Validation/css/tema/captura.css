@@ -34,7 +34,30 @@ html body #capture-session-banner.csb-minimizado .csb-sep,
 html body #capture-session-banner.csb-minimizado .csb-hint,
 html body #capture-session-banner.csb-minimizado .csb-rafaga,
 html body #capture-session-banner.csb-minimizado #csb-toggles,
-html body #capture-session-banner.csb-minimizado .csb-pip { display: none; }
+html body #capture-session-banner.csb-minimizado .csb-ayuda { display: none; }
+
+/* Botón principal de la sesión: llevar la barra a la ventana flotante */
+html body #capture-session-banner .csb-pip {
+  background: var(--sv-superficie); color: var(--sv-marino); border: 2px solid var(--sv-dorado); font-weight: 600;
+}
+html body #capture-session-banner .csb-pip:hover { background: var(--sv-dorado); color: var(--sv-marino); }
+html body #capture-session-banner .csb-pip:disabled {
+  background: transparent; color: var(--sv-sobre-marino-suave); border: 1px dashed var(--sv-sobre-marino-suave); cursor: not-allowed;
+}
+/* Ayuda de una línea debajo de los controles */
+html body #capture-session-banner .csb-ayuda {
+  flex-basis: 100%; font-size: var(--sv-t-2); color: var(--sv-sobre-marino); line-height: 1.35;
+}
+html body #capture-session-banner .csb-ayuda[hidden] { display: none; }
+/* Barra llevada a la otra ventana: queda una tira con el aviso y el botón para traerla de vuelta */
+html body #capture-session-banner.csb-llevada .csb-window,
+html body #capture-session-banner.csb-llevada .csb-sep,
+html body #capture-session-banner.csb-llevada #csb-manual,
+html body #capture-session-banner.csb-llevada #csb-auto,
+html body #capture-session-banner.csb-llevada #csb-toggles,
+html body #capture-session-banner.csb-llevada #csb-min { display: none !important; }
+html body #capture-session-banner.csb-llevada .csb-ayuda { flex-basis: auto; order: 5; }
+html body #capture-session-banner.csb-llevada .csb-stop { order: 9; }
 
 /* ── Cuadro de nota rápida ── */
 html body #quick-note-overlay { background: color-mix(in srgb, var(--sv-marino) 45%, transparent); font-family: var(--sv-fuente); }
