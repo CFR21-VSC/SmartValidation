@@ -36,7 +36,7 @@
         const h = Math.floor(m / 60);
         if (h < 24) return 'hace ' + h + ' h';
         const d = Math.floor(h / 24);
-        if (d < 30) return 'hace ' + d + ' dia' + (d > 1 ? 's' : '');
+        if (d < 30) return 'hace ' + d + ' día' + (d > 1 ? 's' : '');
         return new Date(iso).toLocaleDateString('es-AR');
     }
 
@@ -163,7 +163,7 @@
             '<span title="Test Cases">TC ' + stats.tests + '</span>' +
             '<span title="Evidencias">EV ' + stats.evidences + '</span>' +
             '<span title="Documentos en paquete">DOC ' + stats.packageDocs + '</span>' +
-            '<span title="Tamano del snapshot">' + stats.sizeKB + ' KB</span>' +
+            '<span title="Tamaño del snapshot">' + stats.sizeKB + ' KB</span>' +
             '</div>';
 
         const openBtn = isActive
@@ -194,7 +194,7 @@
                 sistemaLine +
                 statsLine +
                 '<div class="proj-card-footer">' +
-                    '<span class="proj-card-time">Ultima edicion: ' + relativeTime(p.lastOpenedAt) + '</span>' +
+                    '<span class="proj-card-time">Última edición: ' + relativeTime(p.lastOpenedAt) + '</span>' +
                 '</div>' +
                 '<div class="proj-card-actions">' +
                     actions +

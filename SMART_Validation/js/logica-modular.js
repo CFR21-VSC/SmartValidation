@@ -2775,18 +2775,18 @@ function renderPackagePanel() {
 // ── Dossier en Vivo ──────────────────────────────────────────────────────────
 
 const TOMOS_CONFIG = [
-    { num: 'I',   title: 'Planificación y Requisitos', color: '#1F3C56',
+    { num: 'I',   title: 'Planificación y Requisitos', color: 'var(--sv-marino)',
       docs: ['HLRA','VP','URS','FRS','DS'] },
-    { num: 'II',  title: 'Análisis de Riesgos',        color: '#B85F0F',
-      docs: ['RA','IRA','RRM','MTR'] },    { num: 'III', title: 'Calificación IQ',            color: '#1E7E34',
+    { num: 'II',  title: 'Análisis de Riesgos',        color: 'var(--sv-marino)',
+      docs: ['RA','IRA','RRM','MTR'] },    { num: 'III', title: 'Calificación IQ',            color: 'var(--sv-marino)',
       docs: ['PIQ','IIQ','RIQ'] },
-    { num: 'IV',  title: 'Calificación OQ',            color: '#3F6688',
+    { num: 'IV',  title: 'Calificación OQ',            color: 'var(--sv-marino)',
       docs: ['POQ','IOQ','NCR','ROQ'] },
-    { num: 'V',   title: 'Calificación PQ',            color: '#7B1F1F',
+    { num: 'V',   title: 'Calificación PQ',            color: 'var(--sv-marino)',
       docs: ['PPQ','IPQ','RPQ'] },
-    { num: 'VI',  title: 'Cierre y Sumario',           color: '#5a2d82',
+    { num: 'VI',  title: 'Cierre y Sumario',           color: 'var(--sv-marino)',
       docs: ['VSR'] },
-    { num: 'VII', title: 'Anexos y planillas',         color: '#5a5a5a',
+    { num: 'VII', title: 'Anexos y planillas',         color: 'var(--sv-marino)',
       docs: ['AEX','EVRA','EVPROT','EVIR'] },
 ];
 
@@ -2803,11 +2803,11 @@ const DOC_LABELS = {
 };
 
 const DOSSIER_STATUS_CFG = {
-    pendiente:   { label:'Pendiente',   bg:'#f5f5f5', border:'#ddd',    color:'#999',    dot:'○' },
-    local:       { label:'Local',       bg:'#E3F2FD', border:'#90CAF9', color:'#1565C0', dot:'◉' },
-    publicado:   { label:'Borrador',    bg:'#FFF8E1', border:'#FFE082', color:'#F57F17', dot:'◎' },
-    en_revision: { label:'En revisión', bg:'#FFF3E0', border:'#FFCC80', color:'#E65100', dot:'◑' },
-    aprobado:    { label:'Aprobado',    bg:'#E8F5E9', border:'#A5D6A7', color:'#1E7E34', dot:'●' },
+    pendiente:   { label:'Pendiente',   bg:'var(--sv-fondo)', border:'var(--sv-linea)', color:'var(--sv-texto-suave)', dot:'○' },
+    local:       { label:'Local',       bg:'var(--sv-neutro-fondo)', border:'var(--sv-linea)', color:'var(--sv-neutro)', dot:'◉' },
+    publicado:   { label:'Borrador',    bg:'var(--sv-atencion-fondo)', border:'var(--sv-linea)', color:'var(--sv-atencion)', dot:'◎' },
+    en_revision: { label:'En revisión', bg:'var(--sv-neutro-fondo)', border:'var(--sv-marino-2)', color:'var(--sv-marino-2)', dot:'◑' },
+    aprobado:    { label:'Aprobado',    bg:'var(--sv-bien-fondo)', border:'var(--sv-bien)', color:'var(--sv-bien)', dot:'●' },
 };
 
 let _serverDocs       = {};   // { 'URS': { status, version, updated_at }, … }
@@ -2854,11 +2854,11 @@ function renderDossierView() {
                 display:flex; flex-direction:column; gap:3px; min-width:0;">
               <div style="display:flex; align-items:center; gap:5px;">
                 <span style="color:${cfg.color}; font-size:16px; line-height:1;">${cfg.dot}</span>
-                <span style="font-weight:700; font-size:11px; color:${cfg.color}; letter-spacing:0.5px;">${type}</span>
+                <span style="font-weight:700; font-size:13px; color:${cfg.color}; letter-spacing:0.5px;">${type}</span>
                 ${verTag ? `<span style="font-size:12px; color:var(--sv-texto-suave); margin-left:auto;">${verTag}</span>` : ''}
               </div>
-              <div style="font-size:12px; color:var(--sv-texto); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${DOC_LABELS[type] || ''}</div>
-              <div style="font-size:9px; font-weight:700; color:${cfg.color}; text-transform:uppercase; letter-spacing:0.6px;">${cfg.label}</div>
+              <div style="font-size:13px; color:var(--sv-texto); overflow-wrap:anywhere;">${DOC_LABELS[type] || ''}</div>
+              <div style="font-size:12px; font-weight:600; color:${cfg.color};">${cfg.label}</div>
             </div>`;
         }).join('');
 
@@ -2867,19 +2867,19 @@ function renderDossierView() {
 
         return `<div style="margin-bottom:22px;">
           <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-            <div style="background:${tomo.color}; color:#fff; font-size:10px; font-weight:800;
+            <div style="background:var(--sv-marino); color:var(--sv-superficie); font-size:12px; font-weight:600;
               padding:3px 10px; border-radius:4px; letter-spacing:0.5px; white-space:nowrap;">
               TOMO ${tomo.num}
             </div>
             <span style="font-weight:600; font-size:13px; color:var(--sv-marino);">${tomo.title}</span>
-            <span style="margin-left:auto; font-size:11px; color:${pctColor}; font-weight:600; white-space:nowrap;">
+            <span style="margin-left:auto; font-size:12px; color:${pctColor}; font-weight:600; white-space:nowrap;">
               ${tomoDone}/${tomo.docs.length} aprobados
             </span>
             <div style="width:80px; height:6px; background:var(--sv-linea); border-radius:3px; overflow:hidden; flex-shrink:0;">
               <div style="width:${pct}%; height:100%; background:${pctColor}; border-radius:3px; transition:width 0.5s;"></div>
             </div>
           </div>
-          <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:6px;">${cells}</div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:6px;">${cells}</div>
         </div>`;
     }).join('');
 
@@ -2898,10 +2898,10 @@ function renderDossierView() {
         ${mkBadge('◑', nRevision,  'var(--sv-atencion)', 'En revisión')}
         ${mkBadge('◉', nLocal,     'var(--sv-neutro)', 'Solo local')}
         ${mkBadge('○', nPendiente, 'var(--sv-texto-suave)',    'Pendientes')}
-        <span style="margin-left:auto; font-size:10px; color:#aaa;">
+        <span style="margin-left:auto; font-size:12px; color:var(--sv-texto-suave);">
           actualizado ${fetchedAt}
           <button onclick="refreshServerDocStatus()" style="margin-left:8px;
-            background:none; border:none; color:#1565C0; cursor:pointer; font-size:11px; padding:0 2px;
+            background:none; border:none; color:var(--sv-marino-2); cursor:pointer; font-size:12px; padding:0 2px;
             text-decoration:underline;">↻ actualizar</button>
         </span>
       </div>`;
@@ -4489,7 +4489,7 @@ async function restoreBackup(backupKey) {
 
 function downloadZipIndex() {
     if (!window._lastZipIndex) {
-        showNotification('Exporta el ZIP primero para generar el indice', 'warning');
+        showNotification('Exportá el ZIP primero para generar el índice', 'warning');
         return;
     }
     const blob = new Blob([window._lastZipIndex], { type: 'text/plain' });
@@ -4500,7 +4500,7 @@ function downloadZipIndex() {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
-    showNotification('Indice de trazabilidad descargado');
+    showNotification('Índice de trazabilidad descargado');
 }
 
 function openZipExportModal() {
@@ -4738,7 +4738,7 @@ async function executeZipExport() {
                 return;
             } catch (pickerErr) {
                 if (pickerErr.name === 'AbortError') {
-                    showNotification('Exportacion cancelada', 'warning');
+                    showNotification('Exportación cancelada', 'warning');
                     progressDiv.style.display = 'none';
                     document.getElementById('btnExportZip').disabled = false;
                     return;
@@ -5125,7 +5125,7 @@ function initButtonListeners() {
             const exportType = document.querySelector('input[name="exportType"]:checked');
 
             if (!exportType) {
-                drpAlert('Selecciona un tipo de exportacion', 'Exportacion', 'warning');
+                drpAlert('Seleccioná un tipo de exportación', 'Exportación', 'warning');
                 return;
             }
 
@@ -5144,7 +5144,7 @@ function initButtonListeners() {
 
                 const selectedEvidence = document.querySelector('.evidence-item.selected');
                 if (!selectedEvidence) {
-                    drpAlert('Selecciona una evidencia primero', 'Sin seleccion', 'warning');
+                    drpAlert('Seleccioná una evidencia primero', 'Sin selección', 'warning');
                     return;
                 }
 
@@ -5162,7 +5162,7 @@ function initButtonListeners() {
                 const selectedTestId = testSelector?.value;
 
                 if (!selectedTestId) {
-                    drpAlert('Selecciona una prueba para exportar', 'Exportacion', 'warning');
+                    drpAlert('Seleccioná una prueba para exportar', 'Exportación', 'warning');
                     return;
                 }
 
@@ -5185,7 +5185,7 @@ function initButtonListeners() {
                 const selectedFolderId = folderSelector?.value;
 
                 if (!selectedFolderId) {
-                    drpAlert('Selecciona una carpeta para exportar', 'Exportacion', 'warning');
+                    drpAlert('Seleccioná una carpeta para exportar', 'Exportación', 'warning');
                     return;
                 }
 
@@ -5308,9 +5308,9 @@ function initButtonListeners() {
             const result = await window.AuditTrail.verifyAuditTrailIntegrity();
 
             if (result.valid) {
-                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}`, 'Integridad Verificada', 'success');
+                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}`, 'Integridad verificada', 'success');
             } else {
-                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}\nEntradas comprometidas: ${result.tamperedEntries.length}`, 'Manipulacion Detectada', 'error');
+                drpAlert(`${result.message}\n\nTotal de entradas: ${result.totalEntries}\nEntradas comprometidas: ${result.tamperedEntries.length}`, 'Manipulación detectada', 'error');
                 console.error('Entradas con problemas:', result.tamperedEntries);
             }
         });
@@ -5723,8 +5723,8 @@ function closeModal(modalId) {
             pendingFinalize = null;
             window.pendingFinalize = null;
             const h3 = modal.querySelector('h3');
-            if (h3 && h3.textContent.startsWith('Finalizar Protocolo:')) {
-                h3.textContent = 'Finalizar Proyecto';
+            if (h3 && h3.textContent.startsWith('Finalizar protocolo:')) {
+                h3.textContent = 'Finalizar proyecto';
             }
         }
 
@@ -6875,7 +6875,7 @@ function showTestContextMenu(event, testId) {
         items = `<button disabled>Bloqueado (${reason} finalizado)</button>`;
     } else if (test && test.finalized) {
         items = `
-            <button onclick="duplicateTest('${testId}')">Duplicar Prueba</button>
+            <button onclick="duplicateTest('${testId}')">Duplicar prueba</button>
             <button onclick="moveTestUp('${testId}')">Subir</button>
             <button onclick="moveTestDown('${testId}')">Bajar</button>
         `;
@@ -6883,7 +6883,7 @@ function showTestContextMenu(event, testId) {
         items = `
             <button onclick="editTestName('${testId}')">Editar (nombre + TC)</button>
             <button onclick="showMoveTestModal('${testId}')">Mover a carpeta</button>
-            <button onclick="duplicateTest('${testId}')">Duplicar Prueba</button>
+            <button onclick="duplicateTest('${testId}')">Duplicar prueba</button>
             <button onclick="moveTestUp('${testId}')">Subir</button>
             <button onclick="moveTestDown('${testId}')">Bajar</button>
             <button onclick="deleteTest('${testId}')" style="color:var(--vsc-rojo);">Eliminar</button>
@@ -6934,16 +6934,16 @@ function showProtocolContextMenu(event, protocolId) {
     // Opciones de edición — bloqueadas si el protocolo o el proyecto está finalizado
     if (!isFinalized && !projectLocked) {
         items += `<button onclick="editProtocolName('${protocolId}')">Renombrar</button>`;
-        items += `<button onclick="editProtocolCode('${protocolId}')">Editar Código</button>`;
-        items += `<button onclick="editProtocolType('${protocolId}')">Cambiar Tipo</button>`;
+        items += `<button onclick="editProtocolCode('${protocolId}')">Editar código</button>`;
+        items += `<button onclick="editProtocolType('${protocolId}')">Cambiar tipo</button>`;
         items += `<hr class="ctx-sep">`;
     }
 
     // Acciones de ciclo de vida del protocolo
     if (!isFinalized && !projectLocked) {
-        items += `<button onclick="finalizeProtocol('${protocolId}')" style="color:#1E7E34;font-weight:600;">Finalizar Protocolo</button>`;
+        items += `<button onclick="finalizeProtocol('${protocolId}')" style="color:#1E7E34;font-weight:600;">Finalizar protocolo</button>`;
     } else if (isFinalized && !projectLocked) {
-        items += `<button onclick="reopenProtocol('${protocolId}')" style="color:#B85F0F;">Reabrir Protocolo</button>`;
+        items += `<button onclick="reopenProtocol('${protocolId}')" style="color:#B85F0F;">Reabrir protocolo</button>`;
     } else if (projectLocked) {
         items += `<button disabled style="color:var(--vsc-gris);">Proyecto finalizado — sin acciones</button>`;
     }
@@ -6996,7 +6996,7 @@ function showGroupContextMenu(event, groupId) {
     let items = '';
 
     if (grpFinalized && !grpLocked) {
-        items += `<button onclick="reopenFolder('${groupId}')">Reabrir Carpeta</button>`;
+        items += `<button onclick="reopenFolder('${groupId}')">Reabrir carpeta</button>`;
     }
 
     if (!grpFinalized && !grpLocked) {
@@ -11592,7 +11592,7 @@ function finalizeProtocol(protocolId) {
     const modal = document.getElementById('modalFinalizeProject');
     if (modal) {
         const h3 = modal.querySelector('h3');
-        if (h3) h3.textContent = `Finalizar Protocolo: ${protocol.code}`;
+        if (h3) h3.textContent = `Finalizar protocolo: ${protocol.code}`;
         const conclusionInput = document.getElementById('projectConclusion');
         if (conclusionInput) conclusionInput.value = '';
         const resInput = document.getElementById('projectResultado');
@@ -11715,7 +11715,7 @@ function finalizeProtocolFromModal() {
     const modal = document.getElementById('modalFinalizeProject');
     if (modal) {
         const h3 = modal.querySelector('h3');
-        if (h3) h3.textContent = 'Finalizar Proyecto';
+        if (h3) h3.textContent = 'Finalizar proyecto';
     }
     closeModal('modalFinalizeProject');
     pendingFinalize = null;
@@ -11749,7 +11749,7 @@ function validateSystemInfo() {
     if (!ejecutorVal) missing.push('Ejecutor');
 
     if (missing.length > 0) {
-        drpAlert('Campos faltantes:\n\n' + missing.map(m => '• ' + m).join('\n') + '\n\nCompleta toda la informacion del sistema antes de exportar.', 'Campos obligatorios', 'warning');
+        drpAlert('Campos faltantes:\n\n' + missing.map(m => '• ' + m).join('\n') + '\n\nCompletá toda la información del sistema antes de exportar.', 'Campos obligatorios', 'warning');
         return false;
     }
 
@@ -12296,7 +12296,7 @@ function toggleFolderSelector() {
 function validateConclusionBeforeExport() {
     const selectedType = document.querySelector('input[name="exportType"]:checked');
     if (!selectedType) {
-        drpAlert('Selecciona un tipo de exportacion', 'Exportacion', 'warning');
+        drpAlert('Seleccioná un tipo de exportación', 'Exportación', 'warning');
         return { valid: false };
     }
 
@@ -12313,7 +12313,7 @@ function validateConclusionBeforeExport() {
         const selectedTestId = testSelector?.value;
 
         if (!selectedTestId) {
-            drpAlert('Selecciona una prueba para exportar', 'Exportacion', 'warning');
+            drpAlert('Seleccioná una prueba para exportar', 'Exportación', 'warning');
             return { valid: false };
         }
 
@@ -12323,7 +12323,7 @@ function validateConclusionBeforeExport() {
             return { valid: false };
         }
         if (!test.finalized) {
-            drpAlert('La prueba debe estar finalizada antes de exportar.\n\nUsa el boton "Finalizar Prueba" en el panel CIERRE.', 'Prueba no finalizada', 'warning');
+            drpAlert('La prueba debe estar finalizada antes de exportar.\n\nUsa el botón "Finalizar prueba" en el panel CIERRE.', 'Prueba no finalizada', 'warning');
             return { valid: false };
         }
         return { valid: true, conclusion: test.conclusion };
@@ -12335,7 +12335,7 @@ function validateConclusionBeforeExport() {
         const selectedFolderId = folderSelector?.value;
 
         if (!selectedFolderId) {
-            drpAlert('Selecciona una carpeta para exportar', 'Exportacion', 'warning');
+            drpAlert('Seleccioná una carpeta para exportar', 'Exportación', 'warning');
             return { valid: false };
         }
 
@@ -12355,7 +12355,7 @@ function validateConclusionBeforeExport() {
         }
 
         if (!selectedGroup.finalized) {
-            drpAlert('La carpeta debe estar finalizada antes de exportar.\n\nUsa el boton "Finalizar Carpeta" en el panel CIERRE.', 'Carpeta no finalizada', 'warning');
+            drpAlert('La carpeta debe estar finalizada antes de exportar.\n\nUsa el botón "Finalizar carpeta" en el panel CIERRE.', 'Carpeta no finalizada', 'warning');
             return { valid: false };
         }
 
@@ -12669,7 +12669,7 @@ let mobileSyncCurrentIp = null;
 async function startMobileCapture() {
     // Verificar que hay tests
     if (!tests || tests.length === 0) {
-        showNotification('Crea al menos una prueba antes de activar captura movil', 'warning');
+        showNotification('Creá al menos una prueba antes de activar la captura desde móvil', 'warning');
         return;
     }
 
@@ -12738,7 +12738,7 @@ async function startMobileCapture() {
     document.getElementById('mobileQrUrl').textContent = url;
     document.getElementById('mobileSessionToken').textContent = serverInfo.token;
     document.getElementById('mobilePhotosCount').textContent = '0';
-    document.getElementById('mobileStatusText').textContent = 'Esperando conexion del movil...';
+    document.getElementById('mobileStatusText').textContent = 'Esperando conexión del móvil...';
 
     // Renderizar QR con la URL actual
     mobileSyncCurrentIp = serverInfo.ip;
@@ -12848,7 +12848,7 @@ async function pollMobilePhotos() {
             if (resp.status === 404) {
                 // Sesion expirada
                 stopMobileCapture(true);
-                showNotification('Sesion movil expirada', 'warning');
+                showNotification('Sesión móvil expirada', 'warning');
             }
             return;
         }
@@ -12858,7 +12858,7 @@ async function pollMobilePhotos() {
         // Detectar conexion del mobile apenas carga la pagina (antes de que haya fotos)
         if (data.mobile_connected && !mobileSyncStatusReceived) {
             mobileSyncStatusReceived = true;
-            document.getElementById('mobileStatusText').textContent = 'Movil conectado';
+            document.getElementById('mobileStatusText').textContent = 'Móvil conectado';
             document.querySelector('.spinner-mobile').style.display = 'none';
         }
 
@@ -13050,7 +13050,7 @@ async function stopMobileCapture(silent) {
     renderWorkArea();
 
     if (!silent) {
-        showNotification('Sesion movil cerrada');
+        showNotification('Sesión móvil cerrada');
     }
 }
 
@@ -13231,7 +13231,7 @@ async function initMobileView() {
     try {
         const resp = await fetch(`/sync/session/${mobileViewToken}`);
         if (!resp.ok) {
-            renderMobileError('Sesion no encontrada o expirada. Pedi un nuevo QR en la PC.');
+            renderMobileError('Sesión no encontrada o expirada. Pedí un nuevo QR en la PC.');
             return;
         }
         const data = await resp.json();
@@ -13271,7 +13271,7 @@ async function autoSyncMobileSession() {
             mobileViewSessionHash = newHash;
             mobileViewLastSync = Date.now();
             renderMobileTestList();
-            showMobileToast('Sesion actualizada desde PC', 'success');
+            showMobileToast('Sesión actualizada desde PC', 'success');
         } else {
             mobileViewLastSync = Date.now();
             updateMobileSyncIndicator();
@@ -13382,13 +13382,13 @@ async function refreshMobileView() {
     try {
         const resp = await fetch(`/sync/session/${mobileViewToken}`);
         if (!resp.ok) {
-            showMobileToast('Sesion expirada', 'error');
+            showMobileToast('Sesión expirada', 'error');
             return;
         }
         const data = await resp.json();
         mobileViewSession = data.session_data;
         renderMobileTestList();
-        showMobileToast('Sesion actualizada', 'success');
+        showMobileToast('Sesión actualizada', 'success');
     } catch (e) {
         showMobileToast('Error: ' + e.message, 'error');
     }
@@ -13424,7 +13424,7 @@ function renderMobileCaptureView() {
                             <circle cx="12" cy="13" r="4"/>
                         </svg>
                         <div class="mvCaptureTxt">Tomar foto</div>
-                        <div class="mvCaptureSub">Abre la camara</div>
+                        <div class="mvCaptureSub">Abre la cámara</div>
                     </label>
                     <label for="mvImageInput" class="mvCaptureLabel mvCaptureAlt">
                         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#586574" stroke-width="2">
@@ -13460,7 +13460,7 @@ function renderMobileCaptureView() {
                 <textarea id="mvDescription" placeholder="Que muestra esta evidencia..." rows="3"></textarea>
 
                 <label for="mvOperacion">OPERACION (opcional)</label>
-                <input type="text" id="mvOperacion" placeholder="Operacion probada">
+                <input type="text" id="mvOperacion" placeholder="Operación probada">
 
                 <label for="mvResultado">RESULTADO</label>
                 <select id="mvResultado">

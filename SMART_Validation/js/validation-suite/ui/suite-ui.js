@@ -856,7 +856,7 @@
                 status.textContent = 'Cargá una plantilla para comenzar';
                 status.className = 'vs-status-bar';
             }
-            if (stats) stats.textContent = '0 lineas';
+            if (stats) stats.textContent = '0 líneas';
             vsUpdateInfoBar(null);
             vsRenderOutline(null);
             if (window.ValidationSuite && window.ValidationSuite.ncrSnippets) {
@@ -879,7 +879,7 @@
             const tipo = parsed.type || '?';
 
             if (stats) {
-                stats.textContent = `${tipo} · ${sectionCount} secc. · ${lineCount} lineas · ${(charCount / 1024).toFixed(1)} KB`;
+                stats.textContent = `${tipo} · ${sectionCount} secc. · ${lineCount} líneas · ${(charCount / 1024).toFixed(1)} KB`;
             }
 
             if (status) {
@@ -908,7 +908,7 @@
             }
             if (stats) {
                 const lineCount = text.split('\n').length;
-                stats.textContent = `${lineCount} lineas (con error)`;
+                stats.textContent = `${lineCount} líneas (con error)`;
             }
             // No limpiar info ni outline asi el usuario sigue viendo el doc
             // mientras corrige el error

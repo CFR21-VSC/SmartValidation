@@ -479,6 +479,10 @@
     <!-- Panel deslizante de configuración (se abre al hacer click en chips) -->
     <div class="sys-panel" id="sysInfoPanel">
         <div class="sys-panel-inner">
+            <div class="sys-panel-head">
+                <h3 class="sys-panel-title">Contexto del sistema</h3>
+                <button type="button" class="sys-panel-close" onclick="toggleSysPanel()" aria-label="Cerrar">Cerrar</button>
+            </div>
 
             <!-- ── EMPRESA & CONTEXTO ── -->
             <div class="sys-panel-section">
@@ -500,7 +504,7 @@
                 <div class="sys-panel-section-title">Sistema validado</div>
                 <div class="sys-panel-grid sys-grid-3col">
                     <div class="sys-panel-field sys-col-span-2">
-                        <label for="nombreSistema">Nombre del Sistema <span class="req">*</span></label>
+                        <label for="nombreSistema">Nombre del sistema <span class="req">*</span></label>
                         <input type="text" id="nombreSistema" placeholder="Ej: SAP EWM, LIMS, Planilla Uniformidad" spellcheck="true" lang="es">
                     </div>
                     <div class="sys-panel-field">
@@ -927,10 +931,10 @@
 
         <!-- Botones de audit: ocultos visualmente, disponibles para el JS -->
         <div style="display:none">
-            <button id="btnViewAuditTrail"  title="Ver historial completo de acciones">Ver Audit Trail</button>
+            <button id="btnViewAuditTrail"  title="Ver historial completo de acciones">Ver audit trail</button>
             <button id="btnExportAuditJSON" title="Exportar Audit Trail">Audit Trail</button>
             <button id="btnExportAuditPDF"  title="Exportar Audit Trail como PDF">Audit Trail PDF</button>
-            <button id="btnVerifyAudit"     title="Verificar integridad del Audit Trail">Verificar Integridad</button>
+            <button id="btnVerifyAudit"     title="Verificar integridad del Audit Trail">Verificar integridad</button>
         </div>
 
     </div>
@@ -1011,7 +1015,7 @@
                 <button class="csb-stop-auto" onclick="stopAutoCapture()">Pausar</button>
             </span>
             <button onclick="openCapturePiP()" class="csb-pip" title="Abrir ventana flotante (flota sobre otras apps)">Flotante</button>
-            <button onclick="stopCaptureSession()" class="csb-stop">✕ Cerrar sesión</button>
+            <button onclick="stopCaptureSession()" class="csb-stop">Cerrar sesión</button>
         </div>
 
         <main class="app-main">
@@ -1068,7 +1072,7 @@
     <div id="modalBookGenerating" class="modal modal-theme-book" style="display:none;">
         <div class="modal-content" style="max-width:480px; text-align:center;">
             <div class="book-spinner"></div>
-            <h3 style="margin:0 0 6px 0; color:#1F3C56;">Compilando Libro de Validación</h3>
+            <h3 style="margin:0 0 6px 0; color:#1F3C56;">Compilando libro de validación</h3>
             <p id="bookGenSubtext" style="margin:0 0 18px 0; font-size:12px; color:#586574; min-height:18px;">Preparando...</p>
             <div id="bookGenSteps" style="text-align:left; max-width:400px; margin:0 auto 12px;">
                 <div class="book-step" data-step="prep"><span class="bs-icon">1</span><span>Preparando documentos del paquete</span></div>
@@ -1089,11 +1093,11 @@
         <div class="modal-content" style="max-width:96vw; width:1100px; max-height:96vh; padding:0; display:flex; flex-direction:column;">
             <div style="display:flex; align-items:center; gap:12px; padding:12px 18px; background:#1F3C56; color:#FFF; border-radius:6px 6px 0 0;">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-                <h3 style="flex:1; margin:0; color:#FFF; font-size:15px;">Vista Previa del Libro de Validación</h3>
+                <h3 style="flex:1; margin:0; color:#FFF; font-size:15px;">Vista previa del libro de validación</h3>
                 <span id="bookPreviewMeta" style="font-size:11px; color:#C8DCEE; font-style:italic;">— compilado —</span>
                 <button id="bookAttachBtn" onclick="ValidationSuite.bookPreview.attachToProject()" style="background:#C8921A; color:#1F3C56; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:700; font-size:12px;" title="Adjuntar este PDF a la carpeta del proyecto activo (IndexedDB)">Adjuntar al proyecto</button>
                 <button onclick="ValidationSuite.bookPreview.download()" style="background:#1E7E34; color:#FFF; border:none; padding:6px 14px; border-radius:4px; cursor:pointer; font-weight:600; font-size:12px;">Descargar PDF</button>
-                <button onclick="ValidationSuite.bookPreview.close()" style="background:rgba(255,255,255,0.15); color:#FFF; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-size:18px; line-height:1;">&times;</button>
+                <button onclick="ValidationSuite.bookPreview.close()" style="background:rgba(255,255,255,0.15); color:#FFF; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-size:18px; line-height:1;" aria-label="Cerrar" title="Cerrar">&times;</button>
             </div>
 
             <!-- Strip de proyecto activo -->
@@ -1112,12 +1116,12 @@
             <!-- Header -->
             <div style="display:flex; align-items:center; gap:12px; padding:14px 18px; background:#1F3C56; color:#FFF; border-radius:6px 6px 0 0; margin:-32px -32px 20px -32px;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-                <h3 style="flex:1; margin:0; color:#FFF; font-size:15px;">Configurar portada del Libro</h3>
-                <button onclick="document.getElementById('modalBookCoverConfig').style.display='none'" style="background:rgba(255,255,255,0.15); color:#FFF; border:none; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:18px; line-height:1;">&times;</button>
+                <h3 style="flex:1; margin:0; color:#FFF; font-size:15px;">Configurar portada del libro</h3>
+                <button onclick="document.getElementById('modalBookCoverConfig').style.display='none'" style="background:rgba(255,255,255,0.15); color:#FFF; border:none; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:18px; line-height:1;" aria-label="Cerrar" title="Cerrar">&times;</button>
             </div>
 
             <p style="margin:0 0 18px 0; font-size:12px; color:#586574; line-height:1.5;">
-                Los datos completados abajo aparecerán en la portada del Libro de Validación. Todos los campos son opcionales — los campos vacíos se omiten o usan el valor del paquete documental.
+                Los datos completados abajo aparecerán en la portada del libro de validación. Todos los campos son opcionales — los campos vacíos se omiten o usan el valor del paquete documental.
             </p>
 
             <!-- Campos del formulario -->
@@ -1203,8 +1207,8 @@
     <div id="modalBookInfo" class="modal modal-theme-book" style="display:none;">
         <div class="modal-content" style="max-width:620px; max-height:85vh; overflow:auto;">
             <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-                <h3 style="flex:1; margin:0; color:#1E7E34;">Libro de Validación</h3>
-                <button onclick="document.getElementById('modalBookInfo').style.display='none'" style="background:none; border:none; font-size:24px; cursor:pointer; color:#586574;">&times;</button>
+                <h3 style="flex:1; margin:0; color:#1E7E34;">Libro de validación</h3>
+                <button onclick="document.getElementById('modalBookInfo').style.display='none'" style="background:none; border:none; font-size:24px; cursor:pointer; color:#586574;" aria-label="Cerrar" title="Cerrar">&times;</button>
             </div>
             <p style="margin:0 0 12px 0; font-size:13px; line-height:1.5; color:#1F2A36;">
                 <strong>Entregable maestro</strong> que compila todos los docs del proyecto en un único PDF tipo libro. Diseñado para ser presentado ante <strong>auditoría regulatoria</strong> (ANMAT, FDA, EMA) como evidencia única de la validación del sistema.
@@ -1236,7 +1240,7 @@
             <div style="background:#EAF1F8; padding:10px 12px; border-left:3px solid #1F3C56; border-radius:4px; font-size:12px;">
                 <strong>Cómo se genera:</strong><br>
                 1. Al crear un proyecto nuevo desde <strong>Suite Proyectos</strong>, los docs base (HLRA + VP + URS + RA + IRA) se cargan automáticamente. Para sumar otros docs, usá <strong>Suite Evidencias → Importar docs al proyecto</strong>, o cargá la Demo DRP.<br>
-                2. Suite Libro de Validación → <strong>Generar Libro de Validación</strong>.<br>
+                2. Suite Libro de Validación → <strong>Generar libro de validación</strong>.<br>
                 3. Confirmá la decisión global y el período del ciclo.<br>
                 4. Se descarga el PDF compilado.
             </div>
@@ -1512,7 +1516,7 @@
                     <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/>
                 </svg>
                 <div style="flex:1;">
-                    <div style="font-weight:700; font-size:16px;">Dossier de Validación</div>
+                    <div style="font-weight:700; font-size:16px;">Dossier de validación</div>
                     <div style="font-size:11px; color:#a0b4c8; margin-top:2px;">
                         Estado en tiempo real · se actualiza cada 60 s mientras el panel está abierto
                     </div>
@@ -1527,7 +1531,7 @@
                 <button onclick="closeDossierPanel()" style="background:rgba(255,255,255,0.15);
                     border:none; color:#fff; font-size:18px; cursor:pointer; padding:4px 10px;
                     border-radius:4px; line-height:1; margin-left:8px;"
-                    title="Cerrar">×</button>
+                    title="Cerrar" aria-label="Cerrar">×</button>
             </div>
             <!-- Body: tomes grid -->
             <div id="dossierTomos" style="flex:1; overflow-y:auto; padding:20px 22px;">
@@ -1554,7 +1558,7 @@
             <div class="modal-themed-header">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
                 <div style="flex:1;">
-                    <h3>Suite de Proyectos</h3>
+                    <h3>Suite de proyectos</h3>
                     <div id="projStats" class="modal-themed-subtitle" style="display:flex; gap:8px;"></div>
                 </div>
                 <button class="modal-themed-btn-secondary" onclick="handleProjectImport()" style="font-size:12px; padding:6px 12px;" title="Importar un proyecto exportado">+ Importar proyecto</button>
@@ -1658,7 +1662,7 @@
     <!-- Modal: Nueva Prueba -->
     <div id="modalNewTest" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Nueva Prueba</h3>
+            <h3>Nueva prueba</h3>
             <div class="form-group">
                 <label for="newTestName">Nombre de la prueba:</label>
                 <input type="text" id="newTestName" placeholder="Ej: Verificar accesibilidad App Web" spellcheck="true" lang="es">
@@ -1687,7 +1691,7 @@
     <!-- Modal: Editar Prueba (nombre + tcId) -->
     <div id="modalEditTest" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Editar Prueba</h3>
+            <h3>Editar prueba</h3>
             <div class="form-group">
                 <label for="editTestName">Nombre de la prueba:</label>
                 <input type="text" id="editTestName" spellcheck="true" lang="es">
@@ -1706,7 +1710,7 @@
     <!-- Modal: Nueva Carpeta -->
     <div id="modalNewGroup" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Nueva Carpeta</h3>
+            <h3>Nueva carpeta</h3>
             <div class="form-group">
                 <label for="newGroupName">Nombre de la carpeta:</label>
                 <input type="text" id="newGroupName" placeholder="Ej: Modulo Login" spellcheck="true" lang="es">
@@ -1721,9 +1725,9 @@
     <!-- Modal: Nuevo Protocolo -->
     <div id="modalNewProtocol" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Nuevo Protocolo</h3>
+            <h3>Nuevo protocolo</h3>
             <div class="form-group">
-                <label for="newProtocolType">Tipo de Protocolo:</label>
+                <label for="newProtocolType">Tipo de protocolo:</label>
                 <select id="newProtocolType">
                     <option value="IQ">IQ - Calificación de Instalación</option>
                     <option value="OQ">OQ - Calificación de Operación</option>
@@ -1732,7 +1736,7 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="newProtocolCode">Código del Protocolo:</label>
+                <label for="newProtocolCode">Código del protocolo:</label>
                 <input type="text" id="newProtocolCode" placeholder="Ej: IQ-001" spellcheck="false">
             </div>
             <div class="form-group">
@@ -1741,7 +1745,7 @@
             </div>
             <div class="modal-actions">
                 <button class="btn-cancel" data-close="modalNewProtocol">Cancelar</button>
-                <button class="btn-confirm" id="btnConfirmNewProtocol">Crear Protocolo</button>
+                <button class="btn-confirm" id="btnConfirmNewProtocol">Crear protocolo</button>
             </div>
         </div>
     </div>
@@ -1749,11 +1753,11 @@
     <!-- Modal: Editor de Imagen (Fabric.js) -->
     <div id="modalImageEditor" class="modal modal-theme-evidence">
         <div class="modal-content modal-large">
-            <h3>Editor de Imagen</h3>
+            <h3>Editor de imagen</h3>
             <div class="editor-toolbar">
                 <button class="tool-btn" data-tool="rectangle" title="Recuadro"><span>□</span> Recuadro</button>
                 <button class="tool-btn" data-tool="arrow" title="Flecha"><span>→</span> Flecha</button>
-                <button class="tool-btn" data-tool="circle" title="Círculo"><span>○</span> Circulo</button>
+                <button class="tool-btn" data-tool="circle" title="Círculo"><span>○</span> Círculo</button>
                 <button class="tool-btn" data-tool="text" title="Texto"><span>T</span> Texto</button>
                 <div class="toolbar-divider"></div>
                 <div style="display: flex; align-items: center; gap: 8px; margin: 0 10px;">
@@ -1784,10 +1788,10 @@
     <!-- Modal: Descripción de Evidencia -->
     <div id="modalDescription" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Descripción de Evidencia</h3>
+            <h3>Descripción de evidencia</h3>
             <div class="image-preview" id="imagePreview"></div>
             <div id="fileMetadataSection" style="display: none; background: var(--vsc-gris-claro); padding: 12px; border-radius: 4px; margin-bottom: 16px;">
-                <h4 style="margin: 0 0 8px 0; font-size: 12px; color: var(--vsc-azul); text-transform: uppercase;">Metadatos del Archivo</h4>
+                <h4 style="margin: 0 0 8px 0; font-size: 12px; color: var(--vsc-azul); text-transform: uppercase;">Metadatos del archivo</h4>
                 <div style="display: grid; grid-template-columns: 120px 1fr; gap: 8px; font-size: 11px;">
                     <span style="font-weight: 600;">Nombre:</span>
                     <span id="metaFileName" style="color: var(--vsc-texto);">-</span>
@@ -1795,7 +1799,7 @@
                     <span id="metaFilePath" style="color: var(--vsc-texto);">-</span>
                     <span style="font-weight: 600;">Fecha captura:</span>
                     <span id="metaCaptureDate" style="color: var(--vsc-texto);">-</span>
-                    <span style="font-weight: 600;">Camara:</span>
+                    <span style="font-weight: 600;">Cámara:</span>
                     <span id="metaCamera" style="color: var(--vsc-texto);">-</span>
                 </div>
             </div>
@@ -1850,7 +1854,7 @@
     <!-- Modal: Editar Evidencia -->
     <div id="modalEditEvidence" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Editar Evidencia</h3>
+            <h3>Editar evidencia</h3>
             <div class="form-group">
                 <label for="editDescription">Descripción:</label>
                 <textarea id="editDescription" rows="4" spellcheck="true" lang="es"></textarea>
@@ -1896,7 +1900,7 @@
     <!-- Modal: Insertar Tabla -->
     <div id="modalAddTable" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Insertar Tabla</h3>
+            <h3>Insertar tabla</h3>
             <div class="form-group">
                 <label for="tableTitle">Título de la tabla (opcional):</label>
                 <input type="text" id="tableTitle" placeholder="Ej: Resultados de Validación" spellcheck="true" lang="es">
@@ -1921,7 +1925,7 @@
             </div>
             <div class="modal-actions">
                 <button class="btn-cancel" data-close="modalAddTable">Cancelar</button>
-                <button class="btn-confirm" id="btnConfirmAddTable">Crear Tabla</button>
+                <button class="btn-confirm" id="btnConfirmAddTable">Crear tabla</button>
             </div>
         </div>
     </div>
@@ -1929,7 +1933,7 @@
     <!-- Modal: Editor de Tabla Avanzado -->
     <div id="modalEditTable" class="modal modal-theme-evidence">
         <div class="modal-content modal-large">
-            <h3>Editor de Tabla</h3>
+            <h3>Editor de tabla</h3>
             <div style="background: var(--vsc-gris-claro); padding: 15px; border-radius: 6px; margin-bottom: 20px;">
                 <div style="display: flex; gap: 20px; align-items: center; margin-bottom: 10px;">
                     <div style="flex: 1;">
@@ -1952,11 +1956,11 @@
                 </div>
             </div>
             <div style="display: flex; gap: 10px; margin-bottom: 15px; padding: 10px; background: var(--vsc-azul-medio); border-radius: 4px;">
-                <button onclick="addRowToEditingTable()" class="btn-secondary" style="background: var(--vsc-verde); color: var(--vsc-azul);">Agregar Fila</button>
-                <button onclick="removeRowFromEditingTable()" class="btn-secondary" style="background: #DC3545; color: white;">Quitar Ultima Fila</button>
+                <button onclick="addRowToEditingTable()" class="btn-secondary" style="background: var(--vsc-verde); color: var(--vsc-azul);">Agregar fila</button>
+                <button onclick="removeRowFromEditingTable()" class="btn-secondary" style="background: #DC3545; color: white;">Quitar última fila</button>
                 <div style="width: 2px; background: var(--vsc-gris); margin: 0 5px;"></div>
-                <button onclick="addColumnToEditingTable()" class="btn-secondary" style="background: var(--vsc-verde); color: var(--vsc-azul);">Agregar Columna</button>
-                <button onclick="removeColumnFromEditingTable()" class="btn-secondary" style="background: #DC3545; color: white;">Quitar Ultima Columna</button>
+                <button onclick="addColumnToEditingTable()" class="btn-secondary" style="background: var(--vsc-verde); color: var(--vsc-azul);">Agregar columna</button>
+                <button onclick="removeColumnFromEditingTable()" class="btn-secondary" style="background: #DC3545; color: white;">Quitar última columna</button>
                 <div style="width: 2px; background: var(--vsc-gris); margin: 0 5px;"></div>
                 <label style="display: flex; align-items: center; gap: 5px; color: white; font-size: 12px;">
                     <input type="checkbox" id="editTableHasHeader"> Fila de encabezado
@@ -1967,7 +1971,7 @@
             </div>
             <div class="modal-actions">
                 <button class="btn-cancel" data-close="modalEditTable">Cancelar</button>
-                <button class="btn-confirm" id="btnSaveTableChanges">Guardar Cambios</button>
+                <button class="btn-confirm" id="btnSaveTableChanges">Guardar cambios</button>
             </div>
         </div>
     </div>
@@ -1975,7 +1979,7 @@
     <!-- Modal: Upload Múltiple -->
     <div id="modalMultiUpload" class="modal modal-theme-evidence">
         <div class="modal-content modal-large">
-            <h3>Importación Múltiple de Imágenes</h3>
+            <h3>Importación múltiple de imágenes</h3>
             <div class="upload-options">
                 <label><input type="checkbox" id="optAutoSort" checked> Auto-ordenar por fecha de captura (EXIF)</label>
                 <label><input type="checkbox" id="optAutoNumber" checked> Renumerar pasos automáticamente</label>
@@ -1983,7 +1987,7 @@
             <div id="multiImagePreview" class="multi-preview-grid"></div>
             <div class="modal-actions">
                 <button class="btn-cancel" data-close="modalMultiUpload">Cancelar</button>
-                <button class="btn-confirm" id="btnConfirmMultiUpload">Insertar Todas</button>
+                <button class="btn-confirm" id="btnConfirmMultiUpload">Insertar todas</button>
             </div>
         </div>
     </div>
@@ -1991,7 +1995,7 @@
     <!-- Modal: Finalizar Prueba -->
     <div id="modalFinalizeTest" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Finalizar Prueba</h3>
+            <h3>Finalizar prueba</h3>
             <div class="form-group">
                 <label for="testConclusion">
                     Conclusión:
@@ -2004,7 +2008,7 @@
                 </div>
             </div>
             <div class="form-group">
-                <label for="testResultado">Resultado General:</label>
+                <label for="testResultado">Resultado general:</label>
                 <select id="testResultado">
                     <option value="PASA">PASA</option>
                     <option value="NO PASA">NO PASA</option>
@@ -2022,7 +2026,7 @@
     <!-- Modal: Finalizar Carpeta -->
     <div id="modalFinalizeFolder" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Finalizar Carpeta</h3>
+            <h3>Finalizar carpeta</h3>
             <div class="warning-box">
                 <p><strong>ATENCIÓN:</strong> Esta acción bloqueará la carpeta y todas sus pruebas.</p>
                 <p>No podrás reabrir pruebas ni agregar evidencias en esta carpeta.</p>
@@ -2050,7 +2054,7 @@
     <!-- Modal: Finalizar Proyecto -->
     <div id="modalFinalizeProject" class="modal modal-theme-evidence">
         <div class="modal-content">
-            <h3>Finalizar Proyecto</h3>
+            <h3>Finalizar proyecto</h3>
             <div class="warning-box">
                 <p><strong>ATENCIÓN:</strong> Esta acción bloqueará todo el proyecto.</p>
                 <p>No podrás agregar ni editar evidencias después de finalizar.</p>
@@ -2070,7 +2074,7 @@
             </div>
             <div class="modal-actions">
                 <button class="btn-cancel" data-close="modalFinalizeProject">Cancelar</button>
-                <button class="btn-confirm btn-danger" id="btnConfirmFinalizeProject">Finalizar Proyecto</button>
+                <button class="btn-confirm btn-danger" id="btnConfirmFinalizeProject">Finalizar proyecto</button>
             </div>
         </div>
     </div>
@@ -2112,7 +2116,7 @@
     <!-- Modal: Limpiar Cache -->
     <div id="modalClearCache" class="modal modal-theme-evidence" style="display: none;">
         <div class="modal-content" style="max-width: 500px; text-align: center;">
-            <h3 style="color: var(--vsc-azul); margin-bottom: 20px;">Limpiar Cache</h3>
+            <h3 style="color: var(--vsc-azul); margin-bottom: 20px;">Limpiar caché</h3>
             <p style="font-size: 14px; line-height: 1.6; margin-bottom: 20px;">
                 Estás a punto de <strong>eliminar TODOS los datos guardados</strong>:<br>
                 • Metadata de localStorage<br>
@@ -2137,67 +2141,67 @@
     <!-- Modal: Exportar Proyecto Completo -->
     <div id="modalExportProject" class="modal modal-theme-evidence">
         <div class="modal-content" style="max-width: 700px; max-height: 90vh; overflow-y: auto;">
-            <h2 style="margin-top: 0; color: var(--vsc-azul);">Exportar Proyecto Completo</h2>
+            <h2 style="margin-top: 0; color: var(--vsc-azul);">Exportar proyecto completo</h2>
 
-            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 20px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">IDENTIFICACION DEL DOCUMENTO</h3>
+            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 20px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">IDENTIFICACIÓN DEL DOCUMENTO</h3>
             <div class="form-group">
-                <label for="projectDocCode">Codigo del Documento: <span style="color: var(--sv-error);">*</span></label>
+                <label for="projectDocCode">Código del documento: <span style="color: var(--sv-error);">*</span></label>
                 <input type="text" id="projectDocCode" placeholder="ej: OQ-DRP-SIS-001, IQ-VAL-2026" maxlength="80">
                 <span style="font-size: 12px; color: var(--vsc-gris);">Este nombre aparece en portada, footer y tabla final del PDF</span>
             </div>
             <div class="form-group">
-                <label for="projectVersion">Version del Sistema: <span style="color: var(--sv-error);">*</span></label>
+                <label for="projectVersion">Versión del sistema: <span style="color: var(--sv-error);">*</span></label>
                 <input type="text" id="projectVersion" placeholder="ej: v3.0.1" maxlength="50">
             </div>
             <div class="form-group">
-                <label for="projectEmpresa">Empresa Propietaria: <span style="color: var(--sv-error);">*</span></label>
+                <label for="projectEmpresa">Empresa propietaria: <span style="color: var(--sv-error);">*</span></label>
                 <input type="text" id="projectEmpresa" placeholder="ej: Laboratorios XYZ" maxlength="100">
             </div>
             <div class="form-group">
-                <label>Categoria GAMP: <span style="color: var(--sv-error);">*</span></label>
+                <label>Categoría GAMP: <span style="color: var(--sv-error);">*</span></label>
                 <div style="display: flex; gap: 15px; margin-top: 8px;">
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="1"> Categoria 1</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="3"> Categoria 3</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="4"> Categoria 4</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="5"> Categoria 5</label>
+                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="1"> Categoría 1</label>
+                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="3"> Categoría 3</label>
+                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="4"> Categoría 4</label>
+                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="5"> Categoría 5</label>
                 </div>
             </div>
             <div class="form-group">
                 <label>Criticidad GxP: <span style="color: var(--sv-error);">*</span></label>
                 <div style="display: flex; gap: 20px; margin-top: 8px;">
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Critico"> Critico</label>
+                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Critico"> Crítico</label>
                     <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Mayor"> Mayor</label>
                     <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Menor"> Menor</label>
                 </div>
             </div>
 
-            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">VALIDACION</h3>
+            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">VALIDACIÓN</h3>
             <div class="form-group">
-                <label for="projectMarcoReg">Marco Regulatorio: <span style="color: var(--sv-error);">*</span>
-                    <span id="marcoRegCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres minimo</span>
+                <label for="projectMarcoReg">Marco regulatorio: <span style="color: var(--sv-error);">*</span>
+                    <span id="marcoRegCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres mínimo</span>
                 </label>
                 <textarea id="projectMarcoReg" rows="2" placeholder="ej: ANMAT Disp 2819/04, FDA 21 CFR Part 11" maxlength="500"></textarea>
             </div>
             <div class="form-group" style="display: flex; gap: 15px;">
                 <div style="flex: 1;">
-                    <label for="projectFechaInicio">Fecha de Inicio: <span style="color: var(--sv-error);">*</span></label>
+                    <label for="projectFechaInicio">Fecha de inicio: <span style="color: var(--sv-error);">*</span></label>
                     <input type="date" id="projectFechaInicio">
                 </div>
                 <div style="flex: 1;">
-                    <label for="projectFechaFin">Fecha de Fin: <span style="color: var(--sv-error);">*</span></label>
+                    <label for="projectFechaFin">Fecha de fin: <span style="color: var(--sv-error);">*</span></label>
                     <input type="date" id="projectFechaFin">
                 </div>
             </div>
             <div class="form-group">
-                <label for="projectAlcance">Alcance del Sistema: <span style="color: var(--sv-error);">*</span>
-                    <span id="alcanceCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres minimo</span>
+                <label for="projectAlcance">Alcance del sistema: <span style="color: var(--sv-error);">*</span>
+                    <span id="alcanceCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres mínimo</span>
                 </label>
-                <textarea id="projectAlcance" rows="4" placeholder="Describe el alcance completo del sistema evaluado..." maxlength="1000"></textarea>
+                <textarea id="projectAlcance" rows="4" placeholder="Describí el alcance completo del sistema evaluado..." maxlength="1000"></textarea>
             </div>
             <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">ADICIONAL</h3>
             <div class="form-group">
-                <label for="projectProximosPasos">Proximos Pasos (opcional):</label>
-                <textarea id="projectProximosPasos" rows="3" placeholder="ej: Aprobacion por QA Manager, Liberacion a produccion..." maxlength="500"></textarea>
+                <label for="projectProximosPasos">Próximos pasos (opcional):</label>
+                <textarea id="projectProximosPasos" rows="3" placeholder="ej: Aprobación por QA Manager, liberación a producción..." maxlength="500"></textarea>
             </div>
 
             <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">FIRMANTES</h3>
@@ -2278,9 +2282,9 @@
     <!-- Modal: Captura desde Movil -->
     <div id="modalMobileCapture" class="modal modal-theme-evidence">
         <div class="modal-content" style="max-width: 480px;">
-            <h3>Captura desde Movil</h3>
+            <h3>Captura desde móvil</h3>
             <p style="font-size: 12px; color: var(--vsc-gris); margin-bottom: 12px;">
-                Escanea el QR con la camara de tu celular para sacar fotos directamente desde el dispositivo. La PC y el celular deben estar en la misma red WiFi.
+                Escaneá el QR con la cámara de tu celular para sacar fotos directamente desde el dispositivo. La PC y el celular deben estar en la misma red WiFi.
             </p>
 
             <div id="mobileCaptureSetup">
@@ -2300,7 +2304,7 @@
 
                 <div id="mobileSyncStatus" style="background: var(--vsc-azul); color: white; padding: 10px 14px; border-radius: 6px; font-size: 12px; margin-bottom: 12px; display: flex; align-items: center; gap: 10px;">
                     <div class="spinner-mobile" style="width: 14px; height: 14px; border: 2px solid #ffffff40; border-top-color: white; border-radius: 50%; animation: spinMobile 0.8s linear infinite;"></div>
-                    <span id="mobileStatusText">Esperando conexion del movil...</span>
+                    <span id="mobileStatusText">Esperando conexión del móvil...</span>
                 </div>
 
                 <div style="display: flex; gap: 12px; margin-bottom: 12px;">
@@ -2310,18 +2314,18 @@
                     </div>
                     <div style="flex: 1; background: var(--vsc-gris-claro); padding: 10px; border-radius: 6px; text-align: center;">
                         <div style="font-size: 14px; font-weight: bold; color: var(--vsc-azul); margin-top: 4px;" id="mobileSessionToken">-</div>
-                        <div style="font-size: 10px; color: var(--vsc-gris); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px;">Codigo</div>
+                        <div style="font-size: 10px; color: var(--vsc-gris); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px;">Código</div>
                     </div>
                 </div>
 
                 <div id="mobileLastPhoto" style="display: none; background: #e8f5e9; border-left: 3px solid #00b050; padding: 8px 12px; border-radius: 4px; margin-bottom: 12px; font-size: 11px;">
-                    <strong style="color: #00b050;">Ultima foto recibida:</strong>
+                    <strong style="color: #00b050;">Última foto recibida:</strong>
                     <div style="color: var(--vsc-texto); margin-top: 2px;" id="mobileLastPhotoText">-</div>
                 </div>
             </div>
 
             <div class="modal-actions">
-                <button class="btn-cancel" onclick="stopMobileCapture()">Cerrar Sesion Movil</button>
+                <button class="btn-cancel" onclick="stopMobileCapture()">Cerrar sesión móvil</button>
             </div>
         </div>
     </div>
@@ -2363,7 +2367,7 @@
     <!-- Modal: Exportar ZIP Raw Data -->
     <div id="modalExportZip" class="modal modal-theme-evidence">
         <div class="modal-content" style="max-width: 520px;">
-            <h3>Exportar Raw Data (ZIP)</h3>
+            <h3>Exportar raw data (ZIP)</h3>
             <p style="font-size: 12px; color: var(--vsc-gris); margin-bottom: 16px;">Descarga todas las imagenes de evidencia con estructura de carpetas trazable para auditoria.</p>
 
             <div class="form-group">
@@ -2372,7 +2376,7 @@
             </div>
 
             <div class="form-group">
-                <label for="zipScope">Alcance de exportacion:</label>
+                <label for="zipScope">Alcance de exportación:</label>
                 <select id="zipScope" onchange="updateZipScopeOptions()">
                     <option value="project">Proyecto completo</option>
                     <option value="folder">Carpeta especifica</option>
@@ -2407,7 +2411,7 @@
 
             <div class="modal-actions">
                 <button class="btn-cancel" data-close="modalExportZip">Cancelar</button>
-                <button class="btn-cancel" onclick="downloadZipIndex()" title="Descargar indice de trazabilidad como archivo de texto">Descargar Indice</button>
+                <button class="btn-cancel" onclick="downloadZipIndex()" title="Descargar índice de trazabilidad como archivo de texto">Descargar índice</button>
                 <button class="btn-confirm" id="btnExportZip" onclick="executeZipExport()">Exportar ZIP</button>
             </div>
         </div>
@@ -3474,7 +3478,7 @@
                         onclick="vsOpenEVAIModal()"
                         title="Generar documento con IA" style="display:none;">Generar IA</button>
                     <button class="vs-hdr-btn" onclick="vsClearEditor()"
-                        title="Cerrar documento actual sin eliminar nada">✕ Limpiar</button>
+                        title="Cerrar documento actual sin eliminar nada">Limpiar</button>
                     <button class="vs-hdr-btn" onclick="openMacroPanel()"
                         title="Configuración macro: cambiar campos en todos los documentos">Macro</button>
                 </div>
@@ -3501,7 +3505,7 @@
 
                 <!-- Spacer + cerrar -->
                 <span class="vs-hdr-spacer"></span>
-                <button class="vs-close" onclick="closeValidationSuite()" title="Cerrar">&times;</button>
+                <button class="vs-close" onclick="closeValidationSuite()" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
 
             <!-- Badge indicador del contexto actual del editor: qué doc está abierto y de dónde viene -->
@@ -3589,7 +3593,7 @@
                     <iframe id="vsPreviewFrame" class="vs-preview-frame" style="display: none;"></iframe>
                     <div id="vsPreviewEmpty" class="vs-empty-preview">
                         <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        <p>Cargá una plantilla para comenzar,<br>luego presiona <strong>Generar Preview</strong>.</p>
+                        <p>Cargá una plantilla para comenzar,<br>luego presiona <strong>Generar preview</strong>.</p>
                     </div>
                     <div id="vsPreviewStatus" class="vs-status-bar">Sin preview generado</div>
                 </div>
@@ -3598,19 +3602,19 @@
             <!-- ── Panel de Configuración Macro ──────────────────────────────── -->
             <div id="vsMacroPanel" class="vs-macro-panel" onclick="event.stopPropagation();" onmousedown="event.stopPropagation();" onchange="event.stopPropagation();">
                 <div class="vmp-header">
-                    <span class="vmp-title">Configuración Macro</span>
-                    <button class="vmp-close" onclick="closeMacroPanel()" title="Cerrar">×</button>
+                    <span class="vmp-title">Configuración macro</span>
+                    <button class="vmp-close" onclick="closeMacroPanel()" title="Cerrar" aria-label="Cerrar">×</button>
                 </div>
                 <div class="vmp-body">
 
                     <!-- Sección 1: Datos del Proyecto (systemInfo) -->
                     <div class="vmp-section">
-                        <div class="vmp-section-title">Datos del Proyecto</div>
+                        <div class="vmp-section-title">Datos del proyecto</div>
                         <div class="vmp-desc">Actualiza el systemInfo compartido por todos los documentos del proyecto. Los campos vacíos no se modifican.</div>
                         <div class="vmp-row"><label>Empresa</label><input id="mac_empresa" type="text" placeholder="(sin cambios)"></div>
                         <div class="vmp-row"><label>Cliente</label><input id="mac_cliente" type="text" placeholder="(sin cambios)"></div>
-                        <div class="vmp-row"><label>Nombre del Sistema</label><input id="mac_nombreSistema" type="text" placeholder="(sin cambios)"></div>
-                        <div class="vmp-row"><label>Versión del Sistema</label><input id="mac_versionSistema" type="text" placeholder="(sin cambios)"></div>
+                        <div class="vmp-row"><label>Nombre del sistema</label><input id="mac_nombreSistema" type="text" placeholder="(sin cambios)"></div>
+                        <div class="vmp-row"><label>Versión del sistema</label><input id="mac_versionSistema" type="text" placeholder="(sin cambios)"></div>
                         <div class="vmp-row"><label>Revisor</label><input id="mac_revisor" type="text" placeholder="(sin cambios)"></div>
                         <div class="vmp-row"><label>Aprobador</label><input id="mac_aprobador" type="text" placeholder="(sin cambios)"></div>
                         <div class="vmp-row"><label>Auditor / QA</label><input id="mac_auditor" type="text" placeholder="(sin cambios)"></div>
@@ -3621,7 +3625,7 @@
 
                     <!-- Sección 2: Cambios masivos en documentos -->
                     <div class="vmp-section">
-                        <div class="vmp-section-title">Metadatos de Documentos</div>
+                        <div class="vmp-section-title">Metadatos de documentos</div>
                         <div class="vmp-desc">Aplica cambios masivos a los documentos cargados en el paquete.</div>
 
                         <div class="vmp-row">
@@ -3886,15 +3890,15 @@
     <!-- Modal: Documentos Asociados -->
     <div id="modalAssociatedDocs" class="modal modal-theme-evidence">
         <div class="modal-content" style="max-width: 620px;">
-            <h3>Documentacion Asociada</h3>
+            <h3>Documentación asociada</h3>
             <p style="font-size: 12px; color: var(--vsc-gris); margin-bottom: 12px;">
-                Adjunta documentos no ejecutables (manuales, politicas, planes, etc.) que se incluiran como referencia en la exportacion del proyecto.
+                Adjuntá documentos no ejecutables (manuales, políticas, planes, etc.) que se incluirán como referencia en la exportación del proyecto.
             </p>
 
             <div style="display: flex; gap: 8px; margin-bottom: 16px;">
                 <button class="btn-confirm" onclick="document.getElementById('uploadAssocDocInput').click()" style="flex: 1;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 4px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
-                    Adjuntar Documento
+                    Adjuntar documento
                 </button>
             </div>
 

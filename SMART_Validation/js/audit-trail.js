@@ -1480,11 +1480,11 @@ async function showAuditTrailViewer() {
         `;
         header.innerHTML = `
             <div>
-                <h2 style="margin: 0; font-size: 22px;">Audit Trail - Historial de Acciones</h2>
+                <h2 style="margin: 0; font-size: 22px;">Audit trail: historial de acciones</h2>
                 <p style="margin: 5px 0 0 0; font-size: 13px; opacity: 0.9;">${entries.length} entradas registradas</p>
             </div>
             <button id="closeAuditViewer" style="background: transparent; border: 1.5px solid var(--sv-sobre-marino-suave); color: var(--sv-superficie); padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 700;">
-                Cerrar [ESC]
+                Cerrar
             </button>
         `;
 
@@ -1799,7 +1799,7 @@ function showEntryDetailsModal(entry) {
                     <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--sv-sobre-marino-suave);">${timeStr}</p>
                 </div>
                 <button id="closeEntryDetails" style="background: transparent; border: 1.5px solid var(--sv-sobre-marino-suave); color: var(--sv-superficie); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">
-                    Cerrar [ESC]
+                    Cerrar
                 </button>
             </div>
 
@@ -2030,7 +2030,7 @@ function generateAuditRowHTML(entry, index) {
         }
     }
     else if (entry.action === 'CLEAR_CACHE') {
-        detailsSummary = `<strong style="color: var(--sv-atencion);">Cache limpiado</strong>`;
+        detailsSummary = `<strong style="color: var(--sv-atencion);">Caché limpiado</strong>`;
     }
     // Para selecciones
     else if (entry.action.includes('SELECT')) {
