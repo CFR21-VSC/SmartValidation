@@ -13,7 +13,7 @@ const norm = (s) => String(s).replace(/\s+/g, ' ');
 const TXT_FALSOS = ['Hash verificado', 'integridad verificada', 'garantiza la integridad', 'Hash SHA-256', 'Emara SRL'];
 
 // Paginas esperadas con los datos ficticios de este archivo (se miden; si cambia el diseno hay que actualizarlas a conciencia)
-const PAGINAS = { evidencia: 2, prueba: 16, carpeta: 31, proyecto: 56 };
+const PAGINAS = { evidencia: 2, prueba: 14, carpeta: 27, proyecto: 51 };
 
 function rectsAbsolutos(node, acc = []) {
   if (Array.isArray(node)) { node.forEach((n) => rectsAbsolutos(n, acc)); return acc; }
@@ -133,16 +133,24 @@ function cadenas(node, acc = []) {
       c.ok(bien, 'migas de pan: recortes con "…" y en limite de palabra');
     }
 
-    // ---- 2 paginas por captura como maximo (textos de largo normal) ----
-    {
-      const norml = await E.generar(h.page, 'evidencia', { ev: 1 });
-      if (!norml.sinPdf && conPoppler) {
-        const f = path.join(tmp, 'ev1.pdf'); fs.writeFileSync(f, Buffer.from(norml.b64, 'base64'));
+    // ---- 2 paginas por captura como maximo; las verticales caben en 1 (imagen a un lado, ficha al otro) ----
+    if (conPoppler) {
+      for (const [paso, tipo, largo] of [[1, 'apaisada', false], [2, 'apaisada con descripcion de 500+ caracteres', true], [3, 'vertical con operacion de 200+ caracteres', true], [4, 'apaisada', false], [5, 'apaisada', false]]) {
+        const e = await E.generar(h.page, 'evidencia', { ev: paso });
+        const f = path.join(tmp, 'ev' + paso + '.pdf'); fs.writeFileSync(f, Buffer.from(e.b64, 'base64'));
         const n = E.textoPorPagina(f).length;
-        c.ok(n <= 2, `captura con ficha de largo normal: ${n} pagina(s) (maximo 2)`);
+        if (!largo) c.ok(n <= 2, `captura ${paso} (${tipo}, textos de largo normal): ${n} pagina(s), maximo 2`);
+        else if (n > 2) c.info(`AVISO captura ${paso} (${tipo}): ${n} paginas, supera el tope de 2 (no falla: texto muy largo)`);
+        else c.info(`captura ${paso} (${tipo}): ${n} pagina(s)`);
+        if (paso === 3) c.ok(n === 1, `captura vertical: entra en 1 sola hoja con su ficha (${n})`);
       }
-      const larga = conPoppler && P.evidencia ? P.evidencia.length : null;
-      if (larga !== null) c.info(`captura con descripcion muy larga (500+ caracteres): ${larga} pagina(s)${larga > 2 ? ' - AVISO: supera el tope, no falla' : ''}`);
+    }
+
+    if (conPoppler) {
+      const e = await E.generar(h.page, 'evidencia', { ev: 6, evTest: 'test_3_ccc' });
+      const f = path.join(tmp, 'ev6.pdf'); fs.writeFileSync(f, Buffer.from(e.b64, 'base64'));
+      const n = E.textoPorPagina(f).length;
+      c.ok(n <= 2, `evidencia de tipo tabla: ${n} pagina(s), maximo 2`);
     }
 
     // ---- estado y empresa reales ----

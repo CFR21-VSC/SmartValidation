@@ -182,20 +182,237 @@ async function _prefetchPDFImages(imageIds) {
     }
 }
 
+// Dimensiones de la captura (del dato guardado o, si falta, de la cabecera del PNG). null si no se pueden saber.
+function _pdfDimsImagen(evidence) {
+    let w = 0, h = 0;
+    const d = evidence.dimensions;
+    if (typeof d === 'string') {
+        const m = /(\d+)\s*[x×]\s*(\d+)/i.exec(d);
+        if (m) { w = parseInt(m[1], 10); h = parseInt(m[2], 10); }
+    } else if (d && d.width) {
+        w = Number(d.width); h = Number(d.height);
+    }
+    if (!(w > 0 && h > 0) && typeof evidence.image === 'string' && evidence.image.indexOf('data:image/png;base64,') === 0) {
+        try {
+            const b = atob(evidence.image.slice(22, 62));
+            w = (b.charCodeAt(16) * 16777216) + (b.charCodeAt(17) << 16) + (b.charCodeAt(18) << 8) + b.charCodeAt(19);
+            h = (b.charCodeAt(20) * 16777216) + (b.charCodeAt(21) << 16) + (b.charCodeAt(22) << 8) + b.charCodeAt(23);
+        } catch (e) { w = 0; h = 0; }
+    }
+    return (w > 0 && h > 0) ? { w, h } : null;
+}
+
+// Captura vertical (mas alta que ancha): va en una sola hoja, imagen a la izquierda y ficha a la derecha.
+function _pdfEsVertical(evidence) {
+    if (evidence.type === 'table' || !evidence.image) return false;
+    const dm = _pdfDimsImagen(evidence);
+    return !!dm && dm.h > dm.w * 1.15;
+}
+
+function _pdfMigas(evidence, contextInfo) {
+    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
+    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
+    const _sc = _pdfRecortar(contextInfo.section || '', 20);
+    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
+    return `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
+}
+
+function _pdfBandaTitulo(titulo, margenInferior) {
+    return {
+        table: {
+            widths: ['*'],
+            body: [[{
+                text: titulo,
+                fontSize: 11,
+                bold: true,
+                color: COLORS.white,
+                fillColor: COLORS.secondary,
+                margin: [10, 8, 10, 8],
+                border: [false, false, false, false]
+            }]]
+        },
+        layout: {
+            hLineWidth: function () { return 0; },
+            vLineWidth: function () { return 0; }
+        },
+        margin: [0, 0, 0, margenInferior]
+    };
+}
+
+// Ficha de la captura: los mismos datos de siempre, agrupados por tema (identificacion, ejecucion, resultado,
+// descripcion y criterio), con los rotulos alineados y los datos cortos de a dos por renglon. Nada se recorta.
+function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
+    const resultadoColor = {
+        'PASA': COLORS.pass,
+        'NO PASA': COLORS.fail,
+        'PASA CON OBSERVACIONES': COLORS.passObs,
+        'NO APLICA': COLORS.notApplicable
+    };
+    const esTabla = evidence.type === 'table';
+    const ident = [
+        { l: 'Proyecto', v: contextInfo.projectName || '' },
+        { l: 'Protocolo', v: contextInfo.protocol || '' },
+        { l: 'Sección', v: contextInfo.section || '' },
+        { l: 'Prueba', v: contextInfo.testCode || '' }
+    ];
+
+    const ejec = [];
+    const ejecutor = evidence.executor || contextInfo.executorGlobal;
+    if (ejecutor) ejec.push({ l: 'Ejecutor', v: ejecutor });
+    if (evidence.usuarioPrueba || evidence.rolPrueba) {
+        const partes = [];
+        if (evidence.usuarioPrueba) partes.push(evidence.usuarioPrueba);
+        if (evidence.rolPrueba) partes.push(`(${evidence.rolPrueba})`);
+        ejec.push({ l: 'Usuario / Rol', v: partes.join(' ') });
+    }
+    if (esTabla) {
+        if (evidence.timestamp) {
+            ejec.push({
+                l: 'Fecha de creación',
+                v: new Date(evidence.timestamp).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+            });
+        }
+        ejec.push({ l: 'Dimensiones', v: `${evidence.rows || 0} filas × ${evidence.cols || 0} columnas` });
+        ejec.push({ l: 'Tipo', v: 'TABLA' });
+    } else if (evidence.captureTimestamp || evidence.timestamp) {
+        const fecha = new Date(evidence.captureTimestamp || evidence.timestamp);
+        ejec.push({
+            l: 'Fecha captura',
+            v: fecha.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+        });
+    }
+    if (!esTabla && evidence.dimensions) {
+        let dimensionsText;
+        if (typeof evidence.dimensions === 'string') {
+            dimensionsText = evidence.dimensions.replace('x', ' x ') + ' px';
+        } else if (evidence.dimensions.width) {
+            dimensionsText = `${evidence.dimensions.width} x ${evidence.dimensions.height} px`;
+        }
+        if (dimensionsText) ejec.push({ l: 'Dimensiones', v: dimensionsText });
+    }
+    if (!esTabla && evidence.size) ejec.push({ l: 'Tamaño', v: evidence.size });
+    if (!esTabla && evidence.exif) {
+        const exifData = [];
+        if (evidence.exif.dateTime) exifData.push(`Fecha: ${evidence.exif.dateTime}`);
+        if (evidence.exif.make) exifData.push(`Fabricante: ${evidence.exif.make}`);
+        if (evidence.exif.model) exifData.push(`Modelo: ${evidence.exif.model}`);
+        if (exifData.length > 0) ejec.push({ l: 'EXIF', v: exifData.join('\n') });
+    }
+
+    const resultado = [{
+        l: 'Resultado',
+        v: { text: evidence.resultado || 'PASA', color: resultadoColor[evidence.resultado] || COLORS.text, bold: true },
+        full: true
+    }];
+
+    const detalle = [];
+    if (esTabla && evidence.title) detalle.push({ l: 'Título', v: evidence.title, full: true });
+    if (evidence.description) detalle.push({ l: 'Descripción', v: evidence.description, full: true });
+    if (evidence.operacion) detalle.push({ l: 'Operación', v: evidence.operacion, full: true });
+    if (evidence.testCaseRef || evidence.criterioRef) {
+        const partes = [];
+        if (evidence.testCaseRef) partes.push({ text: evidence.testCaseRef, bold: true });
+        if (evidence.testCaseRef && evidence.criterioRef) partes.push({ text: ' · ' });
+        if (evidence.criterioRef) partes.push({ text: 'Criterio ' + evidence.criterioRef, italics: true });
+        detalle.push({ l: 'Test Case', v: partes, full: true });
+    }
+
+    const body = [];
+    const rotulo = (t) => ({ text: t, bold: true, fontSize: 9, color: COLORS.primary, fillColor: COLORS.background });
+    const valor = (v, extra) => {
+        const base = (v && typeof v === 'object' && !Array.isArray(v)) ? Object.assign({}, v) : { text: v };
+        base.fontSize = 9;
+        return Object.assign(base, extra || {});
+    };
+    const grupo = (titulo, items) => {
+        if (!items.length) return;
+        body.push([
+            { text: titulo, colSpan: 4, bold: true, fontSize: 8, color: COLORS.white, fillColor: COLORS.primary, margin: [0, 1, 0, 1] },
+            {}, {}, {}
+        ]);
+        let pend = null;
+        const vaciar = () => {
+            if (!pend) return;
+            body.push([rotulo(pend.l), valor(pend.v, { colSpan: 3 }), {}, {}]);
+            pend = null;
+        };
+        items.forEach(it => {
+            if (it.full) { vaciar(); body.push([rotulo(it.l), valor(it.v, { colSpan: 3 }), {}, {}]); }
+            else if (pend) { body.push([rotulo(pend.l), valor(pend.v), rotulo(it.l), valor(it.v)]); pend = null; }
+            else pend = it;
+        });
+        vaciar();
+    };
+    grupo('IDENTIFICACIÓN', ident);
+    grupo('EJECUCIÓN', ejec);
+    grupo('RESULTADO', resultado);
+    grupo('DESCRIPCIÓN Y CRITERIO', detalle);
+
+    return {
+        table: {
+            widths: [anchoRotulo, '*', anchoRotulo, '*'],
+            body: body,
+            dontBreakRows: true
+        },
+        layout: {
+            hLineWidth: function () { return 0.5; },
+            vLineWidth: function () { return 0.5; },
+            hLineColor: function () { return COLORS.neutral; },
+            vLineColor: function () { return COLORS.neutral; },
+            paddingLeft: function () { return 5; },
+            paddingRight: function () { return 5; },
+            paddingTop: function () { return 3; },
+            paddingBottom: function () { return 3; }
+        }
+    };
+}
+
 function buildEvidencePage_Image(evidence, contextInfo, pageNumber, totalPages, customStepId = null) {
     // DETECTAR SI ES TABLA
     if (evidence.type === 'table') {
         return buildTablePage_Visual(evidence, contextInfo, customStepId);
     }
 
-    // CÓDIGO ORIGINAL PARA IMÁGENES
-    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
-    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
-    const _sc = _pdfRecortar(contextInfo.section || '', 20);
-    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
-    const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
+    const breadcrumb = _pdfMigas(evidence, contextInfo);
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')}`;
-    const stepId = customStepId || `evidence_${evidence.step}`;;
+    const stepId = customStepId || `evidence_${evidence.step}`;
+
+    // CAPTURA VERTICAL: una sola hoja, imagen a la izquierda (a todo el alto) y la ficha a la derecha
+    if (_pdfEsVertical(evidence)) {
+        return [{
+            columns: [
+                {
+                    width: 272,
+                    table: {
+                        widths: ['*'],
+                        heights: [470],
+                        body: [[{
+                            image: evidence.image,
+                            fit: [260, 456],
+                            alignment: 'center',
+                            fillColor: COLORS.background,
+                            margin: [5, 5, 5, 5]
+                        }]]
+                    },
+                    layout: {
+                        hLineWidth: function () { return 2; },
+                        vLineWidth: function () { return 2; },
+                        hLineColor: function () { return COLORS.neutral; },
+                        vLineColor: function () { return COLORS.neutral; }
+                    }
+                },
+                {
+                    width: '*',
+                    stack: [
+                        { text: breadcrumb, fontSize: 6, color: COLORS.neutral, margin: [0, 0, 0, 8], id: stepId },
+                        _pdfBandaTitulo(titulo, 8),
+                        _pdfFichaCaptura(evidence, contextInfo, 62)
+                    ]
+                }
+            ],
+            columnGap: 14
+        }];
+    }
 
     const content = [
         {
@@ -205,29 +422,7 @@ function buildEvidencePage_Image(evidence, contextInfo, pageNumber, totalPages, 
             margin: [0, 0, 0, 15],
             id: stepId
         },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: titulo,
-                            fontSize: 11,
-                            bold: true,
-                            color: COLORS.white,
-                            fillColor: COLORS.secondary,
-                            margin: [10, 10, 10, 10],
-                            border: [false, false, false, false]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 0; },
-                vLineWidth: function () { return 0; }
-            },
-            margin: [0, 0, 0, 0]
-        }
+        _pdfBandaTitulo(titulo, 0)
     ];
 
     if (evidence.image) {
@@ -290,151 +485,13 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
         return buildTablePage_Metadata(evidence, contextInfo);
     }
 
-    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
-    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
-    const _sc = _pdfRecortar(contextInfo.section || '', 20);
-    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
-    const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
+    // Captura vertical: la ficha ya esta en la hoja de la imagen. Solo queda el corte de hoja para la que sigue.
+    if (_pdfEsVertical(evidence)) {
+        return [{ text: '', pageBreak: 'after' }];
+    }
+
+    const breadcrumb = _pdfMigas(evidence, contextInfo);
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')}`;
-
-    const tableData = [
-        [
-            { text: 'CAMPO', style: 'tableHeader', fillColor: COLORS.primary, color: COLORS.white, margin: [6, 8, 6, 8], fontSize: 9 },
-            { text: 'VALOR', style: 'tableHeader', fillColor: COLORS.primary, color: COLORS.white, margin: [6, 8, 6, 8], fontSize: 9 }
-        ]
-    ];
-
-    const resultadoColor = {
-        'PASA': COLORS.pass,
-        'NO PASA': COLORS.fail,
-        'PASA CON OBSERVACIONES': COLORS.passObs,
-        'NO APLICA': COLORS.notApplicable
-    };
-
-    tableData.push([
-        { text: 'Resultado', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        {
-            text: evidence.resultado || 'PASA',
-            color: resultadoColor[evidence.resultado] || COLORS.text,
-            bold: true,
-            margin: [6, 6, 6, 6], fontSize: 9
-        }
-    ]);
-
-    if (evidence.description) {
-        tableData.push([
-            { text: 'Descripcion', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.description || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
-    if (evidence.operacion) {
-        tableData.push([
-            { text: 'Operacion', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.operacion || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
-    // Datos de prueba (opcionales) — solo se renderizan si tienen valor
-    if (evidence.usuarioPrueba || evidence.rolPrueba) {
-        const partes = [];
-        if (evidence.usuarioPrueba) partes.push(evidence.usuarioPrueba);
-        if (evidence.rolPrueba) partes.push(`(${evidence.rolPrueba})`);
-        tableData.push([
-            { text: 'Usuario / Rol', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: partes.join(' '), margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
-    if (evidence.testCaseRef || evidence.criterioRef) {
-        const partes = [];
-        if (evidence.testCaseRef) partes.push({ text: evidence.testCaseRef, bold: true });
-        if (evidence.testCaseRef && evidence.criterioRef) partes.push({ text: ' · ' });
-        if (evidence.criterioRef) partes.push({ text: 'Criterio ' + evidence.criterioRef, italics: true });
-        tableData.push([
-            { text: 'Test Case', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: partes, margin: [6, 6, 6, 6], fontSize: 9, color: COLORS.azul || '#1F3C56' }
-        ]);
-    }
-
-    tableData.push([
-        { text: 'Proyecto', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.projectName || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-    ]);
-
-    tableData.push([
-        { text: 'Protocolo', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.protocol || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-    ]);
-
-    tableData.push([
-        { text: 'Seccion', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.section || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-    ]);
-
-    tableData.push([
-        { text: 'Prueba', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        { text: (contextInfo.testCode || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-    ]);
-
-    if (evidence.captureTimestamp || evidence.timestamp) {
-        const fecha = new Date(evidence.captureTimestamp || evidence.timestamp);
-        const fechaFormato = fecha.toLocaleString('es-AR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-        tableData.push([
-            { text: 'Fecha captura', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: fechaFormato, margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
-    if (evidence.executor || contextInfo.executorGlobal) {
-        tableData.push([
-            { text: 'Ejecutor', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.executor || contextInfo.executorGlobal || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
-    if (evidence.dimensions) {
-        let dimensionsText;
-        if (typeof evidence.dimensions === 'string') {
-            dimensionsText = evidence.dimensions.replace('x', ' x ') + ' px';
-        } else if (evidence.dimensions.width) {
-            dimensionsText = `${evidence.dimensions.width} x ${evidence.dimensions.height} px`;
-        }
-
-        if (dimensionsText) {
-            tableData.push([
-                { text: 'Dimensiones', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-                { text: dimensionsText, margin: [6, 6, 6, 6], fontSize: 9 }
-            ]);
-        }
-    }
-
-    if (evidence.size) {
-        tableData.push([
-            { text: 'Tamano', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: evidence.size, margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
-    if (evidence.exif) {
-        const exifData = [];
-        if (evidence.exif.dateTime) exifData.push(`Fecha: ${evidence.exif.dateTime}`);
-        if (evidence.exif.make) exifData.push(`Fabricante: ${evidence.exif.make}`);
-        if (evidence.exif.model) exifData.push(`Modelo: ${evidence.exif.model}`);
-
-        if (exifData.length > 0) {
-            tableData.push([
-                { text: 'EXIF', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-                { text: exifData.join('\n'), margin: [6, 6, 6, 6], fontSize: 9 }
-            ]);
-        }
-    }
 
     return [
         {
@@ -444,50 +501,8 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
             margin: [0, 0, 0, 15],
             pageBreak: 'before'
         },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: titulo,
-                            fontSize: 11,
-                            bold: true,
-                            color: COLORS.white,
-                            fillColor: COLORS.secondary,
-                            margin: [10, 10, 10, 10],
-                            border: [false, false, false, false]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 0; },
-                vLineWidth: function () { return 0; }
-            },
-            margin: [0, 0, 0, 20]
-        },
-        {
-            table: {
-                headerRows: 1,
-                widths: [100, '*'],
-                body: tableData,
-                dontBreakRows: true
-            },
-            layout: {
-                fillColor: function (rowIndex) {
-                    return rowIndex === 0 ? COLORS.primary : (rowIndex % 2 === 0 ? COLORS.background : null);
-                },
-                hLineWidth: function () { return 0.5; },
-                vLineWidth: function () { return 0.5; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; },
-                paddingLeft: function () { return 4; },
-                paddingRight: function () { return 4; },
-                paddingTop: function () { return 2; },
-                paddingBottom: function () { return 2; }
-            }
-        },
+        _pdfBandaTitulo(titulo, 12),
+        _pdfFichaCaptura(evidence, contextInfo, 95),
         {
             text: '',
             pageBreak: 'after'
@@ -2415,125 +2430,10 @@ function buildTablePage_Visual(evidence, contextInfo, customStepId = null) {
  * Construir metadata de tabla
  */
 function buildTablePage_Metadata(evidence, contextInfo) {
-    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
-    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
-    const _sc = _pdfRecortar(contextInfo.section || '', 20);
-    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
-    const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
+    const breadcrumb = _pdfMigas(evidence, contextInfo);
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
 
-    const tableData = [
-        [
-            { text: 'CAMPO', style: 'tableHeader', fillColor: COLORS.primary, color: COLORS.white, margin: [6, 8, 6, 8], fontSize: 9 },
-            { text: 'VALOR', style: 'tableHeader', fillColor: COLORS.primary, color: COLORS.white, margin: [6, 8, 6, 8], fontSize: 9 }
-        ]
-    ];
-
-    const resultadoColor = {
-        'PASA': COLORS.pass,
-        'NO PASA': COLORS.fail,
-        'PASA CON OBSERVACIONES': COLORS.passObs,
-        'NO APLICA': COLORS.notApplicable
-    };
-
-    tableData.push([
-        { text: 'Tipo', bold: true, margin: [8, 8, 8, 8] },
-        { text: 'TABLA', margin: [8, 8, 8, 8] }
-    ]);
-
-    tableData.push([
-        { text: 'Resultado', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-        {
-            text: evidence.resultado || 'PASA',
-            color: resultadoColor[evidence.resultado] || COLORS.text,
-            bold: true,
-            margin: [6, 6, 6, 6], fontSize: 9
-        }
-    ]);
-
-    if (evidence.title) {
-        tableData.push([
-            { text: 'Título', bold: true, margin: [8, 8, 8, 8] },
-            { text: evidence.title, margin: [8, 8, 8, 8] }
-        ]);
-    }
-
-    if (evidence.description) {
-        tableData.push([
-            { text: 'Descripción', bold: true, margin: [8, 8, 8, 8] },
-            { text: evidence.description, margin: [8, 8, 8, 8] }
-        ]);
-    }
-
-    // Datos de prueba (opcionales)
-    if (evidence.usuarioPrueba || evidence.rolPrueba) {
-        const partesT = [];
-        if (evidence.usuarioPrueba) partesT.push(evidence.usuarioPrueba);
-        if (evidence.rolPrueba) partesT.push(`(${evidence.rolPrueba})`);
-        tableData.push([
-            { text: 'Usuario / Rol', bold: true, margin: [8, 8, 8, 8] },
-            { text: partesT.join(' '), margin: [8, 8, 8, 8] }
-        ]);
-    }
-
-    if (evidence.testCaseRef || evidence.criterioRef) {
-        const partesTC = [];
-        if (evidence.testCaseRef) partesTC.push({ text: evidence.testCaseRef, bold: true });
-        if (evidence.testCaseRef && evidence.criterioRef) partesTC.push({ text: ' · ' });
-        if (evidence.criterioRef) partesTC.push({ text: 'Criterio ' + evidence.criterioRef, italics: true });
-        tableData.push([
-            { text: 'Test Case', bold: true, margin: [8, 8, 8, 8] },
-            { text: partesTC, margin: [8, 8, 8, 8] }
-        ]);
-    }
-
-    tableData.push([
-        { text: 'Dimensiones', bold: true, margin: [8, 8, 8, 8] },
-        { text: `${evidence.rows || 0} filas × ${evidence.cols || 0} columnas`, margin: [8, 8, 8, 8] }
-    ]);
-
-    tableData.push([
-        { text: 'Proyecto', bold: true, margin: [8, 8, 8, 8] },
-        { text: contextInfo.projectName, margin: [8, 8, 8, 8] }
-    ]);
-
-    tableData.push([
-        { text: 'Protocolo', bold: true, margin: [8, 8, 8, 8] },
-        { text: contextInfo.protocol, margin: [8, 8, 8, 8] }
-    ]);
-
-    tableData.push([
-        { text: 'Sección', bold: true, margin: [8, 8, 8, 8] },
-        { text: contextInfo.section, margin: [8, 8, 8, 8] }
-    ]);
-
-    tableData.push([
-        { text: 'Prueba', bold: true, margin: [8, 8, 8, 8] },
-        { text: contextInfo.testCode, margin: [8, 8, 8, 8] }
-    ]);
-
-    if (evidence.timestamp) {
-        const fecha = new Date(evidence.timestamp);
-        const fechaFormato = fecha.toLocaleString('es-AR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-        tableData.push([
-            { text: 'Fecha de creación', bold: true, margin: [8, 8, 8, 8] },
-            { text: fechaFormato, margin: [8, 8, 8, 8] }
-        ]);
-    }
-
-    if (evidence.executor || contextInfo.executorGlobal) {
-        tableData.push([
-            { text: 'Ejecutor', bold: true, margin: [6, 6, 6, 6], fontSize: 9 },
-            { text: (evidence.executor || contextInfo.executorGlobal || ''), margin: [6, 6, 6, 6], fontSize: 9 }
-        ]);
-    }
-
+    // Misma ficha agrupada que la de las capturas (los mismos datos de la tabla de siempre)
     return [
         {
             text: breadcrumb,
@@ -2542,50 +2442,8 @@ function buildTablePage_Metadata(evidence, contextInfo) {
             margin: [0, 0, 0, 15],
             pageBreak: 'before'
         },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: titulo,
-                            fontSize: 11,
-                            bold: true,
-                            color: COLORS.white,
-                            fillColor: COLORS.secondary,
-                            margin: [10, 10, 10, 10],
-                            border: [false, false, false, false]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 0; },
-                vLineWidth: function () { return 0; }
-            },
-            margin: [0, 0, 0, 20]
-        },
-        {
-            table: {
-                headerRows: 1,
-                widths: [100, '*'],
-                body: tableData,
-                dontBreakRows: true
-            },
-            layout: {
-                fillColor: function (rowIndex) {
-                    return rowIndex === 0 ? COLORS.primary : (rowIndex % 2 === 0 ? COLORS.background : null);
-                },
-                hLineWidth: function () { return 0.5; },
-                vLineWidth: function () { return 0.5; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; },
-                paddingLeft: function () { return 4; },
-                paddingRight: function () { return 4; },
-                paddingTop: function () { return 2; },
-                paddingBottom: function () { return 2; }
-            }
-        },
+        _pdfBandaTitulo(titulo, 12),
+        _pdfFichaCaptura(evidence, contextInfo, 95),
         {
             text: '',
             pageBreak: 'after'
