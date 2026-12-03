@@ -1,11 +1,16 @@
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+"""Envoltorio FastAPI opcional del motor (start.bat / uso aparte).
 
-from .models import AnalyzeRequest, AnalyzeResponse, CoherencePackRequest
-from .tracer import analyze
-from .cascade_checker import check_cascade
-from .reg_matrix import build_reg_matrix
-from .coherence_pack import build_coherence_pack
+El servidor de SMART Validation NO usa esto: importa `app.motor` y lo llama directo. Este archivo solo
+expone el mismo nucleo por HTTP (misma forma de pedido y respuesta) y es el unico que necesita FastAPI.
+"""
+from typing import Any, Optional
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from . import motor
 
 app = FastAPI(title="SMART Validation Analytics", version="1.0.0")
 
@@ -20,54 +25,34 @@ app.add_middleware(
 )
 
 
+class AnalyzeRequest(BaseModel):
+    projectId: str
+    documents: dict[str, Any]
+    executionExcelB64: Optional[str] = None
+
+
+class CoherencePackRequest(BaseModel):
+    projectId: str
+    documents: dict[str, Any]
+    generatingFor: str = ''
+
+
+def _responder(metodo: str, ruta: str, cuerpo: Any) -> JSONResponse:
+    estado, datos = motor.responder(metodo, ruta, cuerpo)
+    return JSONResponse(status_code=estado, content=datos)
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "smart-validation-analytics"}
+    return _responder("GET", "/health", None)
 
 
-@app.post("/coherence-pack", response_model=dict)
+@app.post("/coherence-pack")
 def coherence_pack(req: CoherencePackRequest):
-    """
-    Genera el Context Pack de coherencia ANTES de crear un documento.
-    Devuelve el inventario completo de IDs, próximos IDs disponibles,
-    gaps en secuencias y lista de referencias válidas.
-
-    El cliente (SMART Validation frontend / Claude) debe llamar este
-    endpoint antes de generar cualquier documento para garantizar que
-    los IDs generados sean secuenciales y las referencias sean válidas.
-    """
-    try:
-        pack = build_coherence_pack(
-            documents=req.documents,
-            project_id=req.projectId,
-            generating_for=req.generatingFor,
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    return pack
+    """Context Pack de coherencia ANTES de crear un documento (ids, próximos ids, saltos, referencias válidas)."""
+    return _responder("POST", "/coherence-pack", req.model_dump())
 
 
-@app.post("/analyze", response_model=AnalyzeResponse)
+@app.post("/analyze")
 def analyze_cycle(req: AnalyzeRequest):
-    try:
-        result = analyze(req.documents, req.executionExcelB64)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-    cascade  = check_cascade(req.documents)
-    reg_mat  = build_reg_matrix(req.documents)
-
-    return AnalyzeResponse(
-        projectId=req.projectId,
-        status=result['status'],
-        score=result['score'],
-        traceability=result['stats'],
-        matrix=result['matrix'],
-        gaps=result['gaps'],
-        coherenceIssues=result['coherence'],
-        blockingIssues=result['blocking'],
-        cascadeIssues=cascade,
-        regMatrix=reg_mat,
-        executionGaps=result['execGaps'],
-        summary=result['summary'],
-    )
+    return _responder("POST", "/analyze", req.model_dump())

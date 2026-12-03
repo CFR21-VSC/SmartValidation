@@ -2145,11 +2145,8 @@ def _add_sec_headers(handler, *, html: bool = False, allow_camera: bool = False)
     handler.send_header("Permissions-Policy", f"{_cam_policy}, microphone=(), geolocation=()")
     if html:
         # ALTA-1: no usar Host del cliente en CSP — un Host malicioso inyectaría orígenes en connect-src.
-        # El analytics service (puerto 8765) solo existe en modo local, nunca en producción.
-        if _IS_PROD:
-            connect_src = "connect-src 'self';"
-        else:
-            connect_src = "connect-src 'self' http://127.0.0.1:8765 http://localhost:8765;"
+        # El motor de analisis vive dentro del servidor: el navegador solo habla con el mismo origen.
+        connect_src = "connect-src 'self';"
         csp = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline'; "
@@ -2532,8 +2529,88 @@ def _bridge_get_sealed_signers(proj_id: str) -> list | None:
     return lista
 
 
-# Motor de analitica: configuracion (nunca entrada de usuario); permite probar con un motor falso en un puerto libre.
-_ANALYTICS_BASE = (os.environ.get("ANALYTICS_BASE_URL", "") or "http://127.0.0.1:8765").strip().rstrip("/")
+# Motor de analisis: libreria de Python dentro de este proceso (analytics-service/app/motor.py). Sin subproceso,
+# sin servidor web aparte y sin HTTP interno: se importa una vez y se llama directo. En la imagen de Docker esta en
+# ROOT_DIR/analytics-service; en el repo, un nivel arriba de SMART_Validation/.
+_MOTOR_TIMEOUT_S = 60                      # tiempo maximo de una llamada al motor
+_MOTOR_MAX_BODY_BYTES = 20 * 1024 * 1024   # tope del pedido a /api/analytics/* (un documento tiene tope de 5 MB)
+_MOTOR_CONCURRENTES = threading.BoundedSemaphore(4)   # una llamada colgada no puede acumular hilos sin limite
+_MOTOR_LOCK = threading.Lock()
+_MOTOR_MOD = None
+_MOTOR_INTENTADO = False
+
+
+def _carpeta_motor():
+    for cand in (os.path.join(ROOT_DIR, "analytics-service"),
+                 os.path.join(os.path.dirname(ROOT_DIR), "analytics-service")):
+        if os.path.isfile(os.path.join(cand, "app", "motor.py")):
+            return cand
+    return None
+
+
+def _cargar_motor():
+    """Modulo del motor (app.motor) cargado una sola vez bajo el nombre `smart_motor`, o None si no se encuentra.
+    Nunca lanza: sin motor, las funciones que lo usan responden 503 claro y el resto del servidor sigue."""
+    global _MOTOR_MOD, _MOTOR_INTENTADO
+    if _MOTOR_MOD is not None or _MOTOR_INTENTADO:
+        return _MOTOR_MOD
+    with _MOTOR_LOCK:
+        if _MOTOR_MOD is not None or _MOTOR_INTENTADO:
+            return _MOTOR_MOD
+        _MOTOR_INTENTADO = True
+        try:
+            import importlib
+            import importlib.util
+            carpeta = _carpeta_motor()
+            if not carpeta:
+                print("[motor] No se encontró analytics-service/app: el análisis queda deshabilitado.")
+                return None
+            paquete = os.path.join(carpeta, "app")
+            spec = importlib.util.spec_from_file_location(
+                "smart_motor", os.path.join(paquete, "__init__.py"), submodule_search_locations=[paquete])
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["smart_motor"] = mod
+            spec.loader.exec_module(mod)
+            _MOTOR_MOD = importlib.import_module("smart_motor.motor")
+        except Exception as e:
+            sys.modules.pop("smart_motor", None)
+            print(f"[motor] No se pudo cargar el motor de análisis: {type(e).__name__}")
+            _MOTOR_MOD = None
+        return _MOTOR_MOD
+
+
+def _llamar_motor(metodo: str, ruta: str, cuerpo, timeout: float = None) -> tuple:
+    """(estado_http, dict) de una llamada al motor. NUNCA lanza ni cuelga la peticion: corre en un hilo aparte con
+    tiempo maximo; una falla se registra solo con el nombre de la excepcion (sin datos de los documentos)."""
+    motor = _cargar_motor()
+    if motor is None:
+        return 503, {"ok": False, "error": "El motor de análisis no está disponible en este servidor."}
+    espera = _MOTOR_TIMEOUT_S if timeout is None else timeout
+    if not _MOTOR_CONCURRENTES.acquire(timeout=min(espera, 5)):
+        return 503, {"ok": False, "error": "El motor de análisis está ocupado. Probá de nuevo en unos segundos."}
+    salida = []
+
+    def _correr():
+        try:
+            salida.append(motor.responder(metodo, ruta, cuerpo))
+        except BaseException as e:   # el motor nunca debe tirar abajo al servidor
+            sys.stderr.write(f"[motor] {metodo} {ruta} falló: {type(e).__name__}\n")
+            salida.append((500, {"ok": False, "error": "El motor de análisis no pudo procesar los documentos."}))
+        finally:
+            _MOTOR_CONCURRENTES.release()
+
+    try:
+        hilo = threading.Thread(target=_correr, name="motor-analisis", daemon=True)
+        hilo.start()
+    except Exception:
+        _MOTOR_CONCURRENTES.release()
+        return 503, {"ok": False, "error": "El motor de análisis no pudo arrancar. Probá de nuevo."}
+    hilo.join(espera)
+    if not salida:
+        sys.stderr.write(f"[motor] {metodo} {ruta} superó el tiempo máximo ({espera} s)\n")
+        return 504, {"ok": False, "error": "El análisis tardó demasiado y se canceló. "
+                                           "Probá con menos documentos o avisá al administrador."}
+    return salida[0]
 
 
 def _docs_for_engine(db, proj_id: str) -> dict:
@@ -2566,27 +2643,43 @@ def _docs_for_engine(db, proj_id: str) -> dict:
     return out
 
 
-def _call_analytics_analyze(proj_id: str, documents_upper: dict) -> dict | None:
-    """POST a analytics-service /analyze (mismo host/puerto que ya usa _api_coherence_pack --
-    127.0.0.1:8765, solo alcanzable desde este proceso, por eso el bridge de correcciones desde
-    Firmas pasa por acá en vez de que Firmas le hable directo al motor).
-
-    `documents_upper` usa las claves EN MAYÚSCULA como se guardan en la tabla `documents`
-    (URS, RA, PIQ, ...). tracer.py y cascade_checker.py del motor leen esas claves en
-    MINÚSCULA (documents.get('urs', {})) -- si se le manda mayúscula, el motor no tira error,
-    devuelve un resultado "limpio" en falso silenciosamente. Se bajan acá antes de mandar."""
-    documents_lower = {k.lower(): v for k, v in (documents_upper or {}).items()}
-    payload = json.dumps({"projectId": proj_id, "documents": documents_lower}).encode()
+def _bloqueos_de_coherencia_para_crear(db, proj_id: str, doc_type: str):
+    """blockingIssues del context pack si CREAR el primer documento de este tipo en el proyecto debe frenarse
+    (ids mal formados o duplicados en los documentos ya cargados); lista vacia si no hay bloqueos, si el proyecto
+    ya tiene un documento del tipo (corregir/actualizar nunca se frena) o si el motor falla: un fallo del motor
+    no puede impedir trabajar (se registra y se guarda igual)."""
     try:
-        req = urllib.request.Request(
-            _ANALYTICS_BASE + "/analyze", data=payload,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read())
+        t = str(doc_type).upper()
+        existe = db.execute("SELECT 1 FROM documents WHERE project_id=? AND UPPER(doc_type)=? LIMIT 1",
+                            (proj_id, t)).fetchone()
+        if existe:
+            return []
+        documentos = _docs_for_engine(db, proj_id)
+        if not documentos:
+            return []
+        estado, pack = _llamar_motor("POST", "/coherence-pack",
+                                     {"projectId": proj_id, "documents": documentos, "generatingFor": t})
+        if estado != 200 or not isinstance(pack, dict):
+            sys.stderr.write(f"[motor] no se pudo calcular el pack para crear {t} (estado {estado}): se guarda igual\n")
+            return []
+        bloqueos = pack.get("blockingIssues")
+        return bloqueos if isinstance(bloqueos, list) else []
     except Exception as e:
-        sys.stderr.write(f"[bridge] analytics-service /analyze no disponible: {e}\n")
+        sys.stderr.write(f"[motor] control de coherencia omitido al crear {doc_type}: {type(e).__name__}\n")
+        return []
+
+
+def _call_analytics_analyze(proj_id: str, documents_upper: dict) -> dict | None:
+    """Analisis completo del ciclo con el motor (libreria, sin HTTP). Devuelve el resultado o None si el motor no
+    pudo calcularlo (el puente de correcciones desde Firmas falla cerrado en ese caso).
+
+    `documents_upper` usa las claves EN MAYUSCULA como se guardan en la tabla `documents` (URS, RA, PIQ, ...);
+    el motor acepta mayuscula o minuscula."""
+    estado, resultado = _llamar_motor("POST", "/analyze", {"projectId": proj_id, "documents": documents_upper or {}})
+    if estado != 200:
+        sys.stderr.write(f"[bridge] motor de análisis no disponible (estado {estado})\n")
         return None
+    return resultado
 
 
 def _diff_new_issues(before: dict, after: dict) -> dict:
@@ -5994,46 +6087,41 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "saved": saved})
 
     def _proxy_analytics(self, subpath, user):
-        """Proxy /api/analytics/* → analytics FastAPI service en 127.0.0.1:8765.
-        Permite usar el motor de analytics desde Railway (HTTPS) sin exponer el puerto 8765."""
-        import http.client as _http_client
+        """/api/analytics/* -> motor de analisis (libreria dentro del servidor, sin proxy ni puerto aparte).
+        Misma forma de pedido y de respuesta que tenia el servicio HTTP: GET /health, POST /analyze, POST /coherence-pack."""
         if not self._exigir(_get_db(), user, "usar_analitica"):
             return
-        # Leer body raw (no parsear JSON — lo forwarda intacto)
-        try:
-            length = int(self.headers.get("Content-Length", 0))
-        except (ValueError, TypeError):
-            length = 0
-        raw_body = None
-        if length > 0:
+        cuerpo = None
+        if self.command == "POST":
             try:
-                self.connection.settimeout(30)
-                raw_body = self.rfile.read(min(length, MAX_SESSION_BYTES))
-            except Exception:
-                return self._send_json(408, {"ok": False, "error": "Timeout leyendo request"})
-            finally:
+                largo = int(self.headers.get("Content-Length", 0))
+            except (ValueError, TypeError):
+                largo = 0
+            if largo > _MOTOR_MAX_BODY_BYTES:
+                # se descarta lo que mande (hasta un tope) para que el cliente alcance a leer la respuesta
                 try:
-                    self.connection.settimeout(None)
+                    self.connection.settimeout(30)
+                    restante = min(largo, 4 * _MOTOR_MAX_BODY_BYTES)
+                    while restante > 0:
+                        trozo = self.rfile.read(min(restante, 1024 * 1024))
+                        if not trozo:
+                            break
+                        restante -= len(trozo)
                 except Exception:
                     pass
-        target = subpath or "/"
-        qs = urlparse(self.path).query
-        if qs:
-            target += "?" + qs
-        try:
-            conn = _http_client.HTTPConnection("127.0.0.1", 8765, timeout=120)
-            fwd_headers = {"Content-Type": self.headers.get("Content-Type", "application/json")}
-            conn.request(self.command, target, body=raw_body, headers=fwd_headers)
-            resp = conn.getresponse()
-            data = resp.read()
-            self.send_response(resp.status)
-            self.send_header("Content-Type", resp.getheader("Content-Type", "application/json"))
-            self.send_header("Content-Length", str(len(data)))
-            _send_cors_headers(self, methods=False)
-            self.end_headers()
-            self.wfile.write(data)
-        except Exception:
-            self._send_json(503, {"ok": False, "error": "Motor de analytics no disponible. Intentá en unos segundos."})
+                finally:
+                    try:
+                        self.connection.settimeout(None)
+                    except Exception:
+                        pass
+                return self._send_json(413, {"ok": False, "reason": "too_large",
+                                             "error": f"El pedido es demasiado grande para analizar "
+                                                      f"(máximo {_MOTOR_MAX_BODY_BYTES // (1024 * 1024)} MB)."})
+            cuerpo = self._read_json_body(max_bytes=_MOTOR_MAX_BODY_BYTES)
+            if cuerpo is None:
+                return    # _read_json_body ya respondio (JSON invalido, tiempo de lectura, etc.)
+        estado, datos = _llamar_motor(self.command, subpath or "/", cuerpo)
+        return self._send_json(estado, datos)
 
     def _exigir(self, db, user, accion: str, project_id=None, *, doc_type=None, rol_destino=None) -> bool:
         """Unico punto de respuesta de permisos: True si decidir() permite; si no, envia el rechazo
@@ -6166,12 +6254,11 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_coherence_pack(self, proj_id, user):
         """
         GET /api/projects/{id}/coherence-pack[?for=IOQ]
-        Lee todos los documentos del proyecto, llama al analytics service
+        Lee todos los documentos del proyecto, llama al motor de analisis (libreria)
         y devuelve el Context Pack de coherencia listo para inyectar en
         el prompt de generación del siguiente documento.
         """
         import urllib.parse as _up
-        import urllib.request as _ur
 
         db = _get_db()
         if not self._exigir(db, user, "leer_documentos", proj_id):
@@ -6197,26 +6284,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "note": "No hay documentos en este proyecto aún.",
             })
 
-        analytics_url = _ANALYTICS_BASE + "/coherence-pack"
-        payload = json.dumps({
+        estado, pack = _llamar_motor("POST", "/coherence-pack", {
             "projectId": proj_id,
             "documents": documents,
             "generatingFor": generating_for,
-        }).encode()
-
-        try:
-            req = _ur.Request(analytics_url, data=payload,
-                              headers={"Content-Type": "application/json"}, method="POST")
-            with _ur.urlopen(req, timeout=10) as resp:
-                pack = json.loads(resp.read())
-            pack["ok"] = True
-            return self._send_json(200, pack)
-        except Exception as e:
-            return self._send_json(503, {
-                "ok": False,
-                "error": f"Motor de analytics no disponible: {e}. "
-                         "Asegurate de que el servicio de analytics esté corriendo (puerto 8765).",
-            })
+        })
+        if estado != 200:
+            return self._send_json(estado, pack)
+        pack["ok"] = True
+        return self._send_json(200, pack)
 
     def _api_doc_get(self, proj_id, doc_type, user):
         if not _is_valid_doc_type(doc_type):
@@ -6271,6 +6347,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                 requested_status = None
         if requested_status is not None and not isinstance(requested_status, str):
             requested_status = None
+        # Decision del dueno: un identificador mal formado o duplicado frena la generacion del documento siguiente.
+        # Solo al CREAR un tipo que todavia no existe en el proyecto; actualizar nunca se bloquea.
+        bloqueos = _bloqueos_de_coherencia_para_crear(db, proj_id, doc_type)
+        if bloqueos:
+            return self._send_json(409, {
+                "ok": False, "reason": "bloqueos_de_coherencia", "blockingIssues": bloqueos,
+                "error": (f"No se creó el documento {str(doc_type).upper()}: hay identificadores mal formados o "
+                          f"duplicados en los documentos anteriores ({len(bloqueos)}). Corregilos y volvé a intentar."),
+            })
         result = _doc_write(
             db, proj_id, doc_type, payload, code=code, expected_rev=expected_rev, username=user.get("u"),
             ip=self._get_client_ip(), source="api", requested_status=requested_status)
@@ -8359,23 +8444,11 @@ def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(EVIDENCE_DIR, exist_ok=True)
 
-    # Arrancar analytics service como subproceso interno (puerto 8765, solo localhost)
-    _analytics_proc = None
-    _analytics_dir = os.path.join(ROOT_DIR, "analytics-service")
-    if os.path.isdir(_analytics_dir):
-        try:
-            import subprocess as _subprocess
-            _analytics_proc = _subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "app.main:app",
-                 "--host", "127.0.0.1", "--port", "8765",
-                 "--log-level", "warning", "--no-access-log"],
-                cwd=_analytics_dir,
-            )
-            print(f"  Analytics service: arrancando en 127.0.0.1:8765 (PID {_analytics_proc.pid})")
-        except Exception as _e:
-            print(f"  [WARN] Analytics service no pudo arrancar: {_e}")
+    # Motor de analisis: libreria dentro de este proceso (sin subproceso ni puerto aparte)
+    if _cargar_motor() is not None:
+        print("  Motor de análisis: cargado dentro del servidor (sin proceso aparte)")
     else:
-        print(f"  [INFO] analytics-service/ no encontrado — motor de analytics deshabilitado")
+        print("  [WARN] Motor de análisis no disponible: el análisis y el context pack responderán 503")
 
     # Puerto: CLI arg > env var PORT > default 11294
     port_arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PORT", "11294")

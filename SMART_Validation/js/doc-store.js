@@ -6,7 +6,7 @@
  * Campos que agrega a cada entrada de packageDocs:
  *   serverRev, serverCode, serverHash,
  *   conflict {currentRev, at, hash, updatedBy, updatedAt, deleted}   (otra persona guardo o borro el documento)
- *   blocked  {reason, hash, error, at}   (el servidor lo rechaza por un motivo permanente: no se reintenta
+ *   blocked  {reason, hash, error, at, blockingIssues?}   (el servidor lo rechaza por un motivo permanente: no se reintenta
  *                                         mientras el contenido tenga la misma huella)
  *   retry    {reason, error, fails, nextAt}   (fallo transitorio: se reintenta con espera creciente)
  */
@@ -18,7 +18,7 @@
   const Docs = {};   // se completa al final (sessionExpired la usa _req)
 
   // Motivos por los que reintentar no sirve de nada hasta que cambie algo (el contenido, o el estado en Firmas).
-  const PERMANENTES = ["aprobado", "too_large", "type_mismatch", "invalid_code", "code_taken", "multi_disabled", "multi_firmas", "ambiguous"];
+  const PERMANENTES = ["aprobado", "too_large", "type_mismatch", "invalid_code", "code_taken", "multi_disabled", "multi_firmas", "ambiguous", "bloqueos_de_coherencia"];
   const ESPERAS_MIN = [1, 2, 5, 10];   // espera entre reintentos de un fallo transitorio; el ultimo valor es el tope
   const _ahora = () => (typeof Docs.now === "function" ? Docs.now() : Date.now());
 
@@ -81,6 +81,7 @@
     if (json && Array.isArray(json.codes)) f.codes = json.codes;
     if (json && json.updated_by) f.updatedBy = json.updated_by;
     if (json && json.updated_at) f.updatedAt = json.updated_at;
+    if (json && Array.isArray(json.blockingIssues)) f.blockingIssues = json.blockingIssues;   // bloqueos_de_coherencia
     return f;
   }
 
@@ -126,7 +127,7 @@
   // Lo que quedo sin subir y por que (para la lista "Sin guardar" y para decidir si se reintenta).
   function _estado(e) {
     if (e.conflict) return { state: "conflict", reason: e.conflict.deleted ? "not_found" : "conflict", updatedBy: e.conflict.updatedBy, updatedAt: e.conflict.updatedAt, deleted: !!e.conflict.deleted };
-    if (e.blocked && e.blocked.hash === hash(e.data)) return { state: "blocked", reason: e.blocked.reason, error: e.blocked.error };
+    if (e.blocked && e.blocked.hash === hash(e.data)) return { state: "blocked", reason: e.blocked.reason, error: e.blocked.error, blockingIssues: e.blocked.blockingIssues };
     if (e.retry) return { state: "retry", reason: e.retry.reason, error: e.retry.error, nextAt: e.retry.nextAt, fails: e.retry.fails };
     return { state: "pending" };
   }
@@ -151,6 +152,7 @@
     if (PERMANENTES.indexOf(r.reason) >= 0) {
       const nuevo = !(e.blocked && e.blocked.reason === r.reason);
       e.blocked = { reason: r.reason, hash: hash(e.data), error: r.error, at: _ahora() };
+      if (r.blockingIssues) e.blocked.blockingIssues = r.blockingIssues;
       delete e.retry;
       return nuevo;
     }
@@ -249,7 +251,7 @@
       else {
         const primera = _anotarFallo(e, r);
         if (e.conflict && (r.reason === "conflict" || r.reason === "not_found")) res.conflicts.push(code);
-        else res.failed.push({ code, reason: r.reason, error: r.error, first: primera });
+        else res.failed.push({ code, reason: r.reason, error: r.error, first: primera, type: e.type, blockingIssues: r.blockingIssues });
       }
     }
     _emit(projectId, res);

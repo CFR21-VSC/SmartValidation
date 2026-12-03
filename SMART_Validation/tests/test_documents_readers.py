@@ -1,7 +1,8 @@
 """
 Task 8 del guardado de documentos: lectores, importadores y puente con la forma unica de json_data.
-server.py real en un proceso aparte con base descartable (nunca la base real). El motor de analitica y la Suite
-de Firmas son servidores falsos locales en puertos libres que capturan lo que reciben.
+server.py real en un proceso aparte con base descartable (nunca la base real). El motor de analitica corre dentro
+del servidor (el real, no un doble); la Suite de Firmas es un servidor falso local en un puerto libre que captura
+lo que recibe.
 """
 import json
 import os
@@ -31,38 +32,6 @@ def _servidor_falso(handler_cls):
     s.daemon_threads = True
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s, f"http://127.0.0.1:{s.server_address[1]}"
-
-
-class Motor:
-    """Motor de analitica falso: guarda lo que recibe y contesta un resultado limpio."""
-
-    def __init__(self):
-        self.recibido = []
-        outer = self
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def do_POST(self):
-                n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n) or b"{}")
-                outer.recibido.append((self.path, body))
-                if self.path == "/coherence-pack":
-                    resp = {"isClean": True, "idInventory": {}, "sequenceGaps": []}
-                else:
-                    resp = {"gaps": [], "coherenceIssues": [], "cascadeIssues": []}
-                raw = json.dumps(resp).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-
-        self.srv, self.url = _servidor_falso(H)
-
-    def reset(self):
-        self.recibido.clear()
 
 
 class Firmas:
@@ -121,12 +90,10 @@ class Firmas:
 @pytest.fixture(scope="module")
 def env():
     d = tempfile.mkdtemp(prefix="smart_validation_readers_")
-    motor, firmas = Motor(), Firmas()
-    s = Srv(d, ALLOW_NO_AUTH="true", FIRMAS_BASE_URL=firmas.url, BRIDGE_API_KEY=BRIDGE_KEY,
-            ANALYTICS_BASE_URL=motor.url)
-    yield s, motor, firmas, d
+    firmas = Firmas()
+    s = Srv(d, ALLOW_NO_AUTH="true", FIRMAS_BASE_URL=firmas.url, BRIDGE_API_KEY=BRIDGE_KEY)
+    yield s, None, firmas, d
     s.stop()
-    motor.srv.shutdown()
     firmas.srv.shutdown()
     shutil.rmtree(d, ignore_errors=True)
 
@@ -210,38 +177,32 @@ def bridge_correccion(s, pid, t, content, confirmed=False):
 # ───────────────────────── coherence-pack ─────────────────────────
 
 def test_coherence_pack_receives_contracts_for_legacy_wrapped_rows(env):
-    s, motor, _f, _d = env
+    """El motor (real, dentro del servidor) ve los contratos crudos aunque la fila vieja guarde la envoltura."""
+    s, _m, _f, _d = env
     pid = proyecto(s)
-    c_urs = contrato("URS-001", "URS", "uno")
+    c_urs = contrato("URS-001", "URS", secciones=[{"id": "r", "filas": [["URS-001", "uno"]]}])
     sembrar(s, pid, "urs", "URS-001", envuelto("URS-001", "URS", c_urs))     # envuelta + tipo en minuscula
-    c_ra = contrato("RA-001", "RA", "dos")
+    c_ra = contrato("RA-001", "RA", secciones=[{"id": "r", "filas": [["RA-001", "dos"]]}])
     sembrar(s, pid, "RA", "RA-001", c_ra)                                    # cruda
-    motor.reset()
     r = pack(s, pid)
     assert r.status_code == 200, r.text
-    assert r.json()["ok"] is True
-    paths = [p for p, _b in motor.recibido]
-    assert paths == ["/coherence-pack"]
-    body = motor.recibido[0][1]
-    assert body["projectId"] == pid and body["generatingFor"] == "IOQ"
-    assert body["documents"] == {"URS": c_urs, "RA": c_ra}      # contratos crudos, tipos en mayuscula
+    j = r.json()
+    assert j["ok"] is True and j["projectId"] == pid and j["generatingFor"] == "IOQ"
+    assert j["idInventory"]["URS"]["existing"] == ["URS-001"]     # la envoltura se abrio: el motor vio el contrato
+    assert j["idInventory"]["RA"]["existing"] == ["RA-001"]
 
 
 def test_coherence_pack_merges_two_piq_modules(env):
-    s, motor, _f, _d = env
+    s, _m, _f, _d = env
     pid = proyecto(s)
-    s1 = [{"id": "iq1", "texto": "uno"}, {"id": "iq2", "texto": "dos"}]
-    s2 = [{"id": "iq3", "texto": "tres"}]
-    # se crean en orden inverso al de los codigos: el motor recibe las secciones en orden de codigo
+    s1 = [{"id": "iq1", "tcs": [{"tcId": "TC-IQ-001"}, {"tcId": "TC-IQ-002"}]}]
+    s2 = [{"id": "iq3", "tcs": [{"tcId": "TC-IQ-003"}]}]
     assert put(s, pid, "PIQ", contrato("PIQ-MOD02", "PIQ", secciones=s2), code="PIQ-MOD02").status_code == 200
     assert put(s, pid, "PIQ", contrato("PIQ-MOD01", "PIQ", secciones=s1), code="PIQ-MOD01").status_code == 200
-    motor.reset()
     r = pack(s, pid)
     assert r.status_code == 200, r.text
-    docs = motor.recibido[0][1]["documents"]
-    assert list(docs) == ["PIQ"]
-    assert docs["PIQ"]["secciones"] == s1 + s2
-    assert docs["PIQ"]["document"]["code"] == "PIQ-MOD01"     # copia superficial del primero por codigo
+    # el inventario cubre los dos modulos
+    assert r.json()["idInventory"]["TC-IQ"]["existing"] == ["TC-IQ-001", "TC-IQ-002", "TC-IQ-003"]
     # no se modifico nada de lo guardado
     por_codigo = {r_["code"]: json.loads(r_["json_data"]) for r_ in _rows(s, pid)}
     assert por_codigo["PIQ-MOD01"]["secciones"] == s1 and por_codigo["PIQ-MOD02"]["secciones"] == s2
@@ -303,12 +264,11 @@ def test_send_to_firmas_multi_type_409(env):
 # ───────────────────────── correcciones desde Firmas ─────────────────────────
 
 def test_firmas_correction_multi_type_409(env):
-    s, motor, _f, _d = env
+    s, _m, _f, _d = env
     pid = proyecto(s)
     assert put(s, pid, "PIQ", contrato("PIQ-MOD01", "PIQ", "a"), code="PIQ-MOD01").status_code == 200
     assert put(s, pid, "PIQ", contrato("PIQ-MOD02", "PIQ", "b"), code="PIQ-MOD02").status_code == 200
     antes = _rows(s, pid)
-    motor.reset()
     r = bridge_correccion(s, pid, "PIQ", contrato("PIQ-MOD01", "PIQ", "corregido"))
     assert r.status_code == 409, r.text
     assert r.json()["reason"] == "multi_firmas" and r.json()["ok"] is False
@@ -317,11 +277,10 @@ def test_firmas_correction_multi_type_409(env):
 
 
 def test_firmas_correction_single_type_updates_rev(env):
-    s, motor, _f, _d = env
+    s, _m, _f, _d = env
     pid = proyecto(s)
     sembrar(s, pid, "urs", "URS-001", envuelto("URS-001", "URS", contrato("URS-001", "URS", "vieja")))
     nuevo = contrato("URS-001", "URS", "corregida por firmas")
-    motor.reset()
     r = bridge_correccion(s, pid, "URS", nuevo)
     assert r.status_code == 200, r.text
     j = r.json()
@@ -331,12 +290,6 @@ def test_firmas_correction_single_type_updates_rev(env):
     assert json.loads(filas[0]["json_data"]) == nuevo           # forma unica (cruda)
     a = _audit(s, pid, "corrected_via_firmas")
     assert len(a) == 1 and a[0]["username"] == "firmante" and "origen: bridge" in a[0]["detail"]
-    # el motor recibio contratos crudos (antes: el contenido envuelto desenvuelto; despues: la correccion)
-    analisis = [b for p, b in motor.recibido if p == "/analyze"]
-    assert len(analisis) == 2
-    assert analisis[0]["documents"]["urs"]["secciones"][0]["texto"] == "vieja"
-    assert analisis[1]["documents"]["urs"] == nuevo
-    assert all("data" not in d for b in analisis for d in b["documents"].values())
 
 
 # ───────────────────────── listado de proyectos ─────────────────────────

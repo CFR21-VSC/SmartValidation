@@ -12,8 +12,6 @@ import base64
 import io
 from typing import Any
 
-import openpyxl
-
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
     PRUEBA_POR_NIVEL, DESCRIPCION_PRUEBA, riesgos_fuera_de_escala,
@@ -400,6 +398,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # ── Gap 6: Excel de ejecución ─────────────────────────────────────────
     if excel_b64:
         try:
+            import openpyxl   # perezoso: solo se carga cuando llega un Excel de ejecucion
             raw = base64.b64decode(excel_b64)
             wb  = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
             ws  = wb.active

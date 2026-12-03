@@ -2,8 +2,9 @@
 
 /* ====================================================================
    SMART Validation — Analytics Panel
-   Reemplaza el motor de trazabilidad JS por resultados del servicio
-   Python (FastAPI). El JS solo renderiza — no computa nada.
+   Reemplaza el motor de trazabilidad JS por resultados del motor de
+   análisis, que vive dentro del servidor (/api/analytics). El JS solo
+   renderiza — no computa nada.
    ==================================================================== */
 
 (function (global) {
@@ -12,7 +13,6 @@
     // ── Estado del panel ──────────────────────────────────────────────
     let _modal      = null;
     let _lastResult = null;
-    let _pingTimer  = null;
     let _activeTab  = 'matriz';  // matriz | rtm | normativa | gaps | coherencia | cascada | ejecucion
 
     // ── CSS ───────────────────────────────────────────────────────────
@@ -22,10 +22,9 @@
 #anaModal .ana-box { background:var(--sv-fondo);border-radius:0;width:100%;height:100%;max-width:none;max-height:none;display:flex;flex-direction:column;overflow:hidden;border:none; }
 #anaModal .ana-header { background:var(--sv-superficie);color:var(--sv-texto);padding:12px 20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--sv-linea); }
 #anaModal .ana-title { font-size:var(--sv-t-5);font-weight:600;flex:1;color:var(--sv-marino); }
-#anaModal .ana-ping { font-size:var(--sv-t-1);padding:3px 10px;border-radius:999px;font-weight:600; }
-#anaModal .ana-ping.online  { background:var(--sv-bien-fondo);color:var(--sv-bien); }
-#anaModal .ana-ping.offline { background:var(--sv-error-fondo);color:var(--sv-error); }
-#anaModal .ana-ping.checking{ background:var(--sv-neutro-fondo);color:var(--sv-neutro); }
+#anaModal .ana-blocking { background:var(--sv-error-fondo);color:var(--sv-error);border-bottom:1px solid var(--sv-error);padding:12px 20px;font-size:var(--sv-t-2);line-height:1.5; }
+#anaModal .ana-blocking strong { display:block;margin-bottom:4px; }
+#anaModal .ana-blocking ul { margin:0;padding-left:20px; }
 #anaModal .ana-close { background:var(--sv-superficie);border:1px solid var(--sv-linea);border-radius:var(--sv-radio);color:var(--sv-texto);font-size:var(--sv-t-4);cursor:pointer;line-height:1;width:34px;height:34px; }
 #anaModal .ana-close:hover { color:var(--sv-error);border-color:var(--sv-error);background:var(--sv-error-fondo); }
 #anaModal button:focus-visible, #anaModal .ana-file-lbl:focus-within { outline:2px solid var(--sv-marino-2);outline-offset:1px; }
@@ -157,7 +156,6 @@
 <div class="ana-box">
   <div class="ana-header">
     <span class="ana-title">Análisis de Trazabilidad GxP</span>
-    <span class="ana-ping checking" id="anaPing">Verificando motor…</span>
     <button class="ana-close" id="anaClose" aria-label="Cerrar" title="Cerrar">✕</button>
   </div>
 
@@ -166,6 +164,8 @@
     <div class="ana-kpis" id="anaKpis"></div>
     <div class="ana-summary-text" id="anaSummaryText"></div>
   </div>
+
+  <div class="ana-blocking" id="anaBlocking" role="alert" style="display:none"></div>
 
   <div class="ana-toolbar">
     <button class="ana-tab active" data-tab="matriz">Matriz URS↔RA↔TC</button>
@@ -186,7 +186,7 @@
 
   <div class="ana-body" id="anaBody">
     <div class="ana-empty">
-      Presioná <strong>Analizar ciclo</strong> para ejecutar el análisis de trazabilidad con el motor Python.
+      Presioná <strong>Analizar ciclo</strong> para ejecutar el análisis de trazabilidad.
     </div>
   </div>
 </div>`;
@@ -220,16 +220,6 @@
         });
     }
 
-    // ── Ping ──────────────────────────────────────────────────────────
-
-    async function _checkPing() {
-        const el = document.getElementById('anaPing');
-        if (!el) return;
-        const ok = await (VS.Analytics && VS.Analytics.ping ? VS.Analytics.ping() : Promise.resolve(false));
-        el.className = `ana-ping ${ok ? 'online' : 'offline'}`;
-        el.textContent = ok ? '● Motor activo' : '✕ Motor offline';
-    }
-
     // ── Análisis ──────────────────────────────────────────────────────
 
     async function _runAnalysis() {
@@ -237,12 +227,6 @@
             _showError('El cliente de analytics no está disponible.');
             return;
         }
-        const online = await VS.Analytics.ping();
-        if (!online) {
-            _showError('El motor Python no está corriendo. Ejecutá start.bat en analytics-service/ y volvé a intentar.');
-            return;
-        }
-
         // Recopilar documentos del ciclo activo (aprobados o cargados en la Suite)
         const docs = _collectDocs();
         if (!Object.keys(docs).length) {
@@ -258,6 +242,7 @@
         }
 
         _showSpinner();
+        _renderBlocking(null);
         document.getElementById('anaBtnAnalyze').disabled = true;
 
         const projectId = VS.projects && VS.projects.getActiveId ? VS.projects.getActiveId() : 'unknown';
@@ -299,8 +284,35 @@
     // ── Render resultado ──────────────────────────────────────────────
 
     function _renderResult(r) {
-        _renderScoreBar(r);
+        _renderBlocking(r);
+        if (r.status === 'NO_DATA') {
+            // Sin documentos analizables no hay cobertura que medir: no es un resultado con problemas.
+            document.getElementById('anaScoreBar').style.display = 'none';
+        } else {
+            _renderScoreBar(r);
+        }
         _renderTable(r);
+    }
+
+    // Identificadores mal formados o duplicados (y riesgos fuera de escala): frenan el documento siguiente.
+    function _renderBlocking(r) {
+        const box = document.getElementById('anaBlocking');
+        if (!box) return;
+        box.textContent = '';
+        const lista = (r && Array.isArray(r.blockingIssues)) ? r.blockingIssues : [];
+        if (!lista.length) { box.style.display = 'none'; return; }
+        const t = document.createElement('strong');
+        t.textContent = 'Esto frena la generación del próximo documento:';
+        box.appendChild(t);
+        const C = global.VS && global.VS.Coherencia;
+        const ul = document.createElement('ul');
+        lista.forEach(b => {
+            const li = document.createElement('li');
+            li.textContent = C ? C.textoBloqueo(b) : [b && b.documento, b && b.valor].filter(Boolean).join(': ');
+            ul.appendChild(li);
+        });
+        box.appendChild(ul);
+        box.style.display = 'block';
     }
 
     function _renderScoreBar(r) {
@@ -334,6 +346,12 @@
 
     function _renderTable(r) {
         const body = document.getElementById('anaBody');
+
+        if (r.status === 'NO_DATA') {
+            body.innerHTML = '<div class="ana-empty">Todavía no hay documentos para analizar.<br>' +
+                '<span style="font-size:12px">' + _esc(r.summary || '') + '</span></div>';
+            return;
+        }
 
         if (_activeTab === 'matriz') {
             if (!r.matrix || !r.matrix.length) {
@@ -607,7 +625,7 @@
         document.getElementById('anaBody').innerHTML = `
             <div class="ana-spinner">
                 <div class="ana-spin-ring"></div>
-                <span style="color:var(--sv-texto-suave);font-size:13px">Analizando ciclo con el motor Python…</span>
+                <span style="color:var(--sv-texto-suave);font-size:13px">Analizando el ciclo…</span>
             </div>`;
     }
 
@@ -661,13 +679,9 @@
         open() {
             _buildModal();
             _modal.style.display = 'flex';
-            _checkPing();
-            clearInterval(_pingTimer);
-            _pingTimer = setInterval(_checkPing, 15000);
         },
         close() {
             if (_modal) _modal.style.display = 'none';
-            clearInterval(_pingTimer);
         },
     };
 

@@ -7,3 +7,5 @@ psycopg2-binary==2.9.12
 boto3==1.43.89
 # Optimización sin pérdida de las imágenes de evidencia (image_opt.py); opcional: sin él se guardan tal cual.
 Pillow==12.1.1
+# Motor de analisis (analytics-service/app): solo lo usa para leer el Excel de ejecucion, y se importa recien cuando llega uno.
+openpyxl==3.1.5

@@ -1,96 +1,86 @@
-from pydantic import BaseModel
-from typing import Any, Optional
+"""Tipos de resultado del motor: dataclasses de Python puro (sin pydantic ni FastAPI).
+
+Cada tipo conserva `model_dump()` (mismo nombre que usaba pydantic) para devolver un dict listo para JSON.
+Las validaciones del pedido (tipos de campos, documentos obligatorios) estan en motor.py, hechas a mano.
+"""
+from dataclasses import asdict, dataclass, field
+from typing import Optional
 
 
-class AnalyzeRequest(BaseModel):
-    projectId: str
-    documents: dict[str, Any]
-    executionExcelB64: Optional[str] = None
+class _Resultado:
+    def model_dump(self) -> dict:
+        return asdict(self)
 
 
-class CoherencePackRequest(BaseModel):
-    projectId: str
-    documents: dict[str, Any]   # mismo formato que AnalyzeRequest.documents
-    generatingFor: str = ''     # tipo de doc que se va a generar (ej: "IOQ", "RA", "FRS")
-
-
-class TraceabilityGap(BaseModel):
+@dataclass
+class TraceabilityGap(_Resultado):
     ursId: str
     description: str
     phase: str        # IQ / OQ / PQ / MTR / RA
     severity: str     # CRITICO / MAYOR / MENOR
 
 
-class CoherenceIssue(BaseModel):
+@dataclass
+class CoherenceIssue(_Resultado):
     docType: str
-    tcId: Optional[str] = None
     issue: str
     severity: str
+    tcId: Optional[str] = None
 
 
-class ExecutionGap(BaseModel):
+@dataclass
+class ExecutionGap(_Resultado):
     tcId: str
     docType: str
     issue: str        # SIN_RESULTADO / RESULTADO_INVALIDO
 
 
-class TraceabilityStats(BaseModel):
+@dataclass
+class TraceabilityStats(_Resultado):
     ursTotal: int
     ursWithTC: int
     ursCoverage: float
-    orphanedURS: list[str]
-    orphanedTC: list[str]
+    orphanedURS: list
+    orphanedTC: list
     risksMitigated: int
     risksTotal: int
-    unmitigatedRisks: list[str]
-    tcByPhase: dict[str, int]
+    unmitigatedRisks: list
+    tcByPhase: dict
 
 
-class MatrixRow(BaseModel):
+@dataclass
+class MatrixRow(_Resultado):
     ursId: str
     description: str = ''
     tipo: str = 'F'        # F = Funcional, NF = No Funcional
     raVinculado: str = '—'
     raScore: str = '—'
-    tcIQ: list[str] = []
-    tcOQ: list[str] = []
-    tcPQ: list[str] = []
+    tcIQ: list = field(default_factory=list)
+    tcOQ: list = field(default_factory=list)
+    tcPQ: list = field(default_factory=list)
     covered: bool = False
     covIQ: bool = False
     covOQ: bool = False
     covPQ: bool = False
 
 
-class RegRequirement(BaseModel):
+@dataclass
+class RegRequirement(_Resultado):
     regulation: str          # "ANMAT 4159/2023"
     article: str             # "Anexo VI §3"
-    requirement: str         # descripción del requerimiento
-    docsRequired: list[str]  # tipos de doc necesarios (ALL)
-    docsAny: list[str]       # al menos uno de estos
-    docsPresent: list[str]   # tipos encontrados en el paquete
+    requirement: str         # descripcion del requerimiento
+    docsRequired: list       # tipos de doc necesarios (ALL)
+    docsAny: list            # al menos uno de estos
+    docsPresent: list        # tipos encontrados en el paquete
     satisfied: bool
     severity: str            # CRITICO / MAYOR / MENOR
-    gap: str = ''            # qué falta
+    gap: str = ''            # que falta
 
 
-class CascadeIssue(BaseModel):
+@dataclass
+class CascadeIssue(_Resultado):
     fromDoc: str      # Documento origen (ej. "HLRA")
     toDoc: str        # Documento destino (ej. "VP")
-    issue: str        # Descripción del hallazgo
+    issue: str        # Descripcion del hallazgo
     severity: str     # CRITICO / MAYOR / MENOR
-    detail: str = ''  # Justificación GxP
-
-
-class AnalyzeResponse(BaseModel):
-    projectId: str
-    status: str
-    score: int
-    traceability: TraceabilityStats
-    matrix: list[MatrixRow] = []
-    gaps: list[TraceabilityGap] = []
-    coherenceIssues: list[CoherenceIssue] = []
-    blockingIssues: list[dict] = []   # ej. riesgo_fuera_de_escala
-    cascadeIssues: list[CascadeIssue] = []
-    regMatrix: list[RegRequirement] = []
-    executionGaps: list[ExecutionGap] = []
-    summary: str
+    detail: str = ''  # Justificacion GxP

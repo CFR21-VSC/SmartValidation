@@ -36,7 +36,7 @@ Esto devuelve un objeto `{ "docs": { "URS": {...}, "RA": {...}, "PIQ": {...}, ..
 Con los documentos, llamar al motor de analytics:
 
 ```http
-POST http://localhost:8765/coherence-pack
+POST http://localhost:11294/api/analytics/coherence-pack
 Content-Type: application/json
 
 {
@@ -196,7 +196,7 @@ Corregir ANTES de entregar. Si hay una ambigüedad genuina (ej. no se sabe a qu�
 Una vez que el usuario importa el documento a la Suite, correr el análisis completo:
 
 ```http
-POST http://localhost:8765/analyze
+POST http://localhost:11294/api/analytics/analyze
 Content-Type: application/json
 
 {
