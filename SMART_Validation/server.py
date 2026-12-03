@@ -16,6 +16,7 @@ import base64
 import collections
 import csv
 import datetime
+import functools
 import gzip
 import hashlib
 import hmac
@@ -31,6 +32,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import urllib.error
 import uuid
@@ -1516,35 +1518,51 @@ def _load_server_users() -> dict:
 
 
 def _ensure_env_users():
-    """Sincroniza usuarios de env vars en cada startup.
+    """Cuentas definidas por variables de entorno USER{n}_*.
 
-    INSERT para usuarios nuevos + UPDATE de password_hash/lockout para existentes.
-    Las env vars son siempre fuente de verdad para usuarios del sistema — esto
-    permite recuperar acceso cambiando USER{n}_HASH en Railway y redeployando.
+    La contraseña de la variable se aplica (a) cuando la cuenta se crea y (b) cuando el valor de USER{n}_HASH
+    cambio respecto del ultimo que el servidor aplico (se guarda una huella SHA-256 por usuario en
+    env_user_applied; nunca el hash). Si no cambio, no se toca la contraseña ni el bloqueo: un reinicio no
+    deshace un cambio hecho en la aplicacion. Cambiar la variable en Railway sigue sirviendo para recuperar
+    el acceso. Primera corrida con una cuenta existente y sin huella: solo se registra la huella.
     """
     db = _get_db()
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS env_user_applied "
+                   "(username TEXT PRIMARY KEY, hash_fp TEXT NOT NULL, applied_at REAL)")
+    except Exception as e:
+        print(f"[DB] ADVERTENCIA: no se pudo crear env_user_applied ({type(e).__name__}); no se tocan cuentas de la configuracion")
+        return
     now = time.time()
     for uname, u in _load_server_users().items():
         try:
-            db.execute(
-                "INSERT OR IGNORE INTO users "
-                "(id, username, display_name, email, password_hash, role, is_active, created_by, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, 1, 'system', ?, ?)",
-                (str(uuid.uuid4()), uname, u["display"], u.get("email"),
-                 u["hash"], u.get("role", "admin"), now, now)
-            )
-        except Exception:
-            pass
-        # Siempre actualizar hash + desbloquear — la env var gana sobre lo que hay en DB.
-        # Permite recuperar acceso sin consola solo cambiando USER{n}_HASH en Railway.
-        try:
-            db.execute(
-                "UPDATE users SET password_hash=?, failed_attempts=0, locked_until=NULL, "
-                "updated_at=? WHERE username=?",
-                (u["hash"], now, uname)
-            )
-        except Exception:
-            pass
+            fp = hashlib.sha256(u["hash"].encode("utf-8")).hexdigest()
+            existe = db.execute("SELECT 1 FROM users WHERE username=?", (uname,)).fetchone()
+            previa = db.execute("SELECT hash_fp FROM env_user_applied WHERE username=?", (uname,)).fetchone()
+            if not existe:
+                db.execute(
+                    "INSERT OR IGNORE INTO users "
+                    "(id, username, display_name, email, password_hash, role, is_active, created_by, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 1, 'system', ?, ?)",
+                    (str(uuid.uuid4()), uname, u["display"], u.get("email"),
+                     u["hash"], u.get("role", "admin"), now, now))
+                aplicar = False
+            else:
+                aplicar = bool(previa) and previa["hash_fp"] != fp
+            if aplicar:
+                db.execute(
+                    "UPDATE users SET password_hash=?, failed_attempts=0, locked_until=NULL, "
+                    "updated_at=? WHERE username=?", (u["hash"], now, uname))
+                db.execute(
+                    "INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+                    "VALUES (NULL, NULL, 'sistema', 'clave_desde_configuracion', ?, NULL, ?)",
+                    (f"Se aplico la contraseña de la configuracion del servidor a la cuenta {uname}", now))
+            if aplicar or not previa:
+                db.execute("DELETE FROM env_user_applied WHERE username=?", (uname,))
+                db.execute("INSERT INTO env_user_applied (username, hash_fp, applied_at) VALUES (?, ?, ?)",
+                           (uname, fp, now))
+        except Exception as e:
+            print(f"[DB] ADVERTENCIA: no se pudo sincronizar la cuenta de la configuracion {uname} ({type(e).__name__})")
 
 
 def _migrate_to_unified_users():
@@ -7929,6 +7947,47 @@ class SyncHandler(BaseHTTPRequestHandler):
 # connections would create 50 threads. This subclass rejects connections beyond _MAX_THREADS.
 _MAX_THREADS = 32
 
+def _con_manejo_global(fn):
+    """Envuelve un do_*: una excepcion no prevista responde 500 JSON generico (si aun no se enviaron cabeceras),
+    registra en stderr solo el tipo de error, la ruta (sin query) y el lugar del codigo, y cierra la conexion."""
+    @functools.wraps(fn)
+    def envoltura(self):
+        self._cabeceras_enviadas = False
+        try:
+            return fn(self)
+        except (BrokenPipeError, ConnectionError, socket.timeout, TimeoutError):
+            self.close_connection = True      # el cliente se fue: nada que responder
+        except Exception as e:
+            try:
+                _ruta = urlparse(self.path).path[:200]
+                _tb = traceback.extract_tb(e.__traceback__)
+                _donde = f"{os.path.basename(_tb[-1].filename)}:{_tb[-1].lineno}" if _tb else "?"
+                sys.stderr.write(f"[ERROR] {type(e).__name__} en {self.command} {_ruta} ({_donde})\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+            self.close_connection = True
+            if not getattr(self, "_cabeceras_enviadas", False):
+                try:
+                    self._send_json(500, {"ok": False, "error": "Error interno"})
+                except Exception:
+                    pass
+    return envoltura
+
+
+def _marcar_cabeceras(fn):
+    @functools.wraps(fn)
+    def envoltura(self, *a, **k):
+        self._cabeceras_enviadas = True
+        return fn(self, *a, **k)
+    return envoltura
+
+
+for _m in ("do_GET", "do_POST", "do_PUT", "do_PATCH", "do_DELETE", "do_OPTIONS", "do_TRACE", "do_CONNECT"):
+    setattr(SyncHandler, _m, _con_manejo_global(getattr(SyncHandler, _m)))
+SyncHandler.send_response = _marcar_cabeceras(SyncHandler.send_response)
+
+
 class _BoundedServer(ThreadingHTTPServer):
     """ThreadingHTTPServer with a hard cap on concurrent request threads."""
     daemon_threads = True
@@ -7999,8 +8058,6 @@ def main():
                  "--host", "127.0.0.1", "--port", "8765",
                  "--log-level", "warning", "--no-access-log"],
                 cwd=_analytics_dir,
-                stdout=_subprocess.DEVNULL,
-                stderr=_subprocess.DEVNULL,
             )
             print(f"  Analytics service: arrancando en 127.0.0.1:8765 (PID {_analytics_proc.pid})")
         except Exception as _e:
