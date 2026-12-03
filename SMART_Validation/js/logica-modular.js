@@ -5563,11 +5563,9 @@ function initPasteListener() {
 
     // F9 — capturar siguiente paso vacío desde el stream activo
     // (Ctrl+Shift+C no se usa porque Chrome lo intercepta para DevTools)
+    // Espacio también captura con sesión activa si el foco no está en un campo/botón (ver capturaTeclaDecision)
     document.addEventListener('keydown', function(e) {
-        if (e.key === 'F9') {
-            e.preventDefault();
-            captureNextEmpty();
-        }
+        capturaManejarTecla(e, false);
     });
 }
 
@@ -8010,6 +8008,73 @@ let pipWindow = null;
 // Web Worker inline — el worker corre en thread separado y no se throttlea cuando la pestaña pierde foco
 const _AUTO_CAPTURE_WORKER_SRC = `let iv=null;self.onmessage=function(e){if(e.data==='start'){iv=setInterval(function(){self.postMessage('tick');},1000);}else if(e.data==='stop'){clearInterval(iv);}};`;
 
+// --- Preferencias del capturador (recordadas en este navegador) y atajos de teclado ---
+const CAPTURA_PREF_NOTA = 'sv_captura_pedir_nota';
+const CAPTURA_PREF_AVISOS = 'sv_captura_avisos';
+const CAPTURA_PREF_BANNER_MIN = 'sv_captura_banner_min';
+let _captureBusy = false; // hay una captura en curso: se ignoran pedidos simultaneos
+
+/** Lee una preferencia sí/no. Por defecto "sí" (comportamiento anterior). */
+function capturaPref(clave) {
+    try { return localStorage.getItem(clave) !== '0'; } catch (_) { return true; }
+}
+function capturaSetPref(clave, valor) {
+    try { localStorage.setItem(clave, valor ? '1' : '0'); } catch (_) { /* sin almacenamiento: queda el valor por defecto */ }
+    _syncCapturaToggles();
+}
+/** Aviso de captura: los de éxito/info respetan "Mostrar avisos"; los errores y advertencias se muestran siempre. */
+function capturaAviso(mensaje, tipo, duracion) {
+    if (tipo === 'error' || tipo === 'warning' || capturaPref(CAPTURA_PREF_AVISOS)) showNotification(mensaje, tipo || 'info', duracion);
+}
+
+/** true si el elemento es un campo, selector, botón, enlace o editable (ahí Espacio no debe capturar). */
+function capturaEsCampo(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'SUMMARY', 'OPTION'].includes(tag)) return true;
+    if (el.isContentEditable) return true;
+    const rol = el.getAttribute ? String(el.getAttribute('role') || '').toLowerCase() : '';
+    return ['button', 'textbox', 'combobox', 'listbox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'link', 'slider', 'spinbutton', 'searchbox'].includes(rol);
+}
+
+/**
+ * Decide qué hace una tecla (función pura, sin tocar el DOM).
+ * ev: {key, repeat, ctrlKey, altKey, metaKey, shiftKey, isComposing, target}
+ * ctx: {sesion, prueba, ocupado, enFlotante}
+ * Devuelve {capturar, prevenir}: capturar = disparar captura; prevenir = quitarle su acción normal a la tecla.
+ */
+function capturaTeclaDecision(ev, ctx) {
+    const nada = { capturar: false, prevenir: false };
+    if (!ev) return nada;
+    if (ev.key === 'F9') return { capturar: !ev.repeat && !ctx.ocupado, prevenir: true };
+    if (ev.key !== ' ' && ev.key !== 'Spacebar') return nada;
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || ev.isComposing) return nada;
+    if (!ctx.sesion) return nada;
+    if (ctx.enFlotante) {
+        // En la ventana flotante no hay texto que escribir: Espacio siempre captura (salvo un campo, si algún día lo hubiera)
+        const t = String((ev.target && ev.target.tagName) || '').toUpperCase();
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t) || (ev.target && ev.target.isContentEditable)) return nada;
+    } else {
+        if (!ctx.prueba) return nada;
+        if (capturaEsCampo(ev.target)) return nada;
+    }
+    // Mantener apretada la tecla o tocarla durante una captura en curso: no captura de nuevo, pero tampoco desplaza la página
+    return { capturar: !ev.repeat && !ctx.ocupado, prevenir: true };
+}
+
+/** Manejador común de teclado para la página principal y la ventana flotante. Devuelve true si capturó. */
+function capturaManejarTecla(e, enFlotante) {
+    const d = capturaTeclaDecision(e, {
+        sesion: !!(captureSession.active && captureSession.stream),
+        prueba: !!(activeTestId && tests.some(t => t.id === activeTestId)),
+        ocupado: _captureBusy,
+        enFlotante: !!enFlotante
+    });
+    if (d.prevenir) e.preventDefault();
+    if (d.capturar) { captureNextEmpty(); return true; }
+    return false;
+}
+
 /**
  * Inicia una sesión de captura. Muestra el picker del browser UNA sola vez.
  * Las capturas siguientes son instantáneas (stream persiste).
@@ -8044,7 +8109,7 @@ async function ensureCaptureSession() {
             windowName: stream.getVideoTracks()[0].label || 'Ventana seleccionada'
         };
         updateCaptureSessionBanner();
-        showNotification('📷 Sesión iniciada — F9 para capturar el siguiente paso', 'success');
+        capturaAviso('Sesión iniciada — Espacio o F9 para capturar el siguiente paso', 'success');
         return true;
     } catch (err) {
         if (err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
@@ -8092,7 +8157,7 @@ function stopCaptureSession(silent) {
     }
     captureSession = { stream: null, video: null, active: false, windowName: '' };
     updateCaptureSessionBanner();
-    if (!silent) showNotification('Sesión de captura finalizada');
+    if (!silent) capturaAviso('Sesión de captura finalizada');
 }
 
 /**
@@ -8117,6 +8182,11 @@ function showQuickNoteInput(stepNumber) {
                     <button class="qno-btn-save" id="qno-save">Guardar</button>
                 </div>
             </div>`;
+        // Atajo para ocultar este cuadro en las próximas capturas (se puede volver a activar en el banner o la flotante)
+        const never = document.createElement('button');
+        never.type = 'button'; never.id = 'qno-never'; never.className = 'qno-btn-never';
+        never.textContent = 'No pedir más nota';
+        overlay.querySelector('.qno-actions').prepend(never);
         document.body.appendChild(overlay);
         const input = document.getElementById('qno-input');
         input.focus();
@@ -8138,6 +8208,7 @@ function showQuickNoteInput(stepNumber) {
         }
         document.getElementById('qno-save').addEventListener('click', () => done(input.value.trim()));
         document.getElementById('qno-skip').addEventListener('click', () => done(''));
+        never.addEventListener('click', () => { capturaSetPref(CAPTURA_PREF_NOTA, false); done(input.value.trim()); });
         input.addEventListener('keydown', e => {
             if (e.key === 'Enter') done(input.value.trim());
             if (e.key === 'Escape') done('');
@@ -8151,6 +8222,13 @@ function showQuickNoteInput(stepNumber) {
  * Si withCountdown=true, muestra 3...2...1 antes de capturar.
  */
 async function captureForStep(stepNumber, withCountdown) {
+    if (_captureBusy) return; // ya hay una captura en curso (Espacio/F9 repetidos, ráfaga, clic doble)
+    _captureBusy = true;
+    try { await _captureForStepImpl(stepNumber, withCountdown); }
+    finally { _captureBusy = false; _syncPipWindow(); }
+}
+
+async function _captureForStepImpl(stepNumber, withCountdown) {
     if (!activeTestId) { showNotification('Seleccioná una prueba primero', 'warning'); return; }
     // Detectar si ya había sesión activa ANTES de abrir el picker
     const track0 = captureSession.stream?.getVideoTracks()[0];
@@ -8188,7 +8266,7 @@ async function captureForStep(stepNumber, withCountdown) {
     playShutterSound();
     flashPipWindow();
     // Solo en modo manual (no durante ráfaga automática)
-    if (!autoCaptureWorker) {
+    if (!autoCaptureWorker && capturaPref(CAPTURA_PREF_NOTA)) {
         const note = await showQuickNoteInput(stepNumber);
         if (note) {
             const updatedTest = tests.find(t => t.id === activeTestId);
@@ -8207,19 +8285,19 @@ async function captureForStep(stepNumber, withCountdown) {
 
 /** F9 / botón manual: captura el siguiente paso vacío, o crea uno nuevo si todos están llenos. */
 async function captureNextEmpty() {
-    if (!activeTestId) return;
+    if (!activeTestId || _captureBusy) return;
     const test = tests.find(t => t.id === activeTestId);
     if (!test) return;
     let nextEmpty = test.evidences.find(e => e.isEmpty);
     if (!nextEmpty) {
-        addExtraEvidenceStep();
+        addExtraEvidenceStep(true);
         nextEmpty = test.evidences.find(e => e.isEmpty);
     }
     if (nextEmpty) await captureForStep(nextEmpty.step);
 }
 
 /** Agrega un paso de evidencia extra al final del test activo. */
-function addExtraEvidenceStep() {
+function addExtraEvidenceStep(desdeCaptura) {
     if (!activeTestId) return;
     const test = tests.find(t => t.id === activeTestId);
     if (!test) return;
@@ -8246,7 +8324,8 @@ function addExtraEvidenceStep() {
         const items = document.querySelectorAll('.evidence-item');
         if (items.length) items[items.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 150);
-    showNotification('Paso adicional agregado — paso #' + String(newStep).padStart(3, '0'));
+    const msgPaso = 'Paso adicional agregado — paso #' + String(newStep).padStart(3, '0');
+    if (desdeCaptura) capturaAviso(msgPaso); else showNotification(msgPaso);
 }
 
 /** Muestra cuenta regresiva visual N...1, luego resuelve. */
@@ -8267,12 +8346,70 @@ function runCaptureCountdown(seconds) {
     });
 }
 
+/** Agrega (una sola vez) al banner: interruptores de nota/avisos, botón de minimizar y el rótulo del atajo. */
+function _ensureBannerExtras(banner) {
+    const cap = banner.querySelector('.csb-capture-now');
+    if (cap) { cap.textContent = 'Capturar (Espacio)'; cap.title = 'Capturar ahora (también Espacio o F9)'; }
+    if (!document.getElementById('csb-toggles')) {
+        const mk = (id, texto) => {
+            const b = document.createElement('button');
+            b.type = 'button'; b.id = id; b.className = 'csb-toggle'; b.textContent = texto;
+            return b;
+        };
+        const grupo = document.createElement('span');
+        grupo.id = 'csb-toggles'; grupo.className = 'csb-section';
+        const nota = mk('csb-nota', 'Nota');
+        nota.title = 'Pedir una nota después de cada captura';
+        nota.addEventListener('click', () => capturaSetPref(CAPTURA_PREF_NOTA, !capturaPref(CAPTURA_PREF_NOTA)));
+        const avisos = mk('csb-avisos', 'Avisos');
+        avisos.title = 'Mostrar avisos de captura (los errores se muestran siempre)';
+        avisos.addEventListener('click', () => capturaSetPref(CAPTURA_PREF_AVISOS, !capturaPref(CAPTURA_PREF_AVISOS)));
+        grupo.append(nota, avisos);
+        const pip = banner.querySelector('.csb-pip');
+        banner.insertBefore(grupo, pip || null);
+        const min = mk('csb-min', 'Minimizar');
+        min.addEventListener('click', () => {
+            const ahora = !banner.classList.contains('csb-minimizado');
+            try { localStorage.setItem(CAPTURA_PREF_BANNER_MIN, ahora ? '1' : '0'); } catch (_) {}
+            _syncCapturaToggles();
+        });
+        banner.insertBefore(min, banner.querySelector('.csb-stop') || null);
+    }
+    _syncCapturaToggles();
+}
+
+/** Refleja las preferencias (nota, avisos, banner minimizado) en el banner y en la ventana flotante. */
+function _syncCapturaToggles() {
+    const nota = capturaPref(CAPTURA_PREF_NOTA), avisos = capturaPref(CAPTURA_PREF_AVISOS);
+    const pinta = (doc, id, rotulo, on) => {
+        const b = doc.getElementById(id);
+        if (!b) return;
+        b.textContent = rotulo + ': ' + (on ? 'sí' : 'no');
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    };
+    pinta(document, 'csb-nota', 'Nota', nota);
+    pinta(document, 'csb-avisos', 'Avisos', avisos);
+    const banner = document.getElementById('capture-session-banner');
+    if (banner) {
+        let min = false;
+        try { min = localStorage.getItem(CAPTURA_PREF_BANNER_MIN) === '1'; } catch (_) {}
+        banner.classList.toggle('csb-minimizado', min);
+        const bm = document.getElementById('csb-min');
+        if (bm) { bm.textContent = min ? 'Expandir' : 'Minimizar'; bm.setAttribute('aria-expanded', min ? 'false' : 'true'); }
+    }
+    if (pipWindow && !pipWindow.closed) {
+        pinta(pipWindow.document, 'pip-btn-nota', 'Nota', nota);
+        pinta(pipWindow.document, 'pip-btn-avisos', 'Avisos', avisos);
+    }
+}
+
 /** Actualiza el banner de sesión activa en la UI y sincroniza la ventana PiP si está abierta. */
 function updateCaptureSessionBanner() {
     const banner = document.getElementById('capture-session-banner');
     if (!banner) return;
     if (!captureSession.active) { banner.style.display = 'none'; return; }
     banner.style.display = 'flex';
+    _ensureBannerExtras(banner);
     const nameEl = document.getElementById('capture-window-name');
     if (nameEl) nameEl.textContent = captureSession.windowName;
     const manualEl = document.getElementById('csb-manual');
@@ -8315,58 +8452,73 @@ function playShutterSound() {
     } catch(e) {}
 }
 
-/** Flash verde en la ventana PiP para confirmar que la captura se guardó. */
+/** Flash en la ventana PiP para confirmar que la captura se guardó (el color sale de --sv-bien, declarado en la flotante). */
 function flashPipWindow() {
     if (!pipWindow || pipWindow.closed) return;
     const body = pipWindow.document.body;
-    body.style.transition = 'background 0.08s';
-    body.style.background = '#0d3320';
-    setTimeout(() => { body.style.background = '#1a2332'; }, 380);
+    body.classList.add('flash');
+    setTimeout(() => { body.classList.remove('flash'); }, 380);
+    // Devolver el foco a la flotante para que Espacio siga capturando (el navegador puede ignorarlo sin gesto del usuario)
+    try { pipWindow.focus(); } catch (_) {}
 }
 
 /** Sincroniza el contenido de la ventana flotante PiP con el estado actual. */
 function _syncPipWindow() {
     if (!pipWindow || pipWindow.closed) return;
     const pd = pipWindow.document;
-    const nameEl = pd.getElementById('pip-name');
-    if (nameEl) nameEl.textContent = captureSession.windowName || 'Sesión activa';
     const test = tests.find(t => t.id === activeTestId);
-    const total = test ? test.evidences.length : 0;
-    const done = test ? test.evidences.filter(e => !e.isEmpty).length : 0;
-    const stepEl = pd.getElementById('pip-steps');
-    if (stepEl) stepEl.textContent = done + ' / ' + total + ' pasos';
     const nextEmpty = test ? test.evidences.find(e => e.isEmpty) : null;
-    const descEl = pd.getElementById('pip-next-desc');
-    if (descEl) {
-        if (nextEmpty) {
-            const desc = nextEmpty.description && nextEmpty.description !== 'Evidencia pendiente'
-                ? nextEmpty.description
-                : 'Paso #' + String(nextEmpty.step).padStart(3, '0');
-            descEl.textContent = '→ ' + desc;
-            descEl.style.color = '#a8c8e8';
-        } else {
-            descEl.textContent = '✓ Todos los pasos capturados';
-            descEl.style.color = '#27AE60';
-        }
+    const total = test ? test.evidences.length : 0;
+    const maxStep = test ? test.evidences.reduce((m, e) => Math.max(m, e.step), 0) : 0;
+    const paso = nextEmpty ? nextEmpty.step : maxStep + 1;
+    const pasoEl = pd.getElementById('pip-paso');
+    if (pasoEl) {
+        pasoEl.textContent = !test ? 'Sin prueba' : 'Paso ' + String(paso).padStart(3, '0') + (nextEmpty ? ' / ' + total : ' (extra)');
+        pasoEl.title = captureSession.windowName || 'Sesión activa';
     }
-    const cdEl = pd.getElementById('pip-cd');
-    const rafagaEl = pd.getElementById('pip-rafaga-info');
     const btnCapture = pd.getElementById('pip-btn-capture');
     const btnStopAuto = pd.getElementById('pip-btn-stop-auto');
+    const btnNota = pd.getElementById('pip-btn-nota');
+    const cdEl = pd.getElementById('pip-cd');
     if (autoCaptureWorker) {
-        if (cdEl) { cdEl.style.display = 'flex'; cdEl.textContent = autoCaptureCountdownRemaining + 's'; }
-        if (rafagaEl) { rafagaEl.style.display = 'inline'; rafagaEl.textContent = 'cada ' + autoCaptureIntervalSecs + 's'; }
-        if (btnCapture) btnCapture.textContent = '📷 Ahora';
-        if (btnStopAuto) btnStopAuto.style.display = 'inline-block';
+        if (cdEl) { cdEl.hidden = false; cdEl.textContent = autoCaptureCountdownRemaining + 's'; }
+        if (btnStopAuto) btnStopAuto.hidden = false;
+        if (btnNota) btnNota.hidden = true;
     } else {
-        if (cdEl) cdEl.style.display = 'none';
-        if (rafagaEl) rafagaEl.style.display = 'none';
-        if (btnCapture) btnCapture.textContent = '📷 Capturar';
-        if (btnStopAuto) btnStopAuto.style.display = 'none';
+        if (cdEl) cdEl.hidden = true;
+        if (btnStopAuto) btnStopAuto.hidden = true;
+        if (btnNota) btnNota.hidden = false;
     }
+    if (btnCapture) btnCapture.setAttribute('aria-busy', _captureBusy ? 'true' : 'false');
+    _syncCapturaToggles();
 }
 
-/** Abre la ventana flotante Picture-in-Picture con controles de captura. */
+/** Estilos de la ventana flotante (es otro documento: se declaran acá las mismas variables --sv-* de ui/tokens.css). */
+const _PIP_ESTILOS = `
+    :root{--sv-marino:#0b2341;--sv-marino-2:#17365e;--sv-dorado:#c8921a;--sv-superficie:#ffffff;
+          --sv-sobre-marino:#dbe4f0;--sv-sobre-marino-suave:#9db0c8;--sv-bien:#17623c;--sv-error:#a3321f;
+          --sv-fuente:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;}
+    *{box-sizing:border-box;margin:0;padding:0;font-family:var(--sv-fuente);}
+    html,body{height:100%;}
+    body{background:var(--sv-marino);color:var(--sv-sobre-marino);display:flex;flex-direction:column;
+         justify-content:center;gap:5px;padding:5px 8px;user-select:none;transition:background .08s;overflow:hidden;}
+    body.flash{background:var(--sv-bien);}
+    .fila{display:flex;align-items:center;gap:8px;min-height:0;}
+    #pip-btn-capture{flex:1;height:32px;font-size:14px;font-weight:600;background:var(--sv-dorado);
+         color:var(--sv-marino);border:2px solid var(--sv-dorado);border-radius:6px;cursor:pointer;white-space:nowrap;}
+    #pip-btn-capture:hover{background:var(--sv-superficie);border-color:var(--sv-superficie);}
+    #pip-paso{font-size:13px;font-weight:600;color:var(--sv-sobre-marino);white-space:nowrap;}
+    #pip-cd{font-size:13px;font-weight:600;color:var(--sv-dorado);}
+    .chico{flex:1;height:22px;font-size:13px;font-weight:500;background:transparent;color:var(--sv-sobre-marino);
+         border:1px solid var(--sv-sobre-marino-suave);border-radius:5px;cursor:pointer;white-space:nowrap;padding:0 4px;}
+    .chico:hover{background:var(--sv-marino-2);color:var(--sv-superficie);}
+    .chico[aria-pressed="true"]{border-color:var(--sv-sobre-marino);}
+    .chico[aria-pressed="false"]{opacity:.8;}
+    button:focus-visible{outline:2px solid var(--sv-superficie);outline-offset:2px;}
+    [hidden]{display:none !important;}
+`;
+
+/** Abre la ventana flotante PiP: barra compacta con Capturar, paso a capturar, Nota, Avisos y Terminar. */
 async function openCapturePiP() {
     if (!('documentPictureInPicture' in window)) {
         showNotification('Tu browser no soporta ventana flotante. Usá Chrome/Edge 116+', 'warning');
@@ -8378,61 +8530,37 @@ async function openCapturePiP() {
     }
     if (pipWindow && !pipWindow.closed) { pipWindow.focus(); return; }
 
-    const pip = await window.documentPictureInPicture.requestWindow({ width: 290, height: 130 });
+    const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 70 });
 
-    pip.document.head.innerHTML = `<style>
-        *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif;}
-        body{background:#1a2332;color:#e0e8f4;display:flex;flex-direction:column;justify-content:center;
-             padding:10px 12px;gap:6px;height:100vh;user-select:none;transition:background 0.08s;}
-        .row{display:flex;align-items:center;gap:7px;}
-        .dot{width:8px;height:8px;border-radius:50%;background:#e74c3c;flex-shrink:0;
-             animation:pulse 1.2s ease-in-out infinite;}
-        @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-        #pip-name{font-size:11px;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        #pip-steps{font-size:11px;opacity:.55;white-space:nowrap;}
-        #pip-rafaga-info{font-size:10px;color:#27AE60;font-weight:700;}
-        #pip-next-desc{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-                       padding-left:15px;opacity:.85;}
-        #pip-cd{display:none;align-items:center;justify-content:center;
-                font-size:22px;font-weight:900;color:#27AE60;min-width:38px;}
-        #pip-btn-capture{flex:1;padding:5px 0;font-size:13px;font-weight:700;
-                         background:#2980B9;color:white;border:none;border-radius:5px;cursor:pointer;}
-        #pip-btn-capture:hover{background:#3498DB;}
-        #pip-btn-stop-auto{padding:5px 8px;font-size:11px;font-weight:700;
-                           background:#E67E22;color:white;border:none;border-radius:5px;cursor:pointer;display:none;}
-        #pip-btn-stop-auto:hover{background:#F39C12;}
-        #pip-btn-close{padding:5px 9px;font-size:12px;font-weight:700;
-                       background:#444;color:white;border:none;border-radius:5px;cursor:pointer;}
-        #pip-btn-close:hover{background:#666;}
-    </style>`;
+    const estilo = pip.document.createElement('style');
+    estilo.textContent = _PIP_ESTILOS;
+    pip.document.head.appendChild(estilo);
 
+    // Plantilla fija, sin datos del usuario (el nombre de la ventana y los pasos se escriben con textContent)
     pip.document.body.innerHTML = `
-        <div class="row">
-            <span class="dot"></span>
-            <span id="pip-name">Sesión activa</span>
-            <span id="pip-rafaga-info" style="display:none"></span>
-            <span id="pip-steps"></span>
+        <div class="fila">
+            <button id="pip-btn-capture" type="button" title="Capturar ahora (Espacio o F9)">Capturar (Espacio)</button>
+            <span id="pip-cd" hidden></span>
+            <span id="pip-paso"></span>
         </div>
-        <div id="pip-next-desc"></div>
-        <div class="row">
-            <button id="pip-btn-capture">📷 Capturar</button>
-            <span id="pip-cd"></span>
-            <button id="pip-btn-stop-auto">⏹ Parar</button>
-            <button id="pip-btn-close" title="Cerrar ventana flotante (la sesión sigue activa)">↙</button>
+        <div class="fila">
+            <button id="pip-btn-nota" class="chico" type="button" title="Pedir una nota después de cada captura"></button>
+            <button id="pip-btn-stop-auto" class="chico" type="button" hidden>Parar</button>
+            <button id="pip-btn-avisos" class="chico" type="button" title="Mostrar avisos de captura (los errores se muestran siempre)"></button>
+            <button id="pip-btn-close" class="chico" type="button" title="Terminar la sesión de captura">Terminar</button>
         </div>
     `;
 
     pip.document.getElementById('pip-btn-capture').addEventListener('click', captureNextEmpty);
-    pip.document.getElementById('pip-btn-stop-auto').addEventListener('click', () => {
-        stopAutoCapture();
-        const btn = pip.document.getElementById('pip-btn-stop-auto');
-        if (btn) btn.style.display = 'none';
-    });
-    // ✕ cierra solo el PiP, la sesión sigue activa en el banner del gestor
-    pip.document.getElementById('pip-btn-close').addEventListener('click', () => {
-        pip.close();
-        pipWindow = null;
-    });
+    pip.document.getElementById('pip-btn-nota').addEventListener('click', () => capturaSetPref(CAPTURA_PREF_NOTA, !capturaPref(CAPTURA_PREF_NOTA)));
+    pip.document.getElementById('pip-btn-avisos').addEventListener('click', () => capturaSetPref(CAPTURA_PREF_AVISOS, !capturaPref(CAPTURA_PREF_AVISOS)));
+    pip.document.getElementById('pip-btn-stop-auto').addEventListener('click', () => stopAutoCapture());
+    // Terminar: cierra la flotante y la sesión de captura (el compartir de pantalla se corta)
+    pip.document.getElementById('pip-btn-close').addEventListener('click', () => stopCaptureSession());
+    // Espacio / F9 con el foco en la flotante
+    pip.document.addEventListener('keydown', (e) => { capturaManejarTecla(e, true); });
+    // En un botón, Espacio hace clic al soltar: se anula para que no capture dos veces
+    pip.document.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
     pip.addEventListener('pagehide', () => { pipWindow = null; });
 
     pipWindow = pip;
@@ -8457,9 +8585,10 @@ function startAutoCapture(intervalSeconds) {
                 autoCaptureCountdownRemaining = autoCaptureIntervalSecs;
                 const test = tests.find(t => t.id === activeTestId);
                 if (!test) { stopAutoCapture(); return; }
+                if (_captureBusy) return;
                 let nextEmpty = test.evidences.find(e => e.isEmpty);
                 if (!nextEmpty) {
-                    addExtraEvidenceStep();
+                    addExtraEvidenceStep(true);
                     nextEmpty = test.evidences.find(e => e.isEmpty);
                 }
                 if (nextEmpty) await captureForStep(nextEmpty.step);
