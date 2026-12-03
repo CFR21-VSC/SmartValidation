@@ -53,7 +53,7 @@ c.commit(); c.close()
       ['admin/auditoria-local', '#admin/auditoria-local', 'Registro local de este navegador', true],
       ['admin/configuracion', '#admin/configuracion', 'Configuración', true]
     ];
-    const titulos = { resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad', firmas: 'Firmas', libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto' };
+    const titulos = { resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad', libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto' };
     for (const [sec, t] of Object.entries(titulos)) rutas.push(['proyecto/' + sec, '#proyecto/' + P1 + '/' + sec, t, ['trazabilidad', 'libro', 'ejecucion'].includes(sec)]);
 
     for (const [clave, hash, titulo, clasica] of rutas) {

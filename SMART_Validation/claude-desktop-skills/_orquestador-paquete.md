@@ -128,7 +128,7 @@ Generá los documentos en este orden. Cada fila indica: qué skill usar, qué al
 | 14 | **IOQ** | `ioq-generator` | POQ generado + evidencias del Gestor | Resultados de ejecución, NCs |
 | 15 | **ROQ** | `roq-generator` | IOQ generado | Cierre OQ: NCs gestionadas + decisión final |
 
-### Fase E — Calificación de Performance (PQ)
+### Fase E — Calificación de Desempeño (PQ)
 
 | # | Doc | Skill | Input que necesita | Produce / IDs que define |
 |---|---|---|---|---|

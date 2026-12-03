@@ -851,7 +851,6 @@
 
         if (!text.trim()) {
             lastValidJSON = null;
-            vsUpdateEVAIBtn(null);
             if (status) {
                 status.textContent = 'Cargá una plantilla para comenzar';
                 status.className = 'vs-status-bar';
@@ -890,7 +889,6 @@
             // Refrescar UI
             vsUpdateInfoBar(parsed);
             vsRenderOutline(parsed);
-            vsUpdateEVAIBtn(parsed);
             // NCR snippet bar — visible solo si type=NCR
             if (window.ValidationSuite && window.ValidationSuite.ncrSnippets && typeof window.ValidationSuite.ncrSnippets.updateVisibility === 'function') {
                 window.ValidationSuite.ncrSnippets.updateVisibility(parsed);
@@ -901,7 +899,6 @@
             }
         } catch (e) {
             lastValidJSON = null;
-            vsUpdateEVAIBtn(null);
             if (status) {
                 status.textContent = 'Formato inválido: ' + e.message;
                 status.className = 'vs-status-bar vs-status-error';
@@ -2159,110 +2156,6 @@
                 ? '\n\n' + fail.length + ' omitidos (sin renderer o error):\n' + fail.join(', ')
                 : '')
         );
-    };
-
-    // ====================================================================
-    // GENERAR CON IA — EVRA / EVPROT / EVIR (sin archivo Excel)
-    // ====================================================================
-
-    const _EV_TYPES = new Set(['EVRA', 'EVPROT', 'EVIR']);
-
-    function vsUpdateEVAIBtn(parsed) {
-        const btn = document.getElementById('vsBtnGenEV');
-        if (btn) btn.style.display = (parsed && _EV_TYPES.has(parsed.type)) ? '' : 'none';
-        // "Enviar a Firmas" / "Comentarios Firmas" NO se controlan acá -- ver
-        // vsUpdateContextBadge(). Tienen que estar atados a ctx.kind==='project' (el doc
-        // realmente guardado en la DB del servidor), no a "hay JSON válido en el editor".
-        // Mostrarlos acá permitía enviar a Firmas un ejemplo/plantilla todavía sin guardar,
-        // lo que terminaba empujando la versión VIEJA guardada en la DB en vez de lo que se
-        // veía en pantalla (bug real reportado por el usuario 2026-09-01).
-    }
-
-    global.vsOpenEVAIModal = function () {
-        const modal = document.getElementById('vsEVAIModal');
-        if (!modal) return;
-        // Pre-fill desde el doc actual si ya tiene datos
-        if (lastValidJSON && lastValidJSON.spreadsheet) {
-            const sp = lastValidJSON.spreadsheet;
-            const f = document.getElementById('vsEVAIFile');
-            const p = document.getElementById('vsEVAIPurpose');
-            const d = document.getElementById('vsEVAIDept');
-            const r = document.getElementById('vsEVAIResp');
-            if (f && sp.fileName)    f.value = sp.fileName;
-            if (p && sp.purpose)     p.value = sp.purpose;
-            if (d && sp.department)  d.value = sp.department;
-            if (r && sp.responsible) r.value = sp.responsible;
-        }
-        // Título dinámico según tipo
-        const titleEl = document.getElementById('vsEVAITitle');
-        if (titleEl && lastValidJSON) {
-            const labels = { EVRA: 'Evaluación de Riesgo', EVPROT: 'Protocolo de Validación', EVIR: 'Informe de Validación' };
-            titleEl.textContent = `Generar ${labels[lastValidJSON.type] || lastValidJSON.type} con IA`;
-        }
-        modal.style.display = 'flex';
-        setTimeout(() => { const t = document.getElementById('vsEVAIDesc'); if (t) t.focus(); }, 50);
-    };
-
-    global.vsCloseEVAIModal = function () {
-        const modal = document.getElementById('vsEVAIModal');
-        if (modal) modal.style.display = 'none';
-    };
-
-    global.vsRunEVAIGen = async function () {
-        if (!lastValidJSON || !_EV_TYPES.has(lastValidJSON.type)) return;
-
-        const desc     = (document.getElementById('vsEVAIDesc')?.value     || '').trim();
-        const fileName = (document.getElementById('vsEVAIFile')?.value     || '').trim();
-        const purpose  = (document.getElementById('vsEVAIPurpose')?.value  || '').trim();
-        const dept     = (document.getElementById('vsEVAIDept')?.value     || '').trim();
-        const resp     = (document.getElementById('vsEVAIResp')?.value     || '').trim();
-
-        if (!desc && !fileName && !purpose) {
-            alert('Describí la planilla antes de generar.');
-            return;
-        }
-
-        const docType = lastValidJSON.type;
-        const runBtn  = document.getElementById('vsEVAIRunBtn');
-        if (runBtn) { runBtn.disabled = true; runBtn.textContent = 'Generando...'; }
-
-        try {
-            const VS = global.ValidationSuite;
-            const SL = VS && VS.AIGenerator && VS.AIGenerator.SkillLoader;
-            const AC = VS && VS.AIGenerator && VS.AIGenerator.ApiClient;
-            if (!SL || !AC) throw new Error('AI Generator no está cargado. Verificá que el servidor esté activo.');
-
-            const [skill, lessons] = await Promise.all([SL.loadSkill(docType.toLowerCase()), SL.loadLessonsLearned()]);
-            const systemPrompt = lessons ? `${skill}\n\n---\n\n# LECCIONES APRENDIDAS\n\n${lessons}` : skill;
-
-            let userPrompt = `Generá el documento ${docType} para la siguiente planilla de cálculo GxP.\n\n`;
-            if (desc)     userPrompt += `## DESCRIPCIÓN DE LA PLANILLA\n${desc}\n\n`;
-            if (fileName) userPrompt += `## NOMBRE DEL ARCHIVO\n${fileName}\n\n`;
-            if (purpose)  userPrompt += `## PROPÓSITO\n${purpose}\n\n`;
-            if (dept)     userPrompt += `## DEPARTAMENTO\n${dept}\n\n`;
-            if (resp)     userPrompt += `## RESPONSABLE\n${resp}\n\n`;
-            userPrompt += `## CATEGORÍA GAMP 5\nCategoría 4 — Herramienta configurada (planilla con fórmulas)\n\n`;
-            userPrompt += `Generá el ${docType} completo con datos realistas y coherentes con la descripción.\nDevolvé únicamente el JSON, sin texto adicional.`;
-
-            const raw = await AC.generate({ systemPrompt, userPrompt });
-            const match = raw.match(/\{[\s\S]*\}/);
-            if (!match) throw new Error('La IA no devolvió un JSON válido.');
-
-            const docJson = JSON.parse(match[0]);
-
-            const editor = document.getElementById('vsJsonEditor');
-            if (editor) {
-                editor.value = JSON.stringify(docJson, null, 2);
-                vsValidateJSONLive();
-            }
-
-            global.vsCloseEVAIModal();
-        } catch (err) {
-            console.error('[vsRunEVAIGen]', err);
-            alert('Error al generar:\n\n' + err.message);
-        } finally {
-            if (runBtn) { runBtn.disabled = false; runBtn.textContent = 'Generar'; }
-        }
     };
 
 })(window);

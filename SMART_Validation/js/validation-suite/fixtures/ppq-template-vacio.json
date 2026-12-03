@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "",
-    "titleEs": "PROTOCOLO DE CALIFICACIÓN DE PERFORMANCE",
+    "titleEs": "PROTOCOLO DE CALIFICACIÓN DE DESEMPEÑO",
     "titleEn": "PERFORMANCE QUALIFICATION PROTOCOL (PPQ)",
-    "headerTitle": "Protocolo de Calificación de Performance (PPQ)",
+    "headerTitle": "Protocolo de Calificación de Desempeño (PPQ)",
     "version": "1.0",
     "issueDate": "",
     "status": "Borrador",
@@ -129,7 +129,7 @@
     {
       "tipo": "matriz-tc",
       "titulo": "RESUMEN DE TEST CASES PQ",
-      "intro": "Listado consolidado de Test Cases de Calificación de Performance. Cada TC representa un escenario de uso productivo verificable contra criterios de aceptación operacionales reales. Los TCs negativos (verifican rechazo correcto del sistema bajo condiciones límite) están marcados con la etiqueta NEG.",
+      "intro": "Listado consolidado de Test Cases de Calificación de Desempeño. Cada TC representa un escenario de uso productivo verificable contra criterios de aceptación operacionales reales. Los TCs negativos (verifican rechazo correcto del sistema bajo condiciones límite) están marcados con la etiqueta NEG.",
       "columnasVisibles": [
         "tcId",
         "titulo",

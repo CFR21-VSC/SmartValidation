@@ -1,11 +1,11 @@
 ---
 name: ipq-generator
-description: Genera el JSON de un documento IPQ (Performance Qualification Report / Informe de Calificación de Performance) para la Validation Suite de DRP. Reporta los resultados de ejecución de los TCs definidos en el PPQ. Usar cuando el usuario tiene PPQ aprobado y los escenarios end-to-end ya fueron ejecutados (con evidencias capturadas vía Gestor de Evidencias). El JSON resultante es input directo del renderer IPQ — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento IPQ (Performance Qualification Report / Informe de Calificación de Desempeño) para la Validation Suite de DRP. Reporta los resultados de ejecución de los TCs definidos en el PPQ. Usar cuando el usuario tiene PPQ aprobado y los escenarios end-to-end ya fueron ejecutados (con evidencias capturadas vía Gestor de Evidencias). El JSON resultante es input directo del renderer IPQ — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # IPQ Generator — Validation Suite
 
-Generador del documento **IPQ (Performance Qualification Report / Informe de Calificación de Performance)**.
+Generador del documento **IPQ (Performance Qualification Report / Informe de Calificación de Desempeño)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md), [`ppq-generator.md`](./ppq-generator.md) (mismo schema del TC, IPQ agrega ejecución), y [`ioq-generator.md`](./ioq-generator.md) (mismo patrón ejecución-de-protocolo).
 
@@ -104,9 +104,9 @@ A diferencia del IOQ, el IPQ debe **explicitar las métricas observadas** vs los
   "package": { /* mismo del paquete */ },
   "document": {
     "code": "IPQ-<CODIGO>",
-    "titleEs": "INFORME DE CALIFICACIÓN DE PERFORMANCE",
+    "titleEs": "INFORME DE CALIFICACIÓN DE DESEMPEÑO",
     "titleEn": "PERFORMANCE QUALIFICATION REPORT (IPQ)",
-    "headerTitle": "Informe de Calificación de Performance (IPQ)",
+    "headerTitle": "Informe de Calificación de Desempeño (IPQ)",
     "version": "1.0",
     "issueDate": "<Mes Año>",
     "status": "Aprobado",

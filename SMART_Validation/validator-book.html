@@ -912,7 +912,7 @@ function buildPrintView() {
         lastPrintProto = proto;
         const sep = div('pv-cover');
         sep.style.cssText = 'page-break-after:always;display:flex;flex-direction:column;justify-content:center;min-height:240mm;padding:20mm 10mm;text-align:center;background:#1F3C56;-webkit-print-color-adjust:exact;print-color-adjust:exact';
-        const PROTO_LABELS = { PIQ: 'IQ — Instalación', POQ: 'OQ — Operativa', PPQ: 'PQ — Performance' };
+        const PROTO_LABELS = { PIQ: 'IQ — Instalación', POQ: 'OQ — Operativa', PPQ: 'PQ — Desempeño' };
         sep.innerHTML = `
           <div class="pv-cover-logo">SMART Validation &middot; Libro del Validador</div>
           <div class="pv-cover-title">${escHtml(PROTO_LABELS[proto] || proto)}</div>

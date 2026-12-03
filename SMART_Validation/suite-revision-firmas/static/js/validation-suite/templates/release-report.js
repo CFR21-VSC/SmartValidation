@@ -55,7 +55,7 @@
         OQ: {
             label: 'Calificación Operacional',
             shortLabel: 'OQ',
-            siguiente: 'PQ — Calificación de Performance',
+            siguiente: 'PQ — Calificación de Desempeño',
             siguienteCorta: 'PQ',
             protocolo: 'POQ',
             informe: 'IOQ',
@@ -64,7 +64,7 @@
             colorAccent: '#0E5285'
         },
         PQ: {
-            label: 'Calificación de Performance',
+            label: 'Calificación de Desempeño',
             shortLabel: 'PQ',
             siguiente: 'LIBERACIÓN PRODUCTIVA GxP',
             siguienteCorta: 'PROD',

@@ -19,7 +19,7 @@ const assert = require('assert');
   const CLI = { role: 'client', isSuperadmin: false };
   const RARO = { role: 'operador', isSuperadmin: false };
 
-  const completas = ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'];
+  const completas = ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
   caso('secciones SA', P.seccionesProyecto(SA), ['accesos']);
   caso('secciones admin', P.seccionesProyecto(ADM), completas);
   caso('secciones analyst', P.seccionesProyecto(ANA), ['ejecucion', 'reporte']);

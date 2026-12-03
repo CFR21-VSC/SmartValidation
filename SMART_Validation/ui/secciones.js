@@ -40,12 +40,6 @@ export const SECCIONES = {
     principales: ['btnNuevoProtocolo', 'btnNuevaPrueba', 'btnCapturarPantalla', 'btnExportarPDF']
   },
   trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':37', DOC + ':38'], principales: [DOC + ':37', DOC + ':38'] },
-  firmas: {
-    titulo: 'Firmas',
-    acciones: [],
-    sinClasica: true,
-    aviso: { texto: 'Esta sección se rediseña en una próxima entrega; por ahora las funciones de cada documento están en ', enlace: 'Documentos', destino: { vista: 'proyecto', seccion: 'documentos' } }
-  },
   libro: {
     titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 27, 36)],
     principales: [DOC + ':26', DOC + ':28', DOC + ':30', DOC + ':32']

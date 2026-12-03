@@ -138,7 +138,7 @@
             'RA': 'Análisis de riesgo', 'IRA': 'Análisis de riesgo', 'RRM': 'Análisis de riesgo', 'MTR': 'Análisis de riesgo',
             'PIQ': 'Instalación (IQ)', 'IIQ': 'Instalación (IQ)', 'RIQ': 'Instalación (IQ)',
             'POQ': 'Operacional (OQ)', 'IOQ': 'Operacional (OQ)', 'NCR': 'Operacional (OQ)', 'ROQ': 'Operacional (OQ)',
-            'PPQ': 'Performance (PQ)', 'IPQ': 'Performance (PQ)', 'RPQ': 'Performance (PQ)',
+            'PPQ': 'Desempeño (PQ)', 'IPQ': 'Desempeño (PQ)', 'RPQ': 'Desempeño (PQ)',
             'AEX': 'Evidencias'
         };
 
@@ -196,7 +196,7 @@
         const fases = sec.fases || [
             { codigo: 'IQ', label: 'Instalación', cierre: '', estado: 'pendiente' },
             { codigo: 'OQ', label: 'Operacional', cierre: '', estado: 'pendiente' },
-            { codigo: 'PQ', label: 'Performance', cierre: '', estado: 'pendiente' },
+            { codigo: 'PQ', label: 'Desempeño', cierre: '', estado: 'pendiente' },
             { codigo: 'VSR', label: 'Validación completa', cierre: '', estado: 'pendiente' }
         ];
 

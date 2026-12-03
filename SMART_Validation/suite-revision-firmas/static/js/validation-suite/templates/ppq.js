@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER PPQ
-   Protocolo de Calificación de Performance (Performance Qualification
+   Protocolo de Calificación de Desempeño (Performance Qualification
    Protocol). Documento que define los Test Cases ANTES de ejecutar la
    PQ. En este protocolo no se cargan resultados, hallazgos ni firmas
    de ejecución — eso va al IPQ.

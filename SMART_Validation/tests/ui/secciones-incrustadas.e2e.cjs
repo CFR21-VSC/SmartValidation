@@ -51,7 +51,6 @@ const SNAP_VACIO = { version: '3.0', systemInfo: { systemName: 'PLA-002', gampCa
 const SECCIONES = [
   { clave: 'ejecucion', hash: '#proyecto/' + P1 + '/ejecucion', titulo: 'Ejecución', arbol: true },
   { clave: 'trazabilidad', hash: '#proyecto/' + P1 + '/trazabilidad', titulo: 'Trazabilidad', ventana: '#anaModal' },
-  { clave: 'firmas', hash: '#proyecto/' + P1 + '/firmas', titulo: 'Firmas', sinClasica: true },
   { clave: 'libro', hash: '#proyecto/' + P1 + '/libro', titulo: 'Libro de validación', ventana: '#modalDossier > .modal-content' },
   { clave: 'admin/configuracion', hash: '#admin/configuracion', titulo: 'Configuración', ventana: '#sysInfoPanel.open' },
   { clave: 'admin/auditoria-local', hash: '#admin/auditoria-local', titulo: 'Registro local de este navegador', ventana: '#auditTrailViewerModal' },

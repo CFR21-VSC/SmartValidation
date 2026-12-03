@@ -20,7 +20,7 @@ import { etiquetaRol, puede, seccionesProyecto, seccionInicialProyecto, navegaci
 const TITULOS_ADMIN = { usuarios: 'Usuarios y accesos', auditoria: 'Auditoría', configuracion: 'Configuración' };
 const TITULOS_PROYECTO = {
   resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
-  firmas: 'Firmas', libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto'
+  libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto'
 };
 
 const marco = document.querySelector('.sv-marco');

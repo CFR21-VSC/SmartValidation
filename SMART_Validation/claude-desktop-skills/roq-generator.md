@@ -51,7 +51,7 @@ Generador del documento **ROQ (Reporte de Calificación OQ — Liberación de Et
     }
   },
   "controlCambios": [
-    { "version": "1.0", "fecha": "<Mes Año>", "autor": "<nombre> — Process Owner", "descripcion": "Emisión inicial del ROQ. Cierre de la fase OQ con <X>/<Y> TCs PASS. <N hallazgos gestionados vía NCR>. Sistema apto para iniciar Calificación de Performance (PQ)." }
+    { "version": "1.0", "fecha": "<Mes Año>", "autor": "<nombre> — Process Owner", "descripcion": "Emisión inicial del ROQ. Cierre de la fase OQ con <X>/<Y> TCs PASS. <N hallazgos gestionados vía NCR>. Sistema apto para iniciar Calificación de Desempeño (PQ)." }
   ],
   "matrizAprobaciones": [
     { "rol": "Sponsor / Director", "nombre": "...", "iniciales": "...", "fecha": "DD/MM/AAAA" },
@@ -63,7 +63,7 @@ Generador del documento **ROQ (Reporte de Calificación OQ — Liberación de Et
       { "tipo": "IOQ", "code": "IOQ-<CODE>", "version": "v1.0", "estado": "aprobado" },
       { "tipo": "NCR", "code": "NCR-<CODE>", "version": "v1.0", "estado": "aprobado" }
     ],
-    "alimentaA": ["PQ — Calificación de Performance"]
+    "alimentaA": ["PQ — Calificación de Desempeño"]
   },
   "secciones": [ ... ]
 }

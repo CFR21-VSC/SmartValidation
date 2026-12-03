@@ -156,7 +156,6 @@ html body .vs-header button.vs-hdr-btn-save:hover:not(:disabled) {
 }
 /* Preview / PDF: secundarios con borde marcado */
 html body .vs-header button.vs-hdr-btn-primary { border-color: var(--sv-marino-2) !important; font-weight: 600 !important; }
-html body .vs-header button.vs-hdr-btn-ai { border-color: var(--sv-linea) !important; color: var(--sv-texto) !important; }
 /* destructivo */
 html body .vs-header button.vs-hdr-btn-danger {
   color: var(--sv-error) !important;

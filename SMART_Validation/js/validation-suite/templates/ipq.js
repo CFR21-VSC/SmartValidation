@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER IPQ
-   Informe de Calificación de Performance (Performance Qualification
+   Informe de Calificación de Desempeño (Performance Qualification
    Report). Documento que reporta los resultados de ejecución de los
    TCs definidos en el PPQ. Misma estructura que el PPQ + secciones
    extras de hallazgos y conclusión.

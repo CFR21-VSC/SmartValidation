@@ -119,46 +119,6 @@
 /* Leyenda regulatoria: dorado oscuro (el dorado de marca no alcanza contraste sobre blanco). */
 .auth-footer-tag { color: var(--sv-atencion); font-weight: 600; }
 
-/* ===== Generar con IA (vsEVAIModal): reemplaza el panel oscuro por el marco claro ===== */
-#vsEVAIModal { background: color-mix(in srgb, var(--sv-marino) 55%, transparent) !important; font-family: var(--sv-fuente); }
-#vsEVAIModal > div {
-    background: var(--sv-superficie) !important;
-    border: 1px solid var(--sv-linea) !important;
-    border-top: 3px solid var(--sv-dorado) !important;
-    border-radius: 8px !important;
-    box-shadow: 0 16px 48px color-mix(in srgb, var(--sv-marino) 40%, transparent) !important;
-    color: var(--sv-texto);
-}
-#vsEVAIModal h3 { color: var(--sv-marino) !important; font-size: var(--sv-t-5) !important; font-weight: 600; }
-#vsEVAIModal p { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; line-height: 1.5; }
-#vsEVAIModal label > span { color: var(--sv-texto) !important; font-size: var(--sv-t-2) !important; font-weight: 600; }
-#vsEVAIModal textarea,
-#vsEVAIModal input {
-    background: var(--sv-superficie) !important;
-    border: 1px solid var(--sv-linea) !important;
-    border-radius: var(--sv-radio) !important;
-    color: var(--sv-texto) !important;
-    font-size: var(--sv-t-3) !important;
-    font-family: var(--sv-fuente);
-    min-height: 36px;
-}
-#vsEVAIModal textarea { min-height: 96px; }
-#vsEVAIModal textarea::placeholder,
-#vsEVAIModal input::placeholder { color: var(--sv-texto-suave); }
-#vsEVAIModal textarea:focus,
-#vsEVAIModal input:focus { outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino) !important; }
-#vsEVAIModal button { font-family: var(--sv-fuente); min-height: 36px; border-radius: var(--sv-radio) !important; font-size: var(--sv-t-3) !important; }
-#vsEVAIModal button[onclick="vsCloseEVAIModal()"] {
-    background: var(--sv-superficie) !important;
-    border: 1px solid var(--sv-linea) !important;
-    color: var(--sv-texto) !important;
-}
-#vsEVAIModal button[onclick="vsCloseEVAIModal()"]:hover { background: var(--sv-fondo) !important; }
-#vsEVAIModal #vsEVAIRunBtn { background: var(--sv-marino) !important; border: 1px solid var(--sv-marino) !important; color: var(--sv-superficie) !important; font-weight: 600 !important; }
-#vsEVAIModal #vsEVAIRunBtn:hover:not(:disabled) { background: var(--sv-marino-2) !important; }
-#vsEVAIModal #vsEVAIRunBtn:disabled { opacity: .6; cursor: default; }
-#vsEVAIModal button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
-
 /* ===== Aviso "Sesion reemplazada" (lo crea js/storage-server.js) ===== */
 #_smartSessionSuperseded { background: color-mix(in srgb, var(--sv-marino) 70%, transparent) !important; font-family: var(--sv-fuente) !important; }
 

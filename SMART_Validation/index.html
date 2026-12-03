@@ -3470,14 +3470,11 @@
                 </div>
                 <span class="vs-hdr-sep"></span>
 
-                <!-- Grupo 4: Guardar / limpiar / IA -->
+                <!-- Grupo 4: Guardar / limpiar -->
                 <div class="vs-hdr-group">
                     <button id="vsBtnSaveToProject" class="vs-hdr-btn vs-hdr-btn-save vs-btn-action"
                         onclick="vsSaveToProject()" disabled
                         title="Guardar cambios del documento en el proyecto activo">Guardar</button>
-                    <button id="vsBtnGenEV" class="vs-hdr-btn vs-hdr-btn-ai vs-btn-action"
-                        onclick="vsOpenEVAIModal()"
-                        title="Generar documento con IA" style="display:none;">Generar IA</button>
                     <button class="vs-hdr-btn" onclick="vsClearEditor()"
                         title="Cerrar documento actual sin eliminar nada">Limpiar</button>
                     <button class="vs-hdr-btn" onclick="openMacroPanel()"
@@ -4690,44 +4687,7 @@
     })();
     </script>
 
-    <!-- Modal: Generar EVRA/EVPROT/EVIR con IA desde descripción de texto -->
-    <div id="vsEVAIModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:9999; align-items:center; justify-content:center;">
-        <div style="background:#1E2A38; border:1px solid #2D4A6A; border-radius:10px; padding:28px 32px; width:520px; max-width:95vw; max-height:90vh; overflow-y:auto; box-shadow:0 8px 40px rgba(0,0,0,.5);">
-            <h3 id="vsEVAITitle" style="margin:0 0 6px; font-size:16px; color:#E8F1FF;">Generar con IA</h3>
-            <p style="margin:0 0 20px; font-size:12px; color:#7A9CC0;">Describí la planilla. La IA generará el documento completo sin necesitar el archivo .xlsx.</p>
-
-            <label style="display:block; margin-bottom:14px;">
-                <span style="font-size:11px; color:#8AB0C8; display:block; margin-bottom:4px;">Descripción de la planilla *</span>
-                <textarea id="vsEVAIDesc" rows="5" placeholder="Ej: Planilla de cálculo de dosis de API en comprimidos. Tiene 3 hojas: Materias Primas, Fórmula Maestra y Cálculo de Rendimiento. Usa fórmulas de suma y porcentaje. Departamento Producción..." style="width:100%; box-sizing:border-box; background:#0F1A27; border:1px solid #2D4A6A; border-radius:5px; padding:8px 10px; color:#E8F1FF; font-size:12px; resize:vertical; font-family:inherit;"></textarea>
-            </label>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px;">
-                <label>
-                    <span style="font-size:11px; color:#8AB0C8; display:block; margin-bottom:4px;">Nombre del archivo</span>
-                    <input id="vsEVAIFile" type="text" placeholder="calculo_dosis.xlsx" style="width:100%; box-sizing:border-box; background:#0F1A27; border:1px solid #2D4A6A; border-radius:5px; padding:6px 10px; color:#E8F1FF; font-size:12px;">
-                </label>
-                <label>
-                    <span style="font-size:11px; color:#8AB0C8; display:block; margin-bottom:4px;">Propósito</span>
-                    <input id="vsEVAIPurpose" type="text" placeholder="Cálculo de dosis de API" style="width:100%; box-sizing:border-box; background:#0F1A27; border:1px solid #2D4A6A; border-radius:5px; padding:6px 10px; color:#E8F1FF; font-size:12px;">
-                </label>
-                <label>
-                    <span style="font-size:11px; color:#8AB0C8; display:block; margin-bottom:4px;">Departamento</span>
-                    <input id="vsEVAIDept" type="text" placeholder="Producción" style="width:100%; box-sizing:border-box; background:#0F1A27; border:1px solid #2D4A6A; border-radius:5px; padding:6px 10px; color:#E8F1FF; font-size:12px;">
-                </label>
-                <label>
-                    <span style="font-size:11px; color:#8AB0C8; display:block; margin-bottom:4px;">Responsable</span>
-                    <input id="vsEVAIResp" type="text" placeholder="Jefe de Producción" style="width:100%; box-sizing:border-box; background:#0F1A27; border:1px solid #2D4A6A; border-radius:5px; padding:6px 10px; color:#E8F1FF; font-size:12px;">
-                </label>
-            </div>
-
-            <div style="display:flex; gap:10px; justify-content:flex-end;">
-                <button onclick="vsCloseEVAIModal()" style="background:transparent; border:1px solid #2D4A6A; color:#8AB0C8; padding:8px 18px; border-radius:5px; cursor:pointer; font-size:13px;">Cancelar</button>
-                <button id="vsEVAIRunBtn" onclick="vsRunEVAIGen()" style="background:#0F766E; border:none; color:#fff; padding:8px 22px; border-radius:5px; cursor:pointer; font-size:13px; font-weight:600;">Generar</button>
-            </div>
-        </div>
-    </div>
-
-<!-- ═══════════════════════════════════════════════════
+    <!-- ═══════════════════════════════════════════════════
      MODAL — MapeoGxP (iframe overlay, process-map.html)
      ═══════════════════════════════════════════════════ -->
 <div id="modalProcessMap" style="display:none; position:fixed; inset:0; z-index:9800; flex-direction:column; background:var(--sv-fondo);">

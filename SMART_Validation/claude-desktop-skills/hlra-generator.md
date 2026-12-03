@@ -370,8 +370,8 @@ Lista los documentos que se generarán en el proceso. **INCLUIR SIEMPRE las 20 f
     ["13", "POQ-<CODE>",  "Protocolo de Calificación Operacional",   "<nombre>"],
     ["14", "IOQ-<CODE>",  "Informe de Calificación Operacional",     "<nombre>"],
     ["15", "ROQ-<CODE>",  "Reporte de Decisión OQ",                  "<nombre>"],
-    ["16", "PPQ-<CODE>",  "Protocolo de Calificación de Performance","<nombre>"],
-    ["17", "IPQ-<CODE>",  "Informe de Calificación de Performance",  "<nombre>"],
+    ["16", "PPQ-<CODE>",  "Protocolo de Calificación de Desempeño","<nombre>"],
+    ["17", "IPQ-<CODE>",  "Informe de Calificación de Desempeño",  "<nombre>"],
     ["18", "RPQ-<CODE>",  "Reporte de Decisión PQ",                  "<nombre>"],
     ["19", "NCR-<CODE>",  "Non-Conformance Reports",                 "<nombre>"],
     ["20", "VSR-<CODE>",  "Validation Summary Report",               "<nombre>"]

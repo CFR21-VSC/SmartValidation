@@ -1,11 +1,11 @@
 ---
 name: ppq-generator
-description: Genera el JSON de un documento PPQ (Performance Qualification Protocol / Protocolo de Calificación de Performance) para la Validation Suite de DRP. Define los Test Cases ANTES de ejecutar la PQ, con enfoque CSA respetando que las pruebas de performance son escenarios end-to-end de uso productivo real (no instalación, no operación pura). Usar cuando el usuario tiene PIQ + POQ aprobados (todos los TCs PASS) y necesita validar el sistema bajo condiciones representativas reales. El JSON resultante es input directo del renderer PPQ — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento PPQ (Performance Qualification Protocol / Protocolo de Calificación de Desempeño) para la Validation Suite de DRP. Define los Test Cases ANTES de ejecutar la PQ, con enfoque CSA respetando que las pruebas de performance son escenarios end-to-end de uso productivo real (no instalación, no operación pura). Usar cuando el usuario tiene PIQ + POQ aprobados (todos los TCs PASS) y necesita validar el sistema bajo condiciones representativas reales. El JSON resultante es input directo del renderer PPQ — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # PPQ Generator — Validation Suite
 
-Generador del documento **PPQ (Performance Qualification Protocol / Protocolo de Calificación de Performance)**.
+Generador del documento **PPQ (Performance Qualification Protocol / Protocolo de Calificación de Desempeño)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md), [`poq-generator.md`](./poq-generator.md) (comparten schema y estructura — PPQ se diferencia en el enfoque: escenarios end-to-end vs función específica).
 
@@ -103,9 +103,9 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
   "package": { /* mismo del paquete */ },
   "document": {
     "code": "PPQ-<CODIGO>",
-    "titleEs": "PROTOCOLO DE CALIFICACIÓN DE PERFORMANCE",
+    "titleEs": "PROTOCOLO DE CALIFICACIÓN DE DESEMPEÑO",
     "titleEn": "PERFORMANCE QUALIFICATION PROTOCOL (PPQ)",
-    "headerTitle": "Protocolo de Calificación de Performance (PPQ)",
+    "headerTitle": "Protocolo de Calificación de Desempeño (PPQ)",
     "version": "1.0",
     "issueDate": "<Mes Año>",
     "status": "Aprobado",
@@ -121,7 +121,7 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
     }
   },
   "controlCambios": [
-    { "version": "1.0", "fecha": "<Mes Año>", "autor": "<nombre> — Process Owner", "descripcion": "Emisión inicial del PPQ. Define <N> TCs para la calificación de performance del sistema." }
+    { "version": "1.0", "fecha": "<Mes Año>", "autor": "<nombre> — Process Owner", "descripcion": "Emisión inicial del PPQ. Define <N> TCs para la calificación de desempeño del sistema." }
   ],
   "matrizAprobaciones": [
     { "rol": "Elaboró", "nombre": "<nombre>", "iniciales": "<iniciales>", "fecha": "DD/MM/AAAA" },

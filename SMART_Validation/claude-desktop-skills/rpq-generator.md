@@ -73,7 +73,7 @@ Generador del documento **RPQ (Reporte de Calificación PQ — Liberación de Et
 
 ## Secciones obligatorias del RPQ (mismo orden que RIQ/ROQ)
 
-1. **DECISIÓN DE LIBERACIÓN** (`release-portada-decision`) — `decision` + `subtitulo: "Cierre formal de la fase de Calificación de Performance"`.
+1. **DECISIÓN DE LIBERACIÓN** (`release-portada-decision`) — `decision` + `subtitulo: "Cierre formal de la fase de Calificación de Desempeño"`.
 
 2. **PROPÓSITO Y ALCANCE** (`texto`) — qué cierra y qué autoriza. **Acá el "qué autoriza" es la liberación productiva GxP, no una fase siguiente.**
 

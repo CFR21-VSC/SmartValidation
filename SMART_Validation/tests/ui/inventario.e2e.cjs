@@ -161,7 +161,7 @@ async function crearProyecto(base, datos) {
       gestionar: '#proyectos/gestionar', planillas: '#planillas',
       'admin/usuarios': '#admin/usuarios', 'admin/auditoria': '#admin/auditoria', 'admin/auditoria-local': '#admin/auditoria-local', 'admin/configuracion': '#admin/configuracion'
     };
-    ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'firmas', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
+    ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
     const m = await ctx.newPage();
     m.on('pageerror', e => errores.push(String(e)));
     await m.goto(base + '/', { waitUntil: 'domcontentloaded' });

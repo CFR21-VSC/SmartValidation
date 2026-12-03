@@ -151,9 +151,11 @@ async function login(base, usuario) {
     ok(await adm.evaluate(() => location.hash) === '#proyectos', '(admin) #admin/usuarios termina en #proyectos');
     await ir(adm, '#proyecto/' + P1 + '/ejecucion');
     nav = await enlaces(adm);
-    ok(['Resumen', 'Documentos', 'Ejecución', 'Reporte de ejecuciones', 'Trazabilidad', 'Firmas', 'Libro de validación', 'Accesos', 'Auditoría del proyecto'].every(t => nav.includes(t)), '(admin) en un proyecto ve las 9 secciones: ' + nav.join(' | '));
+    ok(['Resumen', 'Documentos', 'Ejecución', 'Reporte de ejecuciones', 'Trazabilidad', 'Libro de validación', 'Accesos', 'Auditoría del proyecto'].every(t => nav.includes(t)) && !nav.includes('Firmas'), '(admin) en un proyecto ve las 8 secciones: ' + nav.join(' | '));
     await ir(adm, '#proyecto/' + P1 + '/accesos');
-    ok((await adm.locator('h1').innerText()).trim() === 'Accesos', '(admin) Accesos abre la pantalla propia');
+    // la pantalla anterior ya tenia un h1: se espera a que cambie en vez de leerlo a los 300 ms
+    const h1Accesos = await adm.waitForFunction(() => { const h = document.querySelector('h1'); return !!h && h.innerText.trim() === 'Accesos'; }, null, { timeout: 15000 }).then(() => true, () => false);
+    ok(h1Accesos, '(admin) Accesos abre la pantalla propia');
     ok(await rol(adm) === 'Administrador', '(admin) el pie dice Administrador');
     ok(adm.errores.length === 0, '(admin) sin errores de JavaScript');
   } catch (e) {
