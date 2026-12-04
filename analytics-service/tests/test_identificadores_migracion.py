@@ -58,3 +58,34 @@ def test_cascada_cuenta_componentes_con_guion_raro_y_sigue_contando_las_variante
         [{'text': 'COMP-004'}], ['COMP–005'], ['Otro'],
     ]}]}
     assert _count_components(ira) == 5
+
+
+# ── coherence_pack ───────────────────────────────────────────────────────────
+
+def _pack(docs, para=''):
+    from app.coherence_pack import build_coherence_pack
+    return build_coherence_pack(docs, 'P', para)
+
+
+def test_pack_referencia_a_urs_escrito_distinto_no_es_referencia_rota():
+    # Antes: el RA citaba 'URS-1' (se guardaba tal cual) y el pack decia "Referencia a URS-1 que NO existe",
+    # aunque URS-001 existe; y un 'urs-001' en minuscula se descartaba sin aviso.
+    p = _pack({'URS': urs_doc(['URS-001', 'URS-002']),
+               'RA': ra_doc([('RA-001', 'URS-1', 1, 1, 1), ('RA-002', 'urs 002', 1, 1, 1)])})
+    assert p['referenceErrors'] == []
+    assert p['validReferenceIds']['raUrsLinks'] == {'RA-001': ['URS-001'], 'RA-002': ['URS-002']}
+
+
+def test_pack_tc_con_referencias_mal_escritas_cuenta_la_cobertura():
+    # Antes: 'urs-001' en la lista y 'ra-001' se descartaban: URS-001 aparecia "sin OQ" y RA-001 "sin TC".
+    p = _pack({'URS': urs_doc(['URS-001']), 'RA': ra_doc([('RA-001', 'URS-001', 1, 1, 1)]),
+               'POQ': proto_doc([tc('TC-OQ-001', urs=['urs-001'], ra='ra-001')])})
+    assert p['coverage']['ursWithoutOQ'] == []
+    assert p['coverage']['raWithoutTc'] == []
+    assert p['referenceErrors'] == []
+
+
+def test_pack_tc_con_id_mal_escrito_se_informa_y_se_cuenta_una_vez():
+    p = _pack({'POQ': proto_doc([tc('TC-OQ-001'), tc('tc-oq-2'), tc('TC-OQ-002')])})
+    inv = p['idInventory']['TC-OQ']
+    assert inv['existing'] == ['TC-OQ-001', 'TC-OQ-002'] and inv['nextId'] == 'TC-OQ-003'
