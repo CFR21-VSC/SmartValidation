@@ -939,7 +939,7 @@ const PDF_DICTAMENES = {
 // totales y los pasos. Solo equivalencias inequivocas (las que la pantalla escribio alguna vez o las de otros formatos del
 // mismo dato: PASS/FAIL/OK/NOK, «Falla», «No cumple», «Pasó», «Pasa con obs.», N/A); lo dudoso queda sin resultado.
 function _pdfResultadoNorm(r) {
-    const s = String(r == null ? '' : r).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/\.$/, '').trim();
+    const s = String(r == null ? '' : r).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/\.$/, '').trim();
     if (s === 'PASA' || s === 'PASO' || s === 'OK' || s === 'PASS') return 'PASA';
     if (s === 'NO PASA' || s === 'NO PASO' || s === 'NOK' || s === 'FAIL' || s === 'FALLA' || s === 'FALLO' || s === 'NO CUMPLE') return 'NO PASA';
     if (s === 'PASA CON OBSERVACIONES' || s === 'PASA CON OBSERVACION' || s === 'PASA CON OBS' || s === 'OBS' || s === 'PASS_OBS') return 'PASA CON OBSERVACIONES';
