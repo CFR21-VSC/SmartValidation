@@ -759,7 +759,14 @@
             ...(r.cascadeIssues || []).map(ci => ['CASCADA', `${ci.fromDoc}→${ci.toDoc}`, ci.issue, ci.detail, ci.severity]),
             ...r.executionGaps.map(e => ['EJECUCION', e.tcId, e.issue, e.docType, '']),
         ];
-        const csv = rows.map(row => row.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+        // Un texto que empieza con = + - @ (o tab / retorno) lo ejecutaria una planilla como formula: se
+        // le antepone un apostrofo. Los numeros (puntajes) pasan tal cual.
+        const celda = v => {
+            let t = (v === null || v === undefined) ? '' : String(v);
+            if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t;
+            return `"${t.replace(/"/g,'""')}"`;
+        };
+        const csv = rows.map(row => row.map(celda).join(',')).join('\n');
         const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
