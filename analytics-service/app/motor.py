@@ -14,7 +14,7 @@ import sys
 import zipfile
 from typing import Any, Optional
 
-from . import tracer
+from . import coherencia_paquete, tracer
 from .cascade_checker import check_cascade
 from .coherence_pack import build_coherence_pack
 from .reg_matrix import build_reg_matrix
@@ -119,10 +119,18 @@ def analizar(cuerpo: Any) -> dict:
     result = tracer.analyze(documents, excel)
     cascade = check_cascade(documents)
     reg_mat = build_reg_matrix(documents)
+    # Coherencia del paquete: avisos que no bloquean nada; bajan la nota de forma moderada (ver PENALIZACION_NOTA).
+    paquete = coherencia_paquete.verificar(documents)
+    score = result['score']
+    if result['status'] != 'NO_DATA' and paquete['penalizacion']:
+        score = max(0, score - paquete['penalizacion'])
+    resumen = result['summary']
+    if paquete['hallazgos']:
+        resumen += (' | ' if resumen else '') + f'{len(paquete["hallazgos"])} avisos de coherencia del paquete'
     return {
         'projectId': project_id,
         'status': result['status'],
-        'score': result['score'],
+        'score': score,
         'traceability': result['stats'].model_dump(),
         'matrix': [m.model_dump() for m in result['matrix']],
         'gaps': [g.model_dump() for g in result['gaps']],
@@ -131,7 +139,8 @@ def analizar(cuerpo: Any) -> dict:
         'cascadeIssues': [c.model_dump() for c in cascade],
         'regMatrix': [r.model_dump() for r in reg_mat],
         'executionGaps': [e.model_dump() for e in result['execGaps']],
-        'summary': result['summary'],
+        'summary': resumen,
+        'coherenciaPaquete': paquete,
     }
 
 
