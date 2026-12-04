@@ -3700,6 +3700,11 @@ async function buildAexFromGestor() {
             testId: t.id,
             tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),
             pasos: (((t.protocolGuidance || {}).procedimiento) || []).map((p, i) => { const n = parseInt(p && p.paso, 10); return isFinite(n) ? n : i + 1; }),
+            criterios: (() => {
+                const g = t.protocolGuidance || {};
+                const l = (Array.isArray(g.criterios) ? g.criterios : []).map(c => String(c || '').trim()).filter(Boolean);
+                return l.length ? l : (String(g.criterioAceptacion || '').trim() ? [String(g.criterioAceptacion).trim()] : []);
+            })(),
             evidencias: (t.evidences || []).filter(ev => !ev.isEmpty).map(ev => ({
                 cid: _cidDe(t, ev), criterioRef: ev.criterioRef || '', image: ev.image, miniatura: miniaturasAex.get(ev) || null,
                 hash: _huellaCanonica(t, ev, huellaGuardada.get(ev)) || null, hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev)),
