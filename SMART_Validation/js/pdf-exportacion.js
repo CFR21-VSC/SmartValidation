@@ -1198,6 +1198,15 @@ function _pdfPasoProcedimiento(ev, test) {
     return { paso: p.paso != null ? p.paso : num, instruccion: String(p.instruccion || ''), esperado: String(p.resultadoEsperado || '') };
 }
 
+// Codigo del informe de una carpeta: FOLDER-<protocolo>-<numero de orden de la carpeta dentro de su protocolo>. Es unico por carpeta y
+// estable mientras no se reordenen (el id interno de las carpetas de una importacion comparte el tramo inicial: no sirve de codigo).
+function _pdfCodigoCarpeta(group, protocol, groups) {
+    const mismas = (groups || []).filter(g => g && group && g.protocolId === group.protocolId);
+    const i = mismas.findIndex(g => g.id === group.id);
+    const numero = i >= 0 ? String(i + 1).padStart(2, '0') : (String(group && group.id || '').replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() || 'XX');
+    return 'FOLDER-' + (protocol ? protocol.code : 'DOC') + '-' + numero;
+}
+
 // Fecha en que se finalizo una prueba: la que escribe la aplicacion (finalizedDate) o, en datos viejos, finalizationDate. null si no hay una valida.
 function _pdfFechaFinalizacion(test) {
     const crudo = test && (test.finalizedDate || test.finalizationDate);
@@ -2265,7 +2274,7 @@ async function exportFolder(groupId, userConclusion) {
             protocol: protocolName,
             section: group.name,
             folderName: group.name,
-            documentCode: `FOLDER-${protocol ? protocol.code : 'DOC'}-${group.id.split('_')[1]}`,
+            documentCode: _pdfCodigoCarpeta(group, protocol, sessionData.groups),
             executorGlobal: sessionData.executor || 'No especificado'
         };
 

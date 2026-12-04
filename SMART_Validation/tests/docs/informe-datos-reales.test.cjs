@@ -129,5 +129,15 @@ const hoyAr = fechaAr(new Date());
   ok(f('_pdfCalcularDictamen')(casos).clave === 'CUMPLE_LIMITACIONES', 'F: con la referencia escrita «(TC-OQ-1).» el dictamen llega a «Cumple con limitaciones aceptadas»');
 }
 
+// ---- G. codigo del informe de carpeta unico por carpeta ----
+{
+  const cod = f('_pdfCodigoCarpeta');
+  const grupos = ['group_1767225600000_0_aaa', 'group_1767225600000_1_bbb', 'group_1767225600000_2_ccc', 'singuion'].map(id => ({ id, protocolId: 'p' }));
+  const codigos = grupos.map(g => cod(g, { code: 'IOQ' }, grupos));
+  ok(new Set(codigos).size === 4, 'G: cuatro carpetas de una misma importacion dan cuatro codigos (' + codigos.join(', ') + ')');
+  ok(!codigos.some(c => /undefined/.test(c)), 'G: ninguna dice «undefined» (id sin guion bajo incluido)');
+  ok(cod(grupos[1], { code: 'IOQ' }, grupos) === codigos[1], 'G: es estable');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);
