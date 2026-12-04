@@ -384,11 +384,11 @@
                 T.filaDato('Generado', new Date(manifest.generated).toLocaleString('es-AR'))
             ]
         });
-        content.push({
+        // La nota va antes del salto de hoja con que termina la portada
+        content.splice(content.length - 1, 0, {
             text: 'Cada entrada del índice referencia un archivo en evidencias/{AEX}/{TC}/. El hash SHA-256 permite verificar integridad criptográfica.',
             fontSize: TS.chico, italics: true, color: TC.textoSuave, alignment: 'center', margin: [30, 14, 30, 0]
         });
-        content.push({ text: '', pageBreak: 'after' });
 
         // ── Detalle por AEX → TC → evidencia ──
         // Agrupar por aexCode → tcId

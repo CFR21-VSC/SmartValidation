@@ -361,7 +361,7 @@ function _pdfAperturaHoja(migas, titulo, opciones) {
     const migasNodo = _pdfLineaMigas(migas);
     if (o.salto !== false) migasNodo.pageBreak = o.salto || 'before';
     if (o.id) migasNodo.id = o.id;
-    return [migasNodo, ...PDF_TEMA.h1(titulo, { margenSuperior: 0 })];
+    return [migasNodo, ...PDF_TEMA.h1(titulo, { margenSuperior: 0, ancho: PDF_ANCHO_UTIL })];
 }
 
 // Barra de titulo de una hoja de captura: celda de encabezado del tema, de ancho completo.
@@ -1747,7 +1747,7 @@ function extractTableDataFromHTML(tableHTML, rows, cols, hasHeader) {
 // Titulo de hoja sin migas (hojas del informe de proyecto): h1 del tema con salto de hoja y ancla opcionales.
 function _pdfTituloHoja(titulo, opciones) {
     const o = opciones || {};
-    const nodos = PDF_TEMA.h1(titulo, { margenSuperior: 0 });
+    const nodos = PDF_TEMA.h1(titulo, { margenSuperior: 0, ancho: PDF_ANCHO_UTIL });
     if (o.salto !== false) nodos[0].pageBreak = o.salto || 'before';
     if (o.id) nodos[0].id = o.id;
     return nodos;

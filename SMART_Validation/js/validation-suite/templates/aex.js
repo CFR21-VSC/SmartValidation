@@ -320,7 +320,7 @@
             blocks.push({ text: 'SHA-256: no disponible (la evidencia no tiene imagen en este momento).', fontSize: TS.mini, italics: true, color: colors.textSoft, margin: [0, 0, 0, 4] });
         }
         const altoUtil = 841.89 - T.pagina.margenes[1] - T.pagina.margenes[3];
-        const altoImg = Math.max(150, Math.min(470, altoUtil - 24 - altoTexto));
+        const altoImg = Math.max(150, Math.min(470, altoUtil - 48 - altoTexto));
         const bloqueImg = renderImageOnly(ev.image, [T.pagina.anchoTabla, altoImg], colors);
         // Marca para el reductor de imágenes del PDF: toda captura del AEX se reduce (ver logica-modular.js, AEX_IMG_*).
         if (bloqueImg && typeof bloqueImg.image === 'string') bloqueImg.evidenciaAex = true;
@@ -536,6 +536,7 @@
             });
 
             out.push({
+                unbreakable: true,   // la caja de resultado no se parte entre dos hojas
                 table: { widths: ['*'], body: [[{ stack: innerStack, fillColor: est.bg, margin: [12, 8, 12, 8] }]] },
                 layout: T.layoutAcento(est.color, 4, 'lr'),
                 margin: [0, 0, 0, 8]

@@ -285,7 +285,7 @@
         const sup = o.margenSuperior == null ? 0 : o.margenSuperior;
         return [
             { text: texto, fontSize: o.fontSize || tamano.h1, color: color.primario, margin: [0, sup, 0, 5], headlineLevel: 1 },
-            { canvas: [{ type: 'line', x1: 0, y1: 0, x2: anchoUtil, y2: 0, lineWidth: 0.8, lineColor: color.primario }], margin: [0, 0, 0, 8] }
+            { canvas: [{ type: 'line', x1: 0, y1: 0, x2: o.ancho || anchoUtil, y2: 0, lineWidth: 0.8, lineColor: color.primario }], margin: [0, 0, 0, 8] }
         ];
     }
 
