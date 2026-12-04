@@ -255,142 +255,27 @@
     function buildCoverPage(data) {
         const pkg = data.package || {};
         const doc = data.document || {};
-        const P = TEMA.portada;
-        const sysName = pkg.systemName || 'Sistema sin nombre';
         const sysVersion = pkg.systemVersion || '';
-        const titleEs = doc.titleEs || data.titleEs || '';
-        const titleEn = doc.titleEn || data.titleEn || '';
         // Marca de partner/cliente, opcional -- ver renderDocument() en document-renderer.js,
         // que la adjunta desde la configuración del proyecto antes de renderizar. Cuando no
         // hay partner el layout queda idéntico al de siempre (un solo logo, un solo nombre).
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
 
-        const content = [];
-
-        // ===== Logo(s) =====
-        if (branding) {
-            content.push({
-                columns: [
-                    {
-                        width: '*',
-                        stack: global.VS_LOGO_DATAURL
-                            ? [{ image: global.VS_LOGO_DATAURL, width: P.logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, 14] }]
-                            : [{ text: '', margin: [0, 35, 0, 0] }]
-                    },
-                    {
-                        width: '*',
-                        stack: [{ image: branding.logo, width: P.logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, 14] }]
-                    }
-                ]
-            });
-        } else if (global.VS_LOGO_DATAURL) {
-            content.push({
-                image: global.VS_LOGO_DATAURL,
-                width: P.logoAncho,
-                alignment: 'center',
-                margin: [0, 0, 0, 14]
-            });
-        } else {
-            content.push({ text: '', margin: [0, 50, 0, 0] });
-        }
-
-        // ===== Organizacion emisora =====
-        // pkg.consultant = firma consultora (DRP Assurance); pkg.client = organización cliente (va en tablas)
-        if (branding) {
-            const orgCol = (texto) => ({
-                width: '*',
-                text: String(texto || '').toUpperCase(),
-                fontSize: TS.h1 + 2,
-                color: VS_COLORS.primary,
-                alignment: 'center'
-            });
-            content.push({
-                columns: [orgCol(pkg.consultant || 'DRP Assurance'), orgCol(branding.name)],
-                margin: P.organizacion.margen
-            });
-        } else {
-            content.push({
-                text: (pkg.consultant || 'DRP Assurance').toUpperCase(),
-                fontSize: P.organizacion.fontSize,
-                color: VS_COLORS.primary,
-                alignment: 'center',
-                margin: P.organizacion.margen
-            });
-        }
-
-        // ===== Subtítulo QMS entre dos filetes =====
-        content.push(TEMA.filete({ x1: P.filete.x1, x2: P.filete.x2, grosor: P.filete.grosor }));
-        content.push({
-            text: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
-            fontSize: P.subtitulo.fontSize,
-            color: VS_COLORS.text,
-            alignment: 'center',
-            margin: P.subtitulo.margen
-        });
-        content.push(TEMA.filete({ x1: P.filete.x1, x2: P.filete.x2, grosor: P.filete.grosor }));
-
-        // ===== Titulo principal del documento (ES) y subtitulo en ingles =====
-        content.push({
-            text: titleEs.toUpperCase(),
-            fontSize: P.titulo.fontSize,
-            color: VS_COLORS.primary,
-            alignment: 'center',
-            margin: P.titulo.margen
-        });
-        content.push({
-            text: titleEn || '',
-            fontSize: P.tituloEn.fontSize,
-            italics: true,
-            color: VS_COLORS.textSoft,
-            alignment: 'center',
-            margin: P.tituloEn.margen
-        });
-
-        // ===== Banda marina con sistema + descripcion / version =====
-        const bannerStack = [
-            { text: sysName, fontSize: P.banda.sistema, color: VS_COLORS.white, alignment: 'center' }
-        ];
         const subtitleParts = [];
         if (pkg.systemSubtitle) subtitleParts.push(pkg.systemSubtitle);
         if (sysVersion) subtitleParts.push(`Versión ${sysVersion}`);
-        if (subtitleParts.length > 0) {
-            bannerStack.push({
-                text: subtitleParts.join(' — '),
-                fontSize: P.banda.descripcion,
-                color: VS_COLORS.white,
-                alignment: 'center',
-                margin: [0, 6, 0, 0]
-            });
-        }
-        content.push({
-            table: {
-                widths: ['*'],
-                body: [[{ stack: bannerStack, fillColor: VS_COLORS.primary, margin: [0, 1, 0, 1], border: [false, false, false, false] }]]
-            },
-            layout: TEMA.layout('banda'),
-            margin: P.banda.margen
+
+        // pkg.consultant = firma consultora (DRP Assurance); pkg.client = organización cliente (va en tablas)
+        return TEMA.portadaBloques({
+            logos: branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
+            organizaciones: branding ? [pkg.consultant || 'DRP Assurance', branding.name] : [pkg.consultant || 'DRP Assurance'],
+            subtitulo: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
+            titulo: doc.titleEs || data.titleEs || '',
+            tituloEn: doc.titleEn || data.titleEn || '',
+            sistema: pkg.systemName || 'Sistema sin nombre',
+            sistemaSub: subtitleParts.join(' — '),
+            filasDatos: buildCoverMetadataRows(data)
         });
-
-        // ===== Tabla de datos =====
-        const metadataRows = buildCoverMetadataRows(data);
-        if (metadataRows.length > 0) {
-            content.push({
-                table: {
-                    // etiqueta fija + valor: ocupan todo el ancho (relleno de celda 4 + 4)
-                    widths: vsScaleWidths([P.datos.anchoEtiqueta, 300], 8),
-                    body: metadataRows,
-                    dontBreakRows: true
-                },
-                layout: TEMA.layout('portadaDatos'),
-                margin: [0, 0, 0, 0]
-            });
-        }
-
-        // Forzar salto de pagina al final de la portada
-        // (el copyright de portada lo dibuja el callback `background` del docDefinition)
-        content.push({ text: '', pageBreak: 'after' });
-
-        return content;
     }
 
     /**
@@ -402,20 +287,7 @@
         const year = pkg.year || new Date().getFullYear();
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
         const company = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
-        const text = `© ${year} ${company} — Documento Controlado — Distribución Restringida`;
-
-        return function (currentPage, pageSize) {
-            if (currentPage !== 1) return null;
-            return {
-                text: text,
-                fontSize: TEMA.pie.portada.fontSize,
-                italics: true,
-                color: TC.pie,
-                alignment: 'center',
-                absolutePosition: { x: 0, y: pageSize.height - 36 },
-                margin: [PAGE_MARGINS[0], 0, PAGE_MARGINS[2], 0]
-            };
-        };
+        return TEMA.copyrightPortada(`© ${year} ${company} — Documento Controlado — Distribución Restringida`, PAGE_MARGINS);
     }
 
     function buildCoverMetadataRows(data) {
@@ -443,17 +315,15 @@
             });
         }
 
-        const fs = TEMA.portada.datos.fontSize;
         fields.forEach(f => {
             if (!f.value) return;
-            const labelCell = { text: f.label, fontSize: fs, bold: true, color: VS_COLORS.text, alignment: 'center' };
-            const valueCell = { text: f.value, fontSize: fs, color: VS_COLORS.text, alignment: 'center' };
-            if (f.bold) valueCell.bold = true;
+            const extra = {};
+            if (f.bold) extra.bold = true;
             if (f.statusColor) {
-                valueCell.color = getStatusColor(f.value);
-                valueCell.bold = true;
+                extra.color = getStatusColor(f.value);
+                extra.bold = true;
             }
-            rows.push([labelCell, valueCell]);
+            rows.push(TEMA.filaDato(f.label, f.value, extra));
         });
 
         return rows;
@@ -578,57 +448,16 @@
 
         const pkg = data.package || {};
         const doc = data.document || {};
-        const H = TEMA.encabezado;
-        const titleShort = doc.headerTitle || doc.titleEs || '';
-        const docCode = getDocumentCode(data);
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
         const company = (pkg.consultant || 'DRP Assurance').toUpperCase()
             + (branding && branding.name ? ` · ${branding.name.toUpperCase()}` : '');
 
-        return {
-            margin: H.margen,
-            stack: [
-                {
-                    columns: [
-                        // Logo(s) izq -- uno solo, o dos lado a lado con partner
-                        branding
-                            ? {
-                                width: H.logoAncho * 2 + 8,
-                                columns: [
-                                    global.VS_LOGO_DATAURL
-                                        ? { image: global.VS_LOGO_DATAURL, width: H.logoAncho, alignment: 'left' }
-                                        : { text: '', width: H.logoAncho },
-                                    { image: branding.logo, width: H.logoAncho, alignment: 'left', margin: [4, 0, 0, 0] }
-                                ]
-                            }
-                            : (global.VS_LOGO_DATAURL
-                                ? { image: global.VS_LOGO_DATAURL, width: H.logoAncho, alignment: 'left' }
-                                : { text: '', width: H.logoAncho }),
-                        // Centro: empresa(s) + titulo doc
-                        {
-                            stack: [
-                                { text: company, fontSize: H.organizacion.fontSize, color: VS_COLORS.primary, alignment: 'center' },
-                                { text: titleShort, fontSize: H.titulo.fontSize, color: TC.textoTenue, alignment: 'center', margin: [0, 2, 0, 0] }
-                            ],
-                            width: '*'
-                        },
-                        // Codigo doc der
-                        {
-                            text: docCode,
-                            fontSize: H.codigo.fontSize,
-                            color: VS_COLORS.primary,
-                            alignment: 'right',
-                            width: H.codigo.ancho,
-                            margin: [0, 5, 0, 0]
-                        }
-                    ]
-                },
-                // Linea inferior
-                {
-                    canvas: [{ type: 'line', x1: 0, y1: 5, x2: TEMA.pagina.anchoUtil, y2: 5, lineWidth: H.filete.grosor, lineColor: VS_COLORS.primary }]
-                }
-            ]
-        };
+        return TEMA.encabezadoPagina({
+            logos: branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
+            organizacion: company,
+            titulo: doc.headerTitle || doc.titleEs || '',
+            codigo: getDocumentCode(data)
+        });
     }
 
     function buildPageFooter(data, currentPage, totalPages) {
@@ -636,30 +465,18 @@
 
         const pkg = data.package || {};
         const doc = data.document || {};
-        const F = TEMA.pie;
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
         const company = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
-        const docCode = getDocumentCode(data);
         const docVersion = doc.version ? ` v${doc.version}` : '';
-        const year = pkg.year || new Date().getFullYear();
-        // Numerar paginas excluyendo portada
-        const visiblePage = currentPage - 1;
-        const visibleTotal = totalPages - 1;
 
-        return {
-            margin: F.margen,
-            stack: [
-                { canvas: [{ type: 'line', x1: 0, y1: 0, x2: TEMA.pagina.anchoUtil, y2: 0, lineWidth: F.filete.grosor, lineColor: F.filete.color }] },
-                {
-                    columns: [
-                        { text: `© ${year} ${company}`, fontSize: F.fontSize, color: TC.textoTenue, width: '*' },
-                        { text: `${docCode}${docVersion}`, fontSize: F.fontSize, color: TC.textoTenue, width: 'auto', alignment: 'center' },
-                        { text: `Página ${visiblePage} de ${visibleTotal}`, fontSize: F.fontSize, color: TC.textoTenue, width: '*', alignment: 'right' }
-                    ],
-                    margin: [0, 5, 0, 0]
-                }
-            ]
-        };
+        // Numerar paginas excluyendo portada
+        return TEMA.piePagina({
+            anio: pkg.year || new Date().getFullYear(),
+            organizacion: company,
+            codigo: `${getDocumentCode(data)}${docVersion}`,
+            pagina: currentPage - 1,
+            total: totalPages - 1
+        });
     }
 
     // ====================================================================
@@ -697,30 +514,9 @@
     /** Layout de las cajas de datos (tema: 'portadaDatos'). */
     function vsBoxLayout() { return TEMA.layout('portadaDatos'); }
 
-    function vsTh(text, opts) {
-        return Object.assign({
-            text: text,
-            fontSize: TS.tabla,
-            bold: true,
-            color: TC.blanco,
-            fillColor: TC.primario,
-            margin: TEMA.celda.margen,
-            alignment: opts && opts.alignment ? opts.alignment : 'left',
-            lineHeight: 1,
-            noWrap: false
-        }, opts || {});
-    }
+    function vsTh(text, opts) { return TEMA.th(text, opts); }
 
-    function vsTd(text, opts) {
-        return Object.assign({
-            text: text,
-            fontSize: TS.tabla,
-            color: TC.texto,
-            margin: TEMA.celda.margen,
-            noWrap: false,
-            lineHeight: TEMA.celda.lineHeight
-        }, opts || {});
-    }
+    function vsTd(text, opts) { return TEMA.td(text, opts); }
 
     function getStatusColor(status) {
         return TEMA.colorEstadoDocumento(status);

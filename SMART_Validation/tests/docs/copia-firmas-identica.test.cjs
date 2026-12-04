@@ -12,7 +12,7 @@ const FIR = path.join(RAIZ, 'suite-revision-firmas', 'static', 'js', 'validation
 
 // Archivos que EXISTEN en ambas copias y todavia difieren a proposito. Cada uno con su motivo; achicar esta lista es bueno.
 const EXCEPCIONES = {
-  'templates/aex.js': 'el anexo de evidencias tiene su propio paso de rediseño; la copia de Firmas esta atrasada y no se usa para generar AEX',
+  'templates/aex.js': 'el anexo de evidencias ya esta en el formato DRP (paso 3); la copia de Firmas es anterior y no se usa para generar AEX alli',
   'templates/vsr.js': 'la copia de Firmas conserva el texto anterior de la decision y de los KPI del VSR y otros anchos (deriva previa, a alinear aparte)',
   'ui/visual-editor.js': 'editor de pantalla (no es PDF): la copia de Firmas oculta encabezado y barra de aprobacion; se revisa aparte',
   'ui/book-preview.js': 'vista previa del Libro: Firmas lleva una version minima'

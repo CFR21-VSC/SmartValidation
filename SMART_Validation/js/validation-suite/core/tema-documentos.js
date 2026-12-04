@@ -285,7 +285,7 @@
         const sup = o.margenSuperior == null ? 0 : o.margenSuperior;
         return [
             { text: texto, fontSize: o.fontSize || tamano.h1, color: color.primario, margin: [0, sup, 0, 5], headlineLevel: 1 },
-            { canvas: [{ type: 'line', x1: 0, y1: 0, x2: anchoUtil, y2: 0, lineWidth: 0.8, lineColor: color.primario }], margin: [0, 0, 0, 8] }
+            { canvas: [{ type: 'line', x1: 0, y1: 0, x2: o.ancho || anchoUtil, y2: 0, lineWidth: 0.8, lineColor: color.primario }], margin: [0, 0, 0, 8] }
         ];
     }
 
@@ -328,6 +328,279 @@
         portada: { fontSize: tamano.chico }
     };
 
+    // ===== Pagina apaisada (informe de evidencias): mismos margenes, ancho util de la hoja horizontal =====
+    pagina.apaisada = {
+        tamano: 'A4',
+        orientacion: 'landscape',
+        margenes: margenes.slice(),
+        ancho: 841.89,
+        alto: ANCHO_A4,
+        anchoUtil: 841.89 - margenes[0] - margenes[2],
+        anchoTabla: Math.floor(841.89 - margenes[0] - margenes[2]),
+        umbralTitulo: 440                                    // idem pagina.umbralTitulo, para la hoja apaisada (alto 595)
+    };
+
+    /** Ancho (pt) que pueden sumar las columnas numericas de una tabla de nCols columnas para que, con el relleno de celda
+     *  (`padPorCelda`, los dos lados) y las lineas verticales que pdfMake suma FUERA de los widths, la tabla termine en el margen. */
+    function anchoDisponible(nCols, padPorCelda, anchoUtilHoja) {
+        const util = anchoUtilHoja || anchoUtil;
+        return Math.floor(util - padPorCelda * nCols - GROSOR_LINEA * (nCols + 1));
+    }
+
+    /** Escala anchos numericos proporcionalmente al ancho disponible; el sobrante del redondeo va a la columna mas ancha.
+     *  Una columna con '*' o 'auto' deja el arreglo intacto. */
+    function escalarAnchos(widths, padPorCelda, anchoUtilHoja) {
+        if (!Array.isArray(widths) || !widths.every(function (w) { return typeof w === 'number'; })) return widths;
+        const suma = widths.reduce(function (a, b) { return a + b; }, 0);
+        if (suma === 0) return widths;
+        const limite = anchoDisponible(widths.length, padPorCelda, anchoUtilHoja);
+        const esc = widths.map(function (w) { return Math.floor(w * limite / suma); });
+        const resto = limite - esc.reduce(function (a, b) { return a + b; }, 0);
+        if (resto > 0) {
+            let imax = 0;
+            esc.forEach(function (w, i) { if (w > esc[imax]) imax = i; });
+            esc[imax] += resto;
+        }
+        return esc;
+    }
+
+    // ===== Celdas de tabla =====
+    /** Celda de encabezado de tabla: texto blanco en negrita sobre el azul marino. */
+    function th(texto, opts) {
+        return Object.assign({
+            text: texto,
+            fontSize: tamano.tabla,
+            bold: true,
+            color: color.blanco,
+            fillColor: color.primario,
+            margin: [0, 0, 0, 0],
+            alignment: opts && opts.alignment ? opts.alignment : 'left',
+            lineHeight: 1,
+            noWrap: false
+        }, opts || {});
+    }
+
+    /** Celda de cuerpo de tabla. */
+    function td(texto, opts) {
+        return Object.assign({
+            text: texto,
+            fontSize: tamano.tabla,
+            color: color.texto,
+            margin: [0, 0, 0, 0],
+            noWrap: false,
+            lineHeight: 1.1
+        }, opts || {});
+    }
+
+    /** Fila [etiqueta, valor] de la tabla de datos de la portada (los dos centrados). `extra` se suma al valor. */
+    function filaDato(etiqueta, valor, extra) {
+        const fs = portada.datos.fontSize;
+        const e = { text: etiqueta, fontSize: fs, bold: true, color: color.texto, alignment: 'center' };
+        const v = Object.assign({ text: valor, fontSize: fs, color: color.texto, alignment: 'center' }, extra || {});
+        return [e, v];
+    }
+
+    // ===== Encabezado y pie de pagina =====
+    /** Encabezado: logo(s) a la izquierda, organizacion y nombre del documento al centro, codigo a la derecha, filete marino.
+     *  `logos`: dataURL del logo (un segundo logo, el del partner, va al lado; un hueco se deja con null). */
+    function encabezadoPagina(o) {
+        const H = encabezado;
+        const util = o.anchoUtil || pagina.anchoUtil;
+        const logos = o.logos || [];
+        let izquierda;
+        if (logos.length > 1) {
+            izquierda = {
+                width: H.logoAncho * 2 + 8,
+                columns: [
+                    logos[0] ? { image: logos[0], width: H.logoAncho, alignment: 'left' } : { text: '', width: H.logoAncho },
+                    logos[1] ? { image: logos[1], width: H.logoAncho, alignment: 'left', margin: [4, 0, 0, 0] } : { text: '', width: H.logoAncho }
+                ]
+            };
+        } else {
+            izquierda = logos[0] ? { image: logos[0], width: H.logoAncho, alignment: 'left' } : { text: '', width: H.logoAncho };
+        }
+        return {
+            margin: H.margen,
+            stack: [
+                {
+                    columns: [
+                        izquierda,
+                        {
+                            stack: [
+                                { text: o.organizacion, fontSize: H.organizacion.fontSize, color: color.primario, alignment: 'center' },
+                                { text: o.titulo, fontSize: H.titulo.fontSize, color: color.textoTenue, alignment: 'center', margin: [0, 2, 0, 0] }
+                            ],
+                            width: '*'
+                        },
+                        { text: o.codigo, fontSize: H.codigo.fontSize, color: color.primario, alignment: 'right', width: H.codigo.ancho, margin: [0, 5, 0, 0] }
+                    ]
+                },
+                { canvas: [{ type: 'line', x1: 0, y1: 5, x2: util, y2: 5, lineWidth: H.filete.grosor, lineColor: color.primario }] }
+            ]
+        };
+    }
+
+    /** Pie: filete, "(c) anio organizacion", codigo + version y "Pagina X de N" (X y N ya sin contar la portada). */
+    function piePagina(o) {
+        const F = pie;
+        const util = o.anchoUtil || pagina.anchoUtil;
+        return {
+            margin: F.margen,
+            stack: [
+                { canvas: [{ type: 'line', x1: 0, y1: 0, x2: util, y2: 0, lineWidth: F.filete.grosor, lineColor: F.filete.color }] },
+                {
+                    columns: [
+                        { text: '© ' + o.anio + ' ' + o.organizacion, fontSize: F.fontSize, color: color.textoTenue, width: '*' },
+                        { text: o.codigo, fontSize: F.fontSize, color: color.textoTenue, width: 'auto', alignment: 'center' },
+                        { text: 'Página ' + o.pagina + ' de ' + o.total, fontSize: F.fontSize, color: color.textoTenue, width: '*', alignment: 'right' }
+                    ],
+                    margin: [0, 5, 0, 0]
+                }
+            ]
+        };
+    }
+
+    /** Copyright de la portada (la portada no lleva pie): se dibuja desde el `background` del documento. */
+    function copyrightPortada(texto, margenesPagina) {
+        return function (paginaActual, tamanoPagina) {
+            if (paginaActual !== 1) return null;
+            return {
+                text: texto,
+                fontSize: pie.portada.fontSize,
+                italics: true,
+                color: color.pie,
+                alignment: 'center',
+                absolutePosition: { x: 0, y: tamanoPagina.height - 36 },
+                margin: [margenesPagina[0], 0, margenesPagina[2], 0]
+            };
+        };
+    }
+
+    // ===== Portada =====
+    /** Portada centrada: logo(s), organizacion emisora, subtitulo entre dos filetes, titulo ES y EN, banda marina con el sistema
+     *  y la tabla de datos. Termina con el salto de pagina. `compacta` achica logo y espacios para la hoja apaisada. */
+    function portadaBloques(o) {
+        const P = portada;
+        const util = o.anchoUtil || pagina.anchoUtil;
+        const compacta = !!o.compacta;
+        const logos = o.logos || [];
+        const orgs = o.organizaciones || [];
+        const content = [];
+        const logoAncho = compacta ? 44 : P.logoAncho;
+        const logoAnchoDoble = compacta ? 40 : P.logoAnchoDoble;
+        const margenLogo = compacta ? 8 : 14;
+
+        if (logos.length > 1) {
+            content.push({
+                columns: [
+                    { width: '*', stack: logos[0] ? [{ image: logos[0], width: logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, margenLogo] }] : [{ text: '', margin: [0, 35, 0, 0] }] },
+                    { width: '*', stack: [{ image: logos[1], width: logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, margenLogo] }] }
+                ]
+            });
+        } else if (logos[0]) {
+            content.push({ image: logos[0], width: logoAncho, alignment: 'center', margin: [0, 0, 0, margenLogo] });
+        } else {
+            content.push({ text: '', margin: [0, compacta ? 20 : 50, 0, 0] });
+        }
+
+        if (orgs.length > 1) {
+            const colOrg = function (t) { return { width: '*', text: String(t || '').toUpperCase(), fontSize: tamano.h1 + 2, color: color.primario, alignment: 'center' }; };
+            content.push({ columns: [colOrg(orgs[0]), colOrg(orgs[1])], margin: P.organizacion.margen });
+        } else {
+            content.push({ text: String(orgs[0] || '').toUpperCase(), fontSize: P.organizacion.fontSize, color: color.primario, alignment: 'center', margin: compacta ? [0, 0, 0, 8] : P.organizacion.margen });
+        }
+
+        content.push(filete({ x1: P.filete.x1, x2: util - P.filete.x1, grosor: P.filete.grosor }));
+        content.push({ text: o.subtitulo, fontSize: P.subtitulo.fontSize, color: color.texto, alignment: 'center', margin: P.subtitulo.margen });
+        content.push(filete({ x1: P.filete.x1, x2: util - P.filete.x1, grosor: P.filete.grosor }));
+
+        content.push({ text: String(o.titulo || '').toUpperCase(), fontSize: P.titulo.fontSize, color: color.primario, alignment: 'center', margin: compacta ? [0, 16, 0, 6] : P.titulo.margen });
+        content.push({ text: o.tituloEn || '', fontSize: P.tituloEn.fontSize, italics: true, color: color.textoSuave, alignment: 'center', margin: compacta ? [0, 0, 0, 12] : P.tituloEn.margen });
+
+        const bandaPila = [{ text: o.sistema, fontSize: P.banda.sistema, color: color.blanco, alignment: 'center' }];
+        if (o.sistemaSub) bandaPila.push({ text: o.sistemaSub, fontSize: P.banda.descripcion, color: color.blanco, alignment: 'center', margin: [0, 6, 0, 0] });
+        content.push({
+            table: { widths: ['*'], body: [[{ stack: bandaPila, fillColor: color.primario, margin: [0, 1, 0, 1], border: [false, false, false, false] }]] },
+            layout: layout('banda'),
+            margin: compacta ? [0, 0, 0, 14] : P.banda.margen
+        });
+
+        const filas = o.filasDatos || [];
+        if (filas.length > 0) {
+            const anchoDatos = o.anchoDatos || util;
+            const lado = Math.max(0, Math.floor((util - anchoDatos) / 2));
+            content.push({
+                table: { widths: escalarAnchos([P.datos.anchoEtiqueta, 300], 8, anchoDatos), body: filas, dontBreakRows: true },
+                layout: layout('portadaDatos'),
+                margin: [lado, 0, lado, 0]
+            });
+        }
+
+        content.push({ text: '', pageBreak: 'after' });
+        return content;
+    }
+
+    // ===== Indicadores (numeros clave) y barras de proporcion =====
+    /** Fila de recuadros con un numero clave cada uno: [{ l: 'ETIQUETA', v: valor, color }]. */
+    function indicadores(celdas) {
+        return {
+            table: {
+                widths: celdas.map(function () { return '*'; }),
+                body: [celdas.map(function (c) {
+                    return {
+                        stack: [
+                            { text: c.l, fontSize: tamano.mini, bold: true, color: color.secundario, characterSpacing: 0.5 },
+                            { text: String(c.v), fontSize: tamano.kpi, bold: true, color: c.color || color.primario, margin: [0, 2, 0, 0] }
+                        ],
+                        fillColor: color.fondoSuave,
+                        margin: [8, 5, 8, 5],
+                        border: [false, false, false, false]
+                    };
+                })]
+            },
+            layout: layout('sinBorde'),
+            margin: [0, 0, 0, 10]
+        };
+    }
+
+    /** Barra fina de proporcion (canvas) de `ancho` pt: `pct` por ciento relleno con `colorBarra` sobre fondo neutro. */
+    function barraProporcion(pct, colorBarra, ancho) {
+        const w = Math.max(0, Math.min(ancho, Math.round((pct / 100) * ancho)));
+        const cv = [{ type: 'rect', x: 0, y: 0, w: ancho, h: 5, r: 2.5, color: color.separador }];
+        if (w > 0) cv.push({ type: 'rect', x: 0, y: 0, w: Math.max(w, 5), h: 5, r: 2.5, color: colorBarra });
+        return { canvas: cv, margin: [0, 4, 0, 0] };
+    }
+
+    /** Layout de tarjeta de estado: borde del color dado, grueso a la izquierda (acento) y fino en el resto. */
+    function layoutCajaAcento(colorBorde, grosorAcento, grosor) {
+        const a = grosorAcento == null ? 4 : grosorAcento;
+        const w = grosor == null ? 2 : grosor;
+        return {
+            hLineWidth: function () { return w; },
+            vLineWidth: function (i, node) { return i === 0 ? a : (i === node.table.widths.length ? w : 0); },
+            hLineColor: function () { return colorBorde; },
+            vLineColor: function () { return colorBorde; }
+        };
+    }
+
+    /** Solo lineas horizontales: mas gruesa arriba y abajo de la tabla (`grosorExterior`) y fina entre filas (`grosorInterior`). */
+    function layoutReglaMarco(colorLinea, grosorExterior, grosorInterior) {
+        return {
+            hLineWidth: function (i, node) { return (i === 0 || i === node.table.body.length) ? grosorExterior : grosorInterior; },
+            vLineWidth: function () { return 0; },
+            hLineColor: function () { return colorLinea; }
+        };
+    }
+
+    /** Marca de agua elegida a mano en el informe de evidencias ('borrador' | 'confidencial' | 'aprobado'); null si no corresponde. */
+    function marcaAguaManual(clave) {
+        const base = { opacity: 0.1, bold: true, angle: -45 };
+        if (clave === 'borrador') return Object.assign({ text: 'BORRADOR', color: color.error, fontSize: 70 }, base);
+        if (clave === 'confidencial') return Object.assign({ text: 'CONFIDENCIAL', color: color.secundario, fontSize: 55 }, base);
+        if (clave === 'aprobado') return Object.assign({ text: 'APROBADO', color: color.marcaAprobado, fontSize: 65 }, base);
+        return null;
+    }
+
     /** Marca de agua segun el estado del documento ('approved' | 'in_review'); undefined si no corresponde. */
     function marcaAgua(estadoDoc) {
         if (estadoDoc === 'approved' || estadoDoc === 'locked') {
@@ -343,6 +616,12 @@
     function pageBreakBefore(actual, siguientes) {
         if (actual.headlineLevel && siguientes.length === 0) return false;
         return !!(actual.headlineLevel && actual.startPosition && actual.startPosition.top > pagina.umbralTitulo);
+    }
+
+    /** pageBreakBefore de la hoja apaisada: igual que el de la vertical, con el umbral de la apaisada. */
+    function pageBreakBeforeApaisado(actual, siguientes) {
+        if (actual.headlineLevel && siguientes.length === 0) return false;
+        return !!(actual.headlineLevel && actual.startPosition && actual.startPosition.top > pagina.apaisada.umbralTitulo);
     }
 
     VS.tema = {
@@ -367,7 +646,22 @@
         encabezado: encabezado,
         pie: pie,
         marcaAgua: marcaAgua,
+        marcaAguaManual: marcaAguaManual,
+        anchoDisponible: anchoDisponible,
+        escalarAnchos: escalarAnchos,
+        th: th,
+        td: td,
+        filaDato: filaDato,
+        encabezadoPagina: encabezadoPagina,
+        piePagina: piePagina,
+        copyrightPortada: copyrightPortada,
+        portadaBloques: portadaBloques,
+        indicadores: indicadores,
+        barraProporcion: barraProporcion,
+        layoutCajaAcento: layoutCajaAcento,
+        layoutReglaMarco: layoutReglaMarco,
         pageBreakBefore: pageBreakBefore,
+        pageBreakBeforeApaisado: pageBreakBeforeApaisado,
         // Margenes de celda por defecto (el relleno lo pone el layout; la celda solo agrega un respiro vertical)
         celda: { margen: [0, 0, 0, 0], margenCompacto: [0, 0, 0, 0], lineHeight: 1.1 },
         // Relleno de fila alterno: el formato DRP no usa cebra (devuelve null). Para activarla, devolver un color de fondo.

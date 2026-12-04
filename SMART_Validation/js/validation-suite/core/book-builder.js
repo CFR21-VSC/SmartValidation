@@ -286,11 +286,7 @@
             }
             content.push({
                 table: { widths: [130, '*'], body: metaRows },
-                layout: {
-                    hLineWidth: (i, node) => (i === 0 || i === node.table.body.length) ? 1 : 0.5,
-                    vLineWidth: () => 0,
-                    hLineColor: () => T.color.separador
-                },
+                layout: T.layoutReglaMarco(T.color.separador, 1, 0.5),
                 margin: [50, 0, 50, 20]
             });
 

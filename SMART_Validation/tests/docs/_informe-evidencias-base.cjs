@@ -29,8 +29,13 @@ async function abrir(opts = {}) {
   page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message.slice(0, 300)));
   await page.route('https://sv.test/**', (r) => r.fulfill({ body: '<html><body><div id="x"></div><button id="btnConfirmExportProject"></button></body></html>', contentType: 'text/html' }));
   await page.goto('https://sv.test/');
-  for (const s of ['lib/pdfmake.min.js', 'lib/vfs_fonts.js']) await page.addScriptTag({ path: path.join(SV, s) });
+  // Igual que la aplicacion: pdfMake, las fuentes y el tema de documentos (js/validation-suite/core/tema-documentos.js) antes del informe.
+  for (const s of ['lib/pdfmake.min.js', 'lib/vfs_fonts.js', 'js/validation-suite/core/tema-documentos.js']) await page.addScriptTag({ path: path.join(SV, s) });
   await page.evaluate((o) => {
+    // logo ficticio (cuadrado generado aca): en la aplicacion es el de la configuracion de la organizacion
+    const lg = document.createElement('canvas'); lg.width = 40; lg.height = 40;
+    const gl = lg.getContext('2d'); gl.fillStyle = '#1e3a5f'; gl.fillRect(0, 0, 40, 40); gl.fillStyle = '#fff'; gl.fillRect(10, 10, 20, 20);
+    window.VS_LOGO_DATAURL = lg.toDataURL('image/png');
     window.__imgs = {};
     window.__alerts = [];
     window.__drp = [];

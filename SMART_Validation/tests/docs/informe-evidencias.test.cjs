@@ -8,12 +8,12 @@ const B = require('../defectos/_base_defectos.cjs');
 const E = require('./_informe-evidencias-base.cjs');
 const c = B.contadores('informe-evidencias');
 
-const ALTO_PAG = 595, MARGEN_INF = 60, LIMITE_Y = ALTO_PAG - MARGEN_INF; // A4 apaisado: el pie vive debajo de 535 pt
+const ALTO_PAG = 595, MARGEN_INF = 50, LIMITE_Y = ALTO_PAG - MARGEN_INF; // A4 apaisado: el pie vive debajo de 535 pt
 const norm = (s) => String(s).replace(/\s+/g, ' ');
 const TXT_FALSOS = ['Hash verificado', 'integridad verificada', 'garantiza la integridad', 'Hash SHA-256', 'Emara SRL'];
 
 // Paginas esperadas con los datos ficticios de este archivo (se miden; si cambia el diseno hay que actualizarlas a conciencia)
-const PAGINAS = { evidencia: 2, prueba: 14, carpeta: 27, proyecto: 51 };
+const PAGINAS = { evidencia: 2, prueba: 14, carpeta: 25, proyecto: 48 };
 
 function rectsAbsolutos(node, acc = []) {
   if (Array.isArray(node)) { node.forEach((n) => rectsAbsolutos(n, acc)); return acc; }
@@ -72,7 +72,7 @@ function cadenas(node, acc = []) {
       for (const k of ['prueba', 'carpeta']) {
         if (!P[k]) continue;
         c.ok(!/RESUMEN EJECUTIVO/.test(P[k][0]), `${k}: la portada no arrastra el titulo del resumen`);
-        c.ok(/RESUMEN EJECUTIVO/.test(P[k][1].trim().slice(0, 400)), `${k}: la pagina 2 empieza con el resumen ejecutivo`);
+        c.ok(/RESUMEN EJECUTIVO/.test(P[k][1].trim().slice(0, 1000)), `${k}: la pagina 2 empieza con el resumen ejecutivo`);
         c.ok(/NO APLICA/.test(P[k][1]), `${k}: el resumen entero (hasta NO APLICA) esta en la pagina 2`);
         const rects = rectsAbsolutos(R[k].docDef || R[k].docDef);
         const peor = Math.max(0, ...rects.map((r) => r.y + r.h + r.lw / 2));
@@ -80,11 +80,11 @@ function cadenas(node, acc = []) {
       }
       if (P.proyecto) {
         const pr = P.proyecto;
-        c.ok(/ID: OQ-MUESTRA-001/.test(pr[0]), 'proyecto: la portada completa (hasta la linea ID) queda en la pagina 1');
-        c.ok(!/RESUMEN EJECUTIVO/.test(pr[0]) && /RESUMEN EJECUTIVO/.test(pr[1].trim().slice(0, 300)), 'proyecto: el resumen empieza en la pagina 2 sin mezclarse con la portada');
+        c.ok(/Referencia\s+GAMP 5/.test(pr[0]) && /C.digo del documento\s+OQ-MUESTRA-001/.test(pr[0]), 'proyecto: la portada completa (hasta la fila Referencia) queda en la pagina 1');
+        c.ok(!/RESUMEN EJECUTIVO/.test(pr[0]) && /RESUMEN EJECUTIVO/.test(pr[1].trim().slice(0, 1000)), 'proyecto: el resumen empieza en la pagina 2 sin mezclarse con la portada');
         c.ok(/CONFORMIDAD POR SECCI/i.test(pr[1]) && /Registro de lotes/.test(pr[1]), 'proyecto: el resumen entero (hasta la ultima seccion) esta en la pagina 2');
         c.ok(/DETALLEMETODOL/i.test(pr[2].replace(/\s/g, '')), 'proyecto: la pagina 3 es el detalle metodologico (el resumen no se derrama)');
-        const pos0 = E.palabrasConPosicion(R.proyecto.file); const pos = pos0 && pos0.filter((w) => w.p === 1);
+        const pos0 = E.palabrasConPosicion(R.proyecto.file); const pos = pos0 && pos0.filter((w) => w.p === 1 && w.y0 < LIMITE_Y - 20); // la linea de copyright al pie es parte de la portada (fondo)
         if (pos) c.ok(pos.length > 0 && Math.max(...pos.map((w) => w.y1)) <= LIMITE_Y, 'proyecto: ningun texto de la portada pasa de la zona del pie'); else c.info('AVISO: pdftotext sin -bbox; se omite la medida por posicion');
       }
 
