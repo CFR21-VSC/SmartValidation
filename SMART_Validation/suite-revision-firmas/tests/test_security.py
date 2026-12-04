@@ -170,3 +170,39 @@ def test_comment_rate_limit_per_user(drp_client, monkeypatch):
         for i in range(4)
     ]
     assert codes == [200, 200, 200, 429], codes
+
+
+# ── Carácter NUL en cuerpos JSON (PostgreSQL lo rechaza con error interno) ─────────────────────────
+
+_BS = chr(92)  # una barra invertida; se arma así para no confundir los escapes de JSON con los de Python
+
+
+def _usuario_json(usuario: str, nombre_json: str) -> str:
+    return ('{"username": "%s", "email": "%s@example.com", "display_name": "%s", "role": "cliente"}'
+            % (usuario, usuario, nombre_json))
+
+
+def test_nul_en_textos_json_se_quita_y_el_backslash_literal_se_conserva(drp_client):
+    """Un U+0000 dentro de un texto JSON se elimina antes de llegar a la ruta; una barra invertida
+    escapada seguida del texto u0000 (que NO es un NUL) se conserva tal cual."""
+    from app.db import get_db
+    cab = {"Content-Type": "application/json"}
+    nul = _BS + "u0000"
+    r = drp_client.post("/users", content=_usuario_json("nul-uno", "Ana" + nul + " Perez"), headers=cab)
+    assert r.status_code == 200, r.text
+    r = drp_client.post("/users", content=_usuario_json("nul-dos", "x" + _BS + _BS + "u0000y"), headers=cab)
+    assert r.status_code == 200, r.text
+    nombres = {row["username"]: row["display_name"] for row in
+               get_db().execute("SELECT username, display_name FROM rf_users WHERE username LIKE 'nul-%'").fetchall()}
+    assert nombres["nul-uno"] == "Ana Perez"
+    assert nombres["nul-dos"] == "x" + _BS + "u0000y"  # barra + u0000 literales: ningun NUL
+
+
+def test_quitar_nul_solo_toca_el_escape_real():
+    from app.sanitize import quitar_nul
+    nul = (_BS + "u0000").encode()
+    assert quitar_nul(b'{"a": "' + nul + nul + b'b"}') == b'{"a": "b"}'
+    literal = (_BS + _BS + "u0000").encode()  # barra escapada + texto u0000
+    assert quitar_nul(b'{"a": "' + literal + b'"}') == b'{"a": "' + literal + b'"}'
+    assert quitar_nul(b'{"a": "' + (_BS * 3).encode() + b"u0000" + b'"}') == b'{"a": "' + (_BS * 2).encode() + b'"}'
+    assert quitar_nul(b"%PDF-1.4 binario sin json") == b"%PDF-1.4 binario sin json"
