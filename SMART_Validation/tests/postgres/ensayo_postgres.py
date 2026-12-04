@@ -608,7 +608,9 @@ for nombre, im in (("captura de pantalla 1280x720", captura(1280, 720, 1)), ("ca
     raw = buf.getvalue()
     uri = "data:image/png;base64," + base64.b64encode(raw).decode()
     nuevo, info = image_opt.optimizar_data_uri(uri)
-    filas.append({"nombre": nombre, "recibido": len(raw), "guardado_antes": info["bytes"], "formato_antes": "webp" if info.get("formato") == "webp" else ("png optimizado" if info["optimizado"] else "sin cambio")})
+    ahora = image_opt.comprimir_sin_perdida(raw)
+    filas.append({"nombre": nombre, "recibido": len(raw), "guardado_antes": info["bytes"], "guardado_ahora": len(ahora["bytes"]), "ms": ahora["ms"],
+                  "formato_antes": "webp" if info.get("formato") == "webp" else ("png optimizado" if info["optimizado"] else "sin cambio")})
 print(json.dumps(filas))
 '''
 
@@ -625,59 +627,87 @@ def punto9(ctx):
     adm.llamar("POST", f"/api/projects/{pid}/members", {"user_id": uid_ana})
     cid = lambda u: f"{pid}_PLA-001_evidence_{u}"
 
-    # 1.2: JSON, bytes tal como llegan (el servidor trae Pillow: antes recodificaba este PNG a WebP)
+    # Compresion unica sin perdida en el servidor (decision 6): el navegador sube tal cual y manda la huella de lo que envia;
+    # el servidor verifica, comprime UNA vez (con Pillow, que la imagen lleva) y responde las dos huellas.
     pil = "PIL" in sh(["docker", "exec", APP, "python", "-c", "import PIL;print('PIL')"], check=False)
     b = _png_zlib(240, 160, nivel=1)
+    esp = hashlib.sha256(b).hexdigest()
     uri = "data:image/png;base64," + base64.b64encode(b).decode()
     est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{cid('j1')}", {"data": uri})
-    anotar(9, "subida JSON de un PNG: 200 con su huella", est == 200 and js.get("sha256") == hashlib.sha256(b).hexdigest(), f"{est} {js}")
+    guardada = js.get("sha256")
+    anotar(9, "subida JSON de un PNG: 200 con las dos huellas (sha256_recibido = la enviada)",
+           est == 200 and js.get("sha256_recibido") == esp and bool(guardada), f"{est} {js}")
     fila = psql(f"SELECT sha256, orig_sha256, size_bytes, mime, width, height, storage, created_by, recodificada_antes "
                 f"FROM evidence_images WHERE compound_id='{cid('j1')}'")
     f = fila[0] if fila else []
-    esp = hashlib.sha256(b).hexdigest()
-    anotar(9, "Postgres: sha256 == orig_sha256 == huella de lo enviado, tamano y tipo reales (sin recodificar)",
-           len(f) == 9 and f[0] == esp and f[1] == esp and f[2] == str(len(b)) and f[3] == "image/png" and f[4:6] == ["240", "160"]
-           and f[6] == "db" and f[7] == "analista-prueba" and f[8] == "0", f"Pillow en la imagen: {pil}; fila: {f}")
-    est, js, _ = ana.llamar("GET", f"/api/projects/{pid}/evidence/{cid('j1')}")
-    anotar(9, "la ruta JSON devuelve los mismos bytes", est == 200 and js.get("data") == uri, str(est))
-    est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{cid('mal')}",
-                            {"data": "data:text/html;base64," + base64.b64encode(b"<html></html>").decode()})
+    anotar(9, "Postgres: sha256 = lo guardado, orig_sha256 = lo recibido, tamano y tipo reales, marca de comprimida solo si hubo compresion",
+           len(f) == 9 and f[0] == guardada and f[1] == esp and f[2] == str(js.get("size")) and f[4:6] == ["240", "160"]
+           and f[6] == "db" and f[7] == "analista-prueba"
+           and ((f[3] == "image/webp" or f[3] == "image/png") if pil else f[3] == "image/png")
+           and (f[8] in ("0", "2") if pil else f[8] == "0"), f"Pillow en la imagen: {pil}; fila: {f}")
+    est, js2, _ = ana.llamar("GET", f"/api/projects/{pid}/evidence/{cid('j1')}")
+    anotar(9, "la ruta JSON devuelve los bytes guardados (su huella es sha256)", est == 200 and hashlib.sha256(
+        base64.b64decode((js2.get("data") or "").split(",", 1)[-1])).hexdigest() == guardada, str(est))
+    est, js3, _ = ana.llamar("POST", f"/api/projects/{pid}/evidence/{cid('mal')}",
+                             {"data": "data:text/html;base64," + base64.b64encode(b"<html></html>").decode()})
     anotar(9, "un archivo que no es imagen da 415 y no se guarda", est == 415 and psql1(
-        f"SELECT count(*) FROM evidence_images WHERE compound_id='{cid('mal')}'") == "0", f"{est} {js.get('reason')}")
+        f"SELECT count(*) FROM evidence_images WHERE compound_id='{cid('mal')}'") == "0", f"{est} {js3.get('reason')}")
 
-    # 1.3: PUT binario confirmado con huella y GET binario con cache
+    # PUT binario confirmado con huella y GET binario con cache
     b2 = _png_zlib(200, 120, nivel=1, azar=5)
     h2 = hashlib.sha256(b2).hexdigest()
     est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b1')}/file", b2, {"X-Content-SHA256": h2})
-    anotar(9, "PUT binario con huella correcta: 201", est == 201 and json.loads(crudo).get("sha256") == h2, f"{est} {crudo[:120]}")
+    r2 = json.loads(crudo) if crudo[:1] == b"{" else {}
+    g2 = r2.get("sha256")
+    anotar(9, "PUT binario con huella correcta: 201 y sha256_recibido = la enviada", est == 201 and r2.get("sha256_recibido") == h2 and bool(g2), f"{est} {crudo[:160]}")
     est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b2')}/file", b2, {"X-Content-SHA256": "0" * 64})
     anotar(9, "PUT binario con huella equivocada: 422 y nada guardado", est == 422 and psql1(
         f"SELECT count(*) FROM evidence_images WHERE compound_id='{cid('b2')}'") == "0", f"{est}")
-    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={h2}")
-    anotar(9, "GET binario: mismos bytes, tipo real y cache inmutable",
-           est == 200 and crudo == b2 and cab.get("Content-Type") == "image/png"
-           and cab.get("Cache-Control") == "private, max-age=31536000, immutable" and cab.get("X-Content-SHA256") == h2
+    est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b1')}/file", b2, {"X-Content-SHA256": h2})
+    anotar(9, "reenvio identico: 200, misma huella guardada, sin recomprimir ni duplicar", est == 200 and json.loads(crudo).get("sha256") == g2
+           and psql1(f"SELECT count(*) FROM audit_events WHERE action='evidence_upload' AND project_id='{pid}' AND detail LIKE '%b1%'") == "1", f"{est}")
+    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={g2}")
+    anotar(9, "GET binario: bytes con la huella guardada, tipo real y cache inmutable",
+           est == 200 and hashlib.sha256(crudo).hexdigest() == g2 and cab.get("Content-Type") in ("image/png", "image/webp")
+           and cab.get("Cache-Control") == "private, max-age=31536000, immutable" and cab.get("X-Content-SHA256") == g2
            and cab.get("Content-Encoding") is None, f"{est} {cab.get('Content-Type')} {cab.get('Cache-Control')}")
-    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={h2}",
-                                 cab={"If-None-Match": f'"{h2}"'})
+    guardados_b1 = crudo
+    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={g2}",
+                                 cab={"If-None-Match": f'"{g2}"'})
     anotar(9, "GET binario con If-None-Match: 304 sin cuerpo", est == 304 and not crudo, str(est))
+    if pil:
+        # Compresion real, en la imagen de la app: lo guardado es mas chico, es WebP o PNG y tiene los MISMOS pixeles
+        chequeo = (r"import sys,json,io,base64;from PIL import Image;d=json.load(sys.stdin);"
+                   r"a=Image.open(io.BytesIO(base64.b64decode(d['a'])));a.load();b=Image.open(io.BytesIO(base64.b64decode(d['b'])));b.load();"
+                   r"print('IGUALES' if a.size==b.size and a.convert('RGBA').tobytes()==b.convert('RGBA').tobytes() else 'DISTINTAS')")
+        try:
+            veredicto = sh(["docker", "exec", "-i", APP, "python", "-c", chequeo],
+                           entrada=json.dumps({"a": base64.b64encode(b2).decode(), "b": base64.b64encode(guardados_b1).decode()})).strip()
+        except Exception as exc:
+            veredicto = "error: " + str(exc)[:120]
+        anotar(9, "la captura se comprimio sin perdida: mas chica y con los mismos pixeles",
+               g2 != h2 and len(guardados_b1) < len(b2) * 0.9 and veredicto.endswith("IGUALES"),
+               f"recibido {len(b2)} B, guardado {len(guardados_b1)} B, {veredicto}")
+        anotar(9, "la fila queda marcada como comprimida (2) y el reinicio no la toma por recodificada",
+               psql1(f"SELECT recodificada_antes FROM evidence_images WHERE compound_id='{cid('b1')}'") == "2", "")
     b3 = _png_zlib(200, 120, nivel=1, azar=6)
     h3 = hashlib.sha256(b3).hexdigest()
     est, crudo, cab = llamar_bin(ana, "PUT", f"/api/projects/{pid}/evidence/{cid('b1')}/file", b3, {"X-Content-SHA256": h3})
-    anotar(9, "PUT que reemplaza: 200 y el evento guarda huella anterior y nueva", est == 200 and any(
-        h2[:12] in (x[0] if x else "") and h3[:12] in (x[0] if x else "")
+    g3 = (json.loads(crudo).get("sha256") if est == 200 else None)
+    anotar(9, "PUT que reemplaza: 200 y el evento guarda huella anterior y nueva (las guardadas)", est == 200 and bool(g3) and any(
+        g2[:12] in (x[0] if x else "") and g3[:12] in (x[0] if x else "")
         for x in psql(f"SELECT detail FROM audit_events WHERE action='evidence_replace' AND project_id='{pid}'")),
         f"{est}")
-    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={h2}")
+    est, crudo, cab = llamar_bin(ana, "GET", f"/api/projects/{pid}/evidence/{cid('b1')}/file?v={g2}")
     anotar(9, "GET con la version vieja: 404 version_cambio", est == 404 and b"version_cambio" in crudo, f"{est}")
     est, js, _ = ana.llamar("GET", f"/api/projects/{pid}/evidence?index=1")
     ind = (js.get("index") or {}).get(cid("b1"), {})
-    anotar(9, "el indice sigue con {sha256, size} y suma mime y dimensiones",
-           ind.get("sha256") == h3 and ind.get("size") == len(b3) and ind.get("mime") == "image/png"
-           and (ind.get("width"), ind.get("height")) == (200, 120), str(ind))
+    anotar(9, "el indice: sha256 = guardada, orig_sha256 = recibida, mas tipo y dimensiones",
+           ind.get("sha256") == g3 and ind.get("mime") in ("image/png", "image/webp") and (ind.get("width"), ind.get("height")) == (200, 120)
+           and (ind.get("orig_sha256") == h3 if g3 != h3 else "orig_sha256" not in ind), str(ind))
     est, js, _ = sup.llamar("GET", "/admin/evidence/storage-status")
-    anotar(9, "storage-status muestra las recodificadas y los contadores", est == 200 and "recodificadas_antes" in js
-           and js.get("pedidos_desde_arranque", {}).get("put_binario", 0) >= 2, f"{est} {str(js)[:200]}")
+    anotar(9, "storage-status muestra las recodificadas, las comprimidas y los contadores", est == 200 and "recodificadas_antes" in js
+           and "comprimidas_sin_perdida" in js and js.get("pedidos_desde_arranque", {}).get("put_binario", 0) >= 2, f"{est} {str(js)[:200]}")
 
     # migracion en Postgres: una fila vieja con huellas distintas queda marcada al reiniciar y no se reescribe
     vieja = cid("vieja")
@@ -705,7 +735,7 @@ def punto9(ctx):
     try:
         out = sh(["docker", "exec", "-i", APP, "python", "-"], entrada=_MEDIR).strip().splitlines()[-1]
         filas = json.loads(out)
-        tabla = "; ".join(f"{x['nombre']}: recibido {x['recibido']} B, antes se guardaba {x['guardado_antes']} B ({x['formato_antes']})"
+        tabla = "; ".join(f"{x['nombre']}: recibido {x['recibido']} B, antes se guardaba {x['guardado_antes']} B ({x['formato_antes']}), ahora {x['guardado_ahora']} B en {x['ms']} ms"
                           for x in filas)
         HALLAZGOS.append("MEDICION P9 (almacenamiento): " + tabla)
         anotar(9, "medicion de crecimiento de almacenamiento hecha", True, tabla[:200])
