@@ -7,7 +7,9 @@ Analiza documentos JSON del ciclo de validación y produce:
   - Elementos huérfanos en el Excel de ejecución
 """
 
+import itertools
 import re
+import sys
 import base64
 import io
 from typing import Any
@@ -22,9 +24,11 @@ from .models import (
     TraceabilityStats, MatrixRow,
 )
 
-URS_RE    = re.compile(r'^URS-(\d+)$')
-URS_NF_RE = re.compile(r'^URS-NF-(\d+)$')
-RA_RE     = re.compile(r'^RA-(\d+)$')
+_MAX_FILAS_EXCEL = 100_000   # filas de la hoja de ejecucion que se leen como maximo
+
+URS_RE    = re.compile(r'^URS-(\d{1,9})$')
+URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
+RA_RE     = re.compile(r'^RA-(\d{1,9})$')
 TC_RE     = re.compile(r'^TC-(IQ|OQ|PQ)-\d+$')
 
 def _text(cell) -> str:
@@ -400,7 +404,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
         try:
             import openpyxl   # perezoso: solo se carga cuando llega un Excel de ejecucion
             raw = base64.b64decode(excel_b64)
-            wb  = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
+            wb  = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
             ws  = wb.active
             rows_iter = ws.iter_rows(values_only=True)
             headers   = [str(h or '').strip() for h in next(rows_iter, [])]
@@ -412,9 +416,9 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                 executed_ids: set[str] = set()
                 valid_results = {'PASA', 'NO PASA', 'PASA CON OBSERVACIONES', 'N/A'}
 
-                for row in rows_iter:
-                    tc_id  = str(row[tc_idx]  or '').strip()
-                    result = str(row[res_idx] or '').strip().upper()
+                for row in itertools.islice(rows_iter, _MAX_FILAS_EXCEL):
+                    tc_id  = str((row[tc_idx] if tc_idx < len(row) else '') or '').strip()
+                    result = str((row[res_idx] if res_idx < len(row) else '') or '').strip().upper()
                     if tc_id:
                         executed_ids.add(tc_id)
                     if TC_RE.match(tc_id) and result not in valid_results:
@@ -427,7 +431,10 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                         issue='SIN_RESULTADO',
                     ))
         except Exception as e:
-            coherence.append(CoherenceIssue(docType='Excel', issue=f'Error procesando Excel: {e}', severity='MENOR'))
+            # Solo el nombre de la excepcion al registro: el texto puede traer datos del archivo.
+            sys.stderr.write(f'[motor] Excel de ejecucion no procesable: {type(e).__name__}\n')
+            coherence.append(CoherenceIssue(docType='Excel', issue='No se pudo leer el Excel de ejecución. '
+                                            'Revisá que sea un .xlsx válido y volvé a cargarlo.', severity='MENOR'))
 
     # ── Matriz de trazabilidad ────────────────────────────────────────────
     matrix: list[MatrixRow] = []
