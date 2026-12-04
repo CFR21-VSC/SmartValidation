@@ -2303,7 +2303,7 @@ def _send_email(to: str, subject: str, html: str) -> None:
         return
     day, _month = _budget_periods()
     if _budget_take([("email", day, _EMAIL_DAILY_LIMIT)]):
-        sys.stderr.write(f"[email] tope diario de {_EMAIL_DAILY_LIMIT} emails alcanzado -- no se envía a {to}\n")
+        sys.stderr.write(f"[email] tope diario de {_EMAIL_DAILY_LIMIT} emails alcanzado -- no se envía\n")
         return
 
     def _worker():
@@ -2320,9 +2320,9 @@ def _send_email(to: str, subject: str, html: str) -> None:
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 if resp.status not in (200, 201):
-                    sys.stderr.write(f"[email] HTTP {resp.status} enviando a {to}\n")
+                    sys.stderr.write(f"[email] HTTP {resp.status} al enviar\n")
         except Exception as exc:
-            sys.stderr.write(f"[email] Falló envío a {to}: {exc}\n")
+            sys.stderr.write(f"[email] Falló el envío: {type(exc).__name__}\n")
 
     threading.Thread(target=_worker, daemon=True).start()
 

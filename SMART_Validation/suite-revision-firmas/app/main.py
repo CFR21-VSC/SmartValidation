@@ -106,15 +106,8 @@ def bootstrap_superadmin() -> None:
     Mismo patrón que SUPERADMIN_USERNAME en la Suite de Validación, pero
     esta cuenta es completamente independiente de aquella.
 
-    Logging temporal (2026-08-30): se agregó para diagnosticar un 401 persistente
-    en el primer deploy a producción, sin poder inspeccionar la tabla rf_users
-    directamente desde el panel de Railway. Sacar una vez confirmado el problema."""
-    print(
-        f"[bootstrap] RF_SUPERADMIN_USERNAME={config.SUPERADMIN_USERNAME!r} "
-        f"password_set={bool(config.SUPERADMIN_PASSWORD)} "
-        f"(len={len(config.SUPERADMIN_PASSWORD)})",
-        flush=True,
-    )
+    El registro de arranque no escribe el nombre de usuario, el id ni el largo
+    de la clave: solo dice si la cuenta ya existia o se creo."""
     if not config.SUPERADMIN_USERNAME or not config.SUPERADMIN_PASSWORD:
         print("[bootstrap] omitido: falta RF_SUPERADMIN_USERNAME o RF_SUPERADMIN_PASSWORD", flush=True)
         return
@@ -124,7 +117,7 @@ def bootstrap_superadmin() -> None:
             "SELECT id FROM rf_users WHERE username=?", (config.SUPERADMIN_USERNAME,)
         ).fetchone()
         if existing:
-            print(f"[bootstrap] usuario '{config.SUPERADMIN_USERNAME}' ya existe (id={existing['id']}), omitido", flush=True)
+            print("[bootstrap] la cuenta de superadmin ya existe, omitido", flush=True)
             return
         now = time.time()
         new_id = str(uuid.uuid4())
@@ -140,7 +133,7 @@ def bootstrap_superadmin() -> None:
             ),
         )
         db.commit()
-        print(f"[bootstrap] usuario '{config.SUPERADMIN_USERNAME}' creado OK (id={new_id})", flush=True)
+        print("[bootstrap] cuenta de superadmin creada", flush=True)
     except Exception:
         import traceback
         print("[bootstrap] ERROR creando el superadmin:", flush=True)
