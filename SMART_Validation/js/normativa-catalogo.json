@@ -488,6 +488,11 @@
    "citaCorta": "EU GMP Anexo 11 (versión 2011)",
    "citaLarga": "EU GMP, Anexo 11 (versión de enero de 2011)",
    "estado": "confirmada",
+   "version": "2011",
+   "equivaleA": {
+    "id": "ar-anmat-4159-anexo6",
+    "estado": "presunto"
+   },
    "nota": "Sigue vigente la versión de 2011. La revisión publicada como borrador el 07/07/2025 no estaba adoptada según fuentes secundarias de noviembre de 2026. Sin numerales cargados."
   },
   {
@@ -497,7 +502,11 @@
    "citaCorta": "PIC/S PE 009, Anexo 11",
    "citaLarga": "PIC/S PE 009, Anexo 11",
    "estado": "a_confirmar",
-   "nota": "Sin numerales cargados."
+   "equivaleA": {
+    "id": "ar-anmat-4159-anexo6",
+    "estado": "presunto"
+   },
+   "nota": "Misma estructura de 17 puntos que ANMAT Anexo 6 (se presume, sin confirmar contra el texto). Sin numerales cargados."
   },
   {
    "id": "us-fda-21cfr11",
@@ -525,6 +534,55 @@
    "citaLarga": "ICH Q9(R1)",
    "estado": "confirmada",
    "nota": "Se cita sin número de sección."
+  },
+  {
+   "id": "oms-trs1019-anexo3-ap5",
+   "grupo": "Internacional",
+   "entidad": "OMS",
+   "citaCorta": "OMS TRS 1019, Anexo 3, Apéndice 5",
+   "citaLarga": "OMS, Serie de Informes Técnicos 1019 (Informe 53, 2019), Anexo 3 \"Buenas prácticas de fabricación: directrices sobre validación\", Apéndice 5 \"Validación de sistemas computarizados\"",
+   "estado": "a_confirmar",
+   "nota": "Título confirmado; estructura interna no leída. Sin puntos."
+  },
+  {
+   "id": "oms-trs1033-anexo4",
+   "grupo": "Internacional",
+   "entidad": "OMS",
+   "citaCorta": "OMS TRS 1033, Anexo 4",
+   "citaLarga": "OMS, Serie de Informes Técnicos 1033 (2021), Anexo 4 \"Directriz sobre integridad de datos\"",
+   "estado": "a_confirmar",
+   "nota": "Reemplaza al Anexo 5 del TRS 996. Tiene una sección de sistemas computarizados; estructura interna no leída. Sin puntos."
+  },
+  {
+   "id": "ops-remite-oms",
+   "grupo": "Internacional",
+   "entidad": "OPS",
+   "citaCorta": "OPS (difunde las normas de la OMS)",
+   "citaLarga": "OPS (Organización Panamericana de la Salud): sin norma propia sobre sistemas computarizados; difunde las de la OMS (Red PARF)",
+   "estado": "a_confirmar",
+   "equivaleA": {
+    "id": "oms-trs1019-anexo3-ap5",
+    "estado": "presunto"
+   },
+   "nota": "Entidad que remite a la OMS, sin cita propia."
+  },
+  {
+   "id": "cl-isp-nt127",
+   "grupo": "Latinoamérica",
+   "entidad": "ISP / Ministerio de Salud (Chile)",
+   "citaCorta": "Norma Técnica N° 127 (BPM)",
+   "citaLarga": "Norma Técnica N° 127 de Buenas Prácticas de Manufactura (Decreto Exento 28 de 2012; actualizada por Decreto Exento 159 de 2013, Decreto Exento 65 de 2020 y un decreto de 2025)",
+   "estado": "a_confirmar",
+   "nota": "Según fuentes secundarias, la validación de sistemas computarizados está en el Anexo 1 \"Validación\"; numeración sin verificar. No usar la referencia a \"Anexo 5\" de una guía vieja. Sin puntos."
+  },
+  {
+   "id": "ec-arcsa-de-008-2018",
+   "grupo": "Latinoamérica",
+   "entidad": "ARCSA (Ecuador)",
+   "citaCorta": "Resolución ARCSA-DE-008-2018-JCGO",
+   "citaLarga": "Resolución ARCSA-DE-008-2018-JCGO (BPM para laboratorios farmacéuticos), reformada por ARCSA-DE-2022-018-AKRG",
+   "estado": "a_confirmar",
+   "nota": "Hay una norma sustitutiva de 2025 (ARCSA-DE-2025-053-DASP) cuyo alcance no quedó claro. No se encontró dónde trata sistemas computarizados. Sin puntos."
   }
  ]
 }

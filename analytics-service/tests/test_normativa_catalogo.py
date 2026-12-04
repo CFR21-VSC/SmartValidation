@@ -19,7 +19,8 @@ def test_el_catalogo_es_json_valido_y_tiene_las_normas_pedidas(cat):
     assert len(ids) == len(set(ids)), 'ids repetidos'
     assert {'ar-anmat-4159-anexo6', 'br-anvisa-in134-2022', 'mx-cofepris-nom059-2015', 'co-res1160-2016',
             'pe-ds021-2018-sa', 'eu-gmp-anexo11-2011', 'pics-pe009-anexo11', 'us-fda-21cfr11', 'ispe-gamp5',
-            'ich-q9'} <= set(ids)
+            'ich-q9', 'oms-trs1019-anexo3-ap5', 'oms-trs1033-anexo4', 'ops-remite-oms', 'cl-isp-nt127',
+            'ec-arcsa-de-008-2018'} <= set(ids)
 
 
 def test_campos_estados_y_grupos_validos(cat):
@@ -54,13 +55,15 @@ def test_anmat_puntos_sin_numerales(cat):
 
 def test_peru_y_las_internacionales_no_inventan_puntos(cat):
     assert not normativa.norma('pe-ds021-2018-sa').get('puntos')
-    for i in ('eu-gmp-anexo11-2011', 'pics-pe009-anexo11', 'us-fda-21cfr11', 'ispe-gamp5', 'ich-q9'):
+    for i in ('eu-gmp-anexo11-2011', 'pics-pe009-anexo11', 'us-fda-21cfr11', 'ispe-gamp5', 'ich-q9',
+              'oms-trs1019-anexo3-ap5', 'oms-trs1033-anexo4', 'ops-remite-oms', 'cl-isp-nt127', 'ec-arcsa-de-008-2018'):
         assert not normativa.norma(i).get('puntos'), i
 
 
 def test_las_regionales_sin_verificar_estan_marcadas(cat):
     for i in ('br-anvisa-in134-2022', 'mx-cofepris-nom059-2015', 'co-res1160-2016', 'pe-ds021-2018-sa',
-              'pics-pe009-anexo11'):
+              'pics-pe009-anexo11', 'oms-trs1019-anexo3-ap5', 'oms-trs1033-anexo4', 'ops-remite-oms', 'cl-isp-nt127',
+              'ec-arcsa-de-008-2018'):
         assert normativa.norma(i)['estado'] == 'a_confirmar', i
 
 
@@ -84,3 +87,11 @@ def test_reg_matrix_cita_anmat_desde_el_catalogo_y_con_puntos_que_existen():
     # no queda ninguna cita vieja de ANMAT en la matriz
     for r in reg_matrix.build_reg_matrix({}):
         assert 'Anexo VI' not in r.regulation + r.article
+
+
+def test_version_y_equivalencia_presunta():
+    eu = normativa.norma('eu-gmp-anexo11-2011')
+    assert eu['version'] == '2011'
+    for i in ('eu-gmp-anexo11-2011', 'pics-pe009-anexo11'):
+        eq = normativa.norma(i)['equivaleA']
+        assert eq['estado'] == 'presunto' and normativa.norma(eq['id'])  # apunta a una entrada que existe
