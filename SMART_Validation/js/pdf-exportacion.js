@@ -502,16 +502,6 @@ function _pdfFilasResultados(st) {
     ];
 }
 
-function _pdfClavesEvidencias(st, extra) {
-    const conf = st.pasa + st.pasaObs;
-    const pct = st.total > 0 ? Math.round((conf / st.total) * 100) : 0;
-    return _pdfNumerosClave([
-        ...(extra || []),
-        { l: 'EVIDENCIAS', v: st.total },
-        { l: 'CONFORMES (PASA + CON OBS.)', v: conf + ' (' + pct + '%)', color: PDF_COLOR.ok },
-        { l: 'NO PASA', v: st.noPasa, color: st.noPasa > 0 ? PDF_COLOR.error : PDF_COLOR.primario }
-    ]);
-}
 
 // Caja de conclusion: marco marino fino con el texto justificado
 function _pdfCajaTexto(texto, extra) {
@@ -920,34 +910,8 @@ function buildTestCoverPage(testData, contextInfo) {
     });
 }
 
-function buildTestSummaryPage(testData, stats, contextInfo) {
-    return [
-        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo, testData.name), 'RESUMEN EJECUTIVO', { salto: false }),
-        _pdfClavesEvidencias(stats),
-        _pdfTablaResultados(_pdfFilasResultados(stats), stats.total)
-    ];
-}
 
-function buildTestIndexPage(evidences, testData, contextInfo) {
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-    const filas = validEvidences.map(evidence => [
-        PDF_TEMA.td(`#${String(evidence.step).padStart(3, '0')}`, { bold: true, color: PDF_COLOR.primario, decoration: 'underline', linkToDestination: `evidence_${evidence.step}` }),
-        PDF_TEMA.td(evidence.description || 'Sin descripción')
-    ]);
 
-    return [
-        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo, testData.name), 'ÍNDICE DE EVIDENCIAS'),
-        _pdfTabla([{ t: 'PASO', w: 60 }, { t: 'DESCRIPCIÓN', w: '*' }], filas)
-    ];
-}
-
-function buildEvidencesSummaryTable(evidences, contextInfo) {
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-    return [
-        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo), 'TABLA RESUMEN DE EVIDENCIAS'),
-        _pdfTablaEvidencias([{ evidencias: validEvidences }], contextInfo.executorGlobal)
-    ];
-}
 
 function buildConclusionAndHashPage(conclusion, documentHash, contextInfo) {
     return [
@@ -1670,27 +1634,6 @@ function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats
     });
 }
 
-function buildFolderSummaryPage(groupData, globalStats, testsInFolder, contextInfo) {
-    // Una fila por prueba (si son muchas, la tabla corta entre filas y repite el encabezado)
-    const filasPruebas = (testsInFolder || []).map(t => {
-        const r = t.resultado || 'PASA';
-        return [
-            PDF_TEMA.td(t.name || ''),
-            PDF_TEMA.td(String((t.evidences || []).filter(e => !e.isEmpty).length), { alignment: 'right' }),
-            PDF_TEMA.td(t.finalized ? 'FINALIZADA' : 'EN PROGRESO', { color: PDF_COLOR.secundario }),
-            PDF_TEMA.td(r, { bold: true, color: _pdfColorResultado(r) })
-        ];
-    });
-
-    return [
-        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo, groupData.name), 'RESUMEN EJECUTIVO DE CARPETA', { salto: false }),
-        _pdfClavesEvidencias(globalStats, [{ l: 'PRUEBAS', v: globalStats.totalTests }]),
-        _pdfTablaResultados(_pdfFilasResultados(globalStats), globalStats.total),
-        _pdfTabla([
-            { t: 'PRUEBA', w: '*' }, { t: 'EVIDENCIAS', w: 70, alineacion: 'right' }, { t: 'ESTADO', w: 90 }, { t: 'RESULTADO', w: 150 }
-        ], filasPruebas, { margen: [0, 0, 0, 0] })
-    ];
-}
 
 /**
  * Construir índice jerárquico (Prueba → Evidencias)
@@ -1929,33 +1872,7 @@ function buildPDFTableFromData(tableData, hasHeader) {
 // SEPARADORES Y CONCLUSIONES DE PRUEBA (informes de carpeta y de proyecto)
 // ============================================================================
 
-// Hoja de apertura de una prueba: numero, nombre, tres numeros clave y su contexto.
-function _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, conContexto) {
-    const validEvidences = test.evidences.filter(e => !e.isEmpty);
-    const resultado = test.resultado || 'PASA';
-    const content = [
-        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), `PRUEBA ${testNumber} DE ${totalTests}: ${test.name}`),
-        PDF_TEMA.indicadores([
-            { l: 'EVIDENCIAS', v: validEvidences.length },
-            { l: 'ESTADO', v: test.finalized ? 'FINALIZADA' : 'EN PROGRESO', color: test.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso },
-            { l: 'RESULTADO', v: resultado, color: _pdfColorResultado(resultado) }
-        ])
-    ];
-    const N = 2;
-    const filas = (conContexto
-        ? [['Carpeta', contextInfo.folderName], ['Protocolo', (contextInfo.protocol || '').split(' - ')[0]], ['Proyecto', contextInfo.projectName]]
-        : [['Proyecto', contextInfo.projectName], ['Protocolo', contextInfo.protocol]]
-    ).map(f => [
-        PDF_TEMA.td(f[0], { bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.fondoSuave }),
-        PDF_TEMA.td(f[1] || '')
-    ]);
-    content.push({ table: { widths: [110, '*'], body: filas }, layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout), margin: [0, 0, 0, 0] });
-    return content;
-}
 
-function buildTestSeparatorPage(test, testNumber, totalTests, contextInfo) {
-    return _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, true);
-}
 
 /**
  * Construir página de conclusión de prueba individual
@@ -1988,17 +1905,6 @@ function buildTestConclusionPage(test, contextInfo, includeTraceability = true, 
     return content;
 }
 
-function calculateTestStats(evidences) {
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-
-    return {
-        total: validEvidences.length,
-        pasa: validEvidences.filter(e => e.resultado === 'PASA').length,
-        noPasa: validEvidences.filter(e => e.resultado === 'NO PASA').length,
-        pasaObs: validEvidences.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length,
-        noAplica: validEvidences.filter(e => e.resultado === 'NO APLICA').length
-    };
-}
 
 function buildPieChartSVG(stats) {
     const total = stats.pasa + stats.noPasa + stats.pasaObs + stats.noAplica;
@@ -2729,12 +2635,6 @@ function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFold
     return content;
 }
 
-/**
- * Construir separador de prueba del informe de proyecto
- */
-function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
-    return _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, false);
-}
 
 // Conclusion de una carpeta dentro del informe de proyecto
 function buildProjectFolderConclusion(folder, contextInfo) {
