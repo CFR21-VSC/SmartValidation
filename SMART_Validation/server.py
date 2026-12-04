@@ -67,6 +67,7 @@ from sv.validadores import (  # noqa: E402
     _UUID_RE, _CLI_PROJ_RE, _DOC_TYPE_RE, _WINDOWS_RESERVED_RE,
     _is_valid_uuid, _is_valid_proj_id, _is_valid_doc_type, _safe_filename,
 )
+from sv import dictamen as _dictamen  # noqa: E402
 from sv.basedatos import _get_db, _release_db, _db_rollback_quiet, _contar, _cond_rev  # noqa: E402
 from sv.limites import (  # noqa: E402
     _RATE_LIMIT_LOCK, _LOGIN_ATTEMPTS, _MAX_LOGINS_PER_MIN, _AI_ATTEMPTS, _MAX_AI_PER_MIN, _GENERIC_ATTEMPTS,
@@ -281,6 +282,17 @@ def _db_init():
             UNIQUE(project_id, test_id)
         );
         CREATE INDEX IF NOT EXISTS idx_te_proj_upd ON test_executions(project_id, updated_at);
+        CREATE TABLE IF NOT EXISTS dictamen_confirmaciones (
+            project_id   TEXT NOT NULL,
+            protocol_id  TEXT NOT NULL,
+            value        TEXT NOT NULL,
+            proposed     TEXT NOT NULL,
+            comment      TEXT,
+            base         TEXT NOT NULL,
+            confirmed_by TEXT NOT NULL,
+            confirmed_at REAL NOT NULL,
+            PRIMARY KEY (project_id, protocol_id)
+        );
         CREATE TABLE IF NOT EXISTS mapeo_projects (
             id         TEXT PRIMARY KEY,
             name       TEXT NOT NULL,
@@ -435,7 +447,7 @@ TIPOS_PROTOCOLO = frozenset({"PIQ", "POQ", "PPQ", "EVPROT"})
 ACCIONES_PROYECTO = frozenset({
     "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
     "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
-    "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "borrar_proyecto",
+    "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "borrar_proyecto", "confirmar_dictamen",
 })
 ACCIONES_GLOBALES = frozenset({
     "listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria", "configurar_sistema",
@@ -446,7 +458,7 @@ _ACCIONES_POR_ROL = {
     "admin": frozenset({
         "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
         "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
-        "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto",
+        "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "confirmar_dictamen",
         "listar_proyectos", "crear_proyecto", "ver_auditoria", "configurar_sistema", "usar_ia",
         "usar_analitica", "usar_captura_movil", "usar_mapeo",
     }),
@@ -1375,7 +1387,7 @@ def _ensure_project_code_column(db) -> bool:
 _FLAG_ACCESOS_EXPLICITOS = "accesos_explicitos_v1"
 _MIGRACION_GRANTED_BY = "migracion-roles-2026-12"
 # Tablas con project_id que pueden quedar con filas huerfanas (constantes: van a SQL dinamico).
-_TABLAS_CON_PROJECT_ID = ("evidence_images", "test_executions", "documents", "audit_events")
+_TABLAS_CON_PROJECT_ID = ("evidence_images", "test_executions", "documents", "audit_events", "dictamen_confirmaciones")
 _MAX_SIN_MIEMBROS_LOG = 50
 
 
@@ -1629,6 +1641,8 @@ _RE_EVIDENCE_BATCH_PROJ = re.compile(r'^/api/projects/([^/]+)/evidence/batch$')
 _RE_EXECUTIONS    = re.compile(r'^/api/projects/([^/]+)/executions$')
 _RE_EXECUTION_ONE = re.compile(r'^/api/projects/([^/]+)/executions/([^/]+)$')
 _RE_PROJ_EXEC_REPORT = re.compile(r'^/api/projects/([^/]+)/execution-report$')
+_RE_DICTAMENES    = re.compile(r'^/api/projects/([^/]+)/dictamenes$')
+_RE_DICTAMEN_ONE  = re.compile(r'^/api/projects/([^/]+)/dictamenes/([^/]+)$')
 _RE_PROJ_MEMBERS      = re.compile(r'^/api/projects/([^/]+)/members$')
 _RE_PROJ_MEMBERS_CAND = re.compile(r'^/api/projects/([^/]+)/members/candidatos$')
 _RE_PROJ_MEMBER_ONE   = re.compile(r'^/api/projects/([^/]+)/members/([^/]+)$')
@@ -4819,7 +4833,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             for etiqueta, tabla in (("evidencias", "evidence_images"), ("ejecuciones", "test_executions"),
                                     ("documentos", "documents"), ("accesos", "project_access"),
                                     ("sesiones moviles", "sync_sessions"), ("fotos del celular", "mobile_photos"),
-                                    ("ultimo proyecto", "user_last_project")):
+                                    ("ultimo proyecto", "user_last_project"),
+                                    ("dictamenes confirmados", "dictamen_confirmaciones")):
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
                 db.execute(f"DELETE FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -6175,6 +6190,70 @@ class SyncHandler(BaseHTTPRequestHandler):
             self._send_json(503, {"ok": False, "reason": "almacenamiento",
                                   "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
             return False
+
+    def _api_dictamenes_get(self, proj_id, user):
+        """GET /api/projects/{id}/dictamenes -- dictamenes de protocolo confirmados por el administrador:
+        {protocolId: {valor, propuesto, comentario, base, porNombre, cuando}}. Lo ve quien ve el reporte de
+        ejecuciones. Solo el nombre visible de quien confirmo (nunca el usuario); si quien confirmo es un
+        superadministrador (no deberia), no figura."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
+            return
+        filas = db.execute("SELECT protocol_id, value, proposed, comment, base, confirmed_by, confirmed_at "
+                           "FROM dictamen_confirmaciones WHERE project_id=? ORDER BY protocol_id", (proj_id,)).fetchall()
+        nombres_sa = _nombres_superadmin(db)
+        quien = [_enmascarar_actor(f["confirmed_by"], user, nombres_sa) for f in filas]
+        visibles = _reporte_nombres_visibles(db, quien)
+        out = {}
+        for f, u in zip(filas, quien):
+            out[f["protocol_id"]] = {
+                "valor": f["value"], "propuesto": f["proposed"], "comentario": f["comment"] or "", "base": f["base"],
+                "porNombre": (visibles.get(u) or u) if u else None, "cuando": f["confirmed_at"],
+            }
+        return self._send_json(200, {"ok": True, "dictamenes": out})
+
+    def _api_dictamen_confirmar(self, proj_id, protocol_id, user):
+        """POST /api/projects/{id}/dictamenes/{protocolo} -- el administrador del proyecto confirma (o cambia, con
+        comentario) el dictamen de un protocolo. Quien confirma y cuando salen de la sesion y del reloj del servidor,
+        nunca del cuerpo. El protocolo tiene que existir en el snapshot de ESTE proyecto. Deja constancia en la
+        auditoria; volver a confirmar reemplaza la confirmacion (cada una queda en la auditoria)."""
+        db = _get_db()
+        if not self._exigir(db, user, "confirmar_dictamen", proj_id):
+            return
+        if not _dictamen.id_protocolo_valido(protocol_id):
+            return self._send_json(400, {"ok": False, "error": "Protocolo inválido"})
+        body = self._read_json_body(max_bytes=8192)
+        if body is None:
+            return
+        datos, error = _dictamen.validar_confirmacion(body)
+        if error:
+            return self._send_json(400, {"ok": False, "reason": "bad_request", "error": error})
+        row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
+        try:
+            snap = json.loads(row["snapshot_json"]) if row and row["snapshot_json"] else {}
+        except Exception:
+            snap = {}
+        protocolos = snap.get("protocols") if isinstance(snap, dict) else None
+        if not any(isinstance(p, dict) and p.get("id") == protocol_id for p in (protocolos if isinstance(protocolos, list) else [])):
+            return self._send_json(404, {"ok": False, "reason": "protocolo_no_encontrado",
+                                         "error": "Protocolo no encontrado en este proyecto"})
+        now = time.time()
+        db.execute(
+            "INSERT INTO dictamen_confirmaciones "
+            "(project_id, protocol_id, value, proposed, comment, base, confirmed_by, confirmed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(project_id, protocol_id) DO UPDATE SET value=excluded.value, proposed=excluded.proposed, "
+            "comment=excluded.comment, base=excluded.base, confirmed_by=excluded.confirmed_by, "
+            "confirmed_at=excluded.confirmed_at",
+            (proj_id, protocol_id, datos["valor"], datos["propuesto"], datos["comentario"], datos["base"],
+             user.get("u"), now))
+        difiere = datos["valor"] != datos["propuesto"]
+        _auditar(db, user, "dictamen_confirm", proj_id, None,
+                 f"Protocolo {protocol_id}: dictamen {datos['valor']} (propuesto {datos['propuesto']})"
+                 + (f"; comentario: {datos['comentario']}" if datos["comentario"] else ""), self._get_client_ip())
+        db.commit()
+        return self._send_json(200, {"ok": True, "confirmado": {"valor": datos["valor"], "propuesto": datos["propuesto"],
+                                                                 "difiere": difiere, "cuando": now}})
 
     def _api_aex_registro(self, proj_id, user):
         """POST /api/projects/{id}/aex-registro -- deja en audit_events el rastro de un AEX generado en el navegador
@@ -7972,6 +8051,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_EXEC_REPORT.match(path)
         if m:
             return self._api_execution_report(m.group(1), user)
+        m = _RE_DICTAMENES.match(path)
+        if m:
+            return self._api_dictamenes_get(m.group(1), user)
         m = _RE_EVIDENCE_BULK.match(path)
         if m:
             return self._api_evidence_images_get(m.group(1), user)
@@ -8180,6 +8262,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_AEX_REGISTRO.match(path)
         if m:
             return self._api_aex_registro(m.group(1), user)
+        m = _RE_DICTAMEN_ONE.match(path)
+        if m:
+            return self._api_dictamen_confirmar(m.group(1), m.group(2), user)
         m = _RE_ANALYTICS.match(path)
         if m:
             return self._proxy_analytics(m.group(1) or "/", user)
