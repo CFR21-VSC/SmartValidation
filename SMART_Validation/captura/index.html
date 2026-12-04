@@ -749,7 +749,7 @@ async function _drenar() {
             let r = null, d = {};
             try {
                 r = await fetch('/sync/photo', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sync-Token': _token },
                     body: JSON.stringify({ token: _token, client_id: e.cid, project_id: e.projectId || undefined, testId: e.testId,
                         step: e.step, image: e.dataUrl, sha256: e.sha, description: e.desc, operacion: e.op, resultado: e.res,
                         executor: e.executor, timestamp: e.timestamp, sourceType: e.sourceType, originalFileName: e.nombre })

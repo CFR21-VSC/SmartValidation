@@ -186,8 +186,6 @@ _f("R23", "GET", "re:_RE_EVIDENCE_BULK", "accion", "/api/projects/{P}/evidence?i
 _f("R23b", "GET", "re:_RE_EVIDENCE_HISTORIA", "accion", "/api/projects/{P}/evidence-historia", "leer_reporte_ejecuciones")
 _f("R24", "GET", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C}", "leer_reporte_ejecuciones")
 _f("R24b", "GET", "re:_RE_EVIDENCE_FILE", "accion", "/api/projects/{P}/evidence/{C}/file", "leer_reporte_ejecuciones")
-_f("R25", "GET", "re:_RE_PROJ_PHOTOS", "accion", "/api/projects/{P}/photos", "leer_ejecucion")
-_f("R26", "GET", "re:_RE_PROJ_PHOTO_ID", "accion", "/api/projects/{P}/photos/x", "leer_ejecucion")
 _f("R26b", "GET", "re:_RE_MOBILE_PHOTOS", "accion", "/api/projects/{P}/mobile-photos", "leer_ejecucion")      # paso 1.13
 _f("R27", "GET", "re:_RE_PROJ_SNAPSHOT", "accion", "/api/projects/{P}/snapshot", "leer_ejecucion")
 _f("R28", "GET", "re:_RE_PROJ_REV", "accion", "/api/projects/{P}/rev", "leer_ejecucion")
@@ -252,8 +250,6 @@ _f("R73", "POST", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}"
 _f("R74", "POST", "sw:/admin/", "guarda", "/admin/x", cuerpo={})
 _f("R75", "POST", "==/admin/users", "accion", "/admin/users", "gestionar_usuarios",
    {"username": "nuevo_{N}", "display_name": "X", "password": "Clave-valida-123", "role": "analyst"})
-_f("R76", "POST", "==/admin/evidence/optimize", "accion", "/admin/evidence/optimize", "borrar_ejecuciones",
-   {"projectId": "{P}"})
 _f("R77", "POST", "re:_RE_ADMIN_USR_PIN", "accion", "/admin/users/{U}/pin", "gestionar_usuarios", {"pin": "123456"})
 _f("R78", "POST", "re:_RE_ADMIN_USR_PWD", "accion", "/admin/users/{U}/password", "gestionar_usuarios",
    {"password": "Clave-valida-123"})

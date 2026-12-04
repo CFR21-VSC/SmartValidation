@@ -54,33 +54,6 @@
     }
 
     /**
-     * Detectar orientación (portrait/landscape) de una imagen.
-     * - SVG: parsea viewBox o width/height
-     * - PNG/JPG: usa ev.dimensions si está disponible
-     * - Default: landscape (la mayoría de screenshots son apaisadas)
-     */
-    function detectOrientation(ev) {
-        // Si la evidencia trae dimensions, usar eso
-        if (ev && ev.dimensions && typeof ev.dimensions.width === 'number' && typeof ev.dimensions.height === 'number') {
-            return ev.dimensions.width >= ev.dimensions.height ? 'landscape' : 'portrait';
-        }
-        // SVG: parsear viewBox
-        const svg = decodeSvg(ev && ev.image);
-        if (svg) {
-            const m = svg.match(/viewBox\s*=\s*["'][\d.\s\-]*?\s+([\d.]+)\s+([\d.]+)\s*["']/);
-            if (m) {
-                const w = parseFloat(m[1]), h = parseFloat(m[2]);
-                if (w && h) return w >= h ? 'landscape' : 'portrait';
-            }
-            const w = (svg.match(/\bwidth\s*=\s*["']([\d.]+)/) || [])[1];
-            const h = (svg.match(/\bheight\s*=\s*["']([\d.]+)/) || [])[1];
-            if (w && h) return parseFloat(w) >= parseFloat(h) ? 'landscape' : 'portrait';
-        }
-        // Default landscape
-        return 'landscape';
-    }
-
-    /**
      * Bloque pdfMake para una imagen (PNG/JPG/SVG). Usa `image:` o `svg:` según
      * el tipo. fitSize es [maxWidth, maxHeight] en pt.
      */

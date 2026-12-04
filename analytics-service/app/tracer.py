@@ -8,7 +8,6 @@ Analiza documentos JSON del ciclo de validación y produce:
 """
 
 import itertools
-import re
 import sys
 import base64
 import io
@@ -29,28 +28,11 @@ from .models import (
 
 _MAX_FILAS_EXCEL = 100_000   # filas de la hoja de ejecucion que se leen como maximo
 
-# Desde el paso 3.1 los ids se leen con identificadores.py (lector unico). Estos cuatro patrones ya no se usan
-# en ningun modulo (quedan hasta que se apruebe retirarlos).
-URS_RE    = re.compile(r'^URS-(\d{1,9})$')
-URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
-RA_RE     = re.compile(r'^RA-(\d{1,9})$')
-TC_RE     = re.compile(r'^TC-(IQ|OQ|PQ)-\d+$')
-
-def _text(cell) -> str:
-    """Extrae texto de una celda, que puede ser str, dict con 'text', o número."""
-    if isinstance(cell, dict):
-        return str(cell.get('text', '')).strip()
-    return str(cell or '').strip()
-
 
 def _id_de(texto, familias) -> str | None:
     """Id canonico de un texto que es un id de alguna de las familias, o None."""
     i = ident.identificar(texto)
     return i.canonico if i and i.familia in familias else None
-
-
-def _is_urs(s: str) -> bool:
-    return _id_de(s, ident.FAMILIAS_URS) is not None
 
 
 def _es_nf(urs_id: str) -> bool:
@@ -64,15 +46,6 @@ def _ra_ref(valor) -> str:
 
 
 # ── Extractores ──────────────────────────────────────────────────────────────
-
-def _urs_desc_col(sec: dict) -> int | None:
-    """Indice de la columna con el texto del requisito, segun los encabezados de la tabla."""
-    for i, h in enumerate(sec.get('columnas') or []):
-        h = _text(h).lower()
-        if 'deber' in h or 'descrip' in h or 'requisito' in h or 'requerimiento' in h:
-            return i
-    return None
-
 
 def _extract_urs_rows(urs_doc: dict) -> list[dict]:
     """Extrae filas de URS: {ursId, description, tipo}.

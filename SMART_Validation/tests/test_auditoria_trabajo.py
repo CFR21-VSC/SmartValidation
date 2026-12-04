@@ -178,21 +178,6 @@ def test_borrado_masivo_audita_cantidades(ent):
     assert "ejecuciones (1)" in ev[0]["detail"]
 
 
-def test_optimizar_esta_retirado_y_no_toca_nada(ent):
-    cid = P2 + "_PLA-002_evidence_o1"
-    c = ent.con()
-    c.execute("INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at) VALUES (?,?,?,?,?)",
-              (cid, P2, PNG, len(PNG), time.time()))
-    c.commit()
-    c.close()
-    r = ent.llamar("adm", "POST", "/admin/evidence/optimize", {"projectId": P2})
-    assert r.status_code == 410 and r.json()["reason"] == "retirado"
-    assert ent.eventos(P2, "evidence_optimize") == []
-    c = ent.con()
-    assert c.execute("SELECT data FROM evidence_images WHERE compound_id=?", (cid,)).fetchone()["data"] == PNG
-    c.close()
-
-
 def test_exportar_proyecto_deja_evento(ent):
     r = ent.llamar("adm", "GET", f"/api/projects/{P}/export")
     assert r.status_code == 200

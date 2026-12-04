@@ -85,7 +85,7 @@ MALFORMED_PROJ_IDS = [
 def test_photo_endpoints_reject_traversal_in_project_id(live_server):
     for bad_id in MALFORMED_PROJ_IDS:
         resp = requests.get(
-            f"{live_server}/api/projects/{bad_id}/photos", timeout=5
+            f"{live_server}/api/projects/{bad_id}/mobile-photos", timeout=5
         )
         # _is_valid_proj_id rechaza el formato -> 404 "Proyecto no encontrado"
         # (nunca 200, nunca 500 con traceback)

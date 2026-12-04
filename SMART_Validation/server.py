@@ -1628,8 +1628,6 @@ _RE_PROJ_DOC_FIRMAS_COMMENTS = re.compile(r'^/api/projects/([^/]+)/documents/([^
 # Bridge INVERSO (Firmas -> Validación): una corrección hecha en la Suite de Revisión y
 # Firmas, re-validada contra el motor de coherencia antes de pisar el documento acá.
 _RE_BRIDGE_VALIDATE_PUSH = re.compile(r'^/api/bridge/projects/([^/]+)/documents/([^/]+)/validate-and-push$')
-_RE_PROJ_PHOTOS   = re.compile(r'^/api/projects/([^/]+)/photos$')
-_RE_PROJ_PHOTO_ID = re.compile(r'^/api/projects/([^/]+)/photos/([^/]+)$')
 _RE_MOBILE_PHOTOS = re.compile(r'^/api/projects/([^/]+)/mobile-photos$')
 _RE_MOBILE_PHOTO_ACT = re.compile(r'^/api/projects/([^/]+)/mobile-photos/([^/]+)/(incorporate|discard)$')
 _RE_EVIDENCE_BULK = re.compile(r'^/api/projects/([^/]+)/evidence$')
@@ -3601,7 +3599,6 @@ def _get_valid_sync_session(token: str) -> "dict | None":
                 sess = {
                     "session_data": json.loads(row["session_data"]),
                     "project_id": row["project_id"] or "",
-                    "photos": [],
                     "created_at": row["created_at"],
                     "expires_at": row["expires_at"],
                     "created_by": row["created_by"] or "",
@@ -3630,6 +3627,10 @@ def _renovar_sesion_movil(token: str, sess: dict, now: float) -> None:
             _get_db().execute("UPDATE sync_sessions SET expires_at=? WHERE token=?", (nuevo, token))
     except Exception as e:
         print(f"[SYNC] no se pudo renovar una sesion movil: {type(e).__name__}")
+
+
+# Forma del token de una sesion movil: secrets.token_urlsafe(32) son 43 caracteres urlsafe.
+_RE_TOKEN_SYNC = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
 def _sesion_ref(token: str) -> str:
@@ -3715,32 +3716,6 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
         elif r is None and u == "dev":
             nombres[u] = "Modo desarrollo"
     return nombres
-
-
-
-
-def _save_photo_to_disk(project_id: str, photo: dict):
-    """Persiste foto en DATA_DIR/photos/{project_id}/{photo_id}.json."""
-    try:
-        safe_proj = _safe_filename(project_id, "unknown_project")
-        photos_dir = os.path.join(DATA_DIR, "photos", safe_proj)
-        os.makedirs(photos_dir, exist_ok=True)
-        safe_id = _safe_filename(photo.get("id", ""), f"photo_{int(time.time() * 1000)}")
-        destino = os.path.join(photos_dir, f"{safe_id}.json")
-        parcial = destino + ".part"      # se escribe aparte y se renombra: nunca queda una foto a medias en el disco
-        try:
-            with open(parcial, "w", encoding="utf-8") as f:
-                json.dump(photo, f, ensure_ascii=False)
-            os.replace(parcial, destino)
-        finally:
-            if os.path.exists(parcial):
-                try:
-                    os.remove(parcial)
-                except OSError:
-                    pass
-    except Exception as e:
-        _safe_log_id = str(photo.get('id', '')).replace('\n', ' ').replace('\r', ' ')[:100]
-        print(f"[Photo] Error al persistir foto {_safe_log_id}: {e}")
 
 
 
@@ -5836,23 +5811,6 @@ class SyncHandler(BaseHTTPRequestHandler):
                                              "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
         return self._send_json(200, {"ok": True, "results": results})
 
-    def _admin_evidence_optimize(self, user):
-        """POST /admin/evidence/optimize — RETIRADO (paso 1.2). Recodificar cambiaba la huella de lo guardado y el
-        servidor ahora conserva los bytes tal como llegan. Se decide el permiso como antes (las respuestas de
-        acceso no cambian) y, si pasa, se responde 410. El evento `evidence_optimize` queda en el historial."""
-        data = self._read_json_body()
-        if data is None:
-            return
-        if not isinstance(data, dict):
-            return self._send_json(400, {"ok": False, "error": "Body inválido"})
-        proj = data.get("projectId")
-        if not isinstance(proj, str) or not proj:
-            return self._send_json(400, {"ok": False, "error": "projectId requerido"})
-        if not self._exigir(_get_db(), user, "borrar_ejecuciones", proj):
-            return
-        return self._send_json(410, {"ok": False, "reason": "retirado", "error": (
-            "Esta función se retiró: el servidor guarda las imágenes tal como llegan y no las recodifica.")})
-
     def _api_evidence_image_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{compound_id} — una imagen."""
         db = _get_db()
@@ -7616,47 +7574,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         if res is not None:
             return self._send_json(200, {"ok": True, **res})
 
-    # ── Fotos persistidas en filesystem ──────────────────────────────────────
-
-    def _api_photos_list(self, proj_id, user):
-        """Lista fotos persistidas de un proyecto (sin campo image, solo metadata)."""
-        db = _get_db()
-        if not self._exigir(db, user, "leer_ejecucion", proj_id):
-            return
-        photos_dir = os.path.join(DATA_DIR, "photos", os.path.basename(proj_id))
-        if not os.path.isdir(photos_dir):
-            return self._send_json(200, {"ok": True, "photos": []})
-        photos = []
-        for fname in sorted(os.listdir(photos_dir)):
-            if not fname.endswith(".json"):
-                continue
-            try:
-                with open(os.path.join(photos_dir, fname), "r", encoding="utf-8") as f:
-                    p = json.load(f)
-                photos.append({k: v for k, v in p.items() if k != "image"})
-            except Exception as _photo_err:
-                print(f"[Photo] Archivo corrupto ignorado ({fname}): {_photo_err}")
-                continue
-        return self._send_json(200, {"ok": True, "photos": photos})
-
-    def _api_photo_get(self, proj_id, photo_id, user):
-        """Devuelve una foto completa (incluyendo imagen base64)."""
-        db = _get_db()
-        if not self._exigir(db, user, "leer_ejecucion", proj_id):
-            return
-        safe_id = _safe_filename(photo_id, "unknown_photo")
-        fpath = os.path.join(DATA_DIR, "photos", os.path.basename(proj_id),
-                             f"{safe_id}.json")
-        if not os.path.isfile(fpath):
-            return self._send_json(404, {"ok": False, "error": "Foto no encontrada"})
-        try:
-            with open(fpath, "r", encoding="utf-8") as f:
-                photo = json.load(f)
-            return self._send_json(200, {"ok": True, "photo": photo})
-        except Exception as e:
-            print(f"[IO] Error al leer foto: {e}")
-            return self._send_json(500, {"ok": False, "error": "Error al acceder al recurso."})
-
     # ── Firma server-side con PIN ─────────────────────────────────────────────
 
     def _read_json_body(self, max_bytes=None, api_errors=False):
@@ -7944,12 +7861,6 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/sync/photos/"):
             token = path[len("/sync/photos/"):]
-            qs = parse_qs(urlparse(self.path).query)
-            # NEW-16: validar que since sea numérico; float("abc") crashearía el thread
-            try:
-                since = float(qs.get("since", ["0"])[0])
-            except (ValueError, TypeError):
-                since = 0.0
             sess = _get_valid_sync_session(token)
             if not sess:
                 return self._send_json(404, {"error": "Sesion no encontrada"})
@@ -8069,12 +7980,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_MOBILE_PHOTOS.match(path)
         if m:
             return self._api_mobile_photos_list(m.group(1), user)
-        m = _RE_PROJ_PHOTOS.match(path)
-        if m:
-            return self._api_photos_list(m.group(1), user)
-        m = _RE_PROJ_PHOTO_ID.match(path)
-        if m:
-            return self._api_photo_get(m.group(1), m.group(2), user)
         m = _RE_PROJ_SNAPSHOT.match(path)
         if m:
             return self._api_snapshot_get(m.group(1), user)
@@ -8283,10 +8188,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         if m:
             return self._api_doc_upsert(m.group(1), m.group(2), user)
 
-        # Optimizar evidencia es una accion de proyecto (borrar_ejecuciones): la decide la funcion unica, no la guarda /admin/.
-        if path == "/admin/evidence/optimize":
-            return self._admin_evidence_optimize(user)
-
         # Accesos por proyecto: los decide la funcion unica (administrar_accesos) antes que la guarda por rol; el
         # administrador miembro los usa, y quien no es miembro recibe 404 sin_acceso como en cualquier proyecto.
         m = _RE_ADMIN_ACCESS.match(path)
@@ -8475,7 +8376,6 @@ class SyncHandler(BaseHTTPRequestHandler):
             SESSIONS[token] = {
                 "session_data": session_data,
                 "project_id": safe_project_id,
-                "photos": [],
                 "created_at": now,
                 "expires_at": now + SESSION_TTL,
                 "created_by": user.get("u", "unknown"),    # se revalida contra la base en cada uso (_sync_sesion_vigente)
@@ -8575,15 +8475,41 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_header("Retry-After", "30")
             self.end_headers()
             return
-        data = self._read_json_body(max_bytes=12 * 1024 * 1024)
+        # Primero lo barato, antes de leer una sola byte del cuerpo: el tamano declarado contra el tope y, si la pagina
+        # manda el token por cabecera (X-Sync-Token), su forma y la sesion vigente. Una pagina vieja en cache lo manda
+        # solo dentro del JSON: ese camino sigue valido y se comprueba igual, pero despues de leer el cuerpo.
+        _tope_cuerpo = 12 * 1024 * 1024
+        try:
+            _largo = int(self.headers.get("Content-Length", 0) or 0)
+        except (ValueError, TypeError):
+            _largo = 0
+        if _largo > _tope_cuerpo:
+            return self._err_foto(413, "foto_grande", "La imagen supera los 8 MB.")
+        token_cab = (self.headers.get("X-Sync-Token") or "").strip()
+        sess = None
+        if token_cab:
+            if not _RE_TOKEN_SYNC.match(token_cab):
+                return self._send_json(404, {"error": "Sesion no encontrada"})
+            sess = _get_valid_sync_session(token_cab)
+            if not sess:
+                return self._send_json(404, {"error": "Sesion no encontrada"})
+        data = self._read_json_body(max_bytes=_tope_cuerpo)
         if data is None:
             return
         if not isinstance(data, dict):
             return self._err_foto(400, "cuerpo_invalido", "Cuerpo inválido.")
-        token = data.get("token")
-        sess = _get_valid_sync_session(token)
-        if not sess:
-            return self._send_json(404, {"error": "Sesion no encontrada"})
+        if token_cab:
+            token = token_cab
+            token_json = data.get("token")
+            if token_json not in (None, "") and token_json != token_cab:
+                return self._err_foto(400, "token_distinto", "El token de la cabecera y el del cuerpo no coinciden.")
+        else:
+            token = data.get("token")
+            if not isinstance(token, str) or not _RE_TOKEN_SYNC.match(token):
+                return self._send_json(404, {"error": "Sesion no encontrada"})
+            sess = _get_valid_sync_session(token)
+            if not sess:
+                return self._send_json(404, {"error": "Sesion no encontrada"})
         if not _rate_limit(_SYNC_FOTO_TOKEN, _sesion_ref(token), self._SYNC_FOTOS_POR_MIN_TOKEN):
             self.send_response(429)
             self.send_header("Retry-After", "20")
@@ -8645,10 +8571,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "id": previa["photo_id"], "sha256": huella, "size": len(raw),
                                          "uid": "mov_" + client_id, "status": previa["status"], "repetida": True})
         lista = sess["session_data"].get("tests") if isinstance(sess.get("session_data"), dict) else None
-        if isinstance(lista, list):
-            ids = {str(t.get("id")) for t in lista if isinstance(t, dict) and t.get("id") is not None}
-            if test_id not in ids:
-                return self._err_foto(422, "prueba_desconocida", "La prueba de la foto no está en la sesión. Actualizá la lista.")
+        if not isinstance(lista, list):
+            return self._err_foto(422, "sesion_sin_pruebas",
+                                  "La sesión no trae la lista de pruebas: cerrá la captura móvil en la PC y abrila de nuevo.")
+        ids = {str(t.get("id")) for t in lista if isinstance(t, dict) and t.get("id") is not None}
+        if test_id not in ids:
+            return self._err_foto(422, "prueba_desconocida", "La prueba de la foto no está en la sesión. Actualizá la lista.")
         cid = f"{evidence_store.limpiar(proj)}_{evidence_store.limpiar(test_id)}_evidence_mov_{client_id}"
         if len(cid) > 300:
             return self._err_foto(400, "prueba_requerida", "El identificador de la prueba es demasiado largo.")

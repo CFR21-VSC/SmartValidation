@@ -359,36 +359,6 @@ async function getDBStats() {
     });
 }
 
-/**
- * Lee TODAS las imágenes de IndexedDB y las devuelve como {id: base64data}.
- * Usado para el bulk-sync inicial hacia el servidor.
- */
-function getAllImagesFromDB() {
-    return new Promise((resolve) => {
-        if (!db) { resolve({}); return; }
-        const result = {};
-        const req = db.transaction([IMAGES_STORE], 'readonly')
-                      .objectStore(IMAGES_STORE)
-                      .openCursor();
-        req.onsuccess = (e) => {
-            const cursor = e.target.result;
-            if (cursor) {
-                result[cursor.key] = cursor.value.data;
-                cursor.continue();
-            } else {
-                resolve(result);
-            }
-        };
-        req.onerror = () => resolve({});
-    });
-}
-
-/**
- * Sube todas las imágenes de IndexedDB al servidor (one-time migration sync).
- * Se llama una sola vez cuando el servidor está disponible.
- * Usa un flag en localStorage para no repetirlo en cada sesión.
- */
-
 // ── Cola de reintentos para subidas que fallaron ─────────────────────────────
 // Las subidas al servidor (foto, snapshot completo, ejecución de un test) son
 // fire-and-forget: si en el momento de guardar no hay red o el server no
@@ -3615,14 +3585,6 @@ async function buildAexFromGestor() {
         if (pidHis && window.VS && window.VS.Storage && window.VS.Storage.fetchEvidenceHistoria) _historiaSrv = await window.VS.Storage.fetchEvidenceHistoria(pidHis);
     } catch (_) { _historiaSrv = null; }
 
-    // Stats por estado del TC
-    const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
-    testsConEvidencia.forEach(t => {
-        const e = normalizeDictamen(t.resultado);
-        if (e === 'PASS' || e === 'FAIL' || e === 'OBS' || e === 'NA') stats[e]++;
-        else stats.pendiente++;
-    });
-
     // === Helper: trazabilidad del TC vía VS.tracer + packageDocs ===
     function getTcTrazabilidad(test) {
         const g = test.protocolGuidance || {};
@@ -3697,39 +3659,6 @@ async function buildAexFromGestor() {
         };
     });
 
-    // === Matriz de trazabilidad ejecutada (URS → TCs → evidencias) ===
-    const ursMap = {};
-    aexTests.forEach(test => {
-        (test.trazabilidad.urs || []).forEach(u => {
-            if (!u || u === '—') return;
-            if (!ursMap[u]) ursMap[u] = { urs: u, titulo: '', tcs: new Set(), evidencias: 0, estados: [] };
-            ursMap[u].tcs.add(test.tcId);
-            ursMap[u].evidencias += (test.evidencias || []).length;
-            if (test.resultado.estado) ursMap[u].estados.push(test.resultado.estado);
-        });
-    });
-    const matrizFilas = Object.values(ursMap).map(m => {
-        // Estado consolidado: si alguno FAIL → FAIL; sino PASS si todos PASS; sino el primer estado
-        let estadoConsol = '';
-        if (m.estados.length > 0) {
-            if (m.estados.some(e => e === 'FAIL')) estadoConsol = 'FAIL';
-            else if (m.estados.every(e => e === 'PASS')) estadoConsol = 'PASS';
-            else if (m.estados.some(e => e === 'OBS')) estadoConsol = 'OBS';
-            else estadoConsol = m.estados[0];
-        }
-        // Enriquecer título URS si packageDocs tiene URS doc
-        let urstxt = '';
-        if (VS && VS.tracer && Array.isArray(packageDocs)) {
-            try {
-                const utrace = VS.tracer.traceFromUrsId(m.urs, packageDocs);
-                if (utrace && utrace.urs && utrace.urs.descripcion) {
-                    urstxt = utrace.urs.descripcion.slice(0, 100);
-                }
-            } catch (e) { /* silencioso */ }
-        }
-        return { urs: m.urs, titulo: urstxt, tcs: Array.from(m.tcs), evidencias: m.evidencias, estado: estadoConsol };
-    });
-
     // === trazabilidad v2.0: recibeDe (protocolo + URS) y alimentaA ===
     const trazRecibeDe = [];
     protosCit.forEach(p => {
@@ -3786,7 +3715,6 @@ async function buildAexFromGestor() {
     delete custodiaAex.manifiestoTexto;
 
     // === Estructurar el JSON AEX ===
-    const informeType = informeTiposTxt; // PIQ→IIQ, POQ→IOQ, PPQ→IPQ (uno por protocolo citado)
     return {
         schemaVersion: '1.0',
         type: 'AEX',
@@ -12840,7 +12768,6 @@ function updateProjectCharCounters() {
 let mobileSyncToken = null;
 let mobileSyncPollInterval = null;
 let mobileSyncIpCheckInterval = null;
-let mobileSyncLastTimestamp = 0;
 let mobileSyncReceivedIds = new Set();
 let mobileSyncStatusReceived = false;
 let mobileSyncCurrentIp = null;
@@ -12916,7 +12843,6 @@ async function startMobileCapture() {
 
     // Guardar estado — usar el token generado por el server, no el local
     mobileSyncToken = serverInfo.token;
-    mobileSyncLastTimestamp = 0;
     mobileSyncReceivedIds = new Set();
     mobileSyncStatusReceived = false;
     _mobileManuales = new Map();
@@ -13321,7 +13247,6 @@ async function stopMobileCapture(silent) {
     }
 
     mobileSyncToken = null;
-    mobileSyncLastTimestamp = 0;
     mobileSyncReceivedIds = new Set();
     mobileSyncStatusReceived = false;
 

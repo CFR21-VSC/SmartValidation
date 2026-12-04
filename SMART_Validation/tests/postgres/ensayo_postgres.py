@@ -607,10 +607,8 @@ for nombre, im in (("captura de pantalla 1280x720", captura(1280, 720, 1)), ("ca
     im.save(buf, "PNG", compress_level=1)         # compresion floja, como canvas.toDataURL
     raw = buf.getvalue()
     uri = "data:image/png;base64," + base64.b64encode(raw).decode()
-    nuevo, info = image_opt.optimizar_data_uri(uri)
     ahora = image_opt.comprimir_sin_perdida(raw)
-    filas.append({"nombre": nombre, "recibido": len(raw), "guardado_antes": info["bytes"], "guardado_ahora": len(ahora["bytes"]), "ms": ahora["ms"],
-                  "formato_antes": "webp" if info.get("formato") == "webp" else ("png optimizado" if info["optimizado"] else "sin cambio")})
+    filas.append({"nombre": nombre, "recibido": len(raw), "guardado_ahora": len(ahora["bytes"]), "ms": ahora["ms"]})
 print(json.dumps(filas))
 '''
 
@@ -735,7 +733,7 @@ def punto9(ctx):
     try:
         out = sh(["docker", "exec", "-i", APP, "python", "-"], entrada=_MEDIR).strip().splitlines()[-1]
         filas = json.loads(out)
-        tabla = "; ".join(f"{x['nombre']}: recibido {x['recibido']} B, antes se guardaba {x['guardado_antes']} B ({x['formato_antes']}), ahora {x['guardado_ahora']} B en {x['ms']} ms"
+        tabla = "; ".join(f"{x['nombre']}: recibido {x['recibido']} B, ahora se guarda {x['guardado_ahora']} B en {x['ms']} ms"
                           for x in filas)
         HALLAZGOS.append("MEDICION P9 (almacenamiento): " + tabla)
         anotar(9, "medicion de crecimiento de almacenamiento hecha", True, tabla[:200])

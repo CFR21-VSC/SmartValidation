@@ -16,7 +16,6 @@ Regla GxP fundamental: la secuencia de IDs es un documento auditable.
 Un salto (RA-001, RA-003 sin RA-002) es una no-conformidad.
 """
 
-import re
 from typing import Any
 
 from . import identificadores as ident
@@ -25,41 +24,6 @@ from .documentos import agrupar_por_tipo, sanear
 from .riesgo import (
     riesgos_fuera_de_escala, componentes_ira, leer_hlra, riesgos_evra, escala_de_documento,
 )
-
-
-# ── Patrones de ID ────────────────────────────────────────────────────────────
-# Desde el paso 3.1 los ids se leen con identificadores.py (lector unico). Los patrones de abajo, `_ID_FLEX_RE`,
-# `_ID_LOOKS_RE` y `_prefix_canonico` ya no se usan en este modulo (quedan hasta que se apruebe retirarlos).
-
-_URS_RE    = re.compile(r'^URS-(\d{1,9})$')
-_URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
-_RA_RE     = re.compile(r'^RA-(\d{1,9})$')
-_TC_IQ_RE  = re.compile(r'^TC-IQ-(\d{1,9})$')
-_TC_OQ_RE  = re.compile(r'^TC-OQ-(\d{1,9})$')
-_TC_PQ_RE  = re.compile(r'^TC-PQ-(\d{1,9})$')
-_FRS_RE    = re.compile(r'^FRS-(\d{1,9})$')
-_FRS_IF_RE = re.compile(r'^FRS-IF-(\d{1,9})$')
-_COMP_RE   = re.compile(r'^COMP-(\d{1,9})$')
-
-
-# ── Lectura tolerante de ids ──────────────────────────────────────────────────
-# El formato canonico es el de los patrones de arriba (prefijo en mayuscula, guiones y 3 digitos).
-# Un id "casi correcto" (urs-004, URS-3, URS 005, URS_005) se lee igual y se informa como
-# advertencia: asi nunca se pierde en silencio y nextId no puede chocar con el.
-
-_ID_FLEX_RE = re.compile(
-    r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*(\d{1,9})\s*$', re.I)
-# Algo que empieza como un id pero no se puede leer (ej. "URS-001 a URS-005", "URS-001b").
-_ID_LOOKS_RE = re.compile(
-    r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*\d', re.I)
-
-
-def _prefix_canonico(g: str) -> str:
-    limpio = re.sub(r'[-_\s]+', '', g).upper()
-    for pref in ('URS-NF', 'FRS-IF', 'TC-IQ', 'TC-OQ', 'TC-PQ'):
-        if limpio == pref.replace('-', ''):
-            return pref
-    return limpio
 
 
 def _parse_id(raw: str):
@@ -72,12 +36,6 @@ def _family(raw: str):
     """Prefijo canonico al que pertenece un texto que parece un id (aunque este mal formado), o None."""
     p = _parse_id(raw)
     return p[0] if p else ident.parece_id(raw)
-
-
-def _cell(v: Any) -> str:
-    if isinstance(v, dict):
-        return str(v.get('text', '')).strip()
-    return str(v or '').strip()
 
 
 # ── Extractores de IDs por tipo de documento ─────────────────────────────────

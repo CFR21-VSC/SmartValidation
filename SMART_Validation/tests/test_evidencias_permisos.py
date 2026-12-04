@@ -149,7 +149,6 @@ def _lecturas():
         ("una",             "GET",  f"/api/projects/{PA}/evidence/{A_IMG}", None),
         ("batch_proyecto",  "POST", f"/api/projects/{PA}/evidence/batch", {"ids": [A_IMG]}),
         ("ejecuciones",     "GET",  f"/api/projects/{PA}/executions", None),
-        ("fotos",           "GET",  f"/api/projects/{PA}/photos", None),
     ]
 
 

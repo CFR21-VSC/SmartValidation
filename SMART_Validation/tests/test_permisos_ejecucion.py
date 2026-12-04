@@ -191,8 +191,7 @@ def test_cliente_y_ajeno_reciben_404_sin_acceso(ent):
                 ("GET", f"/api/projects/{P1}/executions", None),
                 ("POST", f"/api/projects/{P1}/executions/TC-9", {"status": "x"}),
                 ("GET", f"/api/projects/{P1}/evidence/{CID}", None),
-                ("GET", f"/api/projects/{P1}/execution-report", None),
-                ("GET", f"/api/projects/{P1}/photos", None)):
+                ("GET", f"/api/projects/{P1}/execution-report", None)):
             r = ent.llamar(u, metodo, ruta, cuerpo)
             assert (r.status_code, _razon(r)) == (404, "sin_acceso"), (u, ruta, r.status_code, r.text)
             assert r.json() == {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"}
@@ -211,7 +210,7 @@ def test_auditor_lee_reporte_y_evidencia_pero_no_snapshot(ent):
     assert r.status_code == 200 and r.json()["data"].startswith("data:image/png")
     assert ent.llamar("aud_a", "GET", f"/api/projects/{P1}/evidence?index=1").status_code == 200
     assert ent.llamar("aud_a", "POST", f"/api/projects/{P1}/evidence/batch", {"ids": [CID]}).json()["results"][CID]
-    for ruta in ("/snapshot", "/executions", "/photos", "/rev"):
+    for ruta in ("/snapshot", "/executions", "/rev"):
         r = ent.llamar("aud_a", "GET", f"/api/projects/{P1}{ruta}")
         assert (r.status_code, _razon(r)) == (403, "sin_permiso"), (ruta, r.status_code)
 
@@ -336,28 +335,18 @@ def test_notify_desvios_exige_proyecto(ent):
     assert r.status_code == 400 and "Sin desv" in r.json()["error"], r.text       # el permiso paso; falla la validacion
 
 
-def test_optimize_exige_proyecto(ent):
-    r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {})
-    assert r.status_code == 400 and "projectId" in r.json()["error"], r.text
-    r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": 5})
-    assert r.status_code == 400, r.text
-    r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P_AJENO})
-    assert (r.status_code, _razon(r)) == (404, "sin_acceso"), r.text
-    for u in ("ana_a", "aud_a"):
+def test_ruta_vieja_de_optimizar_evidencia_ya_no_existe(ent):
+    for u in ("adm_a", "ana_a", "aud_a", "cli_a"):
         r = ent.llamar(u, "POST", "/admin/evidence/optimize", {"projectId": P1})
-        assert (r.status_code, _razon(r)) == (403, "sin_permiso"), (u, r.status_code, r.text)
-    r = ent.llamar("cli_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert (r.status_code, _razon(r)) == (404, "sin_acceso"), r.text
-    r = ent.llamar("sa_u", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert (r.status_code, _razon(r)) == (403, "superadmin_sin_tareas"), r.text
+        assert r.status_code in (403, 404), (u, r.status_code, r.text)
     r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert r.status_code == 410 and _razon(r) == "retirado", r.text      # paso 1.2: pasa el permiso y la funcion esta retirada
+    assert r.status_code == 404, r.text
 
 
 # ───────────────────────── sesion movil (Review Focus 3, lado servidor) ─────────────────────────
 
 def _abrir_sesion(ent, usuario, proyecto):
-    r = ent.llamar(usuario, "POST", "/sync/session", {"session_data": {"k": 1}, "project_id": proyecto})
+    r = ent.llamar(usuario, "POST", "/sync/session", {"session_data": {"k": 1, "tests": [{"id": "t1"}]}, "project_id": proyecto})
     assert r.status_code == 200, r.text
     return r.json()["token"]
 
@@ -490,18 +479,6 @@ def test_cruce_de_evidencia_sigue_bloqueado(ent):
     assert tuple(antes) == tuple(despues)
 
 
-def test_fotos_del_proyecto_las_lee_analista_y_no_el_auditor(ent):
-    d = Path(ent.tmp) / "photos" / P1
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "foto_x.json").write_text(json.dumps({"id": "foto_x", "image": PNG, "testId": "t1"}), encoding="utf-8")
-    r = ent.llamar("ana_a", "GET", f"/api/projects/{P1}/photos")
-    assert r.status_code == 200 and any(p["id"] == "foto_x" for p in r.json()["photos"])
-    r = ent.llamar("ana_a", "GET", f"/api/projects/{P1}/photos/foto_x")
-    assert r.status_code == 200 and r.json()["photo"]["id"] == "foto_x"
-    r = ent.llamar("aud_a", "GET", f"/api/projects/{P1}/photos/foto_x")
-    assert (r.status_code, _razon(r)) == (403, "sin_permiso")
-
-
 # ───────────────────────── indice de evidencia sin leer los bytes ─────────────────────────
 
 class _EspiaDb:
@@ -565,7 +542,7 @@ def test_cerrar_sesiones_moviles(srvmod):
     filas = (("t1", "u1", "P1"), ("t2", "u1", "P2"), ("t3", "u2", "P1"), ("t4", "u1", ""))
     for tok, u, p in filas:
         db.execute("INSERT INTO sync_sessions VALUES (?,?,?,?,?,?)", (tok, "{}", p, u, 1.0, 9e12))
-        srvmod.SESSIONS[tok] = {"created_by": u, "project_id": p, "photos": [], "created_at": time.time(),
+        srvmod.SESSIONS[tok] = {"created_by": u, "project_id": p, "created_at": time.time(),
                                 "session_data": {}}
     try:
         assert srvmod._cerrar_sesiones_moviles(db, "u1", "P1") == 1
