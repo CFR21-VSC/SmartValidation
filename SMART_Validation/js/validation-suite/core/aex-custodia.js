@@ -41,9 +41,15 @@
         return 0;
     }
 
-    /** «Paso 3», «paso 3», «TC-OQ-001 / Paso 3» -> 3; si no hay número, null. */
-    function pasoDeReferencia(ref) {
-        const m = String(ref == null ? '' : ref).match(/paso\s*(\d+)/i);
+    /**
+     * «Paso 3», «paso3», «TC-OQ-001 / Paso 3» -> 3; si no hay número, null. Solo vale la referencia exacta: un texto libre que
+     * nombra un paso («verificar el paso 2 del instalador») NO es una referencia. El prefijo opcional es el código del propio caso
+     * (`tcId`; sin él se acepta uno con forma de código, «TC-OQ-001») seguido de «/», «·», «-» o «:».
+     */
+    function pasoDeReferencia(ref, tcId) {
+        const t = String(tcId == null ? '' : tcId).trim();
+        const codigo = t ? t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '[A-Za-z]+(?:-[A-Za-z0-9]+)+';
+        const m = new RegExp('^\\s*(?:' + codigo + '\\s*[/\\u00b7\\-\\u2013:]\\s*)?paso\\s*(\\d+)\\s*$', 'i').exec(String(ref == null ? '' : ref));
         return m ? parseInt(m[1], 10) : null;
     }
 
@@ -131,7 +137,7 @@
         const planas = [];
         (pruebas || []).forEach((t) => {
             const tcId = t.tcId || t.testId;
-            (t.evidencias || []).forEach((ev) => planas.push({ tcId: tcId, paso: pasoDeReferencia(ev && ev.criterioRef), ref: ev }));
+            (t.evidencias || []).forEach((ev) => planas.push({ tcId: tcId, paso: pasoDeReferencia(ev && ev.criterioRef, tcId), ref: ev }));
         });
         const m = new Map();
         asignarIdentificadores(planas).forEach((e) => m.set(e.ref, e.id));
@@ -152,10 +158,10 @@
      *   «sin paso»                     solo si está vacío Y el caso tiene procedimiento; si no, null (solo el caso).
      * `criterio` = true cuando la evidencia quedó atada al criterio de aceptación (no es un paso ni está «sin asignar»).
      */
-    function referenciaDe(criterioRef, criterios, tienePasos) {
+    function referenciaDe(criterioRef, criterios, tienePasos, tcId) {
         const ref = String(criterioRef == null ? '' : criterioRef).trim();
         if (!ref) return { txt: tienePasos ? 'sin paso' : null, criterio: false };
-        const paso = pasoDeReferencia(ref);
+        const paso = pasoDeReferencia(ref, tcId);
         if (tienePasos && paso != null) return { txt: 'paso ' + paso, criterio: false };
         const lista = (criterios || []).map(normalizarTexto).filter(Boolean);
         const n = normalizarTexto(ref);
@@ -382,9 +388,9 @@
                 const meta = (his.evidencias || {})[ev.cid] || null;
                 const mime = (i && i.mime) || mimeDeUri(ev.image);
                 const bytes = (i && i.size) || bytesDeUri(ev.image);
-                const ref = referenciaDe(ev.criterioRef, t.criterios, tienePasos);
+                const ref = referenciaDe(ev.criterioRef, t.criterios, tienePasos, tcId);
                 planas.push({
-                    cid: ev.cid, tcId: tcId, paso: pasoDeReferencia(ev.criterioRef), refTxt: ref.txt, esCriterio: ref.criterio, hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
+                    cid: ev.cid, tcId: tcId, paso: pasoDeReferencia(ev.criterioRef, tcId), refTxt: ref.txt, esCriterio: ref.criterio, hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
                     origen: origenDe(ev), formato: FORMATOS[mime] || (mime ? mime.replace('image/', '').toUpperCase() : '—'), dim: dimensionesDe(ev, i), bytes: bytes,
                     subidaCuando: meta && meta.creada != null ? meta.creada : null, subidaQuien: (meta && meta.creada_por) || null,
                     miniatura: ev.miniatura || null, image: ev.miniatura ? null : (ev.image || null)

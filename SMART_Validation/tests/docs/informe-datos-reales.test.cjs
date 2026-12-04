@@ -88,5 +88,25 @@ const hoyAr = fechaAr(new Date());
   ok(!rompe, 'D: _pdfCodigoCaso con id numerico no revienta');
 }
 
+// ---- E. «paso N»: solo la referencia exacta ----
+{
+  const p = AC.pasoDeReferencia;
+  ok(p('Paso 3') === 3 && p('paso3') === 3 && p('  PASO  12 ') === 12, 'E: «Paso 3», «paso3», «PASO 12» son pasos');
+  ok(p('TC-OQ-001 / Paso 3', 'TC-OQ-001') === 3 && p('TC-OQ-001 · paso 4', 'TC-OQ-001') === 4 && p('TC-OQ-001 - Paso 5', 'TC-OQ-001') === 5, 'E: «TC / Paso N» con el codigo del propio caso');
+  ok(p('TC-OQ-002 / Paso 3', 'TC-OQ-001') === null, 'E: el prefijo de OTRO caso no vale');
+  ok(p('verificar el paso 2 del instalador') === null && p('ver paso 2') === null && p('Paso 2 del instalador') === null, 'E: texto libre con «paso N» adentro no es una referencia');
+  ok(p('') === null && p(null) === null && p('Paso') === null, 'E: vacio o sin numero: null');
+  const proc = [{ paso: 1, instruccion: 'uno' }, { paso: 2, instruccion: 'dos' }, { paso: 3, instruccion: 'tres' }];
+  const pp = f('_pdfPasoProcedimiento');
+  const test = { id: 't_1', tcId: 'TC-OQ-001', protocolGuidance: { procedimiento: proc } };
+  ok(pp({ criterioRef: 'Paso 2' }, test).instruccion === 'dos', 'E: «Paso 2» trae la instruccion del paso 2');
+  ok(pp({ criterioRef: 'verificar el paso 2 del instalador' }, test) === null, 'E: texto libre no trae ninguna instruccion');
+  ok(pp({ criterioRef: 'Paso 7' }, test) === null, 'E: un paso que no existe NO cae al indice (no muestra la instruccion de otro paso)');
+  ok(pp({ criterioRef: 'Paso 2' }, { id: 't', tcId: 'X', protocolGuidance: { procedimiento: [{ instruccion: 'a' }, { instruccion: 'b' }] } }).instruccion === 'b', 'E: sin numero de paso en el procedimiento, el paso es su posicion (igual que el AEX)');
+  const r = AC.referenciaDe('verificar el paso 2 del instalador', [], true);
+  ok(r.txt !== 'paso 2', 'E: el AEX no rotula «paso 2» un texto libre (' + r.txt + ')');
+  ok(AC.referenciaDe('Paso 2', [], true).txt === 'paso 2', 'E: el AEX sigue rotulando «paso 2» la referencia exacta');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

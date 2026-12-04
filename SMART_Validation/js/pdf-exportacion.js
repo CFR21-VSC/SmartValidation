@@ -1154,17 +1154,22 @@ function _pdfDetalleNcr(n) {
     return partes;
 }
 
-// Paso del procedimiento del caso al que apunta el criterio de la evidencia ("Paso 3"), si existe (misma regla que el AEX).
+// Paso del procedimiento del caso al que apunta el criterio de la evidencia, si existe. Solo vale la referencia exacta («Paso 3»,
+// «TC-OQ-001 / Paso 3»): misma regla que el AEX (core/aex-custodia.js). Un paso que el procedimiento no tiene no trae nada: nunca
+// se muestra la instruccion de OTRO paso. Un paso del procedimiento sin numero vale su posicion (como en el AEX).
 function _pdfPasoProcedimiento(ev, test) {
     if (!ev || !ev.criterioRef || !test) return null;
-    const m = String(ev.criterioRef).match(/paso\s*(\d+)/i);
-    if (!m) return null;
-    const num = parseInt(m[1], 10);
+    const AC = window.ValidationSuite && window.ValidationSuite.aexCustodia;
+    if (!AC) return null;
+    const num = AC.pasoDeReferencia(ev.criterioRef, _pdfCodigoCaso(test));
+    if (num == null) return null;
     const g = test.protocolGuidance || {};
     const proc = Array.isArray(test.procedimiento) ? test.procedimiento : (Array.isArray(g.procedimiento) ? g.procedimiento : null);
     if (!proc) return null;
-    const p = proc.find(x => x && (x.paso === num || x.paso === String(num))) || proc[num - 1];
-    if (!p) return null;
+    const numeroDe = (x, i) => { const n = parseInt(x && x.paso, 10); return isFinite(n) ? n : i + 1; };
+    const idx = proc.findIndex((x, i) => x && numeroDe(x, i) === num);
+    if (idx < 0) return null;
+    const p = proc[idx];
     return { paso: p.paso != null ? p.paso : num, instruccion: String(p.instruccion || ''), esperado: String(p.resultadoEsperado || '') };
 }
 
