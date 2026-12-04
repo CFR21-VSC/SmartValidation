@@ -67,7 +67,7 @@ from sv.validadores import (  # noqa: E402
     _UUID_RE, _CLI_PROJ_RE, _DOC_TYPE_RE, _WINDOWS_RESERVED_RE,
     _is_valid_uuid, _is_valid_proj_id, _is_valid_doc_type, _safe_filename,
 )
-# sv.basedatos:
+from sv.basedatos import _get_db, _release_db, _db_rollback_quiet, _contar, _cond_rev  # noqa: E402
 # sv.limites:
 # sv.permisos:
 # sv.auditoria:
@@ -92,19 +92,6 @@ SESSIONS = {}
 
 
 
-def _get_db():
-    """Return a thread-local database connection.
-    SQLite in dev (no DATABASE_URL), PostgreSQL in production (DATABASE_URL set).
-    db_adapter is imported here so the .env loader above has already run."""
-    import db_adapter  # noqa: PLC0415 — late import intentional (env must be loaded first)
-    return db_adapter.get_db()
-
-
-def _release_db():
-    """Return this thread's DB connection to the pool (PostgreSQL) or no-op (SQLite).
-    Must be called at the end of every request thread to prevent pool exhaustion."""
-    import db_adapter  # noqa: PLC0415
-    db_adapter.release_db()
 
 
 # Esquema final de documents: un documento por (project_id, code); ya NO unico por tipo.
@@ -1227,11 +1214,6 @@ def _pcode_sel(prefix: str = "") -> str:
     return f"{prefix}code, " if _HAS_PROJECT_CODE else ""
 
 
-def _db_rollback_quiet(db) -> None:
-    try:
-        db.execute("ROLLBACK")
-    except Exception:
-        pass
 
 
 def _ensure_project_code_column(db) -> bool:
@@ -1286,9 +1268,6 @@ def _set_schema_flag(db, name: str) -> None:
                (name, time.time()))
 
 
-def _contar(db, sql: str, params: tuple = ()) -> int:
-    row = db.execute(sql, params).fetchone()
-    return int(row["n"] or 0) if row else 0
 
 
 def _diagnostico_accesos(db) -> dict:
@@ -3651,12 +3630,6 @@ def _save_photo_to_disk(project_id: str, photo: dict):
         print(f"[Photo] Error al persistir foto {_safe_log_id}: {e}")
 
 
-def _cond_rev(rev_esperada, prefijo=""):
-    """Condicion SQL (y su parametro) para 'la revision guardada sigue siendo la que lei'. Valida en SQLite y
-    PostgreSQL: con NULL se usa IS NULL. El nombre de columna es constante, nunca input."""
-    if rev_esperada is None:
-        return f"{prefijo}snapshot_rev IS NULL", ()
-    return f"{prefijo}snapshot_rev = ?", (rev_esperada,)
 
 
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
