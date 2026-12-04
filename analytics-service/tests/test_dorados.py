@@ -46,6 +46,8 @@ UMBRALES: dict = {
     'riesgo-fuera-de-escala': (1.00, 1.00),
     'salto-de-secuencia': (1.00, 1.00),
     'coherencia-paquete': (1.00, 1.00),
+    'campo-obligatorio-faltante': (1.00, 1.00),
+    'campo-de-tipo-incorrecto': (1.00, 1.00),
 }
 
 
