@@ -68,7 +68,11 @@ from sv.validadores import (  # noqa: E402
     _is_valid_uuid, _is_valid_proj_id, _is_valid_doc_type, _safe_filename,
 )
 from sv.basedatos import _get_db, _release_db, _db_rollback_quiet, _contar, _cond_rev  # noqa: E402
-# sv.limites:
+from sv.limites import (  # noqa: E402
+    _RATE_LIMIT_LOCK, _LOGIN_ATTEMPTS, _MAX_LOGINS_PER_MIN, _AI_ATTEMPTS, _MAX_AI_PER_MIN, _GENERIC_ATTEMPTS,
+    _SIGN_ATTEMPTS, _GLOBAL_ATTEMPTS, _MAX_GLOBAL_PER_MIN, _BANNED_IPS, _BAN_DURATION, _BUDGET_LOCK,
+    _budget_take, _budget_periods, _rate_limit,
+)
 # sv.permisos:
 # sv.auditoria:
 # sv.documentos_forma:
@@ -1505,30 +1509,13 @@ _RE_ADMIN_USR_PWD    = re.compile(r'^/admin/users/([^/]+)/password$')
 _RE_ADMIN_USR_UNLOCK = re.compile(r'^/admin/users/([^/]+)/unlock$')
 
 
-# Rate limiters: ip -> lista de timestamps de intentos
-# NEW-01: lock global para hacer las operaciones read-modify-write thread-safe
-_RATE_LIMIT_LOCK = threading.Lock()
-_LOGIN_ATTEMPTS: dict = {}
-_MAX_LOGINS_PER_MIN = 5
-
-_AI_ATTEMPTS: dict = {}
-_MAX_AI_PER_MIN = 10          # máximo 10 generaciones AI por IP por minuto
-
-_GENERIC_ATTEMPTS: dict = {}  # para endpoints sensibles genéricos
-_SIGN_ATTEMPTS: dict = {}     # rate limit para endpoints de firma con PIN
 
 # NEW-14: blacklist de tokens revocados post-logout (token → expiry_ts)
 _REVOKED_TOKENS: dict = {}
 _REVOKED_LOCK = threading.Lock()
 _MAX_REVOKED_TOKENS = 2000  # C6: cota dura; tokens activos por encima se purgan por orden de expiración
 
-# Anti-scanner: rate limit global para TODAS las rutas (no solo auth)
-_GLOBAL_ATTEMPTS: dict = {}
-_MAX_GLOBAL_PER_MIN = 200   # legítimo: <4 req/s; un scanner supera 200/min en segundos
 
-# Anti-scanner: IPs baneadas temporalmente (1 hora) por intentar honeypot paths
-_BANNED_IPS: dict = {}
-_BAN_DURATION = 3600  # 1 hora
 
 # Rutas que NINGÚN usuario legítimo visita — trampa para scanners automáticos.
 # Un solo intento a cualquiera de estos paths banea la IP por _BAN_DURATION.
@@ -1565,58 +1552,8 @@ _SCANNER_UA_KEYWORDS = (
 # venga de donde venga: sesión robada, script en bucle o bug del frontend. Son la segunda
 # barrera -- la primera es el límite de gasto configurado en el panel de cada proveedor.
 
-_BUDGET_LOCK = threading.Lock()
 
 
-def _budget_take(budgets: list) -> "str | None":
-    """Consume una unidad de cada presupuesto [(counter_key, period, limit), ...] de forma
-    atómica: o entran todos o no se descuenta ninguno. Devuelve None si pasó, o el
-    counter_key del presupuesto agotado. Ante un error de base NO deja pasar (devuelve
-    "error"): si no se puede contar, no se gasta."""
-    with _BUDGET_LOCK:
-        try:
-            db = _get_db()
-            for key, period, limit in budgets:
-                row = db.execute(
-                    "SELECT n FROM usage_counters WHERE period=? AND counter_key=?", (period, key)
-                ).fetchone()
-                if (row["n"] if row else 0) >= limit:
-                    return key
-            for key, period, _limit in budgets:
-                db.execute(
-                    "INSERT INTO usage_counters (period, counter_key, n) VALUES (?,?,1) "
-                    "ON CONFLICT(period, counter_key) DO UPDATE SET n = usage_counters.n + 1",
-                    (period, key),
-                )
-            return None
-        except Exception as exc:
-            sys.stderr.write(f"[budget] no se pudo contar el consumo, se bloquea: {exc}\n")
-            return "error"
-
-
-def _budget_periods() -> "tuple[str, str]":
-    """(día, mes) en UTC, como claves de período."""
-    t = time.gmtime()
-    return time.strftime("%Y-%m-%d", t), time.strftime("%Y-%m", t)
-
-
-def _rate_limit(store: dict, ip: str, max_per_min: int) -> bool:
-    """Retorna True si el IP puede pasar, False si está limitado.
-    Ventana deslizante de 60 segundos. NEW-01: protegido con lock para thread-safety.
-    CRIT-3: purga IPs inactivas cuando el store supera 10k entradas (anti-DoS mem)."""
-    now = time.time()
-    with _RATE_LIMIT_LOCK:
-        attempts = [t for t in store.get(ip, []) if now - t < 60]
-        if len(attempts) >= max_per_min:
-            store[ip] = attempts
-            return False
-        attempts.append(now)
-        store[ip] = attempts
-        if len(store) > 10_000:
-            dead = [k for k, v in store.items() if not v or now - max(v) > 120]
-            for k in dead[:5_000]:
-                store.pop(k, None)
-        return True
 
 
 def _load_server_users() -> dict:
