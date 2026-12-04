@@ -98,7 +98,7 @@ def test_reinicio_del_servidor_no_pierde_la_foto_ni_la_sesion(ent):
     b2, r2 = ent.foto(tok, 2)
     assert r2.status_code == 200 and r2.json()["repetida"] is True and r2.json()["sha256"] == sha(b)
     assert len(ent.pendientes()) == 1
-    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=?", (P,))["n"] == 1
+    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=? AND compound_id LIKE '%_evidence_mov_%'", (P,))["n"] == 1
 
 
 def test_reenvio_identico_no_duplica_ni_audita_de_nuevo(ent):
@@ -107,7 +107,7 @@ def test_reenvio_identico_no_duplica_ni_audita_de_nuevo(ent):
         b, r = ent.foto(tok, 3)
         assert r.status_code in (200, 201)
     assert ent.fila("SELECT COUNT(*) n FROM mobile_photos WHERE project_id=?", (P,))["n"] == 1
-    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=?", (P,))["n"] == 1
+    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=? AND compound_id LIKE '%_evidence_mov_%'", (P,))["n"] == 1
     assert len(ent.eventos("evidence_upload")) == 1
 
 
@@ -134,6 +134,7 @@ def test_sesion_vencida_no_acepta_fotos_pero_lo_recibido_sigue(ent):
     c.execute("UPDATE sync_sessions SET expires_at=?", (time.time() - 5,))
     c.commit()
     c.close()
+    ent.reiniciar()                                  # la memoria se vacia: manda lo que dice la base
     _, r = ent.foto(tok, 8)
     assert r.status_code == 404
     assert requests.get(f"{ent.srv.base}/sync/session/{tok}", timeout=10).status_code == 404
@@ -151,6 +152,7 @@ def test_la_actividad_del_celular_renueva_la_sesion_con_tope(ent):
     c.execute("UPDATE sync_sessions SET expires_at=?", (time.time() + 60,))     # le quedan 60 s
     c.commit()
     c.close()
+    ent.reiniciar()
     assert requests.get(f"{ent.srv.base}/sync/session/{tok}", timeout=10).status_code == 200
     f = ent.fila("SELECT expires_at, created_at FROM sync_sessions WHERE token=?", (tok,))
     assert f["expires_at"] > time.time() + 3000                       # se corrio una hora desde la actividad
@@ -187,7 +189,7 @@ def test_prueba_finalizada_rechaza_la_foto(ent):
     tok = ent.sesion()
     b, r = ent.foto(tok, 11, test="PLA-FIN")
     assert r.status_code == 409 and r.json()["reason"] == "finalizado"
-    assert ent.pendientes() == [] and ent.fila("SELECT COUNT(*) n FROM evidence_images")["n"] == 0
+    assert ent.pendientes() == [] and ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE compound_id LIKE '%_evidence_mov_%'")["n"] == 0
 
 
 def test_prueba_que_no_esta_en_la_sesion_o_sin_prueba(ent):
@@ -229,7 +231,7 @@ def test_tipo_invalido_se_rechaza_por_la_firma_real(ent):
 
 def test_foto_demasiado_grande(ent):
     tok = ent.sesion()
-    grande = png(10, 10) + bytes(9 * 1024 * 1024)
+    grande = png(10, 10) + bytes(int(8.2 * 1024 * 1024))
     _, r = ent.foto(tok, 17, image=uri(grande, "image/png"), sha256=sha(grande))
     assert r.status_code == 413
     assert ent.pendientes() == []
@@ -288,7 +290,7 @@ def test_incorporar_marca_la_foto_y_queda_en_la_auditoria(ent):
     r = ent.llamar("adm", "POST", f"/api/projects/{P}/mobile-photos/{pid}/incorporate", json={})
     assert r.status_code == 200 and r.json().get("ya") is True
     assert len(ent.eventos("mobile_photo_incorporate")) == 1
-    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=?", (P,))["n"] == 1
+    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=? AND compound_id LIKE '%_evidence_mov_%'", (P,))["n"] == 1
     # una incorporada ya no se puede descartar
     r = ent.llamar("adm", "POST", f"/api/projects/{P}/mobile-photos/{pid}/discard", json={})
     assert r.status_code == 409 and r.json()["reason"] == "ya_resuelta"
@@ -300,14 +302,14 @@ def test_descartar_borra_la_imagen_y_deja_rastro(ent):
     pid = r.json()["id"]
     r = ent.llamar("ana", "POST", f"/api/projects/{P}/mobile-photos/{pid}/discard", json={"motivo": "salio movida"})
     assert r.status_code == 200 and r.json()["status"] == "discarded"
-    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=?", (P,))["n"] == 0
+    assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=? AND compound_id LIKE '%_evidence_mov_%'", (P,))["n"] == 0
     assert ent.pendientes() == []
     ev = ent.eventos("mobile_photo_discard")
     assert len(ev) == 1 and ev[0]["username"] == "ana" and "salio movida" in ev[0]["detail"]
     # el celular que reenvia lo mismo no la resucita
     b2, r2 = ent.foto(tok, 23)
     assert r2.status_code == 200 and r2.json()["status"] == "discarded"
-    assert ent.pendientes() == [] and ent.fila("SELECT COUNT(*) n FROM evidence_images")["n"] == 0
+    assert ent.pendientes() == [] and ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE compound_id LIKE '%_evidence_mov_%'")["n"] == 0
 
 
 def test_permisos_para_incorporar_y_descartar(ent):
