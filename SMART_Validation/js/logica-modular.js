@@ -13233,7 +13233,15 @@ let mobileSyncReceivedIds = new Set();
 let mobileSyncStatusReceived = false;
 let mobileSyncCurrentIp = null;
 
+function _mobileProjectId() {
+    return (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId()) || '';
+}
+
 async function startMobileCapture() {
+    if (!_mobileProjectId()) {
+        showNotification('Abrí un proyecto antes de activar la captura desde móvil: las fotos se guardan en el proyecto', 'warning');
+        return;
+    }
     // Verificar que hay tests
     if (!tests || tests.length === 0) {
         showNotification('Creá al menos una prueba antes de activar la captura desde móvil', 'warning');
@@ -13285,7 +13293,7 @@ async function startMobileCapture() {
         const resp = await fetch('/sync/session', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: token, session_data: sessionLite })
+            body: JSON.stringify({ token: token, session_data: sessionLite, project_id: _mobileProjectId() })
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         serverInfo = await resp.json();
@@ -13299,6 +13307,7 @@ async function startMobileCapture() {
     mobileSyncLastTimestamp = 0;
     mobileSyncReceivedIds = new Set();
     mobileSyncStatusReceived = false;
+    _mobileManuales = new Map();
 
     // Mostrar modal con QR
     const url = serverInfo.url_movil;
@@ -13406,64 +13415,130 @@ async function checkMobileSyncIpChanged() {
     } catch (e) { /* silencio */ }
 }
 
+// Fotos del celular que la PC no pudo poner sola en su prueba (prueba finalizada o ya no existe): quedan a la vista
+// para descartarlas; siguen guardadas en el servidor como pendientes.
+let _mobileManuales = new Map();
+
+function _mobileBlobADataUri(blob) {
+    return new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.onerror = () => reject(fr.error);
+        fr.readAsDataURL(blob);
+    });
+}
+
+async function _mobileListarPendientes() {
+    const pid = _mobileProjectId();
+    if (!pid) return null;
+    const resp = await fetch(`/api/projects/${encodeURIComponent(pid)}/mobile-photos?status=pending`, { credentials: 'same-origin' });
+    if (!resp.ok) return { status: resp.status, photos: [] };
+    const d = await resp.json();
+    d.status = 200;
+    return d;
+}
+
+async function _mobileResolver(photoId, accion, motivo) {
+    const pid = _mobileProjectId();
+    const resp = await fetch(`/api/projects/${encodeURIComponent(pid)}/mobile-photos/${encodeURIComponent(photoId)}/${accion}`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(motivo ? { motivo } : {})
+    });
+    let d = {};
+    try { d = await resp.json(); } catch (_) { d = {}; }
+    return { status: resp.status, data: d };
+}
+
 async function pollMobilePhotos() {
     if (!mobileSyncToken) return;
 
     try {
-        const resp = await fetch(`/sync/photos/${mobileSyncToken}?since=${mobileSyncLastTimestamp}`);
-        if (!resp.ok) {
-            if (resp.status === 404) {
-                // Sesion expirada
-                stopMobileCapture(true);
-                showNotification('Sesión móvil expirada', 'warning');
-            }
+        const data = await _mobileListarPendientes();
+        if (!data) return;
+        if (data.status === 404 || data.status === 403) {
+            stopMobileCapture(true);
+            showNotification('Ya no tenés acceso a este proyecto: se cerró la captura móvil', 'warning');
             return;
         }
-        const data = await resp.json();
-        mobileSyncLastTimestamp = data.server_time || mobileSyncLastTimestamp;
+        if (data.status !== 200) return;
 
         // Detectar conexion del mobile apenas carga la pagina (antes de que haya fotos)
         if (data.mobile_connected && !mobileSyncStatusReceived) {
             mobileSyncStatusReceived = true;
             document.getElementById('mobileStatusText').textContent = 'Móvil conectado';
-            document.querySelector('.spinner-mobile').style.display = 'none';
+            const sp = document.querySelector('.spinner-mobile');
+            if (sp) sp.style.display = 'none';
         }
 
-        if (data.photos && data.photos.length > 0) {
-
-            let anyNew = false;
-            for (const photo of data.photos) {
-                if (mobileSyncReceivedIds.has(photo.id)) continue;
-                mobileSyncReceivedIds.add(photo.id);
-                try {
-                    await processMobilePhoto(photo);
-                    anyNew = true;
-                } catch (photoErr) {
-                    console.error('Error procesando foto movil:', photo.id, photoErr);
-                }
+        let anyNew = false;
+        for (const photo of (data.photos || [])) {
+            if (mobileSyncReceivedIds.has(photo.id) || _mobileManuales.has(photo.id)) continue;
+            try {
+                await processMobilePhoto(photo);
+                const r = await _mobileResolver(photo.id, 'incorporate');
+                if (r.status === 200 || r.status === 409) mobileSyncReceivedIds.add(photo.id);
+                else throw new Error('no se pudo registrar la incorporación (' + r.status + ')');
+                anyNew = true;
+            } catch (photoErr) {
+                console.error('Error procesando foto movil:', photo.id, photoErr);
+                _mobileManuales.set(photo.id, { photo, motivo: photoErr && photoErr.message ? photoErr.message : 'error' });
             }
+        }
 
-            // Actualizar contador
-            document.getElementById('mobilePhotosCount').textContent = mobileSyncReceivedIds.size.toString();
+        // Actualizar contador
+        const cnt = document.getElementById('mobilePhotosCount');
+        if (cnt) cnt.textContent = mobileSyncReceivedIds.size.toString();
+        _mobilePintarManuales();
 
-            // Refrescar area de trabajo si el test activo recibio fotos
-            if (anyNew && activeTestId) {
-                renderWorkArea();
-            }
+        // Refrescar area de trabajo si el test activo recibio fotos
+        if (anyNew && activeTestId) {
+            renderWorkArea();
         }
     } catch (e) {
         console.warn('Poll error:', e);
     }
 }
 
-async function processMobilePhoto(photo) {
-    if (!photo.testId || !photo.image) return;
+function _mobilePintarManuales() {
+    const box = document.getElementById('mobilePendingBox');
+    if (!box) return;
+    if (!_mobileManuales.size) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = 'block';
+    box.innerHTML = '<strong>Fotos del celular sin incorporar</strong>' + Array.from(_mobileManuales.values()).map(({ photo, motivo }) => {
+        const t = tests.find(x => String(x.id) === String(photo.testId));
+        return `<div style="margin-top:6px;">${escUsuario(t ? t.name : 'Prueba ' + photo.testId)}: ${escUsuario(motivo)} `
+            + `<button class="btn-cancel" style="padding:2px 8px;" onclick="descartarFotoMovil('${escUsuario(photo.id)}')">Descartar</button></div>`;
+    }).join('');
+}
 
-    const test = tests.find(t => t.id === photo.testId);
-    if (!test) {
-        console.warn('Test no encontrado para foto:', photo.testId);
-        return;
+async function descartarFotoMovil(photoId) {
+    const r = await _mobileResolver(photoId, 'discard', 'Descartada desde la PC');
+    if (r.status === 200 || r.status === 409) {
+        _mobileManuales.delete(photoId);
+        _mobilePintarManuales();
+        showNotification('Foto descartada');
+    } else {
+        showNotification('No se pudo descartar la foto: ' + ((r.data && r.data.error) || r.status), 'error');
     }
+}
+
+async function processMobilePhoto(photo) {
+    if (!photo.testId) throw new Error('la foto no tiene prueba');
+
+    const test = tests.find(t => String(t.id) === String(photo.testId));
+    if (!test) throw new Error('la prueba ya no existe en este proyecto');
+    if (test.finalized) throw new Error('la prueba está finalizada');
+
+    // Ya incorporada antes (la PC se cortó entre guardar y avisar): solo falta avisar al servidor.
+    if (test.evidences.some(e => e.uid === photo.uid && !e.isEmpty)) return;
+
+    // La imagen ya está guardada en el servidor bajo el id de evidencia `mov_...`: se baja y la evidencia adopta ese mismo
+    // id, así que no se vuelve a subir ni queda duplicada.
+    const pid = _mobileProjectId();
+    const rf = await fetch(`/api/projects/${encodeURIComponent(pid)}/evidence/${encodeURIComponent(photo.compound_id)}/file?v=${photo.sha256}`,
+        { credentials: 'same-origin' });
+    if (!rf.ok) throw new Error('no se pudo bajar la imagen (' + rf.status + ')');
+    const imageData = await _mobileBlobADataUri(await rf.blob());
 
     // Buscar evidencia vacia correspondiente o crear nueva
     let targetEvidence = test.evidences.find(e => e.step === photo.step && e.isEmpty);
@@ -13482,9 +13557,10 @@ async function processMobilePhoto(photo) {
         });
         test.evidences.push(targetEvidence);
     }
+    targetEvidence.uid = photo.uid;
 
     // Llenar la evidencia con los datos de la foto + metadata
-    targetEvidence.image = photo.image;
+    targetEvidence.image = imageData;
     delete targetEvidence.sha256Original;   // la foto del móvil no pasó por compressImage: no hay hash del original
     targetEvidence.description = photo.description || targetEvidence.description || 'Foto desde movil';
     targetEvidence.operacion = photo.operacion || targetEvidence.operacion || '';
@@ -13514,10 +13590,11 @@ async function processMobilePhoto(photo) {
     };
     targetEvidence.isEmpty = false;
 
-    // Guardar imagen en IndexedDB + subir al servidor
+    // Guardar imagen en IndexedDB. La subida ya está hecha (la foto llegó guardada del celular): upload:false.
     const imageId = evidenceImageKey(test, targetEvidence);
     try {
-        await saveImageToDB(imageId, photo.image);
+        await saveImageToDB(imageId, imageData, { upload: false });
+        if (typeof _markServerImageKnownPresent === 'function') _markServerImageKnownPresent(pid, imageId);
     } catch (e) {
         console.error('Error guardando imagen:', e);
     }
@@ -13528,11 +13605,7 @@ async function processMobilePhoto(photo) {
     // Sincronizar ESTE test al servidor independientemente de si es el activo.
     // saveToStorage solo sube el activeTestId; sin esto la evidencia no persiste
     // en el servidor si el usuario tiene otro test abierto.
-    const _mobileProjId = window.ValidationSuite && window.ValidationSuite.projects
-        && window.ValidationSuite.projects.getActiveId();
-    if (_mobileProjId) {
-        _syncTestExecution(_mobileProjId, test).catch(() => {});
-    }
+    _syncTestExecution(pid, test).catch(() => {});
 
     // Re-renderizar si la prueba afectada esta activa
     if (activeTestId === test.id) {
@@ -13550,6 +13623,23 @@ async function processMobilePhoto(photo) {
         lastText.textContent = `${test.name} - Paso ${String(targetEvidence.step).padStart(3, '0')} (${time})`;
     }
 }
+
+// Aviso discreto: hay fotos del celular esperando en el proyecto (llegaron con la PC cerrada o desde otra PC).
+let _mobileAvisoN = 0;
+async function _mobileVigiaPendientes() {
+    try {
+        if (mobileSyncToken || (window.SVVista && !window.SVVista.visible())) return;
+        const d = await _mobileListarPendientes();
+        if (!d || d.status !== 200) return;
+        const n = (d.photos || []).length;
+        if (n > 0 && n !== _mobileAvisoN) {
+            showNotification(`Hay ${n} foto${n > 1 ? 's' : ''} del celular esperando. Abrí "Captura desde móvil" para incorporarlas.`, 'info', 8000);
+        }
+        _mobileAvisoN = n;
+    } catch (_) { /* silencio */ }
+}
+setTimeout(_mobileVigiaPendientes, 6000);
+setInterval(_mobileVigiaPendientes, 60000);
 
 async function refreshMobileSyncSession() {
     if (!mobileSyncToken) return;
@@ -13579,7 +13669,7 @@ async function refreshMobileSyncSession() {
         await fetch('/sync/session', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: mobileSyncToken, session_data: sessionLite })
+            body: JSON.stringify({ token: mobileSyncToken, session_data: sessionLite, project_id: _mobileProjectId() })
         });
     } catch (e) { /* silencio */ }
 }

@@ -31,6 +31,8 @@ export const ACCIONES = {
   evidence_upload: 'Subió evidencia',
   evidence_replace: 'Reemplazó evidencia',
   evidence_delete: 'Borró una evidencia',
+  mobile_photo_incorporate: 'Incorporó una foto del celular a una prueba',
+  mobile_photo_discard: 'Descartó una foto del celular',
   evidence_delete_all: 'Borró todas las evidencias y ejecuciones del proyecto',
   evidence_optimize: 'Optimizó imágenes de evidencia sin pérdida',
   project_export: 'Exportó el proyecto',
