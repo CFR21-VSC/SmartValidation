@@ -10,7 +10,7 @@ function cargar() {
   sb.window = sb;
   sb.document = { createElement: () => ({}) };
   vm.createContext(sb);
-  for (const rel of ['core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/ra.js', 'templates/_iq-shared.js', 'templates/ira.js', 'templates/hlra.js', 'templates/evra.js', 'templates/piq.js', 'templates/iiq.js', 'core/document-validator.js']) {
+  for (const rel of ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/ra.js', 'templates/_iq-shared.js', 'templates/ira.js', 'templates/hlra.js', 'templates/evra.js', 'templates/piq.js', 'templates/iiq.js', 'core/document-validator.js']) {
     vm.runInContext(fs.readFileSync(path.join(VSDIR, rel), 'utf8'), sb, { filename: rel });
   }
   return sb.ValidationSuite;
