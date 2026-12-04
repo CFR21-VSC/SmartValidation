@@ -87,6 +87,7 @@ export async function renderProyectos(ctx) {
   const puedeCrear = puede(ctx.usuario, 'crear_proyecto');
   const puedeGestionar = puede(ctx.usuario, 'editar_datos_proyecto');   // administrador
   const nativo = nuevoProyectoNativo(ctx.usuario);                       // superadministrador
+  const puedeBorrar = puede(ctx.usuario, 'borrar_proyecto');             // superadministrador
   const seccionFila = seccionInicialProyecto(ctx.usuario) || 'ejecucion';
   const crear = () => (nativo ? dialogoNuevo() : ctx.nuevoProyecto());
   const nuevo = puedeCrear ? el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: crear } }, 'Nuevo proyecto') : null;
@@ -142,9 +143,14 @@ export async function renderProyectos(ctx) {
       conAvance ? el('td', { 'data-avance': p.id }, celdaAvance(p.doc_status, firmas[p.id])) : null,
       el('td', null, pildoraEstado(p.status)),
       conAcceso ? el('td', { class: 'sv-suave' }, textoAcceso(p.access_count)) : null,
-      el('td', { class: 'sv-suave' }, formatearFecha(p.updated_at))
+      el('td', { class: 'sv-suave' }, formatearFecha(p.updated_at)),
+      puedeBorrar ? el('td', null, el('button', {
+        type: 'button', class: 'sv-btn sv-btn--peligro', 'data-eliminar': p.id,
+        'aria-label': 'Eliminar el proyecto ' + (p.name || 'Sin nombre'),
+        on: { click: (ev) => { ev.stopPropagation(); dialogoEliminar(p); } }
+      }, 'Eliminar')) : null
     ));
-    const columnas = ['Proyecto', 'Cliente', 'GAMP', conAvance ? 'Avance' : null, 'Estado', conAcceso ? 'Acceso' : null, 'Última actividad'].filter(Boolean);
+    const columnas = ['Proyecto', 'Cliente', 'GAMP', conAvance ? 'Avance' : null, 'Estado', conAcceso ? 'Acceso' : null, 'Última actividad', puedeBorrar ? 'Acciones' : null].filter(Boolean);
     cuerpo.appendChild(el('div', { class: 'sv-tabla-caja' },
       el('table', { class: 'sv-tabla' },
         el('thead', null, el('tr', null,
@@ -222,6 +228,29 @@ export async function renderProyectos(ctx) {
         if (ctx.alCrearProyecto && r && typeof r.id === 'string') ctx.alCrearProyecto(r.id);
       }
     });
+  }
+
+  // Superadministrador: borrado definitivo. Hay que escribir el nombre exacto; el servidor decide y lo deja en la auditoria.
+  function dialogoEliminar(p) {
+    const nombre = p.name || '';
+    const escrito = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off', spellcheck: 'false' });
+    const coincide2 = () => (nombre ? escrito.value.trim() === nombre.trim() : escrito.value.trim() === 'ELIMINAR');
+    const d = abrirDialogo(ctx.vista, {
+      titulo: 'Eliminar proyecto',
+      intro: 'Se borra el proyecto "' + (nombre || 'Sin nombre') + '" con sus documentos, ejecuciones, evidencias e imágenes. '
+        + 'No se puede deshacer. El registro de auditoría se conserva.',
+      campos: [campoEtiquetado(nombre ? 'Para confirmar, escribí el nombre del proyecto' : 'Para confirmar, escribí ELIMINAR', escrito)],
+      textoOk: 'Eliminar definitivamente',
+      peligro: true,
+      primerCampo: escrito,
+      habilitado: coincide2,
+      destinoFoco: () => titulo,
+      alEnviar: async () => {
+        await api('/api/projects/' + encodeURIComponent(p.id), { metodo: 'DELETE', limiteMs: 60000 });
+        if (ctx.vigente()) await cargar();
+      }
+    });
+    escrito.addEventListener('input', () => { const b = d.dlg.querySelector('button[type="submit"]'); if (b) b.disabled = !coincide2(); });
   }
 
   campo.addEventListener('input', pintarTabla);
