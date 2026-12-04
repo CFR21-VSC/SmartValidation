@@ -3711,8 +3711,9 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
     nombres = {}
     for u in {x for x in usernames if isinstance(x, str) and x}:
         r = db.execute("SELECT display_name FROM users WHERE username=?", (u,)).fetchone()
-        if r is not None and isinstance(r[0], str) and r[0].strip():
-            nombres[u] = r[0].strip()[:120]
+        nombre = r["display_name"] if r is not None else None      # por nombre de columna: en Postgres la fila no admite r[0]
+        if isinstance(nombre, str) and nombre.strip():
+            nombres[u] = nombre.strip()[:120]
         elif r is None and u == "dev":
             nombres[u] = "Modo desarrollo"
     return nombres
@@ -5496,7 +5497,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             "SELECT id, name, owner, created_at, updated_at FROM mapeo_projects WHERE owner=? ORDER BY updated_at DESC",
             (user["u"],)
         ).fetchall()
-        projects = [{"id": r[0], "name": r[1], "owner": r[2], "createdAt": r[3], "updatedAt": r[4]} for r in rows]
+        projects = [{"id": r["id"], "name": r["name"], "owner": r["owner"], "createdAt": r["created_at"],
+                     "updatedAt": r["updated_at"]} for r in rows]
         return self._send_json(200, {"ok": True, "projects": projects})
 
     def _api_mapeo_get(self, mapeo_id: str, user):
@@ -5511,10 +5513,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not row:
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
         try:
-            state = json.loads(row[3])
+            state = json.loads(row["state_json"])
         except Exception:
             state = {}
-        proj = {"id": row[0], "name": row[1], "owner": row[2], "state": state, "createdAt": row[4], "updatedAt": row[5]}
+        proj = {"id": row["id"], "name": row["name"], "owner": row["owner"], "state": state,
+                "createdAt": row["created_at"], "updatedAt": row["updated_at"]}
         return self._send_json(200, {"ok": True, "project": proj})
 
     def _api_mapeo_save(self, mapeo_id: str, user):
