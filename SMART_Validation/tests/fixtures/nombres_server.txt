@@ -43,12 +43,12 @@ server _ALLOWED_ORIGIN
 server _ALLOWED_ORIGIN_EXPLICIT
 server _AUDIT_DETALLE_MAX
 server _AUDIT_HMAC_KEY
-server _AUTH_SECRET
+movido _AUTH_SECRET sv.config
 server _AUTH_SUPERSEDED
 server _AlmacenamientoCaido
 server _BANNED_IPS
 server _BAN_DURATION
-server _BRIDGE_API_KEY
+movido _BRIDGE_API_KEY sv.config
 server _BUDGET_LOCK
 server _BoundedServer
 server _CLAVES_SNAPSHOT_DE_PROYECTO
@@ -86,7 +86,7 @@ server _GLOBAL_ATTEMPTS
 server _HAS_PROJECT_CODE
 server _HONEYPOT_PATHS
 server _IDLE_TIMEOUT
-server _IS_PROD
+movido _IS_PROD sv.config
 server _LOCAL_HOSTS
 server _LOCKOUT_SECONDS
 server _LOGIN_ATTEMPTS
@@ -240,7 +240,7 @@ server _doc_write_inner
 server _docs_for_engine
 server _docs_index
 server _docs_signature
-server _dotenv_path
+movido _dotenv_path sv.config
 server _ejecucion_identica
 server _email_html
 server _enmascarar_actor
@@ -303,7 +303,7 @@ server _pg_drop_type_uniques
 server _proyecto_existe
 server _proyectos_visibles
 server _r2
-server _railway_domain
+movido _railway_domain sv.config
 server _rate_limit
 server _rebuild_documents_sqlite
 server _rebuild_documents_tx

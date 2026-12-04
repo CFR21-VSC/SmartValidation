@@ -314,8 +314,9 @@ class _Handler:
 @pytest.fixture()
 def srvmod(monkeypatch):
     import server
-    monkeypatch.setattr(server, "_IS_PROD", False)
-    monkeypatch.setattr(server, "_AUTH_SECRET", "")
+    from sv import config   # los indicadores viven en sv.config: se parchean ahi (server los lee como config._X)
+    monkeypatch.setattr(config, "_IS_PROD", False)
+    monkeypatch.setattr(config, "_AUTH_SECRET", "")
     monkeypatch.delenv("ALLOW_NO_AUTH", raising=False)
     monkeypatch.delenv("ALLOW_NO_AUTH_LAN", raising=False)
     return server
@@ -395,7 +396,8 @@ def test_h2_lan_solo_no_alcanza_sin_allow_no_auth(srvmod, monkeypatch):
 
 
 def test_h2_produccion_ignora_ambas(srvmod, monkeypatch):
-    monkeypatch.setattr(srvmod, "_IS_PROD", True)
+    from sv import config
+    monkeypatch.setattr(config, "_IS_PROD", True)
     monkeypatch.setenv("ALLOW_NO_AUTH", "true")
     monkeypatch.setenv("ALLOW_NO_AUTH_LAN", "true")
     assert srvmod._check_auth(_Handler("127.0.0.1")) == {}
@@ -408,7 +410,8 @@ def test_h2_modo_descrito(srvmod, monkeypatch):
     assert srvmod._no_auth_mode() == "local"
     monkeypatch.setenv("ALLOW_NO_AUTH_LAN", "true")
     assert srvmod._no_auth_mode() == "lan"
-    monkeypatch.setattr(srvmod, "_IS_PROD", True)
+    from sv import config
+    monkeypatch.setattr(config, "_IS_PROD", True)
     assert srvmod._no_auth_mode() == "off"
 
 
