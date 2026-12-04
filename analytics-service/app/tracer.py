@@ -28,7 +28,7 @@ from .models import (
 _MAX_FILAS_EXCEL = 100_000   # filas de la hoja de ejecucion que se leen como maximo
 
 # Desde el paso 3.1 los ids se leen con identificadores.py (lector unico). Estos cuatro patrones ya no se usan
-# en este modulo; TC_RE lo sigue importando coherencia_paquete.py hasta que se migre.
+# en ningun modulo (quedan hasta que se apruebe retirarlos).
 URS_RE    = re.compile(r'^URS-(\d{1,9})$')
 URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
 RA_RE     = re.compile(r'^RA-(\d{1,9})$')
