@@ -1,0 +1,8 @@
+{
+ "descripcion": "Documentos que usan nombres historicos: el RA lleva ursVinculados (no urs) y los TC ursId, raId y nivelPrueba. Se leen igual: todo requisito tiene prueba, todo riesgo esta mitigado y no falta ningun campo.",
+ "estado": "OK",
+ "hallazgos": {
+  "campo-obligatorio-faltante": [],
+  "campo-de-tipo-incorrecto": []
+ }
+}

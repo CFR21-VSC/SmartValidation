@@ -1,0 +1,13 @@
+{
+ "descripcion": "TC-OQ-002 tiene la lista de URS vinculados vacia: falta el campo obligatorio y URS-002 queda sin prueba.",
+ "estado": "GAPS_FOUND",
+ "hallazgos": {
+  "urs-sin-prueba": [
+   "URS-002"
+  ],
+  "campo-obligatorio-faltante": [
+   "POQ-001:ursVinculados"
+  ],
+  "campo-de-tipo-incorrecto": []
+ }
+}
