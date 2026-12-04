@@ -22,6 +22,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[urs.js] ValidationSuite no esta cargado');
         return;
@@ -124,7 +125,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000',
+                        color: T.color.error,
                         margin: [0, 0, 0, 12]
                     }];
             }

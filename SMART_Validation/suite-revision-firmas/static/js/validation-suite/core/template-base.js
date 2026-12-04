@@ -6,34 +6,41 @@
 (function (global) {
     'use strict';
 
+    // ===== Tema (un solo lugar de estilos: core/tema-documentos.js) =====
+    const TEMA = global.ValidationSuite && global.ValidationSuite.tema;
+    if (!TEMA) { throw new Error('[template-base] tema-documentos.js no esta cargado (debe ir antes de template-base.js)'); }
+    const TC = TEMA.color;
+    const TS = TEMA.tamano;
+
     // ===== Paleta DRP =====
+    // Alias historicos (los renderers usan C.primary, C.text...): todos salen del tema.
     const VS_COLORS = {
-        primary: '#1F3C56',       // azul DRP profundo (banners, headers tabla)
-        primaryDark: '#152A3D',
-        secondary: '#2C4F70',
-        accent: '#00b050',
-        text: '#2A2A2A',
-        textSoft: '#5a5a5a',
-        neutral: '#717D8A',
-        border: '#D0D5DB',
-        bgSoft: '#F4F6F8',
-        bgHeader: '#1F3C56',
-        bgBlueLight: '#E8EEF6',
-        bgYellow: '#FFF8DC',
-        bgGreen: '#E8F5E9',
-        bgRedSoft: '#FDECEA',
-        white: '#FFFFFF',
-        sevMenor: '#C0392B',
-        sevMayor: '#E67E22',
-        sevInfo: '#2980B9',
-        statusApproved: '#00b050',
-        statusDraft: '#E67E22',
-        statusReview: '#2980B9'
+        primary: TC.primario,
+        primaryDark: TC.primario,
+        secondary: TC.secundario,
+        accent: TC.ok,
+        text: TC.texto,
+        textSoft: TC.textoSuave,
+        neutral: TC.textoTenue,
+        border: TC.lineaPie,
+        bgSoft: TC.fondoSuave,
+        bgHeader: TC.primario,
+        bgBlueLight: TC.separador,
+        bgYellow: TC.fondoAviso,
+        bgGreen: TC.fondoOk,
+        bgRedSoft: TC.fondoError,
+        white: TC.blanco,
+        sevMenor: TC.error,
+        sevMayor: TC.naranja,
+        sevInfo: TC.secundario,
+        statusApproved: TC.ok,
+        statusDraft: TC.naranja,
+        statusReview: TC.secundario
     };
 
-    // A4 portrait: 595.28 x 841.89. Con margins [70,90,70,60] el ancho util es 455.28
-    const PAGE_MARGINS = [70, 90, 70, 60];
-    const CONTENT_WIDTH = 455;
+    // A4 vertical. Margenes y ancho util salen del tema ([42,78,42,50] -> 511 pt utiles para tablas)
+    const PAGE_MARGINS = TEMA.pagina.margenes;
+    const CONTENT_WIDTH = TEMA.pagina.anchoTabla;
 
     /** Stopwords en español (artículos/preposiciones/conjunciones cortas).
      *  Cuando aparecen en mayúscula en un título, deben pasar a minúscula
@@ -106,11 +113,11 @@
     }
 
     /** Ancho (pt) que pueden sumar las columnas numericas de una tabla de nCols columnas para que, con el relleno
-     *  de celda y las lineas verticales (0,5 pt cada una, nCols + 1) que pdfMake suma FUERA de los widths, la tabla
+     *  de celda y las lineas verticales (0,6 pt cada una, nCols + 1) que pdfMake suma FUERA de los widths, la tabla
      *  termine justo en el margen derecho (CONTENT_WIDTH). */
     function vsAnchoDisponible(nCols, paddingPerCell) {
         const PAD = (typeof paddingPerCell === 'number') ? paddingPerCell : 12;
-        return Math.floor(CONTENT_WIDTH - PAD * nCols - 0.5 * (nCols + 1));
+        return Math.floor(TEMA.pagina.anchoUtil - PAD * nCols - TEMA.grosorLinea * (nCols + 1));
     }
 
     /** Normaliza widths numéricos para que la tabla ocupe el ancho completo de la página.
@@ -201,7 +208,7 @@
                 const t0 = typeof c === 'string' ? c : (typeof c.text === 'string' ? c.text : null);
                 const t = t0 && t0.trim();
                 if (!t) return;
-                const e = () => vsAnchoEstimado(t, (c && c.fontSize) || 10, !!(c && c.bold)) + margenH(c && c.margin) + 1;
+                const e = () => vsAnchoEstimado(t, (c && c.fontSize) || TS.tabla, !!(c && c.bold)) + margenH(c && c.margin) + 1;
                 // identificadores de hasta 12 caracteres en cualquier fila; en el encabezado, tambien palabras sueltas ("Paso")
                 if (t.length <= 12 && RE_ID_GXP.test(t)) needId[i] = Math.max(needId[i], e());
                 else if (r === 0 && RE_PALABRA.test(t)) needHdr[i] = Math.max(needHdr[i], e());
@@ -242,10 +249,13 @@
 
     // ====================================================================
     // PORTADA (PAGINA 1)
+    //   logo, organizacion emisora (pkg.consultant), subtitulo, titulo ES y EN, banda marina con sistema y
+    //   descripcion/version, tabla de datos. Todos los valores salen de VS.tema.portada.
     // ====================================================================
     function buildCoverPage(data) {
         const pkg = data.package || {};
         const doc = data.document || {};
+        const P = TEMA.portada;
         const sysName = pkg.systemName || 'Sistema sin nombre';
         const sysVersion = pkg.systemVersion || '';
         const titleEs = doc.titleEs || data.titleEs || '';
@@ -264,118 +274,81 @@
                     {
                         width: '*',
                         stack: global.VS_LOGO_DATAURL
-                            ? [{ image: global.VS_LOGO_DATAURL, width: 55, alignment: 'center', margin: [0, 10, 0, 8] }]
+                            ? [{ image: global.VS_LOGO_DATAURL, width: P.logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, 14] }]
                             : [{ text: '', margin: [0, 35, 0, 0] }]
                     },
                     {
                         width: '*',
-                        stack: [{ image: branding.logo, width: 55, alignment: 'center', margin: [0, 10, 0, 8] }]
+                        stack: [{ image: branding.logo, width: P.logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, 14] }]
                     }
                 ]
             });
         } else if (global.VS_LOGO_DATAURL) {
             content.push({
                 image: global.VS_LOGO_DATAURL,
-                width: 70,
+                width: P.logoAncho,
                 alignment: 'center',
-                margin: [0, 10, 0, 12]
+                margin: [0, 0, 0, 14]
             });
         } else {
             content.push({ text: '', margin: [0, 50, 0, 0] });
         }
 
-        // ===== Empresa(s) =====
+        // ===== Organizacion emisora =====
         // pkg.consultant = firma consultora (DRP Assurance); pkg.client = organización cliente (va en tablas)
         if (branding) {
+            const orgCol = (texto) => ({
+                width: '*',
+                text: String(texto || '').toUpperCase(),
+                fontSize: TS.h1 + 2,
+                color: VS_COLORS.primary,
+                alignment: 'center'
+            });
             content.push({
-                columns: [
-                    {
-                        width: '*',
-                        text: (pkg.consultant || 'DRP Assurance').toUpperCase(),
-                        fontSize: 13,
-                        bold: true,
-                        color: VS_COLORS.primary,
-                        alignment: 'center',
-                        characterSpacing: 0.5
-                    },
-                    {
-                        width: '*',
-                        text: (branding.name || '').toUpperCase(),
-                        fontSize: 13,
-                        bold: true,
-                        color: VS_COLORS.primary,
-                        alignment: 'center',
-                        characterSpacing: 0.5
-                    }
-                ],
-                margin: [0, 0, 0, 4]
+                columns: [orgCol(pkg.consultant || 'DRP Assurance'), orgCol(branding.name)],
+                margin: P.organizacion.margen
             });
         } else {
             content.push({
                 text: (pkg.consultant || 'DRP Assurance').toUpperCase(),
-                fontSize: 20,
-                bold: true,
+                fontSize: P.organizacion.fontSize,
                 color: VS_COLORS.primary,
                 alignment: 'center',
-                margin: [0, 0, 0, 4],
-                characterSpacing: 1
+                margin: P.organizacion.margen
             });
         }
 
-        // ===== Linea decorativa superior =====
-        content.push({
-            canvas: [{ type: 'line', x1: 60, y1: 0, x2: 395, y2: 0, lineWidth: 0.5, lineColor: VS_COLORS.primary }],
-            margin: [0, 6, 0, 4]
-        });
-
-        // ===== Subtítulo QMS =====
+        // ===== Subtítulo QMS entre dos filetes =====
+        content.push(TEMA.filete({ x1: P.filete.x1, x2: P.filete.x2, grosor: P.filete.grosor }));
         content.push({
             text: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
-            fontSize: 10,
+            fontSize: P.subtitulo.fontSize,
             color: VS_COLORS.text,
             alignment: 'center',
-            margin: [0, 0, 0, 4]
+            margin: P.subtitulo.margen
         });
+        content.push(TEMA.filete({ x1: P.filete.x1, x2: P.filete.x2, grosor: P.filete.grosor }));
 
-        // ===== Linea decorativa inferior =====
-        content.push({
-            canvas: [{ type: 'line', x1: 60, y1: 0, x2: 395, y2: 0, lineWidth: 0.5, lineColor: VS_COLORS.primary }],
-            margin: [0, 0, 0, 24]
-        });
-
-        // ===== Titulo principal del documento (ES) =====
+        // ===== Titulo principal del documento (ES) y subtitulo en ingles =====
         content.push({
             text: titleEs.toUpperCase(),
-            fontSize: 19,
-            bold: true,
+            fontSize: P.titulo.fontSize,
             color: VS_COLORS.primary,
             alignment: 'center',
-            margin: [0, 0, 0, 4]
+            margin: P.titulo.margen
+        });
+        content.push({
+            text: titleEn || '',
+            fontSize: P.tituloEn.fontSize,
+            italics: true,
+            color: VS_COLORS.textSoft,
+            alignment: 'center',
+            margin: P.tituloEn.margen
         });
 
-        // ===== Subtítulo en ingles (italic) =====
-        if (titleEn) {
-            content.push({
-                text: titleEn,
-                fontSize: 11,
-                italics: true,
-                color: VS_COLORS.textSoft,
-                alignment: 'center',
-                margin: [0, 0, 0, 18]
-            });
-        } else {
-            content.push({ text: '', margin: [0, 0, 0, 18] });
-        }
-
-        // ===== Banner azul con sistema + version =====
+        // ===== Banda marina con sistema + descripcion / version =====
         const bannerStack = [
-            {
-                text: sysName,
-                fontSize: 14,
-                bold: true,
-                color: VS_COLORS.white,
-                alignment: 'center'
-            }
+            { text: sysName, fontSize: P.banda.sistema, color: VS_COLORS.white, alignment: 'center' }
         ];
         const subtitleParts = [];
         if (pkg.systemSubtitle) subtitleParts.push(pkg.systemSubtitle);
@@ -383,41 +356,32 @@
         if (subtitleParts.length > 0) {
             bannerStack.push({
                 text: subtitleParts.join(' — '),
-                fontSize: 10,
+                fontSize: P.banda.descripcion,
                 color: VS_COLORS.white,
                 alignment: 'center',
-                margin: [0, 4, 0, 0]
+                margin: [0, 6, 0, 0]
             });
         }
-
         content.push({
             table: {
                 widths: ['*'],
-                body: [[{
-                    stack: bannerStack,
-                    fillColor: VS_COLORS.primary,
-                    margin: [16, 12, 16, 12],
-                    border: [false, false, false, false]
-                }]]
+                body: [[{ stack: bannerStack, fillColor: VS_COLORS.primary, margin: [0, 1, 0, 1], border: [false, false, false, false] }]]
             },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 22]
+            layout: TEMA.layout('banda'),
+            margin: P.banda.margen
         });
 
-        // ===== Tabla de metadata =====
+        // ===== Tabla de datos =====
         const metadataRows = buildCoverMetadataRows(data);
         if (metadataRows.length > 0) {
             content.push({
                 table: {
-                    // Total: 135 + 320 = 455 (= CONTENT_WIDTH)
-                    // Label narrower (135), value wider (320) — más espacio para
-                    // valores largos como Marco Normativo o URLs, evita overflow.
-                    widths: vsScaleWidths([121, 287], 0),
+                    // etiqueta fija + valor: ocupan todo el ancho (relleno de celda 4 + 4)
+                    widths: vsScaleWidths([P.datos.anchoEtiqueta, 300], 8),
                     body: metadataRows,
                     dontBreakRows: true
                 },
-                layout: vsBoxLayout(),
-                alignment: 'center',
+                layout: TEMA.layout('portadaDatos'),
                 margin: [0, 0, 0, 0]
             });
         }
@@ -444,12 +408,12 @@
             if (currentPage !== 1) return null;
             return {
                 text: text,
-                fontSize: 9,
+                fontSize: TEMA.pie.portada.fontSize,
                 italics: true,
-                color: VS_COLORS.neutral,
+                color: TC.pie,
                 alignment: 'center',
-                absolutePosition: { x: 0, y: pageSize.height - 50 },
-                margin: [50, 0, 50, 0]
+                absolutePosition: { x: 0, y: pageSize.height - 36 },
+                margin: [PAGE_MARGINS[0], 0, PAGE_MARGINS[2], 0]
             };
         };
     }
@@ -479,22 +443,11 @@
             });
         }
 
+        const fs = TEMA.portada.datos.fontSize;
         fields.forEach(f => {
             if (!f.value) return;
-            const labelCell = {
-                text: f.label,
-                fontSize: 8.5,
-                bold: true,
-                color: VS_COLORS.text,
-                fillColor: VS_COLORS.bgSoft,
-                margin: [8, 3, 8, 3]
-            };
-            const valueCell = {
-                text: f.value,
-                fontSize: 8.5,
-                color: VS_COLORS.text,
-                margin: [8, 3, 8, 3]
-            };
+            const labelCell = { text: f.label, fontSize: fs, bold: true, color: VS_COLORS.text, alignment: 'center' };
+            const valueCell = { text: f.value, fontSize: fs, color: VS_COLORS.text, alignment: 'center' };
             if (f.bold) valueCell.bold = true;
             if (f.statusColor) {
                 valueCell.color = getStatusColor(f.value);
@@ -508,7 +461,39 @@
 
     // ====================================================================
     // PAGINA 2 — CONTROL DE CAMBIOS + MATRIZ DE APROBACIONES
+    // La matriz (Rol / Nombre / Fecha) se dibuja con los datos de aprobadores que ya maneja el producto
+    // (data.matrizAprobaciones) y, cuando el documento trae firmas electronicas selladas (data._sealedSigners,
+    // Suite de Firmas), suma la columna "Firma" con la firma de cada firmante y agrega a quien firmo y no figuraba.
+    // Sin firmas selladas queda exactamente la matriz del formato (sin columna de firma).
     // ====================================================================
+    function _normNombre(s) { return String(s == null ? '' : s).trim().toLowerCase(); }
+    function _fechaEpoch(t) {
+        const n = Number(t);
+        if (!isFinite(n) || n <= 0) return '';
+        try { return new Date(n * 1000).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; }
+    }
+
+    /** Filas de la matriz de aprobaciones: [{rol, nombre, fecha, firma}] (firma = texto de la firma o ''). */
+    function vsFilasAprobacion(data) {
+        const matriz = Array.isArray(data.matrizAprobaciones) ? data.matrizAprobaciones : [];
+        const firmantes = (Array.isArray(data._sealedSigners) ? data._sealedSigners : []).filter(Boolean);
+        const usados = new Set();
+        const filas = matriz.map(m => {
+            const nombre = m && m.nombre;
+            const i = firmantes.findIndex((f, k) => !usados.has(k) && nombre &&
+                (_normNombre(f.display_name) === _normNombre(nombre) || _normNombre(f.username) === _normNombre(nombre)));
+            let firma = '';
+            if (i >= 0) { usados.add(i); firma = firmantes[i].signature_name || firmantes[i].display_name || firmantes[i].username || ''; }
+            return { rol: m && m.rol, nombre: nombre, fecha: m && m.fecha, firma: firma };
+        });
+        firmantes.forEach((f, k) => {
+            if (usados.has(k)) return;
+            const nombre = f.display_name || f.username || '';
+            filas.push({ rol: f.role_label || '', nombre: nombre, fecha: _fechaEpoch(f.signed_at), firma: f.signature_name || nombre });
+        });
+        return { filas: filas, conFirma: firmantes.length > 0 };
+    }
+
     function buildControlAndApprovalsPage(data) {
         const content = [];
 
@@ -517,72 +502,65 @@
 
         const cambios = data.controlCambios || [];
         const cambiosBody = [
-            // Header de tabla. Total widths: 55 + 75 + 130 + 235 = 495
-            [
-                vsTh('Versión'),
-                vsTh('Fecha'),
-                vsTh('Autor'),
-                vsTh('Descripción')
-            ]
+            [vsTh('Versión'), vsTh('Fecha'), vsTh('Autor'), vsTh('Descripción')]
         ];
         if (cambios.length === 0) {
             cambiosBody.push([
-                vsTd('—', { alignment: 'center' }),
-                vsTd('—', { alignment: 'center' }),
+                vsTd('—'),
+                vsTd('—'),
                 vsTd('—'),
                 vsTd('Sin cambios registrados', { italics: true, color: VS_COLORS.neutral })
             ]);
         } else {
-            cambios.forEach((c, idx) => {
-                const bg = idx % 2 === 1 ? VS_COLORS.bgSoft : null;
+            cambios.forEach((c) => {
                 cambiosBody.push([
-                    vsTd(c.version || '—', { fillColor: bg, alignment: 'center', bold: true }),
-                    vsTd(formatDateShort(c.fecha), { fillColor: bg, alignment: 'center' }),
-                    vsTd(c.autor || '—', { fillColor: bg }),
-                    vsTd(c.descripcion || '—', { fillColor: bg })
+                    vsTd(c.version || '—'),
+                    vsTd(formatDateShort(c.fecha)),
+                    vsTd(c.autor || '—'),
+                    vsTd(c.descripcion || '—')
                 ]);
             });
         }
         content.push({
-            // Fecha (dd/mm/aaaa, 10 caracteres) partía el último dígito a la línea de abajo
-            // con 68pt — se le suman esos puntos a costa de Descripción, que tiene sobra.
-            table: { widths: vsScaleWidths([68, 78, 114, 195]), body: cambiosBody, dontBreakRows: true, headerRows: 1 },
-            layout: vsTableLayout(),
-            margin: [0, 0, 0, 0]
+            table: { widths: vsScaleWidths([55, 70, 110, 280]), body: cambiosBody, dontBreakRows: true, headerRows: 1 },
+            layout: TEMA.layout('estandar'),
+            margin: [0, 0, 0, 10]
         });
 
         // ===== Seccion Matriz de Aprobaciones =====
-        // Hasta acá este campo se validaba (document-renderer.js) y se editaba (visual-editor.js)
-        // pero nunca se pintaba en el PDF -- bug preexistente encontrado evaluando el pedido del
-        // usuario de mostrar el hash de firma (2026-09-20). Es el único lugar del documento con
-        // los nombres reales de los aprobadores administrativos (rol/nombre/fecha), separado de
-        // las firmas electrónicas reales del Libro de Firmas.
-        content.push(sectionTitle('MATRIZ DE APROBACIONES'));
+        // Es el único lugar del documento con los nombres de los aprobadores administrativos
+        // (rol/nombre/fecha), separado de las firmas electrónicas reales del Libro de Firmas.
+        content.push(sectionTitle('MATRIZ DE APROBACIONES', { marginTop: 14 }));
 
-        const matriz = data.matrizAprobaciones || [];
+        const ap = vsFilasAprobacion(data);
         const matrizBody = [
-            [vsTh('Rol'), vsTh('Nombre'), vsTh('Fecha')]
+            ap.conFirma ? [vsTh('Rol'), vsTh('Nombre'), vsTh('Fecha'), vsTh('Firma')] : [vsTh('Rol'), vsTh('Nombre'), vsTh('Fecha')]
         ];
-        if (matriz.length === 0) {
+        if (ap.filas.length === 0) {
             matrizBody.push([
                 vsTd('—'),
                 vsTd('Sin matriz de aprobaciones registrada', { italics: true, color: VS_COLORS.neutral }),
-                vsTd('—', { alignment: 'center' })
+                vsTd('—')
             ]);
         } else {
-            matriz.forEach((m, idx) => {
-                const bg = idx % 2 === 1 ? VS_COLORS.bgSoft : null;
-                matrizBody.push([
-                    vsTd(m.rol || '—', { fillColor: bg }),
-                    vsTd(m.nombre || '—', { fillColor: bg, bold: true }),
-                    vsTd(formatDateShort(m.fecha) || '—', { fillColor: bg, alignment: 'center' })
-                ]);
+            ap.filas.forEach((m) => {
+                const fila = [
+                    vsTd(m.rol || '—'),
+                    vsTd(m.nombre || '—'),
+                    vsTd(formatDateShort(m.fecha) || '—')
+                ];
+                if (ap.conFirma) {
+                    fila.push(m.firma
+                        ? vsTd(m.firma, { font: TEMA.fuenteFirma, fontSize: TS.sub + 2.5, color: VS_COLORS.primary })
+                        : vsTd('—'));
+                }
+                matrizBody.push(fila);
             });
         }
         content.push({
-            table: { widths: vsScaleWidths([170, 170, 115]), body: matrizBody, dontBreakRows: true, headerRows: 1 },
-            layout: vsTableLayout(),
-            margin: [0, 10, 0, 0],
+            table: { widths: vsScaleWidths(ap.conFirma ? [140, 140, 75, 120] : [200, 200, 115]), body: matrizBody, dontBreakRows: true, headerRows: 1 },
+            layout: TEMA.layout('estandar'),
+            margin: [0, 0, 0, 0],
             pageBreak: 'after'
         });
 
@@ -592,12 +570,15 @@
 
     // ====================================================================
     // HEADER / FOOTER POR PAGINA
+    //   Encabezado: logo, organizacion, nombre del documento, codigo. Pie: (c) anio organizacion, codigo + version,
+    //   "Pagina X de N" sin contar la portada.
     // ====================================================================
     function buildPageHeader(data, currentPage, totalPages) {
         if (currentPage === 1) return null;
 
         const pkg = data.package || {};
         const doc = data.document || {};
+        const H = TEMA.encabezado;
         const titleShort = doc.headerTitle || doc.titleEs || '';
         const docCode = getDocumentCode(data);
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
@@ -605,47 +586,46 @@
             + (branding && branding.name ? ` · ${branding.name.toUpperCase()}` : '');
 
         return {
-            margin: [50, 30, 50, 0],
+            margin: H.margen,
             stack: [
                 {
                     columns: [
-                        // Logo(s) izq -- 24x24 solo, o dos de 20x20 lado a lado con partner
+                        // Logo(s) izq -- uno solo, o dos lado a lado con partner
                         branding
                             ? {
-                                width: 48,
+                                width: H.logoAncho * 2 + 8,
                                 columns: [
                                     global.VS_LOGO_DATAURL
-                                        ? { image: global.VS_LOGO_DATAURL, width: 20, alignment: 'left' }
-                                        : { text: '', width: 20 },
-                                    { image: branding.logo, width: 20, alignment: 'left', margin: [4, 0, 0, 0] }
+                                        ? { image: global.VS_LOGO_DATAURL, width: H.logoAncho, alignment: 'left' }
+                                        : { text: '', width: H.logoAncho },
+                                    { image: branding.logo, width: H.logoAncho, alignment: 'left', margin: [4, 0, 0, 0] }
                                 ]
                             }
                             : (global.VS_LOGO_DATAURL
-                                ? { image: global.VS_LOGO_DATAURL, width: 24, alignment: 'left' }
-                                : { text: '', width: 24 }),
+                                ? { image: global.VS_LOGO_DATAURL, width: H.logoAncho, alignment: 'left' }
+                                : { text: '', width: H.logoAncho }),
                         // Centro: empresa(s) + titulo doc
                         {
                             stack: [
-                                { text: company, fontSize: 9, bold: true, color: VS_COLORS.primary, alignment: 'center' },
-                                { text: titleShort, fontSize: 8, color: VS_COLORS.textSoft, alignment: 'center' }
+                                { text: company, fontSize: H.organizacion.fontSize, color: VS_COLORS.primary, alignment: 'center' },
+                                { text: titleShort, fontSize: H.titulo.fontSize, color: TC.textoTenue, alignment: 'center', margin: [0, 2, 0, 0] }
                             ],
-                            margin: [0, 2, 0, 0]
+                            width: '*'
                         },
                         // Codigo doc der
                         {
                             text: docCode,
-                            fontSize: 9,
-                            bold: true,
+                            fontSize: H.codigo.fontSize,
                             color: VS_COLORS.primary,
                             alignment: 'right',
-                            margin: [0, 6, 0, 0]
+                            width: H.codigo.ancho,
+                            margin: [0, 5, 0, 0]
                         }
                     ]
                 },
                 // Linea inferior
                 {
-                    canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 0.8, lineColor: VS_COLORS.primary }],
-                    margin: [0, 6, 0, 0]
+                    canvas: [{ type: 'line', x1: 0, y1: 5, x2: TEMA.pagina.anchoUtil, y2: 5, lineWidth: H.filete.grosor, lineColor: VS_COLORS.primary }]
                 }
             ]
         };
@@ -656,6 +636,7 @@
 
         const pkg = data.package || {};
         const doc = data.document || {};
+        const F = TEMA.pie;
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
         const company = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
         const docCode = getDocumentCode(data);
@@ -666,18 +647,16 @@
         const visibleTotal = totalPages - 1;
 
         return {
-            margin: [50, 10, 50, 20],
+            margin: F.margen,
             stack: [
-                {
-                    canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 0.5, lineColor: VS_COLORS.border }],
-                    margin: [0, 0, 0, 6]
-                },
+                { canvas: [{ type: 'line', x1: 0, y1: 0, x2: TEMA.pagina.anchoUtil, y2: 0, lineWidth: F.filete.grosor, lineColor: F.filete.color }] },
                 {
                     columns: [
-                        { text: `© ${year} ${company}`, fontSize: 8, color: VS_COLORS.neutral, width: '*' },
-                        { text: `${docCode}${docVersion}`, fontSize: 8, color: VS_COLORS.neutral, width: 'auto', alignment: 'center' },
-                        { text: `Página ${visiblePage} de ${visibleTotal}`, fontSize: 8, color: VS_COLORS.neutral, width: '*', alignment: 'right' }
-                    ]
+                        { text: `© ${year} ${company}`, fontSize: F.fontSize, color: TC.textoTenue, width: '*' },
+                        { text: `${docCode}${docVersion}`, fontSize: F.fontSize, color: TC.textoTenue, width: 'auto', alignment: 'center' },
+                        { text: `Página ${visiblePage} de ${visibleTotal}`, fontSize: F.fontSize, color: TC.textoTenue, width: '*', alignment: 'right' }
+                    ],
+                    margin: [0, 5, 0, 0]
                 }
             ]
         };
@@ -687,24 +666,13 @@
     // HELPERS COMPARTIDOS (exportados para que los renderers los usen)
     // ====================================================================
 
-    /** Titulo de seccion con linea inferior.
-     *  Aplica casing automático: "N. Foo" → "N. FOO"; "N.N Foo" → "N.N Foo". */
+    /** Titulo de seccion (h1 del tema) con linea inferior.
+     *  Aplica casing automático: "N. Foo" → "N. FOO"; "N.N Foo" → "N.N Foo".
+     *  `opts.marginTop` 0 = primer titulo de la pagina; cualquier otro valor mayor a 0 = separacion estandar del tema. */
     function sectionTitle(text, opts) {
         opts = opts || {};
-        const formattedText = vsFormatTitleCasing(text);
-        return [
-            {
-                text: formattedText,
-                fontSize: opts.fontSize || 14,
-                bold: true,
-                color: VS_COLORS.primary,
-                margin: [0, opts.marginTop || 0, 0, 4]
-            },
-            {
-                canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 1.2, lineColor: VS_COLORS.primary }],
-                margin: [0, 0, 0, 12]
-            }
-        ];
+        const sup = opts.marginTop === 0 ? 0 : 14;
+        return TEMA.h1(vsFormatTitleCasing(text), { margenSuperior: sup, fontSize: opts.fontSize });
     }
 
     /** Codigo del documento: TIPO-CODIGO_PAQUETE */
@@ -715,59 +683,30 @@
         return `${type}-${pkgCode}`;
     }
 
-    /** Layout estandar de tabla con bordes finos */
-    function vsTableLayout() {
-        return {
-            hLineWidth: () => 0.5,
-            vLineWidth: () => 0.5,
-            hLineColor: () => VS_COLORS.border,
-            vLineColor: () => VS_COLORS.border,
-            paddingLeft: () => 6,
-            paddingRight: () => 6,
-            paddingTop: () => 4,
-            paddingBottom: () => 4
-        };
-    }
+    /** Layout estandar de tabla (tema: 'estandar'): grilla fina, relleno 6 por lado */
+    function vsTableLayout() { return TEMA.layout('estandar'); }
 
-    /** Layout denso: padding lateral chico (3px) para tablas con muchas columnas
+    /** Layout para tablas de 6 y 7 columnas (tema: 'media'): relleno 4 por lado. */
+    function vsTableLayoutMedia() { return TEMA.layout('media'); }
+
+    /** Layout denso (tema: 'densa'): relleno lateral chico (3) para tablas de 8 o mas columnas
      *  como las matrices FMEA del RA y la matriz de componentes del IRA.
      *  Reduce el padding extra que pdfMake suma fuera de los widths. */
-    function vsTableLayoutDense() {
-        return {
-            hLineWidth: () => 0.5,
-            vLineWidth: () => 0.5,
-            hLineColor: () => VS_COLORS.border,
-            vLineColor: () => VS_COLORS.border,
-            paddingLeft: () => 3,
-            paddingRight: () => 3,
-            paddingTop: () => 4,
-            paddingBottom: () => 4
-        };
-    }
+    function vsTableLayoutDense() { return TEMA.layout('densa'); }
 
-    /** Layout para cajas con borde mas grueso */
-    function vsBoxLayout() {
-        return {
-            hLineWidth: () => 0.5,
-            vLineWidth: () => 0.5,
-            hLineColor: () => VS_COLORS.border,
-            vLineColor: () => VS_COLORS.border,
-            paddingLeft: () => 0,
-            paddingRight: () => 0,
-            paddingTop: () => 0,
-            paddingBottom: () => 0
-        };
-    }
+    /** Layout de las cajas de datos (tema: 'portadaDatos'). */
+    function vsBoxLayout() { return TEMA.layout('portadaDatos'); }
 
     function vsTh(text, opts) {
         return Object.assign({
             text: text,
-            fontSize: 10,
+            fontSize: TS.tabla,
             bold: true,
-            color: VS_COLORS.white,
-            fillColor: VS_COLORS.primary,
-            margin: [6, 7, 6, 7],
+            color: TC.blanco,
+            fillColor: TC.primario,
+            margin: TEMA.celda.margen,
             alignment: opts && opts.alignment ? opts.alignment : 'left',
+            lineHeight: 1,
             noWrap: false
         }, opts || {});
     }
@@ -775,21 +714,16 @@
     function vsTd(text, opts) {
         return Object.assign({
             text: text,
-            fontSize: 10,
-            color: VS_COLORS.text,
-            margin: [6, 5, 6, 5],
+            fontSize: TS.tabla,
+            color: TC.texto,
+            margin: TEMA.celda.margen,
             noWrap: false,
-            lineHeight: 1.25
+            lineHeight: TEMA.celda.lineHeight
         }, opts || {});
     }
 
     function getStatusColor(status) {
-        if (!status) return VS_COLORS.text;
-        const s = status.toLowerCase();
-        if (s.includes('aprob')) return VS_COLORS.statusApproved;
-        if (s.includes('borrador') || s.includes('draft')) return VS_COLORS.statusDraft;
-        if (s.includes('revisi')) return VS_COLORS.statusReview;
-        return VS_COLORS.text;
+        return TEMA.colorEstadoDocumento(status);
     }
 
     // Parser de fechas en español: "ago-2026", "ago 2026", "agosto 2026",
@@ -858,8 +792,10 @@
         // Helpers para renderers especificos
         sectionTitle,
         vsTableLayout,
+        vsTableLayoutMedia,
         vsTableLayoutDense,
         vsBoxLayout,
+        vsFilasAprobacion,
         vsTh,
         vsTd,
         vsScaleWidths,
@@ -873,6 +809,7 @@
         formatDateShort,
         setLogoDataUrl,
         // Constantes
+        tema: TEMA,
         VS_COLORS,
         PAGE_MARGINS,
         CONTENT_WIDTH

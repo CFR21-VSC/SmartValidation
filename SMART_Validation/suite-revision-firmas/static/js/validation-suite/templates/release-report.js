@@ -32,6 +32,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[release-report.js] ValidationSuite no esta cargado');
         return;
@@ -49,8 +50,8 @@
             protocolo: 'PIQ',
             informe: 'IIQ',
             reporte: 'RIQ',
-            colorPrimary: '#1F3C56',
-            colorAccent: '#0E5285'
+            colorPrimary: T.color.primario,
+            colorAccent: T.color.secundario
         },
         OQ: {
             label: 'Calificación Operacional',
@@ -60,8 +61,8 @@
             protocolo: 'POQ',
             informe: 'IOQ',
             reporte: 'ROQ',
-            colorPrimary: '#1F3C56',
-            colorAccent: '#0E5285'
+            colorPrimary: T.color.primario,
+            colorAccent: T.color.secundario
         },
         PQ: {
             label: 'Calificación de Desempeño',
@@ -71,8 +72,8 @@
             protocolo: 'PPQ',
             informe: 'IPQ',
             reporte: 'RPQ',
-            colorPrimary: '#1F3C56',
-            colorAccent: '#0E5285'
+            colorPrimary: T.color.primario,
+            colorAccent: T.color.secundario
         }
     };
 
@@ -91,15 +92,15 @@
     function decisionMeta(decision) {
         const d = String(decision || '').toUpperCase();
         if (/NO APROB|RECHAZAD/.test(d)) {
-            return { label: 'NO APROBADO', color: '#FFFFFF', bg: '#A52A2A', icon: 'X' };
+            return { label: 'NO APROBADO', color: T.color.blanco, bg: T.color.error, icon: 'X' };
         }
         if (/CONDICION/.test(d)) {
-            return { label: 'APROBADO CON CONDICIONES', color: '#FFFFFF', bg: '#B85F0F', icon: '!' };
+            return { label: 'APROBADO CON CONDICIONES', color: T.color.blanco, bg: T.color.aviso, icon: '!' };
         }
         if (/APROB|LIBERAD/.test(d)) {
-            return { label: 'APROBADO', color: '#FFFFFF', bg: '#1E7E34', icon: 'OK' };
+            return { label: 'APROBADO', color: T.color.blanco, bg: T.color.ok, icon: 'OK' };
         }
-        return { label: 'PENDIENTE', color: '#FFFFFF', bg: '#717D8A', icon: '?' };
+        return { label: 'PENDIENTE', color: T.color.blanco, bg: T.color.textoTenue, icon: '?' };
     }
 
     // ====================================================================
@@ -117,21 +118,18 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: 'DECISIÓN DE LIBERACIÓN', fontSize: 11, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 2] },
-                        { text: meta.label.toUpperCase(), fontSize: 14, bold: true, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 6] },
-                        { text: dec.label, fontSize: 24, bold: true, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 4] },
+                        { text: 'DECISIÓN DE LIBERACIÓN', fontSize: T.tamano.sub, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 2] },
+                        { text: meta.label.toUpperCase(), fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 6] },
+                        { text: dec.label, fontSize: T.tamano.portada, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 4] },
                         sec.subtitulo
-                            ? { text: sec.subtitulo, fontSize: 11, italics: true, color: '#FFFFFF', alignment: 'center' }
+                            ? { text: sec.subtitulo, fontSize: T.tamano.sub, italics: true, color: T.color.blanco, alignment: 'center' }
                             : null
                     ].filter(Boolean),
                     fillColor: dec.bg,
                     margin: [20, 22, 20, 22]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 2, vLineWidth: () => 2,
-                hLineColor: () => dec.bg, vLineColor: () => dec.bg
-            },
+            layout: T.layoutCaja(dec.bg, 2),
             margin: [0, 0, 0, 12]
         });
 
@@ -141,7 +139,7 @@
             : `El sistema NO está autorizado para avanzar a: ${meta.siguiente}. Revisar condicionantes y CAPAs.`;
         out.push({
             text: proximoLabel,
-            fontSize: 11, italics: true, color: C.text, alignment: 'center',
+            fontSize: T.tamano.sub, italics: true, color: C.text, alignment: 'center',
             margin: [0, 0, 0, 14]
         });
 
@@ -157,25 +155,25 @@
         const k = sec.kpis || {};
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 10] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 10] });
         }
 
         // Grid 2x3 con métricas clave
         const grid = [
             { label: 'TCs ejecutados', value: k.totalTcsEjecutados != null ? k.totalTcsEjecutados : '—', color: C.primary },
-            { label: 'PASS', value: k.pass != null ? k.pass : '—', color: '#1E7E34' },
-            { label: 'FAIL', value: k.fail != null ? k.fail : '—', color: (k.fail > 0 ? '#A52A2A' : '#1E7E34') },
-            { label: 'OBS', value: k.obs != null ? k.obs : '—', color: (k.obs > 0 ? '#B85F0F' : C.text) },
+            { label: 'PASS', value: k.pass != null ? k.pass : '—', color: T.color.ok },
+            { label: 'FAIL', value: k.fail != null ? k.fail : '—', color: (k.fail > 0 ? T.color.error : T.color.ok) },
+            { label: 'OBS', value: k.obs != null ? k.obs : '—', color: (k.obs > 0 ? T.color.aviso : C.text) },
             { label: 'Cobertura %', value: k.cobertura != null ? (k.cobertura + '%') : '—', color: C.accent },
-            { label: 'NCs abiertas', value: k.hallazgosAbiertos != null ? k.hallazgosAbiertos : '—', color: (k.hallazgosAbiertos > 0 ? '#A52A2A' : '#1E7E34') }
+            { label: 'NCs abiertas', value: k.hallazgosAbiertos != null ? k.hallazgosAbiertos : '—', color: (k.hallazgosAbiertos > 0 ? T.color.error : T.color.ok) }
         ];
 
         const cells = grid.map(it => ({
             stack: [
-                { text: it.label, fontSize: 8.5, color: C.textSoft, alignment: 'center', margin: [0, 5, 0, 2] },
-                { text: String(it.value), fontSize: 18, bold: true, color: it.color, alignment: 'center', margin: [0, 0, 0, 5] }
+                { text: it.label, fontSize: T.tamano.tabla, color: C.textSoft, alignment: 'center', margin: [0, 5, 0, 2] },
+                { text: String(it.value), fontSize: T.tamano.titulo, bold: true, color: it.color, alignment: 'center', margin: [0, 0, 0, 5] }
             ],
-            fillColor: '#F4F6F8'
+            fillColor: T.color.fondoSuave
         }));
 
         out.push({
@@ -191,8 +189,8 @@
                 subItems.push({
                     width: '*',
                     text: [
-                        { text: 'TCs negativos: ', fontSize: 9, bold: true, color: C.text },
-                        { text: `${k.negativos} (${k.negativosFail || 0} con FAIL)`, fontSize: 9, color: C.text }
+                        { text: 'TCs negativos: ', fontSize: T.tamano.tabla, bold: true, color: C.text },
+                        { text: `${k.negativos} (${k.negativosFail || 0} con FAIL)`, fontSize: T.tamano.tabla, color: C.text }
                     ]
                 });
             }
@@ -200,8 +198,8 @@
                 subItems.push({
                     width: '*',
                     text: [
-                        { text: 'NCs críticas abiertas: ', fontSize: 9, bold: true, color: C.text },
-                        { text: String(k.criticasAbiertas), fontSize: 9, bold: true, color: k.criticasAbiertas > 0 ? '#A52A2A' : '#1E7E34' }
+                        { text: 'NCs críticas abiertas: ', fontSize: T.tamano.tabla, bold: true, color: C.text },
+                        { text: String(k.criticasAbiertas), fontSize: T.tamano.tabla, bold: true, color: k.criticasAbiertas > 0 ? T.color.error : T.color.ok }
                     ]
                 });
             }
@@ -209,8 +207,8 @@
                 subItems.push({
                     width: '*',
                     text: [
-                        { text: 'Estado global: ', fontSize: 9, bold: true, color: C.text },
-                        { text: k.estadoGlobal, fontSize: 9, bold: true, color: /APROB/.test(k.estadoGlobal) ? '#1E7E34' : '#B85F0F' }
+                        { text: 'Estado global: ', fontSize: T.tamano.tabla, bold: true, color: C.text },
+                        { text: k.estadoGlobal, fontSize: T.tamano.tabla, bold: true, color: /APROB/.test(k.estadoGlobal) ? T.color.ok : T.color.aviso }
                     ]
                 });
             }
@@ -224,18 +222,14 @@
                     widths: ['*'],
                     body: [[{
                         stack: [
-                            { text: 'Fundamento de la decisión:', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 3] },
-                            { text: sec.fundamento, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.4 }
+                            { text: 'Fundamento de la decisión:', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 3] },
+                            { text: sec.fundamento, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.4 }
                         ],
-                        fillColor: '#EAF1F8',
+                        fillColor: T.color.fondoSuave,
                         margin: [12, 8, 12, 8]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 0,
-                    vLineWidth: (i) => i === 0 ? 3 : 0,
-                    vLineColor: () => C.primary
-                },
+                layout: T.layoutAcento(C.primary, 3),
                 margin: [0, 0, 0, 12]
             });
         }
@@ -251,12 +245,12 @@
         const out = [];
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
         }
 
         const docs = sec.documentos || [];
         if (docs.length === 0) {
-            out.push({ text: '— Sin documentos base referenciados. —', fontSize: 10, italics: true, color: C.textSoft, alignment: 'center', margin: [0, 8, 0, 12] });
+            out.push({ text: '— Sin documentos base referenciados. —', fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center', margin: [0, 8, 0, 12] });
             return out;
         }
 
@@ -269,17 +263,17 @@
         ]];
 
         docs.forEach((d, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const estadoLabel = String(d.estado || '').toUpperCase();
-            const estColor = /APROB|CERR/.test(estadoLabel) ? '#1E7E34'
-                : /PEND|ABIERT/.test(estadoLabel) ? '#A52A2A'
+            const estColor = /APROB|CERR/.test(estadoLabel) ? T.color.ok
+                : /PEND|ABIERT/.test(estadoLabel) ? T.color.error
                 : C.text;
             body.push([
-                tb.vsTd(d.codigo || '—', { fillColor: bg, bold: true, fontSize: 9, color: C.primary }),
-                tb.vsTd(d.tipo || '—', { fillColor: bg, alignment: 'center', fontSize: 8.5 }),
-                tb.vsTd(d.version || '—', { fillColor: bg, alignment: 'center', fontSize: 9 }),
-                tb.vsTd(d.estado || '—', { fillColor: bg, alignment: 'center', fontSize: 8.5, bold: true, color: estColor }),
-                tb.vsTd(d.observacion || '—', { fillColor: bg, fontSize: 8.5, italics: !d.observacion })
+                tb.vsTd(d.codigo || '—', { fillColor: bg, bold: true, fontSize: T.tamano.tabla, color: C.primary }),
+                tb.vsTd(d.tipo || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(d.version || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(d.estado || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla, bold: true, color: estColor }),
+                tb.vsTd(d.observacion || '—', { fillColor: bg, fontSize: T.tamano.tabla, italics: !d.observacion })
             ]);
         });
 
@@ -303,14 +297,14 @@
         if (items.length === 0) {
             out.push({
                 text: 'Sin condicionantes asociados. La aprobación es plena, sin obligaciones pendientes.',
-                fontSize: 10, italics: true, color: '#1E7E34', alignment: 'center',
-                fillColor: '#E8F5E9', margin: [0, 8, 0, 12]
+                fontSize: T.tamano.cuerpo, italics: true, color: T.color.ok, alignment: 'center',
+                fillColor: T.color.fondoOk, margin: [0, 8, 0, 12]
             });
             return out;
         }
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
         }
 
         const body = [[
@@ -322,15 +316,15 @@
         ]];
 
         items.forEach((it, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const estadoLabel = String(it.estado || 'PENDIENTE').toUpperCase();
-            const estColor = /CUMPL|CERR/.test(estadoLabel) ? '#1E7E34' : '#B85F0F';
+            const estColor = /CUMPL|CERR/.test(estadoLabel) ? T.color.ok : T.color.aviso;
             body.push([
-                tb.vsTd(String(i + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: 9, color: C.primary }),
-                tb.vsTd(it.descripcion || '—', { fillColor: bg, fontSize: 9, lineHeight: 1.3 }),
-                tb.vsTd(it.responsable || '—', { fillColor: bg, alignment: 'center', fontSize: 8.5 }),
-                tb.vsTd(it.plazo || '—', { fillColor: bg, alignment: 'center', fontSize: 8.5 }),
-                tb.vsTd(estadoLabel, { fillColor: bg, alignment: 'center', fontSize: 8.5, bold: true, color: estColor })
+                tb.vsTd(String(i + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.tabla, color: C.primary }),
+                tb.vsTd(it.descripcion || '—', { fillColor: bg, fontSize: T.tamano.tabla, lineHeight: 1.3 }),
+                tb.vsTd(it.responsable || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(it.plazo || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(estadoLabel, { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla, bold: true, color: estColor })
             ]);
         });
 
@@ -364,18 +358,15 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: 'DECISIÓN FORMAL', fontSize: 11, bold: true, color: dec.bg, alignment: 'center', margin: [0, 0, 0, 6] },
-                        { text: dec.label, fontSize: 18, bold: true, color: dec.bg, alignment: 'center', margin: [0, 0, 0, 8] },
-                        { text: textoFormal, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.5 }
+                        { text: 'DECISIÓN FORMAL', fontSize: T.tamano.sub, bold: true, color: dec.bg, alignment: 'center', margin: [0, 0, 0, 6] },
+                        { text: dec.label, fontSize: T.tamano.titulo, bold: true, color: dec.bg, alignment: 'center', margin: [0, 0, 0, 8] },
+                        { text: textoFormal, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.5 }
                     ],
-                    fillColor: dec.label === 'APROBADO' ? '#E8F5E9' : dec.label === 'NO APROBADO' ? '#FDECEA' : '#FFF4E5',
+                    fillColor: dec.label === 'APROBADO' ? T.color.fondoOk : dec.label === 'NO APROBADO' ? T.color.fondoError : T.color.fondoAviso,
                     margin: [18, 14, 18, 14]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 2, vLineWidth: () => 2,
-                hLineColor: () => dec.bg, vLineColor: () => dec.bg
-            },
+            layout: T.layoutCaja(dec.bg, 2),
             margin: [0, 0, 0, 14]
         });
 
@@ -499,7 +490,7 @@
                 case 'release-decision-formal': contentBlock = renderDecisionFormal(sec, tb, etapa, data); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:
-                    contentBlock = [{ text: `[Tipo de sección desconocido: ${sec.tipo}]`, color: '#FF0000', margin: [0, 0, 0, 12] }];
+                    contentBlock = [{ text: `[Tipo de sección desconocido: ${sec.tipo}]`, color: T.color.error, margin: [0, 0, 0, 12] }];
             }
             out.push(...maybeWrapUnbreakable(sec, titleBlock, contentBlock));
         });
