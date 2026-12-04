@@ -218,13 +218,47 @@
     } catch (_) {}
     return null;
   }
+  // Claves que se pueden soltar para hacer lugar en el navegador: resguardos y bases de otros proyectos (lo de trabajo vive en el servidor).
+  function _liberarLugar(id) {
+    try {
+      const sobran = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith("_localBackup_") || k.startsWith("vscBackup_") || k.startsWith("_copiaHuerfana_") ||
+                  (k.startsWith("_baseSnap_") && k !== "_baseSnap_" + id))) sobran.push(k);
+      }
+      sobran.forEach((k) => { try { localStorage.removeItem(k); } catch (_) {} });
+      return sobran.length;
+    } catch (_) { return 0; }
+  }
+  /**
+   * Guarda la revision del servidor sobre la que esta basada esta copia. Es el dato que evita el bucle de "copia
+   * desactualizada": si no se puede guardar, cada guardado siguiente sale con una revision vieja y el servidor lo rechaza.
+   * Orden: localStorage; si no entra, se libera lugar y se reintenta; si sigue sin entrar, sessionStorage (cuota propia,
+   * sobrevive a la recarga de la pestana). Devuelve false solo si no hubo donde guardarla.
+   */
+  function _guardarRev(id, rev) {
+    const clave = `_serverRev_${id}`, texto = String(rev);
+    const enLocal = () => { try { localStorage.setItem(clave, texto); return true; } catch (_) { return false; } };
+    if (enLocal() || (_liberarLugar(id) && enLocal())) { try { sessionStorage.removeItem(clave); } catch (_) {} return true; }
+    try { sessionStorage.setItem(clave, texto); return true; } catch (_) {}
+    try { console.warn("[sync] sin lugar en el navegador ni para la revision de " + id); } catch (_) {}
+    return false;
+  }
   function _saveBase(id, rev, snap) {
     const b = { rev: Number(rev) || 0, snap: _sinDocs(snap) };
     _bases[id] = b;
-    try {
-      localStorage.setItem("_baseSnap_" + id, JSON.stringify(b));
-      localStorage.setItem(`_serverRev_${id}`, String(b.rev));
-    } catch (_) {}
+    // Primero la revision (dato chico): que la base no entre no debe dejar la revision atrasada.
+    _guardarRev(id, b.rev);
+    const texto = JSON.stringify(b);
+    const guardar = () => { try { localStorage.setItem("_baseSnap_" + id, texto); return true; } catch (_) { return false; } };
+    if (guardar()) return;
+    // Sin lugar (proyecto grande): se liberan resguardos y bases de otros proyectos y se reintenta.
+    _liberarLugar(id);
+    if (guardar()) return;
+    // Sigue sin entrar: se trabaja sin base (guardado completo con la revision correcta), nunca con una base vieja.
+    try { localStorage.removeItem("_baseSnap_" + id); } catch (_) {}
+    try { console.warn("[sync] sin lugar en el navegador para la base de sincronizacion de " + id + ": se guarda completo"); } catch (_) {}
   }
   function _clearBase(id) {
     delete _bases[id];
@@ -263,8 +297,8 @@
             localStorage.setItem(`_myLastUpload_${projectId}`, String(ts));
             // Actualizar siempre: el banner "Actualizar" solo aparece cuando OTRO usuario sube cambios.
             localStorage.setItem(`_serverSyncFrom_${projectId}`, String(ts));
-            if (r.data.rev) localStorage.setItem(`_serverRev_${projectId}`, String(r.data.rev));
           } catch (_) {}
+          if (r.data.rev) _guardarRev(projectId, r.data.rev);
           if (r.data.rev) _saveBase(projectId, r.data.rev, _clean(snapshot));
         }
         return r;
@@ -504,7 +538,10 @@
 
     /** Revisión del servidor sobre la que está basada la copia local (0 = nunca bajó/subió). */
     getBaseRev(projectId) {
-      try { return parseFloat(localStorage.getItem(`_serverRev_${projectId}`)) || 0; } catch (_) { return 0; }
+      let a = 0, b = 0;
+      try { a = parseFloat(localStorage.getItem(`_serverRev_${projectId}`)) || 0; } catch (_) {}
+      try { b = parseFloat(sessionStorage.getItem(`_serverRev_${projectId}`)) || 0; } catch (_) {}   // respaldo si localStorage no tenia lugar
+      return Math.max(a, b);
     },
 
     /**
@@ -516,13 +553,16 @@
       if (!r) return;
       const sn = snap || (_lastRev[projectId] === r ? _lastSnap[projectId] : null);
       if (sn) _saveBase(projectId, r, _clean(sn));
-      else { _clearBase(projectId); try { localStorage.setItem(`_serverRev_${projectId}`, String(r)); } catch (_) {} }
+      else { _clearBase(projectId); _guardarRev(projectId, r); }
       delete _conflicts[projectId];
     },
 
     takeLastRev(projectId) { return _lastRev[projectId] || 0; },
 
     hasConflict(projectId) { return !!_conflicts[projectId]; },
+
+    /** Suelta la base de sincronizacion de un proyecto (si la copia esta desactualizada, esa base ya no sirve y ocupa lugar). */
+    liberarBase(projectId) { _clearBase(projectId); },
 
     /** Revisión vigente en el servidor (consulta liviana, sin snapshot). null si no se pudo consultar. */
     async getRev(projectId) {

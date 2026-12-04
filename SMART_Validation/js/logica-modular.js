@@ -2024,9 +2024,14 @@ document.addEventListener('DOMContentLoaded', async function () {
                 // Respaldo de la copia local antes de reemplazarla (por si hubiera algo que rescatar).
                 try { localStorage.setItem('_localBackup_' + pid, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse(localStorage.getItem('vscTestsData_v3') || 'null') })); } catch (_) {}
                 await window.ValidationSuite.projects.downloadFromServer(pid);
+                // La base de sincronizacion de esta copia ya no sirve (esta atrasada) y ocupa lugar que hace falta para la nueva.
+                try { window.VS.Storage.liberarBase(pid); } catch (_) {}
                 await window.ValidationSuite.projects.switchTo(pid);
             } catch (e) {
-                alert('Error al actualizar: ' + e.message);
+                const sinLugar = e && (e.name === 'QuotaExceededError' || /sin lugar/i.test(String(e.message)));
+                alert(sinLugar
+                    ? 'No se pudo actualizar: el navegador no tiene lugar para guardar la versión del servidor (el proyecto es grande). No se perdió nada del servidor. Liberá espacio (cerrá otras pestañas de la aplicación, borrá datos del sitio en el navegador o usá otro navegador) y volvé a intentar.'
+                    : 'Error al actualizar: ' + e.message);
                 btn.textContent = 'Actualizar desde el servidor'; btn.disabled = false;
             }
         };

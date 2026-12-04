@@ -4082,18 +4082,20 @@
     // ── Sidebar: stats dinámicas con MutationObserver ──
     function updateSidebarStats() {
         var protocols = document.querySelectorAll('#testsList .protocol-item').length;
-        var tests     = document.querySelectorAll('#testsList .test-item').length;
+        var nPruebas  = document.querySelectorAll('#testsList .test-item').length;
         var evCount   = 0;
-        if (typeof window.tests !== 'undefined' && Array.isArray(window.tests)) {
-            evCount = window.tests.reduce(function(acc, t) {
-                return acc + (t.evidences ? t.evidences.length : 0);
+        // `tests` es un `let` global de logica-modular.js: NO es propiedad de window (window.tests es siempre undefined y el
+        // contador quedaba en 0; ademas la variable local `tests` tapaba al global). Se lee por nombre y se cuentan las mismas evidencias que renderTests (las no vacias).
+        if (typeof tests !== 'undefined' && Array.isArray(tests)) {
+            evCount = tests.reduce(function(acc, t) {
+                return acc + (t.evidences ? t.evidences.filter(function(e) { return !e.isEmpty; }).length : 0);
             }, 0);
         }
         var pe = document.getElementById('statProtocols');
         var te = document.getElementById('statTests');
         var ee = document.getElementById('statEvidences');
         if (pe) pe.textContent = protocols + ' Protocolo' + (protocols !== 1 ? 's' : '');
-        if (te) te.textContent = tests + ' Prueba' + (tests !== 1 ? 's' : '');
+        if (te) te.textContent = nPruebas + ' Prueba' + (nPruebas !== 1 ? 's' : '');
         if (ee) ee.textContent = evCount + ' Evidencia' + (evCount !== 1 ? 's' : '');
     }
     var tl = document.getElementById('testsList');

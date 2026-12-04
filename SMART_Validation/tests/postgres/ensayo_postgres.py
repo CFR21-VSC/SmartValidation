@@ -8,7 +8,7 @@ Uso (desde la raiz del repositorio o desde SMART_Validation/):
     python SMART_Validation/tests/postgres/ensayo_postgres.py [--mantener] [--puerto 11350]
 
 Construye la imagen svtest-app con el Dockerfile de la raiz, levanta svtest-pg (postgres:16-alpine con TLS,
-porque db_adapter fuerza sslmode=require) y svtest-app, corre los 9 puntos y, salvo --mantener, borra
+porque db_adapter fuerza sslmode=require) y svtest-app, corre los 10 puntos y, salvo --mantener, borra
 contenedores y red al terminar (deja la imagen). Sale con codigo 0 si todo paso. Ver README al pie de este archivo.
 """
 import argparse
@@ -741,6 +741,51 @@ def punto9(ctx):
         anotar(9, "medicion de crecimiento de almacenamiento hecha", False, str(exc)[:200])
 
 
+def punto10(ctx):
+    print("== Punto 10: filas por nombre de columna (reporte de ejecuciones y Mapeo)", flush=True)
+    adm = ctx["adm"]
+    ana, e, _ = login("analista-prueba", CLAVE1)
+    est, js, _ = adm.llamar("POST", "/api/projects", {"name": "Proyecto de reporte", "system_name": "Planilla de estabilidad",
+                                                      "cliente": "Cliente de prueba"})
+    pid = js.get("id")
+    est, js, _ = adm.llamar("GET", f"/api/projects/{pid}/members/candidatos")
+    uid_ana = next((c["id"] for c in (js.get("candidatos") or []) if c["displayName"].startswith("analista")), None)
+    adm.llamar("POST", f"/api/projects/{pid}/members", {"user_id": uid_ana})
+    snap = {"systemInfo": {"nombreSistema": "Planilla de estabilidad"}, "groups": [], "protocols": [],
+            "tests": [{"id": "REP-001", "name": "Prueba del reporte"}], "projectData": {}}
+    est, js, _ = adm.llamar("POST", f"/api/projects/{pid}/snapshot", {"snapshot": snap, "baseRev": 0, "projectName": "Proyecto de reporte"})
+    anotar(10, "proyecto de reporte con una prueba", est == 200 and js.get("ok"), f"{est} {js}")
+    # Un usuario con nombre visible distinto del usuario de acceso (se restituye al terminar)
+    visible = "Persona Ficticia Uno"
+    psql(f"UPDATE users SET display_name='{visible}' WHERE username='analista-prueba'")
+    try:
+        est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/executions/REP-001",
+                                {"status": "Aprobado", "notes": "ok", "evidence_ids": [], "finalized": False})
+        anotar(10, "el analista carga una ejecucion", est == 200 and js.get("ok"), f"{est} {js}")
+        est, js, _ = adm.llamar("GET", f"/api/projects/{pid}/execution-report")
+        fila = next((x for x in js.get("ejecuciones", []) if x.get("test_id") == "REP-001"), None) if est == 200 else None
+        anotar(10, "execution-report responde 200 (antes 500 en Postgres: la fila se leia por posicion)", est == 200 and js.get("ok"),
+               f"{est} {str(js)[:150]}")
+        anotar(10, "execution-report trae el nombre visible de quien ejecuto (no el usuario de acceso)",
+               bool(fila) and fila.get("executed_by_name") == visible and fila.get("executed_by") == "analista-prueba",
+               str(fila)[:200])
+    finally:
+        psql("UPDATE users SET display_name='analista-prueba' WHERE username='analista-prueba'")
+
+    # Mapeo: crear, listar y leer un proyecto
+    mid = "mapeo-prueba-1"
+    est, js, _ = adm.llamar("POST", f"/api/mapeo/projects/{mid}", {"name": "Mapeo de prueba", "state": {"nodos": [1, 2, 3]}})
+    anotar(10, "mapeo: crear un proyecto", est == 200 and js.get("ok"), f"{est} {js}")
+    est, js, _ = adm.llamar("GET", "/api/mapeo/projects")
+    esta = next((x for x in js.get("projects", []) if x.get("id") == mid), None) if est == 200 else None
+    anotar(10, "mapeo: el listado trae el proyecto (antes 500 en Postgres)", est == 200 and bool(esta) and esta.get("name") == "Mapeo de prueba",
+           f"{est} {str(js)[:150]}")
+    est, js, _ = adm.llamar("GET", f"/api/mapeo/projects/{mid}")
+    anotar(10, "mapeo: se lee el proyecto con su estado", est == 200 and (js.get("project") or {}).get("state") == {"nodos": [1, 2, 3]},
+           f"{est} {str(js)[:150]}")
+    adm.llamar("DELETE", f"/api/mapeo/projects/{mid}")
+
+
 def punto8(desde_arranque):
     print("== Punto 8: errores 500 y trazas en los registros", flush=True)
     texto = logs()
@@ -788,6 +833,7 @@ def main():
         punto6()
         punto7(ctx)
         punto9(ctx)
+        punto10(ctx)
         malas, pgmalo = punto8(None)
         if malas:
             HALLAZGOS.append("Lineas del registro de la app:\n" + "\n".join(malas[:30]))
