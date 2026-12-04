@@ -339,7 +339,7 @@ const MSG_TOPE = /límite|limite/i;
     const ev9 = await hasta(() => p.evaluate(() => { const t = tests.find(x => x.id === 't9'); return t && t.evidences.some(e => e.image && e.sourceType === 'mobile-camera'); }), 8000);
     ok(!!ev9, '9. la PC levanta la foto del celular como evidencia');
     const e9 = await hasta(async () => { const i = await indice(); const k = Object.keys(i).find(x => x.includes('t9_evidence_')); return k ? i[k] : null; }, 12000);
-    ok(e9 && e9.sha256 === sha(bytesDe(foto)) && puts.length === n9 + 1 && puts[n9].ctype === 'image/jpeg', '9. la foto se sube confirmada, tal cual llegó del celular (JPEG, misma huella)');
+    ok(e9 && e9.sha256 === sha(bytesDe(foto)) && puts.length === n9, '9. la foto ya quedó guardada al llegar del celular, tal cual (misma huella) y la PC no la sube de nuevo');
     await p.evaluate(() => { try { stopMobileCapture(true); } catch (_) {} });
     await fetch(base + '/sync/session/' + tok, { method: 'DELETE' }).catch(() => {});
 

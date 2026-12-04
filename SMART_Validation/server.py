@@ -51,7 +51,8 @@ except ImportError:
 
 # Estado en memoria (no persistente; se pierde al reiniciar el servidor)
 SESSIONS = {}
-SESSION_TTL = 3600  # 1 hora
+SESSION_TTL = 3600  # 1 hora de inactividad: cada uso del celular la renueva (SESSION_MAX_AGE es el tope absoluto)
+SESSION_MAX_AGE = 12 * 3600  # 12 horas desde que se abrió: nunca se renueva más allá de esto
 MAX_SESSION_BYTES = 50 * 1024 * 1024  # 50 MB — límite acumulado de imágenes por sesión
 MAX_PHOTO_BYTES = 15 * 1024 * 1024     # 15 MB por foto
 MAX_PHOTOS_PER_SESSION = 200           # SEC-FIX-SYNC04: límite de cantidad de fotos por sesión
@@ -226,6 +227,27 @@ def _db_init():
             expires_at   REAL
         );
         CREATE INDEX IF NOT EXISTS idx_sync_sess_exp ON sync_sessions(expires_at);
+
+        CREATE TABLE IF NOT EXISTS mobile_photos (
+            photo_id      TEXT PRIMARY KEY,
+            project_id    TEXT NOT NULL,
+            test_id       TEXT NOT NULL,
+            client_id     TEXT NOT NULL,
+            compound_id   TEXT NOT NULL,
+            step          INTEGER,
+            sha256        TEXT NOT NULL,
+            size_bytes    INTEGER DEFAULT 0,
+            meta_json     TEXT DEFAULT '{}',
+            status        TEXT NOT NULL DEFAULT 'pending',
+            session_ref   TEXT DEFAULT '',
+            created_by    TEXT,
+            created_at    REAL,
+            resolved_by   TEXT,
+            resolved_at   REAL,
+            resolved_note TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_mobile_photos_client ON mobile_photos(project_id, client_id);
+        CREATE INDEX IF NOT EXISTS idx_mobile_photos_proj ON mobile_photos(project_id, status);
 
         CREATE TABLE IF NOT EXISTS user_last_project (
             username     TEXT PRIMARY KEY,
@@ -1555,6 +1577,8 @@ _RE_PROJ_DOC_FIRMAS_COMMENTS = re.compile(r'^/api/projects/([^/]+)/documents/([^
 _RE_BRIDGE_VALIDATE_PUSH = re.compile(r'^/api/bridge/projects/([^/]+)/documents/([^/]+)/validate-and-push$')
 _RE_PROJ_PHOTOS   = re.compile(r'^/api/projects/([^/]+)/photos$')
 _RE_PROJ_PHOTO_ID = re.compile(r'^/api/projects/([^/]+)/photos/([^/]+)$')
+_RE_MOBILE_PHOTOS = re.compile(r'^/api/projects/([^/]+)/mobile-photos$')
+_RE_MOBILE_PHOTO_ACT = re.compile(r'^/api/projects/([^/]+)/mobile-photos/([^/]+)/(incorporate|discard)$')
 _RE_EVIDENCE_BULK = re.compile(r'^/api/projects/([^/]+)/evidence$')
 _RE_EVIDENCE_ONE  = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)$')
 _RE_EVIDENCE_FILE = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)/file$')
@@ -1636,6 +1660,9 @@ _MAX_FIELD_LEN      = 200   # generic cap for system_name / system_type / client
 _RATE_LIMIT_LOCK = threading.Lock()
 _LOGIN_ATTEMPTS: dict = {}
 _MAX_LOGINS_PER_MIN = 5
+
+_SYNC_FOTO_TOKEN: dict = {}     # fotos del celular por sesion movil
+_SYNC_FOTO_IP: dict = {}        # fotos del celular por IP
 
 _AI_ATTEMPTS: dict = {}
 _MAX_AI_PER_MIN = 10          # máximo 10 generaciones AI por IP por minuto
@@ -3553,11 +3580,16 @@ def get_local_ip():
     return "127.0.0.1"
 
 
+def _sync_expira(sess: dict) -> float:
+    """Momento (epoch) en que vence una sesion movil: `expires_at` si la sesion lo trae, si no la antiguedad clasica."""
+    return sess.get("expires_at") or (sess["created_at"] + SESSION_TTL)
+
+
 def cleanup_expired_sessions():
     """Eliminar sesiones expiradas de memoria y DB."""
     now = time.time()
     with _RATE_LIMIT_LOCK:
-        expired = [t for t, s in list(SESSIONS.items()) if now - s["created_at"] > SESSION_TTL]
+        expired = [t for t, s in list(SESSIONS.items()) if now > _sync_expira(s)]
         for t in expired:
             SESSIONS.pop(t, None)
     try:
@@ -3642,14 +3674,15 @@ def _get_valid_sync_session(token: str) -> "dict | None":
         return None
     now = time.time()
     sess = SESSIONS.get(token)
-    if sess is not None and now - sess["created_at"] > SESSION_TTL:
+    if sess is not None and now > _sync_expira(sess):
         SESSIONS.pop(token, None)
         sess = None
     if sess is None:
         try:
             db = _get_db()
             row = db.execute(
-                "SELECT session_data, project_id, created_by, created_at FROM sync_sessions WHERE token=? AND expires_at>?",
+                "SELECT session_data, project_id, created_by, created_at, expires_at FROM sync_sessions "
+                "WHERE token=? AND expires_at>?",
                 (token, now)
             ).fetchone()
             if row:
@@ -3658,6 +3691,7 @@ def _get_valid_sync_session(token: str) -> "dict | None":
                     "project_id": row["project_id"] or "",
                     "photos": [],
                     "created_at": row["created_at"],
+                    "expires_at": row["expires_at"],
                     "created_by": row["created_by"] or "",
                 }
                 SESSIONS[token] = sess
@@ -3666,7 +3700,29 @@ def _get_valid_sync_session(token: str) -> "dict | None":
     if sess is not None and not _sync_sesion_vigente(sess):
         _cerrar_sesion_movil(token)
         return None
+    if sess is not None:
+        _renovar_sesion_movil(token, sess, now)
     return sess
+
+
+def _renovar_sesion_movil(token: str, sess: dict, now: float) -> None:
+    """Cada uso valido del celular corre el vencimiento una hora desde ahora, sin pasar de SESSION_MAX_AGE desde que se
+    abrio la sesion. Se escribe en la base a lo sumo cada 5 minutos. Nunca lanza."""
+    try:
+        if now - sess.get("renovada", 0) < 300:
+            return
+        nuevo = min(now + SESSION_TTL, sess["created_at"] + SESSION_MAX_AGE)
+        sess["renovada"] = now
+        if nuevo > _sync_expira(sess):
+            sess["expires_at"] = nuevo
+            _get_db().execute("UPDATE sync_sessions SET expires_at=? WHERE token=?", (nuevo, token))
+    except Exception as e:
+        print(f"[SYNC] no se pudo renovar una sesion movil: {type(e).__name__}")
+
+
+def _sesion_ref(token: str) -> str:
+    """Referencia corta de una sesion movil para contar sus fotos sin guardar el token (que es una credencial)."""
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()[:16]
 
 
 def _reporte_sanear(valor, profundidad: int = 0):
@@ -4876,7 +4932,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             claves_r2 = _claves_r2_planas(db, proj_id) if _r2 is not None and _r2.is_configured() else []
             for etiqueta, tabla in (("evidencias", "evidence_images"), ("ejecuciones", "test_executions"),
                                     ("documentos", "documents"), ("accesos", "project_access"),
-                                    ("sesiones moviles", "sync_sessions"), ("ultimo proyecto", "user_last_project")):
+                                    ("sesiones moviles", "sync_sessions"), ("fotos del celular", "mobile_photos"),
+                                    ("ultimo proyecto", "user_last_project")):
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
                 db.execute(f"DELETE FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -7860,10 +7917,16 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(404, {"error": "Sesion no encontrada o expirada"})
             # El mobile acaba de cargar — marcar como conectado para que el desktop lo detecte
             sess["mobile_connected"] = True
+            try:
+                recibidas = int(_get_db().execute("SELECT COUNT(*) AS n FROM mobile_photos WHERE session_ref=?",
+                                                  (_sesion_ref(token),)).fetchone()["n"])
+            except Exception:
+                recibidas = 0
             return self._send_json(200, {
                 "token": token,
                 "session_data": sess["session_data"],
-                "photos_count": len(sess.get("photos", [])),
+                "project_id": sess.get("project_id") or "",
+                "photos_count": recibidas,
                 "created_at": sess["created_at"],
             })
 
@@ -7878,9 +7941,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             sess = _get_valid_sync_session(token)
             if not sess:
                 return self._send_json(404, {"error": "Sesion no encontrada"})
-            new_photos = [p for p in sess["photos"] if p["uploaded_at"] > since]
+            # Las fotos ya no viajan por el token: quedan guardadas como evidencia pendiente y la PC las pide con su
+            # sesion (GET /api/projects/{id}/mobile-photos). Un token (credencial del celular) no sirve para leer nada.
             return self._send_json(200, {
-                "photos": new_photos,
+                "photos": [],
                 "server_time": time.time(),
                 "mobile_connected": sess.get("mobile_connected", False),
             })
@@ -7984,6 +8048,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_EVIDENCE_ONE.match(path)
         if m:
             return self._api_evidence_image_get(m.group(1), m.group(2), user)
+        m = _RE_MOBILE_PHOTOS.match(path)
+        if m:
+            return self._api_mobile_photos_list(m.group(1), user)
         m = _RE_PROJ_PHOTOS.match(path)
         if m:
             return self._api_photos_list(m.group(1), user)
@@ -8159,6 +8226,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_SNAPSHOT.match(path)
         if m:
             return self._api_snapshot_save(m.group(1), user)
+        m = _RE_MOBILE_PHOTO_ACT.match(path)
+        if m:
+            return self._api_mobile_photo_resolver(m.group(1), m.group(2), user, m.group(3))
         m = _RE_EXECUTION_ONE.match(path)
         if m:
             return self._api_execution_upsert(m.group(1), m.group(2), user)
@@ -8361,6 +8431,21 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not session_data:
                 return self._send_json(400, {"error": "session_data requerido"})
 
+            # Refresco: la PC reenvia la lista de pruebas con el token que ya tiene. Si es una sesion vigente de esta misma
+            # persona y proyecto, se actualiza (antes cada guardado dejaba una sesion nueva). Un token ajeno, vencido o
+            # inventado se ignora y se crea una sesion propia (el servidor sigue generando el token).
+            propio = data.get("token")
+            if isinstance(propio, str) and propio:
+                previa = _get_valid_sync_session(propio)
+                if (previa and previa.get("created_by") == user.get("u", "unknown")
+                        and (previa.get("project_id") or "") == safe_project_id):
+                    previa["session_data"] = session_data
+                    try:
+                        _get_db().execute("UPDATE sync_sessions SET session_data=? WHERE token=?",
+                                          (json.dumps(session_data), propio))
+                    except Exception as _e:
+                        print(f"[SYNC] Error actualizando sesion en DB: {type(_e).__name__}")
+                    return self._send_json(200, {"ok": True, "token": propio, "actualizada": True})
             token = secrets.token_urlsafe(32)  # criptográficamente seguro, servidor-generado
             cleanup_expired_sessions()
             if len(SESSIONS) >= MAX_SESSIONS:
@@ -8371,6 +8456,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "project_id": safe_project_id,
                 "photos": [],
                 "created_at": now,
+                "expires_at": now + SESSION_TTL,
                 "created_by": user.get("u", "unknown"),    # se revalida contra la base en cada uso (_sync_sesion_vigente)
             }
             # Persistir en DB para sobrevivir reinicios del servidor
@@ -8417,67 +8503,267 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         return self._send_json(404, {"error": "Endpoint no encontrado"})
 
+    # ── Fotos del celular: se guardan al llegar, como evidencia pendiente (paso 1.13) ───────────────────────────
+
+    _SYNC_FOTOS_POR_MIN_TOKEN = 60       # velocidad maxima por sesion movil
+    _SYNC_FOTOS_POR_MIN_IP = 240         # y por IP (varios celulares detras de un mismo proxy)
+    _MAX_PENDIENTES_PROYECTO = 500       # fotos sin resolver por proyecto
+    _RE_CLIENT_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+    _RESULTADOS_FOTO = ("PASA", "PASA CON OBSERVACIONES", "NO PASA", "NO APLICA")
+
+    @staticmethod
+    def _texto_corto(valor, maximo):
+        return valor.strip()[:maximo] if isinstance(valor, str) else ""
+
+    def _meta_foto_movil(self, data: dict):
+        """Metadatos de la foto del celular, acotados y con tipo conocido. None si `resultado` no es uno de los valores validos."""
+        t = self._texto_corto
+        resultado = data.get("resultado", "PASA")
+        if resultado in (None, ""):
+            resultado = "PASA"
+        if resultado not in self._RESULTADOS_FOTO:
+            return None
+        def _num(v):
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        origen = data.get("sourceType")
+        return {
+            "description": t(data.get("description"), 2000), "operacion": t(data.get("operacion"), 500),
+            "resultado": resultado, "executor": t(data.get("executor"), 200),
+            "timestamp": t(data.get("timestamp"), 40), "dimensions": t(data.get("dimensions"), 40),
+            "size": t(data.get("size"), 40),
+            "sourceType": origen if origen in ("mobile-camera", "mobile-gallery") else "mobile-camera",
+            "originalFileName": t(data.get("originalFileName"), 200),
+            "cameraMake": t(data.get("cameraMake"), 100), "cameraModel": t(data.get("cameraModel"), 100),
+            "captureDate": t(data.get("captureDate"), 40),
+            "gpsLatitude": _num(data.get("gpsLatitude")), "gpsLongitude": _num(data.get("gpsLongitude")),
+            "gpsLatitudeRef": t(data.get("gpsLatitudeRef"), 2), "gpsLongitudeRef": t(data.get("gpsLongitudeRef"), 2),
+            "orientation": data.get("orientation") if isinstance(data.get("orientation"), int) else 1,
+        }
+
+    def _err_foto(self, status, reason, msg):
+        return self._send_json(status, {"ok": False, "reason": reason, "error": msg})
+
     def _handle_sync_photo(self):
-        data = self._read_json_body()
+        """POST /sync/photo (celular, sin cookie, con el token del QR). Guarda la foto YA, de forma durable, como evidencia
+        pendiente del proyecto y la prueba de la sesion, con las mismas reglas que cualquier evidencia: tipo real por la
+        firma, huella, tope por proyecto, prueba finalizada. Quien y cuando los pone el servidor (la persona que abrio la
+        sesion, revalidada en cada foto). Reenviar la misma foto (mismo client_id) no la duplica."""
+        ip = self._get_client_ip()
+        if not _rate_limit(_SYNC_FOTO_IP, ip, self._SYNC_FOTOS_POR_MIN_IP):
+            self.send_response(429)
+            self.send_header("Retry-After", "30")
+            self.end_headers()
+            return
+        data = self._read_json_body(max_bytes=12 * 1024 * 1024)
         if data is None:
             return
+        if not isinstance(data, dict):
+            return self._err_foto(400, "cuerpo_invalido", "Cuerpo inválido.")
         token = data.get("token")
         sess = _get_valid_sync_session(token)
         if not sess:
             return self._send_json(404, {"error": "Sesion no encontrada"})
-        photo = {
-            # SEC-FIX-SYNC02: id generado siempre en el servidor, nunca el que mande el
-            # cliente -- _save_photo_to_disk lo usa como nombre de archivo y abre con
-            # modo "w" (sobrescribe). Aceptar un id elegido por el cliente permitía
-            # apuntar a una foto ya persistida y machacarla. Ninguna pantalla depende de
-            # que este id coincida con el que mandó el móvil (ver captura/index.html y
-            # el poll en logica-modular.js): ambos usan el que devuelve/lista el server.
-            "id": f"photo_{int(time.time() * 1000)}_{secrets.token_hex(6)}",
-            "testId": data.get("testId"),
-            "step": data.get("step"),
-            "image": data.get("image"),
-            "description": data.get("description", ""),
-            "operacion": data.get("operacion", ""),
-            "resultado": data.get("resultado", "PASA"),
-            "executor": data.get("executor", ""),
-            "timestamp": data.get("timestamp") or time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "dimensions": data.get("dimensions", ""),
-            "size": data.get("size", ""),
-            "sourceType": data.get("sourceType", "mobile-camera"),
-            "originalDimensions": data.get("originalDimensions", ""),
-            "originalFileName": data.get("originalFileName", ""),
-            "cameraMake": data.get("cameraMake", ""),
-            "cameraModel": data.get("cameraModel", ""),
-            "captureDate": data.get("captureDate", ""),
-            "gpsLatitude": data.get("gpsLatitude"),
-            "gpsLongitude": data.get("gpsLongitude"),
-            "gpsLatitudeRef": data.get("gpsLatitudeRef"),
-            "gpsLongitudeRef": data.get("gpsLongitudeRef"),
-            "orientation": data.get("orientation", 1),
-            "uploaded_at": time.time(),
-        }
-        _ALLOWED_PHOTO_PREFIXES = (
-            "data:image/jpeg;base64,", "data:image/png;base64,",
-            "data:image/webp;base64,", "data:image/gif;base64,",
-        )
-        if not photo["image"] or not any(photo["image"].startswith(p) for p in _ALLOWED_PHOTO_PREFIXES):
-            return self._send_json(400, {"error": "Formato de imagen no permitido. Solo jpeg, png, webp o gif."})
-        if len(photo["image"]) > MAX_PHOTO_BYTES:
-            return self._send_json(400, {"error": "Imagen invalida o excede 15MB"})
-        # SEC-FIX-SYNC04: verificar límites acumulados de la sesión
-        if len(sess["photos"]) >= MAX_PHOTOS_PER_SESSION:
-            return self._send_json(413, {"error": f"Límite de {MAX_PHOTOS_PER_SESSION} fotos por sesión alcanzado"})
-        session_bytes = sum(len(p.get("image", "")) for p in sess["photos"])
-        if session_bytes + len(photo["image"]) > MAX_SESSION_BYTES:
-            return self._send_json(413, {"error": "Límite de almacenamiento de sesión alcanzado (50 MB)"})
-        # Ultima comprobacion antes de tocar el disco: si le quitaron el acceso mientras llegaba la foto, no se guarda.
+        if not _rate_limit(_SYNC_FOTO_TOKEN, _sesion_ref(token), self._SYNC_FOTOS_POR_MIN_TOKEN):
+            self.send_response(429)
+            self.send_header("Retry-After", "20")
+            self.end_headers()
+            return
+        proj = sess.get("project_id") or ""
+        if not proj:
+            return self._err_foto(409, "sesion_sin_proyecto",
+                                  "La sesión no está atada a un proyecto: cerrá la captura móvil en la PC y abrila de nuevo.")
+        declarado = data.get("project_id")
+        if declarado not in (None, "") and declarado != proj:
+            return self._err_foto(409, "otro_proyecto", "La foto es de otro proyecto: no se guardó.")
+        raw_test = data.get("testId")
+        if isinstance(raw_test, (int, float)) and not isinstance(raw_test, bool):
+            raw_test = str(raw_test)
+        if not isinstance(raw_test, str) or not raw_test.strip() or len(raw_test) > 100:
+            return self._err_foto(400, "prueba_requerida", "Falta elegir la prueba de la foto.")
+        test_id = raw_test.strip()
+        meta = self._meta_foto_movil(data)
+        if meta is None:
+            return self._err_foto(400, "resultado_invalido", "El resultado indicado no es válido.")
+        paso = data.get("step")
+        paso = paso if isinstance(paso, int) and not isinstance(paso, bool) and 0 < paso < 100000 else None
+        client_id = data.get("client_id")
+        if client_id in (None, ""):
+            client_id = secrets.token_hex(12)              # celular viejo: sin identificador no hay reenvio idempotente
+        elif not isinstance(client_id, str) or not self._RE_CLIENT_ID.match(client_id):
+            return self._err_foto(400, "client_id_invalido", "Identificador de foto inválido.")
+        # imagen: data URI base64; el tipo real sale de la firma de los bytes, nunca de lo declarado
+        imagen = data.get("image")
+        m = re.match(r"^data:image/[a-z0-9.+-]{1,20};base64,", imagen) if isinstance(imagen, str) else None
+        if not m:
+            return self._err_foto(400, "formato_imagen", "Formato de imagen no permitido. Solo jpeg, png o webp.")
+        b64 = imagen[m.end():]
+        if len(b64) > (self._MAX_EVIDENCE_BYTES * 4) // 3 + 8:
+            return self._err_foto(413, "foto_grande", "La imagen supera los 8 MB.")
+        try:
+            raw = base64.b64decode(b64, validate=True)
+        except Exception:
+            return self._err_foto(400, "formato_imagen", "La imagen está dañada o incompleta.")
+        if not raw or len(raw) > self._MAX_EVIDENCE_BYTES:
+            return self._err_foto(413, "foto_grande", "La imagen supera los 8 MB.")
+        tipo = evidence_store.tipo_por_firma(raw)
+        if not tipo:
+            return self._send_json(415, self._cuerpo_tipo_no_admitido())
+        huella = hashlib.sha256(raw).hexdigest()
+        declarada = data.get("sha256")
+        if declarada not in (None, "") and (not isinstance(declarada, str) or declarada.strip().lower() != huella):
+            return self._err_foto(422, "huella_no_coincide",
+                                  "La imagen llegó distinta de como se envió (la huella no coincide). Reintentá.")
+        db = _get_db()
+        # Reenvio: ya la tenemos (en cualquier estado). Se confirma igual, aunque despues se haya finalizado la prueba
+        # o se haya llenado el tope: el celular solo necesita saber que no tiene que mandarla de nuevo.
+        previa = db.execute("SELECT photo_id, test_id, sha256, size_bytes, status, compound_id FROM mobile_photos "
+                            "WHERE project_id=? AND client_id=?", (proj, client_id)).fetchone()
+        if previa:
+            if previa["sha256"] != huella:
+                return self._err_foto(409, "client_id_en_uso", "Ese identificador ya corresponde a otra imagen.")
+            return self._send_json(200, {"ok": True, "id": previa["photo_id"], "sha256": huella, "size": len(raw),
+                                         "uid": "mov_" + client_id, "status": previa["status"], "repetida": True})
+        lista = sess["session_data"].get("tests") if isinstance(sess.get("session_data"), dict) else None
+        if isinstance(lista, list):
+            ids = {str(t.get("id")) for t in lista if isinstance(t, dict) and t.get("id") is not None}
+            if test_id not in ids:
+                return self._err_foto(422, "prueba_desconocida", "La prueba de la foto no está en la sesión. Actualizá la lista.")
+        cid = f"{evidence_store.limpiar(proj)}_{evidence_store.limpiar(test_id)}_evidence_mov_{client_id}"
+        if len(cid) > 300:
+            return self._err_foto(400, "prueba_requerida", "El identificador de la prueba es demasiado largo.")
+        estado = _estado_finalizado(db, proj)
+        bloqueo = _evidencia_bloqueada(estado, proj, cid, False)
+        if bloqueo:
+            return self._err_foto(409, "finalizado", bloqueo)
+        ref = _sesion_ref(token)
+        cuenta = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM mobile_photos "
+                            "WHERE session_ref=?", (ref,)).fetchone()
+        if int(cuenta["n"]) >= MAX_PHOTOS_PER_SESSION or int(cuenta["b"]) + len(raw) > MAX_SESSION_BYTES:
+            return self._err_foto(413, "limite_sesion", "Se alcanzó el límite de fotos de esta sesión. Abrí un QR nuevo en la PC.")
+        pend = db.execute("SELECT COUNT(*) AS n FROM mobile_photos WHERE project_id=? AND status='pending'", (proj,)).fetchone()["n"]
+        if pend >= self._MAX_PENDIENTES_PROYECTO:
+            return self._err_foto(413, "limite_pendientes", "Hay demasiadas fotos sin incorporar en el proyecto: incorporalas o descartalas en la PC.")
+        if self._rechazar_si_supera_tope(db, proj, {cid: len(raw)}):
+            return
+        # Ultima comprobacion antes de guardar: si le quitaron el acceso mientras llegaba la foto, no se guarda.
         if not _sync_sesion_vigente(sess):
             _cerrar_sesion_movil(token)
             return self._send_json(404, {"error": "Sesion no encontrada"})
-        sess["photos"].append(photo)
-        if sess.get("project_id"):
-            _save_photo_to_disk(sess["project_id"], photo)
-        return self._send_json(200, {"ok": True, "id": photo["id"]})
+        creador = sess.get("created_by") or ""
+        ahora = time.time()
+        res = self._store_evidence(db, cid, proj, raw, tipo, {"u": creador}, ahora)
+        if res is None:
+            return self._err_foto(500, "no_guardada", "No se pudo guardar la foto. Reintentá.")
+        photo_id = f"mp_{int(ahora * 1000)}_{secrets.token_hex(6)}"
+        try:
+            db.execute("INSERT INTO mobile_photos (photo_id, project_id, test_id, client_id, compound_id, step, sha256, "
+                       "size_bytes, meta_json, status, session_ref, created_by, created_at) "
+                       "VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?,?) ON CONFLICT DO NOTHING",
+                       (photo_id, proj, test_id, client_id, cid, paso, huella, len(raw), json.dumps(meta), ref, creador, ahora))
+        except Exception as exc:
+            print(f"[SYNC] no se pudo registrar la foto movil: {type(exc).__name__}")
+            return self._err_foto(500, "no_guardada", "No se pudo guardar la foto. Reintentá.")
+        fila = db.execute("SELECT photo_id, sha256 FROM mobile_photos WHERE project_id=? AND client_id=?",
+                          (proj, client_id)).fetchone()
+        if not fila or fila["photo_id"] != photo_id:         # otra copia del mismo envio ganó la carrera: esa es la valida
+            return self._send_json(200, {"ok": True, "id": fila["photo_id"] if fila else photo_id, "sha256": huella,
+                                         "size": len(raw), "uid": "mov_" + client_id, "status": "pending", "repetida": True})
+        _auditar(db, {"u": creador}, "evidence_upload", proj, None,
+                 f"Recibió 1 foto del celular (queda pendiente de incorporar): {_ids_resumen([cid[len(evidence_store.limpiar(proj)) + 1:]], 1)}"
+                 f" (prueba {evidence_store.limpiar(test_id)}, huella {huella[:12]})", ip)
+        return self._send_json(200, {"ok": True, "id": photo_id, "sha256": huella, "size": len(raw),
+                                     "uid": "mov_" + client_id, "status": "pending", "created_at": ahora})
+
+    def _foto_movil_json(self, r, user, nombres_sa):
+        try:
+            meta = json.loads(r["meta_json"] or "{}")
+        except Exception:
+            meta = {}
+        out = dict(meta) if isinstance(meta, dict) else {}
+        out.update({"id": r["photo_id"], "uid": "mov_" + r["client_id"], "test_id": r["test_id"], "testId": r["test_id"],
+                    "step": r["step"], "status": r["status"], "sha256": r["sha256"], "size_bytes": r["size_bytes"],
+                    "compound_id": r["compound_id"], "created_at": r["created_at"],
+                    "created_by": _enmascarar_actor(r["created_by"], user, nombres_sa),
+                    "resolved_by": _enmascarar_actor(r["resolved_by"], user, nombres_sa),
+                    "resolved_at": r["resolved_at"], "resolved_note": r["resolved_note"]})
+        return out
+
+    def _api_mobile_photos_list(self, proj_id, user):
+        """GET /api/projects/{id}/mobile-photos?status=pending|incorporated|discarded|all — el libro de fotos del celular.
+        Las pendientes se listan solo si su imagen sigue guardada. Con la sesion de la persona, nunca con el token."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_ejecucion", proj_id):
+            return
+        estado = (parse_qs(urlparse(self.path).query).get("status") or ["pending"])[0]
+        if estado not in ("pending", "incorporated", "discarded", "all"):
+            return self._send_json(400, {"ok": False, "error": "status inválido"})
+        sql = ("SELECT m.* FROM mobile_photos m WHERE m.project_id=?"
+               + ("" if estado == "all" else " AND m.status=?")
+               + (" AND EXISTS (SELECT 1 FROM evidence_images e WHERE e.compound_id=m.compound_id AND e.project_id=m.project_id)"
+                  if estado in ("pending", "incorporated") else "")
+               + " ORDER BY m.created_at ASC LIMIT 500")
+        rows = db.execute(sql, (proj_id,) if estado == "all" else (proj_id, estado)).fetchall()
+        nombres_sa = _nombres_superadmin(db)
+        conectado = any(s.get("mobile_connected") and s.get("project_id") == proj_id and s.get("created_by") == user.get("u")
+                        and time.time() <= _sync_expira(s) for s in list(SESSIONS.values()))
+        return self._send_json(200, {"ok": True, "photos": [self._foto_movil_json(r, user, nombres_sa) for r in rows],
+                                     "mobile_connected": bool(conectado), "server_time": time.time()})
+
+    def _api_mobile_photo_resolver(self, proj_id, photo_id, user, accion):
+        """POST /api/projects/{id}/mobile-photos/{foto}/incorporate | discard. Incorporar: la imagen ya esta guardada con el
+        id de evidencia que la PC adopta; solo se marca. Descartar: se borra la imagen. Ambas quedan en la auditoria."""
+        db = _get_db()
+        if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        r = db.execute("SELECT * FROM mobile_photos WHERE photo_id=? AND project_id=?", (photo_id, proj_id)).fetchone()
+        if not r:
+            return self._err_foto(404, "no_encontrada", "Foto no encontrada.")
+        nuevo = "incorporated" if accion == "incorporate" else "discarded"
+        if r["status"] != "pending":
+            if r["status"] == nuevo and (accion == "discard" or r["resolved_by"] == user.get("u")):
+                return self._send_json(200, {"ok": True, "status": nuevo, "ya": True})
+            return self._err_foto(409, "ya_resuelta", "Esa foto ya fue incorporada o descartada.")
+        cid = r["compound_id"]
+        motivo = ""
+        if accion == "incorporate":
+            if not _evidencia_existe(db, proj_id, cid):
+                return self._err_foto(410, "imagen_perdida", "La imagen de esta foto ya no está guardada.")
+            bloqueo = _evidencia_bloqueada(_estado_finalizado(db, proj_id), proj_id, cid, True)
+            if bloqueo:
+                return self._err_foto(409, "finalizado", bloqueo)
+        else:
+            body = self._read_json_body(max_bytes=64 * 1024)
+            if body is None:
+                return
+            motivo = self._texto_corto(body.get("motivo") if isinstance(body, dict) else "", 200)
+        cur = db.execute("UPDATE mobile_photos SET status=?, resolved_by=?, resolved_at=?, resolved_note=? "
+                         "WHERE photo_id=? AND status='pending'", (nuevo, user.get("u"), time.time(), motivo or None, photo_id))
+        if cur.rowcount != 1:
+            return self._err_foto(409, "ya_resuelta", "Esa foto ya fue incorporada o descartada.")
+        corto = _ids_resumen([cid[len(evidence_store.limpiar(proj_id)) + 1:]], 1)
+        if accion == "incorporate":
+            _auditar(db, user, "mobile_photo_incorporate", proj_id, None,
+                     f"Incorporó una foto del celular a la prueba {r['test_id']} ({corto}, huella {r['sha256'][:12]})",
+                     self._get_client_ip())
+        else:
+            fila = db.execute("SELECT storage, object_key FROM evidence_images WHERE compound_id=? AND project_id=?",
+                              (cid, proj_id)).fetchone()
+            if fila and _r2 is not None and _r2.is_configured():
+                _r2.delete_image(cid)
+            try:
+                db.execute("DELETE FROM evidence_images WHERE compound_id=? AND project_id=?", (cid, proj_id))
+            except Exception as exc:
+                print(f"[SYNC] no se pudo borrar la imagen descartada: {type(exc).__name__}")
+            else:
+                if fila and (fila["storage"] or "db") in ("disk", "r2") and fila["object_key"]:
+                    try:
+                        evidence_store.borrar(fila["storage"], fila["object_key"])
+                    except Exception as exc:
+                        print(f"[Evidence] No se pudo borrar el objeto de una foto descartada: {type(exc).__name__}")
+            _auditar(db, user, "mobile_photo_discard", proj_id, None,
+                     f"Descartó una foto del celular de la prueba {r['test_id']} ({corto}, huella {r['sha256'][:12]})"
+                     + (f": {motivo}" if motivo else ""), self._get_client_ip())
+        return self._send_json(200, {"ok": True, "status": nuevo})
 
     def do_DELETE(self):
         if self._anti_scanner():
