@@ -140,6 +140,7 @@ if USE_PG:
     INTEGRITY_ERRORS: tuple = (psycopg2.IntegrityError,)
     # En Postgres la fila se bloquea de verdad; en SQLite BEGIN IMMEDIATE ya serializa a los escritores.
     FOR_UPDATE = " FOR UPDATE"
+    FOR_SHARE = " FOR SHARE"  # varios altas hijas a la vez, pero ningún borrado del padre en el medio
 
     _OR_IGNORE_RE   = re.compile(r'\bINSERT\s+OR\s+IGNORE\b', re.IGNORECASE)
     _BEGIN_IMMED_RE = re.compile(r'\bBEGIN\s+IMMEDIATE\b', re.IGNORECASE)
@@ -367,6 +368,7 @@ if USE_PG:
 
 else:
     INTEGRITY_ERRORS: tuple = (sqlite3.IntegrityError,)
+    FOR_SHARE = ""
     FOR_UPDATE = ""  # SQLite no lo soporta ni lo necesita: BEGIN IMMEDIATE ya toma el lock de escritura
 
     _sqlite_local: threading.local = threading.local()

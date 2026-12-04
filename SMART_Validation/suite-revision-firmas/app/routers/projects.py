@@ -501,6 +501,10 @@ def delete_project(project_id: str, user: dict = Depends(require_drp)):
         # simultánea (que bloquea un solo documento) entra antes y este borrado se rechaza, o entra
         # después y encuentra el documento borrado. Sin interbloqueo posible: las firmas toman un
         # único lock de documento y los borrados los toman en el mismo orden. Vacío en SQLite.
+        # La fila del proyecto primero (FOR UPDATE): el alta de un documento o de una asignación la toma
+        # FOR SHARE, así que o termina antes de que se enumeren los documentos (y se la ve) o espera a este
+        # borrado y encuentra el proyecto ya inexistente. Sin esto quedaban documentos/asignaciones huérfanos.
+        db.execute("SELECT id FROM rf_projects WHERE id=?" + FOR_UPDATE, (project_id,)).fetchall()
         locked_ids: list[str] = []
         if FOR_UPDATE:
             locked_ids = [r["id"] for r in db.execute(

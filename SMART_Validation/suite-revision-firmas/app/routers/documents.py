@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from .. import config, email_resend, validacion_bridge
 from ..audit import log_event, log_system_event
-from ..db import FOR_UPDATE, get_db, translate_db_error
+from ..db import FOR_SHARE, FOR_UPDATE, get_db, translate_db_error
 from ..deps import (
     assert_owner_if_private, check_document_access, ensure_project_active, get_current_user,
     has_sign_access, is_ownerless_private, require_drp,
@@ -161,6 +161,8 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
         )
         if cur.rowcount == 0:
             fresh = db.execute("SELECT locked, edit_locked FROM rf_documents WHERE id=?", (existing["id"],)).fetchone()
+            if not fresh:  # lo borraron mientras esperaba el lock
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
             if fresh and fresh["locked"]:
                 raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado — no puede modificarse")
             raise HTTPException(
@@ -170,11 +172,40 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
         doc_id = existing["id"]
     else:
         doc_id = str(uuid.uuid4())
-        db.execute(
-            "INSERT INTO rf_documents (id, project_id, doc_type, json_data, loaded_by, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (doc_id, project_id, doc_type, json.dumps(json_data), actor["u"], now, now),
-        )
+        # Alta del documento (y del proyecto, si es el primero) en UNA transacción que toma la fila del
+        # proyecto FOR SHARE: no hay clave foránea documento->proyecto, así que sin este lock un borrado de
+        # proyecto concurrente (que enumera sus documentos y luego borra la fila del proyecto) podía no ver
+        # este documento y dejarlo huérfano. Con el lock el borrado espera a este alta (y luego lo ve y lo
+        # borra con el resto) o termina antes (y entonces el proyecto se vuelve a crear con este documento:
+        # el orden "borrar y luego cargar", consistente). Vacío en SQLite, donde BEGIN IMMEDIATE ya serializa.
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            proj = db.execute("SELECT status FROM rf_projects WHERE id=?" + FOR_SHARE, (project_id,)).fetchone()
+            created_project = False
+            if proj is None:
+                created_project = ensure_project(db, project_id, actor["u"], private=actor.get("uid") is None)
+                proj = db.execute("SELECT status FROM rf_projects WHERE id=?" + FOR_SHARE, (project_id,)).fetchone()
+                if proj is None:  # lo borraron justo en el medio
+                    raise HTTPException(status.HTTP_409_CONFLICT, "El proyecto cambió mientras se cargaba el documento — reintentá")
+            if proj["status"] != "active":
+                raise HTTPException(status.HTTP_409_CONFLICT, f"El proyecto está {proj['status']} — no admite cambios")
+            db.execute(
+                "INSERT INTO rf_documents (id, project_id, doc_type, json_data, loaded_by, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (doc_id, project_id, doc_type, json.dumps(json_data), actor["u"], now, now),
+            )
+            db.execute("COMMIT")
+        except Exception as exc:
+            db.execute("ROLLBACK")
+            out = None if isinstance(exc, HTTPException) else translate_db_error(
+                exc, unique=(status.HTTP_409_CONFLICT, "El documento se cargó a la vez desde otro lado — reintentá"))
+            if out is None:
+                raise
+            raise out from exc
+        if created_project:
+            log_system_event(actor, "project_created", f"{actor['u']} creó el proyecto", project_id=project_id)
+        log_event(project_id, doc_type, actor, "document_loaded", f"{actor['u']} cargó {doc_type}")
+        return {"ok": True, "document_id": doc_id}
     # El puente (actor de servicio, sin uid) crea el proyecto PRIVADO y sin dueño; un DRP que
     # carga a mano un proyecto nuevo lo sigue creando público como siempre.
     created_project = ensure_project(db, project_id, actor["u"], private=actor.get("uid") is None)

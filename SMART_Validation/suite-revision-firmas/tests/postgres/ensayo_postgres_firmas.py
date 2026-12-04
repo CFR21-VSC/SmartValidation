@@ -31,9 +31,11 @@ from concurrent.futures import ThreadPoolExecutor
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ_FIRMAS = os.path.abspath(os.path.join(AQUI, "..", ".."))
 
-PG = "rftest-firmas-pg"
+# Nombre y puerto del contenedor: por defecto los de siempre; RF_ENSAYO_PG_NOMBRE / RF_ENSAYO_PG_PUERTO permiten
+# correr dos ensayos a la vez sin pisarse.
+PG = os.environ.get("RF_ENSAYO_PG_NOMBRE", "rftest-firmas-pg")
 PG_IMAGEN = "postgres:16-alpine"
-PG_PUERTO = 55433
+PG_PUERTO = int(os.environ.get("RF_ENSAYO_PG_PUERTO", "55433"))
 PG_USER, PG_PASS, PG_DB = "rftest", "rftest-ficticia", "rftest"
 POOL_MAX = 20  # ThreadedConnectionPool(2, 20) en app/db.py
 CLAVE = "clave-prueba-123"
@@ -539,10 +541,14 @@ def paso_f():
 REPS_CARRERA = 25
 
 
-def _carrera(paso, nombre, preparar, accion_a, accion_b, invariante):
-    """Repite REPS_CARRERA veces: prepara datos, dispara a() y b() a la vez, y comprueba el invariante."""
+REPS_PROYECTO = int(os.environ.get("RF_ENSAYO_REPS_PROYECTO", "60"))  # carreras contra borrar proyecto (ventana muy fina)
+
+
+def _carrera(paso, nombre, preparar, accion_a, accion_b, invariante, reps=None):
+    """Repite `reps` veces: prepara datos, dispara a() y b() a la vez, y comprueba el invariante."""
+    reps = reps or REPS_CARRERA
     malos, detalle = [], []
-    for i in range(REPS_CARRERA):
+    for i in range(reps):
         ctx = preparar(i)
         res = rafaga(lambda k: accion_a(ctx) if k == 0 else accion_b(ctx), 2)
         ra, rb = res
@@ -553,7 +559,7 @@ def _carrera(paso, nombre, preparar, accion_a, accion_b, invariante):
         if falla:
             malos.append(i)
             detalle.append(f"#{i}: " + "; ".join(falla))
-    anotar(paso, nombre + f" ({REPS_CARRERA} repeticiones)", not malos,
+    anotar(paso, nombre + f" ({reps} repeticiones)", not malos,
            f"{len(malos)} violaciones; " + " | ".join(detalle[:3]))
 
 
@@ -869,7 +875,26 @@ def paso_l():
              lambda c: pedir("DELETE", f"/projects/{c['p']}", cookie=m.sa),
              lambda c: pedir("PUT", f"/projects/{c['p']}/documents/URS",
                              {"json_data": {"type": "URS", "metadata": {}, "secciones": []}}, cookie=m.sa),
-             inv_proy)
+             inv_proy, reps=REPS_PROYECTO)
+
+    def prep_grant(i):
+        p = f"ens-l5-{i}"
+        m.documento(p, conceder=())
+        return {"p": p}
+
+    def inv_grant(c, rgrant, rborrar):
+        f = []
+        if not _limpio(rgrant) or not _limpio(rborrar):
+            f.append(f"estados no limpios asignar={rgrant[0]} borrar={rborrar[0]}")
+        if rborrar[0] == 200:
+            n = sql("SELECT count(*) FROM rf_document_access_grants WHERE project_id=%s", [c["p"]])[0][0]
+            if n:
+                f.append(f"proyecto borrado pero quedan {n} asignacion(es) huerfana(s)")
+        return f
+
+    _carrera("l", "asignar acceso vs borrar proyecto: sin asignaciones huerfanas", prep_grant,
+             lambda c: pedir("POST", f"/users/{m.cli['uid']}/grants", {"project_id": c["p"], "doc_type": "HLRA"}, cookie=m.sa),
+             lambda c: pedir("DELETE", f"/projects/{c['p']}", cookie=m.sa), inv_grant, reps=REPS_PROYECTO)
 
 
 def _retener_bloqueo(proyecto):
