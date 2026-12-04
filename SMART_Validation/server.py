@@ -659,6 +659,70 @@ def _limpiar_id_evidencia(texto) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "_", str(texto))
 
 
+# Eventos de auditoria que cuentan la custodia de las evidencias (los lee el anexo de evidencias, AEX).
+_HISTORIA_ACCIONES = ("evidence_upload", "evidence_replace", "evidence_delete", "evidence_delete_all",
+                      "execution_finalize", "execution_reopen", "entity_finalized", "entity_reopened",
+                      "mobile_photo_incorporate")
+_HISTORIA_MAX_EVENTOS = 5000
+
+
+def _historia_parsear(accion: str, detalle: str, proj_id: str) -> dict:
+    """Detalle de un evento de auditoria (texto libre que escribe este mismo archivo) -> datos estructurados.
+    No devuelve el texto crudo de los eventos de ejecucion ni de finalizacion (puede nombrar a otra persona: «ejecutor
+    anterior ...»). Lo que el detalle no trae (la auditoria recorta a 4 evidencias y a 12 caracteres de cada huella)
+    queda sin inventar: `sin_detalle` cuenta las evidencias del evento que no se pueden identificar."""
+    d = str(detalle or "")
+    pref = _limpiar_id_evidencia(proj_id) + "_"
+    out = {}
+    if accion in ("evidence_upload", "evidence_replace"):
+        m = re.match(r"^(?:Subió|Reemplazó) (\d+) evidencia\(s\): (.*)$", d)
+        if not m:
+            return {"n": 0, "items": [], "sin_detalle": 0}
+        n = int(m.group(1))
+        resto = m.group(2)
+        corte = re.search(r" \(prueba | \(huella | - subida tardía", resto)
+        lista = resto[:corte.start()] if corte else resto
+        mas = re.search(r" y (\d+) más$", lista)
+        if mas:
+            lista = lista[:mas.start()]
+        ids = [i for i in lista.split(", ") if re.fullmatch(r"[a-zA-Z0-9_-]{1,300}", i)]
+        pares = []
+        mh = re.search(r" \(huella (.*?)\)(?: - subida tardía.*)?$", resto)
+        if mh and accion == "evidence_replace":
+            pares = [p.strip() for p in mh.group(1).split(";") if "->" in p]
+        items = []
+        for i, corto in enumerate(ids):
+            tid = re.match(r"^(.+?)_evidence_.+$", corto)
+            item = {"id": pref + corto, "prueba": tid.group(1) if tid else None}
+            if accion == "evidence_replace":
+                a, _, b = (pares[i] if i < len(pares) else "").partition("->")
+                item["huella_anterior"] = a.strip() or None
+                item["huella_nueva"] = b.strip() or None
+            items.append(item)
+        out = {"n": n, "items": items, "sin_detalle": max(0, n - len(items)),
+               "tardia": "subida tardía" in d}
+    elif accion == "evidence_delete":
+        m = re.match(r"^Borró la evidencia (\S+)(?: de la prueba (\S+))?(?: \(huella ([0-9a-f]{1,64})\))?$", d)
+        out = {"id": m.group(1) if m else None, "prueba": m.group(2) if m else None,
+               "huella": m.group(3) if m else None}
+    elif accion == "evidence_delete_all":
+        out = {}
+    elif accion in ("execution_finalize", "execution_reopen"):
+        m = re.match(r"^Prueba (.+?): ", d)
+        out = {"prueba": m.group(1) if m else None}
+    elif accion in ("entity_finalized", "entity_reopened"):
+        m = re.match(r"^(\w+) (.+?): (?:finalizada|reabierta)$", d)
+        out = {"tipo": m.group(1) if m else None, "entidad": m.group(2) if m else None}
+    elif accion == "mobile_photo_incorporate":
+        m = re.match(r"^Incorporó una foto del celular a la prueba (.+?) \(", d)
+        out = {"prueba": m.group(1) if m else None}
+    if out.get("prueba"):
+        out["prueba_id"] = _limpiar_id_evidencia(out["prueba"])
+    if out.get("entidad"):
+        out["entidad_id"] = _limpiar_id_evidencia(out["entidad"])
+    return out
+
+
 def _evidencia_test_id(proj_id: str, compound_id: str):
     """test_id (saneado) al que pertenece una evidencia: el compound_id es '{proyecto}_{prueba}_evidence_{uid}'.
     None si el id no sigue ese formato."""
@@ -1580,6 +1644,7 @@ _RE_PROJ_PHOTO_ID = re.compile(r'^/api/projects/([^/]+)/photos/([^/]+)$')
 _RE_MOBILE_PHOTOS = re.compile(r'^/api/projects/([^/]+)/mobile-photos$')
 _RE_MOBILE_PHOTO_ACT = re.compile(r'^/api/projects/([^/]+)/mobile-photos/([^/]+)/(incorporate|discard)$')
 _RE_EVIDENCE_BULK = re.compile(r'^/api/projects/([^/]+)/evidence$')
+_RE_EVIDENCE_HISTORIA = re.compile(r'^/api/projects/([^/]+)/evidence-historia$')
 _RE_EVIDENCE_ONE  = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)$')
 _RE_EVIDENCE_FILE = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)/file$')
 _RE_AEX_REGISTRO  = re.compile(r'^/api/projects/([^/]+)/aex-registro$')
@@ -5835,6 +5900,41 @@ class SyncHandler(BaseHTTPRequestHandler):
                                          "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
         return self._send_json(200, {"ok": True, "images": images})
 
+    def _api_evidence_historia(self, proj_id, user):
+        """GET /api/projects/{id}/evidence-historia — lo que necesita el anexo de evidencias (AEX) para contar la custodia:
+        eventos de auditoria de evidencias y de finalizacion/reapertura del proyecto, ya estructurados, y quien y cuando
+        guardo por primera vez cada imagen. Solo lectura, mismo permiso que leer el reporte de ejecuciones, todo filtrado
+        por este proyecto. Los nombres son los visibles (display_name); el superadministrador no figura."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_reporte_ejecuciones", proj_id):
+            return
+        marcas = ",".join("?" for _ in _HISTORIA_ACCIONES)
+        try:
+            filas = db.execute(
+                f"SELECT action, detail, username, created_at FROM audit_events WHERE project_id=? AND action IN ({marcas}) "
+                "ORDER BY created_at ASC, id ASC LIMIT ?", (proj_id,) + _HISTORIA_ACCIONES + (_HISTORIA_MAX_EVENTOS + 1,)
+            ).fetchall()
+            imgs = db.execute("SELECT compound_id, created_at, created_by FROM evidence_images WHERE project_id=?",
+                              (proj_id,)).fetchall()
+        except Exception:
+            return self._send_json(500, {"ok": False, "error": "No se pudo leer la historia de las evidencias."})
+        truncado = len(filas) > _HISTORIA_MAX_EVENTOS
+        filas = filas[:_HISTORIA_MAX_EVENTOS]
+        nombres_sa = _nombres_superadmin(db)
+        autores = [_enmascarar_actor(r["username"], user, nombres_sa) for r in filas]
+        autores_img = [_enmascarar_actor(r["created_by"], user, nombres_sa) for r in imgs]
+        visibles = _reporte_nombres_visibles(db, autores + autores_img)
+        eventos = []
+        for r, autor in zip(filas, autores):
+            ev = {"accion": r["action"], "cuando": r["created_at"], "quien": visibles.get(autor) if autor else None}
+            ev.update(_historia_parsear(r["action"], r["detail"], proj_id))
+            eventos.append(ev)
+        evidencias = {}
+        for r, autor in zip(imgs, autores_img):
+            evidencias[r["compound_id"]] = {"creada": r["created_at"], "creada_por": visibles.get(autor) if autor else None}
+        return self._send_json(200, {"ok": True, "generado": time.time(), "eventos": eventos, "truncado": truncado,
+                                     "evidencias": evidencias})
+
     def _evidence_index(self, db, proj_id: str) -> dict:
         """{compound_id: {sha256, size[, orig_sha256]}} de las imagenes del proyecto SIN leer sus bytes: el SELECT
         del indice no trae la columna `data`. Solo las imagenes anteriores a la columna sha256 (sin huella) se leen
@@ -8054,6 +8154,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_EVIDENCE_BULK.match(path)
         if m:
             return self._api_evidence_images_get(m.group(1), user)
+        m = _RE_EVIDENCE_HISTORIA.match(path)
+        if m:
+            return self._api_evidence_historia(m.group(1), user)
         m = _RE_EVIDENCE_FILE.match(path)
         if m:
             return self._api_evidence_file_get(m.group(1), m.group(2), user)

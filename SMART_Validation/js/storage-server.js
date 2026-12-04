@@ -700,6 +700,13 @@
       return r.data.index;
     },
 
+    /** Historia de custodia de las evidencias del proyecto (solo lectura): {eventos, evidencias:{compoundId:{creada, creada_por}}}. null si el servidor no la ofrece o no hay permiso. */
+    async fetchEvidenceHistoria(projectId) {
+      const r = await _apiFetch("GET", `/api/projects/${encodeURIComponent(projectId)}/evidence-historia`);
+      if (!r || r.status !== 200 || !r.data || !r.data.ok || !Array.isArray(r.data.eventos)) return null;
+      return { eventos: r.data.eventos, evidencias: r.data.evidencias || {}, truncado: !!r.data.truncado };
+    },
+
     /** Varias imágenes en UNA petición (máx 25): {compoundId: data URI | null}. null si el servidor no soporta lotes. */
     async fetchEvidenceBatchByCompoundIds(projectId, compoundIds) {
       const r = await _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/evidence/batch`, { ids: compoundIds });

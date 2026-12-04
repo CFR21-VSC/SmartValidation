@@ -183,6 +183,7 @@ _f("R21", "GET", "re:_RE_PROJ_DOC_FIRMAS_COMMENTS", "accion", "/api/projects/{P}
    "leer_documentos")
 _f("R22", "GET", "re:_RE_EXECUTIONS", "accion", "/api/projects/{P}/executions", "leer_ejecucion")
 _f("R23", "GET", "re:_RE_EVIDENCE_BULK", "accion", "/api/projects/{P}/evidence?index=1", "leer_reporte_ejecuciones")
+_f("R23b", "GET", "re:_RE_EVIDENCE_HISTORIA", "accion", "/api/projects/{P}/evidence-historia", "leer_reporte_ejecuciones")
 _f("R24", "GET", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C}", "leer_reporte_ejecuciones")
 _f("R24b", "GET", "re:_RE_EVIDENCE_FILE", "accion", "/api/projects/{P}/evidence/{C}/file", "leer_reporte_ejecuciones")
 _f("R25", "GET", "re:_RE_PROJ_PHOTOS", "accion", "/api/projects/{P}/photos", "leer_ejecucion")

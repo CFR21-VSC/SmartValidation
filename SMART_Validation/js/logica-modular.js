@@ -3600,6 +3600,21 @@ async function buildAexFromGestor() {
         return e && e.sha256 && (h === e.sha256 || h === e.orig_sha256) ? e.sha256 : h;
     };
 
+    // Registro de custodia (core/aex-custodia.js): miniaturas para la hoja de contactos y la historia de la auditoría del servidor.
+    const miniaturasAex = new Map();
+    for (const t of testsConEvidencia) {
+        for (const ev of (t.evidences || [])) {
+            if (ev.isEmpty || !ev.image) continue;
+            const m = await miniaturaDeEvidencia(ev.image);
+            if (m) miniaturasAex.set(ev, m);
+        }
+    }
+    let _historiaSrv = null;
+    try {
+        const pidHis = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        if (pidHis && window.VS && window.VS.Storage && window.VS.Storage.fetchEvidenceHistoria) _historiaSrv = await window.VS.Storage.fetchEvidenceHistoria(pidHis);
+    } catch (_) { _historiaSrv = null; }
+
     // Stats por estado del TC
     const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
     testsConEvidencia.forEach(t => {
@@ -3747,6 +3762,29 @@ async function buildAexFromGestor() {
         });
     }
 
+    // === Registro de custodia (inventario, controles, historia, huella del conjunto) ===
+    const _AC = window.ValidationSuite.aexCustodia;
+    const _pidCust = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+    const _cidDe = (t, ev) => (_pidCust ? (_pidCust + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300) : evidenceImageKey(t, ev));
+    const custodiaAex = _AC.construir({
+        pruebas: testsAlcance.map(t => ({
+            testId: t.id,
+            tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),
+            pasos: (((t.protocolGuidance || {}).procedimiento) || []).map((p, i) => { const n = parseInt(p && p.paso, 10); return isFinite(n) ? n : i + 1; }),
+            evidencias: (t.evidences || []).filter(ev => !ev.isEmpty).map(ev => ({
+                cid: _cidDe(t, ev), criterioRef: ev.criterioRef || '', image: ev.image, miniatura: miniaturasAex.get(ev) || null,
+                hash: _huellaCanonica(t, ev, huellaGuardada.get(ev)) || null, hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev)),
+                sourceType: ev.sourceType, exif: ev.exif, dimensions: ev.dimensions
+            }))
+        })),
+        indice: _indiceServidor && _indiceServidor.idx ? _indiceServidor.idx : null,
+        historia: _historiaSrv,
+        informeCodigo: informesTxt === '—' ? '' : informesTxt
+    });
+    custodiaAex.manifiesto.huella = await _AC.huellaManifiesto(
+        custodiaAex.evidencias.filter(e => e.hash).map(e => ({ id: e.id, hash: e.hash })), sha256DeTexto);
+    delete custodiaAex.manifiestoTexto;
+
     // === Estructurar el JSON AEX ===
     const informeType = informeTiposTxt; // PIQ→IIQ, POQ→IOQ, PPQ→IPQ (uno por protocolo citado)
     return {
@@ -3763,9 +3801,9 @@ async function buildAexFromGestor() {
         },
         document: {
             code: aexCode,
-            titleEs: 'ANEXO DE EJECUCIÓN — REGISTRO INTEGRADO DE EVIDENCIAS',
-            titleEn: 'EXECUTION ANNEX — INTEGRATED EVIDENCE RECORD',
-            headerTitle: 'Anexo de Ejecución (AEX)',
+            titleEs: 'ANEXO DE EVIDENCIAS (AEX) — REGISTRO DE CUSTODIA E INTEGRIDAD',
+            titleEn: 'EVIDENCE ANNEX (AEX) — CUSTODY AND INTEGRITY RECORD',
+            headerTitle: 'Anexo de evidencias (AEX)',
             version: '1.0',
             issueDate: fechaLarga,
             status: projectData.finalized ? 'Aprobado' : (todosFinalizados ? 'Emitido' : 'Borrador'),
@@ -3777,8 +3815,7 @@ async function buildAexFromGestor() {
                 'Tipo de Protocolo': protocolTiposTxt,
                 'Informe asociado': informesTxt,
                 'Tests con evidencia': testsConEvidencia.length + ' / ' + testsAlcance.length,
-                'Evidencias totales': String(totalEvidencias),
-                'Resultado global': stats.PASS + ' PASS / ' + stats.FAIL + ' FAIL / ' + stats.OBS + ' OBS' + (stats.NA ? ' / ' + stats.NA + ' NA' : '') + (stats.pendiente ? ' / ' + stats.pendiente + ' pendiente(s)' : '')
+                'Evidencias totales': String(totalEvidencias)
             }
         },
         controlCambios: [
@@ -3802,72 +3839,14 @@ async function buildAexFromGestor() {
             ))
         },
         secciones: [
-            {
-                tipo: 'texto',
-                titulo: 'PROPÓSITO Y OBJETIVO',
-                bloques: [
-                    { texto: 'El presente Anexo de Ejecución (AEX) documenta de manera formal la evidencia capturada durante la ejecución ' + (protosCit.length > 1 ? 'de los protocolos ' : 'del ') + (protocolosTxt || 'protocolo activo') + ' sobre el sistema ' + (systemInfo.nombreSistema || sysCode) + '. Cada captura está asociada a un Test Case específico con su trazabilidad cruzada al requisito URS de origen, riesgo RA evaluado y componente IRA validado.' },
-                    { texto: 'Este registro forma parte del paquete documental de validación y constituye evidencia auditable conforme 21 CFR Part 11 §11.10(b) — registros electrónicos completos, exactos y recuperables. El gestor de evidencias actúa como almacén de la documentación de Test Cases; la generación del documento formal se realiza desde la Validation Suite.' }
-                ]
-            },
-            {
-                tipo: 'tabla-info',
-                titulo: 'RESUMEN DE EJECUCIÓN',
-                labelWidth: 165,
-                filas: [
-                    { campo: protosCit.length > 1 ? 'Protocolos ejecutados' : 'Protocolo ejecutado', valor: protocolosTxt, boldValor: true, colorValor: 'primary' },
-                    { campo: 'Fecha de generación', valor: fechaLarga },
-                    { campo: 'Ejecutor', valor: executor || '—' },
-                    { campo: 'Tests con evidencia capturada', valor: testsConEvidencia.length + ' de ' + testsAlcance.length, boldValor: true, colorValor: 'accent' },
-                    { campo: 'Evidencias totales', valor: String(totalEvidencias) + ' captura(s)' },
-                    { campo: 'Resultado global', valor: stats.PASS + ' PASS / ' + stats.FAIL + ' FAIL / ' + stats.OBS + ' OBS' + (stats.NA ? ' / ' + stats.NA + ' NA' : ''), boldValor: true }
-                ]
-            },
+            // El AEX es el registro de custodia: no repite acción, esperado, obtenido ni dictamen del informe (core/aex-custodia.js).
+            { tipo: 'aex-custodia', custodia: custodiaAex },
+            // Solo datos (imágenes, huellas, resultados) para el Tomo III, el Libro y la actualización del informe: no se dibuja.
             {
                 tipo: 'aex-registro-tc',
-                titulo: 'DETALLE DE EJECUCIÓN POR TEST CASE',
-                intro: 'Cada Test Case se documenta con su trazabilidad al requisito origen, procedimiento ejecutado, resultado y evidencia capturada. Las evidencias se presentan en páginas separadas con metadata completa y la imagen a tamaño completo.',
+                titulo: 'DATOS DE EJECUCIÓN POR TEST CASE',
                 agruparPorGrupo: true,
                 tests: aexTests
-            },
-            {
-                tipo: 'aex-matriz-trazabilidad',
-                titulo: 'MATRIZ DE TRAZABILIDAD EJECUTADA',
-                intro: 'Cobertura URS · TC · evidencia capturada en esta ejecución. La columna "Descripción" se enriquece automáticamente si el URS doc está cargado en el paquete documental.',
-                filas: matrizFilas
-            },
-            {
-                tipo: 'caja-conclusion',
-                titulo: 'CONCLUSIÓN Y DECISIÓN FORMAL',
-                parrafos: [
-                    testsConEvidencia.length === 0
-                        ? (testsAlcance.length > 0
-                            ? 'Hay ' + testsAlcance.length + ' Test Cases registrados sin fotos adjuntas. Use "Cargar fotos reales (JSON)" en el menú principal para importar las evidencias del protocolo y generar el AEX completo.'
-                            : 'No se ha capturado evidencia documentada en esta sesión. Este anexo se emite vacío como registro estructural.')
-                        : ('Los ' + testsConEvidencia.length + ' Test Cases ejecutados con evidencia documentada arrojan: ' + stats.PASS + ' PASS, ' + stats.FAIL + ' FAIL, ' + stats.OBS + ' OBS' + (stats.NA ? ', ' + stats.NA + ' NA' : '') + '. Total de ' + totalEvidencias + ' evidencias capturadas formalmente.'),
-                    'La evidencia capturada cumple los requisitos de integridad y trazabilidad establecidos en 21 CFR Part 11 §11.10(b) y EU GMP Anexo 11. Cada captura está vinculada a su Test Case origen, su requisito URS y su componente IRA correspondiente (cuando aplica).',
-                    stats.FAIL > 0
-                        ? 'DECISIÓN: APROBADO CON OBSERVACIONES — existen TCs con resultado FAIL que requieren no conformidad documentada y CAPA antes del cierre formal.'
-                        : ((stats.OBS > 0)
-                            ? 'DECISIÓN: APROBADO CON OBSERVACIONES — TCs con observaciones documentadas pero sin bloqueo.'
-                            : 'DECISIÓN: APROBADO. La evidencia documentada en este Anexo de Ejecución se integra al informe ' + (informeType) + ' como soporte formal de los Test Cases ejecutados.')
-                ]
-            },
-            {
-                tipo: 'tabla-firmas-final',
-                titulo: 'FIRMAS DE EJECUCIÓN Y APROBACIÓN',
-                intro: 'Las firmas siguientes evidencian la ejecución, captura de evidencia, revisión y aprobación formal del presente Anexo.',
-                firmas: [
-                    { rol: 'Ejecutor (Validador)', nombre: executor || '' },
-                    { rol: 'Revisor (Process Owner)', nombre: systemInfo.revisor || '' },
-                    { rol: 'Aprobador (Gerente QA)', nombre: systemInfo.aprobador || '' }
-                ],
-                rolesPlaceholder: [
-                    'Ejecutor (Validador)',
-                    'Revisor (Process Owner)',
-                    'Aprobador (Gerente QA)'
-                ],
-                nota: ''
             }
         ]
     };
@@ -4171,8 +4150,8 @@ async function registrarAexGenerado(aexJson, pdfBlob) {
             pruebas: tcs.length,
             pdf_sha256: Array.from(h).map(x => x.toString(16).padStart(2, '0')).join(''),
             pdf_bytes: Math.max(1, pdfBlob.size),
-            ancho_max: AEX_IMG_LADO_MAX,
-            calidad: AEX_IMG_CALIDAD[0]
+            ancho_max: AEX_MINIATURA_LADO,      // el anexo solo incrusta miniaturas de la hoja de contactos
+            calidad: AEX_MINIATURA_CALIDAD
         });
         return r && r.data ? r.data : null;
     } catch (e) { console.warn('[aex] registro de auditoría:', e); return null; }
@@ -9229,6 +9208,53 @@ async function sha256DeDataUri(uri) {
     } catch (_) { return null; }
 }
 window.sha256DeDataUri = sha256DeDataUri;
+
+/** SHA-256 (hex) de un texto (UTF-8). null si no hay crypto.subtle. */
+async function sha256DeTexto(texto) {
+    try {
+        if (!window.crypto || !window.crypto.subtle) return null;
+        const h = new Uint8Array(await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(texto))));
+        return Array.from(h).map(x => x.toString(16).padStart(2, '0')).join('');
+    } catch (_) { return null; }
+}
+window.sha256DeTexto = sha256DeTexto;
+
+// Miniatura de una captura para la hoja de contactos del AEX (lado mayor 480 px, JPEG 0,70): el anexo ya no incrusta la captura grande
+// (esa vive en el informe de pruebas), solo esto. Devuelve null si no se puede decodificar (el anexo cae a la captura completa).
+const AEX_MINIATURA_LADO = 480;
+const AEX_MINIATURA_CALIDAD = 0.70;
+async function miniaturaDeEvidencia(dataUri) {
+    try {
+        if (typeof dataUri !== 'string' || !/^data:image\/(png|jpeg|jpg|webp)/i.test(dataUri)) return null;
+        const i = dataUri.indexOf(',');
+        const mime = dataUri.slice(5, dataUri.indexOf(';'));
+        const bin = atob(dataUri.slice(i + 1)); const arr = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+        if (typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function') {
+            const bmp = await createImageBitmap(new Blob([arr], { type: mime }));
+            const esc = Math.min(1, AEX_MINIATURA_LADO / Math.max(bmp.width, bmp.height));
+            const w = Math.max(1, Math.round(bmp.width * esc)), h = Math.max(1, Math.round(bmp.height * esc));
+            const oc = new OffscreenCanvas(w, h); const g = oc.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.drawImage(bmp, 0, 0, w, h);
+            bmp.close && bmp.close();
+            const blob = await oc.convertToBlob({ type: 'image/jpeg', quality: AEX_MINIATURA_CALIDAD });
+            return await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(blob); });
+        }
+        return await new Promise((resolve) => {
+            const im = new Image();
+            im.onload = () => {
+                try {
+                    const esc = Math.min(1, AEX_MINIATURA_LADO / Math.max(im.naturalWidth, im.naturalHeight));
+                    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * esc)); c.height = Math.max(1, Math.round(im.naturalHeight * esc));
+                    const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+                    resolve(c.toDataURL('image/jpeg', AEX_MINIATURA_CALIDAD));
+                } catch (_) { resolve(null); }
+            };
+            im.onerror = () => resolve(null);
+            im.src = dataUri;
+        });
+    } catch (_) { return null; }
+}
+window.miniaturaDeEvidencia = miniaturaDeEvidencia;
 
 // SHA-256 de la captura ORIGINAL (los bytes del archivo o del pegado, antes de la reducción de compressImage), por imagen
 // guardada. saveToStorage lo copia a evidence.sha256Original, que viaja con la evidencia (sesión, snapshot, exportación).
