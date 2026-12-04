@@ -368,3 +368,74 @@ def test_borrar_el_proyecto_borra_el_libro(ent):
     r = ent.llamar("sup", "DELETE", f"/api/projects/{P}")
     assert r.status_code == 200, r.text
     assert ent.fila("SELECT COUNT(*) n FROM mobile_photos")["n"] == 0
+
+
+# ── Validación barata antes de leer el cuerpo / sesión sin lista de pruebas ──────────────────────────────────────
+def _cruda(ent, cabeceras, cuerpo_bytes, largo_declarado=None):
+    """POST /sync/photo por un socket, con control del Content-Length declarado."""
+    import socket
+    from urllib.parse import urlparse
+    u = urlparse(ent.srv.base)
+    largo = len(cuerpo_bytes) if largo_declarado is None else largo_declarado
+    cab = "".join(f"{k}: {v}\r\n" for k, v in cabeceras.items())
+    req = (f"POST /sync/photo HTTP/1.1\r\nHost: {u.hostname}:{u.port}\r\nContent-Type: application/json\r\n"
+           f"Content-Length: {largo}\r\nConnection: close\r\n{cab}\r\n").encode() + cuerpo_bytes
+    s = socket.create_connection((u.hostname, u.port), timeout=20)
+    try:
+        s.sendall(req)
+        buf = b""
+        while True:
+            try:
+                d = s.recv(65536)
+            except OSError:
+                break
+            if not d:
+                break
+            buf += d
+    finally:
+        s.close()
+    return int(buf.split(b" ", 2)[1]) if buf else 0
+
+
+def test_el_tamano_declarado_excesivo_se_rechaza_sin_leer_el_cuerpo(ent):
+    tok = ent.sesion()
+    # declara 13 MB y manda solo unos bytes: si el servidor intentara leerlo se colgaría esperando
+    assert _cruda(ent, {"X-Sync-Token": tok}, b'{"x":1}', largo_declarado=13 * 1024 * 1024) == 413
+
+
+def test_token_por_cabecera_invalido_se_rechaza_antes_de_leer(ent):
+    for malo in ("corto", "a" * 44, "a" * 42 + "!"):
+        assert _cruda(ent, {"X-Sync-Token": malo}, b"{}", largo_declarado=5 * 1024 * 1024) == 404
+    assert _cruda(ent, {"X-Sync-Token": "a" * 43}, b"{}", largo_declarado=5 * 1024 * 1024) == 404   # forma buena, sin sesión
+
+
+def test_token_por_cabecera_con_sesion_vigente_guarda_la_foto(ent):
+    tok = ent.sesion()
+    b = png(16, 16, azar=31)
+    cuerpo = {"client_id": "cabecera0000abc", "testId": "PLA-001", "step": 1, "image": uri(b, "image/jpeg"),
+              "sha256": sha(b), "resultado": "PASA", "sourceType": "mobile-camera"}     # sin token en el cuerpo
+    r = requests.post(ent.srv.base + "/sync/photo", json=cuerpo, headers={"X-Sync-Token": tok}, timeout=20)
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    otro = dict(cuerpo, client_id="cabecera0000abd", token="b" * 43)
+    r = requests.post(ent.srv.base + "/sync/photo", json=otro, headers={"X-Sync-Token": tok}, timeout=20)
+    assert r.status_code == 400 and r.json()["reason"] == "token_distinto"
+
+
+def test_pagina_vieja_con_token_solo_en_el_cuerpo_sigue_funcionando_y_la_forma_se_exige(ent):
+    tok = ent.sesion()
+    _, r = ent.foto(tok, 32)
+    assert r.status_code == 200
+    _, r = ent.foto("corto", 33)
+    assert r.status_code == 404
+    _, r = ent.foto(None, 34)
+    assert r.status_code == 404
+
+
+def test_sesion_sin_lista_de_pruebas_rechaza_la_foto(ent):
+    tok = ent.sesion(datos={"groups": [], "protocols": []})            # sin "tests"
+    _, r = ent.foto(tok, 35)
+    assert r.status_code == 422 and r.json()["reason"] == "sesion_sin_pruebas", r.text
+    tok2 = ent.sesion(datos={"tests": "no-es-lista"})
+    _, r = ent.foto(tok2, 36)
+    assert r.status_code == 422 and r.json()["reason"] == "sesion_sin_pruebas"
+    assert ent.pendientes() == []

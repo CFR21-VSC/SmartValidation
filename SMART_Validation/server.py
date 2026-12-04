@@ -3618,6 +3618,10 @@ def _renovar_sesion_movil(token: str, sess: dict, now: float) -> None:
         print(f"[SYNC] no se pudo renovar una sesion movil: {type(e).__name__}")
 
 
+# Forma del token de una sesion movil: secrets.token_urlsafe(32) son 43 caracteres urlsafe.
+_RE_TOKEN_SYNC = re.compile(r"^[A-Za-z0-9_-]{43}$")
+
+
 def _sesion_ref(token: str) -> str:
     """Referencia corta de una sesion movil para contar sus fotos sin guardar el token (que es una credencial)."""
     return hashlib.sha256(str(token).encode("utf-8")).hexdigest()[:16]
@@ -8490,15 +8494,41 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_header("Retry-After", "30")
             self.end_headers()
             return
-        data = self._read_json_body(max_bytes=12 * 1024 * 1024)
+        # Primero lo barato, antes de leer una sola byte del cuerpo: el tamano declarado contra el tope y, si la pagina
+        # manda el token por cabecera (X-Sync-Token), su forma y la sesion vigente. Una pagina vieja en cache lo manda
+        # solo dentro del JSON: ese camino sigue valido y se comprueba igual, pero despues de leer el cuerpo.
+        _tope_cuerpo = 12 * 1024 * 1024
+        try:
+            _largo = int(self.headers.get("Content-Length", 0) or 0)
+        except (ValueError, TypeError):
+            _largo = 0
+        if _largo > _tope_cuerpo:
+            return self._err_foto(413, "foto_grande", "La imagen supera los 8 MB.")
+        token_cab = (self.headers.get("X-Sync-Token") or "").strip()
+        sess = None
+        if token_cab:
+            if not _RE_TOKEN_SYNC.match(token_cab):
+                return self._send_json(404, {"error": "Sesion no encontrada"})
+            sess = _get_valid_sync_session(token_cab)
+            if not sess:
+                return self._send_json(404, {"error": "Sesion no encontrada"})
+        data = self._read_json_body(max_bytes=_tope_cuerpo)
         if data is None:
             return
         if not isinstance(data, dict):
             return self._err_foto(400, "cuerpo_invalido", "Cuerpo inválido.")
-        token = data.get("token")
-        sess = _get_valid_sync_session(token)
-        if not sess:
-            return self._send_json(404, {"error": "Sesion no encontrada"})
+        if token_cab:
+            token = token_cab
+            token_json = data.get("token")
+            if token_json not in (None, "") and token_json != token_cab:
+                return self._err_foto(400, "token_distinto", "El token de la cabecera y el del cuerpo no coinciden.")
+        else:
+            token = data.get("token")
+            if not isinstance(token, str) or not _RE_TOKEN_SYNC.match(token):
+                return self._send_json(404, {"error": "Sesion no encontrada"})
+            sess = _get_valid_sync_session(token)
+            if not sess:
+                return self._send_json(404, {"error": "Sesion no encontrada"})
         if not _rate_limit(_SYNC_FOTO_TOKEN, _sesion_ref(token), self._SYNC_FOTOS_POR_MIN_TOKEN):
             self.send_response(429)
             self.send_header("Retry-After", "20")
@@ -8560,10 +8590,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "id": previa["photo_id"], "sha256": huella, "size": len(raw),
                                          "uid": "mov_" + client_id, "status": previa["status"], "repetida": True})
         lista = sess["session_data"].get("tests") if isinstance(sess.get("session_data"), dict) else None
-        if isinstance(lista, list):
-            ids = {str(t.get("id")) for t in lista if isinstance(t, dict) and t.get("id") is not None}
-            if test_id not in ids:
-                return self._err_foto(422, "prueba_desconocida", "La prueba de la foto no está en la sesión. Actualizá la lista.")
+        if not isinstance(lista, list):
+            return self._err_foto(422, "sesion_sin_pruebas",
+                                  "La sesión no trae la lista de pruebas: cerrá la captura móvil en la PC y abrila de nuevo.")
+        ids = {str(t.get("id")) for t in lista if isinstance(t, dict) and t.get("id") is not None}
+        if test_id not in ids:
+            return self._err_foto(422, "prueba_desconocida", "La prueba de la foto no está en la sesión. Actualizá la lista.")
         cid = f"{evidence_store.limpiar(proj)}_{evidence_store.limpiar(test_id)}_evidence_mov_{client_id}"
         if len(cid) > 300:
             return self._err_foto(400, "prueba_requerida", "El identificador de la prueba es demasiado largo.")
