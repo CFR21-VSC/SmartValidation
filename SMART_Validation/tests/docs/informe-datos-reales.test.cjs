@@ -108,5 +108,26 @@ const hoyAr = fechaAr(new Date());
   ok(AC.referenciaDe('Paso 2', [], true).txt === 'paso 2', 'E: el AEX sigue rotulando «paso 2» la referencia exacta');
 }
 
+// ---- F. vinculo NCR -> caso ----
+{
+  const v = f('_pdfVincularNcr');
+  const ncr = (refs) => [{ type: 'NCR', data: { secciones: [{ tipo: 'ncr-registro-hallazgos', hallazgos: refs.map((r, i) => ({ id: 'NC-00' + (i + 1), tcRef: r, limitacionAceptada: true, justificacionLimitacion: 'ok' })) },
+    { tipo: 'ncr-plan-capa', capas: refs.map((r, i) => ({ ncId: 'NC-00' + (i + 1), estadoCapa: 'Cerrada' })) }] } }];
+  const tcs = ['TC-OQ-001', 'TC-OQ-002', 'TC-OQ-003'];
+  const r = v(ncr(['TC-OQ-001.', '(TC-OQ-002)', 'TC-OQ-3']), tcs);
+  ok(r.porCaso['TC-OQ-001'] && r.porCaso['TC-OQ-002'] && r.porCaso['TC-OQ-003'] && r.sinVinculo === 0, 'F: «TC-OQ-001.», «(TC-OQ-002)» y «TC-OQ-3» vinculan con su caso (' + Object.keys(r.porCaso).join(',') + ')');
+  const r2 = v(ncr(['TC-OQ-77', 'cualquier cosa', '']), tcs);
+  ok(r2.sinVinculo === 3 && Object.keys(r2.porCaso).length === 0, 'F: lo que no coincide con ningun caso cuenta como sin vinculo (' + r2.sinVinculo + ')');
+  const r3 = v(ncr(['TC-OQ-77']), tcs, { todos: ['TC-OQ-001', 'TC-OQ-77'] });
+  ok(r3.sinVinculo === 0, 'F: un caso que existe pero esta fuera de este informe no es un problema de vinculo');
+  const r4 = v(ncr(['TC-OQ-001']), tcs, { ambiguos: new Set(['TC-OQ-001']) });
+  ok(r4.sinVinculo === 1 && !r4.porCaso['TC-OQ-001'], 'F: el mismo TC en dos protocolos del informe no se vincula (ambiguo) y se avisa');
+  const r5 = v(ncr(['TC-OQ-001 TC-OQ-002']), tcs);
+  ok(r5.sinVinculo === 1, 'F: citar varios casos sigue sin vincular');
+  // limitacion aceptada reconocida -> el dictamen llega a «Cumple con limitaciones aceptadas»
+  const { casos } = f('_pdfArmarCasos')([{ id: 't1', tcId: 'TC-OQ-001', resultado: 'NO PASA', evidences: [] }], { idsEv: new Map(), huellas: new Map(), packageDocs: ncr(['(TC-OQ-1).']) });
+  ok(f('_pdfCalcularDictamen')(casos).clave === 'CUMPLE_LIMITACIONES', 'F: con la referencia escrita «(TC-OQ-1).» el dictamen llega a «Cumple con limitaciones aceptadas»');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

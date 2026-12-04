@@ -852,7 +852,7 @@ async function exportTest(testId, userConclusion) {
         // (sin hash del documento: el que se calculaba incluia la hora de generacion y no las imagenes, no era verificable)
         // Casos, huellas de las capturas y vinculo con las NCR (informe de pruebas ejecutadas)
         const huellas = await _pdfHuellasEvidencias([test]);
-        const { casos, ncr } = _pdfArmarCasos([test], { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
+        const { casos, ncr } = _pdfArmarCasos([test], { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), grupos: sessionData.groups, todas: sessionData.tests, huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
 
         // Construir contenido del PDF
         const content = [];
@@ -1044,7 +1044,7 @@ function _pdfInfoProtocolos(sesion, testsAlcance, confirmaciones) {
     const confs = confirmaciones && typeof confirmaciones === 'object' ? confirmaciones : {};
     return (sesion.protocols || []).filter(p => idsConPruebas.has(p.id)).map(p => {
         const tests = (sesion.tests || []).filter(t => protocoloDe(t) === p.id);
-        const casos = _pdfArmarCasos(tests, { idsEv: new Map(), huellas: new Map(), packageDocs: sesion.packageDocs || [] }).casos;
+        const casos = _pdfArmarCasos(tests, { idsEv: new Map(), grupos: sesion.groups, todas: sesion.tests, huellas: new Map(), packageDocs: sesion.packageDocs || [] }).casos;
         const marca = _pdfMarcaResultados(casos);
         const conf = Object.prototype.hasOwnProperty.call(confs, p.id) && _pdfConfirmacionValida(confs[p.id]) ? confs[p.id] : null;
         return {
@@ -1106,10 +1106,32 @@ function _pdfExplicarDictamen(d) {
  * Un hallazgo esta cerrado si todas las CAPA de su NC estan cerradas o verificadas (sin CAPA, esta abierto). La limitacion
  * aceptada se toma del hallazgo: `limitacionAceptada === true` con `justificacionLimitacion` no vacia (y, opcional, `controlCompensatorio`).
  * Para el dictamen cuenta ademas que el hallazgo este cerrado.
+ * El "TC Ref" se compara sin signos alrededor ni mayusculas y sin ceros a la izquierda en el numero: «TC-OQ-001.», «(TC-OQ-002)» y
+ * «TC-OQ-3» vinculan con TC-OQ-001, TC-OQ-002 y TC-OQ-003. Lo que no coincide con ningun caso cuenta como sin vinculo, salvo que
+ * sea un caso real de otra parte del proyecto (`opciones.todos`: todos los codigos de caso del proyecto) que este informe no cubre.
+ * `opciones.ambiguos`: codigos que existen en mas de un protocolo del informe; no se vinculan (no se sabe a cual corresponde).
  * Devuelve { hayNcr, porCaso: { tcId: [ncr] }, sinVinculo }.
  */
-function _pdfVincularNcr(packageDocs, tcIds) {
-    const conocidos = new Set((tcIds || []).filter(Boolean).map(t => String(t).trim().toUpperCase()));
+function _pdfClaveTc(t) {
+    const s = String(t == null ? '' : t).toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
+    const m = /^(.*-)0*(\d+)$/.exec(s);
+    return m ? m[1] + m[2] : s;
+}
+function _pdfVincularNcr(packageDocs, tcIds, opciones) {
+    const op = opciones || {};
+    const norm = (t) => String(t == null ? '' : t).trim().toUpperCase();
+    const conocidos = new Set((tcIds || []).filter(Boolean).map(norm));
+    const ambiguos = op.ambiguos instanceof Set ? op.ambiguos : new Set();
+    // clave sin ceros -> codigo; una clave que corresponde a dos codigos distintos no sirve para buscar por aproximacion
+    const indice = (lista) => {
+        const m = new Map();
+        lista.forEach(t => { const k = _pdfClaveTc(t); m.set(k, m.has(k) && m.get(k) !== t ? null : t); });
+        return m;
+    };
+    const porClave = indice(Array.from(conocidos));
+    const todosSet = new Set((op.todos || []).filter(Boolean).map(norm));
+    const todosPorClave = indice(Array.from(todosSet));
+    const buscar = (tok, set, mapa) => set.has(tok) ? tok : (mapa.get(_pdfClaveTc(tok)) || null);
     const res = { hayNcr: false, porCaso: {}, sinVinculo: 0 };
     (Array.isArray(packageDocs) ? packageDocs : []).forEach(doc => {
         if (!doc || doc.type !== 'NCR' || !doc.data || !Array.isArray(doc.data.secciones)) return;
@@ -1119,12 +1141,15 @@ function _pdfVincularNcr(packageDocs, tcIds) {
         const capas = Array.isArray(sec('ncr-plan-capa').capas) ? sec('ncr-plan-capa').capas : [];
         hallazgos.forEach(h => {
             if (!h) return;
-            const ref = String(h.tcRef == null ? '' : h.tcRef).trim().toUpperCase();
-            const citados = ref.split(/[\s,;/|]+/).filter(t => conocidos.has(t));
-            const unicos = Array.from(new Set(citados));
-            if (unicos.length === 0 && (ref === '' || ref === '—' || ref === '-')) { res.sinVinculo++; return; }
-            if (unicos.length > 1) { res.sinVinculo++; return; }
-            if (unicos.length === 0) return;      // cita un caso que no esta en este informe: no es un problema de vinculo
+            const ref = norm(h.tcRef);
+            const tokens = ref.split(/[\s,;/|]+/).map(t => t.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '')).filter(Boolean);
+            const unicos = Array.from(new Set(tokens.map(t => buscar(t, conocidos, porClave)).filter(Boolean)));
+            if (unicos.length > 1 || (unicos.length === 1 && ambiguos.has(unicos[0]))) { res.sinVinculo++; return; }
+            if (unicos.length === 0) {
+                // un caso real del proyecto que este informe no cubre no es un problema de vinculo; todo lo demas (vacio, texto, codigo inexistente) si
+                if (!tokens.some(t => buscar(t, todosSet, todosPorClave))) res.sinVinculo++;
+                return;
+            }
             const sus = capas.filter(c => c && String(c.ncId || '').trim().toUpperCase() === String(h.id || '').trim().toUpperCase());
             const cerrada = sus.length > 0 && sus.every(c => /^(VERIFICAD|CERRAD)/.test(String(c.estadoCapa || '').trim().toUpperCase()));
             // la limitacion se acepta con la casilla del hallazgo (verdadero estricto) y una justificacion con texto
@@ -1290,7 +1315,12 @@ function _pdfArmarCasos(tests, o) {
     const huellas = o.huellas || new Map();
     const idsEv = o.idsEv || _pdfIdentificadoresEv(tests, o.grupos);
     const docs = o.packageDocs || [];
-    const ncr = _pdfVincularNcr(docs, tests.map(t => t.tcId));
+    // codigos de caso que existen en mas de un protocolo de este informe: un hallazgo que los cita no se puede atribuir a uno solo
+    const protoDe = (t) => { const g = (o.grupos || []).find(x => x.id === t.groupId); return g ? g.protocolId : null; };
+    const protosPorTc = new Map();
+    tests.forEach(t => { const k = String(t.tcId || '').trim().toUpperCase(); if (k) { if (!protosPorTc.has(k)) protosPorTc.set(k, new Set()); protosPorTc.get(k).add(protoDe(t)); } });
+    const ambiguos = new Set(Array.from(protosPorTc.keys()).filter(k => protosPorTc.get(k).size > 1));
+    const ncr = _pdfVincularNcr(docs, tests.map(t => t.tcId), { todos: (o.todas || tests).map(t => t.tcId), ambiguos });
     const casos = tests.map(test => {
         const g = test.protocolGuidance || {};
         const codigo = _pdfCodigoCaso(test);
@@ -1524,7 +1554,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
     else c.push({ text: 'No hay desvíos ni observaciones registradas.', fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, margin: [0, 0, 0, 8] });
     const notas = [];
     if (!ncr || !ncr.hayNcr) notas.push('No hay un documento NCR cargado en el paquete: los desvíos no se pueden determinar y solo se muestran las observaciones.');
-    else if (ncr.sinVinculo > 0) notas.push(ncr.sinVinculo + (ncr.sinVinculo === 1 ? ' hallazgo del NCR no se asocia' : ' hallazgos del NCR no se asocian') + ' a un caso porque su campo "TC Ref" está vacío o nombra más de un caso.');
+    else if (ncr.sinVinculo > 0) notas.push(ncr.sinVinculo + (ncr.sinVinculo === 1 ? ' hallazgo del NCR no se asocia' : ' hallazgos del NCR no se asocian') + ' a un caso porque su campo "TC Ref" está vacío, no coincide con ningún caso o nombra más de uno.');
     if (ncr && ncr.hayNcr) notas.push('Un desvío se asocia a un caso por el campo "TC Ref" del hallazgo; está cerrado cuando su CAPA está cerrada o verificada.');
     let nSrv = 0, nCalc = 0, nNo = 0;
     casos.forEach(k => k.pasos.forEach(p => {
@@ -2244,7 +2274,7 @@ async function exportFolder(groupId, userConclusion) {
 
         // Casos, huellas de las capturas y vinculo con las NCR (informe de pruebas ejecutadas)
         const huellas = await _pdfHuellasEvidencias(testsInFolder);
-        const { casos, ncr } = _pdfArmarCasos(testsInFolder, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
+        const { casos, ncr } = _pdfArmarCasos(testsInFolder, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), grupos: sessionData.groups, todas: sessionData.tests, huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
 
         // Construir contenido del PDF
         const content = [];
@@ -3262,7 +3292,7 @@ async function exportProject() {
             }
         }
         const huellas = await _pdfHuellasEvidencias(allTests);
-        const armado = _pdfArmarCasos(allTests, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: exportData.ejecutor });
+        const armado = _pdfArmarCasos(allTests, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), grupos: sessionData.groups, todas: sessionData.tests, huellas, packageDocs: sessionData.packageDocs, executorGlobal: exportData.ejecutor });
         const casoDe = new Map(allTests.map((t, i) => [t, armado.casos[i]]));
         const nombreSistemaPdf = sessionData.systemInfo?.nombreSistema || 'Sin nombre';
 
