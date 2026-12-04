@@ -83,3 +83,17 @@ def test_prueba_abierta_sigue_guardando(ent):
     assert _post(ent, "ana", P, "PLA-001", status="Aprobado", evidence_ids=[cid(P, "PLA-001", "a1")]).status_code == 200
     assert _post(ent, "ana", P, "PLA-001", status="Rechazado", finalized=1).status_code == 200
     assert _post(ent, "ana", P, "PLA-001", status="Aprobado", finalized=1).status_code == 409
+
+
+def test_registrar_la_finalizacion_cuando_el_snapshot_llego_primero_se_acepta(ent):
+    """Camino normal de la pantalla: al finalizar se guarda el snapshot y se envia la ejecucion con finalized=1. Si el
+    snapshot llega primero, la ejecucion (con las evidencias que el snapshot ya referencia) no es un cambio prohibido."""
+    ref = cid(P, "PLA-002", "f1")
+    r = _post(ent, "ana", P, "PLA-002", finalized=1, evidence_ids=[ref])
+    assert r.status_code == 200, r.text
+    fila = _fila(ent, P, "PLA-002")
+    assert fila and fila["finalized"] == 1 and json.loads(fila["evidence_ids"]) == [ref]
+    assert _auditoria(ent, P, "execution_finalize")
+    # ya registrada, vuelve a ser inmutable
+    r2 = _post(ent, "ana", P, "PLA-002", finalized=1, status="Rechazado", evidence_ids=[ref])
+    assert r2.status_code == 409 and r2.json()["reason"] == "finalizado"

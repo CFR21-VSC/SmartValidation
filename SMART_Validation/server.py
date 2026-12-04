@@ -5372,12 +5372,23 @@ class SyncHandler(BaseHTTPRequestHandler):
             # Lo finalizado no se toca: una prueba (o un proyecto) finalizada no admite cambios por esta ruta. Se
             # permite un reenvio identico (no-cambio) y reabrir la prueba (finalized=0), que solo cambia la marca.
             fin = _estado_finalizado(db, proj_id)
-            if fin["proyecto"] or _limpiar_id_evidencia(test_id) in fin["pruebas"] or (prev and prev["finalized"]):
+            fila_fin = bool(prev and prev["finalized"])
+            # La finalizacion que llega (la fila todavia no esta finalizada, aunque el snapshot ya lo diga) no es un
+            # cambio sobre algo finalizado: es el registro de esa finalizacion y se acepta por el camino normal.
+            llega_finalizacion = bool(finalized) and not fila_fin and not fin["proyecto"]
+            if llega_finalizacion and _limpiar_id_evidencia(test_id) in fin["pruebas"]:
+                # El snapshot ya la tiene finalizada: la finalizacion solo puede traer evidencias que ya estaban
+                # referenciadas; una evidencia nueva seria un cambio sobre algo finalizado.
+                ids_nuevos = evidence_ids if isinstance(evidence_ids, list) else []
+                if any(not isinstance(i, str) or _limpiar_id_evidencia(i)[:300] not in fin["referenciadas"]
+                       for i in ids_nuevos):
+                    llega_finalizacion = False
+            if (fin["proyecto"] or _limpiar_id_evidencia(test_id) in fin["pruebas"] or fila_fin) and not llega_finalizacion:
                 if prev and _ejecucion_identica(prev, status, data, evidence_ids, finalized):
                     db.execute("ROLLBACK")
                     return self._send_json(200, {"ok": True, "updated_at": now, "sin_cambios": True})
                 if not fin["proyecto"] and not finalized:
-                    if not prev:
+                    if not fila_fin:
                         db.execute("ROLLBACK")
                         return self._send_json(200, {"ok": True, "updated_at": now, "sin_cambios": True})
                     db.execute("UPDATE test_executions SET finalized=0, updated_at=? WHERE id=?", (now, eid))
