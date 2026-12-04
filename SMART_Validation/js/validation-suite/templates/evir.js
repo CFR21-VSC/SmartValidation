@@ -80,12 +80,7 @@
                     margin: [16, 14, 16, 14]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 2,
-                vLineWidth: (i, node) => i === 0 ? 4 : (i === node.table.widths.length ? 2 : 0),
-                hLineColor: () => col.border,
-                vLineColor: () => col.border
-            },
+            layout: T.layoutCajaAcento(col.border),
             margin: [0, 0, 0, 14]
         }];
     }
