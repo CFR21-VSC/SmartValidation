@@ -13,20 +13,21 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) { console.error('[evra.js] ValidationSuite no está cargado'); return; }
 
     // Colores de nivel de riesgo
     const RISK_COLORS = {
-        Alto:  { bg: '#FDECEA', text: '#C0392B', bold: true },
-        Medio: { bg: '#FEF9E7', text: '#B7770D', bold: true },
-        Bajo:  { bg: '#EAFAF1', text: '#1E8449', bold: true }
+        Alto:  { bg: T.color.fondoError, text: T.color.error, bold: true },
+        Medio: { bg: T.color.fondoAviso, text: T.color.aviso, bold: true },
+        Bajo:  { bg: T.color.fondoOk, text: T.color.ok, bold: true }
     };
 
     function riskCell(nivel, tb) {
-        const C = RISK_COLORS[nivel] || { bg: '#F5F5F5', text: '#555', bold: false };
+        const C = RISK_COLORS[nivel] || { bg: T.color.fondoNeutro, text: T.color.textoSuave, bold: false };
         return {
             text: nivel || '—',
-            fontSize: 9,
+            fontSize: T.tamano.tabla,
             bold: C.bold,
             color: C.text,
             fillColor: C.bg,
@@ -47,7 +48,7 @@
     }
 
     function numCell(v, fill) {
-        return { text: v == null || v === '' ? '—' : String(v), fontSize: 9, bold: true, alignment: 'center', fillColor: fill, margin: [2, 3, 2, 3] };
+        return { text: v == null || v === '' ? '—' : String(v), fontSize: T.tamano.tabla, bold: true, alignment: 'center', fillColor: fill, margin: [2, 3, 2, 3] };
     }
 
     function renderTablaRiesgosV2(sec, tb) {
@@ -68,7 +69,7 @@
             tb.vsTh('R.R.',          { alignment: 'center' })
         ]];
         riesgos.forEach((r, i) => {
-            const bg = i % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const c = rs.clasificarRiesgoEvra(r, 'v2');
             const desc = [
                 r.descripcion || '',
@@ -76,12 +77,12 @@
                 r.efectoGxP ? `\nEfecto GxP: ${r.efectoGxP}` : ''
             ].join('');
             body.push([
-                tb.vsTd(r.id || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
-                tb.vsTd(r.categoria || '', { fillColor: bg, fontSize: 8, bold: true }),
-                { text: desc, fontSize: 8, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
+                tb.vsTd(r.id || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(r.categoria || '', { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
+                { text: desc, fontSize: T.tamano.chico, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
                 numCell(r.severidad, bg), numCell(r.probabilidad, bg), numCell(r.detectabilidad, bg),
                 nivelCellV2(c.inherente, tb),
-                { text: r.control || '', fontSize: 8, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
+                { text: r.control || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
                 numCell(r.probabilidadResidual, bg), numCell(r.detectabilidadResidual, bg),
                 nivelCellV2(c.residual, tb)
             ]);
@@ -95,7 +96,7 @@
                 { text: 'P res. / D res.', bold: true }, ' = con el control aplicado   ',
                 { text: 'R.R.', bold: true }, ' = Riesgo Residual (misma S)'
             ],
-            fontSize: 8, color: C.textSoft, margin: [0, 0, 0, 6]
+            fontSize: T.tamano.chico, color: C.textSoft, margin: [0, 0, 0, 6]
         }, {
             table: {
                 widths: tb.vsScaleWidths([26, 56, 112, 18, 18, 18, 32, 92, 20, 20, 32]),
@@ -126,7 +127,7 @@
         const body = [headerRow];
 
         riesgos.forEach((r, i) => {
-            const bg = i % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const desc = [
                 r.descripcion || '',
                 r.causa ? `\nCausa: ${r.causa}` : '',
@@ -134,13 +135,13 @@
             ].join('');
 
             body.push([
-                tb.vsTd(r.id || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
-                tb.vsTd(r.categoria || '', { fillColor: bg, fontSize: 8, bold: true }),
-                { text: desc, fontSize: 8, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
+                tb.vsTd(r.id || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(r.categoria || '', { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
+                { text: desc, fontSize: T.tamano.chico, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
                 riskCell(r.probabilidad, tb),
                 riskCell(r.severidad, tb),
                 riskCell(r.riesgoInherente, tb),
-                { text: r.control || '', fontSize: 8, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
+                { text: r.control || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 3, 4, 3], lineHeight: 1.3 },
                 riskCell(r.riesgoResidual, tb)
             ]);
         });
@@ -155,7 +156,7 @@
                 { text: 'R.I.', bold: true }, ' = Riesgo Inherente   ',
                 { text: 'R.R.', bold: true }, ' = Riesgo Residual'
             ],
-            fontSize: 8, color: C.textSoft, margin: [0, 0, 0, 6]
+            fontSize: T.tamano.chico, color: C.textSoft, margin: [0, 0, 0, 6]
         });
 
         out.push({
@@ -180,20 +181,20 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: '📋 PLANILLA EVALUADA', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                        { text: '📋 PLANILLA EVALUADA', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
                         {
                             columns: [
-                                { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: 9, width: '*' },
-                                { text: [{ text: 'Categoría GAMP: ', bold: true }, spreadsheet.gampCategory || 'Cat 4'], fontSize: 9, width: 120, alignment: 'right' }
+                                { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: T.tamano.tabla, width: '*' },
+                                { text: [{ text: 'Categoría GAMP: ', bold: true }, spreadsheet.gampCategory || 'Cat 4'], fontSize: T.tamano.tabla, width: 120, alignment: 'right' }
                             ]
                         },
-                        { text: [{ text: 'Propósito: ', bold: true }, spreadsheet.purpose || '—'], fontSize: 9, margin: [0, 2, 0, 0] }
+                        { text: [{ text: 'Propósito: ', bold: true }, spreadsheet.purpose || '—'], fontSize: T.tamano.tabla, margin: [0, 2, 0, 0] }
                     ],
                     fillColor: C.bgBlueLight,
                     margin: [10, 8, 10, 8]
                 }]]
             },
-            layout: { hLineWidth: () => 1, vLineWidth: () => 0, hLineColor: () => C.secondary },
+            layout: T.layoutRegla(C.secondary, 1),
             margin: [0, 0, 0, 14]
         }];
     }
@@ -236,7 +237,7 @@
                 case 'tabla-riesgos':      contentBlock = renderTablaRiesgos(sec, tb); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:
-                    contentBlock = [{ text: `[Tipo desconocido: ${sec.tipo}]`, color: '#FF0000', margin: [0, 0, 0, 10] }];
+                    contentBlock = [{ text: `[Tipo desconocido: ${sec.tipo}]`, color: T.color.error, margin: [0, 0, 0, 10] }];
             }
             out.push(...titleBlock, ...contentBlock);
         });

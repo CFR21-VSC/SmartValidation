@@ -25,6 +25,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[iiq.js] ValidationSuite no esta cargado');
         return;
@@ -51,7 +52,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 8]
             });
         }
@@ -84,26 +85,26 @@
         ]];
 
         Object.keys(porGrupo).forEach((g, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const r = porGrupo[g];
             body.push([
-                tb.vsTd(g, { fillColor: bg, fontSize: 9 }),
-                tb.vsTd(String(r.total), { alignment: 'center', bold: true, fillColor: bg, fontSize: 9 }),
-                tb.vsTd(String(r.pass), { alignment: 'center', color: '#1E7E34', bold: true, fillColor: bg, fontSize: 9 }),
-                tb.vsTd(String(r.fail), { alignment: 'center', color: '#A52A2A', bold: true, fillColor: bg, fontSize: 9 }),
-                tb.vsTd(String(r.obs), { alignment: 'center', color: '#B85F0F', bold: true, fillColor: bg, fontSize: 9 }),
-                tb.vsTd(String(r.na), { alignment: 'center', color: '#717D8A', bold: true, fillColor: bg, fontSize: 9 })
+                tb.vsTd(g, { fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(String(r.total), { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(String(r.pass), { alignment: 'center', color: T.color.ok, bold: true, fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(String(r.fail), { alignment: 'center', color: T.color.error, bold: true, fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(String(r.obs), { alignment: 'center', color: T.color.aviso, bold: true, fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(String(r.na), { alignment: 'center', color: T.color.textoTenue, bold: true, fillColor: bg, fontSize: T.tamano.tabla })
             ]);
         });
 
         // Fila TOTAL
         body.push([
-            tb.vsTd('TOTAL', { bold: true, fillColor: '#EAF1F8', fontSize: 9 }),
-            tb.vsTd(String(totales.total), { alignment: 'center', bold: true, fillColor: '#EAF1F8', fontSize: 10 }),
-            tb.vsTd(String(totales.pass), { alignment: 'center', color: '#1E7E34', bold: true, fillColor: '#EAF1F8', fontSize: 10 }),
-            tb.vsTd(String(totales.fail), { alignment: 'center', color: '#A52A2A', bold: true, fillColor: '#EAF1F8', fontSize: 10 }),
-            tb.vsTd(String(totales.obs), { alignment: 'center', color: '#B85F0F', bold: true, fillColor: '#EAF1F8', fontSize: 10 }),
-            tb.vsTd(String(totales.na), { alignment: 'center', color: '#717D8A', bold: true, fillColor: '#EAF1F8', fontSize: 10 })
+            tb.vsTd('TOTAL', { bold: true, fillColor: T.color.fondoSuave, fontSize: T.tamano.tabla }),
+            tb.vsTd(String(totales.total), { alignment: 'center', bold: true, fillColor: T.color.fondoSuave, fontSize: T.tamano.cuerpo }),
+            tb.vsTd(String(totales.pass), { alignment: 'center', color: T.color.ok, bold: true, fillColor: T.color.fondoSuave, fontSize: T.tamano.cuerpo }),
+            tb.vsTd(String(totales.fail), { alignment: 'center', color: T.color.error, bold: true, fillColor: T.color.fondoSuave, fontSize: T.tamano.cuerpo }),
+            tb.vsTd(String(totales.obs), { alignment: 'center', color: T.color.aviso, bold: true, fillColor: T.color.fondoSuave, fontSize: T.tamano.cuerpo }),
+            tb.vsTd(String(totales.na), { alignment: 'center', color: T.color.textoTenue, bold: true, fillColor: T.color.fondoSuave, fontSize: T.tamano.cuerpo })
         ]);
 
         out.push({
@@ -119,18 +120,18 @@
             ? (conObs ? 'IQ APROBADA CON OBSERVACIONES' : 'IQ APROBADA')
             : (totales.total === 0 ? 'EJECUCIÓN PENDIENTE' : 'IQ NO APROBADA');
         const colorDecision = aprobado
-            ? (conObs ? '#B85F0F' : '#1E7E34')
-            : (totales.total === 0 ? '#717D8A' : '#A52A2A');
+            ? (conObs ? T.color.aviso : T.color.ok)
+            : (totales.total === 0 ? T.color.textoTenue : T.color.error);
         const bgDecision = aprobado
-            ? (conObs ? '#FFF4E5' : '#E8F5E9')
-            : (totales.total === 0 ? '#F4F6F8' : '#FDECEA');
+            ? (conObs ? T.color.fondoAviso : T.color.fondoOk)
+            : (totales.total === 0 ? T.color.fondoSuave : T.color.fondoError);
 
         out.push({
             table: {
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: labelDecision, bold: true, fontSize: 14, color: colorDecision, alignment: 'center', margin: [0, 0, 0, 6] },
+                        { text: labelDecision, bold: true, fontSize: T.tamano.h1, color: colorDecision, alignment: 'center', margin: [0, 0, 0, 6] },
                         {
                             text: aprobado
                                 ? (conObs
@@ -139,20 +140,14 @@
                                 : (totales.total === 0
                                     ? 'Aún no se han ejecutado test cases.'
                                     : `${totales.fail} TC(s) con FAIL requieren NCs documentadas y CAPA antes de proceder a OQ.`),
-                            fontSize: 9, italics: true, color: C.text, alignment: 'center'
+                            fontSize: T.tamano.tabla, italics: true, color: C.text, alignment: 'center'
                         }
                     ],
                     fillColor: bgDecision,
                     margin: [16, 12, 16, 12]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 1,
-                vLineWidth: () => 1,
-                hLineColor: () => colorDecision,
-                vLineColor: () => colorDecision,
-                paddingLeft: () => 0, paddingRight: () => 0
-            },
+            layout: T.layoutCaja(colorDecision, 1, 'lr'),
             margin: [0, 0, 0, 12]
         });
 
@@ -182,7 +177,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 8]
             });
         }
@@ -208,18 +203,13 @@
                     widths: ['*'],
                     body: [[{
                         text: 'Sin hallazgos ni desvíos en la ejecución de la IQ.',
-                        bold: true, fontSize: 10, color: '#1E7E34',
-                        fillColor: '#E8F5E9',
+                        bold: true, fontSize: T.tamano.cuerpo, color: T.color.ok,
+                        fillColor: T.color.fondoOk,
                         alignment: 'center',
                         margin: [12, 10, 12, 10]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 0,
-                    vLineWidth: function (i) { return i === 0 ? 4 : 0; },
-                    vLineColor: () => '#1E7E34',
-                    paddingLeft: () => 0, paddingRight: () => 0
-                },
+                layout: T.layoutAcento(T.color.ok, 4),
                 margin: [0, 0, 0, 12]
             });
             return out;
@@ -235,15 +225,15 @@
         ]];
 
         todos.forEach((h, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const sev = h.severidad.toUpperCase();
-            const sevColor = /MAYOR|CR[ÍI]TIC/.test(sev) ? '#A52A2A' : '#B85F0F';
+            const sevColor = /MAYOR|CR[ÍI]TIC/.test(sev) ? T.color.error : T.color.aviso;
             body.push([
-                tb.vsTd(h.id, { bold: true, color: '#A52A2A', alignment: 'center', fillColor: bg, fontSize: 8 }),
-                tb.vsTd(h.severidad, { bold: true, color: sevColor, alignment: 'center', fillColor: bg, fontSize: 8 }),
-                tb.vsTd(h.tcRef, { italics: true, alignment: 'center', fillColor: bg, fontSize: 8 }),
-                tb.vsTd(h.descripcion, { fillColor: bg, fontSize: 8, lineHeight: 1.3 }),
-                tb.vsTd(h.accion, { fillColor: bg, fontSize: 8, lineHeight: 1.3 })
+                tb.vsTd(h.id, { bold: true, color: T.color.error, alignment: 'center', fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(h.severidad, { bold: true, color: sevColor, alignment: 'center', fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(h.tcRef, { italics: true, alignment: 'center', fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(h.descripcion, { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                tb.vsTd(h.accion, { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 })
             ]);
         });
 
@@ -259,7 +249,7 @@
         // Nota de cierre
         out.push({
             text: `Total de hallazgos: ${todos.length}. Cada uno requiere CAPA documentada antes del cierre de la IQ.`,
-            fontSize: 9, italics: true, color: C.textSoft,
+            fontSize: T.tamano.tabla, italics: true, color: C.textSoft,
             margin: [0, 0, 0, 8]
         });
 
@@ -328,7 +318,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 

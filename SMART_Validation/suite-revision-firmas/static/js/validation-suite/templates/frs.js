@@ -36,6 +36,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[frs.js] ValidationSuite no esta cargado');
         return;
@@ -73,7 +74,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 12]
             });
         }
@@ -85,11 +86,11 @@
             const headerSpans = [];
             if (alg.id) headerSpans.push({ text: alg.id + '  ', bold: true, color: C.primary });
             headerSpans.push({ text: alg.nombre || 'Algoritmo', bold: true, color: C.text });
-            if (alg.frsAsociados) headerSpans.push({ text: '   (' + alg.frsAsociados + ')', italics: true, fontSize: 9, color: C.textSoft });
+            if (alg.frsAsociados) headerSpans.push({ text: '   (' + alg.frsAsociados + ')', italics: true, fontSize: T.tamano.tabla, color: C.textSoft });
 
             blockChildren.push({
                 text: headerSpans,
-                fontSize: 11,
+                fontSize: T.tamano.sub,
                 margin: [0, 0, 0, 6]
             });
 
@@ -100,8 +101,8 @@
                         widths: ['*'],
                         body: [[{
                             text: [
-                                { text: 'Trigger:  ', bold: true, color: C.primary, fontSize: 9 },
-                                { text: alg.trigger, fontSize: 9, color: C.text }
+                                { text: 'Trigger:  ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                                { text: alg.trigger, fontSize: T.tamano.tabla, color: C.text }
                             ],
                             margin: [8, 4, 8, 4],
                             fillColor: C.bgSoft
@@ -119,12 +120,12 @@
                     tb.vsTh('Paso lógico')
                 ]];
                 alg.pasos.forEach((p, i) => {
-                    const bg = i % 2 === 1 ? C.bgSoft : null;
+                    const bg = T.cebra(i);
                     const numero = (typeof p === 'object' && p.n != null) ? p.n : (i + 1);
                     const accion = (typeof p === 'object') ? (p.accion || p.text || '') : p;
                     body.push([
-                        tb.vsTd(String(numero), { alignment: 'center', bold: true, fillColor: bg, fontSize: 9 }),
-                        tb.vsTd(accion, { fillColor: bg, fontSize: 9 })
+                        tb.vsTd(String(numero), { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.tabla }),
+                        tb.vsTd(accion, { fillColor: bg, fontSize: T.tamano.tabla })
                     ]);
                 });
                 blockChildren.push({
@@ -141,12 +142,12 @@
                     tb.vsTh('Acción')
                 ]];
                 alg.decisiones.forEach((d, i) => {
-                    const bg = i % 2 === 1 ? C.bgSoft : null;
+                    const bg = T.cebra(i);
                     const cond = Array.isArray(d) ? d[0] : (d.condicion || '');
                     const acc = Array.isArray(d) ? d[1] : (d.accion || '');
                     body.push([
-                        tb.vsTd(cond, { fillColor: bg, fontSize: 9 }),
-                        tb.vsTd(acc, { fillColor: bg, fontSize: 9 })
+                        tb.vsTd(cond, { fillColor: bg, fontSize: T.tamano.tabla }),
+                        tb.vsTd(acc, { fillColor: bg, fontSize: T.tamano.tabla })
                     ]);
                 });
                 blockChildren.push({
@@ -163,21 +164,13 @@
                         widths: ['*'],
                         body: [[{
                             text: [
-                                { text: 'Ejemplo:  ', bold: true, color: C.accent, fontSize: 9 },
-                                { text: alg.ejemplo, italics: true, fontSize: 9, color: C.text }
+                                { text: 'Ejemplo:  ', bold: true, color: C.accent, fontSize: T.tamano.tabla },
+                                { text: alg.ejemplo, italics: true, fontSize: T.tamano.tabla, color: C.text }
                             ],
                             margin: [10, 5, 8, 5]
                         }]]
                     },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: function (i) { return i === 0 ? 3 : 0; },
-                        vLineColor: () => C.accent,
-                        paddingLeft: () => 0,
-                        paddingRight: () => 0,
-                        paddingTop: () => 0,
-                        paddingBottom: () => 0
-                    },
+                    layout: T.layoutAcento(C.accent, 3, 'todo'),
                     margin: [0, 0, 0, 0]
                 });
             }
@@ -254,7 +247,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 

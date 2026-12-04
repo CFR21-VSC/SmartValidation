@@ -42,6 +42,7 @@
     'use strict';
 
     const VS = global.ValidationSuite = global.ValidationSuite || {};
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     VS.iqShared = VS.iqShared || {};
 
     // ====================================================================
@@ -57,9 +58,9 @@
     }
 
     const _NIVEL_VISUAL = {
-        BAJO: { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' },
-        MEDIO: { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' },
-        ALTO: { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' }
+        BAJO: { nivel: 'BAJO', color: T.color.ok, verif: 'Básica' },
+        MEDIO: { nivel: 'MEDIO', color: T.color.aviso, verif: 'Estándar' },
+        ALTO: { nivel: 'ALTO', color: T.color.error, verif: 'Exhaustiva' }
     };
 
     // Mapeo IQ: raScore (índice del componente en el IRA) → nivel + verificación.
@@ -68,7 +69,7 @@
     function nivelIraScore(score, escala) {
         const n = parseInt(score, 10);
         const nivel = (!isNaN(n) && n >= 1 && VS.riskScale) ? VS.riskScale.nivelIra(n, escala || VS.iqShared.escalaActual) : null;
-        if (!nivel) return { nivel: '—', color: '#717D8A', verif: '—' };
+        if (!nivel) return { nivel: '—', color: T.color.textoTenue, verif: '—' };
         return Object.assign({}, _NIVEL_VISUAL[nivel]);
     }
 
@@ -79,10 +80,10 @@
         if (tc && tc.nivel) {
             const n = String(tc.nivel).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
             const map = {
-                'CRITICO': { nivel: 'CRÍTICO', color: '#7B1F1F', verif: 'Exhaustiva' },
-                'ALTO': { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' },
-                'MEDIO': { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' },
-                'BAJO': { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' }
+                'CRITICO': { nivel: 'CRÍTICO', color: T.color.error, verif: 'Exhaustiva' },
+                'ALTO': { nivel: 'ALTO', color: T.color.error, verif: 'Exhaustiva' },
+                'MEDIO': { nivel: 'MEDIO', color: T.color.aviso, verif: 'Estándar' },
+                'BAJO': { nivel: 'BAJO', color: T.color.ok, verif: 'Básica' }
             };
             if (map[n]) {
                 const out = Object.assign({}, map[n]);
@@ -96,19 +97,19 @@
     // Badge POSITIVO/NEGATIVO para TCs OQ. Devuelve null si no aplica.
     function tipoTCInfo(tc) {
         const t = String((tc && tc.tipoTC) || '').toUpperCase();
-        if (t === 'POSITIVO' || t === 'POS') return { color: '#1E7E34', bg: '#E8F5E9', label: 'POS', full: 'POSITIVO' };
-        if (t === 'NEGATIVO' || t === 'NEG') return { color: '#A52A2A', bg: '#FDECEA', label: 'NEG', full: 'NEGATIVO' };
+        if (t === 'POSITIVO' || t === 'POS') return { color: T.color.ok, bg: T.color.fondoOk, label: 'POS', full: 'POSITIVO' };
+        if (t === 'NEGATIVO' || t === 'NEG') return { color: T.color.error, bg: T.color.fondoError, label: 'NEG', full: 'NEGATIVO' };
         return null;
     }
 
     // Estado de ejecución (TCs en informe).
     function estadoTcColor(estado) {
         const e = String(estado || '').toUpperCase().trim();
-        if (e === 'PASS' || e === 'PASA') return { color: '#1E7E34', bg: '#E8F5E9', label: 'PASS' };
-        if (e === 'FAIL' || e === 'NO PASA') return { color: '#A52A2A', bg: '#FDECEA', label: 'FAIL' };
-        if (e === 'OBS' || e === 'PASS_OBS' || e === 'PASA CON OBSERVACIONES') return { color: '#B85F0F', bg: '#FFF4E5', label: 'OBS' };
-        if (e === 'NA' || e === 'N/A' || e === 'NO APLICA') return { color: '#717D8A', bg: '#F4F6F8', label: 'N/A' };
-        return { color: '#717D8A', bg: null, label: '—' };
+        if (e === 'PASS' || e === 'PASA') return { color: T.color.ok, bg: T.color.fondoOk, label: 'PASS' };
+        if (e === 'FAIL' || e === 'NO PASA') return { color: T.color.error, bg: T.color.fondoError, label: 'FAIL' };
+        if (e === 'OBS' || e === 'PASS_OBS' || e === 'PASA CON OBSERVACIONES') return { color: T.color.aviso, bg: T.color.fondoAviso, label: 'OBS' };
+        if (e === 'NA' || e === 'N/A' || e === 'NO APLICA') return { color: T.color.textoTenue, bg: T.color.fondoSuave, label: 'N/A' };
+        return { color: T.color.textoTenue, bg: null, label: '—' };
     }
 
     function isModeInforme(mode) {
@@ -130,27 +131,27 @@
             tcId: {
                 th: 'TC-ID', width: 35, widthDense: 32,
                 thOpts: { alignment: 'center' },
-                render: (tc, o) => tb.vsTd(tc.tcId || '', { bold: true, color: C.primary, fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 7 : 8, margin: [1, 5, 1, 5] })
+                render: (tc, o) => tb.vsTd(tc.tcId || '', { bold: true, color: C.primary, fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.chico, margin: [1, 5, 1, 5] })
             },
             titulo: {
                 th: 'Título / Objetivo', width: 110, widthDense: 92,
-                render: (tc, o) => tb.vsTd(tc.titulo || '', { fillColor: o.bg, fontSize: o.dense ? 7 : 8, lineHeight: 1.25 })
+                render: (tc, o) => tb.vsTd(tc.titulo || '', { fillColor: o.bg, fontSize: o.dense ? T.tamano.micro : T.tamano.chico, lineHeight: 1.25 })
             },
             componente: {
                 th: 'Componente', width: 60, widthDense: 52,
-                render: (tc, o) => tb.vsTd(tc.componente || '—', { fillColor: o.bg, fontSize: o.dense ? 6.5 : 7.5, italics: true })
+                render: (tc, o) => tb.vsTd(tc.componente || '—', { fillColor: o.bg, fontSize: o.dense ? T.tamano.micro : T.tamano.mini, italics: true })
             },
             grupo: {
                 th: 'Grupo', width: 70, widthDense: 58,
-                render: (tc, o) => tb.vsTd(tc.grupo || '—', { fillColor: o.bg, fontSize: o.dense ? 6.5 : 7.5 })
+                render: (tc, o) => tb.vsTd(tc.grupo || '—', { fillColor: o.bg, fontSize: o.dense ? T.tamano.micro : T.tamano.mini })
             },
             tipoTC: {
                 th: 'Tipo', width: 28, widthDense: 24,
                 thOpts: { alignment: 'center' },
                 render: (tc, o) => {
                     const t = tipoTCInfo(tc);
-                    if (!t) return tb.vsTd('—', { fillColor: o.bg, alignment: 'center', fontSize: 7, color: C.textSoft });
-                    return tb.vsTd(t.label, { bold: true, color: t.color, fillColor: t.bg || o.bg, alignment: 'center', fontSize: o.dense ? 6.5 : 7.5 });
+                    if (!t) return tb.vsTd('—', { fillColor: o.bg, alignment: 'center', fontSize: T.tamano.micro, color: C.textSoft });
+                    return tb.vsTd(t.label, { bold: true, color: t.color, fillColor: t.bg || o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.mini });
                 }
             },
             raScore: {
@@ -160,9 +161,9 @@
                     const niv = getNivelInfo(tc);
                     return {
                         stack: [
-                            { text: tc.raScore != null ? String(tc.raScore) : '—', bold: true, fontSize: o.dense ? 8 : 9, alignment: 'center' },
+                            { text: tc.raScore != null ? String(tc.raScore) : '—', bold: true, fontSize: o.dense ? T.tamano.chico : T.tamano.tabla, alignment: 'center' },
                             // Si la matriz NO incluye columna `nivel`, anexamos el label aquí (legacy IQ).
-                            o.includesNivelCol ? null : { text: niv.nivel, fontSize: 6.5, bold: true, color: niv.color, alignment: 'center' }
+                            o.includesNivelCol ? null : { text: niv.nivel, fontSize: T.tamano.micro, bold: true, color: niv.color, alignment: 'center' }
                         ].filter(Boolean),
                         fillColor: o.bg,
                         margin: [2, 4, 2, 4]
@@ -174,7 +175,7 @@
                 thOpts: { alignment: 'center' },
                 render: (tc, o) => {
                     const niv = getNivelInfo(tc);
-                    return tb.vsTd(niv.nivel || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 6.5 : 7.5, color: niv.color, bold: true });
+                    return tb.vsTd(niv.nivel || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.mini, color: niv.color, bold: true });
                 }
             },
             ursVinculados: {
@@ -182,7 +183,7 @@
                 thOpts: { alignment: 'center' },
                 render: (tc, o) => {
                     const ursTxt = (Array.isArray(tc.ursVinculados) && tc.ursVinculados.length) ? tc.ursVinculados.join(' | ') : '—';
-                    return tb.vsTd(ursTxt, { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 6 : 7, italics: true });
+                    return tb.vsTd(ursTxt, { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.micro, italics: true });
                 }
             },
             profundidad: {
@@ -190,7 +191,7 @@
                 thOpts: { alignment: 'center' },
                 render: (tc, o) => {
                     const niv = getNivelInfo(tc);
-                    return tb.vsTd(tc.profundidad || niv.verif || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 6.5 : 7.5, color: niv.color, bold: true });
+                    return tb.vsTd(tc.profundidad || niv.verif || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.mini, color: niv.color, bold: true });
                 }
             },
             estado: {
@@ -199,20 +200,20 @@
                 render: (tc, o) => {
                     if (o.informe) {
                         const est = estadoTcColor(tc.estado);
-                        return tb.vsTd(est.label, { bold: true, color: est.color, fillColor: est.bg || o.bg, alignment: 'center', fontSize: o.dense ? 7 : 8 });
+                        return tb.vsTd(est.label, { bold: true, color: est.color, fillColor: est.bg || o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.chico });
                     }
-                    return tb.vsTd('PENDIENTE', { italics: true, color: C.neutral, fillColor: o.bg, alignment: 'center', fontSize: 7 });
+                    return tb.vsTd('PENDIENTE', { italics: true, color: C.neutral, fillColor: o.bg, alignment: 'center', fontSize: T.tamano.micro });
                 }
             },
             ejecutor: {
                 th: 'Ejec.', width: 52, widthDense: 35,
                 thOpts: { alignment: 'center' },
-                render: (tc, o) => tb.vsTd(tc.ejecutor || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 6.5 : 7, italics: !tc.ejecutor, color: tc.ejecutor ? C.text : C.textSoft })
+                render: (tc, o) => tb.vsTd(tc.ejecutor || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.micro, italics: !tc.ejecutor, color: tc.ejecutor ? C.text : C.textSoft })
             },
             fechaEjecucion: {
                 th: 'Fecha', width: 42, widthDense: 38,
                 thOpts: { alignment: 'center' },
-                render: (tc, o) => tb.vsTd(tc.fechaEjecucion || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 6.5 : 7, italics: !tc.fechaEjecucion, color: tc.fechaEjecucion ? C.text : C.textSoft })
+                render: (tc, o) => tb.vsTd(tc.fechaEjecucion || '—', { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.micro, italics: !tc.fechaEjecucion, color: tc.fechaEjecucion ? C.text : C.textSoft })
             },
             evidenciasCount: {
                 th: 'Ev.', width: 28, widthDense: 22,
@@ -221,7 +222,7 @@
                     const count = Array.isArray(tc.evidenciasGestor)
                         ? tc.evidenciasGestor.length
                         : (typeof tc.evidenciasCount === 'number' ? tc.evidenciasCount : 0);
-                    return tb.vsTd(String(count), { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? 7 : 8, bold: count > 0, color: count > 0 ? C.primary : C.textSoft });
+                    return tb.vsTd(String(count), { fillColor: o.bg, alignment: 'center', fontSize: o.dense ? T.tamano.micro : T.tamano.chico, bold: count > 0, color: count > 0 ? C.primary : C.textSoft });
                 }
             }
         };
@@ -256,9 +257,9 @@
         // Header
         const body = [columns.map(colKey => {
             const col = registry[colKey];
-            if (!col) return tb.vsTh(colKey, { fontSize: denseMatrix ? 7 : 8 });
+            if (!col) return tb.vsTh(colKey, { fontSize: denseMatrix ? T.tamano.micro : T.tamano.chico });
             return tb.vsTh(col.th, Object.assign(
-                { fontSize: denseMatrix ? 7 : 8, margin: [3, 6, 3, 6] },
+                { fontSize: denseMatrix ? T.tamano.micro : T.tamano.chico, margin: [3, 6, 3, 6] },
                 col.thOpts || {}
             ));
         })];
@@ -266,11 +267,11 @@
         // Body
         const tcs = testCases || [];
         tcs.forEach((tc, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const cellOpts = { bg, informe, includesNivelCol, dense: denseMatrix };
             body.push(columns.map(colKey => {
                 const col = registry[colKey];
-                if (!col) return tb.vsTd('—', { fillColor: bg, fontSize: 7, alignment: 'center' });
+                if (!col) return tb.vsTd('—', { fillColor: bg, fontSize: T.tamano.micro, alignment: 'center' });
                 return col.render(tc, cellOpts);
             }));
         });
@@ -319,29 +320,29 @@
         const pasos = Array.isArray(procedimiento) ? procedimiento : [];
 
         const body = [[
-            tb.vsTh('Paso', { alignment: 'center', fontSize: 9 }),
-            tb.vsTh('Instrucción', { fontSize: 9 }),
-            tb.vsTh('Resultado Esperado', { fontSize: 9 }),
-            tb.vsTh('Resultado Real', { alignment: informe ? 'left' : 'center', fontSize: 9 })
+            tb.vsTh('Paso', { alignment: 'center', fontSize: T.tamano.tabla }),
+            tb.vsTh('Instrucción', { fontSize: T.tamano.tabla }),
+            tb.vsTh('Resultado Esperado', { fontSize: T.tamano.tabla }),
+            tb.vsTh('Resultado Real', { alignment: informe ? 'left' : 'center', fontSize: T.tamano.tabla })
         ]];
 
         pasos.forEach((p, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const numero = (p.paso != null) ? String(p.paso) : String(i + 1);
             const real = p.resultadoReal || '';
             const realCell = informe
                 ? tb.vsTd(real || '—', {
-                    fontSize: 9, fillColor: bg,
+                    fontSize: T.tamano.tabla, fillColor: bg,
                     italics: !real, color: real ? C.text : C.textSoft
                 })
                 : tb.vsTd('________________', {
-                    fontSize: 9, fillColor: bg, color: C.textSoft, italics: true, alignment: 'center'
+                    fontSize: T.tamano.tabla, fillColor: bg, color: C.textSoft, italics: true, alignment: 'center'
                 });
 
             body.push([
-                tb.vsTd(numero, { fontSize: 9, alignment: 'center', bold: true, color: C.primary, fillColor: bg }),
-                tb.vsTd(p.instruccion || '', { fontSize: 9, fillColor: bg, lineHeight: 1.3 }),
-                tb.vsTd(p.resultadoEsperado || '', { fontSize: 9, fillColor: bg, lineHeight: 1.3 }),
+                tb.vsTd(numero, { fontSize: T.tamano.tabla, alignment: 'center', bold: true, color: C.primary, fillColor: bg }),
+                tb.vsTd(p.instruccion || '', { fontSize: T.tamano.tabla, fillColor: bg, lineHeight: 1.3 }),
+                tb.vsTd(p.resultadoEsperado || '', { fontSize: T.tamano.tabla, fillColor: bg, lineHeight: 1.3 }),
                 realCell
             ]);
         });
@@ -375,28 +376,28 @@
         // Fila 1
         const row1 = isOq
             ? [
-                tb.vsTd('Tipo de TC', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
+                tb.vsTd('Tipo de TC', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
                 tipo
-                    ? tb.vsTd(tipo.full, { fontSize: 9, bold: true, color: tipo.color })
-                    : tb.vsTd('—', { fontSize: 9, italics: true, color: C.textSoft }),
-                tb.vsTd('Grupo funcional', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
-                tb.vsTd(tc.grupoFuncional || tc.grupo || '—', { fontSize: 9 })
+                    ? tb.vsTd(tipo.full, { fontSize: T.tamano.tabla, bold: true, color: tipo.color })
+                    : tb.vsTd('—', { fontSize: T.tamano.tabla, italics: true, color: C.textSoft }),
+                tb.vsTd('Grupo funcional', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
+                tb.vsTd(tc.grupoFuncional || tc.grupo || '—', { fontSize: T.tamano.tabla })
             ]
             : [
-                tb.vsTd('Componente', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
-                tb.vsTd(tc.componenteDesc || tc.componente || '—', { fontSize: 9 }),
-                tb.vsTd('IRA-ID', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
-                tb.vsTd(tc.componente || '—', { fontSize: 9, italics: true })
+                tb.vsTd('Componente', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
+                tb.vsTd(tc.componenteDesc || tc.componente || '—', { fontSize: T.tamano.tabla }),
+                tb.vsTd('IRA-ID', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
+                tb.vsTd(tc.componente || '—', { fontSize: T.tamano.tabla, italics: true })
             ];
 
         // Fila 2 (común): URS vinculados + RA Score / nivel
         const row2 = [
-            tb.vsTd('URS vinculados', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
-            tb.vsTd(ursTxt, { fontSize: 9 }),
-            tb.vsTd(isOq ? 'RPN / Nivel' : 'RA Score', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
+            tb.vsTd('URS vinculados', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
+            tb.vsTd(ursTxt, { fontSize: T.tamano.tabla }),
+            tb.vsTd(isOq ? 'RPN / Nivel' : 'RA Score', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
             {
                 stack: [
-                    { text: (tc.raScore != null ? String(tc.raScore) : '—') + (tc.raScore != null ? ' — ' + niv.nivel : ''), bold: true, color: niv.color, fontSize: 10 }
+                    { text: (tc.raScore != null ? String(tc.raScore) : '—') + (tc.raScore != null ? ' — ' + niv.nivel : ''), bold: true, color: niv.color, fontSize: T.tamano.cuerpo }
                 ],
                 margin: [6, 5, 6, 5]
             }
@@ -404,10 +405,10 @@
 
         // Fila 3 (común): RA vinculado + Profundidad
         const row3 = [
-            tb.vsTd(isOq ? 'Riesgo (RA)' : 'RA vinculado', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
-            tb.vsTd(tc.raVinculado || '—', { fontSize: 9, italics: true }),
-            tb.vsTd(isOq ? 'Severidad' : 'Tipo / Profund.', { bold: true, fillColor: C.bgSoft, fontSize: 9 }),
-            tb.vsTd(tc.profundidad || niv.verif, { fontSize: 9, bold: true, color: niv.color })
+            tb.vsTd(isOq ? 'Riesgo (RA)' : 'RA vinculado', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
+            tb.vsTd(tc.raVinculado || '—', { fontSize: T.tamano.tabla, italics: true }),
+            tb.vsTd(isOq ? 'Severidad' : 'Tipo / Profund.', { bold: true, fillColor: C.bgSoft, fontSize: T.tamano.tabla }),
+            tb.vsTd(tc.profundidad || niv.verif, { fontSize: T.tamano.tabla, bold: true, color: niv.color })
         ];
 
         return {
@@ -441,9 +442,9 @@
         const est = informe ? estadoTcColor(tc.estado) : null;
         const tipoSuffix = tipo ? '   [' + tipo.full + ']' : '';
         const headerText = [
-            { text: (tc.tcId || 'TC-XXX') + '  ', bold: true, fontSize: 12, color: '#FFFFFF' },
-            { text: '— ' + (tc.titulo || ''), bold: true, fontSize: 11, color: '#FFFFFF' },
-            tipoSuffix ? { text: tipoSuffix, italics: true, fontSize: 9, color: '#FFFFFF' } : ''
+            { text: (tc.tcId || 'TC-XXX') + '  ', bold: true, fontSize: T.tamano.sub, color: T.color.blanco },
+            { text: '— ' + (tc.titulo || ''), bold: true, fontSize: T.tamano.sub, color: T.color.blanco },
+            tipoSuffix ? { text: tipoSuffix, italics: true, fontSize: T.tamano.tabla, color: T.color.blanco } : ''
         ];
 
         let bannerBlock;
@@ -454,10 +455,10 @@
                     widths: ['*', 60],
                     body: [[
                         { text: headerText, fillColor: C.primary, margin: [10, 8, 10, 8] },
-                        { text: est.label, bold: true, fontSize: 12, color: '#FFFFFF', fillColor: est.color, alignment: 'center', margin: [4, 8, 4, 8] }
+                        { text: est.label, bold: true, fontSize: T.tamano.sub, color: T.color.blanco, fillColor: est.color, alignment: 'center', margin: [4, 8, 4, 8] }
                     ]]
                 },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
+                layout: T.layout('sinLineas')
             };
         } else {
             // Protocolo / informe sin estado: banner simple full-width
@@ -468,7 +469,7 @@
                         { text: headerText, fillColor: C.primary, margin: [10, 8, 10, 8] }
                     ]]
                 },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
+                layout: T.layout('sinLineas')
             };
         }
 
@@ -482,8 +483,8 @@
         if (tc.objetivo) {
             headerStack.push({
                 text: [
-                    { text: 'Objetivo: ', bold: true, color: C.primary, fontSize: 10 },
-                    { text: tc.objetivo, fontSize: 10, color: C.text }
+                    { text: 'Objetivo: ', bold: true, color: C.primary, fontSize: T.tamano.cuerpo },
+                    { text: tc.objetivo, fontSize: T.tamano.cuerpo, color: C.text }
                 ],
                 alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 6]
             });
@@ -492,8 +493,8 @@
         if (tc.grupo && schemaModo !== 'procedimiento') {
             headerStack.push({
                 text: [
-                    { text: 'Grupo: ', bold: true, color: C.primary, fontSize: 9 },
-                    { text: tc.grupo, fontSize: 9, color: C.text }
+                    { text: 'Grupo: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                    { text: tc.grupo, fontSize: T.tamano.tabla, color: C.text }
                 ],
                 margin: [0, 0, 0, 6]
             });
@@ -503,9 +504,9 @@
 
         // Precondiciones (común)
         if (tc.precondiciones && tc.precondiciones.length > 0) {
-            out.push({ text: 'Precondiciones:', bold: true, color: C.primary, fontSize: 9, margin: [0, 4, 0, 4] });
+            out.push({ text: 'Precondiciones:', bold: true, color: C.primary, fontSize: T.tamano.tabla, margin: [0, 4, 0, 4] });
             out.push({
-                ul: tc.precondiciones.map(p => ({ text: p, fontSize: 9, color: C.text })),
+                ul: tc.precondiciones.map(p => ({ text: p, fontSize: T.tamano.tabla, color: C.text })),
                 margin: [8, 0, 0, 8]
             });
         }
@@ -519,7 +520,7 @@
             if (tc.procedimiento && tc.procedimiento.length > 0) {
                 out.push({
                     text: 'Procedimiento:',
-                    bold: true, color: C.primary, fontSize: 9,
+                    bold: true, color: C.primary, fontSize: T.tamano.tabla,
                     margin: [0, 4, 0, 4]
                 });
                 out.push(renderProcedimientoTable(tc.procedimiento, tb, mode));
@@ -532,14 +533,14 @@
                         widths: ['*'],
                         body: [[{
                             text: [
-                                { text: 'Criterio de aceptación: ', bold: true, color: C.primary, fontSize: 9 },
-                                { text: tc.criterioAceptacion, fontSize: 9, color: C.text }
+                                { text: 'Criterio de aceptación: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                                { text: tc.criterioAceptacion, fontSize: T.tamano.tabla, color: C.text }
                             ],
                             margin: [10, 6, 10, 6],
                             fillColor: C.bgSoft
                         }]]
                     },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+                    layout: T.layout('sinLineas'),
                     margin: [0, 0, 0, 6]
                 });
             }
@@ -551,19 +552,14 @@
                         widths: ['*'],
                         body: [[{
                             text: [
-                                { text: 'Resultado observado: ', bold: true, color: C.primary, fontSize: 9 },
-                                { text: tc.criterioObservado, fontSize: 9, color: C.text, italics: true }
+                                { text: 'Resultado observado: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                                { text: tc.criterioObservado, fontSize: T.tamano.tabla, color: C.text, italics: true }
                             ],
                             margin: [10, 6, 10, 6],
-                            fillColor: '#F5F8FA'
+                            fillColor: T.color.fondoSuave
                         }]]
                     },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: function (i) { return i === 0 ? 3 : 0; },
-                        vLineColor: () => C.primary,
-                        paddingLeft: () => 0, paddingRight: () => 0
-                    },
+                    layout: T.layoutAcento(C.primary, 3),
                     margin: [0, 0, 0, 8]
                 });
             }
@@ -572,10 +568,10 @@
             if (tc.criterios && tc.criterios.length > 0) {
                 out.push({
                     text: 'Criterios de verificación:',
-                    bold: true, color: C.primary, fontSize: 9, margin: [0, 4, 0, 4]
+                    bold: true, color: C.primary, fontSize: T.tamano.tabla, margin: [0, 4, 0, 4]
                 });
                 out.push({
-                    ul: tc.criterios.map(cr => ({ text: cr, fontSize: 9, color: C.text })),
+                    ul: tc.criterios.map(cr => ({ text: cr, fontSize: T.tamano.tabla, color: C.text })),
                     margin: [8, 0, 0, 8]
                 });
             }
@@ -586,14 +582,14 @@
                         widths: ['*'],
                         body: [[{
                             text: [
-                                { text: 'Evidencia esperada: ', bold: true, color: C.primary, fontSize: 9 },
-                                { text: tc.evidenciaEsperada, fontSize: 9, color: C.text }
+                                { text: 'Evidencia esperada: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                                { text: tc.evidenciaEsperada, fontSize: T.tamano.tabla, color: C.text }
                             ],
                             margin: [10, 6, 10, 6],
                             fillColor: C.bgSoft
                         }]]
                     },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+                    layout: T.layout('sinLineas'),
                     margin: [0, 0, 0, 8]
                 });
             }
@@ -603,7 +599,7 @@
         if (informe) {
             out.push({
                 text: 'Resultado de Ejecución:',
-                bold: true, color: C.primary, fontSize: 10,
+                bold: true, color: C.primary, fontSize: T.tamano.cuerpo,
                 margin: [0, 6, 0, 6]
             });
             // === MODO INFORME ===
@@ -616,8 +612,8 @@
             const stack = [
                 {
                     text: [
-                        { text: 'Estado: ', bold: true, fontSize: 11, color: C.text },
-                        { text: est.label, bold: true, fontSize: 13, color: est.color }
+                        { text: 'Estado: ', bold: true, fontSize: T.tamano.sub, color: C.text },
+                        { text: est.label, bold: true, fontSize: T.tamano.h1, color: est.color }
                     ],
                     margin: [0, 0, 0, 6]
                 }
@@ -625,8 +621,8 @@
             if (schemaModo !== 'procedimiento' && tc.resultadoObservado) {
                 stack.push({
                     text: [
-                        { text: 'Resultado observado: ', bold: true, color: C.primary, fontSize: 9 },
-                        { text: tc.resultadoObservado, fontSize: 9, color: C.text, italics: true }
+                        { text: 'Resultado observado: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                        { text: tc.resultadoObservado, fontSize: T.tamano.tabla, color: C.text, italics: true }
                     ]
                 });
             }
@@ -640,12 +636,7 @@
                         margin: [12, 8, 12, 8]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 0,
-                    vLineWidth: function (i) { return i === 0 ? 4 : 0; },
-                    vLineColor: () => est.color,
-                    paddingLeft: () => 0, paddingRight: () => 0
-                },
+                layout: T.layoutAcento(est.color, 4),
                 margin: [0, 0, 0, 8]
             });
 
@@ -654,12 +645,12 @@
                 table: {
                     widths: ['*', '*', '*'],
                     body: [[
-                        tb.vsTd(`Ejecutor: ${ejecTxt}`, { fontSize: 9 }),
-                        tb.vsTd(`Fecha: ${fechaTxt}`, { fontSize: 9, alignment: 'center' }),
-                        tb.vsTd(`Firma: ${firmaTxt}`, { fontSize: 9, alignment: 'right', italics: true })
+                        tb.vsTd(`Ejecutor: ${ejecTxt}`, { fontSize: T.tamano.tabla }),
+                        tb.vsTd(`Fecha: ${fechaTxt}`, { fontSize: T.tamano.tabla, alignment: 'center' }),
+                        tb.vsTd(`Firma: ${firmaTxt}`, { fontSize: T.tamano.tabla, alignment: 'right', italics: true })
                     ]]
                 },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+                layout: T.layout('sinLineas'),
                 margin: [0, 0, 0, 6]
             });
 
@@ -667,7 +658,7 @@
             if (tc.evidenciasGestor && tc.evidenciasGestor.length > 0) {
                 out.push({
                     text: 'Evidencias capturadas (Gestor):',
-                    bold: true, color: C.primary, fontSize: 9, margin: [0, 6, 0, 4]
+                    bold: true, color: C.primary, fontSize: T.tamano.tabla, margin: [0, 6, 0, 4]
                 });
                 out.push({
                     ul: tc.evidenciasGestor.map(ev => {
@@ -679,8 +670,8 @@
                         if (ev.timestamp) meta.push(ev.timestamp);
                         return {
                             text: [
-                                { text: desc, fontSize: 9 },
-                                meta.length > 0 ? { text: '  ' + meta.join(' · '), fontSize: 8, italics: true, color: C.textSoft } : ''
+                                { text: desc, fontSize: T.tamano.tabla },
+                                meta.length > 0 ? { text: '  ' + meta.join(' · '), fontSize: T.tamano.chico, italics: true, color: C.textSoft } : ''
                             ]
                         };
                     }),
@@ -692,7 +683,7 @@
             if (tc.hallazgos && tc.hallazgos.length > 0) {
                 out.push({
                     text: 'Hallazgos / Desvíos:',
-                    bold: true, color: '#A52A2A', fontSize: 9, margin: [0, 6, 0, 4]
+                    bold: true, color: T.color.error, fontSize: T.tamano.tabla, margin: [0, 6, 0, 4]
                 });
                 tc.hallazgos.forEach(h => {
                     const id = h.id || 'NC-XXX';
@@ -706,29 +697,24 @@
                                 stack: [
                                     {
                                         text: [
-                                            { text: `${id}  `, bold: true, color: '#A52A2A', fontSize: 9 },
-                                            sev ? { text: `(${sev})  `, italics: true, fontSize: 8, color: C.textSoft } : '',
-                                            { text: desc, fontSize: 9, color: C.text }
+                                            { text: `${id}  `, bold: true, color: T.color.error, fontSize: T.tamano.tabla },
+                                            sev ? { text: `(${sev})  `, italics: true, fontSize: T.tamano.chico, color: C.textSoft } : '',
+                                            { text: desc, fontSize: T.tamano.tabla, color: C.text }
                                         ]
                                     },
                                     accion ? {
                                         text: [
-                                            { text: 'CAPA: ', bold: true, fontSize: 8, color: C.textSoft },
-                                            { text: accion, fontSize: 8, italics: true, color: C.text }
+                                            { text: 'CAPA: ', bold: true, fontSize: T.tamano.chico, color: C.textSoft },
+                                            { text: accion, fontSize: T.tamano.chico, italics: true, color: C.text }
                                         ],
                                         margin: [0, 3, 0, 0]
                                     } : null
                                 ].filter(Boolean),
-                                fillColor: '#FDECEA',
+                                fillColor: T.color.fondoError,
                                 margin: [10, 5, 10, 5]
                             }]]
                         },
-                        layout: {
-                            hLineWidth: () => 0,
-                            vLineWidth: function (i) { return i === 0 ? 3 : 0; },
-                            vLineColor: () => '#A52A2A',
-                            paddingLeft: () => 0, paddingRight: () => 0
-                        },
+                        layout: T.layoutAcento(T.color.error, 3),
                         margin: [8, 0, 0, 4]
                     });
                 });
@@ -739,8 +725,8 @@
         if (tc.notas) {
             out.push({
                 text: [
-                    { text: 'Notas: ', bold: true, fontSize: 8, color: C.textSoft, italics: true },
-                    { text: tc.notas, fontSize: 8, italics: true, color: C.textSoft }
+                    { text: 'Notas: ', bold: true, fontSize: T.tamano.chico, color: C.textSoft, italics: true },
+                    { text: tc.notas, fontSize: T.tamano.chico, italics: true, color: C.textSoft }
                 ],
                 margin: [0, 4, 0, 12]
             });
@@ -766,7 +752,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 10]
             });
         }
@@ -782,7 +768,7 @@
             ordenGrupos.forEach((g) => {
                 out.push({
                     text: `Grupo: ${g}`,
-                    fontSize: 12, bold: true, color: '#FFFFFF',
+                    fontSize: T.tamano.sub, bold: true, color: T.color.blanco,
                     fillColor: C.secondary,
                     margin: [10, 8, 10, 8]
                 });
@@ -812,7 +798,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 8]
             });
         }

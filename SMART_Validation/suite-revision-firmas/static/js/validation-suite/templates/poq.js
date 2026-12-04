@@ -33,6 +33,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[poq.js] ValidationSuite no esta cargado');
         return;
@@ -93,7 +94,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de sección desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 

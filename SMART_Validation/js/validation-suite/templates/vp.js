@@ -22,6 +22,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[vp.js] ValidationSuite no esta cargado');
         return;
@@ -68,7 +69,7 @@
 
         const colorMap = {
             'pass': C.accent,
-            'passObs': '#E67E22',
+            'passObs': T.color.aviso,
             'fail': C.sevMenor,
             'neutral': C.neutral
         };
@@ -84,19 +85,19 @@
         ];
 
         filas.forEach((f, idx) => {
-            const bg = idx % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             const resColor = colorMap[f.color] || C.text;
             body.push([
-                tb.vsTd(f.resultado || '—', { alignment: 'center', bold: true, color: resColor, fillColor: bg, fontSize: 9 }),
-                tb.vsTd(f.significado || '—', { fillColor: bg, fontSize: 9 }),
-                tb.vsTd(f.impacto || '—', { fillColor: bg, fontSize: 9, bold: f.color === 'fail' }),
-                tb.vsTd(f.accion || '—', { fillColor: bg, fontSize: 9 })
+                tb.vsTd(f.resultado || '—', { alignment: 'center', bold: true, color: resColor, fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(f.significado || '—', { fillColor: bg, fontSize: T.tamano.tabla }),
+                tb.vsTd(f.impacto || '—', { fillColor: bg, fontSize: T.tamano.tabla, bold: f.color === 'fail' }),
+                tb.vsTd(f.accion || '—', { fillColor: bg, fontSize: T.tamano.tabla })
             ]);
         });
 
         const out = [];
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 10] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 10] });
         }
         out.push({
             table: { widths: tb.vsScaleWidths([90, 145, 130, 90]), body: body, dontBreakRows: true, headerRows: 1 },
@@ -180,7 +181,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000',
+                        color: T.color.error,
                         margin: [0, 0, 0, 12]
                     }];
             }

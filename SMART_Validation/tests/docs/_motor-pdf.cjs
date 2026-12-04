@@ -8,7 +8,7 @@ const { chromium } = require('../_playwright.cjs');
 const SV = path.resolve(__dirname, '..', '..');
 const SCRIPTS = [
   'lib/pdfmake.min.js', 'lib/vfs_fonts.js',
-  'js/validation-suite/core/template-base.js', 'js/validation-suite/core/shared-renderers.js',
+  'js/validation-suite/core/tema-documentos.js', 'js/validation-suite/core/template-base.js', 'js/validation-suite/core/shared-renderers.js',
   'js/validation-suite/core/document-renderer.js',
   'js/validation-suite/templates/hlra.js', 'js/validation-suite/templates/vp.js', 'js/validation-suite/templates/urs.js',
   'js/validation-suite/templates/frs.js', 'js/validation-suite/templates/ds.js', 'js/validation-suite/templates/ra.js',
@@ -30,6 +30,8 @@ function medirDefinicion(dd, anchoUtil) {
   const esFn = (v) => typeof v === 'function';
   const LAYOUT_BASE = { hLineWidth: 1, vLineWidth: 1, paddingLeft: 4, paddingRight: 4 };   // valores por defecto de pdfMake
   const valorLayout = (layout, clave, i, nodo) => {
+    // un layout por nombre se resuelve con docDefinition.tableLayouts (como hace pdfMake)
+    if (typeof layout === 'string') layout = dd.tableLayouts && dd.tableLayouts[layout];
     if (layout && typeof layout === 'object' && esFn(layout[clave])) { try { return layout[clave](i, nodo, 0) || 0; } catch (_) { return 0; } }
     return LAYOUT_BASE[clave];
   };
@@ -45,7 +47,7 @@ function medirDefinicion(dd, anchoUtil) {
     const layout = nodo.layout;
     const info = { ruta, columnas: (t.widths || []).length, filas: (t.body || []).length };
     if (layout === undefined) info.layout = 'ninguno';
-    else if (typeof layout === 'string') info.layout = 'nombre:' + layout;
+    else if (typeof layout === 'string') info.layout = (dd.tableLayouts && dd.tableLayouts[layout]) ? 'nombre:' + layout : 'NOMBRE-SIN-REGISTRAR:' + layout;
     else if (layout && typeof layout === 'object') {
       const claves = Object.keys(layout);
       info.layout = claves.length === 0 ? 'VACIO' : (claves.some(k => esFn(layout[k])) ? 'funciones' : 'datos');

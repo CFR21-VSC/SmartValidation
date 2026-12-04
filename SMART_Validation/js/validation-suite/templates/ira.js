@@ -43,6 +43,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[ira.js] ValidationSuite no esta cargado');
         return;
@@ -50,11 +51,11 @@
 
     // Niveles y colores: los cortes NO estan aca; salen de VS.riskScale (templates/ra.js), segun la escala
     // que declara el documento (document.escalaRiesgo; sin campo, la escala anterior del IRA).
-    const COLOR_NIVEL = { BAJO: '#27AE60', MEDIO: '#E67E22', ALTO: '#C0392B' };
+    const COLOR_NIVEL = { BAJO: T.color.ok, MEDIO: T.color.aviso, ALTO: T.color.error };
     const VERIFICACION = { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' };
 
     function infoNivel(nivel) {
-        if (!nivel) return { nivel: '—', color: '#717D8A', verificacion: '—' };
+        if (!nivel) return { nivel: '—', color: T.color.textoTenue, verificacion: '—' };
         return { nivel: nivel, color: COLOR_NIVEL[nivel], verificacion: VERIFICACION[nivel] };
     }
 
@@ -98,28 +99,28 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 10]
             });
         }
 
         function miniEscala(titulo, items) {
             const body = [[
-                tb.vsTh('Valor', { alignment: 'center', fontSize: 8 }),
-                tb.vsTh('Nivel', { alignment: 'center', fontSize: 8 }),
-                tb.vsTh('Descripción', { fontSize: 8 })
+                tb.vsTh('Valor', { alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTh('Nivel', { alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTh('Descripción', { fontSize: T.tamano.chico })
             ]];
             (items || []).forEach((it, i) => {
-                const bg = i % 2 === 1 ? C.bgSoft : null;
+                const bg = T.cebra(i);
                 body.push([
-                    tb.vsTd(String(it.valor != null ? it.valor : ''), { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
-                    tb.vsTd(it.nivel || '', { alignment: 'center', fillColor: bg, fontSize: 8 }),
-                    tb.vsTd(it.descripcion || '', { fillColor: bg, fontSize: 8 })
+                    tb.vsTd(String(it.valor != null ? it.valor : ''), { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.chico }),
+                    tb.vsTd(it.nivel || '', { alignment: 'center', fillColor: bg, fontSize: T.tamano.chico }),
+                    tb.vsTd(it.descripcion || '', { fillColor: bg, fontSize: T.tamano.chico })
                 ]);
             });
             return {
                 stack: [
-                    { text: titulo, fontSize: 10, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                    { text: titulo, fontSize: T.tamano.cuerpo, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
                     {
                         table: { widths: [25, 50, '*'], body: body, headerRows: 1, dontBreakRows: true },
                         layout: tb.vsTableLayout()
@@ -130,23 +131,23 @@
 
         function miniNiveles(items) {
             const body = [[
-                tb.vsTh('Rango', { alignment: 'center', fontSize: 8 }),
-                tb.vsTh('Nivel', { alignment: 'center', fontSize: 8 }),
-                tb.vsTh('Profundidad de Verificación IQ', { fontSize: 8 })
+                tb.vsTh('Rango', { alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTh('Nivel', { alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTh('Profundidad de Verificación IQ', { fontSize: T.tamano.chico })
             ]];
             (items || []).forEach((it, i) => {
-                const bg = i % 2 === 1 ? C.bgSoft : null;
+                const bg = T.cebra(i);
                 const niv = infoNivel(String(it.nivel || '').toUpperCase());
                 body.push([
-                    tb.vsTd(it.rango || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
-                    tb.vsTd(it.nivel || '', { alignment: 'center', bold: true, color: niv.color, fillColor: bg, fontSize: 8 }),
-                    tb.vsTd(it.verificacion || '', { fillColor: bg, fontSize: 8 })
+                    tb.vsTd(it.rango || '', { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.chico }),
+                    tb.vsTd(it.nivel || '', { alignment: 'center', bold: true, color: niv.color, fillColor: bg, fontSize: T.tamano.chico }),
+                    tb.vsTd(it.verificacion || '', { fillColor: bg, fontSize: T.tamano.chico })
                 ]);
             });
             return {
                 stack: [
-                    { text: esV2 ? 'Niveles de Riesgo' : 'Niveles de Riesgo (IRA-Score)', fontSize: 10, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
-                    { text: esV2 ? 'Índice = S × P × D' : 'IRA = P × G × I', fontSize: 8, italics: true, color: C.textSoft, margin: [0, 0, 0, 4] },
+                    { text: esV2 ? 'Niveles de Riesgo' : 'Niveles de Riesgo (IRA-Score)', fontSize: T.tamano.cuerpo, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                    { text: esV2 ? 'Índice = S × P × D' : 'IRA = P × G × I', fontSize: T.tamano.chico, italics: true, color: C.textSoft, margin: [0, 0, 0, 4] },
                     {
                         table: { widths: [40, 40, '*'], body: body, headerRows: 1, dontBreakRows: true },
                         layout: tb.vsTableLayout()
@@ -168,14 +169,7 @@
                     [miniEscala('I — Integridad de Datos', sec.escalaI), miniNiveles(sec.niveles)]
                 ]
             },
-            layout: {
-                hLineWidth: () => 0,
-                vLineWidth: () => 0,
-                paddingLeft: (i) => i === 0 ? 0 : 8,
-                paddingRight: (i) => i === 1 ? 0 : 8,
-                paddingTop: (i) => i === 0 ? 0 : 10,
-                paddingBottom: (i) => i === 1 ? 0 : 10
-            },
+            layout: T.layout('dosColumnas'),
             margin: [0, 0, 0, 10]
         });
 
@@ -185,20 +179,14 @@
                     widths: ['*'],
                     body: [[{
                         text: [
-                            { text: 'NOTA:  ', bold: true, color: C.primary, fontSize: 9 },
-                            { text: sec.nota, fontSize: 9, italics: true, color: C.text }
+                            { text: 'NOTA:  ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
+                            { text: sec.nota, fontSize: T.tamano.tabla, italics: true, color: C.text }
                         ],
                         margin: [10, 6, 10, 6],
-                        fillColor: '#FFF8DC'
+                        fillColor: T.color.fondoAviso
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 0,
-                    vLineWidth: function (i) { return i === 0 ? 3 : 0; },
-                    vLineColor: () => C.primary,
-                    paddingLeft: () => 0,
-                    paddingRight: () => 0
-                },
+                layout: T.layoutAcento(C.primary, 3),
                 margin: [0, 4, 0, 0]
             });
         }
@@ -239,7 +227,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 8]
             });
         }
@@ -247,7 +235,7 @@
         // v2: columnas S / P / D / Riesgo. Escala anterior: P / G / I / IRA.
         const esV2 = escala === 'v2';
         // Header denso: fontSize 8, margin lateral chico para que entren los textos
-        const thIra = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: 8, margin: [3, 6, 3, 6] }, extra || {}));
+        const thIra = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: T.tamano.chico, margin: [3, 6, 3, 6] }, extra || {}));
         const body = [[
             thIra('COMP-ID', { alignment: 'center' }),
             thIra('Tipo', { alignment: 'center' }),
@@ -270,16 +258,16 @@
                 body.push([{
                     text: f.subheader,
                     bold: true,
-                    color: '#FFFFFF',
+                    color: T.color.blanco,
                     fillColor: C.primary,
-                    fontSize: 9,
+                    fontSize: T.tamano.tabla,
                     colSpan: 10,
                     margin: [4, 4, 4, 4]
                 }, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
                 return;
             }
 
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             // Tres factores en el orden de las columnas: v2 = S, P, D; anterior = P, G, I.
             const P = parseInt(esV2 ? f.S : f.P, 10) || 0;
             const G = parseInt(esV2 ? f.P : f.G, 10) || 0;
@@ -289,23 +277,23 @@
             const nIra = ira != null ? infoNivel(cls.nivel) : null;
 
             body.push([
-                tb.vsTd(f.id || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 7 }),
-                tb.vsTd(f.tipo || '', { fillColor: bg, alignment: 'center', fontSize: 7 }),
-                tb.vsTd(f.componente || '', { fillColor: bg, fontSize: 8, bold: true }),
-                tb.vsTd(f.descripcion || '', { fillColor: bg, fontSize: 7, lineHeight: 1.3 }),
-                tb.vsTd(P > 0 ? String(P) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: 9 }),
-                tb.vsTd(G > 0 ? String(G) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: 9 }),
-                tb.vsTd(I > 0 ? String(I) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: 9 }),
+                tb.vsTd(f.id || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.micro }),
+                tb.vsTd(f.tipo || '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.micro }),
+                tb.vsTd(f.componente || '', { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
+                tb.vsTd(f.descripcion || '', { fillColor: bg, fontSize: T.tamano.micro, lineHeight: 1.3 }),
+                tb.vsTd(P > 0 ? String(P) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(G > 0 ? String(G) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(I > 0 ? String(I) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
                 {
                     stack: [
-                        { text: ira != null ? String(ira) : '—', bold: true, fontSize: 11, alignment: 'center' },
-                        nIra ? { text: nIra.nivel, fontSize: 7, bold: true, color: nIra.color, alignment: 'center' } : null
+                        { text: ira != null ? String(ira) : '—', bold: true, fontSize: T.tamano.sub, alignment: 'center' },
+                        nIra ? { text: nIra.nivel, fontSize: T.tamano.micro, bold: true, color: nIra.color, alignment: 'center' } : null
                     ].filter(Boolean),
                     fillColor: bg,
                     margin: [2, 4, 2, 4]
                 },
-                tb.vsTd(nIra ? nIra.verificacion : '', { fillColor: bg, alignment: 'center', fontSize: 8, bold: true, color: nIra ? nIra.color : null }),
-                tb.vsTd(f.tcIq || '', { fillColor: bg, alignment: 'center', fontSize: 7, italics: true })
+                tb.vsTd(nIra ? nIra.verificacion : '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico, bold: true, color: nIra ? nIra.color : null }),
+                tb.vsTd(f.tcIq || '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.micro, italics: true })
             ]);
         });
 
@@ -362,12 +350,12 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 8]
             });
         }
 
-        const thAlc = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: 8, margin: [3, 6, 3, 6] }, extra || {}));
+        const thAlc = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: T.tamano.chico, margin: [3, 6, 3, 6] }, extra || {}));
         const body = [[
             thAlc('COMP-ID', { alignment: 'center' }),
             thAlc('Componente'),
@@ -379,25 +367,25 @@
 
         const filas = sec.filas || [];
         filas.forEach((f, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const ira = parseInt(f.ira, 10) || 0;
             // El nivel sale del componente de la matriz (aplica la regla de S = 5); si no esta, del indice.
             const nIra = ira > 0 ? (nivelesPorComp[f.compId] ? infoNivel(nivelesPorComp[f.compId]) : nivelIRA(ira, escala)) : null;
 
             body.push([
-                tb.vsTd(f.compId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 7 }),
-                tb.vsTd(f.componente || '', { fillColor: bg, fontSize: 8, bold: true }),
+                tb.vsTd(f.compId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.micro }),
+                tb.vsTd(f.componente || '', { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
                 {
                     stack: [
-                        { text: ira > 0 ? String(ira) : '—', bold: true, fontSize: 10, alignment: 'center' },
-                        nIra ? { text: nIra.nivel, fontSize: 7, bold: true, color: nIra.color, alignment: 'center' } : null
+                        { text: ira > 0 ? String(ira) : '—', bold: true, fontSize: T.tamano.cuerpo, alignment: 'center' },
+                        nIra ? { text: nIra.nivel, fontSize: T.tamano.micro, bold: true, color: nIra.color, alignment: 'center' } : null
                     ].filter(Boolean),
                     fillColor: bg,
                     margin: [2, 4, 2, 4]
                 },
-                tb.vsTd(f.verificacion || '', { fillColor: bg, fontSize: 8, lineHeight: 1.3 }),
-                tb.vsTd(f.criterio || '', { fillColor: bg, fontSize: 8, lineHeight: 1.3 }),
-                tb.vsTd(f.tcIq || '', { fillColor: bg, alignment: 'center', fontSize: 7, italics: true })
+                tb.vsTd(f.verificacion || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                tb.vsTd(f.criterio || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                tb.vsTd(f.tcIq || '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.micro, italics: true })
             ]);
         });
 
@@ -485,7 +473,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 

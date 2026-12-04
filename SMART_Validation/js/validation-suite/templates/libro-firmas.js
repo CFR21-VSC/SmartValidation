@@ -32,6 +32,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[libro-firmas.js] ValidationSuite no esta cargado');
         return;
@@ -56,32 +57,32 @@
                 + 'aceptó. La aceptación es única y vale de por vida -- no se repite por proyecto. Para '
                 + 'firmas emitidas antes de que este registro existiera, no hay una aceptación asociada '
                 + '(eso no implica necesariamente que no haya ocurrido por otro medio).',
-            fontSize: 9.5, color: C.text, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 10]
+            fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 10]
         });
 
         const firmantes = sec.firmantes || [];
         if (firmantes.length === 0) {
             out.push({
                 text: 'Todavía no hay firmantes en este proyecto.',
-                fontSize: 9, italics: true, color: C.textSoft, margin: [0, 0, 0, 10]
+                fontSize: T.tamano.tabla, italics: true, color: C.textSoft, margin: [0, 0, 0, 10]
             });
             return out;
         }
 
         firmantes.forEach((f, idx) => {
             const consent = f.consentimiento;
-            const bg = idx % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             const bodyStack = [
-                { text: f.nombre || '—', fontSize: 10, bold: true, color: C.text, margin: [0, 0, 0, 2] }
+                { text: f.nombre || '—', fontSize: T.tamano.cuerpo, bold: true, color: C.text, margin: [0, 0, 0, 2] }
             ];
             if (consent) {
                 bodyStack.push({
                     text: `Aceptó la declaración (versión ${consent.version}) el ${consent.fecha}.`,
-                    fontSize: 8.5, color: '#1E7E34', margin: [0, 0, 0, 3]
+                    fontSize: T.tamano.tabla, color: T.color.ok, margin: [0, 0, 0, 3]
                 });
                 bodyStack.push({
                     text: consent.texto,
-                    fontSize: 8, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.3
+                    fontSize: T.tamano.chico, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.3
                 });
             } else {
                 // Antes decía "firmó antes de que existiera este registro" -- una causa que no
@@ -89,12 +90,12 @@
                 // hecho verificado: no hay fila de aceptación para esta persona.
                 bodyStack.push({
                     text: 'Sin aceptación de conformidad registrada.',
-                    fontSize: 8.5, italics: true, color: '#B85F0F'
+                    fontSize: T.tamano.tabla, italics: true, color: T.color.aviso
                 });
             }
             out.push({
                 table: { widths: ['*'], body: [[{ stack: bodyStack, fillColor: bg, margin: [10, 8, 10, 8] }]] },
-                layout: { hLineWidth: () => 0.5, vLineWidth: () => 0, hLineColor: () => C.border || '#DDE3E8' },
+                layout: T.layoutRegla(C.border || T.color.lineaPie, 0.5),
                 margin: [0, 0, 0, 4]
             });
         });
@@ -200,7 +201,7 @@
                 case 'texto': contentBlock = shared.renderTexto(sec, tb); break;
                 case 'tabla': contentBlock = shared.renderTabla(sec, tb); break;
                 default:
-                    contentBlock = [{ text: `[Tipo de sección desconocido: ${sec.tipo}]`, color: '#FF0000', margin: [0, 0, 0, 12] }];
+                    contentBlock = [{ text: `[Tipo de sección desconocido: ${sec.tipo}]`, color: T.color.error, margin: [0, 0, 0, 12] }];
             }
 
             out.push(...titleBlock, ...contentBlock);

@@ -12,12 +12,13 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) { console.error('[evir.js] ValidationSuite no está cargado'); return; }
 
     const ESTADO_COLORS = {
-        'APROBADA':                   { bg: '#EAFAF1', border: '#1E8449', text: '#1E8449' },
-        'APROBADA CON RESTRICCIONES': { bg: '#FEF9E7', border: '#B7770D', text: '#B7770D' },
-        'NO APROBADA':                { bg: '#FDECEA', border: '#C0392B', text: '#C0392B' }
+        'APROBADA':                   { bg: T.color.fondoOk, border: T.color.ok, text: T.color.ok },
+        'APROBADA CON RESTRICCIONES': { bg: T.color.fondoAviso, border: T.color.aviso, text: T.color.aviso },
+        'NO APROBADA':                { bg: T.color.fondoError, border: T.color.error, text: T.color.error }
     };
 
     function renderResumenPruebas(sec, tb) {
@@ -35,18 +36,18 @@
         const body = [headerRow];
 
         testCases.forEach((tc, i) => {
-            const bg = i % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const pfVal = (tc.resultado || '').toUpperCase();
-            const pfColor = pfVal === 'PASA' ? '#1E8449' : pfVal === 'FALLA' ? '#C0392B' : C.textSoft;
-            const pfBg = pfVal === 'PASA' ? '#EAFAF1' : pfVal === 'FALLA' ? '#FDECEA' : bg;
+            const pfColor = pfVal === 'PASA' ? T.color.ok : pfVal === 'FALLA' ? T.color.error : C.textSoft;
+            const pfBg = pfVal === 'PASA' ? T.color.fondoOk : pfVal === 'FALLA' ? T.color.fondoError : bg;
 
             body.push([
-                { text: tc.id || '', fontSize: 8, bold: true, alignment: 'center', fillColor: bg, margin: [2, 4, 2, 4] },
-                { text: tc.descripcion || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4] },
-                { text: tc.resultadoEsperado || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4] },
-                { text: tc.resultadoReal || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4] },
-                { text: pfVal || '—', fontSize: 8, bold: !!pfVal, color: pfColor, alignment: 'center', fillColor: pfBg, margin: [2, 4, 2, 4] },
-                { text: tc.observaciones || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4], color: C.textSoft }
+                { text: tc.id || '', fontSize: T.tamano.chico, bold: true, alignment: 'center', fillColor: bg, margin: [2, 4, 2, 4] },
+                { text: tc.descripcion || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4] },
+                { text: tc.resultadoEsperado || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4] },
+                { text: tc.resultadoReal || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4] },
+                { text: pfVal || '—', fontSize: T.tamano.chico, bold: !!pfVal, color: pfColor, alignment: 'center', fillColor: pfBg, margin: [2, 4, 2, 4] },
+                { text: tc.observaciones || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4], color: C.textSoft }
             ]);
         });
 
@@ -71,9 +72,9 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: 'ESTADO DE VALIDACIÓN', fontSize: 9, bold: true, color: col.text, margin: [0, 0, 0, 6] },
-                        { text: estado, fontSize: 16, bold: true, color: col.text, margin: [0, 0, 0, 10] },
-                        { text: sec.contenido || '', fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.4 }
+                        { text: 'ESTADO DE VALIDACIÓN', fontSize: T.tamano.tabla, bold: true, color: col.text, margin: [0, 0, 0, 6] },
+                        { text: estado, fontSize: T.tamano.kpi, bold: true, color: col.text, margin: [0, 0, 0, 10] },
+                        { text: sec.contenido || '', fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.4 }
                     ],
                     fillColor: col.bg,
                     margin: [16, 14, 16, 14]
@@ -94,7 +95,7 @@
         const C = tb.VS_COLORS;
         const { totalTestCases = 0, pasados = 0, fallados = 0, pendientes = 0, fechaEjecucion, ejecutadoPor } = resultados;
         const pct = totalTestCases > 0 ? Math.round((pasados / totalTestCases) * 100) : 0;
-        const pctColor = pct === 100 ? '#1E8449' : pct >= 80 ? '#B7770D' : '#C0392B';
+        const pctColor = pct === 100 ? T.color.ok : pct >= 80 ? T.color.aviso : T.color.error;
 
         return [{
             table: {
@@ -102,29 +103,29 @@
                 body: [[
                     {
                         stack: [
-                            { text: String(totalTestCases), fontSize: 20, bold: true, color: C.primary, alignment: 'center' },
-                            { text: 'Total TCs', fontSize: 8, color: C.textSoft, alignment: 'center' }
+                            { text: String(totalTestCases), fontSize: T.tamano.portada, bold: true, color: C.primary, alignment: 'center' },
+                            { text: 'Total TCs', fontSize: T.tamano.chico, color: C.textSoft, alignment: 'center' }
                         ],
                         margin: [8, 8, 8, 8]
                     },
                     {
                         stack: [
-                            { text: String(pasados), fontSize: 20, bold: true, color: '#1E8449', alignment: 'center' },
-                            { text: 'Pasados', fontSize: 8, color: C.textSoft, alignment: 'center' }
+                            { text: String(pasados), fontSize: T.tamano.portada, bold: true, color: T.color.ok, alignment: 'center' },
+                            { text: 'Pasados', fontSize: T.tamano.chico, color: C.textSoft, alignment: 'center' }
                         ],
-                        margin: [8, 8, 8, 8], fillColor: '#EAFAF1'
+                        margin: [8, 8, 8, 8], fillColor: T.color.fondoOk
                     },
                     {
                         stack: [
-                            { text: String(fallados), fontSize: 20, bold: true, color: fallados > 0 ? '#C0392B' : C.textSoft, alignment: 'center' },
-                            { text: 'Fallados', fontSize: 8, color: C.textSoft, alignment: 'center' }
+                            { text: String(fallados), fontSize: T.tamano.portada, bold: true, color: fallados > 0 ? T.color.error : C.textSoft, alignment: 'center' },
+                            { text: 'Fallados', fontSize: T.tamano.chico, color: C.textSoft, alignment: 'center' }
                         ],
-                        margin: [8, 8, 8, 8], fillColor: fallados > 0 ? '#FDECEA' : null
+                        margin: [8, 8, 8, 8], fillColor: fallados > 0 ? T.color.fondoError : null
                     },
                     {
                         stack: [
-                            { text: pct + '%', fontSize: 20, bold: true, color: pctColor, alignment: 'center' },
-                            { text: 'Aprobación', fontSize: 8, color: C.textSoft, alignment: 'center' }
+                            { text: pct + '%', fontSize: T.tamano.portada, bold: true, color: pctColor, alignment: 'center' },
+                            { text: 'Aprobación', fontSize: T.tamano.chico, color: C.textSoft, alignment: 'center' }
                         ],
                         margin: [8, 8, 8, 8]
                     }
@@ -134,8 +135,8 @@
             margin: [0, 0, 0, 6]
         }, {
             columns: [
-                fechaEjecucion ? { text: [{ text: 'Fecha de ejecución: ', bold: true }, fechaEjecucion], fontSize: 9, width: '*' } : {},
-                ejecutadoPor ? { text: [{ text: 'Ejecutado por: ', bold: true }, ejecutadoPor], fontSize: 9, width: '*', alignment: 'right' } : {}
+                fechaEjecucion ? { text: [{ text: 'Fecha de ejecución: ', bold: true }, fechaEjecucion], fontSize: T.tamano.tabla, width: '*' } : {},
+                ejecutadoPor ? { text: [{ text: 'Ejecutado por: ', bold: true }, ejecutadoPor], fontSize: T.tamano.tabla, width: '*', alignment: 'right' } : {}
             ],
             margin: [0, 0, 0, 14]
         }];
@@ -149,11 +150,11 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: '📋 PLANILLA VALIDADA', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                        { text: '📋 PLANILLA VALIDADA', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
                         {
                             columns: [
-                                { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: 9, width: '*' },
-                                { text: [{ text: 'Versión: ', bold: true }, spreadsheet.version || '—'], fontSize: 9, width: 100, alignment: 'right' }
+                                { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: T.tamano.tabla, width: '*' },
+                                { text: [{ text: 'Versión: ', bold: true }, spreadsheet.version || '—'], fontSize: T.tamano.tabla, width: 100, alignment: 'right' }
                             ]
                         }
                     ],
@@ -161,7 +162,7 @@
                     margin: [10, 8, 10, 8]
                 }]]
             },
-            layout: { hLineWidth: () => 1, vLineWidth: () => 0, hLineColor: () => C.secondary },
+            layout: T.layoutRegla(C.secondary, 1),
             margin: [0, 0, 0, 14]
         }];
     }
@@ -202,7 +203,7 @@
                 case 'caja-estado-validacion': contentBlock = renderCajaEstadoValidacion(sec, tb); titleBlock = []; break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:
-                    contentBlock = [{ text: `[Tipo desconocido: ${sec.tipo}]`, color: '#FF0000', margin: [0, 0, 0, 10] }];
+                    contentBlock = [{ text: `[Tipo desconocido: ${sec.tipo}]`, color: T.color.error, margin: [0, 0, 0, 10] }];
             }
             out.push(...titleBlock, ...contentBlock);
         });
