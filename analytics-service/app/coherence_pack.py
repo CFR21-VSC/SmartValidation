@@ -26,15 +26,15 @@ from .riesgo import (
 
 # ── Patrones de ID (deben coincidir con tracer.py) ────────────────────────────
 
-_URS_RE    = re.compile(r'^URS-(\d+)$')
-_URS_NF_RE = re.compile(r'^URS-NF-(\d+)$')
-_RA_RE     = re.compile(r'^RA-(\d+)$')
-_TC_IQ_RE  = re.compile(r'^TC-IQ-(\d+)$')
-_TC_OQ_RE  = re.compile(r'^TC-OQ-(\d+)$')
-_TC_PQ_RE  = re.compile(r'^TC-PQ-(\d+)$')
-_FRS_RE    = re.compile(r'^FRS-(\d+)$')
-_FRS_IF_RE = re.compile(r'^FRS-IF-(\d+)$')
-_COMP_RE   = re.compile(r'^COMP-(\d+)$')
+_URS_RE    = re.compile(r'^URS-(\d{1,9})$')
+_URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
+_RA_RE     = re.compile(r'^RA-(\d{1,9})$')
+_TC_IQ_RE  = re.compile(r'^TC-IQ-(\d{1,9})$')
+_TC_OQ_RE  = re.compile(r'^TC-OQ-(\d{1,9})$')
+_TC_PQ_RE  = re.compile(r'^TC-PQ-(\d{1,9})$')
+_FRS_RE    = re.compile(r'^FRS-(\d{1,9})$')
+_FRS_IF_RE = re.compile(r'^FRS-IF-(\d{1,9})$')
+_COMP_RE   = re.compile(r'^COMP-(\d{1,9})$')
 
 
 # ── Lectura tolerante de ids ──────────────────────────────────────────────────
@@ -43,7 +43,7 @@ _COMP_RE   = re.compile(r'^COMP-(\d+)$')
 # advertencia: asi nunca se pierde en silencio y nextId no puede chocar con el.
 
 _ID_FLEX_RE = re.compile(
-    r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*(\d+)\s*$', re.I)
+    r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*(\d{1,9})\s*$', re.I)
 # Algo que empieza como un id pero no se puede leer (ej. "URS-001 a URS-005", "URS-001b").
 _ID_LOOKS_RE = re.compile(
     r'^\s*(URS[-_\s]*NF|URS|FRS[-_\s]*IF|FRS|RA|TC[-_\s]*(?:IQ|OQ|PQ)|COMP)[-_\s]*\d', re.I)

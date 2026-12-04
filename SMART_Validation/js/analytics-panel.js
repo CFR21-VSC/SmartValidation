@@ -561,9 +561,9 @@
                 const statusText = !pairIssues.length ? 'Sin hallazgos — coherencia confirmada' : `${pairIssues.length} hallazgo${pairIssues.length>1?'s':''} detectado${pairIssues.length>1?'s':''}`;
 
                 const issueCards = pairIssues.map(i => `
-                    <div class="cas-issue-card ${_esc(i.severity)}">
+                    <div class="cas-issue-card ${_sevCls(i.severity)}">
                         <div class="cas-issue-title">
-                            <span class="ana-sev ${i.severity === 'CRITICO' ? 'CRITICO' : i.severity}">${_esc(i.severity)}</span>
+                            <span class="ana-sev ${_sevCls(i.severity)}">${_esc(i.severity)}</span>
                             &nbsp;${_esc(i.issue)}
                         </div>
                         ${i.detail ? `<div class="cas-issue-detail">${_esc(i.detail)}</div>` : ''}
@@ -636,6 +636,11 @@
 
     function _esc(s) {
         return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
+
+    // Clase CSS de una severidad: solo valores conocidos (lista permitida), nunca texto del motor.
+    function _sevCls(s) {
+        return (s === 'CRITICO' || s === 'MAYOR' || s === 'MENOR') ? s : 'MENOR';
     }
 
     function _fileToBase64(file) {
