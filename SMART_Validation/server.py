@@ -6166,7 +6166,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         for f, u in zip(filas, quien):
             out[f["protocol_id"]] = {
                 "valor": f["value"], "propuesto": f["proposed"], "comentario": f["comment"] or "", "base": f["base"],
-                "porNombre": (visibles.get(u) or u) if u else None, "cuando": f["confirmed_at"],
+                "porNombre": (visibles.get(u) or "Administrador") if u else None, "cuando": f["confirmed_at"],
             }
         return self._send_json(200, {"ok": True, "dictamenes": out})
 

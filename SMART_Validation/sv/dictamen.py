@@ -7,7 +7,7 @@ corta de "sobre que resultados de pruebas se confirmo" (para detectar despues qu
 import re
 
 VALORES = ("NO_CUMPLE", "CUMPLE_LIMITACIONES", "CUMPLE_OBSERVACIONES", "CUMPLE")
-MAX_COMENTARIO = 1000
+MAX_COMENTARIO = 400   # entra completo en el detalle de la auditoria (tope de 500 caracteres)
 _RE_BASE = re.compile(r'^[0-9a-f]{1,32}$')
 _RE_ID_PROTOCOLO = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,119}$')
 _RE_CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
