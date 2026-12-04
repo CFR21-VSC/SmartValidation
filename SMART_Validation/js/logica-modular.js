@@ -359,36 +359,6 @@ async function getDBStats() {
     });
 }
 
-/**
- * Lee TODAS las imágenes de IndexedDB y las devuelve como {id: base64data}.
- * Usado para el bulk-sync inicial hacia el servidor.
- */
-function getAllImagesFromDB() {
-    return new Promise((resolve) => {
-        if (!db) { resolve({}); return; }
-        const result = {};
-        const req = db.transaction([IMAGES_STORE], 'readonly')
-                      .objectStore(IMAGES_STORE)
-                      .openCursor();
-        req.onsuccess = (e) => {
-            const cursor = e.target.result;
-            if (cursor) {
-                result[cursor.key] = cursor.value.data;
-                cursor.continue();
-            } else {
-                resolve(result);
-            }
-        };
-        req.onerror = () => resolve({});
-    });
-}
-
-/**
- * Sube todas las imágenes de IndexedDB al servidor (one-time migration sync).
- * Se llama una sola vez cuando el servidor está disponible.
- * Usa un flag en localStorage para no repetirlo en cada sesión.
- */
-
 // ── Cola de reintentos para subidas que fallaron ─────────────────────────────
 // Las subidas al servidor (foto, snapshot completo, ejecución de un test) son
 // fire-and-forget: si en el momento de guardar no hay red o el server no

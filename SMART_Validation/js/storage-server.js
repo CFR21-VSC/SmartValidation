@@ -803,46 +803,6 @@
         `/api/projects/${encodeURIComponent(projectId)}/evidence`
       ).catch(() => null);
     },
-
-    /** Sube un lote de imágenes al servidor. rawImages: {rawId: dataUri}.
-     *  Devuelve {confirmed:[rawId], failed:[rawId], rechazo:r|null}: solo cuenta como confirmada la que el servidor
-     *  acepto (ok y `saved` igual a lo enviado). Los lotes van de a 50 imagenes o ~4 MB, lo que se cumpla primero;
-     *  si el servidor rechaza un lote (4xx) se reintenta imagen por imagen para que pasen las permitidas. */
-    async bulkUploadEvidence(rawImages) {
-      const out = { confirmed: [], failed: [], rechazo: null };
-      if (!rawImages || !Object.keys(rawImages).length) return out;
-      const projId = (global.ValidationSuite && global.ValidationSuite.projects &&
-                      global.ValidationSuite.projects.getActiveId()) || null;
-      if (!projId) { out.failed = Object.keys(rawImages); return out; }
-      const cid = (rawId) => (projId + "_" + rawId).replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 300);
-      const lotes = [];
-      let actual = [], bytes = 0;
-      for (const [rawId, data] of Object.entries(rawImages)) {
-        const n = (typeof data === "string" ? data.length : 0);
-        if (actual.length && (actual.length >= 50 || bytes + n > 4 * 1024 * 1024)) { lotes.push(actual); actual = []; bytes = 0; }
-        actual.push([rawId, data]); bytes += n;
-      }
-      if (actual.length) lotes.push(actual);
-      const fin = (c) => c.status >= 400 && c.status < 500 && c.status !== 401 && c.status !== 408 && c.status !== 429;
-      for (const lote of lotes) {
-        const images = {};
-        for (const [rawId, data] of lote) images[cid(rawId)] = data;
-        const r = await _apiFetch("POST", `/api/projects/${encodeURIComponent(projId)}/evidence`, { images }).catch(() => null);
-        if (r && r.data && r.data.ok && r.data.saved === lote.length) { lote.forEach(([k]) => out.confirmed.push(k)); continue; }
-        if (r && fin(r) && lote.length > 1) {
-          // El lote entero fue rechazado (todo o nada): una por una, para que pasen las que si se permiten.
-          for (const [rawId, data] of lote) {
-            const r1 = await Storage.uploadEvidence(rawId, data, projId).catch(() => null);
-            if (r1 && r1.data && r1.data.ok) out.confirmed.push(rawId);
-            else { out.failed.push(rawId); if (r1 && fin(r1)) out.rechazo = r1; }
-          }
-          continue;
-        }
-        lote.forEach(([k]) => out.failed.push(k));
-        if (r && fin(r)) out.rechazo = r;
-      }
-      return out;
-    },
   };
 
   // Expose under VS namespace (matches existing pattern)

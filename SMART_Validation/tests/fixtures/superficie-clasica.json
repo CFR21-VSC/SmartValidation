@@ -253,7 +253,6 @@
   "generateTableHTMLFromData": "function",
   "generateValidationBook": "function",
   "getAllAuditEntries": "function",
-  "getAllImagesFromDB": "function",
   "getAssociatedDocById": "function",
   "getAssociatedDocs": "function",
   "getDBStats": "function",
