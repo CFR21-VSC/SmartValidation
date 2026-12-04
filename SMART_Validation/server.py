@@ -8611,9 +8611,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         if bloqueo:
             return self._err_foto(409, "finalizado", bloqueo)
         ref = _sesion_ref(token)
-        n, usados = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM mobile_photos "
-                               "WHERE session_ref=?", (ref,)).fetchone()
-        if n >= MAX_PHOTOS_PER_SESSION or int(usados) + len(raw) > MAX_SESSION_BYTES:
+        cuenta = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM mobile_photos "
+                            "WHERE session_ref=?", (ref,)).fetchone()
+        if int(cuenta["n"]) >= MAX_PHOTOS_PER_SESSION or int(cuenta["b"]) + len(raw) > MAX_SESSION_BYTES:
             return self._err_foto(413, "limite_sesion", "Se alcanzó el límite de fotos de esta sesión. Abrí un QR nuevo en la PC.")
         pend = db.execute("SELECT COUNT(*) AS n FROM mobile_photos WHERE project_id=? AND status='pending'", (proj,)).fetchone()["n"]
         if pend >= self._MAX_PENDIENTES_PROYECTO:
