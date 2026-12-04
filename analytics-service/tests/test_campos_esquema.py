@@ -106,3 +106,20 @@ def test_documentos_hostiles_no_tiran_el_analisis(documents):
     assert estado in (200, 422)
     if estado == 200:
         assert 'coherenciaPaquete' in r
+
+
+def _ncr(hallazgo):
+    base = {'id': 'NC-001', 'tipo': 'NC', 'criticidad': 'MENOR', 'tcRef': 'TC-OQ-001', 'docOrigen': 'IOQ-1',
+            'descripcion': 'd', 'fechaApertura': '01/12/2026'}
+    base.update(hallazgo)
+    return {'secciones': [{'tipo': 'ncr-registro-hallazgos', 'hallazgos': [base]}]}
+
+
+def test_ncr_limitacion_aceptada_es_opcional_y_booleana():
+    """La casilla de limitacion aceptada y su justificacion no son obligatorias; si se carga, debe ser verdadero/falso."""
+    def avisos(h):
+        return [x for x in cp.verificar({'ncr': _ncr(h)})['hallazgos'] if x['tipo'] in (FALTANTE, TIPO)]
+    assert avisos({}) == []
+    assert avisos({'limitacionAceptada': True, 'justificacionLimitacion': 'no se corrige', 'controlCompensatorio': 'revision'}) == []
+    malos = avisos({'limitacionAceptada': 'si'})
+    assert len(malos) == 1 and malos[0]['tipo'] == TIPO

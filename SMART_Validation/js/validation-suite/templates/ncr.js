@@ -428,6 +428,26 @@
             fontSize: T.tamano.tabla, italics: true, color: C.textSoft, margin: [0, 0, 0, 8]
         });
 
+        // Limitaciones aceptadas: solo si algún hallazgo las declara. El texto del usuario va siempre como texto de pdfMake.
+        const limitaciones = hallazgos.filter(h => h && h.limitacionAceptada === true);
+        if (limitaciones.length > 0) {
+            const filasLim = limitaciones.map(h => {
+                const just = String(h.justificacionLimitacion == null ? '' : h.justificacionLimitacion).trim();
+                const ctrl = String(h.controlCompensatorio == null ? '' : h.controlCompensatorio).trim();
+                return [
+                    tb.vsTd(h.id || '—', { bold: true, alignment: 'center', fontSize: T.tamano.chico }),
+                    tb.vsTd(just ? just : 'SIN JUSTIFICAR: la limitación no cuenta como aceptada hasta que se justifique.', { fontSize: T.tamano.chico, lineHeight: 1.3, italics: !just, color: just ? undefined : T.color.error }),
+                    tb.vsTd(ctrl || '—', { fontSize: T.tamano.chico, lineHeight: 1.3 })
+                ];
+            });
+            out.push({ text: 'Limitaciones aceptadas', fontSize: T.tamano.cuerpo, bold: true, color: T.color.secundario || C.text, margin: [0, 2, 0, 4] });
+            out.push({
+                table: { widths: tb.vsScaleWidths([40, 200, 109]), body: [[tb.vsTh('NC-ID', { alignment: 'center' }), tb.vsTh('Justificación de la limitación aceptada'), tb.vsTh('Control compensatorio')]].concat(filasLim), headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1 },
+                layout: tb.vsTableLayout(),
+                margin: [0, 0, 0, 10]
+            });
+        }
+
         out.push(...renderFirmasSeccion(sec, tb));
         return out;
     }

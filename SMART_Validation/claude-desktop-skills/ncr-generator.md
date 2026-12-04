@@ -103,10 +103,14 @@ Para un NCR completo (estado final), las 4 secciones van con `estado: "aprobada"
 
 4. **ETAPA 1 — REGISTRO DE HALLAZGOS** (`tipo: "ncr-registro-hallazgos"`)
    - `estado: "aprobada"`, `firmasRequeridas: [{ rol: "Validador Ejecutor", obligatoria: true }]`, `firmas: [...]`.
-   - `hallazgos`: array de `{ id, tipo, criticidad, tcRef, docOrigen, descripcion, fechaApertura }`.
+   - `hallazgos`: array de `{ id, tipo, criticidad, tcRef, docOrigen, descripcion, fechaApertura, limitacionAceptada?, justificacionLimitacion?, controlCompensatorio? }`.
      - `id`: formato `NC-NNN`.
      - `tipo`: `"OBS"` | `"NC"`.
      - `criticidad`: `"OBSERVACIÓN"` | `"MENOR"` | `"MAYOR"` | `"CRÍTICA"`.
+     - `limitacionAceptada` (opcional, booleano `true`/`false`, nunca texto): `true` solo cuando el problema no se puede corregir y se acepta de forma explícita. Omitirlo equivale a `false`. **No inventarlo**: lo decide la persona responsable de calidad, no el generador.
+     - `justificacionLimitacion` (texto): **obligatoria si `limitacionAceptada` es `true`**. Explica por qué no se puede corregir y por qué se acepta. Sin justificación con texto, la limitación NO cuenta como aceptada.
+     - `controlCompensatorio` (texto, opcional): qué medida cubre el riesgo mientras la limitación siga vigente.
+     - Efecto en el informe de pruebas ejecutadas: un caso que "no pasa" cuenta como limitación aceptada (dictamen "Cumple con limitaciones aceptadas") solo si su NC (vinculada por `tcRef`, un único caso) está **cerrada** (todas sus CAPA cerradas o verificadas) **y** tiene `limitacionAceptada: true` con justificación no vacía.
 
 5. **ETAPA 2 — ANÁLISIS DE CAUSA RAÍZ** (`tipo: "ncr-analisis-causa"`)
    - `estado: "aprobada"`, `firmasRequeridas: [{ rol: "Process Owner", obligatoria: true }, { rol: "QA Reviewer", obligatoria: true }]`, `firmas: [...]`.
@@ -148,6 +152,7 @@ Si una NC sólo tiene CA y no PA, el análisis de causa raíz quedó incompleto 
 7. **`factorSistemico: true` ⇒ debe haber `accionPreventiva`** en la CAPA correspondiente.
 8. **`resumen.ncAbiertas` debe ser 0** para que el NCR esté en estado CERRADO. Si hay NCs abiertas, el workflow no está completo.
 9. **Versión `1.0`**. Fechas: `issueDate` mes largo, `controlCambios.fecha` mes corto, firmas `DD/MM/AAAA`.
+10. **`limitacionAceptada: true` exige `justificacionLimitacion` con texto.** No marcar limitaciones aceptadas por iniciativa propia.
 
 ## Ejemplo de input mínimo
 

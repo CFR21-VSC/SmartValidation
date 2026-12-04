@@ -1976,8 +1976,57 @@
             { key: 'descripcion', label: 'Descripción', width: 38 }, { key: 'fechaApertura', label: 'F. Apertura', width: 12 },
         ];
         body.appendChild(_buildSmartTable(cols, sec.hallazgos, 'Sin hallazgos registrados.'));
+        // Limitación aceptada: lo único editable de esta sección (el resto se edita en modo JSON)
+        var hs = Array.isArray(sec.hallazgos) ? sec.hallazgos : [];
+        if (hs.length) {
+            body.appendChild(el('div', { className: 've-escala-titulo', text: 'Limitación aceptada (para el dictamen del informe)' }));
+            body.appendChild(el('div', { className: 've-smart-note', text: 'Marcala solo si el problema no se puede corregir y se acepta con una justificación. El informe de pruebas la cuenta como aceptada únicamente si el hallazgo está cerrado y la justificación no está vacía.' }));
+            hs.forEach(function (h, i) { body.appendChild(_ncrLimitacionCard(h, i)); });
+        }
         body.appendChild(_buildFirmasTable(sec));
         _readOnlyNote(body);
+    }
+
+    function _ncrLimitacionCard(h, i) {
+        var card = el('div', { className: 've-ncr-card', dataset: { ncrLimIdx: String(i) } });
+        var chk = el('input', { attrs: { type: 'checkbox', 'data-ncr-lim': 'si' } });
+        chk.checked = !!(h && h.limitacionAceptada === true);
+        var etiqueta = el('label', { className: 've-ncr-card-title', attrs: { style: 'display:flex;gap:8px;align-items:center;cursor:pointer;' } }, [
+            chk, el('span', { text: ((h && h.id) || 'Hallazgo ' + (i + 1)) + ': limitación aceptada' })
+        ]);
+        card.appendChild(etiqueta);
+        var campos = el('div', { attrs: { style: 'display:' + (chk.checked ? 'block' : 'none') + ';margin-top:6px;' } });
+        var just = el('textarea', { attrs: { rows: '2', maxlength: '2000', 'data-ncr-lim': 'justificacion', placeholder: 'Justificación (obligatoria): por qué no se puede corregir y por qué se acepta', style: 'width:100%;box-sizing:border-box;' } });
+        just.value = (h && h.justificacionLimitacion) || '';
+        var ctrl = el('textarea', { attrs: { rows: '2', maxlength: '2000', 'data-ncr-lim': 'control', placeholder: 'Control compensatorio (opcional): qué se hace para cubrir el riesgo', style: 'width:100%;box-sizing:border-box;margin-top:6px;' } });
+        ctrl.value = (h && h.controlCompensatorio) || '';
+        campos.appendChild(just);
+        campos.appendChild(ctrl);
+        card.appendChild(campos);
+        chk.addEventListener('change', function () { campos.style.display = chk.checked ? 'block' : 'none'; });
+        return card;
+    }
+
+    // Vuelca la limitación aceptada de cada hallazgo. Un hallazgo que no se tocó queda exactamente como estaba.
+    function serializeNcrRegistroBody(out, secEl) {
+        if (!Array.isArray(out.hallazgos)) return;
+        secEl.querySelectorAll('[data-ncr-lim-idx]').forEach(function (card) {
+            var h = out.hallazgos[Number(card.dataset.ncrLimIdx)];
+            if (!h || typeof h !== 'object') return;
+            var si = card.querySelector('[data-ncr-lim="si"]').checked;
+            var just = card.querySelector('[data-ncr-lim="justificacion"]').value.trim();
+            var ctrl = card.querySelector('[data-ncr-lim="control"]').value.trim();
+            var era = h.limitacionAceptada === true;
+            if (si) {
+                h.limitacionAceptada = true;
+                if (just || h.justificacionLimitacion != null) h.justificacionLimitacion = just;
+                if (ctrl) h.controlCompensatorio = ctrl; else if (h.controlCompensatorio != null) h.controlCompensatorio = '';
+            } else if (era) {
+                h.limitacionAceptada = false;
+                delete h.justificacionLimitacion;
+                delete h.controlCompensatorio;
+            }
+        });
     }
 
     function renderNcrAnalisisCausaBody(sec, body) {
@@ -2295,6 +2344,7 @@
             case 'tabla-test-case':           serializeTablaTCBody(out, secEl); break;
             case 'vsr-decision-final':
             case 'vsr-portada-final':         serializeVsrDecisionBody(out, secEl); break;
+            case 'ncr-registro-hallazgos':    serializeNcrRegistroBody(out, secEl); break;
             // tabla-fmea, tabla-norma, etc.: solo lectura — _rawSection preserva los datos
             default: /* fallback: dejamos out tal como vino de _rawSection */ break;
         }

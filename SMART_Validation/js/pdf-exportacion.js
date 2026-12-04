@@ -1023,7 +1023,8 @@ function _pdfExplicarDictamen(d) {
  * Vincula los hallazgos de las NCR del paquete con los casos del informe. El unico dato que une un hallazgo con un caso es su
  * campo "TC Ref" (texto libre): se vincula solo cuando nombra UN caso conocido; vacio o con varios casos queda sin vincular.
  * Un hallazgo esta cerrado si todas las CAPA de su NC estan cerradas o verificadas (sin CAPA, esta abierto). La limitacion
- * aceptada se toma del campo explicito `limitacionAceptada` del hallazgo o de su CAPA (el NCR de hoy no lo tiene).
+ * aceptada se toma del hallazgo: `limitacionAceptada === true` con `justificacionLimitacion` no vacia (y, opcional, `controlCompensatorio`).
+ * Para el dictamen cuenta ademas que el hallazgo este cerrado.
  * Devuelve { hayNcr, porCaso: { tcId: [ncr] }, sinVinculo }.
  */
 function _pdfVincularNcr(packageDocs, tcIds) {
@@ -1045,10 +1046,13 @@ function _pdfVincularNcr(packageDocs, tcIds) {
             if (unicos.length === 0) return;      // cita un caso que no esta en este informe: no es un problema de vinculo
             const sus = capas.filter(c => c && String(c.ncId || '').trim().toUpperCase() === String(h.id || '').trim().toUpperCase());
             const cerrada = sus.length > 0 && sus.every(c => /^(VERIFICAD|CERRAD)/.test(String(c.estadoCapa || '').trim().toUpperCase()));
-            const justificada = h.limitacionAceptada === true || sus.some(c => c.limitacionAceptada === true);
+            // la limitacion se acepta con la casilla del hallazgo (verdadero estricto) y una justificacion con texto
+            const justificacion = String(h.justificacionLimitacion == null ? '' : h.justificacionLimitacion).trim();
+            const justificada = h.limitacionAceptada === true && justificacion !== '';
             (res.porCaso[unicos[0]] = res.porCaso[unicos[0]] || []).push({
                 id: String(h.id || '—'), tipo: String(h.tipo || 'NC'), criticidad: String(h.criticidad || ''),
-                descripcion: String(h.descripcion || ''), cerrada, justificada
+                descripcion: String(h.descripcion || ''), cerrada, justificada,
+                justificacion: justificada ? justificacion : '', control: justificada ? String(h.controlCompensatorio == null ? '' : h.controlCompensatorio).trim() : ''
             });
         });
     });
@@ -1059,6 +1063,14 @@ function _pdfVincularNcr(packageDocs, tcIds) {
 function _pdfEstadoNcr(n) {
     if (!n.cerrada) return 'Abierto';
     return n.justificada ? 'Cerrado, limitación aceptada' : 'Cerrado';
+}
+
+// Texto de una NCR vinculada: descripcion y, si la limitacion esta aceptada, su justificacion y el control compensatorio
+function _pdfDetalleNcr(n) {
+    const partes = [{ text: n.descripcion || '—' }];
+    if (n.justificacion) partes.push({ text: '\nLimitación aceptada: ', bold: true }, { text: n.justificacion });
+    if (n.control) partes.push({ text: '\nControl compensatorio: ', bold: true }, { text: n.control });
+    return partes;
 }
 
 // Paso del procedimiento del caso al que apunta el criterio de la evidencia ("Paso 3"), si existe (misma regla que el AEX).
@@ -1304,7 +1316,7 @@ function _pdfTablaHallazgos(casos) {
             PDF_TEMA.td(n.id, { fontSize: fs, bold: true }),
             PDF_TEMA.td(c.id, { fontSize: fs }),
             PDF_TEMA.td(n.tipo + (n.criticidad ? ' · ' + n.criticidad : '') + ' · ' + _pdfEstadoNcr(n), { fontSize: fs }),
-            PDF_TEMA.td(n.descripcion || '—', { fontSize: fs })
+            PDF_TEMA.td(_pdfDetalleNcr(n), { fontSize: fs })
         ]));
         c.obsPasos.forEach(p => filas.push([
             PDF_TEMA.td('Observación', { fontSize: fs, bold: true }),
@@ -1431,7 +1443,7 @@ function _pdfBloqueCaso(c, o) {
     const filaContexto = span(PDF_TEMA.td(lineaContexto.join(' · '), { fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue }));
     let nodo;
     if (pasosOk) {
-        const cola = c.ncrs.map(n => span(PDF_TEMA.td([{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }, { text: n.descripcion }], { fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto })));
+        const cola = c.ncrs.map(n => span(PDF_TEMA.td([{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }].concat(_pdfDetalleNcr(n)), { fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto })));
         nodo = {
             table: { headerRows: 3, keepWithHeaderRows: 1, widths: widths, body: [filaTitulo, filaContexto, cab].concat(filas, cola), dontBreakRows: true },
             layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout),
