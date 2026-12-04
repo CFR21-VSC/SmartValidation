@@ -82,6 +82,11 @@ function _evidenceCompoundId(imageId) {
 }
 
 function saveImageToDB(id, imageData, { upload = true } = {}) {
+    // upload=false cuando la imagen YA viene del servidor (evitar re-upload redundante).
+    // La subida arranca YA y desde memoria: no depende de que IndexedDB escriba bien. Si IndexedDB falla, la imagen
+    // queda retenida en memoria (y en la bandeja de salida) hasta que el servidor la confirme. Es fire-and-forget:
+    // no se espera la red para resolver (con fotos de varios MB en una red lenta bloquearía el re-render).
+    if (upload && window.VS && window.VS.Storage) _subirEvidencia(id, imageData);
     return new Promise((resolve, reject) => {
         if (!db) {
             reject(new Error('IndexedDB no inicializado'));
@@ -93,42 +98,121 @@ function saveImageToDB(id, imageData, { upload = true } = {}) {
 
         const request = store.put({ id, data: imageData });
 
-        request.onsuccess = () => {
-            // upload=false cuando la imagen YA viene del servidor (evitar re-upload redundante)
-            // Fire-and-forget: NO se espera la subida al servidor para resolver. Antes este
-            // await hacía que cada captura (paste/drop/cámara) bloqueara el re-render y el
-            // "Paso completado" hasta que terminara el round-trip de red completo — con fotos
-            // de varios MB en una red lenta, eso es la latencia percibida al cargar evidencia.
-            // El guardado local en IndexedDB (arriba) ya garantiza que la imagen no se pierde;
-            // la subida sigue en background y storage-server.js ya está pensado como
-            // "write-through" (ver su comentario de cabecera).
-            if (upload && window.VS && window.VS.Storage) {
-                const projId = (window.ValidationSuite && window.ValidationSuite.projects
-                    && window.ValidationSuite.projects.getActiveId()) || null;
-                window.VS.Storage.uploadEvidence(id, imageData).then((r) => {
-                    if (_clasificarEscrituraEvidencia(r) === 'rechazo') {
-                        // El servidor la rechazo (p. ej. prueba finalizada): reintentar no sirve; se avisa una sola vez.
-                        _avisarRechazoEvidencia(r);
-                    } else if (r && r.data && r.data.ok) {
-                        // Ya está confirmado en el servidor -- si una lectura posterior en esta
-                        // misma sesión la busca, que no la de por "sabida ausente" (ver caché en
-                        // getImageFromDB) por un inventario corrido antes de esta subida.
-                        if (projId) _markServerImageKnownPresent(projId, id);
-                    } else if (projId) {
-                        _enqueuePendingSync('evidence', `evidence:${id}`, { rawImageId: id, imageData, projId });
-                    }
-                }).catch(() => {
-                    if (projId) _enqueuePendingSync('evidence', `evidence:${id}`, { rawImageId: id, imageData, projId });
-                });
-            }
-            resolve();
-        };
+        request.onsuccess = () => resolve();
         request.onerror = () => reject(request.error);
     });
 }
 
+// ── Subida directa de cada imagen, confirmada con la huella (paso 1.5) ────────
+// Una imagen está "confirmada" solo cuando el servidor devolvió la misma huella (SHA-256) que calculó el navegador sobre
+// los bytes que envió. Lo que no está confirmado se ve (insignia en la evidencia y bandeja de salida) y se reintenta con
+// espera creciente: nunca se pierde en silencio. El estado vive en memoria, aparte de la evidencia (no cambia el snapshot).
+//   estado: 'subiendo' | 'pendiente' (sin enviar, se reintenta solo) | 'error' (el servidor la rechazó: no se reintenta).
+//   Una imagen confirmada no tiene entrada.
+const _estadoImagenes = new Map();       // imageId -> { estado, motivo, intentos, proximo, agotado }
+window._estadoImagenes = _estadoImagenes;
+const _evidMemoria = new Map();          // 'evidence:<id>' -> entrada de la cola que no se pudo guardar en IndexedDB (se retiene en memoria)
+const _seqSubida = new Map();            // imageId -> número de la última subida pedida (la vieja no pisa a la nueva)
+const _cadenaSubida = new Map();         // imageId -> promesa de la subida en curso (las de un mismo id van en orden)
+let _persistPedido = false;
+
+function _setEstadoImagen(id, estado, extra) {
+    if (!estado) _estadoImagenes.delete(id);
+    else _estadoImagenes.set(id, Object.assign({ estado }, extra || {}));
+    try { _actualizarInsignias(); } catch (_) {}
+    try { _repintarBandeja(); } catch (_) {}
+}
+
+// Texto claro (sin jerga) del motivo por el que una imagen no está confirmada. r = respuesta de putEvidence (o null).
+function _motivoSubida(r) {
+    if (!r) return 'no hay conexión con el servidor';
+    const d = r.data || {};
+    const st = Number(r.status) || 0;
+    if (d.reason === 'huella_distinta' || d.reason === 'huella_no_coincide') return 'la imagen llegó distinta de como se envió';
+    if (d.reason === 'finalizado') return 'la prueba está finalizada; reabrila para modificar su evidencia';
+    if (d.reason === 'tope_proyecto') return 'el proyecto llegó al límite de almacenamiento de imágenes';
+    if (d.reason === 'tipo_no_admitido' || d.reason === 'imagen_ilegible' || st === 415) return 'el archivo no es una imagen válida (PNG, JPEG o WebP)';
+    if (d.reason === 'sin_acceso' || st === 403 || st === 404) return 'no tenés permiso para subir imágenes en este proyecto';
+    if (st === 413) return 'la imagen es demasiado grande';
+    if (st === 429) return 'demasiados pedidos seguidos';
+    if (st >= 500) return 'el servidor no pudo guardar la imagen (error ' + st + ')';
+    if (d.error) return String(d.error).slice(0, 200);
+    return 'el servidor no aceptó la imagen (error ' + (st || '?') + ')';
+}
+
+// Aplica a la imagen el resultado de subirla. Devuelve 'ok' | 'rechazo' | 'reintentar' (ver _clasificarEscrituraEvidencia).
+function _aplicarResultadoSubida(id, projId, r, extra) {
+    const c = _clasificarEscrituraEvidencia(r);
+    if (c === 'ok') {
+        _setEstadoImagen(id, null);
+        // Ya está confirmado en el servidor -- si una lectura posterior en esta misma sesión la busca, que no la dé por
+        // "sabida ausente" (ver caché en getImageFromDB) por un inventario corrido antes de esta subida.
+        if (projId) _markServerImageKnownPresent(projId, id);
+    } else if (c === 'rechazo') {
+        // El servidor dijo que no (prueba finalizada, sin permiso, tope...): reintentar no sirve; se ve y se avisa una sola vez.
+        _setEstadoImagen(id, 'error', { motivo: _motivoSubida(r), projId });
+        _avisarRechazoEvidencia(r);
+    } else {
+        _setEstadoImagen(id, 'pendiente', Object.assign({ motivo: _motivoSubida(r), projId }, extra || {}));
+    }
+    return c;
+}
+
+// Guarda la imagen en la cola de reintentos (IndexedDB); si IndexedDB no escribe, se retiene en memoria.
+async function _encolarEvidencia(id, payload, motivo) {
+    const key = `evidence:${id}`;
+    const entry = { key, kind: 'evidence', payload, createdAt: Date.now(), motivo: motivo || '' };
+    const guardada = await _pendingSyncPut(entry);
+    if (guardada) _evidMemoria.delete(key); else _evidMemoria.set(key, entry);
+    await _refreshPendingSyncIndicator();
+}
+
+async function _quitarDeLaCola(id) {
+    const key = `evidence:${id}`;
+    _evidMemoria.delete(key);
+    await _pendingSyncDelete(key);
+}
+
+function _subirEvidencia(id, imageData) {
+    const St = window.VS && window.VS.Storage;
+    const projId = (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId()) || null;
+    if (!St || !projId || !id || !imageData) return Promise.resolve();
+    if (!_persistPedido) {   // una sola vez: pedir al navegador que no borre las copias locales cuando le falte espacio
+        _persistPedido = true;
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (_) {}
+    }
+    const seq = (_seqSubida.get(id) || 0) + 1;
+    _seqSubida.set(id, seq);
+    _setEstadoImagen(id, 'subiendo', { projId });
+    const vigente = () => _seqSubida.get(id) === seq;
+    const previa = _cadenaSubida.get(id) || Promise.resolve();
+    const mia = previa.then(async () => {
+        if (!vigente()) return;   // llegó una más nueva de este mismo id: la vieja no se sube (queda la última)
+        let prep = null;
+        try { prep = await St.prepararEvidencia(imageData); } catch (_) { prep = null; }
+        if (!vigente()) return;
+        const payload = { rawImageId: id, imageData: prep ? prep.dataUri : imageData, projId, sha: prep ? prep.sha256 : null };
+        let r = null;
+        try { r = await St.putEvidence(id, payload.imageData, projId); } catch (_) { r = null; }
+        if (!vigente()) return;   // se reemplazó mientras se subía: manda la nueva
+        const c = _aplicarResultadoSubida(id, projId, r);
+        if (c === 'ok') {
+            await _quitarDeLaCola(id);
+            await _refreshPendingSyncIndicator();
+        } else if (c === 'reintentar') {
+            await _encolarEvidencia(id, payload, _motivoSubida(r));
+        } else {
+            await _quitarDeLaCola(id);   // rechazada: no se reintenta (un reintento viejo no debe pisar nada)
+            await _refreshPendingSyncIndicator();
+        }
+    }).catch(() => {});
+    _cadenaSubida.set(id, mia);
+    mia.then(() => { if (_cadenaSubida.get(id) === mia) _cadenaSubida.delete(id); });
+    return mia;
+}
+
 // ── Caché de "qué existe en el servidor" por proyecto ────────────────────────
-// _syncImagesFromServer ya trae el inventario COMPLETO de imágenes del proyecto
+// reconciliarImagenes ya trae el inventario COMPLETO de imágenes del proyecto
 // (una sola vez, al abrir). Si una clave no está ahí, pegarle al servidor por esa
 // clave puntual más tarde (con sus reintentos de 1s) es trabajo en vano -- ya
 // sabemos la respuesta. Esto es lo que generaba los 404 repetidos en cada sesión
@@ -190,7 +274,15 @@ async function getImageFromDB(id, { serverFallback = true } = {}) {
  * @param {string} id - ID de la evidencia
  * @returns {Promise}
  */
+// La imagen se borró: lo que quedaba por subir de ella ya no corresponde (ni la cola, ni el estado, ni la copia en memoria).
+function _descartarSubidaPendiente(id) {
+    _seqSubida.set(id, (_seqSubida.get(id) || 0) + 1);   // una subida en vuelo ya no se aplica
+    _setEstadoImagen(id, null);
+    _quitarDeLaCola(id).then(() => _refreshPendingSyncIndicator()).catch(() => {});
+}
+
 function deleteImageFromDB(id) {
+    try { _descartarSubidaPendiente(id); } catch (_) {}
     return new Promise((resolve, reject) => {
         if (!db) {
             reject(new Error('IndexedDB no inicializado'));
@@ -305,14 +397,16 @@ function getAllImagesFromDB() {
 // (sobrevive a un reload/cierre de pestaña) lo que no pudo subir, y un reintento
 // periódico + al reconectar lo vuelve a intentar hasta que el server lo confirma.
 function _pendingSyncPut(entry) {
+    // Resuelve true si quedó guardada en IndexedDB y false si no se pudo (las imágenes se retienen entonces en memoria).
     return new Promise((resolve) => {
-        if (!db) { resolve(); return; }
+        if (!db) { resolve(false); return; }
         try {
             const tx = db.transaction([PENDING_SYNC_STORE], 'readwrite');
             tx.objectStore(PENDING_SYNC_STORE).put(entry);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => resolve();
-        } catch (_) { resolve(); }
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+        } catch (_) { resolve(false); }
     });
 }
 
@@ -340,26 +434,184 @@ function _pendingSyncAll() {
     });
 }
 
-function _updatePendingSyncIndicator(count) {
+// Imágenes sin confirmar (pendientes, rechazadas o en la cola de reintentos) y cambios de otro tipo sin sincronizar.
+let _idsEvidenciaEnCola = new Set();   // ids de imagen que están en la cola (IndexedDB o memoria); lo usa beforeunload
+let _otrosEnCola = 0;
+function _evidenciasSinConfirmar() {
+    const ids = new Set(_idsEvidenciaEnCola);
+    _estadoImagenes.forEach((e, id) => { if (e.estado === 'pendiente' || e.estado === 'error') ids.add(id); });
+    return ids;
+}
+function _hayImagenesSubiendoOPendientes() {
+    for (const e of _estadoImagenes.values()) if (e.estado === 'subiendo' || e.estado === 'pendiente') return true;
+    return _idsEvidenciaEnCola.size > 0;
+}
+
+let _habiaPendientes = false;      // para mostrar "Todo enviado" un momento cuando lo pendiente llega a cero
+let _timerTodoEnviado = null;
+function _sinConexionAhora() {
+    return navigator.onLine === false || !!(window.VS && window.VS.Storage && window.VS.Storage.conexion && window.VS.Storage.conexion() === 'caida');
+}
+function _updatePendingSyncIndicator(count, soloImagenes) {
     const existing = document.getElementById('_pendingSyncIndicator');
     if (!count || count <= 0) {
-        if (existing) existing.remove();
+        const panel = document.getElementById('_bandejaSalida');
+        if (panel) panel.remove();
+        if (_habiaPendientes) {
+            // Lo pendiente llegó al servidor: se ve ("todo enviado") unos segundos y después se va.
+            _habiaPendientes = false;
+            let el0 = existing;
+            if (!el0) { el0 = _crearIndicadorPendientes(); }
+            el0.textContent = 'Todo enviado al servidor';
+            el0.dataset.estado = 'enviado';
+            el0.title = 'Los cambios que estaban pendientes ya llegaron al servidor.';
+            clearTimeout(_timerTodoEnviado);
+            _timerTodoEnviado = setTimeout(() => {
+                const e = document.getElementById('_pendingSyncIndicator');
+                if (e && e.dataset.estado === 'enviado') e.remove();
+            }, 5000);
+            return;
+        }
+        if (existing && existing.dataset.estado !== 'enviado') existing.remove();
         return;
     }
-    let el = existing;
-    if (!el) {
-        el = document.createElement('div');
-        el.id = '_pendingSyncIndicator';
-        el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
-        document.body.appendChild(el);
+    _habiaPendientes = true;
+    clearTimeout(_timerTodoEnviado);
+    const el = existing || _crearIndicadorPendientes();
+    el.dataset.estado = 'pendiente';
+    const sinRed = _sinConexionAhora();
+    el.textContent = (sinRed ? 'Sin conexión: ' : '') + (soloImagenes ? `${count} imagen(es) sin enviar al servidor` : `${count} cambio(s) sin enviar`);
+    el.title = sinRed
+        ? 'No hay conexión con el servidor. Lo pendiente está guardado en este navegador y se envía solo al volver la conexión. Tocá para ver el detalle.'
+        : 'Hay cambios guardados en este dispositivo que todavía no llegaron al servidor. Se reintenta solo, no cierres el navegador sin conexión. Tocá para ver el detalle.';
+}
+function _crearIndicadorPendientes() {
+    const el = document.createElement('div');
+    el.id = '_pendingSyncIndicator';
+    el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;cursor:pointer;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.addEventListener('click', () => _alternarBandeja());
+    el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); _alternarBandeja(); } });
+    document.body.appendChild(el);
+    return el;
+}
+
+// Etiqueta de una imagen para la bandeja: "TC - nombre de la prueba - paso N" (se muestra siempre con textContent).
+function _etiquetaImagen(id) {
+    try {
+        for (const t of (typeof tests !== 'undefined' && Array.isArray(tests) ? tests : [])) {
+            for (const ev of (t.evidences || [])) {
+                if (ev && ev.uid && `${t.id}_evidence_${ev.uid}` === id) {
+                    return [t.tcId, t.name].filter(Boolean).join(' - ') + ' - paso ' + (ev.step != null ? ev.step : '?');
+                }
+            }
+        }
+    } catch (_) {}
+    return 'Imagen ' + id;
+}
+
+function _textoEstadoImagen(e) {
+    if (!e) return '';
+    if (e.estado === 'subiendo') return 'Subiendo...';
+    if (e.estado === 'faltante') return 'Falta la imagen: ' + (e.motivo || 'no está en ningún lado') + '.';
+    if (e.estado === 'error') return 'No se pudo subir: ' + (e.motivo || 'el servidor la rechazó');
+    if (e.agotado) return 'Sin enviar: ' + (e.motivo || 'sin conexión') + '. Se vuelve a intentar al abrir la página de nuevo.';
+    return 'Sin enviar: ' + (e.motivo || 'sin conexión') + '. Se reintenta solo.';
+}
+
+// Insignia de cada evidencia con imagen sin confirmar (renderEvidenceItem deja el contenedor vacío; acá se llena).
+function _actualizarInsignias() {
+    document.querySelectorAll('[data-evid-estado]').forEach((el) => {
+        const e = _estadoImagenes.get(el.getAttribute('data-evid-estado'));
+        if (!e) { el.hidden = true; el.textContent = ''; delete el.dataset.estado; return; }
+        el.hidden = false;
+        el.textContent = _textoEstadoImagen(e);
+        el.dataset.estado = e.estado;
+    });
+}
+
+function _alternarBandeja() {
+    const panel = document.getElementById('_bandejaSalida');
+    if (panel) { panel.remove(); return; }
+    _repintarBandeja(true);
+}
+
+// Bandeja de salida: lista de lo que todavía no llegó al servidor, con el motivo y un botón para reintentar ya.
+function _repintarBandeja(abrir) {
+    let panel = document.getElementById('_bandejaSalida');
+    if (!panel && !abrir) return;
+    if (!document.body) return;
+    if (!panel) {
+        panel = document.createElement('div');
+        panel.id = '_bandejaSalida';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Bandeja de salida: imágenes sin enviar');
+        panel.style.cssText = 'position:fixed;bottom:64px;right:20px;width:min(440px,calc(100vw - 40px));max-height:60vh;overflow:auto;background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-top:3px solid var(--sv-dorado);border-radius:8px;padding:12px 14px;font-size:13px;z-index:99986;box-shadow:0 6px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
+        document.body.appendChild(panel);
     }
-    el.textContent = `${count} cambio(s) sin sincronizar`;
-    el.title = 'Hay cambios guardados en este dispositivo que todavía no llegaron al servidor. Se reintenta solo, no cierres el navegador sin conexión.';
+    panel.textContent = '';
+    const titulo = document.createElement('div');
+    titulo.style.cssText = 'font-weight:700;font-size:14px;margin-bottom:8px;';
+    titulo.textContent = 'Imágenes sin enviar al servidor';
+    panel.appendChild(titulo);
+    const ids = [..._evidenciasSinConfirmar()];
+    _estadoImagenes.forEach((e, id) => { if (e.estado === 'subiendo' && !ids.includes(id)) ids.push(id); });
+    if (!ids.length) {
+        const vacio = document.createElement('div');
+        vacio.textContent = _otrosEnCola > 0
+            ? 'No hay imágenes sin enviar. Quedan otros cambios sin sincronizar; se reintentan solos.'
+            : 'No hay imágenes sin enviar.';
+        panel.appendChild(vacio);
+    }
+    ids.forEach((id) => {
+        const e = _estadoImagenes.get(id) || { estado: 'pendiente', motivo: 'sin conexión' };
+        const fila = document.createElement('div');
+        fila.className = 'bandeja-fila';
+        fila.style.cssText = 'padding:6px 0;border-top:1px solid var(--sv-linea);';
+        const nombre = document.createElement('div');
+        nombre.style.fontWeight = '600';
+        nombre.textContent = _etiquetaImagen(id);
+        const est = document.createElement('div');
+        est.style.cssText = 'color:var(--sv-texto-suave);';
+        est.textContent = _textoEstadoImagen(e);
+        fila.appendChild(nombre); fila.appendChild(est);
+        panel.appendChild(fila);
+    });
+    const pie = document.createElement('div');
+    pie.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px;';
+    const hayReintentables = ids.some(id => { const e = _estadoImagenes.get(id); return !e || e.estado === 'pendiente'; });
+    if (hayReintentables) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = 'Reintentar ahora';
+        b.addEventListener('click', () => { _flushPendingSyncQueue(true).catch(() => {}); });
+        pie.appendChild(b);
+    }
+    const c = document.createElement('button');
+    c.type = 'button'; c.textContent = 'Cerrar';
+    c.addEventListener('click', () => panel.remove());
+    pie.appendChild(c);
+    panel.appendChild(pie);
 }
 
 async function _refreshPendingSyncIndicator() {
     const all = await _pendingSyncAll();
-    _updatePendingSyncIndicator(all.length);
+    // La cola de IndexedDB más lo que se retiene en memoria (cuando IndexedDB no escribe).
+    const enCola = all.filter(i => i.kind === 'evidence');
+    _evidMemoria.forEach((e, k) => { if (!enCola.some(i => i.key === k)) enCola.push(e); });
+    _idsEvidenciaEnCola = new Set(enCola.map(i => (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '')));
+    _otrosEnCola = all.filter(i => i.kind !== 'evidence').length;
+    // Tras recargar la página la cola vuelve con lo que quedó sin enviar: se muestra con su último motivo.
+    enCola.forEach((i) => {
+        const id = (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '');
+        const e = _estadoImagenes.get(id);
+        if (!e) _estadoImagenes.set(id, { estado: 'pendiente', motivo: i.motivo || 'sin conexión', agotado: !!i.agotado });
+        else if (e.estado === 'pendiente') { e.agotado = !!i.agotado; if (!e.motivo && i.motivo) e.motivo = i.motivo; }
+    });
+    const sinConfirmar = _evidenciasSinConfirmar().size;
+    _updatePendingSyncIndicator(sinConfirmar + _otrosEnCola, _otrosEnCola === 0);
+    try { _actualizarInsignias(); } catch (_) {}
+    try { _repintarBandeja(); } catch (_) {}
     return all;
 }
 
@@ -814,7 +1066,9 @@ function _vsDocsSinGuardar() {
 // (con la sesion vencida se va al ingreso y lo local queda guardado en este navegador).
 window.addEventListener('beforeunload', (ev) => {
     if (window.VS && window.VS.Docs && window.VS.Docs.sessionExpired) return;
-    if (_vsDocsSinGuardar().length === 0) return;
+    // Imágenes subiéndose o sin enviar al servidor (en memoria o en la cola): avisar antes de cerrar.
+    const _imgSinEnviar = _hayImagenesSubiendoOPendientes();
+    if (_vsDocsSinGuardar().length === 0 && !_imgSinEnviar) return;
     ev.preventDefault();
     ev.returnValue = '';
 });
@@ -855,6 +1109,8 @@ function _clasificarEscrituraEvidencia(r) {
     if (!r) return 'reintentar';
     if (r.data && r.data.ok) return 'ok';
     const st = Number(r.status) || 0;
+    // La imagen llegó distinta de como se envió (corte o proxy en el camino): no es un rechazo, se vuelve a intentar.
+    if (r.data && r.data.reason === 'huella_no_coincide') return 'reintentar';
     if (st >= 400 && st < 500 && st !== 401 && st !== 408 && st !== 429) return 'rechazo';
     return 'reintentar';
 }
@@ -875,10 +1131,21 @@ function _avisarRechazoEvidencia(r) {
 const _EVID_MAX_INTENTOS = 8;
 async function _retryEvidenceUpload(payload) {
     if (!window.VS || !window.VS.Storage) return 'reintentar';
-    const r = await window.VS.Storage.uploadEvidence(payload.rawImageId, payload.imageData, payload.projId).catch(() => null);
-    const c = _clasificarEscrituraEvidencia(r);
-    if (c === 'rechazo') _avisarRechazoEvidencia(r);
-    return c;
+    const id = payload.rawImageId;
+    // Si en este momento se está subiendo una versión más nueva de la misma imagen, la de la cola queda para después.
+    if (_cadenaSubida.has(id)) return 'saltar';
+    // Mientras dura el reintento, una subida nueva de esta misma imagen espera su turno (la nueva siempre queda última).
+    let terminar; const turno = new Promise((ok) => { terminar = ok; });
+    _cadenaSubida.set(id, turno);
+    try {
+        _setEstadoImagen(id, 'subiendo', { projId: payload.projId });
+        const r = await window.VS.Storage.putEvidence(id, payload.imageData, payload.projId).catch(() => null);
+        const c = _aplicarResultadoSubida(id, payload.projId, r);
+        return c;
+    } finally {
+        terminar();
+        if (_cadenaSubida.get(id) === turno) _cadenaSubida.delete(id);
+    }
 }
 
 async function _retrySnapshotSync(payload) {
@@ -903,22 +1170,48 @@ async function _retryExecutionSync(payload) {
 }
 
 let _flushingPendingSync = false;
+let _flushOtraVez = false;      // llego un pedido de vaciado (p. ej. volvio la conexion) mientras se estaba vaciando: se repite al terminar
 let _reabrirAgotados = true;   // la primera pasada de cada sesion vuelve a intentar lo que se habia dado por agotado
+// Vacia la bandeja de salida. Con varias pestanas abiertas solo una la vacia a la vez (candado de la pagina); el servidor
+// ademas es idempotente, asi que un envio repetido nunca duplica nada.
 async function _flushPendingSyncQueue(ignorarEspera) {
-    if (_flushingPendingSync) return;
+    if (_flushingPendingSync) { if (ignorarEspera) _flushOtraVez = true; return; }
     if (navigator.onLine === false) return;  // ni intentar si el browser ya sabe que no hay red
     _flushingPendingSync = true;
     try {
-        const items = await _pendingSyncAll();
+        if (navigator.locks && navigator.locks.request) {
+            await navigator.locks.request('vs-bandeja-salida', { ifAvailable: true }, async (lock) => {
+                if (lock) await _vaciarBandeja(ignorarEspera);
+            });
+        } else {
+            await _vaciarBandeja(ignorarEspera);
+        }
+    } finally {
+        _flushingPendingSync = false;
+    }
+    if (_flushOtraVez) {
+        _flushOtraVez = false;
+        await _flushPendingSyncQueue(true);
+    }
+}
+async function _vaciarBandeja(ignorarEspera) {
+    {
+        const items = (await _pendingSyncAll()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));   // en el orden en que se hicieron
+        // Las imágenes que IndexedDB no pudo guardar se reintentan desde memoria, igual que las de la cola.
+        _evidMemoria.forEach((e, k) => { if (!items.some(i => i.key === k)) items.push(e); });
         const reabrir = _reabrirAgotados; _reabrirAgotados = false;
         for (const item of items) {
             let ok = false;
             if (item.kind === 'evidence') {
                 if (item.agotado && !reabrir) continue;
                 if (!ignorarEspera && item.nextAt && item.nextAt > Date.now() && !(item.agotado && reabrir)) continue;
+                // ¿Sigue pendiente? Si mientras tanto se confirmó una versión más nueva o se borró la imagen, no se sube la vieja.
+                const vigente = (await _pendingSyncAll()).some(i => i.key === item.key) || _evidMemoria.has(item.key);
+                if (!vigente) continue;
                 let c = 'reintentar';
                 try { c = await _retryEvidenceUpload(item.payload); } catch (_) { c = 'reintentar'; }
-                if (c === 'ok' || c === 'rechazo') { await _pendingSyncDelete(item.key); continue; }
+                if (c === 'saltar') continue;
+                if (c === 'ok' || c === 'rechazo') { await _quitarDeLaCola(item.payload.rawImageId); continue; }
                 item.attempts = (item.agotado && reabrir ? 0 : (item.attempts || 0)) + 1;
                 item.agotado = false;
                 if (item.attempts >= _EVID_MAX_INTENTOS) {
@@ -930,7 +1223,11 @@ async function _flushPendingSyncQueue(ignorarEspera) {
                 } else {
                     item.nextAt = Date.now() + Math.min(20000 * Math.pow(2, item.attempts), 30 * 60 * 1000);
                 }
-                await _pendingSyncPut(item);
+                const est = _estadoImagenes.get(item.payload.rawImageId);
+                if (est) { est.intentos = item.attempts; est.proximo = item.nextAt; est.agotado = !!item.agotado; item.motivo = est.motivo || item.motivo || ''; }
+                if (await _pendingSyncPut(item)) _evidMemoria.delete(item.key); else _evidMemoria.set(item.key, item);
+                // Sin conexion: no tiene sentido probar con el resto, que sigue en orden y se envia al volver (vs:reconectado).
+                if (window.VS && window.VS.Storage && window.VS.Storage.conexion && window.VS.Storage.conexion() === 'caida') break;
                 continue;
             }
             try {
@@ -941,12 +1238,28 @@ async function _flushPendingSyncQueue(ignorarEspera) {
             if (ok) await _pendingSyncDelete(item.key);
         }
         await _refreshPendingSyncIndicator();
-    } finally {
-        _flushingPendingSync = false;
     }
 }
 
-window.addEventListener('online', () => _flushPendingSyncQueue(true).catch(() => {}));
+// Reconexion efectiva (paso 1.6): al volver la red del navegador, al responder el servidor tras haber estado caido (lo avisa
+// storage-server con vs:reconectado, tambien cuando el servidor reinicia) o al abrir el proyecto, lo pendiente se envia solo,
+// completo y en orden, sin esperar ninguna espera creciente, y se ve en el indicador ("N cambios sin enviar" -> "Todo enviado").
+function _alReconectar() {
+    _reabrirAgotados = true;                       // lo que se habia dado por agotado vuelve a intentarse
+    _avisosEvidenciaDados.delete('agotado');
+    _flushPendingSyncQueue(true).catch(() => {})
+        .then(() => {
+            const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+            if (pid) return reconciliarImagenes(pid);
+        }).catch(() => {});
+}
+window.addEventListener('vs:reconectado', _alReconectar);
+['vs:sin-conexion', 'vs:reconectado', 'offline', 'online'].forEach((n) => window.addEventListener(n, () => { _refreshPendingSyncIndicator().catch(() => {}); }));
+window.addEventListener('online', () => {
+    _reabrirAgotados = true;
+    if (window.VS && window.VS.Storage && window.VS.Storage.sondearAhora) window.VS.Storage.sondearAhora().catch(() => {});
+    _flushPendingSyncQueue(true).catch(() => {});
+});
 // Volvio la red: lo que quedo esperando por falta de conexion se reintenta ya (sin esperar el turno creciente).
 window.addEventListener('online', () => {
     let hubo = false;
@@ -1188,155 +1501,130 @@ async function _pollTestExecutions() {
     } catch (_) {}
 }
 
-async function _bulkSyncImagesToServer(projectId) {
-    if (!window.VS || !window.VS.Storage) return;
-    if (!projectId) return;
-    const flagKey = `_imgSynced_${projectId}`;
-    if (localStorage.getItem(flagKey)) return;   // ya se sincronizó
-    const allImages = await getAllImagesFromDB();
-    const keys = Object.keys(allImages);
-    if (!keys.length) {
-        // Sin imágenes locales: intentar descargar del servidor (proyecto cargado de otro browser)
-        await _downloadAllEvidenceFromServer(projectId);
-        return;
-    }
-    // Pasar IDs locales directamente; bulkUploadEvidence forma los compound IDs con el projId real
-    // La base de imágenes del navegador es una sola para todos los proyectos (las claves no llevan el id del proyecto):
-    // se suben SOLO las que pertenecen a pruebas del proyecto abierto, para no meter imágenes de otro proyecto bajo este.
-    const idsPruebas = new Set((typeof tests !== 'undefined' && Array.isArray(tests) ? tests : []).map(t => String(t.id)));
-    if (!idsPruebas.size) return;   // todavia sin pruebas cargadas: no se marca como sincronizado, se reintenta al abrir
-    const esDeEsteProyecto = (k) => {
-        const m = /^(.*?)_evidence_/.exec(k);
-        if (m) return idsPruebas.has(m[1]);
-        for (const tid of idsPruebas) if (k.startsWith(tid + '_')) return true;   // claves antiguas: <prueba>_<paso>
-        return false;
+// ── Reconciliación de imágenes al abrir el proyecto (paso 1.6) ────────────────────────────────────────────
+// Reemplaza a la subida masiva única (con sus banderas _imgSynced_*) y a la bajada incremental. Compara las evidencias del
+// proyecto (las que dicen las pruebas) con el índice del servidor y, SIEMPRE por huella:
+//   (a) está en el servidor: si la copia de este navegador es la misma (su huella es la guardada o la que se recibió) no hace
+//       nada; si es distinta, gana el servidor (salvo que esa imagen tenga una subida pendiente: la cola va primero);
+//   (b) falta en el servidor y hay copia local (clave estable; las antiguas por paso se ignoran): la sube (de a 3), con el estado, la espera y la bandeja de siempre;
+//   (c) no está en ningún lado: queda marcada "falta la imagen" y se avisa UNA vez con un resumen;
+//   (d) está en el servidor pero ninguna prueba la nombra: se ignora (la reconciliación del servidor la lista).
+// Si el servidor no responde no se descarta ni se avisa nada: se vuelve a correr al reconectar (vs:reconectado).
+const _reconciliando = new Map();            // projectId -> promesa en curso (una sola corrida por proyecto)
+window._imagenesFaltantes = window._imagenesFaltantes || new Set();
+
+function reconciliarImagenes(projectId) {
+    if (!projectId || !window.VS || !window.VS.Storage) return Promise.resolve(null);
+    if (_reconciliando.has(projectId)) return _reconciliando.get(projectId);
+    const correr = async () => {
+        try { return await _reconciliarImagenes(projectId); }
+        catch (e) { console.warn('[Reconciliar] Error:', e); return null; }
     };
-    // Lo ya confirmado por el servidor en una pasada anterior no se vuelve a subir.
-    const hechasKey = `_imgSyncedIds_${projectId}`;
-    let hechas = new Set();
-    try { hechas = new Set(JSON.parse(localStorage.getItem(hechasKey) || '[]')); } catch (_) { hechas = new Set(); }
-    const toUpload = {};
-    for (const localId of keys) {
-        if (esDeEsteProyecto(localId) && !hechas.has(localId)) toUpload[localId] = allImages[localId];
-    }
-    const nSubir = Object.keys(toUpload).length;
-    let fallidas = 0;
-    if (nSubir) {
-        const res = await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => null);
-        if (res && Array.isArray(res.confirmed)) {
-            res.confirmed.forEach(k => hechas.add(k));
-            try { localStorage.setItem(hechasKey, JSON.stringify([...hechas])); } catch (_) {}
-            fallidas = (res.failed || []).length;
-            if (res.rechazo) _avisarRechazoEvidencia(res.rechazo);
-        } else {
-            fallidas = nSubir;   // sin respuesta del servidor
-        }
-    }
-    // La bandera solo se marca si el servidor confirmo TODAS; si alguna fallo, se reintenta (solo esas) en la proxima apertura.
-    if (!fallidas) localStorage.setItem(flagKey, '1');
-    console.log(`[BulkSync] ${nSubir - fallidas} de ${nSubir} imágenes subidas (de ${keys.length} locales; las demás son de otros proyectos o ya estaban confirmadas)${fallidas ? `; ${fallidas} sin confirmar, se reintenta al abrir` : ''}`);
+    // Con varias pestañas del mismo proyecto abiertas, solo una reconcilia a la vez (las demás lo ven después por el índice).
+    const p = (navigator.locks && navigator.locks.request)
+        ? navigator.locks.request('vs-reconciliar-' + projectId, { ifAvailable: true }, (lock) => lock ? correr() : null)
+        : correr();
+    const q = Promise.resolve(p).finally(() => _reconciliando.delete(projectId));
+    _reconciliando.set(projectId, q);
+    return q;
 }
 
-/**
- * Sincronización incremental de imágenes: baja del servidor solo las que
- * no están en IndexedDB local. Se ejecuta en cada inicio, sin flag de bloqueo.
- */
-async function _syncImagesFromServer(projectId) {
-    if (!window.VS || !window.VS.Storage) return;
-    if (!projectId) return;
-    try {
-        const projPrefix = projectId.replace(/[^a-zA-Z0-9_-]/g, '_') + '_';
-        const toLocalId = (compoundId) => compoundId.startsWith(projPrefix)
-            ? compoundId.slice(projPrefix.length) : compoundId;
-        const existeLocal = (localId) => new Promise(res => {
-            if (!db) { res(false); return; }
-            const req = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).get(localId);
-            req.onsuccess = () => res(!!req.result);
-            req.onerror   = () => res(false);
-        });
-        // La copia local está al día si su SHA-256 coincide con el del servidor (sin crypto.subtle se asume que sí).
-        const alDia = async (localId, shaServidor, shaOriginal) => {
-            if (!shaServidor || !(window.crypto && window.crypto.subtle)) return true;
-            try {
-                const data = await getImageFromDB(localId, { serverFallback: false });
-                if (!data) return false;
-                const i = data.indexOf(',');
-                const bin = atob(data.slice(i + 1));
-                const u8 = new Uint8Array(bin.length);
-                for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
-                const h = await window.crypto.subtle.digest('SHA-256', u8);
-                const hex = Array.from(new Uint8Array(h)).map(x => x.toString(16).padStart(2, '0')).join('');
-                // coincide con lo guardado (WebP sin pérdida) o con lo que este navegador subió (PNG original)
-                return hex === shaServidor || (!!shaOriginal && hex === shaOriginal);
-            } catch (_) { return true; }
-        };
-        // Índice liviano (huella y tamaño, sin datos): se baja únicamente lo que falta en este navegador.
-        // Antes cada chequeo traía TODAS las imágenes del proyecto en una sola respuesta.
-        const indice = window.VS.Storage.fetchEvidenceIndex ? await window.VS.Storage.fetchEvidenceIndex(projectId) : null;
-        let downloaded = 0;
-        if (indice) {
-            // Este inventario es COMPLETO -- se cachea para no consultar por una clave que ya sabemos ausente
-            // (ver _isConfirmedMissingOnServer, usado en getImageFromDB).
-            _markServerImageInventory(projectId, Object.keys(indice).map(toLocalId));
-            const faltan = [];
-            for (const compoundId of Object.keys(indice)) {
-                const localId = toLocalId(compoundId);
-                if (!(await existeLocal(localId)) || !(await alDia(localId, indice[compoundId] && indice[compoundId].sha256, indice[compoundId] && indice[compoundId].orig_sha256))) faltan.push(compoundId);
-            }
-            // En lotes de 12 por petición (el servidor limita a 200 solicitudes por minuto por IP: bajar 90 imágenes
-            // de a una agotaba el cupo y los guardados siguientes recibían 429). Si el servidor no tiene lotes, de a una.
-            const LOTE = 12;
-            for (let i = 0; i < faltan.length; i += LOTE) {
-                const grupo = faltan.slice(i, i + LOTE);
-                let resultados = window.VS.Storage.fetchEvidenceBatchByCompoundIds
-                    ? await window.VS.Storage.fetchEvidenceBatchByCompoundIds(projectId, grupo).catch(() => null) : null;
-                if (!resultados) {
-                    resultados = {};
-                    for (const compoundId of grupo) {
-                        resultados[compoundId] = await window.VS.Storage.fetchEvidenceByCompoundId(projectId, compoundId).catch(() => null);
-                    }
-                }
-                for (const compoundId of grupo) {
-                    const data = resultados[compoundId];
-                    if (!data) continue;
-                    await saveImageToDB(toLocalId(compoundId), data, { upload: false }).catch(() => {});
-                    downloaded++;
-                }
-            }
-        } else {
-            // Servidor sin índice (versión anterior): comportamiento de antes
-            const serverImages = await window.VS.Storage.fetchAllEvidence(projectId);
-            _markServerImageInventory(projectId, Object.entries(serverImages || {})
-                .filter(([, data]) => !!data).map(([compoundId]) => toLocalId(compoundId)));
-            if (!serverImages || !Object.keys(serverImages).length) return;
-            for (const [compoundId, data] of Object.entries(serverImages)) {
-                if (!data) continue;
-                if (!(await existeLocal(toLocalId(compoundId)))) {
-                    await saveImageToDB(toLocalId(compoundId), data, { upload: false }).catch(() => {});
-                    downloaded++;
-                }
-            }
+async function _reconciliarImagenes(projectId) {
+    const St = window.VS.Storage;
+    const activo = () => window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+    if (activo() !== projectId) return null;
+    const indice = St.fetchEvidenceIndex ? await St.fetchEvidenceIndex(projectId) : null;
+    if (!indice) return { sinServidor: true };                       // sin respuesta: no se descarta nada, sin avisos
+    const pref = projectId.replace(/[^a-zA-Z0-9_-]/g, '_') + '_';
+    const aCompuesto = (localId) => (pref + localId).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
+    const aLocal = (cid) => cid.startsWith(pref) ? cid.slice(pref.length) : cid;
+    // Este inventario es COMPLETO: sirve para no pedir por clave una imagen que sabemos ausente (getImageFromDB).
+    _markServerImageInventory(projectId, Object.keys(indice).map(aLocal));
+    // Las evidencias que nombran las pruebas del proyecto abierto (no un volcado de todo IndexedDB).
+    const claves = [];
+    const vistas = new Set();
+    for (const t of (typeof tests !== 'undefined' && Array.isArray(tests) ? tests : [])) {
+        for (const ev of (t.evidences || [])) {
+            if (!ev || ev.isEmpty || !(ev.hasImage || ev.image)) continue;
+            const key = evidenceImageKey(t, ev);
+            if (!vistas.has(key)) { vistas.add(key); claves.push({ key, ev, t }); }
         }
-        if (downloaded > 0) {
-            console.log(`[SyncImages] ${downloaded} imágenes nuevas descargadas del servidor`);
-            // Re-render para mostrar imágenes que acaban de llegar del servidor
-            if (typeof renderWorkArea === 'function') renderWorkArea();
-            else if (typeof renderTests === 'function') renderTests();
-        }
-    } catch (e) {
-        console.warn('[SyncImages] Error:', e);
     }
-}
+    // Lo que ya tiene un envío en curso o en la cola va primero y no se toca acá.
+    const cola = new Set((await _pendingSyncAll()).filter(i => i.kind === 'evidence').map(i => (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '')));
+    _evidMemoria.forEach((e, k) => cola.add((e.payload && e.payload.rawImageId) || String(k).replace(/^evidence:/, '')));
+    const ocupada = (key) => cola.has(key) || _cadenaSubida.has(key) || ['subiendo', 'pendiente', 'error'].includes((_estadoImagenes.get(key) || {}).estado);
+    const huellaDe = async (uri) => { try { const prep = await St.prepararEvidencia(uri); return prep && prep.sha256; } catch (_) { return null; } };
 
-/**
- * Descarga todas las imágenes de evidencia de un proyecto desde el servidor
- * y las guarda en IndexedDB local. Se llama al cargar un proyecto de otro browser.
- */
-async function _downloadAllEvidenceFromServer(projectId) {
-    if (!window.VS || !window.VS.Storage) return;
-    if (!projectId) return;
-    await _syncImagesFromServer(projectId);
-    try { localStorage.setItem(`_imgSynced_${projectId}`, '1'); } catch (_) {}
+    const subir = [], bajar = [];
+    let faltan = 0;
+    for (const { key, ev, t } of claves) {
+        if (activo() !== projectId) return null;                    // cambió de proyecto mientras tanto
+        if (ocupada(key)) continue;
+        const srv = indice[aCompuesto(key)];
+        let local = await getImageFromDB(key, { serverFallback: false });
+        if (!local && typeof ev.image === 'string' && ev.image.startsWith('data:')) local = ev.image;   // solo en memoria
+        // Las claves antiguas por paso (<prueba>_evidence_<paso>) NO se usan para subir: son globales al navegador y podrían
+        // traer la imagen de otro proyecto. Si no hay copia con la clave estable, la evidencia queda como "falta la imagen".
+        if (srv) {
+            if (!local) { bajar.push(key); continue; }
+            const h = await huellaDe(local);
+            if (h && h !== srv.sha256 && h !== srv.orig_sha256) bajar.push(key);   // distinta: gana el servidor
+            window._imagenesFaltantes.delete(key);
+            if (_estadoImagenes.get(key) && _estadoImagenes.get(key).estado === 'faltante') _setEstadoImagen(key, null);
+        } else if (local) {
+            subir.push({ key, local });
+        } else {
+            faltan++;
+            window._imagenesFaltantes.add(key);
+            _setEstadoImagen(key, 'faltante', { motivo: 'la imagen no está en este navegador ni en el servidor', projId: projectId });
+        }
+    }
+    // (b) subir lo que falta, de a 3 (el mismo cupo que el resto de las subidas de imágenes)
+    let subidas = 0, sinConfirmar = 0;
+    let i = 0;
+    const trabajador = async () => {
+        while (i < subir.length) {
+            const { key, local } = subir[i++];
+            if (activo() !== projectId) return;
+            await _subirEvidencia(key, local);
+            const e = _estadoImagenes.get(key);
+            if (!e) subidas++; else sinConfirmar++;                 // sin estado = confirmada
+        }
+    };
+    await Promise.all([trabajador(), trabajador(), trabajador()]);
+    // (a) bajar las que faltan o difieren, en lotes de 12 por pedido
+    let bajadas = 0;
+    const LOTE = 12;
+    for (let j = 0; j < bajar.length; j += LOTE) {
+        const grupo = bajar.slice(j, j + LOTE).map(aCompuesto);
+        let res = St.fetchEvidenceBatchByCompoundIds ? await St.fetchEvidenceBatchByCompoundIds(projectId, grupo).catch(() => null) : null;
+        if (!res) {
+            res = {};
+            for (const cid of grupo) res[cid] = await St.fetchEvidenceByCompoundId(projectId, cid).catch(() => null);
+        }
+        for (const cid of grupo) {
+            const data = res[cid];
+            if (!data) continue;
+            const local = aLocal(cid);
+            if (ocupada(local)) continue;                           // mientras bajaba, se subió o se cambió: no se pisa
+            await saveImageToDB(local, data, { upload: false }).catch(() => {});
+            for (const t of tests) for (const ev of (t.evidences || [])) if (ev && ev.image && evidenceImageKey(t, ev) === local) ev.image = data;
+            bajadas++;
+        }
+    }
+    if (bajadas > 0) {
+        if (typeof renderWorkArea === 'function') renderWorkArea();
+        else if (typeof renderTests === 'function') renderTests();
+    }
+    if (subidas || faltan || sinConfirmar) {
+        const partes = [];
+        if (subidas) partes.push(`${subidas} imagen(es) enviada(s) al servidor`);
+        if (faltan) partes.push(`${faltan} evidencia(s) sin imagen (no está en este navegador ni en el servidor)`);
+        if (sinConfirmar) partes.push(`${sinConfirmar} sin enviar todavía (se reintenta sola)`);
+        showNotification('Imágenes del proyecto: ' + partes.join('; ') + '.', faltan ? 'warning' : 'info', 7000);
+    }
+    return { subidas, bajadas, faltan, sinConfirmar };
 }
 
 /**
@@ -1479,10 +1767,8 @@ document.addEventListener('DOMContentLoaded', async function () {
                 && window.ValidationSuite.projects.getActiveId
                 ? window.ValidationSuite.projects.getActiveId() : null;
             if (projId) {
-                // Subir imágenes locales al server (one-time, gated por _imgSynced_)
-                await _bulkSyncImagesToServer(projId);
-                // Bajar del server imágenes que falten localmente (siempre, incremental)
-                await _syncImagesFromServer(projId);
+                // Reconciliar las imágenes del proyecto con el servidor (sube lo que falta, baja lo que difiere; por huella)
+                await reconciliarImagenes(projId);
             }
             // Las imágenes ya NO se precargan todas en memoria al arrancar: cada evidencia se trae al
             // mostrarla (renderWorkArea) y las exportaciones (PDF, AEX, sesión) las piden al momento.
@@ -1598,7 +1884,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                 const serverUpdated = newest.updated_at || 0;
                 if (serverUpdated > lastSyncFrom + 5) {  // 5s de tolerancia
                     // Descargar imágenes nuevas en background sin recargar
-                    const imageSyncPromise = _syncImagesFromServer(localId).catch(() => {});
+                    const imageSyncPromise = reconciliarImagenes(localId).catch(() => {});
                     // Intentar mergear los cambios estructurales (altas de protocolo/
                     // carpeta/test) sin pedirle al usuario que recargue la página.
                     let plan = null;
@@ -1636,7 +1922,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                             ub.querySelector('#_btnReloadUpdate').disabled = true;
                             try {
                                 await window.ValidationSuite.projects.switchTo(localId);
-                                _downloadAllEvidenceFromServer(localId).catch(() => {});
+                                reconciliarImagenes(localId).catch(() => {});
                             } catch (e) {
                                 alert('Error al actualizar: ' + e.message);
                                 ub.remove();
@@ -1676,7 +1962,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                 try {
                     await window.ValidationSuite.projects.switchTo(newest.id);
                     // Descargar imágenes de evidencia del servidor a IndexedDB local
-                    _downloadAllEvidenceFromServer(newest.id).catch(() => {});
+                    reconciliarImagenes(newest.id).catch(() => {});
                 } catch (e) {
                     alert('Error al cargar el proyecto: ' + e.message);
                     banner.remove();
@@ -1731,7 +2017,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             try { renderTests(); } catch (_) {}
             try { if (typeof renderWorkArea === 'function') renderWorkArea(); } catch (_) {}
             saveToStorage().catch(() => {});
-            _syncImagesFromServer(pid).catch(() => {});
+            reconciliarImagenes(pid).catch(() => {});
         }
         if (conflicts.length) {
             showNotification(`⚠ ${conflicts.length} elemento(s) fueron modificados en otra sesión: se conservó la versión del servidor`, 'error');
@@ -3305,6 +3591,15 @@ async function buildAexFromGestor() {
         return coincide;
     };
 
+    // La huella canónica de la evidencia es la de lo GUARDADO en el servidor (sha256 del índice). Si la copia local es la que
+    // se subió (su huella es la recibida, o ya la guardada), el anexo declara la del servidor; si no hay índice, la local.
+    const _huellaCanonica = (t, ev, h) => {
+        if (!_indiceServidor || !_indiceServidor.idx || !h) return h;
+        const cid = (_indiceServidor.pid + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
+        const e = _indiceServidor.idx[cid];
+        return e && e.sha256 && (h === e.sha256 || h === e.orig_sha256) ? e.sha256 : h;
+    };
+
     // Stats por estado del TC
     const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
     testsConEvidencia.forEach(t => {
@@ -3362,7 +3657,7 @@ async function buildAexFromGestor() {
             cameraMake: (ev.exif && ev.exif.cameraMake) || ev.cameraMake || null,
             cameraModel: (ev.exif && ev.exif.cameraModel) || ev.cameraModel || null,
             size: ev.size || ((ev.exif && ev.exif.size) ? ev.exif.size : null),
-            hash: huellaGuardada.get(ev) || null,
+            hash: _huellaCanonica(t, ev, huellaGuardada.get(ev)) || null,
             hashTipo: 'guardada',
             hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev))
         }));
@@ -7845,7 +8140,7 @@ function renderEvidenceItem(evidence, index, test) {
                     _imagenFallo(evidence);
                 }
             }, 45000);
-            // Copia local primero (IndexedDB) y el servidor solo si falta. _syncImagesFromServer mantiene esa
+            // Copia local primero (IndexedDB) y el servidor solo si falta. reconciliarImagenes mantiene esa
             // copia al día comparando huellas SHA-256 contra el índice del servidor, así que ya no hace falta
             // consultar al servidor por CADA evidencia que se muestra: con la carga bajo demanda eso superaba el
             // límite de 200 solicitudes por minuto (429) y dejaba sin guardar todo lo que venía después.
@@ -7908,6 +8203,7 @@ function renderEvidenceItem(evidence, index, test) {
                  onclick="openEvidenceFullsize('${escapeJsAttr(test.id)}', ${pasoNum})"
                  title="Click para ver tamaño completo">
             <div class="evidence-description">${escUsuario(evidence.description || 'Sin descripción')}</div>
+            <div class="evidencia-estado" data-evid-estado="${escUsuario(evidenceImageKey(test, evidence))}" role="status" ${_estadoImagenes.has(evidenceImageKey(test, evidence)) ? '' : 'hidden'} style="font-size:12px;font-weight:600;color:var(--sv-atencion);margin:4px 0;">${escUsuario(_textoEstadoImagen(_estadoImagenes.get(evidenceImageKey(test, evidence))))}</div>
             <div class="evidence-metadata">
                 <span class="evidence-resultado ${resultadoClass}">${escUsuario(resultado)}</span>
                 ${evidence.captureTimestamp
@@ -9000,7 +9296,7 @@ function compressImage(img, callback, sourceType = 'unknown') {
     ctx.drawImage(img, 0, 0, width, height);
 
     // Capturas de pantalla: PNG SIN PÉRDIDA (con texto pesa menos que un JPEG de calidad 0,95 y no deja artefactos;
-    // el servidor lo guarda como WebP sin pérdida, ~4 veces más chico). Fotos, o un PNG demasiado grande: JPEG.
+    // el servidor lo comprime una sola vez, sin pérdida, al recibirlo). Fotos, o un PNG demasiado grande: JPEG.
     const PNG_MAX_BYTES = 1.6 * 1024 * 1024;
     const entregar = (blob) => {
         const reader = new FileReader();

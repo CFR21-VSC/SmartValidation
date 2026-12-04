@@ -184,6 +184,7 @@ _f("R21", "GET", "re:_RE_PROJ_DOC_FIRMAS_COMMENTS", "accion", "/api/projects/{P}
 _f("R22", "GET", "re:_RE_EXECUTIONS", "accion", "/api/projects/{P}/executions", "leer_ejecucion")
 _f("R23", "GET", "re:_RE_EVIDENCE_BULK", "accion", "/api/projects/{P}/evidence?index=1", "leer_reporte_ejecuciones")
 _f("R24", "GET", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C}", "leer_reporte_ejecuciones")
+_f("R24b", "GET", "re:_RE_EVIDENCE_FILE", "accion", "/api/projects/{P}/evidence/{C}/file", "leer_reporte_ejecuciones")
 _f("R25", "GET", "re:_RE_PROJ_PHOTOS", "accion", "/api/projects/{P}/photos", "leer_ejecucion")
 _f("R26", "GET", "re:_RE_PROJ_PHOTO_ID", "accion", "/api/projects/{P}/photos/x", "leer_ejecucion")
 _f("R27", "GET", "re:_RE_PROJ_SNAPSHOT", "accion", "/api/projects/{P}/snapshot", "leer_ejecucion")
@@ -277,6 +278,7 @@ _f("R91b", "DELETE", "re:_RE_PROJ_MEMBER_ONE", "accion", "/api/projects/{P}/memb
 _f("R92", "DELETE", "re:_RE_ADMIN_USER_ID", "accion", "/admin/users/{U}", "gestionar_usuarios")
 # PUT / PATCH
 _f("R93", "PUT", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}", "escribir_documentos", {})
+_f("R93b", "PUT", "re:_RE_EVIDENCE_FILE", "accion", "/api/projects/{P}/evidence/{C}/file", "registrar_ejecucion", {})
 _f("R94", "PATCH", "sw:/admin/", "guarda", "/admin/x", cuerpo={})
 _f("R95", "PATCH", "re:_RE_ADMIN_USER_ID", "accion", "/admin/users/{U}", "gestionar_usuarios",
    {"display_name": "Otro"})

@@ -81,7 +81,7 @@ const N = 30;
     await B.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
     await B.evaluate((pid) => window.ValidationSuite.projects.switchTo(pid).catch(() => {}), PID);
     await esperar(3500); await B.waitForLoadState('domcontentloaded'); await esperar(1500);
-    await B.evaluate((pid) => _downloadAllEvidenceFromServer(pid), PID);
+    await B.evaluate((pid) => reconciliarImagenes(pid), PID);
     await esperar(3500);   // el arranque también sincroniza imágenes (3 s): se cuentan todas las peticiones
     const hay = await B.evaluate(async (n) => {
       const t = tests[0]; let c = 0;
@@ -98,7 +98,7 @@ const N = 30;
 
     // 5) segunda sincronización: ya las tiene, no baja nada
     reqs.length = 0;
-    await B.evaluate((pid) => _syncImagesFromServer(pid), PID); await esperar(1500);
+    await B.evaluate((pid) => reconciliarImagenes(pid), PID); await esperar(1500);
     ok(reqs.filter(u => /\/evidence\/[^?]+$/.test(u) && !/\/batch$/.test(u)).length === 0, 'una segunda sincronización no vuelve a bajar ninguna imagen');
 
     // 6) mostrar las evidencias NO consulta al servidor por cada una (copia local primero): evita el límite
@@ -118,7 +118,7 @@ const N = 30;
     });
     await A.evaluate(async ([cid, nueva]) => { await window.VS.Storage.uploadEvidence(cid.replace(/^proj_[0-9]+_[a-z0-9]+_/, ''), nueva); }, [cid, nueva]);
     reqs.length = 0;
-    await B.evaluate((pid) => _syncImagesFromServer(pid), PID); await esperar(2000);
+    await B.evaluate((pid) => reconciliarImagenes(pid), PID); await esperar(2000);
     ok(reqs.filter(u => /\/evidence\/[^?]+$/.test(u)).length === 1, 'la sincronización bajó solo la imagen cuya huella cambió (1 petición)');
 
     // 8) la precarga previa a exportar pide solo las imágenes que necesita, en lote, y no el volcado de todas

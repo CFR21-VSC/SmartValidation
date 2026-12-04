@@ -18,7 +18,7 @@ from test_hallazgos_servidor import Srv
 SECRET = "t" * 40
 P = "proj_1900000301_aaaaaa"
 Q = "proj_1900000302_bbbbbb"
-PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-prueba").decode()
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-prueba").decode()
 MB = 1024 * 1024
 
 
@@ -93,6 +93,9 @@ def test_borrar_proyecto_limpia_todo_menos_auditoria(ent):
 
 # ---------- 2. tope por proyecto ----------
 
+PNG_GRANDE = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 200).decode()   # 208 bytes reales
+
+
 def _fijar_uso(ent, p, total):
     """Deja la evidencia del proyecto con un uso declarado (size_bytes) sin guardar bytes reales."""
     c = ent.con()
@@ -105,13 +108,13 @@ def _fijar_uso(ent, p, total):
 
 def test_subida_que_supera_tope_da_413(ent):
     _fijar_uso(ent, Q, 500 * MB - 10)
-    r = ent.llamar("ana", "POST", f"/api/projects/{Q}/evidence/{cid(Q, 'nueva')}", {"data": PNG * 2})
+    r = ent.llamar("ana", "POST", f"/api/projects/{Q}/evidence/{cid(Q, 'nueva')}", {"data": PNG_GRANDE})
     assert r.status_code == 413
     j = r.json()
     assert j["reason"] == "tope_proyecto" and "error" in j and "500" in j["error"]
     assert ent.n("SELECT COUNT(*) FROM evidence_images WHERE compound_id=?", cid(Q, "nueva")) == 0
     # masiva: todo o nada
-    r = ent.llamar("ana", "POST", f"/api/projects/{Q}/evidence", {"images": {cid(Q, "m1"): PNG * 2}})
+    r = ent.llamar("ana", "POST", f"/api/projects/{Q}/evidence", {"images": {cid(Q, "m1"): PNG_GRANDE}})
     assert r.status_code == 413 and r.json()["reason"] == "tope_proyecto"
     assert ent.n("SELECT COUNT(*) FROM evidence_images WHERE compound_id=?", cid(Q, "m1")) == 0
 

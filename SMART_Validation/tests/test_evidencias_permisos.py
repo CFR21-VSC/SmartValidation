@@ -31,7 +31,7 @@ PW = "clave-de-prueba-1"
 
 
 def _png(tag: str) -> str:
-    return "data:image/png;base64," + base64.b64encode(b"\x89PNG-fake-" + tag.encode()).decode()
+    return "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n-fake-" + tag.encode()).decode()
 
 
 A_IMG, B_IMG = PA + "_img1", PB + "_img1"

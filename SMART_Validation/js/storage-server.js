@@ -62,6 +62,39 @@
     });
   }
 
+  // ── Estado de la conexión con el servidor (paso 1.6: reconexión efectiva) ─────────────────────────
+  // 'caida' = el último pedido no llegó (error de red o 502/504 del proxy) o el navegador dijo que no hay red. Mientras está
+  // caída se sondea /health cada 5 s; apenas responde (o llega cualquier pedido) se pasa a 'ok' y se avisa con el evento
+  // `vs:reconectado`, que dispara el envío de todo lo pendiente (sin esperar a que venza ninguna espera creciente).
+  let _conexion = "ok";
+  let _sonda = null;
+  function _emitir(nombre) { try { global.dispatchEvent(new CustomEvent(nombre)); } catch (_) {} }
+  function _marcarRed(llega) {
+    if (llega) {
+      if (_conexion === "caida") {
+        _conexion = "ok";
+        if (_sonda) { clearInterval(_sonda); _sonda = null; }
+        _emitir("vs:reconectado");
+      }
+    } else if (_conexion === "ok") {
+      _conexion = "caida";
+      _emitir("vs:sin-conexion");
+      if (!_sonda) _sonda = setInterval(_sondear, 5000);
+    }
+  }
+  async function _sondear() {
+    try {
+      const res = await fetch(BASE + "/health", { cache: "no-store" });
+      _marcarRed(res.ok);
+    } catch (_) { /* sigue caída */ }
+  }
+  if (global.addEventListener) {
+    global.addEventListener("offline", () => _marcarRed(false));
+    global.addEventListener("online", () => { if (_conexion === "caida") _sondear(); });
+  }
+  // Un 502 o 504 es el proxy diciendo que el servidor no está (por ejemplo, reiniciando): cuenta como conexión caída.
+  const _llega = (res) => res.status !== 502 && res.status !== 504;
+
   async function _apiFetch(method, path, body) {
     try {
       const opts = {
@@ -76,6 +109,7 @@
         else opts.body = txt;
       }
       let res = await fetch(BASE + path, opts);
+      _marcarRed(_llega(res));
       // Límite de peticiones del servidor (429): las lecturas se reintentan respetando Retry-After,
       // en vez de devolver "sin datos" y dejar la pantalla mostrando solo la copia local.
       for (let intento = 1; method === "GET" && res.status === 429 && intento <= 3; intento++) {
@@ -92,6 +126,7 @@
       const json = await res.json().catch(() => ({}));
       return { status: res.status, data: json };
     } catch (_) {
+      _marcarRed(false);
       return null;   // server unreachable — caller handles gracefully
     }
   }
@@ -274,8 +309,126 @@
     return r;
   }
 
+  // ── Imágenes de evidencia: subida confirmada con huella ────────────────────────────────────────────
+  // El navegador sube la captura TAL CUAL y manda la huella (SHA-256) de lo que envía. El servidor la verifica contra lo que
+  // recibió, valida el tipo real y comprime UNA vez, sin pérdida, con el mejor método (igual para todos los navegadores).
+  // Responde dos huellas: `sha256_recibido` (la de lo enviado) y `sha256` (la de lo guardado, la canónica). La imagen queda
+  // "confirmada" solo si `sha256_recibido` coincide con la calculada acá; `sha256` pasa a ser la huella de la evidencia.
+  const _prepMemo = new Map();             // imagen (texto) -> promesa de su preparación: la huella se calcula una sola vez
+
+  function _hex(u8) { let s = ""; for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0"); return s; }
+  // SHA-256 de respaldo (solo si el navegador no ofrece crypto.subtle, que exige https o localhost): sin él la imagen
+  // no se podría confirmar con huella. Es el algoritmo estándar; se prueba contra node en tests/ui.
+  const _K256 = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+  function _sha256Js(u8) {
+    const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    const largo = u8.length, total = ((largo + 9 + 63) >> 6) << 6;
+    const m = new Uint8Array(total); m.set(u8); m[largo] = 0x80;
+    const dv = new DataView(m.buffer);
+    dv.setUint32(total - 8, Math.floor(largo / 0x20000000)); dv.setUint32(total - 4, (largo << 3) >>> 0);
+    const w = new Uint32Array(64), rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < total; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const a = w[i - 15], b = w[i - 2];
+        w[i] = (w[i - 16] + (rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3)) + w[i - 7] + (rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10))) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + _K256[i] + w[i]) >>> 0;
+        const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+        hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    let out = ""; for (let i = 0; i < 8; i++) out += h[i].toString(16).padStart(8, "0");
+    return out;
+  }
+  async function _sha256Bytes(u8) {
+    if (global.crypto && global.crypto.subtle) return _hex(new Uint8Array(await global.crypto.subtle.digest("SHA-256", u8)));
+    return _sha256Js(u8);
+  }
+
+  /** Tipo REAL por la firma de los bytes (no por lo que diga el texto): 'image/png' | 'image/jpeg' | 'image/webp' | null. */
+  function _tipoPorFirma(u8) {
+    if (u8.length >= 8 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) return "image/png";
+    if (u8.length >= 3 && u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return "image/jpeg";
+    if (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+        u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return "image/webp";
+    return null;
+  }
+
+  function _dataUriABytes(uri) {
+    if (typeof uri !== "string" || !uri.startsWith("data:")) return null;
+    const i = uri.indexOf(",");
+    if (i < 0 || !/;base64$/i.test(uri.slice(0, i))) return null;
+    try {
+      const bin = atob(uri.slice(i + 1));
+      const u8 = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+      return u8;
+    } catch (_) { return null; }
+  }
+
+  function _bytesADataUri(u8, mime) {
+    return new Promise((ok, mal) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result); r.onerror = () => mal(r.error);
+      r.readAsDataURL(new Blob([u8], { type: mime }));
+    });
+  }
+
+  /** Prepara una imagen para subirla: {bytes, mime, sha256, dataUri, original}. NO se recomprime: se sube tal cual (la
+   *  compresión la hace el servidor, una sola vez). Se memoriza por imagen: reintentos y guardados repetidos no vuelven a
+   *  calcular la huella. */
+  function _preparar(entrada) {
+    const esTexto = typeof entrada === "string";
+    if (esTexto && _prepMemo.has(entrada)) return _prepMemo.get(entrada);
+    const p = (async () => {
+      let u8 = null;
+      if (esTexto) u8 = _dataUriABytes(entrada);
+      else if (entrada && typeof entrada.arrayBuffer === "function") u8 = new Uint8Array(await entrada.arrayBuffer());
+      if (!u8 || !u8.length) throw new Error("imagen_ilegible");
+      const mime = _tipoPorFirma(u8) || "application/octet-stream";
+      const sha256 = await _sha256Bytes(u8);
+      const dataUri = esTexto ? entrada : await _bytesADataUri(u8, mime);
+      return { bytes: u8, mime, sha256, dataUri, original: u8.length };
+    })();
+    if (esTexto) {
+      if (_prepMemo.size >= 16) _prepMemo.delete(_prepMemo.keys().next().value);
+      _prepMemo.set(entrada, p);
+      p.catch(() => { _prepMemo.delete(entrada); });
+      // la imagen ya preparada se reconoce también por su propio texto: volver a prepararla no hace nada
+    }
+    return p;
+  }
+
+  /** PUT/POST binario (misma política de 401 que _apiFetch). null si no se pudo contactar al servidor. */
+  async function _apiBinary(method, path, body, headers) {
+    try {
+      const res = await fetch(BASE + path, { method, credentials: "include", headers, body });
+      _marcarRed(_llega(res));
+      if (res.status === 401) {
+        const errData = await res.json().catch(() => ({}));
+        _handleUnauthorized(errData);
+        return null;
+      }
+      const json = await res.json().catch(() => ({}));
+      return { status: res.status, data: json };
+    } catch (_) { _marcarRed(false); return null; }
+  }
+
   const Storage = {
     isAvailable() { return _available; },
+
+    /** 'ok' | 'caida': estado de la conexión con el servidor según el último pedido. */
+    conexion() { return _conexion; },
+    /** Sondea ya (sin esperar los 5 s): lo usa la pantalla cuando el navegador dice que volvió la red. */
+    sondearAhora() { return _sondear(); },
 
     /**
      * Push snapshot to server. Returns a Promise — awaitable when called from createNew()
@@ -483,18 +636,55 @@
       return r.data.snapshot || null;
     },
 
-    /** Sube una imagen al servidor. Retorna Promise (awaitable). rawImageId es el ID local (sin prefijo). */
-    uploadEvidence(rawImageId, base64data, projectId) {
-      if (!rawImageId || !base64data) return Promise.resolve(null);
-      // projectId: el reintento de la cola sube bajo el proyecto con el que se encolo, no bajo el que este abierto ahora
+    /** Prepara una imagen para subirla (huella de lo que se envía): {bytes, mime, sha256, dataUri}. Rechaza si no se puede leer. */
+    prepararEvidencia(entrada) { return _preparar(entrada); },
+
+    /**
+     * Sube UNA imagen en binario y la da por confirmada solo si el servidor devuelve la misma huella que calculó el navegador.
+     * `entrada`: data URI o Blob. rawImageId es el ID local (sin prefijo).
+     * Devuelve null si no hay proyecto o no se pudo contactar al servidor; si no, {status, ok, sha256, data, dataUri, creada}:
+     * `ok` es true solo con 200/201 y huella igual; `data.ok` y `status` tienen el mismo sentido que en uploadEvidence.
+     * Un servidor sin la ruta nueva (404/405 sin motivo) cae al POST JSON de antes.
+     */
+    async putEvidence(rawImageId, entrada, projectId) {
+      if (!rawImageId || !entrada) return null;
       const projId = projectId || (global.ValidationSuite && global.ValidationSuite.projects &&
                       global.ValidationSuite.projects.getActiveId()) || null;
-      if (!projId) return Promise.resolve(null);
+      if (!projId) return null;
       const compoundId = (projId + "_" + rawImageId).replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 300);
-      return _apiFetch("POST",
-        `/api/projects/${encodeURIComponent(projId)}/evidence/${encodeURIComponent(compoundId)}`,
-        { data: base64data }
-      ).catch(() => null);
+      let prep;
+      try { prep = await _preparar(entrada); }
+      catch (_) {
+        return { status: 415, ok: false, data: { ok: false, reason: "imagen_ilegible", error: "La imagen no se pudo leer: no se envió." } };
+      }
+      const huella = prep.sha256;
+      const ruta = `/api/projects/${encodeURIComponent(projId)}/evidence/${encodeURIComponent(compoundId)}`;
+      let r = await _apiBinary("PUT", ruta + "/file", prep.bytes, { "Content-Type": prep.mime, "X-Content-SHA256": huella });
+      if (r && (r.status === 404 || r.status === 405) && !(r.data && r.data.reason)) {
+        // Servidor sin la ruta binaria (vuelta atrás de versión): el POST JSON de siempre.
+        r = await _apiFetch("POST", ruta, { data: prep.dataUri });
+      }
+      if (!r) return null;
+      const d = r.data || {};
+      const aceptada = (r.status === 200 || r.status === 201) && d.ok === true;
+      // Un servidor sin la compresión (vuelta atrás) devuelve solo `sha256` = lo recibido: se acepta igual.
+      const recibida = String(d.sha256_recibido || d.sha256 || "").toLowerCase();
+      if (aceptada && recibida === huella) {
+        const guardada = typeof d.sha256 === "string" && /^[0-9a-f]{64}$/i.test(d.sha256) ? d.sha256.toLowerCase() : huella;
+        // `sha256` = huella de lo GUARDADO (canónica); `sha256Enviada` = la de lo que se envió.
+        return { status: r.status, ok: true, sha256: guardada, sha256Enviada: huella, data: d, dataUri: prep.dataUri, creada: r.status === 201 };
+      }
+      if (aceptada) {
+        // El servidor dice haber recibido otra cosa: NO se confirma (se reintenta y se ve en la bandeja).
+        return { status: r.status, ok: false, sha256: huella, dataUri: prep.dataUri, data: { ok: false, reason: "huella_distinta",
+          error: "El servidor no confirmó la misma imagen que se envió (la huella no coincide)." } };
+      }
+      return { status: r.status, ok: false, sha256: huella, data: d, dataUri: prep.dataUri };
+    },
+
+    /** Sube una imagen al servidor (compatibilidad: delega en putEvidence). Retorna Promise con {status, data} o null. */
+    uploadEvidence(rawImageId, base64data, projectId) {
+      return Storage.putEvidence(rawImageId, base64data, projectId).catch(() => null);
     },
 
     /** Deja en la auditoría del servidor el rastro de un AEX generado (el PDF no se guarda). El usuario lo pone el servidor. */
