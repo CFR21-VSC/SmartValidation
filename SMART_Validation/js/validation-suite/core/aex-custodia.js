@@ -240,6 +240,10 @@
         if (esperados.length === 0) {
             out.push({ clave: 'evidenciasSinPaso', titulo: 'Evidencias asignadas a un paso', estado: ESTADO_REVISAR,
                 resultado: 'no comprobable', detalle: 'Ningún caso trae pasos de procedimiento: las ' + evs.length + ' evidencias no se evalúan en este control.' });
+        } else if (!evs.some((e) => pasosDe[e.tcId])) {
+            // Hay casos con pasos pero ninguna evidencia de esos casos: no hay nada que evaluar (no es "0 de 0" conforme).
+            out.push({ clave: 'evidenciasSinPaso', titulo: 'Evidencias asignadas a un paso', estado: ESTADO_REVISAR,
+                resultado: 'no comprobable', detalle: 'Hay casos con pasos de procedimiento pero ninguna de las ' + evs.length + ' evidencias es de uno de ellos: no hay evidencias que evaluar en este control.' });
         } else {
             const evaluadas = evs.filter((e) => pasosDe[e.tcId]);
             const fuera = evs.length - evaluadas.length;

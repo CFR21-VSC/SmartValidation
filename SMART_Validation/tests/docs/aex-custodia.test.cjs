@@ -148,6 +148,12 @@ const ev = (o) => Object.assign({ cid: 'p_' + (o.tcId || 'x') + '_evidence_' + M
     const s = C.construir({ pruebas: [{ testId: 'iq', tcId: 'TC-IQ-001', pasos: [], criterios: CRIT, evidencias: [e1('', 20), e1(CRIT[0], 21)] }] });
     const c3 = s.controles.find((c) => c.clave === 'evidenciasSinPaso');
     ok(c3.resultado === 'no comprobable' && c3.estado === 'Revisar' && s.evidencias.every((e) => e.marcas.indexOf('Sin paso') < 0), 'ningun caso con pasos: control «no comprobable» y sin marcas');
+    // casos con pasos, pero todas las evidencias son de casos sin pasos: no hay que evaluar, no es «0 de 0» conforme
+    const d = C.construir({ pruebas: [
+      { testId: 'oq', tcId: 'TC-OQ-001', pasos: [1, 2], criterios: CRIT, evidencias: [] },
+      { testId: 'iq', tcId: 'TC-IQ-001', pasos: [], criterios: CRIT, evidencias: [e1('', 40), e1(CRIT[0], 41)] }] });
+    const c4 = d.controles.find((c) => c.clave === 'evidenciasSinPaso');
+    ok(c4.resultado === 'no comprobable' && c4.estado === 'Revisar' && !/0 de 0/.test(c4.resultado), 'casos con pasos y ninguna evidencia evaluable: «no comprobable» (Revisar), no «0 de 0» conforme');
     // el orden de los identificadores no cambia
     const tres = [e1('Paso 2', 30), e1('', 31), e1('Paso 1', 32)];
     const ids = C.identificadoresPorEvidencia([{ testId: 'iq', tcId: 'TC-IQ-001', evidencias: tres }]);
