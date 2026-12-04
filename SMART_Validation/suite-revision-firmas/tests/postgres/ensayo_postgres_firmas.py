@@ -955,6 +955,55 @@ def paso_n():
            f"{r[0]} {r2[0]} approval_signed={_eventos(p, 'approval_signed')} sealed={_eventos(p, 'document_sealed')}")
 
 
+def paso_o():
+    """NUL en textos JSON y clave foranea ajena al documento."""
+    arrancar_app()
+    m = Mundo()
+    s_, js = pedir("POST", "/users", {"username": "nul-prueba", "email": "nul-prueba@example.com",
+                                       "display_name": "Ana\u0000 Perez", "role": "cliente"}, cookie=m.sa)
+    nombre = sql("SELECT display_name FROM rf_users WHERE username='nul-prueba'")
+    anotar("o", "caracter NUL en un texto JSON: no da error interno y se guarda sin el NUL",
+           s_ == 200 and bool(nombre) and nombre[0][0] == "Ana Perez", f"estado={s_} guardado={nombre} {str(js)[:80]}")
+    # backslash + u0000 escrito como TEXTO (no es un NUL): se conserva
+    crudo = ('{"username": "nul-dos", "email": "nul-dos@example.com", '
+             '"display_name": "x\\\\u0000y", "role": "cliente"}')
+    c = http.client.HTTPConnection("127.0.0.1", APP["puerto"], timeout=30)
+    c.request("POST", "/users", body=crudo, headers={"Content-Type": "application/json", "Cookie": m.sa})
+    r = c.getresponse()
+    r.read()
+    c.close()
+    nombre2 = sql("SELECT display_name FROM rf_users WHERE username='nul-dos'")
+    anotar("o", "el texto literal backslash-u0000 (no es un NUL) se conserva",
+           r.status == 200 and bool(nombre2) and nombre2[0][0] == "x\\u0000y", f"estado={r.status} guardado={nombre2}")
+    # FK ajena al documento (consent_id inexistente, forzado con un trigger): no es "Documento no encontrado"
+    p = "ens-o-1"
+    h = m.documento(p)
+    cx = admin()
+    cur = cx.cursor()
+    cur.execute("CREATE OR REPLACE FUNCTION rf_ens_fk() RETURNS trigger AS $$ BEGIN NEW.consent_id := 987654321; "
+                "RETURN NEW; END $$ LANGUAGE plpgsql")
+    cur.execute("CREATE TRIGGER rf_ens_fk BEFORE INSERT ON rf_review_signatures FOR EACH ROW EXECUTE FUNCTION rf_ens_fk()")
+    try:
+        r = firmar_revision(m, p, h)
+    finally:
+        cur.execute("DROP TRIGGER rf_ens_fk ON rf_review_signatures")
+        cx.close()
+    anotar("o", "violacion de clave foranea ajena al documento no se disfraza de 404 'Documento no encontrado'",
+           r[0] == 500 and _firmas_de(p) == 0 and "Documento no encontrado" not in str(r[1]), f"estado={r[0]} {str(r[1])[:80]}")
+    r = firmar_revision(m, p, h)
+    anotar("o", "tras quitar el trigger la firma funciona", r[0] == 200, f"{r[0]}")
+    # variable de lock_timeout mal escrita: no tumba el arranque (defecto + aviso) y el pool tiene los topes de red
+    e = entorno_app()
+    e["RF_PG_LOCK_TIMEOUT_MS"] = "cinco segundos"
+    res = subprocess.run([sys.executable, "-c",
+                          "from app import db; db.init_db(); db.get_db().execute('SELECT 1'); "
+                          "print(db.LOCK_TIMEOUT_MS, db._pg_pool._kwargs.get('connect_timeout'), "
+                          "db._pg_pool._kwargs.get('keepalives'))"],
+                         cwd=RAIZ_FIRMAS, env=e, capture_output=True, text=True, timeout=60)
+    anotar("o", "RF_PG_LOCK_TIMEOUT_MS mal escrita: arranca con el valor por defecto y avisa; pool con connect_timeout y keepalives",
+           res.returncode == 0 and res.stdout.split() == ["5000", "10", "1"] and "RF_PG_LOCK_TIMEOUT_MS" in res.stderr,
+           f"salida={res.stdout.strip()!r} aviso={'RF_PG_LOCK_TIMEOUT_MS' in res.stderr} {res.stderr.strip()[-120:]}")
+
 def _tiene_columna(tabla, col):
     return bool(sql("SELECT 1 FROM information_schema.columns WHERE table_name=%s AND column_name=%s", [tabla, col]))
 
@@ -962,8 +1011,10 @@ def _tiene_columna(tabla, col):
 # ------------------------------------------------------------------ principal
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--solo", default="", help="letras de los pasos a correr, p. ej. --solo o (a se corre siempre si hace falta)")
     ap.add_argument("--mantener", action="store_true", help="no borrar el contenedor al terminar")
     args = ap.parse_args()
+    args.solo = set(args.solo.replace(',', '')) if args.solo else None
     try:
         import psycopg2  # noqa: F401
     except ImportError:
@@ -979,7 +1030,10 @@ def main():
                            ("i) firma vs borrar proyecto", paso_i),
                            ("j) editar vs firmar", paso_j), ("k) firma de aprobacion vs reabrir/borrar", paso_k),
                            ("l) ronda y cierre vs reabrir", paso_l), ("m) bloqueo largo y corte del cliente", paso_m),
-                           ("n) auditoria atomica", paso_n)):
+                           ("n) auditoria atomica", paso_n),
+                           ("o) NUL en textos y clave foranea ajena", paso_o)):
+            if args.solo and nombre[0] not in args.solo:
+                continue
             print(nombre, flush=True)
             try:
                 fn()

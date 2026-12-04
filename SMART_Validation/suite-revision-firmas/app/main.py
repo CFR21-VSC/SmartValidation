@@ -14,6 +14,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, security
+from .sanitize import QuitarNulJSON
 from .db import RequestDBScope, get_db, init_db, release_db
 from .routers import auth, book, bridge, documents, process_mining, projects, signatures, users
 from .routers.documents import me_router
@@ -66,6 +67,7 @@ async def _security_headers(request: Request, call_next):
 
 # Alcance de base de datos por pedido (conexión devuelta al pool al terminar CADA pedido, en el hilo que
 # sea). Se agrega el último = el más externo, para que el alcance exista ya en los otros middlewares.
+app.add_middleware(QuitarNulJSON)  # PostgreSQL no admite NUL en textos; se quita de todo cuerpo JSON en un solo lugar
 app.add_middleware(RequestDBScope)
 
 app.include_router(auth.router)

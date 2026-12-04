@@ -111,13 +111,32 @@ if USE_PG:
             _pg_pool = psycopg2.pool.ThreadedConnectionPool(
                 2, POOL_MAX, DATABASE_URL, sslmode="require",
                 options=f"-c lock_timeout={LOCK_TIMEOUT_MS}",
+                # Un corte silencioso de red (sin RST) no debe dejar colgado el SELECT 1 ni una sentencia:
+                # conexión inicial con tope y keepalives TCP para detectar el par caído.
+                connect_timeout=10, keepalives=1, keepalives_idle=30, keepalives_interval=10,
+                keepalives_count=3, tcp_user_timeout=30000,
             )
 
     POOL_MAX = 20
     # Tope de espera por un bloqueo de fila (FOR UPDATE de las firmas, borrados, reaperturas). Pasado ese
     # tiempo Postgres corta la sentencia con 55P03 y la ruta responde 409 "reintentá" en vez de retener
     # una conexión del pool sin límite.
-    LOCK_TIMEOUT_MS = int(os.environ.get("RF_PG_LOCK_TIMEOUT_MS", "5000"))
+    def _env_ms(nombre: str, defecto: int) -> int:
+        """Entero positivo desde el entorno; un valor mal escrito NO tumba el arranque: se usa el defecto y se avisa."""
+        crudo = os.environ.get(nombre, "")
+        if not crudo.strip():
+            return defecto
+        try:
+            valor = int(crudo.strip())
+            if valor <= 0:
+                raise ValueError
+            return valor
+        except ValueError:
+            sys.stderr.write(f"[db] {nombre}={crudo!r} no es un entero positivo; se usa {defecto}\n")
+            return defecto
+
+    LOCK_TIMEOUT_MS = _env_ms("RF_PG_LOCK_TIMEOUT_MS", 5000)
+    INIT_LOCK_TIMEOUT_MS = 30000  # migraciones de arranque: pueden esperar más que un pedido
     INTEGRITY_ERRORS: tuple = (psycopg2.IntegrityError,)
     # En Postgres la fila se bloquea de verdad; en SQLite BEGIN IMMEDIATE ya serializa a los escritores.
     FOR_UPDATE = " FOR UPDATE"
@@ -377,6 +396,16 @@ def init_db() -> None:
     with open(_SCHEMA_PATH, encoding="utf-8") as f:
         schema = f.read()
     db = get_db()
+    if USE_PG:
+        db.execute(f"SET lock_timeout = {INIT_LOCK_TIMEOUT_MS}")
+    try:
+        _init_db_body(db, schema)
+    finally:
+        if USE_PG:
+            db.execute("RESET lock_timeout")  # vuelve al valor de las opciones de conexión (el de los pedidos)
+
+
+def _init_db_body(db, schema: str) -> None:
     db.executescript(schema)
     db.commit()
     _migrate_legacy_corrections(db)
@@ -1014,24 +1043,35 @@ def _migrate_legacy_corrections(db) -> None:
 
 
 def translate_db_error(exc: BaseException, *, unique: "tuple[int, str] | None" = None,
-                       fk: "tuple[int, str] | None" = None):
+                       fk: "tuple | None" = None, fk_check=None):
     """Traduce un error de base conocido a una HTTPException limpia, o devuelve None si no es uno de los
     casos que una ruta sabe explicar (entonces se re-lanza el original, con su traza).
 
       - bloqueo vencido (lock_timeout, pgcode 55P03)  -> 409 "otra persona está modificando..."
-      - violación de UNICIDAD (23505 / "UNIQUE" en SQLite) -> `unique` si se pasó
-      - violación de clave FORÁNEA (23503 / "FOREIGN KEY")  -> `fk` si se pasó
-    Cualquier otra violación de integridad (NOT NULL, CHECK...) NO se disfraza: devuelve None."""
+      - violación de UNICIDAD (23505 / "UNIQUE constraint failed" en SQLite) -> `unique` = (estado, mensaje)
+      - violación de clave FORÁNEA -> `fk` = (estado, mensaje[, fragmento del nombre de la restricción]).
+        En Postgres solo cuenta si el nombre de la restricción contiene el fragmento (p. ej. "document_id"):
+        una FK de otra tabla (usuario, consentimiento...) es un defecto de datos y NO se disfraza. SQLite no
+        informa la restricción: ahí `fk_check()` (si se pasó) decide releyendo si el objeto realmente falta.
+    Cualquier otra violación de integridad (NOT NULL, CHECK...) devuelve None."""
     from fastapi import HTTPException
     code = getattr(exc, "pgcode", None)
     texto = str(exc)
     if code == "55P03":
         return HTTPException(409, "Otra persona está modificando este documento — esperá unos segundos y reintentá")
-    es_integridad = isinstance(exc, INTEGRITY_ERRORS)
-    if es_integridad and unique and (code == "23505" or (code is None and "UNIQUE" in texto.upper())):
+    if not isinstance(exc, INTEGRITY_ERRORS):
+        return None
+    if unique and (code == "23505" or (code is None and "UNIQUE constraint failed" in texto)):
         return HTTPException(unique[0], unique[1])
-    if es_integridad and fk and (code == "23503" or (code is None and "FOREIGN KEY" in texto.upper())):
-        return HTTPException(fk[0], fk[1])
+    if fk:
+        if code == "23503":
+            diag = getattr(exc, "diag", None)
+            nombre = (getattr(diag, "constraint_name", None) or "")
+            if len(fk) < 3 or fk[2] in nombre:
+                return HTTPException(fk[0], fk[1])
+        elif code is None and "FOREIGN KEY constraint failed" in texto:
+            if fk_check is None or fk_check():
+                return HTTPException(fk[0], fk[1])
     return None
 
 

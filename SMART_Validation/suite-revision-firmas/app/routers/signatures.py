@@ -93,7 +93,7 @@ def _verify_pin(db, user_id: str, pin: str) -> None:
 # ─── 5.1 Firma de Revisión ────────────────────────────────────────────────────
 
 
-def _abort(db, exc, *, project_id, doc_type, user, evento, unique=None, fk=None):
+def _abort(db, exc, *, project_id, doc_type, user, evento, doc_id=None, unique=None, fk=None):
     """Deshace la transacción abierta y decide qué se responde. Devuelve la HTTPException a lanzar (una
     ya levantada por la ruta, o la traducción limpia de un bloqueo vencido / unicidad / clave foránea), o
     None si es un error inesperado (se re-lanza el original, con su traza). Cada rechazo por carrera deja
@@ -102,7 +102,13 @@ def _abort(db, exc, *, project_id, doc_type, user, evento, unique=None, fk=None)
         db.execute("ROLLBACK")
     except Exception:
         pass
-    out = exc if isinstance(exc, HTTPException) else translate_db_error(exc, unique=unique, fk=fk)
+    # FK: solo la del DOCUMENTO se traduce (en SQLite, releyendo si el documento falta); las demás
+    # (usuario, consentimiento...) son defectos de datos y siguen siendo error con registro.
+    def _documento_falta() -> bool:
+        return doc_id is not None and db.execute("SELECT 1 FROM rf_documents WHERE id=?", (doc_id,)).fetchone() is None
+
+    out = exc if isinstance(exc, HTTPException) else translate_db_error(
+        exc, unique=unique, fk=fk, fk_check=_documento_falta)
     if out is not None:
         try:
             log_event(project_id, doc_type, user, evento, f"{user['u']}: rechazado ({out.status_code}) {out.detail}")
@@ -212,7 +218,7 @@ def sign_review(
     except Exception as exc:
         out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="review_sign_rejected",
                      unique=(status.HTTP_409_CONFLICT, "Ya firmaste la revisión de este documento"),
-                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+                     doc_id=doc["id"], fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado", "document_id"))
         if out is None or out is exc:
             raise
         raise out from exc
@@ -308,7 +314,7 @@ def close_review(project_id: str, doc_type: str, body: CloseReviewBody, user: di
         db.execute("COMMIT")
     except Exception as exc:
         out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="review_close_rejected",
-                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+                     doc_id=doc["id"], fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado", "document_id"))
         if out is None or out is exc:
             raise
         raise out from exc
@@ -435,7 +441,7 @@ def create_approval_round(
         db.execute("COMMIT")
     except Exception as exc:
         out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="approval_round_rejected",
-                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+                     doc_id=doc["id"], fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado", "document_id"))
         if out is None or out is exc:
             raise
         raise out from exc
@@ -643,7 +649,7 @@ def sign_approval(
     except Exception as exc:
         out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="approval_sign_rejected",
                      unique=(status.HTTP_409_CONFLICT, "Ya firmaste esta ronda"),
-                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+                     doc_id=doc["id"], fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado", "document_id"))
         if out is None or out is exc:
             raise
         raise out from exc
