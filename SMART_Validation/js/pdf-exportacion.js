@@ -1162,6 +1162,14 @@ function _pdfPasoProcedimiento(ev, test) {
     return { paso: p.paso != null ? p.paso : num, instruccion: String(p.instruccion || ''), esperado: String(p.resultadoEsperado || '') };
 }
 
+// Fecha en que se finalizo una prueba: la que escribe la aplicacion (finalizedDate) o, en datos viejos, finalizationDate. null si no hay una valida.
+function _pdfFechaFinalizacion(test) {
+    const crudo = test && (test.finalizedDate || test.finalizationDate);
+    if (!crudo) return null;
+    const d = new Date(crudo);
+    return isNaN(d.getTime()) ? null : d;
+}
+
 function _pdfFechaHoraCompleta(fecha) {
     if (!fecha) return '';
     const d = new Date(fecha);
@@ -2025,10 +2033,10 @@ function buildPDFTableFromData(tableData, hasHeader) {
  * Construir página de conclusión de prueba individual
  */
 function buildTestConclusionPage(test, contextInfo, includeTraceability = true, isLastTest = false) {
-    // Formatear fecha y hora de finalización
-    const finalizationDate = test.finalizationDate ? new Date(test.finalizationDate) : new Date();
-    const fecha = finalizationDate.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const hora = finalizationDate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    // Fecha y hora de finalización: las que guardó la aplicación (finalizedDate); sin dato, «—» (nunca la fecha de exportar)
+    const finalizationDate = _pdfFechaFinalizacion(test);
+    const fecha = finalizationDate ? finalizationDate.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+    const hora = finalizationDate ? finalizationDate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
 
     const content = [
         ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), `CONCLUSIÓN DE PRUEBA: ${test.name}`),
@@ -2512,25 +2520,19 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
     const estadoTexto = _pruebas.length === 0 ? '' : (_pruebas.every(t => t.finalized) ? 'FINALIZADO' : 'EN PROGRESO');
     const estadoColor = estadoTexto === 'FINALIZADO' ? PDF_COLOR.ok : PDF_COLOR.aviso;
 
-    // Fecha de finalizacion (usar la mas reciente de las pruebas)
-    let fechaFinalizacion = new Date();
-    if (projectData.tests && projectData.tests.length > 0) {
-        const fechas = projectData.tests
-            .filter(t => t.finalizationDate)
-            .map(t => new Date(t.finalizationDate));
-        if (fechas.length > 0) {
-            fechaFinalizacion = new Date(Math.max(...fechas));
-        }
-    }
+    // Fecha de finalizacion (la mas reciente de las pruebas); sin ninguna guardada, «—» (nunca la fecha de exportar)
+    let fechaFinalizacion = null;
+    const fechas = (projectData.tests || []).map(_pdfFechaFinalizacion).filter(Boolean);
+    if (fechas.length > 0) fechaFinalizacion = new Date(Math.max(...fechas));
 
     // Si no todo esta finalizado no hay "fecha de finalizacion": se muestra la de emision.
     if (estadoTexto !== 'FINALIZADO') fechaFinalizacion = new Date();
     const etiquetaFecha = estadoTexto === 'FINALIZADO' ? 'Fecha de finalización' : 'Fecha de emisión';
-    const fechaStr = fechaFinalizacion.toLocaleDateString('es-AR', {
+    const fechaStr = fechaFinalizacion ? fechaFinalizacion.toLocaleDateString('es-AR', {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric'
-    });
+    }) : '—';
 
     // Código del documento (ingresado por el usuario)
     const fecha = new Date();
