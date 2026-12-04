@@ -1497,8 +1497,8 @@ def punto21(c):
     msg = f"conexiones abiertas {conex}, cortadas {cortadas}; secuencia de codigos: {codigos}"
     HALLAZGOS.append(f"INFO P21: tras cortar {cortadas} conexion(es) de la app, {errores} pedido(s) dieron 500 antes de recuperarse "
                      f"({'se recupero solo' if recuperado else 'NO se recupero'}). Secuencia: {codigos}")
-    anotar(21, "la app se recupera sola despues de cortar sus conexiones (varios 500 iniciales son lo esperado)", recuperado and est == 200, msg)
-    anotar(21, "cuantos 500 hasta recuperarse (tope esperado: las conexiones que guardaba el pool, 4)", errores <= 4, f"{errores} pedidos con 500; {msg}")
+    anotar(21, "la app se recupera sola despues de cortar sus conexiones", recuperado and est == 200, msg)
+    anotar(21, "ningun pedido da 500: la conexion cortada se descarta al tomarla y se pide otra", errores == 0, f"{errores} pedidos con 500; {msg}")
 
 
 def nuevos(c):

@@ -225,13 +225,39 @@ if USE_PG:
         if not hasattr(_pg_local, "conn") or _pg_local.conn is None:
             assert _pg_pool is not None
             last_err: "Exception | None" = None
-            for attempt in range(5):
+            muertas = 0
+            attempt = 0
+            while attempt < 5:
                 try:
-                    _pg_local.conn = _PGConn(_pg_pool.getconn())
-                    break
+                    raw = _pg_pool.getconn()
                 except psycopg2.pool.PoolError as exc:
                     last_err = exc
-                    time.sleep(0.05 * (attempt + 1))  # 50ms, 100ms, 150ms, 200ms, 250ms
+                    attempt += 1
+                    time.sleep(0.05 * attempt)  # 50ms, 100ms, 150ms, 200ms, 250ms
+                    continue
+                # Conexion muerta (reinicio de Postgres, corte del proxy): se descarta y se pide otra, en vez de
+                # devolver un error por cada conexion ociosa que guardaba el pool.
+                try:
+                    cur = raw.cursor()
+                    try:
+                        cur.execute("SELECT 1")
+                        cur.fetchone()
+                    finally:
+                        cur.close()
+                    if not raw.autocommit:
+                        raw.rollback()
+                except Exception as exc:
+                    last_err = exc
+                    try:
+                        _pg_pool.putconn(raw, close=True)
+                    except Exception:
+                        pass
+                    muertas += 1
+                    if muertas > 52:        # mas que el maximo del pool: la base no responde
+                        raise
+                    continue
+                _pg_local.conn = _PGConn(raw)
+                break
             else:
                 raise last_err  # type: ignore[misc]
         return _pg_local.conn  # type: ignore[return-value]
