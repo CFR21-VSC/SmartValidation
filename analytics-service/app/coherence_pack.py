@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 from . import identificadores as ident
-from .documentos import sanear
+from .documentos import agrupar_por_tipo, sanear
 from .riesgo import (
     riesgos_fuera_de_escala, componentes_ira, leer_hlra, riesgos_evra, escala_de_documento,
 )
@@ -295,10 +295,9 @@ def build_coherence_pack(
     origen: dict[str, set] = {}
     exactos: set[str] = set()   # ids que aparecen escritos en formato canonico
 
-    for doc_type in DOC_ORDER:
-        doc = documents.get(doc_type)
-        if not doc or not isinstance(doc, dict):
-            continue
+    # Documentos repetidos del mismo tipo ('urs-2', 'piq-mod1'): se leen todos, el base primero.
+    grupos = agrupar_por_tipo(documents)
+    for doc_type, doc in [(t, d) for t in DOC_ORDER for d in grupos.get(t.lower(), [])]:
 
         if doc_type == 'URS':
             ids_doc = _ids_urs(doc)
@@ -384,11 +383,11 @@ def build_coherence_pack(
     # Lo mismo para IRA, HLRA y EVRA: la escala es una sola (riesgo.py).
     from .tracer import _extract_ra_risks
     ra_doc = documents.get('RA')
-    if isinstance(ra_doc, dict) and ra_doc:
-        blocking.extend(riesgos_fuera_de_escala(ra_doc, _extract_ra_risks(ra_doc), 'RA'))
+    for d in grupos.get('ra', []):
+        blocking.extend(riesgos_fuera_de_escala(d, _extract_ra_risks(d), 'RA'))
     ira_doc = documents.get('IRA')
-    if isinstance(ira_doc, dict) and ira_doc:
-        blocking.extend(riesgos_fuera_de_escala(ira_doc, componentes_ira(ira_doc), 'IRA'))
+    for d in grupos.get('ira', []):
+        blocking.extend(riesgos_fuera_de_escala(d, componentes_ira(d), 'IRA'))
     hlra_doc = documents.get('HLRA')
     if isinstance(hlra_doc, dict) and hlra_doc:
         hl = leer_hlra(hlra_doc)

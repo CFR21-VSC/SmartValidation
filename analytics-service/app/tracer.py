@@ -15,7 +15,7 @@ import io
 from typing import Any
 
 from . import identificadores as ident
-from .documentos import sanear
+from .documentos import agrupar_por_tipo, sanear, tipo_de_clave
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
     PRUEBA_POR_NIVEL, DESCRIPCION_PRUEBA, riesgos_fuera_de_escala,
@@ -212,24 +212,30 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     coherence: list[CoherenceIssue] = []
     exec_gaps: list[ExecutionGap]   = []
 
-    urs_doc = documents.get('urs', {})
-    ra_doc  = documents.get('ra',  {})
-    mtr_doc = documents.get('mtr', {})
+    # Documentos repetidos del mismo tipo ('urs-2', 'ra-2', ...): se leen todos, el base primero.
+    grupos = agrupar_por_tipo(documents)
+    urs_docs, ra_docs, mtr_docs = grupos.get('urs', []), grupos.get('ra', []), grupos.get('mtr', [])
+    ra_doc = documents.get('ra', {})
 
-    urs_rows    = _extract_urs_rows(urs_doc)
+    urs_rows    = [r for d in urs_docs for r in _extract_urs_rows(d)]
     urs_row_map = {r['ursId']: r for r in urs_rows}
     all_urs_ids = set(urs_row_map.keys())
-    ra_risks    = _extract_ra_risks(ra_doc)
-    mtr_rows    = _extract_mtr_rows(mtr_doc)
+    ra_risks: dict[str, dict] = {}
+    for d in ra_docs:
+        ra_risks.update(_extract_ra_risks(d))
+    mtr_rows    = [r for d in mtr_docs for r in _extract_mtr_rows(d)]
     # IRA, HLRA y EVRA se leen con la misma escala unica que el RA (riesgo.py).
     ira_doc     = documents.get('ira',  {})
-    ira_comps   = componentes_ira(ira_doc)
+    ira_comps: dict = {}
+    for d in grupos.get('ira', []):
+        ira_comps.update(componentes_ira(d))
     hlra_res    = leer_hlra(documents.get('hlra', {}))
-    evra_risks  = riesgos_evra(documents.get('evra', {}))
+    evra_risks: dict = {}
+    for d in grupos.get('evra', []):
+        evra_risks.update(riesgos_evra(d))
 
     # Recopilar TCs de todos los protocolos (con deduplicación interna por protocolo)
-    proto_keys = [k for k in documents
-                  if re.match(r'^(piq|poq|ppq)(-mod\d+)?$', k)]
+    proto_keys = [k for k in documents if tipo_de_clave(k) in ('piq', 'poq', 'ppq')]
     all_tcs: list[dict] = []
     global_seen: set[str] = set()
     for k in proto_keys:
@@ -543,7 +549,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     parts = []
     if status == 'NO_DATA':
         reconocidos = sorted(k for k in documents
-                             if k in ('urs', 'ra', 'mtr') or re.match(r'^(piq|poq|ppq)(-mod\d+)?$', k))
+                             if tipo_de_clave(k) in ('urs', 'ra', 'mtr', 'piq', 'poq', 'ppq'))
         if not reconocidos:
             parts.append('Sin datos: no se recibio ningun documento de los tipos que analiza '
                          '(URS, RA, MTR, PIQ, POQ, PPQ), por eso no se calculo la cobertura.')

@@ -142,3 +142,27 @@ def test_mtr_con_tc_que_existe_o_rango_o_formato_raro_sigue_cubriendo():
 def test_mtr_sin_protocolos_no_se_puede_verificar_y_cubre_como_antes():
     docs = {'urs': urs_doc(['URS-001']), 'mtr': mtr_doc([('URS-001', '—', 'TC-OQ-001', '—')])}
     assert tracer.analyze(docs, None)['stats'].orphanedURS == []
+
+
+# ── Paso 3.2 (3): los controles viejos leen tipo-2, tipo-3 ────────────────────
+
+def test_requisito_en_el_segundo_urs_no_es_referencia_rota_ni_hueco():
+    docs = {'urs': urs_doc(['URS-001']), 'urs-2': urs_doc(['URS-002']),
+            'ra': ra_doc([('RA-001', 'URS-001', 1, 1, 1)]), 'ra-2': ra_doc([('RA-002', 'URS-002', 1, 1, 1)]),
+            'poq': proto_doc([tc('TC-OQ-001', ['URS-001'], 'RA-001')]),
+            'poq-2': proto_doc([tc('TC-OQ-002', ['URS-002'], 'RA-002')]),
+            'mtr': mtr_doc([('URS-001', '—', 'TC-OQ-001', '—')]), 'mtr-2': mtr_doc([('URS-002', '—', 'TC-OQ-002', '—')])}
+    r = tracer.analyze(docs, None)
+    assert r['stats'].ursTotal == 2 and r['stats'].orphanedURS == [] and r['stats'].risksTotal == 2
+    assert r['stats'].unmitigatedRisks == [] and r['status'] == 'OK'
+    p = _pack(docs)
+    assert p['referenceErrors'] == []
+    assert p['idInventory']['URS']['existing'] == ['URS-001', 'URS-002']
+    assert p['idInventory']['TC-OQ']['nextId'] == 'TC-OQ-003'
+    assert p['idInventory']['RA']['existing'] == ['RA-001', 'RA-002']
+
+
+def test_tipo_con_mayusculas_y_modulo_tambien_se_leen():
+    docs = {'URS': urs_doc(['URS-001']), 'URS-2': urs_doc(['URS-002']), 'PIQ-MOD1': proto_doc([tc('TC-IQ-001')])}
+    assert tracer.analyze(docs, None)['stats'].ursTotal == 2
+    assert _pack(docs)['idInventory']['TC-IQ']['existing'] == ['TC-IQ-001']

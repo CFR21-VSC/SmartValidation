@@ -8,7 +8,10 @@
   - `package`, `document` y `document.extras` son siempre objetos.
 No cambia nada de un documento bien formado. No lanza.
 """
+import re
 from typing import Any
+
+_RE_CLAVE = re.compile(r'^([a-z][a-z_]{1,19})(?:-(?:mod)?\d{1,3})?$')
 
 _LISTAS = ('filas', 'tcs', 'bloques', 'items', 'riesgos', 'factores')
 _SOLO_OBJETOS = ('tcs', 'riesgos')
@@ -55,3 +58,20 @@ def sanear(documents: Any) -> tuple:
         elif v not in (None, '', [], ()):
             omitidos.append(str(k))
     return limpio, omitidos
+
+
+def tipo_de_clave(clave: Any) -> str:
+    """Tipo de documento de una clave: 'urs-2' y 'piq-mod1' son 'urs' y 'piq'; 'URS' es 'urs'."""
+    c = str(clave).strip().lower()
+    m = _RE_CLAVE.match(c)
+    return m.group(1) if m else c
+
+
+def agrupar_por_tipo(documents: Any) -> dict:
+    """{tipo: [documentos]} con la clave base primero y despues las repetidas (tipo-2, tipo-3, tipo-mod1) por clave.
+    Solo documentos que son objetos no vacios."""
+    claves = sorted((str(k).lower(), k) for k in (documents or {}) if isinstance(documents[k], dict) and documents[k])
+    grupos: dict = {}
+    for c, k in sorted(claves, key=lambda x: (tipo_de_clave(x[0]) != x[0], x[0])):
+        grupos.setdefault(tipo_de_clave(c), []).append(documents[k])
+    return grupos

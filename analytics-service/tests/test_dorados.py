@@ -28,17 +28,14 @@ TIPOS = ('urs-sin-prueba', 'riesgo-sin-prueba', 'profundidad-insuficiente', 'ref
 
 # Casos en los que el motor hoy se equivoca (defectos encontrados). Clave = carpeta del caso.
 CONOCIDOS: dict = {
-    '08b-documentos-repetidos-requisito-en-el-segundo':
-        'Los controles de trazabilidad y el pack leen solo la clave "urs": un requisito que vive en "urs-2" se '
-        'informa como referencia rota (informe de coherencia, punto 1; diagnostico 05 M5).',
 }
 
-# Umbral minimo (precision, exhaustividad) por tipo de hallazgo, fijado con la medicion inicial.
+# Umbral minimo (precision, exhaustividad) por tipo de hallazgo, fijado con la medicion del paso 3.2 (todos los casos dorados pasan).
 UMBRALES: dict = {
-    'urs-sin-prueba': (1.00, 0.33),          # 09c y 10: el motor no da el hueco
+    'urs-sin-prueba': (1.00, 1.00),
     'riesgo-sin-prueba': (1.00, 1.00),
     'profundidad-insuficiente': (1.00, 1.00),
-    'referencia-rota': (0.60, 1.00),         # 08b: dos referencias rotas falsas (requisito en "urs-2")
+    'referencia-rota': (1.00, 1.00),
     'id-mal-formado': (1.00, 1.00),
     'id-duplicado': (1.00, 1.00),
     'riesgo-fuera-de-escala': (1.00, 1.00),
