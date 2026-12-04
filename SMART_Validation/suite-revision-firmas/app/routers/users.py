@@ -13,7 +13,7 @@ from pydantic import BaseModel, EmailStr
 
 from .. import config, email_resend, security
 from ..audit import log_system_event
-from ..db import get_db
+from ..db import FOR_SHARE, get_db, translate_db_error
 from ..deps import assert_can_assign_in_project, is_superadmin_fresh, require_drp
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -333,6 +333,17 @@ def _assert_target_not_superadmin(target) -> None:
         )
 
 
+
+def _asegurar_proyecto_vivo(db, project_id: str) -> None:
+    """Dentro de una transacción: toma la fila del proyecto FOR SHARE y comprueba que sigue existiendo (o que
+    tiene documentos, para los viejos sin fila de proyecto). Si lo borraron en el medio -> 404 sin insertar."""
+    fila = db.execute("SELECT id FROM rf_projects WHERE id=?" + FOR_SHARE, (project_id,)).fetchone()
+    if fila is None and not db.execute(
+        "SELECT 1 FROM rf_documents WHERE project_id=? LIMIT 1", (project_id,)
+    ).fetchone():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
+
+
 @router.post("/{user_id}/grants")
 def grant_document_access(user_id: str, body: GrantBody, user: dict = Depends(require_drp)):
     """Asigna un documento. Proyecto privado: solo su dueño o el superadministrador (404
@@ -347,12 +358,23 @@ def grant_document_access(user_id: str, body: GrantBody, user: dict = Depends(re
     assert_can_assign_in_project(db, user, body.project_id)
 
     now = time.time()
-    cur = db.execute(
-        "INSERT OR IGNORE INTO rf_document_access_grants "
-        "(user_id, project_id, doc_type, granted_by, granted_at) VALUES (?,?,?,?,?)",
-        (user_id, body.project_id, body.doc_type, user["u"], now),
-    )
-    db.commit()
+    # Transacción con la fila del proyecto FOR SHARE: un borrado de proyecto concurrente no puede dejar esta
+    # asignación huérfana (que reviviría si se vuelve a crear un proyecto con el mismo id).
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        _asegurar_proyecto_vivo(db, body.project_id)
+        cur = db.execute(
+            "INSERT OR IGNORE INTO rf_document_access_grants "
+            "(user_id, project_id, doc_type, granted_by, granted_at) VALUES (?,?,?,?,?)",
+            (user_id, body.project_id, body.doc_type, user["u"], now),
+        )
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     if cur.rowcount:  # ya tenía este acceso -> no volver a notificar
         doc_link = f"{config.APP_BASE_URL}/app/review.html?project={body.project_id}&doc={body.doc_type}"
         email_resend.send_access_granted_email(
@@ -397,15 +419,24 @@ def grant_all_project_documents(user_id: str, body: BulkGrantBody, user: dict = 
 
     now = time.time()
     granted = 0
-    for r in doc_rows:
-        cur = db.execute(
-            "INSERT OR IGNORE INTO rf_document_access_grants "
-            "(user_id, project_id, doc_type, granted_by, granted_at) VALUES (?,?,?,?,?)",
-            (user_id, body.project_id, r["doc_type"], user["u"], now),
-        )
-        if cur.rowcount:
-            granted += 1
-    db.commit()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        _asegurar_proyecto_vivo(db, body.project_id)
+        for r in doc_rows:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO rf_document_access_grants "
+                "(user_id, project_id, doc_type, granted_by, granted_at) VALUES (?,?,?,?,?)",
+                (user_id, body.project_id, r["doc_type"], user["u"], now),
+            )
+            if cur.rowcount:
+                granted += 1
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
 
     target_label = target["display_name"] or target["email"]
     log_system_event(
