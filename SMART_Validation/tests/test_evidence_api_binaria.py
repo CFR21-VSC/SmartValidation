@@ -300,7 +300,7 @@ def test_permisos_de_las_rutas_binarias(ent):
 def test_get_binario_tiene_cupo_aparte_del_global(srvmod, monkeypatch):
     """El limitador solo actua en produccion: se prueba la seleccion de cupo directamente. Las lecturas /file tienen su
     propio bucket (600 por minuto); el resto de la API sigue en el global (200) y no se mezclan."""
-    monkeypatch.setattr(srvmod, "_IS_PROD", True)
+    monkeypatch.setattr(srvmod.config, "_IS_PROD", True)
     srvmod._GLOBAL_ATTEMPTS.clear()
     srvmod._FILE_ATTEMPTS.clear()
 
