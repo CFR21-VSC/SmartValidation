@@ -247,7 +247,8 @@ function _pdfResultadoCelda(resultado, extra) {
 }
 
 function _pdfFechaHora(fecha) {
-    return fecha ? new Date(fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'N/A';
+    const d = fecha ? new Date(fecha) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 }
 
 function _pdfVersion(v) {
@@ -583,10 +584,7 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
     }
     if (!esTabla && evidence.size) ejec.push({ l: 'Tamaño', v: evidence.size });
     if (!esTabla && evidence.exif) {
-        const exifData = [];
-        if (evidence.exif.dateTime) exifData.push(`Fecha: ${evidence.exif.dateTime}`);
-        if (evidence.exif.make) exifData.push(`Fabricante: ${evidence.exif.make}`);
-        if (evidence.exif.model) exifData.push(`Modelo: ${evidence.exif.model}`);
+        const exifData = _pdfDatosExif(evidence.exif);
         if (exifData.length > 0) ejec.push({ l: 'EXIF', v: exifData.join('\n') });
     }
 
@@ -1207,6 +1205,19 @@ function _pdfCodigoCarpeta(group, protocol, groups) {
     return 'FOLDER-' + (protocol ? protocol.code : 'DOC') + '-' + numero;
 }
 
+// Datos EXIF que la aplicacion guarda en la evidencia (cameraMake / cameraModel / captureDate; se aceptan make / model / dateTime de datos viejos).
+function _pdfDatosExif(exif) {
+    if (!exif || typeof exif !== 'object') return [];
+    const fecha = exif.captureDate || exif.dateTime, marca = exif.cameraMake || exif.make, modelo = exif.cameraModel || exif.model;
+    return [fecha ? 'Fecha: ' + fecha : '', marca ? 'Fabricante: ' + marca : '', modelo ? 'Modelo: ' + modelo : ''].filter(Boolean);
+}
+
+// Duracion entre dos fechas del formulario de exportacion, en dias; «—» si alguna no se puede leer.
+function _pdfDuracionDias(inicio, fin) {
+    const n = Math.ceil((new Date(fin) - new Date(inicio)) / (1000 * 60 * 60 * 24));
+    return isFinite(n) ? n + ' días' : '—';
+}
+
 // Fecha en que se finalizo una prueba: la que escribe la aplicacion (finalizedDate) o, en datos viejos, finalizationDate. null si no hay una valida.
 function _pdfFechaFinalizacion(test) {
     const crudo = test && (test.finalizedDate || test.finalizationDate);
@@ -1260,7 +1271,7 @@ function _pdfIdentificadoresEv(tests, grupos) {
     });
     return ids;
 }
-const _pdfNumPaso = (ev) => '#' + String(ev.step).padStart(3, '0');
+const _pdfNumPaso = (ev) => (ev && ev.step != null && ev.step !== '') ? '#' + String(ev.step).padStart(3, '0') : '—';
 
 // Pasos consecutivos compactados: [1,2,3,5] -> "#001–#003, #005"
 function _pdfRangosPasos(pasos) {
@@ -1708,7 +1719,8 @@ function _pdfItemsContexto(c, p) {
         const dim = typeof ev.dimensions === 'string' ? ev.dimensions.replace('x', ' x ') + ' px' : (ev.dimensions && ev.dimensions.width ? ev.dimensions.width + ' x ' + ev.dimensions.height + ' px' : '');
         const arch = [dim, ev.size].filter(Boolean).join(' · ');
         if (arch) items.push({ l: 'Archivo', v: arch });
-        if (ev.exif && (ev.exif.make || ev.exif.model || ev.exif.dateTime)) items.push({ l: 'EXIF', v: [ev.exif.dateTime ? 'Fecha: ' + ev.exif.dateTime : '', ev.exif.make ? 'Fabricante: ' + ev.exif.make : '', ev.exif.model ? 'Modelo: ' + ev.exif.model : ''].filter(Boolean).join(' · '), full: true });
+        const exif = _pdfDatosExif(ev.exif);
+        if (exif.length) items.push({ l: 'EXIF', v: exif.join(' · '), full: true });
         items.push({ l: 'SHA-256', v: p.huella || 'No disponible: la imagen no estaba al exportar', full: true });
     }
     return items;
@@ -2639,7 +2651,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
  * Construir resumen ejecutivo del proyecto (hoja de metricas y hoja de metodologia y equipo)
  */
 function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
-    const duracionDias = Math.ceil((new Date(exportData.fechaFin) - new Date(exportData.fechaInicio)) / (1000 * 60 * 60 * 24));
+    const duracionDias = _pdfDuracionDias(exportData.fechaInicio, exportData.fechaFin);
     // Conformidad basada en resultados de PRUEBAS (PASA + PASA CON OBS = conformes)
     const conformidad = globalStats.totalTests > 0
         ? Math.round(((globalStats.pasa + globalStats.pasaObs) / globalStats.totalTests) * 100)
@@ -2666,7 +2678,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
             { l: 'CONFORMIDAD', v: `${conformidad}%`, color: confColor },
             { l: 'INICIO', v: exportData.fechaInicio },
             { l: 'FIN', v: exportData.fechaFin },
-            { l: 'DURACIÓN', v: `${duracionDias} días` }
+            { l: 'DURACIÓN', v: duracionDias }
         ]),
 
         // RESULTADOS por prueba, con barras

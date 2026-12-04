@@ -150,5 +150,21 @@ const hoyAr = fechaAr(new Date());
   ok(ids(['TC-OQ-AUTH', 'TC-OQ-001', 'TC-IQ-001']).get('TC-OQ-AUTH') === ids(['TC-IQ-001', 'TC-OQ-AUTH', 'TC-OQ-001']).get('TC-OQ-AUTH'), 'H: no depende del orden en que se entregan los codigos');
 }
 
+// ---- K. menores ----
+{
+  ok(f('_pdfFechaHora')('basura') === '—' && f('_pdfFechaHora')('') === '—' && f('_pdfFechaHora')(null) === '—', 'K: _pdfFechaHora no imprime «Invalid Date»: «—»');
+  ok(f('_pdfNumPaso')({}) === '—' && f('_pdfNumPaso')({ step: 3 }) === '#003', 'K: _pdfNumPaso sin step da «—», no «#undefined»');
+  ok(AC.tamanoLegible('') === '—' && AC.tamanoLegible(0) === '—' && AC.tamanoLegible(2048) === '2,0 KB', 'K: tamanoLegible vacio o 0 da «—»');
+  const items = f('_pdfItemsContexto')({}, { ev: { step: 1, exif: { cameraMake: 'Marca', cameraModel: 'Modelo', captureDate: '2026-01-01' } }, id: 'EV-001', referencia: 'x', resultado: 'PASA', fecha: '', quien: '', observacion: '', huella: '' });
+  const exif = items.find(i => i.l === 'EXIF');
+  ok(exif && /Marca/.test(exif.v) && /Modelo/.test(exif.v) && /2026-01-01/.test(exif.v), 'K: el EXIF del informe lee cameraMake/cameraModel/captureDate');
+  const ctl = AC.controles([], []);
+  ok(ctl.every(c => c.estado !== 'Conforme'), 'K: AEX sin evidencias: ningun control dice «Conforme» por vacio (' + ctl.map(c => c.estado + '/' + c.resultado).join(', ') + ')');
+  ok(ctl.some(c => c.resultado === 'no comprobable'), 'K: AEX sin evidencias: los controles dicen «no comprobable»');
+  ok(AC.fechaLocal(new Date(2026, 0, 5, 23, 30)) === '2026-01-05' && /^\d{4}-\d{2}-\d{2}$/.test(AC.fechaLocal()), 'K: fechaLocal da la fecha del reloj local (a las 23:30 sigue siendo el mismo dia), para nombres de archivo');
+  const dur = f('_pdfDuracionDias');
+  ok(dur('x', 'y') === '—' && dur('01/01/2026', '03/01/2026') !== '—', 'K: la duracion con fechas ilegibles da «—» (no «NaN días»)');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

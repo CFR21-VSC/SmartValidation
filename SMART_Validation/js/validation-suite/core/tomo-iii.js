@@ -123,7 +123,7 @@
         const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
         const pkgCode = pkg.code || 'PKG';
         const now = new Date();
-        const dateStr = now.toISOString().split('T')[0];
+        const dateStr = VS.aexCustodia ? VS.aexCustodia.fechaLocal(now) : now.toISOString().split('T')[0];
 
         // Manifest acumulador
         const manifest = {

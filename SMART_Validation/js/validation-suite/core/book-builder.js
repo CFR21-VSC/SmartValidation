@@ -1671,7 +1671,7 @@
 
         const pkgCode = (packageDocs[0] && packageDocs[0].data && packageDocs[0].data.package && packageDocs[0].data.package.code) || 'PKG';
         const tomoSuffix = opts.tomo === 1 ? '_TomoI_Ciclo' : opts.tomo === 2 ? '_TomoII_Anexos' : '';
-        const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${new Date().toISOString().split('T')[0]}.pdf`;
+        const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${VS.aexCustodia ? VS.aexCustodia.fechaLocal() : new Date().toISOString().split('T')[0]}.pdf`;
 
         return new Promise((resolve, reject) => {
             try {

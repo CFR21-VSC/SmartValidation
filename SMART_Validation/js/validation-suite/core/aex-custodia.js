@@ -120,6 +120,12 @@
         return 'pc';
     }
 
+    /** Fecha local «aaaa-mm-dd» (para nombres de archivo; toISOString da la fecha UTC, que de noche ya es el día siguiente). */
+    function fechaLocal(d) {
+        const f = d instanceof Date ? d : new Date();
+        return f.getFullYear() + '-' + pad(f.getMonth() + 1) + '-' + pad(f.getDate());
+    }
+
     /** Fecha y hora local «dd/mm/aaaa hh:mm:ss» de un valor en milisegundos o segundos, o '—'. */
     function fechaHora(valor, enSegundos) {
         if (valor == null || valor === '' || !isFinite(Number(valor))) return '—';
@@ -130,7 +136,7 @@
 
     /** Tamaño legible: «12,4 KB» (coma decimal). */
     function tamanoLegible(bytes) {
-        if (!isFinite(Number(bytes)) || bytes == null) return '—';
+        if (bytes == null || bytes === '' || !isFinite(Number(bytes)) || Number(bytes) <= 0) return '—';
         const kb = Number(bytes) / 1024;
         return (kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb.toFixed(1) + ' KB').replace('.', ',');
     }
@@ -280,6 +286,13 @@
             resultado: celular.length === 0 ? 'ninguna' : (celular.length - celularMal.length) + ' de ' + celular.length,
             detalle: celular.length === 0 ? 'No hay fotos de celular.'
                 : listaCorta(celular.map((e) => e.id)) + (celularMal.length ? ' (revisar: ' + listaCorta(celularMal.map((e) => e.id)) + ')' : ' (huella verificada)') });
+        // Sin evidencias no hay nada que comprobar: un control vacío no puede decir «Conforme»
+        if (evs.length === 0) {
+            out.forEach((c) => {
+                if (c.clave === 'pasosSinEvidencia') return;       // ya dice «Sin evidencia» por cada paso esperado, o «no comprobable»
+                c.estado = ESTADO_REVISAR; c.resultado = 'no comprobable'; c.detalle = 'No hay evidencias en el alcance de este anexo: no hay con qué comprobarlo.';
+            });
+        }
         return out;
     }
 
@@ -457,7 +470,7 @@
 
     const API = {
         MODO_HISTORIA: MODO_HISTORIA, ESTADO_OK: ESTADO_OK, ESTADO_REVISAR: ESTADO_REVISAR, ORIGEN_ETIQUETA: ORIGEN_ETIQUETA,
-        compararNatural: compararNatural, codigoReserva: codigoReserva, codigosDeCasos: codigosDeCasos, idsHallazgosAutomaticos: idsHallazgosAutomaticos, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
+        compararNatural: compararNatural, fechaLocal: fechaLocal, codigoReserva: codigoReserva, codigosDeCasos: codigosDeCasos, idsHallazgosAutomaticos: idsHallazgosAutomaticos, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
         tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, identificadoresPorEvidencia: identificadoresPorEvidencia, controles: controles, historia: historia,
         manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId, construir: construir
     };

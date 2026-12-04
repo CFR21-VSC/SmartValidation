@@ -2542,7 +2542,7 @@ async function exportSessionJSON() {
         // Pedir nombre de archivo al usuario
         // Naming: SESION-{code}-{fecha}. No lleva el prefijo AEX: este archivo es la sesión completa (con las imágenes a tamaño
         // completo), no el anexo de evidencias en PDF. Al cargarlo se acepta cualquier nombre (los AEX-*.json viejos siguen valiendo).
-        const dateStr = new Date().toISOString().split('T')[0];
+        const dateStr = window.ValidationSuite.aexCustodia.fechaLocal();
         const code = (systemInfo.codigoSistema || 'backup').replace(/[^A-Za-z0-9._-]/g, '_');
         const defaultName = `SESION-${code}-${dateStr}`;
         const customName = prompt('Nombre del archivo (sin extensión .json):', defaultName);
@@ -4053,7 +4053,7 @@ async function exportarAex() {
         }
 
         const sysCode = (systemInfo.codigoSistema || 'SIS-001').toUpperCase();
-        const fileName = ((aexJson.document && aexJson.document.code) || ('AEX-' + sysCode)) + '-' + new Date().toISOString().split('T')[0] + '.pdf';
+        const fileName = ((aexJson.document && aexJson.document.code) || ('AEX-' + sysCode)) + '-' + window.ValidationSuite.aexCustodia.fechaLocal() + '.pdf';
 
         showNotification('Generando AEX vía Validation Suite...');
         aexJson._partnerBranding = typeof VS.fetchPartnerBranding === 'function'
@@ -4857,7 +4857,7 @@ function downloadZipIndex() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Indice_Trazabilidad_${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `Indice_Trazabilidad_${window.ValidationSuite.aexCustodia.fechaLocal()}.txt`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
@@ -4869,7 +4869,7 @@ function openZipExportModal() {
     const projectName = document.getElementById('projectName')?.value || 'Proyecto';
     const protocol = document.getElementById('protocolCode')?.value || '';
     const sanitized = (projectName + (protocol ? '_' + protocol : '')).replace(/[^a-zA-Z0-9_\- ]/g, '_').substring(0, 50);
-    document.getElementById('zipFileName').value = `RawData_${sanitized}_${new Date().toISOString().slice(0, 10)}`;
+    document.getElementById('zipFileName').value = `RawData_${sanitized}_${window.ValidationSuite.aexCustodia.fechaLocal()}`;
 
     // Llenar opciones de carpeta
     updateZipScopeOptions();
@@ -11996,7 +11996,7 @@ function exportToExcel() {
             const pkgCode = (packageDocs[0] && packageDocs[0].data && packageDocs[0].data.package && packageDocs[0].data.package.code)
                 || systemInfo.codigoSistema
                 || 'PKG';
-            const filename = `Matriz_${pkgCode}_${new Date().toISOString().split('T')[0]}.xlsx`;
+            const filename = `Matriz_${pkgCode}_${window.ValidationSuite.aexCustodia.fechaLocal()}.xlsx`;
             XLSX.writeFile(wb, filename);
             const kpis = matrix.kpis;
             showNotification(`Excel exportado (${sheetOrder.length} hojas). TCs: ${kpis.totalTcsEjecutados} ejecutados · ${kpis.pass} PASS · ${kpis.fail} FAIL · ${kpis.obs} OBS · Estado: ${kpis.estadoGlobal}`);
@@ -12141,7 +12141,7 @@ function exportToExcel() {
     XLSX.utils.book_append_sheet(wb, wsEvidencias, 'Detalle Evidencias');
 
     // Exportar
-    const filename = `Matriz_Trazabilidad_${systemInfo.codigoSistema || 'VSC'}_${new Date().toISOString().split('T')[0]}.xlsx`;
+    const filename = `Matriz_Trazabilidad_${systemInfo.codigoSistema || 'VSC'}_${window.ValidationSuite.aexCustodia.fechaLocal()}.xlsx`;
     XLSX.writeFile(wb, filename);
 
     showNotification('Excel exportado correctamente (2 hojas)');
