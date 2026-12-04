@@ -772,10 +772,6 @@ def _vinculos(paquete: list) -> dict:
     return tcs
 
 
-# Sin uso desde el paso 3.1 (la lectura de TC de una celda la hace identificadores.py); queda hasta que se apruebe retirarla.
-_RE_TC_EN_CELDA = re.compile(r'TC-(IQ|OQ|PQ)-(\d{1,4})(?:\s{0,3}(?:a|al|–|—|-)\s{0,3}(?:TC-(?:IQ|OQ|PQ)-)?(\d{1,4}))?')
-
-
 def _tcs_de_celda(celda: str) -> set:
     """TC que cita una celda de la MTR (ids canonicos; 'TC-OQ-014 a 016' se expande)."""
     return {i.canonico for i in ident.extraer(celda[:2000], ident.FAMILIAS_TC, rangos=True) if i.legible}
