@@ -55,3 +55,36 @@ def test_la_lectura_de_un_tc_de_iq_conserva_su_componente():
             {'tcId': 'TC-IQ-001', 'componente': 'COMP-001', 'nivel': 'BAJO', 'raScore': 99}]}]}}
     r = _analizar(docs)
     assert any('raScore 99' in c['issue'] and 'COMP-001' in c['issue'] for c in r['coherenceIssues'])
+
+
+# ── coherence_pack: misma lectura que antes, ahora con la vista (sin diferencias de conducta) ─────────────────
+
+def _pack(documents, para=''):
+    estado, r = motor.responder('POST', '/coherence-pack', {'projectId': 'P', 'documents': documents, 'generatingFor': para})
+    assert estado == 200
+    return r
+
+
+def test_pack_lee_las_formas_historicas_de_cada_lista():
+    docs = {
+        'URS': {'secciones': [{'filas': [['URS-001', 's', 'd', 'M', 'A'], {'ursId': 'URS-002'}, {'id': 'URS-NF-001'}]}]},
+        'FRS': {'secciones': [{'filas': [['FRS-001'], {'frsId': 'FRS-002'}, {'id': 'FRS-IF-001'}]}]},
+        'RA': {'secciones': [{'filas': [{'id': 'RA-001', 'ursVinculados': 'URS-001'}, ['RA-002', 'URS-002 | URS-001', 'ALTO'],
+                                         ['RA-003']]}]},
+        'IRA': {'secciones': [{'filas': [{'id': 'COMP-001'}, ['COMP-002']]}]},
+        'POQ': {'secciones': [{'tcs': [{'tcId': 'tc-oq-1', 'ursId': 'urs 1', 'raId': 'ra-1'}]}]},
+    }
+    p = _pack(docs)
+    inv = p['idInventory']
+    assert inv['URS']['existing'] == ['URS-001', 'URS-002'] and inv['URS-NF']['existing'] == ['URS-NF-001']
+    assert inv['FRS']['existing'] == ['FRS-001', 'FRS-002'] and inv['FRS-IF']['existing'] == ['FRS-IF-001']
+    assert inv['RA']['existing'] == ['RA-001', 'RA-002', 'RA-003']
+    assert inv['COMP']['existing'] == ['COMP-001', 'COMP-002']
+    assert p['validReferenceIds']['raUrsLinks'] == {'RA-001': ['URS-001'], 'RA-002': ['URS-002', 'URS-001']}
+    assert p['coverage']['ursWithOQ'] == ['URS-001'] and p['coverage']['raWithTc'] == ['RA-001']
+    assert {w['raw'] for w in p['idWarnings']} == {'tc-oq-1'}
+
+
+def test_pack_toma_los_riesgos_del_hlra_como_hasta_ahora():
+    p = _pack({'HLRA': {'secciones': [{'filas': [['RA-001', 'x']]}]}})
+    assert p['idInventory']['RA']['existing'] == ['RA-001']

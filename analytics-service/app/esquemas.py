@@ -182,9 +182,9 @@ _RA = Esquema('RA', 'ra-generator.md', (
 ))
 
 _HLRA = Esquema('HLRA', 'hlra-generator.md', (
-    Lista('referencias-ra', secciones=None, formas=_AMBAS, id='id', familias=('RA',),
-          campos=(Campo('id', col=0),),
-          descripcion='el generador de ids toma del HLRA cualquier fila cuyo id sea de un riesgo (no hay lista propia)'),
+    Lista('riesgos', secciones=None, formas=_AMBAS, id='id', familias=('RA',),
+          campos=(Campo('id', col=0), Campo('urs', 'ids', claves=('urs', 'ursVinculados'), col=1)),
+          descripcion='el pack de coherencia toma del HLRA cualquier fila cuyo id sea de un riesgo (no hay lista propia)'),
     Lista('factores', contenedor='factores', secciones=('formula-rai',), id='var', propias=('formula-rai',),
           campos=(Campo('var', obligatorio=True), Campo('factor', obligatorio=True), Campo('descripcion', obligatorio=True),
                   Campo('escala', obligatorio=True), Campo('valor', 'entero', obligatorio=True)),
