@@ -8646,7 +8646,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         _auditar(db, {"u": creador}, "evidence_upload", proj, None,
                  f"Recibió 1 foto del celular (queda pendiente de incorporar): {_ids_resumen([cid[len(evidence_store.limpiar(proj)) + 1:]], 1)}"
                  f" (prueba {evidence_store.limpiar(test_id)}, huella {huella[:12]})", ip)
-        return self._send_json(201, {"ok": True, "id": photo_id, "sha256": huella, "size": len(raw),
+        return self._send_json(200, {"ok": True, "id": photo_id, "sha256": huella, "size": len(raw),
                                      "uid": "mov_" + client_id, "status": "pending", "created_at": ahora})
 
     def _foto_movil_json(self, r, user, nombres_sa):

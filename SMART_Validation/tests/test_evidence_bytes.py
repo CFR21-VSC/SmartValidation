@@ -273,19 +273,21 @@ def test_filas_recodificadas_antes_se_conservan_y_se_marcan(ent):
 
 
 def test_captura_desde_el_celular_sigue_igual(ent):
-    """Recorrido de la captura movil: la PC crea la sesion, el celular (sin cookie, con el token) sube una foto, la PC
-    la levanta. Independiente de las rutas de evidencia: no cambia con este paso."""
+    """Recorrido de la captura movil (paso 1.13): la PC crea la sesion, el celular (sin cookie, con el token) sube una
+    foto que queda guardada como evidencia pendiente, la PC la levanta con su sesion y la incorpora."""
     r = ent.llamar("ana", "POST", "/sync/session", json={"session_data": {"k": 1}, "project_id": P})
     assert r.status_code == 200, r.text
     token = r.json()["token"]
     base = ent.srv.base
-    foto = uri(png(16, 16, azar=5))
+    b = png(16, 16, azar=5)
+    foto = uri(b)
     r = requests.post(f"{base}/sync/photo", json={"token": token, "image": foto, "testId": "PLA-001", "step": 1}, timeout=20)
-    assert r.status_code == 200 and r.json()["ok"] is True, r.text
-    r = requests.get(f"{base}/sync/photos/{token}?since=0", timeout=20)
-    assert r.status_code == 200 and len(r.json()["photos"]) == 1 and r.json()["photos"][0]["image"] == foto
-    # y la PC la guarda como evidencia con el recorrido de siempre
-    c = cid("celular")
-    assert ent.subir("ana", c, r.json()["photos"][0]["image"]).status_code == 200
-    assert ent.llamar("ana", "GET", f"/api/projects/{P}/evidence/{c}").json()["data"] == foto
+    assert r.status_code == 200 and r.json()["ok"] is True and r.json()["sha256"] == sha(b), r.text
+    # el token ya no sirve para leer fotos; la PC las pide con su sesion
+    assert requests.get(f"{base}/sync/photos/{token}?since=0", timeout=20).json()["photos"] == []
+    lista = ent.llamar("ana", "GET", f"/api/projects/{P}/mobile-photos").json()["photos"]
+    assert len(lista) == 1
+    bajada = ent.llamar("ana", "GET", f"/api/projects/{P}/evidence/{lista[0]['compound_id']}").json()
+    assert bajada["data"] == foto and bajada["sha256"] == sha(b)
+    assert ent.llamar("ana", "POST", f"/api/projects/{P}/mobile-photos/{lista[0]['id']}/incorporate", json={}).status_code == 200
     assert requests.delete(f"{base}/sync/session/{token}", timeout=20).status_code in (200, 404)

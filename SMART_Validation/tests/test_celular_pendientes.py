@@ -66,7 +66,7 @@ def ent():
 def test_la_foto_queda_guardada_como_evidencia_pendiente_con_huella_y_auditoria(ent):
     tok = ent.sesion()
     b, r = ent.foto(tok, 1)
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200 and not r.json().get('repetida'), r.text
     d = r.json()
     assert d["ok"] and d["sha256"] == sha(b) and d["size"] == len(b) and d["id"] and d["uid"].startswith("mov_")
     # misma capa: fila de evidence_images con los bytes exactos, quien y cuando los puso el servidor
@@ -90,7 +90,7 @@ def test_la_foto_queda_guardada_como_evidencia_pendiente_con_huella_y_auditoria(
 def test_reinicio_del_servidor_no_pierde_la_foto_ni_la_sesion(ent):
     tok = ent.sesion()
     b, r = ent.foto(tok, 2)
-    assert r.status_code == 201
+    assert r.status_code == 200 and not r.json().get('repetida')
     ent.reiniciar()
     ps = ent.pendientes()
     assert len(ps) == 1 and ps[0]["sha256"] == sha(b)
@@ -105,7 +105,7 @@ def test_reenvio_identico_no_duplica_ni_audita_de_nuevo(ent):
     tok = ent.sesion()
     for _ in range(3):
         b, r = ent.foto(tok, 3)
-        assert r.status_code in (200, 201)
+        assert r.status_code == 200
     assert ent.fila("SELECT COUNT(*) n FROM mobile_photos WHERE project_id=?", (P,))["n"] == 1
     assert ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE project_id=? AND compound_id LIKE '%_evidence_mov_%'", (P,))["n"] == 1
     assert len(ent.eventos("evidence_upload")) == 1
@@ -129,7 +129,7 @@ def test_la_huella_declarada_se_verifica(ent):
 def test_sesion_vencida_no_acepta_fotos_pero_lo_recibido_sigue(ent):
     tok = ent.sesion()
     b, r = ent.foto(tok, 7)
-    assert r.status_code == 201
+    assert r.status_code == 200 and not r.json().get('repetida')
     c = ent.con()
     c.execute("UPDATE sync_sessions SET expires_at=?", (time.time() - 5,))
     c.commit()
@@ -143,7 +143,7 @@ def test_sesion_vencida_no_acepta_fotos_pero_lo_recibido_sigue(ent):
     # una sesion nueva (QR nuevo) toma la cola que el celular conservaba: la foto 8 llega bien
     tok2 = ent.sesion()
     _, r = ent.foto(tok2, 8)
-    assert r.status_code == 201 and len(ent.pendientes()) == 2
+    assert r.status_code == 200 and not r.json().get('repetida') and len(ent.pendientes()) == 2
 
 
 def test_la_actividad_del_celular_renueva_la_sesion_con_tope(ent):
@@ -254,7 +254,7 @@ def test_limite_de_fotos_por_sesion(ent):
 def test_limite_de_velocidad_por_sesion(ent):
     tok = ent.sesion()
     b, r = ent.foto(tok, 19)
-    assert r.status_code == 201
+    assert r.status_code == 200 and not r.json().get('repetida')
     estados = [ent.foto(tok, 19)[1].status_code for _ in range(80)]
     assert 429 in estados and estados[0] == 200
     # tras el limite, lo guardado sigue ahi

@@ -367,8 +367,12 @@ def _foto(token):
 
 
 def _fotos_en_disco(ent, proyecto):
-    d = Path(ent.tmp) / "photos" / proyecto
-    return sorted(p.name for p in d.glob("*.json")) if d.is_dir() else []
+    """Fotos del celular recibidas del proyecto (desde el paso 1.13 viven en la base, no en archivos sueltos)."""
+    c = ent.con()
+    try:
+        return [r[0] for r in c.execute("SELECT photo_id FROM mobile_photos WHERE project_id=?", (proyecto,))]
+    finally:
+        c.close()
 
 
 def test_sesion_movil_se_corta_al_quitar_acceso(ent):
