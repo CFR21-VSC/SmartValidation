@@ -13311,6 +13311,7 @@ async function startMobileCapture() {
 
     // Mostrar modal con QR
     const url = serverInfo.url_movil;
+    mobileSyncUrlMovil = url;
     document.getElementById('mobileQrUrl').textContent = url;
     document.getElementById('mobileSessionToken').textContent = serverInfo.token;
     document.getElementById('mobilePhotosCount').textContent = '0';
@@ -13350,10 +13351,23 @@ function populateIpSelector(allIps, currentIp) {
     `).join('');
 }
 
+// Direccion para el celular con otra IP: la misma que arma el servidor (pagina captura/, protocolo y puerto reales),
+// cambiando solo el equipo. Antes apuntaba a la raiz con http y un puerto inventado, y el celular no podia entrar.
+let mobileSyncUrlMovil = '';
+function _mobileUrlConIp(ip) {
+    try {
+        const u = new URL(mobileSyncUrlMovil);
+        u.hostname = ip;
+        return u.toString();
+    } catch (e) {
+        const puerto = window.location.port ? ':' + window.location.port : '';
+        return `${window.location.protocol}//${ip}${puerto}/captura/?mobile=${encodeURIComponent(mobileSyncToken)}`;
+    }
+}
+
 function changeMobileSyncIp(newIp) {
     if (!mobileSyncToken || !newIp) return;
-    const port = window.location.port || '8080';
-    const newUrl = `http://${newIp}:${port}?mobile=${mobileSyncToken}`;
+    const newUrl = _mobileUrlConIp(newIp);
     mobileSyncCurrentIp = newIp;
     renderMobileQr(newUrl);
     showNotification(`QR regenerado con IP: ${newIp}`, 'info', 4000);
@@ -13406,8 +13420,7 @@ async function checkMobileSyncIpChanged() {
             // IP cambio: re-subir la sesion al server (para que tenga el snapshot mas reciente)
             // y regenerar el QR con la IP nueva
             await refreshMobileSyncSession();
-            const port = window.location.port || '8080';
-            const newUrl = `http://${info.ip}:${port}?mobile=${mobileSyncToken}`;
+            const newUrl = _mobileUrlConIp(info.ip);
             mobileSyncCurrentIp = info.ip;
             renderMobileQr(newUrl);
             showNotification(`IP del servidor cambio. QR actualizado a ${info.ip}`, 'warning', 6000);
