@@ -775,13 +775,13 @@
 
     function bloqueVerificar(c) {
         const paso = (n, t) => ({ columns: [{ text: n + '.', width: 16, bold: true, fontSize: TS.cuerpo, color: TC.secundario }, { text: t, fontSize: TS.cuerpo, color: TC.texto, lineHeight: T.parrafo.lineHeight }], margin: [0, 0, 0, 3] });
-        return { unbreakable: true, stack: [].concat(T.h1('CÓMO VERIFICAR UNA EVIDENCIA', { margenSuperior: 10 }), [
+        return [].concat(T.h1('CÓMO VERIFICAR UNA EVIDENCIA', { margenSuperior: 10 }), { unbreakable: true, stack: [
             paso(1, 'Ubicar la evidencia por su identificador, o por su caso y paso, en la columna «Caso · paso» del inventario, y obtener su archivo de imagen (del sistema, o de la carpeta de evidencias del Tomo III digital).'),
             paso(2, 'Calcular su huella SHA-256. En Windows (PowerShell): Get-FileHash -Algorithm SHA256 archivo.png. En Linux o Mac: sha256sum archivo.png.'),
             paso(3, 'Comparar el resultado, carácter por carácter, con la columna «SHA-256 completo» del inventario. Si coincide, es la misma imagen que se registró; si difiere en un solo carácter, no lo es.'),
             paso(4, 'Para todo el conjunto: armar un archivo de texto con una línea por evidencia, «identificador, un espacio, huella completa», en orden de identificador, cada línea terminada con un salto de línea (LF, incluida la última), sin otros espacios. Calcular su SHA-256: debe dar la huella del conjunto del cierre.'),
             nota('La huella del propio PDF no puede escribirse dentro de él; el sistema la registra aparte al generarlo.', { margin: [0, 2, 0, 0] })
-        ]) };
+        ] });
     }
 
     function bloqueCierre(c) {
@@ -792,11 +792,11 @@
             ? 'A la fecha de emisión, la huella de cada una de las ' + r.evidencias + ' evidencias fue recalculada sobre la imagen guardada y coincide con la registrada.'
             : 'A la fecha de emisión, ' + (k ? k.resultado : 'ninguna') + ' huellas recalculadas coinciden con las registradas; el detalle está en los controles de completitud.';
         const partes = [r.evidencias + ' evidencias', r.reemplazos + ' reemplazo(s)', r.retiradas + ' retirada(s)', r.fotosCelular + ' foto(s) de celular', r.puntosARevisar + ' punto(s) a revisar'];
-        return { unbreakable: true, stack: [].concat(T.h1('CIERRE', { margenSuperior: 10 }), [
+        return [].concat(T.h1('CIERRE', { margenSuperior: 10 }), { unbreakable: true, stack: [
             parrafo(partes.join(' · ') + '.', { bold: true, margin: [0, 0, 0, 3] }),
             parrafo('Huella del conjunto (SHA-256 de la lista «identificador huella» de las ' + (m.cantidad != null ? m.cantidad : r.evidencias) + ' evidencias con huella): ' + (m.huella || 'no disponible'), { fontSize: TS.chico, color: TC.textoSuave, margin: [0, 0, 0, 3] }),
             parrafo(declaracion + (r.puntosARevisar > 0 ? ' Los puntos a revisar no modifican ninguna huella; requieren una decisión de quien revisa.' : ''), { margin: [0, 0, 0, 0] })
-        ]) };
+        ] });
     }
 
     function celdaContacto(e) {
@@ -846,8 +846,8 @@
         out.push(bloqueControles(c));
         out.push(...[].concat(T.h1('INVENTARIO DE EVIDENCIAS', { margenSuperior: 14 }), [nota('Una fila por evidencia vigente, ordenadas por identificador. «Caso · paso» es solo la referencia: el texto del paso está en el informe. «Primera subida» es la fecha, la hora y quién subió la imagen por primera vez; en ámbar, lo que hay que mirar.')], [bloqueInventario(c)]));
         out.push(...[].concat(T.h1('HISTORIA DE LAS EVIDENCIAS', { margenSuperior: 14 }), bloqueHistoria(c)));
-        out.push(bloqueVerificar(c));
-        out.push(bloqueCierre(c));
+        out.push(...bloqueVerificar(c));
+        out.push(...bloqueCierre(c));
         out.push(...bloqueContactos(c));
         return out;
     }
