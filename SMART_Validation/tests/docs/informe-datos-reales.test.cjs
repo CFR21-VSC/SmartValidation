@@ -139,5 +139,16 @@ const hoyAr = fechaAr(new Date());
   ok(cod(grupos[1], { code: 'IOQ' }, grupos) === codigos[1], 'G: es estable');
 }
 
+// ---- H. id del hallazgo automatico unico por caso ----
+{
+  const ids = AC.idsHallazgosAutomaticos;
+  const m = ids(['TC-OQ-AUTH', 'TC-OQ-001', 'TC-IQ-001', 'TC-OQ-002']);
+  const v = Array.from(m.values());
+  ok(new Set(v).size === 4 && v.every(x => /^NC-\d{3,4}$/.test(x)), 'H: cuatro casos, cuatro ids NC-### distintos y validos (' + v.join(', ') + ')');
+  ok(m.get('TC-OQ-AUTH') !== 'NC-000', 'H: un codigo sin numero final ya no da NC-000');
+  ok(ids(['TC-OQ-001', 'TC-OQ-002']).get('TC-OQ-002') === 'NC-002' && ids(['TC-OQ-001']).get('TC-OQ-001') === 'NC-001', 'H: el caso normal conserva los digitos finales (NC-001, NC-002)');
+  ok(ids(['TC-OQ-AUTH', 'TC-OQ-001', 'TC-IQ-001']).get('TC-OQ-AUTH') === ids(['TC-IQ-001', 'TC-OQ-AUTH', 'TC-OQ-001']).get('TC-OQ-AUTH'), 'H: no depende del orden en que se entregan los codigos');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

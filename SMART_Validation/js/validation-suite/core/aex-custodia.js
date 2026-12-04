@@ -88,6 +88,29 @@
         return out;
     }
 
+    /**
+     * Id del hallazgo que el gestor genera por cada caso que falla («NC-001»; el validador exige NC-### o NC-####). Sale de los
+     * dígitos finales del código del caso y es único dentro del conjunto: si dos casos darían el mismo número («TC-IQ-001» y
+     * «TC-OQ-001»), o el código no termina en número («TC-OQ-AUTH»), el que va después en orden natural recibe el siguiente
+     * número libre. Depende solo del conjunto de códigos, no del orden en que se lo dé. Devuelve Map(tcId -> 'NC-###').
+     */
+    function idsHallazgosAutomaticos(tcIds) {
+        const unicos = Array.from(new Set((tcIds || []).map((t) => String(t == null ? '' : t).trim()).filter(Boolean))).sort(compararNatural);
+        const usados = new Set();
+        const out = new Map();
+        const pendientes = [];
+        unicos.forEach((tc) => {
+            const m = /(\d+)$/.exec(tc);
+            const n = m ? parseInt(m[1], 10) : 0;
+            if (n >= 1 && n <= 9999 && !usados.has(n)) { usados.add(n); out.set(tc, n); } else pendientes.push(tc);
+        });
+        let sig = Math.max(0, ...Array.from(usados)) + 1;
+        pendientes.forEach((tc) => { while (usados.has(sig)) sig++; usados.add(sig); out.set(tc, sig); });
+        const res = new Map();
+        out.forEach((n, tc) => res.set(tc, 'NC-' + pad(n, 3)));
+        return res;
+    }
+
     /** 'pc' | 'celular' | 'archivo' según lo que el navegador sabe de la evidencia. */
     function origenDe(ev) {
         const st = String((ev && ev.sourceType) || '');
@@ -434,7 +457,7 @@
 
     const API = {
         MODO_HISTORIA: MODO_HISTORIA, ESTADO_OK: ESTADO_OK, ESTADO_REVISAR: ESTADO_REVISAR, ORIGEN_ETIQUETA: ORIGEN_ETIQUETA,
-        compararNatural: compararNatural, codigoReserva: codigoReserva, codigosDeCasos: codigosDeCasos, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
+        compararNatural: compararNatural, codigoReserva: codigoReserva, codigosDeCasos: codigosDeCasos, idsHallazgosAutomaticos: idsHallazgosAutomaticos, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
         tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, identificadoresPorEvidencia: identificadoresPorEvidencia, controles: controles, historia: historia,
         manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId, construir: construir
     };

@@ -3825,6 +3825,9 @@ function mergeExecutionResultsIntoInforme(informeData, aexTests) {
 
     let mergedCount = 0;
     const tcIdsAfectados = new Set();
+    // Id del hallazgo automatico de cada caso: unico dentro del informe (antes, los digitos finales del tcId: TC-OQ-AUTH daba NC-000 y TC-IQ-001 / TC-OQ-001 chocaban)
+    const _idsNc = window.ValidationSuite.aexCustodia.idsHallazgosAutomaticos(
+        [].concat(...(informeData.secciones || []).map(sec => (Array.isArray(sec.tcs) ? sec.tcs : []).map(tc => tc.tcId))));
     (informeData.secciones || []).forEach(sec => {
         if (!Array.isArray(sec.tcs)) return;
         sec.tcs.forEach(tc => {
@@ -3848,7 +3851,7 @@ function mergeExecutionResultsIntoInforme(informeData, aexTests) {
             // de duplicarlo, y si el TC pasa a PASS en una re-ejecución, se retira
             // solo el hallazgo AUTO-generado (nunca uno que el DRP haya agregado
             // a mano con otro id).
-            const ncId = 'NC-' + (String(tc.tcId).match(/(\d+)$/) || ['', '000'])[1];
+            const ncId = _idsNc.get(String(tc.tcId).trim()) || 'NC-' + String(tc.tcId);
             const yaExiste = Array.isArray(tc.hallazgos) ? tc.hallazgos.find(h => h.id === ncId) : null;
             if (aex.resultado.estado === 'FAIL' || aex.resultado.estado === 'OBS') {
                 const severidad = aex.resultado.estado === 'FAIL' ? 'Mayor' : 'Menor';
