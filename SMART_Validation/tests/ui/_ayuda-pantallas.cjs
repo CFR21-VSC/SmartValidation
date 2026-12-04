@@ -47,15 +47,13 @@ const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_cl
 const enRevision = (t) => ({ doc_type: t, status: 'in_review', locked: false, review_closed: false, approval_round: null, sealed_at: null, json_hash: null, signers_total: 0, signers_signed: 0 });
 const enAprobacion = (t) => ({ doc_type: t, status: 'in_review', locked: false, review_closed: false, approval_round: 'open', sealed_at: null, json_hash: null, signers_total: 3, signers_signed: 1 });
 
+const { esperarListo } = require('../_listo.cjs');
+const matar = (pid) => { try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) {} };
 // opciones: { auth: bool, conFirmas: bool }. firmas.docs[idProyecto] = lista de entradas; firmas.modo = 'ok' | 'caido'.
 async function arrancar(opciones) {
   const o = opciones || {};
-  const port = await puertoLibre();
-  if ([11294, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
   const baseTmp = pw.tmpBase('ui');
   fs.mkdirSync(baseTmp, { recursive: true });
-  const tmp = fs.mkdtempSync(path.join(baseTmp, 'sv_pant_'));
-  const dbPath = path.join(tmp, 't.db');
   const CLAVE = 'clave-puente-' + Math.random().toString(16).slice(2);
   const firmas = { modo: 'ok', docs: {} };
   let firmasSrv = null;
@@ -69,20 +67,30 @@ async function arrancar(opciones) {
     });
     await new Promise((r) => firmasSrv.listen(0, '127.0.0.1', r));
   }
-  const env = { ...process.env, DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', RESEND_API_KEY: '', PORT: String(port),
-    FIRMAS_BASE_URL: firmasSrv ? 'http://127.0.0.1:' + firmasSrv.address().port : '', BRIDGE_API_KEY: firmasSrv ? CLAVE : '',
-    FIRMA_STATUS_TTL_S: '1', FIRMA_STATUS_TTL_FALLO_S: '1' };
-  delete env.ALLOW_NO_AUTH_LAN;
-  if (o.auth) { delete env.ALLOW_NO_AUTH; env.AUTH_SECRET_KEY = 'test-secret-' + 'x'.repeat(40); }
-  else { env.ALLOW_NO_AUTH = 'true'; delete env.AUTH_SECRET_KEY; }
-  const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
-  const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
-  const base = `http://127.0.0.1:${port}`;
-  let arriba = false;
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
-  if (!arriba) { try { srv.kill(); } catch (_) {} throw new Error('el servidor de prueba no arranco'); }
+  let port, tmp, dbPath, srv, base;
+  for (let intento = 1; ; intento++) {
+    port = await puertoLibre();
+    if ([11294, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
+    tmp = fs.mkdtempSync(path.join(baseTmp, 'sv_pant_'));
+    dbPath = path.join(tmp, 't.db');
+    const env = { ...process.env, DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', RESEND_API_KEY: '', PORT: String(port),
+      FIRMAS_BASE_URL: firmasSrv ? 'http://127.0.0.1:' + firmasSrv.address().port : '', BRIDGE_API_KEY: firmasSrv ? CLAVE : '',
+      FIRMA_STATUS_TTL_S: '1', FIRMA_STATUS_TTL_FALLO_S: '1' };
+    delete env.ALLOW_NO_AUTH_LAN;
+    if (o.auth) { delete env.ALLOW_NO_AUTH; env.AUTH_SECRET_KEY = 'test-secret-' + 'x'.repeat(40); }
+    else { env.ALLOW_NO_AUTH = 'true'; delete env.AUTH_SECRET_KEY; }
+    const logPath = path.join(tmp, 'server.log');
+    const log = fs.openSync(logPath, 'w');
+    srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
+    base = `http://127.0.0.1:${port}`;
+    let r;
+    try { r = await esperarListo(srv, base, port, logPath, 60000); } catch (e) { matar(srv.pid); if (firmasSrv) { try { firmasSrv.close(); } catch (_) {} } throw e; }
+    if (r === 'ok') break;
+    matar(srv.pid);                                  // otro servidor se quedo con el puerto: se prueba con otro
+    if (intento >= 5) { if (firmasSrv) { try { firmasSrv.close(); } catch (_) {} } throw new Error('no se consiguio un puerto propio tras 5 intentos'); }
+  }
   const detener = async () => {
-    try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { srv.kill(); } catch (__) {} }
+    matar(srv.pid);
     if (firmasSrv) { try { firmasSrv.close(); } catch (_) {} }
     await esperar(500);
     let sigue = false; try { sigue = (await fetch(base + '/health')).ok; } catch (_) {}

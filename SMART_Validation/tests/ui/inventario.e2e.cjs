@@ -2,6 +2,7 @@
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const { chromium } = require('../_playwright.cjs');
+const { listoOFalla } = require('../_listo.cjs');
 
 const SRV = path.resolve(__dirname, '..', '..');
 const PY = require('../_playwright.cjs').pythonExe();
@@ -109,7 +110,7 @@ async function crearProyecto(base, datos) {
   let browser;
   try {
     let arriba = false;
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    try { arriba = await listoOFalla(srv, base, port, path.join(tmp, 'server.log')); } catch (e) { console.log('FALLA ' + e.message); fallos++; }
     ok(arriba, 'servidor aislado arriba en ' + port);
     const idP = await crearProyecto(base, { name: 'Control de calidad Emara', system_name: 'EMQC-001', cliente: 'Emara', gamp_category: '4' });
     browser = await chromium.launch();

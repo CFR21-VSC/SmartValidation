@@ -14,6 +14,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), net = requ
 
 const SRV = path.resolve(__dirname, '..', '..');
 const { chromium, pythonExe } = require(path.resolve(SRV, 'tests', '_playwright.cjs'));
+const { listoOFalla } = require(path.resolve(SRV, 'tests', '_listo.cjs'));
 const { fuenteGestor } = require('../_fuentes-gestor.cjs');
 const PY = pythonExe();
 const FOTO = path.join(SRV, 'tests', 'fixtures', 'superficie-clasica.json');
@@ -67,7 +68,7 @@ function llamadasEnHandlers(texto) {
   let browser;
   try {
     let arriba = false;
-    for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    try { arriba = await listoOFalla(srv, base, port, path.join(tmp, 'server.log')); } catch (e) { console.log('FALLA ' + e.message); fallos++; }
     ok(arriba, 'servidor aislado arriba en ' + port);
     browser = await chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
