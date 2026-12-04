@@ -335,22 +335,12 @@ def test_notify_desvios_exige_proyecto(ent):
     assert r.status_code == 400 and "Sin desv" in r.json()["error"], r.text       # el permiso paso; falla la validacion
 
 
-def test_optimize_exige_proyecto(ent):
-    r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {})
-    assert r.status_code == 400 and "projectId" in r.json()["error"], r.text
-    r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": 5})
-    assert r.status_code == 400, r.text
-    r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P_AJENO})
-    assert (r.status_code, _razon(r)) == (404, "sin_acceso"), r.text
-    for u in ("ana_a", "aud_a"):
+def test_ruta_vieja_de_optimizar_evidencia_ya_no_existe(ent):
+    for u in ("adm_a", "ana_a", "aud_a", "cli_a"):
         r = ent.llamar(u, "POST", "/admin/evidence/optimize", {"projectId": P1})
-        assert (r.status_code, _razon(r)) == (403, "sin_permiso"), (u, r.status_code, r.text)
-    r = ent.llamar("cli_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert (r.status_code, _razon(r)) == (404, "sin_acceso"), r.text
-    r = ent.llamar("sa_u", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert (r.status_code, _razon(r)) == (403, "superadmin_sin_tareas"), r.text
+        assert r.status_code in (403, 404), (u, r.status_code, r.text)
     r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
-    assert r.status_code == 410 and _razon(r) == "retirado", r.text      # paso 1.2: pasa el permiso y la funcion esta retirada
+    assert r.status_code == 404, r.text
 
 
 # ───────────────────────── sesion movil (Review Focus 3, lado servidor) ─────────────────────────

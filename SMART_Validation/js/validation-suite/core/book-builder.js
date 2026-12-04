@@ -89,9 +89,6 @@
         const t = doc.data && doc.data.document;
         return (t && t.titleEs) || (t && t.headerTitle) || doc.title || doc.type;
     }
-    function getDocStatus(doc) {
-        return (doc.data && doc.data.document && doc.data.document.status) || '—';
-    }
     function getDocCreationDate(doc) {
         // controlCambios[0].fecha si existe, sino loadedAt
         const cc = doc.data && doc.data.controlCambios;

@@ -246,11 +246,6 @@ def test_el_tope_por_proyecto_cuenta_los_bytes_reales(ent):
         con.close()
 
 
-def test_optimizar_esta_retirado(ent):
-    r = ent.llamar("adm", "POST", "/admin/evidence/optimize", json={"projectId": P})
-    assert r.status_code == 410 and r.json()["reason"] == "retirado"
-
-
 def test_filas_recodificadas_antes_se_conservan_y_se_marcan(ent):
     """Una fila con sha256 != orig_sha256 (la recodifico el servidor): al arrancar queda marcada, no se reescribe
     nada, el indice la sigue entregando con ambas huellas y storage-status las cuenta. Reiniciar de nuevo no cambia."""

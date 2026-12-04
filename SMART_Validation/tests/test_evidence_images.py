@@ -129,9 +129,3 @@ def test_lote_ignora_ids_con_caracteres_peligrosos(proyecto):
     assert r.status_code == 200 and r.json()["results"] == {}
     # la tabla sigue ahí
     assert requests.get(f"{proyecto}/api/projects/{PID}/evidence?index=1", timeout=10).json()["ok"]
-
-
-def test_la_migracion_a_webp_esta_retirada(proyecto):
-    """/admin/evidence/optimize ya no recodifica nada (410): cambiaria la huella de lo guardado."""
-    r = requests.post(f"{proyecto}/admin/evidence/optimize", json={"projectId": PID, "limit": 40}, timeout=60)
-    assert r.status_code == 410 and r.json()["reason"] == "retirado"

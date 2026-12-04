@@ -249,8 +249,6 @@ _f("R73", "POST", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}"
 _f("R74", "POST", "sw:/admin/", "guarda", "/admin/x", cuerpo={})
 _f("R75", "POST", "==/admin/users", "accion", "/admin/users", "gestionar_usuarios",
    {"username": "nuevo_{N}", "display_name": "X", "password": "Clave-valida-123", "role": "analyst"})
-_f("R76", "POST", "==/admin/evidence/optimize", "accion", "/admin/evidence/optimize", "borrar_ejecuciones",
-   {"projectId": "{P}"})
 _f("R77", "POST", "re:_RE_ADMIN_USR_PIN", "accion", "/admin/users/{U}/pin", "gestionar_usuarios", {"pin": "123456"})
 _f("R78", "POST", "re:_RE_ADMIN_USR_PWD", "accion", "/admin/users/{U}/password", "gestionar_usuarios",
    {"password": "Clave-valida-123"})

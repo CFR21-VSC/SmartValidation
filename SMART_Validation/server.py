@@ -5796,23 +5796,6 @@ class SyncHandler(BaseHTTPRequestHandler):
                                              "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
         return self._send_json(200, {"ok": True, "results": results})
 
-    def _admin_evidence_optimize(self, user):
-        """POST /admin/evidence/optimize — RETIRADO (paso 1.2). Recodificar cambiaba la huella de lo guardado y el
-        servidor ahora conserva los bytes tal como llegan. Se decide el permiso como antes (las respuestas de
-        acceso no cambian) y, si pasa, se responde 410. El evento `evidence_optimize` queda en el historial."""
-        data = self._read_json_body()
-        if data is None:
-            return
-        if not isinstance(data, dict):
-            return self._send_json(400, {"ok": False, "error": "Body inválido"})
-        proj = data.get("projectId")
-        if not isinstance(proj, str) or not proj:
-            return self._send_json(400, {"ok": False, "error": "projectId requerido"})
-        if not self._exigir(_get_db(), user, "borrar_ejecuciones", proj):
-            return
-        return self._send_json(410, {"ok": False, "reason": "retirado", "error": (
-            "Esta función se retiró: el servidor guarda las imágenes tal como llegan y no las recodifica.")})
-
     def _api_evidence_image_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{compound_id} — una imagen."""
         db = _get_db()
@@ -8119,10 +8102,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_DOC.match(path)
         if m:
             return self._api_doc_upsert(m.group(1), m.group(2), user)
-
-        # Optimizar evidencia es una accion de proyecto (borrar_ejecuciones): la decide la funcion unica, no la guarda /admin/.
-        if path == "/admin/evidence/optimize":
-            return self._admin_evidence_optimize(user)
 
         # Accesos por proyecto: los decide la funcion unica (administrar_accesos) antes que la guarda por rol; el
         # administrador miembro los usa, y quien no es miembro recibe 404 sin_acceso como en cualquier proyecto.

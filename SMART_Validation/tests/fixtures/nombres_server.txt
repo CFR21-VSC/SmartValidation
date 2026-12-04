@@ -376,7 +376,6 @@ handler _acceso_quitar
 handler _admin_access_grant
 handler _admin_access_revoke
 handler _admin_audit_events
-handler _admin_evidence_optimize
 handler _admin_evidence_storage_status
 handler _admin_user_create
 handler _admin_user_delete
