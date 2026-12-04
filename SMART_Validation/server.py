@@ -8891,10 +8891,17 @@ def _descartar_cuerpo_pendiente(self):
     """Lee y descarta lo que falte del cuerpo declarado en Content-Length, hasta el tope y con tiempo limite.
     Devuelve True si quedo todo leido; si no, deja la conexion marcada para cerrarse (Connection: close)."""
     self._cuerpo_drenado = True
+    cab = getattr(self, "headers", None)
+    if cab is None:                      # rechazo antes de leer las cabeceras (linea de pedido rota o demasiado larga)
+        return False
+    if cab.get("Transfer-Encoding"):     # cuerpo por trozos: no se sabe cuanto falta, se cierra
+        return False
     try:
-        declarado = int(self.headers.get("Content-Length", 0) or 0)
+        declarado = int(cab.get("Content-Length", 0) or 0)
     except (TypeError, ValueError):
-        declarado = 0
+        return False
+    if declarado < 0:
+        return False
     leido = self.rfile.n - getattr(self, "_rfile_n0", 0)
     falta = declarado - leido
     if falta <= 0:
@@ -8930,7 +8937,11 @@ def _con_descarte(fn):
     def envoltura(self, codigo, *a, **k):
         if (isinstance(codigo, int) and codigo >= 400 and isinstance(self.rfile, _LectorContado)
                 and not getattr(self, "_cuerpo_drenado", False)):
-            ok = _descartar_cuerpo_pendiente(self)
+            if codigo == 429:            # quien ya paso el limite de velocidad no merece que se le lea nada: se cierra
+                self._cuerpo_drenado = True
+                ok = False
+            else:
+                ok = _descartar_cuerpo_pendiente(self)
             r = fn(self, codigo, *a, **k)
             if not ok:
                 self.send_header("Connection", "close")   # tambien marca close_connection

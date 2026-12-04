@@ -122,3 +122,41 @@ def test_cuerpo_chico_se_descarta_y_la_respuesta_llega_completa(tmp):
         assert requests.get(f"{srv.base}/health", timeout=5).status_code == 200
     finally:
         srv.stop()
+
+
+def _crudo(puerto, datos, espera=6):
+    s = socket.create_connection(("127.0.0.1", puerto), timeout=espera)
+    s.sendall(datos)
+    recibido = b""
+    try:
+        while True:
+            trozo = s.recv(65536)
+            if not trozo:
+                break
+            recibido += trozo
+    except (socket.timeout, ConnectionError):
+        pass
+    s.close()
+    return recibido
+
+
+def test_linea_de_pedido_demasiado_larga_recibe_su_rechazo_y_no_deja_traza(tmp):
+    """El rechazo sale antes de que existan las cabeceras: tiene que llegar la respuesta 414, sin excepcion en el registro."""
+    srv = Srv(tmp, AUTH_SECRET_KEY=CLAVE)
+    try:
+        datos = _crudo(srv.port, b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\nHost: x\r\n\r\n")
+        assert datos.startswith(b"HTTP/1.") and b" 414 " in datos.split(b"\r\n")[0], datos[:120]
+        assert requests.get(srv.base + "/health", timeout=10).status_code == 200
+        assert "Traceback" not in srv.output() and "AttributeError" not in srv.output()
+    finally:
+        srv.stop()
+
+
+def test_cuerpo_por_trozos_rechazado_cierra_la_conexion(tmp):
+    srv = Srv(tmp, AUTH_SECRET_KEY=CLAVE)
+    try:
+        datos = _crudo(srv.port, b"POST /api/projects HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhola!\r\n")
+        assert b" 401 " in datos.split(b"\r\n")[0], datos[:120]
+        assert b"connection: close" in datos.lower()
+    finally:
+        srv.stop()
