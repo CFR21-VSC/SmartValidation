@@ -836,6 +836,12 @@
                 } else {
                     ncIds.add(h.id);
                 }
+                // Limitación aceptada: debe ser verdadero/falso y, si es verdadera, llevar justificación
+                if (h.limitacionAceptada != null && typeof h.limitacionAceptada !== 'boolean') {
+                    errors.push({ msg: `Hallazgo ${h.id || '#' + (idx + 1)}: "limitacionAceptada" debe ser verdadero o falso.` });
+                } else if (h.limitacionAceptada === true && !String(h.justificacionLimitacion == null ? '' : h.justificacionLimitacion).trim()) {
+                    errors.push({ msg: `Hallazgo ${h.id || '#' + (idx + 1)}: tiene "limitacionAceptada" pero falta "justificacionLimitacion" (obligatoria).` });
+                }
             });
         }
 

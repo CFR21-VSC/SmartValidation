@@ -209,6 +209,7 @@ _f("R44b", "GET", "re:_RE_PROJ_MEMBERS_CAND", "accion", "/api/projects/{P}/membe
    "administrar_accesos")                                                                            # nueva (Task 11)
 _f("R45", "GET", "re:_RE_PROJ_EXEC_REPORT", "accion", "/api/projects/{P}/execution-report",
    "leer_reporte_ejecuciones")                                                                       # nueva (Task 10)
+_f("R45b", "GET", "re:_RE_DICTAMENES", "accion", "/api/projects/{P}/dictamenes", "leer_reporte_ejecuciones")   # dictamen confirmado
 # POST
 _f("R46", "POST", "==/auth/login", "publico", "/auth/login", cuerpo={}, **_LOGIN)
 _f("R47", "POST", "==/auth/logout", "publico", "/auth/logout", cuerpo={}, identidades=("ANON",))
@@ -265,6 +266,8 @@ _f("R81", "POST", "==/ai/generate", "accion", "/ai/generate", "usar_ia", {})
 _f("R82", "POST", "==/ai/key", "accion", "/ai/key", "configurar_sistema", {"key": ""})   # clave vacia: nunca escribe .env
 _f("R83", "POST", "==/sync/session", "accion", "/sync/session", "registrar_ejecucion",
    {"session_data": {"x": 1}, "project_id": "{P}"})
+_f("R97b", "POST", "re:_RE_DICTAMEN_ONE", "accion", "/api/projects/{P}/dictamenes/protocol_x", "confirmar_dictamen",
+   {"valor": "CUMPLE", "propuesto": "CUMPLE", "base": "abc123"})                                       # solo administrador
 _f("R97", "POST", "re:_RE_AEX_REGISTRO", "accion", "/api/projects/{P}/aex-registro", "registrar_ejecucion",
    {"codigo": "AEX-1", "protocolo": "", "evidencias": 3, "pruebas": 1, "pdf_sha256": "a" * 64,
     "pdf_bytes": 100, "ancho_max": 1600, "calidad": 0.7})      # ruta nueva (rama fase1-aex), fuera de la tabla del plan
@@ -311,6 +314,7 @@ _PROYECTO = {
     "borrar_ejecuciones":       ("SA", "OK", "403", "403", "OK", "404"),
     "leer_reporte_ejecuciones": ("SA", "OK", "OK",  "OK",  "OK", "404"),
     "exportar_proyecto":        ("SA", "OK", "403", "403", "OK", "404"),
+    "confirmar_dictamen":       ("SA", "OK", "403", "403", "OK", "404"),   # confirmar el dictamen de un protocolo: solo administrador
     "borrar_proyecto":          ("OK", "403", "403", "403", "403", "403"),
 }
 # accion: (SA, ADM, ANA, AUD, DEV, CLI / RARO)

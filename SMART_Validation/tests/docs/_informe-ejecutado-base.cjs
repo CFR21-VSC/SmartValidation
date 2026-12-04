@@ -79,7 +79,7 @@ async function sembrarEjecutado(page, opts) {
     const urs = (id, d) => [{ text: id }, { text: 'SOP-01' }, d, { text: 'M' }, { text: 'ALTO' }];
     const ncr = { type: 'NCR', code: 'NCR-EJ-001', data: { secciones: [
       { tipo: 'ncr-registro-hallazgos', hallazgos: [
-        { id: 'NC-001', tipo: 'NC', criticidad: 'Menor', tcRef: 'TC-OQ-004', docOrigen: 'IOQ', descripcion: 'El PDF del reporte se genera sin el logo de la organización; el proveedor confirma que no se puede corregir en esta versión.', fechaApertura: '01/12/2026', limitacionAceptada: true },
+        { id: 'NC-001', tipo: 'NC', criticidad: 'Menor', tcRef: 'TC-OQ-004', docOrigen: 'IOQ', descripcion: 'El PDF del reporte se genera sin el logo de la organización; el proveedor confirma que no se puede corregir en esta versión.', fechaApertura: '01/12/2026', limitacionAceptada: true, justificacionLimitacion: 'El proveedor confirma que no se puede corregir en esta versión; se acepta mientras no cambie el formato del reporte.', controlCompensatorio: 'El analista revisa el encabezado de cada reporte antes de distribuirlo.' },
         { id: 'NC-002', tipo: 'NC', criticidad: 'Mayor', tcRef: '', docOrigen: 'IOQ', descripcion: 'Hallazgo sin caso asociado.', fechaApertura: '01/12/2026' }] },
       { tipo: 'ncr-plan-capa', capas: [{ ncId: 'NC-001', estadoCapa: 'CERRADA', fechaCierre: '03/12/2026', verificadoPor: 'Revisor de Calidad' }] }] } };
     const paquete = [{ type: 'URS', code: 'URS-EJ-001', data: { secciones: [{ tipo: 'tabla', filas: [
@@ -112,7 +112,7 @@ async function instalarServicios(page) {
     for (const k of Object.keys(window.__imgs)) {
       if (n++ % 2 === 0) { const h = await window.sha256DeDataUri(window.__imgs[k]); indice[('PROY-EJ_' + k).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300)] = { sha256: h, size: 1000 }; }
     }
-    window.VS = { Storage: { fetchEvidenceIndex: async () => indice } };
+    window.VS = { Storage: { fetchEvidenceIndex: async () => indice, fetchDictamenes: async () => (window.__confs === undefined ? {} : window.__confs) } };
   });
 }
 

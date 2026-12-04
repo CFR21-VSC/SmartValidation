@@ -502,16 +502,6 @@ function _pdfFilasResultados(st) {
     ];
 }
 
-function _pdfClavesEvidencias(st, extra) {
-    const conf = st.pasa + st.pasaObs;
-    const pct = st.total > 0 ? Math.round((conf / st.total) * 100) : 0;
-    return _pdfNumerosClave([
-        ...(extra || []),
-        { l: 'EVIDENCIAS', v: st.total },
-        { l: 'CONFORMES (PASA + CON OBS.)', v: conf + ' (' + pct + '%)', color: PDF_COLOR.ok },
-        { l: 'NO PASA', v: st.noPasa, color: st.noPasa > 0 ? PDF_COLOR.error : PDF_COLOR.primario }
-    ]);
-}
 
 // Caja de conclusion: marco marino fino con el texto justificado
 function _pdfCajaTexto(texto, extra) {
@@ -867,10 +857,11 @@ async function exportTest(testId, userConclusion) {
         content.push(...buildTestCoverPage(test, contextInfo));
 
         // 2. DICTAMEN Y TRAZABILIDAD
-        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasPrueba(contextInfo, test.name), 'DICTAMEN'));
+        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasPrueba(contextInfo, test.name), 'DICTAMEN', await _pdfProtocolosDelInforme(sessionData, [test])));
 
-        // 3. EL CASO: bloque con sus pasos y una hoja por captura
-        content.push(..._pdfSeccionCaso(casos[0], contextInfo));
+        // 3. EL CASO: tabla de pasos y, a continuación, una hoja por captura
+        content.push(..._pdfSeccionCaso(casos[0], contextInfo, { saltoAntes: true }));
+        content.push(..._pdfHojasCaptura([{ caso: casos[0], contextInfo }]));
 
         // 4. CONCLUSIÓN
         content.push(...buildConclusionAndHashPage(conclusion, null, contextInfo));
@@ -919,34 +910,8 @@ function buildTestCoverPage(testData, contextInfo) {
     });
 }
 
-function buildTestSummaryPage(testData, stats, contextInfo) {
-    return [
-        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo, testData.name), 'RESUMEN EJECUTIVO', { salto: false }),
-        _pdfClavesEvidencias(stats),
-        _pdfTablaResultados(_pdfFilasResultados(stats), stats.total)
-    ];
-}
 
-function buildTestIndexPage(evidences, testData, contextInfo) {
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-    const filas = validEvidences.map(evidence => [
-        PDF_TEMA.td(`#${String(evidence.step).padStart(3, '0')}`, { bold: true, color: PDF_COLOR.primario, decoration: 'underline', linkToDestination: `evidence_${evidence.step}` }),
-        PDF_TEMA.td(evidence.description || 'Sin descripción')
-    ]);
 
-    return [
-        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo, testData.name), 'ÍNDICE DE EVIDENCIAS'),
-        _pdfTabla([{ t: 'PASO', w: 60 }, { t: 'DESCRIPCIÓN', w: '*' }], filas)
-    ];
-}
-
-function buildEvidencesSummaryTable(evidences, contextInfo) {
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-    return [
-        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo), 'TABLA RESUMEN DE EVIDENCIAS'),
-        _pdfTablaEvidencias([{ evidencias: validEvidences }], contextInfo.executorGlobal)
-    ];
-}
 
 function buildConclusionAndHashPage(conclusion, documentHash, contextInfo) {
     return [
@@ -1026,6 +991,81 @@ function _pdfCalcularDictamen(casos) {
     return r;
 }
 
+// ---- confirmacion del dictamen por el administrador ----
+// Marca corta (hexadecimal) de los datos de los que depende el dictamen de un conjunto de casos: resultado de cada caso, si tiene
+// observaciones y el estado de sus NCR. No es criptografica: solo sirve para notar que algo cambio despues de confirmar. No depende
+// del orden de los casos. Las dos mitades (hash de 53 bits, de cyrb53) se pasan a hexadecimal.
+function _pdfMarcaResultados(casos) {
+    const partes = (Array.isArray(casos) ? casos : []).map(c => {
+        const res = _pdfResultadoNorm(c.resultado) || '?';
+        const obs = (res === 'PASA CON OBSERVACIONES' || Number(c.observaciones) > 0) ? 1 : 0;
+        const ncrs = (c.ncrs || []).map(n => String(n.id) + ':' + (n.cerrada === true ? 1 : 0) + (n.justificada === true ? 1 : 0)).sort().join(',');
+        return String(c.id) + '|' + res + '|' + obs + '|' + ncrs;
+    }).sort();
+    const s = partes.join('\n');
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) {
+        const ch = s.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// Una confirmacion que llega del servidor solo cuenta si es un objeto con uno de los cuatro resultados y su marca de resultados.
+function _pdfConfirmacionValida(conf) {
+    return !!conf && typeof conf === 'object' && !Array.isArray(conf) && Object.prototype.hasOwnProperty.call(PDF_DICTAMENES, conf.valor) && typeof conf.base === 'string';
+}
+
+// 'sin' (no hay confirmacion), 'vigente' (confirmada sobre estos mismos resultados) o 'desactualizada' (cambiaron despues).
+function _pdfEstadoConfirmacion(conf, marcaActual) {
+    if (!_pdfConfirmacionValida(conf)) return 'sin';
+    return conf.base === marcaActual ? 'vigente' : 'desactualizada';
+}
+
+/**
+ * Un renglon por protocolo que tiene pruebas en el alcance del informe. El dictamen de un protocolo se calcula con TODAS sus pruebas
+ * (de todas sus carpetas), aunque el informe cubra solo una parte. `completo`: el alcance es el protocolo entero.
+ * `sesion`: { protocols, groups, tests, packageDocs }; `testsAlcance`: las pruebas del informe; `confirmaciones`: { protocolId: confirmacion } o null.
+ */
+function _pdfInfoProtocolos(sesion, testsAlcance, confirmaciones) {
+    const grupos = new Map((sesion.groups || []).map(g => [g.id, g]));
+    const protocoloDe = (t) => { const g = grupos.get(t.groupId); return g ? g.protocolId : null; };
+    const enAlcance = new Set((testsAlcance || []).map(t => t.id));
+    const idsConPruebas = new Set((testsAlcance || []).map(protocoloDe).filter(Boolean));
+    const confs = confirmaciones && typeof confirmaciones === 'object' ? confirmaciones : {};
+    return (sesion.protocols || []).filter(p => idsConPruebas.has(p.id)).map(p => {
+        const tests = (sesion.tests || []).filter(t => protocoloDe(t) === p.id);
+        const casos = _pdfArmarCasos(tests, { idsEv: new Map(), huellas: new Map(), packageDocs: sesion.packageDocs || [] }).casos;
+        const marca = _pdfMarcaResultados(casos);
+        const conf = Object.prototype.hasOwnProperty.call(confs, p.id) && _pdfConfirmacionValida(confs[p.id]) ? confs[p.id] : null;
+        return {
+            id: p.id, rotulo: [p.code, p.name].filter(Boolean).join(' · ') || String(p.id), casos, marca,
+            dictamen: _pdfCalcularDictamen(casos), confirmacion: conf, estado: _pdfEstadoConfirmacion(conf, marca),
+            completo: tests.every(t => enAlcance.has(t.id))
+        };
+    });
+}
+
+// "01/12/2026 a las 14:20" (hora local); `cuando` en segundos (reloj del servidor)
+function _pdfFechaConfirmacion(cuando) {
+    const d = new Date(Number(cuando) * 1000);
+    if (isNaN(d.getTime())) return 'fecha no disponible';
+    return _pdfSoloFecha(d) + ' a las ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+// Lo que se confirmo, como frases cortas para el informe: { titulo, frases[] }
+function _pdfFrasesConfirmacion(conf) {
+    const nombre = conf.porNombre || 'un administrador';
+    const frases = ['Dictamen confirmado por ' + nombre + ' el ' + _pdfFechaConfirmacion(conf.cuando) + '.'];
+    if (conf.propuesto && conf.propuesto !== conf.valor) frases.push('Resultado propuesto por el sistema: ' + PDF_DICTAMENES[conf.propuesto] + '.');
+    else frases.push('Coincide con el resultado propuesto por el sistema.');
+    if (conf.comentario) frases.push('Comentario del administrador: ' + conf.comentario);
+    return frases;
+}
+
 function _pdfColorDictamen(clave) {
     if (clave === 'CUMPLE') return PDF_COLOR.ok;
     if (clave === 'NO_CUMPLE') return PDF_COLOR.error;
@@ -1058,7 +1098,8 @@ function _pdfExplicarDictamen(d) {
  * Vincula los hallazgos de las NCR del paquete con los casos del informe. El unico dato que une un hallazgo con un caso es su
  * campo "TC Ref" (texto libre): se vincula solo cuando nombra UN caso conocido; vacio o con varios casos queda sin vincular.
  * Un hallazgo esta cerrado si todas las CAPA de su NC estan cerradas o verificadas (sin CAPA, esta abierto). La limitacion
- * aceptada se toma del campo explicito `limitacionAceptada` del hallazgo o de su CAPA (el NCR de hoy no lo tiene).
+ * aceptada se toma del hallazgo: `limitacionAceptada === true` con `justificacionLimitacion` no vacia (y, opcional, `controlCompensatorio`).
+ * Para el dictamen cuenta ademas que el hallazgo este cerrado.
  * Devuelve { hayNcr, porCaso: { tcId: [ncr] }, sinVinculo }.
  */
 function _pdfVincularNcr(packageDocs, tcIds) {
@@ -1080,10 +1121,13 @@ function _pdfVincularNcr(packageDocs, tcIds) {
             if (unicos.length === 0) return;      // cita un caso que no esta en este informe: no es un problema de vinculo
             const sus = capas.filter(c => c && String(c.ncId || '').trim().toUpperCase() === String(h.id || '').trim().toUpperCase());
             const cerrada = sus.length > 0 && sus.every(c => /^(VERIFICAD|CERRAD)/.test(String(c.estadoCapa || '').trim().toUpperCase()));
-            const justificada = h.limitacionAceptada === true || sus.some(c => c.limitacionAceptada === true);
+            // la limitacion se acepta con la casilla del hallazgo (verdadero estricto) y una justificacion con texto
+            const justificacion = String(h.justificacionLimitacion == null ? '' : h.justificacionLimitacion).trim();
+            const justificada = h.limitacionAceptada === true && justificacion !== '';
             (res.porCaso[unicos[0]] = res.porCaso[unicos[0]] || []).push({
                 id: String(h.id || '—'), tipo: String(h.tipo || 'NC'), criticidad: String(h.criticidad || ''),
-                descripcion: String(h.descripcion || ''), cerrada, justificada
+                descripcion: String(h.descripcion || ''), cerrada, justificada,
+                justificacion: justificada ? justificacion : '', control: justificada ? String(h.controlCompensatorio == null ? '' : h.controlCompensatorio).trim() : ''
             });
         });
     });
@@ -1094,6 +1138,14 @@ function _pdfVincularNcr(packageDocs, tcIds) {
 function _pdfEstadoNcr(n) {
     if (!n.cerrada) return 'Abierto';
     return n.justificada ? 'Cerrado, limitación aceptada' : 'Cerrado';
+}
+
+// Texto de una NCR vinculada: descripcion y, si la limitacion esta aceptada, su justificacion y el control compensatorio
+function _pdfDetalleNcr(n) {
+    const partes = [{ text: n.descripcion || '—' }];
+    if (n.justificacion) partes.push({ text: '\nLimitación aceptada: ', bold: true }, { text: n.justificacion });
+    if (n.control) partes.push({ text: '\nControl compensatorio: ', bold: true }, { text: n.control });
+    return partes;
 }
 
 // Paso del procedimiento del caso al que apunta el criterio de la evidencia ("Paso 3"), si existe (misma regla que el AEX).
@@ -1272,17 +1324,38 @@ function _pdfCabeza(texto) {
     return { text: texto, fontSize: PDF_TAM.mini, bold: true, color: PDF_COLOR.secundario, characterSpacing: 0.5 };
 }
 
-function _pdfCajaVeredicto(d) {
-    const color = _pdfColorDictamen(d.clave);
+/**
+ * Caja del dictamen. `pinfo` (opcional, de _pdfInfoProtocolos): cuando el informe cubre el protocolo entero muestra su confirmacion:
+ *  - confirmada y vigente: "DICTAMEN CONFIRMADO POR EL ADMINISTRADOR" con quien, cuando y, si difiere, el propuesto y el comentario;
+ *  - confirmada pero desactualizada: vuelve al resultado propuesto, con el aviso;
+ *  - sin confirmar: resultado propuesto, pendiente de confirmacion.
+ */
+function _pdfCajaVeredicto(d, pinfo) {
+    const estado = pinfo && pinfo.completo !== false ? pinfo.estado : 'sin';
+    const conf = estado !== 'sin' ? pinfo.confirmacion : null;
+    let titulo = 'RESULTADO PROPUESTO POR EL SISTEMA', etiqueta = d.etiqueta || 'Sin dictamen', color = _pdfColorDictamen(d.clave);
+    const derecha = [];
+    const chico = (texto, extra) => derecha.push(Object.assign({ text: texto, fontSize: PDF_TAM.chico, color: PDF_COLOR.textoSuave, margin: [0, 5, 0, 0] }, extra || {}));
+    if (estado === 'vigente') {
+        titulo = 'DICTAMEN CONFIRMADO POR EL ADMINISTRADOR';
+        etiqueta = PDF_DICTAMENES[conf.valor];
+        color = _pdfColorDictamen(conf.valor);
+        _pdfFrasesConfirmacion(conf).forEach((fr, i) => derecha.push({ text: fr, fontSize: PDF_TAM.sub, color: PDF_COLOR.texto, lineHeight: PDF_TEMA.parrafo.lineHeight, margin: [0, i ? 4 : 0, 0, 0] }));
+    } else {
+        derecha.push({ text: _pdfExplicarDictamen(d), fontSize: PDF_TAM.sub, color: PDF_COLOR.texto, lineHeight: PDF_TEMA.parrafo.lineHeight });
+        if (estado === 'desactualizada') {
+            chico('La confirmación anterior (' + PDF_DICTAMENES[conf.valor] + ', por ' + (conf.porNombre || 'un administrador') + ' el ' + _pdfFechaConfirmacion(conf.cuando) +
+                ') quedó desactualizada porque cambiaron los resultados de las pruebas. Hay que confirmar de nuevo.', { italics: true, bold: true, color: PDF_COLOR.aviso });
+        } else {
+            chico('Pendiente de confirmación por el administrador.', { italics: true });
+        }
+    }
     return {
         table: {
             widths: [230, '*'],
             body: [[
-                { stack: [_pdfCabeza('RESULTADO PROPUESTO POR EL SISTEMA'), { text: d.etiqueta || 'Sin dictamen', fontSize: PDF_TAM.veredicto, bold: true, color: color, margin: [0, 3, 0, 0] }], margin: [0, 2, 14, 2] },
-                { stack: [
-                    { text: _pdfExplicarDictamen(d), fontSize: PDF_TAM.sub, color: PDF_COLOR.texto, lineHeight: PDF_TEMA.parrafo.lineHeight },
-                    { text: 'Pendiente de confirmación por el administrador: el sistema todavía no registra esa confirmación.', fontSize: PDF_TAM.chico, italics: true, color: PDF_COLOR.textoSuave, margin: [0, 5, 0, 0] }
-                ], margin: [14, 2, 0, 2] }
+                { stack: [_pdfCabeza(titulo), { text: etiqueta, fontSize: PDF_TAM.veredicto, bold: true, color: color, margin: [0, 3, 0, 0] }], margin: [0, 2, 14, 2] },
+                { stack: derecha, margin: [14, 2, 0, 2] }
             ]]
         },
         layout: PDF_TEMA.layout('veredicto'),
@@ -1339,7 +1412,7 @@ function _pdfTablaHallazgos(casos) {
             PDF_TEMA.td(n.id, { fontSize: fs, bold: true }),
             PDF_TEMA.td(c.id, { fontSize: fs }),
             PDF_TEMA.td(n.tipo + (n.criticidad ? ' · ' + n.criticidad : '') + ' · ' + _pdfEstadoNcr(n), { fontSize: fs }),
-            PDF_TEMA.td(n.descripcion || '—', { fontSize: fs })
+            PDF_TEMA.td(_pdfDetalleNcr(n), { fontSize: fs })
         ]));
         c.obsPasos.forEach(p => filas.push([
             PDF_TEMA.td('Observación', { fontSize: fs, bold: true }),
@@ -1360,15 +1433,52 @@ function _pdfTablaHallazgos(casos) {
     };
 }
 
+// Confirmaciones del dictamen guardadas en el servidor: { protocolId: {...} }, o null si no se pudo consultar (sin servidor, sin permiso, sin red).
+async function _pdfCargarConfirmaciones() {
+    try {
+        const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        if (!pid || !window.VS || !window.VS.Storage || typeof window.VS.Storage.fetchDictamenes !== 'function') return null;
+        const r = await window.VS.Storage.fetchDictamenes(pid);
+        return r && typeof r === 'object' ? r : null;
+    } catch (e) { return null; }
+}
+
+// Protocolos del alcance del informe con su dictamen y su confirmacion: { protocolos, consultado }.
+async function _pdfProtocolosDelInforme(sesion, testsAlcance) {
+    const confs = await _pdfCargarConfirmaciones();
+    return { protocolos: _pdfInfoProtocolos(sesion, testsAlcance, confs), consultado: confs !== null };
+}
+
+// Dictamen por protocolo (cuando el informe cubre varios protocolos o solo una parte de uno): una linea por protocolo con el resultado
+// propuesto y el estado de la confirmacion. Va en lineas cortas (y no en una tabla) para no quitarle lugar a la hoja del dictamen.
+function _pdfLineasProtocolos(protocolos) {
+    return protocolos.map(p => {
+        let conf;
+        if (p.estado === 'vigente') conf = _pdfFrasesConfirmacion(p.confirmacion).join(' ');
+        else if (p.estado === 'desactualizada') conf = 'Confirmación desactualizada (era ' + PDF_DICTAMENES[p.confirmacion.valor] + ', por ' + (p.confirmacion.porNombre || 'un administrador') + ' el ' + _pdfFechaConfirmacion(p.confirmacion.cuando) + '): cambiaron los resultados, hay que confirmar de nuevo.';
+        else conf = 'Pendiente de confirmación por el administrador.';
+        const alcance = p.completo ? '' : ' (calculado con todas las pruebas del protocolo; este informe cubre solo una parte)';
+        return {
+            text: [
+                { text: 'Protocolo ' + p.rotulo + ': ', bold: true, color: PDF_COLOR.secundario },
+                { text: 'resultado propuesto ' + (p.dictamen.etiqueta || 'sin dictamen') + alcance + '. ' + conf }
+            ],
+            fontSize: PDF_TAM.chico, color: PDF_COLOR.texto, margin: [0, 0, 0, 3]
+        };
+    });
+}
+
 /**
  * Hoja de dictamen: resultado propuesto, numeros clave, matriz de trazabilidad y desvios/observaciones, con las notas sobre
  * lo que no se pudo determinar. `ncr`: resultado de _pdfVincularNcr. `huellas`: Map de _pdfHuellasEvidencias.
  */
-function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
+function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
     const d = _pdfCalcularDictamen(casos);
+    const protocolos = prot && Array.isArray(prot.protocolos) ? prot.protocolos : [];
+    const unicoCompleto = protocolos.length === 1 && protocolos[0].completo;
     const c = [
         ..._pdfAperturaHoja(migas, titulo || 'DICTAMEN'),
-        _pdfCajaVeredicto(d),
+        _pdfCajaVeredicto(d, unicoCompleto ? protocolos[0] : null),
         PDF_TEMA.indicadores([
             { l: 'CASOS EJECUTADOS', v: d.aplicables },
             { l: 'PASAN', v: d.pasan, color: PDF_COLOR.ok },
@@ -1376,6 +1486,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
             { l: 'NO PASAN', v: d.noPasan, color: d.noPasan > 0 ? PDF_COLOR.error : PDF_COLOR.primario },
             { l: 'DESVÍOS ABIERTOS', v: ncr && ncr.hayNcr ? d.desviosAbiertos : 'No determinado', color: d.desviosAbiertos > 0 ? PDF_COLOR.error : PDF_COLOR.primario }
         ]),
+        ...(protocolos.length && !unicoCompleto ? _pdfLineasProtocolos(protocolos) : []),
         PDF_TEMA.h2('TRAZABILIDAD: REQUISITO, RIESGO, CASO, RESULTADO Y EVIDENCIA', { margenSuperior: 4 }),
         _pdfMatrizTrazabilidad(casos)
     ];
@@ -1393,6 +1504,8 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
         if (p.origenHuella === 'servidor') nSrv++; else if (p.origenHuella === 'calculada') nCalc++; else nNo++;
     }));
     notas.push('Huella SHA-256 de cada captura (en su hoja): ' + nSrv + ' del servidor, ' + nCalc + ' calculadas al exportar sobre la imagen' + (nNo ? ', ' + nNo + ' no disponibles (sin imagen)' : '') + '. El índice completo de huellas está en el anexo de evidencias (AEX).');
+    if (prot && prot.consultado === false) notas.push('No se pudo consultar la confirmación del dictamen en el servidor: se muestra el resultado propuesto por el sistema.');
+    if (casos.length > 1) notas.push('Los casos se presentan seguidos; las capturas, de a una por hoja, van después de los casos (cada ficha de paso enlaza a su hoja).');
     notas.forEach(n => c.push({ text: n, fontSize: PDF_TAM.chico, color: PDF_COLOR.textoSuave, margin: [0, 0, 0, 3] }));
     return c;
 }
@@ -1453,26 +1566,35 @@ function _pdfBloqueCaso(c, o) {
     if (c.ra) lineaContexto.push('Riesgo ' + c.ra + (c.nivel ? ' (' + c.nivel + ')' : ''));
     if (c.ejecutor) lineaContexto.push('Ejecutó ' + c.ejecutor);
     if (c.fechaDesde) lineaContexto.push(c.fechaDesde === c.fechaHasta ? 'el ' + c.fechaDesde : 'del ' + c.fechaDesde + ' al ' + c.fechaHasta);
-    const encabezado = {
+    // El encabezado del caso (titulo y linea de requisito/riesgo/ejecucion) va DENTRO de la tabla como filas de encabezado: asi pdfMake
+    // las mantiene pegadas a la primera fila de pasos (keepWithHeaderRows) y las repite si el caso sigue en otra hoja.
+    const span = (nodo) => { const fila = [Object.assign({ colSpan: N }, nodo)]; for (let i = 1; i < N; i++) fila.push({}); return fila; };
+    const filaTitulo = span({
         columns: [
             { text: c.id + ' · ' + c.nombre, fontSize: PDF_TAM.sub, bold: true, color: PDF_COLOR.secundario, width: '*' },
             { text: c.resultado || 'SIN RESULTADO', fontSize: PDF_TAM.sub, bold: true, color: _pdfColorResultado(c.resultado), width: 'auto', alignment: 'right' }
-        ],
-        margin: [0, 0, 0, 2]
-    };
-    const stack = [encabezado, { text: lineaContexto.join(' · '), fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 5] }];
+        ]
+    });
+    const filaContexto = span(PDF_TEMA.td(lineaContexto.join(' · '), { fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue }));
+    let nodo;
     if (pasosOk) {
-        stack.push({
-            table: { headerRows: 1, widths: widths, body: [cab].concat(filas), dontBreakRows: true },
-            layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout)
-        });
+        const cola = c.ncrs.map(n => span(PDF_TEMA.td([{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }].concat(_pdfDetalleNcr(n)), { fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto })));
+        nodo = {
+            table: { headerRows: 3, keepWithHeaderRows: 1, widths: widths, body: [filaTitulo, filaContexto, cab].concat(filas, cola), dontBreakRows: true },
+            layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout),
+            margin: [0, 0, 0, 12]
+        };
     } else {
-        stack.push({ text: 'Este caso no tiene evidencias registradas.', fontSize: PDF_TAM.cuerpo, italics: true, color: PDF_COLOR.textoSuave });
+        nodo = {
+            stack: [
+                { text: c.id + ' · ' + c.nombre, fontSize: PDF_TAM.sub, bold: true, color: PDF_COLOR.secundario },
+                { text: lineaContexto.join(' · '), fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 5] },
+                { text: 'Este caso no tiene evidencias registradas.', fontSize: PDF_TAM.cuerpo, italics: true, color: PDF_COLOR.textoSuave }
+            ],
+            unbreakable: true, margin: [0, 0, 0, 12]
+        };
     }
-    c.ncrs.forEach(n => stack.push({ text: [{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }, { text: n.descripcion }], fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto, margin: [0, 4, 0, 0] }));
-    const nodo = { stack: stack, margin: [0, 0, 0, 12] };
-    if (alto <= limite) nodo.unbreakable = true;
-    if (opciones.saltoAntes !== false) nodo.pageBreak = 'before';
+    if (opciones.saltoAntes === true) nodo.pageBreak = 'before';
     return nodo;
 }
 
@@ -1623,10 +1745,19 @@ function _pdfHojaCaptura(c, p, contextInfo) {
     return [nodoMigas, Object.assign(tabla.nodo, { margin: [0, 0, 0, 8] }), cuerpo];
 }
 
-/** Todo un caso: su bloque y una hoja por captura. Devuelve los nodos para el contenido del PDF. */
+/** Bloque de un caso (los casos van seguidos en la hoja; el primero abre hoja con `saltoAntes`). */
 function _pdfSeccionCaso(c, contextInfo, o) {
-    const out = [_pdfBloqueCaso(c, o)];
-    c.pasos.forEach(p => out.push(..._pdfHojaCaptura(c, p, contextInfo)));
+    return [_pdfBloqueCaso(c, o)];
+}
+
+/**
+ * Hojas de captura grande (una por hoja) de varios casos, una detras de otra. Van JUNTAS despues de las tablas de los casos
+ * (no entre un caso y el siguiente) para no cortar la lectura de los casos; la ficha de cada paso enlaza a su hoja.
+ * `lista`: [{ caso, contextInfo }].
+ */
+function _pdfHojasCaptura(lista) {
+    const out = [];
+    lista.forEach(it => it.caso.pasos.forEach(p => out.push(..._pdfHojaCaptura(it.caso, p, it.contextInfo))));
     return out;
 }
 
@@ -1650,27 +1781,6 @@ function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats
     });
 }
 
-function buildFolderSummaryPage(groupData, globalStats, testsInFolder, contextInfo) {
-    // Una fila por prueba (si son muchas, la tabla corta entre filas y repite el encabezado)
-    const filasPruebas = (testsInFolder || []).map(t => {
-        const r = t.resultado || 'PASA';
-        return [
-            PDF_TEMA.td(t.name || ''),
-            PDF_TEMA.td(String((t.evidences || []).filter(e => !e.isEmpty).length), { alignment: 'right' }),
-            PDF_TEMA.td(t.finalized ? 'FINALIZADA' : 'EN PROGRESO', { color: PDF_COLOR.secundario }),
-            PDF_TEMA.td(r, { bold: true, color: _pdfColorResultado(r) })
-        ];
-    });
-
-    return [
-        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo, groupData.name), 'RESUMEN EJECUTIVO DE CARPETA', { salto: false }),
-        _pdfClavesEvidencias(globalStats, [{ l: 'PRUEBAS', v: globalStats.totalTests }]),
-        _pdfTablaResultados(_pdfFilasResultados(globalStats), globalStats.total),
-        _pdfTabla([
-            { t: 'PRUEBA', w: '*' }, { t: 'EVIDENCIAS', w: 70, alineacion: 'right' }, { t: 'ESTADO', w: 90 }, { t: 'RESULTADO', w: 150 }
-        ], filasPruebas, { margen: [0, 0, 0, 0] })
-    ];
-}
 
 /**
  * Construir índice jerárquico (Prueba → Evidencias)
@@ -1909,33 +2019,7 @@ function buildPDFTableFromData(tableData, hasHeader) {
 // SEPARADORES Y CONCLUSIONES DE PRUEBA (informes de carpeta y de proyecto)
 // ============================================================================
 
-// Hoja de apertura de una prueba: numero, nombre, tres numeros clave y su contexto.
-function _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, conContexto) {
-    const validEvidences = test.evidences.filter(e => !e.isEmpty);
-    const resultado = test.resultado || 'PASA';
-    const content = [
-        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), `PRUEBA ${testNumber} DE ${totalTests}: ${test.name}`),
-        PDF_TEMA.indicadores([
-            { l: 'EVIDENCIAS', v: validEvidences.length },
-            { l: 'ESTADO', v: test.finalized ? 'FINALIZADA' : 'EN PROGRESO', color: test.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso },
-            { l: 'RESULTADO', v: resultado, color: _pdfColorResultado(resultado) }
-        ])
-    ];
-    const N = 2;
-    const filas = (conContexto
-        ? [['Carpeta', contextInfo.folderName], ['Protocolo', (contextInfo.protocol || '').split(' - ')[0]], ['Proyecto', contextInfo.projectName]]
-        : [['Proyecto', contextInfo.projectName], ['Protocolo', contextInfo.protocol]]
-    ).map(f => [
-        PDF_TEMA.td(f[0], { bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.fondoSuave }),
-        PDF_TEMA.td(f[1] || '')
-    ]);
-    content.push({ table: { widths: [110, '*'], body: filas }, layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout), margin: [0, 0, 0, 0] });
-    return content;
-}
 
-function buildTestSeparatorPage(test, testNumber, totalTests, contextInfo) {
-    return _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, true);
-}
 
 /**
  * Construir página de conclusión de prueba individual
@@ -1968,17 +2052,6 @@ function buildTestConclusionPage(test, contextInfo, includeTraceability = true, 
     return content;
 }
 
-function calculateTestStats(evidences) {
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-
-    return {
-        total: validEvidences.length,
-        pasa: validEvidences.filter(e => e.resultado === 'PASA').length,
-        noPasa: validEvidences.filter(e => e.resultado === 'NO PASA').length,
-        pasaObs: validEvidences.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length,
-        noAplica: validEvidences.filter(e => e.resultado === 'NO APLICA').length
-    };
-}
 
 function buildPieChartSVG(stats) {
     const total = stats.pasa + stats.noPasa + stats.pasaObs + stats.noAplica;
@@ -2152,26 +2225,31 @@ async function exportFolder(groupId, userConclusion) {
         content.push(...buildFolderCoverPage(group, testsInFolder, contextInfo, globalStats));
 
         // 2. DICTAMEN Y TRAZABILIDAD DE LA CARPETA
-        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasCarpeta(contextInfo, group.name), 'DICTAMEN DE LA CARPETA'));
+        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasCarpeta(contextInfo, group.name), 'DICTAMEN DE LA CARPETA', await _pdfProtocolosDelInforme(sessionData, testsInFolder)));
 
         // 3. ÍNDICE JERÁRQUICO
         content.push(...buildFolderIndexPage(testsInFolder, group, contextInfo));
 
-        // 4. EVIDENCIAS Y CONCLUSIONES POR PRUEBA
+        // 4. EVIDENCIAS Y CONCLUSIONES POR PRUEBA: los casos van seguidos; las hojas de captura, juntas al final de la carpeta
+        const hojasCaptura = [];
+        let abreHoja = true;
         for (let testIdx = 0; testIdx < testsInFolder.length; testIdx++) {
             const test = testsInFolder[testIdx];
-            const isLastTest = testIdx === testsInFolder.length - 1;
 
-            // EL CASO: bloque con sus pasos y una hoja por captura (los ids de las hojas son únicos por prueba y paso)
-            content.push(..._pdfSeccionCaso(casos[testIdx], { ...contextInfo, testCode: test.name }));
-
-            // CONCLUSIÓN Y TRAZABILIDAD DE LA PRUEBA
-            // Solo agregar si la prueba está finalizada
-            // Si es la última prueba, NO agregar pageBreak para evitar página en blanco
-            if (test.finalized) {
-                content.push(...buildTestConclusionPage(test, contextInfo, true, isLastTest));
-            }
+            // EL CASO: tabla de pasos (los ids de las hojas de captura son únicos por prueba y paso)
+            const ctxTest = { ...contextInfo, testCode: test.name };
+            content.push(..._pdfSeccionCaso(casos[testIdx], ctxTest, { saltoAntes: abreHoja }));
+            hojasCaptura.push({ caso: casos[testIdx], contextInfo: ctxTest });
+            abreHoja = false;
         }
+
+        // CONCLUSIÓN Y TRAZABILIDAD DE CADA PRUEBA FINALIZADA (después de los casos, para que estos queden seguidos)
+        testsInFolder.filter(t => t.finalized).forEach((test, i, fin) => {
+            content.push(...buildTestConclusionPage(test, contextInfo, true, i === fin.length - 1));
+        });
+
+        // HOJAS DE CAPTURA (una por hoja), juntas después de los casos
+        content.push(..._pdfHojasCaptura(hojasCaptura));
 
         // 5. TABLA RESUMEN DE EVIDENCIAS (por prueba)
         content.push(...buildFolderEvidencesSummaryTable(testsInFolder, contextInfo));
@@ -2704,12 +2782,6 @@ function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFold
     return content;
 }
 
-/**
- * Construir separador de prueba del informe de proyecto
- */
-function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
-    return _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, false);
-}
 
 // Conclusion de una carpeta dentro del informe de proyecto
 function buildProjectFolderConclusion(folder, contextInfo) {
@@ -3168,7 +3240,7 @@ async function exportProject() {
         content.push(...buildProjectCoverPage(sessionData, globalStats, exportData));
 
         // 1.5 DICTAMEN Y TRAZABILIDAD DE REQUISITOS
-        content.push(..._pdfHojaDictamen(armado.casos, armado.ncr, huellas, `Proyecto: ${_pdfRecortar(nombreSistemaPdf, 40)}`, 'DICTAMEN Y TRAZABILIDAD'));
+        content.push(..._pdfHojaDictamen(armado.casos, armado.ncr, huellas, `Proyecto: ${_pdfRecortar(nombreSistemaPdf, 40)}`, 'DICTAMEN Y TRAZABILIDAD', await _pdfProtocolosDelInforme(sessionData, allTests)));
 
         // 2. RESUMEN EJECUTIVO
         content.push(...buildProjectExecutiveSummary(sessionData, exportData, globalStats));
@@ -3205,7 +3277,9 @@ async function exportProject() {
                 executorGlobal: exportData.ejecutor
             };
 
-            // 4.2 TESTS DE LA CARPETA
+            // 4.2 TESTS DE LA CARPETA: los casos van seguidos; conclusiones y hojas de captura después
+            const hojasCaptura = [];
+            let abreHoja = true;
             for (let testIdx = 0; testIdx < testsInFolder.length; testIdx++) {
                 const test = testsInFolder[testIdx];
 
@@ -3216,14 +3290,21 @@ async function exportProject() {
                     section: folder.name
                 };
 
-                // 4.2.1 EL CASO: bloque con sus pasos y una hoja por captura
-                content.push(..._pdfSeccionCaso(casoDe.get(test), contextInfo));
-
-                // 4.2.3 CONCLUSIÓN DEL TEST (si está finalizado)
-                if (test.finalized && test.conclusion) {
-                    content.push(...buildTestConclusionPage(test, contextInfo, false, true));
-                }
+                // 4.2.1 EL CASO: tabla de pasos
+                content.push(..._pdfSeccionCaso(casoDe.get(test), contextInfo, { saltoAntes: abreHoja }));
+                hojasCaptura.push({ caso: casoDe.get(test), contextInfo });
+                abreHoja = false;
             }
+
+            // 4.2.3 CONCLUSIÓN DE CADA TEST (si está finalizado)
+            testsInFolder.forEach(test => {
+                if (test.finalized && test.conclusion) {
+                    content.push(...buildTestConclusionPage(test, { ...folderContextInfo, testCode: test.name, section: folder.name }, false, true));
+                }
+            });
+
+            // 4.2.4 HOJAS DE CAPTURA (una por hoja), juntas después de los casos
+            content.push(..._pdfHojasCaptura(hojasCaptura));
 
             // 4.3 TABLA RESUMEN DE CARPETA
             content.push(...buildFolderEvidencesSummaryTable(testsInFolder, folderContextInfo, folder.id));

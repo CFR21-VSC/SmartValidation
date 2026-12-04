@@ -707,6 +707,18 @@
       return { eventos: r.data.eventos, evidencias: r.data.evidencias || {}, truncado: !!r.data.truncado };
     },
 
+    /** Dictámenes de protocolo confirmados por el administrador: {protocolId: {valor, propuesto, comentario, base, porNombre, cuando}}. null si no se pudo consultar (sin red, sin permiso o servidor viejo). */
+    async fetchDictamenes(projectId) {
+      const r = await _apiFetch("GET", `/api/projects/${encodeURIComponent(projectId)}/dictamenes`);
+      if (!r || r.status !== 200 || !r.data || !r.data.ok || !r.data.dictamenes || typeof r.data.dictamenes !== "object") return null;
+      return r.data.dictamenes;
+    },
+
+    /** Confirma el dictamen de un protocolo (solo administrador del proyecto). Cuerpo: {valor, propuesto, comentario, base}. Devuelve {status, data} o null si no se pudo contactar al servidor. */
+    confirmarDictamen(projectId, protocolId, cuerpo) {
+      return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/dictamenes/${encodeURIComponent(protocolId)}`, cuerpo).catch(() => null);
+    },
+
     /** Varias imágenes en UNA petición (máx 25): {compoundId: data URI | null}. null si el servidor no soporta lotes. */
     async fetchEvidenceBatchByCompoundIds(projectId, compoundIds) {
       const r = await _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/evidence/batch`, { ids: compoundIds });
