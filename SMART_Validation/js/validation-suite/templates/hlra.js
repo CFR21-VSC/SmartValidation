@@ -28,6 +28,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[hlra.js] ValidationSuite no esta cargado');
         return;
@@ -47,7 +48,7 @@
             if (b.subtitulo) {
                 out.push({
                     text: b.subtitulo,
-                    fontSize: 11,
+                    fontSize: T.tamano.sub,
                     bold: true,
                     color: tb.VS_COLORS.primary,
                     margin: [0, 4, 0, 6]
@@ -56,7 +57,7 @@
             if (b.texto) {
                 out.push({
                     text: b.texto,
-                    fontSize: 10,
+                    fontSize: T.tamano.cuerpo,
                     color: tb.VS_COLORS.text,
                     alignment: 'justify',
                     lineHeight: 1.4,
@@ -65,7 +66,7 @@
             }
             if (b.bullets && b.bullets.length > 0) {
                 out.push({
-                    ul: b.bullets.map(t => ({ text: t, fontSize: 10, color: tb.VS_COLORS.text })),
+                    ul: b.bullets.map(t => ({ text: t, fontSize: T.tamano.cuerpo, color: tb.VS_COLORS.text })),
                     margin: [0, 0, 0, 10]
                 });
             }
@@ -82,14 +83,14 @@
             if (sec.subIncluido) {
                 out.push({
                     text: sec.subIncluido,
-                    fontSize: 11,
+                    fontSize: T.tamano.sub,
                     bold: true,
                     color: C.primary,
                     margin: [0, 0, 0, 6]
                 });
             }
             out.push({
-                ul: sec.incluido.map(t => ({ text: t, fontSize: 10 })),
+                ul: sec.incluido.map(t => ({ text: t, fontSize: T.tamano.cuerpo })),
                 color: C.text,
                 margin: [0, 0, 0, 14]
             });
@@ -99,14 +100,14 @@
             if (sec.subExcluido) {
                 out.push({
                     text: sec.subExcluido,
-                    fontSize: 11,
+                    fontSize: T.tamano.sub,
                     bold: true,
                     color: C.primary,
                     margin: [0, 0, 0, 6]
                 });
             }
             out.push({
-                ul: sec.excluido.map(t => ({ text: t, fontSize: 10 })),
+                ul: sec.excluido.map(t => ({ text: t, fontSize: T.tamano.cuerpo })),
                 color: C.text,
                 margin: [0, 0, 0, 10]
             });
@@ -132,7 +133,7 @@
             cols.map(c => tb.vsTh(c, { fontSize: cellFontSize }))
         ];
         filas.forEach((fila, idx) => {
-            const bg = idx % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             const row = (Array.isArray(fila) ? fila : cols.map(c => fila[c] || '—'))
                 .map(cell => {
                     if (typeof cell === 'object' && cell !== null) {
@@ -163,7 +164,7 @@
             [tb.vsTh('Campo', { fontSize: fs }), tb.vsTh('Valor', { fontSize: fs })]
         ];
         filas.forEach((f, idx) => {
-            const bg = idx % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             body.push([
                 tb.vsTd(f.campo || f.label || '—', { bold: true, fillColor: bg, color: C.primary, fontSize: fs, margin: cm }),
                 tb.vsTd(f.valor || f.value || '—', { fillColor: bg, fontSize: fs, margin: cm })
@@ -184,7 +185,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10,
+                fontSize: T.tamano.cuerpo,
                 color: C.text,
                 alignment: 'justify',
                 lineHeight: 1.4,
@@ -198,7 +199,7 @@
         ];
         preguntas.forEach((p, idx) => {
             const isLast = idx === preguntas.length - 1;
-            const bg = isLast ? C.bgBlueLight : (idx % 2 === 1 ? C.bgSoft : null);
+            const bg = isLast ? C.bgBlueLight : (T.cebra(idx));
             body.push([
                 tb.vsTd(p.pregunta || '—', { bold: isLast, fillColor: bg }),
                 tb.vsTd(p.respuesta || '—', { bold: isLast, color: isLast ? C.primary : C.text, fillColor: bg })
@@ -222,16 +223,16 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        sec.icono ? { text: sec.icono + '  ' + (sec.titulo || ''), fontSize: 14, bold: true, color: C.white, alignment: 'center' }
-                                  : { text: (sec.titulo || ''), fontSize: 14, bold: true, color: C.white, alignment: 'center' },
-                        sec.subtitulo ? { text: sec.subtitulo, fontSize: 10, italics: true, color: C.white, alignment: 'center', margin: [0, 4, 0, 0] } : null
+                        sec.icono ? { text: sec.icono + '  ' + (sec.titulo || ''), fontSize: T.tamano.h1, bold: true, color: C.white, alignment: 'center' }
+                                  : { text: (sec.titulo || ''), fontSize: T.tamano.h1, bold: true, color: C.white, alignment: 'center' },
+                        sec.subtitulo ? { text: sec.subtitulo, fontSize: T.tamano.cuerpo, italics: true, color: C.white, alignment: 'center', margin: [0, 4, 0, 0] } : null
                     ].filter(Boolean),
                     fillColor: color,
                     margin: [16, 14, 16, 14],
                     border: [false, false, false, false]
                 }]]
             },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+            layout: T.layout('sinLineas'),
             margin: [0, 0, 0, 16]
         }];
     }
@@ -253,7 +254,7 @@
             'aplica': C.accent
         };
         filas.forEach((f, idx) => {
-            const bg = idx % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             const estadoColor = colorByEstado[(f.estado || '').toLowerCase()] || C.text;
             body.push([
                 tb.vsTd(f.documento || '—', { bold: true, fillColor: bg, fontSize: fs, margin: cm }),
@@ -277,7 +278,7 @@
         if (sec.intro) {
             stack.push({
                 text: sec.intro,
-                fontSize: 10,
+                fontSize: T.tamano.cuerpo,
                 color: C.text,
                 alignment: 'justify',
                 lineHeight: 1.4,
@@ -292,7 +293,7 @@
                     widths: ['*'],
                     body: [[{
                         text: sec.formula,
-                        fontSize: 14,
+                        fontSize: T.tamano.h1,
                         bold: true,
                         color: C.primary,
                         alignment: 'center',
@@ -301,7 +302,7 @@
                         border: [false, false, false, false]
                     }]]
                 },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+                layout: T.layout('sinLineas'),
                 margin: [0, 0, 0, 14]
             });
         }
@@ -310,7 +311,7 @@
         if (sec.entradas && sec.entradas.length > 0) {
             stack.push({
                 text: 'Factores de contexto del sistema (describen el sistema; no se multiplican, justifican la puntuación de S, P y D)',
-                fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4]
+                fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4]
             });
             const bodyE = [
                 [tb.vsTh('Factor'),
@@ -319,7 +320,7 @@
                  tb.vsTh('Descripción')]
             ];
             sec.entradas.forEach((e, idx) => {
-                const bg = idx % 2 === 1 ? C.bgSoft : null;
+                const bg = T.cebra(idx);
                 bodyE.push([
                     tb.vsTd(e.factor || '—', { bold: true, fillColor: bg }),
                     tb.vsTd(e.informaA || '—', { alignment: 'center', bold: true, color: C.primary, fillColor: bg }),
@@ -333,7 +334,7 @@
                 margin: [0, 0, 0, 12]
             });
             if (sec.factores && sec.factores.length > 0) {
-                stack.push({ text: 'Puntuación del IRO', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4] });
+                stack.push({ text: 'Puntuación del IRO', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4] });
             }
         }
 
@@ -347,7 +348,7 @@
                  tb.vsTh('Valor', { alignment: 'center' })]
             ];
             sec.factores.forEach((f, idx) => {
-                const bg = idx % 2 === 1 ? C.bgSoft : null;
+                const bg = T.cebra(idx);
                 body.push([
                     tb.vsTd(f.var || '—', { alignment: 'center', bold: true, fillColor: bg, color: C.primary }),
                     tb.vsTd(f.factor || '—', { bold: true, fillColor: bg }),
@@ -393,7 +394,7 @@
         const nivelColor = (v2 && v2.color) || nivelToColor(sec.nivel, C);
         const labelCalc = sec.labelCalculo || 'IRO CALCULADO';
         // Fondo claro segun el nivel (solo escala v2; el HLRA anterior conserva el fondo de siempre)
-        const fondo = v2 && v2.nivel === 'ALTO' ? '#FDEDEC' : v2 && v2.nivel === 'MEDIO' ? '#FEF5E7' : C.bgGreen;
+        const fondo = v2 && v2.nivel === 'ALTO' ? T.color.fondoError : v2 && v2.nivel === 'MEDIO' ? T.color.fondoAviso : C.bgGreen;
 
         return [{
             unbreakable: true,
@@ -404,15 +405,15 @@
                         widths: ['*'],
                         body: [[{
                             stack: [
-                                { text: labelCalc, fontSize: 10, bold: true, color: C.white, alignment: 'center', margin: [0, 0, 0, 4] },
-                                { text: sec.calculo || '—', fontSize: 16, bold: true, color: C.white, alignment: 'center' }
+                                { text: labelCalc, fontSize: T.tamano.cuerpo, bold: true, color: C.white, alignment: 'center', margin: [0, 0, 0, 4] },
+                                { text: sec.calculo || '—', fontSize: T.tamano.kpi, bold: true, color: C.white, alignment: 'center' }
                             ],
                             fillColor: C.primary,
                             margin: [12, 14, 12, 14],
                             border: [false, false, false, false]
                         }]]
                     },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
+                    layout: T.layout('sinLineas')
                 },
                 { width: 8, text: '' },
                 {
@@ -421,16 +422,16 @@
                         widths: ['*'],
                         body: [[{
                             stack: [
-                                { text: 'NIVEL DE RIESGO', fontSize: 10, bold: true, color: nivelColor, alignment: 'center', margin: [0, 0, 0, 4] },
-                                { text: sec.nivel || '—', fontSize: 16, bold: true, color: nivelColor, alignment: 'center' },
-                                sec.rangos ? { text: sec.rangos, fontSize: 8, italics: true, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 0] } : null
+                                { text: 'NIVEL DE RIESGO', fontSize: T.tamano.cuerpo, bold: true, color: nivelColor, alignment: 'center', margin: [0, 0, 0, 4] },
+                                { text: sec.nivel || '—', fontSize: T.tamano.kpi, bold: true, color: nivelColor, alignment: 'center' },
+                                sec.rangos ? { text: sec.rangos, fontSize: T.tamano.chico, italics: true, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 0] } : null
                             ].filter(Boolean),
                             fillColor: fondo,
                             margin: [12, 14, 12, 14],
                             border: [false, false, false, false]
                         }]]
                     },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
+                    layout: T.layout('sinLineas')
                 }
             ],
             margin: [0, 0, 0, 16]
@@ -456,7 +457,7 @@
         const sevColor = {
             'menor': C.sevMenor,
             'mayor': C.sevMayor,
-            'critica': '#A93226',
+            'critica': T.color.error,
             'observacion': C.sevInfo
         }[sev] || C.sevMenor;
 
@@ -470,7 +471,7 @@
                     // Header con color de severidad
                     [{
                         text: `${sec.id || ''}  ${sec.id ? '—' : ''}  ${sec.titulo || ''}`.trim(),
-                        fontSize: 11,
+                        fontSize: T.tamano.sub,
                         bold: true,
                         color: C.white,
                         fillColor: sevColor,
@@ -480,11 +481,11 @@
                     // Sub-header con norma + tipo
                     sec.norma ? [{
                         text: [
-                            { text: 'Norma: ', bold: true, color: C.text, fontSize: 9 },
-                            { text: (sec.norma || '—'), color: C.text, fontSize: 9 },
-                            { text: '  |  ', color: C.textSoft, fontSize: 9 },
-                            { text: 'Tipo: ', bold: true, color: C.text, fontSize: 9 },
-                            { text: sevLabel, color: sevColor, bold: true, fontSize: 9 }
+                            { text: 'Norma: ', bold: true, color: C.text, fontSize: T.tamano.tabla },
+                            { text: (sec.norma || '—'), color: C.text, fontSize: T.tamano.tabla },
+                            { text: '  |  ', color: C.textSoft, fontSize: T.tamano.tabla },
+                            { text: 'Tipo: ', bold: true, color: C.text, fontSize: T.tamano.tabla },
+                            { text: sevLabel, color: sevColor, bold: true, fontSize: T.tamano.tabla }
                         ],
                         fillColor: C.bgSoft,
                         margin: [10, 6, 10, 6],
@@ -499,12 +500,7 @@
                     }]
                 ].filter(Boolean)
             },
-            layout: {
-                hLineWidth: () => 0.6,
-                vLineWidth: () => 0.6,
-                hLineColor: () => sevColor,
-                vLineColor: () => sevColor
-            },
+            layout: T.layoutCaja(sevColor, 0.6),
             margin: [0, 0, 0, 14]
         }];
     }
@@ -514,8 +510,8 @@
         if (sec.descripcion) {
             stack.push({
                 text: [
-                    { text: 'Descripción: ', bold: true, color: C.text, fontSize: 10 },
-                    { text: sec.descripcion, color: C.text, fontSize: 10 }
+                    { text: 'Descripción: ', bold: true, color: C.text, fontSize: T.tamano.cuerpo },
+                    { text: sec.descripcion, color: C.text, fontSize: T.tamano.cuerpo }
                 ],
                 margin: [0, 0, 0, 6],
                 lineHeight: 1.3
@@ -524,8 +520,8 @@
         if (sec.control) {
             stack.push({
                 text: [
-                    { text: 'Control compensatorio: ', bold: true, color: C.text, fontSize: 10 },
-                    { text: sec.control, color: C.text, fontSize: 10 }
+                    { text: 'Control compensatorio: ', bold: true, color: C.text, fontSize: T.tamano.cuerpo },
+                    { text: sec.control, color: C.text, fontSize: T.tamano.cuerpo }
                 ],
                 margin: [0, 0, 0, 6],
                 lineHeight: 1.3
@@ -534,8 +530,8 @@
         if (sec.impacto) {
             stack.push({
                 text: [
-                    { text: 'Impacto: ', bold: true, color: C.text, fontSize: 10 },
-                    { text: sec.impacto, color: C.text, fontSize: 10, italics: true }
+                    { text: 'Impacto: ', bold: true, color: C.text, fontSize: T.tamano.cuerpo },
+                    { text: sec.impacto, color: C.text, fontSize: T.tamano.cuerpo, italics: true }
                 ],
                 margin: [0, 0, 0, 0]
             });
@@ -543,8 +539,8 @@
         if (sec.aceptacion) {
             stack.push({
                 text: [
-                    { text: 'Aceptación requerida: ', bold: true, color: C.text, fontSize: 10 },
-                    { text: sec.aceptacion, color: C.text, fontSize: 10, italics: true }
+                    { text: 'Aceptación requerida: ', bold: true, color: C.text, fontSize: T.tamano.cuerpo },
+                    { text: sec.aceptacion, color: C.text, fontSize: T.tamano.cuerpo, italics: true }
                 ],
                 margin: [0, 6, 0, 0]
             });
@@ -560,7 +556,7 @@
             sec.parrafos.forEach((p, i) => {
                 stack.push({
                     text: p,
-                    fontSize: 10,
+                    fontSize: T.tamano.cuerpo,
                     color: C.text,
                     alignment: 'justify',
                     lineHeight: 1.4,
@@ -570,7 +566,7 @@
         } else if (sec.contenido) {
             stack.push({
                 text: sec.contenido,
-                fontSize: 10,
+                fontSize: T.tamano.cuerpo,
                 color: C.text,
                 alignment: 'justify',
                 lineHeight: 1.4
@@ -588,12 +584,7 @@
                     border: [true, true, true, true]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 1,
-                vLineWidth: () => 1,
-                hLineColor: () => tb.VS_COLORS.primary,
-                vLineColor: () => tb.VS_COLORS.primary
-            },
+            layout: T.layoutCaja(tb.VS_COLORS.primary, 1),
             margin: [0, 0, 0, 14]
         }];
     }
@@ -635,7 +626,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000',
+                        color: T.color.error,
                         margin: [0, 0, 0, 12]
                     }];
             }
