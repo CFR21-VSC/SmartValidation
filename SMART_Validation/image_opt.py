@@ -14,6 +14,11 @@ demostrar que lo guardado equivale a lo subido. Si Pillow no está disponible, l
 import base64
 import hashlib
 import io
+import os
+import threading
+import time
+
+import evidence_store
 
 try:  # Pillow es opcional: sin él solo se calculan las huellas
     from PIL import Image
@@ -117,3 +122,128 @@ def a_png_bytes(data_uri):
         return buf.getvalue()
     except Exception:
         return None
+
+
+# ── Compresion unica, SIN perdida, en el servidor (paso 1.6/compresion) ──────────────────────────────────────────
+# El navegador sube la captura tal cual; el servidor verifica la huella de lo recibido y comprime UNA vez, con el mejor
+# metodo sin perdida disponible (WebP lossless de esfuerzo maximo). Solo se acepta el resultado si los pixeles decodifican
+# IDENTICOS al original y si pesa menos; si no, se guardan los bytes recibidos. Falla siempre hacia "guardar sin comprimir":
+# la imagen nunca se pierde. Limites para que no se pueda usar para tumbar el servidor: pixeles, tiempo y concurrencia.
+MIN_BYTES = 2048              # un PNG mas chico que esto se guarda tal cual (no vale la pena)
+MAX_PIXELES = 40_000_000      # mas que esto no se decodifica: se guarda tal cual
+MAX_BYTES_ENTRADA = 16 * 1024 * 1024
+LIMITE_SEGUNDOS = 20.0        # tiempo maximo que espera el pedido por la compresion; si se pasa, se guarda tal cual
+ESPERA_PUERTA = 2.0           # cuanto espera un turno si ya hay otras comprimiendo
+MAX_CONCURRENTES = 2
+GANANCIA_MINIMA = 0.97        # lo comprimido debe pesar menos del 97 % de lo recibido
+_PUERTA = threading.BoundedSemaphore(MAX_CONCURRENTES)
+_aviso_sin_pillow_dado = False
+
+
+def _tipo_firma(raw):
+    return evidence_store.tipo_por_firma(raw) or "application/octet-stream"
+
+
+def _mismos_pixeles(a, b):
+    """True si las dos imagenes (PIL) tienen el mismo tamano y los mismos valores RGBA, pixel a pixel."""
+    return a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+
+
+def _metodo_webp(pixeles):
+    """Esfuerzo del codificador WebP sin perdida. Medido: el metodo 6 (el maximo) pesa lo mismo que el 5 en capturas y
+    fotos, pero tarda de 20 a 50 veces mas; por eso el tope razonable es 5 (4 para imagenes enormes)."""
+    return 5 if pixeles <= 8_000_000 else 4
+
+
+def _comprimir(raw, limite_t):
+    """Devuelve (bytes, motivo): bytes comprimidos y verificados, o (None, motivo) si hay que guardar el original.
+    Candidatos: WebP sin perdida y el mismo PNG con la compresion mas fuerte de zlib; gana el mas chico (el PNG si queda
+    a menos de 5 % del WebP, porque no necesita conversion para los PDF)."""
+    if Image is None:
+        return None, "sin_pillow"
+    try:
+        im = Image.open(io.BytesIO(raw))
+        if im.format != "PNG":
+            return None, "no_es_png"
+        w, h = im.size
+        if w * h > MAX_PIXELES:
+            return None, "demasiados_pixeles"
+        if w > MAX_LADO_WEBP or h > MAX_LADO_WEBP:
+            return None, "lado_grande"
+        if getattr(im, "n_frames", 1) > 1:
+            return None, "animada"
+        if im.mode not in ("1", "L", "LA", "P", "RGB", "RGBA"):
+            return None, "modo_no_admitido"        # 16 bits y otros: no se tocan
+        if "gamma" in im.info or "chromaticity" in im.info:
+            return None, "color_con_metadatos"
+        im.load()
+        con_alfa = "A" in im.getbands() or "transparency" in im.info
+        base = im.convert("RGBA" if con_alfa else "RGB")
+        icc = {"icc_profile": im.info["icc_profile"]} if im.info.get("icc_profile") else {}
+        candidatos = []                               # (bytes, es_png)
+        buf = io.BytesIO()
+        base.save(buf, "WEBP", lossless=True, quality=100, method=_metodo_webp(w * h), exact=True, **icc)
+        candidatos.append((buf.getvalue(), False))
+        if time.perf_counter() < limite_t:
+            b2 = io.BytesIO()
+            base.save(b2, "PNG", optimize=True, compress_level=9, **icc)
+            candidatos.append((b2.getvalue(), True))
+        if time.perf_counter() > limite_t:
+            return None, "tiempo"
+        web, png = candidatos[0][0], (candidatos[1][0] if len(candidatos) > 1 else None)
+        elegido = png if png is not None and len(png) <= len(web) * 1.05 else web
+        if len(elegido) >= len(raw) * GANANCIA_MINIMA:
+            return None, "no_mas_chica"
+        chequeo = Image.open(io.BytesIO(elegido))
+        chequeo.load()
+        if not _mismos_pixeles(im, chequeo):
+            return None, "verificacion"
+        return elegido, ""
+    except Exception as exc:                      # imagen rota, truncada, bomba, etc.: se guarda tal cual
+        return None, "ilegible:" + type(exc).__name__
+
+
+def comprimir_sin_perdida(raw):
+    """Comprime UNA vez, sin perdida, los bytes de una captura. Siempre devuelve un dict
+    {bytes, mime, comprimida, motivo, recibido_bytes, ms}: si no se pudo o no conviene, `bytes` son los recibidos."""
+    global _aviso_sin_pillow_dado
+    t0 = time.perf_counter()
+    mime_in = _tipo_firma(raw)
+
+    def tal_cual(motivo):
+        return {"bytes": raw, "mime": mime_in, "comprimida": False, "motivo": motivo, "recibido_bytes": len(raw),
+                "ms": round((time.perf_counter() - t0) * 1000, 1)}
+    if os.environ.get("EVIDENCE_COMPRESS", "1").strip().lower() in ("0", "false", "no", "off"):
+        return tal_cual("apagada")
+    if mime_in != "image/png":
+        return tal_cual("no_es_png")                 # JPEG y WebP ya vienen comprimidos: se guardan tal cual
+    if len(raw) < MIN_BYTES:
+        return tal_cual("chica")
+    if len(raw) > MAX_BYTES_ENTRADA:
+        return tal_cual("grande")
+    if not _PIL:
+        if not _aviso_sin_pillow_dado:
+            _aviso_sin_pillow_dado = True
+            print("[Evidence] Aviso: Pillow no esta disponible; las capturas se guardan sin comprimir.")
+        return tal_cual("sin_pillow")
+    if not _PUERTA.acquire(timeout=ESPERA_PUERTA):
+        return tal_cual("ocupado")                   # ya hay otras comprimiendo: esta se guarda tal cual
+    resultado = {}
+
+    def tarea():
+        try:
+            resultado["r"] = _comprimir(raw, time.perf_counter() + LIMITE_SEGUNDOS)
+        except Exception as exc:  # pragma: no cover
+            resultado["r"] = (None, "ilegible:" + type(exc).__name__)
+        finally:
+            _PUERTA.release()                        # la puerta se suelta cuando la tarea termina de verdad
+    t = threading.Thread(target=tarea, daemon=True)
+    t.start()
+    t.join(LIMITE_SEGUNDOS)
+    if t.is_alive() or "r" not in resultado:
+        return tal_cual("tiempo")
+    comprimidos, motivo = resultado["r"]
+    if comprimidos is None:
+        return tal_cual(motivo)
+    return {"bytes": comprimidos, "mime": _tipo_firma(comprimidos), "comprimida": True, "motivo": "",
+            "recibido_bytes": len(raw), "ms": round((time.perf_counter() - t0) * 1000, 1)}

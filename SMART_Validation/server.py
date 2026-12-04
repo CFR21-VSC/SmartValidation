@@ -328,6 +328,7 @@ def _db_init():
         # Paso 1.2: 1 = el servidor recodifico esta imagen antes de dejar de hacerlo (sha256 = lo guardado,
         # orig_sha256 = lo que subio el cliente). No se reescribe ninguna imagen; solo se marca para poder consultarlas.
         "ALTER TABLE evidence_images ADD COLUMN recodificada_antes INTEGER DEFAULT 0",
+        # (valor 2 = el servidor la comprimio sin perdida al recibirla; orig_sha256 = la huella de lo que subio el cliente)
         # Logo de la empresa partner/cliente (projects.cliente, ya existente, es el nombre --
         # no se duplica el campo). Cuando hay logo cargado, sale junto al de DRP Assurance en
         # portada/header/footer de TODOS los PDF del proyecto (ver template-base.js). Gateado
@@ -340,8 +341,9 @@ def _db_init():
         except Exception:
             pass
 
-    # Marca idempotente de las imagenes que el servidor recodifico (las nuevas siempre tienen sha256 = orig_sha256,
-    # asi que nunca coinciden con la condicion; una imagen reemplazada vuelve a 0 al guardarse).
+    # Marca idempotente de las imagenes que el servidor recodifico ANTES (valor 1). Las comprimidas sin perdida al recibirlas
+    # tienen sha256 <> orig_sha256 a proposito, pero llevan marca 2 y la condicion (marca 0) las salta; una imagen
+    # reemplazada pasa a 0 o a 2 al guardarse.
     try:
         db.execute("UPDATE evidence_images SET recodificada_antes=1 WHERE COALESCE(recodificada_antes, 0)=0 "
                    "AND sha256 IS NOT NULL AND sha256<>'' AND orig_sha256 IS NOT NULL AND orig_sha256<>'' "
@@ -5691,40 +5693,55 @@ class SyncHandler(BaseHTTPRequestHandler):
         raise _AlmacenamientoCaido(storage)
 
     def _store_evidence(self, db, cid: str, proj_id: str, raw: bytes, mime: str, user, now: float) -> "dict | None":
-        """Guarda UNA imagen de evidencia con los bytes exactamente como llegaron (sin recodificar). `mime` ya es el
-        tipo real (de la firma). La huella unica es el SHA-256 de esos bytes: sha256 == orig_sha256.
-        Devuelve {sha256, size, alta, igual, anterior, created_at} o None si el id es de otro proyecto o la base fallo.
-        `igual`: ya estaba guardada esa misma huella (no se escribe nada; el llamador no audita)."""
+        """Guarda UNA imagen de evidencia. `raw` son los bytes EXACTOS recibidos (su huella ya la verifico el llamador contra
+        la que declaro el cliente); `mime` es el tipo real (de la firma). Comprime UNA vez, sin perdida y verificada pixel a
+        pixel (image_opt.comprimir_sin_perdida); si no se puede o no conviene, guarda los bytes recibidos. Dos huellas:
+        sha256_recibido (lo que mando el cliente, en orig_sha256) y sha256 (lo guardado, la canonica para anexos y lectura).
+        Devuelve {sha256, sha256_recibido, size, alta, igual, anterior, created_at, comprimida} o None si el id es de otro
+        proyecto o la base fallo. `igual`: ya estaba esa misma imagen recibida (no se escribe ni se recomprime: idempotente;
+        el llamador no audita)."""
         # compound_id es clave global: nunca crear/reemplazar una imagen que pertenece a otro proyecto
         # (los llamadores ya responden 403; esto cubre cualquier ruta nueva y se repite en el UPSERT por carreras).
         cid = str(cid)[:300]
         if self._evidence_owned_by_other(db, cid, proj_id):
             return None
-        sha = hashlib.sha256(raw).hexdigest()
-        previa = db.execute("SELECT sha256, storage, object_key, created_at FROM evidence_images "
+        recibido = hashlib.sha256(raw).hexdigest()
+        previa = db.execute("SELECT sha256, orig_sha256, size_bytes, storage, object_key, created_at FROM evidence_images "
                             "WHERE compound_id=? AND project_id=?", (cid, proj_id)).fetchone()
-        if previa and previa["sha256"] == sha:
-            return {"sha256": sha, "size": len(raw), "alta": False, "igual": True, "anterior": sha,
-                    "created_at": previa["created_at"]}
-        data_uri = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+        if previa and recibido in (previa["sha256"], previa["orig_sha256"]):
+            return {"sha256": previa["sha256"], "sha256_recibido": recibido, "size": int(previa["size_bytes"] or len(raw)),
+                    "alta": False, "igual": True, "anterior": previa["sha256"], "created_at": previa["created_at"],
+                    "comprimida": False}
+        comp = image_opt.comprimir_sin_perdida(raw)
+        guardar, mime = comp["bytes"], comp["mime"]
+        if comp["comprimida"]:
+            print(f"[Evidence] Comprimida sin perdida: {len(raw)} -> {len(guardar)} bytes en {comp['ms']} ms")
+        elif comp["motivo"] not in ("no_es_png", "chica", "apagada"):
+            print(f"[Evidence] Guardada tal cual ({comp['motivo']}): {len(raw)} bytes")
+        sha = hashlib.sha256(guardar).hexdigest()
+        if previa and previa["sha256"] == sha:        # otra captura distinta que da la misma imagen guardada
+            return {"sha256": sha, "sha256_recibido": recibido, "size": len(guardar), "alta": False, "igual": True,
+                    "anterior": sha, "created_at": previa["created_at"], "comprimida": comp["comprimida"]}
+        data_uri = f"data:{mime};base64," + base64.b64encode(guardar).decode("ascii")
         if _r2 is not None and _r2.is_configured():
             if not _r2.put_image(cid, data_uri):
                 print(f"[R2] Fallo al subir {cid} (no crítico — imagen guardada en la base)")
-        dim = evidence_store.dimensiones(raw)
+        dim = evidence_store.dimensiones(guardar)
         ancho, alto = (dim if dim and dim[0] > 0 and dim[1] > 0 else (None, None))
         quien = (user or {}).get("u") if isinstance(user, dict) else None
+        marca = 2 if comp["comprimida"] else 0         # 1 = la recodifico el servidor viejo; 2 = comprimida sin perdida al recibirla
         try:
             db.execute(
                 "INSERT INTO evidence_images (compound_id, project_id, data, size_bytes, updated_at, sha256, orig_sha256, "
                 "storage, object_key, mime, width, height, created_at, created_by, updated_by, recodificada_antes) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'db', NULL, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(compound_id) DO UPDATE SET "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'db', NULL, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(compound_id) DO UPDATE SET "
                 "data=excluded.data, size_bytes=excluded.size_bytes, updated_at=excluded.updated_at, "
                 "sha256=excluded.sha256, orig_sha256=excluded.orig_sha256, storage='db', object_key=NULL, "
                 "mime=excluded.mime, width=excluded.width, height=excluded.height, "
-                "updated_by=excluded.updated_by, recodificada_antes=0 "
+                "updated_by=excluded.updated_by, recodificada_antes=excluded.recodificada_antes "
                 "WHERE evidence_images.project_id = excluded.project_id",
-                (cid, proj_id, data_uri, len(raw), now, sha, sha, mime, ancho, alto, now, quien,
-                 quien if previa else None)
+                (cid, proj_id, data_uri, len(guardar), now, sha, recibido, mime, ancho, alto, now, quien,
+                 quien if previa else None, marca)
             )
         except Exception as exc:
             print(f"[DB] Error al registrar evidencia {cid}: {exc}")
@@ -5734,8 +5751,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 evidence_store.borrar(previa["storage"], previa["object_key"])
             except Exception as exc:
                 print(f"[Evidence] No se pudo borrar el objeto anterior de {cid[:60]}: {type(exc).__name__}")
-        return {"sha256": sha, "size": len(raw), "alta": not previa, "igual": False,
-                "anterior": (previa["sha256"] or "") if previa else "", "created_at": now}
+        return {"sha256": sha, "sha256_recibido": recibido, "size": len(guardar), "alta": not previa, "igual": False,
+                "anterior": (previa["sha256"] or "") if previa else "", "created_at": now, "comprimida": comp["comprimida"]}
 
     def _api_evidence_images_get(self, proj_id, user):
         """GET /api/projects/{id}/evidence — todas las imágenes del proyecto."""
@@ -5788,13 +5805,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                     pass
             index[r["compound_id"]] = {"sha256": h, "size": r["size_bytes"] or 0}
             if r["orig_sha256"] and r["orig_sha256"] != h:
-                index[r["compound_id"]]["orig_sha256"] = r["orig_sha256"]   # huella de lo que subió el cliente (PNG)
+                index[r["compound_id"]]["orig_sha256"] = r["orig_sha256"]   # huella de lo que subió el cliente (la captura tal cual)
             if r["mime"]:
                 index[r["compound_id"]]["mime"] = r["mime"]
             if r["width"] and r["height"]:
                 index[r["compound_id"]]["width"], index[r["compound_id"]]["height"] = r["width"], r["height"]
-            if r["recodificada_antes"]:
+            if r["recodificada_antes"] == 1:
                 index[r["compound_id"]]["recodificada"] = True      # el servidor la recodifico antes del paso 1.2
+            elif r["recodificada_antes"] == 2:
+                index[r["compound_id"]]["comprimida"] = True        # comprimida sin perdida al recibirla (orig_sha256 = lo recibido)
         return index
 
     def _api_evidence_batch_project(self, proj_id, user):
@@ -5988,7 +6007,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not res["igual"]:
             self._auditar_subida(db, user, proj_id, [cid] if res["alta"] else [], [] if res["alta"] else [cid], estado,
                                  {cid: (res["anterior"], res["sha256"])})
-        return self._send_json(200, {"ok": True, "sha256": res["sha256"], "size": res["size"]})
+        return self._send_json(200, {"ok": True, "sha256": res["sha256"], "sha256_recibido": res["sha256_recibido"],
+                                     "size": res["size"]})
 
     @staticmethod
     def _cuerpo_tipo_no_admitido():
@@ -6082,13 +6102,15 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not res["igual"]:
             fila = db.execute("SELECT sha256, size_bytes FROM evidence_images WHERE compound_id=? AND project_id=?",
                               (cid, proj_id)).fetchone()
-            if not fila or fila["sha256"] != declarada or int(fila["size_bytes"] or 0) != len(raw):
+            if not fila or fila["sha256"] != res["sha256"] or int(fila["size_bytes"] or 0) != res["size"]:
                 return self._send_json(500, {"ok": False, "reason": "verificacion", "error": (
                     "No se pudo confirmar lo guardado. Reintentá la subida.")})
             self._auditar_subida(db, user, proj_id, [cid] if res["alta"] else [], [] if res["alta"] else [cid], estado,
                                  {cid: (res["anterior"], res["sha256"])})
+        # sha256_recibido: la huella de lo que mando el cliente (la que declaro); sha256: la de lo guardado (la canonica).
         return self._send_json(201 if res["alta"] else 200,
-                               {"ok": True, "sha256": res["sha256"], "size": res["size"], "created_at": res["created_at"]})
+                               {"ok": True, "sha256": res["sha256"], "sha256_recibido": res["sha256_recibido"],
+                                "size": res["size"], "created_at": res["created_at"]})
 
     def _api_evidence_file_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{cid}/file[?v=<sha>] — la imagen en binario, con su tipo real.
@@ -6815,6 +6837,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         sin_huella = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE sha256 IS NULL OR sha256 = ''").fetchone()["n"]
         recod = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM evidence_images "
                            "WHERE recodificada_antes=1").fetchone()
+        comp = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM evidence_images "
+                          "WHERE recodificada_antes=2").fetchone()
         with _CONTADOR_EVIDENCIA_LOCK:
             pedidos = dict(_CONTADOR_EVIDENCIA)
         return self._send_json(200, {
@@ -6825,6 +6849,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             "por_storage": por,
             "filas_sin_huella": int(sin_huella),
             "recodificadas_antes": {"cantidad": int(recod["n"]), "bytes": int(recod["b"])},
+            "comprimidas_sin_perdida": {"cantidad": int(comp["n"]), "bytes": int(comp["b"])},
             "pedidos_desde_arranque": pedidos,
         })
 

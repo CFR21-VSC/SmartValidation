@@ -36,7 +36,9 @@ class Srv:
         self.db_path = os.path.join(tmp, "smart_validation.db")
         self.port = _free_port()
         env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db_path, "DATABASE_URL": "",
-               "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "PORT": str(self.port)}
+               "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "PORT": str(self.port),
+               # las pruebas de huellas esperan los bytes tal como llegan; la compresion se prueba aparte (test_evidence_compresion)
+               "EVIDENCE_COMPRESS": "0"}
         for k in ("AUTH_SECRET_KEY", "ALLOW_NO_AUTH", "ALLOW_NO_AUTH_LAN", "ENV"):
             env.pop(k, None)
         env.update(env_extra)
