@@ -36,17 +36,24 @@ class Srv:
         self.tmp = tmp
         self.db_path = os.path.join(tmp, "smart_validation.db")
         last = None
+        self._ocupados = set()                  # puertos que otro servidor compartia: no se vuelven a usar
         for _ in range(5):                      # si otro servidor se queda con el puerto, se prueba con otro
             try:
                 self._arrancar(env_extra)
                 return
             except _arranque.PuertoOcupado as e:
                 last = e
+                self._ocupados.add(self.port)
+                time.sleep(1)
         raise RuntimeError(f"no se consiguio un puerto propio tras 5 intentos: {last}")
 
     def _arrancar(self, env_extra):
         tmp = self.tmp
         self.port = _free_port()
+        for _ in range(60):                     # _free_port puede devolver siempre el mismo (rango fijo): se pide otro
+            if self.port not in self._ocupados:
+                break
+            self.port = _free_port()
         env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db_path, "DATABASE_URL": "",
                "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "PORT": str(self.port)}
         for k in ("AUTH_SECRET_KEY", "ALLOW_NO_AUTH", "ALLOW_NO_AUTH_LAN", "ENV"):

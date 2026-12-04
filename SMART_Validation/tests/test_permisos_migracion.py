@@ -8,6 +8,7 @@ sobre la base vacia), se detiene, se borra la bandera y se siembra.
 """
 import json
 import shutil
+import random
 import socket
 import sqlite3
 import tempfile
@@ -27,7 +28,9 @@ BUNDLE = {"schemaVersion": "2.0", "project": {"name": "Importado"}, "documents":
 
 
 def _puerto_en_rango():
-    for p in range(12750, 12800):
+    puertos = list(range(12750, 12800))
+    random.shuffle(puertos)                 # orden al azar: otras corridas en paralelo comparten este rango
+    for p in puertos:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(("127.0.0.1", p))

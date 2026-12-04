@@ -100,7 +100,13 @@ async function arrancar(opciones) {
 }
 
 async function login(base, usuario) {
-  const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: usuario, password: PASS }) });
+  // El servidor cierra la conexion tras cada respuesta; con la maquina cargada un pedido puede toparse con una conexion
+  // ya cerrada ("fetch failed"). Un fallo de red (no una respuesta del servidor) se reintenta; el pedido no llego a procesarse.
+  let r;
+  for (let intento = 1; ; intento++) {
+    try { r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: usuario, password: PASS }) }); break; }
+    catch (e) { if (intento >= 3) throw e; await esperar(300); }
+  }
   if (!r.ok) throw new Error('login ' + usuario + ' ' + r.status);
   const m = /smart_token=([^;]+)/.exec(r.headers.get('set-cookie') || '');
   if (!m) throw new Error('sin cookie para ' + usuario);
