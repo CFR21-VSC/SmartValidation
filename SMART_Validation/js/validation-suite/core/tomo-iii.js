@@ -250,7 +250,7 @@
         if (opts.includeIndexPdf !== false && typeof pdfMake !== 'undefined' && allEvidencias.length > 0) {
             try {
                 onProgress('Generando índice visual PDF...');
-                const indexBlob = await buildIndicePdf(allEvidencias, manifest);
+                const indexBlob = await buildIndicePdf(allEvidencias, manifest, pkg.consultant);
                 zip.file('INDICE_IMAGENES.pdf', indexBlob);
             } catch (e) {
                 console.warn('[tomo-iii] No se pudo generar INDICE_IMAGENES.pdf:', e);
@@ -356,71 +356,37 @@
 
     // ====================================================================
     // INDICE_IMAGENES.pdf — usa pdfMake
+    //   Formato DRP: todo el estilo sale de VS.tema (portada, encabezado, pie, tablas, colores).
     // ====================================================================
-    function buildIndicePdf(evidencias, manifest) {
-        const tb = VS.templateBase;
-        const C = (tb && tb.VS_COLORS) || {
-            primary: '#0E5285', text: '#1F2C3A', textSoft: '#586574',
-            border: '#C8D2DC', bgSoft: '#F4F6F8'
-        };
+    function buildIndicePdf(evidencias, manifest, organizacion) {
+        const T = VS.tema;
+        const TC = T.color;
+        const TS = T.tamano;
+        const org = organizacion || 'DRP Assurance';
+        const anio = new Date().getFullYear();
+        const codigo = 'Tomo III · ' + manifest.package.code;
 
-        const content = [];
-
-        // ── Portada ──
-        content.push({ text: '', margin: [0, 80, 0, 0] });
-        content.push({
-            text: 'TOMO III',
-            fontSize: 36, bold: true, color: C.primary, alignment: 'center',
-            characterSpacing: 8, margin: [0, 0, 0, 6]
-        });
-        content.push({
-            text: 'ÍNDICE DE EVIDENCIAS RAW',
-            fontSize: 14, bold: true, color: C.primary, alignment: 'center',
-            characterSpacing: 4, margin: [0, 0, 0, 30]
-        });
-        content.push({
-            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.7, lineColor: C.primary }],
-            margin: [0, 0, 0, 24]
-        });
-        content.push({
-            text: manifest.package.systemName || 'Sistema sin identificar',
-            fontSize: 16, bold: true, color: C.text, alignment: 'center', margin: [0, 0, 0, 4]
-        });
-        content.push({
-            text: manifest.package.code,
-            fontSize: 11, italics: true, color: C.textSoft, alignment: 'center', margin: [0, 0, 0, 30]
-        });
-
-        // Stats cards
-        const stats = manifest.stats;
-        const statCard = (label, value, color) => ({
-            stack: [
-                { text: label, fontSize: 8, color: C.textSoft, alignment: 'center', characterSpacing: 1, margin: [0, 4, 0, 2] },
-                { text: String(value), fontSize: 18, bold: true, color: color || C.primary, alignment: 'center', margin: [0, 0, 0, 4] }
-            ],
-            fillColor: C.bgSoft
-        });
-        content.push({
-            table: {
-                widths: ['*', '*', '*', '*'],
-                body: [[
-                    statCard('ANEXOS', stats.totalAnexos),
-                    statCard('TESTS', stats.totalTests),
-                    statCard('EVIDENCIAS', stats.totalEvidencias),
-                    statCard('TAMAÑO', fmtKB(stats.totalSizeBytes))
-                ]]
-            },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [40, 0, 40, 20]
-        });
-        content.push({
-            text: 'Generado: ' + new Date(manifest.generated).toLocaleString('es-AR'),
-            fontSize: 9, italics: true, color: C.textSoft, alignment: 'center'
+        // ── Portada (centrada: logo, titulo, banda con el sistema, tabla de datos) ──
+        const st = manifest.stats;
+        const content = T.portadaBloques({
+            logos: [global.VS_LOGO_DATAURL || null],
+            organizaciones: [org],
+            subtitulo: 'Sistema de Gestión de Calidad GxP',
+            titulo: 'Tomo III — Índice de evidencias RAW',
+            tituloEn: 'Volume III — Raw evidence index',
+            sistema: manifest.package.systemName || 'Sistema sin identificar',
+            sistemaSub: manifest.package.code,
+            filasDatos: [
+                T.filaDato('Anexos', String(st.totalAnexos)),
+                T.filaDato('Tests', String(st.totalTests)),
+                T.filaDato('Evidencias', String(st.totalEvidencias)),
+                T.filaDato('Tamaño', fmtKB(st.totalSizeBytes)),
+                T.filaDato('Generado', new Date(manifest.generated).toLocaleString('es-AR'))
+            ]
         });
         content.push({
             text: 'Cada entrada del índice referencia un archivo en evidencias/{AEX}/{TC}/. El hash SHA-256 permite verificar integridad criptográfica.',
-            fontSize: 9, italics: true, color: C.textSoft, alignment: 'center',
-            margin: [60, 8, 60, 0]
+            fontSize: TS.chico, italics: true, color: TC.textoSuave, alignment: 'center', margin: [30, 14, 30, 0]
         });
         content.push({ text: '', pageBreak: 'after' });
 
@@ -436,37 +402,35 @@
         });
 
         Object.keys(porAex).forEach((aexCode, aIdx) => {
-            // Header del AEX
-            content.push({
-                text: aexCode,
-                fontSize: 16, bold: true, color: C.primary,
-                margin: [0, aIdx === 0 ? 0 : 14, 0, 8],
-                pageBreak: aIdx === 0 ? undefined : 'before'
-            });
-            content.push({
-                canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 1, lineColor: C.primary }],
-                margin: [0, 0, 0, 10]
-            });
+            // Titulo del AEX (h1 del tema, con filete)
+            const titulo = T.h1(aexCode, { margenSuperior: 0 });
+            if (aIdx > 0) titulo[0].pageBreak = 'before';
+            content.push(...titulo);
 
             Object.keys(porAex[aexCode]).forEach((tcId, tIdx) => {
                 const tc = porAex[aexCode][tcId];
-                // Header del TC
+                // Cabecera del TC: franja de fondo suave con el codigo, el titulo y el grupo
                 content.push({
                     unbreakable: true,
-                    stack: [{
-                        text: [
-                            { text: tcId + '  ', bold: true, color: C.primary, fontSize: 11 },
-                            { text: tc.titulo, color: C.text, fontSize: 10 },
-                            tc.grupo ? { text: '  · ' + tc.grupo, italics: true, color: C.textSoft, fontSize: 9 } : ''
-                        ],
-                        fillColor: C.bgSoft, margin: [10, 5, 10, 5]
-                    }],
-                    margin: [0, tIdx === 0 ? 0 : 6, 0, 6]
+                    table: {
+                        widths: ['*'],
+                        body: [[{
+                            text: [
+                                { text: tcId + '  ', bold: true, color: TC.primario, fontSize: TS.sub },
+                                { text: tc.titulo, color: TC.texto, fontSize: TS.cuerpo },
+                                tc.grupo ? { text: '  · ' + tc.grupo, italics: true, color: TC.textoSuave, fontSize: TS.tabla } : ''
+                            ],
+                            fillColor: TC.fondoSuave,
+                            margin: [4, 3, 4, 3]
+                        }]]
+                    },
+                    layout: T.layout('sinBorde'),
+                    margin: [0, tIdx === 0 ? 0 : 6, 0, 4]
                 });
 
                 // Filas: una por evidencia (thumbnail + metadata)
                 tc.evidencias.forEach(ev => {
-                    content.push(buildEvidenciaRow(ev, C));
+                    content.push(buildEvidenciaRow(ev));
                 });
             });
         });
@@ -475,44 +439,55 @@
         return new Promise((resolve, reject) => {
             try {
                 const docDef = {
-                    pageSize: 'A4',
+                    pageSize: T.pagina.tamano,
                     pageOrientation: 'portrait',
-                    pageMargins: [70, 50, 70, 50],
+                    pageMargins: T.pagina.margenes,
                     content: content,
-                    footer: function (currentPage, pageCount) {
-                        return {
-                            columns: [
-                                { width: '*', text: `Tomo III · ${manifest.package.code}`, fontSize: 8, italics: true, color: '#AFBDC8', alignment: 'left', margin: [70, 14, 0, 0] },
-                                { width: '*', text: `Página ${currentPage} de ${pageCount}`, fontSize: 9, bold: true, color: '#586574', alignment: 'right', margin: [0, 14, 70, 0] }
-                            ]
-                        };
+                    pageBreakBefore: T.pageBreakBefore,
+                    // La portada no lleva encabezado ni pie ni cuenta en la numeracion
+                    header: function (paginaActual) {
+                        if (paginaActual === 1) return null;
+                        return T.encabezadoPagina({
+                            logos: [global.VS_LOGO_DATAURL || null],
+                            organizacion: org.toUpperCase(),
+                            titulo: 'Tomo III — Índice de evidencias RAW',
+                            codigo: manifest.package.code
+                        });
                     },
+                    footer: function (paginaActual, total) {
+                        if (paginaActual === 1) return null;
+                        return T.piePagina({ anio: anio, organizacion: org, codigo: codigo, pagina: paginaActual - 1, total: total - 1 });
+                    },
+                    background: T.copyrightPortada('© ' + anio + ' ' + org + ' — Documento Controlado — Distribución Restringida', T.pagina.margenes),
                     info: {
                         title: `Tomo III — Índice de Evidencias — ${manifest.package.code}`,
                         author: 'DRP Assurance Validation Suite',
                         subject: `Evidencias raw del paquete ${manifest.package.code}`,
                         creator: 'DRP Assurance Validation Suite'
                     },
-                    defaultStyle: { fontSize: 10, color: C.text, lineHeight: 1.3 }
+                    defaultStyle: { fontSize: TS.tabla, color: TC.texto, lineHeight: 1.2 }
                 };
                 pdfMake.createPdf(docDef).getBlob(blob => resolve(blob));
             } catch (e) { reject(e); }
         });
     }
 
-    /** Fila visual: thumbnail (60×60) + metadata a la derecha. */
-    function buildEvidenciaRow(ev, C) {
+    /** Fila visual: thumbnail + metadata a la derecha, en una tabla del tema. */
+    function buildEvidenciaRow(ev) {
+        const T = VS.tema;
+        const TC = T.color;
+        const TS = T.tamano;
         // Determinar el thumbnail según el tipo de imagen
         let thumbCell;
         if (ev.image && ev.image.startsWith('data:image/svg+xml')) {
             const svgRaw = decodeSvgInline(ev.image);
             thumbCell = svgRaw
                 ? { svg: svgRaw, fit: [70, 50], alignment: 'center' }
-                : { text: '[SVG]', fontSize: 7, italics: true, color: C.textSoft, alignment: 'center' };
+                : { text: '[SVG]', fontSize: TS.mini, italics: true, color: TC.textoSuave, alignment: 'center' };
         } else if (ev.image && ev.image.startsWith('data:image/')) {
             thumbCell = { image: ev.image, fit: [70, 50], alignment: 'center' };
         } else {
-            thumbCell = { text: '[—]', fontSize: 7, italics: true, color: C.textSoft, alignment: 'center' };
+            thumbCell = { text: '[—]', fontSize: TS.mini, italics: true, color: TC.textoSuave, alignment: 'center' };
         }
 
         // Metadata compacta a la derecha
@@ -521,32 +496,31 @@
         const metaStack = [
             {
                 text: [
-                    { text: ev.fileName, bold: true, fontSize: 9, color: C.primary },
-                    { text: '   ' + fmtKB(ev.size) + '  ·  ' + dim, fontSize: 8, color: C.textSoft }
+                    { text: ev.fileName, bold: true, fontSize: TS.cuerpo, color: TC.primario },
+                    { text: '   ' + fmtKB(ev.size) + '  ·  ' + dim, fontSize: TS.chico, color: TC.textoSuave }
                 ],
                 margin: [0, 0, 0, 2]
             },
             {
                 text: ev.descripcion || '—',
-                fontSize: 9, color: C.text, italics: true, margin: [0, 0, 0, 3]
+                fontSize: TS.cuerpo, color: TC.texto, italics: true, margin: [0, 0, 0, 3]
             },
             {
                 columns: [
-                    { width: 'auto', text: 'Ref: ', fontSize: 7.5, bold: true, color: C.textSoft },
-                    { width: 'auto', text: ev.criterioRef || '—', fontSize: 7.5, color: C.text, margin: [2, 0, 8, 0] },
-                    { width: 'auto', text: 'Ejecutor: ', fontSize: 7.5, bold: true, color: C.textSoft },
-                    { width: 'auto', text: ev.ejecutor || ev.usuario || '—', fontSize: 7.5, color: C.text, margin: [2, 0, 8, 0] },
-                    { width: 'auto', text: 'Fecha: ', fontSize: 7.5, bold: true, color: C.textSoft },
-                    { width: '*', text: (ev.timestamp || '—').toString().substring(0, 19), fontSize: 7.5, color: C.text, margin: [2, 0, 0, 0] }
+                    { width: 'auto', text: 'Ref: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
+                    { width: 'auto', text: ev.criterioRef || '—', fontSize: TS.chico, color: TC.texto, margin: [2, 0, 8, 0] },
+                    { width: 'auto', text: 'Ejecutor: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
+                    { width: 'auto', text: ev.ejecutor || ev.usuario || '—', fontSize: TS.chico, color: TC.texto, margin: [2, 0, 8, 0] },
+                    { width: 'auto', text: 'Fecha: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
+                    { width: '*', text: (ev.timestamp || '—').toString().substring(0, 19), fontSize: TS.chico, color: TC.texto, margin: [2, 0, 0, 0] }
                 ],
                 margin: [0, 0, 0, 2]
             },
             {
-                // Nota: pdfMake default solo trae Roboto; para look monoespaciado
-                // del hash usamos bold + characterSpacing (no fonts custom).
+                // Nota: pdfMake solo trae Roboto; para el hash usamos negrita + espaciado de letras (sin fuentes propias).
                 text: [
-                    { text: 'SHA-256: ', fontSize: 7, bold: true, color: C.textSoft },
-                    { text: hashShort, fontSize: 7, color: C.text, bold: true, characterSpacing: 0.3 }
+                    { text: 'SHA-256: ', fontSize: TS.mini, bold: true, color: TC.textoSuave },
+                    { text: hashShort, fontSize: TS.mini, color: TC.texto, bold: true, characterSpacing: 0.3 }
                 ]
             }
         ];
@@ -556,14 +530,11 @@
             table: {
                 widths: [80, '*'],
                 body: [[
-                    { stack: [thumbCell], margin: [4, 4, 4, 4], fillColor: '#FAFBFC' },
-                    { stack: metaStack, margin: [6, 4, 6, 4] }
+                    { stack: [thumbCell], margin: [0, 2, 0, 2], fillColor: TC.fondoSuave },
+                    { stack: metaStack, margin: [0, 1, 0, 1] }
                 ]]
             },
-            layout: {
-                hLineWidth: () => 0.4, vLineWidth: () => 0.4,
-                hLineColor: () => C.border, vLineColor: () => C.border
-            },
+            layout: T.layout('estandar'),
             margin: [0, 0, 0, 3]
         };
     }
