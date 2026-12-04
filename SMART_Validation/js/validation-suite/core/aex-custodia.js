@@ -86,6 +86,23 @@
         return lista;
     }
 
+    /**
+     * El identificador EV-### de cada evidencia, calculado sobre el conjunto COMPLETO de un protocolo y devuelto por objeto de
+     * evidencia. Lo usan el AEX (construir) y el informe de pruebas ejecutadas: así una evidencia lleva el mismo EV-### en los dos
+     * documentos aunque el informe sea de una sola prueba o carpeta. `pruebas` = [{ testId, tcId, evidencias: [ev con criterioRef] }]
+     * (todas las del protocolo, en el orden del gestor). Devuelve Map(objeto de evidencia -> 'EV-###').
+     */
+    function identificadoresPorEvidencia(pruebas) {
+        const planas = [];
+        (pruebas || []).forEach((t) => {
+            const tcId = t.tcId || t.testId;
+            (t.evidencias || []).forEach((ev) => planas.push({ tcId: tcId, paso: pasoDeReferencia(ev && ev.criterioRef), ref: ev }));
+        });
+        const m = new Map();
+        asignarIdentificadores(planas).forEach((e) => m.set(e.ref, e.id));
+        return m;
+    }
+
     const refPaso = (e) => e.tcId + ' · ' + (e.paso != null ? 'paso ' + e.paso : 'sin paso');
 
     function listaCorta(items, maximo) {
@@ -335,7 +352,7 @@
     const API = {
         MODO_HISTORIA: MODO_HISTORIA, ESTADO_OK: ESTADO_OK, ESTADO_REVISAR: ESTADO_REVISAR, ORIGEN_ETIQUETA: ORIGEN_ETIQUETA,
         compararNatural: compararNatural, pasoDeReferencia: pasoDeReferencia, origenDe: origenDe, fechaHora: fechaHora,
-        tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, controles: controles, historia: historia,
+        tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, identificadoresPorEvidencia: identificadoresPorEvidencia, controles: controles, historia: historia,
         manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId, construir: construir
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = API;

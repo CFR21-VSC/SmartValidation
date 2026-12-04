@@ -858,7 +858,7 @@ async function exportTest(testId, userConclusion) {
         // (sin hash del documento: el que se calculaba incluia la hora de generacion y no las imagenes, no era verificable)
         // Casos, huellas de las capturas y vinculo con las NCR (informe de pruebas ejecutadas)
         const huellas = await _pdfHuellasEvidencias([test]);
-        const { casos, ncr } = _pdfArmarCasos([test], { huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
+        const { casos, ncr } = _pdfArmarCasos([test], { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
 
         // Construir contenido del PDF
         const content = [];
@@ -1126,6 +1126,26 @@ function _pdfSoloFecha(fecha) {
 function _pdfCodigoCaso(test) {
     return String(test.tcId || '').trim() || ('TEST-' + String(test.id || '').substring(0, 8));
 }
+
+// El identificador EV-### de cada evidencia es el mismo que le da el anexo de custodia (AEX): sale de la misma funcion
+// (core/aex-custodia.js) calculada sobre TODAS las pruebas del protocolo, no sobre lo que se exporta. Por eso un informe de una
+// prueba o de una carpeta muestra el numero que la evidencia tiene en el AEX del protocolo. Devuelve Map(evidencia -> 'EV-###').
+function _pdfIdentificadoresEv(tests, grupos) {
+    const AC = window.ValidationSuite && window.ValidationSuite.aexCustodia;
+    if (!AC || !AC.identificadoresPorEvidencia) throw new Error('core/aex-custodia.js no esta cargado: no se pueden asignar los identificadores EV');
+    const protocoloDe = (t) => { const g = (grupos || []).find(x => x.id === t.groupId); return g ? g.protocolId : null; };
+    const porProtocolo = new Map();
+    (tests || []).forEach(t => { const k = protocoloDe(t); if (!porProtocolo.has(k)) porProtocolo.set(k, []); porProtocolo.get(k).push(t); });
+    const ids = new Map();
+    porProtocolo.forEach(ts => {
+        AC.identificadoresPorEvidencia(ts.map(t => ({
+            testId: t.id,
+            tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),     // igual que buildAexFromGestor
+            evidencias: (t.evidences || []).filter(ev => !ev.isEmpty)
+        }))).forEach((id, ev) => ids.set(ev, id));
+    });
+    return ids;
+}
 const _pdfNumPaso = (ev) => '#' + String(ev.step).padStart(3, '0');
 
 // Pasos consecutivos compactados: [1,2,3,5] -> "#001–#003, #005"
@@ -1188,6 +1208,7 @@ async function _pdfHuellasEvidencias(tests) {
  */
 function _pdfArmarCasos(tests, o) {
     const huellas = o.huellas || new Map();
+    const idsEv = o.idsEv || _pdfIdentificadoresEv(tests, o.grupos);
     const docs = o.packageDocs || [];
     const ncr = _pdfVincularNcr(docs, tests.map(t => t.tcId));
     const casos = tests.map(test => {
@@ -1206,7 +1227,7 @@ function _pdfArmarCasos(tests, o) {
             const obtenido = [(!usoDescripcion && desc) ? desc : '', obsTxt ? 'Obs.: ' + obsTxt : ''].filter(Boolean).join('\n');
             const h = huellas.get(ev) || { hex: '', origen: 'no disponible' };
             return {
-                ev, numero: _pdfNumPaso(ev), id: codigo + ' ' + _pdfNumPaso(ev),
+                ev, numero: _pdfNumPaso(ev), id: idsEv.get(ev) || 'EV-?', referencia: codigo + ' ' + _pdfNumPaso(ev),
                 accion, esperado: (proc && proc.esperado) || '', obtenido, resultado, observacion: obsTxt,
                 fecha: ev.captureTimestamp || ev.timestamp || '',
                 quien: ev.executor || test.executor || o.executorGlobal || '',
@@ -1384,7 +1405,7 @@ function _pdfMiniaturaPaso(p, ancho, alto) {
 }
 
 function _pdfFichaPaso(p, fs) {
-    const lineas = [{ text: p.id, bold: true, fontSize: fs, color: PDF_COLOR.texto, linkToDestination: p.ancla }];
+    const lineas = [{ text: [{ text: p.id, bold: true }, { text: ' · ' + p.referencia }], fontSize: fs, color: PDF_COLOR.texto, linkToDestination: p.ancla }];
     lineas.push({ text: [_pdfFechaHoraCompleta(p.fecha) || 'Sin fecha', p.quien ? ' · subida por ' + p.quien : ''].join(''), fontSize: fs, color: PDF_COLOR.texto });
     lineas.push({ text: p.ev.type === 'table' ? 'Tabla de datos (sin huella)' : (p.huella ? 'SHA-256 ' + p.huella.slice(0, 12) + '…' : 'SHA-256 no disponible'), fontSize: fs, color: PDF_COLOR.textoSuave });
     return { stack: lineas, lineHeight: 1.1 };
@@ -1482,6 +1503,7 @@ function _pdfItemsContexto(c, p) {
     const esTabla = ev.type === 'table';
     const items = [];
     items.push({ l: 'Evidencia', v: p.id });
+    items.push({ l: 'Caso · paso', v: p.referencia });
     items.push({ l: 'Resultado', v: { text: p.resultado, bold: true, color: _pdfColorResultado(p.resultado) } });
     items.push({ l: 'Fecha y hora', v: _pdfFechaHoraCompleta(p.fecha) || 'Sin fecha' });
     items.push({ l: 'Subida por', v: p.quien || 'No especificado' });
@@ -2121,7 +2143,7 @@ async function exportFolder(groupId, userConclusion) {
 
         // Casos, huellas de las capturas y vinculo con las NCR (informe de pruebas ejecutadas)
         const huellas = await _pdfHuellasEvidencias(testsInFolder);
-        const { casos, ncr } = _pdfArmarCasos(testsInFolder, { huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
+        const { casos, ncr } = _pdfArmarCasos(testsInFolder, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
 
         // Construir contenido del PDF
         const content = [];
@@ -3135,7 +3157,7 @@ async function exportProject() {
             }
         }
         const huellas = await _pdfHuellasEvidencias(allTests);
-        const armado = _pdfArmarCasos(allTests, { huellas, packageDocs: sessionData.packageDocs, executorGlobal: exportData.ejecutor });
+        const armado = _pdfArmarCasos(allTests, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: exportData.ejecutor });
         const casoDe = new Map(allTests.map((t, i) => [t, armado.casos[i]]));
         const nombreSistemaPdf = sessionData.systemInfo?.nombreSistema || 'Sin nombre';
 

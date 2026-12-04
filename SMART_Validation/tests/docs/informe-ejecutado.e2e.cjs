@@ -66,6 +66,9 @@ function sinDesborde(pdfPath) {
     const todo = norm(pp.join(' '));
     const huellas = t2.evidences.map((ev) => sha(imgs['test_2_x_evidence_' + ev.uid]));
     ok(huellas.every((x) => todo.split(x).length - 1 === 1), 'prueba: no hay indice de huellas completas: cada huella completa aparece una sola vez (en su hoja)');
+    const evDe = (hoja) => (norm(hoja).match(/Evidencia (EV-\d{3}) Caso . paso (TC-OQ-\d{3} #\d{3})/) || []).slice(1).join(' ');
+    const evPrueba = sheets.map(evDe);
+    ok(evPrueba.every((x) => /^EV-\d{3} TC-OQ-002 #\d{3}$/.test(x)) && (pp[2].match(/EV-\d{3} . TC-OQ-002 #\d{3}/g) || []).length === 3, 'prueba: la ficha y la tabla de contexto muestran EV-### y, aparte, "Caso . paso" (' + evPrueba.join(' | ') + ')');
     const desb = sinDesborde(fp);
     if (desb) ok(desb.length === 0, 'prueba: nada se sale de los margenes ni pisa el pie' + (desb.length ? ': ' + desb.slice(0, 3).join(' | ') : ''));
 
@@ -121,6 +124,8 @@ function sinDesborde(pdfPath) {
     const pr = paginas(guardar('proyecto', rr));
     ok(/DICTAMEN Y TRAZABILIDAD/.test(norm(pr[1]).slice(0, 400)) && /No cumple/.test(pr[1]), 'proyecto: la pagina 2 es el dictamen con la trazabilidad (despues de la portada)');
     ok(pr.filter((t) => /TC-OQ-\d{3} . PASO #\d{3}/.test(t)).length === nEv, 'proyecto: una hoja por captura');
+    const evProyecto = pr.filter((t) => /TC-OQ-002 . PASO #\d{3}/.test(t)).map(evDe);
+    ok(evProyecto.join() === evPrueba.join() && evPrueba.every((x) => !/^EV-001 /.test(x)), 'el EV-### de cada captura de la prueba es el mismo en el informe de la prueba y en el del proyecto (' + evProyecto.join(' | ') + ')');
 
     // ---- sin documento NCR: no se inventan desvios ----
     await X.sembrarEjecutado(h.page, { sinNcr: true });

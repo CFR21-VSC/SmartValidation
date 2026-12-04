@@ -30,7 +30,7 @@ async function abrir(opts = {}) {
   await page.route('https://sv.test/**', (r) => r.fulfill({ body: '<html><body><div id="x"></div><button id="btnConfirmExportProject"></button></body></html>', contentType: 'text/html' }));
   await page.goto('https://sv.test/');
   // Igual que la aplicacion: pdfMake, las fuentes y el tema de documentos (js/validation-suite/core/tema-documentos.js) antes del informe.
-  for (const s of ['lib/pdfmake.min.js', 'lib/vfs_fonts.js', 'js/validation-suite/core/tema-documentos.js']) await page.addScriptTag({ path: path.join(SV, s) });
+  for (const s of ['lib/pdfmake.min.js', 'lib/vfs_fonts.js', 'js/validation-suite/core/tema-documentos.js', 'js/validation-suite/core/aex-custodia.js']) await page.addScriptTag({ path: path.join(SV, s) });
   await page.evaluate((o) => {
     // logo ficticio (cuadrado generado aca): en la aplicacion es el de la configuracion de la organizacion
     const lg = document.createElement('canvas'); lg.width = 40; lg.height = 40;
