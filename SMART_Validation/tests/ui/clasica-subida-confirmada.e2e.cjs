@@ -1,8 +1,9 @@
 // Paso 1.5 (cliente): subida directa de cada imagen, confirmada una por una con la huella, y bandeja de salida visible.
 //  1. Subida confirmada: PUT binario con X-Content-SHA256 igual al SHA-256 de lo enviado; el servidor devuelve la misma huella.
 //  2. IndexedDB roto: la imagen llega igual al servidor (se sube desde memoria) y queda confirmada.
-//  3. El navegador comprime UNA vez (WebP sin pérdida) y los bytes guardados son exactamente los enviados.
-//     Una imagen chica o un JPEG se envían tal cual.
+//  3. El navegador sube la captura TAL CUAL (sin comprimir) con la huella de lo que envía; el servidor comprime UNA vez, sin
+//     pérdida (con Pillow), responde las dos huellas (sha256_recibido y sha256) y la imagen guardada es idéntica pixel a pixel.
+//     Sin Pillow en el servidor de prueba esa parte se informa como SIN VERIFICAR (no falla).
 //  4. Servidor caído (503), corte de red y huella distinta: la imagen queda en la bandeja (visible, avisa al cerrar) y se
 //     reintenta con espera creciente; al volver el servidor se confirma sola. Nunca se pierde.
 //  5. Rechazo del servidor (403, 409, 413): visible, un solo aviso y sin reintentos.
@@ -17,6 +18,8 @@ const fs = require('fs'), os = require('os'), path = require('path'), net = requ
 const SRV = path.resolve(__dirname, '..', '..');
 const { chromium, pythonExe } = require(path.resolve(SRV, 'tests', '_playwright.cjs'));
 const PY = pythonExe();
+let CON_PILLOW = false;
+try { require('child_process').execFileSync(PY, ['-c', 'import PIL'], { stdio: 'ignore' }); CON_PILLOW = true; } catch (_) { CON_PILLOW = false; }
 const prueba = (p) => new Promise(r => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
 const libre = async () => { const d = Number(process.env.SV_PUERTO_BASE) || 12930; for (let p = d; p < d + 40; p++) if (await prueba(p)) return p; throw new Error('sin puerto libre'); };
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
@@ -37,7 +40,7 @@ const MSG_TOPE = /límite|limite/i;
   const port = await libre();
   if ([11294, 11295, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_subida_'));
-  const env = { ...process.env, DATA_DIR: tmp, DB_PATH: path.join(tmp, 't.db'), ALLOW_NO_AUTH: 'true', PORT: String(port), DATABASE_URL: '' };
+  const env = { ...process.env, EVIDENCE_COMPRESS: '1', DATA_DIR: tmp, DB_PATH: path.join(tmp, 't.db'), ALLOW_NO_AUTH: 'true', PORT: String(port), DATABASE_URL: '' };
   delete env.AUTH_SECRET_KEY;
   const log = fs.openSync(path.join(tmp, 'server.log'), 'w');
   const srv = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
@@ -139,7 +142,7 @@ const MSG_TOPE = /límite|limite/i;
     ok((await estado(k2b)) === null, '2. y queda confirmada');
     await p.evaluate(() => { IDBObjectStore.prototype.put = window.__putOrig; });
 
-    // ===== 3. Compresión única =====
+    // ===== 3. El navegador sube tal cual; el servidor comprime una sola vez, sin pérdida =====
     const grande = await pngGrande(1280, 720, 7);
     const k3 = await sembrar('t3', 'u3');
     const n3 = puts.length;
@@ -148,33 +151,52 @@ const MSG_TOPE = /límite|limite/i;
     const e3 = await enIndice('t3', 'u3');
     const p3 = puts.slice(n3);
     const bytesPng = bytesDe(grande).length;
-    ok(p3.length === 1 && p3[0].sha === p3[0].calc, '3. un solo envío, con la huella de los bytes comprimidos');
-    ok(p3.length === 1 && p3[0].ctype === 'image/webp' && p3[0].bytes < bytesPng * 0.9, '3. se envió WebP más chico que el PNG (' + bytesPng + ' -> ' + (p3[0] && p3[0].bytes) + ')');
-    ok(e3 && p3.length === 1 && e3.sha256 === p3[0].calc && e3.size === p3[0].bytes && e3.mime === 'image/webp', '3. el servidor guardó exactamente lo recibido (misma huella, mismo tamaño, tipo real webp)');
-    // Sin pérdida: el WebP guardado se ve idéntico al PNG original
-    const iguales = await p.evaluate(async ([k, png]) => {
-      const guardada = await window.VS.Storage.fetchEvidenceByCompoundId(window.ValidationSuite.projects.getActiveId(), _evidenceCompoundId(k));
-      const leer = async (u) => { const b = await createImageBitmap(await (await fetch(u)).blob()).catch(() => null); return b; };
-      const cargar = (u) => new Promise((ok, mal) => { const im = new Image(); im.onload = () => ok(im); im.onerror = mal; im.src = u; });
-      const [a, b] = [await cargar(png), await cargar(guardada)];
-      if (a.naturalWidth !== b.naturalWidth || a.naturalHeight !== b.naturalHeight) return false;
-      const px = (im) => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
-      const d1 = px(a), d2 = px(b); for (let i = 0; i < d1.length; i++) if (d1[i] !== d2[i]) return false; return true;
-    }, [k3, grande]).catch(() => false);
-    ok(iguales, '3. la imagen guardada es idéntica pixel por pixel a la captura original (sin pérdida)');
-    // Reenvío de la misma captura: no se vuelve a comprimir y la huella es la misma
+    ok(p3.length === 1 && p3[0].sha === p3[0].calc && p3[0].sha === sha(bytesDe(grande)), '3. un solo envío, con la huella de lo que se envía');
+    ok(p3.length === 1 && p3[0].ctype === 'image/png' && p3[0].bytes === bytesPng, '3. el navegador NO comprime: se envió el PNG original (' + bytesPng + ' bytes)');
+    ok((await estado(k3)) === null, '3. confirmada por sha256_recibido');
+    if (CON_PILLOW) {
+      ok(e3 && e3.orig_sha256 === p3[0].calc && e3.sha256 !== p3[0].calc && e3.mime !== 'image/png' && e3.size < bytesPng * 0.9,
+        '3. el servidor comprimió una vez: guarda otra huella (sha256) y recuerda la recibida (orig_sha256); ' + bytesPng + ' -> ' + (e3 && e3.size));
+      const iguales = await p.evaluate(async ([k, png]) => {
+        const guardada = await window.VS.Storage.fetchEvidenceByCompoundId(window.ValidationSuite.projects.getActiveId(), _evidenceCompoundId(k));
+        const cargar = (u) => new Promise((ok, mal) => { const im = new Image(); im.onload = () => ok(im); im.onerror = mal; im.src = u; });
+        const [a, b] = [await cargar(png), await cargar(guardada)];
+        if (a.naturalWidth !== b.naturalWidth || a.naturalHeight !== b.naturalHeight) return false;
+        const px = (im) => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
+        const d1 = px(a), d2 = px(b); for (let i = 0; i < d1.length; i++) if (d1[i] !== d2[i]) return false; return true;
+      }, [k3, grande]).catch(() => false);
+      ok(iguales, '3. la imagen guardada es idéntica pixel por pixel a la captura original (sin pérdida)');
+    } else {
+      console.log('SIN VERIFICAR 3. compresión del servidor: el Python de prueba no tiene Pillow (se prueba en la imagen Docker)');
+      ok(e3 && e3.sha256 === p3[0].calc, '3. sin Pillow el servidor guarda tal cual (misma huella)');
+    }
+    // Reenvío de la misma captura: idempotente (misma huella guardada, sin recomprimir)
     const n3b = puts.length;
     await guardar(k3, grande);
     await hasta(async () => puts.length > n3b, 8000);
-    ok(puts.length === n3b + 1 && puts[n3b].sha === p3[0].sha, '3. reenviar la misma captura da la misma huella (se comprimió una sola vez)');
-    // Imagen chica (PNG1) y JPEG: tal cual
-    ok(pu[0].ctype === 'image/png' && pu[0].bytes === bytesDe(PNG1).length, '3. una imagen chica no se recomprime (sigue siendo el PNG original)');
+    await esperar(500);
+    const e3b = await enIndice('t3', 'u3');
+    ok(puts.length === n3b + 1 && puts[n3b].sha === p3[0].sha && e3b && e3b.sha256 === e3.sha256, '3. reenviar la misma captura da la misma huella guardada');
+    ok((await estado(k3)) === null, '3. y sigue confirmada');
+    ok(pu[0].ctype === 'image/png' && pu[0].bytes === bytesDe(PNG1).length, '3. una imagen chica se sube igual: el PNG original');
     const jpeg = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d'); g.fillStyle = '#336'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#fc0'; g.fillRect(50, 50, 300, 200); return c.toDataURL('image/jpeg', 0.8); });
     const k3j = await sembrar('t3j', 'u3j');
     const n3j = puts.length;
     await guardar(k3j, jpeg);
     await hasta(async () => puts.length > n3j, 8000);
-    ok(puts.length === n3j + 1 && puts[n3j].ctype === 'image/jpeg' && puts[n3j].bytes === bytesDe(jpeg).length, '3. un JPEG se envía tal cual (no se recomprime)');
+    ok(puts.length === n3j + 1 && puts[n3j].ctype === 'image/jpeg' && puts[n3j].bytes === bytesDe(jpeg).length, '3. un JPEG se envía tal cual');
+    await esperar(800);
+    const e3j = await enIndice('t3j', 'u3j');
+    ok(e3j && e3j.sha256 === sha(bytesDe(jpeg)), '3. y el servidor lo guarda tal cual (el JPEG no se recomprime)');
+    // El cliente adopta la huella guardada: si el servidor responde sha256_recibido correcto y sha256 distinto, se confirma con la guardada
+    const k3c = await sembrar('t3c', 'u3c');
+    const hAdop = await p.evaluate(async ([k, img]) => {
+      const pid = window.ValidationSuite.projects.getActiveId();
+      const f = window.fetch; const antes = f.bind(window);
+      window.fetch = async (u, o) => { const r = await antes(u, o); if (o && o.method === 'PUT') { return new Response(JSON.stringify({ ok: true, sha256: 'a'.repeat(64), sha256_recibido: o.headers['X-Content-SHA256'], size: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }); } return r; };
+      try { const r = await window.VS.Storage.putEvidence(k, img, pid); return { ok: r.ok, sha: r.sha256, env: r.sha256Enviada }; } finally { window.fetch = f; }
+    }, [k3c, PNG1]);
+    ok(hAdop.ok && hAdop.sha === 'a'.repeat(64) && hAdop.env === sha(bytesDe(PNG1)), '3. el cliente confirma por sha256_recibido y adopta sha256 (la guardada) como huella de la evidencia');
 
     // ===== 4. Servidor caído / corte de red / huella distinta =====
     const k4 = await sembrar('t4', 'u4', 'Prueba <img src=x onerror="window.__xss=1"> escapada');
@@ -330,7 +352,7 @@ const MSG_TOPE = /límite|limite/i;
     await hasta(async () => puts.length > n10, 15000);
     await p.evaluate(() => { delete window.crypto.subtle; });
     const e10 = await hasta(() => enIndice('t10', 'u10'), 12000);
-    ok(puts.length === n10 + 1 && puts[n10].sha === puts[n10].calc && e10 && e10.sha256 === puts[n10].calc, '10. sin crypto.subtle la huella sigue siendo la correcta (SHA-256 de respaldo) y el servidor la confirma');
+    ok(puts.length === n10 + 1 && puts[n10].sha === puts[n10].calc && e10 && (e10.orig_sha256 || e10.sha256) === puts[n10].calc, '10. sin crypto.subtle la huella sigue siendo la correcta (SHA-256 de respaldo) y el servidor la confirma');
 
     const paginaErrores = await p.evaluate(() => window.__xss || 0);
     ok(!paginaErrores, '8. ningún texto del usuario se ejecutó como código');

@@ -274,16 +274,12 @@
     return r;
   }
 
-  // ── Imágenes de evidencia: compresión única y subida confirmada con huella (paso 1.5) ────────────────
-  // El navegador comprime la captura UNA vez, antes de subirla (WebP SIN pérdida, verificado píxel por píxel). Los bytes
-  // que se suben son exactamente los que el servidor guarda; la huella (SHA-256) la calcula el navegador sobre esos bytes y
-  // el servidor la devuelve: la imagen solo está "confirmada" si las dos huellas son iguales.
-  const _EVID_MIN_COMPRIMIR = 24 * 1024;   // un PNG más chico que esto se manda tal cual
-  const _EVID_GANANCIA = 0.90;             // el WebP se usa solo si pesa menos del 90 % del PNG (nunca se agranda)
-  const _EVID_MAX_LADO_WEBP = 16383;       // límite del formato WebP
-  const _EVID_MAX_PIXELES = 50e6;          // más que esto no se decodifica en el navegador (misma cota que usaba el servidor)
-  const _EVID_MAX_COMPRIMIR = 32 * 1024 * 1024;   // un PNG más grande se manda tal cual (el servidor lo rechaza si pasa su tope)
-  const _prepMemo = new Map();             // imagen (texto) -> promesa de su preparación: se comprime una sola vez
+  // ── Imágenes de evidencia: subida confirmada con huella ────────────────────────────────────────────
+  // El navegador sube la captura TAL CUAL y manda la huella (SHA-256) de lo que envía. El servidor la verifica contra lo que
+  // recibió, valida el tipo real y comprime UNA vez, sin pérdida, con el mejor método (igual para todos los navegadores).
+  // Responde dos huellas: `sha256_recibido` (la de lo enviado) y `sha256` (la de lo guardado, la canónica). La imagen queda
+  // "confirmada" solo si `sha256_recibido` coincide con la calculada acá; `sha256` pasa a ser la huella de la evidencia.
+  const _prepMemo = new Map();             // imagen (texto) -> promesa de su preparación: la huella se calcula una sola vez
 
   function _hex(u8) { let s = ""; for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0"); return s; }
   // SHA-256 de respaldo (solo si el navegador no ofrece crypto.subtle, que exige https o localhost): sin él la imagen
@@ -351,34 +347,9 @@
     });
   }
 
-  /** WebP sin pérdida de un PNG, o null si el navegador no lo sabe hacer, no conviene (no baja del 90 %) o no es idéntico. */
-  async function _png2webpSinPerdida(png) {
-    if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return null;
-    let b1 = null, b2 = null;
-    try {
-      b1 = await createImageBitmap(new Blob([png], { type: "image/png" }));
-      const w = b1.width, h = b1.height;
-      if (!w || !h || w > _EVID_MAX_LADO_WEBP || h > _EVID_MAX_LADO_WEBP || w * h > _EVID_MAX_PIXELES) return null;
-      const c1 = new OffscreenCanvas(w, h), g1 = c1.getContext("2d", { willReadFrequently: true });
-      g1.drawImage(b1, 0, 0);
-      const blob = await c1.convertToBlob({ type: "image/webp", quality: 1 });   // calidad 1 = sin pérdida
-      if (!blob || blob.type !== "image/webp" || blob.size >= png.length * _EVID_GANANCIA) return null;
-      // Verificación: lo que se va a guardar tiene que dar los mismos píxeles que la captura. Si no, se manda el PNG.
-      b2 = await createImageBitmap(blob);
-      if (b2.width !== w || b2.height !== h) return null;
-      const c2 = new OffscreenCanvas(w, h), g2 = c2.getContext("2d", { willReadFrequently: true });
-      g2.drawImage(b2, 0, 0);
-      const d1 = g1.getImageData(0, 0, w, h).data, d2 = g2.getImageData(0, 0, w, h).data;
-      const a = new Uint32Array(d1.buffer, d1.byteOffset, d1.byteLength >> 2), b = new Uint32Array(d2.buffer, d2.byteOffset, d2.byteLength >> 2);
-      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return null;
-      return new Uint8Array(await blob.arrayBuffer());
-    } catch (_) { return null; }
-    finally { try { b1 && b1.close(); } catch (_) {} try { b2 && b2.close(); } catch (_) {} }
-  }
-
-  /** Prepara una imagen para subirla: {bytes, mime, sha256, dataUri, comprimida}. Solo un PNG de más de 24 KB se recomprime
-   *  (a WebP sin pérdida si baja del 90 %); un JPEG, un WebP o un PNG chico quedan tal cual. Se memoriza por imagen:
-   *  prepararla dos veces (reintentos, guardados repetidos) no vuelve a comprimir ni a calcular la huella. */
+  /** Prepara una imagen para subirla: {bytes, mime, sha256, dataUri, original}. NO se recomprime: se sube tal cual (la
+   *  compresión la hace el servidor, una sola vez). Se memoriza por imagen: reintentos y guardados repetidos no vuelven a
+   *  calcular la huella. */
   function _preparar(entrada) {
     const esTexto = typeof entrada === "string";
     if (esTexto && _prepMemo.has(entrada)) return _prepMemo.get(entrada);
@@ -387,22 +358,16 @@
       if (esTexto) u8 = _dataUriABytes(entrada);
       else if (entrada && typeof entrada.arrayBuffer === "function") u8 = new Uint8Array(await entrada.arrayBuffer());
       if (!u8 || !u8.length) throw new Error("imagen_ilegible");
-      let mime = _tipoPorFirma(u8) || "application/octet-stream";
-      let bytes = u8, comprimida = false;
-      if (mime === "image/png" && u8.length >= _EVID_MIN_COMPRIMIR && u8.length <= _EVID_MAX_COMPRIMIR) {
-        const web = await _png2webpSinPerdida(u8);
-        if (web) { bytes = web; mime = "image/webp"; comprimida = true; }
-      }
-      const sha256 = await _sha256Bytes(bytes);
-      const dataUri = (!esTexto || comprimida) ? await _bytesADataUri(bytes, mime) : entrada;
-      return { bytes, mime, sha256, dataUri, comprimida, original: u8.length };
+      const mime = _tipoPorFirma(u8) || "application/octet-stream";
+      const sha256 = await _sha256Bytes(u8);
+      const dataUri = esTexto ? entrada : await _bytesADataUri(u8, mime);
+      return { bytes: u8, mime, sha256, dataUri, original: u8.length };
     })();
     if (esTexto) {
       if (_prepMemo.size >= 16) _prepMemo.delete(_prepMemo.keys().next().value);
       _prepMemo.set(entrada, p);
       p.catch(() => { _prepMemo.delete(entrada); });
       // la imagen ya preparada se reconoce también por su propio texto: volver a prepararla no hace nada
-      p.then((r) => { if (r && r.dataUri && r.dataUri !== entrada && !_prepMemo.has(r.dataUri)) _prepMemo.set(r.dataUri, Promise.resolve(r)); }).catch(() => {});
     }
     return p;
   }
@@ -630,7 +595,7 @@
       return r.data.snapshot || null;
     },
 
-    /** Prepara una imagen para subirla (compresión única + huella): {bytes, mime, sha256, dataUri, comprimida}. Rechaza si no se puede leer. */
+    /** Prepara una imagen para subirla (huella de lo que se envía): {bytes, mime, sha256, dataUri}. Rechaza si no se puede leer. */
     prepararEvidencia(entrada) { return _preparar(entrada); },
 
     /**
@@ -661,11 +626,15 @@
       if (!r) return null;
       const d = r.data || {};
       const aceptada = (r.status === 200 || r.status === 201) && d.ok === true;
-      if (aceptada && typeof d.sha256 === "string" && d.sha256.toLowerCase() === huella) {
-        return { status: r.status, ok: true, sha256: huella, data: d, dataUri: prep.dataUri, creada: r.status === 201 };
+      // Un servidor sin la compresión (vuelta atrás) devuelve solo `sha256` = lo recibido: se acepta igual.
+      const recibida = String(d.sha256_recibido || d.sha256 || "").toLowerCase();
+      if (aceptada && recibida === huella) {
+        const guardada = typeof d.sha256 === "string" && /^[0-9a-f]{64}$/i.test(d.sha256) ? d.sha256.toLowerCase() : huella;
+        // `sha256` = huella de lo GUARDADO (canónica); `sha256Enviada` = la de lo que se envió.
+        return { status: r.status, ok: true, sha256: guardada, sha256Enviada: huella, data: d, dataUri: prep.dataUri, creada: r.status === 201 };
       }
       if (aceptada) {
-        // El servidor dice haber guardado otra cosa: NO se confirma (se reintenta y se ve en la bandeja).
+        // El servidor dice haber recibido otra cosa: NO se confirma (se reintenta y se ve en la bandeja).
         return { status: r.status, ok: false, sha256: huella, dataUri: prep.dataUri, data: { ok: false, reason: "huella_distinta",
           error: "El servidor no confirmó la misma imagen que se envió (la huella no coincide)." } };
       }
@@ -792,19 +761,8 @@
      *  acepto (ok y `saved` igual a lo enviado). Los lotes van de a 50 imagenes o ~4 MB, lo que se cumpla primero;
      *  si el servidor rechaza un lote (4xx) se reintenta imagen por imagen para que pasen las permitidas. */
     async bulkUploadEvidence(rawImages) {
-      const out = { confirmed: [], failed: [], rechazo: null, enviadas: {} };
+      const out = { confirmed: [], failed: [], rechazo: null };
       if (!rawImages || !Object.keys(rawImages).length) return out;
-      // Cada imagen se comprime UNA vez antes de subirla (igual que en la subida individual); si no se puede, va tal cual.
-      {
-        const listas = {};
-        for (const [rawId, data] of Object.entries(rawImages)) {
-          let enviada = data;
-          try { const prep = await _preparar(data); if (prep && prep.dataUri) enviada = prep.dataUri; } catch (_) { /* tal cual */ }
-          listas[rawId] = enviada;
-          if (enviada !== data) out.enviadas[rawId] = { antes: data, ahora: enviada };
-        }
-        rawImages = listas;
-      }
       const projId = (global.ValidationSuite && global.ValidationSuite.projects &&
                       global.ValidationSuite.projects.getActiveId()) || null;
       if (!projId) { out.failed = Object.keys(rawImages); return out; }

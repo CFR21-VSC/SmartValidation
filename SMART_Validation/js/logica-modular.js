@@ -173,18 +173,6 @@ async function _quitarDeLaCola(id) {
     await _pendingSyncDelete(key);
 }
 
-// Deja en IndexedDB la MISMA imagen que se subió (la comprimida), para que la copia local y la del servidor tengan una sola
-// huella. Solo si lo guardado sigue siendo lo que se envió (si la persona ya la reemplazó, no se toca).
-function _alinearCopiaLocal(id, anterior, nueva) {
-    if (!db || !nueva || nueva === anterior) return;
-    try {
-        const tx = db.transaction([IMAGES_STORE], 'readwrite');
-        const store = tx.objectStore(IMAGES_STORE);
-        const g = store.get(id);
-        g.onsuccess = () => { if (g.result && g.result.data === anterior) store.put({ id, data: nueva }); };
-    } catch (_) { /* queda la copia original: sigue siendo válida */ }
-}
-
 function _subirEvidencia(id, imageData) {
     const St = window.VS && window.VS.Storage;
     const projId = (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId()) || null;
@@ -210,7 +198,6 @@ function _subirEvidencia(id, imageData) {
         const c = _aplicarResultadoSubida(id, projId, r);
         if (c === 'ok') {
             await _quitarDeLaCola(id);
-            _alinearCopiaLocal(id, imageData, payload.imageData);
             await _refreshPendingSyncIndicator();
         } else if (c === 'reintentar') {
             await _encolarEvidencia(id, payload, _motivoSubida(r));
@@ -1126,7 +1113,6 @@ async function _retryEvidenceUpload(payload) {
         _setEstadoImagen(id, 'subiendo', { projId: payload.projId });
         const r = await window.VS.Storage.putEvidence(id, payload.imageData, payload.projId).catch(() => null);
         const c = _aplicarResultadoSubida(id, payload.projId, r);
-        if (c === 'ok') _alinearCopiaLocal(id, payload.imageData, r && r.dataUri);
         return c;
     } finally {
         terminar();
@@ -1486,8 +1472,6 @@ async function _bulkSyncImagesToServer(projectId) {
         const res = await window.VS.Storage.bulkUploadEvidence(toUpload).catch(() => null);
         if (res && Array.isArray(res.confirmed)) {
             res.confirmed.forEach(k => hechas.add(k));
-            // Lo subido fue la versión comprimida: la copia local pasa a ser la misma (una sola huella).
-            res.confirmed.forEach(k => { const e = res.enviadas && res.enviadas[k]; if (e) _alinearCopiaLocal(k, e.antes, e.ahora); });
             try { localStorage.setItem(hechasKey, JSON.stringify([...hechas])); } catch (_) {}
             fallidas = (res.failed || []).length;
             if (res.rechazo) _avisarRechazoEvidencia(res.rechazo);
@@ -3568,6 +3552,15 @@ async function buildAexFromGestor() {
         return coincide;
     };
 
+    // La huella canónica de la evidencia es la de lo GUARDADO en el servidor (sha256 del índice). Si la copia local es la que
+    // se subió (su huella es la recibida, o ya la guardada), el anexo declara la del servidor; si no hay índice, la local.
+    const _huellaCanonica = (t, ev, h) => {
+        if (!_indiceServidor || !_indiceServidor.idx || !h) return h;
+        const cid = (_indiceServidor.pid + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
+        const e = _indiceServidor.idx[cid];
+        return e && e.sha256 && (h === e.sha256 || h === e.orig_sha256) ? e.sha256 : h;
+    };
+
     // Stats por estado del TC
     const stats = { PASS: 0, FAIL: 0, OBS: 0, NA: 0, pendiente: 0 };
     testsConEvidencia.forEach(t => {
@@ -3625,7 +3618,7 @@ async function buildAexFromGestor() {
             cameraMake: (ev.exif && ev.exif.cameraMake) || ev.cameraMake || null,
             cameraModel: (ev.exif && ev.exif.cameraModel) || ev.cameraModel || null,
             size: ev.size || ((ev.exif && ev.exif.size) ? ev.exif.size : null),
-            hash: huellaGuardada.get(ev) || null,
+            hash: _huellaCanonica(t, ev, huellaGuardada.get(ev)) || null,
             hashTipo: 'guardada',
             hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev))
         }));
@@ -9264,20 +9257,12 @@ function compressImage(img, callback, sourceType = 'unknown') {
     ctx.drawImage(img, 0, 0, width, height);
 
     // Capturas de pantalla: PNG SIN PÉRDIDA (con texto pesa menos que un JPEG de calidad 0,95 y no deja artefactos;
-    // el servidor lo guarda como WebP sin pérdida, ~4 veces más chico). Fotos, o un PNG demasiado grande: JPEG.
+    // el servidor lo comprime una sola vez, sin pérdida, al recibirlo). Fotos, o un PNG demasiado grande: JPEG.
     const PNG_MAX_BYTES = 1.6 * 1024 * 1024;
     const entregar = (blob) => {
         const reader = new FileReader();
         reader.onload = function (e) {
-            // La captura se comprime UNA vez, acá (WebP sin pérdida si baja del 90 %; si no, queda el PNG o el JPEG): la imagen
-            // que queda en pantalla es exactamente la que se sube, con una sola huella.
-            const prep = (window.VS && window.VS.Storage && window.VS.Storage.prepararEvidencia)
-                ? window.VS.Storage.prepararEvidencia(e.target.result).catch(() => null) : Promise.resolve(null);
-            Promise.all([_huellaOrig, prep]).then(([hex, p]) => {
-                const uri = p && p.dataUri ? p.dataUri : e.target.result;
-                _recordarHashOriginal(uri, hex);
-                callback(uri, p && p.bytes ? p.bytes.length : blob.size);
-            });
+            _huellaOrig.then((hex) => { _recordarHashOriginal(e.target.result, hex); callback(e.target.result, blob.size); });
         };
         reader.readAsDataURL(blob);
     };
