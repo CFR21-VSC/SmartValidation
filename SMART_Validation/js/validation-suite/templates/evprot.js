@@ -11,6 +11,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) { console.error('[evprot.js] ValidationSuite no está cargado'); return; }
 
     function renderTablaTestCases(sec, tb) {
@@ -30,33 +31,33 @@
         const body = [headerRow];
 
         testCases.forEach((tc, i) => {
-            const bg = i % 2 === 1 ? C.bgSoft : null;
+            const bg = T.cebra(i);
 
             // Procedimiento puede tener \n para pasos numerados
             const procLines = (tc.procedimiento || '').split('\n').filter(Boolean);
             const procContent = procLines.length > 1
-                ? procLines.map((l, pi) => ({ text: l + (pi < procLines.length - 1 ? '\n' : ''), fontSize: 8 }))
+                ? procLines.map((l, pi) => ({ text: l + (pi < procLines.length - 1 ? '\n' : ''), fontSize: T.tamano.chico }))
                 : tc.procedimiento || '';
 
             const descStack = [
-                { text: tc.descripcion || '', fontSize: 8, bold: true, margin: [0, 0, 0, 3] },
+                { text: tc.descripcion || '', fontSize: T.tamano.chico, bold: true, margin: [0, 0, 0, 3] },
                 typeof procContent === 'string'
-                    ? { text: procContent, fontSize: 8, color: C.textSoft }
+                    ? { text: procContent, fontSize: T.tamano.chico, color: C.textSoft }
                     : { stack: procContent, color: C.textSoft }
             ];
 
             // Resultado: vacío para ejecución manual, o coloreado si ya tiene valor
             const pfVal = (tc.resultado || '').toUpperCase();
-            const pfColor = pfVal === 'PASA' ? '#1E8449' : pfVal === 'FALLA' ? '#C0392B' : C.textSoft;
+            const pfColor = pfVal === 'PASA' ? T.color.ok : pfVal === 'FALLA' ? T.color.error : C.textSoft;
 
             body.push([
-                { text: tc.id || '', fontSize: 8, bold: true, alignment: 'center', fillColor: bg, margin: [2, 4, 2, 4] },
+                { text: tc.id || '', fontSize: T.tamano.chico, bold: true, alignment: 'center', fillColor: bg, margin: [2, 4, 2, 4] },
                 { stack: descStack, fillColor: bg, margin: [4, 4, 4, 4] },
-                { text: tc.entradas || 'N/A', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4] },
-                { text: tc.resultadoEsperado || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4] },
-                { text: tc.resultadoReal || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4], color: C.textSoft, italics: !tc.resultadoReal },
-                { text: pfVal || '', fontSize: 8, bold: !!pfVal, color: pfColor, alignment: 'center', fillColor: bg, margin: [2, 4, 2, 4] },
-                { text: tc.observaciones || '', fontSize: 8, fillColor: bg, margin: [4, 4, 4, 4], color: C.textSoft }
+                { text: tc.entradas || 'N/A', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4] },
+                { text: tc.resultadoEsperado || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4] },
+                { text: tc.resultadoReal || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4], color: C.textSoft, italics: !tc.resultadoReal },
+                { text: pfVal || '', fontSize: T.tamano.chico, bold: !!pfVal, color: pfColor, alignment: 'center', fillColor: bg, margin: [2, 4, 2, 4] },
+                { text: tc.observaciones || '', fontSize: T.tamano.chico, fillColor: bg, margin: [4, 4, 4, 4], color: C.textSoft }
             ]);
         });
 
@@ -80,11 +81,11 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: '📋 PLANILLA', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                        { text: '📋 PLANILLA', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
                         {
                             columns: [
-                                { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: 9, width: '*' },
-                                { text: [{ text: 'Versión: ', bold: true }, spreadsheet.version || '—'], fontSize: 9, width: 100, alignment: 'right' }
+                                { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: T.tamano.tabla, width: '*' },
+                                { text: [{ text: 'Versión: ', bold: true }, spreadsheet.version || '—'], fontSize: T.tamano.tabla, width: 100, alignment: 'right' }
                             ]
                         }
                     ],
@@ -92,7 +93,7 @@
                     margin: [10, 8, 10, 8]
                 }]]
             },
-            layout: { hLineWidth: () => 1, vLineWidth: () => 0, hLineColor: () => C.secondary },
+            layout: T.layoutRegla(C.secondary, 1),
             margin: [0, 0, 0, 14]
         }];
     }
@@ -131,7 +132,7 @@
                 case 'tabla-test-cases':   contentBlock = renderTablaTestCases(sec, tb); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:
-                    contentBlock = [{ text: `[Tipo desconocido: ${sec.tipo}]`, color: '#FF0000', margin: [0, 0, 0, 10] }];
+                    contentBlock = [{ text: `[Tipo desconocido: ${sec.tipo}]`, color: T.color.error, margin: [0, 0, 0, 10] }];
             }
             out.push(...titleBlock, ...contentBlock);
         });
