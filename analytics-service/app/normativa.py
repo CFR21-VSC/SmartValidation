@@ -52,3 +52,30 @@ def punto_anmat_existe(valor: str) -> bool:
 
 def cita_anmat() -> str:
     return norma(ID_ANMAT)['citaCorta']
+
+
+def cita(id_norma: str) -> str:
+    """Nombre corto de la norma, tal como figura en el catalogo."""
+    return norma(id_norma)['citaCorta']
+
+
+@lru_cache(maxsize=None)
+def _indice(id_norma: str) -> dict:
+    """{punto o numeral: texto} de una norma. El texto es el resumen del numeral o el titulo del punto."""
+    out = {}
+    for p in norma(id_norma).get('puntos', []):
+        out[p['punto']] = p['titulo']
+        res = p.get('resumenes', {})
+        for n in p.get('numerales', []):
+            out[n] = res.get(n, p['titulo'])
+    return out
+
+
+def punto_existe(id_norma: str, valor: str) -> bool:
+    """True si 'valor' es un punto o un numeral de esa norma segun el catalogo."""
+    return str(valor).strip() in _indice(id_norma)
+
+
+def texto_punto(id_norma: str, valor: str) -> str:
+    """Titulo (o resumen) del punto o numeral. KeyError si no existe en el catalogo."""
+    return _indice(id_norma)[str(valor).strip()]

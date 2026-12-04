@@ -479,7 +479,121 @@
    "citaCorta": "DS 021-2018-SA (Manual de BPM)",
    "citaLarga": "Decreto Supremo 021-2018-SA, Manual de Buenas Prácticas de Manufactura de Productos Farmacéuticos",
    "estado": "a_confirmar",
-   "nota": "El PDF oficial es una imagen escaneada y no se pudo leer: no hay puntos verificados."
+   "nota": "Leído por reconocimiento de texto (OCR) del PDF escaneado oficial de DIGEMID (164 páginas): el OCR comete errores en palabras, aunque los numerales y títulos citados se leyeron con claridad. Antes de citar un numeral en un documento hay que abrir la página del PDF (el 5.66 está en la página 49 del Manual, 51 del PDF). El Manual entra en vigencia al año de publicado el decreto (22/08/2018); algunos subnumerales (6.34 y 29.23) a los 2 y 4 años. No se buscaron modificaciones posteriores a 2018.",
+   "etiquetaPunto": "numeral",
+   "puntos": [
+    {
+     "punto": "4.32",
+     "titulo": "Sistemas computarizados instalados en equipos: validados, verificación periódica y revalidación ante cambios significativos",
+     "seccion": "IV Equipos, instrumentos, sistemas, accesorios y utensilios"
+    },
+    {
+     "punto": "4.33",
+     "titulo": "Protección de fórmulas y registros de cambios por personal no autorizado",
+     "seccion": "IV"
+    },
+    {
+     "punto": "4.34",
+     "titulo": "Respaldo de la información archivada",
+     "seccion": "IV"
+    },
+    {
+     "punto": "5.66",
+     "titulo": "Sistemas computarizados: alcance (impacto en calidad, seguridad del paciente o integridad de datos)",
+     "seccion": "V Sistemas de apoyo crítico"
+    },
+    {
+     "punto": "5.67",
+     "titulo": "Descripción detallada de cada sistema",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.68",
+     "titulo": "Procedimientos alternativos ante fallas y registro de fallas",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.69",
+     "titulo": "Registros y firmas electrónicas: cuándo aplica",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.70-5.75",
+     "titulo": "Registros electrónicos",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.72",
+     "titulo": "Registro de auditoría (audit trail) y segunda verificación",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.74",
+     "titulo": "Aseguramiento de datos y respaldos",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.75",
+     "titulo": "Calificación, copias, protección, audit trail, secuencia, controles de autoridad y capacitación (incisos a-g)",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.76-5.82",
+     "titulo": "Firmas electrónicas",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.76",
+     "titulo": "Nombre, fecha y hora, y propósito de la firma",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.77",
+     "titulo": "Firmas únicas",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.78",
+     "titulo": "Autorización y baja de usuarios",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.79",
+     "titulo": "Identidad",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.80",
+     "titulo": "Fecha de vigencia y registro en papel",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.81",
+     "titulo": "Dos elementos no biométricos",
+     "seccion": "V"
+    },
+    {
+     "punto": "5.82",
+     "titulo": "Controles de códigos y contraseñas (incisos a-f), incluido el vínculo firma-registro",
+     "seccion": "V"
+    },
+    {
+     "punto": "6.16",
+     "titulo": "La calificación se aplica también a sistemas computarizados en manufactura, almacenamiento y control de calidad"
+    },
+    {
+     "punto": "19.23",
+     "titulo": "Etiquetas con sistemas computarizados calificados"
+    },
+    {
+     "punto": "20.26",
+     "titulo": "Solo sistemas computarizados calificados para el registro de datos de manufactura"
+    },
+    {
+     "punto": "20.52",
+     "titulo": "Se recomiendan sistemas computarizados o copias autorizadas para los registros"
+    }
+   ]
   },
   {
    "id": "eu-gmp-anexo11-2011",
@@ -493,7 +607,160 @@
     "id": "ar-anmat-4159-anexo6",
     "estado": "presunto"
    },
-   "nota": "Sigue vigente la versión de 2011. La revisión publicada como borrador el 07/07/2025 no estaba adoptada según fuentes secundarias de noviembre de 2026. Sin numerales cargados."
+   "nota": "Sigue vigente la versión de 2011 (EudraLex Vol. 4 la lista como \"revision January 2011\"). Hay un borrador de revisión publicado el 07/07/2025 (consulta cerrada el 07/10/2025), no adoptado según la página de EudraLex y un informe secundario de noviembre de 2026. Los puntos y numerales salen del texto oficial de la Comisión Europea; falta cotejar punto por punto con ANMAT para confirmar la equivalencia.",
+   "etiquetaPunto": "punto",
+   "puntos": [
+    {
+     "punto": "Principle",
+     "titulo": "Principle",
+     "numerales": []
+    },
+    {
+     "punto": "1",
+     "titulo": "Risk Management",
+     "numerales": []
+    },
+    {
+     "punto": "2",
+     "titulo": "Personnel",
+     "numerales": []
+    },
+    {
+     "punto": "3",
+     "titulo": "Suppliers and Service Providers",
+     "numerales": [
+      "3.1",
+      "3.2",
+      "3.3",
+      "3.4"
+     ],
+     "resumenes": {
+      "3.1": "Acuerdos formales con proveedores",
+      "3.2": "Competencia del proveedor y auditoría según riesgo",
+      "3.3": "Revisión de la documentación de productos COTS",
+      "3.4": "Información de calidad y auditorías a disposición de los inspectores"
+     }
+    },
+    {
+     "punto": "4",
+     "titulo": "Validation",
+     "numerales": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.8"
+     ],
+     "resumenes": {
+      "4.1": "Documentación y justificación de la validación",
+      "4.2": "Control de cambios y desvíos",
+      "4.3": "Inventario y descripción de los sistemas críticos",
+      "4.4": "Especificación de requisitos de usuario (URS)",
+      "4.5": "Sistema de calidad del desarrollador",
+      "4.6": "Sistemas a medida",
+      "4.7": "Métodos y escenarios de prueba",
+      "4.8": "Migración de datos"
+     }
+    },
+    {
+     "punto": "5",
+     "titulo": "Data",
+     "numerales": []
+    },
+    {
+     "punto": "6",
+     "titulo": "Accuracy Checks",
+     "numerales": []
+    },
+    {
+     "punto": "7",
+     "titulo": "Data Storage",
+     "numerales": [
+      "7.1",
+      "7.2"
+     ],
+     "resumenes": {
+      "7.1": "Protección y accesibilidad de los datos",
+      "7.2": "Copias de seguridad"
+     }
+    },
+    {
+     "punto": "8",
+     "titulo": "Printouts",
+     "numerales": [
+      "8.1",
+      "8.2"
+     ],
+     "resumenes": {
+      "8.1": "Copias impresas",
+      "8.2": "Registros de liberación de lote"
+     }
+    },
+    {
+     "punto": "9",
+     "titulo": "Audit Trails",
+     "numerales": []
+    },
+    {
+     "punto": "10",
+     "titulo": "Change and Configuration Management",
+     "numerales": []
+    },
+    {
+     "punto": "11",
+     "titulo": "Periodic evaluation",
+     "numerales": []
+    },
+    {
+     "punto": "12",
+     "titulo": "Security",
+     "numerales": [
+      "12.1",
+      "12.2",
+      "12.3",
+      "12.4"
+     ],
+     "resumenes": {
+      "12.1": "Control de acceso",
+      "12.2": "Alcance según criticidad",
+      "12.3": "Registro de autorizaciones",
+      "12.4": "Identidad de quien ingresa, cambia o borra, con fecha y hora"
+     }
+    },
+    {
+     "punto": "13",
+     "titulo": "Incident Management",
+     "numerales": []
+    },
+    {
+     "punto": "14",
+     "titulo": "Electronic Signature",
+     "numerales": [],
+     "incisos": [
+      "a",
+      "b",
+      "c"
+     ]
+    },
+    {
+     "punto": "15",
+     "titulo": "Batch release",
+     "numerales": []
+    },
+    {
+     "punto": "16",
+     "titulo": "Business Continuity",
+     "numerales": []
+    },
+    {
+     "punto": "17",
+     "titulo": "Archiving",
+     "numerales": []
+    }
+   ]
   },
   {
    "id": "pics-pe009-anexo11",
@@ -506,7 +773,258 @@
     "id": "ar-anmat-4159-anexo6",
     "estado": "presunto"
    },
-   "nota": "Misma estructura de 17 puntos que ANMAT Anexo 6 (se presume, sin confirmar contra el texto). Sin numerales cargados."
+   "nota": "Anexo de la Guía GMP de PIC/S; se presume equivalente al Anexo 11 de la UE (17 puntos), sin confirmar contra el texto: el texto actual de PE 009 en picscheme.org no se pudo leer. Para citar PIC/S usar la entrada pics-pi011-3. Sin numerales cargados."
+  },
+  {
+   "id": "pics-pi011-3",
+   "grupo": "Internacional",
+   "entidad": "PIC/S",
+   "citaCorta": "PIC/S PI 011-3 (Good Practices for Computerised Systems in Regulated GXP Environments)",
+   "citaLarga": "PIC/S PI 011-3 (25/09/2007), \"Good Practices for Computerised Systems in Regulated GXP Environments\"",
+   "estado": "confirmada",
+   "version": "2007-09-25",
+   "etiquetaPunto": "sección",
+   "puntos": [
+    {
+     "punto": "1",
+     "titulo": "Document history",
+     "numerales": []
+    },
+    {
+     "punto": "2",
+     "titulo": "Purpose",
+     "numerales": []
+    },
+    {
+     "punto": "3",
+     "titulo": "Scope",
+     "numerales": []
+    },
+    {
+     "punto": "4",
+     "titulo": "Introduction",
+     "numerales": []
+    },
+    {
+     "punto": "5",
+     "titulo": "Implementation of computerised systems",
+     "numerales": []
+    },
+    {
+     "punto": "6",
+     "titulo": "The structure and functions of the computer system(s)",
+     "numerales": []
+    },
+    {
+     "punto": "7",
+     "titulo": "Planning and life-cycle management",
+     "numerales": [
+      "7.1",
+      "7.2",
+      "7.3"
+     ]
+    },
+    {
+     "punto": "8",
+     "titulo": "Management and responsibilities",
+     "numerales": []
+    },
+    {
+     "punto": "9",
+     "titulo": "User requirement specifications (URS)",
+     "numerales": [
+      "9.1",
+      "9.2",
+      "9.3",
+      "9.4",
+      "9.5"
+     ]
+    },
+    {
+     "punto": "10",
+     "titulo": "Functional specifications (FS)",
+     "numerales": [
+      "10.1",
+      "10.2",
+      "10.3",
+      "10.4"
+     ]
+    },
+    {
+     "punto": "11",
+     "titulo": "Suppliers, software developers and quality management",
+     "numerales": []
+    },
+    {
+     "punto": "12",
+     "titulo": "Important QMS and software standards attributes",
+     "numerales": []
+    },
+    {
+     "punto": "13",
+     "titulo": "Testing",
+     "numerales": [
+      "13.1",
+      "13.2",
+      "13.3",
+      "13.4",
+      "13.5",
+      "13.6"
+     ]
+    },
+    {
+     "punto": "14",
+     "titulo": "Validation strategies and priorities",
+     "numerales": [
+      "14.1",
+      "14.2",
+      "14.3",
+      "14.4",
+      "14.5",
+      "14.6"
+     ]
+    },
+    {
+     "punto": "15",
+     "titulo": "GAMP validation approach based on different categories of software products",
+     "numerales": []
+    },
+    {
+     "punto": "16",
+     "titulo": "Retrospective validation",
+     "numerales": []
+    },
+    {
+     "punto": "17",
+     "titulo": "Change management",
+     "numerales": [
+      "17.1",
+      "17.2",
+      "17.3"
+     ]
+    },
+    {
+     "punto": "18",
+     "titulo": "Change control and error report system",
+     "numerales": [
+      "18.1",
+      "18.2",
+      "18.3",
+      "18.4",
+      "18.5",
+      "18.6"
+     ]
+    },
+    {
+     "punto": "19",
+     "titulo": "System security, including back-up",
+     "numerales": [
+      "19.1",
+      "19.2",
+      "19.3",
+      "19.4",
+      "19.5",
+      "19.6",
+      "19.7"
+     ]
+    },
+    {
+     "punto": "20",
+     "titulo": "Data changes - audit trail/critical data entry",
+     "numerales": [
+      "20.1",
+      "20.2",
+      "20.3",
+      "20.4",
+      "20.5"
+     ]
+    },
+    {
+     "punto": "21",
+     "titulo": "Electronic records and electronic signatures",
+     "numerales": [
+      "21.1",
+      "21.2",
+      "21.3",
+      "21.4",
+      "21.5",
+      "21.6",
+      "21.7",
+      "21.8",
+      "21.9",
+      "21.10",
+      "21.11",
+      "21.12",
+      "21.13"
+     ]
+    },
+    {
+     "punto": "22",
+     "titulo": "Personnel",
+     "numerales": [
+      "22.1",
+      "22.2",
+      "22.3",
+      "22.4",
+      "22.5",
+      "22.6",
+      "22.7"
+     ]
+    },
+    {
+     "punto": "23",
+     "titulo": "Inspection considerations",
+     "numerales": [
+      "23.1",
+      "23.2",
+      "23.3",
+      "23.4",
+      "23.5",
+      "23.6",
+      "23.7",
+      "23.8",
+      "23.9",
+      "23.10",
+      "23.11",
+      "23.12",
+      "23.13",
+      "23.14",
+      "23.15",
+      "23.16"
+     ]
+    },
+    {
+     "punto": "24",
+     "titulo": "Checklists and aide memoires",
+     "numerales": []
+    },
+    {
+     "punto": "25",
+     "titulo": "References for relevant standards and GMP guides / codes",
+     "numerales": []
+    },
+    {
+     "punto": "26",
+     "titulo": "Suggested further reading",
+     "numerales": []
+    },
+    {
+     "punto": "27",
+     "titulo": "Glossary of terms",
+     "numerales": []
+    },
+    {
+     "punto": "28",
+     "titulo": "Abbreviations used in the document",
+     "numerales": []
+    },
+    {
+     "punto": "29",
+     "titulo": "Revision history",
+     "numerales": []
+    }
+   ],
+   "nota": "Guía de buenas prácticas y ayuda de inspección; no es el Anexo 11 de PE 009. Cita el Anexo 11 de PE 009 como base. Tiene 29 secciones numeradas en 3 partes (preámbulo 1-4, implementación 5-16, operación e inspección 17-29). Solo se cargan los subnumerales leídos. PI 011 está en revisión según PIC/S; no se encontró una versión PI 011-4 (sin confirmar en la página de publicaciones)."
   },
   {
    "id": "us-fda-21cfr11",
@@ -515,7 +1033,122 @@
    "citaCorta": "21 CFR Part 11",
    "citaLarga": "21 CFR Part 11",
    "estado": "confirmada",
-   "nota": "Sin numerales cargados."
+   "nota": "Estructura leída en el eCFR (subpartes A, B y C). El lector devolvió resúmenes, no el texto crudo de cada inciso: los numerales y títulos coinciden entre dos lecturas. La Parte 11 tiene solo las secciones 11.1, 11.2, 11.3, 11.10, 11.30, 11.50, 11.70, 11.100, 11.200 y 11.300.",
+   "etiquetaPunto": "§",
+   "puntos": [
+    {
+     "punto": "11.1",
+     "titulo": "Scope",
+     "numerales": []
+    },
+    {
+     "punto": "11.2",
+     "titulo": "Implementation",
+     "numerales": []
+    },
+    {
+     "punto": "11.3",
+     "titulo": "Definitions",
+     "numerales": []
+    },
+    {
+     "punto": "11.10",
+     "titulo": "Controls for closed systems",
+     "numerales": [
+      "11.10(a)",
+      "11.10(b)",
+      "11.10(c)",
+      "11.10(d)",
+      "11.10(e)",
+      "11.10(f)",
+      "11.10(g)",
+      "11.10(h)",
+      "11.10(i)",
+      "11.10(j)",
+      "11.10(k)",
+      "11.10(k)(1)",
+      "11.10(k)(2)"
+     ],
+     "resumenes": {
+      "11.10(a)": "Validación del sistema",
+      "11.10(b)": "Copias exactas y completas",
+      "11.10(c)": "Protección de los registros",
+      "11.10(d)": "Limitación del acceso a personas autorizadas",
+      "11.10(e)": "Audit trail seguro y con fecha y hora",
+      "11.10(f)": "Secuencia permitida de pasos y eventos",
+      "11.10(g)": "Controles de autoridad",
+      "11.10(h)": "Controles de dispositivos",
+      "11.10(i)": "Capacitación",
+      "11.10(j)": "Políticas de responsabilidad por las firmas",
+      "11.10(k)": "Documentación del sistema",
+      "11.10(k)(1)": "Distribución y uso",
+      "11.10(k)(2)": "Control de revisiones"
+     }
+    },
+    {
+     "punto": "11.30",
+     "titulo": "Controls for open systems",
+     "numerales": []
+    },
+    {
+     "punto": "11.50",
+     "titulo": "Signature manifestations",
+     "numerales": [
+      "11.50(a)",
+      "11.50(a)(1)",
+      "11.50(a)(2)",
+      "11.50(a)(3)",
+      "11.50(b)"
+     ],
+     "resumenes": {
+      "11.50(a)": "Nombre impreso, fecha y hora, y significado",
+      "11.50(a)(1)": "Nombre",
+      "11.50(a)(2)": "Fecha y hora",
+      "11.50(a)(3)": "Significado",
+      "11.50(b)": "Mismos controles que el registro y legibles"
+     }
+    },
+    {
+     "punto": "11.70",
+     "titulo": "Signature/record linking",
+     "numerales": []
+    },
+    {
+     "punto": "11.100",
+     "titulo": "General requirements",
+     "numerales": [
+      "11.100(a)",
+      "11.100(b)",
+      "11.100(c)",
+      "11.100(c)(1)",
+      "11.100(c)(2)"
+     ]
+    },
+    {
+     "punto": "11.200",
+     "titulo": "Electronic signature components and controls",
+     "numerales": [
+      "11.200(a)",
+      "11.200(a)(1)",
+      "11.200(a)(1)(i)",
+      "11.200(a)(1)(ii)",
+      "11.200(a)(2)",
+      "11.200(a)(3)",
+      "11.200(b)"
+     ]
+    },
+    {
+     "punto": "11.300",
+     "titulo": "Controls for identification codes/passwords",
+     "numerales": [
+      "11.300(a)",
+      "11.300(b)",
+      "11.300(c)",
+      "11.300(d)",
+      "11.300(e)"
+     ]
+    }
+   ]
   },
   {
    "id": "ispe-gamp5",
@@ -524,7 +1157,382 @@
    "citaCorta": "ISPE GAMP 5 (2.ª edición)",
    "citaLarga": "ISPE GAMP 5 (2.ª edición)",
    "estado": "confirmada",
-   "nota": "Se cita sin número de sección."
+   "nota": "Libro de pago. Se cita por capítulo o apéndice con el título del índice público de ISPE; el contenido de cada sección no se verificó. En el índice público los apéndices aparecen numerados 9 a 53 por orden de impresión: citar con el código M/D/O/S/G, no con ese número.",
+   "etiquetaPunto": "cap.",
+   "puntos": [
+    {
+     "punto": "1",
+     "titulo": "Introduction",
+     "numerales": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4",
+      "1.5",
+      "1.6"
+     ],
+     "resumenes": {
+      "1.1": "Rationale for GAMP 5 Second Edition",
+      "1.2": "New and Revised Material",
+      "1.3": "Purpose",
+      "1.4": "Scope",
+      "1.5": "Business Benefits",
+      "1.6": "Structure"
+     }
+    },
+    {
+     "punto": "2",
+     "titulo": "Key Concepts",
+     "numerales": [
+      "2.1",
+      "2.2"
+     ],
+     "resumenes": {
+      "2.1": "Overview",
+      "2.2": "Key Terms"
+     }
+    },
+    {
+     "punto": "3",
+     "titulo": "Life Cycle Approach",
+     "numerales": [
+      "3.1",
+      "3.2",
+      "3.3",
+      "3.4"
+     ],
+     "resumenes": {
+      "3.1": "Computerized System Life Cycle",
+      "3.2": "Specification and Verification",
+      "3.3": "Computerized System Validation Framework",
+      "3.4": "Critical Thinking Through the Life Cycle"
+     }
+    },
+    {
+     "punto": "4",
+     "titulo": "Life Cycle Phases",
+     "numerales": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4"
+     ],
+     "resumenes": {
+      "4.1": "Concept",
+      "4.2": "Project",
+      "4.3": "Operation",
+      "4.4": "Retirement"
+     }
+    },
+    {
+     "punto": "5",
+     "titulo": "Quality Risk Management",
+     "numerales": [
+      "5.1",
+      "5.2",
+      "5.3"
+     ],
+     "resumenes": {
+      "5.1": "Overview",
+      "5.2": "Science-Based Quality Risk Management",
+      "5.3": "Quality Risk Management Process"
+     }
+    },
+    {
+     "punto": "6",
+     "titulo": "Regulated Company Activities",
+     "numerales": [
+      "6.1",
+      "6.2"
+     ],
+     "resumenes": {
+      "6.1": "Governance for Achieving Compliance",
+      "6.2": "System-Specific Activities"
+     }
+    },
+    {
+     "punto": "7",
+     "titulo": "Supplier Activities",
+     "numerales": [
+      "7.1",
+      "7.2",
+      "7.3",
+      "7.4",
+      "7.5",
+      "7.6",
+      "7.7",
+      "7.8",
+      "7.9",
+      "7.10",
+      "7.11",
+      "7.12",
+      "7.13",
+      "7.14"
+     ],
+     "resumenes": {
+      "7.1": "Supplier Products, Applications, and Services",
+      "7.2": "Supplier Good Practices",
+      "7.3": "Quality Management System",
+      "7.4": "Requirements",
+      "7.5": "Supplier Quality Planning",
+      "7.6": "Sub-Supplier Assessments",
+      "7.7": "Specifications",
+      "7.8": "Design Reviews",
+      "7.9": "Software Production/Configuration",
+      "7.10": "Testing",
+      "7.11": "Commercial Release",
+      "7.12": "User Documentation and Training",
+      "7.13": "System Support and Maintenance During Operation",
+      "7.14": "System Replacement and Retirement"
+     }
+    },
+    {
+     "punto": "8",
+     "titulo": "Efficiency Improvements",
+     "numerales": [
+      "8.1",
+      "8.2",
+      "8.3",
+      "8.4",
+      "8.5",
+      "8.6",
+      "8.7",
+      "8.8",
+      "8.9"
+     ],
+     "resumenes": {
+      "8.1": "Establishing Verifiable and Objective User Requirements",
+      "8.2": "Making Risk-Based Decisions",
+      "8.3": "Leveraging Supplier Input",
+      "8.4": "Leveraging Existing Information",
+      "8.5": "Using Efficient Testing Practices",
+      "8.6": "Employing a Well-Managed Handover Process",
+      "8.7": "Managing Changes Efficiently",
+      "8.8": "Anticipating Data Archiving and Migration Needs",
+      "8.9": "Using Tools and Automation"
+     }
+    },
+    {
+     "punto": "M1",
+     "titulo": "Validation Planning",
+     "numerales": []
+    },
+    {
+     "punto": "M2",
+     "titulo": "Supplier Assessment",
+     "numerales": []
+    },
+    {
+     "punto": "M3",
+     "titulo": "Science-Based Quality Risk Management",
+     "numerales": []
+    },
+    {
+     "punto": "M4",
+     "titulo": "Categories of Software and Hardware",
+     "numerales": []
+    },
+    {
+     "punto": "M5",
+     "titulo": "Design Review and Traceability",
+     "numerales": []
+    },
+    {
+     "punto": "M6",
+     "titulo": "Supplier Quality Planning",
+     "numerales": []
+    },
+    {
+     "punto": "M7",
+     "titulo": "Validation Reporting",
+     "numerales": []
+    },
+    {
+     "punto": "M8",
+     "titulo": "Project Change and Configuration Management",
+     "numerales": []
+    },
+    {
+     "punto": "M9",
+     "titulo": "Documentation and Information Management",
+     "numerales": []
+    },
+    {
+     "punto": "M10",
+     "titulo": "System Retirement",
+     "numerales": []
+    },
+    {
+     "punto": "M11",
+     "titulo": "IT Infrastructure",
+     "numerales": []
+    },
+    {
+     "punto": "M12",
+     "titulo": "Critical Thinking",
+     "numerales": []
+    },
+    {
+     "punto": "D1",
+     "titulo": "Specifying Requirements",
+     "numerales": []
+    },
+    {
+     "punto": "D2",
+     "titulo": "(Retired)",
+     "numerales": []
+    },
+    {
+     "punto": "D3",
+     "titulo": "Configuration and Design",
+     "numerales": []
+    },
+    {
+     "punto": "D4",
+     "titulo": "Management, Development, and Review of Software",
+     "numerales": []
+    },
+    {
+     "punto": "D5",
+     "titulo": "Testing of Computerized Systems",
+     "numerales": []
+    },
+    {
+     "punto": "D6",
+     "titulo": "System Descriptions",
+     "numerales": []
+    },
+    {
+     "punto": "D7",
+     "titulo": "Data Migration",
+     "numerales": []
+    },
+    {
+     "punto": "D8",
+     "titulo": "Agile Software Development",
+     "numerales": []
+    },
+    {
+     "punto": "D9",
+     "titulo": "Software Tools",
+     "numerales": []
+    },
+    {
+     "punto": "D10",
+     "titulo": "Distributed Ledger Systems (Blockchain)",
+     "numerales": []
+    },
+    {
+     "punto": "D11",
+     "titulo": "Artificial Intelligence and Machine Learning (AI/ML)",
+     "numerales": []
+    },
+    {
+     "punto": "O1",
+     "titulo": "Handover",
+     "numerales": []
+    },
+    {
+     "punto": "O2",
+     "titulo": "Establishing and Managing Support Services",
+     "numerales": []
+    },
+    {
+     "punto": "O3",
+     "titulo": "System Monitoring",
+     "numerales": []
+    },
+    {
+     "punto": "O4",
+     "titulo": "Incident Management and Problem Management",
+     "numerales": []
+    },
+    {
+     "punto": "O5",
+     "titulo": "Corrective and Preventive Action",
+     "numerales": []
+    },
+    {
+     "punto": "O6",
+     "titulo": "Operational Change and Configuration Management",
+     "numerales": []
+    },
+    {
+     "punto": "O7",
+     "titulo": "(Retired)",
+     "numerales": []
+    },
+    {
+     "punto": "O8",
+     "titulo": "Periodic Review",
+     "numerales": []
+    },
+    {
+     "punto": "O9",
+     "titulo": "Backup and Restore",
+     "numerales": []
+    },
+    {
+     "punto": "O10",
+     "titulo": "Business Continuity Management",
+     "numerales": []
+    },
+    {
+     "punto": "O11",
+     "titulo": "Security Management",
+     "numerales": []
+    },
+    {
+     "punto": "O12",
+     "titulo": "System Administration",
+     "numerales": []
+    },
+    {
+     "punto": "O13",
+     "titulo": "Archiving and Retrieval",
+     "numerales": []
+    },
+    {
+     "punto": "S1",
+     "titulo": "Alignment with ASTM E2500",
+     "numerales": []
+    },
+    {
+     "punto": "S2",
+     "titulo": "Electronic Production Records",
+     "numerales": []
+    },
+    {
+     "punto": "S3",
+     "titulo": "End User Applications Including Spreadsheets",
+     "numerales": []
+    },
+    {
+     "punto": "S4",
+     "titulo": "Patch and Update Management",
+     "numerales": []
+    },
+    {
+     "punto": "S5",
+     "titulo": "(Retired)",
+     "numerales": []
+    },
+    {
+     "punto": "S6",
+     "titulo": "Organizational Change",
+     "numerales": []
+    },
+    {
+     "punto": "G1",
+     "titulo": "References",
+     "numerales": []
+    },
+    {
+     "punto": "G2",
+     "titulo": "Glossary",
+     "numerales": []
+    }
+   ]
   },
   {
    "id": "ich-q9",
@@ -533,7 +1541,113 @@
    "citaCorta": "ICH Q9(R1)",
    "citaLarga": "ICH Q9(R1)",
    "estado": "confirmada",
-   "nota": "Se cita sin número de sección."
+   "nota": "Estructura leída en el PDF oficial de ICH (Step 4, 2022-12-19). La identificación, el análisis y la evaluación del riesgo están dentro de 4.3, sin subnumerales.",
+   "version": "R1 (adoptada el 18/01/2023)",
+   "etiquetaPunto": "sección",
+   "puntos": [
+    {
+     "punto": "1",
+     "titulo": "Introduction",
+     "numerales": []
+    },
+    {
+     "punto": "2",
+     "titulo": "Scope",
+     "numerales": []
+    },
+    {
+     "punto": "3",
+     "titulo": "Principles of Quality Risk Management",
+     "numerales": []
+    },
+    {
+     "punto": "4",
+     "titulo": "General Quality Risk Management Process",
+     "numerales": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6"
+     ],
+     "resumenes": {
+      "4.1": "Responsibilities",
+      "4.2": "Initiating a Quality Risk Management Process",
+      "4.3": "Risk Assessment (incluye identificación, análisis y evaluación del riesgo)",
+      "4.4": "Risk Control",
+      "4.5": "Risk Communication",
+      "4.6": "Risk Review"
+     }
+    },
+    {
+     "punto": "5",
+     "titulo": "Risk Management Methodology",
+     "numerales": [
+      "5.1",
+      "5.2",
+      "5.3"
+     ],
+     "resumenes": {
+      "5.1": "Formality in Quality Risk Management",
+      "5.2": "Risk-Based Decision-Making",
+      "5.3": "Managing and Minimizing Subjectivity"
+     }
+    },
+    {
+     "punto": "6",
+     "titulo": "Integration of Quality Risk Management into Industry and Regulatory Operations",
+     "numerales": [
+      "6.1"
+     ],
+     "resumenes": {
+      "6.1": "The role of QRM in Addressing Product Availability Risks Arising from Quality/Manufacturing Issues"
+     }
+    },
+    {
+     "punto": "7",
+     "titulo": "Definitions",
+     "numerales": []
+    },
+    {
+     "punto": "8",
+     "titulo": "References",
+     "numerales": []
+    },
+    {
+     "punto": "Anexo I",
+     "titulo": "Risk Management Methods and Tools",
+     "numerales": [
+      "I.1",
+      "I.2",
+      "I.3",
+      "I.4",
+      "I.5",
+      "I.6",
+      "I.7",
+      "I.8",
+      "I.9"
+     ],
+     "resumenes": {
+      "I.2": "Failure Mode Effects Analysis (FMEA)"
+     }
+    },
+    {
+     "punto": "Anexo II",
+     "titulo": "Potential Applications for Quality Risk Management",
+     "numerales": [
+      "II.1",
+      "II.2",
+      "II.3",
+      "II.4",
+      "II.5",
+      "II.6",
+      "II.7",
+      "II.8",
+      "II.9"
+     ]
+    }
+   ]
   },
   {
    "id": "oms-trs1019-anexo3-ap5",
@@ -541,8 +1655,157 @@
    "entidad": "OMS",
    "citaCorta": "OMS TRS 1019, Anexo 3, Apéndice 5",
    "citaLarga": "OMS, Serie de Informes Técnicos 1019 (Informe 53, 2019), Anexo 3 \"Buenas prácticas de fabricación: directrices sobre validación\", Apéndice 5 \"Validación de sistemas computarizados\"",
-   "estado": "a_confirmar",
-   "nota": "Título confirmado; estructura interna no leída. Sin puntos."
+   "estado": "confirmada",
+   "nota": "Apéndice 5 del Anexo 3 (revisión del Apéndice 5 del TRS 937, 2006); empieza en la página 160 del TRS. Estructura leída en el PDF oficial de la OMS. La tabla de contenidos del anexo dice que se adoptó \"sujeto a los cambios discutidos por el Comité de Expertos\".",
+   "etiquetaPunto": "sección",
+   "puntos": [
+    {
+     "punto": "1",
+     "titulo": "Introduction and scope",
+     "numerales": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4",
+      "1.5"
+     ]
+    },
+    {
+     "punto": "2",
+     "titulo": "Glossary",
+     "numerales": []
+    },
+    {
+     "punto": "3",
+     "titulo": "Computerized system validation protocols and reports",
+     "numerales": []
+    },
+    {
+     "punto": "4",
+     "titulo": "Supplier management",
+     "numerales": []
+    },
+    {
+     "punto": "5",
+     "titulo": "Requirements specifications",
+     "numerales": [
+      "5.1",
+      "5.2",
+      "5.3",
+      "5.4",
+      "5.5",
+      "5.6",
+      "5.7"
+     ]
+    },
+    {
+     "punto": "6",
+     "titulo": "System design and configuration specifications",
+     "numerales": [
+      "6.1",
+      "6.2",
+      "6.3",
+      "6.4",
+      "6.5"
+     ]
+    },
+    {
+     "punto": "7",
+     "titulo": "Design qualification",
+     "numerales": []
+    },
+    {
+     "punto": "8",
+     "titulo": "System development and project implementation",
+     "numerales": [
+      "8.1",
+      "8.2",
+      "8.3",
+      "8.4",
+      "8.5",
+      "8.6",
+      "8.7"
+     ]
+    },
+    {
+     "punto": "9",
+     "titulo": "Installation qualification",
+     "numerales": [
+      "9.1",
+      "9.2",
+      "9.3"
+     ]
+    },
+    {
+     "punto": "10",
+     "titulo": "Operational qualification",
+     "numerales": []
+    },
+    {
+     "punto": "11",
+     "titulo": "Standard operating procedures and training",
+     "numerales": [
+      "11.1",
+      "11.2"
+     ]
+    },
+    {
+     "punto": "12",
+     "titulo": "Performance qualification and user acceptance testing",
+     "numerales": [
+      "12.1",
+      "12.2",
+      "12.3",
+      "12.4",
+      "12.5",
+      "12.6",
+      "12.7",
+      "12.8",
+      "12.9"
+     ]
+    },
+    {
+     "punto": "13",
+     "titulo": "System operation and maintenance",
+     "numerales": [
+      "13.1",
+      "13.2",
+      "13.3",
+      "13.4",
+      "13.5",
+      "13.6",
+      "13.7",
+      "13.8",
+      "13.9",
+      "13.10",
+      "13.11",
+      "13.12",
+      "13.13",
+      "13.14",
+      "13.15",
+      "13.16"
+     ]
+    },
+    {
+     "punto": "14",
+     "titulo": "System retirement",
+     "numerales": [
+      "14.1",
+      "14.2",
+      "14.3"
+     ]
+    },
+    {
+     "punto": "References",
+     "titulo": "References",
+     "numerales": []
+    },
+    {
+     "punto": "Further reading",
+     "titulo": "Further reading",
+     "numerales": []
+    }
+   ]
   },
   {
    "id": "oms-trs1033-anexo4",
@@ -550,8 +1813,105 @@
    "entidad": "OMS",
    "citaCorta": "OMS TRS 1033, Anexo 4",
    "citaLarga": "OMS, Serie de Informes Técnicos 1033 (2021), Anexo 4 \"Directriz sobre integridad de datos\"",
-   "estado": "a_confirmar",
-   "nota": "Reemplaza al Anexo 5 del TRS 996. Tiene una sección de sistemas computarizados; estructura interna no leída. Sin puntos."
+   "estado": "confirmada",
+   "nota": "Anexo 4 \"Guideline on data integrity\" (reemplaza al Anexo 5 del TRS 996). La sección 11 trata los sistemas computarizados. Estructura leída en el PDF oficial de la OMS.",
+   "etiquetaPunto": "sección",
+   "puntos": [
+    {
+     "punto": "1",
+     "titulo": "Introduction and background",
+     "numerales": []
+    },
+    {
+     "punto": "2",
+     "titulo": "Scope",
+     "numerales": []
+    },
+    {
+     "punto": "3",
+     "titulo": "Glossary",
+     "numerales": []
+    },
+    {
+     "punto": "4",
+     "titulo": "Data governance",
+     "numerales": []
+    },
+    {
+     "punto": "5",
+     "titulo": "Quality risk management",
+     "numerales": []
+    },
+    {
+     "punto": "6",
+     "titulo": "Management review",
+     "numerales": []
+    },
+    {
+     "punto": "7",
+     "titulo": "Outsourcing",
+     "numerales": []
+    },
+    {
+     "punto": "8",
+     "titulo": "Training",
+     "numerales": []
+    },
+    {
+     "punto": "9",
+     "titulo": "Data, data transfer and data processing",
+     "numerales": []
+    },
+    {
+     "punto": "10",
+     "titulo": "Good documentation practices",
+     "numerales": []
+    },
+    {
+     "punto": "11",
+     "titulo": "Computerized systems",
+     "numerales": [
+      "11.1",
+      "11.2",
+      "11.3",
+      "11.4",
+      "11.5",
+      "11.6",
+      "11.7",
+      "11.8",
+      "11.9",
+      "11.10",
+      "11.11",
+      "11.12",
+      "11.13",
+      "11.14",
+      "11.15",
+      "11.16",
+      "11.17",
+      "11.18",
+      "11.19"
+     ],
+     "temas": [
+      "11.1-11.2: idoneidad, validación y conocimiento del riesgo por la dirección",
+      "11.3-11.5: software de instrumentos y detección de lapsos de integridad",
+      "11.6-11.9: acceso, privilegios y cuentas compartidas",
+      "11.10-11.12: audit trails",
+      "11.13-11.14: firmas electrónicas",
+      "11.15-11.18: retención y destrucción",
+      "11.19: respaldo y restauración"
+     ]
+    },
+    {
+     "punto": "12",
+     "titulo": "Data review and approval",
+     "numerales": []
+    },
+    {
+     "punto": "13",
+     "titulo": "Corrective and preventive actions",
+     "numerales": []
+    }
+   ]
   },
   {
    "id": "ops-remite-oms",
@@ -582,7 +1942,7 @@
    "citaCorta": "Resolución ARCSA-DE-008-2018-JCGO",
    "citaLarga": "Resolución ARCSA-DE-008-2018-JCGO (BPM para laboratorios farmacéuticos), reformada por ARCSA-DE-2022-018-AKRG",
    "estado": "a_confirmar",
-   "nota": "Hay una norma sustitutiva de 2025 (ARCSA-DE-2025-053-DASP) cuyo alcance no quedó claro. No se encontró dónde trata sistemas computarizados. Sin puntos."
+   "nota": "Sin numeral propio sobre sistemas computarizados: la norma adopta normas de la OMS (art. 3: Informe 37, TRS 908, para medicamentos en general; Informe 50, TRS 996, para biológicos; y lineamientos complementarios de la OMS). Cita sugerida: \"Resolución ARCSA-DE-008-2018-JCGO, art. 3 (adopta OMS TRS 908 y TRS 996)\". Lo que la OMS dice sobre sistemas computarizados en el TRS 908 no se leyó. ARCSA-DE-2025-053-DASP, según una fuente secundaria, es solo de gases medicinales y no reemplaza esta norma (no se leyó el Registro Oficial). Sin puntos."
   }
  ]
 }
