@@ -59,7 +59,7 @@ Para un NCR completo (estado final), las 4 secciones van con `estado: "aprobada"
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §6 | ICH Q9",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | ICH Q9",
     "extras": {
       "Documento(s) base (Hallazgos)": "IOQ-<CODE> v<X> (<N> TCs ejecutados)",
       "NCs registradas": "<N> (<NC-001 OBS / NC-002 CRÍTICA>)",

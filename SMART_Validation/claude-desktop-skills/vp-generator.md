@@ -339,7 +339,7 @@ Si **no aplica**, usar `caja-justificacion`:
   "titulo": "Justificación de exclusión de PQ",
   "parrafos": [
     "<sistema> es un sistema de <descripción>. No controla procesos de manufactura, no genera datos de producto ni tiene métricas de performance críticas...",
-    "Según GAMP 5 Sección 8.4 y la guía ISPE para GAMP <N>, el PQ es opcional y se omite cuando no existen KPIs de performance con impacto GxP directo. El IRO de <VALOR> respalda esta decisión."
+    "Según GAMP 5 (2.ª edición) y la guía ISPE para GAMP <N>, el PQ es opcional y se omite cuando no existen KPIs de performance con impacto GxP directo. El IRO de <VALOR> respalda esta decisión."
   ]
 }
 ```

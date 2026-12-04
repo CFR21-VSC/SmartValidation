@@ -91,7 +91,7 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría GAMP del paquete>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "escalaRiesgo": "<la misma que declara el IRA de origen>",
     "extras": {
       "URL Sistema": "<URL>",
@@ -142,7 +142,7 @@ Generador del documento **PIQ (Installation Qualification Protocol / Protocolo d
    - Aceptación del enfoque CSA
 
 8. **REFERENCIAS** (`tipo: "tabla"`)
-   - Incluir SIEMPRE: FDA Draft Guidance 2022 (CSA), GAMP 5 §8.2, ICH Q9 R1, ANMAT, EU Annex 11, 21 CFR Part 11
+   - Incluir SIEMPRE: FDA Draft Guidance 2022 (CSA), GAMP 5 (2.ª edición), ICH Q9 R1, ANMAT, EU Annex 11, 21 CFR Part 11
 
 ## Cantidad típica de TCs por sistema
 

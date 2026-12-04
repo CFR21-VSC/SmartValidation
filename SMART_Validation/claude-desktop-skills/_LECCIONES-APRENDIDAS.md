@@ -624,7 +624,7 @@ Multi-IDs en una celda: separados por ` | ` (con espacios). Ej: `"TC-IQ-002 | TC
 - `tabla-trazabilidad` (8 cols): `[40, 130, 45, 50, 35, 35, 35, 37]`
 
 ### Cobertura URS→TC-OQ debe ser 100%
-- Regla GAMP 5 §7.4: cada URS debe tener al menos un TC-OQ asignado.
+- Regla del paquete de validación (no es una cita de GAMP 5): cada URS debe tener al menos un TC-OQ asignado.
 - El validador genera **error** (no warning) si encuentra un URS sin TC-OQ.
 - TC-IQ es opcional según módulo (URS funcional puro NO requiere TC-IQ).
 
