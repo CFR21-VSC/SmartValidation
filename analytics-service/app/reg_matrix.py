@@ -4,7 +4,7 @@ Mapea los requisitos normativos aplicables al paquete de validación
 contra los documentos presentes.
 
 Normativas cubiertas:
-  ANMAT Disposición 4159/2023 Anexo VI       (Argentina)
+  ANMAT Disposición 4159/2023, Anexo 6       (Argentina; texto y puntos salen del catálogo normativo)
   GAMP 5 2da Edición (ISPE)                  (industria global)
   ICH Q9 R1                                  (gestión de riesgos)
   21 CFR Part 11 (FDA)                       (registros electrónicos EE.UU.)
@@ -14,6 +14,9 @@ Normativas cubiertas:
 
 from typing import Any
 from .models import RegRequirement
+from .normativa import cita_anmat
+
+_ANMAT = cita_anmat()   # 'Disposición ANMAT 4159/2023, Anexo 6 (Sistemas Informatizados)', del catálogo
 
 # ── Definición de requisitos normativos ──────────────────────────────────────
 # docs_required : TODOS deben estar presentes → satisfied
@@ -23,11 +26,12 @@ from .models import RegRequirement
 _REQS = [
 
     # ════════════════════════════════════════════════════════════════════════
-    # ANMAT Disposición 4159/2023 — Anexo VI
+    # ANMAT Disposición 4159/2023 — Anexo 6 (Sistemas Informatizados)
+    # 'article' = punto o numeral REAL del Anexo 6 (ver js/normativa-catalogo.json; lo verifica un test).
     # ════════════════════════════════════════════════════════════════════════
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §1',
+        'regulation': _ANMAT,
+        'article':    'Principio',
         'requirement': 'Alcance y justificación de aplicación: el documento define a qué sistemas aplica y por qué',
         'docs_required': ['vp'],
         'docs_any':   [],
@@ -35,8 +39,8 @@ _REQS = [
         'gap_msg':    'El VP debe incluir el alcance del sistema y la justificación de aplicación de la Disposición 4159/2023.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §3',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.1',
         'requirement': 'Plan de Validación (VP) como documento rector del ciclo, firmado y aprobado',
         'docs_required': ['vp'],
         'docs_any':   [],
@@ -44,8 +48,8 @@ _REQS = [
         'gap_msg':    'El VP es el documento rector obligatorio. Sin él, el ciclo carece de alcance, criterios de aceptación y asignación de responsabilidades.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §4.1',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.4',
         'requirement': 'Especificación de Requerimientos de Usuario (URS) formalmente documentada y aprobada',
         'docs_required': ['urs'],
         'docs_any':   [],
@@ -53,8 +57,8 @@ _REQS = [
         'gap_msg':    'El URS es la base de toda la trazabilidad. Su ausencia impide verificar que el sistema cumple con los requerimientos del negocio y del usuario.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §4.2',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.1',
         'requirement': 'Especificación de Requerimientos Funcionales (FRS) para sistemas GAMP 4/5',
         'docs_required': [],
         'docs_any':   ['frs'],
@@ -62,8 +66,8 @@ _REQS = [
         'gap_msg':    'El FRS es requerido para sistemas GAMP 4 (configurables) y GAMP 5 (a medida). Para GAMP 3 puede omitirse con justificación explícita en el VP.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §4.3',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.3',
         'requirement': 'Especificación de Diseño del Sistema (DS) para sistemas GAMP 4/5',
         'docs_required': [],
         'docs_any':   ['ds'],
@@ -71,8 +75,8 @@ _REQS = [
         'gap_msg':    'El DS documenta la arquitectura técnica y las configuraciones. Requerido para GAMP 4/5; puede omitirse para GAMP 3 con justificación en el VP.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §5.1',
+        'regulation': _ANMAT,
+        'article':    'Punto 1.1',
         'requirement': 'Análisis de Riesgo de Alto Nivel (HLRA) documentado como fundamento del ciclo',
         'docs_required': [],
         'docs_any':   ['hlra', 'ra', 'ira'],
@@ -80,8 +84,8 @@ _REQS = [
         'gap_msg':    'Al menos un documento de análisis de riesgo debe existir y ser aprobado antes del inicio de los protocolos de calificación.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §5.2',
+        'regulation': _ANMAT,
+        'article':    'Punto 1.1',
         'requirement': 'Análisis de Riesgo detallado (RA) con evaluación de controles y mitigaciones',
         'docs_required': ['ra'],
         'docs_any':   [],
@@ -89,8 +93,8 @@ _REQS = [
         'gap_msg':    'El RA debe identificar, evaluar y proponer controles para cada riesgo identificado sobre los requerimientos del URS.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §5.3',
+        'regulation': _ANMAT,
+        'article':    'Punto 1.1',
         'requirement': 'Registro de Riesgo Residual (RRM) post-aplicación de controles',
         'docs_required': [],
         'docs_any':   ['rrm'],
@@ -98,8 +102,8 @@ _REQS = [
         'gap_msg':    'El RRM documenta los riesgos que permanecen tras la aplicación de controles y su aceptabilidad para el uso GxP.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §5.4',
+        'regulation': _ANMAT,
+        'article':    'Punto 1.1',
         'requirement': 'Análisis de Riesgo de Componentes (IRA) para sistemas con múltiples módulos',
         'docs_required': [],
         'docs_any':   ['ira'],
@@ -107,8 +111,8 @@ _REQS = [
         'gap_msg':    'El IRA es recomendado cuando el sistema tiene múltiples componentes o módulos con riesgos diferenciados por instalación.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §6.1 IQ',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.7',
         'requirement': 'Protocolo de Calificación de Instalación (IQ) — documenta que el sistema se instaló correctamente',
         'docs_required': [],
         'docs_any':   ['piq', 'iiq', 'riq'],
@@ -116,8 +120,8 @@ _REQS = [
         'gap_msg':    'La IQ es obligatoria para todos los sistemas informatizados. Falta al menos uno de: PIQ (protocolo), IIQ (informe), RIQ (reporte de decisión).',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §6.2 OQ',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.7',
         'requirement': 'Protocolo de Calificación Operacional (OQ) — verifica el funcionamiento bajo condiciones operacionales',
         'docs_required': [],
         'docs_any':   ['poq', 'ioq', 'roq'],
@@ -125,8 +129,8 @@ _REQS = [
         'gap_msg':    'La OQ verifica que el sistema opera correctamente dentro de los parámetros de diseño. Puede omitirse sólo para sistemas GAMP 3 con IRO bajo y justificación explícita en el VP.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §6.3 PQ',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.7',
         'requirement': 'Protocolo de Calificación de Desempeño (PQ) cuando el sistema tiene métricas de performance GxP críticas',
         'docs_required': [],
         'docs_any':   ['ppq', 'ipq', 'rpq'],
@@ -134,8 +138,8 @@ _REQS = [
         'gap_msg':    'La PQ aplica cuando el sistema tiene métricas de desempeño críticas para la calidad (ej. tiempos de proceso, capacidad de lotes). No requerida para GAMP 3 sin requisitos de performance.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §6.4',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.1',
         'requirement': 'Informe de ejecución o Reporte de Decisión por cada protocolo de calificación',
         'docs_required': [],
         'docs_any':   ['iiq', 'ioq', 'ipq', 'riq', 'roq', 'rpq'],
@@ -143,8 +147,8 @@ _REQS = [
         'gap_msg':    'Cada protocolo ejecutado debe tener su informe/reporte de cierre. Sin cierre formal, el protocolo no puede considerarse completado ni el sistema declarado calificado.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §7',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.4',
         'requirement': 'Matriz de Trazabilidad (MTR) que relacione cada URS con sus casos de prueba',
         'docs_required': ['mtr'],
         'docs_any':   [],
@@ -152,8 +156,8 @@ _REQS = [
         'gap_msg':    'La MTR es la evidencia documentada de cobertura completa de requerimientos. Su ausencia es una No Conformidad mayor en cualquier auditoría regulatoria.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §8',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.1',
         'requirement': 'Informe Final de Validación / Reporte de Decisión de Sistema (VSR) que cierra el ciclo',
         'docs_required': [],
         'docs_any':   ['vsr'],
@@ -161,8 +165,8 @@ _REQS = [
         'gap_msg':    'El VSR cierra formalmente el ciclo de validación y declara el sistema apto para uso GxP. Sin él, el sistema no puede considerarse validado bajo la disposición.',
     },
     {
-        'regulation': 'ANMAT 4159/2023',
-        'article':    'Anexo VI §9',
+        'regulation': _ANMAT,
+        'article':    'Punto 4.2',
         'requirement': 'Gestión de No Conformidades y Desviaciones documentada (NCR)',
         'docs_required': [],
         'docs_any':   ['ncr'],

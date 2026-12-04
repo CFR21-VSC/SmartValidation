@@ -1,0 +1,530 @@
+{
+ "version": 1,
+ "aviso": "Fuente única de las normas sobre sistemas computarizados. No se escribe ningún punto, artículo o numeral que no esté acá. Lo marcado a_confirmar no se cita como verificado.",
+ "grupos": [
+  "Latinoamérica",
+  "Internacional",
+  "Guías"
+ ],
+ "estados": [
+  "confirmada",
+  "a_confirmar"
+ ],
+ "normas": [
+  {
+   "id": "ar-anmat-4159-anexo6",
+   "grupo": "Latinoamérica",
+   "entidad": "ANMAT (Argentina)",
+   "citaCorta": "Disposición ANMAT 4159/2023, Anexo 6 (Sistemas Informatizados)",
+   "citaLarga": "Disposición ANMAT 4159/2023, Anexo 6 \"Sistemas Informatizados\" (identificador oficial DI-2023-64216567-APN-INAME#ANMAT)",
+   "estado": "confirmada",
+   "etiquetaPunto": "punto",
+   "nota": "Los puntos con lista vacía de numerales (5, 6, 9, 10, 11, 13, 15, 16 y 17) se citan por punto, sin subnumerales. El Anexo 5 no se usa ni se cita.",
+   "puntos": [
+    {
+     "punto": "1",
+     "titulo": "Gestión de riesgos",
+     "numerales": [
+      "1.1"
+     ]
+    },
+    {
+     "punto": "2",
+     "titulo": "Personal",
+     "numerales": [
+      "2.1"
+     ]
+    },
+    {
+     "punto": "3",
+     "titulo": "Proveedores y proveedores de servicios",
+     "numerales": [
+      "3.1",
+      "3.2",
+      "3.3",
+      "3.4",
+      "3.5"
+     ]
+    },
+    {
+     "punto": "4",
+     "titulo": "Validación",
+     "numerales": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.8",
+      "4.9"
+     ]
+    },
+    {
+     "punto": "5",
+     "titulo": "Datos",
+     "numerales": []
+    },
+    {
+     "punto": "6",
+     "titulo": "Comprobaciones de exactitud",
+     "numerales": []
+    },
+    {
+     "punto": "7",
+     "titulo": "Archivo de datos",
+     "numerales": [
+      "7.1",
+      "7.2"
+     ]
+    },
+    {
+     "punto": "8",
+     "titulo": "Impresiones",
+     "numerales": [
+      "8.1",
+      "8.2"
+     ]
+    },
+    {
+     "punto": "9",
+     "titulo": "Registro de auditoría (\"Audit trail\")",
+     "numerales": []
+    },
+    {
+     "punto": "10",
+     "titulo": "Gestión de cambios y configuración",
+     "numerales": []
+    },
+    {
+     "punto": "11",
+     "titulo": "Evaluación periódica",
+     "numerales": []
+    },
+    {
+     "punto": "12",
+     "titulo": "Seguridad",
+     "numerales": [
+      "12.1",
+      "12.2",
+      "12.3",
+      "12.4"
+     ]
+    },
+    {
+     "punto": "13",
+     "titulo": "Gestión de incidencias",
+     "numerales": []
+    },
+    {
+     "punto": "14",
+     "titulo": "Firma electrónica",
+     "numerales": [
+      "14.1"
+     ],
+     "incisos": [
+      "a",
+      "b",
+      "c"
+     ]
+    },
+    {
+     "punto": "15",
+     "titulo": "Liberación de lotes",
+     "numerales": []
+    },
+    {
+     "punto": "16",
+     "titulo": "Continuidad del negocio",
+     "numerales": []
+    },
+    {
+     "punto": "17",
+     "titulo": "Archivo",
+     "numerales": []
+    }
+   ]
+  },
+  {
+   "id": "br-anvisa-in134-2022",
+   "grupo": "Latinoamérica",
+   "entidad": "ANVISA (Brasil)",
+   "citaCorta": "ANVISA IN 134/2022 (con RDC 658/2022)",
+   "citaLarga": "ANVISA, Instrucción Normativa IN 134/2022 (30/03/2022, vigente desde 02/05/2022), con la RDC 658/2022 (BPF general)",
+   "estado": "a_confirmar",
+   "etiquetaPunto": "art.",
+   "nota": "Estructura verificada contra una copia no oficial; falta confirmar vigencia en el portal de ANVISA.",
+   "puntos": [
+    {
+     "punto": "1-3",
+     "titulo": "Objetivo, alcance y definiciones"
+    },
+    {
+     "punto": "4-7",
+     "titulo": "Introducción (la aplicación se valida, la infraestructura se califica)"
+    },
+    {
+     "punto": "8-9",
+     "titulo": "Gestión de riesgos"
+    },
+    {
+     "punto": "10",
+     "titulo": "Personal"
+    },
+    {
+     "punto": "11-14",
+     "titulo": "Proveedores"
+    },
+    {
+     "punto": "15",
+     "titulo": "Documentos de validación"
+    },
+    {
+     "punto": "16",
+     "titulo": "Justificación por riesgo"
+    },
+    {
+     "punto": "17",
+     "titulo": "Cambios y desvíos"
+    },
+    {
+     "punto": "18",
+     "titulo": "Inventario"
+    },
+    {
+     "punto": "19",
+     "titulo": "Descripción de sistemas críticos"
+    },
+    {
+     "punto": "20",
+     "titulo": "Requisitos de usuario"
+    },
+    {
+     "punto": "21",
+     "titulo": "Calidad del desarrollador"
+    },
+    {
+     "punto": "22",
+     "titulo": "Sistemas a medida"
+    },
+    {
+     "punto": "23",
+     "titulo": "Métodos y escenarios de prueba"
+    },
+    {
+     "punto": "24",
+     "titulo": "Migración"
+    },
+    {
+     "punto": "25",
+     "titulo": "Datos"
+    },
+    {
+     "punto": "26",
+     "titulo": "Exactitud"
+    },
+    {
+     "punto": "27-30",
+     "titulo": "Almacenamiento y copias de seguridad"
+    },
+    {
+     "punto": "31-32",
+     "titulo": "Impresiones"
+    },
+    {
+     "punto": "33",
+     "titulo": "Registro de auditoría"
+    },
+    {
+     "punto": "34",
+     "titulo": "Cambios y configuración"
+    },
+    {
+     "punto": "35",
+     "titulo": "Evaluación periódica"
+    },
+    {
+     "punto": "36-39",
+     "titulo": "Seguridad"
+    },
+    {
+     "punto": "40",
+     "titulo": "Incidentes"
+    },
+    {
+     "punto": "41-42",
+     "titulo": "Firma electrónica"
+    },
+    {
+     "punto": "43",
+     "titulo": "Liberación de lotes"
+    },
+    {
+     "punto": "44",
+     "titulo": "Continuidad"
+    },
+    {
+     "punto": "45",
+     "titulo": "Archivo"
+    },
+    {
+     "punto": "46-48",
+     "titulo": "Disposiciones finales"
+    }
+   ]
+  },
+  {
+   "id": "mx-cofepris-nom059-2015",
+   "grupo": "Latinoamérica",
+   "entidad": "COFEPRIS (México)",
+   "citaCorta": "NOM-059-SSA1-2015, numeral 9.13",
+   "citaLarga": "NOM-059-SSA1-2015, numeral 9.13 \"Validación de sistemas computacionales\"",
+   "estado": "a_confirmar",
+   "etiquetaPunto": "numeral",
+   "nota": "Numeral verificado en el DOF; no se confirmó la vigencia ni las modificaciones posteriores.",
+   "puntos": [
+    {
+     "punto": "9.13",
+     "titulo": "Validación de sistemas computacionales"
+    },
+    {
+     "punto": "9.13.1",
+     "titulo": "Validar los que afectan calidad o integridad de datos"
+    },
+    {
+     "punto": "9.13.2",
+     "titulo": "Inventario"
+    },
+    {
+     "punto": "9.13.3",
+     "titulo": "Componentes"
+    },
+    {
+     "punto": "9.13.3.1",
+     "titulo": "Protección y respaldo"
+    },
+    {
+     "punto": "9.13.3.2",
+     "titulo": "Control de acceso"
+    },
+    {
+     "punto": "9.13.3.2.1",
+     "titulo": "Niveles"
+    },
+    {
+     "punto": "9.13.3.2.2",
+     "titulo": "Bloqueo por intentos"
+    },
+    {
+     "punto": "9.13.3.3",
+     "titulo": "Registros y firmas electrónicas"
+    },
+    {
+     "punto": "9.13.3.4",
+     "titulo": "Revisión de captura manual"
+    },
+    {
+     "punto": "9.13.3.5",
+     "titulo": "Copias de seguridad y restauración"
+    },
+    {
+     "punto": "9.13.3.6",
+     "titulo": "Copias de seguridad y restauración"
+    },
+    {
+     "punto": "9.13.3.7",
+     "titulo": "Auditoría de datos"
+    },
+    {
+     "punto": "9.13.3.7.1",
+     "titulo": "Registro no alterable"
+    },
+    {
+     "punto": "9.13.4",
+     "titulo": "Ciclo de vida"
+    },
+    {
+     "punto": "9.13.4.1",
+     "titulo": "Riesgos"
+    },
+    {
+     "punto": "9.13.4.2",
+     "titulo": "Calificación de infraestructura"
+    },
+    {
+     "punto": "9.13.4.3",
+     "titulo": "Las pruebas del proveedor no reemplazan las propias"
+    },
+    {
+     "punto": "9.13.4.4",
+     "titulo": "Sistemas multisitio"
+    },
+    {
+     "punto": "9.13.5",
+     "titulo": "Matriz de trazabilidad"
+    },
+    {
+     "punto": "9.13.5.1",
+     "titulo": "Control de cambios con regresión"
+    },
+    {
+     "punto": "9.13.5.2",
+     "titulo": "Revisión periódica del registro de auditoría"
+    },
+    {
+     "punto": "9.13.5.3",
+     "titulo": "Verificación de alteraciones"
+    },
+    {
+     "punto": "9.13.5.4",
+     "titulo": "Migración"
+    },
+    {
+     "punto": "9.13.6",
+     "titulo": "Firmas electrónicas"
+    },
+    {
+     "punto": "9.13.6.1",
+     "titulo": "Únicas"
+    },
+    {
+     "punto": "9.13.6.2",
+     "titulo": "Equivalentes a la autógrafa"
+    },
+    {
+     "punto": "9.13.6.3",
+     "titulo": "Dos elementos"
+    },
+    {
+     "punto": "9.13.6.4",
+     "titulo": "Ligadas al registro"
+    },
+    {
+     "punto": "9.13.6.5",
+     "titulo": "Tokens o biométricos"
+    },
+    {
+     "punto": "3.116",
+     "titulo": "Definición de sistema computarizado/computacional"
+    },
+    {
+     "punto": "3.103",
+     "titulo": "Registro electrónico"
+    },
+    {
+     "punto": "3.57",
+     "titulo": "Firma electrónica"
+    },
+    {
+     "punto": "9.4.2.11",
+     "titulo": "Plan maestro"
+    },
+    {
+     "punto": "10.1.1.8",
+     "titulo": "Control de insumos"
+    }
+   ]
+  },
+  {
+   "id": "co-res1160-2016",
+   "grupo": "Latinoamérica",
+   "entidad": "INVIMA / Minsalud (Colombia)",
+   "citaCorta": "Resolución 1160 de 2016 (modificada por la Resolución 2190 de 2020)",
+   "citaLarga": "Resolución 1160 de 2016, modificada por la Resolución 2190 de 2020, con base en el Informe 37 (TRS 908) y el Informe 45 (TRS 961) de la OMS",
+   "estado": "a_confirmar",
+   "etiquetaPunto": "numeral",
+   "referenciasBase": [
+    "OMS Informe 37 (TRS 908), Anexo 4 (no estériles)",
+    "OMS Informe 45 (TRS 961), Anexo 6 (estériles)"
+   ],
+   "nota": "No tiene capítulo propio sobre sistemas computarizados: son menciones sueltas en el Anexo 1. No es un mapeo punto por punto.",
+   "puntos": [
+    {
+     "punto": "4.11",
+     "titulo": "Validación de sistemas automáticos",
+     "anexo": "Anexo 1"
+    },
+    {
+     "punto": "14.13",
+     "titulo": "Almacenamiento computarizado plenamente validado",
+     "anexo": "Anexo 1"
+    },
+    {
+     "punto": "15.9",
+     "titulo": "Procesamiento electrónico de datos, control de acceso y registro de cambios",
+     "anexo": "Anexo 1"
+    },
+    {
+     "punto": "15.25",
+     "titulo": "Programas informáticos validados",
+     "anexo": "Anexo 1"
+    },
+    {
+     "punto": "15.28",
+     "titulo": "Programas informáticos validados",
+     "anexo": "Anexo 1"
+    },
+    {
+     "punto": "15.30",
+     "titulo": "Firma o contraseña electrónica",
+     "anexo": "Anexo 1"
+    }
+   ]
+  },
+  {
+   "id": "pe-ds021-2018-sa",
+   "grupo": "Latinoamérica",
+   "entidad": "DIGEMID (Perú)",
+   "citaCorta": "DS 021-2018-SA (Manual de BPM)",
+   "citaLarga": "Decreto Supremo 021-2018-SA, Manual de Buenas Prácticas de Manufactura de Productos Farmacéuticos",
+   "estado": "a_confirmar",
+   "nota": "El PDF oficial es una imagen escaneada y no se pudo leer: no hay puntos verificados."
+  },
+  {
+   "id": "eu-gmp-anexo11-2011",
+   "grupo": "Internacional",
+   "entidad": "EMA / Comisión Europea",
+   "citaCorta": "EU GMP Anexo 11 (versión 2011)",
+   "citaLarga": "EU GMP, Anexo 11 (versión de enero de 2011)",
+   "estado": "confirmada",
+   "nota": "Sigue vigente la versión de 2011. La revisión publicada como borrador el 07/07/2025 no estaba adoptada según fuentes secundarias de noviembre de 2026. Sin numerales cargados."
+  },
+  {
+   "id": "pics-pe009-anexo11",
+   "grupo": "Internacional",
+   "entidad": "PIC/S",
+   "citaCorta": "PIC/S PE 009, Anexo 11",
+   "citaLarga": "PIC/S PE 009, Anexo 11",
+   "estado": "a_confirmar",
+   "nota": "Sin numerales cargados."
+  },
+  {
+   "id": "us-fda-21cfr11",
+   "grupo": "Internacional",
+   "entidad": "FDA (Estados Unidos)",
+   "citaCorta": "21 CFR Part 11",
+   "citaLarga": "21 CFR Part 11",
+   "estado": "confirmada",
+   "nota": "Sin numerales cargados."
+  },
+  {
+   "id": "ispe-gamp5",
+   "grupo": "Guías",
+   "entidad": "ISPE",
+   "citaCorta": "ISPE GAMP 5 (2.ª edición)",
+   "citaLarga": "ISPE GAMP 5 (2.ª edición)",
+   "estado": "confirmada",
+   "nota": "Se cita sin número de sección."
+  },
+  {
+   "id": "ich-q9",
+   "grupo": "Guías",
+   "entidad": "ICH",
+   "citaCorta": "ICH Q9(R1)",
+   "citaLarga": "ICH Q9(R1)",
+   "estado": "confirmada",
+   "nota": "Se cita sin número de sección."
+  }
+ ]
+}
