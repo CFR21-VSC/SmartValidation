@@ -784,6 +784,7 @@
         const img = fuente
             ? renderImageOnly(fuente, [104, 66], { textSoft: TC.textoSuave })
             : { text: '[sin imagen]', fontSize: TS.chico, italics: true, color: TC.textoSuave, alignment: 'center', margin: [0, 24, 0, 24] };
+        if (img.image) img.evidenciaId = e.id;
         if (img.image && !e.miniatura) img.evidenciaAex = true;      // sin miniatura: el reductor del PDF achica la captura completa
         img.margin = [0, 0, 0, 3];
         return { stack: [

@@ -1647,7 +1647,10 @@
         const docDef1 = buildDocDefinition(packageDocs, opts);
         await new Promise((resolve, reject) => {
             try {
-                pdfMake.createPdf(docDef1).getBuffer(() => resolve());
+                // Si la generacion falla (imagen o fuente que pdfMake no puede leer) la promesa que devuelve el envoltorio rechaza: se
+                // propaga, para que la pantalla no quede esperando para siempre.
+                const r = pdfMake.createPdf(docDef1).getBuffer(() => resolve());
+                if (r && typeof r.catch === 'function') r.catch(reject);
             } catch (e) { reject(e); }
         });
 
@@ -1675,16 +1678,19 @@
                 const pdfDoc = pdfMake.createPdf(docDef);
                 if (opts.openInline && VS.bookPreview && typeof VS.bookPreview.openWithDocDef === 'function') {
                     // Preview inline: reusa el blob ya generado y abre iframe en el modal
-                    pdfDoc.getBlob(blob => {
+                    const r1 = pdfDoc.getBlob(blob => {
                         VS.bookPreview.attachBlob(blob, fileName, { totalDocs: (opts._stats && opts._stats.totalDocs) }, opts);
                         resolve(blob);
                     });
+                    if (r1 && typeof r1.catch === 'function') r1.catch(reject);
                 } else if (opts.openInNewTab) {
                     pdfDoc.open();
                     resolve(null);
                 } else {
-                    pdfDoc.download(fileName);
-                    pdfDoc.getBlob(blob => resolve(blob));
+                    const r2 = pdfDoc.download(fileName);
+                    if (r2 && typeof r2.catch === 'function') r2.catch(reject);
+                    const r3 = pdfDoc.getBlob(blob => resolve(blob));
+                    if (r3 && typeof r3.catch === 'function') r3.catch(reject);
                 }
             } catch (e) {
                 reject(e);

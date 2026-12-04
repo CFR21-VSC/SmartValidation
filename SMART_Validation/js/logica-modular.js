@@ -9529,7 +9529,7 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
                 resolve(esWebp || esc < 1 || out.length < dataUri.length ? out : dataUri);
             } catch (_) { resolve(dataUri); }
         };
-        im.onerror = () => resolve(dataUri);
+        im.onerror = () => resolve(null);    // el navegador no la puede decodificar: imagen ilegible (el PDF muestra un recuadro en su lugar)
         im.src = dataUri;
     });
     const uriABlob = (u) => {
@@ -9587,8 +9587,31 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
             else if (v && typeof v === 'object') { if (typeof Node !== 'undefined' && v instanceof Node) continue; reunir(v, lista, visto, nivel + 1); }
         }
     };
+    // pdfMake solo incrusta PNG y JPEG: lo demas (o un archivo cuyo contenido no empieza como PNG/JPEG) dice «Invalid image» y no se genera nada.
+    const legible = (v) => typeof v === 'string' && ((v.startsWith('data:image/png;base64,iVBOR')) || (/^data:image\/jpe?g;base64,\/9j\//.test(v)));
+    // Todos los nodos de imagen del documento (en linea o por nombre en el diccionario `images`, cualquier tamano), para revisar al final
+    // lo que quedo sin poder leerse.
+    const reunirImagenes = (nodo, lista, dic, visto = new WeakSet(), nivel = 0) => {
+        if (!nodo || typeof nodo !== 'object' || nivel > 40 || visto.has(nodo)) return;
+        visto.add(nodo);
+        for (const k of Object.keys(nodo)) {
+            const v = nodo[k];
+            if (k === 'image' && typeof v === 'string' && (v.startsWith('data:') || Object.prototype.hasOwnProperty.call(dic, v))) lista.push(nodo);
+            else if (v && typeof v === 'object') { if (typeof Node !== 'undefined' && v instanceof Node) continue; reunirImagenes(v, lista, dic, visto, nivel + 1); }
+        }
+    };
+    // Una imagen ilegible se cambia por un recuadro de texto con el identificador de la evidencia (la plantilla lo marca en `evidenciaId`).
+    const reemplazarIlegible = (nodo) => {
+        const id = nodo.evidenciaId ? String(nodo.evidenciaId) : '';
+        delete nodo.image; delete nodo.fit; delete nodo.height; delete nodo.evidenciaAex;
+        nodo.text = 'Imagen ilegible' + (id ? ' (' + id + ')' : '');
+        nodo.fontSize = 10; nodo.italics = true; nodo.color = '#8a8f98'; nodo.alignment = 'center';
+        if (!nodo.margin) nodo.margin = [0, 12, 0, 12];
+        return id;
+    };
     const prepararImagenes = async (def) => {
         const t0 = performance.now();
+        const ilegibles = [];
         const lista = []; reunir(def, lista);
         // Indicador de avance (la primera exportación de la sesión prepara cientos de imágenes y la página parecía colgada)
         let aviso = null;
@@ -9602,14 +9625,42 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
         for (let i = 0; i < lista.length; i += DE_A) {
             await Promise.all(lista.slice(i, i + DE_A).map(async ([nodo, k, perfil]) => {
                 const v = nodo[k]; const ck = (perfil ? 'aex:' : '') + v; if (!cache.has(ck)) cache.set(ck, aJpegLiviano(v, perfil));
-                nodo[k] = await cache.get(ck);
+                const conv = await cache.get(ck);
+                if (conv) nodo[k] = conv;        // null = no se pudo decodificar: se deja para el recuadro «Imagen ilegible» de abajo
+                else nodo[k] = 'data:,';
             }));
             if (aviso) aviso.textContent = 'Preparando imágenes del PDF… ' + Math.min(i + DE_A, lista.length) + '/' + lista.length;
             await new Promise((r) => setTimeout(r, 0));   // cede el hilo: la página no se congela
         }
         if (aviso) { aviso.textContent = 'Generando el PDF…'; setTimeout(() => aviso.remove(), 2500); }
+        // Revision final: toda imagen en linea que pdfMake no pueda leer se reemplaza (si no, «Invalid image» corta toda la generacion)
+        const dic = def.images || {};
+        const todas = []; reunirImagenes(def, todas, dic);
+        todas.forEach((nodo) => { const v = Object.prototype.hasOwnProperty.call(dic, nodo.image) ? dic[nodo.image] : nodo.image; if (!legible(v)) ilegibles.push(reemplazarIlegible(nodo)); });
         window.__pdfTiempos = { imagenes: lista.length, preparacionMs: Math.round(performance.now() - t0) };
         console.info('[pdf] ' + lista.length + ' imágenes preparadas en ' + Math.round((performance.now() - t0) / 1000) + ' s');
+        return ilegibles;
+    };
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    // Avisos visibles (nunca solo en la consola): drpAlert si esta, si no alert.
+    const avisar = (html, titulo, tipo) => {
+        if (typeof window.drpAlert === 'function') window.drpAlert(html, titulo, tipo);
+        else if (typeof window.alert === 'function') window.alert(String(html).replace(/<[^>]*>/g, ' '));
+    };
+    const avisarIlegibles = (ilegibles) => {
+        if (!ilegibles || !ilegibles.length) return;
+        const n = ilegibles.length, ids = ilegibles.filter(Boolean);
+        avisar((n === 1 ? '1 imagen no se pudo leer' : n + ' imágenes no se pudieron leer') + (ids.length ? ' (' + ids.map(esc).join(', ') + ')' : '') +
+            ' y en el PDF ' + (n === 1 ? 'aparece' : 'aparecen') + ' como «Imagen ilegible». El PDF se generó igual.', 'Imágenes ilegibles en el PDF', 'warning');
+    };
+    // pdfMake reporta sus errores dentro de cadenas de promesas internas que nadie recoge: la consola los muestra y no se descarga nada.
+    // Mientras dura una generacion se escuchan esos rechazos para convertirlos en un error de verdad (y en un aviso visible).
+    const METODOS_CON_CALLBACK = { download: 1, getBuffer: 0, getBlob: 0, getBase64: 0, getDataUrl: 0 };
+    const vigilar = (rechazar) => {
+        const h = (ev) => { try { ev.preventDefault(); } catch (_) {} fin(); rechazar(ev.reason instanceof Error ? ev.reason : new Error(String(ev.reason && ev.reason.message || ev.reason))); };
+        const fin = () => window.removeEventListener('unhandledrejection', h);
+        window.addEventListener('unhandledrejection', h);
+        return fin;
     };
     // Imágenes chicas que se repiten (el logo del encabezado en cada página): pdfMake las incrusta de nuevo en cada uso si van en línea
     // (un logo de 57 KB x 586 páginas = 32 MB). Declaradas una vez en `images` y referidas por nombre, se incrustan una sola vez.
@@ -9636,9 +9687,32 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
     };
     window.pdfMake.createPdf = function (def, ...resto) {
         try { nombrarRepetidas(def); } catch (e) { console.warn('[pdfMake] nombrado de imágenes repetidas:', e); }
-        const listo = prepararImagenes(def).catch((e) => console.warn('[pdfMake] preparación de imágenes:', e)).then(() => { window.__pdfT1 = performance.now(); return original(def, ...resto); });
+        let ilegibles = [];
+        const listo = prepararImagenes(def).then((l) => { ilegibles = l || []; }, (e) => console.warn('[pdfMake] preparación de imágenes:', e)).then(() => { window.__pdfT1 = performance.now(); return original(def, ...resto); });
         return new Proxy({}, {
-            get: (_t, metodo) => (...args) => listo.then((doc) => doc[metodo](...args)).catch((e) => { console.error('[pdfMake]', e); throw e; }),
+            get: (_t, metodo) => (...args) => {
+                const promesa = listo.then((doc) => {
+                    if (!Object.prototype.hasOwnProperty.call(METODOS_CON_CALLBACK, metodo)) return doc[metodo](...args);
+                    return new Promise((resolve, rechazar) => {
+                        const pos = METODOS_CON_CALLBACK[metodo];
+                        const delUsuario = args[pos];
+                        const fin = vigilar(rechazar);
+                        const nuevos = args.slice(); while (nuevos.length < pos) nuevos.push(undefined);
+                        nuevos[pos] = function () { fin(); resolve(); return typeof delUsuario === 'function' ? delUsuario.apply(this, arguments) : undefined; };
+                        try { doc[metodo](...nuevos); } catch (e) { fin(); rechazar(e); }
+                    });
+                }).then((r) => { const l = ilegibles; ilegibles = []; avisarIlegibles(l); return r; })
+                  .catch((e) => { console.error('[pdfMake]', e); throw e; });
+                // Quien llama y descarta el resultado (`createPdf(def).download(nombre)`) no veria nunca un fallo: si nadie recoge el rechazo
+                // (ni con .catch ni con await) se le muestra el error en pantalla. Quien lo recoge (el Libro) decide que mostrar.
+                let recogida = false;
+                promesa.catch((e) => { setTimeout(() => { if (!recogida) avisar('No se pudo generar el PDF: ' + esc(e && e.message ? e.message : e), 'Error al generar el PDF', 'error'); }, 0); });
+                return {
+                    then: (a, b) => { recogida = true; return promesa.then(a, b); },
+                    catch: (b) => { recogida = true; return promesa.catch(b); },
+                    finally: (f) => { recogida = true; return promesa.finally(f); }
+                };
+            },
         });
     };
     window.pdfMake.__imgLiviana = true;

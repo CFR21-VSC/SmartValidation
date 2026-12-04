@@ -467,7 +467,8 @@
                     },
                     defaultStyle: { fontSize: TS.tabla, color: TC.texto, lineHeight: 1.2 }
                 };
-                pdfMake.createPdf(docDef).getBlob(blob => resolve(blob));
+                const rb = pdfMake.createPdf(docDef).getBlob(blob => resolve(blob));
+                if (rb && typeof rb.catch === 'function') rb.catch(reject);
             } catch (e) { reject(e); }
         });
     }

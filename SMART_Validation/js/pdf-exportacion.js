@@ -1581,7 +1581,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
 function _pdfMiniaturaPaso(p, ancho, alto) {
     if (p.ev.type === 'table') return PDF_TEMA.td('Tabla', { fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, alignment: 'center' });
     if (!p.ev.image) return PDF_TEMA.td('Sin imagen', { fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, alignment: 'center' });
-    return { image: p.ev.image, fit: [ancho, alto], alignment: 'center', margin: [0, 1, 0, 1] };
+    return { image: p.ev.image, fit: [ancho, alto], alignment: 'center', margin: [0, 1, 0, 1], evidenciaId: p.id };
 }
 
 function _pdfFichaPaso(p, fs) {
@@ -1667,12 +1667,12 @@ function _pdfBloqueCaso(c, o) {
 
 // ---- hoja de una captura ----
 // Marco fino de la captura: la imagen entra en `ancho` x `alto` (medidas externas del marco)
-function _pdfMarcoImagen(imagen, ancho, alto) {
+function _pdfMarcoImagen(imagen, ancho, alto, evidenciaId) {
     const lay = PDF_TEMA.layout('cajaLiviana');
     const px = lay.paddingLeft(0) + lay.paddingRight(0) + 2 * lay.vLineWidth(0);
     const py = lay.paddingTop(0) + lay.paddingBottom(0) + 2 * lay.hLineWidth(0);
     return {
-        table: { widths: [Math.floor(ancho - px)], body: [[{ image: imagen, fit: [Math.floor(ancho - px), Math.floor(alto - py)], alignment: 'center' }]] },
+        table: { widths: [Math.floor(ancho - px)], body: [[{ image: imagen, fit: [Math.floor(ancho - px), Math.floor(alto - py)], alignment: 'center', evidenciaId: evidenciaId }]] },
         layout: lay
     };
 }
@@ -1801,14 +1801,14 @@ function _pdfHojaCaptura(c, p, contextInfo) {
         const tabla = _pdfTablaContexto(items, titulo, anchoTabla, false, altoCaja);
         return [
             nodoMigas,
-            { columns: [{ width: anchoImg, stack: [_pdfMarcoImagen(ev.image, anchoImg, altoCaja)] }, { width: '*', stack: [tabla.nodo] }], columnGap: gap }
+            { columns: [{ width: anchoImg, stack: [_pdfMarcoImagen(ev.image, anchoImg, altoCaja, p.id)] }, { width: '*', stack: [tabla.nodo] }], columnGap: gap }
         ];
     }
     const tabla = _pdfTablaContexto(items, titulo, PDF_ANCHO_UTIL, true, Math.round(PDF_ALTO_UTIL * 0.45));
     const altoImg = Math.max(120, PDF_ALTO_UTIL - altoMigas - tabla.alto - 8 - seguridad);
     const cuerpo = ev.type === 'table'
         ? (ev.tableData && Array.isArray(ev.tableData) ? buildPDFTableFromData(ev.tableData, ev.hasHeader) : { text: 'Datos de tabla no disponibles', fontSize: PDF_TAM.sub, italics: true, color: PDF_COLOR.textoTenue })
-        : (ev.image ? _pdfMarcoImagen(ev.image, PDF_ANCHO_UTIL, altoImg) : _pdfMarcoVacio('Imagen no disponible', PDF_ANCHO_UTIL, altoImg));
+        : (ev.image ? _pdfMarcoImagen(ev.image, PDF_ANCHO_UTIL, altoImg, p.id) : _pdfMarcoVacio('Imagen no disponible', PDF_ANCHO_UTIL, altoImg));
     return [nodoMigas, Object.assign(tabla.nodo, { margin: [0, 0, 0, 8] }), cuerpo];
 }
 
