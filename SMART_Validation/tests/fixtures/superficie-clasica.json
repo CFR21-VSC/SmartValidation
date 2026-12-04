@@ -608,7 +608,6 @@
   "insertBeforeIndex": "object",
   "mobileSyncCurrentIp": "object",
   "mobileSyncIpCheckInterval": "object",
-  "mobileSyncLastTimestamp": "number",
   "mobileSyncPollInterval": "object",
   "mobileSyncReceivedIds": "object",
   "mobileSyncStatusReceived": "boolean",

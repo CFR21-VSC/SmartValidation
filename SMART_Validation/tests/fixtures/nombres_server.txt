@@ -161,8 +161,6 @@ server _RE_PROJ_MEMBERS
 server _RE_PROJ_MEMBERS_CAND
 server _RE_PROJ_MEMBER_ONE
 server _RE_PROJ_PEOPLE_BOOK
-server _RE_PROJ_PHOTOS
-server _RE_PROJ_PHOTO_ID
 server _RE_PROJ_REV
 server _RE_PROJ_SNAPSHOT
 server _RE_PROJ_SNAPSHOT_DELTA
@@ -315,7 +313,6 @@ server _respuesta_denegada
 server _row_code
 server _safe_filename
 server _sanitize_doc_code
-server _save_photo_to_disk
 server _schema_flag
 server _send_cors_headers
 server _send_email
@@ -419,8 +416,6 @@ handler _api_me_get
 handler _api_me_pin_set
 handler _api_notify_desvios
 handler _api_people_book
-handler _api_photo_get
-handler _api_photos_list
 handler _api_project_delete
 handler _api_project_export
 handler _api_project_folder_import

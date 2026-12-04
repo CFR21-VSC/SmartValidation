@@ -327,8 +327,8 @@ const MSG_TOPE = /límite|limite/i;
     await p.evaluate(() => { const t = tests.find(x => x.id === 't9'); t.evidences = []; activeTestId = 't9'; });
     const tok = await p.evaluate(async () => {
       const r = await fetch('/sync/session', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_data: { k: 1 }, project_id: window.ValidationSuite.projects.getActiveId() }) });
-      const j = await r.json(); mobileSyncToken = j.token; mobileSyncLastTimestamp = 0; return j.token;
+        body: JSON.stringify({ session_data: { k: 1, tests: [{ id: 't9' }] }, project_id: window.ValidationSuite.projects.getActiveId() }) });
+      const j = await r.json(); mobileSyncToken = j.token; return j.token;
     });
     ok(!!tok, '9. la sesión de captura móvil se crea (ruta /sync/session)');
     const foto = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#365'; g.fillRect(0, 0, 320, 240); g.fillStyle = '#fd0'; g.fillRect(30, 30, 120, 90); return c.toDataURL('image/jpeg', 0.8); });

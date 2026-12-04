@@ -12840,7 +12840,6 @@ function updateProjectCharCounters() {
 let mobileSyncToken = null;
 let mobileSyncPollInterval = null;
 let mobileSyncIpCheckInterval = null;
-let mobileSyncLastTimestamp = 0;
 let mobileSyncReceivedIds = new Set();
 let mobileSyncStatusReceived = false;
 let mobileSyncCurrentIp = null;
@@ -12916,7 +12915,6 @@ async function startMobileCapture() {
 
     // Guardar estado — usar el token generado por el server, no el local
     mobileSyncToken = serverInfo.token;
-    mobileSyncLastTimestamp = 0;
     mobileSyncReceivedIds = new Set();
     mobileSyncStatusReceived = false;
     _mobileManuales = new Map();
@@ -13321,7 +13319,6 @@ async function stopMobileCapture(silent) {
     }
 
     mobileSyncToken = null;
-    mobileSyncLastTimestamp = 0;
     mobileSyncReceivedIds = new Set();
     mobileSyncStatusReceived = false;
 

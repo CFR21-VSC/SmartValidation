@@ -99,7 +99,7 @@ async function construir(page, s, nombre) {
   sql(s, "INSERT INTO project_access (user_id, project_id, access_level, granted_by, granted_at) VALUES (?,?,?,?,?)", ['u_cli_rt', r.pid, 'sign', 'rt', now]);
   // foto movil (carpeta DATA_DIR/photos/<proyecto>/)
   const ses = await getJson(`${s.base}/sync/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_data: { x: 1 }, project_id: r.pid }) });
+    body: JSON.stringify({ session_data: { x: 1, tests: [{ id: 'test_rt_1' }] }, project_id: r.pid }) });
   let foto = null;
   if (ses.json && ses.json.token) {
     foto = await getJson(`${s.base}/sync/photo`, { method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -289,7 +289,7 @@ def test_filas_recodificadas_antes_se_conservan_y_se_marcan(ent):
 def test_captura_desde_el_celular_sigue_igual(ent):
     """Recorrido de la captura movil (paso 1.13): la PC crea la sesion, el celular (sin cookie, con el token) sube una
     foto que queda guardada como evidencia pendiente, la PC la levanta con su sesion y la incorpora."""
-    r = ent.llamar("ana", "POST", "/sync/session", json={"session_data": {"k": 1}, "project_id": P})
+    r = ent.llamar("ana", "POST", "/sync/session", json={"session_data": {"k": 1, "tests": [{"id": "PLA-001"}]}, "project_id": P})
     assert r.status_code == 200, r.text
     token = r.json()["token"]
     base = ent.srv.base

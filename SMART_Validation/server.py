@@ -1616,8 +1616,6 @@ _RE_PROJ_DOC_FIRMAS_COMMENTS = re.compile(r'^/api/projects/([^/]+)/documents/([^
 # Bridge INVERSO (Firmas -> Validación): una corrección hecha en la Suite de Revisión y
 # Firmas, re-validada contra el motor de coherencia antes de pisar el documento acá.
 _RE_BRIDGE_VALIDATE_PUSH = re.compile(r'^/api/bridge/projects/([^/]+)/documents/([^/]+)/validate-and-push$')
-_RE_PROJ_PHOTOS   = re.compile(r'^/api/projects/([^/]+)/photos$')
-_RE_PROJ_PHOTO_ID = re.compile(r'^/api/projects/([^/]+)/photos/([^/]+)$')
 _RE_MOBILE_PHOTOS = re.compile(r'^/api/projects/([^/]+)/mobile-photos$')
 _RE_MOBILE_PHOTO_ACT = re.compile(r'^/api/projects/([^/]+)/mobile-photos/([^/]+)/(incorporate|discard)$')
 _RE_EVIDENCE_BULK = re.compile(r'^/api/projects/([^/]+)/evidence$')
@@ -3587,7 +3585,6 @@ def _get_valid_sync_session(token: str) -> "dict | None":
                 sess = {
                     "session_data": json.loads(row["session_data"]),
                     "project_id": row["project_id"] or "",
-                    "photos": [],
                     "created_at": row["created_at"],
                     "expires_at": row["expires_at"],
                     "created_by": row["created_by"] or "",
@@ -3705,32 +3702,6 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
         elif r is None and u == "dev":
             nombres[u] = "Modo desarrollo"
     return nombres
-
-
-
-
-def _save_photo_to_disk(project_id: str, photo: dict):
-    """Persiste foto en DATA_DIR/photos/{project_id}/{photo_id}.json."""
-    try:
-        safe_proj = _safe_filename(project_id, "unknown_project")
-        photos_dir = os.path.join(DATA_DIR, "photos", safe_proj)
-        os.makedirs(photos_dir, exist_ok=True)
-        safe_id = _safe_filename(photo.get("id", ""), f"photo_{int(time.time() * 1000)}")
-        destino = os.path.join(photos_dir, f"{safe_id}.json")
-        parcial = destino + ".part"      # se escribe aparte y se renombra: nunca queda una foto a medias en el disco
-        try:
-            with open(parcial, "w", encoding="utf-8") as f:
-                json.dump(photo, f, ensure_ascii=False)
-            os.replace(parcial, destino)
-        finally:
-            if os.path.exists(parcial):
-                try:
-                    os.remove(parcial)
-                except OSError:
-                    pass
-    except Exception as e:
-        _safe_log_id = str(photo.get('id', '')).replace('\n', ' ').replace('\r', ' ')[:100]
-        print(f"[Photo] Error al persistir foto {_safe_log_id}: {e}")
 
 
 
@@ -7541,47 +7512,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         if res is not None:
             return self._send_json(200, {"ok": True, **res})
 
-    # ── Fotos persistidas en filesystem ──────────────────────────────────────
-
-    def _api_photos_list(self, proj_id, user):
-        """Lista fotos persistidas de un proyecto (sin campo image, solo metadata)."""
-        db = _get_db()
-        if not self._exigir(db, user, "leer_ejecucion", proj_id):
-            return
-        photos_dir = os.path.join(DATA_DIR, "photos", os.path.basename(proj_id))
-        if not os.path.isdir(photos_dir):
-            return self._send_json(200, {"ok": True, "photos": []})
-        photos = []
-        for fname in sorted(os.listdir(photos_dir)):
-            if not fname.endswith(".json"):
-                continue
-            try:
-                with open(os.path.join(photos_dir, fname), "r", encoding="utf-8") as f:
-                    p = json.load(f)
-                photos.append({k: v for k, v in p.items() if k != "image"})
-            except Exception as _photo_err:
-                print(f"[Photo] Archivo corrupto ignorado ({fname}): {_photo_err}")
-                continue
-        return self._send_json(200, {"ok": True, "photos": photos})
-
-    def _api_photo_get(self, proj_id, photo_id, user):
-        """Devuelve una foto completa (incluyendo imagen base64)."""
-        db = _get_db()
-        if not self._exigir(db, user, "leer_ejecucion", proj_id):
-            return
-        safe_id = _safe_filename(photo_id, "unknown_photo")
-        fpath = os.path.join(DATA_DIR, "photos", os.path.basename(proj_id),
-                             f"{safe_id}.json")
-        if not os.path.isfile(fpath):
-            return self._send_json(404, {"ok": False, "error": "Foto no encontrada"})
-        try:
-            with open(fpath, "r", encoding="utf-8") as f:
-                photo = json.load(f)
-            return self._send_json(200, {"ok": True, "photo": photo})
-        except Exception as e:
-            print(f"[IO] Error al leer foto: {e}")
-            return self._send_json(500, {"ok": False, "error": "Error al acceder al recurso."})
-
     # ── Firma server-side con PIN ─────────────────────────────────────────────
 
     def _read_json_body(self, max_bytes=None, api_errors=False):
@@ -7869,12 +7799,6 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/sync/photos/"):
             token = path[len("/sync/photos/"):]
-            qs = parse_qs(urlparse(self.path).query)
-            # NEW-16: validar que since sea numérico; float("abc") crashearía el thread
-            try:
-                since = float(qs.get("since", ["0"])[0])
-            except (ValueError, TypeError):
-                since = 0.0
             sess = _get_valid_sync_session(token)
             if not sess:
                 return self._send_json(404, {"error": "Sesion no encontrada"})
@@ -7991,12 +7915,6 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_MOBILE_PHOTOS.match(path)
         if m:
             return self._api_mobile_photos_list(m.group(1), user)
-        m = _RE_PROJ_PHOTOS.match(path)
-        if m:
-            return self._api_photos_list(m.group(1), user)
-        m = _RE_PROJ_PHOTO_ID.match(path)
-        if m:
-            return self._api_photo_get(m.group(1), m.group(2), user)
         m = _RE_PROJ_SNAPSHOT.match(path)
         if m:
             return self._api_snapshot_get(m.group(1), user)
@@ -8394,7 +8312,6 @@ class SyncHandler(BaseHTTPRequestHandler):
             SESSIONS[token] = {
                 "session_data": session_data,
                 "project_id": safe_project_id,
-                "photos": [],
                 "created_at": now,
                 "expires_at": now + SESSION_TTL,
                 "created_by": user.get("u", "unknown"),    # se revalida contra la base en cada uso (_sync_sesion_vigente)
