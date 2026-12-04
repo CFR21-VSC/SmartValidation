@@ -49,6 +49,33 @@ try:
 except ImportError:
     _r2 = None  # type: ignore[assignment]
 
+# ── Ranuras de importacion del paquete sv/ (etapa 2: ordenar server.py) ─────────────────────────
+# Una linea comentada por modulo, en el orden de capas (cada uno solo depende de los de arriba).
+# Al mudar un bloque a sv/<modulo>.py se reemplaza SOLO la linea de ese modulo, asi dos pasos
+# en paralelo no editan la misma linea. Lo que se re-exporta aca es de solo lectura o son funciones;
+# los indicadores mutables (_IS_PROD, _AUTH_SECRET, _HAS_PROJECT_CODE, ...) se leen como modulo.NOMBRE.
+# sv.config: primero: carga el .env antes de que nada lea os.environ
+# sv.validadores:
+# sv.basedatos:
+# sv.limites:
+# sv.permisos:
+# sv.auditoria:
+# sv.documentos_forma:
+# sv.esquema:
+# sv.accesos:
+# sv.codigo_proyecto:
+# sv.correo:
+# sv.auth:
+# sv.seguridad_http:
+# sv.firmas:
+# sv.analitica:
+# sv.documentos:
+# sv.sync_movil:
+# sv.reportes:
+# sv.ia:
+# sv.servidor_http:
+# sv.evidencia:
+
 # Estado en memoria (no persistente; se pierde al reiniciar el servidor)
 SESSIONS = {}
 SESSION_TTL = 3600  # 1 hora
