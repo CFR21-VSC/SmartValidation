@@ -8930,10 +8930,119 @@ for _m in ("do_GET", "do_POST", "do_PUT", "do_PATCH", "do_DELETE", "do_OPTIONS",
 SyncHandler.send_response = _marcar_cabeceras(SyncHandler.send_response)
 
 
+# ── Rechazos con cuerpo: leer y descartar (con tope) antes de responder ───────
+# Si se responde un 4xx/5xx y se cierra el socket con el cuerpo del pedido sin leer, Windows manda
+# un RST y el cliente ve un error de red en vez del rechazo. Un unico punto: send_response.
+# El tope es chico a proposito: sin sesion nadie puede hacer que el servidor lea mas que esto.
+_TOPE_DESCARTE_BYTES = 1024 * 1024
+_TOPE_DESCARTE_SEGUNDOS = 3.0
+
+
+class _LectorContado:
+    """Envuelve rfile y cuenta los bytes de cuerpo que los manejadores ya consumieron."""
+    def __init__(self, f):
+        self._f = f
+        self.n = 0
+
+    def read(self, *a):
+        d = self._f.read(*a)
+        self.n += len(d)
+        return d
+
+    def readline(self, *a):
+        d = self._f.readline(*a)
+        self.n += len(d)
+        return d
+
+    def __getattr__(self, nombre):
+        return getattr(self._f, nombre)
+
+
+def _setup_contado(self):
+    BaseHTTPRequestHandler.setup(self)
+    self.rfile = _LectorContado(self.rfile)
+
+
+def _descartar_cuerpo_pendiente(self):
+    """Lee y descarta lo que falte del cuerpo declarado en Content-Length, hasta el tope y con tiempo limite.
+    Devuelve True si quedo todo leido; si no, deja la conexion marcada para cerrarse (Connection: close)."""
+    self._cuerpo_drenado = True
+    try:
+        declarado = int(self.headers.get("Content-Length", 0) or 0)
+    except (TypeError, ValueError):
+        declarado = 0
+    leido = self.rfile.n - getattr(self, "_rfile_n0", 0)
+    falta = declarado - leido
+    if falta <= 0:
+        return True
+    if falta > _TOPE_DESCARTE_BYTES:
+        return False
+    limite = time.monotonic() + _TOPE_DESCARTE_SEGUNDOS
+    sock = self.connection
+    previo = sock.gettimeout()
+    try:
+        while falta > 0:
+            resto = limite - time.monotonic()
+            if resto <= 0:
+                return False
+            sock.settimeout(resto)
+            trozo = self.rfile._f.read1(min(falta, 65536)) if hasattr(self.rfile._f, "read1") \
+                else self.rfile._f.read(min(falta, 65536))
+            if not trozo:
+                return False
+            falta -= len(trozo)
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        try:
+            sock.settimeout(previo)
+        except OSError:
+            pass
+
+
+def _con_descarte(fn):
+    @functools.wraps(fn)
+    def envoltura(self, codigo, *a, **k):
+        if (isinstance(codigo, int) and codigo >= 400 and isinstance(self.rfile, _LectorContado)
+                and not getattr(self, "_cuerpo_drenado", False)):
+            ok = _descartar_cuerpo_pendiente(self)
+            r = fn(self, codigo, *a, **k)
+            if not ok:
+                self.send_header("Connection", "close")   # tambien marca close_connection
+            return r
+        return fn(self, codigo, *a, **k)
+    return envoltura
+
+
+def _con_reinicio_de_cuerpo(fn):
+    @functools.wraps(fn)
+    def envoltura(self):
+        self._cuerpo_drenado = False
+        self._rfile_n0 = getattr(self.rfile, "n", 0)
+        return fn(self)
+    return envoltura
+
+
+SyncHandler.setup = _setup_contado
+for _m in ("do_GET", "do_POST", "do_PUT", "do_PATCH", "do_DELETE", "do_OPTIONS", "do_TRACE", "do_CONNECT"):
+    setattr(SyncHandler, _m, _con_reinicio_de_cuerpo(getattr(SyncHandler, _m)))
+SyncHandler.send_response = _con_descarte(SyncHandler.send_response)
+
+
 class _BoundedServer(ThreadingHTTPServer):
     """ThreadingHTTPServer with a hard cap on concurrent request threads."""
     daemon_threads = True
     _semaphore = threading.Semaphore(_MAX_THREADS)
+    # Windows: SO_REUSEADDR deja abrir un puerto que otro proceso ya atiende (queda vivo pero sin
+    # recibir nada); alli se usa exclusividad. Linux/Docker conserva reuse_address (reinicio rapido, TIME_WAIT).
+    allow_reuse_address = (os.name != "nt")
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # HTTPServer.server_bind -> TCPServer.server_bind (bind) + nombre/puerto del servidor
+        super().server_bind()
 
     def process_request(self, request, client_address):
         if not self._semaphore.acquire(blocking=False):
@@ -9059,7 +9168,14 @@ def main():
     print("=" * 60)
     print()
 
-    server = _BoundedServer(("0.0.0.0", port), SyncHandler)
+    try:
+        server = _BoundedServer(("0.0.0.0", port), SyncHandler)
+    except OSError as _bind_err:
+        sys.stderr.write(f"[FATAL] No se pudo abrir el puerto {port}: otro programa ya lo está usando "
+                         f"o no hay permiso ({_bind_err}).\n")
+        sys.stderr.write("[FATAL] Cerrá el otro programa o elegí otro puerto (argumento o variable PORT).\n")
+        sys.stderr.flush()
+        sys.exit(1)
     # Relleno unico de projects.code: en segundo plano, ya con el servidor escuchando (no demora el arranque)
     threading.Thread(target=_backfill_project_codes_thread, name="backfill-project-code", daemon=True).start()
     try:
