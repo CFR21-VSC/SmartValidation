@@ -31,9 +31,6 @@ CONOCIDOS: dict = {
     '08b-documentos-repetidos-requisito-en-el-segundo':
         'Los controles de trazabilidad y el pack leen solo la clave "urs": un requisito que vive en "urs-2" se '
         'informa como referencia rota (informe de coherencia, punto 1; diagnostico 05 M5).',
-    '10-mtr-cita-prueba-inexistente':
-        'El tracer da por cubierto un URS si la MTR cita cualquier TC, aunque no exista en ningun protocolo '
-        '(tracer.analyze, cobertura por MTR; diagnostico 05 M2). Solo se entera el aviso del paquete.',
 }
 
 # Umbral minimo (precision, exhaustividad) por tipo de hallazgo, fijado con la medicion inicial.

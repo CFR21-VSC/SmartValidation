@@ -115,3 +115,30 @@ def test_paquete_titulos_de_tc_con_id_mal_escrito_en_el_informe_se_comparan():
     piq = t.doc('PIQ-1', secciones=[t.matriz(t.tc('TC-IQ-001', 'Verificar acceso web'), tipo='tabla-test-case')])
     iiq = t.doc('IIQ-1', secciones=[t.matriz(t.tc('tc-iq-001', 'Verificar acceso'), tipo='tabla-test-case')])
     assert 'titulo-tc-distinto-protocolo-informe' in t.tipos(t.correr(piq=piq, iiq=iiq))
+
+
+# ── Paso 3.2 (2): la MTR no cubre con un TC que no existe ─────────────────────
+
+def test_mtr_con_tc_inexistente_no_cubre_el_requisito():
+    docs = {'urs': urs_doc(['URS-001', 'URS-002', 'URS-003']),
+            'poq': proto_doc([tc('TC-OQ-001', urs=['URS-001'])]),
+            'mtr': mtr_doc([('URS-001', '—', 'TC-OQ-001', '—'), ('URS-002', '—', 'TC-OQ-999', '—'),
+                            ('URS-003', 'pendiente', '—', '—')])}
+    r = tracer.analyze(docs, None)
+    assert r['stats'].orphanedURS == ['URS-002', 'URS-003']
+    d = {g.ursId: g.description for g in r['gaps']}
+    assert 'TC-OQ-999' in d['URS-002'] and 'no existe' in d['URS-002']
+    assert 'pendiente' in d['URS-003']
+    assert r['status'] == 'GAPS_FOUND'
+
+
+def test_mtr_con_tc_que_existe_o_rango_o_formato_raro_sigue_cubriendo():
+    docs = {'urs': urs_doc(['URS-001', 'URS-002']),
+            'poq': proto_doc([tc('TC-OQ-014', urs=['URS-009']), tc('TC-OQ-015', urs=['URS-009'])]),
+            'mtr': mtr_doc([('URS-001', '—', 'TC-OQ-14 a 15', '—'), ('URS-002', 'tc-oq-015 | TC-OQ-999', '—', '—')])}
+    assert tracer.analyze(docs, None)['stats'].orphanedURS == []
+
+
+def test_mtr_sin_protocolos_no_se_puede_verificar_y_cubre_como_antes():
+    docs = {'urs': urs_doc(['URS-001']), 'mtr': mtr_doc([('URS-001', '—', 'TC-OQ-001', '—')])}
+    assert tracer.analyze(docs, None)['stats'].orphanedURS == []

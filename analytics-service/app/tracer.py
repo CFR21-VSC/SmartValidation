@@ -249,9 +249,18 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # Un URS en la MTR con cualquier TC asignado cuenta como cubierto —
     # la MTR es el documento de trazabilidad oficial, su criterio prevalece.
     NOT_ASSIGNED = {'', '—', '-', '--', 'n/a', 'na'}
+    # Solo cuenta si algun TC citado existe en un protocolo (si no hay protocolos no se puede verificar y cuenta
+    # como antes). Lo que la MTR cita y no existe queda en `mtr_rota` y se dice en el hueco.
+    mtr_rota: dict[str, list[str]] = {}
     for row in mtr_rows:
         if row['tcOQ'].lower() not in NOT_ASSIGNED or row['tcIQ'].lower() not in NOT_ASSIGNED:
-            urs_with_tc.add(row['ursId'])
+            citados = {i.canonico for celda in (row['tcOQ'], row['tcIQ'])
+                       for i in ident.extraer(celda, ident.FAMILIAS_TC, rangos=True) if i.legible}
+            if not tcs_by_id or citados & set(tcs_by_id):
+                urs_with_tc.add(row['ursId'])
+            else:
+                crudos = [c for c in (row['tcOQ'], row['tcIQ']) if c.lower() not in NOT_ASSIGNED]
+                mtr_rota.setdefault(row['ursId'], []).extend(sorted(citados) or crudos)
 
     tc_by_phase: dict[str, int] = {'IQ': 0, 'OQ': 0, 'PQ': 0}
     for tc in all_tcs:
@@ -275,6 +284,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             description=(
                 f'{urs_id} no tiene TC asignado en la MTR ni en los protocolos.'
                 + (' (Req. No Funcional — verificación alternativa aceptable)' if is_nf else '')
+                + (f' La MTR cita {", ".join(dict.fromkeys(mtr_rota[urs_id]))}, que no existe en ningún protocolo.'
+                   if urs_id in mtr_rota else '')
             ),
             phase='MTR',
             severity='MENOR' if is_nf else 'CRITICO',
