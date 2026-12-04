@@ -130,7 +130,7 @@ def a_png_bytes(data_uri):
 # IDENTICOS al original y si pesa menos; si no, se guardan los bytes recibidos. Falla siempre hacia "guardar sin comprimir":
 # la imagen nunca se pierde. Limites para que no se pueda usar para tumbar el servidor: pixeles, tiempo y concurrencia.
 MIN_BYTES = 2048              # un PNG mas chico que esto se guarda tal cual (no vale la pena)
-MAX_PIXELES = 40_000_000      # mas que esto no se decodifica: se guarda tal cual
+MAX_PIXELES = 12_000_000      # mas que esto no se decodifica (memoria: varias copias de 4 bytes por pixel); se guarda tal cual
 MAX_BYTES_ENTRADA = 16 * 1024 * 1024
 LIMITE_SEGUNDOS = 20.0        # tiempo maximo que espera el pedido por la compresion; si se pasa, se guarda tal cual
 ESPERA_PUERTA = 2.0           # cuanto espera un turno si ya hay otras comprimiendo
