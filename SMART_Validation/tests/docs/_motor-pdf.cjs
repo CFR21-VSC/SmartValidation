@@ -21,7 +21,9 @@ const SCRIPTS = [
 ].map(p => path.join(SV, p));
 
 const DIR_FIXTURES = path.join(SV, 'tests', 'fixtures');
-const listarFixtures = () => fs.readdirSync(DIR_FIXTURES).filter(f => f.endsWith('.json')).sort().map(f => f.replace(/\.json$/, ''));
+// En la carpeta conviven listas auxiliares de las pruebas del gestor clasico (no son documentos): se dejan afuera por nombre.
+const NO_SON_DOCUMENTOS = /^(gestor-|superficie-)/;
+const listarFixtures = () => fs.readdirSync(DIR_FIXTURES).filter(f => f.endsWith('.json') && !NO_SON_DOCUMENTOS.test(f)).sort().map(f => f.replace(/\.json$/, ''));
 const leerFixture = (n) => JSON.parse(fs.readFileSync(path.join(DIR_FIXTURES, n + '.json'), 'utf8'));
 
 // Se ejecuta DENTRO de la pagina: recorre el docDefinition y mide cada tabla.
