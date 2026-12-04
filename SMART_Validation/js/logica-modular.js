@@ -4714,11 +4714,11 @@ async function updateStorageIndicator() {
         const barColor = percent > 80 ? 'var(--sv-error)' : percent > 50 ? 'var(--sv-atencion)' : 'var(--sv-bien)';
 
         el.innerHTML = `
-            <div style="display:flex;align-items:center;gap:6px;">
+            <div style="display:flex;align-items:center;gap:6px;" title="Copias de imágenes guardadas en este navegador, de todos los proyectos que se abrieron en él. No es la cantidad de evidencias del proyecto abierto.">
                 <div style="flex:1;height:4px;background:var(--sv-linea);border-radius:2px;overflow:hidden;">
                     <div style="width:${Math.min(percent, 100)}%;height:100%;background:${barColor};border-radius:2px;"></div>
                 </div>
-                <span>${usageMB} MB (${stats.count} img)</span>
+                <span>Copias en este navegador: ${usageMB} MB (${stats.count} img)</span>
             </div>`;
 
         if (percent > 80) {

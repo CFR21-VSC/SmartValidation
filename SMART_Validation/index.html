@@ -4081,19 +4081,17 @@
 
     // ── Sidebar: stats dinámicas con MutationObserver ──
     function updateSidebarStats() {
-        var protocols = document.querySelectorAll('#testsList .protocol-item').length;
-        var tests     = document.querySelectorAll('#testsList .test-item').length;
-        var evCount   = 0;
-        if (typeof window.tests !== 'undefined' && Array.isArray(window.tests)) {
-            evCount = window.tests.reduce(function(acc, t) {
-                return acc + (t.evidences ? t.evidences.length : 0);
-            }, 0);
-        }
+        // Los totales salen de los datos del gestor (protocols/tests son variables globales de logica-modular.js, no propiedades de window);
+        // si todavia no estan, no se toca el texto que ya escribio renderTests.
+        if (typeof protocols === 'undefined' || typeof tests === 'undefined' || !Array.isArray(protocols) || !Array.isArray(tests)) return;
+        var evCount = tests.reduce(function(acc, t) {
+            return acc + (t && Array.isArray(t.evidences) ? t.evidences.filter(function(e) { return e && !e.isEmpty; }).length : 0);
+        }, 0);
         var pe = document.getElementById('statProtocols');
         var te = document.getElementById('statTests');
         var ee = document.getElementById('statEvidences');
-        if (pe) pe.textContent = protocols + ' Protocolo' + (protocols !== 1 ? 's' : '');
-        if (te) te.textContent = tests + ' Prueba' + (tests !== 1 ? 's' : '');
+        if (pe) pe.textContent = protocols.length + ' Protocolo' + (protocols.length !== 1 ? 's' : '');
+        if (te) te.textContent = tests.length + ' Prueba' + (tests.length !== 1 ? 's' : '');
         if (ee) ee.textContent = evCount + ' Evidencia' + (evCount !== 1 ? 's' : '');
     }
     var tl = document.getElementById('testsList');

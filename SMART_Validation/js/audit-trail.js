@@ -7,6 +7,17 @@
  * - Detección de manipulación
  */
 
+// Datos del gestor (js/logica-modular.js): son variables globales de script (let), NO propiedades de window; por eso se leen por nombre.
+// Sin gestor cargado devuelven listas vacias y la auditoria sigue registrando sin el contexto.
+const _gx = {
+    get tests() { return (typeof tests !== 'undefined' && Array.isArray(tests)) ? tests : []; },
+    get groups() { return (typeof groups !== 'undefined' && Array.isArray(groups)) ? groups : []; },
+    get protocols() { return (typeof protocols !== 'undefined' && Array.isArray(protocols)) ? protocols : []; },
+    get activeTestId() { return (typeof activeTestId !== 'undefined') ? activeTestId : null; },
+    get currentTest() { const id = this.activeTestId; return id ? (this.tests.find(t => t.id === id) || null) : null; }
+};
+
+
 /* ====================================================================
    CONFIGURACIÓN Y CONSTANTES
    ==================================================================== */
@@ -331,10 +342,10 @@ function getEntityHierarchy(entityType, entityId, details = {}) {
     try {
         // Para evidencias, usar currentTest o buscar en details
         if (entityType === 'evidence' || entityType === 'table') {
-            const test = window.currentTest ||
-                        (details.after?.testId && window.tests?.find(t => t.id === details.after.testId)) ||
-                        (details.before?.testId && window.tests?.find(t => t.id === details.before.testId)) ||
-                        window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest ||
+                        (details.after?.testId && _gx.tests.find(t => t.id === details.after.testId)) ||
+                        (details.before?.testId && _gx.tests.find(t => t.id === details.before.testId)) ||
+                        _gx.tests.find(t => t.id === _gx.activeTestId);
 
             if (test) {
                 hierarchy.testId = test.id;
@@ -342,14 +353,14 @@ function getEntityHierarchy(entityType, entityId, details = {}) {
 
                 // Buscar grupo/carpeta del test
                 if (test.groupId) {
-                    const group = window.groups?.find(g => g.id === test.groupId);
+                    const group = _gx.groups.find(g => g.id === test.groupId);
                     if (group) {
                         hierarchy.groupId = group.id;
                         hierarchy.groupName = group.name;
 
                         // Buscar protocolo del grupo
                         if (group.protocolId) {
-                            const protocol = window.protocols?.find(p => p.id === group.protocolId);
+                            const protocol = _gx.protocols.find(p => p.id === group.protocolId);
                             if (protocol) {
                                 hierarchy.protocolId = protocol.id;
                                 hierarchy.protocolName = protocol.name;
@@ -362,21 +373,21 @@ function getEntityHierarchy(entityType, entityId, details = {}) {
 
         // Para tests
         if (entityType === 'test') {
-            const test = window.tests?.find(t => t.id === entityId) ||
-                        (details.after?.entityId && window.tests?.find(t => t.id === details.after.entityId));
+            const test = _gx.tests.find(t => t.id === entityId) ||
+                        (details.after?.entityId && _gx.tests.find(t => t.id === details.after.entityId));
 
             if (test) {
                 hierarchy.testId = test.id;
                 hierarchy.testName = test.name;
 
                 if (test.groupId) {
-                    const group = window.groups?.find(g => g.id === test.groupId);
+                    const group = _gx.groups.find(g => g.id === test.groupId);
                     if (group) {
                         hierarchy.groupId = group.id;
                         hierarchy.groupName = group.name;
 
                         if (group.protocolId) {
-                            const protocol = window.protocols?.find(p => p.id === group.protocolId);
+                            const protocol = _gx.protocols.find(p => p.id === group.protocolId);
                             if (protocol) {
                                 hierarchy.protocolId = protocol.id;
                                 hierarchy.protocolName = protocol.name;
@@ -389,15 +400,15 @@ function getEntityHierarchy(entityType, entityId, details = {}) {
 
         // Para grupos/carpetas
         if (entityType === 'group') {
-            const group = window.groups?.find(g => g.id === entityId) ||
-                         (details.after?.entityId && window.groups?.find(g => g.id === details.after.entityId));
+            const group = _gx.groups.find(g => g.id === entityId) ||
+                         (details.after?.entityId && _gx.groups.find(g => g.id === details.after.entityId));
 
             if (group) {
                 hierarchy.groupId = group.id;
                 hierarchy.groupName = group.name;
 
                 if (group.protocolId) {
-                    const protocol = window.protocols?.find(p => p.id === group.protocolId);
+                    const protocol = _gx.protocols.find(p => p.id === group.protocolId);
                     if (protocol) {
                         hierarchy.protocolId = protocol.id;
                         hierarchy.protocolName = protocol.name;
@@ -408,8 +419,8 @@ function getEntityHierarchy(entityType, entityId, details = {}) {
 
         // Para protocolos
         if (entityType === 'protocol') {
-            const protocol = window.protocols?.find(p => p.id === entityId) ||
-                            (details.after?.entityId && window.protocols?.find(p => p.id === details.after.entityId));
+            const protocol = _gx.protocols.find(p => p.id === entityId) ||
+                            (details.after?.entityId && _gx.protocols.find(p => p.id === details.after.entityId));
 
             if (protocol) {
                 hierarchy.protocolId = protocol.id;
@@ -1080,23 +1091,23 @@ function captureBeforeContext(fnName, args) {
 
             // Buscar nombre de la entidad
             if (fnName.includes('Test')) {
-                const test = window.tests?.find(t => t.id === entityId);
+                const test = _gx.tests.find(t => t.id === entityId);
                 if (test) {
                     context.entityName = test.name;
                     context.finalized = test.finalized;
                     context.groupId = test.groupId;
                 }
             } else if (fnName.includes('Group')) {
-                const group = window.groups?.find(g => g.id === entityId);
+                const group = _gx.groups.find(g => g.id === entityId);
                 if (group) {
                     context.entityName = group.name;
                     context.finalized = group.finalized;
                 }
             } else if (fnName.includes('Protocol')) {
-                const protocol = window.protocols?.find(p => p.id === entityId);
+                const protocol = _gx.protocols.find(p => p.id === entityId);
                 if (protocol) context.entityName = protocol.name;
             } else if (fnName.includes('Evidence')) {
-                const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+                const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
                 if (test && test.evidences && test.evidences[entityId]) {
                     const ev = test.evidences[entityId];
                     context.entityId = entityId;
@@ -1112,7 +1123,7 @@ function captureBeforeContext(fnName, args) {
 
                     // Agregar info del grupo
                     if (test.groupId) {
-                        const group = window.groups?.find(g => g.id === test.groupId);
+                        const group = _gx.groups.find(g => g.id === test.groupId);
                         if (group) {
                             context.groupId = group.id;
                             context.groupName = group.name;
@@ -1120,7 +1131,7 @@ function captureBeforeContext(fnName, args) {
                     }
                 }
             } else if (fnName.includes('Table')) {
-                const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+                const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
                 if (test && test.evidences && test.evidences[entityId]) {
                     const ev = test.evidences[entityId];
                     context.tableIndex = entityId;
@@ -1150,14 +1161,14 @@ function captureBeforeContext(fnName, args) {
         if (fnName === 'moveTestToGroup') {
             const testId = args[0];
             const newGroupId = args[1];
-            const test = window.tests?.find(t => t.id === testId);
+            const test = _gx.tests.find(t => t.id === testId);
             if (test) {
                 context.entityId = testId;
                 context.entityName = test.name;
                 context.oldGroupId = test.groupId;
                 context.newGroupId = newGroupId;
-                const oldGroup = window.groups?.find(g => g.id === test.groupId);
-                const newGroup = window.groups?.find(g => g.id === newGroupId);
+                const oldGroup = _gx.groups.find(g => g.id === test.groupId);
+                const newGroup = _gx.groups.find(g => g.id === newGroupId);
                 context.oldGroupName = oldGroup?.name || 'Sin carpeta';
                 context.newGroupName = newGroup?.name || 'Sin carpeta';
             }
@@ -1165,7 +1176,7 @@ function captureBeforeContext(fnName, args) {
 
         if (fnName === 'moveFolderToProtocol') {
             const groupId = args[0];
-            const group = window.groups?.find(g => g.id === groupId);
+            const group = _gx.groups.find(g => g.id === groupId);
             if (group) {
                 context.entityId = groupId;
                 context.entityName = group.name;
@@ -1179,13 +1190,13 @@ function captureBeforeContext(fnName, args) {
             context.entityId = entityId;
 
             if (fnName === 'editTestName') {
-                const test = window.tests?.find(t => t.id === entityId);
+                const test = _gx.tests.find(t => t.id === entityId);
                 if (test) context.oldName = test.name;
             } else if (fnName === 'editGroupName') {
-                const group = window.groups?.find(g => g.id === entityId);
+                const group = _gx.groups.find(g => g.id === entityId);
                 if (group) context.oldName = group.name;
             } else if (fnName === 'editProtocolName') {
-                const protocol = window.protocols?.find(p => p.id === entityId);
+                const protocol = _gx.protocols.find(p => p.id === entityId);
                 if (protocol) context.oldName = protocol.name;
             }
         }
@@ -1216,7 +1227,7 @@ function captureAfterContext(fnName, result, args, error) {
                 context.entityName = result.name;
                 if (fnName === 'addTest' && result.groupId) {
                     context.groupId = result.groupId;
-                    const group = window.groups?.find(g => g.id === result.groupId);
+                    const group = _gx.groups.find(g => g.id === result.groupId);
                     if (group) context.groupName = group.name;
                 }
             }
@@ -1229,7 +1240,7 @@ function captureAfterContext(fnName, result, args, error) {
             context.testName = testName;
             context.groupId = groupId;
             if (groupId) {
-                const group = window.groups?.find(g => g.id === groupId);
+                const group = _gx.groups.find(g => g.id === groupId);
                 if (group) context.groupName = group.name;
             }
         }
@@ -1248,7 +1259,7 @@ function captureAfterContext(fnName, result, args, error) {
 
         // Para evidencias
         if (fnName === 'confirmEvidence') {
-            const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
             if (test) {
                 context.testId = test.id;
                 context.testName = test.name;
@@ -1267,7 +1278,7 @@ function captureAfterContext(fnName, result, args, error) {
 
                 // Info del grupo
                 if (test.groupId) {
-                    const group = window.groups?.find(g => g.id === test.groupId);
+                    const group = _gx.groups.find(g => g.id === test.groupId);
                     if (group) {
                         context.groupId = group.id;
                         context.groupName = group.name;
@@ -1279,7 +1290,7 @@ function captureAfterContext(fnName, result, args, error) {
         // Para mover evidencias arriba/abajo
         if (fnName === 'moveEvidenceUp' || fnName === 'moveEvidenceDown') {
             const index = args[0];
-            const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
             if (test && test.evidences && test.evidences[index]) {
                 const ev = test.evidences[index];
                 context.oldPosition = index;
@@ -1295,7 +1306,7 @@ function captureAfterContext(fnName, result, args, error) {
         // Para duplicar evidencia
         if (fnName === 'duplicateEvidence') {
             const index = args[0];
-            const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
             if (test && test.evidences) {
                 context.sourcePosition = index;
                 context.newPosition = test.evidences.length - 1; // La duplicada va al final
@@ -1313,7 +1324,7 @@ function captureAfterContext(fnName, result, args, error) {
         // Para reemplazar imagen de evidencia
         if (fnName === 'replaceEvidenceImage') {
             const index = args[0];
-            const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
             if (test && test.evidences && test.evidences[index]) {
                 const ev = test.evidences[index];
                 context.position = index;
@@ -1327,7 +1338,7 @@ function captureAfterContext(fnName, result, args, error) {
 
         // Para editar evidencia
         if (fnName === 'saveEditedEvidence') {
-            const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
             const editingIndex = window.editingEvidenceIndex;
 
             if (test && test.evidences && typeof editingIndex !== 'undefined' && test.evidences[editingIndex]) {
@@ -1343,7 +1354,7 @@ function captureAfterContext(fnName, result, args, error) {
 
         // Para agregar/editar tabla
         if (fnName === 'addTable') {
-            const test = window.currentTest || window.tests?.find(t => t.id === window.currentTestId);
+            const test = _gx.currentTest || _gx.tests.find(t => t.id === _gx.activeTestId);
             if (test) {
                 context.testId = test.id;
                 context.testName = test.name;
@@ -1370,7 +1381,7 @@ function captureAfterContext(fnName, result, args, error) {
 
         // Exportación de evidencia individual (args: paso, id de la prueba) y de proyecto
         if (fnName === 'exportEvidence') {
-            const test = window.tests?.find(t => t.id === args[1]);
+            const test = _gx.tests.find(t => t.id === args[1]);
             context.entityId = args[1];
             context.entityName = test ? `${test.name} - paso ${args[0]}` : `paso ${args[0]}`;
         } else if (fnName === 'exportProject') {
@@ -1382,13 +1393,13 @@ function captureAfterContext(fnName, result, args, error) {
         if (['exportTest', 'exportFolder'].includes(fnName)) {
             const entityId = args[0];
             if (fnName === 'exportTest') {
-                const test = window.tests?.find(t => t.id === entityId);
+                const test = _gx.tests.find(t => t.id === entityId);
                 if (test) {
                     context.entityId = entityId;
                     context.entityName = test.name;
                 }
             } else if (fnName === 'exportFolder') {
-                const group = window.groups?.find(g => g.id === entityId);
+                const group = _gx.groups.find(g => g.id === entityId);
                 if (group) {
                     context.entityId = entityId;
                     context.entityName = group.name;
@@ -1403,13 +1414,13 @@ function captureAfterContext(fnName, result, args, error) {
 
             // El nuevo nombre se obtiene después de la ejecución
             if (fnName === 'editTestName') {
-                const test = window.tests?.find(t => t.id === entityId);
+                const test = _gx.tests.find(t => t.id === entityId);
                 if (test) context.newName = test.name;
             } else if (fnName === 'editGroupName') {
-                const group = window.groups?.find(g => g.id === entityId);
+                const group = _gx.groups.find(g => g.id === entityId);
                 if (group) context.newName = group.name;
             } else if (fnName === 'editProtocolName') {
-                const protocol = window.protocols?.find(p => p.id === entityId);
+                const protocol = _gx.protocols.find(p => p.id === entityId);
                 if (protocol) context.newName = protocol.name;
             }
         }
