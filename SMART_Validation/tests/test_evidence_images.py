@@ -129,15 +129,18 @@ def proyecto(live_server):
     return live_server
 
 
-def test_el_servidor_guarda_los_bytes_tal_como_llegan(proyecto):
-    """Paso 1.2: ya no se recodifica; la huella es la de lo recibido (antes el servidor lo pasaba a WebP)."""
+def test_el_servidor_guarda_los_mismos_pixeles_y_nunca_mas_pesado(proyecto):
+    """Compresion unica sin perdida en el servidor: lo guardado tiene exactamente los mismos pixeles que lo recibido,
+    no pesa mas, y la huella publicada es la de lo guardado."""
     im, raw = _png_captura(nivel=1)
     assert _subir(proyecto, "t1_evidence_a", _uri(raw)).status_code == 200
     r = requests.get(f"{proyecto}/api/projects/{PID}/evidence/{PID}_t1_evidence_a", timeout=10)
     assert r.status_code == 200
     guardado = base64.b64decode(r.json()["data"].split(",", 1)[1])
-    assert guardado == raw
-    assert r.json()["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert len(guardado) <= len(raw)
+    a, b = Image.open(io.BytesIO(raw)).convert("RGBA"), Image.open(io.BytesIO(guardado)).convert("RGBA")
+    assert a.size == b.size and a.tobytes() == b.tobytes()
+    assert r.json()["sha256"] == hashlib.sha256(guardado).hexdigest()
 
 
 def test_indice_liviano_no_trae_datos(proyecto):
