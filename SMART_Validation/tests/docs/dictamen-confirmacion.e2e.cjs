@@ -30,7 +30,11 @@ const c = B.contadores('dictamen-confirmacion');
     pg.on('pageerror', (e) => errores.push(String(e.message || e)));
     const pedidos = [];
     pg.on('request', (rq) => { if (rq.method() !== 'GET' && rq.url().includes('/dictamenes/')) pedidos.push(rq.method() + ' ' + new URL(rq.url()).pathname); });
-    const poner = (r2) => pg.evaluate((st) => localStorage.setItem('vscTestsData_v3', JSON.stringify(st)), estadoLocal(r2));
+    // El dictamen se calcula con el estado VIVO de la pantalla (no con la copia de disco): se cambia lo que hay en memoria.
+    const poner = (r2) => pg.evaluate((st) => {
+      protocols.length = 0; groups.length = 0; tests.length = 0;
+      st.protocols.forEach((x) => protocols.push(x)); st.groups.forEach((x) => groups.push(x)); st.tests.forEach((x) => tests.push(x));
+    }, estadoLocal(r2));
     const abrir = async () => { await pg.evaluate(() => window.vsDictamenAbrir()); };
     const visible = () => pg.evaluate(() => document.getElementById('dictamenAdminBox').style.display !== 'none');
     const texto = (sel) => pg.evaluate((s) => document.getElementById(s).textContent, sel);

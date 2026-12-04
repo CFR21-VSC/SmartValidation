@@ -26,11 +26,17 @@
         } catch (e) { return false; }
     }
 
+    // Estado VIVO de la pantalla (no la copia de disco: puede estar vieja si el navegador no tuvo lugar). Solo si la funcion no
+    // esta disponible cae a la copia de disco.
     function sesionLiviana() {
         try {
-            var txt = localStorage.getItem('vscTestsData_v3');
-            if (!txt) return null;
-            var p = JSON.parse(txt);
+            var p;
+            if (typeof window.estadoVivoDelProyecto === 'function') p = JSON.parse(JSON.stringify(window.estadoVivoDelProyecto()));
+            else {
+                var txt = localStorage.getItem('vscTestsData_v3');
+                if (!txt) return null;
+                p = JSON.parse(txt);
+            }
             return { protocols: p.protocols || [], groups: p.groups || [], tests: p.tests || [], packageDocs: Array.isArray(p.packageDocs) ? p.packageDocs : [] };
         } catch (e) { return null; }
     }
@@ -95,6 +101,7 @@
         box.style.display = 'none';
         if (!(await esAdministrador())) return;
         var pid = window.ValidationSuite && ValidationSuite.projects && ValidationSuite.projects.getActiveId && ValidationSuite.projects.getActiveId();
+        if (typeof window.vsVaciarGuardadoPendiente === 'function') await window.vsVaciarGuardadoPendiente();
         var ses = sesionLiviana();
         if (!pid || !ses || typeof _pdfInfoProtocolos !== 'function') return;
         estado.pid = pid;
@@ -119,6 +126,20 @@
         var valor = $('dictValor').value, comentario = $('dictComentario').value.trim();
         var propuesto = info.dictamen.clave;
         if (!propuesto) return;
+        // Lo que se confirma tiene que ser lo que hay AHORA en pantalla: se vuelve a calcular con los datos vivos y, si el
+        // resultado propuesto o la marca de resultados cambiaron desde que se abrio el bloque, se muestra lo nuevo sin enviar.
+        if (typeof window.vsVaciarGuardadoPendiente === 'function') await window.vsVaciarGuardadoPendiente();
+        var ses = sesionLiviana();
+        if (ses && typeof _pdfInfoProtocolos === 'function') {
+            var fresco = _pdfInfoProtocolos(ses, ses.tests, estado.confs).filter(function (i) { return i.id === info.id; })[0];
+            if (!fresco || fresco.dictamen.clave !== propuesto || fresco.marca !== info.marca) {
+                await abrir();
+                var sel2 = $('dictProtocolo');
+                if (sel2) { sel2.value = info.id; actualizarFormulario(); }
+                mensaje('Los resultados de las pruebas cambiaron desde que abriste esta pantalla: revisá el resultado propuesto y confirmá de nuevo.', 'error');
+                return;
+            }
+        }
         if (valor !== propuesto && !comentario) {
             mensaje('Elegiste un resultado distinto del propuesto: escribí el comentario que lo justifica.', 'error');
             $('dictComentario').focus();

@@ -157,6 +157,10 @@ function showNotification(message, type = 'info', duration = 3500, onClick) {
     }, duration);
 }
 
+function _drpEscHtml(t) {
+    return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * Dialog custom estilizado — reemplazo de alert() nativo
  * Retorna Promise que se resuelve cuando el usuario cierra el dialog
@@ -204,8 +208,9 @@ function drpAlert(message, title, type = 'info') {
 /**
  * Dialog custom estilizado — reemplazo de confirm() nativo
  * Retorna Promise<boolean>
+ * opts (opcional): { okLabel, cancelLabel } cambian el texto de los botones. `message` se inserta como HTML: escapar lo que venga de datos.
  */
-function drpConfirm(message, title, type = 'confirm') {
+function drpConfirm(message, title, type = 'confirm', opts) {
     return new Promise(resolve => {
         const iconSvg = {
             confirm: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
@@ -229,8 +234,8 @@ function drpConfirm(message, title, type = 'confirm') {
                 <div class="drp-dialog-title">${title || 'Confirmar accion'}</div>
                 <div class="drp-dialog-message">${message}</div>
                 <div class="drp-dialog-actions">
-                    <button class="drp-dialog-btn-cancel" id="drpDialogCancel">Cancelar</button>
-                    <button class="${isDanger ? 'drp-dialog-btn-danger' : 'drp-dialog-btn-ok'}" id="drpDialogOk">${isDanger ? 'Eliminar' : 'Confirmar'}</button>
+                    <button class="drp-dialog-btn-cancel" id="drpDialogCancel">${_drpEscHtml((opts && opts.cancelLabel) || 'Cancelar')}</button>
+                    <button class="${isDanger ? 'drp-dialog-btn-danger' : 'drp-dialog-btn-ok'}" id="drpDialogOk">${_drpEscHtml((opts && opts.okLabel) || (isDanger ? 'Eliminar' : 'Confirmar'))}</button>
                 </div>
             </div>
         `;
