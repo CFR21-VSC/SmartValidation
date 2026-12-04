@@ -62,6 +62,39 @@
     });
   }
 
+  // ── Estado de la conexión con el servidor (paso 1.6: reconexión efectiva) ─────────────────────────
+  // 'caida' = el último pedido no llegó (error de red o 502/504 del proxy) o el navegador dijo que no hay red. Mientras está
+  // caída se sondea /health cada 5 s; apenas responde (o llega cualquier pedido) se pasa a 'ok' y se avisa con el evento
+  // `vs:reconectado`, que dispara el envío de todo lo pendiente (sin esperar a que venza ninguna espera creciente).
+  let _conexion = "ok";
+  let _sonda = null;
+  function _emitir(nombre) { try { global.dispatchEvent(new CustomEvent(nombre)); } catch (_) {} }
+  function _marcarRed(llega) {
+    if (llega) {
+      if (_conexion === "caida") {
+        _conexion = "ok";
+        if (_sonda) { clearInterval(_sonda); _sonda = null; }
+        _emitir("vs:reconectado");
+      }
+    } else if (_conexion === "ok") {
+      _conexion = "caida";
+      _emitir("vs:sin-conexion");
+      if (!_sonda) _sonda = setInterval(_sondear, 5000);
+    }
+  }
+  async function _sondear() {
+    try {
+      const res = await fetch(BASE + "/health", { cache: "no-store" });
+      _marcarRed(res.ok);
+    } catch (_) { /* sigue caída */ }
+  }
+  if (global.addEventListener) {
+    global.addEventListener("offline", () => _marcarRed(false));
+    global.addEventListener("online", () => { if (_conexion === "caida") _sondear(); });
+  }
+  // Un 502 o 504 es el proxy diciendo que el servidor no está (por ejemplo, reiniciando): cuenta como conexión caída.
+  const _llega = (res) => res.status !== 502 && res.status !== 504;
+
   async function _apiFetch(method, path, body) {
     try {
       const opts = {
@@ -76,6 +109,7 @@
         else opts.body = txt;
       }
       let res = await fetch(BASE + path, opts);
+      _marcarRed(_llega(res));
       // Límite de peticiones del servidor (429): las lecturas se reintentan respetando Retry-After,
       // en vez de devolver "sin datos" y dejar la pantalla mostrando solo la copia local.
       for (let intento = 1; method === "GET" && res.status === 429 && intento <= 3; intento++) {
@@ -92,6 +126,7 @@
       const json = await res.json().catch(() => ({}));
       return { status: res.status, data: json };
     } catch (_) {
+      _marcarRed(false);
       return null;   // server unreachable — caller handles gracefully
     }
   }
@@ -376,6 +411,7 @@
   async function _apiBinary(method, path, body, headers) {
     try {
       const res = await fetch(BASE + path, { method, credentials: "include", headers, body });
+      _marcarRed(_llega(res));
       if (res.status === 401) {
         const errData = await res.json().catch(() => ({}));
         _handleUnauthorized(errData);
@@ -383,11 +419,16 @@
       }
       const json = await res.json().catch(() => ({}));
       return { status: res.status, data: json };
-    } catch (_) { return null; }
+    } catch (_) { _marcarRed(false); return null; }
   }
 
   const Storage = {
     isAvailable() { return _available; },
+
+    /** 'ok' | 'caida': estado de la conexión con el servidor según el último pedido. */
+    conexion() { return _conexion; },
+    /** Sondea ya (sin esperar los 5 s): lo usa la pantalla cuando el navegador dice que volvió la red. */
+    sondearAhora() { return _sondear(); },
 
     /**
      * Push snapshot to server. Returns a Promise — awaitable when called from createNew()

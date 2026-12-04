@@ -120,7 +120,7 @@ const MSG_TOPE = /límite|limite/i;
     ok(pu.length === 1 && pu[0].sha && pu[0].sha === pu[0].calc, '1. un PUT binario con X-Content-SHA256 igual al SHA-256 de lo enviado');
     ok(e1 && e1.sha256 === sha(bytesDe(PNG1)), '1. la huella del servidor es la de los bytes enviados (no cambió nada en el camino)');
     ok((await estado(k1)) === null, '1. confirmada: no queda en la bandeja');
-    ok((await indicador()) === '', '1. sin indicador de pendientes');
+    ok((await indicador()) === '' || /Todo enviado/.test(await indicador()), '1. sin pendientes en el indicador');
     ok(posts.length === 0, '1. no se usó el POST JSON');
 
     // ===== 2. IndexedDB roto =====
@@ -236,7 +236,7 @@ const MSG_TOPE = /límite|limite/i;
     await p.evaluate(() => _flushPendingSyncQueue(true));
     ok(!!(await hasta(() => enIndice('t4', 'u4'), 12000)), '4. al volver el servidor la imagen se sube sola');
     ok((await estado(k4)) === null && !(await colaEv()).some(i => i.key === 'evidence:' + k4), '4. confirmada: sale de la bandeja y de la cola');
-    ok((await indicador()) === '', '4. el indicador desaparece');
+    ok((await indicador()) === '' || /Todo enviado/.test(await indicador()), '4. el indicador pasa a "Todo enviado" o desaparece');
 
     // corte de red
     const k4r = await sembrar('t4r', 'u4r');
