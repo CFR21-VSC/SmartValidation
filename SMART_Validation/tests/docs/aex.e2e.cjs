@@ -148,6 +148,26 @@ async function armarProyecto(page, imgs) {
       ok(limpio && res.length === 3 && res.every((e, i) => e.hash === huellasG[i] && e.tieneImagen), `ciclo (${etq}): navegador limpio carga la sesion y el AEX tiene las mismas 3 evidencias con los mismos hashes`);
       await ctxB.close();
     }
+
+    // 6) historia de reemplazos: un reemplazo POSTERIOR a finalizar la prueba figura (con quien y las huellas de 12 caracteres); uno hecho
+    //    mientras se ejecutaba no. El servidor ya registro el alta de las 3 imagenes; se reemplaza la primera por la via real y se deja
+    //    constancia de la finalizacion anterior (evento que escribe el propio servidor) directamente en la base de PRUEBA.
+    {
+      const cidE = await A.evaluate(() => (window.ValidationSuite.projects.getActiveId() + '_' + evidenceImageKey(tests[0], tests[0].evidences[0])).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300));
+      const cidE2 = await A.evaluate(() => (window.ValidationSuite.projects.getActiveId() + '_' + evidenceImageKey(tests[0], tests[0].evidences[1])).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300));
+      const otra = (await A.evaluate(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 100; const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 200, 100); g.fillStyle = '#fff'; g.fillText('reemplazo ' + Math.random(), 10, 50); return c.toDataURL('image/png'); }));
+      const post = (cid, uri) => fetch(`${s1.base}/api/projects/${PID}/evidence`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ images: { [cid]: uri } }) });
+      await post(cidE2, otra);                                     // 1) reemplazo mientras se ejecutaba (la prueba aun no esta finalizada): no debe figurar
+      await esperar(1200);
+      const db = path.join(s1.tmp, 't.db');
+      execFileSync(PY, ['-c', "import sqlite3,sys,time; c=sqlite3.connect(sys.argv[1]); c.execute(\"INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) VALUES (?,?,?,?,?,?,?)\", (sys.argv[2], None, 'dev', 'execution_finalize', 'Prueba t1: finalizó la prueba', '127.0.0.1', time.time())); c.commit()", db, PID]);
+      await esperar(1200);
+      await post(cidE, await A.evaluate(() => { const c = document.createElement('canvas'); c.width = 210; c.height = 90; const g = c.getContext('2d'); g.fillStyle = '#36c'; g.fillRect(0, 0, 210, 90); return c.toDataURL('image/png'); }));   // 2) reemplazo tras finalizar
+      const hist = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const c = j.secciones.find(s => s.tipo === 'aex-custodia').custodia; return { modo: c.historia.modo, filas: c.historia.filas, controles: c.controles.map(k => k.clave + ':' + k.estado), marcas: c.evidencias.map(e => e.id + ':' + e.marcas.join('|')) }; });
+      ok(hist.modo === 'tras-finalizacion' && hist.filas.length === 1 && hist.filas[0].ev === 'EV-001' && hist.filas[0].accion === 'Reemplazada' && /^[0-9a-f]{12}  >  [0-9a-f]{12}$/.test(hist.filas[0].huellasTxt),
+        'historia: solo figura el reemplazo posterior a finalizar (EV-001, huellas de 12 caracteres), no el hecho mientras se ejecutaba: ' + JSON.stringify(hist.filas));
+      ok(hist.controles.includes('huellaRecalculada:Revisar') && /EV-001:.*Reemplazada/.test(hist.marcas.join(';')), 'la evidencia reemplazada queda marcada y la huella local ya no coincide con la registrada: ' + JSON.stringify([hist.controles, hist.marcas]));
+    }
   } catch (e) { console.log('ERROR de la prueba:', e.stack || e); fallos++; }
   finally { await b.close(); matar(); }
   console.log(fallos ? `\n${fallos} FALLA(S)` : '\nTODO OK');
