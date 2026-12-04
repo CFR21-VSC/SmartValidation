@@ -1456,22 +1456,36 @@ def punto19(c):
 
 
 def punto20(c):
-    print("== Punto 20: caracter NUL (\\u0000) en textos de escritura", flush=True)
+    print("== Punto 20: caracter NUL (\\u0000) en textos de escritura (se quita; no se rechaza)", flush=True)
     adm, ana = c["adm"], c["ana"]
     pid, _ = proyecto_nuevo(c, f"Proyecto de NUL {SFX}", snap_base(protocols=[{"id": "PROT-1"}], tests=[{"id": "NUL-001", "name": "Prueba"}]))
     est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/executions/NUL-001",
                             {"status": "Aprobado", "notes": "texto con \u0000 nulo", "evidence_ids": [], "finalized": False})
-    anotar(20, "notas de ejecucion con NUL: rechazo limpio 400 (no 500)", est == 400, f"{est} {js}")
-    est, js, _ = adm.llamar("POST", "/api/projects", {"name": "Proyecto con \u0000 nulo"})
-    anotar(20, "nombre de proyecto con NUL: rechazo limpio 400 (no 500)", est == 400, f"{est} {js}")
+    anotar(20, "notas de ejecucion con NUL: 200 (no 500 ni 400)", est == 200, f"{est} {js}")
+    est, js, _ = ana.llamar("GET", f"/api/projects/{pid}/executions")
+    fila = next((e for e in js.get("executions", []) if e.get("test_id") == "NUL-001"), None) if est == 200 else None
+    anotar(20, "las notas se guardaron sin el NUL y con el resto del texto", bool(fila) and fila.get("notes") == "texto con  nulo", str(fila)[:150])
+    nombre = f"Proyecto con \u0000 nulo {SFX}"
+    est, js, _ = adm.llamar("POST", "/api/projects", {"name": nombre})
+    anotar(20, "nombre de proyecto con NUL: 201", est == 201, f"{est} {js}")
+    est, js, _ = adm.llamar("GET", "/api/projects")
+    nombres = [p.get("name") for p in js.get("projects", [])] if est == 200 else []
+    anotar(20, "el nombre quedo sin el NUL", f"Proyecto con  nulo {SFX}" in nombres, str(nombres)[:200])
     est, js, _ = adm.llamar("POST", f"/api/projects/{pid}/dictamenes/PROT-1",
                             {"valor": "NO_CUMPLE", "propuesto": "CUMPLE", "comentario": "motivo\u0000con nulo", "base": "ab12"})
-    anotar(20, "comentario del dictamen con NUL: rechazo limpio 400 (no 500)", est == 400, f"{est} {js}")
+    anotar(20, "comentario del dictamen con NUL: ninguna respuesta 500", est < 500, f"{est} {js}")
     est, js, _ = adm.llamar("POST", "/api/projects", {"name": "Proyecto normal con \\u0000 escrito como texto"})
     anotar(20, "la secuencia literal barra-u0000 escrita como texto no se confunde con un NUL: 201", est == 201, f"{est} {js}")
+    # Un NUL pegado en el nombre de una prueba ya no frena la sincronizacion del proyecto entero
+    est, js, _ = adm.llamar("GET", f"/api/projects/{pid}/snapshot")
+    rev = js.get("rev")
+    snap = js.get("snapshot") or {}
+    snap["tests"] = [{"id": "NUL-001", "name": "Pru\u0000eba"}]
+    est, js, _ = adm.llamar("POST", f"/api/projects/{pid}/snapshot", {"snapshot": snap, "baseRev": rev})
+    anotar(20, "snapshot con un NUL en el nombre de una prueba: 200 (no frena la sincronizacion)", est == 200 and js.get("ok"), f"{est} {js}")
     est, js, _ = ana.llamar("POST", f"/api/projects/{pid}/executions/NUL-001",
                             {"status": "Aprobado", "notes": "texto normal", "evidence_ids": [], "finalized": False})
-    anotar(20, "despues de los rechazos el servidor sigue guardando con normalidad", est == 200, f"{est} {js}")
+    anotar(20, "despues de todo el servidor sigue guardando con normalidad", est == 200, f"{est} {js}")
 
 
 def punto21(c):

@@ -1558,7 +1558,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
         ..._pdfAperturaHoja(migas, titulo || 'DICTAMEN'),
         _pdfCajaVeredicto(d, unicoCompleto ? protocolos[0] : null),
         PDF_TEMA.indicadores([
-            { l: 'CASOS EJECUTADOS', v: d.aplicables },
+            { l: 'CASOS EJECUTADOS', v: (d.aplicables - d.sinResultado.length) + ' de ' + d.aplicables },   // ejecutados reales (con resultado) de los aplicables
             { l: 'PASAN', v: d.pasan, color: PDF_COLOR.ok },
             { l: 'CON OBSERVACIONES', v: d.conObservaciones, color: d.conObservaciones > 0 ? PDF_COLOR.aviso : PDF_COLOR.primario },
             { l: 'NO PASAN', v: d.noPasan, color: d.noPasan > 0 ? PDF_COLOR.error : PDF_COLOR.primario },

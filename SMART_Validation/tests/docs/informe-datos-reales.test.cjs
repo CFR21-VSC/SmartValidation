@@ -166,5 +166,17 @@ const hoyAr = fechaAr(new Date());
   ok(dur('x', 'y') === '—' && dur('01/01/2026', '03/01/2026') !== '—', 'K: la duracion con fechas ilegibles da «—» (no «NaN días»)');
 }
 
+// ---- L. hoja del dictamen: «CASOS EJECUTADOS» cuenta solo los que tienen resultado (4 de 5), no los 5 aplicables ----
+{
+  const mk = (c) => Object.assign({ pasos: [], ncrs: [], observaciones: 0, obsPasos: [], urs: [], ursTxt: [] }, c);
+  const casos = [{ id: 'TC-1', resultado: 'PASA' }, { id: 'TC-2', resultado: 'PASA' }, { id: 'TC-3', resultado: 'NO PASA' }, { id: 'TC-4', resultado: 'PASA CON OBSERVACIONES' },
+    { id: 'TC-5', resultado: '' }, { id: 'TC-6', resultado: 'No aplica' }].map(mk);
+  let hoja = null;
+  try { hoja = j(f('_pdfHojaDictamen')(casos, { hayNcr: false }, new Map(), [], 'DICTAMEN', null)); } catch (e) { console.log('  (error al armar la hoja: ' + e.message + ')'); }
+  ok(!!hoja && /"4 de 5"/.test(hoja), 'L: con 5 aplicables y uno sin resultado, el recuadro dice «4 de 5» (no 5)');
+  const todos = j(f('_pdfHojaDictamen')(casos.slice(0, 4), { hayNcr: false }, new Map(), [], 'DICTAMEN', null));
+  ok(/"4 de 4"/.test(todos), 'L: con todos ejecutados dice «4 de 4»');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

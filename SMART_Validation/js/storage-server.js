@@ -218,45 +218,74 @@
     } catch (_) {}
     return null;
   }
-  // Claves que se pueden soltar para hacer lugar en el navegador: resguardos y bases de otros proyectos (lo de trabajo vive en el servidor).
-  function _liberarLugar(id) {
-    try {
-      const sobran = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k.startsWith("_localBackup_") || k.startsWith("vscBackup_") || k.startsWith("_copiaHuerfana_") ||
-                  (k.startsWith("_baseSnap_") && k !== "_baseSnap_" + id))) sobran.push(k);
-      }
-      sobran.forEach((k) => { try { localStorage.removeItem(k); } catch (_) {} });
-      return sobran.length;
-    } catch (_) { return 0; }
-  }
   /**
-   * Guarda la revision del servidor sobre la que esta basada esta copia. Es el dato que evita el bucle de "copia
-   * desactualizada": si no se puede guardar, cada guardado siguiente sale con una revision vieja y el servidor lo rechaza.
-   * Orden: localStorage; si no entra, se libera lugar y se reintenta; si sigue sin entrar, sessionStorage (cuota propia,
-   * sobrevive a la recarga de la pestana). Devuelve false solo si no hubo donde guardarla.
+   * Guarda una clave en localStorage. Si no hay lugar, libera POR ETAPAS y solo hasta que entra (UNA sola implementacion,
+   * la usan la copia de trabajo, la revision y la base de sincronizacion):
+   *   1. copias automaticas (`vscBackup_*`);
+   *   2. bases de sincronizacion de OTROS proyectos;
+   *   3. resguardos previos a actualizar (`_localBackup_*`) de OTROS proyectos.
+   * Nunca se tocan: `_copiaHuerfana_*` (datos que pueden no estar en el servidor), el `_localBackup_` ni la base del proyecto
+   * activo, ni la clave que se esta escribiendo. Devuelve true si quedo guardada; un error que no es de espacio se propaga.
    */
-  function _guardarRev(id, rev) {
-    const clave = `_serverRev_${id}`, texto = String(rev);
-    const enLocal = () => { try { localStorage.setItem(clave, texto); return true; } catch (_) { return false; } };
-    if (enLocal() || (_liberarLugar(id) && enLocal())) { try { sessionStorage.removeItem(clave); } catch (_) {} return true; }
-    try { sessionStorage.setItem(clave, texto); return true; } catch (_) {}
-    try { console.warn("[sync] sin lugar en el navegador ni para la revision de " + id); } catch (_) {}
+  function _guardarLiberando(clave, valor, activo) {
+    const esCuota = (e) => !!e && (e.name === "QuotaExceededError" || e.code === 22 || e.code === 1014);
+    const intentar = () => { try { localStorage.setItem(clave, valor); return true; } catch (e) { if (!esCuota(e)) throw e; return false; } };
+    if (intentar()) return true;
+    const etapas = [
+      (k) => k.startsWith("vscBackup_"),
+      (k) => k.startsWith("_baseSnap_") && k !== "_baseSnap_" + activo,
+      (k) => k.startsWith("_localBackup_") && k !== "_localBackup_" + activo,
+    ];
+    for (const coincide of etapas) {
+      const claves = [];
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k !== clave && coincide(k)) claves.push(k); } } catch (_) {}
+      if (!claves.length) continue;
+      claves.forEach((k) => { try { localStorage.removeItem(k); } catch (_) {} });
+      try { console.info("[almacenamiento] sin lugar en el navegador: se liberaron " + claves.length + " copias de resguardo"); } catch (_) {}
+      if (intentar()) return true;
+    }
     return false;
   }
-  function _saveBase(id, rev, snap) {
+
+  // Revision del servidor por proyecto, SOLO en memoria: mantiene a la sesion en curso al dia aunque no se pueda persistir.
+  // La persistida (`_serverRev_`) nunca puede ser mas nueva que la copia de trabajo persistida (`vscTestsData_v3`): si
+  // se recarga con una copia vieja y una revision nueva, el siguiente guardado pisaria lo que ya subio la sesion anterior.
+  const _revMem = {};
+  const _copiaOk = {};   // projectId -> false si el ultimo guardado de la copia de trabajo no entro en el navegador
+  let _copiaMem = null;  // { id, texto }: copia de trabajo que no entro en el navegador (ver setCopiaMem)
+  const _revCopia = {};  // projectId -> revision persistida que corresponde a la ultima copia de trabajo guardada
+  function _revPersistida(id) { try { return parseFloat(localStorage.getItem(`_serverRev_${id}`)) || 0; } catch (_) { return 0; } }
+
+  /**
+   * Registra la revision del servidor sobre la que esta basada esta copia. En memoria siempre (evita el bucle de
+   * "copia desactualizada" en esta sesion). En localStorage solo si la copia de trabajo persistida esta al dia
+   * (o si `forzar`, cuando la copia ya se escribio: adoptRev).
+   */
+  function _guardarRev(id, rev, forzar, alDia) {
+    const r = Number(rev) || 0;
+    if (_revCopia[id] === undefined) _revCopia[id] = _revPersistida(id);   // al abrir, la persistida corresponde a la copia persistida
+    if (r > (_revMem[id] || 0)) _revMem[id] = r;
+    if (_copiaOk[id] === false && !forzar) return false;
+    try {
+      if (_guardarLiberando(`_serverRev_${id}`, String(_revMem[id] || r), id)) {
+        // `alDia`: el contenido de esa revision ya esta en la copia de trabajo persistida (subida propia sin cambios ajenos)
+        if (alDia || forzar) _revCopia[id] = _revMem[id] || r;
+        return true;
+      }
+    } catch (_) {}
+    try { console.warn("[sync] sin lugar en el navegador para la revision de " + id + ": queda solo en memoria"); } catch (_) {}
+    return false;
+  }
+  function _saveBase(id, rev, snap, forzar, alDia) {
     const b = { rev: Number(rev) || 0, snap: _sinDocs(snap) };
     _bases[id] = b;
     // Primero la revision (dato chico): que la base no entre no debe dejar la revision atrasada.
-    _guardarRev(id, b.rev);
-    const texto = JSON.stringify(b);
-    const guardar = () => { try { localStorage.setItem("_baseSnap_" + id, texto); return true; } catch (_) { return false; } };
-    if (guardar()) return;
-    // Sin lugar (proyecto grande): se liberan resguardos y bases de otros proyectos y se reintenta.
-    _liberarLugar(id);
-    if (guardar()) return;
-    // Sigue sin entrar: se trabaja sin base (guardado completo con la revision correcta), nunca con una base vieja.
+    _guardarRev(id, b.rev, forzar, alDia);
+    if (_copiaOk[id] === false && !forzar) return;   // la base en disco no puede ir por delante de la copia de trabajo
+    let ok = false;
+    try { ok = _guardarLiberando("_baseSnap_" + id, JSON.stringify(b), id); } catch (_) {}
+    if (ok) return;
+    // No entra: se trabaja sin base (guardado completo con la revision correcta), nunca con una base vieja.
     try { localStorage.removeItem("_baseSnap_" + id); } catch (_) {}
     try { console.warn("[sync] sin lugar en el navegador para la base de sincronizacion de " + id + ": se guarda completo"); } catch (_) {}
   }
@@ -298,8 +327,7 @@
             // Actualizar siempre: el banner "Actualizar" solo aparece cuando OTRO usuario sube cambios.
             localStorage.setItem(`_serverSyncFrom_${projectId}`, String(ts));
           } catch (_) {}
-          if (r.data.rev) _guardarRev(projectId, r.data.rev);
-          if (r.data.rev) _saveBase(projectId, r.data.rev, _clean(snapshot));
+          if (r.data.rev) _saveBase(projectId, r.data.rev, _clean(snapshot), false, true);   // el contenido es el enviado: la copia ya lo tiene
         }
         return r;
       }).catch(() => null);
@@ -330,7 +358,8 @@
       _available = true;
       const sc = r.data.serverChanges || {};
       // El servidor ahora tiene: lo que envié (menos lo rechazado) + lo de otras sesiones. Esa es la nueva base.
-      _saveBase(projectId, r.data.rev, _clean(mergeServerChanges(snapshot, sc)));
+      // alDia solo si no trajo nada de otras sesiones (si trajo, la copia local todavia no lo tiene: lo guarda saveToStorage despues)
+      _saveBase(projectId, r.data.rev, _clean(mergeServerChanges(snapshot, sc)), false, !_hasServerChanges(sc) && !(r.data.conflicts || []).length);
       try {
         localStorage.setItem(`_myLastUpload_${projectId}`, String(r.data.updated_at || r.data.rev));
         localStorage.setItem(`_serverSyncFrom_${projectId}`, String(r.data.updated_at || r.data.rev));
@@ -538,11 +567,11 @@
 
     /** Revisión del servidor sobre la que está basada la copia local (0 = nunca bajó/subió). */
     getBaseRev(projectId) {
-      let a = 0, b = 0;
+      let a = 0;
       try { a = parseFloat(localStorage.getItem(`_serverRev_${projectId}`)) || 0; } catch (_) {}
-      try { b = parseFloat(sessionStorage.getItem(`_serverRev_${projectId}`)) || 0; } catch (_) {}   // respaldo si localStorage no tenia lugar
-      return Math.max(a, b);
+      return Math.max(a, _revMem[projectId] || 0);   // la de memoria cubre lo que no se pudo persistir en esta sesion
     },
+
 
     /**
      * Adopta como base la copia del servidor (revisión + snapshot) cuando YA se aplicó a lo local.
@@ -552,14 +581,52 @@
       const r = (rev !== undefined) ? Number(rev) : _lastRev[projectId];
       if (!r) return;
       const sn = snap || (_lastRev[projectId] === r ? _lastSnap[projectId] : null);
-      if (sn) _saveBase(projectId, r, _clean(sn));
-      else { _clearBase(projectId); _guardarRev(projectId, r); }
+      // Se adopta DESPUES de escribir la copia de trabajo (writeSnapshot, que lanza si no entra): la revision se persiste siempre.
+      _copiaOk[projectId] = true;
+      if (sn) _saveBase(projectId, r, _clean(sn), true);
+      else { _clearBase(projectId); _guardarRev(projectId, r, true); }
       delete _conflicts[projectId];
     },
 
     takeLastRev(projectId) { return _lastRev[projectId] || 0; },
 
     hasConflict(projectId) { return !!_conflicts[projectId]; },
+
+    /**
+     * La copia de trabajo (vscTestsData_v3) del proyecto quedo guardada (true) o no entro en el navegador (false). Mientras
+     * no este guardada, las revisiones nuevas viven solo en memoria: la persistida nunca queda mas nueva que la copia
+     * persistida (si se recarga asi, sale el aviso de version nueva y se baja del servidor, sin perder nada). Cuando una
+     * copia posterior entra, se persiste la revision (y la base) de memoria.
+     */
+    copiaLocalGuardada(projectId, guardada) {
+      if (!projectId) return;
+      const antes = _copiaOk[projectId];
+      if (_revCopia[projectId] === undefined) _revCopia[projectId] = _revPersistida(projectId);
+      _copiaOk[projectId] = !!guardada;
+      if (guardada) {
+        if (antes === false && _revMem[projectId]) {
+          const b = _bases[projectId];
+          if (b && Math.abs(b.rev - _revMem[projectId]) <= 1e-6) _saveBase(projectId, b.rev, b.snap, true);
+          else _guardarRev(projectId, _revMem[projectId], true);
+        }
+        _revCopia[projectId] = _revPersistida(projectId);
+      } else if (_revPersistida(projectId) > _revCopia[projectId] + 1e-9) {
+        // La revision ya se persistio (la respuesta del servidor llego antes de este guardado) pero la copia que le
+        // corresponde no entro: se vuelve a la revision de la ultima copia guardada. Al recargar se avisa y se baja.
+        try { localStorage.setItem(`_serverRev_${projectId}`, String(_revCopia[projectId])); } catch (_) {}
+      }
+    },
+
+    /**
+     * Copia de trabajo EN MEMORIA de un proyecto cuando no entro en localStorage (navegador lleno): es lo que se sube al
+     * servidor en lugar de la copia vieja de disco. Va ligada al id del proyecto: nunca se entrega bajo otro id.
+     */
+    setCopiaMem(projectId, texto) { _copiaMem = (projectId && typeof texto === "string") ? { id: projectId, texto } : null; },
+    getCopiaMem(projectId) { return (_copiaMem && _copiaMem.id === projectId) ? _copiaMem.texto : null; },
+    clearCopiaMem() { _copiaMem = null; },
+
+    /** Guarda una clave en localStorage liberando resguardos por etapas hasta que entra (ver _guardarLiberando). */
+    guardarLiberando(clave, valor, activo) { return _guardarLiberando(clave, valor, activo); },
 
     /** Suelta la base de sincronizacion de un proyecto (si la copia esta desactualizada, esa base ya no sirve y ocupa lugar). */
     liberarBase(projectId) { _clearBase(projectId); },

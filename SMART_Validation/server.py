@@ -3762,23 +3762,30 @@ def _snapshot_guardar_delta(db, proj_id, snapshot_str, now, stamp, code, rev_esp
 
 
 _SECUENCIA_NUL = bytes([92]) + b"u0000"      # los seis caracteres barra-u0000 con los que un JSON escribe un NUL
+_RE_SUSTITUTO_ESCRITO = re.compile(re.escape(bytes([92])) + rb"u[dD][89a-fA-F]")   # barra-u + d8..df: media pareja de sustitutos
+_RE_SUSTITUTO = re.compile("[" + chr(0xD800) + "-" + chr(0xDFFF) + "]")
 
 
-def _tiene_nul(valor) -> bool:
-    """True si algun texto (clave o valor, a cualquier profundidad) de un JSON ya leido contiene el caracter NUL.
-    PostgreSQL no lo admite en un texto (psycopg2 lo rechaza) y SQLite lo guarda: se rechaza igual en los dos."""
-    pila = [valor]
-    while pila:
-        v = pila.pop()
-        if isinstance(v, str):
-            if chr(0) in v:
-                return True
-        elif isinstance(v, dict):
-            pila.extend(v.keys())
-            pila.extend(v.values())
-        elif isinstance(v, list):
-            pila.extend(v)
-    return False
+def _limpiar_texto_json(t: str) -> str:
+    """Un NUL no es contenido: se quita (PostgreSQL no lo admite en un texto y daba 500). Un sustituto suelto (media
+    pareja UTF-16) no se puede codificar en UTF-8 y reventaba al guardar: pasa a U+FFFD."""
+    if chr(0) in t:
+        t = t.replace(chr(0), "")
+    if _RE_SUSTITUTO.search(t):
+        t = _RE_SUSTITUTO.sub(chr(0xFFFD), t)
+    return t
+
+
+def _sanear_json(valor):
+    """Devuelve el JSON ya leido con todos los textos (claves y valores, a cualquier profundidad) sin NUL y sin
+    sustitutos sueltos. El resto del texto queda igual. Puede lanzar RecursionError en anidamientos extremos."""
+    if isinstance(valor, str):
+        return _limpiar_texto_json(valor)
+    if isinstance(valor, dict):
+        return {(_limpiar_texto_json(k) if isinstance(k, str) else k): _sanear_json(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [_sanear_json(v) for v in valor]
+    return valor
 
 
 class SyncHandler(BaseHTTPRequestHandler):
@@ -7668,10 +7675,15 @@ class SyncHandler(BaseHTTPRequestHandler):
             datos = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return _fail(400, "bad_request", "JSON inválido")
-        # Un texto con NUL (en el JSON se escribe barra-u0000) no se puede guardar en PostgreSQL: rechazo limpio en un solo
+        except RecursionError:
+            return _fail(400, "bad_request", "JSON demasiado anidado")
+        # Un NUL (en el JSON, barra-u0000) se quita de todos los textos y un sustituto suelto pasa a U+FFFD: en un solo
         # lugar, igual en SQLite y en PostgreSQL. Buscar la secuencia en los bytes evita recorrer los cuerpos que no la traen.
-        if _SECUENCIA_NUL in raw and _tiene_nul(datos):
-            return _fail(400, "bad_request", "El texto contiene un carácter nulo que no se puede guardar.")
+        if _SECUENCIA_NUL in raw or _RE_SUSTITUTO_ESCRITO.search(raw):
+            try:
+                datos = _sanear_json(datos)
+            except RecursionError:
+                return _fail(400, "bad_request", "JSON demasiado anidado")
         return datos
 
     def _serve_static(self):
