@@ -469,6 +469,7 @@
     // Export al global
     VS.renderDocument = renderDocument;
     VS.armarContenidoDocumento = armarContenidoDocumento;
+    VS.sanitizarGlifos = sanitizeGlyphs;
     VS.estadoMarcaAgua = estadoMarcaAgua;
     VS.registerRenderer = registerRenderer;
     VS.validateDocumentJson = validateDocumentJson;

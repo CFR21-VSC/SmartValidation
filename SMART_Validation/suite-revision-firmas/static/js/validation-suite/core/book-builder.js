@@ -1379,6 +1379,10 @@
             margin: [0, 0, 0, 0]
         });
 
+        // Las partes propias del Libro (portada, prefacio, glosario, marco, indices) tambien pasan por la sustitucion de
+        // glifos que la fuente embebida no cubre (flechas), como los documentos.
+        if (typeof VS.sanitizarGlifos === 'function') VS.sanitizarGlifos(content);
+
         // === Background dinámico ===
         // Página 1 (portada): pinta TODA la página azul DRP sólido,
         // EXCEPTO cuando el diseño de portada es 'formal' (fondo blanco con franja).
@@ -1541,7 +1545,7 @@
                     },
                     {
                         width: 'auto',
-                        text: '↑ Índice',
+                        text: 'Índice',
                         linkToPage: tocPage || 5,
                         fontSize: T.tamano.chico, color: T.color.secundario, alignment: 'center',
                         margin: [0, 14, 0, 0]

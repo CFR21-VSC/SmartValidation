@@ -151,6 +151,15 @@ const FIRMANTES = [
     }, casos[0][1]);
     c.ok(wmProy === null, 'C con proyecto activo el Libro no lleva marca de estado (igual que la individual)');
 
+    // ---------- C2. glifos que la fuente no cubre (flechas) tambien en lo propio del Libro ----------
+    const glifos = await P.evaluate((d) => {
+      const VS = window.ValidationSuite;
+      const dd = VS.bookBuilder.buildDocDefinition([{ type: d.type, data: JSON.parse(JSON.stringify(d)) }], { tomo: 1 });
+      const todo = JSON.stringify(dd.content) + JSON.stringify(dd.footer(7, 60)) + JSON.stringify(dd.header(7, 60));
+      return (todo.match(/[\u2191\u2192\u2194]/g) || []).length;
+    }, casos[0][1]);
+    c.ok(glifos === 0, 'C2 el Libro (preliminares, encabezado y pie) no lleva flechas que la fuente no dibuja (' + glifos + ')');
+
     // ---------- D. Libro completo (dos pasadas) ----------
     const docsLibro = [
       { type: 'URS', data: conFirmas(fx('urs-drp-sis-001')) },
