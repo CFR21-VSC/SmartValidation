@@ -5,7 +5,7 @@ description: Genera el JSON de un documento IRA (Infrastructure Risk Analysis / 
 
 # IRA Generator — Validation Suite
 
-Generador del documento **IRA (Infrastructure Risk Analysis / Análisis de Riesgos de Componentes)** según GAMP 5 §8.2 e ICH Q9 R1.
+Generador del documento **IRA (Infrastructure Risk Analysis / Análisis de Riesgos de Componentes)** según GAMP 5 (2.ª edición) e ICH Q9 R1.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) para reglas comunes (anchos de tabla, márgenes, sub-headers de grupo, etc.). Este skill solo cubre lo específico del IRA.
 
@@ -137,7 +137,7 @@ mitigación en el IRA.
     "escalaRiesgo": "v2",
     "extras": {
       "Componentes evaluados": "<N> (<SW> Software / <INF> Infraestructura / <SEC> Seguridad)",
-      "Metodología": "Riesgo = S × P × D (escala de riesgo v2) | GAMP 5 §8.2 | ICH Q9 R1",
+      "Metodología": "Riesgo = S × P × D (escala de riesgo v2) | GAMP 5 (2.ª edición) | ICH Q9 R1",
       "Fuente de datos": "SOP-ADM-<CODE> v<X> | MAN-<CODE> v<X>"
     }
   },
@@ -320,7 +320,7 @@ Tabla 2 columnas (`Código | Título`). Incluir SIEMPRE:
 - HLRA del paquete actual
 - SOP-ADM (fuente de componentes)
 - MAN del sistema
-- GAMP 5 §8.2 — 2da Ed. 2022 (Installation Qualification)
+- GAMP 5 (2.ª edición, 2022)
 - ICH Q9 R1 (2023)
 
 ## Reglas de contenido

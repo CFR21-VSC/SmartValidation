@@ -121,7 +121,7 @@ Mismo header que PIQ + secciones extras. Estructura completa del JSON raíz:
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría GAMP del paquete>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "escalaRiesgo": "<la misma que declara el PIQ ejecutado>",
     "extras": {
       "Protocolo ejecutado": "PIQ-<CODE> v<X>",

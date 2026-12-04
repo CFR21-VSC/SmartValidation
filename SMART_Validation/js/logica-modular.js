@@ -3845,7 +3845,7 @@ async function buildAexFromGestor() {
                             ? 'Hay ' + testsAlcance.length + ' Test Cases registrados sin fotos adjuntas. Use "Cargar fotos reales (JSON)" en el menú principal para importar las evidencias del protocolo y generar el AEX completo.'
                             : 'No se ha capturado evidencia documentada en esta sesión. Este anexo se emite vacío como registro estructural.')
                         : ('Los ' + testsConEvidencia.length + ' Test Cases ejecutados con evidencia documentada arrojan: ' + stats.PASS + ' PASS, ' + stats.FAIL + ' FAIL, ' + stats.OBS + ' OBS' + (stats.NA ? ', ' + stats.NA + ' NA' : '') + '. Total de ' + totalEvidencias + ' evidencias capturadas formalmente.'),
-                    'La evidencia capturada cumple los requisitos de integridad y trazabilidad establecidos en 21 CFR Part 11 §11.10(b) y EU Annex 11 §9. Cada captura está vinculada a su Test Case origen, su requisito URS y su componente IRA correspondiente (cuando aplica).',
+                    'La evidencia capturada cumple los requisitos de integridad y trazabilidad establecidos en 21 CFR Part 11 §11.10(b) y EU GMP Anexo 11. Cada captura está vinculada a su Test Case origen, su requisito URS y su componente IRA correspondiente (cuando aplica).',
                     stats.FAIL > 0
                         ? 'DECISIÓN: APROBADO CON OBSERVACIONES — existen TCs con resultado FAIL que requieren no conformidad documentada y CAPA antes del cierre formal.'
                         : ((stats.OBS > 0)

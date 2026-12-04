@@ -112,7 +112,7 @@ A diferencia del IOQ, el IPQ debe **explicitar las métricas observadas** vs los
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría GAMP del paquete>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "extras": {
       "Protocolo ejecutado": "PPQ-<CODE> v<X>",
       "Fecha de ejecución": "<DD/MM/AAAA>",

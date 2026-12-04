@@ -52,7 +52,7 @@ Generador del documento **RIQ (Reporte de Calificación IQ — Liberación de Et
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "extras": {
       "Etapa cubierta": "PIQ → IIQ → RIQ",
       "Documento base (Informe)": "IIQ-<CODE> v<X>",

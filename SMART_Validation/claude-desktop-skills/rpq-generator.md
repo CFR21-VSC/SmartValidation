@@ -42,7 +42,7 @@ Generador del documento **RPQ (Reporte de Calificación PQ — Liberación de Et
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "extras": {
       "Etapa cubierta": "PPQ → IPQ → RPQ",
       "Documento base (Informe)": "IPQ-<CODE> v<X>",

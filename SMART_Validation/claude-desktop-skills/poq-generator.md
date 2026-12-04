@@ -112,7 +112,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
     "status": "Aprobado",
     "processOwner": "<nombre>",
     "gampCategory": "<categoría GAMP del paquete>",
-    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 §8 | FDA CSA 2022",
+    "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "extras": {
       "URL Sistema": "<URL>",
       "Documento base (RA/RAI)": "RAI-<CODE> v<X> — <N> riesgos funcionales",
@@ -174,7 +174,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
    - Aceptación del enfoque CSA aplicado al OQ.
 
 8. **REFERENCIAS** (`tipo: "tabla"`)
-   - FDA Draft Guidance 2022 (CSA), GAMP 5 §8.3 (OQ), ICH Q9 R1, ANMAT, EU Annex 11, 21 CFR Part 11.
+   - FDA Draft Guidance 2022 (CSA), GAMP 5 (2.ª edición), ICH Q9 R1, ANMAT, EU Annex 11, 21 CFR Part 11.
 
 ## Cantidad típica de TCs por sistema
 

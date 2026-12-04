@@ -107,7 +107,7 @@ Defaults: `estricta: false`, `mostrarCaja: true`.
 Texto en 2 párrafos. Mencionar SIEMPRE:
 - Vincula cada URS con su cadena completa de trazabilidad.
 - Cada URS está trazado a (a) RA, (b) PIQ cuando aplica, (c) POQ siempre.
-- Trazabilidad bidireccional es requisito GAMP 5 §7.4.
+- Trazabilidad bidireccional es requisito GAMP 5 (2.ª edición).
 
 ### 2. ALCANCE (`tipo: "lista-incluido-excluido"`)
 
@@ -125,7 +125,7 @@ Texto en 2 párrafos. Mencionar SIEMPRE:
 
 ### 3. METODOLOGÍA Y LEYENDA DE COLUMNAS
 
-Sub-sección 3.1 con texto explicando la metodología URS→Riesgo→Calificación (GAMP 5 §7.4).
+Sub-sección 3.1 con texto explicando la metodología URS→Riesgo→Calificación (GAMP 5, 2.ª edición).
 
 Tabla "LEYENDA DE COLUMNAS" con descripción de cada columna de la matriz principal.
 
