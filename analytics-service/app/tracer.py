@@ -15,6 +15,7 @@ import io
 from typing import Any
 
 from . import identificadores as ident
+from .lector import leer
 from .documentos import agrupar_por_tipo, sanear, tipo_de_clave
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
@@ -76,23 +77,16 @@ def _urs_desc_col(sec: dict) -> int | None:
 def _extract_urs_rows(urs_doc: dict) -> list[dict]:
     """Extrae filas de URS: {ursId, description, tipo}.
 
-    La descripcion es el texto del requisito: la columna que indican los encabezados o, si la
-    tabla no los trae, la tercera (id, fuente/referencia, texto), como hace tracer.js. La segunda
-    columna es la referencia al procedimiento y no se usa como descripcion.
+    Lee la lista `requisitos` del esquema URS (lector.py): la descripcion es la columna que indican los
+    encabezados de la tabla o, si no los trae, la tercera (id, fuente, texto); la segunda columna es la referencia
+    al procedimiento y solo se usa si la fila no llega a la tercera.
     """
     rows = []
-    for sec in urs_doc.get('secciones', []):
-        desc_col = _urs_desc_col(sec)
-        for fila in sec.get('filas', []):
-            if not isinstance(fila, list) or not fila:
-                continue
-            urs_id = _id_de(_text(fila[0]), ident.FAMILIAS_URS)
-            if not urs_id:
-                continue
-            col = desc_col if desc_col is not None and desc_col > 0 else 2
-            desc = _text(fila[col]) if len(fila) > col else (_text(fila[1]) if len(fila) > 1 else '')
-            tipo = 'NF' if _es_nf(urs_id) else 'F'
-            rows.append({'ursId': urs_id, 'description': desc, 'tipo': tipo})
+    for r in leer(urs_doc, 'urs').registros('requisitos'):
+        urs_id = r.canonico if r.id is not None and r.id.familia in ident.FAMILIAS_URS else None
+        if not urs_id:
+            continue
+        rows.append({'ursId': urs_id, 'description': r.texto('descripcion'), 'tipo': 'NF' if _es_nf(urs_id) else 'F'})
     return rows
 
 
@@ -108,97 +102,74 @@ def _extract_ra_risks(ra_doc: dict) -> dict[str, dict]:
     """
     escala, _desconocida = escala_de_ra(ra_doc)
     risks: dict[str, dict] = {}
-    for sec in ra_doc.get('secciones', []):
-        for fila in sec.get('filas', []):
-            if isinstance(fila, dict):
-                # Formato objeto: { "id": "RA-001", "urs": "URS-001", "S": 3, "P": 2, "D": 2 }
-                ra_id = _id_de(str(fila.get('id', '')).strip(), ('RA',))
-                if not ra_id:
-                    continue
-                urs_ids = ident.leer_referencias(fila.get('urs', ''), ident.FAMILIAS_URS)
-                c = clasificar_riesgo(fila.get('S'), fila.get('P'), fila.get('D'), escala)
-                risks[ra_id] = {
-                    'score': c['nivel'] or '', 'ursIds': urs_ids, 'indice': c['indice'], 'escala': escala,
-                    'S': c['S'], 'P': c['P'], 'D': c['D'], 'fueraDeRango': c['fuera_de_rango'],
-                }
-
-            elif isinstance(fila, list) and len(fila) >= 2:
-                # Formato array heredado: [{ text: "RA-001" }, ..., { text: "CRÍTICO" }]
-                ra_id = _id_de(_text(fila[0]), ('RA',))
-                if not ra_id:
-                    continue
-                texto = _text(fila[-1]).upper()
-                risks[ra_id] = {'score': nivel_de_texto(texto) or texto, 'ursIds': [], 'indice': None,
-                                'escala': escala, 'fueraDeRango': []}
+    for r in leer(ra_doc, 'ra').registros('riesgos'):
+        ra_id = r.canonico if r.id is not None and r.id.familia == 'RA' else None
+        if not ra_id:
+            continue
+        if r.forma == 'objeto':
+            # Formato objeto: { "id": "RA-001", "urs": "URS-001", "S": 3, "P": 2, "D": 2 }
+            urs_ids = ident.leer_referencias(r.valor('urs', ''), ident.FAMILIAS_URS)
+            c = clasificar_riesgo(r.valor('S'), r.valor('P'), r.valor('D'), escala)
+            risks[ra_id] = {
+                'score': c['nivel'] or '', 'ursIds': urs_ids, 'indice': c['indice'], 'escala': escala,
+                'S': c['S'], 'P': c['P'], 'D': c['D'], 'fueraDeRango': c['fuera_de_rango'],
+            }
+        elif r.n_celdas >= 2:
+            # Formato array heredado: [{ text: "RA-001" }, ..., { text: "CRÍTICO" }]; no trae los URS de forma fiable
+            texto = r.texto('nivel').upper()
+            risks[ra_id] = {'score': nivel_de_texto(texto) or texto, 'ursIds': [], 'indice': None,
+                            'escala': escala, 'fueraDeRango': []}
 
     return risks
 
 
-def _extract_tcs_from_protocol(proto_doc: dict) -> list[dict]:
+def _extract_tcs_from_protocol(proto_doc: dict, tipo: str = 'poq') -> list[dict]:
     """
-    Extrae TCs de un protocolo (PIQ/POQ/PPQ).
+    Extrae TCs de un protocolo (PIQ/POQ/PPQ), con la lista `tcs` del esquema de su tipo.
     Deduplica por tcId para evitar contar TCs que aparecen en múltiples secciones.
     """
     seen: set[str] = set()
     tcs: list[dict] = []
-    for sec in proto_doc.get('secciones', []):
-        for tc in sec.get('tcs', []):
-            tc_id = _id_de(str(tc.get('tcId', '')).strip(), ident.FAMILIAS_TC)
-            if not tc_id or tc_id in seen:
-                continue
-            seen.add(tc_id)
+    for r in leer(proto_doc, tipo).registros('tcs'):
+        tc_id = r.canonico if r.id is not None and r.id.familia in ident.FAMILIAS_TC else None
+        if not tc_id or tc_id in seen:
+            continue
+        seen.add(tc_id)
 
-            urs_ids = ident.leer_referencias(tc.get('ursVinculados', tc.get('ursId', '')), ident.FAMILIAS_URS)
+        urs_ids = ident.leer_referencias(r.valor('ursVinculados', ''), ident.FAMILIAS_URS)
 
-            phase = 'IQ' if '-IQ-' in tc_id else ('OQ' if '-OQ-' in tc_id else 'PQ')
-            tcs.append({
-                'tcId':          tc_id,
-                'ursVinculados': urs_ids,
-                'raVinculado':   _ra_ref(tc.get('raVinculado', tc.get('raId', ''))),
-                'nivel':         str(tc.get('profundidad', tc.get('nivel', tc.get('nivelPrueba', '')))).strip(),
-                'raScore':       tc.get('raScore'),
-                'componente':    str(tc.get('componente', '')).strip(),
-                'phase':         phase,
-            })
+        phase = 'IQ' if '-IQ-' in tc_id else ('OQ' if '-OQ-' in tc_id else 'PQ')
+        tcs.append({
+            'tcId':          tc_id,
+            'ursVinculados': urs_ids,
+            'raVinculado':   _ra_ref(r.texto('raVinculado')),
+            'nivel':         r.texto('nivel'),
+            'raScore':       r.valor('raScore'),
+            'componente':    r.texto('componente'),
+            'phase':         phase,
+        })
     return tcs
 
 
 def _extract_mtr_rows(mtr_doc: dict) -> list[dict]:
     """
-    Extrae filas de la MTR.
+    Extrae filas de la MTR (lista `filas` del esquema MTR).
     Soporta dos formatos:
       - dict moderno: { ursId, tcIq, tcOq, tcPq, raId, criticidad, modulo, ... }
       - array legacy: [{ text: "URS-001" }, ..., tcIq_cell, tcOq_cell, tcPq_cell]
+    Una celda sin dato (ausente o null) se lee como "—" (sin TC asignado), no como el texto "None".
     """
     rows = []
-    for sec in mtr_doc.get('secciones', []):
-        if sec.get('tipo') not in ('tabla-trazabilidad', 'tabla', None):
-            pass  # incluir igualmente — puede ser cualquier sección con filas
-        for fila in sec.get('filas', []):
-            if isinstance(fila, dict):
-                # Formato moderno (tabla-trazabilidad)
-                if fila.get('subheader') is not None:
-                    continue  # separador de módulo, ignorar
-                urs_id = _id_de(str(fila.get('ursId', '')).strip(), ident.FAMILIAS_URS)
-                if not urs_id:
-                    continue
-                rows.append({
-                    'ursId': urs_id,
-                    'tcIQ':  str(fila.get('tcIq', fila.get('tcIQ', '—'))).strip(),
-                    'tcOQ':  str(fila.get('tcOq', fila.get('tcOQ', '—'))).strip(),
-                    'tcPQ':  str(fila.get('tcPq', fila.get('tcPQ', '—'))).strip(),
-                })
-            elif isinstance(fila, list) and fila:
-                # Formato legacy: lista de celdas { text: "..." }
-                urs_id = _id_de(_text(fila[0]), ident.FAMILIAS_URS)
-                if not urs_id:
-                    continue
-                rows.append({
-                    'ursId': urs_id,
-                    'tcIQ':  _text(fila[2]) if len(fila) > 2 else '—',
-                    'tcOQ':  _text(fila[3]) if len(fila) > 3 else '—',
-                    'tcPQ':  _text(fila[4]) if len(fila) > 4 else '—',
-                })
+    for r in leer(mtr_doc, 'mtr').registros('filas'):
+        urs_id = r.canonico if r.id is not None and r.id.familia in ident.FAMILIAS_URS else None
+        if not urs_id:
+            continue
+        rows.append({
+            'ursId': urs_id,
+            'tcIQ':  r.texto('tcIq') or '—',
+            'tcOQ':  r.texto('tcOq') or '—',
+            'tcPQ':  r.texto('tcPq') or '—',
+        })
     return rows
 
 
@@ -239,7 +210,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     all_tcs: list[dict] = []
     global_seen: set[str] = set()
     for k in proto_keys:
-        for tc in _extract_tcs_from_protocol(documents[k]):
+        for tc in _extract_tcs_from_protocol(documents[k], k):
             if tc['tcId'] not in global_seen:
                 global_seen.add(tc['tcId'])
                 all_tcs.append(tc)

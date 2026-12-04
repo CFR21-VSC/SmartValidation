@@ -1,0 +1,12 @@
+{
+ "descripcion": "El tipo de URS-001 es un objeto (va texto), el procedimiento de un TC es un texto (va lista de pasos) y el grupo de otro es una lista (va texto). Avisos: el analisis sigue en OK.",
+ "estado": "OK",
+ "hallazgos": {
+  "campo-obligatorio-faltante": [],
+  "campo-de-tipo-incorrecto": [
+   "URS-001:tipo",
+   "POQ-001:procedimiento",
+   "POQ-001:grupo"
+  ]
+ }
+}

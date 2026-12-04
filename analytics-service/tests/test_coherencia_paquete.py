@@ -43,8 +43,13 @@ def matriz(*tcs, tipo='matriz-tc'):
     return {'tipo': tipo, 'titulo': 'MATRIZ', 'tcs': list(tcs)}
 
 
+# Avisos de campos segun el esquema (paso 3.3): los documentos minimos de estas pruebas no los completan; tienen sus
+# propias pruebas en test_campos_esquema.py.
+_AVISOS_DE_ESQUEMA = ('campo-obligatorio-faltante', 'campo-de-tipo-incorrecto')
+
+
 def tipos(r):
-    return [h['tipo'] for h in r['hallazgos']]
+    return [h['tipo'] for h in r['hallazgos'] if h['tipo'] not in _AVISOS_DE_ESQUEMA]
 
 
 def correr(**docs):

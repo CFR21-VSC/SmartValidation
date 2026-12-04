@@ -1,0 +1,221 @@
+{
+ "projectId": "PLA-001",
+ "documents": {
+  "urs": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "URS-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla",
+     "titulo": "REQUISITOS",
+     "columnas": [
+      "URS-ID",
+      "Fuente",
+      "El sistema DEBERÁ...",
+      "Tipo",
+      "Criticidad"
+     ],
+     "filas": [
+      [
+       "URS-001",
+       "SOP-PRUEBA 1.1",
+       "El sistema DEBERÁ cumplir el requisito 1",
+       "M",
+       ""
+      ],
+      [
+       "URS-002",
+       "SOP-PRUEBA 1.1",
+       "El sistema DEBERÁ cumplir el requisito 2",
+       "M",
+       "ALTA"
+      ],
+      [
+       "URS-003",
+       "SOP-PRUEBA 1.1",
+       "El sistema DEBERÁ cumplir el requisito 3",
+       "M",
+       "ALTA"
+      ]
+     ]
+    }
+   ]
+  },
+  "ra": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "RA-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla-fmea",
+     "titulo": "RIESGOS",
+     "filas": [
+      {
+       "id": "RA-001",
+       "urs": "URS-001",
+       "peligro": "Falla 1",
+       "S": 1,
+       "P": 1,
+       "D": 1,
+       "control": "Control de prueba",
+       "RR": 1
+      },
+      {
+       "id": "RA-002",
+       "urs": "URS-002",
+       "peligro": "Falla 2",
+       "S": 1,
+       "P": 1,
+       "D": 1,
+       "control": "Control de prueba",
+       "RR": 1
+      },
+      {
+       "id": "RA-003",
+       "urs": "URS-003",
+       "peligro": "Falla 3",
+       "S": 1,
+       "P": 1,
+       "D": 1,
+       "control": "Control de prueba",
+       "RR": 1
+      }
+     ]
+    }
+   ]
+  },
+  "poq": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "POQ-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla-test-case",
+     "titulo": "CASOS DE PRUEBA",
+     "tcs": [
+      {
+       "tcId": "TC-OQ-001",
+       "titulo": "Verificar requisito 1",
+       "tipoTC": "POSITIVO",
+       "raScore": 1,
+       "nivel": "BAJO",
+       "ursVinculados": [
+        "URS-001"
+       ],
+       "raVinculado": "RA-001",
+       "objetivo": "Objetivo de prueba",
+       "procedimiento": [
+        {
+         "paso": 1,
+         "instruccion": "Hacer algo",
+         "resultadoEsperado": "Resultado"
+        }
+       ],
+       "criterioAceptacion": "Se cumple el criterio"
+      },
+      {
+       "tcId": "TC-OQ-002",
+       "titulo": "Verificar requisito 2",
+       "tipoTC": "POSITIVO",
+       "grupo": "Grupo de prueba",
+       "raScore": 1,
+       "nivel": "BAJO",
+       "ursVinculados": [
+        "URS-002"
+       ],
+       "raVinculado": "RA-002",
+       "objetivo": "   ",
+       "procedimiento": [
+        {
+         "paso": 1,
+         "instruccion": "Hacer algo",
+         "resultadoEsperado": "Resultado"
+        }
+       ],
+       "criterioAceptacion": "Se cumple el criterio"
+      },
+      {
+       "tcId": "TC-OQ-003",
+       "titulo": "Verificar requisito 3",
+       "tipoTC": "POSITIVO",
+       "grupo": "Grupo de prueba",
+       "raScore": 1,
+       "nivel": "BAJO",
+       "ursVinculados": [
+        "URS-003"
+       ],
+       "raVinculado": "RA-003",
+       "objetivo": "Objetivo de prueba",
+       "procedimiento": [
+        {
+         "paso": 1,
+         "instruccion": "Hacer algo",
+         "resultadoEsperado": "Resultado"
+        }
+       ],
+       "criterioAceptacion": "Se cumple el criterio"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "descripcion": "Los tres documentos tienen la lista de registros vacia: no hay requisitos que medir (NO_DATA) y no hay campos que verificar.",
+ "estado": "NO_DATA",
+ "hallazgos": {
+  "campo-obligatorio-faltante": [],
+  "campo-de-tipo-incorrecto": []
+ }
+}

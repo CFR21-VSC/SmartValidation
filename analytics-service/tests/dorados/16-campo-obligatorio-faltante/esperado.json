@@ -1,0 +1,12 @@
+{
+ "descripcion": "URS-001 sin criticidad, un TC sin grupo y otro con el objetivo vacio. Son solo avisos: el analisis sigue en OK.",
+ "estado": "OK",
+ "hallazgos": {
+  "campo-obligatorio-faltante": [
+   "URS-001:criticidad",
+   "POQ-001:grupo",
+   "POQ-001:objetivo"
+  ],
+  "campo-de-tipo-incorrecto": []
+ }
+}

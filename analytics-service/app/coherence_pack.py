@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from . import identificadores as ident
+from .lector import leer
 from .documentos import agrupar_por_tipo, sanear
 from .riesgo import (
     riesgos_fuera_de_escala, componentes_ira, leer_hlra, riesgos_evra, escala_de_documento,
@@ -80,72 +81,31 @@ def _cell(v: Any) -> str:
 
 
 # ── Extractores de IDs por tipo de documento ─────────────────────────────────
+# Leen con el esquema del tipo (lector.py). Devuelven el id tal cual esta escrito: un id mal formado se informa
+# mas abajo y no se pierde. Solo cuentan los registros cuyo id es (o parece) de la familia pedida.
+
+def _crudos(doc: dict, tipo: str, lista: str, familias: tuple) -> list[str]:
+    return [r.id_crudo for r in leer(doc, tipo).registros(lista) if r.familia in familias]
+
 
 def _ids_urs(doc: dict) -> list[str]:
-    ids = []
-    for sec in doc.get('secciones', []):
-        for fila in sec.get('filas', []):
-            if isinstance(fila, list) and fila:
-                v = _cell(fila[0])
-            elif isinstance(fila, dict):
-                v = str(fila.get('id', fila.get('ursId', ''))).strip()
-            else:
-                continue
-            if _family(v) in ('URS', 'URS-NF'):
-                ids.append(v)
-    return ids
+    return _crudos(doc, 'URS', 'requisitos', ('URS', 'URS-NF'))
 
 
-def _ids_ra(doc: dict) -> list[str]:
-    ids = []
-    for sec in doc.get('secciones', []):
-        for fila in sec.get('filas', []):
-            if isinstance(fila, dict):
-                v = str(fila.get('id', '')).strip()
-            elif isinstance(fila, list) and fila:
-                v = _cell(fila[0])
-            else:
-                continue
-            if _family(v) == 'RA':
-                ids.append(v)
-    return ids
+def _ids_ra(doc: dict, tipo: str = 'RA') -> list[str]:
+    return _crudos(doc, tipo, 'riesgos', ('RA',))
 
 
-def _ids_tc(doc: dict) -> list[str]:
-    ids = []
-    for sec in doc.get('secciones', []):
-        for tc in sec.get('tcs', []):
-            v = str(tc.get('tcId', '')).strip()
-            if _family(v) in ('TC-IQ', 'TC-OQ', 'TC-PQ'):
-                ids.append(v)
-    return ids
+def _ids_tc(doc: dict, tipo: str = 'POQ') -> list[str]:
+    return _crudos(doc, tipo, 'tcs', ('TC-IQ', 'TC-OQ', 'TC-PQ'))
 
 
 def _ids_frs(doc: dict) -> list[str]:
-    ids = []
-    for sec in doc.get('secciones', []):
-        for fila in sec.get('filas', []):
-            if isinstance(fila, list) and fila:
-                v = _cell(fila[0])
-            elif isinstance(fila, dict):
-                v = str(fila.get('id', fila.get('frsId', ''))).strip()
-            else:
-                continue
-            if _family(v) in ('FRS', 'FRS-IF'):
-                ids.append(v)
-    return ids
+    return _crudos(doc, 'FRS', 'requisitos', ('FRS', 'FRS-IF'))
 
 
 def _ids_comp(doc: dict) -> list[str]:
-    ids = []
-    for sec in doc.get('secciones', []):
-        for fila in sec.get('filas', []):
-            v = _cell(fila[0]) if isinstance(fila, list) and fila else ''
-            if not v and isinstance(fila, dict):
-                v = str(fila.get('id', '')).strip()
-            if _family(v) == 'COMP':
-                ids.append(v)
-    return ids
+    return _crudos(doc, 'IRA', 'componentes', ('COMP',))
 
 
 # ── Analizador de secuencias ──────────────────────────────────────────────────
@@ -213,40 +173,32 @@ def _analyze_sequence(prefix: str, raw_ids: list[str]) -> dict:
 
 # ── Extracción de referencias cruzadas (qué URS cita cada RA / TC) ───────────
 
-def _ra_urs_links(ra_doc: dict) -> dict[str, list[str]]:
+def _ra_urs_links(ra_doc: dict, tipo: str = 'RA') -> dict[str, list[str]]:
     """RA-ID → [URS-IDs que cita]"""
     links: dict[str, list[str]] = {}
-    for sec in ra_doc.get('secciones', []):
-        for fila in sec.get('filas', []):
-            if isinstance(fila, dict):
-                ra_id = str(fila.get('id', '')).strip()
-                urs_raw = fila.get('urs', fila.get('ursVinculados', ''))
-            elif isinstance(fila, list) and len(fila) >= 2:
-                ra_id = _cell(fila[0])
-                urs_raw = _cell(fila[1])
-            else:
+    for r in leer(ra_doc, tipo).registros('riesgos'):
+        if r.id is None or r.id.familia != 'RA':
+            continue
+        if r.forma == 'fila':
+            if r.n_celdas < 2:
                 continue
-            i = ident.identificar(ra_id)
-            if not i or i.familia != 'RA':
-                continue
-            links[i.canonico] = ident.leer_referencias(urs_raw, ident.FAMILIAS_URS)
+            urs_raw = r.texto('urs')
+        else:
+            urs_raw = r.valor('urs', '')
+        links[r.id.canonico] = ident.leer_referencias(urs_raw, ident.FAMILIAS_URS)
     return links
 
 
-def _tc_links(doc: dict) -> list[dict]:
+def _tc_links(doc: dict, tipo: str = 'POQ') -> list[dict]:
     """Lista de {tcId, ursVinculados, raVinculado} por TC en protocolos."""
     tcs = []
-    for sec in doc.get('secciones', []):
-        for tc in sec.get('tcs', []):
-            tc_id = str(tc.get('tcId', '')).strip()
-            parsed = _parse_id(tc_id)
-            if not parsed or parsed[0] not in ('TC-IQ', 'TC-OQ', 'TC-PQ'):
-                continue
-            tc_id = parsed[2]
-            urs_ids = ident.leer_referencias(tc.get('ursVinculados', tc.get('ursId', '')), ident.FAMILIAS_URS)
-            ra = ident.identificar(str(tc.get('raVinculado', tc.get('raId', ''))).strip())
-            ra_id = ra.canonico if ra and ra.familia == 'RA' else ''
-            tcs.append({'tcId': tc_id, 'ursVinculados': urs_ids, 'raVinculado': ra_id})
+    for r in leer(doc, tipo).registros('tcs'):
+        if r.id is None or r.id.familia not in ('TC-IQ', 'TC-OQ', 'TC-PQ'):
+            continue
+        urs_ids = ident.leer_referencias(r.valor('ursVinculados', ''), ident.FAMILIAS_URS)
+        ra = ident.identificar(r.texto('raVinculado'))
+        ra_id = ra.canonico if ra and ra.familia == 'RA' else ''
+        tcs.append({'tcId': r.id.canonico, 'ursVinculados': urs_ids, 'raVinculado': ra_id})
     return tcs
 
 
@@ -310,16 +262,16 @@ def build_coherence_pack(
                 (all_frs_if if _family(v) == 'FRS-IF' else all_frs).append(v)
 
         elif doc_type in ('HLRA', 'RA'):
-            ids_doc = _ids_ra(doc)
+            ids_doc = _ids_ra(doc, doc_type)
             all_ra.extend(ids_doc)
-            ra_urs_links.update(_ra_urs_links(doc))
+            ra_urs_links.update(_ra_urs_links(doc, doc_type))
 
         elif doc_type == 'IRA':
             ids_doc = _ids_comp(doc)
             all_comp.extend(ids_doc)
 
         elif doc_type in ('PIQ', 'POQ', 'PPQ', 'IOQ'):
-            tcs = ids_doc = _ids_tc(doc)
+            tcs = ids_doc = _ids_tc(doc, doc_type)
             for v in tcs:
                 fam = _family(v)
                 clave = (_parse_id(v) or (None, None, v))[2]   # id canonico (o el texto, si no se puede leer)
@@ -329,7 +281,7 @@ def build_coherence_pack(
                     all_tc_oq.append(v); _seen_oq.add(clave)
                 elif fam == 'TC-PQ' and clave not in _seen_pq:
                     all_tc_pq.append(v); _seen_pq.add(clave)
-            all_tc_details.extend(_tc_links(doc))
+            all_tc_details.extend(_tc_links(doc, doc_type))
 
         else:
             ids_doc = []

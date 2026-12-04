@@ -1,0 +1,8 @@
+{
+ "descripcion": "Dos documentos de tipos sin esquema (aex y uno inventado): se leen como hasta ahora, o sea no se leen (sus ids no cuentan como requisitos ni como referencias) y no se les verifica ningun campo. El motor lo avisa en las notas.",
+ "estado": "OK",
+ "hallazgos": {
+  "campo-obligatorio-faltante": [],
+  "campo-de-tipo-incorrecto": []
+ }
+}

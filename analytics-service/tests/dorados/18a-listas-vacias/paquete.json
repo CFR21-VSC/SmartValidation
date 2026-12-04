@@ -1,0 +1,105 @@
+{
+ "projectId": "PLA-001",
+ "documents": {
+  "urs": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "URS-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla",
+     "titulo": "REQUISITOS",
+     "columnas": [
+      "URS-ID",
+      "Fuente",
+      "El sistema DEBERÁ...",
+      "Tipo",
+      "Criticidad"
+     ],
+     "filas": []
+    }
+   ]
+  },
+  "ra": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "RA-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla-fmea",
+     "titulo": "RIESGOS",
+     "filas": []
+    }
+   ]
+  },
+  "poq": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "POQ-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla-test-case",
+     "titulo": "CASOS DE PRUEBA",
+     "tcs": []
+    }
+   ]
+  }
+ }
+}
