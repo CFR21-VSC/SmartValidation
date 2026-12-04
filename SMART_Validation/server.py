@@ -51,7 +51,8 @@ except ImportError:
 
 # Estado en memoria (no persistente; se pierde al reiniciar el servidor)
 SESSIONS = {}
-SESSION_TTL = 3600  # 1 hora
+SESSION_TTL = 3600  # 1 hora de inactividad: cada uso del celular la renueva (SESSION_MAX_AGE es el tope absoluto)
+SESSION_MAX_AGE = 12 * 3600  # 12 horas desde que se abrió: nunca se renueva más allá de esto
 MAX_SESSION_BYTES = 50 * 1024 * 1024  # 50 MB — límite acumulado de imágenes por sesión
 MAX_PHOTO_BYTES = 15 * 1024 * 1024     # 15 MB por foto
 MAX_PHOTOS_PER_SESSION = 200           # SEC-FIX-SYNC04: límite de cantidad de fotos por sesión
@@ -226,6 +227,27 @@ def _db_init():
             expires_at   REAL
         );
         CREATE INDEX IF NOT EXISTS idx_sync_sess_exp ON sync_sessions(expires_at);
+
+        CREATE TABLE IF NOT EXISTS mobile_photos (
+            photo_id      TEXT PRIMARY KEY,
+            project_id    TEXT NOT NULL,
+            test_id       TEXT NOT NULL,
+            client_id     TEXT NOT NULL,
+            compound_id   TEXT NOT NULL,
+            step          INTEGER,
+            sha256        TEXT NOT NULL,
+            size_bytes    INTEGER DEFAULT 0,
+            meta_json     TEXT DEFAULT '{}',
+            status        TEXT NOT NULL DEFAULT 'pending',
+            session_ref   TEXT DEFAULT '',
+            created_by    TEXT,
+            created_at    REAL,
+            resolved_by   TEXT,
+            resolved_at   REAL,
+            resolved_note TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_mobile_photos_client ON mobile_photos(project_id, client_id);
+        CREATE INDEX IF NOT EXISTS idx_mobile_photos_proj ON mobile_photos(project_id, status);
 
         CREATE TABLE IF NOT EXISTS user_last_project (
             username     TEXT PRIMARY KEY,
@@ -3551,11 +3573,16 @@ def get_local_ip():
     return "127.0.0.1"
 
 
+def _sync_expira(sess: dict) -> float:
+    """Momento (epoch) en que vence una sesion movil: `expires_at` si la sesion lo trae, si no la antiguedad clasica."""
+    return sess.get("expires_at") or (sess["created_at"] + SESSION_TTL)
+
+
 def cleanup_expired_sessions():
     """Eliminar sesiones expiradas de memoria y DB."""
     now = time.time()
     with _RATE_LIMIT_LOCK:
-        expired = [t for t, s in list(SESSIONS.items()) if now - s["created_at"] > SESSION_TTL]
+        expired = [t for t, s in list(SESSIONS.items()) if now > _sync_expira(s)]
         for t in expired:
             SESSIONS.pop(t, None)
     try:
@@ -3640,14 +3667,15 @@ def _get_valid_sync_session(token: str) -> "dict | None":
         return None
     now = time.time()
     sess = SESSIONS.get(token)
-    if sess is not None and now - sess["created_at"] > SESSION_TTL:
+    if sess is not None and now > _sync_expira(sess):
         SESSIONS.pop(token, None)
         sess = None
     if sess is None:
         try:
             db = _get_db()
             row = db.execute(
-                "SELECT session_data, project_id, created_by, created_at FROM sync_sessions WHERE token=? AND expires_at>?",
+                "SELECT session_data, project_id, created_by, created_at, expires_at FROM sync_sessions "
+                "WHERE token=? AND expires_at>?",
                 (token, now)
             ).fetchone()
             if row:
@@ -3656,6 +3684,7 @@ def _get_valid_sync_session(token: str) -> "dict | None":
                     "project_id": row["project_id"] or "",
                     "photos": [],
                     "created_at": row["created_at"],
+                    "expires_at": row["expires_at"],
                     "created_by": row["created_by"] or "",
                 }
                 SESSIONS[token] = sess
@@ -3664,7 +3693,29 @@ def _get_valid_sync_session(token: str) -> "dict | None":
     if sess is not None and not _sync_sesion_vigente(sess):
         _cerrar_sesion_movil(token)
         return None
+    if sess is not None:
+        _renovar_sesion_movil(token, sess, now)
     return sess
+
+
+def _renovar_sesion_movil(token: str, sess: dict, now: float) -> None:
+    """Cada uso valido del celular corre el vencimiento una hora desde ahora, sin pasar de SESSION_MAX_AGE desde que se
+    abrio la sesion. Se escribe en la base a lo sumo cada 5 minutos. Nunca lanza."""
+    try:
+        if now - sess.get("renovada", 0) < 300:
+            return
+        nuevo = min(now + SESSION_TTL, sess["created_at"] + SESSION_MAX_AGE)
+        sess["renovada"] = now
+        if nuevo > _sync_expira(sess):
+            sess["expires_at"] = nuevo
+            _get_db().execute("UPDATE sync_sessions SET expires_at=? WHERE token=?", (nuevo, token))
+    except Exception as e:
+        print(f"[SYNC] no se pudo renovar una sesion movil: {type(e).__name__}")
+
+
+def _sesion_ref(token: str) -> str:
+    """Referencia corta de una sesion movil para contar sus fotos sin guardar el token (que es una credencial)."""
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()[:16]
 
 
 def _reporte_sanear(valor, profundidad: int = 0):
@@ -4874,7 +4925,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             claves_r2 = _claves_r2_planas(db, proj_id) if _r2 is not None and _r2.is_configured() else []
             for etiqueta, tabla in (("evidencias", "evidence_images"), ("ejecuciones", "test_executions"),
                                     ("documentos", "documents"), ("accesos", "project_access"),
-                                    ("sesiones moviles", "sync_sessions"), ("ultimo proyecto", "user_last_project")):
+                                    ("sesiones moviles", "sync_sessions"), ("fotos del celular", "mobile_photos"),
+                                    ("ultimo proyecto", "user_last_project")):
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
                 db.execute(f"DELETE FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -7835,10 +7887,16 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(404, {"error": "Sesion no encontrada o expirada"})
             # El mobile acaba de cargar — marcar como conectado para que el desktop lo detecte
             sess["mobile_connected"] = True
+            try:
+                recibidas = int(_get_db().execute("SELECT COUNT(*) AS n FROM mobile_photos WHERE session_ref=?",
+                                                  (_sesion_ref(token),)).fetchone()["n"])
+            except Exception:
+                recibidas = 0
             return self._send_json(200, {
                 "token": token,
                 "session_data": sess["session_data"],
-                "photos_count": len(sess.get("photos", [])),
+                "project_id": sess.get("project_id") or "",
+                "photos_count": recibidas,
                 "created_at": sess["created_at"],
             })
 
@@ -7853,9 +7911,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             sess = _get_valid_sync_session(token)
             if not sess:
                 return self._send_json(404, {"error": "Sesion no encontrada"})
-            new_photos = [p for p in sess["photos"] if p["uploaded_at"] > since]
+            # Las fotos ya no viajan por el token: quedan guardadas como evidencia pendiente y la PC las pide con su
+            # sesion (GET /api/projects/{id}/mobile-photos). Un token (credencial del celular) no sirve para leer nada.
             return self._send_json(200, {
-                "photos": new_photos,
+                "photos": [],
                 "server_time": time.time(),
                 "mobile_connected": sess.get("mobile_connected", False),
             })
@@ -8336,6 +8395,21 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not session_data:
                 return self._send_json(400, {"error": "session_data requerido"})
 
+            # Refresco: la PC reenvia la lista de pruebas con el token que ya tiene. Si es una sesion vigente de esta misma
+            # persona y proyecto, se actualiza (antes cada guardado dejaba una sesion nueva). Un token ajeno, vencido o
+            # inventado se ignora y se crea una sesion propia (el servidor sigue generando el token).
+            propio = data.get("token")
+            if isinstance(propio, str) and propio:
+                previa = _get_valid_sync_session(propio)
+                if (previa and previa.get("created_by") == user.get("u", "unknown")
+                        and (previa.get("project_id") or "") == safe_project_id):
+                    previa["session_data"] = session_data
+                    try:
+                        _get_db().execute("UPDATE sync_sessions SET session_data=? WHERE token=?",
+                                          (json.dumps(session_data), propio))
+                    except Exception as _e:
+                        print(f"[SYNC] Error actualizando sesion en DB: {type(_e).__name__}")
+                    return self._send_json(200, {"ok": True, "token": propio, "actualizada": True})
             token = secrets.token_urlsafe(32)  # criptográficamente seguro, servidor-generado
             cleanup_expired_sessions()
             if len(SESSIONS) >= MAX_SESSIONS:
@@ -8346,6 +8420,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "project_id": safe_project_id,
                 "photos": [],
                 "created_at": now,
+                "expires_at": now + SESSION_TTL,
                 "created_by": user.get("u", "unknown"),    # se revalida contra la base en cada uso (_sync_sesion_vigente)
             }
             # Persistir en DB para sobrevivir reinicios del servidor
