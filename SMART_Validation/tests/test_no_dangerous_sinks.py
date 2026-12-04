@@ -11,6 +11,8 @@ input de un endpoint HTTP, se convierte directamente en ejecución de código.
 import re
 from pathlib import Path
 
+from _fuentes_servidor import fuente_servidor
+
 SERVER_PY = Path(__file__).resolve().parent.parent / "server.py"
 
 FORBIDDEN_PATTERNS = {
@@ -26,7 +28,7 @@ FORBIDDEN_PATTERNS = {
 }
 
 def _read_server_source() -> str:
-    return SERVER_PY.read_text(encoding="utf-8")
+    return fuente_servidor()  # server.py + sv/**/*.py
 
 
 def test_server_py_exists():
