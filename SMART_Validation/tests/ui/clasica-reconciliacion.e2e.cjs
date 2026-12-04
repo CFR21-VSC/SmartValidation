@@ -167,6 +167,15 @@ const bytesDe = (uri) => Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64');
     await esperar(8000);
     await pActual.waitForFunction(() => typeof saveToStorage === 'function' && Array.isArray(tests), null, { timeout: 30000 });
 
+    // ===== R6. Clave antigua por paso: no genera ninguna subida =====
+    await sembrar(pActual, 'tR6', 'uR6', null, 'nada');
+    await pActual.evaluate(async (img) => { await saveImageToDB('tR6_evidence_1', img, { upload: false }); }, await png(pActual, 7));   // clave antigua (paso 1)
+    const nR6 = puts.length;
+    await pActual.evaluate((a) => reconciliarImagenes(a), A);
+    await esperar(1500);
+    ok(puts.length === nR6 && !(await enIndice(A, 'tR6', 'uR6')), 'R6. una clave antigua por paso presente no genera ninguna subida');
+    ok(await pActual.evaluate(() => [...window._imagenesFaltantes].some(k => k.includes('tR6_evidence_uR6'))), 'R6. y la evidencia queda marcada "falta la imagen"');
+
     // ===== R5. Servidor sin responder al abrir =====
     const kR5 = await sembrar(pActual, 'tR5', 'uR5', await png(pActual, 5), 'local');
     await esperar(2500);

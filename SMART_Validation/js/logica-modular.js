@@ -1506,7 +1506,7 @@ async function _pollTestExecutions() {
 // proyecto (las que dicen las pruebas) con el índice del servidor y, SIEMPRE por huella:
 //   (a) está en el servidor: si la copia de este navegador es la misma (su huella es la guardada o la que se recibió) no hace
 //       nada; si es distinta, gana el servidor (salvo que esa imagen tenga una subida pendiente: la cola va primero);
-//   (b) falta en el servidor y hay copia local: la sube (de a 3), con el estado, la espera y la bandeja de siempre;
+//   (b) falta en el servidor y hay copia local (clave estable; las antiguas por paso se ignoran): la sube (de a 3), con el estado, la espera y la bandeja de siempre;
 //   (c) no está en ningún lado: queda marcada "falta la imagen" y se avisa UNA vez con un resumen;
 //   (d) está en el servidor pero ninguna prueba la nombra: se ignora (la reconciliación del servidor la lista).
 // Si el servidor no responde no se descarta ni se avisa nada: se vuelve a correr al reconectar (vs:reconectado).
@@ -1564,9 +1564,8 @@ async function _reconciliarImagenes(projectId) {
         const srv = indice[aCompuesto(key)];
         let local = await getImageFromDB(key, { serverFallback: false });
         if (!local && typeof ev.image === 'string' && ev.image.startsWith('data:')) local = ev.image;   // solo en memoria
-        if (!local && !srv && ev.step != null && `${t.id}_evidence_${ev.step}` !== key) {
-            local = await getImageFromDB(`${t.id}_evidence_${ev.step}`, { serverFallback: false });      // clave antigua (por paso)
-        }
+        // Las claves antiguas por paso (<prueba>_evidence_<paso>) NO se usan para subir: son globales al navegador y podrían
+        // traer la imagen de otro proyecto. Si no hay copia con la clave estable, la evidencia queda como "falta la imagen".
         if (srv) {
             if (!local) { bajar.push(key); continue; }
             const h = await huellaDe(local);
