@@ -9,6 +9,7 @@ Cadena: HLRA → VP → URS → RA → (IRA → PIQ) → (VP scope → protocolo
 import re
 from typing import Any
 from . import identificadores as ident
+from .documentos import sanear
 from .models import CascadeIssue
 from .riesgo import leer_hlra, escala_de_documento
 
@@ -461,7 +462,7 @@ def check_cascade(documents: dict[str, Any]) -> list[CascadeIssue]:
     issues: list[CascadeIssue] = []
 
     # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('HLRA' o 'hlra').
-    documents = {str(k).lower(): v for k, v in (documents or {}).items()}
+    documents = {str(k).lower(): v for k, v in sanear(documents)[0].items()}
 
     hlra = documents.get('hlra', {})
     vp   = documents.get('vp',   {})

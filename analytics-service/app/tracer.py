@@ -15,6 +15,7 @@ import io
 from typing import Any
 
 from . import identificadores as ident
+from .documentos import sanear
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
     PRUEBA_POR_NIVEL, DESCRIPCION_PRUEBA, riesgos_fuera_de_escala,
@@ -205,7 +206,7 @@ def _extract_mtr_rows(mtr_doc: dict) -> list[dict]:
 
 def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('URS' o 'urs').
-    documents = {str(k).lower(): v for k, v in (documents or {}).items()}
+    documents = {str(k).lower(): v for k, v in sanear(documents)[0].items()}
 
     gaps: list[TraceabilityGap]     = []
     coherence: list[CoherenceIssue] = []

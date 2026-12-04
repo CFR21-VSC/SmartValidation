@@ -31,12 +31,6 @@ CONOCIDOS: dict = {
     '08b-documentos-repetidos-requisito-en-el-segundo':
         'Los controles de trazabilidad y el pack leen solo la clave "urs": un requisito que vive en "urs-2" se '
         'informa como referencia rota (informe de coherencia, punto 1; diagnostico 05 M5).',
-    '09b-documentos-rotos':
-        'Un documento con forma imposible (texto, nulo o lista donde va un documento) tira /analyze y /coherence-pack '
-        'con 500 en vez de saltearse: tracer.analyze, coherence_pack (tcs de una seccion nula) y cascade_checker._docfield.',
-    '09c-un-documento-roto-entre-buenos':
-        'Un solo documento con forma imposible (el RA como lista) tira /analyze con 500 y se pierde el analisis de los '
-        'documentos buenos (tracer.analyze y cascade_checker._extras no revisan el tipo del documento).',
     '10-mtr-cita-prueba-inexistente':
         'El tracer da por cubierto un URS si la MTR cita cualquier TC, aunque no exista en ningun protocolo '
         '(tracer.analyze, cobertura por MTR; diagnostico 05 M2). Solo se entera el aviso del paquete.',

@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from . import identificadores as ident
+from .documentos import sanear
 from .riesgo import (
     riesgos_fuera_de_escala, componentes_ira, leer_hlra, riesgos_evra, escala_de_documento,
 )
@@ -262,7 +263,7 @@ def build_coherence_pack(
     """
 
     # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('URS' o 'urs').
-    documents = {str(k).upper(): v for k, v in (documents or {}).items()}
+    documents = {str(k).upper(): v for k, v in sanear(documents)[0].items()}
     generating_for = str(generating_for or '').strip().upper()
 
     # 1. Cosechar todos los IDs por prefijo
