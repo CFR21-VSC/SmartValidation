@@ -66,6 +66,55 @@ const quiere = (n) => { const a = process.argv.slice(2); return !a.length || a.i
       return { ctx, p, id, posts };
     }
 
+    // ===== P1. Dos pestanas del mismo proyecto =====
+    if (quiere('p1')) {
+      console.log('\n=== P1: dos pestanas del mismo proyecto ===');
+      const { ctx, p: A, id, posts } = await abrirProyecto('Proyecto P1', false);
+      const hayAviso = (pg) => pg.evaluate(() => { const d = document.getElementById('avisoProyectoCambiado'); return d ? d.textContent : ''; });
+      // Sin otra pestana: guardar no marca a la propia pestana
+      await A.evaluate(() => { tests[0].name = 'Edicion propia A'; return saveToStorage(); });
+      await esperar(3000);
+      ok(!(await hayAviso(A)), 'P1: la pestana no se marca a si misma al guardar');
+      const antes = posts.length;
+      // Cambiar de proyecto en la misma pestana tampoco la marca
+      await A.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'Otro proyecto P1' }).catch(() => {}));
+      await esperar(4000);
+      const idOtro = await hasta(() => A.evaluate(() => window.ValidationSuite.projects.getActiveId()), 10000);
+      ok(idOtro && idOtro !== id, 'P1: se pudo abrir otro proyecto desde la misma pestana');
+      ok(!(await hayAviso(A)), 'P1: abrir otro proyecto desde la misma pestana no marca la pestana');
+      await A.evaluate((i) => window.ValidationSuite.projects.switchTo(i).catch(() => {}), id);
+      await esperar(4000);
+      await A.waitForFunction(() => window.ValidationSuite && window.ValidationSuite.projects && typeof saveToStorage === 'function', null, { timeout: 30000 });
+      ok((await A.evaluate(() => window.ValidationSuite.projects.getActiveId())) === id, 'P1: se volvio al proyecto original');
+      ok(!(await hayAviso(A)), 'P1: volver al proyecto original tampoco marca la pestana');
+      // Pestana B: mismo proyecto, edita y sube
+      const B = await ctx.newPage();
+      B.on('dialog', (d) => d.accept().catch(() => {}));
+      await B.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+      await B.waitForFunction(() => window.ValidationSuite && window.ValidationSuite.projects && typeof saveToStorage === 'function', null, { timeout: 30000 });
+      await esperar(3000);
+      ok((await B.evaluate(() => window.ValidationSuite.projects.getActiveId())) === id, 'P1: la pestana B abrio el mismo proyecto');
+      await B.evaluate(() => { tests[1].name = 'EDICION DE B'; return saveToStorage(); });
+      const subioB = await hasta(async () => ((await J(`/api/projects/${id}/snapshot`)).snapshot.tests || []).some((t) => t.name === 'EDICION DE B'), 20000);
+      ok(!!subioB, 'P1: la edicion de B llego al servidor');
+      // A queda atrasada: avisa y no sube
+      const avisoA = await hasta(() => hayAviso(A), 8000);
+      ok(avisoA && /modific. en otra pesta/.test(avisoA) && /Recarg/.test(avisoA), 'P1: A muestra «Este proyecto se modifico en otra pestana. Recarga esta pestana para seguir trabajando.»');
+      ok(await A.evaluate(() => !![...document.querySelectorAll('#avisoProyectoCambiado button')].find((x) => /Recargar/.test(x.textContent))), 'P1: el aviso trae el boton Recargar');
+      const n0 = posts.length;
+      await A.evaluate(() => { tests[0].name = 'EDICION DE A (no debe subir)'; return saveToStorage(); });
+      await A.evaluate((i) => window.VS.Storage.syncProject(i, JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}'), undefined, { force: true }), id).catch(() => {});
+      await esperar(6000);
+      const nuevos = posts.slice(n0).filter((x) => x.status === 200);
+      ok(nuevos.length === 0, 'P1: A no hizo ningun POST 200 estando atrasada (' + nuevos.length + ')');
+      const fin = await J(`/api/projects/${id}/snapshot`);
+      ok((fin.snapshot.tests || []).some((t) => t.name === 'EDICION DE B') && !(fin.snapshot.tests || []).some((t) => /no debe subir/.test(t.name)), 'P1: el servidor conserva lo de B y no recibio lo de A');
+      // La revision base de A no tomo la que persistio B
+      const rev = await A.evaluate((i) => window.VS.Storage.getBaseRev(i), id);
+      ok(rev < fin.rev, 'P1: la revision base de A (' + rev + ') no es la que persistio B (' + fin.rev + ')');
+      await ctx.close();
+    }
+
     // ===== P2. Conflicto de un elemento finalizado =====
     if (quiere('p2')) {
       console.log('\n=== P2: conflicto de un elemento finalizado ===');

@@ -204,6 +204,7 @@
     // el proyecto de la otra. Se detecta comparando contra lo que esta misma pestana fijo (03-H2).
     let _idPropio = localStorage.getItem(ACTIVE_ID_KEY) || null;
     let _avisoDesactualizada = false;
+    let _datosAjenos = false;   // otra pestana modifico ESTE proyecto (copia de trabajo o revision): esta copia quedo atrasada
     function setActiveId(id) {
         try { if (global.VS && global.VS.Storage && global.VS.Storage.clearCopiaMem) global.VS.Storage.clearCopiaMem(); } catch (_) {}   // cambio de proyecto
         _idPropio = id || null;
@@ -212,7 +213,7 @@
     }
     /** true si otra pestana cambio el proyecto activo: esta pestana no debe guardar hasta recargarse. */
     function pestanaDesactualizada() {
-        return (localStorage.getItem(ACTIVE_ID_KEY) || null) !== _idPropio;
+        return _datosAjenos || (localStorage.getItem(ACTIVE_ID_KEY) || null) !== _idPropio;
     }
     function _avisarDesactualizada() {
         if (_avisoDesactualizada || !pestanaDesactualizada()) return;
@@ -222,7 +223,9 @@
             d.id = 'avisoProyectoCambiado';
             d.setAttribute('role', 'alert');
             d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#b3261e;color:#fff;padding:10px 16px;font:14px/1.4 sans-serif;text-align:center';
-            d.appendChild(document.createTextNode('Se abrió otro proyecto en otra pestaña. Esta pestaña no guarda cambios para no mezclar proyectos: recargala para seguir. '));
+            d.appendChild(document.createTextNode(_datosAjenos && (localStorage.getItem(ACTIVE_ID_KEY) || null) === _idPropio
+                ? 'Este proyecto se modificó en otra pestaña. Recargá esta pestaña para seguir trabajando. '
+                : 'Se abrió otro proyecto en otra pestaña. Esta pestaña no guarda cambios para no mezclar proyectos: recargala para seguir. '));
             const b = document.createElement('button');
             b.textContent = 'Recargar';
             b.style.cssText = 'margin-left:8px;padding:4px 12px;cursor:pointer';
@@ -231,7 +234,12 @@
             document.body.appendChild(d);
         } catch (_) {}
     }
-    global.addEventListener('storage', (e) => { if (e.key === ACTIVE_ID_KEY) _avisarDesactualizada(); });
+    global.addEventListener('storage', (e) => {
+        if (e.key === ACTIVE_ID_KEY) { _avisarDesactualizada(); return; }
+        // El evento llega solo a las OTRAS pestanas: nunca se marca a si misma. Si otra pestana toco la copia de trabajo o la
+        // revision de este proyecto, lo que hay en pantalla quedo atrasado y subirlo pisaria lo de la otra.
+        if (e.key === 'vscTestsData_v3' || (_idPropio && e.key === '_serverRev_' + _idPropio)) { _datosAjenos = true; _avisarDesactualizada(); }
+    });
 
     // ====================================================================
     // DERIVADOS — stats a partir del snapshot
