@@ -68,7 +68,14 @@ if USE_PG:
             # se conecta en texto plano en silencio si el server no ofrece TLS. Si el
             # DATABASE_URL ya trae su propio sslmode, este kwarg tiene precedencia (lo
             # sube a 'require', nunca lo baja) -- ver psycopg2.extensions.make_dsn().
-            _pg_pool = psycopg2.pool.ThreadedConnectionPool(4, 50, DATABASE_URL, sslmode="require")
+            # Topes de red: sin ellos, una base que no contesta (o un corte silencioso del proxy)
+            # deja el hilo del pedido colgado sin limite. connect_timeout acota el intento de
+            # conexion; los keepalives detectan en ~1 minuto una conexion que murio sin avisar.
+            _pg_pool = psycopg2.pool.ThreadedConnectionPool(
+                4, 50, DATABASE_URL, sslmode="require",
+                connect_timeout=10,
+                keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
+            )
 
     # ── DML pattern translations (SQLite-only syntax → PostgreSQL) ───────────────
     _OR_IGNORE_RE   = re.compile(r'\bINSERT\s+OR\s+IGNORE\b',   re.IGNORECASE)

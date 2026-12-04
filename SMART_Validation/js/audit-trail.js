@@ -1144,9 +1144,8 @@ function captureBeforeContext(fnName, args) {
 
                     // Intentar extraer info de la tabla
                     if (ev.tableHTML) {
-                        const tempDiv = document.createElement('div');
-                        tempDiv.innerHTML = '';
-                        tempDiv.appendChild(new DOMParser().parseFromString(ev.tableHTML, 'text/html').body);   // inerte: sin ejecutar nada
+                        // Se consulta el documento inerte SIN pasarlo al de la pagina: al adoptarlo, un <img onerror> de la tabla se ejecutaba.
+                        const tempDiv = new DOMParser().parseFromString(ev.tableHTML, 'text/html').body;
                         const rows = tempDiv.querySelectorAll('tr');
                         context.tableRows = rows.length;
                         if (rows.length > 0) {
@@ -1365,9 +1364,8 @@ function captureAfterContext(fnName, result, args, error) {
                 if (test.evidences && test.evidences.length > 0) {
                     const lastEvidence = test.evidences[test.evidences.length - 1];
                     if (lastEvidence.tableHTML) {
-                        const tempDiv = document.createElement('div');
-                        tempDiv.innerHTML = '';
-                        tempDiv.appendChild(new DOMParser().parseFromString(lastEvidence.tableHTML, 'text/html').body);   // inerte: sin ejecutar nada
+                        // Se consulta el documento inerte SIN pasarlo al de la pagina: al adoptarlo, un <img onerror> de la tabla se ejecutaba.
+                        const tempDiv = new DOMParser().parseFromString(lastEvidence.tableHTML, 'text/html').body;
                         const rows = tempDiv.querySelectorAll('tr');
                         context.tableRows = rows.length;
                         if (rows.length > 0) {
