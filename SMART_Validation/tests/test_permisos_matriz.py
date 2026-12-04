@@ -187,6 +187,7 @@ _f("R24", "GET", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C
 _f("R24b", "GET", "re:_RE_EVIDENCE_FILE", "accion", "/api/projects/{P}/evidence/{C}/file", "leer_reporte_ejecuciones")
 _f("R25", "GET", "re:_RE_PROJ_PHOTOS", "accion", "/api/projects/{P}/photos", "leer_ejecucion")
 _f("R26", "GET", "re:_RE_PROJ_PHOTO_ID", "accion", "/api/projects/{P}/photos/x", "leer_ejecucion")
+_f("R26b", "GET", "re:_RE_MOBILE_PHOTOS", "accion", "/api/projects/{P}/mobile-photos", "leer_ejecucion")      # paso 1.13
 _f("R27", "GET", "re:_RE_PROJ_SNAPSHOT", "accion", "/api/projects/{P}/snapshot", "leer_ejecucion")
 _f("R28", "GET", "re:_RE_PROJ_REV", "accion", "/api/projects/{P}/rev", "leer_ejecucion")
 _f("R29", "GET", "re:_RE_MAPEO_LIST", "accion", "/api/mapeo/projects", "usar_mapeo")
@@ -236,6 +237,7 @@ _f("R63", "POST", "re:_RE_EVIDENCE_BULK", "accion", "/api/projects/{P}/evidence"
    {"images": {"{P}_TC-IQ-002_1": PNG_URI}})
 _f("R64", "POST", "re:_RE_EVIDENCE_BATCH_PROJ", "accion", "/api/projects/{P}/evidence/batch",
    "leer_reporte_ejecuciones", {"ids": ["{C}"]})
+_f("R65b", "POST", "re:_RE_MOBILE_PHOTO_ACT", "accion", "/api/projects/{P}/mobile-photos/x/discard", "registrar_ejecucion", {})
 _f("R65", "POST", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence/{C}", "registrar_ejecucion", _PNG)
 _f("R66", "POST", "re:_RE_ANALYTICS", "accion", "/api/analytics/coherence-pack", "usar_analitica", {},
    red_externa=True)
