@@ -101,11 +101,19 @@ function showWatermarkPicker() {
     });
 }
 
-async function loadSessionForPDF(protocolId) {
+// Lee el estado VIVO de la pantalla (estadoVivoDelProyecto, igual a lo que se guardaria), no la copia de disco: esa puede estar
+// vieja (navegador sin lugar) o tener un guardado pendiente. Solo si la funcion no esta disponible cae a la copia de disco.
+// Devuelve una copia profunda: el cargador de imagenes de abajo la modifica y no debe tocar los datos de la pantalla.
+async function _pdfEstadoParaDocumento() {
+    if (typeof vsVaciarGuardadoPendiente === 'function') await vsVaciarGuardadoPendiente();
+    if (typeof estadoVivoDelProyecto === 'function') return JSON.parse(JSON.stringify(estadoVivoDelProyecto()));
     const jsonData = localStorage.getItem('vscTestsData_v3');
-    if (!jsonData) return null;
+    return jsonData ? JSON.parse(jsonData) : null;
+}
 
-    const parsed = JSON.parse(jsonData);
+async function loadSessionForPDF(protocolId) {
+    const parsed = await _pdfEstadoParaDocumento();
+    if (!parsed) return null;
     // Con protocolId solo se cargan carpetas, pruebas e imágenes de ESE protocolo (el resto ni se descarga).
     if (protocolId) {
         const gids = new Set((parsed.groups || []).filter(g => g.protocolId === protocolId).map(g => g.id));
@@ -3214,6 +3222,25 @@ function _pdfRotuloFicha(texto) {
  */
 let _exportProjectPendiente = null; // modal de proyecto abierto y sin confirmar
 
+// Pruebas que no estan en ninguna carpeta existente: ni el informe PDF ni el AEX las incluyen (salen por carpeta/protocolo).
+function _pdfPruebasSinCarpeta(pruebas, carpetas) {
+    const ids = new Set((carpetas || []).map(g => g.id));
+    return (pruebas || []).filter(t => !t.groupId || !ids.has(t.groupId));
+}
+
+// Aviso previo a exportar: si hay pruebas sin carpeta, dice cuantas y cuales (maximo 5 codigos) y pregunta. true = seguir.
+// Los codigos vienen de datos del usuario: se escapan (el dialogo inserta HTML).
+async function _pdfAvisarPruebasSinCarpeta(pruebas, carpetas) {
+    const sin = _pdfPruebasSinCarpeta(pruebas, carpetas);
+    if (!sin.length) return true;
+    const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const cod = sin.map(t => String(t.tcId || t.name || t.id || '(sin código)').trim());
+    const lista = cod.slice(0, 5).map(esc).join(', ') + (cod.length > 5 ? ' y ' + (cod.length - 5) + ' más' : '');
+    const msg = 'Hay ' + sin.length + (sin.length === 1 ? ' prueba sin carpeta que no va a salir' : ' pruebas sin carpeta que no van a salir') + ' en el informe: ' + lista + '. ¿Exportar igual?';
+    if (typeof drpConfirm !== 'function') return true;
+    return await drpConfirm(msg, 'Pruebas sin carpeta', 'warning', { okLabel: 'Exportar igual', cancelLabel: 'Cancelar' });
+}
+
 async function exportProject() {
     try {
     //         console.log('=== EXPORTAR PROYECTO COMPLETO ===');
@@ -3222,6 +3249,12 @@ async function exportProject() {
         const _pidSel = (typeof window.elegirProtocolo === 'function') ? await window.elegirProtocolo('¿De qué protocolo es el PDF?') : null;
         if (typeof window.elegirProtocolo === 'function' && !_pidSel) return null; // canceló la elección
         if (_pidSel && typeof window.setProtocoloActivo === 'function') window.setProtocoloActivo(_pidSel);
+
+        // Pruebas sin carpeta no salen en el informe: se avisa antes de armar nada (con los datos vivos de la pantalla).
+        if (typeof estadoVivoDelProyecto === 'function') {
+            const _vivo = estadoVivoDelProyecto();
+            if (!await _pdfAvisarPruebasSinCarpeta(_vivo.tests, _vivo.groups)) return null;
+        }
 
         // Si quedó un modal anterior sin confirmar (el usuario lo cerró), se descarta: si no, su escucha seguía viva
         // y al confirmar el modal nuevo se exportaba dos veces, y a los 5 minutos saltaba un error de "Timeout".

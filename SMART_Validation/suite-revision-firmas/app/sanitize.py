@@ -33,11 +33,13 @@ class QuitarNulJSON:
         if scope["type"] != "http" or scope["method"] not in ("POST", "PUT", "PATCH"):
             await self.app(scope, receive, send)
             return
-        tipo = b""
+        # Mismo criterio que el framework para leer el cuerpo como JSON: el PRIMER content-type y cualquier subtipo
+        # json (application/json, application/vnd.api+json...). Con un criterio mas angosto el NUL pasaba de largo.
+        tipo = None
         for nombre, valor in scope.get("headers", []):
-            if nombre == b"content-type":
+            if nombre == b"content-type" and tipo is None:
                 tipo = valor.lower()
-        if not tipo.startswith(b"application/json"):
+        if tipo is None or b"json" not in tipo.split(b";")[0]:
             await self.app(scope, receive, send)
             return
 

@@ -166,6 +166,13 @@ const ID_G2 = "g2');(window.__xss=window.__xss||[]).push('carpeta-id');//";
     ok(abrio, 'la opcion del menu con id raro funciona (el id llega entero a la funcion)');
     await esperar(800);
 
+    // El saneado de tablas no se deja tapar la propiedad `attributes` (un <form> con un hijo name="attributes")
+    const saneado = await p.evaluate(() => sanitizarHtmlTabla(
+      '<form onmouseover="window.__xss=[\'form\']"><input name="attributes"><table><tr><td onclick="x()">a</td></tr></table></form>' +
+      '<div onmouseover="x()"><noscript><p title="</noscript><img src=x onerror=x()>"></noscript>b</div><table><tr><td>c</td></tr></table>'));
+    ok(!/onmouseover|onclick|onerror|<form|<noscript/i.test(saneado), 'el saneado de tablas quita manejadores, <form> y <noscript> (' + saneado.slice(0, 120) + ')');
+    ok(/<td>c<\/td>/.test(saneado), 'el saneado de tablas conserva la tabla');
+
     const xss = await p.evaluate(() => window.__xss);
     ok(xss === undefined, 'ninguna carga se ejecuto (window.__xss ' + (xss === undefined ? 'sin definir' : 'DEFINIDO por: ' + JSON.stringify([...new Set(xss)])) + ')');
     ok(errores.filter(e => /dialogo/.test(e)).length === 0, 'ninguna carga abrio un dialogo ' + errores.filter(e => /dialogo/.test(e)).join(' | '));

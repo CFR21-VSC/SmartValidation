@@ -2199,6 +2199,59 @@ function guardarLocalLiberando(clave, valor) {
 }
 
 /**
+ * Estado VIVO del proyecto tal como se guardaria en este momento (el mismo objeto que serializa saveToStorage), armado a
+ * partir de lo que hay en pantalla. Es sincrona y pura: no espera imagenes, no escribe nada (ni localStorage ni servidor).
+ * Los lectores que arman documentos regulados (informe PDF, dictamen, exportacion) deben usar ESTA funcion y no la copia
+ * de disco, que puede estar vieja (navegador sin lugar) o tener un guardado pendiente.
+ * Lo unico que queda fuera es lo asincronico de saveToStorage: volcar las imagenes a IndexedDB (las evidencias salen con
+ * hasImage, igual que en disco) y los pasos posteriores (escribir, subir, backups).
+ * Nota: comparte referencias con las variables vivas (protocols, groups, projectData...); quien la modifique debe copiarla.
+ */
+function estadoVivoDelProyecto() {
+    const testsWithoutImages = tests.map(test => ({
+        ...test,
+        evidences: test.evidences.map(evidence => {
+            // Copiar evidencia SIN la propiedad 'image'
+            const { image, ...evidenceWithoutImage } = evidence;
+            return {
+                ...evidenceWithoutImage,
+                hasImage: (!!image || !!evidence.hasImage) && !evidence.isEmpty  // Flag para saber si tiene imagen en IndexedDB (aunque no esté cargada en memoria)
+            };
+        })
+    }));
+
+    const data = {
+        version: '3.0',
+        storageMethod: 'indexeddb',  // Flag para identificar que usa IndexedDB
+        systemInfo: {
+            empresa: document.getElementById('empresa').value.trim(),
+            cliente: document.getElementById('cliente')?.value.trim() || '',
+            nombreSistema: document.getElementById('nombreSistema').value.trim(),
+            codigoSistema: document.getElementById('codigoSistema').value.trim(),
+            versionSistema: document.getElementById('versionSistema')?.value.trim() || '',
+            categoriaGamp: document.getElementById('categoriaGamp')?.value.trim() || '',
+            tipoSistema: document.getElementById('tipoSistema')?.value.trim() || '',
+            proveedor: document.getElementById('proveedor').value.trim(),
+            revisor: document.getElementById('revisor')?.value.trim() || '',
+            aprobador: document.getElementById('aprobador')?.value.trim() || '',
+            auditor: document.getElementById('auditor')?.value.trim() || '',
+            fechaInicio: document.getElementById('fechaInicio')?.value.trim() || '',
+            fechaCierre: document.getElementById('fechaCierre')?.value.trim() || '',
+            notasProyecto: document.getElementById('notasProyecto')?.value.trim() || ''
+        },
+        executor: document.getElementById('ejecutor').value.trim(),
+        protocols: protocols,
+        groups: groups,
+        tests: testsWithoutImages,  // Tests SIN imágenes
+        projectData: projectData,
+        packageDocs: packageDocs,  // Fase B.1 — paquete documental multi-doc
+        exportConfig: getExportConfigFromUI(),
+        lastSaved: new Date().toISOString()
+    };
+    return data;
+}
+
+/**
  * Guardar todos los datos en localStorage
  */
 async function saveToStorage() {
@@ -2244,48 +2297,9 @@ async function saveToStorage() {
     // //         console.log(`✓ ${imageCount} imágenes guardadas en IndexedDB`);
 
         // =======================
-        // PASO 2: Crear copia sin imágenes para localStorage
+        // PASO 2: Armar el estado a guardar (misma funcion que usan los informes)
         // =======================
-        const testsWithoutImages = tests.map(test => ({
-            ...test,
-            evidences: test.evidences.map(evidence => {
-                // Copiar evidencia SIN la propiedad 'image'
-                const { image, ...evidenceWithoutImage } = evidence;
-                return {
-                    ...evidenceWithoutImage,
-                    hasImage: (!!image || !!evidence.hasImage) && !evidence.isEmpty  // Flag para saber si tiene imagen en IndexedDB (aunque no esté cargada en memoria)
-                };
-            })
-        }));
-
-        const data = {
-            version: '3.0',
-            storageMethod: 'indexeddb',  // Flag para identificar que usa IndexedDB
-            systemInfo: {
-                empresa: document.getElementById('empresa').value.trim(),
-                cliente: document.getElementById('cliente')?.value.trim() || '',
-                nombreSistema: document.getElementById('nombreSistema').value.trim(),
-                codigoSistema: document.getElementById('codigoSistema').value.trim(),
-                versionSistema: document.getElementById('versionSistema')?.value.trim() || '',
-                categoriaGamp: document.getElementById('categoriaGamp')?.value.trim() || '',
-                tipoSistema: document.getElementById('tipoSistema')?.value.trim() || '',
-                proveedor: document.getElementById('proveedor').value.trim(),
-                revisor: document.getElementById('revisor')?.value.trim() || '',
-                aprobador: document.getElementById('aprobador')?.value.trim() || '',
-                auditor: document.getElementById('auditor')?.value.trim() || '',
-                fechaInicio: document.getElementById('fechaInicio')?.value.trim() || '',
-                fechaCierre: document.getElementById('fechaCierre')?.value.trim() || '',
-                notasProyecto: document.getElementById('notasProyecto')?.value.trim() || ''
-            },
-            executor: document.getElementById('ejecutor').value.trim(),
-            protocols: protocols,
-            groups: groups,
-            tests: testsWithoutImages,  // Tests SIN imágenes
-            projectData: projectData,
-            packageDocs: packageDocs,  // Fase B.1 — paquete documental multi-doc
-            exportConfig: getExportConfigFromUI(),
-            lastSaved: new Date().toISOString()
-        };
+        const data = estadoVivoDelProyecto();
 
         const jsonString = JSON.stringify(data);
         const sizeInMB = (new Blob([jsonString]).size / (1024 * 1024)).toFixed(2);
@@ -2300,7 +2314,9 @@ async function saveToStorage() {
             // Sin lugar en el navegador: lo vivo se sube desde memoria (la copia de disco quedo vieja y NO se debe subir).
             try {
                 const _pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
-                if (_pid && window.VS && window.VS.Storage && window.VS.Storage.setCopiaMem) window.VS.Storage.setCopiaMem(_pid, jsonString);
+                // Si otra pestana cambio de proyecto mientras se esperaban las imagenes, el id activo ya no es el de estos datos.
+                const _otra = window.ValidationSuite.projects.pestanaDesactualizada && window.ValidationSuite.projects.pestanaDesactualizada();
+                if (_pid && !_otra && window.VS && window.VS.Storage && window.VS.Storage.setCopiaMem) window.VS.Storage.setCopiaMem(_pid, jsonString);
             } catch (_) {}
             if (!window._avisoSinLugarLocal) {
                 window._avisoSinLugarLocal = true;
@@ -2477,6 +2493,19 @@ async function loadFromStorage() {
     }
 }
 
+
+// Guardado diferido de los campos del panel de sistema (un solo temporizador). Antes de exportar un informe o confirmar un
+// dictamen se vacia con vsVaciarGuardadoPendiente(), para que lo subido al servidor y lo que sale en el documento coincidan.
+let _guardadoDiferidoTimer = null;
+async function vsVaciarGuardadoPendiente() {
+    if (_guardadoDiferidoTimer === null) return;
+    clearTimeout(_guardadoDiferidoTimer);
+    _guardadoDiferidoTimer = null;
+    try { await saveToStorage(); } catch (_) {}
+}
+window.vsVaciarGuardadoPendiente = vsVaciarGuardadoPendiente;
+window.estadoVivoDelProyecto = estadoVivoDelProyecto;
+
 /**
  * Sincronizar campos del sistema en tiempo real
  */
@@ -2500,8 +2529,8 @@ function syncSystemFields() {
             } else {
                 systemInfo[fieldId] = this.value.trim();
             }
-            clearTimeout(this.saveTimeout);
-            this.saveTimeout = setTimeout(() => { saveToStorage(); }, 2000);
+            clearTimeout(_guardadoDiferidoTimer);
+            _guardadoDiferidoTimer = setTimeout(() => { _guardadoDiferidoTimer = null; saveToStorage(); }, 2000);
         });
     });
 }
@@ -4022,6 +4051,9 @@ async function exportarAex() {
         const _pidAex = await elegirProtocolo('¿De qué protocolo es el AEX?');
         if (!_pidAex) return;
         activeProtocolId = _pidAex;
+
+        // Pruebas sin carpeta no entran al AEX: se avisa antes de armarlo.
+        if (typeof _pdfAvisarPruebasSinCarpeta === 'function' && !await _pdfAvisarPruebasSinCarpeta(tests, groups)) return;
 
         const VS = window.ValidationSuite;
         if (!VS || typeof VS.renderDocument !== 'function') {
@@ -12609,7 +12641,8 @@ function prefillProjectExportModal() {
     // Fuente 2: exportConfig guardado en la sesión del proyecto
     let fromSession = {};
     try {
-        const sessionData = JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
+        // Estado vivo (no la copia de disco, que puede estar vieja); si no esta disponible, cae a disco.
+        const sessionData = (typeof estadoVivoDelProyecto === 'function') ? estadoVivoDelProyecto() : JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
         fromSession = (protocols.length > 1) ? {} : (sessionData.exportConfig || {});   // la configuración de proyecto mezclaría protocolos
     } catch (e) {}
 
@@ -14076,14 +14109,18 @@ function sanitizarHtmlTabla(html) {
     if (typeof html !== 'string' || !html) return '';
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
-    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math').forEach(n => n.remove());
+    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math,form,noscript,template,noembed,noframes,xmp,plaintext').forEach(n => n.remove());
+    // Los atributos se leen con los metodos del prototipo: en un <form>, un hijo con name="attributes" tapa la propiedad
+    // `attributes` y el filtro no veia ningun atributo (los on* sobrevivian).
+    const P = Element.prototype;
     tpl.content.querySelectorAll('*').forEach(el => {
-        for (const a of Array.from(el.attributes)) {
+        for (const nombre of P.getAttributeNames.call(el)) {
+            const a = { name: nombre, value: P.getAttribute.call(el, nombre) };
             const n = a.name.toLowerCase();
             const v = String(a.value).replace(/[\u0000-\u0020]/g, '').toLowerCase();
             const esUrl = n === 'href' || n === 'src' || n === 'action' || n === 'formaction' || n === 'xlink:href';
             if (n.startsWith('on') || n === 'srcdoc' || (esUrl && /^(javascript|vbscript|data:text)/.test(v))
-                || (n === 'style' && /(expression|javascript|url\()/.test(v))) el.removeAttribute(a.name);
+                || (n === 'style' && /(expression|javascript|url\()/.test(v))) P.removeAttribute.call(el, a.name);
         }
     });
     const cont = document.createElement('div');
