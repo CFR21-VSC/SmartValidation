@@ -13,7 +13,8 @@ const norm = (s) => String(s).replace(/\s+/g, ' ');
 const TXT_FALSOS = ['Hash verificado', 'integridad verificada', 'garantiza la integridad', 'Hash SHA-256', 'Emara SRL'];
 
 // Paginas esperadas con los datos ficticios de este archivo (se miden; si cambia el diseno hay que actualizarlas a conciencia)
-const PAGINAS = { evidencia: 2, prueba: 14, carpeta: 25, proyecto: 48 };
+// (informe de pruebas ejecutadas: dictamen, un bloque por caso y una hoja por captura; ya no hay indice, resumen ni tabla resumen en el informe de prueba)
+const PAGINAS = { evidencia: 2, prueba: 9, carpeta: 18, proyecto: 37 };
 
 function rectsAbsolutos(node, acc = []) {
   if (Array.isArray(node)) { node.forEach((n) => rectsAbsolutos(n, acc)); return acc; }
@@ -71,9 +72,9 @@ function cadenas(node, acc = []) {
       // ---- (b) portadas: nada de otra seccion en la pagina 1, nada tapa el pie ----
       for (const k of ['prueba', 'carpeta']) {
         if (!P[k]) continue;
-        c.ok(!/RESUMEN EJECUTIVO/.test(P[k][0]), `${k}: la portada no arrastra el titulo del resumen`);
-        c.ok(/RESUMEN EJECUTIVO/.test(P[k][1].trim().slice(0, 1000)), `${k}: la pagina 2 empieza con el resumen ejecutivo`);
-        c.ok(/NO APLICA/.test(P[k][1]), `${k}: el resumen entero (hasta NO APLICA) esta en la pagina 2`);
+        c.ok(!/DICTAMEN/.test(P[k][0]), `${k}: la portada no arrastra el titulo del dictamen`);
+        c.ok(/DICTAMEN/.test(P[k][1].trim().slice(0, 1000)), `${k}: la pagina 2 empieza con el dictamen`);
+        c.ok(/RESULTADO PROPUESTO POR EL SISTEMA/.test(P[k][1]) && /DESV.OS Y OBSERVACIONES/.test(P[k][1]), `${k}: el dictamen entero (resultado propuesto, trazabilidad, desvios y observaciones) esta en la pagina 2`);
         const rects = rectsAbsolutos(R[k].docDef || R[k].docDef);
         const peor = Math.max(0, ...rects.map((r) => r.y + r.h + r.lw / 2));
         c.ok(peor <= LIMITE_Y, `${k}: el marco de la portada termina en ${peor} pt (<= ${LIMITE_Y}, no tapa el pie)`);
@@ -81,9 +82,10 @@ function cadenas(node, acc = []) {
       if (P.proyecto) {
         const pr = P.proyecto;
         c.ok(/Referencia\s+GAMP 5/.test(pr[0]) && /C.digo del documento\s+OQ-MUESTRA-001/.test(pr[0]), 'proyecto: la portada completa (hasta la fila Referencia) queda en la pagina 1');
-        c.ok(!/RESUMEN EJECUTIVO/.test(pr[0]) && /RESUMEN EJECUTIVO/.test(pr[1].trim().slice(0, 1000)), 'proyecto: el resumen empieza en la pagina 2 sin mezclarse con la portada');
-        c.ok(/CONFORMIDAD POR SECCI/i.test(pr[1]) && /Registro de lotes/.test(pr[1]), 'proyecto: el resumen entero (hasta la ultima seccion) esta en la pagina 2');
-        c.ok(/DETALLEMETODOL/i.test(pr[2].replace(/\s/g, '')), 'proyecto: la pagina 3 es el detalle metodologico (el resumen no se derrama)');
+        c.ok(!/DICTAMEN/.test(pr[0]) && /DICTAMEN Y TRAZABILIDAD/.test(pr[1].trim().slice(0, 1000)) && /DESV.OS Y OBSERVACIONES/.test(pr[1]), 'proyecto: el dictamen empieza en la pagina 2 sin mezclarse con la portada y entra entero');
+        c.ok(/RESUMEN EJECUTIVO/.test(pr[2].trim().slice(0, 1000)), 'proyecto: el resumen ejecutivo empieza en la pagina 3');
+        c.ok(/CONFORMIDAD POR SECCI/i.test(pr[2]) && /Registro de lotes/.test(pr[2]), 'proyecto: el resumen entero (hasta la ultima seccion) esta en la pagina 3');
+        c.ok(/DETALLEMETODOL/i.test(pr[3].replace(/\s/g, '')), 'proyecto: la pagina 4 es el detalle metodologico (el resumen no se derrama)');
         const pos0 = E.palabrasConPosicion(R.proyecto.file); const pos = pos0 && pos0.filter((w) => w.p === 1 && w.y0 < LIMITE_Y - 20); // la linea de copyright al pie es parte de la portada (fondo)
         if (pos) c.ok(pos.length > 0 && Math.max(...pos.map((w) => w.y1)) <= LIMITE_Y, 'proyecto: ningun texto de la portada pasa de la zona del pie'); else c.info('AVISO: pdftotext sin -bbox; se omite la medida por posicion');
       }
@@ -97,9 +99,10 @@ function cadenas(node, acc = []) {
       for (const k of ['evidencia', 'evidencia3', 'prueba', 'carpeta', 'proyecto']) if (R[k]) T[k] = leer(R[k].file);
       c.ok(T.evidencia && T.evidencia.includes(E.DESC_LARGA_FIN), 'evidencia individual: la descripcion larga aparece completa');
       c.ok(T.evidencia3 && T.evidencia3.includes(E.OPER_LARGA_FIN), 'evidencia individual: la operacion larga aparece completa');
-      // En prueba y carpeta el texto aparece en el indice, en la ficha y en la tabla resumen: si la ficha lo recorta, faltan apariciones.
+      // El texto aparece en el bloque del caso (fila del paso), en la hoja de la captura y, segun el informe, en el indice y las tablas
+      // resumen: si la hoja de la captura o el bloque lo recortan, faltan apariciones.
       const veces = (t, m) => t.split(m).length - 1;
-      for (const [k, dMin, oMin] of [['prueba', 3, 2], ['carpeta', 3, 2], ['proyecto', 3, 3]]) {
+      for (const [k, dMin, oMin] of [['prueba', 2, 2], ['carpeta', 3, 3], ['proyecto', 3, 3]]) {
         c.ok(veces(T[k], E.DESC_LARGA_FIN) >= dMin, `${k}: la descripcion larga aparece completa en la ficha (${veces(T[k], E.DESC_LARGA_FIN)} apariciones, minimo ${dMin})`);
         c.ok(veces(T[k], E.OPER_LARGA_FIN) >= oMin, `${k}: la operacion larga aparece completa en la ficha (${veces(T[k], E.OPER_LARGA_FIN)} apariciones, minimo ${oMin})`);
       }
