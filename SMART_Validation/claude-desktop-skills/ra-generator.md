@@ -289,7 +289,7 @@ Tabla 2 columnas (`Código / Referencia | Título`). Incluir SIEMPRE:
 - SOPs operativos (SOP-USO, SOP-ADM)
 - ICH Q9 R1 (2023) — Quality Risk Management
 - GAMP 5 — 2da Ed. 2022
-- ANMAT 4159/2023 Anexo VI
+- ANMAT 4159/2023 Anexo 6
 - 21 CFR Part 11
 
 ## Reglas de contenido

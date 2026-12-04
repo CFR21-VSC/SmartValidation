@@ -564,7 +564,7 @@ table: {
 - GAP Mayor / NC Crítico → `requiereFirma: true`. Acción: aceptación formal con firma de Process Owner + Gerente QA. El renderer agrega banner destacado con borde rojo + fondo amarillo.
 
 ### 5 dimensiones estándar de mapeo
-1. ANMAT 4159/2023 Anexo VI (Argentina, ~15 puntos lineales)
+1. ANMAT 4159/2023 Anexo 6 (Argentina, 17 puntos)
 2. 21 CFR Part 11 (FDA USA, Subpart B siempre + Subpart C condicional)
 3. EU Annex 11 / PIC/S PI 011-3 (Europa, mapeo cruzado con ANMAT)
 4. ICH Q9 R1 2023 (~6 principios QRM)

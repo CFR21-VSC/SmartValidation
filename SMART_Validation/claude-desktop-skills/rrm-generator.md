@@ -110,7 +110,7 @@ Describir las 5 dimensiones del mapeo, una por norma. Para cada dimensión:
 - Justificación de exclusiones si aplica.
 
 Las 5 dimensiones estándar:
-1. **ANMAT 4159/2023 Anexo VI** — Argentina, equivalente a EU Annex 11
+1. **ANMAT 4159/2023 Anexo 6** — Argentina, equivalente a EU Annex 11
 2. **21 CFR Part 11** — FDA USA (Subpart B siempre aplicable, Subpart C condicional)
 3. **EU Annex 11 / PIC/S PI 011-3** — Europa (mapeo cruzado con ANMAT)
 4. **ICH Q9 R1 (2023)** — Quality Risk Management
@@ -127,9 +127,9 @@ Las 5 dimensiones estándar:
 ```json
 {
   "tipo": "tabla-norma",
-  "titulo": "ANMAT 4159/2023 ANEXO VI",
-  "intro": "Norma de referencia: ANMAT Disposición 4159/2023, Anexo VI...",
-  "cobertura": "Cobertura: 15/15 puntos evaluados | 11 CUMPLEN | 4 PARCIAL/GAP documentado",
+  "titulo": "ANMAT 4159/2023 ANEXO 6",
+  "intro": "Norma de referencia: ANMAT Disposición 4159/2023, Anexo 6...",
+  "cobertura": "Cobertura: 17/17 puntos evaluados | 13 CUMPLEN | 4 PARCIAL/GAP documentado",
   "filas": [
     { "subheader": "SUBPART B — REGISTROS ELECTRÓNICOS" },
     {
@@ -158,7 +158,7 @@ Las 5 dimensiones estándar:
 Útiles cuando la norma se divide en secciones lógicas:
 - 21 CFR Part 11: `SUBPART B — REGISTROS ELECTRÓNICOS` y `SUBPART C — FIRMAS ELECTRÓNICAS`
 - GAMP 5: capítulos numerados (`Cap. 1 Introducción`, `Cap. 2 Conceptos clave`, etc.)
-- ANMAT 4159/2023: típicamente sin subdivisión (15 puntos lineales)
+- ANMAT 4159/2023 Anexo 6: 17 puntos; los puntos 5, 6, 9, 10, 11, 13, 15, 16 y 17 no tienen subnumerales (se citan por punto, nunca "9.1"); los demás tienen los numerales del catálogo normativo (js/normativa-catalogo.json)
 
 ### 7. ANÁLISIS DE BRECHAS REGULATORIAS (GAP ANALYSIS) — solo si hay GAPs
 
@@ -191,7 +191,7 @@ Una tarjeta por cada GAP. Estructura:
   "id": "GAP-002",
   "severidad": "GAP Mayor",
   "titulo": "Sin Firma Electrónica Nativa",
-  "norma": "ANMAT §13 | 21 CFR Part 11 Subpart C | EU Annex 11 §14",
+  "norma": "ANMAT Anexo 6, punto 14 | 21 CFR Part 11 Subpart C | EU Annex 11 §14",
   "requisito": "Texto del requisito normativo violado",
   "impacto": "MEDIO — texto del impacto GxP",
   "descripcion": "Texto descriptivo del GAP",
@@ -222,7 +222,7 @@ Tabla con totales por norma:
   "columnas": ["Norma", "Total Arts.", "CUMPLE", "PARCIAL/GAP", "N/A", "Observación"],
   "widths": [125, 50, 50, 60, 35, 135],
   "filas": [
-    ["ANMAT 4159/2023 Anexo VI", { "text": "15", "alignment": "center" }, { "text": "11", "alignment": "center", "color": "#1E7E34", "bold": true }, ...],
+    ["ANMAT 4159/2023 Anexo 6", { "text": "17", "alignment": "center" }, { "text": "13", "alignment": "center", "color": "#1E7E34", "bold": true }, ...],
     ...
     [{ "text": "TOTAL", "bold": true, "fillColor": "#EAF1F8" }, ...]
   ]
@@ -276,7 +276,7 @@ Tabla 3 columnas: `Ref. | Documento | Descripción`. Numerar referencias `[1]`, 
 
 | Norma | Puntos típicos |
 |---|---|
-| ANMAT 4159/2023 Anexo VI | 15 puntos lineales |
+| ANMAT 4159/2023 Anexo 6 | 17 puntos (ver catálogo normativo) |
 | 21 CFR Part 11 | 11 controles Subpart B + 5-7 Subpart C (= 16-18) |
 | EU Annex 11 | 17 puntos (mapean con ANMAT) |
 | ICH Q9 R1 | 6 principios |

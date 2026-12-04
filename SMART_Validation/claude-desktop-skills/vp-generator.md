@@ -5,7 +5,7 @@ description: Genera el JSON de un documento VP (Validation Plan / Plan de Valida
 
 # VP Generator — Validation Suite
 
-Generador del documento **VP (Validation Plan / Plan de Validación)** según GAMP 5 Segunda Edición, ANMAT 4159/2023 Anexo VI e ICH Q9.
+Generador del documento **VP (Validation Plan / Plan de Validación)** según GAMP 5 Segunda Edición, ANMAT 4159/2023 Anexo 6 e ICH Q9.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) para reglas comunes (anchos de tabla, márgenes, matriz de aprobaciones extensible, etc.). Este skill solo cubre lo específico del VP.
 
@@ -416,7 +416,7 @@ Tabla 2 columnas: Código / Referencia | Título.
 Incluir siempre como mínimo:
 - HLRA del paquete actual
 - Manuales y SOPs del sistema
-- ANMAT 4159/2023 Anexo VI
+- ANMAT 4159/2023 Anexo 6
 - GAMP 5 — 2da Ed. 2022
 - ICH Q9 R1 (2023)
 - 21 CFR Part 11

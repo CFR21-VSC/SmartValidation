@@ -404,7 +404,7 @@ Tabla 2 columnas (`Código / Referencia | Título`). Incluir SIEMPRE:
 - Manual del vendor (si GAMP 4)
 - Documento de configuración del vendor (si GAMP 4)
 - SOPs de uso
-- ANMAT 4159/2023 Anexo VI
+- ANMAT 4159/2023 Anexo 6
 - GAMP 5 — 2da Ed. 2022
 - ICH Q9 R1 (2023)
 - 21 CFR Part 11

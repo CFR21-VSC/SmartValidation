@@ -12796,7 +12796,7 @@ function prefillProjectExportModal() {
         setIfEmpty('projectAlcance', `${tipo} del sistema ${systemInfo.nombreSistema || ''} (${systemInfo.codigoSistema || ''})` +
             `${systemInfo.versionSistema ? ' versión ' + systemInfo.versionSistema : ''}: ${tests_.length} casos de prueba con ${nEv} evidencias ` +
             `en el entorno de prueba, ejecutados según el protocolo ${prot ? prot.code : ''}.`);
-        setIfEmpty('projectMarcoReg', 'GAMP 5 (2ª edición), 21 CFR Part 11, EU GMP Anexo 11, Disposición ANMAT 4159/2023 Anexo 6 y principios de integridad de datos ALCOA+.');
+        setIfEmpty('projectMarcoReg', 'GAMP 5 (2ª edición), 21 CFR Part 11, EU GMP Anexo 11, Disposición ANMAT 4159/2023, Anexo 6 (Sistemas Informatizados) y principios de integridad de datos ALCOA+.');
         if (!document.querySelector('input[name="projectGampCat"]:checked')) {
             const cat = String(systemInfo.categoriaGamp || '').match(/[1345]/);
             const r = cat && document.querySelector(`input[name="projectGampCat"][value="${cat[0]}"]`);
