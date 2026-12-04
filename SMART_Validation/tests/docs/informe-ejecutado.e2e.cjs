@@ -141,6 +141,29 @@ function sinDesborde(pdfPath) {
     const pcl = paginas(guardar('carpeta-limitaciones', rcl));
     ok(/Cumple con.*limitaciones.*aceptadas/.test(norm(pcl[1])), 'carpeta sin el fallo sin NCR: "Cumple con limitaciones aceptadas"');
 
+    // ---- confirmacion del dictamen por el administrador (la carpeta cubre TODO el protocolo del ejemplo) ----
+    await X.sembrarEjecutado(h.page, {});
+    await X.instalarServicios(h.page);
+    const marcaP = await h.page.evaluate(() => { const s = JSON.parse(localStorage.getItem('vscTestsData_v3')); return _pdfInfoProtocolos(s, s.tests, {})[0].marca; });
+    const propuesto = await h.page.evaluate(() => { const s = JSON.parse(localStorage.getItem('vscTestsData_v3')); return _pdfInfoProtocolos(s, s.tests, {})[0].dictamen.clave; });
+    ok(propuesto === 'NO_CUMPLE', 'ejemplo: el sistema propone "No cumple" (hay un caso que no pasa sin NCR)');
+    const conCarpeta = async (confs, nombre) => { await h.page.evaluate((c) => { window.__confs = c; }, confs); return paginas(guardar(nombre, await X.exportar(h.page, 'carpeta', 'group_1_a'))); };
+    const COMO = { porNombre: 'Ana Revisora', cuando: Math.floor(Date.parse('2026-12-05T14:20:00-03:00') / 1000) };
+    const qc = await conCarpeta({ proto1: Object.assign({ valor: 'NO_CUMPLE', propuesto: 'NO_CUMPLE', comentario: '', base: marcaP }, COMO) }, 'conf-igual');
+    ok(/DICTAMEN CONFIRMADO POR EL ADMINISTRADOR/.test(norm(qc[1])) && /Dictamen confirmado por Ana Revisora el \d\d\/\d\d\/\d{4} a las \d\d:\d\d/.test(norm(qc[1])) && /Coincide con el resultado propuesto/.test(norm(qc[1])) && !/Pendiente de confirmaci/.test(norm(qc[1])), 'confirmado igual al propuesto: el informe dice "Dictamen confirmado por <nombre> el <fecha>" y que coincide');
+    const qd = await conCarpeta({ proto1: Object.assign({ valor: 'CUMPLE_LIMITACIONES', propuesto: 'NO_CUMPLE', comentario: 'Se acepta el fallo del cálculo con el control manual.', base: marcaP }, COMO) }, 'conf-distinto');
+    ok(/DICTAMEN CONFIRMADO POR EL ADMINISTRADOR/.test(norm(qd[1])) && /Cumple con/.test(norm(qd[1])) && /limitaciones aceptadas/.test(norm(qd[1])) && /Resultado propuesto por el sistema: No cumple/.test(norm(qd[1])) && /Se acepta el fallo del c.lculo con el control manual/.test(norm(qd[1])), 'confirmado distinto del propuesto: muestra los dos y el comentario');
+    ok(!/Protocolo POQ-EJ-001: resultado propuesto/.test(norm(qd[1])), 'cuando la carpeta es el protocolo entero no repite la linea por protocolo');
+    const qa = await conCarpeta({ proto1: Object.assign({ valor: 'CUMPLE', propuesto: 'CUMPLE', comentario: '', base: 'abc123' }, COMO) }, 'conf-desactualizada');
+    ok(/RESULTADO PROPUESTO POR EL SISTEMA/.test(norm(qa[1])) && /desactualizada/.test(norm(qa[1])) && /confirmar de nuevo/.test(norm(qa[1])) && !/DICTAMEN CONFIRMADO POR EL ADMINISTRADOR/.test(norm(qa[1])), 'resultados cambiados despues de confirmar: vuelve el propuesto con el aviso de desactualizada');
+    const qn = await conCarpeta(null, 'conf-sin-servidor');
+    ok(/Pendiente de confirmaci/.test(norm(qn[1])) && /No se pudo consultar la confirmaci/.test(norm(qn[1] + ' ' + (qn[2] || ''))), 'sin poder consultar al servidor: propuesto pendiente y la nota lo dice');
+    // una prueba sola: el dictamen del protocolo aparece en la tabla por protocolo (el informe cubre solo una parte)
+    await h.page.evaluate((c) => { window.__confs = c; }, { proto1: Object.assign({ valor: 'NO_CUMPLE', propuesto: 'NO_CUMPLE', comentario: '', base: marcaP }, COMO) });
+    const qt = paginas(guardar('conf-prueba-sola', await X.exportar(h.page, 'prueba', 'test_2_x')));
+    ok(/Protocolo POQ-EJ-001 . Protocolo de Calificaci.n Operativa: resultado propuesto/.test(norm(qt[1])) && /Dictamen confirmado por Ana Revisora/.test(norm(qt[1])) && /cubre solo una parte/.test(norm(qt[1])) && /RESULTADO PROPUESTO POR EL SISTEMA/.test(norm(qt[1])), 'prueba suelta: el resultado propuesto es el de la prueba y el protocolo muestra su confirmacion en una linea aparte');
+    await h.page.evaluate(() => { window.__confs = undefined; });
+
     ok(h.logs.length === 0, 'sin errores de pagina' + (h.logs.length ? ': ' + h.logs[0] : ''));
   } catch (e) { console.log('FALLA excepcion: ' + (e && e.stack || e)); fallos++; }
   finally {

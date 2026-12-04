@@ -857,7 +857,7 @@ async function exportTest(testId, userConclusion) {
         content.push(...buildTestCoverPage(test, contextInfo));
 
         // 2. DICTAMEN Y TRAZABILIDAD
-        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasPrueba(contextInfo, test.name), 'DICTAMEN'));
+        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasPrueba(contextInfo, test.name), 'DICTAMEN', await _pdfProtocolosDelInforme(sessionData, [test])));
 
         // 3. EL CASO: tabla de pasos y, a continuación, una hoja por captura
         content.push(..._pdfSeccionCaso(casos[0], contextInfo, { saltoAntes: true }));
@@ -989,6 +989,81 @@ function _pdfCalcularDictamen(casos) {
     else r.clave = 'CUMPLE';
     r.etiqueta = PDF_DICTAMENES[r.clave];
     return r;
+}
+
+// ---- confirmacion del dictamen por el administrador ----
+// Marca corta (hexadecimal) de los datos de los que depende el dictamen de un conjunto de casos: resultado de cada caso, si tiene
+// observaciones y el estado de sus NCR. No es criptografica: solo sirve para notar que algo cambio despues de confirmar. No depende
+// del orden de los casos. Las dos mitades (hash de 53 bits, de cyrb53) se pasan a hexadecimal.
+function _pdfMarcaResultados(casos) {
+    const partes = (Array.isArray(casos) ? casos : []).map(c => {
+        const res = _pdfResultadoNorm(c.resultado) || '?';
+        const obs = (res === 'PASA CON OBSERVACIONES' || Number(c.observaciones) > 0) ? 1 : 0;
+        const ncrs = (c.ncrs || []).map(n => String(n.id) + ':' + (n.cerrada === true ? 1 : 0) + (n.justificada === true ? 1 : 0)).sort().join(',');
+        return String(c.id) + '|' + res + '|' + obs + '|' + ncrs;
+    }).sort();
+    const s = partes.join('\n');
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) {
+        const ch = s.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// Una confirmacion que llega del servidor solo cuenta si es un objeto con uno de los cuatro resultados y su marca de resultados.
+function _pdfConfirmacionValida(conf) {
+    return !!conf && typeof conf === 'object' && !Array.isArray(conf) && Object.prototype.hasOwnProperty.call(PDF_DICTAMENES, conf.valor) && typeof conf.base === 'string';
+}
+
+// 'sin' (no hay confirmacion), 'vigente' (confirmada sobre estos mismos resultados) o 'desactualizada' (cambiaron despues).
+function _pdfEstadoConfirmacion(conf, marcaActual) {
+    if (!_pdfConfirmacionValida(conf)) return 'sin';
+    return conf.base === marcaActual ? 'vigente' : 'desactualizada';
+}
+
+/**
+ * Un renglon por protocolo que tiene pruebas en el alcance del informe. El dictamen de un protocolo se calcula con TODAS sus pruebas
+ * (de todas sus carpetas), aunque el informe cubra solo una parte. `completo`: el alcance es el protocolo entero.
+ * `sesion`: { protocols, groups, tests, packageDocs }; `testsAlcance`: las pruebas del informe; `confirmaciones`: { protocolId: confirmacion } o null.
+ */
+function _pdfInfoProtocolos(sesion, testsAlcance, confirmaciones) {
+    const grupos = new Map((sesion.groups || []).map(g => [g.id, g]));
+    const protocoloDe = (t) => { const g = grupos.get(t.groupId); return g ? g.protocolId : null; };
+    const enAlcance = new Set((testsAlcance || []).map(t => t.id));
+    const idsConPruebas = new Set((testsAlcance || []).map(protocoloDe).filter(Boolean));
+    const confs = confirmaciones && typeof confirmaciones === 'object' ? confirmaciones : {};
+    return (sesion.protocols || []).filter(p => idsConPruebas.has(p.id)).map(p => {
+        const tests = (sesion.tests || []).filter(t => protocoloDe(t) === p.id);
+        const casos = _pdfArmarCasos(tests, { idsEv: new Map(), huellas: new Map(), packageDocs: sesion.packageDocs || [] }).casos;
+        const marca = _pdfMarcaResultados(casos);
+        const conf = Object.prototype.hasOwnProperty.call(confs, p.id) && _pdfConfirmacionValida(confs[p.id]) ? confs[p.id] : null;
+        return {
+            id: p.id, rotulo: [p.code, p.name].filter(Boolean).join(' · ') || String(p.id), casos, marca,
+            dictamen: _pdfCalcularDictamen(casos), confirmacion: conf, estado: _pdfEstadoConfirmacion(conf, marca),
+            completo: tests.every(t => enAlcance.has(t.id))
+        };
+    });
+}
+
+// "01/12/2026 a las 14:20" (hora local); `cuando` en segundos (reloj del servidor)
+function _pdfFechaConfirmacion(cuando) {
+    const d = new Date(Number(cuando) * 1000);
+    if (isNaN(d.getTime())) return 'fecha no disponible';
+    return _pdfSoloFecha(d) + ' a las ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+// Lo que se confirmo, como frases cortas para el informe: { titulo, frases[] }
+function _pdfFrasesConfirmacion(conf) {
+    const nombre = conf.porNombre || 'un administrador';
+    const frases = ['Dictamen confirmado por ' + nombre + ' el ' + _pdfFechaConfirmacion(conf.cuando) + '.'];
+    if (conf.propuesto && conf.propuesto !== conf.valor) frases.push('Resultado propuesto por el sistema: ' + PDF_DICTAMENES[conf.propuesto] + '.');
+    else frases.push('Coincide con el resultado propuesto por el sistema.');
+    if (conf.comentario) frases.push('Comentario del administrador: ' + conf.comentario);
+    return frases;
 }
 
 function _pdfColorDictamen(clave) {
@@ -1249,17 +1324,38 @@ function _pdfCabeza(texto) {
     return { text: texto, fontSize: PDF_TAM.mini, bold: true, color: PDF_COLOR.secundario, characterSpacing: 0.5 };
 }
 
-function _pdfCajaVeredicto(d) {
-    const color = _pdfColorDictamen(d.clave);
+/**
+ * Caja del dictamen. `pinfo` (opcional, de _pdfInfoProtocolos): cuando el informe cubre el protocolo entero muestra su confirmacion:
+ *  - confirmada y vigente: "DICTAMEN CONFIRMADO POR EL ADMINISTRADOR" con quien, cuando y, si difiere, el propuesto y el comentario;
+ *  - confirmada pero desactualizada: vuelve al resultado propuesto, con el aviso;
+ *  - sin confirmar: resultado propuesto, pendiente de confirmacion.
+ */
+function _pdfCajaVeredicto(d, pinfo) {
+    const estado = pinfo && pinfo.completo !== false ? pinfo.estado : 'sin';
+    const conf = estado !== 'sin' ? pinfo.confirmacion : null;
+    let titulo = 'RESULTADO PROPUESTO POR EL SISTEMA', etiqueta = d.etiqueta || 'Sin dictamen', color = _pdfColorDictamen(d.clave);
+    const derecha = [];
+    const chico = (texto, extra) => derecha.push(Object.assign({ text: texto, fontSize: PDF_TAM.chico, color: PDF_COLOR.textoSuave, margin: [0, 5, 0, 0] }, extra || {}));
+    if (estado === 'vigente') {
+        titulo = 'DICTAMEN CONFIRMADO POR EL ADMINISTRADOR';
+        etiqueta = PDF_DICTAMENES[conf.valor];
+        color = _pdfColorDictamen(conf.valor);
+        _pdfFrasesConfirmacion(conf).forEach((fr, i) => derecha.push({ text: fr, fontSize: PDF_TAM.sub, color: PDF_COLOR.texto, lineHeight: PDF_TEMA.parrafo.lineHeight, margin: [0, i ? 4 : 0, 0, 0] }));
+    } else {
+        derecha.push({ text: _pdfExplicarDictamen(d), fontSize: PDF_TAM.sub, color: PDF_COLOR.texto, lineHeight: PDF_TEMA.parrafo.lineHeight });
+        if (estado === 'desactualizada') {
+            chico('La confirmación anterior (' + PDF_DICTAMENES[conf.valor] + ', por ' + (conf.porNombre || 'un administrador') + ' el ' + _pdfFechaConfirmacion(conf.cuando) +
+                ') quedó desactualizada porque cambiaron los resultados de las pruebas. Hay que confirmar de nuevo.', { italics: true, bold: true, color: PDF_COLOR.aviso });
+        } else {
+            chico('Pendiente de confirmación por el administrador.', { italics: true });
+        }
+    }
     return {
         table: {
             widths: [230, '*'],
             body: [[
-                { stack: [_pdfCabeza('RESULTADO PROPUESTO POR EL SISTEMA'), { text: d.etiqueta || 'Sin dictamen', fontSize: PDF_TAM.veredicto, bold: true, color: color, margin: [0, 3, 0, 0] }], margin: [0, 2, 14, 2] },
-                { stack: [
-                    { text: _pdfExplicarDictamen(d), fontSize: PDF_TAM.sub, color: PDF_COLOR.texto, lineHeight: PDF_TEMA.parrafo.lineHeight },
-                    { text: 'Pendiente de confirmación por el administrador: el sistema todavía no registra esa confirmación.', fontSize: PDF_TAM.chico, italics: true, color: PDF_COLOR.textoSuave, margin: [0, 5, 0, 0] }
-                ], margin: [14, 2, 0, 2] }
+                { stack: [_pdfCabeza(titulo), { text: etiqueta, fontSize: PDF_TAM.veredicto, bold: true, color: color, margin: [0, 3, 0, 0] }], margin: [0, 2, 14, 2] },
+                { stack: derecha, margin: [14, 2, 0, 2] }
             ]]
         },
         layout: PDF_TEMA.layout('veredicto'),
@@ -1337,15 +1433,52 @@ function _pdfTablaHallazgos(casos) {
     };
 }
 
+// Confirmaciones del dictamen guardadas en el servidor: { protocolId: {...} }, o null si no se pudo consultar (sin servidor, sin permiso, sin red).
+async function _pdfCargarConfirmaciones() {
+    try {
+        const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        if (!pid || !window.VS || !window.VS.Storage || typeof window.VS.Storage.fetchDictamenes !== 'function') return null;
+        const r = await window.VS.Storage.fetchDictamenes(pid);
+        return r && typeof r === 'object' ? r : null;
+    } catch (e) { return null; }
+}
+
+// Protocolos del alcance del informe con su dictamen y su confirmacion: { protocolos, consultado }.
+async function _pdfProtocolosDelInforme(sesion, testsAlcance) {
+    const confs = await _pdfCargarConfirmaciones();
+    return { protocolos: _pdfInfoProtocolos(sesion, testsAlcance, confs), consultado: confs !== null };
+}
+
+// Dictamen por protocolo (cuando el informe cubre varios protocolos o solo una parte de uno): una linea por protocolo con el resultado
+// propuesto y el estado de la confirmacion. Va en lineas cortas (y no en una tabla) para no quitarle lugar a la hoja del dictamen.
+function _pdfLineasProtocolos(protocolos) {
+    return protocolos.map(p => {
+        let conf;
+        if (p.estado === 'vigente') conf = _pdfFrasesConfirmacion(p.confirmacion).join(' ');
+        else if (p.estado === 'desactualizada') conf = 'Confirmación desactualizada (era ' + PDF_DICTAMENES[p.confirmacion.valor] + ', por ' + (p.confirmacion.porNombre || 'un administrador') + ' el ' + _pdfFechaConfirmacion(p.confirmacion.cuando) + '): cambiaron los resultados, hay que confirmar de nuevo.';
+        else conf = 'Pendiente de confirmación por el administrador.';
+        const alcance = p.completo ? '' : ' (calculado con todas las pruebas del protocolo; este informe cubre solo una parte)';
+        return {
+            text: [
+                { text: 'Protocolo ' + p.rotulo + ': ', bold: true, color: PDF_COLOR.secundario },
+                { text: 'resultado propuesto ' + (p.dictamen.etiqueta || 'sin dictamen') + alcance + '. ' + conf }
+            ],
+            fontSize: PDF_TAM.chico, color: PDF_COLOR.texto, margin: [0, 0, 0, 3]
+        };
+    });
+}
+
 /**
  * Hoja de dictamen: resultado propuesto, numeros clave, matriz de trazabilidad y desvios/observaciones, con las notas sobre
  * lo que no se pudo determinar. `ncr`: resultado de _pdfVincularNcr. `huellas`: Map de _pdfHuellasEvidencias.
  */
-function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
+function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
     const d = _pdfCalcularDictamen(casos);
+    const protocolos = prot && Array.isArray(prot.protocolos) ? prot.protocolos : [];
+    const unicoCompleto = protocolos.length === 1 && protocolos[0].completo;
     const c = [
         ..._pdfAperturaHoja(migas, titulo || 'DICTAMEN'),
-        _pdfCajaVeredicto(d),
+        _pdfCajaVeredicto(d, unicoCompleto ? protocolos[0] : null),
         PDF_TEMA.indicadores([
             { l: 'CASOS EJECUTADOS', v: d.aplicables },
             { l: 'PASAN', v: d.pasan, color: PDF_COLOR.ok },
@@ -1353,6 +1486,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
             { l: 'NO PASAN', v: d.noPasan, color: d.noPasan > 0 ? PDF_COLOR.error : PDF_COLOR.primario },
             { l: 'DESVÍOS ABIERTOS', v: ncr && ncr.hayNcr ? d.desviosAbiertos : 'No determinado', color: d.desviosAbiertos > 0 ? PDF_COLOR.error : PDF_COLOR.primario }
         ]),
+        ...(protocolos.length && !unicoCompleto ? _pdfLineasProtocolos(protocolos) : []),
         PDF_TEMA.h2('TRAZABILIDAD: REQUISITO, RIESGO, CASO, RESULTADO Y EVIDENCIA', { margenSuperior: 4 }),
         _pdfMatrizTrazabilidad(casos)
     ];
@@ -1370,7 +1504,8 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
         if (p.origenHuella === 'servidor') nSrv++; else if (p.origenHuella === 'calculada') nCalc++; else nNo++;
     }));
     notas.push('Huella SHA-256 de cada captura (en su hoja): ' + nSrv + ' del servidor, ' + nCalc + ' calculadas al exportar sobre la imagen' + (nNo ? ', ' + nNo + ' no disponibles (sin imagen)' : '') + '. El índice completo de huellas está en el anexo de evidencias (AEX).');
-    notas.push('Los casos se presentan seguidos; las capturas, de a una por hoja, van después de los casos (cada ficha de paso enlaza a su hoja).');
+    if (prot && prot.consultado === false) notas.push('No se pudo consultar la confirmación del dictamen en el servidor: se muestra el resultado propuesto por el sistema.');
+    if (casos.length > 1) notas.push('Los casos se presentan seguidos; las capturas, de a una por hoja, van después de los casos (cada ficha de paso enlaza a su hoja).');
     notas.forEach(n => c.push({ text: n, fontSize: PDF_TAM.chico, color: PDF_COLOR.textoSuave, margin: [0, 0, 0, 3] }));
     return c;
 }
@@ -2090,7 +2225,7 @@ async function exportFolder(groupId, userConclusion) {
         content.push(...buildFolderCoverPage(group, testsInFolder, contextInfo, globalStats));
 
         // 2. DICTAMEN Y TRAZABILIDAD DE LA CARPETA
-        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasCarpeta(contextInfo, group.name), 'DICTAMEN DE LA CARPETA'));
+        content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasCarpeta(contextInfo, group.name), 'DICTAMEN DE LA CARPETA', await _pdfProtocolosDelInforme(sessionData, testsInFolder)));
 
         // 3. ÍNDICE JERÁRQUICO
         content.push(...buildFolderIndexPage(testsInFolder, group, contextInfo));
@@ -3105,7 +3240,7 @@ async function exportProject() {
         content.push(...buildProjectCoverPage(sessionData, globalStats, exportData));
 
         // 1.5 DICTAMEN Y TRAZABILIDAD DE REQUISITOS
-        content.push(..._pdfHojaDictamen(armado.casos, armado.ncr, huellas, `Proyecto: ${_pdfRecortar(nombreSistemaPdf, 40)}`, 'DICTAMEN Y TRAZABILIDAD'));
+        content.push(..._pdfHojaDictamen(armado.casos, armado.ncr, huellas, `Proyecto: ${_pdfRecortar(nombreSistemaPdf, 40)}`, 'DICTAMEN Y TRAZABILIDAD', await _pdfProtocolosDelInforme(sessionData, allTests)));
 
         // 2. RESUMEN EJECUTIVO
         content.push(...buildProjectExecutiveSummary(sessionData, exportData, globalStats));

@@ -112,7 +112,7 @@ async function instalarServicios(page) {
     for (const k of Object.keys(window.__imgs)) {
       if (n++ % 2 === 0) { const h = await window.sha256DeDataUri(window.__imgs[k]); indice[('PROY-EJ_' + k).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300)] = { sha256: h, size: 1000 }; }
     }
-    window.VS = { Storage: { fetchEvidenceIndex: async () => indice } };
+    window.VS = { Storage: { fetchEvidenceIndex: async () => indice, fetchDictamenes: async () => (window.__confs === undefined ? {} : window.__confs) } };
   });
 }
 
