@@ -254,6 +254,25 @@
   const _copiaOk = {};   // projectId -> false si el ultimo guardado de la copia de trabajo no entro en el navegador
   let _copiaMem = null;  // { id, texto }: copia de trabajo que no entro en el navegador (ver setCopiaMem)
   const _revCopia = {};  // projectId -> revision persistida que corresponde a la ultima copia de trabajo guardada
+  // Revision con la que esta pestana abrio el proyecto: la base de las subidas NO toma una revision que haya persistido OTRA
+  // pestana del mismo proyecto (esa pestana subio contenido que esta copia no tiene: usarla pisaria su trabajo).
+  const _revInicial = {};
+  function _revDeInicio(id) {
+    if (_revInicial[id] === undefined) { try { _revInicial[id] = parseFloat(localStorage.getItem(`_serverRev_${id}`)) || 0; } catch (_) { _revInicial[id] = 0; } }
+    return _revInicial[id];
+  }
+  try {
+    const _a = localStorage.getItem("vscActiveProjectId");
+    if (_a) _revDeInicio(_a);
+    // Una escritura ajena de la revision llega por este evento (solo en las OTRAS pestanas): lo anterior es lo que esta pestana conocia.
+    window.addEventListener("storage", (e) => {
+      if (e && e.key && e.key.indexOf("_serverRev_") === 0 && _revInicial[e.key.slice(11)] === undefined) _revInicial[e.key.slice(11)] = parseFloat(e.oldValue) || 0;
+    });
+  } catch (_) {}
+  /** true si otra pestana modifico este proyecto o abrio otro: esta pestana no sube nada hasta recargarse. */
+  function _pestanaAtrasada() {
+    try { const P = window.ValidationSuite && window.ValidationSuite.projects; return !!(P && P.pestanaDesactualizada && P.pestanaDesactualizada()); } catch (_) { return false; }
+  }
   function _revPersistida(id) { try { return parseFloat(localStorage.getItem(`_serverRev_${id}`)) || 0; } catch (_) { return 0; } }
 
   /**
@@ -307,6 +326,7 @@
   }
 
   function _postSnapshot(projectId, snapshot, projectName, baseRev) {
+    if (_pestanaAtrasada()) return Promise.resolve({ status: 0, data: { ok: false, stale: true } });
     // Conflicto ya detectado para este proyecto: no seguir intentando hasta que el usuario
     // baje la versión del servidor (evita insistir en cada autoguardado).
     if (_conflicts[projectId]) return Promise.resolve({ status: 409, data: { ok: false, conflict: true } });
@@ -335,6 +355,7 @@
 
   /** Un ciclo de sincronización de un proyecto: por diferencias si hay base, completo si no. */
   async function _syncOnce(projectId, snapshot, projectName, force) {
+    if (_pestanaAtrasada()) return { status: 0, data: { ok: false, stale: true } };
     const base = _loadBase(projectId);
     const rev = Storage.getBaseRev(projectId);
     if (!base || !base.snap || Math.abs(base.rev - rev) > 1e-6) {
@@ -572,9 +593,8 @@
 
     /** Revisión del servidor sobre la que está basada la copia local (0 = nunca bajó/subió). */
     getBaseRev(projectId) {
-      let a = 0;
-      try { a = parseFloat(localStorage.getItem(`_serverRev_${projectId}`)) || 0; } catch (_) {}
-      return Math.max(a, _revMem[projectId] || 0);   // la de memoria cubre lo que no se pudo persistir en esta sesion
+      // La de memoria cubre lo que no se pudo persistir en esta sesion; la de inicio, lo que ya tenia la pestana al abrir.
+      return Math.max(_revDeInicio(projectId), _revMem[projectId] || 0);
     },
 
 

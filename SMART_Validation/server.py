@@ -5171,6 +5171,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                           "entity_finalized" if _t == "finalizada" else "entity_reopened",
                           f"{_k} {_i}: {_t}", self._get_client_ip(), now))
             server_changes = sync_delta.changes_since(snap, base, exclude_rev=now if changed else None)
+            # Lo que quedo en conflicto vuelve con la version vigente del servidor (aunque no haya cambiado despues de base).
+            sync_delta.add_conflict_versions(snap, conflicts, server_changes)
             for _k in meta_ignorada:
                 # lo que el servidor realmente tiene, para que la base del cliente quede alineada
                 if _k in snap and _k in ignorado:

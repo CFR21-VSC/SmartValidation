@@ -110,6 +110,31 @@ def changes_since(snap, base_rev, exclude_rev=None):
     return out
 
 
+def add_conflict_versions(snap, conflicts, server_changes):
+    """Agrega a `server_changes` la version VIGENTE del servidor de cada elemento en conflicto (o su baja, si el servidor
+    lo elimino), sin duplicar lo que ya traia. Sin esto, un conflicto cuyo elemento no cambio despues de `base_rev` (p. ej.
+    «finalizado») llegaba al cliente sin la version del servidor y la pantalla seguia mostrando el cambio rechazado.
+    Modifica y devuelve `server_changes`."""
+    for c in conflicts or []:
+        kind, eid = c.get("kind"), c.get("id")
+        if kind == "meta":
+            if eid in META_KEYS and eid in snap:
+                server_changes.setdefault("meta", {})[eid] = snap[eid]
+            continue
+        if kind not in KINDS:
+            continue
+        actual = next((e for e in (snap.get(kind) or []) if isinstance(e, dict) and _ent_id(e) == eid), None)
+        if actual is not None:
+            lst = server_changes.setdefault(kind, [])
+            if not any(isinstance(e, dict) and _ent_id(e) == eid for e in lst):
+                lst.append(actual)
+        else:
+            rem = server_changes.setdefault("removed", {}).setdefault(kind, [])
+            if str(eid) not in [str(x) for x in rem]:
+                rem.append(str(eid))
+    return server_changes
+
+
 def apply_delta(snap, changes, base_rev, cur_rev, now):
     """Aplica `changes` sobre `snap` (se modifica). Devuelve (conflictos, hubo_cambios).
 
