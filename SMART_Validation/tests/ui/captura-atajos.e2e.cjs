@@ -4,6 +4,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const { chromium } = require('../_playwright.cjs');
+const { listoOFalla } = require('../_listo.cjs');
 
 const SRV = path.resolve(__dirname, '..', '..');
 const PY = require('../_playwright.cjs').pythonExe();
@@ -27,7 +28,7 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
   let browser;
   try {
     let arriba = false;
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    try { arriba = await listoOFalla(srv, base, port, path.join(tmp, 'server.log')); } catch (e) { console.log('FALLA ' + e.message); fallos++; }
     ok(arriba, 'servidor aislado arriba en ' + port);
     browser = await chromium.launch();
     const ctx = await browser.newContext();

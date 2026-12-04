@@ -49,49 +49,53 @@ try:
 except ImportError:
     _r2 = None  # type: ignore[assignment]
 
+# ── Ranuras de importacion del paquete sv/ (etapa 2: ordenar server.py) ─────────────────────────
+# Una linea comentada por modulo, en el orden de capas (cada uno solo depende de los de arriba).
+# Al mudar un bloque a sv/<modulo>.py se reemplaza SOLO la linea de ese modulo, asi dos pasos
+# en paralelo no editan la misma linea. Lo que se re-exporta aca es de solo lectura o son funciones;
+# los indicadores mutables (_IS_PROD, _AUTH_SECRET, _HAS_PROJECT_CODE, ...) se leen como modulo.NOMBRE.
+from sv import config  # noqa: E402  (primero: carga el .env; indicadores mutables: config._IS_PROD, config._AUTH_SECRET, config._BRIDGE_API_KEY)
+from sv.config import (  # noqa: E402  (solo lectura: se re-exportan con los mismos nombres)
+    SESSION_TTL, SESSION_MAX_AGE, MAX_SESSION_BYTES, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_SESSION, MAX_SESSIONS, ROOT_DIR, DATA_DIR,
+    DB_PATH, _TOKEN_EXPIRE_H, _ALLOWED_ORIGIN, _ALLOWED_ORIGIN_EXPLICIT, _RESEND_API_KEY, _FROM_EMAIL,
+    _SUPERADMIN_USERNAME, _ALERT_EMAIL, _PUBLIC_URL, _SYNC_ENABLED, _FIRMAS_BASE_URL, _AUDIT_HMAC_KEY,
+    _PIN_MIN_LEN, _PIN_MAX_LEN, _MAX_FAILED_LOGINS, _LOCKOUT_SECONDS, _MAX_USERNAME_LEN, _MAX_DISPLAYNAME_LEN,
+    _MAX_EMAIL_LEN, _MAX_PROJNAME_LEN, _MAX_FIELD_LEN, _env_int, _AI_ENABLED, _AI_DAILY_LIMIT,
+    _AI_DAILY_LIMIT_PER_USER, _AI_MONTHLY_LIMIT, _EMAIL_DAILY_LIMIT, _NOTIFY_DAILY_LIMIT_PER_USER,
+)
+from sv.validadores import (  # noqa: E402
+    _UUID_RE, _CLI_PROJ_RE, _DOC_TYPE_RE, _WINDOWS_RESERVED_RE,
+    _is_valid_uuid, _is_valid_proj_id, _is_valid_doc_type, _safe_filename,
+)
+from sv.basedatos import _get_db, _release_db, _db_rollback_quiet, _contar, _cond_rev  # noqa: E402
+from sv.limites import (  # noqa: E402
+    _RATE_LIMIT_LOCK, _LOGIN_ATTEMPTS, _MAX_LOGINS_PER_MIN, _AI_ATTEMPTS, _MAX_AI_PER_MIN, _GENERIC_ATTEMPTS,
+    _SIGN_ATTEMPTS, _GLOBAL_ATTEMPTS, _MAX_GLOBAL_PER_MIN, _BANNED_IPS, _BAN_DURATION, _BUDGET_LOCK,
+    _budget_take, _budget_periods, _rate_limit, _FILE_ATTEMPTS, _MAX_FILE_PER_MIN, _SYNC_FOTO_TOKEN, _SYNC_FOTO_IP,
+)
+# sv.permisos:
+# sv.auditoria:
+# sv.documentos_forma:
+# sv.esquema:
+# sv.accesos:
+# sv.codigo_proyecto:
+# sv.correo:
+# sv.auth:
+# sv.seguridad_http:
+# sv.firmas:
+# sv.analitica:
+# sv.documentos:
+# sv.sync_movil:
+# sv.reportes:
+# sv.ia:
+# sv.servidor_http:
+# sv.evidencia:
+
 # Estado en memoria (no persistente; se pierde al reiniciar el servidor)
 SESSIONS = {}
-SESSION_TTL = 3600  # 1 hora de inactividad: cada uso del celular la renueva (SESSION_MAX_AGE es el tope absoluto)
-SESSION_MAX_AGE = 12 * 3600  # 12 horas desde que se abrió: nunca se renueva más allá de esto
-MAX_SESSION_BYTES = 50 * 1024 * 1024  # 50 MB — límite acumulado de imágenes por sesión
-MAX_PHOTO_BYTES = 15 * 1024 * 1024     # 15 MB por foto
-MAX_PHOTOS_PER_SESSION = 200           # SEC-FIX-SYNC04: límite de cantidad de fotos por sesión
-MAX_SESSIONS = 200                     # SEC-FIX-DOS005: cota dura del dict SESSIONS
 
 
-ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Cargar .env en os.environ antes de cualquier os.environ.get() (no sobreescribe vars ya seteadas)
-_dotenv_path = os.path.join(ROOT_DIR, ".env")
-if os.path.isfile(_dotenv_path):
-    with open(_dotenv_path, encoding="utf-8") as _dotenv_f:
-        for _dotenv_line in _dotenv_f:
-            _dotenv_line = _dotenv_line.strip()
-            if _dotenv_line and not _dotenv_line.startswith("#") and "=" in _dotenv_line:
-                _k, _, _v = _dotenv_line.partition("=")
-                _k = _k.strip()
-                if _k and _k not in os.environ:
-                    os.environ[_k] = _v.strip()
-
-# ── Persistent storage (SQLite + filesystem) ──────────────────────────────────
-# Local: <repo>/data/   Docker/Railway: /data  (DATA_DIR env var overrides)
-DATA_DIR     = (os.environ.get("DATA_DIR") or "").strip() or os.path.join(os.path.dirname(ROOT_DIR), "data")
-DB_PATH      = os.path.join(DATA_DIR, "smart_validation.db")
-evidence_store.configurar(DATA_DIR, _r2)            # destinos de evidencia: carpeta DATA_DIR/evidencias y R2
-
-def _get_db():
-    """Return a thread-local database connection.
-    SQLite in dev (no DATABASE_URL), PostgreSQL in production (DATABASE_URL set).
-    db_adapter is imported here so the .env loader above has already run."""
-    import db_adapter  # noqa: PLC0415 — late import intentional (env must be loaded first)
-    return db_adapter.get_db()
-
-
-def _release_db():
-    """Return this thread's DB connection to the pool (PostgreSQL) or no-op (SQLite).
-    Must be called at the end of every request thread to prevent pool exhaustion."""
-    import db_adapter  # noqa: PLC0415
-    db_adapter.release_db()
 
 
 # Esquema final de documents: un documento por (project_id, code); ya NO unico por tipo.
@@ -417,26 +421,7 @@ def _backfill_snapshot_stamp(db):
         print(f"[DB] ADVERTENCIA: no se pudo calcular snapshot_stamp ({type(e).__name__})")
 
 
-# VULN-12: validación de formato para path params — previene path traversal y SQL injection.
-# Se aceptan todos los formatos de project ID generados por el cliente:
-#   - UUID v4      → generados por el server (uuid.uuid4())
-#   - proj_XXX     → formato timestamp del cliente (projects-manager.js)
-#   - __XXX__      → IDs de proyectos demo y especiales
-#   - Cualquier combinación de [a-z0-9_-], sin separadores de path ni caracteres de control.
-# Lo que se bloquea es: '/', '..', caracteres de control, strings vacíos, strings > 80 chars.
-_UUID_RE     = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
-_CLI_PROJ_RE = re.compile(r'^[a-z0-9_-]{2,80}$', re.IGNORECASE)
-
-def _is_valid_uuid(v: str) -> bool:
-    return bool(v and _UUID_RE.match(v))
-
-def _is_valid_proj_id(v: str) -> bool:
-    return bool(v and (_UUID_RE.match(v) or _CLI_PROJ_RE.match(v)))
-
-_DOC_TYPE_RE = re.compile(r'^[a-zA-Z0-9_-]{1,60}$')
-
-def _is_valid_doc_type(v: str) -> bool:
-    return bool(v and _DOC_TYPE_RE.match(v))
+# Validadores de identificadores (VULN-12) y nombres de archivo (VULN-09): en sv/validadores.py (importados arriba).
 
 
 # ── Nucleo de permisos (roles y proyectos privados) ──────────────────────────
@@ -1362,11 +1347,6 @@ def _pcode_sel(prefix: str = "") -> str:
     return f"{prefix}code, " if _HAS_PROJECT_CODE else ""
 
 
-def _db_rollback_quiet(db) -> None:
-    try:
-        db.execute("ROLLBACK")
-    except Exception:
-        pass
 
 
 def _ensure_project_code_column(db) -> bool:
@@ -1421,9 +1401,6 @@ def _set_schema_flag(db, name: str) -> None:
                (name, time.time()))
 
 
-def _contar(db, sql: str, params: tuple = ()) -> int:
-    row = db.execute(sql, params).fetchone()
-    return int(row["n"] or 0) if row else 0
 
 
 def _diagnostico_accesos(db) -> dict:
@@ -1664,91 +1641,14 @@ _RE_ADMIN_USR_PIN    = re.compile(r'^/admin/users/([^/]+)/pin$')
 _RE_ADMIN_USR_PWD    = re.compile(r'^/admin/users/([^/]+)/password$')
 _RE_ADMIN_USR_UNLOCK = re.compile(r'^/admin/users/([^/]+)/unlock$')
 
-# ── Auth ─────────────────────────────────────────────────────────────────────
-# Sin AUTH_SECRET_KEY el auth está desactivado (modo dev local).
-# En producción Railway setear AUTH_SECRET_KEY + USER*_NAME/HASH/DISPLAY/ROLE.
 
-_AUTH_SECRET = os.environ.get("AUTH_SECRET_KEY", "").strip()
-_TOKEN_EXPIRE_H = int(os.environ.get("AUTH_TOKEN_HOURS", "8"))
-_IS_PROD = os.environ.get("ENV", "").lower() == "production"
-_ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "").strip()
-_ALLOWED_ORIGIN_EXPLICIT = bool(_ALLOWED_ORIGIN)
-if not _ALLOWED_ORIGIN:
-    _ALLOWED_ORIGIN = "null" if _IS_PROD else "*"  # ALTA-3: no wildcard en producción
-_RESEND_API_KEY      = os.environ.get("RESEND_API_KEY", "").strip()
-_FROM_EMAIL          = os.environ.get("FROM_EMAIL", "noreply@smart-validation.app").strip()
-_SUPERADMIN_USERNAME = os.environ.get("SUPERADMIN_USERNAME", "").strip().lower()
-_ALERT_EMAIL         = os.environ.get("ALERT_EMAIL", "").strip().lower()
-# URL pública del servidor (Railway/Render/etc). Si se define, el QR del móvil la usa.
-# Ejemplo: PUBLIC_URL=https://smart-validation.up.railway.app
-# Railway inyecta RAILWAY_PUBLIC_DOMAIN automáticamente (ej: smartvalidation-production.up.railway.app)
-_railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
-_PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/") or (
-    f"https://{_railway_domain}" if _railway_domain else ""
-)
-# Sync habilitado siempre — usado tanto en LAN (HTTP) como en cloud (HTTPS con token)
-_SYNC_ENABLED = True
-
-# Bridge servicio-a-servicio con la Suite de Revisión y Firmas (suite-revision-firmas/).
-# BRIDGE_API_KEY debe tener el MISMO valor que en las env vars de ese otro servicio.
-# Vacío por default a propósito: sin ambas configuradas, _bridge_push_document /
-# _bridge_pull_comments devuelven error en vez de intentar una llamada que va a fallar.
-_FIRMAS_BASE_URL = os.environ.get("FIRMAS_BASE_URL", "").rstrip("/")
-_BRIDGE_API_KEY = os.environ.get("BRIDGE_API_KEY", "").strip()
-
-# VULN-08: clave HMAC para hashes del audit trail (Validation Book)
-# Usar AUDIT_HMAC_KEY dedicada o caer en AUTH_SECRET_KEY como mínimo.
-# Sin clave, un atacante con acceso a la DB puede recalcular hashes y falsificar el ledger.
-_AUDIT_HMAC_KEY = (os.environ.get("AUDIT_HMAC_KEY", "").strip() or _AUTH_SECRET).encode()
-if not _AUDIT_HMAC_KEY:
-    # SEC-FIX-SEC05: no usar clave hardcodeada — sin clave el audit HMAC queda sin firma
-    print("[WARN] AUDIT_HMAC_KEY no configurada. El Validation Book no tendrá firma HMAC verificable.")
-    _AUDIT_HMAC_KEY = b""
-
-# PIN: longitud mínima unificada en todos los paths (VULN-04)
-_PIN_MIN_LEN = 6
-_PIN_MAX_LEN = 8
-
-# Lockout por cuenta: bloqueo tras N intentos fallidos consecutivos
-_MAX_FAILED_LOGINS = 5    # intentos fallidos antes de bloquear
-_LOCKOUT_SECONDS   = 900  # 15 minutos de bloqueo
-
-# B5: field-length caps — SQLite TEXT has no inherent limit; enforce at application layer
-_MAX_USERNAME_LEN   = 50
-_MAX_DISPLAYNAME_LEN = 100
-_MAX_EMAIL_LEN      = 254   # RFC 5321 maximum
-_MAX_PROJNAME_LEN   = 200
-_MAX_FIELD_LEN      = 200   # generic cap for system_name / system_type / cliente etc.
-
-# Rate limiters: ip -> lista de timestamps de intentos
-# NEW-01: lock global para hacer las operaciones read-modify-write thread-safe
-_RATE_LIMIT_LOCK = threading.Lock()
-_LOGIN_ATTEMPTS: dict = {}
-_MAX_LOGINS_PER_MIN = 5
-
-_SYNC_FOTO_TOKEN: dict = {}     # fotos del celular por sesion movil
-_SYNC_FOTO_IP: dict = {}        # fotos del celular por IP
-
-_AI_ATTEMPTS: dict = {}
-_MAX_AI_PER_MIN = 10          # máximo 10 generaciones AI por IP por minuto
-
-_GENERIC_ATTEMPTS: dict = {}  # para endpoints sensibles genéricos
-_SIGN_ATTEMPTS: dict = {}     # rate limit para endpoints de firma con PIN
 
 # NEW-14: blacklist de tokens revocados post-logout (token → expiry_ts)
 _REVOKED_TOKENS: dict = {}
 _REVOKED_LOCK = threading.Lock()
 _MAX_REVOKED_TOKENS = 2000  # C6: cota dura; tokens activos por encima se purgan por orden de expiración
 
-# Anti-scanner: rate limit global para TODAS las rutas (no solo auth)
-_GLOBAL_ATTEMPTS: dict = {}
-_FILE_ATTEMPTS: dict = {}
-_MAX_FILE_PER_MIN = 600     # lecturas binarias de evidencia (cupo aparte del global)
-_MAX_GLOBAL_PER_MIN = 200   # legítimo: <4 req/s; un scanner supera 200/min en segundos
 
-# Anti-scanner: IPs baneadas temporalmente (1 hora) por intentar honeypot paths
-_BANNED_IPS: dict = {}
-_BAN_DURATION = 3600  # 1 hora
 
 # Rutas que NINGÚN usuario legítimo visita — trampa para scanners automáticos.
 # Un solo intento a cualquiera de estos paths banea la IP por _BAN_DURATION.
@@ -1776,10 +1676,6 @@ _SCANNER_UA_KEYWORDS = (
     "nmap", "hydra", "dirb ", "w3af", "appscan",
 )
 
-# VULN-09: nombres de dispositivos reservados en Windows — abrirlos como archivo cuelga el proceso
-_WINDOWS_RESERVED_RE = re.compile(
-    r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)', re.IGNORECASE
-)
 
 
 # ── Topes de gasto (2026-10-12) ───────────────────────────────────────────────
@@ -1788,72 +1684,9 @@ _WINDOWS_RESERVED_RE = re.compile(
 # y del mes en la base (sobreviven reinicios) y cortan el servicio pago al llegar al máximo,
 # venga de donde venga: sesión robada, script en bucle o bug del frontend. Son la segunda
 # barrera -- la primera es el límite de gasto configurado en el panel de cada proveedor.
-def _env_int(name: str, default: int) -> int:
-    try:
-        return max(0, int(os.environ.get(name, default)))
-    except (TypeError, ValueError):
-        return default
 
 
-_AI_ENABLED               = os.environ.get("AI_ENABLED", "true").strip().lower() != "false"
-_AI_DAILY_LIMIT           = _env_int("AI_DAILY_LIMIT", 60)            # generaciones/día, todo el sistema
-_AI_DAILY_LIMIT_PER_USER  = _env_int("AI_DAILY_LIMIT_PER_USER", 30)   # generaciones/día por usuario
-_AI_MONTHLY_LIMIT         = _env_int("AI_MONTHLY_LIMIT", 400)         # generaciones/mes, todo el sistema
-_EMAIL_DAILY_LIMIT        = _env_int("EMAIL_DAILY_LIMIT", 200)        # emails/día, todo el sistema
-_NOTIFY_DAILY_LIMIT_PER_USER = _env_int("NOTIFY_DAILY_LIMIT_PER_USER", 20)  # avisos de desvíos/día por usuario
 
-_BUDGET_LOCK = threading.Lock()
-
-
-def _budget_take(budgets: list) -> "str | None":
-    """Consume una unidad de cada presupuesto [(counter_key, period, limit), ...] de forma
-    atómica: o entran todos o no se descuenta ninguno. Devuelve None si pasó, o el
-    counter_key del presupuesto agotado. Ante un error de base NO deja pasar (devuelve
-    "error"): si no se puede contar, no se gasta."""
-    with _BUDGET_LOCK:
-        try:
-            db = _get_db()
-            for key, period, limit in budgets:
-                row = db.execute(
-                    "SELECT n FROM usage_counters WHERE period=? AND counter_key=?", (period, key)
-                ).fetchone()
-                if (row["n"] if row else 0) >= limit:
-                    return key
-            for key, period, _limit in budgets:
-                db.execute(
-                    "INSERT INTO usage_counters (period, counter_key, n) VALUES (?,?,1) "
-                    "ON CONFLICT(period, counter_key) DO UPDATE SET n = usage_counters.n + 1",
-                    (period, key),
-                )
-            return None
-        except Exception as exc:
-            sys.stderr.write(f"[budget] no se pudo contar el consumo, se bloquea: {exc}\n")
-            return "error"
-
-
-def _budget_periods() -> "tuple[str, str]":
-    """(día, mes) en UTC, como claves de período."""
-    t = time.gmtime()
-    return time.strftime("%Y-%m-%d", t), time.strftime("%Y-%m", t)
-
-
-def _rate_limit(store: dict, ip: str, max_per_min: int) -> bool:
-    """Retorna True si el IP puede pasar, False si está limitado.
-    Ventana deslizante de 60 segundos. NEW-01: protegido con lock para thread-safety.
-    CRIT-3: purga IPs inactivas cuando el store supera 10k entradas (anti-DoS mem)."""
-    now = time.time()
-    with _RATE_LIMIT_LOCK:
-        attempts = [t for t in store.get(ip, []) if now - t < 60]
-        if len(attempts) >= max_per_min:
-            store[ip] = attempts
-            return False
-        attempts.append(now)
-        store[ip] = attempts
-        if len(store) > 10_000:
-            dead = [k for k, v in store.items() if not v or now - max(v) > 120]
-            for k in dead[:5_000]:
-                store.pop(k, None)
-        return True
 
 
 def _load_server_users() -> dict:
@@ -2018,7 +1851,7 @@ def _create_token(username: str, display: str, role: str) -> str:
     expires = int(time.time()) + _TOKEN_EXPIRE_H * 3600
     nonce = secrets.token_hex(8)
     payload_str = f"{username}:{role}:{expires}:{nonce}"
-    sig = hmac.HMAC(_AUTH_SECRET.encode(), payload_str.encode(), hashlib.sha256).hexdigest()
+    sig = hmac.HMAC(config._AUTH_SECRET.encode(), payload_str.encode(), hashlib.sha256).hexdigest()
     data = json.dumps({"u": username, "d": display, "r": role, "e": expires, "n": nonce, "s": sig})
     return base64.urlsafe_b64encode(data.encode()).decode()
 
@@ -2026,7 +1859,7 @@ def _create_token(username: str, display: str, role: str) -> str:
 def _issue_session(username: str) -> str | None:
     """Genera un token de sesión para username y lo registra en auth_sessions.
     Devuelve el header Set-Cookie listo para usar, o None si no hay AUTH_SECRET."""
-    if not _AUTH_SECRET:
+    if not config._AUTH_SECRET:
         return None
     db = _get_db()
     row = db.execute("SELECT display_name, role FROM users WHERE username=?", (username,)).fetchone()
@@ -2047,8 +1880,8 @@ def _issue_session(username: str) -> str | None:
     except Exception:
         pass
     max_age   = _TOKEN_EXPIRE_H * 3600
-    secure    = "; Secure" if _IS_PROD else ""
-    same_site = "Strict" if _IS_PROD else "Lax"
+    secure    = "; Secure" if config._IS_PROD else ""
+    same_site = "Strict" if config._IS_PROD else "Lax"
     return f"smart_token={token}; HttpOnly{secure}; SameSite={same_site}; Max-Age={max_age}; Path=/"
 
 
@@ -2056,7 +1889,7 @@ def _decode_token(token: str) -> dict:
     """Verifica firma HMAC y expiración del token. Devuelve payload o {} si inválido.
     NEW-14: rechaza tokens revocados (blacklist post-logout).
     CRIT-4: revocación persiste en DB para sobrevivir reinicios del servidor."""
-    if not token or not _AUTH_SECRET:
+    if not token or not config._AUTH_SECRET:
         return {}
     # Chequear dict en memoria primero (rápido) — CRIT-4: también chequear DB
     if token in _REVOKED_TOKENS:
@@ -2077,7 +1910,7 @@ def _decode_token(token: str) -> dict:
         if int(time.time()) > data["e"]:
             return {}
         expected = hmac.HMAC(
-            _AUTH_SECRET.encode(),
+            config._AUTH_SECRET.encode(),
             f"{data['u']}:{data['r']}:{data['e']}:{data.get('n', '')}".encode(),
             hashlib.sha256,
         ).hexdigest()
@@ -2207,7 +2040,7 @@ def _no_auth_mode() -> str:
     """'off' | 'local' | 'lan'. ALLOW_NO_AUTH=true => 'local' (solo loopback); con
     ALLOW_NO_AUTH_LAN=true además => 'lan' (cualquier equipo de la red, explícito). En
     producción ambas se ignoran."""
-    if _IS_PROD or os.environ.get("ALLOW_NO_AUTH", "").strip().lower() != "true":
+    if config._IS_PROD or os.environ.get("ALLOW_NO_AUTH", "").strip().lower() != "true":
         return "off"
     return "lan" if os.environ.get("ALLOW_NO_AUTH_LAN", "").strip().lower() == "true" else "local"
 
@@ -2242,7 +2075,7 @@ def _cors_origin(handler):
     Produccion y ALLOWED_ORIGIN explicito: sin cambios. En modo sin login nunca se emite '*': en modo
     local solo se refleja un origen local del mismo puerto; en modo LAN no se emite (la captura por QR
     es mismo origen). Con login normal en desarrollo se conserva '*'."""
-    if _IS_PROD or _ALLOWED_ORIGIN_EXPLICIT:
+    if config._IS_PROD or _ALLOWED_ORIGIN_EXPLICIT:
         return _ALLOWED_ORIGIN
     mode = _no_auth_mode()
     if mode == "off":
@@ -2280,7 +2113,7 @@ def _send_cors_headers(handler, *, methods: bool = True) -> None:
 # Por defecto: true fuera de produccion, log en produccion (no se pudo probar contra el proxy real de Railway).
 _CSRF_MODE = os.environ.get("CSRF_ORIGIN_CHECK", "").strip().lower()
 if _CSRF_MODE not in ("true", "log", "false"):
-    _CSRF_MODE = "log" if _IS_PROD else "true"
+    _CSRF_MODE = "log" if config._IS_PROD else "true"
 _CSRF_EXEMPT_PREFIXES = ("/api/bridge/",)            # servidor-a-servidor: X-Bridge-Key, nunca cookie
 _CSRF_EXEMPT_EXACT = ("/sync/photo",)                 # token propio (movil por QR)
 _CSRF_EXEMPT_STARTS = ("/sync/session/",)             # idem
@@ -2329,13 +2162,13 @@ def _check_auth(handler) -> dict:
     Cualquier otro origen sigue la autenticación normal; sin AUTH_SECRET_KEY, acceso denegado."""
     if _dev_identity_allowed(handler):
         return {"u": "dev", "d": "Desarrollador", "r": "admin", "__dev": True}
-    if not _AUTH_SECRET:
+    if not config._AUTH_SECRET:
         return {}  # denegar — no auto-abrir si falta la clave por accidente
     return _validate_token_against_db(_decode_token(_get_token(handler)))
 
 
 def _is_auth_required() -> bool:
-    return bool(_AUTH_SECRET)
+    return bool(config._AUTH_SECRET)
 
 
 def _check_rate_limit(ip: str) -> bool:
@@ -2370,7 +2203,7 @@ def _add_sec_headers(handler, *, html: bool = False, allow_camera: bool = False)
     """Inyecta headers de seguridad en la respuesta activa.
     Llamar antes de end_headers(). html=True añade Content-Security-Policy.
     allow_camera=True usa camera=(self) en lugar de camera=() — necesario para /captura/."""
-    if _IS_PROD:
+    if config._IS_PROD:
         handler.send_header(
             "Strict-Transport-Security",
             "max-age=63072000; includeSubDomains; preload"
@@ -2471,10 +2304,10 @@ def _verify_bridge_key(handler) -> bool:
     nunca sesión de usuario, nunca cookie. Mismo patrón que require_service_token del lado de
     Firmas (app/deps.py): header X-Bridge-Key comparado con hmac.compare_digest contra el
     mismo BRIDGE_API_KEY que ya usa _bridge_request para la dirección inversa."""
-    if not _BRIDGE_API_KEY:
+    if not config._BRIDGE_API_KEY:
         return False
     provided = handler.headers.get("X-Bridge-Key", "")
-    return hmac.compare_digest(provided, _BRIDGE_API_KEY)
+    return hmac.compare_digest(provided, config._BRIDGE_API_KEY)
 
 
 def _bridge_request(method: str, path: str, payload: dict | None = None, *, timeout: float = 15,
@@ -2484,14 +2317,14 @@ def _bridge_request(method: str, path: str, payload: dict | None = None, *, time
     funcionó antes de decirle algo al usuario en la respuesta HTTP). Devuelve siempre un
     dict con "ok"; nunca lanza -- errores de red, HTTP o de config vuelven como
     {"ok": False, "error": ..., "status": <código HTTP o None>}."""
-    if not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+    if not _FIRMAS_BASE_URL or not config._BRIDGE_API_KEY:
         return {"ok": False, "error": "Bridge no configurado (falta FIRMAS_BASE_URL o BRIDGE_API_KEY)", "status": 503}
 
     url = f"{_FIRMAS_BASE_URL}{path}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(
         url, data=data,
-        headers={"Content-Type": "application/json", "X-Bridge-Key": _BRIDGE_API_KEY,
+        headers={"Content-Type": "application/json", "X-Bridge-Key": config._BRIDGE_API_KEY,
                  "User-Agent": "SmartValidation-Bridge/1.0"},
         method=method,
     )
@@ -2642,7 +2475,7 @@ def _firma_remoto(proj_id: str, fresh: bool = False) -> dict | None:
     El proj_id se valida antes de ir a la ruta; la URL de Firmas sale solo de configuracion.
     fresh=True ignora la caché para LEER (las escrituras no pueden decidir con un dato de hace 30 s: el
     documento pudo sellarse justo ahora); igual guarda el resultado para las lecturas de pantalla."""
-    if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+    if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not config._BRIDGE_API_KEY:
         return None
     now = time.monotonic()
     with _FIRMA_CACHE_LOCK:
@@ -2734,7 +2567,7 @@ def _bridge_get_sealed_signers(proj_id: str) -> list | None:
     """Firmantes sellados de un proyecto desde Firmas (GET /bridge/projects/{p}/sealed-signers), validados entrada
     por entrada, o None = sin dato (puente sin configurar, Firmas caido/lento, respuesta no confiable). Nunca lanza.
     Timeout 3 s, tope 2 MB, cache corta (los fallos tambien). No registra nombres en logs."""
-    if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+    if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not config._BRIDGE_API_KEY:
         return None
     now = time.monotonic()
     with _SIGNERS_CACHE_LOCK:
@@ -3036,7 +2869,7 @@ def _doc_lock_state(db, proj_id: str, doc_type: str, row, fresh: bool = True) ->
     try:
         if row is not None and (row["status"] or "") == "approved":
             return "aprobado"
-        if not _FIRMAS_BASE_URL or not _BRIDGE_API_KEY:
+        if not _FIRMAS_BASE_URL or not config._BRIDGE_API_KEY:
             return "libre"
         t = str(doc_type).upper()
         remoto = _firma_remoto(proj_id, fresh=fresh)
@@ -3870,12 +3703,6 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
     return nombres
 
 
-def _safe_filename(name: str, fallback: str) -> str:
-    """VULN-09: sanitiza nombre de archivo bloqueando dispositivos Windows reservados."""
-    safe = os.path.basename(name or fallback) or fallback
-    if _WINDOWS_RESERVED_RE.match(safe):
-        safe = fallback
-    return safe or fallback
 
 
 def _save_photo_to_disk(project_id: str, photo: dict):
@@ -3902,12 +3729,6 @@ def _save_photo_to_disk(project_id: str, photo: dict):
         print(f"[Photo] Error al persistir foto {_safe_log_id}: {e}")
 
 
-def _cond_rev(rev_esperada, prefijo=""):
-    """Condicion SQL (y su parametro) para 'la revision guardada sigue siendo la que lei'. Valida en SQLite y
-    PostgreSQL: con NULL se usa IS NULL. El nombre de columna es constante, nunca input."""
-    if rev_esperada is None:
-        return f"{prefijo}snapshot_rev IS NULL", ()
-    return f"{prefijo}snapshot_rev = ?", (rev_esperada,)
 
 
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
@@ -3982,7 +3803,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         """IP real del cliente. En producción usa el ÚLTIMO elemento de X-Forwarded-For
         (agregado por el proxy de confianza Railway), no el primero (controlable por cliente).
         VULN-03: tomar el primero permite IP spoofing para bypass de rate limiting."""
-        if _IS_PROD:
+        if config._IS_PROD:
             xff = self.headers.get("X-Forwarded-For", "")
             if xff:
                 return xff.split(",")[-1].strip()
@@ -4008,7 +3829,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _anti_scanner(self) -> bool:
         """Protección anti-scanner automático. Solo actúa en producción.
         Retorna True si la request fue bloqueada (caller debe hacer return inmediatamente)."""
-        if not _IS_PROD:
+        if not config._IS_PROD:
             return False
         ip   = self._get_client_ip()
         path = urlparse(self.path).path
@@ -4108,7 +3929,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _handle_auth_login(self):
-        if not _AUTH_SECRET:
+        if not config._AUTH_SECRET:
             # Sin AUTH_SECRET_KEY no se pueden emitir sesiones validas: fallar antes de verificar
             # credenciales (no auditar un "login exitoso" que dejaria una cookie inservible).
             return self._send_json(503, {"ok": False, "error": "El inicio de sesión no está disponible: "
@@ -4248,8 +4069,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
         max_age = _TOKEN_EXPIRE_H * 3600
-        secure = "; Secure" if _IS_PROD else ""
-        same_site = "Strict" if _IS_PROD else "Lax"
+        secure = "; Secure" if config._IS_PROD else ""
+        same_site = "Strict" if config._IS_PROD else "Lax"
         cookie = f"smart_token={token}; HttpOnly{secure}; SameSite={same_site}; Max-Age={max_age}; Path=/"
         # Determinar si el usuario debe cambiar sus credenciales antes de continuar
         must_change = bool(dict(row).get("must_change_password")) if role != "client" else not bool(row["pin_set"])
@@ -4268,7 +4089,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _handle_auth_logout(self):
         # NEW-14 + CRIT-4: revocar el token activo — persiste en DB para sobrevivir reinicios
-        if _AUTH_SECRET:
+        if config._AUTH_SECRET:
             token = _get_token(self)
             if token:
                 try:
@@ -4306,8 +4127,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                     _db.commit()
                 except Exception:
                     pass
-        secure = "; Secure" if _IS_PROD else ""
-        same_site = "Strict" if _IS_PROD else "Lax"
+        secure = "; Secure" if config._IS_PROD else ""
+        same_site = "Strict" if config._IS_PROD else "Lax"
         cookie = f"smart_token=; HttpOnly{secure}; SameSite={same_site}; Max-Age=0; Path=/"
         body = json.dumps({"ok": True}).encode()
         self.send_response(200)
@@ -8482,7 +8303,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             # C-3: solo quien configura el sistema puede cambiar la API key; deshabilitado en producción
             if not self._exigir(_get_db(), user, "configurar_sistema"):
                 return
-            if _IS_PROD:
+            if config._IS_PROD:
                 return self._send_json(403, {"ok": False, "error": "Operación no disponible en producción"})
             data = self._read_json_body()
             if data is None:
@@ -9171,13 +8992,13 @@ class _BoundedServer(ThreadingHTTPServer):
 
 def main():
     # A-4: fail-safe — no arrancar en producción sin AUTH_SECRET_KEY configurada
-    if _IS_PROD and not _AUTH_SECRET:
+    if config._IS_PROD and not config._AUTH_SECRET:
         print("[FATAL] ENV=production pero AUTH_SECRET_KEY no está configurada.")
         print("[FATAL] Configurá AUTH_SECRET_KEY como variable de entorno antes de iniciar.")
         sys.exit(1)
 
     # SEC-FIX-AUTH007: longitud mínima de AUTH_SECRET_KEY (defensa contra brute-force HMAC)
-    if _AUTH_SECRET and len(_AUTH_SECRET) < 32:
+    if config._AUTH_SECRET and len(config._AUTH_SECRET) < 32:
         print("[FATAL] AUTH_SECRET_KEY debe tener al menos 32 caracteres.")
         print("[FATAL] Generá una clave segura: python -c \"import secrets; print(secrets.token_hex(32))\"")
         sys.exit(1)
@@ -9185,7 +9006,7 @@ def main():
     # Validar AUDIT_HMAC_KEY solo en producción: debe ser independiente de AUTH_SECRET_KEY.
     # Si comparten la misma clave, comprometer AUTH_SECRET_KEY permite también falsificar
     # el audit trail del Validation Book (ambos riesgos deben ser independientes).
-    if _IS_PROD:
+    if config._IS_PROD:
         audit_key_env = os.environ.get("AUDIT_HMAC_KEY", "").strip()
         if not audit_key_env:
             print("[FATAL] AUDIT_HMAC_KEY no está configurada en producción.")

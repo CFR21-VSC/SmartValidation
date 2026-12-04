@@ -6,7 +6,9 @@ const fs = require('fs'), path = require('path');
 const SRV = path.resolve(__dirname, '..', '..');
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
-const leer = (r) => fs.readFileSync(path.join(SRV, r), 'utf8');
+const { fuenteGestor } = require('../_fuentes-gestor.cjs');
+// El gestor puede estar partido en js/gestor/*.js: 'js/logica-modular.js' devuelve todo el texto del gestor junto.
+const leer = (r) => r === 'js/logica-modular.js' ? fuenteGestor() : fs.readFileSync(path.join(SRV, r), 'utf8');
 
 // Devuelve los tipos (mayusculas) del primer arreglo literal que aparece despues de 'ancla'.
 function lista(archivo, ancla, cierre) {

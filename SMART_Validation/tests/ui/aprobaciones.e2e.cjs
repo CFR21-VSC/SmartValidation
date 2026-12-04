@@ -5,6 +5,7 @@ const { spawn, execFileSync } = require('child_process');
 const http = require('http');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const { chromium } = require('../_playwright.cjs');
+const { listoOFalla } = require('../_listo.cjs');
 
 const SRV = path.resolve(__dirname, '..', '..');
 const PY = require('../_playwright.cjs').pythonExe();
@@ -39,7 +40,7 @@ const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_cl
   let browser;
   try {
     let arriba = false;
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    try { arriba = await listoOFalla(srv, base, port, path.join(tmp, 'server.log')); } catch (e) { console.log('FALLA ' + e.message); fallos++; }
     ok(arriba, 'servidor aislado arriba en ' + port);
     for (let i = 1; i <= 7; i++) {
       const r = await (await fetch(base + '/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Proyecto ' + i }) })).json();

@@ -1,6 +1,6 @@
 // El guardado local libera copias de resguardo viejas cuando el navegador se queda sin lugar, en orden, y reintenta.
 const fs = require('fs'), path = require('path');
-const fuente = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'logica-modular.js'), 'utf8');
+const fuente = require('../_fuentes-gestor.cjs').fuenteGestor();   // logica-modular.js + js/gestor/*.js
 const m = /function guardarLocalLiberando\(clave, valor\) \{[\s\S]*?\n\}/.exec(fuente);
 if (!m) { console.log('FALLA no se encontro guardarLocalLiberando'); process.exit(1); }
 let fallos = 0;

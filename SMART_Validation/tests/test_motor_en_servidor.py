@@ -17,6 +17,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv, ROOT
+from _fuentes_servidor import fuente_servidor
 
 
 def _urs(ids, code="URS-001"):
@@ -52,7 +53,7 @@ def _put(s, pid, tipo, contenido, code=None):
 # ───────────────────────── sin subproceso ─────────────────────────
 
 def test_el_servidor_ya_no_lanza_un_subproceso_ni_usa_el_puerto_8765():
-    fuente = (ROOT / "server.py").read_text(encoding="utf-8")
+    fuente = fuente_servidor()  # server.py + sv/**/*.py
     assert "uvicorn" not in fuente
     assert "8765" not in fuente
     assert "subprocess" not in fuente

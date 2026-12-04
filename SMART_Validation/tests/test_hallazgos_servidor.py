@@ -20,6 +20,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 SERVER_PY = ROOT / "server.py"
 sys.path.insert(0, str(ROOT))
+import _arranque  # noqa: E402  (espera de servidor listo; vive en tests/)
 
 
 def _free_port():
@@ -34,7 +35,25 @@ class Srv:
     def __init__(self, tmp, **env_extra):
         self.tmp = tmp
         self.db_path = os.path.join(tmp, "smart_validation.db")
+        last = None
+        self._ocupados = set()                  # puertos que otro servidor compartia: no se vuelven a usar
+        for _ in range(5):                      # si otro servidor se queda con el puerto, se prueba con otro
+            try:
+                self._arrancar(env_extra)
+                return
+            except _arranque.PuertoOcupado as e:
+                last = e
+                self._ocupados.add(self.port)
+                time.sleep(1)
+        raise RuntimeError(f"no se consiguio un puerto propio tras 5 intentos: {last}")
+
+    def _arrancar(self, env_extra):
+        tmp = self.tmp
         self.port = _free_port()
+        for _ in range(60):                     # _free_port puede devolver siempre el mismo (rango fijo): se pide otro
+            if self.port not in self._ocupados:
+                break
+            self.port = _free_port()
         env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db_path, "DATABASE_URL": "",
                "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "PORT": str(self.port),
                # las pruebas de huellas esperan los bytes tal como llegan; la compresion se prueba aparte (test_evidence_compresion)
@@ -47,18 +66,12 @@ class Srv:
         self.proc = subprocess.Popen([sys.executable, "-u", str(SERVER_PY), str(self.port)],
                                      cwd=str(ROOT), env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.base = f"http://127.0.0.1:{self.port}"
-        deadline = time.time() + 25
-        while time.time() < deadline:
-            try:
-                if requests.get(f"{self.base}/health", timeout=1).status_code == 200:
-                    return
-            except requests.RequestException:
-                pass
-            if self.proc.poll() is not None:
-                break
-            time.sleep(0.3)
-        self.stop()
-        raise RuntimeError("server.py no levanto:\n" + Path(self.log_path).read_text(errors="replace"))
+        try:
+            # listo = proceso vivo + /health 200 + tabla users en la base propia + un solo oyente en el puerto
+            _arranque.esperar_listo(self.proc, self.base, self.port, self.db_path, self.log_path, timeout=45)
+        except BaseException:
+            self.stop()
+            raise
 
     def output(self):
         self.log.flush()
@@ -316,8 +329,9 @@ class _Handler:
 @pytest.fixture()
 def srvmod(monkeypatch):
     import server
-    monkeypatch.setattr(server, "_IS_PROD", False)
-    monkeypatch.setattr(server, "_AUTH_SECRET", "")
+    from sv import config   # los indicadores viven en sv.config: se parchean ahi (server los lee como config._X)
+    monkeypatch.setattr(config, "_IS_PROD", False)
+    monkeypatch.setattr(config, "_AUTH_SECRET", "")
     monkeypatch.delenv("ALLOW_NO_AUTH", raising=False)
     monkeypatch.delenv("ALLOW_NO_AUTH_LAN", raising=False)
     return server
@@ -397,7 +411,8 @@ def test_h2_lan_solo_no_alcanza_sin_allow_no_auth(srvmod, monkeypatch):
 
 
 def test_h2_produccion_ignora_ambas(srvmod, monkeypatch):
-    monkeypatch.setattr(srvmod, "_IS_PROD", True)
+    from sv import config
+    monkeypatch.setattr(config, "_IS_PROD", True)
     monkeypatch.setenv("ALLOW_NO_AUTH", "true")
     monkeypatch.setenv("ALLOW_NO_AUTH_LAN", "true")
     assert srvmod._check_auth(_Handler("127.0.0.1")) == {}
@@ -410,7 +425,8 @@ def test_h2_modo_descrito(srvmod, monkeypatch):
     assert srvmod._no_auth_mode() == "local"
     monkeypatch.setenv("ALLOW_NO_AUTH_LAN", "true")
     assert srvmod._no_auth_mode() == "lan"
-    monkeypatch.setattr(srvmod, "_IS_PROD", True)
+    from sv import config
+    monkeypatch.setattr(config, "_IS_PROD", True)
     assert srvmod._no_auth_mode() == "off"
 
 

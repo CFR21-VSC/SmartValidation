@@ -6,6 +6,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), net = requ
 
 const SRV = path.resolve(__dirname, '..', '..');
 const { chromium } = require(path.resolve(SRV, 'tests', '_playwright.cjs'));
+const { listoOFalla } = require(path.resolve(SRV, 'tests', '_listo.cjs'));
 const PY = process.env.SV_PYTHON || 'python';
 const PASS = 'clave-de-prueba-1';
 const prueba = (p) => new Promise(r => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
@@ -68,7 +69,7 @@ async function login(base, usuario) {
   let browser;
   try {
     let arriba = false;
-    for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    try { arriba = await listoOFalla(srv, base, port, path.join(tmp, 'server.log')); } catch (e) { console.log('FALLA ' + e.message); fallos++; }
     ok(arriba, 'servidor aislado con autenticacion real arriba en ' + port);
     execFileSync(PY, ['-c', SEMILLA, dbPath, JSON.stringify(SPEC)]);
     browser = await chromium.launch();

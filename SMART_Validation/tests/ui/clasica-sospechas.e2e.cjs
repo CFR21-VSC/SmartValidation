@@ -10,6 +10,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), net = requ
 
 const SRV = path.resolve(__dirname, '..', '..');
 const { chromium, pythonExe } = require(path.resolve(SRV, 'tests', '_playwright.cjs'));
+const { listoOFalla } = require(path.resolve(SRV, 'tests', '_listo.cjs'));
 const PY = pythonExe();
 const prueba = (p) => new Promise(r => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
 const libre = async () => { const d = Number(process.env.SV_PUERTO_BASE) || 12930; for (let p = d; p < d + 40; p++) if (await prueba(p)) return p; throw new Error('sin puerto libre'); };
@@ -36,7 +37,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   const J = async (u) => (await fetch(base + u)).json();
   try {
     let arriba = false;
-    for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+    try { arriba = await listoOFalla(srv, base, port, path.join(tmp, 'server.log')); } catch (e) { console.log('FALLA ' + e.message); fallos++; }
     ok(arriba, 'servidor aislado arriba en ' + port);
     browser = await chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

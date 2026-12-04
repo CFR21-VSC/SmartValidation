@@ -244,9 +244,10 @@ def srv_sin_code(monkeypatch):
     monkeypatch.setattr(db_adapter, "SQLITE_PATH", os.path.join(d, "smart_validation.db"))
     monkeypatch.setenv("ALLOW_NO_AUTH", "true")
     monkeypatch.delenv("ALLOW_NO_AUTH_LAN", raising=False)
-    monkeypatch.setattr(server, "_IS_PROD", False)
-    monkeypatch.setattr(server, "_AUTH_SECRET", "")
-    monkeypatch.setattr(server, "_BRIDGE_API_KEY", "", raising=False)
+    from sv import config   # los indicadores viven en sv.config: se parchean ahi
+    monkeypatch.setattr(config, "_IS_PROD", False)
+    monkeypatch.setattr(config, "_AUTH_SECRET", "")
+    monkeypatch.setattr(config, "_BRIDGE_API_KEY", "", raising=False)
     err = []
 
     def preparar():
