@@ -181,7 +181,7 @@ def test_h1_valor_no_string_se_ignora(dev, valor):
     assert "code" not in _lista(dev)[pid]
 
 
-@pytest.mark.parametrize("valor", ["AB\nCD", "AB\u202eCD", "AB\u200bCD", "\u0000X", "X\u2066", "AB\tC"])
+@pytest.mark.parametrize("valor", ["AB\nCD", "AB\u202eCD", "AB\u200bCD", "X\u2066", "AB\tC"])
 def test_h1_caracteres_de_control_o_formato_se_rechazan_sin_pisar(dev, valor):
     pid = str(uuid.uuid4())
     rev = _guardar(dev, pid, {"codigoSistema": "OK-1"})["rev"]
@@ -190,6 +190,15 @@ def test_h1_caracteres_de_control_o_formato_se_rechazan_sin_pisar(dev, valor):
     pid2 = str(uuid.uuid4())
     _guardar(dev, pid2, {"codigoSistema": valor})
     assert "code" not in _lista(dev)[pid2]
+
+
+def test_h1_un_nul_se_quita_del_texto_en_vez_de_rechazar_el_cuerpo(dev):
+    """El NUL no es contenido: el cuerpo se sanea al leerlo (queda "X") y el codigo resultante es valido. El resto de los
+    caracteres de control sigue rechazandose (caso de arriba): solo el NUL cambio de politica."""
+    pid = str(uuid.uuid4())
+    rev = _guardar(dev, pid, {"codigoSistema": "OK-1"})["rev"]
+    _guardar(dev, pid, {"codigoSistema": "\u0000X"}, base_rev=rev)
+    assert _code_db(dev, pid) == "X"
 
 
 def test_h1_acentos_y_enie_son_validos(dev):
