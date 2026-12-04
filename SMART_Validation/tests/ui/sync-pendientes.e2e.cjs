@@ -104,6 +104,28 @@ const quiere = (n) => { const a = process.argv.slice(2); return !a.length || a.i
       await ctx.close();
     }
 
+    // ===== P4. Editar datos del proyecto con el navegador lleno =====
+    if (quiere('p4')) {
+      console.log('\n=== P4: editar datos del proyecto con el navegador lleno ===');
+      const { ctx, p, id } = await abrirProyecto('Proyecto P4', false);
+      await p.evaluate((i) => {
+        Object.keys(localStorage).filter((k) => k.startsWith('vscBackup_') || (k.startsWith('_baseSnap_') && k !== '_baseSnap_' + i)).forEach((k) => localStorage.removeItem(k));
+        const trozo = 'x'.repeat(2000); let n = 0;
+        try { for (;;) { localStorage.setItem('_relleno_' + n, trozo); n++; } } catch (_) {}
+        localStorage.removeItem('_relleno_' + (n - 1));
+      }, id);
+      // el modal tiene que existir; se completan los campos y se guarda con un texto que no entra en lo que queda libre
+      await p.evaluate(() => {
+        const set = (i, v) => { const e = document.getElementById(i); if (e) e.value = v; };
+        set('epName', 'Proyecto P4'); set('epCliente', 'Cliente editado'); set('epSistemaCode', 'COD-P4');
+        set('epSistemaName', 'SISTEMA-P4 ' + 'z'.repeat(60000)); set('epEmpresa', 'Empresa editada'); set('epProveedor', 'Prov'); set('epVersion', '1.0');
+        return saveEditProject();
+      });
+      const llego = await hasta(async () => /^SISTEMA-P4/.test(((await J(`/api/projects/${id}/snapshot`)).snapshot.systemInfo || {}).nombreSistema || ''), 20000);
+      ok(!!llego, 'P4: con el navegador lleno la edicion del proyecto LLEGA al servidor');
+      await ctx.close();
+    }
+
   } catch (err) { console.log('ERROR', err && err.stack || err); fallos++; }
   finally {
     try { if (browser) await browser.close(); } catch (_) {}

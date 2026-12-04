@@ -551,7 +551,10 @@
     }
 
     async function saveEditProject() {
-        const snap = JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
+        // Navegador sin lugar: lo vivo esta en la copia en memoria (la de disco esta vieja); se parte de esa.
+        const _id0 = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
+        const _mem = (_storage() && _storage().getCopiaMem && _id0) ? _storage().getCopiaMem(_id0) : null;
+        const snap = JSON.parse(_mem || localStorage.getItem('vscTestsData_v3') || '{}');
         if (!snap.systemInfo) snap.systemInfo = {};
         const si = snap.systemInfo;
         si.cliente        = document.getElementById('epCliente').value.trim();
@@ -563,7 +566,14 @@
         si.proveedor      = document.getElementById('epProveedor').value.trim();
         si.versionSistema = document.getElementById('epVersion').value.trim();
         snap.lastSaved    = new Date().toISOString();
-        localStorage.setItem('vscTestsData_v3', JSON.stringify(snap));
+        {
+            const texto = JSON.stringify(snap);
+            // Con espacio se guarda (y se descarta la copia en memoria); sin espacio queda en memoria para que la edicion suba igual.
+            const guardada = typeof global.guardarLocalLiberando === 'function'
+                ? global.guardarLocalLiberando('vscTestsData_v3', texto)
+                : (() => { try { localStorage.setItem('vscTestsData_v3', texto); return true; } catch (_) { return false; } })();
+            if (!guardada && _id0 && _storage() && _storage().setCopiaMem) _storage().setCopiaMem(_id0, texto);
+        }
 
         // Actualizar nombre del proyecto en IndexedDB
         const newName = document.getElementById('epName').value.trim();
