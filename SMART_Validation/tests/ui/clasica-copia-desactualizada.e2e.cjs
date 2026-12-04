@@ -171,11 +171,16 @@ async function hasta(fn, ms = 15000, paso = 250) {
       await p.reload({ waitUntil: 'domcontentloaded' });
       await listo(); await esperar(3000);
       codigos.length = 0;
+      const antesDeB = await p.evaluate(() => String(tests[1].name).slice(0, 9));
       await p.evaluate(() => { tests[1].name = 'EDICION-B'; return saveToStorage(); });
       await esperar(9000);
       const svB = await J(`/api/projects/${id}/snapshot`);
       ok(/^EDICION-A/.test(svB.snapshot.tests[1].name), 'S4: el servidor NO perdio la edicion A tras la edicion B (tiene "' + String(svB.snapshot.tests[1].name).slice(0, 12) + '", codigos ' + JSON.stringify(codigos) + ')');
-      ok(await p.evaluate(() => !!document.getElementById('_snapshotConflictBanner')), 'S4: el usuario ve el aviso de copia desactualizada');
+      // Dos finales correctos tras recargar con la copia vieja: el aviso de copia desactualizada (409), o que la pantalla ya
+      // haya traido sola la edicion A del servidor ANTES de que la persona edite (la base y la copia quedaron coherentes y
+      // la sincronizacion por diferencias la baja). Lo que no puede pasar es editar sobre datos viejos sin enterarse.
+      const aviso = await p.evaluate(() => !!document.getElementById('_snapshotConflictBanner'));
+      ok(aviso || antesDeB === 'EDICION-A', 'S4: tras recargar hay aviso de copia desactualizada o la pantalla ya muestra lo del servidor antes de editar (aviso ' + aviso + ', pantalla antes de editar "' + antesDeB + '")');
       await ctx.close();
     }
 

@@ -2300,7 +2300,9 @@ async function saveToStorage() {
             // Sin lugar en el navegador: lo vivo se sube desde memoria (la copia de disco quedo vieja y NO se debe subir).
             try {
                 const _pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
-                if (_pid && window.VS && window.VS.Storage && window.VS.Storage.setCopiaMem) window.VS.Storage.setCopiaMem(_pid, jsonString);
+                // Si otra pestana cambio de proyecto mientras se esperaban las imagenes, el id activo ya no es el de estos datos.
+                const _otra = window.ValidationSuite.projects.pestanaDesactualizada && window.ValidationSuite.projects.pestanaDesactualizada();
+                if (_pid && !_otra && window.VS && window.VS.Storage && window.VS.Storage.setCopiaMem) window.VS.Storage.setCopiaMem(_pid, jsonString);
             } catch (_) {}
             if (!window._avisoSinLugarLocal) {
                 window._avisoSinLugarLocal = true;
@@ -14076,14 +14078,18 @@ function sanitizarHtmlTabla(html) {
     if (typeof html !== 'string' || !html) return '';
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
-    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math').forEach(n => n.remove());
+    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math,form,noscript,template,noembed,noframes,xmp,plaintext').forEach(n => n.remove());
+    // Los atributos se leen con los metodos del prototipo: en un <form>, un hijo con name="attributes" tapa la propiedad
+    // `attributes` y el filtro no veia ningun atributo (los on* sobrevivian).
+    const P = Element.prototype;
     tpl.content.querySelectorAll('*').forEach(el => {
-        for (const a of Array.from(el.attributes)) {
+        for (const nombre of P.getAttributeNames.call(el)) {
+            const a = { name: nombre, value: P.getAttribute.call(el, nombre) };
             const n = a.name.toLowerCase();
             const v = String(a.value).replace(/[\u0000-\u0020]/g, '').toLowerCase();
             const esUrl = n === 'href' || n === 'src' || n === 'action' || n === 'formaction' || n === 'xlink:href';
             if (n.startsWith('on') || n === 'srcdoc' || (esUrl && /^(javascript|vbscript|data:text)/.test(v))
-                || (n === 'style' && /(expression|javascript|url\()/.test(v))) el.removeAttribute(a.name);
+                || (n === 'style' && /(expression|javascript|url\()/.test(v))) P.removeAttribute.call(el, a.name);
         }
     });
     const cont = document.createElement('div');

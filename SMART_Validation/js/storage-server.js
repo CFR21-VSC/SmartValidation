@@ -359,7 +359,12 @@
       const sc = r.data.serverChanges || {};
       // El servidor ahora tiene: lo que envié (menos lo rechazado) + lo de otras sesiones. Esa es la nueva base.
       // alDia solo si no trajo nada de otras sesiones (si trajo, la copia local todavia no lo tiene: lo guarda saveToStorage despues)
-      _saveBase(projectId, r.data.rev, _clean(mergeServerChanges(snapshot, sc)), false, !_hasServerChanges(sc) && !(r.data.conflicts || []).length);
+      const _ajeno = _hasServerChanges(sc) || (r.data.conflicts || []).length > 0;
+      // Si trajo algo ajeno, la revision y la base quedan SOLO en memoria hasta que saveToStorage guarde la copia con eso
+      // aplicado (copiaLocalGuardada las persiste). Persistirlas ya dejaba, si la pestana se cerraba en ese lapso, una
+      // revision nueva sobre una copia vieja: al reabrir, lo ajeno se leia como cambio propio y se revertia sin aviso.
+      if (_ajeno) { if (_revCopia[projectId] === undefined) _revCopia[projectId] = _revPersistida(projectId); _copiaOk[projectId] = false; }
+      _saveBase(projectId, r.data.rev, _clean(mergeServerChanges(snapshot, sc)), false, !_ajeno);
       try {
         localStorage.setItem(`_myLastUpload_${projectId}`, String(r.data.updated_at || r.data.rev));
         localStorage.setItem(`_serverSyncFrom_${projectId}`, String(r.data.updated_at || r.data.rev));
