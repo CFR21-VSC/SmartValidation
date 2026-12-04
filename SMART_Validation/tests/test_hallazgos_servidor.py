@@ -20,6 +20,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 SERVER_PY = ROOT / "server.py"
 sys.path.insert(0, str(ROOT))
+import _arranque  # noqa: E402  (espera de servidor listo; vive en tests/)
 
 
 def _free_port():
@@ -34,6 +35,17 @@ class Srv:
     def __init__(self, tmp, **env_extra):
         self.tmp = tmp
         self.db_path = os.path.join(tmp, "smart_validation.db")
+        last = None
+        for _ in range(5):                      # si otro servidor se queda con el puerto, se prueba con otro
+            try:
+                self._arrancar(env_extra)
+                return
+            except _arranque.PuertoOcupado as e:
+                last = e
+        raise RuntimeError(f"no se consiguio un puerto propio tras 5 intentos: {last}")
+
+    def _arrancar(self, env_extra):
+        tmp = self.tmp
         self.port = _free_port()
         env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db_path, "DATABASE_URL": "",
                "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "PORT": str(self.port)}
@@ -45,18 +57,12 @@ class Srv:
         self.proc = subprocess.Popen([sys.executable, "-u", str(SERVER_PY), str(self.port)],
                                      cwd=str(ROOT), env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.base = f"http://127.0.0.1:{self.port}"
-        deadline = time.time() + 25
-        while time.time() < deadline:
-            try:
-                if requests.get(f"{self.base}/health", timeout=1).status_code == 200:
-                    return
-            except requests.RequestException:
-                pass
-            if self.proc.poll() is not None:
-                break
-            time.sleep(0.3)
-        self.stop()
-        raise RuntimeError("server.py no levanto:\n" + Path(self.log_path).read_text(errors="replace"))
+        try:
+            # listo = proceso vivo + /health 200 + tabla users en la base propia + un solo oyente en el puerto
+            _arranque.esperar_listo(self.proc, self.base, self.port, self.db_path, self.log_path, timeout=45)
+        except BaseException:
+            self.stop()
+            raise
 
     def output(self):
         self.log.flush()
