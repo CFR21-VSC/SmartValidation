@@ -66,8 +66,8 @@ class MatrixRow(_Resultado):
 
 @dataclass
 class RegRequirement(_Resultado):
-    regulation: str          # "ANMAT 4159/2023"
-    article: str             # "Anexo VI §3"
+    regulation: str          # cita corta de la norma (ANMAT: sale del catálogo normativo)
+    article: str             # "Punto 4.1"
     requirement: str         # descripcion del requerimiento
     docsRequired: list       # tipos de doc necesarios (ALL)
     docsAny: list            # al menos uno de estos

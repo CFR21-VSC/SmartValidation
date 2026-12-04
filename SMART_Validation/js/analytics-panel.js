@@ -648,6 +648,8 @@
         'categoria-gamp-distinta': 'Categoría GAMP distinta entre documentos',
         'cita-anexo-vi': 'Cita normativa: "Anexo VI"',
         'cita-15-puntos': 'Cita normativa: "15 puntos"',
+        'cita-anmat-punto-inexistente': 'Cita de ANMAT con un punto que no existe en el Anexo 6',
+        'cita-anmat-sistemas-informaticos': 'Cita de ANMAT: nombre del Anexo 6 ("Sistemas Informatizados")',
         'cita-gamp-con-seccion': 'Cita de GAMP 5 con número de sección (para cotejar)',
         'cita-ich-q9-con-seccion': 'Cita de ICH Q9 con número de sección (para cotejar)',
         'resto-plantilla': 'Restos de plantilla',

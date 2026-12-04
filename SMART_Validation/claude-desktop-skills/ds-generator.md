@@ -279,7 +279,7 @@ Lista de items que se deben cumplir:
     "Toda decisión de diseño respeta las restricciones de GAMP <X> — <constraint>.",
     "Las interfaces técnicas tienen endpoint, frecuencia, autenticación y manejo de errores definidos.",
     "Las tablas GxP críticas tienen audit trail automático y replicación síncrona.",
-    "El diseño cumple ANMAT 4159/2023 Anexo VI, 21 CFR Part 11 y EU Annex 11.",
+    "El diseño cumple ANMAT 4159/2023 Anexo 6, 21 CFR Part 11 y EU Annex 11.",
     "El vendor confirma viabilidad técnica de cada decisión documentada."
   ]
 }
@@ -296,7 +296,7 @@ Tabla 2 columnas (`Código / Referencia | Título`). Incluir SIEMPRE:
 - Documento de configuración del vendor (si GAMP 4)
 - **Documento de arquitectura del vendor** (específico del DS)
 - SOPs operativos
-- ANMAT 4159/2023 Anexo VI
+- ANMAT 4159/2023 Anexo 6
 - GAMP 5 — 2da Ed. 2022
 - ICH Q9 R1 (2023)
 - 21 CFR Part 11

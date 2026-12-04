@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any, Callable, Optional
 
 from . import identificadores as ident
+from . import normativa
 from .tracer import _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_rows
 
 # ── Ajustes (un solo lugar) ───────────────────────────────────────────────────
@@ -247,9 +248,9 @@ _SEC = r'(?:§|secci[oó]n|sec\.|cap[ií]tulo|cap\.|ap[eé]ndice|appendix)'
 REGLAS_CITAS = (
     {'tipo': 'cita-anexo-vi', 'severidad': 'MAYOR',
      're': re.compile(r'\bAnexo\s{1,5}VI\b', re.I), 'contexto': None,
-     'esperado': 'Anexo 6: Sistemas Informáticos (Disp. ANMAT 4159/2023)',
+     'esperado': normativa.cita_anmat(),
      'mensaje': 'En {doc} se cita "{ej}" ({n} vez/veces). La Disposición ANMAT 4159/2023 se cita como '
-                '"Anexo 6: Sistemas Informáticos". Corregí la cita.'},
+                '"Anexo 6 (Sistemas Informatizados)". Corregí la cita.'},
     {'tipo': 'cita-15-puntos', 'severidad': 'MAYOR',
      're': re.compile(r'(?<!\d)15\s{1,5}puntos?\b', re.I), 'contexto': ('anexo', 'anmat', '4159'),
      'esperado': '17 puntos (Anexo 6, alineado con el Annex 11)',
@@ -293,6 +294,68 @@ def verificar_citas(paquete: list, ctx: _Contexto) -> list:
                               _unir(ej, 3), r['esperado'], r['mensaje'].format(doc=d.etiqueta, ej=ej[0], n=n)))
         return out
     return _por_documento('citas normativas', paquete, ctx, por_doc)
+
+
+# ── 3b. Citas de ANMAT contra el catalogo normativo ───────────────────────────
+# Avisa (nunca bloquea) cuando se cita un punto/numeral del Anexo 6 que no existe en el catalogo ("Anexo 6, 9.1",
+# "punto 18") o cuando se escribe "Sistemas Informáticos" (el encabezado oficial dice "Sistemas Informatizados").
+# "Anexo VI" ya lo cubre la regla 'cita-anexo-vi' de arriba y no se repite aca.
+
+_ANCLA = r'(?:anexo\s{0,3}(?:6|vi)\b|4159(?:\s{0,2}/\s{0,2}\d{2,4})?|anmat)'
+_CLAVE_PUNTO = r'(?:puntos?|ptos?\.?|numerales?|apartados?|§)'
+_NUM = r'\d{1,2}(?:\.\d{1,2})?(?![\d])(?!\s{0,2}(?:CFR|puntos?\b|%))'
+_LISTA = _NUM + r'(?:\s{0,2}(?:,|y|e|a|al|-|–)\s{0,2}' + _NUM + r'){0,6}'
+_RE_PUNTO_ANMAT = re.compile(
+    r'(?:' + _ANCLA + r'[\s,;:.\-–—()|]{0,8}){1,4}(?P<kw>' + _CLAVE_PUNTO + r'\s{0,3})?(?P<lista>' + _LISTA + r')'
+    r'|(?P<kw2>' + _CLAVE_PUNTO + r')\s{0,3}(?P<lista2>' + _LISTA + r')\s{0,3}(?:del|de\s{1,3}la|de)?\s{0,3}' + _ANCLA,
+    re.I)
+_RE_NUMS = re.compile(r'\d{1,2}(?:\.\d{1,2})?')
+_RE_SIST_INFORMATICOS = re.compile(r'\bSistemas?\s{1,5}Inform[aá]ticos?\b', re.I)
+_CONTEXTO_ANMAT = ('anmat', '4159', 'anexo 6')
+
+
+def _puntos_citados(m) -> list:
+    lista = m.group('lista') if m.group('lista') is not None else m.group('lista2')
+    con_clave = (m.group('kw') if m.group('lista') is not None else m.group('kw2')) is not None
+    nums = _RE_NUMS.findall(lista)
+    # sin "punto"/"§" delante solo se tiene en cuenta la forma N.M ("Anexo 6, 9.1"): un entero suelto puede ser otra cosa
+    return [x for x in nums if con_clave or '.' in x]
+
+
+def verificar_citas_anmat(paquete: list, ctx: _Contexto) -> list:
+    def por_doc(d):
+        out = []
+        textos = _textos(d, ctx)
+        malos, ubics = [], []
+        for ruta, t in textos:
+            for m in _buscar(_RE_PUNTO_ANMAT, t):
+                for x in _puntos_citados(m):
+                    if not normativa.punto_anmat_existe(x):
+                        malos.append(x)
+                        ubics.append(_ubic(d, ruta))
+        if malos:
+            unicos = list(dict.fromkeys(malos))
+            out.append(_h('cita-anmat-punto-inexistente', 'MAYOR', [d.etiqueta], _unir(ubics, _MAX_UBICACIONES),
+                          _unir(unicos, 5), 'Un punto o numeral que exista en el Anexo 6 (17 puntos)',
+                          f'En {d.etiqueta} se cita el punto "{unicos[0]}" de la Disposición ANMAT 4159/2023, Anexo 6, pero no existe '
+                          f'({len(malos)} vez/veces). Los puntos 5, 6, 9, 10, 11, 13, 15, 16 y 17 no tienen subnumerales '
+                          '(se cita "punto 9", no "9.1"). Corregí la cita.'))
+        n, ejemplos, ub2 = 0, [], []
+        for ruta, t in textos:
+            for m in _buscar(_RE_SIST_INFORMATICOS, t):
+                ventana = t[max(0, m.start() - 200): m.end() + 200].lower()
+                if any(c in ventana for c in _CONTEXTO_ANMAT):
+                    n += 1
+                    ejemplos.append(_recorte(m.group(0), 60))
+                    ub2.append(_ubic(d, ruta))
+        if n:
+            ej = list(dict.fromkeys(ejemplos))
+            out.append(_h('cita-anmat-sistemas-informaticos', 'MENOR', [d.etiqueta], _unir(ub2, _MAX_UBICACIONES),
+                          _unir(ej, 3), 'Sistemas Informatizados',
+                          f'En {d.etiqueta} se escribe "{ej[0]}" junto a la Disposición ANMAT 4159/2023 ({n} vez/veces). '
+                          'El encabezado oficial del Anexo 6 dice "Sistemas Informatizados". Corregí el nombre.'))
+        return out
+    return _por_documento('citas de ANMAT contra el catálogo', paquete, ctx, por_doc)
 
 
 # ── 4. Restos de plantilla ────────────────────────────────────────────────────
@@ -928,6 +991,7 @@ def verificar_orden_fechas(paquete: list, ctx: _Contexto) -> list:
 VERIFICACIONES = (
     ('version y categoria GAMP', verificar_version_y_gamp),
     ('citas normativas', verificar_citas),
+    ('citas de ANMAT contra el catálogo', verificar_citas_anmat),
     ('restos de plantilla', verificar_restos_plantilla),
     ('titulo del TC', verificar_titulos_tc),
     ('formato de ID de hallazgo', verificar_formato_id_hallazgo),

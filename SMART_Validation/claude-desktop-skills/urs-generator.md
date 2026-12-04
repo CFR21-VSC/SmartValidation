@@ -295,7 +295,7 @@ Incluir SIEMPRE:
 - SOPs de uso y administración (SOP-USO, SOP-ADM)
 - HLRA del paquete actual
 - VP del paquete actual
-- ANMAT 4159/2023 Anexo VI
+- ANMAT 4159/2023 Anexo 6
 - GAMP 5 — 2da Ed. 2022
 - ICH Q9 R1 (2023)
 - 21 CFR Part 11

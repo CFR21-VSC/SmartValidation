@@ -66,9 +66,9 @@
     // Estructura JSON:
     // {
     //   "tipo": "tabla-norma",
-    //   "titulo": "8.1. ANMAT 4159/2023 Anexo VI",
+    //   "titulo": "8.1. ANMAT 4159/2023 Anexo 6",
     //   "intro": "Norma de referencia: ...",
-    //   "cobertura": "15/15 puntos evaluados | 11 CUMPLEN | 4 PARCIAL/GAP",
+    //   "cobertura": "17/17 puntos evaluados | 13 CUMPLEN | 4 PARCIAL/GAP",
     //   "filas": [
     //     { "subheader": "SUBPART B — REGISTROS ELECTRÓNICOS" }, // opcional
     //     {
@@ -181,7 +181,7 @@
     //   "id": "GAP-002",
     //   "severidad": "GAP Mayor",   // GAP Mayor | GAP Menor | NC Critico | NC Menor
     //   "titulo": "Sin Firma Electrónica Nativa",
-    //   "norma": "ANMAT 4159/2023 Puntos 9 y 13 | 21 CFR Part 11 Subpart C | EU Annex 11 Point 14",
+    //   "norma": "ANMAT 4159/2023 Anexo 6, punto 14 | 21 CFR Part 11 Subpart C | EU Annex 11 Point 14",
     //   "requisito": "Texto del requisito",
     //   "impacto": "MEDIO — Texto del impacto GxP",
     //   "descripcion": "Texto descriptivo",

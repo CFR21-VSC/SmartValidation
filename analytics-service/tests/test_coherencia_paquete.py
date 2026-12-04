@@ -132,7 +132,7 @@ def test_severidad_de_citas():
 
 
 @pytest.mark.parametrize('t', [
-    'ANMAT Disp. 4159/2023, Anexo 6: Sistemas Informáticos, 17 puntos.',
+    'ANMAT Disp. 4159/2023, Anexo 6 (Sistemas Informatizados), 17 puntos.',
     'El plan tiene 15 puntos de control propios.',            # sin contexto del Anexo: no es la cita
     'Ver GAMP-001 Sección 6.3 y GAMP-CAT-001 §5.2.',          # codigos internos de documentos
     'GAMP 5 describe el enfoque basado en riesgo.',           # GAMP sin numero de seccion
@@ -140,6 +140,49 @@ def test_severidad_de_citas():
 ])
 def test_cita_correcta_o_ajena_no_avisa(t):
     assert _citas(t) == []
+
+
+# ── 3b. citas de ANMAT contra el catálogo normativo ───────────────────────────
+
+def _anmat(t):
+    r = correr(urs=doc('URS-1', secciones=[texto(t)]))
+    return [h for h in r['hallazgos'] if h['tipo'].startswith('cita-anmat')]
+
+
+@pytest.mark.parametrize('t,encontrado', [
+    ('Según ANMAT 4159/2023, Anexo 6, 9.1 se registra el audit trail.', '9.1'),
+    ('Disposición ANMAT 4159/2023, Anexo 6, punto 18.', '18'),
+    ('Ver el punto 18 del Anexo 6 de ANMAT.', '18'),
+    ('ANMAT 4159/2023 Pto.12.5 sobre seguridad.', '12.5'),
+    ('Cumple ANMAT 4159/2023 Anexo 6 puntos 4.1 y 4.10.', '4.10'),
+])
+def test_cita_de_anmat_con_punto_inexistente_avisa(t, encontrado):
+    hs = _anmat(t)
+    assert [h['tipo'] for h in hs] == ['cita-anmat-punto-inexistente']
+    assert hs[0]['severidad'] == 'MAYOR' and hs[0]['encontrado'] == encontrado and hs[0]['documentos'] == ['URS-1']
+
+
+def test_sistemas_informaticos_junto_a_anmat_avisa():
+    hs = _anmat('Disposición ANMAT 4159/2023, Anexo 6: Sistemas Informáticos.')
+    assert [h['tipo'] for h in hs] == ['cita-anmat-sistemas-informaticos'] and hs[0]['severidad'] == 'MENOR'
+
+
+@pytest.mark.parametrize('t', [
+    'Disposición ANMAT 4159/2023, Anexo 6 (Sistemas Informatizados), punto 9 (audit trail).',
+    'ANMAT 4159/2023, Anexo 6, 4.7 y punto 12.4 de seguridad.',
+    'ANMAT 4159/2023 Pto.7.1 | MAN §9.4',                         # el §9.4 es de otro documento
+    'ANMAT 4159/2023 Puntos 9 y 13 | 21 CFR Part 11 Subpart C',
+    'ANMAT 4159/2023, Anexo 6, 17 puntos. Hay 15 puntos de control propios.',
+    'Los sistemas informáticos de la planta no se mencionan en ninguna disposición.',
+    'Ver el punto 18 del procedimiento interno.',                  # sin ANMAT ni Anexo 6: no es esta cita
+])
+def test_cita_de_anmat_correcta_o_ajena_no_avisa(t):
+    assert _anmat(t) == []
+
+
+def test_aviso_de_anmat_no_cambia_la_nota_mas_que_los_avisos():
+    r = correr(urs=doc('URS-1', secciones=[texto('ANMAT 4159/2023, Anexo 6, 9.1')]))
+    assert r['penalizacion'] == 2 and 'citas de ANMAT contra el catálogo' in r['alcance']['verificado']
 
 
 def test_las_citas_se_agrupan_por_documento():

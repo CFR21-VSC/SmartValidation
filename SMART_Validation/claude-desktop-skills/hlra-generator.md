@@ -5,7 +5,7 @@ description: Genera el JSON de un documento HLRA (Análisis de Calificación y C
 
 # HLRA Generator — Validation Suite
 
-Generador del documento **HLRA (High Level Risk Assessment)** según GAMP 5 Segunda Edición, ANMAT 4159/2023 Anexo VI e ICH Q9, para uso con la Validation Suite de DRP Assurance.
+Generador del documento **HLRA (High Level Risk Assessment)** según GAMP 5 Segunda Edición, ANMAT 4159/2023 Anexo 6 e ICH Q9, para uso con la Validation Suite de DRP Assurance.
 
 ## Cuándo usar este skill
 
@@ -462,7 +462,7 @@ Lista los documentos que se generarán en el proceso. **INCLUIR SIEMPRE las 20 f
   "filas": [
     ["MAN-XXX-001 v1.0", "Manual de Usuario — <sistema>"],
     ["SOP-XXX-001 v1.0", "Procedimiento de Uso — <sistema>"],
-    ["ANMAT 4159/2023 Anexo VI", "Guía de Buenas Prácticas de Sistemas Informatizados"],
+    ["ANMAT 4159/2023 Anexo 6", "Guía de Buenas Prácticas de Sistemas Informatizados"],
     ["GAMP 5 — 2da Ed. 2022", "Risk-Based Approach to Compliant GxP Computerized Systems (ISPE)"],
     ["ICH Q9 R1 (2023)", "Quality Risk Management"],
     ["21 CFR Part 11", "Electronic Records; Electronic Signatures (FDA)"],
@@ -522,10 +522,10 @@ Esta tabla **es la fuente de verdad** para completar la sección 8. Usarla direc
 
 Para sistemas en mercado argentino con compliance internacional:
 ```
-"normativeFramework": "ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5 | 21 CFR Part 11 | EU GMP Annex 11"
+"normativeFramework": "ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5 | 21 CFR Part 11 | EU GMP Annex 11"
 ```
 
-Si solo es local: `"ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5"`
+Si solo es local: `"ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5"`
 
 ---
 
@@ -575,7 +575,7 @@ Si solo es local: `"ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5"`
     "status": "Borrador",
     "processOwner": "Juan Pérez",
     "gampCategory": "GAMP 4 — Configurado",
-    "normativeFramework": "ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5",
+    "normativeFramework": "ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5",
     "escalaRiesgo": "v2"
   },
   ...

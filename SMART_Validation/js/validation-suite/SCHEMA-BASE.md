@@ -31,7 +31,7 @@ Cada tipo de documento extiende este esquema agregando su propia sección `secci
     "status": "Aprobado",
     "processOwner": "Federico Bongiovanni",
     "gampCategory": "GAMP 3 — Software Estándar Comercial",
-    "normativeFramework": "ANMAT 4159/2023 Anexo VI | ICH Q9 | GAMP 5"
+    "normativeFramework": "ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5"
   },
 
   "controlCambios": [
