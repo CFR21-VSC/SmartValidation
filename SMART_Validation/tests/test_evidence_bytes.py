@@ -178,6 +178,20 @@ def test_subida_masiva_con_un_archivo_malo_no_guarda_ninguno(ent):
     assert ent.fila("SELECT 1 FROM evidence_images WHERE compound_id IN (?,?)", (bueno, malo)) is None
 
 
+def test_base64_danado_despues_del_encabezado_es_415_y_no_guarda_nada(ent):
+    """El encabezado es un PNG valido pero el resto del base64 esta roto (largo imposible): ni 500 ni lote a medias."""
+    rota = uri(png(10, 10)).rstrip("=")
+    rota = rota[:len(rota) - (len(rota.split(",", 1)[1]) % 4)] + "A"      # largo del base64 = 1 (mod 4)
+    assert len(rota.split(",", 1)[1]) % 4 == 1
+    sola = cid("rota_sola")
+    r = ent.subir("ana", sola, rota)
+    assert r.status_code == 415, r.text
+    bueno, malo = cid("lote_ok2"), cid("lote_roto")
+    r = ent.llamar("ana", "POST", f"/api/projects/{P}/evidence", json={"images": {bueno: uri(png(10, 10)), malo: rota}})
+    assert r.status_code == 415 and r.json()["ids"] == [malo], r.text
+    assert ent.fila("SELECT 1 FROM evidence_images WHERE compound_id IN (?,?,?)", (sola, bueno, malo)) is None
+
+
 def test_reemplazar_cambia_la_huella_y_deja_el_evento_con_anterior_y_nueva(ent):
     c = cid("reemplazo")
     b1, b2 = png(20, 20, azar=1), png(20, 20, azar=2)

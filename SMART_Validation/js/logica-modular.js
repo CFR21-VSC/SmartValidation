@@ -13544,7 +13544,7 @@ function _mobilePintarManuales() {
     box.innerHTML = '<strong>Fotos del celular sin incorporar</strong>' + Array.from(_mobileManuales.values()).map(({ photo, motivo }) => {
         const t = tests.find(x => String(x.id) === String(photo.testId));
         return `<div style="margin-top:6px;">${escUsuario(t ? t.name : 'Prueba ' + photo.testId)}: ${escUsuario(motivo)} `
-            + `<button class="btn-cancel" style="padding:2px 8px;" onclick="descartarFotoMovil('${escUsuario(photo.id)}')">Descartar</button></div>`;
+            + `<button class="btn-cancel" style="padding:2px 8px;" onclick="descartarFotoMovil('${escapeJsAttr(photo.id)}')">Descartar</button></div>`;
     }).join('');
 }
 

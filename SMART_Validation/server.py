@@ -5992,9 +5992,19 @@ class SyncHandler(BaseHTTPRequestHandler):
                 f"{len(tipos_malos)} archivo(s) no son una imagen PNG, JPEG o WebP: no se guardó ninguno.")})
         if self._rechazar_si_supera_tope(db, proj_id, nuevas):     # todo o nada
             return
-        altas, reemplazos, huellas = [], [], {}
+        # Decodificar todo el lote antes de escribir: un base64 roto no puede dejar la subida a medias (todo o nada).
+        decodificadas, rotas = [], []
         for cid, data in validas:
-            tipo, raw = image_opt._split(data)
+            raw = image_opt._split(data)[1]
+            if raw is None:
+                rotas.append(cid)
+            else:
+                decodificadas.append((cid, raw))
+        if rotas:
+            return self._send_json(415, {"ok": False, "reason": "tipo_no_admitido", "ids": rotas[:20], "error": (
+                f"{len(rotas)} archivo(s) llegaron dañados y no se pudieron leer: no se guardó ninguno.")})
+        altas, reemplazos, huellas = [], [], {}
+        for cid, raw in decodificadas:
             res = self._store_evidence(db, cid, proj_id, raw, evidence_store.tipo_por_firma(raw), user, now)
             if res is None:
                 continue
@@ -6058,6 +6068,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if self._rechazar_si_supera_tope(db, proj_id, {cid: tam}):
             return
         _m, raw = image_opt._split(data)
+        if raw is None:                                           # base64 roto mas alla del encabezado
+            return self._send_json(415, self._cuerpo_tipo_no_admitido())
         res = self._store_evidence(db, cid, proj_id, raw, tipo, user, time.time())
         if res is None:
             return self._send_json(500, {"ok": False, "error": "Error al guardar imagen"})
