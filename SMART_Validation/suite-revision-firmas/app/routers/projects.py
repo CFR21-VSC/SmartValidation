@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from ..audit import log_system_event
-from ..db import FOR_UPDATE, get_db
+from ..db import FOR_UPDATE, get_db, translate_db_error
 from ..deps import assert_owner_if_private, can_see_ownerless_private, get_current_user, has_any_grant_in_project, is_superadmin_fresh, require_drp
 from ..doc_order import sort_docs
 
@@ -501,21 +501,37 @@ def delete_project(project_id: str, user: dict = Depends(require_drp)):
         # simultánea (que bloquea un solo documento) entra antes y este borrado se rechaza, o entra
         # después y encuentra el documento borrado. Sin interbloqueo posible: las firmas toman un
         # único lock de documento y los borrados los toman en el mismo orden. Vacío en SQLite.
+        locked_ids: list[str] = []
         if FOR_UPDATE:
-            db.execute("SELECT id FROM rf_documents WHERE project_id=? ORDER BY id" + FOR_UPDATE, (project_id,)).fetchall()
+            locked_ids = [r["id"] for r in db.execute(
+                "SELECT id FROM rf_documents WHERE project_id=? ORDER BY id" + FOR_UPDATE, (project_id,)
+            ).fetchall()]
         doc_types = _assert_project_deletable(db, project_id, evidence_check=_has_signature_evidence_locked)
         doc_count = len(doc_types)
 
-        db.execute("DELETE FROM rf_documents WHERE project_id=?", (project_id,))  # cascada: corrections/firmas
+        if FOR_UPDATE:
+            # Solo se borran los documentos que se bloquearon y revisaron: uno cargado justo después del
+            # bloqueo (no revisado) no se lleva por delante; si apareció, se rechaza y se reintenta.
+            for doc_id in locked_ids:
+                db.execute("DELETE FROM rf_documents WHERE id=?", (doc_id,))  # cascada: corrections/firmas
+            nuevos = db.execute("SELECT COUNT(*) AS n FROM rf_documents WHERE project_id=?", (project_id,)).fetchone()
+            if nuevos["n"]:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "Se cargó un documento mientras se eliminaba el proyecto — reintentá",
+                )
+        else:
+            db.execute("DELETE FROM rf_documents WHERE project_id=?", (project_id,))  # cascada: corrections/firmas
         db.execute("DELETE FROM rf_document_access_grants WHERE project_id=?", (project_id,))
         db.execute("DELETE FROM rf_projects WHERE id=?", (project_id,))
         db.execute("COMMIT")
-    except HTTPException:
+    except Exception as exc:
         db.execute("ROLLBACK")
-        raise
-    except Exception:
-        db.execute("ROLLBACK")
-        raise
+        out = None if isinstance(exc, HTTPException) else translate_db_error(
+            exc, fk=(status.HTTP_409_CONFLICT, "El proyecto cambió mientras se eliminaba — reintentá"))
+        if out is None:
+            raise
+        raise out from exc
 
     # El Libro de Validación (People Book) de este proyecto NO se borra — queda como
     # registro histórico de que existió y fue eliminado (no se destruyen audit trails).

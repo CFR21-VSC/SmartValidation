@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from pypdf import PdfReader
 
 from ..audit import log_event
-from ..db import FOR_UPDATE, INTEGRITY_ERRORS, get_db
+from ..db import FOR_UPDATE, get_db, translate_db_error
 from ..deps import check_can_sign, check_document_access, ensure_project_active, get_current_user, require_drp
 from ..email_resend import send_email
 from ..security import check_pin_lockout, clear_pin_attempts, pbkdf2_verify, register_failed_pin
@@ -91,6 +91,25 @@ def _verify_pin(db, user_id: str, pin: str) -> None:
 
 
 # ─── 5.1 Firma de Revisión ────────────────────────────────────────────────────
+
+
+def _abort(db, exc, *, project_id, doc_type, user, evento, unique=None, fk=None):
+    """Deshace la transacción abierta y decide qué se responde. Devuelve la HTTPException a lanzar (una
+    ya levantada por la ruta, o la traducción limpia de un bloqueo vencido / unicidad / clave foránea), o
+    None si es un error inesperado (se re-lanza el original, con su traza). Cada rechazo por carrera deja
+    un evento de auditoría propio; si ese registro falla, no tapa el rechazo."""
+    try:
+        db.execute("ROLLBACK")
+    except Exception:
+        pass
+    out = exc if isinstance(exc, HTTPException) else translate_db_error(exc, unique=unique, fk=fk)
+    if out is not None:
+        try:
+            log_event(project_id, doc_type, user, evento, f"{user['u']}: rechazado ({out.status_code}) {out.detail}")
+        except Exception:
+            pass
+    return out
+
 
 @router.post("/review-signatures")
 def sign_review(
@@ -186,19 +205,18 @@ def sign_review(
         # Bloquea edición desde la PRIMERA firma (antes solo el sellado final de aprobación lo
         # hacía) -- ver _upsert_document en documents.py.
         db.execute("UPDATE rf_documents SET edit_locked=1 WHERE id=?", (doc["id"],))
+        # El evento de auditoría va DENTRO de la transacción: firma y evento se confirman o se deshacen juntos.
+        log_event(project_id, doc_type, user, "review_signed", f"{user['u']} firmó la revisión de {doc_type}",
+                  commit=False)
         db.execute("COMMIT")
-    except HTTPException:
-        db.execute("ROLLBACK")
-        raise
-    except INTEGRITY_ERRORS:
-        # Violación de unicidad (firma duplicada que ganó la carrera): rechazo limpio, no un 500.
-        db.execute("ROLLBACK")
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ya firmaste la revisión de este documento")
-    except Exception:
-        db.execute("ROLLBACK")
-        raise
+    except Exception as exc:
+        out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="review_sign_rejected",
+                     unique=(status.HTTP_409_CONFLICT, "Ya firmaste la revisión de este documento"),
+                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+        if out is None or out is exc:
+            raise
+        raise out from exc
 
-    log_event(project_id, doc_type, user, "review_signed", f"{user['u']} firmó la revisión de {doc_type}")
     return {"ok": True}
 
 
@@ -261,13 +279,40 @@ def close_review(project_id: str, doc_type: str, body: CloseReviewBody, user: di
     _verify_pin(db, user["uid"], body.pin)
 
     now = time.time()
-    db.execute(
-        "UPDATE rf_documents SET review_closed_at=?, review_closed_by=? WHERE id=?",
-        (now, user["u"], doc["id"]),
-    )
-    db.commit()
+    # Transacción con lock de la fila del documento: relee locked / review_closed_at ya con el lock
+    # (una reapertura, un sellado o un segundo cierre simultáneo no pueden colarse) y el evento va adentro.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        fresh = db.execute(
+            "SELECT locked, review_closed_at FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
+        ).fetchone()
+        if not fresh:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+        if fresh["locked"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
+        if fresh["review_closed_at"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, "La revisión de este documento ya está cerrada")
+        pending = db.execute(
+            "SELECT COUNT(*) AS n FROM rf_section_comments WHERE document_id=? AND resolved=0 AND parent_id IS NULL",
+            (doc["id"],),
+        ).fetchone()
+        if pending["n"] > 0:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Hay comentarios sin resolver")
+        db.execute(
+            "UPDATE rf_documents SET review_closed_at=?, review_closed_by=? "
+            "WHERE id=? AND locked=0 AND review_closed_at IS NULL",
+            (now, user["u"], doc["id"]),
+        )
+        log_event(project_id, doc_type, user, "review_closed", f"{user['u']} cerró la revisión de {doc_type}",
+                  commit=False)
+        db.execute("COMMIT")
+    except Exception as exc:
+        out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="review_close_rejected",
+                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+        if out is None or out is exc:
+            raise
+        raise out from exc
 
-    log_event(project_id, doc_type, user, "review_closed", f"{user['u']} cerró la revisión de {doc_type}")
     return {"ok": True, "review_closed_at": now, "review_closed_by": user["u"]}
 
 
@@ -351,20 +396,49 @@ def create_approval_round(
 
     now = time.time()
     round_id = str(uuid.uuid4())
-    db.execute(
-        "INSERT INTO rf_approval_rounds (id, document_id, status, created_by, created_at) "
-        "VALUES (?,?,'open',?,?)",
-        (round_id, doc["id"], user["u"], now),
-    )
-    for s in body.signers:
-        urow = users_by_id.get(s["user_id"])
+    # Ronda y firmantes en UNA transacción, con lock de la fila del documento: los chequeos de arriba
+    # (revisión cerrada, ronda ya abierta, sellado) se repiten acá con el lock, así una reapertura o un
+    # sellado simultáneo no deja una ronda abierta sobre un documento que ya no corresponde, y un fallo a
+    # mitad no deja una ronda con firmantes parciales.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        fresh = db.execute(
+            "SELECT locked, review_closed_at FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
+        ).fetchone()
+        if not fresh:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+        if fresh["locked"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, "El documento ya está sellado")
+        if not fresh["review_closed_at"]:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "La revisión todavía no está cerrada -- cerrala antes de abrir la ronda de aprobación",
+            )
+        if db.execute(
+            "SELECT id FROM rf_approval_rounds WHERE document_id=? AND status='open'", (doc["id"],)
+        ).fetchone():
+            raise HTTPException(status.HTTP_409_CONFLICT, "Ya hay una ronda de aprobación abierta")
         db.execute(
-            "INSERT INTO rf_approval_signers (round_id, user_id, username, role_label, sign_order) "
-            "VALUES (?,?,?,?,?)",
-            (round_id, s["user_id"], urow["username"] if urow else None, s.get("role_label"), s["sign_order"]),
+            "INSERT INTO rf_approval_rounds (id, document_id, status, created_by, created_at) "
+            "VALUES (?,?,'open',?,?)",
+            (round_id, doc["id"], user["u"], now),
         )
-    db.commit()
-    log_event(project_id, doc_type, user, "approval_round_created", f"DRP abrió ronda de aprobación para {doc_type}")
+        for s in body.signers:
+            urow = users_by_id.get(s["user_id"])
+            db.execute(
+                "INSERT INTO rf_approval_signers (round_id, user_id, username, role_label, sign_order) "
+                "VALUES (?,?,?,?,?)",
+                (round_id, s["user_id"], urow["username"] if urow else None, s.get("role_label"), s["sign_order"]),
+            )
+        log_event(project_id, doc_type, user, "approval_round_created",
+                  f"DRP abrió ronda de aprobación para {doc_type}", commit=False)
+        db.execute("COMMIT")
+    except Exception as exc:
+        out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="approval_round_rejected",
+                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+        if out is None or out is exc:
+            raise
+        raise out from exc
     return {"ok": True, "round_id": round_id}
 
 
@@ -560,21 +634,19 @@ def sign_approval(
                 ),
             )
             sealed = True
+        log_event(project_id, doc_type, user, "approval_signed", f"{user['u']} firmó la aprobación de {doc_type}",
+                  commit=False)
+        if sealed:
+            log_event(project_id, doc_type, user, "document_sealed", f"{doc_type} quedó sellado e inmutable",
+                      commit=False)
         db.execute("COMMIT")
-    except HTTPException:
-        db.execute("ROLLBACK")
-        raise
-    except INTEGRITY_ERRORS:
-        # Violación de unicidad (firma duplicada que ganó la carrera): rechazo limpio, no un 500.
-        db.execute("ROLLBACK")
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ya firmaste esta ronda")
-    except Exception:
-        db.execute("ROLLBACK")
-        raise
-
-    log_event(project_id, doc_type, user, "approval_signed", f"{user['u']} firmó la aprobación de {doc_type}")
-    if sealed:
-        log_event(project_id, doc_type, user, "document_sealed", f"{doc_type} quedó sellado e inmutable")
+    except Exception as exc:
+        out = _abort(db, exc, project_id=project_id, doc_type=doc_type, user=user, evento="approval_sign_rejected",
+                     unique=(status.HTTP_409_CONFLICT, "Ya firmaste esta ronda"),
+                     fk=(status.HTTP_404_NOT_FOUND, "Documento no encontrado"))
+        if out is None or out is exc:
+            raise
+        raise out from exc
 
     signer_ids = [s["user_id"] for s in signers]
     placeholders = ",".join("?" for _ in signer_ids)

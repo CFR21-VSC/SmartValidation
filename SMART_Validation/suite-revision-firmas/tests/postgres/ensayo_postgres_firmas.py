@@ -470,13 +470,18 @@ def trabajo():
         pass
 t = threading.Thread(target=ctx.run, args=(trabajo,)); t.start(); t.join()
 db.end_request_scope(tok)
+try:
+    ctx.run(db.get_db)   # un hilo rezagado con el alcance ya cerrado no puede tomar una conexion huerfana
+    cerrado = False
+except RuntimeError:
+    cerrado = True
 usadas = len(db._pg_pool._used)
 tok = db.begin_request_scope()
 c = db.get_db()
 estado = c._raw.info.transaction_status
 fila = c.execute("SELECT 1 AS x").fetchone()
 db.end_request_scope(tok)
-print("OK" if usadas == 0 and estado == ext.TRANSACTION_STATUS_IDLE and fila["x"] == 1 else f"MAL usadas={usadas} estado={estado}")
+print("OK" if cerrado and usadas == 0 and estado == ext.TRANSACTION_STATUS_IDLE and fila["x"] == 1 else f"MAL cerrado={cerrado} usadas={usadas} estado={estado}")
 """
     r = subprocess.run([sys.executable, "-c", script], cwd=RAIZ_FIRMAS, env=entorno_app(), capture_output=True,
                        text=True, timeout=60)
@@ -484,7 +489,7 @@ print("OK" if usadas == 0 and estado == ext.TRANSACTION_STATUS_IDLE and fila["x"
     if salida == "OMITIDO":
         print("  [OMITIDO] e transaccion abortada en proceso: el codigo no tiene alcance por pedido (estado previo al arreglo)")
     else:
-        anotar("e", "transaccion abortada dejada abierta por una ruta no pasa al pedido siguiente (en proceso)",
+        anotar("e", "transaccion abortada dejada abierta por una ruta no pasa al pedido siguiente y un alcance cerrado rechaza get_db() (en proceso)",
                salida == "OK", salida)
 
 
@@ -492,6 +497,7 @@ def paso_f():
     arrancar_app()
     m = Mundo()
     malos, detalle = 0, []
+    eventos_mal, rechazos_mal = [], []
     for i in range(8):
         p = f"ens-doble-rev-{i}"
         huella = m.documento(p)
@@ -503,8 +509,16 @@ def paso_f():
         if len(ok200) != 1 or activas != 1 or any(r[0] < 400 or r[0] >= 500 for r in otros):
             malos += 1
             detalle.append(f"rev#{i}: 200={len(ok200)} firmas={activas} otros={sorted(r[0] for r in otros)}")
+        ev = _eventos(p, "review_signed")
+        if ev != len(ok200):
+            eventos_mal.append(f"rev#{i}: firmas 200={len(ok200)} eventos={ev}")
+        rech = _eventos(p, "review_sign_rejected")
+        if rech != len([r for r in otros if r[0] == 409]):
+            rechazos_mal.append(f"rev#{i}: 409={len([r for r in otros if r[0] == 409])} eventos de rechazo={rech}")
     anotar("f", "doble firma de revision simultanea: exactamente una, el resto 4xx limpio (8 intentos x 4)",
            malos == 0, "; ".join(detalle[:3]))
+    anotar("f", "cada firma 200 deja exactamente un evento de auditoria", not eventos_mal, "; ".join(eventos_mal[:3]))
+    anotar("f", "cada rechazo 409 por carrera deja un evento de auditoria", not rechazos_mal, "; ".join(rechazos_mal[:3]))
     malos, detalle = 0, []
     for i in range(8):
         p = f"ens-doble-apr-{i}"
@@ -652,6 +666,295 @@ def paso_i():
              inv_base)
 
 
+def _eventos(proyecto, tipo):
+    return sql("SELECT count(*) FROM rf_people_book_events WHERE project_id=%s AND event_type=%s", [proyecto, tipo])[0][0]
+
+
+def _limpio(res):
+    return 400 <= res[0] < 500 or res[0] == 200
+
+
+def paso_j():
+    """Editar vs firmar: la firma nunca queda sobre contenido nuevo."""
+    arrancar_app()
+    m = Mundo()
+
+    def preparar(i):
+        p = f"ens-j-{i}"
+        return {"p": p, "h": m.documento(p)}
+
+    def editar(c):
+        return pedir("PUT", f"/projects/{c['p']}/documents/HLRA",
+                     {"json_data": {"type": "HLRA", "metadata": {"title": "Editado"}, "secciones": []}}, cookie=m.sa)
+
+    def inv(c, rfirma, redit):
+        f = []
+        if not _limpio(rfirma) or not _limpio(redit):
+            f.append(f"estados no limpios firma={rfirma[0]} edicion={redit[0]}")
+        if rfirma[0] == 200:
+            ahora = pedir("GET", f"/projects/{c['p']}/documents/HLRA", cookie=m.sa)[1].get("content_fingerprint")
+            if ahora != c["h"]:
+                f.append("firma 200 sobre contenido que ya cambio")
+            if redit[0] == 200:
+                f.append("edicion 200 y firma 200 a la vez")
+        elif redit[0] != 200:
+            f.append("ninguna de las dos tuvo efecto")
+        return f
+
+    _carrera("j", "editar vs firmar (huella vieja): nunca hay firma sobre contenido nuevo", preparar,
+             lambda c: firmar_revision(m, c["p"], c["h"]), editar, inv)
+
+
+def paso_k():
+    """Firma de APROBACION vs reabrir / borrar documento / borrar proyecto."""
+    arrancar_app()
+    m = Mundo()
+
+    def preparar(prefijo):
+        def f(i):
+            p = f"ens-{prefijo}-{i}"
+            h = m.documento(p)
+            m.ronda(p)
+            return {"p": p, "h": h}
+        return f
+
+    def firma(c):
+        return firmar_aprobacion(m, c["p"], c["h"], "cli")
+
+    def inv_reabrir(c, rfirma, rreab):
+        f = []
+        if not _limpio(rfirma) or not _limpio(rreab):
+            f.append(f"estados no limpios firma={rfirma[0]} reabrir={rreab[0]}")
+        mal = sql("SELECT count(*) FROM rf_approval_signers s JOIN rf_approval_rounds r ON r.id=s.round_id "
+                  "JOIN rf_documents d ON d.id=r.document_id WHERE d.project_id=%s AND s.signed_at IS NOT NULL "
+                  "AND s.invalidated_at IS NULL AND r.status<>'open'", [c["p"]])[0][0]
+        if mal:
+            f.append("firma de aprobacion vigente en una ronda cancelada")
+        if rreab[0] == 200:
+            ab = sql("SELECT count(*) FROM rf_approval_rounds r JOIN rf_documents d ON d.id=r.document_id "
+                     "WHERE d.project_id=%s AND r.status='open'", [c["p"]])[0][0]
+            if ab:
+                f.append("reabrir 200 pero queda una ronda abierta")
+        return f
+
+    _carrera("k", "firma de aprobacion vs reabrir: nunca queda una firma vigente en una ronda cancelada",
+             preparar("k1"), firma,
+             lambda c: pedir("POST", f"/projects/{c['p']}/documents/HLRA/reopen", {"reason": "ensayo"}, cookie=m.sa),
+             inv_reabrir)
+
+    def inv_borrar(c, rfirma, rborrar):
+        f = []
+        if not _limpio(rfirma) or not _limpio(rborrar):
+            f.append(f"estados no limpios firma={rfirma[0]} borrar={rborrar[0]}")
+        if rfirma[0] == 200 and rborrar[0] == 200:
+            f.append("firma de aprobacion 200 y borrado 200: firma perdida")
+        if rborrar[0] == 200 and _hay_doc(c["p"]):
+            f.append("borrado 200 pero el documento sigue")
+        huerf = sql("SELECT count(*) FROM rf_approval_rounds r LEFT JOIN rf_documents d ON d.id=r.document_id "
+                    "WHERE d.id IS NULL")[0][0]
+        if huerf:
+            f.append("ronda sin documento")
+        return f
+
+    _carrera("k", "firma de aprobacion vs borrar documento: nunca se pierde una firma registrada",
+             preparar("k2"), firma,
+             lambda c: pedir("DELETE", f"/projects/{c['p']}/documents/HLRA", cookie=m.sa), inv_borrar)
+    _carrera("k", "firma de aprobacion vs borrar proyecto: nunca se pierde una firma registrada",
+             preparar("k3"), firma,
+             lambda c: pedir("DELETE", f"/projects/{c['p']}", cookie=m.sa), inv_borrar)
+
+
+def paso_l():
+    """create_approval_round y close_review vs reabrir; doble cierre; borrar proyecto vs documento nuevo."""
+    arrancar_app()
+    m = Mundo()
+
+    def prep_cerrada(i):
+        p = f"ens-l1-{i}"
+        h = m.documento(p)
+        s, js = pedir("POST", f"/projects/{p}/documents/HLRA/close-review", {"pin": PIN}, cookie=m.drp["cookie"])
+        assert s == 200, f"close-review: {s} {js}"
+        return {"p": p, "h": h}
+
+    def crear_ronda(c):
+        return pedir("POST", f"/projects/{c['p']}/documents/HLRA/approval-round", {"signers": [
+            {"user_id": m.cli["uid"], "role_label": "Revisor", "sign_order": 1},
+            {"user_id": m.drp["uid"], "role_label": "Aprobador", "sign_order": 2}]}, cookie=m.drp["cookie"])
+
+    def inv_ronda(c, rronda, rreab):
+        f = []
+        if not _limpio(rronda) or not _limpio(rreab):
+            f.append(f"estados no limpios ronda={rronda[0]} reabrir={rreab[0]}")
+        r = sql("SELECT d.review_closed_at IS NULL, "
+                "(SELECT count(*) FROM rf_approval_rounds r WHERE r.document_id=d.id AND r.status='open'), "
+                "(SELECT count(*) FROM rf_approval_signers s JOIN rf_approval_rounds r ON r.id=s.round_id "
+                " WHERE r.document_id=d.id) FROM rf_documents d WHERE d.project_id=%s", [c["p"]])[0]
+        if r[0] and r[1]:
+            f.append("ronda abierta sobre un documento con la revision reabierta")
+        if r[1] == 0 and r[2] not in (0, 2):
+            f.append(f"firmantes parciales ({r[2]})")
+        return f
+
+    _carrera("l", "crear ronda de aprobacion vs reabrir: nunca una ronda abierta sobre un documento reabierto",
+             prep_cerrada, crear_ronda,
+             lambda c: pedir("POST", f"/projects/{c['p']}/documents/HLRA/reopen", {"reason": "ensayo"}, cookie=m.sa),
+             inv_ronda)
+
+    def prep_firmada(i):
+        p = f"ens-l2-{i}"
+        h = m.documento(p, conceder=("drp", "cli"))
+        s, js = firmar_revision(m, p, h)
+        assert s == 200
+        return {"p": p, "h": h}
+
+    def cerrar(c):
+        return pedir("POST", f"/projects/{c['p']}/documents/HLRA/close-review", {"pin": PIN}, cookie=m.drp["cookie"])
+
+    def inv_cierre(c, r1, r2):
+        f = []
+        if not _limpio(r1) or not _limpio(r2):
+            f.append(f"estados no limpios {r1[0]} {r2[0]}")
+        # reabrir despues de cerrar deja review_closed_at NULL; reabrir antes y cerrar despues deja el cierre sobre un
+        # documento sin firmas activas (contrato actual: cerrar no exige firmas). Lo que no puede pasar es un cierre
+        # sin evento ni un evento sin cierre.
+        cerrado = sql("SELECT review_closed_at IS NOT NULL FROM rf_documents WHERE project_id=%s", [c["p"]])[0][0]
+        ev = _eventos(c["p"], "review_closed")
+        if (r1[0] == 200 and ev != 1) or (r1[0] != 200 and ev != 0):
+            f.append(f"cierre {r1[0]} con {ev} evento(s)")
+        if cerrado and ev == 0:
+            f.append("documento cerrado sin evento")
+        return f
+
+    _carrera("l", "cerrar la revision vs reabrir: estado y evento coherentes", prep_firmada, cerrar,
+             lambda c: pedir("POST", f"/projects/{c['p']}/documents/HLRA/reopen", {"reason": "ensayo"}, cookie=m.sa),
+             inv_cierre)
+
+    def prep_nada(i):
+        p = f"ens-l3-{i}"
+        return {"p": p, "h": m.documento(p)}
+
+    def inv_doble(c, r1, r2):
+        f = []
+        if sorted([r1[0], r2[0]]) != [200, 409]:
+            f.append(f"se esperaba un 200 y un 409, hubo {r1[0]} y {r2[0]}")
+        if _eventos(c["p"], "review_closed") != 1:
+            f.append("no hay exactamente un evento review_closed")
+        return f
+
+    _carrera("l", "doble cierre simultaneo de la revision: exactamente uno", prep_nada, cerrar, cerrar, inv_doble)
+
+    def inv_proy(c, rborrar, rnuevo):
+        f = []
+        if not _limpio(rborrar) or not _limpio(rnuevo):
+            f.append(f"estados no limpios borrar={rborrar[0]} nuevo={rnuevo[0]}")
+        hlra = sql("SELECT count(*) FROM rf_documents WHERE project_id=%s AND doc_type='HLRA'", [c["p"]])[0][0]
+        docs = sql("SELECT count(*) FROM rf_documents WHERE project_id=%s", [c["p"]])[0][0]
+        proy = sql("SELECT count(*) FROM rf_projects WHERE id=%s", [c["p"]])[0][0]
+        # Si el borrado fue 200 el documento original no puede seguir. Que despues se cree uno nuevo (orden
+        # "borrar y luego cargar") es legitimo, pero entonces el proyecto tiene que existir: nunca un documento sin proyecto.
+        if rborrar[0] == 200 and hlra:
+            f.append("proyecto borrado (200) pero el documento original sigue")
+        if docs and not proy:
+            f.append("documento huerfano: el proyecto ya no existe")
+        if rborrar[0] != 200 and not hlra:
+            f.append("borrado rechazado pero el documento no esta")
+        return f
+
+    def prep_proy(i):
+        p = f"ens-l4-{i}"
+        m.documento(p)
+        return {"p": p}
+
+    _carrera("l", "borrar proyecto vs cargar un documento nuevo: sin documentos huerfanos ni 500", prep_proy,
+             lambda c: pedir("DELETE", f"/projects/{c['p']}", cookie=m.sa),
+             lambda c: pedir("PUT", f"/projects/{c['p']}/documents/URS",
+                             {"json_data": {"type": "URS", "metadata": {}, "secciones": []}}, cookie=m.sa),
+             inv_proy)
+
+
+def _retener_bloqueo(proyecto):
+    """Conexion admin que toma FOR UPDATE sobre el documento y no lo suelta hasta cerrar()."""
+    c = admin()
+    c.autocommit = False
+    cur = c.cursor()
+    cur.execute("SELECT id FROM rf_documents WHERE project_id=%s FOR UPDATE", [proyecto])
+    return c
+
+
+def paso_m():
+    """Bloqueo largo y corte del cliente."""
+    arrancar_app()
+    m = Mundo()
+    p = "ens-m-1"
+    h = m.documento(p)
+    c = _retener_bloqueo(p)
+    t0 = time.time()
+    r = firmar_revision(m, p, h)  # timeout del cliente 60 s: tiene que volver mucho antes con un rechazo claro
+    dt = time.time() - t0
+    c.rollback()
+    c.close()
+    anotar("m", "bloqueo largo del documento: la firma termina en 409 claro en pocos segundos (sin retener la conexion)",
+           r[0] == 409 and dt < 15, f"estado={r[0]} tras {dt:.1f}s; {str(r[1])[:90]}")
+    r2 = firmar_revision(m, p, h)
+    anotar("m", "liberado el bloqueo, la firma vuelve a funcionar", r2[0] == 200, f"{r2[0]} {str(r2[1])[:80]}")
+    # corte del cliente mientras espera
+    p2 = "ens-m-2"
+    h2 = m.documento(p2)
+    c = _retener_bloqueo(p2)
+    for _ in range(3):
+        cx = http.client.HTTPConnection("127.0.0.1", APP["puerto"], timeout=5)
+        cx.request("POST", f"/projects/{p2}/documents/HLRA/review-signatures",
+                   body=json.dumps({"pin": PIN, "role_label": "Revisor", "content_fingerprint": h2}),
+                   headers={"Content-Type": "application/json", "Cookie": m.cli["cookie"]})
+        time.sleep(0.7)
+        cx.close()  # el cliente se va mientras la firma espera el bloqueo
+    time.sleep(1)
+    esperando = conexiones_app("active")
+    time.sleep(8)  # pasa el lock_timeout
+    c.rollback()
+    c.close()
+    fin = time.time() + 15
+    while time.time() < fin and (conexiones_app("active") or conexiones_app("idle in transaction") or conexiones_app() > 3):
+        time.sleep(0.5)
+    libres = (conexiones_app("active"), conexiones_app("idle in transaction"), conexiones_app())
+    firmas = _firmas_de(p2)
+    anotar("m", "cliente cortado mientras la firma espera el bloqueo: la conexion vuelve al pool y no queda nada abierto",
+           libres[0] == 0 and libres[1] == 0 and libres[2] <= 3 and firmas == 0,
+           f"esperando={esperando}, activas={libres[0]}, idle_in_tx={libres[1]}, abiertas={libres[2]}, firmas={firmas}")
+    r3 = rafaga(lambda i: pedir("GET", "/projects", cookie=m.sa), 30)
+    anotar("m", "despues del corte la app responde bien", not errores(r3), f"{len(errores(r3))} errores")
+
+
+def paso_n():
+    """La auditoria de la firma es atomica con la firma."""
+    arrancar_app()
+    m = Mundo()
+    sql("SELECT 1")
+    c = admin()
+    cur = c.cursor()
+    cur.execute("ALTER TABLE rf_people_book_events ADD CONSTRAINT rf_ens_sin_firma CHECK (event_type <> 'review_signed') NOT VALID")
+    try:
+        p = "ens-n-1"
+        h = m.documento(p)
+        r = firmar_revision(m, p, h)
+        firmas, ev = _firmas_de(p), _eventos(p, "review_signed")
+        anotar("n", "si no se puede registrar el evento de auditoria, la firma tampoco queda (atomicas)",
+               firmas == ev == 0, f"estado={r[0]} firmas={firmas} eventos={ev}")
+    finally:
+        cur.execute("ALTER TABLE rf_people_book_events DROP CONSTRAINT rf_ens_sin_firma")
+        c.close()
+    p = "ens-n-2"
+    h = m.documento(p)
+    r = firmar_revision(m, p, h)
+    anotar("n", "sin la falla, la firma deja una firma y un evento", r[0] == 200 and _firmas_de(p) == 1 and _eventos(p, "review_signed") == 1)
+    m.ronda(p)
+    r = firmar_aprobacion(m, p, h, "cli")
+    r2 = firmar_aprobacion(m, p, h, "drp")
+    anotar("n", "aprobacion y sellado dejan un evento cada uno", r[0] == 200 and r2[0] == 200
+           and _eventos(p, "approval_signed") == 2 and _eventos(p, "document_sealed") == 1,
+           f"{r[0]} {r2[0]} approval_signed={_eventos(p, 'approval_signed')} sealed={_eventos(p, 'document_sealed')}")
+
+
 def _tiene_columna(tabla, col):
     return bool(sql("SELECT 1 FROM information_schema.columns WHERE table_name=%s AND column_name=%s", [tabla, col]))
 
@@ -673,7 +976,10 @@ def main():
                            ("c) agotamiento del pool", paso_c), ("d) conexion muerta", paso_d),
                            ("e) transaccion sucia", paso_e), ("f) doble firma simultanea", paso_f),
                            ("g) firma vs borrar documento", paso_g), ("h) firma vs reabrir", paso_h),
-                           ("i) firma vs borrar proyecto", paso_i)):
+                           ("i) firma vs borrar proyecto", paso_i),
+                           ("j) editar vs firmar", paso_j), ("k) firma de aprobacion vs reabrir/borrar", paso_k),
+                           ("l) ronda y cierre vs reabrir", paso_l), ("m) bloqueo largo y corte del cliente", paso_m),
+                           ("n) auditoria atomica", paso_n)):
             print(nombre, flush=True)
             try:
                 fn()

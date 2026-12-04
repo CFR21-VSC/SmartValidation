@@ -19,7 +19,11 @@ import time
 from .db import get_db
 
 
-def log_event(project_id: str, doc_type: str | None, user: dict, event_type: str, description: str) -> None:
+def log_event(project_id: str, doc_type: str | None, user: dict, event_type: str, description: str,
+              *, commit: bool = True) -> None:
+    """commit=False: el INSERT queda dentro de la transacción abierta del que llama (firmas, cierre de
+    revisión, ronda), así la firma y su evento se confirman o se deshacen juntos. No hacer commit acá
+    adentro de una transacción explícita: en SQLite cerraría la transacción del que llama a mitad de camino."""
     db = get_db()
     db.execute(
         "INSERT INTO rf_people_book_events "
@@ -27,7 +31,8 @@ def log_event(project_id: str, doc_type: str | None, user: dict, event_type: str
         "VALUES (?,?,?,?,?,?,?)",
         (project_id, doc_type, user.get("uid"), user.get("u"), event_type, description, time.time()),
     )
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def log_system_event(

@@ -60,6 +60,11 @@ def end_request_scope(token) -> None:
     scope = _request_scope.get()
     _request_scope.reset(token)
     if scope is not None:
+        # Cerrado: si algo (un hilo que sobrevivió al pedido) llama a get_db() con este contenedor, falla
+        # fuerte en vez de tomar una conexión que nadie volvería a devolver al pool. Las rutas `def` corren
+        # en hilos del threadpool con cancelación protegida (anyio, cancellable=False): aunque el cliente
+        # corte, el hilo termina la ruta ANTES de que este finally se ejecute, así que no se abandonan.
+        scope["closed"] = True
         _release_scope(scope)
 
 
@@ -103,9 +108,16 @@ if USE_PG:
             # se conecta en texto plano en silencio si el server no ofrece TLS. Si el
             # DATABASE_URL ya trae su propio sslmode, este kwarg tiene precedencia (lo
             # sube a 'require', nunca lo baja) -- ver psycopg2.extensions.make_dsn().
-            _pg_pool = psycopg2.pool.ThreadedConnectionPool(2, POOL_MAX, DATABASE_URL, sslmode="require")
+            _pg_pool = psycopg2.pool.ThreadedConnectionPool(
+                2, POOL_MAX, DATABASE_URL, sslmode="require",
+                options=f"-c lock_timeout={LOCK_TIMEOUT_MS}",
+            )
 
     POOL_MAX = 20
+    # Tope de espera por un bloqueo de fila (FOR UPDATE de las firmas, borrados, reaperturas). Pasado ese
+    # tiempo Postgres corta la sentencia con 55P03 y la ruta responde 409 "reintentá" en vez de retener
+    # una conexión del pool sin límite.
+    LOCK_TIMEOUT_MS = int(os.environ.get("RF_PG_LOCK_TIMEOUT_MS", "5000"))
     INTEGRITY_ERRORS: tuple = (psycopg2.IntegrityError,)
     # En Postgres la fila se bloquea de verdad; en SQLite BEGIN IMMEDIATE ya serializa a los escritores.
     FOR_UPDATE = " FOR UPDATE"
@@ -304,6 +316,8 @@ if USE_PG:
         _ensure_pool()
         scope = _request_scope.get()
         if scope is not None:
+            if scope.get("closed"):
+                raise RuntimeError("get_db() llamado después de terminado el pedido HTTP (alcance cerrado)")
             conn = scope.get("conn")
             if conn is None:
                 conn = scope["conn"] = _checkout()
@@ -996,6 +1010,29 @@ def _migrate_legacy_corrections(db) -> None:
         )
     if legacy:
         db.commit()
+
+
+
+def translate_db_error(exc: BaseException, *, unique: "tuple[int, str] | None" = None,
+                       fk: "tuple[int, str] | None" = None):
+    """Traduce un error de base conocido a una HTTPException limpia, o devuelve None si no es uno de los
+    casos que una ruta sabe explicar (entonces se re-lanza el original, con su traza).
+
+      - bloqueo vencido (lock_timeout, pgcode 55P03)  -> 409 "otra persona está modificando..."
+      - violación de UNICIDAD (23505 / "UNIQUE" en SQLite) -> `unique` si se pasó
+      - violación de clave FORÁNEA (23503 / "FOREIGN KEY")  -> `fk` si se pasó
+    Cualquier otra violación de integridad (NOT NULL, CHECK...) NO se disfraza: devuelve None."""
+    from fastapi import HTTPException
+    code = getattr(exc, "pgcode", None)
+    texto = str(exc)
+    if code == "55P03":
+        return HTTPException(409, "Otra persona está modificando este documento — esperá unos segundos y reintentá")
+    es_integridad = isinstance(exc, INTEGRITY_ERRORS)
+    if es_integridad and unique and (code == "23505" or (code is None and "UNIQUE" in texto.upper())):
+        return HTTPException(unique[0], unique[1])
+    if es_integridad and fk and (code == "23503" or (code is None and "FOREIGN KEY" in texto.upper())):
+        return HTTPException(fk[0], fk[1])
+    return None
 
 
 def reset_db_for_tests() -> None:

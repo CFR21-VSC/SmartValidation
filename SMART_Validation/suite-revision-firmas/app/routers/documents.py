@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from .. import config, email_resend, validacion_bridge
 from ..audit import log_event, log_system_event
-from ..db import FOR_UPDATE, get_db
+from ..db import FOR_UPDATE, get_db, translate_db_error
 from ..deps import (
     assert_owner_if_private, check_document_access, ensure_project_active, get_current_user,
     has_sign_access, is_ownerless_private, require_drp,
@@ -191,7 +191,15 @@ def load_document(project_id: str, doc_type: str, body: LoadDocumentBody, user: 
     o si el proyecto está cerrado/archivado."""
     db = get_db()
     assert_owner_if_private(db, user, project_id)
-    return _upsert_document(db, project_id, doc_type, body.json_data, user)
+    try:
+        return _upsert_document(db, project_id, doc_type, body.json_data, user)
+    except HTTPException:
+        raise
+    except Exception as exc:  # el UPDATE espera el lock de una firma en curso: tope de espera -> 409 limpio
+        out = translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
 
 
 @router.delete("/{doc_type}")
@@ -241,12 +249,12 @@ def delete_document(project_id: str, doc_type: str, user: dict = Depends(require
             )
         db.execute("DELETE FROM rf_documents WHERE id=?", (doc["id"],))  # cascada: corrections/comentarios
         db.execute("COMMIT")
-    except HTTPException:
+    except Exception as exc:
         db.execute("ROLLBACK")
-        raise
-    except Exception:
-        db.execute("ROLLBACK")
-        raise
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     log_system_event(user, "document_deleted", f"{user['u']} eliminó {doc_type}", project_id=project_id, doc_type=doc_type)
     return {"ok": True}
 
@@ -544,9 +552,12 @@ def reopen_document(
             (now, doc["id"]),
         )
         db.execute("COMMIT")
-    except Exception:
+    except Exception as exc:
         db.execute("ROLLBACK")
-        raise
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     log_system_event(
         user, "document_reopened", f"{user['u']} reabrió {doc_type} para editar — motivo: {reason}",
         project_id=project_id, doc_type=doc_type,
