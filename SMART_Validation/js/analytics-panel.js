@@ -80,6 +80,7 @@
 #anaModal .ana-sev.CRITICO { background:var(--sv-error-fondo);color:var(--sv-error); }
 #anaModal .ana-sev.MAYOR   { background:var(--sv-atencion-fondo);color:var(--sv-atencion); }
 #anaModal .ana-sev.MENOR   { background:var(--sv-neutro-fondo);color:var(--sv-neutro); }
+#anaModal .ana-sev.INFO    { background:var(--sv-neutro-fondo);color:var(--sv-texto-suave); }
 #anaModal .ana-sev.ok      { background:var(--sv-bien-fondo);color:var(--sv-bien); }
 #anaModal .ana-phase { font-size:var(--sv-t-1);background:var(--sv-neutro-fondo);color:var(--sv-neutro);padding:2px 8px;border-radius:4px;font-weight:600; }
 
@@ -127,6 +128,10 @@
 #anaModal .cas-issue-card.CRITICO { border-left-color:var(--sv-error); }
 #anaModal .cas-issue-card.MAYOR   { border-left-color:var(--sv-atencion); }
 #anaModal .cas-issue-card.MENOR   { border-left-color:var(--sv-neutro); }
+#anaModal .cas-issue-card.INFO    { border-left-color:var(--sv-linea); }
+#anaModal .paq-grupo { margin:14px 20px 4px;font-weight:600;color:var(--sv-marino);font-size:var(--sv-t-3); }
+#anaModal .paq-nota { margin:10px 20px;font-size:var(--sv-t-1);color:var(--sv-texto-suave);line-height:1.5; }
+#anaModal .paq-card { margin:6px 20px; }
 #anaModal .cas-issue-title { font-size:var(--sv-t-2);font-weight:600;color:var(--sv-texto);margin-bottom:2px; }
 #anaModal .cas-issue-detail { font-size:var(--sv-t-1);color:var(--sv-texto-suave);line-height:1.45; }
 #anaModal .cas-no-pair { background:var(--sv-fondo);border-radius:var(--sv-radio);padding:8px 12px;font-size:var(--sv-t-2);color:var(--sv-texto-suave); }
@@ -173,6 +178,7 @@
     <button class="ana-tab" data-tab="normativa">Normativa</button>
     <button class="ana-tab" data-tab="gaps">Gaps</button>
     <button class="ana-tab" data-tab="coherencia">Coherencia</button>
+    <button class="ana-tab" data-tab="paquete">Coherencia del paquete</button>
     <button class="ana-tab" data-tab="cascada">Cascada</button>
     <button class="ana-tab" data-tab="ejecucion">Ejecución</button>
     <div class="ana-spacer"></div>
@@ -259,13 +265,25 @@
         }
     }
 
+    // Un segundo documento del mismo tipo no pisa al primero: el que ya estaba pasa a la clave 'tipo-2', 'tipo-3'...
+    // (las verificaciones de coherencia del paquete recorren todas; el resto del analisis sigue leyendo la clave 'tipo').
+    function _poner(map, tipo, json) {
+        const k = String(tipo).toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(map, k)) {
+            let n = 2;
+            while (Object.prototype.hasOwnProperty.call(map, k + '-' + n)) n++;
+            map[k + '-' + n] = map[k];
+        }
+        map[k] = json;
+    }
+
     function _collectDocs() {
         // getPackageDocs() — función legacy de la Suite
         if (typeof getPackageDocs === 'function') {
             const pdocs = getPackageDocs();
             if (pdocs && pdocs.length) {
                 const map = {};
-                pdocs.forEach(d => { if (d.type && d.json) map[d.type.toLowerCase()] = d.json; });
+                pdocs.forEach(d => { if (d.type && d.json) _poner(map, d.type, d.json); });
                 if (Object.keys(map).length) return map;
             }
         }
@@ -274,7 +292,7 @@
         if (Array.isArray(pkg) && pkg.length) {
             const map = {};
             pkg.forEach(d => {
-                if (d.type && d.data) map[d.type.toLowerCase()] = d.data;
+                if (d.type && d.data) _poner(map, d.type, d.data);
             });
             if (Object.keys(map).length) return map;
         }
@@ -531,6 +549,11 @@
             </table>`;
         }
 
+        if (_activeTab === 'paquete') {
+            body.innerHTML = _htmlPaquete(r.coherenciaPaquete);
+            return;
+        }
+
         if (_activeTab === 'cascada') {
             const issues = r.cascadeIssues || [];
             // Pares definidos en el orden de la cadena
@@ -561,9 +584,9 @@
                 const statusText = !pairIssues.length ? 'Sin hallazgos — coherencia confirmada' : `${pairIssues.length} hallazgo${pairIssues.length>1?'s':''} detectado${pairIssues.length>1?'s':''}`;
 
                 const issueCards = pairIssues.map(i => `
-                    <div class="cas-issue-card ${_esc(i.severity)}">
+                    <div class="cas-issue-card ${_sevCls(i.severity)}">
                         <div class="cas-issue-title">
-                            <span class="ana-sev ${i.severity === 'CRITICO' ? 'CRITICO' : i.severity}">${_esc(i.severity)}</span>
+                            <span class="ana-sev ${_sevCls(i.severity)}">${_esc(i.severity)}</span>
                             &nbsp;${_esc(i.issue)}
                         </div>
                         ${i.detail ? `<div class="cas-issue-detail">${_esc(i.detail)}</div>` : ''}
@@ -617,6 +640,71 @@
         }
     }
 
+    // ── Coherencia del paquete (avisos: no frenan nada) ────────────────
+
+    // Titulos por tipo de aviso; un tipo que no esta aca se muestra con su nombre tal cual (escapado).
+    const _TIPOS_PAQUETE = {
+        'version-sistema-distinta': 'Versión del sistema distinta entre documentos',
+        'categoria-gamp-distinta': 'Categoría GAMP distinta entre documentos',
+        'cita-anexo-vi': 'Cita normativa: "Anexo VI"',
+        'cita-15-puntos': 'Cita normativa: "15 puntos"',
+        'cita-gamp-con-seccion': 'Cita de GAMP 5 con número de sección (para cotejar)',
+        'cita-ich-q9-con-seccion': 'Cita de ICH Q9 con número de sección (para cotejar)',
+        'resto-plantilla': 'Restos de plantilla',
+        'campo-obligatorio-vacio': 'Campos obligatorios vacíos',
+        'titulo-tc-distinto-en-documento': 'Título de TC distinto dentro del documento',
+        'titulo-tc-distinto-protocolo-informe': 'Título de TC distinto entre protocolo e informe',
+        'id-hallazgo-formato-mezclado': 'IDs de hallazgo con formatos mezclados',
+        'resultado-tc-distinto-entre-secciones': 'Resultado de TC distinto entre secciones',
+        'resumen-resultados-no-suma': 'El resumen de ejecución no suma',
+        'resultado-declarado-no-coincide': 'Resultado declarado que no coincide con los TC',
+        'total-tc-declarado-no-coincide': 'Total de TC declarado que no coincide',
+        'conteo-por-nivel-no-suma': 'Conteo por nivel de riesgo que no suma',
+        'kpi-resultados-no-suma': 'Indicadores de resultados que no suman',
+        'kpi-no-coincide-con-informes': 'Indicadores que no coinciden con los informes',
+        'cobertura-100-con-diferidos': 'Cobertura "100 %" con URS diferidos u observados',
+        'mtr-cita-tc-inexistente': 'La MTR cita TC que no existen',
+        'mtr-tc-sin-vinculo': 'La MTR cita TC no vinculados al URS',
+        'mtr-omite-vinculo-de-tc': 'La MTR omite TC vinculados',
+        'orden-aprobacion-invertido': 'Documentos aprobados fuera de orden',
+        'fecha-aprobacion-incompleta': 'Fechas de aprobación incompletas (no se pudo verificar)',
+    };
+    const _SEV_PAQUETE = { MAYOR: 1, MENOR: 1, INFO: 1 };
+
+    function _htmlPaquete(c) {
+        const hs = (c && Array.isArray(c.hallazgos)) ? c.hallazgos : [];
+        const notas = (c && Array.isArray(c.notas)) ? c.notas : [];
+        const avisoTodos = '<div class="paq-nota">Son avisos para revisar: no frenan la generación de documentos y no cambian ningún documento.</div>';
+        const alcance = (c && c.alcance && Array.isArray(c.alcance.noVerificado) && c.alcance.noVerificado.length)
+            ? `<div class="paq-nota"><strong>Lo que esta revisión no verifica:</strong><ul>${c.alcance.noVerificado.map(x => `<li>${_esc(x)}</li>`).join('')}</ul></div>` : '';
+        const notasHtml = notas.length
+            ? `<div class="paq-nota"><strong>Notas:</strong><ul>${notas.map(x => `<li>${_esc(x)}</li>`).join('')}</ul></div>` : '';
+        if (!hs.length) {
+            return `<div class="ana-empty">Sin avisos de coherencia del paquete ✓</div>${avisoTodos}${notasHtml}${alcance}`;
+        }
+        const grupos = {};
+        hs.forEach(h => { const k = String(h.tipo || ''); (grupos[k] = grupos[k] || []).push(h); });
+        const html = Object.keys(grupos).map(k => {
+            const lista = grupos[k];
+            const titulo = Object.prototype.hasOwnProperty.call(_TIPOS_PAQUETE, k) ? _TIPOS_PAQUETE[k] : k;
+            const cards = lista.map(h => {
+                const sev = _SEV_PAQUETE[h.severidad] ? h.severidad : 'MENOR';
+                const docs = Array.isArray(h.documentos) ? h.documentos.join(', ') : '';
+                return `<div class="cas-issue-card paq-card ${_sevCls(sev)}">
+                    <div class="cas-issue-title"><span class="ana-sev ${_sevCls(sev)}">${_esc(sev)}</span>
+                        &nbsp;${_esc(h.mensaje)}</div>
+                    <div class="cas-issue-detail">${docs ? '<b>Documentos:</b> ' + _esc(docs) + '<br>' : ''}
+                        ${h.ubicacion ? '<b>Dónde:</b> ' + _esc(h.ubicacion) + '<br>' : ''}
+                        ${h.encontrado ? '<b>Encontrado:</b> ' + _esc(h.encontrado) + '<br>' : ''}
+                        ${h.esperado ? '<b>Esperado:</b> ' + _esc(h.esperado) : ''}</div>
+                </div>`;
+            }).join('');
+            return `<div class="paq-grupo">${_esc(titulo)} (${lista.length})</div>${cards}`;
+        }).join('');
+        return `<div style="padding:10px 20px;background:var(--sv-atencion-fondo);border-bottom:1px solid var(--sv-atencion);font-size:12px;color:var(--sv-atencion);">
+            <strong>${hs.length} aviso${hs.length > 1 ? 's' : ''} de coherencia del paquete.</strong></div>${avisoTodos}${html}${notasHtml}${alcance}`;
+    }
+
     // ── Helpers UI ────────────────────────────────────────────────────
 
     function _showSpinner() {
@@ -636,6 +724,11 @@
 
     function _esc(s) {
         return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
+
+    // Clase CSS de una severidad: solo valores conocidos (lista permitida), nunca texto del motor.
+    function _sevCls(s) {
+        return (s === 'CRITICO' || s === 'MAYOR' || s === 'MENOR' || s === 'INFO') ? s : 'MENOR';
     }
 
     function _fileToBase64(file) {
@@ -662,6 +755,7 @@
                 rq.requirement, rq.gap || 'OK', rq.satisfied ? 'CONFORME' : rq.severity]),
             ...r.gaps.map(g => ['GAP', g.ursId, g.description, g.phase, g.severity]),
             ...r.coherenceIssues.map(c => ['COHERENCIA', c.tcId || '', c.issue, c.docType, c.severity]),
+            ...((r.coherenciaPaquete && r.coherenciaPaquete.hallazgos) || []).map(h => ['PAQUETE', h.tipo, h.mensaje, (h.documentos || []).join(' ') + ' | ' + (h.ubicacion || ''), h.severidad]),
             ...(r.cascadeIssues || []).map(ci => ['CASCADA', `${ci.fromDoc}→${ci.toDoc}`, ci.issue, ci.detail, ci.severity]),
             ...r.executionGaps.map(e => ['EJECUCION', e.tcId, e.issue, e.docType, '']),
         ];

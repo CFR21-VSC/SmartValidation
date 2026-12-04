@@ -35,6 +35,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[rrm.js] ValidationSuite no esta cargado');
         return;
@@ -43,20 +44,20 @@
     // Estados de cumplimiento — colores semanticos
     function estadoColor(estado) {
         const e = (estado || '').toUpperCase().trim();
-        if (e === 'CUMPLE') return { color: '#1E7E34', bg: '#E8F5E9' };
-        if (e === 'PARCIAL') return { color: '#B85F0F', bg: '#FFF4E5' };
-        if (e === 'GAP' || e === 'NO CUMPLE') return { color: '#A52A2A', bg: '#FDECEA' };
-        if (e === 'N/A' || e === 'NA') return { color: '#717D8A', bg: '#F4F6F8' };
-        return { color: '#2A2A2A', bg: null };
+        if (e === 'CUMPLE') return { color: T.color.ok, bg: T.color.fondoOk };
+        if (e === 'PARCIAL') return { color: T.color.aviso, bg: T.color.fondoAviso };
+        if (e === 'GAP' || e === 'NO CUMPLE') return { color: T.color.error, bg: T.color.fondoError };
+        if (e === 'N/A' || e === 'NA') return { color: T.color.textoTenue, bg: T.color.fondoSuave };
+        return { color: T.color.texto, bg: null };
     }
 
     // Severidad de GAP — colores del header de tarjeta
     function severidadGapColor(severidad) {
         const s = (severidad || '').toUpperCase();
-        if (s.includes('MAYOR')) return '#A52A2A';   // rojo
-        if (s.includes('MENOR')) return '#B85F0F';   // naranja
-        if (s.includes('CRITICO') || s.includes('CRÍTICO')) return '#7B1810';  // rojo oscuro
-        return '#5C7080';  // gris
+        if (s.includes('MAYOR')) return T.color.error;   // rojo
+        if (s.includes('MENOR')) return T.color.aviso;   // naranja
+        if (s.includes('CRITICO') || s.includes('CRÍTICO')) return T.color.error;  // rojo oscuro
+        return T.color.textoTenue;  // gris
     }
 
     // ====================================================================
@@ -90,7 +91,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 6]
             });
         }
@@ -98,13 +99,13 @@
         if (sec.cobertura) {
             out.push({
                 text: sec.cobertura,
-                fontSize: 9, italics: true, color: C.primary,
+                fontSize: T.tamano.tabla, italics: true, color: C.primary,
                 margin: [0, 0, 0, 8]
             });
         }
 
         // Header denso (fontSize 8, margin lateral 3) para tablas con muchas columnas
-        const thN = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: 8, margin: [3, 6, 3, 6] }, extra || {}));
+        const thN = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: T.tamano.chico, margin: [3, 6, 3, 6] }, extra || {}));
         const body = [[
             thN('Punto', { alignment: 'center' }),
             thN('Requisito Normativo'),
@@ -123,33 +124,33 @@
                 body.push([{
                     text: f.subheader,
                     bold: true,
-                    color: '#FFFFFF',
+                    color: T.color.blanco,
                     fillColor: C.primary,
-                    fontSize: 9,
+                    fontSize: T.tamano.tabla,
                     colSpan: 8,
                     margin: [4, 4, 4, 4]
                 }, {}, {}, {}, {}, {}, {}, {}]);
                 return;
             }
 
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const est = estadoColor(f.estado);
 
             body.push([
-                tb.vsTd(f.punto || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 8 }),
-                tb.vsTd(f.requisito || '', { fillColor: bg, fontSize: 8, lineHeight: 1.3 }),
-                tb.vsTd(f.aplica || '', { fillColor: bg, alignment: 'center', fontSize: 8 }),
+                tb.vsTd(f.punto || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTd(f.requisito || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                tb.vsTd(f.aplica || '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
                 tb.vsTd(f.estado || '', {
                     bold: true,
                     color: est.color,
                     fillColor: est.bg || bg,
                     alignment: 'center',
-                    fontSize: 8
+                    fontSize: T.tamano.chico
                 }),
-                tb.vsTd(f.urs || '', { fillColor: bg, fontSize: 7.5, lineHeight: 1.3 }),
-                tb.vsTd(f.raRef || '', { fillColor: bg, alignment: 'center', fontSize: 7.5, italics: true }),
-                tb.vsTd(f.tcOq || '', { fillColor: bg, alignment: 'center', fontSize: 7.5, italics: true }),
-                tb.vsTd(f.observaciones || '', { fillColor: bg, fontSize: 7.5, lineHeight: 1.3 })
+                tb.vsTd(f.urs || '', { fillColor: bg, fontSize: T.tamano.mini, lineHeight: 1.3 }),
+                tb.vsTd(f.raRef || '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
+                tb.vsTd(f.tcOq || '', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
+                tb.vsTd(f.observaciones || '', { fillColor: bg, fontSize: T.tamano.mini, lineHeight: 1.3 })
             ]);
         });
 
@@ -204,9 +205,9 @@
             stack: [
                 {
                     text: [
-                        { text: idLabel + '  ', bold: true, fontSize: 11, color: '#FFFFFF' },
-                        severidad ? { text: '— ' + severidad + '  ', italics: true, fontSize: 10, color: '#FFFFFF' } : '',
-                        { text: '— ' + titulo, bold: true, fontSize: 11, color: '#FFFFFF' }
+                        { text: idLabel + '  ', bold: true, fontSize: T.tamano.sub, color: T.color.blanco },
+                        severidad ? { text: '— ' + severidad + '  ', italics: true, fontSize: T.tamano.cuerpo, color: T.color.blanco } : '',
+                        { text: '— ' + titulo, bold: true, fontSize: T.tamano.sub, color: T.color.blanco }
                     ]
                 }
             ],
@@ -215,8 +216,8 @@
         };
 
         // Cuerpo de la tarjeta: tabla key-value
-        const labelStyle = { bold: true, color: C.primary, fontSize: 9 };
-        const valueStyle = { fontSize: 9, color: C.text, lineHeight: 1.35 };
+        const labelStyle = { bold: true, color: C.primary, fontSize: T.tamano.tabla };
+        const valueStyle = { fontSize: T.tamano.tabla, color: C.text, lineHeight: 1.35 };
 
         const rows = [];
 
@@ -242,7 +243,7 @@
                 rows.push([
                     tb.vsTd('Controles Compensatorios', Object.assign({}, labelStyle, { fillColor: C.bgSoft, margin: [8, 6, 6, 6] })),
                     {
-                        ol: cc.map(t => ({ text: t, fontSize: 9, color: C.text, margin: [0, 0, 0, 3] })),
+                        ol: cc.map(t => ({ text: t, fontSize: T.tamano.tabla, color: C.text, margin: [0, 0, 0, 3] })),
                         margin: [8, 6, 8, 6]
                     }
                 ]);
@@ -260,16 +261,7 @@
                 body: rows,
                 dontBreakRows: true
             },
-            layout: {
-                hLineWidth: () => 0.5,
-                vLineWidth: () => 0.5,
-                hLineColor: () => C.border,
-                vLineColor: () => C.border,
-                paddingLeft: () => 0,
-                paddingRight: () => 0,
-                paddingTop: () => 0,
-                paddingBottom: () => 0
-            }
+            layout: T.layoutCaja(C.border, 0.5, 'todo')
         };
 
         // Flag "REQUIERE FIRMA FORMAL"
@@ -289,21 +281,14 @@
                     body: [[{
                         text: 'REQUIERE FIRMA FORMAL DEL PROCESS OWNER + GERENTE QA',
                         bold: true,
-                        fontSize: 10,
-                        color: '#A52A2A',
-                        fillColor: '#FFF8DC',
+                        fontSize: T.tamano.cuerpo,
+                        color: T.color.error,
+                        fillColor: T.color.fondoAviso,
                         alignment: 'center',
                         margin: [10, 6, 10, 6]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 1,
-                    vLineWidth: () => 1,
-                    hLineColor: () => '#A52A2A',
-                    vLineColor: () => '#A52A2A',
-                    paddingLeft: () => 0,
-                    paddingRight: () => 0
-                },
+                layout: T.layoutCaja(T.color.error, 1, 'lr'),
                 margin: [0, 4, 0, 0]
             });
         }
@@ -371,7 +356,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 

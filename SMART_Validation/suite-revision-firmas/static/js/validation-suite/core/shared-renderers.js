@@ -21,6 +21,10 @@
 
     const VS = global.ValidationSuite = global.ValidationSuite || {};
     VS.shared = VS.shared || {};
+    // Estilos: todo sale de VS.tema (core/tema-documentos.js)
+    const T = VS.tema;
+    const TC = T.color;
+    const TS = T.tamano;
 
     // ====================================================================
     // NUMERACIÓN DE SECCIONES (helper compartido)
@@ -134,28 +138,23 @@
         const bloques = sec.bloques || [{ texto: sec.contenido || sec.texto || '' }];
         bloques.forEach(b => {
             if (b.subtitulo) {
-                out.push({
-                    text: b.subtitulo,
-                    fontSize: 11,
-                    bold: true,
-                    color: tb.VS_COLORS.primary,
-                    margin: [0, 4, 0, 6]
-                });
+                out.push(T.h2(b.subtitulo, { margenSuperior: 4 }));
             }
             if (b.texto) {
                 out.push({
                     text: b.texto,
-                    fontSize: 10,
+                    fontSize: T.parrafo.fontSize,
                     color: tb.VS_COLORS.text,
                     alignment: 'justify',
-                    lineHeight: 1.35,
-                    margin: [0, 0, 0, 6]
+                    lineHeight: T.parrafo.lineHeight,
+                    margin: T.parrafo.margen
                 });
             }
             if (b.bullets && b.bullets.length > 0) {
                 out.push({
-                    ul: b.bullets.map(t => ({ text: t, fontSize: 10, color: tb.VS_COLORS.text })),
-                    margin: [0, 0, 0, 6]
+                    ul: b.bullets.map(t => ({ text: t, fontSize: TS.cuerpo, color: tb.VS_COLORS.text })),
+                    lineHeight: 1.3,
+                    margin: [6, 2, 0, 8]
                 });
             }
         });
@@ -171,34 +170,24 @@
 
         if (sec.incluido) {
             if (sec.subIncluido) {
-                out.push({
-                    text: sec.subIncluido,
-                    fontSize: 11,
-                    bold: true,
-                    color: C.primary,
-                    margin: [0, 0, 0, 6]
-                });
+                out.push(T.h2(sec.subIncluido, { margenSuperior: 0 }));
             }
             out.push({
-                ul: sec.incluido.map(t => ({ text: t, fontSize: 10 })),
+                ul: sec.incluido.map(t => ({ text: t, fontSize: TS.cuerpo })),
                 color: C.text,
-                margin: [0, 0, 0, 14]
+                lineHeight: 1.3,
+                margin: [6, 2, 0, 10]
             });
         }
         if (sec.excluido) {
             if (sec.subExcluido) {
-                out.push({
-                    text: sec.subExcluido,
-                    fontSize: 11,
-                    bold: true,
-                    color: C.primary,
-                    margin: [0, 0, 0, 6]
-                });
+                out.push(T.h2(sec.subExcluido, { margenSuperior: 0 }));
             }
             out.push({
-                ul: sec.excluido.map(t => ({ text: t, fontSize: 10 })),
+                ul: sec.excluido.map(t => ({ text: t, fontSize: TS.cuerpo })),
                 color: C.text,
-                margin: [0, 0, 0, 10]
+                lineHeight: 1.3,
+                margin: [6, 2, 0, 10]
             });
         }
         return out;
@@ -241,14 +230,14 @@
                         {
                             ul: cell.bullets.map(b => ({
                                 text: typeof b === 'string' ? b : (b.text || ''),
-                                fontSize: baseStyle.fontSize - 0.5,
+                                fontSize: baseStyle.fontSize,
                                 color: C.text
                             })),
                             margin: [0, 0, 0, 0]
                         }
                     ].filter(Boolean),
                     fillColor: baseStyle.fillColor,
-                    margin: baseStyle.margin || [6, 5, 6, 5]
+                    margin: baseStyle.margin || T.celda.margen
                 };
             }
             // Stack directo
@@ -258,13 +247,13 @@
             // Objeto con text + override: auto-noWrap si no fue explicitado
             const merged = Object.assign({}, baseStyle, cell);
             if (cell.noWrap === undefined) merged.noWrap = _cellNoWrap(cell.text || '');
+            // El texto que ES un estado (PASS, FAIL, N/A, CUMPLE, ALTO...) se colorea solo, salvo que la celda traiga su color
+            if (cell.color === undefined) Object.assign(merged, T.estado(cell.text) || {});
             return tb.vsTd(cell.text || '—', merged);
         }
 
         const str = String(cell || '—');
-        const style = _cellNoWrap(str)
-            ? Object.assign({}, baseStyle, { noWrap: true })
-            : baseStyle;
+        const style = Object.assign({}, baseStyle, T.estado(str) || {}, _cellNoWrap(str) ? { noWrap: true } : {});
         return tb.vsTd(str, style);
     }
 
@@ -305,14 +294,9 @@
         const cols = sec.columnas || [];
         const filas = sec.filas || [];
         // ── AUTO-ESCALADO DE WIDTHS ────────────────────────────────────
-        // pdfMake A4 portrait con PAGE_MARGINS [70,90,70,60] deja 455pt útiles.
-        // PERO `vsTableLayout` agrega padding 6+6=12pt por celda NO incluido
-        // en widths — para N cols eso suma 12*N pt extra invisibles.
-        // Si widths está al borde (sum=455 típico de fixtures históricos),
-        // la tabla real ocupa 455 + 12*N → desborda al borde derecho.
-        //
-        // Fórmula: realLimit = 455 - margen_visual - 12*N
-        // Si la suma de widths excede realLimit → escalar proporcionalmente.
+        // El relleno de celda y las lineas verticales los suma pdfMake FUERA de los widths (ver vsScaleWidths):
+        // el ancho repartible sale del ancho util del tema menos ese relleno, segun la cantidad de columnas
+        // (VS.tema.tabla: estandar hasta 5 columnas, media 6-7, densa 8 o mas).
         // Columnas efectivas: prioridad cols > max fila > 1
         // Esto garantiza que widths y colCount siempre coincidan.
         const effectiveCols = cols.length ||
@@ -325,7 +309,8 @@
         // Normalización de anchos: escala siempre (sube o baja) para llenar el ancho disponible, descontando
         // el relleno de celda y las lineas que pdfMake suma fuera de los widths (ver vsScaleWidths).
         // Para arrays mixtos ('*' + números) pdfMake distribuye el sobrante nativamente.
-        widths = tb.vsScaleWidths(widths);
+        let medidas = T.tabla(widths.length);
+        widths = tb.vsScaleWidths(widths, medidas.padTotal);
 
         // Si widths no coincide con cols.length, recalcular con heurística GxP.
         // Ocurre cuando el JSON tiene sec.widths con menos entradas que sec.columnas
@@ -334,16 +319,16 @@
         // crashea con "Cannot set properties of undefined (setting '_minWidth')".
         if (cols.length > 0 && widths.length !== cols.length) {
             widths = _autoWidthsGxP(cols);
-            widths = tb.vsScaleWidths(widths);
+            medidas = T.tabla(widths.length);
+            widths = tb.vsScaleWidths(widths, medidas.padTotal);
         }
 
         // colCount = número real de columnas que pdfMake va a usar (= widths.length)
         const colCount = widths.length;
 
-        // Tablas con muchas filas O muchas columnas → modo compacto (font 9pt, padding reducido)
-        const compact = filas.length > 6 || colCount > 5 || sec.compact === true;
-        const cellFontSize = compact ? 9 : 10;
-        const cellMargin   = compact ? [5, 3, 5, 3] : [6, 5, 6, 5];
+        // La letra baja con la cantidad de columnas (regla del formato DRP) y el relleno lo pone el layout del tema
+        const cellFontSize = medidas.fontSize;
+        const cellMargin   = T.celda.margen;
 
         const body = [];
 
@@ -352,6 +337,7 @@
             body.push(cols.map(c => tb.vsTh(c, { fontSize: cellFontSize })));
         }
 
+        const wantsHeaderRow = !sec.noHeader && cols.length > 0;
         let dataRowIdx = 0;
         filas.forEach((fila) => {
             // Detectar sub-header de grupo: { subheader: "..." } u objeto con esa propiedad
@@ -363,9 +349,9 @@
                     colSpan: nCols,
                     fontSize: cellFontSize,
                     bold: true,
-                    color: C.white,
-                    fillColor: C.secondary,
-                    margin: [cellMargin[0] + 2, cellMargin[1] + 1, cellMargin[2], cellMargin[3] + 1]
+                    color: C.primary,
+                    fillColor: TC.separador,
+                    margin: cellMargin
                 }];
                         // Slots colSpan: pdfMake requiere {} vacío (no {text:''})
                 for (let i = 1; i < nCols; i++) subRow.push({});
@@ -373,11 +359,14 @@
                 return; // No incrementa dataRowIdx (sub-headers no cuentan para alternar bg)
             }
 
-            // Fila normal de datos
-            const bg = dataRowIdx % 2 === 1 ? C.bgSoft : null;
-            const baseStyle = { fillColor: bg, fontSize: cellFontSize, margin: cellMargin };
+            // Fila normal de datos (sin cebra: el formato DRP no la usa)
+            const baseStyle = { fontSize: cellFontSize, margin: cellMargin };
+            // Tabla de dos columnas con encabezado (rol / descripcion, termino / definicion): la primera columna va en
+            // negrita marina, como en el formato DRP (sec.columnaClave = true/false fuerza el criterio).
+            const colClave = sec.columnaClave !== undefined ? !!sec.columnaClave : (colCount === 2 && wantsHeaderRow);
+            const claveStyle = Object.assign({}, baseStyle, { bold: true, color: C.primary });
             const row = (Array.isArray(fila) ? fila : cols.map(c => fila[c] || '—'))
-                .map(cell => buildCell(cell, baseStyle, tb));
+                .map((cell, ci) => buildCell(cell, ci === 0 && colClave ? claveStyle : baseStyle, tb));
             // Pad defensivo: si el JSON tiene una fila más corta que widths, pdfMake crashea
             const targetCols = widths.length || colCount;
             while (row.length < targetCols) row.push(tb.vsTd('', baseStyle));
@@ -434,8 +423,8 @@
                 dontBreakRows: dontBreak,
                 headerRows: headerRows
             },
-            layout: tb.vsTableLayout(),
-            margin: [0, 0, 0, 14]
+            layout: T.layout(medidas.layout),
+            margin: [0, 4, 0, 10]
         }];
     };
 
@@ -448,30 +437,28 @@
         const labelWidth = sec.labelWidth || 150;
         // El relleno de celda y las lineas se suman fuera de los widths: el valor ocupa lo que queda hasta el margen.
         const valueWidth = Math.floor(tb.vsAnchoDisponible(2) - labelWidth);
-        const compact = filas.length > 6;
-        const fs = compact ? 9 : 10;
-        const cm = compact ? [5, 3, 5, 3] : [6, 5, 6, 5];
+        const fs = TS.tabla;
+        const cm = T.celda.margen;
 
         const body = [
             [tb.vsTh('Campo', { fontSize: fs }), tb.vsTh('Valor', { fontSize: fs })]
         ];
         filas.forEach((f, idx) => {
-            const bg = idx % 2 === 1 ? C.bgSoft : null;
             // Permitir override de color por fila (ej. { campo, valor, color: 'primary' })
             const valueColor = f.colorValor === 'primary' ? C.primary :
                                f.colorValor === 'accent' ? C.accent :
                                C.text;
             const valueBold = f.boldValor === true;
             body.push([
-                tb.vsTd(f.campo || f.label || '—', { bold: true, fillColor: bg, color: C.primary, fontSize: fs, margin: cm }),
-                tb.vsTd(f.valor || f.value || '—', { fillColor: bg, fontSize: fs, margin: cm, color: valueColor, bold: valueBold })
+                tb.vsTd(f.campo || f.label || '—', { bold: true, color: C.primary, fontSize: fs, margin: cm }),
+                tb.vsTd(f.valor || f.value || '—', Object.assign({ fontSize: fs, margin: cm, color: valueColor, bold: valueBold }, f.colorValor ? {} : (T.estado(f.valor || f.value) || {})))
             ]);
         });
 
         return [{
             table: { widths: [labelWidth, valueWidth], body: body, dontBreakRows: true, headerRows: 1 },
-            layout: tb.vsTableLayout(),
-            margin: [0, 0, 0, 14]
+            layout: T.layout('estandar'),
+            margin: [0, 4, 0, 10]
         }];
     };
 
@@ -496,32 +483,32 @@
 
         function signerCard(f) {
             const consentNote = f.consentimiento
-                ? { text: 'Conformidad vinculada', fontSize: 6.5, color: '#1E7E34', alignment: 'center', margin: [2, 0, 2, 4] }
-                : { text: 'Sin vínculo de conformidad', fontSize: 6.5, italics: true, color: '#B85F0F', alignment: 'center', margin: [2, 0, 2, 4] };
+                ? { text: 'Conformidad vinculada', fontSize: TS.micro, color: TC.ok, alignment: 'center', margin: [2, 0, 2, 4] }
+                : { text: 'Sin vínculo de conformidad', fontSize: TS.micro, italics: true, color: TC.naranja, alignment: 'center', margin: [2, 0, 2, 4] };
             return {
                 width: '*',
                 stack: [
-                    { text: f.rol || '—', fontSize: 8, bold: true, color: C.textSoft, alignment: 'center', margin: [2, 6, 2, 2] },
-                    { text: f.nombre || '—', fontSize: 9, bold: true, alignment: 'center', color: C.text, margin: [2, 0, 2, 2] },
+                    { text: f.rol || '—', fontSize: TS.tabla, bold: true, color: C.textSoft, alignment: 'center', margin: [2, 6, 2, 2] },
+                    { text: f.nombre || '—', fontSize: TS.cuerpo, bold: true, alignment: 'center', color: C.text, margin: [2, 0, 2, 2] },
                     // Firma "tipeada" en cursiva (2026-09-23, estilo Adobe/DocuSign) --
                     // f.firmaCursiva es el nombre que el propio firmante configuró para sí
                     // mismo (o su display_name si nunca lo configuró), congelado al momento
                     // de firmar. Reemplaza el bloque de iniciales de antes -- ese campo sigue
                     // viniendo del backend por compatibilidad, pero ya no se muestra acá.
-                    { text: f.firmaCursiva || f.nombre || '', font: 'DancingScript', fontSize: 16, alignment: 'center', color: C.primary, margin: [2, 4, 2, 2] },
-                    { text: tb.formatDateShort(f.fecha) || '—', fontSize: 8, italics: true, alignment: 'center', color: C.textSoft, margin: [2, 0, 2, 2] },
+                    { text: f.firmaCursiva || f.nombre || '', font: T.fuenteFirma, fontSize: TS.kpi, alignment: 'center', color: C.primary, margin: [2, 4, 2, 2] },
+                    { text: tb.formatDateShort(f.fecha) || '—', fontSize: TS.tabla, italics: true, alignment: 'center', color: C.textSoft, margin: [2, 0, 2, 2] },
                     consentNote
                 ],
-                fillColor: '#F4F6F8'
+                fillColor: TC.fondoSuave
             };
         }
 
         function firmasRow(titulo, firmas) {
-            const rowOut = [{ text: titulo, fontSize: 9, bold: true, color: C.primary, margin: [0, 8, 0, 4] }];
+            const rowOut = [T.h2(titulo, { margenSuperior: 8 })];
             if (!firmas || firmas.length === 0) {
                 rowOut.push({
                     text: 'Sin firmas registradas todavía.',
-                    fontSize: 8.5, italics: true, color: C.textSoft, margin: [0, 0, 0, 4]
+                    fontSize: TS.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 4]
                 });
                 return rowOut;
             }
@@ -542,11 +529,11 @@
             out.push({
                 unbreakable: true,
                 stack: [
-                    { text: `Documento sellado el ${sec.fechaSellado || '—'}.`, fontSize: 9, bold: true, color: '#1E7E34', margin: [0, 8, 0, 4] },
-                    { text: 'Hash del PDF sellado (SHA-256):', fontSize: 7.5, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
-                    { text: sec.pdfHash || '—', fontSize: 8, italics: true, color: C.text, margin: [0, 0, 0, 5] },
-                    { text: 'Hash del contenido (SHA-256):', fontSize: 7.5, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
-                    { text: sec.jsonHash || '—', fontSize: 8, italics: true, color: C.text, margin: [0, 0, 0, 6] },
+                    { text: `Documento sellado el ${sec.fechaSellado || '—'}.`, fontSize: TS.cuerpo, bold: true, color: TC.ok, margin: [0, 8, 0, 4] },
+                    { text: 'Hash del PDF sellado (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
+                    { text: sec.pdfHash || '—', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 5] },
+                    { text: 'Hash del contenido (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
+                    { text: sec.jsonHash || '—', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 6] },
                     {
                         // Ronda 19 (Codex, 2026-09-20): "por eso es inmodificable" es incorrecto -- un
                         // hash no impide modificar nada, permite DETECTAR una modificación al comparar
@@ -556,18 +543,58 @@
                         text: 'Este hash es la huella digital del documento en el estado exacto en que quedó sellado. '
                             + 'Permite DETECTAR una modificación posterior comparándolo contra esta referencia: si el '
                             + 'contenido cambia, el hash recalculado ya no coincide con el que figura arriba.',
-                        fontSize: 8, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.3, margin: [0, 0, 0, 10]
+                        fontSize: TS.tabla, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.3, margin: [0, 0, 0, 10]
                     }
                 ]
             });
         } else {
             out.push({
                 text: 'Documento todavía no sellado — el hash se genera recién con la firma final de aprobación.',
-                fontSize: 8.5, italics: true, color: C.textSoft, margin: [0, 6, 0, 10]
+                fontSize: TS.cuerpo, italics: true, color: C.textSoft, margin: [0, 6, 0, 10]
             });
         }
 
         return out;
+    };
+
+    // ====================================================================
+    // FIRMAS ELECTRONICAS SELLADAS (Suite de Revision y Firmas)
+    // signers: [{role_label, display_name, signature_name?, signed_at (epoch s),
+    //            audit_hash?, json_hash?, username}]. Misma estética que renderFirmasHorizontal
+    // (esa función no se toca). Devuelve [] si no hay firmantes.
+    // ====================================================================
+    VS.shared.renderSealedSigners = function (signers, tb) {
+        if (!Array.isArray(signers) || signers.length === 0) return [];
+        const C = tb.VS_COLORS;
+        const fmt = (t) => {
+            const n = Number(t);
+            if (!isFinite(n) || n <= 0) return '—';
+            try {
+                return new Date(n * 1000).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            } catch (e) { return '—'; }
+        };
+        const card = (f) => {
+            const nombre = f.display_name || f.username || '—';
+            const huella = f.audit_hash || f.json_hash || '';
+            return {
+                unbreakable: true,
+                stack: [
+                    { text: f.role_label || '—', fontSize: TS.tabla, bold: true, color: C.textSoft, margin: [0, 6, 0, 2] },
+                    { text: nombre, fontSize: TS.cuerpo, bold: true, color: C.text, margin: [0, 0, 0, 2] },
+                    { text: f.signature_name || nombre, font: T.fuenteFirma, fontSize: TS.kpi, color: C.primary, margin: [0, 4, 0, 2] },
+                    { text: fmt(f.signed_at), fontSize: TS.tabla, italics: true, color: C.textSoft, margin: [0, 0, 0, 3] },
+                    { text: 'Huella (SHA-256):', fontSize: TS.mini, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
+                    { text: huella || '—', fontSize: TS.mini, italics: true, color: C.text, margin: [0, 0, 0, 4] },
+                    { text: 'Firmado electrónicamente. El documento sellado no puede modificarse.', fontSize: TS.mini, italics: true, color: C.textSoft, margin: [0, 0, 0, 6] }
+                ],
+                fillColor: TC.fondoSuave,
+                margin: [0, 0, 0, 6]
+            };
+        };
+        return [
+            ...tb.sectionTitle('Firmas electrónicas (Suite de Revisión y Firmas)'),
+            ...signers.map(card)
+        ];
     };
 
     // ====================================================================
@@ -581,20 +608,20 @@
             sec.parrafos.forEach((p, i) => {
                 stack.push({
                     text: p,
-                    fontSize: 10,
+                    fontSize: TS.cuerpo,
                     color: C.text,
                     alignment: 'justify',
-                    lineHeight: 1.35,
+                    lineHeight: 1.3,
                     margin: [0, i === 0 ? 0 : 5, 0, 0]
                 });
             });
         } else if (sec.contenido) {
             stack.push({
                 text: sec.contenido,
-                fontSize: 10,
+                fontSize: TS.cuerpo,
                 color: C.text,
                 alignment: 'justify',
-                lineHeight: 1.4
+                lineHeight: 1.3
             });
         }
 
@@ -604,16 +631,12 @@
                 widths: ['*'],
                 body: [[{
                     stack: stack,
-                    fillColor: C.bgBlueLight,
-                    margin: [14, 14, 14, 14],
+                    fillColor: TC.fondoSuave,
                     border: [true, true, true, true]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 1, vLineWidth: () => 1,
-                hLineColor: () => C.primary, vLineColor: () => C.primary
-            },
-            margin: [0, 0, 0, 14]
+            layout: T.layout('caja'),
+            margin: [0, 6, 0, 10]
         }];
     };
 
@@ -632,27 +655,17 @@
             ? tb.vsFormatTitleCasing(rawTitulo)
             : rawTitulo;
 
-        out.push({
-            text: titulo,
-            fontSize: 12,
-            bold: true,
-            color: C.primary,
-            margin: [0, sec.marginTop || 6, 0, 4]
-        });
-        out.push({
-            canvas: [{ type: 'line', x1: 0, y1: 0, x2: tb.CONTENT_WIDTH, y2: 0, lineWidth: 0.6, lineColor: C.primary }],
-            margin: [0, 0, 0, 10]
-        });
+        out.push(T.h2(titulo, { margenSuperior: sec.marginTop || 8 }));
 
         // Texto introductorio opcional
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10,
+                fontSize: T.parrafo.fontSize,
                 color: C.text,
                 alignment: 'justify',
-                lineHeight: 1.4,
-                margin: [0, 0, 0, 10]
+                lineHeight: T.parrafo.lineHeight,
+                margin: T.parrafo.margen
             });
         }
 
@@ -670,11 +683,10 @@
         if (sec.titulo) {
             stack.push({
                 text: sec.titulo.toUpperCase(),
-                fontSize: 9,
+                fontSize: TS.cuerpo,
                 bold: true,
                 color: C.primary,
-                margin: [0, 0, 0, 4],
-                characterSpacing: 1
+                margin: [0, 0, 0, 4]
             });
         }
 
@@ -682,30 +694,29 @@
         parrafos.forEach((p, i) => {
             stack.push({
                 text: p,
-                fontSize: 9,
+                fontSize: TS.cuerpo,
                 italics: true,
                 color: C.text,
                 alignment: 'justify',
-                lineHeight: 1.35,
+                lineHeight: 1.3,
                 margin: [0, i === 0 ? 0 : 4, 0, 0]
             });
         });
 
+        const layoutNota = Object.assign(T.layout('cajaLiviana'), {
+            hLineColor: () => TC.aviso, vLineColor: () => TC.aviso
+        });
         return [{
             table: {
                 widths: ['*'],
                 body: [[{
                     stack: stack,
                     fillColor: C.bgYellow,
-                    margin: [12, 10, 12, 10],
                     border: [true, true, true, true]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 0.8, vLineWidth: () => 0.8,
-                hLineColor: () => '#E0C97C', vLineColor: () => '#E0C97C'
-            },
-            margin: [0, 0, 0, 14]
+            layout: layoutNota,
+            margin: [0, 6, 0, 10]
         }];
     };
 
@@ -720,7 +731,7 @@
         if (sec.titulo) {
             stack.push({
                 text: sec.titulo,
-                fontSize: 11,
+                fontSize: TS.sub,
                 bold: true,
                 color: C.primary,
                 margin: [0, 0, 0, 6]
@@ -732,11 +743,11 @@
             const isItalic = sec.parrafosItalic ? sec.parrafosItalic[i] : (i > 0);
             stack.push({
                 text: p,
-                fontSize: 10,
+                fontSize: TS.cuerpo,
                 italics: isItalic,
                 color: C.text,
                 alignment: 'justify',
-                lineHeight: 1.4,
+                lineHeight: 1.3,
                 margin: [0, i === 0 ? 0 : 8, 0, 0]
             });
         });
@@ -748,15 +759,11 @@
                 body: [[{
                     stack: stack,
                     fillColor: C.bgSoft,
-                    margin: [14, 12, 14, 12],
                     border: [true, true, true, true]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 0.8, vLineWidth: () => 0.8,
-                hLineColor: () => C.border, vLineColor: () => C.border
-            },
-            margin: [0, 0, 0, 14]
+            layout: T.layout('cajaLiviana'),
+            margin: [0, 6, 0, 10]
         }];
     };
 
@@ -775,25 +782,24 @@
                 widths: ['*'],
                 body: [[{
                     text: sec.titulo || '',
-                    fontSize: 12,
+                    fontSize: TS.sub + 2,
                     bold: true,
                     color: C.white,
                     alignment: 'center',
                     fillColor: C.accent,
-                    margin: [16, 12, 16, 12],
                     border: [false, false, false, false]
                 }]]
             },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, items.length ? 10 : 14, 0]
+            layout: T.layout('banda'),
+            margin: [0, 4, 0, items.length ? 8 : 10]
         });
 
         // Lista de criterios (si el JSON incluye sec.items)
         items.forEach(function (item, i) {
             out.push({
                 columns: [
-                    { text: '✓', width: 16, fontSize: 10, bold: true, color: C.accent, margin: [0, 1, 0, 0] },
-                    { text: item, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.4 }
+                    { text: '✓', width: 16, fontSize: TS.cuerpo, bold: true, color: C.accent, margin: [0, 1, 0, 0] },
+                    { text: item, fontSize: TS.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.3 }
                 ],
                 margin: [0, i === 0 ? 0 : 5, 0, i === items.length - 1 ? 14 : 0]
             });
@@ -829,26 +835,13 @@
         const out = [];
 
         // Título del bloque (sin numeración — es meta, no sección)
-        out.push({
-            text: 'TRAZABILIDAD DOCUMENTAL',
-            fontSize: 13,
-            bold: true,
-            color: C.primary,
-            characterSpacing: 0.5,
-            margin: [0, 12, 0, 4]
-        });
-
-        // Línea bajo el título
-        out.push({
-            canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 1, lineColor: C.primary }],
-            margin: [0, 0, 0, 10]
-        });
+        out.push(...T.h1('TRAZABILIDAD DOCUMENTAL', { margenSuperior: 12 }));
 
         // Sub-bloque "Recibe de" — un panel por cada tipo declarado
         if (recibe.length > 0) {
             out.push({
                 text: 'Recibe de:',
-                fontSize: 10, bold: true, color: C.primary,
+                fontSize: TS.cuerpo, bold: true, color: C.primary,
                 margin: [0, 0, 0, 6]
             });
 
@@ -865,22 +858,22 @@
 
                 // Header row: tipo + code + version + fecha + count
                 const headerSegments = [];
-                headerSegments.push({ text: r.tipo, bold: true, color: C.primary, fontSize: 10 });
-                headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: 10 });
-                headerSegments.push({ text: code, color: C.text, fontSize: 10 });
-                if (version) headerSegments.push({ text: ' ' + version, italics: true, color: C.textSoft, fontSize: 10 });
+                headerSegments.push({ text: r.tipo, bold: true, color: C.primary, fontSize: TS.cuerpo });
+                headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
+                headerSegments.push({ text: code, color: C.text, fontSize: T.tamano.cuerpo });
+                if (version) headerSegments.push({ text: ' ' + version, italics: true, color: C.textSoft, fontSize: T.tamano.cuerpo });
                 if (fecha) {
-                    headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: 10 });
-                    headerSegments.push({ text: fecha, italics: true, color: C.textSoft, fontSize: 9 });
+                    headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
+                    headerSegments.push({ text: fecha, italics: true, color: C.textSoft, fontSize: T.tamano.tabla });
                 }
-                headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: 10 });
-                headerSegments.push({ text: count, color: C.primary, bold: true, fontSize: 9 });
+                headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
+                headerSegments.push({ text: count, color: C.primary, bold: true, fontSize: T.tamano.tabla });
                 if (estado) {
-                    headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: 10 });
-                    headerSegments.push({ text: estado, color: C.statusApproved || '#1E7E34', fontSize: 9, italics: true });
+                    headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
+                    headerSegments.push({ text: estado, color: C.statusApproved || T.color.ok, fontSize: T.tamano.tabla, italics: true });
                 }
-                headerSegments.push({ text: '   ', fontSize: 10 });
-                headerSegments.push({ text: autoTag, color: C.textSoft, fontSize: 8, italics: true });
+                headerSegments.push({ text: '   ', fontSize: T.tamano.cuerpo });
+                headerSegments.push({ text: autoTag, color: C.textSoft, fontSize: T.tamano.chico, italics: true });
 
                 // Items en bloque compacto
                 const items = Array.isArray(r.items) ? r.items : [];
@@ -892,18 +885,13 @@
                         body: [[{
                             stack: [
                                 { text: headerSegments, margin: [0, 0, 0, 4] },
-                                { text: itemsText, fontSize: 8.5, color: C.textSoft, italics: false, margin: [0, 0, 0, 0], lineHeight: 1.3 }
+                                { text: itemsText, fontSize: T.tamano.tabla, color: C.textSoft, italics: false, margin: [0, 0, 0, 0], lineHeight: 1.3 }
                             ],
-                            fillColor: '#F5F8FA',
+                            fillColor: T.color.fondoSuave,
                             margin: [10, 7, 10, 7]
                         }]]
                     },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: (i) => i === 0 ? 3 : 0,
-                        vLineColor: () => C.primary,
-                        paddingLeft: () => 0, paddingRight: () => 0
-                    },
+                    layout: T.layoutAcento(C.primary, 3),
                     margin: [0, 0, 0, 6]
                 });
             });
@@ -925,12 +913,12 @@
             if (alimentaTxts.length > 0) {
                 out.push({
                     text: 'Alimenta a:',
-                    fontSize: 10, bold: true, color: C.primary,
+                    fontSize: T.tamano.cuerpo, bold: true, color: C.primary,
                     margin: [0, 6, 0, 4]
                 });
                 out.push({
                     text: alimentaTxts.join('  ·  '),
-                    fontSize: 9, color: C.text, italics: true,
+                    fontSize: T.tamano.tabla, color: C.text, italics: true,
                     margin: [10, 0, 0, 12]
                 });
             }
@@ -938,7 +926,7 @@
 
         // Separator visual al final
         out.push({
-            canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 0.5, lineColor: C.border }],
+            canvas: [{ type: 'line', x1: 0, y1: 0, x2: T.pagina.anchoUtil, y2: 0, lineWidth: 0.5, lineColor: C.border }],
             margin: [0, 4, 0, 18]
         });
 

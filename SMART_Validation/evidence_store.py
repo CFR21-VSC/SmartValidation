@@ -175,7 +175,8 @@ class DestinoDisco:
     def put(self, clave, datos, mime):
         ruta = self._ruta(clave)
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
-        if not os.path.realpath(os.path.dirname(ruta)).startswith(self._real_base()):
+        carpeta_real, base_real = os.path.realpath(os.path.dirname(ruta)), self._real_base()
+        if carpeta_real != base_real and not carpeta_real.startswith(base_real + os.sep):
             raise ClaveInvalida("la ruta sale de la carpeta de evidencias")
         tmp = "%s.tmp-%d-%d" % (ruta, os.getpid(), threading.get_ident())
         try:

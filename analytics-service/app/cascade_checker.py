@@ -12,8 +12,22 @@ from .models import CascadeIssue
 from .riesgo import leer_hlra, escala_de_documento
 
 
+# Textos libres: se recorta lo que entra a cada expresion regular (defensa contra textos hostiles enormes) y los
+# cuantificadores van acotados, asi el costo es lineal aunque el texto sea malicioso.
+_MAX_TEXTO_REGEX = 100_000
+
+
+def _rec(s, n: int = _MAX_TEXTO_REGEX) -> str:
+    return str(s if s is not None else '')[:n]
+
+
+_RE_IRO = re.compile(r'IRO[^0-9]{0,40}?(\d{1,3})', re.I)
+_RE_N_REQ = re.compile(r'(?<!\d)(\d{1,9})\s{1,20}req', re.I)
+_RE_N_COMP = re.compile(r'(?<!\d)(\d{1,9})\s{1,20}comp', re.I)
+
+
 def _gamp_num(s: str) -> int | None:
-    m = re.search(r'GAMP\s*(\d)', str(s or ''), re.I)
+    m = re.search(r'GAMP\s{0,20}(\d)', _rec(s, 10_000), re.I)
     return int(m.group(1)) if m else None
 
 
@@ -48,13 +62,13 @@ def _iro_from_text(doc: dict) -> int | None:
                 elif isinstance(item, list):
                     texts = [str(c.get('text', c) if isinstance(c, dict) else c) for c in item]
                 for t in texts:
-                    m = re.search(r'IRO[^0-9]*?(\d{1,3})', t, re.I)
+                    m = _RE_IRO.search(_rec(t))
                     if m:
                         return int(m.group(1))
                 # Also check labelCalculo / labelResultado fields
                 if isinstance(item, dict):
                     result_text = str(item.get('resultado', item.get('valor', '')))
-                    m = re.search(r'(\d{1,3})', result_text)
+                    m = re.search(r'(\d{1,3})', _rec(result_text, 1_000))
                     if m and item.get('labelCalculo', '').upper() == 'IRO CALCULADO':
                         return int(m.group(1))
     return None
@@ -226,7 +240,7 @@ def _check_urs_ra(urs: dict, ra: dict) -> list[CascadeIssue]:
 
     # 1. Cuenta de URS declarada en RA vs real en URS
     ra_extras_vals = ' '.join(str(v) for v in _extras(ra).values())
-    m = re.search(r'(\d+)\s+req', ra_extras_vals, re.I)
+    m = _RE_N_REQ.search(_rec(ra_extras_vals))
     declared = int(m.group(1)) if m else None
     actual   = _count_urs_ids(urs)
 
@@ -270,7 +284,7 @@ def _check_ira_piq(ira: dict, piq: dict) -> list[CascadeIssue]:
     comp_count = _count_components(ira)
 
     piq_extras_vals = ' '.join(str(v) for v in _extras(piq).values())
-    m = re.search(r'(\d+)\s+comp', piq_extras_vals, re.I)
+    m = _RE_N_COMP.search(_rec(piq_extras_vals))
     piq_declared = int(m.group(1)) if m else None
 
     if comp_count and piq_declared and comp_count != piq_declared:
@@ -322,7 +336,7 @@ def _check_urs_poq(urs: dict, poq: dict) -> list[CascadeIssue]:
 
     # 2. URS count declared in POQ vs real
     poq_extras_vals = ' '.join(str(v) for v in _extras(poq).values())
-    m = re.search(r'(\d+)\s+req', poq_extras_vals, re.I)
+    m = _RE_N_REQ.search(_rec(poq_extras_vals))
     declared = int(m.group(1)) if m else None
     actual   = _count_urs_ids(urs)
     if declared and actual and declared != actual:

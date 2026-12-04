@@ -23,6 +23,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[ds.js] ValidationSuite no esta cargado');
         return;
@@ -59,7 +60,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 12]
             });
         }
@@ -80,8 +81,8 @@
             const headerCells = [
                 {
                     stack: [
-                        { text: capa.nombre || '—', fontSize: 11, bold: true, color: '#FFFFFF' },
-                        capa.tecnologia ? { text: capa.tecnologia, fontSize: 9, italics: true, color: '#FFFFFF', margin: [0, 2, 0, 0] } : null
+                        { text: capa.nombre || '—', fontSize: T.tamano.sub, bold: true, color: T.color.blanco },
+                        capa.tecnologia ? { text: capa.tecnologia, fontSize: T.tamano.tabla, italics: true, color: T.color.blanco, margin: [0, 2, 0, 0] } : null
                     ].filter(Boolean),
                     fillColor: capaColor,
                     margin: [10, 8, 10, 8]
@@ -91,7 +92,7 @@
             // Caja de componentes (lista bullets)
             const componentes = (capa.componentes || []).map(c => {
                 if (typeof c === 'string') {
-                    return { text: c, fontSize: 9, color: C.text, margin: [0, 0, 0, 3] };
+                    return { text: c, fontSize: T.tamano.tabla, color: C.text, margin: [0, 0, 0, 3] };
                 }
                 return c;
             });
@@ -99,11 +100,11 @@
             const componentesCell = componentes.length > 0
                 ? {
                     ul: componentes.map(c => c.text || c),
-                    fontSize: 9, color: C.text,
-                    fillColor: '#FFFFFF',
+                    fontSize: T.tamano.tabla, color: C.text,
+                    fillColor: T.color.blanco,
                     margin: [16, 8, 12, 8]
                 }
-                : { text: '—', fontSize: 9, color: C.textSoft, margin: [10, 8, 10, 8] };
+                : { text: '—', fontSize: T.tamano.tabla, color: C.textSoft, margin: [10, 8, 10, 8] };
 
             out.push({
                 unbreakable: true,
@@ -114,16 +115,7 @@
                         [componentesCell]
                     ]
                 },
-                layout: {
-                    hLineWidth: () => 0.5,
-                    vLineWidth: () => 0.5,
-                    hLineColor: () => capaColor,
-                    vLineColor: () => capaColor,
-                    paddingLeft: () => 0,
-                    paddingRight: () => 0,
-                    paddingTop: () => 0,
-                    paddingBottom: () => 0
-                },
+                layout: T.layoutCaja(capaColor, 0.5, 'todo'),
                 margin: [40, 0, 40, idx === capas.length - 1 ? 12 : 4]
             });
 
@@ -131,7 +123,7 @@
             if (idx !== capas.length - 1) {
                 out.push({
                     text: '▼',
-                    fontSize: 16,
+                    fontSize: T.tamano.kpi,
                     alignment: 'center',
                     color: C.primary,
                     margin: [0, 0, 0, 4]
@@ -142,7 +134,7 @@
         if (sec.nota) {
             out.push({
                 text: sec.nota,
-                fontSize: 9, italics: true, color: C.textSoft,
+                fontSize: T.tamano.tabla, italics: true, color: C.textSoft,
                 alignment: 'justify', margin: [0, 6, 0, 0]
             });
         }
@@ -204,7 +196,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 

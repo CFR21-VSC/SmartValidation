@@ -229,6 +229,13 @@
         const trazabilidadBlock = (VS.shared && VS.shared.renderTrazabilidadDetallada)
             ? VS.shared.renderTrazabilidadDetallada(data, tb)
             : [];
+        // 3b. Firmas electrónicas selladas (Suite de Firmas): solo si el dato viene y no está vacío;
+        //     sin él, la definición pdfMake queda idéntica a la anterior.
+        const sealedBlock = (Array.isArray(data._sealedSigners) && data._sealedSigners.length > 0
+            && VS.shared && VS.shared.renderSealedSigners)
+            ? VS.shared.renderSealedSigners(data._sealedSigners, tb)
+            : [];
+        if (sealedBlock.length) sealedBlock[sealedBlock.length - 1].pageBreak = 'after';
         // 4. Contenido específico del tipo de documento
         const specific = renderer(data) || [];
 
@@ -242,25 +249,18 @@
         // interna de pdfMake pegada al documento que se sigue editando, y si se guardaba
         // así quedaba persistida (se veía como JSON crudo en vez del texto/tabla real).
         const content = clonarArbol(
-            [...cover, ...controlAndAppr, ...trazabilidadBlock, ...specific]
+            [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
         );
 
-        // Obtener estado workflow del doc para watermark
-        // 'none' = sin watermark cuando no hay proyecto ni estado explícito
+        // Marca de agua según el estado que declara el propio JSON del documento.
+        // Con un proyecto activo el PDF sale sin marca de agua de estado (así se comportaba cuando el
+        // estado local, que nunca cambiaba, devolvía siempre "borrador"); sin proyecto se usa el del JSON.
+        // 'none' y 'draft' = sin marca de agua.
         let wfState = 'none';
-        try {
-            if (typeof DocWorkflow !== 'undefined' && VS.projects && VS.projects.getActiveId) {
-                const pid = VS.projects.getActiveId();
-                const did = (data.document && data.document.code) || data.type;
-                if (pid && did) {
-                    const st = DocWorkflow.getState(did, pid).estado;
-                    if (st) wfState = st;
-                }
-            }
-        } catch (_) {}
-
-        // Fallback: leer estado del propio JSON del documento
-        if (wfState === 'none') {
+        const hayProyectoActivo = !!(VS.projects && VS.projects.getActiveId && VS.projects.getActiveId());
+        if (hayProyectoActivo) {
+            wfState = 'draft';
+        } else {
             const rawEstado = (data.document && (data.document.estado || data.document.status)) ||
                               data.estado ||
                               (data.metadata && data.metadata.estado);
@@ -285,26 +285,20 @@
             footer: function (currentPage, pageCount) {
                 return tb.buildPageFooter(data, currentPage, pageCount);
             },
+            // Layouts con nombre del tema (una tabla puede pedir layout: 'estandar', 'densa'...)
+            tableLayouts: VS.tema.layouts,
+            // Un titulo no queda solo al pie de una pagina
+            pageBreakBefore: VS.tema.pageBreakBefore,
             defaultStyle: {
-                fontSize: 10,
+                fontSize: VS.tema.tamano.cuerpo,
                 color: tb.VS_COLORS.text,
                 lineHeight: 1.3
             }
         };
 
-        // Watermark según estado workflow
-        // 'none' y 'draft' = sin watermark (borrador es el estado normal de trabajo)
-        if (wfState === 'in_review') {
-            docDefinition.watermark = {
-                text: 'EN REVISIÓN',
-                color: '#999999', opacity: 0.10, bold: true, angle: -45, fontSize: 60
-            };
-        } else if (wfState === 'approved' || wfState === 'locked') {
-            docDefinition.watermark = {
-                text: 'APROBADO',
-                color: '#27AE60', opacity: 0.10, bold: true, angle: -45, fontSize: 60
-            };
-        }
+        // Marca de agua según estado (la define el tema): 'none' y 'draft' = sin marca (borrador es el estado normal de trabajo)
+        const marca = VS.tema.marcaAgua(wfState);
+        if (marca) docDefinition.watermark = marca;
 
         // Nombre del archivo
         const fileName = options.fileName || `${tb.getDocumentCode(data).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;

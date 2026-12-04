@@ -22,6 +22,7 @@
     'use strict';
 
     const VS = global.ValidationSuite = global.ValidationSuite || {};
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     VS.bookBuilder = VS.bookBuilder || {};
 
     // ====================================================================
@@ -178,11 +179,11 @@
 
         // ── Colores según diseño ──
         const isDark = coverDesign !== 'formal'; // 'franja' = fondo azul oscuro
-        const txtPrimary  = isDark ? '#FFFFFF' : '#1F3C56';
-        const txtSecond   = isDark ? '#A8C0D8' : '#586574';
-        const txtSoft     = isDark ? '#C8DCEE' : '#7A8FA0';
-        const lineColor   = isDark ? '#FFFFFF' : '#1F3C56';
-        const labelColor  = isDark ? '#A8C0D8' : '#586574';
+        const txtPrimary  = isDark ? T.color.blanco : T.color.primario;
+        const txtSecond   = isDark ? T.color.sobrePrimarioSuave : T.color.textoTenue;
+        const txtSoft     = isDark ? T.color.sobrePrimario : T.color.textoTenue;
+        const lineColor   = isDark ? T.color.blanco : T.color.primario;
+        const labelColor  = isDark ? T.color.sobrePrimarioSuave : T.color.textoTenue;
 
         const content = [];
 
@@ -199,8 +200,8 @@
             headerCols.push({
                 width: '*',
                 stack: [
-                    { text: 'DRP ASSURANCE', fontSize: 16, bold: true, color: '#FFFFFF', characterSpacing: 3 },
-                    { text: 'Validation Suite', fontSize: 10, italics: true, color: '#A8C0D8', characterSpacing: 1, margin: [0, 2, 0, 0] }
+                    { text: 'DRP ASSURANCE', fontSize: T.tamano.kpi, bold: true, color: T.color.blanco, characterSpacing: 3 },
+                    { text: 'Validation Suite', fontSize: T.tamano.cuerpo, italics: true, color: T.color.sobrePrimarioSuave, characterSpacing: 1, margin: [0, 2, 0, 0] }
                 ],
                 alignment: coverLogoDataUrl ? 'left' : 'center',
                 margin: [0, 12, 0, 12]
@@ -211,7 +212,7 @@
                     widths: ['*'],
                     body: [[{
                         columns: headerCols,
-                        fillColor: '#1F3C56',
+                        fillColor: T.color.primario,
                         margin: [18, 0, 18, 0]
                     }]]
                 },
@@ -221,66 +222,66 @@
 
             // Línea acento
             content.push({
-                canvas: [{ type: 'rect', x: 0, y: 0, w: 455, h: 4, color: '#2E86AB' }],
+                canvas: [{ type: 'rect', x: 0, y: 0, w: T.pagina.anchoUtil, h: 4, color: T.color.secundario }],
                 margin: [0, 0, 0, 36]
             });
 
             // Título
             content.push({
                 text: 'LIBRO DE VALIDACIÓN',
-                fontSize: 26, bold: true, color: '#1F3C56', alignment: 'center',
+                fontSize: T.tamano.portada, bold: true, color: T.color.primario, alignment: 'center',
                 characterSpacing: 4, margin: [0, 0, 0, 6]
             });
             content.push({
-                canvas: [{ type: 'line', x1: 80, y1: 0, x2: 375, y2: 0, lineWidth: 1.5, lineColor: '#1F3C56' }],
+                canvas: [{ type: 'line', x1: 80, y1: 0, x2: 375, y2: 0, lineWidth: 1.5, lineColor: T.color.primario }],
                 margin: [0, 0, 0, 20]
             });
 
             // Sistema
             content.push({
                 text: pkg.systemName || 'Sistema sin identificar',
-                fontSize: 20, bold: true, color: '#1F3C56', alignment: 'center',
+                fontSize: T.tamano.portada, bold: true, color: T.color.primario, alignment: 'center',
                 margin: [0, 0, 0, 6]
             });
             if (pkg.systemSubtitle) {
                 content.push({
                     text: pkg.systemSubtitle,
-                    fontSize: 11, italics: true, color: '#586574', alignment: 'center',
+                    fontSize: T.tamano.sub, italics: true, color: T.color.textoTenue, alignment: 'center',
                     margin: [0, 0, 0, 4]
                 });
             }
             content.push({
                 text: 'versión ' + (pkg.systemVersion || '—'),
-                fontSize: 12, color: '#586574', alignment: 'center',
+                fontSize: T.tamano.sub, color: T.color.textoTenue, alignment: 'center',
                 margin: [0, 4, 0, 28]
             });
 
             // Caja de metadatos
             const metaRows = [];
             metaRows.push([
-                { text: 'Código del paquete', fontSize: 9, color: '#586574', alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                { text: pkg.code || '—', fontSize: 11, bold: true, color: '#1F3C56', margin: [0, 5, 0, 5] }
+                { text: 'Código del paquete', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                { text: pkg.code || '—', fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
             ]);
             if (coverCliente) {
                 metaRows.push([
-                    { text: 'Cliente', fontSize: 9, color: '#586574', alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: coverCliente, fontSize: 11, color: '#1F3C56', margin: [0, 5, 0, 5] }
+                    { text: 'Cliente', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                    { text: coverCliente, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
                 ]);
             }
             if (coverResponsable) {
                 metaRows.push([
-                    { text: 'Responsable', fontSize: 9, color: '#586574', alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: coverResponsable, fontSize: 11, color: '#1F3C56', margin: [0, 5, 0, 5] }
+                    { text: 'Responsable', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                    { text: coverResponsable, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
                 ]);
             }
             metaRows.push([
-                { text: 'Documentos compilados', fontSize: 9, color: '#586574', alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: 11, bold: true, color: '#1F3C56', margin: [0, 5, 0, 5] }
+                { text: 'Documentos compilados', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
             ]);
             if (fechaCierreLabel) {
                 metaRows.push([
-                    { text: 'Fecha de cierre', fontSize: 9, color: '#586574', alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: fechaCierreLabel, fontSize: 11, color: '#1F3C56', margin: [0, 5, 0, 5] }
+                    { text: 'Fecha de cierre', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                    { text: fechaCierreLabel, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
                 ]);
             }
             content.push({
@@ -288,7 +289,7 @@
                 layout: {
                     hLineWidth: (i, node) => (i === 0 || i === node.table.body.length) ? 1 : 0.5,
                     vLineWidth: () => 0,
-                    hLineColor: () => '#D8E4EE'
+                    hLineColor: () => T.color.separador
                 },
                 margin: [50, 0, 50, 20]
             });
@@ -297,12 +298,12 @@
             if (personas.length > 0) {
                 content.push({
                     text: 'Personal involucrado',
-                    fontSize: 10, bold: true, color: '#1F3C56', margin: [50, 8, 50, 6]
+                    fontSize: T.tamano.cuerpo, bold: true, color: T.color.primario, margin: [50, 8, 50, 6]
                 });
                 const personasBody = personas.map(p => [
-                    { text: p.iniciales || '', fontSize: 9, bold: true, color: '#1F3C56', alignment: 'center', margin: [0, 3, 0, 3] },
-                    { text: p.nombre || '', fontSize: 9, color: '#1F2A36', margin: [0, 3, 0, 3] },
-                    { text: p.rol || '', fontSize: 9, italics: true, color: '#586574', margin: [0, 3, 0, 3] }
+                    { text: p.iniciales || '', fontSize: T.tamano.tabla, bold: true, color: T.color.primario, alignment: 'center', margin: [0, 3, 0, 3] },
+                    { text: p.nombre || '', fontSize: T.tamano.tabla, color: T.color.texto, margin: [0, 3, 0, 3] },
+                    { text: p.rol || '', fontSize: T.tamano.tabla, italics: true, color: T.color.textoTenue, margin: [0, 3, 0, 3] }
                 ]);
                 content.push({
                     table: { widths: [35, 145, '*'], body: personasBody },
@@ -312,16 +313,16 @@
             }
 
             // Pie: fecha compilación + versión
-            content.push({ canvas: [{ type: 'line', x1: 50, y1: 0, x2: 405, y2: 0, lineWidth: 0.8, lineColor: '#C8DCEE' }], margin: [0, 16, 0, 12] });
+            content.push({ canvas: [{ type: 'line', x1: 50, y1: 0, x2: 405, y2: 0, lineWidth: 0.8, lineColor: T.color.sobrePrimario }], margin: [0, 16, 0, 12] });
             content.push({
                 columns: [
                     { width: '*', stack: [
-                        { text: 'FECHA DE COMPILACIÓN', fontSize: 8, color: '#AFBDC8', characterSpacing: 1, alignment: 'center' },
-                        { text: fechaCompilacion, fontSize: 12, bold: true, color: '#1F3C56', alignment: 'center', margin: [0, 3, 0, 0] }
+                        { text: 'FECHA DE COMPILACIÓN', fontSize: T.tamano.chico, color: T.color.lineaPie, characterSpacing: 1, alignment: 'center' },
+                        { text: fechaCompilacion, fontSize: T.tamano.sub, bold: true, color: T.color.primario, alignment: 'center', margin: [0, 3, 0, 0] }
                     ]},
                     { width: '*', stack: [
-                        { text: 'VERSIÓN DEL PAQUETE', fontSize: 8, color: '#AFBDC8', characterSpacing: 1, alignment: 'center' },
-                        { text: libroVersion, fontSize: 12, bold: true, color: '#1F3C56', alignment: 'center', margin: [0, 3, 0, 0] }
+                        { text: 'VERSIÓN DEL PAQUETE', fontSize: T.tamano.chico, color: T.color.lineaPie, characterSpacing: 1, alignment: 'center' },
+                        { text: libroVersion, fontSize: T.tamano.sub, bold: true, color: T.color.primario, alignment: 'center', margin: [0, 3, 0, 0] }
                     ]}
                 ]
             });
@@ -346,33 +347,33 @@
             // === BLOQUE 1 — Brand superior ===
             content.push({
                 text: 'DRP ASSURANCE',
-                fontSize: 16, bold: true, color: '#FFFFFF', alignment: 'center',
+                fontSize: T.tamano.kpi, bold: true, color: T.color.blanco, alignment: 'center',
                 characterSpacing: 4,
                 margin: [0, coverLogoDataUrl ? 8 : 0, 0, 4]
             });
             content.push({
                 text: 'Validation Suite',
-                fontSize: 10, italics: true, color: '#A8C0D8', alignment: 'center',
+                fontSize: T.tamano.cuerpo, italics: true, color: T.color.sobrePrimarioSuave, alignment: 'center',
                 characterSpacing: 2,
                 margin: [0, 0, 0, 30]
             });
 
             // Línea divisoria fina blanca
             content.push({
-                canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: '#FFFFFF' }],
+                canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
                 margin: [0, 0, 0, 40]
             });
 
             // === BLOQUE 2 — Título del libro ===
             content.push({
                 text: 'LIBRO DE',
-                fontSize: 24, bold: true, color: '#FFFFFF', alignment: 'center',
+                fontSize: T.tamano.portada, bold: true, color: T.color.blanco, alignment: 'center',
                 characterSpacing: 6,
                 margin: [0, 0, 0, 0]
             });
             content.push({
                 text: 'VALIDACIÓN',
-                fontSize: 28, bold: true, color: '#FFFFFF', alignment: 'center',
+                fontSize: T.tamano.libroTitulo, bold: true, color: T.color.blanco, alignment: 'center',
                 characterSpacing: 6,
                 margin: [0, 4, 0, 30]
             });
@@ -380,51 +381,51 @@
             // === BLOQUE 3 — Sistema (corazón de la portada) ===
             content.push({
                 text: pkg.systemName || 'Sistema sin identificar',
-                fontSize: 22, bold: true, color: '#FFFFFF', alignment: 'center',
+                fontSize: T.tamano.libroSubtitulo, bold: true, color: T.color.blanco, alignment: 'center',
                 margin: [0, 0, 0, 8]
             });
             if (pkg.systemSubtitle) {
                 content.push({
                     text: pkg.systemSubtitle,
-                    fontSize: 11, italics: true, color: '#C8DCEE', alignment: 'center',
+                    fontSize: T.tamano.sub, italics: true, color: T.color.sobrePrimario, alignment: 'center',
                     margin: [0, 0, 0, 4]
                 });
             }
             content.push({
                 text: 'versión ' + (pkg.systemVersion || '—'),
-                fontSize: 13, color: '#A8C0D8', alignment: 'center',
+                fontSize: T.tamano.h1, color: T.color.sobrePrimarioSuave, alignment: 'center',
                 margin: [0, 4, 0, 30]
             });
 
             // === BLOQUE 4 — Caja de identificación ===
             const idRows = [
                 [
-                    { text: 'Código del paquete', fontSize: 9, color: '#A8C0D8', alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: pkg.code || '—', fontSize: 11, bold: true, color: '#FFFFFF', margin: [0, 4, 0, 4] }
+                    { text: 'Código del paquete', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: pkg.code || '—', fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ],
                 [
-                    { text: 'Cliente', fontSize: 9, color: '#A8C0D8', alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: coverCliente || '—', fontSize: 11, color: '#FFFFFF', margin: [0, 4, 0, 4] }
+                    { text: 'Cliente', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: coverCliente || '—', fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ],
                 [
-                    { text: 'Documentos compilados', fontSize: 9, color: '#A8C0D8', alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: 11, bold: true, color: '#FFFFFF', margin: [0, 4, 0, 4] }
+                    { text: 'Documentos compilados', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ],
                 [
-                    { text: 'Período del ciclo', fontSize: 9, color: '#A8C0D8', alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: opts.periodoCiclo || '—', fontSize: 11, color: '#FFFFFF', margin: [0, 4, 0, 4] }
+                    { text: 'Período del ciclo', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: opts.periodoCiclo || '—', fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ]
             ];
             if (coverResponsable) {
                 idRows.push([
-                    { text: 'Responsable', fontSize: 9, color: '#A8C0D8', alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: coverResponsable, fontSize: 11, color: '#FFFFFF', margin: [0, 4, 0, 4] }
+                    { text: 'Responsable', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: coverResponsable, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ]);
             }
             if (fechaCierreLabel) {
                 idRows.push([
-                    { text: 'Fecha de cierre', fontSize: 9, color: '#A8C0D8', alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: fechaCierreLabel, fontSize: 11, color: '#FFFFFF', margin: [0, 4, 0, 4] }
+                    { text: 'Fecha de cierre', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: fechaCierreLabel, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ]);
             }
             content.push({
@@ -437,13 +438,13 @@
             if (personas.length > 0) {
                 content.push({
                     text: '— PERSONAL INVOLUCRADO —',
-                    fontSize: 9, color: '#A8C0D8', alignment: 'center', characterSpacing: 2,
+                    fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 2,
                     margin: [0, 10, 0, 8]
                 });
                 const personasBody = personas.map(p => [
-                    { text: p.iniciales || '', fontSize: 10, bold: true, color: '#FFFFFF', alignment: 'center', margin: [0, 3, 0, 3] },
-                    { text: p.nombre || '', fontSize: 10, color: '#FFFFFF', margin: [0, 3, 0, 3] },
-                    { text: p.rol || '', fontSize: 9, italics: true, color: '#C8DCEE', margin: [0, 3, 0, 3] }
+                    { text: p.iniciales || '', fontSize: T.tamano.cuerpo, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 3, 0, 3] },
+                    { text: p.nombre || '', fontSize: T.tamano.cuerpo, color: T.color.blanco, margin: [0, 3, 0, 3] },
+                    { text: p.rol || '', fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimario, margin: [0, 3, 0, 3] }
                 ]);
                 content.push({
                     table: { widths: [35, 145, '*'], body: personasBody },
@@ -454,20 +455,20 @@
 
             // === BLOQUE 6 — Pie: fecha + versión del libro ===
             content.push({
-                canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: '#FFFFFF' }],
+                canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
                 margin: [0, 14, 0, 14]
             });
             const footerCols = [
-                { width: '*', text: 'FECHA DE COMPILACIÓN', fontSize: 8, color: '#A8C0D8', alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] },
-                { width: '*', text: 'VERSIÓN DEL PAQUETE', fontSize: 8, color: '#A8C0D8', alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] }
+                { width: '*', text: 'FECHA DE COMPILACIÓN', fontSize: T.tamano.chico, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] },
+                { width: '*', text: 'VERSIÓN DEL PAQUETE', fontSize: T.tamano.chico, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] }
             ];
             const footerVals = [
-                { width: '*', text: fechaCompilacion, fontSize: 13, bold: true, color: '#FFFFFF', alignment: 'center' },
-                { width: '*', text: libroVersion, fontSize: 13, bold: true, color: '#FFFFFF', alignment: 'center' }
+                { width: '*', text: fechaCompilacion, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' },
+                { width: '*', text: libroVersion, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' }
             ];
             if (fechaCierreLabel) {
-                footerCols.push({ width: '*', text: 'FECHA DE CIERRE', fontSize: 8, color: '#A8C0D8', alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] });
-                footerVals.push({ width: '*', text: fechaCierreLabel, fontSize: 13, bold: true, color: '#FFFFFF', alignment: 'center' });
+                footerCols.push({ width: '*', text: 'FECHA DE CIERRE', fontSize: T.tamano.chico, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] });
+                footerVals.push({ width: '*', text: fechaCierreLabel, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' });
             }
             content.push({ columns: footerCols });
             content.push({ columns: footerVals, margin: [0, 0, 0, 0] });
@@ -487,7 +488,7 @@
         out.push(tb.sectionTitle('GLOSARIO DE TÉRMINOS'));
         out.push({
             text: 'Glosario de términos técnicos y siglas utilizadas en el ciclo de validación documentado en este libro. Las definiciones siguen las convenciones de GAMP 5 (Second Edition 2022) y los marcos regulatorios complementarios.',
-            fontSize: 10, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.35,
+            fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.35,
             margin: [0, 0, 0, 12]
         });
 
@@ -523,10 +524,10 @@
             [tb.vsTh('Término / Sigla'), tb.vsTh('Definición')]
         ];
         terminos.forEach((t, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             body.push([
-                tb.vsTd(t[0], { fillColor: bg, bold: true, color: C.primary, fontSize: 9.5 }),
-                tb.vsTd(t[1], { fillColor: bg, fontSize: 9, lineHeight: 1.3 })
+                tb.vsTd(t[0], { fillColor: bg, bold: true, color: C.primary, fontSize: T.tamano.cuerpo }),
+                tb.vsTd(t[1], { fillColor: bg, fontSize: T.tamano.tabla, lineHeight: 1.3 })
             ]);
         });
 
@@ -555,7 +556,7 @@
 
         out.push({
             text: 'El ciclo de validación documentado en este libro se rige por los marcos normativos vigentes en industria farmacéutica regulada. La aplicación es proporcional al riesgo y categoría del sistema, conforme al principio de Computer Software Assurance (FDA CSA 2022).',
-            fontSize: 10.5, alignment: 'justify', lineHeight: 1.4,
+            fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4,
             margin: [0, 0, 0, 12]
         });
 
@@ -565,8 +566,8 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: 'CATEGORIZACIÓN DEL SISTEMA', fontSize: 9, bold: true, color: '#FFFFFF', characterSpacing: 1, alignment: 'center', margin: [0, 0, 0, 4] },
-                        { text: gampCat, fontSize: 14, bold: true, color: '#FFFFFF', alignment: 'center' }
+                        { text: 'CATEGORIZACIÓN DEL SISTEMA', fontSize: T.tamano.tabla, bold: true, color: T.color.blanco, characterSpacing: 1, alignment: 'center', margin: [0, 0, 0, 4] },
+                        { text: gampCat, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' }
                     ],
                     fillColor: C.primary,
                     margin: [14, 10, 14, 10]
@@ -614,11 +615,11 @@
             [tb.vsTh('Norma / Guía'), tb.vsTh('Título completo'), tb.vsTh('Aplicación en este ciclo')]
         ];
         marcos.forEach((m, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             body.push([
-                tb.vsTd(m.code, { fillColor: bg, bold: true, color: C.primary, fontSize: 9 }),
-                tb.vsTd(m.full, { fillColor: bg, italics: true, fontSize: 9, lineHeight: 1.3 }),
-                tb.vsTd(m.desc, { fillColor: bg, fontSize: 9, lineHeight: 1.3 })
+                tb.vsTd(m.code, { fillColor: bg, bold: true, color: C.primary, fontSize: T.tamano.tabla }),
+                tb.vsTd(m.full, { fillColor: bg, italics: true, fontSize: T.tamano.tabla, lineHeight: 1.3 }),
+                tb.vsTd(m.desc, { fillColor: bg, fontSize: T.tamano.tabla, lineHeight: 1.3 })
             ]);
         });
 
@@ -632,12 +633,12 @@
         // Principio de proporcionalidad
         out.push({
             text: 'Principio de proporcionalidad',
-            fontSize: 11, bold: true, color: C.primary,
+            fontSize: T.tamano.sub, bold: true, color: C.primary,
             margin: [0, 4, 0, 6]
         });
         out.push({
             text: 'El rigor de validación aplicado a cada componente del sistema es proporcional al riesgo regulatorio que ese componente supone. Los TCs críticos derivados del Risk Assessment (RA) son ejecutados con evidencia formal; los componentes de bajo riesgo se cubren con verificaciones más livianas conforme al pensamiento crítico CSA. Esta aproximación está reflejada en cada documento del paquete documental incluido en este libro.',
-            fontSize: 10, alignment: 'justify', lineHeight: 1.4,
+            fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4,
             margin: [0, 0, 0, 8]
         });
 
@@ -660,19 +661,19 @@
             tb.sectionTitle('PREFACIO'),
             {
                 text: 'Este Libro de Validación consolida en un único documento navegable la totalidad de la evidencia del ciclo de validación del sistema. Contiene la cascada completa de los documentos producidos — desde el análisis de riesgo de alto nivel hasta el reporte maestro de cierre — más el registro consolidado de firmas electrónicas que las acompañan.',
-                fontSize: 10.5, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
+                fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
             },
             {
                 text: 'La compilación está diseñada para ser presentada ante auditoría regulatoria como un entregable único. El índice maestro permite navegación directa a cada sección. La numeración de páginas es global y consecutiva. Cada documento conserva su estructura, firmas y decisiones formales originales.',
-                fontSize: 10.5, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
+                fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
             },
             {
                 text: 'El libro se genera automáticamente desde el paquete documental cargado en el suite de validación, asegurando coherencia entre el contenido individual de cada documento y la consolidación final. Cualquier modificación posterior a documentos del paquete invalida esta compilación y requiere una nueva emisión del libro.',
-                fontSize: 10.5, alignment: 'justify', lineHeight: 1.4, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
+                fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
             },
             {
                 text: 'Estructura del libro:',
-                fontSize: 11, bold: true, color: C.primary, margin: [0, 8, 0, 6]
+                fontSize: T.tamano.sub, bold: true, color: C.primary, margin: [0, 8, 0, 6]
             },
             {
                 ol: [
@@ -682,7 +683,7 @@
                     ...(hasLibroFirmas ? [libroFirmasBullet] : []),
                     { text: 'Cascada Documental: cada documento del paquete renderizado completo, en orden canónico (HLRA → VP → URS → ... → VSR).' }
                 ],
-                fontSize: 10.5, margin: [0, 0, 0, 10]
+                fontSize: T.tamano.cuerpo, margin: [0, 0, 0, 10]
             },
             { text: '', pageBreak: 'after' }
         ];
@@ -741,7 +742,7 @@
             text: hasRealPages
                 ? 'Navegación directa a cada sección del libro. Haga click en el título para ir a la sección.'
                 : 'Navegación directa a cada sección del libro. Haga click en el título para ir a la sección. Los números de página son aproximados en esta vista previa.',
-            fontSize: 10, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
+            fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
         });
 
         // Función que construye una fila del TOC.
@@ -755,8 +756,8 @@
             const titleCell = {
                 width: '*',
                 text: title,
-                color: '#2980B9',
-                fontSize: 9.5,
+                color: T.color.secundario,
+                fontSize: T.tamano.cuerpo,
                 bold: isBold,
                 decoration: 'underline',
                 margin: [0, 2, 8, 2]
@@ -772,7 +773,7 @@
                     {
                         width: 28,
                         text: label,
-                        fontSize: 9,
+                        fontSize: T.tamano.tabla,
                         bold: isBold,
                         color: C.primary,
                         margin: [indent || 0, 2, 4, 2]
@@ -782,7 +783,7 @@
                         width: 36,
                         text: pageText,
                         alignment: 'right',
-                        fontSize: 9,
+                        fontSize: T.tamano.tabla,
                         margin: [0, 2, 0, 2]
                     }
                 ],
@@ -797,7 +798,7 @@
                     widths: ['*'],
                     body: [[{
                         text: label,
-                        fontSize: 9, bold: true, color: '#FFFFFF',
+                        fontSize: T.tamano.tabla, bold: true, color: T.color.blanco,
                         fillColor: C.primary,
                         alignment: 'center',
                         margin: [8, 4, 8, 4]
@@ -822,16 +823,16 @@
 
         content.push({
             text: 'SECCIONES PRELIMINARES',
-            fontSize: 9, bold: true, color: C.textSoft,
+            fontSize: T.tamano.tabla, bold: true, color: C.textSoft,
             characterSpacing: 1, margin: [0, 0, 0, 6]
         });
 
         prelims.forEach(p => {
             content.push({
                 columns: [
-                    { width: 28, text: p.label, fontSize: 9, color: C.textSoft, margin: [0, 1, 4, 1] },
-                    { width: '*', text: p.title, fontSize: 9, color: C.text, margin: [0, 1, 8, 1] },
-                    { width: 36, text: String(p.page), fontSize: 9, color: C.textSoft, alignment: 'right', margin: [0, 1, 0, 1] }
+                    { width: 28, text: p.label, fontSize: T.tamano.tabla, color: C.textSoft, margin: [0, 1, 4, 1] },
+                    { width: '*', text: p.title, fontSize: T.tamano.tabla, color: C.text, margin: [0, 1, 8, 1] },
+                    { width: 36, text: String(p.page), fontSize: T.tamano.tabla, color: C.textSoft, alignment: 'right', margin: [0, 1, 0, 1] }
                 ],
                 margin: [0, 0, 0, 1]
             });
@@ -839,7 +840,7 @@
 
         // Línea divisora
         content.push({
-            canvas: [{ type: 'line', x1: 0, y1: 0, x2: 455, y2: 0, lineWidth: 0.5, lineColor: '#D0D8E0' }],
+            canvas: [{ type: 'line', x1: 0, y1: 0, x2: T.pagina.anchoUtil, y2: 0, lineWidth: 0.5, lineColor: T.color.lineaPie }],
             margin: [0, 10, 0, 0]
         });
 
@@ -887,12 +888,12 @@
         if (!hasRealPages) {
             content.push({
                 text: '* Números de página aproximados generados en la primera pasada de renderizado. El PDF final muestra los números exactos.',
-                fontSize: 8, italics: true, color: C.textSoft, margin: [0, 14, 0, 0]
+                fontSize: T.tamano.chico, italics: true, color: C.textSoft, margin: [0, 14, 0, 0]
             });
         } else {
             content.push({
                 text: '* Haga click sobre el título de cualquier sección para navegar directamente a ella.',
-                fontSize: 8, italics: true, color: C.textSoft, margin: [0, 14, 0, 0]
+                fontSize: T.tamano.chico, italics: true, color: C.textSoft, margin: [0, 14, 0, 0]
             });
         }
 
@@ -911,7 +912,7 @@
         out.push(tb.sectionTitle('ÍNDICE MAESTRO'));
         out.push({
             text: 'Listado completo de los documentos del paquete con código, versión, fechas y fase del ciclo. Cada entrada es navegable.',
-            fontSize: 10, italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
+            fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
         });
 
         // Tabla de índice
@@ -926,22 +927,22 @@
         ]];
 
         packageDocs.forEach((doc, idx) => {
-            const bg = (idx % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             const fase = PHASE_LABELS[doc.type] || doc.type;
             body.push([
-                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: 9, color: C.primary }),
-                tb.vsTd(doc.type, { fillColor: bg, alignment: 'center', bold: true, fontSize: 8.5, color: C.primary }),
+                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.tabla, color: C.primary }),
+                tb.vsTd(doc.type, { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.tabla, color: C.primary }),
                 {
                     text: getDocCode(doc),
-                    fillColor: bg, fontSize: 9, bold: true,
+                    fillColor: bg, fontSize: T.tamano.tabla, bold: true,
                     linkToDestination: 'book-doc-' + idx,
-                    color: '#0E5285',
+                    color: T.color.secundario,
                     decoration: 'underline'
                 },
-                tb.vsTd(getDocTitle(doc).slice(0, 50), { fillColor: bg, fontSize: 8.5, italics: true }),
-                tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: 8.5 }),
-                tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: 8 }),
-                tb.vsTd(getDocApprovalDate(doc), { fillColor: bg, alignment: 'center', fontSize: 8 })
+                tb.vsTd(getDocTitle(doc).slice(0, 50), { fillColor: bg, fontSize: T.tamano.tabla, italics: true }),
+                tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
+                tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTd(getDocApprovalDate(doc), { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico })
             ]);
         });
 
@@ -957,7 +958,7 @@
 
         out.push({
             text: 'Click en el código del documento para navegar al inicio de su sección dentro del libro.',
-            fontSize: 9, italics: true, color: C.textSoft, alignment: 'center',
+            fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'center',
             margin: [0, 0, 0, 0]
         });
 
@@ -993,7 +994,7 @@
             text: hasLibroFirmas
                 ? 'Consolidación de las firmas por etapa de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). Las firmas generales de cada documento del ciclo están en el capítulo "Libro de Firmas", no acá.'
                 : 'Consolidación de todas las firmas electrónicas registradas en el ciclo de validación. Cada fila vincula una firma con su documento, persona firmante, rol y fecha.',
-            fontSize: 10, alignment: 'justify', italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
+            fontSize: T.tamano.cuerpo, alignment: 'justify', italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
         });
 
         const allFirmas = [];
@@ -1044,8 +1045,8 @@
                 text: hasLibroFirmas
                     ? 'Sin firmas de etapa NCR en este proyecto (no hay documentos NCR, o ninguno tiene firmas de etapa registradas).'
                     : 'Sin firmas registradas en el ciclo.',
-                fontSize: 10, italics: true, color: C.textSoft, alignment: 'center',
-                fillColor: '#F4F6F8', margin: [0, 12, 0, 12]
+                fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center',
+                fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12]
             });
             out.push({ text: '', pageBreak: 'after' });
             return out;
@@ -1058,10 +1059,10 @@
 
         const kpi = (label, value, color) => ({
             stack: [
-                { text: label, fontSize: 8.5, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 2] },
-                { text: String(value), fontSize: 16, bold: true, color, alignment: 'center', margin: [0, 0, 0, 4] }
+                { text: label, fontSize: T.tamano.tabla, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 2] },
+                { text: String(value), fontSize: T.tamano.kpi, bold: true, color, alignment: 'center', margin: [0, 0, 0, 4] }
             ],
-            fillColor: '#F4F6F8'
+            fillColor: T.color.fondoSuave
         });
         out.push({
             table: {
@@ -1070,7 +1071,7 @@
                     kpi('Total firmas', allFirmas.length, C.primary),
                     kpi('Documentos firmados', docsConFirmas, C.primary),
                     kpi('Personas firmantes', personasUnicas, C.primary),
-                    kpi('Con hash 21 CFR', conHash, conHash > 0 ? '#1E7E34' : '#717D8A')
+                    kpi('Con hash 21 CFR', conHash, conHash > 0 ? T.color.ok : T.color.textoTenue)
                 ]]
             },
             layout: tb.vsTableLayout(),
@@ -1088,15 +1089,15 @@
             tb.vsTh('Hash-Ref', { alignment: 'center' })
         ]];
         allFirmas.forEach((f, idx) => {
-            const bg = (idx % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(idx);
             body.push([
-                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: 8, color: C.primary }),
-                tb.vsTd(f.docCode, { fillColor: bg, fontSize: 8, bold: true }),
-                tb.vsTd(f.rol, { fillColor: bg, fontSize: 8 }),
-                tb.vsTd(f.nombre, { fillColor: bg, fontSize: 8, bold: true }),
-                tb.vsTd(f.iniciales || '—', { fillColor: bg, alignment: 'center', fontSize: 8, bold: true, color: C.primary }),
-                tb.vsTd(f.fecha, { fillColor: bg, alignment: 'center', fontSize: 8 }),
-                tb.vsTd(f.hashRef ? f.hashRef.substring(0, 10) : '—', { fillColor: bg, alignment: 'center', fontSize: 7, italics: true, color: f.hashRef ? '#1E7E34' : C.textSoft })
+                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.chico, color: C.primary }),
+                tb.vsTd(f.docCode, { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
+                tb.vsTd(f.rol, { fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(f.nombre, { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
+                tb.vsTd(f.iniciales || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico, bold: true, color: C.primary }),
+                tb.vsTd(f.fecha, { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTd(f.hashRef ? f.hashRef.substring(0, 10) : '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.micro, italics: true, color: f.hashRef ? T.color.ok : C.textSoft })
             ]);
         });
 
@@ -1109,7 +1110,7 @@
 
         out.push({
             text: `Total: ${allFirmas.length} firma(s) registrada(s) por ${personasUnicas} persona(s) en ${docsConFirmas} documento(s) del ciclo. ${conHash > 0 ? `${conHash} firma(s) con hash criptográfico verificable (21 CFR Part 11).` : ''}`,
-            fontSize: 9, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 0]
+            fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 0]
         });
 
         out.push({ text: '', pageBreak: 'after' });
@@ -1135,52 +1136,52 @@
             id: 'book-tomo2-cover',
             headlineLevel: 1,
             text: 'DRP ASSURANCE',
-            fontSize: 14, bold: true, color: '#FFFFFF', alignment: 'center',
+            fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center',
             characterSpacing: 4, margin: [0, 60, 0, 4]
         });
         content.push({
             text: 'Validation Suite',
-            fontSize: 9, italics: true, color: '#A8C0D8', alignment: 'center',
+            fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimarioSuave, alignment: 'center',
             characterSpacing: 2, margin: [0, 0, 0, 36]
         });
 
         content.push({
-            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: '#FFFFFF' }],
+            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
             margin: [0, 0, 0, 36]
         });
 
         content.push({
             text: 'TOMO II',
-            fontSize: 32, bold: true, color: '#FFFFFF', alignment: 'center',
+            fontSize: T.tamano.libroDivisor, bold: true, color: T.color.blanco, alignment: 'center',
             characterSpacing: 10, margin: [0, 0, 0, 8]
         });
         content.push({
             text: 'ANEXOS DE EJECUCIÓN',
-            fontSize: 18, bold: true, color: '#FFFFFF', alignment: 'center',
+            fontSize: T.tamano.titulo, bold: true, color: T.color.blanco, alignment: 'center',
             characterSpacing: 5, margin: [0, 0, 0, 30]
         });
 
         // Subtítulo descriptivo
         content.push({
             text: 'Evidencia capturada durante la ejecución del ciclo',
-            fontSize: 11, italics: true, color: '#C8DCEE', alignment: 'center',
+            fontSize: T.tamano.sub, italics: true, color: T.color.sobrePrimario, alignment: 'center',
             margin: [0, 0, 0, 36]
         });
 
         // Mini-índice
         content.push({
-            canvas: [{ type: 'line', x1: 140, y1: 0, x2: 315, y2: 0, lineWidth: 0.5, lineColor: '#A8C0D8' }],
+            canvas: [{ type: 'line', x1: 140, y1: 0, x2: 315, y2: 0, lineWidth: 0.5, lineColor: T.color.sobrePrimarioSuave }],
             margin: [0, 0, 0, 14]
         });
         content.push({
             text: 'CONTENIDO DEL TOMO',
-            fontSize: 9, color: '#A8C0D8', alignment: 'center', characterSpacing: 2,
+            fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 2,
             margin: [0, 0, 0, 14]
         });
         const idxBody = aexDocs.map((doc, i) => [
-            { text: 'Anexo ' + toRoman(i + 1), fontSize: 10, color: '#FFFFFF', bold: true, alignment: 'right', margin: [0, 4, 8, 4] },
-            { text: getDocCode(doc), fontSize: 10, color: '#FFFFFF', margin: [0, 4, 6, 4] },
-            { text: getDocTitle(doc).slice(0, 50), fontSize: 9, italics: true, color: '#C8DCEE', margin: [0, 4, 0, 4] }
+            { text: 'Anexo ' + toRoman(i + 1), fontSize: T.tamano.cuerpo, color: T.color.blanco, bold: true, alignment: 'right', margin: [0, 4, 8, 4] },
+            { text: getDocCode(doc), fontSize: T.tamano.cuerpo, color: T.color.blanco, margin: [0, 4, 6, 4] },
+            { text: getDocTitle(doc).slice(0, 50), fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimario, margin: [0, 4, 0, 4] }
         ]);
         content.push({
             table: { widths: [75, 110, '*'], body: idxBody },
@@ -1190,16 +1191,16 @@
 
         // Pie
         content.push({
-            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: '#FFFFFF' }],
+            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
             margin: [0, 20, 0, 14]
         });
         content.push({
             text: pkg.code || '—',
-            fontSize: 11, bold: true, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 4]
+            fontSize: T.tamano.sub, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 4]
         });
         content.push({
             text: aexDocs.length + ' anexo' + (aexDocs.length !== 1 ? 's' : '') + ' compilado' + (aexDocs.length !== 1 ? 's' : ''),
-            fontSize: 9, italics: true, color: '#A8C0D8', alignment: 'center',
+            fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimarioSuave, alignment: 'center',
             margin: [0, 0, 0, 0]
         });
 
@@ -1242,29 +1243,26 @@
                     widths: ['*'],
                     body: [[{
                         stack: [
-                            { text: labelKind, fontSize: 11, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 6] },
-                            { text: doc.type, fontSize: 48, bold: true, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 6] },
-                            { text: codigo, fontSize: 14, color: '#FFFFFF', alignment: 'center', margin: [0, 0, 0, 4] },
-                            { text: 'versión ' + version, fontSize: 11, italics: true, color: '#FFFFFF', alignment: 'center' }
+                            { text: labelKind, fontSize: T.tamano.sub, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 6] },
+                            { text: doc.type, fontSize: T.tamano.libroTipo, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 6] },
+                            { text: codigo, fontSize: T.tamano.h1, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 4] },
+                            { text: 'versión ' + version, fontSize: T.tamano.sub, italics: true, color: T.color.blanco, alignment: 'center' }
                         ],
                         fillColor: C.primary,
                         margin: [20, 35, 20, 35]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 3, vLineWidth: () => 3,
-                    hLineColor: () => C.primary, vLineColor: () => C.primary
-                },
+                layout: T.layoutCaja(C.primary, 3),
                 margin: [40, 80, 40, 18]
             },
             {
                 text: fase,
-                fontSize: 14, bold: true, alignment: 'center', color: C.primary,
+                fontSize: T.tamano.h1, bold: true, alignment: 'center', color: C.primary,
                 margin: [0, 0, 0, 6]
             },
             {
                 text: titulo,
-                fontSize: 11, alignment: 'center', italics: true, color: C.text,
+                fontSize: T.tamano.sub, alignment: 'center', italics: true, color: C.text,
                 margin: [0, 0, 0, 0]
             },
             { text: '', pageBreak: 'after' }
@@ -1301,7 +1299,7 @@
             if (!renderer) {
                 out.push({
                     text: `[Renderer no registrado para tipo "${doc.type}"]`,
-                    color: '#A52A2A', italics: true, margin: [0, 30, 0, 30]
+                    color: T.color.error, italics: true, margin: [0, 30, 0, 30]
                 });
                 return out;
             }
@@ -1320,7 +1318,7 @@
                 console.error('[book-builder] error al renderear', doc.type, e);
                 out.push({
                     text: `[Error al renderear ${doc.type}: ${e.message}]`,
-                    color: '#A52A2A', italics: true, margin: [0, 30, 0, 30]
+                    color: T.color.error, italics: true, margin: [0, 30, 0, 30]
                 });
             }
             return out;
@@ -1371,17 +1369,17 @@
         // blanco entre la última firma y la contratapa) — removido.
         content.push({
             text: '— FIN DEL LIBRO DE VALIDACIÓN —',
-            fontSize: 12, bold: true, color: tb.VS_COLORS.primary, alignment: 'center',
+            fontSize: T.tamano.sub, bold: true, color: tb.VS_COLORS.primary, alignment: 'center',
             margin: [0, 200, 0, 8]
         });
         content.push({
             text: `${pkg.systemName || ''} ${pkg.systemVersion ? 'v' + pkg.systemVersion : ''}`,
-            fontSize: 14, alignment: 'center', italics: true, color: tb.VS_COLORS.text,
+            fontSize: T.tamano.h1, alignment: 'center', italics: true, color: tb.VS_COLORS.text,
             margin: [0, 0, 0, 16]
         });
         content.push({
             text: `Paquete ${pkg.code || ''} · Compilado el ${new Date().toLocaleDateString('es-AR')}`,
-            fontSize: 10, alignment: 'center', color: tb.VS_COLORS.textSoft,
+            fontSize: T.tamano.cuerpo, alignment: 'center', color: tb.VS_COLORS.textSoft,
             margin: [0, 0, 0, 0]
         });
 
@@ -1404,7 +1402,7 @@
                         type: 'rect',
                         x: 0, y: 0,
                         w: pageSize.width, h: pageSize.height,
-                        color: '#1F3C56'
+                        color: T.color.primario
                     }]
                 }];
             }
@@ -1511,14 +1509,14 @@
                     {
                         width: '*',
                         text: 'Libro de Validación · ' + (pkg.code || ''),
-                        fontSize: 8, color: '#586574', italics: true, alignment: 'left',
-                        margin: [70, 28, 0, 0]
+                        fontSize: T.tamano.chico, color: T.color.textoTenue, italics: true, alignment: 'left',
+                        margin: [T.pagina.margenes[0], 28, 0, 0]
                     },
                     {
                         width: '*',
                         text: rightLabel,
-                        fontSize: 8, color: '#586574', italics: true, bold: true, alignment: 'right',
-                        margin: [0, 28, 70, 0]
+                        fontSize: T.tamano.chico, color: T.color.textoTenue, italics: true, bold: true, alignment: 'right',
+                        margin: [0, 28, T.pagina.margenes[2], 0]
                     }
                 ]
             };
@@ -1531,21 +1529,21 @@
                     {
                         width: '*',
                         text: 'Compilado por DRP Assurance Validation Suite',
-                        fontSize: 8, color: '#AFBDC8', italics: true, alignment: 'left',
-                        margin: [70, 14, 0, 0]
+                        fontSize: T.tamano.chico, color: T.color.lineaPie, italics: true, alignment: 'left',
+                        margin: [T.pagina.margenes[0], 14, 0, 0]
                     },
                     {
                         width: 'auto',
                         text: '↑ Índice',
                         linkToPage: tocPage || 5,
-                        fontSize: 8, color: '#2980B9', alignment: 'center',
+                        fontSize: T.tamano.chico, color: T.color.secundario, alignment: 'center',
                         margin: [0, 14, 0, 0]
                     },
                     {
                         width: '*',
                         text: `Página ${currentPage} de ${pageCount}`,
-                        fontSize: 9, color: '#586574', bold: true, alignment: 'right',
-                        margin: [0, 14, 70, 0]
+                        fontSize: T.tamano.tabla, color: T.color.textoTenue, bold: true, alignment: 'right',
+                        margin: [0, 14, T.pagina.margenes[2], 0]
                     }
                 ]
             };
@@ -1555,6 +1553,8 @@
             pageSize: 'A4',
             pageOrientation: 'portrait',
             pageMargins: tb.PAGE_MARGINS,
+            // Mismos layouts con nombre que el PDF individual (VS.tema)
+            tableLayouts: T.layouts,
             content: content,
             background: bookBackground,
             header: bookHeader,
@@ -1568,7 +1568,7 @@
                 producer: 'DRP Assurance'
             },
             defaultStyle: {
-                fontSize: 10,
+                fontSize: T.tamano.cuerpo,
                 color: tb.VS_COLORS.text,
                 lineHeight: 1.3
             }

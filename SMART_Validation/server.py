@@ -612,7 +612,7 @@ def _auditar(db, user, action, project_id=None, doc_type=None, detail="", ip=Non
             (project_id, doc_type, nombre, action, texto, ip, time.time()))
         return True
     except Exception as exc:
-        print(f"[AUDIT] No se pudo registrar {action}: {type(exc).__name__}: {exc}")
+        print(f"[AUDIT] No se pudo registrar {action}: {type(exc).__name__}")
         return False
 
 
@@ -789,6 +789,21 @@ def _inspeccionar_data_uri(uri):
         return None, 0
     relleno = 2 if b64.endswith("==") else (1 if b64.endswith("=") else 0)
     return tipo, max(0, len(b64) * 3 // 4 - relleno)
+
+
+def _ejecucion_identica(prev, status, data, evidence_ids, finalized) -> bool:
+    """True si lo que llega es igual a lo guardado (reenvio sin cambios): mismo resultado, notas, observaciones,
+    evidencias y marca de finalizada."""
+    def _t(v):
+        return str(v if v is not None else "").strip()
+    try:
+        ev_prev = json.loads(prev["evidence_ids"]) if prev["evidence_ids"] else []
+    except Exception:
+        ev_prev = None
+    return (_t(prev["status"]) == _t(status) and _t(prev["notes"]) == _t(data.get("notes"))
+            and _t(prev["observations"]) == _t(data.get("observations"))
+            and ev_prev == (evidence_ids if isinstance(evidence_ids, list) else None)
+            and bool(prev["finalized"]) == bool(finalized))
 
 
 def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
@@ -5403,8 +5418,39 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             db.execute("BEGIN IMMEDIATE")
             prev = db.execute(
-                "SELECT status, finalized, evidence_ids, executed_by, executed_at FROM test_executions WHERE id=?",
-                (eid,)).fetchone()
+                "SELECT status, notes, observations, finalized, evidence_ids, executed_by, executed_at "
+                "FROM test_executions WHERE id=?", (eid,)).fetchone()
+            # Lo finalizado no se toca: una prueba (o un proyecto) finalizada no admite cambios por esta ruta. Se
+            # permite un reenvio identico (no-cambio) y reabrir la prueba (finalized=0), que solo cambia la marca.
+            fin = _estado_finalizado(db, proj_id)
+            fila_fin = bool(prev and prev["finalized"])
+            # La finalizacion que llega (la fila todavia no esta finalizada, aunque el snapshot ya lo diga) no es un
+            # cambio sobre algo finalizado: es el registro de esa finalizacion y se acepta por el camino normal.
+            llega_finalizacion = bool(finalized) and not fila_fin and not fin["proyecto"]
+            if llega_finalizacion and _limpiar_id_evidencia(test_id) in fin["pruebas"]:
+                # El snapshot ya la tiene finalizada: la finalizacion solo puede traer evidencias que ya estaban
+                # referenciadas; una evidencia nueva seria un cambio sobre algo finalizado.
+                ids_nuevos = evidence_ids if isinstance(evidence_ids, list) else []
+                if any(not isinstance(i, str) or _limpiar_id_evidencia(i)[:300] not in fin["referenciadas"]
+                       for i in ids_nuevos):
+                    llega_finalizacion = False
+            if (fin["proyecto"] or _limpiar_id_evidencia(test_id) in fin["pruebas"] or fila_fin) and not llega_finalizacion:
+                if prev and _ejecucion_identica(prev, status, data, evidence_ids, finalized):
+                    db.execute("ROLLBACK")
+                    return self._send_json(200, {"ok": True, "updated_at": now, "sin_cambios": True})
+                if not fin["proyecto"] and not finalized:
+                    if not fila_fin:
+                        db.execute("ROLLBACK")
+                        return self._send_json(200, {"ok": True, "updated_at": now, "sin_cambios": True})
+                    db.execute("UPDATE test_executions SET finalized=0, updated_at=? WHERE id=?", (now, eid))
+                    _auditar(db, user, "execution_reopen", proj_id, None,
+                             f"Prueba {test_id}: reabrió la prueba", self._get_client_ip())
+                    db.execute("COMMIT")
+                    return self._send_json(200, {"ok": True, "updated_at": now})
+                db.execute("ROLLBACK")
+                return self._send_json(409, {"ok": False, "reason": "finalizado",
+                                             "error": f"La prueba {test_id} está finalizada: no se pueden cambiar sus datos. "
+                                                      "Reabrila primero."})
             # Quien ejecutó y cuándo lo pone el servidor: se fija al recibir el resultado y no se pisa con guardados
             # posteriores (autoguardados, otra persona) mientras el resultado no cambie. `executed_at` del cliente se ignora.
             mismo_resultado = bool(prev) and str(prev["status"] or "").strip() == str(status or "").strip()
@@ -5461,7 +5507,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 db.execute("ROLLBACK")
             except Exception:
                 pass
-            print(f"[DB] Error al guardar ejecución {test_id}: {e}")
+            print(f"[DB] Error al guardar ejecución {test_id}: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error al guardar ejecución."})
         return self._send_json(200, {"ok": True, "updated_at": now})
 
