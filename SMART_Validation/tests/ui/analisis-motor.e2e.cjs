@@ -5,6 +5,7 @@
 //  (b) sin documentos analizables: mensaje propio "Todavia no hay documentos para analizar" (no un resultado con problemas);
 //  (c) blockingIssues arriba, en lista, con el texto escapado;
 //  (d) un error del servidor se muestra como mensaje comun, con el texto del servidor;
+//  (f) pestaña "Coherencia del paquete": avisos agrupados por tipo, texto escapado, severidad por lista permitida;
 //  (e) crear un documento nuevo con bloqueos: ventana propia con la lista (no el aviso de conflicto de version),
 //      el documento queda "sin guardar" y no se reintenta solo.
 const { spawn, execFileSync } = require('child_process');
@@ -114,6 +115,45 @@ const textoBody = (p) => p.evaluate(() => document.getElementById('anaBody').inn
     await A.evaluate(() => { const e = packageDocs.find(d => d.code === 'RA-001'); e.data.document.titleEs = 'Riesgos corregido'; return saveToStorage(); });
     const ra2 = await hasta(async () => (await H.getJson(`${s.base}/api/projects/${P}/documents/RA?code=RA-001`)).status === 200, 8000);
     ok(!!ra2, '(e) corregido el URS, el RA se crea');
+
+    // ---- (f) "Coherencia del paquete": avisos agrupados por tipo, escapados, con severidad por lista permitida ----
+    const hostil = '<img src=x onerror=window.__xss2=1>';
+    const base = { projectId: P, status: 'OK', score: 90, summary: 'ok',
+      traceability: { ursTotal: 1, ursWithTC: 1, ursCoverage: 100, orphanedURS: [], orphanedTC: [], risksMitigated: 0, risksTotal: 0, unmitigatedRisks: [], tcByPhase: { IQ: 0, OQ: 1, PQ: 0 } },
+      matrix: [], gaps: [], coherenceIssues: [], cascadeIssues: [], regMatrix: [], executionGaps: [], blockingIssues: [] };
+    const hallazgo = (tipo, sev, extra) => Object.assign({ tipo, severidad: sev, documentos: ['IIQ-001'], ubicacion: 'document.extras', encontrado: 'x', esperado: 'y', mensaje: 'Mensaje de prueba' }, extra || {});
+    const conAvisos = Object.assign({}, base, { coherenciaPaquete: {
+      hallazgos: [
+        hallazgo('version-sistema-distinta', 'MAYOR', { mensaje: 'La versión del sistema en URS-001 dice "1.0".' }),
+        hallazgo('version-sistema-distinta', 'MAYOR', { documentos: ['RA-001'] }),
+        hallazgo('fecha-aprobacion-incompleta', 'INFO'),
+        hallazgo('tipo-que-no-conozco-<b>', 'GRAVISIMA" onclick="window.__xss2=1', { mensaje: hostil, ubicacion: hostil, encontrado: hostil, esperado: hostil, documentos: [hostil] }),
+      ],
+      notas: ['Nota <b>con html</b>'], alcance: { verificado: ['version y categoria GAMP'], noVerificado: ['Parámetros técnicos iguales en todos los documentos.'] }, penalizacion: 5 } });
+    let cuerpoPedido = null;
+    await A.route('**/api/analytics/analyze', route => { cuerpoPedido = route.request().postData(); route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(conAvisos) }); });
+    await A.evaluate(() => { addPackageDoc({ type: 'VP', document: { code: 'VP-002', version: '1.0', status: 'draft', titleEs: 'Segundo plan' }, secciones: [] }, { fileName: 'VP-002.json' }); });
+    await A.evaluate(() => window.openComparisonMatrix());
+    await A.click('#anaBtnAnalyze');
+    await A.waitForSelector('#anaModal .ana-tab[data-tab="paquete"]', { state: 'visible' });
+    const claves = Object.keys(JSON.parse(cuerpoPedido).documents);
+    ok(claves.includes('vp') && claves.includes('vp-2'), '(g) un segundo documento del mismo tipo viaja como "vp-2" y no pisa al primero: ' + claves.join(','));
+    await A.click('#anaModal .ana-tab[data-tab="paquete"]');
+    const tp = await textoBody(A);
+    ok(/Versión del sistema distinta entre documentos \(2\)/.test(tp), '(f) agrupa por tipo con la cantidad: ' + tp.replace(/\s+/g, ' ').slice(0, 160));
+    ok(/Fechas de aprobación incompletas/.test(tp) && /MAYOR/.test(tp) && /INFO/.test(tp), '(f) muestra la severidad de cada aviso');
+    ok(/no frenan la generación/.test(tp), '(f) aclara que son avisos que no frenan nada');
+    ok(/Lo que esta revisión no verifica/.test(tp) && /Nota <b>con html<\/b>/.test(tp), '(f) muestra alcance y notas como texto');
+    ok((await A.evaluate(() => !window.__xss2 && !document.querySelector('#anaBody img'))) && tp.includes('<img src=x onerror'), '(f) el texto del motor va escapado (se ve como texto, sin <img>)');
+    const clases = await A.evaluate(() => Array.from(document.querySelectorAll('#anaBody .paq-card')).map(e => e.className));
+    ok(clases.length === 4 && clases.every(c => /\b(MAYOR|MENOR|INFO)\b/.test(c) && !/GRAVISIMA|onclick/.test(c)), '(f) la severidad sale de una lista permitida: ' + JSON.stringify(clases));
+    ok(await A.evaluate(() => !document.querySelector('#anaBody [onclick]')), '(f) ningun atributo de evento en el DOM');
+    await A.route('**/api/analytics/analyze', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(base) }));
+    await A.click('#anaBtnAnalyze');
+    await hasta(async () => /Sin avisos de coherencia del paquete/.test(await textoBody(A)), 8000);
+    ok(/Sin avisos de coherencia del paquete/.test(await textoBody(A)), '(f) sin avisos (respuesta sin el campo) muestra el mensaje de vacio');
+    await A.unroute('**/api/analytics/analyze');
+    await A.evaluate(() => window.closeComparisonMatrix());
   } catch (e) {
     console.log('FALLA con excepcion: ' + (e && e.stack || e));
     H.ok(false, 'excepcion');
