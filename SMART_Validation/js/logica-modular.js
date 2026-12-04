@@ -1118,15 +1118,46 @@ async function _retryEvidenceUpload(payload) {
     }
 }
 
+// Respuesta del servidor a un guardado del proyecto (completo o por diferencias):
+//  'ok'; 'conflicto' (409: la copia quedo atrasada, el aviso de conflicto pide bajar la del servidor: no se reintenta);
+//  'rechazo' (400/413/422: el servidor dijo que no, reintentar no sirve); 'sesion' (401/403: falta iniciar sesion o permiso:
+//  el cambio se conserva); 'reintentar' (sin red, 5xx, o una pestana atrasada que no sube).
+function _clasificarGuardadoProyecto(r) {
+    if (!r) return 'reintentar';
+    if (r.data && r.data.ok) return 'ok';
+    if (r.data && r.data.stale) return 'reintentar';
+    const st = Number(r.status) || 0;
+    if (st === 409) return 'conflicto';
+    if (st === 401 || st === 403) return 'sesion';
+    if (st === 400 || st === 413 || st === 422) return 'rechazo';
+    return 'reintentar';
+}
+function _motivoRechazoGuardado(r) {
+    const d = (r && r.data) || {};
+    if (Array.isArray(d.violations) && d.violations.length) return d.violations.join('; ');
+    if (d.error) return String(d.error);
+    if (d.message) return String(d.message);
+    return 'HTTP ' + ((r && r.status) || '?');
+}
+const _avisosGuardadoDados = new Set();
+// Avisa una sola vez por motivo cuando el servidor no acepta un guardado. Devuelve la clase de la respuesta.
+function _avisarFalloGuardado(r) {
+    const c = _clasificarGuardadoProyecto(r);
+    let msg = null;
+    if (c === 'rechazo') msg = 'El servidor no aceptó el guardado: ' + _motivoRechazoGuardado(r);
+    else if (c === 'sesion') msg = 'El servidor no autorizó el guardado (HTTP ' + r.status + '). Iniciá sesión de nuevo o pedí acceso a este proyecto. Tus cambios siguen en este navegador y se reintentan solos.';
+    if (msg && !_avisosGuardadoDados.has(msg)) { _avisosGuardadoDados.add(msg); showNotification(msg, 'error', 9000); }
+    return c;
+}
+window._avisarFalloGuardado = _avisarFalloGuardado;
+window._clasificarGuardadoProyecto = _clasificarGuardadoProyecto;
+
 async function _retrySnapshotSync(payload) {
-    if (!window.VS || !window.VS.Storage) return false;
+    if (!window.VS || !window.VS.Storage) return 'reintentar';
     // Si después de encolar esto ya se subió una copia propia más nueva, la encolada quedó obsoleta.
-    if ((payload.baseRev || 0) < window.VS.Storage.getBaseRev(payload.projectId)) return true;
+    if ((payload.baseRev || 0) < window.VS.Storage.getBaseRev(payload.projectId)) return 'ok';
     const r = await window.VS.Storage.syncSnapshot(payload.projectId, payload.snapshot, payload.projectName, payload.baseRev || 0).catch(() => null);
-    // 409: la copia encolada quedó atrasada respecto del servidor. Se descarta (no se reintenta):
-    // el aviso de conflicto le pide al usuario bajar la versión del servidor.
-    if (r && r.status === 409) return true;
-    return !!(r && r.data && r.data.ok);
+    return _avisarFalloGuardado(r);   // 409: se descarta (el aviso de conflicto pide bajar la del servidor)
 }
 
 async function _retryExecutionSync(payload) {
@@ -1200,10 +1231,21 @@ async function _vaciarBandeja(ignorarEspera) {
                 if (window.VS && window.VS.Storage && window.VS.Storage.conexion && window.VS.Storage.conexion() === 'caida') break;
                 continue;
             }
+            if (item.kind === 'snapshot') {
+                // Espera creciente entre reintentos (20 s x 2^intentos, tope 5 min); la reconexion la salta.
+                if (!ignorarEspera && item.nextAt && item.nextAt > Date.now()) continue;
+                let c = 'reintentar';
+                try { c = await _retrySnapshotSync(item.payload); } catch (_) { c = 'reintentar'; }
+                if (c === 'ok' || c === 'conflicto' || c === 'rechazo') { await _pendingSyncDelete(item.key); continue; }
+                item.attempts = (item.attempts || 0) + 1;
+                item.nextAt = Date.now() + Math.min(20000 * Math.pow(2, item.attempts), 5 * 60 * 1000);
+                // Si mientras tanto se encolo una copia mas nueva con la misma clave, no se la pisa con la vieja.
+                const vigente = (await _pendingSyncAll()).find((i) => i.key === item.key);
+                if (vigente && vigente.createdAt === item.createdAt) await _pendingSyncPut(item);
+                continue;
+            }
             try {
-                if (false) { }
-                else if (item.kind === 'snapshot') ok = await _retrySnapshotSync(item.payload);
-                else if (item.kind === 'execution') ok = await _retryExecutionSync(item.payload);
+                if (item.kind === 'execution') ok = await _retryExecutionSync(item.payload);
             } catch (_) { ok = false; }
             if (ok) await _pendingSyncDelete(item.key);
         }
@@ -2015,6 +2057,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         const ahora = Date.now();
         if (window._lastSyncRejected && window._lastSyncRejected.v === v && ahora - window._lastSyncRejected.t < 60000) return;
         window._lastSyncRejected = { v, t: ahora };
+        _avisosGuardadoDados.add('El servidor no aceptó el guardado: ' + v);   // el mismo motivo no se repite con el aviso general
         showNotification('El servidor rechazó el cambio: ' + v, 'error');
     });
     window.addEventListener('vs:server-changes', (ev) => {

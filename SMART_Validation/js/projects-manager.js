@@ -303,6 +303,10 @@
             _sync.then((r) => {
                 // 409 = copia atrasada: no se encola (reintentar no sirve; hay que bajar la del servidor).
                 if (r && r.status === 409) return;
+                // El servidor no lo acepto (400/413/422) o falta sesion/permiso (401/403): se avisa una sola vez por motivo.
+                // Lo rechazado no se encola (reintentar no sirve); lo demas si.
+                const clase = (!(r && r.data && r.data.ok) && global._avisarFalloGuardado) ? global._avisarFalloGuardado(r) : null;
+                if (clase === 'rechazo') return;
                 // Con base de diferencias el próximo guardado reenvía lo pendiente solo: no hace falta encolar.
                 if (!(r && r.data && r.data.ok) && global.VS.Storage.hasDeltaBase && global.VS.Storage.hasDeltaBase(id)) return;
                 if (!(r && r.data && r.data.ok) && global._enqueuePendingSync) {

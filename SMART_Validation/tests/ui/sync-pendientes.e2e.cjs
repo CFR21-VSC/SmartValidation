@@ -66,6 +66,54 @@ const quiere = (n) => { const a = process.argv.slice(2); return !a.length || a.i
       return { ctx, p, id, posts };
     }
 
+    // ===== P5. Cola de reintentos y avisos segun la respuesta del servidor =====
+    if (quiere('p5')) {
+      console.log('\n=== P5: cola de reintentos segun la respuesta del servidor ===');
+      const { ctx, p, id } = await abrirProyecto('Proyecto P5', false);
+      let modo = null;   // {status, cuerpo}
+      await p.route(/\/api\/projects\/[^/]+\/snapshot(?:\/delta)?$/, (ruta) => {
+        if (ruta.request().method() !== 'POST' || !modo) return ruta.continue();
+        return ruta.fulfill({ status: modo.status, contentType: 'application/json', body: JSON.stringify(modo.cuerpo) });
+      });
+      const avisos = (re) => p.evaluate((s) => [...document.querySelectorAll('.notification')].filter((n) => new RegExp(s, 'i').test(n.textContent)).length, re);
+      const cola = () => p.evaluate(() => _pendingSyncAll().then((a) => a.filter((i) => i.kind === 'snapshot').map((i) => ({ attempts: i.attempts || 0, nextAt: i.nextAt || 0 }))));
+      const encolar = () => p.evaluate((i) => { _enqueuePendingSync('snapshot', 'snapshot:' + i, { projectId: i, snapshot: JSON.parse(localStorage.getItem('vscTestsData_v3')), projectName: 'P5', baseRev: window.VS.Storage.getBaseRev(i) }); return new Promise((r) => setTimeout(r, 400)); }, id);
+      const vaciar = (rapido) => p.evaluate((r) => _flushPendingSyncQueue(r), !!rapido);
+
+      // 400 por diferencias (sin cola): avisa una sola vez con el motivo del servidor
+      modo = { status: 400, cuerpo: { ok: false, error: 'MOTIVO-DE-PRUEBA' } };
+      await p.evaluate(() => { tests[0].name = 'cambio 1'; return saveToStorage(); }); await esperar(2500);
+      await p.evaluate(() => { tests[0].name = 'cambio 2'; return saveToStorage(); }); await esperar(2500);
+      ok((await avisos('no aceptó el guardado: MOTIVO-DE-PRUEBA')) === 1, 'P5: el guardado por diferencias rechazado (400) avisa UNA vez con el motivo del servidor');
+      // 400 en la cola: sale de la cola y avisa
+      modo = { status: 413, cuerpo: { ok: false, error: 'DEMASIADO-GRANDE' } };
+      await encolar(); ok((await cola()).length === 1, 'P5: (preparacion) hay un guardado en la cola');
+      await vaciar(true); await esperar(500);
+      ok((await cola()).length === 0, 'P5: 413 saca el guardado de la cola (reintentar no sirve)');
+      ok((await avisos('DEMASIADO-GRANDE')) === 1, 'P5: 413 avisa con el motivo del servidor');
+      // 403: se conserva y avisa que hay que iniciar sesion
+      modo = { status: 403, cuerpo: { ok: false, error: 'sin permiso' } };
+      await encolar(); await vaciar(true); await esperar(500); await vaciar(true); await esperar(500);
+      ok((await cola()).length === 1, 'P5: 403 conserva el guardado en la cola');
+      ok((await avisos('no autoriz')) === 1, 'P5: 403 avisa UNA vez que hay que iniciar sesion de nuevo');
+      // 500: se conserva con espera creciente (tope 5 min) y no se reintenta antes de tiempo
+      modo = { status: 500, cuerpo: { ok: false, error: 'fallo' } };
+      await vaciar(true); await esperar(500);
+      const c1 = (await cola())[0];
+      ok(c1 && c1.nextAt > Date.now(), 'P5: 5xx deja el guardado en la cola con una espera para el proximo intento');
+      await vaciar(false); await esperar(300);
+      const c2 = (await cola())[0];
+      ok(c2 && c2.attempts === c1.attempts, 'P5: dentro de la espera no se reintenta');
+      for (let k = 0; k < 6; k++) { await vaciar(true); await esperar(200); }
+      const c3 = (await cola())[0];
+      ok(c3 && c3.attempts > c1.attempts && c3.nextAt - Date.now() <= 5 * 60 * 1000 + 2000, 'P5: la espera crece con los intentos y no pasa de 5 minutos');
+      // vuelve el servidor: se envia
+      modo = null;
+      await vaciar(true); await esperar(1500);
+      ok((await cola()).length === 0, 'P5: al volver el servidor la cola se vacia');
+      await ctx.close();
+    }
+
     // ===== P1. Dos pestanas del mismo proyecto =====
     if (quiere('p1')) {
       console.log('\n=== P1: dos pestanas del mismo proyecto ===');
