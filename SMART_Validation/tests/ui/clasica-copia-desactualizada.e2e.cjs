@@ -7,6 +7,8 @@
 //  S4. Navegador lleno: la edicion A no entra en la copia local pero SI sube al servidor; se recarga la pestana (copia vieja) y
 //      se edita B. La revision persistida no puede quedar mas nueva que la copia local: el servidor NUNCA pierde la edicion A
 //      y el usuario ve el aviso de copia desactualizada.
+//  S5. Navegador lleno: la edicion no entra en la copia local pero SI debe subir al servidor (antes se subia la copia vieja de
+//      disco y el aviso "se sigue guardando en el servidor" era falso); tras recargar, la pantalla muestra el cambio.
 //  Se imprimen los pesos de vscTestsData_v3, _baseSnap_ y _localBackup_ con un proyecto de ~72 pruebas y ~493 evidencias.
 // Servidor aislado (base temporal, puerto alto libre). Un solo Chromium.
 const { spawn } = require('child_process');
@@ -174,6 +176,34 @@ async function hasta(fn, ms = 15000, paso = 250) {
       const svB = await J(`/api/projects/${id}/snapshot`);
       ok(/^EDICION-A/.test(svB.snapshot.tests[1].name), 'S4: el servidor NO perdio la edicion A tras la edicion B (tiene "' + String(svB.snapshot.tests[1].name).slice(0, 12) + '", codigos ' + JSON.stringify(codigos) + ')');
       ok(await p.evaluate(() => !!document.getElementById('_snapshotConflictBanner')), 'S4: el usuario ve el aviso de copia desactualizada');
+      await ctx.close();
+    }
+
+    // S5. Navegador lleno: la edicion sube al servidor desde memoria y vuelve tras recargar
+    {
+      const { ctx, p, id, listo, codigos } = await prepararProyecto('S5 lleno');
+      await p.evaluate((i) => {
+        // sin nada que liberar (copias automaticas, bases de otros proyectos): lo unico que ocupa lugar es lo que no se puede soltar
+        Object.keys(localStorage).filter((k) => k.startsWith('vscBackup_') || (k.startsWith('_baseSnap_') && k !== '_baseSnap_' + i)).forEach((k) => localStorage.removeItem(k));
+        const trozo = 'x'.repeat(2000); let n = 0;
+        try { for (;;) { localStorage.setItem('_relleno_' + n, trozo); n++; } } catch (_) {}
+        localStorage.removeItem('_relleno_' + (n - 1));
+      }, id);
+      codigos.length = 0;
+      await p.evaluate(() => { protocols.push({ id: 'pS5', code: 'IQ-S5', name: 'Protocolo S5', type: 'IQ', finalized: false }); groups.push({ id: 'gS5', name: 'Carpeta S5', protocolId: 'pS5', finalized: false }); tests.push({ id: 'tS5', tcId: 'TC-S5', name: 'PRUEBA-S5 ' + 'n'.repeat(100000), groupId: 'gS5', finalized: false, evidences: [] }); return saveToStorage(); });
+      const enServidor = await hasta(async () => ((await J(`/api/projects/${id}/snapshot`)).snapshot.tests || []).some((t) => t.id === 'tS5' && /^PRUEBA-S5/.test(t.name)), 20000);
+      ok(!!enServidor, 'S5: con el navegador lleno el cambio LLEGA al servidor (codigos ' + JSON.stringify(codigos) + ')');
+      const copia = await p.evaluate(() => (localStorage.getItem('vscTestsData_v3') || '').indexOf('PRUEBA-S5'));
+      ok(copia < 0, 'S5: la copia de disco no entro (sigue vieja): lo subido salio de memoria');
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await listo(); await esperar(3000);
+      let ve = await hasta(() => p.evaluate(() => tests.some((t) => t.id === 'tS5' && /^PRUEBA-S5/.test(t.name))), 25000);
+      if (!ve && await p.evaluate(() => !!document.getElementById('_btnConflictReload'))) {
+        await p.evaluate(() => document.getElementById('_btnConflictReload').click());
+        await esperar(9000); await listo();
+        ve = await hasta(() => p.evaluate(() => tests.some((t) => t.id === 'tS5' && /^PRUEBA-S5/.test(t.name))), 15000);
+      }
+      ok(!!ve, 'S5: tras recargar y bajar del servidor, la pantalla muestra el cambio');
       await ctx.close();
     }
 

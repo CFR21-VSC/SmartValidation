@@ -1829,7 +1829,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                 const srvRev0 = revInfo ? revInfo.rev : null;
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
-                try { snapLocal = JSON.parse(localStorage.getItem('vscTestsData_v3') || 'null'); } catch (_) {}
+                try { snapLocal = JSON.parse(window.VS.Storage.getCopiaMem(localId) || localStorage.getItem('vscTestsData_v3') || 'null'); } catch (_) {}
                 if (snapLocal) await window.VS.Storage.syncProject(localId, snapLocal, undefined, { force: hayNuevo });
                 return;
             }
@@ -2022,7 +2022,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             btn.textContent = 'Actualizando…'; btn.disabled = true;
             try {
                 // Respaldo de la copia local antes de reemplazarla (por si hubiera algo que rescatar).
-                try { localStorage.setItem('_localBackup_' + pid, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse(localStorage.getItem('vscTestsData_v3') || 'null') })); } catch (_) {}
+                try { localStorage.setItem('_localBackup_' + pid, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse((window.VS.Storage.getCopiaMem && window.VS.Storage.getCopiaMem(pid)) || localStorage.getItem('vscTestsData_v3') || 'null') })); } catch (_) {}
                 await window.ValidationSuite.projects.downloadFromServer(pid);
                 // La base de sincronizacion de esta copia ya no sirve (esta atrasada) y ocupa lugar que hace falta para la nueva.
                 try { window.VS.Storage.liberarBase(pid); } catch (_) {}
@@ -2164,7 +2164,7 @@ async function _syncDocsToServer() {
         _vsProgramarReintento();
         if (res && ((res.saved || []).length || (res.conflicts || []).length || (res.failed || []).length)) {
             // Se parte de lo que haya AHORA en localStorage (otro guardado pudo escribir mientras tanto) y solo se reemplazan los documentos.
-            const raw = localStorage.getItem('vscTestsData_v3');
+            const raw = (window.VS.Storage.getCopiaMem && window.VS.Storage.getCopiaMem(pid)) || localStorage.getItem('vscTestsData_v3');
             if (raw) {
                 const d = JSON.parse(raw);
                 d.packageDocs = packageDocs;
@@ -2193,6 +2193,8 @@ function guardarLocalLiberando(clave, valor) {
         : (() => { try { localStorage.setItem(clave, valor); return true; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) return false; throw e; } })();
     // La revision persistida nunca puede ser mas nueva que esta copia: el almacen de revisiones lo necesita saber.
     if (clave === 'vscTestsData_v3' && activo && S && S.copiaLocalGuardada) S.copiaLocalGuardada(activo, ok);
+    // Cualquier guardado exitoso de la copia de trabajo deja sin efecto la copia en memoria (la de disco ya es la vigente).
+    if (clave === 'vscTestsData_v3' && ok && S && S.clearCopiaMem) S.clearCopiaMem();
     return ok;
 }
 
@@ -2294,9 +2296,16 @@ async function saveToStorage() {
         // Si el navegador se queda sin lugar se liberan copias viejas y se reintenta. Si aun asi no entra, se avisa
         // una sola vez y el guardado en el servidor sigue igual: antes se cortaba aca y el trabajo no llegaba al servidor.
         const _guardadoLocal = guardarLocalLiberando('vscTestsData_v3', jsonString);
-        if (!_guardadoLocal && !window._avisoSinLugarLocal) {
-            window._avisoSinLugarLocal = true;
-            showNotification('El navegador se quedó sin lugar para la copia local. Tu trabajo se sigue guardando en el servidor.', 'warning');
+        if (!_guardadoLocal) {
+            // Sin lugar en el navegador: lo vivo se sube desde memoria (la copia de disco quedo vieja y NO se debe subir).
+            try {
+                const _pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+                if (_pid && window.VS && window.VS.Storage && window.VS.Storage.setCopiaMem) window.VS.Storage.setCopiaMem(_pid, jsonString);
+            } catch (_) {}
+            if (!window._avisoSinLugarLocal) {
+                window._avisoSinLugarLocal = true;
+                showNotification('El navegador se quedó sin lugar para la copia local. Tu trabajo se sigue guardando en el servidor; al recargar la página la copia de este navegador estará desactualizada y habrá que actualizarla desde el servidor.', 'warning');
+            }
         }
 
         // =======================

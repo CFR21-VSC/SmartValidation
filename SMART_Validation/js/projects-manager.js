@@ -171,12 +171,18 @@
     // ====================================================================
     function readCurrentSnapshot() {
         try {
+            // Navegador sin lugar: lo vivo esta en memoria (ligado al proyecto activo) y es lo que se sube; la de disco esta vieja.
+            const S = global.VS && global.VS.Storage;
+            const mem = S && S.getCopiaMem ? S.getCopiaMem(getActiveId()) : null;
+            if (mem) return JSON.parse(mem);
             const s = localStorage.getItem(SNAPSHOT_KEY);
             return s ? JSON.parse(s) : null;
         } catch (e) { return null; }
     }
 
     function writeSnapshot(snap) {
+        // La copia de trabajo cambia por este camino (entre o falle): la copia en memoria deja de valer.
+        try { if (global.VS && global.VS.Storage && global.VS.Storage.clearCopiaMem) global.VS.Storage.clearCopiaMem(); } catch (_) {}
         if (snap == null) {
             localStorage.removeItem(SNAPSHOT_KEY);
         } else {
@@ -199,6 +205,7 @@
     let _idPropio = localStorage.getItem(ACTIVE_ID_KEY) || null;
     let _avisoDesactualizada = false;
     function setActiveId(id) {
+        try { if (global.VS && global.VS.Storage && global.VS.Storage.clearCopiaMem) global.VS.Storage.clearCopiaMem(); } catch (_) {}   // cambio de proyecto
         _idPropio = id || null;
         if (id) localStorage.setItem(ACTIVE_ID_KEY, id);
         else localStorage.removeItem(ACTIVE_ID_KEY);

@@ -252,6 +252,7 @@
   // se recarga con una copia vieja y una revision nueva, el siguiente guardado pisaria lo que ya subio la sesion anterior.
   const _revMem = {};
   const _copiaOk = {};   // projectId -> false si el ultimo guardado de la copia de trabajo no entro en el navegador
+  let _copiaMem = null;  // { id, texto }: copia de trabajo que no entro en el navegador (ver setCopiaMem)
   const _revCopia = {};  // projectId -> revision persistida que corresponde a la ultima copia de trabajo guardada
   function _revPersistida(id) { try { return parseFloat(localStorage.getItem(`_serverRev_${id}`)) || 0; } catch (_) { return 0; } }
 
@@ -615,6 +616,14 @@
         try { localStorage.setItem(`_serverRev_${projectId}`, String(_revCopia[projectId])); } catch (_) {}
       }
     },
+
+    /**
+     * Copia de trabajo EN MEMORIA de un proyecto cuando no entro en localStorage (navegador lleno): es lo que se sube al
+     * servidor en lugar de la copia vieja de disco. Va ligada al id del proyecto: nunca se entrega bajo otro id.
+     */
+    setCopiaMem(projectId, texto) { _copiaMem = (projectId && typeof texto === "string") ? { id: projectId, texto } : null; },
+    getCopiaMem(projectId) { return (_copiaMem && _copiaMem.id === projectId) ? _copiaMem.texto : null; },
+    clearCopiaMem() { _copiaMem = null; },
 
     /** Guarda una clave en localStorage liberando resguardos por etapas hasta que entra (ver _guardarLiberando). */
     guardarLiberando(clave, valor, activo) { return _guardarLiberando(clave, valor, activo); },
