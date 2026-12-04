@@ -58,17 +58,16 @@ class Registro:
     def canonico(self) -> Optional[str]:
         return self.id.canonico if self.id is not None and self.id.legible else None
 
-    def ubicacion(self) -> str:
-        return f'secciones[{self.seccion}].{"filas" if self.forma == "fila" else "registros"}[{self.pos}]'
-
 
 class Problema:
-    __slots__ = ('tipo', 'lista', 'campo', 'clave', 'seccion', 'tipo_seccion', 'pos', 'id_crudo', 'encontrado', 'esperado')
+    __slots__ = ('tipo', 'lista', 'campo', 'clave', 'seccion', 'tipo_seccion', 'pos', 'id_crudo', 'encontrado', 'esperado',
+                 'ruta')
 
-    def __init__(self, tipo, lista, campo, clave, seccion, tipo_seccion, pos, id_crudo, encontrado, esperado):
+    def __init__(self, tipo, lista, campo, clave, seccion, tipo_seccion, pos, id_crudo, encontrado, esperado, ruta):
         self.tipo, self.lista, self.campo, self.clave = tipo, lista, campo, clave
         self.seccion, self.tipo_seccion, self.pos = seccion, tipo_seccion, pos
         self.id_crudo, self.encontrado, self.esperado = id_crudo, encontrado, esperado
+        self.ruta = ruta         # donde esta el registro: secciones[3].tcs[5]
 
 
 class Vista:
@@ -198,6 +197,15 @@ def _obligatorio(c: Campo, tipo_seccion: str) -> bool:
     return tipo_seccion in c.obligatorio if isinstance(c.obligatorio, tuple) else bool(c.obligatorio)
 
 
+def _clave_legible(clave: Any, c: Campo) -> str:
+    """Clave del documento donde se leyo el campo; en una fila de celdas (donde la clave es una columna), su nombre."""
+    return clave if isinstance(clave, str) else c.nombre
+
+
+def _ruta(reg: Registro, lista: Lista) -> str:
+    return f'secciones[{reg.seccion}]' + (f'.{lista.contenedor}[{reg.pos}]' if lista.contenedor else '')
+
+
 def _verificar(reg: Registro, lista: Lista, escala: str, problemas: list) -> None:
     for c in lista.campos:
         if reg.forma not in c.formas or (reg.forma == 'fila' and c.col is None):
@@ -210,12 +218,12 @@ def _verificar(reg: Registro, lista: Lista, escala: str, problemas: list) -> Non
             if _obligatorio(c, reg.tipo_seccion) and len(problemas) < _MAX_PROBLEMAS:
                 problemas.append(Problema(FALTANTE, lista.nombre, c.nombre, c.clave_canonica(), reg.seccion,
                                           reg.tipo_seccion, reg.pos, reg.id_crudo, 'falta' if not presente else 'vacio',
-                                          _PIDE.get(c.tipo, c.tipo)))
+                                          _PIDE.get(c.tipo, c.tipo), _ruta(reg, lista)))
             continue
         if not _cumple(c.tipo, v) and len(problemas) < _MAX_PROBLEMAS:
-            problemas.append(Problema(TIPO_INCORRECTO, lista.nombre, c.nombre, str(reg.claves.get(c.nombre, c.nombre)),
+            problemas.append(Problema(TIPO_INCORRECTO, lista.nombre, c.nombre, _clave_legible(reg.claves.get(c.nombre), c),
                                       reg.seccion, reg.tipo_seccion, reg.pos, reg.id_crudo, _nombre_tipo(v),
-                                      _PIDE.get(c.tipo, c.tipo)))
+                                      _PIDE.get(c.tipo, c.tipo), _ruta(reg, lista)))
 
 
 def _filas(sec: dict, lista: Lista) -> Iterable:

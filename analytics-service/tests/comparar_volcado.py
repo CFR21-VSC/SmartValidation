@@ -5,6 +5,8 @@ pytest: es un script que se corre a mano.
 
     python tests/comparar_volcado.py <commit-base>            # compara el codigo de ese commit con el actual
     python tests/comparar_volcado.py <commit-base> --ver 20   # muestra hasta 20 diferencias (por defecto 10)
+    python tests/comparar_volcado.py <commit-base> --rutas    # solo cuenta las diferencias por ruta (sin indices)
+    python tests/comparar_volcado.py <commit-base> --ignorar coherenciaPaquete  # no cuenta las que contengan ese texto
 
 Como funciona: extrae `analytics-service/app` del commit con `git archive` a una carpeta temporal, corre el motor
 de esa copia y el actual (cada uno en su proceso, con `python -I`) sobre el mismo corpus y compara los JSON.
@@ -17,6 +19,7 @@ El resultado de cada pedido es (estado HTTP, cuerpo); los pedidos que fallan se 
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -98,6 +101,9 @@ def main(argv: list) -> int:
         return 2
     commit = argv[1]
     ver = int(argv[argv.index('--ver') + 1]) if '--ver' in argv else 10
+    ignorar = [argv[i + 1] for i, x in enumerate(argv[:-1]) if x == '--ignorar']
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
     with tempfile.TemporaryDirectory() as tmp:
         raiz = os.path.dirname(_SERVICIO)
         tar = os.path.join(tmp, 'base.tar')
@@ -108,13 +114,24 @@ def main(argv: list) -> int:
         _volcar_en_proceso(_SERVICIO, nuevo)
         with open(viejo, encoding='utf-8') as fa, open(nuevo, encoding='utf-8') as fb:
             a, b = json.load(fa), json.load(fb)
-    distintos = [k for k in sorted(a) if a[k] != b.get(k)]
-    print(f'{len(a)} pedidos comparados; {len(distintos)} distintos.')
-    for k in distintos[:ver]:
+    difs = {k: [d for d in _diferencias(a[k], b.get(k)) if not any(x in d for x in ignorar)]
+            for k in sorted(a) if a[k] != b.get(k)}
+    difs = {k: v for k, v in difs.items() if v}
+    print(f'{len(a)} pedidos comparados; {len(difs)} distintos.')
+    if '--rutas' in argv:
+        rutas: dict = {}
+        for v in difs.values():
+            for d in v:
+                r = re.sub(r'\[\d+\]', '[]', d.split(':')[0])
+                rutas[r] = rutas.get(r, 0) + 1
+        for r, n in sorted(rutas.items()):
+            print(f'  {n:4d}  {r}')
+        return 1 if difs else 0
+    for k in list(difs)[:ver]:
         print(f'- {k}')
-        for d in _diferencias(a[k], b[k])[:5]:
+        for d in difs[k][:5]:
             print(f'    {d}')
-    return 1 if distintos else 0
+    return 1 if difs else 0
 
 
 if __name__ == '__main__':

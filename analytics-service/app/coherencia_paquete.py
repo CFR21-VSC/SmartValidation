@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any, Callable, Optional
 
 from . import identificadores as ident
+from .lector import FALTANTE, TIPO_INCORRECTO, leer
 from .tracer import _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_rows
 
 # ── Ajustes (un solo lugar) ───────────────────────────────────────────────────
@@ -29,6 +30,8 @@ from .tracer import _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_
 # Moderado a proposito: son avisos, no fallas de trazabilidad. Poner todo en 0 deja la nota como antes.
 PENALIZACION_NOTA = {'MAYOR': 2, 'MENOR': 1, 'INFO': 0}
 TOPE_PENALIZACION_NOTA = 10
+# Hallazgos que son solo aviso: no bajan la nota (el dueño decide despues si deben hacerlo).
+SIN_PENALIZACION = (FALTANTE, TIPO_INCORRECTO)
 
 _MAX_TEXTO = 20_000                  # caracteres de cada texto que entran a las expresiones regulares
 _PRESUPUESTO_CARACTERES = 1_200_000  # caracteres de texto que se revisan en todo el paquete
@@ -925,6 +928,46 @@ def verificar_orden_fechas(paquete: list, ctx: _Contexto) -> list:
 
 # ── Punto de entrada ──────────────────────────────────────────────────────────
 
+# ── Campos segun el esquema del tipo (solo aviso) ─────────────────────────────
+
+def verificar_campos_segun_esquema(paquete: list, ctx: _Contexto) -> list:
+    """Campos obligatorios que faltan o estan vacios, y campos de un tipo que el esquema no admite, segun el esquema
+    de cada tipo de documento (esquemas.py). Severidad MENOR y sin penalizacion de nota. Un tipo sin esquema no se
+    verifica (se lee como siempre)."""
+    sin_esquema: list = []
+
+    def por_doc(d):
+        vista = leer(d.data, d.tipo)
+        if vista.sin_esquema:
+            if d.tipo not in sin_esquema:
+                sin_esquema.append(d.tipo)
+            return []
+        grupos: dict = {}
+        for p in vista.problemas:
+            grupos.setdefault((p.tipo, p.lista, p.campo, p.clave, p.encontrado), []).append(p)
+        out = []
+        for (tipo, lista, campo, clave, encontrado), ps in grupos.items():
+            ejemplos = _unir([p.id_crudo or p.ruta for p in ps], 5)
+            ubic = _unir([_ubic(d, p.ruta) for p in ps], _MAX_UBICACIONES)
+            n = len(ps)
+            if tipo == FALTANTE:
+                estado = 'no lo tienen' if encontrado == 'falta' else 'lo tienen vacío'
+                msg = (f'En {d.etiqueta}, {n} registro(s) de "{lista}" {estado}: falta el campo obligatorio "{clave}" '
+                       f'({ejemplos}). Completalo.')
+                out.append(_h(tipo, 'MENOR', [d.etiqueta], ubic, 'falta' if encontrado == 'falta' else 'vacío',
+                              f'{clave} ({ps[0].esperado})', msg))
+            else:
+                msg = (f'En {d.etiqueta}, el campo "{clave}" de {n} registro(s) de "{lista}" es de tipo {encontrado} '
+                       f'y se esperaba {ps[0].esperado} ({ejemplos}). Corregilo.')
+                out.append(_h(tipo, 'MENOR', [d.etiqueta], ubic, encontrado, f'{clave} ({ps[0].esperado})', msg))
+        return out
+    out = _por_documento('campos segun el esquema', paquete, ctx, por_doc)
+    if sin_esquema:
+        ctx.notas.append('No hay esquema para ' + _unir([f'"{_txt(t, 30)}"' for t in sin_esquema], 5) +
+                         ': no se verificaron sus campos y el motor no lee sus listas.')
+    return out
+
+
 VERIFICACIONES = (
     ('version y categoria GAMP', verificar_version_y_gamp),
     ('citas normativas', verificar_citas),
@@ -935,6 +978,7 @@ VERIFICACIONES = (
     ('cobertura', verificar_cobertura),
     ('MTR contra vinculos', verificar_mtr),
     ('orden de fechas', verificar_orden_fechas),
+    ('campos segun el esquema', verificar_campos_segun_esquema),
 )
 
 NO_VERIFICADO = (
@@ -948,7 +992,8 @@ NO_VERIFICADO = (
 
 
 def penalizacion(hallazgos: list) -> int:
-    return min(TOPE_PENALIZACION_NOTA, sum(PENALIZACION_NOTA.get(h.severidad, 0) for h in hallazgos))
+    return min(TOPE_PENALIZACION_NOTA,
+               sum(PENALIZACION_NOTA.get(h.severidad, 0) for h in hallazgos if h.tipo not in SIN_PENALIZACION))
 
 
 def verificar(documents: Any) -> dict:

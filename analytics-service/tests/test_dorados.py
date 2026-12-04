@@ -24,7 +24,12 @@ _AQUI = os.path.dirname(os.path.abspath(__file__))
 _DORADOS = os.path.join(_AQUI, 'dorados')
 
 TIPOS = ('urs-sin-prueba', 'riesgo-sin-prueba', 'profundidad-insuficiente', 'referencia-rota', 'id-mal-formado',
-         'id-duplicado', 'riesgo-fuera-de-escala', 'salto-de-secuencia', 'coherencia-paquete')
+         'id-duplicado', 'riesgo-fuera-de-escala', 'salto-de-secuencia', 'coherencia-paquete',
+         'campo-obligatorio-faltante', 'campo-de-tipo-incorrecto')
+
+# Tipos de hallazgo que se miden solo en los casos cuyo esperado.json los declara (los casos del paso 3.1 y 3.2 son
+# paquetes minimos que no completan todos los campos del esquema y no se escribieron para medir esto).
+OPCIONALES = ('campo-obligatorio-faltante', 'campo-de-tipo-incorrecto')
 
 # Casos en los que el motor hoy se equivoca (defectos encontrados). Clave = carpeta del caso.
 CONOCIDOS: dict = {
@@ -74,7 +79,10 @@ def medir(paquete: dict) -> tuple:
             if b['tipo'] == 'riesgo_fuera_de_escala':
                 out['riesgo-fuera-de-escala'].add(b['valor'].split(':')[0])
         for h in analisis['coherenciaPaquete']['hallazgos']:
-            out['coherencia-paquete'].add(f"{h['tipo']}@{','.join(h['documentos'])}")
+            if h['tipo'] in OPCIONALES:
+                out[h['tipo']].add(f"{h['documentos'][0]}:{h['esperado'].split(' ')[0]}")
+            else:
+                out['coherencia-paquete'].add(f"{h['tipo']}@{','.join(h['documentos'])}")
     if est_p == 200:
         for r in pack['referenceErrors']:
             destino = _RE_REFERENCIA.search(r['issue']).group(1)
@@ -95,6 +103,12 @@ def _esperado(caso: str) -> dict:
     return {t: set(e.get(t, [])) for t in TIPOS}
 
 
+def _medidos(caso: str) -> tuple:
+    """Tipos que se miden en el caso: todos, salvo los opcionales que el caso no declara."""
+    e = _leer(caso, 'esperado.json')['hallazgos']
+    return tuple(t for t in TIPOS if t not in OPCIONALES or t in e)
+
+
 def _parametros() -> list:
     return [pytest.param(c, marks=pytest.mark.xfail(reason=CONOCIDOS[c], strict=True)) if c in CONOCIDOS else c
             for c in _casos()]
@@ -111,7 +125,8 @@ def test_caso_dorado(caso):
     esperado = _leer(caso, 'esperado.json')
     obtenido, estado, http = medir(paquete)
     assert http == (200, 200), f'el motor no respondio 200: {http}'
-    assert obtenido == _esperado(caso)
+    medidos = _medidos(caso)
+    assert {t: obtenido[t] for t in medidos} == {t: _esperado(caso)[t] for t in medidos}
     if 'estado' in esperado:
         assert estado == esperado['estado']
 
@@ -122,7 +137,7 @@ def tabla() -> tuple:
     for caso in _casos():
         obtenido, _, _ = medir(_leer(caso, 'paquete.json'))
         esperado = _esperado(caso)
-        for t in TIPOS:
+        for t in _medidos(caso):
             cuenta[t][0] += len(obtenido[t] & esperado[t])
             cuenta[t][1] += len(obtenido[t] - esperado[t])
             cuenta[t][2] += len(esperado[t] - obtenido[t])
