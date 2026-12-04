@@ -31,5 +31,14 @@ const hoyAr = fechaAr(new Date());
   ok(!pSin.includes('"' + hoyAr + '"') || !/Fecha de finalizaci/.test(pSin), 'A: portada con todo finalizado pero sin fecha: no rotula la fecha de hoy como finalizacion');
 }
 
+// ---- C. sinonimos historicos del resultado (una sola normalizacion) ----
+{
+  const n = f('_pdfResultadoNorm');
+  const casos = { 'Falla': 'NO PASA', 'FALLA': 'NO PASA', 'No cumple': 'NO PASA', 'NOK': 'NO PASA', 'FAIL': 'NO PASA', 'PASÓ': 'PASA', 'Paso': 'PASA', 'OK': 'PASA', 'Pasa': 'PASA',
+    'Pasa con obs.': 'PASA CON OBSERVACIONES', 'PASA CON OBS': 'PASA CON OBSERVACIONES', 'Pasa con observaciones': 'PASA CON OBSERVACIONES', 'N/A': 'NO APLICA', 'No aplica': 'NO APLICA' };
+  Object.keys(casos).forEach(k => ok(n(k) === casos[k], 'C: «' + k + '» -> ' + casos[k] + ' (da «' + n(k) + '»)'));
+  ['', null, undefined, 'Pendiente', 'En curso', 'xyz', 'Pasa parcialmente'].forEach(k => ok(n(k) === '', 'C: «' + k + '» no es inequivoco: queda sin resultado'));
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

@@ -935,12 +935,14 @@ const PDF_DICTAMENES = {
     CUMPLE: 'Cumple'
 };
 
-// Resultado de una prueba o de un paso, en su forma canonica ('' si no se reconoce).
+// Resultado de una prueba o de un paso, en su forma canonica ('' si no se reconoce). UNA sola normalizacion para el dictamen, los
+// totales y los pasos. Solo equivalencias inequivocas (las que la pantalla escribio alguna vez o las de otros formatos del
+// mismo dato: PASS/FAIL/OK/NOK, «Falla», «No cumple», «Pasó», «Pasa con obs.», N/A); lo dudoso queda sin resultado.
 function _pdfResultadoNorm(r) {
-    const s = String(r == null ? '' : r).toUpperCase().trim();
-    if (s === 'PASA' || s === 'OK' || s === 'PASS') return 'PASA';
-    if (s === 'NO PASA' || s === 'NOK' || s === 'FAIL') return 'NO PASA';
-    if (s === 'PASA CON OBSERVACIONES' || s === 'OBS' || s === 'PASS_OBS') return 'PASA CON OBSERVACIONES';
+    const s = String(r == null ? '' : r).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/\.$/, '').trim();
+    if (s === 'PASA' || s === 'PASO' || s === 'OK' || s === 'PASS') return 'PASA';
+    if (s === 'NO PASA' || s === 'NO PASO' || s === 'NOK' || s === 'FAIL' || s === 'FALLA' || s === 'FALLO' || s === 'NO CUMPLE') return 'NO PASA';
+    if (s === 'PASA CON OBSERVACIONES' || s === 'PASA CON OBSERVACION' || s === 'PASA CON OBS' || s === 'OBS' || s === 'PASS_OBS') return 'PASA CON OBSERVACIONES';
     if (s === 'NO APLICA' || s === 'NA' || s === 'N/A') return 'NO APLICA';
     return '';
 }
