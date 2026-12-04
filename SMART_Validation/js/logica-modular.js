@@ -2180,30 +2180,20 @@ async function _syncDocsToServer() {
 /**
  * Guarda una clave en el navegador. Si el navegador no tiene mas lugar, libera copias de resguardo viejas
  * (los datos de trabajo viven en el servidor) y reintenta. Devuelve true si quedo guardada.
- * Orden de liberacion: copias automaticas, copias de datos sin proyecto, respaldos previos a una actualizacion
- * y bases de sincronizacion de proyectos que no son el activo.
+ * Orden de liberacion (ver VS.Storage.guardarLiberando): copias automaticas, bases de sincronizacion de otros proyectos y
+ * resguardos de otros proyectos. Nunca las copias de datos sin proyecto (_copiaHuerfana_) ni el resguardo del proyecto activo.
  */
 function guardarLocalLiberando(clave, valor) {
-    const esCuota = (e) => !!e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014);
-    const intentar = () => { try { localStorage.setItem(clave, valor); return true; } catch (e) { if (!esCuota(e)) throw e; return false; } };
-    if (intentar()) return true;
     let activo = null;
     try { activo = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId(); } catch (_) {}
-    const etapas = [
-        (k) => k.startsWith('vscBackup_'),
-        (k) => k.startsWith('_copiaHuerfana_'),
-        (k) => k.startsWith('_localBackup_'),
-        (k) => k.startsWith('_baseSnap_') && k !== '_baseSnap_' + activo
-    ];
-    for (const coincide of etapas) {
-        const claves = [];
-        try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k !== clave && coincide(k)) claves.push(k); } } catch (_) {}
-        if (!claves.length) continue;
-        claves.forEach((k) => { try { localStorage.removeItem(k); } catch (_) {} });
-        console.info('[almacenamiento] sin lugar en el navegador: se liberaron ' + claves.length + ' copias de resguardo');
-        if (intentar()) return true;
-    }
-    return false;
+    const S = window.VS && window.VS.Storage;
+    // Una sola implementacion (VS.Storage.guardarLiberando): la misma que usan la revision y la base de sincronizacion.
+    const ok = S && S.guardarLiberando
+        ? S.guardarLiberando(clave, valor, activo)
+        : (() => { try { localStorage.setItem(clave, valor); return true; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) return false; throw e; } })();
+    // La revision persistida nunca puede ser mas nueva que esta copia: el almacen de revisiones lo necesita saber.
+    if (clave === 'vscTestsData_v3' && activo && S && S.copiaLocalGuardada) S.copiaLocalGuardada(activo, ok);
+    return ok;
 }
 
 /**

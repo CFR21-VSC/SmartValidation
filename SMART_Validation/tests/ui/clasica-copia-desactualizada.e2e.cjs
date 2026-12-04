@@ -4,6 +4,9 @@
 //  S2. Navegador casi lleno (no entra la copia base de sincronizacion): lo mismo. La revision del servidor se guarda
 //      aunque la base no entre, y el siguiente guardado sale completo con la revision correcta.
 //  S3. Navegador sin lugar ni para la copia de trabajo: el usuario ve un mensaje claro (no un bucle) y el servidor no se pisa.
+//  S4. Navegador lleno: la edicion A no entra en la copia local pero SI sube al servidor; se recarga la pestana (copia vieja) y
+//      se edita B. La revision persistida no puede quedar mas nueva que la copia local: el servidor NUNCA pierde la edicion A
+//      y el usuario ve el aviso de copia desactualizada.
 //  Se imprimen los pesos de vscTestsData_v3, _baseSnap_ y _localBackup_ con un proyecto de ~72 pruebas y ~493 evidencias.
 // Servidor aislado (base temporal, puerto alto libre). Un solo Chromium.
 const { spawn } = require('child_process');
@@ -40,9 +43,8 @@ async function hasta(fn, ms = 15000, paso = 250) {
     await listoOFalla(srv, base, port, logPath, 60000);
     browser = await chromium.launch();
 
-    // Un escenario completo. `libreMult`: lugar libre que queda en localStorage antes de "Actualizar", en multiplos del
-    // tamano del snapshot (null = sin relleno).
-    async function escenario(nombre, libreMult) {
+    // Abre un navegador con un proyecto grande y finalizado ya subido al servidor.
+    async function prepararProyecto(nombre) {
       console.log('\n=== ' + nombre + ' ===');
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const p = await ctx.newPage();
@@ -82,7 +84,13 @@ async function hasta(fn, ms = 15000, paso = 250) {
       const w0 = await pesos();
       console.log('  evidencias sembradas: ' + nEv + '; pesos (caracteres): ' + JSON.stringify(w0));
       ok(rev1 > 0 && w0.snapshot > 0, nombre + ': proyecto grande subido al servidor (rev ' + rev1 + ')');
+      return { ctx, p, id, listo, dialogos, codigos, w0, rev1, pesos };
+    }
 
+    // Un escenario completo. `libreMult`: lugar libre que queda en localStorage antes de "Actualizar", en multiplos del
+    // tamano del snapshot (null = sin relleno).
+    async function escenario(nombre, libreMult) {
+      const { ctx, p, id, listo, dialogos, codigos, w0, rev1, pesos } = await prepararProyecto(nombre);
       // Otra sesion avanza el servidor (cambia el nombre de una prueba con la revision correcta).
       const sv = await J(`/api/projects/${id}/snapshot`);
       sv.snapshot.tests[0].name = 'Nombre cambiado por otra sesion';
@@ -133,6 +141,40 @@ async function hasta(fn, ms = 15000, paso = 250) {
       const cartel = await e.p.evaluate(() => !!document.getElementById('_snapshotConflictBanner'));
       const sv = await J(`/api/projects/${e.id}/snapshot`);
       return { cartel, sv, codigos: e.codigos.slice() };
+    }
+
+    // S4. Navegador lleno: otra sesion sube la edicion A; esta pestana la trae por diferencias (la revision nueva llega) pero
+    // la copia local con A no entra; se recarga (copia vieja) y se edita B. El servidor nunca debe perder la edicion A.
+    {
+      const { ctx, p, id, listo, codigos, rev1 } = await prepararProyecto('S4 lleno');
+      const sv = await J(`/api/projects/${id}/snapshot`);
+      sv.snapshot.tests[1].name = 'EDICION-A ' + 'a'.repeat(700000);
+      const rp = await fetch(base + `/api/projects/${id}/snapshot`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ snapshot: sv.snapshot, baseRev: sv.rev }) });
+      ok(rp.status === 200, 'S4: otra sesion subio la edicion A (' + rp.status + ')');
+      // Navegador lleno (la base de sincronizacion de este proyecto si esta guardada)
+      await p.evaluate(() => {
+        const trozo = 'x'.repeat(2000); let n = 0;
+        try { for (;;) { localStorage.setItem('_relleno_' + n, trozo); n++; } } catch (_) {}
+        localStorage.removeItem('_relleno_' + (n - 1));
+      });
+      // Sondeo de la pantalla: sincroniza por diferencias y trae lo de la otra sesion
+      codigos.length = 0;
+      await p.evaluate((i) => { const snap = JSON.parse(localStorage.getItem('vscTestsData_v3')); return window.VS.Storage.syncProject(i, snap, undefined, { force: true }); }, id);
+      await esperar(6000);
+      const copiaA = await p.evaluate(() => (localStorage.getItem('vscTestsData_v3') || '').indexOf('EDICION-A'));
+      ok(copiaA < 0, 'S4: la copia local persistida no tiene la edicion A (no entro)');
+      const persistida = await p.evaluate((i) => parseFloat(localStorage.getItem('_serverRev_' + i)) || 0, id);
+      ok(persistida <= rev1 + 1e-6, 'S4: la revision persistida (' + persistida + ') no es mas nueva que la de la copia persistida (' + rev1 + ')');
+      // Recarga con la copia vieja y edicion B
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await listo(); await esperar(3000);
+      codigos.length = 0;
+      await p.evaluate(() => { tests[1].name = 'EDICION-B'; return saveToStorage(); });
+      await esperar(9000);
+      const svB = await J(`/api/projects/${id}/snapshot`);
+      ok(/^EDICION-A/.test(svB.snapshot.tests[1].name), 'S4: el servidor NO perdio la edicion A tras la edicion B (tiene "' + String(svB.snapshot.tests[1].name).slice(0, 12) + '", codigos ' + JSON.stringify(codigos) + ')');
+      ok(await p.evaluate(() => !!document.getElementById('_snapshotConflictBanner')), 'S4: el usuario ve el aviso de copia desactualizada');
+      await ctx.close();
     }
 
     // S1. Con lugar
