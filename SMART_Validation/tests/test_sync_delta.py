@@ -188,3 +188,50 @@ def test_endpoint_delta_sin_cambios_funciona_como_consulta(live_server):
     j = r.json()
     assert r.status_code == 200 and j["rev"] == rev and j["conflicts"] == []
     assert len(j["serverChanges"]["groups"]) >= 1
+
+
+# ---- el conflicto vuelve con la version vigente del servidor (aunque no haya cambiado despues de baseRev) ----
+def test_conflicto_finalizado_trae_la_version_del_servidor_aunque_sea_anterior_a_base():
+    s = _servidor(100.0)
+    sd.apply_delta(s, {"groups": {"upsert": [{"id": "g1", "name": "A", "finalized": True}]}}, 100.0, 100.0, 200.0)
+    # el cliente ya esta al dia (base 200) e intenta cambiar el nombre de la carpeta finalizada
+    conf, changed = sd.apply_delta(s, {"groups": {"upsert": [{"id": "g1", "name": "CAMBIO RECHAZADO", "finalized": True}]}}, 200.0, 200.0, 300.0)
+    assert conf == [{"kind": "groups", "id": "g1", "motivo": "finalizado"}] and not changed
+    sc = sd.changes_since(s, 200.0)
+    assert sc["groups"] == []                                  # sin el arreglo: el cliente no recibia nada
+    sd.add_conflict_versions(s, conf, sc)
+    assert [g["name"] for g in sc["groups"]] == ["A"]          # la version del servidor
+    sd.add_conflict_versions(s, conf, sc)
+    assert len(sc["groups"]) == 1                              # sin duplicar
+
+
+def test_conflicto_eliminado_y_meta_traen_lo_vigente():
+    s = _servidor(100.0)
+    sd.apply_delta(s, {"tests": {"remove": ["t1"]}}, 100.0, 100.0, 200.0)
+    conf, _ = sd.apply_delta(s, {"tests": {"upsert": [{"id": "t1", "name": "revive", "finalized": False}]}}, 150.0, 200.0, 300.0)
+    assert conf[0]["motivo"] == "eliminado"
+    sc = sd.changes_since(s, 250.0)                            # el cliente ya vio la baja: no llega por base
+    sd.add_conflict_versions(s, conf, sc)
+    assert sc["removed"]["tests"] == ["t1"]
+    s2 = _servidor(100.0)
+    sd.apply_delta(s2, {"meta": {"systemInfo": {"nombreSistema": "SERVIDOR"}}}, 100.0, 100.0, 200.0)
+    conf, _ = sd.apply_delta(s2, {"meta": {"systemInfo": {"nombreSistema": "CLIENTE"}}}, 150.0, 200.0, 300.0)
+    sc = sd.changes_since(s2, 250.0)
+    sd.add_conflict_versions(s2, conf, sc)
+    assert sc["meta"]["systemInfo"]["nombreSistema"] == "SERVIDOR"
+
+
+def test_endpoint_conflicto_finalizado_devuelve_la_version_del_servidor(live_server):
+    global PID
+    pid_ant = PID
+    PID = "proj_conf_fin_" + uuid.uuid4().hex[:6]
+    try:
+        rev0 = _full(live_server, _snap(), 0).json()["rev"]
+        ra = _delta(live_server, rev0, {"groups": {"upsert": [{"id": "g1", "name": "A", "finalized": True}]}})
+        revA = ra.json()["rev"]
+        rb = _delta(live_server, revA, {"groups": {"upsert": [{"id": "g1", "name": "CAMBIO RECHAZADO", "finalized": True}]}})
+        j = rb.json()
+        assert rb.status_code == 200 and [c["motivo"] for c in j["conflicts"]] == ["finalizado"]
+        assert [g["name"] for g in j["serverChanges"]["groups"]] == ["A"]
+    finally:
+        PID = pid_ant
