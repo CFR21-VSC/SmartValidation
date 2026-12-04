@@ -5535,7 +5535,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             "INSERT INTO mapeo_projects (id, name, owner, state_json, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET name=excluded.name, state_json=excluded.state_json, updated_at=excluded.updated_at "
-            "WHERE owner=?",
+            "WHERE mapeo_projects.owner=?",
             (mapeo_id, name, user["u"], state_json, now, now, user["u"])
         )
         return self._send_json(200, {"ok": True, "updatedAt": now})
