@@ -20,7 +20,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Any, Callable, Optional
 
-from .tracer import TC_RE, _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_rows, _is_urs
+from . import identificadores as ident
+from .tracer import _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_rows
 
 # ── Ajustes (un solo lugar) ───────────────────────────────────────────────────
 
@@ -358,6 +359,12 @@ def verificar_restos_plantilla(paquete: list, ctx: _Contexto) -> list:
 
 # ── Lectura de casos de prueba (titulos, resultados, vinculos) ────────────────
 
+def _tid(tc: dict) -> Optional[str]:
+    """Id canonico de TC (IQ, OQ o PQ) de un caso de prueba, o None si no tiene un id legible."""
+    i = ident.identificar(str(tc.get('tcId', '')).strip())
+    return i.canonico if i and i.familia in ident.FAMILIAS_TC else None
+
+
 def _tcs_de(doc: _Doc, tipos_seccion: Optional[tuple] = None) -> list:
     """[(seccion_idx, titulo_seccion, tipo_seccion, tc_idx, dict)] de todos los TC con id valido del documento."""
     out = []
@@ -368,7 +375,7 @@ def _tcs_de(doc: _Doc, tipos_seccion: Optional[tuple] = None) -> list:
             continue
         for j, tc in enumerate(_lista(s.get('tcs'))):
             tc = _dict(tc)
-            if TC_RE.match(str(tc.get('tcId', '')).strip()):
+            if _tid(tc) is not None:
                 out.append((i, _txt(s.get('titulo'), 60), str(s.get('tipo', '')), j, tc))
     return out
 
@@ -387,7 +394,7 @@ def verificar_titulos_tc(paquete: list, ctx: _Contexto) -> list:
         for i, tit, tipo_s, j, tc in _tcs_de(d):
             t = _txt(tc.get('titulo'), 300)
             if t:
-                porTc.setdefault(str(tc['tcId']).strip(), []).append((tit or tipo_s, t, tipo_s))
+                porTc.setdefault(_tid(tc), []).append((tit or tipo_s, t, tipo_s))
         mapa = {}
         for tc_id, lst in porTc.items():
             pref = [t for _, t, tipo_s in lst if tipo_s == 'tabla-test-case'] or [lst[0][1]]
@@ -513,7 +520,7 @@ def _cuenta(estados: list) -> dict:
 def _lectura_informe(d: _Doc) -> dict:
     matriz, detalle, resumen = {}, {}, []
     for i, tit, tipo_s, j, tc in _tcs_de(d, ('matriz-tc', 'tabla-test-case', 'prefijo')):
-        tid = str(tc['tcId']).strip()
+        tid = _tid(tc)
         if tipo_s == 'matriz-tc':
             matriz[tid] = _estado(tc.get('estado'))
         elif tipo_s == 'tabla-test-case':
@@ -573,7 +580,7 @@ def _fmt(c: dict) -> str:
 def _niveles_protocolo(d: _Doc) -> list:
     tcs = {}
     for _, _, tipo_s, _, tc in _tcs_de(d, ('matriz-tc', 'tabla-test-case')):
-        tcs.setdefault(str(tc['tcId']).strip(), tc)
+        tcs.setdefault(_tid(tc), tc)
     if not tcs:
         return []
     out = []
@@ -690,27 +697,22 @@ def _vinculos(paquete: list) -> dict:
                 t['urs'].update(tc['ursVinculados'])
         elif d.tipo in INFORMES:
             for _, _, tipo_s, _, tc in _tcs_de(d, ('matriz-tc', 'tabla-test-case')):
-                t = tcs.setdefault(str(tc['tcId']).strip(), {'urs': set(), 'estado': set()})
+                t = tcs.setdefault(_tid(tc), {'urs': set(), 'estado': set()})
                 urs = tc.get('ursVinculados')
                 if isinstance(urs, list):
-                    t['urs'].update(str(u).strip() for u in urs if _is_urs(str(u).strip()))
+                    t['urs'].update(ident.leer_referencias(urs, ident.FAMILIAS_URS))
                 if tipo_s == 'matriz-tc':
                     t['estado'].add(_estado(tc.get('estado')))
     return tcs
 
 
+# Sin uso desde el paso 3.1 (la lectura de TC de una celda la hace identificadores.py); queda hasta que se apruebe retirarla.
 _RE_TC_EN_CELDA = re.compile(r'TC-(IQ|OQ|PQ)-(\d{1,4})(?:\s{0,3}(?:a|al|–|—|-)\s{0,3}(?:TC-(?:IQ|OQ|PQ)-)?(\d{1,4}))?')
 
 
 def _tcs_de_celda(celda: str) -> set:
-    out = set()
-    for m in itertools.islice(_RE_TC_EN_CELDA.finditer(celda[:2000]), 100):
-        fase, a, b = m.group(1), int(m.group(2)), m.group(3)
-        ancho = len(m.group(2))
-        fin = int(b) if b and a < int(b) <= a + 200 else a
-        for n in range(a, fin + 1):
-            out.add(f'TC-{fase}-{n:0{ancho}d}')
-    return out
+    """TC que cita una celda de la MTR (ids canonicos; 'TC-OQ-014 a 016' se expande)."""
+    return {i.canonico for i in ident.extraer(celda[:2000], ident.FAMILIAS_TC, rangos=True) if i.legible}
 
 
 # ── 8. Cobertura ──────────────────────────────────────────────────────────────

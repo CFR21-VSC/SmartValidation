@@ -89,3 +89,29 @@ def test_pack_tc_con_id_mal_escrito_se_informa_y_se_cuenta_una_vez():
     p = _pack({'POQ': proto_doc([tc('TC-OQ-001'), tc('tc-oq-2'), tc('TC-OQ-002')])})
     inv = p['idInventory']['TC-OQ']
     assert inv['existing'] == ['TC-OQ-001', 'TC-OQ-002'] and inv['nextId'] == 'TC-OQ-003'
+
+
+# ── coherencia_paquete ───────────────────────────────────────────────────────
+
+def test_paquete_mtr_con_tc_sin_ceros_no_es_tc_inexistente():
+    # Antes: 'TC-OQ-14' en la MTR se expandia con el ancho escrito ('TC-OQ-14') y no coincidia con 'TC-OQ-014':
+    # avisaba "la MTR cita un TC que no existe" aunque el TC existe.
+    import test_coherencia_paquete as t
+    poq = t._poq(t.tc('TC-OQ-014', urs=['URS-014']))
+    r = t.correr(poq=poq, mtr=t._mtr([('URS-014', '—', 'TC-OQ-14')]))
+    assert t.tipos(r) == []
+
+
+def test_paquete_rango_de_la_mtr_sale_en_formato_canonico():
+    import test_coherencia_paquete as t
+    poq = t._poq(t.tc('TC-OQ-014', urs=['URS-014']), t.tc('TC-OQ-015', urs=['URS-014']))
+    r = t.correr(poq=poq, mtr=t._mtr([('URS-014', '—', 'TC-OQ-14 a 15')]))
+    assert t.tipos(r) == []
+
+
+def test_paquete_titulos_de_tc_con_id_mal_escrito_en_el_informe_se_comparan():
+    # Antes: el TC 'tc-iq-001' del informe no pasaba el patron exacto y no se comparaba con el protocolo.
+    import test_coherencia_paquete as t
+    piq = t.doc('PIQ-1', secciones=[t.matriz(t.tc('TC-IQ-001', 'Verificar acceso web'), tipo='tabla-test-case')])
+    iiq = t.doc('IIQ-1', secciones=[t.matriz(t.tc('tc-iq-001', 'Verificar acceso'), tipo='tabla-test-case')])
+    assert 'titulo-tc-distinto-protocolo-informe' in t.tipos(t.correr(piq=piq, iiq=iiq))
