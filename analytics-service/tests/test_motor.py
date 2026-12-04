@@ -33,7 +33,8 @@ def test_analizar_devuelve_la_misma_forma_que_la_respuesta_http_de_siempre(docs_
     estado, r = motor.responder('POST', '/analyze', {'projectId': 'P1', 'documents': docs_min})
     assert estado == 200
     assert set(r) == {'projectId', 'status', 'score', 'traceability', 'matrix', 'gaps', 'coherenceIssues',
-                      'blockingIssues', 'cascadeIssues', 'regMatrix', 'executionGaps', 'summary'}
+                      'blockingIssues', 'cascadeIssues', 'regMatrix', 'executionGaps', 'summary',
+                      'coherenciaPaquete'}
     assert r['projectId'] == 'P1'
     assert set(r['traceability']) == {'ursTotal', 'ursWithTC', 'ursCoverage', 'orphanedURS', 'orphanedTC',
                                       'risksMitigated', 'risksTotal', 'unmitigatedRisks', 'tcByPhase'}

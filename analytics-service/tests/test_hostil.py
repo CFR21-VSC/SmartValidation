@@ -166,3 +166,66 @@ def test_error_de_excel_no_filtra_detalle():
     texto = repr(r)
     assert 'Error procesando Excel:' not in texto
     assert 'KeyError' not in texto and 'BadZip' not in texto and 'There is no item' not in texto
+
+
+# ---- Coherencia del paquete: cada expresion regular nueva con su texto hostil ----
+_HOSTILES_PAQUETE = {
+    'anexo-espacios': 'Anexo' + ' ' * GRANDE + 'VI',
+    'anexo-repetido': 'Anexo VI ' * (GRANDE // 9),
+    'quince-espacios': '15' + ' ' * GRANDE + 'puntos',
+    'gamp-espacios': 'GAMP' + ' ' * GRANDE + '5',
+    'gamp-5-relleno': 'GAMP 5 ' + 'a' * GRANDE,
+    'gamp-5-repetido': 'GAMP 5 ' * (GRANDE // 7),
+    'ich-relleno': 'ICH Q9 ' + 'a' * GRANDE,
+    'ich-repetido': 'ICH Q9' * (GRANDE // 6),
+    'subrayados': '_' * GRANDE,
+    'equis': 'X' * GRANDE,
+    'corchetes': '[' + ' ' * GRANDE + '...]',
+    'completar': 'Completar' + ' ' * GRANDE + 'al',
+    'digitos-espacios': '1 ' * (GRANDE // 2),
+    'pass-repetido': '1 PASS ' * (GRANDE // 7),
+    'niveles-repetido': '1 ALTO ' * (GRANDE // 7),
+    'totales-barras': '1/' * (GRANDE // 2),
+    'id-hallazgo': 'NC-' + '1' * GRANDE,
+    'id-hallazgo-repetido': 'NC-1-IQ-2026 ' * (GRANDE // 13),
+    'tc-repetido': 'TC-OQ-1-' * (GRANDE // 8),
+    'tc-rango': 'TC-OQ-1' + ' ' * GRANDE + 'a 5',
+    'cien': '100 ' * (GRANDE // 4),
+    'cien-pct': '100 % URS ' * (GRANDE // 10),
+    'fecha': '1/' * (GRANDE // 2),
+}
+
+
+def _paquete_hostil(t):
+    tc_ = {'tcId': 'TC-OQ-001', 'titulo': t, 'ursVinculados': ['URS-001'], 'estado': 'PASS', 'nivel': 'ALTO'}
+    secs = [{'tipo': 'texto', 'titulo': t, 'bloques': [{'texto': t}]},
+            {'tipo': 'tabla-info', 'titulo': 'D', 'filas': [{'campo': 'Resultado global', 'valor': t},
+                                                            {'campo': 'Total TCs ejecutados', 'valor': t}]},
+            {'tipo': 'matriz-tc', 'titulo': 'M', 'tcs': [tc_]},
+            {'tipo': 'tabla-test-case', 'titulo': 'T', 'tcs': [dict(tc_, titulo=t + 'x')]},
+            {'tipo': 'tabla-trazabilidad', 'filas': [{'ursId': 'URS-001', 'tcIq': t, 'tcOq': t, 'tcPq': t}]}]
+    base = {'package': {'systemVersion': t, 'systemName': t}, 'secciones': secs,
+            'document': {'code': t, 'version': t, 'status': 'Aprobado', 'gampCategory': t,
+                         'extras': {'Resultado global': t, 'Total TCs OQ': t, 'Total TCs ejecutados': t}},
+            'matrizAprobaciones': [{'rol': 'Aprobador', 'nombre': 'x', 'fecha': t}]}
+    return {k: base for k in ('IIQ', 'IOQ', 'PIQ', 'POQ', 'MTR', 'URS', 'VP', 'RIQ', 'ROQ', 'VSR')}
+
+
+@pytest.mark.parametrize('nombre', sorted(_HOSTILES_PAQUETE))
+def test_coherencia_paquete_texto_hostil(nombre):
+    texto = _HOSTILES_PAQUETE[nombre]
+    for t in (texto, texto[:900_000]):
+        docs = _paquete_hostil(t)
+        (estado, r), dt = _medir(lambda: motor.responder('POST', '/analyze', {'projectId': 'P', 'documents': docs}))
+        assert dt < TOPE_S, f'{nombre} tardo {dt:.1f} s'
+        assert estado in (200, 422)
+
+
+def test_coherencia_paquete_muchos_textos_largos_usan_el_presupuesto():
+    from app import coherencia_paquete as cp
+    larga = 'Anexo VI GAMP 5 §8 ' * 1000
+    docs = {f'iiq-{i}': {'secciones': [{'tipo': 'texto', 'bloques': [{'texto': larga} for _ in range(100)]}]}
+            for i in range(2, 60)}
+    r, dt = _medir(lambda: cp.verificar(docs))
+    assert dt < TOPE_S, f'tardo {dt:.1f} s'
+    assert any('muy largos' in n for n in r['notas'])
