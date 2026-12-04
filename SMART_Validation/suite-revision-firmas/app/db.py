@@ -9,6 +9,7 @@ pero completamente independiente: no importa ni comparte estado con el otro
 servicio. Todas las tablas usan el prefijo `rf_` para aislarlas lógicamente
 dentro de la misma instancia de Postgres (mismo costo, cero cruce de datos).
 """
+import contextvars
 import os
 import re
 import sqlite3
@@ -41,6 +42,46 @@ def _adapt_ddl(sql: str) -> str:
     return sql
 
 
+# ─── Alcance por pedido HTTP ─────────────────────────────────────────────────
+# Contenedor mutable por pedido. Starlette copia el contexto (contextvars) al hilo del threadpool donde
+# corre cada ruta `def`, y como el contenedor es el MISMO objeto, lo que el hilo de trabajo guarda ahí lo
+# ve el middleware (que corre en el bucle de eventos) al terminar. Un threading.local no sirve: el
+# middleware miraba el del hilo equivocado y la conexión nunca volvía al pool.
+_request_scope: "contextvars.ContextVar[dict | None]" = contextvars.ContextVar("rf_db_request_scope", default=None)
+
+
+def begin_request_scope():
+    """Abre el alcance de un pedido. Devuelve el token para end_request_scope()."""
+    return _request_scope.set({"conn": None})
+
+
+def end_request_scope(token) -> None:
+    """Cierra el alcance: devuelve al pool (con rollback) la conexión que el pedido haya tomado."""
+    scope = _request_scope.get()
+    _request_scope.reset(token)
+    if scope is not None:
+        _release_scope(scope)
+
+
+class RequestDBScope:
+    """Middleware ASGI puro (no BaseHTTPMiddleware): fija el alcance antes de que corra cualquier ruta y
+    libera la conexión cuando el pedido terminó del todo, incluida la respuesta en streaming. Tiene que
+    ser el middleware más externo (se agrega el último en main.py)."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        token = begin_request_scope()
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            end_request_scope(token)
+
+
 # ─── PostgreSQL adapter ───────────────────────────────────────────────────────
 
 if USE_PG:
@@ -49,15 +90,25 @@ if USE_PG:
     import psycopg2.pool               # type: ignore
 
     _pg_pool: "psycopg2.pool.ThreadedConnectionPool | None" = None
+    _pool_lock = threading.Lock()
 
     def _ensure_pool() -> None:
         global _pg_pool
-        if _pg_pool is None:
+        if _pg_pool is not None:
+            return
+        with _pool_lock:
+            if _pg_pool is not None:
+                return
             # sslmode='require' explícito: sin esto, psycopg2 cae a 'prefer' por default y
             # se conecta en texto plano en silencio si el server no ofrece TLS. Si el
             # DATABASE_URL ya trae su propio sslmode, este kwarg tiene precedencia (lo
             # sube a 'require', nunca lo baja) -- ver psycopg2.extensions.make_dsn().
-            _pg_pool = psycopg2.pool.ThreadedConnectionPool(2, 20, DATABASE_URL, sslmode="require")
+            _pg_pool = psycopg2.pool.ThreadedConnectionPool(2, POOL_MAX, DATABASE_URL, sslmode="require")
+
+    POOL_MAX = 20
+    INTEGRITY_ERRORS: tuple = (psycopg2.IntegrityError,)
+    # En Postgres la fila se bloquea de verdad; en SQLite BEGIN IMMEDIATE ya serializa a los escritores.
+    FOR_UPDATE = " FOR UPDATE"
 
     _OR_IGNORE_RE   = re.compile(r'\bINSERT\s+OR\s+IGNORE\b', re.IGNORECASE)
     _BEGIN_IMMED_RE = re.compile(r'\bBEGIN\s+IMMEDIATE\b', re.IGNORECASE)
@@ -176,39 +227,115 @@ if USE_PG:
                 pass
 
         def close(self) -> None:
+            """Devuelve la conexión al pool. Antes hace ROLLBACK de cualquier transacción abierta o
+            abortada: la conexión corre en autocommit, donde raw.rollback() es un no-op y putconn()
+            (que solo llama a raw.rollback()) dejaría la transacción viva para el próximo pedido."""
             assert _pg_pool is not None
-            _pg_pool.putconn(self._raw)
+            raw = self._raw
+            roto = bool(raw.closed)
+            if not roto:
+                try:
+                    estado = raw.info.transaction_status
+                    if estado == psycopg2.extensions.TRANSACTION_STATUS_UNKNOWN:
+                        roto = True
+                    elif estado != psycopg2.extensions.TRANSACTION_STATUS_IDLE:
+                        cur = raw.cursor()
+                        cur.execute("ROLLBACK")
+                        cur.close()
+                except Exception:
+                    roto = True
+            try:
+                _pg_pool.putconn(raw, close=roto)
+            except Exception:
+                pass
+
+    def _conexion_viva(conn: "_PGConn") -> bool:
+        """Verificación barata (un SELECT 1) al sacar una conexión del pool: una que el servidor cerró
+        (reinicio, pg_terminate_backend, corte de red) no lo avisa hasta que se la usa."""
+        try:
+            if conn._raw.closed:
+                return False
+            cur = conn._raw.cursor()
+            cur.execute("SELECT 1")
+            cur.fetchone()
+            cur.close()
+            return True
+        except Exception:
+            return False
+
+    def _checkout() -> _PGConn:
+        """Toma una conexión VIVA del pool. Las muertas se descartan (close=True) y se pide otra; si el
+        pool está agotado se reintenta unos instantes antes de fallar."""
+        assert _pg_pool is not None
+        last_err: "Exception | None" = None
+        limite_espera = time.monotonic() + 5.0  # con el pool lleno el pedido espera a que otro termine
+        descartadas = 0
+        while True:
+            try:
+                raw = _pg_pool.getconn()
+            except psycopg2.pool.PoolError as exc:
+                last_err = exc
+                if time.monotonic() >= limite_espera:
+                    raise last_err
+                time.sleep(0.02)
+                continue
+            try:
+                conn = _PGConn(raw)  # poner autocommit en una conexión ya cerrada falla
+                if _conexion_viva(conn):
+                    return conn
+            except Exception:
+                pass
+            try:
+                _pg_pool.putconn(raw, close=True)
+            except Exception:
+                pass
+            descartadas += 1
+            if descartadas > POOL_MAX + 2:  # todas las del pool + una nueva: el servidor no está
+                raise psycopg2.OperationalError("no se pudo obtener una conexión viva a la base")
 
     _pg_local: threading.local = threading.local()
 
     def get_db() -> _PGConn:
+        """Dentro de un pedido HTTP (ver RequestDBScope) la conexión es del PEDIDO, no del hilo: FastAPI
+        corre las rutas `def` en hilos del threadpool, y el contenedor mutable del pedido (copiado con el
+        contexto a ese hilo) es donde se deja, para que el middleware la devuelva al terminar el pedido
+        sin importar qué hilo la usó. Fuera de un pedido (arranque, migraciones, hilos propios) se sigue
+        usando una conexión por hilo, que quien la usa libera con release_db()."""
         _ensure_pool()
-        if not hasattr(_pg_local, "conn") or _pg_local.conn is None:
-            assert _pg_pool is not None
-            last_err: "Exception | None" = None
-            for attempt in range(5):
-                try:
-                    _pg_local.conn = _PGConn(_pg_pool.getconn())
-                    break
-                except psycopg2.pool.PoolError as exc:
-                    last_err = exc
-                    time.sleep(0.05 * (attempt + 1))
-            else:
-                raise last_err  # type: ignore[misc]
-        return _pg_local.conn  # type: ignore[return-value]
+        scope = _request_scope.get()
+        if scope is not None:
+            conn = scope.get("conn")
+            if conn is None:
+                conn = scope["conn"] = _checkout()
+            return conn
+        conn = getattr(_pg_local, "conn", None)
+        if conn is None:
+            conn = _pg_local.conn = _checkout()
+        return conn
 
     def release_db() -> None:
+        """Devuelve al pool la conexión del contexto actual (la del pedido, si hay uno; si no, la del hilo)."""
+        scope = _request_scope.get()
+        if scope is not None:
+            _release_scope(scope)
+            return
         conn: "_PGConn | None" = getattr(_pg_local, "conn", None)
         if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
             _pg_local.conn = None
+            conn.close()
+
+    def _release_scope(scope: dict) -> None:
+        conn = scope.get("conn")
+        scope["conn"] = None
+        if conn is not None:
+            conn.close()
 
 # ─── SQLite adapter (dev / local) ────────────────────────────────────────────
 
 else:
+    INTEGRITY_ERRORS: tuple = (sqlite3.IntegrityError,)
+    FOR_UPDATE = ""  # SQLite no lo soporta ni lo necesita: BEGIN IMMEDIATE ya toma el lock de escritura
+
     _sqlite_local: threading.local = threading.local()
 
     def get_db() -> sqlite3.Connection:  # type: ignore[misc]
@@ -225,6 +352,9 @@ else:
         return _sqlite_local.conn
 
     def release_db() -> None:  # type: ignore[misc]
+        pass
+
+    def _release_scope(scope: dict) -> None:
         pass
 
 

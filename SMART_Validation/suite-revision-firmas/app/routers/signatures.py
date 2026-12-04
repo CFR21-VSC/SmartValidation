@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from pypdf import PdfReader
 
 from ..audit import log_event
-from ..db import get_db
+from ..db import FOR_UPDATE, INTEGRITY_ERRORS, get_db
 from ..deps import check_can_sign, check_document_access, ensure_project_active, get_current_user, require_drp
 from ..email_resend import send_email
 from ..security import check_pin_lockout, clear_pin_attempts, pbkdf2_verify, register_failed_pin
@@ -150,7 +150,12 @@ def sign_review(
     # edit_locked ya puesto -- no puede colarse en el medio.
     db.execute("BEGIN IMMEDIATE")
     try:
-        fresh = db.execute("SELECT json_data, locked FROM rf_documents WHERE id=?", (doc["id"],)).fetchone()
+        # FOR_UPDATE: en Postgres BEGIN IMMEDIATE no bloquea (se traduce a BEGIN), así que la fila del
+        # documento se bloquea acá: dos firmas simultáneas del mismo firmante se serializan y la segunda
+        # ve la primera ya escrita (409 "Ya firmaste"), en vez de pasar ambas el chequeo. Vacío en SQLite.
+        fresh = db.execute(
+            "SELECT json_data, locked FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
+        ).fetchone()
         if not fresh or fresh["locked"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
         if body.content_fingerprint != _content_fingerprint(fresh["json_data"]):
@@ -183,6 +188,10 @@ def sign_review(
     except HTTPException:
         db.execute("ROLLBACK")
         raise
+    except INTEGRITY_ERRORS:
+        # Violación de unicidad (firma duplicada que ganó la carrera): rechazo limpio, no un 500.
+        db.execute("ROLLBACK")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ya firmaste la revisión de este documento")
     except Exception:
         db.execute("ROLLBACK")
         raise
@@ -480,7 +489,11 @@ def sign_approval(
     now = time.time()
     db.execute("BEGIN IMMEDIATE")
     try:
-        fresh_doc = db.execute("SELECT json_data, locked FROM rf_documents WHERE id=?", (doc["id"],)).fetchone()
+        # Ver nota en sign_review: la fila del documento se bloquea en Postgres para serializar
+        # firmas simultáneas (el chequeo de "ya firmaste" de más abajo tiene que ver la firma previa).
+        fresh_doc = db.execute(
+            "SELECT json_data, locked FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
+        ).fetchone()
         if not fresh_doc or fresh_doc["locked"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
         if body.content_fingerprint != _content_fingerprint(fresh_doc["json_data"]):
@@ -547,6 +560,10 @@ def sign_approval(
     except HTTPException:
         db.execute("ROLLBACK")
         raise
+    except INTEGRITY_ERRORS:
+        # Violación de unicidad (firma duplicada que ganó la carrera): rechazo limpio, no un 500.
+        db.execute("ROLLBACK")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ya firmaste esta ronda")
     except Exception:
         db.execute("ROLLBACK")
         raise

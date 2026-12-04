@@ -14,7 +14,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, security
-from .db import get_db, init_db, release_db
+from .db import RequestDBScope, get_db, init_db, release_db
 from .routers import auth, book, bridge, documents, process_mining, projects, signatures, users
 from .routers.documents import me_router
 from .routers.projects import audit_router
@@ -27,23 +27,11 @@ _STATIC_DIR = os.path.join(_HERE, "..", "static")
 async def lifespan(app: FastAPI):
     init_db()
     bootstrap_superadmin()
+    release_db()  # el arranque corre en el hilo del bucle de eventos: no dejarle una conexión retenida para siempre
     yield
 
 
 app = FastAPI(title="Suite de Revisión y Firmas", lifespan=lifespan)
-
-
-@app.middleware("http")
-async def _release_db_connection(request: Request, call_next):
-    """En modo Postgres, get_db() ata una conexión del pool (máx 20) al thread que
-    la pidió — sin este middleware nunca se devolvía al pool (release_db() estaba
-    definida pero jamás invocada), así que el pool se iba agotando con el uso y las
-    escrituras empezaban a fallar de forma intermitente a medida que el proceso
-    acumulaba threads distintos. En SQLite release_db() es un no-op."""
-    try:
-        return await call_next(request)
-    finally:
-        release_db()
 
 
 # Misma política que _add_sec_headers en server.py (Suite de Validación), que usa el mismo
@@ -75,6 +63,10 @@ async def _security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = _CSP
     return response
 
+
+# Alcance de base de datos por pedido (conexión devuelta al pool al terminar CADA pedido, en el hilo que
+# sea). Se agrega el último = el más externo, para que el alcance exista ya en los otros middlewares.
+app.add_middleware(RequestDBScope)
 
 app.include_router(auth.router)
 app.include_router(users.router)
