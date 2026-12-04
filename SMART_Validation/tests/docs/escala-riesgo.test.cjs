@@ -146,7 +146,7 @@ t('v1 fixture EVRA: matriz Probabilidad x Severidad', () => {
 
 // ── IRA con la escala unica ──────────────────────────────────────────────────────────────────
 const BORDES = [[2, 2, 2, 8, 'BAJO'], [3, 3, 1, 9, 'MEDIO'], [3, 3, 2, 18, 'MEDIO'], [5, 2, 2, 20, 'ALTO'], [5, 1, 1, 5, 'MEDIO'], [5, 1, 2, 10, 'MEDIO'], [4, 1, 2, 8, 'BAJO'], [5, 3, 3, 45, 'ALTO'], [1, 1, 1, 1, 'BAJO']];
-const niveles = (doc, tipoRenderer) => (JSON.stringify(VS.renderers[tipoRenderer](doc)).match(/"text":"(BAJO|MEDIO|ALTO)","fontSize":7/g) || []).map((x) => x.slice(8, x.indexOf('","fontSize')));
+const niveles = (doc, tipoRenderer) => (JSON.stringify(VS.renderers[tipoRenderer](doc)).match(/"text":"(BAJO|MEDIO|ALTO)","fontSize":[0-9.]+/g) || []).map((x) => x.slice(8, x.indexOf('","fontSize')));
 const iraDoc = (esc, filas, extra) => ({ type: 'IRA', document: esc ? { escalaRiesgo: esc } : {}, secciones: [{ tipo: 'tabla-componentes-ira', titulo: 'M', filas }].concat(extra || []) });
 const comp = (id, o) => Object.assign({ id, tipo: 'Software', componente: 'C', descripcion: 'd', tcIq: 'TC-IQ-001' }, o);
 
