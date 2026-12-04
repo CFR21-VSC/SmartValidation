@@ -3528,6 +3528,9 @@ async function buildAexFromGestor() {
 
     // === Contar evidencias e identificar TCs con captura ===
     const testsConEvidencia = testsAlcance.filter(t => Array.isArray(t.evidences) && t.evidences.some(ev => !ev.isEmpty));
+    // Código de cada prueba: su tcId o, sin él, un código de reserva único (mismo que usa el informe de pruebas ejecutadas)
+    const _codigosCaso = window.ValidationSuite.aexCustodia.codigosDeCasos(testsAlcance);
+    const _codigoCaso = (t) => _codigosCaso.get(t) || String(t.tcId || '').trim();
     const totalEvidencias = testsAlcance.reduce((sum, t) => sum + (Array.isArray(t.evidences) ? t.evidences.filter(ev => !ev.isEmpty).length : 0), 0);
 
     await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
@@ -3640,7 +3643,7 @@ async function buildAexFromGestor() {
         }));
 
         return {
-            tcId: t.tcId || ('TEST-' + t.id.substring(0, 8)),
+            tcId: _codigoCaso(t),
             titulo: t.name || '',
             grupo: ((groups.find(gr => gr.id === t.groupId) || {}).name) || g.grupo || '',
             tipoTC: g.tipoTC || '',
@@ -3662,7 +3665,7 @@ async function buildAexFromGestor() {
     // === trazabilidad v2.0: recibeDe (protocolo + URS) y alimentaA ===
     const trazRecibeDe = [];
     protosCit.forEach(p => {
-        const tcsDelProto = testsConEvidencia.filter(t => _protoDeTest(t) === p.id).map(t => t.tcId || ('TEST-' + t.id.substring(0, 8)));
+        const tcsDelProto = testsConEvidencia.filter(t => _protoDeTest(t) === p.id).map(t => _codigoCaso(t));
         trazRecibeDe.push({
             tipo: p.type,
             code: p.code,
@@ -3698,7 +3701,7 @@ async function buildAexFromGestor() {
     const custodiaAex = _AC.construir({
         pruebas: testsAlcance.map(t => ({
             testId: t.id,
-            tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),
+            tcId: _codigoCaso(t),
             pasos: (((t.protocolGuidance || {}).procedimiento) || []).map((p, i) => { const n = parseInt(p && p.paso, 10); return isFinite(n) ? n : i + 1; }),
             criterios: (() => {
                 const g = t.protocolGuidance || {};

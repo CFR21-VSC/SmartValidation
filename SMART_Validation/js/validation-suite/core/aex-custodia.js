@@ -47,6 +47,41 @@
         return m ? parseInt(m[1], 10) : null;
     }
 
+    /**
+     * Código de una prueba sin tcId: «TEST-» más los últimos caracteres alfanuméricos de su id interno (los ids son
+     * `test_<milisegundos>_<azar>`: el principio es igual para todas las de una importación, el final no). Acepta ids numéricos.
+     */
+    function codigoReserva(id, largo) {
+        const s = String(id == null ? '' : id).replace(/[^A-Za-z0-9]/g, '');
+        return 'TEST-' + (s.slice(-(largo || 6)) || 'SIN-ID').toUpperCase();
+    }
+
+    /**
+     * El código de cada prueba de un conjunto: su tcId (sin espacios) o, si no tiene, un código de reserva que no se repite dentro
+     * del conjunto (si dos ids terminan igual, el segundo usa más caracteres del id y, en último caso, un sufijo «-2»).
+     * `pruebas` = [{ id, tcId }] (objetos del gestor). Devuelve Map(prueba -> código). El AEX y el informe de pruebas ejecutadas
+     * usan esta misma función, así una prueba lleva el mismo código en los dos documentos.
+     */
+    function codigosDeCasos(pruebas) {
+        const out = new Map();
+        const usados = new Set();
+        const sin = [];
+        (pruebas || []).forEach((t) => {
+            const tc = String(t && t.tcId != null ? t.tcId : '').trim();
+            if (tc) { out.set(t, tc); usados.add(tc); } else sin.push(t);
+        });
+        sin.forEach((t) => {
+            const largoId = String(t.id == null ? '' : t.id).replace(/[^A-Za-z0-9]/g, '').length;
+            let n = 6, c = codigoReserva(t.id, n);
+            while (usados.has(c) && n < largoId) { n++; c = codigoReserva(t.id, n); }
+            const base = c;
+            for (let k = 2; usados.has(c); k++) c = base + '-' + k;
+            usados.add(c);
+            out.set(t, c);
+        });
+        return out;
+    }
+
     /** 'pc' | 'celular' | 'archivo' según lo que el navegador sabe de la evidencia. */
     function origenDe(ev) {
         const st = String((ev && ev.sourceType) || '');
@@ -393,7 +428,7 @@
 
     const API = {
         MODO_HISTORIA: MODO_HISTORIA, ESTADO_OK: ESTADO_OK, ESTADO_REVISAR: ESTADO_REVISAR, ORIGEN_ETIQUETA: ORIGEN_ETIQUETA,
-        compararNatural: compararNatural, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
+        compararNatural: compararNatural, codigoReserva: codigoReserva, codigosDeCasos: codigosDeCasos, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
         tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, identificadoresPorEvidencia: identificadoresPorEvidencia, controles: controles, historia: historia,
         manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId, construir: construir
     };

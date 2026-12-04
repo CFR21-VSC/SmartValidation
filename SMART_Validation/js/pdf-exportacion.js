@@ -845,7 +845,7 @@ async function exportTest(testId, userConclusion) {
             protocol: protocolName,
             section: sectionName,
             testCode: test.name,
-            documentCode: `TEST-${protocol ? protocol.code : 'DOC'}-${test.id.split('_')[1]}`,
+            documentCode: `TEST-${protocol ? protocol.code : 'DOC'}-${_pdfCodigoCaso(test)}`,
             executorGlobal: sessionData.executor || 'No especificado'
         };
 
@@ -1188,9 +1188,16 @@ function _pdfSoloFecha(fecha) {
     return isNaN(d.getTime()) ? String(fecha) : d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-// Codigo del caso: el TC del protocolo o, si no tiene, uno corto derivado del id interno (igual que el AEX).
+// Codigo del caso: el TC del protocolo o, si no tiene, un codigo de reserva unico (el mismo que le da el AEX: core/aex-custodia.js).
+// _pdfIdentificadoresEv deja anotado el de cada prueba calculado sobre el conjunto del protocolo (por si dos ids terminaran igual).
+const _pdfCodigosAsignados = new WeakMap();
 function _pdfCodigoCaso(test) {
-    return String(test.tcId || '').trim() || ('TEST-' + String(test.id || '').substring(0, 8));
+    const tc = String(test.tcId || '').trim();
+    if (tc) return tc;
+    const guardado = _pdfCodigosAsignados.get(test);
+    if (guardado) return guardado;
+    const AC = window.ValidationSuite && window.ValidationSuite.aexCustodia;
+    return AC ? AC.codigoReserva(test.id) : 'TEST-SIN-ID';
 }
 
 // El identificador EV-### de cada evidencia es el mismo que le da el anexo de custodia (AEX): sale de la misma funcion
@@ -1204,9 +1211,11 @@ function _pdfIdentificadoresEv(tests, grupos) {
     (tests || []).forEach(t => { const k = protocoloDe(t); if (!porProtocolo.has(k)) porProtocolo.set(k, []); porProtocolo.get(k).push(t); });
     const ids = new Map();
     porProtocolo.forEach(ts => {
+        const codigos = AC.codigosDeCasos(ts);                          // igual que buildAexFromGestor
+        ts.forEach(t => _pdfCodigosAsignados.set(t, codigos.get(t)));
         AC.identificadoresPorEvidencia(ts.map(t => ({
             testId: t.id,
-            tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),     // igual que buildAexFromGestor
+            tcId: codigos.get(t),
             evidencias: (t.evidences || []).filter(ev => !ev.isEmpty)
         }))).forEach((id, ev) => ids.set(ev, id));
     });

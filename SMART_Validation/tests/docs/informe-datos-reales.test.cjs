@@ -58,5 +58,35 @@ const hoyAr = fechaAr(new Date());
   ok(casos[0].pasos[0].resultado === '', 'B: un paso sin resultado queda sin resultado (no PASA)');
 }
 
+// ---- D. codigo de reserva unico y estable ----
+{
+  const ids = ['test_1767225600000_a1b2c3d4e', 'test_1767225600000_x9y8z7w6v', 'test_1767225600000_0_q1w2e3r4t'];
+  const ts = ids.map(id => ({ id, groupId: 'g', evidences: [], name: id }));
+  const cod = AC.codigosDeCasos(ts);
+  const lista = ts.map(t => cod.get(t));
+  ok(new Set(lista).size === 3 && lista.every(c => /^TEST-[A-Z0-9]{6,}/.test(c)), 'D: tres pruebas importadas juntas, sin tcId, tienen tres codigos distintos (' + lista.join(', ') + ')');
+  ok(!lista.some(c => /test_17/i.test(c)), 'D: el codigo ya no es «TEST-test_17x»');
+  ok(AC.codigosDeCasos(ts).get(ts[1]) === lista[1] && AC.codigosDeCasos([ts[1]]).get(ts[1]) === lista[1], 'D: el codigo es estable (no depende del resto del conjunto)');
+  const num = [{ id: 1234567890123, tcId: '' }, { id: 5, tcId: '' }];
+  let c2; try { c2 = AC.codigosDeCasos(num); } catch (e) { c2 = null; }
+  ok(c2 && new Set(num.map(t => c2.get(t))).size === 2, 'D: ids numericos no revientan');
+  const choque = [{ id: 'a_AAAAAA' , tcId: '' }, { id: 'b_xAAAAAA', tcId: '' }];
+  const c3 = AC.codigosDeCasos(choque);
+  ok(c3.get(choque[0]) !== c3.get(choque[1]), 'D: si dos ids terminan igual se desempata (' + c3.get(choque[0]) + ' / ' + c3.get(choque[1]) + ')');
+  // el informe: dos casos sin tcId = dos casos, con EV propios y dictamen propio
+  const mk = (id, res) => ({ id, groupId: 'g', name: 'P' + id, resultado: res, evidences: [{ step: 1, uid: id, resultado: 'PASA', image: 'data:image/png;base64,AA' }] });
+  const t1 = mk(ids[0], 'PASA'), t2 = mk(ids[1], 'NO PASA');
+  const grupos = [{ id: 'g', protocolId: 'p' }];
+  const idsEv = f('_pdfIdentificadoresEv')([t1, t2], grupos);
+  const { casos } = f('_pdfArmarCasos')([t1, t2], { idsEv, huellas: new Map(), packageDocs: [] });
+  ok(casos[0].id !== casos[1].id && idsEv.get(t1.evidences[0]) !== idsEv.get(t2.evidences[0]), 'D: el informe da dos casos con codigos y EV distintos (' + casos[0].id + ', ' + casos[1].id + ')');
+  const d = f('_pdfCalcularDictamen')(casos);
+  ok(d.total === 2 && d.pasan === 1 && d.noPasan === 1 && d.clave === 'NO_CUMPLE', 'D: el dictamen cuenta los dos casos (uno pasa, uno no)');
+  // y es el MISMO codigo que arma el AEX
+  ok(casos[0].id === cod.get(t1) || casos[0].id === AC.codigosDeCasos([t1, t2]).get(t1), 'D: informe y AEX usan el mismo codigo de reserva');
+  let rompe = false; try { f('_pdfCodigoCaso')({ id: 99 }); } catch (e) { rompe = true; }
+  ok(!rompe, 'D: _pdfCodigoCaso con id numerico no revienta');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

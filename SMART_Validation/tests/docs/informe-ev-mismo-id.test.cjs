@@ -29,8 +29,9 @@ const oq = tests.filter(t => t.groupId !== 'g_iq');
 
 // ---- el AEX del protocolo OQ, armado igual que buildAexFromGestor ----
 const cid = (t, e) => t.id + '_' + e.uid;
+const codigosOq = AC.codigosDeCasos(oq);                       // codigo de cada prueba: su tcId o el de reserva, como buildAexFromGestor
 const custodia = AC.construir({
-  pruebas: oq.map(t => ({ testId: t.id, tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)), pasos: [],
+  pruebas: oq.map(t => ({ testId: t.id, tcId: codigosOq.get(t), pasos: [],
     evidencias: t.evidences.filter(e => !e.isEmpty).map(e => ({ cid: cid(t, e), criterioRef: e.criterioRef || '', image: e.image })) })),
   indice: null, historia: null, informeCodigo: 'IOQ'
 });
