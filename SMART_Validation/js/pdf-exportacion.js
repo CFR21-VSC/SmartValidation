@@ -869,8 +869,9 @@ async function exportTest(testId, userConclusion) {
         // 2. DICTAMEN Y TRAZABILIDAD
         content.push(..._pdfHojaDictamen(casos, ncr, huellas, _pdfMigasPrueba(contextInfo, test.name), 'DICTAMEN'));
 
-        // 3. EL CASO: bloque con sus pasos y una hoja por captura
-        content.push(..._pdfSeccionCaso(casos[0], contextInfo));
+        // 3. EL CASO: tabla de pasos y, a continuación, una hoja por captura
+        content.push(..._pdfSeccionCaso(casos[0], contextInfo, { saltoAntes: true }));
+        content.push(..._pdfHojasCaptura([{ caso: casos[0], contextInfo }]));
 
         // 4. CONCLUSIÓN
         content.push(...buildConclusionAndHashPage(conclusion, null, contextInfo));
@@ -1393,6 +1394,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo) {
         if (p.origenHuella === 'servidor') nSrv++; else if (p.origenHuella === 'calculada') nCalc++; else nNo++;
     }));
     notas.push('Huella SHA-256 de cada captura (en su hoja): ' + nSrv + ' del servidor, ' + nCalc + ' calculadas al exportar sobre la imagen' + (nNo ? ', ' + nNo + ' no disponibles (sin imagen)' : '') + '. El índice completo de huellas está en el anexo de evidencias (AEX).');
+    notas.push('Los casos se presentan seguidos; las capturas, de a una por hoja, van después de los casos (cada ficha de paso enlaza a su hoja).');
     notas.forEach(n => c.push({ text: n, fontSize: PDF_TAM.chico, color: PDF_COLOR.textoSuave, margin: [0, 0, 0, 3] }));
     return c;
 }
@@ -1453,26 +1455,35 @@ function _pdfBloqueCaso(c, o) {
     if (c.ra) lineaContexto.push('Riesgo ' + c.ra + (c.nivel ? ' (' + c.nivel + ')' : ''));
     if (c.ejecutor) lineaContexto.push('Ejecutó ' + c.ejecutor);
     if (c.fechaDesde) lineaContexto.push(c.fechaDesde === c.fechaHasta ? 'el ' + c.fechaDesde : 'del ' + c.fechaDesde + ' al ' + c.fechaHasta);
-    const encabezado = {
+    // El encabezado del caso (titulo y linea de requisito/riesgo/ejecucion) va DENTRO de la tabla como filas de encabezado: asi pdfMake
+    // las mantiene pegadas a la primera fila de pasos (keepWithHeaderRows) y las repite si el caso sigue en otra hoja.
+    const span = (nodo) => { const fila = [Object.assign({ colSpan: N }, nodo)]; for (let i = 1; i < N; i++) fila.push({}); return fila; };
+    const filaTitulo = span({
         columns: [
             { text: c.id + ' · ' + c.nombre, fontSize: PDF_TAM.sub, bold: true, color: PDF_COLOR.secundario, width: '*' },
             { text: c.resultado || 'SIN RESULTADO', fontSize: PDF_TAM.sub, bold: true, color: _pdfColorResultado(c.resultado), width: 'auto', alignment: 'right' }
-        ],
-        margin: [0, 0, 0, 2]
-    };
-    const stack = [encabezado, { text: lineaContexto.join(' · '), fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 5] }];
+        ]
+    });
+    const filaContexto = span(PDF_TEMA.td(lineaContexto.join(' · '), { fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue }));
+    let nodo;
     if (pasosOk) {
-        stack.push({
-            table: { headerRows: 1, widths: widths, body: [cab].concat(filas), dontBreakRows: true },
-            layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout)
-        });
+        const cola = c.ncrs.map(n => span(PDF_TEMA.td([{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }, { text: n.descripcion }], { fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto })));
+        nodo = {
+            table: { headerRows: 3, keepWithHeaderRows: 1, widths: widths, body: [filaTitulo, filaContexto, cab].concat(filas, cola), dontBreakRows: true },
+            layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout),
+            margin: [0, 0, 0, 12]
+        };
     } else {
-        stack.push({ text: 'Este caso no tiene evidencias registradas.', fontSize: PDF_TAM.cuerpo, italics: true, color: PDF_COLOR.textoSuave });
+        nodo = {
+            stack: [
+                { text: c.id + ' · ' + c.nombre, fontSize: PDF_TAM.sub, bold: true, color: PDF_COLOR.secundario },
+                { text: lineaContexto.join(' · '), fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 5] },
+                { text: 'Este caso no tiene evidencias registradas.', fontSize: PDF_TAM.cuerpo, italics: true, color: PDF_COLOR.textoSuave }
+            ],
+            unbreakable: true, margin: [0, 0, 0, 12]
+        };
     }
-    c.ncrs.forEach(n => stack.push({ text: [{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }, { text: n.descripcion }], fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto, margin: [0, 4, 0, 0] }));
-    const nodo = { stack: stack, margin: [0, 0, 0, 12] };
-    if (alto <= limite) nodo.unbreakable = true;
-    if (opciones.saltoAntes !== false) nodo.pageBreak = 'before';
+    if (opciones.saltoAntes === true) nodo.pageBreak = 'before';
     return nodo;
 }
 
@@ -1623,10 +1634,19 @@ function _pdfHojaCaptura(c, p, contextInfo) {
     return [nodoMigas, Object.assign(tabla.nodo, { margin: [0, 0, 0, 8] }), cuerpo];
 }
 
-/** Todo un caso: su bloque y una hoja por captura. Devuelve los nodos para el contenido del PDF. */
+/** Bloque de un caso (los casos van seguidos en la hoja; el primero abre hoja con `saltoAntes`). */
 function _pdfSeccionCaso(c, contextInfo, o) {
-    const out = [_pdfBloqueCaso(c, o)];
-    c.pasos.forEach(p => out.push(..._pdfHojaCaptura(c, p, contextInfo)));
+    return [_pdfBloqueCaso(c, o)];
+}
+
+/**
+ * Hojas de captura grande (una por hoja) de varios casos, una detras de otra. Van JUNTAS despues de las tablas de los casos
+ * (no entre un caso y el siguiente) para no cortar la lectura de los casos; la ficha de cada paso enlaza a su hoja.
+ * `lista`: [{ caso, contextInfo }].
+ */
+function _pdfHojasCaptura(lista) {
+    const out = [];
+    lista.forEach(it => it.caso.pasos.forEach(p => out.push(..._pdfHojaCaptura(it.caso, p, it.contextInfo))));
     return out;
 }
 
@@ -2157,21 +2177,26 @@ async function exportFolder(groupId, userConclusion) {
         // 3. ÍNDICE JERÁRQUICO
         content.push(...buildFolderIndexPage(testsInFolder, group, contextInfo));
 
-        // 4. EVIDENCIAS Y CONCLUSIONES POR PRUEBA
+        // 4. EVIDENCIAS Y CONCLUSIONES POR PRUEBA: los casos van seguidos; las hojas de captura, juntas al final de la carpeta
+        const hojasCaptura = [];
+        let abreHoja = true;
         for (let testIdx = 0; testIdx < testsInFolder.length; testIdx++) {
             const test = testsInFolder[testIdx];
-            const isLastTest = testIdx === testsInFolder.length - 1;
 
-            // EL CASO: bloque con sus pasos y una hoja por captura (los ids de las hojas son únicos por prueba y paso)
-            content.push(..._pdfSeccionCaso(casos[testIdx], { ...contextInfo, testCode: test.name }));
-
-            // CONCLUSIÓN Y TRAZABILIDAD DE LA PRUEBA
-            // Solo agregar si la prueba está finalizada
-            // Si es la última prueba, NO agregar pageBreak para evitar página en blanco
-            if (test.finalized) {
-                content.push(...buildTestConclusionPage(test, contextInfo, true, isLastTest));
-            }
+            // EL CASO: tabla de pasos (los ids de las hojas de captura son únicos por prueba y paso)
+            const ctxTest = { ...contextInfo, testCode: test.name };
+            content.push(..._pdfSeccionCaso(casos[testIdx], ctxTest, { saltoAntes: abreHoja }));
+            hojasCaptura.push({ caso: casos[testIdx], contextInfo: ctxTest });
+            abreHoja = false;
         }
+
+        // CONCLUSIÓN Y TRAZABILIDAD DE CADA PRUEBA FINALIZADA (después de los casos, para que estos queden seguidos)
+        testsInFolder.filter(t => t.finalized).forEach((test, i, fin) => {
+            content.push(...buildTestConclusionPage(test, contextInfo, true, i === fin.length - 1));
+        });
+
+        // HOJAS DE CAPTURA (una por hoja), juntas después de los casos
+        content.push(..._pdfHojasCaptura(hojasCaptura));
 
         // 5. TABLA RESUMEN DE EVIDENCIAS (por prueba)
         content.push(...buildFolderEvidencesSummaryTable(testsInFolder, contextInfo));
@@ -3205,7 +3230,9 @@ async function exportProject() {
                 executorGlobal: exportData.ejecutor
             };
 
-            // 4.2 TESTS DE LA CARPETA
+            // 4.2 TESTS DE LA CARPETA: los casos van seguidos; conclusiones y hojas de captura después
+            const hojasCaptura = [];
+            let abreHoja = true;
             for (let testIdx = 0; testIdx < testsInFolder.length; testIdx++) {
                 const test = testsInFolder[testIdx];
 
@@ -3216,14 +3243,21 @@ async function exportProject() {
                     section: folder.name
                 };
 
-                // 4.2.1 EL CASO: bloque con sus pasos y una hoja por captura
-                content.push(..._pdfSeccionCaso(casoDe.get(test), contextInfo));
-
-                // 4.2.3 CONCLUSIÓN DEL TEST (si está finalizado)
-                if (test.finalized && test.conclusion) {
-                    content.push(...buildTestConclusionPage(test, contextInfo, false, true));
-                }
+                // 4.2.1 EL CASO: tabla de pasos
+                content.push(..._pdfSeccionCaso(casoDe.get(test), contextInfo, { saltoAntes: abreHoja }));
+                hojasCaptura.push({ caso: casoDe.get(test), contextInfo });
+                abreHoja = false;
             }
+
+            // 4.2.3 CONCLUSIÓN DE CADA TEST (si está finalizado)
+            testsInFolder.forEach(test => {
+                if (test.finalized && test.conclusion) {
+                    content.push(...buildTestConclusionPage(test, { ...folderContextInfo, testCode: test.name, section: folder.name }, false, true));
+                }
+            });
+
+            // 4.2.4 HOJAS DE CAPTURA (una por hoja), juntas después de los casos
+            content.push(..._pdfHojasCaptura(hojasCaptura));
 
             // 4.3 TABLA RESUMEN DE CARPETA
             content.push(...buildFolderEvidencesSummaryTable(testsInFolder, folderContextInfo, folder.id));
