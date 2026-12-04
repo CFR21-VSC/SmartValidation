@@ -248,6 +248,7 @@ def verificar_version_y_gamp(paquete: list, ctx: _Contexto) -> list:
 # ── 3. Citas normativas (tabla declarativa: agregar una regla es agregar una fila) ──
 
 _SEC = r'(?:§|secci[oó]n|sec\.|cap[ií]tulo|cap\.|ap[eé]ndice|appendix)'
+_RE_SEC = re.compile(_SEC, re.I)
 REGLAS_CITAS = (
     {'tipo': 'cita-anexo-vi', 'severidad': 'MAYOR',
      're': re.compile(r'\bAnexo\s{1,5}VI\b', re.I), 'contexto': None,
@@ -283,6 +284,9 @@ def verificar_citas(paquete: list, ctx: _Contexto) -> list:
         for r in REGLAS_CITAS:
             n, ejemplos, ubics = 0, [], []
             for ruta, t in textos:
+                # atajo: las reglas "con seccion" no pueden coincidir si el texto no nombra ninguna seccion
+                if r['tipo'].endswith('-con-seccion') and not _RE_SEC.search(t):
+                    continue
                 for m in _buscar(r['re'], t):
                     if r['contexto']:
                         ventana = t[max(0, m.start() - 200): m.end() + 200].lower()
