@@ -2103,6 +2103,23 @@
                     <label><input type="radio" name="exportType" value="project"> <span>Proyecto completo</span></label>
                 </div>
             </div>
+            <!-- Dictamen del protocolo: solo lo ve el administrador (js/gestor/dictamen-confirmacion.js) -->
+            <div class="form-group" id="dictamenAdminBox" style="display: none; padding: 12px; background: var(--vsc-gris-claro); border-left: 3px solid var(--vsc-verde); border-radius: 4px;">
+                <label for="dictProtocolo" style="font-weight: 600;">Dictamen del protocolo (administrador)</label>
+                <select id="dictProtocolo" style="width: 100%; padding: 8px 10px; margin-bottom: 8px;"></select>
+                <div id="dictEstado" style="font-size: 12px; margin-bottom: 8px; line-height: 1.4;"></div>
+                <label for="dictValor">Resultado a confirmar:</label>
+                <select id="dictValor" style="width: 100%; padding: 8px 10px; margin-bottom: 8px;">
+                    <option value="CUMPLE">Cumple</option>
+                    <option value="CUMPLE_OBSERVACIONES">Cumple con observaciones</option>
+                    <option value="CUMPLE_LIMITACIONES">Cumple con limitaciones aceptadas</option>
+                    <option value="NO_CUMPLE">No cumple</option>
+                </select>
+                <label for="dictComentario">Comentario <span id="dictComentarioObl" style="font-size: 11px;"></span></label>
+                <textarea id="dictComentario" rows="2" maxlength="1000" style="width: 100%; box-sizing: border-box; margin-bottom: 8px;" spellcheck="true" lang="es"></textarea>
+                <button type="button" class="btn-confirm" id="btnConfirmarDictamen">Confirmar dictamen</button>
+                <div id="dictMensaje" role="status" style="font-size: 12px; margin-top: 6px;"></div>
+            </div>
             <div class="form-group">
                 <label for="pdfSignerName">Nombre del firmante:</label>
                 <input type="text" id="pdfSignerName" placeholder="Nombre completo" spellcheck="true" lang="es">
@@ -3958,7 +3975,8 @@
     <script src="js/auth-ui.js"></script>
     <!-- El tema de documentos va ANTES: el informe de evidencias toma de ahi colores, letra, portada, encabezado y pie -->
     <script src="js/validation-suite/core/tema-documentos.js?v=20261204c"></script>
-    <script src="js/pdf-exportacion.js?v=20261204d"></script>
+    <script src="js/pdf-exportacion.js?v=20261205a"></script>
+    <script src="js/gestor/dictamen-confirmacion.js"></script>
     <script src="js/audit-trail.js"></script>
 
     <!-- Validation Suite (modulo nuevo) -->
