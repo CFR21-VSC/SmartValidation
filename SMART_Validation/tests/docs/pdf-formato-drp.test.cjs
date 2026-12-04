@@ -1,4 +1,4 @@
-// Formato DRP de los documentos (paso 2): el PDF se dibuja con UN tema (VS.tema, core/tema-documentos.js) por las piezas compartidas.
+// Formato DRP de los documentos (paso 2; el anexo de evidencias, el Tomo III y los dos layouts sueltos, paso 3): el PDF se dibuja con UN tema (VS.tema, core/tema-documentos.js) por las piezas compartidas.
 // Sin servidor: carga el motor en un Chromium sin cabeza (tests/docs/_motor-pdf.cjs) y mira la definicion que recibe pdfMake y el PDF.
 // Comprueba:
 //   A. (estatica) ningun archivo migrado conserva colores hex, tamanos de letra numericos, anchos 455 ni layouts en linea escritos a
@@ -20,15 +20,11 @@ let fallos = 0;
 const ok = (cond, msg) => { console.log((cond ? 'OK   ' : 'FALLA') + ' ' + msg); if (!cond) fallos++; };
 
 // ---------- A. estatica ----------
-// Archivos que todavia NO se migraron al tema (con su motivo). Quitar de la lista cuando se migren.
-const SIN_MIGRAR = {
-  'templates/aex.js': 'anexo de evidencias: tiene su propio paso despues de este',
-  'core/tomo-iii.js': 'Tomo III (anexo de evidencias): mismo paso del AEX'
-};
-// Layouts en linea que se dejan a proposito (forma que no cubre un layout con nombre): archivo -> cantidad.
+// Archivos que todavia NO se migraron al tema (con su motivo). Vacio desde el paso 3 (anexo de evidencias y Tomo III migrados).
+const SIN_MIGRAR = {};
+// Layouts en linea que se dejan a proposito (forma que no cubre un layout con nombre): archivo -> cantidad. Vacio desde el paso 3
+// (la tarjeta de estado del EVIR y la lista de firmantes de la portada del Libro pasaron a layoutCajaAcento y layoutReglaMarco del tema).
 const LAYOUTS_EN_LINEA = {
-  'templates/evir.js': 1,      // tarjeta con borde de 4 pt a izquierda y 2 pt a derecha, color por estado
-  'core/book-builder.js': 1,   // lista de firmantes de la portada: linea horizontal mas gruesa arriba y abajo
   'core/tema-documentos.js': 99
 };
 function archivosMigrados() {
