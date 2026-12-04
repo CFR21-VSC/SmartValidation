@@ -101,12 +101,14 @@ def test_ruta_inexistente_y_metodo_equivocado(srv):
     assert requests.get(srv.base + "/api/analytics/analyze", timeout=10).status_code == 405
 
 
-def test_una_falla_del_motor_es_500_json_y_el_servidor_sigue(srv):
-    # secciones que no es una lista: el motor revienta por dentro; el servidor contesta y sigue vivo
+def test_un_documento_con_forma_rota_no_voltea_el_analisis_y_el_servidor_sigue(srv):
+    # secciones que no es una lista: el motor saltea ese documento y contesta igual (antes era un 500).
+    # La respuesta 500 ante una excepcion del motor la cubre
+    # test_una_excepcion_inesperada_del_motor_no_sale_del_servidor.
     cuerpo = {"projectId": "P1", "documents": {"URS": {"secciones": "texto"}}, "generatingFor": "RA"}
     r = requests.post(srv.base + "/api/analytics/coherence-pack", json=cuerpo, timeout=30)
-    assert r.status_code == 500, r.text
-    assert r.json()["ok"] is False and "motor de análisis" in r.json()["error"].lower()
+    assert r.status_code == 200, r.text
+    assert r.json()["generatingFor"] == "RA"
     assert requests.get(srv.base + "/health", timeout=10).status_code == 200
     assert requests.get(srv.base + "/api/analytics/health", timeout=10).status_code == 200
 

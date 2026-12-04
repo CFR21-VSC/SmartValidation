@@ -1,0 +1,5 @@
+{
+ "descripcion": "Un segundo URS (clave urs-2) declara la version 2.0 del sistema; el resto del paquete dice 1.0.",
+ "estado": "OK",
+ "hallazgos": {"coherencia-paquete": ["version-sistema-distinta@URS-002"]}
+}

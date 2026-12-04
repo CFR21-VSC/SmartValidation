@@ -1,0 +1,5 @@
+{
+ "descripcion": "El URS salta de URS-002 a URS-004: falta URS-003.",
+ "estado": "OK",
+ "hallazgos": {"salto-de-secuencia": ["URS:URS-003"]}
+}

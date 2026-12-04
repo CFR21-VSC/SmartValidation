@@ -1,0 +1,8 @@
+{
+ "descripcion": "La MTR dice que URS-002 se prueba con TC-OQ-999, que no existe en ningun protocolo: URS-002 en realidad no tiene prueba.",
+ "estado": "GAPS_FOUND",
+ "hallazgos": {
+  "urs-sin-prueba": ["URS-002"],
+  "coherencia-paquete": ["mtr-cita-tc-inexistente@MTR-001"]
+ }
+}

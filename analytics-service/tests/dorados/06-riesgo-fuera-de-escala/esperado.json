@@ -1,0 +1,4 @@
+{
+ "descripcion": "RA-002 tiene S=7 (la escala v1 llega a 3) y RA-003 tiene un D que no es un numero. RA-001 esta bien.",
+ "hallazgos": {"riesgo-fuera-de-escala": ["RA-002", "RA-003"]}
+}

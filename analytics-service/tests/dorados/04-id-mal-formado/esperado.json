@@ -1,0 +1,5 @@
+{
+ "descripcion": "Ids mal formados: urs-002 (minuscula), URS-3 (sin ceros), URS-004b (ilegible) y TC-OQ-3. Los legibles se leen igual y cubren sus requisitos.",
+ "estado": "OK",
+ "hallazgos": {"id-mal-formado": ["urs-002", "URS-3", "URS-004b", "TC-OQ-3"]}
+}

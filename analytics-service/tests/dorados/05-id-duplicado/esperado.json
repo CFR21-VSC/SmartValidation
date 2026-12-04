@@ -1,0 +1,5 @@
+{
+ "descripcion": "URS-002 aparece dos veces en el URS y RA-002 dos veces en el RA.",
+ "estado": "OK",
+ "hallazgos": {"id-duplicado": ["URS-002", "RA-002"]}
+}

@@ -1,0 +1,5 @@
+{
+ "descripcion": "RA-001 vale 27 (ALTO) y su prueba es Basica: exige Exhaustiva.",
+ "estado": "WARNINGS",
+ "hallazgos": {"profundidad-insuficiente": ["TC-OQ-001"]}
+}

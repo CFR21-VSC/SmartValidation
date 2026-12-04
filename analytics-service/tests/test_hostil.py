@@ -229,3 +229,33 @@ def test_coherencia_paquete_muchos_textos_largos_usan_el_presupuesto():
     r, dt = _medir(lambda: cp.verificar(docs))
     assert dt < TOPE_S, f'tardo {dt:.1f} s'
     assert any('muy largos' in n for n in r['notas'])
+
+
+# ── Lector unico de ids (paso 3.1): textos hostiles en las celdas que se leen como ids ──────────────────────
+
+_HOSTILES_IDS = {
+    'guiones': 'URS' + '-' * 900_000 + '001',
+    'ids-pegados': 'URS-001,' * 120_000,
+    'rangos': 'TC-OQ-014 a ' * 70_000,
+    'guion-largo': 'RA\u2014' * 200_000,
+    'ancho-completo': '\uff35\uff32\uff33-\uff10\uff10\uff11 ' * 80_000,
+    'invisibles': 'URS\u200b-\u200b001' * 120_000,
+    'sustituto': '\ud800URS-001 ' * 100_000,
+}
+
+
+@pytest.mark.parametrize('nombre', sorted(_HOSTILES_IDS))
+def test_lector_de_ids_texto_hostil_via_motor(nombre):
+    t = _HOSTILES_IDS[nombre][:900_000]
+    docs = {'urs': {'secciones': [{'tipo': 'tabla', 'filas': [['URS-001', 'a', 'b', 'M', 'ALTA'], [t, 'a', 'b', 'M', 'ALTA']]}]},
+            'ra': {'secciones': [{'tipo': 'tabla', 'filas': [{'id': 'RA-001', 'urs': t, 'S': 1, 'P': 1, 'D': 1}]}]},
+            'poq': {'secciones': [{'tipo': 'tabla-test-case', 'tcs': [
+                {'tcId': 'TC-OQ-001', 'ursVinculados': t, 'raVinculado': t},
+                {'tcId': 'TC-OQ-002', 'ursVinculados': [t, t], 'raVinculado': 'RA-001'}]}]},
+            'mtr': {'secciones': [{'tipo': 'tabla-trazabilidad', 'filas': [
+                {'ursId': 'URS-001', 'tcIq': t, 'tcOq': t, 'tcPq': t}]}]}}
+    for ruta, cuerpo in (('/analyze', {'projectId': 'P', 'documents': docs}),
+                         ('/coherence-pack', {'projectId': 'P', 'documents': docs, 'generatingFor': 'POQ'})):
+        (estado, _), dt = _medir(lambda: motor.responder('POST', ruta, cuerpo))
+        assert dt < TOPE_S, f'{nombre} {ruta} tardo {dt:.1f} s'
+        assert estado in (200, 422)

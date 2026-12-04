@@ -19,12 +19,16 @@ Un salto (RA-001, RA-003 sin RA-002) es una no-conformidad.
 import re
 from typing import Any
 
+from . import identificadores as ident
+from .documentos import agrupar_por_tipo, sanear
 from .riesgo import (
     riesgos_fuera_de_escala, componentes_ira, leer_hlra, riesgos_evra, escala_de_documento,
 )
 
 
-# ── Patrones de ID (deben coincidir con tracer.py) ────────────────────────────
+# ── Patrones de ID ────────────────────────────────────────────────────────────
+# Desde el paso 3.1 los ids se leen con identificadores.py (lector unico). Los patrones de abajo, `_ID_FLEX_RE`,
+# `_ID_LOOKS_RE` y `_prefix_canonico` ya no se usan en este modulo (quedan hasta que se apruebe retirarlos).
 
 _URS_RE    = re.compile(r'^URS-(\d{1,9})$')
 _URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
@@ -59,21 +63,14 @@ def _prefix_canonico(g: str) -> str:
 
 def _parse_id(raw: str):
     """(prefijo, numero, id canonico, ya_estaba_en_formato_canonico) o None si no se puede leer."""
-    m = _ID_FLEX_RE.match(str(raw))
-    if not m:
-        return None
-    pref, n = _prefix_canonico(m.group(1)), int(m.group(2))
-    canon = f"{pref}-{n:03d}"
-    return pref, n, canon, str(raw) == canon
+    i = ident.identificar(raw)
+    return (i.familia, i.numero, i.canonico, i.exacto) if i else None
 
 
 def _family(raw: str):
     """Prefijo canonico al que pertenece un texto que parece un id (aunque este mal formado), o None."""
     p = _parse_id(raw)
-    if p:
-        return p[0]
-    m = _ID_LOOKS_RE.match(str(raw))
-    return _prefix_canonico(m.group(1)) if m else None
+    return p[0] if p else ident.parece_id(raw)
 
 
 def _cell(v: Any) -> str:
@@ -223,17 +220,16 @@ def _ra_urs_links(ra_doc: dict) -> dict[str, list[str]]:
         for fila in sec.get('filas', []):
             if isinstance(fila, dict):
                 ra_id = str(fila.get('id', '')).strip()
-                urs_raw = str(fila.get('urs', fila.get('ursVinculados', '')))
+                urs_raw = fila.get('urs', fila.get('ursVinculados', ''))
             elif isinstance(fila, list) and len(fila) >= 2:
                 ra_id = _cell(fila[0])
                 urs_raw = _cell(fila[1])
             else:
                 continue
-            if not _RA_RE.match(ra_id):
+            i = ident.identificar(ra_id)
+            if not i or i.familia != 'RA':
                 continue
-            refs = [u.strip() for u in re.split(r'[|,;/\s]+', urs_raw)
-                    if (_URS_RE.match(u.strip()) or _URS_NF_RE.match(u.strip()))]
-            links[ra_id] = refs
+            links[i.canonico] = ident.leer_referencias(urs_raw, ident.FAMILIAS_URS)
     return links
 
 
@@ -247,13 +243,9 @@ def _tc_links(doc: dict) -> list[dict]:
             if not parsed or parsed[0] not in ('TC-IQ', 'TC-OQ', 'TC-PQ'):
                 continue
             tc_id = parsed[2]
-            urs_raw = tc.get('ursVinculados', tc.get('ursId', ''))
-            if isinstance(urs_raw, list):
-                urs_ids = [u for u in urs_raw if _URS_RE.match(str(u)) or _URS_NF_RE.match(str(u))]
-            else:
-                urs_ids = [u.strip() for u in re.split(r'[,;/\s]+', str(urs_raw))
-                           if _URS_RE.match(u.strip()) or _URS_NF_RE.match(u.strip())]
-            ra_id = str(tc.get('raVinculado', tc.get('raId', ''))).strip()
+            urs_ids = ident.leer_referencias(tc.get('ursVinculados', tc.get('ursId', '')), ident.FAMILIAS_URS)
+            ra = ident.identificar(str(tc.get('raVinculado', tc.get('raId', ''))).strip())
+            ra_id = ra.canonico if ra and ra.familia == 'RA' else ''
             tcs.append({'tcId': tc_id, 'ursVinculados': urs_ids, 'raVinculado': ra_id})
     return tcs
 
@@ -271,7 +263,7 @@ def build_coherence_pack(
     """
 
     # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('URS' o 'urs').
-    documents = {str(k).upper(): v for k, v in (documents or {}).items()}
+    documents = {str(k).upper(): v for k, v in sanear(documents)[0].items()}
     generating_for = str(generating_for or '').strip().upper()
 
     # 1. Cosechar todos los IDs por prefijo
@@ -303,10 +295,9 @@ def build_coherence_pack(
     origen: dict[str, set] = {}
     exactos: set[str] = set()   # ids que aparecen escritos en formato canonico
 
-    for doc_type in DOC_ORDER:
-        doc = documents.get(doc_type)
-        if not doc or not isinstance(doc, dict):
-            continue
+    # Documentos repetidos del mismo tipo ('urs-2', 'piq-mod1'): se leen todos, el base primero.
+    grupos = agrupar_por_tipo(documents)
+    for doc_type, doc in [(t, d) for t in DOC_ORDER for d in grupos.get(t.lower(), [])]:
 
         if doc_type == 'URS':
             ids_doc = _ids_urs(doc)
@@ -392,11 +383,11 @@ def build_coherence_pack(
     # Lo mismo para IRA, HLRA y EVRA: la escala es una sola (riesgo.py).
     from .tracer import _extract_ra_risks
     ra_doc = documents.get('RA')
-    if isinstance(ra_doc, dict) and ra_doc:
-        blocking.extend(riesgos_fuera_de_escala(ra_doc, _extract_ra_risks(ra_doc), 'RA'))
+    for d in grupos.get('ra', []):
+        blocking.extend(riesgos_fuera_de_escala(d, _extract_ra_risks(d), 'RA'))
     ira_doc = documents.get('IRA')
-    if isinstance(ira_doc, dict) and ira_doc:
-        blocking.extend(riesgos_fuera_de_escala(ira_doc, componentes_ira(ira_doc), 'IRA'))
+    for d in grupos.get('ira', []):
+        blocking.extend(riesgos_fuera_de_escala(d, componentes_ira(d), 'IRA'))
     hlra_doc = documents.get('HLRA')
     if isinstance(hlra_doc, dict) and hlra_doc:
         hl = leer_hlra(hlra_doc)
@@ -418,10 +409,11 @@ def build_coherence_pack(
 
     for tc in all_tc_details:
         for urs_id in tc['ursVinculados']:
-            if _TC_IQ_RE.match(tc['tcId']):  urs_with_iq.add(urs_id)
-            elif _TC_OQ_RE.match(tc['tcId']): urs_with_oq.add(urs_id)
-            elif _TC_PQ_RE.match(tc['tcId']): urs_with_pq.add(urs_id)
-        if tc['raVinculado'] and _RA_RE.match(tc['raVinculado']):
+            fase = ident.prefijo_de(tc['tcId'])
+            if fase == 'TC-IQ':  urs_with_iq.add(urs_id)
+            elif fase == 'TC-OQ': urs_with_oq.add(urs_id)
+            elif fase == 'TC-PQ': urs_with_pq.add(urs_id)
+        if tc['raVinculado']:
             ra_with_tc.add(tc['raVinculado'])
 
     all_urs_ids = seq_urs['existing'] + seq_urs_nf['existing']
@@ -443,7 +435,7 @@ def build_coherence_pack(
                     'severity': 'CRITICO',
                 })
         ra_id = tc['raVinculado']
-        if ra_id and _RA_RE.match(ra_id) and ra_id not in all_ra_ids:
+        if ra_id and ra_id not in all_ra_ids:
             reference_errors.append({
                 'tcId':  tc['tcId'],
                 'issue': f"Referencia a {ra_id} que NO existe en el RA",

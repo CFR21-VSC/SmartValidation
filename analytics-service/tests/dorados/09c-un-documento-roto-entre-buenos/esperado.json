@@ -1,0 +1,5 @@
+{
+ "descripcion": "El RA llega como una lista (roto). El resto se analiza: URS-002 no tiene prueba.",
+ "estado": "GAPS_FOUND",
+ "hallazgos": {"urs-sin-prueba": ["URS-002"]}
+}

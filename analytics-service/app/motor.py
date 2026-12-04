@@ -15,6 +15,7 @@ import zipfile
 from typing import Any, Optional
 
 from . import coherencia_paquete, tracer
+from .documentos import sanear
 from .cascade_checker import check_cascade
 from .coherence_pack import build_coherence_pack
 from .reg_matrix import build_reg_matrix
@@ -121,6 +122,9 @@ def analizar(cuerpo: Any) -> dict:
     reg_mat = build_reg_matrix(documents)
     # Coherencia del paquete: avisos que no bloquean nada; bajan la nota de forma moderada (ver PENALIZACION_NOTA).
     paquete = coherencia_paquete.verificar(documents)
+    # Documentos con forma imposible: se saltean (los modulos los ignoran) y se anotan en las notas ya existentes.
+    for clave in sanear(documents)[1]:
+        paquete['notas'].append(f'Se salteó el documento "{clave}": no tiene forma de documento (se esperaba un objeto).')
     score = result['score']
     if result['status'] != 'NO_DATA' and paquete['penalizacion']:
         score = max(0, score - paquete['penalizacion'])

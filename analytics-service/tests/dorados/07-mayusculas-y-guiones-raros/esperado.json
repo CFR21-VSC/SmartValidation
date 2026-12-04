@@ -1,0 +1,5 @@
+{
+ "descripcion": "Los mismos ids escritos en minuscula, con espacio y con guion medio: se leen igual (no hay referencias rotas ni requisitos sin prueba) pero se informan como mal formados.",
+ "estado": "OK",
+ "hallazgos": {"id-mal-formado": ["urs-001", "URS 002", "URS\u2013003", "ra-001", "tc-oq-001", "TC OQ 002", "TC\u2013OQ\u2013003"]}
+}

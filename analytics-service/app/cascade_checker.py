@@ -8,6 +8,8 @@ Cadena: HLRA → VP → URS → RA → (IRA → PIQ) → (VP scope → protocolo
 
 import re
 from typing import Any
+from . import identificadores as ident
+from .documentos import sanear
 from .models import CascadeIssue
 from .riesgo import leer_hlra, escala_de_documento
 
@@ -76,21 +78,20 @@ def _iro_from_text(doc: dict) -> int | None:
 
 def _count_urs_ids(urs_doc: dict) -> int:
     count = 0
-    pat = re.compile(r'^URS(-NF)?-\d+$')
     for sec in urs_doc.get('secciones', []):
         for fila in sec.get('filas', []):
             if not isinstance(fila, list) or not fila:
                 continue
             cell = fila[0]
             txt = str(cell.get('text', cell) if isinstance(cell, dict) else cell).strip()
-            if pat.match(txt):
+            i = ident.identificar(txt)
+            if i and i.familia in ident.FAMILIAS_URS:
                 count += 1
     return count
 
 
 def _count_components(ira_doc: dict) -> int:
     count = 0
-    pat = re.compile(r'^COMP-', re.I)
     for sec in ira_doc.get('secciones', []):
         for fila in sec.get('filas', []):
             comp_id = ''
@@ -99,7 +100,7 @@ def _count_components(ira_doc: dict) -> int:
             elif isinstance(fila, list) and fila:
                 cell = fila[0]
                 comp_id = str(cell.get('text', cell) if isinstance(cell, dict) else cell).strip()
-            if pat.match(comp_id):
+            if ident.normalizar_texto(comp_id).startswith('COMP-'):
                 count += 1
     return count
 
@@ -461,7 +462,7 @@ def check_cascade(documents: dict[str, Any]) -> list[CascadeIssue]:
     issues: list[CascadeIssue] = []
 
     # Contrato de claves: se aceptan los tipos en mayuscula o minuscula ('HLRA' o 'hlra').
-    documents = {str(k).lower(): v for k, v in (documents or {}).items()}
+    documents = {str(k).lower(): v for k, v in sanear(documents)[0].items()}
 
     hlra = documents.get('hlra', {})
     vp   = documents.get('vp',   {})
