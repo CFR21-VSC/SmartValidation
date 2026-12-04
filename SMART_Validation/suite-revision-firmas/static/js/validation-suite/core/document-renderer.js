@@ -189,6 +189,90 @@
     }
 
     /**
+     * Estado de marca de agua de un documento: 'approved' | 'in_review' | 'draft' | 'none'.
+     * Segun el estado que declara el propio JSON; con un proyecto activo el PDF sale sin marca de estado
+     * (asi se comportaba cuando el estado local, que nunca cambiaba, devolvia siempre "borrador").
+     * 'none' y 'draft' = sin marca de agua. Lo usan la exportacion individual y el Libro de Validacion.
+     */
+    function estadoMarcaAgua(data) {
+        const hayProyectoActivo = !!(VS.projects && VS.projects.getActiveId && VS.projects.getActiveId());
+        if (hayProyectoActivo) return 'draft';
+        const rawEstado = (data.document && (data.document.estado || data.document.status)) ||
+                          data.estado ||
+                          (data.metadata && data.metadata.estado);
+        if (rawEstado) {
+            const s = String(rawEstado).toLowerCase().replace(/[\s-]/g, '_');
+            if (s === 'aprobado' || s === 'approved' || s === 'locked') return 'approved';
+            if (s === 'en_revision' || s === 'in_review' || s === 'revision') return 'in_review';
+            if (s === 'borrador' || s === 'draft') return 'draft';
+        }
+        return 'none';
+    }
+
+    /**
+     * Arma el contenido pdfMake de UN documento (portada + control/aprobaciones + firmas selladas + trazabilidad +
+     * contenido del tipo), ya clonado y saneado. Es el camino unico: renderDocument lo usa para la exportacion
+     * individual y book-builder para cada capitulo del Libro, de modo que un documento se ve igual suelto y en el Libro.
+     * Sincrono: el logo debe estar cargado antes (renderDocument y el Libro lo cargan).
+     * @param {Object} data - JSON del documento
+     * @param {string} [tipo] - tipo del documento si el JSON no trae `type` (el Libro conoce el tipo de cada entrada)
+     * @returns {Array} nodos pdfMake (ningun objeto compartido con `data`)
+     */
+    function armarContenidoDocumento(data, tipo) {
+        tipo = (data && data.type) || tipo;
+        if (!data || !tipo) throw new Error('JSON invalido: falta el campo "type"');
+        const renderer = VS.renderers[tipo];
+        if (!renderer) {
+            throw new Error(`No hay renderer registrado para el tipo "${tipo}". Tipos disponibles: ${Object.keys(VS.renderers).join(', ') || '(ninguno)'}`);
+        }
+        const tb = VS.templateBase;
+        if (!tb) throw new Error('templateBase no esta cargado. Verifica el orden de scripts.');
+
+        // 1. Portada
+        const cover = tb.buildCoverPage(data);
+        // 2. Control de cambios + Matriz de aprobaciones
+        const controlAndAppr = tb.buildControlAndApprovalsPage(data);
+        // 3. TRAZABILIDAD DOCUMENTAL (auto-inyectada si data.trazabilidad.schemaVersion === '2.0')
+        //    Aplica universalmente a todos los doc types — auditor ve la cadena de
+        //    referencias antes de leer la sección 1. Si trazabilidad es v1 (strings)
+        //    o ausente, el helper devuelve [] y no se inserta nada.
+        const trazabilidadBlock = (VS.shared && VS.shared.renderTrazabilidadDetallada)
+            ? VS.shared.renderTrazabilidadDetallada(data, tb)
+            : [];
+        // 3b. Firmas electrónicas selladas (Suite de Firmas): solo si el dato viene y no está vacío;
+        //     sin él, la definición pdfMake queda idéntica a la anterior.
+        const sealedBlock = (Array.isArray(data._sealedSigners) && data._sealedSigners.length > 0
+            && VS.shared && VS.shared.renderSealedSigners)
+            ? VS.shared.renderSealedSigners(data._sealedSigners, tb)
+            : [];
+        if (sealedBlock.length) sealedBlock[sealedBlock.length - 1].pageBreak = 'after';
+        // 4. Contenido específico del tipo de documento
+        const specific = renderer(data) || [];
+
+        // Clon profundo: los renderers de sección devuelven a menudo referencias directas
+        // a objetos guardados dentro de `data` (el documento editable en memoria, p.ej. el
+        // JSON detrás de "Vista documento"). pdfMake MUTA los nodos que recibe durante el
+        // layout — les agrega _margin, positions, pageBreakCalculated, startPosition, etc. —
+        // y sanitizeContentTree() de acá abajo también modifica en el lugar. Sin clonar antes
+        // de eso, cada preview o descarga iba dejando esa "basura" interna de pdfMake pegada
+        // al documento que se sigue editando, y si se guardaba así quedaba persistida (se veía
+        // como JSON crudo en vez del texto/tabla real). El clon tambien evita el defecto de
+        // pdfMake de reutilizar un mismo nodo en dos lugares (el Libro arma varios documentos).
+        const content = clonarArbol(
+            [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
+        );
+
+        // Sanitizar todo el árbol de contenido: pdfMake crashea con undefined en celdas de tabla
+        sanitizeContentTree(content);
+        // Columnas de identificadores (TC-OQ-029...) con ancho suficiente para no partirse en varios renglones.
+        if (tb.vsAjustarColumnasId) tb.vsAjustarColumnasId(content);
+        // Sustituir los glifos que la fuente embebida no cubre (saldrían como cuadrito).
+        // Va sobre el clon, nunca sobre el documento original.
+        sanitizeGlyphs(content);
+        return content;
+    }
+
+    /**
      * Renderiza un documento completo a partir de su JSON.
      * @param {Object} data - JSON del documento (con type, package, document, etc.)
      * @param {Object} [options]
@@ -218,59 +302,10 @@
             await tryAutoLoadLogo();
         }
 
-        // 1. Portada
-        const cover = tb.buildCoverPage(data);
-        // 2. Control de cambios + Matriz de aprobaciones
-        const controlAndAppr = tb.buildControlAndApprovalsPage(data);
-        // 3. TRAZABILIDAD DOCUMENTAL (auto-inyectada si data.trazabilidad.schemaVersion === '2.0')
-        //    Aplica universalmente a todos los doc types — auditor ve la cadena de
-        //    referencias antes de leer la sección 1. Si trazabilidad es v1 (strings)
-        //    o ausente, el helper devuelve [] y no se inserta nada.
-        const trazabilidadBlock = (VS.shared && VS.shared.renderTrazabilidadDetallada)
-            ? VS.shared.renderTrazabilidadDetallada(data, tb)
-            : [];
-        // 3b. Firmas electrónicas selladas (Suite de Firmas): solo si el dato viene y no está vacío;
-        //     sin él, la definición pdfMake queda idéntica a la anterior.
-        const sealedBlock = (Array.isArray(data._sealedSigners) && data._sealedSigners.length > 0
-            && VS.shared && VS.shared.renderSealedSigners)
-            ? VS.shared.renderSealedSigners(data._sealedSigners, tb)
-            : [];
-        if (sealedBlock.length) sealedBlock[sealedBlock.length - 1].pageBreak = 'after';
-        // 4. Contenido específico del tipo de documento
-        const specific = renderer(data) || [];
-
-        // Clon profundo: los renderers de sección devuelven a menudo referencias directas
-        // a objetos guardados dentro de `data` (el documento editable en memoria, p.ej. el
-        // JSON detrás de "Vista documento"). pdfMake MUTA los nodos que recibe durante el
-        // layout — les agrega _margin, positions, pageBreakCalculated, startPosition, etc.
-        // (ver el comentario más abajo sobre por qué getBlob() se llama una sola vez, por
-        // la misma razón) — y sanitizeContentTree() de acá abajo también modifica en el
-        // lugar. Sin clonar antes de eso, cada preview o descarga iba dejando esa "basura"
-        // interna de pdfMake pegada al documento que se sigue editando, y si se guardaba
-        // así quedaba persistida (se veía como JSON crudo en vez del texto/tabla real).
-        const content = clonarArbol(
-            [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
-        );
-
-        // Marca de agua según el estado que declara el propio JSON del documento.
-        // Con un proyecto activo el PDF sale sin marca de agua de estado (así se comportaba cuando el
-        // estado local, que nunca cambiaba, devolvía siempre "borrador"); sin proyecto se usa el del JSON.
-        // 'none' y 'draft' = sin marca de agua.
-        let wfState = 'none';
-        const hayProyectoActivo = !!(VS.projects && VS.projects.getActiveId && VS.projects.getActiveId());
-        if (hayProyectoActivo) {
-            wfState = 'draft';
-        } else {
-            const rawEstado = (data.document && (data.document.estado || data.document.status)) ||
-                              data.estado ||
-                              (data.metadata && data.metadata.estado);
-            if (rawEstado) {
-                const s = String(rawEstado).toLowerCase().replace(/[\s-]/g, '_');
-                if (s === 'aprobado' || s === 'approved' || s === 'locked') wfState = 'approved';
-                else if (s === 'en_revision' || s === 'in_review' || s === 'revision') wfState = 'in_review';
-                else if (s === 'borrador' || s === 'draft') wfState = 'draft';
-            }
-        }
+        // Contenido del documento (portada, control, firmas selladas, trazabilidad y especifico), clonado y saneado:
+        // el MISMO camino que usa el Libro de Validacion para cada capitulo.
+        const content = armarContenidoDocumento(data);
+        const wfState = estadoMarcaAgua(data);
 
         // Definir el documento pdfMake
         const docDefinition = {
@@ -302,14 +337,6 @@
 
         // Nombre del archivo
         const fileName = options.fileName || `${tb.getDocumentCode(data).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-
-        // Sanitizar todo el árbol de contenido: pdfMake crashea con undefined en celdas de tabla
-        sanitizeContentTree(docDefinition.content);
-        // Columnas de identificadores (TC-OQ-029...) con ancho suficiente para no partirse en varios renglones.
-        if (tb.vsAjustarColumnasId) tb.vsAjustarColumnasId(docDefinition.content);
-        // Sustituir los glifos que la fuente embebida no cubre (saldrían como cuadrito).
-        // Va sobre el clon, nunca sobre el documento original.
-        sanitizeGlyphs(docDefinition.content);
 
         // Generar
         return new Promise((resolve, reject) => {
@@ -441,6 +468,8 @@
 
     // Export al global
     VS.renderDocument = renderDocument;
+    VS.armarContenidoDocumento = armarContenidoDocumento;
+    VS.estadoMarcaAgua = estadoMarcaAgua;
     VS.registerRenderer = registerRenderer;
     VS.validateDocumentJson = validateDocumentJson;
     VS.fetchPartnerBranding = fetchPartnerBranding;

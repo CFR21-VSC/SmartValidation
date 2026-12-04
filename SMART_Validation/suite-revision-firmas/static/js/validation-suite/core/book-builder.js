@@ -127,6 +127,15 @@
         return { tomo1, tomo2 };
     }
 
+    // Titulo de una seccion preliminar con un id: pdfMake solo avisa la pagina (pageBreakBefore) de los nodos con id
+    // que estan al nivel superior del contenido, asi que se devuelve una lista para expandir (...) en el contenido.
+    function tituloPreliminar(texto, id) {
+        const t = VS.templateBase.sectionTitle(texto);
+        const arr = Array.isArray(t) ? t : [t];
+        if (arr[0]) arr[0].id = id;
+        return arr;
+    }
+
     // ====================================================================
     // PORTADA DEL LIBRO
     //
@@ -481,7 +490,7 @@
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const out = [];
-        out.push(tb.sectionTitle('GLOSARIO DE TÉRMINOS'));
+        out.push(...tituloPreliminar('GLOSARIO DE TÉRMINOS', 'book-pre-glosario'));
         out.push({
             text: 'Glosario de términos técnicos y siglas utilizadas en el ciclo de validación documentado en este libro. Las definiciones siguen las convenciones de GAMP 5 (Second Edition 2022) y los marcos regulatorios complementarios.',
             fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.35,
@@ -548,7 +557,7 @@
         const gampCat = (firstDoc && firstDoc.data && firstDoc.data.document && firstDoc.data.document.gampCategory) || 'GAMP no declarado';
         const out = [];
 
-        out.push(tb.sectionTitle('MARCO REGULATORIO APLICADO'));
+        out.push(...tituloPreliminar('MARCO REGULATORIO APLICADO', 'book-pre-marco'));
 
         out.push({
             text: 'El ciclo de validación documentado en este libro se rige por los marcos normativos vigentes en industria farmacéutica regulada. La aplicación es proporcional al riesgo y categoría del sistema, conforme al principio de Computer Software Assurance (FDA CSA 2022).',
@@ -654,7 +663,7 @@
             : { text: 'Registro Maestro de Firmas: matriz consolidada de todas las firmas electrónicas del ciclo.' };
         const libroFirmasBullet = { text: 'Libro de Firmas: primer capítulo de la cascada -- declaración de conformidad de firma electrónica y firmas de cada documento sellado, con hash completo.' };
         return [
-            tb.sectionTitle('PREFACIO'),
+            ...tituloPreliminar('PREFACIO', 'book-pre-prefacio'),
             {
                 text: 'Este Libro de Validación consolida en un único documento navegable la totalidad de la evidencia del ciclo de validación del sistema. Contiene la cascada completa de los documentos producidos — desde el análisis de riesgo de alto nivel hasta el reporte maestro de cierre — más el registro consolidado de firmas electrónicas que las acompañan.',
                 fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
@@ -808,13 +817,15 @@
         // ── PRELIMINARES ──
         // Siempre están en las primeras páginas pero no tienen anchor propio.
         // Se usan números fijos / estimados de referencia.
+        // Paginas reales de cada preliminar (las registra pageBreakBefore en la 1ra pasada); sin ellas, estimadas.
+        const pre = opts._prelimPages || {};
         const prelims = [
             { label: '·', title: 'Portada del libro', page: 1, anchor: null },
-            { label: '·', title: 'Prefacio', page: 2, anchor: null },
-            { label: '·', title: 'Glosario de Términos', page: 3, anchor: null },
-            { label: '·', title: 'Marco Regulatorio Aplicado', page: 4, anchor: null },
-            { label: '·', title: 'Índice Maestro', page: 5, anchor: null },
-            { label: '·', title: tomo1.some(d => d.type === 'LIBRO_FIRMAS') ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: 6, anchor: null }
+            { label: '·', title: 'Prefacio', page: pre['book-pre-prefacio'] || 2, anchor: null },
+            { label: '·', title: 'Glosario de Términos', page: pre['book-pre-glosario'] || 3, anchor: null },
+            { label: '·', title: 'Marco Regulatorio Aplicado', page: pre['book-pre-marco'] || 4, anchor: null },
+            { label: '·', title: 'Índice Maestro', page: pre['book-pre-indice'] || 5, anchor: null },
+            { label: '·', title: tomo1.some(d => d.type === 'LIBRO_FIRMAS') ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 6, anchor: null }
         ];
 
         content.push({
@@ -905,7 +916,7 @@
         const C = tb.VS_COLORS;
         const out = [];
 
-        out.push(tb.sectionTitle('ÍNDICE MAESTRO'));
+        out.push(...tituloPreliminar('ÍNDICE MAESTRO', 'book-pre-indice'));
         out.push({
             text: 'Listado completo de los documentos del paquete con código, versión, fechas y fase del ciclo. Cada entrada es navegable.',
             fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
@@ -985,7 +996,7 @@
         const out = [];
         const hasLibroFirmas = packageDocs.some(d => d.type === 'LIBRO_FIRMAS');
 
-        out.push(tb.sectionTitle(hasLibroFirmas ? 'REGISTRO DE FIRMAS — ETAPAS NCR' : 'REGISTRO MAESTRO DE FIRMAS'));
+        out.push(...tituloPreliminar(hasLibroFirmas ? 'REGISTRO DE FIRMAS — ETAPAS NCR' : 'REGISTRO MAESTRO DE FIRMAS', 'book-pre-firmas'));
         out.push({
             text: hasLibroFirmas
                 ? 'Consolidación de las firmas por etapa de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). Las firmas generales de cada documento del ciclo están en el capítulo "Libro de Firmas", no acá.'
@@ -1288,36 +1299,25 @@
         const firstDoc = allDocs[0];
         const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
 
-        // Helper: renderea el contenido completo de un doc (cover + ctrl + traza + specific)
+        // Contenido completo de un doc (portada + control + firmas selladas + trazabilidad + tipo): el MISMO camino que la
+        // exportacion individual (VS.armarContenidoDocumento, en document-renderer.js), asi un documento se ve igual
+        // suelto y dentro del Libro. Un documento que falla no frena el Libro: deja un aviso en su lugar.
         function renderDocContent(doc) {
-            const out = [];
-            const renderer = VS.renderers[doc.type];
-            if (!renderer) {
-                out.push({
+            if (!VS.renderers[doc.type]) {
+                return [{
                     text: `[Renderer no registrado para tipo "${doc.type}"]`,
                     color: T.color.error, italics: true, margin: [0, 30, 0, 30]
-                });
-                return out;
+                }];
             }
             try {
-                const cover = tb.buildCoverPage(doc.data);
-                const ctrlAppr = tb.buildControlAndApprovalsPage(doc.data);
-                const trazabilidadBlock = (VS.shared && VS.shared.renderTrazabilidadDetallada)
-                    ? VS.shared.renderTrazabilidadDetallada(doc.data, tb)
-                    : [];
-                const specific = renderer(doc.data) || [];
-                out.push(...cover);
-                out.push(...ctrlAppr);
-                out.push(...trazabilidadBlock);
-                out.push(...specific);
+                return VS.armarContenidoDocumento(doc.data, doc.type);
             } catch (e) {
                 console.error('[book-builder] error al renderear', doc.type, e);
-                out.push({
+                return [{
                     text: `[Error al renderear ${doc.type}: ${e.message}]`,
                     color: T.color.error, italics: true, margin: [0, 30, 0, 30]
-                });
+                }];
             }
-            return out;
         }
 
         const content = [];
@@ -1424,9 +1424,20 @@
         // Página donde empieza el TOC (capturada en 1ra pasada, pasada en 2da).
         let tocPage = opts._tocPage || null;
 
-        function pageBreakBefore(currentNode) {
-            if (!currentNode || !currentNode.id) return false;
+        // Paginas de las secciones preliminares (id 'book-pre-*'), para el indice. Igual que chapterMap, puede venir de la 1ra pasada.
+        const prelimPages = (opts._prelimPages && typeof opts._prelimPages === 'object') ? opts._prelimPages : {};
+
+        function pageBreakBefore(currentNode, followingNodesOnPage) {
+            // Los nodos del Libro (con id) solo registran su pagina. El resto sigue la regla del PDF individual
+            // (un titulo no queda solo al pie de una pagina): asi un documento se parte igual suelto y en el Libro.
+            if (!currentNode || !currentNode.id) return T.pageBreakBefore(currentNode || {}, followingNodesOnPage || []);
             const id = currentNode.id;
+
+            if (id.indexOf('book-pre-') === 0) {
+                const pn = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
+                if (pn != null) prelimPages[id] = pn;
+                return false;
+            }
 
             // Detectar inicio del TOC → guardar su página para el link "↑ Índice".
             // Se actualiza en AMBAS pasadas del doble render: la 2da pasada tiene
@@ -1569,10 +1580,19 @@
                 lineHeight: 1.3
             }
         };
+        // Marca de agua por estado: pdfMake solo admite una por PDF, asi que el Libro la lleva cuando todos sus documentos con
+        // estado declarado coinciden en uno (APROBADO / EN REVISION), con la misma marca de la exportacion individual.
+        // Si los estados difieren, o hay un borrador, no lleva (nunca afirma un estado que no es de todos).
+        const estados = allDocs.map(d => VS.estadoMarcaAgua(d.data)).filter(e => e !== 'none');
+        if (estados.length > 0 && estados.every(e => e === estados[0])) {
+            const marca = T.marcaAgua(estados[0]);
+            if (marca) docDef.watermark = marca;
+        }
         // Exponer los mapas para que el caller pueda leerlos tras el 1er render
         // y pasarlos a la 2da pasada (header dinámico que requiere chapterMap populado).
         docDef._chapterMap = chapterMap;
         docDef._bluePages = bluePages;
+        docDef._prelimPages = prelimPages;
         docDef._tocPage = tocPage; // página del TOC → usado para linkToPage en footer
         return docDef;
     }
@@ -1640,6 +1660,7 @@
         const opts2 = Object.assign({}, opts, {
             _chapterMap: docDef1._chapterMap,
             _bluePages: docDef1._bluePages,
+            _prelimPages: docDef1._prelimPages,
             _tocPage: docDef1._tocPage
         });
         const docDef = buildDocDefinition(packageDocs, opts2);
