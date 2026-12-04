@@ -81,6 +81,29 @@ const quiere = (n) => { const a = process.argv.slice(2); return !a.length || a.i
       ok(sv.snapshot.groups[0].name === nombre0, 'P2: el servidor conserva la carpeta finalizada sin cambios');
       await ctx.close();
     }
+    // ===== P3. systemInfo de otra sesion =====
+    if (quiere('p3')) {
+      console.log('\n=== P3: datos del sistema cambiados por otra sesion ===');
+      const { ctx, p, id } = await abrirProyecto('Proyecto P3', false);
+      const sv = await J(`/api/projects/${id}/snapshot`);
+      const si = Object.assign({}, sv.snapshot.systemInfo, { notasProyecto: 'NOTA DE OTRA SESION', proveedor: 'Proveedor otra sesion' });
+      const r = await post(`/api/projects/${id}/snapshot/delta`, { baseRev: sv.rev, changes: { meta: { systemInfo: si } } });
+      ok(r.status === 200, 'P3: otra sesion cambio los datos del sistema (' + r.status + ')');
+      // Sondeo de la pantalla: sincroniza por diferencias y trae lo de la otra sesion
+      await p.evaluate((i) => window.VS.Storage.syncProject(i, JSON.parse(localStorage.getItem('vscTestsData_v3')), undefined, { force: true }), id);
+      const ve = await hasta(() => p.evaluate(() => document.getElementById('notasProyecto').value === 'NOTA DE OTRA SESION' && document.getElementById('proveedor').value === 'Proveedor otra sesion'), 15000);
+      ok(!!ve, 'P3: la pantalla muestra los datos del sistema de la otra sesion');
+      // Un guardado posterior (otra edicion) no los revierte en el servidor
+      await p.evaluate(() => { tests[0].name = 'Prueba 0 editada'; return saveToStorage(); });
+      await esperar(2500);
+      await p.evaluate((i) => window.VS.Storage.syncProject(i, JSON.parse(localStorage.getItem('vscTestsData_v3')), undefined, { force: true }), id);
+      await esperar(3000);
+      const fin = await J(`/api/projects/${id}/snapshot`);
+      ok(fin.snapshot.tests[0].name === 'Prueba 0 editada', 'P3: la edicion propia llego al servidor');
+      ok((fin.snapshot.systemInfo || {}).notasProyecto === 'NOTA DE OTRA SESION' && (fin.snapshot.systemInfo || {}).proveedor === 'Proveedor otra sesion', 'P3: el servidor conserva los datos del sistema de la otra sesion (no se revirtieron)');
+      await ctx.close();
+    }
+
   } catch (err) { console.log('ERROR', err && err.stack || err); fallos++; }
   finally {
     try { if (browser) await browser.close(); } catch (_) {}

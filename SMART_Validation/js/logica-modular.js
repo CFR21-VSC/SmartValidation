@@ -1983,6 +1983,21 @@ document.addEventListener('DOMContentLoaded', async function () {
             const ej = document.getElementById('ejecutor'); if (ej) ej.value = meta.executor;
             n++;
         }
+        // Datos del sistema y configuracion de exportacion (el resto de las claves meta que sincroniza el servidor): a los
+        // datos vivos y al formulario; si no, la pantalla seguia mostrando lo viejo y el siguiente delta lo revertia.
+        if (meta.systemInfo && typeof meta.systemInfo === 'object') {
+            const si = meta.systemInfo;
+            ['empresa', 'cliente', 'nombreSistema', 'codigoSistema', 'versionSistema', 'categoriaGamp', 'tipoSistema', 'proveedor',
+             'revisor', 'aprobador', 'auditor', 'fechaInicio', 'fechaCierre', 'notasProyecto'].forEach((k) => {
+                const el = document.getElementById(k); if (el) el.value = si[k] || '';
+            });
+            systemInfo = si;
+            n++;
+        }
+        if (meta.exportConfig && typeof meta.exportConfig === 'object') {
+            try { localStorage.setItem('drp_projectExportDefaults', JSON.stringify(meta.exportConfig)); } catch (_) {}
+            n++;
+        }
         if (n > 0 || conflicts.length) {
             try { renderTests(); } catch (_) {}
             try { if (typeof renderWorkArea === 'function') renderWorkArea(); } catch (_) {}
