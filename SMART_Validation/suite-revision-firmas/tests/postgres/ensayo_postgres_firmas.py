@@ -12,7 +12,7 @@ Contenedor propio: rftest-firmas-pg, publicado en 127.0.0.1:55433 (distinto del 
 que usa svtest-*). Se elimina al terminar, tambien si falla (salvo --mantener). Sale con 0 si todo paso.
 
 Pasos: (a) arranque y esquema; (b) recorrido de rutas; (c) agotamiento del pool; (d) conexion muerta (matar
-sesiones y reiniciar el contenedor); (e) transaccion sucia; (f) doble firma simultanea. Cada paso c-f arranca la
+sesiones y reiniciar el contenedor); (e) transaccion sucia; (f) doble firma simultanea; (g-i) firma vs borrar documento / reabrir / borrar proyecto. Cada paso c-f arranca la
 app de cero para que un defecto no contamine el siguiente.
 """
 import argparse
@@ -260,6 +260,7 @@ class Mundo:
         sufijo = os.urandom(3).hex()  # cada paso arranca con cuentas nuevas (la base se comparte entre pasos)
         self.drp = self.crear_usuario(f"drp-trabajo-{sufijo}", "drp")
         self.cli = self.crear_usuario(f"cliente-{sufijo}", "cliente")
+        self.cli2 = self.crear_usuario(f"cliente2-{sufijo}", "cliente")
 
     def crear_usuario(self, nombre, rol):
         s, js = pedir("POST", "/users", {"username": nombre, "email": f"{nombre}@example.com",
@@ -279,7 +280,7 @@ class Mundo:
                       cookie=self.sa)
         assert s == 200, f"PUT doc: {s} {js}"
         for quien in conceder:
-            u = self.drp if quien == "drp" else self.cli
+            u = {"drp": self.drp, "cli": self.cli, "cli2": self.cli2}[quien]
             s, js = pedir("POST", f"/users/{u['uid']}/grants",
                           {"project_id": proyecto, "doc_type": doc_type}, cookie=self.sa)
             assert s == 200, f"grant: {s} {js}"
@@ -300,9 +301,10 @@ class Mundo:
         assert s == 200, f"approval-round: {s} {js}"
 
 
-def firmar_revision(m, proyecto, huella, doc_type="HLRA"):
+def firmar_revision(m, proyecto, huella, doc_type="HLRA", quien="cli"):
+    u = m.cli2 if quien == "cli2" else m.cli
     return pedir("POST", f"/projects/{proyecto}/documents/{doc_type}/review-signatures",
-                 {"pin": PIN, "role_label": "Revisor", "content_fingerprint": huella}, cookie=m.cli["cookie"])
+                 {"pin": PIN, "role_label": "Revisor", "content_fingerprint": huella}, cookie=u["cookie"])
 
 
 def firmar_aprobacion(m, proyecto, huella, quien="cli", doc_type="HLRA"):
@@ -520,6 +522,136 @@ def paso_f():
            malos == 0, "; ".join(detalle[:3]))
 
 
+REPS_CARRERA = 25
+
+
+def _carrera(paso, nombre, preparar, accion_a, accion_b, invariante):
+    """Repite REPS_CARRERA veces: prepara datos, dispara a() y b() a la vez, y comprueba el invariante."""
+    malos, detalle = [], []
+    for i in range(REPS_CARRERA):
+        ctx = preparar(i)
+        res = rafaga(lambda k: accion_a(ctx) if k == 0 else accion_b(ctx), 2)
+        ra, rb = res
+        falla = []
+        if ra[0] >= 500 or ra[0] == 0 or rb[0] >= 500 or rb[0] == 0:
+            falla.append(f"5xx/red a={ra[0]} b={rb[0]}")
+        falla += invariante(ctx, ra, rb)
+        if falla:
+            malos.append(i)
+            detalle.append(f"#{i}: " + "; ".join(falla))
+    anotar(paso, nombre + f" ({REPS_CARRERA} repeticiones)", not malos,
+           f"{len(malos)} violaciones; " + " | ".join(detalle[:3]))
+
+
+def _firmas_de(proyecto):
+    return sql("SELECT count(*) FROM rf_review_signatures s JOIN rf_documents d ON d.id=s.document_id "
+               "WHERE d.project_id=%s AND s.invalidated_at IS NULL", [proyecto])[0][0]
+
+
+def _huerfanas():
+    return sql("SELECT count(*) FROM rf_review_signatures s LEFT JOIN rf_documents d ON d.id=s.document_id "
+               "WHERE d.id IS NULL")[0][0]
+
+
+def _inv_firma_vs_borrado(proyecto_de, doc_existe):
+    def inv(ctx, rfirma, rborrar):
+        p = proyecto_de(ctx)
+        f = []
+        if rfirma[0] == 200 and rborrar[0] == 200:
+            f.append("firma registrada (200) y borrado aceptado (200): firma perdida")
+        existe = doc_existe(p)
+        firmas = _firmas_de(p)
+        if rborrar[0] == 200 and existe:
+            f.append("borrado 200 pero el documento sigue")
+        if rfirma[0] == 200 and not existe:
+            f.append("firma 200 pero el documento no existe")
+        if rfirma[0] == 200 and existe and firmas != 1:
+            f.append(f"firma 200 pero firmas activas={firmas}")
+        if rfirma[0] != 200 and not (400 <= rfirma[0] < 500):
+            f.append(f"firma rechazada con {rfirma[0]}")
+        if rborrar[0] != 200 and not (400 <= rborrar[0] < 500):
+            f.append(f"borrado rechazado con {rborrar[0]}")
+        if _huerfanas():
+            f.append("firma sin documento")
+        return f
+    return inv
+
+
+def _hay_doc(p):
+    return sql("SELECT count(*) FROM rf_documents WHERE project_id=%s", [p])[0][0] > 0
+
+
+def paso_g():
+    """Firma vs borrar documento."""
+    arrancar_app()
+    m = Mundo()
+
+    def preparar(i):
+        p = f"ens-g-{i}"
+        return {"p": p, "h": m.documento(p)}
+
+    _carrera("g", "firma de revision vs borrar documento: nunca se pierde una firma registrada", preparar,
+             lambda c: firmar_revision(m, c["p"], c["h"]),
+             lambda c: pedir("DELETE", f"/projects/{c['p']}/documents/HLRA", cookie=m.sa),
+             _inv_firma_vs_borrado(lambda c: c["p"], _hay_doc))
+
+
+def paso_h():
+    """Firma vs reabrir."""
+    arrancar_app()
+    m = Mundo()
+
+    def preparar(i):
+        p = f"ens-h-{i}"
+        h = m.documento(p, conceder=("drp", "cli", "cli2"))
+        s, js = firmar_revision(m, p, h)
+        assert s == 200, f"firma previa: {s} {js}"
+        return {"p": p, "h": h}
+
+    def inv(ctx, rfirma, rreabrir):
+        p = ctx["p"]
+        f = []
+        if rreabrir[0] != 200 and not (400 <= rreabrir[0] < 500):
+            f.append(f"reabrir {rreabrir[0]}")
+        if rfirma[0] != 200 and not (400 <= rfirma[0] < 500):
+            f.append(f"firma {rfirma[0]}")
+        el = sql("SELECT edit_locked FROM rf_documents WHERE project_id=%s", [p])[0][0]
+        activas = _firmas_de(p)
+        if activas > 0 and not el:
+            f.append(f"{activas} firma(s) activa(s) con el documento editable (edit_locked=0)")
+        if rfirma[0] == 200 and rreabrir[0] == 200:
+            # la firma de cli2 es valida solo si ocurrio DESPUES de reabrir (entonces hay exactamente 1 activa)
+            if activas not in (0, 1):
+                f.append(f"firmas activas={activas}")
+        return f
+
+    _carrera("h", "firma de revision vs reabrir: nunca queda una firma activa sobre un documento editable", preparar,
+             lambda c: firmar_revision(m, c["p"], c["h"], quien="cli2"),
+             lambda c: pedir("POST", f"/projects/{c['p']}/documents/HLRA/reopen", {"reason": "ensayo"}, cookie=m.sa),
+             inv)
+
+
+def paso_i():
+    """Firma vs borrar proyecto."""
+    arrancar_app()
+    m = Mundo()
+
+    def preparar(i):
+        p = f"ens-i-{i}"
+        return {"p": p, "h": m.documento(p)}
+
+    def inv_base(ctx, rfirma, rborrar):
+        f = _inv_firma_vs_borrado(lambda c: c["p"], _hay_doc)(ctx, rfirma, rborrar)
+        if rborrar[0] == 200 and sql("SELECT count(*) FROM rf_projects WHERE id=%s", [ctx["p"]])[0][0]:
+            f.append("proyecto borrado (200) pero la fila sigue")
+        return f
+
+    _carrera("i", "firma de revision vs borrar proyecto: nunca se pierde una firma registrada", preparar,
+             lambda c: firmar_revision(m, c["p"], c["h"]),
+             lambda c: pedir("DELETE", f"/projects/{c['p']}", cookie=m.sa),
+             inv_base)
+
+
 def _tiene_columna(tabla, col):
     return bool(sql("SELECT 1 FROM information_schema.columns WHERE table_name=%s AND column_name=%s", [tabla, col]))
 
@@ -539,7 +671,9 @@ def main():
         levantar_pg()
         for nombre, fn in (("a) arranque y esquema", paso_a), ("b) recorrido de rutas", paso_b),
                            ("c) agotamiento del pool", paso_c), ("d) conexion muerta", paso_d),
-                           ("e) transaccion sucia", paso_e), ("f) doble firma simultanea", paso_f)):
+                           ("e) transaccion sucia", paso_e), ("f) doble firma simultanea", paso_f),
+                           ("g) firma vs borrar documento", paso_g), ("h) firma vs reabrir", paso_h),
+                           ("i) firma vs borrar proyecto", paso_i)):
             print(nombre, flush=True)
             try:
                 fn()

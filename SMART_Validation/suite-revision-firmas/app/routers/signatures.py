@@ -156,7 +156,9 @@ def sign_review(
         fresh = db.execute(
             "SELECT json_data, locked FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
         ).fetchone()
-        if not fresh or fresh["locked"]:
+        if not fresh:  # borrado mientras esperaba el lock
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+        if fresh["locked"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
         if body.content_fingerprint != _content_fingerprint(fresh["json_data"]):
             raise HTTPException(
@@ -494,7 +496,9 @@ def sign_approval(
         fresh_doc = db.execute(
             "SELECT json_data, locked FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
         ).fetchone()
-        if not fresh_doc or fresh_doc["locked"]:
+        if not fresh_doc:  # borrado mientras esperaba el lock
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+        if fresh_doc["locked"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
         if body.content_fingerprint != _content_fingerprint(fresh_doc["json_data"]):
             raise HTTPException(

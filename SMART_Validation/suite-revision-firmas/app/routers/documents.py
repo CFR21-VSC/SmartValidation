@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from .. import config, email_resend, validacion_bridge
 from ..audit import log_event, log_system_event
-from ..db import get_db
+from ..db import FOR_UPDATE, get_db
 from ..deps import (
     assert_owner_if_private, check_document_access, ensure_project_active, get_current_user,
     has_sign_access, is_ownerless_private, require_drp,
@@ -223,7 +223,12 @@ def delete_document(project_id: str, doc_type: str, user: dict = Depends(require
     # para la relectura, no el nombre público (ver nota junto a esa asignación en projects.py).
     db.execute("BEGIN IMMEDIATE")
     try:
-        fresh_doc = db.execute("SELECT locked FROM rf_documents WHERE id=?", (doc["id"],)).fetchone()
+        # FOR_UPDATE (Postgres; vacío en SQLite): toma el lock de la fila del documento ANTES de releer
+        # locked y la evidencia, como sign_review/sign_approval. Una firma simultánea entra antes (este
+        # borrado la ve y se rechaza con 409) o después (encuentra el documento ya borrado y recibe 404).
+        fresh_doc = db.execute(
+            "SELECT locked FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
+        ).fetchone()
         if not fresh_doc:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
         if fresh_doc["locked"]:
@@ -505,8 +510,10 @@ def reopen_document(
     # transacción real".
     db.execute("BEGIN IMMEDIATE")
     try:
+        # FOR_UPDATE: serializa con una firma simultánea (que toma el mismo lock): o la firma entra
+        # antes y esta reapertura la invalida, o entra después sobre el documento ya reabierto.
         fresh_doc = db.execute(
-            "SELECT locked, edit_locked, review_closed_at FROM rf_documents WHERE id=?", (doc["id"],)
+            "SELECT locked, edit_locked, review_closed_at FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
         ).fetchone()
         if not fresh_doc or fresh_doc["locked"]:
             raise HTTPException(

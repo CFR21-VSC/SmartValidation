@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from ..audit import log_system_event
-from ..db import get_db
+from ..db import FOR_UPDATE, get_db
 from ..deps import assert_owner_if_private, can_see_ownerless_private, get_current_user, has_any_grant_in_project, is_superadmin_fresh, require_drp
 from ..doc_order import sort_docs
 
@@ -496,6 +496,13 @@ def delete_project(project_id: str, user: dict = Depends(require_drp)):
     # público) -- ver la nota junto a esa asignación, arriba, sobre por qué.
     db.execute("BEGIN IMMEDIATE")
     try:
+        # FOR_UPDATE sobre TODOS los documentos del proyecto, en orden estable por id (sin cruzar
+        # bloqueos con otro borrado de proyecto), antes de releer sellado/evidencia: una firma
+        # simultánea (que bloquea un solo documento) entra antes y este borrado se rechaza, o entra
+        # después y encuentra el documento borrado. Sin interbloqueo posible: las firmas toman un
+        # único lock de documento y los borrados los toman en el mismo orden. Vacío en SQLite.
+        if FOR_UPDATE:
+            db.execute("SELECT id FROM rf_documents WHERE project_id=? ORDER BY id" + FOR_UPDATE, (project_id,)).fetchall()
         doc_types = _assert_project_deletable(db, project_id, evidence_check=_has_signature_evidence_locked)
         doc_count = len(doc_types)
 
