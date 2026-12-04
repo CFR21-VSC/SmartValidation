@@ -744,6 +744,10 @@
             out.push(nota('La historia de reemplazos y retiradas no está habilitada en esta emisión.'));
             return out;
         }
+        if (h.modo === 'sin-datos') {
+            out.push(parrafo('No se pudo leer el registro de auditoría de evidencias del servidor al emitir este anexo: la historia no está disponible. No se afirma que no haya reemplazos ni retiradas.', { bold: true, color: TC.aviso }));
+            return out;
+        }
         out.push(nota(h.modo === 'todos'
             ? 'Todos los reemplazos y retiradas de evidencias registrados en el sistema, con quién y cuándo, y las huellas (anterior y nueva) tal como las guarda el registro de auditoría: los primeros 12 caracteres.'
             : 'Reemplazos y retiradas hechos sobre un caso que ya había sido finalizado y se reabrió, con quién y cuándo, y las huellas (anterior y nueva) tal como las guarda el registro de auditoría: los primeros 12 caracteres. Los reemplazos hechos mientras el caso se estaba ejecutando no figuran.'));
@@ -759,6 +763,9 @@
                 ]));
                 return filas;
             }, { margin: [0, 0, 0, 4] }));
+        }
+        if (h.truncado) {
+            out.push(nota('El registro de auditoría tiene más eventos de los que se pueden leer de una vez: esta historia puede estar incompleta.'));
         }
         if (h.sinDetalle > 0) {
             out.push(nota('Limitación del registro de auditoría: ' + h.sinDetalle + ' evidencia(s) reemplazada(s) o retirada(s) no se pueden identificar (el registro nombra hasta 4 por operación). No se completan.'));

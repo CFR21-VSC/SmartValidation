@@ -103,16 +103,24 @@ async function armarProyecto(page, imgs) {
       activeProtocolId = 'p1'; const j = await buildAexFromGestor();
       const blob = await window.ValidationSuite.renderDocument(j, { download: false });
       window.pdfMake.createPdf = prev;
-      // pdfMake mueve las imagenes en linea a def.images ($$pdfmake$$N) al procesar el documento
-      const marcadas = Object.keys(def.images || {}).filter(k => k.startsWith('$$pdfmake$$')).map(k => def.images[k]);
+      // el AEX ya no incrusta la captura grande (vive en el informe): solo miniaturas de la hoja de contactos; pdfMake las mueve a def.images
+      const marcadas = Object.keys(def.images || {}).map(k => def.images[k]).filter(u => /^data:image\/jpeg/.test(u));
       const dims = await Promise.all(marcadas.map(u => new Promise(res => { if (!u.startsWith('data:image/')) return res({ w: 99999, h: 99999, mime: u.slice(0, 30), kb: 0 }); const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight, mime: u.slice(5, u.indexOf(';')), kb: Math.round(u.length * 0.75 / 1024) }); im.onerror = () => res(null); im.src = u; })));
       return { pdfKB: Math.round(blob.size / 1024), dims, texto: JSON.stringify(def).includes('') };
     });
     console.log('     PDF ' + r.pdfKB + ' KB; imagenes en el PDF: ' + JSON.stringify(r.dims));
-    ok(r.dims.length === 3 && r.dims.every(d => d && Math.max(d.w, d.h) <= 1600), 'TODAS las capturas del AEX (incluida la de 1920 px y menor a 150 KB) quedan con lado mayor <= 1600 px');
+    ok(r.dims.length === 3 && r.dims.every(d => d && Math.max(d.w, d.h) <= 480), 'el AEX lleva solo miniaturas (lado mayor <= 480 px) de las 3 capturas, incluida la de 1920 px: ' + JSON.stringify(r.dims));
     const defTexto = await A.evaluate(async () => { let def = null; const prev = window.pdfMake.createPdf; window.pdfMake.createPdf = function (d, ...x) { def = d; return prev.call(this, d, ...x); }; activeProtocolId = 'p1'; const j = await buildAexFromGestor(); await window.ValidationSuite.renderDocument(j, { download: false }); window.pdfMake.createPdf = prev; return JSON.stringify(def, (k, v) => (k === 'image' && typeof v === 'string' && v.length > 200 ? '[img]' : v)); });
     ok(huellasG.every(h => defTexto.includes(h)), 'el PDF muestra los 3 SHA-256 completos (64 caracteres)');
-    ok(/SHA-256 de la imagen de evidencia guardada/.test(defTexto) && /reducid/i.test(defTexto) && !/captura original \(sin reducir\)/.test(defTexto), 'el PDF rotula la huella como de la imagen de evidencia guardada y aclara que la imagen del anexo es una copia reducida');
+    ok(/SHA-256 completo \(64 caracteres\)/.test(defTexto) && /Huella del conjunto/.test(defTexto) && /CÓMO VERIFICAR UNA EVIDENCIA|CÓMO VERIFICAR UNA EVIDENCIA/.test(defTexto), 'el PDF trae el inventario con huella completa, como verificar y la huella del conjunto');
+    ok(!/Dictamen|Resultado esperado|Esperado:|Obtenido|Procedimiento ejecutado/.test(defTexto), 'el AEX no lleva accion, esperado, obtenido ni dictamen (eso es del informe)');
+    // las imagenes suben al servidor por el camino real (saveImageToDB); se espera a que el indice las tenga
+    await A.evaluate(async () => { for (const ev of tests[0].evidences) await saveImageToDB(evidenceImageKey(tests[0], ev), ev.image); });
+    for (let i = 0; i < 40; i++) { const h = await (await fetch(`${s1.base}/api/projects/${PID}/evidence-historia`)).json(); if (Object.keys(h.evidencias || {}).length >= 3) break; await esperar(500); }
+    const cust = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const c = j.secciones.find(s => s.tipo === 'aex-custodia').custodia; return { n: c.evidencias.length, ids: c.evidencias.map(e => e.id), huellaConjunto: c.manifiesto.huella, cantidad: c.manifiesto.cantidad, controles: c.controles.map(k => k.clave + ':' + k.estado), historia: c.historia.modo, secciones: j.secciones.map(s => s.tipo), origen: c.evidencias.map(e => e.origenTxt), hashOk: c.controles.find(k => k.clave === 'huellaRecalculada').estado, subida: c.evidencias.map(e => e.subidaTxt) }; });
+    ok(cust.n === 3 && cust.ids.join() === 'EV-001,EV-002,EV-003' && /^[0-9a-f]{64}$/.test(cust.huellaConjunto || '') && cust.cantidad === 3, 'la seccion de custodia trae 3 evidencias EV-001..003 y la huella del conjunto: ' + JSON.stringify([cust.ids, cust.huellaConjunto]));
+    ok(cust.secciones.join() === 'aex-custodia,aex-registro-tc', 'el AEX emite la custodia y los datos para el Tomo III (' + cust.secciones.join() + ')');
+    ok(cust.hashOk === 'Conforme' && cust.historia !== 'sin-datos' && cust.subida.every(t => /^\d\d\/\d\d\/\d{4}/.test(t)), 'huellas recalculadas = registradas por el servidor; historia leida del servidor; primera subida con fecha: ' + JSON.stringify([cust.controles, cust.historia, cust.subida]));
 
     // 4) registro de auditoria del AEX generado
     const reg = await A.evaluate(async () => { activeProtocolId = 'p1'; const j = await buildAexFromGestor(); const blob = await window.ValidationSuite.renderDocument(j, { download: false }); return typeof registrarAexGenerado === 'function' ? await registrarAexGenerado(j, blob) : 'no existe'; });

@@ -319,13 +319,14 @@
             subidaTxt: e.subidaCuando != null ? fechaHora(e.subidaCuando, true) + (e.subidaQuien ? '\n' + e.subidaQuien : '') : '—',
             hash: e.hash, hashCorto: e.hash ? e.hash.slice(0, 8) : null, marcas: marcas[e.id] || [], miniatura: e.miniatura, image: e.image
         }));
+        if (!entrada.historia) a.historia = { modo: 'sin-datos', filas: [], sinDetalle: 0 };     // no se pudo leer la auditoria: no se afirma que no haya historia
         const filas = a.historia.filas.map((f) => ({
             cuandoTxt: fechaHora(f.cuando, true), ev: f.ev, accion: f.accion, quien: f.quien, caso: f.caso,
             huellasTxt: f.accion === 'Retiradas todas' ? '—' : ((f.anterior || '—') + '  >  ' + (f.nueva || (f.accion === 'Retirada' ? '(retirada)' : '—')))
         }));
         return {
             informeCodigo: entrada.informeCodigo || '', evidencias: evidencias, controles: a.controles, resumen: a.resumen,
-            historia: { modo: a.historia.modo, filas: filas, sinDetalle: a.historia.sinDetalle },
+            historia: { modo: a.historia.modo, filas: filas, sinDetalle: a.historia.sinDetalle, truncado: !!(entrada.historia && entrada.historia.truncado) },
             manifiesto: { cantidad: a.evidencias.filter((e) => e.hash).length, huella: null }, manifiestoTexto: a.manifiestoTexto,
             evidenciasConId: a.evidencias.map((e) => ({ cid: e.cid, id: e.id }))
         };
