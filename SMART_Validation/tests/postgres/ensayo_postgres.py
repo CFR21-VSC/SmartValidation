@@ -561,7 +561,12 @@ def punto8(desde_arranque):
     anotar(8, "ninguna traza ni error en el registro de la app (toda la corrida)", not malas, "; ".join(malas[:5]))
     todos = [ln for ln in logs(nombre=PG).splitlines() if re.search(r"ERROR|FATAL|PANIC", ln)]
     ruido = [ln for ln in todos if re.search(r"column \"\w+\" of relation \"\w+\" already exists|lastval is not yet defined", ln)]
-    pgmalo = [ln for ln in todos if ln not in ruido]
+    # Una conexion que llega mientras Postgres arranca o se apaga (el contenedor lo hace al
+    # inicializarse y cuando el ensayo lo reinicia) deja un FATAL que no es de la aplicacion.
+    ciclo = [ln for ln in todos if re.search(r"the database system is (shutting down|starting up)", ln)]
+    if ciclo:
+        HALLAZGOS.append(f"INFO P8: {len(ciclo)} conexion(es) rechazada(s) mientras Postgres arrancaba o se apagaba.")
+    pgmalo = [ln for ln in todos if ln not in ruido and ln not in ciclo]
     HALLAZGOS.append(f"INFO P8: el registro de Postgres tiene {len(ruido)} ERROR esperados (ALTER TABLE ADD COLUMN de una "
                      "columna que ya existe, y el sondeo SELECT lastval() del adaptador): son las migraciones por intento y error "
                      "y el sondeo de lastrowid; la app los captura.")
