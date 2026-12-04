@@ -28,6 +28,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[ncr.js] ValidationSuite no esta cargado');
         return;
@@ -94,11 +95,11 @@
      */
     function stateBadge(state) {
         switch (state) {
-            case 'aprobada': return { label: 'APROBADA', color: '#FFFFFF', bg: '#1E7E34' };
-            case 'en_revision': return { label: 'EN REVISIÓN', color: '#FFFFFF', bg: '#B85F0F' };
-            case 'rechazada': return { label: 'RECHAZADA', color: '#FFFFFF', bg: '#A52A2A' };
+            case 'aprobada': return { label: 'APROBADA', color: T.color.blanco, bg: T.color.ok };
+            case 'en_revision': return { label: 'EN REVISIÓN', color: T.color.blanco, bg: T.color.aviso };
+            case 'rechazada': return { label: 'RECHAZADA', color: T.color.blanco, bg: T.color.error };
             case 'pendiente':
-            default: return { label: 'PENDIENTE', color: '#FFFFFF', bg: '#717D8A' };
+            default: return { label: 'PENDIENTE', color: T.color.blanco, bg: T.color.textoTenue };
         }
     }
 
@@ -129,7 +130,7 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.35, margin: [0, 0, 0, 8]
             });
         }
@@ -143,12 +144,12 @@
                 stack: [
                     {
                         text: stage.label,
-                        fontSize: 9, bold: true, alignment: 'center', color: C.primary,
+                        fontSize: T.tamano.tabla, bold: true, alignment: 'center', color: C.primary,
                         margin: [0, 0, 0, 3]
                     },
                     {
                         text: badge.label,
-                        fontSize: 8, bold: true, alignment: 'center',
+                        fontSize: T.tamano.chico, bold: true, alignment: 'center',
                         color: badge.color, fillColor: badge.bg,
                         margin: [0, 0, 0, 0]
                     }
@@ -158,8 +159,8 @@
                 row.push({
                     width: 20,
                     text: stage.state === 'aprobada' ? '→' : '⋯',
-                    fontSize: 14, bold: true, alignment: 'center',
-                    color: stage.state === 'aprobada' ? '#1E7E34' : C.textSoft,
+                    fontSize: T.tamano.h1, bold: true, alignment: 'center',
+                    color: stage.state === 'aprobada' ? T.color.ok : C.textSoft,
                     margin: [0, 6, 0, 0]
                 });
             }
@@ -193,42 +194,38 @@
                 widths: ['*'],
                 body: [[{
                     columns: [
-                        { width: 'auto', text: 'Estado de la sección:', fontSize: 9, bold: true, color: C.text, margin: [0, 1, 0, 0] },
-                        { width: 'auto', text: ' ' + badge.label, fontSize: 9, bold: true, color: badge.color, fillColor: badge.bg, margin: [6, 1, 6, 1] }
+                        { width: 'auto', text: 'Estado de la sección:', fontSize: T.tamano.tabla, bold: true, color: C.text, margin: [0, 1, 0, 0] },
+                        { width: 'auto', text: ' ' + badge.label, fontSize: T.tamano.tabla, bold: true, color: badge.color, fillColor: badge.bg, margin: [6, 1, 6, 1] }
                     ],
-                    fillColor: '#F4F6F8',
+                    fillColor: T.color.fondoSuave,
                     margin: [10, 6, 10, 6]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 0,
-                vLineWidth: (i) => i === 0 ? 3 : 0,
-                vLineColor: () => badge.bg
-            },
+            layout: T.layoutAcento(badge.bg, 3),
             margin: [0, 4, 0, 6]
         });
 
         // Tabla de firmas requeridas
         if (requeridas.length > 0) {
             const body = [[
-                tb.vsTh('Rol requerido', { fontSize: 9 }),
-                tb.vsTh('Obligatoria', { fontSize: 9, alignment: 'center' }),
-                tb.vsTh('Nombre', { fontSize: 9 }),
-                tb.vsTh('Firma', { fontSize: 9, alignment: 'center' }),
-                tb.vsTh('Fecha', { fontSize: 9, alignment: 'center' })
+                tb.vsTh('Rol requerido', { fontSize: T.tamano.tabla }),
+                tb.vsTh('Obligatoria', { fontSize: T.tamano.tabla, alignment: 'center' }),
+                tb.vsTh('Nombre', { fontSize: T.tamano.tabla }),
+                tb.vsTh('Firma', { fontSize: T.tamano.tabla, alignment: 'center' }),
+                tb.vsTh('Fecha', { fontSize: T.tamano.tabla, alignment: 'center' })
             ]];
             requeridas.forEach((req, i) => {
-                const bg = i % 2 === 1 ? C.bgSoft : null;
+                const bg = T.cebra(i);
                 const firma = firmas.find(f => f.rol === req.rol);
                 const obtenida = !!(firma && firma.nombre && firma.fecha);
                 body.push([
-                    tb.vsTd(req.rol, { fillColor: bg, fontSize: 9, bold: true }),
-                    tb.vsTd(req.obligatoria !== false ? 'Sí' : 'No', { fillColor: bg, fontSize: 9, alignment: 'center' }),
-                    tb.vsTd(firma ? (firma.nombre || '—') : '—', { fillColor: bg, fontSize: 9, italics: !obtenida }),
+                    tb.vsTd(req.rol, { fillColor: bg, fontSize: T.tamano.tabla, bold: true }),
+                    tb.vsTd(req.obligatoria !== false ? 'Sí' : 'No', { fillColor: bg, fontSize: T.tamano.tabla, alignment: 'center' }),
+                    tb.vsTd(firma ? (firma.nombre || '—') : '—', { fillColor: bg, fontSize: T.tamano.tabla, italics: !obtenida }),
                     obtenida
-                        ? tb.vsTd(firma.iniciales || firma.firma || 'OK', { fillColor: bg, fontSize: 9, bold: true, alignment: 'center', color: '#1E7E34' })
-                        : tb.vsTd('— pendiente —', { fillColor: bg, fontSize: 8, italics: true, alignment: 'center', color: C.textSoft }),
-                    tb.vsTd(firma && firma.fecha ? tb.formatDateShort(firma.fecha) : '—', { fillColor: bg, fontSize: 9, alignment: 'center', italics: !obtenida })
+                        ? tb.vsTd(firma.iniciales || firma.firma || 'OK', { fillColor: bg, fontSize: T.tamano.tabla, bold: true, alignment: 'center', color: T.color.ok })
+                        : tb.vsTd('— pendiente —', { fillColor: bg, fontSize: T.tamano.chico, italics: true, alignment: 'center', color: C.textSoft }),
+                    tb.vsTd(firma && firma.fecha ? tb.formatDateShort(firma.fecha) : '—', { fillColor: bg, fontSize: T.tamano.tabla, alignment: 'center', italics: !obtenida })
                 ]);
             });
             // Widths escalados: 5 cols × 12pt + 22pt margen = 82pt; útil 455-82 = 373pt.
@@ -292,7 +289,7 @@
         if (state === 'aprobada') {
             titulo = `ETAPA ${stageNum} — ${stageLabel.toUpperCase()} — CERRADA`;
             subtitulo = `Avance habilitado hacia ETAPA ${nextStageNum} — ${nextStageLabel}`;
-            bg = '#E8F5E9'; borderColor = '#1E7E34'; txtColor = '#1E7E34';
+            bg = T.color.fondoOk; borderColor = T.color.ok; txtColor = T.color.ok;
             listaFirmantes = firmas.map(f =>
                 `${f.rol}: ${f.nombre} (${f.iniciales || '—'}) · ${tb.formatDateShort(f.fecha) || f.fecha || '—'}`
             ).join('\n');
@@ -301,33 +298,33 @@
         } else if (state === 'rechazada') {
             titulo = `ETAPA ${stageNum} — ${stageLabel.toUpperCase()} — RECHAZADA`;
             subtitulo = `Workflow detenido. Requiere corrección antes de retomar ETAPA ${stageNum}.`;
-            bg = '#FDECEA'; borderColor = '#A52A2A'; txtColor = '#A52A2A';
+            bg = T.color.fondoError; borderColor = T.color.error; txtColor = T.color.error;
             listaFirmantes = sec.motivoRechazo || '— Sin motivo registrado —';
         } else {
             const requiredCount = (sec.firmasRequeridas || []).filter(r => r.obligatoria !== false).length;
             const obtainedCount = firmas.filter(f => f.nombre && f.fecha).length;
             titulo = `ETAPA ${stageNum} — ${stageLabel.toUpperCase()} — ${state === 'en_revision' ? 'EN REVISIÓN' : 'PENDIENTE'}`;
             subtitulo = `Firmas obtenidas: ${obtainedCount}/${requiredCount}. ETAPA ${nextStageNum} permanece BLOQUEADA hasta completar firmas.`;
-            bg = '#F4F6F8'; borderColor = '#717D8A'; txtColor = '#717D8A';
+            bg = T.color.fondoSuave; borderColor = T.color.textoTenue; txtColor = T.color.textoTenue;
             listaFirmantes = '— Firmas pendientes — la etapa siguiente no se habilita hasta el cierre formal de ésta. —';
         }
 
         const stack = [
-            { text: titulo, fontSize: 11, bold: true, color: txtColor, alignment: 'center', margin: [0, 0, 0, 4] },
-            { text: subtitulo, fontSize: 9.5, italics: true, color: C.text, alignment: 'center', margin: [0, 0, 0, 6] }
+            { text: titulo, fontSize: T.tamano.sub, bold: true, color: txtColor, alignment: 'center', margin: [0, 0, 0, 4] },
+            { text: subtitulo, fontSize: T.tamano.cuerpo, italics: true, color: C.text, alignment: 'center', margin: [0, 0, 0, 6] }
         ];
 
         if (listaFirmantes) {
             stack.push({
                 text: listaFirmantes,
-                fontSize: 8.5, color: C.text, alignment: 'center', lineHeight: 1.35,
+                fontSize: T.tamano.tabla, color: C.text, alignment: 'center', lineHeight: 1.35,
                 margin: [0, 0, 0, hashRef ? 4 : 0]
             });
         }
         if (hashRef) {
             stack.push({
                 text: hashRef,
-                fontSize: 7.5, color: C.textSoft, alignment: 'center', italics: true
+                fontSize: T.tamano.mini, color: C.textSoft, alignment: 'center', italics: true
             });
         }
 
@@ -341,10 +338,7 @@
                     margin: [16, 10, 16, 10]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 1.5, vLineWidth: () => 1.5,
-                hLineColor: () => borderColor, vLineColor: () => borderColor
-            },
+            layout: T.layoutCaja(borderColor, 1.5),
             margin: [40, 8, 40, 14]
         }];
     }
@@ -359,18 +353,15 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: '— SECCION BLOQUEADA —', fontSize: 13, bold: true, color: '#A52A2A', alignment: 'center', margin: [0, 0, 0, 4] },
-                        { text: blockerLabel, fontSize: 10, color: C.text, italics: true, alignment: 'center', margin: [0, 0, 0, 4] },
-                        { text: 'El contenido permanecerá oculto hasta que las firmas previas sean obtenidas.', fontSize: 9, color: C.textSoft, alignment: 'center' }
+                        { text: '— SECCION BLOQUEADA —', fontSize: T.tamano.h1, bold: true, color: T.color.error, alignment: 'center', margin: [0, 0, 0, 4] },
+                        { text: blockerLabel, fontSize: T.tamano.cuerpo, color: C.text, italics: true, alignment: 'center', margin: [0, 0, 0, 4] },
+                        { text: 'El contenido permanecerá oculto hasta que las firmas previas sean obtenidas.', fontSize: T.tamano.tabla, color: C.textSoft, alignment: 'center' }
                     ],
-                    fillColor: '#FDECEA',
+                    fillColor: T.color.fondoError,
                     margin: [16, 14, 16, 14]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 1, vLineWidth: () => 1,
-                hLineColor: () => '#A52A2A', vLineColor: () => '#A52A2A'
-            },
+            layout: T.layoutCaja(T.color.error, 1),
             margin: [0, 0, 0, 14]
         }];
     }
@@ -383,15 +374,15 @@
         const out = [];
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
         }
 
         const hallazgos = sec.hallazgos || [];
         if (hallazgos.length === 0) {
             out.push({
                 text: '— Sin hallazgos registrados. Si la ejecución generó NCs, cargarlas en esta sección antes de firmar. —',
-                fontSize: 10, italics: true, color: C.textSoft, alignment: 'center',
-                fillColor: '#F4F6F8', margin: [0, 12, 0, 12]
+                fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center',
+                fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12]
             });
             out.push(...renderFirmasSeccion(sec, tb));
             return out;
@@ -408,19 +399,19 @@
         ]];
 
         hallazgos.forEach((h, i) => {
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const crit = String(h.criticidad || '').toUpperCase();
-            const critColor = /CR[ÍI]TIC|MAYOR|ALTO/.test(crit) ? '#A52A2A'
-                : /MENOR|OBSERV/.test(crit) ? '#B85F0F'
-                : '#717D8A';
+            const critColor = /CR[ÍI]TIC|MAYOR|ALTO/.test(crit) ? T.color.error
+                : /MENOR|OBSERV/.test(crit) ? T.color.aviso
+                : T.color.textoTenue;
             body.push([
-                tb.vsTd(h.id || '—', { bold: true, alignment: 'center', color: '#A52A2A', fillColor: bg, fontSize: 8 }),
-                tb.vsTd(h.tipo || 'NC', { alignment: 'center', bold: true, fillColor: bg, fontSize: 8 }),
-                tb.vsTd(h.criticidad || '—', { alignment: 'center', bold: true, color: critColor, fillColor: bg, fontSize: 7.5 }),
-                tb.vsTd(h.tcRef || '—', { alignment: 'center', italics: true, fillColor: bg, fontSize: 7.5 }),
-                tb.vsTd(h.docOrigen || '—', { alignment: 'center', italics: true, fillColor: bg, fontSize: 7.5 }),
-                tb.vsTd(h.descripcion || '—', { fillColor: bg, fontSize: 8, lineHeight: 1.3 }),
-                tb.vsTd(h.fechaApertura || '—', { alignment: 'center', fillColor: bg, fontSize: 7.5 })
+                tb.vsTd(h.id || '—', { bold: true, alignment: 'center', color: T.color.error, fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(h.tipo || 'NC', { alignment: 'center', bold: true, fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(h.criticidad || '—', { alignment: 'center', bold: true, color: critColor, fillColor: bg, fontSize: T.tamano.mini }),
+                tb.vsTd(h.tcRef || '—', { alignment: 'center', italics: true, fillColor: bg, fontSize: T.tamano.mini }),
+                tb.vsTd(h.docOrigen || '—', { alignment: 'center', italics: true, fillColor: bg, fontSize: T.tamano.mini }),
+                tb.vsTd(h.descripcion || '—', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                tb.vsTd(h.fechaApertura || '—', { alignment: 'center', fillColor: bg, fontSize: T.tamano.mini })
             ]);
         });
 
@@ -434,7 +425,7 @@
 
         out.push({
             text: `Total: ${hallazgos.length} hallazgo(s) registrado(s) en esta sección.`,
-            fontSize: 9, italics: true, color: C.textSoft, margin: [0, 0, 0, 8]
+            fontSize: T.tamano.tabla, italics: true, color: C.textSoft, margin: [0, 0, 0, 8]
         });
 
         out.push(...renderFirmasSeccion(sec, tb));
@@ -449,15 +440,15 @@
         const out = [];
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
         }
 
         const analisis = sec.analisis || [];
         if (analisis.length === 0) {
             out.push({
                 text: '— Sin análisis cargado. —',
-                fontSize: 10, italics: true, color: C.textSoft, alignment: 'center',
-                fillColor: '#F4F6F8', margin: [0, 12, 0, 12]
+                fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center',
+                fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12]
             });
             out.push(...renderFirmasSeccion(sec, tb));
             return out;
@@ -467,7 +458,7 @@
             // Sub-título: NC ID + tipo de análisis
             out.push({
                 text: `${a.ncId || ('Análisis #' + (idx + 1))}  ·  ${(a.tipoAnalisis || '5-porqués').toUpperCase()}`,
-                fontSize: 11, bold: true, color: C.primary, margin: [0, idx === 0 ? 0 : 8, 0, 4]
+                fontSize: T.tamano.sub, bold: true, color: C.primary, margin: [0, idx === 0 ? 0 : 8, 0, 4]
             });
 
             // Lista 5-porqués
@@ -475,7 +466,7 @@
                 out.push({
                     ol: a.porques.map((p, i) => ({
                         text: p,
-                        fontSize: 9.5,
+                        fontSize: T.tamano.cuerpo,
                         color: i === a.porques.length - 1 ? C.primary : C.text,
                         bold: i === a.porques.length - 1
                     })),
@@ -490,18 +481,14 @@
                         widths: ['*'],
                         body: [[{
                             stack: [
-                                { text: 'Causa raíz identificada:', fontSize: 9, bold: true, color: C.primary, margin: [0, 0, 0, 2] },
-                                { text: a.causaRaizIdentificada, fontSize: 10, color: C.text, lineHeight: 1.3 }
+                                { text: 'Causa raíz identificada:', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 2] },
+                                { text: a.causaRaizIdentificada, fontSize: T.tamano.cuerpo, color: C.text, lineHeight: 1.3 }
                             ],
-                            fillColor: '#FFF8DC',
+                            fillColor: T.color.fondoAviso,
                             margin: [10, 6, 10, 6]
                         }]]
                     },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: (i) => i === 0 ? 3 : 0,
-                        vLineColor: () => '#B85F0F'
-                    },
+                    layout: T.layoutAcento(T.color.aviso, 3),
                     margin: [0, 0, 0, 6]
                 });
             }
@@ -512,8 +499,8 @@
                 attrs.push({
                     width: '*',
                     text: [
-                        { text: 'Factor sistémico: ', fontSize: 9, bold: true, color: C.text },
-                        { text: a.factorSistemico ? 'SÍ' : 'No', fontSize: 9, bold: true, color: a.factorSistemico ? '#A52A2A' : '#1E7E34' }
+                        { text: 'Factor sistémico: ', fontSize: T.tamano.tabla, bold: true, color: C.text },
+                        { text: a.factorSistemico ? 'SÍ' : 'No', fontSize: T.tamano.tabla, bold: true, color: a.factorSistemico ? T.color.error : T.color.ok }
                     ]
                 });
             }
@@ -521,10 +508,10 @@
                 attrs.push({
                     width: '*',
                     text: [
-                        { text: 'Recurrente: ', fontSize: 9, bold: true, color: C.text },
-                        { text: a.recurrente ? 'SÍ' : 'No', fontSize: 9, bold: true, color: a.recurrente ? '#A52A2A' : '#1E7E34' },
+                        { text: 'Recurrente: ', fontSize: T.tamano.tabla, bold: true, color: C.text },
+                        { text: a.recurrente ? 'SÍ' : 'No', fontSize: T.tamano.tabla, bold: true, color: a.recurrente ? T.color.error : T.color.ok },
                         a.recurrente && a.ncRecurrenteRef
-                            ? { text: ` (ref: ${a.ncRecurrenteRef})`, fontSize: 8, italics: true, color: C.textSoft }
+                            ? { text: ` (ref: ${a.ncRecurrenteRef})`, fontSize: T.tamano.chico, italics: true, color: C.textSoft }
                             : { text: '' }
                     ]
                 });
@@ -533,8 +520,8 @@
                 attrs.push({
                     width: '*',
                     text: [
-                        { text: 'Alcance: ', fontSize: 9, bold: true, color: C.text },
-                        { text: a.impactoScope, fontSize: 9, italics: true, color: C.primary }
+                        { text: 'Alcance: ', fontSize: T.tamano.tabla, bold: true, color: C.text },
+                        { text: a.impactoScope, fontSize: T.tamano.tabla, italics: true, color: C.primary }
                     ]
                 });
             }
@@ -555,12 +542,12 @@
         const out = [];
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
         }
 
         const capas = sec.capas || [];
         if (capas.length === 0) {
-            out.push({ text: '— Sin CAPAs registradas. —', fontSize: 10, italics: true, color: C.textSoft, alignment: 'center', fillColor: '#F4F6F8', margin: [0, 12, 0, 12] });
+            out.push({ text: '— Sin CAPAs registradas. —', fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center', fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12] });
             out.push(...renderFirmasSeccion(sec, tb));
             return out;
         }
@@ -568,47 +555,47 @@
         capas.forEach((capa, idx) => {
             out.push({
                 text: `CAPA para ${capa.ncId || ('NC #' + (idx + 1))}`,
-                fontSize: 11, bold: true, color: C.primary, margin: [0, idx === 0 ? 0 : 8, 0, 4]
+                fontSize: T.tamano.sub, bold: true, color: C.primary, margin: [0, idx === 0 ? 0 : 8, 0, 4]
             });
 
             const estadoLabel = (capa.estadoCapa || 'EN CURSO').toUpperCase();
-            const estadoColor = /VERIF|CERR/.test(estadoLabel) ? '#1E7E34'
-                : /CURSO|APLIC/.test(estadoLabel) ? '#B85F0F'
-                : /ABIERT|PEND/.test(estadoLabel) ? '#A52A2A'
-                : '#717D8A';
+            const estadoColor = /VERIF|CERR/.test(estadoLabel) ? T.color.ok
+                : /CURSO|APLIC/.test(estadoLabel) ? T.color.aviso
+                : /ABIERT|PEND/.test(estadoLabel) ? T.color.error
+                : T.color.textoTenue;
 
             const body = [
                 [
-                    tb.vsTd('Acción Correctiva (CA)', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.accionCorrectiva || '—', { fontSize: 9.5, lineHeight: 1.3 })
+                    tb.vsTd('Acción Correctiva (CA)', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.accionCorrectiva || '—', { fontSize: T.tamano.cuerpo, lineHeight: 1.3 })
                 ],
                 [
-                    tb.vsTd('Acción Preventiva (PA)', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.accionPreventiva || '—', { fontSize: 9.5, lineHeight: 1.3 })
+                    tb.vsTd('Acción Preventiva (PA)', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.accionPreventiva || '—', { fontSize: T.tamano.cuerpo, lineHeight: 1.3 })
                 ],
                 [
-                    tb.vsTd('Responsable', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.responsable || '—', { fontSize: 9.5 })
+                    tb.vsTd('Responsable', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.responsable || '—', { fontSize: T.tamano.cuerpo })
                 ],
                 [
-                    tb.vsTd('Fecha compromiso', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.fechaCompromiso || '—', { fontSize: 9.5 })
+                    tb.vsTd('Fecha compromiso', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.fechaCompromiso || '—', { fontSize: T.tamano.cuerpo })
                 ],
                 [
-                    tb.vsTd('Fecha cierre real', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.fechaCierre || '— pendiente —', { fontSize: 9.5, italics: !capa.fechaCierre })
+                    tb.vsTd('Fecha cierre real', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.fechaCierre || '— pendiente —', { fontSize: T.tamano.cuerpo, italics: !capa.fechaCierre })
                 ],
                 [
-                    tb.vsTd('Evidencia de cierre', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.evidenciaCierre || '— pendiente —', { fontSize: 9.5, lineHeight: 1.3, italics: !capa.evidenciaCierre })
+                    tb.vsTd('Evidencia de cierre', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.evidenciaCierre || '— pendiente —', { fontSize: T.tamano.cuerpo, lineHeight: 1.3, italics: !capa.evidenciaCierre })
                 ],
                 [
-                    tb.vsTd('Verificado por', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(capa.verificadoPor || '— pendiente —', { fontSize: 9.5, italics: !capa.verificadoPor })
+                    tb.vsTd('Verificado por', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(capa.verificadoPor || '— pendiente —', { fontSize: T.tamano.cuerpo, italics: !capa.verificadoPor })
                 ],
                 [
-                    tb.vsTd('Estado CAPA', { bold: true, color: C.primary, fontSize: 9, fillColor: C.bgSoft }),
-                    tb.vsTd(estadoLabel, { bold: true, color: estadoColor, fontSize: 9.5, fillColor: '#FFFFFF' })
+                    tb.vsTd('Estado CAPA', { bold: true, color: C.primary, fontSize: T.tamano.tabla, fillColor: C.bgSoft }),
+                    tb.vsTd(estadoLabel, { bold: true, color: estadoColor, fontSize: T.tamano.cuerpo, fillColor: T.color.blanco })
                 ]
             ];
 
@@ -631,7 +618,7 @@
         const out = [];
 
         if (sec.intro) {
-            out.push({ text: sec.intro, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
+            out.push({ text: sec.intro, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.35, margin: [0, 0, 0, 8] });
         }
 
         const r = sec.resumen || {};
@@ -639,19 +626,19 @@
         // KPIs en grid 2×3
         const kpis = [
             { label: 'Total NCs', value: r.totalNcs != null ? r.totalNcs : '—', color: C.primary },
-            { label: 'NCs cerradas', value: r.ncCerradas != null ? r.ncCerradas : '—', color: '#1E7E34' },
-            { label: 'NCs abiertas', value: r.ncAbiertas != null ? r.ncAbiertas : '—', color: r.ncAbiertas > 0 ? '#A52A2A' : '#1E7E34' },
-            { label: 'NCs críticas', value: r.ncCriticas != null ? r.ncCriticas : '—', color: '#A52A2A' },
-            { label: 'Críticas cerradas', value: r.criticasCerradas != null ? r.criticasCerradas : '—', color: '#1E7E34' },
+            { label: 'NCs cerradas', value: r.ncCerradas != null ? r.ncCerradas : '—', color: T.color.ok },
+            { label: 'NCs abiertas', value: r.ncAbiertas != null ? r.ncAbiertas : '—', color: r.ncAbiertas > 0 ? T.color.error : T.color.ok },
+            { label: 'NCs críticas', value: r.ncCriticas != null ? r.ncCriticas : '—', color: T.color.error },
+            { label: 'Críticas cerradas', value: r.criticasCerradas != null ? r.criticasCerradas : '—', color: T.color.ok },
             { label: 'Días promedio cierre', value: r.diasPromedioCierre != null ? r.diasPromedioCierre : '—', color: C.text }
         ];
 
         const kpiCells = kpis.map(k => ({
             stack: [
-                { text: k.label, fontSize: 8, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 2] },
-                { text: String(k.value), fontSize: 18, bold: true, color: k.color, alignment: 'center', margin: [0, 0, 0, 4] }
+                { text: k.label, fontSize: T.tamano.chico, color: C.textSoft, alignment: 'center', margin: [0, 4, 0, 2] },
+                { text: String(k.value), fontSize: T.tamano.titulo, bold: true, color: k.color, alignment: 'center', margin: [0, 0, 0, 4] }
             ],
-            fillColor: '#F4F6F8'
+            fillColor: T.color.fondoSuave
         }));
 
         out.push({
@@ -667,19 +654,15 @@
                     widths: ['*'],
                     body: [[{
                         columns: [
-                            { width: 'auto', text: 'Factor sistémico identificado: ', fontSize: 10, bold: true, color: C.text, margin: [0, 1, 0, 0] },
-                            { width: 'auto', text: r.factorSistemico ? 'SÍ' : 'No', fontSize: 10, bold: true, color: r.factorSistemico ? '#A52A2A' : '#1E7E34', margin: [4, 1, 0, 0] },
-                            { width: '*', text: r.factorSistemico ? '  — la NC reveló una debilidad sistémica que se reforzó vía PA.' : '', fontSize: 9, italics: true, color: C.textSoft, margin: [4, 1, 0, 0] }
+                            { width: 'auto', text: 'Factor sistémico identificado: ', fontSize: T.tamano.cuerpo, bold: true, color: C.text, margin: [0, 1, 0, 0] },
+                            { width: 'auto', text: r.factorSistemico ? 'SÍ' : 'No', fontSize: T.tamano.cuerpo, bold: true, color: r.factorSistemico ? T.color.error : T.color.ok, margin: [4, 1, 0, 0] },
+                            { width: '*', text: r.factorSistemico ? '  — la NC reveló una debilidad sistémica que se reforzó vía PA.' : '', fontSize: T.tamano.tabla, italics: true, color: C.textSoft, margin: [4, 1, 0, 0] }
                         ],
-                        fillColor: r.factorSistemico ? '#FFF4E5' : '#E8F5E9',
+                        fillColor: r.factorSistemico ? T.color.fondoAviso : T.color.fondoOk,
                         margin: [10, 6, 10, 6]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 0,
-                    vLineWidth: (i) => i === 0 ? 3 : 0,
-                    vLineColor: () => r.factorSistemico ? '#B85F0F' : '#1E7E34'
-                },
+                layout: T.layoutAcento(r.factorSistemico ? T.color.aviso : T.color.ok, 3),
                 margin: [0, 0, 0, 10]
             });
         }
@@ -692,18 +675,14 @@
                     widths: ['*'],
                     body: [[{
                         stack: [
-                            { text: 'DECISIÓN FINAL', fontSize: 11, bold: true, color: aprobado ? '#1E7E34' : '#A52A2A', alignment: 'center', margin: [0, 0, 0, 4] },
-                            { text: r.decisionFinal, fontSize: 10, color: C.text, alignment: 'justify', lineHeight: 1.4 }
+                            { text: 'DECISIÓN FINAL', fontSize: T.tamano.sub, bold: true, color: aprobado ? T.color.ok : T.color.error, alignment: 'center', margin: [0, 0, 0, 4] },
+                            { text: r.decisionFinal, fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.4 }
                         ],
-                        fillColor: aprobado ? '#E8F5E9' : '#FDECEA',
+                        fillColor: aprobado ? T.color.fondoOk : T.color.fondoError,
                         margin: [14, 10, 14, 10]
                     }]]
                 },
-                layout: {
-                    hLineWidth: () => 1, vLineWidth: () => 1,
-                    hLineColor: () => aprobado ? '#1E7E34' : '#A52A2A',
-                    vLineColor: () => aprobado ? '#1E7E34' : '#A52A2A'
-                },
+                layout: T.layoutCaja(aprobado ? T.color.ok : T.color.error, 1),
                 margin: [0, 0, 0, 12]
             });
         }
@@ -764,7 +743,7 @@
                     case 'ncr-cierre-aprobacion': contentBlock = renderCierreAprobacion(sec, tb); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                     default:
-                        contentBlock = [{ text: `[Tipo de sección desconocido: ${sec.tipo}]`, color: '#FF0000', margin: [0, 0, 0, 12] }];
+                        contentBlock = [{ text: `[Tipo de sección desconocido: ${sec.tipo}]`, color: T.color.error, margin: [0, 0, 0, 12] }];
                 }
             }
             out.push(...maybeWrapUnbreakable(sec, titleBlock, contentBlock));

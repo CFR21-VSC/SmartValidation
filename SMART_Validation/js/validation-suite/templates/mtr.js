@@ -33,6 +33,7 @@
     'use strict';
 
     const VS = global.ValidationSuite;
+    const T = VS && VS.tema;   // estilos: core/tema-documentos.js
     if (!VS) {
         console.error('[mtr.js] ValidationSuite no esta cargado');
         return;
@@ -41,10 +42,10 @@
     // Colores semanticos de criticidad
     function criticidadColor(crit) {
         const c = String(crit || '').toUpperCase().trim();
-        if (c === 'CRÍTICO' || c === 'CRITICO') return { fg: '#A52A2A', bg: '#FDECEA' };
-        if (c === 'ALTO') return { fg: '#B85F0F', bg: '#FFF4E5' };
-        if (c === 'MEDIO') return { fg: '#1E7E34', bg: '#E8F5E9' };
-        return { fg: '#717D8A', bg: null };
+        if (c === 'CRÍTICO' || c === 'CRITICO') return { fg: T.color.error, bg: T.color.fondoError };
+        if (c === 'ALTO') return { fg: T.color.aviso, bg: T.color.fondoAviso };
+        if (c === 'MEDIO') return { fg: T.color.ok, bg: T.color.fondoOk };
+        return { fg: T.color.textoTenue, bg: null };
     }
 
     // ====================================================================
@@ -68,18 +69,18 @@
 
         if (ne > 0) {
             titulo = `Validación interna FALLIDA — ${ne} error${ne > 1 ? 'es' : ''}, ${nw} advertencia${nw > 1 ? 's' : ''}`;
-            color = '#A52A2A';
-            bg = '#FDECEA';
+            color = T.color.error;
+            bg = T.color.fondoError;
             icon = '[FAIL]';
         } else if (nw > 0) {
             titulo = `Validación con advertencias — ${nw} ítem${nw > 1 ? 's' : ''}`;
-            color = '#B85F0F';
-            bg = '#FFF4E5';
+            color = T.color.aviso;
+            bg = T.color.fondoAviso;
             icon = '[!]';
         } else {
             titulo = `Validación interna OK — sin inconsistencias detectadas`;
-            color = '#1E7E34';
-            bg = '#E8F5E9';
+            color = T.color.ok;
+            bg = T.color.fondoOk;
             icon = '[OK]';
         }
 
@@ -101,14 +102,14 @@
         if (ne > 0) {
             detalleStack.push({
                 text: `Errores (${ne}):`,
-                fontSize: 9, bold: true, color: '#A52A2A',
+                fontSize: T.tamano.tabla, bold: true, color: T.color.error,
                 margin: [0, 6, 0, 2]
             });
             detalleStack.push({
                 ul: report.errors.slice(0, 8).map(e => ({
                     text: [
-                        e.ctx ? { text: `[${e.ctx}] `, italics: true, fontSize: 8, color: '#717D8A' } : '',
-                        { text: e.msg, fontSize: 8, color: C.text }
+                        e.ctx ? { text: `[${e.ctx}] `, italics: true, fontSize: T.tamano.chico, color: T.color.textoTenue } : '',
+                        { text: e.msg, fontSize: T.tamano.chico, color: C.text }
                     ]
                 })),
                 margin: [8, 0, 0, 0]
@@ -116,21 +117,21 @@
             if (report.errors.length > 8) {
                 detalleStack.push({
                     text: `... y ${report.errors.length - 8} error${report.errors.length - 8 > 1 ? 'es' : ''} más.`,
-                    fontSize: 8, italics: true, color: '#A52A2A', margin: [8, 2, 0, 0]
+                    fontSize: T.tamano.chico, italics: true, color: T.color.error, margin: [8, 2, 0, 0]
                 });
             }
         }
         if (nw > 0) {
             detalleStack.push({
                 text: `Advertencias (${nw}):`,
-                fontSize: 9, bold: true, color: '#B85F0F',
+                fontSize: T.tamano.tabla, bold: true, color: T.color.aviso,
                 margin: [0, 6, 0, 2]
             });
             detalleStack.push({
                 ul: report.warnings.slice(0, 8).map(w => ({
                     text: [
-                        w.ctx ? { text: `[${w.ctx}] `, italics: true, fontSize: 8, color: '#717D8A' } : '',
-                        { text: w.msg, fontSize: 8, color: C.text }
+                        w.ctx ? { text: `[${w.ctx}] `, italics: true, fontSize: T.tamano.chico, color: T.color.textoTenue } : '',
+                        { text: w.msg, fontSize: T.tamano.chico, color: C.text }
                     ]
                 })),
                 margin: [8, 0, 0, 0]
@@ -138,18 +139,18 @@
             if (report.warnings.length > 8) {
                 detalleStack.push({
                     text: `... y ${report.warnings.length - 8} advertencia${report.warnings.length - 8 > 1 ? 's' : ''} más.`,
-                    fontSize: 8, italics: true, color: '#B85F0F', margin: [8, 2, 0, 0]
+                    fontSize: T.tamano.chico, italics: true, color: T.color.aviso, margin: [8, 2, 0, 0]
                 });
             }
         }
 
         const innerStack = [
-            { text: titulo, bold: true, fontSize: 10, color: color, margin: [0, 0, 0, 4] }
+            { text: titulo, bold: true, fontSize: T.tamano.cuerpo, color: color, margin: [0, 0, 0, 4] }
         ];
         if (summaryLines.length > 0) {
             innerStack.push({
                 text: summaryLines.join(' · '),
-                fontSize: 9, italics: true, color: C.textSoft,
+                fontSize: T.tamano.tabla, italics: true, color: C.textSoft,
                 margin: [0, 0, 0, 0]
             });
         }
@@ -167,15 +168,7 @@
                     margin: [12, 8, 12, 8]
                 }]]
             },
-            layout: {
-                hLineWidth: () => 0,
-                vLineWidth: function (i) { return i === 0 ? 4 : 0; },
-                vLineColor: () => color,
-                paddingLeft: () => 0,
-                paddingRight: () => 0,
-                paddingTop: () => 0,
-                paddingBottom: () => 0
-            },
+            layout: T.layoutAcento(color, 4, 'todo'),
             margin: [0, 0, 0, 12]
         }];
     }
@@ -210,13 +203,13 @@
         if (sec.intro) {
             out.push({
                 text: sec.intro,
-                fontSize: 10, color: C.text, alignment: 'justify',
+                fontSize: T.tamano.cuerpo, color: C.text, alignment: 'justify',
                 lineHeight: 1.4, margin: [0, 0, 0, 8]
             });
         }
 
         // Header denso (fontSize 8, margin lateral 3)
-        const thT = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: 8, margin: [3, 6, 3, 6] }, extra || {}));
+        const thT = (text, extra) => tb.vsTh(text, Object.assign({ fontSize: T.tamano.chico, margin: [3, 6, 3, 6] }, extra || {}));
         const body = [[
             thT('URS-ID', { alignment: 'center' }),
             thT('Descripción del Requerimiento'),
@@ -235,36 +228,36 @@
                 body.push([{
                     text: f.subheader,
                     bold: true,
-                    color: '#FFFFFF',
+                    color: T.color.blanco,
                     fillColor: C.primary,
-                    fontSize: 9,
+                    fontSize: T.tamano.tabla,
                     colSpan: 8,
                     margin: [4, 4, 4, 4]
                 }, {}, {}, {}, {}, {}, {}, {}]);
                 return;
             }
 
-            const bg = (i % 2 === 1) ? C.bgSoft : null;
+            const bg = T.cebra(i);
             const crit = criticidadColor(f.criticidad);
 
             body.push([
-                tb.vsTd(f.ursId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: 8 }),
-                tb.vsTd(f.descripcion || '', { fillColor: bg, fontSize: 8, lineHeight: 1.3 }),
+                tb.vsTd(f.ursId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
+                tb.vsTd(f.descripcion || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
                 tb.vsTd(f.criticidad || '', {
                     bold: true,
                     color: crit.fg,
                     fillColor: crit.bg || bg,
                     alignment: 'center',
-                    fontSize: 8
+                    fontSize: T.tamano.chico
                 }),
-                tb.vsTd(f.modulo || '', { fillColor: bg, fontSize: 8 }),
-                tb.vsTd(f.raId || '—', { fillColor: bg, alignment: 'center', fontSize: 7.5, italics: true }),
-                tb.vsTd(f.tcIq || '—', { fillColor: bg, alignment: 'center', fontSize: 7.5, italics: true }),
-                tb.vsTd(f.tcOq || '—', { fillColor: bg, alignment: 'center', fontSize: 7.5, italics: true }),
+                tb.vsTd(f.modulo || '', { fillColor: bg, fontSize: T.tamano.chico }),
+                tb.vsTd(f.raId || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
+                tb.vsTd(f.tcIq || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
+                tb.vsTd(f.tcOq || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
                 tb.vsTd(f.fechaEjecucion ? tb.formatDateShort(f.fechaEjecucion) : '— PENDIENTE —', {
                     fillColor: bg,
                     alignment: 'center',
-                    fontSize: 7,
+                    fontSize: T.tamano.micro,
                     italics: !f.fechaEjecucion,
                     color: f.fechaEjecucion ? C.text : C.neutral
                 })
@@ -330,8 +323,8 @@
         if (estricta && report && !report.valid) {
             return [{
                 stack: [
-                    { text: 'VALIDACIÓN INTERNA FALLIDA (modo estricto)', fontSize: 14, bold: true, color: '#A52A2A', margin: [0, 0, 0, 10] },
-                    { text: 'El documento no se puede generar porque tiene inconsistencias internas. Corregir los errores listados a continuación y volver a generar.', fontSize: 10, italics: true, color: tb.VS_COLORS.text, margin: [0, 0, 0, 10] },
+                    { text: 'VALIDACIÓN INTERNA FALLIDA (modo estricto)', fontSize: T.tamano.h1, bold: true, color: T.color.error, margin: [0, 0, 0, 10] },
+                    { text: 'El documento no se puede generar porque tiene inconsistencias internas. Corregir los errores listados a continuación y volver a generar.', fontSize: T.tamano.cuerpo, italics: true, color: tb.VS_COLORS.text, margin: [0, 0, 0, 10] },
                     ...renderCajaValidacion(report, tb)
                 ]
             }];
@@ -371,7 +364,7 @@
                 default:
                     contentBlock = [{
                         text: `[Tipo de seccion desconocido: ${sec.tipo}]`,
-                        color: '#FF0000', margin: [0, 0, 0, 12]
+                        color: T.color.error, margin: [0, 0, 0, 12]
                     }];
             }
 
