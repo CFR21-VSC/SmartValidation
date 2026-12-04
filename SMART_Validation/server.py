@@ -3761,6 +3761,26 @@ def _snapshot_guardar_delta(db, proj_id, snapshot_str, now, stamp, code, rev_esp
     return cur.rowcount == 1
 
 
+_SECUENCIA_NUL = bytes([92]) + b"u0000"      # los seis caracteres barra-u0000 con los que un JSON escribe un NUL
+
+
+def _tiene_nul(valor) -> bool:
+    """True si algun texto (clave o valor, a cualquier profundidad) de un JSON ya leido contiene el caracter NUL.
+    PostgreSQL no lo admite en un texto (psycopg2 lo rechaza) y SQLite lo guarda: se rechaza igual en los dos."""
+    pila = [valor]
+    while pila:
+        v = pila.pop()
+        if isinstance(v, str):
+            if chr(0) in v:
+                return True
+        elif isinstance(v, dict):
+            pila.extend(v.keys())
+            pila.extend(v.values())
+        elif isinstance(v, list):
+            pila.extend(v)
+    return False
+
+
 class SyncHandler(BaseHTTPRequestHandler):
     """Handler que sirve archivos estaticos + endpoints /sync/*"""
 
@@ -7645,9 +7665,14 @@ class SyncHandler(BaseHTTPRequestHandler):
         elif _enc not in ("", "identity"):
             return _fail(415, "unsupported_encoding", "Content-Encoding no soportado")
         try:
-            return json.loads(raw.decode("utf-8"))
+            datos = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return _fail(400, "bad_request", "JSON inválido")
+        # Un texto con NUL (en el JSON se escribe barra-u0000) no se puede guardar en PostgreSQL: rechazo limpio en un solo
+        # lugar, igual en SQLite y en PostgreSQL. Buscar la secuencia en los bytes evita recorrer los cuerpos que no la traen.
+        if _SECUENCIA_NUL in raw and _tiene_nul(datos):
+            return _fail(400, "bad_request", "El texto contiene un carácter nulo que no se puede guardar.")
+        return datos
 
     def _serve_static(self):
         """Sirve archivos estaticos desde ROOT_DIR (default index.html)."""
