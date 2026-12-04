@@ -1,0 +1,5 @@
+{
+ "descripcion": "URS-003 no tiene ninguna prueba (la MTR tiene su fila vacia).",
+ "estado": "GAPS_FOUND",
+ "hallazgos": {"urs-sin-prueba": ["URS-003"]}
+}

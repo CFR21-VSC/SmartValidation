@@ -1,0 +1,5 @@
+{
+ "descripcion": "Ninguna prueba cita RA-002.",
+ "estado": "WARNINGS",
+ "hallazgos": {"riesgo-sin-prueba": ["RA-002"]}
+}

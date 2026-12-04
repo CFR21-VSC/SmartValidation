@@ -1,0 +1,9 @@
+{
+ "descripcion": "El RA declara otra categoria GAMP, el URS cita el Anexo VI y el titulo de TC-IQ-001 difiere entre protocolo e informe.",
+ "estado": "OK",
+ "hallazgos": {"coherencia-paquete": [
+  "categoria-gamp-distinta@RA-001",
+  "cita-anexo-vi@URS-001",
+  "titulo-tc-distinto-protocolo-informe@PIQ-001,IIQ-001"
+ ]}
+}

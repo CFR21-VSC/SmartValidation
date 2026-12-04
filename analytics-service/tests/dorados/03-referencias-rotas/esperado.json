@@ -1,0 +1,8 @@
+{
+ "descripcion": "Una prueba cita URS-009 (no existe), otra cita RA-009 (no existe) y un riesgo cita URS-008 (no existe). Como la prueba que cita RA-009 no mitiga a RA-002, RA-002 queda sin prueba.",
+ "estado": "WARNINGS",
+ "hallazgos": {
+  "referencia-rota": ["TC-OQ-001->URS-009", "TC-OQ-002->RA-009", "RA-001->URS-008"],
+  "riesgo-sin-prueba": ["RA-002"]
+ }
+}

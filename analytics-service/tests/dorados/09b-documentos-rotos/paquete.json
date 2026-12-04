@@ -1,0 +1,28 @@
+{
+ "projectId": "PLA-001",
+ "documents": {
+  "urs": "esto no es un documento",
+  "ra": null,
+  "mtr": 42,
+  "poq": {
+   "secciones": "texto"
+  },
+  "piq": {
+   "secciones": [
+    null,
+    5,
+    {
+     "tcs": "x"
+    },
+    {
+     "filas": "x"
+    }
+   ]
+  },
+  "vp": [
+   1,
+   2,
+   3
+  ]
+ }
+}

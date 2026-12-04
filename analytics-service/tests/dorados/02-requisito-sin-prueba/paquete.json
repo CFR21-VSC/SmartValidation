@@ -1,0 +1,204 @@
+{
+ "projectId": "PLA-001",
+ "documents": {
+  "urs": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "URS-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla",
+     "titulo": "REQUISITOS",
+     "columnas": [
+      "URS-ID",
+      "Fuente",
+      "El sistema DEBERÁ...",
+      "Tipo",
+      "Criticidad"
+     ],
+     "filas": [
+      [
+       "URS-001",
+       "SOP-PRUEBA 1.1",
+       "El sistema DEBERÁ cumplir el requisito 1",
+       "M",
+       "ALTA"
+      ],
+      [
+       "URS-002",
+       "SOP-PRUEBA 1.1",
+       "El sistema DEBERÁ cumplir el requisito 2",
+       "M",
+       "ALTA"
+      ],
+      [
+       "URS-003",
+       "SOP-PRUEBA 1.1",
+       "El sistema DEBERÁ cumplir el requisito 3",
+       "M",
+       "ALTA"
+      ]
+     ]
+    }
+   ]
+  },
+  "ra": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "RA-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla",
+     "titulo": "RIESGOS",
+     "filas": [
+      {
+       "id": "RA-001",
+       "urs": "URS-001 | URS-002",
+       "S": 1,
+       "P": 1,
+       "D": 1
+      }
+     ]
+    }
+   ]
+  },
+  "poq": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "POQ-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla-test-case",
+     "titulo": "CASOS DE PRUEBA",
+     "tcs": [
+      {
+       "tcId": "TC-OQ-001",
+       "titulo": "Verificar TC-OQ-001",
+       "ursVinculados": [
+        "URS-001"
+       ],
+       "raVinculado": "RA-001",
+       "nivel": "Básica"
+      },
+      {
+       "tcId": "TC-OQ-002",
+       "titulo": "Verificar TC-OQ-002",
+       "ursVinculados": [
+        "URS-002"
+       ],
+       "raVinculado": "RA-001",
+       "nivel": "Básica"
+      }
+     ]
+    }
+   ]
+  },
+  "mtr": {
+   "package": {
+    "code": "PLA-001",
+    "systemName": "Planilla de estabilidad",
+    "systemVersion": "1.0",
+    "client": "Cliente de prueba"
+   },
+   "document": {
+    "code": "MTR-001",
+    "version": "1.0",
+    "issueDate": "Marzo 2026",
+    "status": "Aprobado",
+    "processOwner": "Usuario de prueba",
+    "gampCategory": "GAMP 3 — Software Estándar Configurable",
+    "extras": {}
+   },
+   "matrizAprobaciones": [
+    {
+     "rol": "Aprobador",
+     "nombre": "Usuario de prueba",
+     "fecha": "01/03/2026"
+    }
+   ],
+   "secciones": [
+    {
+     "tipo": "tabla-trazabilidad",
+     "titulo": "MATRIZ",
+     "filas": [
+      {
+       "ursId": "URS-001",
+       "tcIq": "—",
+       "tcOq": "TC-OQ-001",
+       "tcPq": "—"
+      },
+      {
+       "ursId": "URS-002",
+       "tcIq": "—",
+       "tcOq": "TC-OQ-002",
+       "tcPq": "—"
+      },
+      {
+       "ursId": "URS-003",
+       "tcIq": "—",
+       "tcOq": "—",
+       "tcPq": "—"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
