@@ -166,3 +166,15 @@ def test_tipo_con_mayusculas_y_modulo_tambien_se_leen():
     docs = {'URS': urs_doc(['URS-001']), 'URS-2': urs_doc(['URS-002']), 'PIQ-MOD1': proto_doc([tc('TC-IQ-001')])}
     assert tracer.analyze(docs, None)['stats'].ursTotal == 2
     assert _pack(docs)['idInventory']['TC-IQ']['existing'] == ['TC-IQ-001']
+
+
+# ── Paso 3.2: riesgo.componentes_ira con el lector unico ──────────────────────
+
+def test_ira_componentes_misma_lectura_y_guion_raro():
+    from app.riesgo import componentes_ira
+    ira = {'document': {'escalaRiesgo': 'v2'}, 'secciones': [{'tipo': 'tabla-componentes-ira', 'filas': [
+        {'id': 'COMP-001', 'S': 1, 'P': 1, 'D': 1}, {'id': 'COMP-SW-01', 'S': 1, 'P': 1, 'D': 1},
+        {'id': 'comp-3', 'S': 1, 'P': 1, 'D': 1}, {'id': 'COMP\u2013004', 'S': 1, 'P': 1, 'D': 1},
+        {'id': 'X-005', 'S': 1, 'P': 1, 'D': 1}]}]}
+    # COMP-SW-01 se sigue leyendo (formato pendiente de decision del dueño); el guion medio ahora tambien cuenta.
+    assert sorted(componentes_ira(ira)) == ['COMP-001', 'COMP-SW-01', 'COMP\u2013004', 'comp-3']

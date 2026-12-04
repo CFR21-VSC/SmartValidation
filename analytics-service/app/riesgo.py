@@ -20,6 +20,8 @@ documentos ya emitidos. Los documentos v2 de los cuatro tipos usan la MISMA func
 
 from typing import Any
 
+from . import identificadores as ident
+
 ESCALAS: dict[str, dict] = {
     'v1': {
         'rangos': {'S': (1, 3), 'P': (1, 3), 'D': (1, 3)},
@@ -171,7 +173,7 @@ def componentes_ira(ira_doc: dict) -> dict[str, dict]:
             if not isinstance(fila, dict) or fila.get('subheader') is not None:
                 continue
             cid = str(fila.get('id', '')).strip()
-            if not cid.upper().startswith('COMP-'):
+            if not ident.normalizar_texto(cid).startswith('COMP-'):   # prefijo, como hasta ahora (COMP-SW-01 se lee)
                 continue
             if escala == 'v2':
                 out[cid] = _res(clasificar_riesgo(fila.get('S'), fila.get('P'), fila.get('D'), 'v2'), 'v2')
