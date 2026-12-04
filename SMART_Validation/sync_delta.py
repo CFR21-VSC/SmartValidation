@@ -115,19 +115,28 @@ def add_conflict_versions(snap, conflicts, server_changes):
     lo elimino), sin duplicar lo que ya traia. Sin esto, un conflicto cuyo elemento no cambio despues de `base_rev` (p. ej.
     «finalizado») llegaba al cliente sin la version del servidor y la pantalla seguia mostrando el cambio rechazado.
     Modifica y devuelve `server_changes`."""
+    vistos = set()
+    por_id = {}     # indice por tipo, armado una sola vez: un pedido con miles de conflictos no recorre la lista por cada uno
     for c in conflicts or []:
         kind, eid = c.get("kind"), c.get("id")
+        if (kind, str(eid)) in vistos:
+            continue
+        vistos.add((kind, str(eid)))
         if kind == "meta":
             if eid in META_KEYS and eid in snap:
                 server_changes.setdefault("meta", {})[eid] = snap[eid]
             continue
         if kind not in KINDS:
             continue
-        actual = next((e for e in (snap.get(kind) or []) if isinstance(e, dict) and _ent_id(e) == eid), None)
+        if kind not in por_id:
+            por_id[kind] = ({_ent_id(e): e for e in (snap.get(kind) or []) if _valid_id(_ent_id(e))},
+                            {_ent_id(e) for e in (server_changes.get(kind) or []) if _valid_id(_ent_id(e))})
+        vigentes, ya = por_id[kind]
+        actual = vigentes.get(eid) if _valid_id(eid) else None
         if actual is not None:
-            lst = server_changes.setdefault(kind, [])
-            if not any(isinstance(e, dict) and _ent_id(e) == eid for e in lst):
-                lst.append(actual)
+            if eid not in ya:
+                server_changes.setdefault(kind, []).append(actual)
+                ya.add(eid)
         else:
             rem = server_changes.setdefault("removed", {}).setdefault(kind, [])
             if str(eid) not in [str(x) for x in rem]:

@@ -2217,6 +2217,8 @@ async function _syncDocsToServer() {
         const pm = window.ValidationSuite && window.ValidationSuite.projects;
         const pid = pm && pm.getActiveId();
         if (!pid || !window.VS || !window.VS.Docs) return;
+        // Otra pestana cambio de proyecto o modifico este: el id activo y la copia ya no son los de esta pestana.
+        if (pm.pestanaDesactualizada && pm.pestanaDesactualizada()) return;
         const res = await window.VS.Docs.syncPackage(pid, packageDocs);
         _vsActualizarSinGuardar();
         _vsProgramarReintento();
@@ -14167,7 +14169,7 @@ function sanitizarHtmlTabla(html) {
     if (typeof html !== 'string' || !html) return '';
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
-    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math,form,noscript,template,noembed,noframes,xmp,plaintext').forEach(n => n.remove());
+    tpl.content.querySelectorAll('script,style,iframe,frame,frameset,object,embed,link,meta,base,applet,svg,math,form,noscript,template,noembed,noframes,xmp,plaintext').forEach(n => Element.prototype.remove.call(n));   // por prototipo: en un <form>, un hijo name="remove" tapa el metodo
     // Los atributos se leen con los metodos del prototipo: en un <form>, un hijo con name="attributes" tapa la propiedad
     // `attributes` y el filtro no veia ningun atributo (los on* sobrevivian).
     const P = Element.prototype;
@@ -14177,7 +14179,8 @@ function sanitizarHtmlTabla(html) {
             const n = a.name.toLowerCase();
             const v = String(a.value).replace(/[\u0000-\u0020]/g, '').toLowerCase();
             const esUrl = n === 'href' || n === 'src' || n === 'action' || n === 'formaction' || n === 'xlink:href';
-            if (n.startsWith('on') || n === 'srcdoc' || (esUrl && /^(javascript|vbscript|data:text)/.test(v))
+            // form/formaction: un boton de la tabla podia enviar un formulario de la pagina a otro sitio
+            if (n.startsWith('on') || n === 'srcdoc' || n === 'form' || n === 'formaction' || (esUrl && /^(javascript|vbscript|data:text)/.test(v))
                 || (n === 'style' && /(expression|javascript|url\()/.test(v))) P.removeAttribute.call(el, a.name);
         }
     });
