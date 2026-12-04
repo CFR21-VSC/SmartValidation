@@ -321,6 +321,17 @@ const MSG_TOPE = /límite|limite/i;
     await p.evaluate(() => { try { stopMobileCapture(true); } catch (_) {} });
     await fetch(base + '/sync/session/' + tok, { method: 'DELETE' }).catch(() => {});
 
+    // ===== 10. Sin crypto.subtle (página sin https): la huella se calcula igual con el SHA-256 de respaldo =====
+    const k10 = await sembrar('t10', 'u10');
+    const n10 = puts.length;
+    const grande10 = await pngGrande(640, 480, 11);
+    await p.evaluate(() => { Object.defineProperty(window.crypto, 'subtle', { get() { return undefined; }, configurable: true }); });
+    await guardar(k10, grande10);
+    await hasta(async () => puts.length > n10, 15000);
+    await p.evaluate(() => { delete window.crypto.subtle; });
+    const e10 = await hasta(() => enIndice('t10', 'u10'), 12000);
+    ok(puts.length === n10 + 1 && puts[n10].sha === puts[n10].calc && e10 && e10.sha256 === puts[n10].calc, '10. sin crypto.subtle la huella sigue siendo la correcta (SHA-256 de respaldo) y el servidor la confirma');
+
     const paginaErrores = await p.evaluate(() => window.__xss || 0);
     ok(!paginaErrores, '8. ningún texto del usuario se ejecutó como código');
   } catch (e) {
