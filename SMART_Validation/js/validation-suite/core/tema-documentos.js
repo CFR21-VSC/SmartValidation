@@ -61,6 +61,7 @@
         h1: 12.5,         // titulo de seccion
         banda: 12.5,      // sistema en la banda de portada
         kpi: 16,
+        veredicto: 20,    // resultado del dictamen (informe de pruebas ejecutadas)
         titulo: 16.5,     // titulo del documento en portada
         portada: 19,      // nombre de la organizacion en portada
         tablaMedia: 7.2,  // tablas de 6 y 7 columnas
@@ -115,6 +116,7 @@
     //   dosColumnas  dos columnas lado a lado con separacion de 8 (escalas)
     //   sinLineas    sin lineas, relleno por defecto de pdfMake (banners, tarjetas)
     //   sinBorde     sin lineas ni relleno (maquetacion)
+    //   veredicto    dos celdas sin relleno separadas por un filete vertical fino (resultado del dictamen y su explicacion)
     const layouts = {
         estandar: _layoutTabla(relleno.estandar, relleno.estandar - 1),
         media: _layoutTabla(relleno.medio, relleno.medio - 1),
@@ -187,6 +189,15 @@
         sinBorde: {
             hLineWidth: function () { return 0; },
             vLineWidth: function () { return 0; },
+            paddingLeft: function () { return 0; },
+            paddingRight: function () { return 0; },
+            paddingTop: function () { return 0; },
+            paddingBottom: function () { return 0; }
+        },
+        veredicto: {
+            hLineWidth: function () { return 0; },
+            vLineWidth: function (i) { return i === 1 ? 0.8 : 0; },
+            vLineColor: function () { return color.lineaPie; },
             paddingLeft: function () { return 0; },
             paddingRight: function () { return 0; },
             paddingTop: function () { return 0; },
