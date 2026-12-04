@@ -1,32 +1,39 @@
-/**FINALIZACIÓN
+/**
  * 04_PDF_EXPORTACION.JS
- * Exportación PDF para evidencia individual
- * Orientación: LANDSCAPE
+ * Informe de evidencias en PDF: evidencia individual, prueba, carpeta y proyecto.
+ * Orientación: LANDSCAPE (apaisado). Máximo 2 hojas por captura.
+ *
+ * Formato DRP: todo el estilo (colores, tamaños de letra, márgenes, layouts de tabla, portada, encabezado, pie,
+ * marca de agua) sale de VS.tema (js/validation-suite/core/tema-documentos.js), que se carga ANTES de este archivo.
+ * Aquí no hay colores, tamaños de letra ni layouts escritos a mano: si falta una pieza, se agrega al tema.
  */
 
+const PDF_TEMA = window.ValidationSuite && window.ValidationSuite.tema;
+if (!PDF_TEMA) {
+    throw new Error('[pdf-exportacion] tema-documentos.js no esta cargado (debe ir antes de pdf-exportacion.js)');
+}
+const PDF_COLOR = PDF_TEMA.color;
+const PDF_TAM = PDF_TEMA.tamano;
+
 const PDF_CONFIG = {
-    pageSize: 'A4',
-    pageOrientation: 'landscape',
-    pageMargins: [40, 40, 40, 60],
+    pageSize: PDF_TEMA.pagina.apaisada.tamano,
+    pageOrientation: PDF_TEMA.pagina.apaisada.orientacion,
+    pageMargins: PDF_TEMA.pagina.apaisada.margenes,
     defaultStyle: {
-        fontSize: 9,
-        color: '#2C3E50',
+        fontSize: PDF_TAM.tabla,
+        color: PDF_COLOR.texto,
         lineHeight: 1.2
     }
 };
 
+// Nombres historicos de color: solo los usa buildPieChartSVG (sin uso, pendiente de aprobacion para retirarlo).
 const COLORS = {
-    primary: '#213B50',
-    secondary: '#405A75',
-    accent: '#C2E03B',
-    neutral: '#AFBDC8',
-    background: '#EEF3F4',
-    white: '#FFFFFF',
-    text: '#2C3E50',
-    pass: '#27AE60',
-    fail: '#E74C3C',
-    passObs: '#F39C12',
-    notApplicable: '#95A5A6'
+    neutral: PDF_COLOR.lineaPie,
+    text: PDF_COLOR.texto,
+    pass: PDF_COLOR.ok,
+    fail: PDF_COLOR.error,
+    passObs: PDF_COLOR.aviso,
+    notApplicable: PDF_COLOR.textoTenue
 };
 
 // Recorta un texto para un lugar de ancho fijo (pie, encabezado, indice): agrega "..." y nunca corta a mitad de palabra
@@ -81,9 +88,9 @@ function showWatermarkPicker() {
         document.body.appendChild(overlay);
         const WATERMARKS = {
             none: null,
-            borrador:     { text: 'BORRADOR',     color: '#E74C3C', opacity: 0.10, bold: true, angle: -45, fontSize: 70 },
-            confidencial: { text: 'CONFIDENCIAL', color: '#2980B9', opacity: 0.10, bold: true, angle: -45, fontSize: 55 },
-            aprobado:     { text: 'APROBADO',     color: '#27AE60', opacity: 0.10, bold: true, angle: -45, fontSize: 65 }
+            borrador: PDF_TEMA.marcaAguaManual('borrador'),
+            confidencial: PDF_TEMA.marcaAguaManual('confidencial'),
+            aprobado: PDF_TEMA.marcaAguaManual('aprobado')
         };
         overlay.querySelectorAll('button[data-val]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -209,6 +216,332 @@ function _pdfEsVertical(evidence) {
     return !!dm && dm.h > dm.w * 1.15;
 }
 
+// ============================================================================
+// CAPA DE FORMATO (tema DRP): piezas que comparten las cuatro variantes del informe
+// ============================================================================
+
+const PDF_ANCHO_UTIL = PDF_TEMA.pagina.apaisada.anchoUtil;                                             // 757.89 pt
+const PDF_ALTO_UTIL = PDF_TEMA.pagina.apaisada.alto - PDF_TEMA.pagina.margenes[1] - PDF_TEMA.pagina.margenes[3];   // 467.28 pt
+const PDF_ALTO_IMAGEN = 404;     // alto de la caja de la captura en la hoja apaisada (la hoja lleva migas y barra de titulo arriba)
+const PDF_ALTO_IMAGEN_VERTICAL = 436;   // idem para la captura vertical (imagen a la izquierda, ficha a la derecha)
+
+// Color del texto de un resultado (los mismos colores de estado del tema que usan los documentos).
+function _pdfColorResultado(resultado) {
+    switch (resultado) {
+        case 'PASA': return PDF_COLOR.ok;
+        case 'NO PASA': return PDF_COLOR.error;
+        case 'PASA CON OBSERVACIONES': return PDF_COLOR.aviso;
+        case 'NO APLICA': return PDF_COLOR.textoTenue;
+        default: return PDF_COLOR.texto;
+    }
+}
+
+function _pdfResultadoCelda(resultado, extra) {
+    const r = resultado || 'PASA';
+    return PDF_TEMA.td(r, Object.assign({ color: _pdfColorResultado(r), bold: true, alignment: 'center' }, extra || {}));
+}
+
+function _pdfFechaHora(fecha) {
+    return fecha ? new Date(fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'N/A';
+}
+
+function _pdfVersion(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    return /^v/i.test(s) ? s : 'v' + s;
+}
+
+// El logo es el de la configuracion de la organizacion (igual que en los documentos); si todavia no se cargo, se pide.
+async function _pdfAsegurarLogo() {
+    try {
+        const VS = window.ValidationSuite;
+        if (!window.VS_LOGO_DATAURL && VS && typeof VS.tryAutoLoadLogo === 'function') await VS.tryAutoLoadLogo();
+    } catch (e) { /* sin logo: el informe sale igual, con el espacio del logo vacio */ }
+}
+
+// Organizacion emisora: la configurada para el producto (la misma del logo); si no hay, DRP Assurance.
+function _pdfOrganizacion() {
+    try {
+        if (typeof ConfigStore !== 'undefined') {
+            const cfg = ConfigStore.load();
+            if (cfg && cfg.organizacion && cfg.organizacion.nombre) return String(cfg.organizacion.nombre);
+        }
+    } catch (e) { /* configuracion no disponible */ }
+    return 'DRP Assurance';
+}
+
+/**
+ * Definicion del documento con el formato DRP: apaisado, margenes del tema, encabezado (logo, organizacion, nombre del
+ * documento, codigo) y pie ((c) anio organizacion, codigo + version, "Pagina X de N") en todas las hojas menos la portada,
+ * que no cuenta en la numeracion. `o.conPortada`: la primera hoja es la portada (sin encabezado ni pie).
+ */
+function _pdfDocDefinition(content, o) {
+    const org = _pdfOrganizacion();
+    const orgMay = org.toUpperCase();
+    const conPortada = !!o.conPortada;
+    const anio = new Date().getFullYear();
+    const codigoPie = (o.codigo || '') + (o.version ? ' ' + _pdfVersion(o.version) : '');
+    const def = {
+        pageSize: PDF_CONFIG.pageSize,
+        pageOrientation: PDF_CONFIG.pageOrientation,
+        pageMargins: PDF_CONFIG.pageMargins,
+        defaultStyle: PDF_CONFIG.defaultStyle,
+        pageBreakBefore: PDF_TEMA.pageBreakBeforeApaisado,
+        content: content,
+        header: function (paginaActual) {
+            if (conPortada && paginaActual === 1) return null;
+            return PDF_TEMA.encabezadoPagina({
+                logos: [window.VS_LOGO_DATAURL || null],
+                organizacion: orgMay,
+                titulo: _pdfRecortar(o.titulo || '', 110),
+                codigo: o.codigo || '',
+                anchoUtil: PDF_ANCHO_UTIL
+            });
+        },
+        footer: function (paginaActual, total) {
+            if (conPortada && paginaActual === 1) return null;
+            return PDF_TEMA.piePagina({
+                anio: anio,
+                organizacion: org,
+                codigo: codigoPie,
+                pagina: conPortada ? paginaActual - 1 : paginaActual,
+                total: conPortada ? total - 1 : total,
+                anchoUtil: PDF_ANCHO_UTIL
+            });
+        },
+        info: { title: o.titulo || 'Informe de evidencias', author: org, creator: 'SMART Validation' }
+    };
+    if (conPortada) {
+        def.background = PDF_TEMA.copyrightPortada('© ' + anio + ' ' + org + ' — Documento Controlado — Distribución Restringida', PDF_CONFIG.pageMargins);
+    }
+    return def;
+}
+
+/**
+ * Portada centrada del informe (logo, organizacion, subtitulo, titulo, banda azul con el sistema y tabla de datos).
+ * `filas`: [[etiqueta, valor, extra?]] con valores vacios omitidos.
+ */
+function _pdfPortada(o) {
+    return PDF_TEMA.portadaBloques({
+        logos: [window.VS_LOGO_DATAURL || null],
+        organizaciones: [_pdfOrganizacion()],
+        subtitulo: 'Sistema de Gestión de Calidad GxP',
+        titulo: o.titulo,
+        tituloEn: o.tituloEn || 'Evidence report',
+        sistema: o.sistema,
+        sistemaSub: o.sistemaSub || '',
+        filasDatos: (o.filas || []).filter(f => f[1] !== undefined && f[1] !== null && String(f[1]) !== '').map(f => PDF_TEMA.filaDato(f[0], String(f[1]), f[2])),
+        anchoUtil: PDF_ANCHO_UTIL,
+        anchoDatos: PDF_TEMA.pagina.anchoUtil,
+        compacta: true
+    });
+}
+
+// Linea de migas de pan (proyecto | protocolo | seccion | prueba), chica y tenue, que abre cada hoja.
+function _pdfLineaMigas(texto, extra) {
+    return Object.assign({ text: texto, fontSize: PDF_TAM.micro, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 6] }, extra || {});
+}
+
+// Migas "Proyecto: ... | Protocolo: ... | Carpeta: ..." de las hojas de carpeta y proyecto
+function _pdfMigasCarpeta(contextInfo, nombreCarpeta) {
+    return `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(nombreCarpeta || contextInfo.folderName || '', 40)}`;
+}
+
+// Migas "proyecto | protocolo | seccion | prueba" de las hojas de prueba
+function _pdfMigasPrueba(contextInfo, nombrePrueba) {
+    return `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(nombrePrueba || contextInfo.testCode || '', 35)}`;
+}
+
+/**
+ * Apertura de una hoja: migas de pan (con el salto de hoja y el ancla `id`) y titulo de seccion del tema (h1).
+ * opciones: salto ('before' por defecto; false para no cortar hoja), id (destino de enlaces internos).
+ */
+function _pdfAperturaHoja(migas, titulo, opciones) {
+    const o = opciones || {};
+    const migasNodo = _pdfLineaMigas(migas);
+    if (o.salto !== false) migasNodo.pageBreak = o.salto || 'before';
+    if (o.id) migasNodo.id = o.id;
+    return [migasNodo, ...PDF_TEMA.h1(titulo, { margenSuperior: 0 })];
+}
+
+// Barra de titulo de una hoja de captura: celda de encabezado del tema, de ancho completo.
+function _pdfBandaTitulo(titulo, margenInferior) {
+    return {
+        table: {
+            widths: ['*'],
+            body: [[PDF_TEMA.th(titulo, { fontSize: PDF_TAM.sub, margin: [6, 4, 6, 4], border: [false, false, false, false] })]]
+        },
+        layout: PDF_TEMA.layout('sinLineas'),
+        margin: [0, 0, 0, margenInferior]
+    };
+}
+
+/**
+ * Tabla del tema. `columnas`: [{ t: 'ROTULO', w: ancho, alineacion }]; `filas`: arreglo de arreglos de celdas ya armadas.
+ * El tamano de letra y el layout salen de la cantidad de columnas (regla del tema). Encabezado marino repetido en cada hoja.
+ */
+function _pdfTabla(columnas, filas, opciones) {
+    const o = opciones || {};
+    const medidas = PDF_TEMA.tabla(columnas.length);
+    const cab = columnas.map(c => PDF_TEMA.th(c.t, { fontSize: medidas.fontSize, alignment: c.alineacion || 'left' }));
+    return {
+        table: { headerRows: 1, widths: columnas.map(c => c.w), body: [cab].concat(filas), dontBreakRows: true },
+        layout: PDF_TEMA.layout(medidas.layout),
+        margin: o.margen || [0, 0, 0, 10]
+    };
+}
+
+// Celda de texto del cuerpo de una tabla, al tamano que le corresponde por cantidad de columnas
+function _pdfCelda(nCols, texto, extra) {
+    return PDF_TEMA.td(texto, Object.assign({ fontSize: PDF_TEMA.tabla(nCols).fontSize }, extra || {}));
+}
+
+// Fila de separador (titulo de una prueba o categoria dentro de una tabla): ocupa todas las columnas
+function _pdfFilaSeparador(nCols, texto) {
+    const fila = [PDF_TEMA.td(texto, { colSpan: nCols, bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.separador, fontSize: PDF_TEMA.tabla(nCols).fontSize })];
+    for (let i = 1; i < nCols; i++) fila.push({});
+    return fila;
+}
+
+// Linea con los datos de la prueba que acompanan a la descripcion (usuario, rol, test case, criterio)
+function _pdfDatosPrueba(evidence) {
+    const partes = [];
+    if (evidence.usuarioPrueba) partes.push(evidence.usuarioPrueba);
+    if (evidence.rolPrueba) partes.push(`(${evidence.rolPrueba})`);
+    if (evidence.testCaseRef) partes.push(`· ${evidence.testCaseRef}`);
+    if (evidence.criterioRef) partes.push(`/${evidence.criterioRef}`);
+    return partes.join(' ');
+}
+
+/**
+ * Tabla de evidencias (PASO, OPERACION, DESCRIPCION, RESULTADO, EJECUTOR, FECHA/HORA): una sola definicion para el resumen
+ * de prueba, el resumen de carpeta y la trazabilidad del proyecto.
+ * grupos: [{ titulo, evidencias }]; si `titulo` viene, se agrega una fila separadora por grupo.
+ */
+function _pdfTablaEvidencias(grupos, ejecutorPorDefecto, opciones) {
+    const o = opciones || {};
+    const N = 6;
+    const filas = [];
+    grupos.forEach(g => {
+        if (g.titulo) filas.push(_pdfFilaSeparador(N, g.titulo));
+        g.evidencias.forEach(evidence => {
+            const desc = evidence.description || (o.usarTitulo ? evidence.title : '') || 'Sin descripción';
+            const datos = _pdfDatosPrueba(evidence);
+            const celdaDesc = datos
+                ? { stack: [{ text: desc }, { text: datos, fontSize: PDF_TAM.mini, italics: true, color: PDF_COLOR.textoSuave, margin: [0, 2, 0, 0] }], fontSize: PDF_TEMA.tabla(N).fontSize, color: PDF_COLOR.texto, lineHeight: 1.1 }
+                : _pdfCelda(N, desc);
+            filas.push([
+                _pdfCelda(N, `#${String(evidence.step).padStart(3, '0')}`, { bold: true }),
+                _pdfCelda(N, evidence.operacion || 'No especificado'),
+                celdaDesc,
+                _pdfResultadoCelda(evidence.resultado, { fontSize: PDF_TEMA.tabla(N).fontSize }),
+                _pdfCelda(N, evidence.executor || (o.ejecutorDe && o.ejecutorDe(evidence)) || ejecutorPorDefecto || 'N/A'),
+                _pdfCelda(N, _pdfFechaHora(evidence.captureTimestamp || evidence.timestamp), { alignment: 'center' })
+            ]);
+        });
+    });
+    return _pdfTabla([
+        { t: 'PASO', w: 34 }, { t: 'OPERACIÓN', w: 110 }, { t: 'DESCRIPCIÓN', w: '*' },
+        { t: 'RESULTADO', w: 78, alineacion: 'center' }, { t: 'EJECUTOR', w: 96 }, { t: 'FECHA/HORA', w: 74, alineacion: 'center' }
+    ], filas, { margen: o.margen });
+}
+
+// Une saltos de hoja: un 'before' justo despues de un 'after' (o al inicio) no abre una hoja en blanco; el ultimo salto sobra.
+function _pdfLimpiarSaltos(content) {
+    for (let i = 0; i < content.length; i++) {
+        const prev = content[i - 1];
+        if (content[i].pageBreak === 'before' && (i === 0 || (prev && prev.pageBreak === 'after'))) delete content[i].pageBreak;
+    }
+    while (content.length > 0) {
+        const last = content[content.length - 1];
+        if (last.text === '' && !last.id && !last.table && !last.canvas) content.pop();
+        else break;
+    }
+    if (content.length > 0) delete content[content.length - 1].pageBreak;
+    return content;
+}
+
+// ---- Resumen de resultados (prueba, carpeta y proyecto): pocos numeros clave y una tabla limpia con barras finas ----
+function _pdfNumerosClave(celdas) {
+    return PDF_TEMA.indicadores(celdas);
+}
+
+// filas: [{ etiqueta, n, color }]; total = base de los porcentajes. Encabezado repetido si la tabla cortara de hoja.
+function _pdfTablaResultados(filas, total, titulo) {
+    const N = 4;
+    const BW = 330;
+    const medidas = PDF_TEMA.tabla(N);
+    const cab = [
+        PDF_TEMA.th(titulo || 'RESULTADO'), PDF_TEMA.th('CANTIDAD', { alignment: 'right' }),
+        PDF_TEMA.th('%', { alignment: 'right' }), PDF_TEMA.th('PROPORCIÓN')
+    ];
+    const body = [cab];
+    filas.forEach(f => {
+        const pct = total > 0 ? (f.n / total) * 100 : 0;
+        body.push([
+            PDF_TEMA.td(f.etiqueta, { bold: true, color: f.color }),
+            PDF_TEMA.td(String(f.n), { alignment: 'right' }),
+            PDF_TEMA.td(pct.toFixed(1).replace('.0', '') + '%', { alignment: 'right' }),
+            Object.assign(PDF_TEMA.barraProporcion(pct, f.color, BW), { margin: [0, 2, 0, 0] })
+        ]);
+    });
+    return {
+        table: { headerRows: 1, widths: [210, 70, 60, '*'], body: body, dontBreakRows: true },
+        layout: PDF_TEMA.layout(medidas.layout),
+        margin: [0, 0, 0, 12]
+    };
+}
+
+function _pdfFilasResultados(st) {
+    return [
+        { etiqueta: 'PASA', n: st.pasa, color: _pdfColorResultado('PASA') },
+        { etiqueta: 'PASA CON OBSERVACIONES', n: st.pasaObs, color: _pdfColorResultado('PASA CON OBSERVACIONES') },
+        { etiqueta: 'NO PASA', n: st.noPasa, color: _pdfColorResultado('NO PASA') },
+        { etiqueta: 'NO APLICA', n: st.noAplica, color: _pdfColorResultado('NO APLICA') }
+    ];
+}
+
+function _pdfClavesEvidencias(st, extra) {
+    const conf = st.pasa + st.pasaObs;
+    const pct = st.total > 0 ? Math.round((conf / st.total) * 100) : 0;
+    return _pdfNumerosClave([
+        ...(extra || []),
+        { l: 'EVIDENCIAS', v: st.total },
+        { l: 'CONFORMES (PASA + CON OBS.)', v: conf + ' (' + pct + '%)', color: PDF_COLOR.ok },
+        { l: 'NO PASA', v: st.noPasa, color: st.noPasa > 0 ? PDF_COLOR.error : PDF_COLOR.primario }
+    ]);
+}
+
+// Caja de conclusion: marco marino fino con el texto justificado
+function _pdfCajaTexto(texto, extra) {
+    return Object.assign({
+        table: { widths: ['*'], body: [[{ text: texto, alignment: 'justify', fontSize: PDF_TAM.cuerpo, lineHeight: PDF_TEMA.parrafo.lineHeight }]] },
+        layout: PDF_TEMA.layout('caja'),
+        margin: [0, 0, 0, 14]
+    }, extra || {});
+}
+
+// Fila de datos de exportacion: tres recuadros "etiqueta / valor" sobre fondo suave
+function _pdfCajaDatos(pares) {
+    return {
+        table: {
+            widths: pares.map(() => '*'),
+            body: [pares.map(p => ({
+                stack: [
+                    { text: p[0], fontSize: PDF_TAM.tabla, bold: true, color: PDF_COLOR.textoSuave, margin: [0, 0, 0, 3] },
+                    { text: p[1], fontSize: PDF_TAM.cuerpo, bold: true, color: p[2] || PDF_COLOR.primario }
+                ],
+                fillColor: PDF_COLOR.fondoSuave
+            }))]
+        },
+        layout: PDF_TEMA.layout('cajaLiviana')
+    };
+}
+
+// ============================================================================
+// FICHA Y HOJAS DE CAPTURA
+// ============================================================================
+
 function _pdfMigas(evidence, contextInfo) {
     const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
     const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
@@ -217,37 +550,9 @@ function _pdfMigas(evidence, contextInfo) {
     return `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
 }
 
-function _pdfBandaTitulo(titulo, margenInferior) {
-    return {
-        table: {
-            widths: ['*'],
-            body: [[{
-                text: titulo,
-                fontSize: 11,
-                bold: true,
-                color: COLORS.white,
-                fillColor: COLORS.secondary,
-                margin: [10, 8, 10, 8],
-                border: [false, false, false, false]
-            }]]
-        },
-        layout: {
-            hLineWidth: function () { return 0; },
-            vLineWidth: function () { return 0; }
-        },
-        margin: [0, 0, 0, margenInferior]
-    };
-}
-
 // Ficha de la captura: los mismos datos de siempre, agrupados por tema (identificacion, ejecucion, resultado,
 // descripcion y criterio), con los rotulos alineados y los datos cortos de a dos por renglon. Nada se recorta.
 function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
-    const resultadoColor = {
-        'PASA': COLORS.pass,
-        'NO PASA': COLORS.fail,
-        'PASA CON OBSERVACIONES': COLORS.passObs,
-        'NO APLICA': COLORS.notApplicable
-    };
     const esTabla = evidence.type === 'table';
     const ident = [
         { l: 'Proyecto', v: contextInfo.projectName || '' },
@@ -266,20 +571,11 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
         ejec.push({ l: 'Usuario / Rol', v: partes.join(' ') });
     }
     if (esTabla) {
-        if (evidence.timestamp) {
-            ejec.push({
-                l: 'Fecha de creación',
-                v: new Date(evidence.timestamp).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
-            });
-        }
+        if (evidence.timestamp) ejec.push({ l: 'Fecha de creación', v: _pdfFechaHora(evidence.timestamp) });
         ejec.push({ l: 'Dimensiones', v: `${evidence.rows || 0} filas × ${evidence.cols || 0} columnas` });
         ejec.push({ l: 'Tipo', v: 'TABLA' });
     } else if (evidence.captureTimestamp || evidence.timestamp) {
-        const fecha = new Date(evidence.captureTimestamp || evidence.timestamp);
-        ejec.push({
-            l: 'Fecha captura',
-            v: fecha.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
-        });
+        ejec.push({ l: 'Fecha captura', v: _pdfFechaHora(evidence.captureTimestamp || evidence.timestamp) });
     }
     if (!esTabla && evidence.dimensions) {
         let dimensionsText;
@@ -301,7 +597,7 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
 
     const resultado = [{
         l: 'Resultado',
-        v: { text: evidence.resultado || 'PASA', color: resultadoColor[evidence.resultado] || COLORS.text, bold: true },
+        v: { text: evidence.resultado || 'PASA', color: _pdfColorResultado(evidence.resultado || 'PASA'), bold: true },
         full: true
     }];
 
@@ -318,16 +614,15 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
     }
 
     const body = [];
-    const rotulo = (t) => ({ text: t, bold: true, fontSize: 9, color: COLORS.primary, fillColor: COLORS.background });
+    const rotulo = (t) => PDF_TEMA.td(t, { bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.fondoSuave });
     const valor = (v, extra) => {
         const base = (v && typeof v === 'object' && !Array.isArray(v)) ? Object.assign({}, v) : { text: v };
-        base.fontSize = 9;
-        return Object.assign(base, extra || {});
+        return Object.assign(PDF_TEMA.td('', {}), base, extra || {});
     };
     const grupo = (titulo, items) => {
         if (!items.length) return;
         body.push([
-            { text: titulo, colSpan: 4, bold: true, fontSize: 8, color: COLORS.white, fillColor: COLORS.primary, margin: [0, 1, 0, 1] },
+            PDF_TEMA.th(titulo, { colSpan: 4, fontSize: PDF_TAM.mini }),
             {}, {}, {}
         ]);
         let pend = null;
@@ -354,16 +649,18 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
             body: body,
             dontBreakRows: true
         },
-        layout: {
-            hLineWidth: function () { return 0.5; },
-            vLineWidth: function () { return 0.5; },
-            hLineColor: function () { return COLORS.neutral; },
-            vLineColor: function () { return COLORS.neutral; },
-            paddingLeft: function () { return 5; },
-            paddingRight: function () { return 5; },
-            paddingTop: function () { return 3; },
-            paddingBottom: function () { return 3; }
-        }
+        layout: PDF_TEMA.layout('media')
+    };
+}
+
+// Caja de la captura: marco fino, fondo suave, imagen centrada (o "Imagen no disponible") de un alto fijo.
+function _pdfCajaImagen(evidence, ancho, alto) {
+    const celda = evidence.image
+        ? { image: evidence.image, fit: [ancho - 16, alto - 8], alignment: 'center', fillColor: PDF_COLOR.fondoSuave, margin: [0, 0, 0, 0] }
+        : PDF_TEMA.td('Imagen no disponible', { fontSize: PDF_TAM.sub, color: PDF_COLOR.textoTenue, italics: true, alignment: 'center', fillColor: PDF_COLOR.fondoSuave, margin: [0, Math.round(alto / 2) - 14, 0, 0] });
+    return {
+        table: { widths: ['*'], heights: [alto], body: [[celda]] },
+        layout: PDF_TEMA.layout('estandar')
     };
 }
 
@@ -381,103 +678,26 @@ function buildEvidencePage_Image(evidence, contextInfo, pageNumber, totalPages, 
     if (_pdfEsVertical(evidence)) {
         return [{
             columns: [
-                {
-                    width: 272,
-                    table: {
-                        widths: ['*'],
-                        heights: [470],
-                        body: [[{
-                            image: evidence.image,
-                            fit: [260, 456],
-                            alignment: 'center',
-                            fillColor: COLORS.background,
-                            margin: [5, 5, 5, 5]
-                        }]]
-                    },
-                    layout: {
-                        hLineWidth: function () { return 2; },
-                        vLineWidth: function () { return 2; },
-                        hLineColor: function () { return COLORS.neutral; },
-                        vLineColor: function () { return COLORS.neutral; }
-                    }
-                },
+                { width: 272, stack: [_pdfCajaImagen(evidence, 272, PDF_ALTO_IMAGEN_VERTICAL)] },
                 {
                     width: '*',
                     stack: [
-                        { text: breadcrumb, fontSize: 6, color: COLORS.neutral, margin: [0, 0, 0, 8], id: stepId },
+                        _pdfLineaMigas(breadcrumb, { id: stepId }),
                         _pdfBandaTitulo(titulo, 8),
                         _pdfFichaCaptura(evidence, contextInfo, 62)
                     ]
                 }
             ],
-            columnGap: 14
+            columnGap: 14,
+            pageBreak: 'before'
         }];
     }
 
-    const content = [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            id: stepId
-        },
-        _pdfBandaTitulo(titulo, 0)
+    return [
+        _pdfLineaMigas(breadcrumb, { id: stepId, pageBreak: 'before' }),
+        _pdfBandaTitulo(titulo, 0),
+        _pdfCajaImagen(evidence, PDF_ANCHO_UTIL, PDF_ALTO_IMAGEN)
     ];
-
-    if (evidence.image) {
-        content.push({
-            table: {
-                widths: ['*'],
-                heights: [380],
-                body: [
-                    [
-                        {
-                            image: evidence.image,
-                            fit: [660, 360],
-                            alignment: 'center',
-                            fillColor: COLORS.background,
-                            margin: [5, 5, 5, 5]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 2; },
-                vLineWidth: function () { return 2; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
-        });
-    } else {
-        content.push({
-            table: {
-                widths: ['*'],
-                heights: [380],
-                body: [
-                    [
-                        {
-                            text: 'Imagen no disponible',
-                            fontSize: 10,
-                            color: COLORS.neutral,
-                            italics: true,
-                            alignment: 'center',
-                            fillColor: COLORS.background,
-                            margin: [10, 200, 10, 200]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 2; },
-                vLineWidth: function () { return 2; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
-        });
-    }
-
-    return content;
 }
 
 function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPages) {
@@ -485,61 +705,19 @@ function buildEvidencePage_Metadata(evidence, contextInfo, pageNumber, totalPage
         return buildTablePage_Metadata(evidence, contextInfo);
     }
 
-    // Captura vertical: la ficha ya esta en la hoja de la imagen. Solo queda el corte de hoja para la que sigue.
+    // Captura vertical: la ficha ya esta en la hoja de la imagen. No hay segunda hoja.
     if (_pdfEsVertical(evidence)) {
-        return [{ text: '', pageBreak: 'after' }];
+        return [];
     }
 
     const breadcrumb = _pdfMigas(evidence, contextInfo);
     const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')}`;
 
     return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        _pdfBandaTitulo(titulo, 12),
-        _pdfFichaCaptura(evidence, contextInfo, 95),
-        {
-            text: '',
-            pageBreak: 'after'
-        }
+        _pdfLineaMigas(breadcrumb, { pageBreak: 'before' }),
+        _pdfBandaTitulo(titulo, 8),
+        _pdfFichaCaptura(evidence, contextInfo, 95)
     ];
-}
-
-function buildPageFooter(documentCode, pageNumber, totalPages) {
-    return {
-        margin: [40, 15, 40, 10],
-        stack: [
-            {
-                columns: [
-                    {
-                        text: documentCode || 'EV-001',
-                        fontSize: 7,
-                        color: COLORS.neutral,
-                        width: '*'
-                    },
-                    {
-                        text: 'Confidencial - GxP',
-                        fontSize: 7,
-                        color: COLORS.neutral,
-                        width: 'auto',
-                        alignment: 'center'
-                    },
-                    {
-                        text: `Pagina ${pageNumber} de ${totalPages}`,
-                        fontSize: 7,
-                        color: COLORS.neutral,
-                        width: '*',
-                        alignment: 'right'
-                    }
-                ]
-            }
-        ]
-    };
 }
 
 async function exportEvidence(evidenceStep, testId) {
@@ -592,28 +770,16 @@ async function exportEvidence(evidenceStep, testId) {
             executorGlobal: sessionData.executor || 'No especificado'
         };
 
-        const page1Content = buildEvidencePage_Image(evidence, contextInfo, 1, 2);
-        const page2Content = buildEvidencePage_Metadata(evidence, contextInfo, 2, 2);
-        // Quitar pageBreak de la última página (export individual)
-        if (page2Content.length > 0) {
-            const lastElement = page2Content[page2Content.length - 1];
-            if (lastElement.pageBreak === 'after') {
-                delete lastElement.pageBreak;
-            }
-        }
-        const docDefinition = {
-            pageSize: PDF_CONFIG.pageSize,
-            pageOrientation: PDF_CONFIG.pageOrientation,
-            pageMargins: PDF_CONFIG.pageMargins,
-            defaultStyle: PDF_CONFIG.defaultStyle,
-            content: [
-                ...page1Content,
-                ...page2Content
-            ],
-            footer: function (currentPage, pageCount) {
-                return buildPageFooter(contextInfo.documentCode, currentPage, pageCount);
-            }
-        };
+        await _pdfAsegurarLogo();
+        const content = _pdfLimpiarSaltos([
+            ...buildEvidencePage_Image(evidence, contextInfo, 1, 2),
+            ...buildEvidencePage_Metadata(evidence, contextInfo, 2, 2)
+        ]);
+        const docDefinition = _pdfDocDefinition(content, {
+            titulo: `Informe de evidencia - ${contextInfo.testCode} - Paso #${String(evidenceStep).padStart(3, '0')}`,
+            codigo: contextInfo.documentCode,
+            conPortada: false
+        });
 
         const fileName = `${contextInfo.documentCode}_Paso_${String(evidenceStep).padStart(3, '0')}.pdf`;
 
@@ -707,20 +873,8 @@ async function exportTest(testId, userConclusion) {
         // 4. EVIDENCIAS (2 páginas por evidencia: imagen + metadata)
         for (let i = 0; i < validEvidences.length; i++) {
             const evidence = validEvidences[i];
-            const isLast = i === validEvidences.length - 1;
-            const imgContent = buildEvidencePage_Image(evidence, contextInfo, 0, 0);
-            const metaContent = buildEvidencePage_Metadata(evidence, contextInfo, 0, 0);
-
-            // Si es la última evidencia, quitar pageBreak:'after' de metadata
-            if (isLast && metaContent.length > 0) {
-                const lastElement = metaContent[metaContent.length - 1];
-                if (lastElement.pageBreak === 'after') {
-                    delete lastElement.pageBreak;
-                }
-            }
-
-            content.push(...imgContent);
-            content.push(...metaContent);
+            content.push(...buildEvidencePage_Image(evidence, contextInfo, 0, 0));
+            content.push(...buildEvidencePage_Metadata(evidence, contextInfo, 0, 0));
         }
 
         // 5. TABLA RESUMEN DE EVIDENCIAS
@@ -730,16 +884,12 @@ async function exportTest(testId, userConclusion) {
         content.push(...buildConclusionAndHashPage(conclusion, null, contextInfo));
 
         // Crear PDF
-        const docDefinition = {
-            pageSize: PDF_CONFIG.pageSize,
-            pageOrientation: PDF_CONFIG.pageOrientation,
-            pageMargins: PDF_CONFIG.pageMargins,
-            defaultStyle: PDF_CONFIG.defaultStyle,
-            content: content,
-            footer: function (currentPage, pageCount) {
-                return buildPageFooter(contextInfo.documentCode, currentPage, pageCount);
-            }
-        };
+        await _pdfAsegurarLogo();
+        const docDefinition = _pdfDocDefinition(_pdfLimpiarSaltos(content), {
+            titulo: `Informe de evidencias de prueba - ${test.name}`,
+            codigo: contextInfo.documentCode,
+            conPortada: true
+        });
 
         const fileName = `${contextInfo.documentCode}_${test.name.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
 
@@ -757,188 +907,398 @@ async function exportTest(testId, userConclusion) {
     }
 }
 
+// ============================================================================
+// INFORME DE PRUEBA
+// ============================================================================
+
 function buildTestCoverPage(testData, contextInfo) {
+    return _pdfPortada({
+        titulo: 'Informe de evidencias de prueba',
+        sistema: contextInfo.projectName,
+        sistemaSub: contextInfo.protocol,
+        filas: [
+            ['Código del documento', contextInfo.documentCode],
+            ['Sección', contextInfo.section],
+            ['Prueba', testData.name],
+            ['Evidencias', testData.evidences.filter(e => !e.isEmpty).length],
+            ['Ejecutor', contextInfo.executorGlobal],
+            ['Fecha de emisión', new Date().toLocaleDateString('es-AR')]
+        ]
+    });
+}
+
+function buildTestSummaryPage(testData, stats, contextInfo) {
     return [
-        // FONDO CON GRADIENTE
-        {
-            canvas: [
-                {
-                    type: 'rect',
-                    x: 0,
-                    y: 0,
-                    w: 760,
-                    h: 485,
-                    color: COLORS.background,
-                    fillOpacity: 0.3
-                }
-            ],
-            absolutePosition: { x: 30, y: 30 }
-        },
-        // MARCO VERDE PRINCIPAL
-        {
-            canvas: [
-                {
-                    type: 'rect',
-                    x: 0,
-                    y: 0,
-                    w: 760,
-                    h: 485,
-                    lineWidth: 12,
-                    lineColor: COLORS.accent
-                }
-            ],
-            absolutePosition: { x: 30, y: 30 }
-        },
-        // BARRA SUPERIOR AZUL
-        {
-            canvas: [
-                {
-                    type: 'rect',
-                    x: 15,
-                    y: 15,
-                    w: 730,
-                    h: 80,
-                    color: COLORS.primary
-                }
-            ],
-            absolutePosition: { x: 30, y: 30 }
-        },
-        // CONTENIDO PRINCIPAL
-        {
-            stack: [
-                // TÍTULO PRINCIPAL EN BARRA AZUL
-                {
-                    text: 'INFORME DE VALIDACIÓN',
-                    fontSize: 20,
-                    bold: true,
-                    color: COLORS.white,
-                    alignment: 'center',
-                    margin: [0, 35, 0, 5]
-                },
-                {
-                    text: 'PRUEBA COMPLETA',
-                    fontSize: 14,
-                    color: COLORS.accent,
-                    alignment: 'center',
-                    margin: [0, 0, 0, 80]
-                },
-
-                // SECCIÓN DE INFORMACIÓN
-                {
-                    stack: [
-                        // NOMBRE DE LA PRUEBA (destacado)
-                        {
-                            text: testData.name.toUpperCase(),
-                            fontSize: 18,
-                            bold: true,
-                            color: COLORS.primary,
-                            alignment: 'center',
-                            margin: [40, 0, 40, 20]
-                        },
-
-                        // LÍNEA DECORATIVA
-                        {
-                            canvas: [
-                                {
-                                    type: 'line',
-                                    x1: 150,
-                                    y1: 0,
-                                    x2: 610,
-                                    y2: 0,
-                                    lineWidth: 2,
-                                    lineColor: COLORS.accent
-                                }
-                            ],
-                            margin: [0, 0, 0, 25]
-                        },
-
-                        // TABLA DE INFORMACIÓN (layout mejorado)
-                        {
-                            columns: [
-                                {
-                                    width: '50%',
-                                    stack: [
-                                        {
-                                            table: {
-                                                widths: [100, '*'],
-                                                body: [
-                                                    [
-                                                        { text: 'Proyecto', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.projectName, fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Protocolo', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.protocol.split(' - ')[0], fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Sección', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, false], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.section, fontSize: 10, border: [false, false, false, false], margin: [0, 3, 0, 3] }
-                                                    ]
-                                                ]
-                                            }
-                                        }
-                                    ]
-                                },
-                                {
-                                    width: '50%',
-                                    stack: [
-                                        {
-                                            table: {
-                                                widths: [100, '*'],
-                                                body: [
-                                                    [
-                                                        { text: 'Evidencias', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: testData.evidences.filter(e => !e.isEmpty).length.toString(), fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Ejecutor', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.executorGlobal, fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Fecha', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, false], margin: [0, 3, 0, 3] },
-                                                        { text: new Date().toLocaleDateString('es-AR'), fontSize: 10, border: [false, false, false, false], margin: [0, 3, 0, 3] }
-                                                    ]
-                                                ]
-                                            }
-                                        }
-                                    ]
-                                }
-                            ],
-                            columnGap: 20,
-                            margin: [60, 0, 60, 40]
-                        },
-
-                        // LÍNEA DECORATIVA INFERIOR
-                        {
-                            canvas: [
-                                {
-                                    type: 'line',
-                                    x1: 150,
-                                    y1: 0,
-                                    x2: 610,
-                                    y2: 0,
-                                    lineWidth: 2,
-                                    lineColor: COLORS.accent
-                                }
-                            ],
-                            margin: [0, 20, 0, 30]
-                        },
-
-                        // CÓDIGO DEL DOCUMENTO
-                        {
-                            text: `Código: ${contextInfo.documentCode}`,
-                            fontSize: 10,
-                            bold: true,
-                            color: COLORS.primary,
-                            alignment: 'center',
-                            margin: [0, 0, 0, 20]
-                        },
-                    ]
-                }
-            ],
-            pageBreak: 'after' // la portada ocupa su propia hoja: el resumen arranca en la siguiente
-        }
+        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo, testData.name), 'RESUMEN EJECUTIVO', { salto: false }),
+        _pdfClavesEvidencias(stats),
+        _pdfTablaResultados(_pdfFilasResultados(stats), stats.total)
     ];
+}
+
+function buildTestIndexPage(evidences, testData, contextInfo) {
+    const validEvidences = evidences.filter(e => !e.isEmpty);
+    const filas = validEvidences.map(evidence => [
+        PDF_TEMA.td(`#${String(evidence.step).padStart(3, '0')}`, { bold: true, color: PDF_COLOR.primario, decoration: 'underline', linkToDestination: `evidence_${evidence.step}` }),
+        PDF_TEMA.td(evidence.description || 'Sin descripción')
+    ]);
+
+    return [
+        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo, testData.name), 'ÍNDICE DE EVIDENCIAS'),
+        _pdfTabla([{ t: 'PASO', w: 60 }, { t: 'DESCRIPCIÓN', w: '*' }], filas)
+    ];
+}
+
+function buildEvidencesSummaryTable(evidences, contextInfo) {
+    const validEvidences = evidences.filter(e => !e.isEmpty);
+    return [
+        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo), 'TABLA RESUMEN DE EVIDENCIAS'),
+        _pdfTablaEvidencias([{ evidencias: validEvidences }], contextInfo.executorGlobal)
+    ];
+}
+
+function buildConclusionAndHashPage(conclusion, documentHash, contextInfo) {
+    return [
+        ..._pdfAperturaHoja(_pdfMigasPrueba(contextInfo), 'CONCLUSIÓN'),
+        _pdfCajaTexto(conclusion || 'Sin conclusión')
+    ];
+}
+
+// ============================================================================
+// INFORME DE CARPETA
+// ============================================================================
+
+function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats) {
+    return _pdfPortada({
+        titulo: 'Informe de evidencias de carpeta',
+        sistema: contextInfo.projectName,
+        sistemaSub: contextInfo.protocol,
+        filas: [
+            ['Código del documento', contextInfo.documentCode],
+            ['Carpeta', groupData.name],
+            ['Pruebas', globalStats.totalTests],
+            ['Evidencias', globalStats.total],
+            ['Ejecutor', contextInfo.executorGlobal],
+            ['Fecha de emisión', new Date().toLocaleDateString('es-AR')]
+        ]
+    });
+}
+
+function buildFolderSummaryPage(groupData, globalStats, testsInFolder, contextInfo) {
+    // Una fila por prueba (si son muchas, la tabla corta entre filas y repite el encabezado)
+    const filasPruebas = (testsInFolder || []).map(t => {
+        const r = t.resultado || 'PASA';
+        return [
+            PDF_TEMA.td(t.name || ''),
+            PDF_TEMA.td(String((t.evidences || []).filter(e => !e.isEmpty).length), { alignment: 'right' }),
+            PDF_TEMA.td(t.finalized ? 'FINALIZADA' : 'EN PROGRESO', { color: PDF_COLOR.secundario }),
+            PDF_TEMA.td(r, { bold: true, color: _pdfColorResultado(r) })
+        ];
+    });
+
+    return [
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo, groupData.name), 'RESUMEN EJECUTIVO DE CARPETA', { salto: false }),
+        _pdfClavesEvidencias(globalStats, [{ l: 'PRUEBAS', v: globalStats.totalTests }]),
+        _pdfTablaResultados(_pdfFilasResultados(globalStats), globalStats.total),
+        _pdfTabla([
+            { t: 'PRUEBA', w: '*' }, { t: 'EVIDENCIAS', w: 70, alineacion: 'right' }, { t: 'ESTADO', w: 90 }, { t: 'RESULTADO', w: 150 }
+        ], filasPruebas, { margen: [0, 0, 0, 0] })
+    ];
+}
+
+/**
+ * Construir índice jerárquico (Prueba → Evidencias)
+ */
+function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
+    const content = [
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo, groupData.name), 'ÍNDICE DE CONTENIDO'),
+        PDF_TEMA.h2('PRUEBAS Y EVIDENCIAS', { margenSuperior: 0 })
+    ];
+
+    testsInFolder.forEach((test, testIdx) => {
+        const validEvidences = test.evidences.filter(e => !e.isEmpty);
+
+        // Nombre de la prueba con estadísticas
+        content.push({
+            text: `PRUEBA ${testIdx + 1}: ${test.name}`,
+            fontSize: PDF_TAM.sub,
+            bold: true,
+            color: PDF_COLOR.primario,
+            margin: [0, testIdx > 0 ? 8 : 0, 0, 2]
+        });
+
+        content.push({
+            text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | Estado: ${test.finalized ? 'FINALIZADA' : 'EN PROGRESO'} | Resultado: ${test.resultado || 'PASA'}`,
+            fontSize: PDF_TAM.tabla,
+            color: PDF_COLOR.textoTenue,
+            italics: true,
+            margin: [14, 0, 0, 3]
+        });
+
+        // TODAS las evidencias
+        validEvidences.forEach((evidence) => {
+            const stepId = `evidence_${test.id}_${evidence.step}`;
+            const desc = evidence.description || evidence.title || 'Sin descripción';
+
+            content.push({
+                text: `#${String(evidence.step).padStart(3, '0')} - ${desc}`,
+                fontSize: PDF_TAM.tabla,
+                color: PDF_COLOR.texto,
+                decoration: 'underline',
+                linkToDestination: stepId,
+                margin: [24, 1, 0, 1]
+            });
+        });
+    });
+
+    // SECCIÓN: Documentación de Cierre
+    content.push(PDF_TEMA.h2('DOCUMENTACIÓN DE CIERRE', { margenSuperior: 14 }));
+    content.push({
+        text: 'RESUMEN DE EVIDENCIAS',
+        fontSize: PDF_TAM.sub,
+        bold: true,
+        color: PDF_COLOR.primario,
+        decoration: 'underline',
+        linkToDestination: 'tabla_resumen_evidencias',
+        margin: [0, 4, 0, 2]
+    });
+    content.push({
+        text: 'Tabla consolidada de todas las evidencias ejecutadas, agrupadas por prueba',
+        fontSize: PDF_TAM.tabla,
+        color: PDF_COLOR.textoTenue,
+        italics: true,
+        margin: [14, 0, 0, 0]
+    });
+    content.push({
+        text: 'CONCLUSIÓN DEL DOCUMENTO',
+        fontSize: PDF_TAM.sub,
+        bold: true,
+        color: PDF_COLOR.primario,
+        decoration: 'underline',
+        linkToDestination: 'conclusion_documento',
+        margin: [0, 8, 0, 2]
+    });
+    content.push({
+        text: 'Conclusión técnica y resultado final de la carpeta',
+        fontSize: PDF_TAM.tabla,
+        color: PDF_COLOR.textoTenue,
+        italics: true,
+        margin: [14, 0, 0, 0]
+    });
+
+    // Nota final
+    content.push({
+        text: [
+            { text: 'Nota: ', bold: true, color: PDF_COLOR.primario, fontSize: PDF_TAM.tabla },
+            { text: 'Todos los elementos subrayados son enlaces navegables. Click para ir directamente a la sección correspondiente.', color: PDF_COLOR.textoTenue, fontSize: PDF_TAM.tabla, italics: true }
+        ],
+        margin: [0, 14, 0, 0]
+    });
+
+    return content;
+}
+
+/**
+ * Construir tabla resumen de evidencias (agrupadas por prueba)
+ */
+function buildFolderEvidencesSummaryTable(testsInFolder, contextInfo, folderId = '') {
+    // ID único por carpeta para evitar duplicados
+    const uniqueId = folderId ? `tabla_resumen_evidencias_${folderId}` : 'tabla_resumen_evidencias';
+    const grupos = testsInFolder.map(test => ({ titulo: test.name.toUpperCase(), evidencias: test.evidences.filter(e => !e.isEmpty) }));
+
+    return [
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), 'TABLA RESUMEN DE EVIDENCIAS', { id: uniqueId }),
+        _pdfTablaEvidencias(grupos, contextInfo.executorGlobal)
+    ];
+}
+
+function buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo) {
+    const ahora = new Date();
+    return [
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), 'CONCLUSIÓN DE CARPETA', { id: 'conclusion_documento' }),
+        _pdfCajaTexto(conclusion || 'Sin conclusión'),
+        PDF_TEMA.h2('INFORMACIÓN DE EXPORTACIÓN', { margenSuperior: 8 }),
+        _pdfCajaDatos([
+            ['Fecha de exportación:', ahora.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })],
+            ['Hora de exportación:', ahora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })],
+            ['Generado por:', contextInfo.executorGlobal || 'No especificado']
+        ])
+    ];
+}
+
+// ============================================================================
+// TABLAS NATIVAS
+// Renderiza tablas como objetos nativos de pdfMake
+// ============================================================================
+
+/**
+ * Construir página de tabla (imagen conceptual + metadata)
+ * @param {Object} evidence - Evidencia de tipo tabla
+ * @param {Object} contextInfo - Información de contexto
+ */
+function buildTablePage_Visual(evidence, contextInfo, customStepId = null) {
+    const breadcrumb = _pdfMigas(evidence, contextInfo);
+    const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
+    const stepId = customStepId || `evidence_${evidence.step}`;
+
+    const content = [
+        _pdfLineaMigas(breadcrumb, { id: stepId, pageBreak: 'before' }),
+        _pdfBandaTitulo(titulo, 10)
+    ];
+
+    // Título de la tabla (si existe)
+    if (evidence.title) {
+        content.push(PDF_TEMA.h2(evidence.title, { margenSuperior: 0 }));
+    }
+
+    // Descripción (si existe)
+    if (evidence.description) {
+        content.push({
+            text: evidence.description,
+            fontSize: PDF_TAM.cuerpo,
+            color: PDF_COLOR.texto,
+            margin: [0, 0, 0, 8],
+            alignment: 'justify'
+        });
+    }
+
+    // Renderizar tabla nativa en PDF
+    if (evidence.tableData && Array.isArray(evidence.tableData)) {
+        content.push(buildPDFTableFromData(evidence.tableData, evidence.hasHeader));
+    } else {
+        content.push({
+            text: 'Datos de tabla no disponibles',
+            fontSize: PDF_TAM.sub,
+            color: PDF_COLOR.textoTenue,
+            italics: true,
+            alignment: 'center',
+            margin: [0, 50, 0, 50]
+        });
+    }
+
+    return content;
+}
+
+/**
+ * Construir metadata de tabla
+ */
+function buildTablePage_Metadata(evidence, contextInfo) {
+    const breadcrumb = _pdfMigas(evidence, contextInfo);
+    const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
+
+    // Misma ficha agrupada que la de las capturas (los mismos datos de la tabla de siempre)
+    return [
+        _pdfLineaMigas(breadcrumb, { pageBreak: 'before' }),
+        _pdfBandaTitulo(titulo, 8),
+        _pdfFichaCaptura(evidence, contextInfo, 95)
+    ];
+}
+
+/**
+ * Convertir tableData a tabla nativa de pdfMake
+ */
+function buildPDFTableFromData(tableData, hasHeader) {
+    if (!tableData || !Array.isArray(tableData) || tableData.length === 0) {
+        return {
+            text: 'Tabla vacía',
+            fontSize: PDF_TAM.sub,
+            color: PDF_COLOR.textoTenue,
+            italics: true
+        };
+    }
+
+    const cols = tableData[0]?.length || 0;
+
+    // SIEMPRE usar ancho proporcional (100% del ancho disponible)
+    const widths = new Array(cols).fill('*');
+
+    // La letra baja con la cantidad de columnas (regla del tema: más de 5 columnas reduce la letra)
+    const medidas = PDF_TEMA.tabla(cols);
+
+    const pdfTableBody = [];
+
+    // Header
+    if (hasHeader && tableData[0]) {
+        pdfTableBody.push(tableData[0].map(cell => PDF_TEMA.th(cell || '', { fontSize: medidas.fontSize })));
+    }
+
+    // Body rows
+    const startRow = hasHeader ? 1 : 0;
+    for (let r = startRow; r < tableData.length; r++) {
+        pdfTableBody.push(tableData[r].map(cell => PDF_TEMA.td(cell || '', { fontSize: medidas.fontSize })));
+    }
+
+    return {
+        table: {
+            headerRows: hasHeader ? 1 : 0,
+            widths: widths,
+            body: pdfTableBody
+        },
+        layout: PDF_TEMA.layout(medidas.layout),
+        margin: [0, 0, 0, 10]
+    };
+}
+
+// ============================================================================
+// SEPARADORES Y CONCLUSIONES DE PRUEBA (informes de carpeta y de proyecto)
+// ============================================================================
+
+// Hoja de apertura de una prueba: numero, nombre, tres numeros clave y su contexto.
+function _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, conContexto) {
+    const validEvidences = test.evidences.filter(e => !e.isEmpty);
+    const resultado = test.resultado || 'PASA';
+    const content = [
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), `PRUEBA ${testNumber} DE ${totalTests}: ${test.name}`),
+        PDF_TEMA.indicadores([
+            { l: 'EVIDENCIAS', v: validEvidences.length },
+            { l: 'ESTADO', v: test.finalized ? 'FINALIZADA' : 'EN PROGRESO', color: test.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso },
+            { l: 'RESULTADO', v: resultado, color: _pdfColorResultado(resultado) }
+        ])
+    ];
+    const N = 2;
+    const filas = (conContexto
+        ? [['Carpeta', contextInfo.folderName], ['Protocolo', (contextInfo.protocol || '').split(' - ')[0]], ['Proyecto', contextInfo.projectName]]
+        : [['Proyecto', contextInfo.projectName], ['Protocolo', contextInfo.protocol]]
+    ).map(f => [
+        PDF_TEMA.td(f[0], { bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.fondoSuave }),
+        PDF_TEMA.td(f[1] || '')
+    ]);
+    content.push({ table: { widths: [110, '*'], body: filas }, layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout), margin: [0, 0, 0, 0] });
+    return content;
+}
+
+function buildTestSeparatorPage(test, testNumber, totalTests, contextInfo) {
+    return _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, true);
+}
+
+/**
+ * Construir página de conclusión de prueba individual
+ */
+function buildTestConclusionPage(test, contextInfo, includeTraceability = true, isLastTest = false) {
+    // Formatear fecha y hora de finalización
+    const finalizationDate = test.finalizationDate ? new Date(test.finalizationDate) : new Date();
+    const fecha = finalizationDate.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const hora = finalizationDate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+
+    const content = [
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), `CONCLUSIÓN DE PRUEBA: ${test.name}`),
+        _pdfCajaTexto(test.conclusion || 'Sin conclusión registrada', { margin: [0, 0, 0, includeTraceability ? 14 : 0] })
+    ];
+
+    // TRAZABILIDAD (solo si se solicita)
+    if (includeTraceability) {
+        const r = test.resultado || 'PASA';
+        content.push(
+            PDF_TEMA.h2('TRAZABILIDAD DE FINALIZACIÓN', { margenSuperior: 4 }),
+            _pdfCajaDatos([
+                ['Resultado de la prueba:', r, _pdfColorResultado(r)],
+                ['Fecha de finalización:', fecha],
+                ['Hora de finalización:', hora],
+                ['Ejecutor:', test.executor || contextInfo.executorGlobal || 'No especificado']
+            ])
+        );
+    }
+
+    return content;
 }
 
 function calculateTestStats(evidences) {
@@ -951,104 +1311,6 @@ function calculateTestStats(evidences) {
         pasaObs: validEvidences.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length,
         noAplica: validEvidences.filter(e => e.resultado === 'NO APLICA').length
     };
-}
-
-// ---- Resumen de resultados (prueba, carpeta y proyecto): pocos numeros clave y una tabla limpia con barras finas ----
-// Mismos colores del informe; en lugar de la torta y las cajas de numeros gigantes.
-function _pdfNumerosClave(celdas) {
-    return {
-        table: {
-            widths: celdas.map(() => '*'),
-            body: [celdas.map(c => ({
-                stack: [
-                    { text: c.l, fontSize: 7, bold: true, color: COLORS.secondary, characterSpacing: 0.5 },
-                    { text: String(c.v), fontSize: 16, bold: true, color: c.color || COLORS.primary, margin: [0, 2, 0, 0] }
-                ],
-                fillColor: COLORS.background,
-                margin: [8, 5, 8, 5],
-                border: [false, false, false, false]
-            }))]
-        },
-        layout: {
-            hLineWidth: () => 0,
-            vLineWidth: () => 0
-        },
-        margin: [0, 0, 0, 10]
-    };
-}
-
-function _pdfBarraFina(pct, color, ancho) {
-    const w = Math.max(0, Math.min(ancho, Math.round((pct / 100) * ancho)));
-    const canvas = [{ type: 'rect', x: 0, y: 0, w: ancho, h: 5, r: 2.5, color: '#E8ECF0' }];
-    if (w > 0) canvas.push({ type: 'rect', x: 0, y: 0, w: Math.max(w, 5), h: 5, r: 2.5, color: color });
-    return { canvas: canvas, margin: [0, 4, 0, 0] };
-}
-
-// filas: [{ etiqueta, n, color }]; total = base de los porcentajes. Encabezado repetido si la tabla cortara de hoja.
-function _pdfTablaResultados(filas, total, titulo) {
-    const BW = 330;
-    const head = (t, al) => ({ text: t, fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: al || 'left', margin: [6, 4, 6, 4], border: [false, false, false, false] });
-    const body = [[head(titulo || 'RESULTADO'), head('CANTIDAD', 'right'), head('%', 'right'), head('PROPORCIÓN')]];
-    filas.forEach(f => {
-        const pct = total > 0 ? (f.n / total) * 100 : 0;
-        body.push([
-            { text: f.etiqueta, fontSize: 9, bold: true, color: f.color, margin: [6, 2, 6, 2] },
-            { text: String(f.n), fontSize: 9, alignment: 'right', margin: [6, 2, 6, 2] },
-            { text: pct.toFixed(1).replace('.0', '') + '%', fontSize: 9, alignment: 'right', margin: [6, 2, 6, 2] },
-            Object.assign(_pdfBarraFina(pct, f.color, BW), { margin: [6, 6, 6, 0] })
-        ]);
-    });
-    return {
-        table: { headerRows: 1, widths: [210, 70, 60, '*'], body: body, dontBreakRows: true },
-        layout: {
-            hLineWidth: (i) => (i === 0 || i === 1) ? 0 : 0.5,
-            vLineWidth: () => 0,
-            hLineColor: () => COLORS.neutral
-        },
-        margin: [0, 0, 0, 12]
-    };
-}
-
-function _pdfFilasResultados(st) {
-    return [
-        { etiqueta: 'PASA', n: st.pasa, color: COLORS.pass },
-        { etiqueta: 'PASA CON OBSERVACIONES', n: st.pasaObs, color: COLORS.passObs },
-        { etiqueta: 'NO PASA', n: st.noPasa, color: COLORS.fail },
-        { etiqueta: 'NO APLICA', n: st.noAplica, color: COLORS.notApplicable }
-    ];
-}
-
-function _pdfClavesEvidencias(st, extra) {
-    const conf = st.pasa + st.pasaObs;
-    const pct = st.total > 0 ? Math.round((conf / st.total) * 100) : 0;
-    return _pdfNumerosClave([
-        ...(extra || []),
-        { l: 'EVIDENCIAS', v: st.total },
-        { l: 'CONFORMES (PASA + CON OBS.)', v: conf + ' (' + pct + '%)', color: COLORS.pass },
-        { l: 'NO PASA', v: st.noPasa, color: st.noPasa > 0 ? COLORS.fail : COLORS.primary }
-    ]);
-}
-
-function buildTestSummaryPage(testData, stats, contextInfo) {
-    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(testData.name || '', 35)}`;
-
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15]
-        },
-        {
-            text: 'RESUMEN EJECUTIVO',
-            fontSize: 16,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 14]
-        },
-        _pdfClavesEvidencias(stats),
-        _pdfTablaResultados(_pdfFilasResultados(stats), stats.total)
-    ];
 }
 
 function buildPieChartSVG(stats) {
@@ -1110,193 +1372,6 @@ function buildPieChartSVG(stats) {
     </svg>`;
 }
 
-function buildTestIndexPage(evidences, testData, contextInfo) {
-    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(testData.name || '', 35)}`;
-
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-    const indexRows = [
-        [
-            { text: 'PASO', fillColor: COLORS.primary, color: COLORS.white, bold: true, margin: [8, 8, 8, 8] },
-            { text: 'DESCRIPCIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, margin: [8, 8, 8, 8] }
-        ]
-    ];
-
-    validEvidences.forEach(evidence => {
-        const stepId = `evidence_${evidence.step}`;
-        indexRows.push([
-            {
-                text: `#${String(evidence.step).padStart(3, '0')}`,
-                bold: true,
-                color: COLORS.primary,
-                decoration: 'underline',
-                linkToDestination: stepId,
-                margin: [8, 6, 8, 6]
-            },
-            {
-                text: evidence.description || 'Sin descripción',
-                margin: [8, 6, 8, 6]
-            }
-        ]);
-    });
-
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        {
-            text: 'ÍNDICE DE EVIDENCIAS',
-            fontSize: 16,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 20]
-        },
-        {
-            table: {
-                headerRows: 1,
-                widths: [60, '*'],
-                body: indexRows
-            },
-            layout: {
-                fillColor: function (rowIndex) {
-                    return rowIndex === 0 ? COLORS.primary : (rowIndex % 2 === 0 ? COLORS.background : null);
-                },
-                hLineWidth: function () { return 0.5; },
-                vLineWidth: function () { return 0.5; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
-        },
-        {
-            text: '',
-            pageBreak: 'after'
-        }
-    ];
-}
-
-function buildEvidencesSummaryTable(evidences, contextInfo) {
-    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(contextInfo.testCode || '', 35)}`;
-
-    const validEvidences = evidences.filter(e => !e.isEmpty);
-    const tableRows = [
-        [
-            { text: 'PASO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'OPERACIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'DESCRIPCIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'RESULTADO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [6, 6, 6, 6] },
-            { text: 'EJECUTOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'FECHA/HORA', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [6, 6, 6, 6] }
-        ]
-    ];
-
-    const resultadoColor = {
-        'PASA': COLORS.pass,
-        'NO PASA': COLORS.fail,
-        'PASA CON OBSERVACIONES': COLORS.passObs,
-        'NO APLICA': COLORS.notApplicable
-    };
-
-    validEvidences.forEach((evidence, evidIdx) => {
-        const fecha = evidence.captureTimestamp || evidence.timestamp;
-        const fechaFormato = fecha ? new Date(fecha).toLocaleString('es-AR', {
-            day: '2-digit',
-            month: '2-digit',
-            year: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-        }) : 'N/A';
-
-        // Construir celda de descripción — agrega mini-línea con datos de prueba si existen
-        const descStack = [
-            { text: evidence.description || 'Sin descripción', fontSize: 8 }
-        ];
-        const datosPrueba = [];
-        if (evidence.usuarioPrueba) datosPrueba.push(evidence.usuarioPrueba);
-        if (evidence.rolPrueba) datosPrueba.push(`(${evidence.rolPrueba})`);
-        if (evidence.testCaseRef) datosPrueba.push(`· ${evidence.testCaseRef}`);
-        if (evidence.criterioRef) datosPrueba.push(`/${evidence.criterioRef}`);
-        if (datosPrueba.length > 0) {
-            descStack.push({ text: datosPrueba.join(' '), fontSize: 7, italics: true, color: '#5a5a5a', margin: [0, 2, 0, 0] });
-        }
-
-        tableRows.push([
-            {
-                text: `#${String(evidence.step).padStart(3, '0')}`,
-                bold: true,
-                fontSize: 8,
-                margin: [6, 5, 6, 5]
-            },
-            {
-                text: evidence.operacion || 'No especificado',
-                fontSize: 8,
-                margin: [4, 5, 4, 5],
-                fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-            },
-            {
-                stack: descStack,
-                margin: [4, 5, 4, 5],
-                fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-            },
-            {
-                text: evidence.resultado || 'PASA',
-                color: resultadoColor[evidence.resultado] || COLORS.text,
-                bold: true,
-                fontSize: 8,
-                alignment: 'center',
-                margin: [6, 5, 6, 5]
-            },
-            {
-                text: evidence.executor || contextInfo.executorGlobal || 'N/A',
-                fontSize: 8,
-                margin: [6, 5, 6, 5]
-            },
-            {
-                text: fechaFormato,
-                fontSize: 8,
-                alignment: 'center',
-                margin: [6, 5, 6, 5]
-            }
-        ]);
-    });
-
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        {
-            text: 'TABLA RESUMEN DE EVIDENCIAS',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 20]
-        },
-        {
-            table: {
-                widths: [40, 100, '*', 70, 90, 75],
-                body: tableRows,
-                headerRows: 1,
-                dontBreakRows: true
-            },
-            layout: {
-                fillColor: function (rowIndex) {
-                    return rowIndex === 0 ? COLORS.primary : (rowIndex % 2 === 0 ? COLORS.background : null);
-                },
-                hLineWidth: function () { return 0.5; },
-                vLineWidth: function () { return 0.5; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
-        }
-    ];
-}
-
 async function generateDocumentHash(testData, evidences) {
     const dataString = JSON.stringify({
         testName: testData.name,
@@ -1319,47 +1394,6 @@ async function generateDocumentHash(testData, evidences) {
     return hashHex;
 }
 
-function buildConclusionAndHashPage(conclusion, documentHash, contextInfo) {
-    const breadcrumb = `${_pdfRecortar(contextInfo.projectName || '', 25)} | ${_pdfRecortar(contextInfo.protocol || '', 25)} | ${_pdfRecortar(contextInfo.section || '', 20)} | ${_pdfRecortar(contextInfo.testCode || '', 35)}`;
-
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        {
-            text: 'CONCLUSIÓN',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 15]
-        },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: conclusion || 'Sin conclusión',
-                            margin: [15, 15, 15, 15],
-                            alignment: 'justify'
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 1; },
-                vLineWidth: function () { return 1; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            },
-            margin: [0, 0, 0, 40]
-        }
-    ];
-}
 /* ============================================================================
    EXPORTACIÓN PDF - CARPETA/SECCIÓN COMPLETA
    Consolida todas las pruebas de una carpeta en un PDF único
@@ -1474,19 +1508,8 @@ async function exportFolder(groupId, userConclusion) {
                 // ID único global para evitar duplicados entre pruebas
                 const globalStepId = `evidence_${test.id}_${evidence.step}`;
 
-                const imgContent = buildEvidencePage_Image(evidence, evidenceContext, 0, 0, globalStepId);
-                const metaContent = buildEvidencePage_Metadata(evidence, evidenceContext, 0, 0);
-
-                // Quitar pageBreak de la última evidencia (la conclusión lo tendrá)
-                if (evidIdx === testEvidences.length - 1 && metaContent.length > 0) {
-                    const lastElement = metaContent[metaContent.length - 1];
-                    if (lastElement.pageBreak === 'after') {
-                        delete lastElement.pageBreak;
-                    }
-                }
-
-                content.push(...imgContent);
-                content.push(...metaContent);
+                content.push(...buildEvidencePage_Image(evidence, evidenceContext, 0, 0, globalStepId));
+                content.push(...buildEvidencePage_Metadata(evidence, evidenceContext, 0, 0));
             }
 
             // CONCLUSIÓN Y TRAZABILIDAD DE LA PRUEBA
@@ -1504,16 +1527,12 @@ async function exportFolder(groupId, userConclusion) {
         content.push(...buildFolderConclusionAndHashPage(conclusion, null, contextInfo));
 
         // Crear PDF
-        const docDefinition = {
-            pageSize: PDF_CONFIG.pageSize,
-            pageOrientation: PDF_CONFIG.pageOrientation,
-            pageMargins: PDF_CONFIG.pageMargins,
-            defaultStyle: PDF_CONFIG.defaultStyle,
-            content: content,
-            footer: function (currentPage, pageCount) {
-                return buildPageFooter(contextInfo.documentCode, currentPage, pageCount);
-            }
-        };
+        await _pdfAsegurarLogo();
+        const docDefinition = _pdfDocDefinition(_pdfLimpiarSaltos(content), {
+            titulo: `Informe de evidencias de carpeta - ${group.name}`,
+            codigo: contextInfo.documentCode,
+            conPortada: true
+        });
 
         const fileName = `${contextInfo.documentCode}_${group.name.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
 
@@ -1624,863 +1643,6 @@ async function generateProjectHash(projectData, folders, allTests) {
     return hashHex;
 }
 
-
-/**
- * Construir portada de carpeta
- */
-function buildFolderCoverPage(groupData, testsInFolder, contextInfo, globalStats) {
-    return [
-        // FONDO CON GRADIENTE
-        {
-            canvas: [
-                {
-                    type: 'rect',
-                    x: 0,
-                    y: 0,
-                    w: 760,
-                    h: 485,
-                    color: COLORS.background,
-                    fillOpacity: 0.3
-                }
-            ],
-            absolutePosition: { x: 30, y: 30 }
-        },
-        // MARCO VERDE PRINCIPAL
-        {
-            canvas: [
-                {
-                    type: 'rect',
-                    x: 0,
-                    y: 0,
-                    w: 760,
-                    h: 485,
-                    lineWidth: 12,
-                    lineColor: COLORS.accent
-                }
-            ],
-            absolutePosition: { x: 30, y: 30 }
-        },
-        // BARRA SUPERIOR AZUL
-        {
-            canvas: [
-                {
-                    type: 'rect',
-                    x: 15,
-                    y: 15,
-                    w: 730,
-                    h: 80,
-                    color: COLORS.primary
-                }
-            ],
-            absolutePosition: { x: 30, y: 30 }
-        },
-        // CONTENIDO PRINCIPAL
-        {
-            stack: [
-                // TÍTULO PRINCIPAL EN BARRA AZUL
-                {
-                    text: 'INFORME DE VALIDACIÓN',
-                    fontSize: 20,
-                    bold: true,
-                    color: COLORS.white,
-                    alignment: 'center',
-                    margin: [0, 35, 0, 5]
-                },
-                {
-                    text: 'CARPETA COMPLETA',
-                    fontSize: 14,
-                    color: COLORS.accent,
-                    alignment: 'center',
-                    margin: [0, 0, 0, 80]
-                },
-
-                // SECCIÓN DE INFORMACIÓN
-                {
-                    stack: [
-                        // NOMBRE DE LA CARPETA (destacado)
-                        {
-                            text: groupData.name.toUpperCase(),
-                            fontSize: 18,
-                            bold: true,
-                            color: COLORS.primary,
-                            alignment: 'center',
-                            margin: [40, 0, 40, 20]
-                        },
-
-                        // LÍNEA DECORATIVA
-                        {
-                            canvas: [
-                                {
-                                    type: 'line',
-                                    x1: 150,
-                                    y1: 0,
-                                    x2: 610,
-                                    y2: 0,
-                                    lineWidth: 2,
-                                    lineColor: COLORS.accent
-                                }
-                            ],
-                            margin: [0, 0, 0, 25]
-                        },
-
-                        // TABLA DE INFORMACIÓN
-                        {
-                            columns: [
-                                {
-                                    width: '50%',
-                                    stack: [
-                                        {
-                                            table: {
-                                                widths: [100, '*'],
-                                                body: [
-                                                    [
-                                                        { text: 'Proyecto', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.projectName, fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Protocolo', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.protocol.split(' - ')[0], fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Pruebas', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, false], margin: [0, 3, 0, 3] },
-                                                        { text: globalStats.totalTests.toString(), fontSize: 10, border: [false, false, false, false], margin: [0, 3, 0, 3] }
-                                                    ]
-                                                ]
-                                            }
-                                        }
-                                    ]
-                                },
-                                {
-                                    width: '50%',
-                                    stack: [
-                                        {
-                                            table: {
-                                                widths: [100, '*'],
-                                                body: [
-                                                    [
-                                                        { text: 'Evidencias', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: globalStats.total.toString(), fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Ejecutor', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                                        { text: contextInfo.executorGlobal, fontSize: 10, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                                    ],
-                                                    [
-                                                        { text: 'Fecha', bold: true, fontSize: 10, color: COLORS.primary, border: [false, false, false, false], margin: [0, 3, 0, 3] },
-                                                        { text: new Date().toLocaleDateString('es-AR'), fontSize: 10, border: [false, false, false, false], margin: [0, 3, 0, 3] }
-                                                    ]
-                                                ]
-                                            }
-                                        }
-                                    ]
-                                }
-                            ],
-                            columnGap: 20,
-                            margin: [60, 0, 60, 40]
-                        },
-
-                        // LÍNEA DECORATIVA INFERIOR
-                        {
-                            canvas: [
-                                {
-                                    type: 'line',
-                                    x1: 150,
-                                    y1: 0,
-                                    x2: 610,
-                                    y2: 0,
-                                    lineWidth: 2,
-                                    lineColor: COLORS.accent
-                                }
-                            ],
-                            margin: [0, 20, 0, 30]
-                        },
-
-                        // CÓDIGO DEL DOCUMENTO
-                        {
-                            text: `Código: ${contextInfo.documentCode}`,
-                            fontSize: 10,
-                            bold: true,
-                            color: COLORS.primary,
-                            alignment: 'center',
-                            margin: [0, 0, 0, 60]
-                        }
-                    ]
-                }
-            ],
-            pageBreak: 'after' // la portada ocupa su propia hoja: el resumen arranca en la siguiente
-        }
-    ];
-}
-
-/**
- * Construir resumen ejecutivo de carpeta
- */
-function buildFolderSummaryPage(groupData, globalStats, testsInFolder, contextInfo) {
-    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(groupData.name || '', 40)}`;
-
-    // Una fila por prueba (si son muchas, la tabla corta entre filas y repite el encabezado)
-    const head = (t, al) => ({ text: t, fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: al || 'left', margin: [6, 4, 6, 4], border: [false, false, false, false] });
-    const colorRes = { 'PASA': COLORS.pass, 'NO PASA': COLORS.fail, 'PASA CON OBSERVACIONES': COLORS.passObs, 'NO APLICA': COLORS.notApplicable };
-    const filasPruebas = [[head('PRUEBA'), head('EVIDENCIAS', 'right'), head('ESTADO'), head('RESULTADO')]];
-    (testsInFolder || []).forEach(t => {
-        const r = t.resultado || 'PASA';
-        filasPruebas.push([
-            { text: t.name || '', fontSize: 9, margin: [6, 3, 6, 3] },
-            { text: String((t.evidences || []).filter(e => !e.isEmpty).length), fontSize: 9, alignment: 'right', margin: [6, 3, 6, 3] },
-            { text: t.finalized ? 'FINALIZADA' : 'EN PROGRESO', fontSize: 8, color: COLORS.secondary, margin: [6, 4, 6, 3] },
-            { text: r, fontSize: 8, bold: true, color: colorRes[r] || COLORS.text, margin: [6, 4, 6, 3] }
-        ]);
-    });
-
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15]
-        },
-        {
-            text: 'RESUMEN EJECUTIVO DE CARPETA',
-            fontSize: 16,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 14]
-        },
-        _pdfClavesEvidencias(globalStats, [{ l: 'PRUEBAS', v: globalStats.totalTests }]),
-        _pdfTablaResultados(_pdfFilasResultados(globalStats), globalStats.total),
-        {
-            table: { headerRows: 1, widths: ['*', 70, 90, 150], body: filasPruebas, dontBreakRows: true },
-            layout: {
-                hLineWidth: (i) => (i === 0 || i === 1) ? 0 : 0.5,
-                vLineWidth: () => 0,
-                hLineColor: () => COLORS.neutral
-            }
-        }
-    ];
-}
-
-/**
- * Construir índice jerárquico (Prueba → Evidencias)
- */
-function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
-    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(groupData.name || '', 40)}`;
-
-    const content = [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        // Título principal
-        {
-            text: 'ÍNDICE DE CONTENIDO',
-            fontSize: 18,
-            bold: true,
-            color: COLORS.primary,
-            alignment: 'center',
-            margin: [0, 0, 0, 10]
-        },
-        // Línea decorativa
-        {
-            canvas: [
-                {
-                    type: 'line',
-                    x1: 150,
-                    y1: 0,
-                    x2: 610,
-                    y2: 0,
-                    lineWidth: 2,
-                    lineColor: COLORS.accent
-                }
-            ],
-            margin: [0, 0, 0, 30]
-        }
-    ];
-
-    // SECCIÓN: Pruebas y Evidencias
-    content.push({
-        table: { widths: ['*'], body: [[{ text: 'PRUEBAS Y EVIDENCIAS', fontSize: 12, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [10, 8, 10, 8], border: [false, false, false, false] }]] },
-        layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-        margin: [0, 0, 0, 15]
-    });
-
-    testsInFolder.forEach((test, testIdx) => {
-        const validEvidences = test.evidences.filter(e => !e.isEmpty);
-
-        // Nombre de la prueba con estadísticas
-        content.push({
-            text: `PRUEBA ${testIdx + 1}: ${test.name}`,
-            fontSize: 11,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, testIdx > 0 ? 15 : 0, 0, 5]
-        });
-
-        content.push({
-            text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | Estado: ${test.finalized ? 'FINALIZADA' : 'EN PROGRESO'} | Resultado: ${test.resultado || 'PASA'}`,
-            fontSize: 8,
-            color: COLORS.neutral,
-            italics: true,
-            margin: [20, 0, 0, 8]
-        });
-
-        // TODAS las evidencias
-        validEvidences.forEach((evidence) => {
-            const stepId = `evidence_${test.id}_${evidence.step}`;
-            const desc = evidence.description || evidence.title || 'Sin descripción';
-
-            content.push({
-                text: `#${String(evidence.step).padStart(3, '0')} - ${desc}`,
-                fontSize: 9,
-                color: COLORS.text,
-                decoration: 'underline',
-                linkToDestination: stepId,
-                margin: [30, 2, 0, 2]
-            });
-        });
-    });
-
-    // SECCIÓN: Documentación de Cierre
-    content.push({
-        table: { widths: ['*'], body: [[{ text: 'DOCUMENTACIÓN DE CIERRE', fontSize: 12, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [10, 8, 10, 8], border: [false, false, false, false] }]] },
-        layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-        margin: [0, 25, 0, 15]
-    });
-
-    // SECCIÓN 1: Resumen de Evidencias
-    content.push({
-        text: 'RESUMEN DE EVIDENCIAS',
-        fontSize: 11,
-        bold: true,
-        color: COLORS.primary,
-        decoration: 'underline',
-        linkToDestination: 'tabla_resumen_evidencias',
-        margin: [0, 15, 0, 5]
-    });
-    content.push({
-        text: 'Tabla consolidada de todas las evidencias ejecutadas, agrupadas por prueba',
-        fontSize: 8,
-        color: COLORS.neutral,
-        italics: true,
-        margin: [20, 0, 0, 0]
-    });
-
-    // SECCIÓN 2: Conclusión
-    content.push({
-        text: 'CONCLUSIÓN DEL DOCUMENTO',
-        fontSize: 11,
-        bold: true,
-        color: COLORS.primary,
-        decoration: 'underline',
-        linkToDestination: 'conclusion_documento',
-        margin: [0, 15, 0, 5]
-    });
-    content.push({
-        text: 'Conclusión técnica y resultado final de la carpeta',
-        fontSize: 8,
-        color: COLORS.neutral,
-        italics: true,
-        margin: [20, 0, 0, 0]
-    });
-
-    // Separador
-    content.push({
-        table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.neutral, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [1] },
-        layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-        margin: [0, 20, 0, 15]
-    });
-
-    // Nota final
-    content.push({
-        text: [
-            { text: 'Nota: ', bold: true, color: COLORS.primary, fontSize: 8 },
-            { text: 'Todos los elementos subrayados son enlaces navegables. Click para ir directamente a la sección correspondiente.', color: COLORS.neutral, fontSize: 8, italics: true }
-        ],
-        margin: [20, 0, 0, 0]
-    });
-
-    return content;
-}
-
-/**
- * Construir tabla resumen de evidencias (agrupadas por prueba)
- */
-function buildFolderEvidencesSummaryTable(testsInFolder, contextInfo, folderId = '') {
-    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
-
-    const tableRows = [
-        [
-            { text: 'PASO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'OPERACIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'DESCRIPCIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'RESULTADO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [6, 6, 6, 6] },
-            { text: 'EJECUTOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [6, 6, 6, 6] },
-            { text: 'FECHA/HORA', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [6, 6, 6, 6] }
-        ]
-    ];
-
-    const resultadoColor = {
-        'PASA': COLORS.pass,
-        'NO PASA': COLORS.fail,
-        'PASA CON OBSERVACIONES': COLORS.passObs,
-        'NO APLICA': COLORS.notApplicable
-    };
-
-    // Agregar evidencias agrupadas por prueba
-    testsInFolder.forEach(test => {
-        const validEvidences = test.evidences.filter(e => !e.isEmpty);
-
-        // Fila separadora con nombre de prueba
-        tableRows.push([
-            {
-                text: test.name.toUpperCase(),
-                colSpan: 6,
-                bold: true,
-                fontSize: 9,
-                fillColor: COLORS.secondary,
-                color: COLORS.white,
-                margin: [6, 8, 6, 8]
-            },
-            {}, {}, {}, {}, {}
-        ]);
-
-        // Evidencias de esta prueba
-        validEvidences.forEach((evidence, evidIdx) => {
-            const fecha = evidence.captureTimestamp || evidence.timestamp;
-            const fechaFormato = fecha ? new Date(fecha).toLocaleString('es-AR', {
-                day: '2-digit',
-                month: '2-digit',
-                year: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit'
-            }) : 'N/A';
-
-            // Construir celda descripcion con datos de prueba (si existen)
-            const descStack2 = [
-                { text: evidence.description || 'Sin descripción', fontSize: 8 }
-            ];
-            const datosPrueba2 = [];
-            if (evidence.usuarioPrueba) datosPrueba2.push(evidence.usuarioPrueba);
-            if (evidence.rolPrueba) datosPrueba2.push(`(${evidence.rolPrueba})`);
-            if (evidence.testCaseRef) datosPrueba2.push(`· ${evidence.testCaseRef}`);
-            if (evidence.criterioRef) datosPrueba2.push(`/${evidence.criterioRef}`);
-            if (datosPrueba2.length > 0) {
-                descStack2.push({ text: datosPrueba2.join(' '), fontSize: 7, italics: true, color: '#5a5a5a', margin: [0, 2, 0, 0] });
-            }
-
-            tableRows.push([
-                {
-                    text: `#${String(evidence.step).padStart(3, '0')}`,
-                    bold: true,
-                    fontSize: 8,
-                    margin: [6, 5, 6, 5]
-                },
-                {
-                    text: evidence.operacion || 'No especificado',
-                    fontSize: 8,
-                    margin: [4, 5, 4, 5],
-                    fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                },
-                {
-                    stack: descStack2,
-                    margin: [4, 5, 4, 5],
-                    fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                },
-                {
-                    text: evidence.resultado || 'PASA',
-                    color: resultadoColor[evidence.resultado] || COLORS.text,
-                    bold: true,
-                    fontSize: 8,
-                    alignment: 'center',
-                    margin: [6, 5, 6, 5]
-                },
-                {
-                    text: evidence.executor || contextInfo.executorGlobal || 'N/A',
-                    fontSize: 8,
-                    margin: [6, 5, 6, 5]
-                },
-                {
-                    text: fechaFormato,
-                    fontSize: 8,
-                    alignment: 'center',
-                    margin: [6, 5, 6, 5]
-                }
-            ]);
-        });
-    });
-
-    // ID único por carpeta para evitar duplicados
-    const uniqueId = folderId ? `tabla_resumen_evidencias_${folderId}` : 'tabla_resumen_evidencias';
-
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before',
-            id: uniqueId
-        },
-        {
-            text: 'TABLA RESUMEN DE EVIDENCIAS',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 20]
-        },
-        {
-            table: {
-                widths: [40, 100, '*', 70, 90, 75],
-                body: tableRows,
-                headerRows: 1,
-                dontBreakRows: true
-            },
-            layout: {
-                fillColor: function (rowIndex) {
-                    return rowIndex === 0 ? COLORS.primary : (rowIndex % 2 === 0 ? COLORS.background : null);
-                },
-                hLineWidth: function () { return 0.5; },
-                vLineWidth: function () { return 0.5; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            },
-            margin: [0, 0, 0, 30]
-        }
-    ];
-}
-
-function buildFolderConclusionAndHashPage(conclusion, documentHash, contextInfo) {
-    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
-
-    const content = [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        {
-            text: 'CONCLUSIÓN DE CARPETA',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 15],
-            id: 'conclusion_documento'
-        },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: conclusion || 'Sin conclusión',
-                            margin: [15, 15, 15, 15],
-                            alignment: 'justify'
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 1; },
-                vLineWidth: function () { return 1; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            },
-            margin: [0, 0, 0, 40]
-        },
-        // TÍTULO: INFORMACIÓN DE EXPORTACIÓN (fuera de la caja)
-        {
-            text: 'INFORMACIÓN DE EXPORTACIÓN',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 40, 0, 15]
-        },
-        // CAJA: Grid de 3 columnas
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            columns: [
-                                {
-                                    width: '33.33%',
-                                    stack: [
-                                        {
-                                            text: 'Fecha de exportación:',
-                                            fontSize: 8,
-                                            bold: true,
-                                            margin: [0, 0, 0, 5]
-                                        },
-                                        {
-                                            text: new Date().toLocaleDateString('es-AR', {
-                                                day: '2-digit',
-                                                month: '2-digit',
-                                                year: 'numeric'
-                                            }),
-                                            fontSize: 9,
-                                            color: COLORS.primary,
-                                            bold: true
-                                        }
-                                    ]
-                                },
-                                {
-                                    width: '33.33%',
-                                    stack: [
-                                        {
-                                            text: 'Hora de exportación:',
-                                            fontSize: 8,
-                                            bold: true,
-                                            margin: [0, 0, 0, 5]
-                                        },
-                                        {
-                                            text: new Date().toLocaleTimeString('es-AR', {
-                                                hour: '2-digit',
-                                                minute: '2-digit',
-                                                second: '2-digit',
-                                                hour12: false
-                                            }),
-                                            fontSize: 9,
-                                            color: COLORS.primary,
-                                            bold: true
-                                        }
-                                    ]
-                                },
-                                {
-                                    width: '33.33%',
-                                    stack: [
-                                        {
-                                            text: 'Generado por:',
-                                            fontSize: 8,
-                                            bold: true,
-                                            margin: [0, 0, 0, 5]
-                                        },
-                                        {
-                                            text: contextInfo.executorGlobal || 'No especificado',
-                                            fontSize: 9,
-                                            color: COLORS.primary,
-                                            bold: true
-                                        }
-                                    ]
-                                }
-                            ],
-                            columnGap: 20,
-                            fillColor: COLORS.background,
-                            margin: [15, 15, 15, 15]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 1; },
-                vLineWidth: function () { return 1; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            }
-        }
-    ];
-
-    return content;
-}
-/* ============================================================================
-   EXPORTACIÓN PDF - TABLAS NATIVAS
-   Renderiza tablas como objetos nativos de pdfMake
-   ============================================================================ */
-
-/**
- * Construir página de tabla (imagen conceptual + metadata)
- * @param {Object} evidence - Evidencia de tipo tabla
- * @param {Object} contextInfo - Información de contexto
- */
-function buildTablePage_Visual(evidence, contextInfo, customStepId = null) {
-    const _pn = _pdfRecortar(contextInfo.projectName || 'Sin nombre', 25);
-    const _pr = _pdfRecortar(contextInfo.protocol || '', 25);
-    const _sc = _pdfRecortar(contextInfo.section || '', 20);
-    const _tc = _pdfRecortar(contextInfo.testCode || '', 35);
-    const breadcrumb = `${_pn} | ${_pr} | ${_sc} | ${_tc} | Paso #${String(evidence.step).padStart(3, '0')}`;
-    const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
-    const stepId = customStepId || `evidence_${evidence.step}`;
-
-    const content = [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            id: stepId
-        },
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: titulo,
-                            fontSize: 11,
-                            bold: true,
-                            color: COLORS.white,
-                            fillColor: COLORS.secondary,
-                            margin: [10, 10, 10, 10],
-                            border: [false, false, false, false]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 0; },
-                vLineWidth: function () { return 0; }
-            },
-            margin: [0, 0, 0, 20]
-        }
-    ];
-
-    // Título de la tabla (si existe)
-    if (evidence.title) {
-        content.push({
-            text: evidence.title,
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 15]
-        });
-    }
-
-    // Descripción (si existe)
-    if (evidence.description) {
-        content.push({
-            text: evidence.description,
-            fontSize: 10,
-            color: COLORS.text,
-            margin: [0, 0, 0, 15],
-            alignment: 'justify'
-        });
-    }
-
-    // Renderizar tabla nativa en PDF
-    if (evidence.tableData && Array.isArray(evidence.tableData)) {
-        const pdfTable = buildPDFTableFromData(evidence.tableData, evidence.hasHeader);
-        content.push(pdfTable);
-    } else {
-        content.push({
-            text: 'Datos de tabla no disponibles',
-            fontSize: 10,
-            color: COLORS.neutral,
-            italics: true,
-            alignment: 'center',
-            margin: [0, 50, 0, 50]
-        });
-    }
-
-    return content;
-}
-
-/**
- * Construir metadata de tabla
- */
-function buildTablePage_Metadata(evidence, contextInfo) {
-    const breadcrumb = _pdfMigas(evidence, contextInfo);
-    const titulo = `${contextInfo.testCode} - Paso #${String(evidence.step).padStart(3, '0')} - TABLA`;
-
-    // Misma ficha agrupada que la de las capturas (los mismos datos de la tabla de siempre)
-    return [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        _pdfBandaTitulo(titulo, 12),
-        _pdfFichaCaptura(evidence, contextInfo, 95),
-        {
-            text: '',
-            pageBreak: 'after'
-        }
-    ];
-}
-
-/**
- * Convertir tableData a tabla nativa de pdfMake
- */
-function buildPDFTableFromData(tableData, hasHeader) {
-    if (!tableData || !Array.isArray(tableData) || tableData.length === 0) {
-        return {
-            text: 'Tabla vacía',
-            fontSize: 10,
-            color: COLORS.neutral,
-            italics: true
-        };
-    }
-
-    const cols = tableData[0]?.length || 0;
-
-    // SIEMPRE usar ancho proporcional (100% del ancho disponible)
-    const widths = new Array(cols).fill('*');
-
-    // Ajustar fontSize según número de columnas para evitar overflow
-    let tableFontSize = 9;
-    if (cols > 6) {
-        tableFontSize = 8;  // Tablas anchas: letra más pequeña
-    }
-    if (cols > 10) {
-        tableFontSize = 7;  // Tablas muy anchas: letra compacta
-    }
-
-    const pdfTableBody = [];
-
-    // Header
-    if (hasHeader && tableData[0]) {
-        const headerRow = tableData[0].map(cell => ({
-            text: cell || '',
-            fillColor: COLORS.primary,
-            color: COLORS.white,
-            bold: true,
-            fontSize: tableFontSize,
-            margin: [4, 6, 4, 6]
-        }));
-        pdfTableBody.push(headerRow);
-    }
-
-    // Body rows
-    const startRow = hasHeader ? 1 : 0;
-    for (let r = startRow; r < tableData.length; r++) {
-        const row = tableData[r];
-        const pdfRow = row.map(cell => ({
-            text: cell || '',
-            fontSize: tableFontSize,
-            margin: [4, 5, 4, 5]
-        }));
-        pdfTableBody.push(pdfRow);
-    }
-
-    return {
-        table: {
-            headerRows: hasHeader ? 1 : 0,
-            widths: widths,
-            body: pdfTableBody
-        },
-        layout: {
-            fillColor: function (rowIndex, node, columnIndex) {
-                // Header
-                if (hasHeader && rowIndex === 0) {
-                    return COLORS.primary;
-                }
-                // Alternate rows
-                return rowIndex % 2 === 0 ? COLORS.background : null;
-            },
-            hLineWidth: function () { return 0.5; },
-            vLineWidth: function () { return 0.5; },
-            hLineColor: function () { return COLORS.neutral; },
-            vLineColor: function () { return COLORS.neutral; }
-        },
-        margin: [0, 0, 0, 20]
-    };
-}
-
 /**
  * Extraer tableData desde HTML (para tablas antiguas sin tableData)
  * MEJORADA: Maneja thead y tbody correctamente
@@ -2578,360 +1740,35 @@ function extractTableDataFromHTML(tableHTML, rows, cols, hasHeader) {
     return data;
 }
 
-function buildTestSeparatorPage(test, testNumber, totalTests, contextInfo) {
-    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
+// ============================================================================
+// INFORME DE PROYECTO
+// ============================================================================
 
-    // Objeto breadcrumb con pageBreak condicional
-    const breadcrumbObject = {
-        text: breadcrumb,
-        fontSize: 6,
-        color: COLORS.neutral,
-        margin: [0, 0, 0, 15]
+// Titulo de hoja sin migas (hojas del informe de proyecto): h1 del tema con salto de hoja y ancla opcionales.
+function _pdfTituloHoja(titulo, opciones) {
+    const o = opciones || {};
+    const nodos = PDF_TEMA.h1(titulo, { margenSuperior: 0 });
+    if (o.salto !== false) nodos[0].pageBreak = o.salto || 'before';
+    if (o.id) nodos[0].id = o.id;
+    return nodos;
+}
+
+function _pdfFilasPlano(pares, anchoRotulo) {
+    return {
+        table: {
+            widths: [anchoRotulo || 110, '*'],
+            body: pares.map(p => [
+                PDF_TEMA.td(p[0], { bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.fondoSuave }),
+                PDF_TEMA.td(p[1] || '', p[2] || {})
+            ])
+        },
+        layout: PDF_TEMA.layout('estandar'),
+        margin: [0, 0, 0, 10]
     };
-
-    // Solo la PRIMERA carátula necesita pageBreak (separar del índice)
-    if (testNumber === 1) {
-        breadcrumbObject.pageBreak = 'before';
-    }
-
-    return [
-        breadcrumbObject,
-        // Banda azul con número de prueba
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            stack: [
-                                {
-                                    text: `PRUEBA ${testNumber} DE ${totalTests}`,
-                                    fontSize: 10,
-                                    bold: true,
-                                    color: COLORS.white,
-                                    alignment: 'center',
-                                    margin: [0, 0, 0, 5]
-                                },
-                                {
-                                    canvas: [
-                                        {
-                                            type: 'line',
-                                            x1: 200,
-                                            y1: 0,
-                                            x2: 560,
-                                            y2: 0,
-                                            lineWidth: 1,
-                                            lineColor: COLORS.accent
-                                        }
-                                    ],
-                                    margin: [0, 0, 0, 0]
-                                }
-                            ],
-                            fillColor: COLORS.primary,
-                            border: [false, false, false, false],
-                            margin: [15, 15, 15, 10]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 0; },
-                vLineWidth: function () { return 0; }
-            },
-            margin: [0, 0, 0, 30]
-        },
-        // Título de la prueba
-        {
-            text: test.name.toUpperCase(),
-            fontSize: 18,
-            bold: true,
-            color: COLORS.primary,
-            alignment: 'center',
-            margin: [40, 0, 40, 20]
-        },
-        // Línea decorativa
-        {
-            canvas: [
-                {
-                    type: 'line',
-                    x1: 150,
-                    y1: 0,
-                    x2: 610,
-                    y2: 0,
-                    lineWidth: 2,
-                    lineColor: COLORS.accent
-                }
-            ],
-            margin: [0, 0, 0, 30]
-        },
-        // Información de la prueba
-        {
-            columns: [
-                {
-                    width: '50%',
-                    stack: [
-                        {
-                            text: 'INFORMACIÓN DE PRUEBA',
-                            fontSize: 11,
-                            bold: true,
-                            color: COLORS.primary,
-                            margin: [0, 0, 0, 10]
-                        },
-                        {
-                            table: {
-                                widths: [100, '*'],
-                                body: [
-                                    [
-                                        { text: 'Evidencias', bold: true, fontSize: 9, color: COLORS.secondary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                        { text: test.evidences.filter(e => !e.isEmpty).length.toString(), fontSize: 9, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                    ],
-                                    [
-                                        { text: 'Estado', bold: true, fontSize: 9, color: COLORS.secondary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                        { text: test.finalized ? 'FINALIZADA' : 'EN PROGRESO', fontSize: 9, color: test.finalized ? COLORS.pass : COLORS.neutral, bold: true, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                    ],
-                                    [
-                                        { text: 'Resultado', bold: true, fontSize: 9, color: COLORS.secondary, border: [false, false, false, false], margin: [0, 3, 0, 3] },
-                                        { text: test.resultado || 'PASA', fontSize: 9, color: test.resultado === 'NO PASA' ? COLORS.fail : COLORS.pass, bold: true, border: [false, false, false, false], margin: [0, 3, 0, 3] }
-                                    ]
-                                ]
-                            }
-                        }
-                    ]
-                },
-                {
-                    width: '50%',
-                    stack: [
-                        {
-                            text: 'CONTEXTO',
-                            fontSize: 11,
-                            bold: true,
-                            color: COLORS.primary,
-                            margin: [0, 0, 0, 10]
-                        },
-                        {
-                            table: {
-                                widths: [100, '*'],
-                                body: [
-                                    [
-                                        { text: 'Carpeta', bold: true, fontSize: 9, color: COLORS.secondary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                        { text: contextInfo.folderName, fontSize: 9, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                    ],
-                                    [
-                                        { text: 'Protocolo', bold: true, fontSize: 9, color: COLORS.secondary, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] },
-                                        { text: contextInfo.protocol.split(' - ')[0], fontSize: 9, border: [false, false, false, true], borderColor: [null, null, null, COLORS.neutral], margin: [0, 3, 0, 3] }
-                                    ],
-                                    [
-                                        { text: 'Proyecto', bold: true, fontSize: 9, color: COLORS.secondary, border: [false, false, false, false], margin: [0, 3, 0, 3] },
-                                        { text: contextInfo.projectName, fontSize: 9, border: [false, false, false, false], margin: [0, 3, 0, 3] }
-                                    ]
-                                ]
-                            }
-                        }
-                    ]
-                }
-            ],
-            columnGap: 30,
-            margin: [60, 0, 60, 0]
-        },
-        // PageBreak para separar carátula de evidencias
-        {
-            text: '',
-            pageBreak: 'after'
-        }
-    ];
 }
-
-/**
- * Construir página de conclusión de prueba individual
- */
-function buildTestConclusionPage(test, contextInfo, includeTraceability = true, isLastTest = false) {
-    const breadcrumb = `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 40)} | Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 45)} | Carpeta: ${_pdfRecortar(contextInfo.folderName || '', 40)}`;
-
-    // Formatear fecha y hora de finalización
-    const finalizationDate = test.finalizationDate ? new Date(test.finalizationDate) : new Date();
-    const fecha = finalizationDate.toLocaleDateString('es-AR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric'
-    });
-    const hora = finalizationDate.toLocaleTimeString('es-AR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false
-    });
-
-    const content = [
-        {
-            text: breadcrumb,
-            fontSize: 6,
-            color: COLORS.neutral,
-            margin: [0, 0, 0, 15],
-            pageBreak: 'before'
-        },
-        // TÍTULO: CONCLUSIÓN DE PRUEBA
-        {
-            text: `CONCLUSIÓN DE PRUEBA: ${test.name}`,
-            fontSize: 14,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 0, 0, 15]
-        },
-        // CAJA: Conclusión
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            text: test.conclusion || 'Sin conclusión registrada',
-                            margin: [15, 15, 15, 15],
-                            alignment: 'justify',
-                            fontSize: 10
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: function () { return 1; },
-                vLineWidth: function () { return 1; },
-                hLineColor: function () { return COLORS.neutral; },
-                vLineColor: function () { return COLORS.neutral; }
-            },
-            margin: [0, 0, 0, includeTraceability ? 30 : 0]
-        }
-    ];
-
-    // TRAZABILIDAD (solo si se solicita)
-    if (includeTraceability) {
-        content.push(
-            // TÍTULO: TRAZABILIDAD
-            {
-                text: 'TRAZABILIDAD DE FINALIZACIÓN',
-                fontSize: 14,
-                bold: true,
-                color: COLORS.primary,
-                margin: [0, 0, 0, 15]
-            },
-            // CAJA: Trazabilidad en 3 columnas
-            {
-                table: {
-                    widths: ['*'],
-                    body: [
-                        [
-                            {
-                                stack: [
-                                    // Fila 1: Resultado
-                                    {
-                                        columns: [
-                                            {
-                                                width: '30%',
-                                                text: 'Resultado de la prueba:',
-                                                fontSize: 9,
-                                                bold: true,
-                                                margin: [0, 0, 0, 3]
-                                            },
-                                            {
-                                                width: '70%',
-                                                text: test.resultado || 'PASA',
-                                                fontSize: 10,
-                                                bold: true,
-                                                color: test.resultado === 'NO PASA' ? COLORS.fail :
-                                                    test.resultado === 'PASA CON OBSERVACIONES' ? COLORS.passObs :
-                                                        COLORS.pass
-                                            }
-                                        ],
-                                        margin: [0, 0, 0, 12]
-                                    },
-                                    // Fila 2: Grid de 3 columnas
-                                    {
-                                        columns: [
-                                            {
-                                                width: '33.33%',
-                                                stack: [
-                                                    {
-                                                        text: 'Fecha de finalización:',
-                                                        fontSize: 8,
-                                                        bold: true,
-                                                        margin: [0, 0, 0, 5]
-                                                    },
-                                                    {
-                                                        text: fecha,
-                                                        fontSize: 9,
-                                                        color: COLORS.primary,
-                                                        bold: true
-                                                    }
-                                                ]
-                                            },
-                                            {
-                                                width: '33.33%',
-                                                stack: [
-                                                    {
-                                                        text: 'Hora de finalización:',
-                                                        fontSize: 8,
-                                                        bold: true,
-                                                        margin: [0, 0, 0, 5]
-                                                    },
-                                                    {
-                                                        text: hora,
-                                                        fontSize: 9,
-                                                        color: COLORS.primary,
-                                                        bold: true
-                                                    }
-                                                ]
-                                            },
-                                            {
-                                                width: '33.33%',
-                                                stack: [
-                                                    {
-                                                        text: 'Ejecutor:',
-                                                        fontSize: 8,
-                                                        bold: true,
-                                                        margin: [0, 0, 0, 5]
-                                                    },
-                                                    {
-                                                        text: test.executor || contextInfo.executorGlobal || 'No especificado',
-                                                        fontSize: 9,
-                                                        color: COLORS.primary,
-                                                        bold: true
-                                                    }
-                                                ]
-                                            }
-                                        ],
-                                        columnGap: 20
-                                    }
-                                ],
-                                fillColor: COLORS.background,
-                                margin: [15, 15, 15, 15]
-                            }
-                        ]
-                    ]
-                },
-                layout: {
-                    hLineWidth: function () { return 1; },
-                    vLineWidth: function () { return 1; },
-                    hLineColor: function () { return COLORS.neutral; },
-                    vLineColor: function () { return COLORS.neutral; }
-                },
-                margin: [0, 0, 0, 0]
-            }
-        );
-
-        // PageBreak para separar de la siguiente carátula (NO agregar si es la última prueba)
-        if (!isLastTest) {
-            content.push({
-                text: '',
-                pageBreak: 'after'
-            });
-        }
-    }
-
-    return content;
-}
-
 
 /*
-Construir portada profesional LANDSCAPE para PDF de PROYECTO
+Construir portada para PDF de PROYECTO (misma portada centrada que el resto de los documentos)
  */
 function buildProjectCoverPage(projectData, globalStats, exportData) {
     const projectName = projectData.systemInfo?.nombreSistema || 'Sistema sin nombre';
@@ -2942,7 +1779,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
     // Estado real: FINALIZADO solo si todas las pruebas del protocolo estan finalizadas; sin pruebas no se muestra estado.
     const _pruebas = projectData.tests || [];
     const estadoTexto = _pruebas.length === 0 ? '' : (_pruebas.every(t => t.finalized) ? 'FINALIZADO' : 'EN PROGRESO');
-    const estadoColor = estadoTexto === 'FINALIZADO' ? COLORS.pass : COLORS.passObs;
+    const estadoColor = estadoTexto === 'FINALIZADO' ? PDF_COLOR.ok : PDF_COLOR.aviso;
 
     // Fecha de finalizacion (usar la mas reciente de las pruebas)
     let fechaFinalizacion = new Date();
@@ -2957,7 +1794,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
 
     // Si no todo esta finalizado no hay "fecha de finalizacion": se muestra la de emision.
     if (estadoTexto !== 'FINALIZADO') fechaFinalizacion = new Date();
-    const etiquetaFecha = estadoTexto === 'FINALIZADO' ? 'FECHA DE FINALIZACIÓN' : 'FECHA DE EMISIÓN';
+    const etiquetaFecha = estadoTexto === 'FINALIZADO' ? 'Fecha de finalización' : 'Fecha de emisión';
     const fechaStr = fechaFinalizacion.toLocaleDateString('es-AR', {
         day: '2-digit',
         month: '2-digit',
@@ -2968,313 +1805,26 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
     const fecha = new Date();
     const docId = (exportData && exportData.documentCode) || `PROJ-${projectName.substring(0, 4).toUpperCase()}-${fecha.getFullYear()}${String(fecha.getMonth() + 1).padStart(2, '0')}${String(fecha.getDate()).padStart(2, '0')}`;
 
-    // Protocolo: usar el código del documento como referencia principal
-    const protocolCode = docId;
-
-    return [
-        // FONDO AZUL - Solo para esta página (portada)
-        {
-            canvas: [{
-                type: 'rect',
-                x: 0, y: 0,
-                w: 842, h: 596,
-                color: COLORS.primary
-            }],
-            absolutePosition: { x: 0, y: 0 }
-        },
-
-        // HEADER: DRP ASSURANCE
-        {
-            text: 'DRP ASSURANCE',
-            fontSize: 24,
-            bold: true,
-            color: COLORS.white,
-            alignment: 'center',
-            margin: [0, 10, 0, 4]
-        },
-        {
-            text: 'DOCUMENTACION DE CALIDAD GxP',
-            fontSize: 14,
-            bold: true,
-            color: COLORS.white,
-            alignment: 'center',
-            margin: [0, 0, 0, 3]
-        },
-        {
-            text: 'Evidencias de Calificacion del Sistema',
-            fontSize: 10,
-            color: COLORS.accent,
-            alignment: 'center',
-            margin: [0, 0, 0, 10]
-        },
-
-        // LINEA VERDE SEPARADORA
-        {
-            canvas: [
-                {
-                    type: 'line',
-                    x1: 0,
-                    y1: 0,
-                    x2: 762,
-                    y2: 0,
-                    lineWidth: 3,
-                    lineColor: COLORS.accent
-                }
-            ],
-            margin: [0, 0, 0, 12]
-        },
-
-        // CAJAS DE INFORMACION (MISMO ANCHO)
-        {
-            columns: [
-                {
-                    width: '48%',
-                    table: {
-                        widths: ['*'],
-                        body: [
-                            [
-                                {
-                                    stack: [
-                                        {
-                                            text: 'SISTEMA EVALUADO',
-                                            fontSize: 8,
-                                            color: COLORS.accent,
-                                            bold: true,
-                                            margin: [0, 0, 0, 6]
-                                        },
-                                        {
-                                            text: projectName,
-                                            fontSize: 13,
-                                            color: COLORS.white,
-                                            bold: true,
-                                            margin: [0, 0, 0, 10]
-                                        },
-                                        ...(empresa ? [{
-                                            text: 'EMPRESA',
-                                            fontSize: 8,
-                                            color: COLORS.accent,
-                                            bold: true,
-                                            margin: [0, 0, 0, 4]
-                                        },
-                                        {
-                                            text: empresa,
-                                            fontSize: 10,
-                                            color: COLORS.white,
-                                            margin: [0, 0, 0, 0]
-                                        }] : [])
-                                    ],
-                                    fillColor: COLORS.secondary,
-                                    margin: [12, 12, 12, 12],
-                                    border: [false, false, false, false]
-                                }
-                            ]
-                        ]
-                    },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: () => 0
-                    }
-                },
-                {
-                    width: '4%',
-                    text: ''
-                },
-                {
-                    width: '48%',
-                    table: {
-                        widths: ['*'],
-                        body: [
-                            [
-                                {
-                                    stack: [
-                                        {
-                                            text: 'PROTOCOLO',
-                                            fontSize: 8,
-                                            color: COLORS.accent,
-                                            bold: true,
-                                            margin: [0, 0, 0, 6]
-                                        },
-                                        {
-                                            text: protocolCode,
-                                            fontSize: 10,
-                                            color: COLORS.white,
-                                            bold: true,
-                                            margin: [0, 0, 0, 10]
-                                        },
-                                        ...(estadoTexto ? [{
-                                            text: 'ESTADO',
-                                            fontSize: 8,
-                                            color: COLORS.accent,
-                                            bold: true,
-                                            margin: [0, 0, 0, 4]
-                                        },
-                                        {
-                                            text: estadoTexto,
-                                            fontSize: 10,
-                                            color: estadoColor,
-                                            bold: true,
-                                            margin: [0, 0, 0, 0]
-                                        }] : [])
-                                    ],
-                                    fillColor: COLORS.secondary,
-                                    margin: [12, 12, 12, 12],
-                                    border: [false, false, false, false]
-                                }
-                            ]
-                        ]
-                    },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: () => 0
-                    }
-                }
-            ],
-            margin: [60, 0, 60, 16]
-        },
-
-        // NOMBRE DEL SISTEMA (GRANDE)
-        {
-            text: projectName.toUpperCase(),
-            // el tamano baja con los nombres largos para que no se parta en 3 renglones y empuje el resto fuera de la hoja
-            fontSize: projectName.length > 48 ? 20 : (projectName.length > 30 ? 26 : 32),
-            bold: true,
-            color: COLORS.white,
-            alignment: 'center',
-            margin: [0, 8, 0, 16],
-            characterSpacing: 2
-        },
-
-        // BADGE DE CONFIANZA
-        {
-            table: {
-                widths: ['*'],
-                body: [
-                    [
-                        {
-                            stack: [
-                                {
-                                    text: `${globalStats.totalEvidences} EVIDENCIAS DOCUMENTADAS`,
-                                    fontSize: 15,
-                                    bold: true,
-                                    color: COLORS.white,  // blanco sobre el fondo marino (el negro no se leía)
-                                    alignment: 'center',
-                                    margin: [0, 0, 0, 8]
-                                },
-                                {
-                                    text: `${globalStats.totalGroups} Carpetas  |  ${globalStats.totalTests} Pruebas`,
-                                    fontSize: 10,
-                                    color: COLORS.accent,
-                                    bold: true,
-                                    alignment: 'center'
-                                }
-                            ],
-                            fillColor: COLORS.accent,
-                            margin: [25, 10, 25, 10],
-                            border: [false, false, false, false]
-                        }
-                    ]
-                ]
-            },
-            layout: {
-                hLineWidth: () => 0,
-                vLineWidth: () => 0
-            },
-            margin: [180, 0, 180, 14]
-        },
-
-        // EJECUTOR Y FECHA
-        {
-            columns: [
-                {
-                    width: '50%',
-                    stack: [
-                        {
-                            text: 'EJECUTOR',
-                            fontSize: 8,
-                            color: COLORS.accent,
-                            bold: true,
-                            alignment: 'center',
-                            margin: [0, 0, 0, 4]
-                        },
-                        {
-                            text: executor,
-                            fontSize: 11,
-                            color: COLORS.white,
-                            bold: true,
-                            alignment: 'center'
-                        }
-                    ]
-                },
-                {
-                    width: '50%',
-                    stack: [
-                        {
-                            text: etiquetaFecha,
-                            fontSize: 8,
-                            color: COLORS.accent,
-                            bold: true,
-                            alignment: 'center',
-                            margin: [0, 0, 0, 4]
-                        },
-                        {
-                            text: fechaStr,
-                            fontSize: 11,
-                            color: COLORS.white,
-                            bold: true,
-                            alignment: 'center'
-                        }
-                    ]
-                }
-            ],
-            margin: [100, 0, 100, 14]
-        },
-
-        // LINEA VERDE SEPARADORA INFERIOR
-        {
-            canvas: [
-                {
-                    type: 'line',
-                    x1: 0,
-                    y1: 0,
-                    x2: 762,
-                    y2: 0,
-                    lineWidth: 3,
-                    lineColor: COLORS.accent
-                }
-            ],
-            margin: [0, 0, 0, 8]
-        },
-
-        // FOOTER: TRAZABILIDAD
-        {
-            columns: [
-                {
-                    width: '100%',
-                    stack: [
-                        {
-                            text: `ID: ${docId} | Emitido: ${fecha.toLocaleDateString('es-AR')}`,
-                            fontSize: 7,
-                            color: COLORS.white,
-                            alignment: 'center'
-                        },
-                        {
-                            text: 'Version GAMP 5 Segunda Edicion',
-                            fontSize: 6,
-                            color: COLORS.accent,
-                            alignment: 'center',
-                            margin: [0, 2, 0, 0]
-                        }
-                    ]
-                }
-            ],
-            margin: [60, 0, 60, 0],
-            pageBreak: 'after' // la portada ocupa su propia hoja
-        }
-    ];
+    return _pdfPortada({
+        titulo: 'Informe de evidencias del proyecto',
+        tituloEn: 'Project evidence report',
+        sistema: projectName,
+        sistemaSub: `${globalStats.totalEvidences} evidencias documentadas | ${globalStats.totalGroups} carpetas | ${globalStats.totalTests} pruebas`,
+        filas: [
+            ['Código del documento', docId],
+            ['Versión', _pdfVersion(exportData && exportData.version)],
+            ['Empresa', empresa],
+            ['Estado', estadoTexto, { color: estadoColor, bold: true }],
+            ['Ejecutor', executor],
+            [etiquetaFecha, fechaStr],
+            ['Emitido', fecha.toLocaleDateString('es-AR')],
+            ['Referencia', 'GAMP 5 Segunda Edición']
+        ]
+    });
 }
+
 /**
- * Construir resumen ejecutivo del proyecto (2 paginas landscape)
- * Dashboard con stats visuales
+ * Construir resumen ejecutivo del proyecto (hoja de metricas y hoja de metodologia y equipo)
  */
 function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
     const duracionDias = Math.ceil((new Date(exportData.fechaFin) - new Date(exportData.fechaInicio)) / (1000 * 60 * 60 * 24));
@@ -3282,81 +1832,21 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
     const conformidad = globalStats.totalTests > 0
         ? Math.round(((globalStats.pasa + globalStats.pasaObs) / globalStats.totalTests) * 100)
         : 0;
-    const confColor = conformidad === 100 ? COLORS.pass : (conformidad >= 80 ? COLORS.passObs : COLORS.fail);
-
-    // Helper: seccion con titulo y linea
-    function sectionHeader(titulo) {
-        return {
-            table: { widths: ['*'], body: [[{
-                text: titulo, fontSize: 9, bold: true, color: COLORS.white,
-                fillColor: COLORS.primary, margin: [8, 3, 8, 3], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 5]
-        };
-    }
+    const confColor = conformidad === 100 ? PDF_COLOR.ok : (conformidad >= 80 ? PDF_COLOR.aviso : PDF_COLOR.error);
+    const nombreSistema = projectData.systemInfo?.nombreSistema || 'Sin nombre';
 
     const page1 = [
-        // HEADER - titulo
-        {
-            table: { widths: ['*'], body: [[{
-                stack: [
-                    { text: 'RESUMEN EJECUTIVO', fontSize: 18, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 3 },
-                    { text: projectData.systemInfo?.nombreSistema || 'Sistema', fontSize: 10, color: COLORS.accent, alignment: 'center', margin: [0, 5, 0, 0], bold: true }
-                ],
-                fillColor: COLORS.primary, margin: [20, 10, 20, 10], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 0]
-        },
+        ..._pdfTituloHoja('RESUMEN EJECUTIVO', { salto: false }),
 
-        // Barra de acento
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [4] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 10] },
-
-        // IDENTIFICACIÓN
-        {
-            columns: [
-                {
-                    width: '50%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: 'SISTEMA EVALUADO', fontSize: 7, color: COLORS.secondary, bold: true, characterSpacing: 1 },
-                            { text: [{ text: projectData.systemInfo?.nombreSistema || 'Sin nombre', fontSize: 11, color: COLORS.primary, bold: true }, { text: '   ' + (exportData.version || 'v1.0'), fontSize: 8, color: COLORS.neutral }], margin: [0, 3, 0, 0] }
-                        ],
-                        margin: [10, 4, 10, 4], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0, hLineColor: () => COLORS.accent }
-                },
-                { width: '2%', text: '' },
-                {
-                    width: '48%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: 'CLASIFICACIÓN GAMP', fontSize: 7, color: COLORS.secondary, bold: true, characterSpacing: 1 },
-                            { text: `Categoría ${exportData.gampCategory} | Criticidad: ${exportData.criticidad}`, fontSize: 10, color: COLORS.primary, bold: true, margin: [0, 3, 0, 0] }
-                        ],
-                        margin: [10, 4, 10, 4], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0, hLineColor: () => COLORS.primary }
-                }
-            ],
-            margin: [0, 0, 0, 6]
-        },
-        // Marco regulatorio - fila completa (sin recortes)
-        {
-            table: { widths: ['*'], body: [[{
-                stack: [
-                    { text: 'MARCO REGULATORIO', fontSize: 7, color: COLORS.secondary, bold: true, characterSpacing: 1 },
-                    { text: (exportData.marcoRegulatorio || 'GAMP 5'), fontSize: 8, color: COLORS.primary, margin: [0, 3, 0, 0], lineHeight: 1.2 }
-                ],
-                margin: [10, 4, 10, 4], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0, hLineColor: () => COLORS.secondary },
-            margin: [0, 0, 0, 8]
-        },
+        // IDENTIFICACION
+        _pdfFilasPlano([
+            ['Sistema evaluado', nombreSistema + (exportData.version ? '   ' + exportData.version : '')],
+            ['Clasificación GAMP', `Categoría ${exportData.gampCategory} | Criticidad: ${exportData.criticidad}`],
+            ['Marco regulatorio', exportData.marcoRegulatorio || 'GAMP 5']
+        ]),
 
         // NUMEROS CLAVE (una sola fila) y cronograma
-        sectionHeader('MÉTRICAS DE EJECUCIÓN'),
+        PDF_TEMA.h2('MÉTRICAS DE EJECUCIÓN', { margenSuperior: 0 }),
         _pdfNumerosClave([
             { l: 'SECCIONES', v: globalStats.totalGroups },
             { l: 'PRUEBAS', v: globalStats.totalTests },
@@ -3364,7 +1854,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
             { l: 'CONFORMIDAD', v: `${conformidad}%`, color: confColor },
             { l: 'INICIO', v: exportData.fechaInicio },
             { l: 'FIN', v: exportData.fechaFin },
-            { l: 'DURACIÓN', v: `${duracionDias} dias` }
+            { l: 'DURACIÓN', v: `${duracionDias} días` }
         ]),
 
         // RESULTADOS por prueba, con barras
@@ -3375,12 +1865,16 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
     ];
 
     const folders = projectData.groups || [];
-    const headSec = (t, al, fill) => ({ text: t, fontSize: 8, bold: true, color: COLORS.white, fillColor: fill || COLORS.primary, alignment: al || 'left', margin: [6, 4, 6, 4], border: [false, false, false, false] });
     // El titulo de la seccion es la primera fila de encabezado de la tabla: no puede quedar solo al pie de una hoja,
     // y si la tabla corta entre filas el encabezado se repite.
+    const medidas = PDF_TEMA.tabla(5);
     const filasSec = [
-        [{ text: 'CONFORMIDAD POR SECCIÓN', colSpan: 5, fontSize: 9, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [2, 3, 2, 3], border: [false, false, false, false] }, {}, {}, {}, {}],
-        [headSec('SECCIÓN', 'left', COLORS.secondary), headSec('PRUEBAS', 'right', COLORS.secondary), headSec('CONFORMES', 'right', COLORS.secondary), headSec('%', 'right', COLORS.secondary), headSec('PROPORCIÓN', 'left', COLORS.secondary)]
+        [PDF_TEMA.td('CONFORMIDAD POR SECCIÓN', { colSpan: 5, bold: true, color: PDF_COLOR.blanco, fillColor: PDF_COLOR.primario }), {}, {}, {}, {}],
+        [
+            PDF_TEMA.th('SECCIÓN', { fillColor: PDF_COLOR.secundario }), PDF_TEMA.th('PRUEBAS', { alignment: 'right', fillColor: PDF_COLOR.secundario }),
+            PDF_TEMA.th('CONFORMES', { alignment: 'right', fillColor: PDF_COLOR.secundario }), PDF_TEMA.th('%', { alignment: 'right', fillColor: PDF_COLOR.secundario }),
+            PDF_TEMA.th('PROPORCIÓN', { fillColor: PDF_COLOR.secundario })
+        ]
     ];
     folders.forEach(folder => {
         const folderTests = (projectData.tests || []).filter(t => t.groupId === folder.id);
@@ -3392,128 +1886,55 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
             else if (r === 'NO PASA' || r === 'NOK') fFail++;
         });
         const pct = folderTests.length > 0 ? (fOk / folderTests.length) * 100 : 0;
-        const barColor = fFail > 0 ? COLORS.fail : (fObs > 0 ? COLORS.passObs : COLORS.pass);
+        const barColor = fFail > 0 ? PDF_COLOR.error : (fObs > 0 ? PDF_COLOR.aviso : PDF_COLOR.ok);
         filasSec.push([
-            { text: folder.name || '', fontSize: 9, bold: true, margin: [6, 3, 6, 3] },
-            { text: String(folderTests.length), fontSize: 9, alignment: 'right', margin: [6, 3, 6, 3] },
-            { text: String(fOk), fontSize: 9, alignment: 'right', margin: [6, 3, 6, 3] },
-            { text: Math.round(pct) + '%', fontSize: 9, alignment: 'right', margin: [6, 3, 6, 3] },
-            Object.assign(_pdfBarraFina(pct, barColor, 200), { margin: [6, 7, 6, 0] })
+            PDF_TEMA.td(folder.name || '', { bold: true }),
+            PDF_TEMA.td(String(folderTests.length), { alignment: 'right' }),
+            PDF_TEMA.td(String(fOk), { alignment: 'right' }),
+            PDF_TEMA.td(Math.round(pct) + '%', { alignment: 'right' }),
+            Object.assign(PDF_TEMA.barraProporcion(pct, barColor, 200), { margin: [0, 2, 0, 0] })
         ]);
     });
     page1.push({
         table: { headerRows: 2, widths: ['*', 60, 70, 50, 230], body: filasSec, dontBreakRows: true },
-        layout: { hLineWidth: (i) => (i <= 2) ? 0 : 0.5, vLineWidth: () => 0, hLineColor: () => COLORS.neutral },
+        layout: PDF_TEMA.layout(medidas.layout),
         margin: [0, 0, 0, 6]
     });
 
-    // PAGINA 2 - Metodologia + Equipo + Distribucion de resultados
+    // HOJA 2 - Metodologia + Alcance + Proximos pasos + Equipo
     const page2 = [
+        ..._pdfTituloHoja('DETALLE METODOLÓGICO Y EQUIPO'),
+        PDF_TEMA.h2('METODOLOGÍA APLICADA', { margenSuperior: 0 }),
+        _pdfFilasPlano([
+            ['Marco reg.', exportData.marcoRegulatorio || 'No especificado'],
+            ['Estándar', 'GAMP 5 2da Ed. (2022)'],
+            ['Enfoque', 'Basado en riesgo'],
+            ['Cat. GAMP', `Cat. ${exportData.gampCategory} - ${exportData.criticidad}`]
+        ], 80),
+        PDF_TEMA.h2('ALCANCE DEL SISTEMA', { margenSuperior: 0 }),
         {
-            table: { widths: ['*'], body: [[{
-                text: 'DETALLE METODOLOGICO Y EQUIPO', fontSize: 16, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 2,
-                fillColor: COLORS.primary, margin: [20, 15, 20, 15], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 0],
-            pageBreak: 'before'
-        },
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [4] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 20] },
-
-        // Metodologia (los resultados por prueba van en la hoja de resumen)
-        ...[
-                        sectionHeader('METODOLOGIA APLICADA'),
-                        {
-                            table: {
-                                widths: [80, '*'],
-                                body: [
-                                    [
-                                        { text: 'Marco Reg.', fontSize: 7, bold: true, color: COLORS.primary, border: [false, false, false, true], margin: [4, 4, 4, 4] },
-                                        { text: (exportData.marcoRegulatorio || 'No especificado'), fontSize: 7, color: COLORS.text, border: [false, false, false, true], margin: [4, 4, 4, 4] }
-                                    ],
-                                    [
-                                        { text: 'Estandar', fontSize: 7, bold: true, color: COLORS.primary, border: [false, false, false, true], margin: [4, 4, 4, 4] },
-                                        { text: 'GAMP 5 2da Ed. (2022)', fontSize: 7, color: COLORS.text, border: [false, false, false, true], margin: [4, 4, 4, 4] }
-                                    ],
-                                    [
-                                        { text: 'Enfoque', fontSize: 7, bold: true, color: COLORS.primary, border: [false, false, false, true], margin: [4, 4, 4, 4] },
-                                        { text: 'Basado en riesgo', fontSize: 7, color: COLORS.text, border: [false, false, false, true], margin: [4, 4, 4, 4] }
-                                    ],
-                                    [
-                                        { text: 'Cat. GAMP', fontSize: 7, bold: true, color: COLORS.primary, border: [false, false, false, false], margin: [4, 4, 4, 4] },
-                                        { text: `Cat. ${exportData.gampCategory} - ${exportData.criticidad}`, fontSize: 7, color: COLORS.text, border: [false, false, false, false], margin: [4, 4, 4, 4] }
-                                    ]
-                                ]
-                            },
-                            layout: {
-                                hLineWidth: (i) => i > 0 ? 0.5 : 0, vLineWidth: () => 0,
-                                hLineColor: () => '#E8ECF0'
-                            },
-                            margin: [0, 0, 15, 20]
-                        }
-        ],
-
-        // ALCANCE DEL SISTEMA
-        sectionHeader('ALCANCE DEL SISTEMA'),
-        {
-            table: { widths: ['*'], body: [[{
-                text: exportData.alcance || 'Sin alcance definido',
-                fontSize: 9, color: COLORS.text, alignment: 'justify', lineHeight: 1.4,
-                fillColor: COLORS.background, margin: [12, 12, 12, 12], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [40, 0, 40, 15]
+            table: { widths: ['*'], body: [[{ text: exportData.alcance || 'Sin alcance definido', fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, alignment: 'justify', lineHeight: PDF_TEMA.parrafo.lineHeight, fillColor: PDF_COLOR.fondoSuave, margin: [4, 4, 4, 4] }]] },
+            layout: PDF_TEMA.layout('sinBorde'),
+            margin: [0, 0, 0, 10]
         }
     ];
 
     // PROXIMOS PASOS
     if (exportData.proximosPasos) {
         page2.push(
-            sectionHeader('PROXIMOS PASOS'),
-            {
-                text: exportData.proximosPasos,
-                fontSize: 9, color: COLORS.text, alignment: 'justify', lineHeight: 1.3,
-                margin: [50, 0, 50, 15]
-            }
+            PDF_TEMA.h2('PRÓXIMOS PASOS', { margenSuperior: 0 }),
+            { text: exportData.proximosPasos, fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, alignment: 'justify', lineHeight: PDF_TEMA.parrafo.lineHeight, margin: [0, 0, 0, 10] }
         );
     }
 
     // EQUIPO DE VALIDACION
     page2.push(
-        sectionHeader('EQUIPO DE VALIDACION'),
-        {
-            table: {
-                widths: ['*', '*', '*'],
-                body: [[
-                    {
-                        stack: [
-                            { text: 'EJECUTOR', fontSize: 7, color: COLORS.neutral, bold: true, characterSpacing: 1 },
-                            { text: exportData.ejecutor || 'No asignado', fontSize: 10, color: COLORS.primary, bold: true, margin: [0, 4, 0, 0] }
-                        ],
-                        margin: [10, 8, 10, 8], border: [false, false, false, false]
-                    },
-                    {
-                        stack: [
-                            { text: 'REVISOR', fontSize: 7, color: COLORS.neutral, bold: true, characterSpacing: 1 },
-                            { text: exportData.revisor || 'No asignado', fontSize: 10, color: COLORS.primary, bold: true, margin: [0, 4, 0, 0] }
-                        ],
-                        margin: [10, 8, 10, 8], border: [false, false, false, false]
-                    },
-                    {
-                        stack: [
-                            { text: 'APROBADOR', fontSize: 7, color: COLORS.neutral, bold: true, characterSpacing: 1 },
-                            { text: exportData.aprobador || 'No asignado', fontSize: 10, color: COLORS.primary, bold: true, margin: [0, 4, 0, 0] }
-                        ],
-                        margin: [10, 8, 10, 8], border: [false, false, false, false]
-                    }
-                ]]
-            },
-            layout: {
-                hLineWidth: (i, node) => i === node.table.body.length ? 2 : 0, vLineWidth: () => 0,
-                hLineColor: () => COLORS.accent
-            },
-            margin: [40, 0, 40, 0]
-        }
+        PDF_TEMA.h2('EQUIPO DE VALIDACIÓN', { margenSuperior: 0 }),
+        _pdfCajaDatos([
+            ['EJECUTOR', exportData.ejecutor || 'No asignado'],
+            ['REVISOR', exportData.revisor || 'No asignado'],
+            ['APROBADOR', exportData.aprobador || 'No asignado']
+        ])
     );
 
     return [...page1, ...page2];
@@ -3521,30 +1942,32 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
 
 /**
  * Construir índice jerárquico del proyecto (carpetas → tests)
- * Muestra estructura completa con links clickeables
  */
 function buildProjectIndexPage(sessionData, globalStats) {
     const content = [
-        // TÍTULO PRINCIPAL
-        {
-            text: 'ÍNDICE DE CONTENIDO',
-            fontSize: 20,
-            bold: true,
-            color: COLORS.primary,
-            alignment: 'center',
-            margin: [0, 20, 0, 10],
-            pageBreak: 'before'
-        },
-        // LÍNEA DECORATIVA
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [2] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [40, 0, 40, 30] }
+        ..._pdfTituloHoja('ÍNDICE DE CONTENIDO'),
+        PDF_TEMA.h2('CARPETAS Y PRUEBAS', { margenSuperior: 0 })
     ];
 
-    // SECCIÓN: CARPETAS Y PRUEBAS
-    content.push({
-        table: { widths: ['*'], body: [[{ text: 'CARPETAS Y PRUEBAS', fontSize: 14, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [10, 8, 10, 8], border: [false, false, false, false] }]] },
-        layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-        margin: [0, 0, 0, 20]
-    });
+    const pluralEv = (n) => `${n} evidencia${n !== 1 ? 's' : ''}`;
+    const agregarPruebas = (tests, numeroCarpeta) => {
+        tests.forEach((test, testIdx) => {
+            const validEvidences = test.evidences.filter(e => !e.isEmpty);
+            content.push({
+                text: `${numeroCarpeta}.${testIdx + 1} ${test.name}`,
+                fontSize: PDF_TAM.sub,
+                color: PDF_COLOR.texto,
+                margin: [24, 2, 0, 1]
+            });
+            content.push({
+                text: `${pluralEv(validEvidences.length)} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${test.resultado || 'PASA'}`,
+                fontSize: PDF_TAM.tabla,
+                color: PDF_COLOR.textoTenue,
+                italics: true,
+                margin: [40, 0, 0, 3]
+            });
+        });
+    };
 
     // Agrupar tests por carpeta
     const folders = sessionData.groups || [];
@@ -3557,39 +1980,20 @@ function buildProjectIndexPage(sessionData, globalStats) {
         // NOMBRE DE CARPETA
         content.push({
             text: `${folderIdx + 1}. ${folder.name.toUpperCase()}`,
-            fontSize: 12,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, folderIdx > 0 ? 15 : 0, 0, 5]
+            fontSize: PDF_TAM.h1,
+            color: PDF_COLOR.primario,
+            margin: [0, folderIdx > 0 ? 10 : 0, 0, 2]
         });
-
         content.push({
-            text: `${testsInFolder.length} prueba${testsInFolder.length !== 1 ? 's' : ''} | ${totalEvidences} evidencia${totalEvidences !== 1 ? 's' : ''}`,
-            fontSize: 8,
-            color: COLORS.neutral,
+            text: `${testsInFolder.length} prueba${testsInFolder.length !== 1 ? 's' : ''} | ${pluralEv(totalEvidences)}`,
+            fontSize: PDF_TAM.tabla,
+            color: PDF_COLOR.textoTenue,
             italics: true,
-            margin: [20, 0, 0, 8]
+            margin: [14, 0, 0, 4]
         });
 
         // TESTS DE LA CARPETA
-        testsInFolder.forEach((test, testIdx) => {
-            const validEvidences = test.evidences.filter(e => !e.isEmpty);
-
-            content.push({
-                text: `${folderIdx + 1}.${testIdx + 1} ${test.name}`,
-                fontSize: 10,
-                color: COLORS.text,
-                margin: [30, 3, 0, 3]
-            });
-
-            content.push({
-                text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${test.resultado || 'PASA'}`,
-                fontSize: 8,
-                color: COLORS.neutral,
-                italics: true,
-                margin: [50, 0, 0, 5]
-            });
-        });
+        agregarPruebas(testsInFolder, folderIdx + 1);
     });
 
     // Tests sin carpeta (si existen)
@@ -3597,251 +2001,71 @@ function buildProjectIndexPage(sessionData, globalStats) {
     if (testsWithoutFolder.length > 0) {
         content.push({
             text: `${folders.length + 1}. PRUEBAS SIN CARPETA`,
-            fontSize: 12,
-            bold: true,
-            color: COLORS.primary,
-            margin: [0, 15, 0, 5]
+            fontSize: PDF_TAM.h1,
+            color: PDF_COLOR.primario,
+            margin: [0, 10, 0, 4]
         });
-
-        testsWithoutFolder.forEach((test, testIdx) => {
-            const validEvidences = test.evidences.filter(e => !e.isEmpty);
-
-            content.push({
-                text: `${folders.length + 1}.${testIdx + 1} ${test.name}`,
-                fontSize: 10,
-                color: COLORS.text,
-                margin: [30, 3, 0, 3]
-            });
-
-            content.push({
-                text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${test.resultado || 'PASA'}`,
-                fontSize: 8,
-                color: COLORS.neutral,
-                italics: true,
-                margin: [50, 0, 0, 5]
-            });
-        });
+        agregarPruebas(testsWithoutFolder, folders.length + 1);
     }
 
     return content;
 }
 
 /**
- * Construir página separadora de carpeta (página completa landscape)
- * Incluye índice de tests en la misma página para optimizar espacio
+ * Construir página separadora de carpeta: numero de seccion, numeros clave e índice de las pruebas de la carpeta
  */
 function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFolder) {
     const testsCount = folderStats.totalTests || 0;
     const evidencesCount = folderStats.totalEvidences || 0;
     const estado = folderStats.finalized ? 'FINALIZADA' : 'EN PROGRESO';
-    const estadoColor = folderStats.finalized ? COLORS.pass : COLORS.passObs;
+    const estadoColor = folderStats.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso;
 
     const content = [
-        // Header bar con numero de seccion
-        {
-            table: { widths: ['*'], body: [[{
-                stack: [
-                    { text: `SECCION ${folderNumber}`, fontSize: 11, color: COLORS.accent, bold: true, characterSpacing: 3, alignment: 'center' },
-                    { text: _pdfRecortar(folder.name, 65).toUpperCase(), fontSize: 22, bold: true, color: COLORS.white, alignment: 'center', margin: [20, 12, 20, 0], characterSpacing: 1 }
-                ],
-                fillColor: COLORS.primary, margin: [20, 25, 20, 25], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 30, 0, 0]
-        },
-
-        // Barra de acento
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [4] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 20] },
-
-        // KPIs de la seccion - 3 metricas
-        {
-            columns: [
-                {
-                    width: '33%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: testsCount.toString(), fontSize: 28, bold: true, color: COLORS.primary, alignment: 'center' },
-                            { text: `PRUEBA${testsCount !== 1 ? 'S' : ''}`, fontSize: 8, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
-                        ],
-                        fillColor: COLORS.background, margin: [10, 12, 10, 12], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                },
-                {
-                    width: '34%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: evidencesCount.toString(), fontSize: 28, bold: true, color: COLORS.primary, alignment: 'center' },
-                            { text: `EVIDENCIA${evidencesCount !== 1 ? 'S' : ''}`, fontSize: 8, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
-                        ],
-                        fillColor: COLORS.background, margin: [10, 12, 10, 12], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                },
-                {
-                    width: '33%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: estado, fontSize: 14, bold: true, color: estadoColor, alignment: 'center', margin: [0, 6, 0, 0] },
-                            { text: 'ESTADO', fontSize: 8, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1, margin: [0, 4, 0, 0] }
-                        ],
-                        fillColor: COLORS.background, margin: [10, 12, 10, 12], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                }
-            ],
-            columnGap: 10,
-            margin: [80, 0, 80, 20]
-        }
+        ..._pdfTituloHoja(`SECCIÓN ${folderNumber}: ${_pdfRecortar(folder.name, 65).toUpperCase()}`),
+        PDF_TEMA.indicadores([
+            { l: `PRUEBA${testsCount !== 1 ? 'S' : ''}`, v: testsCount },
+            { l: `EVIDENCIA${evidencesCount !== 1 ? 'S' : ''}`, v: evidencesCount },
+            { l: 'ESTADO', v: estado, color: estadoColor }
+        ])
     ];
 
-    // INDICE DE PRUEBAS como tabla profesional
+    // INDICE DE PRUEBAS
     if (testsInFolder && testsInFolder.length > 0) {
-        content.push({
-            table: { widths: ['*'], body: [[{
-                text: 'INDICE DE PRUEBAS', fontSize: 10, bold: true, color: COLORS.white,
-                fillColor: COLORS.secondary, margin: [10, 6, 10, 6], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [60, 0, 60, 8]
-        });
-
-        const indexRows = [
-            [
-                { text: '#', fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [4, 5, 4, 5] },
-                { text: 'PRUEBA', fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [8, 5, 4, 5] },
-                { text: 'EVIDENCIAS', fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [4, 5, 4, 5] },
-                { text: 'ESTADO', fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [4, 5, 4, 5] },
-                { text: 'RESULTADO', fontSize: 8, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [4, 5, 4, 5] }
-            ]
-        ];
-
-        const resultColor = { 'PASA': COLORS.pass, 'NO PASA': COLORS.fail, 'PASA CON OBSERVACIONES': COLORS.passObs, 'NO APLICA': COLORS.neutral };
-
-        testsInFolder.forEach((test, idx) => {
-            const validEvidences = test.evidences.filter(e => !e.isEmpty);
+        content.push(PDF_TEMA.h2('ÍNDICE DE PRUEBAS', { margenSuperior: 0 }));
+        const filas = testsInFolder.map((test, idx) => {
             const resultado = test.resultado || 'PASA';
-            const bg = idx % 2 === 0 ? null : COLORS.background;
-
-            indexRows.push([
-                { text: (idx + 1).toString(), fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4], fillColor: bg },
-                { text: _pdfRecortar(test.name, 55), fontSize: 8, margin: [8, 4, 4, 4], fillColor: bg },
-                { text: validEvidences.length.toString(), fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4], fillColor: bg },
-                { text: test.finalized ? 'Finalizada' : 'En progreso', fontSize: 8, alignment: 'center', color: test.finalized ? COLORS.pass : COLORS.passObs, margin: [4, 4, 4, 4], fillColor: bg },
-                { text: resultado, fontSize: 8, alignment: 'center', bold: true, color: resultColor[resultado] || COLORS.text, margin: [4, 4, 4, 4], fillColor: bg }
-            ]);
+            return [
+                PDF_TEMA.td((idx + 1).toString(), { alignment: 'center' }),
+                PDF_TEMA.td(_pdfRecortar(test.name, 55)),
+                PDF_TEMA.td(test.evidences.filter(e => !e.isEmpty).length.toString(), { alignment: 'center' }),
+                PDF_TEMA.td(test.finalized ? 'Finalizada' : 'En progreso', { alignment: 'center', color: test.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso }),
+                PDF_TEMA.td(resultado, { alignment: 'center', bold: true, color: _pdfColorResultado(resultado) })
+            ];
         });
-
-        content.push({
-            table: {
-                widths: [30, '*', 65, 70, 85],
-                body: indexRows,
-                headerRows: 1
-            },
-            layout: {
-                hLineWidth: () => 0.5, vLineWidth: () => 0.5,
-                hLineColor: () => '#E8ECF0', vLineColor: () => '#E8ECF0'
-            },
-            margin: [60, 0, 60, 0]
-        });
+        content.push(_pdfTabla([
+            { t: '#', w: 30, alineacion: 'center' }, { t: 'PRUEBA', w: '*' }, { t: 'EVIDENCIAS', w: 70, alineacion: 'center' },
+            { t: 'ESTADO', w: 90, alineacion: 'center' }, { t: 'RESULTADO', w: 130, alineacion: 'center' }
+        ], filas, { margen: [0, 0, 0, 0] }));
     }
 
     return content;
 }
 
 /**
- * Construir separador de test - PÁGINA COMPLETA LANDSCAPE
- * Limpio, profesional, con color diferenciado usando tabla segura
+ * Construir separador de prueba del informe de proyecto
  */
 function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
-    const validEvidences = test.evidences.filter(e => !e.isEmpty);
-    const estado = test.finalized ? 'FINALIZADA' : 'EN PROGRESO';
-    const resultado = test.resultado || 'PASA';
+    return _pdfSeparadorPrueba(test, testNumber, totalTests, contextInfo, false);
+}
 
-    const resultColor = { 'PASA': COLORS.pass, 'NO PASA': COLORS.fail, 'PASA CON OBSERVACIONES': COLORS.passObs, 'NO APLICA': COLORS.neutral };
-    const resColor = resultColor[resultado] || COLORS.text;
-
+// Conclusion de una carpeta dentro del informe de proyecto
+function buildProjectFolderConclusion(folder, contextInfo) {
+    const r = folder.resultado || 'Sin resultado';
     return [
-        // Header compacto con contexto
-        {
-            table: { widths: ['*'], body: [[{
-                stack: [
-                    { text: _pdfRecortar(contextInfo.folderName, 55).toUpperCase(), fontSize: 9, color: COLORS.accent, bold: true, alignment: 'center', characterSpacing: 2 },
-                    { text: `PRUEBA ${testNumber} DE ${totalTests}`, fontSize: 8, color: '#A0B0C0', alignment: 'center', margin: [0, 6, 0, 0] }
-                ],
-                fillColor: COLORS.primary, margin: [20, 15, 20, 15], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 50, 0, 0]
-        },
-
-        // Barra de acento
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [3] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 0] },
-
-        // Nombre del test - protagonista
-        {
-            table: { widths: ['*'], body: [[{
-                text: _pdfRecortar(test.name, 75).toUpperCase(),
-                fontSize: 20, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 1,
-                fillColor: COLORS.secondary, margin: [30, 25, 30, 25], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 20]
-        },
-
-        // Metricas en 3 columnas
-        {
-            columns: [
-                {
-                    width: '33%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: validEvidences.length.toString(), fontSize: 26, bold: true, color: COLORS.primary, alignment: 'center' },
-                            { text: 'EVIDENCIAS', fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
-                        ],
-                        fillColor: COLORS.background, margin: [8, 10, 8, 10], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                },
-                {
-                    width: '34%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: resultado, fontSize: 14, bold: true, color: resColor, alignment: 'center', margin: [0, 4, 0, 0] },
-                            { text: 'RESULTADO', fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1, margin: [0, 4, 0, 0] }
-                        ],
-                        fillColor: COLORS.background, margin: [8, 10, 8, 10], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                },
-                {
-                    width: '33%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: estado, fontSize: 14, bold: true, color: test.finalized ? COLORS.pass : COLORS.passObs, alignment: 'center', margin: [0, 4, 0, 0] },
-                            { text: 'ESTADO', fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1, margin: [0, 4, 0, 0] }
-                        ],
-                        fillColor: COLORS.background, margin: [8, 10, 8, 10], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                }
-            ],
-            columnGap: 10,
-            margin: [100, 0, 100, 30]
-        },
-
-        // Info contextual
-        {
-            table: {
-                widths: ['*', '*'],
-                body: [[
-                    { text: `Proyecto: ${_pdfRecortar(contextInfo.projectName || '', 30)}`, fontSize: 7, color: COLORS.neutral, margin: [6, 5, 6, 5], border: [false, false, false, false] },
-                    { text: `Protocolo: ${_pdfRecortar(contextInfo.protocol || '', 30)}`, fontSize: 7, color: COLORS.neutral, alignment: 'right', margin: [6, 5, 6, 5], border: [false, false, false, false] }
-                ]]
-            },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [60, 0, 60, 0]
-        }
+        ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo, folder.name), `CONCLUSIÓN DE CARPETA: ${folder.name}`),
+        _pdfCajaTexto(folder.conclusion),
+        PDF_TEMA.h2('RESULTADO DE LA CARPETA', { margenSuperior: 0 }),
+        { text: r, bold: true, fontSize: PDF_TAM.sub, color: _pdfColorResultado(folder.resultado) }
     ];
 }
 
@@ -3851,281 +2075,40 @@ function buildTestSeparatorMini(test, testNumber, totalTests, contextInfo) {
  */
 function buildProjectTraceabilityTable(sessionData) {
     const content = [
-        // TÍTULO PRINCIPAL
-        {
-            text: 'TRAZABILIDAD COMPLETA DEL PROYECTO',
-            fontSize: 18,
-            bold: true,
-            color: COLORS.primary,
-            alignment: 'center',
-            margin: [0, 20, 0, 10]
-        },
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [2] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [100, 0, 100, 20] },
+        ..._pdfTituloHoja('TRAZABILIDAD COMPLETA DEL PROYECTO'),
         {
             text: 'Registro completo de todas las evidencias ejecutadas durante la validación',
-            fontSize: 9,
-            color: COLORS.neutral,
+            fontSize: PDF_TAM.tabla,
+            color: PDF_COLOR.textoTenue,
             italics: true,
-            alignment: 'center',
-            margin: [0, 0, 0, 30]
+            margin: [0, 0, 0, 8]
         }
     ];
 
-    const folders = sessionData.groups || [];
+    const pluralEv = (n) => `${n} evidencia${n !== 1 ? 's' : ''} registrada${n !== 1 ? 's' : ''}`;
+    const agregarPrueba = (test) => {
+        const validEvidences = test.evidences.filter(e => !e.isEmpty);
+        if (validEvidences.length === 0) return; // Skip tests sin evidencias
+        content.push(_pdfTablaEvidencias(
+            [{ titulo: `Prueba: ${test.name} (${pluralEv(validEvidences.length)})`, evidencias: validEvidences }],
+            sessionData.executor || 'No especificado',
+            { usarTitulo: true, ejecutorDe: () => test.executor, margen: [0, 0, 0, 8] }
+        ));
+    };
 
+    const folders = sessionData.groups || [];
     folders.forEach((folder, folderIdx) => {
         const testsInFolder = (sessionData.tests || []).filter(t => t.groupId === folder.id);
-
         if (testsInFolder.length === 0) return; // Skip carpetas vacías
-
-        // HEADER DE CARPETA - VISIBLE Y CLARO
-        content.push(
-            // Separador visual
-            { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [3] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, folderIdx > 0 ? 25 : 15, 0, 15] },
-            // Header de carpeta
-            {
-                table: {
-                    widths: ['*'],
-                    body: [[{
-                        text: `SECCIÓN ${folderIdx + 1}: ${folder.name.toUpperCase()}`,
-                        fontSize: 13,
-                        bold: true,
-                        color: COLORS.white,
-                        fillColor: COLORS.primary,
-                        margin: [10, 8, 10, 8],
-                        border: [false, false, false, false]
-                    }]]
-                },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-                margin: [0, 0, 0, 12]
-            }
-        );
-
-        // TESTS DE LA CARPETA
-        testsInFolder.forEach((test, testIdx) => {
-            const validEvidences = test.evidences.filter(e => !e.isEmpty);
-
-            if (validEvidences.length === 0) return; // Skip tests sin evidencias
-
-            // HEADER DE PRUEBA - MÁS VISIBLE
-            content.push({
-                table: {
-                    widths: ['*'],
-                    body: [[{
-                        stack: [
-                            {
-                                text: `Prueba: ${test.name}`,
-                                fontSize: 11,
-                                bold: true,
-                                color: COLORS.white,
-                                margin: [0, 0, 0, 3]
-                            },
-                            {
-                                text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} registrada${validEvidences.length !== 1 ? 's' : ''}`,
-                                fontSize: 8,
-                                color: COLORS.white,
-                                italics: true
-                            }
-                        ],
-                        fillColor: COLORS.secondary,
-                        margin: [10, 6, 10, 6],
-                        border: [false, false, false, false]
-                    }]]
-                },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-                margin: [0, testIdx > 0 ? 12 : 0, 0, 8]
-            });
-
-            // TABLA DE EVIDENCIAS
-            const tableRows = [
-                // Header de columnas
-                [
-                    { text: 'PASO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'OPERACIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'DESCRIPCIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'RESULTADO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4] },
-                    { text: 'EJECUTOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'FECHA/HORA', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4] }
-                ]
-            ];
-
-            // Colores por resultado
-            const resultadoColor = {
-                'PASA': COLORS.pass,
-                'NO PASA': COLORS.fail,
-                'PASA CON OBSERVACIONES': COLORS.passObs,
-                'NO APLICA': COLORS.notApplicable
-            };
-
-            // Filas de evidencias
-            validEvidences.forEach((evidence, evidIdx) => {
-                const fecha = evidence.captureTimestamp || evidence.timestamp;
-                const fechaObj = fecha ? new Date(fecha) : new Date();
-                const fechaFormato = fechaObj.toLocaleDateString('es-AR', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: '2-digit'
-                });
-                const horaFormato = fechaObj.toLocaleTimeString('es-AR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false
-                });
-
-                const executor = evidence.executor || test.executor || sessionData.executor || 'No especificado';
-                const resultado = evidence.resultado || 'PASA';
-                const color = resultadoColor[resultado] || COLORS.text;
-                const desc = evidence.description || evidence.title || 'Sin descripción';
-
-                // Construir celda descripción con datos de prueba (si existen)
-                const descStack3 = [
-                    { text: desc, fontSize: 8 }
-                ];
-                const datosPrueba3 = [];
-                if (evidence.usuarioPrueba) datosPrueba3.push(evidence.usuarioPrueba);
-                if (evidence.rolPrueba) datosPrueba3.push(`(${evidence.rolPrueba})`);
-                if (evidence.testCaseRef) datosPrueba3.push(`· ${evidence.testCaseRef}`);
-                if (evidence.criterioRef) datosPrueba3.push(`/${evidence.criterioRef}`);
-                if (datosPrueba3.length > 0) {
-                    descStack3.push({ text: datosPrueba3.join(' '), fontSize: 7, italics: true, color: '#5a5a5a', margin: [0, 2, 0, 0] });
-                }
-
-                tableRows.push([
-                    {
-                        text: String(evidence.step).padStart(3, '0'),
-                        fontSize: 8,
-                        margin: [4, 4, 4, 4],
-                        fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                    },
-                    {
-                        text: evidence.operacion || 'No especificado',
-                        fontSize: 8,
-                        margin: [4, 5, 4, 5],
-                        fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                    },
-                    {
-                        stack: descStack3,
-                        margin: [4, 5, 4, 5],
-                        fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                    },
-                    {
-                        text: resultado,
-                        fontSize: 8,
-                        color: color,
-                        bold: true,
-                        alignment: 'center',
-                        margin: [4, 4, 4, 4],
-                        fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                    },
-                    {
-                        text: executor,
-                        fontSize: 8,
-                        margin: [4, 4, 4, 4],
-                        fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                    },
-                    {
-                        text: `${fechaFormato} ${horaFormato}`,
-                        fontSize: 8,
-                        alignment: 'center',
-                        margin: [4, 4, 4, 4],
-                        fillColor: evidIdx % 2 === 0 ? null : COLORS.background
-                    }
-                ]);
-            });
-
-            content.push({
-                table: {
-                    widths: [40, 100, '*', 70, 90, 75],
-                    body: tableRows,
-                    headerRows: 1,  // Repetir header en cada página
-                    dontBreakRows: true  // No partir filas entre páginas
-                },
-                layout: {
-                    hLineWidth: () => 0.5,
-                    vLineWidth: () => 0.5,
-                    hLineColor: () => COLORS.neutral,
-                    vLineColor: () => COLORS.neutral,
-                    paddingLeft: () => 4,
-                    paddingRight: () => 4,
-                    paddingTop: () => 6,
-                    paddingBottom: () => 6
-                },
-                margin: [0, 0, 0, 0]
-            });
-        });
+        content.push(PDF_TEMA.h2(`SECCIÓN ${folderIdx + 1}: ${folder.name.toUpperCase()}`, { margenSuperior: folderIdx > 0 ? 10 : 2 }));
+        testsInFolder.forEach(agregarPrueba);
     });
 
     // Tests sin carpeta (si existen)
     const testsWithoutFolder = (sessionData.tests || []).filter(t => !t.groupId);
-
     if (testsWithoutFolder.length > 0) {
-        // Separador visual
-        content.push(
-            { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [3] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 25, 0, 15] }
-        );
-        // Header en tabla para que fillColor funcione
-        content.push({
-            table: { widths: ['*'], body: [[{ text: 'PRUEBAS SIN CARPETA', fontSize: 12, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [10, 8, 10, 8], border: [false, false, false, false] }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 12]
-        });
-
-        testsWithoutFolder.forEach((test, testIdx) => {
-            const validEvidences = test.evidences.filter(e => !e.isEmpty);
-            if (validEvidences.length === 0) return;
-
-            // Header de prueba en tabla
-            content.push({
-                table: { widths: ['*'], body: [[{
-                    stack: [
-                        { text: `Prueba: ${test.name}`, fontSize: 11, bold: true, color: COLORS.white, margin: [0, 0, 0, 3] },
-                        { text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} registrada${validEvidences.length !== 1 ? 's' : ''}`, fontSize: 8, color: COLORS.white, italics: true }
-                    ],
-                    fillColor: COLORS.secondary, margin: [10, 6, 10, 6], border: [false, false, false, false]
-                }]] },
-                layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-                margin: [0, testIdx > 0 ? 12 : 0, 0, 8]
-            });
-
-            // Tabla de evidencias
-            const tableRows = [
-                [
-                    { text: 'PASO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'OPERACIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'DESCRIPCIÓN', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'RESULTADO', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4] },
-                    { text: 'EJECUTOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, margin: [4, 4, 4, 4] },
-                    { text: 'FECHA/HORA', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4] }
-                ]
-            ];
-
-            const resultadoColorMap = { 'PASA': COLORS.pass, 'NO PASA': COLORS.fail, 'PASA CON OBSERVACIONES': COLORS.passObs, 'NO APLICA': COLORS.notApplicable };
-
-            validEvidences.forEach((evidence, evidIdx) => {
-                const fecha = evidence.captureTimestamp || evidence.timestamp;
-                const fechaObj = fecha ? new Date(fecha) : new Date();
-                const fechaFormato = fechaObj.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' });
-                const horaFormato = fechaObj.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
-                const executor = evidence.executor || test.executor || sessionData.executor || 'No especificado';
-                const resultado = evidence.resultado || 'PASA';
-                const bg = evidIdx % 2 === 0 ? null : COLORS.background;
-
-                tableRows.push([
-                    { text: String(evidence.step).padStart(3, '0'), fontSize: 8, margin: [4, 4, 4, 4], fillColor: bg },
-                    { text: evidence.operacion || 'No especificado', fontSize: 8, margin: [4, 5, 4, 5], fillColor: bg },
-                    { text: evidence.description || 'Sin descripción', fontSize: 8, margin: [4, 5, 4, 5], fillColor: bg },
-                    { text: resultado, fontSize: 8, color: resultadoColorMap[resultado] || COLORS.text, bold: true, alignment: 'center', margin: [4, 4, 4, 4], fillColor: bg },
-                    { text: executor, fontSize: 8, margin: [4, 4, 4, 4], fillColor: bg },
-                    { text: `${fechaFormato} ${horaFormato}`, fontSize: 8, alignment: 'center', margin: [4, 4, 4, 4], fillColor: bg }
-                ]);
-            });
-
-            content.push({
-                table: { widths: [40, 100, '*', 70, 90, 75], body: tableRows, headerRows: 1, dontBreakRows: true },
-                layout: { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => COLORS.neutral, vLineColor: () => COLORS.neutral, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 6, paddingBottom: () => 6 },
-                margin: [0, 0, 0, 0]
-            });
-        });
+        content.push(PDF_TEMA.h2('PRUEBAS SIN CARPETA', { margenSuperior: 10 }));
+        testsWithoutFolder.forEach(agregarPrueba);
     }
 
     return content;
@@ -4144,68 +2127,16 @@ function buildAssociatedDocsPage(docs) {
     const totalSize = docs.reduce((s, d) => s + (d.size || 0), 0);
 
     const content = [
-        // Header
+        ..._pdfTituloHoja('DOCUMENTACIÓN ASOCIADA'),
         {
-            table: { widths: ['*'], body: [[{
-                stack: [
-                    { text: 'DOCUMENTACION ASOCIADA', fontSize: 18, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 2 },
-                    { text: 'Registro de Documentacion No Ejecutable', fontSize: 9, color: COLORS.accent, alignment: 'center', margin: [0, 6, 0, 0] }
-                ],
-                fillColor: COLORS.primary, margin: [20, 18, 20, 18], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [0, 0, 0, 0]
+            text: 'Registro de documentación no ejecutable. Los siguientes documentos fueron adjuntados como referencia y soporte documental del proceso de validación. Estos documentos no contienen casos de prueba ejecutables y se encuentran disponibles en el paquete de exportación RAW DATA bajo la carpeta Documentacion_Asociada/.',
+            fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, alignment: 'justify', lineHeight: PDF_TEMA.parrafo.lineHeight, margin: [0, 0, 0, 8]
         },
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [3] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 0, 0, 15] },
-
-        // Descripcion
-        {
-            table: { widths: ['*'], body: [[{
-                text: 'Los siguientes documentos fueron adjuntados como referencia y soporte documental del proceso de validacion. Estos documentos no contienen casos de prueba ejecutables y se encuentran disponibles en el paquete de exportacion RAW DATA bajo la carpeta Documentacion_Asociada/.',
-                fontSize: 9, color: COLORS.text, alignment: 'justify', lineHeight: 1.3,
-                fillColor: COLORS.background, margin: [12, 10, 12, 10], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [40, 0, 40, 12]
-        },
-
-        // KPIs compactos
-        {
-            columns: [
-                {
-                    width: '33%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: docs.length.toString(), fontSize: 22, bold: true, color: COLORS.primary, alignment: 'center' },
-                            { text: 'DOCUMENTOS', fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
-                        ], fillColor: COLORS.background, margin: [8, 8, 8, 8], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                },
-                {
-                    width: '34%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: formatSize(totalSize), fontSize: 22, bold: true, color: COLORS.primary, alignment: 'center' },
-                            { text: 'TAMAÑO TOTAL', fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
-                        ], fillColor: COLORS.background, margin: [8, 8, 8, 8], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                },
-                {
-                    width: '33%',
-                    table: { widths: ['*'], body: [[{
-                        stack: [
-                            { text: new Set(docs.map(d => d.category || 'General')).size.toString(), fontSize: 22, bold: true, color: COLORS.primary, alignment: 'center' },
-                            { text: 'CATEGORIAS', fontSize: 7, color: COLORS.neutral, alignment: 'center', bold: true, characterSpacing: 1 }
-                        ], fillColor: COLORS.background, margin: [8, 8, 8, 8], border: [false, false, false, false]
-                    }]] },
-                    layout: { hLineWidth: () => 0, vLineWidth: () => 0 }
-                }
-            ],
-            columnGap: 8,
-            margin: [60, 0, 60, 15]
-        }
+        _pdfNumerosClave([
+            { l: 'DOCUMENTOS', v: docs.length },
+            { l: 'TAMAÑO TOTAL', v: formatSize(totalSize) },
+            { l: 'CATEGORÍAS', v: new Set(docs.map(d => d.category || 'General')).size }
+        ])
     ];
 
     // Agrupar por categoría
@@ -4219,153 +2150,86 @@ function buildAssociatedDocsPage(docs) {
     // Una tabla por categoría para mejor trazabilidad
     const categories = Object.keys(byCategory).sort();
     let globalIdx = 0;
+    const N = 6;
 
     categories.forEach(cat => {
-        // Header de categoria
-        content.push({
-            table: { widths: ['*'], body: [[{
-                text: cat.toUpperCase(), fontSize: 9, bold: true, color: COLORS.white,
-                fillColor: COLORS.secondary, margin: [10, 5, 10, 5], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [40, 8, 40, 4]
-        });
-
-        const tableRows = [
-            [
-                { text: 'REF', fontSize: 7, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [3, 4, 3, 4] },
-                { text: 'NOMBRE DEL DOCUMENTO', fontSize: 7, bold: true, color: COLORS.white, fillColor: COLORS.primary, margin: [6, 4, 4, 4] },
-                { text: 'FORMATO', fontSize: 7, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [3, 4, 3, 4] },
-                { text: 'TAMAÑO', fontSize: 7, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [3, 4, 3, 4] },
-                { text: 'ADJUNTADO', fontSize: 7, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [3, 4, 3, 4] },
-                { text: 'UBICACION EN PAQUETE', fontSize: 7, bold: true, color: COLORS.white, fillColor: COLORS.primary, alignment: 'center', margin: [3, 4, 3, 4] }
-            ]
-        ];
-
+        const filas = [_pdfFilaSeparador(N, cat.toUpperCase())];
         byCategory[cat].forEach(doc => {
             globalIdx++;
-            const bg = globalIdx % 2 === 0 ? COLORS.background : null;
             const ext = doc.name.split('.').pop().toUpperCase();
             const safeCat = (cat).replace(/[^a-zA-Z0-9_\- ]/g, '_');
             const zipPath = `Documentacion_Asociada/${safeCat}/`;
-
-            tableRows.push([
-                { text: `DOC-${String(globalIdx).padStart(3, '0')}`, fontSize: 7, alignment: 'center', color: COLORS.primary, bold: true, margin: [3, 3, 3, 3], fillColor: bg },
-                { text: doc.name, fontSize: 7, margin: [6, 3, 4, 3], fillColor: bg, bold: true },
-                { text: ext, fontSize: 7, alignment: 'center', margin: [3, 3, 3, 3], fillColor: bg },
-                { text: formatSize(doc.size), fontSize: 7, alignment: 'center', margin: [3, 3, 3, 3], fillColor: bg },
-                { text: new Date(doc.addedDate).toLocaleDateString('es-AR'), fontSize: 7, alignment: 'center', margin: [3, 3, 3, 3], fillColor: bg },
-                { text: zipPath, fontSize: 6, alignment: 'center', color: COLORS.neutral, margin: [3, 3, 3, 3], fillColor: bg }
+            filas.push([
+                _pdfCelda(N, `DOC-${String(globalIdx).padStart(3, '0')}`, { alignment: 'center', color: PDF_COLOR.primario, bold: true }),
+                _pdfCelda(N, doc.name, { bold: true }),
+                _pdfCelda(N, ext, { alignment: 'center' }),
+                _pdfCelda(N, formatSize(doc.size), { alignment: 'center' }),
+                _pdfCelda(N, new Date(doc.addedDate).toLocaleDateString('es-AR'), { alignment: 'center' }),
+                _pdfCelda(N, zipPath, { alignment: 'center', color: PDF_COLOR.textoTenue })
             ]);
         });
-
-        content.push({
-            table: {
-                widths: [40, '*', 40, 45, 55, 110],
-                body: tableRows,
-                headerRows: 1,
-                dontBreakRows: true
-            },
-            layout: {
-                hLineWidth: () => 0.5, vLineWidth: () => 0.5,
-                hLineColor: () => '#E8ECF0', vLineColor: () => '#E8ECF0'
-            },
-            margin: [40, 0, 40, 0]
-        });
+        content.push(_pdfTabla([
+            { t: 'REF', w: 44, alineacion: 'center' }, { t: 'NOMBRE DEL DOCUMENTO', w: '*' }, { t: 'FORMATO', w: 46, alineacion: 'center' },
+            { t: 'TAMAÑO', w: 52, alineacion: 'center' }, { t: 'ADJUNTADO', w: 62, alineacion: 'center' }, { t: 'UBICACIÓN EN PAQUETE', w: 190, alineacion: 'center' }
+        ], filas, { margen: [0, 0, 0, 8] }));
     });
 
     // Nota de trazabilidad
     content.push({
         table: { widths: ['*'], body: [[{
             stack: [
-                { text: 'NOTA DE TRAZABILIDAD', fontSize: 8, bold: true, color: COLORS.primary, margin: [0, 0, 0, 4] },
-                { text: `Total: ${docs.length} documento${docs.length !== 1 ? 's' : ''} registrado${docs.length !== 1 ? 's' : ''} (${formatSize(totalSize)})`, fontSize: 8, color: COLORS.text },
-                { text: `Categorias documentadas: ${categories.join(' | ')}`, fontSize: 7, color: COLORS.neutral, margin: [0, 3, 0, 3] },
-                { text: 'Los archivos originales se encuentran disponibles en el paquete de exportacion ZIP bajo la carpeta Documentacion_Asociada/, organizados por categoria. Cada documento conserva su formato original.', fontSize: 7, color: COLORS.neutral, italics: true, lineHeight: 1.3 }
-            ],
-            fillColor: COLORS.background, margin: [12, 10, 12, 10], border: [false, false, false, false]
+                { text: 'NOTA DE TRAZABILIDAD', fontSize: PDF_TAM.tabla, bold: true, color: PDF_COLOR.primario, margin: [0, 0, 0, 3] },
+                { text: `Total: ${docs.length} documento${docs.length !== 1 ? 's' : ''} registrado${docs.length !== 1 ? 's' : ''} (${formatSize(totalSize)})`, fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto },
+                { text: `Categorías documentadas: ${categories.join(' | ')}`, fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, margin: [0, 3, 0, 3] },
+                { text: 'Los archivos originales se encuentran disponibles en el paquete de exportación ZIP bajo la carpeta Documentacion_Asociada/, organizados por categoría. Cada documento conserva su formato original.', fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, italics: true, lineHeight: PDF_TEMA.parrafo.lineHeight }
+            ]
         }]] },
-        layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-        margin: [40, 12, 40, 0]
+        layout: PDF_TEMA.layout('cajaLiviana'),
+        margin: [0, 6, 0, 0]
     });
 
     return content;
 }
 
 function buildProjectConclusionPage(projectData) {
-    const resultadoColor = {
-        'PASA': COLORS.pass,
-        'NO PASA': COLORS.fail,
-        'PASA CON OBSERVACIONES': COLORS.passObs,
-        'NO APLICA': COLORS.notApplicable
-    };
     const resultado = projectData.resultado || 'PASA';
-    const resColor = resultadoColor[resultado] || COLORS.text;
 
     return [
-        // Linea decorativa superior
-        { table: { widths: ['*'], body: [[{ text: '', fillColor: COLORS.accent, border: [false,false,false,false], margin: [0,0,0,0] }]], heights: [4] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0 }, margin: [0, 30, 0, 25] },
+        ..._pdfTituloHoja('CONCLUSIÓN FINAL DEL PROYECTO'),
 
-        // Titulo
-        {
-            text: 'CONCLUSIÓN FINAL DEL PROYECTO',
-            fontSize: 18,
-            bold: true,
-            color: COLORS.primary,
-            alignment: 'center',
-            margin: [0, 0, 0, 20]
-        },
-
-        // Badge de resultado
+        // Resultado final: banda llena del color del resultado
         {
             table: {
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: 'RESULTADO FINAL', fontSize: 9, color: COLORS.white, alignment: 'center', margin: [0, 0, 0, 6] },
-                        { text: resultado, fontSize: 22, bold: true, color: COLORS.white, alignment: 'center', characterSpacing: 2 }
+                        { text: 'RESULTADO FINAL', fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.blanco, alignment: 'center', margin: [0, 0, 0, 4] },
+                        { text: resultado, fontSize: PDF_TAM.kpi, bold: true, color: PDF_COLOR.blanco, alignment: 'center' }
                     ],
-                    fillColor: resColor,
-                    margin: [20, 12, 20, 12],
+                    fillColor: _pdfColorResultado(resultado),
                     border: [false, false, false, false]
                 }]]
             },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [180, 0, 180, 25]
+            layout: PDF_TEMA.layout('banda'),
+            margin: [0, 0, 0, 12]
         },
 
         // Caja de conclusion
-        {
-            table: {
-                widths: ['*'],
-                body: [[{
-                    stack: [
-                        { text: 'DICTAMEN', fontSize: 10, bold: true, color: COLORS.primary, margin: [0, 0, 0, 10] },
-                        { text: projectData.conclusion, fontSize: 10, color: COLORS.text, alignment: 'justify', lineHeight: 1.4 }
-                    ],
-                    fillColor: COLORS.background,
-                    margin: [15, 15, 15, 15],
-                    border: [false, false, false, false]
-                }]]
-            },
-            layout: {
-                hLineWidth: () => 1, vLineWidth: () => 1,
-                hLineColor: () => COLORS.neutral, vLineColor: () => COLORS.neutral
-            },
-            margin: [60, 0, 60, 20]
-        },
+        PDF_TEMA.h2('DICTAMEN', { margenSuperior: 0 }),
+        _pdfCajaTexto(projectData.conclusion),
 
         // Fecha de finalización
         {
             text: `Fecha de cierre: ${new Date(projectData.finalizedDate).toLocaleDateString('es-AR', { day: '2-digit', month: 'long', year: 'numeric' })}`,
-            fontSize: 9,
-            color: COLORS.neutral,
+            fontSize: PDF_TAM.tabla,
+            color: PDF_COLOR.textoTenue,
             alignment: 'right',
-            margin: [60, 5, 60, 0]
+            margin: [0, 5, 0, 0]
         }
     ];
 }
-/* Construir página de firmas y hash final */
+
+/* Construir página de firmas e información del documento */
 
 function buildProjectSignaturesPage(exportData) {
     const fecha = new Date();
@@ -4413,42 +2277,45 @@ function buildProjectSignaturesPage(exportData) {
             const fmtTs = ts => ts ? new Date(ts * 1000).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
             return {
                 stack: [
-                    { text: '✓ Firmado electrónicamente', fontSize: 8, color: '#27a855', bold: true, alignment: 'center', margin: [0, 14, 0, 2] },
-                    { text: fmtTs(sealed.signed_at), fontSize: 8, color: COLORS.neutral, alignment: 'center' },
-                    { text: sealed.audit_hash ? `ID: ${sealed.audit_hash.slice(0, 14)}…` : '', fontSize: 7, color: COLORS.neutral, alignment: 'center', italics: true, margin: [0, 2, 0, 4] },
+                    { text: '✓ Firmado electrónicamente', fontSize: PDF_TAM.tabla, color: PDF_COLOR.ok, bold: true, alignment: 'center', margin: [0, 14, 0, 2] },
+                    { text: fmtTs(sealed.signed_at), fontSize: PDF_TAM.tabla, color: PDF_COLOR.textoTenue, alignment: 'center' },
+                    { text: sealed.audit_hash ? `ID: ${sealed.audit_hash.slice(0, 14)}…` : '', fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, alignment: 'center', italics: true, margin: [0, 2, 0, 4] },
                 ],
                 margin: [10, 5, 10, 5]
             };
         }
-        return { text: '', fontSize: 9, alignment: 'center', margin: [10, 30, 10, 5] };
+        return { text: '', alignment: 'center', margin: [10, 30, 10, 5] };
     }
 
     const _buildFechaCell = (role, fallback) => {
         const s = _sealedByRole[role];
-        if (s?.signed_at) return { text: '', fontSize: 9, alignment: 'center', margin: [10, 5, 10, 15] }; // fecha ya en buildSignatureCell
-        return { text: fallback, fontSize: 9, alignment: 'center', margin: [10, 5, 10, 15] };
+        if (s?.signed_at) return { text: '', alignment: 'center', margin: [10, 5, 10, 15] }; // fecha ya en buildSignatureCell
+        return { text: fallback, fontSize: PDF_TAM.cuerpo, alignment: 'center', margin: [10, 5, 10, 15] };
     };
+
+    const _celdaNombre = (texto) => ({ text: texto, fontSize: PDF_TAM.sub, alignment: 'center', margin: [10, 15, 10, 5] });
+    const _celdaRol = (texto) => PDF_TEMA.th(texto, { alignment: 'center', fontSize: PDF_TAM.cuerpo, margin: [10, 5, 10, 5] });
 
     if (tieneEjecutor) {
         tableWidths.push('*');
-        headerRow.push({ text: 'EJECUTOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 10, alignment: 'center', margin: [10, 10, 10, 10] });
-        nombresRow.push({ text: exportData.ejecutor, fontSize: 10, alignment: 'center', margin: [10, 15, 10, 5] });
+        headerRow.push(_celdaRol('EJECUTOR'));
+        nombresRow.push(_celdaNombre(exportData.ejecutor));
         firmasRow.push(buildSignatureCell('ejecutor', exportData.ejecutor));
         fechasRow.push(_buildFechaCell('ejecutor', `Fecha: ${fechaEmision}`));
     }
 
     if (tieneRevisor) {
         tableWidths.push('*');
-        headerRow.push({ text: 'REVISOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 10, alignment: 'center', margin: [10, 10, 10, 10] });
-        nombresRow.push({ text: exportData.revisor, fontSize: 10, alignment: 'center', margin: [10, 15, 10, 5] });
+        headerRow.push(_celdaRol('REVISOR'));
+        nombresRow.push(_celdaNombre(exportData.revisor));
         firmasRow.push(buildSignatureCell('revisor', exportData.revisor));
         fechasRow.push(_buildFechaCell('revisor', 'Fecha: _____________'));
     }
 
     if (tieneAprobador) {
         tableWidths.push('*');
-        headerRow.push({ text: 'APROBADOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 10, alignment: 'center', margin: [10, 10, 10, 10] });
-        nombresRow.push({ text: exportData.aprobador, fontSize: 10, alignment: 'center', margin: [10, 15, 10, 5] });
+        headerRow.push(_celdaRol('APROBADOR'));
+        nombresRow.push(_celdaNombre(exportData.aprobador));
         firmasRow.push(buildSignatureCell('aprobador', exportData.aprobador));
         fechasRow.push(_buildFechaCell('aprobador', 'Fecha: _____________'));
     }
@@ -4456,22 +2323,14 @@ function buildProjectSignaturesPage(exportData) {
     // Si no hay ningún firmante, usar solo ejecutor vacío
     if (tableWidths.length === 0) {
         tableWidths = ['*'];
-        headerRow = [{ text: 'EJECUTOR', fillColor: COLORS.primary, color: COLORS.white, bold: true, fontSize: 10, alignment: 'center', margin: [10, 10, 10, 10] }];
-        nombresRow = [{ text: '', fontSize: 10, alignment: 'center', margin: [10, 15, 10, 5] }];
+        headerRow = [_celdaRol('EJECUTOR')];
+        nombresRow = [_celdaNombre('')];
         firmasRow = [buildSignatureCell('ejecutor', '')];
-        fechasRow = [{ text: `Fecha: ${fechaEmision}`, fontSize: 9, alignment: 'center', margin: [10, 5, 10, 15] }];
+        fechasRow = [{ text: `Fecha: ${fechaEmision}`, fontSize: PDF_TAM.cuerpo, alignment: 'center', margin: [10, 5, 10, 15] }];
     }
 
     return [
-        // TÍTULO
-        {
-            text: 'APROBACIÓN Y TRAZABILIDAD',
-            fontSize: 18,
-            bold: true,
-            color: COLORS.primary,
-            alignment: 'center',
-            margin: [0, 20, 0, 20]
-        },
+        ..._pdfTituloHoja('APROBACIÓN Y TRAZABILIDAD'),
 
         // TABLA DE FIRMAS DINÁMICA
         {
@@ -4484,45 +2343,33 @@ function buildProjectSignaturesPage(exportData) {
                     fechasRow
                 ]
             },
-            layout: {
-                hLineWidth: () => 1,
-                vLineWidth: () => 1,
-                hLineColor: () => COLORS.neutral,
-                vLineColor: () => COLORS.neutral
-            },
-            margin: [40, 0, 40, 25]
+            layout: PDF_TEMA.layout('estandar'),
+            margin: [0, 0, 0, 18]
         },
 
         // INFORMACION DEL DOCUMENTO
-        {
-            table: { widths: ['*'], body: [[{
-                text: 'INFORMACION DEL DOCUMENTO', fontSize: 11, bold: true, color: COLORS.white,
-                fillColor: COLORS.primary, margin: [10, 6, 10, 6], border: [false, false, false, false]
-            }]] },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-            margin: [40, 20, 40, 10]
-        },
+        PDF_TEMA.h2('INFORMACIÓN DEL DOCUMENTO', { margenSuperior: 0 }),
         {
             table: {
-                widths: [130, '*', 130, '*'],
+                widths: [110, '*', 110, '*'],
                 body: [
                     [
-                        { text: 'Fecha de emision:', fontSize: 8, bold: true, color: COLORS.primary, margin: [8, 5, 4, 5] },
-                        { text: fechaEmision, fontSize: 8, color: COLORS.text, margin: [4, 5, 8, 5] },
-                        { text: 'Hora de emision:', fontSize: 8, bold: true, color: COLORS.primary, margin: [8, 5, 4, 5] },
-                        { text: fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), fontSize: 8, color: COLORS.text, margin: [4, 5, 8, 5] }
+                        _pdfRotuloFicha('Fecha de emisión:'),
+                        PDF_TEMA.td(fechaEmision),
+                        _pdfRotuloFicha('Hora de emisión:'),
+                        PDF_TEMA.td(fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))
                     ],
                     [
-                        { text: 'Codigo documento:', fontSize: 8, bold: true, color: COLORS.primary, margin: [8, 5, 4, 5], fillColor: COLORS.background },
-                        { text: exportData.documentCode || 'PRJ-001', fontSize: 8, color: COLORS.text, margin: [4, 5, 8, 5], fillColor: COLORS.background },
-                        { text: 'Version:', fontSize: 8, bold: true, color: COLORS.primary, margin: [8, 5, 4, 5], fillColor: COLORS.background },
-                        { text: exportData.version || 'v1.0', fontSize: 8, color: COLORS.text, margin: [4, 5, 8, 5], fillColor: COLORS.background }
+                        _pdfRotuloFicha('Código del documento:'),
+                        PDF_TEMA.td(exportData.documentCode || 'PRJ-001'),
+                        _pdfRotuloFicha('Versión:'),
+                        PDF_TEMA.td(_pdfVersion(exportData.version) || 'v1.0')
                     ],
                     [
-                        { text: 'Clasificacion:', fontSize: 8, bold: true, color: COLORS.primary, margin: [8, 5, 4, 5] },
-                        { text: 'Confidencial - GxP', fontSize: 8, color: COLORS.text, bold: true, margin: [4, 5, 8, 5] },
-                        { text: 'Generado por:', fontSize: 8, bold: true, color: COLORS.primary, margin: [8, 5, 4, 5] },
-                        { text: (function() {
+                        _pdfRotuloFicha('Clasificación:'),
+                        PDF_TEMA.td('Confidencial - GxP', { bold: true }),
+                        _pdfRotuloFicha('Generado por:'),
+                        PDF_TEMA.td((function () {
                             if (typeof ConfigStore !== 'undefined') {
                                 var _cfg = ConfigStore.load();
                                 if (_cfg.organizacion && _cfg.organizacion.nombre) {
@@ -4530,18 +2377,18 @@ function buildProjectSignaturesPage(exportData) {
                                 }
                             }
                             return 'Validation Suite ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v3.0');
-                        })(), fontSize: 8, color: COLORS.text, margin: [4, 5, 8, 5] }
+                        })())
                     ]
                 ]
             },
-            layout: {
-                hLineWidth: () => 0.5, vLineWidth: () => 0.5,
-                hLineColor: () => '#E8ECF0', vLineColor: () => '#E8ECF0'
-            },
-            margin: [40, 0, 40, 15]
-        },
-
+            layout: PDF_TEMA.layout('media'),
+            margin: [0, 0, 0, 0]
+        }
     ];
+}
+
+function _pdfRotuloFicha(texto) {
+    return PDF_TEMA.td(texto, { bold: true, color: PDF_COLOR.primario, fillColor: PDF_COLOR.fondoSuave });
 }
 
 /**
@@ -4648,7 +2495,9 @@ async function exportProject() {
         // Generar hash SHA-256 del proyecto completo
         // Hash removido - no aporta valor defendible en auditoría
 
-        // CONTENIDO DEL PDF
+        await _pdfAsegurarLogo();
+
+        // CONTENIDO DEL PDF: cada hoja abre con su propio salto; _pdfLimpiarSaltos junta los que quedan pegados
         const content = [];
 
         // 1. PORTADA
@@ -4659,13 +2508,6 @@ async function exportProject() {
 
         // 3. ÍNDICE JERÁRQUICO
         content.push(...buildProjectIndexPage(sessionData, globalStats));
-
-        // Helper: marca el último elemento del content con pageBreak:'after'
-        function markPageBreakAfter() {
-            if (content.length > 0) {
-                content[content.length - 1].pageBreak = 'after';
-            }
-        }
 
         // 4. PROCESAR CARPETAS
         for (let folderIdx = 0; folderIdx < folders.length; folderIdx++) {
@@ -4683,7 +2525,6 @@ async function exportProject() {
             };
 
             // 4.1 SEPARADOR DE CARPETA (con índice de tests)
-            markPageBreakAfter(); // Salto ANTES del separador (desde el elemento anterior)
             content.push(...buildFolderSeparatorPage(folder, folderStats, folderIdx + 1, testsInFolder));
 
             // CONTEXTO DE CARPETA (para usar en todas las secciones)
@@ -4717,28 +2558,15 @@ async function exportProject() {
                 };
 
                 // 4.2.1 MINI-SEPARADOR DE TEST
-                markPageBreakAfter(); // Salto ANTES del mini-separador
                 content.push(...buildTestSeparatorMini(test, testIdx + 1, testsInFolder.length, contextInfo));
-                markPageBreakAfter(); // Salto DESPUÉS del mini-separador (antes de evidencias)
 
-                // 4.2.2 EVIDENCIAS DEL TEST (2 páginas cada una)
+                // 4.2.2 EVIDENCIAS DEL TEST (máximo 2 hojas cada una)
                 for (let evidIdx = 0; evidIdx < validEvidences.length; evidIdx++) {
                     const evidence = validEvidences[evidIdx];
                     const globalStepId = `evidence_${test.id}_${evidence.step}`;
 
-                    const imgContent = buildEvidencePage_Image(evidence, contextInfo, 0, 0, globalStepId);
-                    const metaContent = buildEvidencePage_Metadata(evidence, contextInfo, 0, 0);
-
-                    // Quitar pageBreak de la última evidencia
-                    if (evidIdx === validEvidences.length - 1 && metaContent.length > 0) {
-                        const lastElement = metaContent[metaContent.length - 1];
-                        if (lastElement.pageBreak === 'after') {
-                            delete lastElement.pageBreak;
-                        }
-                    }
-
-                    content.push(...imgContent);
-                    content.push(...metaContent);
+                    content.push(...buildEvidencePage_Image(evidence, contextInfo, 0, 0, globalStepId));
+                    content.push(...buildEvidencePage_Metadata(evidence, contextInfo, 0, 0));
                 }
 
                 // 4.2.3 CONCLUSIÓN DEL TEST (si está finalizado)
@@ -4748,153 +2576,39 @@ async function exportProject() {
             }
 
             // 4.3 TABLA RESUMEN DE CARPETA
-            markPageBreakAfter(); // Salto ANTES de la tabla resumen
             content.push(...buildFolderEvidencesSummaryTable(testsInFolder, folderContextInfo, folder.id));
 
             // 4.4 CONCLUSIÓN DE CARPETA (si está finalizada)
             if (folder.finalized && folder.conclusion) {
-                markPageBreakAfter(); // Salto ANTES de la conclusión de carpeta
-                content.push(
-                    {
-                        text: `CONCLUSIÓN DE CARPETA: ${folder.name}`,
-                        fontSize: 14,
-                        bold: true,
-                        color: COLORS.primary,
-                        margin: [0, 0, 0, 15]
-                    },
-                    {
-                        table: {
-                            widths: ['*'],
-                            body: [[{
-                                stack: [
-                                    { text: `Resultado: ${folder.resultado || 'Sin resultado'}`, fontSize: 10, bold: true, color: folder.resultado === 'PASA' ? COLORS.pass : (folder.resultado === 'NO PASA' ? COLORS.fail : COLORS.passObs), margin: [0, 0, 0, 10] },
-                                    { text: folder.conclusion, fontSize: 9, color: COLORS.text, alignment: 'justify' }
-                                ],
-                                margin: [15, 15, 15, 15]
-                            }]]
-                        },
-                        layout: {
-                            hLineWidth: () => 1, vLineWidth: () => 1,
-                            hLineColor: () => COLORS.neutral, vLineColor: () => COLORS.neutral
-                        },
-                        margin: [0, 0, 0, 30]
-                    }
-                );
+                content.push(...buildProjectFolderConclusion(folder, folderContextInfo));
             }
         }
 
         // 5. TABLA DE TRAZABILIDAD COMPLETA
-        markPageBreakAfter();
         content.push(...buildProjectTraceabilityTable(sessionData));
 
         // 5.3 DOCUMENTACION ASOCIADA (si hay documentos)
         let associatedDocs = [];
         try { associatedDocs = typeof getAssociatedDocs === 'function' ? await getAssociatedDocs() : []; } catch (e) {}
         if (associatedDocs.length > 0) {
-            markPageBreakAfter();
             content.push(...buildAssociatedDocsPage(associatedDocs));
         }
 
         // 5.5 CONCLUSIÓN DEL PROYECTO (si está finalizado)
         if (sessionData.projectData?.finalized && sessionData.projectData?.conclusion) {
-            markPageBreakAfter();
             content.push(...buildProjectConclusionPage(sessionData.projectData));
         }
 
-        // 6. PÁGINA DE FIRMAS Y HASH
-        markPageBreakAfter();
+        // 6. PÁGINA DE FIRMAS
         content.push(...buildProjectSignaturesPage(exportData));
 
-        // === LIMPIEZA DE PAGE BREAKS ===
-        // 0. Mover pageBreak de elementos decorativos (barras de acento, textos vacíos) al siguiente elemento significativo
-        for (let i = 0; i < content.length - 1; i++) {
-            const el = content[i];
-            if (el.pageBreak === 'after') {
-                // Detectar si es un elemento decorativo (barra de color, texto vacío)
-                const isDecorative = (el.table && el.table.heights && el.table.heights[0] <= 5) ||
-                    (el.text === '' && !el.id) ||
-                    (el.canvas && !el.id);
-                if (isDecorative && i > 0) {
-                    // Mover el pageBreak al elemento anterior
-                    delete el.pageBreak;
-                    content[i - 1].pageBreak = 'after';
-                }
-            }
-        }
-        // 1. Eliminar doble pageBreak (after + before consecutivos = página en blanco)
-        for (let i = 0; i < content.length - 1; i++) {
-            if (content[i].pageBreak === 'after' && content[i + 1].pageBreak === 'before') {
-                delete content[i + 1].pageBreak;
-            }
-        }
-        // 2. Quitar pageBreak del último elemento para no generar página en blanco final
-        if (content.length > 0) {
-            delete content[content.length - 1].pageBreak;
-        }
-        // 3. Eliminar elementos vacíos al final que puedan generar página en blanco
-        while (content.length > 0) {
-            const last = content[content.length - 1];
-            if (last.text === '' && !last.id && !last.table && !last.canvas) {
-                content.pop();
-            } else {
-                break;
-            }
-        }
-
-        // Forzar que todo el contenido quepa: reducir el ancho disponible
-        // Envolverlo todo en una tabla contenedora con ancho fijo
-        const safeWidth = 752; // A4 landscape (842) - margins (40+50) = 752
-        const wrappedContent = [{
-            table: {
-                widths: [safeWidth],
-                body: [[{ stack: content, border: [false,false,false,false] }]]
-            },
-            layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 }
-        }];
-
         // Configuracion PDF
-        const docDefinition = {
-            pageSize: 'A4',
-            pageOrientation: 'landscape',
-            pageMargins: [40, 40, 45, 60],
-
-            // FOOTER PROFESIONAL GxP
-            footer: function (currentPage, pageCount) {
-                if (currentPage === 1) return null; // Sin footer en portada
-
-                const docFooterName = exportData.documentCode || sessionData.systemInfo?.nombreSistema || 'Sistema';
-
-                return {
-                    columns: [
-                        {
-                            width: '*',
-                            text: docFooterName,
-                            fontSize: 7,
-                            color: '#717D8A',
-                            margin: [40, 0, 0, 0]
-                        },
-                        {
-                            width: 'auto',
-                            text: 'Página ' + currentPage + ' de ' + pageCount,
-                            fontSize: 7,
-                            color: '#717D8A',
-                            alignment: 'center'
-                        },
-                        {
-                            width: '*',
-                            text: 'Confidencial - GxP',
-                            fontSize: 7,
-                            color: '#717D8A',
-                            alignment: 'right',
-                            margin: [0, 0, 40, 0]
-                        }
-                    ],
-                    margin: [0, 10, 0, 15]
-                };
-            },
-            defaultStyle: PDF_CONFIG.defaultStyle,
-            content: wrappedContent
-        };
+        const docDefinition = _pdfDocDefinition(_pdfLimpiarSaltos(content), {
+            titulo: `Informe de evidencias del proyecto - ${sessionData.systemInfo?.nombreSistema || 'Proyecto'}`,
+            codigo: exportData.documentCode || sessionData.systemInfo?.nombreSistema || 'Sistema',
+            version: exportData.version,
+            conPortada: true
+        });
 
         const projectName = sessionData.systemInfo?.nombreSistema || 'Proyecto';
         const docCode = exportData.documentCode || projectName;
