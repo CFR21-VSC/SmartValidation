@@ -41,10 +41,74 @@
         return 0;
     }
 
-    /** «Paso 3», «paso 3», «TC-OQ-001 / Paso 3» -> 3; si no hay número, null. */
-    function pasoDeReferencia(ref) {
-        const m = String(ref == null ? '' : ref).match(/paso\s*(\d+)/i);
+    /**
+     * «Paso 3», «paso3», «TC-OQ-001 / Paso 3» -> 3; si no hay número, null. Solo vale la referencia exacta: un texto libre que
+     * nombra un paso («verificar el paso 2 del instalador») NO es una referencia. El prefijo opcional es el código del propio caso
+     * (`tcId`; sin él se acepta uno con forma de código, «TC-OQ-001») seguido de «/», «·», «-» o «:».
+     */
+    function pasoDeReferencia(ref, tcId) {
+        const t = String(tcId == null ? '' : tcId).trim();
+        const codigo = t ? t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '[A-Za-z]+(?:-[A-Za-z0-9]+)+';
+        const m = new RegExp('^\\s*(?:' + codigo + '\\s*[/\\u00b7\\-\\u2013:]\\s*)?paso\\s*(\\d+)\\s*$', 'i').exec(String(ref == null ? '' : ref));
         return m ? parseInt(m[1], 10) : null;
+    }
+
+    /**
+     * Código de una prueba sin tcId: «TEST-» más los últimos caracteres alfanuméricos de su id interno (los ids son
+     * `test_<milisegundos>_<azar>`: el principio es igual para todas las de una importación, el final no). Acepta ids numéricos.
+     */
+    function codigoReserva(id, largo) {
+        const s = String(id == null ? '' : id).replace(/[^A-Za-z0-9]/g, '');
+        return 'TEST-' + (s.slice(-(largo || 6)) || 'SIN-ID').toUpperCase();
+    }
+
+    /**
+     * El código de cada prueba de un conjunto: su tcId (sin espacios) o, si no tiene, un código de reserva que no se repite dentro
+     * del conjunto (si dos ids terminan igual, el segundo usa más caracteres del id y, en último caso, un sufijo «-2»).
+     * `pruebas` = [{ id, tcId }] (objetos del gestor). Devuelve Map(prueba -> código). El AEX y el informe de pruebas ejecutadas
+     * usan esta misma función, así una prueba lleva el mismo código en los dos documentos.
+     */
+    function codigosDeCasos(pruebas) {
+        const out = new Map();
+        const usados = new Set();
+        const sin = [];
+        (pruebas || []).forEach((t) => {
+            const tc = String(t && t.tcId != null ? t.tcId : '').trim();
+            if (tc) { out.set(t, tc); usados.add(tc); } else sin.push(t);
+        });
+        sin.forEach((t) => {
+            const largoId = String(t.id == null ? '' : t.id).replace(/[^A-Za-z0-9]/g, '').length;
+            let n = 6, c = codigoReserva(t.id, n);
+            while (usados.has(c) && n < largoId) { n++; c = codigoReserva(t.id, n); }
+            const base = c;
+            for (let k = 2; usados.has(c); k++) c = base + '-' + k;
+            usados.add(c);
+            out.set(t, c);
+        });
+        return out;
+    }
+
+    /**
+     * Id del hallazgo que el gestor genera por cada caso que falla («NC-001»; el validador exige NC-### o NC-####). Sale de los
+     * dígitos finales del código del caso y es único dentro del conjunto: si dos casos darían el mismo número («TC-IQ-001» y
+     * «TC-OQ-001»), o el código no termina en número («TC-OQ-AUTH»), el que va después en orden natural recibe el siguiente
+     * número libre. Depende solo del conjunto de códigos, no del orden en que se lo dé. Devuelve Map(tcId -> 'NC-###').
+     */
+    function idsHallazgosAutomaticos(tcIds) {
+        const unicos = Array.from(new Set((tcIds || []).map((t) => String(t == null ? '' : t).trim()).filter(Boolean))).sort(compararNatural);
+        const usados = new Set();
+        const out = new Map();
+        const pendientes = [];
+        unicos.forEach((tc) => {
+            const m = /(\d+)$/.exec(tc);
+            const n = m ? parseInt(m[1], 10) : 0;
+            if (n >= 1 && n <= 9999 && !usados.has(n)) { usados.add(n); out.set(tc, n); } else pendientes.push(tc);
+        });
+        let sig = Math.max(0, ...Array.from(usados)) + 1;
+        pendientes.forEach((tc) => { while (usados.has(sig)) sig++; usados.add(sig); out.set(tc, sig); });
+        const res = new Map();
+        out.forEach((n, tc) => res.set(tc, 'NC-' + pad(n, 3)));
+        return res;
     }
 
     /** 'pc' | 'celular' | 'archivo' según lo que el navegador sabe de la evidencia. */
@@ -54,6 +118,12 @@
         const exif = ev && ev.exif;
         if (exif && exif.originalFileName) return 'archivo';
         return 'pc';
+    }
+
+    /** Fecha local «aaaa-mm-dd» (para nombres de archivo; toISOString da la fecha UTC, que de noche ya es el día siguiente). */
+    function fechaLocal(d) {
+        const f = d instanceof Date ? d : new Date();
+        return f.getFullYear() + '-' + pad(f.getMonth() + 1) + '-' + pad(f.getDate());
     }
 
     /** Fecha y hora local «dd/mm/aaaa hh:mm:ss» de un valor en milisegundos o segundos, o '—'. */
@@ -66,7 +136,7 @@
 
     /** Tamaño legible: «12,4 KB» (coma decimal). */
     function tamanoLegible(bytes) {
-        if (!isFinite(Number(bytes)) || bytes == null) return '—';
+        if (bytes == null || bytes === '' || !isFinite(Number(bytes)) || Number(bytes) <= 0) return '—';
         const kb = Number(bytes) / 1024;
         return (kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb.toFixed(1) + ' KB').replace('.', ',');
     }
@@ -96,14 +166,46 @@
         const planas = [];
         (pruebas || []).forEach((t) => {
             const tcId = t.tcId || t.testId;
-            (t.evidencias || []).forEach((ev) => planas.push({ tcId: tcId, paso: pasoDeReferencia(ev && ev.criterioRef), ref: ev }));
+            (t.evidencias || []).forEach((ev) => planas.push({ tcId: tcId, paso: pasoDeReferencia(ev && ev.criterioRef, tcId), ref: ev }));
         });
         const m = new Map();
         asignarIdentificadores(planas).forEach((e) => m.set(e.ref, e.id));
         return m;
     }
 
-    const refPaso = (e) => e.tcId + ' · ' + (e.paso != null ? 'paso ' + e.paso : 'sin paso');
+    const MAX_REF = 40;
+    const normalizarTexto = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/\s+/g, ' ').trim().replace(/[\s.,;:!?]+$/, '');
+    const sinHtml = (t) => String(t == null ? '' : t).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+
+    /**
+     * Cómo se nombra, junto al caso, lo que la persona eligió como «criterio» al cargar la captura (texto libre y opcional).
+     * criterios = textos de aceptación del caso; tienePasos = el caso trae procedimiento. Devuelve { txt, criterio }:
+     *   «paso N»                       si el caso tiene procedimiento y la referencia dice «Paso N»;
+     *   «criterio N» / «criterio de aceptación»   si coincide con un criterio del caso (o dice «Criterio N» / «Criterio aceptación»);
+     *   el texto recortado (sin HTML)   si es otro texto;
+     *   «sin paso»                     solo si está vacío Y el caso tiene procedimiento; si no, null (solo el caso).
+     * `criterio` = true cuando la evidencia quedó atada al criterio de aceptación (no es un paso ni está «sin asignar»).
+     */
+    function referenciaDe(criterioRef, criterios, tienePasos, tcId) {
+        const ref = String(criterioRef == null ? '' : criterioRef).trim();
+        if (!ref) return { txt: tienePasos ? 'sin paso' : null, criterio: false };
+        const paso = pasoDeReferencia(ref, tcId);
+        if (tienePasos && paso != null) return { txt: 'paso ' + paso, criterio: false };
+        const lista = (criterios || []).map(normalizarTexto).filter(Boolean);
+        const n = normalizarTexto(ref);
+        const gen = (i) => ({ txt: lista.length <= 1 ? 'criterio de aceptación' : 'criterio ' + (i + 1), criterio: true });
+        const idx = lista.indexOf(n);
+        if (idx >= 0) return gen(idx);
+        if (/^criterio (de )?aceptacion$/.test(n)) return { txt: 'criterio de aceptación', criterio: true };
+        const m = /^criterio (\d+)$/.exec(n);
+        if (m && parseInt(m[1], 10) >= 1 && parseInt(m[1], 10) <= lista.length) return gen(parseInt(m[1], 10) - 1);
+        const t = sinHtml(ref);
+        if (!t) return { txt: tienePasos ? 'sin paso' : null, criterio: false };
+        return { txt: t.length > MAX_REF ? t.slice(0, MAX_REF - 1).trimEnd() + '…' : t, criterio: false };
+    }
+
+    const refPaso = (e) => e.tcId + (e.refTxt ? ' · ' + e.refTxt : '');
 
     function listaCorta(items, maximo) {
         const m = maximo || 6;
@@ -132,15 +234,23 @@
                 detalle: faltan.length === 0 ? 'Todos los pasos tienen evidencia.' : 'Sin evidencia: ' + listaCorta(faltan.map((p) => p.tcId + ' · paso ' + p.paso)) });
         }
 
-        // 2. Evidencias asignadas a un paso (que exista, cuando el caso trae pasos)
+        // 2. Evidencias asignadas a un paso (solo las de casos que traen pasos de procedimiento)
         const pasosDe = {};
         esperados.forEach((p) => { (pasosDe[p.tcId] = pasosDe[p.tcId] || new Set()).add(p.paso); });
-        const sinPaso = evs.filter((e) => e.paso == null || (pasosDe[e.tcId] && !pasosDe[e.tcId].has(e.paso)));
-        out.push({ clave: 'evidenciasSinPaso', titulo: 'Evidencias asignadas a un paso',
-            estado: sinPaso.length === 0 ? ESTADO_OK : ESTADO_REVISAR,
-            resultado: (evs.length - sinPaso.length) + ' de ' + evs.length,
-            detalle: sinPaso.length === 0 ? 'Cada evidencia está asignada a un paso.'
-                : listaCorta(sinPaso.map((e) => e.id + ' (' + refPaso(e) + ')')) + ' sin paso asignado o con un paso que el caso no tiene' });
+        if (esperados.length === 0) {
+            out.push({ clave: 'evidenciasSinPaso', titulo: 'Evidencias asignadas a un paso', estado: ESTADO_REVISAR,
+                resultado: 'no comprobable', detalle: 'Ningún caso trae pasos de procedimiento: las ' + evs.length + ' evidencias no se evalúan en este control.' });
+        } else {
+            const evaluadas = evs.filter((e) => pasosDe[e.tcId]);
+            const fuera = evs.length - evaluadas.length;
+            const sinPaso = evaluadas.filter((e) => !e.esCriterio && (e.paso == null || !pasosDe[e.tcId].has(e.paso)));
+            const nota = fuera ? ' (' + fuera + ' ' + (fuera === 1 ? 'evidencia de un caso' : 'evidencias de casos') + ' sin procedimiento no se evalúa' + (fuera === 1 ? '' : 'n') + ' en este control)' : '';
+            out.push({ clave: 'evidenciasSinPaso', titulo: 'Evidencias asignadas a un paso',
+                estado: sinPaso.length === 0 ? ESTADO_OK : ESTADO_REVISAR,
+                resultado: (evaluadas.length - sinPaso.length) + ' de ' + evaluadas.length,
+                detalle: (sinPaso.length === 0 ? 'Cada evidencia de un caso con pasos está asignada a un paso.'
+                    : listaCorta(sinPaso.map((e) => e.id + ' (' + e.tcId + ' · ' + (e.paso != null ? 'paso ' + e.paso : 'sin paso') + ')')) + ' sin paso asignado o con un paso que el caso no tiene') + nota });
+        }
 
         // 3. Huellas únicas
         const porHuella = {};
@@ -176,6 +286,13 @@
             resultado: celular.length === 0 ? 'ninguna' : (celular.length - celularMal.length) + ' de ' + celular.length,
             detalle: celular.length === 0 ? 'No hay fotos de celular.'
                 : listaCorta(celular.map((e) => e.id)) + (celularMal.length ? ' (revisar: ' + listaCorta(celularMal.map((e) => e.id)) + ')' : ' (huella verificada)') });
+        // Sin evidencias no hay nada que comprobar: un control vacío no puede decir «Conforme»
+        if (evs.length === 0) {
+            out.forEach((c) => {
+                if (c.clave === 'pasosSinEvidencia') return;       // ya dice «Sin evidencia» por cada paso esperado, o «no comprobable»
+                c.estado = ESTADO_REVISAR; c.resultado = 'no comprobable'; c.detalle = 'No hay evidencias en el alcance de este anexo: no hay con qué comprobarlo.';
+            });
+        }
         return out;
     }
 
@@ -283,7 +400,7 @@
     /**
      * Del estado del gestor (más lo que dice el servidor) al contenido de la sección «aex-custodia».
      * entrada: {
-     *   pruebas:   [{ testId, tcId, pasos: [n, ...], evidencias: [{ cid, criterioRef, image, miniatura, hash, hashVerificado,
+     *   pruebas:   [{ testId, tcId, pasos: [n, ...], criterios: ['texto', ...], evidencias: [{ cid, criterioRef, image, miniatura, hash, hashVerificado,
      *                 sourceType, exif, dimensions }] }]   // `pasos` = números de paso del procedimiento del caso (puede ir vacío)
      *   indice:    { cid: { size, mime, width, height } } | null      // GET /evidence?index=1
      *   historia:  { eventos, evidencias: { cid: { creada, creada_por } } } | null   // GET /evidence-historia (segundos)
@@ -301,13 +418,15 @@
             const tcId = t.tcId || t.testId;
             casoDePrueba[String(t.testId).replace(/[^a-zA-Z0-9_-]/g, '_')] = tcId;
             (t.pasos || []).forEach((n) => pasosEsperados.push({ tcId: tcId, paso: n }));
+            const tienePasos = (t.pasos || []).length > 0;
             (t.evidencias || []).forEach((ev) => {
                 const i = ind[ev.cid] || null;
                 const meta = (his.evidencias || {})[ev.cid] || null;
                 const mime = (i && i.mime) || mimeDeUri(ev.image);
                 const bytes = (i && i.size) || bytesDeUri(ev.image);
+                const ref = referenciaDe(ev.criterioRef, t.criterios, tienePasos, tcId);
                 planas.push({
-                    cid: ev.cid, tcId: tcId, paso: pasoDeReferencia(ev.criterioRef), hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
+                    cid: ev.cid, tcId: tcId, paso: pasoDeReferencia(ev.criterioRef, tcId), refTxt: ref.txt, esCriterio: ref.criterio, hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
                     origen: origenDe(ev), formato: FORMATOS[mime] || (mime ? mime.replace('image/', '').toUpperCase() : '—'), dim: dimensionesDe(ev, i), bytes: bytes,
                     subidaCuando: meta && meta.creada != null ? meta.creada : null, subidaQuien: (meta && meta.creada_por) || null,
                     miniatura: ev.miniatura || null, image: ev.miniatura ? null : (ev.image || null)
@@ -323,7 +442,7 @@
         const conPaso = {};
         pasosEsperados.forEach((p) => { (conPaso[p.tcId] = conPaso[p.tcId] || new Set()).add(p.paso); });
         a.evidencias.forEach((e) => {
-            if (e.paso == null || (conPaso[e.tcId] && !conPaso[e.tcId].has(e.paso))) marcar(e.id, 'Sin paso');
+            if (conPaso[e.tcId] && !e.esCriterio && (e.paso == null || !conPaso[e.tcId].has(e.paso))) marcar(e.id, 'Sin paso');
             if (e.hash && dup[e.hash].length > 1) marcar(e.id, 'Huella repetida');
             if (!e.hash) marcar(e.id, 'Sin imagen');
             else if (e.hashVerificado === false) marcar(e.id, 'Huella no coincide');
@@ -331,7 +450,7 @@
         });
         a.historia.filas.forEach((f) => { if (/^EV-/.test(f.ev) && f.accion === 'Reemplazada') marcar(f.ev, 'Reemplazada'); });
         const evidencias = a.evidencias.map((e, i) => ({
-            id: e.id, orden: i, tcId: e.tcId, paso: e.paso, referencia: refPaso(e), origen: e.origen, origenTxt: ORIGEN_ETIQUETA[e.origen],
+            id: e.id, orden: i, tcId: e.tcId, paso: e.paso, referencia: refPaso(e), refTxt: e.refTxt || null, origen: e.origen, origenTxt: ORIGEN_ETIQUETA[e.origen],
             formatoTxt: e.formato + (e.dim ? '\n' + e.dim : '') + (e.bytes != null ? '\n' + tamanoLegible(e.bytes) : ''),
             subidaTxt: e.subidaCuando != null ? fechaHora(e.subidaCuando, true) + (e.subidaQuien ? '\n' + e.subidaQuien : '') : '—',
             hash: e.hash, hashCorto: e.hash ? e.hash.slice(0, 8) : null, marcas: marcas[e.id] || [], miniatura: e.miniatura, image: e.image
@@ -351,7 +470,7 @@
 
     const API = {
         MODO_HISTORIA: MODO_HISTORIA, ESTADO_OK: ESTADO_OK, ESTADO_REVISAR: ESTADO_REVISAR, ORIGEN_ETIQUETA: ORIGEN_ETIQUETA,
-        compararNatural: compararNatural, pasoDeReferencia: pasoDeReferencia, origenDe: origenDe, fechaHora: fechaHora,
+        compararNatural: compararNatural, fechaLocal: fechaLocal, codigoReserva: codigoReserva, codigosDeCasos: codigosDeCasos, idsHallazgosAutomaticos: idsHallazgosAutomaticos, pasoDeReferencia: pasoDeReferencia, referenciaDe: referenciaDe, origenDe: origenDe, fechaHora: fechaHora,
         tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, identificadoresPorEvidencia: identificadoresPorEvidencia, controles: controles, historia: historia,
         manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId, construir: construir
     };

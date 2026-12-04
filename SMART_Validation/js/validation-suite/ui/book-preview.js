@@ -143,7 +143,7 @@
         _currentFileName = fileName || 'libro-validacion.pdf';
         return new Promise((resolve, reject) => {
             try {
-                pdfMake.createPdf(docDef).getBlob(blob => {
+                const rb = pdfMake.createPdf(docDef).getBlob(blob => {
                     if (_currentBlobUrl) {
                         URL.revokeObjectURL(_currentBlobUrl);
                         _currentBlobUrl = null;
@@ -162,6 +162,7 @@
                     if (modal) modal.style.display = 'flex';
                     resolve(blob);
                 });
+                if (rb && typeof rb.catch === 'function') rb.catch(reject);
             } catch (e) {
                 reject(e);
             }

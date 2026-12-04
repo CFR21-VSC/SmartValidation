@@ -2547,7 +2547,7 @@ async function exportSessionJSON() {
         // Pedir nombre de archivo al usuario
         // Naming: SESION-{code}-{fecha}. No lleva el prefijo AEX: este archivo es la sesión completa (con las imágenes a tamaño
         // completo), no el anexo de evidencias en PDF. Al cargarlo se acepta cualquier nombre (los AEX-*.json viejos siguen valiendo).
-        const dateStr = new Date().toISOString().split('T')[0];
+        const dateStr = window.ValidationSuite.aexCustodia.fechaLocal();
         const code = (systemInfo.codigoSistema || 'backup').replace(/[^A-Za-z0-9._-]/g, '_');
         const defaultName = `SESION-${code}-${dateStr}`;
         const customName = prompt('Nombre del archivo (sin extensión .json):', defaultName);
@@ -3533,6 +3533,9 @@ async function buildAexFromGestor() {
 
     // === Contar evidencias e identificar TCs con captura ===
     const testsConEvidencia = testsAlcance.filter(t => Array.isArray(t.evidences) && t.evidences.some(ev => !ev.isEmpty));
+    // Código de cada prueba: su tcId o, sin él, un código de reserva único (mismo que usa el informe de pruebas ejecutadas)
+    const _codigosCaso = window.ValidationSuite.aexCustodia.codigosDeCasos(testsAlcance);
+    const _codigoCaso = (t) => _codigosCaso.get(t) || String(t.tcId || '').trim();
     const totalEvidencias = testsAlcance.reduce((sum, t) => sum + (Array.isArray(t.evidences) ? t.evidences.filter(ev => !ev.isEmpty).length : 0), 0);
 
     await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
@@ -3645,7 +3648,7 @@ async function buildAexFromGestor() {
         }));
 
         return {
-            tcId: t.tcId || ('TEST-' + t.id.substring(0, 8)),
+            tcId: _codigoCaso(t),
             titulo: t.name || '',
             grupo: ((groups.find(gr => gr.id === t.groupId) || {}).name) || g.grupo || '',
             tipoTC: g.tipoTC || '',
@@ -3667,7 +3670,7 @@ async function buildAexFromGestor() {
     // === trazabilidad v2.0: recibeDe (protocolo + URS) y alimentaA ===
     const trazRecibeDe = [];
     protosCit.forEach(p => {
-        const tcsDelProto = testsConEvidencia.filter(t => _protoDeTest(t) === p.id).map(t => t.tcId || ('TEST-' + t.id.substring(0, 8)));
+        const tcsDelProto = testsConEvidencia.filter(t => _protoDeTest(t) === p.id).map(t => _codigoCaso(t));
         trazRecibeDe.push({
             tipo: p.type,
             code: p.code,
@@ -3703,8 +3706,13 @@ async function buildAexFromGestor() {
     const custodiaAex = _AC.construir({
         pruebas: testsAlcance.map(t => ({
             testId: t.id,
-            tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),
+            tcId: _codigoCaso(t),
             pasos: (((t.protocolGuidance || {}).procedimiento) || []).map((p, i) => { const n = parseInt(p && p.paso, 10); return isFinite(n) ? n : i + 1; }),
+            criterios: (() => {
+                const g = t.protocolGuidance || {};
+                const l = (Array.isArray(g.criterios) ? g.criterios : []).map(c => String(c || '').trim()).filter(Boolean);
+                return l.length ? l : (String(g.criterioAceptacion || '').trim() ? [String(g.criterioAceptacion).trim()] : []);
+            })(),
             evidencias: (t.evidences || []).filter(ev => !ev.isEmpty).map(ev => ({
                 cid: _cidDe(t, ev), criterioRef: ev.criterioRef || '', image: ev.image, miniatura: miniaturasAex.get(ev) || null,
                 hash: _huellaCanonica(t, ev, huellaGuardada.get(ev)) || null, hashVerificado: _verificarConServidor(t, ev, huellaGuardada.get(ev)),
@@ -3822,6 +3830,9 @@ function mergeExecutionResultsIntoInforme(informeData, aexTests) {
 
     let mergedCount = 0;
     const tcIdsAfectados = new Set();
+    // Id del hallazgo automatico de cada caso: unico dentro del informe (antes, los digitos finales del tcId: TC-OQ-AUTH daba NC-000 y TC-IQ-001 / TC-OQ-001 chocaban)
+    const _idsNc = window.ValidationSuite.aexCustodia.idsHallazgosAutomaticos(
+        [].concat(...(informeData.secciones || []).map(sec => (Array.isArray(sec.tcs) ? sec.tcs : []).map(tc => tc.tcId))));
     (informeData.secciones || []).forEach(sec => {
         if (!Array.isArray(sec.tcs)) return;
         sec.tcs.forEach(tc => {
@@ -3845,7 +3856,7 @@ function mergeExecutionResultsIntoInforme(informeData, aexTests) {
             // de duplicarlo, y si el TC pasa a PASS en una re-ejecución, se retira
             // solo el hallazgo AUTO-generado (nunca uno que el DRP haya agregado
             // a mano con otro id).
-            const ncId = 'NC-' + (String(tc.tcId).match(/(\d+)$/) || ['', '000'])[1];
+            const ncId = _idsNc.get(String(tc.tcId).trim()) || 'NC-' + String(tc.tcId);
             const yaExiste = Array.isArray(tc.hallazgos) ? tc.hallazgos.find(h => h.id === ncId) : null;
             if (aex.resultado.estado === 'FAIL' || aex.resultado.estado === 'OBS') {
                 const severidad = aex.resultado.estado === 'FAIL' ? 'Mayor' : 'Menor';
@@ -4047,7 +4058,7 @@ async function exportarAex() {
         }
 
         const sysCode = (systemInfo.codigoSistema || 'SIS-001').toUpperCase();
-        const fileName = ((aexJson.document && aexJson.document.code) || ('AEX-' + sysCode)) + '-' + new Date().toISOString().split('T')[0] + '.pdf';
+        const fileName = ((aexJson.document && aexJson.document.code) || ('AEX-' + sysCode)) + '-' + window.ValidationSuite.aexCustodia.fechaLocal() + '.pdf';
 
         showNotification('Generando AEX vía Validation Suite...');
         aexJson._partnerBranding = typeof VS.fetchPartnerBranding === 'function'
@@ -4708,11 +4719,11 @@ async function updateStorageIndicator() {
         const barColor = percent > 80 ? 'var(--sv-error)' : percent > 50 ? 'var(--sv-atencion)' : 'var(--sv-bien)';
 
         el.innerHTML = `
-            <div style="display:flex;align-items:center;gap:6px;">
+            <div style="display:flex;align-items:center;gap:6px;" title="Copias de imágenes guardadas en este navegador, de todos los proyectos que se abrieron en él. No es la cantidad de evidencias del proyecto abierto.">
                 <div style="flex:1;height:4px;background:var(--sv-linea);border-radius:2px;overflow:hidden;">
                     <div style="width:${Math.min(percent, 100)}%;height:100%;background:${barColor};border-radius:2px;"></div>
                 </div>
-                <span>${usageMB} MB (${stats.count} img)</span>
+                <span>Copias en este navegador: ${usageMB} MB (${stats.count} img)</span>
             </div>`;
 
         if (percent > 80) {
@@ -4851,7 +4862,7 @@ function downloadZipIndex() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Indice_Trazabilidad_${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `Indice_Trazabilidad_${window.ValidationSuite.aexCustodia.fechaLocal()}.txt`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
@@ -4863,7 +4874,7 @@ function openZipExportModal() {
     const projectName = document.getElementById('projectName')?.value || 'Proyecto';
     const protocol = document.getElementById('protocolCode')?.value || '';
     const sanitized = (projectName + (protocol ? '_' + protocol : '')).replace(/[^a-zA-Z0-9_\- ]/g, '_').substring(0, 50);
-    document.getElementById('zipFileName').value = `RawData_${sanitized}_${new Date().toISOString().slice(0, 10)}`;
+    document.getElementById('zipFileName').value = `RawData_${sanitized}_${window.ValidationSuite.aexCustodia.fechaLocal()}`;
 
     // Llenar opciones de carpeta
     updateZipScopeOptions();
@@ -9523,7 +9534,7 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
                 resolve(esWebp || esc < 1 || out.length < dataUri.length ? out : dataUri);
             } catch (_) { resolve(dataUri); }
         };
-        im.onerror = () => resolve(dataUri);
+        im.onerror = () => resolve(null);    // el navegador no la puede decodificar: imagen ilegible (el PDF muestra un recuadro en su lugar)
         im.src = dataUri;
     });
     const uriABlob = (u) => {
@@ -9581,8 +9592,31 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
             else if (v && typeof v === 'object') { if (typeof Node !== 'undefined' && v instanceof Node) continue; reunir(v, lista, visto, nivel + 1); }
         }
     };
+    // pdfMake solo incrusta PNG y JPEG: lo demas (o un archivo cuyo contenido no empieza como PNG/JPEG) dice «Invalid image» y no se genera nada.
+    const legible = (v) => typeof v === 'string' && ((v.startsWith('data:image/png;base64,iVBOR')) || (/^data:image\/jpe?g;base64,\/9j\//.test(v)));
+    // Todos los nodos de imagen del documento (en linea o por nombre en el diccionario `images`, cualquier tamano), para revisar al final
+    // lo que quedo sin poder leerse.
+    const reunirImagenes = (nodo, lista, dic, visto = new WeakSet(), nivel = 0) => {
+        if (!nodo || typeof nodo !== 'object' || nivel > 40 || visto.has(nodo)) return;
+        visto.add(nodo);
+        for (const k of Object.keys(nodo)) {
+            const v = nodo[k];
+            if (k === 'image' && typeof v === 'string' && (v.startsWith('data:') || Object.prototype.hasOwnProperty.call(dic, v))) lista.push(nodo);
+            else if (v && typeof v === 'object') { if (typeof Node !== 'undefined' && v instanceof Node) continue; reunirImagenes(v, lista, dic, visto, nivel + 1); }
+        }
+    };
+    // Una imagen ilegible se cambia por un recuadro de texto con el identificador de la evidencia (la plantilla lo marca en `evidenciaId`).
+    const reemplazarIlegible = (nodo) => {
+        const id = nodo.evidenciaId ? String(nodo.evidenciaId) : '';
+        delete nodo.image; delete nodo.fit; delete nodo.height; delete nodo.evidenciaAex;
+        nodo.text = 'Imagen ilegible' + (id ? ' (' + id + ')' : '');
+        nodo.fontSize = 10; nodo.italics = true; nodo.color = '#8a8f98'; nodo.alignment = 'center';
+        if (!nodo.margin) nodo.margin = [0, 12, 0, 12];
+        return id;
+    };
     const prepararImagenes = async (def) => {
         const t0 = performance.now();
+        const ilegibles = [];
         const lista = []; reunir(def, lista);
         // Indicador de avance (la primera exportación de la sesión prepara cientos de imágenes y la página parecía colgada)
         let aviso = null;
@@ -9596,14 +9630,42 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
         for (let i = 0; i < lista.length; i += DE_A) {
             await Promise.all(lista.slice(i, i + DE_A).map(async ([nodo, k, perfil]) => {
                 const v = nodo[k]; const ck = (perfil ? 'aex:' : '') + v; if (!cache.has(ck)) cache.set(ck, aJpegLiviano(v, perfil));
-                nodo[k] = await cache.get(ck);
+                const conv = await cache.get(ck);
+                if (conv) nodo[k] = conv;        // null = no se pudo decodificar: se deja para el recuadro «Imagen ilegible» de abajo
+                else nodo[k] = 'data:,';
             }));
             if (aviso) aviso.textContent = 'Preparando imágenes del PDF… ' + Math.min(i + DE_A, lista.length) + '/' + lista.length;
             await new Promise((r) => setTimeout(r, 0));   // cede el hilo: la página no se congela
         }
         if (aviso) { aviso.textContent = 'Generando el PDF…'; setTimeout(() => aviso.remove(), 2500); }
+        // Revision final: toda imagen en linea que pdfMake no pueda leer se reemplaza (si no, «Invalid image» corta toda la generacion)
+        const dic = def.images || {};
+        const todas = []; reunirImagenes(def, todas, dic);
+        todas.forEach((nodo) => { const v = Object.prototype.hasOwnProperty.call(dic, nodo.image) ? dic[nodo.image] : nodo.image; if (!legible(v)) ilegibles.push(reemplazarIlegible(nodo)); });
         window.__pdfTiempos = { imagenes: lista.length, preparacionMs: Math.round(performance.now() - t0) };
         console.info('[pdf] ' + lista.length + ' imágenes preparadas en ' + Math.round((performance.now() - t0) / 1000) + ' s');
+        return ilegibles;
+    };
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    // Avisos visibles (nunca solo en la consola): drpAlert si esta, si no alert.
+    const avisar = (html, titulo, tipo) => {
+        if (typeof window.drpAlert === 'function') window.drpAlert(html, titulo, tipo);
+        else if (typeof window.alert === 'function') window.alert(String(html).replace(/<[^>]*>/g, ' '));
+    };
+    const avisarIlegibles = (ilegibles) => {
+        if (!ilegibles || !ilegibles.length) return;
+        const n = ilegibles.length, ids = ilegibles.filter(Boolean);
+        avisar((n === 1 ? '1 imagen no se pudo leer' : n + ' imágenes no se pudieron leer') + (ids.length ? ' (' + ids.map(esc).join(', ') + ')' : '') +
+            ' y en el PDF ' + (n === 1 ? 'aparece' : 'aparecen') + ' como «Imagen ilegible». El PDF se generó igual.', 'Imágenes ilegibles en el PDF', 'warning');
+    };
+    // pdfMake reporta sus errores dentro de cadenas de promesas internas que nadie recoge: la consola los muestra y no se descarga nada.
+    // Mientras dura una generacion se escuchan esos rechazos para convertirlos en un error de verdad (y en un aviso visible).
+    const METODOS_CON_CALLBACK = { download: 1, getBuffer: 0, getBlob: 0, getBase64: 0, getDataUrl: 0 };
+    const vigilar = (rechazar) => {
+        const h = (ev) => { try { ev.preventDefault(); } catch (_) {} fin(); rechazar(ev.reason instanceof Error ? ev.reason : new Error(String(ev.reason && ev.reason.message || ev.reason))); };
+        const fin = () => window.removeEventListener('unhandledrejection', h);
+        window.addEventListener('unhandledrejection', h);
+        return fin;
     };
     // Imágenes chicas que se repiten (el logo del encabezado en cada página): pdfMake las incrusta de nuevo en cada uso si van en línea
     // (un logo de 57 KB x 586 páginas = 32 MB). Declaradas una vez en `images` y referidas por nombre, se incrustan una sola vez.
@@ -9630,9 +9692,32 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
     };
     window.pdfMake.createPdf = function (def, ...resto) {
         try { nombrarRepetidas(def); } catch (e) { console.warn('[pdfMake] nombrado de imágenes repetidas:', e); }
-        const listo = prepararImagenes(def).catch((e) => console.warn('[pdfMake] preparación de imágenes:', e)).then(() => { window.__pdfT1 = performance.now(); return original(def, ...resto); });
+        let ilegibles = [];
+        const listo = prepararImagenes(def).then((l) => { ilegibles = l || []; }, (e) => console.warn('[pdfMake] preparación de imágenes:', e)).then(() => { window.__pdfT1 = performance.now(); return original(def, ...resto); });
         return new Proxy({}, {
-            get: (_t, metodo) => (...args) => listo.then((doc) => doc[metodo](...args)).catch((e) => { console.error('[pdfMake]', e); throw e; }),
+            get: (_t, metodo) => (...args) => {
+                const promesa = listo.then((doc) => {
+                    if (!Object.prototype.hasOwnProperty.call(METODOS_CON_CALLBACK, metodo)) return doc[metodo](...args);
+                    return new Promise((resolve, rechazar) => {
+                        const pos = METODOS_CON_CALLBACK[metodo];
+                        const delUsuario = args[pos];
+                        const fin = vigilar(rechazar);
+                        const nuevos = args.slice(); while (nuevos.length < pos) nuevos.push(undefined);
+                        nuevos[pos] = function () { fin(); resolve(); return typeof delUsuario === 'function' ? delUsuario.apply(this, arguments) : undefined; };
+                        try { doc[metodo](...nuevos); } catch (e) { fin(); rechazar(e); }
+                    });
+                }).then((r) => { const l = ilegibles; ilegibles = []; avisarIlegibles(l); return r; })
+                  .catch((e) => { console.error('[pdfMake]', e); throw e; });
+                // Quien llama y descarta el resultado (`createPdf(def).download(nombre)`) no veria nunca un fallo: si nadie recoge el rechazo
+                // (ni con .catch ni con await) se le muestra el error en pantalla. Quien lo recoge (el Libro) decide que mostrar.
+                let recogida = false;
+                promesa.catch((e) => { setTimeout(() => { if (!recogida) avisar('No se pudo generar el PDF: ' + esc(e && e.message ? e.message : e), 'Error al generar el PDF', 'error'); }, 0); });
+                return {
+                    then: (a, b) => { recogida = true; return promesa.then(a, b); },
+                    catch: (b) => { recogida = true; return promesa.catch(b); },
+                    finally: (f) => { recogida = true; return promesa.finally(f); }
+                };
+            },
         });
     };
     window.pdfMake.__imgLiviana = true;
@@ -11916,7 +12001,7 @@ function exportToExcel() {
             const pkgCode = (packageDocs[0] && packageDocs[0].data && packageDocs[0].data.package && packageDocs[0].data.package.code)
                 || systemInfo.codigoSistema
                 || 'PKG';
-            const filename = `Matriz_${pkgCode}_${new Date().toISOString().split('T')[0]}.xlsx`;
+            const filename = `Matriz_${pkgCode}_${window.ValidationSuite.aexCustodia.fechaLocal()}.xlsx`;
             XLSX.writeFile(wb, filename);
             const kpis = matrix.kpis;
             showNotification(`Excel exportado (${sheetOrder.length} hojas). TCs: ${kpis.totalTcsEjecutados} ejecutados · ${kpis.pass} PASS · ${kpis.fail} FAIL · ${kpis.obs} OBS · Estado: ${kpis.estadoGlobal}`);
@@ -12061,7 +12146,7 @@ function exportToExcel() {
     XLSX.utils.book_append_sheet(wb, wsEvidencias, 'Detalle Evidencias');
 
     // Exportar
-    const filename = `Matriz_Trazabilidad_${systemInfo.codigoSistema || 'VSC'}_${new Date().toISOString().split('T')[0]}.xlsx`;
+    const filename = `Matriz_Trazabilidad_${systemInfo.codigoSistema || 'VSC'}_${window.ValidationSuite.aexCustodia.fechaLocal()}.xlsx`;
     XLSX.writeFile(wb, filename);
 
     showNotification('Excel exportado correctamente (2 hojas)');

@@ -80,8 +80,10 @@ v = vincular([ncrDoc([hz('NC-001', 'TC-OQ-004')], [{ ncId: 'NC-001', estadoCapa:
 ok(v.porCaso['TC-OQ-004'][0].cerrada === false, 'una de dos CAPA sigue en curso: abierto');
 v = vincular([ncrDoc([hz('NC-001', 'TC-OQ-004, TC-OQ-005'), hz('NC-002', ''), hz('NC-003', '—')], [])], ['TC-OQ-004', 'TC-OQ-005']);
 ok(Object.keys(v.porCaso).length === 0 && v.sinVinculo === 3, 'TC Ref vacio o con varios casos: no se inventa el vinculo (3 sin vincular)');
+v = vincular([ncrDoc([hz('NC-001', 'TC-IQ-001')], [])], ['TC-OQ-004'], { todos: ['TC-IQ-001', 'TC-OQ-004'] });
+ok(Object.keys(v.porCaso).length === 0 && v.sinVinculo === 0, 'un hallazgo de un caso real del proyecto que no esta en este informe no es un problema de vinculo');
 v = vincular([ncrDoc([hz('NC-001', 'TC-IQ-001')], [])], ['TC-OQ-004']);
-ok(Object.keys(v.porCaso).length === 0 && v.sinVinculo === 0, 'un hallazgo de un caso que no esta en este informe no es un problema de vinculo');
+ok(v.sinVinculo === 1, 'un hallazgo que no coincide con ningun caso conocido cuenta como sin vinculo');
 v = vincular([ncrDoc([hz('NC-001', 'tc-oq-004')], [])], ['TC-OQ-004']);
 ok(!!v.porCaso['TC-OQ-004'], 'el vinculo no distingue mayusculas');
 v = vincular([{ type: 'URS', data: { secciones: [] } }, null, ncrDoc([null, hz('NC-1', 'TC-OQ-004')])], ['TC-OQ-004']);

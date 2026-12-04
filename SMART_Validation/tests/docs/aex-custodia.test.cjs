@@ -116,6 +116,44 @@ const ev = (o) => Object.assign({ cid: 'p_' + (o.tcId || 'x') + '_evidence_' + M
     ok((await C.huellaManifiesto(barajada, sha256Texto)) === h1, 'no depende del orden en que se le pasen las evidencias');
   }
 
+  // ---- referencia de la evidencia: «paso N», criterio, texto libre o nada (caso con y sin procedimiento)
+  {
+    const CRIT = ['El servicio inicia sin errores.', 'La version instalada coincide con la especificada.', 'Los permisos del directorio son los definidos'];
+    const e1 = (criterioRef, n) => ({ cid: 'c' + n, criterioRef, image: null, hash: sha('h' + n), hashVerificado: true });
+    const r = C.construir({ pruebas: [
+      { testId: 'iq', tcId: 'TC-IQ-001', pasos: [], criterios: CRIT, evidencias: [
+        e1(CRIT[1], 1), e1('  la version INSTALADA coincide con la especificada ', 2), e1('Criterio 3', 3), e1('', 4), e1('Observacion libre del ejecutor', 5),
+        e1('<script>alert(1)</script> ' + 'x'.repeat(80), 6)] },
+      { testId: 'iq1', tcId: 'TC-IQ-002', pasos: [], criterios: ['Unico criterio.'], evidencias: [e1('unico criterio', 7), e1('Criterio aceptación', 8)] },
+      { testId: 'oq', tcId: 'TC-OQ-001', pasos: [1, 2, 3], criterios: ['Todo conforme'], evidencias: [e1('Paso 2', 9), e1('', 10), e1('Criterio aceptación', 11), e1('todo conforme', 12)] }
+    ] });
+    const por = (tc, i) => r.evidencias.filter((e) => e.tcId === tc)[i];
+    const iq = (i) => por('TC-IQ-001', i);
+    ok(iq(0).refTxt === 'criterio 2' && iq(1).refTxt === 'criterio 2', 'IQ: el texto completo del criterio (tolerante a espacios y mayusculas) da «criterio N»');
+    ok(iq(2).refTxt === 'criterio 3', 'IQ: «Criterio 3» da «criterio 3»');
+    ok(!iq(3).refTxt && iq(3).referencia === 'TC-IQ-001', 'IQ sin referencia: solo el caso, nunca «sin paso»');
+    ok(iq(4).refTxt === 'Observacion libre del ejecutor', 'IQ con texto libre: se muestra ese texto');
+    const largo = iq(5).refTxt;
+    ok(largo.length <= 40 && /…$/.test(largo) && !/[<>]/.test(largo), 'texto libre largo: recortado a 40 caracteres con «…» y sin HTML');
+    ok(por('TC-IQ-002', 0).refTxt === 'criterio de aceptación' && por('TC-IQ-002', 1).refTxt === 'criterio de aceptación', 'caso con un solo criterio: «criterio de aceptación»');
+    const oq = r.evidencias.filter((e) => e.tcId === 'TC-OQ-001');
+    ok(oq.map((e) => e.refTxt).join('|') === 'paso 2|sin paso|criterio de aceptación|criterio de aceptación', 'OQ: «paso 2», criterio de aceptacion (con su texto o con la etiqueta) y «sin paso» solo si esta vacio');
+    ok(!r.evidencias.some((e) => e.tcId !== 'TC-OQ-001' && /sin paso/i.test(e.referencia)), 'ningun caso sin pasos dice «sin paso»');
+    const c2 = r.controles.find((c) => c.clave === 'evidenciasSinPaso');
+    ok(c2.estado === 'Revisar' && c2.resultado === '3 de 4' && /EV-\d+ \(TC-OQ-001/.test(c2.detalle) && !/TC-IQ/.test(c2.detalle), 'control de pasos: solo evalua las evidencias de casos con pasos');
+    ok(/8 evidencias.*sin procedimiento/.test(c2.detalle), 'el detalle dice cuantas quedaron fuera del control y por que');
+    const marcasSin = r.evidencias.filter((e) => e.marcas.indexOf('Sin paso') >= 0).map((e) => e.tcId);
+    ok(marcasSin.length === 1 && marcasSin[0] === 'TC-OQ-001', 'la marca «Sin paso» solo aparece en casos con pasos');
+    // proyecto sin ningun caso con pasos
+    const s = C.construir({ pruebas: [{ testId: 'iq', tcId: 'TC-IQ-001', pasos: [], criterios: CRIT, evidencias: [e1('', 20), e1(CRIT[0], 21)] }] });
+    const c3 = s.controles.find((c) => c.clave === 'evidenciasSinPaso');
+    ok(c3.resultado === 'no comprobable' && c3.estado === 'Revisar' && s.evidencias.every((e) => e.marcas.indexOf('Sin paso') < 0), 'ningun caso con pasos: control «no comprobable» y sin marcas');
+    // el orden de los identificadores no cambia
+    const tres = [e1('Paso 2', 30), e1('', 31), e1('Paso 1', 32)];
+    const ids = C.identificadoresPorEvidencia([{ testId: 'iq', tcId: 'TC-IQ-001', evidencias: tres }]);
+    ok(tres.map((x) => ids.get(x)).join() === 'EV-002,EV-003,EV-001', 'identificadores: misma clave de orden (caso, paso con nulos al final, carga)');
+  }
+
   // ---- armar de punta a punta
   {
     const a = C.armar({ evidencias: [ev({ tcId: 'TC-OQ-001', paso: 1, cid: 'p_t1_evidence_u1' })], pasosEsperados: [{ tcId: 'TC-OQ-001', paso: 1 }], eventos: [], casoDePrueba: {} });

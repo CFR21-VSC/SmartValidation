@@ -701,11 +701,11 @@
     function bloqueInventario(c) {
         const evs = c.evidencias || [];
         return tablaLimpia([32, 56, 52, 62, 64, 154, 48], (fs) => {
-            const filas = [[T.th('ID', { fontSize: fs }), T.th('Caso · paso', { fontSize: fs }), T.th('Origen', { fontSize: fs }), T.th('Formato y tamaño', { fontSize: fs }),
+            const filas = [[T.th('ID', { fontSize: fs }), T.th('Caso · referencia', { fontSize: fs }), T.th('Origen', { fontSize: fs }), T.th('Formato y tamaño', { fontSize: fs }),
                 T.th('Primera subida', { fontSize: fs }), T.th('SHA-256 completo (64 caracteres)', { fontSize: fs }), T.th('Estado', { fontSize: fs })]];
             evs.forEach((e) => filas.push([
                 T.td(e.id, { fontSize: fs, bold: true }),
-                T.td(e.tcId + '\n' + (e.paso != null ? 'paso ' + e.paso : 'sin paso'), { fontSize: fs }),
+                T.td(e.tcId + (e.refTxt ? '\n' + e.refTxt : ''), { fontSize: fs }),
                 T.td(e.origenTxt, { fontSize: fs }),
                 T.td(e.formatoTxt, { fontSize: fs }),
                 T.td(e.subidaTxt, { fontSize: fs }),
@@ -755,7 +755,7 @@
     function bloqueVerificar(c) {
         const paso = (n, t) => ({ columns: [{ text: n + '.', width: 16, bold: true, fontSize: TS.cuerpo, color: TC.secundario }, { text: t, fontSize: TS.cuerpo, color: TC.texto, lineHeight: T.parrafo.lineHeight }], margin: [0, 0, 0, 3] });
         return [].concat(T.h1('CÓMO VERIFICAR UNA EVIDENCIA', { margenSuperior: 10 }), { unbreakable: true, stack: [
-            paso(1, 'Ubicar la evidencia por su identificador, o por su caso y paso, en la columna «Caso · paso» del inventario, y obtener su archivo de imagen (del sistema, o de la carpeta de evidencias del Tomo III digital).'),
+            paso(1, 'Ubicar la evidencia por su identificador, o por su caso y paso, en la columna «Caso · referencia» del inventario, y obtener su archivo de imagen (del sistema, o de la carpeta de evidencias del Tomo III digital).'),
             paso(2, 'Calcular su huella SHA-256. En Windows (PowerShell): Get-FileHash -Algorithm SHA256 archivo.png. En Linux o Mac: sha256sum archivo.png.'),
             paso(3, 'Comparar el resultado, carácter por carácter, con la columna «SHA-256 completo» del inventario. Si coincide, es la misma imagen que se registró; si difiere en un solo carácter, no lo es.'),
             paso(4, 'Para todo el conjunto: armar un archivo de texto con una línea por evidencia, «identificador, un espacio, huella completa», en orden de identificador, cada línea terminada con un salto de línea (LF, incluida la última), sin otros espacios. Calcular su SHA-256: debe dar la huella del conjunto del cierre.'),
@@ -784,6 +784,7 @@
         const img = fuente
             ? renderImageOnly(fuente, [104, 66], { textSoft: TC.textoSuave })
             : { text: '[sin imagen]', fontSize: TS.chico, italics: true, color: TC.textoSuave, alignment: 'center', margin: [0, 24, 0, 24] };
+        if (img.image) img.evidenciaId = e.id;
         if (img.image && !e.miniatura) img.evidenciaAex = true;      // sin miniatura: el reductor del PDF achica la captura completa
         img.margin = [0, 0, 0, 3];
         return { stack: [
@@ -823,7 +824,7 @@
         out.push(parrafo('Este anexo es el registro de custodia de las evidencias: permite comprobar que las imágenes son las originales, que no falta ninguna y qué se hizo con cada una. No repite lo que ya dice el informe' + (c.informeCodigo ? ' ' + c.informeCodigo : ' de pruebas') + ' (acciones, resultados esperados y obtenidos, dictamen). Se une con él por tres datos: el identificador de la evidencia, el caso y paso, y la huella corta.'));
         out.push(bloqueResumen(c));
         out.push(bloqueControles(c));
-        out.push(...[].concat(T.h1('INVENTARIO DE EVIDENCIAS', { margenSuperior: 14 }), [nota('Una fila por evidencia vigente, ordenadas por identificador. «Caso · paso» es solo la referencia: el texto del paso está en el informe. «Primera subida» es la fecha, la hora y quién subió la imagen por primera vez; en ámbar, lo que hay que mirar.')], [bloqueInventario(c)]));
+        out.push(...[].concat(T.h1('INVENTARIO DE EVIDENCIAS', { margenSuperior: 14 }), [nota('Una fila por evidencia vigente, ordenadas por identificador. «Caso · referencia» indica el paso o el criterio de aceptación al que apunta la evidencia: su texto está en el informe. «Primera subida» es la fecha, la hora y quién subió la imagen por primera vez; en ámbar, lo que hay que mirar.')], [bloqueInventario(c)]));
         out.push(...[].concat(T.h1('HISTORIA DE LAS EVIDENCIAS', { margenSuperior: 14 }), bloqueHistoria(c)));
         out.push(...bloqueVerificar(c));
         out.push(...bloqueCierre(c));

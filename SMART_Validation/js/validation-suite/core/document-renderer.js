@@ -346,6 +346,7 @@
                     return;
                 }
                 const pdfDoc = pdfMake.createPdf(docDefinition);
+                const alFallar = (r) => { if (r && typeof r.catch === 'function') r.catch(reject); };
                 if (options.openInNewTab) {
                     pdfDoc.open();
                     resolve(null);
@@ -354,7 +355,7 @@
                     // Llamar download() y getBlob() por separado hace que pdfMake
                     // genere el PDF DOS veces — la segunda corre sobre nodos ya
                     // mutados por la primera y puede crashear.
-                    pdfDoc.getBlob(function (blob) {
+                    alFallar(pdfDoc.getBlob(function (blob) {
                         var url = URL.createObjectURL(blob);
                         var a = document.createElement('a');
                         a.href = url;
@@ -366,9 +367,9 @@
                             URL.revokeObjectURL(url);
                         }, 10000);
                         resolve(blob);
-                    });
+                    }));
                 } else {
-                    pdfDoc.getBlob(blob => resolve(blob));
+                    alFallar(pdfDoc.getBlob(blob => resolve(blob)));
                 }
             } catch (e) {
                 reject(e);

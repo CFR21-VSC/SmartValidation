@@ -1647,7 +1647,10 @@
         const docDef1 = buildDocDefinition(packageDocs, opts);
         await new Promise((resolve, reject) => {
             try {
-                pdfMake.createPdf(docDef1).getBuffer(() => resolve());
+                // Si la generacion falla (imagen o fuente que pdfMake no puede leer) la promesa que devuelve el envoltorio rechaza: se
+                // propaga, para que la pantalla no quede esperando para siempre.
+                const r = pdfMake.createPdf(docDef1).getBuffer(() => resolve());
+                if (r && typeof r.catch === 'function') r.catch(reject);
             } catch (e) { reject(e); }
         });
 
@@ -1668,23 +1671,26 @@
 
         const pkgCode = (packageDocs[0] && packageDocs[0].data && packageDocs[0].data.package && packageDocs[0].data.package.code) || 'PKG';
         const tomoSuffix = opts.tomo === 1 ? '_TomoI_Ciclo' : opts.tomo === 2 ? '_TomoII_Anexos' : '';
-        const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${new Date().toISOString().split('T')[0]}.pdf`;
+        const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${VS.aexCustodia ? VS.aexCustodia.fechaLocal() : new Date().toISOString().split('T')[0]}.pdf`;
 
         return new Promise((resolve, reject) => {
             try {
                 const pdfDoc = pdfMake.createPdf(docDef);
                 if (opts.openInline && VS.bookPreview && typeof VS.bookPreview.openWithDocDef === 'function') {
                     // Preview inline: reusa el blob ya generado y abre iframe en el modal
-                    pdfDoc.getBlob(blob => {
+                    const r1 = pdfDoc.getBlob(blob => {
                         VS.bookPreview.attachBlob(blob, fileName, { totalDocs: (opts._stats && opts._stats.totalDocs) }, opts);
                         resolve(blob);
                     });
+                    if (r1 && typeof r1.catch === 'function') r1.catch(reject);
                 } else if (opts.openInNewTab) {
                     pdfDoc.open();
                     resolve(null);
                 } else {
-                    pdfDoc.download(fileName);
-                    pdfDoc.getBlob(blob => resolve(blob));
+                    const r2 = pdfDoc.download(fileName);
+                    if (r2 && typeof r2.catch === 'function') r2.catch(reject);
+                    const r3 = pdfDoc.getBlob(blob => resolve(blob));
+                    if (r3 && typeof r3.catch === 'function') r3.catch(reject);
                 }
             } catch (e) {
                 reject(e);

@@ -228,7 +228,7 @@ const PDF_ALTO_IMAGEN_VERTICAL = 436;   // idem para la captura vertical (imagen
 
 // Color del texto de un resultado (los mismos colores de estado del tema que usan los documentos).
 function _pdfColorResultado(resultado) {
-    switch (resultado) {
+    switch (_pdfResultadoNorm(resultado)) {
         case 'PASA': return PDF_COLOR.ok;
         case 'NO PASA': return PDF_COLOR.error;
         case 'PASA CON OBSERVACIONES': return PDF_COLOR.aviso;
@@ -237,13 +237,18 @@ function _pdfColorResultado(resultado) {
     }
 }
 
+// Resultado para mostrar: el canonico o «Sin resultado» (nunca se supone PASA).
+function _pdfResultadoTexto(resultado) {
+    return _pdfResultadoNorm(resultado) || 'Sin resultado';
+}
+
 function _pdfResultadoCelda(resultado, extra) {
-    const r = resultado || 'PASA';
-    return PDF_TEMA.td(r, Object.assign({ color: _pdfColorResultado(r), bold: true, alignment: 'center' }, extra || {}));
+    return PDF_TEMA.td(_pdfResultadoTexto(resultado), Object.assign({ color: _pdfColorResultado(resultado), bold: true, alignment: 'center' }, extra || {}));
 }
 
 function _pdfFechaHora(fecha) {
-    return fecha ? new Date(fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'N/A';
+    const d = fecha ? new Date(fecha) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 }
 
 function _pdfVersion(v) {
@@ -499,7 +504,7 @@ function _pdfFilasResultados(st) {
         { etiqueta: 'PASA CON OBSERVACIONES', n: st.pasaObs, color: _pdfColorResultado('PASA CON OBSERVACIONES') },
         { etiqueta: 'NO PASA', n: st.noPasa, color: _pdfColorResultado('NO PASA') },
         { etiqueta: 'NO APLICA', n: st.noAplica, color: _pdfColorResultado('NO APLICA') }
-    ];
+    ].concat(st.sinResultado > 0 ? [{ etiqueta: 'SIN RESULTADO', n: st.sinResultado, color: PDF_COLOR.textoTenue }] : []);
 }
 
 
@@ -579,16 +584,13 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
     }
     if (!esTabla && evidence.size) ejec.push({ l: 'Tamaño', v: evidence.size });
     if (!esTabla && evidence.exif) {
-        const exifData = [];
-        if (evidence.exif.dateTime) exifData.push(`Fecha: ${evidence.exif.dateTime}`);
-        if (evidence.exif.make) exifData.push(`Fabricante: ${evidence.exif.make}`);
-        if (evidence.exif.model) exifData.push(`Modelo: ${evidence.exif.model}`);
+        const exifData = _pdfDatosExif(evidence.exif);
         if (exifData.length > 0) ejec.push({ l: 'EXIF', v: exifData.join('\n') });
     }
 
     const resultado = [{
         l: 'Resultado',
-        v: { text: evidence.resultado || 'PASA', color: _pdfColorResultado(evidence.resultado || 'PASA'), bold: true },
+        v: { text: _pdfResultadoTexto(evidence.resultado), color: _pdfColorResultado(evidence.resultado), bold: true },
         full: true
     }];
 
@@ -841,14 +843,14 @@ async function exportTest(testId, userConclusion) {
             protocol: protocolName,
             section: sectionName,
             testCode: test.name,
-            documentCode: `TEST-${protocol ? protocol.code : 'DOC'}-${test.id.split('_')[1]}`,
+            documentCode: `TEST-${protocol ? protocol.code : 'DOC'}-${_pdfCodigoCaso(test)}`,
             executorGlobal: sessionData.executor || 'No especificado'
         };
 
         // (sin hash del documento: el que se calculaba incluia la hora de generacion y no las imagenes, no era verificable)
         // Casos, huellas de las capturas y vinculo con las NCR (informe de pruebas ejecutadas)
         const huellas = await _pdfHuellasEvidencias([test]);
-        const { casos, ncr } = _pdfArmarCasos([test], { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
+        const { casos, ncr } = _pdfArmarCasos([test], { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), grupos: sessionData.groups, todas: sessionData.tests, huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
 
         // Construir contenido del PDF
         const content = [];
@@ -935,12 +937,14 @@ const PDF_DICTAMENES = {
     CUMPLE: 'Cumple'
 };
 
-// Resultado de una prueba o de un paso, en su forma canonica ('' si no se reconoce).
+// Resultado de una prueba o de un paso, en su forma canonica ('' si no se reconoce). UNA sola normalizacion para el dictamen, los
+// totales y los pasos. Solo equivalencias inequivocas (las que la pantalla escribio alguna vez o las de otros formatos del
+// mismo dato: PASS/FAIL/OK/NOK, «Falla», «No cumple», «Pasó», «Pasa con obs.», N/A); lo dudoso queda sin resultado.
 function _pdfResultadoNorm(r) {
-    const s = String(r == null ? '' : r).toUpperCase().trim();
-    if (s === 'PASA' || s === 'OK' || s === 'PASS') return 'PASA';
-    if (s === 'NO PASA' || s === 'NOK' || s === 'FAIL') return 'NO PASA';
-    if (s === 'PASA CON OBSERVACIONES' || s === 'OBS' || s === 'PASS_OBS') return 'PASA CON OBSERVACIONES';
+    const s = String(r == null ? '' : r).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/\.$/, '').trim();
+    if (s === 'PASA' || s === 'PASO' || s === 'OK' || s === 'PASS') return 'PASA';
+    if (s === 'NO PASA' || s === 'NO PASO' || s === 'NOK' || s === 'FAIL' || s === 'FALLA' || s === 'FALLO' || s === 'NO CUMPLE') return 'NO PASA';
+    if (s === 'PASA CON OBSERVACIONES' || s === 'PASA CON OBSERVACION' || s === 'PASA CON OBS' || s === 'OBS' || s === 'PASS_OBS') return 'PASA CON OBSERVACIONES';
     if (s === 'NO APLICA' || s === 'NA' || s === 'N/A') return 'NO APLICA';
     return '';
 }
@@ -1038,7 +1042,7 @@ function _pdfInfoProtocolos(sesion, testsAlcance, confirmaciones) {
     const confs = confirmaciones && typeof confirmaciones === 'object' ? confirmaciones : {};
     return (sesion.protocols || []).filter(p => idsConPruebas.has(p.id)).map(p => {
         const tests = (sesion.tests || []).filter(t => protocoloDe(t) === p.id);
-        const casos = _pdfArmarCasos(tests, { idsEv: new Map(), huellas: new Map(), packageDocs: sesion.packageDocs || [] }).casos;
+        const casos = _pdfArmarCasos(tests, { idsEv: new Map(), grupos: sesion.groups, todas: sesion.tests, huellas: new Map(), packageDocs: sesion.packageDocs || [] }).casos;
         const marca = _pdfMarcaResultados(casos);
         const conf = Object.prototype.hasOwnProperty.call(confs, p.id) && _pdfConfirmacionValida(confs[p.id]) ? confs[p.id] : null;
         return {
@@ -1100,10 +1104,32 @@ function _pdfExplicarDictamen(d) {
  * Un hallazgo esta cerrado si todas las CAPA de su NC estan cerradas o verificadas (sin CAPA, esta abierto). La limitacion
  * aceptada se toma del hallazgo: `limitacionAceptada === true` con `justificacionLimitacion` no vacia (y, opcional, `controlCompensatorio`).
  * Para el dictamen cuenta ademas que el hallazgo este cerrado.
+ * El "TC Ref" se compara sin signos alrededor ni mayusculas y sin ceros a la izquierda en el numero: «TC-OQ-001.», «(TC-OQ-002)» y
+ * «TC-OQ-3» vinculan con TC-OQ-001, TC-OQ-002 y TC-OQ-003. Lo que no coincide con ningun caso cuenta como sin vinculo, salvo que
+ * sea un caso real de otra parte del proyecto (`opciones.todos`: todos los codigos de caso del proyecto) que este informe no cubre.
+ * `opciones.ambiguos`: codigos que existen en mas de un protocolo del informe; no se vinculan (no se sabe a cual corresponde).
  * Devuelve { hayNcr, porCaso: { tcId: [ncr] }, sinVinculo }.
  */
-function _pdfVincularNcr(packageDocs, tcIds) {
-    const conocidos = new Set((tcIds || []).filter(Boolean).map(t => String(t).trim().toUpperCase()));
+function _pdfClaveTc(t) {
+    const s = String(t == null ? '' : t).toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
+    const m = /^(.*-)0*(\d+)$/.exec(s);
+    return m ? m[1] + m[2] : s;
+}
+function _pdfVincularNcr(packageDocs, tcIds, opciones) {
+    const op = opciones || {};
+    const norm = (t) => String(t == null ? '' : t).trim().toUpperCase();
+    const conocidos = new Set((tcIds || []).filter(Boolean).map(norm));
+    const ambiguos = op.ambiguos instanceof Set ? op.ambiguos : new Set();
+    // clave sin ceros -> codigo; una clave que corresponde a dos codigos distintos no sirve para buscar por aproximacion
+    const indice = (lista) => {
+        const m = new Map();
+        lista.forEach(t => { const k = _pdfClaveTc(t); m.set(k, m.has(k) && m.get(k) !== t ? null : t); });
+        return m;
+    };
+    const porClave = indice(Array.from(conocidos));
+    const todosSet = new Set((op.todos || []).filter(Boolean).map(norm));
+    const todosPorClave = indice(Array.from(todosSet));
+    const buscar = (tok, set, mapa) => set.has(tok) ? tok : (mapa.get(_pdfClaveTc(tok)) || null);
     const res = { hayNcr: false, porCaso: {}, sinVinculo: 0 };
     (Array.isArray(packageDocs) ? packageDocs : []).forEach(doc => {
         if (!doc || doc.type !== 'NCR' || !doc.data || !Array.isArray(doc.data.secciones)) return;
@@ -1113,12 +1139,15 @@ function _pdfVincularNcr(packageDocs, tcIds) {
         const capas = Array.isArray(sec('ncr-plan-capa').capas) ? sec('ncr-plan-capa').capas : [];
         hallazgos.forEach(h => {
             if (!h) return;
-            const ref = String(h.tcRef == null ? '' : h.tcRef).trim().toUpperCase();
-            const citados = ref.split(/[\s,;/|]+/).filter(t => conocidos.has(t));
-            const unicos = Array.from(new Set(citados));
-            if (unicos.length === 0 && (ref === '' || ref === '—' || ref === '-')) { res.sinVinculo++; return; }
-            if (unicos.length > 1) { res.sinVinculo++; return; }
-            if (unicos.length === 0) return;      // cita un caso que no esta en este informe: no es un problema de vinculo
+            const ref = norm(h.tcRef);
+            const tokens = ref.split(/[\s,;/|]+/).map(t => t.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '')).filter(Boolean);
+            const unicos = Array.from(new Set(tokens.map(t => buscar(t, conocidos, porClave)).filter(Boolean)));
+            if (unicos.length > 1 || (unicos.length === 1 && ambiguos.has(unicos[0]))) { res.sinVinculo++; return; }
+            if (unicos.length === 0) {
+                // un caso real del proyecto que este informe no cubre no es un problema de vinculo; todo lo demas (vacio, texto, codigo inexistente) si
+                if (!tokens.some(t => buscar(t, todosSet, todosPorClave))) res.sinVinculo++;
+                return;
+            }
             const sus = capas.filter(c => c && String(c.ncId || '').trim().toUpperCase() === String(h.id || '').trim().toUpperCase());
             const cerrada = sus.length > 0 && sus.every(c => /^(VERIFICAD|CERRAD)/.test(String(c.estadoCapa || '').trim().toUpperCase()));
             // la limitacion se acepta con la casilla del hallazgo (verdadero estricto) y una justificacion con texto
@@ -1148,18 +1177,53 @@ function _pdfDetalleNcr(n) {
     return partes;
 }
 
-// Paso del procedimiento del caso al que apunta el criterio de la evidencia ("Paso 3"), si existe (misma regla que el AEX).
+// Paso del procedimiento del caso al que apunta el criterio de la evidencia, si existe. Solo vale la referencia exacta («Paso 3»,
+// «TC-OQ-001 / Paso 3»): misma regla que el AEX (core/aex-custodia.js). Un paso que el procedimiento no tiene no trae nada: nunca
+// se muestra la instruccion de OTRO paso. Un paso del procedimiento sin numero vale su posicion (como en el AEX).
 function _pdfPasoProcedimiento(ev, test) {
     if (!ev || !ev.criterioRef || !test) return null;
-    const m = String(ev.criterioRef).match(/paso\s*(\d+)/i);
-    if (!m) return null;
-    const num = parseInt(m[1], 10);
+    const AC = window.ValidationSuite && window.ValidationSuite.aexCustodia;
+    if (!AC) return null;
+    const num = AC.pasoDeReferencia(ev.criterioRef, _pdfCodigoCaso(test));
+    if (num == null) return null;
     const g = test.protocolGuidance || {};
     const proc = Array.isArray(test.procedimiento) ? test.procedimiento : (Array.isArray(g.procedimiento) ? g.procedimiento : null);
     if (!proc) return null;
-    const p = proc.find(x => x && (x.paso === num || x.paso === String(num))) || proc[num - 1];
-    if (!p) return null;
+    const numeroDe = (x, i) => { const n = parseInt(x && x.paso, 10); return isFinite(n) ? n : i + 1; };
+    const idx = proc.findIndex((x, i) => x && numeroDe(x, i) === num);
+    if (idx < 0) return null;
+    const p = proc[idx];
     return { paso: p.paso != null ? p.paso : num, instruccion: String(p.instruccion || ''), esperado: String(p.resultadoEsperado || '') };
+}
+
+// Codigo del informe de una carpeta: FOLDER-<protocolo>-<numero de orden de la carpeta dentro de su protocolo>. Es unico por carpeta y
+// estable mientras no se reordenen (el id interno de las carpetas de una importacion comparte el tramo inicial: no sirve de codigo).
+function _pdfCodigoCarpeta(group, protocol, groups) {
+    const mismas = (groups || []).filter(g => g && group && g.protocolId === group.protocolId);
+    const i = mismas.findIndex(g => g.id === group.id);
+    const numero = i >= 0 ? String(i + 1).padStart(2, '0') : (String(group && group.id || '').replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() || 'XX');
+    return 'FOLDER-' + (protocol ? protocol.code : 'DOC') + '-' + numero;
+}
+
+// Datos EXIF que la aplicacion guarda en la evidencia (cameraMake / cameraModel / captureDate; se aceptan make / model / dateTime de datos viejos).
+function _pdfDatosExif(exif) {
+    if (!exif || typeof exif !== 'object') return [];
+    const fecha = exif.captureDate || exif.dateTime, marca = exif.cameraMake || exif.make, modelo = exif.cameraModel || exif.model;
+    return [fecha ? 'Fecha: ' + fecha : '', marca ? 'Fabricante: ' + marca : '', modelo ? 'Modelo: ' + modelo : ''].filter(Boolean);
+}
+
+// Duracion entre dos fechas del formulario de exportacion, en dias; «—» si alguna no se puede leer.
+function _pdfDuracionDias(inicio, fin) {
+    const n = Math.ceil((new Date(fin) - new Date(inicio)) / (1000 * 60 * 60 * 24));
+    return isFinite(n) ? n + ' días' : '—';
+}
+
+// Fecha en que se finalizo una prueba: la que escribe la aplicacion (finalizedDate) o, en datos viejos, finalizationDate. null si no hay una valida.
+function _pdfFechaFinalizacion(test) {
+    const crudo = test && (test.finalizedDate || test.finalizationDate);
+    if (!crudo) return null;
+    const d = new Date(crudo);
+    return isNaN(d.getTime()) ? null : d;
 }
 
 function _pdfFechaHoraCompleta(fecha) {
@@ -1174,9 +1238,16 @@ function _pdfSoloFecha(fecha) {
     return isNaN(d.getTime()) ? String(fecha) : d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-// Codigo del caso: el TC del protocolo o, si no tiene, uno corto derivado del id interno (igual que el AEX).
+// Codigo del caso: el TC del protocolo o, si no tiene, un codigo de reserva unico (el mismo que le da el AEX: core/aex-custodia.js).
+// _pdfIdentificadoresEv deja anotado el de cada prueba calculado sobre el conjunto del protocolo (por si dos ids terminaran igual).
+const _pdfCodigosAsignados = new WeakMap();
 function _pdfCodigoCaso(test) {
-    return String(test.tcId || '').trim() || ('TEST-' + String(test.id || '').substring(0, 8));
+    const tc = String(test.tcId || '').trim();
+    if (tc) return tc;
+    const guardado = _pdfCodigosAsignados.get(test);
+    if (guardado) return guardado;
+    const AC = window.ValidationSuite && window.ValidationSuite.aexCustodia;
+    return AC ? AC.codigoReserva(test.id) : 'TEST-SIN-ID';
 }
 
 // El identificador EV-### de cada evidencia es el mismo que le da el anexo de custodia (AEX): sale de la misma funcion
@@ -1190,15 +1261,17 @@ function _pdfIdentificadoresEv(tests, grupos) {
     (tests || []).forEach(t => { const k = protocoloDe(t); if (!porProtocolo.has(k)) porProtocolo.set(k, []); porProtocolo.get(k).push(t); });
     const ids = new Map();
     porProtocolo.forEach(ts => {
+        const codigos = AC.codigosDeCasos(ts);                          // igual que buildAexFromGestor
+        ts.forEach(t => _pdfCodigosAsignados.set(t, codigos.get(t)));
         AC.identificadoresPorEvidencia(ts.map(t => ({
             testId: t.id,
-            tcId: t.tcId || ('TEST-' + String(t.id).substring(0, 8)),     // igual que buildAexFromGestor
+            tcId: codigos.get(t),
             evidencias: (t.evidences || []).filter(ev => !ev.isEmpty)
         }))).forEach((id, ev) => ids.set(ev, id));
     });
     return ids;
 }
-const _pdfNumPaso = (ev) => '#' + String(ev.step).padStart(3, '0');
+const _pdfNumPaso = (ev) => (ev && ev.step != null && ev.step !== '') ? '#' + String(ev.step).padStart(3, '0') : '—';
 
 // Pasos consecutivos compactados: [1,2,3,5] -> "#001–#003, #005"
 function _pdfRangosPasos(pasos) {
@@ -1262,14 +1335,19 @@ function _pdfArmarCasos(tests, o) {
     const huellas = o.huellas || new Map();
     const idsEv = o.idsEv || _pdfIdentificadoresEv(tests, o.grupos);
     const docs = o.packageDocs || [];
-    const ncr = _pdfVincularNcr(docs, tests.map(t => t.tcId));
+    // codigos de caso que existen en mas de un protocolo de este informe: un hallazgo que los cita no se puede atribuir a uno solo
+    const protoDe = (t) => { const g = (o.grupos || []).find(x => x.id === t.groupId); return g ? g.protocolId : null; };
+    const protosPorTc = new Map();
+    tests.forEach(t => { const k = String(t.tcId || '').trim().toUpperCase(); if (k) { if (!protosPorTc.has(k)) protosPorTc.set(k, new Set()); protosPorTc.get(k).add(protoDe(t)); } });
+    const ambiguos = new Set(Array.from(protosPorTc.keys()).filter(k => protosPorTc.get(k).size > 1));
+    const ncr = _pdfVincularNcr(docs, tests.map(t => t.tcId), { todos: (o.todas || tests).map(t => t.tcId), ambiguos });
     const casos = tests.map(test => {
         const g = test.protocolGuidance || {};
         const codigo = _pdfCodigoCaso(test);
         const evs = (test.evidences || []).filter(e => !e.isEmpty);
         const pasos = evs.map(ev => {
             const proc = _pdfPasoProcedimiento(ev, test);
-            const resultado = _pdfResultadoNorm(ev.resultado) || 'PASA';
+            const resultado = _pdfResultadoNorm(ev.resultado);       // sin resultado queda vacio: no se supone PASA
             const obsTxt = String(ev.observacion || ev.observaciones || '').trim();
             const desc = String(ev.description || ev.title || '').trim();
             let accion, usoDescripcion = false;
@@ -1496,7 +1574,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
     else c.push({ text: 'No hay desvíos ni observaciones registradas.', fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, margin: [0, 0, 0, 8] });
     const notas = [];
     if (!ncr || !ncr.hayNcr) notas.push('No hay un documento NCR cargado en el paquete: los desvíos no se pueden determinar y solo se muestran las observaciones.');
-    else if (ncr.sinVinculo > 0) notas.push(ncr.sinVinculo + (ncr.sinVinculo === 1 ? ' hallazgo del NCR no se asocia' : ' hallazgos del NCR no se asocian') + ' a un caso porque su campo "TC Ref" está vacío o nombra más de un caso.');
+    else if (ncr.sinVinculo > 0) notas.push(ncr.sinVinculo + (ncr.sinVinculo === 1 ? ' hallazgo del NCR no se asocia' : ' hallazgos del NCR no se asocian') + ' a un caso porque su campo "TC Ref" está vacío, no coincide con ningún caso o nombra más de uno.');
     if (ncr && ncr.hayNcr) notas.push('Un desvío se asocia a un caso por el campo "TC Ref" del hallazgo; está cerrado cuando su CAPA está cerrada o verificada.');
     let nSrv = 0, nCalc = 0, nNo = 0;
     casos.forEach(k => k.pasos.forEach(p => {
@@ -1514,7 +1592,7 @@ function _pdfHojaDictamen(casos, ncr, huellas, migas, titulo, prot) {
 function _pdfMiniaturaPaso(p, ancho, alto) {
     if (p.ev.type === 'table') return PDF_TEMA.td('Tabla', { fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, alignment: 'center' });
     if (!p.ev.image) return PDF_TEMA.td('Sin imagen', { fontSize: PDF_TAM.mini, color: PDF_COLOR.textoTenue, alignment: 'center' });
-    return { image: p.ev.image, fit: [ancho, alto], alignment: 'center', margin: [0, 1, 0, 1] };
+    return { image: p.ev.image, fit: [ancho, alto], alignment: 'center', margin: [0, 1, 0, 1], evidenciaId: p.id };
 }
 
 function _pdfFichaPaso(p, fs) {
@@ -1600,12 +1678,12 @@ function _pdfBloqueCaso(c, o) {
 
 // ---- hoja de una captura ----
 // Marco fino de la captura: la imagen entra en `ancho` x `alto` (medidas externas del marco)
-function _pdfMarcoImagen(imagen, ancho, alto) {
+function _pdfMarcoImagen(imagen, ancho, alto, evidenciaId) {
     const lay = PDF_TEMA.layout('cajaLiviana');
     const px = lay.paddingLeft(0) + lay.paddingRight(0) + 2 * lay.vLineWidth(0);
     const py = lay.paddingTop(0) + lay.paddingBottom(0) + 2 * lay.hLineWidth(0);
     return {
-        table: { widths: [Math.floor(ancho - px)], body: [[{ image: imagen, fit: [Math.floor(ancho - px), Math.floor(alto - py)], alignment: 'center' }]] },
+        table: { widths: [Math.floor(ancho - px)], body: [[{ image: imagen, fit: [Math.floor(ancho - px), Math.floor(alto - py)], alignment: 'center', evidenciaId: evidenciaId }]] },
         layout: lay
     };
 }
@@ -1641,7 +1719,8 @@ function _pdfItemsContexto(c, p) {
         const dim = typeof ev.dimensions === 'string' ? ev.dimensions.replace('x', ' x ') + ' px' : (ev.dimensions && ev.dimensions.width ? ev.dimensions.width + ' x ' + ev.dimensions.height + ' px' : '');
         const arch = [dim, ev.size].filter(Boolean).join(' · ');
         if (arch) items.push({ l: 'Archivo', v: arch });
-        if (ev.exif && (ev.exif.make || ev.exif.model || ev.exif.dateTime)) items.push({ l: 'EXIF', v: [ev.exif.dateTime ? 'Fecha: ' + ev.exif.dateTime : '', ev.exif.make ? 'Fabricante: ' + ev.exif.make : '', ev.exif.model ? 'Modelo: ' + ev.exif.model : ''].filter(Boolean).join(' · '), full: true });
+        const exif = _pdfDatosExif(ev.exif);
+        if (exif.length) items.push({ l: 'EXIF', v: exif.join(' · '), full: true });
         items.push({ l: 'SHA-256', v: p.huella || 'No disponible: la imagen no estaba al exportar', full: true });
     }
     return items;
@@ -1734,14 +1813,14 @@ function _pdfHojaCaptura(c, p, contextInfo) {
         const tabla = _pdfTablaContexto(items, titulo, anchoTabla, false, altoCaja);
         return [
             nodoMigas,
-            { columns: [{ width: anchoImg, stack: [_pdfMarcoImagen(ev.image, anchoImg, altoCaja)] }, { width: '*', stack: [tabla.nodo] }], columnGap: gap }
+            { columns: [{ width: anchoImg, stack: [_pdfMarcoImagen(ev.image, anchoImg, altoCaja, p.id)] }, { width: '*', stack: [tabla.nodo] }], columnGap: gap }
         ];
     }
     const tabla = _pdfTablaContexto(items, titulo, PDF_ANCHO_UTIL, true, Math.round(PDF_ALTO_UTIL * 0.45));
     const altoImg = Math.max(120, PDF_ALTO_UTIL - altoMigas - tabla.alto - 8 - seguridad);
     const cuerpo = ev.type === 'table'
         ? (ev.tableData && Array.isArray(ev.tableData) ? buildPDFTableFromData(ev.tableData, ev.hasHeader) : { text: 'Datos de tabla no disponibles', fontSize: PDF_TAM.sub, italics: true, color: PDF_COLOR.textoTenue })
-        : (ev.image ? _pdfMarcoImagen(ev.image, PDF_ANCHO_UTIL, altoImg) : _pdfMarcoVacio('Imagen no disponible', PDF_ANCHO_UTIL, altoImg));
+        : (ev.image ? _pdfMarcoImagen(ev.image, PDF_ANCHO_UTIL, altoImg, p.id) : _pdfMarcoVacio('Imagen no disponible', PDF_ANCHO_UTIL, altoImg));
     return [nodoMigas, Object.assign(tabla.nodo, { margin: [0, 0, 0, 8] }), cuerpo];
 }
 
@@ -1804,7 +1883,7 @@ function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
         });
 
         content.push({
-            text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | Estado: ${test.finalized ? 'FINALIZADA' : 'EN PROGRESO'} | Resultado: ${test.resultado || 'PASA'}`,
+            text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | Estado: ${test.finalized ? 'FINALIZADA' : 'EN PROGRESO'} | Resultado: ${_pdfResultadoTexto(test.resultado)}`,
             fontSize: PDF_TAM.tabla,
             color: PDF_COLOR.textoTenue,
             italics: true,
@@ -2025,10 +2104,10 @@ function buildPDFTableFromData(tableData, hasHeader) {
  * Construir página de conclusión de prueba individual
  */
 function buildTestConclusionPage(test, contextInfo, includeTraceability = true, isLastTest = false) {
-    // Formatear fecha y hora de finalización
-    const finalizationDate = test.finalizationDate ? new Date(test.finalizationDate) : new Date();
-    const fecha = finalizationDate.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const hora = finalizationDate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    // Fecha y hora de finalización: las que guardó la aplicación (finalizedDate); sin dato, «—» (nunca la fecha de exportar)
+    const finalizationDate = _pdfFechaFinalizacion(test);
+    const fecha = finalizationDate ? finalizationDate.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+    const hora = finalizationDate ? finalizationDate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
 
     const content = [
         ..._pdfAperturaHoja(_pdfMigasCarpeta(contextInfo), `CONCLUSIÓN DE PRUEBA: ${test.name}`),
@@ -2037,11 +2116,11 @@ function buildTestConclusionPage(test, contextInfo, includeTraceability = true, 
 
     // TRAZABILIDAD (solo si se solicita)
     if (includeTraceability) {
-        const r = test.resultado || 'PASA';
+        const r = _pdfResultadoTexto(test.resultado);
         content.push(
             PDF_TEMA.h2('TRAZABILIDAD DE FINALIZACIÓN', { margenSuperior: 4 }),
             _pdfCajaDatos([
-                ['Resultado de la prueba:', r, _pdfColorResultado(r)],
+                ['Resultado de la prueba:', r, _pdfColorResultado(test.resultado)],
                 ['Fecha de finalización:', fecha],
                 ['Hora de finalización:', hora],
                 ['Ejecutor:', test.executor || contextInfo.executorGlobal || 'No especificado']
@@ -2207,7 +2286,7 @@ async function exportFolder(groupId, userConclusion) {
             protocol: protocolName,
             section: group.name,
             folderName: group.name,
-            documentCode: `FOLDER-${protocol ? protocol.code : 'DOC'}-${group.id.split('_')[1]}`,
+            documentCode: _pdfCodigoCarpeta(group, protocol, sessionData.groups),
             executorGlobal: sessionData.executor || 'No especificado'
         };
 
@@ -2216,7 +2295,7 @@ async function exportFolder(groupId, userConclusion) {
 
         // Casos, huellas de las capturas y vinculo con las NCR (informe de pruebas ejecutadas)
         const huellas = await _pdfHuellasEvidencias(testsInFolder);
-        const { casos, ncr } = _pdfArmarCasos(testsInFolder, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
+        const { casos, ncr } = _pdfArmarCasos(testsInFolder, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), grupos: sessionData.groups, todas: sessionData.tests, huellas, packageDocs: sessionData.packageDocs, executorGlobal: contextInfo.executorGlobal });
 
         // Construir contenido del PDF
         const content = [];
@@ -2282,6 +2361,23 @@ async function exportFolder(groupId, userConclusion) {
 }
 
 /**
+ * Totales por resultado de una lista de PRUEBAS, con la misma normalizacion que el dictamen. Una prueba sin resultado (o con un
+ * valor que no se reconoce) cuenta en `sinResultado`: no suma como aprobada.
+ */
+function _pdfEstadisticasPruebas(tests) {
+    const st = { pasa: 0, noPasa: 0, pasaObs: 0, noAplica: 0, sinResultado: 0 };
+    (tests || []).forEach(t => {
+        const r = _pdfResultadoNorm(t && t.resultado);
+        if (r === 'PASA') st.pasa++;
+        else if (r === 'NO PASA') st.noPasa++;
+        else if (r === 'PASA CON OBSERVACIONES') st.pasaObs++;
+        else if (r === 'NO APLICA') st.noAplica++;
+        else st.sinResultado++;
+    });
+    return st;
+}
+
+/**
  * Calcular estadísticas globales de todas las pruebas de la carpeta
  */
 function calculateFolderStats(testsInFolder) {
@@ -2291,6 +2387,7 @@ function calculateFolderStats(testsInFolder) {
         noPasa: 0,
         pasaObs: 0,
         noAplica: 0,
+        sinResultado: 0,
         totalTests: testsInFolder.length,
         testsFinalized: testsInFolder.filter(t => t.finalized).length
     };
@@ -2299,10 +2396,12 @@ function calculateFolderStats(testsInFolder) {
         const validEvidences = test.evidences.filter(e => !e.isEmpty);
 
         globalStats.total += validEvidences.length;
-        globalStats.pasa += validEvidences.filter(e => e.resultado === 'PASA').length;
-        globalStats.noPasa += validEvidences.filter(e => e.resultado === 'NO PASA').length;
-        globalStats.pasaObs += validEvidences.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length;
-        globalStats.noAplica += validEvidences.filter(e => e.resultado === 'NO APLICA').length;
+        const resDe = (e) => _pdfResultadoNorm(e.resultado);
+        globalStats.pasa += validEvidences.filter(e => resDe(e) === 'PASA').length;
+        globalStats.noPasa += validEvidences.filter(e => resDe(e) === 'NO PASA').length;
+        globalStats.pasaObs += validEvidences.filter(e => resDe(e) === 'PASA CON OBSERVACIONES').length;
+        globalStats.noAplica += validEvidences.filter(e => resDe(e) === 'NO APLICA').length;
+        globalStats.sinResultado += validEvidences.filter(e => resDe(e) === '').length;
     });
 
     return globalStats;
@@ -2512,25 +2611,19 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
     const estadoTexto = _pruebas.length === 0 ? '' : (_pruebas.every(t => t.finalized) ? 'FINALIZADO' : 'EN PROGRESO');
     const estadoColor = estadoTexto === 'FINALIZADO' ? PDF_COLOR.ok : PDF_COLOR.aviso;
 
-    // Fecha de finalizacion (usar la mas reciente de las pruebas)
-    let fechaFinalizacion = new Date();
-    if (projectData.tests && projectData.tests.length > 0) {
-        const fechas = projectData.tests
-            .filter(t => t.finalizationDate)
-            .map(t => new Date(t.finalizationDate));
-        if (fechas.length > 0) {
-            fechaFinalizacion = new Date(Math.max(...fechas));
-        }
-    }
+    // Fecha de finalizacion (la mas reciente de las pruebas); sin ninguna guardada, «—» (nunca la fecha de exportar)
+    let fechaFinalizacion = null;
+    const fechas = (projectData.tests || []).map(_pdfFechaFinalizacion).filter(Boolean);
+    if (fechas.length > 0) fechaFinalizacion = new Date(Math.max(...fechas));
 
     // Si no todo esta finalizado no hay "fecha de finalizacion": se muestra la de emision.
     if (estadoTexto !== 'FINALIZADO') fechaFinalizacion = new Date();
     const etiquetaFecha = estadoTexto === 'FINALIZADO' ? 'Fecha de finalización' : 'Fecha de emisión';
-    const fechaStr = fechaFinalizacion.toLocaleDateString('es-AR', {
+    const fechaStr = fechaFinalizacion ? fechaFinalizacion.toLocaleDateString('es-AR', {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric'
-    });
+    }) : '—';
 
     // Código del documento (ingresado por el usuario)
     const fecha = new Date();
@@ -2558,7 +2651,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
  * Construir resumen ejecutivo del proyecto (hoja de metricas y hoja de metodologia y equipo)
  */
 function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
-    const duracionDias = Math.ceil((new Date(exportData.fechaFin) - new Date(exportData.fechaInicio)) / (1000 * 60 * 60 * 24));
+    const duracionDias = _pdfDuracionDias(exportData.fechaInicio, exportData.fechaFin);
     // Conformidad basada en resultados de PRUEBAS (PASA + PASA CON OBS = conformes)
     const conformidad = globalStats.totalTests > 0
         ? Math.round(((globalStats.pasa + globalStats.pasaObs) / globalStats.totalTests) * 100)
@@ -2585,12 +2678,12 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
             { l: 'CONFORMIDAD', v: `${conformidad}%`, color: confColor },
             { l: 'INICIO', v: exportData.fechaInicio },
             { l: 'FIN', v: exportData.fechaFin },
-            { l: 'DURACIÓN', v: `${duracionDias} días` }
+            { l: 'DURACIÓN', v: duracionDias }
         ]),
 
         // RESULTADOS por prueba, con barras
         _pdfTablaResultados(_pdfFilasResultados({
-            pasa: globalStats.pasa, pasaObs: globalStats.pasaObs, noPasa: globalStats.noPasa, noAplica: globalStats.noAplica || 0
+            pasa: globalStats.pasa, pasaObs: globalStats.pasaObs, noPasa: globalStats.noPasa, noAplica: globalStats.noAplica || 0, sinResultado: globalStats.sinResultado || 0
         }), globalStats.totalTests, 'RESULTADOS POR PRUEBA'),
 
     ];
@@ -2611,10 +2704,10 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
         const folderTests = (projectData.tests || []).filter(t => t.groupId === folder.id);
         let fOk = 0, fObs = 0, fFail = 0;
         folderTests.forEach(t => {
-            const r = (t.resultado || 'PASA').toUpperCase().trim();
-            if (r === 'PASA' || r === 'OK') fOk++;
+            const r = _pdfResultadoNorm(t.resultado);
+            if (r === 'PASA') fOk++;
             else if (r === 'PASA CON OBSERVACIONES') { fOk++; fObs++; }
-            else if (r === 'NO PASA' || r === 'NOK') fFail++;
+            else if (r === 'NO PASA') fFail++;
         });
         const pct = folderTests.length > 0 ? (fOk / folderTests.length) * 100 : 0;
         const barColor = fFail > 0 ? PDF_COLOR.error : (fObs > 0 ? PDF_COLOR.aviso : PDF_COLOR.ok);
@@ -2691,7 +2784,7 @@ function buildProjectIndexPage(sessionData, globalStats) {
                 margin: [24, 2, 0, 1]
             });
             content.push({
-                text: `${pluralEv(validEvidences.length)} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${test.resultado || 'PASA'}`,
+                text: `${pluralEv(validEvidences.length)} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${_pdfResultadoTexto(test.resultado)}`,
                 fontSize: PDF_TAM.tabla,
                 color: PDF_COLOR.textoTenue,
                 italics: true,
@@ -2764,13 +2857,13 @@ function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFold
     if (testsInFolder && testsInFolder.length > 0) {
         content.push(PDF_TEMA.h2('ÍNDICE DE PRUEBAS', { margenSuperior: 0 }));
         const filas = testsInFolder.map((test, idx) => {
-            const resultado = test.resultado || 'PASA';
+            const resultado = _pdfResultadoTexto(test.resultado);
             return [
                 PDF_TEMA.td((idx + 1).toString(), { alignment: 'center' }),
                 PDF_TEMA.td(_pdfRecortar(test.name, 55)),
                 PDF_TEMA.td(test.evidences.filter(e => !e.isEmpty).length.toString(), { alignment: 'center' }),
                 PDF_TEMA.td(test.finalized ? 'Finalizada' : 'En progreso', { alignment: 'center', color: test.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso }),
-                PDF_TEMA.td(resultado, { alignment: 'center', bold: true, color: _pdfColorResultado(resultado) })
+                PDF_TEMA.td(resultado, { alignment: 'center', bold: true, color: _pdfColorResultado(test.resultado) })
             ];
         });
         content.push(_pdfTabla([
@@ -2917,7 +3010,7 @@ function buildAssociatedDocsPage(docs) {
 }
 
 function buildProjectConclusionPage(projectData) {
-    const resultado = projectData.resultado || 'PASA';
+    const resultado = _pdfResultadoTexto(projectData.resultado);
 
     return [
         ..._pdfTituloHoja('CONCLUSIÓN FINAL DEL PROYECTO'),
@@ -2931,7 +3024,7 @@ function buildProjectConclusionPage(projectData) {
                         { text: 'RESULTADO FINAL', fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.blanco, alignment: 'center', margin: [0, 0, 0, 4] },
                         { text: resultado, fontSize: PDF_TAM.kpi, bold: true, color: PDF_COLOR.blanco, alignment: 'center' }
                     ],
-                    fillColor: _pdfColorResultado(resultado),
+                    fillColor: _pdfColorResultado(projectData.resultado),
                     border: [false, false, false, false]
                 }]]
             },
@@ -3191,27 +3284,18 @@ async function exportProject() {
 
         // Calcular stats globales a NIVEL DE PRUEBA (resultado del cierre)
         const allTests = sessionData.tests || [];
-        let testsPasa = 0, testsNoPasa = 0, testsPasaObs = 0, testsNoAplica = 0;
-        let statsTotalEv = 0;
-        allTests.forEach(t => {
-            statsTotalEv += t.evidences.filter(e => !e.isEmpty).length;
-            // Resultado a nivel de PRUEBA (lo que el usuario cerró)
-            const r = (t.resultado || 'PASA').toUpperCase().trim();
-            if (r === 'PASA' || r === 'OK') testsPasa++;
-            else if (r === 'NO PASA' || r === 'NOK') testsNoPasa++;
-            else if (r === 'PASA CON OBSERVACIONES') testsPasaObs++;
-            else if (r === 'NO APLICA') testsNoAplica++;
-            else testsPasa++;
-        });
+        const statsPruebas = _pdfEstadisticasPruebas(allTests);
+        const statsTotalEv = allTests.reduce((n, t) => n + t.evidences.filter(e => !e.isEmpty).length, 0);
         const globalStats = {
             totalGroups: sessionData.groups?.length || 0,
             totalTests: allTests.length,
             totalEvidences: statsTotalEv,
             // Stats a nivel de PRUEBA
-            pasa: testsPasa,
-            noPasa: testsNoPasa,
-            pasaObs: testsPasaObs,
-            noAplica: testsNoAplica
+            pasa: statsPruebas.pasa,
+            noPasa: statsPruebas.noPasa,
+            pasaObs: statsPruebas.pasaObs,
+            noAplica: statsPruebas.noAplica,
+            sinResultado: statsPruebas.sinResultado
         };
 
         // 4. CARPETAS CON SUS TESTS Y EVIDENCIAS
@@ -3229,7 +3313,7 @@ async function exportProject() {
             }
         }
         const huellas = await _pdfHuellasEvidencias(allTests);
-        const armado = _pdfArmarCasos(allTests, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), huellas, packageDocs: sessionData.packageDocs, executorGlobal: exportData.ejecutor });
+        const armado = _pdfArmarCasos(allTests, { idsEv: _pdfIdentificadoresEv(sessionData.tests, sessionData.groups), grupos: sessionData.groups, todas: sessionData.tests, huellas, packageDocs: sessionData.packageDocs, executorGlobal: exportData.ejecutor });
         const casoDe = new Map(allTests.map((t, i) => [t, armado.casos[i]]));
         const nombreSistemaPdf = sessionData.systemInfo?.nombreSistema || 'Sin nombre';
 
