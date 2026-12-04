@@ -535,8 +535,14 @@
                 ]
             });
 
+            // La caja es indivisible (no se parte entre dos hojas) cuando entra en una; si la observacion es mas larga que
+            // una hoja, un bloque indivisible se desbordaria y pdfMake dejaria hojas en blanco y texto perdido: en ese caso
+            // se deja partir (estimacion conservadora del alto: ~95 caracteres por renglon de 12 pt).
+            const lineasObs = r.criterioObservado ? Math.ceil(String(r.criterioObservado).length / 95) : 0;
+            const altoCaja = 16 + 22 + lineasObs * 12 + 4 + 14 + 8;
+            const entraEnUnaHoja = altoCaja < (841.89 - T.pagina.margenes[1] - T.pagina.margenes[3]) - 40;
             out.push({
-                unbreakable: true,   // la caja de resultado no se parte entre dos hojas
+                unbreakable: entraEnUnaHoja,
                 table: { widths: ['*'], body: [[{ stack: innerStack, fillColor: est.bg, margin: [12, 8, 12, 8] }]] },
                 layout: T.layoutAcento(est.color, 4, 'lr'),
                 margin: [0, 0, 0, 8]
