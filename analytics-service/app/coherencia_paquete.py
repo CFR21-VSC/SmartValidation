@@ -692,7 +692,7 @@ def _vinculos(paquete: list) -> dict:
     tcs: dict = {}
     for d in paquete:
         if d.tipo in PROTOCOLOS:
-            for tc in _extract_tcs_from_protocol(d.data):
+            for tc in _extract_tcs_from_protocol(d.data, d.tipo):
                 t = tcs.setdefault(tc['tcId'], {'urs': set(), 'estado': set()})
                 t['urs'].update(tc['ursVinculados'])
         elif d.tipo in INFORMES:
