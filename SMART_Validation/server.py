@@ -55,7 +55,10 @@ except ImportError:
 # en paralelo no editan la misma linea. Lo que se re-exporta aca es de solo lectura o son funciones;
 # los indicadores mutables (_IS_PROD, _AUTH_SECRET, _HAS_PROJECT_CODE, ...) se leen como modulo.NOMBRE.
 # sv.config: primero: carga el .env antes de que nada lea os.environ
-# sv.validadores:
+from sv.validadores import (  # noqa: E402
+    _UUID_RE, _CLI_PROJ_RE, _DOC_TYPE_RE, _WINDOWS_RESERVED_RE,
+    _is_valid_uuid, _is_valid_proj_id, _is_valid_doc_type, _safe_filename,
+)
 # sv.basedatos:
 # sv.limites:
 # sv.permisos:
@@ -408,26 +411,7 @@ def _backfill_snapshot_stamp(db):
         print(f"[DB] ADVERTENCIA: no se pudo calcular snapshot_stamp ({type(e).__name__})")
 
 
-# VULN-12: validación de formato para path params — previene path traversal y SQL injection.
-# Se aceptan todos los formatos de project ID generados por el cliente:
-#   - UUID v4      → generados por el server (uuid.uuid4())
-#   - proj_XXX     → formato timestamp del cliente (projects-manager.js)
-#   - __XXX__      → IDs de proyectos demo y especiales
-#   - Cualquier combinación de [a-z0-9_-], sin separadores de path ni caracteres de control.
-# Lo que se bloquea es: '/', '..', caracteres de control, strings vacíos, strings > 80 chars.
-_UUID_RE     = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
-_CLI_PROJ_RE = re.compile(r'^[a-z0-9_-]{2,80}$', re.IGNORECASE)
-
-def _is_valid_uuid(v: str) -> bool:
-    return bool(v and _UUID_RE.match(v))
-
-def _is_valid_proj_id(v: str) -> bool:
-    return bool(v and (_UUID_RE.match(v) or _CLI_PROJ_RE.match(v)))
-
-_DOC_TYPE_RE = re.compile(r'^[a-zA-Z0-9_-]{1,60}$')
-
-def _is_valid_doc_type(v: str) -> bool:
-    return bool(v and _DOC_TYPE_RE.match(v))
+# Validadores de identificadores (VULN-12) y nombres de archivo (VULN-09): en sv/validadores.py (importados arriba).
 
 
 # ── Nucleo de permisos (roles y proyectos privados) ──────────────────────────
@@ -1664,10 +1648,6 @@ _SCANNER_UA_KEYWORDS = (
     "nmap", "hydra", "dirb ", "w3af", "appscan",
 )
 
-# VULN-09: nombres de dispositivos reservados en Windows — abrirlos como archivo cuelga el proceso
-_WINDOWS_RESERVED_RE = re.compile(
-    r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)', re.IGNORECASE
-)
 
 
 # ── Topes de gasto (2026-10-12) ───────────────────────────────────────────────
@@ -3729,12 +3709,6 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
     return nombres
 
 
-def _safe_filename(name: str, fallback: str) -> str:
-    """VULN-09: sanitiza nombre de archivo bloqueando dispositivos Windows reservados."""
-    safe = os.path.basename(name or fallback) or fallback
-    if _WINDOWS_RESERVED_RE.match(safe):
-        safe = fallback
-    return safe or fallback
 
 
 def _save_photo_to_disk(project_id: str, photo: dict):
