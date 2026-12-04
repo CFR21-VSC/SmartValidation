@@ -274,6 +274,117 @@
     return r;
   }
 
+  // ── Imágenes de evidencia: compresión única y subida confirmada con huella (paso 1.5) ────────────────
+  // El navegador comprime la captura UNA vez, antes de subirla (WebP SIN pérdida, verificado píxel por píxel). Los bytes
+  // que se suben son exactamente los que el servidor guarda; la huella (SHA-256) la calcula el navegador sobre esos bytes y
+  // el servidor la devuelve: la imagen solo está "confirmada" si las dos huellas son iguales.
+  const _EVID_MIN_COMPRIMIR = 24 * 1024;   // un PNG más chico que esto se manda tal cual
+  const _EVID_GANANCIA = 0.90;             // el WebP se usa solo si pesa menos del 90 % del PNG (nunca se agranda)
+  const _EVID_MAX_LADO_WEBP = 16383;       // límite del formato WebP
+  const _prepMemo = new Map();             // imagen (texto) -> promesa de su preparación: se comprime una sola vez
+
+  function _hex(u8) { let s = ""; for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0"); return s; }
+  async function _sha256Bytes(u8) { return _hex(new Uint8Array(await crypto.subtle.digest("SHA-256", u8))); }
+
+  /** Tipo REAL por la firma de los bytes (no por lo que diga el texto): 'image/png' | 'image/jpeg' | 'image/webp' | null. */
+  function _tipoPorFirma(u8) {
+    if (u8.length >= 8 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) return "image/png";
+    if (u8.length >= 3 && u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return "image/jpeg";
+    if (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+        u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return "image/webp";
+    return null;
+  }
+
+  function _dataUriABytes(uri) {
+    if (typeof uri !== "string" || !uri.startsWith("data:")) return null;
+    const i = uri.indexOf(",");
+    if (i < 0 || !/;base64$/i.test(uri.slice(0, i))) return null;
+    try {
+      const bin = atob(uri.slice(i + 1));
+      const u8 = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+      return u8;
+    } catch (_) { return null; }
+  }
+
+  function _bytesADataUri(u8, mime) {
+    return new Promise((ok, mal) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result); r.onerror = () => mal(r.error);
+      r.readAsDataURL(new Blob([u8], { type: mime }));
+    });
+  }
+
+  /** WebP sin pérdida de un PNG, o null si el navegador no lo sabe hacer, no conviene (no baja del 90 %) o no es idéntico. */
+  async function _png2webpSinPerdida(png) {
+    if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return null;
+    let b1 = null, b2 = null;
+    try {
+      b1 = await createImageBitmap(new Blob([png], { type: "image/png" }));
+      const w = b1.width, h = b1.height;
+      if (!w || !h || w > _EVID_MAX_LADO_WEBP || h > _EVID_MAX_LADO_WEBP) return null;
+      const c1 = new OffscreenCanvas(w, h), g1 = c1.getContext("2d", { willReadFrequently: true });
+      g1.drawImage(b1, 0, 0);
+      const blob = await c1.convertToBlob({ type: "image/webp", quality: 1 });   // calidad 1 = sin pérdida
+      if (!blob || blob.type !== "image/webp" || blob.size >= png.length * _EVID_GANANCIA) return null;
+      // Verificación: lo que se va a guardar tiene que dar los mismos píxeles que la captura. Si no, se manda el PNG.
+      b2 = await createImageBitmap(blob);
+      if (b2.width !== w || b2.height !== h) return null;
+      const c2 = new OffscreenCanvas(w, h), g2 = c2.getContext("2d", { willReadFrequently: true });
+      g2.drawImage(b2, 0, 0);
+      const d1 = g1.getImageData(0, 0, w, h).data, d2 = g2.getImageData(0, 0, w, h).data;
+      const a = new Uint32Array(d1.buffer, d1.byteOffset, d1.byteLength >> 2), b = new Uint32Array(d2.buffer, d2.byteOffset, d2.byteLength >> 2);
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return null;
+      return new Uint8Array(await blob.arrayBuffer());
+    } catch (_) { return null; }
+    finally { try { b1 && b1.close(); } catch (_) {} try { b2 && b2.close(); } catch (_) {} }
+  }
+
+  /** Prepara una imagen para subirla: {bytes, mime, sha256, dataUri, comprimida}. Solo un PNG de más de 24 KB se recomprime
+   *  (a WebP sin pérdida si baja del 90 %); un JPEG, un WebP o un PNG chico quedan tal cual. Se memoriza por imagen:
+   *  prepararla dos veces (reintentos, guardados repetidos) no vuelve a comprimir ni a calcular la huella. */
+  function _preparar(entrada) {
+    const esTexto = typeof entrada === "string";
+    if (esTexto && _prepMemo.has(entrada)) return _prepMemo.get(entrada);
+    const p = (async () => {
+      let u8 = null;
+      if (esTexto) u8 = _dataUriABytes(entrada);
+      else if (entrada && typeof entrada.arrayBuffer === "function") u8 = new Uint8Array(await entrada.arrayBuffer());
+      if (!u8 || !u8.length) throw new Error("imagen_ilegible");
+      let mime = _tipoPorFirma(u8) || "application/octet-stream";
+      let bytes = u8, comprimida = false;
+      if (mime === "image/png" && u8.length >= _EVID_MIN_COMPRIMIR) {
+        const web = await _png2webpSinPerdida(u8);
+        if (web) { bytes = web; mime = "image/webp"; comprimida = true; }
+      }
+      const sha256 = await _sha256Bytes(bytes);
+      const dataUri = (!esTexto || comprimida) ? await _bytesADataUri(bytes, mime) : entrada;
+      return { bytes, mime, sha256, dataUri, comprimida, original: u8.length };
+    })();
+    if (esTexto) {
+      if (_prepMemo.size >= 16) _prepMemo.delete(_prepMemo.keys().next().value);
+      _prepMemo.set(entrada, p);
+      p.catch(() => { _prepMemo.delete(entrada); });
+      // la imagen ya preparada se reconoce también por su propio texto: volver a prepararla no hace nada
+      p.then((r) => { if (r && r.dataUri && r.dataUri !== entrada && !_prepMemo.has(r.dataUri)) _prepMemo.set(r.dataUri, Promise.resolve(r)); }).catch(() => {});
+    }
+    return p;
+  }
+
+  /** PUT/POST binario (misma política de 401 que _apiFetch). null si no se pudo contactar al servidor. */
+  async function _apiBinary(method, path, body, headers) {
+    try {
+      const res = await fetch(BASE + path, { method, credentials: "include", headers, body });
+      if (res.status === 401) {
+        const errData = await res.json().catch(() => ({}));
+        _handleUnauthorized(errData);
+        return null;
+      }
+      const json = await res.json().catch(() => ({}));
+      return { status: res.status, data: json };
+    } catch (_) { return null; }
+  }
+
   const Storage = {
     isAvailable() { return _available; },
 
@@ -483,18 +594,51 @@
       return r.data.snapshot || null;
     },
 
-    /** Sube una imagen al servidor. Retorna Promise (awaitable). rawImageId es el ID local (sin prefijo). */
-    uploadEvidence(rawImageId, base64data, projectId) {
-      if (!rawImageId || !base64data) return Promise.resolve(null);
-      // projectId: el reintento de la cola sube bajo el proyecto con el que se encolo, no bajo el que este abierto ahora
+    /** Prepara una imagen para subirla (compresión única + huella): {bytes, mime, sha256, dataUri, comprimida}. Rechaza si no se puede leer. */
+    prepararEvidencia(entrada) { return _preparar(entrada); },
+
+    /**
+     * Sube UNA imagen en binario y la da por confirmada solo si el servidor devuelve la misma huella que calculó el navegador.
+     * `entrada`: data URI o Blob. rawImageId es el ID local (sin prefijo).
+     * Devuelve null si no hay proyecto o no se pudo contactar al servidor; si no, {status, ok, sha256, data, dataUri, creada}:
+     * `ok` es true solo con 200/201 y huella igual; `data.ok` y `status` tienen el mismo sentido que en uploadEvidence.
+     * Un servidor sin la ruta nueva (404/405 sin motivo) cae al POST JSON de antes.
+     */
+    async putEvidence(rawImageId, entrada, projectId) {
+      if (!rawImageId || !entrada) return null;
       const projId = projectId || (global.ValidationSuite && global.ValidationSuite.projects &&
                       global.ValidationSuite.projects.getActiveId()) || null;
-      if (!projId) return Promise.resolve(null);
+      if (!projId) return null;
       const compoundId = (projId + "_" + rawImageId).replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 300);
-      return _apiFetch("POST",
-        `/api/projects/${encodeURIComponent(projId)}/evidence/${encodeURIComponent(compoundId)}`,
-        { data: base64data }
-      ).catch(() => null);
+      let prep;
+      try { prep = await _preparar(entrada); }
+      catch (_) {
+        return { status: 415, ok: false, data: { ok: false, reason: "imagen_ilegible", error: "La imagen no se pudo leer: no se envió." } };
+      }
+      const huella = prep.sha256;
+      const ruta = `/api/projects/${encodeURIComponent(projId)}/evidence/${encodeURIComponent(compoundId)}`;
+      let r = await _apiBinary("PUT", ruta + "/file", prep.bytes, { "Content-Type": prep.mime, "X-Content-SHA256": huella });
+      if (r && (r.status === 404 || r.status === 405) && !(r.data && r.data.reason)) {
+        // Servidor sin la ruta binaria (vuelta atrás de versión): el POST JSON de siempre.
+        r = await _apiFetch("POST", ruta, { data: prep.dataUri });
+      }
+      if (!r) return null;
+      const d = r.data || {};
+      const aceptada = (r.status === 200 || r.status === 201) && d.ok === true;
+      if (aceptada && typeof d.sha256 === "string" && d.sha256.toLowerCase() === huella) {
+        return { status: r.status, ok: true, sha256: huella, data: d, dataUri: prep.dataUri, creada: r.status === 201 };
+      }
+      if (aceptada) {
+        // El servidor dice haber guardado otra cosa: NO se confirma (se reintenta y se ve en la bandeja).
+        return { status: r.status, ok: false, sha256: huella, dataUri: prep.dataUri, data: { ok: false, reason: "huella_distinta",
+          error: "El servidor no confirmó la misma imagen que se envió (la huella no coincide)." } };
+      }
+      return { status: r.status, ok: false, sha256: huella, data: d, dataUri: prep.dataUri };
+    },
+
+    /** Sube una imagen al servidor (compatibilidad: delega en putEvidence). Retorna Promise con {status, data} o null. */
+    uploadEvidence(rawImageId, base64data, projectId) {
+      return Storage.putEvidence(rawImageId, base64data, projectId).catch(() => null);
     },
 
     /** Deja en la auditoría del servidor el rastro de un AEX generado (el PDF no se guarda). El usuario lo pone el servidor. */
@@ -612,8 +756,19 @@
      *  acepto (ok y `saved` igual a lo enviado). Los lotes van de a 50 imagenes o ~4 MB, lo que se cumpla primero;
      *  si el servidor rechaza un lote (4xx) se reintenta imagen por imagen para que pasen las permitidas. */
     async bulkUploadEvidence(rawImages) {
-      const out = { confirmed: [], failed: [], rechazo: null };
+      const out = { confirmed: [], failed: [], rechazo: null, enviadas: {} };
       if (!rawImages || !Object.keys(rawImages).length) return out;
+      // Cada imagen se comprime UNA vez antes de subirla (igual que en la subida individual); si no se puede, va tal cual.
+      {
+        const listas = {};
+        for (const [rawId, data] of Object.entries(rawImages)) {
+          let enviada = data;
+          try { const prep = await _preparar(data); if (prep && prep.dataUri) enviada = prep.dataUri; } catch (_) { /* tal cual */ }
+          listas[rawId] = enviada;
+          if (enviada !== data) out.enviadas[rawId] = { antes: data, ahora: enviada };
+        }
+        rawImages = listas;
+      }
       const projId = (global.ValidationSuite && global.ValidationSuite.projects &&
                       global.ValidationSuite.projects.getActiveId()) || null;
       if (!projId) { out.failed = Object.keys(rawImages); return out; }

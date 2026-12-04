@@ -81,7 +81,8 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     const p = await abrir();
     const A = await crear(p, 'Rechazos A');
     const posts = [];
-    ctx.on('request', (r) => { if (r.method() === 'POST' && /\/evidence\/[^/?]+$/.test(new URL(r.url()).pathname)) posts.push(new URL(r.url()).pathname); });
+    // Paso 1.5: cada imagen sube por PUT binario a .../evidence/<id>/file (antes, POST JSON)
+    ctx.on('request', (r) => { if (r.method() === 'PUT' && /\/evidence\/[^/?]+\/file$/.test(new URL(r.url()).pathname)) posts.push(new URL(r.url()).pathname); });
 
     // ===== 1a. 409 finalizado =====
     const k1 = await sembrar(p, 'tF', 'uf1', PNG1);
@@ -104,7 +105,7 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     // ===== 1a. errores de red / 5xx: espera creciente y tope =====
     await p.evaluate(async () => { const t = tests.find(x => x.id === 'tF'); t.finalized = false; });
     const k2 = await sembrar(p, 'tR', 'ur1', PNG1, false);
-    await ctx.route(/\/evidence\/[^/?]*tR_evidence_ur1$/, (r) => r.request().method() === 'POST' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }) : r.continue());
+    await ctx.route(/\/evidence\/[^/?]*tR_evidence_ur1\/file$/, (r) => r.request().method() === 'PUT' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }) : r.continue());
     const nr0 = posts.length;
     await p.evaluate(([k, img]) => saveImageToDB(k, img), [k2, PNG1]);
     await esperar(1500);
@@ -126,7 +127,7 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     ok(av2.filter(t => /no se pudieron subir/i.test(t)).length === 1, '1a. un aviso de evidencias sin subir (' + JSON.stringify(av2.filter(t => /subir/i.test(t))) + ')');
     const sigueLocal = await p.evaluate(async (k) => !!(await getImageFromDB(k)), k2);
     ok(sigueLocal, '1a. la imagen sigue guardada en el navegador');
-    await ctx.unroute(/\/evidence\/[^/?]*tR_evidence_ur1$/);
+    await ctx.unroute(/\/evidence\/[^/?]*tR_evidence_ur1\/file$/);
 
     // ===== 1b. Borrado rechazado =====
     const kG = await sembrar(p, 'tG', 'ug1', PNG1);
@@ -188,7 +189,8 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 
     // ===== 2. Bandera de subida masiva (A3) =====
     const B = await crear(p, 'Bulk');
-    const GRANDE = 'data:image/png;base64,' + 'A'.repeat(3 * 1024 * 1024);   // 3 MB: cada una va en su propio lote
+    // 3 MB: cada una va en su propio lote. Lleva la firma real de un PNG (el servidor rechaza lo que no es imagen) y relleno.
+    const GRANDE = 'data:image/png;base64,iVBORw0KGgoA' + 'A'.repeat(3 * 1024 * 1024);
     await p.evaluate(async ([img]) => {
       protocols.push({ id: 'pB', code: 'PIQ-009', name: 'Protocolo B', type: 'IQ', finalized: false });
       groups.push({ id: 'gB', name: 'Carpeta B', protocolId: 'pB', finalized: false });
