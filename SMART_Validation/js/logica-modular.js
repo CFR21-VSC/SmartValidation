@@ -4150,8 +4150,8 @@ async function registrarAexGenerado(aexJson, pdfBlob) {
             pruebas: tcs.length,
             pdf_sha256: Array.from(h).map(x => x.toString(16).padStart(2, '0')).join(''),
             pdf_bytes: Math.max(1, pdfBlob.size),
-            ancho_max: AEX_IMG_LADO_MAX,
-            calidad: AEX_IMG_CALIDAD[0]
+            ancho_max: AEX_MINIATURA_LADO,      // el anexo solo incrusta miniaturas de la hoja de contactos
+            calidad: AEX_MINIATURA_CALIDAD
         });
         return r && r.data ? r.data : null;
     } catch (e) { console.warn('[aex] registro de auditoría:', e); return null; }
