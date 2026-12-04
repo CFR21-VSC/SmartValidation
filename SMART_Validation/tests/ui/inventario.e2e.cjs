@@ -61,7 +61,7 @@ const MAPA_ESPERADO = {
   "btnGuardarSesion": "Guardar sesión",
   "btnExportarAex": "Exportar AEX (suite)",
   "btnActualizarInforme": "Actualizar Informe desde ejecución",
-  "btnExportarPDF": "Exportar PDF (clásico)",
+  "btnExportarPDF": "Exportar informe (PDF)",
   "btnExportarExcel": "Exportar Excel",
   "btnExportarJSON": "Exportar datos",
   "dropSuiteVal:13": "Raw Data (ZIP)",
