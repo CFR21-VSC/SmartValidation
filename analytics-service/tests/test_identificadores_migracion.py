@@ -39,3 +39,22 @@ def test_tracer_referencias_del_ra_en_texto_libre():
     r = tracer.analyze({'urs': urs_doc(['URS-001', 'URS-002']),
                         'ra': ra_doc([('RA-001', 'URS 001 | urs-002', 1, 1, 1)])}, None)
     assert [m.raVinculado for m in r['matrix']] == ['RA-001', 'RA-001']
+
+
+# ── cascade_checker ──────────────────────────────────────────────────────────
+
+def test_cascada_cuenta_los_urs_mal_escritos():
+    # Antes: solo se contaban los 'URS-NNN' exactos; 'urs-002' y 'URS 003' no entraban en el conteo de requisitos.
+    from app.cascade_checker import _count_urs_ids
+    doc = urs_doc(['URS-001', 'urs-002', 'URS 003', 'URS-NF-004', 'URS-1b'])
+    assert _count_urs_ids(doc) == 4
+
+
+def test_cascada_cuenta_componentes_con_guion_raro_y_sigue_contando_las_variantes():
+    # Antes: 'COMP-SW-01' y 'comp-3' ya contaban (prefijo COMP-); 'COMP–005' (guion medio) no.
+    from app.cascade_checker import _count_components
+    ira = {'secciones': [{'filas': [
+        {'id': 'COMP-001'}, {'id': 'COMP-SW-01'}, {'componente': 'comp-3'}, {'id': 'X-001'},
+        [{'text': 'COMP-004'}], ['COMP–005'], ['Otro'],
+    ]}]}
+    assert _count_components(ira) == 5

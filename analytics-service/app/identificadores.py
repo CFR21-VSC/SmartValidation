@@ -93,6 +93,12 @@ def _limpiar(texto: str, limite: int) -> str:
     return _RE_BLANCOS.sub(' ', t)
 
 
+def normalizar_texto(texto: Any, limite: int = MAX_TEXTO_ID) -> str:
+    """Texto en mayuscula, sin invisibles, con guiones unificados y blancos colapsados, recortado a `limite`.
+    Sirve para comparar prefijos ('COMP-SW-01'.startswith('COMP-')) sin repetir la limpieza."""
+    return _limpiar(_texto(texto), limite).strip().upper()
+
+
 def _familia(grupo: str) -> str:
     limpio = re.sub(r'[-_ ]+', '', grupo).upper()
     for fam in FAMILIAS:
