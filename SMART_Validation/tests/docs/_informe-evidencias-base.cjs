@@ -14,7 +14,7 @@ const DESC_LARGA_FIN = 'FINDESCRIPCIONLARGA';
 const OPER_LARGA_FIN = 'FINOPERACIONLARGA';
 
 function envoltorioImagenes() {
-  const lm = fs.readFileSync(path.join(SV, 'js/logica-modular.js'), 'utf8');
+  const lm = require('../_fuentes-gestor.cjs').fuenteGestor();   // logica-modular.js + js/gestor/*.js
   const ini = lm.indexOf('const AEX_IMG_LADO_MAX');
   const m = /window\.pdfMake\.__imgLiviana = true;\r?\n\}\)\(\);/.exec(lm.slice(ini));
   return lm.slice(ini, ini + m.index + m[0].length);
