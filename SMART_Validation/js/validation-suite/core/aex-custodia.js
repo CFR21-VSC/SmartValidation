@@ -253,11 +253,89 @@
         return { evidencias: evs, controles: ctls, historia: hist, resumen: resumen(evs, hist, ctls), manifiestoTexto: manifiestoTexto(evs) };
     }
 
+    const FORMATOS = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/jpg': 'JPEG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/svg+xml': 'SVG' };
+    const mimeDeUri = (uri) => { const m = /^data:([^;,]+)/.exec(String(uri || '')); return m ? m[1].toLowerCase() : ''; };
+    const bytesDeUri = (uri) => { const i = String(uri || '').indexOf(','); return i < 0 ? null : Math.floor((String(uri).length - i - 1) * 3 / 4); };
+    const dimensionesDe = (ev, ind) => {
+        const d = ev && ev.dimensions;
+        if (d && Number(d.width) > 0 && Number(d.height) > 0) return d.width + ' × ' + d.height + ' px';
+        if (ind && ind.width && ind.height) return ind.width + ' × ' + ind.height + ' px';
+        return null;
+    };
+
+    /**
+     * Del estado del gestor (más lo que dice el servidor) al contenido de la sección «aex-custodia».
+     * entrada: {
+     *   pruebas:   [{ testId, tcId, pasos: [n, ...], evidencias: [{ cid, criterioRef, image, miniatura, hash, hashVerificado,
+     *                 sourceType, exif, dimensions }] }]   // `pasos` = números de paso del procedimiento del caso (puede ir vacío)
+     *   indice:    { cid: { size, mime, width, height } } | null      // GET /evidence?index=1
+     *   historia:  { eventos, evidencias: { cid: { creada, creada_por } } } | null   // GET /evidence-historia (segundos)
+     *   informeCodigo, modoHistoria
+     * }
+     * No guarda nada ni calcula huellas; la huella del conjunto la agrega quien emite (huellaManifiesto).
+     */
+    function construir(entrada) {
+        const ind = entrada.indice || {};
+        const his = entrada.historia || { eventos: [], evidencias: {} };
+        const casoDePrueba = {};
+        const pasosEsperados = [];
+        const planas = [];
+        (entrada.pruebas || []).forEach((t) => {
+            const tcId = t.tcId || t.testId;
+            casoDePrueba[String(t.testId).replace(/[^a-zA-Z0-9_-]/g, '_')] = tcId;
+            (t.pasos || []).forEach((n) => pasosEsperados.push({ tcId: tcId, paso: n }));
+            (t.evidencias || []).forEach((ev) => {
+                const i = ind[ev.cid] || null;
+                const meta = (his.evidencias || {})[ev.cid] || null;
+                const mime = (i && i.mime) || mimeDeUri(ev.image);
+                const bytes = (i && i.size) || bytesDeUri(ev.image);
+                planas.push({
+                    cid: ev.cid, tcId: tcId, paso: pasoDeReferencia(ev.criterioRef), hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
+                    origen: origenDe(ev), formato: FORMATOS[mime] || (mime ? mime.replace('image/', '').toUpperCase() : '—'), dim: dimensionesDe(ev, i), bytes: bytes,
+                    subidaCuando: meta && meta.creada != null ? meta.creada : null, subidaQuien: (meta && meta.creada_por) || null,
+                    miniatura: ev.miniatura || null, image: ev.miniatura ? null : (ev.image || null)
+                });
+            });
+        });
+        const a = armar({ evidencias: planas, pasosEsperados: pasosEsperados, eventos: his.eventos, casoDePrueba: casoDePrueba, modoHistoria: entrada.modoHistoria });
+        // marcas por evidencia: lo que el revisor tiene que mirar (todo en ámbar en el PDF)
+        const marcas = {};
+        const marcar = (id, txt) => { (marcas[id] = marcas[id] || []).push(txt); };
+        const dup = {};
+        a.evidencias.forEach((e) => { if (e.hash) (dup[e.hash] = dup[e.hash] || []).push(e.id); });
+        const conPaso = {};
+        pasosEsperados.forEach((p) => { (conPaso[p.tcId] = conPaso[p.tcId] || new Set()).add(p.paso); });
+        a.evidencias.forEach((e) => {
+            if (e.paso == null || (conPaso[e.tcId] && !conPaso[e.tcId].has(e.paso))) marcar(e.id, 'Sin paso');
+            if (e.hash && dup[e.hash].length > 1) marcar(e.id, 'Huella repetida');
+            if (!e.hash) marcar(e.id, 'Sin imagen');
+            else if (e.hashVerificado === false) marcar(e.id, 'Huella no coincide');
+            else if (e.hashVerificado == null) marcar(e.id, 'Huella sin comparar');
+        });
+        a.historia.filas.forEach((f) => { if (/^EV-/.test(f.ev) && f.accion === 'Reemplazada') marcar(f.ev, 'Reemplazada'); });
+        const evidencias = a.evidencias.map((e, i) => ({
+            id: e.id, orden: i, tcId: e.tcId, paso: e.paso, referencia: refPaso(e), origen: e.origen, origenTxt: ORIGEN_ETIQUETA[e.origen],
+            formatoTxt: e.formato + (e.dim ? '\n' + e.dim : '') + (e.bytes != null ? '\n' + tamanoLegible(e.bytes) : ''),
+            subidaTxt: e.subidaCuando != null ? fechaHora(e.subidaCuando, true) + (e.subidaQuien ? '\n' + e.subidaQuien : '') : '—',
+            hash: e.hash, hashCorto: e.hash ? e.hash.slice(0, 8) : null, marcas: marcas[e.id] || [], miniatura: e.miniatura, image: e.image
+        }));
+        const filas = a.historia.filas.map((f) => ({
+            cuandoTxt: fechaHora(f.cuando, true), ev: f.ev, accion: f.accion, quien: f.quien, caso: f.caso,
+            huellasTxt: f.accion === 'Retiradas todas' ? '—' : ((f.anterior || '—') + '  >  ' + (f.nueva || (f.accion === 'Retirada' ? '(retirada)' : '—')))
+        }));
+        return {
+            informeCodigo: entrada.informeCodigo || '', evidencias: evidencias, controles: a.controles, resumen: a.resumen,
+            historia: { modo: a.historia.modo, filas: filas, sinDetalle: a.historia.sinDetalle },
+            manifiesto: { cantidad: a.evidencias.filter((e) => e.hash).length, huella: null }, manifiestoTexto: a.manifiestoTexto,
+            evidenciasConId: a.evidencias.map((e) => ({ cid: e.cid, id: e.id }))
+        };
+    }
+
     const API = {
         MODO_HISTORIA: MODO_HISTORIA, ESTADO_OK: ESTADO_OK, ESTADO_REVISAR: ESTADO_REVISAR, ORIGEN_ETIQUETA: ORIGEN_ETIQUETA,
         compararNatural: compararNatural, pasoDeReferencia: pasoDeReferencia, origenDe: origenDe, fechaHora: fechaHora,
         tamanoLegible: tamanoLegible, asignarIdentificadores: asignarIdentificadores, controles: controles, historia: historia,
-        manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId
+        manifiestoTexto: manifiestoTexto, huellaManifiesto: huellaManifiesto, resumen: resumen, armar: armar, resolverId: resolverId, construir: construir
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = API;
     if (global) {

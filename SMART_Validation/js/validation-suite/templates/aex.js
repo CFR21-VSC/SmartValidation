@@ -644,6 +644,208 @@
     }
 
     // ====================================================================
+    // SECCIÓN: aex-custodia — el anexo como registro de custodia e integridad de las evidencias
+    //
+    // No repite lo que dice el informe de pruebas (acción, esperado, obtenido, dictamen). Lo une a él por tres datos:
+    // identificador de la evidencia, caso y paso (solo la referencia) y huella corta. El índice de huellas completas
+    // (64 caracteres) vive solo acá. Todo el contenido llega ya calculado en sec.custodia (core/aex-custodia.js, armado por
+    // buildAexFromGestor); este renderer solo lo dibuja. Orden: resumen y controles, inventario, historia, cómo verificar,
+    // cierre y, como apéndice, la hoja de contactos.
+    // ====================================================================
+    const ANCHO_UTIL = T.pagina.anchoUtil;
+    const POR_HOJA_CONTACTOS = 20;      // 4 columnas x 5 filas por hoja vertical
+
+    const nuevaHoja = (bloques) => { bloques[0] = Object.assign({}, bloques[0], { pageBreak: 'before' }); return bloques; };
+    const parrafo = (txt, extra) => Object.assign({ text: txt, fontSize: TS.cuerpo, color: TC.texto, lineHeight: T.parrafo.lineHeight, margin: [0, 0, 0, 6] }, extra || {});
+    const nota = (txt, extra) => parrafo(txt, Object.assign({ fontSize: TS.chico, color: TC.textoSuave }, extra || {}));
+
+    /** Celda de estado: «Conforme» en verde / «Revisar» en ámbar (el único color de estas tablas). */
+    function celdaEstado(estado, fontSize) {
+        const bien = estado === 'Conforme';
+        return T.td(estado, { fontSize: fontSize, bold: true, alignment: 'center', color: bien ? TC.ok : TC.aviso, fillColor: bien ? TC.fondoOk : TC.fondoAviso });
+    }
+
+    /** Tabla del tema con letra y relleno según la cantidad de columnas; sin líneas verticales (mínimo ruido). */
+    function tablaLimpia(anchos, filas, opciones) {
+        const o = opciones || {};
+        const t = T.tabla(anchos.length);
+        const lay = T.layout(t.layout);
+        lay.vLineWidth = function () { return 0; };
+        lay.hLineColor = function () { return TC.lineaPie; };
+        lay.hLineWidth = function (i, nodo) {
+            if (i === 0 || i === nodo.table.body.length) return T.grosorLinea;
+            return i === 1 ? T.grosorLinea : 0.4;
+        };
+        return {
+            table: { widths: T.escalarAnchos(anchos, t.padTotal, ANCHO_UTIL), body: filas(o.fontSize || t.fontSize), headerRows: 1, dontBreakRows: true },
+            layout: lay,
+            margin: o.margin || [0, 0, 0, 0]
+        };
+    }
+
+    function bloqueResumen(c) {
+        const r = c.resumen || {};
+        const celdas = [
+            { l: 'EVIDENCIAS', v: r.evidencias },
+            { l: 'CASOS', v: r.casos },
+            { l: 'FOTOS DE CELULAR', v: r.fotosCelular },
+            { l: 'REEMPLAZOS', v: r.reemplazos },
+            { l: 'RETIRADAS', v: r.retiradas },
+            { l: 'PUNTOS A REVISAR', v: r.puntosARevisar, color: r.puntosARevisar > 0 ? TC.aviso : TC.ok }
+        ];
+        return {
+            table: {
+                widths: celdas.map(() => '*'),
+                body: [celdas.map((x) => ({
+                    stack: [
+                        { text: x.l, fontSize: TS.mini, bold: true, color: TC.textoSuave, characterSpacing: 0.5 },
+                        { text: String(x.v == null ? 0 : x.v), fontSize: TS.kpi, bold: true, color: x.color || TC.primario, margin: [0, 2, 0, 0] }
+                    ],
+                    margin: [0, 2, 4, 4], border: [false, false, false, false]
+                }))]
+            },
+            layout: T.layout('sinBorde'),
+            margin: [0, 0, 0, 8]
+        };
+    }
+
+    function bloqueControles(c) {
+        return tablaLimpia([150, 54, 58, 249], (fs) => {
+            const filas = [[T.th('Control', { fontSize: fs }), T.th('Estado', { fontSize: fs, alignment: 'center' }), T.th('Resultado', { fontSize: fs, alignment: 'center' }), T.th('Detalle', { fontSize: fs })]];
+            (c.controles || []).forEach((k) => filas.push([
+                T.td(k.titulo, { fontSize: fs }), celdaEstado(k.estado, fs), T.td(k.resultado, { fontSize: fs, alignment: 'center' }), T.td(k.detalle, { fontSize: fs, color: TC.textoSuave })
+            ]));
+            return filas;
+        }, { margin: [0, 0, 0, 4] });
+    }
+
+    function bloqueInventario(c) {
+        const evs = c.evidencias || [];
+        return tablaLimpia([32, 56, 52, 62, 64, 154, 48], (fs) => {
+            const filas = [[T.th('ID', { fontSize: fs }), T.th('Caso · paso', { fontSize: fs }), T.th('Origen', { fontSize: fs }), T.th('Formato y tamaño', { fontSize: fs }),
+                T.th('Primera subida', { fontSize: fs }), T.th('SHA-256 completo (64 caracteres)', { fontSize: fs }), T.th('Estado', { fontSize: fs })]];
+            evs.forEach((e) => filas.push([
+                T.td(e.id, { fontSize: fs, bold: true }),
+                T.td(e.tcId + '\n' + (e.paso != null ? 'paso ' + e.paso : 'sin paso'), { fontSize: fs }),
+                T.td(e.origenTxt, { fontSize: fs }),
+                T.td(e.formatoTxt, { fontSize: fs }),
+                T.td(e.subidaTxt, { fontSize: fs }),
+                T.td(e.hash || 'sin imagen', { fontSize: TS.tablaDensa, color: TC.textoSuave }),
+                e.marcas && e.marcas.length ? T.td(e.marcas.join('\n'), { fontSize: fs, bold: true, color: TC.aviso }) : T.td('—', { fontSize: fs, color: TC.textoTenue })
+            ]));
+            return filas;
+        });
+    }
+
+    function bloqueHistoria(c) {
+        const h = c.historia || { modo: 'apagada', filas: [] };
+        const out = [];
+        if (h.modo === 'apagada') {
+            out.push(nota('La historia de reemplazos y retiradas no está habilitada en esta emisión.'));
+            return out;
+        }
+        out.push(nota(h.modo === 'todos'
+            ? 'Todos los reemplazos y retiradas de evidencias registrados en el sistema, con quién y cuándo, y las huellas (anterior y nueva) tal como las guarda el registro de auditoría: los primeros 12 caracteres.'
+            : 'Reemplazos y retiradas hechos sobre un caso que ya había sido finalizado y se reabrió, con quién y cuándo, y las huellas (anterior y nueva) tal como las guarda el registro de auditoría: los primeros 12 caracteres. Los reemplazos hechos mientras el caso se estaba ejecutando no figuran.'));
+        if (!h.filas.length) {
+            out.push(parrafo(h.modo === 'todos' ? 'No hay reemplazos ni retiradas registrados.' : 'No hay reemplazos ni retiradas posteriores a una finalización.', { bold: true }));
+        } else {
+            out.push(tablaLimpia([84, 46, 66, 90, 120, 105], (fs) => {
+                const filas = [[T.th('Fecha y hora', { fontSize: fs }), T.th('Evidencia', { fontSize: fs }), T.th('Acción', { fontSize: fs }), T.th('Quién', { fontSize: fs }),
+                    T.th('Huella anterior > nueva', { fontSize: fs }), T.th('Caso', { fontSize: fs })]];
+                h.filas.forEach((f) => filas.push([
+                    T.td(f.cuandoTxt, { fontSize: fs }), T.td(f.ev, { fontSize: fs, bold: true }), T.td(f.accion, { fontSize: fs, bold: true, color: TC.aviso }),
+                    T.td(f.quien || '—', { fontSize: fs }), T.td(f.huellasTxt, { fontSize: fs, color: TC.textoSuave }), T.td(f.caso, { fontSize: fs })
+                ]));
+                return filas;
+            }, { margin: [0, 0, 0, 4] }));
+        }
+        if (h.sinDetalle > 0) {
+            out.push(nota('Limitación del registro de auditoría: ' + h.sinDetalle + ' evidencia(s) reemplazada(s) o retirada(s) no se pueden identificar (el registro nombra hasta 4 por operación). No se completan.'));
+        }
+        return out;
+    }
+
+    function bloqueVerificar(c) {
+        const paso = (n, t) => ({ columns: [{ text: n + '.', width: 16, bold: true, fontSize: TS.cuerpo, color: TC.secundario }, { text: t, fontSize: TS.cuerpo, color: TC.texto, lineHeight: T.parrafo.lineHeight }], margin: [0, 0, 0, 3] });
+        return { unbreakable: true, stack: [].concat(T.h1('CÓMO VERIFICAR UNA EVIDENCIA', { margenSuperior: 10 }), [
+            paso(1, 'Ubicar la evidencia por su identificador, o por su caso y paso, en la columna «Caso · paso» del inventario, y obtener su archivo de imagen (del sistema, o de la carpeta de evidencias del Tomo III digital).'),
+            paso(2, 'Calcular su huella SHA-256. En Windows (PowerShell): Get-FileHash -Algorithm SHA256 archivo.png. En Linux o Mac: sha256sum archivo.png.'),
+            paso(3, 'Comparar el resultado, carácter por carácter, con la columna «SHA-256 completo» del inventario. Si coincide, es la misma imagen que se registró; si difiere en un solo carácter, no lo es.'),
+            paso(4, 'Para todo el conjunto: armar un archivo de texto con una línea por evidencia, «identificador, un espacio, huella completa», en orden de identificador, cada línea terminada con un salto de línea (LF, incluida la última), sin otros espacios. Calcular su SHA-256: debe dar la huella del conjunto del cierre.'),
+            nota('La huella del propio PDF no puede escribirse dentro de él; el sistema la registra aparte al generarlo.', { margin: [0, 2, 0, 0] })
+        ]) };
+    }
+
+    function bloqueCierre(c) {
+        const r = c.resumen || {};
+        const k = (c.controles || []).find((x) => x.clave === 'huellaRecalculada');
+        const m = c.manifiesto || {};
+        const declaracion = k && k.estado === 'Conforme'
+            ? 'A la fecha de emisión, la huella de cada una de las ' + r.evidencias + ' evidencias fue recalculada sobre la imagen guardada y coincide con la registrada.'
+            : 'A la fecha de emisión, ' + (k ? k.resultado : 'ninguna') + ' huellas recalculadas coinciden con las registradas; el detalle está en los controles de completitud.';
+        const partes = [r.evidencias + ' evidencias', r.reemplazos + ' reemplazo(s)', r.retiradas + ' retirada(s)', r.fotosCelular + ' foto(s) de celular', r.puntosARevisar + ' punto(s) a revisar'];
+        return { unbreakable: true, stack: [].concat(T.h1('CIERRE', { margenSuperior: 10 }), [
+            parrafo(partes.join(' · ') + '.', { bold: true, margin: [0, 0, 0, 3] }),
+            parrafo('Huella del conjunto (SHA-256 de la lista «identificador huella» de las ' + (m.cantidad != null ? m.cantidad : r.evidencias) + ' evidencias con huella): ' + (m.huella || 'no disponible'), { fontSize: TS.chico, color: TC.textoSuave, margin: [0, 0, 0, 3] }),
+            parrafo(declaracion + (r.puntosARevisar > 0 ? ' Los puntos a revisar no modifican ninguna huella; requieren una decisión de quien revisa.' : ''), { margin: [0, 0, 0, 0] })
+        ]) };
+    }
+
+    function celdaContacto(e) {
+        if (!e) return { text: '', border: [false, false, false, false] };
+        const fuente = e.miniatura || e.image;
+        const img = fuente
+            ? renderImageOnly(fuente, [104, 66], { textSoft: TC.textoSuave })
+            : { text: '[sin imagen]', fontSize: TS.chico, italics: true, color: TC.textoSuave, alignment: 'center', margin: [0, 24, 0, 24] };
+        if (img.image && !e.miniatura) img.evidenciaAex = true;      // sin miniatura: el reductor del PDF achica la captura completa
+        img.margin = [0, 0, 0, 3];
+        return { stack: [
+            img,
+            { text: [{ text: e.id, bold: true, color: TC.primario }, { text: '  ' + e.referencia, color: TC.textoSuave }], fontSize: TS.chico, margin: [0, 0, 0, 1] },
+            { text: 'SHA-256 ' + (e.hashCorto ? e.hashCorto + '…' : 'sin imagen'), fontSize: TS.mini, color: TC.textoSuave },
+            { text: (e.origen && e.origen !== 'pc' ? [e.origenTxt] : []).concat(e.marcas || []).join(' · ') || ' ', fontSize: TS.mini, bold: true, color: TC.aviso }
+        ], margin: [4, 4, 4, 4] };
+    }
+
+    function bloqueContactos(c) {
+        const evs = (c.evidencias || []).slice().sort((a, b) => a.orden - b.orden);
+        const hojas = Math.max(1, Math.ceil(evs.length / POR_HOJA_CONTACTOS));
+        const out = [];
+        for (let h = 0; h < hojas; h++) {
+            const lote = evs.slice(h * POR_HOJA_CONTACTOS, (h + 1) * POR_HOJA_CONTACTOS);
+            const filas = [];
+            for (let i = 0; i < lote.length; i += 4) {
+                const fila = lote.slice(i, i + 4).map(celdaContacto);
+                while (fila.length < 4) fila.push(celdaContacto(null));
+                filas.push(fila);
+            }
+            const bloque = [].concat(
+                T.h1('APÉNDICE · HOJA DE CONTACTOS (' + (h + 1) + ' de ' + hojas + ')'),
+                h === 0 ? [nota('Las ' + evs.length + ' evidencias, ordenadas por caso y paso, para ubicar una captura de un vistazo. La captura grande y su contexto están en el informe de pruebas; en ámbar, lo que hay que mirar.')] : [],
+                [{ table: { widths: ['*', '*', '*', '*'], body: filas.length ? filas : [[celdaContacto(null), celdaContacto(null), celdaContacto(null), celdaContacto(null)]], dontBreakRows: true }, layout: T.layoutCaja(TC.lineaPie, 0.5, 'todo') }]
+            );
+            out.push(...nuevaHoja(bloque));
+        }
+        return out;
+    }
+
+    function renderCustodia(sec) {
+        const c = sec.custodia || {};
+        const out = [];
+        out.push(...T.h1('RESUMEN Y CONTROLES DE COMPLETITUD'));
+        out.push(parrafo('Este anexo es el registro de custodia de las evidencias: permite comprobar que las imágenes son las originales, que no falta ninguna y qué se hizo con cada una. No repite lo que ya dice el informe' + (c.informeCodigo ? ' ' + c.informeCodigo : ' de pruebas') + ' (acciones, resultados esperados y obtenidos, dictamen). Se une con él por tres datos: el identificador de la evidencia, el caso y paso, y la huella corta.'));
+        out.push(bloqueResumen(c));
+        out.push(bloqueControles(c));
+        out.push(...[].concat(T.h1('INVENTARIO DE EVIDENCIAS', { margenSuperior: 14 }), [nota('Una fila por evidencia vigente, ordenadas por identificador. «Caso · paso» es solo la referencia: el texto del paso está en el informe. «Primera subida» es la fecha, la hora y quién subió la imagen por primera vez; en ámbar, lo que hay que mirar.')], [bloqueInventario(c)]));
+        out.push(...[].concat(T.h1('HISTORIA DE LAS EVIDENCIAS', { margenSuperior: 14 }), bloqueHistoria(c)));
+        out.push(bloqueVerificar(c));
+        out.push(bloqueCierre(c));
+        out.push(...bloqueContactos(c));
+        return out;
+    }
+
+    // ====================================================================
     // RENDERER PRINCIPAL
     // ====================================================================
     VS.registerRenderer('AEX', function renderAEX(data) {
@@ -658,7 +860,8 @@
         // hashes SHA-256) se exportan como ZIP separado — el "Tomo III" digital
         // del entregable, conservado para auditoría y visualización completa.
         const C0 = tb.VS_COLORS;
-        out.push({
+        const conCustodia = secciones.some((x) => x && x.tipo === 'aex-custodia');
+        if (!conCustodia) out.push({
             table: {
                 widths: ['*'],
                 body: [[{
@@ -702,7 +905,9 @@
                 case 'tabla-info': contentBlock = shared.renderTablaInfo(sec, tb); break;
                 case 'caja-conclusion': contentBlock = shared.renderCajaConclusion(sec, tb); break;
                 case 'caja-nota': contentBlock = shared.renderCajaNota(sec, tb); break;
-                case 'aex-registro-tc': contentBlock = renderRegistroTc(sec, tb); break;
+                case 'aex-custodia': contentBlock = renderCustodia(sec); titleBlock = []; break;
+                // Con el anexo de custodia, 'aex-registro-tc' solo lleva los datos (imágenes, huellas) que usan el Tomo III y el Libro: no se dibuja.
+                case 'aex-registro-tc': contentBlock = conCustodia ? [] : renderRegistroTc(sec, tb); if (conCustodia) titleBlock = []; break;
                 case 'aex-matriz-trazabilidad': contentBlock = renderMatrizTrazabilidad(sec, tb); break;
                 case 'tabla-firmas-final': contentBlock = renderFirmasFinal(sec, tb); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
