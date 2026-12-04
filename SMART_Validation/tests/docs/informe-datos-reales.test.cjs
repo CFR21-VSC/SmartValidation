@@ -40,5 +40,23 @@ const hoyAr = fechaAr(new Date());
   ['', null, undefined, 'Pendiente', 'En curso', 'xyz', 'Pasa parcialmente'].forEach(k => ok(n(k) === '', 'C: «' + k + '» no es inequivoco: queda sin resultado'));
 }
 
+// ---- B. totales coherentes con el dictamen ----
+{
+  const est = f('_pdfEstadisticasPruebas');
+  const e = est([{ resultado: 'PASA' }, { resultado: '' }, { resultado: 'Falla' }, { resultado: 'rarisimo' }, { resultado: 'PASA CON OBSERVACIONES' }, {}]);
+  ok(e.pasa === 1 && e.noPasa === 1 && e.pasaObs === 1 && e.sinResultado === 3, 'B: las pruebas sin resultado o con un valor desconocido NO suman como aprobadas (' + j(e) + ')');
+  const resumen = j(f('buildProjectExecutiveSummary')({ systemInfo: { nombreSistema: 'S' }, groups: [{ id: 'g', name: 'G' }], tests: [{ groupId: 'g', resultado: 'PASA' }, { groupId: 'g', resultado: '' }] },
+    { fechaInicio: '01/01/2026', fechaFin: '02/01/2026', gampCategory: '4', criticidad: 'Alta' }, Object.assign({ totalGroups: 1, totalTests: 2, totalEvidences: 0 }, est([{ resultado: 'PASA' }, { resultado: '' }]))));
+  ok(resumen.includes('"50%"') && !resumen.includes('"100%"'), 'B: una prueba sin resultado no se cuenta como conforme: conformidad 50%, no 100%');
+  ok(/sin resultado/i.test(resumen), 'B: el resumen muestra la fila «Sin resultado»');
+  const cel = j(f('_pdfResultadoCelda')(''));
+  ok(cel.includes('Sin resultado') && !cel.includes('"PASA"'), 'B: la celda de resultado vacia dice «Sin resultado», no PASA');
+  const st = f('calculateFolderStats')([{ finalized: true, evidences: [{ resultado: 'Falla' }, { resultado: 'PASA' }, { resultado: '' }, { isEmpty: true }] }]);
+  ok(st.noPasa === 1 && st.pasa === 1 && st.sinResultado === 1, 'B: calculateFolderStats normaliza («Falla» cuenta como NO PASA) y separa los sin resultado');
+  // paso sin resultado: no se inventa PASA
+  const { casos } = f('_pdfArmarCasos')([{ id: 't_1', tcId: 'TC-OQ-001', evidences: [{ step: 1, uid: 'a', resultado: '', image: 'data:image/png;base64,AA' }] }], { idsEv: new Map(), huellas: new Map(), packageDocs: [] });
+  ok(casos[0].pasos[0].resultado === '', 'B: un paso sin resultado queda sin resultado (no PASA)');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

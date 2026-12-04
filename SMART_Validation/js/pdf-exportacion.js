@@ -228,7 +228,7 @@ const PDF_ALTO_IMAGEN_VERTICAL = 436;   // idem para la captura vertical (imagen
 
 // Color del texto de un resultado (los mismos colores de estado del tema que usan los documentos).
 function _pdfColorResultado(resultado) {
-    switch (resultado) {
+    switch (_pdfResultadoNorm(resultado)) {
         case 'PASA': return PDF_COLOR.ok;
         case 'NO PASA': return PDF_COLOR.error;
         case 'PASA CON OBSERVACIONES': return PDF_COLOR.aviso;
@@ -237,9 +237,13 @@ function _pdfColorResultado(resultado) {
     }
 }
 
+// Resultado para mostrar: el canonico o «Sin resultado» (nunca se supone PASA).
+function _pdfResultadoTexto(resultado) {
+    return _pdfResultadoNorm(resultado) || 'Sin resultado';
+}
+
 function _pdfResultadoCelda(resultado, extra) {
-    const r = resultado || 'PASA';
-    return PDF_TEMA.td(r, Object.assign({ color: _pdfColorResultado(r), bold: true, alignment: 'center' }, extra || {}));
+    return PDF_TEMA.td(_pdfResultadoTexto(resultado), Object.assign({ color: _pdfColorResultado(resultado), bold: true, alignment: 'center' }, extra || {}));
 }
 
 function _pdfFechaHora(fecha) {
@@ -499,7 +503,7 @@ function _pdfFilasResultados(st) {
         { etiqueta: 'PASA CON OBSERVACIONES', n: st.pasaObs, color: _pdfColorResultado('PASA CON OBSERVACIONES') },
         { etiqueta: 'NO PASA', n: st.noPasa, color: _pdfColorResultado('NO PASA') },
         { etiqueta: 'NO APLICA', n: st.noAplica, color: _pdfColorResultado('NO APLICA') }
-    ];
+    ].concat(st.sinResultado > 0 ? [{ etiqueta: 'SIN RESULTADO', n: st.sinResultado, color: PDF_COLOR.textoTenue }] : []);
 }
 
 
@@ -588,7 +592,7 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
 
     const resultado = [{
         l: 'Resultado',
-        v: { text: evidence.resultado || 'PASA', color: _pdfColorResultado(evidence.resultado || 'PASA'), bold: true },
+        v: { text: _pdfResultadoTexto(evidence.resultado), color: _pdfColorResultado(evidence.resultado), bold: true },
         full: true
     }];
 
@@ -1279,7 +1283,7 @@ function _pdfArmarCasos(tests, o) {
         const evs = (test.evidences || []).filter(e => !e.isEmpty);
         const pasos = evs.map(ev => {
             const proc = _pdfPasoProcedimiento(ev, test);
-            const resultado = _pdfResultadoNorm(ev.resultado) || 'PASA';
+            const resultado = _pdfResultadoNorm(ev.resultado);       // sin resultado queda vacio: no se supone PASA
             const obsTxt = String(ev.observacion || ev.observaciones || '').trim();
             const desc = String(ev.description || ev.title || '').trim();
             let accion, usoDescripcion = false;
@@ -1814,7 +1818,7 @@ function buildFolderIndexPage(testsInFolder, groupData, contextInfo) {
         });
 
         content.push({
-            text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | Estado: ${test.finalized ? 'FINALIZADA' : 'EN PROGRESO'} | Resultado: ${test.resultado || 'PASA'}`,
+            text: `${validEvidences.length} evidencia${validEvidences.length !== 1 ? 's' : ''} | Estado: ${test.finalized ? 'FINALIZADA' : 'EN PROGRESO'} | Resultado: ${_pdfResultadoTexto(test.resultado)}`,
             fontSize: PDF_TAM.tabla,
             color: PDF_COLOR.textoTenue,
             italics: true,
@@ -2047,11 +2051,11 @@ function buildTestConclusionPage(test, contextInfo, includeTraceability = true, 
 
     // TRAZABILIDAD (solo si se solicita)
     if (includeTraceability) {
-        const r = test.resultado || 'PASA';
+        const r = _pdfResultadoTexto(test.resultado);
         content.push(
             PDF_TEMA.h2('TRAZABILIDAD DE FINALIZACIÓN', { margenSuperior: 4 }),
             _pdfCajaDatos([
-                ['Resultado de la prueba:', r, _pdfColorResultado(r)],
+                ['Resultado de la prueba:', r, _pdfColorResultado(test.resultado)],
                 ['Fecha de finalización:', fecha],
                 ['Hora de finalización:', hora],
                 ['Ejecutor:', test.executor || contextInfo.executorGlobal || 'No especificado']
@@ -2292,6 +2296,23 @@ async function exportFolder(groupId, userConclusion) {
 }
 
 /**
+ * Totales por resultado de una lista de PRUEBAS, con la misma normalizacion que el dictamen. Una prueba sin resultado (o con un
+ * valor que no se reconoce) cuenta en `sinResultado`: no suma como aprobada.
+ */
+function _pdfEstadisticasPruebas(tests) {
+    const st = { pasa: 0, noPasa: 0, pasaObs: 0, noAplica: 0, sinResultado: 0 };
+    (tests || []).forEach(t => {
+        const r = _pdfResultadoNorm(t && t.resultado);
+        if (r === 'PASA') st.pasa++;
+        else if (r === 'NO PASA') st.noPasa++;
+        else if (r === 'PASA CON OBSERVACIONES') st.pasaObs++;
+        else if (r === 'NO APLICA') st.noAplica++;
+        else st.sinResultado++;
+    });
+    return st;
+}
+
+/**
  * Calcular estadísticas globales de todas las pruebas de la carpeta
  */
 function calculateFolderStats(testsInFolder) {
@@ -2301,6 +2322,7 @@ function calculateFolderStats(testsInFolder) {
         noPasa: 0,
         pasaObs: 0,
         noAplica: 0,
+        sinResultado: 0,
         totalTests: testsInFolder.length,
         testsFinalized: testsInFolder.filter(t => t.finalized).length
     };
@@ -2309,10 +2331,12 @@ function calculateFolderStats(testsInFolder) {
         const validEvidences = test.evidences.filter(e => !e.isEmpty);
 
         globalStats.total += validEvidences.length;
-        globalStats.pasa += validEvidences.filter(e => e.resultado === 'PASA').length;
-        globalStats.noPasa += validEvidences.filter(e => e.resultado === 'NO PASA').length;
-        globalStats.pasaObs += validEvidences.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length;
-        globalStats.noAplica += validEvidences.filter(e => e.resultado === 'NO APLICA').length;
+        const resDe = (e) => _pdfResultadoNorm(e.resultado);
+        globalStats.pasa += validEvidences.filter(e => resDe(e) === 'PASA').length;
+        globalStats.noPasa += validEvidences.filter(e => resDe(e) === 'NO PASA').length;
+        globalStats.pasaObs += validEvidences.filter(e => resDe(e) === 'PASA CON OBSERVACIONES').length;
+        globalStats.noAplica += validEvidences.filter(e => resDe(e) === 'NO APLICA').length;
+        globalStats.sinResultado += validEvidences.filter(e => resDe(e) === '').length;
     });
 
     return globalStats;
@@ -2594,7 +2618,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
 
         // RESULTADOS por prueba, con barras
         _pdfTablaResultados(_pdfFilasResultados({
-            pasa: globalStats.pasa, pasaObs: globalStats.pasaObs, noPasa: globalStats.noPasa, noAplica: globalStats.noAplica || 0
+            pasa: globalStats.pasa, pasaObs: globalStats.pasaObs, noPasa: globalStats.noPasa, noAplica: globalStats.noAplica || 0, sinResultado: globalStats.sinResultado || 0
         }), globalStats.totalTests, 'RESULTADOS POR PRUEBA'),
 
     ];
@@ -2615,10 +2639,10 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
         const folderTests = (projectData.tests || []).filter(t => t.groupId === folder.id);
         let fOk = 0, fObs = 0, fFail = 0;
         folderTests.forEach(t => {
-            const r = (t.resultado || 'PASA').toUpperCase().trim();
-            if (r === 'PASA' || r === 'OK') fOk++;
+            const r = _pdfResultadoNorm(t.resultado);
+            if (r === 'PASA') fOk++;
             else if (r === 'PASA CON OBSERVACIONES') { fOk++; fObs++; }
-            else if (r === 'NO PASA' || r === 'NOK') fFail++;
+            else if (r === 'NO PASA') fFail++;
         });
         const pct = folderTests.length > 0 ? (fOk / folderTests.length) * 100 : 0;
         const barColor = fFail > 0 ? PDF_COLOR.error : (fObs > 0 ? PDF_COLOR.aviso : PDF_COLOR.ok);
@@ -2695,7 +2719,7 @@ function buildProjectIndexPage(sessionData, globalStats) {
                 margin: [24, 2, 0, 1]
             });
             content.push({
-                text: `${pluralEv(validEvidences.length)} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${test.resultado || 'PASA'}`,
+                text: `${pluralEv(validEvidences.length)} | ${test.finalized ? 'Finalizada' : 'En progreso'} | ${_pdfResultadoTexto(test.resultado)}`,
                 fontSize: PDF_TAM.tabla,
                 color: PDF_COLOR.textoTenue,
                 italics: true,
@@ -2768,13 +2792,13 @@ function buildFolderSeparatorPage(folder, folderStats, folderNumber, testsInFold
     if (testsInFolder && testsInFolder.length > 0) {
         content.push(PDF_TEMA.h2('ÍNDICE DE PRUEBAS', { margenSuperior: 0 }));
         const filas = testsInFolder.map((test, idx) => {
-            const resultado = test.resultado || 'PASA';
+            const resultado = _pdfResultadoTexto(test.resultado);
             return [
                 PDF_TEMA.td((idx + 1).toString(), { alignment: 'center' }),
                 PDF_TEMA.td(_pdfRecortar(test.name, 55)),
                 PDF_TEMA.td(test.evidences.filter(e => !e.isEmpty).length.toString(), { alignment: 'center' }),
                 PDF_TEMA.td(test.finalized ? 'Finalizada' : 'En progreso', { alignment: 'center', color: test.finalized ? PDF_COLOR.ok : PDF_COLOR.aviso }),
-                PDF_TEMA.td(resultado, { alignment: 'center', bold: true, color: _pdfColorResultado(resultado) })
+                PDF_TEMA.td(resultado, { alignment: 'center', bold: true, color: _pdfColorResultado(test.resultado) })
             ];
         });
         content.push(_pdfTabla([
@@ -2921,7 +2945,7 @@ function buildAssociatedDocsPage(docs) {
 }
 
 function buildProjectConclusionPage(projectData) {
-    const resultado = projectData.resultado || 'PASA';
+    const resultado = _pdfResultadoTexto(projectData.resultado);
 
     return [
         ..._pdfTituloHoja('CONCLUSIÓN FINAL DEL PROYECTO'),
@@ -2935,7 +2959,7 @@ function buildProjectConclusionPage(projectData) {
                         { text: 'RESULTADO FINAL', fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.blanco, alignment: 'center', margin: [0, 0, 0, 4] },
                         { text: resultado, fontSize: PDF_TAM.kpi, bold: true, color: PDF_COLOR.blanco, alignment: 'center' }
                     ],
-                    fillColor: _pdfColorResultado(resultado),
+                    fillColor: _pdfColorResultado(projectData.resultado),
                     border: [false, false, false, false]
                 }]]
             },
@@ -3195,27 +3219,18 @@ async function exportProject() {
 
         // Calcular stats globales a NIVEL DE PRUEBA (resultado del cierre)
         const allTests = sessionData.tests || [];
-        let testsPasa = 0, testsNoPasa = 0, testsPasaObs = 0, testsNoAplica = 0;
-        let statsTotalEv = 0;
-        allTests.forEach(t => {
-            statsTotalEv += t.evidences.filter(e => !e.isEmpty).length;
-            // Resultado a nivel de PRUEBA (lo que el usuario cerró)
-            const r = (t.resultado || 'PASA').toUpperCase().trim();
-            if (r === 'PASA' || r === 'OK') testsPasa++;
-            else if (r === 'NO PASA' || r === 'NOK') testsNoPasa++;
-            else if (r === 'PASA CON OBSERVACIONES') testsPasaObs++;
-            else if (r === 'NO APLICA') testsNoAplica++;
-            else testsPasa++;
-        });
+        const statsPruebas = _pdfEstadisticasPruebas(allTests);
+        const statsTotalEv = allTests.reduce((n, t) => n + t.evidences.filter(e => !e.isEmpty).length, 0);
         const globalStats = {
             totalGroups: sessionData.groups?.length || 0,
             totalTests: allTests.length,
             totalEvidences: statsTotalEv,
             // Stats a nivel de PRUEBA
-            pasa: testsPasa,
-            noPasa: testsNoPasa,
-            pasaObs: testsPasaObs,
-            noAplica: testsNoAplica
+            pasa: statsPruebas.pasa,
+            noPasa: statsPruebas.noPasa,
+            pasaObs: statsPruebas.pasaObs,
+            noAplica: statsPruebas.noAplica,
+            sinResultado: statsPruebas.sinResultado
         };
 
         // 4. CARPETAS CON SUS TESTS Y EVIDENCIAS
