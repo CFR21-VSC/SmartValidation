@@ -1,0 +1,41 @@
+"""Diferencias de conducta al pasar cada modulo al lector unico (app/identificadores.py), una prueba por caso.
+Cada prueba dice que hacia la lectura vieja y por que estaba mal. Datos ficticios."""
+from app import tracer
+from helpers import mtr_doc, proto_doc, ra_doc, tc, urs_doc
+
+
+# ── tracer ───────────────────────────────────────────────────────────────────
+
+def test_tracer_urs_mal_escritos_se_leen_y_no_se_pierden():
+    # Antes: 'urs-002' y 'URS 003' desaparecian del URS sin aviso; 'URS-1' quedaba como 'URS-1'.
+    r = tracer.analyze({'urs': urs_doc(['URS-001', 'urs-002', 'URS 003', 'URS-4'])}, None)
+    assert [m.ursId for m in r['matrix']] == ['URS-001', 'URS-002', 'URS-003', 'URS-004']
+    assert r['stats'].ursTotal == 4
+
+
+def test_tracer_tc_con_id_mal_escrito_cubre_igual():
+    # Antes: 'tc-oq-001' no pasaba el patron y el TC no existia; el URS quedaba sin cobertura.
+    docs = {'urs': urs_doc(['URS-001']),
+            'poq': proto_doc([tc('tc-oq-001', urs=['urs 001'])])}
+    r = tracer.analyze(docs, None)
+    assert r['stats'].ursWithTC == 1
+    assert r['matrix'][0].tcOQ == ['TC-OQ-001']
+
+
+def test_tracer_urs_vinculados_en_lista_descarta_lo_que_no_es_un_id():
+    # Antes: una lista con 'N/A' dejaba 'N/A' como "URS cubierto" y, con MTR, generaba el hueco
+    # "N/A tiene TC en protocolo pero no esta en la MTR".
+    docs = {'urs': urs_doc(['URS-001']),
+            'mtr': mtr_doc([('URS-001', 'TC-IQ-001', '—', '—')]),
+            'piq': proto_doc([tc('TC-IQ-001', urs=['URS-001', 'N/A'])]),
+            'poq': proto_doc([tc('TC-OQ-001', urs=['pendiente'])])}
+    r = tracer.analyze(docs, None)
+    assert not [g for g in r['gaps'] if g.ursId in ('N/A', 'pendiente')]
+    assert r['stats'].orphanedTC == ['TC-OQ-001']
+
+
+def test_tracer_referencias_del_ra_en_texto_libre():
+    # Antes: 'URS 001' (con espacio) se partia en 'URS' y '001' y no se leia como referencia.
+    r = tracer.analyze({'urs': urs_doc(['URS-001', 'URS-002']),
+                        'ra': ra_doc([('RA-001', 'URS 001 | urs-002', 1, 1, 1)])}, None)
+    assert [m.raVinculado for m in r['matrix']] == ['RA-001', 'RA-001']

@@ -232,8 +232,14 @@ def leer_referencias(valor: Any, familias: Optional[Iterable[str]] = None, rango
         textos = [_texto(v) for v in valor[:MAX_IDS_POR_TEXTO]]
     else:
         textos = [_texto(valor)]
+    permitidas = set(familias) if familias is not None else None
     vistos: dict = {}
     for t in textos:
+        entero = identificar(t)          # una celda que es un id se lee con tolerancia total ('urs 4')
+        if entero:
+            if permitidas is None or entero.familia in permitidas:
+                vistos.setdefault(entero.canonico, None)
+            continue
         for i in extraer(t, familias, rangos):
             if i.legible:
                 vistos.setdefault(i.canonico, None)

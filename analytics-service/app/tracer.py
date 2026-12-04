@@ -14,6 +14,7 @@ import base64
 import io
 from typing import Any
 
+from . import identificadores as ident
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
     PRUEBA_POR_NIVEL, DESCRIPCION_PRUEBA, riesgos_fuera_de_escala,
@@ -26,6 +27,8 @@ from .models import (
 
 _MAX_FILAS_EXCEL = 100_000   # filas de la hoja de ejecucion que se leen como maximo
 
+# Desde el paso 3.1 los ids se leen con identificadores.py (lector unico). Estos cuatro patrones ya no se usan
+# en este modulo; TC_RE lo sigue importando coherencia_paquete.py hasta que se migre.
 URS_RE    = re.compile(r'^URS-(\d{1,9})$')
 URS_NF_RE = re.compile(r'^URS-NF-(\d{1,9})$')
 RA_RE     = re.compile(r'^RA-(\d{1,9})$')
@@ -38,8 +41,24 @@ def _text(cell) -> str:
     return str(cell or '').strip()
 
 
+def _id_de(texto, familias) -> str | None:
+    """Id canonico de un texto que es un id de alguna de las familias, o None."""
+    i = ident.identificar(texto)
+    return i.canonico if i and i.familia in familias else None
+
+
 def _is_urs(s: str) -> bool:
-    return bool(URS_RE.match(s) or URS_NF_RE.match(s))
+    return _id_de(s, ident.FAMILIAS_URS) is not None
+
+
+def _es_nf(urs_id: str) -> bool:
+    return ident.prefijo_de(urs_id) == 'URS-NF'
+
+
+def _ra_ref(valor) -> str:
+    """Riesgo que cita un TC: el id canonico si es un id de RA; si no, el texto tal cual."""
+    s = str(valor).strip()
+    return _id_de(s, ('RA',)) or s
 
 
 # ── Extractores ──────────────────────────────────────────────────────────────
@@ -66,12 +85,12 @@ def _extract_urs_rows(urs_doc: dict) -> list[dict]:
         for fila in sec.get('filas', []):
             if not isinstance(fila, list) or not fila:
                 continue
-            urs_id = _text(fila[0])
-            if not _is_urs(urs_id):
+            urs_id = _id_de(_text(fila[0]), ident.FAMILIAS_URS)
+            if not urs_id:
                 continue
             col = desc_col if desc_col is not None and desc_col > 0 else 2
             desc = _text(fila[col]) if len(fila) > col else (_text(fila[1]) if len(fila) > 1 else '')
-            tipo = 'NF' if URS_NF_RE.match(urs_id) else 'F'
+            tipo = 'NF' if _es_nf(urs_id) else 'F'
             rows.append({'ursId': urs_id, 'description': desc, 'tipo': tipo})
     return rows
 
@@ -92,12 +111,10 @@ def _extract_ra_risks(ra_doc: dict) -> dict[str, dict]:
         for fila in sec.get('filas', []):
             if isinstance(fila, dict):
                 # Formato objeto: { "id": "RA-001", "urs": "URS-001", "S": 3, "P": 2, "D": 2 }
-                ra_id = str(fila.get('id', '')).strip()
-                if not RA_RE.match(ra_id):
+                ra_id = _id_de(str(fila.get('id', '')).strip(), ('RA',))
+                if not ra_id:
                     continue
-                urs_raw = str(fila.get('urs', ''))
-                urs_ids = [u.strip() for u in re.split(r'[|,;/\s]+', urs_raw)
-                           if u.strip() and _is_urs(u.strip())]
+                urs_ids = ident.leer_referencias(fila.get('urs', ''), ident.FAMILIAS_URS)
                 c = clasificar_riesgo(fila.get('S'), fila.get('P'), fila.get('D'), escala)
                 risks[ra_id] = {
                     'score': c['nivel'] or '', 'ursIds': urs_ids, 'indice': c['indice'], 'escala': escala,
@@ -106,8 +123,8 @@ def _extract_ra_risks(ra_doc: dict) -> dict[str, dict]:
 
             elif isinstance(fila, list) and len(fila) >= 2:
                 # Formato array heredado: [{ text: "RA-001" }, ..., { text: "CRÍTICO" }]
-                ra_id = _text(fila[0])
-                if not RA_RE.match(ra_id):
+                ra_id = _id_de(_text(fila[0]), ('RA',))
+                if not ra_id:
                     continue
                 texto = _text(fila[-1]).upper()
                 risks[ra_id] = {'score': nivel_de_texto(texto) or texto, 'ursIds': [], 'indice': None,
@@ -125,23 +142,18 @@ def _extract_tcs_from_protocol(proto_doc: dict) -> list[dict]:
     tcs: list[dict] = []
     for sec in proto_doc.get('secciones', []):
         for tc in sec.get('tcs', []):
-            tc_id = str(tc.get('tcId', '')).strip()
-            if not TC_RE.match(tc_id) or tc_id in seen:
+            tc_id = _id_de(str(tc.get('tcId', '')).strip(), ident.FAMILIAS_TC)
+            if not tc_id or tc_id in seen:
                 continue
             seen.add(tc_id)
 
-            urs_raw = tc.get('ursVinculados', tc.get('ursId', ''))
-            if isinstance(urs_raw, list):
-                urs_ids = [u.strip() for u in urs_raw if str(u).strip()]
-            else:
-                urs_ids = [u.strip() for u in re.split(r'[,;/\s]+', str(urs_raw))
-                           if u.strip() and _is_urs(u.strip())]
+            urs_ids = ident.leer_referencias(tc.get('ursVinculados', tc.get('ursId', '')), ident.FAMILIAS_URS)
 
             phase = 'IQ' if '-IQ-' in tc_id else ('OQ' if '-OQ-' in tc_id else 'PQ')
             tcs.append({
                 'tcId':          tc_id,
                 'ursVinculados': urs_ids,
-                'raVinculado':   str(tc.get('raVinculado', tc.get('raId', ''))).strip(),
+                'raVinculado':   _ra_ref(tc.get('raVinculado', tc.get('raId', ''))),
                 'nivel':         str(tc.get('profundidad', tc.get('nivel', tc.get('nivelPrueba', '')))).strip(),
                 'raScore':       tc.get('raScore'),
                 'componente':    str(tc.get('componente', '')).strip(),
@@ -166,8 +178,8 @@ def _extract_mtr_rows(mtr_doc: dict) -> list[dict]:
                 # Formato moderno (tabla-trazabilidad)
                 if fila.get('subheader') is not None:
                     continue  # separador de módulo, ignorar
-                urs_id = str(fila.get('ursId', '')).strip()
-                if not _is_urs(urs_id):
+                urs_id = _id_de(str(fila.get('ursId', '')).strip(), ident.FAMILIAS_URS)
+                if not urs_id:
                     continue
                 rows.append({
                     'ursId': urs_id,
@@ -177,8 +189,8 @@ def _extract_mtr_rows(mtr_doc: dict) -> list[dict]:
                 })
             elif isinstance(fila, list) and fila:
                 # Formato legacy: lista de celdas { text: "..." }
-                urs_id = _text(fila[0])
-                if not _is_urs(urs_id):
+                urs_id = _id_de(_text(fila[0]), ident.FAMILIAS_URS)
+                if not urs_id:
                     continue
                 rows.append({
                     'ursId': urs_id,
@@ -256,7 +268,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # configuración / performance / seguridad, no por IQ/OQ clásicos.
     # Se reportan como MENOR para no distorsionar el score.
     for urs_id in sorted(all_urs_ids - urs_with_tc):
-        is_nf = bool(URS_NF_RE.match(urs_id))
+        is_nf = _es_nf(urs_id)
         gaps.append(TraceabilityGap(
             ursId=urs_id,
             description=(
@@ -420,8 +432,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                     tc_id  = str((row[tc_idx] if tc_idx < len(row) else '') or '').strip()
                     result = str((row[res_idx] if res_idx < len(row) else '') or '').strip().upper()
                     if tc_id:
-                        executed_ids.add(tc_id)
-                    if TC_RE.match(tc_id) and result not in valid_results:
+                        executed_ids.add(ident.normalizar(tc_id) or tc_id)
+                    if _id_de(tc_id, ident.FAMILIAS_TC) and result not in valid_results:
                         exec_gaps.append(ExecutionGap(tcId=tc_id, docType='Ejecución', issue='RESULTADO_INVALIDO'))
 
                 for tc_id in sorted(set(tcs_by_id.keys()) - executed_ids):
@@ -486,8 +498,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # Solo los URS funcionales sin TC son GAPS_FOUND.
     # Los URS-NF sin TC son WARNINGS (verificación alternativa aceptable).
     uncovered = all_urs_ids - urs_with_tc
-    urs_func_uncovered  = any(not URS_NF_RE.match(u) for u in uncovered)
-    urs_nf_uncovered    = any(URS_NF_RE.match(u) for u in uncovered)
+    urs_func_uncovered  = any(not _es_nf(u) for u in uncovered)
+    urs_nf_uncovered    = any(_es_nf(u) for u in uncovered)
 
     # Sin ningun URS reconocido no hay cobertura que medir: no es "100 %", es "sin datos".
     no_data = not all_urs_ids
