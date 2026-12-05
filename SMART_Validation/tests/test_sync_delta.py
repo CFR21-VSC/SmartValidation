@@ -235,3 +235,20 @@ def test_endpoint_conflicto_finalizado_devuelve_la_version_del_servidor(live_ser
         assert [g["name"] for g in j["serverChanges"]["groups"]] == ["A"]
     finally:
         PID = pid_ant
+
+
+def test_stamp_entities_no_copia_el_snapshot_entero(monkeypatch):
+    """Optimizacion: solo se copia `_sync`, no el snapshot completo (y `old` no se muta)."""
+    import copy as _copy
+    import sync_delta
+    old = {"tests": [{"id": "t%d" % i, "x": "y" * 50, "_srev": 1.0} for i in range(200)],
+           "groups": [], "protocols": [], "_sync": {"meta": {"a": 1.0}}}
+    visto = []
+    real = _copy.deepcopy
+    monkeypatch.setattr(sync_delta.copy, "deepcopy", lambda o, *a, **k: (visto.append(o), real(o, *a, **k))[1])
+    antes = real(old)
+    nuevo = real(old)
+    sync_delta.stamp_entities(old, nuevo, 5.0)
+    assert all(o is not old for o in visto)
+    assert not any(isinstance(o, dict) and "tests" in o for o in visto)
+    assert old == antes

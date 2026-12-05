@@ -55,7 +55,8 @@ def stamp_entities(old, new, now):
     sello de los que no. También mantiene los sellos de metadatos y las lápidas de elementos borrados.
     Modifica `new` y lo devuelve."""
     old = old if isinstance(old, dict) else {}
-    old_sync = _sync_block(copy.deepcopy(old)) if old else _sync_block({})
+    # Solo se copia `_sync` (el resto del snapshot no se toca): _sync_block rellena claves y no debe mutar `old`.
+    old_sync = _sync_block({"_sync": copy.deepcopy(old.get("_sync"))}) if old else _sync_block({})
     sb = _sync_block(new)
     sb["meta"] = dict(old_sync.get("meta", {}))
     sb["removed"] = {k: dict(old_sync.get("removed", {}).get(k, {})) for k in KINDS}

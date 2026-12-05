@@ -891,9 +891,42 @@ def _ejecucion_identica(prev, status, data, evidence_ids, finalized) -> bool:
             and bool(prev["finalized"]) == bool(finalized))
 
 
+def _ejecucion_igual_exacta(prev, status, data, evidence_ids, finalized) -> bool:
+    """True si guardar lo que llega dejaria la fila EXACTAMENTE como esta (autoguardado que reenvia la prueba activa sin
+    cambios): mismos valores sin normalizar, mismas evidencias serializadas igual, misma marca y ya con quien ejecuto.
+    Es mas estricta que _ejecucion_identica (que ignora espacios): ante la menor duda devuelve False y se escribe."""
+    try:
+        notas, obs = data.get("notes"), data.get("observations")
+        for v in (status, notas, obs):
+            if v is not None and not isinstance(v, str):
+                return False
+        return (prev["status"] == status and prev["notes"] == notas and prev["observations"] == obs
+                and prev["evidence_ids"] == json.dumps(evidence_ids)
+                and int(prev["finalized"] or 0) == int(finalized)
+                and bool(prev["executed_by"]) and prev["executed_at"] is not None)
+    except Exception:
+        return False
+
+
 def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
     return bool(db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
                            (str(compound_id)[:300], proj_id)).fetchone())
+
+
+def _evidencias_por_id(db, cids) -> dict:
+    """{compound_id: fila} de las filas de evidence_images con esos ids (de CUALQUIER proyecto: compound_id es clave
+    global), en consultas `IN (?,...)` por tandas. Los ids que no existen no figuran. Solo se concatenan marcadores,
+    nunca valores. Evita una consulta por id en las subidas masivas."""
+    cids = list(dict.fromkeys(cids))
+    out = {}
+    for i in range(0, len(cids), 400):
+        tanda = cids[i:i + 400]
+        marcas = ",".join("?" for _ in tanda)
+        for r in db.execute(
+                "SELECT compound_id, project_id, sha256, orig_sha256, size_bytes, storage, object_key, created_at "
+                f"FROM evidence_images WHERE compound_id IN ({marcas})", tuple(tanda)).fetchall():
+            out[r["compound_id"]] = r
+    return out
 
 
 def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str, existe=None):
@@ -2211,6 +2244,68 @@ def _ban_ip(ip: str) -> None:
             _BANNED_IPS.pop(k, None)
 
 
+# ── Estaticos: gzip en memoria + ETag ────────────────────────────────────────
+_STATIC_COMPRIMIBLES = {".html", ".css", ".js", ".json", ".svg"}
+_STATIC_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_STATIC_CACHE: dict = {}      # ruta -> (mtime_ns, size, data, gz|None)
+_STATIC_CACHE_BYTES = 0
+_STATIC_CACHE_LOCK = threading.Lock()
+
+
+def _acepta_gzip(accept_encoding: str) -> bool:
+    for parte in (accept_encoding or "").split(","):
+        nombre, _, params = parte.strip().partition(";")
+        if nombre.strip().lower() in ("gzip", "x-gzip"):
+            q = params.strip().lower()
+            return not (q.startswith("q=") and q[2:].strip() in ("0", "0.0", "0.00", "0.000"))
+    return False
+
+
+def _etag_coincide(if_none_match: str, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    if if_none_match.strip() == "*":
+        return True
+    for cand in if_none_match.split(","):
+        cand = cand.strip()
+        if cand.startswith("W/"):
+            cand = cand[2:]
+        if cand == etag:
+            return True
+    return False
+
+
+def _static_contenido(full_path: str, st, comprimible: bool):
+    """(bytes, gzip|None) del archivo; cacheado por (ruta, mtime, tamano) con tope de memoria."""
+    global _STATIC_CACHE_BYTES
+    clave = (st.st_mtime_ns, st.st_size)
+    with _STATIC_CACHE_LOCK:
+        hit = _STATIC_CACHE.get(full_path)
+    if hit and hit[:2] == clave:
+        return hit[2], hit[3]
+    with open(full_path, "rb") as f:
+        data = f.read()
+    gz = None
+    if comprimible:
+        import gzip as _gzip
+        gz = _gzip.compress(data, compresslevel=6, mtime=0)
+        if len(gz) >= len(data):
+            gz = None
+    if comprimible:
+        costo = len(data) + (len(gz) if gz else 0)
+        with _STATIC_CACHE_LOCK:
+            previo = _STATIC_CACHE.pop(full_path, None)
+            if previo:
+                _STATIC_CACHE_BYTES -= len(previo[2]) + (len(previo[3]) if previo[3] else 0)
+            if costo <= _STATIC_CACHE_MAX_BYTES:
+                if _STATIC_CACHE_BYTES + costo > _STATIC_CACHE_MAX_BYTES:
+                    _STATIC_CACHE.clear()
+                    _STATIC_CACHE_BYTES = 0
+                _STATIC_CACHE[full_path] = (clave[0], clave[1], data, gz)
+                _STATIC_CACHE_BYTES += costo
+    return data, gz
+
+
 def _add_sec_headers(handler, *, html: bool = False, allow_camera: bool = False) -> None:
     """Inyecta headers de seguridad en la respuesta activa.
     Llamar antes de end_headers(). html=True añade Content-Security-Policy.
@@ -2911,25 +3006,75 @@ def _docs_signature(db, proj_id: str) -> str:
     return hashlib.sha256("\n".join(f"{c}:{v}" for c, v in items).encode("utf-8")).hexdigest()[:16]
 
 
+# Metadatos de lectura de un documento (version del contrato y codigo derivado) por (id, rev, updated_at, largo,
+# tipo): evita parsear json_data de TODOS los documentos en cada listado. La clave cambia sola con cualquier escritura
+# (rev y updated_at suben), asi que no hay invalidacion manual. Tope de entradas: al llenarse se vacia.
+_DOC_META_CACHE: dict = {}
+_DOC_META_MAX = 5000
+_DOC_LIGERAS = ("id, project_id, doc_type, code, title, file_name, version, rev, status, created_at, updated_at, "
+                "updated_by, LENGTH(json_data) AS jl")
+
+
+def _doc_meta_de(contenido, doc_type):
+    sec = contenido.get("document") if isinstance(contenido, dict) else None
+    dv = sec.get("version") if isinstance(sec, dict) else None
+    dv = dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None
+    return dv, _doc_code_of(contenido or {}, doc_type)
+
+
+def _docs_meta(db, filas) -> dict:
+    """{id: (document.version | None, codigo derivado del contenido)} de filas LIGERAS (columnas de _DOC_LIGERAS,
+    sin json_data). Lo que no esta en cache se lee con UNA consulta `IN` y se parsea una vez."""
+    out, faltan = {}, []
+    for r in filas:
+        clave = (r["rev"], r["updated_at"], r["jl"], r["doc_type"])
+        hit = _DOC_META_CACHE.get(r["id"])
+        if hit is not None and hit[0] == clave:
+            out[r["id"]] = hit[1]
+        else:
+            faltan.append((r["id"], clave, r["doc_type"]))
+    for i in range(0, len(faltan), 400):
+        tanda = faltan[i:i + 400]
+        marcas = ",".join("?" for _ in tanda)
+        crudos = {x["id"]: x["json_data"] for x in db.execute(
+            f"SELECT id, json_data FROM documents WHERE id IN ({marcas})", tuple(f[0] for f in tanda)).fetchall()}
+        for did, clave, dtype in tanda:
+            raw = crudos.get(did)
+            contenido = None
+            if isinstance(raw, str):
+                try:
+                    contenido = _normalize_doc_payload(json.loads(raw))[0]
+                except (ValueError, TypeError):
+                    contenido = None
+            meta = _doc_meta_de(contenido, dtype)
+            out[did] = meta
+            if raw is not None:           # fila que desaparecio entre las dos lecturas: no se cachea
+                if len(_DOC_META_CACHE) >= _DOC_META_MAX:
+                    _DOC_META_CACHE.clear()
+                _DOC_META_CACHE[did] = (clave, meta)
+    return out
+
+
 def _docs_index(db, proj_id: str) -> list:
     """Lista de documentos del proyecto para el snapshot, SIEMPRE desde la tabla `documents` (nunca de lo que
     guardo un cliente) y sin contenido: [{type, code, version, title, fileName, loadedAt, serverRev}] por created_at.
     `version` es la version del documento (document.version del contrato); `loadedAt` ISO UTC de updated_at."""
     _heal_null_codes(db, proj_id)
-    rows = db.execute("SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)).fetchall()
+    rows = db.execute(f"SELECT {_DOC_LIGERAS} FROM documents WHERE project_id=? ORDER BY created_at, id",
+                      (proj_id,)).fetchall()
+    metas = _docs_meta(db, rows)
     out = []
     for r in rows:
-        content = _doc_content(r)
-        sec = content.get("document") if isinstance(content, dict) else None
-        dv = sec.get("version") if isinstance(sec, dict) else None
+        dv, code_derivado = metas[r["id"]]
         ts = r["updated_at"] if r["updated_at"] is not None else r["created_at"]
         try:
             loaded = (datetime.datetime.fromtimestamp(float(ts), tz=datetime.timezone.utc)
                       .isoformat().replace("+00:00", "Z"))
         except (TypeError, ValueError, OverflowError, OSError):
             loaded = None
-        out.append({"type": str(r["doc_type"] or "").upper(), "code": _row_code(r),
-                    "version": dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None,
+        _c = r["code"]
+        out.append({"type": str(r["doc_type"] or "").upper(), "code": _c if (isinstance(_c, str) and _c.strip()) else code_derivado,
+                    "version": dv,
                     "title": r["title"], "fileName": r["file_name"], "loadedAt": loaded,
                     "serverRev": int(r["rev"] or 1)})
     return out
@@ -3901,11 +4046,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             return True
         return False
 
-    def _send_json(self, status, payload):
+    def _send_json(self, status, payload, comprimir=True):
+        """`comprimir=False`: cuerpos que son base64 de imagenes (ya comprimidas): gzip gastaria CPU para casi nada."""
         body = json.dumps(payload).encode("utf-8")
         # Respuestas grandes (snapshot, listados) viajan comprimidas si el cliente lo acepta.
         # Se excluye /auth: nada de sesión/credenciales comprimido junto a texto que el cliente controla.
-        _gz = (len(body) > 1024
+        _gz = (comprimir and len(body) > 1024
                and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
                and not (self.path or "").startswith("/auth"))
         if _gz:
@@ -4967,6 +5113,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "SELECT snapshot_json, snapshot_rev, updated_at, name, system_name, system_type, gamp_category, "
                 "cliente FROM projects WHERE id=?", (proj_id,)
             ).fetchone()
+            _cur_snap = {}      # el snapshot guardado se parsea UNA vez (antes dos: conflicto y sellado)
             if _cur and _cur["snapshot_json"]:
                 try:
                     _cur_snap = json.loads(_cur["snapshot_json"])
@@ -4982,10 +5129,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     return _rechazo_conflicto(_cur_rev)
             # Sellado por elemento (`_srev`): conserva el de lo que no cambió y marca lo nuevo, para que la
             # sincronización por diferencias sepa qué tocó cada sesión.
-            try:
-                _old_snap = json.loads(_cur["snapshot_json"]) if (_cur and _cur["snapshot_json"]) else {}
-            except Exception:
-                _old_snap = {}
+            _old_snap = _cur_snap       # solo lectura desde aqui (stamp_entities no lo muta): se reutiliza lo parseado
             _datos_proyecto = (name, sys_info.get("systemName") or sys_info.get("system_name"),
                                sys_info.get("systemType") or sys_info.get("system_type"),
                                sys_info.get("gampCategory") or sys_info.get("gamp_category"),
@@ -5280,10 +5424,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not nuevas:
             return False
         uso = self._uso_evidencia(db, proj_id)
+        # Tamano actual de lo que se reemplaza: una consulta `IN (?,...)` por tanda de 400 (antes una por id).
+        actual = {}
+        ids = list(nuevas)
+        for i in range(0, len(ids), 400):
+            tanda = ids[i:i + 400]
+            marcas = ",".join("?" for _ in tanda)
+            for f in db.execute(f"SELECT compound_id, {self._tam_imagen_sql()} AS n FROM evidence_images "
+                                f"WHERE project_id=? AND compound_id IN ({marcas})", (proj_id,) + tuple(tanda)).fetchall():
+                actual[f["compound_id"]] = int(f["n"] or 0)
         for c, largo in nuevas.items():
-            fila = db.execute(f"SELECT {self._tam_imagen_sql()} AS n FROM evidence_images "
-                              "WHERE compound_id=? AND project_id=?", (c, proj_id)).fetchone()
-            uso += int(largo) - (int(fila["n"] or 0) if fila else 0)
+            uso += int(largo) - actual.get(c, 0)
         if uso <= self._MAX_EVIDENCE_TOTAL:
             return False
         mb = self._MAX_EVIDENCE_TOTAL // (1024 * 1024)
@@ -5432,6 +5583,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(409, {"ok": False, "reason": "finalizado",
                                              "error": f"La prueba {test_id} está finalizada: no se pueden cambiar sus datos. "
                                                       "Reabrila primero."})
+            # Autoguardado idempotente: si la fila ya esta exactamente asi, no se escribe (ni se mueve updated_at). No hay
+            # nada que auditar (la auditoria de abajo solo registra cambios de resultado, finalizacion o evidencias).
+            if prev and _ejecucion_igual_exacta(prev, status, data, evidence_ids, finalized):
+                db.execute("ROLLBACK")
+                return self._send_json(200, {"ok": True, "updated_at": now})
             # Quien ejecutó y cuándo lo pone el servidor: se fija al recibir el resultado y no se pisa con guardados
             # posteriores (autoguardados, otra persona) mientras el resultado no cambie. `executed_at` del cliente se ignora.
             mismo_resultado = bool(prev) and str(prev["status"] or "").strip() == str(status or "").strip()
@@ -5673,22 +5829,31 @@ class SyncHandler(BaseHTTPRequestHandler):
             return data                                   # red de seguridad: el objeto no responde, la fila conserva data
         raise _AlmacenamientoCaido(storage)
 
-    def _store_evidence(self, db, cid: str, proj_id: str, raw: bytes, mime: str, user, now: float) -> "dict | None":
+    def _store_evidence(self, db, cid: str, proj_id: str, raw: bytes, mime: str, user, now: float,
+                        previas: "dict | None" = None) -> "dict | None":
         """Guarda UNA imagen de evidencia. `raw` son los bytes EXACTOS recibidos (su huella ya la verifico el llamador contra
         la que declaro el cliente); `mime` es el tipo real (de la firma). Comprime UNA vez, sin perdida y verificada pixel a
         pixel (image_opt.comprimir_sin_perdida); si no se puede o no conviene, guarda los bytes recibidos. Dos huellas:
         sha256_recibido (lo que mando el cliente, en orig_sha256) y sha256 (lo guardado, la canonica para anexos y lectura).
         Devuelve {sha256, sha256_recibido, size, alta, igual, anterior, created_at, comprimida} o None si el id es de otro
         proyecto o la base fallo. `igual`: ya estaba esa misma imagen recibida (no se escribe ni se recomprime: idempotente;
-        el llamador no audita)."""
+        el llamador no audita).
+        `previas`: opcional, {compound_id: fila de evidence_images | None} leido de una vez por el llamador (subida masiva);
+        evita repetir por cada imagen la consulta de propiedad y la de la fila previa. Si el id no esta, se consulta."""
         # compound_id es clave global: nunca crear/reemplazar una imagen que pertenece a otro proyecto
         # (los llamadores ya responden 403; esto cubre cualquier ruta nueva y se repite en el UPSERT por carreras).
         cid = str(cid)[:300]
-        if self._evidence_owned_by_other(db, cid, proj_id):
-            return None
+        if previas is not None and cid in previas:
+            _f = previas[cid]
+            if _f is not None and _f["project_id"] != proj_id:
+                return None
+            previa = _f
+        else:
+            if self._evidence_owned_by_other(db, cid, proj_id):
+                return None
+            previa = db.execute("SELECT sha256, orig_sha256, size_bytes, storage, object_key, created_at FROM evidence_images "
+                                "WHERE compound_id=? AND project_id=?", (cid, proj_id)).fetchone()
         recibido = hashlib.sha256(raw).hexdigest()
-        previa = db.execute("SELECT sha256, orig_sha256, size_bytes, storage, object_key, created_at FROM evidence_images "
-                            "WHERE compound_id=? AND project_id=?", (cid, proj_id)).fetchone()
         if previa and recibido in (previa["sha256"], previa["orig_sha256"]):
             return {"sha256": previa["sha256"], "sha256_recibido": recibido, "size": int(previa["size_bytes"] or len(raw)),
                     "alta": False, "igual": True, "anterior": previa["sha256"], "created_at": previa["created_at"],
@@ -5757,7 +5922,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         except _AlmacenamientoCaido:
             return self._send_json(503, {"ok": False, "reason": "almacenamiento",
                                          "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
-        return self._send_json(200, {"ok": True, "images": images})
+        return self._send_json(200, {"ok": True, "images": images}, comprimir=False)
 
     def _api_evidence_historia(self, proj_id, user):
         """GET /api/projects/{id}/evidence-historia — lo que necesita el anexo de evidencias (AEX) para contar la custodia:
@@ -5845,19 +6010,22 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not isinstance(ids, list) or not ids or len(ids) > 25:
             return self._send_json(400, {"ok": False, "error": "ids debe ser una lista de 1 a 25"})
         results = {}
-        for cid in ids:
-            if not isinstance(cid, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', cid):
-                continue
-            row = db.execute(
-                "SELECT data, storage, object_key, mime FROM evidence_images WHERE compound_id=? AND project_id=?",
-                (cid, proj_id)
-            ).fetchone()
+        validos = [c for c in ids if isinstance(c, str) and re.match(r'^[a-zA-Z0-9_-]{1,300}$', c)]
+        filas = {}
+        if validos:       # UNA consulta para toda la tanda (antes una por id); mismo filtro por proyecto
+            marcas = ",".join("?" for _ in validos)
+            for r in db.execute(
+                    "SELECT compound_id, data, storage, object_key, mime FROM evidence_images "
+                    f"WHERE project_id=? AND compound_id IN ({marcas})", (proj_id,) + tuple(validos)).fetchall():
+                filas[r["compound_id"]] = r
+        for cid in validos:
+            row = filas.get(cid)
             try:
                 results[cid] = (self._evidencia_data_uri(row) if row else None) or None
             except _AlmacenamientoCaido:
                 return self._send_json(503, {"ok": False, "reason": "almacenamiento",
                                              "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
-        return self._send_json(200, {"ok": True, "results": results})
+        return self._send_json(200, {"ok": True, "results": results}, comprimir=False)
 
     def _api_evidence_image_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{compound_id} — una imagen."""
@@ -5871,6 +6039,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         ).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Imagen no encontrada"})
+        # Revalidacion ANTES de leer la imagen (disco/R2/base): ya paso el permiso y la fila es de este proyecto, asi que
+        # el 304 no revela nada a quien no tiene acceso. Solo con huella guardada; sin ella se calcula leyendo la imagen.
+        if row["sha256"]:
+            etag_rapido = '"' + row["sha256"] + '"'
+            if (self.headers.get("If-None-Match") or "").strip() == etag_rapido:
+                self.send_response(304)
+                self.send_header("ETag", etag_rapido)
+                self.send_header("Cache-Control", "private, no-cache")
+                _add_sec_headers(self)
+                self.end_headers()
+                return
         try:
             resolved = self._evidencia_data_uri(row)
         except _AlmacenamientoCaido:
@@ -5889,7 +6068,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         self._etag_pendiente = etag
         return self._send_json(200, {"ok": True, "compound_id": compound_id, "data": resolved,
-                                     "sha256": etag.strip('"')})
+                                     "sha256": etag.strip('"')}, comprimir=False)
 
     def _api_evidence_images_upload(self, proj_id, user):
         """POST /api/projects/{id}/evidence — subida masiva {images: {cid: dataUri}}."""
@@ -5906,15 +6085,18 @@ class SyncHandler(BaseHTTPRequestHandler):
         now = time.time()
         saved = 0
         lote = list(images.items())[:500]  # cap 500 imágenes por llamada
+        # Una sola consulta (por tandas) con la fila de cada id: sirve para la propiedad, la existencia y, despues,
+        # para la fila previa de _store_evidence (antes eran 3 consultas por imagen).
+        cids_lote = [str(c)[:300] for c, _ in lote]
+        previas = _evidencias_por_id(db, cids_lote)
         # Todo o nada: si algún identificador es de otro proyecto se rechaza el pedido entero, sin guardar nada.
-        if any(not _evidencia_es_del_proyecto(proj_id, str(cid)[:300])
-               or self._evidence_owned_by_other(db, str(cid)[:300], proj_id) for cid, _ in lote):
+        if any(not _evidencia_es_del_proyecto(proj_id, c)
+               or (c in previas and previas[c]["project_id"] != proj_id) for c in cids_lote):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         # Evidencia de una prueba o un proyecto finalizado: se rechaza el pedido entero (todo o nada).
         estado = _estado_finalizado(db, proj_id)
-        for cid, _ in lote:
-            bloqueo = _evidencia_bloqueada(estado, proj_id, str(cid)[:300],
-                                           _evidencia_existe(db, proj_id, str(cid)[:300]))
+        for c in cids_lote:
+            bloqueo = _evidencia_bloqueada(estado, proj_id, c, c in previas)
             if bloqueo:
                 return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         # Tipo real por la firma de los bytes (no por lo que diga el data URI): todo o nada.
@@ -5946,8 +6128,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(415, {"ok": False, "reason": "tipo_no_admitido", "ids": rotas[:20], "error": (
                 f"{len(rotas)} archivo(s) llegaron dañados y no se pudieron leer: no se guardó ninguno.")})
         altas, reemplazos, huellas = [], [], {}
+        previas_store = {c: previas.get(c) for c in cids_lote}      # None = no existe todavia
         for cid, raw in decodificadas:
-            res = self._store_evidence(db, cid, proj_id, raw, evidence_store.tipo_por_firma(raw), user, now)
+            res = self._store_evidence(db, cid, proj_id, raw, evidence_store.tipo_por_firma(raw), user, now,
+                                       previas=previas_store)
+            previas_store.pop(cid, None)    # ya se escribio: un id repetido tras el recorte a 300 caracteres se vuelve a consultar
             if res is None:
                 continue
             saved += 1
@@ -6452,13 +6637,21 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(status, body)
 
     @staticmethod
-    def _doc_public(row, with_content: bool) -> dict:
-        """Forma publica de una fila de documents para la API. doc_type siempre en mayusculas."""
-        content = _doc_content(row)
-        doc_sec = content.get("document") if isinstance(content, dict) else None
-        dv = doc_sec.get("version") if isinstance(doc_sec, dict) else None
+    def _doc_public(row, with_content: bool, meta=None) -> dict:
+        """Forma publica de una fila de documents para la API. doc_type siempre en mayusculas.
+        `meta` = (document.version, codigo derivado) ya calculado (listados con filas ligeras, sin json_data)."""
+        if meta is not None and not with_content:
+            content = None
+            dv = meta[0]
+            _c = row["code"]
+            codigo = _c if (isinstance(_c, str) and _c.strip()) else meta[1]
+        else:
+            content = _doc_content(row)
+            doc_sec = content.get("document") if isinstance(content, dict) else None
+            dv = doc_sec.get("version") if isinstance(doc_sec, dict) else None
+            codigo = _row_code(row)
         d = {
-            "id": row["id"], "doc_type": str(row["doc_type"] or "").upper(), "code": _row_code(row),
+            "id": row["id"], "doc_type": str(row["doc_type"] or "").upper(), "code": codigo,
             "title": row["title"], "file_name": row["file_name"], "version": row["version"],
             "doc_version": dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None,
             "rev": int(row["rev"] or 1), "status": row["status"],
@@ -6477,12 +6670,13 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         _heal_null_codes(db, proj_id)
         rows = db.execute(
-            "SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)
+            f"SELECT {_DOC_LIGERAS} FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)
         ).fetchall()
         tipos_visibles = _tipos_documento_visibles(user)     # el analista solo ve los protocolos
         if tipos_visibles is not None:
             rows = [r for r in rows if str(r["doc_type"] or "").upper() in tipos_visibles]
-        docs = [self._doc_public(r, False) for r in rows]
+        metas = _docs_meta(db, rows)
+        docs = [self._doc_public(r, False, metas[r["id"]]) for r in rows]
         nombres_sa = _nombres_superadmin(db)
         for d in docs:
             d["updated_by"] = _enmascarar_actor(d.get("updated_by"), user, nombres_sa)
@@ -7798,17 +7992,47 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         ctype = _STATIC_ALLOWED[ext]
 
-        with open(full_path, "rb") as f:
-            data = f.read()
+        try:
+            st = os.stat(full_path)
+        except OSError:
+            self.send_response(404)
+            _add_sec_headers(self)
+            self.end_headers()
+            return
+        # Validador por mtime+tamano: el navegador revalida siempre (no-cache) y el
+        # servidor contesta 304 sin leer el archivo mientras no cambie.
+        etag_base = '%x-%x' % (st.st_mtime_ns, st.st_size)
+        quiere_gzip = (ext in _STATIC_COMPRIMIBLES
+                       and _acepta_gzip(self.headers.get("Accept-Encoding", "")))
+        etag = '"%s%s"' % (etag_base, "-gz" if quiere_gzip else "")
 
+        _is_captura_html = path.startswith("/captura/") and ext == ".html"
+
+        def _cabeceras_comunes():
+            self.send_header("ETag", etag)
+            # Revalida siempre: nunca sirve una version vieja. (Sin max-age/immutable ni
+            # siquiera con ?v=: las versiones se bumpean a mano y un olvido serviria JS viejo.)
+            self.send_header("Cache-Control", "no-cache")
+            if ext in _STATIC_COMPRIMIBLES:
+                self.send_header("Vary", "Accept-Encoding")
+            _add_sec_headers(self, html=(ext == ".html"), allow_camera=_is_captura_html)
+
+        if _etag_coincide(self.headers.get("If-None-Match", ""), etag):
+            self.send_response(304)
+            _cabeceras_comunes()
+            self.end_headers()
+            return
+
+        data, gz = _static_contenido(full_path, st, ext in _STATIC_COMPRIMIBLES)
+        cuerpo = gz if (quiere_gzip and gz is not None) else data
         self.send_response(200)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-        _is_captura_html = path.startswith("/captura/") and ext == ".html"
-        _add_sec_headers(self, html=(ext == ".html"), allow_camera=_is_captura_html)
+        self.send_header("Content-Length", str(len(cuerpo)))
+        if cuerpo is not data:
+            self.send_header("Content-Encoding", "gzip")
+        _cabeceras_comunes()
         self.end_headers()
-        self.wfile.write(data)
+        self.wfile.write(cuerpo)
 
     # ---------- HTTP methods ----------
 
