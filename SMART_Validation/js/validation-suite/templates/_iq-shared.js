@@ -618,11 +618,13 @@
                     margin: [0, 0, 0, 6]
                 }
             ];
-            if (schemaModo !== 'procedimiento' && tc.resultadoObservado) {
+            // IQ: el generador escribe criterioObservado; resultadoObservado es el nombre viejo (se acepta si no esta el nuevo). Nunca los dos.
+            const observadoIq = tc.criterioObservado || tc.resultadoObservado;
+            if (schemaModo !== 'procedimiento' && observadoIq) {
                 stack.push({
                     text: [
                         { text: 'Resultado observado: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
-                        { text: tc.resultadoObservado, fontSize: T.tamano.tabla, color: C.text, italics: true }
+                        { text: observadoIq, fontSize: T.tamano.tabla, color: C.text, italics: true }
                     ]
                 });
             }
