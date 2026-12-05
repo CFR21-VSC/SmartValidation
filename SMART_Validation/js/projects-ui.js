@@ -500,8 +500,16 @@
         }
         const modal = document.getElementById('modalEditProject');
         if (!modal) return;
-        const snap     = JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
-        const si       = snap.systemInfo || {};
+        // Datos VIVOS del proyecto: con el navegador lleno la copia de disco puede estar vieja y, al guardar, se escribiria sobre
+        // lo vivo. Orden: estado vivo de la pantalla -> copia en memoria -> disco (ultimo recurso).
+        let snap = null;
+        try { if (typeof global.estadoVivoDelProyecto === 'function') snap = global.estadoVivoDelProyecto(); } catch (_) { snap = null; }
+        if (!snap) {
+            const _idE = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
+            const _memE = (_storage() && _storage().getCopiaMem && _idE) ? _storage().getCopiaMem(_idE) : null;
+            try { snap = JSON.parse(_memE || localStorage.getItem('vscTestsData_v3') || '{}'); } catch (_) { snap = {}; }
+        }
+        const si       = (snap && snap.systemInfo) || {};
         const projName = document.querySelector('.proj-chip-name');
 
         document.getElementById('epName').value        = (projName && projName.textContent !== '—') ? projName.textContent : '';
