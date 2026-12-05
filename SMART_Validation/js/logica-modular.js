@@ -2710,6 +2710,7 @@ async function clearCache() {
  * Exportar sesión como archivo JSON
  */
 async function exportSessionJSON() {
+    const _precargadas = [];   // lo que cargo la precarga de esta exportacion: se suelta al terminar
     try {
         // Validar campos obligatorios
         if (!validateSystemInfo()) {
@@ -2734,7 +2735,7 @@ async function exportSessionJSON() {
         // (memoria) o, como mucho, el <img> ya renderizado en el DOM: una evidencia real que
         // el usuario nunca hubiera scrolleado en esta sesión quedaba afuera del JSON
         // descargado en silencio, aunque existiera en el servidor.
-        await precargarImagenesEvidenciaFaltantes(tests);
+        await precargarImagenesEvidenciaFaltantes(tests, _precargadas);
 
         // CRÍTICO: Recolectar imágenes desde el DOM antes de exportar
         const testsWithImages = tests.map(test => {
@@ -2824,6 +2825,8 @@ async function exportSessionJSON() {
     } catch (error) {
     // //         console.error('Error exportando JSON:', error);
         showNotification('Error al exportar sesión', 'error');
+    } finally {
+        liberarImagenesPrecargadas(_precargadas);
     }
 }
 
@@ -3610,7 +3613,9 @@ function normalizeDictamen(estado) {
  * ningún beneficio real ya que el browser igual serializa por su límite de conexiones por
  * origen. Muta los objetos evidence en el lugar; no devuelve nada.
  */
-async function precargarImagenesEvidenciaFaltantes(testsAEvaluar) {
+async function precargarImagenesEvidenciaFaltantes(testsAEvaluar, registro) {
+    // `registro` (opcional, arreglo): recibe lo que ESTA precarga puso en memoria, para soltarlo al terminar la exportacion
+    // (liberarImagenesPrecargadas). Sin el, el comportamiento es el de siempre.
     const pendientes = [];
     (testsAEvaluar || []).forEach(t => {
         (t.evidences || []).forEach(ev => {
@@ -3628,10 +3633,38 @@ async function precargarImagenesEvidenciaFaltantes(testsAEvaluar) {
     for (let i = 0; i < pendientes.length; i += LOTE) {
         const lote = pendientes.slice(i, i + LOTE);
         const datos = await Promise.all(lote.map(p => loadEvidenceImage(p.test, p.ev).catch(() => null)));
-        datos.forEach((data, j) => { if (data) lote[j].ev.image = data; });
+        datos.forEach((data, j) => {
+            if (!data) return;
+            const { ev, test } = lote[j];
+            if (Array.isArray(registro)) registro.push({ ev, imageId: evidenceImageKey(test, ev), data, previo: ev.image });
+            ev.image = data;
+        });
     }
 }
 window.precargarImagenesEvidenciaFaltantes = precargarImagenesEvidenciaFaltantes;
+
+/**
+ * Suelta de la memoria las imagenes que cargo una precarga (ev.image vuelve a su estado previo). No suelta las que el usuario
+ * cambio mientras tanto (ev.image ya no es lo que cargo la precarga) ni las que todavia no tienen copia confirmada fuera de
+ * memoria (subiendo, pendientes, rechazadas o retenidas en memoria). Las imagenes que ya estaban cargadas nunca estan en el registro.
+ */
+function liberarImagenesPrecargadas(registro) {
+    if (!Array.isArray(registro)) return 0;
+    let n = 0;
+    for (const r of registro) {
+        try {
+            if (!r || !r.ev || r.ev.image !== r.data) continue;
+            const est = _estadoImagenes.get(r.imageId);
+            if (est && (est.estado === 'subiendo' || est.estado === 'pendiente' || est.estado === 'error')) continue;
+            if (_evidMemoria.has('evidence:' + r.imageId) || _cadenaSubida.has(r.imageId)) continue;
+            if (r.previo === undefined) delete r.ev.image; else r.ev.image = r.previo;
+            n++;
+        } catch (_) { /* ante la duda queda en memoria */ }
+    }
+    registro.length = 0;
+    return n;
+}
+window.liberarImagenesPrecargadas = liberarImagenesPrecargadas;
 
 /**
  * Cada anexo/PDF cierra UN solo protocolo (uno de IQ, otro de OQ): si hay más de un protocolo con pruebas, se pregunta cuál.
@@ -3671,6 +3704,11 @@ window.setProtocoloActivo = (id) => { activeProtocolId = id; };
 window.getProtocoloActivo = () => activeProtocolId;
 
 async function buildAexFromGestor() {
+    const precargadas = [];   // lo que cargo la precarga de este armado: el AEX ya lleva sus propias copias; en memoria viva se suelta al terminar
+    try { return await _buildAexFromGestor(precargadas); }
+    finally { liberarImagenesPrecargadas(precargadas); }
+}
+async function _buildAexFromGestor(precargadas) {
     const VS = window.ValidationSuite;
     const ahora = new Date();
     // Fecha LOCAL (toISOString da la de UTC: de noche en Argentina ya es "mañana") y en texto "2 noviembre 2026", que el
@@ -3710,7 +3748,7 @@ async function buildAexFromGestor() {
     const _codigoCaso = (t) => _codigosCaso.get(t) || String(t.tcId || '').trim();
     const totalEvidencias = testsAlcance.reduce((sum, t) => sum + (Array.isArray(t.evidences) ? t.evidences.filter(ev => !ev.isEmpty).length : 0), 0);
 
-    await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
+    await precargarImagenesEvidenciaFaltantes(testsConEvidencia, precargadas);
 
     // Huella de cada evidencia: SHA-256 de los bytes EXACTOS de la imagen guardada (la que se sube al servidor), calculada al
     // exportar: siempre refleja la imagen vigente (si se edita o se reemplaza, cambia) y sirve igual para evidencias viejas
