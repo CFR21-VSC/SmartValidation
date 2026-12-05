@@ -270,7 +270,8 @@
         pushMeta('Referencia', ev.criterioRef);
         pushMeta('TC asociado', ev.testCaseRef || tcId);
         pushMeta('Ejecutor', ev.executor);
-        pushMeta('Fecha captura', ev.captureTimestamp || ev.timestamp);
+        // captureTimestamp = captura real (EXIF o declarada); sin ella, timestamp es la fecha de carga al sistema
+        pushMeta(ev.captureTimestamp ? 'Fecha captura' : 'Fecha de carga', ev.captureTimestamp || ev.timestamp);
         pushMeta('Archivo origen', ev.originalFileName || ev.fileName);
         pushMeta('Dimensiones', ev.dimensions
             ? (ev.dimensions.width + ' × ' + ev.dimensions.height + ' px')

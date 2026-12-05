@@ -279,6 +279,7 @@
                         rol: ev.rolPrueba || '',
                         ejecutor: ev.ejecutor || '',
                         timestamp: ev.captureTimestamp || ev.timestamp || '',
+                        captureTimestamp: ev.captureTimestamp || '',   // vacío = `timestamp` es la fecha de carga, no la de captura
                         camera: ev.cameraModel
                             ? ((ev.cameraMake ? ev.cameraMake + ' ' : '') + ev.cameraModel)
                             : '',
@@ -587,7 +588,7 @@
                     { width: 'auto', text: ev.criterioRef || '—', fontSize: TS.chico, color: TC.texto, margin: [2, 0, 8, 0] },
                     { width: 'auto', text: 'Ejecutor: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
                     { width: 'auto', text: ev.ejecutor || ev.usuario || '—', fontSize: TS.chico, color: TC.texto, margin: [2, 0, 8, 0] },
-                    { width: 'auto', text: 'Fecha: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
+                    { width: 'auto', text: (ev.captureTimestamp ? 'Fecha de captura: ' : 'Fecha de carga: '), fontSize: TS.chico, bold: true, color: TC.textoSuave },
                     { width: '*', text: (ev.timestamp || '—').toString().substring(0, 19), fontSize: TS.chico, color: TC.texto, margin: [2, 0, 0, 0] }
                 ],
                 margin: [0, 0, 0, 2]

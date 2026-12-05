@@ -450,7 +450,7 @@ function _pdfTablaEvidencias(grupos, ejecutorPorDefecto, opciones) {
                 celdaDesc,
                 _pdfResultadoCelda(evidence.resultado, { fontSize: PDF_TEMA.tabla(N).fontSize }),
                 _pdfCelda(N, evidence.executor || (o.ejecutorDe && o.ejecutorDe(evidence)) || ejecutorPorDefecto || 'N/A'),
-                _pdfCelda(N, _pdfFechaHora(evidence.captureTimestamp || evidence.timestamp), { alignment: 'center' })
+                _pdfCelda(N, _pdfFechaHora(evidence.captureTimestamp || evidence.timestamp) + (!evidence.captureTimestamp && evidence.timestamp ? ' (carga)' : ''), { alignment: 'center' })   // sin fecha de captura es la de carga: se aclara
             ]);
         });
     });
@@ -579,7 +579,8 @@ function _pdfFichaCaptura(evidence, contextInfo, anchoRotulo) {
         ejec.push({ l: 'Dimensiones', v: `${evidence.rows || 0} filas × ${evidence.cols || 0} columnas` });
         ejec.push({ l: 'Tipo', v: 'TABLA' });
     } else if (evidence.captureTimestamp || evidence.timestamp) {
-        ejec.push({ l: 'Fecha captura', v: _pdfFechaHora(evidence.captureTimestamp || evidence.timestamp) });
+        // `captureTimestamp` es la fecha de captura real; sin ella, `timestamp` es la de carga al sistema y se rotula como tal
+        ejec.push({ l: evidence.captureTimestamp ? 'Fecha captura' : 'Fecha de carga', v: _pdfFechaHora(evidence.captureTimestamp || evidence.timestamp) });
     }
     if (!esTabla && evidence.dimensions) {
         let dimensionsText;

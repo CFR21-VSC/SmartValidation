@@ -233,7 +233,8 @@
         pushMeta('Referencia', ev.criterioRef);
         pushMeta('TC asociado', ev.testCaseRef || tcId);
         pushMeta('Ejecutor', ev.executor);
-        pushMeta('Fecha captura', ev.captureTimestamp || ev.timestamp);
+        // captureTimestamp = captura real (EXIF o declarada); sin ella, timestamp es la fecha de carga al sistema
+        pushMeta(ev.captureTimestamp ? 'Fecha captura' : 'Fecha de carga', ev.captureTimestamp || ev.timestamp);
         pushMeta('Archivo origen', ev.originalFileName || ev.fileName);
         // Solo si hay ancho y alto reales (antes salía «undefined × undefined px» cuando el objeto venía vacío)
         pushMeta('Dimensiones', (ev.dimensions && Number(ev.dimensions.width) > 0 && Number(ev.dimensions.height) > 0)

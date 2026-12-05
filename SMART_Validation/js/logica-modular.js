@@ -5212,7 +5212,7 @@ async function executeZipExport() {
                 const fecha = evidence.captureTimestamp || evidence.timestamp;
                 const fechaStr = fechaLegible(fecha);
                 indexContent.push(`    Archivo: ${imgFileName}`);
-                let lineaInfo = `       Operacion: ${evidence.operacion || 'N/A'} | Resultado: ${evidence.resultado || 'Sin resultado'} | Fecha: ${fechaStr}`;
+                let lineaInfo = `       Operacion: ${evidence.operacion || 'N/A'} | Resultado: ${evidence.resultado || 'Sin resultado'} | ${fechaStr === '—' ? 'Fecha' : (evidence.captureTimestamp ? 'Fecha de captura' : 'Fecha de carga')}: ${fechaStr}`;
                 if (evidence.usuarioPrueba || evidence.rolPrueba || evidence.testCaseRef) {
                     const datosLinea = [];
                     if (evidence.usuarioPrueba) datosLinea.push(`Usuario: ${evidence.usuarioPrueba}`);
@@ -7805,7 +7805,8 @@ function openEvidenceFullsize(testId, step) {
     const meta = [];
     if (evidence.description) meta.push(escapeHtml(evidence.description));
     if (evidence.captureTimestamp || evidence.timestamp) {
-        meta.push('Captura: ' + formatDateTime24h(evidence.captureTimestamp || evidence.timestamp));
+        // Sin fecha de captura, `timestamp` es la de carga al sistema: no se rotula «Captura»
+        meta.push((evidence.captureTimestamp ? 'Captura: ' : 'Carga: ') + formatDateTime24h(evidence.captureTimestamp || evidence.timestamp));
     }
     if (evidence.dimensions) meta.push('Dimensiones: ' + escapeHtml(evidence.dimensions));
     if (evidence.size) meta.push('Tamaño: ' + escapeHtml(evidence.size));
@@ -8022,7 +8023,7 @@ function renderEvidenceItem(evidence, index, test) {
                 ${evidence.captureTimestamp
                     ? `<span class="ej-meta-captura" title="Momento de la captura de pantalla">Captura: ${formatDateTime24h(evidence.captureTimestamp)}</span>`
                     : evidence.timestamp
-                        ? `<span>Fecha: ${formatDateTime24h(evidence.timestamp)}</span>`
+                        ? `<span title="Momento en que se cargó al sistema">Carga: ${formatDateTime24h(evidence.timestamp)}</span>`
                         : ''}
                 <span>Tamaño: ${escUsuario(evidence.size || 'N/A')}</span>
                 <span>Dimensiones: ${escUsuario(evidence.dimensions || 'N/A')}</span>
@@ -9318,11 +9319,11 @@ async function confirmEvidence() {
         drpAlert('La operacion/funcion probada es obligatoria', 'Campo requerido', 'warning');
         return;
     }
-    // Calcular siguiente paso
     if (!resultado) {
         drpAlert('Elegí el resultado del paso: no se supone ninguno', 'Campo requerido', 'warning');
         return;
     }
+    // Calcular siguiente paso
     const nextStep = test.evidences.length + 1;
 
     // Crear evidencia
@@ -12065,11 +12066,11 @@ function finalizeProject() {
         showNotification('Debes ingresar una conclusión', 'error');
         return;
     }
-
     if (!resultado) {
         showNotification('Elegí el resultado del protocolo', 'error');
         return;
     }
+
     projectData.finalized = true;
     projectData.conclusion = conclusion;
     projectData.resultado = resultado;
@@ -12103,11 +12104,11 @@ function finalizeProtocolFromModal() {
         showNotification('Debes ingresar una conclusión', 'error');
         return;
     }
-    protocol.finalized = true;
     if (!resultado) {
         showNotification('Elegí el resultado del protocolo', 'error');
         return;
     }
+    protocol.finalized = true;
     protocol.conclusion = conclusion.trim();
     protocol.resultado = resultado || '';
     protocol.finalizedDate = new Date().toISOString();
