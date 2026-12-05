@@ -11,7 +11,13 @@ const CUENTA_SINTETICA = [
   ['Sistema de Categorización GAMP 5', 'Sistema de Gestión de Muestra'],
   ['DRP-SIS-001', 'MUE-SIS-001'],
   ['Ana Pérez', 'Persona de Muestra A'],
-  ['Carlos Rodríguez', 'Persona de Muestra B']
+  ['Carlos Rodríguez', 'Persona de Muestra B'],
+  ['Laura Martínez', 'Persona de Muestra C'],
+  ['A. Pérez', 'Persona de Muestra A'],
+  ['DRP-GAMP Categorizador', 'Sistema de Muestra'],
+  ['categorizador.example.com', 'sistema.example.com'],
+  ['lmartinez@extexample.com', 'usuario.muestra@ext-example.com'],
+  ['lmartinez@ext-example.com', 'usuario.muestra@ext-example.com']
 ];
 
 // Aplica los reemplazos sinteticos a todo el JSON (sin tocar el fixture en disco).
