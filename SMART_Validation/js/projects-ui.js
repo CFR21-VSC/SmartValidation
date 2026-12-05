@@ -698,6 +698,8 @@
     }
 
     async function handleProjectExport(id) {
+        if (!confirm('Este archivo lleva los datos del proyecto (pruebas, documentos y los datos de cada evidencia), pero NO las imágenes de las evidencias.\n\n' +
+                     'Al importarlo en otro lugar, esas evidencias quedarán sin imagen (pendientes de volver a capturar).\n\n¿Exportar igual?')) return;
         try { await VS.projects.exportProject(id); }
         catch (e) { alert('Error exportando: ' + e.message); }
     }
@@ -714,7 +716,13 @@
             const data = JSON.parse(text);
             const entry = await VS.projects.importProject(data);
             await refresh();
-            alert('Proyecto importado: "' + entry.name + '". Podes abrirlo desde la grilla.');
+            const r = entry._resultadoImportacion || {};
+            const lineas = [];
+            if (r.subido === false) lineas.push('Importado en este navegador, no se pudo subir al servidor' + (r.motivo ? ' (' + r.motivo + ')' : '') + ': no se verá desde otros navegadores hasta que se suba.');
+            else lineas.push('Proyecto importado: "' + entry.name + '". Podés abrirlo desde la grilla.');
+            if (r.subido !== false && r.documentosSinSubir) lineas.push(r.documentosSinSubir + ' documento(s) no se pudieron subir al servidor; se reintentan al abrir el proyecto.');
+            if (r.evidenciasSinImagen) lineas.push(r.evidenciasSinImagen + ' evidencia(s) quedaron sin imagen: el archivo no incluye imágenes. Figuran como pendientes con su descripción.');
+            alert(lineas.join('\n\n'));
         } catch (e) { alert('Error importando: ' + e.message); }
     }
 
