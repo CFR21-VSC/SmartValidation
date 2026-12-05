@@ -181,3 +181,43 @@ def test_listado_de_documentos_no_reparsea_cada_documento(ent):
     r3, l3 = ent.medir(listar)
     assert r3.json()["documents"][1]["doc_version"] == "9.9" and r3.json()["documents"][1]["rev"] == 2
     assert len([l for l in l3 if l.startswith("loads")]) == 1, l3
+
+
+def test_autoguardado_identico_de_ejecucion_no_escribe(ent):
+    ruta = f"/api/projects/{P}/executions/PLA-077"
+    cuerpo = {"status": "pass", "notes": "n", "observations": "{}", "finalized": 0, "evidence_ids": [cid("pre1")]}
+
+    def fila():
+        c = sqlite3.connect(ent.db)
+        try:
+            return c.execute("SELECT status, notes, executed_by, executed_at, updated_at FROM test_executions "
+                             "WHERE id=?", (f"{P}_PLA-077",)).fetchone()
+        finally:
+            c.close()
+
+    def auditoria():
+        c = sqlite3.connect(ent.db)
+        try:
+            return c.execute("SELECT COUNT(*) FROM audit_events WHERE project_id=?", (P,)).fetchone()[0]
+        finally:
+            c.close()
+    assert ent.llamar("ana", "POST", ruta, json=cuerpo).json()["ok"]
+    f1, a1 = fila(), auditoria()
+    import time as _t
+    _t.sleep(0.05)
+    r, lin = ent.medir(lambda: ent.llamar("ana", "POST", ruta, json=cuerpo))
+    assert r.status_code == 200 and r.json()["ok"] and "updated_at" in r.json()
+    assert fila() == f1 and auditoria() == a1                         # nada cambio: ni updated_at ni auditoria
+    assert not [l for l in lin if l.startswith(("sql INSERT INTO test_executions", "sql UPDATE test_executions"))]
+    # un cambio real (aunque sea de espacios) si se escribe y mueve updated_at
+    r = ent.llamar("ana", "POST", ruta, json={**cuerpo, "notes": "n "})
+    f2 = fila()
+    assert r.json()["ok"] and f2[1] == "n " and f2[4] > f1[4]
+    # cambio de resultado: se escribe, se audita y cambia quien/cuando ejecuto como siempre
+    assert ent.llamar("ana", "POST", ruta, json={**cuerpo, "status": "fail"}).json()["ok"]
+    assert fila()[0] == "fail" and auditoria() == a1 + 1
+    # otra persona reenviando lo mismo: no pisa a quien ejecuto ni escribe
+    sembrar_usuario(ent.db, "bea", "analyst")
+    dar_acceso(ent.db, "bea", P)
+    f3 = fila()
+    assert ent.llamar("bea", "POST", ruta, json={**cuerpo, "status": "fail"}).json()["ok"] and fila() == f3

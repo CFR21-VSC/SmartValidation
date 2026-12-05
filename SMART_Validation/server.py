@@ -891,6 +891,23 @@ def _ejecucion_identica(prev, status, data, evidence_ids, finalized) -> bool:
             and bool(prev["finalized"]) == bool(finalized))
 
 
+def _ejecucion_igual_exacta(prev, status, data, evidence_ids, finalized) -> bool:
+    """True si guardar lo que llega dejaria la fila EXACTAMENTE como esta (autoguardado que reenvia la prueba activa sin
+    cambios): mismos valores sin normalizar, mismas evidencias serializadas igual, misma marca y ya con quien ejecuto.
+    Es mas estricta que _ejecucion_identica (que ignora espacios): ante la menor duda devuelve False y se escribe."""
+    try:
+        notas, obs = data.get("notes"), data.get("observations")
+        for v in (status, notas, obs):
+            if v is not None and not isinstance(v, str):
+                return False
+        return (prev["status"] == status and prev["notes"] == notas and prev["observations"] == obs
+                and prev["evidence_ids"] == json.dumps(evidence_ids)
+                and int(prev["finalized"] or 0) == int(finalized)
+                and bool(prev["executed_by"]) and prev["executed_at"] is not None)
+    except Exception:
+        return False
+
+
 def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
     return bool(db.execute("SELECT 1 FROM evidence_images WHERE compound_id=? AND project_id=?",
                            (str(compound_id)[:300], proj_id)).fetchone())
@@ -5566,6 +5583,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(409, {"ok": False, "reason": "finalizado",
                                              "error": f"La prueba {test_id} está finalizada: no se pueden cambiar sus datos. "
                                                       "Reabrila primero."})
+            # Autoguardado idempotente: si la fila ya esta exactamente asi, no se escribe (ni se mueve updated_at). No hay
+            # nada que auditar (la auditoria de abajo solo registra cambios de resultado, finalizacion o evidencias).
+            if prev and _ejecucion_igual_exacta(prev, status, data, evidence_ids, finalized):
+                db.execute("ROLLBACK")
+                return self._send_json(200, {"ok": True, "updated_at": now})
             # Quien ejecutó y cuándo lo pone el servidor: se fija al recibir el resultado y no se pisa con guardados
             # posteriores (autoguardados, otra persona) mientras el resultado no cambie. `executed_at` del cliente se ignora.
             mismo_resultado = bool(prev) and str(prev["status"] or "").strip() == str(status or "").strip()
