@@ -9272,6 +9272,10 @@ SyncHandler.send_response = _con_descarte(SyncHandler.send_response)
 class _BoundedServer(ThreadingHTTPServer):
     """ThreadingHTTPServer with a hard cap on concurrent request threads."""
     daemon_threads = True
+    # Cola de conexiones pendientes de accept(): el valor de socketserver (5) se desborda con 20 pedidos simultaneos
+    # (el kernel descarta el ACK y el cliente reintenta tras >= 1 s; el reenvio de puertos de Docker Desktop corta
+    # esas conexiones sin responder). El kernel la acota con net.core.somaxconn.
+    request_queue_size = 128
     _semaphore = threading.Semaphore(_MAX_THREADS)
     # Windows: SO_REUSEADDR deja abrir un puerto que otro proceso ya atiende (queda vivo pero sin
     # recibir nada); alli se usa exclusividad. Linux/Docker conserva reuse_address (reinicio rapido, TIME_WAIT).

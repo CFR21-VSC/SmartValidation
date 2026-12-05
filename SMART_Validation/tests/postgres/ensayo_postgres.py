@@ -460,7 +460,7 @@ def punto4(ctx):
     ganadores = [i for i, (e, _) in enumerate(res) if e == 200]
     conflictos = [i for i, (e, j) in enumerate(res) if e == 409 and j.get("conflict")]
     anotar(4, "exactamente un 200 y 19 conflictos 409, ningun 500 ni otro codigo", len(ganadores) == 1 and len(conflictos) == 19,
-           f"codigos: {cuenta}")
+           f"codigos: {cuenta}; errores: {[j.get('error') for e, j in res if e == 0][:3]}")
     est, js, _ = adm.llamar("GET", f"/api/projects/{pid}/snapshot")
     marca = js["snapshot"].get("marca")
     anotar(4, "el servidor conserva lo del unico ganador", len(ganadores) == 1 and marca == f"escritor-{ganadores[0]}",
