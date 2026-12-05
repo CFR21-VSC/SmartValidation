@@ -2699,6 +2699,7 @@ def _bridge_get_sealed_signers(proj_id: str) -> list | None:
                 if e is not None:
                     e["phase"] = "review"        # esta clave es solo revision: no puede hacerse pasar por aprobacion
                     lista.append(e)
+            lista = lista[:_SIGNERS_MAX_ENTRIES]  # el tope vale para el total, no para cada clave
     except Exception as e:
         print(f"[people-book] error inesperado: {type(e).__name__}")
         lista = None
