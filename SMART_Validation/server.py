@@ -4559,7 +4559,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 }
                 for d in docs
             ],
-            "workflow": {},  # el cliente completa esto con localStorage antes de descargar
+            # Este archivo lleva SOLO el proyecto y sus documentos: no incluye pruebas, evidencias ni imagenes. Queda dicho
+            # en el propio archivo para que quien lo reciba no lo tome por una copia completa.
+            "workflow": {},
+            "alcance": {"incluye": ["proyecto", "documentos"], "no_incluye": ["pruebas", "evidencias", "imagenes"]},
         }
         proj_name = re.sub(r'[^a-zA-Z0-9_\-]', '_', proj["name"])[:40]
         filename = f"{proj_name}.project.json"
@@ -4625,6 +4628,14 @@ class SyncHandler(BaseHTTPRequestHandler):
         ip = self._get_client_ip()
         if not isinstance(documents, list):
             documents = []
+        # Tope de 500 documentos por importacion: los que pasan de ahi NO se importan y se registran en `skipped`
+        # (antes se recortaban sin dejar rastro).
+        for extra in documents[500:]:
+            e_tipo = extra.get("docType") or extra.get("doc_type") if isinstance(extra, dict) else None
+            e_code = extra.get("code") if isinstance(extra, dict) else None
+            skipped.append({"docType": str(e_tipo)[:40] if e_tipo else None,
+                            "code": e_code if isinstance(e_code, str) else None, "reason": "limite_500_documentos"})
+        reset_to_draft = []        # aprobados (o para revision) en el archivo: la aprobacion vive en Firmas, entran como borrador
         for doc in documents[:500]:
             if not isinstance(doc, dict):
                 skipped.append({"docType": None, "code": None, "reason": "bad_request"})
@@ -4650,6 +4661,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                              requested_status=doc.get("status", "draft"))
             if res.get("ok"):
                 imported += 1
+                pedido = doc.get("status")
+                if isinstance(pedido, str) and pedido.strip() and pedido != _normalize_doc_status(pedido):
+                    reset_to_draft.append({"docType": doc_type, "code": code_out or cand, "status_original": pedido[:40]})
             else:
                 skipped.append({"docType": doc_type, "code": code_out or cand, "reason": res.get("reason") or "internal"})
         try:
@@ -4660,7 +4674,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             """, (
                 new_proj_id, user.get("u"),
                 f"Importó proyecto '{name}' con {imported} doc(s)"
-                + (f", {len(skipped)} omitido(s)" if skipped else ""),
+                + (f", {len(skipped)} omitido(s)" if skipped else "")
+                + (f", {len(reset_to_draft)} pasaron a borrador" if reset_to_draft else ""),
                 ip, now,
             ))
             db.commit()
@@ -4673,6 +4688,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             "project_name": name,
             "doc_count": imported,
             "skipped": skipped,
+            "reset_to_draft": reset_to_draft,
             "workflow": workflow,
         })
 
