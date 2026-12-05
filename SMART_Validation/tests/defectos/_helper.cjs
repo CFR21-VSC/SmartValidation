@@ -11,6 +11,20 @@ const TMP_BASE = require('../_playwright.cjs').tmpBase('dsync');
 
 const libre = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+// Topes de espera: ningun pedido de la prueba espera para siempre (la prueba llego a colgarse mas de una hora).
+const TOPE_FETCH_MS = Number(process.env.SV_TOPE_FETCH_MS) || 30000;
+const TOPE_EVAL_MS = Number(process.env.SV_TOPE_EVAL_MS) || 120000;
+const fetchTope = (url, init, ms) => fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms || TOPE_FETCH_MS) });
+// page.evaluate con tope: si la pagina no contesta en TOPE_EVAL_MS, rechaza (la prueba falla en vez de colgarse).
+function limitarPagina(page, ms) {
+  if (!page || page.__conTope) return page;
+  const orig = page.evaluate.bind(page), tope = ms || TOPE_EVAL_MS;
+  page.evaluate = (fn, arg) => {
+    let t; const corte = new Promise((_, rej) => { t = setTimeout(() => rej(new Error('page.evaluate sin respuesta en ' + tope + ' ms')), tope); });
+    return Promise.race([orig(fn, arg), corte]).finally(() => clearTimeout(t));
+  };
+  page.__conTope = true; return page;
+}
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; return !!c; };
 const info = (m) => console.log('     ' + m);
@@ -34,7 +48,7 @@ async function iniciarServidor(etiqueta, extraEnv) {
   const proc = spawn(PY, ['-u', 'server.py', String(port)], { cwd: SRV, env, stdio: ['ignore', log, log] });
   const base = `http://127.0.0.1:${port}`;
   let arriba = false;
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/health')).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
+  for (let i = 0; i < 100; i++) { try { if ((await fetchTope(base + '/health', null, 5000)).ok) { arriba = true; break; } } catch (_) {} await esperar(300); }
   if (!arriba) { detener({ proc, port }); throw new Error('el servidor no arranco; ver ' + path.join(tmp, 'server.log')); }
   return { proc, port, base, tmp, db: path.join(tmp, 't.db') };
 }
@@ -46,7 +60,7 @@ function detener(s) {
 
 async function verificarMuerto(s) {
   await esperar(500);
-  try { await fetch(`http://127.0.0.1:${s.port}/health`); return false; } catch (_) { return true; }
+  try { await fetchTope(`http://127.0.0.1:${s.port}/health`, null, 5000); return false; } catch (_) { return true; }
 }
 
 // Consulta/modificacion directa a la base AISLADA de la prueba (nunca la real).
@@ -56,10 +70,11 @@ function sql(s, consulta, params) {
   return JSON.parse(execFileSync(PY, ['-I', '-c', code, s.db, consulta, JSON.stringify(params || [])]).toString());
 }
 
-const getJson = async (url, init) => { const r = await fetch(url, init); let j = null; try { j = await r.json(); } catch (_) {} return { status: r.status, json: j }; };
+const getJson = async (url, init) => { const r = await fetchTope(url, init); let j = null; try { j = await r.json(); } catch (_) {} return { status: r.status, json: j }; };
 
 // Alta de proyecto en la app clasica (la pagina recarga sola) y espera del id activo.
 async function crearProyectoEnApp(page, base, nombre) {
+  limitarPagina(page);
   page.on('dialog', d => d.dismiss().catch(() => {}));
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
   await page.evaluate((n) => window.ValidationSuite.projects.createNew({ name: n }).catch(() => {}), nombre);
@@ -72,6 +87,7 @@ async function crearProyectoEnApp(page, base, nombre) {
 
 // Abre un proyecto del servidor en un navegador limpio (switchTo baja el snapshot y rehidrata los documentos).
 async function abrirEnNavegadorLimpio(page, base, pid) {
+  limitarPagina(page);
   page.on('dialog', d => d.dismiss().catch(() => {}));
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
   await page.evaluate((id) => window.ValidationSuite.projects.switchTo(id).catch(() => {}), pid);
@@ -93,5 +109,5 @@ function docUrs(code, ids, titulo) {
     controlCambios: [], matrizAprobaciones: [], trazabilidad: { recibeDe: [], alimentaA: [] } };
 }
 
-module.exports = { PY, SRV, TMP_BASE, esperar, hasta, ok, info, iniciarServidor, detener, verificarMuerto, sql, getJson,
+module.exports = { fetchTope, limitarPagina, PY, SRV, TMP_BASE, esperar, hasta, ok, info, iniciarServidor, detener, verificarMuerto, sql, getJson,
   crearProyectoEnApp, abrirEnNavegadorLimpio, resumen, docUrs, chromium: require('../_playwright.cjs').chromium };

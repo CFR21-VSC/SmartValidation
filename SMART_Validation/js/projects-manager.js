@@ -99,8 +99,20 @@
     function openDB() {
         return new Promise((resolve, reject) => {
             const req = indexedDB.open(DB_NAME, DB_VERSION);
-            req.onerror = () => reject(req.error);
-            req.onsuccess = () => resolve(req.result);
+            let cerrada = false, aviso = null;
+            req.onerror = () => { clearTimeout(aviso); reject(req.error); };
+            // Otra pestaña con la base abierta en una versión anterior impide actualizarla: antes la espera era infinita y sin
+            // aviso. Ahora se avisa y, si no se libera en 10 s, se rechaza con un mensaje claro (si abre más tarde, se cierra).
+            req.onblocked = () => {
+                console.warn('[projects] la base local está bloqueada por otra pestaña');
+                if (aviso) return;
+                aviso = setTimeout(() => { cerrada = true; reject(new Error('La base local está bloqueada por otra pestaña del gestor abierta con una versión anterior: cerrala y reintentá.')); }, 10000);
+            };
+            req.onsuccess = () => {
+                clearTimeout(aviso);
+                if (cerrada) { try { req.result.close(); } catch (_) {} return; }
+                resolve(req.result);
+            };
             req.onupgradeneeded = (e) => {
                 const db = e.target.result;
                 if (!db.objectStoreNames.contains(STORE)) {

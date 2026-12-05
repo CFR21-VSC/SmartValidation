@@ -19,7 +19,7 @@ async function iniciar(etiqueta, extra) { return H.iniciarServidor(etiqueta, { .
 // Pagina con dialogos aceptados (prompt/confirm) y registro de mensajes.
 async function paginaNueva(browser, base, dialogos) {
   const ctx = await browser.newContext({ acceptDownloads: true });
-  const page = await ctx.newPage();
+  const page = H.limitarPagina(await ctx.newPage());
   page.on('dialog', d => { (dialogos || []).push(d.type() + ': ' + d.message().slice(0, 140)); d.accept(d.type() === 'prompt' ? d.defaultValue() : undefined).catch(() => {}); });
   page.on('pageerror', e => console.log('     [pageerror] ' + e.message.slice(0, 160)));
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' }); await esperar(2500);
@@ -92,7 +92,7 @@ async function construir(page, s, nombre) {
     return window.VS.Storage.syncSnapshot(p, snap, 'RT proyecto'); }, r.pid);
   await esperar(2500);
   const br = await page.evaluate(async ([p, logo]) => (await fetch(`/api/projects/${p}/branding`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cliente: 'Partner Logo SA', partner_logo: logo }) })).status, [r.pid, pngLogoDataUrl()]);
+    body: JSON.stringify({ cliente: 'Partner Logo SA', partner_logo: logo }), signal: AbortSignal.timeout(30000) })).status, [r.pid, pngLogoDataUrl()]);
   const now = Date.now() / 1000;
   sql(s, "INSERT INTO users (id, username, display_name, email, role, is_active, created_by, created_at, updated_at) VALUES (?,?,?,?,?,1,'rt',?,?)",
     ['u_cli_rt', 'cliente.rt', 'Cliente RT', 'c@rt.test', 'client', now, now]);
