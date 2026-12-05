@@ -80,10 +80,11 @@
     // Antes existían 3 copias idénticas en iiq.js / ioq.js / ipq.js.
     // ====================================================================
     VS.shared.normalizarEstadoTC = function (estado) {
-        const e = String(estado || '').toUpperCase().trim();
-        if (e === 'PASS' || e === 'PASA') return 'pass';
-        if (e === 'FAIL' || e === 'NO PASA') return 'fail';
-        if (e === 'OBS' || e === 'PASS_OBS' || e === 'PASA CON OBSERVACIONES') return 'obs';
+        // Sin acentos y sin punto final; mismas equivalencias inequivocas que _pdfResultadoNorm (pdf-exportacion.js).
+        const e = String(estado == null ? '' : estado).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/\.$/, '').trim();
+        if (e === 'PASS' || e === 'PASA' || e === 'PASO' || e === 'OK') return 'pass';
+        if (e === 'FAIL' || e === 'NO PASA' || e === 'NO PASO' || e === 'NOK' || e === 'FALLA' || e === 'FALLO' || e === 'NO CUMPLE') return 'fail';
+        if (e === 'OBS' || e === 'PASS_OBS' || e === 'PASA CON OBSERVACIONES' || e === 'PASA CON OBSERVACION' || e === 'PASA CON OBS' || e === 'OBSERVACION' || e === 'OBSERVACIONES') return 'obs';
         if (e === 'NA' || e === 'N/A' || e === 'NO APLICA') return 'na';
         return 'pendiente';
     };
