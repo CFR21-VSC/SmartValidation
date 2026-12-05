@@ -292,7 +292,7 @@
     // ====================================================================
     // VALIDADOR: MTR
     // ====================================================================
-    // Estado de exclusion declarado en la fila de la MTR (diferido / no aplica / N/A), sin distinguir mayusculas ni tildes.
+    // Estado de exclusion declarado en la fila de la MTR (diferido / no aplica / N/A / fuera del alcance), sin distinguir mayusculas ni tildes.
     // Devuelve el texto para el aviso o null si la fila no declara exclusion (vacio, una fecha, «pendiente», etc.).
     function _exclusionDeclarada(estado) {
         if (estado == null) return null;
@@ -300,6 +300,7 @@
         if (/^diferid[oa]s?(?![a-z])/.test(t)) return 'diferido';
         if (/^no aplica(?![a-z])/.test(t)) return 'no aplica';
         if (/^n\/a(?![a-z])/.test(t)) return 'N/A';
+        if (/^fuera de(l)? alcance(?![a-z])/.test(t)) return 'fuera del alcance';
         return null;
     }
 
