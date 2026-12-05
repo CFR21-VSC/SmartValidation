@@ -2447,7 +2447,6 @@ async function saveToStorage() {
         const data = estadoVivoDelProyecto();
 
         const jsonString = JSON.stringify(data);
-        const sizeInMB = (new Blob([jsonString]).size / (1024 * 1024)).toFixed(2);
 
         // =======================
         // PASO 3: Guardar metadata en localStorage

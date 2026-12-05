@@ -181,14 +181,19 @@
     // ====================================================================
     // SNAPSHOT helpers (localStorage)
     // ====================================================================
+    // Longitud del texto del que salio cada snapshot leido (el que ya estaba serializado): evita volver a serializarlo solo para medirlo.
+    const _largoSerializado = new WeakMap();
     function readCurrentSnapshot() {
         try {
             // Navegador sin lugar: lo vivo esta en memoria (ligado al proyecto activo) y es lo que se sube; la de disco esta vieja.
             const S = global.VS && global.VS.Storage;
             const mem = S && S.getCopiaMem ? S.getCopiaMem(getActiveId()) : null;
-            if (mem) return JSON.parse(mem);
+            if (mem) { const o = JSON.parse(mem); if (o && typeof o === 'object') _largoSerializado.set(o, mem.length); return o; }
             const s = localStorage.getItem(SNAPSHOT_KEY);
-            return s ? JSON.parse(s) : null;
+            if (!s) return null;
+            const o = JSON.parse(s);
+            if (o && typeof o === 'object') _largoSerializado.set(o, s.length);
+            return o;
         } catch (e) { return null; }
     }
 
@@ -263,7 +268,8 @@
             s + (t.evidences || []).filter(e => e && !e.isEmpty).length, 0);
         let sizeKB = 0;
         try {
-            sizeKB = Math.round(JSON.stringify(snapshot).length / 1024);
+            const largo = _largoSerializado.get(snapshot);
+            sizeKB = Math.round((largo !== undefined ? largo : JSON.stringify(snapshot).length) / 1024);
         } catch (e) {}
         return {
             tests: tests.length,
