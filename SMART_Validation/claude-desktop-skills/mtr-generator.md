@@ -86,7 +86,7 @@ Defaults: `estricta: false`, `mostrarCaja: true`.
     "normativeFramework": "<de HLRA>",
     "extras": {
       "Documento base (URS)": "URS-<CODE> v<X> — <N> requerimientos",
-      "RA Global (HLRA)": "<N> — <NIVEL>",
+      "IRO Global (HLRA)": "<N> — <NIVEL>",
       "Total Test Cases": "<N+M> (<N> IQ + <M> OQ)",
       "Cobertura URS→TC-OQ": "<%>%"
     }
@@ -277,7 +277,7 @@ Total esperado: **40-60 URS** con cobertura 100% en TC-OQ.
 2. **Cobertura URS→TC-OQ debe ser 100%.** Si no se puede asignar TC-OQ a algún URS, NO se incluye en la matriz (justificar exclusión en sección 6).
 3. **Cada `criticidad` debe ser exactamente** `CRÍTICO`, `ALTO` o `MEDIO`. La validación interna falla con variantes.
 4. **`type: "MTR"`** siempre en mayúsculas.
-5. **`document.extras` debe incluir** `"Documento base (URS)"`, `"RA Global (HLRA)"`, `"Total Test Cases"` y `"Cobertura URS→TC-OQ"`.
+5. **`document.extras` debe incluir** `"Documento base (URS)"`, `"IRO Global (HLRA)"`, `"Total Test Cases"` y `"Cobertura URS→TC-OQ"`.
 6. **NO inventar IDs**: todos los URS-ID, RA-ID, TC-IQ y TC-OQ deben existir en sus respectivos documentos. Si el usuario no proveyó algún listado, pedirlo antes de generar.
 7. **Anchos de tabla `tabla-trazabilidad` son fijos** en el renderer (no configurar).
 8. **Sub-headers de módulo abarcan las 8 columnas** automáticamente vía `colSpan`.

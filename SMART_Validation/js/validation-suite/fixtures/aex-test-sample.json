@@ -417,7 +417,7 @@
           "tcId": "TC-IQ-014",
           "titulo": "Verificar documentación del sistema disponible",
           "grupo": "Documentación y Configuración Inicial",
-          "criterioAceptacion": "100% documentos disponibles. MCN firmada por Process Owner + Gerente QA.",
+          "criterioAceptacion": "100% documentos disponibles. RRM firmada por Process Owner + Gerente QA.",
           "procedimientoResumen": "Confirmar que toda la documentación técnica y regulatoria del sistema está disponible antes de la OQ.",
           "resultado": {
             "estado": "PASS",

@@ -1,6 +1,6 @@
 ---
 name: poq-generator
-description: Genera el JSON de un documento POQ (Operational Qualification Protocol / Protocolo de Calificación Operacional) para la Validation Suite de DRP. Define los Test Cases ANTES de ejecutar la OQ, con enfoque CSA pero respetando que las pruebas operacionales son comportamentales y requieren procedimiento numerado con resultado esperado por paso (a diferencia del IQ que usa criterios consolidados). Usar cuando el usuario tiene PIQ aprobado (todos los TCs PASS) y los riesgos funcionales identificados en RAI. El JSON resultante es input directo del renderer POQ — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento POQ (Operational Qualification Protocol / Protocolo de Calificación Operacional) para la Validation Suite de DRP. Define los Test Cases ANTES de ejecutar la OQ, con enfoque CSA pero respetando que las pruebas operacionales son comportamentales y requieren procedimiento numerado con resultado esperado por paso (a diferencia del IQ que usa criterios consolidados). Usar cuando el usuario tiene PIQ aprobado (todos los TCs PASS) y los riesgos funcionales identificados en RA. El JSON resultante es input directo del renderer POQ — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # POQ Generator — Validation Suite
@@ -12,15 +12,15 @@ Generador del documento **POQ (Operational Qualification Protocol / Protocolo de
 ## Cuándo usar este skill
 
 - El usuario ya tiene **PIQ aprobado y ejecutado** (100% TCs PASS) — pre-requisito obligatorio.
-- Tiene **RAI aprobado** (los TCs OQ se derivan de los riesgos funcionales del RAI).
+- Tiene **RA aprobado** (los TCs OQ se derivan de los riesgos funcionales del RA).
 - Necesita el protocolo que define los TCs operacionales **ANTES** de ejecutarlos.
 - En el POQ NO van resultados, NO van firmas de ejecución. Solo placeholders. Eso es del IOQ.
 - Inputs típicos:
   - PIQ aprobado del paquete actual (estado de aprobación).
   - URS (requerimientos funcionales y no funcionales).
-  - RAI (riesgos funcionales con RPN — los TCs cubren cada riesgo de nivel MEDIO o ALTO típicamente; ver `_escala-de-riesgo.md`).
+  - RA (riesgos funcionales con RPN — los TCs cubren cada riesgo de nivel MEDIO o ALTO típicamente; ver `_escala-de-riesgo.md`).
   - HLRA (categoría GAMP, IRO).
-  - MCN (matriz de cumplimiento normativo — para identificar GAPs que requieren TC específico).
+  - RRM (matriz de requerimientos regulatorios — para identificar GAPs que requieren TC específico).
 
 ## Output esperado
 
@@ -55,7 +55,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
   "raScore": 20,
   "nivel": "ALTO",
   "ursVinculados": ["URS-001", "URS-002"],
-  "raVinculado": "RAI-001",
+  "raVinculado": "RA-001",
   "objetivo": "Verificar que el sistema autentica con credenciales válidas y rechaza credenciales inválidas.",
   "precondiciones": [
     "Usuario de prueba activo: contacto@test.com",
@@ -115,7 +115,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
     "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "extras": {
       "URL Sistema": "<URL>",
-      "Documento base (RA/RAI)": "RAI-<CODE> v<X> — <N> riesgos funcionales",
+      "Documento base (RA)": "RA-<CODE> v<X> — <N> riesgos funcionales",
       "Total TCs OQ": "<N> TCs (X ALTO / Y MEDIO / Z BAJO)",
       "TCs negativos": "<N> TCs (TC-OQ-XXX, TC-OQ-YYY)",
       "Pre-requisito": "PIQ-<CODE> aprobado (TODOS los TCs PASS)"
@@ -142,7 +142,7 @@ CSA (FDA 2022) dice "rigor proporcional al riesgo, sin sobre-scripting". Eso apl
 
 1. **PROPÓSITO Y OBJETIVO** (`tipo: "texto"`)
    - Mencionar PIQ aprobado como pre-requisito (con código y versión).
-   - Mencionar URS y RAI de origen.
+   - Mencionar URS y RA de origen.
    - Mencionar enfoque CSA aplicado al OQ (procedimiento operacional, no scripts micro).
 
 2. **ALCANCE** (`tipo: "lista-incluido-excluido"`)
@@ -205,6 +205,6 @@ Distribución típica:
 
 ## Ejemplo de input mínimo
 
-> "Generá el POQ para DRP-GAMP Categorizador™. Tengo PIQ-DRP-SIS-001 v0.1 aprobado (15/15 TCs PASS), URS-DRP-SIS-001 con 55 URS, RAI-DRP-SIS-001 con 24 riesgos funcionales (índices S×P×D del RA). HLRA categoriza GAMP 3 con IRO 32. Process Owner Federico Bongiovanni. Sistema cloud SaaS Python/Django. URL https://categorizador.drpassurance.com/. Cuentas de prueba: contacto@test.com (Usuario Final), bloqueo_test@test.com (prueba bloqueo), admin (Administrador). Quiero 8 grupos funcionales: Autenticación, Roles y Permisos, Registro, Cuestionario GAMP, GAMPI y Analytics, Reporte PDF, SHA-256 y QR, Infraestructura/NF."
+> "Generá el POQ para DRP-GAMP Categorizador™. Tengo PIQ-DRP-SIS-001 v0.1 aprobado (15/15 TCs PASS), URS-DRP-SIS-001 con 55 URS, RA-DRP-SIS-001 con 24 riesgos funcionales (índices S×P×D del RA). HLRA categoriza GAMP 3 con IRO 32. Process Owner Federico Bongiovanni. Sistema cloud SaaS Python/Django. URL https://categorizador.drpassurance.com/. Cuentas de prueba: contacto@test.com (Usuario Final), bloqueo_test@test.com (prueba bloqueo), admin (Administrador). Quiero 8 grupos funcionales: Autenticación, Roles y Permisos, Registro, Cuestionario GAMP, GAMPI y Analytics, Reporte PDF, SHA-256 y QR, Infraestructura/NF."
 
 El skill genera el JSON POQ con: ~47 TCs (1+ por riesgo del RA de nivel MEDIO o ALTO), agrupados por los 8 grupos funcionales, procedimiento de 4-8 pasos por TC, criterioAceptacion consolidado al pie, 2 TCs negativos identificados (TC-OQ-020, TC-OQ-023), distribución ALTO/MEDIO/BAJO según el nivel del RA, justificación CSA al final, firmas completadas.

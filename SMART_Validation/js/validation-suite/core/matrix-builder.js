@@ -5,11 +5,11 @@
 
    Consumidores:
      - exportToExcel() : convierte a libro XLSX multi-hoja.
-     - NOTIF / Reportes de liberación : consumen kpis, trazabilidadUrs,
+     - Reportes de liberación (RIQ / ROQ / RPQ) : consumen kpis, trazabilidadUrs,
        hallazgos directamente sin re-procesar.
 
    Filosofía: "una sola fuente, un solo número". Lo que se ve en el
-   Excel y lo que se reporta en NOTIF/Liberación derivan de aquí.
+   Excel y lo que se reporta en RIQ/ROQ/RPQ derivan de aquí.
    ==================================================================== */
 
 (function (global) {

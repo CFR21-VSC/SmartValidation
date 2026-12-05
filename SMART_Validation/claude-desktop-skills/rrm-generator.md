@@ -55,7 +55,7 @@ Lo que hace único al RRM:
     "normativeFramework": "<lista de normas>",
     "extras": {
       "Documento base (URS)": "URS-<CODE> v<X> — <N> requerimientos",
-      "RA Global (HLRA)": "<N> — <NIVEL>",
+      "IRO Global (HLRA)": "<N> — <NIVEL>",
       "Normas mapeadas": "<N> dimensiones: ANMAT, FDA, EMA, ICH, ISPE",
       "GAPs identificados": "<N> (<X> Mayores / <Y> Menores) — todos con controles compensatorios"
     }
@@ -97,7 +97,7 @@ Roles típicos del RRM:
 Términos OBLIGATORIOS a incluir:
 - `RRM` — qué es y de qué deriva
 - `URS`, `GAP`, `Control Compensatorio`
-- `RA Global` (referencia al HLRA)
+- `IRO Global` (referencia al HLRA)
 - `GAMP 3/4/5` (categoría asignada)
 - `Trazabilidad Forward` y `Backward`
 - **Estados coloreados**: `CUMPLE`, `PARCIAL`, `GAP`, `N/A` con su descripción precisa.
@@ -306,7 +306,7 @@ Sistemas con > 10% en GAP probablemente requieren rediseño antes de validar.
 1. **Output: solo el objeto JSON.** Sin Markdown, sin notas, sin texto explicativo.
 2. **Cada `estado` debe ser uno de**: `CUMPLE`, `PARCIAL`, `GAP`, `N/A`. No usar variantes como "Conforme", "Cumple parcial", etc. — el renderer aplica color por palabra exacta.
 3. **`type: "RRM"`** siempre en mayúsculas.
-4. **`document.extras` debe incluir** `"Documento base (URS)"`, `"RA Global (HLRA)"`, `"Normas mapeadas"` y `"GAPs identificados"`.
+4. **`document.extras` debe incluir** `"Documento base (URS)"`, `"IRO Global (HLRA)"`, `"Normas mapeadas"` y `"GAPs identificados"`.
 5. **Anchos de tabla `tabla-norma` son fijos** en el renderer (no configurar). Lo mismo para `tarjeta-gap-rrm`.
 6. **Sección de GAPs es supeditada a su existencia.** Si el sistema no tiene GAPs, OMITIR la sección o reemplazar por mensaje breve. NO incluir tarjetas vacías.
 7. **`requiereFirma: true` solo para GAPs Mayores / NC Críticos** que requieren aceptación formal. No usar en GAPs Menores.
@@ -318,7 +318,7 @@ Sistemas con > 10% en GAP probablemente requieren rediseño antes de validar.
 
 ## Ejemplo de input mínimo
 
-> "Generá el RRM para DRP-GAMP Categorizador™ (DRP-SIS-001). Tengo HLRA-DRP-SIS-001 (GAMP 3, RA Global=32, 4 GAPs identificados: GAP-001 inconsistencia documental Menor, GAP-002 sin firma electrónica Mayor, GAP-003 sin almacenamiento Mayor, GAP-004 sin 2FA Menor), URS-DRP-SIS-001 (55 requerimientos), RA-DRP-SIS-001 (24 riesgos), VP-DRP-SIS-001. Mercados: Argentina, USA, Europa. Process Owner: Federico Bongiovanni. Subpart C de 21 CFR Part 11 excluida (relacionada a GAP-002)."
+> "Generá el RRM para DRP-GAMP Categorizador™ (DRP-SIS-001). Tengo HLRA-DRP-SIS-001 (GAMP 3, IRO=32, 4 GAPs identificados: GAP-001 inconsistencia documental Menor, GAP-002 sin firma electrónica Mayor, GAP-003 sin almacenamiento Mayor, GAP-004 sin 2FA Menor), URS-DRP-SIS-001 (55 requerimientos), RA-DRP-SIS-001 (24 riesgos), VP-DRP-SIS-001. Mercados: Argentina, USA, Europa. Process Owner: Federico Bongiovanni. Subpart C de 21 CFR Part 11 excluida (relacionada a GAP-002)."
 
 El skill genera el JSON RRM completo con:
 - 5 dimensiones mapeadas (ANMAT, 21 CFR, EU Annex 11, ICH Q9, GAMP 5).

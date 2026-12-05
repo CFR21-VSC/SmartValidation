@@ -1,6 +1,6 @@
 ---
 name: urs-generator
-description: Genera el JSON de un documento URS (User Requirements Specification) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA y VP aprobados, y la documentación técnica del sistema (Manual, SOPs), y necesita extraer los requerimientos verificables de usuario que servirán de base para el POQ y la matriz de cumplimiento normativo (MCN). El JSON resultante es input directo del renderer URS — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento URS (User Requirements Specification) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA y VP aprobados, y la documentación técnica del sistema (Manual, SOPs), y necesita extraer los requerimientos verificables de usuario que servirán de base para el POQ y la matriz de requerimientos regulatorios (RRM). El JSON resultante es input directo del renderer URS — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # URS Generator — Validation Suite
@@ -56,7 +56,7 @@ Generador del documento **URS (User Requirements Specification)** según GAMP 5 
   "matrizAprobaciones": [...],
   "trazabilidad": {
     "recibeDe": ["HLRA", "VP"],
-    "alimentaA": ["MCN", "MTR", "POQ"]
+    "alimentaA": ["RRM", "MTR", "POQ"]
   },
   "requirementsSummary": {
     "total": 28,
@@ -80,7 +80,7 @@ Generador del documento **URS (User Requirements Specification)** según GAMP 5 
 
 Texto justificado en 1-2 párrafos. Mencionar SIEMPRE:
 - Define QUÉ debe hacer el sistema desde la perspectiva del usuario.
-- Sirve como base para el POQ y la MCN.
+- Sirve como base para el POQ y el RRM.
 - Los requerimientos fueron extraídos exclusivamente de la documentación técnica aprobada (NO inventados).
 
 ### 2. ALCANCE (`tipo: "lista-incluido-excluido"`)
