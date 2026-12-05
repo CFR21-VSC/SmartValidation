@@ -11879,6 +11879,10 @@ async function finalizeTest() {
         showNotification('Debes ingresar una conclusión', 'error');
         return;
     }
+    if (!resultado) {
+        showNotification('Elegí el resultado general de la prueba', 'error');
+        return;
+    }
 
     test.finalized = true;
     test.conclusion = conclusion;
