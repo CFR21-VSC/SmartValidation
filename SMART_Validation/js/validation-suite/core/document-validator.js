@@ -304,6 +304,12 @@
         return null;
     }
 
+    // Requisito declarado «fuera del alcance de esta version» en la fila (`alcance: "fuera-del-alcance"`, ver mtr-generator.md).
+    // Solo cuenta la marca exacta: texto suelto en otra celda no excluye (la exclusion la declara el URS y el motor la contrasta).
+    function _filaFueraDeAlcance(f) {
+        return !!f && typeof f.alcance === 'string' && f.alcance.trim().toLowerCase() === 'fuera-del-alcance';
+    }
+
     VS.validators.MTR = function validateMTR(data) {
         const report = {
             valid: true,
@@ -408,7 +414,15 @@
             }
 
             // 7. TC-OQ — advertencia (no error) porque el MTR puede generarse antes de la fase OQ
-            if (!f.tcOq || f.tcOq === '—' || f.tcOq === '--' || f.tcOq === '-') {
+            if (_filaFueraDeAlcance(f)) {
+                // Fuera del alcance declarado en la fila: sin aviso de «URS sin TC-OQ»; si trae TC-OQ se valida su formato.
+                if (f.tcOq && f.tcOq !== '—' && f.tcOq !== '--' && f.tcOq !== '-') {
+                    splitMultiId(f.tcOq).forEach(tc => {
+                        if (!matchesIdPattern(tc, 'TC_OQ')) err(`TC-OQ con formato inválido: "${tc}". Esperado: TC-OQ-NNN`, ctx);
+                        else tcOqSet.add(tc);
+                    });
+                }
+            } else if (!f.tcOq || f.tcOq === '—' || f.tcOq === '--' || f.tcOq === '-') {
                 // Si la propia fila declara una exclusion explicita (columna de estado), el aviso dice eso y no «pendiente».
                 const excl = _exclusionDeclarada(f.fechaEjecucion);
                 warn(excl
@@ -430,19 +444,24 @@
         const conteoTcIq = tcIqSet.size;
         const conteoTcOq = tcOqSet.size;
         // Cobertura: % de URS reales que tienen al menos un TC-OQ en la tabla
-        const ursCubiertas = filasReales.filter(f =>
+        // Los requisitos fuera del alcance (declarados en la fila) no entran al denominador y se informan aparte.
+        const filasEnAlcance = filasReales.filter(f => !_filaFueraDeAlcance(f));
+        const nFuera = filasReales.length - filasEnAlcance.length;
+        const ursCubiertas = filasEnAlcance.filter(f =>
             f.tcOq && f.tcOq !== '—' && f.tcOq !== '--' && f.tcOq !== '-'
         ).length;
-        report.summary.ursTotal = filasReales.length;
+        report.summary.ursTotal = filasEnAlcance.length;
+        report.summary.fueraDeAlcance = nFuera;
         report.summary.modulosCount = conteoPorModulo;
         report.summary.tcIqCount = conteoTcIq;
         report.summary.tcOqCount = conteoTcOq;
-        report.summary.cobertura = filasReales.length > 0
-            ? Math.round((ursCubiertas / filasReales.length) * 100)
+        report.summary.cobertura = filasEnAlcance.length > 0
+            ? Math.round((ursCubiertas / filasEnAlcance.length) * 100)
             : 0;
 
-        info(`Total URS evaluados: ${filasReales.length}`);
-        info(`Cobertura URS→TC-OQ: ${report.summary.cobertura}% (${ursCubiertas}/${filasReales.length})`);
+        info(`Total URS evaluados: ${filasEnAlcance.length}`);
+        if (nFuera > 0) info(`${nFuera} fuera del alcance (no cuentan para la cobertura)`);
+        info(`Cobertura URS→TC-OQ: ${report.summary.cobertura}% (${ursCubiertas}/${filasEnAlcance.length})`);
         info(`TC-IQ únicos: ${conteoTcIq} | TC-OQ únicos: ${conteoTcOq}`);
         info(`Módulos detectados: ${Object.keys(conteoPorModulo).join(', ') || '—'}`);
 

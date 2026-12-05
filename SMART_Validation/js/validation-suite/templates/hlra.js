@@ -144,11 +144,11 @@
             body.push(row);
         });
 
-        return [{
+        return VS.shared.introTabla(sec, tb).concat([{
             table: { widths: widths, body: body, dontBreakRows: dontBreakRows, headerRows: 1 },
             layout: tb.vsTableLayout(),
             margin: [0, 0, 0, 14]
-        }];
+        }]);
     }
 
     function renderTablaInfo(sec, tb) {
@@ -171,11 +171,11 @@
             ]);
         });
 
-        return [{
+        return VS.shared.introTabla(sec, tb).concat([{
             table: { widths: [labelWidth, valueWidth], body: body, dontBreakRows: true, headerRows: 1 },
             layout: tb.vsTableLayout(),
             margin: [0, 0, 0, 14]
-        }];
+        }]);
     }
 
     function renderArbolDecisionGamp(sec, tb) {
@@ -263,11 +263,11 @@
             ]);
         });
 
-        return [{
+        return VS.shared.introTabla(sec, tb).concat([{
             table: { widths: tb.vsScaleWidths([200, 100, 155]), body: body, dontBreakRows: true, headerRows: 1 },
             layout: tb.vsTableLayout(),
             margin: [0, 0, 0, 14]
-        }];
+        }]);
     }
 
     function renderFormulaRai(sec, tb) {

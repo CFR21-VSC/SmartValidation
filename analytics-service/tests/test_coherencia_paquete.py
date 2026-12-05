@@ -558,7 +558,9 @@ def test_fixtures_fechas_ids_y_cobertura(paquete_fixtures):
     assert ('POQ-DRP-SIS-001', 'RIQ-DRP-SIS-001') in orden
     assert len(_de(paquete_fixtures, 'id-hallazgo-formato-mezclado')) == 1
     cob = _de(paquete_fixtures, 'cobertura-100-con-diferidos')
-    assert [h['documentos'] for h in cob] == [['MTR-DRP-SIS-001']] and cob[0]['esperado'] == '51 de 55 URS verificados'
+    # Antes: 4 hallazgos (URS-029 a 032 por su caso OBS TC-OQ-024). Cada uno de esos URS tiene, entre sus casos vinculados (protocolo, informe y fila de la MTR), alguno PASS: un requisito con
+    # al menos un caso aprobado esta verificado, y las observaciones se informan aparte.
+    assert cob == []
 
 
 def test_fixtures_citas_y_sin_restos_de_plantilla(paquete_fixtures):
@@ -566,3 +568,44 @@ def test_fixtures_citas_y_sin_restos_de_plantilla(paquete_fixtures):
     assert all('GAMP-001' not in h['encontrado'] and 'GAMP-CAT' not in h['encontrado']
                for h in _de(paquete_fixtures, 'cita-gamp-con-seccion'))
     assert _de(paquete_fixtures, 'resto-plantilla') == [] and _de(paquete_fixtures, 'campo-obligatorio-vacio') == []
+
+
+# ── 8b. cobertura: un requisito con al menos un caso PASS esta verificado ─────
+
+def _cien(estados_por_tc, urs_ids=('URS-001',), mtr_extra=()):
+    """estados_por_tc: [(tcId, urs, estado)] en un IOQ; la MTR declara 100 %."""
+    mtr = doc('MTR-1', secciones=[texto('Cobertura de URS: 100 %.')] + list(mtr_extra))
+    ioq = doc('IOQ-1', secciones=[matriz(*[tc(t, urs=[u], estado=e) for t, u, e in estados_por_tc])])
+    return _cobertura(correr(urs=_urs(list(urs_ids)), mtr=mtr, ioq=ioq))
+
+
+def test_cobertura_100_requisito_con_un_pass_y_otro_na_esta_verificado():
+    assert _cien([('TC-OQ-001', 'URS-001', 'PASS'), ('TC-OQ-002', 'URS-001', 'NA')]) == []
+
+
+def test_cobertura_100_requisito_con_pass_y_fail_esta_verificado_pero_solo_fail_no():
+    assert _cien([('TC-OQ-001', 'URS-001', 'PASS'), ('TC-OQ-002', 'URS-001', 'FAIL')]) == []
+    hs = _cien([('TC-OQ-001', 'URS-001', 'FAIL')])
+    assert len(hs) == 1 and 'URS-001 (con TC fallido TC-OQ-001)' in hs[0]['mensaje']
+
+
+def test_cobertura_100_requisito_con_pass_y_obs_esta_verificado():
+    assert _cien([('TC-OQ-001', 'URS-001', 'PASS'), ('TC-OQ-002', 'URS-001', 'OBS')]) == []
+
+
+def test_cobertura_100_requisito_con_todos_los_casos_na_dispara_con_los_ids():
+    hs = _cien([('TC-OQ-001', 'URS-001', 'NA'), ('TC-OQ-002', 'URS-001', 'NA')])
+    assert len(hs) == 1 and 'URS-001 (con TC N/A TC-OQ-001; TC-OQ-002)' in hs[0]['mensaje']
+
+
+def test_cobertura_100_requisito_solo_observado_sigue_disparando():
+    # Decision vigente (ffec09e, test_cobertura_100_con_urs_sin_tc_y_con_tc_observado): un requisito cuyo UNICO caso es OBS no
+    # esta «verificado del todo». Ver OBS_CUENTA_COMO_VERIFICADO en coherencia_paquete.py.
+    assert len(_cien([('TC-OQ-001', 'URS-001', 'OBS')])) == 1
+
+
+def test_cobertura_100_diferido_en_la_mtr_dispara_aunque_tenga_un_pass():
+    mtr_extra = [{'tipo': 'tabla-trazabilidad', 'filas': [{'ursId': 'URS-001', 'tcIq': '—', 'tcOq': 'TC-OQ-001', 'tcPq': '—',
+                                                          'fechaEjecucion': 'Diferido'}]}]
+    hs = _cien([('TC-OQ-001', 'URS-001', 'PASS')], mtr_extra=mtr_extra)
+    assert len(hs) == 1 and 'URS-001 (marcado como diferido)' in hs[0]['mensaje']

@@ -2979,7 +2979,7 @@ window.lockReasonForTest = lockReasonForTest;
  * Procesa N archivos JSON y enruta cada uno según su tipo:
  *   - Protocolos (PIQ/POQ/PPQ) → agrega al paquete + candidato a ACTIVAR runtime
  *   - Informes (IIQ/IOQ/IPQ)   → agrega al paquete (alimenta trazabilidad ejecutada)
- *   - Referencias (URS/RA/IRA/HLRA/VP/RRM/MTR/FRS/DS/AEX/NOTIF...) → solo paquete
+ *   - Referencias (URS/RA/IRA/HLRA/VP/RRM/MTR/FRS/DS/AEX...) → solo paquete
  *   - Sesión gestor (sin type, con tests+version) → RESTAURAR estado completo
  *
  * Reglas de activación:
@@ -3254,7 +3254,7 @@ function renderPackagePanel() {
     panel.style.display = 'block';
 
     // Ordenar por tipo según jerarquía estándar (URS upstream → IIQ/IOQ downstream)
-    const ORDER = ['HLRA', 'VP', 'URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'NCR', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'VSR', 'AEX', 'EVRA', 'EVPROT', 'EVIR', 'NOTIF'];
+    const ORDER = ['HLRA', 'VP', 'URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR', 'PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'NCR', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'VSR', 'AEX', 'EVRA', 'EVPROT', 'EVIR'];
     const sorted = packageDocs.slice().sort((a, b) => {
         const ai = ORDER.indexOf(a.type); const bi = ORDER.indexOf(b.type);
         return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
@@ -3264,7 +3264,7 @@ function renderPackagePanel() {
         HLRA: '#5a5a5a', VP: '#5a5a5a', URS: '#1F3C56', FRS: '#1F3C56', DS: '#1F3C56',
         RA: '#B85F0F', IRA: '#B85F0F', RRM: '#B85F0F', MTR: '#7B1F1F',
         PIQ: '#1E7E34', IIQ: '#1E7E34', POQ: '#3F6688', IOQ: '#3F6688',
-        PPQ: '#7B1F1F', IPQ: '#7B1F1F', NOTIF: '#A52A2A'
+        PPQ: '#7B1F1F', IPQ: '#7B1F1F'
     };
 
     list.innerHTML = sorted.map(d => {

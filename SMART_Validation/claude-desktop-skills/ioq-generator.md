@@ -60,7 +60,7 @@ en el documento del que el IOQ depende.
   "raScore": 20,
   "nivel": "ALTO",
   "ursVinculados": ["URS-001", "URS-002"],
-  "raVinculado": "RAI-001",
+  "raVinculado": "RA-001",
   "objetivo": "...",
 
   "criterioObservado": "Login exitoso. Dashboard visible. Mensaje de error en credenciales inválidas: 'Usuario o contraseña incorrectos' (sin revelar cuál falló). Cumple criterio.",

@@ -13,6 +13,7 @@ import base64
 import io
 from typing import Any
 
+from . import alcance as alc
 from . import identificadores as ident
 from .lector import leer
 from .documentos import agrupar_por_tipo, sanear, tipo_de_clave
@@ -146,6 +147,41 @@ def _extract_mtr_rows(mtr_doc: dict) -> list[dict]:
     return rows
 
 
+def _mtr_declaraciones(mtr_doc: dict) -> dict[str, list[str]]:
+    """{ursId: [como lo muestra cada fila de la MTR]} (alcance.fila_mtr_declara). Solo sirve para contrastar con el URS."""
+    out: dict[str, list[str]] = {}
+    for r in leer(mtr_doc, 'mtr').registros('filas'):
+        urs_id = r.canonico if r.id is not None and r.id.familia in ident.FAMILIAS_URS else None
+        if urs_id:
+            out.setdefault(urs_id, []).append(alc.fila_mtr_declara(
+                {'alcance': r.texto('alcance'), 'estado': r.texto('estado'), 'fechaEjecucion': r.texto('fechaEjecucion')}))
+    return out
+
+
+def _resultados_de_informes(documents: dict) -> dict[str, set]:
+    """{tcId: {resultados}} de los informes de ejecucion (IIQ / IOQ / IPQ): 'PASS', 'OBS', 'FAIL', 'NA' o '' (sin resultado)."""
+    out: dict[str, set] = {}
+    for k, d in documents.items():
+        t = tipo_de_clave(k)
+        if t not in ('iiq', 'ioq', 'ipq'):
+            continue
+        for r in leer(d, t).registros('tcs'):
+            if r.canonico and r.id.familia in ident.FAMILIAS_TC:
+                out.setdefault(r.canonico, set()).add(alc.normalizar_resultado(r.texto('estado')))
+    return out
+
+
+def _mtr_resultados(mtr_doc: dict) -> dict[str, set]:
+    """{ursId: {resultados que escribe la fila de la MTR en `estado` o `fechaEjecucion`}} (una fecha sola no es un resultado)."""
+    out: dict[str, set] = {}
+    for r in leer(mtr_doc, 'mtr').registros('filas'):
+        urs_id = r.canonico if r.id is not None and r.id.familia in ident.FAMILIAS_URS else None
+        if urs_id:
+            out.setdefault(urs_id, set()).update(
+                {alc.normalizar_resultado(r.texto('estado')), alc.normalizar_resultado(r.texto('fechaEjecucion'))} - {''})
+    return out
+
+
 # ── Análisis principal ────────────────────────────────────────────────────────
 
 def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
@@ -163,7 +199,10 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
 
     urs_rows    = [r for d in urs_docs for r in _extract_urs_rows(d)]
     urs_row_map = {r['ursId']: r for r in urs_rows}
-    all_urs_ids = set(urs_row_map.keys())
+    # Requisitos que el URS declara «fuera del alcance de esta version» (alcance.py): no son hueco, ni huerfano, ni entran
+    # al denominador de la cobertura; se informan aparte.
+    fuera_alcance = alc.excluidos_de_documentos(urs_docs)
+    all_urs_ids = set(urs_row_map.keys()) - set(fuera_alcance)
     ra_risks: dict[str, dict] = {}
     for d in ra_docs:
         ra_risks.update(_extract_ra_risks(d))
@@ -215,6 +254,63 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     tc_by_phase: dict[str, int] = {'IQ': 0, 'OQ': 0, 'PQ': 0}
     for tc in all_tcs:
         tc_by_phase[tc['phase']] = tc_by_phase.get(tc['phase'], 0) + 1
+
+    # ── Alcance: el URS y la MTR tienen que decir lo mismo ─────────────────
+    mtr_por_urs: dict[str, list[dict]] = {}
+    for row in mtr_rows:
+        mtr_por_urs.setdefault(row['ursId'], []).append(row)
+    resultados = _resultados_de_informes(documents)
+    mtr_res: dict[str, set] = {}
+    for d in mtr_docs:
+        for u, v in _mtr_resultados(d).items():
+            mtr_res.setdefault(u, set()).update(v)
+    declara: dict[str, list[str]] = {}
+    for d in mtr_docs:
+        for u, v in _mtr_declaraciones(d).items():
+            declara.setdefault(u, []).extend(v)
+    for u in sorted(fuera_alcance):
+        casos = {tc['tcId'] for tc in all_tcs if u in tc['ursVinculados']}
+        for row in mtr_por_urs.get(u, []):
+            casos |= {i.canonico for celda in (row['tcOQ'], row['tcIQ'], row['tcPQ'])
+                      for i in ident.extraer(celda, ident.FAMILIAS_TC, rangos=True) if i.legible}
+        if casos:
+            # La practica correcta es conservar el caso con su id y que resulte «No aplica»: se mira el resultado.
+            aprobados = [t for t in sorted(casos) if resultados.get(t, set()) & {'PASS', 'OBS'}]
+            fallidos = [t for t in sorted(casos) if 'FAIL' in resultados.get(t, set())]
+            sin_resultado = [t for t in sorted(casos) if not (resultados.get(t, set()) - {''})]
+            de_mtr = mtr_res.get(u, set())
+            if aprobados or fallidos or de_mtr & {'PASS', 'OBS', 'FAIL'}:
+                que = ('con resultado aprobado' if (aprobados or de_mtr & {'PASS', 'OBS'}) and not fallidos
+                       else 'con un fallo')
+                lista = ', '.join((aprobados + fallidos)[:5]) or 'fila de la MTR'
+                coherence.append(CoherenceIssue(
+                    docType='URS',
+                    issue=(f'{u}: el URS lo declara fuera del alcance pero tiene un caso {que} ({lista}). O esta en alcance o no '
+                           f'lo esta: un resultado no se esconde excluyendo el requisito.'),
+                    severity='MAYOR',
+                ))
+            elif sin_resultado:
+                coherence.append(CoherenceIssue(
+                    docType='URS',
+                    issue=(f'{u}: el requisito esta fuera del alcance: el caso ({", ".join(sin_resultado[:5])}) debera resultar '
+                           f'No aplica o retirarse.'),
+                    severity='MENOR',
+                ))
+        elif mtr_por_urs.get(u) and not any(x in ('explicito', 'texto') for x in declara.get(u, [])):
+            coherence.append(CoherenceIssue(
+                docType='MTR',
+                issue=(f'{u}: el URS lo declara fuera del alcance pero la MTR lo muestra como en alcance o pendiente. '
+                       f'Marca la fila de la MTR con "alcance": "{alc.MARCA}" (o quita la fila).'),
+                severity='MAYOR',
+            ))
+    for u in sorted(mtr_por_urs):
+        if u not in fuera_alcance and any(x in ('explicito', 'texto') for x in declara.get(u, [])):
+            coherence.append(CoherenceIssue(
+                docType='MTR',
+                issue=(f'{u}: la MTR lo muestra fuera del alcance pero el URS no lo excluye, por eso sigue contando en la '
+                       f'cobertura. Para excluirlo, declaralo en el URS (tabla con "alcanceRequisitos": "{alc.MARCA}").'),
+                severity='MAYOR',
+            ))
 
     # Mapa inverso RA → URS y URS → RA
     ra_to_urs: dict[str, list[str]] = {rid: d['ursIds'] for rid, d in ra_risks.items()}
@@ -365,7 +461,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # ── Gap 5: MTR vs protocolos ──────────────────────────────────────────
     if mtr_rows and all_tcs:
         mtr_urs_ids = {r['ursId'] for r in mtr_rows}
-        for urs_id in sorted(urs_with_tc - mtr_urs_ids):
+        for urs_id in sorted(urs_with_tc - mtr_urs_ids - set(fuera_alcance)):
             gaps.append(TraceabilityGap(
                 ursId=urs_id,
                 description=f'{urs_id} tiene TC en protocolo pero no está en la MTR.',
@@ -502,6 +598,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                          f'({", ".join(reconocidos)}), por eso no se calculo la cobertura.')
     elif status == 'OK':
         parts = [f'Trazabilidad completa — {urs_covered}/{urs_total} URS cubiertos, {len(ra_risks)} riesgos mitigados ✓']
+        if fuera_alcance:
+            parts.append(f'{len(fuera_alcance)} requisitos fuera del alcance de esta version (no cuentan para la cobertura)')
     else:
         parts.append(f'Cobertura URS: {stats.ursCoverage}% ({urs_covered}/{urs_total})')
         if stats.orphanedURS:
@@ -515,6 +613,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             parts.append('hay riesgos fuera de la escala declarada (ver blockingIssues)')
         if exec_gaps:
             parts.append(f'{len(exec_gaps)} gaps en ejecución')
+        if fuera_alcance:
+            parts.append(f'{len(fuera_alcance)} requisitos fuera del alcance de esta version (no cuentan para la cobertura)')
 
     return {
         'stats':     stats,
@@ -522,6 +622,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
         'gaps':      gaps,
         'coherence': coherence,
         'blocking':  blocking,
+        'fueraDeAlcance': {'cantidad': len(fuera_alcance), 'ids': sorted(fuera_alcance)},
         'execGaps':  exec_gaps,
         'score':     score,
         'status':    status,

@@ -18,6 +18,7 @@ Un salto (RA-001, RA-003 sin RA-002) es una no-conformidad.
 
 from typing import Any
 
+from . import alcance as alc
 from . import identificadores as ident
 from .lector import leer
 from .documentos import agrupar_por_tipo, sanear
@@ -329,9 +330,12 @@ def build_coherence_pack(
     all_urs_ids = seq_urs['existing'] + seq_urs_nf['existing']
     all_ra_ids  = seq_ra['existing']
 
-    urs_without_iq = [u for u in all_urs_ids if u not in urs_with_iq]
-    urs_without_oq = [u for u in all_urs_ids if u not in urs_with_oq]
-    urs_without_pq = [u for u in all_urs_ids if u not in urs_with_pq]
+    # Requisitos declarados fuera del alcance en el URS: siguen siendo ids validos (la secuencia no se rompe), pero no
+    # se piden como «sin cobertura». Se lee solo del URS, que ya es parte de lo que lee este pack.
+    fuera_alcance = sorted(alc.excluidos_de_documentos(grupos.get('urs', [])))
+    urs_without_iq = [u for u in all_urs_ids if u not in urs_with_iq and u not in fuera_alcance]
+    urs_without_oq = [u for u in all_urs_ids if u not in urs_with_oq and u not in fuera_alcance]
+    urs_without_pq = [u for u in all_urs_ids if u not in urs_with_pq and u not in fuera_alcance]
     ra_without_tc  = [r for r in all_ra_ids  if r not in ra_with_tc]
 
     # 4. Detectar referencias cruzadas inválidas en TCs existentes
@@ -395,6 +399,11 @@ def build_coherence_pack(
         seq_frs, seq_frs_if,
         all_urs_ids, all_ra_ids,
     )
+    if fuera_alcance:
+        generating_constraints['outOfScopeUrs'] = fuera_alcance
+        generating_constraints['absoluteRules'] = generating_constraints['absoluteRules'] + [
+            "Los URS de 'outOfScopeUrs' estan declarados fuera del alcance: conservan su id pero no llevan TC ni cuentan para la "
+            "cobertura. En la MTR marcar su fila con \"alcance\": \"fuera-del-alcance\"."]
 
     # Sin ningun documento de los tipos que aportan ids, los inventarios vacios significan
     # "no hay datos", no "la secuencia esta completa".
@@ -420,12 +429,14 @@ def build_coherence_pack(
             'allRaIds':     all_ra_ids,
             'allFrsIds':    seq_frs['existing'] + seq_frs_if['existing'],
             'raUrsLinks':   ra_urs_links,
+            'outOfScopeUrsIds': fuera_alcance,
         },
         'coverage': {
             'ursWithIQ':    sorted(urs_with_iq),
             'ursWithoutIQ': urs_without_iq,
             'ursWithOQ':    sorted(urs_with_oq),
             'ursWithoutOQ': urs_without_oq,
+            'ursOutOfScope': fuera_alcance,
             'ursWithPQ':    sorted(urs_with_pq),
             'ursWithoutPQ': urs_without_pq,
             'raWithTc':     sorted(ra_with_tc),

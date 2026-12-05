@@ -127,6 +127,10 @@ Si ursWithoutIQ = ["URS-011", "URS-012"]:
   → Solo después generar TCs adicionales para URS ya cubiertos (mayor profundidad).
 ```
 
+### R3b — Requisitos fuera del alcance
+
+`coverage.ursOutOfScope` (y `validReferenceIds.outOfScopeUrsIds`, `generationConstraints.outOfScopeUrs`) lista los requisitos que el URS declara «fuera del alcance de esta versión» (tabla con `"alcanceRequisitos": "fuera-del-alcance"`). Siguen siendo IDs válidos (no se renumeran, no rompen la secuencia) pero: NO se les crean TCs, NO aparecen como pendientes (`ursWithoutIQ/OQ/PQ` no los lista) y NO cuentan para el «100 %». En la MTR su fila lleva `"alcance": "fuera-del-alcance"`. Declarar un requisito fuera del alcance solo se hace en el URS: un texto «fuera del alcance» en otro lado no lo excluye, y si un excluido tiene un caso asignado el motor avisa.
+
 ### R4 — Consistencia del texto con el requisito vinculado
 
 El texto de cada TC debe ser inequívocamente derivable del URS y/o RA que referencia. Si el URS-007 describe "el sistema debe calcular OOS/OOT aplicando la regla 3-sigma", el TC vinculado debe describir exactamente eso, no otra funcionalidad.

@@ -1,6 +1,6 @@
 # Validation Suite — Schema Base
 
-Estructura JSON común a **todos** los documentos del paquete de validación (HLRA, VP, URS, FRS, DS, RA, IRA, MCN, MTR, PIQ, IIQ, RIQ, POQ, IOQ, NOTIF, ROQ, IF).
+Estructura JSON común a **todos** los documentos del paquete de validación (HLRA, VP, URS, FRS, DS, RA, IRA, RRM, MTR, PIQ, IIQ, RIQ, POQ, IOQ, ROQ, NCR, VSR).
 
 Cada tipo de documento extiende este esquema agregando su propia sección `secciones[]` con tipos específicos (definidos en sus respectivos schema-{TYPE}.md).
 
@@ -95,7 +95,7 @@ Cada tipo de documento extiende este esquema agregando su propia sección `secci
 ]
 ```
 
-**Documento con cliente (6+ firmantes — IF, ROQ típicamente)**:
+**Documento con cliente (6+ firmantes — VSR, ROQ típicamente)**:
 ```json
 "matrizAprobaciones": [
   { "rol": "Redactor (Validador DRP)", "nombre": "...", "iniciales": "LS", "fecha": "..." },
@@ -127,7 +127,7 @@ Cada documento declara qué documentos consume y a cuáles alimenta. Esto permit
 }
 ```
 
-Tipos válidos: `HLRA`, `VP`, `URS`, `FRS`, `DS`, `RA`, `IRA`, `MCN`, `MTR`, `PIQ`, `IIQ`, `RIQ`, `NOTIF`, `POQ`, `IOQ`, `ROQ`, `IF`.
+Tipos válidos: `HLRA`, `VP`, `URS`, `FRS`, `DS`, `RA`, `IRA`, `RRM`, `MTR`, `PIQ`, `IIQ`, `RIQ`, `POQ`, `IOQ`, `ROQ`, `NCR`, `VSR` (y los de PQ y planillas: `PPQ`, `IPQ`, `RPQ`, `AEX`, `EVRA`, `EVPROT`, `EVIR`).
 
 ## Auto-generado por la Suite
 

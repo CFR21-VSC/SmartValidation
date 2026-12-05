@@ -12,13 +12,13 @@ Generador del documento **PPQ (Performance Qualification Protocol / Protocolo de
 ## Cuándo usar este skill
 
 - El usuario ya tiene **PIQ + POQ aprobados** (100% TCs PASS) — pre-requisito obligatorio doble.
-- Tiene **URS y RAI aprobados** (los TCs PQ se derivan de escenarios de uso productivo identificados).
+- Tiene **URS y RA aprobados** (los TCs PQ se derivan de escenarios de uso productivo identificados).
 - Necesita el protocolo que define los TCs de performance **ANTES** de ejecutarlos.
 - En el PPQ NO van resultados, NO van firmas de ejecución. Solo placeholders. Eso es del IPQ.
 - Inputs típicos:
   - PIQ aprobado + POQ aprobado (pre-requisito).
   - URS (escenarios de uso productivo).
-  - RAI (riesgos funcionales y de performance).
+  - RA (riesgos funcionales y de performance).
   - Métricas de performance objetivo (response time, concurrencia, uptime, etc.).
   - Casos de uso reales con usuarios productivos (UAT scenarios).
 
@@ -57,7 +57,7 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
   "raScore": 20,
   "nivel": "ALTO",
   "ursVinculados": ["URS-001", "URS-017", "URS-035", "URS-041"],
-  "raVinculado": "RAI-001",
+  "raVinculado": "RA-001",
   "objetivo": "Verificar que un usuario real (no operador interno) puede ejecutar el flujo completo de categorización: alta de cuenta, primer login, registro de sistema, cuestionario, resultado, descarga de reporte PDF y verificación por QR.",
   "precondiciones": [
     "PIQ + POQ aprobados",
@@ -114,7 +114,7 @@ El PQ verifica que el sistema **funciona en su totalidad bajo condiciones de uso
     "normativeFramework": "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | GAMP 5 (2.ª edición) | FDA CSA 2022",
     "extras": {
       "URL Sistema": "<URL>",
-      "Documento base (URS + RAI)": "URS-<CODE> v<X> + RAI-<CODE> v<X>",
+      "Documento base (URS + RA)": "URS-<CODE> v<X> + RA-<CODE> v<X>",
       "Total TCs PQ": "<N> TCs (X ALTO / Y MEDIO / Z BAJO)",
       "TCs negativos": "<N> TCs (TC-PQ-XXX, TC-PQ-YYY)",
       "Pre-requisito": "PIQ-<CODE> + POQ-<CODE> aprobados (TODOS los TCs PASS)"

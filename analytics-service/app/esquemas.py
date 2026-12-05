@@ -229,6 +229,9 @@ _MTR = Esquema('MTR', 'mtr-generator.md', (
               Campo('tcIq', obligatorio=('tabla-trazabilidad',), claves=('tcIq', 'tcIQ'), col=2),
               Campo('tcOq', obligatorio=('tabla-trazabilidad',), claves=('tcOq', 'tcOQ'), col=3),
               Campo('tcPq', claves=('tcPq', 'tcPQ'), col=4),
+              Campo('alcance', formas=(_OBJ,)),            # 'fuera-del-alcance' si la fila declara al requisito excluido (alcance.py)
+              Campo('estado', formas=(_OBJ,)),
+              Campo('fechaEjecucion', formas=(_OBJ,)),
           ),
           descripcion='una fila por requisito de la matriz de trazabilidad; "—" significa "no aplica"'),
 ))
@@ -332,7 +335,6 @@ ESQUEMAS = {e.tipo: e for e in (
 DISCREPANCIAS = (
     ('IIQ', 'el generador pide `criterioObservado` en cada TC; el fixture IIQ usa `resultadoObservado` (nombre legado). '
             'El esquema acepta los dos.'),
-    ('POQ/IOQ', 'los ejemplos del generador escriben `raVinculado: "RAI-001"`; el formato canonico es `RA-NNN`.'),
     ('PIQ', 'el ejemplo del generador trae `nivel` y `profundidad` a la vez; el motor lee `profundidad` primero, luego '
             '`nivel` y luego `nivelPrueba`.'),
     ('PIQ/IRA', 'el generador usa `COMP-SW-01`, `COMP-INF-01`; el formato canonico del proyecto es `COMP-001` '

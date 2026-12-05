@@ -77,7 +77,7 @@
     //       "aplica": "Sí",
     //       "estado": "CUMPLE",
     //       "urs": "URS-NF-001 | URS-NF-003",
-    //       "raRef": "HLRA §1 | RA Global = 32",
+    //       "raRef": "HLRA §1 | IRO = 32",
     //       "tcOq": "TC-OQ-001 al TC-OQ-006",
     //       "observaciones": "Texto de controles aplicados"
     //     }

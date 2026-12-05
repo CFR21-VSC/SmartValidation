@@ -56,7 +56,7 @@ campos de ejecución y las métricas observadas. `raScore` y `nivel` se copian d
   "raScore": 20,
   "nivel": "ALTO",
   "ursVinculados": ["URS-001", "URS-017", "URS-035", "URS-041"],
-  "raVinculado": "RAI-001",
+  "raVinculado": "RA-001",
   "objetivo": "...",
 
   "criterioObservado": "Flujo completo exitoso. Tiempos observados: email 47s, PDF 18s, verificación QR <2s. Usuario no requirió asistencia.",

@@ -86,7 +86,7 @@ Defaults: `estricta: false`, `mostrarCaja: true`.
     "normativeFramework": "<de HLRA>",
     "extras": {
       "Documento base (URS)": "URS-<CODE> v<X> — <N> requerimientos",
-      "RA Global (HLRA)": "<N> — <NIVEL>",
+      "IRO Global (HLRA)": "<N> — <NIVEL>",
       "Total Test Cases": "<N+M> (<N> IQ + <M> OQ)",
       "Cobertura URS→TC-OQ": "<%>%"
     }
@@ -172,6 +172,8 @@ Tabla "ESCALA DE CRITICIDAD" con los 3 niveles coloreados (CRÍTICO rojo, ALTO n
 
 Una fila `{ "subheader": "MÓDULO X — Nombre (URS-NNN a URS-MMM)" }` antes de cada grupo. El renderer pinta el subheader con fondo azul oscuro y texto blanco, abarcando las 8 columnas.
 
+> **Requisitos fuera del alcance**: si el URS declara requisitos en su tabla marcada `"alcanceRequisitos": "fuera-del-alcance"` (ver `urs-generator.md`), la fila de la MTR de cada uno lleva `"alcance": "fuera-del-alcance"`, `tcIq`/`tcOq` en "—" y un apartado «Fuera del alcance» en el resumen. No cuentan para la cobertura: «100 %» es válido si todos los requisitos EN alcance están verificados. Si el URS no lo excluye, la fila NO puede declararlo (el motor avisa la incoherencia y el requisito sigue contando).
+
 ### 5. RESUMEN ESTADÍSTICO POR MÓDULO (`tipo: "tabla"`)
 
 Tabla con totales por módulo:
@@ -197,6 +199,12 @@ Después una `caja-conclusion` con cobertura: "Cobertura URS→TC-OQ: 100%. Esta
 ### 6. ANÁLISIS DE GAPS DE COBERTURA
 
 Tres sub-secciones:
+
+Las sub-secciones 6.1 y 6.2 se escriben como `tipo: "subseccion"` (el título lleva su número, no consume contador) con `intro` y/o `bloques` (misma forma que `texto`: `[{ "subtitulo", "texto", "bullets" }]`). El renderer dibuja ambos:
+
+```json
+{ "tipo": "subseccion", "titulo": "6.1 URS sin TC-IQ asignado", "bloques": [ { "texto": "<justificación>" } ] }
+```
 
 #### 6.1 URS sin TC-IQ asignado (texto)
 
@@ -269,7 +277,7 @@ Total esperado: **40-60 URS** con cobertura 100% en TC-OQ.
 2. **Cobertura URS→TC-OQ debe ser 100%.** Si no se puede asignar TC-OQ a algún URS, NO se incluye en la matriz (justificar exclusión en sección 6).
 3. **Cada `criticidad` debe ser exactamente** `CRÍTICO`, `ALTO` o `MEDIO`. La validación interna falla con variantes.
 4. **`type: "MTR"`** siempre en mayúsculas.
-5. **`document.extras` debe incluir** `"Documento base (URS)"`, `"RA Global (HLRA)"`, `"Total Test Cases"` y `"Cobertura URS→TC-OQ"`.
+5. **`document.extras` debe incluir** `"Documento base (URS)"`, `"IRO Global (HLRA)"`, `"Total Test Cases"` y `"Cobertura URS→TC-OQ"`.
 6. **NO inventar IDs**: todos los URS-ID, RA-ID, TC-IQ y TC-OQ deben existir en sus respectivos documentos. Si el usuario no proveyó algún listado, pedirlo antes de generar.
 7. **Anchos de tabla `tabla-trazabilidad` son fijos** en el renderer (no configurar).
 8. **Sub-headers de módulo abarcan las 8 columnas** automáticamente vía `colSpan`.

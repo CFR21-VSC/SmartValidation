@@ -23,7 +23,8 @@ from typing import Any, Callable, Optional
 from . import identificadores as ident
 from . import normativa
 from .lector import FALTANTE, TIPO_INCORRECTO, leer
-from .tracer import _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_rows
+from . import alcance as alc
+from .tracer import _extract_mtr_rows, _mtr_declaraciones, _extract_tcs_from_protocol, _extract_urs_rows
 
 # ── Ajustes (un solo lugar) ───────────────────────────────────────────────────
 
@@ -786,6 +787,10 @@ def _tcs_de_celda(celda: str) -> set:
 # Solo los documentos que informan lo logrado: en el VP, el URS y los protocolos "100 %" es un criterio a cumplir.
 TIPOS_QUE_INFORMAN_COBERTURA = ('mtr',) + CON_RESULTADOS[:-1] + ('ncr',)
 _RE_CIEN = re.compile(r'(?<![\d.,])100\s{0,2}(?:%|por\s{1,3}ciento)', re.I)
+# Resultados que dejan a un requisito «verificado». Un requisito cuyo UNICO caso es OBS (PASS con observaciones) hoy NO lo
+# esta (lo exige test_cobertura_100_con_urs_sin_tc_y_con_tc_observado, desde ffec09e); para contarlo como verificado basta con
+# agregar 'OBS' aca y actualizar esa prueba.
+_APROBADOS = ('PASS',)
 _RE_ALCANCE_URS = re.compile(r'\bURS\b|requerimiento|requisito', re.I)
 
 
@@ -816,15 +821,24 @@ def verificar_cobertura(paquete: list, ctx: _Contexto) -> list:
             except Exception:  # noqa: BLE001
                 ctx.notas.append(f'Se salteó la lectura de requisitos de {d.etiqueta}: forma inesperada.')
     mtr = {}
+    diferidos = set()   # requisitos que la MTR marca como diferidos
     for d in paquete:
         if d.tipo == 'mtr':
             try:
+                for u, v in _mtr_declaraciones(d.data).items():
+                    if 'diferido' in v:
+                        diferidos.add(u)
                 for r in _extract_mtr_rows(d.data):
                     mtr.setdefault(r['ursId'], set()).update(
                         _tcs_de_celda(r['tcIQ']) | _tcs_de_celda(r['tcOQ']) | _tcs_de_celda(r['tcPQ']))
             except Exception:  # noqa: BLE001
                 ctx.notas.append(f'Se salteó la lectura de la matriz de {d.etiqueta}: forma inesperada.')
-    universo = list(dict.fromkeys(urs_ids or list(mtr)))
+    # Los requisitos que el URS declara fuera del alcance (alcance.py) no cuentan: el 100 % es de los que estan en alcance.
+    try:
+        fuera = alc.excluidos_de_documentos([d.data for d in paquete if d.tipo == 'urs'])
+    except Exception:  # noqa: BLE001
+        fuera = {}
+    universo = [u for u in dict.fromkeys(urs_ids or list(mtr)) if u not in fuera]
     if not universo:
         ctx.notas.append('No se pudo verificar la cobertura declarada: el paquete no tiene requisitos URS ni matriz de trazabilidad.')
         return []
@@ -836,7 +850,14 @@ def verificar_cobertura(paquete: list, ctx: _Contexto) -> list:
         if not ligados:
             motivos[u] = 'sin ningún TC'
             continue
+        if u in diferidos:
+            motivos[u] = 'marcado como diferido'
+            continue
         if not hay_resultados:
+            continue
+        # Un requisito con al menos un caso aprobado (PASS) esta verificado, aunque tenga ademas casos N/A, observados o
+        # fallidos: lo que no se verifico es lo que queda SIN ningun caso aprobado.
+        if any(estado in _APROBADOS for tid in ligados for estado in tcs.get(tid, {'estado': set()})['estado']):
             continue
         por_estado = {'FAIL': [], 'OBS': [], 'NA': []}
         for tid in sorted(ligados):

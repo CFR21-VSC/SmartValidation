@@ -1,6 +1,6 @@
 ---
 name: urs-generator
-description: Genera el JSON de un documento URS (User Requirements Specification) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA y VP aprobados, y la documentación técnica del sistema (Manual, SOPs), y necesita extraer los requerimientos verificables de usuario que servirán de base para el POQ y la matriz de cumplimiento normativo (MCN). El JSON resultante es input directo del renderer URS — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento URS (User Requirements Specification) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA y VP aprobados, y la documentación técnica del sistema (Manual, SOPs), y necesita extraer los requerimientos verificables de usuario que servirán de base para el POQ y la matriz de requerimientos regulatorios (RRM). El JSON resultante es input directo del renderer URS — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # URS Generator — Validation Suite
@@ -56,7 +56,7 @@ Generador del documento **URS (User Requirements Specification)** según GAMP 5 
   "matrizAprobaciones": [...],
   "trazabilidad": {
     "recibeDe": ["HLRA", "VP"],
-    "alimentaA": ["MCN", "MTR", "POQ"]
+    "alimentaA": ["RRM", "MTR", "POQ"]
   },
   "requirementsSummary": {
     "total": 28,
@@ -80,7 +80,7 @@ Generador del documento **URS (User Requirements Specification)** según GAMP 5 
 
 Texto justificado en 1-2 párrafos. Mencionar SIEMPRE:
 - Define QUÉ debe hacer el sistema desde la perspectiva del usuario.
-- Sirve como base para el POQ y la MCN.
+- Sirve como base para el POQ y el RRM.
 - Los requerimientos fueron extraídos exclusivamente de la documentación técnica aprobada (NO inventados).
 
 ### 2. ALCANCE (`tipo: "lista-incluido-excluido"`)
@@ -215,6 +215,23 @@ Misma estructura que sección 7, pero con sub-headers de grupos NF:
 - 8.5 Backup y Recuperación
 
 IDs de los requerimientos no funcionales: `URS-NF-001`, `URS-NF-002`, etc.
+
+### 8.6 REQUISITOS FUERA DEL ALCANCE DE ESTA VERSIÓN (opcional)
+
+Un requisito que NO se verifica en esta versión conserva su ID (no se renumera ni se reutiliza) y se lista en una tabla propia, con las mismas 5 columnas que los requerimientos funcionales y la marca **`"alcanceRequisitos": "fuera-del-alcance"`**. Esa marca es lo único que lo excluye: el motor de coherencia no lo cuenta como hueco ni como huérfano, no entra al denominador de cobertura y lo informa aparte. Escribir «fuera del alcance» en una descripción, un título o una celda de la MTR NO excluye nada.
+
+```json
+{
+  "tipo": "tabla",
+  "titulo": "REQUISITOS FUERA DEL ALCANCE DE ESTA VERSIÓN",
+  "alcanceRequisitos": "fuera-del-alcance",
+  "intro": "Los siguientes <N> requisitos se retiran del alcance de esta validación (VP §8.4). Conservan su identificador y su texto.",
+  "columnas": ["URS-ID", "Fuente", "El sistema DEBERÁ...", "Tipo", "Criticidad"],
+  "filas": [ ["URS-0NN", "<fuente>", "<texto original, sin cambios>", "M", "ALTO"] ]
+}
+```
+
+Reglas: el requisito aparece en esta tabla y NO en la de funcionales/no funcionales (un ID en las dos no se excluye). Un excluido no puede tener TC asignados (si tiene un caso, o está en alcance o no lo está: el motor avisa). La MTR lo muestra con `"alcance": "fuera-del-alcance"` en su fila (o no lo lista) y el VP lo declara en su §8.4.
 
 ### 9. EXCLUSIONES EXPLÍCITAS
 
