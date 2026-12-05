@@ -526,12 +526,14 @@ function renderCaptureView() {
                 <input type="text" id="mvOp" placeholder="Operación probada">
 
                 <label for="mvRes">Resultado</label>
-                <select id="mvRes">
+                <select id="mvRes" onchange="document.getElementById('mvResAviso').style.display='none'">
+                    <option value="">Elegir resultado…</option>
                     <option value="PASA">PASA</option>
                     <option value="PASA CON OBSERVACIONES">PASA CON OBSERVACIONES</option>
                     <option value="NO PASA">NO PASA</option>
                     <option value="NO APLICA">NO APLICA</option>
                 </select>
+                <div id="mvResAviso" class="mvResAviso" role="alert" style="display:none;color:#DC3545;font-size:13px;margin-top:4px">Elegí un resultado para poder subir la evidencia.</div>
 
                 <button type="submit" class="mvBtn success" id="mvSubmit" disabled>Subir evidencia</button>
                 <button type="button" class="mvBtn secondary" onclick="renderTestList()">Volver a pruebas</button>
@@ -826,6 +828,15 @@ async function submitPhotos() {
     const desc     = (document.getElementById('mvDesc').value.trim()) || 'Foto desde móvil';
     const op       = document.getElementById('mvOp').value.trim();
     const result   = document.getElementById('mvRes').value;
+    const aviso    = document.getElementById('mvResAviso');
+    if (!result) {
+        if (aviso) aviso.style.display = 'block';
+        _toast('Elegí un resultado antes de subir la evidencia', 'error');
+        const selRes = document.getElementById('mvRes');
+        if (selRes) selRes.focus();
+        return;
+    }
+    if (aviso) aviso.style.display = 'none';
 
     const btn = document.getElementById('mvSubmit');
     btn.disabled = true;
@@ -858,6 +869,8 @@ async function submitPhotos() {
     ['mvCamInput','mvGalInput'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     ['mvDesc','mvOp'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     if (stepEl) stepEl.value = '';
+    const selResReset = document.getElementById('mvRes');
+    if (selResReset) selResReset.value = '';
     btn.disabled = true;
     btn.textContent = 'Subir evidencia';
     _pintarCola();

@@ -91,6 +91,7 @@ async function hasta(fn, ms = 15000, paso = 250) {
       await page.waitForSelector('#mvSubmit:not([disabled])', { timeout: 15000 });
       if (paso) await page.selectOption('#mvStepSel', String(paso));
       await page.fill('#mvDesc', 'Foto de prueba ' + color);
+      await page.selectOption('#mvRes', 'PASA');   // el resultado lo elige quien captura; la pagina no lo precarga
       await page.click('#mvSubmit');
     };
     const colaTxt = (page) => page.evaluate(() => (document.getElementById('mvCola') || {}).textContent || '');
