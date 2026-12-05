@@ -736,7 +736,7 @@
 
             let titleBlock = [];
             if (sec.titulo) {
-                titleBlock = tb.sectionTitle(`${num}. ${sec.titulo}`, { marginTop: idx === 0 ? 0 : 10 });
+                titleBlock = tb.sectionTitle(num != null ? `${num}. ${sec.titulo}` : sec.titulo, { marginTop: idx === 0 ? 0 : 10 });
             }
 
             // Si es sección gated y está bloqueada → render bloqueado (sin pasar al renderer custom)

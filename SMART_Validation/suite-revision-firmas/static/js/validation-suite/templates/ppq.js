@@ -72,7 +72,7 @@
 
             let titleBlock = [];
             if (sec.tipo !== 'subseccion') {
-                const titulo = sec.titulo ? `${num}. ${sec.titulo}` : null;
+                const titulo = sec.titulo ? (num != null ? `${num}. ${sec.titulo}` : sec.titulo) : null;
                 if (titulo) {
                     titleBlock = tb.sectionTitle(titulo, { marginTop: idx === 0 ? 0 : 10 });
                 }

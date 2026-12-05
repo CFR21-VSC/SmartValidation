@@ -600,7 +600,7 @@
         const numberer = (VS.shared && VS.shared.createSectionNumberer) ? VS.shared.createSectionNumberer() : (() => null);
         secciones.forEach((sec, idx) => {
             const num = numberer(sec);
-            const titulo = sec.titulo ? `${num}. ${sec.titulo}` : null;
+            const titulo = sec.titulo ? (num != null ? `${num}. ${sec.titulo}` : sec.titulo) : null;
 
             // Generar bloque de titulo (separado para poder envolverlo con la tabla)
             let titleBlock = [];

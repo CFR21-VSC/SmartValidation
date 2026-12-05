@@ -293,7 +293,7 @@
             } else if (sec.tipo === 'libro-firmas-aviso') {
                 titulo = sec.titulo || '';
             }
-            const titleBlock = titulo ? tb.sectionTitle(`${num}. ${titulo}`, { marginTop: idx === 0 ? 0 : 12 }) : [];
+            const titleBlock = titulo ? tb.sectionTitle(num != null ? `${num}. ${titulo}` : titulo, { marginTop: idx === 0 ? 0 : 12 }) : [];
 
             let contentBlock = [];
             switch (sec.tipo) {
