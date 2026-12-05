@@ -652,7 +652,7 @@
                 case 'caja-nota': contentBlock = shared.renderCajaNota(sec, tb); titleBlock = []; break;
                 case 'caja-justificacion': contentBlock = shared.renderCajaJustificacion(sec, tb); titleBlock = []; break;
                 case 'caja-criterio': contentBlock = shared.renderCajaCriterio(sec, tb); titleBlock = []; break;
-                case 'caja-conclusion': contentBlock = shared.renderCajaConclusion(sec, tb); titleBlock = []; break;
+                case 'caja-conclusion': contentBlock = shared.renderCajaConclusion(sec, tb); break;   // el titulo de la seccion se imprime (lo documentan los generadores)
                 case 'escalas-fmea': contentBlock = renderEscalasFmea(sec, tb, escala); break;
                 case 'tabla-fmea': contentBlock = renderTablaFmea(sec, tb, escala); break;
                 case 'aceptacion-riesgo-residual': contentBlock = renderAceptacionRiesgoResidual(sec, tb); break;
