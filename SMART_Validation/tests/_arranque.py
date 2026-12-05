@@ -91,7 +91,12 @@ def esperar_listo(proc, base, puerto, db_path, log_path, timeout=45):
     ultimo = "sin respuesta"
     while time.time() < fin:
         if proc.poll() is not None:
-            raise RuntimeError(f"server.py terminó antes de estar listo (código {proc.returncode}):\n" + _cola(log_path))
+            cola = _cola(log_path)
+            # server.py no pudo abrir el puerto porque otro proceso se lo quedo antes: es el mismo caso que
+            # "dos oyentes", solo que el sistema operativo rechazo el segundo. Se reintenta con otro puerto.
+            if "No se pudo abrir el puerto" in cola:
+                raise PuertoOcupado(f"el puerto {puerto} ya estaba tomado por otro proceso")
+            raise RuntimeError(f"server.py terminó antes de estar listo (código {proc.returncode}):\n" + cola)
         try:
             if requests.get(f"{base}/health", timeout=1).status_code == 200:
                 if db_path is None or _tabla_users_existe(db_path):
