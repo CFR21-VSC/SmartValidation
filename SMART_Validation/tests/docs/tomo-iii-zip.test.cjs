@@ -128,6 +128,49 @@ const tests = () => [
     ok(/Ninguna\./.test(textosDe(reg3.dd.content).join(' ')), 'Z6: sin evidencias omitidas, la seccion dice «Ninguna»');
   }
 
+  // ---------- Z8: imagenes en STORE (ya vienen comprimidas), texto con DEFLATE; contenido y huellas intactos ----------
+  {
+    const { VS } = cargar({ subtle: true, pdfMake: {} });
+    const r = await VS.tomoIII.generate([aex(tests())], { onProgress() {} });
+    const zip = await JSZip.loadAsync(Buffer.from(await r.blob.arrayBuffer()));
+    const metodo = (n) => zip.files[n] && zip.files[n]._data && zip.files[n]._data.compression && zip.files[n]._data.compression.magic;
+    const rutas = [];
+    r.manifest.anexos.forEach((x) => x.tests.forEach((t) => t.evidencias.forEach((e) => rutas.push(e))));
+    ok(rutas.length === 7 && rutas.every((e) => metodo(e.zipPath) === '\x00\x00'), 'Z8: las 7 imagenes del ZIP van en STORE (sin DEFLATE)');
+    ok(metodo('MANIFEST.json') === '\x08\x00', 'Z8: el MANIFEST.json sigue con DEFLATE');
+    let iguales = 0;
+    for (const e of rutas) {
+      const n = Number(Buffer.from((await zip.file(e.zipPath).async('nodebuffer'))).toString().replace('contenido-inventado-', ''));
+      if (Buffer.compare(await zip.file(e.zipPath).async('nodebuffer'), Buffer.from('contenido-inventado-' + n)) === 0 && e.sha256 === sha(Buffer.from('contenido-inventado-' + n))) iguales++;
+    }
+    ok(iguales === 7, `Z8: bytes y huella de cada imagen son los de siempre (${iguales} de 7)`);
+  }
+
+  // ---------- Z9: el PDF indice usa miniaturas reducidas cuando miniaturaDeEvidencia esta disponible ----------
+  {
+    const pdfs = [];
+    const falso = { createPdf(dd) { pdfs.push(dd); return { getBlob(cb) { cb(Buffer.from('%PDF-falso')); } }; } };
+    const imagenesDe = (nodo, out) => { out = out || []; if (Array.isArray(nodo)) nodo.forEach((n) => imagenesDe(n, out)); else if (nodo && typeof nodo === 'object') { if (typeof nodo.image === 'string') out.push(nodo.image); Object.keys(nodo).forEach((k) => { if (k !== 'image') imagenesDe(nodo[k], out); }); } return out; };
+    const llamadas = [];
+    const A = cargar({ subtle: true, pdfMake: falso, motor: true });
+    A.ctx.window.miniaturaDeEvidencia = async (u) => { llamadas.push(u); return 'data:image/jpeg;base64,TUlOSQ=='; };
+    await A.VS.tomoIII.generate([aex(tests())], { onProgress() {} });
+    const indiceA = pdfs.find((d) => imagenesDe(d.content).length);
+    ok(llamadas.length === 7, `Z9: se pide la miniatura de las 7 imagenes (${llamadas.length})`);
+    ok(indiceA && imagenesDe(indiceA.content).length === 7 && imagenesDe(indiceA.content).every((u) => u === 'data:image/jpeg;base64,TUlOSQ=='), 'Z9: el indice incrusta la miniatura, no la imagen completa');
+    pdfs.length = 0;
+    const B = cargar({ subtle: true, pdfMake: falso, motor: true });   // sin miniaturaDeEvidencia: cae a la imagen completa
+    await B.VS.tomoIII.generate([aex(tests())], { onProgress() {} });
+    const indiceB = pdfs.find((d) => imagenesDe(d.content).length);
+    ok(indiceB && imagenesDe(indiceB.content).length === 7 && imagenesDe(indiceB.content).every((u) => /^data:image\/png;base64,/.test(u)), 'Z9: sin miniaturaDeEvidencia el indice usa la imagen completa como antes');
+    pdfs.length = 0;
+    const C2 = cargar({ subtle: true, pdfMake: falso, motor: true });
+    C2.ctx.window.miniaturaDeEvidencia = async () => { throw new Error('no decodifica'); };
+    await C2.VS.tomoIII.generate([aex(tests())], { onProgress() {} });
+    const indiceC = pdfs.find((d) => imagenesDe(d.content).length);
+    ok(indiceC && imagenesDe(indiceC.content).length === 7, 'Z9: si la miniatura falla, el indice usa la imagen completa');
+  }
+
   // ---------- Z5: huellas verificables ----------
   for (const caso of [{ n: 'con crypto.subtle', subtle: true }, { n: 'sin crypto.subtle y con el SHA-256 de respaldo del gestor', subtle: false, conRespaldo: true }]) {
     const { VS } = cargar(Object.assign({}, caso));

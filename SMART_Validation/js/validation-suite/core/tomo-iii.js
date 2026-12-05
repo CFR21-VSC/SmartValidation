@@ -259,7 +259,8 @@
                     if (hash) manifest.huellas.calculadas++; else manifest.huellas.noDisponibles++;
 
                     // Guardar en ZIP (base64 directo, JSZip lo decodifica al final)
-                    zip.file(zipPath, parsed.base64, { base64: true });
+                    // STORE: PNG/JPEG/WebP ya vienen comprimidos; deflatearlos gasta CPU sin ganar peso (los bytes y la huella no cambian).
+                    zip.file(zipPath, parsed.base64, { base64: true, compression: 'STORE' });
 
                     const evRecord = {
                         order: evIdx + 1,
@@ -325,7 +326,7 @@
         } else {
             try {
                 onProgress('Generando índice visual PDF...');
-                const indexBlob = await buildIndicePdf(allEvidencias, manifest, pkg.consultant);
+                const indexBlob = await buildIndicePdf(await conMiniaturas(allEvidencias), manifest, pkg.consultant);
                 zip.file('INDICE_IMAGENES.pdf', indexBlob);
                 manifest.indicePdf.generado = true;
             } catch (e) {
@@ -434,6 +435,26 @@
     // INDICE_IMAGENES.pdf — usa pdfMake
     //   Formato DRP: todo el estilo sale de VS.tema (portada, encabezado, pie, tablas, colores).
     // ====================================================================
+    /** Copia de las evidencias con `thumb` (miniatura reducida) para el índice; sin miniaturaDeEvidencia o si falla, no se agrega y se usa la imagen completa. */
+    async function conMiniaturas(evidencias) {
+        if (typeof global.miniaturaDeEvidencia !== 'function') return evidencias;
+        const salida = new Array(evidencias.length);
+        let sig = 0;
+        async function worker() {
+            while (sig < evidencias.length) {
+                const i = sig++;
+                const ev = evidencias[i];
+                let thumb = null;
+                if (ev.image && !ev.image.startsWith('data:image/svg+xml')) {
+                    try { thumb = await global.miniaturaDeEvidencia(ev.image); } catch (_) { thumb = null; }
+                }
+                salida[i] = thumb ? Object.assign({}, ev, { thumb }) : ev;
+            }
+        }
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        return salida;
+    }
+
     function buildIndicePdf(evidencias, manifest, organizacion) {
         const T = VS.tema;
         const TC = T.color;
@@ -562,7 +583,7 @@
                 ? { svg: svgRaw, fit: [70, 50], alignment: 'center' }
                 : { text: '[SVG]', fontSize: TS.mini, italics: true, color: TC.textoSuave, alignment: 'center' };
         } else if (ev.image && ev.image.startsWith('data:image/')) {
-            thumbCell = { image: ev.image, fit: [70, 50], alignment: 'center' };
+            thumbCell = { image: ev.thumb || ev.image, fit: [70, 50], alignment: 'center' };
         } else {
             thumbCell = { text: '[—]', fontSize: TS.mini, italics: true, color: TC.textoSuave, alignment: 'center' };
         }
