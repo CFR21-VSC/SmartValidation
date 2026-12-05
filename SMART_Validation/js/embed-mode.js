@@ -123,7 +123,7 @@
   var SECCIONES = {
     ejecucion: null,
     gestionar: { ventana: '#modalProyectos', abrir: 'btnSuiteProyectos', mensaje: 'La suite de proyectos está cerrada.', boton: 'Abrir la suite de proyectos' },
-    trazabilidad: { ventana: '#anaModal', abrir: 'dropSuiteDoc:37', mensaje: 'El análisis de trazabilidad está cerrado.', boton: 'Abrir trazabilidad' },
+    trazabilidad: { ventana: '#anaModal', abrir: 'dropSuiteDoc:39', mensaje: 'El análisis de trazabilidad está cerrado.', boton: 'Abrir trazabilidad' },
     libro: { ventana: '#modalDossier', abrir: 'dropSuiteDoc:26', mensaje: 'El dossier en vivo está cerrado.', boton: 'Abrir el dossier en vivo' },
     auditoria: { ventana: '#auditTrailViewerModal', abrir: 'dropSuiteAdmin:0', mensaje: 'El audit trail está cerrado.', boton: 'Abrir el audit trail' },
     'admin-auditoria-local': { ventana: '#auditTrailViewerModal', abrir: 'dropSuiteAdmin:0', mensaje: 'El registro local está cerrado.', boton: 'Abrir el registro local' },

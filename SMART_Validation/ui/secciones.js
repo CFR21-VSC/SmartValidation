@@ -25,7 +25,7 @@ export const SECCIONES = {
   documentos: {
     titulo: 'Documentos',
     nativa: true,
-    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':38'],
+    acciones: ['btnCargarPaquete', 'btnImportarJSON', ...rango(DOC, 7, 25), DOC + ':40'],
     principales: ['btnCargarPaquete', 'btnImportarJSON', DOC + ':8']
   },
   ejecucion: {
@@ -39,10 +39,10 @@ export const SECCIONES = {
     ],
     principales: ['btnNuevoProtocolo', 'btnNuevaPrueba', 'btnCapturarPantalla', 'btnExportarPDF']
   },
-  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':37', DOC + ':38'], principales: [DOC + ':37', DOC + ':38'] },
+  trazabilidad: { titulo: 'Trazabilidad', acciones: [DOC + ':39', DOC + ':40'], principales: [DOC + ':39', DOC + ':40'] },
   libro: {
-    titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 27, 36)],
-    principales: [DOC + ':26', DOC + ':28', DOC + ':30', DOC + ':32']
+    titulo: 'Libro de validación', acciones: [DOC + ':26', ...rango(DOC, 27, 38)],
+    principales: [DOC + ':26', DOC + ':28', DOC + ':33', DOC + ':34']
   },
   // Pantalla propia (ui/screens/proyecto-accesos.js).
   accesos: { titulo: 'Accesos', acciones: [], nativa: true },

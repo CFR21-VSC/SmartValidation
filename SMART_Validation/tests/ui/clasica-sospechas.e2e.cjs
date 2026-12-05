@@ -115,6 +115,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       pendingImage = { data: img, size: '1 KB', dimensions: '1x1', captureTimestamp: new Date().toISOString() };
       document.getElementById('evidenceDescription').value = 'Cargada por el modal';
       document.getElementById('evidenceOperacion').value = 'Operacion';
+      document.getElementById('evidenceResultado').value = 'PASA';   // el resultado ya no viene elegido: hay que elegirlo
       return confirmEvidence();
     }, PNG);
     await esperar(1500);
