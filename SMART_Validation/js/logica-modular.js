@@ -404,6 +404,54 @@ function _pendingSyncAll() {
     });
 }
 
+// Lectura sin payload: para saber QUE hay y en que estado (indicador, reconciliacion, orden de envio) no hace falta
+// retener el base64 de cada imagen ni el snapshot completo. Cada elemento lleva solo sus campos propios y payload.rawImageId.
+function _pendingSyncLivianos() {
+    return new Promise((resolve) => {
+        if (!db) { resolve([]); return; }
+        try {
+            const tx = db.transaction([PENDING_SYNC_STORE], 'readonly');
+            const out = [];
+            const req = tx.objectStore(PENDING_SYNC_STORE).openCursor();
+            req.onsuccess = () => {
+                const cur = req.result;
+                if (!cur) { resolve(out); return; }
+                const v = cur.value || {};
+                const liv = { _liviano: true };
+                Object.keys(v).forEach((k) => { if (k !== 'payload') liv[k] = v[k]; });
+                if (v.payload && typeof v.payload === 'object') liv.payload = { rawImageId: v.payload.rawImageId };
+                out.push(liv);
+                cur.continue();
+            };
+            req.onerror = () => resolve([]);
+        } catch (_) { resolve([]); }
+    });
+}
+// ¿Sigue en la cola esta clave? (solo mira la clave, no trae el contenido)
+function _pendingSyncHas(key) {
+    return new Promise((resolve) => {
+        if (!db) { resolve(false); return; }
+        try {
+            const tx = db.transaction([PENDING_SYNC_STORE], 'readonly');
+            const req = tx.objectStore(PENDING_SYNC_STORE).getKey(key);
+            req.onsuccess = () => resolve(req.result !== undefined);
+            req.onerror = () => resolve(false);
+        } catch (_) { resolve(false); }
+    });
+}
+// Trae UN elemento completo (con su payload).
+function _pendingSyncGet(key) {
+    return new Promise((resolve) => {
+        if (!db) { resolve(null); return; }
+        try {
+            const tx = db.transaction([PENDING_SYNC_STORE], 'readonly');
+            const req = tx.objectStore(PENDING_SYNC_STORE).get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+        } catch (_) { resolve(null); }
+    });
+}
+
 // Imágenes sin confirmar (pendientes, rechazadas o en la cola de reintentos) y cambios de otro tipo sin sincronizar.
 let _idsEvidenciaEnCola = new Set();   // ids de imagen que están en la cola (IndexedDB o memoria); lo usa beforeunload
 let _otrosEnCola = 0;
@@ -565,7 +613,7 @@ function _repintarBandeja(abrir) {
 }
 
 async function _refreshPendingSyncIndicator() {
-    const all = await _pendingSyncAll();
+    const all = await _pendingSyncLivianos();
     // La cola de IndexedDB más lo que se retiene en memoria (cuando IndexedDB no escribe).
     const enCola = all.filter(i => i.kind === 'evidence');
     _evidMemoria.forEach((e, k) => { if (!enCola.some(i => i.key === k)) enCola.push(e); });
@@ -1197,18 +1245,23 @@ async function _flushPendingSyncQueue(ignorarEspera) {
 }
 async function _vaciarBandeja(ignorarEspera) {
     {
-        const items = (await _pendingSyncAll()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));   // en el orden en que se hicieron
+        // Solo los campos propios de cada elemento (sin imagen ni snapshot); el contenido se trae unicamente del que se va a enviar.
+        const items = (await _pendingSyncLivianos()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));   // en el orden en que se hicieron
         // Las imágenes que IndexedDB no pudo guardar se reintentan desde memoria, igual que las de la cola.
         _evidMemoria.forEach((e, k) => { if (!items.some(i => i.key === k)) items.push(e); });
         const reabrir = _reabrirAgotados; _reabrirAgotados = false;
-        for (const item of items) {
+        for (const cabecera of items) {
+            let item = cabecera;
             let ok = false;
             if (item.kind === 'evidence') {
                 if (item.agotado && !reabrir) continue;
                 if (!ignorarEspera && item.nextAt && item.nextAt > Date.now() && !(item.agotado && reabrir)) continue;
                 // ¿Sigue pendiente? Si mientras tanto se confirmó una versión más nueva o se borró la imagen, no se sube la vieja.
-                const vigente = (await _pendingSyncAll()).some(i => i.key === item.key) || _evidMemoria.has(item.key);
-                if (!vigente) continue;
+                if (cabecera._liviano) {
+                    const completo = (await _pendingSyncGet(item.key)) || (_evidMemoria.has(item.key) ? _evidMemoria.get(item.key) : null);
+                    if (!completo) continue;
+                    item = completo;
+                } else if (!_evidMemoria.has(item.key) && !(await _pendingSyncHas(item.key))) continue;
                 let c = 'reintentar';
                 try { c = await _retryEvidenceUpload(item.payload); } catch (_) { c = 'reintentar'; }
                 if (c === 'saltar') continue;
@@ -1234,16 +1287,18 @@ async function _vaciarBandeja(ignorarEspera) {
             if (item.kind === 'snapshot') {
                 // Espera creciente entre reintentos (20 s x 2^intentos, tope 5 min); la reconexion la salta.
                 if (!ignorarEspera && item.nextAt && item.nextAt > Date.now()) continue;
+                if (cabecera._liviano) { item = await _pendingSyncGet(item.key); if (!item) continue; }
                 let c = 'reintentar';
                 try { c = await _retrySnapshotSync(item.payload); } catch (_) { c = 'reintentar'; }
                 if (c === 'ok' || c === 'conflicto' || c === 'rechazo') { await _pendingSyncDelete(item.key); continue; }
                 item.attempts = (item.attempts || 0) + 1;
                 item.nextAt = Date.now() + Math.min(20000 * Math.pow(2, item.attempts), 5 * 60 * 1000);
                 // Si mientras tanto se encolo una copia mas nueva con la misma clave, no se la pisa con la vieja.
-                const vigente = (await _pendingSyncAll()).find((i) => i.key === item.key);
+                const vigente = await _pendingSyncGet(item.key);
                 if (vigente && vigente.createdAt === item.createdAt) await _pendingSyncPut(item);
                 continue;
             }
+            if (cabecera._liviano) { item = await _pendingSyncGet(item.key); if (!item) continue; }
             try {
                 if (item.kind === 'execution') ok = await _retryExecutionSync(item.payload);
             } catch (_) { ok = false; }
@@ -1563,7 +1618,7 @@ async function _reconciliarImagenes(projectId) {
         }
     }
     // Lo que ya tiene un envío en curso o en la cola va primero y no se toca acá.
-    const cola = new Set((await _pendingSyncAll()).filter(i => i.kind === 'evidence').map(i => (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '')));
+    const cola = new Set((await _pendingSyncLivianos()).filter(i => i.kind === 'evidence').map(i => (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '')));
     _evidMemoria.forEach((e, k) => cola.add((e.payload && e.payload.rawImageId) || String(k).replace(/^evidence:/, '')));
     const ocupada = (key) => cola.has(key) || _cadenaSubida.has(key) || ['subiendo', 'pendiente', 'error'].includes((_estadoImagenes.get(key) || {}).estado);
     const huellaDe = async (uri) => { try { const prep = await St.prepararEvidencia(uri); return prep && prep.sha256; } catch (_) { return null; } };
