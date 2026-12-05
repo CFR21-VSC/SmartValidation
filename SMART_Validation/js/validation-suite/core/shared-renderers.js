@@ -688,6 +688,11 @@
             });
         }
 
+        // Bloques de texto propios (misma forma que `texto`: [{subtitulo, texto, bullets}]); el generador MTR los usa en 6.1 y 6.2
+        if (Array.isArray(sec.bloques) && sec.bloques.length) {
+            VS.shared.renderTexto({ bloques: sec.bloques }, tb).forEach(n => out.push(n));
+        }
+
         // Las secciones hijas se renderizan despues por el dispatcher principal
         return out;
     };

@@ -198,6 +198,12 @@ Después una `caja-conclusion` con cobertura: "Cobertura URS→TC-OQ: 100%. Esta
 
 Tres sub-secciones:
 
+Las sub-secciones 6.1 y 6.2 se escriben como `tipo: "subseccion"` (el título lleva su número, no consume contador) con `intro` y/o `bloques` (misma forma que `texto`: `[{ "subtitulo", "texto", "bullets" }]`). El renderer dibuja ambos:
+
+```json
+{ "tipo": "subseccion", "titulo": "6.1 URS sin TC-IQ asignado", "bloques": [ { "texto": "<justificación>" } ] }
+```
+
 #### 6.1 URS sin TC-IQ asignado (texto)
 
 Justifica por qué algunos módulos no tienen TC-IQ propio (verificación funcional íntegra en OQ). Para GAMP 3 esto es estándar.
