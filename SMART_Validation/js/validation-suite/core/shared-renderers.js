@@ -290,6 +290,20 @@
         });
     }
 
+    // Texto introductorio de una tabla (`intro`, documentado en los generadores): un parrafo normal ANTES de la tabla.
+    // Sin intro devuelve [] y la tabla queda exactamente igual. Lo usan renderTabla, renderTablaInfo y las plantillas con tabla propia.
+    VS.shared.introTabla = function (sec, tb) {
+        if (!sec || typeof sec.intro !== 'string' || !sec.intro.trim()) return [];
+        return [{
+            text: sec.intro,
+            fontSize: T.parrafo.fontSize,
+            color: tb.VS_COLORS.text,
+            alignment: 'justify',
+            lineHeight: T.parrafo.lineHeight,
+            margin: T.parrafo.margen
+        }];
+    };
+
     VS.shared.renderTabla = function (sec, tb) {
         const C = tb.VS_COLORS;
         const cols = sec.columnas || [];
@@ -417,7 +431,7 @@
         //     ademas dontBreakRows false           ->  23.8 KB   (renderiza completo)
         // Lo que aporta keepWithHeaderRows (que el header no quede huerfano al pie de una
         // pagina) no justifica el riesgo de perder una seccion entera sin aviso.
-        return [{
+        return VS.shared.introTabla(sec, tb).concat([{
             table: {
                 widths: widths,
                 body: safeBody,
@@ -426,7 +440,7 @@
             },
             layout: T.layout(medidas.layout),
             margin: [0, 4, 0, 10]
-        }];
+        }]);
     };
 
     // ====================================================================
@@ -456,11 +470,11 @@
             ]);
         });
 
-        return [{
+        return VS.shared.introTabla(sec, tb).concat([{
             table: { widths: [labelWidth, valueWidth], body: body, dontBreakRows: true, headerRows: 1 },
             layout: T.layout('estandar'),
             margin: [0, 4, 0, 10]
-        }];
+        }]);
     };
 
     // ====================================================================
