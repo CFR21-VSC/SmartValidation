@@ -234,7 +234,7 @@
             if (e.kind === 'attachment' && e.payload) {
                 // Adjuntos binarios (PDF del Libro, ZIPs, etc.) — se guardan
                 // con su filename original + sidecar JSON con metadata.
-                const fileName = e.fileName || (baseName + '.bin');
+                const fileName = e.fileName ? safeFileName(e.fileName) : (baseName + '.bin');
                 const attachPath = folder + fileName;
                 const sigPath = folder + baseName + '.attachment.json';
                 zip.file(attachPath, e.payload);
@@ -367,12 +367,29 @@
     }
 
     function safeName(s) {
-        return String(s || '')
+        const n = String(s || '')
             .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
             .replace(/\s+/g, '_')
             .replace(/_{2,}/g, '_')
             .replace(/^_+|_+$/g, '')
             .substring(0, 80);
+        // vacio o solo puntos («.», «..») no pueden ser un componente de ruta dentro del ZIP
+        return (n === '' || /^\.+$/.test(n)) ? '_' : n;
+    }
+
+    /** Nombre de archivo de un adjunto para el ZIP: sin separadores de ruta (se queda con el ultimo tramo), sin caracteres
+     *  invalidos, nunca vacio ni de solo puntos, y conservando la extension si hay que acortarlo. */
+    function safeFileName(s) {
+        let n = String(s == null ? '' : s).split(/[\\/]/).pop()
+            .replace(/[<>:"|?*\x00-\x1f]/g, '_')
+            .replace(/^\s+|[\s.]+$/g, '');
+        if (n === '' || /^\.+$/.test(n)) return 'adjunto.bin';
+        if (n.length > 120) {
+            const m = /(\.[A-Za-z0-9]{1,10})$/.exec(n);
+            const ext = m ? m[1] : '';
+            n = n.slice(0, 120 - ext.length) + ext;
+        }
+        return n;
     }
 
     /** Adjunta un Blob arbitrario (PDF, ZIP, etc.) a la carpeta del proyecto.

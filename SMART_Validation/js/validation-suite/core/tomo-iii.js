@@ -84,12 +84,15 @@
     }
 
     function safeName(s) {
-        return String(s || '')
+        const n = String(s || '')
             .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
             .replace(/\s+/g, '_')
             .replace(/_{2,}/g, '_')
             .replace(/^_+|_+$/g, '')
             .substring(0, 80);
+        // «.» y «..» (o solo puntos) serian componentes de ruta dentro del ZIP: se neutralizan. El vacio se deja vacio a proposito:
+        // quien llama tiene su nombre de reemplazo («AEX», «TEST»).
+        return /^\.+$/.test(n) ? '_' : n;
     }
 
     const REGISTRO_PDF = 'Tomo_III_Registro_de_evidencias.pdf';
