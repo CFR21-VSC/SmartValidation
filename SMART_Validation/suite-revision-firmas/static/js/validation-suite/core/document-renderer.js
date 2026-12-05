@@ -247,7 +247,13 @@
             : [];
         if (sealedBlock.length) sealedBlock[sealedBlock.length - 1].pageBreak = 'after';
         // 4. Contenido específico del tipo de documento
-        const specific = renderer(data) || [];
+        // 'tabla-firmas-final' es un tipo eliminado: los proyectos viejos lo traen en cada documento. Solo el AEX lo dibuja; para el resto
+        // el renderer recibe una COPIA sin esas secciones (no se mutan los datos: el editor y el Libro siguen viendo la seccion) y asi no
+        // sale la linea roja de «tipo desconocido» ni se corre la numeracion. Un tipo realmente desconocido sigue avisando.
+        const datosRender = (tipo !== 'AEX' && Array.isArray(data.secciones) && data.secciones.some(s => s && s.tipo === 'tabla-firmas-final'))
+            ? Object.assign({}, data, { secciones: data.secciones.filter(s => !(s && s.tipo === 'tabla-firmas-final')) })
+            : data;
+        const specific = renderer(datosRender) || [];
 
         // Clon profundo: los renderers de sección devuelven a menudo referencias directas
         // a objetos guardados dentro de `data` (el documento editable en memoria, p.ej. el
