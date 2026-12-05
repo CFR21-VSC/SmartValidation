@@ -50,8 +50,8 @@ function showModal(modalId) {
                     // Si alguna es PASA CON OBSERVACIONES (y ninguna NO PASA) → PASA CON OBSERVACIONES.
                     // Si todas son NO APLICA → NO APLICA. De lo contrario → PASA.
                     const validEvs = test.evidences.filter(e => !e.isEmpty);
-                    const hasNoPasa = validEvs.some(e => (e.resultado || 'PASA') === 'NO PASA');
-                    const hasObs    = validEvs.some(e => (e.resultado || 'PASA') === 'PASA CON OBSERVACIONES');
+                    const hasNoPasa = validEvs.some(e => (e.resultado || '') === 'NO PASA');
+                    const hasObs    = validEvs.some(e => (e.resultado || '') === 'PASA CON OBSERVACIONES');
                     const allNa     = validEvs.length > 0 && validEvs.every(e => (e.resultado || '') === 'NO APLICA');
                     const computed  = hasNoPasa ? 'NO PASA'
                         : hasObs   ? 'PASA CON OBSERVACIONES'

@@ -439,3 +439,29 @@ def test_sesion_sin_lista_de_pruebas_rechaza_la_foto(ent):
     _, r = ent.foto(tok2, 36)
     assert r.status_code == 422 and r.json()["reason"] == "sesion_sin_pruebas"
     assert ent.pendientes() == []
+
+
+def test_foto_sin_resultado_queda_con_resultado_vacio_no_pasa(ent):
+    """Un resultado que el celular no manda no se supone PASA: queda vacio. Uno explicito se conserva; uno invalido se rechaza."""
+    tok = ent.sesion()
+    b = png(16, 16, azar=71)
+    base = {"token": tok, "client_id": "cli0071abcdef", "testId": "PLA-001", "step": 1, "image": uri(b, "image/jpeg"),
+            "sha256": sha(b), "description": "sin resultado", "sourceType": "mobile-camera"}
+    r = requests.post(ent.srv.base + "/sync/photo", json=base, timeout=20)           # sin la clave `resultado`
+    assert r.status_code == 200, r.text
+    b2 = png(16, 16, azar=72)
+    r2 = requests.post(ent.srv.base + "/sync/photo", json=dict(base, client_id="cli0072abcdef", image=uri(b2, "image/jpeg"),
+                                                              sha256=sha(b2), resultado=""), timeout=20)      # vacio explicito
+    assert r2.status_code == 200, r2.text
+    b3 = png(16, 16, azar=73)
+    r3 = requests.post(ent.srv.base + "/sync/photo", json=dict(base, client_id="cli0073abcdef", image=uri(b3, "image/jpeg"),
+                                                              sha256=sha(b3), resultado="NO PASA"), timeout=20)
+    assert r3.status_code == 200, r3.text
+    b4 = png(16, 16, azar=74)
+    r4 = requests.post(ent.srv.base + "/sync/photo", json=dict(base, client_id="cli0074abcdef", image=uri(b4, "image/jpeg"),
+                                                              sha256=sha(b4), resultado="TAL VEZ"), timeout=20)
+    assert r4.status_code == 400, r4.text
+    por_id = {p["id"]: p for p in ent.pendientes()}
+    assert por_id[r.json()["id"]]["resultado"] == ""
+    assert por_id[r2.json()["id"]]["resultado"] == ""
+    assert por_id[r3.json()["id"]]["resultado"] == "NO PASA"

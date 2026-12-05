@@ -8497,10 +8497,11 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _meta_foto_movil(self, data: dict):
         """Metadatos de la foto del celular, acotados y con tipo conocido. None si `resultado` no es uno de los valores validos."""
         t = self._texto_corto
-        resultado = data.get("resultado", "PASA")
-        if resultado in (None, ""):
-            resultado = "PASA"
-        if resultado not in self._RESULTADOS_FOTO:
+        # Sin resultado del celular queda vacio: un resultado que nadie cargo no se supone PASA.
+        resultado = data.get("resultado")
+        if resultado is None:
+            resultado = ""
+        if resultado != "" and resultado not in self._RESULTADOS_FOTO:
             return None
         def _num(v):
             return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None

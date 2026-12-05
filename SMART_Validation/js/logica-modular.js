@@ -7853,11 +7853,12 @@ function renderEvidenceItem(evidence, index, test) {
     const isPlaceholder = evidence.isEmpty;
     const isTable = evidence.type === 'table';
     const stepNumber = escUsuario(String(evidence.step).padStart(3, '0'));
-    const resultado = evidence.resultado || 'PASA';
+    // Un resultado que nadie cargó se muestra «Sin resultado»; nunca se supone PASA (mismo texto que el PDF).
+    const resultado = typeof _pdfResultadoTexto === 'function' ? _pdfResultadoTexto(evidence.resultado) : (evidence.resultado || 'Sin resultado');
     const pasoNum = numSeguro(evidence.step);   // para onclick="f(${pasoNum})": nunca lleva codigo
 
     // Mapear resultado a clase CSS
-    let resultadoClass = 'pasa';
+    let resultadoClass = 'sin-resultado';
     if (resultado === 'NO PASA' || resultado === 'NOK') {
         resultadoClass = 'no-pasa';
     } else if (resultado === 'PASA CON OBSERVACIONES') {
@@ -8202,7 +8203,8 @@ async function smartFillEmptyEvidence(test, emptyIndex, imageData) {
     if (!evidence.description || evidence.description === 'Evidencia pendiente') {
         evidence.description = `Paso ${String(evidence.step).padStart(3, '0')}`;
     }
-    if (!evidence.resultado || evidence.resultado === 'OK') {
+    // 'OK' es el valor viejo de PASA; un resultado vacío queda vacío (nadie lo cargó).
+    if (evidence.resultado === 'OK') {
         evidence.resultado = 'PASA';
     }
 
@@ -8570,7 +8572,7 @@ function addExtraEvidenceStep(desdeCaptura) {
         step: newStep,
         description: 'Evidencia adicional',
         operacion: '',
-        resultado: 'PASA',
+        resultado: '',
         timestamp: new Date().toISOString(),
         captureTimestamp: null,
         size: null,
@@ -9250,7 +9252,7 @@ function showDescriptionModal() {
 
     // Limpiar campos
     document.getElementById('evidenceDescription').value = '';
-    document.getElementById('evidenceResultado').value = 'PASA';
+    document.getElementById('evidenceResultado').value = '';   // sin selección: hay que elegir el resultado
 
     // Datos de prueba: pre-poblar con últimos valores usados (sticky entre capturas)
     // — el validador suele hacer 5-10 capturas seguidas con el mismo usuario/rol.
@@ -9317,6 +9319,10 @@ async function confirmEvidence() {
         return;
     }
     // Calcular siguiente paso
+    if (!resultado) {
+        drpAlert('Elegí el resultado del paso: no se supone ninguno', 'Campo requerido', 'warning');
+        return;
+    }
     const nextStep = test.evidences.length + 1;
 
     // Crear evidencia
@@ -9556,7 +9562,7 @@ function handleMultipleImages(files) {
                             step: test.evidences.length + 1,
                             image: compressedDataURL,
                             description: `${file.name}`,
-                            resultado: 'PASA',
+                            resultado: '',
                             timestamp: new Date().toISOString(),
                             captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                             size: formatBytes(compressedSize),
@@ -10074,7 +10080,7 @@ function addTable() {
         type: 'table',  // Identificador especial
         title: title || 'Tabla sin título',
         description: '',
-        resultado: 'PASA',
+        resultado: '',
         tableHTML: tableHTML,
         tableData: initialData,  // NUEVO: Datos estructurados
         rows: rows,
@@ -10189,7 +10195,7 @@ function editTable(index) {
     currentEditingTableData = {
         title: evidence.title || '',
         description: evidence.description || '',
-        resultado: evidence.resultado || 'PASA',
+        resultado: evidence.resultado || '',
         rows: evidence.rows || 3,
         cols: evidence.cols || 4,
         hasHeader: evidence.hasHeader || false,
@@ -11206,7 +11212,7 @@ function editEvidence(index) {
 
     document.getElementById('editDescription').value = evidence.description || '';
     document.getElementById('editOperacion').value = evidence.operacion || '';
-    document.getElementById('editResultado').value = evidence.resultado || 'PASA';
+    document.getElementById('editResultado').value = evidence.resultado || '';
 
     // Datos de prueba (opcionales): usuario, rol, criterio. El TC NO se edita acá
     // — viene del test, se cambia editando la prueba si hace falta.
@@ -11569,7 +11575,7 @@ function createEmptyEvidence() {
         step: test.evidences.length + 1,
         image: null,
         description: 'Evidencia pendiente',
-        resultado: 'PASA',
+        resultado: '',
         timestamp: new Date().toISOString(),
         isEmpty: true,
         testName: test.name,
@@ -11617,7 +11623,7 @@ function handleDropOnPlaceholder(event, index) {
                 evidence.dimensions = `${img.width}x${img.height}`;
                 evidence.captureTimestamp = new Date().toISOString();
                 evidence.isEmpty = false;
-                if (!evidence.resultado || evidence.resultado === 'OK') evidence.resultado = 'PASA';
+                if (evidence.resultado === 'OK') evidence.resultado = 'PASA';
 
                 // Guardar en IndexedDB
                 try {
@@ -11665,7 +11671,7 @@ function handleClickPlaceholder(index) {
                     evidence.dimensions = `${img.width}x${img.height}`;
                     evidence.captureTimestamp = new Date().toISOString();
                     evidence.isEmpty = false;
-                    if (!evidence.resultado || evidence.resultado === 'OK') evidence.resultado = 'PASA';
+                    if (evidence.resultado === 'OK') evidence.resultado = 'PASA';
 
                     try {
                         await saveImageToDB(evidenceImageKey(test, evidence), compressedDataURL);
@@ -11983,7 +11989,7 @@ function finalizeProtocol(protocolId) {
         const conclusionInput = document.getElementById('projectConclusion');
         if (conclusionInput) conclusionInput.value = '';
         const resInput = document.getElementById('projectResultado');
-        if (resInput) resInput.value = 'PASA';
+        if (resInput) resInput.value = '';   // sin selección: hay que elegir el resultado
         modal.style.display = 'flex';
     }
 }
@@ -12060,6 +12066,10 @@ function finalizeProject() {
         return;
     }
 
+    if (!resultado) {
+        showNotification('Elegí el resultado del protocolo', 'error');
+        return;
+    }
     projectData.finalized = true;
     projectData.conclusion = conclusion;
     projectData.resultado = resultado;
@@ -12094,6 +12104,10 @@ function finalizeProtocolFromModal() {
         return;
     }
     protocol.finalized = true;
+    if (!resultado) {
+        showNotification('Elegí el resultado del protocolo', 'error');
+        return;
+    }
     protocol.conclusion = conclusion.trim();
     protocol.resultado = resultado || '';
     protocol.finalizedDate = new Date().toISOString();

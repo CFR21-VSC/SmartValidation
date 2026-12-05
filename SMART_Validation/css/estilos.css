@@ -1075,6 +1075,7 @@ body {
 .evidence-resultado.no-pasa               { background: #FF6B6B; color: var(--vsc-blanco); }
 .evidence-resultado.pasa-con-observaciones{ background: #FFB84D; color: var(--vsc-azul); }
 .evidence-resultado.no-aplica             { background: var(--vsc-gris); color: var(--vsc-blanco); }
+.evidence-resultado.sin-resultado         { background: var(--vsc-gris-claro); color: var(--vsc-gris); border: 1px dashed var(--vsc-gris); }
 .evidence-resultado.ok                    { background: var(--vsc-verde); color: var(--vsc-azul); }
 .evidence-resultado.nok                   { background: #FF6B6B; color: var(--vsc-blanco); }
 
