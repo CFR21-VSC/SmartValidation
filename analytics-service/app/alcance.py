@@ -74,3 +74,26 @@ def fila_mtr_declara(fila_mtr: dict) -> str:
     if _RE_DIFERIDO.search(estado):
         return 'diferido'
     return ''
+
+
+def _sin_tildes(s: str) -> str:
+    for a, b in (('Á', 'A'), ('É', 'E'), ('Í', 'I'), ('Ó', 'O'), ('Ú', 'U')):
+        s = s.replace(a, b)
+    return s
+
+
+def normalizar_resultado(valor: Any) -> str:
+    """Resultado de un caso (o de una fila de la MTR) en el vocabulario de los generadores: 'PASS', 'OBS', 'FAIL', 'NA' o ''
+    (sin resultado / no reconocido). Sin distinguir mayusculas ni tildes: PASS / PASA / PASS con observaciones / OBS /
+    FAIL / NO PASA / NA / N/A / No aplica (tambien con un texto detras: «NO APLICA — fuera del alcance»)."""
+    s = ' '.join(str(valor if valor is not None else '')[:100].split()).upper()
+    s = _sin_tildes(s)
+    if s in ('PASS', 'PASA', 'OK', 'CUMPLE', 'APROBADO'):
+        return 'PASS'
+    if s.startswith(('PASS CON', 'PASA CON', 'PASS C/', 'PASA C/')) or s in ('OBS', 'OBSERVACION', 'OBSERVACIONES'):
+        return 'OBS'
+    if s in ('FAIL', 'NO PASA', 'FALLA', 'NO CUMPLE') or s.startswith(('FAIL ', 'NO PASA ')):
+        return 'FAIL'
+    if s in ('NA', 'N/A') or s.startswith(('NO APLICA', 'N/A ', 'NA ')):
+        return 'NA'
+    return ''

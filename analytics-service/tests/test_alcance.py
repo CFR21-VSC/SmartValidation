@@ -193,3 +193,67 @@ def test_el_pack_expone_los_excluidos_y_no_los_lista_como_sin_cobertura():
 def test_el_pack_sin_excluidos_trae_listas_vacias():
     p = coherence_pack.build_coherence_pack({'URS': urs_doc(['URS-001'])}, 'p', 'MTR')
     assert p['coverage']['ursOutOfScope'] == [] and p['validReferenceIds']['outOfScopeUrsIds'] == []
+
+
+# ── excluido con caso asignado: se mira el RESULTADO del caso ─────────────────
+
+def informe(tcs, tipo='matriz-tc'):
+    return {'secciones': [{'tipo': tipo, 'tcs': [{'tcId': t, 'estado': e} for t, e in tcs]}]}
+
+
+def _base_excluido(**extra):
+    docs = {'urs': urs_con_excluidos(['URS-001'], ['URS-003']),
+            'poq': proto_doc([tc('TC-OQ-001', ['URS-001']), tc('TC-OQ-002', ['URS-003'])])}
+    docs.update(extra)
+    return docs
+
+
+def _sev(r, id_='URS-003'):
+    return [c.severity for c in r['coherence'] if id_ in c.issue]
+
+
+@pytest.mark.parametrize('estado', ['PASS', 'pass', 'PASA', 'PASS con observaciones', 'OBS', 'Pasa con observaciones'])
+def test_excluido_con_caso_aprobado_en_el_informe_avisa_mayor(estado):
+    r = tracer.analyze(_base_excluido(ioq=informe([('TC-OQ-001', 'PASS'), ('TC-OQ-002', estado)])), None)
+    assert _sev(r) == ['MAYOR'] and 'aprobado' in textos(r)
+
+
+@pytest.mark.parametrize('estado', ['FAIL', 'NO PASA', 'Falla'])
+def test_excluido_con_caso_fallido_avisa_mayor(estado):
+    r = tracer.analyze(_base_excluido(ioq=informe([('TC-OQ-001', 'PASS'), ('TC-OQ-002', estado)])), None)
+    assert _sev(r) == ['MAYOR'] and 'fall' in textos(r)
+
+
+@pytest.mark.parametrize('estado', ['NA', 'N/A', 'n/a', 'No aplica', 'NO APLICA', 'No Aplicá', 'NO APLICA — fuera del alcance'])
+def test_excluido_con_caso_no_aplica_en_el_informe_no_avisa(estado):
+    r = tracer.analyze(_base_excluido(ioq=informe([('TC-OQ-001', 'PASS'), ('TC-OQ-002', estado)])), None)
+    assert _sev(r) == [] and r['status'] == 'OK'
+
+
+def test_excluido_con_caso_solo_en_protocolo_avisa_menor_informativo():
+    r = tracer.analyze(_base_excluido(), None)
+    assert _sev(r) == ['MENOR'] and 'No aplica' in textos(r) and 'retirarse' in textos(r)
+
+
+def test_excluido_con_caso_pendiente_en_el_informe_avisa_menor():
+    r = tracer.analyze(_base_excluido(ioq=informe([('TC-OQ-001', 'PASS'), ('TC-OQ-002', 'PEND')])), None)
+    assert _sev(r) == ['MENOR']
+
+
+def test_el_informe_decide_entre_varios_casos():
+    docs = _base_excluido(ioq=informe([('TC-OQ-001', 'PASS'), ('TC-OQ-002', 'NA'), ('TC-OQ-009', 'PASS')]))
+    docs['poq'] = proto_doc([tc('TC-OQ-001', ['URS-001']), tc('TC-OQ-002', ['URS-003']), tc('TC-OQ-009', ['URS-003'])])
+    assert _sev(tracer.analyze(docs, None)) == ['MAYOR']
+
+
+def test_la_fila_de_la_mtr_con_resultado_aprobado_se_trata_como_el_informe():
+    mtr = mtr_obj([fila('URS-001', 'TC-OQ-001'), fila('URS-003', 'TC-OQ-002', alcance=FUERA, estado='PASS')])
+    assert _sev(tracer.analyze(_base_excluido(mtr=mtr), None)) == ['MAYOR']
+    mtr = mtr_obj([fila('URS-001', 'TC-OQ-001'), fila('URS-003', 'TC-OQ-002', alcance=FUERA, estado='No aplica')])
+    assert _sev(tracer.analyze(_base_excluido(mtr=mtr), None)) == ['MENOR']   # sin informe: el caso deberia resultar No aplica
+
+
+def test_una_fecha_de_ejecucion_en_la_mtr_no_alcanza_si_el_informe_dice_no_aplica():
+    mtr = mtr_obj([fila('URS-001', 'TC-OQ-001'), fila('URS-003', 'TC-OQ-002', alcance=FUERA, fechaEjecucion='22/03/2026')])
+    r = tracer.analyze(_base_excluido(mtr=mtr, ioq=informe([('TC-OQ-001', 'PASS'), ('TC-OQ-002', 'N/A')])), None)
+    assert _sev(r) == []

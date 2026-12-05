@@ -158,6 +158,30 @@ def _mtr_declaraciones(mtr_doc: dict) -> dict[str, list[str]]:
     return out
 
 
+def _resultados_de_informes(documents: dict) -> dict[str, set]:
+    """{tcId: {resultados}} de los informes de ejecucion (IIQ / IOQ / IPQ): 'PASS', 'OBS', 'FAIL', 'NA' o '' (sin resultado)."""
+    out: dict[str, set] = {}
+    for k, d in documents.items():
+        t = tipo_de_clave(k)
+        if t not in ('iiq', 'ioq', 'ipq'):
+            continue
+        for r in leer(d, t).registros('tcs'):
+            if r.canonico and r.id.familia in ident.FAMILIAS_TC:
+                out.setdefault(r.canonico, set()).add(alc.normalizar_resultado(r.texto('estado')))
+    return out
+
+
+def _mtr_resultados(mtr_doc: dict) -> dict[str, set]:
+    """{ursId: {resultados que escribe la fila de la MTR en `estado` o `fechaEjecucion`}} (una fecha sola no es un resultado)."""
+    out: dict[str, set] = {}
+    for r in leer(mtr_doc, 'mtr').registros('filas'):
+        urs_id = r.canonico if r.id is not None and r.id.familia in ident.FAMILIAS_URS else None
+        if urs_id:
+            out.setdefault(urs_id, set()).update(
+                {alc.normalizar_resultado(r.texto('estado')), alc.normalizar_resultado(r.texto('fechaEjecucion'))} - {''})
+    return out
+
+
 # ── Análisis principal ────────────────────────────────────────────────────────
 
 def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
@@ -235,6 +259,11 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     mtr_por_urs: dict[str, list[dict]] = {}
     for row in mtr_rows:
         mtr_por_urs.setdefault(row['ursId'], []).append(row)
+    resultados = _resultados_de_informes(documents)
+    mtr_res: dict[str, set] = {}
+    for d in mtr_docs:
+        for u, v in _mtr_resultados(d).items():
+            mtr_res.setdefault(u, set()).update(v)
     declara: dict[str, list[str]] = {}
     for d in mtr_docs:
         for u, v in _mtr_declaraciones(d).items():
@@ -245,12 +274,28 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             casos |= {i.canonico for celda in (row['tcOQ'], row['tcIQ'], row['tcPQ'])
                       for i in ident.extraer(celda, ident.FAMILIAS_TC, rangos=True) if i.legible}
         if casos:
-            coherence.append(CoherenceIssue(
-                docType='URS',
-                issue=(f'{u}: el URS lo declara fuera del alcance de esta version pero tiene caso(s) asignado(s) '
-                       f'({", ".join(sorted(casos)[:5])}). O esta en alcance o no lo esta: corregi el URS o quita los casos.'),
-                severity='MAYOR',
-            ))
+            # La practica correcta es conservar el caso con su id y que resulte «No aplica»: se mira el resultado.
+            aprobados = [t for t in sorted(casos) if resultados.get(t, set()) & {'PASS', 'OBS'}]
+            fallidos = [t for t in sorted(casos) if 'FAIL' in resultados.get(t, set())]
+            sin_resultado = [t for t in sorted(casos) if not (resultados.get(t, set()) - {''})]
+            de_mtr = mtr_res.get(u, set())
+            if aprobados or fallidos or de_mtr & {'PASS', 'OBS', 'FAIL'}:
+                que = ('con resultado aprobado' if (aprobados or de_mtr & {'PASS', 'OBS'}) and not fallidos
+                       else 'con un fallo')
+                lista = ', '.join((aprobados + fallidos)[:5]) or 'fila de la MTR'
+                coherence.append(CoherenceIssue(
+                    docType='URS',
+                    issue=(f'{u}: el URS lo declara fuera del alcance pero tiene un caso {que} ({lista}). O esta en alcance o no '
+                           f'lo esta: un resultado no se esconde excluyendo el requisito.'),
+                    severity='MAYOR',
+                ))
+            elif sin_resultado:
+                coherence.append(CoherenceIssue(
+                    docType='URS',
+                    issue=(f'{u}: el requisito esta fuera del alcance: el caso ({", ".join(sin_resultado[:5])}) debera resultar '
+                           f'No aplica o retirarse.'),
+                    severity='MENOR',
+                ))
         elif mtr_por_urs.get(u) and not any(x in ('explicito', 'texto') for x in declara.get(u, [])):
             coherence.append(CoherenceIssue(
                 docType='MTR',
