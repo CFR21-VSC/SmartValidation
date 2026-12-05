@@ -135,3 +135,49 @@ def test_guardado_completo_parsea_el_snapshot_guardado_una_sola_vez(ent):
     # y lo guardado sigue sellado por elemento: el cambiado lleva sello nuevo, el resto conserva el suyo
     got = ent.llamar("ana", "GET", f"/api/projects/{q}/snapshot").json()["snapshot"]
     assert got["tests"][0]["name"] == "cambiada" and got["tests"][0]["_srev"] >= rev
+
+
+def _doc_grande(version):
+    import json as _j
+    return _j.dumps({"document": {"code": "URS-001", "version": version, "title": "t"},
+                     "secciones": [{"texto": "relleno " * 40} for _ in range(20)]})
+
+
+def test_listado_de_documentos_no_reparsea_cada_documento(ent):
+    import time as _t
+    q = "proj_1900000704_dddddd"
+    sembrar_proyecto(ent.db, q, "Proyecto D")
+    sembrar_usuario(ent.db, "adm", "admin")
+    dar_acceso(ent.db, "adm", q)
+    ahora = _t.time()
+    c = sqlite3.connect(ent.db)
+    c.execute("DELETE FROM documents WHERE project_id=?", (q,))
+    for i in range(5):
+        c.execute("INSERT INTO documents (id, project_id, doc_type, code, title, version, rev, status, json_data, "
+                  "created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (f"{q}_D{i}", q, "URS" if i == 0 else f"PIQ", f"COD-{i}" if i != 3 else "", "T", 1, 1, "draft",
+                   _doc_grande("1.%d" % i), "seed", ahora + i, ahora + i))
+    c.commit()
+    largo = len(_doc_grande("1.0"))
+
+    def listar():
+        return ent.llamar("adm", "GET", f"/api/projects/{q}/documents")
+    r1, l1 = ent.medir(listar)
+    assert r1.status_code == 200
+    docs = r1.json()["documents"]
+    assert [d["doc_version"] for d in docs] == ["1.%d" % i for i in range(5)]
+    assert docs[3]["code"] == "URS-001"           # code vacio: se deriva del contenido (document.code), igual que antes
+    r2, l2 = ent.medir(listar)
+    assert r2.json()["documents"] == docs
+    assert len([l for l in l2 if l.startswith("loads")]) == 0, l2     # segundo listado: sin parsear nada
+    snap = lambda: ent.llamar("adm", "GET", f"/api/projects/{q}/snapshot")
+    s1, ls1 = ent.medir(snap)
+    assert [(d["version"], d["code"]) for d in s1.json()["snapshot"]["packageDocs"]][:2] == [("1.0", "COD-0"), ("1.1", "COD-1")]
+    assert not [l for l in ls1 if l.startswith("loads %d" % largo)]
+    # una escritura (rev y updated_at suben) invalida solo esa entrada
+    c.execute("UPDATE documents SET json_data=?, rev=2, updated_at=? WHERE id=?", (_doc_grande("9.9"), ahora + 100, f"{q}_D1"))
+    c.commit()
+    c.close()
+    r3, l3 = ent.medir(listar)
+    assert r3.json()["documents"][1]["doc_version"] == "9.9" and r3.json()["documents"][1]["rev"] == 2
+    assert len([l for l in l3 if l.startswith("loads")]) == 1, l3

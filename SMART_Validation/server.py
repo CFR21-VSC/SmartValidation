@@ -2989,25 +2989,75 @@ def _docs_signature(db, proj_id: str) -> str:
     return hashlib.sha256("\n".join(f"{c}:{v}" for c, v in items).encode("utf-8")).hexdigest()[:16]
 
 
+# Metadatos de lectura de un documento (version del contrato y codigo derivado) por (id, rev, updated_at, largo,
+# tipo): evita parsear json_data de TODOS los documentos en cada listado. La clave cambia sola con cualquier escritura
+# (rev y updated_at suben), asi que no hay invalidacion manual. Tope de entradas: al llenarse se vacia.
+_DOC_META_CACHE: dict = {}
+_DOC_META_MAX = 5000
+_DOC_LIGERAS = ("id, project_id, doc_type, code, title, file_name, version, rev, status, created_at, updated_at, "
+                "updated_by, LENGTH(json_data) AS jl")
+
+
+def _doc_meta_de(contenido, doc_type):
+    sec = contenido.get("document") if isinstance(contenido, dict) else None
+    dv = sec.get("version") if isinstance(sec, dict) else None
+    dv = dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None
+    return dv, _doc_code_of(contenido or {}, doc_type)
+
+
+def _docs_meta(db, filas) -> dict:
+    """{id: (document.version | None, codigo derivado del contenido)} de filas LIGERAS (columnas de _DOC_LIGERAS,
+    sin json_data). Lo que no esta en cache se lee con UNA consulta `IN` y se parsea una vez."""
+    out, faltan = {}, []
+    for r in filas:
+        clave = (r["rev"], r["updated_at"], r["jl"], r["doc_type"])
+        hit = _DOC_META_CACHE.get(r["id"])
+        if hit is not None and hit[0] == clave:
+            out[r["id"]] = hit[1]
+        else:
+            faltan.append((r["id"], clave, r["doc_type"]))
+    for i in range(0, len(faltan), 400):
+        tanda = faltan[i:i + 400]
+        marcas = ",".join("?" for _ in tanda)
+        crudos = {x["id"]: x["json_data"] for x in db.execute(
+            f"SELECT id, json_data FROM documents WHERE id IN ({marcas})", tuple(f[0] for f in tanda)).fetchall()}
+        for did, clave, dtype in tanda:
+            raw = crudos.get(did)
+            contenido = None
+            if isinstance(raw, str):
+                try:
+                    contenido = _normalize_doc_payload(json.loads(raw))[0]
+                except (ValueError, TypeError):
+                    contenido = None
+            meta = _doc_meta_de(contenido, dtype)
+            out[did] = meta
+            if raw is not None:           # fila que desaparecio entre las dos lecturas: no se cachea
+                if len(_DOC_META_CACHE) >= _DOC_META_MAX:
+                    _DOC_META_CACHE.clear()
+                _DOC_META_CACHE[did] = (clave, meta)
+    return out
+
+
 def _docs_index(db, proj_id: str) -> list:
     """Lista de documentos del proyecto para el snapshot, SIEMPRE desde la tabla `documents` (nunca de lo que
     guardo un cliente) y sin contenido: [{type, code, version, title, fileName, loadedAt, serverRev}] por created_at.
     `version` es la version del documento (document.version del contrato); `loadedAt` ISO UTC de updated_at."""
     _heal_null_codes(db, proj_id)
-    rows = db.execute("SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)).fetchall()
+    rows = db.execute(f"SELECT {_DOC_LIGERAS} FROM documents WHERE project_id=? ORDER BY created_at, id",
+                      (proj_id,)).fetchall()
+    metas = _docs_meta(db, rows)
     out = []
     for r in rows:
-        content = _doc_content(r)
-        sec = content.get("document") if isinstance(content, dict) else None
-        dv = sec.get("version") if isinstance(sec, dict) else None
+        dv, code_derivado = metas[r["id"]]
         ts = r["updated_at"] if r["updated_at"] is not None else r["created_at"]
         try:
             loaded = (datetime.datetime.fromtimestamp(float(ts), tz=datetime.timezone.utc)
                       .isoformat().replace("+00:00", "Z"))
         except (TypeError, ValueError, OverflowError, OSError):
             loaded = None
-        out.append({"type": str(r["doc_type"] or "").upper(), "code": _row_code(r),
-                    "version": dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None,
+        _c = r["code"]
+        out.append({"type": str(r["doc_type"] or "").upper(), "code": _c if (isinstance(_c, str) and _c.strip()) else code_derivado,
+                    "version": dv,
                     "title": r["title"], "fileName": r["file_name"], "loadedAt": loaded,
                     "serverRev": int(r["rev"] or 1)})
     return out
@@ -6565,13 +6615,21 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(status, body)
 
     @staticmethod
-    def _doc_public(row, with_content: bool) -> dict:
-        """Forma publica de una fila de documents para la API. doc_type siempre en mayusculas."""
-        content = _doc_content(row)
-        doc_sec = content.get("document") if isinstance(content, dict) else None
-        dv = doc_sec.get("version") if isinstance(doc_sec, dict) else None
+    def _doc_public(row, with_content: bool, meta=None) -> dict:
+        """Forma publica de una fila de documents para la API. doc_type siempre en mayusculas.
+        `meta` = (document.version, codigo derivado) ya calculado (listados con filas ligeras, sin json_data)."""
+        if meta is not None and not with_content:
+            content = None
+            dv = meta[0]
+            _c = row["code"]
+            codigo = _c if (isinstance(_c, str) and _c.strip()) else meta[1]
+        else:
+            content = _doc_content(row)
+            doc_sec = content.get("document") if isinstance(content, dict) else None
+            dv = doc_sec.get("version") if isinstance(doc_sec, dict) else None
+            codigo = _row_code(row)
         d = {
-            "id": row["id"], "doc_type": str(row["doc_type"] or "").upper(), "code": _row_code(row),
+            "id": row["id"], "doc_type": str(row["doc_type"] or "").upper(), "code": codigo,
             "title": row["title"], "file_name": row["file_name"], "version": row["version"],
             "doc_version": dv if isinstance(dv, (str, int, float)) and not isinstance(dv, bool) else None,
             "rev": int(row["rev"] or 1), "status": row["status"],
@@ -6590,12 +6648,13 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         _heal_null_codes(db, proj_id)
         rows = db.execute(
-            "SELECT * FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)
+            f"SELECT {_DOC_LIGERAS} FROM documents WHERE project_id=? ORDER BY created_at, id", (proj_id,)
         ).fetchall()
         tipos_visibles = _tipos_documento_visibles(user)     # el analista solo ve los protocolos
         if tipos_visibles is not None:
             rows = [r for r in rows if str(r["doc_type"] or "").upper() in tipos_visibles]
-        docs = [self._doc_public(r, False) for r in rows]
+        metas = _docs_meta(db, rows)
+        docs = [self._doc_public(r, False, metas[r["id"]]) for r in rows]
         nombres_sa = _nombres_superadmin(db)
         for d in docs:
             d["updated_by"] = _enmascarar_actor(d.get("updated_by"), user, nombres_sa)
