@@ -3348,7 +3348,7 @@ function renderDossierView() {
           <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
             <div style="background:var(--sv-marino); color:var(--sv-superficie); font-size:12px; font-weight:600;
               padding:3px 10px; border-radius:4px; letter-spacing:0.5px; white-space:nowrap;">
-              TOMO ${tomo.num}
+              FASE ${tomo.num}
             </div>
             <span style="font-weight:600; font-size:13px; color:var(--sv-marino);">${tomo.title}</span>
             <span style="margin-left:auto; font-size:12px; color:${pctColor}; font-weight:600; white-space:nowrap;">
