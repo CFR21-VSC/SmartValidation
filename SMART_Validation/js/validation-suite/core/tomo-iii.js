@@ -3,12 +3,13 @@
    Empaqueta como ZIP descargable el material crudo de los AEX:
 
      - evidencias/{AEX}/{TC}/{nn}_{filename}.{ext}  → archivos originales
-     - Tomo_III_Registro_de_evidencias.pdf          → registro formal (formato común: portada, alcance,
-                                                      archivos con su SHA-256, omitidas, cómo verificar)
-     - MANIFEST.json                                → inventario + hashes (verificación automática)
-     - INDICE_IMAGENES.pdf                          → índice visual (miniaturas); aparte del registro: no repite
-                                                      su tabla, solo muestra las imágenes
+     - Tomo_III_Registro_de_evidencias.pdf          → registro corto (formato común: qué es, resumen en números,
+                                                      no incluidas, huellas que difieren, cómo verificar)
+     - MANIFEST.json                                → inventario completo + hashes (verificación automática)
      - LEEME.txt                                    → tres líneas que remiten al registro
+
+   El detalle por archivo (ruta + SHA-256) NO se repite en el PDF: vive en MANIFEST.json y en el inventario del AEX.
+   El índice visual con miniaturas se retiró: lo cubre el apéndice «Evidencias por caso de prueba» del AEX.
 
    Es el complemento digital del Libro de Validación (Tomo I + Tomo II).
    El Libro embebe las imágenes en formato reducido; el Tomo III conserva
@@ -110,13 +111,6 @@
         return null;
     }
 
-    function fmtKB(bytes) {
-        if (!bytes) return '—';
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-        return (bytes / 1024 / 1024).toFixed(2) + ' MB';
-    }
-
     // ====================================================================
     // GENERACIÓN PRINCIPAL
     // ====================================================================
@@ -126,7 +120,6 @@
      * @param {Array} packageDocs - paquete documental cargado (debe tener al menos un AEX)
      * @param {Object} [opts] - {
      *     fileName?: string,         // override del nombre del ZIP
-     *     includeIndexPdf?: bool,    // default true
      *     generateHashes?: bool,     // default true (SHA-256 si crypto.subtle disponible)
      *     onProgress?: (msg) => void // callback de progreso
      *   }
@@ -166,7 +159,8 @@
             },
             anexos: [],
             omitidas: [],                 // evidencias que NO entraron al ZIP (sin imagen utilizable), con el motivo
-            indicePdf: { generado: false, motivo: '' },
+            // Campo que aun lee la vista previa del libro (book-preview.js); el indice visual se retiro.
+            indicePdf: { generado: false, motivo: 'retirado: ver el apéndice del anexo de evidencias' },
             registroPdf: { generado: false, archivo: REGISTRO_PDF, motivo: '' },
             huellas: { calculadas: 0, noDisponibles: 0 },
             stats: {}
@@ -180,8 +174,7 @@
             return r;
         }
 
-        // Lista plana de evidencias (para el índice PDF)
-        const allEvidencias = [];
+        let totalIncluidas = 0, totalBytes = 0;   // evidencias con imagen y su peso (para las estadisticas)
 
         // ── Iterar AEX → tests → evidencias ──
         for (let aIdx = 0; aIdx < aexDocs.length; aIdx++) {
@@ -289,14 +282,8 @@
                     };
                     tcEntry.evidencias.push(evRecord);
 
-                    // Acumular para el índice (incluye imagen para thumbnail)
-                    allEvidencias.push(Object.assign({}, evRecord, {
-                        aexCode,
-                        tcId,
-                        tcTitulo: test.titulo || '',
-                        grupo: test.grupo || '',
-                        image: ev.image
-                    }));
+                    totalIncluidas++;
+                    totalBytes += (evRecord.size || 0);
                 }
 
                 aexEntry.tests.push(tcEntry);
@@ -309,31 +296,11 @@
         manifest.stats = {
             totalAnexos: manifest.anexos.length,
             totalTests: manifest.anexos.reduce((s, a) => s + a.tests.length, 0),
-            totalEvidencias: allEvidencias.length,                                   // incluidas en el ZIP
+            totalEvidencias: totalIncluidas,                                          // incluidas en el ZIP
             totalOmitidas: manifest.omitidas.length,                                 // sin imagen utilizable: NO están en el ZIP
-            totalEvidenciasPaquete: allEvidencias.length + manifest.omitidas.length, // las que tiene el paquete
-            totalSizeBytes: allEvidencias.reduce((s, e) => s + (e.size || 0), 0)
+            totalEvidenciasPaquete: totalIncluidas + manifest.omitidas.length, // las que tiene el paquete
+            totalSizeBytes: totalBytes
         };
-
-        // Índice PDF (opcional, default ON si hay pdfMake). Se intenta ANTES de escribir manifest y LEEME para que
-        // los dos digan si salió o no.
-        if (opts.includeIndexPdf === false) {
-            manifest.indicePdf.motivo = 'se pidió generar el paquete sin índice';
-        } else if (typeof pdfMake === 'undefined') {
-            manifest.indicePdf.motivo = 'pdfMake no está disponible en esta sesión';
-        } else if (allEvidencias.length === 0) {
-            manifest.indicePdf.motivo = 'no hay evidencias con imagen para indexar';
-        } else {
-            try {
-                onProgress('Generando índice visual PDF...');
-                const indexBlob = await buildIndicePdf(await conMiniaturas(allEvidencias), manifest, pkg.consultant);
-                zip.file('INDICE_IMAGENES.pdf', indexBlob);
-                manifest.indicePdf.generado = true;
-            } catch (e) {
-                console.warn('[tomo-iii] No se pudo generar INDICE_IMAGENES.pdf:', e);
-                manifest.indicePdf.motivo = 'falló la generación: ' + ((e && e.message) || e);
-            }
-        }
 
         // Registro formal (PDF con el formato comun). Si no se puede dibujar, el ZIP igual sale y el LEEME lo dice.
         const generadoPor = quienGenera(opts);
@@ -390,7 +357,6 @@
                 totalTests: manifest.stats.totalTests,
                 totalEvidencias: manifest.stats.totalEvidencias,
                 totalOmitidas: manifest.stats.totalOmitidas,
-                indicePdf: manifest.indicePdf.generado,
                 registroPdf: manifest.registroPdf.generado,
                 sizeBytes: manifest.stats.totalSizeBytes,
                 fileName
@@ -410,7 +376,7 @@
         return [
             'Tomo III · Registro de evidencias originales — paquete ' + manifest.package.code + '.',
             rp.generado
-                ? 'Leer primero ' + rp.archivo + ': alcance, tabla de archivos con su SHA-256, evidencias no incluidas (' + s.totalOmitidas + ') y cómo verificar una huella.'
+                ? 'Leer primero ' + rp.archivo + ': qué es el paquete, resumen en números, evidencias no incluidas (' + s.totalOmitidas + ') y cómo verificar una huella.'
                 : 'NO se generó ' + rp.archivo + ' (' + rp.motivo + '). El detalle de los archivos incluidos, de las evidencias no incluidas (' + s.totalOmitidas + ') y de las huellas está en MANIFEST.json.',
             'MANIFEST.json es el inventario para verificación automática (campos `sha256` y `omitidas`).'
         ].join('\n') + '\n';
@@ -429,224 +395,6 @@
             matrizAprobaciones: [{ rol: 'Generó el paquete', nombre: quien, fecha: iso }],
             secciones: [{ tipo: 'tomo3-registro', manifest: manifest }]
         };
-    }
-
-    // ====================================================================
-    // INDICE_IMAGENES.pdf — usa pdfMake
-    //   Formato DRP: todo el estilo sale de VS.tema (portada, encabezado, pie, tablas, colores).
-    // ====================================================================
-    /** Copia de las evidencias con `thumb` (miniatura reducida) para el índice; sin miniaturaDeEvidencia o si falla, no se agrega y se usa la imagen completa. */
-    async function conMiniaturas(evidencias) {
-        if (typeof global.miniaturaDeEvidencia !== 'function') return evidencias;
-        const salida = new Array(evidencias.length);
-        let sig = 0;
-        async function worker() {
-            while (sig < evidencias.length) {
-                const i = sig++;
-                const ev = evidencias[i];
-                let thumb = null;
-                if (ev.image && !ev.image.startsWith('data:image/svg+xml')) {
-                    try { thumb = await global.miniaturaDeEvidencia(ev.image); } catch (_) { thumb = null; }
-                }
-                salida[i] = thumb ? Object.assign({}, ev, { thumb }) : ev;
-            }
-        }
-        await Promise.all([worker(), worker(), worker(), worker()]);
-        return salida;
-    }
-
-    function buildIndicePdf(evidencias, manifest, organizacion) {
-        const T = VS.tema;
-        const TC = T.color;
-        const TS = T.tamano;
-        const org = organizacion || 'DRP Assurance';
-        const anio = new Date().getFullYear();
-        const codigo = 'Tomo III · ' + manifest.package.code;
-
-        // ── Portada (centrada: logo, titulo, banda con el sistema, tabla de datos) ──
-        const st = manifest.stats;
-        const content = T.portadaBloques({
-            logos: [global.VS_LOGO_DATAURL || null],
-            organizaciones: [org],
-            subtitulo: 'Sistema de Gestión de Calidad GxP',
-            titulo: 'Tomo III — Índice de evidencias RAW',
-            tituloEn: 'Volume III — Raw evidence index',
-            sistema: manifest.package.systemName || 'Sistema sin identificar',
-            sistemaSub: manifest.package.code,
-            filasDatos: [
-                T.filaDato('Anexos', String(st.totalAnexos)),
-                T.filaDato('Tests', String(st.totalTests)),
-                T.filaDato('Evidencias', String(st.totalEvidencias)),
-                T.filaDato('Tamaño', fmtKB(st.totalSizeBytes)),
-                T.filaDato('Generado', new Date(manifest.generated).toLocaleString('es-AR'))
-            ]
-        });
-        // La nota va antes del salto de hoja con que termina la portada
-        content.splice(content.length - 1, 0, {
-            text: 'Cada entrada del índice referencia un archivo en evidencias/{AEX}/{TC}/. El hash SHA-256 permite verificar integridad criptográfica.',
-            fontSize: TS.chico, italics: true, color: TC.textoSuave, alignment: 'center', margin: [30, 14, 30, 0]
-        });
-
-        // ── Detalle por AEX → TC → evidencia ──
-        // Agrupar por aexCode → tcId
-        const porAex = {};
-        evidencias.forEach(e => {
-            if (!porAex[e.aexCode]) porAex[e.aexCode] = {};
-            if (!porAex[e.aexCode][e.tcId]) {
-                porAex[e.aexCode][e.tcId] = { titulo: e.tcTitulo, grupo: e.grupo, evidencias: [] };
-            }
-            porAex[e.aexCode][e.tcId].evidencias.push(e);
-        });
-
-        Object.keys(porAex).forEach((aexCode, aIdx) => {
-            // Titulo del AEX (h1 del tema, con filete)
-            const titulo = T.h1(aexCode, { margenSuperior: 0 });
-            if (aIdx > 0) titulo[0].pageBreak = 'before';
-            content.push(...titulo);
-
-            Object.keys(porAex[aexCode]).forEach((tcId, tIdx) => {
-                const tc = porAex[aexCode][tcId];
-                // Cabecera del TC: franja de fondo suave con el codigo, el titulo y el grupo
-                content.push({
-                    unbreakable: true,
-                    table: {
-                        widths: ['*'],
-                        body: [[{
-                            text: [
-                                { text: tcId + '  ', bold: true, color: TC.primario, fontSize: TS.sub },
-                                { text: tc.titulo, color: TC.texto, fontSize: TS.cuerpo },
-                                tc.grupo ? { text: '  · ' + tc.grupo, italics: true, color: TC.textoSuave, fontSize: TS.tabla } : ''
-                            ],
-                            fillColor: TC.fondoSuave,
-                            margin: [4, 3, 4, 3]
-                        }]]
-                    },
-                    layout: T.layout('sinBorde'),
-                    margin: [0, tIdx === 0 ? 0 : 6, 0, 4]
-                });
-
-                // Filas: una por evidencia (thumbnail + metadata)
-                tc.evidencias.forEach(ev => {
-                    content.push(buildEvidenciaRow(ev));
-                });
-            });
-        });
-
-        // ── Generar el PDF a Blob ──
-        return new Promise((resolve, reject) => {
-            try {
-                const docDef = {
-                    pageSize: T.pagina.tamano,
-                    pageOrientation: 'portrait',
-                    pageMargins: T.pagina.margenes,
-                    content: content,
-                    pageBreakBefore: T.pageBreakBefore,
-                    // La portada no lleva encabezado ni pie ni cuenta en la numeracion
-                    header: function (paginaActual) {
-                        if (paginaActual === 1) return null;
-                        return T.encabezadoPagina({
-                            logos: [global.VS_LOGO_DATAURL || null],
-                            organizacion: org.toUpperCase(),
-                            titulo: 'Tomo III — Índice de evidencias RAW',
-                            codigo: manifest.package.code
-                        });
-                    },
-                    footer: function (paginaActual, total) {
-                        if (paginaActual === 1) return null;
-                        return T.piePagina({ anio: anio, organizacion: org, codigo: codigo, pagina: paginaActual - 1, total: total - 1 });
-                    },
-                    background: T.copyrightPortada('© ' + anio + ' ' + org + ' — Documento Controlado — Distribución Restringida', T.pagina.margenes),
-                    info: {
-                        title: `Tomo III — Índice de Evidencias — ${manifest.package.code}`,
-                        author: 'DRP Assurance Validation Suite',
-                        subject: `Evidencias raw del paquete ${manifest.package.code}`,
-                        creator: 'DRP Assurance Validation Suite'
-                    },
-                    defaultStyle: { fontSize: TS.tabla, color: TC.texto, lineHeight: 1.2 }
-                };
-                const rb = pdfMake.createPdf(docDef).getBlob(blob => resolve(blob));
-                if (rb && typeof rb.catch === 'function') rb.catch(reject);
-            } catch (e) { reject(e); }
-        });
-    }
-
-    /** Fila visual: thumbnail + metadata a la derecha, en una tabla del tema. */
-    function buildEvidenciaRow(ev) {
-        const T = VS.tema;
-        const TC = T.color;
-        const TS = T.tamano;
-        // Determinar el thumbnail según el tipo de imagen
-        let thumbCell;
-        if (ev.image && ev.image.startsWith('data:image/svg+xml')) {
-            const svgRaw = decodeSvgInline(ev.image);
-            thumbCell = svgRaw
-                ? { svg: svgRaw, fit: [70, 50], alignment: 'center' }
-                : { text: '[SVG]', fontSize: TS.mini, italics: true, color: TC.textoSuave, alignment: 'center' };
-        } else if (ev.image && ev.image.startsWith('data:image/')) {
-            thumbCell = { image: ev.thumb || ev.image, fit: [70, 50], alignment: 'center' };
-        } else {
-            thumbCell = { text: '[—]', fontSize: TS.mini, italics: true, color: TC.textoSuave, alignment: 'center' };
-        }
-
-        // Metadata compacta a la derecha
-        const dim = ev.dimensions ? `${ev.dimensions.width}×${ev.dimensions.height}px` : '—';
-        const hashShort = ev.sha256 ? ev.sha256.substring(0, 16) + '…' : '—';
-        const metaStack = [
-            {
-                text: [
-                    { text: ev.fileName, bold: true, fontSize: TS.cuerpo, color: TC.primario },
-                    { text: '   ' + fmtKB(ev.size) + '  ·  ' + dim, fontSize: TS.chico, color: TC.textoSuave }
-                ],
-                margin: [0, 0, 0, 2]
-            },
-            {
-                text: ev.descripcion || '—',
-                fontSize: TS.cuerpo, color: TC.texto, italics: true, margin: [0, 0, 0, 3]
-            },
-            {
-                columns: [
-                    { width: 'auto', text: 'Ref: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
-                    { width: 'auto', text: ev.criterioRef || '—', fontSize: TS.chico, color: TC.texto, margin: [2, 0, 8, 0] },
-                    { width: 'auto', text: 'Ejecutor: ', fontSize: TS.chico, bold: true, color: TC.textoSuave },
-                    { width: 'auto', text: ev.ejecutor || ev.usuario || '—', fontSize: TS.chico, color: TC.texto, margin: [2, 0, 8, 0] },
-                    { width: 'auto', text: (ev.captureTimestamp ? 'Fecha de captura: ' : 'Fecha de carga: '), fontSize: TS.chico, bold: true, color: TC.textoSuave },
-                    { width: '*', text: (ev.timestamp || '—').toString().substring(0, 19), fontSize: TS.chico, color: TC.texto, margin: [2, 0, 0, 0] }
-                ],
-                margin: [0, 0, 0, 2]
-            },
-            {
-                // Nota: pdfMake solo trae Roboto; para el hash usamos negrita + espaciado de letras (sin fuentes propias).
-                text: [
-                    { text: 'SHA-256: ', fontSize: TS.mini, bold: true, color: TC.textoSuave },
-                    { text: hashShort, fontSize: TS.mini, color: TC.texto, bold: true, characterSpacing: 0.3 }
-                ]
-            }
-        ];
-
-        return {
-            unbreakable: true,
-            table: {
-                widths: [80, '*'],
-                body: [[
-                    { stack: [thumbCell], margin: [0, 2, 0, 2], fillColor: TC.fondoSuave },
-                    { stack: metaStack, margin: [0, 1, 0, 1] }
-                ]]
-            },
-            layout: T.layout('estandar'),
-            margin: [0, 0, 0, 3]
-        };
-    }
-
-    function decodeSvgInline(dataUrl) {
-        if (!dataUrl) return null;
-        if (dataUrl.startsWith('data:image/svg+xml;base64,')) {
-            try { return atob(dataUrl.substring('data:image/svg+xml;base64,'.length)); } catch (e) { return null; }
-        }
-        if (dataUrl.startsWith('data:image/svg+xml')) {
-            const idx = dataUrl.indexOf(',');
-            try { return decodeURIComponent(dataUrl.substring(idx + 1)); } catch (e) { return dataUrl.substring(idx + 1); }
-        }
-        return null;
     }
 
     // ====================================================================

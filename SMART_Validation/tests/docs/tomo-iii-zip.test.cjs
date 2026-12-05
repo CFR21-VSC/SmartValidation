@@ -87,7 +87,8 @@ const tests = () => [
     const leeme = await zip.file('LEEME.txt').async('string');
     ok(!/inventario completo/i.test(leeme), 'Z4: el LEEME no promete un «inventario completo»');
     ok(leeme.trim().split('\n').length === 3, 'Z4: el LEEME tiene tres lineas');
-    ok(r.manifest.indicePdf && r.manifest.indicePdf.generado === false && !zip.file('INDICE_IMAGENES.pdf'), 'Z4: el manifest declara que el indice PDF NO se genero');
+    ok(!zip.file('INDICE_IMAGENES.pdf') && !Object.keys(zip.files).some((n) => /INDICE/i.test(n)), 'Z4: el ZIP ya no trae INDICE_IMAGENES.pdf');
+    ok(r.manifest.indicePdf && r.manifest.indicePdf.generado === false && /retirado/.test(r.manifest.indicePdf.motivo), 'Z4: el manifest declara el indice como retirado (campo que aun lee la vista previa del libro)');
     ok(r.manifest.registroPdf && r.manifest.registroPdf.generado === false && r.manifest.registroPdf.motivo && !zip.file('Tomo_III_Registro_de_evidencias.pdf'), 'Z4: si el PDF de registro no se puede generar, el ZIP sale igual y el manifest lo declara con su motivo');
     ok(/NO se gener\S* Tomo_III_Registro_de_evidencias\.pdf/.test(leeme) && /MANIFEST\.json/.test(leeme), 'Z4: el LEEME dice que el PDF no se genero y remite a MANIFEST.json');
   }
@@ -105,12 +106,16 @@ const tests = () => [
     const dd = reg.dd || { content: [] };
     const texto = textosDe(dd.content).join('\n');
     const manifest = JSON.parse(await zip.file('MANIFEST.json').async('string'));
-    let faltanRutas = 0, faltanHuellas = 0, n = 0;
-    manifest.anexos.forEach((x) => x.tests.forEach((t) => t.evidencias.forEach((e) => { n++; if (!texto.includes(e.zipPath)) faltanRutas++; if (!e.sha256 || !texto.includes(e.sha256)) faltanHuellas++; })));
-    ok(n === 7 && faltanRutas === 0, `Z6: el texto del PDF contiene las ${n} rutas del manifest (faltan ${faltanRutas})`);
-    ok(n === 7 && faltanHuellas === 0, `Z6: el texto del PDF contiene los ${n} SHA-256 completos del manifest (faltan ${faltanHuellas})`);
+    let sinRuta = 0, sinHuella = 0, n = 0;
+    manifest.anexos.forEach((x) => x.tests.forEach((t) => t.evidencias.forEach((e) => { n++; if (!e.zipPath || !e.sha256) sinRuta++; if (texto.includes(e.zipPath)) sinHuella++; })));
+    ok(n === 7 && sinRuta === 0, `Z6: el manifest sigue trayendo cada ruta con su huella (${n} archivos)`);
+    ok(sinHuella === 0, `Z6: el PDF NO lleva la tabla completa de archivos (rutas repetidas del manifest: ${sinHuella})`);
+    ok(!/ARCHIVOS POR CASO DE PRUEBA/.test(texto), 'Z6: el PDF ya no tiene la seccion «Archivos por caso de prueba»');
+    ok(manifest.anexos.every((x) => x.tests.every((t) => t.evidencias.every((e) => !texto.includes(e.sha256)))), 'Z6: el PDF no repite los SHA-256 de los archivos que coinciden');
+    ok(/RESUMEN EN N[UÚ]MEROS/.test(texto) && /AEX-001/.test(texto) && /MANIFEST\.json/.test(texto) && /inventario del anexo de evidencias \(AEX-001\)/.test(texto), 'Z6: el PDF trae el resumen, nombra el AEX y remite a MANIFEST.json y al inventario del anexo');
+    ok(/HUELLAS QUE NO COINCIDEN/.test(texto) && /Ninguna\./.test(texto), 'Z6: sin huellas que difieran, esa seccion dice «Ninguna»');
     ok(/EVIDENCIAS NO INCLUIDAS/.test(texto) && /Sin imagen/.test(texto) && /Imagen rota/.test(texto) && /no tiene imagen guardada/.test(texto) && /no est[aá] en un formato reconocido/.test(texto), 'Z6: el PDF lista las 2 omitidas con su motivo');
-    ok(/ALCANCE/.test(texto) && /ARCHIVOS POR CASO DE PRUEBA/.test(texto) && /C[OÓ]MO VERIFICAR UNA HUELLA/.test(texto) && /Get-FileHash/.test(texto) && /sha256sum/.test(texto), 'Z6: el PDF trae alcance, archivos por caso y como verificar una huella');
+    ok(/QU[EÉ] ES ESTE PAQUETE/.test(texto) && /C[OÓ]MO VERIFICAR UNA HUELLA/.test(texto) && /Get-FileHash/.test(texto) && /sha256sum/.test(texto), 'Z6: el PDF trae que es el paquete y como verificar una huella');
     ok(!/undefined|NaN|Invalid Date|\[object/.test(texto), 'Z6: el PDF no tiene «undefined», «NaN», «Invalid Date» ni «[object»');
     const cc = textosDe(dd.content).join(' ');
     ok(/Persona de Prueba/.test(cc) && /CONTROL DE CAMBIOS/i.test(cc) && /MATRIZ DE APROBACIONES/i.test(cc), 'Z6: la pagina 2 (control de cambios y matriz) dice quien lo genero');
@@ -126,6 +131,15 @@ const tests = () => [
     const c3 = cargar({ subtle: true, pdfMake: pdfMakeFalso(reg3), motor: true });
     await c3.VS.tomoIII.generate([aex([{ tcId: 'TC-OQ-001', titulo: 'Solo', evidencias: [evi(1)] }])], { onProgress() {} });
     ok(/Ninguna\./.test(textosDe(reg3.dd.content).join(' ')), 'Z6: sin evidencias omitidas, la seccion dice «Ninguna»');
+    // una huella que difiere: el PDF la lista con ruta y ambas huellas
+    const reg4 = {};
+    const c5 = cargar({ subtle: true, pdfMake: pdfMakeFalso(reg4), motor: true });
+    const ajena = 'f'.repeat(64);
+    const r5 = await c5.VS.tomoIII.generate([aex([{ tcId: 'TC-OQ-001', titulo: 'Solo', evidencias: [evi(1, { hash: ajena }), evi(2, { hash: sha(Buffer.from('contenido-inventado-2')) })] }])], { onProgress() {} });
+    const t5 = textosDe(reg4.dd.content).join('\n');
+    const e51 = r5.manifest.anexos[0].tests[0].evidencias;
+    ok(t5.includes(e51[0].zipPath) && t5.includes(e51[0].sha256) && t5.includes(ajena), 'Z6: la huella que difiere se lista con su ruta, la calculada y la registrada');
+    ok(!t5.includes(e51[1].zipPath) && !t5.includes(e51[1].sha256), 'Z6: la huella que coincide no se lista');
   }
 
   // ---------- Z8: imagenes en STORE (ya vienen comprimidas), texto con DEFLATE; contenido y huellas intactos ----------
@@ -146,29 +160,20 @@ const tests = () => [
     ok(iguales === 7, `Z8: bytes y huella de cada imagen son los de siempre (${iguales} de 7)`);
   }
 
-  // ---------- Z9: el PDF indice usa miniaturas reducidas cuando miniaturaDeEvidencia esta disponible ----------
+  // ---------- Z9: sin indice visual ni miniaturas ----------
   {
     const pdfs = [];
     const falso = { createPdf(dd) { pdfs.push(dd); return { getBlob(cb) { cb(Buffer.from('%PDF-falso')); } }; } };
-    const imagenesDe = (nodo, out) => { out = out || []; if (Array.isArray(nodo)) nodo.forEach((n) => imagenesDe(n, out)); else if (nodo && typeof nodo === 'object') { if (typeof nodo.image === 'string') out.push(nodo.image); Object.keys(nodo).forEach((k) => { if (k !== 'image') imagenesDe(nodo[k], out); }); } return out; };
-    const llamadas = [];
     const A = cargar({ subtle: true, pdfMake: falso, motor: true });
-    A.ctx.window.miniaturaDeEvidencia = async (u) => { llamadas.push(u); return 'data:image/jpeg;base64,TUlOSQ=='; };
-    await A.VS.tomoIII.generate([aex(tests())], { onProgress() {} });
-    const indiceA = pdfs.find((d) => imagenesDe(d.content).length);
-    ok(llamadas.length === 7, `Z9: se pide la miniatura de las 7 imagenes (${llamadas.length})`);
-    ok(indiceA && imagenesDe(indiceA.content).length === 7 && imagenesDe(indiceA.content).every((u) => u === 'data:image/jpeg;base64,TUlOSQ=='), 'Z9: el indice incrusta la miniatura, no la imagen completa');
-    pdfs.length = 0;
-    const B = cargar({ subtle: true, pdfMake: falso, motor: true });   // sin miniaturaDeEvidencia: cae a la imagen completa
-    await B.VS.tomoIII.generate([aex(tests())], { onProgress() {} });
-    const indiceB = pdfs.find((d) => imagenesDe(d.content).length);
-    ok(indiceB && imagenesDe(indiceB.content).length === 7 && imagenesDe(indiceB.content).every((u) => /^data:image\/png;base64,/.test(u)), 'Z9: sin miniaturaDeEvidencia el indice usa la imagen completa como antes');
-    pdfs.length = 0;
-    const C2 = cargar({ subtle: true, pdfMake: falso, motor: true });
-    C2.ctx.window.miniaturaDeEvidencia = async () => { throw new Error('no decodifica'); };
-    await C2.VS.tomoIII.generate([aex(tests())], { onProgress() {} });
-    const indiceC = pdfs.find((d) => imagenesDe(d.content).length);
-    ok(indiceC && imagenesDe(indiceC.content).length === 7, 'Z9: si la miniatura falla, el indice usa la imagen completa');
+    let pedidas = 0;
+    A.ctx.window.miniaturaDeEvidencia = async () => { pedidas++; return 'data:image/jpeg;base64,TUlOSQ=='; };
+    const r = await A.VS.tomoIII.generate([aex(tests())], { onProgress() {}, includeIndexPdf: true });
+    const zip = await JSZip.loadAsync(Buffer.from(await r.blob.arrayBuffer()));
+    ok(pdfs.length === 1, `Z9: se dibuja un solo PDF (el registro); no hay indice visual (${pdfs.length})`);
+    ok(pedidas === 0, 'Z9: no se piden miniaturas de las imagenes');
+    ok(!zip.file('INDICE_IMAGENES.pdf'), 'Z9: ni con includeIndexPdf el ZIP trae INDICE_IMAGENES.pdf');
+    const tieneImagen = (n) => Array.isArray(n) ? n.some(tieneImagen) : (n && typeof n === 'object' ? (typeof n.image === 'string' || Object.keys(n).some((k) => tieneImagen(n[k]))) : false);
+    ok(!tieneImagen(pdfs[0].content), 'Z9: el registro no incrusta imagenes');
   }
 
   // ---------- Z5: huellas verificables ----------
@@ -213,7 +218,7 @@ const tests = () => [
     const mk = (k, desc, extra) => Object.assign({ descripcion: desc, image: durl(k), timestamp: '2026-12-01T10:00:00Z', ejecutor: 'Ejecutor de prueba' }, extra || {});
     const anexos = [
       { type: 'AEX', data: { package: { code: 'DEMO-001', systemName: 'Sistema de demostración', systemVersion: '1.0', client: 'Organización de demostración', consultant: 'DRP Assurance' }, document: { code: 'AEX-DEMO-001', titleEs: 'Anexo de evidencias' }, secciones: [{ tipo: 'aex-registro-tc', tests: [
-        { tcId: 'TC-IQ-001', titulo: 'Verificación de la instalación', evidencias: [mk(1, 'Pantalla de inicio'), mk(2, 'Versión instalada', { hash: crypto.createHash('sha256').update(png(96, 54, 2)).digest('hex') })] },
+        { tcId: 'TC-IQ-001', titulo: 'Verificación de la instalación', evidencias: [mk(1, 'Pantalla de inicio', { hash: 'a'.repeat(64) }), mk(2, 'Versión instalada', { hash: crypto.createHash('sha256').update(png(96, 54, 2)).digest('hex') })] },
         { tcId: 'TC-OQ-001', titulo: 'Alta de un registro', evidencias: [mk(3, 'Formulario completo'), mk(4, 'Registro guardado'), { descripcion: 'Captura pendiente de subir', image: null }] },
         { titulo: 'Caso sin código asignado', evidencias: [mk(5, 'Mensaje de error controlado')] }
       ] }] } },
@@ -254,13 +259,16 @@ const tests = () => [
           if (!pags) console.log('INFO Z7: sin pdftotext; no se comprueba el texto del PDF real');
           else {
             const todo = pags.join('\n').replace(/\s+/g, '');
-            let rutas = 0, huellas = 0, n = 0;
-            manifest.anexos.forEach((x) => x.tests.forEach((t) => t.evidencias.forEach((e) => { n++; if (todo.includes(e.zipPath.replace(/\s+/g, ''))) rutas++; if (e.sha256 && todo.includes(e.sha256)) huellas++; })));
-            ok(n === 7 && rutas === n, `Z7: el PDF real contiene las ${rutas} de ${n} rutas del manifest`);
-            ok(n === 7 && huellas === n, `Z7: el PDF real contiene los ${huellas} de ${n} SHA-256 completos del manifest`);
+            const dif = manifest.anexos[0].tests[0].evidencias[0];
+            const resto = [];
+            manifest.anexos.forEach((x) => x.tests.forEach((t) => t.evidencias.forEach((e) => { if (e !== dif) resto.push(e); })));
+            ok(todo.includes(dif.zipPath.replace(/\s+/g, '')) && todo.includes(dif.sha256) && todo.includes('a'.repeat(64)), 'Z7: el PDF real lista la huella que difiere con su ruta y ambas huellas');
+            ok(resto.length === 6 && resto.every((e) => !todo.includes(e.sha256) && !todo.includes(e.zipPath.replace(/\s+/g, ''))), 'Z7: el PDF real NO repite ruta ni SHA-256 de los otros 6 archivos');
+            ok(manifest.anexos.every((x) => x.tests.every((t) => t.evidencias.every((e) => e.zipPath && e.sha256))), 'Z7: el manifest conserva ruta y huella de los 7 archivos');
+            ok(pags.length <= 4, `Z7: el registro es corto: portada, pagina 2 y hasta 2 hojas de contenido (${pags.length} paginas)`);
             const t2 = pags[1] || '';
             ok(/CONTROL DE CAMBIOS/.test(t2) && /MATRIZ DE APROBACIONES/.test(t2) && /Persona de Prueba/.test(t2), 'Z7: la pagina 2 trae control de cambios y matriz con quien lo genero');
-            ok(/ALCANCE/.test(pags.join('\n')) && /EVIDENCIAS NO INCLUIDAS/.test(pags.join('\n')) && /Archivo da/.test(pags.join('\n')) && /MO VERIFICAR UNA HUELLA/.test(pags.join('\n')), 'Z7: el PDF real trae alcance, omitidas (con su descripcion) y como verificar');
+            ok(/ES ESTE PAQUETE/.test(pags.join('\n')) && /EVIDENCIAS NO INCLUIDAS/.test(pags.join('\n')) && /Archivo da/.test(pags.join('\n')) && /MO VERIFICAR UNA HUELLA/.test(pags.join('\n')), 'Z7: el PDF real trae que es el paquete, omitidas (con su descripcion) y como verificar');
             ok(!/undefined|NaN|Invalid Date/.test(pags.join('\n')), 'Z7: el PDF real no tiene «undefined», «NaN» ni «Invalid Date»');
           }
         }

@@ -120,21 +120,22 @@ function sinDesborde(pdfPath, ancho, alto, margenLat, margenInf) {
         c.info('AEX con 5 evidencias: ' + pags.length + ' paginas');
       }
     }
-    // ---------- B2. Tomo III: INDICE_IMAGENES.pdf ----------
+    // ---------- B2. Tomo III: Tomo_III_Registro_de_evidencias.pdf (el indice visual INDICE_IMAGENES.pdf se retiro) ----------
     {
       await P.addScriptTag({ path: path.join(M.SV, 'lib', 'jszip.min.js') });
+      await P.addScriptTag({ path: path.join(M.SV, 'js', 'validation-suite', 'templates', 'tomo-iii-registro.js') });
       await P.addScriptTag({ path: path.join(M.SV, 'js', 'validation-suite', 'core', 'tomo-iii.js') });
       const t3 = await P.evaluate(async (a) => {
         try {
           const r = await window.ValidationSuite.tomoIII.generate([{ type: 'AEX', code: a.document.code, version: '1', title: 'AEX', data: a }], { onProgress() {} });
           const zip = await JSZip.loadAsync(r.blob);
-          const f = zip.file('INDICE_IMAGENES.pdf');
+          const f = zip.file('Tomo_III_Registro_de_evidencias.pdf');
           const b64 = f ? await f.async('base64') : null;
           const dd = window.__ultimo && window.__ultimo.definicion;
           return { ok: true, b64, colores: dd ? true : false };
         } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
       }, conCapturas);
-      c.ok(t3.ok && !!t3.b64, 'Tomo III: se genera INDICE_IMAGENES.pdf' + (t3.ok ? '' : ': ' + t3.error));
+      c.ok(t3.ok && !!t3.b64, 'Tomo III: se genera Tomo_III_Registro_de_evidencias.pdf' + (t3.ok ? '' : ': ' + t3.error));
       if (t3.ok && t3.b64) {
         const malosT = await P.evaluate(([fn, pal]) => (new Function('return ' + fn)())(pal, window.__ultimo.definicion.content), [RECORRER, paleta]);
         c.ok(Object.keys(malosT).length === 0, 'Tomo III: todos los colores de la definicion salen del tema' + (Object.keys(malosT).length ? ' (fuera: ' + JSON.stringify(malosT) + ')' : ''));
