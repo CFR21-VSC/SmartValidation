@@ -44,10 +44,7 @@
         fondoError: '#fdeceb',
         fondoAviso: '#fff3dc',
         fondoNaranja: '#fdeee3',
-        fondoNeutro: '#f2f4f6',
-        // texto sobre fondo marino (portadas y divisores a pagina completa del Libro)
-        sobrePrimario: '#c8dcee',
-        sobrePrimarioSuave: '#a8c0d8'
+        fondoNeutro: '#f2f4f6'
     };
 
     // ===== Tamanos de letra (pt) =====
@@ -65,12 +62,7 @@
         titulo: 16.5,     // titulo del documento en portada
         portada: 19,      // nombre de la organizacion en portada
         tablaMedia: 7.2,  // tablas de 6 y 7 columnas
-        tablaDensa: 6.6,  // tablas de 8 o mas columnas
-        // portadas y divisores a pagina completa del Libro de Validacion
-        libroSubtitulo: 22,
-        libroTitulo: 28,
-        libroDivisor: 32,
-        libroTipo: 48
+        tablaDensa: 6.6   // tablas de 8 o mas columnas
     };
 
     // ===== Pagina =====
