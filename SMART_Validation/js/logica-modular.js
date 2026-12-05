@@ -1713,33 +1713,6 @@ async function _reconciliarImagenes(projectId) {
     return { subidas, bajadas, faltan, sinConfirmar };
 }
 
-/**
- * Pre-carga en IndexedDB las imágenes del servidor que faltan localmente.
- * Llamar ANTES de generar PDF cuando el proyecto viene de otro dispositivo.
- * imageIds: array de IDs locales (sin compound prefix).
- */
-async function prefetchImagesFromServer(imageIds) {
-    if (!window.VS || !window.VS.Storage) return;
-    if (!imageIds || !imageIds.length) return;
-    const missing = [];
-    for (const id of imageIds) {
-        const local = await new Promise(res => {
-            if (!db) { res(null); return; }
-            const r = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).get(id);
-            r.onsuccess = () => res(r.result ? r.result.data : null);
-            r.onerror = () => res(null);
-        });
-        if (!local) missing.push(id);
-    }
-    if (!missing.length) return;
-    // fetchEvidenceBatch recibe raw IDs y devuelve {rawId: data}
-    const results = await window.VS.Storage.fetchEvidenceBatch(missing).catch(() => ({}));
-    for (const [rawId, data] of Object.entries(results)) {
-        if (!data) continue;
-        await saveImageToDB(rawId, data, { upload: false }).catch(() => {});
-    }
-}
-
 /* ====================================================================
    VARIABLES GLOBALES
    ==================================================================== */
@@ -2972,18 +2945,6 @@ function getProtocolOfGroup(grp) {
     if (!grp) return null;
     return protocols.find(p => p.id === grp.protocolId) || null;
 }
-function getProtocolOfTest(test) {
-    if (!test) return null;
-    const grp = groups.find(g => g.id === test.groupId);
-    return getProtocolOfGroup(grp);
-}
-function isGroupLocked(grp) {
-    if (!grp) return false;
-    if (projectData && projectData.finalized) return true;
-    if (grp.finalized) return true;
-    const proto = getProtocolOfGroup(grp);
-    return !!(proto && proto.finalized);
-}
 function isTestLocked(test) {
     if (!test) return false;
     if (projectData && projectData.finalized) return true;
@@ -3003,18 +2964,8 @@ function lockReasonForTest(test) {
     if (proto && proto.finalized) return 'protocolo finalizado';
     return '';
 }
-function lockReasonForGroup(grp) {
-    if (!grp) return '';
-    if (projectData && projectData.finalized) return 'proyecto finalizado';
-    if (grp.finalized) return 'carpeta finalizada';
-    const proto = getProtocolOfGroup(grp);
-    if (proto && proto.finalized) return 'protocolo finalizado';
-    return '';
-}
-window.isGroupLocked = isGroupLocked;
 window.isTestLocked = isTestLocked;
 window.lockReasonForTest = lockReasonForTest;
-window.lockReasonForGroup = lockReasonForGroup;
 
 /**
  * SMART LOADER — punto de entrada único para el paquete documental.
@@ -12533,49 +12484,6 @@ document.addEventListener('keydown', function (e) {
 // en cada cambio (saveToStorage → localStorage + IndexedDB), así que cerrar
 // la pestaña no implica pérdida. El popup negro del navegador molestaba más
 // de lo que protegía.
-
-/**
- * Modal de backup antes de cerrar (NO se puede escapar)
- */
-function showBackupBeforeCloseModal() {
-    const modal = document.getElementById('modalBackupBeforeClose');
-    if (!modal) return;
-
-    modal.style.display = 'flex';
-
-    // Deshabilitar cierre con ESC
-    const originalOnKeyDown = document.onkeydown;
-    document.onkeydown = function (e) {
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            return false;
-        }
-    };
-
-    // Restaurar cuando se cierra el modal
-    window.restoreKeyboard = function () {
-        document.onkeydown = originalOnKeyDown;
-    };
-}
-
-/**
- * Confirmar descarga de backup antes de cerrar
- */
-async function confirmBackupAndClose(downloadBackup) {
-    if (downloadBackup) {
-        // Descargar backup
-        await exportSessionJSON();
-        showNotification('Backup descargado - Puedes cerrar la ventana ahora', 'success');
-    }
-
-    // Cerrar modal
-    const modal = document.getElementById('modalBackupBeforeClose');
-    modal.style.display = 'none';
-    window.restoreKeyboard();
-
-    // Permitir cierre
-    window.removeEventListener('beforeunload', arguments.callee);
-}
 
 /**
  * Borrar SOLO las imágenes (R2 + IndexedDB) sin tocar tests ni proyecto.
