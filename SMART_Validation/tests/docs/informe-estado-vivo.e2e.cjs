@@ -15,7 +15,7 @@ const c = B.contadores('informe-estado-vivo');
   let browser;
   try {
     const id = await B.crearProyecto(S.base, { name: 'Proyecto Vivo', system_name: 'VIVO-1', cliente: 'X', gamp_category: '4' }, []);
-    const test = (n, resultado) => ({ id: 'test_' + n + '_x', name: 'Prueba ' + n, groupId: 'group_1_a', tcId: 'TC-OQ-00' + n, evidences: [], finalized: true, resultado, executor: 'Analista 1', protocolGuidance: {} });
+    const test = (n, resultado) => ({ id: 'test_' + n + '_x', name: 'Prueba ' + n, groupId: 'group_1_a', tcId: 'TC-OQ-00' + n, evidences: [], finalized: n !== 2, resultado, executor: 'Analista 1', protocolGuidance: {} });
     const estado = (r2) => ({ version: '3.0', systemInfo: { nombreSistema: 'Sistema de prueba' }, executor: 'Analista 1',
       protocols: [{ id: 'protocol_1_a', code: 'POQ-1', name: 'Protocolo operativo', type: 'POQ' }],
       groups: [{ id: 'group_1_a', protocolId: 'protocol_1_a', name: 'Carpeta A' }],
