@@ -112,3 +112,26 @@ def test_imagenes_en_base64_no_se_comprimen_con_gzip(ent):
     r = ent.llamar("ana", "GET", f"/api/projects/{P}/evidence", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200 and "gzip" not in r.raw.headers.get("Content-Encoding", "")
     assert len(r.json()["images"]) >= 30
+
+
+def test_guardado_completo_parsea_el_snapshot_guardado_una_sola_vez(ent):
+    q = "proj_1900000703_cccccc"
+    sembrar_proyecto(ent.db, q, "Proyecto Q")
+    dar_acceso(ent.db, "ana", q)
+    import json as _j
+    snap = {"systemInfo": {}, "tests": [{"id": f"t{i}", "name": "prueba numero %d" % i, "x": "y" * 40} for i in range(120)],
+            "groups": [], "protocols": []}
+    c = sqlite3.connect(ent.db)
+    c.execute("UPDATE projects SET snapshot_json=? WHERE id=?", (_j.dumps(snap), q))
+    c.commit()
+    largo = len(c.execute("SELECT snapshot_json FROM projects WHERE id=?", (q,)).fetchone()[0])
+    c.close()
+    rev = ent.llamar("ana", "GET", f"/api/projects/{q}/snapshot").json()["rev"]
+    snap["tests"][0]["name"] = "cambiada"
+    r, lin = ent.medir(lambda: ent.llamar("ana", "POST", f"/api/projects/{q}/snapshot",
+                                          json={"snapshot": snap, "baseRev": rev}))
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    assert lin.count(f"loads {largo}") == 1, [l for l in lin if l.startswith("loads")]
+    # y lo guardado sigue sellado por elemento: el cambiado lleva sello nuevo, el resto conserva el suyo
+    got = ent.llamar("ana", "GET", f"/api/projects/{q}/snapshot").json()["snapshot"]
+    assert got["tests"][0]["name"] == "cambiada" and got["tests"][0]["_srev"] >= rev

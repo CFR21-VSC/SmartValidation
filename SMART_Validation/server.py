@@ -5046,6 +5046,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 "SELECT snapshot_json, snapshot_rev, updated_at, name, system_name, system_type, gamp_category, "
                 "cliente FROM projects WHERE id=?", (proj_id,)
             ).fetchone()
+            _cur_snap = {}      # el snapshot guardado se parsea UNA vez (antes dos: conflicto y sellado)
             if _cur and _cur["snapshot_json"]:
                 try:
                     _cur_snap = json.loads(_cur["snapshot_json"])
@@ -5061,10 +5062,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     return _rechazo_conflicto(_cur_rev)
             # Sellado por elemento (`_srev`): conserva el de lo que no cambió y marca lo nuevo, para que la
             # sincronización por diferencias sepa qué tocó cada sesión.
-            try:
-                _old_snap = json.loads(_cur["snapshot_json"]) if (_cur and _cur["snapshot_json"]) else {}
-            except Exception:
-                _old_snap = {}
+            _old_snap = _cur_snap       # solo lectura desde aqui (stamp_entities no lo muta): se reutiliza lo parseado
             _datos_proyecto = (name, sys_info.get("systemName") or sys_info.get("system_name"),
                                sys_info.get("systemType") or sys_info.get("system_type"),
                                sys_info.get("gampCategory") or sys_info.get("gamp_category"),

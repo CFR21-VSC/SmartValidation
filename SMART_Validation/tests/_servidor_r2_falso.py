@@ -100,5 +100,15 @@ if os.environ.get("CONTAR_SQL") == "1":
         return con
 
     db_adapter.get_db = _get_db_contado
+
+    import json as _json
+    _loads_real = _json.loads
+
+    def _loads_contado(s, *a, **k):
+        if isinstance(s, (str, bytes, bytearray)) and len(s) > 2000:
+            _reg("loads %d" % len(s))
+        return _loads_real(s, *a, **k)
+
+    _json.loads = _loads_contado
 sys.argv = [str(ROOT / "server.py"), sys.argv[1]]
 runpy.run_path(str(ROOT / "server.py"), run_name="__main__")
