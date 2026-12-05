@@ -3963,11 +3963,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             return True
         return False
 
-    def _send_json(self, status, payload):
+    def _send_json(self, status, payload, comprimir=True):
+        """`comprimir=False`: cuerpos que son base64 de imagenes (ya comprimidas): gzip gastaria CPU para casi nada."""
         body = json.dumps(payload).encode("utf-8")
         # Respuestas grandes (snapshot, listados) viajan comprimidas si el cliente lo acepta.
         # Se excluye /auth: nada de sesión/credenciales comprimido junto a texto que el cliente controla.
-        _gz = (len(body) > 1024
+        _gz = (comprimir and len(body) > 1024
                and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
                and not (self.path or "").startswith("/auth"))
         if _gz:
@@ -5819,7 +5820,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         except _AlmacenamientoCaido:
             return self._send_json(503, {"ok": False, "reason": "almacenamiento",
                                          "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
-        return self._send_json(200, {"ok": True, "images": images})
+        return self._send_json(200, {"ok": True, "images": images}, comprimir=False)
 
     def _api_evidence_historia(self, proj_id, user):
         """GET /api/projects/{id}/evidence-historia — lo que necesita el anexo de evidencias (AEX) para contar la custodia:
@@ -5919,7 +5920,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             except _AlmacenamientoCaido:
                 return self._send_json(503, {"ok": False, "reason": "almacenamiento",
                                              "error": "El almacenamiento de imágenes no responde. Probá de nuevo en un momento."})
-        return self._send_json(200, {"ok": True, "results": results})
+        return self._send_json(200, {"ok": True, "results": results}, comprimir=False)
 
     def _api_evidence_image_get(self, proj_id, compound_id, user):
         """GET /api/projects/{id}/evidence/{compound_id} — una imagen."""
@@ -5933,6 +5934,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         ).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Imagen no encontrada"})
+        # Revalidacion ANTES de leer la imagen (disco/R2/base): ya paso el permiso y la fila es de este proyecto, asi que
+        # el 304 no revela nada a quien no tiene acceso. Solo con huella guardada; sin ella se calcula leyendo la imagen.
+        if row["sha256"]:
+            etag_rapido = '"' + row["sha256"] + '"'
+            if (self.headers.get("If-None-Match") or "").strip() == etag_rapido:
+                self.send_response(304)
+                self.send_header("ETag", etag_rapido)
+                self.send_header("Cache-Control", "private, no-cache")
+                _add_sec_headers(self)
+                self.end_headers()
+                return
         try:
             resolved = self._evidencia_data_uri(row)
         except _AlmacenamientoCaido:
@@ -5951,7 +5963,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         self._etag_pendiente = etag
         return self._send_json(200, {"ok": True, "compound_id": compound_id, "data": resolved,
-                                     "sha256": etag.strip('"')})
+                                     "sha256": etag.strip('"')}, comprimir=False)
 
     def _api_evidence_images_upload(self, proj_id, user):
         """POST /api/projects/{id}/evidence — subida masiva {images: {cid: dataUri}}."""

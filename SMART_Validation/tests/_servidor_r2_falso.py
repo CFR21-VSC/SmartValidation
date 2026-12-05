@@ -87,5 +87,18 @@ fake.put_bytes, fake.get_bytes, fake.head_object = put_bytes, get_bytes, head_ob
 fake.list_prefix, fake.delete_prefix = list_prefix, delete_prefix
 fake.put_image, fake.get_image, fake.delete_image = put_image, get_image, delete_image
 sys.modules["r2_adapter"] = fake
+
+# CONTAR_SQL=1: ademas de lo de R2, cada sentencia SQL que ejecuta el servidor se anota en FAKE_R2_LOG como
+# "sql <texto>" (las pruebas de rendimiento cuentan consultas por pedido).
+if os.environ.get("CONTAR_SQL") == "1":
+    import db_adapter
+    _get_db_real = db_adapter.get_db
+
+    def _get_db_contado():
+        con = _get_db_real()
+        con.set_trace_callback(lambda stmt: _reg("sql " + " ".join(str(stmt).split())[:160]))
+        return con
+
+    db_adapter.get_db = _get_db_contado
 sys.argv = [str(ROOT / "server.py"), sys.argv[1]]
 runpy.run_path(str(ROOT / "server.py"), run_name="__main__")
