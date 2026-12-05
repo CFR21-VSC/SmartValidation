@@ -4447,6 +4447,40 @@ async function importProtocolJSON(data, opts) {
 /**
  * Importar sesión desde archivo JSON
  */
+// Campos de "datos del sistema" que lee estadoVivoDelProyecto(): al importar una sesión se repueblan TODOS; los que el archivo no
+// trae quedan vacíos (no se heredan del proyecto que estaba abierto).
+const _SESION_CAMPOS_SISTEMA = ['empresa', 'cliente', 'nombreSistema', 'codigoSistema', 'versionSistema', 'categoriaGamp',
+    'tipoSistema', 'proveedor', 'revisor', 'aprobador', 'auditor', 'fechaInicio', 'fechaCierre', 'notasProyecto'];
+
+/** Valida la forma de un archivo de sesión. Devuelve null si está bien, o el texto claro del problema. */
+function _sesionValidarForma(data) {
+    const esObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+    if (!esObj(data)) return 'el archivo no es una sesión del gestor (se esperaba un objeto JSON)';
+    if (!data.version) return 'falta «version»: no parece una sesión exportada por este gestor';
+    if (!Array.isArray(data.tests)) return '«tests» debe ser una lista de pruebas';
+    for (const [i, t] of data.tests.entries()) {
+        if (!esObj(t)) return 'la prueba n.º ' + (i + 1) + ' no es válida';
+        if (t.id === undefined || t.id === null || t.id === '') return 'la prueba n.º ' + (i + 1) + ' no tiene id';
+        if (t.evidences !== undefined && !Array.isArray(t.evidences)) return 'las evidencias de la prueba «' + String(t.name || t.id) + '» no son una lista';
+        if (Array.isArray(t.evidences) && t.evidences.some(ev => !esObj(ev))) return 'la prueba «' + String(t.name || t.id) + '» tiene una evidencia que no es válida';
+    }
+    for (const k of ['protocols', 'groups', 'packageDocs']) {
+        if (data[k] !== undefined && data[k] !== null && !Array.isArray(data[k])) return '«' + k + '» debe ser una lista';
+    }
+    if (data.packageDocs && data.packageDocs.some(d => !esObj(d))) return '«packageDocs» tiene un elemento que no es válido';
+    if (data.systemInfo !== undefined && data.systemInfo !== null && !esObj(data.systemInfo)) return '«systemInfo» debe ser un objeto';
+    return null;
+}
+
+/** Los documentos importados vienen de otro proyecto: sus marcas de revisión/huella del servidor no valen acá. */
+function _sesionLimpiarMarcasServidor(docs) {
+    return (docs || []).map(d => {
+        const c = Object.assign({}, d);
+        ['serverRev', 'serverCode', 'serverHash'].forEach(k => { delete c[k]; });
+        return c;
+    });
+}
+
 function importSessionJSON(file) {
     // console.log('🔄 IMPORTANDO JSON:', file.name, file.size, 'bytes');
 
@@ -4465,8 +4499,19 @@ function importSessionJSON(file) {
             }
 
             // Validar estructura de sesión del gestor
-            if (!data.version || !data.tests) {
-                throw new Error('Archivo JSON inválido - Falta version o tests');
+            const problema = _sesionValidarForma(data);
+            if (problema) throw new Error('Archivo JSON inválido: ' + problema);
+
+            // ¿Es de este proyecto? Si el código del sistema del archivo difiere del abierto, se pide confirmación explícita.
+            const codigoAbierto = ((document.getElementById('codigoSistema') || {}).value || '').trim();
+            const codigoArchivo = String((data.systemInfo && data.systemInfo.codigoSistema) || '').trim();
+            if (codigoAbierto && codigoAbierto.toLowerCase() !== codigoArchivo.toLowerCase()) {
+                const ok = await drpConfirm(
+                    'El archivo es del sistema <strong>' + (codigoArchivo ? escUsuario(codigoArchivo) : '(sin código)') +
+                    '</strong> y el proyecto abierto es <strong>' + escUsuario(codigoAbierto) + '</strong>. ' +
+                    'Si continuás, el contenido del proyecto abierto se reemplaza por el del archivo.',
+                    'El archivo es de otro sistema', 'warning', { okLabel: 'Importar igual' });
+                if (!ok) return;
             }
 
             // Confirmar sobrescritura
@@ -4481,16 +4526,12 @@ function importSessionJSON(file) {
             // console.log('📥 Cargando datos en memoria...');
 
             // Cargar datos
-            systemInfo = data.systemInfo || {
-                empresa: '',
-                nombreSistema: '',
-                codigoSistema: '',
-                proveedor: ''
-            };
+            systemInfo = Object.assign({}, data.systemInfo || {});
+            _SESION_CAMPOS_SISTEMA.forEach(k => { if (systemInfo[k] === undefined || systemInfo[k] === null) systemInfo[k] = ''; });
             executor = data.executor || '';
             protocols = data.protocols || [];
             groups = data.groups || [];
-            tests = data.tests || [];
+            tests = data.tests.map(t => Array.isArray(t.evidences) ? t : Object.assign({}, t, { evidences: [] }));
             projectData = data.projectData || {
                 finalized: false,
                 conclusion: '',
@@ -4500,7 +4541,7 @@ function importSessionJSON(file) {
             // Restaurar paquete documental (Fase B.1) — mutación in-place
             packageDocs.length = 0;
             if (Array.isArray(data.packageDocs)) {
-                data.packageDocs.forEach(d => packageDocs.push(d));
+                _sesionLimpiarMarcasServidor(data.packageDocs).forEach(d => packageDocs.push(d));
             }
 
             // Restaurar configuración de exportación
@@ -4519,12 +4560,10 @@ function importSessionJSON(file) {
             activeTestId = null;
 
             // Actualizar UI
-            document.getElementById('empresa').value = systemInfo.empresa || '';
-            document.getElementById('nombreSistema').value = systemInfo.nombreSistema || '';
-            document.getElementById('codigoSistema').value = systemInfo.codigoSistema || '';
-            document.getElementById('proveedor').value = systemInfo.proveedor || '';
-            document.getElementById('revisor').value = systemInfo.revisor || '';
-            document.getElementById('aprobador').value = systemInfo.aprobador || '';
+            _SESION_CAMPOS_SISTEMA.forEach(k => {
+                const el = document.getElementById(k);
+                if (el) el.value = String(systemInfo[k] === undefined || systemInfo[k] === null ? '' : systemInfo[k]);
+            });
             document.getElementById('ejecutor').value = executor || '';
 
             // console.log('🖊 Campos UI actualizados');
