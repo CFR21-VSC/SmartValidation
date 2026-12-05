@@ -256,10 +256,20 @@ const SPEC = {
     ok(await p.evaluate(() => document.activeElement.tagName) !== 'BODY', '(teclado) Tab recorre los filtros');
 
     // impresion
+    await p.getByLabel('Resultado', { exact: true }).selectOption({ label: 'Pasa' });
     await p.emulateMedia({ media: 'print' });
     ok(await p.evaluate(() => getComputedStyle(document.getElementById('sv-nav')).display === 'none' && getComputedStyle(document.querySelector('.sv-rep-filtros')).display === 'none'), '(impresion) sin barra lateral ni filtros');
     ok(await p.evaluate(() => { const m = document.getElementById('sv-contenido'); return m.scrollHeight <= m.clientHeight + 2; }), '(impresion) el contenido no queda recortado en una sola pantalla');
+    // al imprimir: todo desplegado y una linea con los filtros aplicados y la fecha de emision
+    await p.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    const antesImp = await p.evaluate(() => ({ ocultos: [...document.querySelectorAll('.sv-rep-detalle')].filter((x) => x.hidden && x.querySelector('li')).length,
+      linea: (document.querySelector('.sv-rep-impresion') || {}).textContent || '', lineaVisible: getComputedStyle(document.querySelector('.sv-rep-impresion')).display }));
+    ok(antesImp.ocultos === 0, '(impresion) al imprimir no queda ninguna fila de pasos o evidencias oculta');
+    ok(/Emitido el/.test(antesImp.linea) && /Resultado: Pasa/.test(antesImp.linea), '(impresion) la hoja lleva la fecha de emision y el filtro aplicado: ' + antesImp.linea);
+    ok(antesImp.lineaVisible === 'block', '(impresion) la linea de filtros se ve al imprimir');
+    await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await p.emulateMedia({ media: 'screen' });
+    await p.getByLabel('Resultado', { exact: true }).selectOption({ label: 'Todos' });
 
     // capturas y desborde
     fs.mkdirSync(path.join(A.SRV, '..', '..', '..', 'docs-privados', 'tablero-avance', 'img'), { recursive: true });
