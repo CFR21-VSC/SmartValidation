@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import config, security
@@ -64,6 +65,10 @@ async def _security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = _CSP
     return response
 
+
+# Compresion de respuestas >= 1 KB (HTML/JS/CSS/JSON de la app). Va ANTES (= mas adentro) que los dos de abajo, asi el
+# alcance de base de datos sigue siendo el mas externo. Las cabeceras de seguridad ya estan puestas cuando llega aca.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # Alcance de base de datos por pedido (conexión devuelta al pool al terminar CADA pedido, en el hilo que
 # sea). Se agrega el último = el más externo, para que el alcance exista ya en los otros middlewares.
