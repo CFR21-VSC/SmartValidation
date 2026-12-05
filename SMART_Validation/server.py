@@ -2688,9 +2688,16 @@ def _bridge_get_sealed_signers(proj_id: str) -> list | None:
                             timeout=_FIRMA_TIMEOUT_S, max_bytes=_FIRMA_MAX_BYTES)
         if r.get("ok") is True and isinstance(r.get("entries"), list):
             lista = []
+            # `entries` = aprobacion; `review_entries` (clave aditiva, Firmas nuevo) = revision. Cada una se valida igual.
+            extra = r.get("review_entries") if isinstance(r.get("review_entries"), list) else []
             for d in r["entries"][:_SIGNERS_MAX_ENTRIES]:
                 e = _signer_entrada_valida(d)
                 if e is not None:
+                    lista.append(e)
+            for d in extra[:_SIGNERS_MAX_ENTRIES]:
+                e = _signer_entrada_valida(d)
+                if e is not None:
+                    e["phase"] = "review"        # esta clave es solo revision: no puede hacerse pasar por aprobacion
                     lista.append(e)
     except Exception as e:
         print(f"[people-book] error inesperado: {type(e).__name__}")

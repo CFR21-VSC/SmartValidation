@@ -365,6 +365,34 @@
         }
     }
 
+    /** Firmas que informa la Suite de Firmas para el libro: el MISMO canal que ya usa el gestor para el estado "aprobado" y los
+     *  firmantes de cada documento (GET /api/projects/{id}/people-book: el servidor del gestor consulta a Firmas con la llave del
+     *  puente, valida cada entrada y aplica el control de acceso por proyecto; el navegador no habla con Firmas).
+     *  { consultado, motivo, entries }. consultado=false (con motivo breve) si no hay proyecto, no hay sesion o permiso, el servidor
+     *  no responde o Firmas no esta disponible: el libro lo dice, nunca muestra firmas inventadas ni "sin firmas". */
+    async function consultarFirmas() {
+        const no = (motivo) => ({ consultado: false, motivo: motivo, entries: [] });
+        try {
+            const pid = VS.projects && VS.projects.getActiveId && VS.projects.getActiveId();
+            if (!pid) return no('no hay un proyecto activo');
+            const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+            const tope = ctl ? setTimeout(() => ctl.abort(), 20000) : null;   // tope de espera: el libro no se cuelga por Firmas
+            let r;
+            try {
+                r = await fetch('/api/projects/' + encodeURIComponent(pid) + '/people-book', { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
+            } finally { if (tope) clearTimeout(tope); }
+            if (r.status === 401) return no('sin sesión activa');
+            if (r.status === 403 || r.status === 404) return no('sin permiso sobre este proyecto');
+            if (!r.ok) return no('el servidor no pudo consultar a Firmas');
+            const j = await r.json();
+            if (!j || j.ok !== true) return no('respuesta no válida del servidor');
+            if (j.disponible === false) return no('la Suite de Firmas no responde o no está configurada');
+            return { consultado: true, motivo: '', entries: Array.isArray(j.entries) ? j.entries : [] };
+        } catch (e) {
+            return no(e && e.name === 'AbortError' ? 'la consulta a Firmas tardó demasiado' : 'no se pudo consultar a Firmas');
+        }
+    }
+
     /** Helper interno: ejecuta generate() con feedback visual del loading.
      *  tomo: undefined | 1 | 2  · openInline: true → preview · download por default */
     /** Usuario de la sesion (quien compila el libro): el de la sesion activa; si no hay, se pregunta al servidor; si no, vacio. */
@@ -416,6 +444,22 @@
 
             const stats = VS.bookBuilder.stats(pkg);
             const dictamenes = await consultarDictamenes();
+            // Libro de Firmas: primer capitulo del libro completo y del Tomo I, con las firmas que informa Firmas. No se arma si el
+            // paquete ya trae uno (el de la Suite de Firmas) ni para el Tomo II solo.
+            let firmasInformadas;
+            if (tomo !== 2 && !pkg.some(d => d.type === 'LIBRO_FIRMAS') && VS.libroFirmas && typeof VS.libroFirmas.armarDocDesdeFirmas === 'function') {
+                firmasInformadas = await consultarFirmas();
+                const d0 = (pkg.find(d => d && d.data && d.data.package) || {}).data || {};
+                const pk = d0.package || {};
+                const tipos = pkg.map(d => String(d.type || '').toUpperCase());
+                const capitulo = VS.libroFirmas.armarDocDesdeFirmas(firmasInformadas, {
+                    projectId: (VS.projects && VS.projects.getActiveId && VS.projects.getActiveId()) || '',
+                    code: pk.code || '', systemName: pk.systemName || '', client: coverCfg.cliente || pk.client || '',
+                    compiladoPor: await usuarioDeLaSesion(), version: coverCfg.version || pk.packageVersion || pk.version || '',
+                    ahora: Date.now(), tipos: tipos
+                });
+                pkg = [{ type: 'LIBRO_FIRMAS', title: 'Libro de Firmas', data: capitulo }].concat(pkg);
+            }
 
             VS.bookLoading.step('prelim', 'Construyendo portada, prefacio, glosario y marco regulatorio...');
             await VS.bookLoading.yield();
@@ -438,6 +482,7 @@
                 openInline: mode === 'preview',
                 _stats: stats,
                 dictamenes: dictamenes,
+                firmasInformadas: firmasInformadas,
                 // ── Datos de la portada personalizada ──
                 coverCliente:     coverCfg.cliente     || '',
                 coverVersion:     coverCfg.version     || '',
@@ -460,6 +505,7 @@
 
     VS.bookPreview.regenerarAexConEvidencias = regenerarAexConEvidencias;
     VS.bookPreview.consultarDictamenes = consultarDictamenes;
+    VS.bookPreview.consultarFirmas = consultarFirmas;
 
     // ── API global expuesta ──
     global.previewBookInline       = () => runBookWithLoading(undefined, 'preview');

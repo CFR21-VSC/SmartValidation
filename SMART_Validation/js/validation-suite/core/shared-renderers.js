@@ -483,9 +483,11 @@
         const out = [];
 
         function signerCard(f) {
-            const consentNote = f.consentimiento
-                ? { text: 'Conformidad vinculada', fontSize: TS.micro, color: TC.ok, alignment: 'center', margin: [2, 0, 2, 4] }
-                : { text: 'Sin vínculo de conformidad', fontSize: TS.micro, italics: true, color: TC.naranja, alignment: 'center', margin: [2, 0, 2, 4] };
+            // consentimiento undefined = el origen no informa la conformidad (libro armado por el gestor): no se afirma nada.
+            const consentNote = f.consentimiento === undefined ? null
+                : f.consentimiento
+                    ? { text: 'Conformidad vinculada', fontSize: TS.micro, color: TC.ok, alignment: 'center', margin: [2, 0, 2, 4] }
+                    : { text: 'Sin vínculo de conformidad', fontSize: TS.micro, italics: true, color: TC.naranja, alignment: 'center', margin: [2, 0, 2, 4] };
             return {
                 width: '*',
                 stack: [
@@ -497,18 +499,20 @@
                     // de firmar. Reemplaza el bloque de iniciales de antes -- ese campo sigue
                     // viniendo del backend por compatibilidad, pero ya no se muestra acá.
                     { text: f.firmaCursiva || f.nombre || '', font: T.fuenteFirma, fontSize: TS.kpi, alignment: 'center', color: C.primary, margin: [2, 4, 2, 2] },
-                    { text: tb.formatDateShort(f.fecha) || '—', fontSize: TS.tabla, italics: true, alignment: 'center', color: C.textSoft, margin: [2, 0, 2, 2] },
+                    // «dd/mm/aaaa hh:mm (hora de Argentina, UTC-3)»: ya viene escrita por quien informa la firma; se conserva la hora.
+                    { text: (/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/.test(String(f.fecha || '')) ? String(f.fecha) : (tb.formatDateShort(f.fecha) || '—')), fontSize: TS.tabla, italics: true, alignment: 'center', color: C.textSoft, margin: [2, 0, 2, 2] },
+                    f.huella ? { text: 'Huella (SHA-256):\n' + String(f.huella).replace(/(.{32})(?=.)/g, '$1\n'), fontSize: TS.mini, italics: true, alignment: 'center', color: C.textSoft, margin: [2, 0, 2, 2] } : null,
                     consentNote
-                ],
+                ].filter(Boolean),
                 fillColor: TC.fondoSuave
             };
         }
 
-        function firmasRow(titulo, firmas) {
+        function firmasRow(titulo, firmas, sinFirmasTexto) {
             const rowOut = [T.h2(titulo, { margenSuperior: 8 })];
             if (!firmas || firmas.length === 0) {
                 rowOut.push({
-                    text: 'Sin firmas registradas todavía.',
+                    text: sinFirmasTexto || 'Sin firmas registradas todavía.',
                     fontSize: TS.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 4]
                 });
                 return rowOut;
@@ -521,8 +525,8 @@
             return rowOut;
         }
 
-        out.push(...firmasRow('Firmas de revisión', sec.firmasRevision));
-        out.push(...firmasRow('Firmas de aprobación', sec.firmasAprobacion));
+        out.push(...firmasRow('Firmas de revisión', sec.firmasRevision, sec.sinRevisionTexto));
+        out.push(...firmasRow('Firmas de aprobación', sec.firmasAprobacion, sec.sinAprobacionTexto));
 
         // Hash — completo, sin truncar (a diferencia de buildMasterSignatureRegistry en
         // book-builder.js), con nota de inmutabilidad explícita.
@@ -530,11 +534,11 @@
             out.push({
                 unbreakable: true,
                 stack: [
-                    { text: `Documento sellado el ${sec.fechaSellado || '—'}.`, fontSize: TS.cuerpo, bold: true, color: TC.ok, margin: [0, 8, 0, 4] },
+                    { text: sec.fechaSellado ? `Documento sellado el ${sec.fechaSellado}.` : 'Documento sellado.', fontSize: TS.cuerpo, bold: true, color: TC.ok, margin: [0, 8, 0, 4] },
                     { text: 'Hash del PDF sellado (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
-                    { text: sec.pdfHash || '—', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 5] },
+                    { text: sec.pdfHash || 'No informado', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 5] },
                     { text: 'Hash del contenido (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
-                    { text: sec.jsonHash || '—', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 6] },
+                    { text: sec.jsonHash || 'No informado', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 6] },
                     {
                         // Ronda 19 (Codex, 2026-09-20): "por eso es inmodificable" es incorrecto -- un
                         // hash no impide modificar nada, permite DETECTAR una modificación al comparar

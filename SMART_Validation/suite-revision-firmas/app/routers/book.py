@@ -16,6 +16,11 @@ cual DRP lo cargó, inmutable).
 """
 import json
 import time
+from datetime import datetime, timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover - Python sin zoneinfo
+    ZoneInfo = None
 
 from fastapi import APIRouter, Depends
 
@@ -31,10 +36,36 @@ def iniciales(display_name: str) -> str:
     return "".join(w[0].upper() for w in words[:3]) or "—"
 
 
+# Hora de Argentina para lo que el libro muestra (el dato guardado sigue en UTC; cambia solo la presentacion).
+# Argentina no usa horario de verano: si la base de zonas no esta en el sistema (Windows o contenedor minimo),
+# el respaldo es un desfase fijo de UTC-3, que da el mismo resultado.
+_ZONA_AR = "America/Argentina/Buenos_Aires"
+ZONA_AR_TEXTO = "hora de Argentina, UTC−3"
+
+
+def _zona_ar():
+    try:
+        return ZoneInfo(_ZONA_AR)
+    except Exception:
+        return timezone(timedelta(hours=-3))
+
+
+def _a_argentina(epoch: float) -> datetime:
+    return datetime.fromtimestamp(float(epoch), tz=timezone.utc).astimezone(_zona_ar())
+
+
 def fecha(epoch: float | None) -> str:
+    """Solo el dia (dd/mm/aaaa), en hora de Argentina."""
     if not epoch:
         return ""
-    return time.strftime("%d/%m/%Y", time.localtime(epoch))
+    return _a_argentina(epoch).strftime("%d/%m/%Y")
+
+
+def fecha_hora(epoch: float | None) -> str:
+    """Dia y hora de una firma, con la zona escrita: «22/09/2026 17:30 (hora de Argentina, UTC−3)»."""
+    if not epoch:
+        return ""
+    return f"{_a_argentina(epoch).strftime('%d/%m/%Y %H:%M')} ({ZONA_AR_TEXTO})"
 
 
 def collect_signatures_split(db, document_ids: list[str]) -> dict[str, dict[str, list[dict]]]:
@@ -73,7 +104,7 @@ def collect_signatures_split(db, document_ids: list[str]) -> dict[str, dict[str,
         result[r["document_id"]]["revision"].append({
             "user_id": r["user_id"], "rol": r["role_label"] or "Revisor", "nombre": nombre,
             "iniciales": iniciales(nombre), "firmaCursiva": firma_cursiva,
-            "fecha": fecha(r["signed_at"]), "consent_id": r["consent_id"],
+            "fecha": fecha_hora(r["signed_at"]), "consent_id": r["consent_id"],
         })
 
     for r in db.execute(
@@ -91,7 +122,7 @@ def collect_signatures_split(db, document_ids: list[str]) -> dict[str, dict[str,
         result[r["document_id"]]["aprobacion"].append({
             "user_id": r["user_id"], "rol": r["role_label"] or "Aprobador", "nombre": nombre,
             "iniciales": iniciales(nombre), "firmaCursiva": firma_cursiva,
-            "fecha": fecha(r["signed_at"]), "consent_id": r["consent_id"],
+            "fecha": fecha_hora(r["signed_at"]), "consent_id": r["consent_id"],
         })
     return result
 

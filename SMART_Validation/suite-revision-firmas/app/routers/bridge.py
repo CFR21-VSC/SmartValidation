@@ -144,6 +144,26 @@ SELECT d.doc_type, d.json_hash, s.role_label, s.display_name_at_signing, s.signa
 """
 
 
+# Firmas de REVISION de los mismos documentos sellados (solo las vigentes). Mismo criterio de documento sellado que
+# _SEALED_SIGNERS_SQL; no se selecciona justification_text ni json_data.
+_SEALED_REVIEW_SQL = """
+SELECT d.doc_type, d.json_hash, s.role_label, s.display_name_at_signing, s.signature_name_at_signing,
+       s.username, s.signed_at, s.content_fingerprint
+  FROM rf_documents d
+  JOIN rf_approval_rounds r
+    ON r.id = (SELECT r2.id FROM rf_approval_rounds r2
+                WHERE r2.document_id = d.id
+                ORDER BY r2.created_at DESC, r2.id DESC LIMIT 1)
+  JOIN rf_review_signatures s ON s.document_id = d.id
+ WHERE d.project_id = ?
+   AND d.locked = 1
+   AND r.status = 'sealed'
+   AND s.signed_at IS NOT NULL
+   AND s.invalidated_at IS NULL
+ ORDER BY d.doc_type, s.signed_at
+"""
+
+
 @project_router.get("/{project_id}/sealed-signers")
 def sealed_signers(project_id: str, actor: dict = Depends(require_service_token)):
     """Firmantes de los documentos sellados de un proyecto, SOLO LECTURA, para que la Suite
@@ -168,7 +188,23 @@ def sealed_signers(project_id: str, actor: dict = Depends(require_service_token)
             "audit_hash": row["content_fingerprint"],
             "json_hash": row["json_hash"] or None,
         })
-    return {"ok": True, "entries": entries}
+    # Revision: clave aparte (aditiva) para no cambiar el contrato de `entries` (aprobacion).
+    review_entries = []
+    for row in db.execute(_SEALED_REVIEW_SQL, (project_id,)).fetchall():
+        review_entries.append({
+            "doc_type": row["doc_type"],
+            "round_status": "sealed",
+            "phase": "review",
+            "signed_at": float(row["signed_at"]),
+            "role_label": row["role_label"],
+            "display_name": row["display_name_at_signing"] or row["username"],
+            "signature_name": row["signature_name_at_signing"],
+            "username": row["username"],
+            "sign_order": None,
+            "audit_hash": row["content_fingerprint"],
+            "json_hash": row["json_hash"] or None,
+        })
+    return {"ok": True, "entries": entries, "review_entries": review_entries}
 
 
 class BrandingBody(BaseModel):

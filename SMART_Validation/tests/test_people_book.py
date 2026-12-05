@@ -61,7 +61,10 @@ class Firmas:
                         return self._r(200, [1])
                     if outer.modo == "sin_entries":
                         return self._r(200, {"ok": True})
-                    return self._r(200, {"ok": True, "entries": outer.entries})
+                    cuerpo = {"ok": True, "entries": outer.entries}
+                    if outer.review is not None:
+                        cuerpo["review_entries"] = outer.review
+                    return self._r(200, cuerpo)
                 self._r(404, {"detail": "nf"})
 
             def _r(self, code, body):
@@ -82,6 +85,7 @@ class Firmas:
         self.demora = 0
         self.docs = []
         self.entries = []
+        self.review = None
         self.calls = []
 
 
@@ -128,6 +132,33 @@ def test_solo_entradas_de_tipos_aprobados(entorno):
     assert j["entries"][0]["display_name"] == "Ana Perez"
     assert set(j["entries"][0]) == {"doc_type", "round_status", "phase", "signed_at", "role_label", "display_name",
                                     "signature_name", "username", "sign_order", "audit_hash", "json_hash"}
+
+
+def test_firmas_de_revision_se_reenvian_con_fase_review(entorno):
+    """Parte 4 de los libros: Firmas informa tambien la revision (clave review_entries); llega con phase 'review',
+    solo de los tipos aprobados y validada campo por campo; la aprobacion no cambia."""
+    s, f = entorno
+    f.reset()
+    pid = _proyecto(s, ("HLRA", "URS"))
+    f.docs = [sellado("HLRA"), doc("URS", approval_round="open", signers_total=2, signers_signed=1)]
+    f.entries = [firmante("HLRA")]
+    f.review = [firmante("HLRA", "Revisora", phase="review", sign_order=None, role_label="Revisor"),
+                firmante("URS", "Otro", phase="review", sign_order=None),
+                firmante("HLRA", "Mala", phase="review", signed_at="x"), "basura"]
+    code, j = _pb(s, pid)
+    assert code == 200 and j["disponible"] is True
+    por_fase = sorted((e["phase"], e["display_name"]) for e in j["entries"])
+    assert por_fase == [("approval", "Ana Perez"), ("review", "Revisora")]
+
+
+def test_sin_review_entries_sigue_igual(entorno):
+    s, f = entorno
+    f.reset()
+    pid = _proyecto(s, ("HLRA",))
+    f.docs = [sellado("HLRA")]
+    f.entries = [firmante("HLRA")]
+    code, j = _pb(s, pid)
+    assert code == 200 and [e["phase"] for e in j["entries"]] == ["approval"]
 
 
 def test_no_reenvia_campos_fuera_del_contrato(entorno):
