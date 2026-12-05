@@ -238,8 +238,9 @@
     const res = { saved: [], failed: [], conflicts: [], skipped: [] };
     for (const e of entries.slice()) {
       if (!_elegible(e)) continue;
-      if (!isDirty(e)) { delete e.blocked; delete e.retry; continue; }
+      // Una sola huella por documento y corrida (la de isDirty y la de abajo eran la misma cuenta).
       const h = hash(e.data);
+      if (e.serverHash && h === e.serverHash) { delete e.blocked; delete e.retry; continue; }
       if (e.conflict && e.conflict.hash === h) { res.conflicts.push(e.code); continue; }
       // Rechazado por un motivo permanente con este mismo contenido: no se reintenta. Si el usuario lo modifica, una vez mas.
       if (e.blocked && e.blocked.hash === h) { res.skipped.push({ code: e.code, reason: e.blocked.reason }); continue; }
@@ -340,8 +341,9 @@
           const content = traer(s);
           if (content === null) continue;
           // Se evalua DESPUES de traer el contenido: el usuario pudo editar mientras tanto.
-          if (_elegible(e) && isDirty(e)) {
-            e.conflict = { currentRev: s.rev, at: _ahora(), hash: hash(e.data), updatedBy: s.updated_by, updatedAt: s.updated_at };
+          const hd = _elegible(e) ? hash(e.data) : null;
+          if (_elegible(e) && (!e.serverHash || hd !== e.serverHash)) {
+            e.conflict = { currentRev: s.rev, at: _ahora(), hash: hd, updatedBy: s.updated_by, updatedAt: s.updated_at };
             rep.conflicts.push(s.code);
           } else {
             aplicar(e, s, content);
@@ -353,8 +355,9 @@
       // copia local anterior a este esquema (sin serverRev)
       const content = traer(s);
       if (content === null) continue;
-      if (hash(e.data) === hash(content)) {
-        e.serverRev = s.rev; e.serverCode = s.code; e.serverHash = hash(content);
+      const hc = hash(content);
+      if (hash(e.data) === hc) {
+        e.serverRev = s.rev; e.serverCode = s.code; e.serverHash = hc;
         e.type = _UP(e.type);
         rep.adopted.push(s.code);
       } else {
