@@ -6,8 +6,19 @@
    ==================================================================== */
 
 /**
- * Mostrar modal
+ * Resultado general que se propone al finalizar una prueba (solo precarga; decide la persona).
+ * Devuelve '' (sin elegir) si no hay evidencias o alguna no tiene resultado.
  */
+function resultadoGeneralPropuesto(evidencias) {
+    const evs = (evidencias || []).filter(e => !e.isEmpty);
+    const res = evs.map(e => e.resultado || '');
+    if (res.some(r => r === 'NO PASA')) return 'NO PASA';
+    if (res.some(r => r === 'PASA CON OBSERVACIONES')) return 'PASA CON OBSERVACIONES';
+    if (evs.length > 0 && res.every(r => r === 'NO APLICA')) return 'NO APLICA';
+    if (evs.length > 0 && res.every(r => r === 'PASA')) return 'PASA';
+    return '';
+}
+
 /**
  * Mostrar modal
  */
@@ -45,18 +56,11 @@ function showModal(modalId) {
                         document.getElementById('testConclusion').value = test.conclusion;
                         initFinalizarPruebaHandlers();
                     }
-                    // Regla GxP: el resultado se computa siempre desde las evidencias.
-                    // Si alguna evidencia es NO PASA → NO PASA.
-                    // Si alguna es PASA CON OBSERVACIONES (y ninguna NO PASA) → PASA CON OBSERVACIONES.
-                    // Si todas son NO APLICA → NO APLICA. De lo contrario → PASA.
-                    const validEvs = test.evidences.filter(e => !e.isEmpty);
-                    const hasNoPasa = validEvs.some(e => (e.resultado || '') === 'NO PASA');
-                    const hasObs    = validEvs.some(e => (e.resultado || '') === 'PASA CON OBSERVACIONES');
-                    const allNa     = validEvs.length > 0 && validEvs.every(e => (e.resultado || '') === 'NO APLICA');
-                    const computed  = hasNoPasa ? 'NO PASA'
-                        : hasObs   ? 'PASA CON OBSERVACIONES'
-                        : allNa    ? 'NO APLICA'
-                        : 'PASA';
+                    // Propuesta del resultado general (la persona la confirma o la cambia):
+                    // NO PASA si alguna evidencia lo es; si no, PASA CON OBSERVACIONES si alguna lo es;
+                    // NO APLICA si todas lo son; PASA solo si hay evidencias y todas dicen PASA.
+                    // Sin evidencias o con alguna sin resultado queda sin elegir.
+                    const computed = resultadoGeneralPropuesto(test.evidences);
                     const sel = document.getElementById('testResultado');
                     if (sel) sel.value = computed;
                 }
