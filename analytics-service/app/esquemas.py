@@ -229,6 +229,9 @@ _MTR = Esquema('MTR', 'mtr-generator.md', (
               Campo('tcIq', obligatorio=('tabla-trazabilidad',), claves=('tcIq', 'tcIQ'), col=2),
               Campo('tcOq', obligatorio=('tabla-trazabilidad',), claves=('tcOq', 'tcOQ'), col=3),
               Campo('tcPq', claves=('tcPq', 'tcPQ'), col=4),
+              Campo('alcance', formas=(_OBJ,)),            # 'fuera-del-alcance' si la fila declara al requisito excluido (alcance.py)
+              Campo('estado', formas=(_OBJ,)),
+              Campo('fechaEjecucion', formas=(_OBJ,)),
           ),
           descripcion='una fila por requisito de la matriz de trazabilidad; "—" significa "no aplica"'),
 ))

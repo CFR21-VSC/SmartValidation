@@ -216,6 +216,23 @@ Misma estructura que sección 7, pero con sub-headers de grupos NF:
 
 IDs de los requerimientos no funcionales: `URS-NF-001`, `URS-NF-002`, etc.
 
+### 8.6 REQUISITOS FUERA DEL ALCANCE DE ESTA VERSIÓN (opcional)
+
+Un requisito que NO se verifica en esta versión conserva su ID (no se renumera ni se reutiliza) y se lista en una tabla propia, con las mismas 5 columnas que los requerimientos funcionales y la marca **`"alcanceRequisitos": "fuera-del-alcance"`**. Esa marca es lo único que lo excluye: el motor de coherencia no lo cuenta como hueco ni como huérfano, no entra al denominador de cobertura y lo informa aparte. Escribir «fuera del alcance» en una descripción, un título o una celda de la MTR NO excluye nada.
+
+```json
+{
+  "tipo": "tabla",
+  "titulo": "REQUISITOS FUERA DEL ALCANCE DE ESTA VERSIÓN",
+  "alcanceRequisitos": "fuera-del-alcance",
+  "intro": "Los siguientes <N> requisitos se retiran del alcance de esta validación (VP §8.4). Conservan su identificador y su texto.",
+  "columnas": ["URS-ID", "Fuente", "El sistema DEBERÁ...", "Tipo", "Criticidad"],
+  "filas": [ ["URS-0NN", "<fuente>", "<texto original, sin cambios>", "M", "ALTO"] ]
+}
+```
+
+Reglas: el requisito aparece en esta tabla y NO en la de funcionales/no funcionales (un ID en las dos no se excluye). Un excluido no puede tener TC asignados (si tiene un caso, o está en alcance o no lo está: el motor avisa). La MTR lo muestra con `"alcance": "fuera-del-alcance"` en su fila (o no lo lista) y el VP lo declara en su §8.4.
+
 ### 9. EXCLUSIONES EXPLÍCITAS
 
 Tabla 3 columnas: `Funcionalidad excluida | Justificación | Referencia`. Documenta qué NO está bajo validación y por qué.

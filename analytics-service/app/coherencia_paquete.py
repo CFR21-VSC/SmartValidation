@@ -23,7 +23,8 @@ from typing import Any, Callable, Optional
 from . import identificadores as ident
 from . import normativa
 from .lector import FALTANTE, TIPO_INCORRECTO, leer
-from .tracer import _extract_mtr_rows, _extract_tcs_from_protocol, _extract_urs_rows
+from . import alcance as alc
+from .tracer import _extract_mtr_rows, _mtr_declaraciones, _extract_tcs_from_protocol, _extract_urs_rows
 
 # ── Ajustes (un solo lugar) ───────────────────────────────────────────────────
 
@@ -816,15 +817,24 @@ def verificar_cobertura(paquete: list, ctx: _Contexto) -> list:
             except Exception:  # noqa: BLE001
                 ctx.notas.append(f'Se salteó la lectura de requisitos de {d.etiqueta}: forma inesperada.')
     mtr = {}
+    diferidos = set()   # requisitos que la MTR marca como diferidos
     for d in paquete:
         if d.tipo == 'mtr':
             try:
+                for u, v in _mtr_declaraciones(d.data).items():
+                    if 'diferido' in v:
+                        diferidos.add(u)
                 for r in _extract_mtr_rows(d.data):
                     mtr.setdefault(r['ursId'], set()).update(
                         _tcs_de_celda(r['tcIQ']) | _tcs_de_celda(r['tcOQ']) | _tcs_de_celda(r['tcPQ']))
             except Exception:  # noqa: BLE001
                 ctx.notas.append(f'Se salteó la lectura de la matriz de {d.etiqueta}: forma inesperada.')
-    universo = list(dict.fromkeys(urs_ids or list(mtr)))
+    # Los requisitos que el URS declara fuera del alcance (alcance.py) no cuentan: el 100 % es de los que estan en alcance.
+    try:
+        fuera = alc.excluidos_de_documentos([d.data for d in paquete if d.tipo == 'urs'])
+    except Exception:  # noqa: BLE001
+        fuera = {}
+    universo = [u for u in dict.fromkeys(urs_ids or list(mtr)) if u not in fuera]
     if not universo:
         ctx.notas.append('No se pudo verificar la cobertura declarada: el paquete no tiene requisitos URS ni matriz de trazabilidad.')
         return []
@@ -835,6 +845,9 @@ def verificar_cobertura(paquete: list, ctx: _Contexto) -> list:
         ligados = {tid for tid, t in tcs.items() if u in t['urs']} | mtr.get(u, set())
         if not ligados:
             motivos[u] = 'sin ningún TC'
+            continue
+        if u in diferidos:
+            motivos[u] = 'marcado como diferido'
             continue
         if not hay_resultados:
             continue

@@ -172,6 +172,8 @@ Tabla "ESCALA DE CRITICIDAD" con los 3 niveles coloreados (CRÍTICO rojo, ALTO n
 
 Una fila `{ "subheader": "MÓDULO X — Nombre (URS-NNN a URS-MMM)" }` antes de cada grupo. El renderer pinta el subheader con fondo azul oscuro y texto blanco, abarcando las 8 columnas.
 
+> **Requisitos fuera del alcance**: si el URS declara requisitos en su tabla marcada `"alcanceRequisitos": "fuera-del-alcance"` (ver `urs-generator.md`), la fila de la MTR de cada uno lleva `"alcance": "fuera-del-alcance"`, `tcIq`/`tcOq` en "—" y un apartado «Fuera del alcance» en el resumen. No cuentan para la cobertura: «100 %» es válido si todos los requisitos EN alcance están verificados. Si el URS no lo excluye, la fila NO puede declararlo (el motor avisa la incoherencia y el requisito sigue contando).
+
 ### 5. RESUMEN ESTADÍSTICO POR MÓDULO (`tipo: "tabla"`)
 
 Tabla con totales por módulo:
