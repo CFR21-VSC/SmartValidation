@@ -787,6 +787,10 @@ def _tcs_de_celda(celda: str) -> set:
 # Solo los documentos que informan lo logrado: en el VP, el URS y los protocolos "100 %" es un criterio a cumplir.
 TIPOS_QUE_INFORMAN_COBERTURA = ('mtr',) + CON_RESULTADOS[:-1] + ('ncr',)
 _RE_CIEN = re.compile(r'(?<![\d.,])100\s{0,2}(?:%|por\s{1,3}ciento)', re.I)
+# Resultados que dejan a un requisito «verificado». Un requisito cuyo UNICO caso es OBS (PASS con observaciones) hoy NO lo
+# esta (lo exige test_cobertura_100_con_urs_sin_tc_y_con_tc_observado, desde ffec09e); para contarlo como verificado basta con
+# agregar 'OBS' aca y actualizar esa prueba.
+_APROBADOS = ('PASS',)
 _RE_ALCANCE_URS = re.compile(r'\bURS\b|requerimiento|requisito', re.I)
 
 
@@ -850,6 +854,10 @@ def verificar_cobertura(paquete: list, ctx: _Contexto) -> list:
             motivos[u] = 'marcado como diferido'
             continue
         if not hay_resultados:
+            continue
+        # Un requisito con al menos un caso aprobado (PASS) esta verificado, aunque tenga ademas casos N/A, observados o
+        # fallidos: lo que no se verifico es lo que queda SIN ningun caso aprobado.
+        if any(estado in _APROBADOS for tid in ligados for estado in tcs.get(tid, {'estado': set()})['estado']):
             continue
         por_estado = {'FAIL': [], 'OBS': [], 'NA': []}
         for tid in sorted(ligados):
