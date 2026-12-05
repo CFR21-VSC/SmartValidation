@@ -38,7 +38,7 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 function documento(n, extra) {
   extra = extra || {};
   const casos = Math.ceil(n / 4);
-  const pruebas = Array.from({ length: casos }, (_, i) => ({ testId: 'T' + i, tcId: 'TC-OQ-' + String(i + 1).padStart(3, '0'), pasos: [1, 2, 3, 4], evidencias: [] }));
+  const pruebas = Array.from({ length: casos }, (_, i) => ({ testId: 'T' + i, tcId: 'TC-OQ-' + String(i + 1).padStart(3, '0'), nombre: 'Caso numero ' + (i + 1), resultado: i === 1 ? 'NO PASA' : (i === 2 ? '' : 'PASA'), pasos: [1, 2, 3, 4], evidencias: [] }));
   for (let k = 0; k < n; k++) {
     const b = png(96, 54, k + 1);
     pruebas[Math.floor(k / 4)].evidencias.push({ cid: 'p_T' + Math.floor(k / 4) + '_evidence_u' + k, criterioRef: 'Paso ' + (k % 4 + 1), image: 'data:image/png;base64,' + b.toString('base64'), hash: sha(b), hashVerificado: true, dimensions: { width: 96, height: 54 } });
@@ -71,9 +71,9 @@ function documento(n, extra) {
       const f = path.join(tmp, 'a.pdf'); fs.writeFileSync(f, r.buffer); fs.writeFileSync(process.env.AEX_DEBUG_PDF || path.join(tmp, 'b.pdf'), r.buffer);
       const dd = await P.evaluate(() => JSON.parse(JSON.stringify(window.__ultimo.definicion.content, (k, v) => (typeof v === 'string' && v.length > 300 && v.startsWith('data:') ? '[img]' : v))));
       const texto = JSON.stringify(dd);
-      ok(/RESUMEN Y CONTROLES DE COMPLETITUD/.test(texto) && /INVENTARIO DE EVIDENCIAS/.test(texto) && /HISTORIA DE LAS EVIDENCIAS/.test(texto) && /CÓMO VERIFICAR|CÓMO VERIFICAR/.test(texto) && /CIERRE/.test(texto) && /HOJA DE CONTACTOS \(3 de 3\)/.test(texto), 'estan todas las partes: resumen, inventario, historia, como verificar, cierre y 3 hojas de contactos');
-      const ordenes = ['RESUMEN Y CONTROLES', 'INVENTARIO DE EVIDENCIAS', 'HISTORIA DE LAS EVIDENCIAS', 'CÓMO VERIFICAR', 'CIERRE', 'HOJA DE CONTACTOS (1 de 3)'].map((t) => texto.indexOf(t));
-      ok(ordenes.every((x, i) => x >= 0 && (i === 0 || x > ordenes[i - 1])), 'orden: resumen y controles, inventario, historia, como verificar, cierre y la hoja de contactos al final como apendice');
+      ok(/RESUMEN Y CONTROLES DE COMPLETITUD/.test(texto) && /INVENTARIO DE EVIDENCIAS/.test(texto) && /HISTORIA DE LAS EVIDENCIAS/.test(texto) && /CÓMO VERIFICAR|CÓMO VERIFICAR/.test(texto) && /CIERRE/.test(texto) && /APÉNDICE · EVIDENCIAS POR CASO DE PRUEBA/.test(texto), 'estan todas las partes: resumen, inventario, historia, como verificar, cierre y el apendice de evidencias por caso');
+      const ordenes = ['RESUMEN Y CONTROLES', 'INVENTARIO DE EVIDENCIAS', 'HISTORIA DE LAS EVIDENCIAS', 'CÓMO VERIFICAR', 'CIERRE', 'EVIDENCIAS POR CASO DE PRUEBA'].map((t) => texto.lastIndexOf(t));
+      ok(ordenes.every((x, i) => x >= 0 && (i === 0 || x > ordenes[i - 1])), 'orden: resumen y controles, inventario, historia, como verificar, cierre y las evidencias por caso al final como apendice');
       ok(!/Dictamen|Resultado esperado|Obtenido|Acción del paso|Procedimiento ejecutado|CONCLUSIÓN Y DECISIÓN/.test(texto), 'no repite lo del informe: sin accion, esperado, obtenido ni dictamen');
       // colores del tema
       const malos = await P.evaluate((pal) => {
@@ -85,19 +85,27 @@ function documento(n, extra) {
       ok(Object.keys(malos).length === 0, 'todos los colores salen del tema' + (Object.keys(malos).length ? ' (fuera: ' + JSON.stringify(malos) + ')' : ''));
       // la tabla del inventario repite el encabezado y no parte filas
       const inv = await P.evaluate(() => { let t = null; (function rec(n) { if (t || n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(rec); return; } if (n.table && n.table.body && n.table.body[0] && n.table.body[0][0] && n.table.body[0][0].text === 'ID') { t = { filas: n.table.body.length, h: n.table.headerRows, db: n.table.dontBreakRows, cols: n.table.widths.length }; return; } Object.values(n).forEach(rec); })(window.__ultimo.definicion.content); return t; });
-      ok(inv && inv.filas === 46 && inv.h === 1 && inv.db === true && inv.cols === 7, 'inventario: 45 filas + encabezado repetido, sin partir filas ' + JSON.stringify(inv));
+      ok(inv && inv.filas === 46 && inv.h === 1 && inv.db === true && inv.cols === 6, 'inventario: 45 filas + encabezado repetido, sin partir filas ' + JSON.stringify(inv));
       if (conPoppler) {
         const pags = E.textoPorPagina(f);
         const sinTit = pags.filter((t, i) => i > 0 && /INVENTARIO DE EVIDENCIAS/.test(t));
         ok(sinTit.length === 1, 'el titulo del inventario aparece una sola vez');
-        const contactos = pags.filter((t) => /HOJA DE CONTACTOS/.test(t));
-        ok(contactos.length === 3 && /\(1 de 3\)/.test(contactos[0]) && /\(3 de 3\)/.test(contactos[2]), '3 hojas de contactos (20 + 20 + 5 evidencias) al final: ' + contactos.length);
-        ok(/EV-045/.test(contactos[2]) && !/EV-021/.test(contactos[0]) && /EV-020/.test(contactos[0]) && /EV-021/.test(contactos[1]), 'cada hoja de contactos lleva 20 evidencias en orden');
+        const todo = pags.join('\n');
+        ok(!/HOJA DE CONTACTOS/i.test(todo) && !/Primera subida/.test(todo), 'el anexo ya no dice «hoja de contactos» ni trae la columna «Primera subida»');
+        const iAp = pags.findIndex((t) => /APÉNDICE · EVIDENCIAS POR CASO DE PRUEBA/.test(t));
+        const ap = pags.slice(iAp).join('\n');
+        ok(iAp > 0 && pags.filter((t) => /APÉNDICE · EVIDENCIAS POR CASO DE PRUEBA/.test(t)).length === 1, 'el apendice «Evidencias por caso de prueba» empieza en hoja propia y su titulo sale una vez');
+        const cab = (n) => new RegExp('TC-OQ-' + String(n).padStart(3, '0') + '[ \t]+Caso numero ' + n + '(?![0-9])');
+        ok([1, 2, 12].every((n) => cab(n).test(ap)), 'cada caso tiene su encabezado con codigo y nombre en el apendice');
+        ok(/Caso numero 1\s+4 evidencias\s+·\s+Pasa/.test(ap) && /Caso numero 2\s+4 evidencias\s+·\s+No pasa/.test(ap) && /Caso numero 3\s+4 evidencias\s+·\s+Sin resultado/.test(ap) && /Caso numero 12\s+1 evidencia\s+·\s+Pasa/.test(ap), 'el encabezado de cada caso dice cuantas evidencias tiene y su resultado (sin dato: «Sin resultado»)');
+        ok(ap.indexOf('EV-004') < ap.search(cab(2)) && ap.search(cab(2)) < ap.indexOf('EV-005') && /EV-045/.test(ap), 'las miniaturas quedan bajo el encabezado de su caso, en orden');
+        const invTxt = pags.slice(0, iAp).join('\n');
+        ok(/EV-005[\s\S]{0,400}No pasa/.test(invTxt) && /EV-001[\s\S]{0,400}Pasa/.test(invTxt) && /EV-009[\s\S]{0,400}Sin resultado/.test(invTxt), 'la columna «Estado» del inventario trae el resultado del caso');
         const huellas = d1.secciones[0].custodia.evidencias.map((e) => e.hash);
         // orden del contenido (-raw): una celda con la huella partida en dos renglones sale seguida, sin mezclarse con las otras columnas
         const crudo = require('child_process').execFileSync(E.bin('pdftotext'), ['-raw', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
         const plano = crudo.replace(/\s+/g, '');
-        ok(['RESUMEN Y CONTROLES', 'INVENTARIO DE EVIDENCIAS', 'HISTORIA DE LAS EVIDENCIAS', 'CÓMO VERIFICAR UNA EVIDENCIA', 'CIERRE', 'Huella del conjunto', 'HOJA DE CONTACTOS (3 de 3)'].every((t) => crudo.includes(t)), 'en el PDF mismo (no solo en la definicion) estan todas las partes, tambien como verificar y cierre');
+        ok(['RESUMEN Y CONTROLES', 'INVENTARIO DE EVIDENCIAS', 'HISTORIA DE LAS EVIDENCIAS', 'CÓMO VERIFICAR UNA EVIDENCIA', 'CIERRE', 'Huella del conjunto', 'EVIDENCIAS POR CASO DE PRUEBA'].every((t) => crudo.includes(t)), 'en el PDF mismo (no solo en la definicion) estan todas las partes, tambien como verificar y cierre');
         ok(pags.every((t, i) => i === 0 || t.replace(/\s+/g, '').length > 150), 'ninguna hoja queda en blanco (solo encabezado y pie): ' + pags.map((t) => t.replace(/\s+/g, '').length).join(','));
         ok(huellas.every((h) => plano.includes(h)), 'las 45 huellas completas (64 caracteres) estan en el PDF');
         ok(plano.includes(d1.secciones[0].custodia.manifiesto.huella), 'la huella del conjunto esta en el cierre ' + d1.secciones[0].custodia.manifiesto.huella + ' ' + plano.slice(plano.indexOf('Huelladelconjunto'), plano.indexOf('Huelladelconjunto') + 160));

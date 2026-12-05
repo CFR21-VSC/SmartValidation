@@ -404,6 +404,7 @@
     /**
      * Del estado del gestor (más lo que dice el servidor) al contenido de la sección «aex-custodia».
      * entrada: {
+     *   (cada prueba admite ademas `nombre` y `resultado`: el nombre del caso y su resultado ya normalizado, para el inventario)
      *   pruebas:   [{ testId, tcId, pasos: [n, ...], criterios: ['texto', ...], evidencias: [{ cid, criterioRef, image, miniatura, hash, hashVerificado,
      *                 sourceType, exif, dimensions }] }]   // `pasos` = números de paso del procedimiento del caso (puede ir vacío)
      *   indice:    { cid: { size, mime, width, height } } | null      // GET /evidence?index=1
@@ -430,7 +431,7 @@
                 const bytes = (i && i.size) || bytesDeUri(ev.image);
                 const ref = referenciaDe(ev.criterioRef, t.criterios, tienePasos, tcId);
                 planas.push({
-                    cid: ev.cid, tcId: tcId, paso: pasoDeReferencia(ev.criterioRef, tcId), refTxt: ref.txt, esCriterio: ref.criterio, hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
+                    cid: ev.cid, tcId: tcId, casoNombre: t.nombre || '', casoResultado: t.resultado || '', paso: pasoDeReferencia(ev.criterioRef, tcId), refTxt: ref.txt, esCriterio: ref.criterio, hash: ev.hash || null, hashVerificado: ev.hashVerificado == null ? null : ev.hashVerificado,
                     origen: origenDe(ev), formato: FORMATOS[mime] || (mime ? mime.replace('image/', '').toUpperCase() : '—'), dim: dimensionesDe(ev, i), bytes: bytes,
                     subidaCuando: meta && meta.creada != null ? meta.creada : null, subidaQuien: (meta && meta.creada_por) || null,
                     miniatura: ev.miniatura || null, image: ev.miniatura ? null : (ev.image || null)
@@ -454,7 +455,7 @@
         });
         a.historia.filas.forEach((f) => { if (/^EV-/.test(f.ev) && f.accion === 'Reemplazada') marcar(f.ev, 'Reemplazada'); });
         const evidencias = a.evidencias.map((e, i) => ({
-            id: e.id, orden: i, tcId: e.tcId, paso: e.paso, referencia: refPaso(e), refTxt: e.refTxt || null, origen: e.origen, origenTxt: ORIGEN_ETIQUETA[e.origen],
+            id: e.id, orden: i, tcId: e.tcId, casoNombre: e.casoNombre || '', casoResultado: e.casoResultado || '', paso: e.paso, referencia: refPaso(e), refTxt: e.refTxt || null, origen: e.origen, origenTxt: ORIGEN_ETIQUETA[e.origen],
             formatoTxt: e.formato + (e.dim ? '\n' + e.dim : '') + (e.bytes != null ? '\n' + tamanoLegible(e.bytes) : ''),
             subidaTxt: e.subidaCuando != null ? fechaHora(e.subidaCuando, true) + (e.subidaQuien ? '\n' + e.subidaQuien : '') : '—',
             hash: e.hash, hashCorto: e.hash ? e.hash.slice(0, 8) : null, marcas: marcas[e.id] || [], miniatura: e.miniatura, image: e.image

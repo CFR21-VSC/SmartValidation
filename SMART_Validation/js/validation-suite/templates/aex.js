@@ -629,10 +629,9 @@
     // identificador de la evidencia, caso y paso (solo la referencia) y huella corta. El índice de huellas completas
     // (64 caracteres) vive solo acá. Todo el contenido llega ya calculado en sec.custodia (core/aex-custodia.js, armado por
     // buildAexFromGestor); este renderer solo lo dibuja. Orden: resumen y controles, inventario, historia, cómo verificar,
-    // cierre y, como apéndice, la hoja de contactos.
+    // cierre y, como apéndice, las evidencias en miniatura por caso de prueba.
     // ====================================================================
     const ANCHO_UTIL = T.pagina.anchoUtil;
-    const POR_HOJA_CONTACTOS = 20;      // 4 columnas x 5 filas por hoja vertical
 
     const nuevaHoja = (bloques) => { bloques[0] = Object.assign({}, bloques[0], { pageBreak: 'before' }); return bloques; };
     const parrafo = (txt, extra) => Object.assign({ text: txt, fontSize: TS.cuerpo, color: TC.texto, lineHeight: T.parrafo.lineHeight, margin: [0, 0, 0, 6] }, extra || {});
@@ -698,19 +697,35 @@
         }, { margin: [0, 0, 0, 4] });
     }
 
+    /** Resultado del caso en palabras («Pasa», «No pasa»...) y con el color del tema. Sin dato: «Sin resultado», nunca se supone. */
+    function resultadoCaso(txt) {
+        const t = String(txt || '').trim();
+        const est = estadoStyle(t);
+        const u = t.toUpperCase();
+        const sinDato = !t || u === 'SIN RESULTADO';
+        return { texto: sinDato ? 'Sin resultado' : t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(), color: sinDato ? TC.textoTenue : est.color };
+    }
+
+    /** Columna «Estado» del inventario: el resultado del caso al que pertenece la evidencia y, debajo y en ámbar, lo que hay que mirar. */
+    function celdaResultadoCaso(e, fs) {
+        const r = resultadoCaso(e.casoResultado);
+        const partes = [{ text: r.texto, bold: true, color: r.color }];
+        if (e.marcas && e.marcas.length) partes.push({ text: '\n' + e.marcas.join('\n'), bold: true, color: TC.aviso });
+        return T.td(partes, { fontSize: fs });
+    }
+
     function bloqueInventario(c) {
         const evs = c.evidencias || [];
-        return tablaLimpia([32, 56, 52, 62, 64, 154, 48], (fs) => {
+        return tablaLimpia([32, 62, 56, 66, 176, 76], (fs) => {
             const filas = [[T.th('ID', { fontSize: fs }), T.th('Caso · referencia', { fontSize: fs }), T.th('Origen', { fontSize: fs }), T.th('Formato y tamaño', { fontSize: fs }),
-                T.th('Primera subida', { fontSize: fs }), T.th('SHA-256 completo (64 caracteres)', { fontSize: fs }), T.th('Estado', { fontSize: fs })]];
+                T.th('SHA-256 completo (64 caracteres)', { fontSize: fs }), T.th('Estado', { fontSize: fs })]];
             evs.forEach((e) => filas.push([
                 T.td(e.id, { fontSize: fs, bold: true }),
                 T.td(e.tcId + (e.refTxt ? '\n' + e.refTxt : ''), { fontSize: fs }),
                 T.td(e.origenTxt, { fontSize: fs }),
                 T.td(e.formatoTxt, { fontSize: fs }),
-                T.td(e.subidaTxt, { fontSize: fs }),
                 T.td(e.hash || 'sin imagen', { fontSize: TS.tablaDensa, color: TC.textoSuave }),
-                e.marcas && e.marcas.length ? T.td(e.marcas.join('\n'), { fontSize: fs, bold: true, color: TC.aviso }) : T.td('—', { fontSize: fs, color: TC.textoTenue })
+                celdaResultadoCaso(e, fs)
             ]));
             return filas;
         });
@@ -789,32 +804,41 @@
         img.margin = [0, 0, 0, 3];
         return { stack: [
             img,
-            { text: [{ text: e.id, bold: true, color: TC.primario }, { text: '  ' + e.referencia, color: TC.textoSuave }], fontSize: TS.chico, margin: [0, 0, 0, 1] },
+            { text: [{ text: e.id, bold: true, color: TC.primario }, { text: e.refTxt ? '  ' + e.refTxt : '', color: TC.textoSuave }], fontSize: TS.chico, margin: [0, 0, 0, 1] },
             { text: 'SHA-256 ' + (e.hashCorto ? e.hashCorto + '…' : 'sin imagen'), fontSize: TS.mini, color: TC.textoSuave },
             { text: (e.origen && e.origen !== 'pc' ? [e.origenTxt] : []).concat(e.marcas || []).join(' · ') || ' ', fontSize: TS.mini, bold: true, color: TC.aviso }
         ], margin: [4, 4, 4, 4] };
     }
 
+    /**
+     * Apéndice «Evidencias por caso de prueba»: las miniaturas agrupadas por caso, cada grupo con su encabezado (código, nombre
+     * y resultado del caso). El encabezado se repite si el grupo sigue en la hoja siguiente y nunca queda solo al pie.
+     */
     function bloqueContactos(c) {
         const evs = (c.evidencias || []).slice().sort((a, b) => a.orden - b.orden);
-        const hojas = Math.max(1, Math.ceil(evs.length / POR_HOJA_CONTACTOS));
-        const out = [];
-        for (let h = 0; h < hojas; h++) {
-            const lote = evs.slice(h * POR_HOJA_CONTACTOS, (h + 1) * POR_HOJA_CONTACTOS);
-            const filas = [];
-            for (let i = 0; i < lote.length; i += 4) {
-                const fila = lote.slice(i, i + 4).map(celdaContacto);
+        const grupos = [];
+        evs.forEach((e) => { const g = grupos.length && grupos[grupos.length - 1].tcId === e.tcId ? grupos[grupos.length - 1] : null; if (g) g.evs.push(e); else grupos.push({ tcId: e.tcId, nombre: e.casoNombre || '', resultado: e.casoResultado || '', evs: [e] }); });
+        const vacia = () => [celdaContacto(null), celdaContacto(null), celdaContacto(null), celdaContacto(null)];
+        const bloque = [].concat(
+            T.h1('APÉNDICE · EVIDENCIAS POR CASO DE PRUEBA'),
+            [nota('Las ' + evs.length + ' evidencias en miniatura, agrupadas por caso de prueba y ordenadas por paso, para ubicar una captura de un vistazo. La captura grande y su contexto están en el informe de pruebas; en ámbar, lo que hay que mirar.')]
+        );
+        if (!grupos.length) bloque.push({ table: { widths: ['*', '*', '*', '*'], body: [vacia()], dontBreakRows: true }, layout: T.layoutCaja(TC.lineaPie, 0.5, 'todo') });
+        grupos.forEach((g) => {
+            const r = resultadoCaso(g.resultado);
+            const cab = { colSpan: 4, fillColor: TC.fondoNeutro, margin: [4, 3, 4, 3], columns: [
+                { width: '*', text: [{ text: g.tcId, bold: true, color: TC.primario }, { text: g.nombre ? '   ' + g.nombre : '', color: TC.texto }], fontSize: TS.chico },
+                { width: 'auto', text: [{ text: g.evs.length + (g.evs.length === 1 ? ' evidencia' : ' evidencias') + '  ·  ', color: TC.textoSuave }, { text: r.texto, bold: true, color: r.color }], fontSize: TS.chico, alignment: 'right' }
+            ] };
+            const filas = [[cab, {}, {}, {}]];
+            for (let i = 0; i < g.evs.length; i += 4) {
+                const fila = g.evs.slice(i, i + 4).map(celdaContacto);
                 while (fila.length < 4) fila.push(celdaContacto(null));
                 filas.push(fila);
             }
-            const bloque = [].concat(
-                T.h1('APÉNDICE · HOJA DE CONTACTOS (' + (h + 1) + ' de ' + hojas + ')'),
-                h === 0 ? [nota('Las ' + evs.length + ' evidencias, ordenadas por caso y paso, para ubicar una captura de un vistazo. La captura grande y su contexto están en el informe de pruebas; en ámbar, lo que hay que mirar.')] : [],
-                [{ table: { widths: ['*', '*', '*', '*'], body: filas.length ? filas : [[celdaContacto(null), celdaContacto(null), celdaContacto(null), celdaContacto(null)]], dontBreakRows: true }, layout: T.layoutCaja(TC.lineaPie, 0.5, 'todo') }]
-            );
-            out.push(...nuevaHoja(bloque));
-        }
-        return out;
+            bloque.push({ table: { widths: ['*', '*', '*', '*'], body: filas, headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true }, layout: T.layoutCaja(TC.lineaPie, 0.5, 'todo'), margin: [0, 0, 0, 10] });
+        });
+        return nuevaHoja(bloque);
     }
 
     function renderCustodia(sec) {
@@ -824,7 +848,7 @@
         out.push(parrafo('Este anexo es el registro de custodia de las evidencias: permite comprobar que las imágenes son las originales, que no falta ninguna y qué se hizo con cada una. No repite lo que ya dice el informe' + (c.informeCodigo ? ' ' + c.informeCodigo : ' de pruebas') + ' (acciones, resultados esperados y obtenidos, dictamen). Se une con él por tres datos: el identificador de la evidencia, el caso y paso, y la huella corta.'));
         out.push(bloqueResumen(c));
         out.push(bloqueControles(c));
-        out.push(...[].concat(T.h1('INVENTARIO DE EVIDENCIAS', { margenSuperior: 14 }), [nota('Una fila por evidencia vigente, ordenadas por identificador. «Caso · referencia» indica el paso o el criterio de aceptación al que apunta la evidencia: su texto está en el informe. «Primera subida» es la fecha, la hora y quién subió la imagen por primera vez; en ámbar, lo que hay que mirar.')], [bloqueInventario(c)]));
+        out.push(...[].concat(T.h1('INVENTARIO DE EVIDENCIAS', { margenSuperior: 14 }), [nota('Una fila por evidencia vigente, ordenadas por identificador. «Caso · referencia» indica el paso o el criterio de aceptación al que apunta la evidencia: su texto está en el informe. «Estado» es el resultado del caso de prueba al que pertenece la evidencia; debajo, en ámbar, lo que hay que mirar.')], [bloqueInventario(c)]));
         out.push(...[].concat(T.h1('HISTORIA DE LAS EVIDENCIAS', { margenSuperior: 14 }), bloqueHistoria(c)));
         out.push(...bloqueVerificar(c));
         out.push(...bloqueCierre(c));

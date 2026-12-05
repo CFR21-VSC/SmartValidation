@@ -3795,6 +3795,8 @@ async function buildAexFromGestor() {
         pruebas: testsAlcance.map(t => ({
             testId: t.id,
             tcId: _codigoCaso(t),
+            nombre: t.name || '',
+            resultado: typeof _pdfResultadoTexto === 'function' ? _pdfResultadoTexto(t.resultado) : String(t.resultado || ''),
             pasos: (((t.protocolGuidance || {}).procedimiento) || []).map((p, i) => { const n = parseInt(p && p.paso, 10); return isFinite(n) ? n : i + 1; }),
             criterios: (() => {
                 const g = t.protocolGuidance || {};
