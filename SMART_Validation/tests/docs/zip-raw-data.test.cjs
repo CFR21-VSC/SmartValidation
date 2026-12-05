@@ -37,7 +37,7 @@ async function correr(escenario) {
     },
     showNotification: (m, t) => avisos.push({ m, t }), closeModal() {}, showModal() {},
     groups: escenario.groups, protocols: escenario.protocols, tests: escenario.tests,
-    loadEvidenceImage: async (t, e) => { if (e.fallar) throw new Error('almacenamiento no disponible'); return e.cargable || null; },
+    loadEvidenceImage: async (t, e) => { if (e.demora) await new Promise((r) => setTimeout(r, e.demora)); if (e.fallar) throw new Error('almacenamiento no disponible'); return e.cargable || null; },
     imagenAPng: async (x) => x
   };
   vm.createContext(ctx);
@@ -105,6 +105,37 @@ const ev = (step, desc, extra) => Object.assign({ step, description: desc, image
       tests: [{ id: 't1', tcId: 'TC-1', name: 'x', groupId: 'g1', evidences: [ev(1, 'a')] }] });
     ok(r.zip === null, 'Z2: alcance «carpeta» sin carpeta elegida no exporta nada');
     ok(r.avisos.some((a) => /carpeta/i.test(a.m)), 'Z2: ... y avisa que falta elegir la carpeta');
+  }
+  // ---------- Z3: STORE para las imagenes, orden y faltantes intactos con carga en paralelo ----------
+  {
+    const protocols = [{ id: 'p1', code: 'PROT-1' }];
+    const groups = [{ id: 'g1', name: 'Carpeta', protocolId: 'p1' }];
+    // Las primeras tardan mas que las ultimas (en paralelo terminan en otro orden); la del medio falla; dos comparten paso y descripcion.
+    const evs = [];
+    for (let i = 1; i <= 9; i++) {
+      if (i === 5) evs.push({ step: 5, description: 'Falla del medio', hasImage: true, fallar: true, demora: 5, id: 'EV-5', resultado: 'PASA' });
+      else evs.push({ step: i === 7 ? 6 : i, description: (i === 6 || i === 7) ? 'Paso 6 repetido' : 'Paso ' + i, hasImage: true, cargable: PNG, demora: (10 - i) * 4, resultado: 'PASA', timestamp: 1764000000000 });
+    }
+    const tests = [{ id: 'test_1_aaaaaa', tcId: 'TC-OQ-001', name: 'Caso en paralelo', groupId: 'g1', evidences: evs }];
+    const r = await correr({ groups, protocols, tests });
+    const imgs = Object.keys(r.zip.files).filter((n) => /\.png$/.test(n));
+    ok(imgs.length === 8, `Z3: 8 imagenes en el ZIP (la del medio falta) (${imgs.length})`);
+    const pngBytes = Buffer.from(PNG.split(',')[1], 'base64');
+    let stores = 0, iguales = 0;
+    for (const n of imgs) {
+      if (r.zip.files[n]._data.compression.magic === '\x00\x00') stores++;
+      if (Buffer.compare(await r.zip.file(n).async('nodebuffer'), pngBytes) === 0) iguales++;
+    }
+    ok(stores === imgs.length, `Z3: las imagenes van en STORE (${stores} de ${imgs.length})`);
+    ok(iguales === imgs.length, 'Z3: el contenido de cada imagen es el original');
+    const meta = JSON.parse(await r.zip.file(Object.keys(r.zip.files).find((x) => /_metadata\.json$/.test(x))).async('string'));
+    ok(JSON.stringify(meta.evidences.map((e) => e.step)) === JSON.stringify([1, 2, 3, 4, 6, 6, 8, 9]), 'Z3: el orden de los pasos en el metadata es el original (' + meta.evidences.map((e) => e.step).join(',') + ')');
+    ok(meta.evidences.map((e) => e.file).filter((f) => /Paso 6 repetido/.test(f)).join() === 'PASO_006_Paso 6 repetido.png,PASO_006_Paso 6 repetido_2.png', 'Z3: el nombre repetido recibe el sufijo _2 en orden');
+    const f = await r.zip.file('FALTANTES.txt').async('string');
+    ok(/1\. Caso: TC-OQ-001/.test(f) && /EV-5/.test(f) && /almacenamiento no disponible/.test(f) && !/2\. Caso/.test(f), 'Z3: FALTANTES.txt declara solo la imagen del medio, con su motivo');
+    ok(/Incluidas: 8 de 9\. Faltan: 1\./.test(f), 'Z3: el conteo de faltantes es el de siempre');
+    const orden = r.indice.split('\n').filter((l) => /Archivo:/.test(l)).map((l) => l.trim());
+    ok(orden.length === 8 && /PASO_001/.test(orden[0]) && /PASO_009/.test(orden[7]), 'Z3: el indice lista los archivos en el orden original');
   }
   console.log(fallos ? `\n${fallos} FALLA(S)` : '\nTodo OK');
   process.exit(fallos ? 1 : 0);

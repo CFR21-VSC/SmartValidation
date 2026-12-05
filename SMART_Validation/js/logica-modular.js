@@ -5151,22 +5151,37 @@ async function executeZipExport() {
                 evidences: []
             };
 
-            for (const evidence of test.evidences) {
-                if (evidence.isEmpty) continue;
+            // Carga y conversion a PNG de las imagenes de esta prueba, de a 4 en paralelo; el resultado se
+            // consume despues en el orden original, asi nombres, rutas y faltantes salen igual que en serie.
+            const aProcesar = test.evidences.filter(ev => !ev.isEmpty);
+            const cargadas = new Array(aProcesar.length);
+            let sigCarga = 0;
+            const cargar = async () => {
+                while (sigCarga < aProcesar.length) {
+                    const idx = sigCarga++;
+                    const evidence = aProcesar[idx];
+                    // Obtener imagen (puede estar en memoria o en IndexedDB)
+                    let imageData = evidence.image;
+                    let motivoFalta = '';
+                    if (!imageData && evidence.hasImage) {
+                        try {
+                            imageData = await loadEvidenceImage(test, evidence);
+                        } catch (e) { motivoFalta = (e && e.message) || String(e); }
+                    }
+                    if (imageData) {
+                        try {
+                            imageData = await imagenAPng(imageData);   // el ZIP entrega PNG aunque el servidor guarde WebP sin pérdida
+                        } catch (e) { imageData = null; motivoFalta = 'no se pudo convertir la imagen a PNG: ' + ((e && e.message) || e); }
+                    }
+                    cargadas[idx] = { imageData, motivoFalta };
+                }
+            };
+            await Promise.all([cargar(), cargar(), cargar(), cargar()]);
 
-                // Obtener imagen (puede estar en memoria o en IndexedDB)
-                let imageData = evidence.image;
-                let motivoFalta = '';
-                if (!imageData && evidence.hasImage) {
-                    try {
-                        imageData = await loadEvidenceImage(test, evidence);
-                    } catch (e) { motivoFalta = (e && e.message) || String(e); }
-                }
-                if (imageData) {
-                    try {
-                        imageData = await imagenAPng(imageData);   // el ZIP entrega PNG aunque el servidor guarde WebP sin pérdida
-                    } catch (e) { imageData = null; motivoFalta = 'no se pudo convertir la imagen a PNG: ' + ((e && e.message) || e); }
-                }
+            for (let idxEv = 0; idxEv < aProcesar.length; idxEv++) {
+                const evidence = aProcesar[idxEv];
+                const { imageData, motivoFalta } = cargadas[idxEv];
+                cargadas[idxEv] = null;
 
                 if (!imageData) {
                     faltantes.push({
@@ -5189,7 +5204,7 @@ async function executeZipExport() {
 
                 // Convertir base64 a binario
                 const base64Content = imageData.replace(/^data:image\/\w+;base64,/, '');
-                zip.file(`${basePath}/${imgFileName}`, base64Content, { base64: true });
+                zip.file(`${basePath}/${imgFileName}`, base64Content, { base64: true, compression: 'STORE' });   // PNG ya comprimido: sin DEFLATE (mismos bytes)
 
                 // Metadata de evidencia
                 const evidMeta = {
