@@ -47,52 +47,6 @@
     const ACTIVE_ID_KEY = 'vscActiveProjectId';
     const SNAPSHOT_KEY = 'vscTestsData_v3'; // matchea localStorage del gestor
 
-    // ────────────────────────────────────────────────────────────────────
-    // SEED del paquete al crear un proyecto nuevo:
-    //   Cinco docs upstream (los que generan trazabilidad cruzada en la
-    //   matriz URS↔RA↔TC) se cargan vacíos automáticamente, así el usuario
-    //   no tiene que ir a "Cargar Paquete" como primer paso. Los protocolos
-    //   PIQ/POQ/PPQ se generan después porque dependen de URS+RA.
-    // ────────────────────────────────────────────────────────────────────
-    const SEED_TEMPLATES = [
-        { name: 'hlra-template-vacio', label: 'HLRA' },
-        { name: 'vp-template-vacio',   label: 'VP' },
-        { name: 'urs-template-vacio',  label: 'URS' },
-        { name: 'ra-template-vacio',   label: 'RA' },
-        { name: 'ira-template-vacio',  label: 'IRA' }
-    ];
-
-    /** Carga los 5 templates vacíos y devuelve un array packageDocs[]. */
-    async function loadSeedPackage() {
-        const docs = [];
-        for (const tpl of SEED_TEMPLATES) {
-            try {
-                const r = await fetch('js/validation-suite/fixtures/' + tpl.name + '.json');
-                if (!r.ok) {
-                    console.warn('[projects] seed template no encontrado:', tpl.name);
-                    continue;
-                }
-                const data = await r.json();
-                if (!data || !data.type) {
-                    console.warn('[projects] seed sin type:', tpl.name);
-                    continue;
-                }
-                docs.push({
-                    type: data.type,
-                    code: (data.document && data.document.code) || data.type + '-NEW',
-                    version: (data.document && data.document.version) || '1.0',
-                    title: (data.document && data.document.titleEs) || data.type,
-                    data: data,
-                    fileName: tpl.name + '.json',
-                    loadedAt: new Date().toISOString()
-                });
-            } catch (e) {
-                console.warn('[projects] seed fetch falló:', tpl.name, e);
-            }
-        }
-        return docs;
-    }
-
     // ====================================================================
     // INDEXEDDB
     // ====================================================================
@@ -181,14 +135,19 @@
     // ====================================================================
     // SNAPSHOT helpers (localStorage)
     // ====================================================================
+    // Longitud del texto del que salio cada snapshot leido (el que ya estaba serializado): evita volver a serializarlo solo para medirlo.
+    const _largoSerializado = new WeakMap();
     function readCurrentSnapshot() {
         try {
             // Navegador sin lugar: lo vivo esta en memoria (ligado al proyecto activo) y es lo que se sube; la de disco esta vieja.
             const S = global.VS && global.VS.Storage;
             const mem = S && S.getCopiaMem ? S.getCopiaMem(getActiveId()) : null;
-            if (mem) return JSON.parse(mem);
+            if (mem) { const o = JSON.parse(mem); if (o && typeof o === 'object') _largoSerializado.set(o, mem.length); return o; }
             const s = localStorage.getItem(SNAPSHOT_KEY);
-            return s ? JSON.parse(s) : null;
+            if (!s) return null;
+            const o = JSON.parse(s);
+            if (o && typeof o === 'object') _largoSerializado.set(o, s.length);
+            return o;
         } catch (e) { return null; }
     }
 
@@ -263,7 +222,8 @@
             s + (t.evidences || []).filter(e => e && !e.isEmpty).length, 0);
         let sizeKB = 0;
         try {
-            sizeKB = Math.round(JSON.stringify(snapshot).length / 1024);
+            const largo = _largoSerializado.get(snapshot);
+            sizeKB = Math.round((largo !== undefined ? largo : JSON.stringify(snapshot).length) / 1024);
         } catch (e) {}
         return {
             tests: tests.length,

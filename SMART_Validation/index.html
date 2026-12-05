@@ -31,9 +31,6 @@
     <script src="lib/vfs_fonts.js"></script>
     <script src="lib/xlsx.full.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <!-- AI Generator — lectura de PDF y Word (local, sin CDN) -->
-    <script src="lib/pdf.min.js"></script>
-    <script src="lib/mammoth.browser.min.js"></script>
 </head>
 
 <body>
@@ -4020,13 +4017,6 @@
 
 
     <!-- AI Generator -->
-    <script>
-    // Configurar worker de PDF.js para lectura de archivos
-    if (typeof pdfjsLib !== 'undefined') {
-        pdfjsLib.GlobalWorkerOptions.workerSrc =
-            'lib/pdf.worker.min.js';
-    }
-    </script>
     <script src="js/ai-generator/skill-loader.js"></script>
     <script src="js/ai-generator/api-client.js"></script>
     <script src="js/analytics-client.js"></script>

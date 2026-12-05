@@ -203,9 +203,11 @@
     var abierta = ventanaAbierta(def);
     if (abierta) graciaHasta = 0; // ya se abrio: si ahora se cierra, corresponde el estado vacio
     var sinVentana = !def.ventana || (!abierta && Date.now() > graciaHasta);
-    vacia.querySelector('.sv-sec-vacia__texto').textContent = def.mensaje || '';
+    // Este repaso corre cada 400 ms: se escribe solo si el valor cambio (escribir textContent siempre invalida el layout).
+    var texto = vacia.querySelector('.sv-sec-vacia__texto');
+    if (texto.textContent !== (def.mensaje || '')) texto.textContent = def.mensaje || '';
     var boton = vacia.querySelector('.sv-sec-vacia__boton');
-    boton.textContent = def.boton || '';
+    if (boton.textContent !== (def.boton || '')) boton.textContent = def.boton || '';
     boton.hidden = !(def.boton && (def.abrirBoton || def.abrir));
     raiz.classList.toggle('sv-sec-vacia', sinVentana);
   }

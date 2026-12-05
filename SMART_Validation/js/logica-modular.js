@@ -81,6 +81,21 @@ function _evidenceCompoundId(imageId) {
     return (projId + '_' + imageId).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
 }
 
+// Contenido que ESTE navegador dejo escrito en IndexedDB por id (solo las escrituras que terminaron bien). saveToStorage lo usa
+// para no reescribir en cada guardado las imagenes que no cambiaron. Cualquier escritura fallida, borrado o cambio de proyecto invalida.
+const _imagenEscrita = new Map();   // id -> data URI escrita
+let _imagenEscritaProy = null;
+function _imagenesClavesEnDB() {
+    return new Promise((resolve) => {
+        if (!db) { resolve(new Set()); return; }
+        try {
+            const r = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).getAllKeys();
+            r.onsuccess = () => resolve(new Set(r.result || []));
+            r.onerror = () => resolve(new Set());
+        } catch (_) { resolve(new Set()); }
+    });
+}
+
 function saveImageToDB(id, imageData, { upload = true } = {}) {
     // upload=false cuando la imagen YA viene del servidor (evitar re-upload redundante).
     // La subida arranca YA y desde memoria: no depende de que IndexedDB escriba bien. Si IndexedDB falla, la imagen
@@ -96,8 +111,10 @@ function saveImageToDB(id, imageData, { upload = true } = {}) {
         const transaction = db.transaction([IMAGES_STORE], 'readwrite');
         const store = transaction.objectStore(IMAGES_STORE);
 
+        _imagenEscrita.delete(id);   // hasta que la escritura termine bien no se da por escrita
         const request = store.put({ id, data: imageData });
 
+        if (typeof imageData === 'string') transaction.oncomplete = () => { _imagenEscrita.set(id, imageData); };
         request.onsuccess = () => resolve();
         request.onerror = () => reject(request.error);
     });
@@ -292,6 +309,7 @@ function deleteImageFromDB(id) {
         const transaction = db.transaction([IMAGES_STORE], 'readwrite');
         const store = transaction.objectStore(IMAGES_STORE);
 
+        _imagenEscrita.delete(id);
         const request = store.delete(id);
 
         request.onsuccess = () => resolve();
@@ -313,6 +331,7 @@ function clearAllImagesFromDB() {
         const transaction = db.transaction([IMAGES_STORE], 'readwrite');
         const store = transaction.objectStore(IMAGES_STORE);
 
+        _imagenEscrita.clear();
         const request = store.clear();
 
         request.onsuccess = () => {
@@ -401,6 +420,54 @@ function _pendingSyncAll() {
             req.onsuccess = () => resolve(req.result || []);
             req.onerror = () => resolve([]);
         } catch (_) { resolve([]); }
+    });
+}
+
+// Lectura sin payload: para saber QUE hay y en que estado (indicador, reconciliacion, orden de envio) no hace falta
+// retener el base64 de cada imagen ni el snapshot completo. Cada elemento lleva solo sus campos propios y payload.rawImageId.
+function _pendingSyncLivianos() {
+    return new Promise((resolve) => {
+        if (!db) { resolve([]); return; }
+        try {
+            const tx = db.transaction([PENDING_SYNC_STORE], 'readonly');
+            const out = [];
+            const req = tx.objectStore(PENDING_SYNC_STORE).openCursor();
+            req.onsuccess = () => {
+                const cur = req.result;
+                if (!cur) { resolve(out); return; }
+                const v = cur.value || {};
+                const liv = { _liviano: true };
+                Object.keys(v).forEach((k) => { if (k !== 'payload') liv[k] = v[k]; });
+                if (v.payload && typeof v.payload === 'object') liv.payload = { rawImageId: v.payload.rawImageId };
+                out.push(liv);
+                cur.continue();
+            };
+            req.onerror = () => resolve([]);
+        } catch (_) { resolve([]); }
+    });
+}
+// ¿Sigue en la cola esta clave? (solo mira la clave, no trae el contenido)
+function _pendingSyncHas(key) {
+    return new Promise((resolve) => {
+        if (!db) { resolve(false); return; }
+        try {
+            const tx = db.transaction([PENDING_SYNC_STORE], 'readonly');
+            const req = tx.objectStore(PENDING_SYNC_STORE).getKey(key);
+            req.onsuccess = () => resolve(req.result !== undefined);
+            req.onerror = () => resolve(false);
+        } catch (_) { resolve(false); }
+    });
+}
+// Trae UN elemento completo (con su payload).
+function _pendingSyncGet(key) {
+    return new Promise((resolve) => {
+        if (!db) { resolve(null); return; }
+        try {
+            const tx = db.transaction([PENDING_SYNC_STORE], 'readonly');
+            const req = tx.objectStore(PENDING_SYNC_STORE).get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+        } catch (_) { resolve(null); }
     });
 }
 
@@ -565,7 +632,7 @@ function _repintarBandeja(abrir) {
 }
 
 async function _refreshPendingSyncIndicator() {
-    const all = await _pendingSyncAll();
+    const all = await _pendingSyncLivianos();
     // La cola de IndexedDB más lo que se retiene en memoria (cuando IndexedDB no escribe).
     const enCola = all.filter(i => i.kind === 'evidence');
     _evidMemoria.forEach((e, k) => { if (!enCola.some(i => i.key === k)) enCola.push(e); });
@@ -1197,18 +1264,23 @@ async function _flushPendingSyncQueue(ignorarEspera) {
 }
 async function _vaciarBandeja(ignorarEspera) {
     {
-        const items = (await _pendingSyncAll()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));   // en el orden en que se hicieron
+        // Solo los campos propios de cada elemento (sin imagen ni snapshot); el contenido se trae unicamente del que se va a enviar.
+        const items = (await _pendingSyncLivianos()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));   // en el orden en que se hicieron
         // Las imágenes que IndexedDB no pudo guardar se reintentan desde memoria, igual que las de la cola.
         _evidMemoria.forEach((e, k) => { if (!items.some(i => i.key === k)) items.push(e); });
         const reabrir = _reabrirAgotados; _reabrirAgotados = false;
-        for (const item of items) {
+        for (const cabecera of items) {
+            let item = cabecera;
             let ok = false;
             if (item.kind === 'evidence') {
                 if (item.agotado && !reabrir) continue;
                 if (!ignorarEspera && item.nextAt && item.nextAt > Date.now() && !(item.agotado && reabrir)) continue;
                 // ¿Sigue pendiente? Si mientras tanto se confirmó una versión más nueva o se borró la imagen, no se sube la vieja.
-                const vigente = (await _pendingSyncAll()).some(i => i.key === item.key) || _evidMemoria.has(item.key);
-                if (!vigente) continue;
+                if (cabecera._liviano) {
+                    const completo = (await _pendingSyncGet(item.key)) || (_evidMemoria.has(item.key) ? _evidMemoria.get(item.key) : null);
+                    if (!completo) continue;
+                    item = completo;
+                } else if (!_evidMemoria.has(item.key) && !(await _pendingSyncHas(item.key))) continue;
                 let c = 'reintentar';
                 try { c = await _retryEvidenceUpload(item.payload); } catch (_) { c = 'reintentar'; }
                 if (c === 'saltar') continue;
@@ -1234,16 +1306,18 @@ async function _vaciarBandeja(ignorarEspera) {
             if (item.kind === 'snapshot') {
                 // Espera creciente entre reintentos (20 s x 2^intentos, tope 5 min); la reconexion la salta.
                 if (!ignorarEspera && item.nextAt && item.nextAt > Date.now()) continue;
+                if (cabecera._liviano) { item = await _pendingSyncGet(item.key); if (!item) continue; }
                 let c = 'reintentar';
                 try { c = await _retrySnapshotSync(item.payload); } catch (_) { c = 'reintentar'; }
                 if (c === 'ok' || c === 'conflicto' || c === 'rechazo') { await _pendingSyncDelete(item.key); continue; }
                 item.attempts = (item.attempts || 0) + 1;
                 item.nextAt = Date.now() + Math.min(20000 * Math.pow(2, item.attempts), 5 * 60 * 1000);
                 // Si mientras tanto se encolo una copia mas nueva con la misma clave, no se la pisa con la vieja.
-                const vigente = (await _pendingSyncAll()).find((i) => i.key === item.key);
+                const vigente = await _pendingSyncGet(item.key);
                 if (vigente && vigente.createdAt === item.createdAt) await _pendingSyncPut(item);
                 continue;
             }
+            if (cabecera._liviano) { item = await _pendingSyncGet(item.key); if (!item) continue; }
             try {
                 if (item.kind === 'execution') ok = await _retryExecutionSync(item.payload);
             } catch (_) { ok = false; }
@@ -1563,7 +1637,7 @@ async function _reconciliarImagenes(projectId) {
         }
     }
     // Lo que ya tiene un envío en curso o en la cola va primero y no se toca acá.
-    const cola = new Set((await _pendingSyncAll()).filter(i => i.kind === 'evidence').map(i => (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '')));
+    const cola = new Set((await _pendingSyncLivianos()).filter(i => i.kind === 'evidence').map(i => (i.payload && i.payload.rawImageId) || String(i.key).replace(/^evidence:/, '')));
     _evidMemoria.forEach((e, k) => cola.add((e.payload && e.payload.rawImageId) || String(k).replace(/^evidence:/, '')));
     const ocupada = (key) => cola.has(key) || _cadenaSubida.has(key) || ['subiendo', 'pendiente', 'error'].includes((_estadoImagenes.get(key) || {}).estado);
     const huellaDe = async (uri) => { try { const prep = await St.prepararEvidencia(uri); return prep && prep.sha256; } catch (_) { return null; } };
@@ -1637,33 +1711,6 @@ async function _reconciliarImagenes(projectId) {
         showNotification('Imágenes del proyecto: ' + partes.join('; ') + '.', faltan ? 'warning' : 'info', 7000);
     }
     return { subidas, bajadas, faltan, sinConfirmar };
-}
-
-/**
- * Pre-carga en IndexedDB las imágenes del servidor que faltan localmente.
- * Llamar ANTES de generar PDF cuando el proyecto viene de otro dispositivo.
- * imageIds: array de IDs locales (sin compound prefix).
- */
-async function prefetchImagesFromServer(imageIds) {
-    if (!window.VS || !window.VS.Storage) return;
-    if (!imageIds || !imageIds.length) return;
-    const missing = [];
-    for (const id of imageIds) {
-        const local = await new Promise(res => {
-            if (!db) { res(null); return; }
-            const r = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).get(id);
-            r.onsuccess = () => res(r.result ? r.result.data : null);
-            r.onerror = () => res(null);
-        });
-        if (!local) missing.push(id);
-    }
-    if (!missing.length) return;
-    // fetchEvidenceBatch recibe raw IDs y devuelve {rawId: data}
-    const results = await window.VS.Storage.fetchEvidenceBatch(missing).catch(() => ({}));
-    for (const [rawId, data] of Object.entries(results)) {
-        if (!data) continue;
-        await saveImageToDB(rawId, data, { upload: false }).catch(() => {});
-    }
 }
 
 /* ====================================================================
@@ -2329,6 +2376,14 @@ async function saveToStorage() {
         let imageCount = 0;
         const imagePromises = [];
 
+        // Solo se escribe lo nuevo o cambiado desde la ultima escritura que termino bien (ver _imagenEscrita).
+        let _proyEscritura = null;
+        try { _proyEscritura = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId(); } catch (_) {}
+        if (_imagenEscritaProy !== _proyEscritura) { _imagenEscrita.clear(); _imagenEscritaProy = _proyEscritura; }
+        // Ante la duda se escribe: si IndexedDB ya no tiene la clave (otra pestana la borro, el navegador la libero) se reescribe.
+        const _clavesEnDB = _imagenEscrita.size ? await _imagenesClavesEnDB() : null;
+        const _idsVistos = new Set();
+
         for (const test of tests) {
             for (const evidence of test.evidences) {
                 // Solo guardar imágenes que existen
@@ -2338,6 +2393,9 @@ async function saveToStorage() {
                     // reordene/borre otra evidencia, a diferencia del step -- ver nota junto
                     // a evidenceImageKey)
                     const imageId = evidenceImageKey(test, evidence);
+                    _idsVistos.add(imageId);
+                    imageCount++;
+                    if (_clavesEnDB && _clavesEnDB.has(imageId) && _imagenEscrita.get(imageId) === evidence.image) continue;   // ya escrita igual
 
                     // Guardar imagen en IndexedDB (async)
                     imagePromises.push(
@@ -2346,14 +2404,14 @@ async function saveToStorage() {
     // //                                 console.error(`Error guardando imagen ${imageId}:`, err);
                             })
                     );
-
-                    imageCount++;
                 }
             }
         }
 
         // Esperar a que todas las imágenes se guarden
         await Promise.all(imagePromises);
+        // No se retiene el contenido de imagenes que ya no estan cargadas en memoria.
+        Array.from(_imagenEscrita.keys()).forEach((k) => { if (!_idsVistos.has(k)) _imagenEscrita.delete(k); });
     // //         console.log(`✓ ${imageCount} imágenes guardadas en IndexedDB`);
 
         // =======================
@@ -2362,7 +2420,6 @@ async function saveToStorage() {
         const data = estadoVivoDelProyecto();
 
         const jsonString = JSON.stringify(data);
-        const sizeInMB = (new Blob([jsonString]).size / (1024 * 1024)).toFixed(2);
 
         // =======================
         // PASO 3: Guardar metadata en localStorage
@@ -2626,6 +2683,7 @@ async function clearCache() {
  * Exportar sesión como archivo JSON
  */
 async function exportSessionJSON() {
+    const _precargadas = [];   // lo que cargo la precarga de esta exportacion: se suelta al terminar
     try {
         // Validar campos obligatorios
         if (!validateSystemInfo()) {
@@ -2650,7 +2708,7 @@ async function exportSessionJSON() {
         // (memoria) o, como mucho, el <img> ya renderizado en el DOM: una evidencia real que
         // el usuario nunca hubiera scrolleado en esta sesión quedaba afuera del JSON
         // descargado en silencio, aunque existiera en el servidor.
-        await precargarImagenesEvidenciaFaltantes(tests);
+        await precargarImagenesEvidenciaFaltantes(tests, _precargadas);
 
         // CRÍTICO: Recolectar imágenes desde el DOM antes de exportar
         const testsWithImages = tests.map(test => {
@@ -2740,6 +2798,8 @@ async function exportSessionJSON() {
     } catch (error) {
     // //         console.error('Error exportando JSON:', error);
         showNotification('Error al exportar sesión', 'error');
+    } finally {
+        liberarImagenesPrecargadas(_precargadas);
     }
 }
 
@@ -2885,18 +2945,6 @@ function getProtocolOfGroup(grp) {
     if (!grp) return null;
     return protocols.find(p => p.id === grp.protocolId) || null;
 }
-function getProtocolOfTest(test) {
-    if (!test) return null;
-    const grp = groups.find(g => g.id === test.groupId);
-    return getProtocolOfGroup(grp);
-}
-function isGroupLocked(grp) {
-    if (!grp) return false;
-    if (projectData && projectData.finalized) return true;
-    if (grp.finalized) return true;
-    const proto = getProtocolOfGroup(grp);
-    return !!(proto && proto.finalized);
-}
 function isTestLocked(test) {
     if (!test) return false;
     if (projectData && projectData.finalized) return true;
@@ -2916,18 +2964,8 @@ function lockReasonForTest(test) {
     if (proto && proto.finalized) return 'protocolo finalizado';
     return '';
 }
-function lockReasonForGroup(grp) {
-    if (!grp) return '';
-    if (projectData && projectData.finalized) return 'proyecto finalizado';
-    if (grp.finalized) return 'carpeta finalizada';
-    const proto = getProtocolOfGroup(grp);
-    if (proto && proto.finalized) return 'protocolo finalizado';
-    return '';
-}
-window.isGroupLocked = isGroupLocked;
 window.isTestLocked = isTestLocked;
 window.lockReasonForTest = lockReasonForTest;
-window.lockReasonForGroup = lockReasonForGroup;
 
 /**
  * SMART LOADER — punto de entrada único para el paquete documental.
@@ -3526,7 +3564,9 @@ function normalizeDictamen(estado) {
  * ningún beneficio real ya que el browser igual serializa por su límite de conexiones por
  * origen. Muta los objetos evidence en el lugar; no devuelve nada.
  */
-async function precargarImagenesEvidenciaFaltantes(testsAEvaluar) {
+async function precargarImagenesEvidenciaFaltantes(testsAEvaluar, registro) {
+    // `registro` (opcional, arreglo): recibe lo que ESTA precarga puso en memoria, para soltarlo al terminar la exportacion
+    // (liberarImagenesPrecargadas). Sin el, el comportamiento es el de siempre.
     const pendientes = [];
     (testsAEvaluar || []).forEach(t => {
         (t.evidences || []).forEach(ev => {
@@ -3544,10 +3584,38 @@ async function precargarImagenesEvidenciaFaltantes(testsAEvaluar) {
     for (let i = 0; i < pendientes.length; i += LOTE) {
         const lote = pendientes.slice(i, i + LOTE);
         const datos = await Promise.all(lote.map(p => loadEvidenceImage(p.test, p.ev).catch(() => null)));
-        datos.forEach((data, j) => { if (data) lote[j].ev.image = data; });
+        datos.forEach((data, j) => {
+            if (!data) return;
+            const { ev, test } = lote[j];
+            if (Array.isArray(registro)) registro.push({ ev, imageId: evidenceImageKey(test, ev), data, previo: ev.image });
+            ev.image = data;
+        });
     }
 }
 window.precargarImagenesEvidenciaFaltantes = precargarImagenesEvidenciaFaltantes;
+
+/**
+ * Suelta de la memoria las imagenes que cargo una precarga (ev.image vuelve a su estado previo). No suelta las que el usuario
+ * cambio mientras tanto (ev.image ya no es lo que cargo la precarga) ni las que todavia no tienen copia confirmada fuera de
+ * memoria (subiendo, pendientes, rechazadas o retenidas en memoria). Las imagenes que ya estaban cargadas nunca estan en el registro.
+ */
+function liberarImagenesPrecargadas(registro) {
+    if (!Array.isArray(registro)) return 0;
+    let n = 0;
+    for (const r of registro) {
+        try {
+            if (!r || !r.ev || r.ev.image !== r.data) continue;
+            const est = _estadoImagenes.get(r.imageId);
+            if (est && (est.estado === 'subiendo' || est.estado === 'pendiente' || est.estado === 'error')) continue;
+            if (_evidMemoria.has('evidence:' + r.imageId) || _cadenaSubida.has(r.imageId)) continue;
+            if (r.previo === undefined) delete r.ev.image; else r.ev.image = r.previo;
+            n++;
+        } catch (_) { /* ante la duda queda en memoria */ }
+    }
+    registro.length = 0;
+    return n;
+}
+window.liberarImagenesPrecargadas = liberarImagenesPrecargadas;
 
 /**
  * Cada anexo/PDF cierra UN solo protocolo (uno de IQ, otro de OQ): si hay más de un protocolo con pruebas, se pregunta cuál.
@@ -3587,6 +3655,11 @@ window.setProtocoloActivo = (id) => { activeProtocolId = id; };
 window.getProtocoloActivo = () => activeProtocolId;
 
 async function buildAexFromGestor() {
+    const precargadas = [];   // lo que cargo la precarga de este armado: el AEX ya lleva sus propias copias; en memoria viva se suelta al terminar
+    try { return await _buildAexFromGestor(precargadas); }
+    finally { liberarImagenesPrecargadas(precargadas); }
+}
+async function _buildAexFromGestor(precargadas) {
     const VS = window.ValidationSuite;
     const ahora = new Date();
     // Fecha LOCAL (toISOString da la de UTC: de noche en Argentina ya es "mañana") y en texto "2 noviembre 2026", que el
@@ -3626,7 +3699,7 @@ async function buildAexFromGestor() {
     const _codigoCaso = (t) => _codigosCaso.get(t) || String(t.tcId || '').trim();
     const totalEvidencias = testsAlcance.reduce((sum, t) => sum + (Array.isArray(t.evidences) ? t.evidences.filter(ev => !ev.isEmpty).length : 0), 0);
 
-    await precargarImagenesEvidenciaFaltantes(testsConEvidencia);
+    await precargarImagenesEvidenciaFaltantes(testsConEvidencia, precargadas);
 
     // Huella de cada evidencia: SHA-256 de los bytes EXACTOS de la imagen guardada (la que se sube al servidor), calculada al
     // exportar: siempre refleja la imagen vigente (si se edita o se reemplaza, cambia) y sirve igual para evidencias viejas
@@ -12411,49 +12484,6 @@ document.addEventListener('keydown', function (e) {
 // en cada cambio (saveToStorage → localStorage + IndexedDB), así que cerrar
 // la pestaña no implica pérdida. El popup negro del navegador molestaba más
 // de lo que protegía.
-
-/**
- * Modal de backup antes de cerrar (NO se puede escapar)
- */
-function showBackupBeforeCloseModal() {
-    const modal = document.getElementById('modalBackupBeforeClose');
-    if (!modal) return;
-
-    modal.style.display = 'flex';
-
-    // Deshabilitar cierre con ESC
-    const originalOnKeyDown = document.onkeydown;
-    document.onkeydown = function (e) {
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            return false;
-        }
-    };
-
-    // Restaurar cuando se cierra el modal
-    window.restoreKeyboard = function () {
-        document.onkeydown = originalOnKeyDown;
-    };
-}
-
-/**
- * Confirmar descarga de backup antes de cerrar
- */
-async function confirmBackupAndClose(downloadBackup) {
-    if (downloadBackup) {
-        // Descargar backup
-        await exportSessionJSON();
-        showNotification('Backup descargado - Puedes cerrar la ventana ahora', 'success');
-    }
-
-    // Cerrar modal
-    const modal = document.getElementById('modalBackupBeforeClose');
-    modal.style.display = 'none';
-    window.restoreKeyboard();
-
-    // Permitir cierre
-    window.removeEventListener('beforeunload', arguments.callee);
-}
 
 /**
  * Borrar SOLO las imágenes (R2 + IndexedDB) sin tocar tests ni proyecto.
