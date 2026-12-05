@@ -42,8 +42,9 @@ const FIRMANTES = [
     });
 
     const fx = (n) => M.leerFixture(n);
-    const firmas = { rol: 'Aprobador', nombre: 'Usuario de prueba C', iniciales: 'UC', fecha: '2026-11-02', _signatureHashRef: 'ABCDEF0123456789' };
-    const conFirmas = (d) => { const x = JSON.parse(JSON.stringify(d)); (x.secciones = x.secciones || []).push({ tipo: 'tabla-firmas-final', titulo: 'Firmas', firmas: [firmas] }); return x; };
+    // firma sellada vigente (la que informa la Suite de Firmas): el registro maestro del Libro lee _sealedSigners / firmas-horizontales
+    const firmaSellada = { doc_type: 'URS', round_status: 'sealed', phase: 'approval', signed_at: 1790000000, role_label: 'Aprobador', display_name: 'Usuario de prueba C', username: 'prueba_c', audit_hash: 'ABCDEF0123456789'.repeat(4) };
+    const conFirmas = (d) => { const x = JSON.parse(JSON.stringify(d)); x._sealedSigners = [firmaSellada]; return x; };
     const conFlechas = (d) => { const x = JSON.parse(JSON.stringify(d)); x.document.titleEs = (x.document.titleEs || 'Documento') + ' (A → B ↔ C)'; return x; };
     const casos = [
       ['urs', fx('urs-drp-sis-001')],

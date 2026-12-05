@@ -42,6 +42,8 @@
         'PIQ', 'IIQ', 'RIQ',
         'POQ', 'IOQ', 'NCR', 'ROQ',
         'PPQ', 'IPQ', 'RPQ',
+        // Validacion de planillas de calculo (evaluacion de riesgo, protocolo e informe): antes del reporte maestro de cierre.
+        'EVRA', 'EVPROT', 'EVIR',
         'VSR'
     ];
     const AEX_TYPES = ['AEX'];
@@ -72,6 +74,9 @@
         'IPQ': 'Informe de Calificación de Desempeño',
         'RPQ': 'Reporte de Liberación PQ',
         'AEX': 'Anexo de Ejecución (Evidencias)',
+        'EVRA': 'Evaluación de Riesgo de Planilla de Cálculo',
+        'EVPROT': 'Protocolo de Validación de Planilla de Cálculo',
+        'EVIR': 'Informe de Validación de Planilla de Cálculo',
         'VSR': 'Reporte Maestro de Validación'
     };
 
@@ -79,32 +84,190 @@
     // HELPERS — extracción de info de cada doc
     // ====================================================================
 
+    const NO_INFORMADO = 'No informado';
+    const NO_INFORMADA = 'No informada';
+
     function getDocCode(doc) {
         return (doc.data && doc.data.document && doc.data.document.code) || doc.code || doc.type;
     }
+    // Version del documento tal como la declara; sin dato: ''. Quien la muestra decide como decir que falta.
+    function getDocVersionReal(doc) {
+        return String((doc.data && doc.data.document && doc.data.document.version) || doc.version || '').trim();
+    }
     function getDocVersion(doc) {
-        return (doc.data && doc.data.document && doc.data.document.version) || doc.version || '—';
+        return getDocVersionReal(doc) || NO_INFORMADA;
     }
     function getDocTitle(doc) {
         const t = doc.data && doc.data.document;
         return (t && t.titleEs) || (t && t.headerTitle) || doc.title || doc.type;
     }
-    function getDocCreationDate(doc) {
-        // controlCambios[0].fecha si existe, sino loadedAt
-        const cc = doc.data && doc.data.controlCambios;
-        if (Array.isArray(cc) && cc.length > 0 && cc[0].fecha) return cc[0].fecha;
-        return doc.loadedAt ? new Date(doc.loadedAt).toLocaleDateString('es-AR') : '—';
+
+    // Fecha en dd/mm/aaaa a partir de un instante en segundos (los selladores del servidor) o de milisegundos.
+    function fechaCorta(ms) {
+        try { return new Date(ms).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; }
     }
-    function getDocApprovalDate(doc) {
-        // matrizAprobaciones último fecha disponible (más reciente)
-        const ap = doc.data && doc.data.matrizAprobaciones;
-        if (Array.isArray(ap) && ap.length > 0) {
-            const fechas = ap.map(a => a.fecha).filter(Boolean);
-            if (fechas.length > 0) {
-                return fechas[fechas.length - 1]; // última firma
-            }
+    function fechaHoraCorta(ms) {
+        try {
+            const d = new Date(ms);
+            return fechaCorta(ms) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+        } catch (e) { return ''; }
+    }
+    // Instante (ms) de una fecha que puede venir como segundos epoch, milisegundos, ISO o dd/mm/aaaa; null si no se entiende.
+    function fechaAMs(v) {
+        if (v == null || v === '') return null;
+        if (typeof v === 'number' || /^\d{9,13}$/.test(String(v))) {
+            const n = Number(v);
+            if (!isFinite(n) || n <= 0) return null;
+            return n < 100000000000 ? n * 1000 : n;
         }
-        return doc.data && doc.data.document && doc.data.document.issueDate || '—';
+        const t = String(v).trim();
+        let mm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+        if (mm) return new Date(+mm[3], +mm[2] - 1, +mm[1], 12).getTime();
+        if (/^\d{4}-\d{2}-\d{2}/.test(t)) { const d = Date.parse(t.length === 10 ? t + 'T12:00:00' : t); return isNaN(d) ? null : d; }
+        const tb = VS.templateBase;
+        const corta = tb && tb.formatDateShort ? tb.formatDateShort(t) : '';
+        mm = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(corta);
+        return mm ? new Date(+mm[3], +mm[2] - 1, +mm[1], 12).getTime() : null;
+    }
+    // Texto de una fecha del documento, como esta escrita (no se inventa un dia que el documento no tiene): "Febrero 2026" queda asi.
+    function fechaComoEscrita(v) {
+        if (v == null || String(v).trim() === '') return '';
+        if (typeof v === 'number') { const ms = fechaAMs(v); return ms ? fechaCorta(ms) : ''; }
+        const t = String(v).trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(t)) { const ms = fechaAMs(t); return ms ? fechaCorta(ms) : t; }
+        return t;
+    }
+
+    // Firmas vigentes de un documento (lo que el libro puede afirmar): los firmantes SELLADOS que trae el documento
+    // (_sealedSigners, de la Suite de Firmas) y los de la seccion 'firmas-horizontales' (revision y aprobacion).
+    // Cada una: { rol, nombre, fase: 'revision'|'aprobacion', ms (instante o null), fechaTxt, huella, sellada }.
+    function firmasDelDocumento(doc) {
+        const data = (doc && doc.data) || {};
+        const filas = [];
+        const vistos = new Set();
+        const clave = (f) => f.fase + '|' + String(f.nombre || '').trim().toLowerCase();
+        const agregar = (f) => { const k = clave(f); if (!f.nombre || vistos.has(k)) return; vistos.add(k); filas.push(f); };
+        (Array.isArray(data._sealedSigners) ? data._sealedSigners : []).filter(Boolean).forEach(f => {
+            const ms = fechaAMs(f.signed_at);
+            agregar({
+                rol: f.role_label || '', nombre: f.display_name || f.username || '',
+                fase: (f.phase || 'review') === 'approval' ? 'aprobacion' : 'revision',
+                ms: ms, fechaTxt: ms ? fechaCorta(ms) : '', huella: f.audit_hash || f.json_hash || '', sellada: true
+            });
+        });
+        (Array.isArray(data.secciones) ? data.secciones : []).filter(s => s && s.tipo === 'firmas-horizontales').forEach(sec => {
+            const huella = sec.sellado ? (sec.pdfHash || sec.jsonHash || '') : '';
+            [['revision', sec.firmasRevision], ['aprobacion', sec.firmasAprobacion]].forEach(par => {
+                (Array.isArray(par[1]) ? par[1] : []).filter(Boolean).forEach(f => {
+                    const ms = fechaAMs(f.fecha);
+                    agregar({ rol: f.rol || '', nombre: f.nombre || '', fase: par[0], ms: ms, fechaTxt: ms ? fechaCorta(ms) : fechaComoEscrita(f.fecha), huella: huella, sellada: !!sec.sellado });
+                });
+            });
+        });
+        return filas;
+    }
+    // Firmas de las etapas del NCR (revision de hallazgo, causa, CAPA, cierre): siguen en sus secciones.
+    const NCR_ETAPAS = ['ncr-registro-hallazgos', 'ncr-analisis-causa', 'ncr-plan-capa', 'ncr-cierre-aprobacion'];
+    function firmasEtapasNcr(doc) {
+        const data = (doc && doc.data) || {};
+        const out = [];
+        if (doc.type !== 'NCR') return out;
+        NCR_ETAPAS.forEach(t => {
+            const sec = (data.secciones || []).find(s => s && s.tipo === t);
+            if (sec && Array.isArray(sec.firmas)) {
+                sec.firmas.forEach(f => {
+                    if (f && f.nombre && f.fecha) out.push({ etapa: t.replace('ncr-', ''), rol: f.rol || '', nombre: f.nombre, fechaTxt: fechaComoEscrita(f.fecha), huella: f._signatureHashRef || '' });
+                });
+            }
+        });
+        return out;
+    }
+
+    // Creacion: el primer registro del control de cambios o la fecha de emision del documento. Nunca la fecha en que el
+    // documento se cargo en el navegador (no es dato del documento).
+    function getDocCreationDate(doc) {
+        const cc = doc.data && doc.data.controlCambios;
+        if (Array.isArray(cc) && cc.length > 0 && cc[0] && cc[0].fecha) return fechaComoEscrita(cc[0].fecha) || NO_INFORMADA;
+        const emision = doc.data && doc.data.document && doc.data.document.issueDate;
+        return fechaComoEscrita(emision) || NO_INFORMADA;
+    }
+    // Aprobacion: la fecha MAS RECIENTE de las firmas selladas de aprobacion; sin ellas, "Sin aprobar".
+    function getDocApprovalDate(doc) {
+        const aprob = firmasDelDocumento(doc).filter(f => f.fase === 'aprobacion' && f.sellada);
+        if (aprob.length === 0) return 'Sin aprobar';
+        const conFecha = aprob.filter(f => f.ms);
+        if (conFecha.length === 0) return aprob[aprob.length - 1].fechaTxt || NO_INFORMADA;
+        const ultima = conFecha.reduce((a, b) => (b.ms > a.ms ? b : a));
+        return ultima.fechaTxt || fechaCorta(ultima.ms);
+    }
+
+    // ====================================================================
+    // DICTAMEN DEL LIBRO
+    //
+    // El libro NO decide un veredicto: muestra los dictamenes que el administrador confirmo por protocolo (los guarda el
+    // servidor). `d` (opts.dictamenes) = { consultado: bool, protocolos: [{ rotulo, estado, etiqueta, por, cuando }] }, con
+    // estado 'vigente' = confirmado sobre los resultados actuales y cuando = segundos epoch. Sin dato (la Suite de Firmas,
+    // o el servidor no responde) = "no disponible", nunca un veredicto.
+    // ====================================================================
+    function resumirDictamenes(d) {
+        const vacio = { estado: 'no_disponible', filas: [], pendientes: [], texto: 'Dictamen no disponible' };
+        if (!d || d.consultado !== true || !Array.isArray(d.protocolos)) return vacio;
+        if (d.protocolos.length === 0) return { estado: 'sin_protocolos', filas: [], pendientes: [], texto: 'Sin protocolos con pruebas en el proyecto' };
+        const confirmados = d.protocolos.filter(p => p && p.estado === 'vigente' && p.etiqueta);
+        const pendientes = d.protocolos.filter(p => !(p && p.estado === 'vigente' && p.etiqueta)).map(p => (p && p.rotulo) || NO_INFORMADO);
+        const filas = confirmados.map(p => {
+            const ms = fechaAMs(p.cuando);
+            return { protocolo: p.rotulo || NO_INFORMADO, dictamen: p.etiqueta, por: p.por || NO_INFORMADO, cuando: ms ? fechaHoraCorta(ms) : NO_INFORMADA };
+        });
+        if (pendientes.length > 0) return { estado: 'pendiente', filas: filas, pendientes: pendientes, texto: 'Dictamen pendiente de confirmación' };
+        const iguales = filas.every(f => f.dictamen === filas[0].dictamen);
+        const n = filas.length;
+        const texto = iguales
+            ? filas[0].dictamen + ' (confirmado por el administrador en ' + (n === 1 ? 'el protocolo' : 'los ' + n + ' protocolos') + ')'
+            : 'Confirmado por el administrador en los ' + n + ' protocolos (ver «Dictamen por protocolo»)';
+        return { estado: 'confirmado', filas: filas, pendientes: [], texto: texto };
+    }
+
+    // Seccion "Dictamen por protocolo": tabla con lo confirmado y una nota de lo que falta o de por que no hay dictamen.
+    function buildDictamenBlock(opts) {
+        const tb = VS.templateBase;
+        const C = tb.VS_COLORS;
+        const r = resumirDictamenes(opts && opts.dictamenes);
+        const out = [];
+        out.push(...tb.sectionTitle('DICTAMEN POR PROTOCOLO', { marginTop: 14 }));
+        if (r.filas.length > 0) {
+            const med = T.tabla(4);
+            const body = [[tb.vsTh('Protocolo'), tb.vsTh('Dictamen'), tb.vsTh('Confirmado por'), tb.vsTh('Cuándo')]];
+            r.filas.forEach(f => {
+                body.push([
+                    tb.vsTd(f.protocolo, { bold: true, color: C.primary }),
+                    tb.vsTd(f.dictamen, Object.assign({ bold: true }, T.estado(f.dictamen) || {})),
+                    tb.vsTd(f.por),
+                    tb.vsTd(f.cuando)
+                ]);
+            });
+            out.push({
+                table: { widths: tb.vsScaleWidths([130, 110, 100, 70], med.padTotal), body: body, dontBreakRows: true, headerRows: 1 },
+                layout: T.layout(med.layout),
+                margin: [0, 0, 0, 6]
+            });
+        }
+        const nota = r.estado === 'pendiente'
+            ? 'Dictamen pendiente de confirmación por el administrador en: ' + r.pendientes.join(', ') + '.'
+            : r.estado === 'no_disponible'
+                ? 'Dictamen no disponible: este libro se compiló sin consultar los dictámenes que el administrador confirma por protocolo.'
+                : r.estado === 'sin_protocolos'
+                    ? 'El proyecto no tiene protocolos con pruebas: no hay dictamen para mostrar.'
+                    : 'Cada dictamen lo confirmó el administrador sobre los resultados actuales de las pruebas; el libro no agrega un veredicto propio.';
+        out.push({ text: nota, fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 8] });
+        return out;
+    }
+
+    // Fecha LOCAL aaaa-mm-dd (toISOString da la de hora universal: de noche en Argentina ya es "manana"). No depende de aex-custodia,
+    // que la Suite de Firmas no carga.
+    function fechaLocalISO(d) {
+        const p2 = (n) => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
     }
 
     function sortPackageDocs(packageDocs) {
@@ -155,15 +318,15 @@
     function buildBookCover(packageDocs, opts) {
         const firstDoc = packageDocs[0];
         const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
-        const decision = opts.decisionGlobal || 'SISTEMA VALIDADO';
+        const dictamenTexto = resumirDictamenes(opts.dictamenes).texto;
         const fechaCompilacion = new Date().toLocaleDateString('es-AR');
 
         // Extraer personas del paquete si hay un PEOPLE doc
         const peopleEntry = (packageDocs || []).find(d => d.type === 'PEOPLE');
         const personas = (peopleEntry && peopleEntry.data && peopleEntry.data.personas) || [];
 
-        // Versión del libro (de la config personalizada o default 1.0)
-        const libroVersion = opts.coverVersion || opts.libroVersion || '1.0';
+        // Version del paquete: la que se cargo en la portada o la del paquete; sin dato, "No informada" (no se inventa una)
+        const libroVersion = opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || NO_INFORMADA;
 
         // Campos personalizados
         const coverCliente      = opts.coverCliente     || pkg.client || '';
@@ -245,7 +408,7 @@
 
             // Sistema
             content.push({
-                text: pkg.systemName || 'Sistema sin identificar',
+                text: pkg.systemName || 'Sistema no informado',
                 fontSize: T.tamano.portada, bold: true, color: T.color.primario, alignment: 'center',
                 margin: [0, 0, 0, 6]
             });
@@ -257,7 +420,7 @@
                 });
             }
             content.push({
-                text: 'versión ' + (pkg.systemVersion || '—'),
+                text: (pkg.systemVersion ? 'versión ' + pkg.systemVersion : 'versión no informada'),
                 fontSize: T.tamano.sub, color: T.color.textoTenue, alignment: 'center',
                 margin: [0, 4, 0, 28]
             });
@@ -266,7 +429,7 @@
             const metaRows = [];
             metaRows.push([
                 { text: 'Código del paquete', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                { text: pkg.code || '—', fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
+                { text: pkg.code || NO_INFORMADO, fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
             ]);
             if (coverCliente) {
                 metaRows.push([
@@ -284,12 +447,22 @@
                 { text: 'Documentos compilados', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
                 { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
             ]);
+            if (opts.periodoCiclo) {
+                metaRows.push([
+                    { text: 'Período del ciclo', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                    { text: opts.periodoCiclo, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
+                ]);
+            }
             if (fechaCierreLabel) {
                 metaRows.push([
                     { text: 'Fecha de cierre', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
                     { text: fechaCierreLabel, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
                 ]);
             }
+            metaRows.push([
+                { text: 'Dictamen', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
+                { text: dictamenTexto, fontSize: T.tamano.tabla, color: T.color.primario, margin: [0, 5, 0, 5] }
+            ]);
             content.push({
                 table: { widths: [130, '*'], body: metaRows },
                 layout: T.layoutReglaMarco(T.color.separador, 1, 0.5),
@@ -382,7 +555,7 @@
 
             // === BLOQUE 3 — Sistema (corazón de la portada) ===
             content.push({
-                text: pkg.systemName || 'Sistema sin identificar',
+                text: pkg.systemName || 'Sistema no informado',
                 fontSize: T.tamano.libroSubtitulo, bold: true, color: T.color.blanco, alignment: 'center',
                 margin: [0, 0, 0, 8]
             });
@@ -394,7 +567,7 @@
                 });
             }
             content.push({
-                text: 'versión ' + (pkg.systemVersion || '—'),
+                text: (pkg.systemVersion ? 'versión ' + pkg.systemVersion : 'versión no informada'),
                 fontSize: T.tamano.h1, color: T.color.sobrePrimarioSuave, alignment: 'center',
                 margin: [0, 4, 0, 30]
             });
@@ -403,21 +576,27 @@
             const idRows = [
                 [
                     { text: 'Código del paquete', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: pkg.code || '—', fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
+                    { text: pkg.code || NO_INFORMADO, fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ],
                 [
                     { text: 'Cliente', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: coverCliente || '—', fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
+                    { text: coverCliente || NO_INFORMADO, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ],
                 [
                     { text: 'Documentos compilados', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
                     { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ],
                 [
-                    { text: 'Período del ciclo', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: opts.periodoCiclo || '—', fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
+                    { text: 'Dictamen', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: dictamenTexto, fontSize: T.tamano.tabla, color: T.color.blanco, margin: [0, 4, 0, 4] }
                 ]
             ];
+            if (opts.periodoCiclo) {
+                idRows.splice(3, 0, [
+                    { text: 'Período del ciclo', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
+                    { text: opts.periodoCiclo, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
+                ]);
+            }
             if (coverResponsable) {
                 idRows.push([
                     { text: 'Responsable', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
@@ -495,10 +674,12 @@
         });
 
         const terminos = [
+            ['AEX', 'Anexo de Ejecución — evidencias capturadas durante la ejecución de un protocolo (capturas, fecha y hora, resultado de cada caso).'],
             ['CAPA', 'Corrective and Preventive Action — acción correctiva (resuelve el problema observado) y preventiva (evita que se repita).'],
             ['Categoría GAMP', 'Clasificación del software según GAMP 5 (Cat. 1 infraestructura, 3 estándar configurable, 4 configurable, 5 custom). Define el rigor de validación aplicable.'],
             ['CSA', 'Computer Software Assurance — enfoque FDA 2022 que sustituye CSV. Aplica rigor de validación proporcional al riesgo del software.'],
             ['DS', 'Design Specification — documento técnico que describe cómo se diseña el sistema para cumplir la FRS.'],
+            ['EVRA / EVPROT / EVIR', 'Validación de planillas de cálculo: Evaluación de Riesgo, Protocolo de Validación e Informe de Validación de la planilla.'],
             ['FRS', 'Functional Requirements Specification — documento que detalla las funciones específicas que el sistema debe ejecutar para cumplir la URS.'],
             ['GAMP 5', 'Good Automated Manufacturing Practice (Second Edition 2022). Marco de referencia para validación de sistemas computarizados GxP.'],
             ['GxP', 'Conjunto de "Buenas Prácticas" regulatorias (GMP, GLP, GCP, etc.) aplicables al sector farmacéutico.'],
@@ -551,7 +732,7 @@
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const firstDoc = packageDocs[0];
-        const gampCat = (firstDoc && firstDoc.data && firstDoc.data.document && firstDoc.data.document.gampCategory) || 'GAMP no declarado';
+        const gampCat = (firstDoc && firstDoc.data && firstDoc.data.document && firstDoc.data.document.gampCategory) || 'Categoría GAMP no informada';
         const out = [];
 
         out.push(...tituloPreliminar('MARCO REGULATORIO APLICADO', 'book-pre-marco'));
@@ -651,22 +832,47 @@
     // ====================================================================
     // PREFACIO
     // ====================================================================
-    function buildPreface(packageDocs, opts) {
+    // El prefacio dice lo que contiene ESTE PDF: libro completo (Tomo I y Tomo II), solo el Tomo I (ciclo) o solo el Tomo II (anexos).
+    function buildPreface(tomo1, tomo2, opts) {
+        opts = opts || {};
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
-        const hasLibroFirmas = packageDocs.some(d => d.type === 'LIBRO_FIRMAS');
+        const hayT1 = tomo1.length > 0, hayT2 = tomo2.length > 0;
+        const hasLibroFirmas = tomo1.some(d => d.type === 'LIBRO_FIRMAS');
         const registroBullet = hasLibroFirmas
             ? { text: 'Registro de Firmas — Etapas NCR: firmas por etapa de los reportes de No Conformidad, si los hay.' }
-            : { text: 'Registro Maestro de Firmas: matriz consolidada de todas las firmas electrónicas del ciclo.' };
+            : { text: 'Registro Maestro de Firmas: matriz consolidada de las firmas electrónicas selladas de los documentos de este PDF.' };
         const libroFirmasBullet = { text: 'Libro de Firmas: primer capítulo de la cascada -- declaración de conformidad de firma electrónica y firmas de cada documento sellado, con hash completo.' };
+
+        let intro, alcance;
+        if (hayT1 && hayT2) {
+            intro = 'Este Libro de Validación consolida en un único documento navegable la evidencia del ciclo de validación del sistema: el Tomo I (los documentos del ciclo, en orden de fase) y el Tomo II (los anexos de ejecución con la evidencia capturada), más el registro de las firmas electrónicas selladas que los acompañan.';
+            alcance = 'Este PDF contiene el libro completo: Tomo I y Tomo II.';
+        } else if (hayT1) {
+            intro = 'Este PDF contiene el Tomo I del Libro de Validación: los documentos del ciclo de validación del sistema, en orden de fase, más el registro de las firmas electrónicas selladas que los acompañan.';
+            alcance = opts.tomo === 1
+                ? 'Los anexos de ejecución con la evidencia (Tomo II) no están en este PDF: se emiten por separado.'
+                : 'El paquete no incluye anexos de ejecución (Tomo II).';
+        } else {
+            intro = 'Este PDF contiene el Tomo II del Libro de Validación: los anexos de ejecución con la evidencia capturada durante la ejecución de los protocolos.';
+            alcance = 'El ciclo documental (Tomo I) no está en este PDF: se emite por separado.';
+        }
+        const estructura = [
+            { text: 'Tabla de Contenidos: mapa navegable de todas las secciones del libro con números de página y links directos.' },
+            { text: 'Índice Maestro: lista de los documentos de este PDF con código, versión, fechas y fase del ciclo.' },
+            registroBullet
+        ];
+        if (hayT1 && hasLibroFirmas) estructura.push(libroFirmasBullet);
+        if (hayT1) estructura.push({ text: 'Tomo I — Ciclo de validación: cada documento del paquete, completo y en orden de fase, abriendo con su propia portada.' });
+        if (hayT2) estructura.push({ text: 'Tomo II — Anexos de ejecución: cada anexo con su evidencia, abriendo con su propia portada.' });
         return [
             ...tituloPreliminar('PREFACIO', 'book-pre-prefacio'),
             {
-                text: 'Este Libro de Validación consolida en un único documento navegable la totalidad de la evidencia del ciclo de validación del sistema. Contiene la cascada completa de los documentos producidos — desde el análisis de riesgo de alto nivel hasta el reporte maestro de cierre — más el registro consolidado de firmas electrónicas que las acompañan.',
+                text: intro,
                 fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
             },
             {
-                text: 'La compilación está diseñada para ser presentada ante auditoría regulatoria como un entregable único. El índice maestro permite navegación directa a cada sección. La numeración de páginas es global y consecutiva. Cada documento conserva su estructura, firmas y decisiones formales originales.',
+                text: alcance + ' La compilación está diseñada para presentarse ante auditoría regulatoria. El índice permite navegar a la portada de cada documento. La numeración de páginas es continua en todo el PDF. Cada documento conserva su estructura, firmas y decisiones formales originales.',
                 fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
             },
             {
@@ -674,17 +880,11 @@
                 fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
             },
             {
-                text: 'Estructura del libro:',
+                text: 'Estructura de este PDF:',
                 fontSize: T.tamano.sub, bold: true, color: C.primary, margin: [0, 8, 0, 6]
             },
             {
-                ol: [
-                    { text: 'Tabla de Contenidos: mapa navegable de todas las secciones del libro con números de página y links directos.' },
-                    { text: 'Índice Maestro: lista de todos los documentos del paquete con código, versión, fechas y fase del ciclo.' },
-                    registroBullet,
-                    ...(hasLibroFirmas ? [libroFirmasBullet] : []),
-                    { text: 'Cascada Documental: cada documento del paquete renderizado completo, en orden canónico (HLRA → VP → URS → ... → VSR).' }
-                ],
+                ol: estructura,
                 fontSize: T.tamano.cuerpo, margin: [0, 0, 0, 10]
             },
             { text: '', pageBreak: 'after' }
@@ -864,7 +1064,7 @@
                 }
                 const label = String(idx + 1).padStart(2, '0');
                 const titulo = getDocTitle(doc);
-                content.push(tocRow(label, `${doc.type} — ${titulo.slice(0, 55)}`, 'book-doc-' + idx, pageNum, isApprox, 0, false));
+                content.push(tocRow(label, `${doc.type} — ${titulo}`, 'book-doc-' + idx, pageNum, isApprox, 0, false));
             });
         }
 
@@ -884,7 +1084,7 @@
                 }
                 const label = 'AEX ' + toRoman(idx + 1);
                 const titulo = getDocTitle(doc);
-                content.push(tocRow(label, `${doc.type} — ${titulo.slice(0, 55)}`, 'book-aex-' + idx, pageNum, isApprox, 0, false));
+                content.push(tocRow(label, `${doc.type} — ${titulo}`, 'book-aex-' + idx, pageNum, isApprox, 0, false));
             });
         }
 
@@ -908,61 +1108,63 @@
     // ====================================================================
     // ÍNDICE MAESTRO
     // ====================================================================
-    function buildMasterIndex(packageDocs) {
+    function buildMasterIndex(packageDocs, refDoc) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const out = [];
 
         out.push(...tituloPreliminar('ÍNDICE MAESTRO', 'book-pre-indice'));
         out.push({
-            text: 'Listado completo de los documentos del paquete con código, versión, fechas y fase del ciclo. Cada entrada es navegable.',
+            text: 'Listado completo de los documentos de este PDF con código, versión, fechas y fase del ciclo. Cada código enlaza a la portada de su documento.',
             fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
         });
 
-        // Tabla de índice
+        // Tabla de índice (7 columnas: letra y relleno de las tablas medias del tema)
+        const med = T.tabla(7);
+        const fs = med.fontSize;
         const body = [[
-            tb.vsTh('#', { alignment: 'center' }),
-            tb.vsTh('Fase'),
-            tb.vsTh('Código'),
-            tb.vsTh('Título'),
-            tb.vsTh('Ver', { alignment: 'center' }),
-            tb.vsTh('Creación', { alignment: 'center' }),
-            tb.vsTh('Aprobación', { alignment: 'center' })
+            tb.vsTh('#', { alignment: 'center', fontSize: fs }),
+            tb.vsTh('Fase', { fontSize: fs }),
+            tb.vsTh('Código', { fontSize: fs }),
+            tb.vsTh('Título', { fontSize: fs }),
+            tb.vsTh('Ver', { alignment: 'center', fontSize: fs }),
+            tb.vsTh('Creación', { alignment: 'center', fontSize: fs }),
+            tb.vsTh('Aprobación', { alignment: 'center', fontSize: fs })
         ]];
 
         packageDocs.forEach((doc, idx) => {
             const bg = T.cebra(idx);
-            const fase = PHASE_LABELS[doc.type] || doc.type;
+            // El enlace apunta a un ancla que existe en ESTE pdf (el documento esta en el tomo que se arma) o no hay enlace.
+            const ref = refDoc ? refDoc(doc) : null;
+            const celdaCodigo = tb.vsTd(getDocCode(doc), { fillColor: bg, fontSize: fs, bold: true });
+            if (ref) {
+                if (ref.pagina != null) celdaCodigo.linkToPage = ref.pagina; else celdaCodigo.linkToDestination = ref.anchor;
+                celdaCodigo.color = T.color.secundario;
+                celdaCodigo.decoration = 'underline';
+            }
             body.push([
-                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.tabla, color: C.primary }),
-                tb.vsTd(doc.type, { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.tabla, color: C.primary }),
-                {
-                    text: getDocCode(doc),
-                    fillColor: bg, fontSize: T.tamano.tabla, bold: true,
-                    linkToDestination: 'book-doc-' + idx,
-                    color: T.color.secundario,
-                    decoration: 'underline'
-                },
-                tb.vsTd(getDocTitle(doc).slice(0, 50), { fillColor: bg, fontSize: T.tamano.tabla, italics: true }),
-                tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
-                tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
-                tb.vsTd(getDocApprovalDate(doc), { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico })
+                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: fs, color: C.primary }),
+                tb.vsTd(doc.type, { fillColor: bg, bold: true, fontSize: fs, color: C.primary }),
+                celdaCodigo,
+                tb.vsTd(getDocTitle(doc), { fillColor: bg, fontSize: fs, italics: true }),
+                tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
+                tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
+                tb.vsTd(getDocApprovalDate(doc), { fillColor: bg, alignment: 'center', fontSize: fs })
             ]);
         });
 
         out.push({
-            // widths: 20+30+75+125+28+50+55 = 383pt (cabe holgado en 455pt utiles A4)
             table: {
-                widths: tb.vsScaleWidths([18, 27, 68, 113, 25, 45, 50]),
+                widths: tb.vsScaleWidths([16, 34, 74, 112, 28, 46, 52], med.padTotal),
                 body, headerRows: 1
             },
-            layout: tb.vsTableLayout(),
+            layout: T.layout(med.layout),
             margin: [0, 0, 0, 12]
         });
 
         out.push({
-            text: 'Click en el código del documento para navegar al inicio de su sección dentro del libro.',
-            fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'center',
+            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas.',
+            fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify',
             margin: [0, 0, 0, 0]
         });
 
@@ -997,58 +1199,35 @@
         out.push({
             text: hasLibroFirmas
                 ? 'Consolidación de las firmas por etapa de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). Las firmas generales de cada documento del ciclo están en el capítulo "Libro de Firmas", no acá.'
-                : 'Consolidación de todas las firmas electrónicas registradas en el ciclo de validación. Cada fila vincula una firma con su documento, persona firmante, rol y fecha.',
+                : 'Consolidación de las firmas electrónicas selladas de los documentos de este PDF (revisión y aprobación) y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y el comienzo de la huella SHA-256 de lo sellado. El documento sin firmas selladas figura como «Sin firmas registradas».',
             fontSize: T.tamano.cuerpo, alignment: 'justify', italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
         });
 
-        const allFirmas = [];
+        // Filas: { docCode, rol, nombre, fase, fechaTxt, huella, sinFirmas }
+        const filas = [];
         packageDocs.forEach(doc => {
-            const data = doc.data;
+            if (doc.type === 'LIBRO_FIRMAS') return;
             const docCode = getDocCode(doc);
-            // tabla-firmas-final: solo si NO hay capítulo LIBRO_FIRMAS que ya la cubra.
+            let aporto = false;
             if (!hasLibroFirmas) {
-                const tff = (data.secciones || []).find(s => s.tipo === 'tabla-firmas-final');
-                if (tff && Array.isArray(tff.firmas)) {
-                    tff.firmas.forEach(f => {
-                        if (f.nombre && f.fecha) {
-                            allFirmas.push({
-                                docCode, docTipo: doc.type,
-                                rol: f.rol, nombre: f.nombre, iniciales: f.iniciales,
-                                fecha: f.fecha,
-                                hashRef: f._signatureHashRef || '',
-                                signedAt: f._signedAt || ''
-                            });
-                        }
-                    });
-                }
-            }
-            // NCR: firmas por sección gated -- siempre se recolectan, con o sin LIBRO_FIRMAS.
-            if (doc.type === 'NCR') {
-                ['ncr-registro-hallazgos', 'ncr-analisis-causa', 'ncr-plan-capa', 'ncr-cierre-aprobacion'].forEach(t => {
-                    const sec = (data.secciones || []).find(s => s.tipo === t);
-                    if (sec && Array.isArray(sec.firmas)) {
-                        sec.firmas.forEach(f => {
-                            if (f.nombre && f.fecha) {
-                                allFirmas.push({
-                                    docCode: docCode + ' / ' + t.replace('ncr-', ''),
-                                    docTipo: 'NCR-section',
-                                    rol: f.rol, nombre: f.nombre, iniciales: f.iniciales,
-                                    fecha: f.fecha,
-                                    hashRef: f._signatureHashRef || '',
-                                    signedAt: f._signedAt || ''
-                                });
-                            }
-                        });
-                    }
+                firmasDelDocumento(doc).forEach(f => {
+                    aporto = true;
+                    filas.push({ docCode: docCode, rol: f.rol, nombre: f.nombre, fase: f.fase === 'aprobacion' ? 'Aprobación' : 'Revisión', fechaTxt: f.fechaTxt, huella: f.huella, sellada: f.sellada });
                 });
             }
+            firmasEtapasNcr(doc).forEach(f => {
+                aporto = true;
+                filas.push({ docCode: docCode + ' / ' + f.etapa, rol: f.rol, nombre: f.nombre, fase: 'Etapa NCR', fechaTxt: f.fechaTxt, huella: f.huella, sellada: !!f.huella });
+            });
+            if (!aporto && !hasLibroFirmas) filas.push({ docCode: docCode, sinFirmas: true });
         });
+        const firmas = filas.filter(f => !f.sinFirmas);
 
-        if (allFirmas.length === 0) {
+        if (firmas.length === 0 && (hasLibroFirmas || filas.length === 0)) {
             out.push({
                 text: hasLibroFirmas
                     ? 'Sin firmas de etapa NCR en este proyecto (no hay documentos NCR, o ninguno tiene firmas de etapa registradas).'
-                    : 'Sin firmas registradas en el ciclo.',
+                    : 'Sin firmas registradas.',
                 fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center',
                 fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12]
             });
@@ -1057,9 +1236,10 @@
         }
 
         // KPIs arriba
-        const personasUnicas = new Set(allFirmas.map(f => f.nombre.trim().toLowerCase())).size;
-        const docsConFirmas = new Set(allFirmas.map(f => f.docCode.split(' / ')[0])).size;
-        const conHash = allFirmas.filter(f => f.hashRef).length;
+        const personasUnicas = new Set(firmas.map(f => String(f.nombre).trim().toLowerCase())).size;
+        const docsConFirmas = new Set(firmas.map(f => f.docCode.split(' / ')[0])).size;
+        const docsTotales = packageDocs.filter(d => d.type !== 'LIBRO_FIRMAS').length;
+        const conHuella = firmas.filter(f => f.huella).length;
 
         const kpi = (label, value, color) => ({
             stack: [
@@ -1072,48 +1252,61 @@
             table: {
                 widths: ['*', '*', '*', '*'],
                 body: [[
-                    kpi('Total firmas', allFirmas.length, C.primary),
-                    kpi('Documentos firmados', docsConFirmas, C.primary),
+                    kpi('Total firmas', firmas.length, C.primary),
+                    kpi('Documentos con firmas', docsConFirmas + ' de ' + docsTotales, C.primary),
                     kpi('Personas firmantes', personasUnicas, C.primary),
-                    kpi('Con hash 21 CFR', conHash, conHash > 0 ? T.color.ok : T.color.textoTenue)
+                    kpi('Con huella SHA-256', conHuella, conHuella > 0 ? T.color.ok : T.color.textoTenue)
                 ]]
             },
             layout: tb.vsTableLayout(),
             margin: [0, 0, 0, 12]
         });
 
-        // Tabla de firmas
+        // Tabla de firmas (7 columnas)
+        const med = T.tabla(7);
+        const fs = med.fontSize;
         const body = [[
-            tb.vsTh('#', { alignment: 'center' }),
-            tb.vsTh('Documento'),
-            tb.vsTh('Rol'),
-            tb.vsTh('Nombre'),
-            tb.vsTh('Inic.', { alignment: 'center' }),
-            tb.vsTh('Fecha', { alignment: 'center' }),
-            tb.vsTh('Hash-Ref', { alignment: 'center' })
+            tb.vsTh('#', { alignment: 'center', fontSize: fs }),
+            tb.vsTh('Documento', { fontSize: fs }),
+            tb.vsTh('Rol', { fontSize: fs }),
+            tb.vsTh('Nombre', { fontSize: fs }),
+            tb.vsTh('Fase', { fontSize: fs }),
+            tb.vsTh('Fecha', { alignment: 'center', fontSize: fs }),
+            tb.vsTh('Huella SHA-256', { fontSize: fs })
         ]];
-        allFirmas.forEach((f, idx) => {
+        let n = 0;
+        filas.forEach((f, idx) => {
             const bg = T.cebra(idx);
+            if (f.sinFirmas) {
+                body.push([
+                    tb.vsTd('·', { fillColor: bg, alignment: 'center', fontSize: fs, color: C.textSoft }),
+                    tb.vsTd(f.docCode, { fillColor: bg, fontSize: fs, bold: true }),
+                    tb.vsTd('Sin firmas registradas', { fillColor: bg, fontSize: fs, italics: true, color: C.textSoft, colSpan: 5 }),
+                    {}, {}, {}, {}
+                ]);
+                return;
+            }
+            n++;
             body.push([
-                tb.vsTd(String(idx + 1), { fillColor: bg, alignment: 'center', bold: true, fontSize: T.tamano.chico, color: C.primary }),
-                tb.vsTd(f.docCode, { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
-                tb.vsTd(f.rol, { fillColor: bg, fontSize: T.tamano.chico }),
-                tb.vsTd(f.nombre, { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
-                tb.vsTd(f.iniciales || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico, bold: true, color: C.primary }),
-                tb.vsTd(f.fecha, { fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
-                tb.vsTd(f.hashRef ? f.hashRef.substring(0, 10) : '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.micro, italics: true, color: f.hashRef ? T.color.ok : C.textSoft })
+                tb.vsTd(String(n), { fillColor: bg, alignment: 'center', bold: true, fontSize: fs, color: C.primary }),
+                tb.vsTd(f.docCode, { fillColor: bg, fontSize: fs, bold: true }),
+                tb.vsTd(f.rol || NO_INFORMADO, { fillColor: bg, fontSize: fs }),
+                tb.vsTd(f.nombre, { fillColor: bg, fontSize: fs, bold: true }),
+                tb.vsTd(f.fase, { fillColor: bg, fontSize: fs }),
+                tb.vsTd(f.fechaTxt || NO_INFORMADA, { fillColor: bg, alignment: 'center', fontSize: fs }),
+                tb.vsTd(f.huella ? String(f.huella).substring(0, 12) : (f.sellada ? NO_INFORMADA : 'Sin sellar'), { fillColor: bg, fontSize: T.tamano.micro, italics: true, color: f.huella ? T.color.ok : C.textSoft })
             ]);
         });
 
         out.push({
-            // widths: 20+85+85+95+25+45+50 = 405pt (cabe holgado en 455pt utiles A4)
-            table: { widths: tb.vsScaleWidths([20, 85, 85, 95, 25, 45, 50]), body, headerRows: 1 },
-            layout: tb.vsTableLayout(),
+            table: { widths: tb.vsScaleWidths([14, 80, 66, 90, 46, 52, 56], med.padTotal), body, headerRows: 1 },
+            layout: T.layout(med.layout),
             margin: [0, 0, 0, 8]
         });
 
         out.push({
-            text: `Total: ${allFirmas.length} firma(s) registrada(s) por ${personasUnicas} persona(s) en ${docsConFirmas} documento(s) del ciclo. ${conHash > 0 ? `${conHash} firma(s) con hash criptográfico verificable (21 CFR Part 11).` : ''}`,
+            text: 'Total: ' + firmas.length + ' firma(s) registrada(s) por ' + personasUnicas + ' persona(s) en ' + docsConFirmas + ' documento(s) de ' + docsTotales + '. ' +
+                (conHuella > 0 ? conHuella + ' firma(s) con huella SHA-256 del documento sellado (21 CFR Part 11); la huella completa figura en las firmas de cada documento.' : 'Ninguna firma tiene huella de un documento sellado.'),
             fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 0]
         });
 
@@ -1185,7 +1378,7 @@
         const idxBody = aexDocs.map((doc, i) => [
             { text: 'Anexo ' + toRoman(i + 1), fontSize: T.tamano.cuerpo, color: T.color.blanco, bold: true, alignment: 'right', margin: [0, 4, 8, 4] },
             { text: getDocCode(doc), fontSize: T.tamano.cuerpo, color: T.color.blanco, margin: [0, 4, 6, 4] },
-            { text: getDocTitle(doc).slice(0, 50), fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimario, margin: [0, 4, 0, 4] }
+            { text: getDocTitle(doc), fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimario, margin: [0, 4, 0, 4] }
         ]);
         content.push({
             table: { widths: [75, 110, '*'], body: idxBody },
@@ -1323,7 +1516,9 @@
         // 1) Portada azul del libro
         content.push(...buildBookCover(allDocs, opts));
         // 2) Prefacio
-        content.push(...buildPreface(allDocs, opts));
+        const prefacio = buildPreface(tomo1, tomo2, opts);
+        prefacio.splice(prefacio.length - 1, 0, ...buildDictamenBlock(opts));   // antes del salto de pagina final
+        content.push(...prefacio);
         // 3) Glosario
         content.push(...buildGlosario());
         // 4) Marco regulatorio aplicado
@@ -1332,8 +1527,19 @@
         //    En la 1ra pasada (opts._chapterMap vacío) usa páginas estimadas.
         //    En la 2da pasada (opts._chapterMap poblado) usa páginas reales.
         content.push(...buildBookTOC(tomo1, tomo2, opts));
-        // 6) Índice maestro (incluye ambos tomos)
-        content.push(...buildMasterIndex(allDocs));
+        // 6) Índice maestro (los documentos de este PDF; cada fila enlaza a un ancla que existe en el, con la pagina real en la 2da pasada)
+        const paginaReal = {};
+        Object.keys(opts._chapterMap || {}).forEach(pn => {
+            const ch = opts._chapterMap[pn];
+            paginaReal[(ch.tomo === 2 ? 'aex-' : 'doc-') + ch.idx] = parseInt(pn, 10);
+        });
+        const refDoc = (doc) => {
+            let i = tomo1.indexOf(doc), clave = null;
+            if (i >= 0) clave = 'doc-' + i;
+            else { i = tomo2.indexOf(doc); if (i >= 0) clave = 'aex-' + i; }
+            return clave ? { anchor: 'book-' + clave, pagina: paginaReal[clave] != null ? paginaReal[clave] : null } : null;
+        };
+        content.push(...buildMasterIndex(allDocs, refDoc));
         // 7) Registro maestro de firmas (firmas de TODOS los docs, ambos tomos)
         content.push(...buildMasterSignatureRegistry(allDocs));
 
@@ -1671,7 +1877,7 @@
 
         const pkgCode = (packageDocs[0] && packageDocs[0].data && packageDocs[0].data.package && packageDocs[0].data.package.code) || 'PKG';
         const tomoSuffix = opts.tomo === 1 ? '_TomoI_Ciclo' : opts.tomo === 2 ? '_TomoII_Anexos' : '';
-        const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${VS.aexCustodia ? VS.aexCustodia.fechaLocal() : new Date().toISOString().split('T')[0]}.pdf`;
+        const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${fechaLocalISO(new Date())}.pdf`;
 
         return new Promise((resolve, reject) => {
             try {
@@ -1705,15 +1911,8 @@
         const all = [...tomo1, ...tomo2];
         let firmas = 0;
         all.forEach(doc => {
-            const tff = (doc.data && doc.data.secciones || []).find(s => s.tipo === 'tabla-firmas-final');
-            if (tff && Array.isArray(tff.firmas)) firmas += tff.firmas.filter(f => f.nombre && f.fecha).length;
-            // NCR sub-firmas
-            if (doc.type === 'NCR') {
-                ['ncr-registro-hallazgos','ncr-analisis-causa','ncr-plan-capa','ncr-cierre-aprobacion'].forEach(t => {
-                    const s = (doc.data.secciones || []).find(x => x.tipo === t);
-                    if (s && Array.isArray(s.firmas)) firmas += s.firmas.filter(f => f.nombre && f.fecha).length;
-                });
-            }
+            if (doc.type === 'LIBRO_FIRMAS') return;
+            firmas += firmasDelDocumento(doc).length + firmasEtapasNcr(doc).length;
         });
         return {
             totalDocs: all.length,
@@ -1732,5 +1931,8 @@
     VS.bookBuilder.stats = stats;
     VS.bookBuilder.PHASE_ORDER = PHASE_ORDER;
     VS.bookBuilder.PHASE_LABELS = PHASE_LABELS;
+    VS.bookBuilder.sortPackageDocs = sortPackageDocs;
+    VS.bookBuilder.resumirDictamenes = resumirDictamenes;
+    VS.bookBuilder.firmasDelDocumento = firmasDelDocumento;
 
 })(window);

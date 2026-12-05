@@ -282,10 +282,93 @@
     // FLOWS DE ALTO NIVEL — coordinan loading + preview
     // ============================================================
 
+    // ── Datos VIVOS del proyecto ──
+    // `tests` es un `let` de logica-modular.js (no hay window.tests): el estado de pantalla sale de estadoVivoDelProyecto(),
+    // sincrona y pura (las evidencias traen hasImage aunque la imagen no este en memoria).
+    function estadoVivo() {
+        try { return typeof global.estadoVivoDelProyecto === 'function' ? global.estadoVivoDelProyecto() : null; } catch (e) { return null; }
+    }
+    const tieneImagen = (ev) => !!ev && !ev.isEmpty && !!(ev.hasImage || ev.image);
+
+    /** Regenera el anexo de evidencias (AEX) con las evidencias ACTUALES: uno por protocolo con evidencias con imagen, con el
+     *  mismo camino que "Exportar AEX" (buildAexFromGestor, que baja las imagenes que falten). Si no hay evidencias con imagen
+     *  (o no se pudo armar ninguno), devuelve el paquete tal cual: queda el AEX guardado. */
+    async function regenerarAexConEvidencias(pkg) {
+        if (typeof global.drpBuildAexFromGestor !== 'function') return pkg;
+        const vivo = estadoVivo();
+        if (!vivo || !Array.isArray(vivo.tests)) return pkg;
+        const protoDe = (t) => { const g = (vivo.groups || []).find(x => x.id === t.groupId); return g ? g.protocolId : null; };
+        const protocolos = (vivo.protocols || []).filter(p => vivo.tests.some(t => protoDe(t) === p.id && (t.evidences || []).some(tieneImagen)));
+        if (protocolos.length === 0) return pkg;
+
+        const activoAntes = typeof global.getProtocoloActivo === 'function' ? global.getProtocoloActivo() : null;
+        const nuevos = [];
+        try {
+            for (const p of protocolos) {
+                if (typeof global.setProtocoloActivo === 'function') global.setProtocoloActivo(p.id);
+                try {
+                    const aexDinamico = await global.drpBuildAexFromGestor();
+                    if (aexDinamico && aexDinamico.type === 'AEX') {
+                        const doc = aexDinamico.document || {};
+                        nuevos.push({
+                            type: 'AEX',
+                            code: doc.code || 'AEX',
+                            version: doc.version || '',
+                            title: doc.titleEs || 'Anexo de Ejecución',
+                            data: aexDinamico,
+                            fileName: 'aex-vivo.json'
+                        });
+                    }
+                } catch (e) {
+                    console.warn('[book-preview] No se pudo regenerar el AEX del protocolo ' + (p.code || p.id) + ':', e);
+                }
+            }
+        } finally {
+            if (activoAntes != null && typeof global.setProtocoloActivo === 'function') global.setProtocoloActivo(activoAntes);
+        }
+        if (nuevos.length === 0) return pkg;
+        console.info('[book-preview] AEX regenerado con las evidencias actuales (' + nuevos.length + ' protocolo(s)).');
+        // el estado vivo reemplaza al AEX guardado
+        return pkg.filter(d => d.type !== 'AEX').concat(nuevos);
+    }
+
+    /** Dictamenes que el administrador confirmo por protocolo (GET /api/projects/{id}/dictamenes), para el libro:
+     *  { consultado, protocolos: [{ rotulo, estado, etiqueta, por, cuando }] }. Si no se puede consultar (sin proyecto, sin red,
+     *  sin permiso o servidor viejo) consultado=false: el libro dice "Dictamen no disponible", nunca un veredicto. */
+    async function consultarDictamenes() {
+        const noDisponible = { consultado: false, protocolos: [] };
+        try {
+            const pid = VS.projects && VS.projects.getActiveId && VS.projects.getActiveId();
+            const almacen = global.VS && global.VS.Storage;
+            if (!pid || !almacen || typeof almacen.fetchDictamenes !== 'function' || typeof global._pdfInfoProtocolos !== 'function' || typeof PDF_DICTAMENES === 'undefined') return noDisponible;
+            if (typeof global.vsVaciarGuardadoPendiente === 'function') await global.vsVaciarGuardadoPendiente();
+            const vivo = estadoVivo();
+            if (!vivo) return noDisponible;
+            const confs = await almacen.fetchDictamenes(pid);
+            if (confs === null || confs === undefined) return noDisponible;
+            const p = JSON.parse(JSON.stringify(vivo));
+            const ses = { protocols: p.protocols || [], groups: p.groups || [], tests: p.tests || [], packageDocs: Array.isArray(p.packageDocs) ? p.packageDocs : [] };
+            const infos = global._pdfInfoProtocolos(ses, ses.tests, confs);
+            return {
+                consultado: true,
+                protocolos: infos.map(i => ({
+                    rotulo: i.rotulo,
+                    estado: i.estado,
+                    etiqueta: i.estado === 'vigente' && i.confirmacion ? PDF_DICTAMENES[i.confirmacion.valor] || '' : '',
+                    por: i.confirmacion ? (i.confirmacion.porNombre || '') : '',
+                    cuando: i.confirmacion ? i.confirmacion.cuando : null
+                }))
+            };
+        } catch (e) {
+            console.warn('[book-preview] No se pudieron consultar los dictámenes:', e);
+            return noDisponible;
+        }
+    }
+
     /** Helper interno: ejecuta generate() con feedback visual del loading.
      *  tomo: undefined | 1 | 2  · openInline: true → preview · download por default */
     async function runBookWithLoading(tomo, mode) {
-        const pkg = (global.packageDocs || []).slice(); // copia para no mutar el original
+        let pkg = (global.packageDocs || []).slice(); // copia para no mutar el original
         if (!Array.isArray(pkg) || pkg.length === 0) {
             alert('No hay paquete documental cargado.');
             return;
@@ -296,11 +379,6 @@
         // que buildCoverPage/buildPageHeader la muestren en cada capítulo del libro también.
         const _partnerBranding = typeof VS.fetchPartnerBranding === 'function'
             ? await VS.fetchPartnerBranding() : null;
-        if (_partnerBranding) {
-            for (let i = 0; i < pkg.length; i++) {
-                pkg[i] = Object.assign({}, pkg[i], { data: Object.assign({}, pkg[i].data, { _partnerBranding }) });
-            }
-        }
 
         // ── Mostrar formulario de portada personalizable ANTES de compilar ──
         const coverCfg = await showBookCoverConfig();
@@ -315,39 +393,14 @@
             VS.bookLoading.step('prep', 'Recolectando documentos del paquete...');
             await VS.bookLoading.yield();
 
-            // Si hay tests con evidencias reales en el runtime, regenerar el AEX
-            // dinámicamente y reemplazar el AEX estático del paquete.
-            if (tomo !== 1 && typeof global.drpBuildAexFromGestor === 'function') {
-                const runtimeTests = global.tests || [];
-                const testsConFotos = runtimeTests.filter(t =>
-                    Array.isArray(t.evidences) && t.evidences.some(ev => !ev.isEmpty && ev.image));
-                if (testsConFotos.length > 0) {
-                    try {
-                        const aexDinamico = await global.drpBuildAexFromGestor();
-                        if (aexDinamico && aexDinamico.type === 'AEX') {
-                            // Reemplazar o agregar AEX en la copia del paquete
-                            const aexIdx = pkg.findIndex(d => d.type === 'AEX');
-                            const aexEntry = {
-                                type: 'AEX',
-                                code: (aexDinamico.document && aexDinamico.document.code) || 'AEX-LIVE',
-                                version: '1.0',
-                                title: (aexDinamico.document && aexDinamico.document.titleEs) || 'Anexo de Ejecución',
-                                data: aexDinamico,
-                                fileName: 'aex-live.json',
-                                loadedAt: new Date().toISOString()
-                            };
-                            if (aexIdx >= 0) pkg[aexIdx] = aexEntry;
-                            else pkg.push(aexEntry);
-                            console.info(`[book-preview] AEX regenerado con ${testsConFotos.length} TC(s) con evidencias reales.`);
-                        }
-                    } catch (e) {
-                        console.warn('[book-preview] No se pudo regenerar AEX dinámico:', e);
-                    }
-                }
+            // Con evidencias actuales (aunque su imagen no este en memoria), el AEX se regenera y reemplaza al guardado.
+            if (tomo !== 1) pkg = await regenerarAexConEvidencias(pkg);
+            if (_partnerBranding) {
+                pkg = pkg.map(d => Object.assign({}, d, { data: Object.assign({}, d.data, { _partnerBranding }) }));
             }
 
             const stats = VS.bookBuilder.stats(pkg);
-            const decisionGlobal = stats.totalDocs >= 10 ? 'SISTEMA VALIDADO' : 'COMPILACIÓN EN CURSO';
+            const dictamenes = await consultarDictamenes();
 
             VS.bookLoading.step('prelim', 'Construyendo portada, prefacio, glosario y marco regulatorio...');
             await VS.bookLoading.yield();
@@ -366,11 +419,10 @@
             await VS.bookLoading.yield();
 
             const opts = {
-                decisionGlobal: decisionGlobal,
-                periodoCiclo: '',
                 tomo: tomo,
                 openInline: mode === 'preview',
                 _stats: stats,
+                dictamenes: dictamenes,
                 // ── Datos de la portada personalizada ──
                 coverCliente:     coverCfg.cliente     || '',
                 coverVersion:     coverCfg.version     || '',
@@ -390,6 +442,9 @@
             alert('Error generando libro:\n\n' + e.message);
         }
     }
+
+    VS.bookPreview.regenerarAexConEvidencias = regenerarAexConEvidencias;
+    VS.bookPreview.consultarDictamenes = consultarDictamenes;
 
     // ── API global expuesta ──
     global.previewBookInline       = () => runBookWithLoading(undefined, 'preview');
