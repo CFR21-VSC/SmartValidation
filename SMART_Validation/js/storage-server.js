@@ -109,11 +109,13 @@
   // Un 502 o 504 es el proxy diciendo que el servidor no está (por ejemplo, reiniciando): cuenta como conexión caída.
   const _llega = (res) => res.status !== 502 && res.status !== 504;
 
-  async function _apiFetch(method, path, body, topeMs) {
+  // `meta` (opcional): si se pasa, al volver null queda meta.tiempo = true cuando el pedido se cortó por el tope de espera
+  // (el servidor pudo haberlo recibido y aplicado) y false cuando no hubo respuesta por falta de red.
+  async function _apiFetch(method, path, body, topeMs, meta) {
     const ctl = new AbortController();
     const tope = topeMs || _topeDe(path);
-    let reloj = null;
-    const armar = () => { clearTimeout(reloj); reloj = setTimeout(() => ctl.abort(), tope); };
+    let reloj = null, vencio = false;
+    const armar = () => { clearTimeout(reloj); reloj = setTimeout(() => { vencio = true; ctl.abort(); }, tope); };
     const parar = () => { clearTimeout(reloj); reloj = null; };
     try {
       const opts = {
@@ -150,6 +152,7 @@
       return { status: res.status, data: json };
     } catch (_) {
       _marcarRed(false);
+      if (meta) meta.tiempo = vencio;
       return null;   // server unreachable (o sin respuesta dentro del tope) — caller handles gracefully
     } finally {
       parar();
@@ -166,6 +169,7 @@
 
   // ── Public API ──────────────────────────────────────────────────────────────
 
+  const _porTiempo = {};  // projectId -> true si un guardado completo se cortó por tiempo (el servidor pudo haberlo aplicado)
   const _conflicts = {};  // projectId -> true si el servidor rechazó una subida por copia atrasada
   const _inflightImg = {};  // ruta de imagen -> promesa en curso (evita pedir la misma imagen dos veces a la vez)
   const _dqueues = {};    // projectId -> cola de sincronizaciones por diferencias
@@ -350,6 +354,16 @@
     return Object.assign({}, snap, { packageDocs: _docsIndex(snap.packageDocs) });
   }
 
+  /** Tras un guardado cortado por tiempo y un 409 en el reintento: relee lo que tiene el servidor y lo compara con lo que se
+   *  intentaba guardar. {rev, updated_at} si es exactamente lo mismo; false si difiere; null si no se pudo consultar. */
+  async function _verificarGuardado(projectId, snapshot) {
+    const r = await _apiFetch("GET", `/api/projects/${encodeURIComponent(projectId)}/snapshot`);
+    if (!r) return null;
+    if (r.status !== 200 || !r.data || !r.data.ok || !r.data.snapshot) return false;
+    if (!_same(_sinDocs(_clean(r.data.snapshot)), _sinDocs(_clean(snapshot)))) return false;
+    return { rev: Number(r.data.rev) || 0, updated_at: r.data.updated_at };
+  }
+
   function _postSnapshot(projectId, snapshot, projectName, baseRev) {
     if (_pestanaAtrasada()) return Promise.resolve({ status: 0, data: { ok: false, stale: true } });
     // Conflicto ya detectado para este proyecto: no seguir intentando hasta que el usuario
@@ -357,8 +371,21 @@
     if (_conflicts[projectId]) return Promise.resolve({ status: 409, data: { ok: false, conflict: true } });
     const body = { snapshot: _sinDocs(snapshot), baseRev: Number(baseRev) || 0 };
     if (projectName) body.projectName = String(projectName);
-    return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot`, body)
-      .then((r) => {
+    const meta = {};
+    return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot`, body, undefined, meta)
+      .then(async (r) => {
+        if (!r && meta.tiempo) _porTiempo[projectId] = true;   // sin respuesta POR TIEMPO: el servidor pudo haberlo aplicado
+        if (r && r.status === 409 && r.data && r.data.conflict && _porTiempo[projectId]) {
+          // Un guardado anterior de este proyecto se cortó por tiempo: este 409 puede ser el eco de ese mismo guardado.
+          // Solo se da por guardado si el servidor tiene EXACTAMENTE lo que se intenta guardar; si no, es conflicto.
+          try { window.dispatchEvent(new CustomEvent("vs:guardado-verificando", { detail: { projectId } })); } catch (_) {}
+          const v = await _verificarGuardado(projectId, snapshot);
+          if (v === null) return null;   // no se pudo consultar: sin veredicto, se reintenta (nunca se declara éxito sin comprobar)
+          delete _porTiempo[projectId];
+          if (v) r = { status: 200, data: { ok: true, rev: v.rev, updated_at: v.updated_at, verificado: true } };
+        } else if (r) {
+          delete _porTiempo[projectId];
+        }
         if (r && r.status === 409 && r.data && r.data.conflict) {
           _conflicts[projectId] = true;
           try { window.dispatchEvent(new CustomEvent("vs:snapshot-conflict", { detail: { projectId } })); } catch (_) {}

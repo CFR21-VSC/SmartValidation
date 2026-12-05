@@ -2111,6 +2111,12 @@ document.addEventListener('DOMContentLoaded', async function () {
         try { _applyServerChangesToLive(ev.detail); } catch (e) { console.warn('[sync] no se pudo aplicar cambios del servidor:', e); }
     });
 
+    // Un guardado se cortó por tiempo y el reintento chocó (409): se relee el servidor para ver si ya tenía lo guardado.
+    // Mientras se comprueba no se habla de conflicto; si el servidor difiere, sale el aviso de conflicto de abajo.
+    window.addEventListener('vs:guardado-verificando', () => {
+        showNotification('El servidor tardó en responder; verificando…', 'info', 6000);
+    });
+
     // El servidor rechazó una subida porque la copia de este navegador (IndexedDB/localStorage) está
     // atrasada: se avisa y se ofrece bajar la versión del servidor. Nada se pisa en silencio.
     window.addEventListener('vs:snapshot-conflict', (ev) => {
