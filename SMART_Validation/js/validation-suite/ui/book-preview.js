@@ -417,13 +417,21 @@
         }
 
         const notify = global.showNotification || ((msg) => console.log('[tomoIII]', msg));
-        notify(`Generando Tomo III · ${stats.aexCount} AEX · ${stats.evidenciaCount} evidencia(s)...`);
+        const sinImagen = stats.evidenciaCount - stats.evidenciaConImagenCount;
+        notify(`Generando Tomo III · ${stats.aexCount} AEX · ${stats.evidenciaConImagenCount} evidencia(s) con imagen` +
+            (sinImagen > 0 ? ` (${sinImagen} sin imagen quedarán omitidas)` : '') + '...');
 
         try {
             const result = await VS.tomoIII.generate(pkg, {
                 onProgress: (msg) => notify(msg)
             });
-            notify(`Tomo III descargado: ${result.fileName} · ${result.manifest.stats.totalEvidencias} evidencia(s)`);
+            const ms = result.manifest.stats;
+            const falto = [];
+            if (ms.totalOmitidas > 0) falto.push(`${ms.totalOmitidas} evidencia(s) omitida(s) por no tener imagen (ver MANIFEST.json)`);
+            if (!result.manifest.indicePdf.generado) falto.push('sin INDICE_IMAGENES.pdf: ' + result.manifest.indicePdf.motivo);
+            if (result.manifest.huellas.noDisponibles > 0) falto.push('huella SHA-256 no disponible en ' + result.manifest.huellas.noDisponibles + ' archivo(s)');
+            notify(`Tomo III descargado: ${result.fileName} · ${ms.totalEvidencias} de ${ms.totalEvidenciasPaquete} evidencia(s) incluida(s)` +
+                (falto.length ? '. Atención: ' + falto.join('; ') : ''));
         } catch (e) {
             console.error('[tomoIII]', e);
             alert('Error generando Tomo III:\n\n' + e.message);

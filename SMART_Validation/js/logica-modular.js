@@ -5011,6 +5011,12 @@ async function executeZipExport() {
     const includeIndex = document.getElementById('zipIncludeIndex').checked;
     const folderId = document.getElementById('zipFolderChoice')?.value;
 
+    // Alcance «carpeta» sin carpeta elegida: no se exporta todo en silencio.
+    if (scope === 'folder' && (!folderId || !groups.some(g => g.id === folderId))) {
+        showNotification('Elegi la carpeta a exportar: con alcance «carpeta» hay que seleccionar una. No se exporto nada.', 'warning');
+        return;
+    }
+
     // Show progress
     const progressDiv = document.getElementById('zipProgress');
     const progressBar = document.getElementById('zipProgressBar');
@@ -5054,6 +5060,15 @@ async function executeZipExport() {
         }
 
         let processed = 0;
+        const faltantes = [];                       // evidencias cuya imagen no se pudo obtener: se declaran, no se pierden en silencio
+        const rutasUsadas = new Set();              // rutas ya escritas (en minuscula: Windows no distingue mayusculas al extraer)
+        const codigos = (window.ValidationSuite && window.ValidationSuite.aexCustodia && window.ValidationSuite.aexCustodia.codigosDeCasos)
+            ? window.ValidationSuite.aexCustodia.codigosDeCasos(testsToExport) : new Map();
+        const fechaLegible = (f) => {
+            if (!f) return '—';
+            const d = new Date(f);
+            return isNaN(d.getTime()) ? '—' : d.toLocaleString('es-AR');
+        };
         let indexContent = [];
         indexContent.push('═══════════════════════════════════════════════════════════════');
         indexContent.push('  INDICE DE TRAZABILIDAD - RAW DATA');
@@ -5074,9 +5089,17 @@ async function executeZipExport() {
             const safeFolder = folderName.replace(/[^a-zA-Z0-9_\- ]/g, '_').substring(0, 40);
             const safeTest = test.name.replace(/[^a-zA-Z0-9_\- ]/g, '_').substring(0, 40);
 
-            const basePath = `${safeProt}/${safeFolder}/${safeTest}`;
+            // Ruta unica por prueba: si otra ya ocupa la ruta (mismo nombre saneado o mismos primeros 40 caracteres),
+            // se agrega el codigo del caso (o el de reserva «TEST-xxxxxx»); si aun asi choca, un contador.
+            let basePath = `${safeProt}/${safeFolder}/${safeTest}`;
+            if (rutasUsadas.has(basePath.toLowerCase())) {
+                const cod = String(codigos.get(test) || test.tcId || ('TEST-' + String(test.id == null ? '' : test.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase())).replace(/[^a-zA-Z0-9_\- ]/g, '_');
+                basePath = `${safeProt}/${safeFolder}/${safeTest}__${cod}`;
+                for (let k = 2; rutasUsadas.has(basePath.toLowerCase()); k++) basePath = `${safeProt}/${safeFolder}/${safeTest}__${cod}_${k}`;
+            }
+            rutasUsadas.add(basePath.toLowerCase());
 
-            indexContent.push(`📁 ${basePath}`);
+            indexContent.push(`CARPETA: ${basePath}`);
 
             const testMetadata = {
                 testName: test.name,
@@ -5094,18 +5117,36 @@ async function executeZipExport() {
 
                 // Obtener imagen (puede estar en memoria o en IndexedDB)
                 let imageData = evidence.image;
+                let motivoFalta = '';
                 if (!imageData && evidence.hasImage) {
                     try {
                         imageData = await loadEvidenceImage(test, evidence);
-                    } catch (e) { /* skip */ }
+                    } catch (e) { motivoFalta = (e && e.message) || String(e); }
+                }
+                if (imageData) {
+                    try {
+                        imageData = await imagenAPng(imageData);   // el ZIP entrega PNG aunque el servidor guarde WebP sin pérdida
+                    } catch (e) { imageData = null; motivoFalta = 'no se pudo convertir la imagen a PNG: ' + ((e && e.message) || e); }
                 }
 
-                if (!imageData) continue;
-                imageData = await imagenAPng(imageData);   // el ZIP entrega PNG aunque el servidor guarde WebP sin pérdida
+                if (!imageData) {
+                    faltantes.push({
+                        caso: test.tcId || codigos.get(test) || test.name || test.id || '',
+                        prueba: test.name || '',
+                        paso: evidence.step == null ? '' : evidence.step,
+                        id: evidence.id || evidence.cid || '',
+                        descripcion: evidence.description || '',
+                        motivo: motivoFalta || 'la imagen no esta disponible (ni en este navegador ni en el servidor)'
+                    });
+                    continue;
+                }
 
                 const stepStr = String(evidence.step).padStart(3, '0');
                 const desc = (evidence.description || 'sin_descripcion').replace(/[^a-zA-Z0-9_\- ]/g, '_').substring(0, 30);
-                const imgFileName = `PASO_${stepStr}_${desc}.png`;
+                let imgFileName = `PASO_${stepStr}_${desc}.png`;
+                // Mismo paso y descripcion en la misma prueba: nunca se pisa; el repetido lleva un numero.
+                for (let k = 2; rutasUsadas.has(`${basePath}/${imgFileName}`.toLowerCase()); k++) imgFileName = `PASO_${stepStr}_${desc}_${k}.png`;
+                rutasUsadas.add(`${basePath}/${imgFileName}`.toLowerCase());
 
                 // Convertir base64 a binario
                 const base64Content = imageData.replace(/^data:image\/\w+;base64,/, '');
@@ -5117,7 +5158,7 @@ async function executeZipExport() {
                     file: imgFileName,
                     description: evidence.description || '',
                     operacion: evidence.operacion || '',
-                    resultado: evidence.resultado || 'PASA',
+                    resultado: evidence.resultado || 'Sin resultado',
                     usuarioPrueba: evidence.usuarioPrueba || '',
                     rolPrueba: evidence.rolPrueba || '',
                     testCaseRef: evidence.testCaseRef || '',
@@ -5130,9 +5171,9 @@ async function executeZipExport() {
                 testMetadata.evidences.push(evidMeta);
 
                 const fecha = evidence.captureTimestamp || evidence.timestamp;
-                const fechaStr = fecha ? new Date(fecha).toLocaleString('es-AR') : 'N/A';
-                indexContent.push(`    📄 ${imgFileName}`);
-                let lineaInfo = `       Operacion: ${evidence.operacion || 'N/A'} | Resultado: ${evidence.resultado || 'PASA'} | Fecha: ${fechaStr}`;
+                const fechaStr = fechaLegible(fecha);
+                indexContent.push(`    Archivo: ${imgFileName}`);
+                let lineaInfo = `       Operacion: ${evidence.operacion || 'N/A'} | Resultado: ${evidence.resultado || 'Sin resultado'} | Fecha: ${fechaStr}`;
                 if (evidence.usuarioPrueba || evidence.rolPrueba || evidence.testCaseRef) {
                     const datosLinea = [];
                     if (evidence.usuarioPrueba) datosLinea.push(`Usuario: ${evidence.usuarioPrueba}`);
@@ -5159,11 +5200,28 @@ async function executeZipExport() {
             indexContent.push('');
         }
 
+        // Faltantes: se declaran dentro del ZIP con caso, paso, identificador y motivo.
+        if (faltantes.length > 0) {
+            const lineas = [
+                'IMAGENES QUE NO SE PUDIERON INCLUIR EN ESTE ZIP',
+                `Proyecto: ${document.getElementById('projectName')?.value || 'N/A'}`,
+                `Fecha de exportacion: ${new Date().toLocaleString('es-AR')}`,
+                `Incluidas: ${processed} de ${totalImages}. Faltan: ${faltantes.length}.`,
+                ''
+            ];
+            faltantes.forEach((f, i) => {
+                lineas.push(`${i + 1}. Caso: ${f.caso}${f.prueba && f.prueba !== f.caso ? ' (' + f.prueba + ')' : ''} | Paso: ${f.paso === '' ? 'sin paso' : f.paso} | Identificador: ${f.id || 'sin identificador'}`);
+                if (f.descripcion) lineas.push(`   Descripcion: ${f.descripcion}`);
+                lineas.push(`   Motivo: ${f.motivo}`);
+            });
+            zip.file('FALTANTES.txt', lineas.join('\r\n'));
+        }
+
         // Guardar indice en memoria para descarga separada si el usuario quiere
         if (includeIndex) {
             indexContent.push('═══════════════════════════════════════════════════════════════');
             indexContent.push(`  Exportado: ${new Date().toLocaleString('es-AR')}`);
-            indexContent.push(`  Imagenes exportadas: ${processed}/${totalImages}`);
+            indexContent.push(`  Imagenes exportadas: ${processed} de ${totalImages}${faltantes.length ? '; faltan ' + faltantes.length + ' (ver FALTANTES.txt)' : ''}`);
             indexContent.push('═══════════════════════════════════════════════════════════════');
             window._lastZipIndex = indexContent.join('\r\n');
         }
@@ -5171,7 +5229,7 @@ async function executeZipExport() {
         progressText.textContent = 'Generando archivo ZIP...';
         progressBar.style.width = '100%';
 
-        // ZIP limpio: solo imágenes PNG (sin .bat, .txt, .json que activan MOTW)
+        // ZIP de imágenes PNG (+ _metadata.json por prueba y, solo si hay imágenes faltantes, FALTANTES.txt)
         const blob = await zip.generateAsync({
             type: 'blob',
             compression: 'DEFLATE',
@@ -5181,6 +5239,10 @@ async function executeZipExport() {
 
         const safeName = fileName.replace(/[^a-zA-Z0-9_\- ]/g, '_');
         const sizeMB = (blob.size / 1024 / 1024).toFixed(1);
+        const resumenImg = faltantes.length
+            ? `${processed} de ${totalImages} imagenes; faltan ${faltantes.length} (ver FALTANTES.txt)`
+            : `${processed} imagenes`;
+        const tipoAviso = faltantes.length ? 'warning' : 'success';
 
         // showSaveFilePicker: escribe directo al disco sin MOTW
         if (window.showSaveFilePicker) {
@@ -5192,7 +5254,7 @@ async function executeZipExport() {
                 const writable = await handle.createWritable();
                 await writable.write(blob);
                 await writable.close();
-                showNotification(`ZIP guardado (${sizeMB} MB, ${processed} imagenes). Sin bloqueo de Windows.`);
+                showNotification(`ZIP guardado (${sizeMB} MB, ${resumenImg}). Sin bloqueo de Windows.`, tipoAviso, faltantes.length ? 12000 : undefined);
                 closeModal('modalExportZip');
                 return;
             } catch (pickerErr) {
@@ -5213,7 +5275,7 @@ async function executeZipExport() {
         document.body.appendChild(a);
         a.click();
         setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 3000);
-        showNotification(`ZIP exportado (${sizeMB} MB, ${processed} imagenes).`, 'success', 8000);
+        showNotification(`ZIP exportado (${sizeMB} MB, ${resumenImg}).`, tipoAviso, faltantes.length ? 12000 : 8000);
 
         closeModal('modalExportZip');
 

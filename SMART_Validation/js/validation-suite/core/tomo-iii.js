@@ -61,15 +61,22 @@
         return bytes;
     }
 
+    // SHA-256 de los bytes. Sin crypto.subtle (http en red local) usa el de respaldo del gestor (VS.Storage.sha256Bytes,
+    // js/storage-server.js). Devuelve null solo si no hay forma de calcularlo: quien lo use debe declararlo, no callarlo.
     async function sha256Hex(bytes) {
-        if (!global.crypto || !global.crypto.subtle) return null;
-        try {
-            const buf = await global.crypto.subtle.digest('SHA-256', bytes);
-            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-        } catch (e) {
-            console.warn('[tomo-iii] crypto.subtle.digest falló:', e);
-            return null;
+        if (global.crypto && global.crypto.subtle) {
+            try {
+                const buf = await global.crypto.subtle.digest('SHA-256', bytes);
+                return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+            } catch (e) {
+                console.warn('[tomo-iii] crypto.subtle.digest falló:', e);
+            }
         }
+        const S = global.VS && global.VS.Storage;
+        if (S && typeof S.sha256Bytes === 'function') {
+            try { return await S.sha256Bytes(bytes); } catch (e) { console.warn('[tomo-iii] SHA-256 de respaldo falló:', e); }
+        }
+        return null;
     }
 
     function safeName(s) {
@@ -136,8 +143,19 @@
                 client: pkg.client || ''
             },
             anexos: [],
+            omitidas: [],                 // evidencias que NO entraron al ZIP (sin imagen utilizable), con el motivo
+            indicePdf: { generado: false, motivo: '' },
+            huellas: { calculadas: 0, noDisponibles: 0 },
             stats: {}
         };
+        const rutasUsadas = new Set();    // rutas del ZIP ya ocupadas (minuscula: Windows no distingue mayusculas al extraer)
+        const carpetasAex = new Set();
+        function rutaUnica(ruta) {
+            let r = ruta;
+            for (let k = 2; rutasUsadas.has(r.toLowerCase()); k++) r = ruta.replace(/(\.[^./]+)?$/, '_' + k + '$1');
+            rutasUsadas.add(r.toLowerCase());
+            return r;
+        }
 
         // Lista plana de evidencias (para el índice PDF)
         const allEvidencias = [];
@@ -146,7 +164,9 @@
         for (let aIdx = 0; aIdx < aexDocs.length; aIdx++) {
             const aex = aexDocs[aIdx];
             const aexCode = (aex.data && aex.data.document && aex.data.document.code) || aex.type;
-            const aexCodeSafe = safeName(aexCode);
+            let aexCodeSafe = safeName(aexCode) || 'AEX';
+            if (carpetasAex.has(aexCodeSafe.toLowerCase())) aexCodeSafe += '__' + (aIdx + 1);
+            carpetasAex.add(aexCodeSafe.toLowerCase());
 
             onProgress(`Procesando anexo ${aIdx + 1}/${aexDocs.length}: ${aexCode}`);
 
@@ -159,11 +179,25 @@
             const reg = (aex.data && aex.data.secciones || []).find(s => s.tipo === 'aex-registro-tc');
             const tests = (reg && reg.tests) || [];
 
-            for (const test of tests) {
-                const tcId = test.tcId || 'TC-UNK';
-                const tcIdSafe = safeName(tcId);
+            // Codigo de cada caso: su tcId o, si no tiene, el codigo de reserva «TEST-xxxxxx» que usa el resto del sistema.
+            const AC = VS.aexCustodia;
+            const codigos = AC && AC.codigosDeCasos
+                ? AC.codigosDeCasos(tests.map(t => ({ id: t.id || t.cid || null, tcId: t.tcId })))
+                : null;
+            const carpetasTc = new Set();
+
+            for (let tIdx = 0; tIdx < tests.length; tIdx++) {
+                const test = tests[tIdx];
+                const tcId = String(test.tcId || '').trim()
+                    || (codigos && Array.from(codigos.values())[tIdx])
+                    || ('TEST-SIN-ID' + (tIdx ? '-' + (tIdx + 1) : ''));
+                // Carpeta unica por caso (dos casos con el mismo codigo, o nombres que se saneen igual, no comparten carpeta).
+                let tcIdSafe = safeName(tcId) || 'TEST';
+                for (let k = 2; carpetasTc.has(tcIdSafe.toLowerCase()); k++) tcIdSafe = (safeName(tcId) || 'TEST') + '__' + k;
+                carpetasTc.add(tcIdSafe.toLowerCase());
                 const tcEntry = {
                     tcId,
+                    carpeta: `evidencias/${aexCodeSafe}/${tcIdSafe}/`,
                     titulo: test.titulo || '',
                     grupo: test.grupo || '',
                     estado: (test.resultado && test.resultado.estado) || '',
@@ -174,22 +208,32 @@
                 for (let evIdx = 0; evIdx < evs.length; evIdx++) {
                     const ev = evs[evIdx];
                     const parsed = parseDataUrl(ev.image);
-                    if (!parsed) continue;
+                    if (!parsed) {
+                        manifest.omitidas.push({
+                            anexo: aexCode,
+                            tcId,
+                            order: evIdx + 1,
+                            descripcion: ev.descripcion || '',
+                            motivo: ev.image ? 'la imagen no está en un formato reconocido (se esperaba data:image/...;base64)' : 'la evidencia no tiene imagen guardada'
+                        });
+                        continue;
+                    }
 
                     const ext = extensionFor(parsed.mimeType);
                     const orderPrefix = String(evIdx + 1).padStart(2, '0');
                     const baseName = ev.originalFileName
                         ? safeName(ev.originalFileName.replace(/\.[^.]+$/, ''))
                         : safeName(ev.descripcion || ('evidencia_' + (evIdx + 1)));
-                    const fileName = `${orderPrefix}_${baseName}.${ext}`;
-                    const zipPath = `evidencias/${aexCodeSafe}/${tcIdSafe}/${fileName}`;
+                    const zipPath = rutaUnica(`evidencias/${aexCodeSafe}/${tcIdSafe}/${orderPrefix}_${baseName}.${ext}`);
+                    const fileName = zipPath.slice(zipPath.lastIndexOf('/') + 1);
 
                     // Decodificar para obtener bytes reales (necesario para hash + size verificable)
                     const bytes = base64ToBytes(parsed.base64);
-                    let hash = ev.hash || ev.sha256 || null;
-                    if (!hash && opts.generateHashes !== false) {
-                        hash = await sha256Hex(bytes);
-                    }
+                    // La huella publicada se calcula SIEMPRE sobre los bytes que se escriben en el ZIP: es lo que se puede recomprobar.
+                    // La que traia la evidencia (de lo guardado en el servidor) se conserva aparte, solo como referencia.
+                    const hashRegistrado = ev.hash || ev.sha256 || null;
+                    const hash = opts.generateHashes !== false ? await sha256Hex(bytes) : null;
+                    if (hash) manifest.huellas.calculadas++; else manifest.huellas.noDisponibles++;
 
                     // Guardar en ZIP (base64 directo, JSZip lo decodifica al final)
                     zip.file(zipPath, parsed.base64, { base64: true });
@@ -202,6 +246,10 @@
                         size: ev.size || bytes.length,
                         dimensions: ev.dimensions || null,
                         sha256: hash,
+                        sha256Registrado: hashRegistrado,
+                        huellaEstado: hash ? 'calculada sobre el archivo del ZIP'
+                            : (opts.generateHashes === false ? 'huella no disponible: no se pidió calcularla'
+                                : 'huella no disponible: este navegador no ofrece SHA-256 (crypto.subtle exige https o localhost)'),
                         descripcion: ev.descripcion || '',
                         criterioRef: ev.criterioRef || '',
                         usuario: ev.usuarioPrueba || '',
@@ -236,26 +284,37 @@
         manifest.stats = {
             totalAnexos: manifest.anexos.length,
             totalTests: manifest.anexos.reduce((s, a) => s + a.tests.length, 0),
-            totalEvidencias: allEvidencias.length,
+            totalEvidencias: allEvidencias.length,                                   // incluidas en el ZIP
+            totalOmitidas: manifest.omitidas.length,                                 // sin imagen utilizable: NO están en el ZIP
+            totalEvidenciasPaquete: allEvidencias.length + manifest.omitidas.length, // las que tiene el paquete
             totalSizeBytes: allEvidencias.reduce((s, e) => s + (e.size || 0), 0)
         };
+
+        // Índice PDF (opcional, default ON si hay pdfMake). Se intenta ANTES de escribir manifest y README para que
+        // los dos digan si salió o no.
+        if (opts.includeIndexPdf === false) {
+            manifest.indicePdf.motivo = 'se pidió generar el paquete sin índice';
+        } else if (typeof pdfMake === 'undefined') {
+            manifest.indicePdf.motivo = 'pdfMake no está disponible en esta sesión';
+        } else if (allEvidencias.length === 0) {
+            manifest.indicePdf.motivo = 'no hay evidencias con imagen para indexar';
+        } else {
+            try {
+                onProgress('Generando índice visual PDF...');
+                const indexBlob = await buildIndicePdf(allEvidencias, manifest, pkg.consultant);
+                zip.file('INDICE_IMAGENES.pdf', indexBlob);
+                manifest.indicePdf.generado = true;
+            } catch (e) {
+                console.warn('[tomo-iii] No se pudo generar INDICE_IMAGENES.pdf:', e);
+                manifest.indicePdf.motivo = 'falló la generación: ' + ((e && e.message) || e);
+            }
+        }
 
         onProgress('Escribiendo manifest...');
         zip.file('MANIFEST.json', JSON.stringify(manifest, null, 2));
 
         onProgress('Escribiendo README...');
         zip.file('README.txt', buildReadme(manifest));
-
-        // Índice PDF (opcional, default ON si hay pdfMake)
-        if (opts.includeIndexPdf !== false && typeof pdfMake !== 'undefined' && allEvidencias.length > 0) {
-            try {
-                onProgress('Generando índice visual PDF...');
-                const indexBlob = await buildIndicePdf(allEvidencias, manifest, pkg.consultant);
-                zip.file('INDICE_IMAGENES.pdf', indexBlob);
-            } catch (e) {
-                console.warn('[tomo-iii] No se pudo generar INDICE_IMAGENES.pdf:', e);
-            }
-        }
 
         onProgress('Comprimiendo ZIP...');
         const blob = await zip.generateAsync({
@@ -285,6 +344,8 @@
                 totalAnexos: manifest.stats.totalAnexos,
                 totalTests: manifest.stats.totalTests,
                 totalEvidencias: manifest.stats.totalEvidencias,
+                totalOmitidas: manifest.stats.totalOmitidas,
+                indicePdf: manifest.indicePdf.generado,
                 sizeBytes: manifest.stats.totalSizeBytes,
                 fileName
             }, 'Tomo III digital');
@@ -313,17 +374,22 @@
             '------------',
             `· Anexos AEX        : ${s.totalAnexos}`,
             `· Tests documentados: ${s.totalTests}`,
-            `· Evidencias raw    : ${s.totalEvidencias}`,
+            `· Evidencias incluidas en este ZIP: ${s.totalEvidencias} de ${s.totalEvidenciasPaquete}`,
+            `· Evidencias omitidas (sin imagen utilizable): ${s.totalOmitidas}` + (s.totalOmitidas ? ' — están listadas, con el motivo, en MANIFEST.json (campo `omitidas`)' : ''),
             `· Tamaño total      : ${fmtKB(s.totalSizeBytes)}`,
+            `· Índice PDF        : ${manifest.indicePdf.generado ? 'INDICE_IMAGENES.pdf incluido' : 'NO se generó INDICE_IMAGENES.pdf (' + manifest.indicePdf.motivo + ')'}`,
+            manifest.huellas.noDisponibles
+                ? `· Huellas SHA-256  : huella no disponible en ${manifest.huellas.noDisponibles} de ${manifest.huellas.calculadas + manifest.huellas.noDisponibles} archivos (este navegador no pudo calcularla); esos archivos no se pueden verificar con el manifest`
+                : `· Huellas SHA-256  : ${manifest.huellas.calculadas} calculadas sobre los archivos de este ZIP`,
             '',
             'ESTRUCTURA DEL ZIP',
             '------------------',
             '  README.txt                         (este archivo)',
-            '  MANIFEST.json                      (inventario completo, hashes SHA-256)',
-            '  INDICE_IMAGENES.pdf                (índice visual paginado)',
+            '  MANIFEST.json                      (inventario de las evidencias incluidas y de las omitidas, con SHA-256)',
+            manifest.indicePdf.generado ? '  INDICE_IMAGENES.pdf                (índice visual paginado)' : '',
             '  evidencias/',
             '    {AEX-CODE}/',
-            '      {TC-ID}/',
+            '      {TC-ID | TEST-xxxxxx}/             (un caso sin código usa un código de reserva)',
             '        {nn}_{filename}.{png|jpg|svg}',
             '',
             'PROPÓSITO',
@@ -342,8 +408,8 @@
             '',
             'VERIFICACIÓN DE INTEGRIDAD',
             '--------------------------',
-            'Cada archivo bajo evidencias/ tiene su hash SHA-256 registrado en MANIFEST.json',
-            '(campo `sha256`). Para verificar integridad post-extracción:',
+            'Cada archivo bajo evidencias/ tiene su hash SHA-256 en MANIFEST.json (campo `sha256`,',
+            'calculado sobre el archivo tal como está en este ZIP). Para verificar integridad post-extracción:',
             '',
             '  Linux/Mac : sha256sum evidencias/{AEX}/{TC}/{archivo}',
             '  Windows   : certutil -hashfile evidencias\\{AEX}\\{TC}\\{archivo} SHA256',
@@ -557,7 +623,7 @@
     // ====================================================================
     function stats(packageDocs) {
         const aexDocs = (packageDocs || []).filter(d => d && d.type === 'AEX');
-        let tests = 0, evidencias = 0, totalSize = 0;
+        let tests = 0, evidencias = 0, conImagen = 0, totalSize = 0;
         aexDocs.forEach(aex => {
             const reg = (aex.data && aex.data.secciones || []).find(s => s.tipo === 'aex-registro-tc');
             const tcs = (reg && reg.tests) || [];
@@ -565,11 +631,12 @@
             tcs.forEach(t => {
                 (t.evidencias || []).forEach(ev => {
                     evidencias++;
+                    if (parseDataUrl(ev.image)) conImagen++;
                     totalSize += (ev.size || 0);
                 });
             });
         });
-        return { aexCount: aexDocs.length, testCount: tests, evidenciaCount: evidencias, sizeBytes: totalSize };
+        return { aexCount: aexDocs.length, testCount: tests, evidenciaCount: evidencias, evidenciaConImagenCount: conImagen, sizeBytes: totalSize };
     }
 
     VS.tomoIII.generate = generate;

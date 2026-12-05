@@ -952,6 +952,8 @@
   // Expose under VS namespace (matches existing pattern)
   global.VS = global.VS || {};
   global.VS.Storage = Storage;
+  // SHA-256 de unos bytes (crypto.subtle o, sin él, el de respaldo): lo usan también las exportaciones ZIP para sus huellas.
+  Storage.sha256Bytes = _sha256Bytes;
 
   // Probe on load — non-blocking
   _probe();
