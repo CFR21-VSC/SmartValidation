@@ -515,7 +515,7 @@
     global.downloadBookTomoI       = () => runBookWithLoading(1, 'download');
     global.downloadBookTomoII      = () => runBookWithLoading(2, 'download');
 
-    /** Descarga el Tomo III del paquete actual (ZIP con evidencias raw, manifiesto e índice). */
+    /** Descarga el Tomo III del paquete actual (ZIP con evidencias originales, manifiesto y registro). */
     global.downloadTomoIII = async function () {
         const pkg = global.packageDocs || [];
         if (!Array.isArray(pkg) || pkg.length === 0) {
@@ -544,7 +544,6 @@
             const ms = result.manifest.stats;
             const falto = [];
             if (ms.totalOmitidas > 0) falto.push(`${ms.totalOmitidas} evidencia(s) omitida(s) por no tener imagen (ver MANIFEST.json)`);
-            if (!result.manifest.indicePdf.generado) falto.push('sin INDICE_IMAGENES.pdf: ' + result.manifest.indicePdf.motivo);
             if (result.manifest.huellas.noDisponibles > 0) falto.push('huella SHA-256 no disponible en ' + result.manifest.huellas.noDisponibles + ' archivo(s)');
             notify(`Tomo III descargado: ${result.fileName} · ${ms.totalEvidencias} de ${ms.totalEvidenciasPaquete} evidencia(s) incluida(s)` +
                 (falto.length ? '. Atención: ' + falto.join('; ') : ''));

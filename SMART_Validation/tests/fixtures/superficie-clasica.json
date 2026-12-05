@@ -10,7 +10,6 @@
   "_auditEscapar": "function",
   "_avisarRechazoEvidencia": "function",
   "_bcfRemoveLogo": "function",
-  "_bcfSyncDesignStyle": "function",
   "_captureForStepImpl": "function",
   "_clasificarEscrituraEvidencia": "function",
   "_crearIndicadorPendientes": "function",
