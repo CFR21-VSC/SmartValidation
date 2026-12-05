@@ -500,8 +500,16 @@
         }
         const modal = document.getElementById('modalEditProject');
         if (!modal) return;
-        const snap     = JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
-        const si       = snap.systemInfo || {};
+        // Datos VIVOS del proyecto: con el navegador lleno la copia de disco puede estar vieja y, al guardar, se escribiria sobre
+        // lo vivo. Orden: estado vivo de la pantalla -> copia en memoria -> disco (ultimo recurso).
+        let snap = null;
+        try { if (typeof global.estadoVivoDelProyecto === 'function') snap = global.estadoVivoDelProyecto(); } catch (_) { snap = null; }
+        if (!snap) {
+            const _idE = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
+            const _memE = (_storage() && _storage().getCopiaMem && _idE) ? _storage().getCopiaMem(_idE) : null;
+            try { snap = JSON.parse(_memE || localStorage.getItem('vscTestsData_v3') || '{}'); } catch (_) { snap = {}; }
+        }
+        const si       = (snap && snap.systemInfo) || {};
         const projName = document.querySelector('.proj-chip-name');
 
         document.getElementById('epName').value        = (projName && projName.textContent !== '—') ? projName.textContent : '';
@@ -690,6 +698,8 @@
     }
 
     async function handleProjectExport(id) {
+        if (!confirm('Este archivo lleva los datos del proyecto (pruebas, documentos y los datos de cada evidencia), pero NO las imágenes de las evidencias.\n\n' +
+                     'Al importarlo en otro lugar, esas evidencias quedarán sin imagen (pendientes de volver a capturar).\n\n¿Exportar igual?')) return;
         try { await VS.projects.exportProject(id); }
         catch (e) { alert('Error exportando: ' + e.message); }
     }
@@ -706,7 +716,13 @@
             const data = JSON.parse(text);
             const entry = await VS.projects.importProject(data);
             await refresh();
-            alert('Proyecto importado: "' + entry.name + '". Podes abrirlo desde la grilla.');
+            const r = entry._resultadoImportacion || {};
+            const lineas = [];
+            if (r.subido === false) lineas.push('Importado en este navegador, no se pudo subir al servidor' + (r.motivo ? ' (' + r.motivo + ')' : '') + ': no se verá desde otros navegadores hasta que se suba.');
+            else lineas.push('Proyecto importado: "' + entry.name + '". Podés abrirlo desde la grilla.');
+            if (r.subido !== false && r.documentosSinSubir) lineas.push(r.documentosSinSubir + ' documento(s) no se pudieron subir al servidor; se reintentan al abrir el proyecto.');
+            if (r.evidenciasSinImagen) lineas.push(r.evidenciasSinImagen + ' evidencia(s) quedaron sin imagen: el archivo no incluye imágenes. Figuran como pendientes con su descripción.');
+            alert(lineas.join('\n\n'));
         } catch (e) { alert('Error importando: ' + e.message); }
     }
 

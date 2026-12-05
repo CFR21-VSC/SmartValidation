@@ -99,8 +99,20 @@
     function openDB() {
         return new Promise((resolve, reject) => {
             const req = indexedDB.open(DB_NAME, DB_VERSION);
-            req.onerror = () => reject(req.error);
-            req.onsuccess = () => resolve(req.result);
+            let cerrada = false, aviso = null;
+            req.onerror = () => { clearTimeout(aviso); reject(req.error); };
+            // Otra pestaña con la base abierta en una versión anterior impide actualizarla: antes la espera era infinita y sin
+            // aviso. Ahora se avisa y, si no se libera en 10 s, se rechaza con un mensaje claro (si abre más tarde, se cierra).
+            req.onblocked = () => {
+                console.warn('[projects] la base local está bloqueada por otra pestaña');
+                if (aviso) return;
+                aviso = setTimeout(() => { cerrada = true; reject(new Error('La base local está bloqueada por otra pestaña del gestor abierta con una versión anterior: cerrala y reintentá.')); }, 10000);
+            };
+            req.onsuccess = () => {
+                clearTimeout(aviso);
+                if (cerrada) { try { req.result.close(); } catch (_) {} return; }
+                resolve(req.result);
+            };
             req.onupgradeneeded = (e) => {
                 const db = e.target.result;
                 if (!db.objectStoreNames.contains(STORE)) {
@@ -576,13 +588,35 @@
     }
 
     /** Descarga el proyecto como JSON portable. */
+    // Nombre de archivo seguro SIN perder letras: se quitan los acentos (a, e, i, o, u, n quedan como letras base) en vez de
+    // convertirlos en guiones bajos, y se agrega el final del id del proyecto para distinguir dos proyectos de nombre parecido.
+    function _nombreArchivoProyecto(entry) {
+        const marcas = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharCode(0x36f) + ']', 'g');
+        const base = String(entry.name || 'proyecto').normalize('NFD').replace(marcas, '')
+            .replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '').substring(0, 60) || 'proyecto';
+        const sufijo = String(entry.id || '').replace(/[^A-Za-z0-9]/g, '').slice(-6);
+        return sufijo ? base + '-' + sufijo : base;
+    }
+    /** Evidencias del snapshot que tienen imagen (en este navegador o en el servidor): lo que NO viaja en el archivo. */
+    function _contarEvidenciasConImagen(snapshot) {
+        let n = 0;
+        ((snapshot && snapshot.tests) || []).forEach(t => (t.evidences || []).forEach(e => { if (e && !e.isEmpty && (e.hasImage || e.image)) n++; }));
+        return n;
+    }
+
     async function exportProject(id) {
+        // Lo VIVO primero: la copia de IndexedDB puede ir atrasada respecto de lo que hay en pantalla.
+        if (id && id === getActiveId()) {
+            try { await saveCurrentToActive(); } catch (e) { console.warn('[projects] no se pudo guardar lo vivo antes de exportar:', e); }
+        }
         const entry = await dbGet(id);
         if (!entry) throw new Error('Proyecto no encontrado');
         const payload = {
             version: '1.0',
             type: 'drp-assurance-project',
             exportedAt: new Date().toISOString(),
+            alcance: { incluye: ['datos del proyecto', 'pruebas', 'evidencias (datos)', 'documentos'], no_incluye: ['imagenes de las evidencias'],
+                       evidencias_con_imagen: _contarEvidenciasConImagen(entry.snapshot) },
             project: {
                 id: entry.id,
                 name: entry.name,
@@ -595,7 +629,7 @@
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const safeName = String(entry.name).replace(/[^\w\-]+/g, '_').substring(0, 60);
+        const safeName = _nombreArchivoProyecto(entry);
         a.href = url;
         a.download = `Proyecto_${safeName}_${new Date().toISOString().split('T')[0]}.json`;
         document.body.appendChild(a);
@@ -624,13 +658,29 @@
             snapshot: regenerateTestIds(src.snapshot),
             stats: computeStats(src.snapshot)
         };
+        // Las imagenes NO viajan en este archivo y los ids de las pruebas se regeneran: una evidencia que figuraba con imagen
+        // no puede quedar marcada como si la tuviera. Pasa a «pendiente» (con su descripcion y la nota de que la imagen no vino).
+        const sinImagen = _marcarImagenesNoIncluidas(entry.snapshot);
         await dbPut(entry);
         // Sincronizar al servidor para que sea visible desde todos los navegadores
+        const resultado = { evidenciasSinImagen: sinImagen, subido: null, documentosSinSubir: 0, motivo: '' };
         if (global.VS && global.VS.Storage && entry.snapshot) {
-            try { await global.VS.Storage.syncSnapshot(newId, entry.snapshot, entry.name); } catch (_) {}
+            resultado.subido = false;
+            try {
+                const r = await global.VS.Storage.syncSnapshot(newId, entry.snapshot, entry.name);
+                resultado.subido = !!(r && r.data && r.data.ok);
+                if (!resultado.subido) resultado.motivo = r ? ('el servidor respondio ' + r.status) : 'sin conexion con el servidor';
+            } catch (e) { resultado.motivo = (e && e.message) || 'sin conexion con el servidor'; }
             // Los documentos viajan por la API de documentos; los que no suban ahora se suben al abrir el proyecto.
             if (global.VS.Docs && Array.isArray(entry.snapshot.packageDocs)) {
-                try { await global.VS.Docs.syncPackage(newId, entry.snapshot.packageDocs); await dbPut(entry); } catch (_) {}
+                try {
+                    const rd = await global.VS.Docs.syncPackage(newId, entry.snapshot.packageDocs);
+                    await dbPut(entry);
+                    if (rd) resultado.documentosSinSubir = (rd.failed || []).length + (rd.conflicts || []).length + (rd.skipped || []).length;
+                } catch (e) {
+                    resultado.documentosSinSubir = entry.snapshot.packageDocs.length;
+                    if (!resultado.motivo) resultado.motivo = (e && e.message) || 'no se pudieron subir los documentos';
+                }
             }
         }
         if (global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
@@ -638,7 +688,25 @@
                 name: entry.name, sourceName: src.name
             }, 'Importar proyecto: ' + entry.name);
         }
-        return entry;
+        // Resultado de ESTA importacion para quien la pidio (no se guarda con el proyecto).
+        return Object.assign({}, entry, { _resultadoImportacion: resultado });
+    }
+
+    /** Evidencias con imagen en el snapshot importado: la imagen no vino, asi que quedan como pendientes. Devuelve cuantas. */
+    function _marcarImagenesNoIncluidas(snapshot) {
+        let n = 0;
+        const nota = ' (imagen no incluida en el archivo importado)';
+        ((snapshot && snapshot.tests) || []).forEach(t => (t.evidences || []).forEach(e => {
+            if (!e || e.isEmpty || !(e.hasImage || e.image)) return;
+            n++;
+            e.hasImage = false;
+            delete e.image;
+            e.isEmpty = true;
+            e.imagenNoIncluida = true;
+            const d = String(e.description || '').trim();
+            if (d.indexOf(nota) < 0) e.description = (d && d !== 'Evidencia pendiente' ? d : 'Evidencia') + nota;
+        }));
+        return n;
     }
 
     // ====================================================================

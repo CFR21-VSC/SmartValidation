@@ -1313,7 +1313,7 @@
             document.body.appendChild(a); a.click();
             setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 5000);
             if (typeof global.showNotification === 'function')
-                global.showNotification('Proyecto exportado: ' + fileName, 'success');
+                global.showNotification('Proyecto exportado: ' + fileName + '. Solo documentos del paquete: no incluye pruebas, evidencias ni imágenes.', 'warning');
         } catch (err) { alert('Error al exportar proyecto:\n' + err.message); }
     };
 
@@ -1331,6 +1331,32 @@
         _vsImportProjectInput.click();
     };
 
+    // Resumen real de lo que hizo la importación (texto plano para alert): importados, omitidos con su motivo y aprobados que
+    // volvieron a borrador. Siempre aclara que el archivo no trae pruebas, evidencias ni imágenes.
+    var _VS_MOTIVOS_OMITIDO = {
+        bad_request: 'datos inválidos', type_mismatch: 'el tipo no coincide con el contenido',
+        limite_500_documentos: 'supera el límite de 500 documentos por importación', internal: 'error interno'
+    };
+    function vsResumenImportacion(result) {
+        var omitidos = Array.isArray(result.skipped) ? result.skipped : [];
+        var aBorrador = Array.isArray(result.reset_to_draft) ? result.reset_to_draft : [];
+        var t = ['Proyecto "' + (result.project_name || '') + '" importado.', '',
+            'Documentos importados: ' + (result.doc_count || 0),
+            'Documentos omitidos: ' + omitidos.length];
+        omitidos.slice(0, 20).forEach(function (o) {
+            t.push('  - ' + (o.docType || '?') + (o.code ? ' ' + o.code : '') + ': ' + (_VS_MOTIVOS_OMITIDO[o.reason] || o.reason || 'sin motivo'));
+        });
+        if (omitidos.length > 20) t.push('  ... y ' + (omitidos.length - 20) + ' más');
+        if (aBorrador.length) {
+            t.push('', aBorrador.length + ' documento(s) estaban aprobados o en revisión en el archivo y quedaron en borrador:');
+            aBorrador.slice(0, 20).forEach(function (o) { t.push('  - ' + (o.docType || '?') + (o.code ? ' ' + o.code : '')); });
+            if (aBorrador.length > 20) t.push('  ... y ' + (aBorrador.length - 20) + ' más');
+        }
+        t.push('', 'No se importaron pruebas, evidencias ni imágenes: el archivo solo trae documentos del paquete.');
+        return { texto: t.join('\n'), hayAvisos: omitidos.length > 0 || aBorrador.length > 0 };
+    }
+    global.vsResumenImportacion = vsResumenImportacion;
+
     async function _vsHandleImportProject(e) {
         var file = e.target && e.target.files && e.target.files[0];
         if (!file) return;
@@ -1346,7 +1372,9 @@
         }
         var projName = (bundle.project && bundle.project.name) || 'Proyecto';
         var docCount = Array.isArray(bundle.documents) ? bundle.documents.length : 0;
-        if (!confirm('¿Importar "' + projName + '" con ' + docCount + ' documentos?\n\nSe creará como proyecto nuevo en el servidor.'))
+        if (!confirm('¿Importar "' + projName + '" con ' + docCount + ' documentos?\n\nSe creará como proyecto nuevo en el servidor.' +
+            '\n\nEste archivo trae solo documentos del paquete: no incluye pruebas, evidencias ni imágenes.' +
+            '\nLos documentos aprobados entran como borrador (la aprobación vive en Firmas).'))
             return;
         try {
             var resp = await fetch('/api/projects/import', {
@@ -1358,8 +1386,11 @@
             if (!result.ok) { alert('Error al importar: ' + result.error); return; }
             // Cargar el proyecto recién importado
             await vsDoLoadProject({ id: result.project_id, name: result.project_name });
+            var resumen = vsResumenImportacion(result);
             if (typeof global.showNotification === 'function')
-                global.showNotification('"' + result.project_name + '" importado con ' + result.doc_count + ' doc(s).', 'success');
+                global.showNotification('"' + result.project_name + '" importado: ' + result.doc_count + ' documento(s)' +
+                    (resumen.hayAvisos ? ' (con avisos, ver el detalle)' : '') + '. Sin pruebas, evidencias ni imágenes.', resumen.hayAvisos ? 'warning' : 'success');
+            alert(resumen.texto);
         } catch (err) { alert('Error al importar proyecto:\n' + err.message); }
     }
 

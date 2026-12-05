@@ -404,7 +404,9 @@ a.sv-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .sv-rep-grande { max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; }
 
 /* Impresion: el reporte legible, sin barra lateral ni controles */
+.sv-rep-impresion { display: none; }
 @media print {
+  .sv-rep-impresion { display: block; margin: 0 0 var(--sv-e-3); font-size: var(--sv-t-2); font-weight: 600; }
   html, body { height: auto; overflow: visible; }
   .sv-base { background: var(--sv-superficie); }
   .sv-marco { display: block; height: auto; }

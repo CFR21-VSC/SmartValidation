@@ -49,6 +49,14 @@
     } catch (_) { return null; }
   }
 
+  // Topes de espera (ms). Un pedido que no responde no puede dejar colgado todo lo que depende de él: vencido el tope se corta y
+  // se trata como un error de red (el llamador recibe null, igual que si el servidor no estuviera). Las subidas/descargas de
+  // imágenes y de instantáneas grandes tienen un tope más largo y explícito.
+  const _TOPES = { normal: 30000, grande: 120000, imagenSlot: 150000, sonda: 10000 };
+  function _topeDe(path) {
+    return /\/(snapshot|evidence|documents|aex-registro|dictamenes)/.test(String(path)) ? _TOPES.grande : _TOPES.normal;
+  }
+
   // Máximo de imágenes individuales en vuelo: al abrir un caso con muchas capturas se pedían todas juntas y el servidor
   // respondía 429 (límite por minuto), dejando huecos de «Imagen no disponible».
   let _imgActivas = 0; const _imgCola = [];
@@ -56,7 +64,12 @@
     return new Promise((resolve, reject) => {
       const correr = () => {
         _imgActivas++;
-        Promise.resolve().then(fn).then(resolve, reject).finally(() => { _imgActivas--; const sig = _imgCola.shift(); if (sig) sig(); });
+        // Un pedido que no termina nunca no puede quedarse con su lugar para siempre: pasado el tope se libera el lugar y quien
+        // esperaba recibe null (lo mismo que hoy da un error de red); si el pedido termina más tarde, su resultado se descarta.
+        let libre = false;
+        const liberar = () => { if (libre) return false; libre = true; clearTimeout(t); _imgActivas--; const sig = _imgCola.shift(); if (sig) sig(); return true; };
+        const t = setTimeout(() => { if (liberar()) resolve(null); }, _TOPES.imagenSlot);
+        Promise.resolve().then(fn).then((v) => { if (liberar()) resolve(v); }, (e) => { if (liberar()) reject(e); });
       };
       if (_imgActivas < 3) correr(); else _imgCola.push(correr);
     });
@@ -84,8 +97,9 @@
   }
   async function _sondear() {
     try {
-      const res = await fetch(BASE + "/health", { cache: "no-store" });
-      _marcarRed(res.ok);
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), _TOPES.sonda);
+      try { const res = await fetch(BASE + "/health", { cache: "no-store", signal: ctl.signal }); _marcarRed(res.ok); }
+      finally { clearTimeout(t); }
     } catch (_) { /* sigue caída */ }
   }
   if (global.addEventListener) {
@@ -95,12 +109,18 @@
   // Un 502 o 504 es el proxy diciendo que el servidor no está (por ejemplo, reiniciando): cuenta como conexión caída.
   const _llega = (res) => res.status !== 502 && res.status !== 504;
 
-  async function _apiFetch(method, path, body) {
+  async function _apiFetch(method, path, body, topeMs) {
+    const ctl = new AbortController();
+    const tope = topeMs || _topeDe(path);
+    let reloj = null;
+    const armar = () => { clearTimeout(reloj); reloj = setTimeout(() => ctl.abort(), tope); };
+    const parar = () => { clearTimeout(reloj); reloj = null; };
     try {
       const opts = {
         method,
         credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: ctl.signal,
       };
       if (body !== undefined) {
         const txt = JSON.stringify(body);
@@ -108,13 +128,16 @@
         if (gz) { opts.body = gz; opts.headers["Content-Encoding"] = "gzip"; }
         else opts.body = txt;
       }
+      armar();
       let res = await fetch(BASE + path, opts);
       _marcarRed(_llega(res));
       // Límite de peticiones del servidor (429): las lecturas se reintentan respetando Retry-After,
       // en vez de devolver "sin datos" y dejar la pantalla mostrando solo la copia local.
       for (let intento = 1; method === "GET" && res.status === 429 && intento <= 3; intento++) {
         const espera = Math.min(15, parseFloat(res.headers.get("Retry-After")) || 2 * intento);
+        parar();   // la espera pedida por el servidor no cuenta contra el tope
         await new Promise((ok) => setTimeout(ok, espera * 1000));
+        armar();
         res = await fetch(BASE + path, opts);
       }
       if (res.status === 401) {
@@ -127,7 +150,9 @@
       return { status: res.status, data: json };
     } catch (_) {
       _marcarRed(false);
-      return null;   // server unreachable — caller handles gracefully
+      return null;   // server unreachable (o sin respuesta dentro del tope) — caller handles gracefully
+    } finally {
+      parar();
     }
   }
 
@@ -498,8 +523,10 @@
 
   /** PUT/POST binario (misma política de 401 que _apiFetch). null si no se pudo contactar al servidor. */
   async function _apiBinary(method, path, body, headers) {
+    const ctl = new AbortController();
+    const reloj = setTimeout(() => ctl.abort(), _TOPES.grande);   // subida de imagen: tope largo y explícito
     try {
-      const res = await fetch(BASE + path, { method, credentials: "include", headers, body });
+      const res = await fetch(BASE + path, { method, credentials: "include", headers, body, signal: ctl.signal });
       _marcarRed(_llega(res));
       if (res.status === 401) {
         const errData = await res.json().catch(() => ({}));
@@ -509,10 +536,15 @@
       const json = await res.json().catch(() => ({}));
       return { status: res.status, data: json };
     } catch (_) { _marcarRed(false); return null; }
+    finally { clearTimeout(reloj); }
   }
 
   const Storage = {
     isAvailable() { return _available; },
+
+    /** Topes de espera en ms (modificables: las pruebas los acortan). */
+    _topes: _TOPES,
+
 
     /** 'ok' | 'caida': estado de la conexión con el servidor según el último pedido. */
     conexion() { return _conexion; },

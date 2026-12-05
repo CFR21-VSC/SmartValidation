@@ -27,6 +27,26 @@ export function resultadoDe(ejec) {
   return pasosDe(ejec).length || idsDe(ejec).length ? EN_CURSO : SIN_EJECUTAR;
 }
 
+// Si la tabla de ejecuciones no tiene el estado de una prueba pero el proyecto guardado (snapshot) la muestra FINALIZADA con un
+// resultado, ese es el resultado a mostrar, marcado «según el proyecto guardado» (no «Sin ejecutar»). Devuelve el resultado
+// legible o null si no corresponde el respaldo.
+export function resultadoSegunProyecto(ejec, prueba) {
+  if (ejec && texto(ejec.status).trim() !== '') return null;
+  if (!prueba || prueba.finalized !== true || texto(prueba.resultado).trim() === '') return null;
+  return resultadoLegible(prueba.resultado);
+}
+export const MARCA_SEGUN_PROYECTO = 'según el proyecto guardado';
+
+// Texto de las condiciones de filtro aplicadas (para la hoja impresa). Sin filtros: «Sin filtros (todas las pruebas)».
+export function describirFiltros(f, nombreProtocolo) {
+  const partes = [];
+  if (f.resultado) partes.push('Resultado: ' + f.resultado);
+  if (f.protocolo) partes.push('Protocolo: ' + (nombreProtocolo || f.protocolo));
+  if (texto(f.texto).trim()) partes.push('Búsqueda: «' + texto(f.texto).trim() + '»');
+  if (f.soloObs) partes.push('Solo con observaciones');
+  return partes.length ? partes.join(' · ') : 'Sin filtros (todas las pruebas)';
+}
+
 const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
 
 // Texto que acompana a "En curso": cuenta lo registrado, sin dar veredicto.
@@ -71,10 +91,15 @@ export function armarEstructura(datos) {
 
   const agregar = (destino, t, huerfana) => {
     const ejec = ejecs.get(texto(t.id)) || null;
+    const respaldo = resultadoSegunProyecto(ejec, t);
+    const resultado = respaldo || resultadoDe(ejec);
     destino.pruebas.push({
       clave: texto(t.id), tcId: texto(t.tcId), nombre: texto(t.name) || texto(t.tcId) || texto(t.id), huerfana,
-      ejec, resultado: resultadoDe(ejec),
-      conObservaciones: (ejec && texto(ejec.observations).trim() !== '') || pasosDe(ejec).some((x) => texto(x.observacion).trim() !== '') || resultadoDe(ejec) === 'Pasa con observaciones'
+      ejec, resultado, segunProyecto: !!respaldo,
+      // Finalizada: la fila de ejecucion manda; si no dice que lo esta pero el proyecto guardado si, se muestra con su marca.
+      finalizada: (ejec && ejec.finalized === true) || t.finalized === true,
+      finalizadaSegunProyecto: !(ejec && ejec.finalized === true) && t.finalized === true,
+      conObservaciones: (ejec && texto(ejec.observations).trim() !== '') || pasosDe(ejec).some((x) => texto(x.observacion).trim() !== '') || resultado === 'Pasa con observaciones'
     });
   };
   pruebas.forEach((t) => agregar(carpetaPorId.get(texto(t.groupId)) || sinCarpeta, t, false));
@@ -131,7 +156,8 @@ export async function renderReporteEjecuciones(ctx) {
   const subtitulo = el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '');
   const generado = el('span', { class: 'sv-rep-generado', hidden: true });
   const btnActualizar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => cargar() } }, 'Actualizar');
-  const btnImprimir = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => window.print() } }, 'Imprimir');
+  const btnImprimir = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => imprimir() } }, 'Imprimir');
+  const lineaImpresion = el('p', { class: 'sv-rep-impresion' });
   const cuerpo = el('div', { class: 'sv-rep' });
   const dialogo = crearDialogo();
   vaciar(ctx.vista);
@@ -139,7 +165,7 @@ export async function renderReporteEjecuciones(ctx) {
     el('div', { class: 'sv-cabecera' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, subtitulo, generado),
       el('div', { class: 'sv-rep-acciones sv-pildoras' }, btnActualizar, btnImprimir)),
-    cuerpo, dialogo.nodo);
+    lineaImpresion, cuerpo, dialogo.nodo);
 
   const cola = crearCola(MAX_PEDIDOS_IMAGEN);
   const imagenes = new Map(); // cid -> Promise<data URI>; solo se guardan los aciertos
@@ -243,8 +269,9 @@ export async function renderReporteEjecuciones(ctx) {
         t.huerfana ? el('span', { class: 'sv-suave sv-chico' }, 'Ya no figura en el protocolo') : null),
       el('td', null,
         el('span', { class: 'sv-pildora sv-pildora--' + (TONO[t.resultado] || 'neutro') }, t.resultado),
+        t.segunProyecto ? el('span', { class: 'sv-suave sv-chico sv-rep-final' }, '(' + MARCA_SEGUN_PROYECTO + ')') : null,
         t.resultado === EN_CURSO ? el('span', { class: 'sv-suave sv-chico sv-rep-final' }, detalleEnCurso(ejec)) : null,
-        el('span', { class: 'sv-suave sv-chico sv-rep-final' }, 'Finalizada: ' + (ejec && ejec.finalized === true ? 'Sí' : 'No'))),
+        el('span', { class: 'sv-suave sv-chico sv-rep-final' }, 'Finalizada: ' + (t.finalizada ? 'Sí' : 'No') + (t.finalizadaSegunProyecto ? ' (' + MARCA_SEGUN_PROYECTO + ')' : ''))),
       el('td', null, quien),
       el('td', { class: 'sv-nowrap' }, ejec ? formatearFecha(ejec.executed_at) : '—'),
       el('td', { class: 'sv-rep-notas' },
@@ -278,7 +305,7 @@ export async function renderReporteEjecuciones(ctx) {
     const por = {};
     todas.forEach((t) => { por[t.resultado] = (por[t.resultado] || 0) + 1; });
     const ejecutadas = todas.filter((t) => t.resultado !== SIN_EJECUTAR && t.resultado !== EN_CURSO).length;
-    const pares = [['Pruebas totales', todas.length], ['Ejecutadas', ejecutadas], ['Finalizadas', todas.filter((t) => t.ejec && t.ejec.finalized === true).length],
+    const pares = [['Pruebas totales', todas.length], ['Ejecutadas', ejecutadas], ['Finalizadas', todas.filter((t) => t.finalizada).length],
       ['Pasa', por['Pasa'] || 0], ['No pasa', por['No pasa'] || 0], ['Pasa con observaciones', por['Pasa con observaciones'] || 0]];
     if (por['No aplica']) pares.push(['No aplica', por['No aplica']]);
     if (por['Otro resultado']) pares.push(['Otro resultado', por['Otro resultado']]);
@@ -289,6 +316,10 @@ export async function renderReporteEjecuciones(ctx) {
     const lista = el('div', { class: 'sv-rep-lista' });
     const pintar = () => {
       const visibles = filtrarEstructura(estructura, f);
+      filtrosVigentes = f;
+      const pr = estructura.find((x) => x.id === f.protocolo);
+      nombreProtocoloVigente = pr ? (pr.codigo ? pr.codigo + ' · ' + pr.nombre : pr.nombre) : '';
+      actualizarLineaImpresion();
       numero++;
       vaciar(lista);
       const n = contar(visibles).length;
@@ -317,6 +348,36 @@ export async function renderReporteEjecuciones(ctx) {
       contador, lista);
     pintar();
   }
+
+  // Impresión: la hoja sale con TODO desplegado (pasos y evidencias) y una línea con los filtros aplicados y la fecha de
+  // emisión. Se arma antes de imprimir (botón o Ctrl+P) y se deshace al terminar.
+  let filtrosVigentes = null, nombreProtocoloVigente = '', desplegadosParaImprimir = [];
+  function actualizarLineaImpresion() {
+    lineaImpresion.textContent = 'Emitido el ' + formatearFecha(Date.now() / 1000) + ' · ' + (filtrosVigentes ? describirFiltros(filtrosVigentes, nombreProtocoloVigente) : 'Sin filtros (todas las pruebas)');
+  }
+  function desplegarTodo() {
+    if (desplegadosParaImprimir.length) return;
+    cuerpo.querySelectorAll('button[aria-expanded="false"]').forEach((b) => { desplegadosParaImprimir.push(b); b.click(); });
+    actualizarLineaImpresion();
+  }
+  function replegar() {
+    desplegadosParaImprimir.forEach((b) => { if (b.isConnected && b.getAttribute('aria-expanded') === 'true') b.click(); });
+    desplegadosParaImprimir = [];
+  }
+  async function imprimir() {
+    desplegarTodo();
+    // las imágenes se piden a demanda: se espera (con tope) a que las desplegadas terminen de cargar
+    const pendientes = [...cuerpo.querySelectorAll('.sv-rep-item')].filter((li) => !li.querySelector('img') && !li.querySelector('.sv-rep-falla'));
+    if (pendientes.length) {
+      const t0 = Date.now();
+      while (Date.now() - t0 < 15000 && [...cuerpo.querySelectorAll('.sv-rep-item')].some((li) => !li.querySelector('img') && !li.querySelector('.sv-rep-falla'))) await new Promise((r) => setTimeout(r, 150));
+    }
+    window.print();
+  }
+  const antesDeImprimir = () => desplegarTodo();
+  window.addEventListener('beforeprint', antesDeImprimir);
+  window.addEventListener('afterprint', replegar);
+  if (ctx.senal && ctx.senal.addEventListener) ctx.senal.addEventListener('abort', () => { window.removeEventListener('beforeprint', antesDeImprimir); window.removeEventListener('afterprint', replegar); });
 
   async function cargar() {
     const mio = ++numero;

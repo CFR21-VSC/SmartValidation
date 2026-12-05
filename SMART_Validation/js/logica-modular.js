@@ -4447,6 +4447,40 @@ async function importProtocolJSON(data, opts) {
 /**
  * Importar sesión desde archivo JSON
  */
+// Campos de "datos del sistema" que lee estadoVivoDelProyecto(): al importar una sesión se repueblan TODOS; los que el archivo no
+// trae quedan vacíos (no se heredan del proyecto que estaba abierto).
+const _SESION_CAMPOS_SISTEMA = ['empresa', 'cliente', 'nombreSistema', 'codigoSistema', 'versionSistema', 'categoriaGamp',
+    'tipoSistema', 'proveedor', 'revisor', 'aprobador', 'auditor', 'fechaInicio', 'fechaCierre', 'notasProyecto'];
+
+/** Valida la forma de un archivo de sesión. Devuelve null si está bien, o el texto claro del problema. */
+function _sesionValidarForma(data) {
+    const esObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+    if (!esObj(data)) return 'el archivo no es una sesión del gestor (se esperaba un objeto JSON)';
+    if (!data.version) return 'falta «version»: no parece una sesión exportada por este gestor';
+    if (!Array.isArray(data.tests)) return '«tests» debe ser una lista de pruebas';
+    for (const [i, t] of data.tests.entries()) {
+        if (!esObj(t)) return 'la prueba n.º ' + (i + 1) + ' no es válida';
+        if (t.id === undefined || t.id === null || t.id === '') return 'la prueba n.º ' + (i + 1) + ' no tiene id';
+        if (t.evidences !== undefined && !Array.isArray(t.evidences)) return 'las evidencias de la prueba «' + String(t.name || t.id) + '» no son una lista';
+        if (Array.isArray(t.evidences) && t.evidences.some(ev => !esObj(ev))) return 'la prueba «' + String(t.name || t.id) + '» tiene una evidencia que no es válida';
+    }
+    for (const k of ['protocols', 'groups', 'packageDocs']) {
+        if (data[k] !== undefined && data[k] !== null && !Array.isArray(data[k])) return '«' + k + '» debe ser una lista';
+    }
+    if (data.packageDocs && data.packageDocs.some(d => !esObj(d))) return '«packageDocs» tiene un elemento que no es válido';
+    if (data.systemInfo !== undefined && data.systemInfo !== null && !esObj(data.systemInfo)) return '«systemInfo» debe ser un objeto';
+    return null;
+}
+
+/** Los documentos importados vienen de otro proyecto: sus marcas de revisión/huella del servidor no valen acá. */
+function _sesionLimpiarMarcasServidor(docs) {
+    return (docs || []).map(d => {
+        const c = Object.assign({}, d);
+        ['serverRev', 'serverCode', 'serverHash'].forEach(k => { delete c[k]; });
+        return c;
+    });
+}
+
 function importSessionJSON(file) {
     // console.log('🔄 IMPORTANDO JSON:', file.name, file.size, 'bytes');
 
@@ -4465,8 +4499,19 @@ function importSessionJSON(file) {
             }
 
             // Validar estructura de sesión del gestor
-            if (!data.version || !data.tests) {
-                throw new Error('Archivo JSON inválido - Falta version o tests');
+            const problema = _sesionValidarForma(data);
+            if (problema) throw new Error('Archivo JSON inválido: ' + problema);
+
+            // ¿Es de este proyecto? Si el código del sistema del archivo difiere del abierto, se pide confirmación explícita.
+            const codigoAbierto = ((document.getElementById('codigoSistema') || {}).value || '').trim();
+            const codigoArchivo = String((data.systemInfo && data.systemInfo.codigoSistema) || '').trim();
+            if (codigoAbierto && codigoAbierto.toLowerCase() !== codigoArchivo.toLowerCase()) {
+                const ok = await drpConfirm(
+                    'El archivo es del sistema <strong>' + (codigoArchivo ? escUsuario(codigoArchivo) : '(sin código)') +
+                    '</strong> y el proyecto abierto es <strong>' + escUsuario(codigoAbierto) + '</strong>. ' +
+                    'Si continuás, el contenido del proyecto abierto se reemplaza por el del archivo.',
+                    'El archivo es de otro sistema', 'warning', { okLabel: 'Importar igual' });
+                if (!ok) return;
             }
 
             // Confirmar sobrescritura
@@ -4481,16 +4526,12 @@ function importSessionJSON(file) {
             // console.log('📥 Cargando datos en memoria...');
 
             // Cargar datos
-            systemInfo = data.systemInfo || {
-                empresa: '',
-                nombreSistema: '',
-                codigoSistema: '',
-                proveedor: ''
-            };
+            systemInfo = Object.assign({}, data.systemInfo || {});
+            _SESION_CAMPOS_SISTEMA.forEach(k => { if (systemInfo[k] === undefined || systemInfo[k] === null) systemInfo[k] = ''; });
             executor = data.executor || '';
             protocols = data.protocols || [];
             groups = data.groups || [];
-            tests = data.tests || [];
+            tests = data.tests.map(t => Array.isArray(t.evidences) ? t : Object.assign({}, t, { evidences: [] }));
             projectData = data.projectData || {
                 finalized: false,
                 conclusion: '',
@@ -4500,7 +4541,7 @@ function importSessionJSON(file) {
             // Restaurar paquete documental (Fase B.1) — mutación in-place
             packageDocs.length = 0;
             if (Array.isArray(data.packageDocs)) {
-                data.packageDocs.forEach(d => packageDocs.push(d));
+                _sesionLimpiarMarcasServidor(data.packageDocs).forEach(d => packageDocs.push(d));
             }
 
             // Restaurar configuración de exportación
@@ -4519,12 +4560,10 @@ function importSessionJSON(file) {
             activeTestId = null;
 
             // Actualizar UI
-            document.getElementById('empresa').value = systemInfo.empresa || '';
-            document.getElementById('nombreSistema').value = systemInfo.nombreSistema || '';
-            document.getElementById('codigoSistema').value = systemInfo.codigoSistema || '';
-            document.getElementById('proveedor').value = systemInfo.proveedor || '';
-            document.getElementById('revisor').value = systemInfo.revisor || '';
-            document.getElementById('aprobador').value = systemInfo.aprobador || '';
+            _SESION_CAMPOS_SISTEMA.forEach(k => {
+                const el = document.getElementById(k);
+                if (el) el.value = String(systemInfo[k] === undefined || systemInfo[k] === null ? '' : systemInfo[k]);
+            });
             document.getElementById('ejecutor').value = executor || '';
 
             // console.log('🖊 Campos UI actualizados');
@@ -8113,7 +8152,7 @@ function handlePaste(blob) {
                         data: compressedDataURL,
                         size: formatBytes(compressedSize),
                         dimensions: `${img.width}x${img.height}`,
-                        captureTimestamp: exifData.captureDate || new Date().toISOString(),
+                        captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                         exif: exifData.captureDate ? {
                             originalFileName: exifData.originalFileName,
                             captureDate: exifData.captureDate,
@@ -9443,7 +9482,7 @@ function handleImageUpload(file) {
                         data: compressedDataURL,
                         size: formatBytes(compressedSize),
                         dimensions: `${img.width}x${img.height}`,
-                        captureTimestamp: exifData.captureDate || new Date().toISOString(),
+                        captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                         // Metadatos EXIF
                         exif: {
                             originalFileName: exifData.originalFileName,
@@ -9519,7 +9558,7 @@ function handleMultipleImages(files) {
                             description: `${file.name}`,
                             resultado: 'PASA',
                             timestamp: new Date().toISOString(),
-                            captureTimestamp: exifData.captureDate || new Date().toISOString(),
+                            captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                             size: formatBytes(compressedSize),
                             dimensions: `${img.width}x${img.height}`,
                             testName: test.name,
@@ -13321,6 +13360,45 @@ async function descartarFotoMovil(photoId) {
     }
 }
 
+// Pasa a la evidencia lo que dice la foto. Autor y momento de recepción son los que registró el SERVIDOR (created_by /
+// created_at); lo que declaró el celular se conserva aparte, rotulado como declarado. Lo que falta queda vacío: no se
+// inventa fecha, cámara, nombre de archivo, tipo ni resultado. El tipo y la huella salen del contenido real recibido.
+function _mobileAplicarFoto(ev, photo, prep) {
+    const recibida = (typeof photo.created_at === 'number' && isFinite(photo.created_at)) ? new Date(photo.created_at * 1000).toISOString() : '';
+    ev.image = prep.dataUri;
+    ev.sha256Original = prep.sha256;          // huella propia de lo recibido (la foto del móvil no pasa por compressImage)
+    ev.description = photo.description || ev.description || 'Foto desde movil';
+    ev.operacion = photo.operacion || ev.operacion || '';
+    ev.resultado = photo.resultado || '';
+    ev.executor = (typeof photo.created_by === 'string' && photo.created_by) ? photo.created_by : (ev.executor || '');
+    ev.captureTimestamp = '';
+    ev.timestamp = recibida;
+    ev.dimensions = photo.dimensions || ev.dimensions || '';
+    ev.size = photo.size || ev.size || '';
+    ev.sourceType = photo.sourceType || 'mobile-camera';
+    ev.declaradoPorCelular = {
+        executor: photo.executor || '',
+        timestamp: photo.timestamp || '',
+        captureDate: photo.captureDate || '',
+        resultado: photo.resultado || ''
+    };
+    ev.exif = {
+        originalFileName: photo.originalFileName || '',
+        captureDate: photo.captureDate || '',
+        cameraMake: photo.cameraMake || '',
+        cameraModel: photo.cameraModel || '',
+        gpsLatitude: photo.gpsLatitude || null,
+        gpsLongitude: photo.gpsLongitude || null,
+        gpsLatitudeRef: photo.gpsLatitudeRef || null,
+        gpsLongitudeRef: photo.gpsLongitudeRef || null,
+        orientation: photo.orientation || 1,
+        fileSize: prep.original || photo.size || '',
+        mimeType: prep.mime,
+        source: 'mobile-sync'
+    };
+    ev.isEmpty = false;
+}
+
 async function processMobilePhoto(photo) {
     if (!photo.testId) throw new Error('la foto no tiene prueba');
 
@@ -13337,56 +13415,35 @@ async function processMobilePhoto(photo) {
     const rf = await fetch(`/api/projects/${encodeURIComponent(pid)}/evidence/${encodeURIComponent(photo.compound_id)}/file?v=${photo.sha256}`,
         { credentials: 'same-origin' });
     if (!rf.ok) throw new Error('no se pudo bajar la imagen (' + rf.status + ')');
-    const imageData = await _mobileBlobADataUri(await rf.blob());
+    // La huella se calcula sobre lo que de verdad llegó (no se confía en lo declarado): si no coincide con la que guardó el
+    // servidor, la foto NO se incorpora y queda a la vista como «sin incorporar».
+    let prep = null;
+    try { prep = await window.VS.Storage.prepararEvidencia(await rf.blob()); } catch (_) { prep = null; }
+    if (!prep || !prep.sha256) throw new Error('no se pudo leer la imagen bajada');
+    if (!/^image\//.test(prep.mime)) throw new Error('lo que se bajó no es una imagen reconocible (jpeg, png o webp)');
+    if (!photo.sha256 || String(prep.sha256).toLowerCase() !== String(photo.sha256).toLowerCase()) {
+        throw new Error('la foto llegó distinta de como se guardó (la huella no coincide): no se incorporó');
+    }
+    const imageData = prep.dataUri;
 
     // Buscar evidencia vacia correspondiente o crear nueva
     let targetEvidence = test.evidences.find(e => e.step === photo.step && e.isEmpty);
     if (!targetEvidence) {
-        // Crear nueva evidencia al final
-        const nextStep = test.evidences.length > 0
-            ? Math.max(...test.evidences.map(e => e.step)) + 1
-            : 1;
+        // Crear nueva evidencia al final (los pasos que no son número se ignoran)
+        const pasos = test.evidences.map(e => e.step).filter(n => typeof n === 'number' && isFinite(n));
+        const nextStep = pasos.length > 0 ? Math.max(...pasos) + 1 : 1;
         targetEvidence = createEvidenceSlot({
             step: nextStep,
             image: null,
             description: '',
-            resultado: 'PASA',
-            timestamp: new Date().toISOString(),
+            resultado: '',
+            timestamp: '',
             isEmpty: false
         });
         test.evidences.push(targetEvidence);
     }
     targetEvidence.uid = photo.uid;
-
-    // Llenar la evidencia con los datos de la foto + metadata
-    targetEvidence.image = imageData;
-    delete targetEvidence.sha256Original;   // la foto del móvil no pasó por compressImage: no hay hash del original
-    targetEvidence.description = photo.description || targetEvidence.description || 'Foto desde movil';
-    targetEvidence.operacion = photo.operacion || targetEvidence.operacion || '';
-    targetEvidence.resultado = photo.resultado || 'PASA';
-    targetEvidence.executor = photo.executor || targetEvidence.executor || executor;
-    targetEvidence.captureTimestamp = photo.timestamp || new Date().toISOString();
-    targetEvidence.timestamp = photo.timestamp || new Date().toISOString();
-    targetEvidence.dimensions = photo.dimensions || targetEvidence.dimensions || '';
-    targetEvidence.size = photo.size || targetEvidence.size || '';
-    targetEvidence.sourceType = photo.sourceType || 'mobile-camera';
-    // Mapear EXIF real del celular (cuando el mobile lo extrajo de la foto original).
-    // Si algún campo viene vacío, caemos a defaults legibles para que la UI no
-    // muestre strings raros.
-    targetEvidence.exif = {
-        originalFileName: photo.originalFileName || 'mobile-photo.jpg',
-        captureDate: photo.captureDate || photo.timestamp || new Date().toISOString(),
-        cameraMake: photo.cameraMake || 'Mobile device',
-        cameraModel: photo.cameraModel || 'Cámara del celular',
-        gpsLatitude: photo.gpsLatitude || null,
-        gpsLongitude: photo.gpsLongitude || null,
-        gpsLatitudeRef: photo.gpsLatitudeRef || null,
-        gpsLongitudeRef: photo.gpsLongitudeRef || null,
-        orientation: photo.orientation || 1,
-        fileSize: photo.size,
-        mimeType: 'image/jpeg',
-        source: 'mobile-sync'
-    };
+    _mobileAplicarFoto(targetEvidence, photo, prep);
     targetEvidence.isEmpty = false;
 
     // Guardar imagen en IndexedDB. La subida ya está hecha (la foto llegó guardada del celular): upload:false.
