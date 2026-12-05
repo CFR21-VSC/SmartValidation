@@ -81,6 +81,21 @@ function _evidenceCompoundId(imageId) {
     return (projId + '_' + imageId).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
 }
 
+// Contenido que ESTE navegador dejo escrito en IndexedDB por id (solo las escrituras que terminaron bien). saveToStorage lo usa
+// para no reescribir en cada guardado las imagenes que no cambiaron. Cualquier escritura fallida, borrado o cambio de proyecto invalida.
+const _imagenEscrita = new Map();   // id -> data URI escrita
+let _imagenEscritaProy = null;
+function _imagenesClavesEnDB() {
+    return new Promise((resolve) => {
+        if (!db) { resolve(new Set()); return; }
+        try {
+            const r = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).getAllKeys();
+            r.onsuccess = () => resolve(new Set(r.result || []));
+            r.onerror = () => resolve(new Set());
+        } catch (_) { resolve(new Set()); }
+    });
+}
+
 function saveImageToDB(id, imageData, { upload = true } = {}) {
     // upload=false cuando la imagen YA viene del servidor (evitar re-upload redundante).
     // La subida arranca YA y desde memoria: no depende de que IndexedDB escriba bien. Si IndexedDB falla, la imagen
@@ -96,8 +111,10 @@ function saveImageToDB(id, imageData, { upload = true } = {}) {
         const transaction = db.transaction([IMAGES_STORE], 'readwrite');
         const store = transaction.objectStore(IMAGES_STORE);
 
+        _imagenEscrita.delete(id);   // hasta que la escritura termine bien no se da por escrita
         const request = store.put({ id, data: imageData });
 
+        if (typeof imageData === 'string') transaction.oncomplete = () => { _imagenEscrita.set(id, imageData); };
         request.onsuccess = () => resolve();
         request.onerror = () => reject(request.error);
     });
@@ -292,6 +309,7 @@ function deleteImageFromDB(id) {
         const transaction = db.transaction([IMAGES_STORE], 'readwrite');
         const store = transaction.objectStore(IMAGES_STORE);
 
+        _imagenEscrita.delete(id);
         const request = store.delete(id);
 
         request.onsuccess = () => resolve();
@@ -313,6 +331,7 @@ function clearAllImagesFromDB() {
         const transaction = db.transaction([IMAGES_STORE], 'readwrite');
         const store = transaction.objectStore(IMAGES_STORE);
 
+        _imagenEscrita.clear();
         const request = store.clear();
 
         request.onsuccess = () => {
@@ -2384,6 +2403,14 @@ async function saveToStorage() {
         let imageCount = 0;
         const imagePromises = [];
 
+        // Solo se escribe lo nuevo o cambiado desde la ultima escritura que termino bien (ver _imagenEscrita).
+        let _proyEscritura = null;
+        try { _proyEscritura = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId(); } catch (_) {}
+        if (_imagenEscritaProy !== _proyEscritura) { _imagenEscrita.clear(); _imagenEscritaProy = _proyEscritura; }
+        // Ante la duda se escribe: si IndexedDB ya no tiene la clave (otra pestana la borro, el navegador la libero) se reescribe.
+        const _clavesEnDB = _imagenEscrita.size ? await _imagenesClavesEnDB() : null;
+        const _idsVistos = new Set();
+
         for (const test of tests) {
             for (const evidence of test.evidences) {
                 // Solo guardar imágenes que existen
@@ -2393,6 +2420,9 @@ async function saveToStorage() {
                     // reordene/borre otra evidencia, a diferencia del step -- ver nota junto
                     // a evidenceImageKey)
                     const imageId = evidenceImageKey(test, evidence);
+                    _idsVistos.add(imageId);
+                    imageCount++;
+                    if (_clavesEnDB && _clavesEnDB.has(imageId) && _imagenEscrita.get(imageId) === evidence.image) continue;   // ya escrita igual
 
                     // Guardar imagen en IndexedDB (async)
                     imagePromises.push(
@@ -2401,14 +2431,14 @@ async function saveToStorage() {
     // //                                 console.error(`Error guardando imagen ${imageId}:`, err);
                             })
                     );
-
-                    imageCount++;
                 }
             }
         }
 
         // Esperar a que todas las imágenes se guarden
         await Promise.all(imagePromises);
+        // No se retiene el contenido de imagenes que ya no estan cargadas en memoria.
+        Array.from(_imagenEscrita.keys()).forEach((k) => { if (!_idsVistos.has(k)) _imagenEscrita.delete(k); });
     // //         console.log(`✓ ${imageCount} imágenes guardadas en IndexedDB`);
 
         // =======================
