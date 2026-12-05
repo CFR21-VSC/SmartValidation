@@ -2211,6 +2211,68 @@ def _ban_ip(ip: str) -> None:
             _BANNED_IPS.pop(k, None)
 
 
+# ── Estaticos: gzip en memoria + ETag ────────────────────────────────────────
+_STATIC_COMPRIMIBLES = {".html", ".css", ".js", ".json", ".svg"}
+_STATIC_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_STATIC_CACHE: dict = {}      # ruta -> (mtime_ns, size, data, gz|None)
+_STATIC_CACHE_BYTES = 0
+_STATIC_CACHE_LOCK = threading.Lock()
+
+
+def _acepta_gzip(accept_encoding: str) -> bool:
+    for parte in (accept_encoding or "").split(","):
+        nombre, _, params = parte.strip().partition(";")
+        if nombre.strip().lower() in ("gzip", "x-gzip"):
+            q = params.strip().lower()
+            return not (q.startswith("q=") and q[2:].strip() in ("0", "0.0", "0.00", "0.000"))
+    return False
+
+
+def _etag_coincide(if_none_match: str, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    if if_none_match.strip() == "*":
+        return True
+    for cand in if_none_match.split(","):
+        cand = cand.strip()
+        if cand.startswith("W/"):
+            cand = cand[2:]
+        if cand == etag:
+            return True
+    return False
+
+
+def _static_contenido(full_path: str, st, comprimible: bool):
+    """(bytes, gzip|None) del archivo; cacheado por (ruta, mtime, tamano) con tope de memoria."""
+    global _STATIC_CACHE_BYTES
+    clave = (st.st_mtime_ns, st.st_size)
+    with _STATIC_CACHE_LOCK:
+        hit = _STATIC_CACHE.get(full_path)
+    if hit and hit[:2] == clave:
+        return hit[2], hit[3]
+    with open(full_path, "rb") as f:
+        data = f.read()
+    gz = None
+    if comprimible:
+        import gzip as _gzip
+        gz = _gzip.compress(data, compresslevel=6, mtime=0)
+        if len(gz) >= len(data):
+            gz = None
+    if comprimible:
+        costo = len(data) + (len(gz) if gz else 0)
+        with _STATIC_CACHE_LOCK:
+            previo = _STATIC_CACHE.pop(full_path, None)
+            if previo:
+                _STATIC_CACHE_BYTES -= len(previo[2]) + (len(previo[3]) if previo[3] else 0)
+            if costo <= _STATIC_CACHE_MAX_BYTES:
+                if _STATIC_CACHE_BYTES + costo > _STATIC_CACHE_MAX_BYTES:
+                    _STATIC_CACHE.clear()
+                    _STATIC_CACHE_BYTES = 0
+                _STATIC_CACHE[full_path] = (clave[0], clave[1], data, gz)
+                _STATIC_CACHE_BYTES += costo
+    return data, gz
+
+
 def _add_sec_headers(handler, *, html: bool = False, allow_camera: bool = False) -> None:
     """Inyecta headers de seguridad en la respuesta activa.
     Llamar antes de end_headers(). html=True añade Content-Security-Policy.
@@ -7798,17 +7860,47 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         ctype = _STATIC_ALLOWED[ext]
 
-        with open(full_path, "rb") as f:
-            data = f.read()
+        try:
+            st = os.stat(full_path)
+        except OSError:
+            self.send_response(404)
+            _add_sec_headers(self)
+            self.end_headers()
+            return
+        # Validador por mtime+tamano: el navegador revalida siempre (no-cache) y el
+        # servidor contesta 304 sin leer el archivo mientras no cambie.
+        etag_base = '%x-%x' % (st.st_mtime_ns, st.st_size)
+        quiere_gzip = (ext in _STATIC_COMPRIMIBLES
+                       and _acepta_gzip(self.headers.get("Accept-Encoding", "")))
+        etag = '"%s%s"' % (etag_base, "-gz" if quiere_gzip else "")
 
+        _is_captura_html = path.startswith("/captura/") and ext == ".html"
+
+        def _cabeceras_comunes():
+            self.send_header("ETag", etag)
+            # Revalida siempre: nunca sirve una version vieja. (Sin max-age/immutable ni
+            # siquiera con ?v=: las versiones se bumpean a mano y un olvido serviria JS viejo.)
+            self.send_header("Cache-Control", "no-cache")
+            if ext in _STATIC_COMPRIMIBLES:
+                self.send_header("Vary", "Accept-Encoding")
+            _add_sec_headers(self, html=(ext == ".html"), allow_camera=_is_captura_html)
+
+        if _etag_coincide(self.headers.get("If-None-Match", ""), etag):
+            self.send_response(304)
+            _cabeceras_comunes()
+            self.end_headers()
+            return
+
+        data, gz = _static_contenido(full_path, st, ext in _STATIC_COMPRIMIBLES)
+        cuerpo = gz if (quiere_gzip and gz is not None) else data
         self.send_response(200)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-        _is_captura_html = path.startswith("/captura/") and ext == ".html"
-        _add_sec_headers(self, html=(ext == ".html"), allow_camera=_is_captura_html)
+        self.send_header("Content-Length", str(len(cuerpo)))
+        if cuerpo is not data:
+            self.send_header("Content-Encoding", "gzip")
+        _cabeceras_comunes()
         self.end_headers()
-        self.wfile.write(data)
+        self.wfile.write(cuerpo)
 
     # ---------- HTTP methods ----------
 
