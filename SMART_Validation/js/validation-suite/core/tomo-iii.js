@@ -376,7 +376,7 @@
         return [
             'Tomo III · Registro de evidencias originales — paquete ' + manifest.package.code + '.',
             rp.generado
-                ? 'Leer primero ' + rp.archivo + ': qué es el paquete, resumen en números, evidencias no incluidas (' + s.totalOmitidas + ') y cómo verificar una huella.'
+                ? 'Leer primero ' + rp.archivo + ': qué es el paquete, resumen en números, evidencias no incluidas (' + s.totalOmitidas + '), huellas que no coinciden con la registrada y cómo verificar una huella.'
                 : 'NO se generó ' + rp.archivo + ' (' + rp.motivo + '). El detalle de los archivos incluidos, de las evidencias no incluidas (' + s.totalOmitidas + ') y de las huellas está en MANIFEST.json.',
             'MANIFEST.json es el inventario para verificación automática (campos `sha256` y `omitidas`).'
         ].join('\n') + '\n';
