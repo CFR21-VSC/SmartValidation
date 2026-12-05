@@ -551,6 +551,11 @@
     }
 
     async function saveEditProject() {
+        // Otra pestana cambio de proyecto o modifico este: guardar aca escribiria estos datos bajo el proyecto de la otra.
+        if (VS.projects.pestanaDesactualizada && VS.projects.pestanaDesactualizada()) {
+            if (typeof showNotification === 'function') showNotification('Este proyecto se modificó en otra pestaña. Recargá esta pestaña para seguir trabajando.', 'warning');
+            return;
+        }
         // Navegador sin lugar: lo vivo esta en la copia en memoria (la de disco esta vieja); se parte de esa.
         const _id0 = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
         const _mem = (_storage() && _storage().getCopiaMem && _id0) ? _storage().getCopiaMem(_id0) : null;
