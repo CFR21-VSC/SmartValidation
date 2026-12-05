@@ -90,6 +90,9 @@
         if (summary.ursTotal != null) {
             summaryLines.push(`Total URS evaluados: ${summary.ursTotal}`);
         }
+        if (summary.fueraDeAlcance > 0) {
+            summaryLines.push(`${summary.fueraDeAlcance} fuera del alcance`);
+        }
         if (summary.cobertura != null) {
             summaryLines.push(`Cobertura URS→TC-OQ: ${summary.cobertura}%`);
         }
@@ -239,6 +242,7 @@
 
             const bg = T.cebra(i);
             const crit = criticidadColor(f.criticidad);
+            const fuera = typeof f.alcance === 'string' && f.alcance.trim().toLowerCase() === 'fuera-del-alcance';
 
             body.push([
                 tb.vsTd(f.ursId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
@@ -254,12 +258,13 @@
                 tb.vsTd(f.raId || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
                 tb.vsTd(f.tcIq || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
                 tb.vsTd(f.tcOq || '—', { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, italics: true }),
-                tb.vsTd(f.fechaEjecucion ? tb.formatDateShort(f.fechaEjecucion) : '— PENDIENTE —', {
+                // Fuera del alcance declarado en la fila: se muestra como tal, nunca como «pendiente»
+                tb.vsTd(fuera ? 'Fuera del alcance' : (f.fechaEjecucion ? tb.formatDateShort(f.fechaEjecucion) : '— PENDIENTE —'), {
                     fillColor: bg,
                     alignment: 'center',
                     fontSize: T.tamano.micro,
-                    italics: !f.fechaEjecucion,
-                    color: f.fechaEjecucion ? C.text : C.neutral
+                    italics: fuera || !f.fechaEjecucion,
+                    color: (fuera || !f.fechaEjecucion) ? C.neutral : C.text
                 })
             ]);
         });
