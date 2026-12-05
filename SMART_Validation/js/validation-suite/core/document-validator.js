@@ -292,6 +292,17 @@
     // ====================================================================
     // VALIDADOR: MTR
     // ====================================================================
+    // Estado de exclusion declarado en la fila de la MTR (diferido / no aplica / N/A), sin distinguir mayusculas ni tildes.
+    // Devuelve el texto para el aviso o null si la fila no declara exclusion (vacio, una fecha, «pendiente», etc.).
+    function _exclusionDeclarada(estado) {
+        if (estado == null) return null;
+        const t = String(estado).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+        if (/^diferid[oa]s?(?![a-z])/.test(t)) return 'diferido';
+        if (/^no aplica(?![a-z])/.test(t)) return 'no aplica';
+        if (/^n\/a(?![a-z])/.test(t)) return 'N/A';
+        return null;
+    }
+
     VS.validators.MTR = function validateMTR(data) {
         const report = {
             valid: true,
@@ -397,7 +408,11 @@
 
             // 7. TC-OQ — advertencia (no error) porque el MTR puede generarse antes de la fase OQ
             if (!f.tcOq || f.tcOq === '—' || f.tcOq === '--' || f.tcOq === '-') {
-                warn(`URS sin TC-OQ asignado: "${f.ursId}" — pendiente de fase OQ`, ctx);
+                // Si la propia fila declara una exclusion explicita (columna de estado), el aviso dice eso y no «pendiente».
+                const excl = _exclusionDeclarada(f.fechaEjecucion);
+                warn(excl
+                    ? `URS sin TC-OQ asignado: "${f.ursId}" — ${excl} según la matriz`
+                    : `URS sin TC-OQ asignado: "${f.ursId}" — pendiente de fase OQ`, ctx);
                 urssSinTcOq++;
             } else {
                 splitMultiId(f.tcOq).forEach(tc => {
