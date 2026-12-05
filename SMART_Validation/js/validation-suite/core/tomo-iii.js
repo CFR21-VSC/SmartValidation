@@ -3,9 +3,12 @@
    Empaqueta como ZIP descargable el material crudo de los AEX:
 
      - evidencias/{AEX}/{TC}/{nn}_{filename}.{ext}  → archivos originales
-     - MANIFEST.json                                → inventario + hashes
-     - INDICE_IMAGENES.pdf                          → índice visual
-     - README.txt                                   → guía del paquete
+     - Tomo_III_Registro_de_evidencias.pdf          → registro formal (formato común: portada, alcance,
+                                                      archivos con su SHA-256, omitidas, cómo verificar)
+     - MANIFEST.json                                → inventario + hashes (verificación automática)
+     - INDICE_IMAGENES.pdf                          → índice visual (miniaturas); aparte del registro: no repite
+                                                      su tabla, solo muestra las imágenes
+     - LEEME.txt                                    → tres líneas que remiten al registro
 
    Es el complemento digital del Libro de Validación (Tomo I + Tomo II).
    El Libro embebe las imágenes en formato reducido; el Tomo III conserva
@@ -88,6 +91,25 @@
             .substring(0, 80);
     }
 
+    const REGISTRO_PDF = 'Tomo_III_Registro_de_evidencias.pdf';
+
+    // Fecha y hora local «dd/mm/aaaa hh:mm».
+    function fechaHoraLocal(d) {
+        const p2 = (n) => String(n).padStart(2, '0');
+        return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+    }
+
+    // Quien genera el paquete: el dato que se pasa, o la sesion activa del gestor; si no hay ninguno, null (se dice «No informado»).
+    function quienGenera(opts) {
+        if (opts && opts.generadoPor) return String(opts.generadoPor);
+        try {
+            const au = VS.auth && VS.auth.getActiveSession && VS.auth.getActiveSession();
+            const n = au && (au.displayName || au.username);
+            if (n) return String(n);
+        } catch (e) { /* sin sesion legible */ }
+        return null;
+    }
+
     function fmtKB(bytes) {
         if (!bytes) return '—';
         if (bytes < 1024) return bytes + ' B';
@@ -145,6 +167,7 @@
             anexos: [],
             omitidas: [],                 // evidencias que NO entraron al ZIP (sin imagen utilizable), con el motivo
             indicePdf: { generado: false, motivo: '' },
+            registroPdf: { generado: false, archivo: REGISTRO_PDF, motivo: '' },
             huellas: { calculadas: 0, noDisponibles: 0 },
             stats: {}
         };
@@ -290,7 +313,7 @@
             totalSizeBytes: allEvidencias.reduce((s, e) => s + (e.size || 0), 0)
         };
 
-        // Índice PDF (opcional, default ON si hay pdfMake). Se intenta ANTES de escribir manifest y README para que
+        // Índice PDF (opcional, default ON si hay pdfMake). Se intenta ANTES de escribir manifest y LEEME para que
         // los dos digan si salió o no.
         if (opts.includeIndexPdf === false) {
             manifest.indicePdf.motivo = 'se pidió generar el paquete sin índice';
@@ -310,11 +333,31 @@
             }
         }
 
+        // Registro formal (PDF con el formato comun). Si no se puede dibujar, el ZIP igual sale y el LEEME lo dice.
+        const generadoPor = quienGenera(opts);
+        manifest.generadoPor = generadoPor || '';
+        if (typeof pdfMake === 'undefined') {
+            manifest.registroPdf.motivo = 'pdfMake no está disponible en esta sesión';
+        } else if (typeof VS.renderDocument !== 'function' || !VS.renderers || !VS.renderers.TOMO_III) {
+            manifest.registroPdf.motivo = 'el motor de documentos no está cargado en esta sesión';
+        } else {
+            try {
+                onProgress('Generando el registro de evidencias (PDF)...');
+                const regBlob = await VS.renderDocument(armarDocumentoRegistro(manifest, pkg, now, generadoPor), { download: false });
+                if (!regBlob) throw new Error('el motor no devolvió el PDF');
+                zip.file(REGISTRO_PDF, regBlob);
+                manifest.registroPdf.generado = true;
+            } catch (e) {
+                console.warn('[tomo-iii] No se pudo generar ' + REGISTRO_PDF + ':', e);
+                manifest.registroPdf.motivo = 'falló la generación: ' + ((e && e.message) || e);
+            }
+        }
+
         onProgress('Escribiendo manifest...');
         zip.file('MANIFEST.json', JSON.stringify(manifest, null, 2));
 
-        onProgress('Escribiendo README...');
-        zip.file('README.txt', buildReadme(manifest));
+        onProgress('Escribiendo LEEME...');
+        zip.file('LEEME.txt', buildLeeme(manifest));
 
         onProgress('Comprimiendo ZIP...');
         const blob = await zip.generateAsync({
@@ -346,6 +389,7 @@
                 totalEvidencias: manifest.stats.totalEvidencias,
                 totalOmitidas: manifest.stats.totalOmitidas,
                 indicePdf: manifest.indicePdf.generado,
+                registroPdf: manifest.registroPdf.generado,
                 sizeBytes: manifest.stats.totalSizeBytes,
                 fileName
             }, 'Tomo III digital');
@@ -356,68 +400,33 @@
     }
 
     // ====================================================================
-    // README.txt
+    // LEEME.txt — tres lineas; el contenido formal esta en el PDF de registro y en MANIFEST.json
     // ====================================================================
-    function buildReadme(manifest) {
-        const p = manifest.package;
+    function buildLeeme(manifest) {
+        const rp = manifest.registroPdf;
         const s = manifest.stats;
         return [
-            'TOMO III DIGITAL — EVIDENCIAS RAW',
-            '=====================================',
-            '',
-            `Paquete : ${p.code}`,
-            `Sistema : ${p.systemName}${p.systemVersion ? ' v' + p.systemVersion : ''}`,
-            p.client ? `Cliente : ${p.client}` : '',
-            `Generado: ${manifest.generated}`,
-            '',
-            'ESTADÍSTICAS',
-            '------------',
-            `· Anexos AEX        : ${s.totalAnexos}`,
-            `· Tests documentados: ${s.totalTests}`,
-            `· Evidencias incluidas en este ZIP: ${s.totalEvidencias} de ${s.totalEvidenciasPaquete}`,
-            `· Evidencias omitidas (sin imagen utilizable): ${s.totalOmitidas}` + (s.totalOmitidas ? ' — están listadas, con el motivo, en MANIFEST.json (campo `omitidas`)' : ''),
-            `· Tamaño total      : ${fmtKB(s.totalSizeBytes)}`,
-            `· Índice PDF        : ${manifest.indicePdf.generado ? 'INDICE_IMAGENES.pdf incluido' : 'NO se generó INDICE_IMAGENES.pdf (' + manifest.indicePdf.motivo + ')'}`,
-            manifest.huellas.noDisponibles
-                ? `· Huellas SHA-256  : huella no disponible en ${manifest.huellas.noDisponibles} de ${manifest.huellas.calculadas + manifest.huellas.noDisponibles} archivos (este navegador no pudo calcularla); esos archivos no se pueden verificar con el manifest`
-                : `· Huellas SHA-256  : ${manifest.huellas.calculadas} calculadas sobre los archivos de este ZIP`,
-            '',
-            'ESTRUCTURA DEL ZIP',
-            '------------------',
-            '  README.txt                         (este archivo)',
-            '  MANIFEST.json                      (inventario de las evidencias incluidas y de las omitidas, con SHA-256)',
-            manifest.indicePdf.generado ? '  INDICE_IMAGENES.pdf                (índice visual paginado)' : '',
-            '  evidencias/',
-            '    {AEX-CODE}/',
-            '      {TC-ID | TEST-xxxxxx}/             (un caso sin código usa un código de reserva)',
-            '        {nn}_{filename}.{png|jpg|svg}',
-            '',
-            'PROPÓSITO',
-            '---------',
-            'Este ZIP es el "Tomo III digital" del Libro de Validación. Conserva los',
-            'archivos originales de evidencia capturados durante la ejecución (resolución',
-            'completa, metadata EXIF y hashes verificables).',
-            '',
-            'Acompaña al Libro de Validación impreso/PDF:',
-            '  · Tomo I  : ciclo de validación (HLRA → ... → VSR)',
-            '  · Tomo II : anexos de ejecución AEX (con imágenes optimizadas)',
-            '  · Tomo III: ESTE ZIP — evidencia raw conservada',
-            '',
-            'Para auditoría regulatoria GxP (FDA CSA, EU Annex 11, 21 CFR Part 11,',
-            'ANMAT 4159) este Tomo III es la fuente autoritativa de la evidencia visual.',
-            '',
-            'VERIFICACIÓN DE INTEGRIDAD',
-            '--------------------------',
-            'Cada archivo bajo evidencias/ tiene su hash SHA-256 en MANIFEST.json (campo `sha256`,',
-            'calculado sobre el archivo tal como está en este ZIP). Para verificar integridad post-extracción:',
-            '',
-            '  Linux/Mac : sha256sum evidencias/{AEX}/{TC}/{archivo}',
-            '  Windows   : certutil -hashfile evidencias\\{AEX}\\{TC}\\{archivo} SHA256',
-            '',
-            'Comparar el output contra el campo `sha256` correspondiente en MANIFEST.json.',
-            '',
-            '— DRP Assurance Validation Suite —'
-        ].filter(Boolean).join('\n');
+            'Tomo III · Registro de evidencias originales — paquete ' + manifest.package.code + '.',
+            rp.generado
+                ? 'Leer primero ' + rp.archivo + ': alcance, tabla de archivos con su SHA-256, evidencias no incluidas (' + s.totalOmitidas + ') y cómo verificar una huella.'
+                : 'NO se generó ' + rp.archivo + ' (' + rp.motivo + '). El detalle de los archivos incluidos, de las evidencias no incluidas (' + s.totalOmitidas + ') y de las huellas está en MANIFEST.json.',
+            'MANIFEST.json es el inventario para verificación automática (campos `sha256` y `omitidas`).'
+        ].join('\n') + '\n';
+    }
+
+    // Datos del documento «Tomo III · Registro de evidencias originales» para el motor comun (VS.renderDocument).
+    function armarDocumentoRegistro(manifest, pkg, now, generadoPor) {
+        const iso = now.toISOString();
+        const quien = generadoPor || 'No informado';
+        const titulo = 'Tomo III · Registro de evidencias originales';
+        return {
+            type: 'TOMO_III',
+            package: { code: manifest.package.code, systemName: manifest.package.systemName, systemVersion: manifest.package.systemVersion, client: manifest.package.client, consultant: pkg.consultant },
+            document: { code: 'TOMO-III-' + manifest.package.code, titleEs: titulo, titleEn: 'Volume III · Original evidence record', headerTitle: titulo, issueDate: iso, status: 'Generado a pedido (no se almacena)' },
+            controlCambios: [{ version: '', fecha: iso, autor: quien, descripcion: 'Generación del registro del Tomo III el ' + fechaHoraLocal(now) + ' (hora del equipo que lo generó).' }],
+            matrizAprobaciones: [{ rol: 'Generó el paquete', nombre: quien, fecha: iso }],
+            secciones: [{ tipo: 'tomo3-registro', manifest: manifest }]
+        };
     }
 
     // ====================================================================
