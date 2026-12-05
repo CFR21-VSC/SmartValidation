@@ -77,7 +77,9 @@
                         sec.subtitulo
                             ? { text: sec.subtitulo, fontSize: T.tamano.sub, italics: true, color: T.color.blanco, alignment: 'center' }
                             : null,
-                        { text: 'Sistema autorizado para uso productivo GxP bajo el alcance del paquete documental.', fontSize: T.tamano.cuerpo, color: T.color.blanco, alignment: 'center', italics: true, margin: [0, 6, 0, 0] }
+                        { text: conObs
+                            ? 'Validado bajo el alcance del paquete documental y sujeto a las condiciones indicadas en este reporte.'
+                            : 'Sistema autorizado para uso productivo GxP bajo el alcance del paquete documental.', fontSize: T.tamano.cuerpo, color: T.color.blanco, alignment: 'center', italics: true, margin: [0, 6, 0, 0] }
                     ].filter(Boolean),
                     fillColor: bg,
                     margin: [22, 28, 22, 28]
@@ -296,7 +298,7 @@
                     kpiCell('Total NCs ciclo', items.length, C.primary, T.color.fondoSuave),
                     kpiCell('Cerradas', cerradas, T.color.ok, T.color.fondoOk),
                     kpiCell('Abiertas', abiertas, abiertas > 0 ? T.color.error : T.color.ok, abiertas > 0 ? T.color.fondoError : T.color.fondoSuave),
-                    kpiCell('Críticas', criticas, criticas > 0 ? T.color.error : C.text, T.color.fondoSuave)
+                    kpiCell('Mayores o críticas', criticas, criticas > 0 ? T.color.error : C.text, T.color.fondoSuave)
                 ]]
             },
             layout: tb.vsTableLayout(),
@@ -334,7 +336,7 @@
             // Sin dontBreakRows: filas con descripcion + accion largas pueden dividirse
             // entre paginas en lugar de saltar pesado y dejar whitespace.
             // vsScaleWidths compensa el padding 12pt/celda no incluido en widths.
-            table: { widths: tb.vsScaleWidths([38, 50, 42, 135, 155, 48]), body, headerRows: 1 },
+            table: { widths: tb.vsScaleWidths([60, 62, 52, 112, 126, 58]), body, headerRows: 1 },
             layout: tb.vsTableLayout(),
             margin: [0, 0, 0, 10]
         });
