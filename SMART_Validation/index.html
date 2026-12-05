@@ -1173,27 +1173,6 @@
                     </div>
                 </div>
 
-                <!-- Diseño de portada -->
-                <div>
-                    <label style="display:block; font-size:11px; font-weight:700; color:#1F3C56; text-transform:uppercase; letter-spacing:.5px; margin-bottom:8px;">Diseño de portada</label>
-                    <div style="display:flex; gap:10px;">
-                        <label id="bcfDesignOptFranja" style="flex:1; display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border:2px solid #1F3C56; border-radius:6px; cursor:pointer; background:#EAF1F8;">
-                            <input type="radio" name="bcfDesign" value="franja" checked style="margin-top:2px; accent-color:#1F3C56;">
-                            <div>
-                                <div style="font-size:12px; font-weight:700; color:#1F3C56;">Azul sólido</div>
-                                <div style="font-size:11px; color:#586574; margin-top:2px;">Fondo DRP azul completo, texto en blanco. Estilo actual.</div>
-                            </div>
-                        </label>
-                        <label id="bcfDesignOptFormal" style="flex:1; display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border:2px solid #C8DCEE; border-radius:6px; cursor:pointer; background:#FFF;">
-                            <input type="radio" name="bcfDesign" value="formal" style="margin-top:2px; accent-color:#1F3C56;">
-                            <div>
-                                <div style="font-size:12px; font-weight:700; color:#1F3C56;">Formal claro</div>
-                                <div style="font-size:11px; color:#586574; margin-top:2px;">Fondo blanco con franja azul superior. Más sobrio.</div>
-                            </div>
-                        </label>
-                    </div>
-                </div>
-
             </div><!-- /campos -->
 
             <!-- Botones -->
@@ -1218,7 +1197,7 @@
             <div style="background:#F4F6F8; padding:12px; border-left:3px solid #1E7E34; border-radius:4px; margin-bottom:14px;">
                 <strong style="color:#1E7E34; font-size:12px;">CONTENIDO DEL LIBRO:</strong>
                 <ol style="margin:8px 0 0 0; padding-left:22px; font-size:12px; line-height:1.7;">
-                    <li><strong>Portada</strong>: identificación del sistema + decisión global "SISTEMA VALIDADO"</li>
+                    <li><strong>Portada</strong>: identificación del sistema y del paquete; el dictamen se toma de los protocolos confirmados por el administrador</li>
                     <li><strong>Prefacio</strong>: estructura del libro y propósito</li>
                     <li><strong>Índice maestro</strong>: tabla navegable (TOC) con todos los docs · click en cada código salta a la sección</li>
                     <li><strong>Registro maestro de firmas</strong>: consolidación de TODAS las firmas del ciclo con hash-ref criptográfico (21 CFR Part 11)</li>
@@ -1232,7 +1211,7 @@
                 <ul style="margin:6px 0 0 0; padding-left:22px; line-height:1.6;">
                     <li>Numeración GLOBAL consecutiva (Página X de Y)</li>
                     <li>Header en cada página con título del libro</li>
-                    <li>TAB dividers entre secciones (tipo separador de libro)</li>
+                    <li>Cada documento abre con su propia portada, igual que suelto (sin hojas divisorias)</li>
                     <li>Cada doc conserva sus firmas, decisiones y trazabilidad originales</li>
                     <li>Compilación determinística: se regenera idéntica cada vez desde los mismos documentos aprobados</li>
                 </ul>
@@ -1242,7 +1221,7 @@
                 <strong>Cómo se genera:</strong><br>
                 1. Al crear un proyecto nuevo desde <strong>Suite Proyectos</strong>, los docs base (HLRA + VP + URS + RA + IRA) se cargan automáticamente. Para sumar otros docs, usá <strong>Suite Evidencias → Importar docs al proyecto</strong>, o cargá la Demo DRP.<br>
                 2. Suite Libro de Validación → <strong>Generar libro de validación</strong>.<br>
-                3. Confirmá la decisión global y el período del ciclo.<br>
+                3. Completá los datos de la portada (opcionales) y generá.<br>
                 4. Se descarga el PDF compilado.
             </div>
 

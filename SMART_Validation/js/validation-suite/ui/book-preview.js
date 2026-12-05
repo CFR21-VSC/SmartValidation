@@ -367,6 +367,21 @@
 
     /** Helper interno: ejecuta generate() con feedback visual del loading.
      *  tomo: undefined | 1 | 2  · openInline: true → preview · download por default */
+    /** Usuario de la sesion (quien compila el libro): el de la sesion activa; si no hay, se pregunta al servidor; si no, vacio. */
+    async function usuarioDeLaSesion() {
+        try {
+            const A = global.ValidationSuite && global.ValidationSuite.auth;
+            const a = A && A.getActiveSession && A.getActiveSession();
+            const n = a && (a.displayName || a.username);
+            if (n) return String(n);
+        } catch (e) { /* sigue */ }
+        try {
+            const r = await fetch('/auth/session', { credentials: 'same-origin' });
+            if (r.ok) { const j = await r.json(); const u = j && j.ok && (j.displayName || j.username); if (u) return String(u); }
+        } catch (e) { /* sin sesion legible */ }
+        return '';
+    }
+
     async function runBookWithLoading(tomo, mode) {
         let pkg = (global.packageDocs || []).slice(); // copia para no mutar el original
         if (!Array.isArray(pkg) || pkg.length === 0) {
@@ -429,7 +444,7 @@
                 coverFechaCierre: coverCfg.fechaCierre || '',
                 coverResponsable: coverCfg.responsable || '',
                 coverLogoDataUrl: coverCfg.logoDataUrl || null,
-                coverDesign:      coverCfg.design      || 'franja'
+                compiladoPor:     await usuarioDeLaSesion()
             };
             await VS.bookBuilder.generate(pkg, opts);
 
@@ -572,32 +587,8 @@
                 if (name) name.textContent = 'Logo cargado';
                 if (rem) rem.style.display = 'inline';
             }
-            // Diseño
-            if (cfg.design) {
-                const radio = document.querySelector(`input[name="bcfDesign"][value="${cfg.design}"]`);
-                if (radio) { radio.checked = true; _bcfSyncDesignStyle(); }
-            }
         } catch (e) { /* ignorar */ }
     }
-
-    /** Sincroniza el estilo de los labels de radio según el seleccionado. */
-    function _bcfSyncDesignStyle() {
-        const val = (() => {
-            const r = document.querySelector('input[name="bcfDesign"]:checked');
-            return r ? r.value : 'franja';
-        })();
-        const optFranja = document.getElementById('bcfDesignOptFranja');
-        const optFormal = document.getElementById('bcfDesignOptFormal');
-        if (optFranja) {
-            optFranja.style.borderColor = val === 'franja' ? 'var(--sv-marino)' : 'var(--sv-linea)';
-            optFranja.style.background  = val === 'franja' ? 'var(--sv-neutro-fondo)' : 'var(--sv-superficie)';
-        }
-        if (optFormal) {
-            optFormal.style.borderColor = val === 'formal' ? 'var(--sv-marino)' : 'var(--sv-linea)';
-            optFormal.style.background  = val === 'formal' ? 'var(--sv-neutro-fondo)' : 'var(--sv-superficie)';
-        }
-    }
-    global._bcfSyncDesignStyle = _bcfSyncDesignStyle;
 
     /** Quita el logo cargado del formulario. */
     global._bcfRemoveLogo = function () {
@@ -655,11 +646,6 @@
                 logoInput.addEventListener('change', onLogoChange);
             }
 
-            // Radio buttons: actualizar estilos al cambiar
-            document.querySelectorAll('input[name="bcfDesign"]').forEach(r => {
-                r.addEventListener('change', _bcfSyncDesignStyle);
-            });
-
             function cleanup() {
                 modal.style.display = 'none';
             }
@@ -687,17 +673,12 @@
             const btnConfirm = document.getElementById('bcfBtnConfirm');
             function onConfirm() {
                 const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-                const design = (() => {
-                    const r = document.querySelector('input[name="bcfDesign"]:checked');
-                    return r ? r.value : 'franja';
-                })();
                 const cfg = {
                     cliente:      val('bcfCliente'),
                     version:      val('bcfVersion'),
                     fechaCierre:  val('bcfFecha'),
                     responsable:  val('bcfResponsable'),
-                    logoDataUrl:  window._bcfLogoDataUrl || null,
-                    design:       design
+                    logoDataUrl:  window._bcfLogoDataUrl || null
                 };
                 // Persistir (sin logoDataUrl si es muy grande — lo guardamos igual, es base64)
                 try {

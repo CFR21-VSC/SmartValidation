@@ -1,17 +1,17 @@
 /* ====================================================================
    VALIDATION SUITE — BOOK BUILDER
-   Compila TODOS los docs del paquete documental en un único PDF tipo
-   libro, con:
+   Compila los documentos del paquete en un único PDF tipo libro, con el
+   mismo formato (tema VS.tema) que los documentos sueltos:
 
-     - Tapa con identificación del paquete + decisión global.
-     - Prefacio del libro (qué contiene).
-     - Índice maestro navegable (TOC) con páginas.
-     - Registro maestro de firmas (consolidado de todo el ciclo).
-     - Cada doc del paquete uno tras otro, con TAB divider y
-       contenido completo del renderer registrado.
-     - Numeración GLOBAL consecutiva (Página X de Y).
-     - Header dinámico con código del doc actual de cada página.
-     - Single PDF descargable.
+     - Portada con los bloques de la portada de un documento.
+     - Página 2: control de cambios y aprobaciones DEL LIBRO, dictamen por
+       protocolo (el que confirmó el administrador) y personal.
+     - Prefacio (según lo que contiene ese PDF), glosario, marco regulatorio.
+     - Tabla de contenidos e índice maestro navegables, registro de firmas.
+     - Tomo I (documentos del ciclo) y Tomo II (anexos de ejecución): cada
+       uno abre con SU propia portada (sin hojas divisorias).
+     - Encabezado y pie del tema; el pie lleva el código y la versión del
+       documento de esa página y "Página X de N" continua.
 
    Uso:
      VS.bookBuilder.generate(packageDocs, opts)
@@ -299,364 +299,121 @@
     // ====================================================================
     // PORTADA DEL LIBRO
     //
-    // Soporta dos variantes controladas por opts.coverDesign:
-    //
-    //   'franja' (default) — Fondo azul DRP sólido tipo carátula de libro.
-    //     El fondo azul se inyecta vía la función `background` del docDefinition
-    //     (que detecta currentPage === 1 y pinta toda la página). Aquí solo
-    //     generamos el CONTENT (textos en blanco encima del azul).
-    //
-    //   'formal' — Fondo blanco con franja azul superior.
-    //     Página 1 NO se pinta de azul (se excluye de bluePages). El contenido
-    //     genera su propia tabla de encabezado azul y el resto del cuerpo en
-    //     fondo blanco con texto oscuro.
-    //
-    // Campos personalizables via opts (todos opcionales):
-    //   coverCliente, coverVersion, coverFechaCierre, coverResponsable,
-    //   coverLogoDataUrl, coverDesign
+    // Los MISMOS bloques que la portada de un documento (T.portadaBloques, del tema): logo, organizacion emisora, subtitulo
+    // entre filetes, titulo ES y EN, banda marina con el sistema y tabla de datos. Si el proyecto tiene una marca de cliente /
+    // partner, sale a la par de la de DRP (dos logos y dos nombres), igual que en los documentos.
+    // Campos opcionales de la portada (opts): coverCliente, coverVersion, coverFechaCierre, coverResponsable, coverLogoDataUrl,
+    // periodoCiclo. Lo que no se informa dice "No informado" (o no se imprime, cuando es un dato optativo).
     // ====================================================================
-    function buildBookCover(packageDocs, opts) {
-        const firstDoc = packageDocs[0];
-        const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
-        const dictamenTexto = resumirDictamenes(opts.dictamenes).texto;
-        const fechaCompilacion = new Date().toLocaleDateString('es-AR');
+    // Marca del cliente / partner: la del proyecto (estampada en cada documento como _partnerBranding) o, si no hay, el logo
+    // que se cargo a mano en el formulario de la portada.
+    function brandingDelPaquete(docs, opts) {
+        const d = (docs || []).find(x => x && x.data && x.data._partnerBranding && x.data._partnerBranding.logo);
+        if (d) return d.data._partnerBranding;
+        if (opts.coverLogoDataUrl) return { logo: opts.coverLogoDataUrl, name: opts.coverCliente || '' };
+        return null;
+    }
+    function logosDelLibro(branding) {
+        return branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null];
+    }
+    // Que contiene este PDF, en una frase.
+    function alcanceDelLibro(tomo1, tomo2) {
+        if (tomo1.length > 0 && tomo2.length > 0) return 'Libro completo (Tomo I y Tomo II)';
+        if (tomo1.length > 0) return 'Tomo I — Ciclo de validación';
+        return 'Tomo II — Anexos de ejecución';
+    }
 
-        // Extraer personas del paquete si hay un PEOPLE doc
+    function buildBookCover(allDocs, tomo1, tomo2, opts, ahora) {
+        const pkg = ((allDocs[0] && allDocs[0].data && allDocs[0].data.package) || {});
+        const branding = brandingDelPaquete(allDocs, opts);
+        const dictamenTexto = resumirDictamenes(opts.dictamenes).texto;
+        const libroVersion = opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || NO_INFORMADA;
+        const cliente = opts.coverCliente || pkg.client || '';
+
+        let fechaCierreLabel = '';
+        if (opts.coverFechaCierre) {
+            const ms = fechaAMs(opts.coverFechaCierre);
+            fechaCierreLabel = ms ? fechaCorta(ms) : String(opts.coverFechaCierre);
+        }
+
+        const subtitleParts = [];
+        if (pkg.systemSubtitle) subtitleParts.push(pkg.systemSubtitle);
+        if (pkg.systemVersion) subtitleParts.push('Versión ' + pkg.systemVersion);
+
+        const filas = [];
+        filas.push(T.filaDato('Código del paquete', pkg.code || NO_INFORMADO));
+        filas.push(T.filaDato('Contenido', alcanceDelLibro(tomo1, tomo2)));
+        filas.push(T.filaDato('Organización', cliente || NO_INFORMADA));
+        if (opts.coverResponsable) filas.push(T.filaDato('Responsable', opts.coverResponsable));
+        filas.push(T.filaDato('Documentos compilados', String(allDocs.length)));
+        if (opts.periodoCiclo) filas.push(T.filaDato('Período del ciclo', opts.periodoCiclo));
+        if (fechaCierreLabel) filas.push(T.filaDato('Fecha de cierre', fechaCierreLabel));
+        filas.push(T.filaDato('Fecha de compilación', fechaCorta(ahora.getTime())));
+        filas.push(T.filaDato('Versión del paquete', libroVersion));
+        filas.push(T.filaDato('Dictamen', dictamenTexto, { bold: true }));
+
+        return T.portadaBloques({
+            logos: logosDelLibro(branding),
+            organizaciones: branding ? [pkg.consultant || 'DRP Assurance', branding.name || ''] : [pkg.consultant || 'DRP Assurance'],
+            subtitulo: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
+            titulo: 'Libro de Validación',
+            tituloEn: 'Validation Book',
+            sistema: pkg.systemName || 'Sistema no informado',
+            sistemaSub: subtitleParts.join(' — '),
+            filasDatos: filas
+        });
+    }
+
+    // ====================================================================
+    // PAGINA 2 DEL LIBRO — control de cambios y matriz de aprobaciones DEL LIBRO
+    //
+    // Los mismos bloques que la pagina 2 de un documento (tb.buildControlAndApprovalsPage), con datos reales: quien compilo
+    // el libro (el usuario de la sesion, opts.compiladoPor) y cuando. Sin filas inventadas: no hay otros autores ni aprobadores
+    // del libro; las firmas de cada documento estan en el propio documento y en el registro de firmas.
+    // Debajo van el dictamen por protocolo y, si el paquete lo trae, el personal involucrado.
+    // ====================================================================
+    function aplanar(nodos) {
+        return nodos.reduce((acc, n) => acc.concat(Array.isArray(n) ? n : [n]), []);
+    }
+
+    function buildPersonal(packageDocs) {
+        const tb = VS.templateBase;
+        const C = tb.VS_COLORS;
         const peopleEntry = (packageDocs || []).find(d => d.type === 'PEOPLE');
         const personas = (peopleEntry && peopleEntry.data && peopleEntry.data.personas) || [];
+        if (personas.length === 0) return [];
+        const med = T.tabla(3);
+        const body = [[tb.vsTh('Iniciales', { alignment: 'center' }), tb.vsTh('Nombre'), tb.vsTh('Rol')]];
+        personas.forEach(p => {
+            body.push([
+                tb.vsTd(p.iniciales || '', { alignment: 'center', bold: true, color: C.primary }),
+                tb.vsTd(p.nombre || NO_INFORMADO),
+                tb.vsTd(p.rol || NO_INFORMADO, { italics: true })
+            ]);
+        });
+        return [
+            ...tb.sectionTitle('PERSONAL INVOLUCRADO', { marginTop: 14 }),
+            { table: { widths: tb.vsScaleWidths([60, 200, 170], med.padTotal), body: body, headerRows: 1, dontBreakRows: true }, layout: T.layout(med.layout), margin: [0, 0, 0, 8] }
+        ];
+    }
 
-        // Version del paquete: la que se cargo en la portada o la del paquete; sin dato, "No informada" (no se inventa una)
+    function buildLibroControl(allDocs, tomo1, tomo2, opts, ahora) {
+        const tb = VS.templateBase;
+        const pkg = ((allDocs[0] && allDocs[0].data && allDocs[0].data.package) || {});
         const libroVersion = opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || NO_INFORMADA;
-
-        // Campos personalizados
-        const coverCliente      = opts.coverCliente     || pkg.client || '';
-        const coverFechaCierre  = opts.coverFechaCierre || '';
-        const coverResponsable  = opts.coverResponsable || '';
-        const coverLogoDataUrl  = opts.coverLogoDataUrl || null;
-        const coverDesign       = opts.coverDesign      || 'franja';
-
-        // Fecha de cierre formateada
-        let fechaCierreLabel = '';
-        if (coverFechaCierre) {
-            try {
-                const d = new Date(coverFechaCierre + 'T00:00:00');
-                fechaCierreLabel = d.toLocaleDateString('es-AR');
-            } catch (e) {
-                fechaCierreLabel = coverFechaCierre;
-            }
-        }
-
-        // ── Colores según diseño ──
-        const isDark = coverDesign !== 'formal'; // 'franja' = fondo azul oscuro
-        const txtPrimary  = isDark ? T.color.blanco : T.color.primario;
-        const txtSecond   = isDark ? T.color.sobrePrimarioSuave : T.color.textoTenue;
-        const txtSoft     = isDark ? T.color.sobrePrimario : T.color.textoTenue;
-        const lineColor   = isDark ? T.color.blanco : T.color.primario;
-        const labelColor  = isDark ? T.color.sobrePrimarioSuave : T.color.textoTenue;
-
-        const content = [];
-
-        if (coverDesign === 'formal') {
-            // ════════════════════════════════════════════════════════════
-            // DISEÑO FORMAL — franja azul superior, resto blanco
-            // ════════════════════════════════════════════════════════════
-
-            // Franja de header azul con logo (si hay) + brand
-            const headerCols = [];
-            if (coverLogoDataUrl) {
-                headerCols.push({ image: coverLogoDataUrl, fit: [70, 50], margin: [0, 10, 14, 10], alignment: 'left' });
-            }
-            headerCols.push({
-                width: '*',
-                stack: [
-                    { text: 'DRP ASSURANCE', fontSize: T.tamano.kpi, bold: true, color: T.color.blanco, characterSpacing: 3 },
-                    { text: 'Validation Suite', fontSize: T.tamano.cuerpo, italics: true, color: T.color.sobrePrimarioSuave, characterSpacing: 1, margin: [0, 2, 0, 0] }
-                ],
-                alignment: coverLogoDataUrl ? 'left' : 'center',
-                margin: [0, 12, 0, 12]
-            });
-
-            content.push({
-                table: {
-                    widths: ['*'],
-                    body: [[{
-                        columns: headerCols,
-                        fillColor: T.color.primario,
-                        margin: [18, 0, 18, 0]
-                    }]]
-                },
-                layout: 'noBorders',
-                margin: [0, 0, 0, 0]
-            });
-
-            // Línea acento
-            content.push({
-                canvas: [{ type: 'rect', x: 0, y: 0, w: T.pagina.anchoUtil, h: 4, color: T.color.secundario }],
-                margin: [0, 0, 0, 36]
-            });
-
-            // Título
-            content.push({
-                text: 'LIBRO DE VALIDACIÓN',
-                fontSize: T.tamano.portada, bold: true, color: T.color.primario, alignment: 'center',
-                characterSpacing: 4, margin: [0, 0, 0, 6]
-            });
-            content.push({
-                canvas: [{ type: 'line', x1: 80, y1: 0, x2: 375, y2: 0, lineWidth: 1.5, lineColor: T.color.primario }],
-                margin: [0, 0, 0, 20]
-            });
-
-            // Sistema
-            content.push({
-                text: pkg.systemName || 'Sistema no informado',
-                fontSize: T.tamano.portada, bold: true, color: T.color.primario, alignment: 'center',
-                margin: [0, 0, 0, 6]
-            });
-            if (pkg.systemSubtitle) {
-                content.push({
-                    text: pkg.systemSubtitle,
-                    fontSize: T.tamano.sub, italics: true, color: T.color.textoTenue, alignment: 'center',
-                    margin: [0, 0, 0, 4]
-                });
-            }
-            content.push({
-                text: (pkg.systemVersion ? 'versión ' + pkg.systemVersion : 'versión no informada'),
-                fontSize: T.tamano.sub, color: T.color.textoTenue, alignment: 'center',
-                margin: [0, 4, 0, 28]
-            });
-
-            // Caja de metadatos
-            const metaRows = [];
-            metaRows.push([
-                { text: 'Código del paquete', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                { text: pkg.code || NO_INFORMADO, fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
-            ]);
-            if (coverCliente) {
-                metaRows.push([
-                    { text: 'Cliente', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: coverCliente, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
-                ]);
-            }
-            if (coverResponsable) {
-                metaRows.push([
-                    { text: 'Responsable', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: coverResponsable, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
-                ]);
-            }
-            metaRows.push([
-                { text: 'Documentos compilados', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: T.tamano.sub, bold: true, color: T.color.primario, margin: [0, 5, 0, 5] }
-            ]);
-            if (opts.periodoCiclo) {
-                metaRows.push([
-                    { text: 'Período del ciclo', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: opts.periodoCiclo, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
-                ]);
-            }
-            if (fechaCierreLabel) {
-                metaRows.push([
-                    { text: 'Fecha de cierre', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                    { text: fechaCierreLabel, fontSize: T.tamano.sub, color: T.color.primario, margin: [0, 5, 0, 5] }
-                ]);
-            }
-            metaRows.push([
-                { text: 'Dictamen', fontSize: T.tamano.tabla, color: T.color.textoTenue, alignment: 'right', margin: [0, 5, 10, 5], bold: true },
-                { text: dictamenTexto, fontSize: T.tamano.tabla, color: T.color.primario, margin: [0, 5, 0, 5] }
-            ]);
-            content.push({
-                table: { widths: [130, '*'], body: metaRows },
-                layout: T.layoutReglaMarco(T.color.separador, 1, 0.5),
-                margin: [50, 0, 50, 20]
-            });
-
-            // Personal involucrado (opcional)
-            if (personas.length > 0) {
-                content.push({
-                    text: 'Personal involucrado',
-                    fontSize: T.tamano.cuerpo, bold: true, color: T.color.primario, margin: [50, 8, 50, 6]
-                });
-                const personasBody = personas.map(p => [
-                    { text: p.iniciales || '', fontSize: T.tamano.tabla, bold: true, color: T.color.primario, alignment: 'center', margin: [0, 3, 0, 3] },
-                    { text: p.nombre || '', fontSize: T.tamano.tabla, color: T.color.texto, margin: [0, 3, 0, 3] },
-                    { text: p.rol || '', fontSize: T.tamano.tabla, italics: true, color: T.color.textoTenue, margin: [0, 3, 0, 3] }
-                ]);
-                content.push({
-                    table: { widths: [35, 145, '*'], body: personasBody },
-                    layout: 'noBorders',
-                    margin: [50, 0, 50, 16]
-                });
-            }
-
-            // Pie: fecha compilación + versión
-            content.push({ canvas: [{ type: 'line', x1: 50, y1: 0, x2: 405, y2: 0, lineWidth: 0.8, lineColor: T.color.sobrePrimario }], margin: [0, 16, 0, 12] });
-            content.push({
-                columns: [
-                    { width: '*', stack: [
-                        { text: 'FECHA DE COMPILACIÓN', fontSize: T.tamano.chico, color: T.color.lineaPie, characterSpacing: 1, alignment: 'center' },
-                        { text: fechaCompilacion, fontSize: T.tamano.sub, bold: true, color: T.color.primario, alignment: 'center', margin: [0, 3, 0, 0] }
-                    ]},
-                    { width: '*', stack: [
-                        { text: 'VERSIÓN DEL PAQUETE', fontSize: T.tamano.chico, color: T.color.lineaPie, characterSpacing: 1, alignment: 'center' },
-                        { text: libroVersion, fontSize: T.tamano.sub, bold: true, color: T.color.primario, alignment: 'center', margin: [0, 3, 0, 0] }
-                    ]}
-                ]
-            });
-
-        } else {
-            // ════════════════════════════════════════════════════════════
-            // DISEÑO FRANJA — fondo azul DRP sólido (diseño original)
-            // ════════════════════════════════════════════════════════════
-
-            // === BLOQUE 0 — Logo del cliente (si hay) ===
-            if (coverLogoDataUrl) {
-                content.push({
-                    image: coverLogoDataUrl,
-                    fit: [90, 56],
-                    alignment: 'center',
-                    margin: [0, 20, 0, 0]
-                });
-            } else {
-                content.push({ text: '', margin: [0, 30, 0, 0] });
-            }
-
-            // === BLOQUE 1 — Brand superior ===
-            content.push({
-                text: 'DRP ASSURANCE',
-                fontSize: T.tamano.kpi, bold: true, color: T.color.blanco, alignment: 'center',
-                characterSpacing: 4,
-                margin: [0, coverLogoDataUrl ? 8 : 0, 0, 4]
-            });
-            content.push({
-                text: 'Validation Suite',
-                fontSize: T.tamano.cuerpo, italics: true, color: T.color.sobrePrimarioSuave, alignment: 'center',
-                characterSpacing: 2,
-                margin: [0, 0, 0, 30]
-            });
-
-            // Línea divisoria fina blanca
-            content.push({
-                canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
-                margin: [0, 0, 0, 40]
-            });
-
-            // === BLOQUE 2 — Título del libro ===
-            content.push({
-                text: 'LIBRO DE',
-                fontSize: T.tamano.portada, bold: true, color: T.color.blanco, alignment: 'center',
-                characterSpacing: 6,
-                margin: [0, 0, 0, 0]
-            });
-            content.push({
-                text: 'VALIDACIÓN',
-                fontSize: T.tamano.libroTitulo, bold: true, color: T.color.blanco, alignment: 'center',
-                characterSpacing: 6,
-                margin: [0, 4, 0, 30]
-            });
-
-            // === BLOQUE 3 — Sistema (corazón de la portada) ===
-            content.push({
-                text: pkg.systemName || 'Sistema no informado',
-                fontSize: T.tamano.libroSubtitulo, bold: true, color: T.color.blanco, alignment: 'center',
-                margin: [0, 0, 0, 8]
-            });
-            if (pkg.systemSubtitle) {
-                content.push({
-                    text: pkg.systemSubtitle,
-                    fontSize: T.tamano.sub, italics: true, color: T.color.sobrePrimario, alignment: 'center',
-                    margin: [0, 0, 0, 4]
-                });
-            }
-            content.push({
-                text: (pkg.systemVersion ? 'versión ' + pkg.systemVersion : 'versión no informada'),
-                fontSize: T.tamano.h1, color: T.color.sobrePrimarioSuave, alignment: 'center',
-                margin: [0, 4, 0, 30]
-            });
-
-            // === BLOQUE 4 — Caja de identificación ===
-            const idRows = [
-                [
-                    { text: 'Código del paquete', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: pkg.code || NO_INFORMADO, fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ],
-                [
-                    { text: 'Cliente', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: coverCliente || NO_INFORMADO, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ],
-                [
-                    { text: 'Documentos compilados', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: String(packageDocs.filter(d => d.type !== 'PEOPLE').length), fontSize: T.tamano.sub, bold: true, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ],
-                [
-                    { text: 'Dictamen', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: dictamenTexto, fontSize: T.tamano.tabla, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ]
-            ];
-            if (opts.periodoCiclo) {
-                idRows.splice(3, 0, [
-                    { text: 'Período del ciclo', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: opts.periodoCiclo, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ]);
-            }
-            if (coverResponsable) {
-                idRows.push([
-                    { text: 'Responsable', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: coverResponsable, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ]);
-            }
-            if (fechaCierreLabel) {
-                idRows.push([
-                    { text: 'Fecha de cierre', fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'right', margin: [0, 4, 8, 4] },
-                    { text: fechaCierreLabel, fontSize: T.tamano.sub, color: T.color.blanco, margin: [0, 4, 0, 4] }
-                ]);
-            }
-            content.push({
-                table: { widths: [125, '*'], body: idRows },
-                layout: 'noBorders',
-                margin: [60, 0, 60, 20]
-            });
-
-            // === BLOQUE 5 — Personal DRP involucrado ===
-            if (personas.length > 0) {
-                content.push({
-                    text: '— PERSONAL INVOLUCRADO —',
-                    fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 2,
-                    margin: [0, 10, 0, 8]
-                });
-                const personasBody = personas.map(p => [
-                    { text: p.iniciales || '', fontSize: T.tamano.cuerpo, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 3, 0, 3] },
-                    { text: p.nombre || '', fontSize: T.tamano.cuerpo, color: T.color.blanco, margin: [0, 3, 0, 3] },
-                    { text: p.rol || '', fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimario, margin: [0, 3, 0, 3] }
-                ]);
-                content.push({
-                    table: { widths: [35, 145, '*'], body: personasBody },
-                    layout: 'noBorders',
-                    margin: [60, 0, 60, 16]
-                });
-            }
-
-            // === BLOQUE 6 — Pie: fecha + versión del libro ===
-            content.push({
-                canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
-                margin: [0, 14, 0, 14]
-            });
-            const footerCols = [
-                { width: '*', text: 'FECHA DE COMPILACIÓN', fontSize: T.tamano.chico, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] },
-                { width: '*', text: 'VERSIÓN DEL PAQUETE', fontSize: T.tamano.chico, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] }
-            ];
-            const footerVals = [
-                { width: '*', text: fechaCompilacion, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' },
-                { width: '*', text: libroVersion, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' }
-            ];
-            if (fechaCierreLabel) {
-                footerCols.push({ width: '*', text: 'FECHA DE CIERRE', fontSize: T.tamano.chico, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 1, margin: [0, 0, 0, 2] });
-                footerVals.push({ width: '*', text: fechaCierreLabel, fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center' });
-            }
-            content.push({ columns: footerCols });
-            content.push({ columns: footerVals, margin: [0, 0, 0, 0] });
-        }
-
-        content.push({ text: '', pageBreak: 'after' });
-        return content;
+        const quien = opts.compiladoPor || NO_INFORMADO;
+        const fecha = fechaCorta(ahora.getTime());
+        const bloques = aplanar(tb.buildControlAndApprovalsPage({
+            controlCambios: [{
+                version: libroVersion, fecha: fecha, autor: quien,
+                descripcion: 'Compilación del Libro de Validación (' + alcanceDelLibro(tomo1, tomo2) + ') con ' + allDocs.length + ' documento(s), el ' + fechaHoraCorta(ahora.getTime()) + '.'
+            }],
+            matrizAprobaciones: [{ rol: 'Compilación del libro', nombre: quien, fecha: fecha }]
+        }));
+        // la pagina 2 sigue con el dictamen y el personal: el salto de pagina va al final
+        bloques.forEach(n => { if (n && n.pageBreak) delete n.pageBreak; });
+        if (bloques[0]) bloques[0].id = 'book-pre-control';
+        return [...bloques, ...buildDictamenBlock(opts), ...buildPersonal(allDocs), { text: '', pageBreak: 'after' }];
     }
 
     // ====================================================================
@@ -718,10 +475,10 @@
             // widths 100 + 305 = 405 (cabe holgado en 455 utiles)
             table: { widths: tb.vsScaleWidths([100, 305]), body, headerRows: 1 },
             layout: tb.vsTableLayout(),
-            margin: [0, 0, 0, 12]
+            margin: [0, 0, 0, 18]
         });
 
-        out.push({ text: '', pageBreak: 'after' });
+        // sin salto de pagina: el marco regulatorio sigue en la misma hoja (el glosario rara vez cierra una pagina completa)
         return out;
     }
 
@@ -899,7 +656,7 @@
     // usa páginas estimadas marcadas con "~".
     //
     // Cada entrada es clickeable via linkToDestination a los anchors
-    // 'book-doc-N' y 'book-aex-N' que ya existen en buildDocDivider.
+    // 'book-doc-N' y 'book-aex-N' (el primer bloque de la portada de cada documento).
     // ====================================================================
     function buildBookTOC(tomo1, tomo2, opts) {
         opts = opts || {};
@@ -1018,11 +775,12 @@
         const pre = opts._prelimPages || {};
         const prelims = [
             { label: '·', title: 'Portada del libro', page: 1, anchor: null },
-            { label: '·', title: 'Prefacio', page: pre['book-pre-prefacio'] || 2, anchor: null },
-            { label: '·', title: 'Glosario de Términos', page: pre['book-pre-glosario'] || 3, anchor: null },
-            { label: '·', title: 'Marco Regulatorio Aplicado', page: pre['book-pre-marco'] || 4, anchor: null },
-            { label: '·', title: 'Índice Maestro', page: pre['book-pre-indice'] || 5, anchor: null },
-            { label: '·', title: tomo1.some(d => d.type === 'LIBRO_FIRMAS') ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 6, anchor: null }
+            { label: '·', title: 'Control de cambios y aprobaciones del libro', page: pre['book-pre-control'] || 2, anchor: null },
+            { label: '·', title: 'Prefacio', page: pre['book-pre-prefacio'] || 3, anchor: null },
+            { label: '·', title: 'Glosario de Términos', page: pre['book-pre-glosario'] || 4, anchor: null },
+            { label: '·', title: 'Marco Regulatorio Aplicado', page: pre['book-pre-marco'] || 6, anchor: null },
+            { label: '·', title: 'Índice Maestro', page: pre['book-pre-indice'] || 8, anchor: null },
+            { label: '·', title: tomo1.some(d => d.type === 'LIBRO_FIRMAS') ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 9, anchor: null }
         ];
 
         content.push({
@@ -1314,97 +1072,6 @@
         return out;
     }
 
-    // ====================================================================
-    // PORTADA TOMO II — ANEXOS DE EJECUCIÓN
-    //
-    // Solo se inserta si el paquete tiene 1+ AEX. Misma estética que la
-    // portada Tomo I (fondo azul DRP) pero con título "TOMO II — ANEXOS
-    // DE EJECUCIÓN" y lista breve de los AEX que contiene.
-    // ====================================================================
-    function buildTomo2Cover(aexDocs, packageDocs, opts) {
-        const firstDoc = packageDocs[0];
-        const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
-        const content = [];
-
-        // Anchor para que pageBreakBefore registre esta página como azul.
-        // El id va sobre el primer bloque VISIBLE (text "DRP ASSURANCE") + headlineLevel
-        // para que pdfMake lo registre como bloque posicionable confiable.
-        content.push({
-            id: 'book-tomo2-cover',
-            headlineLevel: 1,
-            text: 'DRP ASSURANCE',
-            fontSize: T.tamano.h1, bold: true, color: T.color.blanco, alignment: 'center',
-            characterSpacing: 4, margin: [0, 60, 0, 4]
-        });
-        content.push({
-            text: 'Validation Suite',
-            fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimarioSuave, alignment: 'center',
-            characterSpacing: 2, margin: [0, 0, 0, 36]
-        });
-
-        content.push({
-            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
-            margin: [0, 0, 0, 36]
-        });
-
-        content.push({
-            text: 'TOMO II',
-            fontSize: T.tamano.libroDivisor, bold: true, color: T.color.blanco, alignment: 'center',
-            characterSpacing: 10, margin: [0, 0, 0, 8]
-        });
-        content.push({
-            text: 'ANEXOS DE EJECUCIÓN',
-            fontSize: T.tamano.titulo, bold: true, color: T.color.blanco, alignment: 'center',
-            characterSpacing: 5, margin: [0, 0, 0, 30]
-        });
-
-        // Subtítulo descriptivo
-        content.push({
-            text: 'Evidencia capturada durante la ejecución del ciclo',
-            fontSize: T.tamano.sub, italics: true, color: T.color.sobrePrimario, alignment: 'center',
-            margin: [0, 0, 0, 36]
-        });
-
-        // Mini-índice
-        content.push({
-            canvas: [{ type: 'line', x1: 140, y1: 0, x2: 315, y2: 0, lineWidth: 0.5, lineColor: T.color.sobrePrimarioSuave }],
-            margin: [0, 0, 0, 14]
-        });
-        content.push({
-            text: 'CONTENIDO DEL TOMO',
-            fontSize: T.tamano.tabla, color: T.color.sobrePrimarioSuave, alignment: 'center', characterSpacing: 2,
-            margin: [0, 0, 0, 14]
-        });
-        const idxBody = aexDocs.map((doc, i) => [
-            { text: 'Anexo ' + toRoman(i + 1), fontSize: T.tamano.cuerpo, color: T.color.blanco, bold: true, alignment: 'right', margin: [0, 4, 8, 4] },
-            { text: getDocCode(doc), fontSize: T.tamano.cuerpo, color: T.color.blanco, margin: [0, 4, 6, 4] },
-            { text: getDocTitle(doc), fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimario, margin: [0, 4, 0, 4] }
-        ]);
-        content.push({
-            table: { widths: [75, 110, '*'], body: idxBody },
-            layout: 'noBorders',
-            margin: [50, 0, 50, 30]
-        });
-
-        // Pie
-        content.push({
-            canvas: [{ type: 'line', x1: 100, y1: 0, x2: 355, y2: 0, lineWidth: 0.5, lineColor: T.color.blanco }],
-            margin: [0, 20, 0, 14]
-        });
-        content.push({
-            text: pkg.code || '—',
-            fontSize: T.tamano.sub, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 4]
-        });
-        content.push({
-            text: aexDocs.length + ' anexo' + (aexDocs.length !== 1 ? 's' : '') + ' compilado' + (aexDocs.length !== 1 ? 's' : ''),
-            fontSize: T.tamano.tabla, italics: true, color: T.color.sobrePrimarioSuave, alignment: 'center',
-            margin: [0, 0, 0, 0]
-        });
-
-        content.push({ text: '', pageBreak: 'after' });
-        return content;
-    }
-
     // Helper: número romano simple (I, II, III, IV, V, ..., X)
     function toRoman(n) {
         const map = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
@@ -1412,62 +1079,11 @@
     }
 
     // ====================================================================
-    // TAB DIVIDER ENTRE DOCS
-    // ====================================================================
-    function buildDocDivider(doc, idx, opts) {
-        opts = opts || {};
-        const tb = VS.templateBase;
-        const C = tb.VS_COLORS;
-        const codigo = getDocCode(doc);
-        const titulo = getDocTitle(doc);
-        const fase = PHASE_LABELS[doc.type] || doc.type;
-        const version = getDocVersion(doc);
-        const isAnexo = opts.tomo === 2;
-        const labelKind = isAnexo ? 'ANEXO ' + toRoman(idx + 1) : 'SECCIÓN ' + String(idx + 1).padStart(2, '0');
-        // En Tomo II usamos un anchor distinto para el chapterMap
-        const anchorId = isAnexo ? 'book-aex-' + idx : 'book-doc-' + idx;
-
-        // El id se pone DIRECTAMENTE en el bloque visible (la tabla del divider)
-        // y se agrega `headlineLevel: 1` para que pdfMake llame siempre a
-        // pageBreakBefore con currentNode.id y startPosition.pageNumber
-        // poblados. Un `{ text: '', id: ... }` se omite a veces porque pdfMake
-        // no lo registra como bloque posicionable confiable.
-        return [
-            {
-                id: anchorId,
-                headlineLevel: 1,
-                table: {
-                    widths: ['*'],
-                    body: [[{
-                        stack: [
-                            { text: labelKind, fontSize: T.tamano.sub, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 6] },
-                            { text: doc.type, fontSize: T.tamano.libroTipo, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 6] },
-                            { text: codigo, fontSize: T.tamano.h1, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 4] },
-                            { text: 'versión ' + version, fontSize: T.tamano.sub, italics: true, color: T.color.blanco, alignment: 'center' }
-                        ],
-                        fillColor: C.primary,
-                        margin: [20, 35, 20, 35]
-                    }]]
-                },
-                layout: T.layoutCaja(C.primary, 3),
-                margin: [40, 80, 40, 18]
-            },
-            {
-                text: fase,
-                fontSize: T.tamano.h1, bold: true, alignment: 'center', color: C.primary,
-                margin: [0, 0, 0, 6]
-            },
-            {
-                text: titulo,
-                fontSize: T.tamano.sub, alignment: 'center', italics: true, color: C.text,
-                margin: [0, 0, 0, 0]
-            },
-            { text: '', pageBreak: 'after' }
-        ];
-    }
-
-    // ====================================================================
     // ENTRY POINT — buildDocDefinition
+    //
+    // Orden del PDF: portada (bloques del tema) · pagina 2 (control de cambios, aprobaciones, dictamen) · prefacio · glosario ·
+    // marco regulatorio · tabla de contenidos · indice maestro · registro de firmas · Tomo I (cada documento, abriendo con SU
+    // portada) · Tomo II (cada anexo, abriendo con SU portada) · contratapa. Sin hojas divisorias entre documentos.
     // ====================================================================
     function buildDocDefinition(packageDocs, opts) {
         opts = opts || {};
@@ -1484,10 +1100,12 @@
         const tomo2 = (tomoMode === 1) ? [] : sorted.tomo2;
         if (tomo1.length === 0 && tomo2.length === 0) throw new Error('No hay documentos en el paquete para compilar.');
         const allDocs = [...tomo1, ...tomo2];
+        const ahora = opts._compiladoEn ? new Date(opts._compiladoEn) : new Date();
 
         // Header global del libro
         const firstDoc = allDocs[0];
         const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
+        const branding = brandingDelPaquete(allDocs, opts);
 
         // Contenido completo de un doc (portada + control + firmas selladas + trazabilidad + tipo): el MISMO camino que la
         // exportacion individual (VS.armarContenidoDocumento, en document-renderer.js), asi un documento se ve igual
@@ -1509,28 +1127,47 @@
                 }];
             }
         }
+        // El ancla del capitulo va en el PRIMER bloque de la portada del documento (pdfMake avisa la pagina de los nodos con id
+        // que estan al nivel superior): el indice y la tabla de contenidos enlazan a esa portada.
+        function conAncla(nodos, anchorId) {
+            if (nodos.length > 0 && nodos[0] && typeof nodos[0] === 'object' && !Array.isArray(nodos[0])) {
+                nodos[0].id = anchorId;
+                nodos[0].headlineLevel = 1;
+                return nodos;
+            }
+            return [{ id: anchorId, headlineLevel: 1, text: ' ', fontSize: T.tamano.micro }].concat(nodos);
+        }
+
+        // Pagina de cada capitulo y de cada seccion preliminar: de la 1ra pasada (opts._*) o, en la 1ra, la que va registrando
+        // pageBreakBefore durante el armado.
+        const chapterMap = (opts._chapterMap && typeof opts._chapterMap === 'object') ? opts._chapterMap : {};
+        let tocPage = opts._tocPage || null;
+        let finPage = opts._finPage || null;
+        const prelimPages = (opts._prelimPages && typeof opts._prelimPages === 'object') ? opts._prelimPages : {};
 
         const content = [];
 
         // ─── PRELIMINARES DEL LIBRO ───
-        // 1) Portada azul del libro
-        content.push(...buildBookCover(allDocs, opts));
-        // 2) Prefacio
-        const prefacio = buildPreface(tomo1, tomo2, opts);
-        prefacio.splice(prefacio.length - 1, 0, ...buildDictamenBlock(opts));   // antes del salto de pagina final
-        content.push(...prefacio);
-        // 3) Glosario
+        // 1) Portada (bloques del tema)
+        // (los bloques del tema comparten arreglos de margen: se clonan, pdfMake muta los nodos que recibe)
+        const clonar = (nodos) => (typeof VS.clonarArbol === 'function' ? VS.clonarArbol(nodos) : nodos);
+        content.push(...clonar(buildBookCover(allDocs, tomo1, tomo2, opts, ahora)));
+        // 2) Pagina 2: control de cambios y aprobaciones del libro, dictamen y personal
+        content.push(...clonar(buildLibroControl(allDocs, tomo1, tomo2, opts, ahora)));
+        // 3) Prefacio
+        content.push(...buildPreface(tomo1, tomo2, opts));
+        // 4) Glosario
         content.push(...buildGlosario());
-        // 4) Marco regulatorio aplicado
+        // 5) Marco regulatorio aplicado
         content.push(...buildMarcoRegulatorio(allDocs));
-        // 5) Tabla de contenidos con números de página
+        // 6) Tabla de contenidos con números de página
         //    En la 1ra pasada (opts._chapterMap vacío) usa páginas estimadas.
         //    En la 2da pasada (opts._chapterMap poblado) usa páginas reales.
         content.push(...buildBookTOC(tomo1, tomo2, opts));
-        // 6) Índice maestro (los documentos de este PDF; cada fila enlaza a un ancla que existe en el, con la pagina real en la 2da pasada)
+        // 7) Índice maestro (los documentos de este PDF; cada fila enlaza a un ancla que existe en él: la página real en la 2da pasada)
         const paginaReal = {};
-        Object.keys(opts._chapterMap || {}).forEach(pn => {
-            const ch = opts._chapterMap[pn];
+        Object.keys(chapterMap).forEach(pn => {
+            const ch = chapterMap[pn];
             paginaReal[(ch.tomo === 2 ? 'aex-' : 'doc-') + ch.idx] = parseInt(pn, 10);
         });
         const refDoc = (doc) => {
@@ -1540,45 +1177,43 @@
             return clave ? { anchor: 'book-' + clave, pagina: paginaReal[clave] != null ? paginaReal[clave] : null } : null;
         };
         content.push(...buildMasterIndex(allDocs, refDoc));
-        // 7) Registro maestro de firmas (firmas de TODOS los docs, ambos tomos)
+        // 8) Registro maestro de firmas (firmas selladas de los documentos de este PDF)
         content.push(...buildMasterSignatureRegistry(allDocs));
 
-        // ─── TOMO I: CASCADA DEL CICLO ───
+        // ─── TOMO I: CASCADA DEL CICLO ─── (cada documento abre con su propia portada, sin hoja divisoria)
         tomo1.forEach((doc, idx) => {
-            content.push(...buildDocDivider(doc, idx, { tomo: 1 }));
-            content.push(...renderDocContent(doc));
+            content.push(...conAncla(renderDocContent(doc), 'book-doc-' + idx));
             content.push({ text: '', pageBreak: 'after' });
         });
 
         // ─── TOMO II: ANEXOS DE EJECUCIÓN (solo si hay AEX) ───
-        if (tomo2.length > 0) {
-            // Portada del Tomo II
-            content.push(...buildTomo2Cover(tomo2, allDocs, opts));
-            // Anexos uno por uno
-            tomo2.forEach((doc, idx) => {
-                content.push(...buildDocDivider(doc, idx, { tomo: 2 }));
-                content.push(...renderDocContent(doc));
-                content.push({ text: '', pageBreak: 'after' });
-            });
-        }
+        tomo2.forEach((doc, idx) => {
+            content.push(...conAncla(renderDocContent(doc), 'book-aex-' + idx));
+            content.push({ text: '', pageBreak: 'after' });
+        });
 
         // Contratapa simple. El último doc ya terminó con `pageBreak: 'after'`
         // (dentro del forEach), así que estamos al inicio de una página fresca.
-        // Agregar pageBreak: 'before' acá generaba un salto extra (página en
-        // blanco entre la última firma y la contratapa) — removido.
         content.push({
+            id: 'book-fin',
+            headlineLevel: 1,
             text: '— FIN DEL LIBRO DE VALIDACIÓN —',
             fontSize: T.tamano.sub, bold: true, color: tb.VS_COLORS.primary, alignment: 'center',
             margin: [0, 200, 0, 8]
         });
         content.push({
-            text: `${pkg.systemName || ''} ${pkg.systemVersion ? 'v' + pkg.systemVersion : ''}`,
+            text: `${pkg.systemName || 'Sistema no informado'}${pkg.systemVersion ? ' v' + pkg.systemVersion : ''}`,
             fontSize: T.tamano.h1, alignment: 'center', italics: true, color: tb.VS_COLORS.text,
             margin: [0, 0, 0, 16]
         });
         content.push({
-            text: `Paquete ${pkg.code || ''} · Compilado el ${new Date().toLocaleDateString('es-AR')}`,
+            text: `Paquete ${pkg.code || NO_INFORMADO} · Compilado el ${fechaCorta(ahora.getTime())}`,
             fontSize: T.tamano.cuerpo, alignment: 'center', color: tb.VS_COLORS.textSoft,
+            margin: [0, 0, 0, 6]
+        });
+        content.push({
+            text: resumirDictamenes(opts.dictamenes).texto,
+            fontSize: T.tamano.cuerpo, bold: true, alignment: 'center', color: tb.VS_COLORS.text,
             margin: [0, 0, 0, 0]
         });
 
@@ -1586,80 +1221,27 @@
         // glifos que la fuente embebida no cubre (flechas), como los documentos.
         if (typeof VS.sanitizarGlifos === 'function') VS.sanitizarGlifos(content);
 
-        // === Background dinámico ===
-        // Página 1 (portada): pinta TODA la página azul DRP sólido,
-        // EXCEPTO cuando el diseño de portada es 'formal' (fondo blanco con franja).
-        // Resto de páginas: usa el background del primer doc (watermark estándar).
+        // Fondo: el copyright de la portada (pagina 1) que dibujan los documentos; el resto de las paginas, sin fondo.
         const origBg = tb.buildBackground ? tb.buildBackground(firstDoc.data) : null;
-        const coverIsFormal = (opts.coverDesign === 'formal');
-        // bluePages = páginas que deben pintarse azul DRP sólido. Se llena durante
-        // pageBreakBefore al detectar el anchor de la portada Tomo II.
-        // Igual que chapterMap, puede venir pre-poblado en la 2da pasada del doble render.
-        const bluePages = (opts._bluePages && typeof opts._bluePages === 'object')
-            ? opts._bluePages
-            : (coverIsFormal ? {} : { 1: true });
-        function bookBackground(currentPage, pageSize) {
-            if (bluePages[currentPage]) {
-                return [{
-                    canvas: [{
-                        type: 'rect',
-                        x: 0, y: 0,
-                        w: pageSize.width, h: pageSize.height,
-                        color: T.color.primario
-                    }]
-                }];
-            }
-            return origBg;
-        }
-
-        // noHeaderPages = páginas sin header ni footer (portadas). Para diseño
-        // 'formal', la página 1 tiene fondo blanco pero sigue sin header/footer.
-        const noHeaderPages = Object.assign({}, bluePages);
-        if (coverIsFormal) noHeaderPages[1] = true;
-
-        // === Mapa de capítulos: pageNumber → { idx, code, title, fase } ===
-        // Se llena durante el procesamiento de pageBreakBefore (que tiene
-        // acceso a node.startPosition.pageNumber).
-        // El header dinámico hace lookup en este mapa para mostrar el capítulo
-        // actual a la derecha.
-        // chapterMap puede venir pre-poblado desde un render anterior (doble pasada).
-        // Si se pasa via opts._chapterMap, lo usamos y `pageBreakBefore` solo lee.
-        // Si no, se llena durante este render (1ra pasada del doble render).
-        const chapterMap = (opts._chapterMap && typeof opts._chapterMap === 'object')
-            ? opts._chapterMap
-            : {};
-        // Página donde empieza el TOC (capturada en 1ra pasada, pasada en 2da).
-        let tocPage = opts._tocPage || null;
-
-        // Paginas de las secciones preliminares (id 'book-pre-*'), para el indice. Igual que chapterMap, puede venir de la 1ra pasada.
-        const prelimPages = (opts._prelimPages && typeof opts._prelimPages === 'object') ? opts._prelimPages : {};
 
         function pageBreakBefore(currentNode, followingNodesOnPage) {
             // Los nodos del Libro (con id) solo registran su pagina. El resto sigue la regla del PDF individual
             // (un titulo no queda solo al pie de una pagina): asi un documento se parte igual suelto y en el Libro.
             if (!currentNode || !currentNode.id) return T.pageBreakBefore(currentNode || {}, followingNodesOnPage || []);
             const id = currentNode.id;
+            const pn = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
 
             if (id.indexOf('book-pre-') === 0) {
-                const pn = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
                 if (pn != null) prelimPages[id] = pn;
                 return false;
             }
-
-            // Detectar inicio del TOC → guardar su página para el link "↑ Índice".
-            // Se actualiza en AMBAS pasadas del doble render: la 2da pasada tiene
-            // contenido levemente distinto (texto más corto, linkToPage en rows)
-            // y puede diferir en una página respecto a la 1ra.
+            // Inicio del TOC → su pagina, para el enlace "Indice" del pie. Se actualiza en AMBAS pasadas del doble render.
             if (id === 'book-toc') {
-                const pn = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
                 if (pn != null) tocPage = pn;
                 return false;
             }
-
-            // Detectar portada Tomo II → marcar página como azul
-            if (id === 'book-tomo2-cover') {
-                const pn = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
-                if (pn != null) bluePages[pn] = true;
+            if (id === 'book-fin') {
+                if (pn != null) finPage = pn;
                 return false;
             }
 
@@ -1673,23 +1255,21 @@
                 idx = parseInt(id.split('-')[2], 10);
                 doc = tomo2[idx];
             }
-            if (doc) {
-                const pageNum = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
-                if (pageNum != null) {
-                    chapterMap[pageNum] = {
-                        idx: idx,
-                        tomo: tomo,
-                        code: getDocCode(doc),
-                        title: doc.type,
-                        fase: PHASE_LABELS[doc.type] || doc.type
-                    };
-                }
+            if (doc && pn != null) {
+                chapterMap[pn] = {
+                    idx: idx,
+                    tomo: tomo,
+                    code: getDocCode(doc),
+                    version: getDocVersionReal(doc),
+                    title: doc.type,
+                    fase: PHASE_LABELS[doc.type] || doc.type
+                };
             }
-            return false; // no forzar pageBreak (el divider ya lo hace)
+            return false;
         }
 
         function findCurrentChapter(page) {
-            // Devuelve el último capítulo registrado en pageMap con pageNumber <= page
+            // Devuelve el último capítulo registrado con pageNumber <= page
             let bestPage = -1, best = null;
             Object.keys(chapterMap).forEach(p => {
                 const pn = parseInt(p, 10);
@@ -1698,69 +1278,46 @@
             return best;
         }
 
-        // === Header dinámico ===
-        // - Portadas azules (página 1 y portada Tomo II): sin header.
-        // - Páginas preliminares (preface/glosario/marco/índice/firmas): right
-        //   muestra "Preliminares" porque chapterMap aún no tiene capítulo.
-        // - Páginas de cada doc: right muestra "Capítulo XX · CODE" o
-        //   "Tomo II · Anexo XX · CODE".
-        function bookHeader(currentPage, pageCount) {
-            if (noHeaderPages[currentPage]) return ''; // portadas (azules o formales), sin header
-            const chap = findCurrentChapter(currentPage);
-            let rightLabel;
-            if (chap) {
-                if (chap.tomo === 2) {
-                    rightLabel = `Tomo II · Anexo ${toRoman(chap.idx + 1)} · ${chap.code}`;
-                } else {
-                    rightLabel = `Capítulo ${String(chap.idx + 1).padStart(2, '0')} · ${chap.code}`;
-                }
-            } else {
-                // Antes del primer capítulo → secciones preliminares del libro
-                rightLabel = 'Preliminares';
-            }
-            return {
-                columns: [
-                    {
-                        width: '*',
-                        text: 'Libro de Validación · ' + (pkg.code || ''),
-                        fontSize: T.tamano.chico, color: T.color.textoTenue, italics: true, alignment: 'left',
-                        margin: [T.pagina.margenes[0], 28, 0, 0]
-                    },
-                    {
-                        width: '*',
-                        text: rightLabel,
-                        fontSize: T.tamano.chico, color: T.color.textoTenue, italics: true, bold: true, alignment: 'right',
-                        margin: [0, 28, T.pagina.margenes[2], 0]
-                    }
-                ]
-            };
+        // === Encabezado y pie del TEMA (los mismos de un documento) ===
+        // Encabezado: logo(s), organizacion, titulo del libro y codigo del paquete. No va en la portada del libro ni en la
+        // portada de cada documento (igual que en un documento suelto, donde la portada no lleva encabezado).
+        const organizacion = (pkg.consultant || 'DRP Assurance').toUpperCase() + (branding && branding.name ? ' · ' + branding.name.toUpperCase() : '');
+        const empresa = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ' / ' + branding.name : '');
+        function bookHeader(currentPage) {
+            if (currentPage === 1 || chapterMap[currentPage]) return null;
+            return T.encabezadoPagina({
+                logos: logosDelLibro(branding),
+                organizacion: organizacion,
+                titulo: 'Libro de Validación — ' + (pkg.systemName || 'Sistema no informado'),
+                codigo: pkg.code || NO_INFORMADO
+            });
         }
 
+        // Pie: © año organización, el codigo y la version DEL DOCUMENTO de esa pagina (en las del libro, el codigo del paquete),
+        // enlace al indice y "Pagina X de N" CONTINUA de todo el PDF.
         function bookFooter(currentPage, pageCount) {
-            if (noHeaderPages[currentPage]) return ''; // portadas (azules o formales) sin footer
-            return {
-                columns: [
-                    {
-                        width: '*',
-                        text: 'Compilado por DRP Assurance Validation Suite',
-                        fontSize: T.tamano.chico, color: T.color.lineaPie, italics: true, alignment: 'left',
-                        margin: [T.pagina.margenes[0], 14, 0, 0]
-                    },
-                    {
-                        width: 'auto',
-                        text: 'Índice',
-                        linkToPage: tocPage || 5,
-                        fontSize: T.tamano.chico, color: T.color.secundario, alignment: 'center',
-                        margin: [0, 14, 0, 0]
-                    },
-                    {
-                        width: '*',
-                        text: `Página ${currentPage} de ${pageCount}`,
-                        fontSize: T.tamano.tabla, color: T.color.textoTenue, bold: true, alignment: 'right',
-                        margin: [0, 14, T.pagina.margenes[2], 0]
-                    }
-                ]
-            };
+            if (currentPage === 1) return null;
+            const chap = (finPage && currentPage >= finPage) ? null : findCurrentChapter(currentPage);
+            const codigo = chap
+                ? chap.code + (chap.version ? ' v' + chap.version : '')
+                : 'Libro de Validación ' + (pkg.code || NO_INFORMADO);
+            const pie = T.piePagina({
+                anio: pkg.year || ahora.getFullYear(),
+                organizacion: empresa,
+                codigo: codigo,
+                pagina: currentPage,
+                total: pageCount
+            });
+            // Enlace al indice: va en la misma celda central del pie (no cambia su formato)
+            const columnas = pie.stack[1].columns;
+            if (tocPage) {
+                columnas[1].text = [
+                    { text: codigo },
+                    { text: '  ·  ' },
+                    { text: 'Índice', linkToPage: tocPage, color: T.color.secundario, decoration: 'underline' }
+                ];
+            }
+            return pie;
         }
 
         const docDef = {
@@ -1770,14 +1327,14 @@
             // Mismos layouts con nombre que el PDF individual (VS.tema)
             tableLayouts: T.layouts,
             content: content,
-            background: bookBackground,
+            background: origBg,
             header: bookHeader,
             footer: bookFooter,
             pageBreakBefore: pageBreakBefore,
             info: {
                 title: `Libro de Validación — ${pkg.code || 'PKG'}`,
                 author: 'DRP Assurance Validation Suite',
-                subject: pkg.systemName + ' v' + (pkg.systemVersion || ''),
+                subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
                 creator: 'DRP Assurance Validation Suite',
                 producer: 'DRP Assurance'
             },
@@ -1796,11 +1353,12 @@
             if (marca) docDef.watermark = marca;
         }
         // Exponer los mapas para que el caller pueda leerlos tras el 1er render
-        // y pasarlos a la 2da pasada (header dinámico que requiere chapterMap populado).
+        // y pasarlos a la 2da pasada (el pie necesita saber de que documento es cada pagina).
         docDef._chapterMap = chapterMap;
-        docDef._bluePages = bluePages;
         docDef._prelimPages = prelimPages;
-        docDef._tocPage = tocPage; // página del TOC → usado para linkToPage en footer
+        // Se leen con getters: las paginas se registran DURANTE el render (pageBreakBefore), despues de armar el docDef.
+        Object.defineProperty(docDef, '_tocPage', { get: () => tocPage, enumerable: false }); // pagina del TOC → linkToPage en el pie
+        Object.defineProperty(docDef, '_finPage', { get: () => finPage, enumerable: false });
         return docDef;
     }
 
@@ -1808,7 +1366,7 @@
      * Genera el libro de validación.
      * @param {Array} packageDocs
      * @param {Object} [opts] - {
-     *     decisionGlobal, periodoCiclo, fileName,
+     *     periodoCiclo, fileName, dictamenes, compiladoPor,
      *     tomo: undefined | 1 | 2,   // filtro por tomo
      *     openInNewTab: bool,         // abrir en pestaña nueva
      *     openInline: bool            // mostrar en iframe del bookPreview
@@ -1850,6 +1408,8 @@
             }, 'Libro de Validación');
         }
 
+        // La fecha y hora de compilacion se toman UNA vez (las dos pasadas dicen lo mismo)
+        opts = Object.assign({}, opts, { _compiladoEn: opts._compiladoEn || Date.now() });
         const docDef1 = buildDocDefinition(packageDocs, opts);
         await new Promise((resolve, reject) => {
             try {
@@ -1864,14 +1424,14 @@
         // si pageBreakBefore registró capítulos. Si chapters === 0, pdfMake no
         // está invocando pageBreakBefore para los anchors de los dividers.
         const chapKeys = Object.keys(docDef1._chapterMap || {});
-        console.info(`[book-builder] 1ra pasada · ${chapKeys.length} capítulo(s) registrados, ${Object.keys(docDef1._bluePages || {}).length} página(s) azul(es)`);
+        console.info(`[book-builder] 1ra pasada · ${chapKeys.length} capítulo(s) registrados`);
 
         // Re-renderizar pasando los mapas que se llenaron en la 1ra pasada
         const opts2 = Object.assign({}, opts, {
             _chapterMap: docDef1._chapterMap,
-            _bluePages: docDef1._bluePages,
             _prelimPages: docDef1._prelimPages,
-            _tocPage: docDef1._tocPage
+            _tocPage: docDef1._tocPage,
+            _finPage: docDef1._finPage
         });
         const docDef = buildDocDefinition(packageDocs, opts2);
 

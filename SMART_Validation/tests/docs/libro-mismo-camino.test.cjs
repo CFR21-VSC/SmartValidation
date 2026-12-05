@@ -66,9 +66,11 @@ const FIRMANTES = [
           const VS = window.ValidationSuite;
           const dd = VS.bookBuilder.buildDocDefinition([{ type: d.type, data: JSON.parse(JSON.stringify(d)) }], { tomo: 1 });
           const i = dd.content.findIndex(n => n && n.id === 'book-doc-0');
-          // divider = 4 elementos; luego el documento; luego el salto de pagina final del capitulo
-          const j = dd.content.findIndex(n => n && typeof n.text === 'string' && n.text.indexOf('FIN DEL LIBRO') >= 0) - 1;
-          const libro = window.__ser(dd.content.slice(i + 4, j));
+          // sin divisor: el documento abre con su propia portada (su primer bloque lleva el ancla); luego el salto de pagina final del capitulo
+          const j = dd.content.findIndex(n => n && n.id === 'book-fin') - 1;
+          const trozo = dd.content.slice(i, j);
+          const n0 = Object.assign({}, trozo[0]); delete n0.id; delete n0.headlineLevel; trozo[0] = n0;
+          const libro = window.__ser(trozo);
           return { ok: true, igual: indiv === libro, ni: indiv.length, nl: libro.length, indiv, libro };
         } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
       }, data);
@@ -82,7 +84,7 @@ const FIRMANTES = [
       const VS = window.ValidationSuite;
       const dd = VS.bookBuilder.buildDocDefinition([{ type: d.type, data: JSON.parse(JSON.stringify(d)) }], { tomo: 1 });
       const i = dd.content.findIndex(n => n && n.id === 'book-doc-0');
-      const seg = JSON.stringify(dd.content.slice(i + 4, dd.content.findIndex(n => n && typeof n.text === 'string' && n.text.indexOf('FIN DEL LIBRO') >= 0) - 1));
+      const seg = JSON.stringify(dd.content.slice(i, dd.content.findIndex(n => n && n.id === 'book-fin') - 1));
       return { flecha: /[→↔]/.test(seg), ascii: seg.includes('A -> B <-> C') };
     }, casos[6][1]);
     c.ok(!hayFlecha.flecha && hayFlecha.ascii, 'A flechas: en el Libro salen como "->" y "<->" (sin el cuadrito), igual que en la individual');
@@ -109,7 +111,7 @@ const FIRMANTES = [
         Object.keys(n).forEach(k => rec(n[k], ruta + '/' + k));
       };
       const i0 = dd1.content.findIndex(n => n && n.id === 'book-doc-0');
-      rec(dd1.content.slice(i0 + 4), 'c');
+      rec(dd1.content.slice(i0), 'c');
       // dos armados no comparten ningun nodo
       const set1 = new Set(); const rec1 = (n) => { if (n && typeof n === 'object') { if (set1.has(n)) return; set1.add(n); Object.keys(n).forEach(k => rec1(n[k])); } };
       rec1(dd1.content);
@@ -190,7 +192,6 @@ const FIRMANTES = [
         let malas = [];
         for (let p = 2; p <= n; p++) {
           const mm = /P[aá]gina (\d+) de (\d+)/.exec(pags[p - 1]);
-          if (/TOMO II[\s\S]*ANEXOS DE EJECUCI/.test(pags[p - 1]) && !mm) continue;   // portada azul del Tomo II: sin pie
           if (!mm || +mm[1] !== p || +mm[2] !== n) malas.push(p + ':' + (mm ? mm[0] : 'sin numero'));
         }
         c.ok(malas.length === 0, `D numeracion global "Pagina X de ${n}" consecutiva en todas las hojas (menos la portada)` + (malas.length ? ': ' + malas.slice(0, 4).join(', ') : ''));
@@ -200,13 +201,14 @@ const FIRMANTES = [
         const tocTexto = iToc >= 0 ? pags[iToc] : '';
         const numeroEnToc = (re) => { const l = tocTexto.split('\n').find(x => re.test(x)); const mm = l && /(\d+)\s*$/.exec(l.trim()); return mm ? +mm[1] : null; };
         const paginaDe = (re, desde) => { for (let p = (desde || 1); p <= n; p++) if (re.test(pags[p - 1])) return p; return null; };
-        const capitulos = [['VP', /SECCI.N 01\s+VP\b/], ['URS', /SECCI.N 02\s+URS\b/], ['RA', /SECCI.N 03\s+RA\b/], ['AEX', /ANEXO I\s+AEX\b/]];
+        // sin hoja divisoria: el capitulo empieza en la portada del propio documento (tiene "Codigo de Inventario" y el codigo del documento)
+        const capitulos = ['VP', 'URS', 'RA', 'AEX'].map(t => [t, new RegExp('(?=[\\s\\S]*C.digo de Inventario)(?=[\\s\\S]*\\b' + t + '-DRP-SIS-001\\b)')]);
         for (const [tipo, re] of capitulos) {
           const real = paginaDe(re, iToc + 1);
           const enToc = numeroEnToc(new RegExp('\\b' + tipo + ' [\\u2014-] '));
           c.ok(real != null && enToc === real, `D TOC: capitulo ${tipo} figura en la pagina ${enToc} y empieza en la ${real}`);
         }
-        const prelims = [['Portada del libro', 1], ['Prefacio', paginaDe(/PREFACIO/)], ['Glosario de T', paginaDe(/GLOSARIO/)], ['Marco Regulatorio', paginaDe(/MARCO REGULATORIO/)], ['ndice Maestro', paginaDe(/[ÍI]NDICE MAESTRO\s*$/m, iToc + 1)], ['Registro Maestro de Firmas', paginaDe(/REGISTRO MAESTRO DE FIRMAS/, iToc + 1)]];
+        const prelims = [['Portada del libro', 1], ['Control de cambios y aprobaciones del libro', paginaDe(/CONTROL DE CAMBIOS/)], ['Prefacio', paginaDe(/PREFACIO/)], ['Glosario de T', paginaDe(/GLOSARIO/)], ['Marco Regulatorio', paginaDe(/MARCO REGULATORIO/)], ['ndice Maestro', paginaDe(/[ÍI]NDICE MAESTRO\s*$/m, iToc + 1)], ['Registro Maestro de Firmas', paginaDe(/REGISTRO MAESTRO DE FIRMAS/, iToc + 1)]];
         for (const [rotulo, real] of prelims) {
           const enToc = numeroEnToc(new RegExp(rotulo));
           c.ok(real != null && enToc === real, `D TOC: "${rotulo}" figura en la pagina ${enToc} y esta en la ${real}`);
@@ -223,7 +225,7 @@ const FIRMANTES = [
 
     // ---------- E. el constructor del Libro ya no duplica el armado ----------
     const src = fs.readFileSync(path.join(M.SV, 'js', 'validation-suite', 'core', 'book-builder.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    c.ok(!/buildControlAndApprovalsPage|renderTrazabilidadDetallada|\.buildCoverPage\(/.test(src), 'E book-builder.js no arma portada, control ni trazabilidad por su cuenta');
+    c.ok(!/renderTrazabilidadDetallada|\.buildCoverPage\(/.test(src) && (src.match(/buildControlAndApprovalsPage/g) || []).length === 1, 'E book-builder.js no arma la portada ni la trazabilidad de los documentos por su cuenta (solo usa el control de cambios del tema para la pagina 2 del propio libro)');
     c.ok(/armarContenidoDocumento/.test(src), 'E book-builder.js usa el armado comun (armarContenidoDocumento)');
   } catch (e) { console.log('FALLA excepcion: ' + (e && e.stack || e)); c.fallos++; }
   finally {
