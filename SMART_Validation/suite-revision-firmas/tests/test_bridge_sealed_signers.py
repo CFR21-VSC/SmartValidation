@@ -188,3 +188,60 @@ def test_doc_type_order_is_book_order():
         "PIQ", "IIQ", "RIQ", "POQ", "IOQ", "NCR", "ROQ",
         "PPQ", "IPQ", "RPQ", "VSR", "AEX", "EVRA", "EVPROT", "EVIR",
     ]
+
+
+# ── firmas de REVISION de documentos sellados (Parte 4 de los libros) ──────────
+
+def _firmar_revision(drp, cliente, doc_type="HLRA"):
+    cli, uid = cliente
+    drp._admin.post(f"/users/{uid}/grants", json={"project_id": "proj-1", "doc_type": doc_type})
+    grant_self(drp, "proj-1", doc_type)
+    r = cli.post(
+        f"/projects/proj-1/documents/{doc_type}/review-signatures",
+        json={"pin": "1234", "role_label": "Revisor tecnico", "content_fingerprint": _fp(drp, doc_type)},
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_review_entries_of_sealed_document(client, drp, cliente):
+    _push(client)
+    _firmar_revision(drp, cliente)
+    _open_round(drp, cliente)
+    _seal(drp, cliente)
+    body = client.get(URL, headers=KEY).json()
+    assert len(body["entries"]) == 2                     # el contrato de aprobacion no cambia
+    rev = body["review_entries"]
+    assert len(rev) == 1
+    assert set(rev[0]) == ENTRY_FIELDS
+    assert rev[0]["phase"] == "review" and rev[0]["round_status"] == "sealed"
+    assert rev[0]["doc_type"] == "HLRA" and rev[0]["role_label"] == "Revisor tecnico"
+    assert rev[0]["username"] == "firmante" and isinstance(rev[0]["signed_at"], float)
+    assert rev[0]["audit_hash"] and rev[0]["json_hash"]
+
+
+def test_review_entries_not_listed_until_sealed(client, drp, cliente):
+    _push(client)
+    _firmar_revision(drp, cliente)
+    _open_round(drp, cliente)
+    assert client.get(URL, headers=KEY).json()["review_entries"] == []
+
+
+def test_review_entries_exclude_invalidated(client, drp, cliente):
+    _push(client)
+    _firmar_revision(drp, cliente)
+    _open_round(drp, cliente)
+    _seal(drp, cliente)
+    from app.db import get_db
+    db = get_db()
+    db.execute("UPDATE rf_review_signatures SET invalidated_at=1.0")
+    db.commit()
+    assert client.get(URL, headers=KEY).json()["review_entries"] == []
+
+
+def test_review_entries_other_project_empty(client, drp, cliente):
+    _push(client)
+    _firmar_revision(drp, cliente)
+    _open_round(drp, cliente)
+    _seal(drp, cliente)
+    r = client.get("/bridge/projects/otro-proyecto/sealed-signers", headers=KEY).json()
+    assert r["entries"] == [] and r["review_entries"] == []

@@ -138,21 +138,40 @@
         return t;
     }
 
+    // Hora de Argentina (UTC-3, sin horario de verano) a partir de un instante en ms: lo que informa la Suite de Firmas
+    // se guarda en UTC y el libro lo muestra siempre en hora de Argentina, con la zona dicha una vez (no depende de la zona
+    // del navegador). Es aritmetica pura: no necesita base de zonas.
+    const ZONA_AR_TEXTO = 'hora de Argentina, UTC−3';
+    function partesAR(ms) {
+        const d = new Date(ms - 3 * 3600000);
+        const p2 = (n) => String(n).padStart(2, '0');
+        return { dia: p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(), hora: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) };
+    }
+    function fechaAR(ms) { return partesAR(ms).dia; }
+    function fechaHoraAR(ms, conZona) {
+        const p = partesAR(ms);
+        return p.dia + ' ' + p.hora + (conZona ? ' (' + ZONA_AR_TEXTO + ')' : '');
+    }
+
     // Firmas vigentes de un documento (lo que el libro puede afirmar): los firmantes SELLADOS que trae el documento
-    // (_sealedSigners, de la Suite de Firmas) y los de la seccion 'firmas-horizontales' (revision y aprobacion).
+    // (_sealedSigners, de la Suite de Firmas), los que Firmas informo para el libro (info.entries, ver book-preview.js) y los
+    // de la seccion 'firmas-horizontales' (revision y aprobacion).
     // Cada una: { rol, nombre, fase: 'revision'|'aprobacion', ms (instante o null), fechaTxt, huella, sellada }.
-    function firmasDelDocumento(doc) {
+    function firmasDelDocumento(doc, info) {
         const data = (doc && doc.data) || {};
         const filas = [];
         const vistos = new Set();
         const clave = (f) => f.fase + '|' + String(f.nombre || '').trim().toLowerCase();
         const agregar = (f) => { const k = clave(f); if (!f.nombre || vistos.has(k)) return; vistos.add(k); filas.push(f); };
-        (Array.isArray(data._sealedSigners) ? data._sealedSigners : []).filter(Boolean).forEach(f => {
+        const informadas = (info && info.consultado && Array.isArray(info.entries))
+            ? info.entries.filter(e => e && String(e.doc_type || '').toUpperCase() === String((doc && doc.type) || '').toUpperCase())
+            : [];
+        (Array.isArray(data._sealedSigners) ? data._sealedSigners : []).concat(informadas).filter(Boolean).forEach(f => {
             const ms = fechaAMs(f.signed_at);
             agregar({
                 rol: f.role_label || '', nombre: f.display_name || f.username || '',
                 fase: (f.phase || 'review') === 'approval' ? 'aprobacion' : 'revision',
-                ms: ms, fechaTxt: ms ? fechaCorta(ms) : '', huella: f.audit_hash || f.json_hash || '', sellada: true
+                ms: ms, fechaTxt: ms ? fechaHoraAR(ms) : '', huella: f.audit_hash || f.json_hash || '', sellada: true
             });
         });
         (Array.isArray(data.secciones) ? data.secciones : []).filter(s => s && s.tipo === 'firmas-horizontales').forEach(sec => {
@@ -160,7 +179,9 @@
             [['revision', sec.firmasRevision], ['aprobacion', sec.firmasAprobacion]].forEach(par => {
                 (Array.isArray(par[1]) ? par[1] : []).filter(Boolean).forEach(f => {
                     const ms = fechaAMs(f.fecha);
-                    agregar({ rol: f.rol || '', nombre: f.nombre || '', fase: par[0], ms: ms, fechaTxt: ms ? fechaCorta(ms) : fechaComoEscrita(f.fecha), huella: huella, sellada: !!sec.sellado });
+                    // Firmas ya manda «dd/mm/aaaa hh:mm (hora de Argentina, UTC-3)»: se conserva la hora, la zona va dicha aparte.
+                    const conHora = /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/.exec(String(f.fecha || ''));
+                    agregar({ rol: f.rol || '', nombre: f.nombre || '', fase: par[0], ms: ms, fechaTxt: conHora ? conHora[0] : (ms ? fechaCorta(ms) : fechaComoEscrita(f.fecha)), huella: huella, sellada: !!sec.sellado });
                 });
             });
         });
@@ -192,13 +213,13 @@
         return fechaComoEscrita(emision) || NO_INFORMADA;
     }
     // Aprobacion: la fecha MAS RECIENTE de las firmas selladas de aprobacion; sin ellas, "Sin aprobar".
-    function getDocApprovalDate(doc) {
-        const aprob = firmasDelDocumento(doc).filter(f => f.fase === 'aprobacion' && f.sellada);
+    function getDocApprovalDate(doc, info) {
+        const aprob = firmasDelDocumento(doc, info).filter(f => f.fase === 'aprobacion' && f.sellada);
         if (aprob.length === 0) return 'Sin aprobar';
         const conFecha = aprob.filter(f => f.ms);
         if (conFecha.length === 0) return aprob[aprob.length - 1].fechaTxt || NO_INFORMADA;
         const ultima = conFecha.reduce((a, b) => (b.ms > a.ms ? b : a));
-        return ultima.fechaTxt || fechaCorta(ultima.ms);
+        return fechaAR(ultima.ms);
     }
 
     // ====================================================================
@@ -261,6 +282,12 @@
                     : 'Cada dictamen lo confirmó el administrador sobre los resultados actuales de las pruebas; el libro no agrega un veredicto propio.';
         out.push({ text: nota, fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 8] });
         return out;
+    }
+
+    // El registro de firmas es el de «etapas NCR» solo cuando el capitulo Libro de Firmas lo armo la Suite de Firmas (la
+    // cubre entera). Si lo armo el gestor con lo que Firmas informa (opts.firmasInformadas), el registro es el maestro.
+    function registroSoloNcr(docs, opts) {
+        return docs.some(d => d.type === 'LIBRO_FIRMAS') && !(opts && opts.firmasInformadas);
     }
 
     // Fecha LOCAL aaaa-mm-dd (toISOString da la de hora universal: de noche en Argentina ya es "manana"). No depende de aex-custodia,
@@ -596,10 +623,12 @@
         const C = tb.VS_COLORS;
         const hayT1 = tomo1.length > 0, hayT2 = tomo2.length > 0;
         const hasLibroFirmas = tomo1.some(d => d.type === 'LIBRO_FIRMAS');
-        const registroBullet = hasLibroFirmas
+        const registroBullet = registroSoloNcr(tomo1, opts)
             ? { text: 'Registro de Firmas — Etapas NCR: firmas por etapa de los reportes de No Conformidad, si los hay.' }
             : { text: 'Registro Maestro de Firmas: matriz consolidada de las firmas electrónicas selladas de los documentos de este PDF.' };
-        const libroFirmasBullet = { text: 'Libro de Firmas: primer capítulo de la cascada -- declaración de conformidad de firma electrónica y firmas de cada documento sellado, con hash completo.' };
+        const libroFirmasBullet = opts.firmasInformadas
+            ? { text: 'Libro de Firmas: primer capítulo de la cascada -- las firmas de revisión y aprobación que informa la Suite de Firmas para cada documento, con fecha y hora en hora de Argentina y huella; si Firmas no estaba disponible, el capítulo lo dice.' }
+            : { text: 'Libro de Firmas: primer capítulo de la cascada -- declaración de conformidad de firma electrónica y firmas de cada documento sellado, con hash completo.' };
 
         let intro, alcance;
         if (hayT1 && hayT2) {
@@ -780,7 +809,7 @@
             { label: '·', title: 'Glosario de Términos', page: pre['book-pre-glosario'] || 4, anchor: null },
             { label: '·', title: 'Marco Regulatorio Aplicado', page: pre['book-pre-marco'] || 6, anchor: null },
             { label: '·', title: 'Índice Maestro', page: pre['book-pre-indice'] || 8, anchor: null },
-            { label: '·', title: tomo1.some(d => d.type === 'LIBRO_FIRMAS') ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 9, anchor: null }
+            { label: '·', title: registroSoloNcr(tomo1, opts) ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 9, anchor: null }
         ];
 
         content.push({
@@ -866,7 +895,7 @@
     // ====================================================================
     // ÍNDICE MAESTRO
     // ====================================================================
-    function buildMasterIndex(packageDocs, refDoc) {
+    function buildMasterIndex(packageDocs, refDoc, info) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const out = [];
@@ -907,7 +936,7 @@
                 tb.vsTd(getDocTitle(doc), { fillColor: bg, fontSize: fs, italics: true }),
                 tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
                 tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
-                tb.vsTd(getDocApprovalDate(doc), { fillColor: bg, alignment: 'center', fontSize: fs })
+                tb.vsTd(getDocApprovalDate(doc, info), { fillColor: bg, alignment: 'center', fontSize: fs })
             ]);
         });
 
@@ -921,7 +950,7 @@
         });
 
         out.push({
-            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas.',
+            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha (hora de Argentina) de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas' + (info && info.consultado === false ? ' entre las que informa Firmas (Firmas no disponibles: ' + (info.motivo || NO_INFORMADO) + ').' : '.'),
             fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify',
             margin: [0, 0, 0, 0]
         });
@@ -947,19 +976,29 @@
     // tabla-firmas-final como fallback -- mismo comportamiento que antes de Ronda 19 para
     // quien nunca ve ese capítulo.
     // ====================================================================
-    function buildMasterSignatureRegistry(packageDocs) {
+    function buildMasterSignatureRegistry(packageDocs, opts) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const out = [];
-        const hasLibroFirmas = packageDocs.some(d => d.type === 'LIBRO_FIRMAS');
+        const info = opts && opts.firmasInformadas;                 // { consultado, motivo, entries } o undefined (libro de Firmas)
+        const soloNcr = registroSoloNcr(packageDocs, opts);
+        const informadas = !!(info && info.consultado);
+        const noDisponible = !!(info && !info.consultado);
+        const motivo = (info && info.motivo) || NO_INFORMADO;
+        const sinFirmasTxt = noDisponible ? 'Firmas no disponibles: ' + motivo : (informadas ? 'Sin firmas selladas informadas por Firmas' : 'Sin firmas registradas');
 
-        out.push(...tituloPreliminar(hasLibroFirmas ? 'REGISTRO DE FIRMAS — ETAPAS NCR' : 'REGISTRO MAESTRO DE FIRMAS', 'book-pre-firmas'));
-        out.push({
-            text: hasLibroFirmas
-                ? 'Consolidación de las firmas por etapa de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). Las firmas generales de cada documento del ciclo están en el capítulo "Libro de Firmas", no acá.'
-                : 'Consolidación de las firmas electrónicas selladas de los documentos de este PDF (revisión y aprobación) y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y el comienzo de la huella SHA-256 de lo sellado. El documento sin firmas selladas figura como «Sin firmas registradas».',
-            fontSize: T.tamano.cuerpo, alignment: 'justify', italics: true, color: C.textSoft, margin: [0, 0, 0, 12]
-        });
+        out.push(...tituloPreliminar(soloNcr ? 'REGISTRO DE FIRMAS — ETAPAS NCR' : 'REGISTRO MAESTRO DE FIRMAS', 'book-pre-firmas'));
+        let intro;
+        if (soloNcr) {
+            intro = 'Consolidación de las firmas por etapa de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). Las firmas generales de cada documento del ciclo están en el capítulo "Libro de Firmas", no acá.';
+        } else if (informadas) {
+            intro = 'Consolidación de las firmas electrónicas selladas que la Suite de Firmas informa para los documentos de este PDF (revisión y aprobación; son las mismas del capítulo «Libro de Firmas») y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y hora (' + ZONA_AR_TEXTO + ') y el comienzo de la huella SHA-256. Un documento sin firmas informadas figura como «' + sinFirmasTxt + '».';
+        } else if (noDisponible) {
+            intro = 'Firmas no disponibles: ' + motivo + '. Se listan solo las firmas que traen los propios documentos, si las hay; que un documento no tenga filas acá no significa que no tenga firmas.';
+        } else {
+            intro = 'Consolidación de las firmas electrónicas selladas de los documentos de este PDF (revisión y aprobación) y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y el comienzo de la huella SHA-256 de lo sellado. El documento sin firmas selladas figura como «Sin firmas registradas».';
+        }
+        out.push({ text: intro, fontSize: T.tamano.cuerpo, alignment: 'justify', italics: true, color: C.textSoft, margin: [0, 0, 0, 12] });
 
         // Filas: { docCode, rol, nombre, fase, fechaTxt, huella, sinFirmas }
         const filas = [];
@@ -967,8 +1006,8 @@
             if (doc.type === 'LIBRO_FIRMAS') return;
             const docCode = getDocCode(doc);
             let aporto = false;
-            if (!hasLibroFirmas) {
-                firmasDelDocumento(doc).forEach(f => {
+            if (!soloNcr) {
+                firmasDelDocumento(doc, info).forEach(f => {
                     aporto = true;
                     filas.push({ docCode: docCode, rol: f.rol, nombre: f.nombre, fase: f.fase === 'aprobacion' ? 'Aprobación' : 'Revisión', fechaTxt: f.fechaTxt, huella: f.huella, sellada: f.sellada });
                 });
@@ -977,15 +1016,15 @@
                 aporto = true;
                 filas.push({ docCode: docCode + ' / ' + f.etapa, rol: f.rol, nombre: f.nombre, fase: 'Etapa NCR', fechaTxt: f.fechaTxt, huella: f.huella, sellada: !!f.huella });
             });
-            if (!aporto && !hasLibroFirmas) filas.push({ docCode: docCode, sinFirmas: true });
+            if (!aporto && !soloNcr) filas.push({ docCode: docCode, sinFirmas: true });
         });
         const firmas = filas.filter(f => !f.sinFirmas);
 
-        if (firmas.length === 0 && (hasLibroFirmas || filas.length === 0)) {
+        if (firmas.length === 0 && (soloNcr || filas.length === 0 || noDisponible)) {
             out.push({
-                text: hasLibroFirmas
+                text: soloNcr
                     ? 'Sin firmas de etapa NCR en este proyecto (no hay documentos NCR, o ninguno tiene firmas de etapa registradas).'
-                    : 'Sin firmas registradas.',
+                    : (noDisponible ? 'Firmas no disponibles: ' + motivo + '. Este registro no puede mostrar firmas; no debe leerse como ausencia de firmas.' : 'Sin firmas registradas.'),
                 fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center',
                 fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12]
             });
@@ -1039,7 +1078,7 @@
                 body.push([
                     tb.vsTd('·', { fillColor: bg, alignment: 'center', fontSize: fs, color: C.textSoft }),
                     tb.vsTd(f.docCode, { fillColor: bg, fontSize: fs, bold: true }),
-                    tb.vsTd('Sin firmas registradas', { fillColor: bg, fontSize: fs, italics: true, color: C.textSoft, colSpan: 5 }),
+                    tb.vsTd(sinFirmasTxt, { fillColor: bg, fontSize: fs, italics: true, color: C.textSoft, colSpan: 5 }),
                     {}, {}, {}, {}
                 ]);
                 return;
@@ -1064,7 +1103,7 @@
 
         out.push({
             text: 'Total: ' + firmas.length + ' firma(s) registrada(s) por ' + personasUnicas + ' persona(s) en ' + docsConFirmas + ' documento(s) de ' + docsTotales + '. ' +
-                (conHuella > 0 ? conHuella + ' firma(s) con huella SHA-256 del documento sellado (21 CFR Part 11); la huella completa figura en las firmas de cada documento.' : 'Ninguna firma tiene huella de un documento sellado.'),
+                (conHuella > 0 ? conHuella + ' firma(s) con huella SHA-256 del documento sellado (21 CFR Part 11); la huella completa figura en las firmas de cada documento.' : 'Ninguna firma tiene huella de un documento sellado.') + (informadas ? ' Fechas y horas en ' + ZONA_AR_TEXTO + '.' : ''),
             fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 0]
         });
 
@@ -1176,9 +1215,9 @@
             else { i = tomo2.indexOf(doc); if (i >= 0) clave = 'aex-' + i; }
             return clave ? { anchor: 'book-' + clave, pagina: paginaReal[clave] != null ? paginaReal[clave] : null } : null;
         };
-        content.push(...buildMasterIndex(allDocs, refDoc));
+        content.push(...buildMasterIndex(allDocs, refDoc, opts.firmasInformadas));
         // 8) Registro maestro de firmas (firmas selladas de los documentos de este PDF)
-        content.push(...buildMasterSignatureRegistry(allDocs));
+        content.push(...buildMasterSignatureRegistry(allDocs, opts));
 
         // ─── TOMO I: CASCADA DEL CICLO ─── (cada documento abre con su propia portada, sin hoja divisoria)
         tomo1.forEach((doc, idx) => {
@@ -1494,5 +1533,8 @@
     VS.bookBuilder.sortPackageDocs = sortPackageDocs;
     VS.bookBuilder.resumirDictamenes = resumirDictamenes;
     VS.bookBuilder.firmasDelDocumento = firmasDelDocumento;
+    VS.bookBuilder.fechaHoraArgentina = (epochSeg) => { const ms = fechaAMs(epochSeg); return ms ? fechaHoraAR(ms, true) : ''; };
+    VS.bookBuilder.fechaArgentina = (epochSeg) => { const ms = fechaAMs(epochSeg); return ms ? fechaAR(ms) : ''; };
+    VS.bookBuilder.ZONA_AR_TEXTO = ZONA_AR_TEXTO;
 
 })(window);

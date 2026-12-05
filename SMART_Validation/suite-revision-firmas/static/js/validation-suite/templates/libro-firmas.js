@@ -175,6 +175,105 @@
     }
 
     // ====================================================================
+    // SECCIÓN: AVISO (alcance del capítulo o «Firmas no disponibles»)
+    // ====================================================================
+    function renderAviso(sec, tb) {
+        const C = tb.VS_COLORS;
+        const color = sec.nivel === 'no-disponible' ? T.color.aviso : C.textSoft;
+        return [{
+            text: sec.texto || '',
+            fontSize: T.tamano.cuerpo, color: color, italics: sec.nivel !== 'no-disponible', bold: sec.nivel === 'no-disponible',
+            alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 10]
+        }];
+    }
+
+    // ====================================================================
+    // CAPÍTULO ARMADO POR EL GESTOR con lo que informa la Suite de Firmas
+    //
+    // info = { consultado: bool, motivo: 'texto breve', entries: [ {doc_type, phase: 'review'|'approval', signed_at (epoch s),
+    //          role_label, display_name, signature_name, username, audit_hash, json_hash} ] } (GET /api/projects/{id}/people-book).
+    // ctx  = { projectId, code, systemName, client, compiladoPor, version, ahora (ms), tipos: [tipos de documento del libro] }
+    //
+    // Nunca inventa: sin consulta (Firmas caida, sin permiso, proyecto no enviado) el capítulo dice «Firmas no disponibles:
+    // <motivo>»; con consulta, solo muestra las firmas informadas y dice lo que ese canal NO informa (declaración de
+    // conformidad, hash del PDF sellado). Fecha y hora de cada firma, en hora de Argentina con la zona escrita.
+    // ====================================================================
+    function armarDocDesdeFirmas(info, ctx) {
+        info = info || { consultado: false, motivo: 'sin respuesta', entries: [] };
+        ctx = ctx || {};
+        const bb = VS.bookBuilder;
+        const NO_INF = 'No informado';
+        const ahora = ctx.ahora || Date.now();
+        const quien = ctx.compiladoPor || NO_INF;
+        const dia = bb.fechaArgentina(ahora / 1000);
+        const diaHora = bb.fechaHoraArgentina(ahora / 1000);
+        const secciones = [];
+        if (!info.consultado) {
+            secciones.push({
+                tipo: 'libro-firmas-aviso', titulo: 'Firmas no disponibles', nivel: 'no-disponible',
+                texto: 'Firmas no disponibles: ' + (info.motivo || NO_INF) + '. Este libro se generó sin las firmas electrónicas de la Suite de Firmas; no debe leerse como ausencia de firmas. Genere el libro de nuevo cuando Firmas esté disponible.'
+            });
+        } else {
+            secciones.push({
+                tipo: 'libro-firmas-aviso', titulo: 'Alcance de este capítulo',
+                texto: 'Firmas de revisión y de aprobación que la Suite de Firmas informa para los documentos aprobados (sellados) de este proyecto, con fecha y hora en ' + bb.ZONA_AR_TEXTO + '. Este canal no informa la declaración de conformidad de firma electrónica de cada firmante ni el hash del PDF sellado: constan en el Libro de Firmas de la Suite de Firmas.'
+            });
+            const orden = (bb.PHASE_ORDER || []);
+            const tipos = (ctx.tipos && ctx.tipos.length ? ctx.tipos : null);
+            const porTipo = {};
+            (info.entries || []).forEach(e => {
+                if (!e) return;
+                const t = String(e.doc_type || '').toUpperCase();
+                if (!t || (tipos && tipos.indexOf(t) < 0)) return;
+                (porTipo[t] = porTipo[t] || []).push(e);
+            });
+            const firma = (e) => ({
+                rol: e.role_label || NO_INF, nombre: e.display_name || e.username || NO_INF,
+                firmaCursiva: e.signature_name || e.display_name || e.username || '',
+                fecha: bb.fechaHoraArgentina(e.signed_at) || NO_INF, huella: e.audit_hash || e.json_hash || ''
+            });
+            const porFecha = (a, b) => (Number(a.signed_at) || 0) - (Number(b.signed_at) || 0);
+            Object.keys(porTipo).sort((a, b) => (orden.indexOf(a) < 0 ? 999 : orden.indexOf(a)) - (orden.indexOf(b) < 0 ? 999 : orden.indexOf(b))).forEach(t => {
+                const lista = porTipo[t];
+                const rev = lista.filter(e => (e.phase || 'review') !== 'approval').sort(porFecha).map(firma);
+                const apr = lista.filter(e => (e.phase || 'review') === 'approval').sort(porFecha).map(firma);
+                const jh = (lista.find(e => e.json_hash) || {}).json_hash || null;
+                secciones.push({
+                    tipo: 'libro-firmas-documento', titulo: t, tipoDocumento: t, sellado: true,
+                    fechaSellado: null, pdfHash: null, jsonHash: jh,
+                    firmasRevision: rev, firmasAprobacion: apr,
+                    sinRevisionTexto: 'Firmas no informó firmas de revisión de este documento.',
+                    sinAprobacionTexto: 'Firmas no informó firmas de aprobación de este documento.'
+                });
+            });
+            if (Object.keys(porTipo).length === 0) {
+                secciones.push({
+                    tipo: 'libro-firmas-aviso', titulo: 'Documentos firmados', 
+                    texto: 'Firmas no informa documentos aprobados (sellados) en este proyecto: ninguno enviado a firmar o aprobado todavía.'
+                });
+            }
+        }
+        const version = ctx.version || 'No informada';
+        return {
+            type: 'LIBRO_FIRMAS',
+            package: { code: ctx.code || ctx.projectId || '', systemName: ctx.systemName || '', client: ctx.client || '' },
+            document: {
+                titleEs: 'Libro de Firmas', titleEn: 'Signature Book',
+                code: 'LIBRO-FIRMAS-' + (ctx.projectId || ctx.code || ''), version: version,
+                status: 'Proyección generada el ' + dia + ' a partir de lo que informa la Suite de Firmas'
+            },
+            controlCambios: [{
+                version: version, fecha: dia, autor: quien,
+                descripcion: info.consultado
+                    ? 'Capítulo generado el ' + diaHora + ' con las firmas informadas por la Suite de Firmas.'
+                    : 'Capítulo generado el ' + diaHora + ' sin las firmas de la Suite de Firmas (no disponibles: ' + (info.motivo || NO_INF) + ').'
+            }],
+            matrizAprobaciones: [{ rol: 'Compilación del libro', nombre: quien, fecha: dia }],
+            secciones: secciones
+        };
+    }
+
+    // ====================================================================
     // RENDERER PRINCIPAL
     // ====================================================================
     VS.registerRenderer('LIBRO_FIRMAS', function renderLibroFirmas(data) {
@@ -191,6 +290,8 @@
                 titulo = 'Declaración de Conformidad de Firma Electrónica';
             } else if (sec.tipo === 'libro-firmas-documento') {
                 titulo = `Firmas — ${sec.titulo || sec.tipoDocumento || ''}`;
+            } else if (sec.tipo === 'libro-firmas-aviso') {
+                titulo = sec.titulo || '';
             }
             const titleBlock = titulo ? tb.sectionTitle(`${num}. ${titulo}`, { marginTop: idx === 0 ? 0 : 12 }) : [];
 
@@ -198,6 +299,7 @@
             switch (sec.tipo) {
                 case 'libro-firmas-declaracion': contentBlock = renderDeclaracionConformidad(sec, tb); break;
                 case 'libro-firmas-documento': contentBlock = renderDocumentoFirmas(sec, tb); break;
+                case 'libro-firmas-aviso': contentBlock = renderAviso(sec, tb); break;
                 case 'texto': contentBlock = shared.renderTexto(sec, tb); break;
                 case 'tabla': contentBlock = shared.renderTabla(sec, tb); break;
                 default:
@@ -210,6 +312,6 @@
         return out;
     });
 
-    VS.libroFirmas = { wrapSignatureBookAsDoc: wrapSignatureBookAsDoc };
+    VS.libroFirmas = { wrapSignatureBookAsDoc: wrapSignatureBookAsDoc, armarDocDesdeFirmas: armarDocDesdeFirmas };
 
 })(window);
