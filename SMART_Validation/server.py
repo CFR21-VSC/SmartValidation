@@ -896,6 +896,22 @@ def _evidencia_existe(db, proj_id: str, compound_id: str) -> bool:
                            (str(compound_id)[:300], proj_id)).fetchone())
 
 
+def _evidencias_por_id(db, cids) -> dict:
+    """{compound_id: fila} de las filas de evidence_images con esos ids (de CUALQUIER proyecto: compound_id es clave
+    global), en consultas `IN (?,...)` por tandas. Los ids que no existen no figuran. Solo se concatenan marcadores,
+    nunca valores. Evita una consulta por id en las subidas masivas."""
+    cids = list(dict.fromkeys(cids))
+    out = {}
+    for i in range(0, len(cids), 400):
+        tanda = cids[i:i + 400]
+        marcas = ",".join("?" for _ in tanda)
+        for r in db.execute(
+                "SELECT compound_id, project_id, sha256, orig_sha256, size_bytes, storage, object_key, created_at "
+                f"FROM evidence_images WHERE compound_id IN ({marcas})", tuple(tanda)).fetchall():
+            out[r["compound_id"]] = r
+    return out
+
+
 def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str, existe=None):
     """Mensaje de rechazo (409) si la evidencia es de una prueba o de un proyecto finalizado; None si se puede tocar.
     `existe`: None = no admite excepción (borrado); False = es una subida y el servidor todavía no tiene esa imagen:
@@ -5343,10 +5359,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not nuevas:
             return False
         uso = self._uso_evidencia(db, proj_id)
+        # Tamano actual de lo que se reemplaza: una consulta `IN (?,...)` por tanda de 400 (antes una por id).
+        actual = {}
+        ids = list(nuevas)
+        for i in range(0, len(ids), 400):
+            tanda = ids[i:i + 400]
+            marcas = ",".join("?" for _ in tanda)
+            for f in db.execute(f"SELECT compound_id, {self._tam_imagen_sql()} AS n FROM evidence_images "
+                                f"WHERE project_id=? AND compound_id IN ({marcas})", (proj_id,) + tuple(tanda)).fetchall():
+                actual[f["compound_id"]] = int(f["n"] or 0)
         for c, largo in nuevas.items():
-            fila = db.execute(f"SELECT {self._tam_imagen_sql()} AS n FROM evidence_images "
-                              "WHERE compound_id=? AND project_id=?", (c, proj_id)).fetchone()
-            uso += int(largo) - (int(fila["n"] or 0) if fila else 0)
+            uso += int(largo) - actual.get(c, 0)
         if uso <= self._MAX_EVIDENCE_TOTAL:
             return False
         mb = self._MAX_EVIDENCE_TOTAL // (1024 * 1024)
@@ -5736,22 +5759,31 @@ class SyncHandler(BaseHTTPRequestHandler):
             return data                                   # red de seguridad: el objeto no responde, la fila conserva data
         raise _AlmacenamientoCaido(storage)
 
-    def _store_evidence(self, db, cid: str, proj_id: str, raw: bytes, mime: str, user, now: float) -> "dict | None":
+    def _store_evidence(self, db, cid: str, proj_id: str, raw: bytes, mime: str, user, now: float,
+                        previas: "dict | None" = None) -> "dict | None":
         """Guarda UNA imagen de evidencia. `raw` son los bytes EXACTOS recibidos (su huella ya la verifico el llamador contra
         la que declaro el cliente); `mime` es el tipo real (de la firma). Comprime UNA vez, sin perdida y verificada pixel a
         pixel (image_opt.comprimir_sin_perdida); si no se puede o no conviene, guarda los bytes recibidos. Dos huellas:
         sha256_recibido (lo que mando el cliente, en orig_sha256) y sha256 (lo guardado, la canonica para anexos y lectura).
         Devuelve {sha256, sha256_recibido, size, alta, igual, anterior, created_at, comprimida} o None si el id es de otro
         proyecto o la base fallo. `igual`: ya estaba esa misma imagen recibida (no se escribe ni se recomprime: idempotente;
-        el llamador no audita)."""
+        el llamador no audita).
+        `previas`: opcional, {compound_id: fila de evidence_images | None} leido de una vez por el llamador (subida masiva);
+        evita repetir por cada imagen la consulta de propiedad y la de la fila previa. Si el id no esta, se consulta."""
         # compound_id es clave global: nunca crear/reemplazar una imagen que pertenece a otro proyecto
         # (los llamadores ya responden 403; esto cubre cualquier ruta nueva y se repite en el UPSERT por carreras).
         cid = str(cid)[:300]
-        if self._evidence_owned_by_other(db, cid, proj_id):
-            return None
+        if previas is not None and cid in previas:
+            _f = previas[cid]
+            if _f is not None and _f["project_id"] != proj_id:
+                return None
+            previa = _f
+        else:
+            if self._evidence_owned_by_other(db, cid, proj_id):
+                return None
+            previa = db.execute("SELECT sha256, orig_sha256, size_bytes, storage, object_key, created_at FROM evidence_images "
+                                "WHERE compound_id=? AND project_id=?", (cid, proj_id)).fetchone()
         recibido = hashlib.sha256(raw).hexdigest()
-        previa = db.execute("SELECT sha256, orig_sha256, size_bytes, storage, object_key, created_at FROM evidence_images "
-                            "WHERE compound_id=? AND project_id=?", (cid, proj_id)).fetchone()
         if previa and recibido in (previa["sha256"], previa["orig_sha256"]):
             return {"sha256": previa["sha256"], "sha256_recibido": recibido, "size": int(previa["size_bytes"] or len(raw)),
                     "alta": False, "igual": True, "anterior": previa["sha256"], "created_at": previa["created_at"],
@@ -5908,13 +5940,16 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not isinstance(ids, list) or not ids or len(ids) > 25:
             return self._send_json(400, {"ok": False, "error": "ids debe ser una lista de 1 a 25"})
         results = {}
-        for cid in ids:
-            if not isinstance(cid, str) or not re.match(r'^[a-zA-Z0-9_-]{1,300}$', cid):
-                continue
-            row = db.execute(
-                "SELECT data, storage, object_key, mime FROM evidence_images WHERE compound_id=? AND project_id=?",
-                (cid, proj_id)
-            ).fetchone()
+        validos = [c for c in ids if isinstance(c, str) and re.match(r'^[a-zA-Z0-9_-]{1,300}$', c)]
+        filas = {}
+        if validos:       # UNA consulta para toda la tanda (antes una por id); mismo filtro por proyecto
+            marcas = ",".join("?" for _ in validos)
+            for r in db.execute(
+                    "SELECT compound_id, data, storage, object_key, mime FROM evidence_images "
+                    f"WHERE project_id=? AND compound_id IN ({marcas})", (proj_id,) + tuple(validos)).fetchall():
+                filas[r["compound_id"]] = r
+        for cid in validos:
+            row = filas.get(cid)
             try:
                 results[cid] = (self._evidencia_data_uri(row) if row else None) or None
             except _AlmacenamientoCaido:
@@ -5980,15 +6015,18 @@ class SyncHandler(BaseHTTPRequestHandler):
         now = time.time()
         saved = 0
         lote = list(images.items())[:500]  # cap 500 imágenes por llamada
+        # Una sola consulta (por tandas) con la fila de cada id: sirve para la propiedad, la existencia y, despues,
+        # para la fila previa de _store_evidence (antes eran 3 consultas por imagen).
+        cids_lote = [str(c)[:300] for c, _ in lote]
+        previas = _evidencias_por_id(db, cids_lote)
         # Todo o nada: si algún identificador es de otro proyecto se rechaza el pedido entero, sin guardar nada.
-        if any(not _evidencia_es_del_proyecto(proj_id, str(cid)[:300])
-               or self._evidence_owned_by_other(db, str(cid)[:300], proj_id) for cid, _ in lote):
+        if any(not _evidencia_es_del_proyecto(proj_id, c)
+               or (c in previas and previas[c]["project_id"] != proj_id) for c in cids_lote):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
         # Evidencia de una prueba o un proyecto finalizado: se rechaza el pedido entero (todo o nada).
         estado = _estado_finalizado(db, proj_id)
-        for cid, _ in lote:
-            bloqueo = _evidencia_bloqueada(estado, proj_id, str(cid)[:300],
-                                           _evidencia_existe(db, proj_id, str(cid)[:300]))
+        for c in cids_lote:
+            bloqueo = _evidencia_bloqueada(estado, proj_id, c, c in previas)
             if bloqueo:
                 return self._send_json(409, {"ok": False, "reason": "finalizado", "error": bloqueo})
         # Tipo real por la firma de los bytes (no por lo que diga el data URI): todo o nada.
@@ -6020,8 +6058,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(415, {"ok": False, "reason": "tipo_no_admitido", "ids": rotas[:20], "error": (
                 f"{len(rotas)} archivo(s) llegaron dañados y no se pudieron leer: no se guardó ninguno.")})
         altas, reemplazos, huellas = [], [], {}
+        previas_store = {c: previas.get(c) for c in cids_lote}      # None = no existe todavia
         for cid, raw in decodificadas:
-            res = self._store_evidence(db, cid, proj_id, raw, evidence_store.tipo_por_firma(raw), user, now)
+            res = self._store_evidence(db, cid, proj_id, raw, evidence_store.tipo_por_firma(raw), user, now,
+                                       previas=previas_store)
+            previas_store.pop(cid, None)    # ya se escribio: un id repetido tras el recorte a 300 caracteres se vuelve a consultar
             if res is None:
                 continue
             saved += 1
