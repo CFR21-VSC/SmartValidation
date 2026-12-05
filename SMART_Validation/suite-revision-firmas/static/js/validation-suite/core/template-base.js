@@ -61,8 +61,11 @@
         if (!s || typeof s !== 'string') return s;
         const tokens = s.split(/(\s+)/);
         let isFirst = true;
+        let anterior = '';   // token anterior (sin espacios), para «CFR Part»
         return tokens.map(t => {
             if (/^\s+$/.test(t)) return t;
+            const prev = anterior;
+            anterior = t.replace(/[^A-Za-zÁÉÍÓÚÑ0-9]/g, '').toUpperCase();
             const upper = t.toUpperCase();
             if (SPANISH_STOPWORDS.has(upper)) {
                 const lower = t.toLowerCase();
@@ -72,8 +75,14 @@
                 }
                 return lower;
             }
-            // Acrónimo: 2-6 letras todas mayúsculas
-            if (/^[A-ZÁÉÍÓÚÑ]{2,6}$/.test(t)) {
+            // Abreviaturas conocidas (Disp., N.º, 21 CFR Part 11): forma canonica, sin importar como vengan escritas
+            const abrev = ABREVIATURAS[upper.replace(/[,;:)]+$/, '')];
+            if (abrev && (abrev !== 'Part' || prev === 'CFR')) {
+                isFirst = false;
+                return abrev + t.slice(upper.replace(/[,;:)]+$/, '').length);
+            }
+            // Sigla o codigo con signos: PIC/S, ALCOA+, IQ/OQ/PQ, (FDA), SOP-ADM, ANMAT: ... Se conserva tal cual.
+            if (esSigla(t)) {
                 isFirst = false;
                 return t;
             }
@@ -89,6 +98,22 @@
             }
             return lower;
         }).join('');
+    }
+
+    const ABREVIATURAS = { 'DISP.': 'Disp.', 'N.º': 'N.º', 'N.°': 'N.º', 'Nº': 'Nº', 'N°': 'Nº', 'PART': 'Part' };
+
+    /** Una palabra TODA en mayusculas es sigla (y se conserva) si, sin los signos de los extremos ((FDA), ANMAT:), cada
+     *  tramo separado por / . + - tiene de 2 a 6 letras (o digitos): FDA, PIC/S, ALCOA+, IQ/OQ/PQ, SOP-ADM, Q9(R1).
+     *  Una palabra larga en mayusculas (VALIDACIÓN, VALIDACIÓN/VERIFICACIÓN) no es sigla: pasa a formato oracion. */
+    function esSigla(t) {
+        const nucleo = t.replace(/^[^A-Za-zÁÉÍÓÚÑ0-9]+|[^A-Za-zÁÉÍÓÚÑ0-9+]+$/g, '');
+        if (!nucleo || /[a-záéíóúñ]/.test(nucleo) || !/[A-ZÁÉÍÓÚÑ]/.test(nucleo)) return false;
+        const tramos = nucleo.split(/[\/.+\-()]+/).filter(Boolean);
+        if (!tramos.length) return false;
+        const letras = nucleo.replace(/[^A-ZÁÉÍÓÚÑ]/g, '').length;
+        // una letra suelta ((R), A) no es sigla; con signos o digitos intermedios (S de PIC/S, Q9) se mira el conjunto
+        if (letras < 2 && !(tramos.length > 1 || /\d/.test(nucleo))) return false;
+        return tramos.every(x => /^[A-ZÁÉÍÓÚÑ0-9]{1,6}$/.test(x)) && (tramos.length > 1 || /^[A-ZÁÉÍÓÚÑ]{2,6}$/.test(tramos[0]) || /\d/.test(nucleo));
     }
 
     /** Aplica el casing apropiado según el patrón de numeración:
