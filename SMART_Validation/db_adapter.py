@@ -93,57 +93,75 @@ if USE_PG:
     class _PGCursor:
         """psycopg2 cursor wrapper: ? → %s, SQLite DML → PostgreSQL, lastrowid."""
 
-        def __init__(self, raw: "psycopg2.extensions.cursor") -> None:
+        def __init__(self, raw: "psycopg2.extensions.cursor", owner=None) -> None:
             self._cur = raw
-            self.lastrowid: int | None = None
+            self._owner = owner
+            self._es_insert = False
+            self._n_al_ejecutar = None
+            self._lastrowid_cache = None
+            self._lastrowid_listo = False
+
+        @property
+        def lastrowid(self) -> "int | None":
+            """Ultimo id serial del INSERT de este cursor. Se sondea recien al leerlo, y solo es valido mientras no
+            se haya ejecutado otra sentencia en la misma conexion (lastval() es de sesion): si no, None.
+            Para tablas con PK de texto (sin secuencia) tambien da None, como antes."""
+            if self._lastrowid_listo:
+                return self._lastrowid_cache
+            self._lastrowid_listo = True
+            self._lastrowid_cache = None
+            if not self._es_insert:
+                return None
+            if self._owner is not None and self._owner._n != self._n_al_ejecutar:
+                return None
+            # lastval() solo existe si el INSERT uso una secuencia (BIGSERIAL); con PK de texto falla y, dentro
+            # de una transaccion, abortaria todo: por eso va en un SAVEPOINT. Se usa get_transaction_status()
+            # + TRANSACTION_STATUS_INTRANS (conn.status no es fiable entre versiones de psycopg2).
+            conn = self._cur.connection
+            try:
+                in_txn = (conn.get_transaction_status()
+                          == psycopg2.extensions.TRANSACTION_STATUS_INTRANS)
+                probe = conn.cursor()
+                if in_txn:
+                    probe.execute("SAVEPOINT _lastval_probe")
+                try:
+                    probe.execute("SELECT lastval()")
+                    row = probe.fetchone()
+                    self._lastrowid_cache = row[0] if row else None
+                    if in_txn:
+                        probe.execute("RELEASE SAVEPOINT _lastval_probe")
+                except Exception:
+                    self._lastrowid_cache = None
+                    if in_txn:
+                        try:
+                            probe.execute("ROLLBACK TO SAVEPOINT _lastval_probe")
+                            probe.execute("RELEASE SAVEPOINT _lastval_probe")
+                        except Exception:
+                            pass
+                probe.close()
+            except Exception:
+                self._lastrowid_cache = None
+            return self._lastrowid_cache
 
         # ----- execute -------------------------------------------------------
         def execute(self, sql: str, params: tuple = ()) -> "_PGCursor":
             sql, _had_ignore = _adapt_dml(sql)
             sql = sql.replace("?", "%s")
             self._cur.execute(sql, params or ())
-            # Capture last inserted serial id for callers that use cur.lastrowid.
-            # lastval() only works when the INSERT involved a sequence (BIGSERIAL PK).
-            # TEXT PK tables have no sequence → lastval() raises "no sequence yet".
-            # Inside an explicit transaction that failure aborts the whole txn, so
-            # we always use a SAVEPOINT to isolate the probe.
-            # NOTE: use get_transaction_status() + TRANSACTION_STATUS_INTRANS — NOT
-            # conn.status / STATUS_IN_TRANSACTION, which is unreliable across psycopg2
-            # versions and can return False while inside a BEGIN block, causing the
-            # failed lastval() call to abort the entire transaction silently.
-            if sql.lstrip().upper().startswith("INSERT") and not _had_ignore:
-                conn = self._cur.connection
-                try:
-                    in_txn = (
-                        conn.get_transaction_status()
-                        == psycopg2.extensions.TRANSACTION_STATUS_INTRANS
-                    )
-                    probe = conn.cursor()
-                    if in_txn:
-                        probe.execute("SAVEPOINT _lastval_probe")
-                    try:
-                        probe.execute("SELECT lastval()")
-                        row = probe.fetchone()
-                        self.lastrowid = row[0] if row else None
-                        if in_txn:
-                            probe.execute("RELEASE SAVEPOINT _lastval_probe")
-                    except Exception:
-                        self.lastrowid = None
-                        if in_txn:
-                            try:
-                                probe.execute("ROLLBACK TO SAVEPOINT _lastval_probe")
-                                probe.execute("RELEASE SAVEPOINT _lastval_probe")
-                            except Exception:
-                                pass
-                    probe.close()
-                except Exception:
-                    self.lastrowid = None
+            # lastrowid es PEREZOSO: el sondeo (SAVEPOINT + SELECT lastval() + RELEASE) cuesta tres viajes a la
+            # base por cada INSERT y nadie lee lastrowid, asi que solo se hace si alguien lo pide (ver la propiedad).
+            self._es_insert = (sql.lstrip().upper().startswith("INSERT") and not _had_ignore)
+            if self._owner is not None:
+                self._owner._n += 1
+                self._n_al_ejecutar = self._owner._n
             return self
 
         def executemany(self, sql: str, seq) -> "_PGCursor":
             sql, _ = _adapt_dml(sql)
             sql = sql.replace("?", "%s")
             self._cur.executemany(sql, list(seq))
+            if self._owner is not None:
+                self._owner._n += 1
             return self
 
         # ----- fetch ---------------------------------------------------------
@@ -170,10 +188,11 @@ if USE_PG:
         def __init__(self, raw: "psycopg2.extensions.connection") -> None:
             self._raw = raw
             self._raw.autocommit = True
+            self._n = 0     # sentencias ejecutadas en esta conexion (para validar el lastrowid perezoso)
 
         def _cursor(self) -> _PGCursor:
             return _PGCursor(
-                self._raw.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+                self._raw.cursor(cursor_factory=psycopg2.extras.RealDictCursor), self
             )
 
         def execute(self, sql: str, params: tuple = ()) -> _PGCursor:
@@ -192,6 +211,7 @@ if USE_PG:
             autocommit=True means each statement is already its own transaction,
             so no rollback is needed on failure — just skip and continue.
             """
+            self._n += 1
             adapted = _adapt_ddl(script)
             statements = [s.strip() for s in adapted.split(";") if s.strip()]
             raw_cur = self._raw.cursor()
