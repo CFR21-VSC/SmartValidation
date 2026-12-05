@@ -42,9 +42,9 @@ const ph = (c) => '"><img src=x onerror="' + marca(c) + '">\'';
     ok(hayTc === 1, 'el libro cargo el protocolo sembrado (' + hayTc + ' prueba)');
     const t1 = await p.evaluate(() => document.body.textContent);
     ok(/<img src=x onerror=/.test(t1), 'se ve literal: el texto de la prueba en el libro');
-    await p.evaluate(() => { buildPrintView(); });
-    const t2 = await p.evaluate(() => document.getElementById('print-view').textContent);
-    ok(/<img src=x onerror=/.test(t2), 'se ve literal: el texto de la prueba en la vista de impresion');
+    // La exportacion ya no imprime la pagina: arma el documento y lo dibuja el motor comun (texto, nunca marcado)
+    const t2 = await p.evaluate(async () => { const d = await armarDocumentoDelLibro(); await ValidationSuite.renderDocument(d, { download: false }); return JSON.stringify(d.secciones[0].datos.tcs); });
+    ok(/<img src=x onerror=/.test(t2), 'el texto de la prueba llega literal al documento del PDF (se dibuja como texto)');
     await xss('el Libro del Validador');
     // Pagina de error: el tipo de documento llega por la URL y no debe poder inyectar marcado
     await p.goto(s.base + `/validator-book.html?project=${encodeURIComponent(PID)}&doc=${encodeURIComponent('<img src=x onerror=document.title=1>')}`, { waitUntil: 'domcontentloaded' });

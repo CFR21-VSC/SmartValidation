@@ -146,91 +146,6 @@
     #btn-pdf{background:var(--sv-marino);border:1px solid var(--sv-marino);color:var(--sv-superficie);padding:8px 14px;min-height:36px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;flex-shrink:0;display:flex;align-items:center;gap:6px}
     #btn-pdf:hover{background:var(--sv-marino-2)}
     #btn-pdf.loading{opacity:.6;cursor:wait}
-
-    /* ── Print view (screen: hidden) ─────────────────────────────────── */
-    #print-view{display:none}
-
-    /* ── @media print ────────────────────────────────────────────────── */
-    @media print{
-      @page{margin:18mm 15mm;size:A4}
-      html,body{height:auto;overflow:visible;background:#fff}
-      #topbar,#prog-wrap,#main,#kbd-hint{display:none!important}
-      #print-view{display:block}
-
-      /* Cover page */
-      .pv-cover{page-break-after:always;display:flex;flex-direction:column;justify-content:center;min-height:240mm;padding:20mm 10mm;text-align:center;background:#1F3C56;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-cover-logo{font-size:11px;font-weight:700;letter-spacing:1.5px;color:#7FA3C0;text-transform:uppercase;margin-bottom:8mm}
-      .pv-cover-title{font-size:28px;font-weight:800;color:#fff;margin-bottom:4mm;line-height:1.2}
-      .pv-cover-sub{font-size:16px;color:#A8C8E0;margin-bottom:12mm}
-      .pv-cover-meta{font-size:12px;color:#CBD5E0;border-top:1px solid rgba(255,255,255,.25);border-bottom:1px solid rgba(255,255,255,.12);padding:5mm 0;margin:0 auto;width:80%;display:flex;flex-direction:column;gap:3mm}
-      .pv-cover-meta span{display:block}
-      .pv-cover-meta strong{color:#fff}
-      .pv-cover-note{margin-top:8mm;font-size:10px;color:rgba(255,255,255,.4);font-style:italic}
-
-      /* TC pages */
-      .pv-tc{page-break-after:always;page-break-inside:avoid}
-      .pv-tc:last-child{page-break-after:auto}
-
-      /* TC header band */
-      .pv-tc-band{background:#1F3C56;color:#fff;padding:7mm 8mm 5mm;display:flex;justify-content:space-between;align-items:flex-start;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-tc-band-left{}
-      .pv-tc-band-id{font-size:10px;font-family:monospace;color:#A0B4C8;margin-bottom:1mm}
-      .pv-tc-band-title{font-size:15px;font-weight:700;color:#fff;line-height:1.3}
-      .pv-tc-band-right{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
-      .pv-tc-badge{padding:2px 7px;border-radius:3px;font-size:9px;font-weight:700;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-b-critico{background:#C0392B;color:#fff}
-      .pv-b-alto{background:#E67E22;color:#fff}
-      .pv-b-medio{background:#3498DB;color:#fff}
-      .pv-b-bajo{background:#27AE60;color:#fff}
-      .pv-b-positivo{background:#27AE60;color:#fff}
-      .pv-b-negativo{background:#C0392B;color:#fff}
-      .pv-b-default{background:#718096;color:#fff}
-      .pv-tc-docref{font-size:9px;color:#7FA3C0;margin-top:2mm}
-
-      /* TC body */
-      .pv-tc-body{padding:5mm 8mm 0}
-      .pv-section-title{font-size:10px;font-weight:700;color:#1F3C56;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2mm;margin-top:4mm}
-      .pv-section-text{font-size:11px;color:#4A5568;line-height:1.6;margin-bottom:3mm}
-      .pv-prec-list{margin-bottom:3mm;padding-left:0;list-style:none}
-      .pv-prec-list li{font-size:11px;color:#4A5568;line-height:1.55;padding:1mm 0 1mm 5mm;position:relative}
-      .pv-prec-list li::before{content:'•';position:absolute;left:1mm;color:#1F3C56;font-weight:700}
-
-      /* Steps table */
-      .pv-steps-tbl{width:100%;border-collapse:collapse;margin-bottom:3mm;font-size:10px}
-      .pv-steps-tbl th{background:#F5F8FA;border:1px solid #E2E8F0;padding:2mm 3mm;text-align:left;font-weight:700;color:#2D3748;font-size:9.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-steps-tbl td{border:1px solid #E8EDF2;padding:2mm 3mm;vertical-align:top;line-height:1.5;color:#4A5568}
-      .pv-steps-tbl .pv-step-num{width:8mm;text-align:center;font-weight:700;color:#718096}
-      .pv-steps-tbl .pv-step-res{font-style:italic;color:#5A6575}
-
-      /* Criterio */
-      .pv-crit-box{background:#FFFBEB;border:1px solid #F6C90E;border-left:4px solid #E6A817;border-radius:3px;padding:3mm 4mm;margin:3mm 0 3mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-crit-title{font-size:10px;font-weight:700;color:#92400E;margin-bottom:1.5mm}
-      .pv-crit-text{font-size:11px;color:#78350F;line-height:1.55}
-
-      /* Footer */
-      .pv-tc-foot{border-top:1px solid #E2E8F0;padding:3mm 8mm;font-size:9.5px;color:#718096;display:flex;gap:6mm;flex-wrap:wrap;align-items:center}
-      .pv-foot-item{display:flex;align-items:center;gap:2mm}
-      .pv-foot-label{font-weight:700;color:#4A5568}
-      .pv-foot-tag{background:#EBF4FF;color:#2B6CB0;padding:0 3px;border-radius:2px;font-size:9px;font-weight:600;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-foot-tag-ra{background:#FEEBC8;color:#744210}
-      .pv-foot-tag-rpn{background:#F0FFF4;color:#22543D}
-
-      /* Traza */
-      .pv-traza-hdr{background:#2D3748;color:#fff;padding:3mm 8mm;font-size:10px;font-weight:700;letter-spacing:.5px;margin-top:3mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-traza-body{padding:3mm 8mm 5mm}
-      .pv-req-card{border-left:3px solid #3498DB;padding:2mm 3mm;margin-bottom:2mm;background:#F7FAFC;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-req-card.ra{border-left-color:#E67E22}
-      .pv-req-row{display:flex;align-items:center;gap:3mm;margin-bottom:1mm}
-      .pv-req-badge{font-size:8.5px;font-weight:700;padding:0 3px;border-radius:2px;color:#fff;background:#3498DB;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .pv-req-badge.ra{background:#E67E22}
-      .pv-req-id{font-size:11px;font-weight:700;color:#2D3748}
-      .pv-req-nivel{font-size:9px;font-weight:700;color:#C0392B}
-      .pv-req-desc{font-size:10.5px;color:#4A5568;line-height:1.45}
-      .pv-req-origin{font-size:9.5px;color:#A0AEC0}
-
-      /* Page number via counter */
-      .pv-tc-band::after{content:none}
-    }
   </style>
 </head>
 <body>
@@ -269,7 +184,14 @@
   </div>
 </div>
 
-<div id="print-view"></div>
+<!-- Motor y tema comunes de documentos (mismas rutas y orden que index.html): el PDF se dibuja con pdfMake, no se imprime la pagina -->
+<script src="lib/pdfmake.min.js"></script>
+<script src="lib/vfs_fonts.js"></script>
+<script src="js/validation-suite/core/tema-documentos.js"></script>
+<script src="js/validation-suite/core/template-base.js"></script>
+<script src="js/validation-suite/core/shared-renderers.js"></script>
+<script src="js/validation-suite/core/document-renderer.js"></script>
+<script src="js/validation-suite/templates/libro-validador.js"></script>
 
 <script>
 // ── State ──────────────────────────────────────────────────────────────────
@@ -288,6 +210,10 @@ let currentIdx = parseInt(params.get('tc') || '0', 10) || 0;
 let ursData    = null;    // URS document (loaded in background)
 let raData     = null;    // RA document (loaded in background)
 let sidebarOpen = true;
+let paquete       = {};   // datos del paquete (codigo, sistema, cliente) tal como los trae el protocolo cargado
+let protocolos    = [];   // protocolos realmente cargados: [{type, code, version}]
+const origenes    = {};   // tipo → de donde salio el documento ('sesion' del gestor o 'servidor')
+let trazaLista    = Promise.resolve();   // termina cuando URS y RA (trazabilidad) terminaron de cargar
 
 // ── Boot ───────────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', () => {
@@ -319,12 +245,15 @@ async function loadDocument() {
       return;
     }
 
+    // Sin version en el protocolo queda vacia (se muestra «versión no informada»): no se inventa un «1.0».
     docMeta = {
       code    : parsed.document?.code    || docTypes[0],
-      version : parsed.document?.version || '1.0',
+      version : parsed.document?.version || '',
       type    : parsed.type || docTypes[0],
-      projName: parsed.package?.systemName || projId,
+      projName: parsed.package?.systemName || '',
     };
+    paquete = parsed.package || {};
+    protocolos = [{ type: docMeta.type, code: docMeta.code, version: docMeta.version }];
 
     extractTCs(parsed, null);
 
@@ -337,7 +266,7 @@ async function loadDocument() {
     currentIdx = Math.max(0, Math.min(currentIdx, allTcs.length - 1));
     buildSidebar();
     renderTC(currentIdx);
-    loadTraceabilityDocs(projId);
+    trazaLista = loadTraceabilityDocs(projId);
     document.title = `Libro del Validador — ${docMeta.type} ${docMeta.code}`;
 
   } catch(err) {
@@ -352,7 +281,7 @@ async function fetchDoc(type) {
     const pkg = window.opener && window.opener.packageDocs;
     if (Array.isArray(pkg)) {
       const entry = pkg.find(d => d && d.type && d.type.toUpperCase() === type.toUpperCase());
-      if (entry && entry.data) return entry.data;
+      if (entry && entry.data) { origenes[type.toUpperCase()] = 'sesion'; return entry.data; }
     }
   } catch(e) { /* cross-origin guard (won't happen on same host but just in case) */ }
 
@@ -364,6 +293,7 @@ async function fetchDoc(type) {
     const data = await resp.json();
     if (!data.ok) return null;
     const doc = data.document;
+    origenes[type.toUpperCase()] = 'servidor';
     return typeof doc.content === 'object' ? doc.content : JSON.parse(doc.json_data || doc.content);
   } catch { return null; }
 }
@@ -415,32 +345,38 @@ async function loadMultipleDocuments() {
     return;
   }
 
+  // El libro completo nombra solo los protocolos que de verdad se cargaron (antes decia siempre «IQ + OQ + PQ»).
+  const ETQ = { PIQ: 'IQ', POQ: 'OQ', PPQ: 'PQ' };
+  const cargados = docTypes.filter((t, i) => results[i]);
   docMeta = {
-    code    : 'IQ + OQ + PQ',
+    code    : cargados.map(t => ETQ[t] || t).join(' + '),
     version : '',
     type    : 'COMPLETO',
-    projName: first.package?.systemName || projId,
+    projName: first.package?.systemName || '',
   };
+  paquete = first.package || {};
+  protocolos = [];
 
   allTcs = [];
   results.forEach((parsed, i) => {
     if (!parsed) return;
     const type    = docTypes[i];
     const code    = parsed.document?.code    || type;
-    const version = parsed.document?.version || '1.0';
+    const version = parsed.document?.version || '';
+    protocolos.push({ type, code, version });
     extractTCs(parsed, { type, code, version });
   });
 
   if (allTcs.length === 0) {
-    showError('Sin Test Cases', 'Ninguno de los tres protocolos tiene TCs definidos.');
+    showError('Sin Test Cases', 'Ninguno de los protocolos cargados tiene TCs definidos.');
     return;
   }
 
   currentIdx = Math.max(0, Math.min(currentIdx, allTcs.length - 1));
   buildSidebar();
   renderTC(currentIdx);
-  loadTraceabilityDocs(projId);
-  document.title = `Libro Completo IQ + OQ + PQ — ${docMeta.projName}`;
+  trazaLista = loadTraceabilityDocs(projId);
+  document.title = `Libro Completo ${docMeta.code}` + (docMeta.projName ? ` — ${docMeta.projName}` : '');
 }
 
 // ── Background traceability ────────────────────────────────────────────────
@@ -477,7 +413,7 @@ function buildSidebar() {
     dot.className = 'lvl-dot ' + levelDotClass(tc.nivel || tc.profundidad);
     const info = document.createElement('div');
     info.className = 'tc-item-info';
-    info.innerHTML = `<div class="tc-item-id">${escHtml(tc.tcId || `TC-${i+1}`)}</div><div class="tc-item-name">${escHtml(tc.titulo || '')}</div>`;
+    info.innerHTML = `<div class="tc-item-id">${escHtml(tc.tcId || `Sin código (n.º ${i+1})`)}</div><div class="tc-item-name">${escHtml(tc.titulo || '')}</div>`;
     item.appendChild(dot);
     item.appendChild(info);
     item.addEventListener('click', () => navigate(i - currentIdx));
@@ -532,8 +468,8 @@ function renderTC(idx) {
   document.getElementById('tb-counter').textContent = `TC ${idx + 1} / ${total}`;
   const tcMeta = getTcMeta(tc);
   document.getElementById('tb-title').textContent = isMultiDoc
-    ? `${tcMeta.type} — ${tcMeta.code} v${tcMeta.version}`
-    : `${docMeta.type} — ${docMeta.code} v${docMeta.version}`;
+    ? `${tcMeta.type} — ${tcMeta.code}${verTxt(tcMeta.version)}`
+    : `${docMeta.type} — ${docMeta.code}${verTxt(docMeta.version)}`;
   document.getElementById('btn-prev').disabled = idx === 0;
   document.getElementById('btn-next').disabled = idx === total - 1;
 
@@ -577,7 +513,7 @@ function buildGuideCard(tc, meta) {
   }
   hdr.appendChild(left);
   const right = div('g-hdr-right');
-  right.textContent = `${meta.type} ${meta.code} v${meta.version}`;
+  right.textContent = `${meta.type} ${meta.code}${verTxt(meta.version)}`;
   hdr.appendChild(right);
   card.appendChild(hdr);
 
@@ -715,7 +651,7 @@ function buildTrazeCard(tc, meta) {
   const card = div('t-card');
 
   const hdr = div('t-hdr');
-  hdr.innerHTML = `<span class="t-hdr-title">TRAZABILIDAD CRUZADA</span><span class="t-hdr-code">${escHtml(meta.type)} ${escHtml(meta.code)} v${escHtml(meta.version)}</span>`;
+  hdr.innerHTML = `<span class="t-hdr-title">TRAZABILIDAD CRUZADA</span><span class="t-hdr-code">${escHtml(meta.type)} ${escHtml(meta.code)}${escHtml(verTxt(meta.version))}</span>`;
   card.appendChild(hdr);
 
   const body = div('t-body');
@@ -836,6 +772,8 @@ function showError(title, msg, detail) {
 function div(cls)  { const e = document.createElement('div');  if (cls) e.className = cls; return e; }
 function span(cls) { const e = document.createElement('span'); if (cls) e.className = cls; return e; }
 function p(cls, txt) { const e = document.createElement('p'); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
+// « vX» o, si el protocolo no trae version, «(versión no informada)»; nunca un numero por defecto.
+function verTxt(v) { return v ? ' v' + v : ' (versión no informada)'; }
 function escHtml(s) {
   return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
@@ -871,239 +809,62 @@ document.addEventListener('keydown', e => {
 });
 
 // ── PDF Export ─────────────────────────────────────────────────────────────
+// El PDF se dibuja con el motor y el tema comunes (VS.renderDocument): portada, pagina 2, encabezado y pie, tablas del tema.
+// Estos datos salen del protocolo cargado en esta pagina (de la sesion abierta del gestor o del servidor); aqui no se guarda
+// copia local, asi que no hay una «fecha de los datos» distinta de la de la carga.
+function origenDeLosDatos() {
+  const v = new Set(Object.keys(origenes).filter(t => docTypes.includes(t)).map(t => origenes[t]));
+  const t = [];
+  if (v.has('sesion')) t.push('sesión abierta del gestor');
+  if (v.has('servidor')) t.push('servidor');
+  return t.length ? t.join(' y ') : null;
+}
+
+async function quienExporta() {
+  try {
+    const r = await fetch('/auth/session', { credentials: 'include' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return (j && j.ok && (j.displayName || j.username)) || null;
+  } catch { return null; }
+}
+
+// Arma el documento del libro (JSON para el motor comun). Sin dibujar: lo usan el boton y las pruebas.
+async function armarDocumentoDelLibro() {
+  await trazaLista;   // sin esperar, un export rapido saldria sin descripcion de URS ni RA
+  return ValidationSuite.libroValidador.armarDocumento({
+    tcs: allTcs,
+    meta: docMeta,
+    protocolos: protocolos,
+    multi: isMultiDoc,
+    protoDe: tc => (tc.tcId && tcProtocolMap[tc.tcId]) || docMeta,
+    paquete: paquete,
+    resolverUrs: findUrsReq,
+    resolverRa: findRaRisk,
+    generadoPor: await quienExporta(),
+    ahora: new Date(),
+    origenDatos: origenDeLosDatos(),
+  });
+}
+
+const ICONO_PDF = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 15V3m0 12l-4-4m4 4l4-4M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg> PDF';
 async function exportPDF() {
   if (!allTcs.length) { alert('No hay Test Cases cargados.'); return; }
   const btn = document.getElementById('btn-pdf');
   btn.classList.add('loading');
   btn.textContent = 'Generando…';
-  await new Promise(r => setTimeout(r, 80));
-  buildPrintView();
-  window.print();
-  document.getElementById('print-view').innerHTML = '';
-  btn.classList.remove('loading');
-  btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 15V3m0 12l-4-4m4 4l4-4M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg> PDF';
-}
-
-function buildPrintView() {
-  const pv = document.getElementById('print-view');
-  pv.innerHTML = '';
-
-  // Cover
-  const cover = div('pv-cover');
-  const dateStr = new Date().toLocaleDateString('es-AR', { day: '2-digit', month: 'long', year: 'numeric' });
-  cover.innerHTML = `
-    <div class="pv-cover-logo">SMART Validation &middot; Gestor de Evidencias GxP</div>
-    <div class="pv-cover-title">Libro del Validador</div>
-    <div class="pv-cover-sub">${escHtml(docMeta.type)} &mdash; ${escHtml(docMeta.code)} v${escHtml(docMeta.version)}</div>
-    <div class="pv-cover-meta">
-      <span><strong>Proyecto:</strong> ${escHtml(docMeta.projName)}</span>
-      <span><strong>Protocolo:</strong> ${escHtml(docMeta.code)} v${escHtml(docMeta.version)}</span>
-      <span><strong>Total de Test Cases:</strong> ${allTcs.length}</span>
-      <span><strong>Exportado:</strong> ${escHtml(dateStr)}</span>
-    </div>
-    <div class="pv-cover-note">Documento generado por SMART Validation Suite &middot; Uso interno GxP</div>`;
-  pv.appendChild(cover);
-
-  let lastPrintProto = null;
-  allTcs.forEach((tc, i) => {
-    if (isMultiDoc && tc.tcId) {
-      const proto = (tcProtocolMap[tc.tcId] || {}).type;
-      if (proto && proto !== lastPrintProto) {
-        lastPrintProto = proto;
-        const sep = div('pv-cover');
-        sep.style.cssText = 'page-break-after:always;display:flex;flex-direction:column;justify-content:center;min-height:240mm;padding:20mm 10mm;text-align:center;background:#1F3C56;-webkit-print-color-adjust:exact;print-color-adjust:exact';
-        const PROTO_LABELS = { PIQ: 'IQ — Instalación', POQ: 'OQ — Operativa', PPQ: 'PQ — Desempeño' };
-        sep.innerHTML = `
-          <div class="pv-cover-logo">SMART Validation &middot; Libro del Validador</div>
-          <div class="pv-cover-title">${escHtml(PROTO_LABELS[proto] || proto)}</div>
-          <div class="pv-cover-sub">${escHtml((tcProtocolMap[tc.tcId] || {}).code || proto)} v${escHtml((tcProtocolMap[tc.tcId] || {}).version || '1.0')}</div>
-          <div class="pv-cover-note">${allTcs.filter(t => t.tcId && (tcProtocolMap[t.tcId]||{}).type === proto).length} Test Cases</div>`;
-        pv.appendChild(sep);
-      }
-    }
-    const page = div('pv-tc');
-    page.appendChild(buildPrintGuideCard(tc, i));
-    const traza = buildPrintTrazeCard(tc);
-    if (traza) page.appendChild(traza);
-    pv.appendChild(page);
-  });
-}
-
-function buildPrintGuideCard(tc, idx) {
-  const wrap = div('');
-  const meta = getTcMeta(tc);
-
-  // Header band
-  const band = div('pv-tc-band');
-  const bL = div('pv-tc-band-left');
-  bL.innerHTML = `
-    <div class="pv-tc-band-id">${escHtml(tc.tcId || ('TC-' + (idx + 1)))}</div>
-    <div class="pv-tc-band-title">${escHtml(tc.titulo || '')}</div>
-    <div class="pv-tc-docref">${escHtml(meta.type)} ${escHtml(meta.code)} v${escHtml(meta.version)}</div>`;
-  const bR = div('pv-tc-band-right');
-  if (tc.nivel) {
-    const nb = span('pv-tc-badge ' + pvLevelClass(tc.nivel));
-    nb.textContent = tc.nivel;
-    bR.appendChild(nb);
+  try {
+    const doc = await armarDocumentoDelLibro();
+    const d = new Date();
+    const f = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const nombre = ('Libro_Validador_' + (docMeta.code || docMeta.type) + '_' + f).replace(/[^a-zA-Z0-9_-]/g, '_') + '.pdf';
+    await ValidationSuite.renderDocument(doc, { download: true, fileName: nombre });
+  } catch (e) {
+    alert('No se pudo generar el PDF: ' + ((e && e.message) || e));
+  } finally {
+    btn.classList.remove('loading');
+    btn.innerHTML = ICONO_PDF;
   }
-  if (tc.tipoTC) {
-    const tb = span('pv-tc-badge ' + pvTipoClass(tc.tipoTC));
-    tb.textContent = tc.tipoTC;
-    bR.appendChild(tb);
-  }
-  band.appendChild(bL);
-  band.appendChild(bR);
-  wrap.appendChild(band);
-
-  const body = div('pv-tc-body');
-
-  if (tc.objetivo) {
-    body.appendChild(p('pv-section-title', 'Objetivo'));
-    body.appendChild(p('pv-section-text', tc.objetivo));
-  }
-
-  const precs = Array.isArray(tc.precondiciones) ? tc.precondiciones : [];
-  if (precs.length) {
-    body.appendChild(p('pv-section-title', 'Precondiciones'));
-    const ul = document.createElement('ul');
-    ul.className = 'pv-prec-list';
-    precs.forEach(pr => {
-      const li = document.createElement('li');
-      li.textContent = typeof pr === 'string' ? pr : (pr.texto || JSON.stringify(pr));
-      ul.appendChild(li);
-    });
-    body.appendChild(ul);
-  }
-
-  const pasos = Array.isArray(tc.procedimiento) ? tc.procedimiento : [];
-  if (pasos.length) {
-    body.appendChild(p('pv-section-title', 'Procedimiento'));
-    const tbl = document.createElement('table');
-    tbl.className = 'pv-steps-tbl';
-    tbl.innerHTML = '<thead><tr><th class="pv-step-num">Paso</th><th>Instrucción</th><th>Resultado esperado</th></tr></thead>';
-    const tbody = document.createElement('tbody');
-    pasos.forEach((paso, i) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td class="pv-step-num">${escHtml(paso.paso || (i + 1))}</td><td>${escHtml(paso.instruccion || '')}</td><td class="pv-step-res">${escHtml(paso.resultadoEsperado || '')}</td>`;
-      tbody.appendChild(tr);
-    });
-    tbl.appendChild(tbody);
-    body.appendChild(tbl);
-  }
-
-  wrap.appendChild(body);
-
-  if (tc.criterioAceptacion) {
-    const box = div('pv-crit-box');
-    box.innerHTML = `<div class="pv-crit-title">Criterio de aceptación</div><p class="pv-crit-text">${escHtml(tc.criterioAceptacion)}</p>`;
-    wrap.appendChild(box);
-  } else if (Array.isArray(tc.criterios) && tc.criterios.length) {
-    const box = div('pv-crit-box');
-    const ul = document.createElement('ul');
-    ul.style.cssText = 'padding-left:16px;margin:0';
-    tc.criterios.forEach(c => { const li = document.createElement('li'); li.style.cssText = 'font-size:11px;color:#78350F;line-height:1.55'; li.textContent = c; ul.appendChild(li); });
-    box.innerHTML = `<div class="pv-crit-title">Criterios de aceptación</div>`;
-    box.appendChild(ul);
-    wrap.appendChild(box);
-  }
-
-  if (tc.evidenciaEsperada) {
-    const evBox = div('pv-crit-box');
-    evBox.style.cssText = evBox.style.cssText + ';background:#EBF5FB;border-color:#3498DB;border-left-color:#2980B9';
-    evBox.innerHTML = `<div class="pv-crit-title" style="color:#1A5276">Evidencia esperada</div><p class="pv-crit-text" style="color:#1A5276">${escHtml(tc.evidenciaEsperada)}</p>`;
-    wrap.appendChild(evBox);
-  }
-
-  const foot = div('pv-tc-foot');
-  if (tc.nivel) {
-    const fi = div('pv-foot-item');
-    fi.innerHTML = `<span class="pv-foot-label">Nivel:</span> <span class="pv-tc-badge ${pvLevelClass(tc.nivel)}">${escHtml(tc.nivel)}</span>`;
-    foot.appendChild(fi);
-  }
-  if (tc.grupoFuncional || tc.grupo) {
-    const fi = div('pv-foot-item');
-    fi.innerHTML = `<span class="pv-foot-label">Grupo:</span> ${escHtml(tc.grupoFuncional || tc.grupo)}`;
-    foot.appendChild(fi);
-  }
-  if (tc.raVinculado) {
-    const fi = div('pv-foot-item');
-    fi.innerHTML = `<span class="pv-foot-label">RA:</span> <span class="pv-foot-tag pv-foot-tag-ra">${escHtml(tc.raVinculado)}</span>`;
-    foot.appendChild(fi);
-  }
-  const ursArr = Array.isArray(tc.ursVinculados) ? tc.ursVinculados : [];
-  if (ursArr.length) {
-    const fi = div('pv-foot-item');
-    fi.innerHTML = `<span class="pv-foot-label">URS:</span> ${ursArr.map(u => `<span class="pv-foot-tag">${escHtml(String(u))}</span>`).join(' ')}`;
-    foot.appendChild(fi);
-  }
-  if (tc.rpn != null) {
-    const fi = div('pv-foot-item');
-    fi.innerHTML = `<span class="pv-foot-label">RPN:</span> <span class="pv-foot-tag pv-foot-tag-rpn">${escHtml(tc.rpn)}</span>`;
-    foot.appendChild(fi);
-  }
-  if (foot.children.length) wrap.appendChild(foot);
-
-  return wrap;
-}
-
-function buildPrintTrazeCard(tc) {
-  const ursArr = Array.isArray(tc.ursVinculados) ? tc.ursVinculados : [];
-  const raVal  = tc.raVinculado || '';
-  if (!ursArr.length && !raVal) return null;
-
-  const wrap = div('');
-
-  const hdr = div('pv-traza-hdr');
-  hdr.textContent = 'TRAZABILIDAD CRUZADA';
-  wrap.appendChild(hdr);
-
-  const body = div('pv-traza-body');
-
-  ursArr.forEach(ursId => {
-    const ursInfo = findUrsReq(String(ursId));
-    const rc = div('pv-req-card');
-    const row = div('pv-req-row');
-    row.innerHTML = `<span class="pv-req-badge">URS</span><span class="pv-req-id">${escHtml(String(ursId))}</span>`;
-    if (ursInfo && ursInfo.criticidad) {
-      const nlbl = span('pv-req-nivel');
-      nlbl.textContent = ursInfo.criticidad;
-      row.appendChild(nlbl);
-    }
-    rc.appendChild(row);
-    if (ursInfo && ursInfo.descripcion) rc.appendChild(p('pv-req-desc', ursInfo.descripcion));
-    rc.appendChild(p('pv-req-origin', 'Origen: ' + (ursInfo ? (ursInfo.docCode || 'URS') : 'URS')));
-    body.appendChild(rc);
-  });
-
-  if (raVal) {
-    const raInfo = findRaRisk(raVal);
-    const rc = div('pv-req-card ra');
-    const row = div('pv-req-row');
-    row.innerHTML = `<span class="pv-req-badge ra">RA</span><span class="pv-req-id">${escHtml(raVal)}</span>`;
-    rc.appendChild(row);
-    if (raInfo && raInfo.descripcion) rc.appendChild(p('pv-req-desc', raInfo.descripcion));
-    rc.appendChild(p('pv-req-origin', 'Origen: ' + (raInfo ? (raInfo.docCode || 'RA') : 'RA')));
-    body.appendChild(rc);
-  }
-
-  wrap.appendChild(body);
-  return wrap;
-}
-
-function pvLevelClass(nivel) {
-  const n = (nivel || '').toUpperCase();
-  if (n.includes('CRÍT') || n.includes('CRIT')) return 'pv-b-critico';
-  if (n === 'ALTO')  return 'pv-b-alto';
-  if (n === 'MEDIO') return 'pv-b-medio';
-  if (n === 'BAJO')  return 'pv-b-bajo';
-  return 'pv-b-default';
-}
-
-function pvTipoClass(tipo) {
-  const t = (tipo || '').toUpperCase();
-  if (t === 'POSITIVO') return 'pv-b-positivo';
-  if (t === 'NEGATIVO') return 'pv-b-negativo';
-  return 'pv-b-default';
 }
 </script>
 </body>
