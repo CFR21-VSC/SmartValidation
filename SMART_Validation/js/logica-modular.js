@@ -2721,8 +2721,8 @@ async function exportSessionJSON() {
         let imagesCount = 0;
 
         testsWithImages.forEach(test => {
-            evidenceCount += test.evidences.length;
-            imagesCount += test.evidences.filter(e => e.image && e.image.startsWith('data:image')).length;
+            evidenceCount += test.evidences.filter(e => !e.isEmpty).length;
+            imagesCount += test.evidences.filter(e => !e.isEmpty && e.image && e.image.startsWith('data:image')).length;
         });
 
         showNotification(`✓ JSON exportado: ${sizeMB} MB | ${imagesCount}/${evidenceCount} evidencias con imágenes`);
@@ -9089,10 +9089,11 @@ function formatBytes(bytes) {
  * @returns {string} - Fecha formateada
  */
 function formatDateTime24h(dateInput) {
-    if (!dateInput) return 'N/A';
+    if (!dateInput) return '\u2014';
 
     try {
-        const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+        const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+        if (isNaN(date.getTime())) return '\u2014';   // fecha invalida: nunca «NaN/NaN/NaN»
 
         const day = String(date.getDate()).padStart(2, '0');
         const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -9105,7 +9106,7 @@ function formatDateTime24h(dateInput) {
         return `${day}/${month}/${year} ${hours}:${minutes}:${seconds}`;
     } catch (e) {
     // //         console.error('Error formateando fecha:', e);
-        return 'N/A';
+        return '\u2014';
     }
 }
 
@@ -12097,7 +12098,7 @@ function exportToExcel() {
             const filename = `Matriz_${pkgCode}_${window.ValidationSuite.aexCustodia.fechaLocal()}.xlsx`;
             XLSX.writeFile(wb, filename);
             const kpis = matrix.kpis;
-            showNotification(`Excel exportado (${sheetOrder.length} hojas). TCs: ${kpis.totalTcsEjecutados} ejecutados · ${kpis.pass} PASS · ${kpis.fail} FAIL · ${kpis.obs} OBS · Estado: ${kpis.estadoGlobal}`);
+            showNotification(`Excel exportado (${sheetOrder.length} hojas). TCs según los informes del paquete: ${kpis.totalTcsEjecutados} ejecutados · ${kpis.pass} PASS · ${kpis.fail} FAIL · ${kpis.obs} OBS · Estado: ${kpis.estadoGlobal}`);
             return;
         } catch (err) {
             console.error('matrix-builder export failed, fallback to legacy:', err);
@@ -12138,24 +12139,25 @@ function exportToExcel() {
         const group = groups.find(g => g.id === test.groupId);
         const protocol = group ? protocols.find(p => p.id === group.protocolId) : null;
 
-        // Contar resultados
-        const passCount = test.evidences.filter(e => e.resultado === 'PASA').length;
-        const failCount = test.evidences.filter(e => e.resultado === 'NO PASA').length;
-        const obsCount = test.evidences.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length;
-        const naCount = test.evidences.filter(e => e.resultado === 'NO APLICA').length;
+        // Contar resultados (los casilleros vacios no son evidencia)
+        const evReales = test.evidences.filter(e => !e.isEmpty);
+        const passCount = evReales.filter(e => e.resultado === 'PASA').length;
+        const failCount = evReales.filter(e => e.resultado === 'NO PASA').length;
+        const obsCount = evReales.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length;
+        const naCount = evReales.filter(e => e.resultado === 'NO APLICA').length;
 
         data.push([
             protocol ? protocol.name : 'Sin Protocolo',
             group ? group.name : 'Sin Carpeta',
             test.name,
-            test.evidences.length,
+            evReales.length,
             passCount,
             failCount,
             obsCount,
             naCount,
             test.finalized ? 'FINALIZADO' : 'En Proceso',
             test.resultado || '',
-            test.finalizedDate ? new Date(test.finalizedDate).toLocaleDateString('es-AR') : ''
+            test.finalizedDate ? (isNaN(new Date(test.finalizedDate).getTime()) ? '\u2014' : new Date(test.finalizedDate).toLocaleDateString('es-AR')) : ''
         ]);
     });
 
@@ -12165,7 +12167,7 @@ function exportToExcel() {
     data.push(['Total Protocolos:', protocols.length]);
     data.push(['Total Carpetas:', groups.length]);
     data.push(['Total Pruebas:', tests.length]);
-    data.push(['Total Evidencias:', tests.reduce((sum, t) => sum + t.evidences.length, 0)]);
+    data.push(['Total Evidencias:', tests.reduce((sum, t) => sum + t.evidences.filter(e => !e.isEmpty).length, 0)]);
     data.push(['Pruebas Finalizadas:', tests.filter(t => t.finalized).length]);
     data.push(['Pruebas Pendientes:', tests.filter(t => !t.finalized).length]);
 
@@ -12221,7 +12223,7 @@ function exportToExcel() {
                 test.name,
                 evidence.step,
                 evidence.description || '',
-                evidence.resultado || 'PASA',
+                evidence.resultado || 'Sin resultado',
                 evidence.captureTimestamp ? formatDateTime24h(evidence.captureTimestamp) : '',
                 evidence.timestamp ? formatDateTime24h(evidence.timestamp) : '',
                 evidence.executor || '',

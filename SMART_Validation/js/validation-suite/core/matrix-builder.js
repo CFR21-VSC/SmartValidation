@@ -85,13 +85,22 @@
      * Normaliza un estado de TC a una categoría comparable.
      */
     function normalizarEstado(estado) {
-        const e = String(estado || '').toUpperCase().trim();
-        if (!e) return 'pendiente';
-        if (e === 'PASS' || e === 'PASA') return 'pass';
-        if (e === 'FAIL' || e === 'NO PASA') return 'fail';
-        if (/^OBS|OBSERVACI|PASA CON OBS/.test(e)) return 'obs';
-        if (e === 'NA' || e === 'N/A' || /NO APLICA/.test(e)) return 'na';
-        return 'pendiente';
+        // Un solo normalizador para todo el sistema (shared-renderers.js): lo no reconocido queda 'pendiente'.
+        const norm = VS.shared && VS.shared.normalizarEstadoTC;
+        return typeof norm === 'function' ? norm(estado) : 'pendiente';
+    }
+
+    // Fecha para el Excel: invalida o ausente -> '—' (nunca 'Invalid Date' ni 'NaN').
+    function fechaHora(v) {
+        if (v == null || v === '') return '\u2014';
+        const d = v instanceof Date ? v : new Date(v);
+        if (isNaN(d.getTime())) return '\u2014';
+        return typeof global.formatDateTime24h === 'function' ? global.formatDateTime24h(d) : d.toISOString();
+    }
+    function fechaCorta(v) {
+        if (v == null || v === '') return '\u2014';
+        const d = v instanceof Date ? v : new Date(v);
+        return isNaN(d.getTime()) ? '\u2014' : d.toLocaleDateString('es-AR');
     }
 
     function isNegativo(tc) {
@@ -188,6 +197,15 @@
         const allPass = total > 0 && buckets.fail === 0 && buckets.pendiente === 0;
         const conObs = allPass && buckets.obs > 0;
 
+        // Ejecucion del gestor (runtime): sirve para no afirmar «SIN EJECUCION» cuando no hay informes pero si pruebas ejecutadas.
+        const testsGestor = Array.isArray(ctx.tests) ? ctx.tests : [];
+        const gestorFinalizadas = testsGestor.filter(t => t && t.finalized).length;
+        const gestorNoPasa = testsGestor.filter(t => t && t.finalized && normalizarEstado(t.resultado) === 'fail').length;
+        const hayEjecucionGestor = testsGestor.some(t => t && (t.finalized || (t.evidences || []).some(e => e && !e.isEmpty)));
+        const estadoSinInformes = hayEjecucionGestor
+            ? 'SIN INFORMES EN EL PAQUETE (hay ejecucion en el gestor: ver hoja Pruebas Gestor)'
+            : 'SIN EJECUCION';
+
         return {
             totalTcsProtocolos: allTcsFromProtocols.length,
             totalTcsEjecutados: total,
@@ -195,7 +213,10 @@
             negativos: neg,
             negativosFail: negFail,
             cobertura: cobertura,         // % TCs que cumplieron objetivo (PASS+OBS)
-            estadoGlobal: total === 0 ? 'SIN EJECUCION'
+            fuente: 'informes del paquete (IIQ/IOQ/IPQ)',
+            gestorFinalizadas: gestorFinalizadas,
+            gestorNoPasa: gestorNoPasa,
+            estadoGlobal: total === 0 ? estadoSinInformes
                 : allPass ? (conObs ? 'APROBADO CON OBS' : 'APROBADO')
                 : (buckets.fail > 0 ? 'CON FAILS' : 'EN EJECUCION'),
             _allTcsFromReports: allTcsFromReports,
@@ -224,6 +245,9 @@
         aoa.push(['Informes cargados', (ctx.packageDocs || []).filter(d => REPORT_TYPES.includes(d.type)).map(d => d.code).join(', ') || '—']);
         aoa.push([]);
         aoa.push(['INDICADORES DE EJECUCION']);
+        aoa.push(['Fuente de los indicadores', 'Segun los ' + kpis.fuente + '; no incluye la ejecucion del gestor (hoja Pruebas Gestor)']);
+        aoa.push(['Pruebas del gestor finalizadas', kpis.gestorFinalizadas]);
+        aoa.push(['Pruebas del gestor finalizadas con NO PASA', kpis.gestorNoPasa]);
         aoa.push(['Total TCs en protocolos', kpis.totalTcsProtocolos]);
         aoa.push(['Total TCs ejecutados (informes)', kpis.totalTcsEjecutados]);
         aoa.push(['PASS', kpis.pass]);
@@ -244,7 +268,7 @@
         const aoa = [];
         aoa.push(['MATRIZ DE COBERTURA URS — TC — RA']);
         aoa.push([]);
-        aoa.push(['URS', 'TCs que lo verifican', 'Estado consolidado', 'RA(s) vinculados', '# TCs PASS', '# TCs FAIL', '# TCs OBS', '# TCs total']);
+        aoa.push(['URS', 'TCs que lo verifican', 'Estado consolidado', 'RA(s) vinculados', '# TCs PASS', '# TCs FAIL', '# TCs OBS', '# TCs total', '# TCs N/A']);
 
         const ursIds = Object.keys(ursMap).sort();
         ursIds.forEach(ursId => {
@@ -252,10 +276,12 @@
             const stats = { pass: 0, fail: 0, obs: 0, na: 0, pendiente: 0 };
             entry.tcs.forEach(t => stats[normalizarEstado(t.estado)]++);
             let estadoCons = '—';
+            const aplicables = entry.tcs.length - stats.na;   // los N/A no cuentan para la cobertura
             if (entry.tcs.length === 0) estadoCons = 'SIN TC';
+            else if (aplicables === 0) estadoCons = 'No aplica';
             else if (stats.fail > 0) estadoCons = 'CON FAIL';
             else if (stats.pendiente > 0) estadoCons = 'PENDIENTE';
-            else if (stats.pass + stats.obs === entry.tcs.length) estadoCons = stats.obs > 0 ? 'PASS (con OBS)' : 'PASS';
+            else if (stats.pass + stats.obs === aplicables) estadoCons = stats.obs > 0 ? 'PASS (con OBS)' : 'PASS';
             else estadoCons = 'PARCIAL';
 
             aoa.push([
@@ -263,7 +289,7 @@
                 entry.tcs.map(t => t.tcId).filter(Boolean).join(', ') || '—',
                 estadoCons,
                 Array.from(entry.raLinked).join(', ') || '—',
-                stats.pass, stats.fail, stats.obs, entry.tcs.length
+                stats.pass, stats.fail, stats.obs, entry.tcs.length, stats.na
             ]);
         });
 
@@ -271,16 +297,18 @@
             aoa.push([]);
             aoa.push(['MATRIZ DE COBERTURA RA — TC']);
             aoa.push([]);
-            aoa.push(['RA', 'TCs que lo verifican', 'Estado consolidado', 'URS vinculados', '# TCs PASS', '# TCs FAIL', '# TCs OBS', '# TCs total']);
+            aoa.push(['RA', 'TCs que lo verifican', 'Estado consolidado', 'URS vinculados', '# TCs PASS', '# TCs FAIL', '# TCs OBS', '# TCs total', '# TCs N/A']);
             Object.keys(raMap).sort().forEach(raId => {
                 const entry = raMap[raId];
                 const stats = { pass: 0, fail: 0, obs: 0, na: 0, pendiente: 0 };
                 entry.tcs.forEach(t => stats[normalizarEstado(t.estado)]++);
                 let estadoCons = '—';
+                const aplicables = entry.tcs.length - stats.na;
                 if (entry.tcs.length === 0) estadoCons = 'SIN TC';
+                else if (aplicables === 0) estadoCons = 'No aplica';
                 else if (stats.fail > 0) estadoCons = 'CON FAIL';
                 else if (stats.pendiente > 0) estadoCons = 'PENDIENTE';
-                else if (stats.pass + stats.obs === entry.tcs.length) estadoCons = stats.obs > 0 ? 'MITIGADO (con OBS)' : 'MITIGADO';
+                else if (stats.pass + stats.obs === aplicables) estadoCons = stats.obs > 0 ? 'MITIGADO (con OBS)' : 'MITIGADO';
                 else estadoCons = 'PARCIAL';
 
                 aoa.push([
@@ -288,7 +316,7 @@
                     entry.tcs.map(t => t.tcId).filter(Boolean).join(', ') || '—',
                     estadoCons,
                     Array.from(entry.ursLinked).join(', ') || '—',
-                    stats.pass, stats.fail, stats.obs, entry.tcs.length
+                    stats.pass, stats.fail, stats.obs, entry.tcs.length, stats.na
                 ]);
             });
         }
@@ -304,21 +332,29 @@
 
         // Preferir informes (tienen estado); si solo hay protocolo, usar protocolo.
         // Combinar: si un TC aparece en POQ y IOQ, ganar IOQ (informe ejecutado).
-        const tcsByKey = {};
+        // La clave lleva el codigo del documento: dos documentos con el mismo par tcId|titulo ya no se pisan, y un TC sin
+        // tcId nunca se deduplica. Despues se descarta la fila del protocolo SOLO si su informe de la misma fase ya la trae.
+        const filas = [];
+        const fase = t => String(t || '').replace(/^[PI]/, '');   // PIQ/IIQ -> IQ
+        const claveTc = (tc, docType) => fase(docType) + '|' + (tc.tcId || '') + '|' + (tc.titulo || '');
+        const porClave = {};
         (ctx.packageDocs || []).forEach(doc => {
             if (!TC_BEARING_TYPES.includes(doc.type)) return;
-            const tcs = extractTCs(doc);
-            tcs.forEach(tc => {
-                const key = (tc.tcId || '') + '|' + (tc.titulo || '');
-                const isReport = REPORT_TYPES.includes(doc.type);
-                // Solo sobreescribir si el actual es protocolo y entra un informe.
-                if (!tcsByKey[key] || (isReport && !REPORT_TYPES.includes(tcsByKey[key]._docType))) {
-                    tcsByKey[key] = { ...tc, _docCode: doc.code, _docType: doc.type };
+            extractTCs(doc).forEach(tc => {
+                const fila = { ...tc, _docCode: doc.code, _docType: doc.type };
+                if (tc.tcId) {
+                    const k = (doc.code || '') + '|' + doc.type + '|' + (tc.tcId || '') + '|' + (tc.titulo || '');
+                    if (porClave[k]) return;   // mismo TC repetido dentro del mismo documento
+                    porClave[k] = true;
                 }
+                filas.push(fila);
             });
         });
+        const enInforme = {};
+        filas.forEach(f => { if (f.tcId && REPORT_TYPES.includes(f._docType)) enInforme[claveTc(f, f._docType)] = true; });
+        const tcsByKey = filas.filter(f => !(f.tcId && PROTOCOL_TYPES.includes(f._docType) && enInforme[claveTc(f, f._docType)]));
 
-        Object.values(tcsByKey).forEach(tc => {
+        tcsByKey.forEach(tc => {
             const evCount = Array.isArray(tc.evidenciasGestor)
                 ? tc.evidenciasGestor.length
                 : (typeof tc.evidenciasCount === 'number' ? tc.evidenciasCount : 0);
@@ -348,7 +384,8 @@
         (ctx.tests || []).forEach(test => {
             const group = (ctx.groups || []).find(g => g.id === test.groupId);
             const protocol = group ? (ctx.protocols || []).find(p => p.id === group.protocolId) : null;
-            const ev = test.evidences || [];
+            // Los casilleros vacios (sin captura) no son evidencia: no suman al total ni a ningun resultado.
+            const ev = (test.evidences || []).filter(e => e && !e.isEmpty);
             const passCount = ev.filter(e => e.resultado === 'PASA').length;
             const failCount = ev.filter(e => e.resultado === 'NO PASA').length;
             const obsCount = ev.filter(e => e.resultado === 'PASA CON OBSERVACIONES').length;
@@ -362,7 +399,7 @@
                 passCount, failCount, obsCount, naCount,
                 test.finalized ? 'FINALIZADO' : 'En Proceso',
                 test.resultado || '',
-                test.finalizedDate ? new Date(test.finalizedDate).toLocaleDateString('es-AR') : ''
+                test.finalized ? fechaCorta(test.finalizedDate) : ''
             ]);
         });
 
@@ -396,15 +433,15 @@
                     ev.description || '',
                     ev.dictamen || '',
                     ev.observacion || '',
-                    ev.resultado || 'PASA',
-                    ev.captureTimestamp ? (typeof formatDateTime24h === 'function' ? formatDateTime24h(ev.captureTimestamp) : new Date(ev.captureTimestamp).toISOString()) : '',
-                    ev.timestamp ? (typeof formatDateTime24h === 'function' ? formatDateTime24h(ev.timestamp) : new Date(ev.timestamp).toISOString()) : '',
+                    ev.resultado || 'Sin resultado',
+                    ev.captureTimestamp ? fechaHora(ev.captureTimestamp) : '',
+                    ev.timestamp ? fechaHora(ev.timestamp) : '',
                     ev.executor || '',
                     ev.size || '',
                     ev.dimensions || '',
                     (ev.exif && ev.exif.originalFileName) || '',
                     (ev.exif && ev.exif.relativePath) || '',
-                    (ev.exif && ev.exif.captureDate) ? (typeof formatDateTime24h === 'function' ? formatDateTime24h(ev.exif.captureDate) : new Date(ev.exif.captureDate).toISOString()) : '',
+                    (ev.exif && ev.exif.captureDate) ? fechaHora(ev.exif.captureDate) : '',
                     (ev.exif && ev.exif.cameraModel) ? `${ev.exif.cameraMake || ''} ${ev.exif.cameraModel}`.trim() : ''
                 ]);
             });
@@ -519,7 +556,7 @@
                 test.finalized ? 'FINALIZADO' : 'En proceso',
                 test.resultado || '—',
                 test.conclusion || '—',
-                test.finalizedDate ? new Date(test.finalizedDate).toLocaleDateString('es-AR') : '—'
+                test.finalizedDate ? fechaCorta(test.finalizedDate) : '—'
             ]);
         });
 
