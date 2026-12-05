@@ -8051,7 +8051,7 @@ function handlePaste(blob) {
                         data: compressedDataURL,
                         size: formatBytes(compressedSize),
                         dimensions: `${img.width}x${img.height}`,
-                        captureTimestamp: exifData.captureDate || new Date().toISOString(),
+                        captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                         exif: exifData.captureDate ? {
                             originalFileName: exifData.originalFileName,
                             captureDate: exifData.captureDate,
@@ -9380,7 +9380,7 @@ function handleImageUpload(file) {
                         data: compressedDataURL,
                         size: formatBytes(compressedSize),
                         dimensions: `${img.width}x${img.height}`,
-                        captureTimestamp: exifData.captureDate || new Date().toISOString(),
+                        captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                         // Metadatos EXIF
                         exif: {
                             originalFileName: exifData.originalFileName,
@@ -9456,7 +9456,7 @@ function handleMultipleImages(files) {
                             description: `${file.name}`,
                             resultado: 'PASA',
                             timestamp: new Date().toISOString(),
-                            captureTimestamp: exifData.captureDate || new Date().toISOString(),
+                            captureTimestamp: exifData.captureDate || '',   // sin fecha de captura en el archivo: queda vacía (la de carga va en `timestamp`)
                             size: formatBytes(compressedSize),
                             dimensions: `${img.width}x${img.height}`,
                             testName: test.name,
@@ -13257,6 +13257,45 @@ async function descartarFotoMovil(photoId) {
     }
 }
 
+// Pasa a la evidencia lo que dice la foto. Autor y momento de recepción son los que registró el SERVIDOR (created_by /
+// created_at); lo que declaró el celular se conserva aparte, rotulado como declarado. Lo que falta queda vacío: no se
+// inventa fecha, cámara, nombre de archivo, tipo ni resultado. El tipo y la huella salen del contenido real recibido.
+function _mobileAplicarFoto(ev, photo, prep) {
+    const recibida = (typeof photo.created_at === 'number' && isFinite(photo.created_at)) ? new Date(photo.created_at * 1000).toISOString() : '';
+    ev.image = prep.dataUri;
+    ev.sha256Original = prep.sha256;          // huella propia de lo recibido (la foto del móvil no pasa por compressImage)
+    ev.description = photo.description || ev.description || 'Foto desde movil';
+    ev.operacion = photo.operacion || ev.operacion || '';
+    ev.resultado = photo.resultado || '';
+    ev.executor = (typeof photo.created_by === 'string' && photo.created_by) ? photo.created_by : (ev.executor || '');
+    ev.captureTimestamp = '';
+    ev.timestamp = recibida;
+    ev.dimensions = photo.dimensions || ev.dimensions || '';
+    ev.size = photo.size || ev.size || '';
+    ev.sourceType = photo.sourceType || 'mobile-camera';
+    ev.declaradoPorCelular = {
+        executor: photo.executor || '',
+        timestamp: photo.timestamp || '',
+        captureDate: photo.captureDate || '',
+        resultado: photo.resultado || ''
+    };
+    ev.exif = {
+        originalFileName: photo.originalFileName || '',
+        captureDate: photo.captureDate || '',
+        cameraMake: photo.cameraMake || '',
+        cameraModel: photo.cameraModel || '',
+        gpsLatitude: photo.gpsLatitude || null,
+        gpsLongitude: photo.gpsLongitude || null,
+        gpsLatitudeRef: photo.gpsLatitudeRef || null,
+        gpsLongitudeRef: photo.gpsLongitudeRef || null,
+        orientation: photo.orientation || 1,
+        fileSize: prep.original || photo.size || '',
+        mimeType: prep.mime,
+        source: 'mobile-sync'
+    };
+    ev.isEmpty = false;
+}
+
 async function processMobilePhoto(photo) {
     if (!photo.testId) throw new Error('la foto no tiene prueba');
 
@@ -13273,56 +13312,35 @@ async function processMobilePhoto(photo) {
     const rf = await fetch(`/api/projects/${encodeURIComponent(pid)}/evidence/${encodeURIComponent(photo.compound_id)}/file?v=${photo.sha256}`,
         { credentials: 'same-origin' });
     if (!rf.ok) throw new Error('no se pudo bajar la imagen (' + rf.status + ')');
-    const imageData = await _mobileBlobADataUri(await rf.blob());
+    // La huella se calcula sobre lo que de verdad llegó (no se confía en lo declarado): si no coincide con la que guardó el
+    // servidor, la foto NO se incorpora y queda a la vista como «sin incorporar».
+    let prep = null;
+    try { prep = await window.VS.Storage.prepararEvidencia(await rf.blob()); } catch (_) { prep = null; }
+    if (!prep || !prep.sha256) throw new Error('no se pudo leer la imagen bajada');
+    if (!/^image\//.test(prep.mime)) throw new Error('lo que se bajó no es una imagen reconocible (jpeg, png o webp)');
+    if (!photo.sha256 || String(prep.sha256).toLowerCase() !== String(photo.sha256).toLowerCase()) {
+        throw new Error('la foto llegó distinta de como se guardó (la huella no coincide): no se incorporó');
+    }
+    const imageData = prep.dataUri;
 
     // Buscar evidencia vacia correspondiente o crear nueva
     let targetEvidence = test.evidences.find(e => e.step === photo.step && e.isEmpty);
     if (!targetEvidence) {
-        // Crear nueva evidencia al final
-        const nextStep = test.evidences.length > 0
-            ? Math.max(...test.evidences.map(e => e.step)) + 1
-            : 1;
+        // Crear nueva evidencia al final (los pasos que no son número se ignoran)
+        const pasos = test.evidences.map(e => e.step).filter(n => typeof n === 'number' && isFinite(n));
+        const nextStep = pasos.length > 0 ? Math.max(...pasos) + 1 : 1;
         targetEvidence = createEvidenceSlot({
             step: nextStep,
             image: null,
             description: '',
-            resultado: 'PASA',
-            timestamp: new Date().toISOString(),
+            resultado: '',
+            timestamp: '',
             isEmpty: false
         });
         test.evidences.push(targetEvidence);
     }
     targetEvidence.uid = photo.uid;
-
-    // Llenar la evidencia con los datos de la foto + metadata
-    targetEvidence.image = imageData;
-    delete targetEvidence.sha256Original;   // la foto del móvil no pasó por compressImage: no hay hash del original
-    targetEvidence.description = photo.description || targetEvidence.description || 'Foto desde movil';
-    targetEvidence.operacion = photo.operacion || targetEvidence.operacion || '';
-    targetEvidence.resultado = photo.resultado || 'PASA';
-    targetEvidence.executor = photo.executor || targetEvidence.executor || executor;
-    targetEvidence.captureTimestamp = photo.timestamp || new Date().toISOString();
-    targetEvidence.timestamp = photo.timestamp || new Date().toISOString();
-    targetEvidence.dimensions = photo.dimensions || targetEvidence.dimensions || '';
-    targetEvidence.size = photo.size || targetEvidence.size || '';
-    targetEvidence.sourceType = photo.sourceType || 'mobile-camera';
-    // Mapear EXIF real del celular (cuando el mobile lo extrajo de la foto original).
-    // Si algún campo viene vacío, caemos a defaults legibles para que la UI no
-    // muestre strings raros.
-    targetEvidence.exif = {
-        originalFileName: photo.originalFileName || 'mobile-photo.jpg',
-        captureDate: photo.captureDate || photo.timestamp || new Date().toISOString(),
-        cameraMake: photo.cameraMake || 'Mobile device',
-        cameraModel: photo.cameraModel || 'Cámara del celular',
-        gpsLatitude: photo.gpsLatitude || null,
-        gpsLongitude: photo.gpsLongitude || null,
-        gpsLatitudeRef: photo.gpsLatitudeRef || null,
-        gpsLongitudeRef: photo.gpsLongitudeRef || null,
-        orientation: photo.orientation || 1,
-        fileSize: photo.size,
-        mimeType: 'image/jpeg',
-        source: 'mobile-sync'
-    };
+    _mobileAplicarFoto(targetEvidence, photo, prep);
     targetEvidence.isEmpty = false;
 
     // Guardar imagen en IndexedDB. La subida ya está hecha (la foto llegó guardada del celular): upload:false.
