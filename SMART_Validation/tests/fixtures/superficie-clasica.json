@@ -570,7 +570,6 @@
   "stopMobileCapture": "function",
   "submitMobilePhoto": "function",
   "syncSystemFields": "function",
-  "testSingleEvidence": "function",
   "toggleFolderSelector": "function",
   "toggleGroup": "function",
   "toggleProtocol": "function",

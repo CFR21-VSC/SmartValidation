@@ -182,8 +182,8 @@ async function _prefetchPDFImages(imageIds) {
     for (const imageId of imageIds) {
         const has = await new Promise(res => {
             if (!db) { res(false); return; }
-            const r = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).get(imageId);
-            r.onsuccess = () => res(!!r.result);
+            const r = db.transaction([IMAGES_STORE], 'readonly').objectStore(IMAGES_STORE).getKey(imageId);   // solo la clave: no trae el base64 entero
+            r.onsuccess = () => res(r.result !== undefined);
             r.onerror = () => res(false);
         });
         if (!has) missing.push(imageId);
@@ -799,17 +799,6 @@ async function exportEvidence(evidenceStep, testId) {
     }
 }
 
-async function testSingleEvidence() {
-    const testId = 'test_1708123456789_def';
-    const evidenceStep = 3;
-
-    const result = await exportEvidence(evidenceStep, testId);
-
-    if (result) {
-        alert('PDF generado correctamente');
-    }
-}
-
 async function exportTest(testId, userConclusion) {
     try {
         const sessionData = await loadSessionForPDF();
@@ -1319,20 +1308,34 @@ async function _pdfHuellasEvidencias(tests) {
         pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
         if (pid && window.VS && window.VS.Storage && typeof window.VS.Storage.fetchEvidenceIndex === 'function') indice = await window.VS.Storage.fetchEvidenceIndex(pid);
     } catch (e) { indice = null; }
+    const lista = [];
     for (const t of (tests || [])) {
         for (const ev of (t.evidences || [])) {
             if (ev.isEmpty || ev.type === 'table' || !ev.image) continue;
-            const local = calc ? await calc(ev.image) : null;
-            if (!local) { mapa.set(ev, { hex: '', origen: 'no disponible' }); continue; }
-            let hex = local, origen = 'calculada';
-            if (indice) {
-                const cid = (pid + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
-                const e = indice[cid];
-                if (e && e.sha256 && (local === e.sha256 || local === e.orig_sha256)) { hex = e.sha256; origen = 'servidor'; }
-            }
-            mapa.set(ev, { hex, origen });
+            lista.push({ t, ev });
         }
     }
+    // SHA-256 de a 4 en paralelo; el mapa se arma despues en el orden original.
+    const locales = new Array(lista.length);
+    let sig = 0;
+    const worker = async () => {
+        while (sig < lista.length) {
+            const i = sig++;
+            locales[i] = calc ? await calc(lista[i].ev.image) : null;
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    lista.forEach(({ t, ev }, i) => {
+        const local = locales[i];
+        if (!local) { mapa.set(ev, { hex: '', origen: 'no disponible' }); return; }
+        let hex = local, origen = 'calculada';
+        if (indice) {
+            const cid = (pid + '_' + evidenceImageKey(t, ev)).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 300);
+            const e = indice[cid];
+            if (e && e.sha256 && (local === e.sha256 || local === e.orig_sha256)) { hex = e.sha256; origen = 'servidor'; }
+        }
+        mapa.set(ev, { hex, origen });
+    });
     return mapa;
 }
 
