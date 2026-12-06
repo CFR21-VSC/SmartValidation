@@ -142,6 +142,174 @@
         return out;
     }
 
+    // ====================================================================
+    // PAGINACION (un solo lugar para todos los tipos de documento y para el Libro)
+    //
+    // pdfMake OMITE EN SILENCIO un bloque `unbreakable` (o una fila de una tabla con `dontBreakRows`) mas alto que una
+    // pagina: la seccion desaparece y queda una pagina en blanco. Contar filas (<=4, <=6...) es un mal proxy de la altura
+    // (una fila con celdas largas pasa la pagina), asi que la decision se toma por la ALTURA ESTIMADA:
+    //   - `unbreakable` solo se conserva si el bloque entero es chico; si no, se lo quita (el titulo no queda huerfano
+    //     porque VS.tema.pageBreakBefore lo pasa a la pagina siguiente);
+    //   - `dontBreakRows` (filas que no se parten entre paginas) se activa en toda tabla de datos cuya fila mas alta es
+    //     chica y se desactiva si alguna fila podria acercarse a una pagina (esa fila si se parte).
+    // La estimacion es deliberadamente generosa (ancho de caracter 0,5 x cuerpo); los limites son ~47% del alto util.
+    // ====================================================================
+    var PAG_ALTO_UTIL = 714;                       // 842 - margenes (78 + 50)
+    var PAG_MAX_BLOQUE = Math.round(PAG_ALTO_UTIL * 0.47);
+    var PAG_MAX_FILA = Math.round(PAG_ALTO_UTIL * 0.47);
+
+    function _pagMargen(n) {
+        var m = n && n.margin;
+        if (m == null) return [0, 0, 0, 0];
+        if (typeof m === 'number') return [m, m, m, m];
+        if (m.length === 2) return [m[0], m[1], m[0], m[1]];
+        return [m[0] || 0, m[1] || 0, m[2] || 0, m[3] || 0];
+    }
+    function _pagTexto(t) {
+        if (t == null) return '';
+        if (typeof t === 'string' || typeof t === 'number') return String(t);
+        if (Array.isArray(t)) return t.map(_pagTexto).join('');
+        if (typeof t === 'object') return _pagTexto(t.text);
+        return '';
+    }
+    function _pagLineas(str, w, fs) {
+        var n = 0;
+        String(str).split('\n').forEach(function (l) { n += Math.max(1, Math.ceil(l.length * fs * 0.5 / Math.max(20, w))); });
+        return n;
+    }
+    function _pagAnchos(t, w, ncols) {
+        var fijo = 0, flex = 0, ws = [];
+        for (var i = 0; i < ncols; i++) {
+            var a = Array.isArray(t.widths) ? t.widths[i] : '*';
+            if (typeof a === 'number') { ws.push(a); fijo += a; } else { ws.push(null); flex++; }
+        }
+        var resto = Math.max(30 * flex, w - fijo);
+        return ws.map(function (a) { return a == null ? resto / flex : a; });
+    }
+    /** Alto estimado (pt) de un nodo pdfMake en un ancho dado. */
+    function estimarAlto(n, w, fs) {
+        if (n == null) return 0;
+        if (typeof n === 'string' || typeof n === 'number') return _pagLineas(n, w, fs) * fs * 1.2;
+        if (Array.isArray(n)) return n.reduce(function (a, x) { return a + estimarAlto(x, w, fs); }, 0);
+        if (typeof n !== 'object') return 0;
+        var mg = _pagMargen(n), wi = Math.max(20, w - mg[0] - mg[2]), f = n.fontSize || fs, h = 0;
+        if (n.image) h = n.height || (n.fit ? n.fit[1] : (n.width ? n.width * 0.75 : 100));
+        else if (n.table && n.table.body) h = _pagFilas(n.table, wi, f).reduce(function (a, x) { return a + x; }, 0);
+        else if (Array.isArray(n.stack)) h = n.stack.reduce(function (a, x) { return a + estimarAlto(x, wi, f); }, 0);
+        else if (Array.isArray(n.ul) || Array.isArray(n.ol)) h = (n.ul || n.ol).reduce(function (a, x) { return a + estimarAlto(x, wi - 15, f); }, 0);
+        else if (Array.isArray(n.columns)) {
+            var cw = _pagAnchos({ widths: n.columns.map(function (c) { return c && c.width; }) }, wi, n.columns.length);
+            h = n.columns.reduce(function (a, c, i) { return Math.max(a, estimarAlto(c, cw[i], f)); }, 0);
+        } else if (n.text != null) h = _pagLineas(_pagTexto(n.text), wi, f) * f * (n.lineHeight || 1.2);
+        else if (n.canvas) h = 20;
+        return h + mg[1] + mg[3];
+    }
+    /** Altos estimados de cada fila de una tabla (incluye el relleno de las celdas). */
+    function _pagFilas(t, w, fs) {
+        var ncols = Math.max(Array.isArray(t.widths) ? t.widths.length : 0, t.body[0] ? t.body[0].length : 0, 1);
+        var cw = _pagAnchos(t, w, ncols);
+        return t.body.map(function (fila) {
+            if (!Array.isArray(fila)) return 0;
+            var max = 0, col = 0;
+            fila.forEach(function (c) {
+                var span = (c && c.colSpan) || 1, ancho = 0;
+                for (var k = 0; k < span; k++) ancho += cw[col + k] || 0;
+                col += span;
+                max = Math.max(max, estimarAlto(c, Math.max(20, ancho - 12), fs));
+            });
+            return max + 10;
+        });
+    }
+    function _pagTablaConSpan(t) {
+        return t.body.some(function (f) { return Array.isArray(f) && f.some(function (c) { return c && (c.colSpan > 1 || c.rowSpan > 1); }); });
+    }
+
+    /** Altura minima que necesita un bloque para empezar en una pagina sin quedar cortado de forma fea (encabezado + primera fila, o los primeros renglones). */
+    function _pagNecesidad(n, w) {
+        if (n == null || typeof n !== 'object') return 24;
+        var mg = _pagMargen(n), wi = Math.max(20, w - mg[0] - mg[2]), f = n.fontSize || 10, h;
+        if (n.unbreakable) return estimarAlto(n, w, 10);
+        if (n.table && Array.isArray(n.table.body)) {
+            var t = n.table, hs = _pagFilas(t, wi, f), hr = t.headerRows || 0, cab = 0, i;
+            for (i = 0; i < hr && i < hs.length; i++) cab += hs[i];
+            var primera = hs[hr] || 0;
+            h = cab + ((t.dontBreakRows || t.keepWithHeaderRows) ? primera : Math.min(primera, 40));
+        } else if (Array.isArray(n.stack) && n.stack.length) {
+            // se acumulan los hijos mientras sean textos cortos: lo que viene despues del ultimo texto corto tambien tiene que entrar
+            h = 0;
+            for (var k = 0; k < n.stack.length && k < 4; k++) {
+                var hijo = n.stack[k];
+                h += _pagNecesidad(hijo, wi);
+                var corto = hijo && typeof hijo === 'object' && hijo.text != null && !hijo.table && !hijo.stack && estimarAlto(hijo, wi, f) < 45;
+                if (!corto) break;
+            }
+        } else if (Array.isArray(n.columns)) {
+            h = n.columns.reduce(function (a, c) { return Math.max(a, Math.min(estimarAlto(c, wi / n.columns.length, f), 60)); }, 0);
+        } else {
+            h = Math.min(estimarAlto(n, w, 10), 3 * f * 1.3 + 4);
+        }
+        return h + mg[1];
+    }
+    /**
+     * Ajusta `unbreakable` y `dontBreakRows` por altura estimada (ver el bloque de arriba). Va ANTES de sanitizeContentTree.
+     * @param {Array} nodes - contenido pdfMake
+     * @param {number} [w] - ancho disponible
+     * @param {boolean} [anidada] - dentro de una celda de otra tabla (no se activa dontBreakRows por defecto)
+     */
+    function ajustarPaginacion(nodes, w, anidada, dentroUnbreakable) {
+        if (!Array.isArray(nodes)) return;
+        w = w || 511;
+        nodes.forEach(function (n) {
+            if (!n || typeof n !== 'object') return;
+            // el callback pageBreakBefore no es fiable dentro de un unbreakable (pdfMake parte el bloque y pierde su resto): el bloque ya viaja entero
+            if (dentroUnbreakable && n.headlineLevel) delete n.headlineLevel;
+            var mg = _pagMargen(n), wi = Math.max(20, w - mg[0] - mg[2]);
+            // un unbreakable dentro de otro unbreakable hace que pdfMake pierda el bloque interior: solo vale el de afuera
+            if (n.unbreakable && (dentroUnbreakable || estimarAlto(n, w, 10) > PAG_MAX_BLOQUE)) delete n.unbreakable;
+            var bloqueado = dentroUnbreakable || n.unbreakable === true;
+            if (n.table && Array.isArray(n.table.body)) {
+                var t = n.table, hs = _pagFilas(t, wi, n.fontSize || 10), maxFila = hs.reduce(function (a, x) { return Math.max(a, x); }, 0);
+                var puedeIndivisible = maxFila <= PAG_MAX_FILA;
+                if (t.dontBreakRows && !puedeIndivisible) { t.dontBreakRows = false; delete t.keepWithHeaderRows; }
+                else if (t.dontBreakRows === undefined && !anidada && !bloqueado && t.body.length > 1 && puedeIndivisible && !_pagTablaConSpan(t)) t.dontBreakRows = true;
+                // el encabezado no queda solo al pie de una pagina con sus filas en la siguiente: se lo mantiene con la primera fila
+                // de datos siempre que ESA fila sea chica (el grupo encabezado + fila no puede pasar de una pagina)
+                if (!anidada && !bloqueado && t.headerRows === 1 && t.body.length > 1 && t.keepWithHeaderRows === undefined && !_pagTablaConSpan(t) && (hs[0] + hs[1]) <= PAG_MAX_FILA) t.keepWithHeaderRows = 1;
+                var cw = _pagAnchos(t, wi, Math.max(Array.isArray(t.widths) ? t.widths.length : 0, 1));
+                t.body.forEach(function (fila) {
+                    if (!Array.isArray(fila)) return;
+                    fila.forEach(function (c, i) { if (c && typeof c === 'object') ajustarPaginacion([c], Math.max(20, (cw[i] || wi) - 12), true, bloqueado); });
+                });
+            }
+            if (Array.isArray(n.stack)) ajustarPaginacion(n.stack, wi, anidada, bloqueado);
+            if (Array.isArray(n.columns)) ajustarPaginacion(n.columns, wi, anidada, bloqueado);
+            if (Array.isArray(n.ul)) ajustarPaginacion(n.ul, wi - 15, anidada, bloqueado);
+            if (Array.isArray(n.ol)) ajustarPaginacion(n.ol, wi - 15, anidada, bloqueado);
+        });
+        // A cada titulo (en la raiz o en un bloque sin unbreakable) se le anota cuanto necesita el contenido que le sigue; VS.tema.pageBreakBefore lo usa para no
+        // dejar el titulo solo al pie cuando ese contenido (encabezado + primera fila) no entra en lo que queda de pagina.
+        if (!anidada && !dentroUnbreakable) {
+            nodes.forEach(function (n, i) {
+                if (!n || !n.headlineLevel) return;
+                var total = 0, hay = false;
+                for (var j = i + 1; j < nodes.length && j < i + 5; j++) {
+                    var h = nodes[j];
+                    if (!h || h.headlineLevel) break;
+                    total += _pagNecesidad(h, w);
+                    hay = true;
+                    // se acumulan los bloques siguientes mientras sean cortos (introduccion, nota): el primero grande tambien tiene que entrar
+                    if (typeof h !== 'object' || h.unbreakable || h.table || estimarAlto(h, w, 10) >= 45) break;
+                }
+                // pdfMake entrega a pageBreakBefore una copia con pocas propiedades (text, style, headlineLevel...) y un `id` en un titulo
+                // le cambia la maquetacion (cuelga la ejecucion): la cifra viaja en una tabla de VS.tema indexada por el texto del titulo.
+                if (hay && typeof n.text === 'string' && VS.tema && VS.tema.necesidadTitulos) {
+                    var t0 = VS.tema.necesidadTitulos;
+                    t0[n.text] = Math.max(t0[n.text] || 0, Math.round(total));
+                }
+            });
+        }
+    }
+
     function sanitizeContentTree(nodes, insideUnbreakable) {
         if (!Array.isArray(nodes)) return;
         nodes.forEach(function (node) {
@@ -268,6 +436,8 @@
             [...cover, ...controlAndAppr, ...sealedBlock, ...trazabilidadBlock, ...specific]
         );
 
+        // Paginacion por altura estimada: ningun unbreakable / fila indivisible mas alta que una pagina (pdfMake la omite).
+        ajustarPaginacion(content);
         // Sanitizar todo el árbol de contenido: pdfMake crashea con undefined en celdas de tabla
         sanitizeContentTree(content);
         // Columnas de identificadores (TC-OQ-029...) con ancho suficiente para no partirse en varios renglones.
@@ -476,6 +646,7 @@
     // Export al global
     VS.renderDocument = renderDocument;
     VS.armarContenidoDocumento = armarContenidoDocumento;
+    VS.paginacion = { estimarAlto: estimarAlto, ajustarPaginacion: ajustarPaginacion, maxBloque: PAG_MAX_BLOQUE, maxFila: PAG_MAX_FILA };
     VS.sanitizarGlifos = sanitizeGlyphs;
     VS.clonarArbol = clonarArbol;
     VS.estadoMarcaAgua = estadoMarcaAgua;

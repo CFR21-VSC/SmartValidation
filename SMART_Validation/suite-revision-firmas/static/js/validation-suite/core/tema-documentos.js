@@ -615,13 +615,37 @@
         return undefined;
     }
 
-    /** Callback pageBreakBefore: un titulo (h1/h2) no queda solo al pie de una pagina. */
-    function pageBreakBefore(actual, siguientes) {
-        if (actual.headlineLevel && siguientes.length === 0) return false;
-        return !!(actual.headlineLevel && actual.startPosition && actual.startPosition.top > pagina.umbralTitulo);
+    /**
+     * Un titulo (h1/h2) no puede quedar como ultimo renglon de una pagina. pdfMake llama a pageBreakBefore con los nodos
+     * que SIGUEN al titulo en su misma pagina: si no queda ninguno (o solo quedan otros titulos), el contenido ya se fue
+     * a la pagina siguiente y el titulo se queda huerfano; entonces se lo pasa tambien. Si el titulo ya esta arriba de
+     * una pagina nueva no se vuelve a saltar (evita una pagina en blanco).
+     */
+    /** texto del titulo -> alto (pt) que necesita lo que le sigue; lo llena ajustarPaginacion (document-renderer.js). */
+    const necesidadTitulos = {};
+
+    function _titulosAlPie(actual, siguientes, umbral, margenContenido, finCuerpo) {
+        if (!actual.headlineLevel || !actual.startPosition) return false;
+        const top = actual.startPosition.top;
+        if (top > umbral) return true;
+        if (top <= pagina.margenes[1] + 60) return false;       // ya esta arriba de una pagina: no se salta de nuevo
+        // el documento anota (ajustarPaginacion, en document-renderer.js) lo que necesita el contenido que sigue, por texto del titulo: si no entra en lo que queda, el titulo pasa
+        const nec = necesidadTitulos[String(actual.text)];
+        if (nec && top + 38 + nec > finCuerpo) return true;
+        const resto = (siguientes || []).filter(function (s) { return s && !s.headlineLevel; });
+        if (!resto.length) return true;                          // nada de lo que sigue entra en esta pagina
+        // El primer contenido que sigue empieza tan abajo que su primera fila (o sus primeros renglones) no entra con holgura:
+        // pdfMake lo pasa a la pagina siguiente en el dibujo final y el titulo queda solo. Se mide sobre la primera pasada.
+        const inicio = resto[0].startPosition && resto[0].startPosition.top;
+        return inicio != null && inicio > margenContenido;
     }
 
-    /** pageBreakBefore de la hoja apaisada: igual que el de la vertical, con el umbral de la apaisada. */
+    /** Callback pageBreakBefore: un titulo (h1/h2) no queda solo al pie de una pagina. */
+    function pageBreakBefore(actual, siguientes) {
+        return _titulosAlPie(actual, siguientes, pagina.umbralTitulo, pagina.umbralTitulo - 55, 841.89 - pagina.margenes[3]);
+    }
+
+    /** pageBreakBefore de la hoja apaisada (informe de evidencias): sin cambios, solo el umbral de la apaisada. */
     function pageBreakBeforeApaisado(actual, siguientes) {
         if (actual.headlineLevel && siguientes.length === 0) return false;
         return !!(actual.headlineLevel && actual.startPosition && actual.startPosition.top > pagina.apaisada.umbralTitulo);
@@ -629,6 +653,7 @@
 
     VS.tema = {
         version: 'drp-2026-12',
+        necesidadTitulos: necesidadTitulos,
         color: color,
         tamano: tamano,
         pagina: pagina,
