@@ -474,9 +474,27 @@
             if (filasResumen.length > 1) {
                 // Buscar la fila TOTAL (ultima) y sumar las columnas Total/TCsIQ/TCsOQ
                 const totalFila = filasResumen[filasResumen.length - 1];
-                const totalDecl = parseInt(typeof totalFila[2] === 'object' ? totalFila[2].text : totalFila[2], 10);
-                if (!isNaN(totalDecl) && totalDecl !== filasReales.length) {
-                    warn(`Resumen estadístico declara ${totalDecl} URS pero en la matriz hay ${filasReales.length}.`);
+                const celda = (i) => i < 0 ? NaN : parseInt(typeof totalFila[i] === 'object' && totalFila[i] ? totalFila[i].text : totalFila[i], 10);
+                const cab = (Array.isArray(resumen.columnas) ? resumen.columnas : []).map(c => String(typeof c === 'object' && c ? c.text : c || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase());
+                const iIdent = cab.findIndex(c => /identificad/.test(c));
+                const iExcl = cab.findIndex(c => /excluid|fuera del alcance/.test(c));
+                // Si la matriz marca filas fuera del alcance, el total declarado cuenta las que estan EN alcance; si el resumen
+                // declara ademas identificados / excluidos, esas cifras se contrastan con todas las filas y con las excluidas.
+                // Sin ninguna fila marcada se compara con el total de filas, como siempre.
+                const totalDecl = celda(2);
+                const esperado = nFuera > 0 ? filasEnAlcance.length : filasReales.length;
+                if (!isNaN(totalDecl) && totalDecl !== esperado) {
+                    warn(nFuera > 0
+                        ? `Resumen estadístico declara ${totalDecl} URS en alcance pero en la matriz hay ${filasEnAlcance.length} en alcance (${filasReales.length} identificados, ${nFuera} fuera del alcance).`
+                        : `Resumen estadístico declara ${totalDecl} URS pero en la matriz hay ${filasReales.length}.`);
+                }
+                const identDecl = celda(iIdent);
+                if (!isNaN(identDecl) && identDecl !== filasReales.length) {
+                    warn(`Resumen estadístico declara ${identDecl} URS identificados pero en la matriz hay ${filasReales.length}.`);
+                }
+                const exclDecl = celda(iExcl);
+                if (!isNaN(exclDecl) && exclDecl !== nFuera) {
+                    warn(`Resumen estadístico declara ${exclDecl} URS excluidos pero en la matriz hay ${nFuera} marcados fuera del alcance.`);
                 }
             }
         }
