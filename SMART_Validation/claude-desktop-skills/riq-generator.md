@@ -86,7 +86,7 @@ Generador del documento **RIQ (Reporte de Calificación IQ — Liberación de Et
 2. **PROPÓSITO Y ALCANCE** (`tipo: "texto"`) — 2 bloques. Qué cierra el RIQ y qué autoriza.
 
 3. **RESUMEN EJECUTIVO** (`tipo: "release-resumen-ejecutivo"`)
-   - `kpis`: objeto con `totalTcsProtocolos`, `totalTcsEjecutados`, `pass`, `fail`, `obs`, `na`, `pendiente`, `negativos`, `negativosFail`, `cobertura` (%), `estadoGlobal`, `hallazgosTotal`, `hallazgosCerrados`, `hallazgosAbiertos`, `criticasAbiertas`.
+   - `kpis`: objeto con `totalTcsProtocolos`, `totalTcsEjecutados`, `pass`, `fail`, `obs`, `na`, `pendiente`, `negativos`, `negativosFail`, `cobertura` (número = porcentaje; pedir TEXTO con la cuenta real, p. ej. `"48 de 48"`: nunca un «100 %» pelado; opcional `coberturaRotulo`; `null` = la tarjeta no se dibuja), `estadoGlobal`, `hallazgosTotal`, `hallazgosCerrados`, `hallazgosAbiertos`, `criticasAbiertas`.
    - `fundamento`: párrafo que justifica la decisión con números concretos.
    - **Nota**: si los `kpis` se dejan todos en `null`, el renderer los auto-completa desde el paquete cargado en el suite. Pero para un sample completo, poblarlos.
 

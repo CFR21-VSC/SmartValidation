@@ -77,7 +77,7 @@ Generador del documento **VSR (Reporte Maestro de Validación — Ciclo Completo
 1. **AUTORIZACIÓN MAESTRA DE VALIDACIÓN** (`tipo: "vsr-portada-final"`)
    - `decision`: ej. `"SISTEMA VALIDADO"` (el renderer detecta APROB/VALID/LIBER → verde; CONDIC/OBS → naranja; resto → rojo).
    - `subtitulo`: ej. `"Sistema <nombre> v<X> — Paquete <CODE>"`.
-   - `statsResumen`: `{ totalDocs, totalTcs, cobertura, ncsGestionadas }` — los 4 números grandes del banner.
+   - `statsResumen`: `{ totalDocs, totalTcs, cobertura, coberturaRotulo, ncsGestionadas }` — los números grandes del banner. `cobertura` va como TEXTO con la cuenta real (p. ej. `"48 de 48"`; rótulo por defecto «URS en alcance con caso aprobado», cambiable con `coberturaRotulo`), nunca un «100 %» pelado; si es `null` la tarjeta no se dibuja.
 
 2. **PROPÓSITO Y ALCANCE** (`tipo: "texto"`) — 3 bloques: qué es el VSR, qué consolida (la cadena completa de docs), y que se emite tras el RPQ como último doc del paquete.
 

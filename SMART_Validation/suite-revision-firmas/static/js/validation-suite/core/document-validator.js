@@ -471,6 +471,7 @@
             f.tcOq && f.tcOq !== '—' && f.tcOq !== '--' && f.tcOq !== '-'
         ).length;
         report.summary.ursTotal = filasEnAlcance.length;
+        report.summary.ursCubiertas = ursCubiertas;
         report.summary.fueraDeAlcance = nFuera;
         report.summary.modulosCount = conteoPorModulo;
         report.summary.tcIqCount = conteoTcIq;

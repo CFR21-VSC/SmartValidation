@@ -164,9 +164,12 @@
             { label: 'PASS', value: k.pass != null ? k.pass : '—', color: T.color.ok },
             { label: 'FAIL', value: k.fail != null ? k.fail : '—', color: (k.fail > 0 ? T.color.error : T.color.ok) },
             { label: 'OBS', value: k.obs != null ? k.obs : '—', color: (k.obs > 0 ? T.color.aviso : C.text) },
-            { label: 'Cobertura %', value: k.cobertura != null ? (k.cobertura + '%') : '—', color: C.accent },
+            // numero = porcentaje como siempre; texto = la cuenta real («48 de 48»), tal cual y sin «%»; null = la tarjeta no se dibuja
+            k.cobertura == null || k.cobertura === '' ? null
+                : (typeof k.cobertura === 'number' ? { label: k.coberturaRotulo || 'Cobertura %', value: k.cobertura + '%', color: C.accent }
+                    : { label: k.coberturaRotulo || 'Cobertura de requisitos', value: String(k.cobertura), color: C.accent }),
             { label: 'NCs abiertas', value: k.hallazgosAbiertos != null ? k.hallazgosAbiertos : '—', color: (k.hallazgosAbiertos > 0 ? T.color.error : T.color.ok) }
-        ];
+        ].filter(Boolean);
 
         const cells = grid.map(it => ({
             stack: [
@@ -177,7 +180,7 @@
         }));
 
         out.push({
-            table: { widths: ['*', '*', '*', '*', '*', '*'], body: [cells] },
+            table: { widths: grid.map(() => '*'), body: [cells] },
             layout: tb.vsTableLayout(),
             margin: [0, 0, 0, 12]
         });

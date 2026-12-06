@@ -472,17 +472,23 @@
         // Layout denso: paddingLeft+paddingRight = 6 por celda × 9 cols = 54
         // RA-ID 35 | URS 46 | Peligro 90 | S 16 | P 16 | D 16 | RI 28 | Control 120 | RR 34
         // Suma: 35+46+90+16+16+16+28+120+34 = 401
-        out.push({
+        const widths = tb.vsScaleWidths([33, 43, 85, 15, 15, 15, 26, 113, 32], 6);
+        const layoutDenso = tb.vsTableLayoutDense();
+        // la franja de grupo se funde con la primera fila de su grupo (ver VS.shared.pegarFranjas)
+        const pegadas = VS.shared.pegarFranjas(body, widths, layoutDenso, 1, false);
+        const nodoTabla = {
             table: {
-                widths: tb.vsScaleWidths([33, 43, 85, 15, 15, 15, 26, 113, 32], 6),
+                widths: widths,
                 body: body,
                 headerRows: 1,           // Header SIEMPRE se repite en cada pagina
                 dontBreakRows: true,
                 keepWithHeaderRows: 1
             },
-            layout: tb.vsTableLayoutDense(),
+            layout: layoutDenso,
             margin: [0, 0, 0, 10]
-        });
+        };
+        if (pegadas) nodoTabla.pegarSubencabezados = true;
+        out.push(nodoTabla);
 
         if (sec.notaInferior) {
             out.push({

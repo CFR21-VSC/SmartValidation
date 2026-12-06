@@ -49,6 +49,18 @@ function docTarjeta(k) {
   return d;
 }
 
+// tabla generica (la del URS: columnas + subencabezados de grupo con filas de 2-3 renglones)
+function docTablaGrupos(k) {
+  const d = base();
+  const filas = [];
+  for (let g = 0; g < 7; g++) {
+    filas.push({ subheader: 'GRP' + g + ' Grupo de requisitos de prueba' });
+    for (let r = 0; r < 2; r++) filas.push(['URS-' + g + r, 'Fuente de prueba', 'El sistema debera cumplir el requisito de prueba numero ' + g + r + ' con un texto de varios renglones para que la fila tenga altura propia FIN' + g + 'X' + r, 'M', 'ALTO']);
+  }
+  d.secciones = [relleno(k), { tipo: 'tabla', titulo: 'REQUISITOS DE PRUEBA', columnas: ['URS-ID', 'Fuente', 'El sistema DEBERÁ...', 'Tipo', 'Criticidad'], widths: [45, 80, 250, 35, 50], filas }];
+  return d;
+}
+
 const pag = (pags, re) => pags.findIndex(p => re.test(p));
 
 (async () => {
@@ -86,6 +98,20 @@ const pag = (pags, re) => pags.findIndex(p => re.test(p));
       ok(mal.length === 0, 'tarjeta-gap-rrm: la franja «REQUIERE FIRMA FORMAL» esta entera y en la pagina de la ultima fila de la tarjeta' + (mal.length ? ' (falla con relleno ' + mal.slice(0, 8).join(',') + ')' : ''));
       ok(malCab.length === 0, 'tarjeta-gap-rrm: el encabezado de la tarjeta esta en la pagina de su primera fila' + (malCab.length ? ' (falla con relleno ' + malCab.slice(0, 8).join(',') + ')' : ''));
       ok(alguna, 'la tarjeta de prueba es de las que se parten entre paginas (el caso no es trivial)');
+    }
+    // 2b: tabla generica (URS) con subencabezados: la franja del grupo va con su primera fila
+    {
+      const mal = [];
+      for (let k = 0; k <= 70; k += 2) {
+        const r = await m.dibujar(docTablaGrupos(k));
+        if (!r.ok) throw new Error('no dibuja la tabla de grupos con relleno ' + k + ': ' + r.error);
+        const pags = paginas(r.buffer);
+        for (let g = 0; g < 7; g++) {
+          const a = pag(pags, new RegExp('GRP' + g + ' ')), b = pag(pags, new RegExp('FIN' + g + 'X0'));
+          if (a < 0 || b < 0 || a !== b) mal.push(k + ':' + g);
+        }
+      }
+      ok(mal.length === 0, 'tabla generica con subencabezados (URS): la franja de cada grupo esta en la pagina de su primera fila' + (mal.length ? ' (falla con relleno:grupo ' + mal.slice(0, 8).join(' ') + ')' : ''));
     }
     // 3: la matriz sigue siendo UNA tabla: un solo encabezado de columnas por pagina (se repite solo al continuar en otra pagina) y
     //    las filas franja+primera fila (tabla anidada) usan los mismos anchos que la tabla madre

@@ -431,16 +431,60 @@
         //     ademas dontBreakRows false           ->  23.8 KB   (renderiza completo)
         // Lo que aporta keepWithHeaderRows (que el header no quede huerfano al pie de una
         // pagina) no justifica el riesgo de perder una seccion entera sin aviso.
-        return VS.shared.introTabla(sec, tb).concat([{
+        // La franja de grupo no queda sola al pie de una pagina: se la funde con la primera fila de su grupo (pegarFranjas)
+        const layoutTabla = T.layout(medidas.layout);
+        const pegadas = hasSubheaders && !hayFilaCompuesta && VS.shared.pegarFranjas(safeBody, widths, layoutTabla, wantsHeader ? 1 : 0, false, wantsHeader);
+        const nodoTabla = {
             table: {
                 widths: widths,
                 body: safeBody,
-                dontBreakRows: dontBreak,
+                dontBreakRows: pegadas ? true : dontBreak,
                 headerRows: headerRows
             },
-            layout: T.layout(medidas.layout),
+            layout: layoutTabla,
             margin: [0, 4, 0, 10]
-        }]);
+        };
+        if (pegadas) nodoTabla.pegarSubencabezados = true;
+        return VS.shared.introTabla(sec, tb).concat([nodoTabla]);
+    };
+
+    /**
+     * Funde cada subencabezado de ancho completo con la primera fila de su grupo en UNA fila de la tabla: una celda de ancho completo
+     * con una tabla anidada de dos filas (franja + fila) con los mismos anchos y layout; el margen negativo anula el relleno de la
+     * celda madre, asi las lineas de columna coinciden. Con dontBreakRows la franja nunca queda como ultima fila de una pagina.
+     * No se aplica (devuelve false y deja `body` como esta) si los anchos no son numericos, si alguna palabra no entra en su columna
+     * (pdfMake ensancharia la columna de la tabla madre y las lineas de la anidada ya no coincidirian) o si hay filas con celdas compuestas.
+     */
+    VS.shared.pegarFranjas = function (body, widths, layout, desde, permitirStack, juntarCabecera) {
+        const n = widths.length;
+        if (!n || !widths.every(w => typeof w === 'number') || !layout || typeof layout.paddingLeft !== 'function') return false;
+        const esFranja = (f) => Array.isArray(f) && f[0] && f[0].colSpan === n;
+        const textoDe = (c) => !c ? '' : (typeof c === 'string' ? c : (Array.isArray(c.text) ? c.text.map(x => typeof x === 'string' ? x : (x && x.text) || '').join('') : (typeof c.text === 'string' ? c.text : '')));
+        for (let i = 0; i < body.length; i++) {
+            const f = body[i];
+            if (!Array.isArray(f) || esFranja(f)) continue;
+            for (let c = 0; c < f.length; c++) {
+                const cel = f[c];
+                if (cel && typeof cel === 'object' && ((cel.stack && !permitirStack) || cel.ul || cel.ol || cel.columns || cel.table || cel.rowSpan > 1 || cel.colSpan > 1)) return false;
+                const fs = (cel && cel.fontSize) || TS.cuerpo, m = (cel && Array.isArray(cel.margin)) ? ((cel.margin[0] || 0) + (cel.margin[2] || 0)) : 0;
+                const largo = textoDe(cel).split(/\s+/).reduce((a, w) => Math.max(a, w.length), 0);
+                if (largo * fs * 0.6 + m > (widths[c] || 0)) return false;
+            }
+        }
+        const padH = layout.paddingLeft(0), padV = layout.paddingTop(0);
+        let pares = 0;
+        for (let i = desde; i < body.length - 1; i++) {
+            const fila = body[i], sig = body[i + 1];
+            if (!esFranja(fila) || esFranja(sig)) continue;
+            // si el encabezado de columnas no se repite (juntarCabecera) y la franja viene justo despues, el encabezado entra en la misma fila indivisible
+            const conCab = !!juntarCabecera && i === 1 && !esFranja(body[0]);
+            const filasNido = conCab ? [body[0], fila, sig] : [fila, sig];
+            const anidada = { table: { widths: widths.slice(), body: filasNido, dontBreakRows: true }, layout: layout };
+            body.splice(conCab ? 0 : i, conCab ? 3 : 2, [{ stack: [anidada], colSpan: n, margin: [-padH - 0.6, -padV, -padH, -padV] }].concat(Array.from({ length: n - 1 }, () => ({}))));
+            if (conCab) i = 0;
+            pares++;
+        }
+        return pares > 0;
     };
 
     // ====================================================================
@@ -878,7 +922,10 @@
                 const version = r.version ? `v${r.version}` : (r.version === '' ? '' : '');
                 // ese string raro es para evitar imprimir "vundefined" si no hay version
                 const fecha = r.fechaCongelado ? `congelado ${r.fechaCongelado}` : '';
-                const count = (r.itemsCount != null) ? `${r.itemsCount} items` : `${(r.items || []).length} items`;
+                const items = Array.isArray(r.items) ? r.items : [];
+                const n = (r.itemsCount != null) ? r.itemsCount : items.length;
+                // sin ítems la tarjeta es de una sola línea: ni cantidad, ni etiqueta [auto]/[manual], ni renglón de ítems
+                const count = n > 0 ? `${n} ${n === 1 ? 'ítem' : 'ítems'}` : '';
                 const estado = r.estado || '';
                 const autoTag = r._auto ? '[auto]' : '[manual]';
 
@@ -892,27 +939,29 @@
                     headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
                     headerSegments.push({ text: fecha, italics: true, color: C.textSoft, fontSize: T.tamano.tabla });
                 }
-                headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
-                headerSegments.push({ text: count, color: C.primary, bold: true, fontSize: T.tamano.tabla });
+                if (count) {
+                    headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
+                    headerSegments.push({ text: count, color: C.primary, bold: true, fontSize: T.tamano.tabla });
+                }
                 if (estado) {
                     headerSegments.push({ text: '  ·  ', color: C.textSoft, fontSize: T.tamano.cuerpo });
                     headerSegments.push({ text: estado, color: C.statusApproved || T.color.ok, fontSize: T.tamano.tabla, italics: true });
                 }
-                headerSegments.push({ text: '   ', fontSize: T.tamano.cuerpo });
-                headerSegments.push({ text: autoTag, color: C.textSoft, fontSize: T.tamano.chico, italics: true });
+                if (count) {
+                    headerSegments.push({ text: '   ', fontSize: T.tamano.cuerpo });
+                    headerSegments.push({ text: autoTag, color: C.textSoft, fontSize: T.tamano.chico, italics: true });
+                }
 
-                // Items en bloque compacto
-                const items = Array.isArray(r.items) ? r.items : [];
-                const itemsText = items.length > 0 ? items.join(', ') : '—';
+                // Ítems en bloque compacto (solo si los hay)
+                const itemsText = items.join(', ');
 
                 out.push({
                     table: {
                         widths: ['*'],
                         body: [[{
                             stack: [
-                                { text: headerSegments, margin: [0, 0, 0, 4] },
-                                { text: itemsText, fontSize: T.tamano.tabla, color: C.textSoft, italics: false, margin: [0, 0, 0, 0], lineHeight: 1.3 }
-                            ],
+                                { text: headerSegments, margin: [0, 0, 0, itemsText ? 4 : 0] }
+                            ].concat(itemsText ? [{ text: itemsText, fontSize: T.tamano.tabla, color: C.textSoft, italics: false, margin: [0, 0, 0, 0], lineHeight: 1.3 }] : []),
                             fillColor: T.color.fondoSuave,
                             margin: [10, 7, 10, 7]
                         }]]

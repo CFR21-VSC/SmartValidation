@@ -307,17 +307,23 @@
         //   - COMP-ID compacto (era 50 → 44pt) — "COMP-SW-01" entra
         //   - P/G/I/IRA/TC-IQ ajustados a 13/13/13/24/35
         // Suma: 44+38+75+75+13+13+13+24+58+35 = 388pt
-        out.push({
+        const widths = tb.vsScaleWidths([42, 36, 72, 72, 12, 12, 12, 23, 55, 33], 6);
+        const layoutDenso = tb.vsTableLayoutDense();
+        // la franja de grupo se funde con la primera fila de su grupo (ver VS.shared.pegarFranjas)
+        const pegadas = VS.shared.pegarFranjas(body, widths, layoutDenso, 1, true);
+        const nodoTabla = {
             table: {
-                widths: tb.vsScaleWidths([42, 36, 72, 72, 12, 12, 12, 23, 55, 33], 6),
+                widths: widths,
                 body: body,
                 headerRows: 1,           // Header SIEMPRE se repite en cada pagina
                 dontBreakRows: true,
                 keepWithHeaderRows: 1
             },
-            layout: tb.vsTableLayoutDense(),
+            layout: layoutDenso,
             margin: [0, 0, 0, 10]
-        });
+        };
+        if (pegadas) nodoTabla.pegarSubencabezados = true;
+        out.push(nodoTabla);
 
         return out;
     }

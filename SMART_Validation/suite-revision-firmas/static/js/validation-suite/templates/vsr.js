@@ -92,12 +92,16 @@
         // Stats al pie del banner
         const stats = sec.statsResumen;
         if (stats) {
+            // Cobertura: numero = porcentaje como siempre; texto = la cuenta real («48 de 48»), tal cual y sin «%»; null = la tarjeta no se dibuja
+            const cob = stats.cobertura;
             const items = [
                 { label: 'Documentos del paquete', value: stats.totalDocs || '—' },
                 { label: 'TCs ejecutados (ciclo)', value: stats.totalTcs || '—' },
-                { label: 'Cobertura URS', value: stats.cobertura != null ? (stats.cobertura + '%') : '—' },
+                cob == null || cob === '' ? null
+                    : (typeof cob === 'number' ? { label: stats.coberturaRotulo || 'Cobertura URS', value: cob + '%' }
+                        : { label: stats.coberturaRotulo || 'URS en alcance con caso aprobado', value: String(cob) }),
                 { label: 'NCs gestionadas', value: stats.ncsGestionadas != null ? stats.ncsGestionadas : '—' }
-            ];
+            ].filter(Boolean);
             const cells = items.map(it => ({
                 stack: [
                     { text: it.label, fontSize: T.tamano.tabla, color: C.textSoft, alignment: 'center', margin: [0, 5, 0, 2] },
@@ -106,7 +110,7 @@
                 fillColor: T.color.fondoSuave
             }));
             out.push({
-                table: { widths: ['*', '*', '*', '*'], body: [cells] },
+                table: { widths: items.map(() => '*'), body: [cells] },
                 layout: tb.vsTableLayout(),
                 margin: [0, 0, 0, 12]
             });

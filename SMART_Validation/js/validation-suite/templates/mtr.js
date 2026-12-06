@@ -94,7 +94,9 @@
             summaryLines.push(`${summary.fueraDeAlcance} fuera del alcance`);
         }
         if (summary.cobertura != null) {
-            summaryLines.push(`Cobertura URS→TC-OQ: ${summary.cobertura}%`);
+            summaryLines.push(summary.ursCubiertas != null && summary.ursTotal != null
+                ? `Cobertura URS→TC-OQ: ${summary.ursCubiertas} de ${summary.ursTotal} URS en alcance`   // la cuenta real, no un porcentaje pelado
+                : `Cobertura URS→TC-OQ: ${summary.cobertura}%`);
         }
         if (summary.tcIqCount != null && summary.tcOqCount != null) {
             summaryLines.push(`TC únicos: ${summary.tcIqCount} IQ + ${summary.tcOqCount} OQ`);
@@ -221,7 +223,7 @@
             thT('RA-ID', { alignment: 'center' }),
             thT('TC-IQ', { alignment: 'center' }),
             thT('TC-OQ', { alignment: 'center' }),
-            thT('Fecha Ejecución', { alignment: 'center' })
+            thT('Fecha ejec.', { alignment: 'center' })
         ]];
 
         const filas = sec.filas || [];
