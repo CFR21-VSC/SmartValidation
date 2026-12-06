@@ -158,7 +158,7 @@
             if (i < stages.length - 1) {
                 row.push({
                     width: 20,
-                    text: stage.state === 'aprobada' ? '→' : '⋯',
+                    text: stage.state === 'aprobada' ? '→' : '…',
                     fontSize: T.tamano.h1, bold: true, alignment: 'center',
                     color: stage.state === 'aprobada' ? T.color.ok : C.textSoft,
                     margin: [0, 6, 0, 0]

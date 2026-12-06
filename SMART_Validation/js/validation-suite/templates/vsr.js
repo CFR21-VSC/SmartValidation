@@ -235,7 +235,7 @@
                 const aprobadaSig = aprobada;
                 row.push({
                     width: 16,
-                    text: aprobadaSig ? '→' : '⋯',
+                    text: aprobadaSig ? '→' : '…',
                     fontSize: T.tamano.kpi, bold: true, alignment: 'center',
                     color: aprobadaSig ? T.color.ok : C.textSoft,
                     margin: [0, 22, 0, 0]

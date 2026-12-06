@@ -822,7 +822,9 @@
         items.forEach(function (item, i) {
             out.push({
                 columns: [
-                    { text: '✓', width: 16, fontSize: TS.cuerpo, bold: true, color: C.accent, margin: [0, 1, 0, 0] },
+                    // U+221A: el glifo ✓ (U+2713) no esta en la fuente embebida y salia como un cuadrito vacio; un canvas dentro de `columns`
+                    // hace que pdfMake agregue paginas, asi que se usa la raiz cuadrada, que la fuente si tiene y se ve como un tilde.
+                    { text: '√', width: 16, fontSize: TS.cuerpo, bold: true, color: C.accent, margin: [0, 1, 0, 0] },
                     { text: item, fontSize: TS.cuerpo, color: C.text, alignment: 'justify', lineHeight: 1.3 }
                 ],
                 margin: [0, i === 0 ? 0 : 5, 0, i === items.length - 1 ? 14 : 0]
