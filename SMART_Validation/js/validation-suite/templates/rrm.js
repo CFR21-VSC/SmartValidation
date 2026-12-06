@@ -154,17 +154,36 @@
         // Anchos: total = 407 (CONTENT_WIDTH 455 - 48 padding denso, 8 cols × 6)
         // Punto 42 | Requisito 64 | Aplic. 18 | Estado 32 | URS 52 | RA 58 | TC 52 | Obs. 89
         // Punto ampliado para que §11.10(a) no rompa en 4 líneas; Obs. más ancha para controles
+        // La columna «Aplic.» necesita 35 pt para su encabezado (con menos pdfMake la ensancha a costa de la ultima): se fijan los anchos
+        // ya resueltos para que la tabla y las tablas anidadas de abajo tengan exactamente las mismas columnas.
+        const widths = tb.vsScaleWidths([42, 64, 18, 32, 52, 58, 52, 89], 6);
+        const faltaAplic = Math.max(0, 35 - widths[2]);
+        widths[2] += faltaAplic; widths[7] -= faltaAplic;
+        const layoutDenso = tb.vsTableLayoutDense();
+
+        // Una franja de grupo nunca queda como ultima fila de una pagina con sus puntos en la siguiente: la franja y la primera fila
+        // de su grupo se arman como UNA fila de la tabla (indivisible por dontBreakRows). La fila tiene una celda de ancho completo con
+        // una tabla anidada de dos filas (franja + primera fila) con los mismos anchos y el mismo layout; el margen negativo de la celda
+        // anula el relleno de la tabla madre, asi las lineas de columna de la fila anidada coinciden con las del resto de la tabla.
+        const padH = layoutDenso.paddingLeft(0), padV = layoutDenso.paddingTop(0);
+        for (let i = 1; i < body.length - 1; i++) {
+            const fila = body[i], sig = body[i + 1];
+            if (!(fila[0] && fila[0].colSpan === 8) || (sig[0] && sig[0].colSpan === 8)) continue;
+            const anidada = { table: { widths: widths.slice(), body: [fila, sig], dontBreakRows: true }, layout: tb.vsTableLayoutDense() };
+            body.splice(i, 2, [{ stack: [anidada], colSpan: 8, margin: [-padH - 0.6, -padV, -padH, -padV] }, {}, {}, {}, {}, {}, {}, {}]);
+        }
+
         out.push({
             table: {
-                widths: tb.vsScaleWidths([42, 64, 18, 32, 52, 58, 52, 89], 6),
+                widths: widths,
                 body: body,
                 headerRows: 1,
                 dontBreakRows: true,
                 keepWithHeaderRows: 1
             },
-            layout: tb.vsTableLayoutDense(),
+            layout: layoutDenso,
             margin: [0, 0, 0, 12],
-            pegarSubencabezados: true   // cada franja de grupo viaja con su primera fila (ver _pagPartirPorGrupos en document-renderer.js)
+            pegarSubencabezados: true   // las filas franja+primera fila miden mas que una fila comun: no se las corta por dentro (ver ajustarPaginacion)
         });
 
         return out;

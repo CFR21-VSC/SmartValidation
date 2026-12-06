@@ -270,54 +270,6 @@
         return h + mg[1];
     }
     /**
-     * Parte una tabla con subencabezados de ancho completo (la que lo pide con `pegarSubencabezados: true`: hoy la matriz del RRM) en una tabla por grupo, para que la franja de un grupo nunca quede como
-     * ultima fila de una pagina con sus filas en la siguiente: cada grupo es una tabla cuyo encabezado de columnas se repite
-     * (headerRows) y pdfMake mantiene junto con la franja y la primera fila de datos (keepWithHeaderRows). La decision de
-     * dontBreakRows se toma sobre la tabla entera y se copia a todos los grupos, asi partirla no cambia como se cortan las filas.
-     * Solo se parte cuando las filas son chicas (<= PAG_MAX_FILA_SUB): con filas altas la franja pegada a una fila grande deja huecos
-     * (esas tablas ya se cortan por dentro de la fila). Cada grupo repite el encabezado de columnas, y eso cuesta altura: por eso es opt-in. Devuelve la lista de nodos que reemplaza a `n`, o null si no se parte.
-     */
-    function _pagClonar(x) {
-        if (Array.isArray(x)) return x.map(_pagClonar);
-        if (x && typeof x === 'object') { var o = {}; Object.keys(x).forEach(function (k) { o[k] = _pagClonar(x[k]); }); return o; }
-        return x;
-    }
-    function _pagPartirPorGrupos(n, wi, fs) {
-        var t = n.table;
-        if (n.pegarSubencabezados !== true || !t || !Array.isArray(t.body) || !Array.isArray(t.widths) || t.body.length < 3 || !_pagConSubencabezado(t) || _pagTablaConSpan(t)) return null;
-        var hr = t.headerRows || 0;
-        if (hr > 1 || (t.keepWithHeaderRows !== undefined && t.keepWithHeaderRows !== 1)) return null;
-        var ncols = t.widths.length, hs = _pagFilas(t, wi, fs), maxFila = hs.reduce(function (a, x) { return Math.max(a, x); }, 0);
-        if (maxFila > PAG_MAX_FILA_SUB) return null;
-        var dbr = t.dontBreakRows !== false;
-        var esSub = function (f) { return Array.isArray(f) && f.some(function (c) { return _celdaAnchoCompleto(c, ncols); }); };
-        var cab = t.body.slice(0, hr), grupos = [], actual = null;
-        for (var i = hr; i < t.body.length; i++) {
-            if (esSub(t.body[i])) { actual = { sub: t.body[i], filas: [] }; grupos.push(actual); }
-            else { if (!actual) { actual = { sub: null, filas: [] }; grupos.push(actual); } actual.filas.push(t.body[i]); }
-        }
-        if (grupos.length < 2 && !(grupos[0] && grupos[0].sub)) return null;
-        var mg = _pagMargen(n);
-        return grupos.map(function (g, k) {
-            var nt = {};
-            Object.keys(t).forEach(function (key) { nt[key] = t[key]; });
-            nt.body = (k === 0 ? cab : _pagClonar(cab)).concat(g.sub ? [g.sub] : [], g.filas);
-            nt.widths = k === 0 ? t.widths : t.widths.slice();
-            nt.dontBreakRows = dbr;
-            delete nt.keepWithHeaderRows;
-            // encabezado de columnas repetido; la franja del grupo y su primera fila de datos viajan con el (si no hay encabezado, la franja es el encabezado)
-            nt.headerRows = cab.length || (g.sub ? 1 : 0);
-            var pegadas = (cab.length && g.sub) ? 2 : 1;
-            if (nt.headerRows > 0 && nt.body.length > nt.headerRows) nt.keepWithHeaderRows = Math.min(pegadas, nt.body.length - nt.headerRows);
-            var nn = {};
-            Object.keys(n).forEach(function (key) { nn[key] = n[key]; });
-            nn.table = nt;
-            if (k > 0 && nn.layout && typeof nn.layout === 'object') { var ly = {}; Object.keys(nn.layout).forEach(function (key) { ly[key] = nn.layout[key]; }); nn.layout = ly; }
-            nn.margin = [mg[0], k === 0 ? mg[1] : 0, mg[2], k === grupos.length - 1 ? mg[3] : 0];
-            return nn;
-        });
-    }
-    /**
      * Ajusta `unbreakable` y `dontBreakRows` por altura estimada (ver el bloque de arriba). Va ANTES de sanitizeContentTree.
      * @param {Array} nodes - contenido pdfMake
      * @param {number} [w] - ancho disponible
@@ -341,14 +293,6 @@
                 }
             }
         }
-        if (!anidada && !dentroUnbreakable) {
-            for (var q = 0; q < nodes.length; q++) {
-                var qn = nodes[q];
-                if (!qn || typeof qn !== 'object' || !qn.table || qn.unbreakable) continue;
-                var qm = _pagMargen(qn), partes = _pagPartirPorGrupos(qn, Math.max(20, w - qm[0] - qm[2]), qn.fontSize || 10);
-                if (partes) { Array.prototype.splice.apply(nodes, [q, 1].concat(partes)); q += partes.length - 1; }
-            }
-        }
         nodes.forEach(function (n) {
             if (!n || typeof n !== 'object') return;
             // el callback pageBreakBefore no es fiable dentro de un unbreakable (pdfMake parte el bloque y pierde su resto): el bloque ya viaja entero
@@ -360,9 +304,11 @@
             if (n.table && Array.isArray(n.table.body)) {
                 var t = n.table, hs = _pagFilas(t, wi, n.fontSize || 10), maxFila = hs.reduce(function (a, x) { return Math.max(a, x); }, 0);
                 var puedeIndivisible = maxFila <= PAG_MAX_FILA;
-                if (t.dontBreakRows && (!puedeIndivisible || (_pagConSubencabezado(t) && maxFila > PAG_MAX_FILA_SUB))) { t.dontBreakRows = false; delete t.keepWithHeaderRows; }
+                // `pegarSubencabezados`: la tabla trae cada franja de grupo fundida con su primera fila en una fila indivisible (mas alta que una fila comun): el tope de filas chicas no se le aplica
+                var capSub = n.pegarSubencabezados !== true && _pagConSubencabezado(t) && maxFila > PAG_MAX_FILA_SUB;
+                if (t.dontBreakRows && (!puedeIndivisible || capSub)) { t.dontBreakRows = false; delete t.keepWithHeaderRows; }
                 else if (t.dontBreakRows === undefined && !anidada && !bloqueado && t.body.length > 1 && puedeIndivisible && !_pagTablaConSpan(t)
-                        && !(_pagConSubencabezado(t) && maxFila > PAG_MAX_FILA_SUB)) t.dontBreakRows = true;
+                        && !capSub) t.dontBreakRows = true;
                 // el encabezado no queda solo al pie de una pagina con sus filas en la siguiente: se lo mantiene con la primera fila
                 // de datos siempre que ESA fila sea chica (el grupo encabezado + fila no puede pasar de una pagina)
                 if (!anidada && !bloqueado && t.headerRows === 1 && t.body.length > 1 && t.keepWithHeaderRows === undefined && !_pagTablaConSpan(t) && (hs[0] + hs[1]) <= PAG_MAX_FILA) t.keepWithHeaderRows = 1;

@@ -4,7 +4,7 @@
 //      grupo (nunca es la ultima fila de una pagina con sus puntos en la siguiente);
 //   2. RRM, tarjeta-gap-rrm alta (no entra en una pagina): la franja «REQUIERE FIRMA FORMAL» esta entera y en la misma pagina que
 //      la ultima fila de la tarjeta, y el encabezado de la tarjeta en la misma pagina que su primera fila;
-//   3. la tabla partida por grupos conserva el encabezado de columnas y los anchos de la original.
+//   3. la matriz sigue siendo una sola tabla: un solo encabezado de columnas por pagina y anchos iguales en las filas franja+primera fila.
 const fs = require('fs');
 const path = require('path');
 const M = require('./_motor-pdf.cjs');
@@ -87,19 +87,27 @@ const pag = (pags, re) => pags.findIndex(p => re.test(p));
       ok(malCab.length === 0, 'tarjeta-gap-rrm: el encabezado de la tarjeta esta en la pagina de su primera fila' + (malCab.length ? ' (falla con relleno ' + malCab.slice(0, 8).join(',') + ')' : ''));
       ok(alguna, 'la tarjeta de prueba es de las que se parten entre paginas (el caso no es trivial)');
     }
-    // 3: tabla partida: encabezado de columnas y anchos
+    // 3: la matriz sigue siendo UNA tabla: un solo encabezado de columnas por pagina (se repite solo al continuar en otra pagina) y
+    //    las filas franja+primera fila (tabla anidada) usan los mismos anchos que la tabla madre
     {
-      const d = docNorma(0);
-      const r = await m.dibujar(d);
-      const def = await m.page.evaluate(() => window.__ultimo.definicion.content.length);
+      const mal = [];
+      for (let k = 0; k <= 70; k += 5) {
+        const r = await m.dibujar(docNorma(k));
+        const pags = paginas(r.buffer);
+        pags.forEach((p, i) => { const n = (p.match(/Requisito Normativo/g) || []).length; if (n > 1) mal.push(k + ':p' + (i + 1) + '=' + n); });
+      }
+      ok(mal.length === 0, 'un solo encabezado de columnas por pagina en la matriz' + (mal.length ? ' (' + mal.slice(0, 6).join(' ') + ')' : ''));
+      await m.dibujar(docNorma(0));
       const t = await m.page.evaluate(() => {
-        const res = [];
-        (function rec(n) { if (Array.isArray(n)) n.forEach(rec); else if (n && typeof n === 'object') { if (n.table && n.table.widths && n.table.widths.length === 8) res.push({ w: n.table.widths.join(','), h: n.table.headerRows, kw: n.table.keepWithHeaderRows, dbr: n.table.dontBreakRows, cab: JSON.stringify(n.table.body[0][0]).includes('Punto') }); ['stack', 'columns'].forEach(k => rec(n[k])); } })(window.__ultimo.definicion.content);
+        const res = { tablas8: 0, anidadas: 0, mismosAnchos: true };
+        (function rec(n, anid) { if (Array.isArray(n)) n.forEach(x => rec(x, anid)); else if (n && typeof n === 'object') {
+          if (n.table && n.table.widths && n.table.widths.length === 8) { if (anid) { res.anidadas++; if (n.table.widths.join() !== res.w) res.mismosAnchos = false; } else { res.tablas8++; res.w = n.table.widths.join(); } }
+          if (n.table) n.table.body.forEach(f => f.forEach(c => rec(c, true)));
+          ['stack', 'columns'].forEach(k => rec(n[k], anid)); } })(window.__ultimo.definicion.content, false);
         return res;
       });
-      ok(r.ok && def > 0 && t.length === 6, 'la tabla-norma se parte en una tabla por grupo (6)' + ' (' + t.length + ')');
-      ok(t.length > 0 && t.every(x => x.w === t[0].w), 'todas las tablas de grupo conservan los mismos anchos de columna');
-      ok(t.length > 0 && t.every(x => x.cab && x.h === 1 && x.kw === 2), 'cada grupo repite el encabezado de columnas (headerRows 1) y mantiene franja + primera fila con el (keepWithHeaderRows 2)');
+      ok(t.tablas8 === 1, 'la matriz es una sola tabla (no una por grupo)' + ' (' + t.tablas8 + ')');
+      ok(t.anidadas === 6 && t.mismosAnchos, 'cada franja de grupo va fundida con su primera fila en una tabla anidada con los mismos anchos (6)' + ' (' + t.anidadas + ')');
     }
   } finally { await m.cerrar(); }
   console.log(fallos ? '\n' + fallos + ' FALLA(S)' : '\nTODO OK');

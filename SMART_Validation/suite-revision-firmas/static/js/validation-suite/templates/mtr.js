@@ -272,16 +272,31 @@
         // Anchos: total = 407 (CONTENT_WIDTH 455 - 48 padding denso, 8 cols × 6)
         // URS-ID 39 | Descripcion 113 | Criticidad 45 | Modulo 45 | RA 35 | TC-IQ 48 | TC-OQ 48 | Fecha 34
         // TC-IQ y TC-OQ ampliados: "TC-IQ-001" (9 chars × 4.4pt = 39.6pt) entra en 1 línea en 42pt de contenido
+        // Anchos ya resueltos: con los minimos de los encabezados (URS-ID, Criticidad, Modulo) pdfMake ensancha esas columnas a costa de la
+        // descripcion; fijados aca, la tabla y las tablas anidadas de abajo tienen exactamente las mismas columnas.
+        const widths = tb.vsScaleWidths([37, 106, 42, 42, 33, 45, 45, 32], 6);
+        widths[0] += 3; widths[2] += 2; widths[3] += 1; widths[4] += 1; widths[1] -= 7;
+        const layoutDenso = tb.vsTableLayoutDense();
+        // La franja de modulo y la primera fila de su grupo son UNA fila (indivisible): la franja no queda sola al pie de una pagina.
+        // Tabla anidada con los mismos anchos y layout; el margen negativo anula el relleno de la celda (ver rrm.js).
+        const padH = layoutDenso.paddingLeft(0), padV = layoutDenso.paddingTop(0);
+        for (let i = 1; i < body.length - 1; i++) {
+            const fila = body[i], sig = body[i + 1];
+            if (!(fila[0] && fila[0].colSpan === 8) || (sig[0] && sig[0].colSpan === 8)) continue;
+            const anidada = { table: { widths: widths.slice(), body: [fila, sig], dontBreakRows: true }, layout: tb.vsTableLayoutDense() };
+            body.splice(i, 2, [{ stack: [anidada], colSpan: 8, margin: [-padH - 0.6, -padV, -padH, -padV] }, {}, {}, {}, {}, {}, {}, {}]);
+        }
         out.push({
             table: {
-                widths: tb.vsScaleWidths([37, 106, 42, 42, 33, 45, 45, 32], 6),
+                widths: widths,
                 body: body,
                 headerRows: 1,
                 dontBreakRows: true,
                 keepWithHeaderRows: 1
             },
-            layout: tb.vsTableLayoutDense(),
-            margin: [0, 0, 0, 12]
+            layout: layoutDenso,
+            margin: [0, 0, 0, 12],
+            pegarSubencabezados: true
         });
 
         return out;
