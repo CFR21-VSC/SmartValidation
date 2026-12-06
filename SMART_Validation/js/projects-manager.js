@@ -176,6 +176,10 @@
     let _idPropio = localStorage.getItem(ACTIVE_ID_KEY) || null;
     let _avisoDesactualizada = false;
     let _datosAjenos = false;   // otra pestana modifico ESTE proyecto (copia de trabajo o revision): esta copia quedo atrasada
+    // Esta pagina ya escribio la copia de trabajo y el id del proyecto DESTINO y esta por recargarse: lo que tiene en memoria
+    // (y cualquier guardado o subida diferida que arranque ahora) sigue siendo del proyecto ORIGEN. Hasta la recarga nada se
+    // guarda ni se sube: hacerlo escribiria el contenido del origen bajo el id del destino.
+    let _enCambio = false;
     function setActiveId(id) {
         try { if (global.VS && global.VS.Storage && global.VS.Storage.clearCopiaMem) global.VS.Storage.clearCopiaMem(); } catch (_) {}   // cambio de proyecto
         _idPropio = id || null;
@@ -184,10 +188,10 @@
     }
     /** true si otra pestana cambio el proyecto activo: esta pestana no debe guardar hasta recargarse. */
     function pestanaDesactualizada() {
-        return _datosAjenos || (localStorage.getItem(ACTIVE_ID_KEY) || null) !== _idPropio;
+        return _enCambio || _datosAjenos || (localStorage.getItem(ACTIVE_ID_KEY) || null) !== _idPropio;
     }
     function _avisarDesactualizada() {
-        if (_avisoDesactualizada || !pestanaDesactualizada()) return;
+        if (_avisoDesactualizada || _enCambio || !pestanaDesactualizada()) return;
         _avisoDesactualizada = true;
         try {
             const d = document.createElement('div');
@@ -257,6 +261,8 @@
         const snapshot = readCurrentSnapshot();
         let entry = await dbGet(id);
         if (!entry) return null;
+        // Mientras se esperaba, esta pagina pudo pasar a otro proyecto: el contenido capturado ya no corresponde al id activo.
+        if (getActiveId() !== id || pestanaDesactualizada()) return null;
         entry.snapshot = snapshot;
         entry.lastOpenedAt = new Date().toISOString();
         entry = refreshFromSnapshot(entry, snapshot);
@@ -382,8 +388,12 @@
             catch (e) { console.warn('[projects] downloadFromServer falló:', e); }
         }
         if (!target) throw new Error('Proyecto no encontrado: ' + id);
-        writeSnapshot(target.snapshot || null);
-        setActiveId(id);
+        // Desde aca la copia de trabajo y el id son los del destino pero la memoria de esta pagina sigue siendo la del origen.
+        _enCambio = true;
+        try {
+            writeSnapshot(target.snapshot || null);
+            setActiveId(id);
+        } catch (e) { _enCambio = false; throw e; }
         if (global.VS && global.VS.Storage && global.VS.Storage.setLastProject) global.VS.Storage.setLastProject(id);
         // La copia local pasa a ser la del servidor: su revisión es la nueva base para las subidas.
         if (global.VS && global.VS.Storage && target.serverRev &&
@@ -391,7 +401,7 @@
             global.VS.Storage.adoptRev(id, Number(target.serverRev), target.baseSnapshot);
         }
         target.lastOpenedAt = new Date().toISOString();
-        await dbPut(target);
+        try { await dbPut(target); } catch (e) { console.warn('[projects] no se pudo registrar la apertura:', e); }
         if (global.AuditTrail && typeof global.AuditTrail.logAction === 'function') {
             global.AuditTrail.logAction('SUITE_PROJECT_OPEN', 'project', id, {
                 name: target.name, cliente: target.cliente, sistemaCode: target.sistemaCode
@@ -465,9 +475,9 @@
         if (global.VS && global.VS.Storage) {
             try { await global.VS.Storage.syncSnapshot(id, blankSnapshot, name); } catch (_) {}
         }
-        // Switch al nuevo proyecto
-        writeSnapshot(blankSnapshot);
-        setActiveId(id);
+        // Switch al nuevo proyecto (ver _enCambio)
+        _enCambio = true;
+        try { writeSnapshot(blankSnapshot); setActiveId(id); } catch (e) { _enCambio = false; throw e; }
         window.location.reload();
     }
 
@@ -674,11 +684,6 @@
     // ====================================================================
     async function bootstrap() {
         try {
-            // El proyecto demo se retiró: se borra la copia que haya quedado en este navegador (si estaba
-            // abierto se suelta también su snapshot, para que no se convierta en un "Proyecto inicial").
-            const DEMO_RETIRADO = '__demo_drp_sis_001__';
-            if (getActiveId() === DEMO_RETIRADO) { setActiveId(null); writeSnapshot(null); }
-            await dbDelete(DEMO_RETIRADO).catch(() => {});
             const activeId = getActiveId();
             if (activeId) {
                 let proj = await dbGet(activeId);

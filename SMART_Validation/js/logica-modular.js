@@ -209,6 +209,13 @@ function _subirEvidencia(id, imageData) {
         try { prep = await St.prepararEvidencia(imageData); } catch (_) { prep = null; }
         if (!vigente()) return;
         const payload = { rawImageId: id, imageData: prep ? prep.dataUri : imageData, projId, sha: prep ? prep.sha256 : null };
+        // La imagen lleva el id del proyecto con el que se pidio la subida. Si esta pagina ya paso a otro proyecto, no se
+        // sube ahora (quedaria bajo el proyecto equivocado o la pagina se esta recargando): sale de la bandeja con su propio id.
+        const _pmI = window.ValidationSuite && window.ValidationSuite.projects;
+        if (_pmI && (_pmI.getActiveId() !== projId || (_pmI.pestanaDesactualizada && _pmI.pestanaDesactualizada()))) {
+            await _encolarEvidencia(id, payload, 'cambio de proyecto');
+            return;
+        }
         let r = null;
         try { r = await St.putEvidence(id, payload.imageData, projId); } catch (_) { r = null; }
         if (!vigente()) return;   // se reemplazó mientras se subía: manda la nueva
@@ -1617,7 +1624,12 @@ function reconciliarImagenes(projectId) {
 
 async function _reconciliarImagenes(projectId) {
     const St = window.VS.Storage;
-    const activo = () => window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+    // Con la pagina en pleno cambio de proyecto (o desactualizada) lo que hay en memoria NO es del proyecto activo: no se sube nada.
+    const activo = () => {
+        const pm = window.ValidationSuite && window.ValidationSuite.projects;
+        if (!pm || (pm.pestanaDesactualizada && pm.pestanaDesactualizada())) return null;
+        return pm.getActiveId();
+    };
     if (activo() !== projectId) return null;
     const indice = St.fetchEvidenceIndex ? await St.fetchEvidenceIndex(projectId) : null;
     if (!indice) return { sinServidor: true };                       // sin respuesta: no se descarta nada, sin avisos
@@ -1822,9 +1834,9 @@ document.addEventListener('DOMContentLoaded', async function () {
     // Se ejecuta en background para no bloquear la UI
     setTimeout(async () => {
         try {
-            const projId = window.ValidationSuite && window.ValidationSuite.projects
-                && window.ValidationSuite.projects.getActiveId
-                ? window.ValidationSuite.projects.getActiveId() : null;
+            const _pmR = window.ValidationSuite && window.ValidationSuite.projects;
+            const projId = _pmR && _pmR.getActiveId && !(_pmR.pestanaDesactualizada && _pmR.pestanaDesactualizada())
+                ? _pmR.getActiveId() : null;
             if (projId) {
                 // Reconciliar las imágenes del proyecto con el servidor (sube lo que falta, baja lo que difiere; por huella)
                 await reconciliarImagenes(projId);
@@ -1919,6 +1931,10 @@ document.addEventListener('DOMContentLoaded', async function () {
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
                 try { snapLocal = JSON.parse(window.VS.Storage.getCopiaMem(localId) || localStorage.getItem('vscTestsData_v3') || 'null'); } catch (_) {}
+                // El id se capturo antes de esperar a la red: si la pagina cambio de proyecto mientras tanto, la copia de trabajo
+                // ya es la del destino y NO se sube bajo el id de origen.
+                const _pmS = window.ValidationSuite.projects;
+                if (_pmS.getActiveId() !== localId || (_pmS.pestanaDesactualizada && _pmS.pestanaDesactualizada())) return;
                 if (snapLocal) await window.VS.Storage.syncProject(localId, snapLocal, undefined, { force: hayNuevo });
                 return;
             }
@@ -2251,7 +2267,9 @@ function migrateFromV2ToV3(oldData) {
 function _scheduleProjectSnapshotSync() {
     if (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId()) {
         clearTimeout(window._projectSnapshotSyncTO);
+        const _idProgramado = window.ValidationSuite.projects.getActiveId();   // el contenido de este guardado es de ESTE proyecto
         window._projectSnapshotSyncTO = setTimeout(() => {
+            if (window.ValidationSuite.projects.getActiveId() !== _idProgramado) return;
             window.ValidationSuite.projects.saveCurrentToActive()
                 .then(() => {
                     if (typeof window.refreshActiveProjectChip === 'function') {
@@ -2416,6 +2434,13 @@ async function saveToStorage() {
 
         // Esperar a que todas las imágenes se guarden
         await Promise.all(imagePromises);
+        // Mientras se esperaba, esta pagina pudo pasar a otro proyecto (switchTo ya escribio el id y la copia del destino):
+        // lo que hay en memoria es del proyecto anterior y no se escribe ni se sube bajo el id nuevo.
+        try {
+            const _pm = window.ValidationSuite && window.ValidationSuite.projects;
+            const _ahora = (_pm && _pm.getActiveId()) || null;
+            if ((_proyEscritura || null) !== _ahora || (_pm && _pm.pestanaDesactualizada && _pm.pestanaDesactualizada())) return false;
+        } catch (_) {}
         // No se retiene el contenido de imagenes que ya no estan cargadas en memoria.
         Array.from(_imagenEscrita.keys()).forEach((k) => { if (!_idsVistos.has(k)) _imagenEscrita.delete(k); });
     // //         console.log(`✓ ${imageCount} imágenes guardadas en IndexedDB`);
