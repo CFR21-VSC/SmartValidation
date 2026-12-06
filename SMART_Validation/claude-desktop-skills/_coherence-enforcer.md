@@ -129,7 +129,7 @@ Si ursWithoutIQ = ["URS-011", "URS-012"]:
 
 ### R3b — Requisitos fuera del alcance
 
-`coverage.ursOutOfScope` (y `validReferenceIds.outOfScopeUrsIds`, `generationConstraints.outOfScopeUrs`) lista los requisitos que el URS declara «fuera del alcance de esta versión» (tabla con `"alcanceRequisitos": "fuera-del-alcance"`). Siguen siendo IDs válidos (no se renumeran, no rompen la secuencia) pero: NO se les crean TCs, NO aparecen como pendientes (`ursWithoutIQ/OQ/PQ` no los lista) y NO cuentan para el «100 %». En la MTR su fila lleva `"alcance": "fuera-del-alcance"`. Declarar un requisito fuera del alcance solo se hace en el URS: un texto «fuera del alcance» en otro lado no lo excluye, y si un excluido tiene un caso asignado el motor avisa.
+`coverage.ursOutOfScope` (y `validReferenceIds.outOfScopeUrsIds`, `generationConstraints.outOfScopeUrs`) lista los requisitos que el URS declara «fuera del alcance de esta versión» (tabla con `"alcanceRequisitos": "fuera-del-alcance"`). Siguen siendo IDs válidos (no se renumeran, no rompen la secuencia) pero: NO se les crean TCs, NO aparecen como pendientes (`ursWithoutIQ/OQ/PQ` no los lista) y NO cuentan para el «100 %». En la MTR su fila lleva `"alcance": "fuera-del-alcance"`. Declarar un requisito fuera del alcance solo se hace en el URS: un texto «fuera del alcance» en otro lado no lo excluye, y si un excluido tiene un caso asignado el motor avisa. Los riesgos del RA cuyos requisitos están TODOS excluidos salen de `raWithoutTc` y se listan en `coverage.raOutOfScope` (`validReferenceIds.outOfScopeRaIds`): siguen siendo IDs válidos, no se les crea TC, y su fila del RA lleva `"alcance": "fuera-del-alcance"`.
 
 ### R4 — Consistencia del texto con el requisito vinculado
 

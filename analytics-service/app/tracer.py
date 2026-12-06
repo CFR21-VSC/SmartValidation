@@ -87,6 +87,7 @@ def _extract_ra_risks(ra_doc: dict) -> dict[str, dict]:
             risks[ra_id] = {
                 'score': c['nivel'] or '', 'ursIds': urs_ids, 'indice': c['indice'], 'escala': escala,
                 'S': c['S'], 'P': c['P'], 'D': c['D'], 'fueraDeRango': c['fuera_de_rango'],
+                'declaraFuera': alc.es_marca(r.valor('alcance', '')),
             }
         elif r.n_celdas >= 2:
             # Formato array heredado: [{ text: "RA-001" }, ..., { text: "CRÍTICO" }]; no trae los URS de forma fiable
@@ -312,6 +313,27 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                 severity='MAYOR',
             ))
 
+    # Riesgos cuyos requisitos estan TODOS fuera del alcance: no son hueco ni cuentan como mitigados (se informan aparte).
+    # El que decide es el URS; la marca del RA solo se contrasta (aviso si no coinciden).
+    riesgos_fuera = alc.riesgos_fuera_de_alcance(ra_risks, fuera_alcance)
+    for rid in sorted(ra_risks):
+        r = ra_risks[rid]
+        urs_en_alcance = [u for u in r['ursIds'] if u not in fuera_alcance]
+        if r.get('declaraFuera') and urs_en_alcance:
+            coherence.append(CoherenceIssue(
+                docType='RA',
+                issue=(f'{rid}: el RA lo marca fuera del alcance pero sus requisitos {", ".join(urs_en_alcance[:5])} siguen en alcance, '
+                       f'por eso el riesgo sigue contando. O el riesgo esta en alcance o hay que excluir esos requisitos en el URS.'),
+                severity='MAYOR',
+            ))
+        elif rid in riesgos_fuera and not r.get('declaraFuera'):
+            coherence.append(CoherenceIssue(
+                docType='RA',
+                issue=(f'{rid}: todos sus requisitos ({", ".join(r["ursIds"][:5])}) estan fuera del alcance pero el RA no lo marca. '
+                       f'Marca la fila del RA con "alcance": "{alc.MARCA}" (o vincula el riesgo a un requisito en alcance).'),
+                severity='MENOR',
+            ))
+
     # Mapa inverso RA → URS y URS → RA
     ra_to_urs: dict[str, list[str]] = {rid: d['ursIds'] for rid, d in ra_risks.items()}
     urs_to_ra: dict[str, list[str]] = {}
@@ -343,7 +365,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
 
     # ── Gap 3: Riesgos RA sin TC mitigante ───────────────────────────────
     ra_ids_mitigated = {tc['raVinculado'] for tc in all_tcs if tc['raVinculado']}
-    unmitigated = [rid for rid in ra_risks if rid not in ra_ids_mitigated]
+    ra_universo = {rid: v for rid, v in ra_risks.items() if rid not in set(riesgos_fuera)}
+    unmitigated = [rid for rid in ra_universo if rid not in ra_ids_mitigated]
     for rid in unmitigated:
         score = ra_risks[rid]['score'] or 'sin nivel'
         sev   = {'ALTO': 'CRITICO', 'MEDIO': 'MAYOR'}.get(score, 'MENOR')
@@ -580,8 +603,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
         ursCoverage=round(urs_covered / urs_total * 100, 1) if urs_total else 0.0,
         orphanedURS=sorted(all_urs_ids - urs_with_tc),
         orphanedTC=orphaned_tc,
-        risksMitigated=len(ra_risks) - len(unmitigated),
-        risksTotal=len(ra_risks),
+        risksMitigated=len(ra_universo) - len(unmitigated),
+        risksTotal=len(ra_universo),
         unmitigatedRisks=unmitigated,
         tcByPhase=tc_by_phase,
     )
@@ -597,14 +620,16 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             parts.append('Sin datos: no se encontro ningun requisito URS en los documentos recibidos '
                          f'({", ".join(reconocidos)}), por eso no se calculo la cobertura.')
     elif status == 'OK':
-        parts = [f'Trazabilidad completa — {urs_covered}/{urs_total} URS cubiertos, {len(ra_risks)} riesgos mitigados ✓']
+        parts = [f'Trazabilidad completa — {urs_covered}/{urs_total} URS cubiertos, {len(ra_universo)} riesgos mitigados ✓']
         if fuera_alcance:
             parts.append(f'{len(fuera_alcance)} requisitos fuera del alcance de esta version (no cuentan para la cobertura)')
+        if riesgos_fuera:
+            parts.append(f'{len(riesgos_fuera)} riesgos fuera del alcance (sus requisitos estan excluidos; no cuentan como mitigados)')
     else:
         parts.append(f'Cobertura URS: {stats.ursCoverage}% ({urs_covered}/{urs_total})')
         if stats.orphanedURS:
             parts.append(f'{len(stats.orphanedURS)} URS sin ningún TC asignado')
-        parts.append(f'Riesgos mitigados: {len(ra_risks) - len(unmitigated)}/{len(ra_risks)}')
+        parts.append(f'Riesgos mitigados: {len(ra_universo) - len(unmitigated)}/{len(ra_universo)}')
         if unmitigated:
             parts.append(f'{len(unmitigated)} riesgos sin mitigar')
         if coherence:
@@ -615,6 +640,8 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
             parts.append(f'{len(exec_gaps)} gaps en ejecución')
         if fuera_alcance:
             parts.append(f'{len(fuera_alcance)} requisitos fuera del alcance de esta version (no cuentan para la cobertura)')
+        if riesgos_fuera:
+            parts.append(f'{len(riesgos_fuera)} riesgos fuera del alcance (sus requisitos estan excluidos; no cuentan como mitigados)')
 
     return {
         'stats':     stats,
@@ -623,6 +650,7 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
         'coherence': coherence,
         'blocking':  blocking,
         'fueraDeAlcance': {'cantidad': len(fuera_alcance), 'ids': sorted(fuera_alcance)},
+        'riesgosFueraDeAlcance': {'cantidad': len(riesgos_fuera), 'ids': riesgos_fuera},
         'execGaps':  exec_gaps,
         'score':     score,
         'status':    status,

@@ -336,7 +336,13 @@ def build_coherence_pack(
     urs_without_iq = [u for u in all_urs_ids if u not in urs_with_iq and u not in fuera_alcance]
     urs_without_oq = [u for u in all_urs_ids if u not in urs_with_oq and u not in fuera_alcance]
     urs_without_pq = [u for u in all_urs_ids if u not in urs_with_pq and u not in fuera_alcance]
-    ra_without_tc  = [r for r in all_ra_ids  if r not in ra_with_tc]
+    # Riesgos cuyos requisitos estan todos fuera del alcance: siguen siendo ids validos pero no se piden «sin caso».
+    from .tracer import _extract_ra_risks as _riesgos_ra
+    ra_riesgos = {}
+    for d in grupos.get('ra', []):
+        ra_riesgos.update(_riesgos_ra(d))
+    ra_fuera = alc.riesgos_fuera_de_alcance(ra_riesgos, fuera_alcance)
+    ra_without_tc  = [r for r in all_ra_ids  if r not in ra_with_tc and r not in ra_fuera]
 
     # 4. Detectar referencias cruzadas inválidas en TCs existentes
     reference_errors: list[dict] = []
@@ -430,6 +436,7 @@ def build_coherence_pack(
             'allFrsIds':    seq_frs['existing'] + seq_frs_if['existing'],
             'raUrsLinks':   ra_urs_links,
             'outOfScopeUrsIds': fuera_alcance,
+            'outOfScopeRaIds': ra_fuera,
         },
         'coverage': {
             'ursWithIQ':    sorted(urs_with_iq),
@@ -441,6 +448,7 @@ def build_coherence_pack(
             'ursWithoutPQ': urs_without_pq,
             'raWithTc':     sorted(ra_with_tc),
             'raWithoutTc':  ra_without_tc,
+            'raOutOfScope': ra_fuera,
         },
         'sequenceGaps':      sequence_gaps,
         'referenceErrors':   reference_errors,

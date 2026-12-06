@@ -76,6 +76,14 @@ def fila_mtr_declara(fila_mtr: dict) -> str:
     return ''
 
 
+def riesgos_fuera_de_alcance(ra_risks: dict, fuera_alcance) -> list:
+    """Ids de los riesgos cuyos requisitos estan TODOS fuera del alcance (y declaran al menos uno): no son hueco ni cuentan como
+    mitigados, se informan aparte. Un riesgo ligado a algun requisito en alcance, o sin requisitos declarados, sigue contando."""
+    fuera = set(fuera_alcance or ())
+    return sorted(rid for rid, r in (ra_risks or {}).items()
+                  if r.get('ursIds') and all(u in fuera for u in r['ursIds']))
+
+
 def _sin_tildes(s: str) -> str:
     for a, b in (('Á', 'A'), ('É', 'E'), ('Í', 'I'), ('Ó', 'O'), ('Ú', 'U')):
         s = s.replace(a, b)

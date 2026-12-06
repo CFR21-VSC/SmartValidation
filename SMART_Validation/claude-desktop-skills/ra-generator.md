@@ -189,6 +189,8 @@ Las escalas estándar son las de `_escala-de-riesgo.md` (escala v2; los rangos d
 }
 ```
 
+**Riesgos de requisitos fuera del alcance:** si TODOS los requisitos de un riesgo (`urs`) están declarados «fuera del alcance de esta versión» en el URS (ver `urs-generator.md`), el riesgo no cuenta como hueco ni como «mitigado»: el motor lo informa aparte y su fila lleva `"alcance": "fuera-del-alcance"`. Si el riesgo está ligado a algún requisito en alcance, NO se marca (sigue contando). El motor avisa si la marca del RA y el URS no coinciden.
+
 **Cálculo automático:**
 - El renderer calcula `RI = S × P × D` y lo muestra con su nivel coloreado (BAJO/MEDIO/ALTO).
 - El renderer **NO recalcula** `RR` — toma el valor que vino. El skill garantiza que `RR = S × P_post × D_post` con S inmutable.
