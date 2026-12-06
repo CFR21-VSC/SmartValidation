@@ -563,19 +563,15 @@ table: {
 - GAP Menor / NC Menor → `requiereFirma: false`. Acción típica: emitir versión corregida del documento afectado.
 - GAP Mayor / NC Crítico → `requiereFirma: true`. Acción: aceptación formal con firma de Process Owner + Gerente QA. El renderer agrega banner destacado con borde rojo + fondo amarillo.
 
-### 5 dimensiones estándar de mapeo
-1. ANMAT 4159/2023 Anexo 6 (Argentina, 17 puntos)
-2. 21 CFR Part 11 (FDA USA, Subpart B siempre + Subpart C condicional)
-3. EU Annex 11 / PIC/S PI 011-3 (Europa, mapeo cruzado con ANMAT)
-4. ICH Q9 R1 2023 (~6 principios QRM)
-5. GAMP 5 Segunda Edición 2022 (~11 capítulos)
-- Total esperado: 50-60 artículos mapeados en sistemas GAMP 3/4 estándar.
+### Un único formato de RRM
+- Todas las RRM salen con la misma estructura (ver `rrm-generator.md`): Propósito y alcance · Alcance · Metodología de mapeo · una `tabla-norma` por norma (ANMAT Disp. 4159/2023 Anexo 6, 21 CFR Part 11, EU GMP Annex 11, GAMP 5) · Análisis de brechas con tarjetas GAP (solo si hay GAPs) · Resumen de cumplimiento por marco normativo · Conclusión normativa. Sin Responsabilidades, Definiciones ni Referencias.
+- Una fila por punto de la norma (los numerales van en `observaciones`), agrupadas con filas `subheader` temáticas; `aplica` = Sí / No / Ref.
+- Cobertura aplicable = CUMPLE / (evaluados − N/A), cifra real; nunca 100 % si hay PARCIAL o GAP.
 
 ### Anchos verificados RRM
 - `tabla-norma` (8 cols, suma **407** + 48 padding denso = 455 con vsTableLayoutDense): `[32, 95, 28, 38, 60, 35, 35, 84]`
 - Tabla resumen GAPs: `[50, 60, 90, 75, 100, 80]` suma 455 (layout normal)
-- Tabla resumen cumplimiento: `[125, 50, 50, 60, 35, 135]` suma 455
-- Tabla referencias: `[40, 165, 250]` suma 455
+- Tabla resumen de cumplimiento por marco normativo (7 columnas): `[135, 55, 50, 50, 40, 40, 85]` suma 455
 
 ### Trazabilidad obligatoria
 - Cada fila de `tabla-norma` debe tener al menos `urs` o `raRef` poblado. Si es N/A, ambos pueden ser "—" pero la observación debe justificar la N/A.

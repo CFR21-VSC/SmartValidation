@@ -69,7 +69,7 @@
   "secciones": [
     {
       "tipo": "texto",
-      "titulo": "PROPÓSITO",
+      "titulo": "PROPÓSITO Y ALCANCE",
       "bloques": []
     },
     {
@@ -81,54 +81,98 @@
       "excluido": []
     },
     {
-      "tipo": "tabla",
-      "titulo": "RESPONSABILIDADES",
-      "columnas": [
-        "Rol",
-        "Responsabilidad"
-      ],
-      "widths": [
-        160,
-        295
-      ],
-      "filas": []
-    },
-    {
-      "tipo": "tabla",
-      "titulo": "DEFINICIONES Y ABREVIATURAS",
-      "columnas": [
-        "Término",
-        "Definición"
-      ],
-      "widths": [
-        125,
-        330
-      ],
-      "filas": []
-    },
-    {
       "tipo": "texto",
       "titulo": "METODOLOGÍA DE MAPEO",
       "bloques": []
     },
     {
       "tipo": "tabla-norma",
-      "titulo": "<NORMA 1 — ej: ANMAT 4159/2023 ANEXO 6>",
+      "titulo": "ANMAT DISP. 4159/2023 ANEXO 6 — MATRIZ DE CUMPLIMIENTO",
       "intro": "",
       "cobertura": "",
-      "filas": []
+      "filas": [
+        {
+          "subheader": "<AGRUPACIÓN TEMÁTICA>"
+        },
+        {
+          "punto": "",
+          "requisito": "",
+          "aplica": "",
+          "estado": "",
+          "urs": "",
+          "raRef": "",
+          "tcOq": "",
+          "observaciones": ""
+        }
+      ]
     },
     {
       "tipo": "tabla-norma",
-      "titulo": "<NORMA 2 — ej: 21 CFR PART 11 (FDA)>",
+      "titulo": "21 CFR PART 11 — MATRIZ DE CUMPLIMIENTO (REFERENCIA INTERNACIONAL)",
       "intro": "",
       "cobertura": "",
-      "filas": []
+      "filas": [
+        {
+          "subheader": "<AGRUPACIÓN TEMÁTICA>"
+        },
+        {
+          "punto": "",
+          "requisito": "",
+          "aplica": "",
+          "estado": "",
+          "urs": "",
+          "raRef": "",
+          "tcOq": "",
+          "observaciones": ""
+        }
+      ]
+    },
+    {
+      "tipo": "tabla-norma",
+      "titulo": "EU GMP ANNEX 11 — MATRIZ DE CUMPLIMIENTO (REFERENCIA ARMÓNICA)",
+      "intro": "",
+      "cobertura": "",
+      "filas": [
+        {
+          "subheader": "<AGRUPACIÓN TEMÁTICA>"
+        },
+        {
+          "punto": "",
+          "requisito": "",
+          "aplica": "",
+          "estado": "",
+          "urs": "",
+          "raRef": "",
+          "tcOq": "",
+          "observaciones": ""
+        }
+      ]
+    },
+    {
+      "tipo": "tabla-norma",
+      "titulo": "GAMP 5 2DA ED. (2022) — MARCO METODOLÓGICO",
+      "intro": "",
+      "cobertura": "",
+      "filas": [
+        {
+          "subheader": "<AGRUPACIÓN TEMÁTICA>"
+        },
+        {
+          "punto": "",
+          "requisito": "",
+          "aplica": "",
+          "estado": "",
+          "urs": "",
+          "raRef": "",
+          "tcOq": "",
+          "observaciones": ""
+        }
+      ]
     },
     {
       "tipo": "tabla",
       "titulo": "ANÁLISIS DE BRECHAS REGULATORIAS — RESUMEN",
-      "intro": "Sección OPCIONAL. Si el sistema no presenta GAPs, eliminar esta tabla y las tarjetas-gap-rrm que la siguen, o reemplazar por un texto: 'No se identificaron brechas regulatorias durante el mapeo realizado.'",
+      "intro": "Sección OPCIONAL: solo si hay GAPs. Si no hay, eliminar esta tabla y las tarjetas-gap-rrm que la siguen.",
       "columnas": [
         "GAP-ID",
         "Tipo",
@@ -163,44 +207,31 @@
     },
     {
       "tipo": "tabla",
-      "titulo": "RESUMEN DE CUMPLIMIENTO NORMATIVO",
+      "titulo": "RESUMEN DE CUMPLIMIENTO POR MARCO NORMATIVO",
       "columnas": [
-        "Norma",
-        "Total Arts.",
+        "Marco Normativo",
+        "Evaluados",
         "CUMPLE",
-        "PARCIAL/GAP",
+        "PARCIAL",
+        "GAP",
         "N/A",
-        "Observación"
+        "Cobertura"
       ],
       "widths": [
-        125,
+        135,
+        55,
         50,
         50,
-        60,
-        35,
-        135
+        40,
+        40,
+        85
       ],
       "filas": []
     },
     {
       "tipo": "caja-conclusion",
-      "titulo": "CONCLUSIÓN Y DECISIÓN FORMAL",
+      "titulo": "CONCLUSIÓN NORMATIVA",
       "parrafos": []
-    },
-    {
-      "tipo": "tabla",
-      "titulo": "REFERENCIAS DOCUMENTALES",
-      "columnas": [
-        "Ref.",
-        "Documento",
-        "Descripción"
-      ],
-      "widths": [
-        40,
-        165,
-        250
-      ],
-      "filas": []
     }
   ]
 }

@@ -290,6 +290,26 @@
     };
 
     // ====================================================================
+    // VALIDADOR: RRM (solo avisos: cada tabla-norma lleva su linea de cobertura y filas con «aplica»)
+    // ====================================================================
+    VS.validators.RRM = function validateRRM(data) {
+        const report = { valid: true, errors: [], warnings: [], info: [], summary: { tablasNorma: 0, filas: 0 } };
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        (data.secciones || []).forEach(function (sec) {
+            if (!sec || sec.tipo !== 'tabla-norma') return;
+            report.summary.tablasNorma++;
+            const ctx = sec.titulo || 'tabla-norma';
+            if (!String(sec.cobertura || '').trim()) warn('La tabla de la norma no tiene la linea de cobertura.', ctx);
+            (sec.filas || []).forEach(function (f) {
+                if (!f || typeof f !== 'object' || f.subheader != null) return;
+                report.summary.filas++;
+                if (!String(f.aplica || '').trim()) warn('La fila del punto ' + (f.punto || '?') + ' no declara «aplica» (Si / No / Ref.).', ctx);
+            });
+        });
+        return report;
+    };
+
+    // ====================================================================
     // VALIDADOR: MTR
     // ====================================================================
     // Estado de exclusion declarado en la fila de la MTR (diferido / no aplica / N/A / fuera del alcance), sin distinguir mayusculas ni tildes.
