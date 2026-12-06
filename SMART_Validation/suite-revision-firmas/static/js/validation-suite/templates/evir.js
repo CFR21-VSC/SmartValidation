@@ -145,7 +145,7 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: '📋 PLANILLA VALIDADA', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
+                        { text: 'PLANILLA VALIDADA', fontSize: T.tamano.tabla, bold: true, color: C.primary, margin: [0, 0, 0, 4] },
                         {
                             columns: [
                                 { text: [{ text: 'Archivo: ', bold: true }, spreadsheet.fileName || '—'], fontSize: T.tamano.tabla, width: '*' },

@@ -121,9 +121,12 @@
 
             // Flecha hacia abajo entre capas
             if (idx !== capas.length - 1) {
+                // El glifo ▼ (U+25BC) no esta en la fuente embebida y salia como un cuadrito vacio; un canvas (triangulo dibujado)
+                // hace que pdfMake agregue una pagina en blanco despues de cada capa. Una V en negrita (la fuente la tiene) hace de flecha.
                 out.push({
-                    text: '▼',
+                    text: 'V',
                     fontSize: T.tamano.kpi,
+                    bold: true,
                     alignment: 'center',
                     color: C.primary,
                     margin: [0, 0, 0, 4]
