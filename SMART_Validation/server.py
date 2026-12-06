@@ -5042,6 +5042,24 @@ class SyncHandler(BaseHTTPRequestHandler):
             out["r2_pendiente"] = True
         return self._send_json(200, out)
 
+    def _rechazar_cruce_de_proyecto(self, db, user, proj_id, data):
+        """Defensa contra el cruce de proyectos: el navegador manda `contentProjectId`, el id del proyecto al que pertenece el
+        contenido, tomado en el mismo momento en que lo lee. Si viene y no coincide con el de la ruta, no se escribe nada:
+        409 y evento de auditoria. Si no viene (cliente viejo en cache) se acepta como siempre. True si rechazo."""
+        cid = data.get("contentProjectId") if isinstance(data, dict) else None
+        if cid is None or cid == "" or str(cid) == str(proj_id):
+            return False
+        try:
+            _auditar(db, user, "snapshot_proyecto_cruzado", proj_id, None,
+                     f"Subida rechazada: el contenido es del proyecto {str(cid)[:80]} y llego a la ruta de {proj_id}",
+                     self._get_client_ip())
+            db.commit()
+        except Exception:
+            pass
+        self._send_json(409, {"ok": False, "crossedProject": True,
+                              "error": "El contenido enviado pertenece a otro proyecto"})
+        return True
+
     def _api_snapshot_save(self, proj_id, user):
         """Write-through: stores full snapshot + extracts packageDocs (atomic)."""
         db = _get_db()
@@ -5059,6 +5077,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             puede_proyecto = autorizado(db, user, "escribir_documentos", proj_id)
         data = self._read_json_body()
         if data is None:
+            return
+        if self._rechazar_cruce_de_proyecto(db, user, proj_id, data):
             return
         snapshot = data.get("snapshot")
         if not snapshot:
@@ -5253,6 +5273,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         puede_proyecto = autorizado(db, user, "escribir_documentos", proj_id)
         data = self._read_json_body()
         if data is None:
+            return
+        if self._rechazar_cruce_de_proyecto(db, user, proj_id, data):
             return
         try:
             base = float(data.get("baseRev"))
