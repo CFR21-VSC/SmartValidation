@@ -157,7 +157,7 @@
     var PAG_ALTO_UTIL = 714;                       // 842 - margenes (78 + 50)
     var PAG_MAX_BLOQUE = Math.round(PAG_ALTO_UTIL * 0.47);
     var PAG_MAX_ROTULO = 335;                     // un rotulo con su bloque se mantienen juntos mientras el par no pase de este alto
-    var PAG_MAX_FILA_SUB = 80;                    // tabla con subencabezados de grupo: con filas mas altas el hueco al pie y el subencabezado huerfano cuestan mas que el corte
+    var PAG_MAX_FILA_SUB = 115;                   // tabla con subencabezados de grupo: con filas mas altas (RA: 127 pt) el hueco al pie y el subencabezado huerfano cuestan mas que el corte; las del RRM (hasta 108 pt) quedan enteras
     var PAG_NEC_ROTULO = 45;                      // rotulo + bloque que presenta: solo si el par es chico (cada par agrega un hueco al pie)
     var PAG_MAX_FILA = Math.round(PAG_ALTO_UTIL * 0.47);
 
@@ -240,7 +240,7 @@
     /** Texto corto que termina en «:» y presenta el bloque que sigue (rotulo). */
     function _esRotulo(n) {
         return !!n && typeof n === 'object' && typeof n.text === 'string' && !n.table && !n.stack && !n.headlineLevel && !n.pageBreak
-            && /^(Resultado de Ejecución|Criterios de verificación):\s*$/.test(n.text);
+            && /^(Resultado de Ejecución|Criterios de verificación|Hallazgos \/ Desvíos):\s*$/.test(n.text);
     }
 
     /** Altura minima que necesita un bloque para empezar en una pagina sin quedar cortado de forma fea (encabezado + primera fila, o los primeros renglones). */
@@ -283,10 +283,10 @@
         if (!anidada && !dentroUnbreakable) {
             for (var i = 0; i < nodes.length - 1; i++) {
                 var rot = nodes[i], sig = nodes[i + 1];
-                if (_esRotulo(rot) && sig && typeof sig === 'object' && !sig.headlineLevel && !sig.unbreakable && !sig.pageBreak
+                if (_esRotulo(rot) && /^(Resultado|Criterios)/.test(rot.text) && sig && typeof sig === 'object' && !sig.headlineLevel && !sig.unbreakable && !sig.pageBreak
                         && estimarAlto([rot, sig], w, 10) <= PAG_MAX_ROTULO) {
                     nodes.splice(i, 2, { unbreakable: true, stack: [rot, sig] });
-                } else if (_esRotulo(rot) && /^Resultado/.test(rot.text) && sig && typeof sig === 'object' && !sig.headlineLevel && !sig.pageBreak) {
+                } else if (_esRotulo(rot) && /^(Resultado|Hallazgos)/.test(rot.text) && sig && typeof sig === 'object' && !sig.headlineLevel && !sig.pageBreak) {
                     // el par es grande: no se lo puede mantener entero, pero el rotulo se trata como un titulo (headlineLevel 3) para que
                     // no quede al pie con lo que presenta en la pagina siguiente (lo resuelve pageBreakBefore con la necesidad anotada abajo)
                     rot.headlineLevel = 3;

@@ -43,6 +43,19 @@ function armar(caso, k) {
     }
     return [relleno, { table: { widths: [300, '*'], body: filas, headerRows: 1 } }];
   }
+  if (caso === 'subencabezados-altas') {
+    // subencabezados de ancho completo y filas de ~100 pt (8 renglones): entran enteras en una pagina, no deben partirse
+    const filas = [[{ text: 'Requisito', bold: true }, { text: 'Evidencia', bold: true }]];
+    for (let g = 0; g < 4; g++) {
+      filas.push([{ text: 'GRUPO ' + g, colSpan: 2, bold: true, fillColor: '#dddddd' }, {}]);
+      for (let r = 0; r < 4; r++) {
+        const id = g + '_' + r;
+        const medio = Array.from({ length: 6 }, (_, i) => 'renglon ' + i + ' del requisito').join('\n');
+        filas.push([{ text: 'FILAINI' + id + '\n' + medio + '\nultimo renglon FILAFIN' + id }, { text: 'Evidencia ' + id }]);
+      }
+    }
+    return [relleno, { table: { widths: [300, '*'], body: filas, headerRows: 1 } }];
+  }
   if (caso === 'titulo-largo') {
     // titulo + tres notas cortas (la necesidad que anota el titulo es alta)
     return [relleno, ...T.h1('REFERENCIAS DE PRUEBA'), { text: 'Nota uno de la seccion. ' + 'x'.repeat(10), fontSize: 10 }, { text: 'Nota dos de la seccion.', fontSize: 10 }, { text: 'Nota tres de la seccion.', fontSize: 10 }, { text: 'FINDOC', fontSize: 10 }];
@@ -107,6 +120,76 @@ const paginaDe = (pags, marca) => pags.findIndex(p => p.includes(marca));
         }
       }
       ok(partidas.length === 0, 'tabla con subencabezados de ancho completo: ninguna fila chica se parte entre paginas' + (partidas.length ? ' (' + partidas.length + ' partidas, p. ej. ' + partidas.slice(0, 4).join(' ') + ')' : ''));
+    }
+    // 3b: lo mismo con filas de ~100 pt (el tope anterior era 80 pt y partia las filas altas del RRM)
+    {
+      const partidas = [];
+      for (let k = 0; k <= 30; k += 3) {
+        const pags = await dibujarCaso('subencabezados-altas', k);
+        for (let g = 0; g < 4; g++) for (let r = 0; r < 4; r++) {
+          const id = g + '_' + r;
+          const a = paginaDe(pags, 'FILAINI' + id), b = paginaDe(pags, 'FILAFIN' + id);
+          if (a < 0 || b < 0 || a !== b) partidas.push(k + ':' + id);
+        }
+      }
+      ok(partidas.length === 0, 'tabla con subencabezados y filas de ~100 pt: ninguna fila que entra en una pagina se parte' + (partidas.length ? ' (' + partidas.length + ' partidas, p. ej. ' + partidas.slice(0, 4).join(' ') + ')' : ''));
+    }
+    // 5: la portada con la tabla de datos larga (14-15 filas, algunas de dos renglones) entra siempre en la primera pagina; la que ya entraba no cambia
+    {
+      const logo = 'data:image/png;base64,' + require('fs').readFileSync(require('path').join(M.SV, 'js', 'validation-suite', 'assets', 'logo-drp.png')).toString('base64');
+      const r = await m.page.evaluate(async ([logoUrl]) => {
+        const VS = window.ValidationSuite;
+        VS.templateBase.setLogoDataUrl(logoUrl);
+        const fila = (i, largo) => [{ text: 'Dato ' + i, bold: true, fontSize: 8, alignment: 'center' }, { text: i === 99 ? 'ULTIMAFILA' : ('Valor ' + i + ' ' + 'texto '.repeat(largo)), fontSize: 8, alignment: 'center' }];
+        const armar = (n, largas) => {
+          const filas = [];
+          for (let i = 0; i < n; i++) filas.push(fila(i, largas.includes(i) ? 40 : 2));
+          filas.push(fila(99, 1));
+          return VS.tema.portadaBloques({ logos: [logoUrl], organizaciones: ['ORGANIZACION'], subtitulo: 'Subtitulo', titulo: 'Titulo del documento', tituloEn: 'Document title',
+            sistema: 'SISTEMA DE PRUEBA', sistemaSub: 'Descripcion', filasDatos: filas, anchoDatos: 493 }).concat([{ text: 'PAGINA2MARCA' }]);
+        };
+        const dibujar = async (content) => {
+          const dd = { pageSize: 'A4', pageMargins: VS.tema.pagina.margenes, content, defaultStyle: { fontSize: 10 } };
+          return await new Promise(res => window.pdfMake.createPdf(dd).getBuffer(b => res(Array.from(b))));
+        };
+        const tituloMargen = (c) => { const n = c.find(x => x && typeof x.text === 'string' && x.text === 'TITULO DEL DOCUMENTO'); return n ? n.margin.slice() : null; };
+        const out = {};
+        for (const [nombre, n, largas] of [['entra', 11, []], ['sobra15', 14, [0, 1, 2, 3, 4, 5]], ['sobra14', 14, [0, 1, 2, 3, 4, 5, 6, 7, 8]]]) {
+          const c = armar(n, largas);
+          out[nombre] = { buf: await dibujar(c), margenTitulo: tituloMargen(c) };
+        }
+        return out;
+      }, [logo]);
+      const { paginas: pg2 } = require('./_pdf-texto.cjs');
+      const info = {};
+      for (const k of Object.keys(r)) { const ps = pg2(Buffer.from(r[k].buf)); info[k] = { n: ps.length, ult: ps.findIndex(p => p.includes('ULTIMAFILA')), marca: ps.findIndex(p => p.includes('PAGINA2MARCA')), mt: r[k].margenTitulo }; }
+      ok(info.entra.ult === 0 && info.entra.mt && info.entra.mt[1] === 26, 'portada que entra: no se toca (titulo conserva su espacio de 26 pt, ultima fila en la pagina 1)');
+      ok(info.sobra15.ult === 0 && info.sobra15.marca === 1, 'portada de 15 filas, 6 de ellas de tres renglones: la ultima fila queda en la pagina 1 (pagina ' + (info.sobra15.ult + 1) + ', ' + info.sobra15.n + ' paginas)');
+      ok(info.sobra14.ult === 0 && info.sobra14.marca === 1, 'portada de 15 filas, 9 de ellas de tres renglones: la ultima fila queda en la pagina 1 (pagina ' + (info.sobra14.ult + 1) + ')');
+    }
+    // 6: caja de resultado + linea Ejecutor / Fecha / Firma juntas y rotulo «Hallazgos / Desvios:» con su contenido (documento de ejemplo sintetico del repo)
+    {
+      const iiq = M.leerFixture('iiq-drp-sis-001');
+      const tcSec = iiq.secciones.find(x => x.tipo === 'tabla-test-case');
+      const sepFirma = [], rotuloSolo = [];
+      for (let k = 0; k <= 60; k += 2) {
+        const doc = JSON.parse(JSON.stringify(iiq));
+        doc.secciones = [
+          { tipo: 'texto', titulo: 'RELLENO', bloques: [{ texto: Array.from({ length: k }, (_, i) => 'Linea de relleno ' + i).join('\n') }] },
+          Object.assign({}, tcSec, { tcs: tcSec.tcs.slice(0, 5).map((t, i) => Object.assign({}, t, i === 1 ? { hallazgos: [{ id: 'NC-001', descripcion: 'Hallazgo de prueba.', severidad: 'Menor' }] } : {})) })
+        ];
+        const r = await m.dibujar(doc);
+        if (!r.ok) throw new Error('no dibuja iiq/' + k + ': ' + r.error);
+        const ps = paginas(r.buffer);
+        ps.forEach((p, i) => {
+          const cuerpo = p.split('\n').map(x => x.trim()).filter(Boolean).filter(x => !/^(DRP ASSURANCE|©|Informe de Calificaci|Sistema de Gesti)/.test(x));
+          if (cuerpo.length && /^Ejecutor:/.test(cuerpo[0])) sepFirma.push(k + '/p' + (i + 1));
+          const ult = cuerpo[cuerpo.length - 1] || '';
+          if (/(Hallazgos \/ Desv.os|Resultado de Ejecuci.n|Criterios de verificaci.n):\s*$/.test(ult.replace(/\s{2,}.*/, ''))) rotuloSolo.push(k + '/p' + (i + 1));
+        });
+      }
+      ok(sepFirma.length === 0, 'la linea Ejecutor / Fecha / Firma no queda sola arriba de una pagina (separada de su caja)' + (sepFirma.length ? ' (' + sepFirma.slice(0, 5).join(' ') + ')' : ''));
+      ok(rotuloSolo.length === 0, 'ningun rotulo (Resultado / Criterios / Hallazgos) queda como ultima linea de una pagina' + (rotuloSolo.length ? ' (' + rotuloSolo.slice(0, 5).join(' ') + ')' : ''));
     }
     // 4: la necesidad de un titulo viaja EN el titulo; lo que se armo antes para otro documento (titulo del mismo texto) no la cambia
     {

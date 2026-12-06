@@ -123,6 +123,17 @@
             paddingTop: function () { return 6; },
             paddingBottom: function () { return 6; }
         },
+        // idem portadaDatos con menos relleno vertical: solo para la portada cuya tabla no entra en la hoja (ver portadaBloques)
+        portadaDatosCompacta: {
+            hLineWidth: function () { return GROSOR_LINEA; },
+            vLineWidth: function () { return GROSOR_LINEA; },
+            hLineColor: function () { return color.grilla; },
+            vLineColor: function () { return color.grilla; },
+            paddingLeft: function () { return 4; },
+            paddingRight: function () { return 4; },
+            paddingTop: function () { return 4; },
+            paddingBottom: function () { return 4; }
+        },
         banda: {
             hLineWidth: function () { return 0; },
             vLineWidth: function () { return 0; },
@@ -482,8 +493,9 @@
     // ===== Portada =====
     /** Portada centrada: logo(s), organizacion emisora, subtitulo entre dos filetes, titulo ES y EN, banda marina con el sistema
      *  y la tabla de datos. Termina con el salto de pagina. `compacta` achica logo y espacios para la hoja apaisada. */
-    function portadaBloques(o) {
+    function _portadaBloques(o, esc, filasCompactas) {
         const P = portada;
+        const sp = function (m) { return [m[0], m[1] * esc, m[2], m[3] * esc]; };   // escala solo los espacios verticales
         const util = o.anchoUtil || pagina.anchoUtil;
         const compacta = !!o.compacta;
         const logos = o.logos || [];
@@ -491,7 +503,7 @@
         const content = [];
         const logoAncho = compacta ? 44 : P.logoAncho;
         const logoAnchoDoble = compacta ? 40 : P.logoAnchoDoble;
-        const margenLogo = compacta ? 8 : 14;
+        const margenLogo = compacta ? 8 : 14 * esc;
 
         if (logos.length > 1) {
             content.push({
@@ -508,24 +520,24 @@
 
         if (orgs.length > 1) {
             const colOrg = function (t) { return { width: '*', text: String(t || '').toUpperCase(), fontSize: tamano.h1 + 2, color: color.primario, alignment: 'center' }; };
-            content.push({ columns: [colOrg(orgs[0]), colOrg(orgs[1])], margin: P.organizacion.margen });
+            content.push({ columns: [colOrg(orgs[0]), colOrg(orgs[1])], margin: sp(P.organizacion.margen) });
         } else {
-            content.push({ text: String(orgs[0] || '').toUpperCase(), fontSize: P.organizacion.fontSize, color: color.primario, alignment: 'center', margin: compacta ? [0, 0, 0, 8] : P.organizacion.margen });
+            content.push({ text: String(orgs[0] || '').toUpperCase(), fontSize: P.organizacion.fontSize, color: color.primario, alignment: 'center', margin: compacta ? [0, 0, 0, 8] : sp(P.organizacion.margen) });
         }
 
         content.push(filete({ x1: P.filete.x1, x2: util - P.filete.x1, grosor: P.filete.grosor }));
-        content.push({ text: o.subtitulo, fontSize: P.subtitulo.fontSize, color: color.texto, alignment: 'center', margin: P.subtitulo.margen });
+        content.push({ text: o.subtitulo, fontSize: P.subtitulo.fontSize, color: color.texto, alignment: 'center', margin: sp(P.subtitulo.margen) });
         content.push(filete({ x1: P.filete.x1, x2: util - P.filete.x1, grosor: P.filete.grosor }));
 
-        content.push({ text: String(o.titulo || '').toUpperCase(), fontSize: P.titulo.fontSize, color: color.primario, alignment: 'center', margin: compacta ? [0, 16, 0, 6] : P.titulo.margen });
-        content.push({ text: o.tituloEn || '', fontSize: P.tituloEn.fontSize, italics: true, color: color.textoSuave, alignment: 'center', margin: compacta ? [0, 0, 0, 12] : P.tituloEn.margen });
+        content.push({ text: String(o.titulo || '').toUpperCase(), fontSize: P.titulo.fontSize, color: color.primario, alignment: 'center', margin: compacta ? [0, 16, 0, 6] : sp(P.titulo.margen) });
+        content.push({ text: o.tituloEn || '', fontSize: P.tituloEn.fontSize, italics: true, color: color.textoSuave, alignment: 'center', margin: compacta ? [0, 0, 0, 12] : sp(P.tituloEn.margen) });
 
         const bandaPila = [{ text: o.sistema, fontSize: P.banda.sistema, color: color.blanco, alignment: 'center' }];
         if (o.sistemaSub) bandaPila.push({ text: o.sistemaSub, fontSize: P.banda.descripcion, color: color.blanco, alignment: 'center', margin: [0, 6, 0, 0] });
         content.push({
             table: { widths: ['*'], body: [[{ stack: bandaPila, fillColor: color.primario, margin: [0, 1, 0, 1], border: [false, false, false, false] }]] },
             layout: layout('banda'),
-            margin: compacta ? [0, 0, 0, 14] : P.banda.margen
+            margin: compacta ? [0, 0, 0, 14] : sp(P.banda.margen)
         });
 
         const filas = o.filasDatos || [];
@@ -534,13 +546,56 @@
             const lado = Math.max(0, Math.floor((util - anchoDatos) / 2));
             content.push({
                 table: { widths: escalarAnchos([P.datos.anchoEtiqueta, 300], 8, anchoDatos), body: filas, dontBreakRows: true },
-                layout: layout('portadaDatos'),
+                layout: layout(filasCompactas ? 'portadaDatosCompacta' : 'portadaDatos'),
                 margin: [lado, 0, lado, 0]
             });
         }
 
         content.push({ text: '', pageBreak: 'after' });
         return content;
+    }
+
+
+    /** Largo (caracteres) del texto de una celda de la tabla de datos de la portada. */
+    function _largoCelda(c) {
+        const t = c && typeof c === 'object' && !Array.isArray(c) ? c.text : c;
+        if (Array.isArray(t)) return t.map(function (x) { return _largoCelda(x); }).reduce(function (a, x) { return a + x; }, 0);
+        return String(t == null ? '' : t).length;
+    }
+    /** Alto del logo de portada (pt): lo da la proporcion del PNG si se la puede leer; si no, se supone cuadrado. */
+    function _altoLogoPortada(logos, ancho) {
+        const l = logos && logos[0];
+        if (typeof l !== 'string') return ancho;
+        const m = /^data:image\/png;base64,([A-Za-z0-9+\/]{32})/.exec(l);
+        if (!m || typeof atob !== 'function') return ancho;
+        try { const b = atob(m[1]); const w = (b.charCodeAt(16) << 24 | b.charCodeAt(17) << 16 | b.charCodeAt(18) << 8 | b.charCodeAt(19)), h = (b.charCodeAt(20) << 24 | b.charCodeAt(21) << 16 | b.charCodeAt(22) << 8 | b.charCodeAt(23)); return w > 0 && h > 0 ? ancho * h / w : ancho; } catch (e) { return ancho; }
+    }
+
+    /** Portada con la hoja entera: si el alto estimado de la portada pasa del que tiene la hoja (la tabla de datos tiene 14-15 filas o
+     *  alguna muy larga) la ultima fila caia sola a la pagina 2. Solo en ese caso se achican los espacios entre bloques en proporcion
+     *  a lo que sobra y, si no alcanza, el relleno de las filas. Una portada que entra hoy queda IDENTICA (no se toca ni un punto).
+     *  El alto se estima con el mismo modelo que mide lo real: logo + bloques + filas (24,8 pt + 11,7 pt por renglon adicional). */
+    const PORTADA_ALTO_UTIL = 714, PORTADA_HOLGURA = 4, PORTADA_ESPACIOS = 116;
+    function portadaBloques(o) {
+        const base = _portadaBloques(o, 1, false);
+        const est = VS.paginacion && VS.paginacion.estimarAlto;
+        const filas = o.filasDatos || [];
+        if (o.compacta || !est || !filas.length) return base;
+        const util = o.anchoUtil || pagina.anchoUtil;
+        const fsDatos = portada.datos.fontSize;
+        const anchoDatos = o.anchoDatos || util;
+        const cpl = Math.max(20, (anchoDatos - portada.datos.anchoEtiqueta) * 0.9 - 8) / (fsDatos * 0.5 * 1.04);
+        const renglones = filas.reduce(function (a, f) { return a + Math.max(1, Math.ceil(_largoCelda(f[1]) / cpl)) - 1; }, 0);
+        const filasAlto = filas.length * 24.8 + renglones * 11.7;
+        const sinLogoNiTabla = base.filter(function (n) { return n && !n.image && !(n.table && Array.isArray(n.table.widths) && n.table.widths.length === 2); });
+        const logo = _altoLogoPortada(o.logos, portada.logoAncho);
+        const total = logo + 14 + (est(sinLogoNiTabla, util, 10) - 13) + filasAlto;
+        const sobra = total - (PORTADA_ALTO_UTIL - PORTADA_HOLGURA);
+        if (sobra <= 0) return base;
+        const ahorroEspacios = Math.min(sobra, PORTADA_ESPACIOS * 0.6);
+        const esc = 1 - ahorroEspacios / PORTADA_ESPACIOS;
+        const faltaFilas = sobra - ahorroEspacios;
+        return _portadaBloques(o, esc, faltaFilas > 0);
     }
 
     // ===== Indicadores (numeros clave) y barras de proporcion =====

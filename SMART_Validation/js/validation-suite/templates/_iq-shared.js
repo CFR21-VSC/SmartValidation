@@ -597,7 +597,9 @@
 
         // ===== Sección de RESULTADO — solo en informes =====
         if (informe) {
-            out.push({
+            // rotulo + caja de resultado + linea ejecutor/fecha/firma viajan juntos (un bloque chico e indivisible)
+            const bloqueResultado = [];
+            bloqueResultado.push({
                 text: 'Resultado de Ejecución:',
                 bold: true, color: C.primary, fontSize: T.tamano.cuerpo,
                 margin: [0, 6, 0, 6]
@@ -629,7 +631,7 @@
                 });
             }
 
-            out.push({
+            bloqueResultado.push({
                 table: {
                     widths: ['*'],
                     dontBreakRows: true,   // la caja de resultado (una sola fila, chica) no se parte entre dos paginas
@@ -644,7 +646,7 @@
             });
 
             // Línea ejecutor / fecha / firma
-            out.push({
+            bloqueResultado.push({
                 table: {
                     widths: ['*', '*', '*'],
                     body: [[
@@ -656,6 +658,7 @@
                 layout: T.layout('sinLineas'),
                 margin: [0, 0, 0, 6]
             });
+            out.push({ unbreakable: true, stack: bloqueResultado });
 
             // Evidencias del gestor
             if (tc.evidenciasGestor && tc.evidenciasGestor.length > 0) {
