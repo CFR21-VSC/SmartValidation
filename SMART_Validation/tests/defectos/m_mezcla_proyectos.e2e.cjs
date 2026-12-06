@@ -18,7 +18,7 @@ const PRUEBA = 'proj_prueba_alfa';
 const INICIAL = 'proj_initial_1700000000000';
 // PNG de 1x1 (todas las evidencias usan la misma imagen; lo que importa son las claves)
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const N_IMG = 8;
+const N_IMG = 20;
 
 const prueba = (pref, i, conImagen) => ({ id: `${pref}_t${i}`, tcId: `TC-${i}`, name: `Prueba ${pref} ${i}`, groupId: `${pref}_g1`, finalized: false,
   evidences: conImagen ? [{ uid: `u${i}`, step: 1, isEmpty: false, hasImage: true, description: 'captura' }] : [] });
@@ -96,6 +96,7 @@ const activoEn = (p) => p.evaluate(() => localStorage.getItem('vscActiveProjectI
     await p.reload({ waitUntil: 'load' });                // al abrir, reconciliarImagenes sube lo que falta (a los 3 s)
     await hasta(() => evEvidencia.n429 > 0, 25000, 200);
     await esperar(5500);
+    await hasta(() => evEvidencia.intentos.length >= N_IMG + 1, 40000, 500);
     ok(evEvidencia.n429 === 1, 'E3 el servidor (simulado) devolvio un 429 con Retry-After: 3 a la primera subida (intentos=' + evEvidencia.intentos.length + ')');
     // los pedidos que ya estaban en vuelo cuando llego el 429 (hasta 3 en paralelo) salieron antes de conocerlo: se miran los posteriores
     const despues429 = evEvidencia.intentos.filter(t => t > evEvidencia.t429 + 400);
@@ -103,6 +104,13 @@ const activoEn = (p) => p.evaluate(() => localStorage.getItem('vscActiveProjectI
     info(`E3 tras el 429: primer pedido nuevo a los ${primeraDespues === Infinity ? '(ninguno)' : primeraDespues + ' ms'}; maximo en paralelo ${evEvidencia.maxActivos}`);
     ok(primeraDespues >= 2700, '[CORRECTO] E3 tras un 429 no sale ningun pedido de imagen hasta pasado el Retry-After (' + primeraDespues + ' ms)');
     ok(evEvidencia.maxActivos <= 3, 'E3 como mucho 3 subidas de imagen en paralelo (' + evEvidencia.maxActivos + ')');
+    // Ritmo: las salidas de subidas de imagen (sin contar las que ya estaban en vuelo al llegar el 429) distan >= ~700 ms entre si
+    const salidas = evEvidencia.intentos.slice().sort((x, y) => x - y);
+    let minimo = Infinity; for (let i = 1; i < salidas.length; i++) minimo = Math.min(minimo, salidas[i] - salidas[i - 1]);
+    let maxMinuto = 0; for (let i = 0; i < salidas.length; i++) maxMinuto = Math.max(maxMinuto, salidas.filter(t => t >= salidas[i] && t < salidas[i] + 60000).length);
+    info(`E3 ${salidas.length} pedidos de imagen; separacion minima ${minimo} ms; maximo en 60 s: ${maxMinuto}`);
+    ok(salidas.length >= N_IMG && minimo >= 600, '[CORRECTO] E3 las subidas salen con ritmo propio (minimo ' + minimo + ' ms entre dos pedidos)');
+    ok(maxMinuto <= 90, '[CORRECTO] E3 como mucho 90 subidas de imagen iniciadas por minuto (' + maxMinuto + ')');
     const subidas = await hasta(async () => { const r = await H.getJson(`${s.base}/api/projects/${PRUEBA}/evidence?index=1`); const n = Object.keys((r.json && r.json.index) || {}).length; return n >= N_IMG ? n : 0; }, 40000, 1000);
     ok(!!subidas, '[CORRECTO] E3 pasada la espera, las ' + N_IMG + ' imagenes llegan al servidor (' + (subidas || 'no llegaron') + ')');
     evEvidencia.fallar = false;

@@ -79,11 +79,26 @@
   // pocas a la vez y, cuando el servidor contesta 429, TODAS esperan lo que diga Retry-After antes de seguir (en vez de que
   // cada una insista por su cuenta y se agote el cupo de los demás pedidos, como la lista de proyectos).
   const _MAX_SUBIDAS = 3;
+  // Ritmo propio: una subida iniciada cada ~700 ms (unas 85 por minuto como maximo), ademas de las 3 en paralelo. Una subida grande
+  // nunca llega sola al tope de 200 pedidos por minuto del servidor, que se comparte con la lista de proyectos y el resto.
+  const _GAP_SUBIDAS_MS = 700;
+  let _proxSalida = 0;
   let _subActivas = 0; const _subCola = [];
   let _pausaHasta = 0;                     // ms (Date.now) hasta cuando el servidor pidio no insistir
   const _esperaDe = (res) => Math.max(1, Math.min(120, parseFloat(res.headers.get("Retry-After")) || 5));
   function _pausarPor(segundos) { _pausaHasta = Math.max(_pausaHasta, Date.now() + segundos * 1000); }
   async function _esperarPausa() { for (;;) { const f = _pausaHasta - Date.now(); if (f <= 0) return; await new Promise((ok) => setTimeout(ok, f + 50)); } }
+  /** Espera el turno de salida: reserva el proximo hueco (uno cada _GAP_SUBIDAS_MS) y respeta la pausa pedida por el servidor. */
+  async function _turnoDeSalida() {
+    for (;;) {
+      await _esperarPausa();
+      const ahora = Date.now();
+      const t = Math.max(ahora, _proxSalida);
+      _proxSalida = t + _GAP_SUBIDAS_MS;
+      if (t > ahora) await new Promise((ok) => setTimeout(ok, t - ahora));
+      if (_pausaHasta <= Date.now()) return;
+    }
+  }
   function _tomarCupoSubida() {
     return new Promise((resolve) => {
       const dar = () => { _subActivas++; let libre = false; resolve(() => { if (libre) return; libre = true; _subActivas--; const sig = _subCola.shift(); if (sig) sig(); }); };
@@ -381,13 +396,14 @@
     return { rev: Number(r.data.rev) || 0, updated_at: r.data.updated_at };
   }
 
-  function _postSnapshot(projectId, snapshot, projectName, baseRev) {
+  function _postSnapshot(projectId, snapshot, projectName, baseRev, contentId) {
     if (_pestanaAtrasada()) return Promise.resolve({ status: 0, data: { ok: false, stale: true } });
     // Conflicto ya detectado para este proyecto: no seguir intentando hasta que el usuario
     // baje la versión del servidor (evita insistir en cada autoguardado).
     if (_conflicts[projectId]) return Promise.resolve({ status: 409, data: { ok: false, conflict: true } });
     const body = { snapshot: _sinDocs(snapshot), baseRev: Number(baseRev) || 0 };
     if (projectName) body.projectName = String(projectName);
+    if (contentId) body.contentProjectId = String(contentId);   // proyecto al que pertenece el contenido (el servidor lo contrasta con la ruta)
     const meta = {};
     return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot`, body, undefined, meta)
       .then(async (r) => {
@@ -423,21 +439,21 @@
   }
 
   /** Un ciclo de sincronización de un proyecto: por diferencias si hay base, completo si no. */
-  async function _syncOnce(projectId, snapshot, projectName, force) {
+  async function _syncOnce(projectId, snapshot, projectName, force, contentId) {
     if (_pestanaAtrasada()) return { status: 0, data: { ok: false, stale: true } };
     const base = _loadBase(projectId);
     const rev = Storage.getBaseRev(projectId);
     if (!base || !base.snap || Math.abs(base.rev - rev) > 1e-6) {
-      return _postSnapshot(projectId, snapshot, projectName, rev);   // sin base: guardado completo estricto
+      return _postSnapshot(projectId, snapshot, projectName, rev, contentId);   // sin base: guardado completo estricto
     }
     const delta = computeDelta(base.snap, snapshot);
     if (!force && !Object.keys(delta).length) return { status: 200, data: { ok: true, noop: true } };
     const r = await _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot/delta`,
-                              { baseRev: base.rev, changes: delta });
+                              Object.assign({ baseRev: base.rev, changes: delta }, contentId ? { contentProjectId: String(contentId) } : {}));
     if (!r) return null;
     if (r.status === 409 && r.data && r.data.needFull) {
       _clearBase(projectId);
-      return _postSnapshot(projectId, snapshot, projectName, rev);
+      return _postSnapshot(projectId, snapshot, projectName, rev, contentId);
     }
     if (r.status === 422 && r.data && r.data.violations) {
       // El servidor rechazó el cambio por violar las reglas de finalización (p. ej. carpeta finalizada con pruebas abiertas).
@@ -570,7 +586,7 @@
     const liberar = await _tomarCupoSubida();   // de a pocas en paralelo
     try {
       for (let intento = 0; ; intento++) {
-        await _esperarPausa();                  // si el servidor pidio esperar (429), no se sale hasta que pase
+        await _turnoDeSalida();                 // ritmo propio y, si el servidor pidio esperar (429), no se sale hasta que pase
         const ctl = new AbortController();
         const reloj = setTimeout(() => ctl.abort(), _TOPES.grande);   // subida de imagen: tope largo y explícito
         try {
@@ -607,24 +623,24 @@
      * Push snapshot to server. Returns a Promise — awaitable when called from createNew()
      * so the project appears on the server before reload. Also safe as fire-and-forget.
      */
-    syncSnapshot(projectId, snapshot, projectName, baseRev) {
+    syncSnapshot(projectId, snapshot, projectName, baseRev, contentId) {
       if (!projectId || !snapshot) return Promise.resolve(null);
       // Reintento encolado: lleva la revisión de cuando se guardó, se envía tal cual (sin fusionar con otras).
-      if (baseRev !== undefined && baseRev !== null) return _postSnapshot(projectId, snapshot, projectName, Number(baseRev));
+      if (baseRev !== undefined && baseRev !== null) return _postSnapshot(projectId, snapshot, projectName, Number(baseRev), contentId);
       // Subida "en vivo": una sola en vuelo por proyecto. Si llegan más mientras tanto, solo importa la
       // última, que se envía al terminar la actual con la revisión ya actualizada. Sin esto, dos subidas
       // seguidas salían con la misma base y la segunda se chocaba con la primera (conflicto falso).
       const q = _queues[projectId] || (_queues[projectId] = { busy: false, next: null, waiters: [] });
       if (q.busy) {
-        q.next = { snapshot, projectName };
+        q.next = { snapshot, projectName, contentId };
         return new Promise((res) => q.waiters.push(res));
       }
       q.busy = true;
       return (async () => {
-        let cur = { snapshot, projectName }, r = null;
+        let cur = { snapshot, projectName, contentId }, r = null;
         try {
           for (;;) {
-            r = await _postSnapshot(projectId, cur.snapshot, cur.projectName, Storage.getBaseRev(projectId));
+            r = await _postSnapshot(projectId, cur.snapshot, cur.projectName, Storage.getBaseRev(projectId), cur.contentId);
             if (!q.next || (r && r.status === 409)) break;
             cur = q.next; q.next = null;
           }
@@ -647,15 +663,15 @@
       const force = !!(opts && opts.force);
       const q = _dqueues[projectId] || (_dqueues[projectId] = { busy: false, next: null, waiters: [] });
       if (q.busy) {
-        q.next = { snapshot, projectName, force: force || (q.next && q.next.force) };
+        q.next = { snapshot, projectName, force: force || (q.next && q.next.force), contentId: opts && opts.contentProjectId };
         return new Promise((res) => q.waiters.push(res));
       }
       q.busy = true;
       return (async () => {
-        let cur = { snapshot, projectName, force }, r = null;
+        let cur = { snapshot, projectName, force, contentId: opts && opts.contentProjectId }, r = null;
         try {
           for (;;) {
-            r = await _syncOnce(projectId, cur.snapshot, cur.projectName, cur.force);
+            r = await _syncOnce(projectId, cur.snapshot, cur.projectName, cur.force, cur.contentId);
             if (!q.next || (r && r.status === 409)) break;
             cur = q.next; q.next = null;
           }

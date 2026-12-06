@@ -1230,7 +1230,7 @@ async function _retrySnapshotSync(payload) {
     if (!window.VS || !window.VS.Storage) return 'reintentar';
     // Si después de encolar esto ya se subió una copia propia más nueva, la encolada quedó obsoleta.
     if ((payload.baseRev || 0) < window.VS.Storage.getBaseRev(payload.projectId)) return 'ok';
-    const r = await window.VS.Storage.syncSnapshot(payload.projectId, payload.snapshot, payload.projectName, payload.baseRev || 0).catch(() => null);
+    const r = await window.VS.Storage.syncSnapshot(payload.projectId, payload.snapshot, payload.projectName, payload.baseRev || 0, payload.contentProjectId).catch(() => null);
     return _avisarFalloGuardado(r);   // 409: se descarta (el aviso de conflicto pide bajar la del servidor)
 }
 
@@ -1930,12 +1930,13 @@ document.addEventListener('DOMContentLoaded', async function () {
                 const srvRev0 = revInfo ? revInfo.rev : null;
                 const hayNuevo = srvRev0 !== null && srvRev0 > window.VS.Storage.getBaseRev(localId) + 0.001;
                 let snapLocal = null;
+                const _duenoCopia = window.ValidationSuite.projects.getActiveId();   // a quien pertenece la copia de trabajo, tomado al leerla
                 try { snapLocal = JSON.parse(window.VS.Storage.getCopiaMem(localId) || localStorage.getItem('vscTestsData_v3') || 'null'); } catch (_) {}
                 // El id se capturo antes de esperar a la red: si la pagina cambio de proyecto mientras tanto, la copia de trabajo
                 // ya es la del destino y NO se sube bajo el id de origen.
                 const _pmS = window.ValidationSuite.projects;
                 if (_pmS.getActiveId() !== localId || (_pmS.pestanaDesactualizada && _pmS.pestanaDesactualizada())) return;
-                if (snapLocal) await window.VS.Storage.syncProject(localId, snapLocal, undefined, { force: hayNuevo });
+                if (snapLocal) await window.VS.Storage.syncProject(localId, snapLocal, undefined, { force: hayNuevo, contentProjectId: _duenoCopia });
                 return;
             }
             // Consulta liviana: si la revisión del servidor es la que ya tenemos, no hay nada que

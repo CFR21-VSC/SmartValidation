@@ -276,8 +276,8 @@
             // serializa). baseRev se captura acá solo para el reintento encolado si falla.
             const baseRev = global.VS.Storage.getBaseRev(id);
             const _sync = global.VS.Storage.syncProject
-                ? global.VS.Storage.syncProject(id, snapshot, entry.name)
-                : global.VS.Storage.syncSnapshot(id, snapshot, entry.name);
+                ? global.VS.Storage.syncProject(id, snapshot, entry.name, { contentProjectId: id })   // id capturado junto con el contenido
+                : global.VS.Storage.syncSnapshot(id, snapshot, entry.name, undefined, id);
             _sync.then((r) => {
                 // 409 = copia atrasada: no se encola (reintentar no sirve; hay que bajar la del servidor).
                 if (r && r.status === 409) return;
@@ -288,11 +288,11 @@
                 // Con base de diferencias el próximo guardado reenvía lo pendiente solo: no hace falta encolar.
                 if (!(r && r.data && r.data.ok) && global.VS.Storage.hasDeltaBase && global.VS.Storage.hasDeltaBase(id)) return;
                 if (!(r && r.data && r.data.ok) && global._enqueuePendingSync) {
-                    global._enqueuePendingSync('snapshot', `snapshot:${id}`, { projectId: id, snapshot, projectName: entry.name, baseRev });
+                    global._enqueuePendingSync('snapshot', `snapshot:${id}`, { projectId: id, contentProjectId: id, snapshot, projectName: entry.name, baseRev });
                 }
             }).catch(() => {
                 if (global._enqueuePendingSync) {
-                    global._enqueuePendingSync('snapshot', `snapshot:${id}`, { projectId: id, snapshot, projectName: entry.name, baseRev });
+                    global._enqueuePendingSync('snapshot', `snapshot:${id}`, { projectId: id, contentProjectId: id, snapshot, projectName: entry.name, baseRev });
                 }
             });
         }
