@@ -23,8 +23,11 @@
 
         body {
             font-family: var(--sv-fuente);
-            background: var(--sv-marino);
+            background:
+                radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--sv-marino-2) 85%, transparent) 0%, transparent 62%),
+                linear-gradient(160deg, #081a31 0%, var(--sv-marino) 55%, #0e2a4c 100%);
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
             min-height: 100vh;
@@ -36,23 +39,23 @@
             background: var(--sv-superficie);
             border: 1px solid var(--sv-linea);
             border-top: 3px solid var(--sv-dorado);
-            border-radius: 8px;
-            padding: 40px 40px 32px;
+            border-radius: 12px;
+            padding: 40px 40px 28px;
             width: 100%;
-            max-width: 400px;
+            max-width: 408px;
             box-shadow: 0 16px 48px color-mix(in srgb, var(--sv-marino) 55%, transparent);
         }
 
         .logo { text-align: center; margin-bottom: 28px; }
         .logo-icon {
-            width: 56px; height: 56px;
+            width: 60px; height: 60px;
             background: var(--sv-marino);
-            border-radius: 12px;
+            border-radius: 14px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 26px;
             margin-bottom: 14px;
+            box-shadow: 0 6px 16px color-mix(in srgb, var(--sv-marino) 30%, transparent);
         }
         .logo-wordmark {
             font-size: 13px;
@@ -90,8 +93,8 @@
         input[type="text"],
         input[type="password"] {
             width: 100%;
-            min-height: 40px;
-            padding: 9px 12px;
+            min-height: 44px;
+            padding: 10px 12px;
             background: var(--sv-superficie);
             border: 1px solid var(--sv-linea);
             border-radius: 6px;
@@ -105,6 +108,30 @@
         input:focus {
             border-color: var(--sv-marino);
             box-shadow: 0 0 0 2px var(--sv-superficie), 0 0 0 4px var(--sv-marino);
+        }
+
+        /* Campo de contraseña con botón para verla */
+        .pw-wrap { position: relative; }
+        .pw-wrap input { padding-right: 46px; }
+        .ver-btn {
+            position: absolute; top: 2px; right: 2px; bottom: 2px;
+            width: 40px;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: transparent; border: 0; border-radius: 5px;
+            color: var(--sv-texto-suave);
+            cursor: pointer;
+        }
+        .ver-btn:hover { color: var(--sv-marino); background: var(--sv-fondo); }
+        .ver-btn:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: -2px; }
+        .ver-btn .ojo-tachado { display: none; }
+        .ver-btn[aria-pressed="true"] .ojo-tachado { display: block; }
+        .ver-btn[aria-pressed="true"] .ojo-abierto { display: none; }
+        .aviso-mayus {
+            display: none;
+            margin-top: 6px;
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--sv-atencion);
         }
 
         .error {
@@ -122,7 +149,7 @@
 
         .btn {
             width: 100%;
-            min-height: 42px;
+            min-height: 46px;
             padding: 10px;
             background: var(--sv-marino);
             border: 1px solid var(--sv-marino);
@@ -144,12 +171,18 @@
             margin-top: 24px;
             padding-top: 16px;
             border-top: 1px solid var(--sv-linea);
-            font-size: 13px;
+            font-size: 12px;
             color: var(--sv-texto-suave);
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 6px;
+        }
+        .pie-pagina {
+            margin-top: 18px;
+            font-size: 12px;
+            color: var(--sv-sobre-marino-suave);
+            letter-spacing: .3px;
         }
         .footer svg { flex-shrink: 0; }
         .footer svg rect { fill: var(--sv-texto-suave); }
@@ -167,17 +200,17 @@
             margin-bottom: 20px;
             line-height: 1.4;
         }
-        .pin-input {
-            letter-spacing: 6px;
-            font-size: 20px;
-            text-align: center;
-        }
     </style>
 </head>
 <body>
     <div class="card">
         <div class="logo">
-            <div class="logo-icon">⚗️</div>
+            <div class="logo-icon" aria-hidden="true">
+                <svg width="32" height="36" viewBox="0 0 32 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M16 2 L29 7 V19 C29 26.5 23.5 31.5 16 34 C8.5 31.5 3 26.5 3 19 V7 Z" stroke="#c8921a" stroke-width="2" stroke-linejoin="round"/>
+                    <path d="M10 18.5 L14.5 23 L22.5 13.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </div>
             <div class="logo-wordmark">DRP Assurance</div>
             <h1>SMART Validation</h1>
             <p>Gestión de Evidencias GxP</p>
@@ -193,9 +226,16 @@
         </div>
 
         <div class="field">
-            <label for="password">Contraseña / PIN</label>
-            <input type="password" id="password" placeholder="••••••••"
-                   autocomplete="current-password">
+            <label for="password">Contraseña</label>
+            <div class="pw-wrap">
+                <input type="password" id="password" placeholder="••••••••"
+                       autocomplete="current-password" aria-describedby="avisoMayus">
+                <button type="button" class="ver-btn" data-ver="password" aria-label="Mostrar la contraseña" aria-pressed="false" title="Mostrar la contraseña">
+                    <svg class="ojo-abierto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg class="ojo-tachado" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.200A10.3 10.3 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.200M6.3 6.8A17.3 17.3 0 0 0 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/></svg>
+                </button>
+            </div>
+            <div id="avisoMayus" class="aviso-mayus" role="status">Bloq Mayús está activado.</div>
         </div>
 
         <button class="btn" id="loginBtn" onclick="doLogin()">Iniciar sesión</button>
@@ -208,27 +248,25 @@
             <div id="changePwdFields">
                 <div class="field">
                     <label for="newPassword">Nueva contraseña</label>
+                    <div class="pw-wrap">
                     <input type="password" id="newPassword" placeholder="Mínimo 8 caracteres"
                            autocomplete="new-password">
+                <button type="button" class="ver-btn" data-ver="newPassword" aria-label="Mostrar la contraseña" aria-pressed="false" title="Mostrar la contraseña">
+                    <svg class="ojo-abierto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg class="ojo-tachado" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.200A10.3 10.3 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.200M6.3 6.8A17.3 17.3 0 0 0 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/></svg>
+                </button>
+                    </div>
                 </div>
                 <div class="field">
                     <label for="newPassword2">Confirmar contraseña</label>
+                    <div class="pw-wrap">
                     <input type="password" id="newPassword2" placeholder="Repetí la contraseña"
                            autocomplete="new-password">
-                </div>
-            </div>
-            <div id="changePinFields" style="display:none">
-                <div class="field">
-                    <label for="newPin">Nuevo PIN</label>
-                    <input type="password" id="newPin" placeholder="••••••" maxlength="8"
-                           inputmode="numeric" pattern="[0-9]*" class="pin-input"
-                           autocomplete="new-password">
-                </div>
-                <div class="field">
-                    <label for="newPin2">Confirmar PIN</label>
-                    <input type="password" id="newPin2" placeholder="••••••" maxlength="8"
-                           inputmode="numeric" pattern="[0-9]*" class="pin-input"
-                           autocomplete="new-password">
+                <button type="button" class="ver-btn" data-ver="newPassword2" aria-label="Mostrar la contraseña" aria-pressed="false" title="Mostrar la contraseña">
+                    <svg class="ojo-abierto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg class="ojo-tachado" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.200A10.3 10.3 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.200M6.3 6.8A17.3 17.3 0 0 0 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/></svg>
+                </button>
+                    </div>
                 </div>
             </div>
             <button class="btn" id="changeBtn" onclick="doChangeCredentials()">Guardar y continuar</button>
@@ -239,14 +277,14 @@
                 <rect x="1" y="6" width="10" height="8" rx="1.5" fill="#5a7a96"/>
                 <path d="M3 6V4a3 3 0 016 0v2" stroke="#5a7a96" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
-            Administradores: contraseña · Clientes: PIN numérico
+            Acceso solo para personal autorizado
         </div>
     </div>
+    <div class="pie-pagina">DRP Assurance · Validación de sistemas computarizados</div>
 
     <script>
         // Si el servidor redirigio aca dentro de un iframe (sesion vencida), se abre en la ventana de arriba.
         try { if (window.top !== window.self) window.top.location.replace(window.location.href); } catch (_) {}
-        let _pendingRole = null;
         const _mobileToken = new URLSearchParams(window.location.search).get('mobile') || '';
         // Solo rutas internas: un 'next' con otro sitio, '//', barras invertidas o 'javascript:' se descarta
         function _destinoInterno(n) {
@@ -258,7 +296,8 @@
 
         document.addEventListener('keydown', function(e) {
             if (e.key !== 'Enter') return;
-            if (document.getElementById('changePanel').style.display !== 'none') {
+            if (e.target && e.target.closest && e.target.closest('.ver-btn')) return;   // Enter sobre el ojo solo muestra u oculta
+            if (document.getElementById('changePanel').style.display === 'block') {
                 doChangeCredentials();
             } else {
                 doLogin();
@@ -272,6 +311,7 @@
             const btn      = document.getElementById('loginBtn');
 
             errorBox.style.display = 'none';
+            _ocultarContrasenas();
 
             if (!username || !password) {
                 return showError('Completá usuario y contraseña.');
@@ -290,7 +330,6 @@
                 const data = await res.json();
                 if (data.ok) {
                     if (data.must_change) {
-                        _pendingRole = data.role;
                         ['username','password'].forEach(id => {
                             const el = document.getElementById(id);
                             if (el) el.closest('.field').style.display = 'none';
@@ -298,12 +337,8 @@
                         document.getElementById('loginBtn').style.display = 'none';
                         document.querySelector('.footer').style.display   = 'none';
                         document.getElementById('changePanel').style.display = 'block';
-                        if (data.role === 'client') {
-                            document.getElementById('changePwdFields').style.display = 'none';
-                            document.getElementById('changePinFields').style.display = 'block';
-                        }
                     } else {
-                        window.location.replace(data.role === 'client' ? '/firmas/' : _nextUrl);
+                        window.location.replace(_nextUrl);
                     }
                 } else {
                     showError(data.error || 'Credenciales incorrectas. Intentá de nuevo.');
@@ -325,31 +360,17 @@
             btn.textContent = 'Guardando...';
 
             let body;
-            if (_pendingRole === 'client') {
-                const pin  = document.getElementById('newPin').value;
-                const pin2 = document.getElementById('newPin2').value;
-                if (!pin || !/^\d{6,8}$/.test(pin)) {
-                    showError('El PIN debe tener entre 6 y 8 dígitos numéricos.');
-                    btn.disabled = false; btn.textContent = 'Guardar y continuar'; return;
-                }
-                if (pin !== pin2) {
-                    showError('Los PINs no coinciden.');
-                    btn.disabled = false; btn.textContent = 'Guardar y continuar'; return;
-                }
-                body = { new_pin: pin };
-            } else {
-                const pw  = document.getElementById('newPassword').value;
-                const pw2 = document.getElementById('newPassword2').value;
-                if (!pw || pw.length < 8) {
-                    showError('La contraseña debe tener al menos 8 caracteres.');
-                    btn.disabled = false; btn.textContent = 'Guardar y continuar'; return;
-                }
-                if (pw !== pw2) {
-                    showError('Las contraseñas no coinciden.');
-                    btn.disabled = false; btn.textContent = 'Guardar y continuar'; return;
-                }
-                body = { new_password: pw };
+            const pw  = document.getElementById('newPassword').value;
+            const pw2 = document.getElementById('newPassword2').value;
+            if (!pw || pw.length < 8) {
+                showError('La contraseña debe tener al menos 8 caracteres.');
+                btn.disabled = false; btn.textContent = 'Guardar y continuar'; return;
             }
+            if (pw !== pw2) {
+                showError('Las contraseñas no coinciden.');
+                btn.disabled = false; btn.textContent = 'Guardar y continuar'; return;
+            }
+            body = { new_password: pw };
 
             try {
                 const res = await fetch('/auth/change-credentials', {
@@ -360,7 +381,7 @@
                 });
                 const data = await res.json();
                 if (data.ok) {
-                    window.location.replace(_pendingRole === 'client' ? '/firmas/' : _nextUrl);
+                    window.location.replace(_nextUrl);
                 } else {
                     showError(data.error || 'Error al guardar. Intentá de nuevo.');
                     btn.disabled = false; btn.textContent = 'Guardar y continuar';
@@ -369,6 +390,31 @@
                 showError('Error de conexión.');
                 btn.disabled = false; btn.textContent = 'Guardar y continuar';
             }
+        }
+
+        // Botón del ojo: muestra u oculta lo escrito en su campo. No guarda ni envía nada.
+        document.querySelectorAll('.ver-btn').forEach(function (b) {
+            b.addEventListener('click', function () {
+                const campo = document.getElementById(b.dataset.ver);
+                if (!campo) return;
+                const ver = campo.type === 'password';
+                campo.type = ver ? 'text' : 'password';
+                b.setAttribute('aria-pressed', ver ? 'true' : 'false');
+                const t = ver ? 'Ocultar la contraseña' : 'Mostrar la contraseña';
+                b.setAttribute('aria-label', t); b.title = t;
+                campo.focus();
+            });
+        });
+        // Aviso de Bloq Mayús mientras se escribe la contraseña.
+        (function () {
+            const campo = document.getElementById('password'), aviso = document.getElementById('avisoMayus');
+            function ver(e) { if (e.getModifierState) aviso.style.display = e.getModifierState('CapsLock') ? 'block' : 'none'; }
+            campo.addEventListener('keydown', ver); campo.addEventListener('keyup', ver);
+            campo.addEventListener('blur', function () { aviso.style.display = 'none'; });
+        })();
+        // La contraseña vuelve a quedar oculta antes de enviarla (así el navegador la trata como contraseña).
+        function _ocultarContrasenas() {
+            document.querySelectorAll('.ver-btn[aria-pressed="true"]').forEach(function (b) { b.click(); });
         }
 
         function showError(msg) {

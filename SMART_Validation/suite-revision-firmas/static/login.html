@@ -200,6 +200,21 @@
         30%  { opacity: 1; }
         100% { transform: translate(-30%, -30%) rotate(-15deg); opacity: 0; }
     }
+
+    /* Campo de contraseña con botón para verla */
+    .rf-pw-wrap { position: relative; }
+    .rf-pw-wrap .rf-input { padding-right: 46px; }
+    .rf-ver-btn {
+        position: absolute; top: 2px; right: 2px; bottom: 2px; width: 40px;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: transparent; border: 0; border-radius: 5px;
+        color: inherit; opacity: .65; cursor: pointer;
+    }
+    .rf-ver-btn:hover { opacity: 1; }
+    .rf-ver-btn:focus-visible { outline: 2px solid #C8921A; outline-offset: -2px; opacity: 1; }
+    .rf-ver-btn .ojo-tachado { display: none; }
+    .rf-ver-btn[aria-pressed="true"] .ojo-tachado { display: block; }
+    .rf-ver-btn[aria-pressed="true"] .ojo-abierto { display: none; }
 </style>
 </head>
 <body>
@@ -361,7 +376,13 @@
                 </div>
                 <div class="rf-field">
                     <label class="rf-label" for="password">Contraseña</label>
-                    <input class="rf-input" type="password" id="password" name="password" autocomplete="current-password" required>
+                    <div class="rf-pw-wrap">
+                        <input class="rf-input" type="password" id="password" name="password" autocomplete="current-password" required>
+                        <button type="button" class="rf-ver-btn" id="ver-password" aria-label="Mostrar la contraseña" aria-pressed="false" title="Mostrar la contraseña">
+                            <svg class="ojo-abierto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                            <svg class="ojo-tachado" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.2A10.3 10.3 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.2M6.3 6.8A17.3 17.3 0 0 0 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+                        </button>
+                    </div>
                 </div>
 
                 <button type="submit" class="rf-btn" id="submit-btn" style="width:100%;">Ingresar</button>
@@ -387,8 +408,23 @@ if (new URLSearchParams(location.search).get('idle') === '1') {
     errorBox.classList.add('visible');
 }
 
+// Botón del ojo: muestra u oculta la contraseña escrita. No guarda ni envía nada.
+const verBtn = document.getElementById('ver-password');
+function setVerPassword(ver) {
+    const campo = document.getElementById('password');
+    campo.type = ver ? 'text' : 'password';
+    verBtn.setAttribute('aria-pressed', ver ? 'true' : 'false');
+    const t = ver ? 'Ocultar la contraseña' : 'Mostrar la contraseña';
+    verBtn.setAttribute('aria-label', t); verBtn.title = t;
+}
+verBtn.addEventListener('click', () => {
+    setVerPassword(document.getElementById('password').type === 'password');
+    document.getElementById('password').focus();
+});
+
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    setVerPassword(false);
     errorBox.classList.remove('visible');
     errorBox.textContent = '';
 
