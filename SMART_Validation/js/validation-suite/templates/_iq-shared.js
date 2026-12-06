@@ -632,6 +632,7 @@
             out.push({
                 table: {
                     widths: ['*'],
+                    dontBreakRows: true,   // la caja de resultado (una sola fila, chica) no se parte entre dos paginas
                     body: [[{
                         stack: stack,
                         fillColor: est.bg,

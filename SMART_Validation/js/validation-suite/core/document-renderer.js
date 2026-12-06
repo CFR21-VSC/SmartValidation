@@ -156,6 +156,9 @@
     // ====================================================================
     var PAG_ALTO_UTIL = 714;                       // 842 - margenes (78 + 50)
     var PAG_MAX_BLOQUE = Math.round(PAG_ALTO_UTIL * 0.47);
+    var PAG_MAX_ROTULO = 335;                     // un rotulo con su bloque se mantienen juntos mientras el par no pase de este alto
+    var PAG_MAX_FILA_SUB = 80;                    // tabla con subencabezados de grupo: con filas mas altas el hueco al pie y el subencabezado huerfano cuestan mas que el corte
+    var PAG_NEC_ROTULO = 45;                      // rotulo + bloque que presenta: solo si el par es chico (cada par agrega un hueco al pie)
     var PAG_MAX_FILA = Math.round(PAG_ALTO_UTIL * 0.47);
 
     function _pagMargen(n) {
@@ -220,8 +223,24 @@
             return max + 10;
         });
     }
+    /** Una celda que ocupa TODO el ancho de la tabla (subencabezado de grupo): no mezcla filas, se puede tratar como una fila mas. */
+    function _celdaAnchoCompleto(c, ncols) { return c && c.colSpan > 1 && c.colSpan >= ncols; }
+    /** Tabla con celdas combinadas que NO sean subencabezados de ancho completo (esas si traban dontBreakRows en pdfMake). */
     function _pagTablaConSpan(t) {
-        return t.body.some(function (f) { return Array.isArray(f) && f.some(function (c) { return c && (c.colSpan > 1 || c.rowSpan > 1); }); });
+        var ncols = Array.isArray(t.widths) ? t.widths.length : 0;
+        return t.body.some(function (f) { return Array.isArray(f) && f.some(function (c) { return c && ((c.colSpan > 1 && !_celdaAnchoCompleto(c, ncols)) || c.rowSpan > 1); }); });
+    }
+
+    /** Tabla con algun subencabezado de ancho completo. */
+    function _pagConSubencabezado(t) {
+        var ncols = Array.isArray(t.widths) ? t.widths.length : 0;
+        return t.body.some(function (f) { return Array.isArray(f) && f.some(function (c) { return _celdaAnchoCompleto(c, ncols); }); });
+    }
+
+    /** Texto corto que termina en «:» y presenta el bloque que sigue (rotulo). */
+    function _esRotulo(n) {
+        return !!n && typeof n === 'object' && typeof n.text === 'string' && !n.table && !n.stack && !n.headlineLevel && !n.pageBreak
+            && /^(Resultado de Ejecución|Criterios de verificación):\s*$/.test(n.text);
     }
 
     /** Altura minima que necesita un bloque para empezar en una pagina sin quedar cortado de forma fea (encabezado + primera fila, o los primeros renglones). */
@@ -259,6 +278,21 @@
     function ajustarPaginacion(nodes, w, anidada, dentroUnbreakable) {
         if (!Array.isArray(nodes)) return;
         w = w || 511;
+        // Un rotulo suelto («Resultado de Ejecución:», «Criterios de verificación:») va junto con el bloque que presenta: si el par
+        // es chico se lo envuelve en un unbreakable (no puede quedar el rotulo al pie y su contenido en la pagina siguiente).
+        if (!anidada && !dentroUnbreakable) {
+            for (var i = 0; i < nodes.length - 1; i++) {
+                var rot = nodes[i], sig = nodes[i + 1];
+                if (_esRotulo(rot) && sig && typeof sig === 'object' && !sig.headlineLevel && !sig.unbreakable && !sig.pageBreak
+                        && estimarAlto([rot, sig], w, 10) <= PAG_MAX_ROTULO) {
+                    nodes.splice(i, 2, { unbreakable: true, stack: [rot, sig] });
+                } else if (_esRotulo(rot) && /^Resultado/.test(rot.text) && sig && typeof sig === 'object' && !sig.headlineLevel && !sig.pageBreak) {
+                    // el par es grande: no se lo puede mantener entero, pero el rotulo se trata como un titulo (headlineLevel 3) para que
+                    // no quede al pie con lo que presenta en la pagina siguiente (lo resuelve pageBreakBefore con la necesidad anotada abajo)
+                    rot.headlineLevel = 3;
+                }
+            }
+        }
         nodes.forEach(function (n) {
             if (!n || typeof n !== 'object') return;
             // el callback pageBreakBefore no es fiable dentro de un unbreakable (pdfMake parte el bloque y pierde su resto): el bloque ya viaja entero
@@ -270,8 +304,9 @@
             if (n.table && Array.isArray(n.table.body)) {
                 var t = n.table, hs = _pagFilas(t, wi, n.fontSize || 10), maxFila = hs.reduce(function (a, x) { return Math.max(a, x); }, 0);
                 var puedeIndivisible = maxFila <= PAG_MAX_FILA;
-                if (t.dontBreakRows && !puedeIndivisible) { t.dontBreakRows = false; delete t.keepWithHeaderRows; }
-                else if (t.dontBreakRows === undefined && !anidada && !bloqueado && t.body.length > 1 && puedeIndivisible && !_pagTablaConSpan(t)) t.dontBreakRows = true;
+                if (t.dontBreakRows && (!puedeIndivisible || (_pagConSubencabezado(t) && maxFila > PAG_MAX_FILA_SUB))) { t.dontBreakRows = false; delete t.keepWithHeaderRows; }
+                else if (t.dontBreakRows === undefined && !anidada && !bloqueado && t.body.length > 1 && puedeIndivisible && !_pagTablaConSpan(t)
+                        && !(_pagConSubencabezado(t) && maxFila > PAG_MAX_FILA_SUB)) t.dontBreakRows = true;
                 // el encabezado no queda solo al pie de una pagina con sus filas en la siguiente: se lo mantiene con la primera fila
                 // de datos siempre que ESA fila sea chica (el grupo encabezado + fila no puede pasar de una pagina)
                 if (!anidada && !bloqueado && t.headerRows === 1 && t.body.length > 1 && t.keepWithHeaderRows === undefined && !_pagTablaConSpan(t) && (hs[0] + hs[1]) <= PAG_MAX_FILA) t.keepWithHeaderRows = 1;
@@ -300,12 +335,11 @@
                     // se acumulan los bloques siguientes mientras sean cortos (introduccion, nota): el primero grande tambien tiene que entrar
                     if (typeof h !== 'object' || h.unbreakable || h.table || estimarAlto(h, w, 10) >= 45) break;
                 }
-                // pdfMake entrega a pageBreakBefore una copia con pocas propiedades (text, style, headlineLevel...) y un `id` en un titulo
-                // le cambia la maquetacion (cuelga la ejecucion): la cifra viaja en una tabla de VS.tema indexada por el texto del titulo.
-                if (hay && typeof n.text === 'string' && VS.tema && VS.tema.necesidadTitulos) {
-                    var t0 = VS.tema.necesidadTitulos;
-                    t0[n.text] = Math.max(t0[n.text] || 0, Math.round(total));
-                }
+                // pdfMake entrega a pageBreakBefore una copia con pocas propiedades (text, style, headlineLevel...); un `id` en el titulo
+                // cuelga la maquetacion y una tabla global por texto se contaminaba entre documentos (el Libro y los tests renderizan varios).
+                // La cifra viaja en el propio headlineLevel del titulo: nivel (1-9) + 10 x puntos que necesita lo que le sigue.
+                if (hay && n.headlineLevel === 3 && typeof n.text === "string" && /:\s*$/.test(n.text)) total = Math.min(total, PAG_NEC_ROTULO);
+                if (hay) n.headlineLevel = (n.headlineLevel % 10) + 10 * Math.round(total);
             });
         }
     }
@@ -333,7 +367,7 @@
                     while (widthsLen > 0 && row.length < widthsLen) row.push({});
                     return row.map(function (cell) {
                         if (cell === undefined || cell === null) return {};
-                        if (cell && cell.colSpan && cell.colSpan > 1) hasColSpan = true;
+                        if (cell && cell.colSpan && cell.colSpan > 1 && !(widthsLen > 0 && cell.colSpan >= widthsLen)) hasColSpan = true;   // un subencabezado de ancho completo no traba dontBreakRows
                         return cell;
                     });
                 });

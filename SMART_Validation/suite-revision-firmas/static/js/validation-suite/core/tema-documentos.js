@@ -621,16 +621,13 @@
      * a la pagina siguiente y el titulo se queda huerfano; entonces se lo pasa tambien. Si el titulo ya esta arriba de
      * una pagina nueva no se vuelve a saltar (evita una pagina en blanco).
      */
-    /** texto del titulo -> alto (pt) que necesita lo que le sigue; lo llena ajustarPaginacion (document-renderer.js). */
-    const necesidadTitulos = {};
-
     function _titulosAlPie(actual, siguientes, umbral, margenContenido, finCuerpo) {
         if (!actual.headlineLevel || !actual.startPosition) return false;
         const top = actual.startPosition.top;
         if (top > umbral) return true;
         if (top <= pagina.margenes[1] + 60) return false;       // ya esta arriba de una pagina: no se salta de nuevo
-        // el documento anota (ajustarPaginacion, en document-renderer.js) lo que necesita el contenido que sigue, por texto del titulo: si no entra en lo que queda, el titulo pasa
-        const nec = necesidadTitulos[String(actual.text)];
+        // el documento anota en el headlineLevel lo que necesita el contenido que sigue: si no entra en lo que queda, el titulo pasa
+        const nec = Math.floor(actual.headlineLevel / 10);   // lo anota ajustarPaginacion (document-renderer.js): nivel + 10 x necesidad
         if (nec && top + 38 + nec > finCuerpo) return true;
         const resto = (siguientes || []).filter(function (s) { return s && !s.headlineLevel; });
         if (!resto.length) return true;                          // nada de lo que sigue entra en esta pagina
@@ -653,7 +650,6 @@
 
     VS.tema = {
         version: 'drp-2026-12',
-        necesidadTitulos: necesidadTitulos,
         color: color,
         tamano: tamano,
         pagina: pagina,
