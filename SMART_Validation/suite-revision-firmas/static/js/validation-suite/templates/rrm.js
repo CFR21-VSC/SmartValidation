@@ -7,20 +7,17 @@
    coloreado (CUMPLE/PARCIAL/GAP/N/A) y trazabilidad bidireccional a RA
    y TC-OQ.
 
-   Estructura tipica del RRM:
-   1. Proposito
-   2. Alcance
-   3. Responsabilidades
-   4. Definiciones
-   5. Metodologia de Mapeo (5 dimensiones)
-   6. Matrices de Cumplimiento (1 tabla-norma por dimension)
-   7. Analisis de Brechas (GAP Analysis) — solo si hay GAPs
+   Estructura del RRM (formato unico):
+   1. Proposito y alcance (texto + lista incluido/excluido)
+   2. Metodologia de mapeo
+   3. Una matriz de cumplimiento (tabla-norma) por marco: ANMAT Disp.
+      4159/2023 Anexo 6, 21 CFR Part 11, EU GMP Annex 11, GAMP 5
+   4. Analisis de brechas regulatorias (solo si hay GAPs)
       - Tabla resumen de GAPs
       - Tarjeta detallada por cada GAP (tarjeta-gap-rrm)
-   8. Resumen de Cumplimiento (totales por norma)
-   9. Conclusion + Decision formal
-   10. Referencias
-   11. Firmas
+   5. Resumen de cumplimiento por marco normativo
+   6. Conclusion normativa (caja-conclusion)
+   La portada y el bloque de firmas los arma el motor comun del documento.
 
    Tipos de seccion soportados:
    - Todos los compartidos
@@ -166,7 +163,8 @@
                 keepWithHeaderRows: 1
             },
             layout: tb.vsTableLayoutDense(),
-            margin: [0, 0, 0, 12]
+            margin: [0, 0, 0, 12],
+            pegarSubencabezados: true   // cada franja de grupo viaja con su primera fila (ver _pagPartirPorGrupos en document-renderer.js)
         });
 
         return out;
@@ -254,44 +252,51 @@
 
         addRow('Acción Requerida', sec.accion);
 
-        // Tabla de campos
-        const cuerpoTabla = {
+        // Si la tarjeta es mas alta que una pagina no puede ser un bloque indivisible; entonces se pegan los extremos: el encabezado
+        // viaja con la primera fila de campos y, cuando hay firma formal, la ultima fila viaja con la franja. Asi ni el encabezado
+        // queda solo al pie de una pagina ni la franja queda sola (o partida) al comienzo de la siguiente.
+        const layoutCampos = T.layoutCaja(C.border, 0.5, 'todo');
+        const tablaCampos = (filas) => ({
+            table: { widths: [110, '*'], body: filas, dontBreakRows: true },
+            layout: layoutCampos
+        });
+        const franja = {
             table: {
-                widths: [110, '*'],
-                body: rows,
+                widths: ['*'],
+                body: [[{
+                    text: 'REQUIERE FIRMA FORMAL DEL PROCESS OWNER + GERENTE QA',
+                    bold: true,
+                    fontSize: T.tamano.cuerpo,
+                    color: T.color.error,
+                    fillColor: T.color.fondoAviso,
+                    alignment: 'center',
+                    margin: [10, 6, 10, 6]
+                }]],
                 dontBreakRows: true
             },
-            layout: T.layoutCaja(C.border, 0.5, 'todo')
+            layout: T.layoutCaja(T.color.error, 1, 'lr'),
+            margin: [0, 4, 0, 0]
+        };
+        const requiereFirma = sec.requiereFirma === true;
+        const cabecera = {
+            table: { widths: ['*'], body: [[headerCell]] },
+            layout: 'noBorders',
+            margin: [0, 0, 0, 0]
         };
 
-        // Flag "REQUIERE FIRMA FORMAL"
-        const childrenStack = [
-            {
-                table: { widths: ['*'], body: [[headerCell]] },
-                layout: 'noBorders',
-                margin: [0, 0, 0, 0]
-            },
-            cuerpoTabla
-        ];
-
-        if (sec.requiereFirma === true) {
-            childrenStack.push({
-                table: {
-                    widths: ['*'],
-                    body: [[{
-                        text: 'REQUIERE FIRMA FORMAL DEL PROCESS OWNER + GERENTE QA',
-                        bold: true,
-                        fontSize: T.tamano.cuerpo,
-                        color: T.color.error,
-                        fillColor: T.color.fondoAviso,
-                        alignment: 'center',
-                        margin: [10, 6, 10, 6]
-                    }]]
-                },
-                layout: T.layoutCaja(T.color.error, 1, 'lr'),
-                margin: [0, 4, 0, 0]
-            });
+        const primera = rows.length ? [rows.shift()] : null;
+        const ultima = requiereFirma && rows.length ? [rows.pop()] : null;
+        const childrenStack = [];
+        if (primera) {
+            const cabeza = [cabecera, tablaCampos(primera)];
+            if (requiereFirma && !ultima && !rows.length) cabeza.push(franja);
+            childrenStack.push({ unbreakable: true, stack: cabeza });
+        } else {
+            childrenStack.push(cabecera);
         }
+        if (rows.length) childrenStack.push(tablaCampos(rows));
+        if (ultima) childrenStack.push({ unbreakable: true, stack: [tablaCampos(ultima), franja] });
+        else if (requiereFirma && !(primera && !rows.length)) childrenStack.push(franja);
 
         out.push({
             unbreakable: true,
