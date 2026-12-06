@@ -531,6 +531,7 @@
                 out.push({
                     table: {
                         widths: ['*'],
+                        dontBreakRows: String(tc.criterioAceptacion).length <= 110,   // franja corta de una fila: si no entra entera pasa completa (pdfMake dibujaba su relleno al pie y la fila seguia en la pagina siguiente)
                         body: [[{
                             text: [
                                 { text: 'Criterio de aceptación: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
@@ -550,6 +551,7 @@
                 out.push({
                     table: {
                         widths: ['*'],
+                        dontBreakRows: true,
                         body: [[{
                             text: [
                                 { text: 'Resultado observado: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },
@@ -580,6 +582,7 @@
                 out.push({
                     table: {
                         widths: ['*'],
+                        dontBreakRows: true,   // franja corta de una fila: pasa entera
                         body: [[{
                             text: [
                                 { text: 'Evidencia esperada: ', bold: true, color: C.primary, fontSize: T.tamano.tabla },

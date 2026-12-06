@@ -191,6 +191,47 @@ const paginaDe = (pags, marca) => pags.findIndex(p => p.includes(marca));
       ok(sepFirma.length === 0, 'la linea Ejecutor / Fecha / Firma no queda sola arriba de una pagina (separada de su caja)' + (sepFirma.length ? ' (' + sepFirma.slice(0, 5).join(' ') + ')' : ''));
       ok(rotuloSolo.length === 0, 'ningun rotulo (Resultado / Criterios / Hallazgos) queda como ultima linea de una pagina' + (rotuloSolo.length ? ' (' + rotuloSolo.slice(0, 5).join(' ') + ')' : ''));
     }
+    // 7: «resto de caja»: la franja de una fila (criterio de aceptacion, evidencia esperada, resultado observado) que no entra al pie
+    // pasa ENTERA a la pagina siguiente; antes pdfMake dibujaba un trozo de su relleno (unos 10 pt) pegado al margen inferior.
+    // Se detecta por dibujo con PyMuPDF (si no esta instalado la comprobacion se omite): un relleno ancho y bajo sin texto encima.
+    {
+      const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+      let hayFitz = true;
+      try { cp.execFileSync('python', ['-c', 'import fitz'], { stdio: 'ignore' }); } catch (e) { hayFitz = false; }
+      if (!hayFitz) console.log('OMITIDA comprobacion de dibujo (PyMuPDF no instalado)');
+      else {
+        const iiq = M.leerFixture('iiq-drp-sis-001');
+        const tcSec = iiq.secciones.find(x => x.tipo === 'tabla-test-case');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-resto-'));
+        const resto = [];
+        try {
+          for (let k = 0; k <= 62; k += 2) {
+            const doc = JSON.parse(JSON.stringify(iiq));
+            doc.secciones = [
+              { tipo: 'texto', titulo: 'RELLENO', bloques: [{ texto: Array.from({ length: k }, (_, i) => 'Linea de relleno ' + i).join('\n') }] },
+              Object.assign({}, tcSec, { tcs: tcSec.tcs.slice(0, 6).map(t => Object.assign({}, t, { criterioAceptacion: 'Criterio corto de aceptacion del caso.', evidenciaEsperada: 'Captura de pantalla del resultado del caso.', criterioObservado: 'Observado conforme al criterio.' })) })
+            ];
+            const r = await m.dibujar(doc);
+            if (!r.ok) throw new Error('no dibuja resto/' + k + ': ' + r.error);
+            fs.writeFileSync(path.join(dir, 'k' + k + '.pdf'), r.buffer);
+          }
+          const py = [
+            'import fitz,sys,glob,os',
+            "for f in sorted(glob.glob(os.path.join(sys.argv[1],'*.pdf'))):",
+            ' d=fitz.open(f)',
+            ' for i,pg in enumerate(d):',
+            '  if i==0: continue',
+            "  tb=pg.get_text('blocks')",
+            '  for x in pg.get_drawings():',
+            "   r=x['rect']",
+            "   if x.get('fill') is not None and r.width>300 and 1.5<r.height<14 and r.y0>70 and not any(b[3]>r.y0+1 and b[1]<r.y1-1 for b in tb): print(os.path.basename(f)+':p'+str(i+1))"
+          ].join(String.fromCharCode(10));
+          const out = cp.execFileSync('python', ['-c', py, dir], { encoding: 'utf8' }).trim();
+          if (out) resto.push(...out.split(String.fromCharCode(10)).map(x => x.trim()).filter(Boolean));
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+        ok(resto.length === 0, 'ningun relleno de caja queda solo (sin texto) al pie de una pagina' + (resto.length ? ' (' + resto.length + ': ' + resto.slice(0, 5).join(' ') + ')' : ''));
+      }
+    }
     // 4: la necesidad de un titulo viaja EN el titulo; lo que se armo antes para otro documento (titulo del mismo texto) no la cambia
     {
       const r = await m.page.evaluate(([doc]) => {
