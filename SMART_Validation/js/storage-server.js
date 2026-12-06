@@ -75,6 +75,22 @@
     });
   }
 
+  // Subidas de imagen: el servidor da 200 pedidos por minuto en total (compartidos con todo lo demás). Las subidas salen de a
+  // pocas a la vez y, cuando el servidor contesta 429, TODAS esperan lo que diga Retry-After antes de seguir (en vez de que
+  // cada una insista por su cuenta y se agote el cupo de los demás pedidos, como la lista de proyectos).
+  const _MAX_SUBIDAS = 3;
+  let _subActivas = 0; const _subCola = [];
+  let _pausaHasta = 0;                     // ms (Date.now) hasta cuando el servidor pidio no insistir
+  const _esperaDe = (res) => Math.max(1, Math.min(120, parseFloat(res.headers.get("Retry-After")) || 5));
+  function _pausarPor(segundos) { _pausaHasta = Math.max(_pausaHasta, Date.now() + segundos * 1000); }
+  async function _esperarPausa() { for (;;) { const f = _pausaHasta - Date.now(); if (f <= 0) return; await new Promise((ok) => setTimeout(ok, f + 50)); } }
+  function _tomarCupoSubida() {
+    return new Promise((resolve) => {
+      const dar = () => { _subActivas++; let libre = false; resolve(() => { if (libre) return; libre = true; _subActivas--; const sig = _subCola.shift(); if (sig) sig(); }); };
+      if (_subActivas < _MAX_SUBIDAS) dar(); else _subCola.push(dar);
+    });
+  }
+
   // ── Estado de la conexión con el servidor (paso 1.6: reconexión efectiva) ─────────────────────────
   // 'caida' = el último pedido no llegó (error de red o 502/504 del proxy) o el navegador dijo que no hay red. Mientras está
   // caída se sondea /health cada 5 s; apenas responde (o llega cualquier pedido) se pasa a 'ok' y se avisa con el evento
@@ -147,6 +163,7 @@
         _handleUnauthorized(errData);
         return null;
       }
+      if (res.status === 429) _pausarPor(_esperaDe(res));   // las subidas de imagen esperan lo que pidio el servidor
       // El 429 del servidor viene sin cuerpo: antes res.json() fallaba y se informaba "servidor no disponible".
       const json = await res.json().catch(() => ({}));
       return { status: res.status, data: json };
@@ -550,20 +567,28 @@
 
   /** PUT/POST binario (misma política de 401 que _apiFetch). null si no se pudo contactar al servidor. */
   async function _apiBinary(method, path, body, headers) {
-    const ctl = new AbortController();
-    const reloj = setTimeout(() => ctl.abort(), _TOPES.grande);   // subida de imagen: tope largo y explícito
+    const liberar = await _tomarCupoSubida();   // de a pocas en paralelo
     try {
-      const res = await fetch(BASE + path, { method, credentials: "include", headers, body, signal: ctl.signal });
-      _marcarRed(_llega(res));
-      if (res.status === 401) {
-        const errData = await res.json().catch(() => ({}));
-        _handleUnauthorized(errData);
-        return null;
+      for (let intento = 0; ; intento++) {
+        await _esperarPausa();                  // si el servidor pidio esperar (429), no se sale hasta que pase
+        const ctl = new AbortController();
+        const reloj = setTimeout(() => ctl.abort(), _TOPES.grande);   // subida de imagen: tope largo y explícito
+        try {
+          const res = await fetch(BASE + path, { method, credentials: "include", headers, body, signal: ctl.signal });
+          _marcarRed(_llega(res));
+          if (res.status === 429 && intento < 3) { _pausarPor(_esperaDe(res)); continue; }   // se espera Retry-After y se reintenta
+          if (res.status === 429) _pausarPor(_esperaDe(res));
+          if (res.status === 401) {
+            const errData = await res.json().catch(() => ({}));
+            _handleUnauthorized(errData);
+            return null;
+          }
+          const json = await res.json().catch(() => ({}));
+          return { status: res.status, data: json };
+        } catch (_) { _marcarRed(false); return null; }
+        finally { clearTimeout(reloj); }
       }
-      const json = await res.json().catch(() => ({}));
-      return { status: res.status, data: json };
-    } catch (_) { _marcarRed(false); return null; }
-    finally { clearTimeout(reloj); }
+    } finally { liberar(); }
   }
 
   const Storage = {
