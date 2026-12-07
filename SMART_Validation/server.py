@@ -7434,7 +7434,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if motivo is not None and len(motivo) > 500:
             return self._send_json(400, {"ok": False, "error": "El motivo admite hasta 500 caracteres.", "campo": "motivo"})
         motivo = motivo or None
-        no_hay = {"ok": False, "reason": "sin_acceso", "error": "Corrida no encontrada"}
+        no_hay = {"ok": False, "reason": "corrida_no_encontrada", "error": "Corrida no encontrada"}
         if not re.fullmatch(r"[0-9a-f]{32}", corrida_id):
             return self._send_json(404, no_hay)
         try:

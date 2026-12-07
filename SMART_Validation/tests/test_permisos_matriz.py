@@ -228,6 +228,14 @@ _f("R56b", "POST", "re:_RE_PROJ_INVOLUCRADOS", "accion", "/api/projects/{P}/invo
    {"involucrados": []})
 _f("R56c", "POST", "re:_RE_PROJ_MARCA_BLANCA", "accion", "/api/projects/{P}/marca-blanca", "editar_datos_proyecto",
    {"marca_blanca": False, "marca_blanca_nombre": ""})
+# Agentes de IA: la corrida pide usar_ia (global) Y acceso al proyecto, asi que no encaja en una sola accion de la matriz:
+# la fila lleva su esperado por identidad (ADM_NO: usar_ia si, pero el proyecto no es suyo -> 404; el resto, 403 por usar_ia).
+_f("R56d", "GET", "re:_RE_PROJ_AG_CORRIDAS", "accion", "/api/projects/{P}/agentes/corridas", "leer_documentos")
+_f("R56e", "POST", "re:_RE_PROJ_AG_GAMP", "accion", "/api/projects/{P}/agentes/clasificador-gamp", None, {},
+   esperado={"SA": "SA", "ADM": "OK", "ADM_NO": "404", "ANA": "403", "ANA_NO": "403", "AUD": "403", "AUD_NO": "403",
+             "CLI": "401", "RARO": "403", "ANON": "401"})
+_f("R56f", "POST", "re:_RE_PROJ_AG_DECISION", "accion", "/api/projects/{P}/agentes/corridas/" + "0" * 32 + "/decision",
+   "editar_datos_proyecto", {"decision": "rechazada", "categoria_final": None})
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})
@@ -363,6 +371,8 @@ def esperado(fila, ident):
         if fila["metodo"] == "OPTIONS" or "estado_fijo" in fila:
             return "OK"
         return "401" if ident == "ANON" else "OK"
+    if "esperado" in fila:
+        return fila["esperado"][ident]
     return MATRIZ[ident][fila["accion"]]
 
 
@@ -584,7 +594,8 @@ def test_matriz(env, fila, ident):
 
 @pytest.mark.parametrize("fila", _casos(True))
 def test_matriz_dev(env_dev, fila):
-    estado_esp = esperado(fila, "ADM") if fila["tipo"] != "accion" else MATRIZ["DEV"][fila["accion"]]
+    estado_esp = "OK" if "esperado" in fila else (
+        esperado(fila, "ADM") if fila["tipo"] != "accion" else MATRIZ["DEV"][fila["accion"]])
     caso = env_dev.caso()
     ruta, cuerpo = _sustituir(fila["ruta"], caso), _sustituir(fila["cuerpo"], caso)
     ctx = f"{fila['metodo']} {ruta} como DEV"
