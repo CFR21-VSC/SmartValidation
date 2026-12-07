@@ -1,0 +1,170 @@
+"""Bitácora de corridas de agentes (tabla agent_runs) contra SQLite en una carpeta temporal."""
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+import threading
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agentes import bitacora  # noqa: E402
+
+ENTRADA = "Descripción ficticia de un sistema de prueba con texto reservado ZETA-123."
+
+
+def _abrir(ruta):
+    # igual que db_adapter en SQLite: autocommit y filas con nombre
+    db = sqlite3.connect(ruta, check_same_thread=False, timeout=30.0, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+@pytest.fixture()
+def db(tmp_path):
+    conexion = _abrir(str(tmp_path / "t.db"))
+    bitacora.crear_tabla(conexion)
+    yield conexion
+    conexion.close()
+
+
+def _salida(resultado="propuesta", categoria="4", **extra):
+    s = {"estado": "BORRADOR_PENDIENTE_QA", "resultado": resultado, "categoria_propuesta": categoria,
+         "respuestas": [{"pregunta_id": "Q1", "opcion": "software", "fundamento": "f", "cita": "c"}],
+         "recorrido": ["Q1 = software"], "faltantes": [], "apoyo": {"a_favor": 5, "en_contra": 0, "sin_dato": 1},
+         "error": None,
+         "uso": {"modelo": "claude-sonnet-5-5", "proveedor": "simulado", "version_prompt": "abc123abc123",
+                 "version_guia": "gamp-guia-0.1", "tokens_entrada": 1000, "tokens_salida": 300,
+                 "costo_usd": 0.005, "latencia_ms": 42, "intentos": 1}}
+    s.update(extra)
+    return s
+
+
+def test_crear_tabla_es_idempotente(db):
+    bitacora.crear_tabla(db)
+    bitacora.crear_tabla(db)
+    cols = [r["name"] for r in db.execute("PRAGMA table_info(agent_runs)")]
+    for c in ("id", "agente", "project_id", "usuario", "proveedor", "modelo", "version_prompt", "version_guia",
+              "entrada_sha256", "entrada_chars", "tokens_entrada", "tokens_salida", "costo_usd", "latencia_ms",
+              "intentos", "resultado", "categoria_propuesta", "campos_fallidos", "salida_json", "decision",
+              "categoria_final", "decision_usuario", "decision_motivo", "decision_en", "creado_en"):
+        assert c in cols
+
+
+def test_registrar_y_obtener(db):
+    cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="P1", usuario="ana", entrada=ENTRADA,
+                             salida=_salida())
+    assert re.fullmatch(r"[0-9a-f]{32}", cid)
+    fila = bitacora.obtener(db, cid)
+    assert fila["agente"] == "clasificador_gamp" and fila["project_id"] == "P1" and fila["usuario"] == "ana"
+    assert fila["entrada_sha256"] == hashlib.sha256(ENTRADA.encode("utf-8")).hexdigest()
+    assert fila["entrada_chars"] == len(ENTRADA)
+    assert (fila["tokens_entrada"], fila["tokens_salida"], fila["latencia_ms"], fila["intentos"]) == (1000, 300, 42, 1)
+    assert fila["costo_usd"] == pytest.approx(0.005)
+    assert fila["proveedor"] == "simulado" and fila["modelo"] == "claude-sonnet-5-5"
+    assert fila["version_prompt"] == "abc123abc123" and fila["version_guia"] == "gamp-guia-0.1"
+    assert fila["resultado"] == "propuesta" and fila["categoria_propuesta"] == "4"
+    assert fila["salida_json"]["respuestas"][0]["pregunta_id"] == "Q1"
+    assert fila["campos_fallidos"] == []
+    assert fila["decision"] is None and fila["creado_en"].endswith("Z")
+
+
+def test_nunca_se_guarda_el_texto_de_la_entrada(db):
+    bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=_salida())
+    volcado = "".join(str(v) for fila in db.execute("SELECT * FROM agent_runs") for v in tuple(fila))
+    assert "ZETA-123" not in volcado
+
+
+def test_corrida_con_error_de_contrato_guarda_campos_y_deja_salida_vacia(db):
+    s = _salida(resultado="error_contrato", categoria=None,
+                error={"codigo": "contrato", "mensaje": "m", "campos_fallidos": ["respuestas[Q1].cita"]},
+                respuestas=[])
+    cid = bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=s)
+    fila = bitacora.obtener(db, cid)
+    assert fila["campos_fallidos"] == ["respuestas[Q1].cita"]
+    assert fila["salida_json"] is None
+    assert fila["categoria_propuesta"] is None
+
+
+def test_corrida_de_error_de_proveedor_sin_salida(db):
+    s = _salida(resultado="error_proveedor", categoria=None,
+                error={"codigo": "limite", "mensaje": "m", "campos_fallidos": []})
+    cid = bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=s)
+    assert bitacora.obtener(db, cid)["salida_json"] is None
+
+
+def test_entrada_rechazada_por_validacion_tambien_se_registra(db):
+    s = bitacora.salida_entrada_invalida("descripcion_sistema", "La descripción del sistema es muy corta.")
+    cid = bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada="corta", salida=s)
+    fila = bitacora.obtener(db, cid)
+    assert fila["resultado"] == "error_entrada"
+    assert fila["entrada_chars"] == 5
+    assert fila["tokens_entrada"] == 0 and fila["costo_usd"] == 0
+    assert fila["campos_fallidos"] == ["descripcion_sistema"]
+    assert fila["salida_json"] is None
+
+
+def test_entrada_que_no_es_texto_se_registra_sin_romper(db):
+    s = bitacora.salida_entrada_invalida("descripcion_sistema", "x")
+    cid = bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=None, salida=s)
+    assert bitacora.obtener(db, cid)["entrada_chars"] == 0
+
+
+def test_listar_filtra_por_proyecto_ordena_y_no_trae_salida(db):
+    ids = [bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=_salida())
+           for _ in range(3)]
+    bitacora.registrar(db, agente="a", project_id="P2", usuario="u", entrada=ENTRADA, salida=_salida())
+    filas = bitacora.listar(db, "P1")
+    assert [f["id"] for f in filas] == ids[::-1]
+    assert all("salida_json" not in f for f in filas)
+    assert len(bitacora.listar(db, "P1", limite=2)) == 2
+    assert bitacora.listar(db, "P9") == []
+
+
+def test_obtener_inexistente(db):
+    assert bitacora.obtener(db, "no-existe") is None
+
+
+def test_decidir_una_sola_vez(db):
+    cid = bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=_salida())
+    assert bitacora.decidir(db, cid, decision="aceptada", categoria_final="4", usuario="qa1", motivo=None) is True
+    assert bitacora.decidir(db, cid, decision="rechazada", categoria_final=None, usuario="qa2", motivo="x") is False
+    fila = bitacora.obtener(db, cid)
+    assert (fila["decision"], fila["categoria_final"], fila["decision_usuario"]) == ("aceptada", "4", "qa1")
+    assert fila["decision_en"].endswith("Z")
+
+
+def test_decidir_corrida_inexistente_es_false(db):
+    assert bitacora.decidir(db, "nada", decision="aceptada", categoria_final="4", usuario="u", motivo=None) is False
+
+
+def test_decidir_rechaza_valores_fuera_de_lista(db):
+    cid = bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=_salida())
+    with pytest.raises(ValueError):
+        bitacora.decidir(db, cid, decision="quizás", categoria_final="4", usuario="u", motivo=None)
+    assert bitacora.obtener(db, cid)["decision"] is None
+
+
+def test_decision_concurrente_gana_una_sola(tmp_path):
+    ruta = str(tmp_path / "c.db")
+    base = _abrir(ruta)
+    bitacora.crear_tabla(base)
+    cid = bitacora.registrar(base, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=_salida())
+    resultados = []
+    barrera = threading.Barrier(8)
+
+    def intentar(n):
+        con = _abrir(ruta)
+        barrera.wait()
+        resultados.append(bitacora.decidir(con, cid, decision="modificada", categoria_final="5",
+                                           usuario=f"u{n}", motivo="motivo suficiente largo"))
+        con.close()
+
+    hilos = [threading.Thread(target=intentar, args=(n,)) for n in range(8)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    base.close()
+    assert resultados.count(True) == 1 and resultados.count(False) == 7
+
