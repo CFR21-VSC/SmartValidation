@@ -32,7 +32,7 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
 
 
 def test_guia_tiene_24_preguntas_y_version(guia):
-    assert guia["version"] == "gamp-guia-0.2"
+    assert guia["version"] == "gamp-guia-0.3"
     assert len(guia["preguntas"]) == 24
     ids = [p["id"] for p in guia["preguntas"]]
     assert len(set(ids)) == 24
@@ -58,7 +58,7 @@ def test_plataforma_pura_es_categoria_1(guia):
     r = arbol_gamp.calcular(_resp(guia, Q1="plataforma", **_conjunto(guia, "1")), guia)
     assert r["resultado"] == "propuesta"
     assert r["categoria"] == "1"
-    assert r["apoyo"] == {"a_favor": 5, "en_contra": 0, "sin_dato": 0}
+    assert r["apoyo"] == {"a_favor": 2, "en_contra": 0, "sin_dato": 0}   # Q1_1, Q1_3 y Q1_4 son informativas
     assert r["faltantes"] == []
     assert any("Q1 = plataforma" in f for f in r["recorrido"])
 
@@ -109,7 +109,7 @@ def test_reclasificacion_1_a_4_por_logica_de_negocio(guia):
 
 
 def test_reclasificacion_3_a_4(guia):
-    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", **_conjunto(guia, "4"), Q3_4="no"), guia)
+    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", **_conjunto(guia, "4"), Q3_4="si"), guia)
     assert r["categoria"] == "4"
 
 
@@ -163,25 +163,25 @@ def test_pregunta_de_regla_sin_dato_va_a_faltantes_y_requiere_humano(guia):
 
 
 def test_mas_de_la_mitad_sin_dato_requiere_humano(guia):
-    # conjunto de 3: 4 preguntas; 3 sin dato > 2
-    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", Q3_1="si"), guia)
-    # Q3_4 sin_dato dispara la regla: también va a faltantes
+    # conjunto 3: solo Q3_1 y Q3_4 cuentan (Q3_2 y Q3_3 son informativas); las dos sin dato
+    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta"), guia)
     assert r["resultado"] == "requiere_humano"
     assert r["categoria"] == "3"
-    assert r["apoyo"]["sin_dato"] == 3
+    assert r["apoyo"]["sin_dato"] == 2
 
 
 def test_en_contra_mayor_que_a_favor_requiere_humano(guia):
-    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", Q3_1="no", Q3_2="no", Q3_3="no", Q3_4="si"), guia)
+    # conjunto 4 (cuentan Q4_1, Q4_2, Q4_4 y Q4_6): Q4_4 = no apoya; las otras tres van en contra
+    r = arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_avanzada", Q4_1="no", Q4_2="no", Q4_4="no", Q4_6="no"), guia)
     assert r["resultado"] == "requiere_humano"
     assert r["apoyo"] == {"a_favor": 1, "en_contra": 3, "sin_dato": 0}
-    assert r["categoria"] == "3"
+    assert r["categoria"] == "4"
 
 
 def test_exactamente_la_mitad_sin_dato_no_basta_solo(guia):
-    # 2 de 4 sin dato (Q3_2, Q3_3), Q3_4 contestada si, Q3_1 si: 2 a favor, sin en contra
-    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", Q3_1="si", Q3_4="si"), guia)
-    assert r["resultado"] == "propuesta"
+    # 2 de 4 contadas sin dato (Q4_2, Q4_6): no es "más de la mitad"; sin en contra
+    r = arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_avanzada", Q4_1="si", Q4_4="no"), guia)
+    assert r["resultado"] == "propuesta" and r["apoyo"]["sin_dato"] == 2
 
 
 def test_faltante_ausente_se_trata_como_sin_dato(guia):
@@ -197,4 +197,67 @@ def test_valor_invalido_levanta_error(guia):
 def test_guia_es_json_utf8_valido():
     ruta = os.path.join(os.path.dirname(arbol_gamp.__file__), "guia_gamp.json")
     with open(ruta, encoding="utf-8") as f:
-        assert json.load(f)["version"] == "gamp-guia-0.2"
+        assert json.load(f)["version"] == "gamp-guia-0.3"
+
+
+# ---------------------------------------------------------------- guía 0.3
+@pytest.mark.parametrize("q2,cat", [("sin_mod", "3"), ("config_basica", "3"), ("config_avanzada", "4"), ("codigo", "5")])
+def test_equipo_con_software_embebido_pasa_por_q2(guia, q2, cat):
+    r = arbol_gamp.calcular(_resp(guia, Q1="equipo", Q2=q2, **_conjunto(guia, cat)), guia)
+    assert r["categoria"] == cat and r["resultado"] == "propuesta"
+    assert any("Q1 = equipo" in f for f in r["recorrido"])
+
+
+def test_equipo_con_q2_sin_dato_requiere_humano(guia):
+    r = arbol_gamp.calcular(_resp(guia, Q1="equipo"), guia)
+    assert r["resultado"] == "requiere_humano" and r["faltantes"] == ["Q2"] and r["categoria"] is None
+
+
+def test_herramienta_sigue_yendo_directo_a_3(guia):
+    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", **_conjunto(guia, "3")), guia)
+    assert r["categoria"] == "3"
+
+
+def test_q1_tiene_la_opcion_equipo_y_q2_los_textos_nuevos(guia):
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    assert "equipo" in [o["valor"] for o in por_id["Q1"]["opciones"]]
+    assert [o["valor"] for o in por_id["Q2"]["opciones"]] == ["sin_mod", "config_basica", "config_avanzada", "codigo"]
+    assert "equipo con software embebido" in por_id["Q2"]["texto"]
+
+
+INFORMATIVAS = {"Q1_1", "Q1_3", "Q1_4", "Q3_2", "Q3_3", "Q4_3", "Q4_5", "Q5_1", "Q5_2", "Q5_4", "Q5_6"}
+
+
+def test_las_once_preguntas_informativas(guia):
+    assert {p["id"] for p in guia["preguntas"] if p.get("informativa")} == INFORMATIVAS
+
+
+def test_informativa_en_contra_o_sin_dato_no_cambia_apoyo_ni_resultado(guia):
+    base = arbol_gamp.calcular(_resp(guia, Q1="a_medida", **_conjunto(guia, "5")), guia)
+    assert base["resultado"] == "propuesta"
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    for valor in ("no", "sin_dato"):
+        cambios = {q: valor for q in ("Q5_1", "Q5_2", "Q5_4", "Q5_6")}
+        r = arbol_gamp.calcular(_resp(guia, Q1="a_medida", **_conjunto(guia, "5", **cambios)), guia)
+        assert r["apoyo"] == base["apoyo"] and r["resultado"] == "propuesta" and r["categoria"] == "5"
+    assert base["apoyo"]["a_favor"] == 2 and base["apoyo"]["en_contra"] == 0   # Q5_3 y Q5_5
+    assert any("sobre 2 preguntas" in f for f in base["recorrido"])
+
+
+def test_una_pregunta_informativa_no_puede_ser_de_una_reclasificacion(guia):
+    mala = json.loads(json.dumps(guia))
+    mala["reclasificaciones"].append({"pregunta": "Q4_3", "respuesta": "si", "de": "4", "a": "5"})
+    with pytest.raises(ValueError):
+        arbol_gamp.validar_guia(mala)
+
+
+def test_enunciados_en_positivo_y_reglas_invertidas(guia):
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    assert (por_id["Q1_5"]["apoya"], por_id["Q3_4"]["apoya"], por_id["Q5_5"]["apoya"]) == ("no", "no", "no")
+    assert [(x["pregunta"], x["respuesta"], x["de"], x["a"]) for x in guia["reclasificaciones"]] == [
+        ("Q1_2", "no", "1", "4"), ("Q1_5", "si", "1", "4"), ("Q3_4", "si", "3", "4"), ("Q4_4", "si", "4", "5")]
+    r = arbol_gamp.calcular(_resp(guia, Q1="plataforma", **_conjunto(guia, "4"), Q1_5="si"), guia)
+    assert r["categoria"] == "4"
+    r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", **_conjunto(guia, "4"), Q3_4="si"), guia)
+    assert r["categoria"] == "4"
+    assert not [p["id"] for p in guia["preguntas"] if p["tipo"] == "si_no" and "NO " in p["texto"]]

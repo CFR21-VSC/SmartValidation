@@ -25,7 +25,7 @@ CITAS = {
     "Q3_1": ("si", "solo cargó usuarios, depósitos y parámetros estándar"),
     "Q3_2": ("si", "registros de existencias y movimientos de mercadería"),
     "Q3_3": ("si", "el personal anota los movimientos en planillas de papel"),
-    "Q3_4": ("si", "sin flujos ni reglas propias"),
+    "Q3_4": ("no", "sin flujos ni reglas propias"),
 }
 
 
@@ -293,11 +293,11 @@ def test_camino_feliz(guia):
     assert r["categoria_propuesta"] == "3"
     assert r["error"] is None
     assert [x["pregunta_id"] for x in r["respuestas"]] == [q["id"] for q in guia["preguntas"]]
-    assert r["apoyo"] == {"a_favor": 4, "en_contra": 0, "sin_dato": 0}
+    assert r["apoyo"] == {"a_favor": 2, "en_contra": 0, "sin_dato": 0}
     assert r["faltantes"] == [] and r["recorrido"]
     uso = r["uso"]
     assert uso["modelo"] == "claude-sonnet-5-5" and uso["proveedor"] == "simulado" and uso["intentos"] == 1
-    assert uso["version_guia"] == "gamp-guia-0.2"
+    assert uso["version_guia"] == "gamp-guia-0.3"
     assert re.fullmatch(r"[0-9a-f]{12}", uso["version_prompt"])
     assert uso["costo_usd"] == config.costo_usd(uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"])
     assert uso["latencia_ms"] >= 0

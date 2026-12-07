@@ -18,9 +18,12 @@ def validar_guia(guia: dict) -> dict:
         for qid in qids:
             if qid not in conocidos:
                 raise ValueError(f"el conjunto {cat} apunta a una pregunta inexistente: {qid}")
+    informativas = {p["id"] for p in guia["preguntas"] if p.get("informativa")}
     for regla in guia["reclasificaciones"]:
         if regla["pregunta"] not in conocidos:
             raise ValueError(f"reclasificación sobre una pregunta inexistente: {regla['pregunta']}")
+        if regla["pregunta"] in informativas:
+            raise ValueError(f"una pregunta informativa no puede disparar una reclasificación: {regla['pregunta']}")
     return guia
 
 
@@ -57,8 +60,8 @@ def calcular(respuestas: dict, guia: dict) -> dict:
     q1 = r["Q1"]
     if q1 == SIN_DATO:
         return _humano(None, ["Q1 sin dato → no se puede identificar el tipo de sistema"], ["Q1"], apoyo_vacio)
-    if q1 == "software":
-        recorrido.append("Q1 = software → se evalúa la adaptación")
+    if q1 in ("software", "equipo"):
+        recorrido.append(f"Q1 = {q1} → se evalúa la adaptación")
         q2 = r["Q2"]
         if q2 == SIN_DATO:
             recorrido.append("Q2 sin dato → no se puede determinar el nivel de adaptación")
@@ -102,7 +105,8 @@ def calcular(respuestas: dict, guia: dict) -> dict:
 
     conjunto = guia["conjuntos"][actual]
     apoyo = dict(apoyo_vacio)
-    for qid in conjunto:
+    contadas = [q for q in conjunto if not por_id[q].get("informativa")]   # las informativas se preguntan pero no cuentan
+    for qid in contadas:
         valor = r[qid]
         if valor == SIN_DATO:
             apoyo["sin_dato"] += 1
@@ -110,10 +114,10 @@ def calcular(respuestas: dict, guia: dict) -> dict:
             apoyo["a_favor"] += 1
         else:
             apoyo["en_contra"] += 1
-    recorrido.append(f"Categoría {actual}: {apoyo['a_favor']} respuestas a favor, "
+    recorrido.append(f"Categoría {actual}: sobre {len(contadas)} preguntas contadas, {apoyo['a_favor']} respuestas a favor, "
                      f"{apoyo['en_contra']} en contra, {apoyo['sin_dato']} sin dato")
 
-    if faltantes or apoyo["sin_dato"] * 2 > len(conjunto) or apoyo["en_contra"] > apoyo["a_favor"]:
+    if faltantes or apoyo["sin_dato"] * 2 > len(contadas) or apoyo["en_contra"] > apoyo["a_favor"]:
         return _humano(actual, recorrido, faltantes, apoyo)
     return {"resultado": "propuesta", "categoria": actual, "recorrido": recorrido,
             "faltantes": faltantes, "apoyo": apoyo}
