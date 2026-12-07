@@ -1,0 +1,124 @@
+"""Conexión intercambiable con el modelo: Anthropic (SDK oficial, importado recién al llamar) o simulada.
+
+Nunca se imprime ni se guarda la clave ni el texto del usuario.
+"""
+import json
+import os
+from dataclasses import dataclass
+
+MENSAJES = {
+    "sin_clave": "No hay clave del proveedor de IA configurada.",
+    "autenticacion": "El proveedor de IA rechazó la credencial.",
+    "limite": "El proveedor de IA alcanzó su límite de uso; reintentar más tarde.",
+    "conexion": "No se pudo conectar con el proveedor de IA.",
+    "rechazo": "El modelo se negó a contestar.",
+    "cortada": "La respuesta del modelo quedó cortada por su largo.",
+    "sdk_ausente": "Falta instalar el SDK del proveedor de IA.",
+    "otro": "Falló la consulta al proveedor de IA.",
+}
+
+
+class ErrorProveedor(Exception):
+    """codigo: sin_clave | autenticacion | limite | conexion | rechazo | cortada | sdk_ausente | otro"""
+
+    def __init__(self, codigo: str, mensaje: str | None = None):
+        self.codigo = codigo if codigo in MENSAJES else "otro"
+        self.mensaje = mensaje or MENSAJES[self.codigo]
+        super().__init__(self.mensaje)
+
+
+@dataclass
+class Respuesta:
+    texto: str
+    tokens_entrada: int
+    tokens_salida: int
+    stop_reason: str
+
+
+class ProveedorAnthropic:
+    nombre = "anthropic"
+
+    def __init__(self, api_key):
+        if not isinstance(api_key, str) or not api_key.strip():
+            raise ErrorProveedor("sin_clave")
+        self._api_key = api_key.strip()
+        self._cliente = None
+
+    def __repr__(self):  # evita que la clave salga en un log por accidente
+        return "ProveedorAnthropic()"
+
+    def pedir(self, *, sistema: str, usuario: str, esquema: dict, modelo: str, max_tokens: int,
+              esfuerzo: str) -> Respuesta:
+        try:
+            import anthropic
+        except ImportError:
+            raise ErrorProveedor("sdk_ausente") from None
+        try:
+            if self._cliente is None:
+                self._cliente = anthropic.Anthropic(api_key=self._api_key, timeout=120, max_retries=2)
+            # Sin temperature, top_p, top_k, thinking.budget_tokens ni tool_choice forzado: dan 400 en estos modelos.
+            resp = self._cliente.messages.create(
+                model=modelo,
+                max_tokens=max_tokens,
+                system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
+                messages=[{"role": "user", "content": usuario}],
+                output_config={"effort": esfuerzo, "format": {"type": "json_schema", "schema": esquema}},
+            )
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
+            raise ErrorProveedor("autenticacion") from None
+        except anthropic.RateLimitError:
+            raise ErrorProveedor("limite") from None
+        except anthropic.APIConnectionError:  # incluye el vencimiento de tiempo
+            raise ErrorProveedor("conexion") from None
+        except Exception:  # APIError y cualquier otra: sin detalles hacia afuera
+            raise ErrorProveedor("otro") from None
+
+        if resp.stop_reason == "refusal":
+            raise ErrorProveedor("rechazo")
+        if resp.stop_reason == "max_tokens":
+            raise ErrorProveedor("cortada")
+        texto = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
+        u = resp.usage
+        entrada = ((u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
+                   + (getattr(u, "cache_read_input_tokens", 0) or 0))
+        return Respuesta(texto, entrada, u.output_tokens or 0, resp.stop_reason or "")
+
+
+TOKENS_SIMULADOS = (1000, 300)  # (entrada, salida) por llamada simulada
+
+
+class ProveedorSimulado:
+    nombre = "simulado"
+
+    def __init__(self, guion: list):
+        self._guion = list(guion)
+        self.llamadas = 0
+        self.usuarios: list = []
+
+    def pedir(self, *, sistema: str, usuario: str, esquema: dict, modelo: str, max_tokens: int,
+              esfuerzo: str) -> Respuesta:
+        self.llamadas += 1
+        self.usuarios.append(usuario)
+        if not self._guion:
+            raise ErrorProveedor("otro", "El guion simulado se agotó.")
+        paso = self._guion.pop(0)
+        if isinstance(paso, dict) and "_error" in paso:
+            raise ErrorProveedor(paso["_error"])
+        texto = paso if isinstance(paso, str) else json.dumps(paso, ensure_ascii=False)
+        return Respuesta(texto, TOKENS_SIMULADOS[0], TOKENS_SIMULADOS[1], "end_turn")
+
+
+def crear_proveedor(api_key: str, es_produccion: bool):
+    """En producción siempre Anthropic. Fuera de producción, AGENTES_GUION (ruta a un JSON con una lista) activa el simulado."""
+    if not es_produccion:
+        ruta = os.environ.get("AGENTES_GUION", "").strip()
+        if ruta:
+            try:
+                with open(ruta, encoding="utf-8") as f:
+                    guion = json.load(f)
+                if not isinstance(guion, list):
+                    raise ValueError
+            except (OSError, ValueError):
+                raise ErrorProveedor("otro", "El guion simulado no se pudo leer.") from None
+            return ProveedorSimulado(guion)
+    return ProveedorAnthropic(api_key)
