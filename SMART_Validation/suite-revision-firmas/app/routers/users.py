@@ -9,12 +9,15 @@ import time
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, EmailStr
+import unicodedata
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from .. import config, email_resend, security
 from ..audit import log_system_event
-from ..db import FOR_SHARE, get_db, translate_db_error
-from ..deps import assert_can_assign_in_project, is_superadmin_fresh, require_drp
+from ..db import FOR_SHARE, FOR_UPDATE, get_db, translate_db_error
+from ..deps import assert_can_assign_in_project, is_project_owner, is_superadmin_fresh, require_drp
+from .projects import release_owner_projects
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -158,12 +161,22 @@ def deactivate_user(user_id: str, user: dict = Depends(require_drp)):
     # combinación que lo hacía disparar en la práctica (un DRP no-superadmin desactivando al
     # único superadmin) ahora ni siquiera llega hasta acá -- corta antes, oculto como si no
     # existiera.
-    db.execute("UPDATE rf_users SET is_active=0, updated_at=? WHERE id=?", (time.time(), user_id))
-    _revoke_active_sessions(db, target["username"])
-    db.commit()
-
-    target_label = target["display_name"] or target["email"]
-    log_system_event(user, "user_deactivated", f"{user['u']} desactivó a {target_label}")
+    # Una sola transaccion: desactivar + quitarlo como dueño de proyectos (el otro dueño, o el
+    # superadmin si no queda ninguno, vuelve a poder gestionarlos) + auditoria.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("UPDATE rf_users SET is_active=0, updated_at=? WHERE id=?", (time.time(), user_id))
+        _revoke_active_sessions(db, target["username"])
+        target_label = target["display_name"] or target["email"]
+        release_owner_projects(db, user, user_id, target["username"])
+        log_system_event(user, "user_deactivated", f"{user['u']} desactivó a {target_label}", commit=False)
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     return {"ok": True}
 
 
@@ -220,14 +233,26 @@ def update_role(user_id: str, body: UpdateRoleBody, user: dict = Depends(require
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "No se puede cambiar el rol del último DRP activo")
 
     old_role = target["role"]
-    db.execute("UPDATE rf_users SET role=?, updated_at=? WHERE id=?", (body.role, time.time(), user_id))
-    db.commit()
-
     target_label = target["display_name"] or target["email"]
-    log_system_event(
-        user, "user_role_changed",
-        f"{user['u']} cambió el rol de {target_label} de '{old_role}' a '{body.role}'",
-    )
+    # Una cuenta que deja de ser DRP no puede seguir siendo dueña: se la quita en la misma
+    # transaccion (el otro dueño o el superadmin recupera la gestion).
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("UPDATE rf_users SET role=?, updated_at=? WHERE id=?", (body.role, time.time(), user_id))
+        if body.role != "drp":
+            release_owner_projects(db, user, user_id, target["username"])
+        log_system_event(
+            user, "user_role_changed",
+            f"{user['u']} cambió el rol de {target_label} de '{old_role}' a '{body.role}'",
+            commit=False,
+        )
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     return {"ok": True, "role": body.role}
 
 
@@ -279,12 +304,92 @@ def delete_user(user_id: str, user: dict = Depends(require_drp)):
     target_label = target["display_name"] or target["email"]
     _revoke_active_sessions(db, target["username"])
     # rf_document_access_grants tiene ON DELETE CASCADE sobre user_id -- se limpia solo.
-    db.execute("DELETE FROM rf_signature_consent WHERE user_id=?", (user_id,))
-    db.execute("DELETE FROM rf_users WHERE id=?", (user_id,))
-    db.commit()
-
-    log_system_event(user, "user_deleted", f"{user['u']} eliminó al usuario {target_label} ({target['role']})")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        # Antes de borrar la cuenta (para poder rotular el nombre en la auditoria): sus
+        # proyectos pasan al otro dueño o quedan sin dueño, en la misma transaccion.
+        release_owner_projects(db, user, user_id, target["username"])
+        db.execute("DELETE FROM rf_signature_consent WHERE user_id=?", (user_id,))
+        db.execute("DELETE FROM rf_users WHERE id=?", (user_id,))
+        log_system_event(
+            user, "user_deleted", f"{user['u']} eliminó al usuario {target_label} ({target['role']})", commit=False,
+        )
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     return {"ok": True}
+
+
+class UpdateProfileBody(BaseModel):
+    """Solo correo y nombre visible. Cualquier otro campo (username, rol, flags) se rechaza."""
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr | None = None
+    display_name: str | None = Field(default=None, max_length=200)
+
+    @field_validator("display_name")
+    @classmethod
+    def _clean_display_name(cls, v):
+        if v is None:
+            return None
+        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in v):
+            raise ValueError("caracteres no permitidos")
+        v = v.strip()
+        if not v:
+            raise ValueError("el nombre no puede quedar vacío")
+        return v
+
+
+@router.patch("/{user_id}/profile")
+def update_profile(user_id: str, body: UpdateProfileBody, user: dict = Depends(require_drp)):
+    """Edita correo y/o nombre visible de una cuenta. SOLO superadmin (releido fresco). No toca
+    username, rol ni flags, ni el nombre ya congelado en firmas hechas (display_name_at_signing).
+    Correo unico sin distinguir mayusculas (409). Audita anterior y nuevo."""
+    db = get_db()
+    if not is_superadmin_fresh(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el superadministrador puede editar perfiles")
+    if body.email is None and body.display_name is None:
+        raise HTTPException(422, "Indicá email y/o display_name")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        target = db.execute(
+            "SELECT username, email, display_name FROM rf_users WHERE id=?" + FOR_UPDATE, (user_id,)
+        ).fetchone()
+        if not target:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+        new_email = str(body.email) if body.email is not None else target["email"]
+        new_name = body.display_name if body.display_name is not None else target["display_name"]
+        if body.email is not None:
+            clash = db.execute(
+                "SELECT id FROM rf_users WHERE LOWER(email)=? AND id != ?", (new_email.lower(), user_id)
+            ).fetchone()
+            if clash:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese email")
+        changed = (new_email, new_name) != (target["email"], target["display_name"])
+        if changed:
+            db.execute(
+                "UPDATE rf_users SET email=?, display_name=?, updated_at=? WHERE id=?",
+                (new_email, new_name, time.time(), user_id),
+            )
+            log_system_event(
+                user, "user_profile_changed",
+                f"{user['u']} editó el perfil de {target['username']}. "
+                f"Anterior: correo {target['email']}, nombre {target['display_name']}. "
+                f"Nuevo: correo {new_email}, nombre {new_name}",
+                commit=False,
+            )
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(
+            exc, unique=(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese email"))
+        if out is None:
+            raise
+        raise out from exc
+    return {"ok": True, "changed": changed}
 
 
 @router.post("/{user_id}/reset-credentials")
@@ -459,13 +564,15 @@ def list_grants(user_id: str, user: dict = Depends(require_drp)):
     # Se omiten las asignaciones de proyectos privados donde quien consulta no es dueño ni
     # superadmin: listarlas revelaría que esos proyectos existen.
     privados = {
-        r["id"]: r["owner_user_id"]
-        for r in db.execute("SELECT id, owner_user_id FROM rf_projects WHERE is_private=1").fetchall()
+        r["id"]: r
+        for r in db.execute(
+            "SELECT id, owner_user_id, owner2_user_id FROM rf_projects WHERE is_private=1"
+        ).fetchall()
     }
     ve_todo = is_superadmin_fresh(db, user)
     visibles = [
         r for r in rows
-        if ve_todo or r["project_id"] not in privados or privados[r["project_id"]] == user.get("uid")
+        if ve_todo or r["project_id"] not in privados or is_project_owner(privados[r["project_id"]], user.get("uid"))
     ]
     return {"ok": True, "grants": [dict(r) for r in visibles]}
 

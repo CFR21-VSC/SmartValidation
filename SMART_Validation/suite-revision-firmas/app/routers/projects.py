@@ -10,11 +10,11 @@ import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ..audit import log_system_event
-from ..db import FOR_UPDATE, get_db, translate_db_error
-from ..deps import assert_owner_if_private, can_see_ownerless_private, get_current_user, has_any_grant_in_project, is_superadmin_fresh, require_drp
+from ..db import FOR_SHARE, FOR_UPDATE, get_db, translate_db_error
+from ..deps import assert_owner_if_private, can_see_ownerless_private, get_current_user, has_any_grant_in_project, is_project_owner, is_superadmin_fresh, project_has_owner, require_drp
 from ..doc_order import sort_docs
 
 
@@ -99,20 +99,43 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 audit_router = APIRouter(tags=["audit"])
 
 
-def ensure_project(db, project_id: str, username: str, *, private: bool = False) -> bool:
+def find_auto_owner(db, sender_email: str | None) -> dict | None:
+    """Dueno automatico por correo (solo al CREAR un proyecto por el puente): devuelve la cuenta
+    activa, rol drp y NO superadmin cuyo correo coincide EXACTAMENTE (en minuscula) con el del
+    remitente; None en cualquier otro caso (sin correo, sin coincidencia, ambiguo, inactiva,
+    superadmin, partner/cliente). Falla cerrado: ante la duda, proyecto sin dueno."""
+    if not sender_email or not isinstance(sender_email, str):
+        return None
+    email = sender_email.strip().lower()
+    if not email:
+        return None
+    rows = db.execute(
+        "SELECT id, username, role, is_active, is_superadmin FROM rf_users WHERE LOWER(email)=?", (email,)
+    ).fetchall()
+    if len(rows) != 1:
+        return None
+    r = rows[0]
+    if r["role"] != "drp" or not r["is_active"] or r["is_superadmin"]:
+        return None
+    return {"id": r["id"], "username": r["username"]}
+
+
+def ensure_project(db, project_id: str, username: str, *, private: bool = False,
+                   owner_user_id: str | None = None) -> bool:
     """Crea la fila rf_projects si no existe todavía. Idempotente.
     Devuelve True solo si la creó recién ahora (para loguear project_created una sola vez).
     `private=True` (lo usa el puente con la Suite Documental) la crea privada y SIN dueño
     (is_private=1, owner_user_id NULL): solo la ven quienes tengan una asignación. Un proyecto
-    que ya existe no cambia nunca, ni de privacidad ni de dueño."""
+    que ya existe no cambia nunca, ni de privacidad ni de dueño. `owner_user_id` (ya validado
+    por quien llama, ver find_auto_owner) solo se aplica al crearlo y solo si es privado."""
     existing = db.execute("SELECT id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
     if existing:
         return False
     now = time.time()
     db.execute(
         "INSERT INTO rf_projects (id, status, created_by, created_at, updated_at, is_private, owner_user_id) "
-        "VALUES (?,'active',?,?,?,?,NULL)",
-        (project_id, username, now, now, 1 if private else 0),
+        "VALUES (?,'active',?,?,?,?,?)",
+        (project_id, username, now, now, 1 if private else 0, owner_user_id if private else None),
     )
     return True
 
@@ -190,6 +213,139 @@ def create_project(body: CreateProjectBody, user: dict = Depends(require_drp)):
     return {"ok": True, "id": project_id, "is_private": body.is_private}
 
 
+class ProjectOwnersBody(BaseModel):
+    """Titular y segundo dueno. Ambos obligatorios en el cuerpo (null = sin asignar): un PUT
+    siempre describe el estado final completo. Campos extra rechazados."""
+    model_config = ConfigDict(extra="forbid")
+    owner_user_id: str | None
+    owner2_user_id: str | None
+
+
+def _owner_label(db, uid: str | None) -> str:
+    if not uid:
+        return "(sin asignar)"
+    r = db.execute("SELECT username FROM rf_users WHERE id=?", (uid,)).fetchone()
+    return f"{r['username']} [{uid}]" if r else f"(cuenta inexistente) [{uid}]"
+
+
+def _validate_owner_candidate(db, uid: str, campo: str) -> None:
+    r = db.execute(
+        "SELECT role, is_active, is_superadmin FROM rf_users WHERE id=?" + FOR_SHARE, (uid,)
+    ).fetchone()
+    if not r:
+        raise HTTPException(422, f"{campo}: la cuenta no existe")
+    if r["is_superadmin"]:
+        raise HTTPException(
+            422, f"{campo}: el superadministrador no puede ser dueño de un proyecto",
+        )
+    if r["role"] != "drp":
+        raise HTTPException(422, f"{campo}: solo una cuenta DRP puede ser dueña")
+    if not r["is_active"]:
+        raise HTTPException(422, f"{campo}: la cuenta está desactivada")
+
+
+@router.put("/{project_id}/owners")
+def set_project_owners(project_id: str, body: ProjectOwnersBody, user: dict = Depends(require_drp)):
+    """Asigna titular y segundo dueno de un proyecto PRIVADO. Solo el superadministrador
+    (releido fresco de la base). Cada dueno debe ser una cuenta DRP activa y no superadmin; no
+    pueden ser la misma. Si viene solo el segundo, queda como titular. Ambos null = el proyecto
+    vuelve al regimen sin dueno (gestiona solo el superadmin). Idempotente; audita el valor
+    anterior y el nuevo."""
+    db = get_db()
+    if not is_superadmin_fresh(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el superadministrador puede asignar dueños")
+    titular = (body.owner_user_id or "").strip() or None
+    segundo = (body.owner2_user_id or "").strip() or None
+    if titular and titular == segundo:
+        raise HTTPException(422, "Los dos dueños no pueden ser la misma cuenta")
+    if segundo and not titular:
+        titular, segundo = segundo, None
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        row = db.execute(
+            "SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?" + FOR_UPDATE,
+            (project_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
+        if not row["is_private"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Solo los proyectos privados tienen dueños asignables")
+        for uid, campo in ((titular, "owner_user_id"), (segundo, "owner2_user_id")):
+            if uid:
+                _validate_owner_candidate(db, uid, campo)
+        antes = (row["owner_user_id"], row["owner2_user_id"])
+        cambio = antes != (titular, segundo)
+        if cambio:
+            db.execute(
+                "UPDATE rf_projects SET owner_user_id=?, owner2_user_id=?, updated_at=? WHERE id=?",
+                (titular, segundo, time.time(), project_id),
+            )
+            log_system_event(
+                user, "project_owners_changed",
+                f"{user['u']} cambió los dueños del proyecto. Anterior: titular {_owner_label(db, antes[0])}, "
+                f"segundo {_owner_label(db, antes[1])}. Nuevo: titular {_owner_label(db, titular)}, "
+                f"segundo {_owner_label(db, segundo)}",
+                project_id=project_id, commit=False,
+            )
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
+    return {"ok": True, "owner_user_id": titular, "owner2_user_id": segundo, "changed": cambio}
+
+
+@router.get("/{project_id}/owners")
+def get_project_owners(project_id: str, user: dict = Depends(require_drp)):
+    """Dueños actuales y cuentas candidatas (DRP activas, no superadmin). Solo superadmin."""
+    db = get_db()
+    if not is_superadmin_fresh(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el superadministrador puede ver los dueños")
+    row = db.execute(
+        "SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
+    candidatos = db.execute(
+        "SELECT id, username, display_name FROM rf_users "
+        "WHERE role='drp' AND is_active=1 AND is_superadmin=0 ORDER BY username"
+    ).fetchall()
+    return {
+        "ok": True, "is_private": bool(row["is_private"]),
+        "owner_user_id": row["owner_user_id"], "owner2_user_id": row["owner2_user_id"],
+        "candidates": [{"id": c["id"], "username": c["username"], "display_name": c["display_name"]} for c in candidatos],
+    }
+
+
+def release_owner_projects(db, actor: dict, user_id: str, label: str) -> int:
+    """Quita a `user_id` como dueno de todo proyecto donde lo sea, DENTRO de la transaccion
+    abierta de quien llama (sin commit). Si era el titular y hay segundo, el segundo pasa a
+    titular. Audita cada proyecto con el estado anterior y el nuevo. Devuelve cuantos tocó."""
+    rows = db.execute(
+        "SELECT id, owner_user_id, owner2_user_id FROM rf_projects WHERE owner_user_id=? OR owner2_user_id=?" + FOR_UPDATE,
+        (user_id, user_id),
+    ).fetchall()
+    for r in rows:
+        if r["owner_user_id"] == user_id:
+            nuevo = (r["owner2_user_id"] if r["owner2_user_id"] != user_id else None, None)
+        else:
+            nuevo = (r["owner_user_id"], None)
+        db.execute(
+            "UPDATE rf_projects SET owner_user_id=?, owner2_user_id=?, updated_at=? WHERE id=?",
+            (nuevo[0], nuevo[1], time.time(), r["id"]),
+        )
+        log_system_event(
+            actor, "project_owner_removed",
+            f"{label} dejó de ser dueño del proyecto. Anterior: titular {_owner_label(db, r['owner_user_id'])}, "
+            f"segundo {_owner_label(db, r['owner2_user_id'])}. Nuevo: titular {_owner_label(db, nuevo[0])}, "
+            f"segundo {_owner_label(db, nuevo[1])}",
+            project_id=r["id"], commit=False,
+        )
+    return len(rows)
+
+
 # Un comentario sin resolver más viejo que esto se marca "atrasado" en el dossier — ayuda
 # a detectar cuellos de botella (sección pedida por el usuario 2026-08-31).
 STALE_COMMENT_DAYS = 3
@@ -208,8 +364,8 @@ def get_dossier(project_id: str, user: dict = Depends(get_current_user)):
     drp NO alcanza para un DRP que no sea el dueño -- cae al mismo camino que partner/cliente,
     o sea nada a menos que tenga un grant puntual (mismo criterio que check_document_access)."""
     db = get_db()
-    proj = db.execute("SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
-    is_owner = bool(proj) and proj["owner_user_id"] == user.get("uid")
+    proj = db.execute("SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    is_owner = bool(proj) and is_project_owner(proj, user.get("uid"))
     private_and_not_owner = bool(proj) and proj["is_private"] and not is_owner
     role = user.get("r")
     full_visibility = (not private_and_not_owner and role == "drp") or (
@@ -320,7 +476,7 @@ def list_projects(include_archived: bool = False, user: dict = Depends(get_curre
     if ids:
         placeholders = ",".join("?" for _ in ids)
         for r in db.execute(
-            f"SELECT id, status, display_name, partner_name, partner_logo, is_private, owner_user_id "
+            f"SELECT id, status, display_name, partner_name, partner_logo, is_private, owner_user_id, owner2_user_id "
             f"FROM rf_projects WHERE id IN ({placeholders})",
             tuple(ids),
         ):
@@ -328,21 +484,22 @@ def list_projects(include_archived: bool = False, user: dict = Depends(get_curre
                 "status": r["status"], "display_name": r["display_name"],
                 "partner_name": r["partner_name"], "partner_logo": r["partner_logo"],
                 "is_private": r["is_private"], "owner_user_id": r["owner_user_id"],
+                "owner2_user_id": r["owner2_user_id"],
             }
 
     result = []
     for pid in ids:
         m = meta.get(pid, {
             "status": "active", "display_name": None, "partner_name": None, "partner_logo": None,
-            "is_private": 0, "owner_user_id": None,
+            "is_private": 0, "owner_user_id": None, "owner2_user_id": None,
         })
         if m["status"] == "archived" and not include_archived:
             continue
-        is_owner = m["owner_user_id"] == user.get("uid")
+        is_owner = is_project_owner(m, user.get("uid"))
         if m["is_private"] and not is_owner and not has_any_grant_in_project(db, user.get("uid"), pid):
             # El superadmin sí ve en su lista los privados SIN dueño (nacidos por el puente):
             # es quien tiene que asignarlos. Los privados con dueño ajeno siguen ocultos.
-            if not (m["owner_user_id"] is None and can_see_ownerless_private(db, user, pid)):
+            if not (not project_has_owner(m) and can_see_ownerless_private(db, user, pid)):
                 continue
         result.append({
             "id": pid, "status": m["status"], "display_name": m["display_name"],
@@ -573,8 +730,8 @@ def get_global_audit_log(user: dict = Depends(require_drp)):
     rows = db.execute(
         "SELECT a.username, a.event_type, a.project_id, a.doc_type, a.description, a.created_at "
         "FROM rf_system_audit_log a LEFT JOIN rf_projects p ON p.id = a.project_id "
-        "WHERE p.id IS NULL OR p.is_private=0 OR p.owner_user_id=? "
+        "WHERE p.id IS NULL OR p.is_private=0 OR p.owner_user_id=? OR p.owner2_user_id=? "
         "ORDER BY a.created_at DESC LIMIT 500",
-        (user.get("uid"),),
+        (user.get("uid"), user.get("uid")),
     ).fetchall()
     return {"ok": True, "events": [dict(r) for r in rows]}

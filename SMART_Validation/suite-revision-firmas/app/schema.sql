@@ -335,6 +335,8 @@ CREATE TABLE IF NOT EXISTS rf_projects (
     -- que devuelve datos de un proyecto puntual tiene que rechazar explícitamente.
     is_private    INTEGER DEFAULT 0,
     owner_user_id TEXT,
+    -- Segundo dueno (mismos permisos que owner_user_id; ver deps.is_project_owner).
+    owner2_user_id TEXT,
     -- Identidad que manda el gestor por el puente (opcional, se actualiza en cada envío):
     -- código legible del proyecto (p. ej. ABC-SIS-001) y nombre del sistema. Solo para la
     -- carátula del Libro de Firmas; el `id` sigue siendo la clave.

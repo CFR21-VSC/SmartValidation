@@ -9,6 +9,7 @@ SELECT, sin contenido ni datos personales). Reusa la misma lógica interna que y
 endpoints de usuario (_upsert_document, _list_comments en documents.py) para no duplicar
 validaciones -- documento sellado, proyecto activo, etc. quedan cubiertas igual acá.
 """
+import re
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -21,7 +22,7 @@ from ..audit import log_system_event
 from ..db import get_db
 from ..deps import require_service_token
 from .documents import _list_comments, _upsert_document
-from .projects import _ID_RE, ensure_project
+from .projects import _ID_RE, ensure_project, find_auto_owner
 
 router = APIRouter(prefix="/bridge/projects/{project_id}/documents", tags=["bridge"])
 
@@ -29,8 +30,31 @@ router = APIRouter(prefix="/bridge/projects/{project_id}/documents", tags=["brid
 project_router = APIRouter(prefix="/bridge/projects", tags=["bridge"])
 
 
+_SENDER_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _clean_sender_email(v):
+    """Correo de la cuenta del gestor que disparo el envio, solo para elegir dueno al CREAR el
+    proyecto. Minuscula, formato basico y <=254; cualquier otra cosa se descarta (None): un
+    correo dudoso nunca bloquea el envio, simplemente no asigna dueno."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise ValueError("sender_email debe ser texto")
+    v = v.strip().lower()
+    if not v or len(v) > 254 or not _SENDER_EMAIL_RE.match(v):
+        return None
+    return v
+
+
 class EnsureProjectBody(BaseModel):
     display_name: str | None = None  # nombre legible inicial, solo si el proyecto es nuevo acá
+    sender_email: str | None = None  # correo de quien dispara el envío (dueño automático al crear)
+
+    @field_validator("sender_email")
+    @classmethod
+    def _clean_sender(cls, v):
+        return _clean_sender_email(v)
 
 
 @project_router.put("/{project_id}")
@@ -52,12 +76,21 @@ def ensure_project_endpoint(
     que el superadministrador asigna a un DRP a alguno de sus documentos. Un proyecto que ya
     existe no cambia."""
     db = get_db()
-    created = ensure_project(db, project_id, actor["u"], private=True)
+    auto_owner = find_auto_owner(db, body.sender_email)
+    created = ensure_project(
+        db, project_id, actor["u"], private=True, owner_user_id=auto_owner["id"] if auto_owner else None,
+    )
     if created and body.display_name:
         db.execute("UPDATE rf_projects SET display_name=? WHERE id=?", (body.display_name.strip(), project_id))
     db.commit()
     if created:
         log_system_event(actor, "project_created", f"Proyecto vinculado automáticamente desde la Suite Documental", project_id=project_id)
+        if auto_owner:
+            log_system_event(
+                actor, "project_owner_auto_assigned",
+                f"Dueño asignado automáticamente por el puente al crear el proyecto: {auto_owner['username']} [{auto_owner['id']}]",
+                project_id=project_id,
+            )
     return {"ok": True, "created": created}
 
 
@@ -261,6 +294,12 @@ class PushDocumentBody(BaseModel):
     json_data: dict[str, Any]
     branding: BrandingBody | None = None  # empresa partner/cliente del proyecto, opcional
     project: ProjectIdentityBody | None = None  # código/nombre/sistema del proyecto, opcional
+    sender_email: str | None = None  # correo de quien dispara el envío (dueño automático al crear)
+
+    @field_validator("sender_email")
+    @classmethod
+    def _clean_sender(cls, v):
+        return _clean_sender_email(v)
 
 
 @router.put("/{doc_type}")
@@ -268,7 +307,7 @@ def push_document(
     project_id: str, doc_type: str, body: PushDocumentBody, actor: dict = Depends(require_service_token),
 ):
     db = get_db()
-    result = _upsert_document(db, project_id, doc_type, body.json_data, actor)
+    result = _upsert_document(db, project_id, doc_type, body.json_data, actor, sender_email=body.sender_email)
     # server.py manda `branding` en TODOS los push, aunque esté vacío -- es la única forma de
     # que una limpieza de logo en Validación se propague acá (si se omitiera cuando no hay
     # logo, esta fila nunca se actualizaba y quedaba con el branding viejo para siempre;

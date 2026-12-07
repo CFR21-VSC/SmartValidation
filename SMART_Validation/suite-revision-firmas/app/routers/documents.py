@@ -25,14 +25,14 @@ from ..audit import log_event, log_system_event
 from ..db import FOR_SHARE, FOR_UPDATE, get_db, translate_db_error
 from ..deps import (
     assert_owner_if_private, check_document_access, ensure_project_active, get_current_user,
-    has_sign_access, is_ownerless_private, require_drp,
+    has_sign_access, is_ownerless_private, is_project_owner, require_drp,
 )
 from ..doc_order import sort_docs
 from .book import (
     collect_signatures_split, fecha as _fmt_fecha, iniciales as _fmt_iniciales,
     inject_signatures_section, _resolve_consent_ids,
 )
-from .projects import _has_signature_evidence_locked, ensure_project
+from .projects import _has_signature_evidence_locked, ensure_project, find_auto_owner
 
 router = APIRouter(prefix="/projects/{project_id}/documents", tags=["documents"])
 
@@ -121,7 +121,8 @@ def _content_fingerprint(json_data_str: str) -> str:
     return hashlib.sha256(json_data_str.encode("utf-8")).hexdigest()
 
 
-def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor: dict) -> dict:
+def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor: dict,
+                     sender_email: str | None = None) -> dict:
     """Carga o reemplaza el JSON fuente de un documento. Rechaza si el documento ya está
     sellado/inmutable, si ya tiene alguna firma (revisión o aprobación, no solo el sellado
     final -- Ronda 18, 2026-09-19: antes un documento con 3 de 4 aprobadores firmados seguía
@@ -182,8 +183,13 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
         try:
             proj = db.execute("SELECT status FROM rf_projects WHERE id=?" + FOR_SHARE, (project_id,)).fetchone()
             created_project = False
+            auto_owner = None
             if proj is None:
-                created_project = ensure_project(db, project_id, actor["u"], private=actor.get("uid") is None)
+                auto_owner = find_auto_owner(db, sender_email) if actor.get("uid") is None else None
+                created_project = ensure_project(
+                    db, project_id, actor["u"], private=actor.get("uid") is None,
+                    owner_user_id=auto_owner["id"] if auto_owner else None,
+                )
                 proj = db.execute("SELECT status FROM rf_projects WHERE id=?" + FOR_SHARE, (project_id,)).fetchone()
                 if proj is None:  # lo borraron justo en el medio
                     raise HTTPException(status.HTTP_409_CONFLICT, "El proyecto cambió mientras se cargaba el documento — reintentá")
@@ -204,14 +210,30 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
             raise out from exc
         if created_project:
             log_system_event(actor, "project_created", f"{actor['u']} creó el proyecto", project_id=project_id)
+            if auto_owner:
+                log_system_event(
+                    actor, "project_owner_auto_assigned",
+                    f"Dueño asignado automáticamente por el puente al crear el proyecto: {auto_owner['username']} [{auto_owner['id']}]",
+                    project_id=project_id,
+                )
         log_event(project_id, doc_type, actor, "document_loaded", f"{actor['u']} cargó {doc_type}")
         return {"ok": True, "document_id": doc_id}
     # El puente (actor de servicio, sin uid) crea el proyecto PRIVADO y sin dueño; un DRP que
     # carga a mano un proyecto nuevo lo sigue creando público como siempre.
-    created_project = ensure_project(db, project_id, actor["u"], private=actor.get("uid") is None)
+    auto_owner = find_auto_owner(db, sender_email) if actor.get("uid") is None else None
+    created_project = ensure_project(
+        db, project_id, actor["u"], private=actor.get("uid") is None,
+        owner_user_id=auto_owner["id"] if auto_owner else None,
+    )
     db.commit()
     if created_project:
         log_system_event(actor, "project_created", f"{actor['u']} creó el proyecto", project_id=project_id)
+        if auto_owner:
+            log_system_event(
+                actor, "project_owner_auto_assigned",
+                f"Dueño asignado automáticamente por el puente al crear el proyecto: {auto_owner['username']} [{auto_owner['id']}]",
+                project_id=project_id,
+            )
     log_event(project_id, doc_type, actor, "document_loaded", f"{actor['u']} cargó {doc_type}")
     return {"ok": True, "document_id": doc_id}
 
@@ -319,8 +341,8 @@ def list_documents(project_id: str, user: dict = Depends(get_current_user)):
     Privacidad (2026-09-19): un proyecto privado ajeno hace caer a un DRP no-dueño al mismo
     camino que cliente/partner -- mismo criterio que get_dossier (projects.py)."""
     db = get_db()
-    proj = db.execute("SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
-    is_owner = bool(proj) and proj["owner_user_id"] == user.get("uid")
+    proj = db.execute("SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    is_owner = bool(proj) and is_project_owner(proj, user.get("uid"))
     private_and_not_owner = bool(proj) and proj["is_private"] and not is_owner
     if user.get("r") == "drp" and not private_and_not_owner:
         rows = db.execute(

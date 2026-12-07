@@ -419,6 +419,7 @@ def _init_db_body(db, schema: str) -> None:
     _migrate_add_document_display_order(db)
     _migrate_add_project_privacy(db)
     _migrate_add_project_identity(db)
+    _migrate_add_project_owner2(db)
     _migrate_signature_consent_history(db)
     _migrate_add_consent_fk(db)
     _migrate_add_review_closed(db)
@@ -816,6 +817,12 @@ def _migrate_add_project_identity(db) -> None:
     proyecto y nombre del sistema), para la carátula del Libro de Firmas. NULL = el gestor
     todavía no los mandó (se completan con el próximo envío de un documento)."""
     _add_columns_if_missing(db, "rf_projects", {"project_code": "TEXT", "system_name": "TEXT"})
+
+
+def _migrate_add_project_owner2(db) -> None:
+    """Segundo dueno de un proyecto privado (mismos permisos que el titular, owner_user_id).
+    NULL en bases existentes = un solo dueno o ninguno, comportamiento sin cambios."""
+    _add_columns_if_missing(db, "rf_projects", {"owner2_user_id": "TEXT"})
 
 
 def _migrate_signature_consent_history(db) -> None:

@@ -48,6 +48,30 @@
     </div>
 </div>
 
+<!-- Modal: dueños del proyecto (solo superadmin; el servidor es quien decide) -->
+<div class="rf-modal-backdrop" id="owners-backdrop" style="display:none;">
+    <div class="rf-modal" style="width:min(440px, 92vw);">
+        <h3>Dueños del proyecto</h3>
+        <div class="rf-label" style="margin-bottom:12px;">
+            Hasta dos cuentas DRP con los mismos permisos sobre este proyecto privado. Sin dueños,
+            el proyecto lo gestiona solo el superadministrador.
+        </div>
+        <div class="rf-field">
+            <label class="rf-label" for="owners-select-1">Titular</label>
+            <select class="rf-input" id="owners-select-1"></select>
+        </div>
+        <div class="rf-field">
+            <label class="rf-label" for="owners-select-2">Segundo dueño</label>
+            <select class="rf-input" id="owners-select-2"></select>
+        </div>
+        <div class="rf-error" id="owners-error"></div>
+        <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:10px;">
+            <button type="button" class="rf-btn-secondary" id="owners-cancel">Cancelar</button>
+            <button type="button" class="rf-btn" id="owners-save">Guardar</button>
+        </div>
+    </div>
+</div>
+
 <!-- Modal: marca del partner (DRP-only) -- nombre + logo que aparecen junto al de DRP
      Assurance en portada/header/pie de los PDF de este proyecto (mismo campo que ya existía
      del lado de Validación, ahora editable directo acá también -- pedido del usuario,
@@ -341,6 +365,63 @@ document.getElementById('rename-project-save').addEventListener('click', async (
         return;
     }
     errorBox.textContent = data.error || 'No se pudo actualizar el nombre.';
+    errorBox.classList.add('visible');
+});
+
+// ── Dueños del proyecto (solo superadmin; el servidor valida de nuevo todo) ───────────
+function _fillOwnerSelect(sel, candidates, current) {
+    sel.textContent = '';
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'Sin asignar';
+    sel.appendChild(none);
+    candidates.forEach(c => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.display_name ? `${c.display_name} (${c.username})` : c.username;
+        sel.appendChild(o);
+    });
+    sel.value = current && candidates.some(c => c.id === current) ? current : '';
+}
+async function openOwnersModal() {
+    const errorBox = document.getElementById('owners-error');
+    errorBox.classList.remove('visible');
+    const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/owners`);
+    if (status !== 200 || !data.ok) {
+        showToast((data && data.error) || 'No se pudieron leer los dueños', true);
+        return;
+    }
+    _fillOwnerSelect(document.getElementById('owners-select-1'), data.candidates, data.owner_user_id);
+    _fillOwnerSelect(document.getElementById('owners-select-2'), data.candidates, data.owner2_user_id);
+    document.getElementById('owners-backdrop').style.display = 'flex';
+}
+document.getElementById('owners-cancel').addEventListener('click', () => {
+    document.getElementById('owners-backdrop').style.display = 'none';
+});
+document.getElementById('owners-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'owners-backdrop') document.getElementById('owners-backdrop').style.display = 'none';
+});
+document.getElementById('owners-save').addEventListener('click', async () => {
+    const errorBox = document.getElementById('owners-error');
+    errorBox.classList.remove('visible');
+    const btn = document.getElementById('owners-save');
+    btn.disabled = true;
+    const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/owners`, {
+        method: 'PUT',
+        body: {
+            owner_user_id: document.getElementById('owners-select-1').value || null,
+            owner2_user_id: document.getElementById('owners-select-2').value || null,
+        },
+    });
+    btn.disabled = false;
+    if (status === 200 && data.ok) {
+        document.getElementById('owners-backdrop').style.display = 'none';
+        showToast('Dueños actualizados');
+        await loadProjects();
+        renderMain();
+        return;
+    }
+    errorBox.textContent = (data && data.error) || 'No se pudieron guardar los dueños.';
     errorBox.classList.add('visible');
 });
 
@@ -777,6 +858,7 @@ function renderMain() {
         ${projDisplayName !== selectedProject ? `<span style="font-size:11px; color:var(--text-muted);">(${escHtml(selectedProject)})</span>` : ''}
         ${isDrp ? `<button class="rf-btn-secondary" id="btn-rename-project" style="padding:3px 8px; font-size:11px;">✎ Renombrar</button>` : ''}
         ${isDrp ? `<button class="rf-btn-secondary" id="btn-project-branding" style="padding:3px 8px; font-size:11px;">🏷️ Marca del partner</button>` : ''}
+        ${(isDrp && session.is_superadmin && currentProj && currentProj.is_private) ? `<button class="rf-btn-secondary" id="btn-project-owners" style="padding:3px 8px; font-size:11px;">👥 Dueños</button>` : ''}
         ${pstatus !== 'active' ? `<span class="rf-badge">${pstatus === 'closed' ? 'Cerrado' : 'Archivado'}</span>` : ''}
         <div class="rf-spacer"></div>
         <button class="rf-btn-secondary" id="btn-dossier">📊 Estado del proyecto</button>`;
@@ -813,6 +895,8 @@ function renderMain() {
     if (isDrp) {
         document.getElementById('btn-rename-project').addEventListener('click', openRenameProjectModal);
         document.getElementById('btn-project-branding').addEventListener('click', openBrandingModal);
+        const ownersBtn = document.getElementById('btn-project-owners');
+        if (ownersBtn) ownersBtn.addEventListener('click', openOwnersModal);
         const toggleBtn = document.getElementById('toggle-load-form');
         if (toggleBtn) toggleBtn.addEventListener('click', () => { showLoadForm = !showLoadForm; prefillDocType = null; renderMain(); });
 

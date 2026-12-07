@@ -185,8 +185,9 @@ def compute_deviations(
         where.append("COALESCE(p.status, 'active') != 'archived'")
     # Aislamiento de proyectos privados ajenos -- ver nota de `caller_uid` arriba.
     where.append(
-        "(COALESCE(p.is_private, 0) = 0 OR p.owner_user_id = ? OR g.id IS NOT NULL)"
+        "(COALESCE(p.is_private, 0) = 0 OR p.owner_user_id = ? OR p.owner2_user_id = ? OR g.id IS NOT NULL)"
     )
+    params.append(caller_uid)
     params.append(caller_uid)
     where_sql = "WHERE " + " AND ".join(where)
 

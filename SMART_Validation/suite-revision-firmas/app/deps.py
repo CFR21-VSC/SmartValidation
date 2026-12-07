@@ -53,6 +53,19 @@ def require_service_token(x_bridge_key: str = Header(default="")) -> dict:
     return {"uid": None, "u": "suite-documental"}
 
 
+def is_project_owner(row, uid) -> bool:
+    """Unico punto donde se decide "es dueno del proyecto": hay hasta dos duenos (titular y
+    segundo) con exactamente los mismos permisos. Falla cerrado: sin fila o sin uid, False."""
+    if not row or not uid:
+        return False
+    return uid == row["owner_user_id"] or uid == row["owner2_user_id"]
+
+
+def project_has_owner(row) -> bool:
+    """El proyecto tiene al menos un dueno (titular o segundo)."""
+    return bool(row) and (row["owner_user_id"] is not None or row["owner2_user_id"] is not None)
+
+
 def is_superadmin_fresh(db, user: dict) -> bool:
     """Nunca confiar en user['sa'] del token para una decisión de autorización real -- queda
     en el token tal como estaba al loguearse, hasta 12h, aunque is_superadmin se revoque
@@ -83,9 +96,9 @@ def check_document_access(user: dict, project_id: str, doc_type: str) -> None:
     es privado de otra persona"."""
     db = get_db()
     proj = db.execute(
-        "SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)
+        "SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)
     ).fetchone()
-    is_owner = bool(proj) and proj["owner_user_id"] == user.get("uid")
+    is_owner = bool(proj) and is_project_owner(proj, user.get("uid"))
     if proj and proj["is_private"] and not is_owner:
         if not _has_document_grant(db, user.get("uid"), project_id, doc_type):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
@@ -108,8 +121,8 @@ def has_sign_access(user: dict, project_id: str, doc_type: str) -> bool:
     db = get_db()
     if is_superadmin_fresh(db, user):
         return False
-    proj = db.execute("SELECT owner_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
-    if proj and proj["owner_user_id"] == user.get("uid"):
+    proj = db.execute("SELECT owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    if proj and is_project_owner(proj, user.get("uid")):
         return True
     return _has_document_grant(db, user.get("uid"), project_id, doc_type)
 
@@ -128,9 +141,9 @@ def check_can_sign(user: dict, project_id: str, doc_type: str) -> None:
     este documento", que no es información sensible (el proyecto ya es visible)."""
     db = get_db()
     proj = db.execute(
-        "SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)
+        "SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)
     ).fetchone()
-    is_owner = bool(proj) and proj["owner_user_id"] == user.get("uid")
+    is_owner = bool(proj) and is_project_owner(proj, user.get("uid"))
     if proj and proj["is_private"] and not is_owner:
         if not _has_document_grant(db, user.get("uid"), project_id, doc_type):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
@@ -160,8 +173,8 @@ def can_see_ownerless_private(db, user: dict, project_id: str) -> bool:
 
 
 def is_ownerless_private(db, project_id: str) -> bool:
-    row = db.execute("SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
-    return bool(row) and bool(row["is_private"]) and row["owner_user_id"] is None
+    row = db.execute("SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    return bool(row) and bool(row["is_private"]) and not project_has_owner(row)
 
 
 def project_manage_state(db, user: dict, project_id: str) -> str:
@@ -175,13 +188,13 @@ def project_manage_state(db, user: dict, project_id: str) -> str:
         "denied" (la asignación le da trabajo sobre SUS documentos, no gestión); sin asignación
         "hidden"."""
     row = db.execute(
-        "SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)
+        "SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)
     ).fetchone()
     if not row or not row["is_private"]:
         return "ok"
     uid = user.get("uid")
-    if row["owner_user_id"] is not None:
-        return "ok" if row["owner_user_id"] == uid else "hidden"
+    if project_has_owner(row):
+        return "ok" if is_project_owner(row, uid) else "hidden"
     if user.get("r") == "drp" and is_superadmin_fresh(db, user):
         return "ok"
     if uid and has_any_grant_in_project(db, uid, project_id):
@@ -214,13 +227,13 @@ def assert_can_assign_in_project(db, user: dict, project_id: str) -> None:
     cuerpo "Proyecto no encontrado" para uno privado ajeno y para uno que no existe (sin fila
     en rf_projects ni documentos): nunca se revela que un proyecto privado existe."""
     row = db.execute(
-        "SELECT is_private, owner_user_id FROM rf_projects WHERE id=?", (project_id,)
+        "SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)
     ).fetchone()
     if row is None:
         if not db.execute("SELECT 1 FROM rf_documents WHERE project_id=? LIMIT 1", (project_id,)).fetchone():
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
         return  # documentos viejos sin fila de proyecto (la migración de arranque los vuelve privados)
-    if row["is_private"] and row["owner_user_id"] != user.get("uid") and not is_superadmin_fresh(db, user):
+    if row["is_private"] and not is_project_owner(row, user.get("uid")) and not is_superadmin_fresh(db, user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Proyecto no encontrado")
 
 

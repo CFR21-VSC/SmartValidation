@@ -37,8 +37,9 @@ def log_event(project_id: str, doc_type: str | None, user: dict, event_type: str
 
 def log_system_event(
     user: dict, event_type: str, description: str,
-    project_id: str | None = None, doc_type: str | None = None,
+    project_id: str | None = None, doc_type: str | None = None, *, commit: bool = True,
 ) -> None:
+    """commit=False: el INSERT queda dentro de la transaccion abierta de quien llama."""
     db = get_db()
     db.execute(
         "INSERT INTO rf_system_audit_log "
@@ -46,4 +47,5 @@ def log_system_event(
         "VALUES (?,?,?,?,?,?,?)",
         (user.get("uid"), user.get("u"), event_type, project_id, doc_type, description, time.time()),
     )
-    db.commit()
+    if commit:
+        db.commit()
