@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -83,6 +84,11 @@ def srv_proveedor():
 @pytest.fixture(scope="module")
 def srv_sin_clave():
     yield from _fixture_servidor(None)
+
+
+@pytest.fixture(scope="module")
+def srv_invalidas(guia):
+    yield from _fixture_servidor([salida_buena(guia)])
 
 
 @pytest.fixture(scope="module")
@@ -347,6 +353,58 @@ def test_sin_clave_503_generico_y_corrida_registrada_como_error(srv_sin_clave):
     assert "clave" not in r.text.lower() and "sin_clave" not in r.text
     f = fila_corrida(srv_sin_clave, r.json()["corrida_id"])
     assert f["resultado"] == "error_proveedor" and f["tokens_entrada"] == 0
+
+
+def contadores(s):
+    con = _con(s.db_path)
+    try:
+        return {r["counter_key"]: r["n"] for r in con.execute("SELECT counter_key, n FROM usage_counters")}
+    finally:
+        con.close()
+
+
+def test_sin_clave_no_descuenta_del_tope_de_gasto(srv_sin_clave):
+    antes = contadores(srv_sin_clave)
+    for _ in range(2):
+        assert correr(srv_sin_clave, P1, {"descripcion_sistema": DESCRIPCION}).status_code == 503
+    despues = contadores(srv_sin_clave)
+    assert despues == antes
+    assert not [k for k in despues if k.startswith("ai")]
+
+
+# ================================================================== tope diario de entradas invalidas
+def _sembrar_invalidas(s, n, usuario="adm_a"):
+    dia = time.strftime("%Y-%m-%d", time.gmtime())
+    con = _con(s.db_path)
+    try:
+        con.execute("INSERT INTO usage_counters (period, counter_key, n) VALUES (?,?,?) "
+                    "ON CONFLICT(period, counter_key) DO UPDATE SET n=excluded.n", (dia, f"agent:invalid:user:{usuario}", n))
+        con.commit()
+    finally:
+        con.close()
+
+
+def n_eventos(s, accion):
+    return len(auditoria(s, accion))
+
+
+def test_entradas_invalidas_se_topan_por_usuario_y_dia(srv_invalidas):
+    s = srv_invalidas
+    _sembrar_invalidas(s, 29)                       # la 30 todavia se registra; la 31 no
+    f0, e0 = n_corridas(s), n_eventos(s, "agente_corrida")
+    r = correr(s, P1, {"descripcion_sistema": "corta"})
+    assert r.status_code == 400 and n_corridas(s) == f0 + 1 and n_eventos(s, "agente_corrida") == e0 + 1
+    r = correr(s, P1, {"descripcion_sistema": "corta"})          # la 31
+    assert r.status_code == 400 and r.json()["campo"] == "descripcion_sistema" and "agent" not in r.text
+    assert n_corridas(s) == f0 + 1 and n_eventos(s, "agente_corrida") == e0 + 1
+    assert contadores(s)["agent:invalid:user:adm_a"] == 30
+    # el tope es por usuario: otro usuario sigue registrando
+    f1 = n_corridas(s)
+    assert correr(s, P1, {"descripcion_sistema": "corta"}, usuario="ana_a").status_code == 403   # sin usar_ia: ni cuenta
+    assert n_corridas(s) == f1
+    # las entradas validas siguen funcionando con el tope de invalidas agotado
+    r = correr(s, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == 200 and fila_corrida(s, r.json()["corrida_id"]) is not None
 
 
 # ================================================================== 5. tope de gasto

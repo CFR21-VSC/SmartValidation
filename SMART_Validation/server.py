@@ -1667,6 +1667,7 @@ _RE_PROJ_PERSONAL = re.compile(r'^/api/projects/([^/]+)/personal$')
 _RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
 _RE_PROJ_MARCA_BLANCA = re.compile(r'^/api/projects/([^/]+)/marca-blanca$')
 _AGENTES_MAX_BODY = 64 * 1024   # tope del cuerpo de las rutas de agentes
+_AGENTES_INVALIDAS_POR_DIA = 30  # entradas invalidas que se registran por usuario y dia; las siguientes solo reciben el 400
 _RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp$')
 _RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
@@ -7330,14 +7331,35 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             texto = _ag_contrato.validar_entrada(descripcion)  # antes de descontar del tope: una entrada invalida no cuesta
         except _ag_contrato.ErrorContrato as e:
-            try:
-                cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"),
-                                             entrada=descripcion if isinstance(descripcion, str) else "",
-                                             salida=_ag_bitacora.salida_entrada_invalida(e.campo, e.mensaje))
-                self._auditar_corrida(db, user, proj_id, cid, "entrada inválida", None, {}, ip)
-            except Exception as ex:
-                print(f"[AGENTES] No se pudo registrar la corrida rechazada: {type(ex).__name__}")
+            # Registrar cada entrada invalida (fila + evento) tiene tope diario por usuario: superado, solo el 400.
+            if _budget_take([(f"agent:invalid:user:{user.get('u', '?')}", _budget_periods()[0], _AGENTES_INVALIDAS_POR_DIA)]) is None:
+                try:
+                    cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"),
+                                                 entrada=descripcion if isinstance(descripcion, str) else "",
+                                                 salida=_ag_bitacora.salida_entrada_invalida(e.campo, e.mensaje))
+                    self._auditar_corrida(db, user, proj_id, cid, "entrada inválida", None, {}, ip)
+                except Exception as ex:
+                    print(f"[AGENTES] No se pudo registrar la corrida rechazada: {type(ex).__name__}")
             return self._send_json(400, {"ok": False, "error": e.mensaje, "campo": e.campo})
+
+        def _salida_error(resultado, codigo, mensaje):
+            return {"estado": "BORRADOR_PENDIENTE_QA", "resultado": resultado, "categoria_propuesta": None,
+                    "respuestas": [], "recorrido": [], "faltantes": [], "apoyo": None,
+                    "error": {"codigo": codigo, "mensaje": mensaje, "campos_fallidos": []}, "uso": {}}
+
+        # El proveedor se crea ANTES de descontar del tope: sin clave no se gasta ni se cuenta nada (como /ai/generate).
+        try:
+            try:
+                prov = _ag_proveedor.crear_proveedor(_get_api_key(), config._IS_PROD)
+            except _ag_proveedor.ErrorProveedor as e:
+                cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto,
+                                             salida=_salida_error("error_proveedor", e.codigo, e.mensaje))
+                self._auditar_corrida(db, user, proj_id, cid, "error_proveedor", None, {}, ip)
+                return self._send_json(503, {"ok": False, "error": "Servicio de IA no disponible.", "corrida_id": cid})
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al correr el clasificador: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente."})
 
         # Tope de gasto: mismas tres claves que /ai/generate; se descuenta ANTES de llamar al proveedor.
         day, month = _budget_periods()
@@ -7354,19 +7376,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     f"IP <code>{_html_mod.escape(ip)}</code>). Los pedidos siguientes se rechazan hasta que cambie el período.</p>")
             return self._send_json(429, {"ok": False, "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
 
-        def _salida_error(resultado, codigo, mensaje):
-            return {"estado": "BORRADOR_PENDIENTE_QA", "resultado": resultado, "categoria_propuesta": None,
-                    "respuestas": [], "recorrido": [], "faltantes": [], "apoyo": None,
-                    "error": {"codigo": codigo, "mensaje": mensaje, "campos_fallidos": []}, "uso": {}}
-
         try:
-            try:
-                prov = _ag_proveedor.crear_proveedor(_get_api_key(), config._IS_PROD)
-            except _ag_proveedor.ErrorProveedor as e:
-                cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto,
-                                             salida=_salida_error("error_proveedor", e.codigo, e.mensaje))
-                self._auditar_corrida(db, user, proj_id, cid, "error_proveedor", None, {}, ip)
-                return self._send_json(503, {"ok": False, "error": "Servicio de IA no disponible.", "corrida_id": cid})
             try:
                 salida = _ag_clasificador.clasificar(texto, prov)
             except Exception as e:
