@@ -3895,7 +3895,7 @@ def _load_dotenv():
     """Lee pares KEY=VALUE de .env en ROOT_DIR. Ignora comentarios y líneas vacías."""
     env = {}
     env_path = os.path.join(ROOT_DIR, ".env")
-    if not os.path.isfile(env_path):
+    if config.SIN_DOTENV or not os.path.isfile(env_path):   # SV_SIN_DOTENV: las pruebas nunca leen un .env real
         return env
     with open(env_path, "r", encoding="utf-8-sig") as f:  # utf-8-sig elimina BOM si existe
         for line in f:

@@ -56,7 +56,7 @@ def test_el_env_se_carga_antes_de_leer_las_variables(tmp_path):
     codigo = ("import json, server\nfrom sv import config\n"
               "print(json.dumps({'secret': config._AUTH_SECRET, 'prod': config._IS_PROD, 'bridge': config._BRIDGE_API_KEY,"
               " 'url': config._PUBLIC_URL, 'origin': config._ALLOWED_ORIGIN}))")
-    r = _correr(workdir, codigo, tmp_path, PUBLIC_URL="https://del-entorno.example")
+    r = _correr(workdir, codigo, tmp_path, PUBLIC_URL="https://del-entorno.example", SV_SIN_DOTENV="")
     assert r.returncode == 0, r.stderr[-2000:]
     d = json.loads(r.stdout.strip().splitlines()[-1])
     assert d["secret"] == "s" * 40
@@ -74,3 +74,23 @@ def test_sin_env_el_servidor_queda_en_modo_desarrollo(tmp_path):
     assert r.returncode == 0, r.stderr[-2000:]
     d = json.loads(r.stdout.strip().splitlines()[-1])
     assert d == {"secret": "", "prod": False, "origin": "*"}
+
+
+def test_sv_sin_dotenv_hace_que_el_servidor_no_lea_ningun_env(tmp_path):
+    """Mecanismo de aislamiento de las pruebas, con un .env de mentira (nunca el real): con SV_SIN_DOTENV=1 ni sv.config
+    ni server._get_api_key lo leen; sin la variable, si."""
+    workdir = copiar_imagen(tmp_path / "img")
+    (workdir / ".env").write_text("ANTHROPIC_API_KEY=clave-de-mentira\nBRIDGE_API_KEY=puente-de-mentira\n", encoding="utf-8")
+    codigo = ("import json, os, server\n"
+              "from sv import config\n"
+              "print(json.dumps({'key': server._get_api_key(), 'bridge': config._BRIDGE_API_KEY}))")
+    r = _correr(workdir, codigo, tmp_path, SV_SIN_DOTENV="1", ANTHROPIC_API_KEY="")
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert json.loads(r.stdout.strip().splitlines()[-1]) == {"key": "", "bridge": ""}
+    r = _correr(workdir, codigo, tmp_path, SV_SIN_DOTENV="", ANTHROPIC_API_KEY="")
+    d = json.loads(r.stdout.strip().splitlines()[-1])
+    assert d["key"] == "clave-de-mentira" and d["bridge"] == "puente-de-mentira"   # control positivo: sin la variable se lee
+
+
+def test_el_arnes_define_sv_sin_dotenv_para_todo_servidor_de_prueba():
+    assert os.environ.get("SV_SIN_DOTENV") == "1"

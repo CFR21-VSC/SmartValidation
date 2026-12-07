@@ -15,6 +15,10 @@ from pathlib import Path
 import pytest
 import requests
 
+# Ningun servidor de prueba (ni sv.config importado en este proceso) lee un .env real: ni su clave de IA ni nada mas.
+# Se define ANTES de que se importe cualquier modulo del servidor y los subprocesos lo heredan de os.environ.
+os.environ["SV_SIN_DOTENV"] = "1"
+
 SERVER_PY = Path(__file__).resolve().parent.parent / "server.py"
 
 

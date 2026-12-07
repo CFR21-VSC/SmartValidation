@@ -28,8 +28,10 @@ MAX_SESSIONS = 200                     # SEC-FIX-DOS005: cota dura del dict SESS
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # SMART_Validation/ (config vive en sv/)
 
 # Cargar .env en os.environ antes de cualquier os.environ.get() (no sobreescribe vars ya seteadas)
+# SV_SIN_DOTENV=1 (solo lo definen las pruebas) hace que el servidor no lea ningun .env: ni aca ni en server._load_dotenv.
+SIN_DOTENV = os.environ.get("SV_SIN_DOTENV", "").strip().lower() in ("1", "true", "si", "yes")
 _dotenv_path = os.path.join(ROOT_DIR, ".env")
-if os.path.isfile(_dotenv_path):
+if not SIN_DOTENV and os.path.isfile(_dotenv_path):
     with open(_dotenv_path, encoding="utf-8") as _dotenv_f:
         for _dotenv_line in _dotenv_f:
             _dotenv_line = _dotenv_line.strip()

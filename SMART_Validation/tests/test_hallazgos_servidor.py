@@ -56,6 +56,7 @@ class Srv:
             self.port = _free_port()
         env = {**os.environ, "DATA_DIR": tmp, "DB_PATH": self.db_path, "DATABASE_URL": "",
                "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "PORT": str(self.port),
+               "SV_SIN_DOTENV": "1",     # un servidor de prueba nunca lee el .env local (clave real de IA, usuarios, etc.)
                # las pruebas de huellas esperan los bytes tal como llegan; la compresion se prueba aparte (test_evidence_compresion)
                "EVIDENCE_COMPRESS": "0"}
         for k in ("AUTH_SECRET_KEY", "ALLOW_NO_AUTH", "ALLOW_NO_AUTH_LAN", "ENV"):
