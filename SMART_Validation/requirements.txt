@@ -7,3 +7,5 @@ psycopg2-binary==2.9.12
 Pillow==12.1.1
 # Motor de analisis (analytics-service/app): solo lo usa para leer el Excel de ejecucion, y se importa recien cuando llega uno.
 openpyxl==3.1.5
+# SDK oficial de Anthropic para los agentes (SMART_Validation/agentes/): solo se importa al hacer una llamada real de un agente.
+anthropic==2.17.0
