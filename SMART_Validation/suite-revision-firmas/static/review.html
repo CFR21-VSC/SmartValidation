@@ -1156,9 +1156,10 @@ async function loadDocument() {
     // check_can_sign en el backend ya lo rechaza con 403, esto evita mostrar el botón
     // habilitado como si nada hubiera cambiado y que el error aparezca recién al firmar.
     const signReviewBtn = document.getElementById('btn-sign-review');
-    signReviewBtn.disabled = !!documentRow.locked || !canSign;
+    signReviewBtn.disabled = !!documentRow.locked || !!documentRow.review_closed_at || !canSign;
     signReviewBtn.title = documentRow.locked
         ? 'El documento ya está sellado -- no se puede firmar la revisión'
+        : documentRow.review_closed_at ? 'La revisión está cerrada: hay que reabrir el documento para firmar la revisión'
         : (!canSign ? 'No tenés una asignación en este documento -- otorgátela desde Usuarios para poder firmar' : '');
     if (documentRow.locked) {
         document.getElementById('hash-panel-sealed-at').textContent =
@@ -2018,7 +2019,7 @@ async function loadSignatures() {
     } else {
         // No pisar el `disabled` que loadDocument() ya calculó (sellado / sin asignación,
         // ver can_sign) -- esta función corre DESPUÉS y antes reseteaba a false sin más.
-        signBtn.disabled = !!documentRow.locked || !canSign;
+        signBtn.disabled = !!documentRow.locked || !!documentRow.review_closed_at || !canSign;
         signBtn.textContent = 'Firmar revisión';
     }
 }

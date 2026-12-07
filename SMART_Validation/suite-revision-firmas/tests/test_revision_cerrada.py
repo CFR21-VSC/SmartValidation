@@ -173,3 +173,14 @@ def test_reabrir_vuelve_a_habilitar_comentarios_y_edicion(admin, work):
     assert admin.put(BASE, json={"json_data": JSON2}).status_code == 200
     d = ana.get(BASE).json()
     assert d["comments_closed"] is None
+
+
+def test_revision_cerrada_no_admite_firmar_la_revision_hasta_reabrir(admin, work):
+    """Decisión del dueño (2026-12-07): cerrar y después firmar no va; hay que reabrir."""
+    ana = _cliente(admin, "ana")
+    assert work.post(f"{BASE}/close-review", json={"pin": "9999"}).status_code == 200
+    r = ana.post(f"{BASE}/review-signatures", json={"pin": "1234", "content_fingerprint": _fp(admin)})
+    assert r.status_code == 409 and "cerrada" in r.json()["detail"]
+    assert admin.get(f"{BASE}/review-signatures").json()["signatures"] == []
+    assert admin.post(f"{BASE}/reopen", json={"reason": "faltaba la firma de revisión"}).status_code == 200
+    _firmar(ana, admin)   # control positivo: reabierta, la misma persona firma

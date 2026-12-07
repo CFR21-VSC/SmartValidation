@@ -117,6 +117,9 @@ def _abort(db, exc, *, project_id, doc_type, user, evento, doc_id=None, unique=N
     return out
 
 
+_MSG_REVISION_CERRADA = "La revisión de este documento está cerrada — un DRP tiene que reabrirlo antes de poder firmar la revisión"
+
+
 @router.post("/review-signatures")
 def sign_review(
     project_id: str, doc_type: str, body: ReviewSignBody, user: dict = Depends(get_current_user)
@@ -130,6 +133,9 @@ def sign_review(
     doc = _get_document_or_404(db, project_id, doc_type)
     if doc["locked"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
+    # Decisión del dueño (2026-12-07): con la revisión cerrada no se firma la revisión; hay que reabrir.
+    if doc["review_closed_at"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, _MSG_REVISION_CERRADA)
 
     # parent_id IS NULL: solo cuenta hilos raíz -- una respuesta (sección 2026-09-01) nunca
     # se resuelve por sí sola, así que contarla acá bloquearía la firma para siempre en
@@ -179,12 +185,14 @@ def sign_review(
         # documento se bloquea acá: dos firmas simultáneas del mismo firmante se serializan y la segunda
         # ve la primera ya escrita (409 "Ya firmaste"), en vez de pasar ambas el chequeo. Vacío en SQLite.
         fresh = db.execute(
-            "SELECT json_data, locked FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
+            "SELECT json_data, locked, review_closed_at FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc["id"],)
         ).fetchone()
         if not fresh:  # borrado mientras esperaba el lock
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
         if fresh["locked"]:
             raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado")
+        if fresh["review_closed_at"]:  # cerrada mientras esperaba el lock
+            raise HTTPException(status.HTTP_409_CONFLICT, _MSG_REVISION_CERRADA)
         if body.content_fingerprint != _content_fingerprint(fresh["json_data"]):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
