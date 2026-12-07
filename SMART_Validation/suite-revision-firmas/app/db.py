@@ -420,6 +420,7 @@ def _init_db_body(db, schema: str) -> None:
     _migrate_add_project_privacy(db)
     _migrate_add_project_identity(db)
     _migrate_add_project_involucrados(db)
+    _migrate_add_project_marca_blanca(db)
     _migrate_add_project_owner2(db)
     _migrate_signature_consent_history(db)
     _migrate_add_consent_fk(db)
@@ -824,6 +825,12 @@ def _migrate_add_project_involucrados(db) -> None:
     """Involucrados del proyecto (personas que participaron sin firmar) que manda el gestor por el puente, como lista
     JSON [{nombre, rol}]. NULL = el gestor nunca la mando. Idempotente."""
     _add_columns_if_missing(db, "rf_projects", {"involucrados": "TEXT"})
+
+
+def _migrate_add_project_marca_blanca(db) -> None:
+    """Marca blanca del proyecto que manda el gestor por el puente: marca_blanca (1 = ningun logo en los PDF) y
+    marca_blanca_nombre (el unico texto de marca que se imprime). NULL = el gestor nunca la mando. Idempotente."""
+    _add_columns_if_missing(db, "rf_projects", {"marca_blanca": "INTEGER", "marca_blanca_nombre": "TEXT"})
 
 
 def _migrate_add_project_owner2(db) -> None:

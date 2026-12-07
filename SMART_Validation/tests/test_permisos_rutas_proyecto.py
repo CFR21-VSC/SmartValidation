@@ -151,7 +151,7 @@ def test_listado_por_identidad(ent):
     assert r.status_code == 200
     ps = r.json()["projects"]
     assert [p["id"] for p in ps] == [P1]
-    assert _campos(ps[0]) == _BASE | {"system_type", "partner_logo", "created_by", "doc_status", "access_count"}
+    assert _campos(ps[0]) == _BASE | {"system_type", "partner_logo", "created_by", "doc_status", "access_count", "marca_blanca", "marca_blanca_nombre"}
     assert ps[0]["created_by"] is None               # lo creo el superadministrador: no figura
 
     for u in ("ana_a", "aud_a"):
@@ -159,7 +159,7 @@ def test_listado_por_identidad(ent):
         assert r.status_code == 200, (u, r.text)
         ps = r.json()["projects"]
         assert [p["id"] for p in ps] == [P1]
-        assert _campos(ps[0]) == _BASE | {"system_type", "partner_logo", "created_by"}, (u, sorted(ps[0]))
+        assert _campos(ps[0]) == _BASE | {"system_type", "partner_logo", "created_by", "marca_blanca", "marca_blanca_nombre"}, (u, sorted(ps[0]))
         assert "doc_status" not in ps[0] and "access_count" not in ps[0] and "access_level" not in ps[0]
 
     assert ent.llamar("cli_a", "GET", "/api/projects").status_code == 401      # sesion de cliente: invalida

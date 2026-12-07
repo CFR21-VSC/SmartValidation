@@ -375,6 +375,9 @@ def _db_init():
         "ALTER TABLE projects ADD COLUMN partner_logo TEXT",
         # Involucrados del proyecto (personas que participaron sin firmar): lista JSON [{nombre, rol}], NULL = nunca cargada.
         "ALTER TABLE projects ADD COLUMN involucrados TEXT",
+        # Marca blanca del proyecto: 1 = ningun logo en los PDF, solo el nombre de texto de marca_blanca_nombre. NULL = nunca configurada.
+        "ALTER TABLE projects ADD COLUMN marca_blanca INTEGER",
+        "ALTER TABLE projects ADD COLUMN marca_blanca_nombre TEXT",
     ]:
         try:
             db.execute(_migration)
@@ -1660,6 +1663,7 @@ _RE_PROJ_FIRMA_STATUS = re.compile(r'^/api/projects/([^/]+)/firma-status$')
 _RE_PROJ_PEOPLE_BOOK = re.compile(r'^/api/projects/([^/]+)/people-book$')
 _RE_PROJ_PERSONAL = re.compile(r'^/api/projects/([^/]+)/personal$')
 _RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
+_RE_PROJ_MARCA_BLANCA = re.compile(r'^/api/projects/([^/]+)/marca-blanca$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
 _RE_PROJ_DOC_SEND_FIRMAS     = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)/send-to-firmas$')
@@ -2555,7 +2559,7 @@ def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None,
         return {"ok": False, "error": "json_data corrupto, no se pudo parsear", "status": 500}
 
     proj_row = db.execute(
-        f"SELECT {_pcode_sel()}name, system_name, cliente, partner_logo, involucrados FROM projects WHERE id=?", (proj_id,)
+        f"SELECT {_pcode_sel()}name, system_name, cliente, partner_logo, involucrados, marca_blanca, marca_blanca_nombre FROM projects WHERE id=?", (proj_id,)
     ).fetchone()
     # Siempre se manda (aunque esté vacío) -- si se omitiera cuando no hay logo, Firmas nunca
     # se enteraba de que se lo sacó y quedaba con el branding viejo para siempre (encontrado
@@ -2605,6 +2609,16 @@ def _bridge_project_identity(proj_row) -> dict:
     if isinstance(crudo, str) and crudo.strip():
         lista = _involucrados_leer(crudo)
         ident["involucrados"] = [{"nombre": x["nombre"], "rol": x["rol"]} for x in lista]
+    # Marca blanca: NULL = nunca configurada (no se manda y Firmas no toca lo suyo); 0/1 viaja siempre junto con el nombre.
+    try:
+        mb = proj_row["marca_blanca"]
+        mb_nombre = proj_row["marca_blanca_nombre"]
+    except (KeyError, IndexError):
+        mb = None
+        mb_nombre = None
+    if mb in (0, 1):
+        ident["marca_blanca"] = bool(mb)
+        ident["marca_blanca_nombre"] = _pers_texto_limpio(mb_nombre or "", _MARCA_BLANCA_NOMBRE_MAX) or ""
     return ident
 
 
@@ -2880,6 +2894,30 @@ def _pers_iniciales(nombre: str) -> str:
     if len(partes) == 1:
         return partes[0][:2].upper()
     return (partes[0][0] + partes[-1][0]).upper()
+
+
+_MARCA_BLANCA_NOMBRE_MAX = 80
+
+
+def _marca_blanca_normalizar(proj: dict) -> None:
+    """Deja marca_blanca como booleano y marca_blanca_nombre como texto en una fila de proyecto (si la fila las trae)."""
+    if "marca_blanca" in proj:
+        proj["marca_blanca"] = proj["marca_blanca"] == 1
+    if "marca_blanca_nombre" in proj:
+        proj["marca_blanca_nombre"] = _pers_texto_limpio(proj["marca_blanca_nombre"] or "", _MARCA_BLANCA_NOMBRE_MAX) or ""
+
+
+def _marca_blanca_validar(data):
+    """Valida el cuerpo de POST /marca-blanca: solo {marca_blanca: bool, marca_blanca_nombre: str 0-80 sin caracteres de
+    control}, tipos exactos. Devuelve ((activa, nombre), None) o (None, mensaje). Nunca corrige: rechaza."""
+    if not isinstance(data, dict) or set(data) != {"marca_blanca", "marca_blanca_nombre"}:
+        return None, "El cuerpo debe traer solo «marca_blanca» y «marca_blanca_nombre»."
+    if not isinstance(data["marca_blanca"], bool):
+        return None, "marca_blanca debe ser verdadero o falso"
+    nombre = _pers_texto_limpio(data["marca_blanca_nombre"], _MARCA_BLANCA_NOMBRE_MAX)
+    if nombre is None or nombre != data["marca_blanca_nombre"]:
+        return None, f"marca_blanca_nombre inválido (texto de hasta {_MARCA_BLANCA_NOMBRE_MAX} caracteres, sin caracteres de control ni espacios en los bordes)"
+    return (data["marca_blanca"], nombre), None
 
 
 def _involucrados_validar(valor):
@@ -4770,10 +4808,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             # El superadministrador administra: solo metadatos (sin datos de trabajo, ni logo, ni autores).
             cols = "id, name, system_name, gamp_category, cliente, " + _pcode_sel() + "status, created_at, updated_at"
         else:
-            cols = ("id, name, system_name, system_type, gamp_category, cliente, partner_logo, " + _pcode_sel() +
+            cols = ("id, name, system_name, system_type, gamp_category, cliente, partner_logo, marca_blanca, marca_blanca_nombre, " + _pcode_sel() +
                     "status, created_by, created_at, updated_at")
         rows = db.execute("SELECT " + cols + " FROM projects ORDER BY updated_at DESC").fetchall()   # cols: constante
         projects = [dict(r) for r in rows if permitidos is None or r["id"] in permitidos]
+        for _p in projects:
+            _marca_blanca_normalizar(_p)
         # Estado de cada documento por proyecto (una sola consulta agregada, sin json_data): solo quien trabaja
         # los documentos (administrador y modo desarrollo). La tabla `documents` es la fuente.
         doc_status = {}
@@ -4921,13 +4961,14 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         row = db.execute(
             "SELECT id, name, system_name, system_type, gamp_category, cliente, "
-            "partner_logo, " + _pcode_sel() +
+            "partner_logo, marca_blanca, marca_blanca_nombre, " + _pcode_sel() +
             "status, folder_path, created_by, created_at, updated_at FROM projects WHERE id=?",
             (proj_id,)
         ).fetchone()
         if not row:
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
         _proj = dict(row)
+        _marca_blanca_normalizar(_proj)
         if not (isinstance(_proj.get("code"), str) and _proj["code"]):
             _proj.pop("code", None)
         if not autorizado(db, user, "escribir_documentos", proj_id):
@@ -7159,6 +7200,46 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar los involucrados."})
         return self._send_json(200, {"ok": True, "involucrados": lista})
 
+    def _api_project_set_marca_blanca(self, proj_id, user):
+        """POST /api/projects/{id}/marca-blanca {marca_blanca: bool, marca_blanca_nombre: str} -- activa o apaga la marca
+        blanca del proyecto (ningun logo en los PDF; solo el nombre de texto). Mismo permiso que editar los datos del
+        proyecto. Validacion estricta en servidor; auditoria con el valor anterior y el nuevo. No borra el logo guardado.
+        Viaja a Firmas con el proximo documento que se envie."""
+        db = _get_db()
+        if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        data = self._read_json_body()
+        if data is None:
+            return
+        val, err = _marca_blanca_validar(data)
+        if err:
+            return self._send_json(400, {"ok": False, "error": err})
+        activa, nombre = val
+        now = time.time()
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN")
+            row = db.execute("SELECT marca_blanca, marca_blanca_nombre FROM projects WHERE id=?", (proj_id,)).fetchone()
+            if not row:
+                db.execute("ROLLBACK")
+                return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+            antes = json.dumps({"marca_blanca": row["marca_blanca"] == 1, "marca_blanca_nombre": row["marca_blanca_nombre"] or ""},
+                               ensure_ascii=False)
+            despues = json.dumps({"marca_blanca": activa, "marca_blanca_nombre": nombre}, ensure_ascii=False)
+            db.execute("UPDATE projects SET marca_blanca=?, marca_blanca_nombre=?, updated_at=? WHERE id=?",
+                       (1 if activa else 0, nombre or None, now, proj_id))
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'project_marca_blanca_set', ?, ?, ?)
+            """, (proj_id, user.get("u"), "Cambió la marca blanca. Antes: " + antes + " Después: " + despues,
+                  self._get_client_ip(), now))
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[DB] Error al guardar la marca blanca: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar la marca blanca."})
+        return self._send_json(200, {"ok": True, "marca_blanca": activa, "marca_blanca_nombre": nombre})
+
     def _api_coherence_pack(self, proj_id, user):
         """
         GET /api/projects/{id}/coherence-pack[?for=IOQ]
@@ -8851,6 +8932,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_INVOLUCRADOS.match(path)
         if m:
             return self._api_project_set_involucrados(m.group(1), user)
+        m = _RE_PROJ_MARCA_BLANCA.match(path)
+        if m:
+            return self._api_project_set_marca_blanca(m.group(1), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

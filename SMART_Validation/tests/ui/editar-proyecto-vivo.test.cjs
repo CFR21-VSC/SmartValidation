@@ -5,9 +5,9 @@ const { extraerDeArchivo } = require('./_extraer-funcion.cjs');
 const ARCH = process.env.SV_FUENTE_PROYECTOS_UI || path.resolve(__dirname, '..', '..', 'js', 'projects-ui.js');
 const codigo = extraerDeArchivo(ARCH, ['openEditProject']);
 
-function correr({ vivo, mem, disco }) {
+function correr({ vivo, mem, disco, proyectoServidor }) {
   const campos = {};
-  ['epName', 'epCliente', 'epSistemaCode', 'epSistemaName', 'epGampCat', 'epTipoSistema', 'epEmpresa', 'epProveedor', 'epVersion', 'epPartnerLogoFile', 'epPartnerLogoPreview', 'epPartnerLogoImg']
+  ['epName', 'epCliente', 'epSistemaCode', 'epSistemaName', 'epGampCat', 'epTipoSistema', 'epEmpresa', 'epProveedor', 'epVersion', 'epPartnerLogoFile', 'epPartnerLogoPreview', 'epPartnerLogoImg', 'epMarcaBlanca', 'epMarcaBlancaNombre', 'epMarcaBlancaAviso', 'epPartnerLogoQuitar']
     .forEach((id) => { campos[id] = { value: '', style: {}, src: '' }; });
   const modal = { style: {} };
   const ctx = {
@@ -16,7 +16,7 @@ function correr({ vivo, mem, disco }) {
     localStorage: { getItem: () => JSON.stringify(disco) },
     VS: { projects: { getActiveId: () => 'P1' } },
     _storage: () => ({ getCopiaMem: () => (mem ? JSON.stringify(mem) : null) }),
-    _wirePartnerLogoInput() {}, _updatePartnerNamePreview() {}, _epPartnerLogoBase64: undefined, fetch: async () => ({ json: async () => ({}) }),
+    _wirePartnerLogoInput() {}, _updatePartnerNamePreview() {}, _aplicarMarcaBlancaEnModal() {}, _epMarcaBlancaInicial: null, _epPartnerLogoBase64: undefined, fetch: async () => ({ json: async () => (proyectoServidor ? { ok: true, project: proyectoServidor } : {}) }),
   };
   ctx.global = ctx;
   if (vivo) ctx.estadoVivoDelProyecto = () => vivo;
@@ -37,6 +37,15 @@ const caso = async (n, fn) => { try { await fn(); console.log('OK   ' + n); } ca
   await caso('sin nada mas: el disco como ultimo recurso', async () => {
     const c = await correr({ disco: { systemInfo: { cliente: 'DISCO' } } });
     assert.strictEqual(c.epCliente.value, 'DISCO');
+  });
+  await caso('precarga la marca blanca guardada en el servidor (casilla y nombre) sin tocar el logo', async () => {
+    const c = await correr({ disco: { systemInfo: { cliente: 'DISCO' } }, proyectoServidor: { partner_logo: 'data:image/png;base64,AA', marca_blanca: true, marca_blanca_nombre: 'Laboratorio de Muestra' } });
+    assert.strictEqual(c.epMarcaBlanca.checked, true); assert.strictEqual(c.epMarcaBlancaNombre.value, 'Laboratorio de Muestra');
+    assert.strictEqual(c.epPartnerLogoImg.src, 'data:image/png;base64,AA');
+  });
+  await caso('sin marca blanca en el servidor: casilla apagada y nombre vacio', async () => {
+    const c = await correr({ disco: { systemInfo: { cliente: 'DISCO' } }, proyectoServidor: { partner_logo: null } });
+    assert.strictEqual(c.epMarcaBlanca.checked, false); assert.strictEqual(c.epMarcaBlancaNombre.value, '');
   });
   console.log(fallos ? `\n${fallos} caso(s) fallaron` : '\nTodo OK'); process.exit(fallos ? 1 : 0);
 })();

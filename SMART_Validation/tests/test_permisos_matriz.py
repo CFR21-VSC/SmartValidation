@@ -226,6 +226,8 @@ _f("R56", "POST", "re:_RE_PROJ_BRANDING", "accion", "/api/projects/{P}/branding"
    {"cliente": "X"})
 _f("R56b", "POST", "re:_RE_PROJ_INVOLUCRADOS", "accion", "/api/projects/{P}/involucrados", "editar_datos_proyecto",
    {"involucrados": []})
+_f("R56c", "POST", "re:_RE_PROJ_MARCA_BLANCA", "accion", "/api/projects/{P}/marca-blanca", "editar_datos_proyecto",
+   {"marca_blanca": False, "marca_blanca_nombre": ""})
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

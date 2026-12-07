@@ -29,7 +29,7 @@ from ..deps import (
 )
 from ..doc_order import sort_docs
 from .book import (
-    collect_signatures_split, fecha as _fmt_fecha, iniciales as _fmt_iniciales,
+    aplicar_marca_blanca, collect_signatures_split, fecha as _fmt_fecha, iniciales as _fmt_iniciales,
     inject_signatures_section, _resolve_consent_ids,
 )
 from .projects import _has_signature_evidence_locked, audit_auto_owner, confirmed_auto_owner, ensure_project, find_auto_owner
@@ -495,6 +495,8 @@ def get_signed_render(
     branding = _branding_for_document(db, project_id, doc)
     if branding:
         data["_partnerBranding"] = branding
+    # Marca blanca del proyecto (sin ningun logo; solo un nombre en texto), solo en esta proyeccion de render.
+    aplicar_marca_blanca(db, project_id, data)
     # is_original=False siempre acá -- esta es una proyección regenerada con datos actuales
     # (firmas "as of now", branding actual), nunca el artefacto exacto que se selló. Ver
     # GET .../original para los bytes reales del PDF sellado, cuando existen.

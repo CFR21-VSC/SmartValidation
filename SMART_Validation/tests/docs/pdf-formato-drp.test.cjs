@@ -117,7 +117,7 @@ for (const rel of Object.keys(SIN_MIGRAR)) ok(fs.existsSync(path.join(VSDIR, rel
       const tablaDatos = portada.find(n => n.table && n.table.widths && n.table.widths.length === 2);
       const wm = dd.watermark || null;
       return {
-        hayLogo: portada.some(n => !!n.image),   // pdfMake cambia el data URL por una clave interna
+        hayLogo: /"image"|"svg"/.test(JSON.stringify(portada)),   // la marca vectorial (svg) o, con logo propio, una imagen (pdfMake cambia el data URL por una clave interna)
         textos, bandaFill: tablaBanda && tablaBanda.table.body[0][0].fillColor,
         datosFilas: tablaDatos ? tablaDatos.table.body.length : 0,
         datosLayout: tablaDatos && Object.keys(tablaDatos.layout).length > 0,
@@ -138,7 +138,7 @@ for (const rel of Object.keys(SIN_MIGRAR)) ok(fs.existsSync(path.join(VSDIR, rel
     ok(!info.textos.some(t => /DOCUMENTO DE DEMOSTRACI/i.test(t)), 'portada: sin banda de documento de demostracion');
     const code = doc.code || (ra.type + '-' + pk.code);
     ok(info.h1 === 'null' && info.f1 === 'null', 'la portada no lleva encabezado ni pie de pagina');
-    ok(info.h2.includes('data:image') && info.h2.includes((pk.consultant || 'DRP Assurance').toUpperCase()) && info.h2.includes(code) && (doc.headerTitle ? info.h2.includes(doc.headerTitle) : true),
+    ok((info.h2.includes('data:image') || info.h2.includes('<svg')) && info.h2.includes((pk.consultant || 'DRP Assurance').toUpperCase()) && info.h2.includes(code) && (doc.headerTitle ? info.h2.includes(doc.headerTitle) : true),
       'encabezado: logo, organizacion, nombre del documento y codigo');
     ok(info.f3.includes('© ') && info.f3.includes(pk.consultant || 'DRP Assurance') && info.f3.includes(code + ' v' + doc.version) && info.f3.includes('Página 2 de 5'),
       'pie: (c) anio organizacion, codigo + version y "Pagina 2 de 5" (pagina 3 de 6 sin contar la portada)');

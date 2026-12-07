@@ -142,7 +142,7 @@ function sinDesborde(pdfPath, ancho, alto, margenLat, margenInf) {
         const dm = await P.evaluate(() => { const d = window.__ultimo.definicion; return { m: d.pageMargins, h1: JSON.stringify(d.header(1, 4)), f1: JSON.stringify(d.footer(1, 4)), h2: JSON.stringify(d.header(2, 4), (k, v) => (typeof v === 'string' && v.startsWith('data:image') ? 'IMG' : v)), f2: JSON.stringify(d.footer(2, 4)) }; });
         c.ok(JSON.stringify(dm.m) === JSON.stringify(T.pagina.margenes), 'Tomo III: margenes de pagina = los del tema');
         c.ok(dm.h1 === 'null' && dm.f1 === 'null', 'Tomo III: la portada no lleva encabezado ni pie');
-        c.ok(dm.h2.includes('IMG') && dm.h2.includes('Tomo III') && /Página 1 de 3/.test(dm.f2) && /©/.test(dm.f2), 'Tomo III: encabezado con logo y titulo; pie con (c), codigo y "Pagina 1 de 3" (la portada no cuenta)');
+        c.ok((dm.h2.includes('IMG') || dm.h2.includes('<svg')) && dm.h2.includes('Tomo III') && /Página 1 de 3/.test(dm.f2) && /©/.test(dm.f2), 'Tomo III: encabezado con logo y titulo; pie con (c), codigo y "Pagina 1 de 3" (la portada no cuenta)');
         if (conPoppler) {
           const f = path.join(tmp, 'tomo3.pdf'); fs.writeFileSync(f, Buffer.from(t3.b64, 'base64'));
           const pags = E.textoPorPagina(f);
@@ -187,7 +187,7 @@ function sinDesborde(pdfPath, ancho, alto, margenLat, margenInf) {
       const conPortada = modo !== 'evidencia';
       if (conPortada) {
         c.ok(dd.h1 === 'null' && dd.f1 === 'null', `${modo}: la portada no lleva encabezado ni pie`);
-        c.ok(/"image":"/.test(dd.h2) && dd.h2.includes('DRP ASSURANCE') && /OQ-MUESTRA-001|TEST-|FOLDER-/.test(dd.h2), `${modo}: encabezado con logo, organizacion y codigo del documento`);
+        c.ok(/"(image|svg)":"/.test(dd.h2) && dd.h2.includes('DRP ASSURANCE') && /OQ-MUESTRA-001|TEST-|FOLDER-/.test(dd.h2), `${modo}: encabezado con logo, organizacion y codigo del documento`);
         c.ok(dd.f3.includes('© ') && dd.f3.includes('Página 2 de 5'), `${modo}: pie con (c) anio organizacion, codigo y "Pagina 2 de 5" (la portada no cuenta)`);
         c.ok(dd.f6.includes('Página 5 de 5'), `${modo}: la ultima hoja dice "Pagina N de N"`);
       }
@@ -217,7 +217,7 @@ function sinDesborde(pdfPath, ancho, alto, margenLat, margenInf) {
         const hay = (n, f) => { if (n == null || typeof n !== 'object') return false; if (Array.isArray(n)) return n.some((x) => hay(x, f)); if (f(n)) return true; return Object.values(n).some((v) => v && typeof v === 'object' && hay(v, f)); };
         const primera = []; for (const n of d.content) { primera.push(n); if (n && n.pageBreak === 'after' && n.text === '') break; }
         return {
-          logo: hay(primera, (n) => typeof n.image === 'string' && n.alignment === 'center'),
+          logo: hay(primera, (n) => (typeof n.image === 'string' || typeof n.svg === 'string') && n.alignment === 'center'),
           banda: hay(primera, (n) => n.fillColor === tema.color.primario && n.stack && n.stack.some((s) => /LIMS-X/.test(s.text || ''))),
           datos: hay(primera, (n) => n.table && n.table.widths && n.table.widths.length === 2 && n.table.body.length >= 5),
           sinMarcoLima: !JSON.stringify(primera).match(/lineWidth":12/)

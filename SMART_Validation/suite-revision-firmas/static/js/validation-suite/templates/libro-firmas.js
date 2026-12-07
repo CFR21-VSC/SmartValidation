@@ -165,7 +165,7 @@
             )
         };
         if (code && projectMeta.projectId) documento.extras = { 'ID interno del proyecto': projectMeta.projectId };
-        return {
+        return Object.assign({
             type: 'LIBRO_FIRMAS',
             package: {
                 code: code,
@@ -176,7 +176,7 @@
             matrizAprobaciones: [],
             controlCambios: [],
             secciones: secciones
-        };
+        }, projectMeta.marcaBlanca === true ? { _marcaBlanca: true, _marcaBlancaNombre: typeof projectMeta.marcaBlancaNombre === 'string' ? projectMeta.marcaBlancaNombre : '' } : {});
     }
 
     // ====================================================================

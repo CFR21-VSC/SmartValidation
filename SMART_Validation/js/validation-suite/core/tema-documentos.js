@@ -330,7 +330,7 @@
     };
     const encabezado = {
         margen: [margenes[0], 26, margenes[2], 0],
-        logoAncho: 20,
+        logoAncho: 24,
         organizacion: { fontSize: 8 },
         titulo: { fontSize: tamano.micro },
         codigo: { fontSize: 8, ancho: 120 },
@@ -415,6 +415,16 @@
         return [e, v];
     }
 
+    // ===== Logo =====
+    /** Marca vectorial de DRP (anillo de flechas y escudo) en azul oscuro de la paleta, sin recuadro: el logo de las paginas
+     *  interiores y de la portada de los documentos. Es un texto <svg> (no una imagen). */
+    function logoMarca() { return svgEscudo(color.primario, 1, 9, 0.1); }
+    /** Nodo de pdfMake para un logo: un texto <svg> sale como dibujo vectorial; cualquier otra cosa (data URL de imagen), como imagen. */
+    function _dibujoLogo(src, ancho, extra) {
+        const nodo = (typeof src === 'string' && /^\s*<svg[\s>]/.test(src)) ? { svg: src, width: ancho } : { image: src, width: ancho };
+        return Object.assign(nodo, extra || {});
+    }
+
     // ===== Encabezado y pie de pagina =====
     /** Encabezado: logo(s) a la izquierda, organizacion y nombre del documento al centro, codigo a la derecha, filete marino.
      *  `logos`: dataURL del logo (un segundo logo, el del partner, va al lado; un hueco se deja con null). */
@@ -427,12 +437,12 @@
             izquierda = {
                 width: H.logoAncho * 2 + 8,
                 columns: [
-                    logos[0] ? { image: logos[0], width: H.logoAncho, alignment: 'left' } : { text: '', width: H.logoAncho },
-                    logos[1] ? { image: logos[1], width: H.logoAncho, alignment: 'left', margin: [4, 0, 0, 0] } : { text: '', width: H.logoAncho }
+                    logos[0] ? _dibujoLogo(logos[0], H.logoAncho, { alignment: 'left' }) : { text: '', width: H.logoAncho },
+                    logos[1] ? _dibujoLogo(logos[1], H.logoAncho, { alignment: 'left', margin: [4, 0, 0, 0] }) : { text: '', width: H.logoAncho }
                 ]
             };
         } else {
-            izquierda = logos[0] ? { image: logos[0], width: H.logoAncho, alignment: 'left' } : { text: '', width: H.logoAncho };
+            izquierda = logos[0] ? _dibujoLogo(logos[0], H.logoAncho, { alignment: 'left' }) : { text: '', width: H.logoAncho };
         }
         return {
             margin: H.margen,
@@ -465,7 +475,8 @@
                 { canvas: [{ type: 'line', x1: 0, y1: 0, x2: util, y2: 0, lineWidth: F.filete.grosor, lineColor: F.filete.color }] },
                 {
                     columns: [
-                        { text: '© ' + o.anio + ' ' + o.organizacion, fontSize: F.fontSize, color: color.textoTenue, width: '*' },
+                        // Sin organizacion (marca blanca sin nombre) no se imprime nada a la izquierda: ni el simbolo ni el anio solos.
+                        { text: o.organizacion ? '© ' + o.anio + ' ' + o.organizacion : '', fontSize: F.fontSize, color: color.textoTenue, width: '*' },
                         { text: o.codigo, fontSize: F.fontSize, color: color.textoTenue, width: 'auto', alignment: 'center' },
                         { text: 'Página ' + o.pagina + ' de ' + o.total, fontSize: F.fontSize, color: color.textoTenue, width: '*', alignment: 'right' }
                     ],
@@ -473,6 +484,11 @@
                 }
             ]
         };
+    }
+
+    /** Texto del copyright de la portada. Sin organizacion (marca blanca sin nombre) queda solo la leyenda, sin simbolo ni anio sueltos. */
+    function textoCopyright(anio, organizacion) {
+        return (organizacion ? '© ' + anio + ' ' + organizacion + ' — ' : '') + 'Documento Controlado — Distribución Restringida';
     }
 
     /** Copyright de la portada (la portada no lleva pie): se dibuja desde el `background` del documento. */
@@ -509,12 +525,12 @@
         if (logos.length > 1) {
             content.push({
                 columns: [
-                    { width: '*', stack: logos[0] ? [{ image: logos[0], width: logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, margenLogo] }] : [{ text: '', margin: [0, 35, 0, 0] }] },
-                    { width: '*', stack: [{ image: logos[1], width: logoAnchoDoble, alignment: 'center', margin: [0, 0, 0, margenLogo] }] }
+                    { width: '*', stack: logos[0] ? [_dibujoLogo(logos[0], logoAnchoDoble, { alignment: 'center', margin: [0, 0, 0, margenLogo] })] : [{ text: '', margin: [0, 35, 0, 0] }] },
+                    { width: '*', stack: [_dibujoLogo(logos[1], logoAnchoDoble, { alignment: 'center', margin: [0, 0, 0, margenLogo] })] }
                 ]
             });
         } else if (logos[0]) {
-            content.push({ image: logos[0], width: logoAncho, alignment: 'center', margin: [0, 0, 0, margenLogo] });
+            content.push(_dibujoLogo(logos[0], logoAncho, { alignment: 'center', margin: [0, 0, 0, margenLogo] }));
         } else {
             content.push({ text: '', margin: [0, compacta ? 20 : 50, 0, 0] });
         }
@@ -588,7 +604,7 @@
         const cpl = Math.max(20, (anchoDatos - portada.datos.anchoEtiqueta) * 0.9 - 8) / (fsDatos * 0.5 * 1.04);
         const renglones = filas.reduce(function (a, f) { return a + Math.max(1, Math.ceil(_largoCelda(f[1]) / cpl)) - 1; }, 0);
         const filasAlto = filas.length * 24.8 + renglones * 11.7;
-        const sinLogoNiTabla = base.filter(function (n) { return n && !n.image && !(n.table && Array.isArray(n.table.widths) && n.table.widths.length === 2); });
+        const sinLogoNiTabla = base.filter(function (n) { return n && !n.image && !n.svg && !(n.table && Array.isArray(n.table.widths) && n.table.widths.length === 2); });
         const logo = _altoLogoPortada(o.logos, portada.logoAncho);
         const total = logo + 14 + (est(sinLogoNiTabla, util, 10) - 13) + filasAlto;
         const sobra = total - (PORTADA_ALTO_UTIL - PORTADA_HOLGURA);
@@ -792,26 +808,29 @@
         return { absolutePosition: { x: x, y: y }, canvas: [{ type: 'line', x1: 0, y1: 0, x2: ancho, y2: 0, lineWidth: K.filetePie, lineColor: K.textoSuave }] };
     }
     function _anchoUtilAzul() { return pagina.ancho - 2 * caratulaLibro.x; }
-    // Arriba a la izquierda: marca DRP vectorial («DRP» / «ASSURANCE», o el nombre de la consultora) salvo marca blanca; el logo del
-    // cliente va en una ficha clara (a la derecha junto a la marca DRP; sola y a la izquierda en marca blanca).
+    // Arriba a la izquierda: marca DRP vectorial («DRP» / «ASSURANCE», o el nombre de la consultora) y el logo del cliente a la derecha.
+    // Marca blanca (o.marcaBlanca): ningun logo; solo el nombre en texto (o.nombreMarca), o nada si esta vacio.
     function _marcaSuperior(o) {
         const K = caratulaLibro, M = K.marca, nodos = [];
-        if (!o.marcaBlanca) {
-            const cons = o.consultora || ['DRP', 'ASSURANCE'];
-            nodos.push({ absolutePosition: { x: K.x, y: M.y }, svg: svgEscudo(K.textoSuave, 1, K.motivo.grosorMarca, K.motivo.relleno * 2), width: M.icono });
-            nodos.push(_abs(K.x + M.icono + M.separacion, M.y + 6, 220, [
-                { text: cons[0], fontSize: M.fontSize, bold: true, color: K.texto, characterSpacing: M.espaciado },
-                { text: cons[1] || '', fontSize: M.fontSize, bold: true, color: K.textoSuave, characterSpacing: M.espaciado, margin: [0, 4, 0, 0] }
-            ]));
+        if (o.marcaBlanca) {
+            // Marca blanca: ningun logo (ni el de DRP ni el del cliente); solo el nombre en texto, con la tipografia de «DRP / ASSURANCE».
+            const nombre = String(o.nombreMarca || '').trim();
+            if (nombre) nodos.push(_abs(K.x, M.y + 13, _anchoUtilAzul(), [{ text: nombre.toUpperCase(), fontSize: M.fontSize, bold: true, color: K.texto, characterSpacing: M.espaciado }]));
+            return nodos;
         }
+        const cons = o.consultora || ['DRP', 'ASSURANCE'];
+        nodos.push({ absolutePosition: { x: K.x, y: M.y }, svg: svgEscudo(K.textoSuave, 1, K.motivo.grosorMarca, K.motivo.relleno * 2), width: M.icono });
+        nodos.push(_abs(K.x + M.icono + M.separacion, M.y + 6, 220, [
+            { text: cons[0], fontSize: M.fontSize, bold: true, color: K.texto, characterSpacing: M.espaciado },
+            { text: cons[1] || '', fontSize: M.fontSize, bold: true, color: K.textoSuave, characterSpacing: M.espaciado, margin: [0, 4, 0, 0] }
+        ]));
         const lc = o.logoCliente;
         if (lc && lc.logo) {
-            const ancho = 150, derecha = !o.marcaBlanca;
+            const ancho = 150;
             // Sin recuadro ni ficha: el logo va directo sobre el azul (si trae fondo propio, se ve chico).
-            const chip = { image: lc.logo, width: K.logo.ancho, alignment: derecha ? 'right' : 'left' };
-            const pila = [chip];
-            if (lc.nombre) pila.push({ text: String(lc.nombre).toUpperCase(), fontSize: K.etiqueta.fontSize - 2, bold: true, characterSpacing: K.dato.espaciado, color: K.textoSuave, margin: [0, 6, 0, 0], alignment: derecha ? 'right' : 'left' });
-            nodos.push(_abs(derecha ? pagina.ancho - K.x - ancho : K.x, M.y - 4, ancho, pila));
+            const pila = [{ image: lc.logo, width: K.logo.ancho, alignment: 'right' }];
+            if (lc.nombre) pila.push({ text: String(lc.nombre).toUpperCase(), fontSize: K.etiqueta.fontSize - 2, bold: true, characterSpacing: K.dato.espaciado, color: K.textoSuave, margin: [0, 6, 0, 0], alignment: 'right' });
+            nodos.push(_abs(pagina.ancho - K.x - ancho, M.y - 4, ancho, pila));
         }
         return nodos;
     }
@@ -989,6 +1008,7 @@
         libroCaratula: libroCaratula,
         libroContratapa: libroContratapa,
         svgEscudo: svgEscudo,
+        logoMarca: logoMarca,
         svgAnillos: svgAnillos,
         color: color,
         tamano: tamano,
@@ -1019,6 +1039,7 @@
         encabezadoPagina: encabezadoPagina,
         piePagina: piePagina,
         copyrightPortada: copyrightPortada,
+        textoCopyright: textoCopyright,
         portadaBloques: portadaBloques,
         indicadores: indicadores,
         barraProporcion: barraProporcion,

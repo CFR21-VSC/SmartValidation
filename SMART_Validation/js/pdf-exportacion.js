@@ -265,16 +265,32 @@ function _pdfVersion(v) {
     return /^v/i.test(s) ? s : 'v' + s;
 }
 
+// Marca blanca del proyecto (ningun logo; solo un nombre en texto): se lee del servidor al empezar cada exportacion (_pdfAsegurarLogo).
+let _pdfMarcaBlanca = { activa: false, nombre: '' };
+
 // El logo es el de la configuracion de la organizacion (igual que en los documentos); si todavia no se cargo, se pide.
+// Tambien deja resuelta la marca blanca del proyecto activo.
 async function _pdfAsegurarLogo() {
+    _pdfMarcaBlanca = { activa: false, nombre: '' };
     try {
         const VS = window.ValidationSuite;
         if (!window.VS_LOGO_DATAURL && VS && typeof VS.tryAutoLoadLogo === 'function') await VS.tryAutoLoadLogo();
+        const marca = VS && typeof VS.fetchPartnerBranding === 'function' ? await VS.fetchPartnerBranding() : null;
+        if (marca && VS.templateBase) _pdfMarcaBlanca = VS.templateBase.marcaBlancaDe({ _partnerBranding: marca });
     } catch (e) { /* sin logo: el informe sale igual, con el espacio del logo vacio */ }
 }
 
-// Organizacion emisora: la configurada para el producto (la misma del logo); si no hay, DRP Assurance.
+// Logo del encabezado y de la portada: la marca vectorial (o el logo propio de la organizacion); en marca blanca, ninguno.
+function _pdfLogos() {
+    if (_pdfMarcaBlanca.activa) return [];
+    const VS = window.ValidationSuite;
+    return [VS && VS.templateBase && VS.templateBase.logoPrincipal ? VS.templateBase.logoPrincipal() : (window.VS_LOGO_DATAURL || null)];
+}
+
+// Organizacion emisora: la configurada para el producto (la misma del logo); si no hay, DRP Assurance. En marca blanca, el nombre
+// de la marca blanca (o nada si esta vacio).
 function _pdfOrganizacion() {
+    if (_pdfMarcaBlanca.activa) return _pdfMarcaBlanca.nombre;
     try {
         if (typeof ConfigStore !== 'undefined') {
             const cfg = ConfigStore.load();
@@ -305,7 +321,7 @@ function _pdfDocDefinition(content, o) {
         header: function (paginaActual) {
             if (conPortada && paginaActual === 1) return null;
             return PDF_TEMA.encabezadoPagina({
-                logos: [window.VS_LOGO_DATAURL || null],
+                logos: _pdfLogos(),
                 organizacion: orgMay,
                 titulo: _pdfRecortar(o.titulo || '', 110),
                 codigo: o.codigo || '',
@@ -323,10 +339,10 @@ function _pdfDocDefinition(content, o) {
                 anchoUtil: PDF_ANCHO_UTIL
             });
         },
-        info: { title: o.titulo || 'Informe de evidencias', author: org, creator: 'SMART Validation' }
+        info: { title: o.titulo || 'Informe de evidencias', author: org, creator: _pdfMarcaBlanca.activa ? 'Validation Suite' : 'SMART Validation' }
     };
     if (conPortada) {
-        def.background = PDF_TEMA.copyrightPortada('© ' + anio + ' ' + org + ' — Documento Controlado — Distribución Restringida', PDF_CONFIG.pageMargins);
+        def.background = PDF_TEMA.copyrightPortada(PDF_TEMA.textoCopyright(anio, org), PDF_CONFIG.pageMargins);
     }
     return def;
 }
@@ -337,8 +353,8 @@ function _pdfDocDefinition(content, o) {
  */
 function _pdfPortada(o) {
     return PDF_TEMA.portadaBloques({
-        logos: [window.VS_LOGO_DATAURL || null],
-        organizaciones: [_pdfOrganizacion()],
+        logos: _pdfLogos(),
+        organizaciones: _pdfOrganizacion() ? [_pdfOrganizacion()] : [],
         subtitulo: 'Sistema de Gestión de Calidad GxP',
         titulo: o.titulo,
         tituloEn: o.tituloEn || 'Evidence report',

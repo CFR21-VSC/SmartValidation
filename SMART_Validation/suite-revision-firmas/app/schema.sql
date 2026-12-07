@@ -344,7 +344,11 @@ CREATE TABLE IF NOT EXISTS rf_projects (
     system_name   TEXT,
     -- Involucrados (personas que participaron sin firmar), lista JSON [{nombre, rol}] que manda el
     -- gestor dentro del bloque `project`. NULL = el gestor nunca la mando. Sin correos.
-    involucrados  TEXT
+    involucrados  TEXT,
+    -- Marca blanca (sin ningun logo en los PDF; solo un nombre en texto) que manda el gestor dentro del bloque
+    -- `project`. NULL = el gestor nunca la mando.
+    marca_blanca        INTEGER,
+    marca_blanca_nombre TEXT
 );
 
 -- Audit trail de SISTEMA — acciones administrativas/operativas (alta de usuarios, accesos,

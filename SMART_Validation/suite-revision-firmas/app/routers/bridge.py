@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from ..audit import log_system_event
 from ..db import get_db
 from ..deps import require_service_token
-from .book import limpiar_involucrados
+from .book import limpiar_involucrados, limpiar_marca_blanca_nombre
 from .documents import _list_comments, _upsert_document
 from .projects import _ID_RE, audit_auto_owner, confirmed_auto_owner, ensure_project, find_auto_owner
 
@@ -282,6 +282,20 @@ class ProjectIdentityBody(BaseModel):
     # Personas que participaron sin firmar [{nombre, rol}]. Opcional y tolerante: una lista invalida se DESCARTA (queda
     # None = no se toca lo guardado) sin hacer fallar el envio del documento. [] = el gestor la vacio.
     involucrados: Any = None
+    # Marca blanca del proyecto (sin ningun logo; solo un nombre en texto). Opcional y tolerante: un valor invalido se DESCARTA
+    # (queda None = no se toca lo guardado) sin hacer fallar el envio. marca_blanca solo vale si es un booleano.
+    marca_blanca: Any = None
+    marca_blanca_nombre: Any = None
+
+    @field_validator("marca_blanca", mode="before")
+    @classmethod
+    def _clean_marca_blanca(cls, v):
+        return v if isinstance(v, bool) else None
+
+    @field_validator("marca_blanca_nombre", mode="before")
+    @classmethod
+    def _clean_marca_blanca_nombre(cls, v):
+        return limpiar_marca_blanca_nombre(v)
 
     @field_validator("code", "name", "system_name")
     @classmethod
@@ -309,6 +323,12 @@ def _apply_project_identity(db, project_id: str, ident: "ProjectIdentityBody | N
     if ident.involucrados is not None:
         db.execute("UPDATE rf_projects SET involucrados=?, updated_at=? WHERE id=?",
                    (json.dumps(ident.involucrados, ensure_ascii=False), now, project_id))
+    if ident.marca_blanca is not None:
+        db.execute("UPDATE rf_projects SET marca_blanca=?, updated_at=? WHERE id=?",
+                   (1 if ident.marca_blanca else 0, now, project_id))
+    if ident.marca_blanca_nombre is not None:
+        db.execute("UPDATE rf_projects SET marca_blanca_nombre=?, updated_at=? WHERE id=?",
+                   (ident.marca_blanca_nombre or None, now, project_id))
     if ident.name:
         db.execute(
             "UPDATE rf_projects SET display_name=?, updated_at=? "

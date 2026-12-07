@@ -363,10 +363,22 @@
         if (opts.coverLogoDataUrl) return { logo: opts.coverLogoDataUrl, name: opts.coverCliente || '' };
         return null;
     }
-    // Marca blanca (opts.marcaBlanca === true): sin logo de DRP; si hay marca del cliente, va ella sola.
+    // Marca blanca: ningun logo (ni el de DRP ni el del cliente); solo un nombre en texto, que puede estar vacio. Se activa con
+    // opts.marcaBlanca === true (+ opts.marcaBlancaNombre), con opts.proyecto.marcaBlanca (+ marcaBlancaNombre; asi lo entrega Firmas) o
+    // porque un documento del paquete la trae (data._marcaBlanca o _partnerBranding.marcaBlanca; asi la entrega el gestor).
+    function marcaBlancaDelLibro(docs, opts) {
+        const tb = VS.templateBase, meta = (opts && opts.proyecto) || {};
+        if (opts && opts.marcaBlanca === true) return { activa: true, nombre: typeof opts.marcaBlancaNombre === 'string' ? opts.marcaBlancaNombre.trim() : '' };
+        if (meta.marcaBlanca === true) return { activa: true, nombre: typeof meta.marcaBlancaNombre === 'string' ? meta.marcaBlancaNombre.trim() : '' };
+        for (const d of (docs || [])) {
+            const m = tb.marcaBlancaDe(d && d.data);
+            if (m.activa) return m;
+        }
+        return { activa: false, nombre: '' };
+    }
     function logosDelLibro(branding, marcaBlanca) {
-        if (marcaBlanca) return branding && branding.logo ? [branding.logo] : [];
-        return branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null];
+        if (marcaBlanca) return [];
+        return branding ? [VS.templateBase.logoPrincipal(), branding.logo] : [VS.templateBase.logoPrincipal()];
     }
     // Que contiene este PDF, en una frase.
     function alcanceDelLibro(tomo1, tomo2) {
@@ -477,18 +489,20 @@
     //
     // Paginas completas en azul oscuro con filete y ultima palabra del titulo en lima, motivo vectorial tenue y franja lima al pie. El
     // fondo (azul, motivo y franja) lo dibuja `background` en cada una de esas paginas (a sangre); aca va solo el texto, que arma el
-    // tema (VS.tema.libroTapa / libroCaratula / libroContratapa). Sin encabezado ni pie. Con opts.marcaBlanca === true no hay marca
-    // ni logo de DRP (queda, si existe, la del cliente) y el motivo es neutro.
+    // tema (VS.tema.libroTapa / libroCaratula / libroContratapa). Sin encabezado ni pie. En marca blanca no hay ningun logo (ni el de
+    // DRP ni el del cliente): solo el nombre en texto, y el motivo es neutro.
     // ====================================================================
     const K = T.caratulaLibro;                 // valores de la tapa, las caratulas y la contratapa (tema-documentos.js)
 
-    // Marca de las paginas azules: la de DRP (vectorial) salvo marca blanca, y la del cliente si existe.
+    // Marca de las paginas azules: la de DRP (vectorial) y la del cliente si existe; en marca blanca, solo el nombre en texto.
     function marcaDePaginas(allDocs, opts, pkg) {
-        const branding = brandingDelPaquete(allDocs, opts);
+        const mb = marcaBlancaDelLibro(allDocs, opts);
+        const branding = mb.activa ? null : brandingDelPaquete(allDocs, opts);
         const cons = String(pkg.consultant || '').trim();
         const i = cons.indexOf(' ');
         return {
-            marcaBlanca: opts.marcaBlanca === true,
+            marcaBlanca: mb.activa,
+            nombreMarca: mb.nombre,
             consultora: !cons ? null : (i < 0 ? [cons.toUpperCase(), ''] : [cons.slice(0, i).toUpperCase(), cons.slice(i + 1).toUpperCase()]),
             logoCliente: branding && branding.logo ? { logo: branding.logo, nombre: branding.name || '' } : null
         };
@@ -1303,7 +1317,8 @@
         const pkg = paqueteDelLibro(allDocs, opts);
         const bloques = armarBloques(tomo1, tomo2);
         const branding = brandingDelPaquete(allDocs, opts);
-        const marcaBlanca = opts.marcaBlanca === true;
+        const mbLibro = marcaBlancaDelLibro(allDocs, opts);
+        const marcaBlanca = mbLibro.activa;
         const marca = marcaDePaginas(allDocs, opts, pkg);
 
         // Contenido completo de un doc (portada + control + firmas selladas + trazabilidad + tipo): el MISMO camino que la
@@ -1317,8 +1332,9 @@
                 }];
             }
             try {
-                // Marca blanca: el documento se arma sin el logo ni el nombre de DRP (template-base.js lee data._marcaBlanca).
-                return VS.armarContenidoDocumento(marcaBlanca ? Object.assign({}, doc.data, { _marcaBlanca: true }) : doc.data, doc.type);
+                // Marca blanca: el documento se arma sin ningun logo y con el nombre de la marca blanca (template-base.js lee data._marcaBlanca).
+                if (marcaBlanca) doc = Object.assign({}, doc, { data: Object.assign({}, doc.data, { _marcaBlanca: true, _marcaBlancaNombre: mbLibro.nombre }) });
+                return VS.armarContenidoDocumento(doc.data, doc.type);
             } catch (e) {
                 console.error('[book-builder] error al renderear', doc.type, e);
                 return [{
@@ -1506,10 +1522,10 @@
         // portada de cada documento (igual que en un documento suelto, donde la portada no lleva encabezado).
         // Ni la tapa, ni las caratulas de bloque, ni la contratapa (paginas azules) llevan encabezado ni pie.
         const organizacion = marcaBlanca
-            ? (branding && branding.name ? branding.name.toUpperCase() : '')
+            ? mbLibro.nombre.toUpperCase()
             : (pkg.consultant || 'DRP Assurance').toUpperCase() + (branding && branding.name ? ' · ' + branding.name.toUpperCase() : '');
         const empresa = marcaBlanca
-            ? ((branding && branding.name) || pkg.client || '')
+            ? mbLibro.nombre
             : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ' / ' + branding.name : '');
         function bookHeader(currentPage) {
             if (esPaginaAzul(currentPage) || chapterMap[currentPage]) return null;

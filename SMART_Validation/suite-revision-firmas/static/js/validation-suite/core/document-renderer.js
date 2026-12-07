@@ -488,10 +488,11 @@
     // Tapa y contratapa del Libro de Firmas suelto: las arma el tema (VS.tema.libroTapa / libroContratapa / paginaAzul). Sin version.
     function marcaDelLibroFirmas(data, marcaBlanca) {
         const pk = data.package || {};
-        const b = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
+        const b = !marcaBlanca && data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
         const cons = String(pk.consultant || '').trim(), i = cons.indexOf(' ');
         return {
             marcaBlanca: marcaBlanca,
+            nombreMarca: marcaBlanca ? VS.templateBase.marcaBlancaDe(data).nombre : '',
             consultora: !cons ? null : (i < 0 ? [cons.toUpperCase(), ''] : [cons.slice(0, i).toUpperCase(), cons.slice(i + 1).toUpperCase()]),
             logoCliente: b ? { logo: b.logo, nombre: b.name || '' } : null
         };
@@ -552,8 +553,11 @@
         // El Libro de Firmas suelto (un registro que se genera) abre con una tapa azul y cierra con una contratapa, como el Libro de
         // Validacion; options.marcaBlanca === true (o data._marcaBlanca) lo arma sin la marca de DRP.
         const conTapa = data.type === 'LIBRO_FIRMAS' && options.sinTapaAzul !== true && !!VS.tema.libroTapa;
-        const marcaBlanca = options.marcaBlanca === true || data._marcaBlanca === true;
-        if (marcaBlanca) data = Object.assign({}, data, { _marcaBlanca: true });
+        const mbDato = tb.marcaBlancaDe(data);
+        const marcaBlanca = options.marcaBlanca === true || mbDato.activa;
+        if (marcaBlanca) {
+            data = Object.assign({}, data, { _marcaBlanca: true, _marcaBlancaNombre: typeof options.marcaBlancaNombre === 'string' ? options.marcaBlancaNombre.trim() : mbDato.nombre });
+        }
         const content = conTapa
             ? [].concat(tapaLibroFirmas(data, marcaBlanca), armarContenidoDocumento(data, undefined, { portada: [] }), contratapaLibroFirmas(data, marcaBlanca))
             : armarContenidoDocumento(data);
@@ -670,7 +674,7 @@
         if (typeof ConfigStore !== 'undefined') {
             const cfg = ConfigStore.load();
             if (cfg.organizacion && cfg.organizacion.logo) {
-                VS.templateBase.setLogoDataUrl(cfg.organizacion.logo);
+                VS.templateBase.setLogoDataUrl(cfg.organizacion.logo, true);
                 return;
             }
         }
@@ -716,8 +720,14 @@
             // cliente/partner_name: seguía pidiendo partner_name, que el backend ya no manda
             // -- encontrado en revisión de Codex, 2026-09-19 (la función siempre devolvía
             // null en la práctica).
-            if (!proj || !proj.partner_logo) return null;
-            return { name: proj.cliente || '', logo: proj.partner_logo };
+            if (!proj) return null;
+            // Marca blanca del proyecto (sin ningun logo; solo el nombre en texto): viaja en la misma marca, y quien arma el PDF
+            // (template-base.js: marcaBlancaDe) la respeta antes que el logo.
+            const marcaBlanca = proj.marca_blanca === true;
+            if (!proj.partner_logo && !marcaBlanca) return null;
+            const marca = { name: proj.cliente || '', logo: proj.partner_logo || null };
+            if (marcaBlanca) { marca.marcaBlanca = true; marca.marcaBlancaNombre = typeof proj.marca_blanca_nombre === 'string' ? proj.marca_blanca_nombre : ''; }
+            return marca;
         } catch (e) {
             return null;
         }

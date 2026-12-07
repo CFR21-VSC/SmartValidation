@@ -150,7 +150,7 @@
                 firmasAprobacion: d.firmas_aprobacion
             });
         });
-        return {
+        return Object.assign({
             type: 'LIBRO_FIRMAS',
             package: {
                 code: projectMeta.code || projectMeta.projectId || '',
@@ -171,7 +171,7 @@
             matrizAprobaciones: [],
             controlCambios: [],
             secciones: secciones
-        };
+        }, projectMeta.marcaBlanca === true ? { _marcaBlanca: true, _marcaBlancaNombre: typeof projectMeta.marcaBlancaNombre === 'string' ? projectMeta.marcaBlancaNombre : '' } : {});
     }
 
     // ====================================================================

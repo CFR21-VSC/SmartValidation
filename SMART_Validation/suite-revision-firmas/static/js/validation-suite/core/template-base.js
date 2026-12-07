@@ -273,6 +273,24 @@
     }
 
     // ====================================================================
+    // MARCA BLANCA Y LOGO
+    //   Marca blanca = ningun logo (ni el de DRP ni el del cliente) y, como unica marca, un nombre en texto (puede estar vacio: entonces
+    //   no se imprime nada). Se activa con data._marcaBlanca === true (+ data._marcaBlancaNombre) o con _partnerBranding.marcaBlanca
+    //   (+ marcaBlancaNombre), que es como la entrega el gestor.
+    //   Sin marca blanca, el logo de DRP de portada y encabezado es la marca vectorial del tema; solo un logo propio de la organizacion
+    //   (configuracion del producto, ver setLogoDataUrl) lo reemplaza.
+    // ====================================================================
+    function marcaBlancaDe(data) {
+        const d = data || {}, pb = d._partnerBranding || {};
+        const activa = d._marcaBlanca === true || pb.marcaBlanca === true;
+        const crudo = typeof d._marcaBlancaNombre === 'string' ? d._marcaBlancaNombre : (typeof pb.marcaBlancaNombre === 'string' ? pb.marcaBlancaNombre : '');
+        return { activa: activa, nombre: activa ? crudo.trim() : '' };
+    }
+    function logoPrincipal() {
+        return global.VS_LOGO_PROPIO === true && global.VS_LOGO_DATAURL ? global.VS_LOGO_DATAURL : TEMA.logoMarca();
+    }
+
+    // ====================================================================
     // PORTADA (PAGINA 1)
     //   logo, organizacion emisora (pkg.consultant), subtitulo, titulo ES y EN, banda marina con sistema y
     //   descripcion/version, tabla de datos. Todos los valores salen de VS.tema.portada.
@@ -291,10 +309,10 @@
         if (sysVersion) subtitleParts.push(`Versión ${sysVersion}`);
 
         // pkg.consultant = firma consultora (DRP Assurance); pkg.client = organización cliente (va en tablas)
+        const mb = marcaBlancaDe(data);
         return TEMA.portadaBloques({
-            logos: data._marcaBlanca === true ? (branding ? [branding.logo] : [])
-                : branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
-            organizaciones: data._marcaBlanca === true ? (branding ? [branding.name] : [])
+            logos: mb.activa ? [] : branding ? [logoPrincipal(), branding.logo] : [logoPrincipal()],
+            organizaciones: mb.activa ? (mb.nombre ? [mb.nombre] : [])
                 : branding ? [pkg.consultant || 'DRP Assurance', branding.name] : [pkg.consultant || 'DRP Assurance'],
             subtitulo: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
             titulo: doc.titleEs || data.titleEs || '',
@@ -313,8 +331,9 @@
         const pkg = data.package || {};
         const year = pkg.year || new Date().getFullYear();
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
-        const company = data._marcaBlanca === true ? ((branding && branding.name) || pkg.client || '') : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
-        return TEMA.copyrightPortada(`© ${year} ${company} — Documento Controlado — Distribución Restringida`, PAGE_MARGINS);
+        const mb = marcaBlancaDe(data);
+        const company = mb.activa ? mb.nombre : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
+        return TEMA.copyrightPortada(TEMA.textoCopyright(year, company), PAGE_MARGINS);
     }
 
     function buildCoverMetadataRows(data) {
@@ -488,13 +507,12 @@
         const pkg = data.package || {};
         const doc = data.document || {};
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
-        const marcaBlanca = data._marcaBlanca === true;
-        const company = marcaBlanca ? (branding && branding.name ? branding.name.toUpperCase() : '') : (pkg.consultant || 'DRP Assurance').toUpperCase()
+        const mb = marcaBlancaDe(data);
+        const company = mb.activa ? mb.nombre.toUpperCase() : (pkg.consultant || 'DRP Assurance').toUpperCase()
             + (branding && branding.name ? ` · ${branding.name.toUpperCase()}` : '');
 
         return TEMA.encabezadoPagina({
-            logos: marcaBlanca ? (branding ? [branding.logo] : [])
-                : branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
+            logos: mb.activa ? [] : branding ? [logoPrincipal(), branding.logo] : [logoPrincipal()],
             organizacion: company,
             titulo: doc.headerTitle || doc.titleEs || '',
             codigo: getDocumentCode(data)
@@ -507,7 +525,8 @@
         const pkg = data.package || {};
         const doc = data.document || {};
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
-        const company = data._marcaBlanca === true ? ((branding && branding.name) || pkg.client || '') : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
+        const mb = marcaBlancaDe(data);
+        const company = mb.activa ? mb.nombre : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
         const docVersion = doc.version ? ` v${doc.version}` : '';
 
         // Numerar paginas excluyendo portada
@@ -613,8 +632,10 @@
         } catch (e) { return String(d); }
     }
 
-    function setLogoDataUrl(dataUrl) {
+    // `propio` = true cuando es el logo que la organizacion cargo en la configuracion del producto: ese si reemplaza a la marca vectorial.
+    function setLogoDataUrl(dataUrl, propio) {
         global.VS_LOGO_DATAURL = dataUrl;
+        global.VS_LOGO_PROPIO = propio === true;
     }
 
     // ===== Exportar al global =====
@@ -645,6 +666,8 @@
         formatDateLong,
         formatDateShort,
         setLogoDataUrl,
+        marcaBlancaDe,
+        logoPrincipal,
         // Constantes
         tema: TEMA,
         VS_COLORS,

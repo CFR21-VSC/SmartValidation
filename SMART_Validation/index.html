@@ -1356,6 +1356,16 @@
                             <input type="text" id="epVersion" class="modal-themed-input">
                         </div>
                     </div>
+                    <div id="epMarcaBlancaBloque" style="grid-column:1/-1;margin-top:18px;padding-top:16px;border-top:1px solid var(--sv-linea);">
+                        <label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">
+                            <input type="checkbox" id="epMarcaBlanca"> Marca blanca (sin logos)
+                        </label>
+                        <div style="font-size:12px;color:var(--sv-texto-suave);margin:6px 0 10px;">
+                            Los PDF del proyecto salen sin ningún logo (ni el de DRP Assurance ni el del cliente): solo el nombre que escribas acá, en texto.
+                        </div>
+                        <label class="wiz-label" for="epMarcaBlancaNombre">Nombre que se imprime <span style="color:var(--sv-texto-suave);font-size:12px;font-weight:400;">(opcional, hasta 80 caracteres)</span></label>
+                        <input type="text" id="epMarcaBlancaNombre" class="modal-themed-input" maxlength="80" autocomplete="off">
+                    </div>
                     <div style="grid-column:1/-1;margin-top:18px;padding-top:16px;border-top:1px solid var(--sv-linea);">
                         <label class="wiz-label" style="margin-bottom:6px;">
                             Logo del Cliente / Sponsor en los PDF <span style="color:var(--sv-texto-suave);font-size:12px;font-weight:400;">(opcional)</span>
@@ -1366,10 +1376,11 @@
                             PDF del proyecto. Sin logo cargado, los documentos siguen mostrando solo DRP Assurance,
                             aunque el campo Cliente/Sponsor esté completado.
                         </div>
+                        <div id="epMarcaBlancaAviso" style="display:none;font-size:12px;font-weight:600;color:var(--sv-texto-suave);margin-bottom:8px;">En marca blanca no se imprimen logos. El logo guardado se conserva.</div>
                         <input type="file" id="epPartnerLogoFile" accept="image/png,image/jpeg,image/svg+xml" class="modal-themed-input">
                         <div id="epPartnerLogoPreview" style="margin-top:8px;display:none;">
                             <img id="epPartnerLogoImg" style="max-height:40px;max-width:160px;" alt="Logo cliente/partner">
-                            <button type="button" onclick="epRemovePartnerLogo()" class="modal-themed-btn-secondary" style="padding:2px 8px;font-size:12px;margin-left:8px;">Quitar</button>
+                            <button type="button" id="epPartnerLogoQuitar" onclick="epRemovePartnerLogo()" class="modal-themed-btn-secondary" style="padding:2px 8px;font-size:12px;margin-left:8px;">Quitar</button>
                         </div>
                     </div>
                 </div>
@@ -3891,25 +3902,25 @@
     <script src="js/gestor/dialogos.js?v=20261214a"></script>
     <script src="js/gestor/datos-prueba.js"></script>
     <script src="js/coherencia-bloqueos.js"></script>
-    <script src="js/projects-ui.js"></script>
+    <script src="js/projects-ui.js?v=20261218a"></script>
     <script src="js/auth-ui.js"></script>
     <!-- El tema de documentos va ANTES: el informe de evidencias toma de ahi colores, letra, portada, encabezado y pie -->
-    <script src="js/validation-suite/core/tema-documentos.js?v=20261217a"></script>
-    <script src="js/pdf-exportacion.js?v=20261214c"></script>
+    <script src="js/validation-suite/core/tema-documentos.js?v=20261218a"></script>
+    <script src="js/pdf-exportacion.js?v=20261218a"></script>
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
     <script src="js/audit-trail.js?v=20261207a"></script>
     <script src="js/conclusions-panel.js?v=20261213m"></script>
 
     <!-- Validation Suite (modulo nuevo) -->
-    <script src="js/validation-suite/core/template-base.js?v=20261217a"></script>
+    <script src="js/validation-suite/core/template-base.js?v=20261218a"></script>
     <script src="js/validation-suite/core/shared-renderers.js?v=20261216a"></script>
-    <script src="js/validation-suite/core/document-renderer.js?v=20261217a"></script>
+    <script src="js/validation-suite/core/document-renderer.js?v=20261218a"></script>
     <script src="js/validation-suite/core/document-validator.js?v=20261213i"></script>
     <script src="js/validation-suite/core/cross-reference.js"></script>
     <script src="js/validation-suite/core/tracer.js"></script>
     <script src="js/validation-suite/core/matrix-builder.js"></script>
     <script src="js/validation-suite/core/aex-custodia.js?v=20261212a"></script>
-    <script src="js/validation-suite/core/book-builder.js?v=20261217a"></script>
+    <script src="js/validation-suite/core/book-builder.js?v=20261218a"></script>
     <script src="js/validation-suite/core/tomo-iii.js?v=20261212d"></script>
     <script src="js/validation-suite/core/project-folder.js?v=20261212d"></script>
     <script src="js/validation-suite/templates/hlra.js?v=20261213a"></script>
@@ -3936,7 +3947,7 @@
     <script src="js/validation-suite/templates/evprot.js?v=20261213b"></script>
     <script src="js/validation-suite/templates/evir.js?v=20261213b"></script>
     <script src="js/validation-suite/templates/tomo-iii-registro.js"></script>
-    <script src="js/validation-suite/templates/libro-firmas.js?v=20261217a"></script>
+    <script src="js/validation-suite/templates/libro-firmas.js?v=20261218a"></script>
     <script src="js/excel-validator/excel-parser.js"></script>
     <script src="js/excel-validator/spreadsheet-wizard.js"></script>
     <script src="js/validation-suite/ui/ncr-snippets.js"></script>

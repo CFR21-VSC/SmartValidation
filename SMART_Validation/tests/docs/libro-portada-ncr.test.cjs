@@ -5,8 +5,8 @@
 //   A. NCR por etapa (armarBloques): origen DS, origen informe de calificacion, dos NCR (de origenes distintos y del mismo), sin origen,
 //      origen fuera del libro; el bloque 5 se llama «Cierre»; el indice maestro y los marcadores del PDF lo reflejan;
 //   B. tapa, caratula y contratapa: azul oscuro, titulo con la ultima palabra en lima, franja lima al pie, motivo svg, sin «No informado»;
-//   C. marca blanca: sin logo, texto ni escudo de DRP en tapa, caratulas, contratapa, encabezado, pagina de control y metadatos; con
-//      marca del cliente va ella sola; el motivo es de anillos;
+//   C. marca blanca: ningun logo (ni el de DRP ni el del cliente) y sin texto ni escudo de DRP en tapa, caratulas, contratapa, encabezado,
+//      pagina de control y metadatos; solo el nombre de la marca blanca en texto (o nada); el motivo es de anillos;
 //   D. una caratula con muchos documentos nunca desborda la pagina (5, 30, 60 y 120 documentos);
 //   E. el Libro de Firmas suelto no tiene version (portada, encabezado, pie, control de cambios ni indice del libro) y tiene tapa y contratapa.
 const fs = require('fs');
@@ -166,7 +166,12 @@ async function correr(raiz, nombre) {
     c.ok(blanca.bgMotivo !== drp.bgMotivo && /circle/.test(blanca.bgMotivo) && !/M100 50 L143/.test(blanca.bgMotivo), T('C marca blanca: el motivo de fondo son anillos concentricos (sin el escudo)'));
     c.ok(/ASSURANCE/.test(drp.tapa) && !/ASSURANCE/.test(blanca.tapa), T('C la version DRP conserva su marca (control)'));
     const conMarca = await generar({ marcaBlanca: true }, true);
-    c.ok(conMarca.imgsTapa === 1 && /MARCA SOCIA DE MUESTRA/.test(conMarca.tapa) && sinDrp(conMarca.tapa) && /"image":"data:/.test(conMarca.header) && sinDrp(conMarca.header), T('C marca blanca con marca del cliente: va solo la del cliente (un logo, su nombre) y nada de DRP'));
+    c.ok(conMarca.imgsTapa === 0 && !/MARCA SOCIA DE MUESTRA/i.test(conMarca.tapa + conMarca.header + conMarca.footer) && sinDrp(conMarca.tapa) && !/"image":"data:/.test(conMarca.header + conMarca.tapa + conMarca.cara + conMarca.contra), T('C marca blanca con marca del cliente cargada: tampoco sale el logo ni el nombre del cliente (ningun logo) y nada de DRP'));
+    const conNombre = await generar({ marcaBlanca: true, marcaBlancaNombre: 'Marca de Prueba' }, true);
+    c.ok(conNombre.textosTapa.includes('MARCA DE PRUEBA') && conNombre.textosCara.includes('MARCA DE PRUEBA') && conNombre.textosContra.includes('MARCA DE PRUEBA') && sinDrp(conNombre.tapa + conNombre.cara + conNombre.contra), T('C marca blanca con nombre: arriba a la izquierda de tapa, caratula y contratapa va solo el nombre, en mayusculas'));
+    c.ok(/MARCA DE PRUEBA/.test(conNombre.header) && /Marca de Prueba/.test(conNombre.footer) && sinDrp(conNombre.header + conNombre.footer + conNombre.info), T('C marca blanca con nombre: el encabezado y el pie llevan el nombre en lugar de DRP Assurance'));
+    c.ok(!/MARCA DE PRUEBA/.test(blanca.tapa) && blanca.textosTapa.every(t => !/^MARCA/.test(t)), T('C marca blanca sin nombre: no se imprime ningun nombre'));
+    c.ok(!/©/.test(blanca.footer) && /Libro de Validaci/.test(blanca.footer) && !/ — Libro/.test(blanca.header), T('C marca blanca sin nombre: el pie no deja el simbolo © suelto ni el encabezado un hueco con guion'));
     const drpCliente = await generar({}, true);
     c.ok(drpCliente.imgsTapa === 1 && /MARCA SOCIA DE MUESTRA/.test(drpCliente.tapa) && /ASSURANCE/.test(drpCliente.tapa), T('C en version DRP, con marca del cliente salen las dos'));
 

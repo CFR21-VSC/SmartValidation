@@ -97,6 +97,38 @@ def limpiar_involucrados(valor):
     return out
 
 
+MARCA_BLANCA_NOMBRE_MAX = 80
+
+
+def limpiar_marca_blanca_nombre(v):
+    """Nombre de la marca blanca: texto de hasta 80 caracteres sin caracteres de control. Devuelve el texto limpio ('' = sin
+    nombre) o None si NO es valido (se descarta: no se toca lo guardado). Nunca se corrige."""
+    if v is None:
+        return None
+    t = _texto_inv(v, MARCA_BLANCA_NOMBRE_MAX)
+    return t
+
+
+def marca_blanca_de_proyecto(db, project_id: str) -> tuple[bool, str]:
+    """(activa, nombre) de la marca blanca del proyecto, tal como la mando el gestor. Sin dato o sin proyecto: (False, '')."""
+    row = db.execute(
+        "SELECT marca_blanca, marca_blanca_nombre FROM rf_projects WHERE id=?", (project_id,)
+    ).fetchone()
+    if not row or row["marca_blanca"] != 1:
+        return False, ""
+    return True, limpiar_marca_blanca_nombre(row["marca_blanca_nombre"] or "") or ""
+
+
+def aplicar_marca_blanca(db, project_id: str, data: dict) -> dict:
+    """Si el proyecto esta en marca blanca, marca el documento (data._marcaBlanca / _marcaBlancaNombre) para que el render no
+    imprima ningun logo. Sin marca blanca no toca nada (el documento queda exactamente igual)."""
+    activa, nombre = marca_blanca_de_proyecto(db, project_id)
+    if activa:
+        data["_marcaBlanca"] = True
+        data["_marcaBlancaNombre"] = nombre
+    return data
+
+
 def leer_involucrados(crudo) -> list:
     """Lista guardada (JSON en rf_projects.involucrados) -> [{nombre, rol}]; defensivo ante datos corruptos."""
     try:
@@ -370,12 +402,18 @@ def project_meta_for_book(db, project_id: str) -> dict:
     ).fetchone()
     if not row:
         return {"projectId": project_id, "code": "", "systemName": "", "client": ""}
-    return {
+    meta = {
         "projectId": project_id,
         "code": (row["project_code"] or "").strip(),
         "systemName": (row["system_name"] or row["display_name"] or "").strip(),
         "client": (row["partner_name"] or "").strip(),
     }
+    # Marca blanca (sin ningun logo; solo un nombre en texto): solo viaja cuando esta activa, asi el resto queda igual.
+    activa, nombre = marca_blanca_de_proyecto(db, project_id)
+    if activa:
+        meta["marcaBlanca"] = True
+        meta["marcaBlancaNombre"] = nombre
+    return meta
 
 
 def wrap_signature_book_as_document(
@@ -431,7 +469,7 @@ def wrap_signature_book_as_document(
     # Control de cambios y Matriz de aprobaciones: Firmas no guarda un historial de
     # generaciones del libro ni una matriz de roles por proyecto, así que van vacíos y el
     # renderer los omite para LIBRO_FIRMAS (no se imprimen filas vacías).
-    return {
+    envuelto = {
         "type": "LIBRO_FIRMAS",
         "package": {"code": code, "systemName": meta.get("systemName") or "", "client": meta.get("client") or ""},
         "document": document,
@@ -439,6 +477,10 @@ def wrap_signature_book_as_document(
         "controlCambios": [],
         "secciones": secciones,
     }
+    if meta.get("marcaBlanca") is True:
+        envuelto["_marcaBlanca"] = True
+        envuelto["_marcaBlancaNombre"] = meta.get("marcaBlancaNombre") or ""
+    return envuelto
 
 
 @router.get("/signature-book")
@@ -501,6 +543,7 @@ def get_book_package(project_id: str, user: dict = Depends(require_drp)):
             # si no hay logo en el snapshot, no se fija _partnerBranding -- sellado sin marca a propósito
         elif branding_actual:
             data["_partnerBranding"] = branding_actual
+        aplicar_marca_blanca(db, project_id, data)
         package.append({"type": doc["doc_type"], "data": data})
 
     # Libro de Firmas como capítulo del Libro de Validación compilado (pedido del usuario

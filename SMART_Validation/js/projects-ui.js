@@ -463,6 +463,21 @@
     }
     global.epRemovePartnerLogo = epRemovePartnerLogo;
 
+    // Marca blanca del proyecto (sin ningun logo; solo un nombre en texto). Vive en el servidor (projects.marca_blanca / marca_blanca_nombre).
+    // `_epMarcaBlancaInicial` = lo que habia guardado al abrir el modal (null = todavia no se leyo del servidor: no se manda nada).
+    let _epMarcaBlancaInicial = null;
+
+    // Con la casilla activa el campo de logo queda deshabilitado (el logo guardado no se borra).
+    function _aplicarMarcaBlancaEnModal() {
+        const activa = !!document.getElementById('epMarcaBlanca').checked;
+        const archivo = document.getElementById('epPartnerLogoFile');
+        const quitar = document.getElementById('epPartnerLogoQuitar');
+        archivo.disabled = activa;
+        if (quitar) quitar.disabled = activa;
+        document.getElementById('epMarcaBlancaNombre').disabled = !activa;
+        document.getElementById('epMarcaBlancaAviso').style.display = activa ? 'block' : 'none';
+    }
+
     function _updatePartnerNamePreview() {
         const val = document.getElementById('epCliente').value.trim();
         document.getElementById('epPartnerNamePreview').textContent = val || 'Cliente / Sponsor';
@@ -485,6 +500,11 @@
                 };
                 reader.readAsDataURL(file);
             });
+        }
+        const casilla = document.getElementById('epMarcaBlanca');
+        if (casilla && !casilla.dataset.wired) {
+            casilla.dataset.wired = '1';
+            casilla.addEventListener('change', _aplicarMarcaBlancaEnModal);
         }
         if (clienteInput && !clienteInput.dataset.wiredPreview) {
             clienteInput.dataset.wiredPreview = '1';
@@ -527,6 +547,10 @@
         _epPartnerLogoBase64 = undefined;
         document.getElementById('epPartnerLogoFile').value = '';
         document.getElementById('epPartnerLogoPreview').style.display = 'none';
+        _epMarcaBlancaInicial = null;
+        document.getElementById('epMarcaBlanca').checked = false;
+        document.getElementById('epMarcaBlancaNombre').value = '';
+        _aplicarMarcaBlancaEnModal();
         const activeId = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
         if (activeId) {
             try {
@@ -542,6 +566,10 @@
                     // Arranca en el valor ya guardado (no undefined): si el usuario no toca
                     // el input de logo, el guardado reenvía este mismo valor sin pisarlo.
                     _epPartnerLogoBase64 = data.project.partner_logo || null;
+                    _epMarcaBlancaInicial = { marca_blanca: data.project.marca_blanca === true, marca_blanca_nombre: typeof data.project.marca_blanca_nombre === 'string' ? data.project.marca_blanca_nombre : '' };
+                    document.getElementById('epMarcaBlanca').checked = _epMarcaBlancaInicial.marca_blanca;
+                    document.getElementById('epMarcaBlancaNombre').value = _epMarcaBlancaInicial.marca_blanca_nombre;
+                    _aplicarMarcaBlancaEnModal();
                     if (data.project.partner_logo) {
                         document.getElementById('epPartnerLogoImg').src = data.project.partner_logo;
                         document.getElementById('epPartnerLogoPreview').style.display = 'block';
@@ -615,6 +643,26 @@
                 const data = await resp.json();
                 if (!data.ok) console.warn('[editProject] no se pudo guardar cliente/logo:', data.error);
             } catch (e) { console.warn('[editProject] error guardando cliente/logo:', e); }
+            // Marca blanca: solo si cambio respecto de lo que habia guardado (el servidor valida y audita; un rechazo se avisa).
+            if (_epMarcaBlancaInicial) {
+                const nueva = { marca_blanca: !!document.getElementById('epMarcaBlanca').checked, marca_blanca_nombre: document.getElementById('epMarcaBlancaNombre').value.trim() };
+                if (nueva.marca_blanca !== _epMarcaBlancaInicial.marca_blanca || nueva.marca_blanca_nombre !== _epMarcaBlancaInicial.marca_blanca_nombre) {
+                    try {
+                        const resp = await fetch(`/api/projects/${encodeURIComponent(activeId)}/marca-blanca`, {
+                            method: 'POST', credentials: 'include',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(nueva),
+                        });
+                        const data = await resp.json().catch(() => ({}));
+                        if (!resp.ok || !data.ok) {
+                            if (typeof showNotification === 'function') showNotification('No se pudo guardar la marca blanca: ' + (data.error || 'error ' + resp.status), 'error');
+                        }
+                    } catch (e) {
+                        console.warn('[editProject] error guardando la marca blanca:', e);
+                        if (typeof showNotification === 'function') showNotification('No se pudo guardar la marca blanca (sin conexión con el servidor).', 'error');
+                    }
+                }
+            }
         }
 
         closeEditProject();
