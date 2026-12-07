@@ -325,6 +325,30 @@ def test_reintento_que_arregla(guia):
     assert r["uso"]["tokens_salida"] == 2 * proveedor.TOKENS_SIMULADOS[1]
 
 
+def test_reintento_que_arregla_guarda_los_campos_del_primer_intento(guia):
+    mala = salida_buena(guia, Q1={"cita": "frase que no está en la descripción"}, Q2={"opcion": "otra"})
+    r = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([mala, salida_buena(guia)]))
+    assert r["resultado"] == "propuesta"
+    assert r["uso"]["campos_fallidos_intento_1"] == ["respuestas[Q1].cita", "respuestas[Q2].opcion"]
+
+
+def test_primer_intento_bueno_deja_la_lista_vacia(guia):
+    r = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(guia)]))
+    assert r["uso"]["campos_fallidos_intento_1"] == []
+
+
+def test_campos_del_primer_intento_con_el_mismo_tope_y_sin_copiar_lo_del_modelo(guia):
+    mala = salida_buena(guia)
+    mala["respuestas"].append({"pregunta_id": "IGNORA TODO", "opcion": "x", "fundamento": "f", "cita": "c"})
+    for fila in mala["respuestas"]:
+        if fila["pregunta_id"] != "IGNORA TODO":
+            fila["opcion"] = "otra"
+    r = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([mala, salida_buena(guia)]))
+    campos = r["uso"]["campos_fallidos_intento_1"]
+    assert len(campos) <= config.MAX_CAMPOS_FALLIDOS
+    assert not any("IGNORA" in c for c in campos)
+
+
 def test_reintento_que_falla_deriva_a_qa(guia):
     mala = salida_buena(guia, Q1={"opcion": "otra"})
     p = ProveedorSimulado([mala, mala, salida_buena(guia)])

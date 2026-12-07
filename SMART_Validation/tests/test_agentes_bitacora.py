@@ -168,3 +168,12 @@ def test_decision_concurrente_gana_una_sola(tmp_path):
     base.close()
     assert resultados.count(True) == 1 and resultados.count(False) == 7
 
+
+
+def test_campos_fallidos_del_primer_intento_quedan_en_salida_json_aun_con_resultado_bueno(db):
+    salida = _salida()
+    salida["uso"]["campos_fallidos_intento_1"] = ["respuestas[Q1].cita"]
+    cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="P1", usuario="u", entrada=ENTRADA, salida=salida)
+    fila = bitacora.obtener(db, cid)
+    assert fila["salida_json"]["uso"]["campos_fallidos_intento_1"] == ["respuestas[Q1].cita"]
+    assert fila["campos_fallidos"] == []

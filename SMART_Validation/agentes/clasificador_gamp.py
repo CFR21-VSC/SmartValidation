@@ -51,7 +51,7 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
     uso = {"modelo": modelo, "proveedor": getattr(proveedor, "nombre", "desconocido"),
            "version_prompt": hashlib.sha256(sistema.encode("utf-8")).hexdigest()[:12],
            "version_guia": guia["version"], "tokens_entrada": 0, "tokens_salida": 0,
-           "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0}
+           "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0, "campos_fallidos_intento_1": []}
     inicio = time.perf_counter()
 
     def cerrar():
@@ -77,6 +77,8 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         uso["tokens_entrada"] += resp.tokens_entrada
         uso["tokens_salida"] += resp.tokens_salida
         validas, fallidos = contrato_gamp.validar_salida(resp.texto, guia, texto)
+        if intento == 1:
+            uso["campos_fallidos_intento_1"] = list(fallidos)   # qué falló al primer intento, aunque el reintento salga bien
         if not fallidos:
             break
         usuario = (base + "\n\nTu respuesta anterior tuvo campos inválidos: " + ", ".join(fallidos)
