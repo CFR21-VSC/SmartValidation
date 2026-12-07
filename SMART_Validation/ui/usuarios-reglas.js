@@ -14,7 +14,9 @@ export const REGLAS = {
   pinMax: 8
 };
 
-export const ROLES = ['admin', 'analyst', 'auditor', 'client'];
+// Roles que se pueden asignar. 'client' ya no: los clientes no ingresan a SMART Validation (las cuentas que
+// ya existen se siguen listando y se pueden desactivar, pero no se crean ni se asignan nuevas).
+export const ROLES = ['admin', 'analyst', 'auditor'];
 
 // El servidor cuenta caracteres (puntos de codigo), no unidades UTF-16.
 const largo = (s) => Array.from(String(s)).length;

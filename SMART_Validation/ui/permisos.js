@@ -2,7 +2,7 @@
 // El servidor decide siempre (decidir/_exigir en server.py); nada de aca autoriza nada.
 // Modulo puro: sin DOM.
 
-export const ETIQUETA_ROL = { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente' };
+export const ETIQUETA_ROL = { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente — sin acceso al gestor' };
 
 const esSuper = (sesion) => !!sesion && sesion.role === 'admin' && sesion.isSuperadmin === true;
 

@@ -8,6 +8,7 @@ import {
   validarUsuario, validarNombre, validarEmail, validarClave, validarPin, normalizarUsuario
 } from '../usuarios-reglas.js';
 
+const ROL_CLIENTE_ETIQUETA = ETIQUETA_ROL.client;
 const SOLO_SUPER = 'Solo el superadministrador';
 const SOLO_SUPER_AVISO = 'Tu cuenta es administradora pero no superadministradora: podés ver los usuarios y gestionar los accesos a proyectos. '
   + 'Crear, editar, suspender, desbloquear, cambiar credenciales y eliminar usuarios es solo del superadministrador.';
@@ -120,9 +121,12 @@ const entrada = (tipo, extra) => el('input', { class: 'sv-campo', type: tipo, ..
 const entradaClave = () => entrada('password', { autocomplete: 'new-password' });
 const entradaPin = () => entrada('password', { autocomplete: 'new-password', inputmode: 'numeric' });
 
+// Solo se ofrecen los roles asignables. Una cuenta cliente que ya existe conserva su rol (la opcion aparece
+// unicamente al editarla, para que guardar nombre o correo no intente cambiarlo).
 function selectorRol(valor) {
+  const roles = valor === 'client' ? ROLES.concat(['client']) : ROLES;
   return el('select', { class: 'sv-select' },
-    ROLES.map((r) => el('option', { value: r, selected: r === valor }, ETIQUETA_ROL[r])));
+    roles.map((r) => el('option', { value: r, selected: r === valor }, r === 'client' ? ROL_CLIENTE_ETIQUETA : ETIQUETA_ROL[r])));
 }
 
 // ---- Pantalla -------------------------------------------------------------------------------
@@ -136,7 +140,7 @@ export async function renderAdminUsuarios(ctx) {
   const buscador = el('input', { class: 'sv-campo sv-campo--busqueda', type: 'search', placeholder: 'Nombre, usuario o correo', 'aria-label': 'Buscar usuarios' });
   const filtroRol = el('select', { class: 'sv-select sv-select--filtro', 'aria-label': 'Filtrar por rol' },
     el('option', { value: '' }, 'Todos los roles'),
-    ROLES.map((r) => el('option', { value: r }, ETIQUETA_ROL[r])));
+    ROLES.concat(['client']).map((r) => el('option', { value: r }, r === 'client' ? ROL_CLIENTE_ETIQUETA : ETIQUETA_ROL[r])));
   const nuevo = el('button', { type: 'button', class: 'sv-btn sv-btn--primario', 'data-foco': 'nuevo' }, 'Nuevo usuario');
   const avisos = el('div', { class: 'sv-avisos', role: 'status' });
   const cuerpo = el('div', { class: 'sv-proyectos__cuerpo' });
@@ -186,7 +190,6 @@ export async function renderAdminUsuarios(ctx) {
     if (!u.is_active) p.push(el('span', { class: 'sv-pildora sv-pildora--atencion' }, 'Suspendido'));
     if (estaBloqueado(u)) p.push(el('span', { class: 'sv-pildora sv-pildora--error' }, 'Bloqueado hasta ' + horaLocal(u.locked_until)));
     if (!p.length) p.push(el('span', { class: 'sv-pildora sv-pildora--bien' }, 'Activo'));
-    if (u.role === 'client' && !u.pin_set) p.push(el('span', { class: 'sv-suave sv-chico' }, 'PIN propio pendiente'));
     return el('div', { class: 'sv-pildoras' }, p);
   }
 
@@ -215,7 +218,7 @@ export async function renderAdminUsuarios(ctx) {
         el('div', { class: 'sv-fuerte' }, nombreVisible(u)),
         el('div', { class: 'sv-codigo sv-suave' }, u.username + (soyYo ? ' (vos)' : ''))),
       el('td', null,
-        ETIQUETA_ROL[u.role] || String(u.role || ''),
+        u.role === 'client' ? ROL_CLIENTE_ETIQUETA : (ETIQUETA_ROL[u.role] || String(u.role || '')),
         soyYo && esSuper === true ? el('div', null, el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Superadministrador')) : null),
       el('td', null, pildorasEstado(u)),
       el('td', { class: 'sv-suave' }, celdaProyectos(u)),
@@ -286,18 +289,13 @@ export async function renderAdminUsuarios(ctx) {
     const iUsuario = entrada('text', { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     const iNombre = entrada('text', { autocomplete: 'off' });
     const iEmail = entrada('text', { autocomplete: 'off', inputmode: 'email' });
-    const iRol = selectorRol('client');
+    const iRol = selectorRol('analyst');
     const iClave = entradaClave();
-    const iPin = entradaPin();
     const cClave = campo('Contraseña inicial', iClave, AYUDA.clave + ' Tendrá que cambiarla al ingresar por primera vez.');
-    const cPin = campo('PIN inicial (opcional)', iPin, AYUDA.pin + ' Es la credencial con la que el cliente ingresa la primera vez; sin PIN no podrá ingresar hasta que se le restablezca uno.');
-    const alternar = () => { const c = iRol.value === 'client'; cPin.hidden = !c; cClave.hidden = c; };
-    iRol.addEventListener('change', alternar);
-    alternar();
     crearDialogo(vista, {
       titulo: 'Nuevo usuario', primerCampo: iUsuario, textoOk: 'Crear usuario',
       campos: [campo('Usuario', iUsuario, AYUDA.usuario), campo('Nombre', iNombre, AYUDA.nombre + ' Si lo dejás vacío se usa el usuario.'),
-        campo('Correo electrónico', iEmail, AYUDA.email), campo('Rol', iRol), cClave, cPin],
+        campo('Correo electrónico', iEmail, AYUDA.email), campo('Rol', iRol, 'Los clientes no ingresan a SMART Validation: su acceso es por la Suite de Firmas.'), cClave],
       alEnviar: async () => {
         const rol = iRol.value;
         let m = validarUsuario(iUsuario.value); if (m) throw new ErrorCampo(m, iUsuario);
@@ -306,13 +304,8 @@ export async function renderAdminUsuarios(ctx) {
         const usuario = normalizarUsuario(iUsuario.value);
         const cuerpoPeticion = { username: usuario, display_name: iNombre.value.trim() || usuario, role: rol };
         if (iEmail.value.trim()) cuerpoPeticion.email = iEmail.value.trim();
-        if (rol === 'client') {
-          m = validarPin(iPin.value, false); if (m) throw new ErrorCampo(m, iPin);
-          if (iPin.value.trim()) cuerpoPeticion.pin = iPin.value.trim();
-        } else {
-          m = validarClave(iClave.value); if (m) throw new ErrorCampo(m, iClave);
-          cuerpoPeticion.password = iClave.value.trim();
-        }
+        m = validarClave(iClave.value); if (m) throw new ErrorCampo(m, iClave);
+        cuerpoPeticion.password = iClave.value.trim();
         await llamar('/admin/users', 'POST', cuerpoPeticion);
         return usuario;
       },
@@ -328,7 +321,7 @@ export async function renderAdminUsuarios(ctx) {
     crearDialogo(vista, {
       titulo: 'Editar a ' + u.username, primerCampo: iNombre, textoOk: 'Guardar cambios',
       campos: [campo('Nombre', iNombre, AYUDA.nombre), campo('Correo electrónico', iEmail, AYUDA.email),
-        campo('Rol', iRol, 'Cambiar el rol no cambia las credenciales: si pasa de Cliente a Administrador, Analista o Auditor, definile una contraseña.')],
+        campo('Rol', iRol, 'Cambiar el rol no cambia las credenciales. No se puede pasar una cuenta a Cliente: los clientes no ingresan a SMART Validation.')],
       alEnviar: async () => {
         let m = validarNombre(iNombre.value, true); if (m) throw new ErrorCampo(m, iNombre);
         m = validarEmail(iEmail.value); if (m) throw new ErrorCampo(m, iEmail);
