@@ -2631,22 +2631,114 @@ def _bridge_ensure_body(name: str, sender_email: str | None = None, sender_usern
     return body
 
 
-def _bridge_ensure_project(proj_id: str, name: str, sender_email: str | None = None,
-                           sender_username: str | None = None) -> None:
-    """Crea el proyecto en Firmas apenas nace acá, sin esperar al primer documento (pedido
-    del usuario 2026-09-19: "lo creamos en Validation, se crea en Firmas"). Dispara en un
-    thread daemon, mismo patrón que _send_email -- crear un proyecto tiene que seguir siendo
-    instantáneo aunque Firmas esté lenta o caída, a diferencia de _bridge_push_document (acción
-    explícita del usuario, "Enviar a Firmas", que si necesita avisar si falla). Si esto no
-    llega a completarse, el proyecto en Firmas igual va a aparecer solo en cuanto se envíe el
-    primer documento (ensure_project del lado de Firmas es idempotente)."""
-    def _worker():
-        path = f"/bridge/projects/{quote(proj_id, safe='')}"
-        result = _bridge_request("PUT", path, _bridge_ensure_body(name, sender_email, sender_username))
-        if not result.get("ok"):
-            print(f"[bridge] no se pudo crear el proyecto '{proj_id}' en Firmas (no bloqueante): {result.get('error')}")
+def _bridge_configurado() -> bool:
+    """El puente a Firmas solo se usa si están FIRMAS_BASE_URL y BRIDGE_API_KEY (mismo criterio que _bridge_request)."""
+    return bool(_FIRMAS_BASE_URL and config._BRIDGE_API_KEY)
 
-    threading.Thread(target=_worker, daemon=True).start()
+
+def _bridge_sync_body(proj_id: str, user, db) -> dict | None:
+    """Cuerpo del PUT /bridge/projects/{id}: nombre + remitente + identidad completa (código, nombre,
+    sistema, involucrados, marca blanca) + cliente/logo, leídos de la base ya confirmada. Mismos
+    helpers que el envío de un documento (_bridge_project_identity y el bloque branding). None si el
+    proyecto no existe."""
+    row = db.execute(
+        f"SELECT {_pcode_sel()}name, system_name, cliente, partner_logo, involucrados, marca_blanca, marca_blanca_nombre "
+        "FROM projects WHERE id=?", (proj_id,)
+    ).fetchone()
+    if not row:
+        return None
+    body = _bridge_ensure_body(row["name"] or proj_id, _bridge_sender_email(user, db), _bridge_sender_username(user))
+    ident = _bridge_project_identity(row)
+    if ident:
+        body["project"] = ident
+    # Siempre viaja (aunque esté vacío): así Firmas se entera de que se quitó el cliente o el logo.
+    body["branding"] = {"name": row["cliente"] or "", "logo": row["partner_logo"] or None}
+    return body
+
+
+def _bridge_huella_proyecto(db, proj_id: str):
+    """(código, nombre, sistema, cliente) del proyecto, para saber si un guardado los cambió. None si el
+    puente no está configurado (no se lee nada) o el proyecto no existe todavía."""
+    if not _bridge_configurado():
+        return None
+    try:
+        r = db.execute(f"SELECT {_pcode_sel()}name, system_name, cliente FROM projects WHERE id=?", (proj_id,)).fetchone()
+        if not r:
+            return None
+        out = []
+        for k in ("code", "name", "system_name", "cliente"):
+            try:
+                out.append(r[k])
+            except (KeyError, IndexError):
+                out.append(None)
+        return tuple(out)
+    except Exception:
+        return None
+
+
+_BRIDGE_SYNC_ESPERA_S = 1.5
+_BRIDGE_SYNC_LOCK = threading.Lock()
+_BRIDGE_SYNC_PENDIENTE: dict = {}   # proj_id -> último cuerpo por enviar (gana el más nuevo)
+_BRIDGE_SYNC_ACTIVOS: set = set()   # proyectos con un hilo enviando ahora (los envíos de uno van en orden)
+
+
+def _bridge_sync_project(proj_id: str, user, db) -> None:
+    """Lleva a Firmas la identidad del proyecto apenas cambia en el gestor (creación, importación,
+    guardado de datos, cliente/logo, marca blanca, involucrados). Llamar DESPUÉS del COMMIT.
+
+    No bloquea ni hace fallar nunca la respuesta al usuario: el cuerpo se lee acá (misma conexión del
+    pedido) y el envío va en un hilo daemon, con un solo reintento tras una espera corta si Firmas no
+    responde o devuelve 5xx. Si dos cambios seguidos del mismo proyecto se cruzan, se manda solo el más
+    nuevo y en orden (nunca llega uno viejo después de uno nuevo). Si falla igual, queda un log sin datos
+    y nada más: el próximo envío de un documento vuelve a llevar todo. No hace nada si el puente no está
+    configurado."""
+    try:
+        if not _bridge_configurado() or not _is_valid_proj_id(proj_id):
+            return
+        body = _bridge_sync_body(proj_id, user, db)
+    except Exception as exc:
+        print(f"[bridge] no se pudo preparar la sincronización de '{proj_id}': {type(exc).__name__}")
+        return
+    if body is None:
+        return
+    path = f"/bridge/projects/{quote(proj_id, safe='')}"
+
+    def _worker():
+        try:
+            while True:
+                with _BRIDGE_SYNC_LOCK:
+                    cuerpo = _BRIDGE_SYNC_PENDIENTE.pop(proj_id, None)
+                    if cuerpo is None:
+                        _BRIDGE_SYNC_ACTIVOS.discard(proj_id)
+                        return
+                status = None
+                for intento in (1, 2):
+                    result = _bridge_request("PUT", path, cuerpo)
+                    if result.get("ok"):
+                        break
+                    status = result.get("status")
+                    if isinstance(status, int) and 400 <= status < 500:
+                        break           # un rechazo del pedido no se arregla reintentando
+                    if intento == 1:
+                        time.sleep(_BRIDGE_SYNC_ESPERA_S)
+                if not result.get("ok"):
+                    print(f"[bridge] no se pudo sincronizar el proyecto '{proj_id}' con Firmas (no bloqueante, HTTP {status})")
+        except BaseException:
+            with _BRIDGE_SYNC_LOCK:
+                _BRIDGE_SYNC_ACTIVOS.discard(proj_id)
+            raise
+
+    with _BRIDGE_SYNC_LOCK:
+        _BRIDGE_SYNC_PENDIENTE[proj_id] = body
+        if proj_id in _BRIDGE_SYNC_ACTIVOS:
+            return
+        _BRIDGE_SYNC_ACTIVOS.add(proj_id)
+    try:
+        threading.Thread(target=_worker, daemon=True).start()
+    except Exception:
+        with _BRIDGE_SYNC_LOCK:
+            _BRIDGE_SYNC_ACTIVOS.discard(proj_id)
+            _BRIDGE_SYNC_PENDIENTE.pop(proj_id, None)
 
 
 def _bridge_pull_comments(proj_id: str, doc_type: str) -> dict:
@@ -4952,7 +5044,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error al crear proyecto: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar el proyecto."})
-        _bridge_ensure_project(proj_id, name, _bridge_sender_email(user, db), _bridge_sender_username(user))
+        _bridge_sync_project(proj_id, user, db)
         return self._send_json(201, {"ok": True, "id": proj_id, "name": name, "folder_path": folder_path or None})
 
     def _api_project_get(self, proj_id, user):
@@ -4996,8 +5088,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         servidor) todavía no tiene fila en `projects` -- mismo patrón ON CONFLICT que
         _api_snapshot_save, que es hoy la única otra vía por la que puede aparecer esta fila.
 
-        No se propaga sola a Firmas: viaja junto con el próximo documento que se envíe (ver
-        _bridge_push_document), igual que ya pasa con correcciones de documentos."""
+        Se propaga a Firmas apenas se confirma (_bridge_sync_project, no bloqueante); el próximo documento
+        que se envíe vuelve a llevarlo (_bridge_push_document)."""
         db = _get_db()
         crea = not _proyecto_existe(db, proj_id)
         if crea:
@@ -5047,6 +5139,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             _db_rollback_quiet(db)
             print(f"[DB] Error al guardar branding: {type(e).__name__}: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar el proyecto."})
+        _bridge_sync_project(proj_id, user, db)
         return self._send_json(200, {"ok": True})
 
     def _api_project_export(self, proj_id, user):
@@ -5149,6 +5242,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error al importar proyecto: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al importar el proyecto."})
+        _bridge_sync_project(new_proj_id, user, db)
         # Los documentos entran por _doc_write (unica via de escritura de `documents`), uno por uno: cada uno es
         # atomico; los rechazados se informan en `skipped` en lugar de omitirse en silencio.
         imported = 0
@@ -5483,6 +5577,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         # en el wizard, vive solo en IndexedDB hasta ahora), hay que vincularlo en Firmas acá --
         # _api_projects_create no es el único camino de alta, este upsert también lo es.
         is_new_project = not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone()
+        _huella_antes = _bridge_huella_proyecto(db, proj_id)   # para sincronizar con Firmas si el guardado cambia nombre/código/sistema/cliente
 
         def _rechazo_conflicto(server_rev):
             try:
@@ -5579,8 +5674,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error al sincronizar documentos: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al sincronizar documentos."})
-        if is_new_project:
-            _bridge_ensure_project(proj_id, name, _bridge_sender_email(user, db), _bridge_sender_username(user))
+        if is_new_project or _bridge_huella_proyecto(db, proj_id) != _huella_antes:
+            _bridge_sync_project(proj_id, user, db)
         # Documentos (compatibilidad con pestañas viejas): cada entrada con `data` dict pasa por _doc_write,
         # una por una y fuera de la transaccion del proyecto (_doc_write abre la suya). Un error de un
         # documento no aborta el resto. Las entradas sin `data` (cliente nuevo) se ignoran.
@@ -5658,6 +5753,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not isinstance(changes, dict):
             return self._send_json(400, {"ok": False, "error": "changes requerido"})
         now = time.time()
+        _huella_antes = _bridge_huella_proyecto(db, proj_id)   # el código del proyecto puede cambiar por `meta`
         try:
             try:
                 db.execute("ROLLBACK")
@@ -5749,6 +5845,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error en snapshot/delta: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al sincronizar."})
+        if _bridge_huella_proyecto(db, proj_id) != _huella_antes:
+            _bridge_sync_project(proj_id, user, db)
         resp = {"ok": True, "rev": new_rev, "updated_at": new_rev, "conflicts": conflicts,
                 "serverChanges": server_changes}
         if not puede_proyecto:
@@ -7165,7 +7263,7 @@ class SyncHandler(BaseHTTPRequestHandler):
     def _api_project_set_involucrados(self, proj_id, user):
         """POST /api/projects/{id}/involucrados {involucrados:[{nombre, rol}]} -- reemplaza la lista de involucrados
         (personas que participaron sin firmar). Mismo permiso que editar los datos del proyecto. Validacion en servidor;
-        auditoria con el valor anterior y el nuevo. Viaja a Firmas con el proximo documento que se envie."""
+        auditoria con el valor anterior y el nuevo. Se sincroniza con Firmas al confirmar (_bridge_sync_project) y con cada documento que se envie."""
         db = _get_db()
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
@@ -7198,13 +7296,14 @@ class SyncHandler(BaseHTTPRequestHandler):
             _db_rollback_quiet(db)
             print(f"[DB] Error al guardar involucrados: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar los involucrados."})
+        _bridge_sync_project(proj_id, user, db)
         return self._send_json(200, {"ok": True, "involucrados": lista})
 
     def _api_project_set_marca_blanca(self, proj_id, user):
         """POST /api/projects/{id}/marca-blanca {marca_blanca: bool, marca_blanca_nombre: str} -- activa o apaga la marca
         blanca del proyecto (ningun logo en los PDF; solo el nombre de texto). Mismo permiso que editar los datos del
         proyecto. Validacion estricta en servidor; auditoria con el valor anterior y el nuevo. No borra el logo guardado.
-        Viaja a Firmas con el proximo documento que se envie."""
+        Se sincroniza con Firmas al confirmar (_bridge_sync_project) y con cada documento que se envie."""
         db = _get_db()
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
@@ -7238,6 +7337,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             _db_rollback_quiet(db)
             print(f"[DB] Error al guardar la marca blanca: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar la marca blanca."})
+        _bridge_sync_project(proj_id, user, db)
         return self._send_json(200, {"ok": True, "marca_blanca": activa, "marca_blanca_nombre": nombre})
 
     def _api_coherence_pack(self, proj_id, user):

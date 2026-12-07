@@ -190,7 +190,7 @@ server _bloqueos_de_coherencia_para_crear
 server _bootstrap_superadmin
 server _borrar_objetos_de_proyecto
 server _borrar_r2_plano_de_proyecto
-server _bridge_ensure_project
+server _bridge_sync_project
 server _bridge_get_sealed_signers
 server _bridge_pull_comments
 server _bridge_push_document

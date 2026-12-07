@@ -62,54 +62,6 @@ def _clean_sender_username(v):
     return v
 
 
-class EnsureProjectBody(BaseModel):
-    display_name: str | None = None  # nombre legible inicial, solo si el proyecto es nuevo acá
-    sender_email: str | None = None  # correo de quien dispara el envío (dueño automático al crear)
-    sender_username: str | None = None  # cuenta del gestor que dispara el envío (solo auditoría)
-
-    @field_validator("sender_email")
-    @classmethod
-    def _clean_sender(cls, v):
-        return _clean_sender_email(v)
-
-    @field_validator("sender_username")
-    @classmethod
-    def _clean_sender_user(cls, v):
-        return _clean_sender_username(v)
-
-
-@project_router.put("/{project_id}")
-def ensure_project_endpoint(
-    project_id: str, body: EnsureProjectBody, actor: dict = Depends(require_service_token),
-):
-    """Crea la fila del proyecto en Firmas sin necesidad de empujar un documento todavía --
-    para que un proyecto recién creado en la Suite Documental quede vinculado acá desde el
-    principio, no recién cuando llega el primer documento (sección pedida por el usuario
-    2026-09-19). No reemplaza la carga manual de un documento en Firmas bajo cualquier
-    project_id (eso sigue sin requerir que el proyecto exista de antes -- uso real para demos
-    sueltas, confirmado con el usuario): esto es solo el camino AUTOMÁTICO desde Validación.
-
-    display_name solo se aplica si el proyecto es nuevo (created=True) -- si ya existía, puede
-    tener un nombre puesto a mano en Firmas (PATCH /projects/{id}/display-name) que no hay que
-    pisar con cada creación de proyecto en Validación.
-
-    Un proyecto que llega por el puente nace PRIVADO y sin dueño: nadie lo ve en Firmas hasta
-    que el superadministrador asigna a un DRP a alguno de sus documentos. Un proyecto que ya
-    existe no cambia."""
-    db = get_db()
-    auto_owner = find_auto_owner(db, body.sender_email)
-    created = ensure_project(
-        db, project_id, actor["u"], private=True, owner_user_id=auto_owner["id"] if auto_owner else None,
-    )
-    if created and body.display_name:
-        db.execute("UPDATE rf_projects SET display_name=? WHERE id=?", (body.display_name.strip(), project_id))
-    db.commit()
-    if created:
-        log_system_event(actor, "project_created", f"Proyecto vinculado automáticamente desde la Suite Documental", project_id=project_id)
-        audit_auto_owner(actor, project_id, confirmed_auto_owner(db, project_id, auto_owner), body.sender_username)
-    return {"ok": True, "created": created}
-
-
 def _iso_utc(ts) -> str | None:
     """Epoch (float) -> ISO 8601 en UTC. None si falta o es inválido (falla cerrado)."""
     try:
@@ -337,6 +289,74 @@ def _apply_project_identity(db, project_id: str, ident: "ProjectIdentityBody | N
         )
 
 
+def _apply_project_branding(db, project_id: str, branding: "BrandingBody | None") -> None:
+    """Guarda la empresa partner/cliente (nombre y logo) del proyecto. None = no se toca. Lo usan el
+    envío de un documento y el PUT del proyecto. SQL parametrizado."""
+    if branding is None:
+        return
+    db.execute(
+        "UPDATE rf_projects SET partner_name=?, partner_logo=?, updated_at=? WHERE id=?",
+        (branding.name or None, branding.logo, time.time(), project_id),
+    )
+
+
+class EnsureProjectBody(BaseModel):
+    display_name: str | None = None  # nombre legible inicial, solo si el proyecto es nuevo acá
+    sender_email: str | None = None  # correo de quien dispara el envío (dueño automático al crear)
+    sender_username: str | None = None  # cuenta del gestor que dispara el envío (solo auditoría)
+    # Identidad y cliente/logo del proyecto, opcionales: mismo bloque y mismas reglas que el envío de un documento.
+    # Sin ellos el PUT se comporta como siempre (solo crea el proyecto).
+    project: ProjectIdentityBody | None = None
+    branding: BrandingBody | None = None
+
+    @field_validator("sender_email")
+    @classmethod
+    def _clean_sender(cls, v):
+        return _clean_sender_email(v)
+
+    @field_validator("sender_username")
+    @classmethod
+    def _clean_sender_user(cls, v):
+        return _clean_sender_username(v)
+
+
+@project_router.put("/{project_id}")
+def ensure_project_endpoint(
+    project_id: str, body: EnsureProjectBody, actor: dict = Depends(require_service_token),
+):
+    """Crea la fila del proyecto en Firmas sin necesidad de empujar un documento todavía --
+    para que un proyecto recién creado en la Suite Documental quede vinculado acá desde el
+    principio, no recién cuando llega el primer documento (sección pedida por el usuario
+    2026-09-19). No reemplaza la carga manual de un documento en Firmas bajo cualquier
+    project_id (eso sigue sin requerir que el proyecto exista de antes -- uso real para demos
+    sueltas, confirmado con el usuario): esto es solo el camino AUTOMÁTICO desde Validación.
+
+    display_name solo se aplica si el proyecto es nuevo (created=True) -- si ya existía, puede
+    tener un nombre puesto a mano en Firmas (PATCH /projects/{id}/display-name) que no hay que
+    pisar con cada creación de proyecto en Validación.
+
+    Un proyecto que llega por el puente nace PRIVADO y sin dueño: nadie lo ve en Firmas hasta
+    que el superadministrador asigna a un DRP a alguno de sus documentos. Un proyecto que ya
+    existe no cambia."""
+    db = get_db()
+    auto_owner = find_auto_owner(db, body.sender_email)
+    created = ensure_project(
+        db, project_id, actor["u"], private=True, owner_user_id=auto_owner["id"] if auto_owner else None,
+    )
+    if created and body.display_name:
+        db.execute("UPDATE rf_projects SET display_name=? WHERE id=?", (body.display_name.strip(), project_id))
+    # También si el proyecto ya existía: así un cambio de marca blanca, código, sistema, involucrados o
+    # cliente/logo en el gestor llega sin esperar al próximo envío de un documento. Mismas funciones que
+    # ese envío (_apply_project_branding / _apply_project_identity): display_name puesto a mano no se pisa.
+    _apply_project_branding(db, project_id, body.branding)
+    _apply_project_identity(db, project_id, body.project)
+    db.commit()
+    if created:
+        log_system_event(actor, "project_created", f"Proyecto vinculado automáticamente desde la Suite Documental", project_id=project_id)
+        audit_auto_owner(actor, project_id, confirmed_auto_owner(db, project_id, auto_owner), body.sender_username)
+    return {"ok": True, "created": created}
+
+
 class PushDocumentBody(BaseModel):
     json_data: dict[str, Any]
     branding: BrandingBody | None = None  # empresa partner/cliente del proyecto, opcional
@@ -367,11 +387,7 @@ def push_document(
     # encontrado en revisión de Codex, 2026-09-19). No hay edición de branding directa en
     # Firmas (no existe ese endpoint/UI acá), así que no hay nada propio que este UPDATE
     # pueda pisar por accidente.
-    if body.branding is not None:
-        db.execute(
-            "UPDATE rf_projects SET partner_name=?, partner_logo=?, updated_at=? WHERE id=?",
-            (body.branding.name or None, body.branding.logo, time.time(), project_id),
-        )
+    _apply_project_branding(db, project_id, body.branding)
     # Identidad del proyecto (carátula del Libro de Firmas): se actualiza en cada envío, así
     # los proyectos ya existentes se completan con el próximo reenvío.
     _apply_project_identity(db, project_id, body.project)
