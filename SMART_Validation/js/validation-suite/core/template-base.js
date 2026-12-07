@@ -292,8 +292,10 @@
 
         // pkg.consultant = firma consultora (DRP Assurance); pkg.client = organización cliente (va en tablas)
         return TEMA.portadaBloques({
-            logos: branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
-            organizaciones: branding ? [pkg.consultant || 'DRP Assurance', branding.name] : [pkg.consultant || 'DRP Assurance'],
+            logos: data._marcaBlanca === true ? (branding ? [branding.logo] : [])
+                : branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
+            organizaciones: data._marcaBlanca === true ? (branding ? [branding.name] : [])
+                : branding ? [pkg.consultant || 'DRP Assurance', branding.name] : [pkg.consultant || 'DRP Assurance'],
             subtitulo: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
             titulo: doc.titleEs || data.titleEs || '',
             tituloEn: doc.titleEn || data.titleEn || '',
@@ -311,7 +313,7 @@
         const pkg = data.package || {};
         const year = pkg.year || new Date().getFullYear();
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
-        const company = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
+        const company = data._marcaBlanca === true ? ((branding && branding.name) || pkg.client || '') : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
         return TEMA.copyrightPortada(`© ${year} ${company} — Documento Controlado — Distribución Restringida`, PAGE_MARGINS);
     }
 
@@ -396,28 +398,28 @@
         content.push(sectionTitle('CONTROL DE CAMBIOS'));
 
         const cambios = data.controlCambios || [];
+        // El Libro de Firmas es un registro que se genera, no un documento versionado: su control de cambios no lleva columna de version.
+        const conVersion = data.type !== 'LIBRO_FIRMAS';
         const cambiosBody = [
-            [vsTh('Versión'), vsTh('Fecha'), vsTh('Autor'), vsTh('Descripción')]
+            (conVersion ? [vsTh('Versión')] : []).concat([vsTh('Fecha'), vsTh('Autor'), vsTh('Descripción')])
         ];
         if (cambios.length === 0) {
-            cambiosBody.push([
-                vsTd('—'),
+            cambiosBody.push((conVersion ? [vsTd('—')] : []).concat([
                 vsTd('—'),
                 vsTd('—'),
                 vsTd('Sin cambios registrados', { italics: true, color: VS_COLORS.neutral })
-            ]);
+            ]));
         } else {
             cambios.forEach((c) => {
-                cambiosBody.push([
-                    vsTd(c.version || '—'),
+                cambiosBody.push((conVersion ? [vsTd(c.version || '—')] : []).concat([
                     vsTd(formatDateShort(c.fecha)),
                     vsTd(c.autor || '—'),
                     vsTd(c.descripcion || '—')
-                ]);
+                ]));
             });
         }
         content.push({
-            table: { widths: vsScaleWidths([55, 70, 110, 280]), body: cambiosBody, dontBreakRows: true, headerRows: 1 },
+            table: { widths: vsScaleWidths(conVersion ? [55, 70, 110, 280] : [70, 110, 335]), body: cambiosBody, dontBreakRows: true, headerRows: 1 },
             layout: TEMA.layout('estandar'),
             margin: [0, 0, 0, 10]
         });
@@ -474,11 +476,13 @@
         const pkg = data.package || {};
         const doc = data.document || {};
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
-        const company = (pkg.consultant || 'DRP Assurance').toUpperCase()
+        const marcaBlanca = data._marcaBlanca === true;
+        const company = marcaBlanca ? (branding && branding.name ? branding.name.toUpperCase() : '') : (pkg.consultant || 'DRP Assurance').toUpperCase()
             + (branding && branding.name ? ` · ${branding.name.toUpperCase()}` : '');
 
         return TEMA.encabezadoPagina({
-            logos: branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
+            logos: marcaBlanca ? (branding ? [branding.logo] : [])
+                : branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null],
             organizacion: company,
             titulo: doc.headerTitle || doc.titleEs || '',
             codigo: getDocumentCode(data)
@@ -491,7 +495,7 @@
         const pkg = data.package || {};
         const doc = data.document || {};
         const branding = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
-        const company = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
+        const company = data._marcaBlanca === true ? ((branding && branding.name) || pkg.client || '') : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ` / ${branding.name}` : '');
         const docVersion = doc.version ? ` v${doc.version}` : '';
 
         // Numerar paginas excluyendo portada

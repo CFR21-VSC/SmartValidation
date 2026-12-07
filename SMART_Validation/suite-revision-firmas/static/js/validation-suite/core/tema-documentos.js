@@ -704,28 +704,292 @@
         return !!(actual.headlineLevel && actual.startPosition && actual.startPosition.top > pagina.apaisada.umbralTitulo);
     }
 
-    // ===== Tapa, caratulas de bloque y contratapa del Libro de Validacion =====
-    // Paginas completas en azul solido (el azul de la banda de portada), texto blanco, sobrio: sin dorado ni degradados. El azul a sangre
-    // lo dibuja el `background` del libro; aca van los valores del texto y de la ficha blanca del logo.
+    // ===== Tapa, caratulas de bloque y contratapa de los libros (Libro de Validacion y Libro de Firmas) =====
+    // Paginas completas en azul oscuro pleno, con filete corto y ultima palabra del titulo en verde lima, un motivo vectorial muy
+    // tenue de fondo (escudo dentro de flechas circulares; en marca blanca, anillos neutros) y una franja lima al pie. El lima es
+    // SOLO de estas paginas: el interior de los documentos no cambia. Todos los valores de estas paginas estan aca.
     const caratulaLibro = {
-        fondo: color.primario,
+        fondo: '#203b4f',
         texto: color.blanco,
-        textoSuave: '#c7d4e4',            // texto secundario sobre el azul
-        filete: { ancho: 64, grosor: 2 },
+        textoSuave: '#c3d0dc',            // texto secundario sobre el azul
+        lima: '#bfdf37',
+        x: 56,                            // margen izquierdo del texto en las paginas azules
+        filete: { ancho: 44, grosor: 3, separacion: 20 },
         filetePie: 0.6,                   // filete fino sobre la lista de datos / de documentos
-        logo: { ficha: 92, ancho: 72, respiro: 9 },
-        etiqueta: { fontSize: 11, espaciado: 3 },                 // «DRP ASSURANCE», «BLOQUE N»
-        titulo: { fontSize: 42, interlineado: 1.05 },             // «LIBRO DE VALIDACIÓN»
-        sistema: { fontSize: 20 },
-        sistemaSub: { fontSize: 11 },
-        dato: { rotulo: 7.5, valor: 10, ancho: 130, alto: 24, separacion: 7, espaciado: 1 },
-        bloque: { titulo: 30, descripcion: 11, lista: 10, siglaAncho: 64, rotulo: 7.5, espaciadoRotulo: 1.5 },
-        contratapa: { titulo: 9.5, sistema: 12.5, linea: 8.5 }
+        logo: { ancho: 84 },                                      // logo del cliente (sin recuadro)
+        marca: { y: 54, icono: 34, fontSize: 8, espaciado: 4.5, separacion: 13 },   // «DRP» / «ASSURANCE»
+        etiqueta: { fontSize: 9, espaciado: 3 },                  // «BLOQUE N»
+        titulo: { fontSize: 40, interlineado: 1.06, y: 300 },     // «Libro de / Validación»
+        sistema: { fontSize: 17 },
+        sistemaSub: { fontSize: 10.5 },
+        dato: { rotulo: 7, valor: 9.5, ancho: 125, alto: 22, separacion: 6, espaciado: 1.2 },
+        bloque: {
+            titulo: 30, descripcion: 10.5, rotulo: 7, espaciadoRotulo: 1.5, siglaAncho: 56, anchoTexto: 400,
+            y: 150, yMinimo: 112, tamanos: [10, 9, 8, 7.5, 7], interlineado: 1.25, separacion: 4, gapColumnas: 22, factorAncho: 0.6
+        },
+        contratapa: { titulo: 34, sistema: 15, linea: 9, y: 300 },
+        franja: { alto: 44, fontSize: 7, espaciado: 1.6 },
+        motivo: { tam: 380, salida: 30, y: 330, opacidad: 0.13, relleno: 0.05, grosor: 6, grosorMarca: 9 }
     };
+
+    // --- Dibujo vectorial (svg de pdfMake): trazo simple, sin pixeles de ninguna imagen ---
+    function _pto(cx, cy, r, g) { const a = g * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }
+    function _n(v) { return Math.round(v * 100) / 100; }
+    // Arco horario (en pantalla) de g1 a g2 grados sobre la circunferencia de radio r.
+    function _arco(cx, cy, r, g1, g2) {
+        const p1 = _pto(cx, cy, r, g1), p2 = _pto(cx, cy, r, g2);
+        const grande = (((g2 - g1) % 360) + 360) % 360 > 180 ? 1 : 0;
+        return 'M' + _n(p1[0]) + ' ' + _n(p1[1]) + ' A' + r + ' ' + r + ' 0 ' + grande + ' 1 ' + _n(p2[0]) + ' ' + _n(p2[1]);
+    }
+    // Punta de flecha en el extremo g de un arco horario.
+    function _punta(cx, cy, r, g, largo, ancho) {
+        const a = g * Math.PI / 180, p = _pto(cx, cy, r, g);
+        const tx = -Math.sin(a), ty = Math.cos(a), nx = Math.cos(a), ny = Math.sin(a);
+        return 'M' + _n(p[0] + tx * largo) + ' ' + _n(p[1] + ty * largo) +
+            ' L' + _n(p[0] + nx * ancho) + ' ' + _n(p[1] + ny * ancho) +
+            ' L' + _n(p[0] - nx * ancho) + ' ' + _n(p[1] - ny * ancho) + ' Z';
+    }
+    function _svg(cuerpo) { return '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">' + cuerpo + '</svg>'; }
+    /** Escudo dentro de dos flechas circulares (marca DRP). `op` = opacidad del trazo, `rel` = opacidad del relleno del escudo. */
+    function svgEscudo(trazo, op, grosor, rel) {
+        const t = 'stroke="' + trazo + '" stroke-opacity="' + op + '" stroke-width="' + grosor + '" stroke-linecap="round" stroke-linejoin="round" fill="none"';
+        const f = 'fill="' + trazo + '" fill-opacity="' + op + '" stroke="none"';
+        const escudo = 'M100 50 L143 65 L143 102 C143 129 125 147 100 160 C75 147 57 129 57 102 L57 65 Z';
+        return _svg(
+            '<path d="' + _arco(100, 100, 90, 200, 340) + '" ' + t + '/><path d="' + _punta(100, 100, 90, 340, 13, 11) + '" ' + f + '/>' +
+            '<path d="' + _arco(100, 100, 90, 20, 160) + '" ' + t + '/><path d="' + _punta(100, 100, 90, 160, 13, 11) + '" ' + f + '/>' +
+            '<path d="' + escudo + '" fill="' + trazo + '" fill-opacity="' + rel + '" stroke="' + trazo + '" stroke-opacity="' + op + '" stroke-width="' + grosor + '" stroke-linejoin="round"/>' +
+            '<path d="M100 50 L100 160" ' + t + '/>'
+        );
+    }
+    /** Anillos y arcos concentricos neutros (marca blanca: ningun simbolo de DRP). */
+    function svgAnillos(trazo, op, grosor) {
+        const t = 'stroke="' + trazo + '" stroke-opacity="' + op + '" stroke-width="' + grosor + '" stroke-linecap="round" fill="none"';
+        const aros = [[92, 20, 320], [76, 100, 350], [60, 200, 140], [44, 300, 220], [28, 60, 330]];
+        return _svg(aros.map(function (a) { return '<path d="' + _arco(100, 100, a[0], a[1], a[2]) + '" ' + t + '/>'; }).join('') +
+            '<circle cx="100" cy="100" r="7" fill="' + trazo + '" fill-opacity="' + op + '"/>');
+    }
+
+    // --- Piezas ---
+    function _abs(x, y, ancho, hijos) { return { absolutePosition: { x: x, y: y }, columns: [{ width: ancho, stack: hijos }] }; }
+    function _lineasDe(texto, fontSize, ancho) {
+        const f = caratulaLibro.bloque.factorAncho;
+        return String(texto || '').split('\n').reduce(function (n, l) { return n + Math.max(1, Math.ceil(l.length * fontSize * f / ancho)); }, 0);
+    }
+    // Titulo con la ULTIMA palabra en lima ('\n' fuerza un renglon nuevo).
+    function _tituloLima(texto, fontSize) {
+        const K = caratulaLibro, t = String(texto || '');
+        const i = t.lastIndexOf(' ') > t.lastIndexOf('\n') ? t.lastIndexOf(' ') : t.lastIndexOf('\n');
+        const runs = i < 0 ? [{ text: t, color: K.lima }] : [{ text: t.slice(0, i + 1), color: K.texto }, { text: t.slice(i + 1), color: K.lima }];
+        return { text: runs, fontSize: fontSize, bold: true, lineHeight: K.titulo.interlineado };
+    }
+    function _filete(y) {
+        const K = caratulaLibro;
+        return { absolutePosition: { x: K.x, y: y }, canvas: [{ type: 'line', x1: 0, y1: 0, x2: K.filete.ancho, y2: 0, lineWidth: K.filete.grosor, lineColor: K.lima }] };
+    }
+    function _lineaFina(x, y, ancho) {
+        const K = caratulaLibro;
+        return { absolutePosition: { x: x, y: y }, canvas: [{ type: 'line', x1: 0, y1: 0, x2: ancho, y2: 0, lineWidth: K.filetePie, lineColor: K.textoSuave }] };
+    }
+    function _anchoUtilAzul() { return pagina.ancho - 2 * caratulaLibro.x; }
+    // Arriba a la izquierda: marca DRP vectorial («DRP» / «ASSURANCE», o el nombre de la consultora) salvo marca blanca; el logo del
+    // cliente va en una ficha clara (a la derecha junto a la marca DRP; sola y a la izquierda en marca blanca).
+    function _marcaSuperior(o) {
+        const K = caratulaLibro, M = K.marca, nodos = [];
+        if (!o.marcaBlanca) {
+            const cons = o.consultora || ['DRP', 'ASSURANCE'];
+            nodos.push({ absolutePosition: { x: K.x, y: M.y }, svg: svgEscudo(K.textoSuave, 1, K.motivo.grosorMarca, K.motivo.relleno * 2), width: M.icono });
+            nodos.push(_abs(K.x + M.icono + M.separacion, M.y + 6, 220, [
+                { text: cons[0], fontSize: M.fontSize, bold: true, color: K.texto, characterSpacing: M.espaciado },
+                { text: cons[1] || '', fontSize: M.fontSize, bold: true, color: K.textoSuave, characterSpacing: M.espaciado, margin: [0, 4, 0, 0] }
+            ]));
+        }
+        const lc = o.logoCliente;
+        if (lc && lc.logo) {
+            const ancho = 150, derecha = !o.marcaBlanca;
+            // Sin recuadro ni ficha: el logo va directo sobre el azul (si trae fondo propio, se ve chico).
+            const chip = { image: lc.logo, width: K.logo.ancho, alignment: derecha ? 'right' : 'left' };
+            const pila = [chip];
+            if (lc.nombre) pila.push({ text: String(lc.nombre).toUpperCase(), fontSize: K.etiqueta.fontSize - 2, bold: true, characterSpacing: K.dato.espaciado, color: K.textoSuave, margin: [0, 6, 0, 0], alignment: derecha ? 'right' : 'left' });
+            nodos.push(_abs(derecha ? pagina.ancho - K.x - ancho : K.x, M.y - 4, ancho, pila));
+        }
+        return nodos;
+    }
+    /** Texto de la franja lima (izquierda: codigo; derecha: fecha o «Documento controlado»), en mayusculas espaciadas y azul oscuro. */
+    function franjaTexto(o) {
+        const K = caratulaLibro, F = K.franja;
+        const w = (o.tam && o.tam.width) || pagina.ancho, h = (o.tam && o.tam.height) || pagina.alto;
+        const util = w - 2 * K.x;
+        const y = h - F.alto + (F.alto - F.fontSize) / 2 - 1;
+        // `enPie`: se devuelve desde la funcion `footer` del documento, que no admite posicion absoluta: se ubica con margen.
+        const lugar = o.enPie ? { margin: [K.x, y - (h - pagina.margenes[3]), K.x, 0] } : { absolutePosition: { x: K.x, y: y } };
+        return Object.assign(lugar, {
+            columns: [
+                { width: util / 2, text: String(o.izquierda || '').toUpperCase(), fontSize: F.fontSize, bold: true, characterSpacing: F.espaciado, color: K.fondo },
+                { width: util / 2, text: String(o.derecha || '').toUpperCase(), fontSize: F.fontSize, bold: true, characterSpacing: F.espaciado, color: K.fondo, alignment: 'right' }
+            ]
+        });
+    }
+    /** Fondo de una pagina azul: azul pleno a sangre, motivo tenue de fondo a la derecha y franja lima al pie con dos textos
+     *  (izquierda: codigo del paquete; derecha: fecha o «Documento controlado»). Se usa como `background` o como primer nodo. */
+    function paginaAzul(o) {
+        o = o || {};
+        const K = caratulaLibro, F = K.franja, Mo = K.motivo;
+        const w = (o.tam && o.tam.width) || pagina.ancho, h = (o.tam && o.tam.height) || pagina.alto;
+        const hijos = [
+            { absolutePosition: { x: 0, y: 0 }, canvas: [{ type: 'rect', x: 0, y: 0, w: w, h: h, color: K.fondo }] },
+            {
+                absolutePosition: { x: w - Mo.tam + Mo.salida, y: Mo.y },
+                svg: o.marcaBlanca ? svgAnillos(K.texto, Mo.opacidad, Mo.grosor) : svgEscudo(K.texto, Mo.opacidad, Mo.grosor, Mo.relleno),
+                width: Mo.tam
+            },
+            { absolutePosition: { x: 0, y: h - F.alto }, canvas: [{ type: 'rect', x: 0, y: 0, w: w, h: F.alto, color: K.lima }] },
+            o.sinTexto ? null : franjaTexto(o)
+        ];
+        return { stack: hijos.filter(Boolean) };
+    }
+    // Datos (rotulo / valor) sobre un filete fino, hasta el pie de la franja. Devuelve nodos.
+    function _bloqueDatos(datos, yFinal) {
+        const K = caratulaLibro, D = K.dato, util = _anchoUtilAzul();
+        const altos = datos.map(function (d) { return Math.max(1, _lineasDe(d[1], D.valor, util - D.ancho)) * D.valor * 1.25 + D.separacion; });
+        const total = altos.reduce(function (a, b) { return a + b; }, 0);
+        const y0 = yFinal - total;
+        const nodos = [_lineaFina(K.x, y0 - 10, util)];
+        nodos.push(_abs(K.x, y0, util, datos.map(function (d, i) {
+            return {
+                columns: [
+                    { width: D.ancho, text: String(d[0]).toUpperCase(), fontSize: D.rotulo, bold: true, characterSpacing: D.espaciado, color: K.textoSuave, margin: [0, 2, 0, 0] },
+                    { width: '*', text: String(d[1]), fontSize: D.valor, color: K.texto, bold: true }
+                ],
+                margin: [0, 0, 0, D.separacion]
+            };
+        })));
+        return { nodos: nodos, y0: y0 - 10 };
+    }
+    function _yFranja() { return pagina.alto - caratulaLibro.franja.alto; }
+
+    /** Tapa. o = { marcaBlanca, consultora:[l1,l2], logoCliente:{logo,nombre}, titulo, sistema, sistemaSub, datos:[[rotulo,valor]] }. */
+    function libroTapa(o) {
+        const K = caratulaLibro, util = _anchoUtilAzul();
+        const nodos = _marcaSuperior(o);
+        let y = K.titulo.y;
+        nodos.push(_filete(y));
+        y += K.filete.grosor + K.filete.separacion;
+        nodos.push(_abs(K.x, y, util, [_tituloLima(o.titulo, K.titulo.fontSize)]));
+        y += _lineasDe(o.titulo, K.titulo.fontSize * 1.4, util) * K.titulo.fontSize * K.titulo.interlineado + 22;
+        const bajo = [];
+        if (o.sistema) bajo.push({ text: o.sistema, fontSize: K.sistema.fontSize, bold: true, color: K.texto, margin: [0, 0, 0, 5] });
+        if (o.sistemaSub) bajo.push({ text: o.sistemaSub, fontSize: K.sistemaSub.fontSize, color: K.textoSuave });
+        if (bajo.length) nodos.push(_abs(K.x, y, util, bajo));
+        if ((o.datos || []).length) nodos.push.apply(nodos, _bloqueDatos(o.datos, _yFranja() - 28).nodos);
+        nodos.push({ text: '', pageBreak: 'after' });
+        return nodos;
+    }
+
+    /** Contratapa (la pagina azul va aparte, ver paginaAzul). o = { marcaBlanca, consultora, logoCliente, titulo, lineas:[{texto, tipo}] }. */
+    function libroContratapa(o) {
+        const K = caratulaLibro, util = _anchoUtilAzul();
+        const nodos = _marcaSuperior(o);
+        let y = K.contratapa.y;
+        nodos.push(_filete(y));
+        y += K.filete.grosor + K.filete.separacion;
+        nodos.push(_abs(K.x, y, util, [_tituloLima(o.titulo, K.contratapa.titulo)]));
+        y += _lineasDe(o.titulo, K.contratapa.titulo * 1.4, util) * K.contratapa.titulo * K.titulo.interlineado + 22;
+        const pila = (o.lineas || []).map(function (l) {
+            return l.tipo === 'sistema'
+                ? { text: l.texto, fontSize: K.contratapa.sistema, bold: true, color: K.texto, margin: [0, 0, 0, 8] }
+                : { text: l.texto, fontSize: K.contratapa.linea, bold: l.tipo === 'fuerte', color: l.tipo === 'fuerte' ? K.texto : K.textoSuave, margin: [0, 0, 0, 5] };
+        });
+        if (pila.length) nodos.push(_abs(K.x, y, util, pila));
+        return nodos;
+    }
+
+    /** Caratula de un bloque. o = { id, marcaBlanca, consultora, logoCliente, etiqueta, titulo, descripcion, rotuloLista, lista:[{sigla, texto}] }.
+     *  La lista nunca desborda la pagina: baja el tamano de letra y pasa a dos o tres columnas segun la cantidad. */
+    function libroCaratula(o) {
+        const K = caratulaLibro, B = K.bloque, util = _anchoUtilAzul();
+        const nodos = [{ id: o.id, text: ' ', fontSize: tamano.micro }].concat(_marcaSuperior(o));
+        const limite = _yFranja() - 26;
+        const lista = o.lista || [];
+        const LH = 1.17;      // alto de linea propio de la fuente: pdfMake lo multiplica por lineHeight
+        const altoTit = _lineasDe(o.titulo, B.titulo * 1.5, util) * B.titulo * LH * K.titulo.interlineado + 12;
+        const altoDesc = o.descripcion ? _lineasDe(o.descripcion, B.descripcion, B.anchoTexto) * B.descripcion * LH * 1.3 + 34 : 24;
+        const altoCab = K.filete.grosor + K.filete.separacion + (o.etiqueta ? K.etiqueta.fontSize * 1.3 + 8 : 0) + altoTit + altoDesc + B.rotulo + 22;
+        // opciones de lista [columnas, tamano, una sola linea por documento], de la mas comoda a la mas apretada
+        const T_ = B.tamanos;
+        const orden = [[1, T_[0], 0], [1, T_[1], 0], [2, T_[0], 0], [2, T_[1], 0], [2, T_[2], 0], [3, T_[2], 0], [3, T_[4], 0], [3, T_[4], 1]];
+        function medir(cols, t, corta, items) {
+            const ancCol = (util - (cols - 1) * B.gapColumnas) / cols;
+            const porCol = Math.ceil(items.length / cols);
+            const wSigla = function (e) { return e.sigla ? B.siglaAncho * t / T_[0] : 0; };
+            const fila = t * LH * B.interlineado + B.separacion;
+            const textos = items.map(function (e) {
+                const maxCar = Math.floor((ancCol - wSigla(e)) / (t * B.factorAncho));
+                return corta && e.texto.length > maxCar ? e.texto.slice(0, Math.max(1, maxCar - 1)).replace(/\s+$/, '') + '…' : e.texto;
+            });
+            const altos = items.map(function (e, i) { return (corta ? 1 : _lineasDe(textos[i], t, ancCol - wSigla(e))) * t * LH * B.interlineado + B.separacion; });
+            const cols_ = [];
+            let maxAlto = 0;
+            for (let k = 0; k < cols; k++) {
+                cols_.push(items.slice(k * porCol, (k + 1) * porCol).map(function (e, i) { return { sigla: e.sigla, texto: textos[k * porCol + i] }; }));
+                maxAlto = Math.max(maxAlto, altos.slice(k * porCol, (k + 1) * porCol).reduce(function (a, b2) { return a + b2; }, 0));
+            }
+            return { cols: cols_, ancCol: ancCol, alto: maxAlto, t: t, fila: fila, corta: !!corta };
+        }
+        let eleg = null;
+        for (let i = 0; i < orden.length && !eleg; i++) {
+            const m = medir(orden[i][0], orden[i][1], orden[i][2], lista);
+            if (B.yMinimo + altoCab + m.alto <= limite) eleg = m;
+        }
+        if (!eleg) {
+            // ni asi entra: se imprime lo que cabe y se avisa cuantos documentos quedan (la lista nunca desborda la pagina)
+            const ult = orden[orden.length - 1];
+            const filas = Math.max(1, Math.floor((limite - B.yMinimo - altoCab) / (ult[1] * LH * B.interlineado + B.separacion)));
+            const cabe = filas * ult[0];
+            const recorte = lista.slice(0, cabe - 1).concat([{ sigla: '', texto: '… y ' + (lista.length - cabe + 1) + ' documentos más' }]);
+            eleg = medir(ult[0], ult[1], 1, recorte);
+        }
+        const yIni = Math.max(B.yMinimo, Math.min(B.y, limite - eleg.alto - altoCab));
+        let y = yIni;
+        nodos.push(_filete(y));
+        y += K.filete.grosor + K.filete.separacion;
+        if (o.etiqueta) {
+            nodos.push(_abs(K.x, y, util, [{ text: String(o.etiqueta).toUpperCase(), fontSize: K.etiqueta.fontSize, bold: true, characterSpacing: K.etiqueta.espaciado, color: K.lima }]));
+            y += K.etiqueta.fontSize * 1.3 + 8;
+        }
+        nodos.push(_abs(K.x, y, util, [_tituloLima(o.titulo, B.titulo)]));
+        y += altoTit;
+        if (o.descripcion) {
+            nodos.push(_abs(K.x, y, B.anchoTexto, [{ text: o.descripcion, fontSize: B.descripcion, color: K.textoSuave, lineHeight: 1.3 }]));
+            y += altoDesc - 24 + 24;
+        }
+        nodos.push(_abs(K.x, y, util, [{ text: String(o.rotuloLista || '').toUpperCase(), fontSize: B.rotulo, bold: true, characterSpacing: B.espaciadoRotulo, color: K.textoSuave }]));
+        y += B.rotulo + 8;
+        nodos.push(_lineaFina(K.x, y, util));
+        y += 10;
+        eleg.cols.forEach(function (col, c) {
+            const x = K.x + c * (eleg.ancCol + B.gapColumnas);
+            const wSigla = B.siglaAncho * eleg.t / B.tamanos[0];
+            nodos.push(_abs(x, y, eleg.ancCol, col.map(function (e) {
+                return e.sigla
+                    ? { columns: [{ width: wSigla, text: e.sigla, fontSize: eleg.t, bold: true, color: K.texto }, { width: '*', text: e.texto, fontSize: eleg.t, color: K.texto, noWrap: eleg.corta }], lineHeight: B.interlineado, margin: [0, 0, 0, B.separacion] }
+                    : { text: e.texto, fontSize: eleg.t, bold: true, color: K.texto, noWrap: eleg.corta, lineHeight: B.interlineado, margin: [0, 0, 0, B.separacion] };
+            })));
+        });
+        nodos.push({ text: '', pageBreak: 'after' });
+        return nodos;
+    }
 
     VS.tema = {
         version: 'drp-2026-12',
         caratulaLibro: caratulaLibro,
+        paginaAzul: paginaAzul,
+        franjaTexto: franjaTexto,
+        libroTapa: libroTapa,
+        libroCaratula: libroCaratula,
+        libroContratapa: libroContratapa,
+        svgEscudo: svgEscudo,
+        svgAnillos: svgAnillos,
         color: color,
         tamano: tamano,
         pagina: pagina,

@@ -93,6 +93,7 @@
     }
     // Version del documento tal como la declara; sin dato: ''. Quien la muestra decide como decir que falta.
     function getDocVersionReal(doc) {
+        if (doc.type === 'LIBRO_FIRMAS') return '';      // el Libro de Firmas es un registro que se genera: no tiene version
         return String((doc.data && doc.data.document && doc.data.document.version) || doc.version || '').trim();
     }
     function getDocVersion(doc) {
@@ -362,7 +363,9 @@
         if (opts.coverLogoDataUrl) return { logo: opts.coverLogoDataUrl, name: opts.coverCliente || '' };
         return null;
     }
-    function logosDelLibro(branding) {
+    // Marca blanca (opts.marcaBlanca === true): sin logo de DRP; si hay marca del cliente, va ella sola.
+    function logosDelLibro(branding, marcaBlanca) {
+        if (marcaBlanca) return branding && branding.logo ? [branding.logo] : [];
         return branding ? [global.VS_LOGO_DATAURL || null, branding.logo] : [global.VS_LOGO_DATAURL || null];
     }
     // Que contiene este PDF, en una frase.
@@ -402,23 +405,46 @@
         { clave: 'planificacion', titulo: 'Planificación y evaluación previa', descripcion: 'Análisis de riesgo de alto nivel y plan de validación: definen el alcance del ciclo.', tipos: ['HLRA', 'VP'] },
         { clave: 'requisitos', titulo: 'Requisitos, diseño y riesgo', descripcion: 'Qué debe hacer el sistema, cómo está diseñado y qué riesgos se evaluaron y controlaron.', tipos: ['URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR'] },
         { clave: 'calificacion', titulo: 'Calificación', descripcion: 'Protocolos, informes y reportes de decisión de las calificaciones de instalación, operacional y de desempeño.', tipos: ['PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'EVRA', 'EVPROT', 'EVIR'] },
-        { clave: 'cierre', titulo: 'Desvíos y cierre', descripcion: 'No conformidades y acciones correctivas, y el reporte maestro que cierra la validación.', tipos: ['NCR', 'VSR'] },
+        { clave: 'cierre', titulo: 'Cierre', descripcion: 'Reporte maestro que cierra la validación y las no conformidades que no declaran el documento del que nacen.', tipos: ['NCR', 'VSR'] },
         { clave: 'anexos', titulo: 'Anexos de ejecución', descripcion: 'Tomo II. Evidencia capturada durante la ejecución de los protocolos.', tipos: ['AEX'] }
     ];
     const BLOQUE_OTROS = { clave: 'otros', titulo: 'Otros documentos', descripcion: 'Documentos del paquete fuera del ciclo estándar.', tipos: [] };
 
+    // Documento del que nace un NCR: lo declara en trazabilidad.recibeDe[0].tipo (IIQ / IOQ / IPQ, DS...; y su codigo, si lo trae).
+    // Devuelve su item (el del mismo codigo, o el primero de ese tipo) o null si no declara origen o ese documento no esta en el libro.
+    function origenDeNcr(it, items) {
+        const traz = it.doc.data && it.doc.data.trazabilidad;
+        const r0 = traz && Array.isArray(traz.recibeDe) ? traz.recibeDe[0] : null;
+        const tipo = r0 && typeof r0.tipo === 'string' ? r0.tipo.trim().toUpperCase() : '';
+        if (!tipo || tipo === 'NCR') return null;
+        const delTipo = items.filter(x => x !== it && x.doc.type === tipo);
+        if (delTipo.length === 0) return null;
+        return (r0.code && delTipo.find(x => getDocCode(x.doc) === r0.code)) || delTipo[0];
+    }
+
     // Devuelve [{ n, id, def, docs: [{ doc, clave: 'doc-3' | 'aex-0' }] }] en el orden del libro.
+    // Cada NCR va inmediatamente despues del documento del que nace (varios NCR del mismo origen, en su orden) y dentro del bloque de
+    // ese documento; sin origen declarado, o con el origen fuera del libro, queda donde lo deja el orden del ciclo.
     function armarBloques(tomo1, tomo2) {
         const clavePorTipo = {};
         BLOQUES_DEF.forEach(b => b.tipos.forEach(t => { clavePorTipo[t] = b.clave; }));
-        const items = [];
-        tomo1.forEach((doc, i) => items.push({ doc: doc, clave: 'doc-' + i, b: clavePorTipo[doc.type] || null }));
-        tomo2.forEach((doc, i) => items.push({ doc: doc, clave: 'aex-' + i, b: clavePorTipo[doc.type] || 'anexos' }));
+        const todos = [];
+        tomo1.forEach((doc, i) => todos.push({ doc: doc, clave: 'doc-' + i, b: clavePorTipo[doc.type] || null }));
+        tomo2.forEach((doc, i) => todos.push({ doc: doc, clave: 'aex-' + i, b: clavePorTipo[doc.type] || 'anexos' }));
+        const origenes = new Map();
+        todos.forEach(it => { if (it.doc.type === 'NCR') { const o = origenDeNcr(it, todos); if (o && o.doc.type !== 'NCR') origenes.set(it, o); } });
+        const items = todos.filter(it => !origenes.has(it));
         let ant = null;
         items.forEach(it => { if (!it.b) it.b = ant; else ant = it.b; });
         let sig = null;
         for (let i = items.length - 1; i >= 0; i--) { if (!items[i].b) items[i].b = sig; else sig = items[i].b; }
         items.forEach(it => { if (!it.b) it.b = 'otros'; });
+        origenes.forEach((o, ncr) => {
+            ncr.b = o.b;
+            let pos = items.indexOf(o) + 1;
+            while (pos < items.length && origenes.get(items[pos]) === o) pos++;
+            items.splice(pos, 0, ncr);
+        });
         // tramos contiguos del mismo bloque
         let tramos = [];
         items.forEach(it => {
@@ -449,41 +475,32 @@
     // ====================================================================
     // TAPA DEL LIBRO, CARATULAS DE BLOQUE Y CONTRATAPA
     //
-    // Paginas completas en azul marino DRP (el de los documentos), texto blanco. El azul de fondo lo dibuja `background` en la
-    // pagina de la tapa, de cada caratula y de la contratapa (a sangre); aca va solo el texto. Sin encabezado ni pie.
+    // Paginas completas en azul oscuro con filete y ultima palabra del titulo en lima, motivo vectorial tenue y franja lima al pie. El
+    // fondo (azul, motivo y franja) lo dibuja `background` en cada una de esas paginas (a sangre); aca va solo el texto, que arma el
+    // tema (VS.tema.libroTapa / libroCaratula / libroContratapa). Sin encabezado ni pie. Con opts.marcaBlanca === true no hay marca
+    // ni logo de DRP (queda, si existe, la del cliente) y el motivo es neutro.
     // ====================================================================
     const K = T.caratulaLibro;                 // valores de la tapa, las caratulas y la contratapa (tema-documentos.js)
-    const BLANCO = K.texto;
-    const BLANCO_SUAVE = K.textoSuave;
-    function lineaBlanca(ancho, grosor, margen) {
-        return { canvas: [{ type: 'line', x1: 0, y1: 0, x2: ancho, y2: 0, lineWidth: grosor, lineColor: BLANCO }], margin: margen };
+
+    // Marca de las paginas azules: la de DRP (vectorial) salvo marca blanca, y la del cliente si existe.
+    function marcaDePaginas(allDocs, opts, pkg) {
+        const branding = brandingDelPaquete(allDocs, opts);
+        const cons = String(pkg.consultant || '').trim();
+        const i = cons.indexOf(' ');
+        return {
+            marcaBlanca: opts.marcaBlanca === true,
+            consultora: !cons ? null : (i < 0 ? [cons.toUpperCase(), ''] : [cons.slice(0, i).toUpperCase(), cons.slice(i + 1).toUpperCase()]),
+            logoCliente: branding && branding.logo ? { logo: branding.logo, nombre: branding.name || '' } : null
+        };
     }
 
     function buildBookCover(allDocs, tomo1, tomo2, opts, ahora, pkg) {
-        const branding = brandingDelPaquete(allDocs, opts);
         const dictamen = resumirDictamenes(opts.dictamenes);
         const libroVersion = String(opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || '').trim();
         const cliente = String(opts.coverCliente || pkg.client || '').trim();
-        const nodos = [];
-
-        // Logo(s) sobre una ficha blanca (el logo es de fondo claro)
-        const logos = logosDelLibro(branding).filter(Boolean);
-        if (logos.length > 0) {
-            nodos.push({
-                table: { widths: logos.map(() => K.logo.ficha), body: [logos.map(l => ({ image: l, width: K.logo.ancho, alignment: 'center', margin: [0, K.logo.respiro, 0, K.logo.respiro], fillColor: BLANCO }))] },
-                layout: T.layout('sinBorde'),
-                margin: [0, 6, 0, 0]
-            });
-        }
-        const consultora = String(pkg.consultant || 'DRP Assurance').toUpperCase();
-        nodos.push({ text: consultora + (branding && branding.name ? '  ·  ' + String(branding.name).toUpperCase() : ''), fontSize: K.etiqueta.fontSize, bold: true, characterSpacing: K.etiqueta.espaciado, color: BLANCO_SUAVE, margin: [0, 54, 0, 12] });
-        nodos.push(lineaBlanca(K.filete.ancho, K.filete.grosor, [0, 0, 0, 22]));
-        nodos.push({ text: 'LIBRO DE\nVALIDACIÓN', fontSize: K.titulo.fontSize, bold: true, color: BLANCO, lineHeight: K.titulo.interlineado, margin: [0, 0, 0, 40] });
-        if (pkg.systemName) nodos.push({ text: pkg.systemName, fontSize: K.sistema.fontSize, bold: true, color: BLANCO, margin: [0, 0, 0, 6] });
         const sub = [];
         if (pkg.systemSubtitle) sub.push(pkg.systemSubtitle);
         if (pkg.systemVersion) sub.push('Versión ' + pkg.systemVersion);
-        if (sub.length > 0) nodos.push({ text: sub.join(' — '), fontSize: K.sistemaSub.fontSize, color: BLANCO_SUAVE });
 
         // Datos al pie de la tapa: solo los que existen
         const datos = [];
@@ -496,41 +513,19 @@
         if (libroVersion) datos.push(['Versión del paquete', libroVersion]);
         if (dictamen.estado !== 'no_disponible') datos.push(['Dictamen', dictamen.texto]);
         datos.push(['Fecha de compilación', fechaCorta(ahora.getTime())]);
-        nodos.push({
-            absolutePosition: { x: T.pagina.margenes[0], y: T.pagina.alto - T.pagina.margenes[3] - datos.length * K.dato.alto - 34 },
-            stack: [lineaBlanca(T.pagina.anchoUtil, K.filetePie, [0, 0, 0, 10])].concat(datos.map(d => ({
-                columns: [
-                    { width: K.dato.ancho, text: d[0].toUpperCase(), fontSize: K.dato.rotulo, bold: true, characterSpacing: K.dato.espaciado, color: BLANCO_SUAVE, margin: [0, 2, 0, 0] },
-                    { width: '*', text: d[1], fontSize: K.dato.valor, color: BLANCO, bold: true }
-                ],
-                margin: [0, 0, 0, K.dato.separacion]
-            })))
-        });
-        nodos.push({ text: '', pageBreak: 'after' });
-        return nodos;
+        return T.libroTapa(Object.assign(marcaDePaginas(allDocs, opts, pkg), {
+            titulo: 'Libro de\nValidación', sistema: pkg.systemName || '', sistemaSub: sub.join(' — '), datos: datos
+        }));
     }
 
-    // Caratula de un bloque: "BLOQUE N", titulo, descripcion y lista de sus documentos (sigla — titulo).
-    function buildSeparador(bloque) {
-        const nodos = [];
-        nodos.push({ id: bloque.id, text: 'BLOQUE ' + bloque.n, fontSize: K.etiqueta.fontSize, bold: true, characterSpacing: K.etiqueta.espaciado, color: BLANCO_SUAVE, margin: [0, 70, 0, 12] });
-        nodos.push(lineaBlanca(K.filete.ancho, K.filete.grosor, [0, 0, 0, 20]));
-        nodos.push({ text: bloque.def.titulo, fontSize: K.bloque.titulo, bold: true, color: BLANCO, lineHeight: 1.1, margin: [0, 0, 0, 12] });
-        nodos.push({ text: bloque.def.descripcion, fontSize: K.bloque.descripcion, color: BLANCO_SUAVE, lineHeight: 1.3, margin: [0, 0, 60, 44] });
-        nodos.push({ text: 'DOCUMENTOS DE ESTE BLOQUE', fontSize: K.bloque.rotulo, bold: true, characterSpacing: K.bloque.espaciadoRotulo, color: BLANCO_SUAVE, margin: [0, 0, 0, 8] });
-        nodos.push(lineaBlanca(T.pagina.anchoUtil, K.filetePie, [0, 0, 0, 10]));
-        bloque.docs.forEach(e => {
-            const sigla = siglaVisible(e.doc);
-            nodos.push(sigla ? {
-                columns: [
-                    { width: K.bloque.siglaAncho, text: sigla, fontSize: K.bloque.lista, bold: true, color: BLANCO },
-                    { width: '*', text: getDocTitle(e.doc), fontSize: K.bloque.lista, color: BLANCO }
-                ],
-                margin: [0, 0, 0, 6]
-            } : { text: getDocTitle(e.doc), fontSize: K.bloque.lista, bold: true, color: BLANCO, margin: [0, 0, 0, 6] });
-        });
-        nodos.push({ text: '', pageBreak: 'after' });
-        return nodos;
+    // Caratula de un bloque: "BLOQUE N", titulo, descripcion y lista de sus documentos (sigla — titulo). La lista se achica o pasa a
+    // columnas para no desbordar la pagina (lo resuelve el tema).
+    function buildSeparador(bloque, marca) {
+        return T.libroCaratula(Object.assign({}, marca, {
+            id: bloque.id, etiqueta: 'Bloque ' + bloque.n, titulo: bloque.def.titulo, descripcion: bloque.def.descripcion,
+            rotuloLista: 'Documentos de este bloque',
+            lista: bloque.docs.map(e => ({ sigla: siglaVisible(e.doc), texto: getDocTitle(e.doc) }))
+        }));
     }
 
     // ====================================================================
@@ -1067,7 +1062,7 @@
                 tb.vsTd(doc.type, { fillColor: bg, bold: true, fontSize: fs, color: C.primary }),
                 celdaCodigo,
                 tb.vsTd(getDocTitle(doc), { fillColor: bg, fontSize: fs, italics: true }),
-                tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
+                tb.vsTd(doc.type === 'LIBRO_FIRMAS' ? '' : getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),   // el Libro de Firmas es un registro generado: sin version
                 tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
                 tb.vsTd(getDocApprovalDate(doc, info, libro), { fillColor: bg, alignment: 'center', fontSize: fs })
             ]);
@@ -1281,6 +1276,8 @@
         const pkg = paqueteDelLibro(allDocs, opts);
         const bloques = armarBloques(tomo1, tomo2);
         const branding = brandingDelPaquete(allDocs, opts);
+        const marcaBlanca = opts.marcaBlanca === true;
+        const marca = marcaDePaginas(allDocs, opts, pkg);
 
         // Contenido completo de un doc (portada + control + firmas selladas + trazabilidad + tipo): el MISMO camino que la
         // exportacion individual (VS.armarContenidoDocumento, en document-renderer.js), asi un documento se ve igual
@@ -1293,7 +1290,8 @@
                 }];
             }
             try {
-                return VS.armarContenidoDocumento(doc.data, doc.type);
+                // Marca blanca: el documento se arma sin el logo ni el nombre de DRP (template-base.js lee data._marcaBlanca).
+                return VS.armarContenidoDocumento(marcaBlanca ? Object.assign({}, doc.data, { _marcaBlanca: true }) : doc.data, doc.type);
             } catch (e) {
                 console.error('[book-builder] error al renderear', doc.type, e);
                 return [{
@@ -1350,13 +1348,15 @@
                 const ch = chapterMap[pn];
                 paginaReal[(ch.tomo === 2 ? 'aex-' : 'doc-') + ch.idx] = parseInt(pn, 10);
             });
+            // El indice maestro lista los documentos en el orden del libro (cada NCR tras el documento del que nace).
+            const ordenDelLibro = [].concat(...bloques.map(b => b.docs.map(e => e.doc)));
             const refDoc = (doc) => {
                 let i = tomo1.indexOf(doc), clave = null;
                 if (i >= 0) clave = 'doc-' + i;
                 else { i = tomo2.indexOf(doc); if (i >= 0) clave = 'aex-' + i; }
                 return clave ? { anchor: 'book-' + clave, pagina: paginaReal[clave] != null ? paginaReal[clave] : null } : null;
             };
-            content.push(...buildMasterIndex(allDocs, refDoc, opts.firmasInformadas, fuentesLibroFirmas(allDocs)));
+            content.push(...buildMasterIndex(ordenDelLibro, refDoc, opts.firmasInformadas, fuentesLibroFirmas(allDocs)));
             // 8) Registro maestro de firmas (firmas selladas de los documentos de este PDF)
             content.push(...buildMasterSignatureRegistry(allDocs, opts));
         }
@@ -1370,7 +1370,7 @@
             return nodos;
         };
         bloques.forEach(b => {
-            if (!opts._capitulo) content.push(...buildSeparador(b));
+            if (!opts._capitulo) content.push(...buildSeparador(b, marca));
             b.docs.forEach(e => {
                 const clave = 'book-' + e.clave;
                 if (opts._capitulo && opts._capitulo !== clave) return;
@@ -1389,44 +1389,30 @@
             };
         }
 
-        // Contratapa en azul solido (la pinta `background`). El ultimo doc ya termino con `pageBreak: 'after'`, asi que estamos al
+        // Contratapa en azul (la pinta `background`). El ultimo doc ya termino con `pageBreak: 'after'`, asi que estamos al
         // inicio de una pagina fresca.
-        content.push({
-            id: 'book-fin',
-            headlineLevel: 1,
-            text: '— FIN DEL LIBRO DE VALIDACIÓN —',
-            fontSize: K.contratapa.titulo, bold: true, color: BLANCO, alignment: 'center', characterSpacing: K.filetePie,
-            margin: [0, 280, 0, 12]
-        });
-        if (pkg.systemName) {
-            content.push({
-                text: pkg.systemName + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
-                fontSize: K.contratapa.sistema, alignment: 'center', bold: true, color: BLANCO,
-                margin: [0, 0, 0, 12]
-            });
-        }
-        content.push({
-            text: (pkg.code ? 'Proyecto ' + pkg.code + ' · ' : '') + 'Compilado el ' + fechaCorta(ahora.getTime()),
-            fontSize: K.contratapa.linea, alignment: 'center', color: BLANCO_SUAVE,
-            margin: [0, 0, 0, 6]
-        });
-        if (resumirDictamenes(opts.dictamenes).estado !== 'no_disponible') {
-            content.push({
-                text: resumirDictamenes(opts.dictamenes).texto,
-                fontSize: K.contratapa.linea, bold: true, alignment: 'center', color: BLANCO
-            });
-        }
+        const dictFin = resumirDictamenes(opts.dictamenes);
+        const lineasFin = [];
+        if (pkg.systemName) lineasFin.push({ texto: pkg.systemName + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''), tipo: 'sistema' });
+        lineasFin.push({ texto: (pkg.code ? 'Proyecto ' + pkg.code + ' · ' : '') + 'Compilado el ' + fechaCorta(ahora.getTime()), tipo: 'suave' });
+        if (dictFin.estado !== 'no_disponible') lineasFin.push({ texto: dictFin.texto, tipo: 'fuerte' });
+        content.push({ id: 'book-fin', headlineLevel: 1, text: ' ', fontSize: T.tamano.micro });
+        content.push(...T.libroContratapa(Object.assign({}, marca, { titulo: 'Fin del libro de\nValidación', lineas: lineasFin })));
 
         // Las partes propias del Libro (portada, prefacio, glosario, marco, indices) tambien pasan por la sustitucion de
         // glifos que la fuente embebida no cubre (flechas), como los documentos.
         if (typeof VS.sanitizarGlifos === 'function') VS.sanitizarGlifos(content);
 
-        // Fondo: azul solido a sangre en la tapa (pagina 1), en cada caratula de bloque y en la contratapa; en el resto de las paginas, sin fondo.
-        function fondoAzul(tam) {
-            return { absolutePosition: { x: 0, y: 0 }, canvas: [{ type: 'rect', x: 0, y: 0, w: tam.width, h: tam.height, color: K.fondo }] };
-        }
+        // Fondo: pagina azul (azul a sangre, motivo tenue y franja lima) en la tapa (pagina 1), en cada caratula de bloque y en la
+        // contratapa; en el resto de las paginas, sin fondo.
         function esPaginaAzul(pagina) { return pagina === 1 || !!sepPages[pagina] || (!!finPage && pagina === finPage); }
-        const fondoLibro = function (pagina, tam) { return esPaginaAzul(pagina) ? fondoAzul(tam) : null; };
+        const fondoLibro = function (pagina, tam) {
+            if (!esPaginaAzul(pagina)) return null;
+            return T.paginaAzul({
+                tam: tam, marcaBlanca: marcaBlanca, izquierda: pkg.code || '',
+                derecha: sepPages[pagina] ? 'Documento controlado' : fechaCorta(ahora.getTime())
+            });
+        };
 
         function pageBreakBefore(currentNode, followingNodesOnPage) {
             // Los nodos del Libro (con id) solo registran su pagina. El resto sigue la regla del PDF individual
@@ -1491,12 +1477,16 @@
         // Encabezado: logo(s), organizacion, titulo del libro y codigo del paquete. No va en la portada del libro ni en la
         // portada de cada documento (igual que en un documento suelto, donde la portada no lleva encabezado).
         // Ni la tapa, ni las caratulas de bloque, ni la contratapa (paginas azules) llevan encabezado ni pie.
-        const organizacion = (pkg.consultant || 'DRP Assurance').toUpperCase() + (branding && branding.name ? ' · ' + branding.name.toUpperCase() : '');
-        const empresa = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ' / ' + branding.name : '');
+        const organizacion = marcaBlanca
+            ? (branding && branding.name ? branding.name.toUpperCase() : '')
+            : (pkg.consultant || 'DRP Assurance').toUpperCase() + (branding && branding.name ? ' · ' + branding.name.toUpperCase() : '');
+        const empresa = marcaBlanca
+            ? ((branding && branding.name) || pkg.client || '')
+            : (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ' / ' + branding.name : '');
         function bookHeader(currentPage) {
             if (esPaginaAzul(currentPage) || chapterMap[currentPage]) return null;
             return T.encabezadoPagina({
-                logos: logosDelLibro(branding),
+                logos: logosDelLibro(branding, marcaBlanca),
                 organizacion: organizacion,
                 titulo: 'Libro de Validación' + (pkg.systemName ? ' — ' + pkg.systemName : ''),
                 codigo: pkg.code || ''
@@ -1543,10 +1533,10 @@
             pageBreakBefore: pageBreakBefore,
             info: {
                 title: 'Libro de Validación' + (pkg.code ? ' — ' + pkg.code : ''),
-                author: 'DRP Assurance Validation Suite',
+                author: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Validation Suite',
                 subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
-                creator: 'DRP Assurance Validation Suite',
-                producer: 'DRP Assurance'
+                creator: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Validation Suite',
+                producer: marcaBlanca ? 'Validation Suite' : 'DRP Assurance'
             },
             defaultStyle: {
                 fontSize: T.tamano.cuerpo,

@@ -348,7 +348,8 @@ def wrap_signature_book_as_document(
         "titleEs": "Libro de Firmas", "titleEn": "Signature Book",
         # Código legible del proyecto; sin él (proyecto que el gestor todavía no completó) cae
         # al id para que el documento siga teniendo un código único.
-        "code": f"LIBRO-FIRMAS-{code or project_id}", "version": "v1.0", "status": estado,
+        # El Libro de Firmas es un registro que se genera, no un documento versionado: sin version.
+        "code": f"LIBRO-FIRMAS-{code or project_id}", "version": "", "status": estado,
     }
     if code:
         document["extras"] = {"ID interno del proyecto": project_id}
