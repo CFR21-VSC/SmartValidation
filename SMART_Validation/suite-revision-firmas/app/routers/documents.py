@@ -114,6 +114,52 @@ def _branding_for_document(db, project_id: str, doc: dict) -> dict | None:
     return None
 
 
+_MSG_CONTENIDO_CERRADO = (
+    "La revisión de este documento está cerrada (o ya está en aprobación) — no se puede modificar su contenido. "
+    "Un DRP tiene que reabrirlo explícitamente antes de poder editarlo"
+)
+
+
+def _has_open_approval_round(db, document_id: str) -> bool:
+    return db.execute(
+        "SELECT 1 FROM rf_approval_rounds WHERE document_id=? AND status='open'", (document_id,)
+    ).fetchone() is not None
+
+
+def _comments_state(db, doc_id: str, user: dict) -> tuple[str | None, str | None]:
+    """(tipo, mensaje) por el que los comentarios del documento están cerrados para ESTA
+    persona, o (None, None) si puede comentar/resolver. tipo: 'closed' (sellado, revisión
+    cerrada o en aprobación: nadie comenta) o 'signed' (solo quien ya firmó su revisión).
+    Se relee de la base cada vez (nunca de una copia leída antes): se llama también adentro
+    de la transacción de escritura, así un cierre de revisión, un sellado o una firma que se
+    cuelan en el medio no dejan pasar un comentario. La firma de revisión vigente de la
+    persona la deja sin comentar aunque la ronda siga abierta para los demás (su firma
+    atestigua la revisión que hizo). Reabrir invalida las firmas y borra el cierre, así que
+    todo vuelve a habilitarse solo."""
+    row = db.execute(
+        "SELECT locked, review_closed_at FROM rf_documents WHERE id=?" + FOR_UPDATE, (doc_id,)
+    ).fetchone()
+    if not row:
+        return "closed", "Documento no encontrado"
+    if row["locked"]:
+        return "closed", "El documento está sellado — no admite comentarios"
+    if row["review_closed_at"]:
+        return "closed", ("La revisión de este documento está cerrada — no admite comentarios. "
+                          "Un DRP tiene que reabrirlo para volver a comentar")
+    if _has_open_approval_round(db, doc_id):
+        return "closed", "El documento está en fase de aprobación — no admite comentarios"
+    if user.get("uid") and db.execute(
+        "SELECT 1 FROM rf_review_signatures WHERE document_id=? AND user_id=? AND invalidated_at IS NULL",
+        (doc_id, user["uid"]),
+    ).fetchone():
+        return "signed", "Ya firmaste la revisión: no se pueden agregar comentarios"
+    return None, None
+
+
+def _comments_closed_reason(db, doc_id: str, user: dict) -> str | None:
+    return _comments_state(db, doc_id, user)[1]
+
+
 def _content_fingerprint(json_data_str: str) -> str:
     """sha256 del JSON tal como está guardado (el string exacto, no un re-serializado) --
     tiene que ser el MISMO valor que ve el cliente al leer el documento y el que se
@@ -134,11 +180,13 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
     de dejarlas silenciosamente desactualizadas."""
     ensure_project_active(db, project_id)
     existing = db.execute(
-        "SELECT id, locked, edit_locked FROM rf_documents WHERE project_id=? AND doc_type=?",
+        "SELECT id, locked, edit_locked, review_closed_at FROM rf_documents WHERE project_id=? AND doc_type=?",
         (project_id, doc_type)
     ).fetchone()
     if existing and existing["locked"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado — no puede modificarse")
+    if existing and (existing["review_closed_at"] or _has_open_approval_round(db, existing["id"])):
+        raise HTTPException(status.HTTP_409_CONFLICT, _MSG_CONTENIDO_CERRADO)
     if existing and existing["edit_locked"]:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -157,15 +205,20 @@ def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor:
         # para esto en particular.
         cur = db.execute(
             "UPDATE rf_documents SET json_data=?, loaded_by=?, updated_at=? "
-            "WHERE id=? AND locked=0 AND edit_locked=0",
+            "WHERE id=? AND locked=0 AND edit_locked=0 AND review_closed_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM rf_approval_rounds r WHERE r.document_id=rf_documents.id AND r.status='open')",
             (json.dumps(json_data), actor["u"], now, existing["id"]),
         )
         if cur.rowcount == 0:
-            fresh = db.execute("SELECT locked, edit_locked FROM rf_documents WHERE id=?", (existing["id"],)).fetchone()
+            fresh = db.execute(
+                "SELECT locked, edit_locked, review_closed_at FROM rf_documents WHERE id=?", (existing["id"],)
+            ).fetchone()
             if not fresh:  # lo borraron mientras esperaba el lock
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
             if fresh and fresh["locked"]:
                 raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado — no puede modificarse")
+            if fresh["review_closed_at"] or _has_open_approval_round(db, existing["id"]):
+                raise HTTPException(status.HTTP_409_CONFLICT, _MSG_CONTENIDO_CERRADO)
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 "El documento ya tiene firmas registradas — un DRP tiene que reabrirlo explícitamente antes de poder editarlo",
@@ -338,13 +391,13 @@ def list_documents(project_id: str, user: dict = Depends(get_current_user)):
     private_and_not_owner = bool(proj) and proj["is_private"] and not is_owner
     if user.get("r") == "drp" and not private_and_not_owner:
         rows = db.execute(
-            "SELECT id, doc_type, status, locked, created_at, updated_at, display_order "
+            "SELECT id, doc_type, status, locked, review_closed_at, created_at, updated_at, display_order "
             "FROM rf_documents WHERE project_id=?",
             (project_id,),
         ).fetchall()
     else:
         rows = db.execute(
-            "SELECT d.id, d.doc_type, d.status, d.locked, d.created_at, d.updated_at, d.display_order "
+            "SELECT d.id, d.doc_type, d.status, d.locked, d.review_closed_at, d.created_at, d.updated_at, d.display_order "
             "FROM rf_documents d "
             "JOIN rf_document_access_grants g ON g.project_id=d.project_id AND g.doc_type=d.doc_type "
             "WHERE d.project_id=? AND g.user_id=?",
@@ -434,10 +487,14 @@ def get_document(project_id: str, doc_type: str, user: dict = Depends(get_curren
     # asignación (check_can_sign, ver deps.py) -- sin este campo, review.html mostraba el
     # menú de firmas igual para cualquier DRP, y el 403 recién aparecía al apretar el botón.
     can_sign = has_sign_access(user, project_id, doc_type)
+    # La pantalla decide qué mostrar con esto (solo lectura), pero el control real está en los
+    # endpoints de comentarios y de carga, que lo rechazan con 409 por su cuenta.
+    comments_closed, comments_closed_reason = _comments_state(db, doc["id"], user)
     return {
         "ok": True, "document": doc, "comments": [dict(c) for c in comments],
         "partner_branding": branding, "content_fingerprint": content_fingerprint,
         "can_sign": can_sign,
+        "comments_closed": comments_closed, "comments_closed_reason": comments_closed_reason,
     }
 
 
@@ -656,6 +713,19 @@ def get_original_pdf(project_id: str, doc_type: str, user: dict = Depends(get_cu
     )
 
 
+def _reject_if_comments_closed(db, doc_id: str, user: dict, project_id: str, doc_type: str, evento: str) -> None:
+    """Rechazo temprano (409) con rastro en el People Book: un comentario o una resolución
+    contra un documento cerrado no debería llegar nunca desde la pantalla (no ofrece la caja),
+    así que cuando llega es un intento directo contra la API y vale dejarlo asentado."""
+    reason = _comments_closed_reason(db, doc_id, user)
+    if reason:
+        try:
+            log_event(project_id, doc_type, user, evento, f"{user['u']}: rechazado (409) {reason}")
+        except Exception:
+            pass
+        raise HTTPException(status.HTTP_409_CONFLICT, reason)
+
+
 @router.post("/{doc_type}/sections/{section_key}/comments")
 def add_comment(
     project_id: str, doc_type: str, section_key: str, body: CommentBody,
@@ -677,6 +747,7 @@ def add_comment(
     doc = _get_document_or_404(db, project_id, doc_type)
     if doc["locked"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "El documento está sellado — no admite comentarios")
+    _reject_if_comments_closed(db, doc["id"], user, project_id, doc_type, "comment_rejected")
 
     parent = None
     if body.parent_id is not None:
@@ -702,14 +773,28 @@ def add_comment(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Demasiados comentarios en poco tiempo -- esperá unos minutos antes de seguir.",
         )
-    cur = db.execute(
-        "INSERT INTO rf_section_comments "
-        "(document_id, section_key, content, resolved, user_id, username, created_at, parent_id) "
-        "VALUES (?,?,?,0,?,?,?,?)",
-        (doc["id"], section_key, body.content, user["uid"], user["u"], now, body.parent_id),
-    )
-    comment_id = cur.lastrowid
-    db.commit()
+    # Transacción con lock de la fila del documento: se vuelve a comprobar que los comentarios
+    # sigan abiertos JUSTO antes de escribir (un cierre de revisión o una firma simultánea no
+    # pueden colarse entre el chequeo de arriba y el INSERT).
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        reason = _comments_closed_reason(db, doc["id"], user)
+        if reason:
+            raise HTTPException(status.HTTP_409_CONFLICT, reason)
+        cur = db.execute(
+            "INSERT INTO rf_section_comments "
+            "(document_id, section_key, content, resolved, user_id, username, created_at, parent_id) "
+            "VALUES (?,?,?,0,?,?,?,?)",
+            (doc["id"], section_key, body.content, user["uid"], user["u"], now, body.parent_id),
+        )
+        comment_id = cur.lastrowid
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     log_event(
         project_id, doc_type, user,
         "comment_reply_added" if parent else "comment_added",
@@ -805,11 +890,23 @@ def resolve_comment(
     ).fetchone()
     if not comment:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Comentario no encontrado")
-    db.execute(
-        "UPDATE rf_section_comments SET resolved=1 WHERE id=? AND document_id=? AND section_key=?",
-        (comment_id, doc["id"], section_key),
-    )
-    db.commit()
+    _reject_if_comments_closed(db, doc["id"], user, project_id, doc_type, "comment_resolve_rejected")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        reason = _comments_closed_reason(db, doc["id"], user)
+        if reason:
+            raise HTTPException(status.HTTP_409_CONFLICT, reason)
+        db.execute(
+            "UPDATE rf_section_comments SET resolved=1 WHERE id=? AND document_id=? AND section_key=?",
+            (comment_id, doc["id"], section_key),
+        )
+        db.execute("COMMIT")
+    except Exception as exc:
+        db.execute("ROLLBACK")
+        out = None if isinstance(exc, HTTPException) else translate_db_error(exc)
+        if out is None:
+            raise
+        raise out from exc
     log_event(project_id, doc_type, user, "comment_resolved", f"DRP resolvió un comentario en la sección '{section_key}'")
 
     if comment["user_id"] and comment["user_id"] != user["uid"]:

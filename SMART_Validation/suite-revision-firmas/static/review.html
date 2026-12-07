@@ -670,6 +670,17 @@
        pantalla, igual que en desktop pero sola en vez de compartir el ancho. Editar
        contenido de sección queda para desktop -- revisar el PDF y comentar es el caso de
        uso real en mobile. */
+    /* Revisión cerrada / documento sellado / en aprobación (2026-12-07, decisión del dueño): la
+       pantalla deja de ser de trabajo y queda solo la vista previa del documento -- ni
+       Estructura ni editor por secciones ni cajas de comentario. El control real está en el
+       servidor (409 en comentarios y en la carga); esto solo evita ofrecer lo que se rechaza. */
+    .rv-shell.rv-readonly .rv-pane-narrow, .rv-shell.rv-readonly .rv-pane-mid { display: none !important; }
+    .rv-shell.rv-readonly .rv-pane-corr { flex: 1 1 0 !important; }
+    .rv-ro-notice {
+        padding: 8px 12px; margin-bottom: 8px; border-radius: 6px; font-size: 12.5px;
+        background: rgba(196,164,39,.12); border: 1px solid rgba(196,164,39,.4); color: var(--text);
+    }
+
     @media (max-width: 720px) {
         .rv-toolbar { padding: 8px 14px; }
         /* !important necesario -- .rf-split > .rf-pane en base.css (dos clases combinadas)
@@ -698,7 +709,7 @@
     <button class="rf-btn-secondary" id="btn-logout">Cerrar sesión</button>
 </div>
 
-<div class="rv-shell">
+<div class="rv-shell" id="rv-shell">
     <div class="rv-toolbar">
         <button class="rf-btn-secondary" id="btn-push-validacion" style="display:none;">📤 Enviar a Validación</button>
         <button class="rf-btn-secondary" id="btn-download-original" style="display:none;">⬇️ Descargar original firmado</button>
@@ -898,6 +909,8 @@ let sections = [];           // [{ key, label }]
 let pdfLibsLoaded = false;
 let pdfLibsLoading = null;
 let currentPdfObjectUrl = null;
+let commentsClosed = null;  // null | 'closed' (sellado / revisión cerrada / aprobación) | 'signed' (yo ya firmé mi revisión)
+let commentsClosedReason = '';
 
 const doc_badge = document.getElementById('doc-badge');
 const lock_badge = document.getElementById('lock-badge');
@@ -1126,6 +1139,10 @@ async function loadDocument() {
         (commentsBySection[c.section_key] || (commentsBySection[c.section_key] = [])).push(c);
     });
     sections = deriveSections(documentRow.json_data);
+    // Lo decide el servidor (comments_closed); si no vino (versión vieja) se infiere del documento.
+    commentsClosed = data.comments_closed || ((documentRow.locked || documentRow.review_closed_at) ? 'closed' : null);
+    commentsClosedReason = data.comments_closed_reason || '';
+    document.getElementById('rv-shell').classList.toggle('rv-readonly', commentsClosed === 'closed');
 
     lock_badge.style.display = documentRow.locked ? '' : 'none';
     const hashBtn = document.getElementById('btn-view-hash');
@@ -1201,12 +1218,24 @@ function renderDocumentPane() {
     // backend igual rechaza el guardado con 409 (ver saveVisualEditor/_upsert_document), pero
     // mostrarlo editable ahí es engañoso: DRP vería inputs activos para algo que no puede
     // guardar (encontrado en revisión de Codex, 2026-09-19).
-    const readOnly = session.role !== 'drp' || !!documentRow.locked || !!documentRow.edit_locked;
-    window.ValidationSuite.visualEditor.render(documentRow.json_data, container, {
-        readOnly: readOnly,
-        hideApproval: true,
-    });
+    const readOnly = session.role !== 'drp' || !!documentRow.locked || !!documentRow.edit_locked || !!commentsClosed;
+    // Revisión cerrada: ni se arma el editor por secciones (queda solo la vista previa).
+    if (commentsClosed === 'closed') {
+        container.textContent = '';
+    } else {
+        window.ValidationSuite.visualEditor.render(documentRow.json_data, container, {
+            readOnly: readOnly,
+            hideApproval: true,
+        });
+    }
     document.getElementById('visual-editor-save').style.display = readOnly ? 'none' : '';
+    // Cargar y Descartar cambios son edición: solo con el documento editable. Descargar (el JSON
+    // fuente) no modifica nada, queda salvo en la vista cerrada, que es solo previsualización.
+    const editable = !readOnly;
+    document.getElementById('btn-load-doc').style.display = editable ? '' : 'none';
+    document.getElementById('visual-editor-cancel').style.display = editable ? '' : 'none';
+    document.getElementById('btn-download-doc').style.display = commentsClosed === 'closed' ? 'none' : '';
+    sourceActions.style.display = (session.role === 'drp' && commentsClosed !== 'closed') ? '' : 'none';
 }
 
 async function reloadComments() {
@@ -1331,13 +1360,41 @@ async function saveVisualEditor() {
     errorEl.classList.add('visible');
 }
 
+function totalComments() {
+    return Object.values(commentsBySection).reduce((n, l) => n + l.length, 0);
+}
+
+function updateCommentsToggle() {
+    const btn = document.getElementById('btn-toggle-comments');
+    const showing = correctionsBody.style.display !== 'none';
+    const n = totalComments();
+    const closed = commentsClosed === 'closed';
+    // Vista cerrada: el botón existe solo si quedaron comentarios de la revisión (son parte del registro).
+    btn.style.display = (closed && n === 0) ? 'none' : '';
+    document.getElementById('right-pane-title').textContent =
+        showing ? (closed ? 'Comentarios de la revisión' : 'Comentarios') : (closed ? 'Documento' : 'Vista previa');
+    btn.textContent = showing ? '📄 Ver documento' : (closed ? `💬 Comentarios de la revisión (${n})` : '💬 Comentarios');
+}
+
 function renderComments() {
+    updateCommentsToggle();
     if (sections.length === 0) {
         correctionsBody.innerHTML = '<div class="rf-empty">Sin secciones.</div>';
         return;
     }
+    // Solo lectura (revisión cerrada, documento sellado, en aprobación, o yo ya firmé mi
+    // revisión): se ve el registro de comentarios, sin cajas para escribir ni botones de acción.
+    const ro = !!commentsClosed;
+    const sectionsToShow = ro ? sections.filter(sec => (commentsBySection[sec.key] || []).length > 0) : sections;
+    const notice = (commentsClosed === 'signed')
+        ? '<div class="rv-ro-notice" id="rv-ro-notice">Ya firmaste la revisión: no se pueden agregar comentarios.</div>'
+        : '';
+    if (ro && sectionsToShow.length === 0) {
+        correctionsBody.innerHTML = notice + '<div class="rf-empty">Sin comentarios.</div>';
+        return;
+    }
 
-    correctionsBody.innerHTML = sections.map(sec => {
+    correctionsBody.innerHTML = notice + sectionsToShow.map(sec => {
         const list = commentsBySection[sec.key] || [];
         // Hilo plano (sección 2026-09-01): una respuesta siempre apunta a la raíz, nunca a
         // otra respuesta -- alcanza con agrupar por parent_id, sin árbol recursivo.
@@ -1355,7 +1412,7 @@ function renderComments() {
 
         const itemsHtml = roots.map(c => {
             const resolved = !!c.resolved;
-            const showResolveBtn = session.role === 'drp' && !resolved;
+            const showResolveBtn = !ro && session.role === 'drp' && !resolved;
             const replies = repliesByParent[c.id] || [];
             const repliesHtml = replies.map(r => `
                 <div class="rv-comment-entry rv-comment-reply">
@@ -1375,16 +1432,16 @@ function renderComments() {
                 <div class="rv-comment-entry-body">${escHtml(c.content)}</div>
                 <div class="rv-comment-actions">
                     ${showResolveBtn ? `<button class="rf-btn-secondary rv-resolve-btn" data-key="${escHtml(sec.key)}" data-id="${c.id}" style="padding:2px 8px; font-size:11px;">Marcar resuelto</button>` : ''}
-                    <button class="rf-btn-secondary rv-reply-btn" data-id="${c.id}" style="padding:2px 8px; font-size:11px;">Responder</button>
+                    ${ro ? '' : `<button class="rf-btn-secondary rv-reply-btn" data-id="${c.id}" style="padding:2px 8px; font-size:11px;">Responder</button>`}
                 </div>
                 ${repliesHtml ? `<div class="rv-comment-replies">${repliesHtml}</div>` : ''}
-                <div class="rv-reply-form" id="reply-form-${c.id}" style="display:none;">
+                ${ro ? '' : `<div class="rv-reply-form" id="reply-form-${c.id}" style="display:none;">
                     <textarea class="rf-textarea rv-reply-textarea" placeholder="Escribí una respuesta…"></textarea>
                     <div class="rv-corr-footer">
                         <span class="rv-save-ind" id="save-ind-reply-${c.id}"></span>
                         <button class="rf-btn-secondary rv-submit-reply-btn" data-key="${escHtml(sec.key)}" data-parent="${c.id}">Enviar respuesta</button>
                     </div>
-                </div>
+                </div>`}
             </div>`;
         }).join('');
 
@@ -1395,12 +1452,12 @@ function renderComments() {
                 ${badgeHtml}
             </div>
             ${itemsHtml || '<div class="rf-empty" style="padding:4px 0;">Sin comentarios todavía.</div>'}
-            <textarea class="rf-textarea rv-corr-textarea" data-key="${escHtml(sec.key)}"
+            ${ro ? '' : `<textarea class="rf-textarea rv-corr-textarea" data-key="${escHtml(sec.key)}"
                 placeholder="Escribí un comentario para esta sección…"></textarea>
             <div class="rv-corr-footer">
                 <span class="rv-save-ind" id="save-ind-${escHtml(sec.key)}"></span>
                 <button class="rf-btn-secondary rv-submit-comment-btn" data-key="${escHtml(sec.key)}">Guardar comentario</button>
-            </div>
+            </div>`}
         </div>`;
     }).join('');
 
@@ -1446,6 +1503,7 @@ async function submitReply(sectionKey, parentId) {
         showToast('Respuesta enviada');
     } else {
         const msg = data.error || 'No se pudo enviar la respuesta';
+        if (status === 409) await loadDocument();   // el estado cambió (revisión cerrada, firma): la pantalla se pone al día
         if (ind) {
             ind.textContent = msg;
             ind.className = 'rv-save-ind rv-err';
@@ -1473,6 +1531,7 @@ async function submitComment(sectionKey) {
         showToast('Comentario guardado');
     } else {
         const msg = status === 409 ? (data.error || 'El documento está sellado — no admite comentarios') : (data.error || 'No se pudo guardar');
+        if (status === 409) { showToast(msg, true); await loadDocument(); return; }   // el estado cambió: la pantalla se pone al día
         if (ind) {
             ind.textContent = msg;
             ind.className = 'rv-save-ind rv-err';
@@ -1494,6 +1553,7 @@ async function resolveComment(sectionKey, commentId) {
         showToast('Comentario marcado como resuelto');
     } else {
         showToast(data.error || 'No se pudo marcar como resuelto', true);
+        if (status === 409) await loadDocument();
     }
 }
 
@@ -1746,20 +1806,14 @@ async function renderPdfPreview() {
 function toggleCommentsPane() {
     const pdfPane = document.getElementById('pdf-pane-body');
     const showingComments = correctionsBody.style.display !== 'none';
-    const btn = document.getElementById('btn-toggle-comments');
-    const title = document.getElementById('right-pane-title');
-
     if (showingComments) {
         correctionsBody.style.display = 'none';
         pdfPane.style.display = '';
-        title.textContent = 'Vista previa';
-        btn.textContent = '💬 Comentarios';
     } else {
         pdfPane.style.display = 'none';
         correctionsBody.style.display = '';
-        title.textContent = 'Comentarios';
-        btn.textContent = '📄 Ver documento';
     }
+    updateCommentsToggle();
 }
 
 // ---------------------------------------------------------------------------

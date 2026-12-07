@@ -1089,14 +1089,15 @@ function renderDocumentsTable() {
             </td>`;
         }
 
-        let actions = `<a href="review.html?project=${encodeURIComponent(selectedProject)}&doc=${encodeURIComponent(doc.doc_type)}" class="rf-btn-secondary" style="text-decoration:none; display:inline-block;">Revisar</a>`;
+        let actions = `<a href="review.html?project=${encodeURIComponent(selectedProject)}&doc=${encodeURIComponent(doc.doc_type)}" class="rf-btn-secondary" style="text-decoration:none; display:inline-block;">${(doc.locked || doc.review_closed_at) ? 'Ver documento' : 'Revisar'}</a>`;
 
         if (session.role === 'drp') {
             actions += ` <a href="approval.html?project=${encodeURIComponent(selectedProject)}&doc=${encodeURIComponent(doc.doc_type)}" class="rf-btn-secondary" style="text-decoration:none; display:inline-block;">Aprobación</a>`;
             actions += ` <button class="rf-btn-secondary access-toggle-btn" data-doctype="${escHtml(doc.doc_type)}">${expandedAccessDoc === doc.doc_type ? 'Cerrar accesos' : '👥 Accesos'}</button>`;
             actions += ` <button class="rf-btn-secondary pb-open-btn" data-doctype="${escHtml(doc.doc_type)}">People Book</button>`;
             if (!sealed && currentProjectStatus() === 'active') {
-                actions += ` <button class="rf-btn-secondary replace-doc-btn" data-doctype="${escHtml(doc.doc_type)}">🔁 Reemplazar</button>`;
+                // Con la revisión cerrada el servidor rechaza reemplazar el contenido (409): no se ofrece.
+                if (!doc.review_closed_at) actions += ` <button class="rf-btn-secondary replace-doc-btn" data-doctype="${escHtml(doc.doc_type)}">🔁 Reemplazar</button>`;
                 actions += ` <button class="rf-btn-secondary push-validacion-btn" data-doctype="${escHtml(doc.doc_type)}">📤 Enviar a Validación</button>`;
                 actions += ` <button class="rf-btn-danger delete-doc-btn" data-doctype="${escHtml(doc.doc_type)}">Eliminar</button>`;
             }
