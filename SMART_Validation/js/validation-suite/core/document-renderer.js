@@ -704,14 +704,20 @@
      * Devuelve null si no hay proyecto activo, no está configurada, o falla el fetch --
      * nunca rompe el render por esto.
      */
+    const _ultimaMarca = new Map();   // proyecto -> ultima marca leida bien del servidor (null = sin marca propia)
     async function fetchPartnerBranding() {
         try {
             const projId = global.ValidationSuite && global.ValidationSuite.projects
                 && global.ValidationSuite.projects.getActiveId
                 ? global.ValidationSuite.projects.getActiveId() : null;
             if (!projId) return null;
-            const resp = await fetch(`/api/projects/${encodeURIComponent(projId)}`, { credentials: 'include' });
-            if (!resp.ok) return null;
+            // Si la consulta falla se reintenta una vez y, si sigue fallando, vale la ultima marca conocida de ESTE proyecto:
+            // un proyecto de marca blanca no debe salir con logos por una falla pasajera del servidor.
+            let resp = null;
+            for (let intento = 0; intento < 2 && !(resp && resp.ok); intento++) {
+                try { resp = await fetch(`/api/projects/${encodeURIComponent(projId)}`, { credentials: 'include' }); } catch (e) { resp = null; }
+            }
+            if (!resp || !resp.ok) return _ultimaMarca.has(projId) ? _ultimaMarca.get(projId) : null;
             const data = await resp.json();
             const proj = data && data.project;
             // Gateado por el LOGO, no por el nombre -- projects.cliente YA es el campo de
@@ -724,9 +730,10 @@
             // Marca blanca del proyecto (sin ningun logo; solo el nombre en texto): viaja en la misma marca, y quien arma el PDF
             // (template-base.js: marcaBlancaDe) la respeta antes que el logo.
             const marcaBlanca = proj.marca_blanca === true;
-            if (!proj.partner_logo && !marcaBlanca) return null;
+            if (!proj.partner_logo && !marcaBlanca) { _ultimaMarca.set(projId, null); return null; }
             const marca = { name: proj.cliente || '', logo: proj.partner_logo || null };
             if (marcaBlanca) { marca.marcaBlanca = true; marca.marcaBlancaNombre = typeof proj.marca_blanca_nombre === 'string' ? proj.marca_blanca_nombre : ''; }
+            _ultimaMarca.set(projId, marca);
             return marca;
         } catch (e) {
             return null;
