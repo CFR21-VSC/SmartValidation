@@ -43,6 +43,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
+from agentes import bitacora as _ag_bitacora, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 
 try:
     import r2_adapter as _r2
@@ -419,6 +420,7 @@ def _db_init():
         CREATE INDEX IF NOT EXISTS idx_sync_sess_creator
             ON sync_sessions(created_by, project_id);
     """)
+    _ag_bitacora.crear_tabla(db)  # bitácora de corridas de agentes (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
 
 
@@ -1664,6 +1666,10 @@ _RE_PROJ_PEOPLE_BOOK = re.compile(r'^/api/projects/([^/]+)/people-book$')
 _RE_PROJ_PERSONAL = re.compile(r'^/api/projects/([^/]+)/personal$')
 _RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
 _RE_PROJ_MARCA_BLANCA = re.compile(r'^/api/projects/([^/]+)/marca-blanca$')
+_AGENTES_MAX_BODY = 64 * 1024   # tope del cuerpo de las rutas de agentes
+_RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp$')
+_RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
+_RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
 _RE_PROJ_DOC_SEND_FIRMAS     = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)/send-to-firmas$')
@@ -7299,6 +7305,178 @@ class SyncHandler(BaseHTTPRequestHandler):
         _bridge_sync_project(proj_id, user, db)
         return self._send_json(200, {"ok": True, "involucrados": lista})
 
+    def _api_agente_clasificador_gamp(self, proj_id, user):
+        """POST /api/projects/{id}/agentes/clasificador-gamp {descripcion_sistema} -- corre el clasificador GAMP y registra la
+        corrida. Propone, nunca escribe en el proyecto. Permiso: usar_ia + acceso al proyecto. Mismo limite por minuto,
+        interruptor y tope de gasto que /ai/generate. Solo se lee `descripcion_sistema`; cualquier otro campo se ignora
+        (el modelo, el costo, el usuario y la categoria salen siempre del servidor)."""
+        db = _get_db()
+        if not self._exigir(db, user, "usar_ia"):
+            return
+        if not self._exigir(db, user, "ver_proyecto", proj_id):
+            return
+        ip = self._get_client_ip()
+        if not _rate_limit(_AI_ATTEMPTS, ip, _MAX_AI_PER_MIN):
+            return self._send_json(429, {"ok": False, "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
+        if not _AI_ENABLED:
+            return self._send_json(503, {"ok": False, "error": "La generación está deshabilitada en este servidor."})
+        data = self._read_json_body(max_bytes=_AGENTES_MAX_BODY)
+        if data is None:
+            return
+        if not isinstance(data, dict):
+            return self._send_json(400, {"ok": False, "error": "El cuerpo debe ser un objeto JSON.", "campo": "descripcion_sistema"})
+        descripcion = data.get("descripcion_sistema")
+        agente = _ag_clasificador.AGENTE
+        try:
+            texto = _ag_contrato.validar_entrada(descripcion)  # antes de descontar del tope: una entrada invalida no cuesta
+        except _ag_contrato.ErrorContrato as e:
+            try:
+                cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"),
+                                             entrada=descripcion if isinstance(descripcion, str) else "",
+                                             salida=_ag_bitacora.salida_entrada_invalida(e.campo, e.mensaje))
+                self._auditar_corrida(db, user, proj_id, cid, "entrada inválida", None, {}, ip)
+            except Exception as ex:
+                print(f"[AGENTES] No se pudo registrar la corrida rechazada: {type(ex).__name__}")
+            return self._send_json(400, {"ok": False, "error": e.mensaje, "campo": e.campo})
+
+        # Tope de gasto: mismas tres claves que /ai/generate; se descuenta ANTES de llamar al proveedor.
+        day, month = _budget_periods()
+        exhausted = _budget_take([
+            (f"ai:user:{user.get('u', '?')}", day, _AI_DAILY_LIMIT_PER_USER),
+            ("ai", day, _AI_DAILY_LIMIT),
+            ("ai", month, _AI_MONTHLY_LIMIT),
+        ])
+        if exhausted:
+            if not _budget_take([("ai:alert", day, 1)]):
+                _send_security_alert(
+                    "Tope de generaciones alcanzado",
+                    f"<p>Se alcanzó un tope de generación (usuario <strong>{_html_mod.escape(str(user.get('u', '?')))}</strong>, "
+                    f"IP <code>{_html_mod.escape(ip)}</code>). Los pedidos siguientes se rechazan hasta que cambie el período.</p>")
+            return self._send_json(429, {"ok": False, "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
+
+        def _salida_error(resultado, codigo, mensaje):
+            return {"estado": "BORRADOR_PENDIENTE_QA", "resultado": resultado, "categoria_propuesta": None,
+                    "respuestas": [], "recorrido": [], "faltantes": [], "apoyo": None,
+                    "error": {"codigo": codigo, "mensaje": mensaje, "campos_fallidos": []}, "uso": {}}
+
+        try:
+            try:
+                prov = _ag_proveedor.crear_proveedor(_get_api_key(), config._IS_PROD)
+            except _ag_proveedor.ErrorProveedor as e:
+                cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto,
+                                             salida=_salida_error("error_proveedor", e.codigo, e.mensaje))
+                self._auditar_corrida(db, user, proj_id, cid, "error_proveedor", None, {}, ip)
+                return self._send_json(503, {"ok": False, "error": "Servicio de IA no disponible.", "corrida_id": cid})
+            try:
+                salida = _ag_clasificador.clasificar(texto, prov)
+            except Exception as e:
+                print(f"[AGENTES] Error interno en el clasificador: {type(e).__name__}")
+                salida = _salida_error("error_interno", "interno", "Error interno del agente.")
+            cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto, salida=salida)
+            self._auditar_corrida(db, user, proj_id, cid, salida.get("resultado"), salida.get("categoria_propuesta"),
+                                  salida.get("uso") or {}, ip)
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al correr el clasificador: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente."})
+        if salida.get("resultado") == "error_proveedor":
+            # el codigo queda en la bitacora; al cliente, ningun detalle del proveedor
+            return self._send_json(502, {"ok": False, "error": "El servicio de IA no pudo completar la solicitud. Intentá nuevamente más tarde.",
+                                         "corrida_id": cid})
+        if salida.get("resultado") == "error_interno":
+            return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente.", "corrida_id": cid})
+        return self._send_json(200, {"ok": True, "corrida_id": cid, **salida})
+
+    def _auditar_corrida(self, db, user, proj_id, cid, resultado, categoria, uso, ip):
+        """Evento `agente_corrida`: que se corrio y cuanto costo. Nunca lleva el texto de la descripcion."""
+        _auditar(db, user, "agente_corrida", proj_id, None,
+                 f"Corrida {cid} del clasificador GAMP: {resultado}. Categoría propuesta: {categoria or 'ninguna'}. "
+                 f"Modelo: {uso.get('modelo') or '-'}. Tokens: {uso.get('tokens_entrada', 0)}/{uso.get('tokens_salida', 0)}. "
+                 f"Costo USD: {uso.get('costo_usd', 0)}.", ip)
+
+    def _api_agentes_corridas(self, proj_id, user):
+        """GET /api/projects/{id}/agentes/corridas -- corridas de agentes de ese proyecto (sin la salida completa)."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_documentos", proj_id):
+            return
+        try:
+            corridas = _ag_bitacora.listar(db, proj_id)
+        except Exception as e:
+            print(f"[AGENTES] Error al listar corridas: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al leer las corridas."})
+        return self._send_json(200, {"ok": True, "corridas": corridas})
+
+    def _api_agente_decision(self, proj_id, corrida_id, user):
+        """POST /api/projects/{id}/agentes/corridas/{corrida}/decision {decision, categoria_final, motivo} -- decision humana
+        sobre una propuesta. aceptada/modificada escriben projects.gamp_category (formato «GAMP N», el de la pantalla) en la
+        misma transaccion que la decision y la auditoria (valor anterior y nuevo). Una sola decision por corrida (409 la segunda)."""
+        db = _get_db()
+        if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        data = self._read_json_body(max_bytes=_AGENTES_MAX_BODY)
+        if data is None:
+            return
+        if not isinstance(data, dict):
+            return self._send_json(400, {"ok": False, "error": "El cuerpo debe ser un objeto JSON."})
+        decision, cat, motivo = data.get("decision"), data.get("categoria_final"), data.get("motivo")
+        if not isinstance(decision, str) or decision not in _ag_bitacora.DECISIONES:
+            return self._send_json(400, {"ok": False, "error": "decision debe ser aceptada, modificada o rechazada.", "campo": "decision"})
+        if decision == "rechazada":
+            if cat is not None:
+                return self._send_json(400, {"ok": False, "error": "Una corrida rechazada no lleva categoría final.", "campo": "categoria_final"})
+        elif not isinstance(cat, str) or cat not in ("1", "3", "4", "5"):
+            return self._send_json(400, {"ok": False, "error": "categoria_final debe ser 1, 3, 4 o 5.", "campo": "categoria_final"})
+        if motivo is not None and not isinstance(motivo, str):
+            return self._send_json(400, {"ok": False, "error": "motivo debe ser un texto.", "campo": "motivo"})
+        motivo = motivo.strip() if isinstance(motivo, str) else None
+        if decision == "modificada" and not (10 <= len(motivo or "") <= 500):
+            return self._send_json(400, {"ok": False, "error": "Una modificación exige un motivo de 10 a 500 caracteres.", "campo": "motivo"})
+        if motivo is not None and len(motivo) > 500:
+            return self._send_json(400, {"ok": False, "error": "El motivo admite hasta 500 caracteres.", "campo": "motivo"})
+        motivo = motivo or None
+        no_hay = {"ok": False, "reason": "sin_acceso", "error": "Corrida no encontrada"}
+        if not re.fullmatch(r"[0-9a-f]{32}", corrida_id):
+            return self._send_json(404, no_hay)
+        try:
+            corrida = _ag_bitacora.obtener(db, corrida_id)
+        except Exception as e:
+            print(f"[AGENTES] Error al leer la corrida: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al registrar la decisión."})
+        if corrida is None or corrida["project_id"] != proj_id:   # una corrida de otro proyecto no existe desde este
+            return self._send_json(404, no_hay)
+        if corrida["resultado"] not in ("propuesta", "requiere_humano"):
+            return self._send_json(400, {"ok": False, "error": "La corrida no tiene una propuesta sobre la cual decidir."})
+        if decision == "aceptada" and (corrida["categoria_propuesta"] is None or cat != corrida["categoria_propuesta"]):
+            return self._send_json(400, {"ok": False, "error": "Aceptar exige la categoría propuesta; para otra, modificar con motivo.", "campo": "categoria_final"})
+        nuevo = f"GAMP {cat}" if cat else None
+        now = time.time()
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN IMMEDIATE")
+            if not _ag_bitacora.decidir(db, corrida_id, decision=decision, categoria_final=cat, usuario=user.get("u"), motivo=motivo):
+                db.execute("ROLLBACK")
+                return self._send_json(409, {"ok": False, "error": "Esta corrida ya tiene una decisión registrada."})
+            anterior = None
+            if nuevo:
+                row = db.execute("SELECT gamp_category FROM projects WHERE id=?", (proj_id,)).fetchone()
+                if not row:
+                    db.execute("ROLLBACK")
+                    return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                anterior = row["gamp_category"]
+                db.execute("UPDATE projects SET gamp_category=?, updated_at=? WHERE id=?", (nuevo, now, proj_id))
+            detalle = (f"Corrida {corrida_id}: {decision}. Categoría anterior: {anterior or 'sin definir'}. "
+                       f"Categoría nueva: {nuevo or 'sin cambio'}." + (f" Motivo: {motivo}" if motivo else ""))
+            if not _auditar(db, user, "agente_decision", proj_id, None, detalle, self._get_client_ip()):
+                db.execute("ROLLBACK")   # sin auditoria no hay decision: falla cerrada
+                return self._send_json(500, {"ok": False, "error": "Error interno al registrar la decisión."})
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al registrar la decisión: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al registrar la decisión."})
+        return self._send_json(200, {"ok": True, "corrida_id": corrida_id, "decision": decision,
+                                     "categoria_final": cat, "gamp_category": nuevo})
+
     def _api_project_set_marca_blanca(self, proj_id, user):
         """POST /api/projects/{id}/marca-blanca {marca_blanca: bool, marca_blanca_nombre: str} -- activa o apaga la marca
         blanca del proyecto (ningun logo en los PDF; solo el nombre de texto). Mismo permiso que editar los datos del
@@ -8838,6 +9016,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_PERSONAL.match(path)
         if m:
             return self._api_personal(m.group(1), user)
+        m = _RE_PROJ_AG_CORRIDAS.match(path)
+        if m:
+            return self._api_agentes_corridas(m.group(1), user)
         m = _RE_PROJ_MEMBERS.match(path)
         if m:
             return self._api_project_members(m.group(1), user)
@@ -9035,6 +9216,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_MARCA_BLANCA.match(path)
         if m:
             return self._api_project_set_marca_blanca(m.group(1), user)
+        m = _RE_PROJ_AG_GAMP.match(path)
+        if m:
+            return self._api_agente_clasificador_gamp(m.group(1), user)
+        m = _RE_PROJ_AG_DECISION.match(path)
+        if m:
+            return self._api_agente_decision(m.group(1), m.group(2), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

@@ -1,0 +1,564 @@
+"""
+Rutas de agentes del servidor (clasificador GAMP): POST /api/projects/{id}/agentes/clasificador-gamp,
+GET /api/projects/{id}/agentes/corridas y POST .../corridas/{corrida}/decision.
+server.py real en procesos aparte con base descartable y proveedor SIMULADO (AGENTES_GUION): sin red ni clave real.
+Datos sinteticos. Cada requisito de seguridad tiene su prueba (ver el encabezado de cada bloque).
+
+El limite por minuto (10 por IP, compartido con /ai/generate) cuenta cada corrida: por eso las corridas por HTTP son
+pocas y las que solo hacen falta como "corrida previa" se siembran con bitacora.registrar sobre la base del servidor.
+"""
+import ast
+import json
+import shutil
+import sqlite3
+import tempfile
+import threading
+from pathlib import Path
+
+import pytest
+import requests
+
+from _permisos_helper import _con, cookie_para, dar_acceso, sembrar_proyecto, sembrar_usuario
+from test_hallazgos_servidor import Srv
+from test_agentes_clasificador import DESCRIPCION, salida_buena
+from agentes import arbol_gamp, bitacora, clasificador_gamp
+from agentes.proveedor import ProveedorSimulado
+
+SECRET = "g" * 40
+P1 = "proj_1900000301_aaaaaa"
+P2 = "proj_1900000302_bbbbbb"
+CLAVE_FALSA = "sk-ant-NO-ES-UNA-CLAVE-REAL-0123456789"
+SERVER_PY = Path(__file__).resolve().parent.parent / "server.py"
+NO_ENCONTRADA = {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"}
+
+
+# ------------------------------------------------------------------ armado de servidores
+def _servidor(guion, **env):
+    d = tempfile.mkdtemp(prefix="sv_agentes_rutas_")
+    if guion is not None:
+        ruta = Path(d) / "guion.json"
+        ruta.write_text(json.dumps(guion), encoding="utf-8")
+        env["AGENTES_GUION"] = str(ruta)
+    env.setdefault("ANTHROPIC_API_KEY", "")
+    s = Srv(d, AUTH_SECRET_KEY=SECRET, **env)
+    for u, rol in (("adm_a", "admin"), ("adm_b", "admin"), ("ana_a", "analyst"), ("aud_a", "auditor")):
+        sembrar_usuario(s.db_path, u, rol)
+    for p in (P1, P2):
+        sembrar_proyecto(s.db_path, p, "Proyecto " + p[-6:], creado_por="adm_a")
+    for u in ("adm_a", "ana_a", "aud_a"):
+        dar_acceso(s.db_path, u, P1)
+    dar_acceso(s.db_path, "adm_a", P2)
+    dar_acceso(s.db_path, "adm_b", "ninguno") if False else None   # adm_b: admin sin acceso a ningun proyecto
+    return s, d
+
+
+def _fixture_servidor(guion, **env):
+    s, d = _servidor(guion, **env)
+    yield s
+    s.stop()
+    shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def guia():
+    return arbol_gamp.cargar_guia()
+
+
+@pytest.fixture(scope="module")
+def srv(guia):
+    """Servidor principal: guion con una salida valida; clave falsa en el entorno para vigilar que no salga."""
+    yield from _fixture_servidor([salida_buena(guia)], ANTHROPIC_API_KEY=CLAVE_FALSA)
+
+
+@pytest.fixture(scope="module")
+def srv_contrato():
+    yield from _fixture_servidor(["no es json", "tampoco"])
+
+
+@pytest.fixture(scope="module")
+def srv_proveedor():
+    yield from _fixture_servidor([{"_error": "limite"}])
+
+
+@pytest.fixture(scope="module")
+def srv_sin_clave():
+    yield from _fixture_servidor(None)
+
+
+@pytest.fixture(scope="module")
+def srv_tope(guia):
+    yield from _fixture_servidor([salida_buena(guia)], AI_DAILY_LIMIT_PER_USER="2")
+
+
+def ses(s, usuario=None):
+    se = requests.Session()
+    if usuario:
+        se.cookies.update(cookie_para(s.db_path, SECRET, usuario))
+    return se
+
+
+def correr(s, pid, cuerpo, usuario="adm_a", **kw):
+    return ses(s, usuario).post(f"{s.base}/api/projects/{pid}/agentes/clasificador-gamp", json=cuerpo, timeout=30, **kw)
+
+
+def decidir(s, pid, cid, cuerpo, usuario="adm_a", **kw):
+    return ses(s, usuario).post(f"{s.base}/api/projects/{pid}/agentes/corridas/{cid}/decision", json=cuerpo, timeout=30, **kw)
+
+
+def listar(s, pid, usuario="adm_a"):
+    return ses(s, usuario).get(f"{s.base}/api/projects/{pid}/agentes/corridas", timeout=15)
+
+
+def sembrar_corrida(s, pid, guia, usuario="adm_a", salida=None):
+    """Corrida valida ya registrada (sin pasar por el limite por minuto). Devuelve (corrida_id, categoria_propuesta)."""
+    if salida is None:
+        salida = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(guia)]))
+    con = sqlite3.connect(s.db_path, timeout=10)
+    con.row_factory = sqlite3.Row
+    try:
+        cid = bitacora.registrar(con, agente="clasificador_gamp", project_id=pid, usuario=usuario, entrada=DESCRIPCION, salida=salida)
+        con.commit()
+    finally:
+        con.close()
+    return cid, salida["categoria_propuesta"]
+
+
+def fila_corrida(s, cid):
+    con = _con(s.db_path)
+    try:
+        r = con.execute("SELECT * FROM agent_runs WHERE id=?", (cid,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        con.close()
+
+
+def n_corridas(s):
+    con = _con(s.db_path)
+    try:
+        return con.execute("SELECT COUNT(*) AS n FROM agent_runs").fetchone()["n"]
+    finally:
+        con.close()
+
+
+def gamp_de(s, pid):
+    con = _con(s.db_path)
+    try:
+        return con.execute("SELECT gamp_category FROM projects WHERE id=?", (pid,)).fetchone()["gamp_category"]
+    finally:
+        con.close()
+
+
+def poner_gamp(s, pid, valor):
+    con = _con(s.db_path)
+    try:
+        con.execute("UPDATE projects SET gamp_category=? WHERE id=?", (valor, pid))
+        con.commit()
+    finally:
+        con.close()
+
+
+def auditoria(s, accion, pid=None):
+    con = _con(s.db_path)
+    try:
+        return [dict(r) for r in con.execute(
+            "SELECT * FROM audit_events WHERE action=? AND (? IS NULL OR project_id=?) ORDER BY id", (accion, pid, pid))]
+    finally:
+        con.close()
+
+
+@pytest.fixture(scope="module")
+def corrida_http(srv):
+    """La corrida por HTTP del camino feliz (1 de las pocas que cuentan para el limite por minuto)."""
+    r = correr(srv, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+# ================================================================== camino feliz
+def test_corrida_feliz_forma_de_la_respuesta_y_bitacora(srv, corrida_http):
+    j = corrida_http
+    assert j["ok"] is True and isinstance(j["corrida_id"], str) and len(j["corrida_id"]) == 32
+    for campo in ("estado", "resultado", "categoria_propuesta", "respuestas", "recorrido", "faltantes", "apoyo", "error", "uso"):
+        assert campo in j
+    assert j["estado"] == "BORRADOR_PENDIENTE_QA" and j["resultado"] in ("propuesta", "requiere_humano")
+    assert j["uso"]["proveedor"] == "simulado" and j["uso"]["modelo"] == "claude-sonnet-5-5"
+    f = fila_corrida(srv, j["corrida_id"])
+    assert f["project_id"] == P1 and f["usuario"] == "adm_a" and f["decision"] is None
+    assert f["tokens_entrada"] > 0 and f["entrada_chars"] == len(DESCRIPCION)
+    # la corrida NO toca el proyecto (la base nace con la categoria vacia)
+    assert gamp_de(srv, P1) is None
+
+
+def test_listado_de_corridas_sin_salida_completa_y_acotado_al_proyecto(srv, corrida_http, guia):
+    cid2, _ = sembrar_corrida(srv, P2, guia)
+    r = listar(srv, P1)
+    assert r.status_code == 200
+    ids = [c["id"] for c in r.json()["corridas"]]
+    assert corrida_http["corrida_id"] in ids and cid2 not in ids
+    assert all("salida_json" not in c for c in r.json()["corridas"])
+    assert cid2 in [c["id"] for c in listar(srv, P2).json()["corridas"]]
+
+
+# ================================================================== 1. permisos (cada negativa con su control positivo)
+RUTAS = [
+    ("post", "/agentes/clasificador-gamp", {"descripcion_sistema": DESCRIPCION}),
+    ("get", "/agentes/corridas", None),
+    ("post", "/agentes/corridas/" + "0" * 32 + "/decision", {"decision": "rechazada", "categoria_final": None}),
+]
+
+
+@pytest.mark.parametrize("metodo,ruta,cuerpo", RUTAS)
+def test_sin_sesion_se_rechaza_como_el_resto_de_la_api(srv, metodo, ruta, cuerpo):
+    n = n_corridas(srv)
+    r = requests.request(metodo, f"{srv.base}/api/projects/{P1}{ruta}", json=cuerpo, timeout=15)
+    ref = requests.get(f"{srv.base}/api/projects/{P1}/personal", timeout=15)   # referencia: otra ruta del proyecto
+    assert r.status_code == ref.status_code == 401
+    assert r.json() == ref.json()
+    assert n_corridas(srv) == n
+
+
+def test_corrida_exige_usar_ia_rol_sin_permiso_403_y_admin_si(srv, corrida_http):
+    n = n_corridas(srv)
+    for u in ("ana_a", "aud_a"):                       # miembros de P1, pero sin usar_ia
+        r = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, usuario=u)
+        assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", u
+    assert n_corridas(srv) == n
+    assert corrida_http["ok"] is True                  # control positivo: el admin con acceso si puede
+
+
+def test_decision_exige_editar_datos_proyecto_rol_sin_permiso_403_y_admin_si(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    for u in ("ana_a", "aud_a"):
+        r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario=u)
+        assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", u
+    assert fila_corrida(srv, cid)["decision"] is None
+    r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat})   # control positivo
+    assert r.status_code == 200, r.text
+
+
+def test_listado_exige_leer_documentos_analista_y_auditor_403_admin_200(srv):
+    for u in ("ana_a", "aud_a"):
+        assert listar(srv, P1, u).status_code == 403
+    assert listar(srv, P1, "adm_a").status_code == 200
+
+
+def test_sin_acceso_al_proyecto_misma_respuesta_que_las_demas_rutas(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    ref = ses(srv, "adm_b").get(f"{srv.base}/api/projects/{P1}/personal", timeout=15)
+    assert ref.status_code == 404 and ref.json() == NO_ENCONTRADA
+    n = n_corridas(srv)
+    r1 = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, usuario="adm_b")
+    r2 = listar(srv, P1, "adm_b")
+    r3 = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario="adm_b")
+    for r in (r1, r2, r3):
+        assert r.status_code == 404 and r.json() == NO_ENCONTRADA
+    assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None
+    # proyecto inexistente: igual
+    assert correr(srv, "proj_1900000399_zzzzzz", {"descripcion_sistema": DESCRIPCION}).status_code == 404
+
+
+# ================================================================== 2. corrida de otro proyecto
+def test_corrida_de_otro_proyecto_no_se_decide_desde_este(srv, guia):
+    cid_p2, cat = sembrar_corrida(srv, P2, guia)         # adm_a tiene acceso a P1 y a P2
+    poner_gamp(srv, P1, "GAMP 1")
+    r = decidir(srv, P1, cid_p2, {"decision": "aceptada", "categoria_final": cat})
+    assert r.status_code == 404
+    assert fila_corrida(srv, cid_p2)["decision"] is None and gamp_de(srv, P1) == "GAMP 1"
+    # desde su proyecto, si
+    assert decidir(srv, P2, cid_p2, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    # id que no existe o mal formado: 404 (no 500, no se prueba con SQL)
+    for falso in ("f" * 32, "x", "1' OR '1'='1", "../" * 3):
+        assert decidir(srv, P1, falso, {"decision": "rechazada", "categoria_final": None}).status_code == 404
+
+
+# ================================================================== 3. campos extra y modelo
+def test_campos_extra_se_ignoran_en_la_corrida(srv, corrida_http):
+    extra = {"descripcion_sistema": DESCRIPCION, "project_id": P2, "usuario": "otra_persona", "modelo": "claude-opus-5-5",
+             "model": "claude-opus-5-5", "costo_usd": 0, "tokens_entrada": 0, "categoria_propuesta": "1", "proveedor": "x",
+             "uso": {"modelo": "claude-opus-5-5"}, "estado": "APROBADO"}
+    r = correr(srv, P1, extra)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    f = fila_corrida(srv, j["corrida_id"])
+    assert f["project_id"] == P1 and f["usuario"] == "adm_a" and f["modelo"] == "claude-sonnet-5-5"
+    assert f["costo_usd"] > 0 and f["tokens_entrada"] > 0
+    assert j["categoria_propuesta"] == corrida_http["categoria_propuesta"] != "1"
+    assert j["estado"] == "BORRADOR_PENDIENTE_QA" and j["uso"]["modelo"] == "claude-sonnet-5-5"
+
+
+def test_campos_extra_se_ignoran_en_la_decision(srv, guia):
+    poner_gamp(srv, P2, None)
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "decision_usuario": "otra_persona",
+                               "project_id": P2, "usuario": "otra_persona", "decision_en": "2000-01-01", "gamp_category": "GAMP 1"})
+    assert r.status_code == 200, r.text
+    f = fila_corrida(srv, cid)
+    assert f["decision_usuario"] == "adm_a" and f["project_id"] == P1 and f["decision_en"] != "2000-01-01"
+    assert gamp_de(srv, P1) == f"GAMP {cat}" and gamp_de(srv, P2) is None
+
+
+# ================================================================== 4. tamaño y tipo del cuerpo
+def test_cuerpo_mayor_a_64kb_se_rechaza_sin_procesar(srv):
+    n = n_corridas(srv)
+    r = correr(srv, P1, {"descripcion_sistema": "a" * 70_000})
+    assert r.status_code == 413
+    assert n_corridas(srv) == n                       # no se proceso ni se registro
+    r = decidir(srv, P1, "0" * 32, {"decision": "rechazada", "categoria_final": None, "motivo": "m" * 70_000})
+    assert r.status_code == 413
+
+
+def test_descripcion_que_no_es_texto_o_invalida_da_400_con_el_campo_y_queda_registrada(srv):
+    for malo in (123, None, ["x"], {"a": 1}, "corta"):
+        r = correr(srv, P1, {"descripcion_sistema": malo})
+        assert r.status_code == 400, malo
+        assert r.json()["ok"] is False and r.json()["campo"] == "descripcion_sistema"
+    r = correr(srv, P1, [1, 2])
+    assert r.status_code == 400
+    con = _con(srv.db_path)
+    try:
+        filas = con.execute("SELECT resultado, tokens_entrada, costo_usd, salida_json FROM agent_runs WHERE resultado='error_entrada'").fetchall()
+    finally:
+        con.close()
+    assert len(filas) >= 5 and all(f["tokens_entrada"] == 0 and f["costo_usd"] == 0 and f["salida_json"] == "" for f in filas)
+
+
+# ================================================================== errores del contrato y del proveedor
+def test_error_de_contrato_es_200_ok_con_la_salida(srv_contrato):
+    r = correr(srv_contrato, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["ok"] is True and j["resultado"] == "error_contrato" and j["categoria_propuesta"] is None
+    assert j["error"]["codigo"] == "contrato" and j["uso"]["intentos"] == 2
+    f = fila_corrida(srv_contrato, j["corrida_id"])
+    assert f["resultado"] == "error_contrato" and f["salida_json"] == ""
+
+
+def test_error_del_proveedor_502_generico_y_el_codigo_queda_en_la_bitacora(srv_proveedor):
+    r = correr(srv_proveedor, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == 502 and r.json()["ok"] is False
+    assert "limite" not in r.text.lower() and "proveedor" not in r.json()["error"].lower().replace("servicio de ia", "")
+    f = fila_corrida(srv_proveedor, r.json()["corrida_id"])
+    assert f["resultado"] == "error_proveedor" and json.loads(f["campos_fallidos"]) == []
+
+
+def test_sin_clave_503_generico_y_corrida_registrada_como_error(srv_sin_clave):
+    r = correr(srv_sin_clave, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == 503 and r.json()["ok"] is False
+    assert "clave" not in r.text.lower() and "sin_clave" not in r.text
+    f = fila_corrida(srv_sin_clave, r.json()["corrida_id"])
+    assert f["resultado"] == "error_proveedor" and f["tokens_entrada"] == 0
+
+
+# ================================================================== 5. tope de gasto
+def test_tope_de_gasto_agotado_429_y_sin_llamar_al_proveedor(srv_tope):
+    for _ in range(2):
+        assert correr(srv_tope, P1, {"descripcion_sistema": DESCRIPCION}).status_code == 200
+    n = n_corridas(srv_tope)
+    r = correr(srv_tope, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == 429 and r.json()["ok"] is False
+    assert n_corridas(srv_tope) == n                  # ninguna corrida nueva: el proveedor no se llamo
+    con = _con(srv_tope.db_path)
+    try:
+        usados = con.execute("SELECT COALESCE(SUM(tokens_entrada),0) AS t FROM agent_runs").fetchone()["t"]
+        gasto = con.execute("SELECT n FROM usage_counters WHERE counter_key='ai:user:adm_a'").fetchone()["n"]
+    finally:
+        con.close()
+    assert usados == 2 * 1000 and gasto == 2          # solo las dos corridas permitidas
+    # una entrada invalida no descuenta del tope (se valida antes)
+    assert correr(srv_tope, P1, {"descripcion_sistema": "corta"}).status_code == 400
+
+
+# ================================================================== decisiones: reglas
+def test_aceptada_escribe_el_formato_de_la_pantalla_y_audita_anterior_y_nuevo(srv, guia):
+    poner_gamp(srv, P1, "GAMP 5")
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "motivo": "ok"})
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "corrida_id": cid, "decision": "aceptada", "categoria_final": cat, "gamp_category": f"GAMP {cat}"}
+    assert gamp_de(srv, P1) == f"GAMP {cat}"
+    f = fila_corrida(srv, cid)
+    assert (f["decision"], f["categoria_final"], f["decision_usuario"]) == ("aceptada", cat, "adm_a")
+    ev = [e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]
+    assert len(ev) == 1 and ev[0]["username"] == "adm_a"
+    assert "anterior: GAMP 5" in ev[0]["detail"] and f"nueva: GAMP {cat}" in ev[0]["detail"]
+
+
+def test_modificada_exige_motivo_y_escribe_la_categoria_elegida(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    otra = "1" if cat != "1" else "4"
+    for motivo in (None, "", "corto", "x" * 501, 7):
+        r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": motivo})
+        assert r.status_code == 400, motivo
+    assert fila_corrida(srv, cid)["decision"] is None
+    r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": "El proveedor documenta la validación."})
+    assert r.status_code == 200 and gamp_de(srv, P1) == f"GAMP {otra}"
+    assert fila_corrida(srv, cid)["decision_motivo"] == "El proveedor documenta la validación."
+
+
+def test_rechazada_no_toca_el_proyecto_y_no_lleva_categoria(srv, guia):
+    poner_gamp(srv, P1, "GAMP 4")
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    assert decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": cat}).status_code == 400
+    r = decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": None, "motivo": "No corresponde."})
+    assert r.status_code == 200 and r.json()["gamp_category"] is None
+    assert gamp_de(srv, P1) == "GAMP 4"
+    f = fila_corrida(srv, cid)
+    assert f["decision"] == "rechazada" and f["categoria_final"] is None
+    ev = [e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]
+    assert len(ev) == 1 and "nueva: sin cambio" in ev[0]["detail"]
+
+
+def test_aceptada_exige_la_categoria_propuesta_y_valores_validos(srv, guia):
+    poner_gamp(srv, P1, "GAMP 4")
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    distinta = "1" if cat != "1" else "4"
+    malos = [{"decision": "aceptada", "categoria_final": distinta}, {"decision": "aceptada"},
+             {"decision": "aceptada", "categoria_final": "2"}, {"decision": "aceptada", "categoria_final": 4},
+             {"decision": "aprobada", "categoria_final": cat}, {"decision": ["aceptada"], "categoria_final": cat},
+             {"decision": "modificada", "categoria_final": "9", "motivo": "m" * 20}, {}]
+    for cuerpo in malos:
+        assert decidir(srv, P1, cid, cuerpo).status_code == 400, cuerpo
+    assert decidir(srv, P1, cid, [1]).status_code == 400
+    assert fila_corrida(srv, cid)["decision"] is None and gamp_de(srv, P1) == "GAMP 4"
+
+
+def test_corrida_sin_propuesta_no_se_puede_decidir(srv):
+    salida = bitacora.salida_entrada_invalida("descripcion_sistema", "x")
+    cid, _ = sembrar_corrida(srv, P1, None, salida=salida)
+    r = decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": None})
+    assert r.status_code == 400 and fila_corrida(srv, cid)["decision"] is None
+
+
+# ================================================================== 6. decisiones repetidas y simultaneas
+def test_segunda_decision_da_409_y_no_cambia_nada(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    assert decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    antes = gamp_de(srv, P1)
+    otra = "1" if cat != "1" else "4"
+    r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": "Cambio de opinión posterior."})
+    assert r.status_code == 409 and r.json()["ok"] is False
+    assert decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": None}).status_code == 409
+    assert gamp_de(srv, P1) == antes and fila_corrida(srv, cid)["decision"] == "aceptada"
+    assert len([e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]) == 1
+
+
+def test_decisiones_simultaneas_gana_una_y_la_categoria_es_la_de_la_ganadora(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    cats = [c for c in ("1", "3", "4", "5") if c != cat]
+    cuerpos = [{"decision": "aceptada", "categoria_final": cat}] + [
+        {"decision": "modificada", "categoria_final": c, "motivo": f"Motivo suficiente para {c}."} for c in cats] * 2
+    resultados, barrera = [], threading.Barrier(len(cuerpos))
+
+    def lanzar(cuerpo):
+        se = ses(srv, "adm_a")
+        barrera.wait()
+        resultados.append((cuerpo, se.post(f"{srv.base}/api/projects/{P1}/agentes/corridas/{cid}/decision", json=cuerpo, timeout=60)))
+
+    hilos = [threading.Thread(target=lanzar, args=(c,)) for c in cuerpos]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    estados = sorted(r.status_code for _, r in resultados)
+    assert estados == [200] + [409] * (len(cuerpos) - 1), estados
+    ganadora = next(c for c, r in resultados if r.status_code == 200)
+    f = fila_corrida(srv, cid)
+    assert f["decision"] == ganadora["decision"] and f["categoria_final"] == ganadora["categoria_final"]
+    assert gamp_de(srv, P1) == f"GAMP {ganadora['categoria_final']}"
+    assert len([e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]) == 1
+
+
+# ================================================================== CSRF
+def test_origen_ajeno_se_rechaza_en_las_tres_rutas(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    ajeno = {"Origin": "http://sitio-ajeno.example"}
+    n = n_corridas(srv)
+    r1 = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, headers=ajeno)
+    r2 = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, headers=ajeno)
+    assert r1.status_code == 403 and r2.status_code == 403
+    assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None
+    # control positivo con el origen propio
+    propio = {"Origin": srv.base}
+    assert decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, headers=propio).status_code == 200
+
+
+# ================================================================== 9. auditoria de la corrida
+def test_auditoria_de_la_corrida_sin_el_texto_del_caso(srv, corrida_http):
+    cid = corrida_http["corrida_id"]
+    ev = [e for e in auditoria(srv, "agente_corrida", P1) if cid in e["detail"]]
+    assert len(ev) == 1 and ev[0]["username"] == "adm_a"
+    assert corrida_http["resultado"] in ev[0]["detail"] and "claude-sonnet-5-5" in ev[0]["detail"]
+    assert "planillas de papel" not in ev[0]["detail"]
+
+
+# ================================================================== 8. consola sin texto ni clave
+def test_la_consola_del_servidor_no_tiene_el_texto_del_caso_ni_la_clave(srv, corrida_http):
+    salida = srv.output()
+    assert len(salida) > 0
+    for fragmento in ("programa de gestión de depósito", "planillas de papel", "parámetros estándar", DESCRIPCION[:40], CLAVE_FALSA, "sk-ant"):
+        assert fragmento not in salida, fragmento
+    assert CLAVE_FALSA not in json.dumps(corrida_http)
+
+
+# ================================================================== 7. fallas inesperadas
+def test_falla_inesperada_da_json_generico_sin_traceback_y_sin_conceder_nada(srv_proveedor, guia):
+    s = srv_proveedor
+    cid, cat = sembrar_corrida(s, P1, guia)
+    poner_gamp(s, P1, "GAMP 3")
+    con = _con(s.db_path)
+    try:
+        con.execute("ALTER TABLE agent_runs RENAME TO agent_runs_guardada")   # la bitacora "se rompe"
+        con.commit()
+    finally:
+        con.close()
+    try:
+        respuestas = [decidir(s, P1, cid, {"decision": "aceptada", "categoria_final": cat}),
+                      listar(s, P1), correr(s, P1, {"descripcion_sistema": DESCRIPCION})]
+        for r in respuestas:
+            assert r.status_code == 500 and r.json()["ok"] is False
+            assert "Traceback" not in r.text and "agent_runs" not in r.text and "sqlite" not in r.text.lower()
+        assert gamp_de(s, P1) == "GAMP 3"             # nada concedido por omision
+    finally:
+        con = _con(s.db_path)
+        con.execute("ALTER TABLE agent_runs_guardada RENAME TO agent_runs")
+        con.commit()
+        con.close()
+    assert fila_corrida(s, cid)["decision"] is None
+    assert "Traceback" not in s.output()
+
+
+# ================================================================== 10. SQL parametrizado
+_PERMITIDOS_F = {"', '.join(_COLUMNAS)", "', '.join(columnas)", "marcas"}
+
+
+def _llamadas_execute(arbol):
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute) and nodo.func.attr in ("execute", "executescript"):
+            yield nodo
+
+
+def _sql_seguro(nodo):
+    sql = nodo.args[0]
+    if isinstance(sql, ast.Constant) and isinstance(sql.value, str):
+        return True
+    if isinstance(sql, ast.Name) and sql.id == "_DDL":   # DDL fijo del modulo, sin valores variables
+        return True
+    if isinstance(sql, ast.JoinedStr):   # f-string: solo listas de columnas constantes o marcas "?"
+        return all(ast.unparse(v.value) in _PERMITIDOS_F for v in sql.values if isinstance(v, ast.FormattedValue))
+    return False
+
+
+def test_todo_el_sql_nuevo_esta_parametrizado():
+    base = Path(__file__).resolve().parent.parent
+    leidas = 0
+    for ruta, solo in ((base / "agentes" / "bitacora.py", None),
+                       (SERVER_PY, ("_api_agente_clasificador_gamp", "_auditar_corrida", "_api_agentes_corridas", "_api_agente_decision"))):
+        arbol = ast.parse(ruta.read_text(encoding="utf-8"))
+        nodos = [arbol] if solo is None else [n for n in ast.walk(arbol) if isinstance(n, ast.FunctionDef) and n.name in solo]
+        assert solo is None or len(nodos) == len(solo)
+        for nodo in nodos:
+            for llamada in _llamadas_execute(nodo):
+                leidas += 1
+                assert _sql_seguro(llamada), f"{ruta.name}:{llamada.lineno} arma SQL con texto variable: {ast.unparse(llamada.args[0])[:80]}"
+                texto = ast.unparse(llamada.args[0])
+                if "?" in texto:
+                    assert len(llamada.args) >= 2, f"{ruta.name}:{llamada.lineno} usa marcadores sin parametros"
+    assert leidas >= 8
