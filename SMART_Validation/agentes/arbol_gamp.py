@@ -1,0 +1,119 @@
+"""Árbol de decisión de la categoría GAMP 5: código puro, sin red ni modelo.
+
+El modelo solo contesta el formulario; la categoría la calcula este módulo.
+"""
+import json
+import os
+
+_RUTA_GUIA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guia_gamp.json")
+SIN_DATO = "sin_dato"
+
+
+def validar_guia(guia: dict) -> dict:
+    ids = [p["id"] for p in guia["preguntas"]]
+    if len(set(ids)) != len(ids):
+        raise ValueError("guía con identificadores de pregunta repetidos")
+    conocidos = set(ids)
+    for cat, qids in guia["conjuntos"].items():
+        for qid in qids:
+            if qid not in conocidos:
+                raise ValueError(f"el conjunto {cat} apunta a una pregunta inexistente: {qid}")
+    for regla in guia["reclasificaciones"]:
+        if regla["pregunta"] not in conocidos:
+            raise ValueError(f"reclasificación sobre una pregunta inexistente: {regla['pregunta']}")
+    return guia
+
+
+def cargar_guia() -> dict:
+    with open(_RUTA_GUIA, encoding="utf-8") as f:
+        return validar_guia(json.load(f))
+
+
+def _valores_validos(pregunta: dict) -> set:
+    if pregunta["tipo"] == "opcion":
+        base = {o["valor"] for o in pregunta["opciones"]}
+    else:
+        base = {"si", "no"}
+    return base | {SIN_DATO}
+
+
+def _humano(categoria, recorrido, faltantes, apoyo):
+    return {"resultado": "requiere_humano", "categoria": categoria, "recorrido": recorrido,
+            "faltantes": faltantes, "apoyo": apoyo}
+
+
+def calcular(respuestas: dict, guia: dict) -> dict:
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    r = {}
+    for qid, p in por_id.items():
+        valor = respuestas.get(qid, SIN_DATO)
+        if valor not in _valores_validos(p):
+            raise ValueError(f"valor no permitido para {qid}")
+        r[qid] = valor
+
+    recorrido: list = []
+    apoyo_vacio = {"a_favor": 0, "en_contra": 0, "sin_dato": 0}
+
+    q1 = r["Q1"]
+    if q1 == SIN_DATO:
+        return _humano(None, ["Q1 sin dato → no se puede identificar el tipo de sistema"], ["Q1"], apoyo_vacio)
+    if q1 == "software":
+        recorrido.append("Q1 = software → se evalúa la adaptación")
+        q2 = r["Q2"]
+        if q2 == SIN_DATO:
+            recorrido.append("Q2 sin dato → no se puede determinar el nivel de adaptación")
+            return _humano(None, recorrido, ["Q2"], apoyo_vacio)
+        actual = {"sin_mod": "3", "config_basica": "3", "config_avanzada": "4", "codigo": "5"}[q2]
+        recorrido.append(f"Q2 = {q2} → categoría provisional {actual}")
+    else:
+        actual = {"plataforma": "1", "a_medida": "5", "herramienta": "3"}[q1]
+        recorrido.append(f"Q1 = {q1} → categoría provisional {actual}")
+
+    q3 = r["Q3"]
+    if q3 == SIN_DATO:
+        recorrido.append("Q3 sin dato → no cambia la categoría, pero queda sin informar el rigor de validación")
+    else:
+        recorrido.append(f"Q3 = {q3} → no cambia la categoría (define el rigor de validación)")
+
+    visitadas = {actual}
+    faltantes: list = []
+    cambio = True
+    while cambio:
+        cambio = False
+        for regla in guia["reclasificaciones"]:
+            if regla["de"] != actual:
+                continue
+            valor = r[regla["pregunta"]]
+            if valor == SIN_DATO:
+                if regla["pregunta"] not in faltantes:
+                    faltantes.append(regla["pregunta"])
+                continue
+            if valor != regla["respuesta"]:
+                continue
+            if regla["a"] in visitadas:
+                recorrido.append(f"{regla['pregunta']} = {valor} llevaría a la categoría {regla['a']}, "
+                                 "ya visitada → se ignora")
+                continue
+            recorrido.append(f"{regla['pregunta']} = {valor} → pasa de categoría {actual} a {regla['a']}")
+            actual = regla["a"]
+            visitadas.add(actual)
+            cambio = True
+            break
+
+    conjunto = guia["conjuntos"][actual]
+    apoyo = dict(apoyo_vacio)
+    for qid in conjunto:
+        valor = r[qid]
+        if valor == SIN_DATO:
+            apoyo["sin_dato"] += 1
+        elif valor == por_id[qid]["apoya"]:
+            apoyo["a_favor"] += 1
+        else:
+            apoyo["en_contra"] += 1
+    recorrido.append(f"Categoría {actual}: {apoyo['a_favor']} respuestas a favor, "
+                     f"{apoyo['en_contra']} en contra, {apoyo['sin_dato']} sin dato")
+
+    if faltantes or apoyo["sin_dato"] * 2 > len(conjunto) or apoyo["en_contra"] > apoyo["a_favor"]:
+        return _humano(actual, recorrido, faltantes, apoyo)
+    return {"resultado": "propuesta", "categoria": actual, "recorrido": recorrido,
+            "faltantes": faltantes, "apoyo": apoyo}
