@@ -369,7 +369,7 @@ document.getElementById('rename-project-save').addEventListener('click', async (
 });
 
 // ── Dueños del proyecto (solo superadmin; el servidor valida de nuevo todo) ───────────
-function _fillOwnerSelect(sel, candidates, current) {
+function _fillOwnerSelect(sel, candidates, currentId, currentOwners) {
     sel.textContent = '';
     const none = document.createElement('option');
     none.value = '';
@@ -381,7 +381,19 @@ function _fillOwnerSelect(sel, candidates, current) {
         o.textContent = c.display_name ? `${c.display_name} (${c.username})` : c.username;
         sel.appendChild(o);
     });
-    sel.value = current && candidates.some(c => c.id === current) ? current : '';
+    // Dueño actual que ya no es candidato (inactivo, cambió de rol): se muestra marcado y
+    // seleccionado, pero Guardar exige elegir otra cosa de forma explícita (no se borra en silencio).
+    const cur = currentId && currentOwners.find(c => c.id === currentId);
+    if (cur && !candidates.some(c => c.id === currentId)) {
+        const o = document.createElement('option');
+        o.value = currentId;
+        o.dataset.notEnabled = '1';
+        o.textContent = `${cur.display_name || cur.username || currentId} (ya no habilitado)`;
+        sel.appendChild(o);
+        sel.value = currentId;
+    } else {
+        sel.value = currentId && candidates.some(c => c.id === currentId) ? currentId : '';
+    }
 }
 async function openOwnersModal() {
     const errorBox = document.getElementById('owners-error');
@@ -391,8 +403,8 @@ async function openOwnersModal() {
         showToast((data && data.error) || 'No se pudieron leer los dueños', true);
         return;
     }
-    _fillOwnerSelect(document.getElementById('owners-select-1'), data.candidates, data.owner_user_id);
-    _fillOwnerSelect(document.getElementById('owners-select-2'), data.candidates, data.owner2_user_id);
+    _fillOwnerSelect(document.getElementById('owners-select-1'), data.candidates, data.owner_user_id, data.current_owners || []);
+    _fillOwnerSelect(document.getElementById('owners-select-2'), data.candidates, data.owner2_user_id, data.current_owners || []);
     document.getElementById('owners-backdrop').style.display = 'flex';
 }
 document.getElementById('owners-cancel').addEventListener('click', () => {
@@ -404,6 +416,12 @@ document.getElementById('owners-backdrop').addEventListener('click', (e) => {
 document.getElementById('owners-save').addEventListener('click', async () => {
     const errorBox = document.getElementById('owners-error');
     errorBox.classList.remove('visible');
+    const sels = [document.getElementById('owners-select-1'), document.getElementById('owners-select-2')];
+    if (sels.some(sel => sel.selectedOptions[0] && sel.selectedOptions[0].dataset.notEnabled === '1')) {
+        errorBox.textContent = 'Hay un dueño que ya no está habilitado (marcado en la lista). Elegí otra cuenta o «Sin asignar» para ese lugar.';
+        errorBox.classList.add('visible');
+        return;
+    }
     const btn = document.getElementById('owners-save');
     btn.disabled = true;
     const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/owners`, {
@@ -1652,29 +1670,70 @@ async function ensureEngineLoaded() {
     _engineScriptsLoaded = true;
 }
 
+// Libro compilado: el PDF se arma en este navegador (pdfMake, de forma síncrona: la pestaña queda ocupada
+// mientras pagina). Por eso cada etapa avisa ANTES de empezar (indicador fijo + texto del botón), y cualquier
+// falla -- error del servidor, de carga, de pdfMake, un error no capturado o el tope de tiempo -- devuelve el
+// botón a su estado normal con un mensaje claro. Nunca queda «Generando…» para siempre.
+const LIBRO1_TOPE_MS = 30 * 60 * 1000;
+function mostrarAvanceLibro(texto) {
+    let box = document.getElementById('book1-progress');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'book1-progress';
+        box.setAttribute('role', 'status');
+        box.style.cssText = 'position:fixed;top:16px;right:16px;z-index:10000;max-width:360px;padding:12px 18px;border-radius:8px;font-size:13px;background:#0B2341;color:#fff;border-left:4px solid #C8921A;box-shadow:0 8px 24px rgba(11,35,65,.35);';
+        document.body.appendChild(box);
+    }
+    box.textContent = texto;
+}
+function ocultarAvanceLibro() {
+    const box = document.getElementById('book1-progress');
+    if (box) box.remove();
+}
 async function generateBook1() {
     const btn = document.getElementById('btn-book1');
     const errorBox = document.getElementById('project-action-error');
     errorBox.classList.remove('visible');
     btn.disabled = true;
-    btn.textContent = 'Generando…';
+    const avanzar = (texto) => {
+        mostrarAvanceLibro(texto + ' No cierres esta pestaña.');
+        btn.textContent = 'Generando…';
+    };
+    // Una falla que ocurre fuera de la cadena de promesas (un evento de pdfMake, por ejemplo) rechaza esta espera.
+    let soltar;
+    const falloAfuera = new Promise((_, reject) => { soltar = reject; });
+    falloAfuera.catch(() => {});
+    const alError = (ev) => soltar(new Error('El navegador informó un error al armar el PDF: ' + ((ev && (ev.message || (ev.reason && ev.reason.message))) || 'error desconocido') + '.'));
+    window.addEventListener('error', alError);
+    window.addEventListener('unhandledrejection', alError);
+    let reloj;
+    const tope = new Promise((_, reject) => { reloj = setTimeout(() => reject(new Error('El libro tardó más de 30 minutos y se canceló. Si el proyecto es muy grande, avisá a soporte.')), LIBRO1_TOPE_MS); });
+    tope.catch(() => {});
     try {
-        const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/book-package`);
-        if (status !== 200 || !data.ok) throw new Error(data.error || 'No se pudo armar el paquete del libro.');
-        if (!data.documents.length) {
-            throw new Error('No hay documentos sellados en este proyecto todavía — el Libro de Validación solo incluye contenido definitivo y firmado.');
-        }
-        await ensureEngineLoaded();
-        await window.ValidationSuite.bookBuilder.generate(data.documents, { tomo: 1 });
-        if (data.skipped_not_sealed && data.skipped_not_sealed.length) {
-            showToast(`Libro generado. Quedaron afuera (sin sellar): ${data.skipped_not_sealed.join(', ')}`);
-        } else {
-            showToast('Libro de Validación generado');
-        }
+        await Promise.race([(async () => {
+            avanzar('Trayendo los documentos sellados…');
+            const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/book-package`);
+            if (status !== 200 || !data.ok) throw new Error(data.error || 'No se pudo armar el paquete del libro.');
+            if (!data.documents.length) {
+                throw new Error('No hay documentos sellados en este proyecto todavía — el Libro de Validación solo incluye contenido definitivo y firmado.');
+            }
+            avanzar('Cargando el generador de PDF…');
+            await ensureEngineLoaded();
+            await window.ValidationSuite.bookBuilder.generate(data.documents, { tomo: 1, onProgress: avanzar });
+            if (data.skipped_not_sealed && data.skipped_not_sealed.length) {
+                showToast(`Libro generado. Quedaron afuera (sin sellar): ${data.skipped_not_sealed.join(', ')}`);
+            } else {
+                showToast('Libro de Validación generado');
+            }
+        })(), falloAfuera, tope]);
     } catch (e) {
         errorBox.textContent = e.message || 'Error al generar el libro.';
         errorBox.classList.add('visible');
     } finally {
+        clearTimeout(reloj);
+        window.removeEventListener('error', alError);
+        window.removeEventListener('unhandledrejection', alError);
+        ocultarAvanceLibro();
         btn.disabled = false;
         btn.textContent = '📖 Generar Libro 1';
     }
