@@ -234,8 +234,9 @@ _f("R56d", "GET", "re:_RE_PROJ_AG_CORRIDAS", "accion", "/api/projects/{P}/agente
 _f("R56e", "POST", "re:_RE_PROJ_AG_GAMP", "accion", "/api/projects/{P}/agentes/clasificador-gamp", None, {},
    esperado={"SA": "SA", "ADM": "OK", "ADM_NO": "404", "ANA": "403", "ANA_NO": "403", "AUD": "403", "AUD_NO": "403",
              "CLI": "401", "RARO": "403", "ANON": "401"})
+# La decision exige leer_documentos (el superadministrador no trabaja dentro de los proyectos) Y editar_datos_proyecto.
 _f("R56f", "POST", "re:_RE_PROJ_AG_DECISION", "accion", "/api/projects/{P}/agentes/corridas/" + "0" * 32 + "/decision",
-   "editar_datos_proyecto", {"decision": "rechazada", "categoria_final": None})
+   "leer_documentos", {"decision": "rechazada", "categoria_final": None})
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

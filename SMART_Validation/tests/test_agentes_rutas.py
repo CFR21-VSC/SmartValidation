@@ -242,6 +242,24 @@ def test_decision_exige_editar_datos_proyecto_rol_sin_permiso_403_y_admin_si(srv
     assert r.status_code == 200, r.text
 
 
+def test_superadministrador_no_puede_correr_listar_ni_decidir(srv, guia):
+    sembrar_usuario(srv.db_path, "sup_a", "admin", superadmin=True)
+    dar_acceso(srv.db_path, "sup_a", P1)          # aun con acceso explicito al proyecto: no trabaja dentro de los proyectos
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    poner_gamp(srv, P1, "GAMP 3")
+    n = n_corridas(srv)
+    r1 = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, usuario="sup_a")
+    r2 = listar(srv, P1, "sup_a")
+    r3 = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario="sup_a")
+    for r in (r1, r2, r3):
+        assert r.status_code in (403, 404) and r.json()["ok"] is False, r.text
+    assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None and gamp_de(srv, P1) == "GAMP 3"
+    # control positivo: un administrador miembro del proyecto si puede decidir la misma corrida
+    assert listar(srv, P1, "adm_a").status_code == 200
+    assert decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    assert gamp_de(srv, P1) == f"GAMP {cat}"
+
+
 def test_listado_exige_leer_documentos_analista_y_auditor_403_admin_200(srv):
     for u in ("ana_a", "aud_a"):
         assert listar(srv, P1, u).status_code == 403

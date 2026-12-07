@@ -7421,6 +7421,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         sobre una propuesta. aceptada/modificada escriben projects.gamp_category (formato «GAMP N», el de la pantalla) en la
         misma transaccion que la decision y la auditoria (valor anterior y nuevo). Una sola decision por corrida (409 la segunda)."""
         db = _get_db()
+        # El superadministrador no trabaja dentro de los proyectos: tiene editar_datos_proyecto pero no leer_documentos
+        # (la accion del listado), asi que se exigen las dos antes de cualquier otra cosa.
+        if not self._exigir(db, user, "leer_documentos", proj_id):
+            return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
         data = self._read_json_body(max_bytes=_AGENTES_MAX_BODY)
