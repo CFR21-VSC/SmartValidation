@@ -400,7 +400,7 @@ async function loadGrantProjectOptions() {
 
     const { status, data } = await apiFetch('/projects?include_archived=true');
     if (status === 200 && data.ok) {
-        (data.projects || []).forEach(p => {
+        (data.projects || []).filter(p => !p.solo_duenos).forEach(p => {
             const opt = document.createElement('option');
             opt.value = p.id;
             opt.textContent = p.status === 'active' ? p.id : `${p.id} (${p.status})`;

@@ -170,7 +170,7 @@ async function loadProjectFilterOptions() {
     const { status, data } = await apiFetch('/projects');
     const sel = document.getElementById('filter-project');
     if (status !== 200 || !data.ok) return;
-    (data.projects || []).forEach(p => {
+    (data.projects || []).filter(p => !p.solo_duenos).forEach(p => {
         const opt = document.createElement('option');
         opt.value = p.id;
         opt.textContent = p.display_name || p.id;

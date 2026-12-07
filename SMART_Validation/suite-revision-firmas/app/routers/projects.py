@@ -489,6 +489,21 @@ def get_dossier(project_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True, "stale_comment_days": STALE_COMMENT_DAYS, "documents": result}
 
 
+def _owners_only_row(db, pid: str, m) -> dict:
+    """Fila mínima para el superadministrador de un privado con dueño: sin estado, conteos,
+    documentos ni firmantes. Solo id (que es el código), nombre visible y los dueños actuales."""
+    owners = []
+    for uid in (m["owner_user_id"], m["owner2_user_id"]):
+        if uid is None:
+            continue
+        u = db.execute("SELECT username, display_name FROM rf_users WHERE id=?", (uid,)).fetchone()
+        owners.append({"username": u["username"] if u else None, "display_name": u["display_name"] if u else None})
+    return {
+        "id": pid, "display_name": m["display_name"] or pid,
+        "solo_duenos": True, "owners": owners,
+    }
+
+
 @router.get("")
 def list_projects(include_archived: bool = False, user: dict = Depends(get_current_user)):
     """DRP ve todos los proyectos con documentos cargados, MÁS los creados explícitamente
@@ -531,6 +546,7 @@ def list_projects(include_archived: bool = False, user: dict = Depends(get_curre
             }
 
     result = []
+    sa_fresh = user.get("r") == "drp" and is_superadmin_fresh(db, user)
     for pid in ids:
         m = meta.get(pid, {
             "status": "active", "display_name": None, "partner_name": None, "partner_logo": None,
@@ -543,6 +559,10 @@ def list_projects(include_archived: bool = False, user: dict = Depends(get_curre
             # El superadmin sí ve en su lista los privados SIN dueño (nacidos por el puente):
             # es quien tiene que asignarlos. Los privados con dueño ajeno siguen ocultos.
             if not (not project_has_active_owner(db, m) and can_see_ownerless_private(db, user, pid)):
+                # Superadmin (releído fresco): privado CON dueño activo -> SOLO una fila mínima
+                # para poder reasignar dueños. Ninguna otra ruta se abre por esto.
+                if user.get("r") == "drp" and sa_fresh:
+                    result.append(_owners_only_row(db, pid, m))
                 continue
         result.append({
             "id": pid, "status": m["status"], "display_name": m["display_name"],

@@ -129,7 +129,8 @@ def test_tercero_sin_grant_no_firma_y_no_tiene_can_sign(proyecto, sa, carla):
 def test_superadmin_no_firma_ni_ve_documentos_de_privado_con_duenos(proyecto, sa):
     assert sa.get(f"/projects/{P}/documents/{D}").status_code == 404
     assert sa.get(f"/projects/{P}/signature-book").status_code == 404
-    assert P not in [p["id"] for p in sa.get("/projects").json()["projects"]]
+    # solo aparece como fila mínima de gestión de dueños (opción A), nunca como proyecto navegable
+    assert [p.get("solo_duenos") for p in sa.get("/projects").json()["projects"] if p["id"] == P] == [True]
     assert sa.post(f"/projects/{P}/documents/{D}/close-review", json={"pin": "9999"}).status_code in (403, 404)
 
 
@@ -475,15 +476,15 @@ def test_carrera_cambio_de_rol_y_superadmin_tampoco(sa, ana, monkeypatch):
 def test_duenos_todos_inactivos_el_superadmin_recupera_gestion_sin_ver_documentos(proyecto, sa, ana, beto, carla):
     # control: con un dueño activo el superadmin NO gestiona ni lo ve
     assert sa.get(f"/projects/{P}/signature-book").status_code == 404
-    assert P not in [p["id"] for p in sa.get("/projects").json()["projects"]]
+    assert [p.get("solo_duenos") for p in sa.get("/projects").json()["projects"] if p["id"] == P] == [True]
     db = get_db()
     db.execute("UPDATE rf_users SET is_active=0 WHERE id=?", (ana.uid,))
     db.commit()
     assert sa.get(f"/projects/{P}/signature-book").status_code == 404  # beto sigue activo
     db.execute("UPDATE rf_users SET role='partner' WHERE id=?", (beto.uid,))
     db.commit()
-    # ahora ningun dueño es DRP activo: el superadmin gestiona y lo ve en la lista...
-    assert P in [p["id"] for p in sa.get("/projects").json()["projects"]]
+    # ahora ningun dueño es DRP activo: el superadmin gestiona y lo ve en la lista (completo)...
+    assert [p.get("solo_duenos") for p in sa.get("/projects").json()["projects"] if p["id"] == P] == [None]
     assert sa.get(f"/projects/{P}/signature-book").status_code == 200
     assert _set_owners(sa, carla.uid, None).status_code == 200
     # ...pero sigue sin ver documentos ni firmar
@@ -549,3 +550,104 @@ def test_interbloqueo_de_postgres_se_traduce_a_409():
     out = translate_db_error(_Exc("deadlock detected"))
     assert out is not None and out.status_code == 409 and "reintent" in out.detail
     assert translate_db_error(ValueError("otro")) is None  # control: no disfraza cualquier error
+
+
+# ── Fila mínima «solo dueños» para el superadministrador (opción A) ──────────────────────────
+
+FILA_MINIMA = {"id", "display_name", "solo_duenos", "owners"}
+
+
+def _fila(c, pid=P):
+    return next((p for p in c.get("/projects?include_archived=true").json()["projects"] if p["id"] == pid), None)
+
+
+def test_superadmin_ve_fila_minima_de_privado_con_dueno(proyecto, sa, ana, beto):
+    fila = _fila(sa)
+    assert fila is not None
+    assert set(fila) == FILA_MINIMA  # conjunto exacto: nada de estado, conteos, firmantes ni contenido
+    assert fila["solo_duenos"] is True and fila["id"] == P
+    assert {o["username"] for o in fila["owners"]} == {"ana-drp", "beto-drp"}
+    assert all(set(o) == {"username", "display_name"} for o in fila["owners"])
+
+
+def test_superadmin_reasigna_y_quita_duenos_desde_la_fila(proyecto, sa, ana, beto, carla):
+    assert _fila(sa)["solo_duenos"] is True
+    assert sa.get(f"/projects/{P}/owners").status_code == 200
+    assert _set_owners(sa, carla.uid, None).status_code == 200
+    assert [o["username"] for o in _fila(sa)["owners"]] == ["carla-drp"]
+    assert _set_owners(sa, None, None).status_code == 200
+    # sin dueño: vuelve a ser un proyecto normal para el superadmin (no fila mínima)
+    fila = _fila(sa)
+    assert fila is not None and "solo_duenos" not in fila
+
+
+def test_superadmin_sigue_sin_acceso_a_ningun_endpoint_del_proyecto(proyecto, sa):
+    assert _fila(sa)["solo_duenos"] is True
+    q = f"/projects/{P}"
+    d = f"{q}/documents/{D}"
+    casos = [
+        ("get", d, None), ("get", f"{d}/original", None),
+        ("get", f"{d}/signed-render", None), ("get", f"{d}/grants", None),
+        ("get", f"{d}/people-book", None), ("get", f"{d}/comments", None),
+        ("get", f"{d}/review-signatures", None), ("get", f"{d}/approval-round", None),
+        ("get", f"{q}/audit-log", None),
+        ("get", f"{q}/signature-book", None), ("get", f"{q}/book-package", None),
+        ("put", d, {"json_data": SAMPLE_JSON}), ("delete", d, None),
+        ("patch", f"{q}/documents/order", {"doc_types": [D]}),
+        ("post", f"{d}/reopen", {"reason": "prueba"}), ("post", f"{d}/push-to-validacion", {}),
+        ("post", f"{d}/sections/x/comments", {"content": "hola"}),
+        ("patch", f"{d}/sections/x/comments/1/resolve", {}),
+        ("post", f"{d}/review-signatures", {"pin": "9999", "content_fingerprint": "x"}),
+        ("post", f"{d}/close-review", {"pin": "9999"}),
+        ("post", f"{d}/approval-round", {"signers": []}),
+        ("post", f"{d}/approval-round/sign", {"pin": "9999", "justification_text": "ok", "content_fingerprint": "x"}),
+        ("patch", f"{q}/close", None), ("patch", f"{q}/archive", None), ("patch", f"{q}/reopen", None),
+        ("patch", f"{q}/display-name", {"display_name": "Otro"}),
+        ("patch", f"{q}/branding", {"partner_name": "X"}),
+        ("delete", q, None),
+    ]
+    # el listado de documentos responde 200 pero VACÍO (comportamiento existente: filtra por acceso)
+    r = sa.get(f"{q}/documents")
+    assert r.status_code == 200 and r.json()["documents"] == []
+    r = sa.get(f"{q}/dossier")  # idem: 200 sin documentos ni datos del proyecto
+    assert r.status_code == 200 and r.json()["documents"] == [] and set(r.json()) == {"ok", "stale_comment_days", "documents"}
+    for metodo, url, body in casos:
+        kw = {"json": body} if body is not None else {}
+        r = getattr(sa, metodo)(url, **kw)
+        assert r.status_code in (403, 404), (metodo, url, r.status_code, r.text)
+    # el proyecto y sus dueños siguen intactos tras todos los intentos
+    assert get_db().execute("SELECT COUNT(*) c FROM rf_documents WHERE project_id=?", (P,)).fetchone()["c"] == 1
+    fila = get_db().execute("SELECT status, display_name FROM rf_projects WHERE id=?", (P,)).fetchone()
+    assert fila["status"] == "active" and fila["display_name"] != "Otro"
+
+
+def test_otros_roles_no_ven_la_fila_y_el_dueno_ve_todo(proyecto, sa, ana, beto, carla):
+    for c in (carla,):  # DRP común no dueño
+        assert _fila(c) is None
+        assert c.get(f"/projects/{P}/documents").json()["documents"] == []
+        assert c.get(f"/projects/{P}/documents/{D}").status_code == 404
+    # partner y cliente (sin grants en el proyecto)
+    for rol in ("partner", "cliente"):
+        r = sa.post("/users", json={"username": f"{rol}-x", "email": f"{rol}-x@example.com",
+                                     "display_name": rol, "role": rol})
+        assert r.status_code == 200, r.text
+        cli = TestClient(app)
+        tok = r.json()["invite_link"].split("token=")[-1]
+        assert cli.post("/invite/accept", json={"token": tok, "password": "password123", "pin": "4444"}).status_code == 200
+        lista = cli.get("/projects?include_archived=true")
+        assert lista.status_code == 200
+        assert all(p["id"] != P for p in lista.json()["projects"])
+        assert not any(p.get("solo_duenos") for p in lista.json()["projects"])
+    # control positivo: el dueño ve su proyecto completo, no la fila mínima
+    fila = _fila(ana)
+    assert fila is not None and "solo_duenos" not in fila and fila["is_owner"] is True
+    assert ana.get(f"/projects/{P}/documents").status_code == 200
+    assert ana.get(f"/projects/{P}/dossier").status_code == 200
+
+
+def test_fila_minima_no_aplica_a_privado_con_dueno_inactivo_ni_a_publicos(proyecto, sa, ana, beto):
+    _push("proj-publico")  # el puente crea privados; uno público se crea a mano
+    get_db().execute("UPDATE rf_projects SET is_private=0 WHERE id=?", ("proj-publico",))
+    get_db().commit()
+    fila = _fila(sa, "proj-publico")
+    assert fila is not None and "solo_duenos" not in fila and "status" in fila

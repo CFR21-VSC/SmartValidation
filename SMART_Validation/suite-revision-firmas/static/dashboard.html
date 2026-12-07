@@ -395,10 +395,12 @@ function _fillOwnerSelect(sel, candidates, currentId, currentOwners) {
         sel.value = currentId && candidates.some(c => c.id === currentId) ? currentId : '';
     }
 }
-async function openOwnersModal() {
+let ownersTargetProject = null;
+async function openOwnersModal(pid) {
+    ownersTargetProject = (typeof pid === 'string' && pid) ? pid : selectedProject;
     const errorBox = document.getElementById('owners-error');
     errorBox.classList.remove('visible');
-    const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/owners`);
+    const { status, data } = await apiFetch(`/projects/${encodeURIComponent(ownersTargetProject)}/owners`);
     if (status !== 200 || !data.ok) {
         showToast((data && data.error) || 'No se pudieron leer los dueños', true);
         return;
@@ -424,7 +426,7 @@ document.getElementById('owners-save').addEventListener('click', async () => {
     }
     const btn = document.getElementById('owners-save');
     btn.disabled = true;
-    const { status, data } = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/owners`, {
+    const { status, data } = await apiFetch(`/projects/${encodeURIComponent(ownersTargetProject)}/owners`, {
         method: 'PUT',
         body: {
             owner_user_id: document.getElementById('owners-select-1').value || null,
@@ -750,7 +752,7 @@ async function restoreLastDocument() {
     let last = null;
     try { last = JSON.parse(localStorage.getItem('rf_last_doc') || 'null'); } catch (e) {}
     if (!last || !last.project) return;
-    if (!projects.some(p => p.id === last.project)) return; // ya no existe / no visible
+    if (!projects.some(p => p.id === last.project && !p.solo_duenos)) return; // ya no existe / no visible
     lastDocType = last.doc || null;
     lastDocProject = last.project;
     await selectProject(last.project, true);
@@ -793,6 +795,11 @@ async function loadProjects() {
     } else {
         projects = [];
     }
+    if (selectedProject && !projects.some(p => p.id === selectedProject && !p.solo_duenos)) {
+        // El proyecto abierto dejó de ser navegable (p. ej. se le asignó dueño): se cierra la vista.
+        selectedProject = null;
+        currentDocuments = [];
+    }
     renderProjectList();
 }
 
@@ -808,16 +815,40 @@ function renderProjectList() {
         return;
     }
     const statusLabel = { active: '', closed: ' · cerrado', archived: ' · archivado' };
-    projectListEl.innerHTML = visible.map(p => `
-        <div class="rf-project-item" data-project="${escHtml(p.id)}"
-             style="padding:10px 12px; border-radius:6px; cursor:pointer; margin-bottom:4px;
-                    ${p.id === selectedProject ? 'background:rgba(200,146,26,.15); color:var(--gold);' : 'color:var(--text);'}">
-            ${p.is_private ? '🔒 ' : ''}${escHtml(p.display_name || p.id)}<span style="color:var(--text-muted); font-size:11px;">${statusLabel[p.status] || ''}</span>
-        </div>
-    `).join('');
-
-    projectListEl.querySelectorAll('.rf-project-item').forEach(el => {
-        el.addEventListener('click', () => selectProject(el.dataset.project));
+    projectListEl.textContent = '';
+    visible.forEach(p => {
+        const el = document.createElement('div');
+        el.style.cssText = 'padding:10px 12px; border-radius:6px; margin-bottom:4px;';
+        if (p.solo_duenos) {
+            // Privado con dueño: el superadministrador solo gestiona dueños; no es navegable.
+            el.className = 'rf-project-item rf-project-owners-only';
+            el.style.color = 'var(--text-muted)';
+            const name = document.createElement('div');
+            name.textContent = '🔒 ' + (p.display_name || p.id);
+            const note = document.createElement('div');
+            note.style.cssText = 'font-size:11px; margin:2px 0 6px;';
+            note.textContent = 'Privado — solo gestión de dueños';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'rf-btn-secondary btn-owners-only';
+            btn.style.cssText = 'padding:3px 8px; font-size:11px;';
+            btn.textContent = '👥 Dueños';
+            btn.addEventListener('click', (ev) => { ev.stopPropagation(); openOwnersModal(p.id); });
+            el.append(name, note, btn);
+        } else {
+            el.className = 'rf-project-item';
+            el.dataset.project = p.id;
+            el.style.cursor = 'pointer';
+            el.style.color = p.id === selectedProject ? 'var(--gold)' : 'var(--text)';
+            if (p.id === selectedProject) el.style.background = 'rgba(200,146,26,.15)';
+            el.textContent = (p.is_private ? '🔒 ' : '') + (p.display_name || p.id);
+            const st = document.createElement('span');
+            st.style.cssText = 'color:var(--text-muted); font-size:11px;';
+            st.textContent = statusLabel[p.status] || '';
+            el.appendChild(st);
+            el.addEventListener('click', () => selectProject(el.dataset.project));
+        }
+        projectListEl.appendChild(el);
     });
 }
 
@@ -914,7 +945,7 @@ function renderMain() {
         document.getElementById('btn-rename-project').addEventListener('click', openRenameProjectModal);
         document.getElementById('btn-project-branding').addEventListener('click', openBrandingModal);
         const ownersBtn = document.getElementById('btn-project-owners');
-        if (ownersBtn) ownersBtn.addEventListener('click', openOwnersModal);
+        if (ownersBtn) ownersBtn.addEventListener('click', () => openOwnersModal(selectedProject));
         const toggleBtn = document.getElementById('toggle-load-form');
         if (toggleBtn) toggleBtn.addEventListener('click', () => { showLoadForm = !showLoadForm; prefillDocType = null; renderMain(); });
 
