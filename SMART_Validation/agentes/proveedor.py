@@ -21,9 +21,11 @@ MENSAJES = {
 class ErrorProveedor(Exception):
     """codigo: sin_clave | autenticacion | limite | conexion | rechazo | cortada | sdk_ausente | otro"""
 
-    def __init__(self, codigo: str, mensaje: str | None = None):
+    def __init__(self, codigo: str, mensaje: str | None = None, *, tokens_entrada: int = 0, tokens_salida: int = 0):
         self.codigo = codigo if codigo in MENSAJES else "otro"
         self.mensaje = mensaje or MENSAJES[self.codigo]
+        self.tokens_entrada = tokens_entrada   # lo ya gastado cuando la respuesta llegó cortada o rechazada
+        self.tokens_salida = tokens_salida
         super().__init__(self.mensaje)
 
 
@@ -73,15 +75,15 @@ class ProveedorAnthropic:
         except Exception:  # APIError y cualquier otra: sin detalles hacia afuera
             raise ErrorProveedor("otro") from None
 
-        if resp.stop_reason == "refusal":
-            raise ErrorProveedor("rechazo")
-        if resp.stop_reason == "max_tokens":
-            raise ErrorProveedor("cortada")
-        texto = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         u = resp.usage
         entrada = ((u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
                    + (getattr(u, "cache_read_input_tokens", 0) or 0))
-        return Respuesta(texto, entrada, u.output_tokens or 0, resp.stop_reason or "")
+        salida = u.output_tokens or 0
+        if resp.stop_reason not in ("end_turn", "stop_sequence"):   # nunca se valida un texto incompleto
+            codigo = {"refusal": "rechazo", "max_tokens": "cortada"}.get(resp.stop_reason, "otro")
+            raise ErrorProveedor(codigo, tokens_entrada=entrada, tokens_salida=salida)
+        texto = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
+        return Respuesta(texto, entrada, salida, resp.stop_reason)
 
 
 TOKENS_SIMULADOS = (1000, 300)  # (entrada, salida) por llamada simulada
@@ -103,7 +105,8 @@ class ProveedorSimulado:
             raise ErrorProveedor("otro", "El guion simulado se agotó.")
         paso = self._guion.pop(0)
         if isinstance(paso, dict) and "_error" in paso:
-            raise ErrorProveedor(paso["_error"])
+            raise ErrorProveedor(paso["_error"], tokens_entrada=int(paso.get("tokens_entrada") or 0),
+                                 tokens_salida=int(paso.get("tokens_salida") or 0))
         texto = paso if isinstance(paso, str) else json.dumps(paso, ensure_ascii=False)
         return Respuesta(texto, TOKENS_SIMULADOS[0], TOKENS_SIMULADOS[1], "end_turn")
 

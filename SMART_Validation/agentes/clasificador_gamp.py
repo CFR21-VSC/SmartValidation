@@ -70,6 +70,8 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         except Exception as e:
             codigo = getattr(e, "codigo", "otro")
             mensaje = getattr(e, "mensaje", None) or "Falló la consulta al proveedor de IA."
+            uso["tokens_entrada"] += int(getattr(e, "tokens_entrada", 0) or 0)   # lo gastado en una respuesta cortada cuenta
+            uso["tokens_salida"] += int(getattr(e, "tokens_salida", 0) or 0)
             return _resultado("error_proveedor", uso=cerrar(),
                               error={"codigo": codigo, "mensaje": mensaje, "campos_fallidos": []})
         uso["tokens_entrada"] += resp.tokens_entrada

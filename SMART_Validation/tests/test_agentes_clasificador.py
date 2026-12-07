@@ -214,6 +214,50 @@ def test_anthropic_stop_reason(monkeypatch, stop, codigo):
     assert e.value.codigo == codigo
 
 
+@pytest.mark.parametrize("stop,codigo", [("refusal", "rechazo"), ("max_tokens", "cortada"), ("pause_turn", "otro"),
+                                         ("tool_use", "otro"), ("model_context_window_exceeded", "otro"), (None, "otro")])
+def test_anthropic_corte_conserva_los_tokens_gastados(monkeypatch, stop, codigo):
+    monkeypatch.setitem(sys.modules, "anthropic", _sdk_falso(_resp(stop=stop, ent=900, sal=6000, cc=10, cl=20)))
+    with pytest.raises(ErrorProveedor) as e:
+        _pedir(ProveedorAnthropic("sk-falsa"))
+    assert e.value.codigo == codigo
+    assert (e.value.tokens_entrada, e.value.tokens_salida) == (930, 6000)
+
+
+def test_anthropic_stop_sequence_se_acepta(monkeypatch):
+    monkeypatch.setitem(sys.modules, "anthropic", _sdk_falso(_resp(stop="stop_sequence")))
+    assert _pedir(ProveedorAnthropic("sk-falsa")).stop_reason == "stop_sequence"
+
+
+def test_error_proveedor_tokens_por_defecto_cero():
+    e = ErrorProveedor("limite")
+    assert (e.tokens_entrada, e.tokens_salida) == (0, 0)
+
+
+def test_simulado_puede_guionar_un_error_con_tokens():
+    p = ProveedorSimulado([{"_error": "cortada", "tokens_entrada": 900, "tokens_salida": 6000}])
+    with pytest.raises(ErrorProveedor) as e:
+        p.pedir(sistema="s", usuario="u", esquema={}, modelo="m", max_tokens=1, esfuerzo="low")
+    assert (e.value.codigo, e.value.tokens_entrada, e.value.tokens_salida) == ("cortada", 900, 6000)
+
+
+def test_clasificar_suma_los_tokens_de_una_respuesta_cortada(guia):
+    p = ProveedorSimulado([{"_error": "cortada", "tokens_entrada": 900, "tokens_salida": 6000}])
+    r = clasificador_gamp.clasificar(DESCRIPCION, p)
+    assert r["resultado"] == "error_proveedor" and r["error"]["codigo"] == "cortada"
+    assert (r["uso"]["tokens_entrada"], r["uso"]["tokens_salida"]) == (900, 6000)
+    assert r["uso"]["costo_usd"] == config.costo_usd("claude-sonnet-5-5", 900, 6000) > 0
+
+
+def test_clasificar_suma_tokens_del_primer_intento_y_del_segundo_cortado(guia):
+    mala = salida_buena(guia, Q1={"opcion": "otra"})
+    p = ProveedorSimulado([mala, {"_error": "rechazo", "tokens_entrada": 50, "tokens_salida": 7}])
+    r = clasificador_gamp.clasificar(DESCRIPCION, p)
+    assert r["error"]["codigo"] == "rechazo" and r["uso"]["intentos"] == 2
+    assert r["uso"]["tokens_entrada"] == proveedor.TOKENS_SIMULADOS[0] + 50
+    assert r["uso"]["tokens_salida"] == proveedor.TOKENS_SIMULADOS[1] + 7
+
+
 def test_anthropic_sdk_ausente(monkeypatch):
     monkeypatch.setitem(sys.modules, "anthropic", None)
     with pytest.raises(ErrorProveedor) as e:
