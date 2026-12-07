@@ -176,6 +176,32 @@ def test_cita_vacia_con_opcion_distinta_de_sin_dato(guia):
     assert fallidos == ["respuestas[Q1].cita"]
 
 
+@pytest.mark.parametrize("cita", ["a", ".", "   ", "e", "programa de"])
+def test_cita_trivial_o_corta_es_fallida(guia, cita):
+    # fragmento real de la descripción pero con menos de 15 caracteres o menos de 3 palabras: no sostiene nada
+    s = _salida_completa(guia, Q1={"opcion": "software", "cita": cita})
+    _, fallidos = contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)
+    assert fallidos == ["respuestas[Q1].cita"], cita
+
+
+def test_cita_con_dos_palabras_largas_es_fallida(guia):
+    s = _salida_completa(guia, Q1={"opcion": "software", "cita": "establecimientos farmacéuticos"})
+    descripcion = DESCRIPCION + " Los establecimientos farmacéuticos lo usan."
+    _, fallidos = contrato_gamp.validar_salida(_texto(s), guia, descripcion)
+    assert fallidos == ["respuestas[Q1].cita"]
+
+
+def test_cita_valida_justa_en_el_limite(guia):
+    assert (config.CITA_MIN, config.CITA_MIN_PALABRAS) == (15, 3)
+    descripcion = DESCRIPCION + " Texto ab cd efghijklm final."
+    justa = "ab cd efghijklm"                  # 15 caracteres y 3 palabras
+    assert len(justa) == 15 and len(justa.split()) == 3
+    s = _salida_completa(guia, Q1={"opcion": "software", "cita": justa})
+    assert contrato_gamp.validar_salida(_texto(s), guia, descripcion)[1] == []
+    s = _salida_completa(guia, Q1={"opcion": "software", "cita": justa[:14]})   # un caracter menos
+    assert contrato_gamp.validar_salida(_texto(s), guia, descripcion)[1] == ["respuestas[Q1].cita"]
+
+
 def test_cita_que_no_esta_en_la_descripcion(guia):
     s = _salida_completa(guia, Q1={"opcion": "software", "cita": "usa un sistema de nube dedicado"})
     _, fallidos = contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)

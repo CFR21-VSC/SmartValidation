@@ -11,6 +11,8 @@ ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000}
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
 FUNDAMENTO_MAX, CITA_MAX = 300, 200
+CITA_MIN, CITA_MIN_PALABRAS = 15, 3             # una cita con menos que esto no sostiene una respuesta
+MAX_CAMPOS_FALLIDOS = 60
 
 
 def modelo_de(agente: str) -> str:

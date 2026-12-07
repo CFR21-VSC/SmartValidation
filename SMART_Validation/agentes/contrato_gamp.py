@@ -1,5 +1,6 @@
 """Contrato del clasificador: valida lo que entra, arma el esquema y valida lo que devuelve el modelo."""
 import json
+import re
 
 from . import config
 
@@ -52,8 +53,15 @@ def esquema_salida(guia: dict) -> dict:
     }
 
 
+_PALABRA = re.compile(r"[^\W_]+")
+
+
 def _normalizar(texto: str) -> str:
     return " ".join(texto.split()).lower()
+
+
+def _cita_sustancial(cita_norm: str) -> bool:
+    return len(cita_norm) >= config.CITA_MIN and len(_PALABRA.findall(cita_norm)) >= config.CITA_MIN_PALABRAS
 
 
 def validar_salida(texto: str, guia: dict, descripcion: str) -> tuple[dict, list[str]]:
@@ -103,8 +111,10 @@ def validar_salida(texto: str, guia: dict, descripcion: str) -> tuple[dict, list
                 if opcion == "sin_dato":
                     if c:
                         malos.append("cita")
-                elif not c or _normalizar(c) not in descripcion_norm:
-                    malos.append("cita")
+                else:
+                    c_norm = _normalizar(c)
+                    if not _cita_sustancial(c_norm) or c_norm not in descripcion_norm:
+                        malos.append("cita")
         for campo in malos:
             fallar(f"respuestas[{qid}].{campo}")
         if not malos:
