@@ -410,7 +410,22 @@
         return '';
     }
 
+    // Un libro a la vez: un segundo clic mientras se arma lanzaria otra compilacion encima de la primera. Se libera siempre
+    // al terminar, con o sin error.
+    let _libroEnCurso = false;
+    function avisarFallo(mensaje) {
+        const texto = 'No se pudo generar el libro. ' + mensaje;
+        if (typeof global.drpAlert === 'function') global.drpAlert(texto.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), 'Error al generar el libro', 'error');
+        else alert(texto);
+    }
+
     async function runBookWithLoading(tomo, mode) {
+        if (_libroEnCurso) return;
+        _libroEnCurso = true;
+        try { await _armarLibro(tomo, mode); } finally { _libroEnCurso = false; }
+    }
+
+    async function _armarLibro(tomo, mode) {
         let pkg = (global.packageDocs || []).slice(); // copia para no mutar el original
         if (!Array.isArray(pkg) || pkg.length === 0) {
             alert('No hay paquete documental cargado.');
@@ -489,7 +504,9 @@
                 coverFechaCierre: coverCfg.fechaCierre || '',
                 coverResponsable: coverCfg.responsable || '',
                 coverLogoDataUrl: coverCfg.logoDataUrl || null,
-                compiladoPor:     await usuarioDeLaSesion()
+                compiladoPor:     await usuarioDeLaSesion(),
+                // El avance de book-builder (acomodando paginas, 1ra y 2da pasada) se ve en el mismo modal
+                onProgress:       (texto) => VS.bookLoading.step('pdf', texto)
             };
             await VS.bookBuilder.generate(pkg, opts);
 
@@ -499,7 +516,7 @@
         } catch (e) {
             console.error('[book-preview]', e);
             VS.bookLoading.hide();
-            alert('Error generando libro:\n\n' + e.message);
+            avisarFallo((e && e.message) ? e.message : String(e));
         }
     }
 
