@@ -79,13 +79,13 @@ def validar_salida(texto: str, guia: dict, descripcion: str) -> tuple[dict, list
     fallidos: list = []
 
     def fallar(etiqueta):
-        if etiqueta not in fallidos:
+        if etiqueta not in fallidos and len(fallidos) < config.MAX_CAMPOS_FALLIDOS:
             fallidos.append(etiqueta)
 
     for fila in datos["respuestas"]:
         qid = fila.get("pregunta_id") if isinstance(fila, dict) else None
         if not isinstance(qid, str) or qid not in por_id:
-            fallar(f"respuestas[{qid if isinstance(qid, str) else '?'}]")
+            fallar("respuestas[?]")   # nunca se copia lo que mandó el modelo: la etiqueta viaja al reintento, al cliente y a la base
             continue
         if qid in vistas:
             fallar(f"respuestas[{qid}]")
