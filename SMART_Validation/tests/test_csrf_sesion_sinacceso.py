@@ -80,13 +80,19 @@ def srv():
 
 # ───────── A. isSuperadmin ─────────
 
-@pytest.mark.parametrize("u,esperado", [("sup", True), ("adm", False), ("aud", False), ("cli", False)])
+@pytest.mark.parametrize("u,esperado", [("sup", True), ("adm", False), ("aud", False)])
 def test_session_y_me_informan_isSuperadmin(srv, u, esperado):
     se = _ses(srv, u)
     s1 = se.get(srv.base + "/auth/session", timeout=10).json()
     assert s1["isSuperadmin"] is esperado
     m = se.get(srv.base + "/api/me", timeout=10).json()
     assert m["isSuperadmin"] is esperado
+
+
+def test_sesion_de_cliente_no_informa_nada(srv):
+    se = _ses(srv, "cli")
+    assert se.get(srv.base + "/auth/session", timeout=10).status_code == 401
+    assert se.get(srv.base + "/api/me", timeout=10).status_code == 401
 
 
 def test_isSuperadmin_en_modo_sin_login_es_false():
@@ -244,18 +250,14 @@ def test_csrf_origen_publico_configurado_en_produccion_pasa():
 
 # ───────── C. cliente sin FIRMAS_BASE_URL ─────────
 
-def test_cliente_sin_firmas_url_no_entra_en_bucle(srv):
+def test_cliente_sin_firmas_url_va_al_login(srv):
+    # la sesion de cliente ya no es valida: ni marco ni /sin-acceso.html; se vuelve al login (sin bucle)
     se = _ses(srv, "cli")
-    r = se.get(srv.base + "/", allow_redirects=False, timeout=10)
-    assert r.status_code == 302 and r.headers["Location"] == "/sin-acceso.html"
-    r = se.get(srv.base + "/", timeout=10)                      # siguiendo redirecciones termina en 200
-    assert r.status_code == 200 and r.url.endswith("/sin-acceso.html")
-    assert "Cerrar sesión" in r.text and "portal de firmas" in r.text.lower()
-    assert not re.search(r"<script(?![^>]*\ssrc=)", r.text, re.I)     # sin scripts inline
-    assert not re.search(r"\son[a-z]+\s*=", r.text, re.I)             # sin manejadores inline
-    for ruta in re.findall(r'(?:href|src)="(/[^"]+)"', r.text):
-        assert se.get(srv.base + ruta, timeout=10).status_code == 200, ruta   # sus recursos son accesibles
-    assert se.get(srv.base + "/app.html", allow_redirects=False, timeout=10).headers["Location"] == "/sin-acceso.html"
+    for ruta in ("/", "/app.html"):
+        r = se.get(srv.base + ruta, allow_redirects=False, timeout=10)
+        assert r.status_code == 302 and r.headers["Location"] == "/login.html", (ruta, r.status_code)
+    r = se.get(srv.base + "/", timeout=10)                      # siguiendo redirecciones termina en el login
+    assert r.status_code == 200 and r.url.endswith("/login.html")
 
 
 def test_sin_acceso_no_es_publico_ni_expone_datos(srv):
@@ -263,14 +265,14 @@ def test_sin_acceso_no_es_publico_ni_expone_datos(srv):
     assert r.status_code == 302 and "login" in r.headers["Location"]
 
 
-def test_cliente_con_firmas_url_va_a_firmas():
+def test_cliente_con_firmas_url_tambien_va_al_login():
     d = _tmp("csrfc_")
     s = Srv(d, AUTH_SECRET_KEY="t" * 40, FIRMAS_BASE_URL="http://127.0.0.1:9")
     try:
         _siembra(s, [("cli", "client", False)])
         se = sesion_directa(s.base, s.db_path, "t" * 40, "cli")   # el cliente ya no ingresa por /auth/login
         r = se.get(s.base + "/", allow_redirects=False, timeout=10)
-        assert r.status_code == 302 and r.headers["Location"] == "http://127.0.0.1:9"
+        assert r.status_code == 302 and r.headers["Location"] == "/login.html"
     finally:
         s.stop()
         shutil.rmtree(d, ignore_errors=True)

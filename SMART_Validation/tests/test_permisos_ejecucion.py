@@ -185,7 +185,7 @@ def test_analista_registra_y_auditor_no(ent):
     assert _estado_ejec(ent, P1) == antes
 
 
-def test_cliente_y_ajeno_reciben_404_sin_acceso(ent):
+def test_cliente_recibe_401_y_ajeno_404_sin_acceso(ent):
     for u in ("cli_a", "adm_b"):
         for metodo, ruta, cuerpo in (
                 ("GET", f"/api/projects/{P1}/executions", None),
@@ -193,6 +193,9 @@ def test_cliente_y_ajeno_reciben_404_sin_acceso(ent):
                 ("GET", f"/api/projects/{P1}/evidence/{CID}", None),
                 ("GET", f"/api/projects/{P1}/execution-report", None)):
             r = ent.llamar(u, metodo, ruta, cuerpo)
+            if u == "cli_a":          # sesion de cliente (preexistente): invalida, ni siquiera llega al proyecto
+                assert r.status_code == 401 and r.json()["ok"] is False, (u, ruta, r.status_code, r.text)
+                continue
             assert (r.status_code, _razon(r)) == (404, "sin_acceso"), (u, ruta, r.status_code, r.text)
             assert r.json() == {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"}
 
@@ -336,9 +339,10 @@ def test_notify_desvios_exige_proyecto(ent):
 
 
 def test_ruta_vieja_de_optimizar_evidencia_ya_no_existe(ent):
-    for u in ("adm_a", "ana_a", "aud_a", "cli_a"):
+    for u in ("adm_a", "ana_a", "aud_a"):
         r = ent.llamar(u, "POST", "/admin/evidence/optimize", {"projectId": P1})
         assert r.status_code in (403, 404), (u, r.status_code, r.text)
+    assert ent.llamar("cli_a", "POST", "/admin/evidence/optimize", {"projectId": P1}).status_code == 401
     r = ent.llamar("adm_a", "POST", "/admin/evidence/optimize", {"projectId": P1})
     assert r.status_code == 404, r.text
 
@@ -454,7 +458,7 @@ def test_sesion_movil_exige_permiso_sobre_el_proyecto(ent):
     r = ent.llamar("ana_a", "POST", "/sync/session", {"session_data": {"k": 1}})
     assert r.status_code == 200, r.text                                  # sin proyecto: usar_captura_movil
     r = ent.llamar("cli_a", "POST", "/sync/session", {"session_data": {"k": 1}})
-    assert (r.status_code, _razon(r)) == (403, "sin_permiso"), r.text
+    assert r.status_code == 401, r.text          # sesion de cliente: invalida
 
 
 # ───────────────────────── cruce de evidencia: las protecciones siguen ─────────────────────────

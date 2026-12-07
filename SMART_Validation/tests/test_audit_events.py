@@ -110,9 +110,14 @@ def test_admin_ve_eventos(srv):
 
 
 @pytest.mark.parametrize("ruta", ["/admin/audit-events", "/admin/audit-events/export"])
-@pytest.mark.parametrize("u", ["aud", "cli"])
-def test_auditor_y_cliente_403(srv, u, ruta):
-    assert get(srv, u=u, ruta=ruta).status_code == 403
+def test_auditor_403(srv, ruta):
+    assert get(srv, u="aud", ruta=ruta).status_code == 403
+
+
+@pytest.mark.parametrize("ruta", ["/admin/audit-events", "/admin/audit-events/export"])
+def test_sesion_de_cliente_rechazada_401(srv, ruta):
+    # los clientes ya no entran a SMART Validation: su sesion preexistente es invalida (401), no 403
+    assert get(srv, u="cli", ruta=ruta).status_code == 401
 
 
 @pytest.mark.parametrize("ruta", ["/admin/audit-events", "/admin/audit-events/export"])

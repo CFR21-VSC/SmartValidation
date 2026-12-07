@@ -109,9 +109,9 @@ def test_admin_registra_y_el_usuario_sale_de_la_sesion(entorno):
 
 
 # modelo nuevo (accion registrar_ejecucion: administrador y analista miembros; el analista tambien genera el AEX, ver
-# test_permisos_rutas_proyecto): el auditor ve el proyecto pero no registra: 403; un cliente,
-# con o sin fila, y quien no es miembro reciben 404 sin_acceso)
-@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("aud", 403), ("cread", 404), ("cnone", 404), ("sin_sesion", 401)])
+# test_permisos_rutas_proyecto): el auditor ve el proyecto pero no registra: 403; una sesion de cliente
+# (preexistente, con o sin fila) se rechaza como sesion invalida: 401)
+@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("aud", 403), ("cread", 401), ("cnone", 401), ("sin_sesion", 401)])
 def test_permisos_por_rol(entorno, rol, esperado):
     s, ses = entorno
     n0 = len(_eventos(s))
@@ -123,7 +123,8 @@ def test_permisos_por_rol(entorno, rol, esperado):
 def test_proyecto_ajeno_sin_acceso(entorno):
     s, ses = entorno
     n0 = len(_eventos(s))
-    assert _post(ses["cread"], s, PB, _cuerpo()).status_code == 404
+    assert _post(ses["cread"], s, PB, _cuerpo()).status_code == 401      # sesion de cliente: 401
+    assert _post(ses["aud"], s, PB, _cuerpo()).status_code == 404        # control: miembro de otro proyecto -> 404 sin_acceso
     assert _post(ses["adm"], s, "no-es-un-proyecto", _cuerpo()).status_code == 404
     assert len(_eventos(s)) == n0
 

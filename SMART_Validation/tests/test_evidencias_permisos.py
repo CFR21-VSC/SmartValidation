@@ -167,13 +167,14 @@ ESCR = [e[0] for e in _escrituras()]
 LECT = [e[0] for e in _lecturas()]
 
 # rol -> (codigo esperado en escritura, codigo esperado en lectura sobre A)
-# Antes: aud 403/200, cread 403/200, csign 403/200, cnone 403/403. Ahora los clientes quedan fuera (404 sin_acceso).
+# Antes: aud 403/200, cread 403/200, csign 403/200, cnone 403/403. Despues los clientes quedaron fuera (404 sin_acceso).
+# Ahora una sesion de cliente (preexistente) se rechaza como sesion invalida: 401 en toda ruta, igual que sin sesion.
 MATRIZ = {
     "adm":        (200, 200),
     "aud":        (403, 200),
-    "cread":      (404, 404),
-    "csign":      (404, 404),
-    "cnone":      (404, 404),
+    "cread":      (401, 401),
+    "csign":      (401, 401),
+    "cnone":      (401, 401),
     "sin_sesion": (401, 401),
 }
 # el auditor lee solo el reporte y la evidencia: ejecuciones y fotos son del espacio de ejecucion (antes 200)
@@ -208,10 +209,6 @@ def test_matriz_lectura(limpio, rol, nombre):
         esperado = 403
     _, metodo, ruta, cuerpo = next(e for e in _lecturas() if e[0] == nombre)
     r = _pedir(ses[rol], s, metodo, ruta, cuerpo)
-    if nombre == "batch_global" and rol in ("cread", "csign", "cnone"):
-        # diseno existente: el batch global omite los ids ajenos (null) en vez de abortar el pedido
-        assert r.status_code == 200 and r.json()["results"][A_IMG] is None, r.text
-        return
     assert r.status_code == esperado, (rol, nombre, r.status_code, r.text[:200])
 
 
@@ -219,7 +216,7 @@ def test_lectura_devuelve_los_datos_a_quien_corresponde(limpio):
     s, ses = limpio
     # antes: el cliente con fila leia la imagen (200) y el auditor las ejecuciones (200)
     r = ses["cread"].get(f"{s.base}/api/projects/{PA}/evidence/{A_IMG}", timeout=10)
-    assert r.status_code == 404 and r.json()["reason"] == "sin_acceso"
+    assert r.status_code == 401 and "data" not in r.json()      # sesion de cliente: rechazada antes de mirar el proyecto
     r = ses["aud"].get(f"{s.base}/api/projects/{PA}/evidence/{A_IMG}", timeout=10)
     assert r.status_code == 200 and r.json()["data"] == A_DATA
     r = ses["aud"].get(f"{s.base}/api/projects/{PA}/executions", timeout=10)
@@ -232,10 +229,10 @@ def test_cliente_con_acceso_a_A_no_toca_B_ni_lee_B(limpio):
     s, ses = limpio
     antes = _estado(s)
     for rol in ("cread", "csign"):
-        # antes 403 "Acceso denegado"; ahora 404 sin_acceso (un proyecto ajeno responde igual que uno inexistente)
-        assert ses[rol].get(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", timeout=10).status_code == 404
-        assert ses[rol].post(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", json={"data": ATACANTE}, timeout=10).status_code == 404
-        assert ses[rol].delete(f"{s.base}/api/projects/{PB}/evidence", timeout=10).status_code == 404
+        # antes 403 y luego 404 sin_acceso; ahora la sesion de cliente se rechaza entera (401)
+        assert ses[rol].get(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", timeout=10).status_code == 401
+        assert ses[rol].post(f"{s.base}/api/projects/{PB}/evidence/{B_IMG}", json={"data": ATACANTE}, timeout=10).status_code == 401
+        assert ses[rol].delete(f"{s.base}/api/projects/{PB}/evidence", timeout=10).status_code == 401
     assert _estado(s) == antes
 
 

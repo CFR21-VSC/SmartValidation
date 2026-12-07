@@ -442,6 +442,8 @@ def _backfill_snapshot_stamp(db):
 ROLES_VALIDOS = ("admin", "analyst", "auditor", "client")
 ROLES_DE_TRABAJO = frozenset({"admin", "analyst", "auditor"})
 ROLES_CON_CLAVE = ROLES_DE_TRABAJO        # usan contrasena; "client" usa PIN
+_MSG_ROL_CLIENTE = ("El rol Cliente ya no se asigna: los clientes no ingresan a SMART Validation "
+                    "(su acceso es por la Suite de Firmas). Elegí admin, analyst o auditor.")
 TIPOS_PROTOCOLO = frozenset({"PIQ", "POQ", "PPQ", "EVPROT"})
 
 ACCIONES_PROYECTO = frozenset({
@@ -1978,6 +1980,10 @@ def _validate_token_against_db(payload: dict) -> dict:
     ).fetchone()
     if not row or not row["is_active"] or row["role"] != payload["r"]:
         return {}
+    # Los clientes ya no ingresan a SMART Validation: una sesion de cliente emitida antes del cambio
+    # se trata como invalida en TODAS las rutas (falla cerrada). El rol sale de la base, no del token.
+    if row["role"] == "client":
+        return {}
     nonce = payload.get("n")
     if nonce:
         sess = db.execute("SELECT nonce FROM auth_sessions WHERE nonce=?", (nonce,)).fetchone()
@@ -2210,6 +2216,38 @@ def _check_auth(handler) -> dict:
     if not config._AUTH_SECRET:
         return {}  # denegar — no auto-abrir si falta la clave por accidente
     return _validate_token_against_db(_decode_token(_get_token(handler)))
+
+
+_CLIENTE_SESION_AVISADA: dict = {}      # usuario -> ultimo registro en bitacora (evita inundarla)
+_CLIENTE_SESION_AVISO_CADA = 3600.0
+
+
+def _sesion_de_cliente_rechazada(handler) -> str:
+    """Si la cookie trae una sesion firmada y vigente de una cuenta con rol client, devuelve su usuario
+    (y lo deja en la bitacora a lo sumo una vez por hora y por usuario); si no, ''. Solo se llama desde
+    /auth/session: asi el rechazo central de _check_auth no escribe en la base por cada pedido."""
+    if not config._AUTH_SECRET:
+        return ""
+    payload = _decode_token(_get_token(handler))
+    if not payload:
+        return ""
+    db = _get_db()
+    row = db.execute("SELECT role FROM users WHERE username = ?", (payload.get("u"),)).fetchone()
+    if not row or row["role"] != "client":
+        return ""
+    usuario = str(payload["u"])
+    now = time.time()
+    if now - _CLIENTE_SESION_AVISADA.get(usuario, 0.0) >= _CLIENTE_SESION_AVISO_CADA:
+        if len(_CLIENTE_SESION_AVISADA) > 2000:
+            _CLIENTE_SESION_AVISADA.clear()
+        _CLIENTE_SESION_AVISADA[usuario] = now
+        db.execute("""
+            INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+            VALUES (NULL, NULL, ?, 'sesion_cliente_rechazada', ?, ?, ?)
+        """, (usuario, "Sesion de cliente rechazada: las cuentas de cliente no ingresan a SMART Validation",
+              handler._get_client_ip(), now))
+        db.commit()
+    return usuario
 
 
 def _is_auth_required() -> bool:
@@ -3500,7 +3538,6 @@ def _bootstrap_superadmin() -> None:
         sys.stderr.write(f"[superadmin] No se pudo marcar superadmin: {e}\n")
 
 
-_PROTECTED_USERNAME = "federicosucho"  # superusuario del sistema — indestructible
 _AUTH_SUPERSEDED = {"__superseded": True}  # sentinel: sesión válida pero reemplazada por nuevo login
 _SESSION_ACTIVITY: dict = {}  # nonce -> last_activity timestamp (idle timeout)
 _IDLE_TIMEOUT = 600            # 10 minutos en segundos
@@ -7457,7 +7494,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         username     = str(data.get("username", "")).strip().lower()
         display_name = str(data.get("display_name", "")).strip() or username
         email        = str(data.get("email", "")).strip().lower() or None
-        role         = str(data.get("role", "client")).strip()
+        role         = str(data.get("role", "")).strip()
         password     = str(data.get("password", "")).strip()
         pin          = str(data.get("pin", "")).strip()
 
@@ -7469,27 +7506,21 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {"ok": False, "error": f"display_name demasiado largo (máx {_MAX_DISPLAYNAME_LEN})"})
         if email and len(email) > _MAX_EMAIL_LEN:
             return self._send_json(400, {"ok": False, "error": f"email demasiado largo (máx {_MAX_EMAIL_LEN})"})
+        if role == "client":
+            return self._send_json(400, {"ok": False, "code": "rol_cliente_no_permitido", "error": _MSG_ROL_CLIENTE})
         if role not in ROLES_VALIDOS:
-            return self._send_json(400, {"ok": False, "error": "El rol debe ser admin, analyst, auditor o client"})
+            return self._send_json(400, {"ok": False, "error": "El rol debe ser admin, analyst o auditor"})
         if email and "@" not in email:
             return self._send_json(400, {"ok": False, "error": "email inválido"})
 
-        password_hash = None
-        pin_hash      = None
-
-        if role == "client":
-            if pin:
-                if len(pin) < _PIN_MIN_LEN or len(pin) > _PIN_MAX_LEN or not pin.isdigit():
-                    return self._send_json(400, {"ok": False, "error": f"PIN debe ser {_PIN_MIN_LEN}-{_PIN_MAX_LEN} dígitos numéricos"})
-                pin_hash = _pbkdf2_hash(pin)
-        else:
-            if not password:
-                return self._send_json(400, {"ok": False, "error": "password requerido para admin/analyst/auditor"})
-            if len(password) < 8:
-                return self._send_json(400, {"ok": False, "error": "password debe tener al menos 8 caracteres"})
-            if len(password) > 256:
-                return self._send_json(400, {"ok": False, "error": "password demasiado largo"})
-            password_hash = _pbkdf2_hash(password)
+        pin_hash = None
+        if not password:
+            return self._send_json(400, {"ok": False, "error": "password requerido para admin/analyst/auditor"})
+        if len(password) < 8:
+            return self._send_json(400, {"ok": False, "error": "password debe tener al menos 8 caracteres"})
+        if len(password) > 256:
+            return self._send_json(400, {"ok": False, "error": "password demasiado largo"})
+        password_hash = _pbkdf2_hash(password)
 
         user_id = str(uuid.uuid4())
         now     = time.time()
@@ -7536,17 +7567,19 @@ class SyncHandler(BaseHTTPRequestHandler):
         desactivado = False
         db.execute("BEGIN IMMEDIATE")
         try:
-            row = db.execute("SELECT id, username, role, display_name, email, is_active FROM users WHERE id=?", (user_id,)).fetchone()
+            row = db.execute("SELECT id, username, role, display_name, email, is_active, COALESCE(is_superadmin, 0) AS sa "
+                "FROM users WHERE id=?", (user_id,)).fetchone()
             if not row:
                 db.execute("ROLLBACK")
                 return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
-            if row["username"] == _PROTECTED_USERNAME and (
+            # El superadministrador es la cuenta con is_superadmin=1 (leida de la base en esta misma transaccion), no un nombre.
+            if row["sa"] and (
                 "role" in data or "is_active" in data
             ):
                 db.execute("ROLLBACK")
                 return self._send_json(403, {
                     "ok": False,
-                    "error": "El rol y el estado del superusuario del sistema no pueden modificarse."
+                    "error": "El rol y el estado del superadministrador no pueden modificarse."
                 })
             fields, vals = [], []
             audit_details = []
@@ -7571,7 +7604,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 r = str(data["role"]).strip()
                 if r not in ROLES_VALIDOS:
                     db.execute("ROLLBACK")
-                    return self._send_json(400, {"ok": False, "error": "El rol debe ser admin, analyst, auditor o client"})
+                    return self._send_json(400, {"ok": False, "error": "El rol debe ser admin, analyst o auditor"})
+                if r == "client" and row["role"] != "client":
+                    db.execute("ROLLBACK")
+                    return self._send_json(400, {"ok": False, "code": "rol_cliente_no_permitido", "error": _MSG_ROL_CLIENTE})
                 # ADV-18: proteger al último admin de ser degradado a otro rol
                 if row["role"] == "admin" and r != "admin":
                     admin_count = db.execute(
@@ -7636,13 +7672,13 @@ class SyncHandler(BaseHTTPRequestHandler):
         # BEGIN IMMEDIATE: el check de "último admin" y el DELETE deben ser atómicos (TOCTOU).
         db.execute("BEGIN IMMEDIATE")
         try:
-            target = db.execute("SELECT id, username, role FROM users WHERE id=?", (user_id,)).fetchone()
+            target = db.execute("SELECT id, username, role, COALESCE(is_superadmin, 0) AS sa FROM users WHERE id=?", (user_id,)).fetchone()
             if not target:
                 db.execute("ROLLBACK")
                 return self._send_json(404, {"ok": False, "error": "Usuario no encontrado"})
-            if target["username"] == _PROTECTED_USERNAME:
+            if target["sa"]:
                 db.execute("ROLLBACK")
-                return self._send_json(403, {"ok": False, "error": "El superusuario del sistema no puede eliminarse."})
+                return self._send_json(403, {"ok": False, "error": "El superadministrador no puede eliminarse."})
             # NEW-07: comparar correctamente por username (admin_user["u"] es username, no UUID)
             if target["username"] == admin_user.get("u"):
                 db.execute("ROLLBACK")
@@ -8214,6 +8250,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         if path == "/auth/session":
             user = _check_auth(self)
             if not user:
+                if _sesion_de_cliente_rechazada(self):
+                    return self._send_json(401, {"ok": False, "code": "cliente_sin_acceso",
+                                                 "error": "Las cuentas de cliente no ingresan a SMART Validation."})
                 return self._send_json(401, {"ok": False, "error": "No autenticado"})
             if user.get("__superseded"):
                 return self._send_json(401, {"ok": False, "error": "Sesión reemplazada", "code": "SUPERSEDED"})

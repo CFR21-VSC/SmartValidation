@@ -282,12 +282,12 @@ def test_permisos_de_las_rutas_binarias(ent):
     # sin sesion
     assert ent.put(None, c, b).status_code == 401
     assert ent.get(None, c).status_code == 401
-    # auditor: lee (leer_reporte_ejecuciones) pero no escribe; el rol client no entra a evidencias (404 sin_acceso)
+    # auditor: lee (leer_reporte_ejecuciones) pero no escribe; una sesion de cliente (preexistente) es invalida (401)
     r = ent.put("aud", cid("xaud"), b)
     assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", r.text
     assert ent.get("aud", c).status_code == 200
     for r in (ent.put("cli", cid("xcli"), b), ent.get("cli", c)):
-        assert r.status_code == 404 and r.json()["reason"] == "sin_acceso", r.text
+        assert r.status_code == 401 and r.json()["ok"] is False, r.text
     # un usuario sin acceso al proyecto: 404 sin_acceso, tanto para leer como para escribir
     r = ent.get("ajeno", c)
     assert r.status_code == 404 and r.json()["reason"] == "sin_acceso"

@@ -213,9 +213,8 @@ async function login(base, usuario) {
     ok(rc === 403, '(auditor) el servidor rechaza el CSV con 403 (' + rc + ')');
 
     // ===== cliente =====
-    const cookieCli = await login(base, 'cli');
-    const lc = await fetch(base + '/admin/audit-events', { headers: { Cookie: 'smart_token=' + cookieCli } });
-    ok(lc.status === 403, '(cliente) el servidor responde 403 (' + lc.status + ')');
+    const lcli = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'cli', password: PASS }) });
+    ok(lcli.status === 403 && !(lcli.headers.get('set-cookie') || '').includes('smart_token='), '(cliente) el login de una cuenta cliente responde 403 y no entrega cookie (' + lcli.status + ')');
     const sc = await fetch(base + '/admin/audit-events');
     ok(sc.status === 401, '(sin sesión) el servidor responde 401 (' + sc.status + ')');
   } catch (e) {

@@ -329,14 +329,14 @@ def test_acceso_por_proyecto(con_auth):
     s, f, P1, P2 = con_auth
     f.docs["*"] = [sellado("HLRA")]
     assert requests.get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 401
-    # modelo nuevo: el administrador miembro es el control positivo; sin acceso (o cliente) es 404 sin_acceso
+    # el administrador miembro es el control positivo; sin acceso es 404 sin_acceso; una sesion de cliente es invalida (401)
     adm = _sesion(s, "adm")
     r = adm.get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10)            # control positivo
     assert r.status_code == 200 and r.json()["documentos"]["HLRA"]["estado"] == "aprobado"
     r = adm.get(f"{s.base}/api/projects/{P2}/firma-status", timeout=10)            # sin acceso
     assert r.status_code == 404 and "documentos" not in r.json()
-    assert _sesion(s, "cli").get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 404
-    assert _sesion(s, "cli2").get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 404
+    assert _sesion(s, "cli").get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 401
+    assert _sesion(s, "cli2").get(f"{s.base}/api/projects/{P1}/firma-status", timeout=10).status_code == 401
 
 
 def test_puente_sin_configurar_es_no_disponible():

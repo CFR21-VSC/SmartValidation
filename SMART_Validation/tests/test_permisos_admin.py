@@ -160,18 +160,23 @@ def test_admin_no_gestiona_usuarios_ni_accesos(ent):
                 ("POST", f"/admin/users/{uid}/unlock", {}),
                 ("POST", f"/admin/users/{uid}/password", {"password": "Clave-valida-123"}),
                 ("POST", f"/admin/users/{uid}/pin", {"pin": "123456"}))
-    for usuario in ("adm_a", "ana_a", "aud_a", "cli_a", "raro_a"):
+    for usuario in ("adm_a", "ana_a", "aud_a", "raro_a"):
         for metodo, ruta, cuerpo in llamadas:
             r = ent.llamar(usuario, metodo, ruta, cuerpo)
             _esperar(r, 403, "sin_permiso")
             assert r.json()["error"] == "Tu rol no permite esta acción."
+    # una sesion de cliente (preexistente) ya no llega a decidir permisos: 401 como sesion invalida
+    for metodo, ruta, cuerpo in llamadas:
+        _esperar(ent.llamar("cli_a", metodo, ruta, cuerpo), 401)
     assert ent.fila("SELECT 1 FROM users WHERE username='x_nuevo'") is None
     assert ent.fila("SELECT display_name FROM users WHERE username='ana_b'")["display_name"] == "Nombre ana_b"
     # un /admin/ cualquiera, sin ruta: el no administrador recibe el cuerpo canonico; sin sesion, 401
-    for usuario in ("ana_a", "aud_a", "cli_a"):
+    for usuario in ("ana_a", "aud_a"):
         for metodo in ("GET", "POST", "DELETE", "PATCH"):
             _esperar(ent.llamar(usuario, metodo, "/admin/no-existe", {} if metodo != "GET" else None), 403,
                      "sin_permiso")
+    for metodo in ("GET", "POST", "DELETE", "PATCH"):
+        _esperar(ent.llamar("cli_a", metodo, "/admin/no-existe", {} if metodo != "GET" else None), 401)
     assert ent.llamar(None, "GET", "/admin/users").status_code == 401
 
 
@@ -307,8 +312,9 @@ def test_miembros_por_identidad(ent):
         assert ana["display_name"] == "Nombre ana_a" and isinstance(ana["granted_at"], float)
     for usuario in ("ana_a", "aud_a"):
         _esperar(ent.llamar(usuario, "GET", f"/api/projects/{P1}/members"), 403, "sin_permiso")
-    for usuario in ("adm_b", "ana_b", "cli_a", "raro_a"):
+    for usuario in ("adm_b", "ana_b", "raro_a"):
         _esperar(ent.llamar(usuario, "GET", f"/api/projects/{P1}/members"), 404, "sin_acceso")
+    _esperar(ent.llamar("cli_a", "GET", f"/api/projects/{P1}/members"), 401)      # sesion de cliente: invalida
     _esperar(ent.llamar("adm_a", "GET", "/api/projects/proj_1_zzzzzz/members"), 404, "sin_acceso")
     assert ent.llamar(None, "GET", f"/api/projects/{P1}/members").status_code == 401
     # el superadministrador que dio el acceso no figura como `granted_by`
@@ -359,8 +365,9 @@ def test_candidatos(ent):
     assert ent.ids["sa_u"] not in ids_sa and ent.ids["cli_a"] not in ids_sa and esperados <= set(ids_sa)
     for usuario in ("ana_a", "aud_a"):
         _esperar(ent.llamar(usuario, "GET", f"/api/projects/{P1}/members/candidatos"), 403, "sin_permiso")
-    for usuario in ("adm_b", "ana_b", "cli_a"):
+    for usuario in ("adm_b", "ana_b"):
         _esperar(ent.llamar(usuario, "GET", f"/api/projects/{P1}/members/candidatos"), 404, "sin_acceso")
+    _esperar(ent.llamar("cli_a", "GET", f"/api/projects/{P1}/members/candidatos"), 401)
     _esperar(ent.llamar("adm_a", "GET", "/api/projects/proj_1_zzzzzz/members/candidatos"), 404, "sin_acceso")
     # quien ya es miembro deja de ser candidato
     dar_acceso(ent.db, "ana_cand", P1)
@@ -443,8 +450,9 @@ def test_admin_analista_y_auditor_no_administran_accesos(ent):
         _esperar(ent.llamar(usuario, "POST", f"/api/projects/{P1}/members", {"user_id": uid}), 403, "sin_permiso")
         _esperar(ent.llamar(usuario, "DELETE", f"/api/projects/{P1}/members/{uid}"), 403, "sin_permiso")
         _esperar(ent.llamar(usuario, "POST", f"/admin/users/{uid}/access", {"project_id": P1}), 403, "sin_permiso")
-    for usuario in ("cli_a", "raro_a", "adm_b"):
+    for usuario in ("raro_a", "adm_b"):
         _esperar(ent.llamar(usuario, "POST", f"/api/projects/{P1}/members", {"user_id": uid}), 404, "sin_acceso")
+    _esperar(ent.llamar("cli_a", "POST", f"/api/projects/{P1}/members", {"user_id": uid}), 401)
     assert ent.llamar(None, "POST", f"/api/projects/{P1}/members", {"user_id": uid}).status_code == 401
     assert not ent.miembro("ana_b", P1)
 
@@ -562,9 +570,11 @@ def test_acciones_del_superadmin_se_registran_pero_no_se_ven(ent):
 
 
 def test_auditoria_otros_roles_403(ent):
-    for usuario in ("ana_a", "aud_a", "cli_a", "raro_a"):
+    for usuario in ("ana_a", "aud_a", "raro_a"):
         for ruta in ("/admin/audit-events", "/admin/audit-events/export"):
             _esperar(ent.llamar(usuario, "GET", ruta), 403, "sin_permiso")
+    for ruta in ("/admin/audit-events", "/admin/audit-events/export"):
+        _esperar(ent.llamar("cli_a", "GET", ruta), 401)      # sesion de cliente: invalida
     assert ent.llamar(None, "GET", "/admin/audit-events").status_code == 401
 
 
@@ -584,6 +594,6 @@ def test_guarda_html_auditor_y_superadmin(ent):
         assert ent.llamar(usuario, "GET", "/index.html").status_code == 200
         assert ent.llamar(usuario, "GET", "/app.html").status_code == 200
     r = ent.llamar("cli_a", "GET", "/index.html")
-    assert r.status_code == 302 and r.headers["Location"] != "/app.html"
+    assert r.status_code == 302 and r.headers["Location"] == "/login.html"      # sesion de cliente: invalida
     # estaticos del marco siguen servidos para el auditor
     assert ent.llamar("aud_a", "GET", "/ui/shell.js").status_code == 200

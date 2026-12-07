@@ -348,6 +348,10 @@ def esperado(fila, ident):
     tipo = fila["tipo"]
     if tipo == "publico":
         return "OK"
+    # Los clientes ya no entran a SMART Validation: una sesion de cliente (preexistente) se trata como
+    # sesion invalida en toda ruta que pide autenticacion -> 401, igual que ANON (ver test_cliente_sesion_cerrada.py).
+    if ident == "CLI" and not (tipo == "metodo" and (fila["metodo"] == "OPTIONS" or "estado_fijo" in fila)):
+        return "401"
     if tipo == "propio":
         return "401" if ident == "ANON" else "OK"
     if tipo == "metodo":
@@ -537,7 +541,7 @@ def _correr_caso(entorno, fila, ident):
         assert estado in fila["estados_ok"], f"{ctx}: vino {estado}"
         return
     if fila.get("por_lote"):                                   # un id sin permiso se omite (null), no corta
-        if ident == "ANON":
+        if ident in ("ANON", "CLI"):
             return _juzgar(estado, contenido, "401", ctx)
         assert estado == 200, f"{ctx}: esperaba 200 y vino {estado} {contenido[:200]!r}"
         d = json.loads(contenido)

@@ -130,7 +130,7 @@ async function login(base, usuario, clave) {
     ok((await fila(p, 'adm').innerText()).includes('Administrador') && (await fila(p, 'adm').innerText()).includes('Ninguno'), '(listar) admin: rol y cantidad de proyectos "Ninguno" (ya no existe "Todos")');
     ok(!(await p.locator('tbody td').allInnerTexts()).some((t) => /Todos/.test(t)), '(listar) ninguna celda dice "Todos"');
     ok((await fila(p, 'cli1').innerText()).includes('No entra a SMART Validation') && (await fila(p, 'cli3').innerText()).includes('No entra a SMART Validation'), '(listar) clientes: columna Proyectos dice "No entra a SMART Validation"');
-    ok((await p.locator('select[aria-label="Filtrar por rol"] option').allInnerTexts()).join('|') === 'Todos los roles|Administrador|Analista|Auditor|Cliente', '(filtro) el filtro de rol ofrece Administrador, Analista, Auditor, Cliente');
+    ok((await p.locator('select[aria-label="Filtrar por rol"] option').allInnerTexts()).join('|') === 'Todos los roles|Administrador|Analista|Auditor|Cliente — sin acceso al gestor', '(filtro) el filtro de rol ofrece los tres roles y las cuentas cliente existentes');
     ok((await fila(p, 'aud').innerText()).includes('Suspendido') && (await fila(p, 'aud').innerText()).includes('Auditor'), '(listar) auditor suspendido');
     ok(/Bloqueado hasta \d\d:\d\d/.test(await fila(p, 'cli2').innerText()), '(listar) cliente bloqueado muestra "Bloqueado hasta HH:MM"');
     ok(await fila(p, 'cli1').getByRole('button', { name: /^Accesos/ }).count() === 0, '(listar) un cliente no tiene boton "Accesos"');
@@ -238,33 +238,39 @@ async function login(base, usuario, clave) {
     try { await login(base, 'nuevo.aud', 'clave-nueva-123'); } catch (_) { entro = false; }
     ok(entro, '(clave) la contrasena nueva sirve para ingresar');
 
-    // ===== cliente: crear, PIN, accesos =====
-    await p.getByRole('button', { name: 'Nuevo usuario' }).click();
-    await dlg(p).getByLabel('Usuario', { exact: true }).fill('cliente.nuevo');
-    await dlg(p).getByLabel('Nombre', { exact: true }).fill('Cliente Nuevo');
-    await dlg(p).getByLabel(/^PIN inicial/).fill('12');
-    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
-    ok((await aviso(p)).includes('entre 6 y 8'), '(cliente) PIN corto rechazado en el cliente');
-    await dlg(p).getByLabel(/^PIN inicial/).fill('123456');
-    await dlg(p).getByRole('button', { name: 'Crear usuario' }).click();
-    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
-    await fila(p, 'cliente.nuevo').waitFor();
-    ok((await fila(p, 'cliente.nuevo').innerText()).includes('Cliente'), '(cliente) creado con rol Cliente');
+    // ===== cuentas cliente existentes: se listan con etiqueta, no se crean nuevas =====
+    ok((await fila(p, 'cli1').innerText()).includes('Cliente — sin acceso al gestor'), '(cliente) la cuenta existente se lista con la etiqueta "Cliente — sin acceso al gestor"');
+    const crearCli = await p.evaluate(async () => { const r = await fetch('/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'cliente.nuevo', role: 'client', pin: '123456' }) }); return { s: r.status, j: await r.json() }; });
+    ok(crearCli.s === 400 && crearCli.j.code === 'rol_cliente_no_permitido', '(cliente) el servidor rechaza crear una cuenta con rol client (' + crearCli.s + ')');
+    const aCli = await p.evaluate(async () => { const l = await (await fetch('/admin/users')).json(); const u = l.users.find((x) => x.username === 'aud'); 
+      const r = await fetch('/admin/users/' + u.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'client' }) }); return r.status; });
+    ok(aCli === 400, '(cliente) el servidor rechaza cambiar una cuenta a rol client (' + aCli + ')');
 
-    await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Restablecer PIN/ }).click();
+    await fila(p, 'cli1').getByRole('button', { name: /^Restablecer PIN/ }).click();
     await dlg(p).getByLabel('PIN nuevo').fill('12345678');
     await dlg(p).getByLabel('Repetir PIN').fill('12345678');
     await dlg(p).getByRole('button', { name: 'Restablecer PIN' }).click();
     await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
-    ok((await p.locator('.sv-avisos .sv-aviso--bien').innerText()).includes('PIN de cliente.nuevo restablecido'), '(PIN) restablecido');
+    ok((await p.locator('.sv-avisos .sv-aviso--bien').innerText()).includes('PIN de cli1 restablecido'), '(PIN) restablecido');
 
-    ok(await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Accesos/ }).count() === 0, '(cliente) un cliente no tiene boton "Accesos"');
+    ok(await fila(p, 'cli1').getByRole('button', { name: /^Accesos/ }).count() === 0, '(cliente) un cliente no tiene boton "Accesos"');
+    // una cuenta cliente existente se puede suspender
+    await fila(p, 'cli1').getByRole('button', { name: /^Suspender/ }).click();
+    await dlg(p).getByRole('button', { name: 'Suspender' }).click();
+    await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cli1') && t.innerText.includes('Suspendido')), null, { timeout: 5000 });
+    ok(true, '(cliente) la cuenta cliente existente se puede suspender');
+    // al editar una cuenta cliente, el selector conserva su rol
+    await fila(p, 'cli3').getByRole('button', { name: /^Editar/ }).click();
+    ok(await dlg(p).getByLabel('Rol').inputValue() === 'client', '(cliente) al editar una cuenta cliente el selector conserva su rol');
+    await p.keyboard.press('Escape');
 
     // ===== analista: crear con contrasena, accesos =====
     await p.getByRole('button', { name: 'Nuevo usuario' }).click();
     await dlg(p).waitFor();
-    ok((await dlg(p).getByLabel('Rol').locator('option').allInnerTexts()).join('|') === 'Administrador|Analista|Auditor|Cliente', '(analista) el selector de rol ofrece Administrador, Analista, Auditor, Cliente');
-    ok(await dlg(p).getByLabel('Rol').locator('option').evaluateAll((o) => o.map((x) => x.value).join('|')) === 'admin|analyst|auditor|client', '(analista) valores internos admin, analyst, auditor, client');
+    ok((await dlg(p).getByLabel('Rol').locator('option').allInnerTexts()).join('|') === 'Administrador|Analista|Auditor', '(analista) el selector de rol ofrece solo Administrador, Analista, Auditor (sin Cliente)');
+    ok(await dlg(p).getByLabel('Rol').locator('option').evaluateAll((o) => o.map((x) => x.value).join('|')) === 'admin|analyst|auditor', '(analista) valores internos admin, analyst, auditor');
     await dlg(p).getByLabel('Usuario', { exact: true }).fill('ana.nueva');
     await dlg(p).getByLabel('Nombre', { exact: true }).fill('Ana Analista');
     await dlg(p).getByLabel('Rol').selectOption('analyst');
@@ -306,22 +312,22 @@ async function login(base, usuario, clave) {
     ok(true, '(accesos) auditor: quitado el acceso, vuelve a "Ninguno"');
 
     // ===== eliminar con confirmacion por nombre =====
-    await fila(p, 'cliente.nuevo').getByRole('button', { name: /^Eliminar/ }).click();
+    await fila(p, 'cli3').getByRole('button', { name: /^Eliminar/ }).click();
     const borrar = dlg(p).getByRole('button', { name: 'Eliminar usuario' });
     ok(await borrar.isDisabled(), '(eliminar) el boton empieza deshabilitado');
     await dlg(p).getByLabel(/^Para confirmar/).fill('otro');
     ok(await borrar.isDisabled(), '(eliminar) un nombre distinto no habilita');
-    await dlg(p).getByLabel(/^Para confirmar/).fill('cliente.nuevo');
+    await dlg(p).getByLabel(/^Para confirmar/).fill('cli3');
     ok(await borrar.isEnabled(), '(eliminar) el nombre exacto habilita');
     await borrar.click();
     await p.waitForSelector('dialog[open]', { state: 'detached', timeout: 10000 });
-    await p.waitForFunction(() => ![...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cliente.nuevo')), null, { timeout: 5000 });
+    await p.waitForFunction(() => ![...document.querySelectorAll('tbody tr')].some(t => t.innerText.includes('cli3')), null, { timeout: 5000 });
     ok(true, '(eliminar) el usuario desaparece');
 
     // ===== HTML en el nombre se muestra como texto =====
     const dnXss = '<img src=x onerror="window.__xss=1">';
     const r = await p.evaluate(async (dn) => (await fetch('/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'xss.user', display_name: dn, role: 'client' }) })).status, dnXss);
+      body: JSON.stringify({ username: 'xss.user', display_name: dn, role: 'auditor', password: 'clave-de-prueba-1' }) })).status, dnXss);
     ok(r === 201, '(xss) usuario con HTML en el nombre creado por la API');
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForSelector('table.sv-tabla tbody tr', { timeout: 15000 });
@@ -360,14 +366,6 @@ async function login(base, usuario, clave) {
     ok(await u.locator('table.sv-tabla th', { hasText: 'Rol' }).count() === 0 && !(await u.getByRole('button', { name: 'Nuevo usuario' }).isVisible()), '(auditor) #admin/usuarios lo devuelve a #proyectos, sin tabla ni acciones');
     ok(u.errores.length === 0, '(auditor) sin errores de JavaScript');
 
-    // ===== cliente: el servidor decide (no entra al marco y la API admin responde 403) =====
-    const cookieCli = await login(base, 'cli1');
-    const rr = await fetch(base + '/', { redirect: 'manual', headers: { Cookie: 'smart_token=' + cookieCli } });
-    ok(rr.status === 302, '(cliente) el servidor no le entrega el marco (' + rr.status + ')');
-    const lc = await fetch(base + '/admin/users', { headers: { Cookie: 'smart_token=' + cookieCli } });
-    ok(lc.status === 403, '(cliente) el servidor responde 403 a GET /admin/users (' + lc.status + ')');
-    const lp = await fetch(base + '/admin/users', { method: 'POST', headers: { Cookie: 'smart_token=' + cookieCli, 'Content-Type': 'application/json' }, body: '{}' });
-    ok(lp.status === 403, '(cliente) el servidor responde 403 a POST /admin/users (' + lp.status + ')');
   } catch (e) {
     console.log('FALLA excepcion: ' + (e && e.stack || e)); fallos++;
   } finally {

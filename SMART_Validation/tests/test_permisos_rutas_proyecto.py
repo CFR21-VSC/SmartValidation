@@ -162,7 +162,7 @@ def test_listado_por_identidad(ent):
         assert _campos(ps[0]) == _BASE | {"system_type", "partner_logo", "created_by"}, (u, sorted(ps[0]))
         assert "doc_status" not in ps[0] and "access_count" not in ps[0] and "access_level" not in ps[0]
 
-    assert ent.llamar("cli_a", "GET", "/api/projects").status_code == 403
+    assert ent.llamar("cli_a", "GET", "/api/projects").status_code == 401      # sesion de cliente: invalida
     assert ent.llamar(None, "GET", "/api/projects").status_code == 401
 
 
@@ -349,9 +349,10 @@ def test_ai_generate_rechazado_no_consume_cupo(ent):
         return _fila(ent, "SELECT COALESCE(SUM(n),0) s FROM usage_counters")["s"]
 
     n0 = usado()
-    for u in ("ana_a", "aud_a", "cli_a"):
+    for u in ("ana_a", "aud_a"):
         r = ent.llamar(u, "POST", "/ai/generate", {"userPrompt": "hola"})
         assert r.status_code == 403, (u, r.status_code, r.text)
+    assert ent.llamar("cli_a", "POST", "/ai/generate", {"userPrompt": "hola"}).status_code == 401
     r = ent.llamar("sa_u", "POST", "/ai/generate", {"userPrompt": "hola"})
     assert (r.status_code, r.json()["reason"]) == (403, "superadmin_sin_tareas")
     assert usado() == n0
@@ -375,10 +376,9 @@ def test_aex_registro_por_rol(ent):
     assert (r.status_code, r.json()["reason"]) == (403, "sin_permiso")
     r = ent.llamar("sa_u", "POST", f"/api/projects/{P1}/aex-registro", cuerpo)
     assert (r.status_code, r.json()["reason"]) == (403, "superadmin_sin_tareas")
-    for u in ("adm_b", "cli_a"):
-        r = ent.llamar(u, "POST", f"/api/projects/{P_AJENO}/aex-registro", cuerpo) if u == "cli_a" else \
-            ent.llamar(u, "POST", f"/api/projects/{P1}/aex-registro", cuerpo)
-        assert (r.status_code, r.json()["reason"]) == (404, "sin_acceso"), u
+    r = ent.llamar("adm_b", "POST", f"/api/projects/{P1}/aex-registro", cuerpo)
+    assert (r.status_code, r.json()["reason"]) == (404, "sin_acceso")
+    assert ent.llamar("cli_a", "POST", f"/api/projects/{P_AJENO}/aex-registro", cuerpo).status_code == 401
 
 
 def test_analista_con_copia_local_vieja_no_entra_en_bucle_de_conflictos(ent):
@@ -431,7 +431,9 @@ def test_ajeno_e_inexistente_son_indistinguibles_en_las_rutas_de_proyecto(ent, u
         a = ent.llamar(usuario, metodo, f"/api/projects/{ajeno}{sufijo}", cuerpo)
         b = ent.llamar(usuario, metodo, f"/api/projects/{inexistente}{sufijo}", cuerpo)
         assert (a.status_code, a.content) == (b.status_code, b.content), (usuario, metodo, sufijo, a.text[:160], b.text[:160])
-        if (usuario == "adm_b" or usuario == "cli_a") and not (metodo == "DELETE" and sufijo == ""):
+        if usuario == "cli_a":      # sesion de cliente: 401 en toda ruta, exista o no el proyecto
+            assert a.status_code == 401, (usuario, metodo, sufijo, a.status_code)
+        elif usuario == "adm_b" and not (metodo == "DELETE" and sufijo == ""):
             assert (a.status_code, a.json().get("reason")) == (404, "sin_acceso"), (usuario, metodo, sufijo)
 
 

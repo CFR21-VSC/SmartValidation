@@ -143,12 +143,12 @@ def test_auditor_ve_todo_pero_no_recibe_access_count(auth_env):
 
 
 def test_cliente_solo_ve_sus_proyectos_sin_access_count(auth_env):
-    # modelo nuevo: el cliente quedo fuera de SMART Validation; el listado le responde 403 sin_permiso
+    # el cliente quedo fuera de SMART Validation: su sesion (preexistente) es invalida y el listado responde 401
     for u in ("cli1", "cli2"):
         # los clientes ya no ingresan por /auth/login: sesion preexistente simulada
         s = sesion_directa(auth_env["base"], auth_env["db_path"], auth_env["secret"], u)
         r = s.get(f"{auth_env['base']}/api/projects", timeout=10)
-        assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", r.text
+        assert r.status_code == 401, r.text
         assert "projects" not in r.json()
 
 

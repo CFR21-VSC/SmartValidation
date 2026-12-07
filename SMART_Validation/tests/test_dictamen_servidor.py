@@ -160,7 +160,7 @@ def test_analista_y_auditor_no_pueden_confirmar(entorno, quien):
 
 def test_el_cliente_no_entra(entorno):
     r = _post(entorno, "cli", P1, PROT1, OK)
-    assert r.status_code in (403, 404)
+    assert r.status_code == 401      # sesion de cliente: invalida
     assert _filas(entorno, P1) == []
 
 
@@ -249,7 +249,7 @@ def test_leer_devuelve_el_nombre_visible_y_no_el_usuario_ajeno(entorno):
         assert d["comentario"] == "Hay una observacion menor."
         assert isinstance(d["cuando"], (int, float))
     assert _get(entorno, "adm2", P1).status_code == 404       # otro proyecto: no lo lee
-    assert _get(entorno, "cli", P1).status_code in (403, 404)
+    assert _get(entorno, "cli", P1).status_code == 401
 
 
 def test_reconfirmar_reemplaza_y_audita_cada_vez(entorno):

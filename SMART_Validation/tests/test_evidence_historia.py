@@ -169,7 +169,8 @@ def test_detalle_con_otra_forma_no_rompe(ent):
 @pytest.mark.parametrize("usuario,esperado", [
     ("adm", 200), ("ana", 200), ("aud", 200),         # lectura de trabajo del proyecto
     (None, 401),                                       # anonimo
-    ("adm_q", 404), ("cli", 404),                      # otro proyecto / rol sin acceso: indistinguible de que no exista
+    ("adm_q", 404),                                    # otro proyecto: indistinguible de que no exista
+    ("cli", 401),                                      # sesion de cliente (preexistente): invalida
 ])
 def test_permisos(ent, flujo, usuario, esperado):
     r = ent.historia(usuario)

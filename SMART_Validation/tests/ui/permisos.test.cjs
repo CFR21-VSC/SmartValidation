@@ -46,7 +46,7 @@ const assert = require('assert');
   caso('etiqueta admin', P.etiquetaRol(ADM), 'Administrador');
   caso('etiqueta analyst', P.etiquetaRol(ANA), 'Analista');
   caso('etiqueta auditor', P.etiquetaRol(AUD), 'Auditor');
-  caso('etiqueta client', P.etiquetaRol(CLI), 'Cliente');
+  caso('etiqueta client', P.etiquetaRol(CLI), 'Cliente — sin acceso al gestor');
   caso('etiqueta desconocido', P.etiquetaRol(RARO), 'operador');
   caso('isSuperadmin solo cuenta si es true exacto', P.etiquetaRol({ role: 'admin', isSuperadmin: 1 }), 'Administrador');
 
@@ -105,7 +105,7 @@ const assert = require('assert');
   caso('auditor recibe lo mismo que se le pasa', P.accionesClasicas('ejecucion', AUD, todas), todas);
   caso('lista de ocultas exacta', P.OCULTAS_PARA_ANALISTA,
     ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON']);
-  caso('ETIQUETA_ROL', P.ETIQUETA_ROL, { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente' });
+  caso('ETIQUETA_ROL', P.ETIQUETA_ROL, { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente — sin acceso al gestor' });
 
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
   process.exit(fallos ? 1 : 0);

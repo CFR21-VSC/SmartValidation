@@ -330,11 +330,11 @@ def test_acceso_por_proyecto(con_auth):
     f.docs = [sellado("HLRA")]
     f.entries = [firmante("HLRA", "Nombre Secreto")]
     assert requests.get(f"{s.base}/api/projects/{P1}/people-book", timeout=10).status_code == 401
-    # modelo nuevo: el administrador miembro es el control positivo; sin acceso (o cliente) es 404 sin_acceso
+    # el administrador miembro es el control positivo; sin acceso es 404 sin_acceso; una sesion de cliente es invalida (401)
     adm = _sesion(s, "adm")
     r = adm.get(f"{s.base}/api/projects/{P1}/people-book", timeout=10)                 # control positivo
     assert r.status_code == 200 and r.json()["entries"][0]["display_name"] == "Nombre Secreto"
     r = adm.get(f"{s.base}/api/projects/{P2}/people-book", timeout=10)                 # sin acceso
     assert r.status_code == 404 and "entries" not in r.json() and "Nombre Secreto" not in r.text
-    assert _sesion(s, "cli").get(f"{s.base}/api/projects/{P1}/people-book", timeout=10).status_code == 404
-    assert _sesion(s, "cli2").get(f"{s.base}/api/projects/{P1}/people-book", timeout=10).status_code == 404
+    assert _sesion(s, "cli").get(f"{s.base}/api/projects/{P1}/people-book", timeout=10).status_code == 401
+    assert _sesion(s, "cli2").get(f"{s.base}/api/projects/{P1}/people-book", timeout=10).status_code == 401
