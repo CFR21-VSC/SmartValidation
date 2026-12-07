@@ -178,5 +178,50 @@ const hoyAr = fechaAr(new Date());
   ok(/"4 de 4"/.test(todos), 'L: con todos ejecutados dice «4 de 4»');
 }
 
+// ---- M. lo ESPERADO del caso: por paso solo si hay procedimiento; casos por criterios (IQ) lo muestran una vez arriba del caso ----
+{
+  const ev = (n, extra) => Object.assign({ step: n, uid: 'u' + n, resultado: 'PASA', description: 'Descripcion del paso ' + n, operacion: 'Operacion ' + n, image: 'data:image/png;base64,AA' }, extra || {});
+  const bloque = (g, evidencias) => {
+    const t = { id: 't_1', tcId: 'TC-IQ-001', name: 'Caso de prueba', resultado: 'PASA', evidences: evidencias, protocolGuidance: g };
+    const { casos } = f('_pdfArmarCasos')([t], { idsEv: new Map(), huellas: new Map(), packageDocs: [] });
+    return f('_pdfBloqueCaso')(casos[0], {});
+  };
+  const celdas = (n) => j(n);
+  // 1. por criterios
+  const crit = bloque({ schemaModo: 'criterios', procedimiento: [], criterios: ['Sitio accesible por HTTPS.', 'Respuesta 200.'], evidenciaEsperada: 'Captura de la pantalla principal.', criterioAceptacion: '' }, [ev(1), ev(2)]);
+  const bc = crit.table.body;
+  ok(crit.table.widths.length === 5 && bc.every(r => r.length === 5), 'M1: caso por criterios: tabla de 5 columnas');
+  ok(!celdas(bc).includes('ESPERADO'), 'M1: sin columna ESPERADO');
+  ok(bc.length === 6 && celdas(bc[2]).includes('Criterios de aceptación:') && celdas(bc[2]).includes('Sitio accesible por HTTPS.') && celdas(bc[2]).includes('Respuesta 200.') && celdas(bc[2]).includes('Evidencia esperada: ') && celdas(bc[2]).includes('Captura de la pantalla principal.'), 'M1: una fila de criterios y evidencia esperada, debajo de la linea de requisito (fila 3 de ' + bc.length + ')');
+  ok(bc[2][0].colSpan === 5 && celdas(bc[1]).includes('Sin requisito vinculado'), 'M1: la fila de criterios ocupa todo el ancho (colSpan 5) y va despues de la linea de requisito');
+  ok(crit.table.headerRows === 4, 'M1: la fila nueva es encabezado (headerRows 4: titulo, contexto, criterios, cabecera)');
+  ok(!bc.slice(3).some(r => r.some(c => c && (c.text === '—'))), 'M1: ninguna celda de pasos con «—» de esperado');
+  // 2. con procedimiento: como antes
+  const proc = bloque({ schemaModo: 'procedimiento', procedimiento: [{ paso: 1, instruccion: 'Abrir el sitio', resultadoEsperado: 'Se ve la pantalla de acceso' }, { paso: 2, instruccion: 'Ingresar', resultadoEsperado: 'Se abre el panel' }], criterios: ['No debe aparecer'] }, [ev(1, { criterioRef: 'Paso 1' }), ev(2, { criterioRef: 'Paso 2' })]);
+  const bp = proc.table.body;
+  ok(proc.table.widths.length === 6 && bp.every(r => r.length === 6) && celdas(bp[2]).includes('ESPERADO'), 'M2: caso con procedimiento: 6 columnas con ESPERADO');
+  ok(celdas(bp).includes('Se ve la pantalla de acceso') && celdas(bp).includes('Se abre el panel'), 'M2: el esperado de cada paso sale en su fila');
+  ok(bp.length === 5 && proc.table.headerRows === 3 && !celdas(bp).includes('Criterios de aceptación'), 'M2: sin fila de criterios (3 filas de encabezado), igual que antes');
+  // 3. sin procedimiento ni criterios
+  const nada = bloque({}, [ev(1), ev(2)]);
+  ok(nada.table.widths.length === 5 && !celdas(nada.table.body).includes('ESPERADO') && nada.table.body.length === 5 && nada.table.headerRows === 3 && !celdas(nada.table.body).includes('Criterios') && !celdas(nada.table.body).includes('Evidencia esperada'), 'M3: sin procedimiento ni criterios: 5 columnas, sin fila ni texto inventado');
+  // 4. solo evidencia esperada / criterioAceptacion
+  const soloEv = bloque({ evidenciaEsperada: 'Solo la captura' }, [ev(1)]);
+  ok(celdas(soloEv.table.body[2]).includes('Evidencia esperada: ') && !celdas(soloEv.table.body[2]).includes('Criterios de aceptación'), 'M4: solo evidencia esperada: aparece sin el rotulo de criterios');
+  const acept = bloque({ criterios: ['Uno'], criterioAceptacion: 'Aceptacion general' }, [ev(1)]);
+  ok(celdas(acept.table.body[2]).includes('Aceptacion general') && celdas(acept.table.body[2]).includes('Uno'), 'M4: criterioAceptacion se suma a los criterios');
+  // 5. sin evidencias
+  const sinEv = bloque({ criterios: ['Criterio A'], evidenciaEsperada: 'Captura B' }, []);
+  ok(!sinEv.table && celdas(sinEv.stack).includes('Criterio A') && celdas(sinEv.stack).includes('Captura B') && celdas(sinEv.stack).includes('no tiene evidencias'), 'M5: caso sin evidencias: tambien muestra los criterios');
+  const sinEv2 = bloque({}, []);
+  ok(!celdas(sinEv2.stack).includes('Criterios') && !celdas(sinEv2.stack).includes('Evidencia esperada'), 'M5: caso sin evidencias ni criterios: no agrega nada');
+  // 6. texto plano
+  const xss = bloque({ criterios: ['<b>negrita</b> & "comillas"'] }, [ev(1)]);
+  ok(celdas(xss.table.body[2]).includes('• <b>negrita</b> & \\"comillas\\"'), 'M6: el criterio del usuario va como texto literal');
+  // 7. criterios largos con muchos pasos: la estimacion no se rompe y la tabla sigue coherente
+  const largo = bloque({ criterios: Array.from({ length: 12 }, (_, i) => 'Criterio largo numero ' + i + ' ' + 'texto '.repeat(40)) }, Array.from({ length: 9 }, (_, i) => ev(i + 1)));
+  ok(largo.table.widths.length === 5 && largo.table.body.every(r => r.length === 5) && largo.table.body.length === 3 + 1 + 9, 'M7: criterios largos con 9 pasos: 5 columnas y filas completas (' + largo.table.body.length + ')');
+}
+
 console.log(fallos ? 'informe-datos-reales: FALLARON ' + fallos : 'informe-datos-reales: TODO OK');
 process.exit(fallos ? 1 : 0);

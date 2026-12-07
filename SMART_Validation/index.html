@@ -2163,93 +2163,6 @@
         </div>
     </div>
 
-    <!-- Modal: Exportar Proyecto Completo -->
-    <div id="modalExportProject" class="modal modal-theme-evidence">
-        <div class="modal-content" style="max-width: 700px; max-height: 90vh; overflow-y: auto;">
-            <h2 style="margin-top: 0; color: var(--vsc-azul);">Exportar proyecto completo</h2>
-
-            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 20px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">IDENTIFICACIÓN DEL DOCUMENTO</h3>
-            <div class="form-group">
-                <label for="projectDocCode">Código del documento: <span style="color: var(--sv-error);">*</span></label>
-                <input type="text" id="projectDocCode" placeholder="ej: OQ-DRP-SIS-001, IQ-VAL-2026" maxlength="80">
-                <span style="font-size: 12px; color: var(--vsc-gris);">Este nombre aparece en portada, footer y tabla final del PDF</span>
-            </div>
-            <div class="form-group">
-                <label for="projectVersion">Versión del sistema: <span style="color: var(--sv-error);">*</span></label>
-                <input type="text" id="projectVersion" placeholder="ej: v3.0.1" maxlength="50">
-            </div>
-            <div class="form-group">
-                <label for="projectEmpresa">Empresa propietaria: <span style="color: var(--sv-error);">*</span></label>
-                <input type="text" id="projectEmpresa" placeholder="ej: Laboratorios XYZ" maxlength="100">
-            </div>
-            <div class="form-group">
-                <label>Categoría GAMP: <span style="color: var(--sv-error);">*</span></label>
-                <div style="display: flex; gap: 15px; margin-top: 8px;">
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="1"> Categoría 1</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="3"> Categoría 3</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="4"> Categoría 4</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectGampCat" value="5"> Categoría 5</label>
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Criticidad GxP: <span style="color: var(--sv-error);">*</span></label>
-                <div style="display: flex; gap: 20px; margin-top: 8px;">
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Critico"> Crítico</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Mayor"> Mayor</label>
-                    <label style="display: flex; align-items: center; gap: 5px;"><input type="radio" name="projectCriticidad" value="Menor"> Menor</label>
-                </div>
-            </div>
-
-            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">VALIDACIÓN</h3>
-            <div class="form-group">
-                <label for="projectMarcoReg">Marco regulatorio: <span style="color: var(--sv-error);">*</span>
-                    <span id="marcoRegCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres mínimo</span>
-                </label>
-                <textarea id="projectMarcoReg" rows="2" placeholder="ej: ANMAT Disp 2819/04, FDA 21 CFR Part 11" maxlength="500"></textarea>
-            </div>
-            <div class="form-group" style="display: flex; gap: 15px;">
-                <div style="flex: 1;">
-                    <label for="projectFechaInicio">Fecha de inicio: <span style="color: var(--sv-error);">*</span></label>
-                    <input type="date" id="projectFechaInicio">
-                </div>
-                <div style="flex: 1;">
-                    <label for="projectFechaFin">Fecha de fin: <span style="color: var(--sv-error);">*</span></label>
-                    <input type="date" id="projectFechaFin">
-                </div>
-            </div>
-            <div class="form-group">
-                <label for="projectAlcance">Alcance del sistema: <span style="color: var(--sv-error);">*</span>
-                    <span id="alcanceCharCounter" style="font-size: 12px; color: var(--vsc-gris); float: right;">0 / 100 caracteres mínimo</span>
-                </label>
-                <textarea id="projectAlcance" rows="4" placeholder="Describí el alcance completo del sistema evaluado..." maxlength="1000"></textarea>
-            </div>
-            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">ADICIONAL</h3>
-            <div class="form-group">
-                <label for="projectProximosPasos">Próximos pasos (opcional):</label>
-                <textarea id="projectProximosPasos" rows="3" placeholder="ej: Aprobación por QA Manager, liberación a producción..." maxlength="500"></textarea>
-            </div>
-
-            <h3 style="color: var(--vsc-verde); font-size: 14px; margin-top: 25px; border-bottom: 2px solid var(--vsc-verde); padding-bottom: 5px;">FIRMANTES</h3>
-            <div class="form-group">
-                <label for="projectEjecutor">Ejecutor: <span style="color: #DC3545;">*</span></label>
-                <input type="text" id="projectEjecutor" placeholder="Nombre completo del ejecutor" maxlength="100">
-            </div>
-            <div class="form-group">
-                <label for="projectRevisor">Revisor (opcional):</label>
-                <input type="text" id="projectRevisor" placeholder="Nombre completo del revisor" maxlength="100">
-            </div>
-            <div class="form-group">
-                <label for="projectAprobador">Aprobador (opcional):</label>
-                <input type="text" id="projectAprobador" placeholder="Nombre completo del aprobador" maxlength="100">
-            </div>
-
-            <div class="modal-actions" style="margin-top: 30px;">
-                <button class="btn-cancel" data-close="modalExportProject">Cancelar</button>
-                <button id="btnConfirmExportProject" class="btn-primary btn-confirm">Generar Proyecto PDF</button>
-            </div>
-        </div>
-    </div>
-
     <!-- ════════════════════════════════════════════
          ELEMENTOS GLOBALES — SIN CAMBIOS
          ════════════════════════════════════════════ -->
@@ -3973,16 +3886,16 @@
     <script src="js/doc-store.js"></script>
     <script src="js/project-folder-fs.js"></script>
     <script src="js/projects-manager.js?v=20261213l"></script>
-    <script src="js/logica-modular.js?v=20261213l"></script>
+    <script src="js/logica-modular.js?v=20261214a"></script>
     <script src="js/gestor/desvios.js"></script>
-    <script src="js/gestor/dialogos.js?v=20261212a"></script>
+    <script src="js/gestor/dialogos.js?v=20261214a"></script>
     <script src="js/gestor/datos-prueba.js"></script>
     <script src="js/coherencia-bloqueos.js"></script>
     <script src="js/projects-ui.js"></script>
     <script src="js/auth-ui.js"></script>
     <!-- El tema de documentos va ANTES: el informe de evidencias toma de ahi colores, letra, portada, encabezado y pie -->
     <script src="js/validation-suite/core/tema-documentos.js?v=20261213d"></script>
-    <script src="js/pdf-exportacion.js?v=20261212a"></script>
+    <script src="js/pdf-exportacion.js?v=20261214b"></script>
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
     <script src="js/audit-trail.js?v=20261207a"></script>
     <script src="js/conclusions-panel.js?v=20261213m"></script>

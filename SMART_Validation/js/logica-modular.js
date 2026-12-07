@@ -2089,7 +2089,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             const ej = document.getElementById('ejecutor'); if (ej) ej.value = meta.executor;
             n++;
         }
-        // Datos del sistema y configuracion de exportacion (el resto de las claves meta que sincroniza el servidor): a los
+        // Datos del sistema (el resto de las claves meta que sincroniza el servidor): a los
         // datos vivos y al formulario; si no, la pantalla seguia mostrando lo viejo y el siguiente delta lo revertia.
         if (meta.systemInfo && typeof meta.systemInfo === 'object') {
             const si = meta.systemInfo;
@@ -2098,10 +2098,6 @@ document.addEventListener('DOMContentLoaded', async function () {
                 const el = document.getElementById(k); if (el) el.value = si[k] || '';
             });
             systemInfo = si;
-            n++;
-        }
-        if (meta.exportConfig && typeof meta.exportConfig === 'object') {
-            try { localStorage.setItem('drp_projectExportDefaults', JSON.stringify(meta.exportConfig)); } catch (_) {}
             n++;
         }
         if (n > 0 || conflicts.length) {
@@ -2377,7 +2373,6 @@ function estadoVivoDelProyecto() {
         tests: testsWithoutImages,  // Tests SIN imágenes
         projectData: projectData,
         packageDocs: packageDocs,  // Fase B.1 — paquete documental multi-doc
-        exportConfig: getExportConfigFromUI(),
         lastSaved: new Date().toISOString()
     };
     return data;
@@ -2620,10 +2615,6 @@ async function loadFromStorage() {
         // Cargar estado del ecosistema desde el servidor en background
         setTimeout(refreshServerDocStatus, 900);
 
-        // Restaurar configuración de exportación
-        if (parsed.exportConfig) {
-            try { localStorage.setItem('drp_projectExportDefaults', JSON.stringify(parsed.exportConfig)); } catch (e) {}
-        }
 
     // //         console.log('✅ Sesión cargada:', {
     //         version: parsed.version || 'v2.5',
@@ -4649,10 +4640,6 @@ function importSessionJSON(file) {
                 _sesionLimpiarMarcasServidor(data.packageDocs).forEach(d => packageDocs.push(d));
             }
 
-            // Restaurar configuración de exportación
-            if (data.exportConfig) {
-                try { localStorage.setItem('drp_projectExportDefaults', JSON.stringify(data.exportConfig)); } catch (e) {}
-            }
 
     // //             console.log('✓ Datos cargados en variables globales:', {
     //             protocols: protocols.length,
@@ -12884,264 +12871,6 @@ function initFinalizarPruebaHandlers() {
 
     conclusionTextarea.addEventListener('input', updateCharCounter);
     updateCharCounter();
-}
-
-/**
- * Validar y obtener datos del modal de exportacion proyecto
- */
-/**
- * Pre-llenar modal de exportar proyecto desde localStorage + systemInfo + ejecutor
- */
-function prefillProjectExportModal() {
-    // Fuente 1: localStorage (guardado rápido entre exports)
-    // Valores recordados POR PROTOCOLO: antes se compartían y los de la IQ aparecían al exportar la OQ.
-    const STORAGE_KEY = 'drp_projectExportDefaults' + (activeProtocolId ? '_' + activeProtocolId : '');
-    let fromLS = {};
-    try { fromLS = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
-
-    // Fuente 2: exportConfig guardado en la sesión del proyecto
-    let fromSession = {};
-    try {
-        // Estado vivo (no la copia de disco, que puede estar vieja); si no esta disponible, cae a disco.
-        const sessionData = (typeof estadoVivoDelProyecto === 'function') ? estadoVivoDelProyecto() : JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
-        fromSession = (protocols.length > 1) ? {} : (sessionData.exportConfig || {});   // la configuración de proyecto mezclaría protocolos
-    } catch (e) {}
-
-    // Prioridad: localStorage > sesión (el más reciente gana)
-    const saved = { ...fromSession, ...fromLS };
-
-    // Mapeo campo ID -> clave en saved
-    const textFields = {
-        projectDocCode: 'documentCode',
-        projectVersion: 'version',
-        projectEmpresa: 'empresa',
-        projectMarcoReg: 'marcoRegulatorio',
-        projectFechaInicio: 'fechaInicio',
-        projectFechaFin: 'fechaFin',
-        projectAlcance: 'alcance',
-        projectProximosPasos: 'proximosPasos',
-        projectEjecutor: 'ejecutor',
-        projectRevisor: 'revisor',
-        projectAprobador: 'aprobador'
-    };
-
-    // Llenar campos de texto/textarea/date
-    for (const [fieldId, key] of Object.entries(textFields)) {
-        const el = document.getElementById(fieldId);
-        if (el && !el.value.trim()) {
-            const val = saved[key] || '';
-            if (val) el.value = val;
-        }
-    }
-
-    // Si empresa sigue vacia, tomar de systemInfo
-    const elEmpresa = document.getElementById('projectEmpresa');
-    if (elEmpresa && !elEmpresa.value.trim() && systemInfo.empresa) {
-        elEmpresa.value = systemInfo.empresa;
-    }
-
-    // Si ejecutor/revisor/aprobador siguen vacios, tomar del panel de sistema
-    const rolFields = [
-        { exportId: 'projectEjecutor', mainId: 'ejecutor' },
-        { exportId: 'projectRevisor', mainId: 'revisor' },
-        { exportId: 'projectAprobador', mainId: 'aprobador' }
-    ];
-    rolFields.forEach(({ exportId, mainId }) => {
-        const el = document.getElementById(exportId);
-        const main = document.getElementById(mainId);
-        if (el && !el.value.trim() && main?.value.trim()) {
-            el.value = main.value.trim();
-        }
-    });
-
-    // Radio buttons
-    if (saved.gampCategory) {
-        const radio = document.querySelector(`input[name="projectGampCat"][value="${saved.gampCategory}"]`);
-        if (radio) radio.checked = true;
-    }
-    if (saved.criticidad) {
-        const radio = document.querySelector(`input[name="projectCriticidad"][value="${saved.criticidad}"]`);
-        if (radio) radio.checked = true;
-    }
-
-    // Lo que sigue vacío se calcula con los datos del proyecto y del protocolo activo, así el formulario sale
-    // completo en cualquier PC/navegador (no depende de lo que se escribió antes en ese navegador). Todo editable.
-    try {
-        const prot = protocols.find(p => p.id === activeProtocolId) || protocols[0] || null;
-        const setIfEmpty = (id, val) => { const el = document.getElementById(id); if (el && val && !String(el.value || '').trim()) el.value = val; };
-        const gids = prot ? new Set(groups.filter(g => g.protocolId === prot.id).map(g => g.id)) : null;
-        const tests_ = gids ? tests.filter(t => gids.has(t.groupId)) : tests;
-        // Informe de ejecución: el protocolo PIQ/POQ/PPQ da el código IIQ/IOQ/IPQ del mismo sistema
-        setIfEmpty('projectDocCode', prot && prot.code && prot.code.replace(/^P(?=[A-Z]{2}-)/, 'I'));
-        setIfEmpty('projectVersion', systemInfo.versionSistema);
-        setIfEmpty('projectEmpresa', systemInfo.cliente || systemInfo.empresa);
-        // Fechas: primera y última captura de las evidencias del protocolo
-        const dias = [];
-        tests_.forEach(t => (t.evidences || []).forEach(e => {
-            const d = e.captureTimestamp ? new Date(e.captureTimestamp) : null;
-            if (d && !isNaN(d)) dias.push(d);
-        }));
-        if (dias.length) {
-            const iso = d => d.toISOString().slice(0, 10);
-            setIfEmpty('projectFechaInicio', iso(new Date(Math.min(...dias))));
-            setIfEmpty('projectFechaFin', iso(new Date(Math.max(...dias))));
-        }
-        const nEv = tests_.reduce((a, t) => a + (t.evidences || []).filter(e => !e.isEmpty).length, 0);
-        const tipo = ({ PIQ: 'Calificación de Instalación (IQ)', POQ: 'Calificación Operativa (OQ)', PPQ: 'Calificación de Desempeño (PQ)' })[(prot && prot.type) || ''] || 'Validación';
-        setIfEmpty('projectAlcance', `${tipo} del sistema ${systemInfo.nombreSistema || ''} (${systemInfo.codigoSistema || ''})` +
-            `${systemInfo.versionSistema ? ' versión ' + systemInfo.versionSistema : ''}: ${tests_.length} casos de prueba con ${nEv} evidencias ` +
-            `en el entorno de prueba, ejecutados según el protocolo ${prot ? prot.code : ''}.`);
-        setIfEmpty('projectMarcoReg', 'GAMP 5 (2ª edición), 21 CFR Part 11, EU GMP Anexo 11, Disposición ANMAT 4159/2023, Anexo 6 (Sistemas Informatizados) y principios de integridad de datos ALCOA+.');
-        if (!document.querySelector('input[name="projectGampCat"]:checked')) {
-            const cat = String(systemInfo.categoriaGamp || '').match(/[1345]/);
-            const r = cat && document.querySelector(`input[name="projectGampCat"][value="${cat[0]}"]`);
-            if (r) r.checked = true;
-        }
-    } catch (e) { console.warn('[export] prellenado calculado falló:', e); }
-}
-
-/**
- * Guardar valores del modal de exportar proyecto en localStorage
- */
-function saveProjectExportDefaults(exportData) {
-    const STORAGE_KEY = 'drp_projectExportDefaults' + (activeProtocolId ? '_' + activeProtocolId : '');
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(exportData));
-    } catch (e) { /* ignore */ }
-}
-
-/**
- * Leer configuración de exportación desde la UI o desde memoria
- */
-function getExportConfigFromUI() {
-    // Si el modal está abierto, leer de los campos
-    const version = document.getElementById('projectVersion')?.value.trim();
-    if (version) {
-        return {
-            documentCode: document.getElementById('projectDocCode')?.value.trim() || '',
-            version: version,
-            empresa: document.getElementById('projectEmpresa')?.value.trim() || '',
-            gampCategory: document.querySelector('input[name="projectGampCat"]:checked')?.value || '',
-            criticidad: document.querySelector('input[name="projectCriticidad"]:checked')?.value || '',
-            marcoRegulatorio: document.getElementById('projectMarcoReg')?.value.trim() || '',
-            fechaInicio: document.getElementById('projectFechaInicio')?.value || '',
-            fechaFin: document.getElementById('projectFechaFin')?.value || '',
-            alcance: document.getElementById('projectAlcance')?.value.trim() || '',
-            proximosPasos: document.getElementById('projectProximosPasos')?.value.trim() || '',
-            ejecutor: document.getElementById('projectEjecutor')?.value.trim() || '',
-            revisor: document.getElementById('projectRevisor')?.value.trim() || '',
-            aprobador: document.getElementById('projectAprobador')?.value.trim() || ''
-        };
-    }
-    // Si no, devolver lo último guardado
-    try {
-        return JSON.parse(localStorage.getItem('drp_projectExportDefaults') || '{}');
-    } catch (e) { return {}; }
-}
-
-function validateAndGetProjectExportData() {
-    // Campos de texto obligatorios
-    const docCode = document.getElementById('projectDocCode')?.value.trim();
-    const version = document.getElementById('projectVersion')?.value.trim();
-    const empresa = document.getElementById('projectEmpresa')?.value.trim();
-    const marcoReg = document.getElementById('projectMarcoReg')?.value.trim();
-    const fechaInicio = document.getElementById('projectFechaInicio')?.value;
-    const fechaFin = document.getElementById('projectFechaFin')?.value;
-    const alcance = document.getElementById('projectAlcance')?.value.trim();
-    const ejecutor = document.getElementById('projectEjecutor')?.value.trim();
-
-    // Radio buttons obligatorios
-    const gampCat = document.querySelector('input[name="projectGampCat"]:checked')?.value;
-    const criticidad = document.querySelector('input[name="projectCriticidad"]:checked')?.value;
-
-    // Validaciones
-    if (!docCode) {
-        drpAlert('El codigo del documento es obligatorio', 'Campo requerido', 'warning');
-        return null;
-    }
-    if (!version) {
-        drpAlert('La version del sistema es obligatoria', 'Campo requerido', 'warning');
-        return null;
-    }
-    if (!empresa) {
-        drpAlert('La empresa propietaria es obligatoria', 'Campo requerido', 'warning');
-        return null;
-    }
-    if (!gampCat) {
-        drpAlert('Selecciona una categoria GAMP', 'Campo requerido', 'warning');
-        return null;
-    }
-    if (!criticidad) {
-        drpAlert('Selecciona la criticidad GxP', 'Campo requerido', 'warning');
-        return null;
-    }
-    if (marcoReg.length < 100) {
-        drpAlert('El marco regulatorio debe tener al menos 100 caracteres', 'Contenido insuficiente', 'warning');
-        return null;
-    }
-    if (!fechaInicio || !fechaFin) {
-        drpAlert('Las fechas de inicio y fin son obligatorias', 'Campo requerido', 'warning');
-        return null;
-    }
-    if (alcance.length < 100) {
-        drpAlert('El alcance del sistema debe tener al menos 100 caracteres', 'Contenido insuficiente', 'warning');
-        return null;
-    }
-
-    if (!ejecutor) {
-        drpAlert('El nombre del ejecutor es obligatorio', 'Campo requerido', 'warning');
-        return null;
-    }
-
-    // Campos opcionales
-    const proximosPasos = document.getElementById('projectProximosPasos')?.value.trim();
-    const revisor = document.getElementById('projectRevisor')?.value.trim();
-    const aprobador = document.getElementById('projectAprobador')?.value.trim();
-
-    const result = {
-        documentCode: docCode,
-        version,
-        empresa,
-        gampCategory: gampCat,
-        criticidad,
-        marcoRegulatorio: marcoReg,
-        fechaInicio,
-        fechaFin,
-        alcance,
-        proximosPasos,
-        ejecutor,
-        revisor,
-        aprobador
-    };
-
-    // Persistir para la proxima vez que se abra el modal
-    saveProjectExportDefaults(result);
-
-    return result;
-}
-
-function updateProjectCharCounters() {
-    const marcoReg = document.getElementById('projectMarcoReg');
-    const alcance = document.getElementById('projectAlcance');
-    const conclusion = document.getElementById('projectConclusion');
-
-    if (marcoReg) {
-        const counter = document.getElementById('marcoRegCharCounter');
-        if (counter) {
-            const length = marcoReg.value.length;
-            counter.textContent = `${length} / 100 caracteres minimo`;
-            counter.style.color = length < 100 ? 'var(--vsc-rojo)' : 'var(--vsc-verde)';
-        }
-    }
-
-    if (alcance) {
-        const counter = document.getElementById('alcanceCharCounter');
-        if (counter) {
-            const length = alcance.value.length;
-            counter.textContent = `${length} / 250 caracteres minimo`;
-            counter.style.color = length < 250 ? 'var(--vsc-rojo)' : 'var(--vsc-verde)';
-        }
-    }
 }
 
 /* ====================================================================

@@ -15,11 +15,16 @@ const c = B.contadores('informe-estado-vivo');
   let browser;
   try {
     const id = await B.crearProyecto(S.base, { name: 'Proyecto Vivo', system_name: 'VIVO-1', cliente: 'X', gamp_category: '4' }, []);
-    const test = (n, resultado) => ({ id: 'test_' + n + '_x', name: 'Prueba ' + n, groupId: 'group_1_a', tcId: 'TC-OQ-00' + n, evidences: [], finalized: n !== 2, resultado, executor: 'Analista 1', protocolGuidance: {} });
+    const test = (n, resultado) => ({ id: 'test_' + n + '_x', name: 'Prueba ' + n, groupId: 'group_1_a', tcId: 'TC-OQ-00' + n, evidences: [], finalized: n !== 2, finalizedDate: '2026-03-0' + n + 'T15:00:00.000Z', resultado, executor: 'Analista 1', protocolGuidance: {} });
+    // El informe toma sus datos del proyecto (HLRA, VP, ficha y cierre del protocolo): se inventan los que hacen falta.
+    const docsInforme = [
+      { type: 'HLRA', code: 'HLRA-X', data: { type: 'HLRA', document: { code: 'HLRA-X', gampCategory: 'GAMP 4 - Software configurado' }, secciones: [{ tipo: 'box-resultado-rai', nivel: 'MEDIO', calculo: '2 x 3 = 6' }] } },
+      { type: 'VP', code: 'VP-X', data: { type: 'VP', document: { code: 'VP-X', normativeFramework: 'Marco normativo de prueba' }, secciones: [{ tipo: 'lista-incluido-excluido', titulo: 'ALCANCE', incluido: ['Alcance de prueba'], excluido: [] }] } }
+    ];
     const estado = (r2) => ({ version: '3.0', systemInfo: { nombreSistema: 'Sistema de prueba' }, executor: 'Analista 1',
-      protocols: [{ id: 'protocol_1_a', code: 'POQ-1', name: 'Protocolo operativo', type: 'POQ' }],
+      protocols: [{ id: 'protocol_1_a', code: 'POQ-1', name: 'Protocolo operativo', type: 'POQ', finalized: true, conclusion: 'Cierre de prueba', resultado: 'PASA', finalizedDate: '2026-03-09T12:00:00.000Z' }],
       groups: [{ id: 'group_1_a', protocolId: 'protocol_1_a', name: 'Carpeta A' }],
-      tests: [test(1, 'PASA'), test(2, r2)], projectData: {}, packageDocs: [] });
+      tests: [test(1, 'PASA'), test(2, r2)], projectData: {}, packageDocs: docsInforme });
     const rev = (await (await fetch(S.base + '/api/projects/' + id + '/rev')).json()).rev;
     const sn = await fetch(S.base + '/api/projects/' + id + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ snapshot: estado('PASA'), projectName: 'Proyecto Vivo', baseRev: rev }) });
@@ -38,6 +43,9 @@ const c = B.contadores('informe-estado-vivo');
       protocols.length = 0; groups.length = 0; tests.length = 0;
       s.protocols.forEach((x) => protocols.push(x)); s.groups.forEach((x) => groups.push(x)); s.tests.forEach((x) => tests.push(x));
       activeProtocolId = s.protocols[0] && s.protocols[0].id;
+      packageDocs.length = 0; (s.packageDocs || []).forEach((x) => packageDocs.push(x));
+      const ponerCampo = (i, v) => { const e = document.getElementById(i); if (e) e.value = v; };
+      ponerCampo('empresa', 'Empresa de prueba'); ponerCampo('nombreSistema', 'Sistema de prueba'); ponerCampo('versionSistema', '1.0'); ponerCampo('ejecutor', 'Analista 1');
       window.pdfMake = window.pdfMake || {};
       window.pdfMake.createPdf = (d) => { window.__def = d; return { download() {}, open() {}, getBuffer(cb) { cb(new Uint8Array()); } }; };
     }, st);
@@ -61,16 +69,6 @@ const c = B.contadores('informe-estado-vivo');
 
     const exportarInforme = async () => {
       await pg.evaluate(() => { window.__def = null; window.__fin = null; exportProject().then((r) => { window.__fin = r === undefined ? 'undef' : String(r); }); });
-      await pg.waitForSelector('#modalExportProject.active', { timeout: 20000 });
-      await pg.evaluate(() => {
-        const set = (i, v) => { const e = document.getElementById(i); if (e) e.value = v; };
-        const largo = 'Texto de prueba suficientemente largo para pasar la validacion de longitud minima del campo. '.repeat(2);
-        set('projectDocCode', 'INF-VIVO-1'); set('projectVersion', '1.0'); set('projectEmpresa', 'Empresa'); set('projectMarcoReg', largo);
-        set('projectFechaInicio', '2026-01-01'); set('projectFechaFin', '2026-02-01'); set('projectAlcance', largo); set('projectEjecutor', 'Analista 1');
-        document.querySelector('input[name="projectGampCat"][value="4"]').checked = true;
-        document.querySelector('input[name="projectCriticidad"][value="Critico"]').checked = true;
-        document.getElementById('btnConfirmExportProject').click();
-      });
       await pg.waitForSelector('button[data-val="none"]', { timeout: 30000 });
       await pg.click('button[data-val="none"]');
       await pg.waitForFunction(() => window.__fin !== null, null, { timeout: 30000 });
@@ -119,14 +117,15 @@ const c = B.contadores('informe-estado-vivo');
     c.ok(dlg.imgs === 0 && !dlg.xss, 'V4: los códigos se muestran como texto (escapados)');
     await pg.click('#drpDialogCancel');
     await pg.waitForFunction(() => window.__fin !== null, null, { timeout: 15000 });
-    c.ok(!(await pg.evaluate(() => window.__def)) && !(await pg.evaluate(() => document.getElementById('modalExportProject').classList.contains('active'))), 'V4: Cancelar no genera nada ni abre el formulario');
+    c.ok(!(await pg.evaluate(() => window.__def)), 'V4: Cancelar no genera nada');
     // Exportar igual: sigue al formulario
     await pg.evaluate(() => { window.__fin = null; exportProject().then((r) => { window.__fin = String(r); }); });
     await pg.waitForSelector('.drp-dialog-overlay', { timeout: 20000 });
     await pg.click('#drpDialogOk');
-    await pg.waitForSelector('#modalExportProject.active', { timeout: 20000 });
-    c.ok(true, 'V4: Exportar igual continúa con la exportación del informe');
-    await pg.evaluate(() => { document.getElementById('modalExportProject').classList.remove('active'); });
+    await pg.waitForSelector('button[data-val="none"]', { timeout: 30000 });
+    await pg.click('button[data-val="none"]');
+    await pg.waitForFunction(() => window.__fin !== null, null, { timeout: 30000 });
+    c.ok(!!(await pg.evaluate(() => window.__def)), 'V4: Exportar igual continúa con la exportación del informe (sin formulario)');
     // AEX (necesita los datos basicos del sistema cargados)
     await pg.evaluate(() => { ['empresa', 'codigoSistema', 'proveedor', 'nombreSistema'].forEach((i) => { const e = document.getElementById(i); if (e && !e.value.trim()) e.value = 'Valor ' + i; }); });
     await pg.evaluate(() => { window.__aex = null; window.exportarAex().then(() => { window.__aex = 'fin'; }); });

@@ -67,29 +67,6 @@ function showModal(modalId) {
             }
         }
     }
-
-    // Si es el modal de exportar proyecto, pre-llenar y inicializar contadores
-    if (modalId === 'modalExportProject') {
-        // Pre-llenar desde datos guardados previamente
-        prefillProjectExportModal();
-
-        // Agregar listeners para contadores
-        const projectMarcoReg = document.getElementById('projectMarcoReg');
-        const projectAlcance = document.getElementById('projectAlcance');
-        const projectConclusion = document.getElementById('projectConclusion');
-
-        if (projectMarcoReg) {
-            projectMarcoReg.removeEventListener('input', updateProjectCharCounters);
-            projectMarcoReg.addEventListener('input', updateProjectCharCounters);
-        }
-        if (projectAlcance) {
-            projectAlcance.removeEventListener('input', updateProjectCharCounters);
-            projectAlcance.addEventListener('input', updateProjectCharCounters);
-        }
-
-        // Actualizar contadores con valores pre-llenados
-        updateProjectCharCounters();
-    }
 }
 
 /**
@@ -109,9 +86,6 @@ function closeModal(modalId) {
                 h3.textContent = 'Finalizar proyecto';
             }
         }
-
-        // No limpiar el modal de exportar proyecto (los datos se persisten)
-        if (modalId === 'modalExportProject') return;
 
         // Limpiar inputs si es necesario
         const inputs = modal.querySelectorAll('input[type="text"], textarea');

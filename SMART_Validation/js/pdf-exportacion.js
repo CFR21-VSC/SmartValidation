@@ -1382,11 +1382,18 @@ function _pdfArmarCasos(tests, o) {
         const urs = (Array.isArray(g.ursVinculados) ? g.ursVinculados : []).map(u => String(u || '').trim()).filter(u => u && u !== '—');
         const ra = String(g.raVinculado || '').trim();
         const obsPasos = pasos.filter(p => p.resultado === 'PASA CON OBSERVACIONES' || p.observacion);
+        // Lo esperado: con procedimiento va por paso (columna ESPERADO); sin procedimiento (casos por criterios, IQ) va una sola vez por caso.
+        const proc = Array.isArray(test.procedimiento) ? test.procedimiento : (Array.isArray(g.procedimiento) ? g.procedimiento : []);
+        const limpio = (x) => String(x == null ? '' : x).trim();
+        const criterios = (Array.isArray(g.criterios) ? g.criterios : []).map(limpio).filter(Boolean);
+        const aceptacion = limpio(g.criterioAceptacion);
+        if (aceptacion && !criterios.includes(aceptacion)) criterios.push(aceptacion);
         return {
             test, id: codigo, nombre: test.name || codigo, resultado: _pdfResultadoNorm(test.resultado),
             urs, ursTxt: urs.map(u => _pdfDescripcionUrs(u, docs)), ra: ra === '—' ? '' : ra, nivel: String(g.nivel || '').trim(),
             ejecutor: test.executor || o.executorGlobal || '', fechaDesde: f0, fechaHasta: f1,
             pasos, observaciones: obsPasos.length, obsPasos,
+            conProcedimiento: proc.length > 0, criterios, evidenciaEsperada: limpio(g.evidenciaEsperada),
             ncrs: (test.tcId && ncr.porCaso[String(test.tcId).trim().toUpperCase()]) || []
         };
     });
@@ -1620,42 +1627,56 @@ function _pdfFichaPaso(p, fs) {
  */
 function _pdfBloqueCaso(c, o) {
     const opciones = o || {};
-    const N = 6;
-    const widths = PDF_TEMA.escalarAnchos([112, 140, 140, 58, 54, 220], PDF_TEMA.tabla(N).padTotal, PDF_ANCHO_UTIL);
+    // ESPERADO por paso solo si el caso tiene procedimiento. Sin procedimiento no hay nada que poner por paso: la columna no se muestra
+    // (5 columnas) y, si el caso trae criterios de aceptacion o evidencia esperada, van UNA vez arriba del caso.
+    const conEsperado = c.conProcedimiento === true;
+    const criterios = (!conEsperado && Array.isArray(c.criterios)) ? c.criterios : [];
+    const evidenciaEsperada = !conEsperado ? String(c.evidenciaEsperada || '') : '';
+    const hayEsperadoCaso = criterios.length > 0 || !!evidenciaEsperada;
+    const N = conEsperado ? 6 : 5;
+    const widths = PDF_TEMA.escalarAnchos(conEsperado ? [112, 140, 140, 58, 54, 220] : [182, 210, 58, 54, 220], PDF_TEMA.tabla(N).padTotal, PDF_ANCHO_UTIL);
     const pasosOk = c.pasos.length > 0;
     const sobre = _pdfSobreCelda(PDF_TEMA.tabla(N).layout);
     let fsElegida;
-    // la tabla de 6 columnas va con la letra "media" del tema; si no entra en una hoja se baja a las siguientes, y si no, se parte entre filas
-    const escala = [PDF_TAM.tablaMedia, PDF_TAM.tablaDensa, PDF_TAM.micro];
+    // la tabla de 6 columnas va con la letra "media" del tema (la de 5, con la estandar); si no entra en una hoja se baja a las siguientes, y si no, se parte entre filas
+    const escala = conEsperado ? [PDF_TAM.tablaMedia, PDF_TAM.tablaDensa, PDF_TAM.micro] : [PDF_TAM.tabla, PDF_TAM.tablaMedia, PDF_TAM.tablaDensa, PDF_TAM.micro];
+    const anchoTodo = PDF_ANCHO_UTIL - 12;
+    const altoEsperadoCaso = (fs) => !hayEsperadoCaso ? 0 :
+        (1 + criterios.reduce((n, t) => n + _pdfLineasTexto('• ' + t, anchoTodo, fs), 0) + (evidenciaEsperada ? _pdfLineasTexto('Evidencia esperada: ' + evidenciaEsperada, anchoTodo, fs) : 0)) * fs * PDF_ALTO_LINEA + sobre;
     const estimar = (fs, altoMini) => c.pasos.reduce((suma, p) => {
-        const celdas = [
-            _pdfLineasTexto(p.numero + ' ' + p.accion, widths[0] - 2, fs), _pdfLineasTexto(p.esperado || '—', widths[1] - 2, fs),
-            _pdfLineasTexto(p.obtenido || '—', widths[2] - 2, fs), 1, 1,
-            4      // la ficha de evidencia: identificador, fecha y quien (puede pasar a dos renglones) y huella
-        ];
-        const h = Math.max(Math.max.apply(null, celdas.slice(0, 3).concat([celdas[5]])) * fs * PDF_ALTO_LINEA, altoMini + 2);
+        const celdas = [_pdfLineasTexto(p.numero + ' ' + p.accion, widths[0] - 2, fs)];
+        if (conEsperado) celdas.push(_pdfLineasTexto(p.esperado || '—', widths[1] - 2, fs));
+        celdas.push(_pdfLineasTexto(p.obtenido || '—', widths[conEsperado ? 2 : 1] - 2, fs));
+        celdas.push(4);      // la ficha de evidencia: identificador, fecha y quien (puede pasar a dos renglones) y huella
+        const h = Math.max(Math.max.apply(null, celdas) * fs * PDF_ALTO_LINEA, altoMini + 2);
         return suma + h + sobre;
-    }, 0) + 20;
+    }, 0) + 20 + altoEsperadoCaso(fs);
     const limite = PDF_ALTO_UTIL - 70;
     let alto = estimar(escala[0], 28);
     fsElegida = escala[0];
     for (let i = 1; i < escala.length && alto > limite; i++) { fsElegida = escala[i]; alto = estimar(fsElegida, 24); }
     const mini = fsElegida === escala[0] ? [48, 28] : [40, 24];
     const fs = fsElegida;
-    const cab = ['PASO Y ACCIÓN', 'ESPERADO', 'OBTENIDO', 'RESULTADO', 'CAPTURA', 'EVIDENCIA (IDENTIFICADOR · FECHA Y HORA · QUIÉN · HUELLA)'].map(t => PDF_TEMA.th(t, { fontSize: fs }));
-    const filas = c.pasos.map(p => [
-        PDF_TEMA.td([{ text: p.numero + ' ', bold: true }, { text: p.accion }], { fontSize: fs }),
-        PDF_TEMA.td(p.esperado || '—', { fontSize: fs }),
-        PDF_TEMA.td(p.obtenido || '—', { fontSize: fs }),
-        _pdfCeldaResultado(p.resultado, fs),
-        _pdfMiniaturaPaso(p, mini[0], mini[1]),
-        _pdfFichaPaso(p, fs)
-    ]);
+    const cab = (conEsperado ? ['PASO Y ACCIÓN', 'ESPERADO', 'OBTENIDO', 'RESULTADO', 'CAPTURA', 'EVIDENCIA (IDENTIFICADOR · FECHA Y HORA · QUIÉN · HUELLA)']
+        : ['PASO Y ACCIÓN', 'OBTENIDO', 'RESULTADO', 'CAPTURA', 'EVIDENCIA (IDENTIFICADOR · FECHA Y HORA · QUIÉN · HUELLA)']).map(t => PDF_TEMA.th(t, { fontSize: fs }));
+    const filas = c.pasos.map(p => {
+        const fila = [PDF_TEMA.td([{ text: p.numero + ' ', bold: true }, { text: p.accion }], { fontSize: fs })];
+        if (conEsperado) fila.push(PDF_TEMA.td(p.esperado || '—', { fontSize: fs }));
+        fila.push(PDF_TEMA.td(p.obtenido || '—', { fontSize: fs }), _pdfCeldaResultado(p.resultado, fs), _pdfMiniaturaPaso(p, mini[0], mini[1]), _pdfFichaPaso(p, fs));
+        return fila;
+    });
     const lineaContexto = [];
     lineaContexto.push(c.urs.length ? 'Requisito ' + c.urs.join(', ') : 'Sin requisito vinculado');
     if (c.ra) lineaContexto.push('Riesgo ' + c.ra + (c.nivel ? ' (' + c.nivel + ')' : ''));
     if (c.ejecutor) lineaContexto.push('Ejecutó ' + c.ejecutor);
     if (c.fechaDesde) lineaContexto.push(c.fechaDesde === c.fechaHasta ? 'el ' + c.fechaDesde : 'del ' + c.fechaDesde + ' al ' + c.fechaHasta);
+    // Criterios de aceptacion y evidencia esperada del caso (texto plano; los escribe el usuario)
+    const partesEsperado = (tam) => {
+        const t = [];
+        if (criterios.length) t.push({ text: 'Criterios de aceptación:', bold: true }, { text: '\n' + criterios.map(x => '• ' + x).join('\n') });
+        if (evidenciaEsperada) t.push({ text: (criterios.length ? '\n' : '') + 'Evidencia esperada: ', bold: true }, { text: evidenciaEsperada });
+        return t;
+    };
     // El encabezado del caso (titulo y linea de requisito/riesgo/ejecucion) va DENTRO de la tabla como filas de encabezado: asi pdfMake
     // las mantiene pegadas a la primera fila de pasos (keepWithHeaderRows) y las repite si el caso sigue en otra hoja.
     const span = (nodo) => { const fila = [Object.assign({ colSpan: N }, nodo)]; for (let i = 1; i < N; i++) fila.push({}); return fila; };
@@ -1666,23 +1687,24 @@ function _pdfBloqueCaso(c, o) {
         ]
     });
     const filaContexto = span(PDF_TEMA.td(lineaContexto.join(' · '), { fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue }));
+    const filasEncabezado = [filaTitulo, filaContexto];
+    if (hayEsperadoCaso) filasEncabezado.push(span(PDF_TEMA.td(partesEsperado(fs), { fontSize: fs, color: PDF_COLOR.texto })));
     let nodo;
     if (pasosOk) {
         const cola = c.ncrs.map(n => span(PDF_TEMA.td([{ text: n.id + ' (' + _pdfEstadoNcr(n).toLowerCase() + '): ', bold: true }].concat(_pdfDetalleNcr(n)), { fontSize: PDF_TAM.tabla, color: PDF_COLOR.texto })));
         nodo = {
-            table: { headerRows: 3, keepWithHeaderRows: 1, widths: widths, body: [filaTitulo, filaContexto, cab].concat(filas, cola), dontBreakRows: true },
+            table: { headerRows: filasEncabezado.length + 1, keepWithHeaderRows: 1, widths: widths, body: filasEncabezado.concat([cab], filas, cola), dontBreakRows: true },
             layout: PDF_TEMA.layout(PDF_TEMA.tabla(N).layout),
             margin: [0, 0, 0, 12]
         };
     } else {
-        nodo = {
-            stack: [
-                { text: c.id + ' · ' + c.nombre, fontSize: PDF_TAM.sub, bold: true, color: PDF_COLOR.secundario },
-                { text: lineaContexto.join(' · '), fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 5] },
-                { text: 'Este caso no tiene evidencias registradas.', fontSize: PDF_TAM.cuerpo, italics: true, color: PDF_COLOR.textoSuave }
-            ],
-            unbreakable: true, margin: [0, 0, 0, 12]
-        };
+        const stack = [
+            { text: c.id + ' · ' + c.nombre, fontSize: PDF_TAM.sub, bold: true, color: PDF_COLOR.secundario },
+            { text: lineaContexto.join(' · '), fontSize: PDF_TAM.chico, color: PDF_COLOR.textoTenue, margin: [0, 0, 0, 5] }
+        ];
+        if (hayEsperadoCaso) stack.push({ text: partesEsperado(fs), fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, margin: [0, 0, 0, 5] });
+        stack.push({ text: 'Este caso no tiene evidencias registradas.', fontSize: PDF_TAM.cuerpo, italics: true, color: PDF_COLOR.textoSuave });
+        nodo = { stack: stack, unbreakable: true, margin: [0, 0, 0, 12] };
     }
     if (opciones.saltoAntes === true) nodo.pageBreak = 'before';
     return nodo;
@@ -2614,7 +2636,7 @@ Construir portada para PDF de PROYECTO (misma portada centrada que el resto de l
  */
 function buildProjectCoverPage(projectData, globalStats, exportData) {
     const projectName = projectData.systemInfo?.nombreSistema || 'Sistema sin nombre';
-    // Empresa: la que carga el usuario en el formulario de exportacion; si no hay dato no se muestra ninguna.
+    // Empresa: la de la ficha del proyecto (ver datosDelInformeDesdeElProyecto); si no hay dato no se muestra ninguna.
     const empresa = ((exportData && exportData.empresa) || '').toString().trim();
     const executor = projectData.executor || 'No especificado';
 
@@ -2637,7 +2659,7 @@ function buildProjectCoverPage(projectData, globalStats, exportData) {
         year: 'numeric'
     }) : '—';
 
-    // Código del documento (ingresado por el usuario)
+    // Código del documento (el del informe del protocolo, ver datosDelInformeDesdeElProyecto)
     const fecha = new Date();
     const docId = (exportData && exportData.documentCode) || `PROJ-${projectName.substring(0, 4).toUpperCase()}-${fecha.getFullYear()}${String(fecha.getMonth() + 1).padStart(2, '0')}${String(fecha.getDate()).padStart(2, '0')}`;
 
@@ -2737,7 +2759,7 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
         margin: [0, 0, 0, 6]
     });
 
-    // HOJA 2 - Metodologia + Alcance + Proximos pasos + Equipo
+    // HOJA 2 - Metodologia + Alcance + Equipo
     const page2 = [
         ..._pdfTituloHoja('DETALLE METODOLÓGICO Y EQUIPO'),
         PDF_TEMA.h2('METODOLOGÍA APLICADA', { margenSuperior: 0 }),
@@ -2755,13 +2777,6 @@ function buildProjectExecutiveSummary(projectData, exportData, globalStats) {
         }
     ];
 
-    // PROXIMOS PASOS
-    if (exportData.proximosPasos) {
-        page2.push(
-            PDF_TEMA.h2('PRÓXIMOS PASOS', { margenSuperior: 0 }),
-            { text: exportData.proximosPasos, fontSize: PDF_TAM.cuerpo, color: PDF_COLOR.texto, alignment: 'justify', lineHeight: PDF_TEMA.parrafo.lineHeight, margin: [0, 0, 0, 10] }
-        );
-    }
 
     // EQUIPO DE VALIDACION
     page2.push(
@@ -3021,11 +3036,13 @@ function buildAssociatedDocsPage(docs) {
     return content;
 }
 
-function buildProjectConclusionPage(projectData) {
+function buildProjectConclusionPage(projectData, titulo) {
     const resultado = _pdfResultadoTexto(projectData.resultado);
+    const _fechaCierre = projectData.finalizedDate ? new Date(projectData.finalizedDate) : null;
+    const _hayFechaCierre = !!_fechaCierre && !isNaN(_fechaCierre);
 
     return [
-        ..._pdfTituloHoja('CONCLUSIÓN FINAL DEL PROYECTO'),
+        ..._pdfTituloHoja(titulo || 'CONCLUSIÓN FINAL DEL PROYECTO'),
 
         // Resultado final: banda llena del color del resultado
         {
@@ -3048,14 +3065,14 @@ function buildProjectConclusionPage(projectData) {
         PDF_TEMA.h2('DICTAMEN', { margenSuperior: 0 }),
         _pdfCajaTexto(projectData.conclusion),
 
-        // Fecha de finalización
-        {
-            text: `Fecha de cierre: ${new Date(projectData.finalizedDate).toLocaleDateString('es-AR', { day: '2-digit', month: 'long', year: 'numeric' })}`,
+        // Fecha de finalización (solo si el cierre la guardó)
+        ...(_hayFechaCierre ? [{
+            text: `Fecha de cierre: ${_fechaCierre.toLocaleDateString('es-AR', { day: '2-digit', month: 'long', year: 'numeric' })}`,
             fontSize: PDF_TAM.tabla,
             color: PDF_COLOR.textoTenue,
             alignment: 'right',
             margin: [0, 5, 0, 0]
-        }
+        }] : [])
     ];
 }
 
@@ -3224,7 +3241,6 @@ function _pdfRotuloFicha(texto) {
 /**
  * Exportar proyecto completo con portada y resumen ejecutivo
  */
-let _exportProjectPendiente = null; // modal de proyecto abierto y sin confirmar
 
 // Pruebas que no estan en ninguna carpeta existente: ni el informe PDF ni el AEX las incluyen (salen por carpeta/protocolo).
 function _pdfPruebasSinCarpeta(pruebas, carpetas) {
@@ -3245,6 +3261,137 @@ async function _pdfAvisarPruebasSinCarpeta(pruebas, carpetas) {
     return await drpConfirm(msg, 'Pruebas sin carpeta', 'warning', { okLabel: 'Exportar igual', cancelLabel: 'Cancelar' });
 }
 
+/**
+ * Datos del informe de ejecución de un protocolo, tomados de lo que el proyecto ya tiene. No lee el DOM ni escribe nada:
+ * todo sale de `estado` (la forma de estadoVivoDelProyecto(): systemInfo, executor, protocols, groups, tests, packageDocs, projectData).
+ * Devuelve { ok:true, datos, cierre } o { ok:false, faltantes:[{ dato, origen }] }; nunca inventa ni rellena un dato que falta.
+ *   código      informe IIQ/IOQ/IPQ del paquete (document.code) o, si no está, el del protocolo (PIQ/POQ/PPQ -> IIQ/IOQ/IPQ)
+ *   versión     ficha: versionSistema; si no, package.systemVersion del protocolo cargado
+ *   empresa     ficha: cliente; si no, empresa
+ *   GAMP        HLRA: document.gampCategory (si no, ficha: categoriaGamp)
+ *   criticidad  HLRA: sección «Resultado IRO» (nivel y valor del IRO)
+ *   marco       VP: document.normativeFramework
+ *   alcance     VP: sección ALCANCE (lo incluido)
+ *   fechas      primera captura y última captura o cierre de las pruebas del protocolo (hora de Argentina)
+ *   ejecutor    ficha: ejecutor (si no, el único ejecutor de las evidencias); revisor/aprobador: ficha, si no el libro de personas (PEOPLE)
+ *   cierre      conclusión y resultado con que se finalizó el protocolo (o el proyecto, si no hay protocolos)
+ */
+function datosDelInformeDesdeElProyecto(protocolId, estado) {
+    const E = estado || {};
+    const si = E.systemInfo || {};
+    const protocolos = Array.isArray(E.protocols) ? E.protocols : [];
+    const grupos = Array.isArray(E.groups) ? E.groups : [];
+    const todas = Array.isArray(E.tests) ? E.tests : [];
+    const docs = Array.isArray(E.packageDocs) ? E.packageDocs : [];
+    const txt = (v) => (v === undefined || v === null) ? '' : String(v).trim();
+    const faltantes = [];
+    const falta = (dato, origen) => { if (!faltantes.some(f => f.dato === dato)) faltantes.push({ dato, origen }); };
+    const docsDe = (tipo) => docs.filter(d => d && String(d.type || (d.data && d.data.type) || '').toUpperCase() === tipo && d.data && typeof d.data === 'object');
+    const docDe = (tipo, codigo) => { const l = docsDe(tipo); const e = (codigo && l.find(d => (d.data.document || {}).code === codigo)) || l[0]; return e ? e.data : null; };
+    const secciones = (doc) => (doc && Array.isArray(doc.secciones)) ? doc.secciones.filter(Boolean) : [];
+
+    const prot = protocolId ? (protocolos.find(p => p && p.id === protocolId) || null) : null;
+    if (protocolId && !prot) falta('Protocolo', 'el árbol del proyecto: el protocolo elegido ya no existe');
+    const gids = new Set(prot ? grupos.filter(g => g && g.protocolId === prot.id).map(g => g.id) : grupos.map(g => g && g.id));
+    const pruebas = prot ? todas.filter(t => t && gids.has(t.groupId)) : todas.filter(Boolean);
+    if (!pruebas.length) falta('Pruebas ejecutadas', 'las carpetas y pruebas del protocolo, en el árbol del proyecto');
+
+    // Tipo de calificación del protocolo (IQ, OQ o PQ)
+    let fase = null;
+    if (prot) {
+        const m = /^P?(IQ|OQ|PQ)$/i.exec(txt(prot.type)) || /^P(IQ|OQ|PQ)-/i.exec(txt(prot.code));
+        if (m) fase = m[1].toUpperCase();
+    }
+    const docProt = fase ? docDe('P' + fase, prot.code) : null;
+    const informe = fase ? docDe('I' + fase) : null;
+
+    // Código del informe
+    let documentCode = txt(informe && informe.document && informe.document.code);
+    if (!documentCode && prot && /^P(?=[A-Z]{2}-)/.test(txt(prot.code))) documentCode = txt(prot.code).replace(/^P(?=[A-Z]{2}-)/, 'I');
+    if (!documentCode) falta('Código del informe', 'el informe de calificación (IIQ, IOQ o IPQ) del paquete, o el código del protocolo (PIQ, POQ o PPQ)');
+
+    const version = txt(si.versionSistema) || txt(docProt && docProt.package && docProt.package.systemVersion);
+    if (!version) falta('Versión del sistema', 'la ficha del proyecto, campo «Versión del sistema»');
+    const empresa = txt(si.cliente) || txt(si.empresa);
+    if (!empresa) falta('Empresa', 'la ficha del proyecto, campo «Cliente» o «Empresa»');
+
+    // HLRA: categoría GAMP y criticidad
+    const hlra = docDe('HLRA');
+    let gampCategory = '';
+    const mg = /GAMP\s*([1345])\b/i.exec(txt(hlra && hlra.document && hlra.document.gampCategory)) || /^\s*(?:categor[ií]a\s*)?([1345])\b/i.exec(txt(hlra && hlra.document && hlra.document.gampCategory));
+    if (mg) gampCategory = mg[1];
+    else { const mf = /[1345]/.exec(txt(si.categoriaGamp)); if (mf) gampCategory = mf[0]; }
+    if (!gampCategory) falta('Categoría GAMP', 'el análisis de criticidad de alto nivel (HLRA), campo «Categoría GAMP», o la ficha del proyecto');
+    let criticidad = '';
+    const caja = secciones(hlra).find(x => x.tipo === 'box-resultado-rai' && txt(x.nivel));
+    if (caja) {
+        const nivel = txt(caja.nivel).toLowerCase().replace(/(^|[\s-])(\S)/g, (_m, a, b) => a + b.toUpperCase());
+        const mi = /=\s*(\d+)\s*$/.exec(txt(caja.calculo));
+        criticidad = nivel + (mi ? ' (IRO ' + mi[1] + ')' : '');
+    }
+    if (!criticidad) falta('Criticidad GxP', 'el análisis de criticidad de alto nivel (HLRA), sección «Resultado IRO»');
+
+    // VP: marco regulatorio y alcance
+    const vp = docDe('VP');
+    const marcoRegulatorio = txt(vp && vp.document && vp.document.normativeFramework);
+    if (!marcoRegulatorio) falta('Marco regulatorio', 'el plan de validación (VP), campo «Marco normativo» de la cabecera');
+    let alcance = '';
+    const norm = (x) => txt(x).toLowerCase();
+    const secAlc = secciones(vp).find(x => x.tipo === 'lista-incluido-excluido' && /^alcance\b/.test(norm(x.titulo)) && Array.isArray(x.incluido) && x.incluido.some(i => txt(i)))
+        || secciones(vp).find(x => x.tipo === 'texto' && /^alcance\b/.test(norm(x.titulo)) && txt(x.contenido));
+    if (secAlc) alcance = Array.isArray(secAlc.incluido) ? secAlc.incluido.map(txt).filter(Boolean).join('\n') : txt(secAlc.contenido);
+    if (!alcance) falta('Alcance', 'el plan de validación (VP), sección «Alcance», lo incluido en el plan');
+
+    // Fechas (día en hora de Argentina, sin horario de verano: UTC-3)
+    const ms = (v) => { if (!v) return NaN; const d = new Date(v); return d.getTime(); };
+    const capturas = [], cierres = [];
+    pruebas.forEach(t => {
+        (t.evidences || []).forEach(ev => { if (ev && !ev.isEmpty) { const m = ms(ev.captureTimestamp); if (!isNaN(m)) capturas.push(m); } });
+        const f = ms(t.finalizedDate); if (!isNaN(f)) cierres.push(f);
+    });
+    const dia = (m) => new Date(m - 3 * 3600 * 1000).toISOString().slice(0, 10);
+    const inicios = capturas.length ? capturas : cierres;
+    let fechaInicio = '', fechaFin = '';
+    if (inicios.length) {
+        fechaInicio = dia(inicios.reduce((a, b) => Math.min(a, b)));
+        fechaFin = dia(capturas.concat(cierres).reduce((a, b) => Math.max(a, b)));
+    } else falta('Fechas de inicio y de fin', 'la fecha de captura de las evidencias y la de cierre de las pruebas del protocolo');
+
+    // Personas
+    let ejecutor = txt(E.executor);
+    if (!ejecutor) {
+        const nombres = new Set();
+        pruebas.forEach(t => (t.evidences || []).forEach(ev => { const n = txt((ev && ev.executor) || t.executor); if (n) nombres.add(n); }));
+        if (nombres.size === 1) ejecutor = [...nombres][0];
+    }
+    if (!ejecutor) falta('Ejecutor', 'la ficha del proyecto, campo «Ejecutor»');
+    const personas = [].concat(...docsDe('PEOPLE').map(d => Array.isArray(d.data.personas) ? d.data.personas : [])).filter(x => x && txt(x.nombre));
+    const unica = (re, excluir) => { const c = personas.filter(x => re.test(txt(x.rol)) && !(excluir && excluir.test(txt(x.rol)))); return c.length === 1 ? txt(c[0].nombre) : ''; };
+    const revisor = txt(si.revisor) || unica(/revis/i);
+    const aprobador = txt(si.aprobador) || unica(/aprob/i, /elabor|ejecut/i);
+
+    // Cierre: la conclusión con que se finalizó el protocolo (o el proyecto, si el informe abarca todo)
+    let cierre = null;
+    if (prot) {
+        if (!prot.finalized || !txt(prot.conclusion) || !txt(prot.resultado)) falta('Cierre del protocolo ' + txt(prot.code), 'el cierre del protocolo ' + txt(prot.code) + ' (hay que finalizarlo, con su conclusión y su resultado)');
+        else cierre = { alcance: 'protocolo', conclusion: txt(prot.conclusion), resultado: txt(prot.resultado), finalizedDate: prot.finalizedDate || '' };
+    } else {
+        const pd = E.projectData || {};
+        if (!pd.finalized || !txt(pd.conclusion) || !txt(pd.resultado)) falta('Cierre del proyecto', 'el cierre del proyecto (hay que finalizarlo, con su conclusión y su resultado)');
+        else cierre = { alcance: 'proyecto', conclusion: txt(pd.conclusion), resultado: txt(pd.resultado), finalizedDate: pd.finalizedDate || '' };
+    }
+
+    if (faltantes.length) return { ok: false, faltantes };
+    return { ok: true, datos: { documentCode, version, empresa, gampCategory, criticidad, marcoRegulatorio, fechaInicio, fechaFin, alcance, ejecutor, revisor, aprobador }, cierre };
+}
+
+// Texto del aviso con los datos que faltan (el diálogo inserta HTML: todo se escapa).
+function _pdfMensajeFaltantes(faltantes) {
+    const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    return 'No se puede armar el informe porque al proyecto le faltan datos. Cargalos donde corresponde y volvé a exportar.<br><br>' +
+        faltantes.map(f => '&bull; <b>' + esc(f.dato) + '</b>. Origen: ' + esc(f.origen) + '.').join('<br>');
+}
+
 async function exportProject() {
     try {
     //         console.log('=== EXPORTAR PROYECTO COMPLETO ===');
@@ -3254,56 +3401,21 @@ async function exportProject() {
         if (typeof window.elegirProtocolo === 'function' && !_pidSel) return null; // canceló la elección
         if (_pidSel && typeof window.setProtocoloActivo === 'function') window.setProtocoloActivo(_pidSel);
 
+        // Los datos del informe salen de lo que el proyecto ya tiene (fichas, HLRA, VP, protocolo y su cierre): no se piden.
+        // Si falta alguno se avisa cuál y de dónde debería salir, y no se exporta.
+        if (typeof estadoVivoDelProyecto !== 'function') throw new Error('No hay datos del proyecto');
+        const _resInforme = datosDelInformeDesdeElProyecto(_pidSel, estadoVivoDelProyecto());
+        if (!_resInforme.ok) {
+            await drpAlert(_pdfMensajeFaltantes(_resInforme.faltantes), 'Faltan datos para exportar', 'warning');
+            return null;
+        }
+        const exportData = _resInforme.datos;
+
         // Pruebas sin carpeta no salen en el informe: se avisa antes de armar nada (con los datos vivos de la pantalla).
-        if (typeof estadoVivoDelProyecto === 'function') {
+        {
             const _vivo = estadoVivoDelProyecto();
             if (!await _pdfAvisarPruebasSinCarpeta(_vivo.tests, _vivo.groups)) return null;
         }
-
-        // Si quedó un modal anterior sin confirmar (el usuario lo cerró), se descarta: si no, su escucha seguía viva
-        // y al confirmar el modal nuevo se exportaba dos veces, y a los 5 minutos saltaba un error de "Timeout".
-        if (_exportProjectPendiente) _exportProjectPendiente.cancelar();
-
-        // Abrir modal y esperar datos
-        showModal('modalExportProject');
-
-        // Configurar listener del boton
-        const btnConfirm = document.getElementById('btnConfirmExportProject');
-        if (!btnConfirm) {
-            throw new Error('Boton de confirmacion no encontrado');
-        }
-
-        // Crear promesa que se resuelve cuando el usuario confirma
-        const userConfirmed = new Promise((resolve) => {
-            let temporizador = null;
-            const soltar = () => {
-                clearTimeout(temporizador);
-                btnConfirm.removeEventListener('click', confirmHandler);
-                if (_exportProjectPendiente && _exportProjectPendiente.soltar === soltar) _exportProjectPendiente = null;
-            };
-            const confirmHandler = async () => {
-                const exportData = validateAndGetProjectExportData();
-                if (!exportData) {
-                    return; // Validacion fallo, no cerrar modal
-                }
-
-                // Limpiar listener
-                soltar();
-                closeModal('modalExportProject');
-                resolve(exportData);
-            };
-
-            btnConfirm.addEventListener('click', confirmHandler);
-            // Cancelar = soltar la escucha y resolver sin datos (no es un error)
-            _exportProjectPendiente = { soltar, cancelar: () => { soltar(); resolve(null); } };
-
-            // Si nadie confirma en 5 minutos se da por cancelado, sin avisos
-            temporizador = setTimeout(() => { soltar(); resolve(null); }, 300000);
-        });
-
-        const exportData = await userConfirmed;
-        if (!exportData) return null; // cancelado por el usuario: no se exporta ni se registra
-    //         console.log('Datos de exportacion:', exportData);
 
         // Cargar sesion
         const sessionData = await loadSessionForPDF(_pidSel);
@@ -3446,10 +3558,8 @@ async function exportProject() {
             content.push(...buildAssociatedDocsPage(associatedDocs));
         }
 
-        // 5.5 CONCLUSIÓN DEL PROYECTO (si está finalizado)
-        if (sessionData.projectData?.finalized && sessionData.projectData?.conclusion) {
-            content.push(...buildProjectConclusionPage(sessionData.projectData));
-        }
+        // 5.5 CONCLUSIÓN DEL CIERRE: la del protocolo con la que se finalizó (o la del proyecto si no hay protocolos)
+        if (_resInforme.cierre) content.push(...buildProjectConclusionPage(_resInforme.cierre, _resInforme.cierre.alcance === 'protocolo' ? 'CONCLUSIÓN DEL CIERRE DEL PROTOCOLO' : 'CONCLUSIÓN FINAL DEL PROYECTO'));
 
         // 6. PÁGINA DE FIRMAS
         content.push(...buildProjectSignaturesPage(exportData));

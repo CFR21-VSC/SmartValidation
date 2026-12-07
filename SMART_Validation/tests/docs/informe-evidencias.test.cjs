@@ -180,32 +180,6 @@ function cadenas(node, acc = []) {
       c.ok(!(r2.drp || []).length, 'prueba sin faltantes: no hay aviso');
     }
 
-    // ---- (g) cancelar el modal de proyecto: sin error a los 5 minutos y sin exportaciones duplicadas al reabrir ----
-    {
-      await E.sembrar(h.page, 'x', 0, { docs: true });
-      const r = await h.page.evaluate(async () => {
-        window.__noConfirm = true; window.__alerts = []; window.__nDesc = 0; window.__out = null;
-        const timers = []; const orig = window.setTimeout;
-        window.setTimeout = (fn, ms, ...a) => { if (ms >= 300000) { timers.push(fn); return 0; } return orig(fn, ms, ...a); };
-        const p1 = exportProject();                       // el usuario abre el modal y lo cierra sin confirmar
-        await new Promise((x) => orig(x, 200));
-        timers.forEach((f) => f());                       // pasan los 5 minutos
-        const r1 = await p1;
-        const alertasTimeout = window.__alerts.slice();
-        window.__alerts = [];
-        const p2 = exportProject();                       // reabre y cancela de nuevo
-        await new Promise((x) => orig(x, 200));
-        window.__noConfirm = false;
-        const p3 = exportProject();                       // reabre y confirma
-        const [r2, r3] = await Promise.all([p2, p3]);
-        await new Promise((x) => orig(x, 3000));
-        window.setTimeout = orig;
-        return { r1, alertasTimeout, r2, r3, descargas: window.__nDesc };
-      });
-      c.ok(r.alertasTimeout.length === 0 && r.r1 == null, 'modal de proyecto cancelado: a los 5 minutos no aparece ningun error (' + JSON.stringify(r.alertasTimeout) + ')');
-      c.ok(r.descargas === 1 && r.r3 === true && r.r2 == null, 'modal reabierto tras cancelar: una sola exportacion, no se acumulan escuchas (descargas=' + r.descargas + ')');
-    }
-
     // ---- (f) errores y auditoria ----
     {
       await E.sembrar(h.page, 'x', 0, { docs: true });

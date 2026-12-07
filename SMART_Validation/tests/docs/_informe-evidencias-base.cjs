@@ -44,22 +44,28 @@ async function abrir(opts = {}) {
     window.escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     window.evidenceImageKey = (t, e) => t.id + '_evidence_' + e.uid;
     window.loadEvidenceImage = async (t, e) => window.__imgs[t.id + '_evidence_' + e.uid] || null;
-    window.showModal = (id) => { if (id === 'modalExportProject' && !window.__noConfirm) setTimeout(() => document.getElementById('btnConfirmExportProject').click(), 50); };
-    window.closeModal = () => {};
-    window.validateAndGetProjectExportData = () => ({
-      documentCode: 'OQ-MUESTRA-001', version: 'v1.0.0', empresa: o.empresa === undefined ? 'Empresa de Muestra S.A.' : o.empresa,
-      gampCategory: '4', criticidad: 'Mayor',
-      marcoRegulatorio: 'Disposición ANMAT 4159/2023 Anexo 6, 21 CFR Part 11, EU GMP Anexo 11 (marco ficticio para la muestra).',
-      fechaInicio: '2026-11-02', fechaFin: '2026-11-20',
-      alcance: 'Calificación operativa del sistema de muestra: control de acceso, registro de lotes y reportes. Texto de alcance ficticio para evaluar el aspecto del informe.',
-      proximosPasos: 'Revisión por Garantía de Calidad y liberación al uso.', ejecutor: 'Ejecutor de Muestra', revisor: 'Revisor de Muestra', aprobador: ''
-    });
     window.elegirProtocolo = async () => 'proto1';
     window.setProtocoloActivo = () => {};
     window.getAssociatedDocs = async () => (window.__docs || []);
   }, opts);
   await page.addScriptTag({ content: envoltorioImagenes() });
   await page.addScriptTag({ path: opts.jsPath || path.join(SV, 'js/pdf-exportacion.js') });
+  // El informe toma sus datos del proyecto (datosDelInformeDesdeElProyecto, probada aparte en exportar-informe-directo.e2e.cjs):
+  // aca se reemplaza por datos fijos de muestra y el cierre sale de projectData, para evaluar el aspecto del PDF.
+  await page.evaluate((o) => {
+    window.estadoVivoDelProyecto = () => JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}');
+    window.datosDelInformeDesdeElProyecto = () => {
+      const pd = (window.estadoVivoDelProyecto().projectData) || {};
+      return { ok: true, datos: {
+        documentCode: 'OQ-MUESTRA-001', version: 'v1.0.0', empresa: o.empresa === undefined ? 'Empresa de Muestra S.A.' : o.empresa,
+        gampCategory: '4', criticidad: 'Mayor',
+        marcoRegulatorio: 'Disposición ANMAT 4159/2023 Anexo 6, 21 CFR Part 11, EU GMP Anexo 11 (marco ficticio para la muestra).',
+        fechaInicio: '2026-11-02', fechaFin: '2026-11-20',
+        alcance: 'Calificación operativa del sistema de muestra: control de acceso, registro de lotes y reportes. Texto de alcance ficticio para evaluar el aspecto del informe.',
+        ejecutor: 'Ejecutor de Muestra', revisor: 'Revisor de Muestra', aprobador: '' },
+        cierre: pd.finalized ? { alcance: 'proyecto', conclusion: pd.conclusion, resultado: pd.resultado, finalizedDate: pd.finalizedDate || '' } : null };
+    };
+  }, opts);
   await page.evaluate(() => {
     const wrapped = window.pdfMake.createPdf;
     window.pdfMake.createPdf = function (def) {
