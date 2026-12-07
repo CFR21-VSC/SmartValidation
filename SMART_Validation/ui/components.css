@@ -269,3 +269,20 @@ textarea.sv-campo { padding: var(--sv-e-2) var(--sv-e-3); min-height: 96px; }
   font-size: var(--sv-t-2);
   font-weight: 400;
 }
+
+/* Personal del proyecto (registro generado): entrada al final de la lista y editor de involucrados */
+.sv-entrada-personal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sv-e-4);
+  margin-top: var(--sv-e-4);
+}
+.sv-personal { display: flex; flex-direction: column; gap: var(--sv-e-3); }
+.sv-personal-fila {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: var(--sv-e-3);
+  margin-bottom: var(--sv-e-2);
+}

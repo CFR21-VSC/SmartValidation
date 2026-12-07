@@ -194,6 +194,7 @@ _f("R30", "GET", "re:_RE_MAPEO_ONE", "accion", "/api/mapeo/projects/m1", "usar_m
 _f("R31", "GET", "re:_RE_ANALYTICS", "accion", "/api/analytics/health", "usar_analitica", red_externa=True)
 _f("R34", "GET", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}", "leer_documentos")
 _f("R35", "GET", "re:_RE_PROJ_PEOPLE_BOOK", "accion", "/api/projects/{P}/people-book", "leer_documentos")
+_f("R35b", "GET", "re:_RE_PROJ_PERSONAL", "accion", "/api/projects/{P}/personal", "leer_documentos")
 _f("R36", "GET", "sw:/admin/", "guarda", "/admin/x")
 _f("R37", "GET", "==/admin/users", "accion", "/admin/users", "gestionar_usuarios")
 _f("R38", "GET", "==/admin/audit-events", "accion", "/admin/audit-events", "ver_auditoria")
@@ -223,6 +224,8 @@ _f("R55", "POST", "==/api/projects/import", "accion", "/api/projects/import", "c
    {"schemaVersion": "1.0", "project": {"name": "Imp{N}"}, "documents": []})
 _f("R56", "POST", "re:_RE_PROJ_BRANDING", "accion", "/api/projects/{P}/branding", "editar_datos_proyecto",
    {"cliente": "X"})
+_f("R56b", "POST", "re:_RE_PROJ_INVOLUCRADOS", "accion", "/api/projects/{P}/involucrados", "editar_datos_proyecto",
+   {"involucrados": []})
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

@@ -16,7 +16,10 @@ const APROBADO = 'approved';
 export function avanceCiclo(docStatus, firma) {
   const estados = {};
   if (docStatus && typeof docStatus === 'object') {
-    for (const [tipo, estado] of Object.entries(docStatus)) estados[String(tipo).toUpperCase()] = estado;
+    // El personal (PEOPLE) es un registro derivado: no se firma, asi que nunca cuenta como documento ni como pendiente.
+    for (const [tipo, estado] of Object.entries(docStatus)) {
+      if (String(tipo).toUpperCase() !== 'PEOPLE') estados[String(tipo).toUpperCase()] = estado;
+    }
   }
   const hayFirma = !!firma && typeof firma === 'object';
   const conDato = hayFirma && firma.disponible === true;

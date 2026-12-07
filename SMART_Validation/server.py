@@ -373,6 +373,8 @@ def _db_init():
         # por la presencia del LOGO (acción explícita), no por `cliente` solo: muchos proyectos
         # ya tienen cliente cargado como dato informativo sin pedir una segunda marca.
         "ALTER TABLE projects ADD COLUMN partner_logo TEXT",
+        # Involucrados del proyecto (personas que participaron sin firmar): lista JSON [{nombre, rol}], NULL = nunca cargada.
+        "ALTER TABLE projects ADD COLUMN involucrados TEXT",
     ]:
         try:
             db.execute(_migration)
@@ -1656,6 +1658,8 @@ _RE_PROJ_FOLDER_IMPORT = re.compile(r'^/api/projects/([^/]+)/folder-import$')
 _RE_PROJ_DOCS     = re.compile(r'^/api/projects/([^/]+)/documents$')
 _RE_PROJ_FIRMA_STATUS = re.compile(r'^/api/projects/([^/]+)/firma-status$')
 _RE_PROJ_PEOPLE_BOOK = re.compile(r'^/api/projects/([^/]+)/people-book$')
+_RE_PROJ_PERSONAL = re.compile(r'^/api/projects/([^/]+)/personal$')
+_RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
 _RE_PROJ_DOC_SEND_FIRMAS     = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)/send-to-firmas$')
@@ -2551,7 +2555,7 @@ def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None,
         return {"ok": False, "error": "json_data corrupto, no se pudo parsear", "status": 500}
 
     proj_row = db.execute(
-        f"SELECT {_pcode_sel()}name, system_name, cliente, partner_logo FROM projects WHERE id=?", (proj_id,)
+        f"SELECT {_pcode_sel()}name, system_name, cliente, partner_logo, involucrados FROM projects WHERE id=?", (proj_id,)
     ).fetchone()
     # Siempre se manda (aunque esté vacío) -- si se omitiera cuando no hay logo, Firmas nunca
     # se enteraba de que se lo sacó y quedaba con el branding viejo para siempre (encontrado
@@ -2593,6 +2597,14 @@ def _bridge_project_identity(proj_row) -> dict:
             continue
         v = "".join(ch for ch in v if unicodedata.category(ch) not in ("Cc", "Cf", "Cs")).strip()[:maxlen].strip()
         ident[key] = v
+    # Involucrados confirmados (solo nombre y rol; nunca correos). NULL = nunca cargados: no se manda y Firmas no toca lo suyo.
+    try:
+        crudo = proj_row["involucrados"]
+    except (KeyError, IndexError):
+        crudo = None
+    if isinstance(crudo, str) and crudo.strip():
+        lista = _involucrados_leer(crudo)
+        ident["involucrados"] = [{"nombre": x["nombre"], "rol": x["rol"]} for x in lista]
     return ident
 
 
@@ -2826,6 +2838,200 @@ def _bridge_get_sealed_signers(proj_id: str) -> list | None:
             _SIGNERS_CACHE.popitem(last=False)
         _SIGNERS_CACHE[proj_id] = (t + ttl, lista)
     return lista
+
+
+# ── Personal del proyecto: registro DERIVADO (firmantes sellados en Firmas + involucrados confirmados) ────────────
+# No es un documento: no se firma, no se envia a Firmas y no cuenta como pendiente. Nunca incluye correos.
+_INVOLUCRADOS_MAX = 50
+_INVOLUCRADOS_NOMBRE_MAX = 120
+_INVOLUCRADOS_ROL_MAX = 120
+_PERSONAL_PROPUESTOS_MAX = 50
+_PERSONAL_ULTIMO: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()   # proj_id -> (cuando, firmantes)
+_PERSONAL_ULTIMO_LOCK = threading.Lock()
+_PERSONAL_ULTIMO_MAX = 200
+_PERSONAL_ORDEN_TIPOS = ("HLRA", "VP", "URS", "FRS", "DS", "RA", "IRA", "RRM", "MTR", "PIQ", "IIQ", "RIQ", "POQ", "IOQ",
+                         "NCR", "ROQ", "PPQ", "IPQ", "RPQ", "VSR", "AEX", "EVRA", "EVPROT", "EVIR")
+
+
+def _pers_texto_limpio(v, maximo: int) -> str | None:
+    """Texto sin caracteres de control/formato/sustitutos y sin espacios en los bordes; None si no es texto o si trae
+    caracteres no permitidos o se pasa del maximo (nunca se corrige: se rechaza)."""
+    import unicodedata
+    if not isinstance(v, str):
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in v):
+        return None
+    v = v.strip()
+    return v if len(v) <= maximo else None
+
+
+def _pers_clave(nombre: str) -> str:
+    """Clave para comparar nombres de personas: sin tildes, sin mayusculas, espacios colapsados."""
+    import unicodedata
+    base = unicodedata.normalize("NFKD", str(nombre or ""))
+    base = "".join(ch for ch in base if not unicodedata.combining(ch))
+    return " ".join(base.casefold().split())
+
+
+def _pers_iniciales(nombre: str) -> str:
+    partes = [p for p in str(nombre or "").replace(".", " ").split() if p]
+    if not partes:
+        return ""
+    if len(partes) == 1:
+        return partes[0][:2].upper()
+    return (partes[0][0] + partes[-1][0]).upper()
+
+
+def _involucrados_validar(valor):
+    """Valida la lista que manda el cliente. Devuelve (lista_limpia, None) o (None, mensaje). Campos extra rechazados."""
+    if not isinstance(valor, list):
+        return None, "involucrados debe ser una lista"
+    if len(valor) > _INVOLUCRADOS_MAX:
+        return None, f"demasiadas personas (máx {_INVOLUCRADOS_MAX})"
+    limpia, vistos = [], set()
+    for i, it in enumerate(valor, 1):
+        if not isinstance(it, dict):
+            return None, f"persona {i}: formato inválido"
+        extra = set(it) - {"nombre", "rol"}
+        if extra:
+            return None, f"persona {i}: campos no permitidos"
+        nombre = _pers_texto_limpio(it.get("nombre"), _INVOLUCRADOS_NOMBRE_MAX)
+        if not nombre:
+            return None, f"persona {i}: el nombre es obligatorio (1 a {_INVOLUCRADOS_NOMBRE_MAX} caracteres, sin caracteres de control)"
+        rol_crudo = it.get("rol", "")
+        rol = _pers_texto_limpio("" if rol_crudo is None else rol_crudo, _INVOLUCRADOS_ROL_MAX)
+        if rol is None:
+            return None, f"persona {i}: rol inválido (máx {_INVOLUCRADOS_ROL_MAX} caracteres, sin caracteres de control)"
+        k = _pers_clave(nombre)
+        if k in vistos:
+            return None, f"persona {i}: el nombre está repetido"
+        vistos.add(k)
+        limpia.append({"nombre": nombre, "rol": rol})
+    return limpia, None
+
+
+def _involucrados_leer(crudo) -> list:
+    """Lista guardada (JSON) -> [{nombre, rol}]. Defensivo: un valor corrupto o entradas invalidas se ignoran."""
+    try:
+        v = json.loads(crudo) if isinstance(crudo, str) and crudo.strip() else []
+    except Exception:
+        return []
+    if not isinstance(v, list):
+        return []
+    out = []
+    for it in v[:_INVOLUCRADOS_MAX]:
+        if not isinstance(it, dict):
+            continue
+        nombre = _pers_texto_limpio(it.get("nombre"), _INVOLUCRADOS_NOMBRE_MAX)
+        rol = _pers_texto_limpio(it.get("rol") or "", _INVOLUCRADOS_ROL_MAX)
+        if nombre:
+            out.append({"nombre": nombre, "rol": rol or ""})
+    return out
+
+
+def _personal_firmantes_sellados(db, proj_id: str):
+    """(disponible, entradas): firmantes sellados de documentos APROBADOS cuyo tipo tiene un solo documento en Validation.
+    Misma regla que /people-book (esa ruta usa esta funcion). Cualquier duda -> (False, [])."""
+    try:
+        rows = db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
+        por_tipo: dict = {}
+        for r in rows:
+            k = str(r["doc_type"] or "").upper()
+            por_tipo[k] = por_tipo.get(k, 0) + 1
+        est = _firma_estados(proj_id, list(por_tipo))
+        if not est["disponible"]:
+            return False, []
+        aprobados = {t for t, e in est["documentos"].items()
+                     if e.get("estado") == "aprobado" and por_tipo.get(t) == 1}
+        if not aprobados:
+            return True, []
+        lista = _bridge_get_sealed_signers(proj_id)
+        if lista is None:
+            return False, []
+        return True, [e for e in lista if e["doc_type"] in aprobados]
+    except Exception as e:
+        print(f"[people-book] error inesperado: {type(e).__name__}")
+        return False, []
+
+
+def _personal_agrupar_firmantes(entradas) -> list:
+    """Una fila por persona: nombre, iniciales, roles con los que firmo y documentos (tipo, fase, fecha)."""
+    grupos: dict = {}
+    for e in sorted(entradas, key=lambda x: (x.get("signed_at") or 0, x.get("sign_order") or 0)):
+        nombre = " ".join(str(e.get("display_name") or "").split())
+        if not nombre:
+            continue
+        usuario = str(e.get("username") or "").strip().casefold()
+        clave = "u:" + usuario if usuario else "n:" + _pers_clave(nombre)
+        g = grupos.setdefault(clave, {"nombre": nombre, "roles": [], "docs": {}})
+        g["nombre"] = nombre
+        fase = "approval" if e.get("phase") == "approval" else "review"
+        rol = " ".join(str(e.get("role_label") or "").split()) or ("Aprobador" if fase == "approval" else "Revisor")
+        if rol not in g["roles"]:
+            g["roles"].append(rol)
+        g["docs"][(e["doc_type"], fase)] = e.get("signed_at")
+    out = []
+    for g in grupos.values():
+        docs = [{"doc_type": t, "fase": f, "fecha": fecha} for (t, f), fecha in g["docs"].items()]
+        docs.sort(key=lambda d: (_PERSONAL_ORDEN_TIPOS.index(d["doc_type"]) if d["doc_type"] in _PERSONAL_ORDEN_TIPOS else 99,
+                                 d["doc_type"], d["fase"]))
+        out.append({"nombre": g["nombre"], "iniciales": _pers_iniciales(g["nombre"]), "roles": g["roles"], "documentos": docs})
+    out.sort(key=lambda f: _pers_clave(f["nombre"]))
+    return out
+
+
+def _personal_propuestos(db, proj_id: str, user, excluidos: set) -> list:
+    """Personas que figuran en el proyecto sin ser firmantes ni involucrados confirmados: ejecutores de las pruebas
+    y personas del registro de personal escrito a mano (documento PEOPLE viejo, que no se toca). El usuario confirma."""
+    nombres_sa = _nombres_superadmin(db)
+    cand: list = []            # (nombre, rol, fuente)
+    try:
+        row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
+        snap = json.loads(row["snapshot_json"]) if row and row["snapshot_json"] else {}
+    except Exception:
+        snap = {}
+    if isinstance(snap, dict):
+        vistos_txt = []
+        if isinstance(snap.get("executor"), str):
+            vistos_txt.append(snap["executor"])
+        for t in (snap.get("tests") if isinstance(snap.get("tests"), list) else [])[:5000]:
+            if not isinstance(t, dict):
+                continue
+            if isinstance(t.get("executor"), str):
+                vistos_txt.append(t["executor"])
+            for ev in (t.get("evidences") if isinstance(t.get("evidences"), list) else [])[:200]:
+                if isinstance(ev, dict) and isinstance(ev.get("executor"), str):
+                    vistos_txt.append(ev["executor"])
+        for n in vistos_txt:
+            cand.append((n, "Ejecutor de pruebas", "ejecucion"))
+    try:
+        usuarios = [r["executed_by"] for r in db.execute(
+            "SELECT DISTINCT executed_by FROM test_executions WHERE project_id=?", (proj_id,)).fetchall()]
+        usuarios = [u for u in usuarios if isinstance(u, str) and u and u != "dev" and u not in nombres_sa]
+        for u, n in _reporte_nombres_visibles(db, usuarios).items():
+            cand.append((n, "Ejecutor de pruebas", "ejecucion"))
+    except Exception as e:
+        print(f"[personal] ejecuciones no disponibles: {type(e).__name__}")
+    try:
+        for r in db.execute("SELECT * FROM documents WHERE project_id=? AND UPPER(doc_type)='PEOPLE'", (proj_id,)).fetchall():
+            c = _doc_content(r)
+            personas = c.get("personas") if isinstance(c, dict) else None
+            for p in (personas if isinstance(personas, list) else [])[:200]:
+                if isinstance(p, dict):
+                    cand.append((p.get("nombre"), p.get("rol") or "", "registro_anterior"))
+    except Exception as e:
+        print(f"[personal] registro anterior no disponible: {type(e).__name__}")
+    out, vistos = [], set(excluidos)
+    for nombre, rol, fuente in cand:
+        n = _pers_texto_limpio(" ".join(nombre.split()) if isinstance(nombre, str) else None, _INVOLUCRADOS_NOMBRE_MAX)
+        if not n or _pers_clave(n) in vistos:
+            continue
+        vistos.add(_pers_clave(n))
+        r = _pers_texto_limpio(" ".join(rol.split()) if isinstance(rol, str) else "", _INVOLUCRADOS_ROL_MAX) or ""
+        out.append({"nombre": n, "iniciales": _pers_iniciales(n), "rol": r, "origen": "propuesto", "fuente": fuente})
+        if len(out) >= _PERSONAL_PROPUESTOS_MAX:
+            break
+    return out
 
 
 # Motor de analisis: libreria de Python dentro de este proceso (analytics-service/app/motor.py). Sin subproceso,
@@ -6870,28 +7076,88 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
             return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
-        sin_dato = {"ok": True, "disponible": False, "entries": []}
-        try:
-            rows = db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
-            por_tipo: dict = {}
-            for r in rows:
-                k = str(r["doc_type"] or "").upper()
-                por_tipo[k] = por_tipo.get(k, 0) + 1
-            est = _firma_estados(proj_id, list(por_tipo))
-            if not est["disponible"]:
-                return self._send_json(200, sin_dato)
-            aprobados = {t for t, e in est["documentos"].items()
-                         if e.get("estado") == "aprobado" and por_tipo.get(t) == 1}
-            if not aprobados:
-                return self._send_json(200, {"ok": True, "disponible": True, "entries": []})
-            lista = _bridge_get_sealed_signers(proj_id)
-            if lista is None:
-                return self._send_json(200, sin_dato)
-            entries = [e for e in lista if e["doc_type"] in aprobados]
-        except Exception as e:
-            print(f"[people-book] error inesperado: {type(e).__name__}")
-            return self._send_json(200, sin_dato)
+        disponible, entries = _personal_firmantes_sellados(db, proj_id)
+        if not disponible:
+            return self._send_json(200, {"ok": True, "disponible": False, "entries": []})
         return self._send_json(200, {"ok": True, "disponible": True, "entries": entries})
+
+    def _api_personal(self, proj_id, user):
+        """GET /api/projects/{id}/personal -- registro de personal DERIVADO (no es un documento): firmantes sellados
+        (Firmas, agrupados por persona), involucrados confirmados (datos del proyecto) y propuestos (ejecutores).
+        Solo lectura, mismo control de acceso que /documents. Firmas sin respuesta -> disponible:false y, si hay, los
+        firmantes de la ultima respuesta buena marcados como desactualizados; nunca se inventa ni se muestra vacio como
+        si no hubiera firmas. Sin correos."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_documentos", proj_id):
+            return
+        row = db.execute("SELECT involucrados FROM projects WHERE id=?", (proj_id,)).fetchone()
+        if not row:
+            return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+        disponible, entradas = _personal_firmantes_sellados(db, proj_id)
+        out = {"ok": True, "disponible": bool(disponible), "desactualizado": False, "firmantes": [], "firmantes_a_las": None}
+        if disponible:
+            firmantes = _personal_agrupar_firmantes(entradas)
+            out["firmantes"] = firmantes
+            with _PERSONAL_ULTIMO_LOCK:
+                _PERSONAL_ULTIMO.pop(proj_id, None)
+                while len(_PERSONAL_ULTIMO) >= _PERSONAL_ULTIMO_MAX:
+                    _PERSONAL_ULTIMO.popitem(last=False)
+                _PERSONAL_ULTIMO[proj_id] = (time.time(), firmantes)
+        else:
+            with _PERSONAL_ULTIMO_LOCK:
+                previo = _PERSONAL_ULTIMO.get(proj_id)
+            if previo:
+                out["firmantes"], out["firmantes_a_las"], out["desactualizado"] = previo[1], previo[0], True
+        claves_firmantes = {_pers_clave(f["nombre"]) for f in out["firmantes"]}
+        confirmados = _involucrados_leer(row["involucrados"])
+        invol, claves = [], set(claves_firmantes)
+        for x in confirmados:
+            k = _pers_clave(x["nombre"])
+            if k in claves_firmantes:        # quien ya es firmante se muestra una sola vez, como firmante
+                continue
+            claves.add(k)
+            invol.append({"nombre": x["nombre"], "iniciales": _pers_iniciales(x["nombre"]), "rol": x["rol"], "origen": "manual"})
+        out["involucrados"] = invol
+        out["propuestos"] = _personal_propuestos(db, proj_id, user, claves | {_pers_clave(x["nombre"]) for x in confirmados})
+        return self._send_json(200, out)
+
+    def _api_project_set_involucrados(self, proj_id, user):
+        """POST /api/projects/{id}/involucrados {involucrados:[{nombre, rol}]} -- reemplaza la lista de involucrados
+        (personas que participaron sin firmar). Mismo permiso que editar los datos del proyecto. Validacion en servidor;
+        auditoria con el valor anterior y el nuevo. Viaja a Firmas con el proximo documento que se envie."""
+        db = _get_db()
+        if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        data = self._read_json_body()
+        if data is None:
+            return
+        if not isinstance(data, dict) or set(data) != {"involucrados"}:
+            return self._send_json(400, {"ok": False, "error": "El cuerpo debe traer solo «involucrados»."})
+        lista, err = _involucrados_validar(data.get("involucrados"))
+        if err:
+            return self._send_json(400, {"ok": False, "error": err})
+        nuevo = json.dumps(lista, ensure_ascii=False)
+        now = time.time()
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN")
+            row = db.execute("SELECT involucrados FROM projects WHERE id=?", (proj_id,)).fetchone()
+            if not row:
+                db.execute("ROLLBACK")
+                return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+            anterior = json.dumps(_involucrados_leer(row["involucrados"]), ensure_ascii=False)
+            db.execute("UPDATE projects SET involucrados=?, updated_at=? WHERE id=?", (nuevo, now, proj_id))
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'project_involucrados_set', ?, ?, ?)
+            """, (proj_id, user.get("u"), "Cambió los involucrados. Antes: " + anterior + " Después: " + nuevo,
+                  self._get_client_ip(), now))
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[DB] Error al guardar involucrados: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar los involucrados."})
+        return self._send_json(200, {"ok": True, "involucrados": lista})
 
     def _api_coherence_pack(self, proj_id, user):
         """
@@ -7073,6 +7339,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         code, code_ok = _doc_query_code(self)
         if not code_ok:
             return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
+        if str(doc_type).upper() == "PEOPLE":
+            return self._send_json(409, {"ok": False, "reason": "derivado",
+                                         "error": "El personal es un registro generado automáticamente: no se firma ni se envía a Firmas."})
         multi = _multi_firmas_error(db, proj_id, doc_type, "enviar", code)
         if multi:
             return self._send_doc_result(multi)
@@ -8385,6 +8654,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_PEOPLE_BOOK.match(path)
         if m:
             return self._api_people_book(m.group(1), user)
+        m = _RE_PROJ_PERSONAL.match(path)
+        if m:
+            return self._api_personal(m.group(1), user)
         m = _RE_PROJ_MEMBERS.match(path)
         if m:
             return self._api_project_members(m.group(1), user)
@@ -8576,6 +8848,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_BRANDING.match(path)
         if m:
             return self._api_project_set_branding(m.group(1), user)
+        m = _RE_PROJ_INVOLUCRADOS.match(path)
+        if m:
+            return self._api_project_set_involucrados(m.group(1), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

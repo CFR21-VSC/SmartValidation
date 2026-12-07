@@ -196,3 +196,50 @@ def test_signature_book_meta_falls_back_to_display_name_without_system_name(clie
     from app.routers.book import wrap_signature_book_as_document
     w = wrap_signature_book_as_document({"firmantes": [], "documentos": []}, "proj-1", project_meta=meta)
     assert w["document"]["code"] == "LIBRO-FIRMAS-proj-1" and "extras" not in w["document"]
+
+
+# ─── Involucrados (personas que participaron sin firmar): campo opcional del bloque `project` ───────────────
+
+def _invol(project_id="proj-1"):
+    import json
+    from app.db import get_db
+    r = get_db().execute("SELECT involucrados FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    return None if r is None or r["involucrados"] is None else json.loads(r["involucrados"])
+
+
+def test_push_sin_involucrados_no_toca_lo_guardado(client):
+    assert _push(client, {**IDENT, "involucrados": [{"nombre": "Eva Ejemplo", "rol": "Ejecutora"}]}).status_code == 200
+    assert _invol() == [{"nombre": "Eva Ejemplo", "rol": "Ejecutora"}]
+    assert _push(client, IDENT).status_code == 200            # cliente viejo: el bloque no trae el campo
+    assert _invol() == [{"nombre": "Eva Ejemplo", "rol": "Ejecutora"}]
+    assert _push(client).status_code == 200                    # y sin bloque `project`
+    assert _invol() == [{"nombre": "Eva Ejemplo", "rol": "Ejecutora"}]
+
+
+def test_push_involucrados_validos_se_guardan_y_lista_vacia_los_borra(client):
+    assert _push(client, {"involucrados": [{"nombre": " Eva Ejemplo ", "rol": ""}, {"nombre": "Luis Soto"}]}).status_code == 200
+    assert _invol() == [{"nombre": "Eva Ejemplo", "rol": ""}, {"nombre": "Luis Soto", "rol": ""}]
+    assert _push(client, {"involucrados": []}).status_code == 200
+    assert _invol() == []
+
+
+@pytest.mark.parametrize("malo", [
+    "texto", 5, {"nombre": "x"}, [{"nombre": ""}], [{"nombre": "   "}], [{"nombre": "x" * 121}],
+    [{"nombre": "Ok", "rol": "r" * 121}], [{"nombre": "Mal\x07"}], [{"nombre": "Mal\u202e"}],
+    [{"nombre": "Ok", "email": "a@b.invalid"}], [{"nombre": 3}], ["x"],
+    [{"nombre": "Ana"}, {"nombre": "ANA"}], [{"nombre": f"P{i}"} for i in range(51)],
+])
+def test_push_involucrados_invalidos_se_descartan_sin_fallar_el_envio(client, malo):
+    assert _push(client, {"involucrados": [{"nombre": "Base Sintetica", "rol": "x"}]}).status_code == 200
+    r = _push(client, {**IDENT, "involucrados": malo})
+    assert r.status_code == 200, r.text                       # el envio del documento nunca falla por este campo
+    assert _invol() == [{"nombre": "Base Sintetica", "rol": "x"}]
+    assert _row()["project_code"] == "ABC-SIS-001"            # lo demas del bloque se aplico
+
+
+def test_la_migracion_de_involucrados_es_idempotente():
+    from app.db import get_db, _migrate_add_project_involucrados
+    db = get_db()
+    _migrate_add_project_involucrados(db)
+    _migrate_add_project_involucrados(db)
+    assert "involucrados" in {c[1] for c in db.execute("PRAGMA table_info(rf_projects)")}

@@ -419,6 +419,7 @@ def _init_db_body(db, schema: str) -> None:
     _migrate_add_document_display_order(db)
     _migrate_add_project_privacy(db)
     _migrate_add_project_identity(db)
+    _migrate_add_project_involucrados(db)
     _migrate_add_project_owner2(db)
     _migrate_signature_consent_history(db)
     _migrate_add_consent_fk(db)
@@ -817,6 +818,12 @@ def _migrate_add_project_identity(db) -> None:
     proyecto y nombre del sistema), para la carátula del Libro de Firmas. NULL = el gestor
     todavía no los mandó (se completan con el próximo envío de un documento)."""
     _add_columns_if_missing(db, "rf_projects", {"project_code": "TEXT", "system_name": "TEXT"})
+
+
+def _migrate_add_project_involucrados(db) -> None:
+    """Involucrados del proyecto (personas que participaron sin firmar) que manda el gestor por el puente, como lista
+    JSON [{nombre, rol}]. NULL = el gestor nunca la mando. Idempotente."""
+    _add_columns_if_missing(db, "rf_projects", {"involucrados": "TEXT"})
 
 
 def _migrate_add_project_owner2(db) -> None:

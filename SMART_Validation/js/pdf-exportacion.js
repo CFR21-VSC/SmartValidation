@@ -3273,10 +3273,10 @@ async function _pdfAvisarPruebasSinCarpeta(pruebas, carpetas) {
  *   marco       VP: document.normativeFramework
  *   alcance     VP: sección ALCANCE (lo incluido)
  *   fechas      primera captura y última captura o cierre de las pruebas del protocolo (hora de Argentina)
- *   ejecutor    ficha: ejecutor (si no, el único ejecutor de las evidencias); revisor/aprobador: ficha, si no el libro de personas (PEOPLE)
+ *   ejecutor    ficha: ejecutor (si no, el único ejecutor de las evidencias); revisor/aprobador: ficha, si no el personal generado (firmantes e involucrados, GET /personal)
  *   cierre      conclusión y resultado con que se finalizó el protocolo (o el proyecto, si no hay protocolos)
  */
-function datosDelInformeDesdeElProyecto(protocolId, estado) {
+function datosDelInformeDesdeElProyecto(protocolId, estado, personal) {
     const E = estado || {};
     const si = E.systemInfo || {};
     const protocolos = Array.isArray(E.protocols) ? E.protocols : [];
@@ -3365,7 +3365,16 @@ function datosDelInformeDesdeElProyecto(protocolId, estado) {
         if (nombres.size === 1) ejecutor = [...nombres][0];
     }
     if (!ejecutor) falta('Ejecutor', 'la ficha del proyecto, campo «Ejecutor»');
-    const personas = [].concat(...docsDe('PEOPLE').map(d => Array.isArray(d.data.personas) ? d.data.personas : [])).filter(x => x && txt(x.nombre));
+    // Fuente unica del personal: el registro generado (firmantes sellados + involucrados confirmados, GET /personal), que el
+    // llamador consulta y pasa en `personal`. `undefined` (no se paso) = camino anterior: el registro PEOPLE escrito a mano.
+    // `null` = se pidio y no se pudo consultar: sin personas, nunca se cae a una lista vieja.
+    const _delRegistro = (personal && typeof personal === 'object')
+        ? [].concat((Array.isArray(personal.firmantes) ? personal.firmantes : []).map(f => ({ nombre: f && f.nombre, rol: Array.isArray(f && f.roles) ? f.roles.join(', ') : '' })),
+                    (Array.isArray(personal.involucrados) ? personal.involucrados : []).map(f => ({ nombre: f && f.nombre, rol: f && f.rol })))
+        : [];
+    const personas = (personal === undefined
+        ? [].concat(...docsDe('PEOPLE').map(d => Array.isArray(d.data.personas) ? d.data.personas : []))
+        : _delRegistro).filter(x => x && txt(x.nombre));
     const unica = (re, excluir) => { const c = personas.filter(x => re.test(txt(x.rol)) && !(excluir && excluir.test(txt(x.rol)))); return c.length === 1 ? txt(c[0].nombre) : ''; };
     const revisor = txt(si.revisor) || unica(/revis/i);
     const aprobador = txt(si.aprobador) || unica(/aprob/i, /elabor|ejecut/i);
@@ -3404,7 +3413,17 @@ async function exportProject() {
         // Los datos del informe salen de lo que el proyecto ya tiene (fichas, HLRA, VP, protocolo y su cierre): no se piden.
         // Si falta alguno se avisa cuál y de dónde debería salir, y no se exporta.
         if (typeof estadoVivoDelProyecto !== 'function') throw new Error('No hay datos del proyecto');
-        const _resInforme = datosDelInformeDesdeElProyecto(_pidSel, estadoVivoDelProyecto());
+        // Personal (firmantes e involucrados) de la misma fuente que la pantalla y el libro; sin consulta, queda lo anterior.
+        let _personalInforme;   // undefined = no se pudo consultar: queda el camino anterior (registro PEOPLE)
+        try {
+            const _pid = (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId) ? window.ValidationSuite.projects.getActiveId() : null;
+            if (_pid) {
+                const _r = await fetch('/api/projects/' + encodeURIComponent(_pid) + '/personal', { credentials: 'same-origin' });
+                const _j = _r.ok ? await _r.json() : null;
+                if (_j && _j.ok === true && _j.disponible === true) _personalInforme = { firmantes: _j.firmantes || [], involucrados: _j.involucrados || [] };   // Firmas sin respuesta = no se sabe quien firmo: queda lo anterior
+            }
+        } catch (_) { _personalInforme = undefined; }
+        const _resInforme = datosDelInformeDesdeElProyecto(_pidSel, estadoVivoDelProyecto(), _personalInforme);
         if (!_resInforme.ok) {
             await drpAlert(_pdfMensajeFaltantes(_resInforme.faltantes), 'Faltan datos para exportar', 'warning');
             return null;

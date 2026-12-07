@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { ORDEN_CICLO } from '../orden-documentos.js';
 import { buildHash } from '../router.js';
 import { formatearFecha } from './proyectos.js';
-import { nombreTipo, estadoDeTipo, contarPorEstado, codigoDe } from '../documentos-datos.js';
+import { nombreTipo, estadoDeTipo, contarPorEstado, codigoDe, sinPersonal } from '../documentos-datos.js';
 
 const ULTIMOS = 5;
 
@@ -128,7 +128,7 @@ export async function renderResumen(ctx) {
         el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => cargar() } }, 'Reintentar')));
       return;
     }
-    const docs = Array.isArray(rd.value.documents) ? rd.value.documents : [];
+    const docs = sinPersonal(rd.value.documents);   // el personal es un registro derivado: no cuenta
     const firma = rd.value.firma_disponible === true;
     if (!docs.length && !ejecucion.error && !ejecucion.filas.length) {
       cuerpo.append(el('div', { class: 'sv-vacio' },

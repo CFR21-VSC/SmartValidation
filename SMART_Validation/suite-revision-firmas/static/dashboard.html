@@ -1754,6 +1754,8 @@ async function generateBook1() {
             await window.ValidationSuite.bookBuilder.generate(data.documents, {
                 tomo: 1, onProgress: avanzar,
                 proyecto: data.proyecto || null,
+                // personal del libro: firmantes (de las firmas propias) e involucrados que manda el gestor
+                personal: data.personal || null,
                 compiladoPor: (session && (session.display_name || session.username)) || ''
             });
             if (data.skipped_not_sealed && data.skipped_not_sealed.length) {

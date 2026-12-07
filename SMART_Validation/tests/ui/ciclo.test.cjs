@@ -19,6 +19,14 @@ const assert = require('assert');
     assert.deepStrictEqual(ETAPAS[3].docs, ['POQ', 'IOQ', 'ROQ', 'PPQ', 'IPQ', 'RPQ']);
     assert.deepStrictEqual(ETAPAS[4].docs, ['NCR', 'VSR']);
   });
+  caso('PEOPLE (personal generado) no cuenta como documento ni como pendiente', () => {
+    const r = avanceCiclo({ HLRA: 'approved', VP: 'approved', PEOPLE: 'draft', people: 'draft' });
+    assert.strictEqual(r.presentes, 2); assert.strictEqual(r.aprobados, 2);
+    assert.strictEqual(r.texto, '2 de 2 documentos aprobados');
+    const f = avanceCiclo({ HLRA: 'draft', PEOPLE: 'draft' }, { disponible: true, documentos: { HLRA: { estado: 'aprobado' }, PEOPLE: { estado: 'no_enviado' } } });
+    assert.strictEqual(f.texto, '1 de 1 documentos aprobados');
+    assert.strictEqual(avanceCiclo({ PEOPLE: 'draft' }).texto, 'Sin documentos');
+  });
   caso('sin documentos: todo pendiente y texto "Sin documentos"', () => {
     const r = avanceCiclo({});
     assert.deepStrictEqual(estados(r), ['pendiente', 'pendiente', 'pendiente', 'pendiente', 'pendiente']);

@@ -9,6 +9,7 @@ SELECT, sin contenido ni datos personales). Reusa la misma lógica interna que y
 endpoints de usuario (_upsert_document, _list_comments en documents.py) para no duplicar
 validaciones -- documento sellado, proyecto activo, etc. quedan cubiertas igual acá.
 """
+import json
 import re
 import time
 import unicodedata
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from ..audit import log_system_event
 from ..db import get_db
 from ..deps import require_service_token
+from .book import limpiar_involucrados
 from .documents import _list_comments, _upsert_document
 from .projects import _ID_RE, audit_auto_owner, confirmed_auto_owner, ensure_project, find_auto_owner
 
@@ -277,11 +279,19 @@ class ProjectIdentityBody(BaseModel):
     code: str | None = Field(default=None, max_length=64)
     name: str | None = Field(default=None, max_length=200)
     system_name: str | None = Field(default=None, max_length=200)
+    # Personas que participaron sin firmar [{nombre, rol}]. Opcional y tolerante: una lista invalida se DESCARTA (queda
+    # None = no se toca lo guardado) sin hacer fallar el envio del documento. [] = el gestor la vacio.
+    involucrados: Any = None
 
     @field_validator("code", "name", "system_name")
     @classmethod
     def _clean(cls, v):
         return _clean_identity_text(v)
+
+    @field_validator("involucrados", mode="before")
+    @classmethod
+    def _clean_involucrados(cls, v):
+        return limpiar_involucrados(v) if v is not None else None
 
 
 def _apply_project_identity(db, project_id: str, ident: "ProjectIdentityBody | None") -> None:
@@ -296,6 +306,9 @@ def _apply_project_identity(db, project_id: str, ident: "ProjectIdentityBody | N
     if ident.system_name is not None:
         db.execute("UPDATE rf_projects SET system_name=?, updated_at=? WHERE id=?",
                    (ident.system_name or None, now, project_id))
+    if ident.involucrados is not None:
+        db.execute("UPDATE rf_projects SET involucrados=?, updated_at=? WHERE id=?",
+                   (json.dumps(ident.involucrados, ensure_ascii=False), now, project_id))
     if ident.name:
         db.execute(
             "UPDATE rf_projects SET display_name=?, updated_at=? "

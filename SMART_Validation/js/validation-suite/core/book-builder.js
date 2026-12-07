@@ -539,31 +539,58 @@
     // Los mismos bloques que la pagina 2 de un documento (tb.buildControlAndApprovalsPage), con datos reales: quien compilo
     // el libro (el usuario de la sesion, opts.compiladoPor) y cuando. Sin filas inventadas: no hay otros autores ni aprobadores
     // del libro; las firmas de cada documento estan en el propio documento y en el registro de firmas.
-    // Debajo van el dictamen por protocolo y, si el paquete lo trae, el personal involucrado.
+    // Debajo van el dictamen por protocolo y, si se informa (opts.personal), el personal: firmantes e involucrados.
     // ====================================================================
     function aplanar(nodos) {
         return nodos.reduce((acc, n) => acc.concat(Array.isArray(n) ? n : [n]), []);
     }
 
-    function buildPersonal(packageDocs) {
+    // Personal del libro: dos grupos distintos. FIRMANTES: salen de las firmas selladas (nombre, rol con el que firmaron y en que
+    // documentos, fase revision/aprobacion). INVOLUCRADOS: participaron sin firmar (p. ej. ejecutores de pruebas) y no se presentan
+    // como firmantes. Los datos llegan en opts.personal ({ firmantes, involucrados }); sin ellos no se imprime nada (nunca se
+    // inventa personal). Un grupo vacio no imprime su tabla; nunca se imprime un correo ni «No informado».
+    function buildPersonal(packageDocs, opts) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
-        const peopleEntry = (packageDocs || []).find(d => d.type === 'PEOPLE');
-        const personas = (peopleEntry && peopleEntry.data && peopleEntry.data.personas) || [];
-        if (personas.length === 0) return [];
-        const med = T.tabla(3);
-        const body = [[tb.vsTh('Iniciales', { alignment: 'center' }), tb.vsTh('Nombre'), tb.vsTh('Rol')]];
-        personas.forEach(p => {
-            body.push([
-                tb.vsTd(p.iniciales || '', { alignment: 'center', bold: true, color: C.primary }),
-                tb.vsTd(p.nombre || SIN_DATO),
-                tb.vsTd(p.rol || SIN_DATO, { italics: true })
-            ]);
-        });
-        return [
-            ...tb.sectionTitle('PERSONAL INVOLUCRADO', { marginTop: 14 }),
-            { table: { widths: tb.vsScaleWidths([60, 200, 170], med.padTotal), body: body, headerRows: 1, dontBreakRows: true }, layout: T.layout(med.layout), margin: [0, 0, 0, 8] }
-        ];
+        const p = opts && opts.personal;
+        if (!p || typeof p !== 'object') return [];
+        const limpio = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+        const firmantes = (Array.isArray(p.firmantes) ? p.firmantes : []).filter(f => f && limpio(f.nombre));
+        const involucrados = (Array.isArray(p.involucrados) ? p.involucrados : []).filter(f => f && limpio(f.nombre));
+        if (firmantes.length === 0 && involucrados.length === 0) return [];
+        const FASES = { approval: 'aprobación', review: 'revisión' };
+        const docsDe = (f) => (Array.isArray(f.documentos) ? f.documentos : [])
+            .map(d => limpio(d && d.doc_type) ? limpio(d.doc_type) + ' (' + (FASES[d.fase] || 'revisión') + ')' : '').filter(Boolean).join(', ');
+        const out = [];
+        if (firmantes.length > 0) {
+            const med = T.tabla(4);
+            const body = [[tb.vsTh('Nombre'), tb.vsTh('Iniciales', { alignment: 'center' }), tb.vsTh('Rol con el que firmó'), tb.vsTh('Documentos')]];
+            firmantes.forEach(f => {
+                body.push([
+                    tb.vsTd(limpio(f.nombre), { bold: true }),
+                    tb.vsTd(limpio(f.iniciales), { alignment: 'center', bold: true, color: C.primary }),
+                    tb.vsTd((Array.isArray(f.roles) ? f.roles.map(limpio).filter(Boolean).join(', ') : '') || SIN_DATO, { italics: true }),
+                    tb.vsTd(docsDe(f) || SIN_DATO)
+                ]);
+            });
+            out.push(...tb.sectionTitle('FIRMANTES', { marginTop: 14 }));
+            out.push({ table: { widths: tb.vsScaleWidths([140, 50, 120, 205], med.padTotal), body: body, headerRows: 1, dontBreakRows: true }, layout: T.layout(med.layout), margin: [0, 0, 0, 8] });
+        }
+        if (involucrados.length > 0) {
+            const med = T.tabla(3);
+            const body = [[tb.vsTh('Nombre'), tb.vsTh('Iniciales', { alignment: 'center' }), tb.vsTh('Rol')]];
+            involucrados.forEach(f => {
+                body.push([
+                    tb.vsTd(limpio(f.nombre), { bold: true }),
+                    tb.vsTd(limpio(f.iniciales), { alignment: 'center', bold: true, color: C.primary }),
+                    tb.vsTd(limpio(f.rol) || SIN_DATO, { italics: true })
+                ]);
+            });
+            out.push(...tb.sectionTitle('INVOLUCRADOS', { marginTop: 14 }));
+            out.push({ text: 'Personas que participaron en el proyecto sin firmar (por ejemplo, quienes ejecutaron las pruebas). No son firmantes.', fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 6] });
+            out.push({ table: { widths: tb.vsScaleWidths([200, 60, 255], med.padTotal), body: body, headerRows: 1, dontBreakRows: true }, layout: T.layout(med.layout), margin: [0, 0, 0, 8] });
+        }
+        return out;
     }
 
     function buildLibroControl(allDocs, tomo1, tomo2, opts, ahora, pkg) {
@@ -595,7 +622,7 @@
                 layout: T.layout('estandar'), margin: [0, 0, 0, 0]
             });
         }
-        return [...out, ...buildDictamenBlock(opts), ...buildPersonal(allDocs), { text: '', pageBreak: 'after' }];
+        return [...out, ...buildDictamenBlock(opts), ...buildPersonal(allDocs, opts), { text: '', pageBreak: 'after' }];
     }
 
     // ====================================================================

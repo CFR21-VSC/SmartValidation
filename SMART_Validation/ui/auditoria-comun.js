@@ -11,6 +11,7 @@ export const ACCIONES = {
   pin_set: 'Estableció su PIN de firma',
   project_create: 'Creó el proyecto',
   project_branding_set: 'Cambió la marca del proyecto',
+  project_involucrados_set: 'Cambió los involucrados del proyecto',
   project_import: 'Importó un proyecto',
   project_delete: 'Eliminó el proyecto',
   snapshot_conflict: 'Un guardado se rechazó por conflicto',

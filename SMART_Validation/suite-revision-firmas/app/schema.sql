@@ -341,7 +341,10 @@ CREATE TABLE IF NOT EXISTS rf_projects (
     -- código legible del proyecto (p. ej. ABC-SIS-001) y nombre del sistema. Solo para la
     -- carátula del Libro de Firmas; el `id` sigue siendo la clave.
     project_code  TEXT,
-    system_name   TEXT
+    system_name   TEXT,
+    -- Involucrados (personas que participaron sin firmar), lista JSON [{nombre, rol}] que manda el
+    -- gestor dentro del bloque `project`. NULL = el gestor nunca la mando. Sin correos.
+    involucrados  TEXT
 );
 
 -- Audit trail de SISTEMA — acciones administrativas/operativas (alta de usuarios, accesos,

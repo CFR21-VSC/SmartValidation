@@ -393,6 +393,31 @@
         }
     }
 
+    /** Personal del proyecto para el libro (GET /api/projects/{id}/personal, la misma fuente que ve la pantalla): { firmantes, involucrados }.
+     *  Los firmantes solo entran si Firmas respondio (nunca los de una consulta vieja ni vacios como si nadie hubiera firmado); los
+     *  involucrados confirmados son datos del proyecto y entran siempre. null si no se pudo consultar: el libro no imprime personal. */
+    async function consultarPersonal() {
+        try {
+            const pid = VS.projects && VS.projects.getActiveId && VS.projects.getActiveId();
+            if (!pid) return null;
+            const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+            const tope = ctl ? setTimeout(() => ctl.abort(), 20000) : null;
+            let r;
+            try {
+                r = await fetch('/api/projects/' + encodeURIComponent(pid) + '/personal', { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
+            } finally { if (tope) clearTimeout(tope); }
+            if (!r.ok) return null;
+            const j = await r.json();
+            if (!j || j.ok !== true) return null;
+            return {
+                firmantes: j.disponible === true && Array.isArray(j.firmantes) ? j.firmantes : [],
+                involucrados: Array.isArray(j.involucrados) ? j.involucrados : []
+            };
+        } catch (e) {
+            return null;
+        }
+    }
+
     /** Helper interno: ejecuta generate() con feedback visual del loading.
      *  tomo: undefined | 1 | 2  · openInline: true → preview · download por default */
     /** Usuario de la sesion (quien compila el libro): el de la sesion activa; si no hay, se pregunta al servidor; si no, vacio. */
@@ -459,6 +484,7 @@
 
             const stats = VS.bookBuilder.stats(pkg);
             const dictamenes = await consultarDictamenes();
+            const personal = await consultarPersonal();
             // Libro de Firmas: primer capitulo del libro completo y del Tomo I, con las firmas que informa Firmas. No se arma si el
             // paquete ya trae uno (el de la Suite de Firmas) ni para el Tomo II solo.
             let firmasInformadas;
@@ -497,6 +523,7 @@
                 openInline: mode === 'preview',
                 _stats: stats,
                 dictamenes: dictamenes,
+                personal: personal,
                 firmasInformadas: firmasInformadas,
                 // ── Datos de la portada personalizada ──
                 coverCliente:     coverCfg.cliente     || '',
@@ -523,6 +550,7 @@
     VS.bookPreview.regenerarAexConEvidencias = regenerarAexConEvidencias;
     VS.bookPreview.consultarDictamenes = consultarDictamenes;
     VS.bookPreview.consultarFirmas = consultarFirmas;
+    VS.bookPreview.consultarPersonal = consultarPersonal;
 
     // ── API global expuesta ──
     global.previewBookInline       = () => runBookWithLoading(undefined, 'preview');

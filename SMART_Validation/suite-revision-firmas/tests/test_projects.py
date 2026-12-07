@@ -599,3 +599,28 @@ def test_dossier_flags_open_approval_round_until_sealed(drp_with_pin, cliente):
     after = drp_with_pin.get("/projects/proj-1/dossier").json()["documents"][0]
     assert after["has_open_approval_round"] is False
     assert after["locked"] is True
+
+
+def test_book_package_expone_personal_firmantes_e_involucrados(drp_with_pin, cliente, client):
+    """El paquete trae `personal`: firmantes agrupados desde las firmas propias (solo documentos sellados) e involucrados
+    que mando el gestor, sin repetir a quien ya firma y sin correos."""
+    _seal_document(drp_with_pin, cliente)
+    r = client.put("/bridge/projects/proj-1/documents/URS", headers={"X-Bridge-Key": "test-bridge-key"}, json={
+        "json_data": {"type": "URS", "secciones": []},
+        "project": {"involucrados": [{"nombre": "Eva Ejemplo", "rol": "Ejecutora"}, {"nombre": "cliente proj", "rol": "x"}]}})
+    assert r.status_code == 200, r.text
+    pkg = drp_with_pin.get("/projects/proj-1/book-package").json()
+    p = pkg["personal"]
+    nombres = {f["nombre"] for f in p["firmantes"]}
+    assert "Cliente Proj" in nombres and len(nombres) == 2
+    cli = next(f for f in p["firmantes"] if f["nombre"] == "Cliente Proj")
+    assert "Revisor" in cli["roles"]
+    assert {(d["doc_type"], d["fase"]) for d in cli["documentos"]} == {("HLRA", "review"), ("HLRA", "approval")}
+    assert [x["nombre"] for x in p["involucrados"]] == ["Eva Ejemplo"]
+    assert p["involucrados"][0]["iniciales"] == "EE" and "@" not in str(p)
+
+
+def test_book_package_personal_vacio_cuando_no_hay_involucrados(drp_with_pin, cliente):
+    _seal_document(drp_with_pin, cliente)
+    p = drp_with_pin.get("/projects/proj-1/book-package").json()["personal"]
+    assert p["involucrados"] == [] and len(p["firmantes"]) == 2

@@ -61,6 +61,81 @@ def fecha(epoch: float | None) -> str:
     return _a_argentina(epoch).strftime("%d/%m/%Y")
 
 
+INVOLUCRADOS_MAX = 50
+_INV_NOMBRE_MAX = 120
+_INV_ROL_MAX = 120
+
+
+def _texto_inv(v, maximo: int):
+    """Texto sin caracteres de control/formato/sustitutos, recortado; None si no es texto, trae caracteres no permitidos
+    o se pasa del maximo (nunca se corrige)."""
+    import unicodedata
+    if not isinstance(v, str) or any(unicodedata.category(c) in ("Cc", "Cf", "Cs") for c in v):
+        return None
+    v = v.strip()
+    return v if len(v) <= maximo else None
+
+
+def limpiar_involucrados(valor):
+    """Valida la lista [{nombre, rol}] que manda el gestor. Devuelve la lista limpia o None si NO es valida (entonces se
+    descarta entera: no se toca lo guardado). Campos extra, nombres vacios o repetidos, mas de 50 personas -> None."""
+    if not isinstance(valor, list) or len(valor) > INVOLUCRADOS_MAX:
+        return None
+    out, vistos = [], set()
+    for it in valor:
+        if not isinstance(it, dict) or set(it) - {"nombre", "rol"}:
+            return None
+        nombre = _texto_inv(it.get("nombre"), _INV_NOMBRE_MAX)
+        rol = _texto_inv("" if it.get("rol") is None else it.get("rol"), _INV_ROL_MAX)
+        if not nombre or rol is None:
+            return None
+        k = " ".join(nombre.casefold().split())
+        if k in vistos:
+            return None
+        vistos.add(k)
+        out.append({"nombre": nombre, "rol": rol})
+    return out
+
+
+def leer_involucrados(crudo) -> list:
+    """Lista guardada (JSON en rf_projects.involucrados) -> [{nombre, rol}]; defensivo ante datos corruptos."""
+    try:
+        v = json.loads(crudo) if isinstance(crudo, str) and crudo.strip() else []
+    except Exception:
+        return []
+    return limpiar_involucrados(v) or []
+
+
+def personal_para_libro(db, project_id: str, firmas_por_doc: dict, docs: list) -> dict:
+    """Personal del libro desde los datos propios de Firmas: `firmantes` (una fila por persona, con los roles con que firmo
+    y los documentos sellados donde firmo, fase revision/aprobacion) e `involucrados` (los que mando el gestor, sin repetir a
+    quien ya firma). Sin correos."""
+    grupos: dict = {}
+    for doc in docs:
+        f = firmas_por_doc.get(doc["id"]) or {}
+        for fase, clave in (("review", "revision"), ("approval", "aprobacion")):
+            for x in f.get(clave, []):
+                nombre = " ".join(str(x.get("nombre") or "").split())
+                if not nombre:
+                    continue
+                k = "u:" + str(x.get("user_id")) if x.get("user_id") else "n:" + nombre.casefold()
+                g = grupos.setdefault(k, {"nombre": nombre, "roles": [], "documentos": {}})
+                rol = " ".join(str(x.get("rol") or "").split()) or ("Aprobador" if fase == "approval" else "Revisor")
+                if rol not in g["roles"]:
+                    g["roles"].append(rol)
+                g["documentos"][(doc["doc_type"], fase)] = x.get("fecha")
+    firmantes = [{"nombre": g["nombre"], "iniciales": iniciales(g["nombre"]), "roles": g["roles"],
+                  "documentos": [{"doc_type": t, "fase": fa, "fecha": fe} for (t, fa), fe in g["documentos"].items()]}
+                 for g in grupos.values()]
+    firmantes.sort(key=lambda f: " ".join(f["nombre"].casefold().split()))
+    ya = {" ".join(f["nombre"].casefold().split()) for f in firmantes}
+    row = db.execute("SELECT involucrados FROM rf_projects WHERE id=?", (project_id,)).fetchone()
+    invol = [{"nombre": x["nombre"], "iniciales": iniciales(x["nombre"]), "rol": x["rol"]}
+             for x in leer_involucrados(row["involucrados"] if row else None)
+             if " ".join(x["nombre"].casefold().split()) not in ya]
+    return {"firmantes": firmantes, "involucrados": invol}
+
+
 def fecha_hora(epoch: float | None) -> str:
     """Dia y hora de una firma, con la zona escrita: «22/09/2026 17:30 (hora de Argentina, UTC−3)»."""
     if not epoch:
@@ -446,4 +521,6 @@ def get_book_package(project_id: str, user: dict = Depends(require_drp)):
         })
 
     # `proyecto`: identidad legible del proyecto (codigo, nombre del sistema, cliente) para la tapa y el encabezado del libro.
-    return {"ok": True, "documents": package, "skipped_not_sealed": skipped, "proyecto": project_meta_for_book(db, project_id)}
+    return {"ok": True, "documents": package, "skipped_not_sealed": skipped, "proyecto": project_meta_for_book(db, project_id),
+            # Personal del libro: firmantes (de las firmas propias, solo documentos sellados) e involucrados del gestor.
+            "personal": personal_para_libro(db, project_id, firmas_by_doc, docs)}

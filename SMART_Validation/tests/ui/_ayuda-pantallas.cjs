@@ -55,10 +55,15 @@ async function arrancar(opciones) {
   const baseTmp = pw.tmpBase('ui');
   fs.mkdirSync(baseTmp, { recursive: true });
   const CLAVE = 'clave-puente-' + Math.random().toString(16).slice(2);
-  const firmas = { modo: 'ok', docs: {} };
+  const firmas = { modo: 'ok', docs: {}, firmantes: {} };
   let firmasSrv = null;
   if (o.conFirmas) {
     firmasSrv = http.createServer((req, res) => {
+      const ms = /^\/bridge\/projects\/([^/]+)\/sealed-signers$/.exec(req.url);   // firmantes sellados (firmas.firmantes[idProyecto])
+      if (ms && req.headers['x-bridge-key'] === CLAVE && firmas.modo !== 'caido') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, entries: firmas.firmantes[decodeURIComponent(ms[1])] || [] }));
+      }
       const m = /^\/bridge\/projects\/([^/]+)\/documents-status$/.exec(req.url);
       if (req.headers['x-bridge-key'] !== CLAVE || !m) { res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"detail":"no"}'); }
       if (firmas.modo === 'caido') { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end('{"detail":"caido"}'); }

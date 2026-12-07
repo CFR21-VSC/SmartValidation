@@ -44,6 +44,17 @@ const sinDoc = (st, tipo) => { st.packageDocs = st.packageDocs.filter(d => d.typ
 const nombres = (r) => (r.faltantes || []).map(f => f.dato);
 
 {
+  // Personal generado (firmantes e involucrados): manda sobre el PEOPLE escrito a mano cuando se paso; sin pasarlo queda el camino anterior.
+  const personal = { firmantes: [{ nombre: 'Firmante Revisora', roles: ['Revisor'] }, { nombre: 'Firmante Aprobadora', roles: ['Aprobador'] }], involucrados: [{ nombre: 'Persona Involucrada', rol: 'Ejecutora de pruebas' }] };
+  const r = datos('p1', base(), personal);
+  ok(r.ok === true && r.datos.revisor === 'Firmante Revisora' && r.datos.aprobador === 'Firmante Aprobadora', 'F1b: revisor y aprobador salen de los firmantes del personal generado, no del PEOPLE escrito a mano (' + (r.datos && r.datos.revisor) + ' / ' + (r.datos && r.datos.aprobador) + ')');
+  const r2 = datos('p1', base(), { firmantes: [], involucrados: [] });
+  ok(r2.ok === true && !r2.datos.revisor && !r2.datos.aprobador, 'F1c: con el personal consultado y sin firmantes, la lista escrita a mano ya no manda');
+  const r3 = datos('p1', base(), undefined);
+  ok(r3.datos.revisor === 'Persona Revisora' && r3.datos.aprobador === 'Persona Aprobadora', 'F1d: sin consulta del personal queda el camino anterior');
+}
+
+{
   const st = base(); const antes = JSON.stringify(st);
   const r = datos('p1', st);
   ok(r.ok === true, 'F1: proyecto completo -> ok');

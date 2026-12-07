@@ -10,7 +10,8 @@ import { buildHash } from '../router.js';
 import { renderSeccionClasica } from './seccion-clasica.js';
 import { formatearFecha } from './proyectos.js';
 import { ORDEN_CICLO, agruparPorEtapa } from '../orden-documentos.js';
-import { ESTADOS, nombreTipo, estadoDocumento, ordenarDocumentos, tiposSinCrear, intervaloDeRefresco } from '../documentos-datos.js';
+import { ESTADOS, nombreTipo, estadoDocumento, ordenarDocumentos, tiposSinCrear, intervaloDeRefresco, sinPersonal, ROTULO_PERSONAL } from '../documentos-datos.js';
+import { renderPersonal } from './personal.js';
 
 // Acciones del editor clasico que se ofrecen sobre la lista (mismos nombres que en la clasica).
 const ACCIONES_LISTA = [
@@ -37,6 +38,7 @@ export async function renderDocumentos(ctx) {
   const contexto = el('span', { class: 'sv-sub', role: 'status' }, '');
   const puedeClasica = puede(ctx.usuario, 'leer_documentos');
   const puedeEscribir = puede(ctx.usuario, 'escribir_documentos');
+  const puedeEditarDatos = puede(ctx.usuario, 'editar_datos_proyecto');
   const btnLista = el('button', { type: 'button', 'aria-pressed': 'true', on: { click: () => mostrarLista() } }, 'Lista');
   const btnClasica = el('button', { type: 'button', 'aria-pressed': 'false', on: { click: () => mostrarClasica() } }, 'Editor clásico');
   const alternar = puedeClasica
@@ -45,6 +47,7 @@ export async function renderDocumentos(ctx) {
   const avisos = el('div', { class: 'sv-avisos' });
   const zonaLista = el('div', { class: 'sv-lista-doc' });
   const zonaClasica = el('div', { class: 'sv-zona-clasica', hidden: true });
+  const zonaPersonal = el('div', { class: 'sv-zona-personal', hidden: true });
   const notaAbrir = el('div', { class: 'sv-avisos' });
 
   const campo = el('input', { class: 'sv-campo sv-campo--busqueda', type: 'search', id: 'sv-doc-filtro', placeholder: 'Código, tipo o título' });
@@ -62,7 +65,7 @@ export async function renderDocumentos(ctx) {
   ctx.vista.append(
     el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo, contexto), acciones),
     ...(alternar ? [alternar] : []),   // append() escribe "null" si recibe null
-    avisos, zonaLista, notaAbrir, zonaClasica);
+    avisos, zonaLista, zonaPersonal, notaAbrir, zonaClasica);
   zonaLista.append(filtros, cuerpo, sinCrear);
 
   let docs = [];
@@ -101,6 +104,7 @@ export async function renderDocumentos(ctx) {
     btnLista.setAttribute('aria-pressed', 'false');
     btnClasica.setAttribute('aria-pressed', 'true');
     zonaLista.hidden = true;
+    zonaPersonal.hidden = true;
     zonaClasica.hidden = false;
     ctx.modoClasica(true);
     vaciar(notaAbrir);
@@ -132,12 +136,31 @@ export async function renderDocumentos(ctx) {
     btnLista.setAttribute('aria-pressed', 'true');
     btnClasica.setAttribute('aria-pressed', 'false');
     zonaClasica.hidden = true;
+    zonaPersonal.hidden = true;
+    vaciar(zonaPersonal);
     zonaLista.hidden = false;
     vaciar(notaAbrir);
     ocultarClasica();
     ctx.modoClasica(false);
     pintarAccionesLista();
     if (hayDatos) cargar(true);
+  }
+
+  // Vista de solo lectura del personal (registro derivado): dos tablas y, para quien puede, el editor de involucrados.
+  function mostrarPersonal() {
+    intento++;
+    fijarEnlace(null);
+    vista = 'personal';
+    zonaLista.hidden = true;
+    zonaClasica.hidden = true;
+    zonaPersonal.hidden = false;
+    vaciar(notaAbrir);
+    ocultarClasica();
+    ctx.modoClasica(false);
+    renderPersonal({
+      contenedor: zonaPersonal, proyectoId: ctx.proyectoId, puedeEditar: puedeEditarDatos,
+      senal: ctx.senal, vigente: () => ctx.vigente() && vista === 'personal', alCerrar: () => mostrarLista()
+    });
   }
 
   // Acciones de la vista Lista (en el encabezado); en la vista Editor clasico las pone renderSeccionClasica en el mismo lugar.
@@ -182,6 +205,16 @@ export async function renderDocumentos(ctx) {
       }, 'Abrir')));
   }
 
+  // Entrada final de la lista: el personal se arma solo. No es un documento (no tiene estado de firma, no se envia a Firmas y
+  // no cuenta como pendiente), por eso va aparte de la tabla de documentos, siempre al final.
+  function entradaPersonal() {
+    return el('div', { class: 'sv-panel sv-entrada-personal', 'data-personal': '1' },
+      el('div', null,
+        el('span', { class: 'sv-fuerte' }, ROTULO_PERSONAL),
+        el('div', { class: 'sv-suave sv-chico' }, 'Firmantes e involucrados del proyecto. Se actualiza solo; no se firma.')),
+      el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', 'aria-label': 'Ver el personal', on: { click: () => mostrarPersonal() } }, 'Ver'));
+  }
+
   function pintar() {
     vaciar(cuerpo);
     vaciar(sinCrear);
@@ -205,6 +238,7 @@ export async function renderDocumentos(ctx) {
             el('tbody', null, visibles.map(filaDe)))));
       }
     }
+    if (docs.length) cuerpo.appendChild(entradaPersonal());
     pintarSinCrear(tiposSinCrear(docs));
   }
 
@@ -246,7 +280,7 @@ export async function renderDocumentos(ctx) {
     try {
       const datos = await api('/api/projects/' + id + '/documents', { senal: ctx.senal });
       if (!ctx.vigente()) return;
-      docs = Array.isArray(datos.documents) ? datos.documents : [];
+      docs = sinPersonal(datos.documents);   // el registro de personal (PEOPLE) se muestra aparte, al final, y no cuenta
       firmaDisponible = datos.firma_disponible === true;
       sig = datos.docs_sig == null ? null : datos.docs_sig;
       hayDatos = true;

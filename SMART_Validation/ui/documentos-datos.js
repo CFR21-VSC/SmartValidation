@@ -61,6 +61,16 @@ export function estadoDocumento(doc, firmaDisponible) {
   return { ...base, firmas };
 }
 
+// El registro de personal (tipo PEOPLE) se genera solo: no se firma, no se envia a Firmas y no cuenta como pendiente.
+export const TIPO_PERSONAL = 'PEOPLE';
+export const ROTULO_PERSONAL = 'Personal — generado automáticamente';
+export function esPersonal(doc) {
+  return String((doc && (doc.doc_type || doc.type)) || '').toUpperCase() === TIPO_PERSONAL;
+}
+export function sinPersonal(docs) {
+  return (Array.isArray(docs) ? docs : []).filter((d) => !esPersonal(d));
+}
+
 export function codigoDe(doc) {
   return String((doc && (doc.code || doc.doc_type)) || '');
 }
