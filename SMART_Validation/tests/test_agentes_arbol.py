@@ -32,7 +32,7 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
 
 
 def test_guia_tiene_24_preguntas_y_version(guia):
-    assert guia["version"] == "gamp-guia-0.1"
+    assert guia["version"] == "gamp-guia-0.2"
     assert len(guia["preguntas"]) == 24
     ids = [p["id"] for p in guia["preguntas"]]
     assert len(set(ids)) == 24
@@ -120,17 +120,32 @@ def test_reclasificacion_4_a_5_por_codigo_a_medida(guia):
     assert any("Q4_4 = si → pasa de categoría 4 a 5" in f for f in r["recorrido"])
 
 
-def test_ciclo_4_5_4_se_corta(guia):
-    # 4 -> 5 por Q4_4 = si; en 5, Q5_4 = si mandaría a 4 (ya visitada): se ignora y queda 5.
-    r = arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_avanzada",
-                                  **_conjunto(guia, "5", Q4_4="si", Q5_4="si")), guia)
+def test_ciclo_4_5_4_se_corta():
+    # Guía armada en la prueba (la real ya no tiene regla 5 -> 4): 4 -> 5 por QA, y en 5 la regla QB mandaría a 4 (ya visitada).
+    def preg(i, cat):
+        return {"id": i, "tipo": "si_no", "categoria": cat, "apoya": "si", "texto": "t"}
+    guia = {"version": "t", "preguntas": [
+        {"id": "Q1", "tipo": "opcion", "texto": "t", "opciones": [{"valor": v, "texto": v} for v in ("plataforma", "software", "a_medida", "herramienta")]},
+        {"id": "Q2", "tipo": "opcion", "texto": "t", "opciones": [{"valor": v, "texto": v} for v in ("sin_mod", "config_basica", "config_avanzada", "codigo")]},
+        {"id": "Q3", "tipo": "opcion", "texto": "t", "opciones": [{"valor": "x", "texto": "x"}]},
+        preg("QA", "4"), preg("QB", "5")],
+        "conjuntos": {"1": ["QA"], "3": ["QA"], "4": ["QA"], "5": ["QB"]},
+        "reclasificaciones": [{"pregunta": "QA", "respuesta": "si", "de": "4", "a": "5"},
+                              {"pregunta": "QB", "respuesta": "si", "de": "5", "a": "4"}]}
+    arbol_gamp.validar_guia(guia)
+    r = arbol_gamp.calcular({"Q1": "software", "Q2": "config_avanzada", "Q3": "x", "QA": "si", "QB": "si"}, guia)
     assert r["categoria"] == "5"
     assert any("ya visitada" in f for f in r["recorrido"])
 
 
-def test_q5_4_baja_de_5_a_4_si_no_hubo_visita_previa(guia):
-    r = arbol_gamp.calcular(_resp(guia, Q1="a_medida", **_conjunto(guia, "4"), Q5_4="si"), guia)
-    assert r["categoria"] == "4"
+def test_q5_4_ya_no_baja_de_5_a_4_en_la_guia_real(guia):
+    # Un desarrollo a medida es categoría 5 aunque el proveedor entregue documentación de validación.
+    assert not [x for x in guia["reclasificaciones"] if x["de"] == "5"]
+    r = arbol_gamp.calcular(_resp(guia, Q1="a_medida", **_conjunto(guia, "5", Q5_4="si")), guia)
+    assert r["categoria"] == "5" and r["resultado"] == "propuesta"
+    assert not any("pasa de categoría 5" in f for f in r["recorrido"])
+    q54 = next(p for p in guia["preguntas"] if p["id"] == "Q5_4")
+    assert q54["apoya"] == "si" and "Q5_4" in guia["conjuntos"]["5"]
 
 
 def test_cadena_1_4_5(guia):
@@ -182,4 +197,4 @@ def test_valor_invalido_levanta_error(guia):
 def test_guia_es_json_utf8_valido():
     ruta = os.path.join(os.path.dirname(arbol_gamp.__file__), "guia_gamp.json")
     with open(ruta, encoding="utf-8") as f:
-        assert json.load(f)["version"] == "gamp-guia-0.1"
+        assert json.load(f)["version"] == "gamp-guia-0.2"
