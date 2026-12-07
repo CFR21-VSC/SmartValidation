@@ -161,7 +161,7 @@
                 titleEs: 'Libro de Firmas',
                 titleEn: 'Signature Book',
                 code: 'LIBRO-FIRMAS-' + (projectMeta.projectId || ''),
-                version: 'v1.0',
+                version: '',      // registro generado, no documento versionado
                 status: 'Proyección generada el ' + new Date().toLocaleDateString('es-AR') + ' — ' + (
                     onlySealed
                         ? 'incluye solo documentos sellados de este proyecto'
@@ -192,7 +192,7 @@
     //
     // info = { consultado: bool, motivo: 'texto breve', entries: [ {doc_type, phase: 'review'|'approval', signed_at (epoch s),
     //          role_label, display_name, signature_name, username, audit_hash, json_hash} ] } (GET /api/projects/{id}/people-book).
-    // ctx  = { projectId, code, systemName, client, compiladoPor, version, ahora (ms), tipos: [tipos de documento del libro] }
+    // ctx  = { projectId, code, systemName, client, compiladoPor, ahora (ms), tipos: [tipos de documento del libro] }
     //
     // Nunca inventa: sin consulta (Firmas caida, sin permiso, proyecto no enviado) el capítulo dice «Firmas no disponibles:
     // <motivo>»; con consulta, solo muestra las firmas informadas y dice lo que ese canal NO informa (declaración de
@@ -254,17 +254,17 @@
                 });
             }
         }
-        const version = String(ctx.version || '').trim();
+        // El Libro de Firmas es un registro que se genera, no un documento versionado: no lleva version (ni la del paquete).
         return {
             type: 'LIBRO_FIRMAS',
             package: { code: ctx.code || ctx.projectId || '', systemName: ctx.systemName || '', client: ctx.client || '' },
             document: {
                 titleEs: 'Libro de Firmas', titleEn: 'Signature Book',
-                code: 'LIBRO-FIRMAS-' + (ctx.projectId || ctx.code || ''), version: version,
+                code: 'LIBRO-FIRMAS-' + (ctx.projectId || ctx.code || ''), version: '',
                 status: 'Proyección generada el ' + dia + ' a partir de lo que informa la Suite de Firmas'
             },
             controlCambios: [{
-                version: version, fecha: dia, autor: quien,
+                fecha: dia, autor: quien,
                 descripcion: info.consultado
                     ? 'Capítulo generado el ' + diaHora + ' con las firmas informadas por la Suite de Firmas.'
                     : 'Capítulo generado el ' + diaHora + ' sin las firmas de la Suite de Firmas (no disponibles' + (info.motivo ? ': ' + info.motivo : '') + ').'

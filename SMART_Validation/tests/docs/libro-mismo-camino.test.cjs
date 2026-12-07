@@ -145,8 +145,8 @@ const FIRMANTES = [
     const sinColor = (j) => { const o = JSON.parse(j); const col = o.color; delete o.color; return [JSON.stringify(o), col]; };
     const aprobL = wm.aprobLibro && sinColor(wm.aprobLibro), aprobI = wm.aprobIndiv && sinColor(wm.aprobIndiv);
     const revL = wm.revLibro && sinColor(wm.revLibro), revI = wm.revIndiv && sinColor(wm.revIndiv);
-    c.ok(wm.aprobIndiv && wm.aprobIndiv.includes('APROBADO') && aprobL && aprobL[0] === aprobI[0] && aprobL[1] === '#1e3a5f', 'C todos aprobados: el Libro lleva la misma marca de agua APROBADO que la individual (en el azul del libro)');
-    c.ok(wm.revIndiv && wm.revIndiv.includes('REVISI') && revL && revL[0] === revI[0] && revL[1] === '#1e3a5f', 'C todos en revision: el Libro lleva la misma marca EN REVISION que la individual (en el azul del libro)');
+    c.ok(wm.aprobIndiv && wm.aprobIndiv.includes('APROBADO') && aprobL && aprobL[0] === aprobI[0] && aprobL[1] === '#203b4f', 'C todos aprobados: el Libro lleva la misma marca de agua APROBADO que la individual (en el azul del libro)');
+    c.ok(wm.revIndiv && wm.revIndiv.includes('REVISI') && revL && revL[0] === revI[0] && revL[1] === '#203b4f', 'C todos en revision: el Libro lleva la misma marca EN REVISION que la individual (en el azul del libro)');
     c.ok(wm.mixto === null, 'C estados distintos: el Libro no lleva marca de agua global');
     c.ok(wm.borr === null, 'C borradores: sin marca de agua');
     const wmProy = await P.evaluate(async (d) => {
@@ -196,7 +196,7 @@ const FIRMANTES = [
         // numeracion global: "Pagina X de N" en cada pagina salvo la portada, X consecutivo
         let malas = [];
         for (let p = 2; p <= n; p++) {
-          if (/^\s*B ?L ?O ?Q ?U ?E\s+\d/.test(pags[p - 1]) || /FIN DEL LIBRO DE VALIDACI/.test(pags[p - 1])) continue;   // caratulas y contratapa: azules, sin pie
+          if ((/B ?L ?O ?Q ?U ?E\s+\d/.test(pags[p - 1].slice(0, 400)) && !/P[aá]gina \d+ de/.test(pags[p - 1])) || /Compilado el \d{2}/.test(pags[p - 1])) continue;   // caratulas y contratapa: azules, sin pie
           const mm = /P[aá]gina (\d+) de (\d+)/.exec(pags[p - 1]);
           if (!mm || +mm[1] !== p || +mm[2] !== n) malas.push(p + ':' + (mm ? mm[0] : 'sin numero'));
         }

@@ -420,9 +420,10 @@
      * Sincrono: el logo debe estar cargado antes (renderDocument y el Libro lo cargan).
      * @param {Object} data - JSON del documento
      * @param {string} [tipo] - tipo del documento si el JSON no trae `type` (el Libro conoce el tipo de cada entrada)
+     * @param {Object} [opciones] - `portada`: nodos que reemplazan a la portada del documento (la tapa azul del Libro de Firmas suelto)
      * @returns {Array} nodos pdfMake (ningun objeto compartido con `data`)
      */
-    function armarContenidoDocumento(data, tipo) {
+    function armarContenidoDocumento(data, tipo, opciones) {
         tipo = (data && data.type) || tipo;
         if (!data || !tipo) throw new Error('JSON invalido: falta el campo "type"');
         const renderer = VS.renderers[tipo];
@@ -433,7 +434,7 @@
         if (!tb) throw new Error('templateBase no esta cargado. Verifica el orden de scripts.');
 
         // 1. Portada
-        const cover = tb.buildCoverPage(data);
+        const cover = (opciones && Array.isArray(opciones.portada)) ? opciones.portada : tb.buildCoverPage(data);
         // 2. Control de cambios + Matriz de aprobaciones
         const controlAndAppr = tb.buildControlAndApprovalsPage(data);
         // 3. TRAZABILIDAD DOCUMENTAL (auto-inyectada si data.trazabilidad.schemaVersion === '2.0')
@@ -484,6 +485,38 @@
         return content;
     }
 
+    // Tapa y contratapa del Libro de Firmas suelto: las arma el tema (VS.tema.libroTapa / libroContratapa / paginaAzul). Sin version.
+    function marcaDelLibroFirmas(data, marcaBlanca) {
+        const pk = data.package || {};
+        const b = data._partnerBranding && data._partnerBranding.logo ? data._partnerBranding : null;
+        const cons = String(pk.consultant || '').trim(), i = cons.indexOf(' ');
+        return {
+            marcaBlanca: marcaBlanca,
+            consultora: !cons ? null : (i < 0 ? [cons.toUpperCase(), ''] : [cons.slice(0, i).toUpperCase(), cons.slice(i + 1).toUpperCase()]),
+            logoCliente: b ? { logo: b.logo, nombre: b.name || '' } : null
+        };
+    }
+    function hoyCorto() { try { return new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; } }
+    function tapaLibroFirmas(data, marcaBlanca) {
+        const T = VS.tema, pk = data.package || {}, doc = data.document || {};
+        const sub = [];
+        if (pk.systemSubtitle) sub.push(pk.systemSubtitle);
+        if (pk.systemVersion) sub.push('Versión ' + pk.systemVersion);
+        const datos = [['Código del documento', VS.templateBase.getDocumentCode(data)], ['Código del proyecto', pk.code], ['Organización', pk.client], ['Estado', doc.status]];
+        if (doc.extras && typeof doc.extras === 'object') Object.keys(doc.extras).forEach(k => datos.push([k, doc.extras[k]]));
+        return [T.paginaAzul({ marcaBlanca: marcaBlanca, sinTexto: true })].concat(T.libroTapa(Object.assign(marcaDelLibroFirmas(data, marcaBlanca), {
+            titulo: 'Libro de\nFirmas', sistema: pk.systemName || '', sistemaSub: sub.join(' — '), datos: datos.filter(d => d[1])
+        })));
+    }
+    function contratapaLibroFirmas(data, marcaBlanca) {
+        const T = VS.tema, pk = data.package || {};
+        const lineas = [];
+        if (pk.systemName) lineas.push({ texto: pk.systemName, tipo: 'sistema' });
+        lineas.push({ texto: (pk.code ? 'Proyecto ' + pk.code + ' · ' : '') + 'Generado el ' + hoyCorto(), tipo: 'suave' });
+        return [{ text: '', pageBreak: 'after' }, T.paginaAzul({ marcaBlanca: marcaBlanca, sinTexto: true })]
+            .concat(T.libroContratapa(Object.assign(marcaDelLibroFirmas(data, marcaBlanca), { titulo: 'Fin del libro de\nFirmas', lineas: lineas })));
+    }
+
     /**
      * Renderiza un documento completo a partir de su JSON.
      * @param {Object} data - JSON del documento (con type, package, document, etc.)
@@ -516,7 +549,14 @@
 
         // Contenido del documento (portada, control, firmas selladas, trazabilidad y especifico), clonado y saneado:
         // el MISMO camino que usa el Libro de Validacion para cada capitulo.
-        const content = armarContenidoDocumento(data);
+        // El Libro de Firmas suelto (un registro que se genera) abre con una tapa azul y cierra con una contratapa, como el Libro de
+        // Validacion; options.marcaBlanca === true (o data._marcaBlanca) lo arma sin la marca de DRP.
+        const conTapa = data.type === 'LIBRO_FIRMAS' && options.sinTapaAzul !== true && !!VS.tema.libroTapa;
+        const marcaBlanca = options.marcaBlanca === true || data._marcaBlanca === true;
+        if (marcaBlanca) data = Object.assign({}, data, { _marcaBlanca: true });
+        const content = conTapa
+            ? [].concat(tapaLibroFirmas(data, marcaBlanca), armarContenidoDocumento(data, undefined, { portada: [] }), contratapaLibroFirmas(data, marcaBlanca))
+            : armarContenidoDocumento(data);
         const wfState = estadoMarcaAgua(data);
 
         // Definir el documento pdfMake
@@ -525,11 +565,15 @@
             pageOrientation: 'portrait',
             pageMargins: tb.PAGE_MARGINS,
             content: content,
-            background: tb.buildBackground(data),
+            background: conTapa ? undefined : tb.buildBackground(data),     // con tapa azul el copyright de la portada no se dibuja
             header: function (currentPage, pageCount) {
+                if (conTapa && currentPage === pageCount) return null;      // contratapa
                 return tb.buildPageHeader(data, currentPage, pageCount);
             },
             footer: function (currentPage, pageCount) {
+                // Tapa y contratapa: la franja lima lleva su texto desde el pie (como contenido caeria bajo el margen y saltaria de pagina).
+                if (conTapa && (currentPage === 1 || currentPage === pageCount)) return VS.tema.franjaTexto({ enPie: true, izquierda: (data.package || {}).code || '', derecha: hoyCorto() });
+                if (conTapa) return tb.buildPageFooter(data, currentPage, pageCount - 1);
                 return tb.buildPageFooter(data, currentPage, pageCount);
             },
             // Layouts con nombre del tema (una tabla puede pedir layout: 'estandar', 'densa'...)
@@ -606,7 +650,7 @@
         if (!data.document) errors.push('Falta campo "document"');
         else {
             if (!data.document.titleEs && !data.titleEs) errors.push('Falta document.titleEs');
-            if (!data.document.version) errors.push('Falta document.version');
+            if (!data.document.version && data.type !== 'LIBRO_FIRMAS') errors.push('Falta document.version');   // el Libro de Firmas no es un documento versionado
         }
         if (!Array.isArray(data.matrizAprobaciones)) {
             errors.push('matrizAprobaciones debe ser un array (puede estar vacio)');

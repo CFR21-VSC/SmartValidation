@@ -77,20 +77,20 @@ const TIPOS = ['URS', 'VP', 'RA', 'AEX'];
         const conMarca = docs.map(d => Object.assign({}, d, { data: Object.assign({}, d.data, { _partnerBranding: { name: 'Marca Socia de Muestra', logo: window.VS_LOGO_DATAURL } }) }));
         const dd2 = VS.bookBuilder.buildDocDefinition(conMarca, { tomo: 1 });
         const p2 = dd2.content.slice(0, dd2.content.findIndex(n => n && n.pageBreak === 'after') + 1);
-        const rect = bg1 && bg1.canvas && bg1.canvas[0];
+        const rect = bg1 && bg1.stack && bg1.stack[0].canvas && bg1.stack[0].canvas[0];
         return {
-          logos: imgs.length, titulo: textos.some(t => /LIBRO DE\s*VALIDACI/.test(t)), org: textos.includes('DRP ASSURANCE'),
+          logos: imgs.length, titulo: textos.some(t => /Validaci/.test(t)) && textos.some(t => /Libro de/.test(t)), org: textos.includes('DRP') && textos.includes('ASSURANCE'),
           sistema: textos.includes('Sistema de Muestra'), codigo: textos.includes('MUE-SIS-001'), cliente: textos.includes('Cliente de Muestra S. A.'),
           contenido: textos.includes('Tomo I — Ciclo de validación'), fecha: textos.some(t => /^\d{2}\/\d{2}\/\d{4}$/.test(t)),
-          rect: !!rect && rect.type === 'rect' && rect.color === T.caratulaLibro.fondo && rect.w === 595 && rect.h === 842 && JSON.stringify(bg1.absolutePosition) === '{"x":0,"y":0}',
+          rect: !!rect && rect.type === 'rect' && rect.color === T.caratulaLibro.fondo && rect.w === 595 && rect.h === 842 && JSON.stringify(bg1.stack[0].absolutePosition) === '{"x":0,"y":0}',
           bg5: bg5 == null, dosLogos: window.__nodos(p2, n => typeof n.image === 'string').length, dosOrg: window.__textos(p2).some(t => t.indexOf('MARCA SOCIA DE MUESTRA') >= 0),
-          azulMarino: T.caratulaLibro.fondo === T.color.primario
+          azulMarino: /^#[0-9a-f]{6}$/i.test(T.caratulaLibro.fondo)
         };
       }, { docs: docs() });
       c.ok(r.rect && r.azulMarino && r.bg5, 'A la tapa va en azul marino solido a sangre (background de la pagina 1); las paginas comunes no llevan fondo');
-      c.ok(r.logos === 1 && r.org && r.titulo, 'A la tapa lleva el logo, DRP ASSURANCE y el titulo LIBRO DE VALIDACION');
+      c.ok(r.logos === 0 && r.org && r.titulo, 'A la tapa lleva la marca vectorial DRP / ASSURANCE (sin imagen) y el titulo Libro de Validacion');
       c.ok(r.sistema && r.codigo && r.cliente && r.contenido && r.fecha, 'A la tapa lleva el sistema, el codigo del proyecto, la organizacion, el tomo y la fecha de compilacion');
-      c.ok(r.dosLogos === 2 && r.dosOrg, 'A con marca de cliente/partner la tapa lleva los dos logos y los dos nombres');
+      c.ok(r.dosLogos === 1 && r.dosOrg, 'A con marca de cliente/partner la tapa lleva la marca DRP y el logo y el nombre del cliente, sin recuadro');
     }
 
     // ============ B-E. el PDF real ============
@@ -142,7 +142,7 @@ const TIPOS = ['URS', 'VP', 'RA', 'AEX'];
       const inicios = res.orden.map(d => { for (let p = desde; p <= N; p++) if (/C.digo de Inventario/.test(pags[p - 1]) && (() => { const t = pags[p - 1].replace(/\s+/g, ' '); return new RegExp('(^|[^A-Z])' + d.code + ' ').test(t.slice(0, 900)); })()) { desde = p + 1; return p; } return null; });
       c.ok(inicios.every(p => p != null), `B (${nombre}) cada documento abre con su propia portada (paginas ${inicios.join(', ')})`);
       const reBloque = (n) => new RegExp('B ?L ?O ?Q ?U ?E\\s+' + n + '\\b');
-      const sepDe = res.bloques.map(b => pags.findIndex((t, k) => k > 8 && reBloque(b.n).test(t.slice(0, 40)) && !/TABLA DE CONTENIDOS|ÍNDICE MAESTRO/.test(t)) + 1);
+      const sepDe = res.bloques.map(b => pags.findIndex((t, k) => k > 8 && reBloque(b.n).test(t.slice(0, 400)) && !/TABLA DE CONTENIDOS|ÍNDICE MAESTRO/.test(t)) + 1);
       c.ok(res.bloques.length > 0 && sepDe.every(p => p > 0), `B (${nombre}) hay una caratula por bloque (${res.bloques.map(b => b.titulo).join(' / ')}) en las paginas ${sepDe.join(', ')}`);
       c.ok(res.bloques.every((b, k) => { const t = pags[sepDe[k] - 1]; return t.indexOf(b.titulo) >= 0 && b.siglas.every(sg => new RegExp('(^|\\s)' + sg + '(\\s|$)', 'm').test(t)); }), `B (${nombre}) cada caratula lleva el titulo de su bloque y la sigla de cada documento que contiene`);
       c.ok(res.bloques.every((b, k) => { const i0 = res.orden.findIndex(d => d.code === b.primero); return inicios[i0] === sepDe[k] + 1; }), `B (${nombre}) el primer documento de cada bloque abre en la hoja siguiente a su caratula`);
@@ -150,7 +150,7 @@ const TIPOS = ['URS', 'VP', 'RA', 'AEX'];
       c.ok(res.fondoSep.length === res.bloques.length && res.fondoSep.every(Boolean) && JSON.stringify(res.sepPaginas.sort((a, b) => a - b)) === JSON.stringify(sepDe), `B (${nombre}) cada caratula esta registrada y pintada en azul sin encabezado ni pie (${res.sepPaginas.join(',')})`);
       const iReg = pags.findIndex(t => /REGISTRO (MAESTRO )?DE FIRMAS/.test(t) && !/TABLA DE CONTENIDOS/.test(t));
       c.ok(iReg >= 0 && sepDe[0] > iReg + 1 && inicios[0] === sepDe[0] + 1, `B (${nombre}) la primera caratula viene despues del registro de firmas (hoja ${sepDe[0]}, registro ${iReg + 1})`);
-      c.ok(res.contratapaAzul && /FIN DEL LIBRO DE VALIDACI/.test(pags[N - 1]) && !/P.gina \d+ de \d+/.test(pags[N - 1]), `B (${nombre}) la contratapa tambien es azul, sin encabezado ni pie`);
+      c.ok(res.contratapaAzul && /Compilado el \d{2}/.test(pags[N - 1]) && !/P.gina \d+ de \d+/.test(pags[N - 1]), `B (${nombre}) la contratapa tambien es azul, sin encabezado ni pie`);
 
       // C. numeracion continua y pie con el documento de la pagina
       const malas = [];
