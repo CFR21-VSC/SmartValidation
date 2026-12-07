@@ -713,6 +713,175 @@ body {
 }
 
 /* ====================================================================
+   ZONA 5 — PANEL DE CONCLUSIONES (320px, colapsable a 40px)
+   Espejo del sidebar izquierdo, del lado derecho. Solo lectura.
+   Colores de ui/tokens.css (--sv-*).
+   ==================================================================== */
+.right-panel {
+    width: 320px;
+    min-width: 320px;
+    flex-shrink: 0;
+    order: 3;
+    background: var(--sv-superficie);
+    border-left: 1px solid var(--sv-linea);
+    font-family: var(--sv-fuente);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: width 0.25s ease, min-width 0.25s ease;
+}
+
+.right-panel.collapsed {
+    width: 40px;
+    min-width: 40px;
+}
+
+.cp-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--sv-linea);
+    flex-shrink: 0;
+}
+
+.cp-title {
+    font-size: var(--sv-t-1);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sv-marino);
+    white-space: nowrap;
+}
+
+.cp-count {
+    font-size: var(--sv-t-1);
+    font-weight: 700;
+    color: var(--sv-neutro);
+    background: var(--sv-neutro-fondo);
+    border-radius: 10px;
+    padding: 1px 8px;
+}
+
+.cp-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--sv-e-3);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.cp-body::-webkit-scrollbar { width: 8px; }
+.cp-body::-webkit-scrollbar-thumb { background: var(--sv-linea); border-radius: 4px; }
+
+/* Colapsado: queda solo una pestaña vertical con el título y el contador */
+.right-panel.collapsed .cp-body {
+    display: none;
+}
+
+.right-panel.collapsed .cp-header {
+    flex: 1;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 14px 0;
+    border-bottom: none;
+}
+
+.right-panel.collapsed .cp-title {
+    writing-mode: vertical-rl;
+}
+
+.right-panel.collapsed .cp-count {
+    padding: 2px 5px;
+}
+
+/* Foco de teclado del botón de colapsar */
+.right-panel .cp-toggle:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: -2px; }
+
+/* La flecha apunta hacia donde se mueve el panel */
+.right-panel.collapsed .cp-toggle svg {
+    transform: rotate(180deg);
+}
+
+.cp-card {
+    border: 1px solid var(--sv-linea);
+    border-left: 3px solid var(--sv-linea);
+    border-radius: 4px;
+    padding: 10px 12px;
+    background: var(--sv-superficie);
+}
+
+.cp-card.cp-project  { border-left-color: var(--sv-marino); background: var(--sv-fondo); }
+.cp-card.cp-protocol { border-left-color: var(--sv-dorado); }
+.cp-card.cp-folder   { border-left-color: var(--drp-teal); margin-left: 8px; }
+.cp-card.cp-test     { border-left-color: var(--sv-texto-suave); margin-left: 16px; }
+
+.cp-card.cp-clickable { cursor: pointer; }
+.cp-card.cp-clickable:hover { background: var(--sv-fondo); }
+.cp-card.cp-current { box-shadow: 0 0 0 2px var(--sv-dorado); }
+
+.cp-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.cp-level {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sv-texto-suave);
+}
+
+.cp-res {
+    font-size: 10px;
+    font-weight: 700;
+    border-radius: 3px;
+    padding: 1px 6px;
+    white-space: nowrap;
+}
+
+.cp-res-ok   { background: var(--sv-bien-fondo);     color: var(--sv-bien); }
+.cp-res-fail { background: var(--sv-error-fondo);    color: var(--sv-error); }
+.cp-res-obs  { background: var(--sv-atencion-fondo); color: var(--sv-atencion); }
+.cp-res-na   { background: var(--sv-neutro-fondo);   color: var(--sv-neutro); }
+
+.cp-name {
+    font-size: var(--sv-t-2);
+    font-weight: 700;
+    color: var(--sv-marino);
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+}
+
+.cp-text {
+    font-size: var(--sv-t-2);
+    line-height: 1.5;
+    color: var(--sv-texto);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.cp-empty {
+    font-size: var(--sv-t-2);
+    line-height: 1.5;
+    color: var(--sv-texto-suave);
+    margin: 8px 4px;
+}
+
+@media (max-width: 960px) {
+    .right-panel { display: none; }
+}
+
+@media print {
+    .right-panel { display: none; }
+}
+
+/* ====================================================================
    ZONA 4 — AREA DE TRABAJO
    ==================================================================== */
 .app-main {

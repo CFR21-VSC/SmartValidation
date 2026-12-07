@@ -1034,6 +1034,23 @@
             </div>
         </main>
 
+        <!-- ════════════════════════════════════════
+             ZONA 5 — PANEL DE CONCLUSIONES (320px, colapsable a 40px)
+             Solo lectura: conclusiones de proyecto, protocolos, carpetas y pruebas
+             ════════════════════════════════════════ -->
+        <aside class="right-panel collapsed" id="conclusionsPanel" aria-label="Conclusiones">
+            <div class="cp-header">
+                <span class="cp-title">Conclusiones</span>
+                <span class="cp-count" id="conclusionsPanelCount" hidden></span>
+            </div>
+            <div class="cp-body" id="conclusionsPanelBody"></div>
+            <button class="sb-toggle cp-toggle" id="btnToggleConclusions" title="Mostrar conclusiones" aria-expanded="false" aria-controls="conclusionsPanelBody">
+                <svg viewBox="0 0 8 12" fill="none" width="8" height="12">
+                    <path d="M1 1L7 6L1 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+        </aside>
+
     </div>
 
     <!-- ════════════════════════════════════════════
@@ -3968,6 +3985,7 @@
     <script src="js/pdf-exportacion.js?v=20261212a"></script>
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
     <script src="js/audit-trail.js?v=20261207a"></script>
+    <script src="js/conclusions-panel.js?v=20261213m"></script>
 
     <!-- Validation Suite (modulo nuevo) -->
     <script src="js/validation-suite/core/template-base.js?v=20261213a"></script>
