@@ -7,6 +7,9 @@ import os
 
 _RUTA_GUIA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guia_gamp.json")
 SIN_DATO = "sin_dato"
+# Niveles de adaptación de Q2, de menor a mayor, y la categoría provisional que da cada uno.
+ORDEN_ADAPTACION = ["sin_mod", "config_basica", "config_avanzada", "codigo"]
+CATEGORIA_POR_ADAPTACION = {"sin_mod": "3", "config_basica": "3", "config_avanzada": "4", "codigo": "5"}
 
 
 def validar_guia(guia: dict) -> dict:
@@ -18,6 +21,9 @@ def validar_guia(guia: dict) -> dict:
         for qid in qids:
             if qid not in conocidos:
                 raise ValueError(f"el conjunto {cat} apunta a una pregunta inexistente: {qid}")
+    for qid in guia.get("generales", []):
+        if qid not in conocidos:
+            raise ValueError(f"las generales apuntan a una pregunta inexistente: {qid}")
     informativas = {p["id"] for p in guia["preguntas"] if p.get("informativa")}
     for regla in guia["reclasificaciones"]:
         if regla["pregunta"] not in conocidos:
@@ -45,9 +51,25 @@ def _valores_validos(pregunta: dict) -> set:
     return base | {SIN_DATO}
 
 
-def _humano(categoria, recorrido, faltantes, apoyo, avisos=None):
+def _humano(categoria, recorrido, faltantes, apoyo, avisos=None, piso=None, techo=None):
+    if categoria is not None:
+        piso = techo = categoria
     return {"resultado": "requiere_humano", "categoria": categoria, "recorrido": recorrido,
-            "faltantes": faltantes, "apoyo": apoyo, "avisos": avisos or []}
+            "faltantes": faltantes, "apoyo": apoyo, "avisos": avisos or [],
+            "piso_categoria": piso, "techo_categoria": techo}
+
+
+def _piso_y_techo(r, recorrido):
+    """Con Q2 sin dato: la categoría provisional de Q2_MIN y de Q2_MAX (sin reclasificaciones)."""
+    minimo, maximo = r["Q2_MIN"], r["Q2_MAX"]
+    if SIN_DATO not in (minimo, maximo) and ORDEN_ADAPTACION.index(minimo) > ORDEN_ADAPTACION.index(maximo):
+        recorrido.append("No se puede determinar la adaptación: el mínimo y el máximo informados son incoherentes")
+        return None, None
+    piso = CATEGORIA_POR_ADAPTACION.get(minimo)
+    techo = CATEGORIA_POR_ADAPTACION.get(maximo)
+    recorrido.append("No se puede determinar la adaptación: como mínimo categoría "
+                     f"{piso or 'sin dato'} y como máximo {techo or 'sin dato'}")
+    return piso, techo
 
 
 AVISO_COMPONENTE_APARTE = {"codigo": "componente_aparte", "mensaje": (
@@ -75,8 +97,9 @@ def calcular(respuestas: dict, guia: dict) -> dict:
         q2 = r["Q2"]
         if q2 == SIN_DATO:
             recorrido.append("Q2 sin dato → no se puede determinar el nivel de adaptación")
-            return _humano(None, recorrido, ["Q2"], apoyo_vacio)
-        actual = {"sin_mod": "3", "config_basica": "3", "config_avanzada": "4", "codigo": "5"}[q2]
+            piso, techo = _piso_y_techo(r, recorrido)
+            return _humano(None, recorrido, ["Q2"], apoyo_vacio, piso=piso, techo=techo)
+        actual = CATEGORIA_POR_ADAPTACION[q2]
         recorrido.append(f"Q2 = {q2} → categoría provisional {actual}")
     else:
         actual = {"plataforma": "1", "a_medida": "5", "herramienta": "3"}[q1]
@@ -149,4 +172,5 @@ def calcular(respuestas: dict, guia: dict) -> dict:
     if derivar or faltantes or apoyo["sin_dato"] * 2 > len(contadas) or apoyo["en_contra"] > apoyo["a_favor"]:
         return _humano(actual, recorrido, faltantes, apoyo, avisos)
     return {"resultado": "propuesta", "categoria": actual, "recorrido": recorrido,
-            "faltantes": faltantes, "apoyo": apoyo, "avisos": avisos}
+            "faltantes": faltantes, "apoyo": apoyo, "avisos": avisos,
+            "piso_categoria": actual, "techo_categoria": actual}

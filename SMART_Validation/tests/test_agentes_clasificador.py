@@ -22,6 +22,8 @@ DESCRIPCION = (
 CITAS = {
     "Q1": ("software", "programa de gestión de depósito de uso comercial"),
     "Q2": ("config_basica", "solo cargó usuarios, depósitos y parámetros estándar"),
+    "Q2_MIN": ("config_basica", "solo cargó usuarios, depósitos y parámetros estándar"),
+    "Q2_MAX": ("config_basica", "solo cargó usuarios, depósitos y parámetros estándar"),
     "Q3_1": ("si", "solo cargó usuarios, depósitos y parámetros estándar"),
     "Q3_2": ("si", "registros de existencias y movimientos de mercadería"),
     "Q3_3": ("si", "el personal anota los movimientos en planillas de papel"),
@@ -275,7 +277,7 @@ def test_importar_el_paquete_no_importa_el_sdk():
 
 
 # --------------------------------------------------------- prompt
-def test_texto_sistema_es_deterministico_y_lista_las_25(guia):
+def test_texto_sistema_es_deterministico_y_lista_las_27(guia):
     a = clasificador_gamp.texto_sistema(guia)
     assert a == clasificador_gamp.texto_sistema(guia)
     for p in guia["preguntas"]:
@@ -453,3 +455,16 @@ def test_validar_salida_exige_todas_las_preguntas_de_la_guia_y_el_esquema_las_li
     s["respuestas"] = [f for f in s["respuestas"] if f["pregunta_id"] != "Q4_7"]
     validas, fallidos = contrato_gamp.validar_salida(json.dumps(s), guia, DESCRIPCION)
     assert fallidos == ["respuestas[Q4_7]"] and len(validas) == len(guia["preguntas"]) - 1
+
+
+def test_la_salida_trae_piso_y_techo_y_el_prompt_explica_q2_min_max(guia):
+    ok = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(guia)]))
+    assert ok["piso_categoria"] == ok["techo_categoria"] == "3"
+    sin = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(
+        guia, Q2={"opcion": "sin_dato", "cita": ""}, Q2_MIN={"opcion": "config_basica", "cita": CITAS["Q2"][1]},
+        Q2_MAX={"opcion": "config_avanzada", "cita": CITAS["Q2"][1]})]))
+    assert sin["categoria_propuesta"] is None and (sin["piso_categoria"], sin["techo_categoria"]) == ("3", "4")
+    err = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([{"x": 1}, {"x": 1}]))
+    assert err["piso_categoria"] is None and err["techo_categoria"] is None
+    assert "Q2_MIN" in clasificador_gamp.texto_sistema(guia)
+    assert "siempre" in clasificador_gamp.texto_sistema(guia).split("Formulario")[0]

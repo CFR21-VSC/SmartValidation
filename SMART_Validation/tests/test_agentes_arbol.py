@@ -31,11 +31,11 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
     return r
 
 
-def test_guia_tiene_25_preguntas_y_version(guia):
+def test_guia_tiene_27_preguntas_y_version(guia):
     assert guia["version"] == "gamp-guia-0.4"
-    assert len(guia["preguntas"]) == 25
+    assert len(guia["preguntas"]) == 27
     ids = [p["id"] for p in guia["preguntas"]]
-    assert len(set(ids)) == 25
+    assert len(set(ids)) == 27
 
 
 def test_cargar_guia_valida_referencias(tmp_path):
@@ -225,10 +225,10 @@ def test_q1_tiene_la_opcion_equipo_y_q2_los_textos_nuevos(guia):
     assert "equipo con software embebido" in por_id["Q2"]["texto"]
 
 
-INFORMATIVAS = {"Q1_1", "Q1_3", "Q1_4", "Q3_2", "Q3_3", "Q4_3", "Q4_5", "Q4_7", "Q5_1", "Q5_2", "Q5_4", "Q5_6"}
+INFORMATIVAS = {"Q1_1", "Q1_3", "Q1_4", "Q3_2", "Q3_3", "Q4_3", "Q4_5", "Q4_7", "Q2_MIN", "Q2_MAX", "Q5_1", "Q5_2", "Q5_4", "Q5_6"}
 
 
-def test_las_doce_preguntas_informativas(guia):
+def test_las_catorce_preguntas_informativas(guia):
     assert {p["id"] for p in guia["preguntas"] if p.get("informativa")} == INFORMATIVAS
 
 
@@ -328,3 +328,80 @@ def test_guia_con_salvo_sobre_pregunta_inexistente_es_invalida(guia):
 def test_los_resultados_de_error_del_arbol_traen_avisos_vacios(guia):
     r = arbol_gamp.calcular(_resp(guia), guia)
     assert r["resultado"] == "requiere_humano" and r["avisos"] == []
+
+
+# ------------------------------------------------- guía 0.4: piso y techo cuando no se puede determinar la adaptación
+def _sin_adaptacion(guia, minimo, maximo, q1="software"):
+    return arbol_gamp.calcular(_resp(guia, Q1=q1, Q2="sin_dato", Q2_MIN=minimo, Q2_MAX=maximo), guia)
+
+
+def test_q2_min_y_q2_max_son_opciones_informativas_generales_con_las_opciones_de_q2(guia):
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    for qid in ("Q2_MIN", "Q2_MAX"):
+        assert por_id[qid]["tipo"] == "opcion" and por_id[qid]["informativa"] is True
+        assert por_id[qid]["opciones"] == por_id["Q2"]["opciones"]
+        assert not any(qid in qids for qids in guia["conjuntos"].values())
+    assert guia["generales"] == ["Q1", "Q2", "Q3", "Q2_MIN", "Q2_MAX"]
+    assert len(guia["preguntas"]) == 27
+    assert "MÍNIMO" in por_id["Q2_MIN"]["texto"] and "MÁXIMO" in por_id["Q2_MAX"]["texto"]
+
+
+@pytest.mark.parametrize("minimo,maximo,piso,techo", [
+    ("config_basica", "codigo", "3", "5"),
+    ("config_avanzada", "codigo", "4", "5"),
+    ("sin_mod", "config_basica", "3", "3"),
+    ("config_avanzada", "config_avanzada", "4", "4"),
+])
+def test_q2_sin_dato_informa_piso_y_techo(guia, minimo, maximo, piso, techo):
+    r = _sin_adaptacion(guia, minimo, maximo)
+    assert r["resultado"] == "requiere_humano" and r["categoria"] is None and r["faltantes"] == ["Q2"]
+    assert (r["piso_categoria"], r["techo_categoria"]) == (piso, techo)
+    assert any(f == f"No se puede determinar la adaptación: como mínimo categoría {piso} y como máximo {techo}"
+               for f in r["recorrido"])
+
+
+def test_equipo_tambien_informa_piso_y_techo(guia):
+    r = _sin_adaptacion(guia, "config_basica", "config_avanzada", q1="equipo")
+    assert (r["piso_categoria"], r["techo_categoria"]) == ("3", "4")
+
+
+def test_extremos_sin_dato_dejan_ese_extremo_en_none(guia):
+    r = _sin_adaptacion(guia, "sin_dato", "codigo")
+    assert (r["piso_categoria"], r["techo_categoria"]) == (None, "5")
+    r = _sin_adaptacion(guia, "config_basica", "sin_dato")
+    assert (r["piso_categoria"], r["techo_categoria"]) == ("3", None)
+    r = _sin_adaptacion(guia, "sin_dato", "sin_dato")
+    assert (r["piso_categoria"], r["techo_categoria"]) == (None, None)
+
+
+def test_minimo_mayor_que_maximo_es_incoherente(guia):
+    r = _sin_adaptacion(guia, "codigo", "config_basica")
+    assert (r["piso_categoria"], r["techo_categoria"]) == (None, None)
+    assert r["categoria"] is None and r["resultado"] == "requiere_humano"
+    assert any("el mínimo y el máximo informados son incoherentes" in f for f in r["recorrido"])
+
+
+def test_piso_y_techo_no_aplican_reclasificaciones(guia):
+    r = _sin_adaptacion(guia, "config_avanzada", "codigo")
+    assert r["techo_categoria"] == "5" and r["piso_categoria"] == "4"
+
+
+def test_camino_normal_piso_igual_techo_igual_categoria(guia):
+    r = arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_basica", **_conjunto(guia, "3")), guia)
+    assert r["resultado"] == "propuesta" and r["piso_categoria"] == r["techo_categoria"] == r["categoria"] == "3"
+    r = _servicio_configurado(guia, "si")   # requiere_humano con categoría
+    assert r["piso_categoria"] == r["techo_categoria"] == "4"
+
+
+def test_errores_del_arbol_piso_y_techo_none(guia):
+    r = arbol_gamp.calcular(_resp(guia), guia)   # Q1 sin dato
+    assert r["categoria"] is None and r["piso_categoria"] is None and r["techo_categoria"] is None
+    r = arbol_gamp.calcular(_resp(guia, Q1="plataforma"), guia)
+    assert r["categoria"] == "1" and r["piso_categoria"] == r["techo_categoria"] == "1"
+
+
+def test_generales_con_pregunta_inexistente_es_invalida(guia):
+    mala = json.loads(json.dumps(guia))
+    mala["generales"].append("Z9")
+    with pytest.raises(ValueError):
+        arbol_gamp.validar_guia(mala)

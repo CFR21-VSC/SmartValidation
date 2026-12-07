@@ -32,10 +32,11 @@ def _mensaje_usuario(descripcion: str) -> str:
 
 
 def _resultado(estado_resultado, *, categoria=None, respuestas=None, recorrido=None, faltantes=None, apoyo=None,
-               avisos=None, error=None, uso):
+               avisos=None, piso=None, techo=None, error=None, uso):
     return {"estado": "BORRADOR_PENDIENTE_QA", "resultado": estado_resultado, "categoria_propuesta": categoria,
             "respuestas": respuestas or [], "recorrido": recorrido or [], "faltantes": faltantes or [],
-            "apoyo": apoyo, "avisos": avisos or [], "error": error, "uso": uso}
+            "apoyo": apoyo, "avisos": avisos or [], "piso_categoria": piso,
+            "techo_categoria": techo, "error": error, "uso": uso}
 
 
 def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dict:
@@ -92,5 +93,5 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
     return _resultado(calculo["resultado"], categoria=calculo["categoria"],
                       respuestas=[validas[p["id"]] for p in guia["preguntas"]],
                       recorrido=calculo["recorrido"], faltantes=calculo["faltantes"], apoyo=calculo["apoyo"],
-                      avisos=calculo["avisos"],
+                      avisos=calculo["avisos"], piso=calculo["piso_categoria"], techo=calculo["techo_categoria"],
                       uso=cerrar())

@@ -20,6 +20,18 @@
       {"valor": "gxp_criticos", "texto": "Datos GxP críticos: registros oficiales que determinan la liberación de productos (resultados de análisis, registros de lote, especificaciones)."},
       {"valor": "regulatorios", "texto": "Datos regulatorios: información requerida por las autoridades sanitarias (reportes regulatorios, farmacovigilancia, registros sanitarios)."}
     ]},
+    {"id": "Q2_MIN", "tipo": "opcion", "informativa": true, "texto": "Si la adaptación no es clara o las fuentes se contradicen: ¿cuál es el nivel de adaptación MÍNIMO que la descripción da por seguro (aquello en lo que todas las fuentes coinciden)?", "opciones": [
+      {"valor": "sin_mod", "texto": "Sin modificaciones: se usa tal como lo entregó el fabricante."},
+      {"valor": "config_basica", "texto": "Solo parámetros: se cargaron parámetros de operación y datos maestros (valores, límites, unidades, fecha e idioma, usuarios y permisos predefinidos, recetas que son solo una lista de valores). Gestionar usuarios, por sí solo, entra acá."},
+      {"valor": "config_avanzada", "texto": "Configuración del comportamiento: se configuró cómo trabaja el sistema para el proceso (flujos de trabajo o de aprobación, formularios, reglas de negocio, recetas con pasos o secuencias, registros o reportes que documentan el proceso, como un reporte de lote)."},
+      {"valor": "codigo", "texto": "Código o lógica a pedido: se escribió o modificó código o lógica de control para esta implementación (scripts, macros, interfaces, procedimientos almacenados, lógica de PLC a pedido)."}
+    ]},
+    {"id": "Q2_MAX", "tipo": "opcion", "informativa": true, "texto": "Si la adaptación no es clara o las fuentes se contradicen: ¿cuál es el nivel de adaptación MÁXIMO que la descripción menciona como posible?", "opciones": [
+      {"valor": "sin_mod", "texto": "Sin modificaciones: se usa tal como lo entregó el fabricante."},
+      {"valor": "config_basica", "texto": "Solo parámetros: se cargaron parámetros de operación y datos maestros (valores, límites, unidades, fecha e idioma, usuarios y permisos predefinidos, recetas que son solo una lista de valores). Gestionar usuarios, por sí solo, entra acá."},
+      {"valor": "config_avanzada", "texto": "Configuración del comportamiento: se configuró cómo trabaja el sistema para el proceso (flujos de trabajo o de aprobación, formularios, reglas de negocio, recetas con pasos o secuencias, registros o reportes que documentan el proceso, como un reporte de lote)."},
+      {"valor": "codigo", "texto": "Código o lógica a pedido: se escribió o modificó código o lógica de control para esta implementación (scripts, macros, interfaces, procedimientos almacenados, lógica de PLC a pedido)."}
+    ]},
     {"id": "Q1_1", "tipo": "si_no", "informativa": true, "categoria": "1", "apoya": "si", "texto": "¿Otros sistemas GxP de la empresa dependen de esta plataforma para funcionar?"},
     {"id": "Q1_2", "tipo": "si_no", "categoria": "1", "apoya": "si", "texto": "¿Esta plataforma maneja únicamente servicios técnicos básicos, sin lógica de negocio?"},
     {"id": "Q1_3", "tipo": "si_no", "informativa": true, "categoria": "1", "apoya": "si", "texto": "Si esta plataforma falla, ¿se detienen múltiples procesos críticos de calidad?"},
@@ -43,6 +55,7 @@
     {"id": "Q5_5", "tipo": "si_no", "categoria": "5", "apoya": "no", "texto": "¿Las funcionalidades desarrolladas existen en algún producto comercial estándar?"},
     {"id": "Q5_6", "tipo": "si_no", "informativa": true, "categoria": "5", "apoya": "si", "texto": "¿La organización es responsable del mantenimiento y la actualización del código personalizado?"}
   ],
+  "generales": ["Q1", "Q2", "Q3", "Q2_MIN", "Q2_MAX"],
   "conjuntos": {
     "1": ["Q1_1", "Q1_2", "Q1_3", "Q1_4", "Q1_5"],
     "3": ["Q3_1", "Q3_2", "Q3_3", "Q3_4"],
