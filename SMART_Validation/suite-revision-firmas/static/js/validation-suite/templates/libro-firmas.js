@@ -207,16 +207,17 @@
         info = info || { consultado: false, motivo: 'sin respuesta', entries: [] };
         ctx = ctx || {};
         const bb = VS.bookBuilder;
-        const NO_INF = 'No informado';
+        // Un dato que Firmas no informa no se rellena con un texto: se omite (en una celda de tabla, un guion).
+        const SIN = '—';
         const ahora = ctx.ahora || Date.now();
-        const quien = ctx.compiladoPor || NO_INF;
+        const quien = String(ctx.compiladoPor || '').trim();
         const dia = bb.fechaArgentina(ahora / 1000);
         const diaHora = bb.fechaHoraArgentina(ahora / 1000);
         const secciones = [];
         if (!info.consultado) {
             secciones.push({
                 tipo: 'libro-firmas-aviso', titulo: 'Firmas no disponibles', nivel: 'no-disponible',
-                texto: 'Firmas no disponibles: ' + (info.motivo || NO_INF) + '. Este libro se generó sin las firmas electrónicas de la Suite de Firmas; no debe leerse como ausencia de firmas. Genere el libro de nuevo cuando Firmas esté disponible.'
+                texto: 'Firmas no disponibles' + (info.motivo ? ': ' + info.motivo : '') + '. Este libro se generó sin las firmas electrónicas de la Suite de Firmas; no debe leerse como ausencia de firmas. Genere el libro de nuevo cuando Firmas esté disponible.'
             });
         } else {
             secciones.push({
@@ -233,9 +234,9 @@
                 (porTipo[t] = porTipo[t] || []).push(e);
             });
             const firma = (e) => ({
-                rol: e.role_label || NO_INF, nombre: e.display_name || e.username || NO_INF,
+                rol: e.role_label || SIN, nombre: e.display_name || e.username || SIN,
                 firmaCursiva: e.signature_name || e.display_name || e.username || '',
-                fecha: bb.fechaHoraArgentina(e.signed_at) || NO_INF, huella: e.audit_hash || e.json_hash || ''
+                fecha: bb.fechaHoraArgentina(e.signed_at) || SIN, huella: e.audit_hash || e.json_hash || ''
             });
             const porFecha = (a, b) => (Number(a.signed_at) || 0) - (Number(b.signed_at) || 0);
             Object.keys(porTipo).sort((a, b) => (orden.indexOf(a) < 0 ? 999 : orden.indexOf(a)) - (orden.indexOf(b) < 0 ? 999 : orden.indexOf(b))).forEach(t => {
@@ -258,7 +259,7 @@
                 });
             }
         }
-        const version = ctx.version || 'No informada';
+        const version = String(ctx.version || '').trim();
         return {
             type: 'LIBRO_FIRMAS',
             package: { code: ctx.code || ctx.projectId || '', systemName: ctx.systemName || '', client: ctx.client || '' },
@@ -271,9 +272,9 @@
                 version: version, fecha: dia, autor: quien,
                 descripcion: info.consultado
                     ? 'Capítulo generado el ' + diaHora + ' con las firmas informadas por la Suite de Firmas.'
-                    : 'Capítulo generado el ' + diaHora + ' sin las firmas de la Suite de Firmas (no disponibles: ' + (info.motivo || NO_INF) + ').'
+                    : 'Capítulo generado el ' + diaHora + ' sin las firmas de la Suite de Firmas (no disponibles' + (info.motivo ? ': ' + info.motivo : '') + ').'
             }],
-            matrizAprobaciones: [{ rol: 'Compilación del libro', nombre: quien, fecha: dia }],
+            matrizAprobaciones: quien ? [{ rol: 'Compilación del libro', nombre: quien, fecha: dia }] : [],
             secciones: secciones
         };
     }

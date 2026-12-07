@@ -106,7 +106,7 @@ const firma = (extra) => Object.assign({ doc_type: 'URS', round_status: 'sealed'
     const plano = todo.replace(/\n/g, ''); c.ok(plano.includes(H1) && plano.includes(H2), '4.2 con la huella completa (no truncada; en la tarjeta va partida en dos renglones)');
     c.ok(!/Sin v.nculo de conformidad|Conformidad vinculada/.test(todo), '4.2 no afirma nada sobre la conformidad (ese dato no viene por este canal)');
     c.ok(/Firmas no inform. firmas de revisi.n de este documento/.test(todo), '4.2 un documento sin revision informada lo dice como «no informadas», no como inexistentes');
-    c.ok(/Hash del PDF sellado \(SHA-256\):\nNo informado/.test(todo), '4.2 el hash del PDF que no se informa dice «No informado», no una raya');
+    c.ok(!/No informad/i.test(todo) && !/Hash del PDF sellado/.test(todo), '4.2 el hash del PDF que este canal no informa no se imprime (ni rótulo ni «No informado»)');
 
     // ============ 4.3 pagina 2 real ============
     const p2 = await ev((cap, opts) => {
@@ -114,7 +114,7 @@ const firma = (extra) => Object.assign({ doc_type: 'URS', round_status: 'sealed'
       const txt = window.__textos(VS.armarContenidoDocumento(cap, 'LIBRO_FIRMAS'));
       return { txt: txt.join('\n'), version: cap.document.version, cc: cap.controlCambios, mz: cap.matrizAprobaciones };
     }, t1.capitulo, t1.opts);
-    c.ok(p2.version !== 'v1.0' && p2.version === 'No informada', '4.3 la version del capitulo no es «v1.0» fijo (' + p2.version + ')');
+    c.ok(p2.version !== 'v1.0' && p2.version === '', '4.3 la version del capitulo no es «v1.0» fijo ni un texto de relleno (' + p2.version + ')');
     c.ok(p2.cc.length === 1 && /^\d{2}\/\d{2}\/\d{4}$/.test(p2.cc[0].fecha) && /Compilador de prueba/.test(p2.cc[0].autor), '4.3 control de cambios con la generacion real');
     c.ok(p2.mz.length === 1 && p2.mz[0].nombre === 'Compilador de prueba' && !/Sin matriz de aprobaciones registrada/.test(p2.txt), '4.3 la matriz no esta vacia: quien compilo el libro (' + JSON.stringify(p2.mz) + ')');
     c.ok(p2.txt.includes('Compilador de prueba'), '4.3 la pagina 2 muestra a quien compilo');
@@ -181,7 +181,28 @@ const firma = (extra) => Object.assign({ doc_type: 'URS', round_status: 'sealed'
       const dd = VS.bookBuilder.buildDocDefinition([{ type: 'LIBRO_FIRMAS', data: lf }, mk('URS')], { tomo: 1 });
       return window.__textos(dd.content).join('\n');
     });
-    c.ok(/REGISTRO DE FIRMAS . ETAPAS NCR/.test(libro1) && !/REGISTRO MAESTRO DE FIRMAS/.test(libro1), '4.6 sin firmasInformadas (capitulo de Firmas) el registro sigue siendo «Etapas NCR»');
+    c.ok(!/REGISTRO DE FIRMAS . ETAPAS NCR|REGISTRO MAESTRO DE FIRMAS|Sin firmas de etapa NCR/.test(libro1), '4.6 sin firmasInformadas (capitulo de Firmas) y sin firmas de etapa NCR, la seccion de etapas NCR no se imprime (ni título ni «sin firmas»)');
+
+    // ============ 4.7 NCR firmado: nada dice «sin firmas» y las etapas se explican ============
+    const ncr = await ev(() => {
+      const VS = window.ValidationSuite;
+      const firmaDoc = (n, ph) => ({ rol: ph === 'a' ? 'Aprobador' : 'Revisor', nombre: n, fecha: '22/09/2026 17:30 (hora de Argentina, UTC−3)' });
+      const mk = (t, secciones) => ({ type: t, data: { type: t, package: { code: 'PRJ-X', systemName: 'Sistema de prueba' }, document: { code: t + '-X', version: '1.0', titleEs: 'Titulo ' + t }, secciones: secciones || [] } });
+      const lf = { type: 'LIBRO_FIRMAS', data: { type: 'LIBRO_FIRMAS', package: { code: 'PRJ-X' }, document: { code: 'LIBRO-FIRMAS-PRJ-X', titleEs: 'Libro de Firmas' }, secciones: [
+        { tipo: 'libro-firmas-documento', titulo: 'NCR', tipoDocumento: 'NCR', sellado: true, jsonHash: 'ab'.repeat(32), firmasRevision: [firmaDoc('Revisora de prueba', 'r')], firmasAprobacion: [firmaDoc('Aprobadora de prueba', 'a')] }
+      ] } };
+      const etapa = { tipo: 'ncr-registro-hallazgos', firmas: [{ rol: 'Responsable de etapa', nombre: 'Persona de etapa', fecha: '22/09/2026' }] };
+      const arbol = (n, f, out) => { out = out || []; if (!n || typeof n !== 'object') return out; if (Array.isArray(n)) { n.forEach(x => arbol(x, f, out)); return out; } if (f(n)) out.push(n); ['stack', 'columns', 'ul', 'ol'].forEach(k => { if (n[k]) arbol(n[k], f, out); }); if (n.table && n.table.body) n.table.body.forEach(fila => (fila || []).forEach(x => arbol(x, f, out))); return out; };
+      const armar = (d) => window.__textos(VS.bookBuilder.buildDocDefinition([lf, d], { tomo: 1 }).content).join('\n');
+      const idx = (d) => { const dd = VS.bookBuilder.buildDocDefinition([lf, d], { tomo: 1 }); const t = arbol(dd.content, n => n.table && n.table.body && (n.table.body[0] || []).some(x => x && x.text === 'Aprobación'))[0]; return t.table.body.slice(1).map(f => f.map(x => (typeof x.text === 'string' ? x.text : window.__textos(x).join('')))); };
+      return { sinEtapas: armar(mk('NCR')), conEtapas: armar(mk('NCR', [etapa])), idx: idx(mk('NCR')) };
+    });
+    c.ok(!/ETAPAS NCR|Sin firmas de etapa NCR|Sin firmas registradas|Sin firmas selladas/.test(ncr.sinEtapas), '4.7 NCR firmado en el Libro de Firmas y sin firmas de etapa: la seccion «Etapas NCR» no se imprime, ni título ni «sin firmas»');
+    c.ok(!/Registro de Firmas/.test(ncr.sinEtapas), '4.7 la tabla de contenidos tampoco lista esa sección');
+    c.ok(/REGISTRO DE FIRMAS . ETAPAS NCR/.test(ncr.conEtapas) && /Persona de etapa/.test(ncr.conEtapas), '4.7 con firmas de etapa NCR la sección se imprime con ellas');
+    c.ok(/Firmas internas de las etapas/.test(ncr.conEtapas) && /No son las firmas de revisi.n y aprobaci.n del documento NCR/.test(ncr.conEtapas) && /Libro de Firmas/.test(ncr.conEtapas.split('Firmas internas de las etapas')[1].slice(0, 500)), '4.7 la introducción dice que son las firmas internas de las etapas y que la revisión y aprobación del NCR están en el Libro de Firmas');
+    const filaNcr = ncr.idx.find(f => /NCR/.test(f[1]));
+    c.ok(filaNcr && /^\d{2}\/\d{2}\/\d{4}$/.test(filaNcr[6]) && !/Sin aprobar/.test(filaNcr[6]), '4.7 el índice maestro toma la aprobación del NCR del mismo origen que el Libro de Firmas (' + (filaNcr && filaNcr[6]) + ')');
 
     c.ok(m.errores.length === 0, 'sin errores de pagina' + (m.errores.length ? ': ' + m.errores[0] : ''));
   } catch (e) { console.log('FALLA excepcion: ' + (e && e.stack || e)); c.fallos++; }

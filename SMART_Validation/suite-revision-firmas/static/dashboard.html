@@ -1750,7 +1750,12 @@ async function generateBook1() {
             }
             avanzar('Cargando el generador de PDF…');
             await ensureEngineLoaded();
-            await window.ValidationSuite.bookBuilder.generate(data.documents, { tomo: 1, onProgress: avanzar });
+            // proyecto: identidad legible (tapa y encabezado). compiladoPor: la persona con sesión que genera el libro.
+            await window.ValidationSuite.bookBuilder.generate(data.documents, {
+                tomo: 1, onProgress: avanzar,
+                proyecto: data.proyecto || null,
+                compiladoPor: (session && (session.display_name || session.username)) || ''
+            });
             if (data.skipped_not_sealed && data.skipped_not_sealed.length) {
                 showToast(`Libro generado. Quedaron afuera (sin sellar): ${data.skipped_not_sealed.join(', ')}`);
             } else {

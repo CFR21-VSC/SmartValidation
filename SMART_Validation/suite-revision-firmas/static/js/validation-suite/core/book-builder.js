@@ -3,13 +3,14 @@
    Compila los documentos del paquete en un único PDF tipo libro, con el
    mismo formato (tema VS.tema) que los documentos sueltos:
 
-     - Portada con los bloques de la portada de un documento.
+     - Tapa en azul sólido (identidad DRP): sistema, código del proyecto, tomo y fecha.
      - Página 2: control de cambios y aprobaciones DEL LIBRO, dictamen por
-       protocolo (el que confirmó el administrador) y personal.
+       protocolo (el que confirmó el administrador) y personal. Solo con datos reales.
      - Prefacio (según lo que contiene ese PDF), glosario, marco regulatorio.
-     - Tabla de contenidos e índice maestro navegables, registro de firmas.
-     - Tomo I (documentos del ciclo) y Tomo II (anexos de ejecución): cada
-       uno abre con SU propia portada (sin hojas divisorias).
+     - Tabla de contenidos (bloques y sus documentos) e índice maestro navegables, registro de firmas.
+     - Tomo I (documentos del ciclo) y Tomo II (anexos de ejecución), agrupados en
+       BLOQUES del proceso: cada bloque abre con una carátula en azul sólido que lista
+       sus documentos; cada documento abre con SU propia portada.
      - Encabezado y pie del tema; el pie lleva el código y la versión del
        documento de esa página y "Página X de N" continua.
 
@@ -84,8 +85,8 @@
     // HELPERS — extracción de info de cada doc
     // ====================================================================
 
-    const NO_INFORMADO = 'No informado';
-    const NO_INFORMADA = 'No informada';
+    // El libro nunca imprime «No informado»: un dato que falta se omite; solo en una celda de tabla que no puede quedar vacía va un guion.
+    const SIN_DATO = '—';
 
     function getDocCode(doc) {
         return (doc.data && doc.data.document && doc.data.document.code) || doc.code || doc.type;
@@ -95,7 +96,7 @@
         return String((doc.data && doc.data.document && doc.data.document.version) || doc.version || '').trim();
     }
     function getDocVersion(doc) {
-        return getDocVersionReal(doc) || NO_INFORMADA;
+        return getDocVersionReal(doc) || SIN_DATO;
     }
     function getDocTitle(doc) {
         const t = doc.data && doc.data.document;
@@ -157,7 +158,9 @@
     // (_sealedSigners, de la Suite de Firmas), los que Firmas informo para el libro (info.entries, ver book-preview.js) y los
     // de la seccion 'firmas-horizontales' (revision y aprobacion).
     // Cada una: { rol, nombre, fase: 'revision'|'aprobacion', ms (instante o null), fechaTxt, huella, sellada }.
-    function firmasDelDocumento(doc, info) {
+    // `libro` (opcional): secciones 'libro-firmas-documento' del capitulo Libro de Firmas, por tipo de documento (ver fuentesLibroFirmas):
+    // asi el indice y el registro toman la firma del MISMO origen que ese capitulo y no dicen «Sin aprobar» de un documento que alli figura firmado.
+    function firmasDelDocumento(doc, info, libro) {
         const data = (doc && doc.data) || {};
         const filas = [];
         const vistos = new Set();
@@ -174,7 +177,8 @@
                 ms: ms, fechaTxt: ms ? fechaHoraAR(ms) : '', huella: f.audit_hash || f.json_hash || '', sellada: true
             });
         });
-        (Array.isArray(data.secciones) ? data.secciones : []).filter(s => s && s.tipo === 'firmas-horizontales').forEach(sec => {
+        const delLibro = (libro && doc && libro[String(doc.type || '').toUpperCase()]) || [];
+        (Array.isArray(data.secciones) ? data.secciones : []).filter(s => s && s.tipo === 'firmas-horizontales').concat(delLibro).forEach(sec => {
             const huella = sec.sellado ? (sec.pdfHash || sec.jsonHash || '') : '';
             [['revision', sec.firmasRevision], ['aprobacion', sec.firmasAprobacion]].forEach(par => {
                 (Array.isArray(par[1]) ? par[1] : []).filter(Boolean).forEach(f => {
@@ -186,6 +190,17 @@
             });
         });
         return filas;
+    }
+    // Secciones de firmas por documento que trae el capitulo Libro de Firmas del paquete: { 'NCR': [seccion], ... }.
+    function fuentesLibroFirmas(docs) {
+        const out = {};
+        (docs || []).filter(d => d && d.type === 'LIBRO_FIRMAS').forEach(d => {
+            ((d.data && d.data.secciones) || []).filter(s => s && s.tipo === 'libro-firmas-documento' && s.tipoDocumento).forEach(s => {
+                const k = String(s.tipoDocumento).toUpperCase();
+                (out[k] = out[k] || []).push(s);
+            });
+        });
+        return out;
     }
     // Firmas de las etapas del NCR (revision de hallazgo, causa, CAPA, cierre): siguen en sus secciones.
     const NCR_ETAPAS = ['ncr-registro-hallazgos', 'ncr-analisis-causa', 'ncr-plan-capa', 'ncr-cierre-aprobacion'];
@@ -208,16 +223,16 @@
     // documento se cargo en el navegador (no es dato del documento).
     function getDocCreationDate(doc) {
         const cc = doc.data && doc.data.controlCambios;
-        if (Array.isArray(cc) && cc.length > 0 && cc[0] && cc[0].fecha) return fechaComoEscrita(cc[0].fecha) || NO_INFORMADA;
+        if (Array.isArray(cc) && cc.length > 0 && cc[0] && cc[0].fecha) return fechaComoEscrita(cc[0].fecha) || SIN_DATO;
         const emision = doc.data && doc.data.document && doc.data.document.issueDate;
-        return fechaComoEscrita(emision) || NO_INFORMADA;
+        return fechaComoEscrita(emision) || SIN_DATO;
     }
     // Aprobacion: la fecha MAS RECIENTE de las firmas selladas de aprobacion; sin ellas, "Sin aprobar".
-    function getDocApprovalDate(doc, info) {
-        const aprob = firmasDelDocumento(doc, info).filter(f => f.fase === 'aprobacion' && f.sellada);
+    function getDocApprovalDate(doc, info, libro) {
+        const aprob = firmasDelDocumento(doc, info, libro).filter(f => f.fase === 'aprobacion' && f.sellada);
         if (aprob.length === 0) return 'Sin aprobar';
         const conFecha = aprob.filter(f => f.ms);
-        if (conFecha.length === 0) return aprob[aprob.length - 1].fechaTxt || NO_INFORMADA;
+        if (conFecha.length === 0) return aprob[aprob.length - 1].fechaTxt || SIN_DATO;
         const ultima = conFecha.reduce((a, b) => (b.ms > a.ms ? b : a));
         return fechaAR(ultima.ms);
     }
@@ -235,10 +250,10 @@
         if (!d || d.consultado !== true || !Array.isArray(d.protocolos)) return vacio;
         if (d.protocolos.length === 0) return { estado: 'sin_protocolos', filas: [], pendientes: [], texto: 'Sin protocolos con pruebas en el proyecto' };
         const confirmados = d.protocolos.filter(p => p && p.estado === 'vigente' && p.etiqueta);
-        const pendientes = d.protocolos.filter(p => !(p && p.estado === 'vigente' && p.etiqueta)).map(p => (p && p.rotulo) || NO_INFORMADO);
+        const pendientes = d.protocolos.filter(p => !(p && p.estado === 'vigente' && p.etiqueta)).map(p => (p && p.rotulo) || SIN_DATO);
         const filas = confirmados.map(p => {
             const ms = fechaAMs(p.cuando);
-            return { protocolo: p.rotulo || NO_INFORMADO, dictamen: p.etiqueta, por: p.por || NO_INFORMADO, cuando: ms ? fechaHoraCorta(ms) : NO_INFORMADA };
+            return { protocolo: p.rotulo || SIN_DATO, dictamen: p.etiqueta, por: p.por || SIN_DATO, cuando: ms ? fechaHoraCorta(ms) : SIN_DATO };
         });
         if (pendientes.length > 0) return { estado: 'pendiente', filas: filas, pendientes: pendientes, texto: 'Dictamen pendiente de confirmación' };
         const iguales = filas.every(f => f.dictamen === filas[0].dictamen);
@@ -254,6 +269,8 @@
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const r = resumirDictamenes(opts && opts.dictamenes);
+        // Sin dictamenes consultados (la Suite de Firmas) la seccion no se imprime: no hay nada que mostrar.
+        if (r.estado === 'no_disponible') return [];
         const out = [];
         out.push(...tb.sectionTitle('DICTAMEN POR PROTOCOLO', { marginTop: 14 }));
         if (r.filas.length > 0) {
@@ -275,11 +292,9 @@
         }
         const nota = r.estado === 'pendiente'
             ? 'Dictamen pendiente de confirmación por el administrador en: ' + r.pendientes.join(', ') + '.'
-            : r.estado === 'no_disponible'
-                ? 'Dictamen no disponible: este libro se compiló sin consultar los dictámenes que el administrador confirma por protocolo.'
-                : r.estado === 'sin_protocolos'
-                    ? 'El proyecto no tiene protocolos con pruebas: no hay dictamen para mostrar.'
-                    : 'Cada dictamen lo confirmó el administrador sobre los resultados actuales de las pruebas; el libro no agrega un veredicto propio.';
+            : r.estado === 'sin_protocolos'
+                ? 'El proyecto no tiene protocolos con pruebas: no hay dictamen para mostrar.'
+                : 'Cada dictamen lo confirmó el administrador sobre los resultados actuales de las pruebas; el libro no agrega un veredicto propio.';
         out.push({ text: nota, fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'justify', margin: [0, 0, 0, 8] });
         return out;
     }
@@ -288,6 +303,13 @@
     // cubre entera). Si lo armo el gestor con lo que Firmas informa (opts.firmasInformadas), el registro es el maestro.
     function registroSoloNcr(docs, opts) {
         return docs.some(d => d.type === 'LIBRO_FIRMAS') && !(opts && opts.firmasInformadas);
+    }
+    // El registro se imprime salvo cuando solo podria listar las firmas de etapa NCR y no hay ninguna: las firmas de revision y
+    // aprobacion de cada documento (el NCR incluido) estan en el capitulo Libro de Firmas, y una seccion que dijera «sin firmas» junto
+    // a un NCR firmado se lee como si no estuviera firmado.
+    function hayRegistroDeFirmas(docs, opts) {
+        if (!registroSoloNcr(docs, opts)) return true;
+        return docs.some(d => d.type !== 'LIBRO_FIRMAS' && firmasEtapasNcr(d).length > 0);
     }
 
     // Fecha LOCAL aaaa-mm-dd (toISOString da la de hora universal: de noche en Argentina ya es "manana"). No depende de aex-custodia,
@@ -330,7 +352,7 @@
     // entre filetes, titulo ES y EN, banda marina con el sistema y tabla de datos. Si el proyecto tiene una marca de cliente /
     // partner, sale a la par de la de DRP (dos logos y dos nombres), igual que en los documentos.
     // Campos opcionales de la portada (opts): coverCliente, coverVersion, coverFechaCierre, coverResponsable, coverLogoDataUrl,
-    // periodoCiclo. Lo que no se informa dice "No informado" (o no se imprime, cuando es un dato optativo).
+    // periodoCiclo. Lo que no se informa no se imprime.
     // ====================================================================
     // Marca del cliente / partner: la del proyecto (estampada en cada documento como _partnerBranding) o, si no hay, el logo
     // que se cargo a mano en el formulario de la portada.
@@ -350,45 +372,165 @@
         return 'Tomo II — Anexos de ejecución';
     }
 
-    function buildBookCover(allDocs, tomo1, tomo2, opts, ahora) {
-        const pkg = ((allDocs[0] && allDocs[0].data && allDocs[0].data.package) || {});
-        const branding = brandingDelPaquete(allDocs, opts);
-        const dictamenTexto = resumirDictamenes(opts.dictamenes).texto;
-        const libroVersion = opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || NO_INFORMADA;
-        const cliente = opts.coverCliente || pkg.client || '';
+    // Datos de identidad del libro: los del paquete (cada documento trae el suyo; el primero que tiene cada dato) y, si quien arma el
+    // libro los conoce (opts.proyecto = { code, systemName, client }: en Firmas, de GET /projects/{id}/book-package), ESOS mandan: son el
+    // codigo legible y el nombre del sistema del proyecto. Un dato que no existe queda en '' y no se imprime.
+    function paqueteDelLibro(allDocs, opts) {
+        const pk = (d) => (d && d.data && d.data.package) || {};
+        const primero = (campo) => {
+            for (const d of allDocs) { const v = pk(d)[campo]; if (v != null && String(v).trim() !== '') return String(v).trim(); }
+            return '';
+        };
+        const out = {};
+        ['code', 'systemName', 'systemSubtitle', 'systemVersion', 'client', 'consultant', 'qmsLabel', 'year', 'packageVersion', 'version']
+            .forEach(c => { out[c] = primero(c); });
+        const meta = (opts && opts.proyecto) || {};
+        ['code', 'systemName', 'client'].forEach(c => { if (meta[c] && String(meta[c]).trim()) out[c] = String(meta[c]).trim(); });
+        return out;
+    }
 
-        let fechaCierreLabel = '';
-        if (opts.coverFechaCierre) {
-            const ms = fechaAMs(opts.coverFechaCierre);
-            fechaCierreLabel = ms ? fechaCorta(ms) : String(opts.coverFechaCierre);
-        }
+    // ====================================================================
+    // BLOQUES DEL PROCESO
+    //
+    // El libro agrupa sus documentos, sin cambiar el orden, en bloques; cada bloque abre con una caratula en azul solido que lista lo
+    // que contiene. Un tipo que no figura aca hereda el bloque del documento anterior (o del siguiente si abre el libro). Si un tramo
+    // queda encerrado entre dos tramos del mismo bloque (el NCR cae en medio de la calificacion OQ/PQ por el orden del ciclo), se
+    // incorpora a ese bloque: asi la calificacion no se parte en dos. Un bloque sin documentos no se imprime.
+    // ====================================================================
+    const BLOQUES_DEF = [
+        { clave: 'firmas', titulo: 'Registro de firmas', descripcion: 'Conformidad de la firma electrónica y firmas de revisión y aprobación de cada documento sellado.', tipos: ['LIBRO_FIRMAS'] },
+        { clave: 'planificacion', titulo: 'Planificación y evaluación previa', descripcion: 'Análisis de riesgo de alto nivel y plan de validación: definen el alcance del ciclo.', tipos: ['HLRA', 'VP'] },
+        { clave: 'requisitos', titulo: 'Requisitos, diseño y riesgo', descripcion: 'Qué debe hacer el sistema, cómo está diseñado y qué riesgos se evaluaron y controlaron.', tipos: ['URS', 'FRS', 'DS', 'RA', 'IRA', 'RRM', 'MTR'] },
+        { clave: 'calificacion', titulo: 'Calificación', descripcion: 'Protocolos, informes y reportes de decisión de las calificaciones de instalación, operacional y de desempeño.', tipos: ['PIQ', 'IIQ', 'RIQ', 'POQ', 'IOQ', 'ROQ', 'PPQ', 'IPQ', 'RPQ', 'EVRA', 'EVPROT', 'EVIR'] },
+        { clave: 'cierre', titulo: 'Desvíos y cierre', descripcion: 'No conformidades y acciones correctivas, y el reporte maestro que cierra la validación.', tipos: ['NCR', 'VSR'] },
+        { clave: 'anexos', titulo: 'Anexos de ejecución', descripcion: 'Tomo II. Evidencia capturada durante la ejecución de los protocolos.', tipos: ['AEX'] }
+    ];
+    const BLOQUE_OTROS = { clave: 'otros', titulo: 'Otros documentos', descripcion: 'Documentos del paquete fuera del ciclo estándar.', tipos: [] };
 
-        const subtitleParts = [];
-        if (pkg.systemSubtitle) subtitleParts.push(pkg.systemSubtitle);
-        if (pkg.systemVersion) subtitleParts.push('Versión ' + pkg.systemVersion);
-
-        const filas = [];
-        filas.push(T.filaDato('Código del paquete', pkg.code || NO_INFORMADO));
-        filas.push(T.filaDato('Contenido', alcanceDelLibro(tomo1, tomo2)));
-        filas.push(T.filaDato('Organización', cliente || NO_INFORMADA));
-        if (opts.coverResponsable) filas.push(T.filaDato('Responsable', opts.coverResponsable));
-        filas.push(T.filaDato('Documentos compilados', String(allDocs.length)));
-        if (opts.periodoCiclo) filas.push(T.filaDato('Período del ciclo', opts.periodoCiclo));
-        if (fechaCierreLabel) filas.push(T.filaDato('Fecha de cierre', fechaCierreLabel));
-        filas.push(T.filaDato('Fecha de compilación', fechaCorta(ahora.getTime())));
-        filas.push(T.filaDato('Versión del paquete', libroVersion));
-        filas.push(T.filaDato('Dictamen', dictamenTexto, { bold: true }));
-
-        return T.portadaBloques({
-            logos: logosDelLibro(branding),
-            organizaciones: branding ? [pkg.consultant || 'DRP Assurance', branding.name || ''] : [pkg.consultant || 'DRP Assurance'],
-            subtitulo: pkg.qmsLabel || 'Sistema de Gestión de Calidad GxP',
-            titulo: 'Libro de Validación',
-            tituloEn: 'Validation Book',
-            sistema: pkg.systemName || 'Sistema no informado',
-            sistemaSub: subtitleParts.join(' — '),
-            filasDatos: filas
+    // Devuelve [{ n, id, def, docs: [{ doc, clave: 'doc-3' | 'aex-0' }] }] en el orden del libro.
+    function armarBloques(tomo1, tomo2) {
+        const clavePorTipo = {};
+        BLOQUES_DEF.forEach(b => b.tipos.forEach(t => { clavePorTipo[t] = b.clave; }));
+        const items = [];
+        tomo1.forEach((doc, i) => items.push({ doc: doc, clave: 'doc-' + i, b: clavePorTipo[doc.type] || null }));
+        tomo2.forEach((doc, i) => items.push({ doc: doc, clave: 'aex-' + i, b: clavePorTipo[doc.type] || 'anexos' }));
+        let ant = null;
+        items.forEach(it => { if (!it.b) it.b = ant; else ant = it.b; });
+        let sig = null;
+        for (let i = items.length - 1; i >= 0; i--) { if (!items[i].b) items[i].b = sig; else sig = items[i].b; }
+        items.forEach(it => { if (!it.b) it.b = 'otros'; });
+        // tramos contiguos del mismo bloque
+        let tramos = [];
+        items.forEach(it => {
+            const u = tramos[tramos.length - 1];
+            if (u && u.b === it.b) u.items.push(it); else tramos.push({ b: it.b, items: [it] });
         });
+        // un tramo encerrado entre dos del mismo bloque se suma a ellos
+        let cambio = true;
+        while (cambio) {
+            cambio = false;
+            for (let i = 1; i < tramos.length - 1; i++) {
+                if (tramos[i - 1].b === tramos[i + 1].b && tramos[i].b !== tramos[i - 1].b) {
+                    tramos.splice(i - 1, 3, { b: tramos[i - 1].b, items: tramos[i - 1].items.concat(tramos[i].items, tramos[i + 1].items) });
+                    cambio = true; break;
+                }
+            }
+        }
+        return tramos.map((t, k) => ({
+            n: k + 1,
+            id: 'book-sep-' + (k + 1),
+            def: BLOQUES_DEF.find(d => d.clave === t.b) || BLOQUE_OTROS,
+            docs: t.items.map(it => ({ doc: it.doc, clave: it.clave }))
+        }));
+    }
+    // Sigla de un documento para listarlo (el capitulo Libro de Firmas no tiene sigla propia: se lista por su titulo).
+    function siglaVisible(doc) { return doc.type === 'LIBRO_FIRMAS' ? '' : doc.type; }
+
+    // ====================================================================
+    // TAPA DEL LIBRO, CARATULAS DE BLOQUE Y CONTRATAPA
+    //
+    // Paginas completas en azul marino DRP (el de los documentos), texto blanco. El azul de fondo lo dibuja `background` en la
+    // pagina de la tapa, de cada caratula y de la contratapa (a sangre); aca va solo el texto. Sin encabezado ni pie.
+    // ====================================================================
+    const K = T.caratulaLibro;                 // valores de la tapa, las caratulas y la contratapa (tema-documentos.js)
+    const BLANCO = K.texto;
+    const BLANCO_SUAVE = K.textoSuave;
+    function lineaBlanca(ancho, grosor, margen) {
+        return { canvas: [{ type: 'line', x1: 0, y1: 0, x2: ancho, y2: 0, lineWidth: grosor, lineColor: BLANCO }], margin: margen };
+    }
+
+    function buildBookCover(allDocs, tomo1, tomo2, opts, ahora, pkg) {
+        const branding = brandingDelPaquete(allDocs, opts);
+        const dictamen = resumirDictamenes(opts.dictamenes);
+        const libroVersion = String(opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || '').trim();
+        const cliente = String(opts.coverCliente || pkg.client || '').trim();
+        const nodos = [];
+
+        // Logo(s) sobre una ficha blanca (el logo es de fondo claro)
+        const logos = logosDelLibro(branding).filter(Boolean);
+        if (logos.length > 0) {
+            nodos.push({
+                table: { widths: logos.map(() => K.logo.ficha), body: [logos.map(l => ({ image: l, width: K.logo.ancho, alignment: 'center', margin: [0, K.logo.respiro, 0, K.logo.respiro], fillColor: BLANCO }))] },
+                layout: T.layout('sinBorde'),
+                margin: [0, 6, 0, 0]
+            });
+        }
+        const consultora = String(pkg.consultant || 'DRP Assurance').toUpperCase();
+        nodos.push({ text: consultora + (branding && branding.name ? '  ·  ' + String(branding.name).toUpperCase() : ''), fontSize: K.etiqueta.fontSize, bold: true, characterSpacing: K.etiqueta.espaciado, color: BLANCO_SUAVE, margin: [0, 54, 0, 12] });
+        nodos.push(lineaBlanca(K.filete.ancho, K.filete.grosor, [0, 0, 0, 22]));
+        nodos.push({ text: 'LIBRO DE\nVALIDACIÓN', fontSize: K.titulo.fontSize, bold: true, color: BLANCO, lineHeight: K.titulo.interlineado, margin: [0, 0, 0, 40] });
+        if (pkg.systemName) nodos.push({ text: pkg.systemName, fontSize: K.sistema.fontSize, bold: true, color: BLANCO, margin: [0, 0, 0, 6] });
+        const sub = [];
+        if (pkg.systemSubtitle) sub.push(pkg.systemSubtitle);
+        if (pkg.systemVersion) sub.push('Versión ' + pkg.systemVersion);
+        if (sub.length > 0) nodos.push({ text: sub.join(' — '), fontSize: K.sistemaSub.fontSize, color: BLANCO_SUAVE });
+
+        // Datos al pie de la tapa: solo los que existen
+        const datos = [];
+        if (pkg.code) datos.push(['Código del proyecto', pkg.code]);
+        if (cliente) datos.push(['Organización', cliente]);
+        datos.push(['Contenido', alcanceDelLibro(tomo1, tomo2)]);
+        if (opts.coverResponsable) datos.push(['Responsable', opts.coverResponsable]);
+        if (opts.periodoCiclo) datos.push(['Período del ciclo', opts.periodoCiclo]);
+        if (opts.coverFechaCierre) { const ms = fechaAMs(opts.coverFechaCierre); datos.push(['Fecha de cierre', ms ? fechaCorta(ms) : String(opts.coverFechaCierre)]); }
+        if (libroVersion) datos.push(['Versión del paquete', libroVersion]);
+        if (dictamen.estado !== 'no_disponible') datos.push(['Dictamen', dictamen.texto]);
+        datos.push(['Fecha de compilación', fechaCorta(ahora.getTime())]);
+        nodos.push({
+            absolutePosition: { x: T.pagina.margenes[0], y: T.pagina.alto - T.pagina.margenes[3] - datos.length * K.dato.alto - 34 },
+            stack: [lineaBlanca(T.pagina.anchoUtil, K.filetePie, [0, 0, 0, 10])].concat(datos.map(d => ({
+                columns: [
+                    { width: K.dato.ancho, text: d[0].toUpperCase(), fontSize: K.dato.rotulo, bold: true, characterSpacing: K.dato.espaciado, color: BLANCO_SUAVE, margin: [0, 2, 0, 0] },
+                    { width: '*', text: d[1], fontSize: K.dato.valor, color: BLANCO, bold: true }
+                ],
+                margin: [0, 0, 0, K.dato.separacion]
+            })))
+        });
+        nodos.push({ text: '', pageBreak: 'after' });
+        return nodos;
+    }
+
+    // Caratula de un bloque: "BLOQUE N", titulo, descripcion y lista de sus documentos (sigla — titulo).
+    function buildSeparador(bloque) {
+        const nodos = [];
+        nodos.push({ id: bloque.id, text: 'BLOQUE ' + bloque.n, fontSize: K.etiqueta.fontSize, bold: true, characterSpacing: K.etiqueta.espaciado, color: BLANCO_SUAVE, margin: [0, 70, 0, 12] });
+        nodos.push(lineaBlanca(K.filete.ancho, K.filete.grosor, [0, 0, 0, 20]));
+        nodos.push({ text: bloque.def.titulo, fontSize: K.bloque.titulo, bold: true, color: BLANCO, lineHeight: 1.1, margin: [0, 0, 0, 12] });
+        nodos.push({ text: bloque.def.descripcion, fontSize: K.bloque.descripcion, color: BLANCO_SUAVE, lineHeight: 1.3, margin: [0, 0, 60, 44] });
+        nodos.push({ text: 'DOCUMENTOS DE ESTE BLOQUE', fontSize: K.bloque.rotulo, bold: true, characterSpacing: K.bloque.espaciadoRotulo, color: BLANCO_SUAVE, margin: [0, 0, 0, 8] });
+        nodos.push(lineaBlanca(T.pagina.anchoUtil, K.filetePie, [0, 0, 0, 10]));
+        bloque.docs.forEach(e => {
+            const sigla = siglaVisible(e.doc);
+            nodos.push(sigla ? {
+                columns: [
+                    { width: K.bloque.siglaAncho, text: sigla, fontSize: K.bloque.lista, bold: true, color: BLANCO },
+                    { width: '*', text: getDocTitle(e.doc), fontSize: K.bloque.lista, color: BLANCO }
+                ],
+                margin: [0, 0, 0, 6]
+            } : { text: getDocTitle(e.doc), fontSize: K.bloque.lista, bold: true, color: BLANCO, margin: [0, 0, 0, 6] });
+        });
+        nodos.push({ text: '', pageBreak: 'after' });
+        return nodos;
     }
 
     // ====================================================================
@@ -414,8 +556,8 @@
         personas.forEach(p => {
             body.push([
                 tb.vsTd(p.iniciales || '', { alignment: 'center', bold: true, color: C.primary }),
-                tb.vsTd(p.nombre || NO_INFORMADO),
-                tb.vsTd(p.rol || NO_INFORMADO, { italics: true })
+                tb.vsTd(p.nombre || SIN_DATO),
+                tb.vsTd(p.rol || SIN_DATO, { italics: true })
             ]);
         });
         return [
@@ -424,23 +566,36 @@
         ];
     }
 
-    function buildLibroControl(allDocs, tomo1, tomo2, opts, ahora) {
+    function buildLibroControl(allDocs, tomo1, tomo2, opts, ahora, pkg) {
         const tb = VS.templateBase;
-        const pkg = ((allDocs[0] && allDocs[0].data && allDocs[0].data.package) || {});
-        const libroVersion = opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || NO_INFORMADA;
-        const quien = opts.compiladoPor || NO_INFORMADO;
+        const C = tb.VS_COLORS;
+        // Solo datos reales: la version del libro si existe (si no, no hay columna de version), el nombre de quien lo compila si hay
+        // sesion (si no, no hay columna de autor ni matriz de aprobaciones).
+        const libroVersion = String(opts.coverVersion || opts.libroVersion || pkg.packageVersion || pkg.version || '').trim();
+        const quien = String(opts.compiladoPor || '').trim();
         const fecha = fechaCorta(ahora.getTime());
-        const bloques = aplanar(tb.buildControlAndApprovalsPage({
-            controlCambios: [{
-                version: libroVersion, fecha: fecha, autor: quien,
-                descripcion: 'Compilación del Libro de Validación (' + alcanceDelLibro(tomo1, tomo2) + ') con ' + allDocs.length + ' documento(s), el ' + fechaHoraCorta(ahora.getTime()) + '.'
-            }],
-            matrizAprobaciones: [{ rol: 'Compilación del libro', nombre: quien, fecha: fecha }]
-        }));
-        // la pagina 2 sigue con el dictamen y el personal: el salto de pagina va al final
-        bloques.forEach(n => { if (n && n.pageBreak) delete n.pageBreak; });
-        if (bloques[0]) bloques[0].id = 'book-pre-control';
-        return [...bloques, ...buildDictamenBlock(opts), ...buildPersonal(allDocs), { text: '', pageBreak: 'after' }];
+        const descripcion = (libroVersion ? '' : 'Edición del ' + fechaHoraCorta(ahora.getTime()) + '. ') +
+            'Compilación del Libro de Validación: ' + alcanceDelLibro(tomo1, tomo2) + ', con ' + allDocs.length + ' documento(s)' +
+            (libroVersion ? ', el ' + fechaHoraCorta(ahora.getTime()) : '') + '.';
+        const out = [];
+        const titulo = tb.sectionTitle('CONTROL DE CAMBIOS');
+        const tituloArr = Array.isArray(titulo) ? titulo : [titulo];
+        if (tituloArr[0]) tituloArr[0].id = 'book-pre-control';
+        out.push(...tituloArr);
+        const cab = [], fila = [], anchos = [];
+        if (libroVersion) { cab.push(tb.vsTh('Versión')); fila.push(tb.vsTd(libroVersion)); anchos.push(55); }
+        cab.push(tb.vsTh('Fecha')); fila.push(tb.vsTd(fecha)); anchos.push(70);
+        if (quien) { cab.push(tb.vsTh('Autor')); fila.push(tb.vsTd(quien)); anchos.push(110); }
+        cab.push(tb.vsTh('Descripción')); fila.push(tb.vsTd(descripcion)); anchos.push(Math.max(120, 515 - anchos.reduce((a, b) => a + b, 0)));
+        out.push({ table: { widths: tb.vsScaleWidths(anchos), body: [cab, fila], dontBreakRows: true, headerRows: 1 }, layout: T.layout('estandar'), margin: [0, 0, 0, 10] });
+        if (quien) {
+            out.push(...tb.sectionTitle('MATRIZ DE APROBACIONES', { marginTop: 14 }));
+            out.push({
+                table: { widths: tb.vsScaleWidths([200, 200, 115]), body: [[tb.vsTh('Rol'), tb.vsTh('Nombre'), tb.vsTh('Fecha')], [tb.vsTd('Compilación del libro'), tb.vsTd(quien), tb.vsTd(fecha)]], dontBreakRows: true, headerRows: 1 },
+                layout: T.layout('estandar'), margin: [0, 0, 0, 0]
+            });
+        }
+        return [...out, ...buildDictamenBlock(opts), ...buildPersonal(allDocs), { text: '', pageBreak: 'after' }];
     }
 
     // ====================================================================
@@ -515,8 +670,9 @@
     function buildMarcoRegulatorio(packageDocs) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
-        const firstDoc = packageDocs[0];
-        const gampCat = (firstDoc && firstDoc.data && firstDoc.data.document && firstDoc.data.document.gampCategory) || 'Categoría GAMP no informada';
+        // La categoria GAMP es la del primer documento del paquete que la declara; si ninguno la declara, el recuadro no se imprime.
+        const conGamp = packageDocs.find(d => d && d.data && d.data.document && String(d.data.document.gampCategory || '').trim());
+        const gampCat = conGamp ? String(conGamp.data.document.gampCategory).trim() : '';
         const out = [];
 
         out.push(...tituloPreliminar('MARCO REGULATORIO APLICADO', 'book-pre-marco'));
@@ -528,7 +684,7 @@
         });
 
         // Categorización del sistema
-        out.push({
+        if (gampCat) out.push({
             table: {
                 widths: ['*'],
                 body: [[{
@@ -623,7 +779,7 @@
         const C = tb.VS_COLORS;
         const hayT1 = tomo1.length > 0, hayT2 = tomo2.length > 0;
         const hasLibroFirmas = tomo1.some(d => d.type === 'LIBRO_FIRMAS');
-        const registroBullet = registroSoloNcr(tomo1, opts)
+        const registroBullet = !hayRegistroDeFirmas(tomo1.concat(tomo2), opts) ? null : registroSoloNcr(tomo1, opts)
             ? { text: 'Registro de Firmas — Etapas NCR: firmas por etapa de los reportes de No Conformidad, si los hay.' }
             : { text: 'Registro Maestro de Firmas: matriz consolidada de las firmas electrónicas selladas de los documentos de este PDF.' };
         const libroFirmasBullet = opts.firmasInformadas
@@ -644,12 +800,13 @@
             alcance = 'El ciclo documental (Tomo I) no está en este PDF: se emite por separado.';
         }
         const estructura = [
-            { text: 'Tabla de Contenidos: mapa navegable de todas las secciones del libro con números de página y links directos.' },
-            { text: 'Índice Maestro: lista de los documentos de este PDF con código, versión, fechas y fase del ciclo.' },
-            registroBullet
+            { text: 'Tabla de Contenidos: mapa navegable de todas las secciones del libro, con los bloques del proceso y sus documentos, números de página y links directos.' },
+            { text: 'Índice Maestro: lista de los documentos de este PDF con código, versión, fechas y fase del ciclo.' }
         ];
+        if (registroBullet) estructura.push(registroBullet);
+        estructura.push({ text: 'Bloques del proceso: los documentos se agrupan en bloques; cada bloque abre con una carátula en azul que lista los documentos que contiene.' });
         if (hayT1 && hasLibroFirmas) estructura.push(libroFirmasBullet);
-        if (hayT1) estructura.push({ text: 'Tomo I — Ciclo de validación: cada documento del paquete, completo y en orden de fase, abriendo con su propia portada.' });
+        if (hayT1) estructura.push({ text: 'Tomo I — Ciclo de validación: cada documento del paquete, completo y en orden de fase, dentro de su bloque y abriendo con su propia portada.' });
         if (hayT2) estructura.push({ text: 'Tomo II — Anexos de ejecución: cada anexo con su evidencia, abriendo con su propia portada.' });
         return [
             ...tituloPreliminar('PREFACIO', 'book-pre-prefacio'),
@@ -684,10 +841,10 @@
     // (opts._chapterMap poblado) usa páginas REALES. En la 1ra pasada
     // usa páginas estimadas marcadas con "~".
     //
-    // Cada entrada es clickeable via linkToDestination a los anchors
-    // 'book-doc-N' y 'book-aex-N' (el primer bloque de la portada de cada documento).
+    // Primer nivel: los bloques del proceso (cada uno con la pagina de su caratula); debajo, sus documentos. Cada entrada es
+    // clickeable: linkToPage con la pagina real, o linkToDestination a los anchors 'book-sep-N', 'book-doc-N' y 'book-aex-N'.
     // ====================================================================
-    function buildBookTOC(tomo1, tomo2, opts) {
+    function buildBookTOC(tomo1, tomo2, opts, bloques) {
         opts = opts || {};
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
@@ -697,6 +854,8 @@
         // Construir mapa inverso: idx+tomo → pageNumber
         // chapterMap tiene la forma { pageNumber: { idx, tomo, code, ... } }
         const realPageByKey = {};
+        const sepPageByN = {};
+        Object.keys(opts._sepPages || {}).forEach(pn => { sepPageByN[opts._sepPages[pn]] = parseInt(pn, 10); });
         if (hasRealPages) {
             Object.keys(chapterMap).forEach(pn => {
                 const ch = chapterMap[pn];
@@ -729,7 +888,7 @@
         content.push({
             text: hasRealPages
                 ? 'Navegación directa a cada sección del libro. Haga click en el título para ir a la sección.'
-                : 'Navegación directa a cada sección del libro. Haga click en el título para ir a la sección. Los números de página son aproximados en esta vista previa.',
+                : 'Navegación directa a cada sección del libro. Haga click en el título para ir a la sección.',
             fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
         });
 
@@ -779,21 +938,19 @@
             };
         }
 
-        // Separador de tomo
-        function tomoHeader(label) {
+        // Franja de un bloque (nivel superior del indice): "BLOQUE N — titulo" y la pagina de su caratula.
+        function bloqueHeader(b, pageNum, isApprox) {
+            const link = (isApprox || pageNum == null) ? { linkToDestination: b.id } : { linkToPage: pageNum };
             return {
                 table: {
-                    widths: ['*'],
-                    body: [[{
-                        text: label,
-                        fontSize: T.tamano.tabla, bold: true, color: T.color.blanco,
-                        fillColor: C.primary,
-                        alignment: 'center',
-                        margin: [8, 4, 8, 4]
-                    }]]
+                    widths: ['*', 36],
+                    body: [[
+                        Object.assign({ text: 'BLOQUE ' + b.n + ' — ' + b.def.titulo.toUpperCase(), fontSize: T.tamano.tabla, bold: true, color: T.color.blanco, fillColor: C.primary, margin: [8, 4, 4, 4] }, link),
+                        { text: (isApprox ? '~' : '') + String(pageNum), fontSize: T.tamano.tabla, bold: true, color: T.color.blanco, fillColor: C.primary, alignment: 'right', margin: [0, 4, 8, 4] }
+                    ]]
                 },
                 layout: 'noBorders',
-                margin: [0, 10, 0, 6]
+                margin: [0, 10, 0, 4]
             };
         }
 
@@ -803,14 +960,14 @@
         // Paginas reales de cada preliminar (las registra pageBreakBefore en la 1ra pasada); sin ellas, estimadas.
         const pre = opts._prelimPages || {};
         const prelims = [
-            { label: '·', title: 'Portada del libro', page: 1, anchor: null },
+            { label: '·', title: 'Tapa del libro', page: 1, anchor: null },
             { label: '·', title: 'Control de cambios y aprobaciones del libro', page: pre['book-pre-control'] || 2, anchor: null },
             { label: '·', title: 'Prefacio', page: pre['book-pre-prefacio'] || 3, anchor: null },
             { label: '·', title: 'Glosario de Términos', page: pre['book-pre-glosario'] || 4, anchor: null },
             { label: '·', title: 'Marco Regulatorio Aplicado', page: pre['book-pre-marco'] || 6, anchor: null },
             { label: '·', title: 'Índice Maestro', page: pre['book-pre-indice'] || 8, anchor: null },
-            { label: '·', title: registroSoloNcr(tomo1, opts) ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 9, anchor: null }
-        ];
+            { label: '·', title: registroSoloNcr(tomo1, opts) ? 'Registro de Firmas — Etapas NCR' : 'Registro Maestro de Firmas', page: pre['book-pre-firmas'] || 9, anchor: null, soloSiHayRegistro: true }
+        ].filter(p => !p.soloSiHayRegistro || hayRegistroDeFirmas(tomo1.concat(tomo2), opts));
 
         content.push({
             text: 'SECCIONES PRELIMINARES',
@@ -835,11 +992,15 @@
             margin: [0, 10, 0, 0]
         });
 
-        // ── TOMO I: CICLO DE VALIDACIÓN ──
-        if (tomo1.length > 0) {
-            content.push(tomoHeader('TOMO I — CICLO DE VALIDACIÓN'));
-            tomo1.forEach((doc, idx) => {
-                const key = 'doc-' + idx;
+        // ── BLOQUES DEL PROCESO (Tomo I: ciclo; Tomo II: anexos de ejecucion) ──
+        let nDoc = 0;
+        bloques.forEach(b => {
+            const pageSep = sepPageByN[b.n] != null ? sepPageByN[b.n] : estimatedPage;
+            const sepAprox = sepPageByN[b.n] == null;
+            if (sepAprox) estimatedPage += 1;
+            content.push(bloqueHeader(b, pageSep, sepAprox));
+            b.docs.forEach(e => {
+                const key = e.clave;
                 let pageNum, isApprox;
                 if (hasRealPages && realPageByKey[key] != null) {
                     pageNum = realPageByKey[key];
@@ -847,46 +1008,18 @@
                 } else {
                     pageNum = estimatedPage;
                     isApprox = true;
-                    estimatedPage += estimateDocPages(doc);
+                    estimatedPage += estimateDocPages(e.doc);
                 }
-                const label = String(idx + 1).padStart(2, '0');
-                const titulo = getDocTitle(doc);
-                content.push(tocRow(label, `${doc.type} — ${titulo}`, 'book-doc-' + idx, pageNum, isApprox, 0, false));
+                nDoc++;
+                const label = key.indexOf('aex-') === 0 ? 'AEX ' + toRoman(parseInt(key.slice(4), 10) + 1) : String(nDoc).padStart(2, '0');
+                const sigla = siglaVisible(e.doc);
+                content.push(tocRow(label, (sigla ? sigla + ' — ' : '') + getDocTitle(e.doc), 'book-' + key, pageNum, isApprox, 0, false));
             });
-        }
+        });
 
-        // ── TOMO II: ANEXOS DE EJECUCIÓN ──
-        if (tomo2.length > 0) {
-            content.push(tomoHeader('TOMO II — ANEXOS DE EJECUCIÓN'));
-            tomo2.forEach((doc, idx) => {
-                const key = 'aex-' + idx;
-                let pageNum, isApprox;
-                if (hasRealPages && realPageByKey[key] != null) {
-                    pageNum = realPageByKey[key];
-                    isApprox = false;
-                } else {
-                    pageNum = estimatedPage;
-                    isApprox = true;
-                    estimatedPage += estimateDocPages(doc);
-                }
-                const label = 'AEX ' + toRoman(idx + 1);
-                const titulo = getDocTitle(doc);
-                content.push(tocRow(label, `${doc.type} — ${titulo}`, 'book-aex-' + idx, pageNum, isApprox, 0, false));
-            });
-        }
-
-        // Nota al pie
-        if (!hasRealPages) {
-            content.push({
-                text: '* Números de página aproximados generados en la primera pasada de renderizado. El PDF final muestra los números exactos.',
-                fontSize: T.tamano.chico, italics: true, color: C.textSoft, margin: [0, 14, 0, 0]
-            });
-        } else {
-            content.push({
-                text: '* Haga click sobre el título de cualquier sección para navegar directamente a ella.',
-                fontSize: T.tamano.chico, italics: true, color: C.textSoft, margin: [0, 14, 0, 0]
-            });
-        }
+        // Sin nota al pie: la tabla debe ocupar EXACTAMENTE lo mismo en las dos pasadas (la 1ra con paginas estimadas, la 2da con las reales);
+        // si una pasada pagina distinto, el encabezado, el pie y el fondo azul de cada pagina (que se deciden al crear la pagina, con lo
+        // registrado en la 1ra pasada) quedarian corridos.
 
         content.push({ text: '', pageBreak: 'after' });
         return content;
@@ -895,7 +1028,7 @@
     // ====================================================================
     // ÍNDICE MAESTRO
     // ====================================================================
-    function buildMasterIndex(packageDocs, refDoc, info) {
+    function buildMasterIndex(packageDocs, refDoc, info, libro) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const out = [];
@@ -936,7 +1069,7 @@
                 tb.vsTd(getDocTitle(doc), { fillColor: bg, fontSize: fs, italics: true }),
                 tb.vsTd(getDocVersion(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
                 tb.vsTd(getDocCreationDate(doc), { fillColor: bg, alignment: 'center', fontSize: fs }),
-                tb.vsTd(getDocApprovalDate(doc, info), { fillColor: bg, alignment: 'center', fontSize: fs })
+                tb.vsTd(getDocApprovalDate(doc, info, libro), { fillColor: bg, alignment: 'center', fontSize: fs })
             ]);
         });
 
@@ -950,7 +1083,7 @@
         });
 
         out.push({
-            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha (hora de Argentina) de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas' + (info && info.consultado === false ? ' entre las que informa Firmas (Firmas no disponibles: ' + (info.motivo || NO_INFORMADO) + ').' : '.'),
+            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha (hora de Argentina) de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas' + (info && info.consultado === false ? ' entre las que informa Firmas (Firmas no disponibles' + (info.motivo ? ': ' + info.motivo : '') + ').' : '.'),
             fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify',
             margin: [0, 0, 0, 0]
         });
@@ -984,17 +1117,19 @@
         const soloNcr = registroSoloNcr(packageDocs, opts);
         const informadas = !!(info && info.consultado);
         const noDisponible = !!(info && !info.consultado);
-        const motivo = (info && info.motivo) || NO_INFORMADO;
-        const sinFirmasTxt = noDisponible ? 'Firmas no disponibles: ' + motivo : (informadas ? 'Sin firmas selladas informadas por Firmas' : 'Sin firmas registradas');
+        if (!hayRegistroDeFirmas(packageDocs, opts)) return out;
+        const motivo = (info && info.motivo) || '';
+        const motivoTxt = motivo ? ': ' + motivo : '';
+        const sinFirmasTxt = noDisponible ? 'Firmas no disponibles' + motivoTxt : (informadas ? 'Sin firmas selladas informadas por Firmas' : 'Sin firmas registradas');
 
         out.push(...tituloPreliminar(soloNcr ? 'REGISTRO DE FIRMAS — ETAPAS NCR' : 'REGISTRO MAESTRO DE FIRMAS', 'book-pre-firmas'));
         let intro;
         if (soloNcr) {
-            intro = 'Consolidación de las firmas por etapa de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). Las firmas generales de cada documento del ciclo están en el capítulo "Libro de Firmas", no acá.';
+            intro = 'Firmas internas de las etapas de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). No son las firmas de revisión y aprobación del documento NCR ni de los demás documentos del ciclo: esas figuran en el capítulo «Libro de Firmas».';
         } else if (informadas) {
             intro = 'Consolidación de las firmas electrónicas selladas que la Suite de Firmas informa para los documentos de este PDF (revisión y aprobación; son las mismas del capítulo «Libro de Firmas») y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y hora (' + ZONA_AR_TEXTO + ') y el comienzo de la huella SHA-256. Un documento sin firmas informadas figura como «' + sinFirmasTxt + '».';
         } else if (noDisponible) {
-            intro = 'Firmas no disponibles: ' + motivo + '. Se listan solo las firmas que traen los propios documentos, si las hay; que un documento no tenga filas acá no significa que no tenga firmas.';
+            intro = 'Firmas no disponibles' + motivoTxt + '. Se listan solo las firmas que traen los propios documentos, si las hay; que un documento no tenga filas acá no significa que no tenga firmas.';
         } else {
             intro = 'Consolidación de las firmas electrónicas selladas de los documentos de este PDF (revisión y aprobación) y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y el comienzo de la huella SHA-256 de lo sellado. El documento sin firmas selladas figura como «Sin firmas registradas».';
         }
@@ -1024,7 +1159,7 @@
             out.push({
                 text: soloNcr
                     ? 'Sin firmas de etapa NCR en este proyecto (no hay documentos NCR, o ninguno tiene firmas de etapa registradas).'
-                    : (noDisponible ? 'Firmas no disponibles: ' + motivo + '. Este registro no puede mostrar firmas; no debe leerse como ausencia de firmas.' : 'Sin firmas registradas.'),
+                    : (noDisponible ? 'Firmas no disponibles' + motivoTxt + '. Este registro no puede mostrar firmas; no debe leerse como ausencia de firmas.' : 'Sin firmas registradas.'),
                 fontSize: T.tamano.cuerpo, italics: true, color: C.textSoft, alignment: 'center',
                 fillColor: T.color.fondoSuave, margin: [0, 12, 0, 12]
             });
@@ -1035,7 +1170,7 @@
         // KPIs arriba
         const personasUnicas = new Set(firmas.map(f => String(f.nombre).trim().toLowerCase())).size;
         const docsConFirmas = new Set(firmas.map(f => f.docCode.split(' / ')[0])).size;
-        const docsTotales = packageDocs.filter(d => d.type !== 'LIBRO_FIRMAS').length;
+        const docsTotales = packageDocs.filter(d => soloNcr ? d.type === 'NCR' : d.type !== 'LIBRO_FIRMAS').length;
         const conHuella = firmas.filter(f => f.huella).length;
 
         const kpi = (label, value, color) => ({
@@ -1087,11 +1222,11 @@
             body.push([
                 tb.vsTd(String(n), { fillColor: bg, alignment: 'center', bold: true, fontSize: fs, color: C.primary }),
                 tb.vsTd(f.docCode, { fillColor: bg, fontSize: fs, bold: true }),
-                tb.vsTd(f.rol || NO_INFORMADO, { fillColor: bg, fontSize: fs }),
+                tb.vsTd(f.rol || SIN_DATO, { fillColor: bg, fontSize: fs }),
                 tb.vsTd(f.nombre, { fillColor: bg, fontSize: fs, bold: true }),
                 tb.vsTd(f.fase, { fillColor: bg, fontSize: fs }),
-                tb.vsTd(f.fechaTxt || NO_INFORMADA, { fillColor: bg, alignment: 'center', fontSize: fs }),
-                tb.vsTd(f.huella ? String(f.huella).substring(0, 12) : (f.sellada ? NO_INFORMADA : 'Sin sellar'), { fillColor: bg, fontSize: T.tamano.micro, italics: true, color: f.huella ? T.color.ok : C.textSoft })
+                tb.vsTd(f.fechaTxt || SIN_DATO, { fillColor: bg, alignment: 'center', fontSize: fs }),
+                tb.vsTd(f.huella ? String(f.huella).substring(0, 12) : (f.sellada ? SIN_DATO : 'Sin sellar'), { fillColor: bg, fontSize: T.tamano.micro, italics: true, color: f.huella ? T.color.ok : C.textSoft })
             ]);
         });
 
@@ -1143,7 +1278,8 @@
 
         // Header global del libro
         const firstDoc = allDocs[0];
-        const pkg = (firstDoc && firstDoc.data && firstDoc.data.package) || {};
+        const pkg = paqueteDelLibro(allDocs, opts);
+        const bloques = armarBloques(tomo1, tomo2);
         const branding = brandingDelPaquete(allDocs, opts);
 
         // Contenido completo de un doc (portada + control + firmas selladas + trazabilidad + tipo): el MISMO camino que la
@@ -1183,17 +1319,21 @@
         let tocPage = opts._tocPage || null;
         let finPage = opts._finPage || null;
         const prelimPages = (opts._prelimPages && typeof opts._prelimPages === 'object') ? opts._prelimPages : {};
+        // Paginas de las caratulas de bloque: { numeroDePagina: numeroDeBloque } (las llena pageBreakBefore; la 2da pasada las recibe de la 1ra).
+        const sepPages = (opts._sepPages && typeof opts._sepPages === 'object') ? opts._sepPages : {};
+        // Pagina de cada ancla (id -> pagina) de ESTE armado, sin restos de la 1ra pasada: de ahi salen los marcadores del PDF.
+        const marcas = {};
 
         const content = [];
 
         // ─── PRELIMINARES DEL LIBRO ───
         if (!opts._capitulo) {
-            // 1) Portada (bloques del tema)
+            // 1) Tapa (azul solido, a sangre por `background`)
             // (los bloques del tema comparten arreglos de margen: se clonan, pdfMake muta los nodos que recibe)
             const clonar = (nodos) => (typeof VS.clonarArbol === 'function' ? VS.clonarArbol(nodos) : nodos);
-            content.push(...clonar(buildBookCover(allDocs, tomo1, tomo2, opts, ahora)));
+            content.push(...clonar(buildBookCover(allDocs, tomo1, tomo2, opts, ahora, pkg)));
             // 2) Pagina 2: control de cambios y aprobaciones del libro, dictamen y personal
-            content.push(...clonar(buildLibroControl(allDocs, tomo1, tomo2, opts, ahora)));
+            content.push(...clonar(buildLibroControl(allDocs, tomo1, tomo2, opts, ahora, pkg)));
             // 3) Prefacio
             content.push(...buildPreface(tomo1, tomo2, opts));
             // 4) Glosario
@@ -1203,7 +1343,7 @@
             // 6) Tabla de contenidos con números de página
             //    En la 1ra pasada (opts._chapterMap vacío) usa páginas estimadas.
             //    En la 2da pasada (opts._chapterMap poblado) usa páginas reales.
-            content.push(...buildBookTOC(tomo1, tomo2, opts));
+            content.push(...buildBookTOC(tomo1, tomo2, Object.assign({}, opts, { _sepPages: sepPages }), bloques));
             // 7) Índice maestro (los documentos de este PDF; cada fila enlaza a un ancla que existe en él: la página real en la 2da pasada)
             const paginaReal = {};
             Object.keys(chapterMap).forEach(pn => {
@@ -1216,12 +1356,12 @@
                 else { i = tomo2.indexOf(doc); if (i >= 0) clave = 'aex-' + i; }
                 return clave ? { anchor: 'book-' + clave, pagina: paginaReal[clave] != null ? paginaReal[clave] : null } : null;
             };
-            content.push(...buildMasterIndex(allDocs, refDoc, opts.firmasInformadas));
+            content.push(...buildMasterIndex(allDocs, refDoc, opts.firmasInformadas, fuentesLibroFirmas(allDocs)));
             // 8) Registro maestro de firmas (firmas selladas de los documentos de este PDF)
             content.push(...buildMasterSignatureRegistry(allDocs, opts));
         }
 
-        // ─── TOMO I: CASCADA DEL CICLO ─── (cada documento abre con su propia portada, sin hoja divisoria)
+        // ─── BLOQUES: cada uno abre con su caratula azul y sigue con sus documentos (Tomo I: ciclo; Tomo II: anexos) ───
         // opts._capitulo: arma SOLO ese capítulo (para acomodar sus páginas por separado, ver precalcularSaltos).
         // opts._saltos: { 'book-doc-0': [...] } saltos de página ya resueltos para cada capítulo.
         const nodosCapitulo = (doc, clave) => {
@@ -1229,19 +1369,14 @@
             if (opts._saltos && opts._saltos[clave]) aplicarSaltos(nodos, opts._saltos[clave]);
             return nodos;
         };
-        tomo1.forEach((doc, idx) => {
-            const clave = 'book-doc-' + idx;
-            if (opts._capitulo && opts._capitulo !== clave) return;
-            content.push(...nodosCapitulo(doc, clave));
-            content.push({ text: '', pageBreak: 'after' });
-        });
-
-        // ─── TOMO II: ANEXOS DE EJECUCIÓN (solo si hay AEX) ───
-        tomo2.forEach((doc, idx) => {
-            const clave = 'book-aex-' + idx;
-            if (opts._capitulo && opts._capitulo !== clave) return;
-            content.push(...nodosCapitulo(doc, clave));
-            content.push({ text: '', pageBreak: 'after' });
+        bloques.forEach(b => {
+            if (!opts._capitulo) content.push(...buildSeparador(b));
+            b.docs.forEach(e => {
+                const clave = 'book-' + e.clave;
+                if (opts._capitulo && opts._capitulo !== clave) return;
+                content.push(...nodosCapitulo(e.doc, clave));
+                content.push({ text: '', pageBreak: 'after' });
+            });
         });
 
         // Modo capítulo: solo el contenido, con la misma hoja y la misma regla de títulos que el libro (sin encabezado ni pie:
@@ -1254,37 +1389,44 @@
             };
         }
 
-        // Contratapa simple. El último doc ya terminó con `pageBreak: 'after'`
-        // (dentro del forEach), así que estamos al inicio de una página fresca.
+        // Contratapa en azul solido (la pinta `background`). El ultimo doc ya termino con `pageBreak: 'after'`, asi que estamos al
+        // inicio de una pagina fresca.
         content.push({
             id: 'book-fin',
             headlineLevel: 1,
             text: '— FIN DEL LIBRO DE VALIDACIÓN —',
-            fontSize: T.tamano.sub, bold: true, color: tb.VS_COLORS.primary, alignment: 'center',
-            margin: [0, 200, 0, 8]
+            fontSize: K.contratapa.titulo, bold: true, color: BLANCO, alignment: 'center', characterSpacing: K.filetePie,
+            margin: [0, 280, 0, 12]
         });
+        if (pkg.systemName) {
+            content.push({
+                text: pkg.systemName + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
+                fontSize: K.contratapa.sistema, alignment: 'center', bold: true, color: BLANCO,
+                margin: [0, 0, 0, 12]
+            });
+        }
         content.push({
-            text: `${pkg.systemName || 'Sistema no informado'}${pkg.systemVersion ? ' v' + pkg.systemVersion : ''}`,
-            fontSize: T.tamano.h1, alignment: 'center', italics: true, color: tb.VS_COLORS.text,
-            margin: [0, 0, 0, 16]
-        });
-        content.push({
-            text: `Paquete ${pkg.code || NO_INFORMADO} · Compilado el ${fechaCorta(ahora.getTime())}`,
-            fontSize: T.tamano.cuerpo, alignment: 'center', color: tb.VS_COLORS.textSoft,
+            text: (pkg.code ? 'Proyecto ' + pkg.code + ' · ' : '') + 'Compilado el ' + fechaCorta(ahora.getTime()),
+            fontSize: K.contratapa.linea, alignment: 'center', color: BLANCO_SUAVE,
             margin: [0, 0, 0, 6]
         });
-        content.push({
-            text: resumirDictamenes(opts.dictamenes).texto,
-            fontSize: T.tamano.cuerpo, bold: true, alignment: 'center', color: tb.VS_COLORS.text,
-            margin: [0, 0, 0, 0]
-        });
+        if (resumirDictamenes(opts.dictamenes).estado !== 'no_disponible') {
+            content.push({
+                text: resumirDictamenes(opts.dictamenes).texto,
+                fontSize: K.contratapa.linea, bold: true, alignment: 'center', color: BLANCO
+            });
+        }
 
         // Las partes propias del Libro (portada, prefacio, glosario, marco, indices) tambien pasan por la sustitucion de
         // glifos que la fuente embebida no cubre (flechas), como los documentos.
         if (typeof VS.sanitizarGlifos === 'function') VS.sanitizarGlifos(content);
 
-        // Fondo: el copyright de la portada (pagina 1) que dibujan los documentos; el resto de las paginas, sin fondo.
-        const origBg = tb.buildBackground ? tb.buildBackground(firstDoc.data) : null;
+        // Fondo: azul solido a sangre en la tapa (pagina 1), en cada caratula de bloque y en la contratapa; en el resto de las paginas, sin fondo.
+        function fondoAzul(tam) {
+            return { absolutePosition: { x: 0, y: 0 }, canvas: [{ type: 'rect', x: 0, y: 0, w: tam.width, h: tam.height, color: K.fondo }] };
+        }
+        function esPaginaAzul(pagina) { return pagina === 1 || !!sepPages[pagina] || (!!finPage && pagina === finPage); }
+        const fondoLibro = function (pagina, tam) { return esPaginaAzul(pagina) ? fondoAzul(tam) : null; };
 
         function pageBreakBefore(currentNode, followingNodesOnPage) {
             // Los nodos del Libro (con id) solo registran su pagina. El resto sigue la regla del PDF individual
@@ -1292,6 +1434,7 @@
             if (!currentNode || !currentNode.id) return T.pageBreakBefore(currentNode || {}, followingNodesOnPage || []);
             const id = currentNode.id;
             const pn = (currentNode.startPosition && currentNode.startPosition.pageNumber) || null;
+            if (pn != null) marcas[id] = pn;     // ultima pagina en que se coloco cada ancla (la del armado definitivo): base de los marcadores
 
             if (id.indexOf('book-pre-') === 0) {
                 if (pn != null) prelimPages[id] = pn;
@@ -1304,6 +1447,10 @@
             }
             if (id === 'book-fin') {
                 if (pn != null) finPage = pn;
+                return false;
+            }
+            if (id.indexOf('book-sep-') === 0) {
+                if (pn != null) sepPages[pn] = parseInt(id.slice('book-sep-'.length), 10);
                 return false;
             }
 
@@ -1343,26 +1490,27 @@
         // === Encabezado y pie del TEMA (los mismos de un documento) ===
         // Encabezado: logo(s), organizacion, titulo del libro y codigo del paquete. No va en la portada del libro ni en la
         // portada de cada documento (igual que en un documento suelto, donde la portada no lleva encabezado).
+        // Ni la tapa, ni las caratulas de bloque, ni la contratapa (paginas azules) llevan encabezado ni pie.
         const organizacion = (pkg.consultant || 'DRP Assurance').toUpperCase() + (branding && branding.name ? ' · ' + branding.name.toUpperCase() : '');
         const empresa = (pkg.consultant || 'DRP Assurance') + (branding && branding.name ? ' / ' + branding.name : '');
         function bookHeader(currentPage) {
-            if (currentPage === 1 || chapterMap[currentPage]) return null;
+            if (esPaginaAzul(currentPage) || chapterMap[currentPage]) return null;
             return T.encabezadoPagina({
                 logos: logosDelLibro(branding),
                 organizacion: organizacion,
-                titulo: 'Libro de Validación — ' + (pkg.systemName || 'Sistema no informado'),
-                codigo: pkg.code || NO_INFORMADO
+                titulo: 'Libro de Validación' + (pkg.systemName ? ' — ' + pkg.systemName : ''),
+                codigo: pkg.code || ''
             });
         }
 
         // Pie: © año organización, el codigo y la version DEL DOCUMENTO de esa pagina (en las del libro, el codigo del paquete),
         // enlace al indice y "Pagina X de N" CONTINUA de todo el PDF.
         function bookFooter(currentPage, pageCount) {
-            if (currentPage === 1) return null;
+            if (esPaginaAzul(currentPage)) return null;
             const chap = (finPage && currentPage >= finPage) ? null : findCurrentChapter(currentPage);
             const codigo = chap
                 ? chap.code + (chap.version ? ' v' + chap.version : '')
-                : 'Libro de Validación ' + (pkg.code || NO_INFORMADO);
+                : 'Libro de Validación' + (pkg.code ? ' ' + pkg.code : '');
             const pie = T.piePagina({
                 anio: pkg.year || ahora.getFullYear(),
                 organizacion: empresa,
@@ -1389,12 +1537,12 @@
             // Mismos layouts con nombre que el PDF individual (VS.tema)
             tableLayouts: T.layouts,
             content: content,
-            background: origBg,
+            background: fondoLibro,
             header: bookHeader,
             footer: bookFooter,
             pageBreakBefore: pageBreakBefore,
             info: {
-                title: `Libro de Validación — ${pkg.code || 'PKG'}`,
+                title: 'Libro de Validación' + (pkg.code ? ' — ' + pkg.code : ''),
                 author: 'DRP Assurance Validation Suite',
                 subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
                 creator: 'DRP Assurance Validation Suite',
@@ -1412,12 +1560,36 @@
         const estados = allDocs.map(d => VS.estadoMarcaAgua(d.data)).filter(e => e !== 'none');
         if (estados.length > 0 && estados.every(e => e === estados[0])) {
             const marca = T.marcaAgua(estados[0]);
-            if (marca) docDef.watermark = marca;
+            // pdfMake dibuja la marca de agua sobre TODAS las paginas, azules incluidas: va en el azul del libro (casi invisible sobre el
+            // azul, un gris azulado tenue sobre el blanco); el texto dice el estado.
+            if (marca) docDef.watermark = Object.assign({}, marca, { color: K.fondo });
         }
         // Exponer los mapas para que el caller pueda leerlos tras el 1er render
         // y pasarlos a la 2da pasada (el pie necesita saber de que documento es cada pagina).
         docDef._chapterMap = chapterMap;
         docDef._prelimPages = prelimPages;
+        docDef._sepPages = sepPages;
+        // Marcadores (panel lateral del visor): bloques como primer nivel y sus documentos debajo, mas las partes preliminares.
+        // Se arma recien cuando el PDF ya esta paginado (ver agregarMarcadores): [{ titulo, pagina, hijos: [...] }].
+        Object.defineProperty(docDef, '_marcadores', { enumerable: false, value: function () {
+            const arbol = [{ titulo: 'Tapa del libro', pagina: 1, hijos: [] }];
+            [['book-pre-control', 'Control de cambios y aprobaciones'], ['book-pre-prefacio', 'Prefacio'], ['book-pre-glosario', 'Glosario de términos'],
+                ['book-pre-marco', 'Marco regulatorio aplicado'], ['book-toc', 'Tabla de contenidos'], ['book-pre-indice', 'Índice maestro'],
+                ['book-pre-firmas', registroSoloNcr(allDocs, opts) ? 'Registro de firmas — etapas NCR' : 'Registro maestro de firmas']]
+                .forEach(par => { if (marcas[par[0]] != null) arbol.push({ titulo: par[1], pagina: marcas[par[0]], hijos: [] }); });
+            bloques.forEach(b => {
+                if (marcas[b.id] == null) return;
+                arbol.push({
+                    titulo: 'Bloque ' + b.n + ' — ' + b.def.titulo, pagina: marcas[b.id],
+                    hijos: b.docs.filter(e => marcas['book-' + e.clave] != null).map(e => {
+                        const sigla = siglaVisible(e.doc);
+                        return { titulo: (sigla ? sigla + ' — ' : '') + getDocTitle(e.doc), pagina: marcas['book-' + e.clave], hijos: [] };
+                    })
+                });
+            });
+            if (marcas['book-fin'] != null) arbol.push({ titulo: 'Fin del libro', pagina: marcas['book-fin'], hijos: [] });
+            return arbol;
+        } });
         // Se leen con getters: las paginas se registran DURANTE el render (pageBreakBefore), despues de armar el docDef.
         Object.defineProperty(docDef, '_tocPage', { get: () => tocPage, enumerable: false }); // pagina del TOC → linkToPage en el pie
         Object.defineProperty(docDef, '_finPage', { get: () => finPage, enumerable: false });
@@ -1541,6 +1713,47 @@
         return saltos;
     }
 
+    // Marcadores del PDF (panel lateral del visor, /Outlines). pdfMake 0.2.7 no los expone, pero arma el PDF con pdfkit, que los trae:
+    // pdfKitDoc.outline.addItem(titulo) crea un marcador con destino en la pagina ACTUAL del documento (lee document.page.dictionary) y,
+    // al cerrar el documento, pdfkit deja el catalogo con /Outlines y /PageMode /UseOutlines (el visor abre con el panel de marcadores).
+    // pdfMake entrega el documento a su callback con todas las paginas ya armadas pero sin cerrar: las que ya bajo a disco estan en
+    // _root.data.Pages.data.Kids y las que siguen en memoria, en _pageBuffer. Para cada marcador se pone como pagina actual un objeto
+    // con el diccionario de la pagina destino. Todo va protegido: si algo de esto no existe en una version de pdfMake, el libro sale
+    // igual, sin marcadores.
+    function agregarMarcadores(kit, arbol) {
+        const kids = kit && kit._root && kit._root.data && kit._root.data.Pages && kit._root.data.Pages.data && kit._root.data.Pages.data.Kids;
+        if (!kit || !kit.outline || typeof kit.outline.addItem !== 'function' || !Array.isArray(kids) || !Array.isArray(kit._pageBuffer)) return 0;
+        const inicio = kit._pageBufferStart || 0;              // paginas ya bajadas a disco; las demas siguen en _pageBuffer
+        const total = inicio + kit._pageBuffer.length;
+        const destino = (n) => (n - 1 < inicio ? kids[n - 1] : (kit._pageBuffer[n - 1 - inicio] || {}).dictionary);
+        const previa = kit.page;
+        let n = 0;
+        const poner = (padre, nodo) => {
+            const dic = nodo.pagina >= 1 && nodo.pagina <= total ? destino(nodo.pagina) : null;
+            if (!dic) return;
+            kit.page = { dictionary: dic };
+            const item = padre.addItem(nodo.titulo);
+            n++;
+            (nodo.hijos || []).forEach(h => poner(item, h));
+        };
+        try { arbol.forEach(nodo => poner(kit.outline, nodo)); } finally { kit.page = previa; }
+        return n;
+    }
+    function conMarcadores(pdfDoc, docDef) {
+        try {
+            if (!pdfDoc || typeof pdfDoc._createDoc !== 'function' || typeof docDef._marcadores !== 'function') return pdfDoc;
+            const crear = pdfDoc._createDoc;
+            pdfDoc._createDoc = function (o, cb) {
+                if (typeof cb !== 'function') return crear.call(this, o, cb);
+                return crear.call(this, o, function (kit) {
+                    try { agregarMarcadores(kit, docDef._marcadores()); } catch (e) { console.warn('[book-builder] sin marcadores:', e); }
+                    cb(kit);
+                });
+            };
+        } catch (e) { console.warn('[book-builder] sin marcadores:', e); }
+        return pdfDoc;
+    }
+
     // Cede el hilo hasta que el navegador pinte (pdfMake arma el PDF de forma síncrona: sin esto el texto de avance
     // que se acaba de poner no llega a verse antes de que la pestaña quede ocupada).
     function cederParaPintar() {
@@ -1617,6 +1830,7 @@
         const opts2 = Object.assign({}, opts, {
             _chapterMap: docDef1._chapterMap,
             _prelimPages: docDef1._prelimPages,
+            _sepPages: docDef1._sepPages,
             _tocPage: docDef1._tocPage,
             _finPage: docDef1._finPage
         });
@@ -1625,13 +1839,13 @@
         const saltosTrasladados = trasladarSaltos(docDef1, docDef);
         console.info(`[book-builder] 2da pasada · ${saltosTrasladados} salto(s) de página heredado(s) de la 1ra`);
 
-        const pkgCode = (packageDocs[0] && packageDocs[0].data && packageDocs[0].data.package && packageDocs[0].data.package.code) || 'PKG';
+        const pkgCode = (opts.proyecto && opts.proyecto.code) || (packageDocs.find(d => d && d.data && d.data.package && d.data.package.code) || { data: { package: {} } }).data.package.code || 'PKG';
         const tomoSuffix = opts.tomo === 1 ? '_TomoI_Ciclo' : opts.tomo === 2 ? '_TomoII_Anexos' : '';
         const fileName = opts.fileName || `Libro_Validacion${tomoSuffix}_${pkgCode}_${fechaLocalISO(new Date())}.pdf`;
 
         return new Promise((resolve, reject) => {
             try {
-                const pdfDoc = pdfMake.createPdf(docDef);
+                const pdfDoc = conMarcadores(pdfMake.createPdf(docDef), docDef);
                 const alFallar = (r) => { if (r && typeof r.catch === 'function') r.catch(reject); };
                 if (opts.openInline && VS.bookPreview && typeof VS.bookPreview.openWithDocDef === 'function') {
                     // Preview inline: reusa el blob ya generado y abre iframe en el modal
@@ -1687,6 +1901,9 @@
     VS.bookBuilder.generate = generate;
     VS.bookBuilder.buildDocDefinition = buildDocDefinition;
     VS.bookBuilder.stats = stats;
+    VS.bookBuilder.armarBloques = armarBloques;
+    VS.bookBuilder.agregarMarcadores = agregarMarcadores;
+    VS.bookBuilder.BLOQUES_DEF = BLOQUES_DEF;
     VS.bookBuilder.PHASE_ORDER = PHASE_ORDER;
     VS.bookBuilder.PHASE_LABELS = PHASE_LABELS;
     VS.bookBuilder.sortPackageDocs = sortPackageDocs;

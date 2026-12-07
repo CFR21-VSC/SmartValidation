@@ -593,11 +593,16 @@
                 unbreakable: true,
                 stack: [
                     { text: sec.fechaSellado ? `Documento sellado el ${sec.fechaSellado}.` : 'Documento sellado.', fontSize: TS.cuerpo, bold: true, color: TC.ok, margin: [0, 8, 0, 4] },
-                    { text: 'Hash del PDF sellado (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
-                    { text: sec.pdfHash || 'No informado', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 5] },
-                    { text: 'Hash del contenido (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
-                    { text: sec.jsonHash || 'No informado', fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 6] },
-                    {
+                    // Un hash que el canal no informa no se imprime (ni se rellena con un texto): solo se listan los que existen.
+                    ...(sec.pdfHash ? [
+                        { text: 'Hash del PDF sellado (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
+                        { text: sec.pdfHash, fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 5] }
+                    ] : []),
+                    ...(sec.jsonHash ? [
+                        { text: 'Hash del contenido (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
+                        { text: sec.jsonHash, fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 6] }
+                    ] : []),
+                    ...((sec.pdfHash || sec.jsonHash) ? [{
                         // Ronda 19 (Codex, 2026-09-20): "por eso es inmodificable" es incorrecto -- un
                         // hash no impide modificar nada, permite DETECTAR una modificación al comparar
                         // contra esta referencia preservada. Corregido para no afirmar una garantía que
@@ -607,7 +612,7 @@
                             + 'Permite DETECTAR una modificación posterior comparándolo contra esta referencia: si el '
                             + 'contenido cambia, el hash recalculado ya no coincide con el que figura arriba.',
                         fontSize: TS.tabla, italics: true, color: C.textSoft, alignment: 'justify', lineHeight: 1.3, margin: [0, 0, 0, 10]
-                    }
+                    }] : [])
                 ]
             });
         } else {

@@ -444,6 +444,20 @@ def test_book_package_preserves_original_sections(drp_with_pin, cliente):
     assert "Propósito" in titles
 
 
+def test_book_package_expone_la_identidad_del_proyecto(drp_with_pin, cliente):
+    """La tapa y el encabezado del libro usan el código legible y el nombre del sistema del proyecto (no «No informado»)."""
+    _seal_document(drp_with_pin, cliente)
+    from app.db import get_db
+    db = get_db()
+    db.execute("UPDATE rf_projects SET project_code=?, system_name=?, partner_name=? WHERE id=?",
+               ("MUE-SIS-001", "Sistema de Muestra", "Cliente de Muestra S. A.", "proj-1"))
+    db.commit()
+    pkg = drp_with_pin.get("/projects/proj-1/book-package").json()
+    assert pkg["proyecto"]["code"] == "MUE-SIS-001"
+    assert pkg["proyecto"]["systemName"] == "Sistema de Muestra"
+    assert pkg["proyecto"]["client"] == "Cliente de Muestra S. A."
+
+
 def test_book_package_requires_drp(cliente):
     cli, _uid = cliente
     r = cli.get("/projects/proj-1/book-package")

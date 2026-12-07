@@ -73,6 +73,7 @@
         tamano: 'A4',
         margenes: margenes,
         ancho: ANCHO_A4,
+        alto: 841.89,
         anchoUtil: anchoUtil,
         anchoTabla: Math.floor(anchoUtil),                   // 511: lo que se reparte entre columnas (CONTENT_WIDTH)
         umbralTitulo: 720                                    // un titulo que empieza mas abajo pasa a la pagina siguiente
@@ -703,8 +704,28 @@
         return !!(actual.headlineLevel && actual.startPosition && actual.startPosition.top > pagina.apaisada.umbralTitulo);
     }
 
+    // ===== Tapa, caratulas de bloque y contratapa del Libro de Validacion =====
+    // Paginas completas en azul solido (el azul de la banda de portada), texto blanco, sobrio: sin dorado ni degradados. El azul a sangre
+    // lo dibuja el `background` del libro; aca van los valores del texto y de la ficha blanca del logo.
+    const caratulaLibro = {
+        fondo: color.primario,
+        texto: color.blanco,
+        textoSuave: '#c7d4e4',            // texto secundario sobre el azul
+        filete: { ancho: 64, grosor: 2 },
+        filetePie: 0.6,                   // filete fino sobre la lista de datos / de documentos
+        logo: { ficha: 92, ancho: 72, respiro: 9 },
+        etiqueta: { fontSize: 11, espaciado: 3 },                 // «DRP ASSURANCE», «BLOQUE N»
+        titulo: { fontSize: 42, interlineado: 1.05 },             // «LIBRO DE VALIDACIÓN»
+        sistema: { fontSize: 20 },
+        sistemaSub: { fontSize: 11 },
+        dato: { rotulo: 7.5, valor: 10, ancho: 130, alto: 24, separacion: 7, espaciado: 1 },
+        bloque: { titulo: 30, descripcion: 11, lista: 10, siglaAncho: 64, rotulo: 7.5, espaciadoRotulo: 1.5 },
+        contratapa: { titulo: 9.5, sistema: 12.5, linea: 8.5 }
+    };
+
     VS.tema = {
         version: 'drp-2026-12',
+        caratulaLibro: caratulaLibro,
         color: color,
         tamano: tamano,
         pagina: pagina,

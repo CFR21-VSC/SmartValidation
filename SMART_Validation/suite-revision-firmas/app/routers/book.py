@@ -445,4 +445,5 @@ def get_book_package(project_id: str, user: dict = Depends(require_drp)):
                 project_meta=project_meta_for_book(db, project_id)),
         })
 
-    return {"ok": True, "documents": package, "skipped_not_sealed": skipped}
+    # `proyecto`: identidad legible del proyecto (codigo, nombre del sistema, cliente) para la tapa y el encabezado del libro.
+    return {"ok": True, "documents": package, "skipped_not_sealed": skipped, "proyecto": project_meta_for_book(db, project_id)}

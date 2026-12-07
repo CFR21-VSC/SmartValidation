@@ -111,9 +111,9 @@ const sellado = (extra) => Object.assign({ doc_type: 'URS', round_status: 'seale
       }, urs, Object.assign({ tomo: 1 }, opts || {}));
       const sinOpts = await textoDe({});
       c.ok(!/SISTEMA VALIDADO|COMPILACI.N EN CURSO/.test(sinOpts), '1.2 el libro no trae "SISTEMA VALIDADO" por defecto');
-      c.ok(/Dictamen no disponible/.test(sinOpts), '1.2 sin dictamenes (Firmas / sin servidor) dice "Dictamen no disponible"');
+      c.ok(!/Dictamen no disponible|DICTAMEN POR PROTOCOLO/.test(sinOpts), '1.2 sin dictamenes (Firmas / sin servidor) la seccion no se imprime ni dice "no disponible"');
       const noConsultado = await textoDe({ dictamenes: { consultado: false, protocolos: [] } });
-      c.ok(/Dictamen no disponible/.test(noConsultado) && !/Confirmado por/.test(noConsultado), '1.2 servidor no consultable: "Dictamen no disponible", sin tabla');
+      c.ok(!/Dictamen no disponible|DICTAMEN POR PROTOCOLO/.test(noConsultado) && !/Confirmado por/.test(noConsultado), '1.2 servidor no consultable: no se imprime la seccion, sin tabla ni veredicto');
       const D1 = { rotulo: 'PIQ-001 · Instalacion', estado: 'vigente', etiqueta: 'Cumple', por: 'Administrador de prueba', cuando: EPOCH_A };
       const D2 = { rotulo: 'POQ-001 · Operacion', estado: 'sin', etiqueta: '', por: '', cuando: 0 };
       const D2ok = { rotulo: 'POQ-001 · Operacion', estado: 'vigente', etiqueta: 'Cumple con observaciones', por: 'Administrador de prueba', cuando: EPOCH_B };
@@ -176,7 +176,7 @@ const sellado = (extra) => Object.assign({ doc_type: 'URS', round_status: 'seale
         return { filas, esperada: fmt(e), fechaCarga: new Date('2020-01-02T03:04:05Z').toLocaleDateString('es-AR'), epRev: fmt(ep) };
       }, docA, docSin, EPOCH_B, EPOCH_REV);
       const fUrs = r.filas.find(f => /URS/.test(f[1])), fVp = r.filas.find(f => /^VP/.test(f[1]));
-      c.ok(fVp && !fVp.some(x => x === r.fechaCarga) && /No informada/.test(fVp[5]), '1.4 Creacion: sin fecha de emision ni de control de cambios dice "No informada" (no la fecha de carga en el navegador) (' + (fVp && fVp[5]) + ')');
+      c.ok(fVp && !fVp.some(x => x === r.fechaCarga) && fVp[5] === '—', '1.4 Creacion: sin fecha de emision ni de control de cambios va un guion, nunca "No informada" ni la fecha de carga en el navegador (' + (fVp && fVp[5]) + ')');
       c.ok(fVp && /Sin aprobar/.test(fVp[6]), '1.4 Aprobacion: sin firmas selladas dice "Sin aprobar" (' + (fVp && fVp[6]) + ')');
       c.ok(fUrs && fUrs[6] === r.esperada && fUrs[6] !== r.epRev, '1.4 Aprobacion: la fecha MAS RECIENTE de las firmas selladas de aprobacion (' + (fUrs && fUrs[6]) + ' / esperada ' + r.esperada + ')');
 
@@ -211,7 +211,7 @@ const sellado = (extra) => Object.assign({ doc_type: 'URS', round_status: 'seale
         return { sin: mk(), conPaquete: mk({ packageVersion: '7.1' }), conOpts: mk({}, { coverVersion: '9.9' }), periodo: mk({}, { periodoCiclo: 'Marzo a Mayo 2026' }) };
       }, urs);
       c.ok(!/\b1\.0\b/.test(r.sin), '1.5 la portada no inventa una version "1.0" del paquete');
-      c.ok(/No informada/.test(r.sin), '1.5 sin dato, la version del paquete dice "No informada"');
+      c.ok(!/No informad|Versi.n del paquete/.test(r.sin), '1.5 sin dato, la version del paquete no se imprime (ni rotulo ni "No informada")');
       c.ok(/7\.1/.test(r.conPaquete) && /9\.9/.test(r.conOpts), '1.5 con dato del paquete o de la portada, lo muestra');
       c.ok(!/Per.odo del ciclo/i.test(r.sin) && /Per.odo del ciclo/i.test(r.periodo) && /Marzo a Mayo 2026/.test(r.periodo), '1.5 sin periodo no se imprime el rotulo; con periodo si');
     }

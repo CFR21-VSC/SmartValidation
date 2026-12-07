@@ -140,8 +140,13 @@ const FIRMANTES = [
         mixto: libro(mixto), borr: libro(borr)
       };
     }, [casos[0][1], casos[1][1], casos[2][1]]);
-    c.ok(wm.aprobIndiv && wm.aprobIndiv.includes('APROBADO') && wm.aprobLibro === wm.aprobIndiv, 'C todos aprobados: el Libro lleva la misma marca de agua APROBADO que la individual');
-    c.ok(wm.revIndiv && wm.revIndiv.includes('REVISI') && wm.revLibro === wm.revIndiv, 'C todos en revision: el Libro lleva la misma marca EN REVISION que la individual');
+    // La marca del Libro es la misma de la individual (texto, tamano, angulo, opacidad) salvo el color: va en el azul del libro para que
+    // no se vea sobre la tapa, las caratulas y la contratapa (pdfMake la dibuja en todas las paginas).
+    const sinColor = (j) => { const o = JSON.parse(j); const col = o.color; delete o.color; return [JSON.stringify(o), col]; };
+    const aprobL = wm.aprobLibro && sinColor(wm.aprobLibro), aprobI = wm.aprobIndiv && sinColor(wm.aprobIndiv);
+    const revL = wm.revLibro && sinColor(wm.revLibro), revI = wm.revIndiv && sinColor(wm.revIndiv);
+    c.ok(wm.aprobIndiv && wm.aprobIndiv.includes('APROBADO') && aprobL && aprobL[0] === aprobI[0] && aprobL[1] === '#1e3a5f', 'C todos aprobados: el Libro lleva la misma marca de agua APROBADO que la individual (en el azul del libro)');
+    c.ok(wm.revIndiv && wm.revIndiv.includes('REVISI') && revL && revL[0] === revI[0] && revL[1] === '#1e3a5f', 'C todos en revision: el Libro lleva la misma marca EN REVISION que la individual (en el azul del libro)');
     c.ok(wm.mixto === null, 'C estados distintos: el Libro no lleva marca de agua global');
     c.ok(wm.borr === null, 'C borradores: sin marca de agua');
     const wmProy = await P.evaluate(async (d) => {
@@ -191,10 +196,11 @@ const FIRMANTES = [
         // numeracion global: "Pagina X de N" en cada pagina salvo la portada, X consecutivo
         let malas = [];
         for (let p = 2; p <= n; p++) {
+          if (/^\s*B ?L ?O ?Q ?U ?E\s+\d/.test(pags[p - 1]) || /FIN DEL LIBRO DE VALIDACI/.test(pags[p - 1])) continue;   // caratulas y contratapa: azules, sin pie
           const mm = /P[aá]gina (\d+) de (\d+)/.exec(pags[p - 1]);
           if (!mm || +mm[1] !== p || +mm[2] !== n) malas.push(p + ':' + (mm ? mm[0] : 'sin numero'));
         }
-        c.ok(malas.length === 0, `D numeracion global "Pagina X de ${n}" consecutiva en todas las hojas (menos la portada)` + (malas.length ? ': ' + malas.slice(0, 4).join(', ') : ''));
+        c.ok(malas.length === 0, `D numeracion global "Pagina X de ${n}" consecutiva en todas las hojas (menos la tapa, las caratulas de bloque y la contratapa)` + (malas.length ? ': ' + malas.slice(0, 4).join(', ') : ''));
         // TOC: pagina real de cada capitulo y de cada preliminar
         const iToc = pags.findIndex(t => /TABLA DE CONTENIDOS/.test(t));
         c.ok(iToc >= 0, 'D existe la tabla de contenidos (pagina ' + (iToc + 1) + ')');
@@ -208,7 +214,7 @@ const FIRMANTES = [
           const enToc = numeroEnToc(new RegExp('\\b' + tipo + ' [\\u2014-] '));
           c.ok(real != null && enToc === real, `D TOC: capitulo ${tipo} figura en la pagina ${enToc} y empieza en la ${real}`);
         }
-        const prelims = [['Portada del libro', 1], ['Control de cambios y aprobaciones del libro', paginaDe(/CONTROL DE CAMBIOS/)], ['Prefacio', paginaDe(/PREFACIO/)], ['Glosario de T', paginaDe(/GLOSARIO/)], ['Marco Regulatorio', paginaDe(/MARCO REGULATORIO/)], ['ndice Maestro', paginaDe(/[ÍI]NDICE MAESTRO\s*$/m, iToc + 1)], ['Registro Maestro de Firmas', paginaDe(/REGISTRO MAESTRO DE FIRMAS/, iToc + 1)]];
+        const prelims = [['Tapa del libro', 1], ['Control de cambios y aprobaciones del libro', paginaDe(/CONTROL DE CAMBIOS/)], ['Prefacio', paginaDe(/PREFACIO/)], ['Glosario de T', paginaDe(/GLOSARIO/)], ['Marco Regulatorio', paginaDe(/MARCO REGULATORIO/)], ['ndice Maestro', paginaDe(/[ÍI]NDICE MAESTRO\s*$/m, iToc + 1)], ['Registro Maestro de Firmas', paginaDe(/REGISTRO MAESTRO DE FIRMAS/, iToc + 1)]];
         for (const [rotulo, real] of prelims) {
           const enToc = numeroEnToc(new RegExp(rotulo));
           c.ok(real != null && enToc === real, `D TOC: "${rotulo}" figura en la pagina ${enToc} y esta en la ${real}`);
@@ -225,7 +231,7 @@ const FIRMANTES = [
 
     // ---------- E. el constructor del Libro ya no duplica el armado ----------
     const src = fs.readFileSync(path.join(M.SV, 'js', 'validation-suite', 'core', 'book-builder.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    c.ok(!/renderTrazabilidadDetallada|\.buildCoverPage\(/.test(src) && (src.match(/buildControlAndApprovalsPage/g) || []).length === 1, 'E book-builder.js no arma la portada ni la trazabilidad de los documentos por su cuenta (solo usa el control de cambios del tema para la pagina 2 del propio libro)');
+    c.ok(!/renderTrazabilidadDetallada|\.buildCoverPage\(/.test(src) && (src.match(/buildControlAndApprovalsPage/g) || []).length === 0, 'E book-builder.js no arma la portada ni la trazabilidad de los documentos por su cuenta (la tapa y la pagina 2 son del propio libro, sin version ni autor inventados)');
     c.ok(/armarContenidoDocumento/.test(src), 'E book-builder.js usa el armado comun (armarContenidoDocumento)');
   } catch (e) { console.log('FALLA excepcion: ' + (e && e.stack || e)); c.fallos++; }
   finally {
