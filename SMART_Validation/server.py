@@ -4193,6 +4193,20 @@ class SyncHandler(BaseHTTPRequestHandler):
                 """, (username, f"Intento fallido {new_attempts}/{_MAX_FAILED_LOGINS}", ip, now))
             return self._send_json(401, {"ok": False, "error": "Credenciales incorrectas"})
 
+        # Los clientes ya no ingresan a SMART Validation (su acceso es por la Suite de Firmas). Se avisa recien con la
+        # credencial correcta (no revela si un usuario existe) y NO se emite sesion. El intento queda en la bitacora.
+        if role == "client":
+            db.execute("UPDATE users SET failed_attempts=0, locked_until=NULL WHERE id=?", (row["id"],))
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (NULL, NULL, ?, 'login_cliente_rechazado', ?, ?, ?)
+            """, (username, "Ingreso rechazado: las cuentas de cliente no ingresan a SMART Validation", ip, now))
+            db.commit()
+            return self._send_json(403, {
+                "ok": False, "code": "cliente_sin_acceso",
+                "error": "Esta cuenta es de cliente y no ingresa a SMART Validation. El acceso de clientes es por la Suite de Firmas.",
+            })
+
         now_login = time.time()
         prev_ip = row["last_login_ip"]
         is_sa   = bool(row["is_superadmin"])

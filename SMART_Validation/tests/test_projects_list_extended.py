@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 import requests
 
+from _permisos_helper import sesion_directa
+
 SERVER_PY = Path(__file__).resolve().parent.parent / "server.py"
 CAMPOS_PREVIOS = {"id", "name", "system_name", "system_type", "gamp_category", "cliente",
                   "partner_logo", "status", "created_by", "created_at", "updated_at"}
@@ -84,7 +86,7 @@ def auth_env():
                         (users[uname], ids[k], "read", now))
         con.commit()
         con.close()
-        yield {"base": base, "ids": ids}
+        yield {"base": base, "ids": ids, "db_path": db_path, "secret": env["AUTH_SECRET_KEY"]}
     finally:
         proc.terminate()
         try:
@@ -143,8 +145,8 @@ def test_auditor_ve_todo_pero_no_recibe_access_count(auth_env):
 def test_cliente_solo_ve_sus_proyectos_sin_access_count(auth_env):
     # modelo nuevo: el cliente quedo fuera de SMART Validation; el listado le responde 403 sin_permiso
     for u in ("cli1", "cli2"):
-        s = requests.Session()
-        assert s.post(f"{auth_env['base']}/auth/login", json={"username": u, "password": PASS}, timeout=15).status_code == 200
+        # los clientes ya no ingresan por /auth/login: sesion preexistente simulada
+        s = sesion_directa(auth_env["base"], auth_env["db_path"], auth_env["secret"], u)
         r = s.get(f"{auth_env['base']}/api/projects", timeout=10)
         assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", r.text
         assert "projects" not in r.json()

@@ -16,6 +16,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv
+from _permisos_helper import sesion_directa
 
 SCRATCH = os.environ.get("SV_SCRATCH_APROB") or (
     os.path.join(tempfile.gettempdir(), "sv_tests_aprob"))
@@ -76,6 +77,8 @@ _SES = {}
 
 def ses(srv, u):
     k = (srv.base, u)
+    if k not in _SES and u == "cli":   # cliente: ya no ingresa por /auth/login; sesion preexistente simulada
+        _SES[k] = sesion_directa(srv.base, srv.db_path, "t" * 40, u)
     if k not in _SES:
         se = requests.Session()
         r = se.post(srv.base + "/auth/login", json={"username": u, "password": CLAVE}, timeout=10)

@@ -22,6 +22,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv
+from _permisos_helper import sesion_directa
 from test_firma_status import BRIDGE_KEY, Firmas, doc as firma_doc, sellado
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -165,6 +166,9 @@ def entorno_auth():
     c.close()
     ses = {}
     for u in ("adm", "aud", "cread", "cnone"):
+        if u.startswith("c"):   # los clientes ya no ingresan por /auth/login: sesion preexistente simulada
+            ses[u] = sesion_directa(s.base, s.db_path, "t" * 40, u)
+            continue
         se = requests.Session()
         r = se.post(s.base + "/auth/login", json={"username": u, "password": PW}, timeout=10)
         assert r.status_code == 200, (u, r.status_code, r.text)

@@ -24,6 +24,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv
+from _permisos_helper import sesion_directa
 
 PA = "proj_1700000000_aaaaaa"     # proyecto A (el del usuario)
 PB = "proj_1700000001_bbbbbb"     # proyecto B (la victima)
@@ -112,6 +113,9 @@ def entorno():
     con.close()
     sesiones = {"sin_sesion": requests.Session()}
     for u in ("adm", "aud", "cread", "csign", "cnone"):   # 5 = tope de logins por minuto por IP
+        if u.startswith("c"):   # los clientes ya no ingresan por /auth/login: sesion preexistente simulada
+            sesiones[u] = sesion_directa(s.base, s.db_path, "t" * 40, u)
+            continue
         se = requests.Session()
         r = se.post(s.base + "/auth/login", json={"username": u, "password": PW}, timeout=10)
         assert r.status_code == 200, (u, r.status_code, r.text)

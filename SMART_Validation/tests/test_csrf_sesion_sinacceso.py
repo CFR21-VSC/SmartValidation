@@ -17,6 +17,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv
+from _permisos_helper import sesion_directa
 
 SCRATCH = os.environ.get("SV_SCRATCH_APROB") or (
     os.path.join(tempfile.gettempdir(), "sv_tests_aprob"))
@@ -52,6 +53,8 @@ _CACHE = {}
 def _ses(s, u):
     """Sesion ya iniciada (una por usuario y servidor: el login tiene limite de intentos por minuto)."""
     k = (s.base, u)
+    if k not in _CACHE and u == "cli":   # cliente: ya no ingresa por /auth/login; sesion preexistente simulada
+        _CACHE[k] = sesion_directa(s.base, s.db_path, "t" * 40, u)
     if k not in _CACHE:
         se, r = _login(s, u)
         assert r.status_code == 200, r.text
@@ -265,7 +268,7 @@ def test_cliente_con_firmas_url_va_a_firmas():
     s = Srv(d, AUTH_SECRET_KEY="t" * 40, FIRMAS_BASE_URL="http://127.0.0.1:9")
     try:
         _siembra(s, [("cli", "client", False)])
-        se, _ = _login(s, "cli")
+        se = sesion_directa(s.base, s.db_path, "t" * 40, "cli")   # el cliente ya no ingresa por /auth/login
         r = se.get(s.base + "/", allow_redirects=False, timeout=10)
         assert r.status_code == 302 and r.headers["Location"] == "http://127.0.0.1:9"
     finally:

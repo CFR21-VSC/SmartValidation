@@ -19,6 +19,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv
+from _permisos_helper import sesion_directa
 from test_firma_status import doc, sellado
 
 BRIDGE_KEY = "test-bridge-key-" + uuid.uuid4().hex
@@ -316,6 +317,8 @@ def con_auth():
 
 
 def _sesion(s, u):
+    if u.startswith("cli"):   # los clientes ya no ingresan por /auth/login: sesion preexistente simulada
+        return sesion_directa(s.base, s.db_path, "t" * 40, u)
     se = requests.Session()
     r = se.post(s.base + "/auth/login", json={"username": u, "password": "clave-de-prueba-1"}, timeout=10)
     assert r.status_code == 200, r.text

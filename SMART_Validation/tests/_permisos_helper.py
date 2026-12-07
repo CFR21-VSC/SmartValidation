@@ -15,6 +15,8 @@ import time
 import uuid
 from pathlib import Path
 
+import requests
+
 PW_PRUEBA = "clave-de-prueba-1"
 SNAPSHOT_MINIMO = {"systemInfo": {}, "tests": [{"id": "t1", "name": "uno"}], "groups": [], "protocols": []}
 
@@ -135,6 +137,21 @@ def cookie_para(db_path, secret, username, *, display=None):
     display: nombre visible a poner en el token (para probar que el servidor ignora el del token)."""
     extra = {"d": display} if display is not None else None
     return {"smart_token": _token(db_path, secret, username, extra)}
+
+
+def sesion_directa(base_url, db_path, secreto, username):
+    """requests.Session con la cookie smart_token ya puesta, sin pasar por /auth/login.
+
+    Existe porque las cuentas de rol cliente ya NO pueden ingresar por /auth/login (403 cliente_sin_acceso).
+    Las pruebas de aislamiento siguen vigilando que una SESION de cliente no lea ni escriba lo ajeno
+    (defensa en profundidad: puede haber una sesion de cliente emitida antes del cambio, o un token con rol
+    cliente), asi que simulan esa sesion preexistente: token firmado como _create_token del servidor
+    (rol y nombre salen de la tabla users) y fila en auth_sessions como hace el login."""
+    from urllib.parse import urlparse
+    se = requests.Session()
+    host = urlparse(base_url).hostname
+    se.cookies.set("smart_token", _token(db_path, secreto, username), domain=host, path="/")
+    return se
 
 
 def cookie_falsificada_dev(db_path, secret, username):

@@ -17,6 +17,7 @@ import pytest
 import requests
 
 from test_hallazgos_servidor import Srv
+from _permisos_helper import sesion_directa
 
 PA = "proj_1700000000_aaaaaa"
 PB = "proj_1700000001_bbbbbb"
@@ -76,6 +77,9 @@ def entorno():
     con.close()
     ses = {"sin_sesion": requests.Session()}
     for u in ("adm", "aud", "cread", "cnone"):
+        if u.startswith("c"):   # los clientes ya no ingresan por /auth/login: sesion preexistente simulada
+            ses[u] = sesion_directa(s.base, s.db_path, "t" * 40, u)
+            continue
         se = requests.Session()
         r = se.post(s.base + "/auth/login", json={"username": u, "password": PW}, timeout=10)
         assert r.status_code == 200, (u, r.status_code, r.text)
