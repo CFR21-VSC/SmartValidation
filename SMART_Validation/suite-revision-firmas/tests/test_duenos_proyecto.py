@@ -410,3 +410,142 @@ def test_cambiar_rol_drp_a_drp_o_no_dueno_no_toca_duenos(proyecto, sa, ana, beto
     assert sa.patch(f"/users/{carla.uid}/role", json={"role": "partner"}).status_code == 200
     assert _owners() == (ana.uid, beto.uid)
     assert len(_events("project_owner_removed")) == 0
+
+
+# ─── Revision independiente: trazabilidad, carrera, dueño no habilitado, correo ───────────
+
+def test_auditoria_incluye_cuenta_del_gestor_y_descarta_valores_invalidos(sa, ana):
+    _push(sender_email="ana-drp@example.com", sender_username="gestor.demo")
+    d = _events("project_owner_auto_assigned")[0]["description"]
+    assert "disparado por la cuenta del gestor gestor.demo" in d and "ana-drp" in d
+    assert "example.com" not in d
+    # sin el campo: igual funciona (compatibilidad), sin la leyenda
+    _push(project_id="p-b", sender_email="ana-drp@example.com")
+    assert "disparado por" not in _events("project_owner_auto_assigned")[1]["description"]
+    # username invalido (control / largo) se descarta, el envio no falla
+    for i, bad in enumerate(["x\x07y", "u" * 81, "a‮b"]):
+        _push(project_id=f"p-bad-{i}", sender_email="ana-drp@example.com", sender_username=bad)
+    for ev in _events("project_owner_auto_assigned")[2:]:
+        assert "disparado por" not in ev["description"]
+    # username solo, sin correo: no asigna dueño
+    _push(project_id="p-solo-user", sender_username="gestor.demo")
+    assert _owners("p-solo-user") == (None, None)
+
+
+def test_ensure_project_auditoria_con_cuenta_del_gestor(sa, ana):
+    r = TestClient(app).put("/bridge/projects/p-ens", headers=BRIDGE,
+                            json={"sender_email": "ana-drp@example.com", "sender_username": "gestor.demo"})
+    assert r.status_code == 200
+    assert "gestor.demo" in _events("project_owner_auto_assigned")[0]["description"]
+
+
+def test_carrera_cuenta_desactivada_entre_lectura_y_alta_no_deja_dueno_invalido(sa, ana, monkeypatch):
+    import app.routers.documents as docs, app.routers.bridge as br
+    stale = {"id": ana.uid, "username": "ana-drp"}   # lectura vieja: la cuenta estaba activa
+    get_db().execute("UPDATE rf_users SET is_active=0 WHERE id=?", (ana.uid,))
+    get_db().commit()
+    monkeypatch.setattr(docs, "find_auto_owner", lambda db, e: stale)
+    monkeypatch.setattr(br, "find_auto_owner", lambda db, e: stale)
+    _push(sender_email="ana-drp@example.com")
+    assert _owners() == (None, None)
+    r = TestClient(app).put("/bridge/projects/p-ens2", headers=BRIDGE, json={"sender_email": "ana-drp@example.com"})
+    assert r.status_code == 200 and _owners("p-ens2") == (None, None)
+    assert _events("project_owner_auto_assigned") == []
+    # control positivo: con la cuenta activa la misma ruta asigna
+    get_db().execute("UPDATE rf_users SET is_active=1 WHERE id=?", (ana.uid,))
+    get_db().commit()
+    _push(project_id="p-ok", sender_email="ana-drp@example.com")
+    assert _owners("p-ok") == (ana.uid, None)
+
+
+def test_carrera_cambio_de_rol_y_superadmin_tampoco(sa, ana, monkeypatch):
+    import app.routers.documents as docs
+    stale = {"id": ana.uid, "username": "ana-drp"}
+    monkeypatch.setattr(docs, "find_auto_owner", lambda db, e: stale)
+    get_db().execute("UPDATE rf_users SET role='partner' WHERE id=?", (ana.uid,))
+    get_db().commit()
+    _push(sender_email="x@example.com")
+    assert _owners() == (None, None)
+    get_db().execute("UPDATE rf_users SET role='drp', is_superadmin=1 WHERE id=?", (ana.uid,))
+    get_db().commit()
+    _push(project_id="p-2", sender_email="x@example.com")
+    assert _owners("p-2") == (None, None)
+
+
+def test_duenos_todos_inactivos_el_superadmin_recupera_gestion_sin_ver_documentos(proyecto, sa, ana, beto, carla):
+    # control: con un dueño activo el superadmin NO gestiona ni lo ve
+    assert sa.get(f"/projects/{P}/signature-book").status_code == 404
+    assert P not in [p["id"] for p in sa.get("/projects").json()["projects"]]
+    db = get_db()
+    db.execute("UPDATE rf_users SET is_active=0 WHERE id=?", (ana.uid,))
+    db.commit()
+    assert sa.get(f"/projects/{P}/signature-book").status_code == 404  # beto sigue activo
+    db.execute("UPDATE rf_users SET role='partner' WHERE id=?", (beto.uid,))
+    db.commit()
+    # ahora ningun dueño es DRP activo: el superadmin gestiona y lo ve en la lista...
+    assert P in [p["id"] for p in sa.get("/projects").json()["projects"]]
+    assert sa.get(f"/projects/{P}/signature-book").status_code == 200
+    assert _set_owners(sa, carla.uid, None).status_code == 200
+    # ...pero sigue sin ver documentos ni firmar
+    assert sa.get(f"/projects/{P}/documents/{D}").status_code == 404
+    db.execute("UPDATE rf_projects SET owner_user_id=?, owner2_user_id=? WHERE id=?", (ana.uid, beto.uid, P))
+    db.commit()
+    assert sa.get(f"/projects/{P}/documents/{D}").status_code == 404
+    assert sa.post(f"/projects/{P}/documents/{D}/close-review", json={"pin": "9999"}).status_code in (403, 404)
+    # un DRP comun sigue sin gestionar
+    assert carla.get(f"/projects/{P}/signature-book").status_code == 404
+
+
+def test_get_owners_muestra_dueno_no_habilitado(proyecto, sa, ana, beto):
+    get_db().execute("UPDATE rf_users SET is_active=0 WHERE id=?", (ana.uid,))
+    get_db().commit()
+    j = sa.get(f"/projects/{P}/owners").json()
+    por_id = {c["id"]: c for c in j["current_owners"]}
+    assert por_id[ana.uid]["enabled"] is False and por_id[ana.uid]["username"] == "ana-drp"
+    assert por_id[beto.uid]["enabled"] is True
+    assert ana.uid not in {c["id"] for c in j["candidates"]}
+    # guardar sin elegir de nuevo al inactivo es rechazado por el servidor (nunca se conserva en silencio)
+    assert _set_owners(sa, ana.uid, beto.uid).status_code == 422
+    assert _owners() == (ana.uid, beto.uid)
+    assert _set_owners(sa, beto.uid, None).status_code == 200
+
+
+def test_profile_guarda_minuscula_y_alta_tambien(sa, beto):
+    assert sa.patch(f"/users/{beto.uid}/profile", json={"email": "Beto.Nuevo@Example.COM"}).status_code == 200
+    assert get_db().execute("SELECT email FROM rf_users WHERE id=?", (beto.uid,)).fetchone()["email"] == "beto.nuevo@example.com"
+    r = sa.post("/users", json={"username": "otro-uno", "email": "Otro.Uno@Example.com", "display_name": "O", "role": "drp"})
+    assert r.status_code == 200
+    assert get_db().execute("SELECT email FROM rf_users WHERE username='otro-uno'").fetchone()["email"] == "otro.uno@example.com"
+    # unicidad sin distinguir mayusculas, en alta y en edicion
+    dup = sa.post("/users", json={"username": "otro-dos", "email": "BETO.NUEVO@example.com", "display_name": "O", "role": "drp"})
+    assert dup.status_code == 409
+    assert sa.patch(f"/users/{beto.uid}/profile", json={"email": "OTRO.uno@example.com"}).status_code == 409
+
+
+def test_profile_carrera_de_unicidad_se_traduce_a_409(sa, ana, beto, monkeypatch):
+    """Si otra escritura ocupa el correo entre el chequeo y el UPDATE, el UNIQUE de la columna
+    (todo se guarda normalizado) produce 409 y no un 500."""
+    import app.routers.users as u
+    real = u.get_db()
+    class Espia:
+        def __init__(self, db): self.db = db
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT id FROM rf_users WHERE LOWER(email)"):
+                self.db.execute("UPDATE rf_users SET email='tomado@example.com' WHERE id=?", (ana.uid,))
+                return self.db.execute("SELECT id FROM rf_users WHERE 1=0")
+            return self.db.execute(sql, params)
+        def __getattr__(self, n): return getattr(self.db, n)
+    monkeypatch.setattr(u, "get_db", lambda: Espia(real))
+    r = sa.patch(f"/users/{beto.uid}/profile", json={"email": "tomado@example.com"})
+    assert r.status_code == 409, r.text
+    assert real.execute("SELECT email FROM rf_users WHERE id=?", (beto.uid,)).fetchone()["email"] == "beto-drp@example.com"
+
+
+def test_interbloqueo_de_postgres_se_traduce_a_409():
+    from app.db import translate_db_error
+
+    class _Exc(Exception):
+        pgcode = "40P01"
+    out = translate_db_error(_Exc("deadlock detected"))
+    assert out is not None and out.status_code == 409 and "reintent" in out.detail
+    assert translate_db_error(ValueError("otro")) is None  # control: no disfraza cualquier error

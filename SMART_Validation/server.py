@@ -2477,8 +2477,22 @@ def _bridge_sender_email(user, db=None) -> str | None:
     return v
 
 
+def _bridge_sender_username(user) -> str | None:
+    """Cuenta del gestor que dispara el envío: el `u` de la sesión YA autenticada (nunca un dato
+    del cuerpo del pedido). Firmas lo guarda solo en el detalle de auditoría. Texto sin
+    caracteres de control/formato y <=80; si no cumple, no se manda."""
+    import unicodedata
+    v = (user or {}).get("u")
+    if not isinstance(v, str):
+        return None
+    v = v.strip()
+    if not v or len(v) > 80 or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in v):
+        return None
+    return v
+
+
 def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None,
-                          sender_email: str | None = None) -> dict:
+                          sender_email: str | None = None, sender_username: str | None = None) -> dict:
     """Empuja el json_data de un documento propio hacia Firmas. El documento tiene que
     existir localmente -- esta función no valida el proyecto/rol, eso queda del lado
     del endpoint que la invoque (Fase 4).
@@ -2518,6 +2532,8 @@ def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None,
         body["project"] = ident
     if sender_email:
         body["sender_email"] = sender_email
+    if sender_username:
+        body["sender_username"] = sender_username
     return _bridge_request("PUT", path, body)
 
 
@@ -2542,14 +2558,17 @@ def _bridge_project_identity(proj_row) -> dict:
     return ident
 
 
-def _bridge_ensure_body(name: str, sender_email: str | None = None) -> dict:
+def _bridge_ensure_body(name: str, sender_email: str | None = None, sender_username: str | None = None) -> dict:
     body = {"display_name": name}
     if sender_email:
         body["sender_email"] = sender_email
+    if sender_username:
+        body["sender_username"] = sender_username
     return body
 
 
-def _bridge_ensure_project(proj_id: str, name: str, sender_email: str | None = None) -> None:
+def _bridge_ensure_project(proj_id: str, name: str, sender_email: str | None = None,
+                           sender_username: str | None = None) -> None:
     """Crea el proyecto en Firmas apenas nace acá, sin esperar al primer documento (pedido
     del usuario 2026-09-19: "lo creamos en Validation, se crea en Firmas"). Dispara en un
     thread daemon, mismo patrón que _send_email -- crear un proyecto tiene que seguir siendo
@@ -2559,7 +2578,7 @@ def _bridge_ensure_project(proj_id: str, name: str, sender_email: str | None = N
     primer documento (ensure_project del lado de Firmas es idempotente)."""
     def _worker():
         path = f"/bridge/projects/{quote(proj_id, safe='')}"
-        result = _bridge_request("PUT", path, _bridge_ensure_body(name, sender_email))
+        result = _bridge_request("PUT", path, _bridge_ensure_body(name, sender_email, sender_username))
         if not result.get("ok"):
             print(f"[bridge] no se pudo crear el proyecto '{proj_id}' en Firmas (no bloqueante): {result.get('error')}")
 
@@ -4650,7 +4669,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             print(f"[DB] Error al crear proyecto: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar el proyecto."})
-        _bridge_ensure_project(proj_id, name, _bridge_sender_email(user, db))
+        _bridge_ensure_project(proj_id, name, _bridge_sender_email(user, db), _bridge_sender_username(user))
         return self._send_json(201, {"ok": True, "id": proj_id, "name": name, "folder_path": folder_path or None})
 
     def _api_project_get(self, proj_id, user):
@@ -5277,7 +5296,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             print(f"[DB] Error al sincronizar documentos: {e}")
             return self._send_json(500, {"ok": False, "error": "Error interno al sincronizar documentos."})
         if is_new_project:
-            _bridge_ensure_project(proj_id, name, _bridge_sender_email(user, db))
+            _bridge_ensure_project(proj_id, name, _bridge_sender_email(user, db), _bridge_sender_username(user))
         # Documentos (compatibilidad con pestañas viejas): cada entrada con `data` dict pasa por _doc_write,
         # una por una y fuera de la transaccion del proyecto (_doc_write abre la suya). Un error de un
         # documento no aborta el resto. Las entradas sin `data` (cliente nuevo) se ignoran.
@@ -7020,7 +7039,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         multi = _multi_firmas_error(db, proj_id, doc_type, "enviar", code)
         if multi:
             return self._send_doc_result(multi)
-        result = _bridge_push_document(proj_id, doc_type, code, _bridge_sender_email(user, db))
+        result = _bridge_push_document(proj_id, doc_type, code, _bridge_sender_email(user, db), _bridge_sender_username(user))
         if not result.get("ok"):
             out = {"ok": False, "error": result.get("error")}
             if result.get("reason"):

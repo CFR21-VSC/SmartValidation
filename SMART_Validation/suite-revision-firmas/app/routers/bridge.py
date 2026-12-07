@@ -22,7 +22,7 @@ from ..audit import log_system_event
 from ..db import get_db
 from ..deps import require_service_token
 from .documents import _list_comments, _upsert_document
-from .projects import _ID_RE, ensure_project, find_auto_owner
+from .projects import _ID_RE, audit_auto_owner, confirmed_auto_owner, ensure_project, find_auto_owner
 
 router = APIRouter(prefix="/bridge/projects/{project_id}/documents", tags=["bridge"])
 
@@ -47,14 +47,33 @@ def _clean_sender_email(v):
     return v
 
 
+def _clean_sender_username(v):
+    """Cuenta del gestor que disparo el envio (solo para el detalle de auditoria). Texto sin
+    caracteres de control/formato, <=80; cualquier otra cosa se descarta (None)."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise ValueError("sender_username debe ser texto")
+    v = v.strip()
+    if not v or len(v) > 80 or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in v):
+        return None
+    return v
+
+
 class EnsureProjectBody(BaseModel):
     display_name: str | None = None  # nombre legible inicial, solo si el proyecto es nuevo acá
     sender_email: str | None = None  # correo de quien dispara el envío (dueño automático al crear)
+    sender_username: str | None = None  # cuenta del gestor que dispara el envío (solo auditoría)
 
     @field_validator("sender_email")
     @classmethod
     def _clean_sender(cls, v):
         return _clean_sender_email(v)
+
+    @field_validator("sender_username")
+    @classmethod
+    def _clean_sender_user(cls, v):
+        return _clean_sender_username(v)
 
 
 @project_router.put("/{project_id}")
@@ -85,12 +104,7 @@ def ensure_project_endpoint(
     db.commit()
     if created:
         log_system_event(actor, "project_created", f"Proyecto vinculado automáticamente desde la Suite Documental", project_id=project_id)
-        if auto_owner:
-            log_system_event(
-                actor, "project_owner_auto_assigned",
-                f"Dueño asignado automáticamente por el puente al crear el proyecto: {auto_owner['username']} [{auto_owner['id']}]",
-                project_id=project_id,
-            )
+        audit_auto_owner(actor, project_id, confirmed_auto_owner(db, project_id, auto_owner), body.sender_username)
     return {"ok": True, "created": created}
 
 
@@ -295,11 +309,17 @@ class PushDocumentBody(BaseModel):
     branding: BrandingBody | None = None  # empresa partner/cliente del proyecto, opcional
     project: ProjectIdentityBody | None = None  # código/nombre/sistema del proyecto, opcional
     sender_email: str | None = None  # correo de quien dispara el envío (dueño automático al crear)
+    sender_username: str | None = None  # cuenta del gestor que dispara el envío (solo auditoría)
 
     @field_validator("sender_email")
     @classmethod
     def _clean_sender(cls, v):
         return _clean_sender_email(v)
+
+    @field_validator("sender_username")
+    @classmethod
+    def _clean_sender_user(cls, v):
+        return _clean_sender_username(v)
 
 
 @router.put("/{doc_type}")
@@ -307,7 +327,7 @@ def push_document(
     project_id: str, doc_type: str, body: PushDocumentBody, actor: dict = Depends(require_service_token),
 ):
     db = get_db()
-    result = _upsert_document(db, project_id, doc_type, body.json_data, actor, sender_email=body.sender_email)
+    result = _upsert_document(db, project_id, doc_type, body.json_data, actor, sender_email=body.sender_email, sender_username=body.sender_username)
     # server.py manda `branding` en TODOS los push, aunque esté vacío -- es la única forma de
     # que una limpieza de logo en Validación se propague acá (si se omitiera cuando no hay
     # logo, esta fila nunca se actualizaba y quedaba con el branding viejo para siempre;

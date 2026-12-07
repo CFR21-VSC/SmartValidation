@@ -66,6 +66,21 @@ def project_has_owner(row) -> bool:
     return bool(row) and (row["owner_user_id"] is not None or row["owner2_user_id"] is not None)
 
 
+def project_has_active_owner(db, row) -> bool:
+    """El proyecto tiene al menos un dueño que hoy puede ejercer como tal: cuenta activa con rol
+    drp. Si todos los dueños quedaron inactivos o dejaron de ser DRP (p. ej. por una carrera),
+    el proyecto se trata como sin dueño para que el superadmin no pierda la gestión. Es SOLO
+    para gestión/listado; ver documentos y firmar siguen dependiendo de is_project_owner."""
+    if not project_has_owner(row):
+        return False
+    ids = [i for i in (row["owner_user_id"], row["owner2_user_id"]) if i is not None]
+    marks = ",".join("?" for _ in ids)
+    hit = db.execute(
+        f"SELECT 1 FROM rf_users WHERE id IN ({marks}) AND is_active=1 AND role='drp' LIMIT 1", tuple(ids)
+    ).fetchone()
+    return bool(hit)
+
+
 def is_superadmin_fresh(db, user: dict) -> bool:
     """Nunca confiar en user['sa'] del token para una decisión de autorización real -- queda
     en el token tal como estaba al loguearse, hasta 12h, aunque is_superadmin se revoque
@@ -174,7 +189,7 @@ def can_see_ownerless_private(db, user: dict, project_id: str) -> bool:
 
 def is_ownerless_private(db, project_id: str) -> bool:
     row = db.execute("SELECT is_private, owner_user_id, owner2_user_id FROM rf_projects WHERE id=?", (project_id,)).fetchone()
-    return bool(row) and bool(row["is_private"]) and not project_has_owner(row)
+    return bool(row) and bool(row["is_private"]) and not project_has_active_owner(db, row)
 
 
 def project_manage_state(db, user: dict, project_id: str) -> str:
@@ -193,7 +208,7 @@ def project_manage_state(db, user: dict, project_id: str) -> str:
     if not row or not row["is_private"]:
         return "ok"
     uid = user.get("uid")
-    if project_has_owner(row):
+    if project_has_active_owner(db, row):
         return "ok" if is_project_owner(row, uid) else "hidden"
     if user.get("r") == "drp" and is_superadmin_fresh(db, user):
         return "ok"

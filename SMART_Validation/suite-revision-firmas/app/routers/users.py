@@ -66,7 +66,12 @@ def create_user(body: CreateUserBody, user: dict = Depends(require_drp)):
         )
 
     db = get_db()
-    existing_email = db.execute("SELECT id FROM rf_users WHERE email=?", (body.email,)).fetchone()
+    # Se guarda SIEMPRE en minuscula y la unicidad se comprueba sin distinguir mayusculas; el
+    # UNIQUE exacto de la columna cubre la carrera entre dos altas/ediciones simultaneas porque
+    # ambas escriben la forma normalizada. (No se agrega indice sobre LOWER(email): una base con
+    # correos legados que difieren solo en mayusculas haria fallar la migracion.)
+    email = str(body.email).strip().lower()
+    existing_email = db.execute("SELECT id FROM rf_users WHERE LOWER(email)=?", (email,)).fetchone()
     if existing_email:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese email")
     existing_username = db.execute("SELECT id FROM rf_users WHERE LOWER(username)=?", (username,)).fetchone()
@@ -75,14 +80,20 @@ def create_user(body: CreateUserBody, user: dict = Depends(require_drp)):
 
     now = time.time()
     user_id = str(uuid.uuid4())
-    db.execute(
-        "INSERT INTO rf_users (id, username, email, display_name, role, is_active, "
-        "created_by, created_at, updated_at) VALUES (?,?,?,?,?,0,?,?,?)",
-        (user_id, username, body.email, body.display_name, body.role, user["u"], now, now),
-    )
+    try:
+        db.execute(
+            "INSERT INTO rf_users (id, username, email, display_name, role, is_active, "
+            "created_by, created_at, updated_at) VALUES (?,?,?,?,?,0,?,?,?)",
+            (user_id, username, email, body.display_name, body.role, user["u"], now, now),
+        )
 
-    token = security.issue_invite(db, user_id, now, config.INVITE_TTL_H * 3600)
-    db.commit()
+        token = security.issue_invite(db, user_id, now, config.INVITE_TTL_H * 3600)
+        db.commit()
+    except Exception as exc:
+        out = translate_db_error(exc, unique=(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese email o nombre de usuario"))
+        if out is None:
+            raise
+        raise out from exc
 
     # Ronda 20 (2026-09-21): token en el fragmento (#), no en el query string -- un fragmento
     # nunca se manda al servidor, así que no queda expuesto en logs de acceso/proxy ni en el
@@ -360,7 +371,7 @@ def update_profile(user_id: str, body: UpdateProfileBody, user: dict = Depends(r
         ).fetchone()
         if not target:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
-        new_email = str(body.email) if body.email is not None else target["email"]
+        new_email = str(body.email).strip().lower() if body.email is not None else target["email"]
         new_name = body.display_name if body.display_name is not None else target["display_name"]
         if body.email is not None:
             clash = db.execute(

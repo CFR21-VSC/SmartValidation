@@ -1076,6 +1076,8 @@ def translate_db_error(exc: BaseException, *, unique: "tuple[int, str] | None" =
     texto = str(exc)
     if code == "55P03":
         return HTTPException(409, "Otra persona está modificando este documento — esperá unos segundos y reintentá")
+    if code == "40P01":  # interbloqueo detectado por Postgres: la transaccion perdedora se reintenta
+        return HTTPException(409, "Otra operación se cruzó con esta — reintentá en unos segundos")
     if not isinstance(exc, INTEGRITY_ERRORS):
         return None
     if unique and (code == "23505" or (code is None and "UNIQUE constraint failed" in texto)):
