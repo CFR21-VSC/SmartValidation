@@ -105,3 +105,94 @@ def test_pull_comments_missing_document_404(client):
         "/bridge/projects/proj-x/documents/NOEXISTE/comments", headers={"X-Bridge-Key": "test-bridge-key"},
     )
     assert r.status_code == 404
+
+# ─── Identidad del proyecto para la carátula del Libro de Firmas ───────────────
+
+KEY = {"X-Bridge-Key": "test-bridge-key"}
+IDENT = {"code": "ABC-SIS-001", "name": "Proyecto Demo", "system_name": "Sistema Demo"}
+
+
+def _push(client, project=None, extra=None, project_id="proj-1"):
+    body = {"json_data": SAMPLE_JSON}
+    if project is not None:
+        body["project"] = project
+    if extra:
+        body.update(extra)
+    return client.put(f"/bridge/projects/{project_id}/documents/HLRA", json=body, headers=KEY)
+
+
+def _row(project_id="proj-1"):
+    from app.db import get_db
+    return get_db().execute(
+        "SELECT project_code, system_name, display_name, partner_name FROM rf_projects WHERE id=?",
+        (project_id,)).fetchone()
+
+
+def test_push_without_project_block_still_works(client):
+    assert _push(client).status_code == 200
+    row = _row()
+    assert row["project_code"] is None and row["system_name"] is None
+
+
+def test_push_stores_project_identity_and_updates_on_resend(client):
+    assert _push(client, IDENT).status_code == 200
+    row = _row()
+    assert (row["project_code"], row["system_name"], row["display_name"]) == ("ABC-SIS-001", "Sistema Demo", "Proyecto Demo")
+    # reenvio: code/system_name se actualizan, el nombre ya puesto no se pisa
+    assert _push(client, {"code": "ABC-SIS-002", "name": "Otro nombre", "system_name": "Sistema 2"}).status_code == 200
+    row = _row()
+    assert (row["project_code"], row["system_name"], row["display_name"]) == ("ABC-SIS-002", "Sistema 2", "Proyecto Demo")
+    # string vacio = el gestor ya no tiene el dato -> se borra; clave ausente no toca
+    assert _push(client, {"code": ""}).status_code == 200
+    row = _row()
+    assert row["project_code"] is None and row["system_name"] == "Sistema 2"
+
+
+def test_push_fills_identity_of_existing_project_without_it(client):
+    """Proyecto que ya existia en Firmas (sin las columnas nuevas pobladas) se completa con el proximo envio."""
+    _push(client)
+    assert _row()["project_code"] is None
+    _push(client, IDENT)
+    assert _row()["project_code"] == "ABC-SIS-001"
+
+
+@pytest.mark.parametrize("bad", [
+    {"code": "x" * 65},
+    {"system_name": "y" * 201},
+    {"name": "z" * 201},
+    {"code": "AB\u202eC-1"},   # caracter bidi de formato
+    {"code": "AB\x07C"},        # control
+    {"code": 123},              # tipo incorrecto
+])
+def test_push_rejects_invalid_identity(client, bad):
+    assert _push(client, bad).status_code == 422
+    from app.db import get_db
+    assert get_db().execute("SELECT 1 FROM rf_projects WHERE id='proj-1'").fetchone() is None
+
+
+def test_identity_is_not_interpreted_as_sql(client):
+    evil = "x'; DROP TABLE rf_projects;--"
+    assert _push(client, {"code": evil}).status_code == 200
+    assert _row()["project_code"] == evil
+
+
+def test_signature_book_exposes_project_meta_and_wrapper_uses_it(client, drp_client):
+    _push(client, IDENT, extra={"branding": {"name": "Empresa Demo", "logo": None}})
+    r = drp_client.get("/projects/proj-1/signature-book")
+    assert r.status_code == 200, r.text
+    meta = r.json()["proyecto"]
+    assert meta == {"projectId": "proj-1", "code": "ABC-SIS-001", "systemName": "Sistema Demo", "client": "Empresa Demo"}
+    from app.routers.book import wrap_signature_book_as_document
+    w = wrap_signature_book_as_document({"firmantes": [], "documentos": []}, "proj-1", project_meta=meta)
+    assert w["package"] == {"code": "ABC-SIS-001", "systemName": "Sistema Demo", "client": "Empresa Demo"}
+    assert w["document"]["code"] == "LIBRO-FIRMAS-ABC-SIS-001"
+    assert w["document"]["extras"] == {"ID interno del proyecto": "proj-1"}
+
+
+def test_signature_book_meta_falls_back_to_display_name_without_system_name(client, drp_client):
+    _push(client, {"name": "Proyecto Demo"})
+    meta = drp_client.get("/projects/proj-1/signature-book").json()["proyecto"]
+    assert meta["systemName"] == "Proyecto Demo" and meta["code"] == ""
+    from app.routers.book import wrap_signature_book_as_document
+    w = wrap_signature_book_as_document({"firmantes": [], "documentos": []}, "proj-1", project_meta=meta)
+    assert w["document"]["code"] == "LIBRO-FIRMAS-proj-1" and "extras" not in w["document"]

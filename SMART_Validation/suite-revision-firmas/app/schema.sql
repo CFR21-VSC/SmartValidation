@@ -334,7 +334,12 @@ CREATE TABLE IF NOT EXISTS rf_projects (
     -- dónde se hace cumplir esto -- NUNCA basta con ocultarlo de un listado, cada endpoint
     -- que devuelve datos de un proyecto puntual tiene que rechazar explícitamente.
     is_private    INTEGER DEFAULT 0,
-    owner_user_id TEXT
+    owner_user_id TEXT,
+    -- Identidad que manda el gestor por el puente (opcional, se actualiza en cada envío):
+    -- código legible del proyecto (p. ej. ABC-SIS-001) y nombre del sistema. Solo para la
+    -- carátula del Libro de Firmas; el `id` sigue siendo la clave.
+    project_code  TEXT,
+    system_name   TEXT
 );
 
 -- Audit trail de SISTEMA — acciones administrativas/operativas (alta de usuarios, accesos,

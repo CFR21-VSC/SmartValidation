@@ -150,24 +150,29 @@
                 firmasAprobacion: d.firmas_aprobacion
             });
         });
+        // Código legible del proyecto (el que usa el gestor). Sin él, el código del documento cae al
+        // id para seguir siendo único, y el «Código de Inventario» no se imprime.
+        const code = projectMeta.code || '';
+        const documento = {
+            titleEs: 'Libro de Firmas',
+            titleEn: 'Signature Book',
+            code: 'LIBRO-FIRMAS-' + (code || projectMeta.projectId || ''),
+            version: 'v1.0',
+            status: 'Proyección generada el ' + new Date().toLocaleDateString('es-AR') + ' — ' + (
+                onlySealed
+                    ? 'incluye solo documentos sellados de este proyecto'
+                    : 'incluye cualquier documento con al menos una firma, sellado o no'
+            )
+        };
+        if (code && projectMeta.projectId) documento.extras = { 'ID interno del proyecto': projectMeta.projectId };
         return {
             type: 'LIBRO_FIRMAS',
             package: {
-                code: projectMeta.code || projectMeta.projectId || '',
+                code: code,
                 systemName: projectMeta.systemName || '',
                 client: projectMeta.client || ''
             },
-            document: {
-                titleEs: 'Libro de Firmas',
-                titleEn: 'Signature Book',
-                code: 'LIBRO-FIRMAS-' + (projectMeta.projectId || ''),
-                version: 'v1.0',
-                status: 'Proyección generada el ' + new Date().toLocaleDateString('es-AR') + ' — ' + (
-                    onlySealed
-                        ? 'incluye solo documentos sellados de este proyecto'
-                        : 'incluye cualquier documento con al menos una firma, sellado o no'
-                )
-            },
+            document: documento,
             matrizAprobaciones: [],
             controlCambios: [],
             secciones: secciones

@@ -365,14 +365,25 @@ def test_python_and_js_wrappers_agree_on_the_same_input():
         ],
     }
     project_id = "contract-test-project"
+    # Con identidad completa y sin ella (proyecto que el gestor todavia no completo).
+    metas = [
+        {"projectId": project_id, "code": "ABC-SIS-001", "systemName": "Sistema Demo", "client": "Empresa Demo"},
+        {"projectId": project_id, "code": "", "systemName": "", "client": ""},
+    ]
+    for project_meta in metas:
+        python_out = _normalize_status(wrap_signature_book_as_document(
+            book_data, project_id, only_sealed=True, project_meta=project_meta))
+        _assert_wrappers_agree(book_data, project_meta, python_out)
 
-    python_out = _normalize_status(wrap_signature_book_as_document(book_data, project_id, only_sealed=True))
 
+def _assert_wrappers_agree(book_data: dict, project_meta: dict, python_out: dict) -> None:
+    import os
     script = "js/validation-suite/templates/_libro_firmas_wrapper_contract.js"
-    project_meta = {"projectId": project_id, "code": project_id, "systemName": "", "client": ""}
+    # El JS que sirve Firmas (esta misma carpeta de trabajo), no el copiado del gestor.
+    static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
     proc = subprocess.run(
         ["node", script, json.dumps(book_data), json.dumps(project_meta), "true"],
-        cwd=r"C:\Users\fjbon\OneDrive\Escritorio\SMART Validation\SMART_Validation",
+        cwd=static_dir,
         capture_output=True, timeout=15,
     )
     proc.stdout = proc.stdout.decode("utf-8")
@@ -392,6 +403,7 @@ def test_python_and_js_wrappers_agree_on_the_same_input():
     for key in ("titleEs", "titleEn", "code", "version"):
         assert python_out["document"][key] == js_out["document"][key]
     assert python_out["document"]["status"] == js_out["document"]["status"]
+    assert python_out["document"].get("extras") == js_out["document"].get("extras")
     assert python_out["matrizAprobaciones"] == js_out["matrizAprobaciones"] == []
     assert python_out["controlCambios"] == js_out["controlCambios"] == []
 

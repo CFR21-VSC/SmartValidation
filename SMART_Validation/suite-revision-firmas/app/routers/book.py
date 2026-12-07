@@ -285,7 +285,27 @@ def build_signature_book_data(db, project_id: str, only_sealed: bool = False) ->
     return {"firmantes": firmantes, "documentos": documentos}
 
 
-def wrap_signature_book_as_document(book_data: dict, project_id: str, only_sealed: bool = False) -> dict:
+def project_meta_for_book(db, project_id: str) -> dict:
+    """Identidad del proyecto para la carátula del Libro de Firmas, solo con datos que Firmas
+    ya guarda (nada inventado): código legible y nombre del sistema que manda el gestor por el
+    puente, nombre legible del proyecto y empresa/cliente. Lo que falta queda en ''."""
+    row = db.execute(
+        "SELECT display_name, partner_name, project_code, system_name FROM rf_projects WHERE id=?",
+        (project_id,),
+    ).fetchone()
+    if not row:
+        return {"projectId": project_id, "code": "", "systemName": "", "client": ""}
+    return {
+        "projectId": project_id,
+        "code": (row["project_code"] or "").strip(),
+        "systemName": (row["system_name"] or row["display_name"] or "").strip(),
+        "client": (row["partner_name"] or "").strip(),
+    }
+
+
+def wrap_signature_book_as_document(
+    book_data: dict, project_id: str, only_sealed: bool = False, project_meta: dict | None = None,
+) -> dict:
     """Envuelve build_signature_book_data() con la forma mínima de un documento GxP
     (package/document/matrizAprobaciones/controlCambios/secciones) para que
     book-builder.js lo trate como CUALQUIER OTRO documento del paquete -- mismo criterio
@@ -322,13 +342,23 @@ def wrap_signature_book_as_document(book_data: dict, project_id: str, only_seale
             "firmasRevision": d["firmas_revision"],
             "firmasAprobacion": d["firmas_aprobacion"],
         })
+    meta = project_meta or {}
+    code = meta.get("code") or ""
+    document = {
+        "titleEs": "Libro de Firmas", "titleEn": "Signature Book",
+        # Código legible del proyecto; sin él (proyecto que el gestor todavía no completó) cae
+        # al id para que el documento siga teniendo un código único.
+        "code": f"LIBRO-FIRMAS-{code or project_id}", "version": "v1.0", "status": estado,
+    }
+    if code:
+        document["extras"] = {"ID interno del proyecto": project_id}
+    # Control de cambios y Matriz de aprobaciones: Firmas no guarda un historial de
+    # generaciones del libro ni una matriz de roles por proyecto, así que van vacíos y el
+    # renderer los omite para LIBRO_FIRMAS (no se imprimen filas vacías).
     return {
         "type": "LIBRO_FIRMAS",
-        "package": {"code": project_id, "systemName": "", "client": ""},
-        "document": {
-            "titleEs": "Libro de Firmas", "titleEn": "Signature Book",
-            "code": f"LIBRO-FIRMAS-{project_id}", "version": "v1.0", "status": estado,
-        },
+        "package": {"code": code, "systemName": meta.get("systemName") or "", "client": meta.get("client") or ""},
+        "document": document,
         "matrizAprobaciones": [],
         "controlCambios": [],
         "secciones": secciones,
@@ -339,7 +369,8 @@ def wrap_signature_book_as_document(book_data: dict, project_id: str, only_seale
 def get_signature_book(project_id: str, user: dict = Depends(require_drp)):
     db = get_db()
     assert_owner_if_private(db, user, project_id)
-    return {"ok": True, **build_signature_book_data(db, project_id)}
+    return {"ok": True, **build_signature_book_data(db, project_id),
+            "proyecto": project_meta_for_book(db, project_id)}
 
 
 @router.get("/book-package")
@@ -409,7 +440,9 @@ def get_book_package(project_id: str, user: dict = Depends(require_drp)):
     if signature_book["documentos"]:
         package.insert(0, {
             "type": "LIBRO_FIRMAS",
-            "data": wrap_signature_book_as_document(signature_book, project_id, only_sealed=True),
+            "data": wrap_signature_book_as_document(
+                signature_book, project_id, only_sealed=True,
+                project_meta=project_meta_for_book(db, project_id)),
         })
 
     return {"ok": True, "documents": package, "skipped_not_sealed": skipped}

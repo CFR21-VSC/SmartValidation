@@ -418,6 +418,7 @@ def _init_db_body(db, schema: str) -> None:
     _migrate_signing_integrity_gaps(db)
     _migrate_add_document_display_order(db)
     _migrate_add_project_privacy(db)
+    _migrate_add_project_identity(db)
     _migrate_signature_consent_history(db)
     _migrate_add_consent_fk(db)
     _migrate_add_review_closed(db)
@@ -808,6 +809,13 @@ def _migrate_add_project_privacy(db) -> None:
     0/NULL en bases existentes = todo lo que ya había sigue siendo "público" (visible para
     cualquier DRP, comportamiento sin cambios)."""
     _add_columns_if_missing(db, "rf_projects", {"is_private": "INTEGER DEFAULT 0", "owner_user_id": "TEXT"})
+
+
+def _migrate_add_project_identity(db) -> None:
+    """Datos de identidad del proyecto que manda el gestor por el puente (código legible del
+    proyecto y nombre del sistema), para la carátula del Libro de Firmas. NULL = el gestor
+    todavía no los mandó (se completan con el próximo envío de un documento)."""
+    _add_columns_if_missing(db, "rf_projects", {"project_code": "TEXT", "system_name": "TEXT"})
 
 
 def _migrate_signature_consent_history(db) -> None:

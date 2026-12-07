@@ -1617,9 +1617,10 @@ async function generateLibroFirmas() {
             throw new Error('Todavía no hay ninguna firma registrada en este proyecto.');
         }
         await ensureEngineLoaded();
-        const wrapped = window.ValidationSuite.libroFirmas.wrapSignatureBookAsDoc(data, { projectId: selectedProject });
+        const wrapped = window.ValidationSuite.libroFirmas.wrapSignatureBookAsDoc(
+            data, Object.assign({}, data.proyecto || {}, { projectId: selectedProject }));
         const blob = await window.ValidationSuite.renderDocument(wrapped, { download: false, openInNewTab: false });
-        window.ValidationSuite.bookPreview.attachBlob(blob, `libro-firmas-${selectedProject}.pdf`, { totalDocs: data.documentos.length });
+        window.ValidationSuite.bookPreview.attachBlob(blob, `libro-firmas-${String((data.proyecto && data.proyecto.code) || selectedProject).replace(/[^A-Za-z0-9._-]+/g, '_')}.pdf`, { totalDocs: data.documentos.length });
     } catch (e) {
         errorBox.textContent = e.message || 'Error al generar el Libro de Firmas.';
         errorBox.classList.add('visible');

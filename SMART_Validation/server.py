@@ -2475,7 +2475,7 @@ def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None) 
         return {"ok": False, "error": "json_data corrupto, no se pudo parsear", "status": 500}
 
     proj_row = db.execute(
-        "SELECT cliente, partner_logo FROM projects WHERE id=?", (proj_id,)
+        f"SELECT {_pcode_sel()}name, system_name, cliente, partner_logo FROM projects WHERE id=?", (proj_id,)
     ).fetchone()
     # Siempre se manda (aunque esté vacío) -- si se omitiera cuando no hay logo, Firmas nunca
     # se enteraba de que se lo sacó y quedaba con el branding viejo para siempre (encontrado
@@ -2489,7 +2489,31 @@ def _bridge_push_document(proj_id: str, doc_type: str, code: str | None = None) 
 
     path = f"/bridge/projects/{quote(proj_id, safe='')}/documents/{quote(doc_type, safe='')}"
     body = {"json_data": content, "branding": branding}
+    ident = _bridge_project_identity(proj_row)
+    if ident:
+        body["project"] = ident
     return _bridge_request("PUT", path, body)
+
+
+def _bridge_project_identity(proj_row) -> dict:
+    """Identidad del proyecto para la carátula del Libro de Firmas: código legible (projects.code,
+    p. ej. ABC-SIS-001), nombre y nombre del sistema. Campos opcionales del lado de Firmas; solo
+    viajan los que existen y son texto (con los mismos largos máximos que valida Firmas), así un
+    dato corrupto nunca hace fallar el envío del documento. code NULL = no evaluado: no se manda."""
+    if not proj_row:
+        return {}
+    import unicodedata
+    ident = {}
+    for key, col, maxlen in (("code", "code", 64), ("name", "name", 200), ("system_name", "system_name", 200)):
+        try:
+            v = proj_row[col]
+        except (KeyError, IndexError):
+            continue
+        if not isinstance(v, str):
+            continue
+        v = "".join(ch for ch in v if unicodedata.category(ch) not in ("Cc", "Cf", "Cs")).strip()[:maxlen].strip()
+        ident[key] = v
+    return ident
 
 
 def _bridge_ensure_project(proj_id: str, name: str) -> None:

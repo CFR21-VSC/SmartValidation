@@ -10,11 +10,12 @@ endpoints de usuario (_upsert_document, _list_comments en documents.py) para no 
 validaciones -- documento sellado, proyecto activo, etc. quedan cubiertas igual acá.
 """
 import time
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from ..audit import log_system_event
 from ..db import get_db
@@ -212,9 +213,54 @@ class BrandingBody(BaseModel):
     logo: str | None = None
 
 
+def _clean_identity_text(v: str | None) -> str | None:
+    """Texto de identidad del proyecto: sin caracteres de control/formato/sustitutos, recortado.
+    Devuelve '' si queda vacío (= borrar el dato). El largo lo limita el modelo (422)."""
+    if v is None:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in v):
+        raise ValueError("caracteres no permitidos")
+    return v.strip()
+
+
+class ProjectIdentityBody(BaseModel):
+    """Identidad del proyecto en el gestor. Todo opcional: un envío sin este bloque (cliente
+    viejo del puente) sigue funcionando igual. String vacío = el gestor no tiene el dato ->
+    se borra; clave ausente / null = no se toca."""
+    code: str | None = Field(default=None, max_length=64)
+    name: str | None = Field(default=None, max_length=200)
+    system_name: str | None = Field(default=None, max_length=200)
+
+    @field_validator("code", "name", "system_name")
+    @classmethod
+    def _clean(cls, v):
+        return _clean_identity_text(v)
+
+
+def _apply_project_identity(db, project_id: str, ident: "ProjectIdentityBody | None") -> None:
+    """Guarda código y nombre del sistema (siempre que vengan) y completa el nombre legible
+    solo si está vacío (un nombre puesto a mano en Firmas no se pisa). SQL parametrizado."""
+    if ident is None:
+        return
+    now = time.time()
+    if ident.code is not None:
+        db.execute("UPDATE rf_projects SET project_code=?, updated_at=? WHERE id=?",
+                   (ident.code or None, now, project_id))
+    if ident.system_name is not None:
+        db.execute("UPDATE rf_projects SET system_name=?, updated_at=? WHERE id=?",
+                   (ident.system_name or None, now, project_id))
+    if ident.name:
+        db.execute(
+            "UPDATE rf_projects SET display_name=?, updated_at=? "
+            "WHERE id=? AND (display_name IS NULL OR display_name='')",
+            (ident.name, now, project_id),
+        )
+
+
 class PushDocumentBody(BaseModel):
     json_data: dict[str, Any]
     branding: BrandingBody | None = None  # empresa partner/cliente del proyecto, opcional
+    project: ProjectIdentityBody | None = None  # código/nombre/sistema del proyecto, opcional
 
 
 @router.put("/{doc_type}")
@@ -234,7 +280,10 @@ def push_document(
             "UPDATE rf_projects SET partner_name=?, partner_logo=?, updated_at=? WHERE id=?",
             (body.branding.name or None, body.branding.logo, time.time(), project_id),
         )
-        db.commit()
+    # Identidad del proyecto (carátula del Libro de Firmas): se actualiza en cada envío, así
+    # los proyectos ya existentes se completan con el próximo reenvío.
+    _apply_project_identity(db, project_id, body.project)
+    db.commit()
     return result
 
 
