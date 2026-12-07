@@ -4512,6 +4512,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, status, payload, comprimir=True):
         """`comprimir=False`: cuerpos que son base64 de imagenes (ya comprimidas): gzip gastaria CPU para casi nada."""
+        self._respondido = True   # lo consulta _leer_cuerpo_agentes para distinguir un JSON null de un error ya respondido
         body = json.dumps(payload).encode("utf-8")
         # Respuestas grandes (snapshot, listados) viajan comprimidas si el cliente lo acepta.
         # Se excluye /auth: nada de sesión/credenciales comprimido junto a texto que el cliente controla.
@@ -7306,6 +7307,15 @@ class SyncHandler(BaseHTTPRequestHandler):
         _bridge_sync_project(proj_id, user, db)
         return self._send_json(200, {"ok": True, "involucrados": lista})
 
+    def _leer_cuerpo_agentes(self, extra=None):
+        """Cuerpo JSON de las rutas de agentes. Devuelve el dato, o None si ya se respondio (error de lectura o un JSON
+        `null`, que _read_json_body tampoco distingue de un error: aca se contesta 400)."""
+        self._respondido = False
+        data = self._read_json_body(max_bytes=_AGENTES_MAX_BODY)
+        if data is None and not self._respondido:
+            self._send_json(400, {"ok": False, "error": "El cuerpo debe ser un objeto JSON.", **(extra or {})})
+        return data
+
     def _api_agente_clasificador_gamp(self, proj_id, user):
         """POST /api/projects/{id}/agentes/clasificador-gamp {descripcion_sistema} -- corre el clasificador GAMP y registra la
         corrida. Propone, nunca escribe en el proyecto. Permiso: usar_ia + acceso al proyecto. Mismo limite por minuto,
@@ -7321,7 +7331,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(429, {"ok": False, "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
         if not _AI_ENABLED:
             return self._send_json(503, {"ok": False, "error": "La generación está deshabilitada en este servidor."})
-        data = self._read_json_body(max_bytes=_AGENTES_MAX_BODY)
+        data = self._leer_cuerpo_agentes({"campo": "descripcion_sistema"})
         if data is None:
             return
         if not isinstance(data, dict):
@@ -7399,10 +7409,11 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _auditar_corrida(self, db, user, proj_id, cid, resultado, categoria, uso, ip):
         """Evento `agente_corrida`: que se corrio y cuanto costo. Nunca lleva el texto de la descripcion."""
-        _auditar(db, user, "agente_corrida", proj_id, None,
-                 f"Corrida {cid} del clasificador GAMP: {resultado}. Categoría propuesta: {categoria or 'ninguna'}. "
-                 f"Modelo: {uso.get('modelo') or '-'}. Tokens: {uso.get('tokens_entrada', 0)}/{uso.get('tokens_salida', 0)}. "
-                 f"Costo USD: {uso.get('costo_usd', 0)}.", ip)
+        if not _auditar(db, user, "agente_corrida", proj_id, None,
+                        f"Corrida {cid} del clasificador GAMP: {resultado}. Categoría propuesta: {categoria or 'ninguna'}. "
+                        f"Modelo: {uso.get('modelo') or '-'}. Tokens: {uso.get('tokens_entrada', 0)}/{uso.get('tokens_salida', 0)}. "
+                        f"Costo USD: {uso.get('costo_usd', 0)}.", ip):
+            print(f"[AGENTES] No se pudo auditar la corrida {cid}")
 
     def _api_agentes_corridas(self, proj_id, user):
         """GET /api/projects/{id}/agentes/corridas -- corridas de agentes de ese proyecto (sin la salida completa)."""
@@ -7427,7 +7438,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
-        data = self._read_json_body(max_bytes=_AGENTES_MAX_BODY)
+        data = self._leer_cuerpo_agentes()
         if data is None:
             return
         if not isinstance(data, dict):
@@ -10147,6 +10158,9 @@ def main():
             print("[FATAL] AUDIT_HMAC_KEY y AUTH_SECRET_KEY no pueden ser iguales en producción.")
             print("[FATAL] Usá claves independientes para auth tokens y audit trail HMAC.")
             sys.exit(1)
+
+    if config._IS_PROD and os.environ.get("AGENTES_GUION", "").strip():
+        print("[AGENTES] AGENTES_GUION está definida pero se ignora en producción: los agentes usan siempre el proveedor real.")
 
     # Crear directorios de datos necesarios
     os.makedirs(DATA_DIR, exist_ok=True)

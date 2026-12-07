@@ -23,6 +23,7 @@ from _permisos_helper import _con, cookie_para, dar_acceso, sembrar_proyecto, se
 from test_hallazgos_servidor import Srv
 from test_agentes_clasificador import DESCRIPCION, salida_buena
 from agentes import arbol_gamp, bitacora, clasificador_gamp
+from agentes import proveedor
 from agentes.proveedor import ProveedorSimulado
 
 SECRET = "g" * 40
@@ -49,7 +50,7 @@ def _servidor(guion, **env):
     for u in ("adm_a", "ana_a", "aud_a"):
         dar_acceso(s.db_path, u, P1)
     dar_acceso(s.db_path, "adm_a", P2)
-    dar_acceso(s.db_path, "adm_b", "ninguno") if False else None   # adm_b: admin sin acceso a ningun proyecto
+    # adm_b: administrador sin acceso a ningun proyecto
     return s, d
 
 
@@ -84,6 +85,16 @@ def srv_proveedor():
 @pytest.fixture(scope="module")
 def srv_sin_clave():
     yield from _fixture_servidor(None)
+
+
+@pytest.fixture(scope="module")
+def srv_auditoria(guia):
+    yield from _fixture_servidor([salida_buena(guia)])
+
+
+@pytest.fixture(scope="module")
+def srv_cuerpos(guia):      # propio: cada POST a la corrida cuenta para el limite por minuto de la IP
+    yield from _fixture_servidor([salida_buena(guia)])
 
 
 @pytest.fixture(scope="module")
@@ -569,6 +580,8 @@ def test_auditoria_de_la_corrida_sin_el_texto_del_caso(srv, corrida_http):
 def test_la_consola_del_servidor_no_tiene_el_texto_del_caso_ni_la_clave(srv, corrida_http):
     salida = srv.output()
     assert len(salida) > 0
+    # control positivo: la captura funciona (el servidor imprime su encabezado al arrancar)
+    assert "Gestor de Evidencias GxP" in salida
     for fragmento in ("programa de gestión de depósito", "planillas de papel", "parámetros estándar", DESCRIPCION[:40], CLAVE_FALSA, "sk-ant"):
         assert fragmento not in salida, fragmento
     assert CLAVE_FALSA not in json.dumps(corrida_http)
@@ -638,3 +651,94 @@ def test_todo_el_sql_nuevo_esta_parametrizado():
                 if "?" in texto:
                     assert len(llamada.args) >= 2, f"{ruta.name}:{llamada.lineno} usa marcadores sin parametros"
     assert leidas >= 8
+
+
+# ================================================================== cuerpo JSON que no es un objeto
+@pytest.mark.parametrize("crudo", ["null", "[1, 2]", "5", '"texto"', "true"])
+def test_cuerpo_json_que_no_es_objeto_da_400_json_en_las_dos_rutas_post(srv_cuerpos, guia, crudo):
+    srv = srv_cuerpos
+    cid, _ = sembrar_corrida(srv, P1, guia)
+    n = n_corridas(srv)
+    se = ses(srv, "adm_a")
+    cab = {"Content-Type": "application/json"}
+    r1 = se.post(f"{srv.base}/api/projects/{P1}/agentes/clasificador-gamp", data=crudo, headers=cab, timeout=10)
+    r2 = se.post(f"{srv.base}/api/projects/{P1}/agentes/corridas/{cid}/decision", data=crudo, headers=cab, timeout=10)
+    for r in (r1, r2):
+        assert r.status_code == 400 and r.json()["ok"] is False, (crudo, r.text)
+    assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None
+
+
+# ================================================================== fallas de la auditoria
+def _renombrar(s, de, a):
+    con = _con(s.db_path)
+    try:
+        con.execute(f"ALTER TABLE {de} RENAME TO {a}")
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_si_la_auditoria_de_la_corrida_falla_se_avisa_en_consola_con_el_id(srv_auditoria):
+    s = srv_auditoria
+    _renombrar(s, "audit_events", "audit_events_guardada")
+    try:
+        r = correr(s, P1, {"descripcion_sistema": DESCRIPCION})
+        assert r.status_code == 200
+        cid = r.json()["corrida_id"]
+    finally:
+        _renombrar(s, "audit_events_guardada", "audit_events")
+    salida = s.output()
+    assert f"No se pudo auditar la corrida {cid}" in salida
+    assert "planillas de papel" not in salida and DESCRIPCION[:40] not in salida
+
+
+def test_si_la_auditoria_de_la_decision_falla_se_vuelve_atras_todo(srv_auditoria, guia):
+    s = srv_auditoria
+    cid, cat = sembrar_corrida(s, P1, guia)
+    poner_gamp(s, P1, "GAMP 3")
+    _renombrar(s, "audit_events", "audit_events_guardada")
+    try:
+        r = decidir(s, P1, cid, {"decision": "modificada", "categoria_final": "5" if cat != "5" else "4",
+                                 "motivo": "Motivo suficientemente largo."})
+        assert r.status_code == 500 and r.json()["ok"] is False
+    finally:
+        _renombrar(s, "audit_events_guardada", "audit_events")
+    f = fila_corrida(s, cid)
+    assert f["decision"] is None and f["categoria_final"] is None and f["decision_usuario"] is None
+    assert gamp_de(s, P1) == "GAMP 3"
+    # control positivo: con la auditoria de vuelta, la misma decision se registra
+    assert decidir(s, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+
+
+# ================================================================== AGENTES_GUION en produccion
+def test_crear_proveedor_en_produccion_ignora_el_guion(monkeypatch, tmp_path):
+    ruta = tmp_path / "guion.json"
+    ruta.write_text("[]", encoding="utf-8")
+    monkeypatch.setenv("AGENTES_GUION", str(ruta))
+    assert proveedor.crear_proveedor("sk-falsa", False).nombre == "simulado"
+    assert proveedor.crear_proveedor("sk-falsa", True).nombre == "anthropic"
+    with pytest.raises(proveedor.ErrorProveedor) as e:                 # en produccion sin clave: error, nunca el simulado
+        proveedor.crear_proveedor("", True)
+    assert e.value.codigo == "sin_clave"
+
+
+def test_servidor_en_produccion_con_guion_avisa_y_no_usa_el_simulado(guia):
+    d = tempfile.mkdtemp(prefix="sv_agentes_prod_")
+    s = None
+    try:
+        ruta = Path(d) / "guion.json"
+        ruta.write_text(json.dumps([salida_buena(guia)]), encoding="utf-8")
+        s = Srv(d, ENV="production", AUTH_SECRET_KEY=SECRET, AUDIT_HMAC_KEY="h" * 40, AGENTES_GUION=str(ruta),
+                ANTHROPIC_API_KEY="")
+        sembrar_usuario(s.db_path, "adm_a", "admin")
+        sembrar_proyecto(s.db_path, P1, "Proyecto prod", creado_por="adm_a")
+        dar_acceso(s.db_path, "adm_a", P1)
+        salida = s.output()
+        assert salida.count("AGENTES_GUION") == 1 and "se ignora" in salida
+        r = correr(s, P1, {"descripcion_sistema": DESCRIPCION})
+        assert r.status_code == 503, r.text                             # sin clave real: no cae al simulado
+        assert fila_corrida(s, r.json()["corrida_id"])["resultado"] == "error_proveedor"
+    finally:
+        if s:
+            s.stop()
+        shutil.rmtree(d, ignore_errors=True)

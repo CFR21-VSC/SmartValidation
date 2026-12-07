@@ -3,7 +3,8 @@ FROM python:3.13-slim
 WORKDIR /app
 
 # Server dependencies (psycopg2 for PostgreSQL when DATABASE_URL is set; openpyxl for the analysis engine's
-# optional execution-Excel check). The analysis engine runs inside the server: no FastAPI/uvicorn/pydantic here.
+# optional execution-Excel check; the anthropic SDK for the AI agents, which brings its own dependencies such as pydantic).
+# The analysis engine runs inside the server: no FastAPI/uvicorn here.
 COPY requirements.txt /tmp/main-req.txt
 RUN pip install --no-cache-dir -r /tmp/main-req.txt
 
