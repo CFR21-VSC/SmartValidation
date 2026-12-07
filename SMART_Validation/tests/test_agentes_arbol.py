@@ -31,11 +31,11 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
     return r
 
 
-def test_guia_tiene_24_preguntas_y_version(guia):
-    assert guia["version"] == "gamp-guia-0.3"
-    assert len(guia["preguntas"]) == 24
+def test_guia_tiene_25_preguntas_y_version(guia):
+    assert guia["version"] == "gamp-guia-0.4"
+    assert len(guia["preguntas"]) == 25
     ids = [p["id"] for p in guia["preguntas"]]
-    assert len(set(ids)) == 24
+    assert len(set(ids)) == 25
 
 
 def test_cargar_guia_valida_referencias(tmp_path):
@@ -115,7 +115,7 @@ def test_reclasificacion_3_a_4(guia):
 
 def test_reclasificacion_4_a_5_por_codigo_a_medida(guia):
     r = arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_avanzada",
-                                  **_conjunto(guia, "5"), Q4_4="si"), guia)
+                                  **_conjunto(guia, "5"), Q4_4="si", Q4_7="no"), guia)
     assert r["categoria"] == "5"
     assert any("Q4_4 = si → pasa de categoría 4 a 5" in f for f in r["recorrido"])
 
@@ -149,7 +149,7 @@ def test_q5_4_ya_no_baja_de_5_a_4_en_la_guia_real(guia):
 
 
 def test_cadena_1_4_5(guia):
-    r = arbol_gamp.calcular(_resp(guia, Q1="plataforma", Q1_2="no", Q4_4="si",
+    r = arbol_gamp.calcular(_resp(guia, Q1="plataforma", Q1_2="no", Q4_4="si", Q4_7="no",
                                   **_conjunto(guia, "5")), guia)
     assert r["categoria"] == "5"
 
@@ -197,7 +197,7 @@ def test_valor_invalido_levanta_error(guia):
 def test_guia_es_json_utf8_valido():
     ruta = os.path.join(os.path.dirname(arbol_gamp.__file__), "guia_gamp.json")
     with open(ruta, encoding="utf-8") as f:
-        assert json.load(f)["version"] == "gamp-guia-0.3"
+        assert json.load(f)["version"] == "gamp-guia-0.4"
 
 
 # ---------------------------------------------------------------- guía 0.3
@@ -225,10 +225,10 @@ def test_q1_tiene_la_opcion_equipo_y_q2_los_textos_nuevos(guia):
     assert "equipo con software embebido" in por_id["Q2"]["texto"]
 
 
-INFORMATIVAS = {"Q1_1", "Q1_3", "Q1_4", "Q3_2", "Q3_3", "Q4_3", "Q4_5", "Q5_1", "Q5_2", "Q5_4", "Q5_6"}
+INFORMATIVAS = {"Q1_1", "Q1_3", "Q1_4", "Q3_2", "Q3_3", "Q4_3", "Q4_5", "Q4_7", "Q5_1", "Q5_2", "Q5_4", "Q5_6"}
 
 
-def test_las_once_preguntas_informativas(guia):
+def test_las_doce_preguntas_informativas(guia):
     assert {p["id"] for p in guia["preguntas"] if p.get("informativa")} == INFORMATIVAS
 
 
@@ -261,3 +261,70 @@ def test_enunciados_en_positivo_y_reglas_invertidas(guia):
     r = arbol_gamp.calcular(_resp(guia, Q1="herramienta", **_conjunto(guia, "4"), Q3_4="si"), guia)
     assert r["categoria"] == "4"
     assert not [p["id"] for p in guia["preguntas"] if p["tipo"] == "si_no" and "NO " in p["texto"]]
+
+
+# ---------------------------------------------------------------- guía 0.4: código en un componente aparte (Q4_7)
+AVISO_COMPONENTE = {"codigo": "componente_aparte", "mensaje": (
+    "Hay código o lógica a medida en un componente separado del sistema principal. Ese componente se clasifica "
+    "aparte (normalmente categoría 5); la categoría informada corresponde al sistema principal.")}
+
+
+def _servicio_configurado(guia, q47, q44="si"):
+    return arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_avanzada",
+                                     **_conjunto(guia, "4", Q4_4=q44, Q4_7=q47)), guia)
+
+
+def test_q4_7_es_informativa_de_la_categoria_4_y_la_regla_tiene_salvo(guia):
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    assert por_id["Q4_7"]["tipo"] == "si_no" and por_id["Q4_7"]["informativa"] is True
+    assert por_id["Q4_7"]["categoria"] == "4" and "Q4_7" in guia["conjuntos"]["4"]
+    regla = [x for x in guia["reclasificaciones"] if x["pregunta"] == "Q4_4"][0]
+    assert regla["salvo"] == {"pregunta": "Q4_7", "respuesta": "si"}
+
+
+def test_q4_4_si_y_q4_7_no_reclasifica_a_5_como_antes(guia):
+    r = arbol_gamp.calcular(_resp(guia, Q1="software", Q2="config_avanzada", **_conjunto(guia, "5"), Q4_4="si", Q4_7="no"), guia)
+    assert r["resultado"] == "propuesta" and r["categoria"] == "5" and r["avisos"] == []
+
+
+def test_q4_4_si_y_q4_7_si_no_reclasifica_deriva_y_avisa(guia):
+    r = _servicio_configurado(guia, "si")
+    assert r["resultado"] == "requiere_humano" and r["categoria"] == "4"
+    assert r["avisos"] == [AVISO_COMPONENTE]
+    assert r["faltantes"] == []
+    assert any("Q4_7 = si" in f and "no se reclasifica" in f for f in r["recorrido"])
+
+
+def test_q4_4_si_y_q4_7_sin_dato_deriva_con_q4_7_en_faltantes(guia):
+    r = _servicio_configurado(guia, "sin_dato")
+    assert r["resultado"] == "requiere_humano" and r["categoria"] == "4"
+    assert "Q4_7" in r["faltantes"] and r["avisos"] == []
+
+
+def test_con_q4_4_no_la_q4_7_no_influye(guia):
+    for q47 in ("si", "no", "sin_dato"):
+        r = _servicio_configurado(guia, q47, q44="no")
+        assert r["resultado"] == "propuesta" and r["categoria"] == "4" and r["avisos"] == []
+        assert r["faltantes"] == []
+
+
+def test_q4_7_no_cuenta_en_el_apoyo(guia):
+    a = _servicio_configurado(guia, "no", q44="no")["apoyo"]
+    assert a == _servicio_configurado(guia, "si", q44="no")["apoyo"] == _servicio_configurado(guia, "sin_dato", q44="no")["apoyo"]
+
+
+def test_el_salvo_tambien_rige_si_se_llega_a_la_4_por_otra_regla(guia):
+    r = arbol_gamp.calcular(_resp(guia, Q1="plataforma", **_conjunto(guia, "4", Q4_4="si", Q4_7="si"), Q1_5="si"), guia)
+    assert r["categoria"] == "4" and r["resultado"] == "requiere_humano" and r["avisos"] == [AVISO_COMPONENTE]
+
+
+def test_guia_con_salvo_sobre_pregunta_inexistente_es_invalida(guia):
+    mala = json.loads(json.dumps(guia))
+    mala["reclasificaciones"][-1]["salvo"] = {"pregunta": "Z9", "respuesta": "si"}
+    with pytest.raises(ValueError):
+        arbol_gamp.validar_guia(mala)
+
+
+def test_los_resultados_de_error_del_arbol_traen_avisos_vacios(guia):
+    r = arbol_gamp.calcular(_resp(guia), guia)
+    assert r["resultado"] == "requiere_humano" and r["avisos"] == []

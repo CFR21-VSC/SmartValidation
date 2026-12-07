@@ -14,7 +14,7 @@ _CIERRE = re.compile(r"</\s*descripcion_sistema\s*>", re.IGNORECASE)
 def texto_sistema(guia: dict) -> str:
     """Plantilla fija + bloque de preguntas en el orden de la guía (determinístico para que el caché sirva)."""
     with open(_RUTA_PROMPT, encoding="utf-8") as f:
-        plantilla = f.read().rstrip("\n")
+        plantilla = f.read().rstrip("\n").replace("{N_PREGUNTAS}", str(len(guia["preguntas"])))
     lineas = []
     for p in guia["preguntas"]:
         if p["tipo"] == "opcion":
@@ -32,10 +32,10 @@ def _mensaje_usuario(descripcion: str) -> str:
 
 
 def _resultado(estado_resultado, *, categoria=None, respuestas=None, recorrido=None, faltantes=None, apoyo=None,
-               error=None, uso):
+               avisos=None, error=None, uso):
     return {"estado": "BORRADOR_PENDIENTE_QA", "resultado": estado_resultado, "categoria_propuesta": categoria,
             "respuestas": respuestas or [], "recorrido": recorrido or [], "faltantes": faltantes or [],
-            "apoyo": apoyo, "error": error, "uso": uso}
+            "apoyo": apoyo, "avisos": avisos or [], "error": error, "uso": uso}
 
 
 def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dict:
@@ -82,7 +82,7 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         if not fallidos:
             break
         usuario = (base + "\n\nTu respuesta anterior tuvo campos inválidos: " + ", ".join(fallidos)
-                   + ". Contestá de nuevo las 24 preguntas corrigiéndolos; la cita debe copiarse textual de la descripción.")
+                   + f". Contestá de nuevo las {len(guia['preguntas'])} preguntas corrigiéndolos; la cita debe copiarse textual de la descripción.")
     else:
         return _resultado("error_contrato", uso=cerrar(), error={
             "codigo": "contrato", "mensaje": "El modelo no devolvió un formulario válido; derivar a QA.",
@@ -92,4 +92,5 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
     return _resultado(calculo["resultado"], categoria=calculo["categoria"],
                       respuestas=[validas[p["id"]] for p in guia["preguntas"]],
                       recorrido=calculo["recorrido"], faltantes=calculo["faltantes"], apoyo=calculo["apoyo"],
+                      avisos=calculo["avisos"],
                       uso=cerrar())

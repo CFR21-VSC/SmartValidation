@@ -275,13 +275,20 @@ def test_importar_el_paquete_no_importa_el_sdk():
 
 
 # --------------------------------------------------------- prompt
-def test_texto_sistema_es_deterministico_y_lista_las_24(guia):
+def test_texto_sistema_es_deterministico_y_lista_las_25(guia):
     a = clasificador_gamp.texto_sistema(guia)
     assert a == clasificador_gamp.texto_sistema(guia)
     for p in guia["preguntas"]:
         assert p["id"] in a
     assert "<descripcion_sistema>" in a
     assert "sin_dato" in a
+    assert f"Contestá las {len(guia['preguntas'])} preguntas" in a and "{" not in a.split("Formulario")[0]
+
+
+def test_el_reintento_pide_la_cantidad_actual_de_preguntas(guia):
+    p = ProveedorSimulado([salida_buena(guia, Q1={"opcion": "otra"}), salida_buena(guia)])
+    clasificador_gamp.clasificar(DESCRIPCION, p)
+    assert f"las {len(guia['preguntas'])} preguntas" in p.usuarios[1]
 
 
 # ------------------------------------------------------ orquestación
@@ -297,7 +304,7 @@ def test_camino_feliz(guia):
     assert r["faltantes"] == [] and r["recorrido"]
     uso = r["uso"]
     assert uso["modelo"] == "claude-sonnet-5-5" and uso["proveedor"] == "simulado" and uso["intentos"] == 1
-    assert uso["version_guia"] == "gamp-guia-0.3"
+    assert uso["version_guia"] == "gamp-guia-0.4"
     assert re.fullmatch(r"[0-9a-f]{12}", uso["version_prompt"])
     assert uso["costo_usd"] == config.costo_usd(uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"])
     assert uso["latencia_ms"] >= 0
@@ -427,3 +434,22 @@ def test_nada_del_texto_del_caso_se_imprime(guia, capsys):
     clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([{"_error": "limite"}]))
     cap = capsys.readouterr()
     assert "programa de gestión" not in cap.out + cap.err
+
+
+def test_la_salida_trae_avisos_y_en_errores_van_vacios(guia):
+    ok = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(guia)]))
+    assert ok["avisos"] == []
+    mala = salida_buena(guia, Q1={"opcion": "otra"})
+    err = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([mala, mala]))
+    assert err["resultado"] == "error_contrato" and err["avisos"] == []
+
+
+def test_validar_salida_exige_todas_las_preguntas_de_la_guia_y_el_esquema_las_lista(guia):
+    nuevas = [p["id"] for p in guia["preguntas"] if p["id"] in ("Q4_7", "Q2_MIN", "Q2_MAX")]
+    assert "Q4_7" in nuevas
+    esquema = contrato_gamp.esquema_salida(guia)
+    assert esquema["properties"]["respuestas"]["items"]["properties"]["pregunta_id"]["enum"] == [p["id"] for p in guia["preguntas"]]
+    s = salida_buena(guia)
+    s["respuestas"] = [f for f in s["respuestas"] if f["pregunta_id"] != "Q4_7"]
+    validas, fallidos = contrato_gamp.validar_salida(json.dumps(s), guia, DESCRIPCION)
+    assert fallidos == ["respuestas[Q4_7]"] and len(validas) == len(guia["preguntas"]) - 1

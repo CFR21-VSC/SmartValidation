@@ -24,6 +24,11 @@ def validar_guia(guia: dict) -> dict:
             raise ValueError(f"reclasificación sobre una pregunta inexistente: {regla['pregunta']}")
         if regla["pregunta"] in informativas:
             raise ValueError(f"una pregunta informativa no puede disparar una reclasificación: {regla['pregunta']}")
+        # El "salvo" es una condición de la regla, no la pregunta que la dispara: puede ser informativa
+        # (no cuenta en el apoyo), pero tiene que existir.
+        salvo = regla.get("salvo")
+        if salvo is not None and salvo.get("pregunta") not in conocidos:
+            raise ValueError(f"el salvo de una reclasificación apunta a una pregunta inexistente: {salvo.get('pregunta')}")
     return guia
 
 
@@ -40,9 +45,14 @@ def _valores_validos(pregunta: dict) -> set:
     return base | {SIN_DATO}
 
 
-def _humano(categoria, recorrido, faltantes, apoyo):
+def _humano(categoria, recorrido, faltantes, apoyo, avisos=None):
     return {"resultado": "requiere_humano", "categoria": categoria, "recorrido": recorrido,
-            "faltantes": faltantes, "apoyo": apoyo}
+            "faltantes": faltantes, "apoyo": apoyo, "avisos": avisos or []}
+
+
+AVISO_COMPONENTE_APARTE = {"codigo": "componente_aparte", "mensaje": (
+    "Hay código o lógica a medida en un componente separado del sistema principal. Ese componente se clasifica "
+    "aparte (normalmente categoría 5); la categoría informada corresponde al sistema principal.")}
 
 
 def calcular(respuestas: dict, guia: dict) -> dict:
@@ -80,6 +90,8 @@ def calcular(respuestas: dict, guia: dict) -> dict:
 
     visitadas = {actual}
     faltantes: list = []
+    avisos: list = []
+    derivar = False   # una regla no se aplicó por su "salvo": la decisión es de una persona
     cambio = True
     while cambio:
         cambio = False
@@ -93,6 +105,23 @@ def calcular(respuestas: dict, guia: dict) -> dict:
                 continue
             if valor != regla["respuesta"]:
                 continue
+            salvo = regla.get("salvo")
+            if salvo is not None and regla["a"] not in visitadas:
+                v_salvo = r[salvo["pregunta"]]
+                if v_salvo == salvo["respuesta"]:
+                    recorrido.append(f"{regla['pregunta']} = {valor} llevaría a la categoría {regla['a']}, pero "
+                                     f"{salvo['pregunta']} = {v_salvo} (el código a medida está en un componente aparte) "
+                                     "→ no se reclasifica y se deriva a una persona")
+                    derivar = True
+                    if AVISO_COMPONENTE_APARTE not in avisos:
+                        avisos.append(AVISO_COMPONENTE_APARTE)
+                    continue
+                if v_salvo == SIN_DATO:
+                    recorrido.append(f"{regla['pregunta']} = {valor} llevaría a la categoría {regla['a']}, pero "
+                                     f"{salvo['pregunta']} sin dato → no se puede decidir y se deriva a una persona")
+                    if salvo["pregunta"] not in faltantes:
+                        faltantes.append(salvo["pregunta"])
+                    continue
             if regla["a"] in visitadas:
                 recorrido.append(f"{regla['pregunta']} = {valor} llevaría a la categoría {regla['a']}, "
                                  "ya visitada → se ignora")
@@ -117,7 +146,7 @@ def calcular(respuestas: dict, guia: dict) -> dict:
     recorrido.append(f"Categoría {actual}: sobre {len(contadas)} preguntas contadas, {apoyo['a_favor']} respuestas a favor, "
                      f"{apoyo['en_contra']} en contra, {apoyo['sin_dato']} sin dato")
 
-    if faltantes or apoyo["sin_dato"] * 2 > len(contadas) or apoyo["en_contra"] > apoyo["a_favor"]:
-        return _humano(actual, recorrido, faltantes, apoyo)
+    if derivar or faltantes or apoyo["sin_dato"] * 2 > len(contadas) or apoyo["en_contra"] > apoyo["a_favor"]:
+        return _humano(actual, recorrido, faltantes, apoyo, avisos)
     return {"resultado": "propuesta", "categoria": actual, "recorrido": recorrido,
-            "faltantes": faltantes, "apoyo": apoyo}
+            "faltantes": faltantes, "apoyo": apoyo, "avisos": avisos}
