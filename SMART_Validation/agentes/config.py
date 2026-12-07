@@ -1,0 +1,26 @@
+"""Configuración de los agentes: modelos permitidos, precios y topes."""
+import os
+
+MODELOS = {  # USD por millón de tokens (entrada, salida). Verificar precios antes de producción.
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+}
+MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5"}
+ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low"}
+MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000}
+DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
+FUNDAMENTO_MAX, CITA_MAX = 300, 200
+
+
+def modelo_de(agente: str) -> str:
+    """El modelo de la tabla; la variable AGENTE_<AGENTE>_MODELO lo cambia solo si el valor está permitido."""
+    cambio = os.environ.get(f"AGENTE_{agente.upper()}_MODELO", "").strip()
+    if cambio in MODELOS:
+        return cambio
+    return MODELO_POR_AGENTE[agente]
+
+
+def costo_usd(modelo: str, tokens_entrada: int, tokens_salida: int) -> float:
+    precio_entrada, precio_salida = MODELOS[modelo]
+    return round((tokens_entrada * precio_entrada + tokens_salida * precio_salida) / 1_000_000, 6)
