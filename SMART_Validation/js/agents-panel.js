@@ -154,6 +154,7 @@
         if (status === 409 && (d.reason === 'categoria_cambio' || d.reason === 'requiere_confirmacion')) {
             return { texto: 'La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a confirmar.', accion: 'recargar_categoria', vigente: typeof d.vigente === 'string' ? d.vigente : null };
         }
+        if (status === 409 && d.reason === 'corrida_desactualizada') return { texto: 'Esta corrida ya no es la vigente. Volvé a clasificar.', accion: 'recargar_corrida', vigente: null };
         if (status === 409) return { texto: 'Esta corrida ya tenía una decisión registrada.', accion: 'recargar_corrida', vigente: null };
         if (status === 400 && typeof d.error === 'string') return { texto: d.error, accion: 'ninguna', vigente: null };
         if (status === 403) return { texto: 'No tenés permiso para decidir en este proyecto.', accion: 'ninguna', vigente: null };
@@ -238,15 +239,14 @@
 
     /**
      * Si a esta corrida se le ofrecen los botones de decisión: sin decisión, con propuesta, hecha con la descripción de ahora y
-     * la más reciente que tuvo propuesta (las anteriores quedan para leer). Sin lista cargada, o con una corrida que todavía no
-     * está en ella, se decide por la huella sola. El servidor acepta más que esto (no mira la antigüedad ni la huella).
+     * la más reciente de todas (las anteriores quedan para leer). Sin lista cargada, o con una corrida que todavía no está en
+     * ella, se decide por la huella sola. Es la misma regla que aplica el servidor para aceptar o modificar (409 corrida_desactualizada).
      */
     function puedeDecidir(corrida, shaDescripcion, corridas) {
         if (!corrida || corrida.decision || !esPendienteDeDecision(corrida.resultado)) return false;
         if (corrida.huella && shaDescripcion && corrida.huella !== shaDescripcion) return false;
         if (Array.isArray(corridas) && corridas.some(function (c) { return c.id === corrida.id; })) {
-            const ultima = corridas.find(function (c) { return esPendienteDeDecision(c.resultado); });
-            return !!ultima && ultima.id === corrida.id;
+            return corridas[0].id === corrida.id;   // la lista viene de la más nueva a la más vieja
         }
         return true;
     }

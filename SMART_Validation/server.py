@@ -7728,6 +7728,18 @@ class SyncHandler(BaseHTTPRequestHandler):
                 if not row:
                     db.execute("ROLLBACK")
                     return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                # Solo se acepta o modifica la corrida vigente: la mas reciente del proyecto para este agente y hecha con la
+                # descripcion que el proyecto tiene ahora. Se mira dentro de la transaccion y antes de escribir; rechazar no
+                # pasa por aca (no toca el proyecto).
+                huella_actual = None
+                descripcion_actual = _ag_proyecto.leer_descripcion(db, proj_id)
+                if isinstance(descripcion_actual, str) and descripcion_actual:
+                    huella_actual = _ag_proyecto.huella(descripcion_actual)
+                if (_ag_bitacora.ultima_corrida_id(db, proj_id, corrida["agente"]) != corrida_id
+                        or huella_actual is None or corrida["entrada_sha256"] != huella_actual):
+                    db.execute("ROLLBACK")
+                    return self._send_json(409, {"ok": False, "reason": "corrida_desactualizada",
+                                                 "error": "Esta corrida ya no es la vigente: hay otra más reciente o la descripción cambió. Volvé a clasificar."})
                 anterior = row["gamp_category"]
                 # no pisar: se evalua con la categoria leida dentro de la transaccion y ANTES de consumir la decision
                 vigente = _ag_proyecto.valor_vigente(anterior)

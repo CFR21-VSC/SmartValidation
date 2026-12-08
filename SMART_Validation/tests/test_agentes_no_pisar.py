@@ -128,11 +128,11 @@ def test_falta_categoria_vigente_vista_400_pero_no_en_rechazada(srv, guia, extra
 
 
 def test_dos_decisiones_simultaneas_con_vigente_distinta_gana_una(srv, guia):
-    cid1, cat1 = sembrar_corrida(srv, P1, guia)
-    cid2, _ = sembrar_corrida(srv, P1, guia)
+    # solo la corrida vigente (la más reciente) se puede decidir: las dos decisiones compiten por la misma corrida
+    cid2, cat1 = sembrar_corrida(srv, P1, guia)
     vig = otra(cat1)
     poner_gamp(srv, P1, f"GAMP {vig}")
-    cuerpos = [(cid1, {"decision": "aceptada", "categoria_final": cat1}),
+    cuerpos = [(cid2, {"decision": "aceptada", "categoria_final": cat1}),
                (cid2, {"decision": "modificada", "categoria_final": otra(cat1, vig), "motivo": MOTIVO})]
     resultados, barrera = [], threading.Barrier(len(cuerpos))
 
@@ -151,7 +151,8 @@ def test_dos_decisiones_simultaneas_con_vigente_distinta_gana_una(srv, guia):
     assert perdedora[1].json()["reason"] == "categoria_cambio"
     assert gamp_de(srv, P1) == f"GAMP {ganadora[1]['categoria_final']}"
     assert origen_de(srv)["gamp_origen"] == f"corrida:{ganadora[0]}"
-    assert fila_corrida(srv, perdedora[0])["decision"] is None      # el 409 por categoría no consumió la corrida perdedora
+    fila = fila_corrida(srv, cid2)
+    assert fila["decision"] == ganadora[1]["decision"] and fila["categoria_final"] == ganadora[1]["categoria_final"]   # la perdedora no escribió nada
 
 
 def test_get_proyecto_expone_el_origen_de_la_categoria(srv, guia):

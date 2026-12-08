@@ -125,6 +125,8 @@ if (mensajeDeDecision) {
   ok(c.accion === 'recargar_categoria' && c.vigente === 'GAMP 5' && /cambió/.test(c.texto), 'mensajeDeDecision: 409 categoria_cambio recarga la categoria');
   const q = mensajeDeDecision(409, { reason: 'requiere_confirmacion', vigente: 'GAMP 3', nueva: 'GAMP 4' });
   ok(q.accion === 'recargar_categoria' && q.vigente === 'GAMP 3', 'mensajeDeDecision: 409 requiere_confirmacion tambien');
+  const v = mensajeDeDecision(409, { ok: false, reason: 'corrida_desactualizada', error: 'texto del servidor' });
+  ok(v.texto === 'Esta corrida ya no es la vigente. Volvé a clasificar.' && v.accion === 'recargar_corrida', 'mensajeDeDecision: 409 corrida_desactualizada dice que ya no es la vigente y recarga');
   const d = mensajeDeDecision(409, { ok: false, error: 'Esta corrida ya tiene una decisión registrada.' });
   ok(d.accion === 'recargar_corrida' && /ya tenía una decisión/.test(d.texto), 'mensajeDeDecision: 409 sin motivo es «ya tiene decision» y recarga la corrida');
   ok(mensajeDeDecision(400, { error: 'Una modificación exige un motivo de 10 a 500 caracteres.' }).texto === 'Una modificación exige un motivo de 10 a 500 caracteres.', 'mensajeDeDecision: 400 muestra el texto del servidor');
@@ -174,9 +176,9 @@ if (puedeDecidir) {
   ok(puedeDecidir(C('r2', { huella: 'otra' }), sha, L(['r2', 'propuesta'])) === false, 'puedeDecidir: hecha con otra descripcion no');
   ok(puedeDecidir(C('r2', { decision: 'aceptada' }), sha, L(['r2', 'propuesta'])) === false, 'puedeDecidir: ya decidida no');
   ok(puedeDecidir(C('r2', { resultado: 'error_contrato' }), sha, L(['r2', 'error_contrato'])) === false, 'puedeDecidir: una corrida con error no');
-  ok(puedeDecidir(C('r1'), sha, L(['r3', 'error_contrato'], ['r2', 'error_contrato'], ['r1', 'propuesta'])) === true, 'puedeDecidir: los errores mas nuevos no le quitan el lugar a la ultima propuesta');
-  ok(puedeDecidir(C('r1'), sha, L(['r2', 'requiere_humano'], ['r1', 'propuesta'])) === false, 'puedeDecidir: una derivacion mas nueva es la ultima con propuesta');
-  ok(puedeDecidir(C('r2'), sha, L(['r2', 'propuesta', 'aceptada'], ['r1', 'propuesta'])) === true && puedeDecidir(C('r1'), sha, L(['r2', 'propuesta', 'aceptada'], ['r1', 'propuesta'])) === false, 'puedeDecidir: la ultima con propuesta manda aunque este decidida');
+  ok(puedeDecidir(C('r1'), sha, L(['r3', 'error_contrato'], ['r2', 'error_contrato'], ['r1', 'propuesta'])) === false, 'puedeDecidir: una corrida mas nueva, aunque haya dado error, deja de ser vigente a la anterior (igual que el servidor)');
+  ok(puedeDecidir(C('r1'), sha, L(['r2', 'requiere_humano'], ['r1', 'propuesta'])) === false, 'puedeDecidir: una derivacion mas nueva es la vigente');
+  ok(puedeDecidir(C('r2'), sha, L(['r2', 'propuesta', 'aceptada'], ['r1', 'propuesta'])) === true && puedeDecidir(C('r1'), sha, L(['r2', 'propuesta', 'aceptada'], ['r1', 'propuesta'])) === false, 'puedeDecidir: la ultima corrida manda aunque este decidida');
   ok(puedeDecidir(C('r2'), sha, null) === true && puedeDecidir(C('r9'), sha, L(['r2', 'propuesta'])) === true, 'puedeDecidir: sin lista, o con la corrida recien hecha que todavia no esta en ella, se decide por la huella');
   ok(puedeDecidir(C('r2', { huella: null }), sha, null) === true && puedeDecidir(C('r2'), null, null) === true, 'puedeDecidir: sin huella de un lado no se descarta');
   ok(puedeDecidir(null, sha, null) === false, 'puedeDecidir: sin corrida, falso');

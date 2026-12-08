@@ -101,6 +101,13 @@ def listar(db, project_id: str, limite: int = 50) -> list:
     return [_a_dict(f, columnas) for f in filas]
 
 
+def ultima_corrida_id(db, project_id: str, agente: str):
+    """Id de la corrida más reciente del proyecto para ese agente (o None). Mismo orden que `listar`; el id desempata."""
+    fila = db.execute("SELECT id FROM agent_runs WHERE project_id = ? AND agente = ? ORDER BY creado_en DESC, id DESC LIMIT 1",
+                      (project_id, agente)).fetchone()
+    return fila[0] if fila is not None else None
+
+
 def obtener(db, corrida_id: str):
     fila = db.execute(f"SELECT {', '.join(_COLUMNAS)} FROM agent_runs WHERE id = ?", (corrida_id,)).fetchone()
     return _a_dict(fila, _COLUMNAS) if fila is not None else None
