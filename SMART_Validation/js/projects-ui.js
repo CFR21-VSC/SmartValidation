@@ -609,8 +609,7 @@
         _epDescripcionInicial = '';
         _epDescripcionLeida = false;
         const _areaDesc = document.getElementById('epDescripcion');
-        _areaDesc.value = '';
-        _areaDesc.disabled = true;
+        if (_areaDesc) { _areaDesc.value = ''; _areaDesc.disabled = true; }
         enlazarContadorDescripcion('epDescripcion', 'epDescripcionContador', _fraseVaciaDescripcion);
         const _idDesc = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
         if (_idDesc && _storage() && typeof _storage().agentes === 'function') {
@@ -623,10 +622,10 @@
                 _epDescripcionLeida = true;   // el proyecto todavía no tiene descripción
             }
         }
-        _areaDesc.value = _epDescripcionInicial;
-        _areaDesc.disabled = !_epDescripcionLeida;
+        if (_areaDesc) { _areaDesc.value = _epDescripcionInicial; _areaDesc.disabled = !_epDescripcionLeida; }
         actualizarContadorDescripcion('epDescripcion', 'epDescripcionContador', _fraseVaciaDescripcion);
-        if (!_epDescripcionLeida) document.getElementById('epDescripcionContador').textContent = 'No se pudo leer la descripción ahora; por eso no se puede cambiar desde acá.';
+        const _contDesc = document.getElementById('epDescripcionContador');
+        if (!_epDescripcionLeida && _contDesc) _contDesc.textContent = 'No se pudo leer la descripción ahora; por eso no se puede cambiar desde acá.';
 
         _wirePartnerLogoInput();
         _updatePartnerNamePreview();

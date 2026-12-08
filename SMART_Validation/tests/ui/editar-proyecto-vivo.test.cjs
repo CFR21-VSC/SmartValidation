@@ -9,6 +9,10 @@ function correr({ vivo, mem, disco, proyectoServidor }) {
   const campos = {};
   ['epName', 'epCliente', 'epSistemaCode', 'epSistemaName', 'epGampCat', 'epTipoSistema', 'epEmpresa', 'epProveedor', 'epVersion', 'epPartnerLogoFile', 'epPartnerLogoPreview', 'epPartnerLogoImg', 'epMarcaBlanca', 'epMarcaBlancaNombre', 'epMarcaBlancaAviso', 'epPartnerLogoQuitar']
     .forEach((id) => { campos[id] = { value: '', style: {}, src: '' }; });
+  // Campos nuevos del cuadro: descripcion del sistema (area + contador) y leyenda de categoria decidida.
+  campos.epDescripcion = { value: '', disabled: false, dataset: {}, addEventListener() {}, focus() {} };
+  campos.epDescripcionContador = { textContent: '', classList: { toggle() {} } };
+  campos.epGampCatLeyenda = { textContent: '', hidden: false };
   const modal = { style: {} };
   const ctx = {
     console, JSON, Promise,
@@ -16,7 +20,10 @@ function correr({ vivo, mem, disco, proyectoServidor }) {
     localStorage: { getItem: () => JSON.stringify(disco) },
     VS: { projects: { getActiveId: () => 'P1' } },
     _storage: () => ({ getCopiaMem: () => (mem ? JSON.stringify(mem) : null) }),
-    _wirePartnerLogoInput() {}, _updatePartnerNamePreview() {}, _aplicarMarcaBlancaEnModal() {}, _epMarcaBlancaInicial: null, _epPartnerLogoBase64: undefined, fetch: async () => ({ json: async () => (proyectoServidor ? { ok: true, project: proyectoServidor } : {}) }),
+    // variables y ayudantes del cierre de projects-ui.js que openEditProject usa
+    _epDescripcionInicial: '', _epDescripcionLeida: false, _epCategoriaDecidida: false,
+    _fraseVaciaDescripcion() { return ''; }, enlazarContadorDescripcion() {}, actualizarContadorDescripcion() {},
+    _aplicarCategoriaDecididaEnModal() {}, _wirePartnerLogoInput() {}, _updatePartnerNamePreview() {}, _aplicarMarcaBlancaEnModal() {}, _epMarcaBlancaInicial: null, _epPartnerLogoBase64: undefined, fetch: async () => ({ json: async () => (proyectoServidor ? { ok: true, project: proyectoServidor } : {}) }),
   };
   ctx.global = ctx;
   if (vivo) ctx.estadoVivoDelProyecto = () => vivo;
