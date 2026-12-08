@@ -1688,6 +1688,7 @@ _RE_PROJ_AG_CORRIDA_UNO = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/(
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
 _RE_PROJ_AG_CONSENT = re.compile(r'^/api/projects/([^/]+)/agentes/consentimiento$')
 _RE_PROJ_AG_ESTADO = re.compile(r'^/api/projects/([^/]+)/agentes/estado$')
+_RE_PROJ_AG_CATEGORIA = re.compile(r'^/api/projects/([^/]+)/agentes/categoria$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -7717,6 +7718,58 @@ class SyncHandler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "corrida_id": corrida_id, "decision": decision,
                                      "categoria_final": cat, "gamp_category": nuevo, "gamp_origen": origen})
 
+    def _api_agente_categoria(self, proj_id, user):
+        """POST /api/projects/{id}/agentes/categoria {categoria, motivo, categoria_vigente_vista} -- cambio manual de la categoria
+        GAMP del proyecto, sin corrida. No usa IA (funciona con los agentes apagados) ni crea fila en agent_runs. El motivo es
+        obligatorio (10 a 500). La categoria que el usuario vio se compara con la vigente dentro de la transaccion (409
+        categoria_cambio) y sin auditoria no hay cambio."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_documentos", proj_id):
+            return
+        if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        data = self._leer_cuerpo_agentes()
+        if data is None:
+            return
+        if not isinstance(data, dict):
+            return self._send_json(400, {"ok": False, "error": "El cuerpo debe ser un objeto JSON."})
+        cat, motivo, vista = data.get("categoria"), data.get("motivo"), data.get("categoria_vigente_vista")
+        if not isinstance(cat, str) or cat not in ("1", "3", "4", "5"):
+            return self._send_json(400, {"ok": False, "error": "categoria debe ser 1, 3, 4 o 5.", "campo": "categoria"})
+        motivo = motivo.strip() if isinstance(motivo, str) else None
+        if not (10 <= len(motivo or "") <= 500):
+            return self._send_json(400, {"ok": False, "error": "El cambio exige un motivo de 10 a 500 caracteres.", "campo": "motivo"})
+        if "categoria_vigente_vista" not in data or not (vista is None or isinstance(vista, str))                 or (vista not in (None, "") and _ag_proyecto.normalizar_gamp(vista) is None):
+            return self._send_json(400, {"ok": False, "error": "categoria_vigente_vista debe indicar la categoría que viste (o null si no tenía).", "campo": "categoria_vigente_vista"})
+        nuevo = f"GAMP {cat}"
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT gamp_category FROM projects WHERE id=?", (proj_id,)).fetchone()
+            if not row:
+                db.execute("ROLLBACK")
+                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+            anterior = row["gamp_category"]
+            vigente = _ag_proyecto.normalizar_gamp(anterior)
+            rechazo = _ag_proyecto.evaluar_cambio(vigente, nuevo, vista=vista, confirmar=True, motivo=motivo)
+            if rechazo:
+                db.execute("ROLLBACK")
+                return self._send_json(rechazo[0], rechazo[1])
+            if vigente == nuevo:
+                db.execute("ROLLBACK")
+                return self._send_json(400, {"ok": False, "reason": "sin_cambio", "error": f"El proyecto ya tiene la categoría {nuevo}."})
+            _ag_proyecto.escribir_categoria(db, proj_id, nuevo, "manual_panel", user.get("u"))
+            detalle = f"Categoría anterior: {anterior or 'sin definir'}. Categoría nueva: {nuevo}. Motivo: {motivo}."
+            if not _auditar(db, user, "agente_categoria_manual", proj_id, None, detalle, self._get_client_ip()):
+                db.execute("ROLLBACK")   # sin auditoria no hay cambio: falla cerrada
+                return self._send_json(500, {"ok": False, "error": "Error interno al cambiar la categoría."})
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al cambiar la categoría: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al cambiar la categoría."})
+        return self._send_json(200, {"ok": True, "gamp_category": nuevo, "gamp_origen": "manual_panel"})
+
     def _api_project_set_marca_blanca(self, proj_id, user):
         """POST /api/projects/{id}/marca-blanca {marca_blanca: bool, marca_blanca_nombre: str} -- activa o apaga la marca
         blanca del proyecto (ningun logo en los PDF; solo el nombre de texto). Mismo permiso que editar los datos del
@@ -9474,6 +9527,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_CONSENT.match(path)
         if m:
             return self._api_agente_consentimiento_dar(m.group(1), user)
+        m = _RE_PROJ_AG_CATEGORIA.match(path)
+        if m:
+            return self._api_agente_categoria(m.group(1), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

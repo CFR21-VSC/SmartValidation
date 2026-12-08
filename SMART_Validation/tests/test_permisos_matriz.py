@@ -251,6 +251,11 @@ _f("R56i", "POST", "re:_RE_PROJ_AG_CONSENT", "accion", "/api/projects/{P}/agente
    {"version": "1"}, esperado=_ESP_CONSENT)
 _f("R56j", "DELETE", "re:_RE_PROJ_AG_CONSENT", "accion", "/api/projects/{P}/agentes/consentimiento", None,
    esperado=_ESP_CONSENT)
+# Cambio manual de la categoria: leer_documentos + editar_datos_proyecto (el superadministrador queda afuera, D-034).
+# Como la decision, el acceso al proyecto se mira primero: quien no es del proyecto recibe 404 (no se revela que existe).
+_f("R56m", "POST", "re:_RE_PROJ_AG_CATEGORIA", "accion", "/api/projects/{P}/agentes/categoria", None, {},
+   esperado={"SA": "SA", "ADM": "OK", "ADM_NO": "404", "ANA": "403", "ANA_NO": "404", "AUD": "403", "AUD_NO": "404",
+             "CLI": "401", "RARO": "404", "ANON": "401"})
 # Estado del panel: ver_proyecto; a quien no tiene usar_ia le contesta 200 con permitido false.
 _f("R56k", "GET", "re:_RE_PROJ_AG_ESTADO", "accion", "/api/projects/{P}/agentes/estado", "ver_proyecto")
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
