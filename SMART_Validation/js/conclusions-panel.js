@@ -14,6 +14,7 @@
     'use strict';
 
     const STORAGE_KEY = 'smartValidation.conclusionsPanel.collapsed';
+    const ANCHO_MIN_DOCUMENTO = 700;   // si el área de trabajo queda más angosta, abrir un panel cierra el otro
 
     let panel, body, countBadge;
     let renderQueued = false;
@@ -28,7 +29,16 @@
         if (btn) btn.title = collapsed ? 'Mostrar conclusiones' : 'Ocultar conclusiones';
         try { localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0'); } catch (e) { /* sin storage: no se recuerda */ }
         btn && btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        if (!collapsed) render();
+        if (!collapsed) { render(); cederEspacio(); }
+    }
+
+    /** Si al abrir este panel el área de trabajo queda muy angosta, se cierra el panel Agentes. */
+    function cederEspacio() {
+        setTimeout(function () {
+            if (panel.classList.contains('collapsed')) return;
+            const main = document.querySelector('.app-main');
+            if (main && main.getBoundingClientRect().width < ANCHO_MIN_DOCUMENTO) window.AgentsPanel && AgentsPanel.cerrar();
+        }, 320);   // después de la transición de ancho
     }
 
     function resultClass(resultado) {

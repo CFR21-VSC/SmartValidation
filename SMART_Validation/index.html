@@ -1051,6 +1051,19 @@
             </button>
         </aside>
 
+        <!-- ZONA 6 — PANEL DE AGENTES (320px, colapsable a 40px). Nace oculto: solo se muestra si el usuario puede usar agentes. -->
+        <aside class="right-panel collapsed ap-panel" id="agentsPanel" aria-label="Agentes" hidden>
+            <div class="cp-header">
+                <span class="cp-title" id="agentsPanelTitle">Agentes</span>
+            </div>
+            <div class="cp-body ap-body" id="agentsPanelBody"></div>
+            <button class="sb-toggle cp-toggle" id="btnToggleAgents" title="Mostrar agentes" aria-expanded="false" aria-controls="agentsPanelBody">
+                <svg viewBox="0 0 8 12" fill="none" width="8" height="12">
+                    <path d="M1 1L7 6L1 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+        </aside>
+
     </div>
 
     <!-- ════════════════════════════════════════════
@@ -3893,7 +3906,7 @@
     </script>
     <script src="js/auth-manager.js"></script>
     <script src="js/auth-sync.js"></script>
-    <script src="js/storage-server.js?v=20261213l"></script>
+    <script src="js/storage-server.js?v=20261219a"></script>
     <script src="js/doc-store.js"></script>
     <script src="js/project-folder-fs.js"></script>
     <script src="js/projects-manager.js?v=20261213l"></script>
@@ -3909,7 +3922,8 @@
     <script src="js/pdf-exportacion.js?v=20261218a"></script>
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
     <script src="js/audit-trail.js?v=20261207a"></script>
-    <script src="js/conclusions-panel.js?v=20261213m"></script>
+    <script src="js/conclusions-panel.js?v=20261219a"></script>
+    <script src="js/agents-panel.js?v=20261219a"></script>
 
     <!-- Validation Suite (modulo nuevo) -->
     <script src="js/validation-suite/core/template-base.js?v=20261218a"></script>
@@ -3956,7 +3970,7 @@
     <script src="js/analytics-panel.js"></script>
     <script src="js/validation-suite/ui/diff-versions.js"></script>
     <script src="js/validation-suite/ui/visual-editor.js"></script>
-    <script src="js/validation-suite/ui/suite-ui.js?v=20261212a"></script>
+    <script src="js/validation-suite/ui/suite-ui.js?v=20261219a"></script>
 
 
     <!-- AI Generator -->

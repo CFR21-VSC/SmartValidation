@@ -78,7 +78,7 @@ async function arrancar(opciones) {
     if ([11294, 8090, 8765].includes(port)) throw new Error('puerto prohibido');
     tmp = fs.mkdtempSync(path.join(baseTmp, 'sv_pant_'));
     dbPath = path.join(tmp, 't.db');
-    const env = { ...process.env, DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', RESEND_API_KEY: '', PORT: String(port),
+    const env = { ...process.env, ...(o.env || {}), DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', RESEND_API_KEY: '', PORT: String(port),
       FIRMAS_BASE_URL: firmasSrv ? 'http://127.0.0.1:' + firmasSrv.address().port : '', BRIDGE_API_KEY: firmasSrv ? CLAVE : '',
       FIRMA_STATUS_TTL_S: '1', FIRMA_STATUS_TTL_FALLO_S: '1' };
     delete env.ALLOW_NO_AUTH_LAN;

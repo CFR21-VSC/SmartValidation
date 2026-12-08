@@ -770,6 +770,14 @@
       return { rev: Number(r.data.rev) || 0, docsSig: r.data.docs_sig === undefined || r.data.docs_sig === null ? "" : String(r.data.docs_sig) };
     },
 
+    /**
+     * Pedido a las rutas de agentes y de la descripción del proyecto: arma `/api/projects/<id><subruta>`.
+     * `subruta` empieza con "/" (por ejemplo "/agentes/estado" o "/descripcion"). Devuelve {status, data} o null si no hubo red.
+     */
+    agentes(projectId, metodo, subruta, cuerpo, topeMs) {
+      return _apiFetch(metodo, `/api/projects/${encodeURIComponent(projectId)}${subruta}`, cuerpo, topeMs);
+    },
+
     /** Comprime un texto a gzip (null si el navegador no puede). Lo usa VS.Docs para los PUT de documentos. */
     gzip: _gzip,
 

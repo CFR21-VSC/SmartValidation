@@ -873,6 +873,74 @@ body {
     margin: 8px 4px;
 }
 
+/* ====================================================================
+   ZONA 6 — PANEL DE AGENTES (mismo esqueleto que Conclusiones)
+   ==================================================================== */
+.ap-panel { order: 4; }
+.ap-panel[hidden] { display: none; }   /* .right-panel fija display: flex y taparía el atributo hidden */
+
+.ap-agente {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px;
+}
+
+.ap-avatar { flex-shrink: 0; line-height: 0; }
+
+.ap-avatar-svg {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--sv-superficie);
+}
+
+.ap-av-gampi { background: var(--drp-teal); }
+
+.ap-textos { min-width: 0; }
+
+.ap-nombre {
+    font-size: var(--sv-t-3);
+    font-weight: 700;
+    color: var(--sv-marino);
+}
+
+.ap-linea {
+    font-size: var(--sv-t-2);
+    color: var(--sv-texto-suave);
+    overflow-wrap: anywhere;
+}
+
+.ap-card {
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-left: 3px solid var(--sv-dorado);
+    border-radius: 6px;
+    padding: 10px 12px;
+}
+
+.ap-card-titulo {
+    font-size: var(--sv-t-2);
+    font-weight: 700;
+    color: var(--sv-texto);
+    margin-bottom: 4px;
+}
+
+.ap-card-texto {
+    margin: 0;
+    font-size: var(--sv-t-2);
+    line-height: 1.5;
+    color: var(--sv-texto);
+    overflow-wrap: anywhere;
+}
+
+.ap-vacio {
+    font-size: var(--sv-t-2);
+    line-height: 1.5;
+    color: var(--sv-texto-suave);
+    margin: 8px 4px;
+}
+
 @media (max-width: 960px) {
     .right-panel { display: none; }
 }

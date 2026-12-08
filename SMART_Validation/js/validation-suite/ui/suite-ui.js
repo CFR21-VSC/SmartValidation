@@ -20,10 +20,26 @@
     // ════════════════════════════════════════════════════════════════════
     let _vsEditorContext = { kind: null };
 
+    /** El documento del proyecto abierto en el editor ({type, code}, tipo en mayúsculas) o null si no hay ninguno.
+     *  Un documento de plantilla no cuenta, y con el editor cerrado tampoco. */
+    global.vsDocumentoAbierto = function () {
+        const ctx = _vsEditorContext;
+        const modal = document.getElementById('modalValidationSuite');
+        if (!ctx || ctx.kind !== 'project' || !ctx.type) return null;
+        if (!modal || getComputedStyle(modal).display === 'none') return null;
+        return { type: String(ctx.type).toUpperCase(), code: ctx.code || '' };
+    };
+
+    /** Avisa a otras partes de la pantalla (el panel Agentes) que cambió el documento abierto. */
+    function vsAnunciarDocumento() {
+        global.dispatchEvent(new CustomEvent('vs:documento-abierto', { detail: global.vsDocumentoAbierto() }));
+    }
+
     global.openValidationSuite = function (preselectTemplate) {
         const modal = document.getElementById('modalValidationSuite');
         if (!modal) return;
         modal.style.display = 'block';
+        vsAnunciarDocumento();
 
         // Listener del selector verde "Docs del proyecto activo"
         const projDocSelector = document.getElementById('vsProjectDocSelector');
@@ -317,6 +333,7 @@
             version: entry.version,
             name: entry.type + ' · ' + (entry.code || '?')
         };
+        vsAnunciarDocumento();
         vsMarkBase();
         try { localStorage.setItem('vscActiveDocType', entry.type); } catch(_) {}
         vsUpdateContextBadge();
@@ -669,6 +686,7 @@
     /** Limpia el editor: cierra el documento actual sin borrar nada del proyecto. */
     global.vsClearEditor = function () {
         _vsEditorContext = { kind: null };
+        vsAnunciarDocumento();
         try { localStorage.removeItem('vscActiveDocType'); } catch(_) {}
         const editor = document.getElementById('vsJsonEditor');
         if (editor) editor.value = '';
@@ -700,6 +718,7 @@
         if (_vsEditorContext && _vsEditorContext.kind === 'project' &&
             (_vsEditorContext.code === codeOrType || _vsEditorContext.type === codeOrType)) {
             _vsEditorContext = { kind: null };
+            vsAnunciarDocumento();
             const editor = document.getElementById('vsJsonEditor');
             if (editor) editor.value = '';
             vsUpdateContextBadge();
@@ -837,6 +856,7 @@
     global.closeValidationSuite = function () {
         const modal = document.getElementById('modalValidationSuite');
         if (modal) modal.style.display = 'none';
+        vsAnunciarDocumento();
         // No limpiar el editor, asi el usuario no pierde su trabajo
     };
 
@@ -1144,6 +1164,7 @@
                 code: (data.document && data.document.code) || null,
                 version: (data.document && data.document.version) || null
             };
+            vsAnunciarDocumento();
             vsMarkBase();
             vsUpdateContextBadge();
 
@@ -1228,6 +1249,7 @@
                         }
                     }
                 } catch (_) {}
+                vsAnunciarDocumento();
                 vsUpdateContextBadge();
 
                 // Cargar en editor
