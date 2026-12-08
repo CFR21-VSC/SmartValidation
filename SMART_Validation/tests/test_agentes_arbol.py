@@ -32,7 +32,7 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
 
 
 def test_guia_tiene_29_preguntas_y_version(guia):
-    assert guia["version"] == "gamp-guia-0.8"
+    assert guia["version"] == "gamp-guia-0.9"
     assert len(guia["preguntas"]) == 29
     ids = [p["id"] for p in guia["preguntas"]]
     assert len(set(ids)) == 29
@@ -195,7 +195,7 @@ def test_valor_invalido_levanta_error(guia):
 def test_guia_es_json_utf8_valido():
     ruta = os.path.join(os.path.dirname(arbol_gamp.__file__), "guia_gamp.json")
     with open(ruta, encoding="utf-8") as f:
-        assert json.load(f)["version"] == "gamp-guia-0.8"
+        assert json.load(f)["version"] == "gamp-guia-0.9"
 
 
 # ---------------------------------------------------------------- guía 0.3
@@ -584,8 +584,41 @@ def test_no_resta_si_se_valida_en_la_guia(guia):
 
 
 # ------------------------------------------- guía 0.7: obligatorias = las que dispara una reclasificación (D-050)
-def test_obligatorias_son_las_preguntas_de_las_reclasificaciones(guia):
-    assert arbol_gamp.preguntas_obligatorias(guia) == ["Q1_2", "Q1_5", "Q3_4"]
+def test_obligatorias_son_las_preguntas_que_el_arbol_puede_poner_en_faltantes(guia):
+    # Guía 0.9 (D-055): las de las reclasificaciones y la que decide el código a medida en la categoría 4.
+    assert arbol_gamp.preguntas_obligatorias(guia) == ["Q1_2", "Q1_5", "Q3_4", "Q4_4"]
+
+
+def test_toda_pregunta_que_el_arbol_pone_en_faltantes_es_obligatoria_salvo_q1_y_q2(guia):
+    # Propiedad (hueco de raíz de H-A): sobre respuestas al azar, `faltantes` nunca nombra una pregunta
+    # que el prompt no marque como obligatoria (Q1 y Q2 tienen su propio tratamiento: piso y techo).
+    import random
+    azar = random.Random(55)
+    obligatorias = set(arbol_gamp.preguntas_obligatorias(guia)) | {"Q1", "Q2"}
+    vistas = set()
+    for _ in range(4000):
+        r = {}
+        for p in guia["preguntas"]:
+            valores = [o["valor"] for o in p["opciones"]] if p["tipo"] == "opcion" else ["si", "no"]
+            r[p["id"]] = azar.choice(valores + ["sin_dato"] * 2)
+        calculo = arbol_gamp.calcular(r, guia)
+        assert set(calculo["faltantes"]) <= obligatorias, (r, calculo["faltantes"])
+        vistas |= set(calculo["faltantes"])
+    assert {"Q1_2", "Q1_5", "Q3_4", "Q4_4"} <= vistas
+
+
+def test_q3_4_cuenta_como_registro_electronico_el_archivo_de_resultados_en_la_computadora(guia):
+    q = next(p for p in guia["preguntas"] if p["id"] == "Q3_4")["texto"]
+    assert "archivos de resultados" in q and "computadora" in q and "imprima" in q
+
+
+def test_herramienta_incluye_paquetes_de_analisis_de_escritorio_y_aclara_cuando_deja_de_serlo(guia):
+    q1 = next(p for p in guia["preguntas"] if p["id"] == "Q1")
+    herramienta = {o["valor"]: o["texto"] for o in q1["opciones"]}["herramienta"]
+    assert "paquete de análisis" in herramienta and "caso por caso" in herramienta
+    assert "plantillas" in herramienta and "macros" in herramienta and "ES el sistema GxP" in herramienta
+    textos = {p["id"]: p["texto"] for p in guia["preguntas"]}
+    assert "paquete" in textos["Q1_5"] and "paquete" in textos["Q1_2"]
 
 
 def test_q1_desempata_a_medida_y_equipo_con_plc(guia):

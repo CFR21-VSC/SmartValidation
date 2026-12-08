@@ -12,6 +12,8 @@ ORDEN_ADAPTACION = ["sin_mod", "config_basica", "config_avanzada", "codigo"]
 CATEGORIA_POR_ADAPTACION = {"sin_mod": "3", "config_basica": "3", "config_avanzada": "4", "codigo": "5"}
 # Categoría provisional de los tipos de sistema que no pasan por Q2 (una herramienta de uso general es 1).
 CATEGORIA_POR_TIPO = {"plataforma": "1", "a_medida": "5", "herramienta": "1"}
+# Pregunta que decide, en la categoría 4, si hay código a medida; sin su respuesta el árbol la pone en `faltantes`.
+PREGUNTA_CODIGO_A_MEDIDA = "Q4_4"
 
 
 def validar_guia(guia: dict) -> dict:
@@ -54,10 +56,12 @@ def validar_guia(guia: dict) -> dict:
 
 
 def preguntas_obligatorias(guia: dict) -> list:
-    """Las preguntas de las que depende una reclasificación (en el orden de la guía): sin su respuesta el árbol no puede
-    descartar el cambio de categoría y deriva a una persona. Se contestan siempre; el resto puede quedar en sin_dato barato."""
-    dependen = {regla["pregunta"] for regla in guia["reclasificaciones"]}
-    return [p["id"] for p in guia["preguntas"] if p["id"] in dependen]
+    """Las preguntas que el árbol puede poner en `faltantes` según el camino (en el orden de la guía): las de las
+    reclasificaciones y la del código a medida en la categoría 4. Sin su respuesta el árbol no puede cerrar el recorrido
+    y deriva a una persona; se contestan siempre que el sistema pase por ellas. Q1 y Q2 tienen su propio tratamiento
+    (piso y techo). El resto puede quedar en sin_dato barato."""
+    deciden = {regla["pregunta"] for regla in guia["reclasificaciones"]} | {PREGUNTA_CODIGO_A_MEDIDA}
+    return [p["id"] for p in guia["preguntas"] if p["id"] in deciden]
 
 
 def cargar_guia() -> dict:
@@ -206,10 +210,11 @@ def _calcular(r: dict, guia: dict, por_id: dict) -> dict:
             break
 
     if actual == "4":
-        if r["Q4_4"] == "si":
+        valor = r[PREGUNTA_CODIGO_A_MEDIDA]
+        if valor == "si":
             codigo_a_medida = True
-        elif r["Q4_4"] == SIN_DATO and not codigo_a_medida and "Q4_4" not in faltantes:
-            faltantes.append("Q4_4")
+        elif valor == SIN_DATO and not codigo_a_medida and PREGUNTA_CODIGO_A_MEDIDA not in faltantes:
+            faltantes.append(PREGUNTA_CODIGO_A_MEDIDA)
     if codigo_a_medida:
         recorrido.append("Hay código a medida en un producto comercial configurado → queda en categoría 4, se avisa que los "
                          "componentes de categoría 5 se evalúan aparte y se deriva a una persona")

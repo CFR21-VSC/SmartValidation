@@ -306,7 +306,7 @@ def test_camino_feliz(guia):
     assert r["faltantes"] == [] and r["recorrido"]
     uso = r["uso"]
     assert uso["modelo"] == "claude-sonnet-5-5" and uso["proveedor"] == "simulado" and uso["intentos"] == 1
-    assert uso["version_guia"] == "gamp-guia-0.8"
+    assert uso["version_guia"] == "gamp-guia-0.9"
     assert re.fullmatch(r"[0-9a-f]{12}", uso["version_prompt"])
     assert uso["costo_usd"] == config.costo_usd(uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"])
     assert uso["latencia_ms"] >= 0
@@ -510,14 +510,24 @@ def test_alerta_contestada_si_con_cita_deriva_y_avisa(guia):
     assert [a["codigo"] for a in r["avisos"]] == ["mala_practica"]
 
 
-def test_el_prompt_marca_como_obligatorias_las_de_reclasificacion_y_no_otras(guia):
+def test_el_prompt_marca_como_obligatorias_las_que_deciden_en_el_camino_y_no_otras(guia):
     texto = clasificador_gamp.texto_sistema(guia)
     previo, formulario = texto.split("Formulario")
     assert "{" not in previo and "obligatoria" in previo
     marcadas = [l.split(":")[0] for l in formulario.splitlines() if "(obligatoria)" in l]
-    assert marcadas == ["Q1_2", "Q1_5", "Q3_4"]
+    assert marcadas == ["Q1_2", "Q1_5", "Q3_4", "Q4_4"]
     for qid in marcadas:
         assert qid in previo
+    assert "las demás" in previo and "barato" in previo   # las de otros caminos siguen baratas
+
+
+def test_el_prompt_dice_en_una_regla_cuando_contestar_las_obligatorias(guia):
+    previo = clasificador_gamp.texto_sistema(guia).split("Formulario")[0]
+    regla = next(l for l in previo.splitlines() if "(obligatoria)" in l)
+    assert "{" not in regla
+    for qid in ("Q1_2", "Q1_5", "Q3_4", "Q4_4"):
+        assert qid in regla
+    assert "categoría 4" in regla and "con cita" in regla and "sin_dato" in regla
 
 
 # ------------------------- reintento dirigido por obligatorias en sin_dato (D-053)
@@ -584,3 +594,19 @@ def test_error_del_proveedor_en_el_reintento_dirigido_conserva_el_primer_resulta
     r = clasificador_gamp.clasificar(DESCRIPCION, p)
     assert r["resultado"] == "requiere_humano" and r["faltantes"] == ["Q3_4"]
     assert r["uso"]["tokens_entrada"] == proveedor.TOKENS_SIMULADOS[0] + 5
+
+
+def test_obligatoria_que_no_era_de_reclasificacion_tambien_hace_el_reintento_dirigido(guia):
+    # H-A (casos 30 y 37): el recorrido termina en 4 y el árbol exige Q4_4; antes no estaba entre las obligatorias.
+    cita = CITAS["Q2"][1]
+    base = dict(Q1={"opcion": "software", "cita": CITAS["Q1"][1]}, Q2={"opcion": "config_avanzada", "cita": cita},
+                Q2_MIN={"opcion": "config_avanzada", "cita": cita}, Q2_MAX={"opcion": "config_avanzada", "cita": cita})
+    sin = salida_buena(guia, **base, Q3_4={"opcion": "no", "cita": CITAS["Q3_4"][1]})
+    con = salida_buena(guia, **base, Q3_4={"opcion": "no", "cita": CITAS["Q3_4"][1]},
+                       Q4_4={"opcion": "no", "cita": "sin flujos ni reglas propias"})
+    p = ProveedorSimulado([sin, con])
+    r = clasificador_gamp.clasificar(DESCRIPCION, p)
+    assert p.llamadas == 2 and "Q4_4" in p.usuarios[1]
+    assert r["uso"]["campos_fallidos_intento_1"] == ["respuestas[Q4_4].obligatoria_sin_dato"]
+    assert r["faltantes"] == [] and r["categoria_propuesta"] == "4"
+    assert {x["pregunta_id"]: x["opcion"] for x in r["respuestas"]}["Q4_4"] == "no"
