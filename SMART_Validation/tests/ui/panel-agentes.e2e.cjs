@@ -235,6 +235,7 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
 
     // ── Clasificar y resultado ──
     const DIR_RES = process.env.SV_CAPTURA_TARJETAS || '';
+    const filasId = (lista, i) => lista[i].id;
     const splashListo = (pg) => hasta(() => pg.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
     // Crea un proyecto en el servidor `srv` con descripcion y consentimiento, y devuelve su id.
     const sembrar = async (srv, nombre, textoDesc) => {
@@ -541,6 +542,90 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
       ok(!consolaDec.some(t => t.includes('alcance del sistema')) && await d1.evaluate((f) => !JSON.stringify(Object.assign({}, localStorage)).includes(f) && !location.href.includes(f), 'alcance del sistema'), 'decision: el motivo escrito no esta en la consola, localStorage ni la direccion');
       await d1.close();
     } finally { await sDec.detener(); }
+
+    // ── Corridas anteriores y descripcion cambiada ──
+    const sCor = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion } });
+    try {
+      const K1 = await sembrar(sCor, 'Sistema de pesaje', TEXTO_BASE);
+      const proyectoK = async () => ((await (await fetch(sCor.base + '/api/projects/' + K1.id)).json()).project) || {};
+      const corridasK = async () => (((await K1.llamar('GET', '/agentes/corridas')).data.corridas) || []);
+      const consolaCor = [];
+      const k1 = await abrirPanel(sCor, K1.id);
+      k1.on('console', m => consolaCor.push(m.text()));
+      const sel = (c) => '#agentsPanelBody ' + c;
+      ok(await k1.locator(sel('.ap-corridas')).count() === 0, 'corridas: sin corridas no hay seccion «Corridas anteriores»');
+      // Corrida 1: aceptada. Corrida 2: queda pendiente.
+      await k1.click(sel('.ap-btn-clasificar'));
+      await hasta(() => k1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 30000);
+      await k1.click(sel('.ap-btn-aceptar'));
+      await hasta(() => k1.locator(sel('.ap-card-decidida')).count(), 30000);
+      await k1.click(sel('.ap-card-decidida .ap-btn-cerrar'));
+      await k1.click(sel('.ap-btn-clasificar'));
+      await hasta(() => k1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 30000);
+      ok((await corridasK()).length === 2, 'corridas: la bitacora tiene dos corridas');
+      await k1.reload({ waitUntil: 'domcontentloaded' });
+      await hasta(() => k1.locator(sel('.ap-card-resultado')).count(), 30000);
+      await hasta(() => k1.locator(sel('.ap-corridas')).count(), 15000);
+      await splashListo(k1);
+      ok(await txt(k1, sel('details.ap-corridas > summary')) === 'Corridas anteriores (2)', 'corridas: «Corridas anteriores (2)»');
+      ok(await k1.evaluate(() => !document.querySelector('#agentsPanelBody details.ap-corridas').open), 'corridas: la seccion llega plegada');
+      await k1.click(sel('details.ap-corridas > summary'));
+      const filas = await k1.locator(sel('.ap-corrida-fila')).allTextContents();
+      ok(filas.length === 2 && /^\d{2}\/\d{2} \d{2}:\d{2} · Categoría 3 · sin decisión$/.test(filas[0].trim()) && /^\d{2}\/\d{2} \d{2}:\d{2} · Categoría 3 · aceptada$/.test(filas[1].trim()), 'corridas: dos filas, la nueva «sin decisión» y la vieja «aceptada» (' + filas.map(f => f.trim()).join(' | ') + ')');
+      ok(await k1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count() === 1, 'corridas: la ultima con propuesta ofrece «Aceptar»');
+      // Abrir la primera (la vieja, decidida): recorrido completo con cita.
+      await k1.locator(sel('.ap-corrida-fila')).nth(1).click();
+      await hasta(() => k1.locator(sel('.ap-card-decidida')).count(), 15000);
+      ok(await txt(k1, sel('.ap-card-decidida .ap-decidida-que')) === 'Aceptada: GAMP 3' && await k1.locator(sel('.ap-btn-aceptar')).count() === 0, 'corridas: abrir la vieja muestra «Decidida» y sin botones de decision');
+      ok(await k1.evaluate(() => document.querySelector('#agentsPanelBody details.ap-corridas').open), 'corridas: la lista sigue abierta tras abrir una corrida');
+      await k1.click(sel('details.ap-recorrido > summary'));
+      const conCitaK = (await corridasK()).length ? ((await K1.llamar('GET', '/agentes/corridas/' + filasId(await corridasK(), 1))).data.corrida.salida_json.respuestas || []).filter(x => x.cita).length : 0;
+      ok(conCitaK > 0 && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).count() === conCitaK && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).first().isVisible(), 'corridas: la corrida vieja muestra su recorrido completo con la cita (' + conCitaK + ')');
+      if (DIR_RES) await k1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-corridas.png') });
+      // La nueva vuelve con sus botones.
+      await k1.locator(sel('.ap-corrida-fila')).nth(0).click();
+      await hasta(() => k1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 15000);
+      ok(await k1.locator(sel('.ap-btn-aceptar')).count() === 1, 'corridas: abrir la ultima con propuesta ofrece «Aceptar»');
+      // Editar la descripcion desde el panel.
+      await k1.locator(sel('.ap-corrida-fila')).nth(1).click();
+      await hasta(() => k1.locator(sel('.ap-card-decidida .ap-btn-cerrar')).count(), 15000);
+      await k1.click(sel('.ap-card-decidida .ap-btn-cerrar'));
+      await hasta(() => k1.locator(sel('.ap-card-listo')).count(), 10000);
+      ok(await k1.locator(sel('.ap-card-cambio')).count() === 0, 'corridas: con la misma descripcion no hay aviso de cambio');
+      await k1.click(sel('.ap-card-listo .ap-btn-secundario'));
+      await k1.locator(sel('textarea')).fill(TEXTO_BASE + ' Se agrega una balanza de control.');
+      await k1.click(sel('.ap-card-descripcion .ap-btn-primario'));
+      await hasta(() => k1.locator(sel('.ap-card-cambio')).count(), 15000);
+      ok(await txt(k1, sel('.ap-card-cambio .ap-card-titulo')) === 'La descripción cambió desde la última corrida' && await k1.locator(sel('.ap-card-cambio .ap-btn-reclasificar')).count() === 1 && (await txt(k1, sel('.ap-card-cambio .ap-btn-reclasificar'))) === 'Volver a clasificar', 'corridas: aviso «La descripción cambió desde la última corrida» con «Volver a clasificar»');
+      ok(await k1.locator(sel('.ap-card-resultado')).count() === 0, 'corridas: con la descripcion cambiada no se muestra sola la corrida pendiente');
+      if (DIR_RES) await k1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-descripcion-cambio.png') });
+      ok((await proyectoK()).gamp_category === 'GAMP 3', 'corridas: editar la descripcion no toca la categoria decidida («GAMP 3»)');
+      // La corrida pendiente vieja ya no ofrece «Aceptar».
+      await hasta(() => k1.locator(sel('.ap-corrida-fila')).count(), 10000);
+      await k1.locator(sel('.ap-corrida-fila')).nth(0).click();
+      await hasta(() => k1.locator(sel('.ap-card-resultado')).count(), 15000);
+      ok(await k1.locator(sel('.ap-btn-aceptar')).count() === 0 && await k1.locator(sel('.ap-btn-modificar')).count() === 0 && await k1.locator(sel('.ap-btn-rechazar')).count() === 0, 'corridas: tras editar la descripcion la corrida vieja no ofrece decidir');
+      ok(/Corrida con una descripción anterior/.test(await txt(k1, sel('.ap-card-resultado')) || ''), 'corridas: la corrida vieja dice «Corrida con una descripción anterior»');
+      await k1.click(sel('.ap-card-resultado .ap-btn-cerrar'));
+      await hasta(() => k1.locator(sel('.ap-card-listo')).count(), 10000);
+      // Volver a clasificar: corrida nueva con la huella nueva.
+      const huellaVieja = (await corridasK())[0].entrada_sha256;
+      await k1.click(sel('.ap-card-cambio .ap-btn-reclasificar'));
+      await hasta(() => k1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 30000);
+      const trasK = await corridasK();
+      ok(trasK.length === 3 && trasK[0].entrada_sha256 !== huellaVieja && trasK[0].entrada_sha256 === (await K1.llamar('GET', '/agentes/estado')).data.descripcion.sha256, 'corridas: «Volver a clasificar» crea una corrida con la huella nueva');
+      await hasta(() => k1.locator(sel('.ap-card-cambio')).count().then(n => n === 0), 10000);
+      ok(await k1.locator(sel('.ap-card-cambio')).count() === 0 && await txt(k1, sel('details.ap-corridas > summary')) === 'Corridas anteriores (3)', 'corridas: tras reclasificar el aviso desaparece y la lista tiene 3');
+      ok((await proyectoK()).gamp_category === 'GAMP 3', 'corridas: reclasificar no toca la categoria decidida');
+      // Con el panel abierto, un cambio hecho afuera se ve al volver a abrirlo (sin recargar la pagina).
+      await k1.click('#btnToggleAgents'); await esperar(500);
+      await fetch(sCor.base + '/api/projects/' + K1.id + '/descripcion', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ descripcion_sistema: TEXTO_BASE + ' Otra version del texto.' }) });
+      await k1.click('#btnToggleAgents');
+      await hasta(() => k1.locator(sel('.ap-card-cambio')).count(), 15000);
+      ok(await k1.locator(sel('.ap-card-cambio')).count() === 1 && await k1.locator(sel('.ap-btn-aceptar')).count() === 0, 'corridas: al volver a abrir el panel se ve la descripcion cambiada afuera y «Aceptar» ya no esta');
+      ok(!consolaCor.some(t => t.includes('balanza de control') || t.includes('Otra version del texto')) && await k1.evaluate(() => !JSON.stringify(Object.assign({}, localStorage)).includes('balanza de control') && !location.href.includes('balanza')), 'corridas: la descripcion no esta en la consola, localStorage ni la direccion');
+      await k1.close();
+    } finally { await sCor.detener(); }
 
     // Derivacion a una persona: «Aceptar» no existe; «Modificar» elige la categoria sin confirmacion previa.
     const guionH = path.join(tmp, 'guion_humano.json'), descH = path.join(tmp, 'desc_humano.txt');

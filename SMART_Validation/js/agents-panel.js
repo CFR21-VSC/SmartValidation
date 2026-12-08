@@ -43,7 +43,7 @@
     let vistaPid = null;      // proyecto al que pertenece la vista
 
     function vistaNueva() {
-        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false, formulario: null, confirmacion: null };
+        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false, formulario: null, confirmacion: null, corridas: null, listaAbierta: false };
     }
 
     /** Cantidad de caracteres como los cuenta el servidor (los de más de 16 bits cuentan uno). */
@@ -210,6 +210,51 @@
         };
     }
 
+    /** Si la descripción guardada ya no es la de la última corrida (hay corrida con huella, y la de ahora es otra). */
+    function descripcionCambio(est) {
+        const u = est && est.ultima_corrida, d = est && est.descripcion;
+        return !!(u && u.entrada_sha256 && d && d.sha256 && u.entrada_sha256 !== d.sha256);
+    }
+
+    /** «08/12 14:05 · Categoría 3 · aceptada»: una línea por corrida de la lista (fecha local; sin fecha válida no se muestra). */
+    function resumenDeCorrida(c) {
+        const partes = [];
+        const f = new Date(c && c.creado_en);
+        if (!isNaN(f.getTime())) {
+            const dos = function (n) { return (n < 10 ? '0' : '') + n; };
+            partes.push(dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + ' ' + dos(f.getHours()) + ':' + dos(f.getMinutes()));
+        }
+        const res = c && c.resultado ? String(c.resultado) : '';
+        if (res.indexOf('error') === 0) { partes.push('error'); return partes.join(' · '); }
+        partes.push(res === 'requiere_humano' ? 'requiere revisión humana' : (c && c.categoria_propuesta ? 'Categoría ' + c.categoria_propuesta : 'sin categoría'));
+        partes.push(c && c.decision ? String(c.decision) : 'sin decisión');
+        return partes.join(' · ');
+    }
+
+    function esPendienteDeDecision(resultado) {
+        return resultado === 'propuesta' || resultado === 'requiere_humano';
+    }
+
+    /**
+     * Si a esta corrida se le ofrecen los botones de decisión: sin decisión, con propuesta, hecha con la descripción de ahora y
+     * la más reciente que tuvo propuesta (las anteriores quedan para leer). Sin lista cargada, o con una corrida que todavía no
+     * está en ella, se decide por la huella sola. El servidor acepta más que esto (no mira la antigüedad ni la huella).
+     */
+    function puedeDecidir(corrida, shaDescripcion, corridas) {
+        if (!corrida || corrida.decision || !esPendienteDeDecision(corrida.resultado)) return false;
+        if (corrida.huella && shaDescripcion && corrida.huella !== shaDescripcion) return false;
+        if (Array.isArray(corridas) && corridas.some(function (c) { return c.id === corrida.id; })) {
+            const ultima = corridas.find(function (c) { return esPendienteDeDecision(c.resultado); });
+            return !!ultima && ultima.id === corrida.id;
+        }
+        return true;
+    }
+
+    /** «Recorrido», «Recorrido (1 pregunta)», «Recorrido (5 preguntas)». */
+    function tituloDelRecorrido(n) {
+        return n > 0 ? 'Recorrido (' + n + (n === 1 ? ' pregunta)' : ' preguntas)') : 'Recorrido';
+    }
+
     /** Id de la última corrida si espera decisión (propuesta o derivación sin decisión); si no, null. */
     function corridaPendiente(est) {
         const u = est && est.ultima_corrida;
@@ -279,7 +324,7 @@
     function alternar() {
         const abrir = panel.classList.contains('collapsed');
         setCollapsed(!abrir);
-        if (abrir) cederEspacio();
+        if (abrir) { cederEspacio(); refresh(); }   // el estado pudo cambiar con el panel cerrado
     }
 
     // ── Tarjetas (una función cada una; las siguientes tareas agregan las suyas) ──
@@ -436,9 +481,8 @@
             else if (k.categoria) c.appendChild(el('p', 'ap-card-texto', 'Lo más cercano que encontró es la categoría ' + k.categoria + ', pero no alcanza para proponerla.'));
         }
         c.appendChild(el('div', 'ap-leyenda-borrador', 'Borrador pendiente de QA'));
-        if (k.huella && estado && estado.descripcion && estado.descripcion.sha256 && k.huella !== estado.descripcion.sha256) {
-            c.appendChild(el('p', 'ap-card-texto ap-meta', 'La descripción cambió después de esta corrida.'));
-        }
+        const sha = estado && estado.descripcion ? estado.descripcion.sha256 : null;
+        if (k.huella && sha && k.huella !== sha) c.appendChild(el('p', 'ap-card-texto ap-meta ap-corrida-anterior', 'Corrida con una descripción anterior'));
         const n = k.respuestas.length;
         const pasos = [];
         k.respuestas.forEach(function (r) { pasos.push(filaRespuesta(r)); });
@@ -446,11 +490,48 @@
             pasos.push(el('div', 'ap-resp-titulo ap-recorrido-pasos', 'Cómo se llegó'));
             pasos.push(listaDeTextos(k.recorrido));
         }
-        if (pasos.length) c.appendChild(detalles('ap-recorrido', 'Recorrido (' + n + (n === 1 ? ' pregunta)' : ' preguntas)'), pasos));
+        if (pasos.length) c.appendChild(detalles('ap-recorrido', tituloDelRecorrido(n), pasos));
         if (k.avisos.length) c.appendChild(detalles('ap-avisos', 'Avisos (' + k.avisos.length + ')', [listaDeTextos(k.avisos.map(function (a) { return a.mensaje; }))]));
         if (k.faltantes.length) c.appendChild(detalles('ap-faltantes', 'Datos faltantes (' + k.faltantes.length + ')', [listaDeTextos(k.faltantes.map(function (q) { return 'Pregunta ' + q + ': la descripción no lo dice.'; }))]));
-        if (!k.decision && !vista.confirmacion) c.appendChild(zonaDecision(k));
+        if (!k.decision && !vista.confirmacion) {
+            if (puedeDecidir(k, sha, vista.corridas)) c.appendChild(zonaDecision(k));
+            else {   // corrida para leer: la persona sale con «Cerrar»
+                const fila = el('div', 'ap-fila');
+                fila.appendChild(boton('Cerrar', 'ap-btn-secundario ap-btn-cerrar', function () { vista.corrida = null; vista.formulario = null; vista.aviso = null; render(); }));
+                c.appendChild(fila);
+            }
+        }
         return c;
+    }
+
+    /** Aviso de que la descripción guardada ya no es la de la última corrida. */
+    function tarjetaCambio() {
+        const c = el('div', 'ap-card ap-card-cambio');
+        c.appendChild(el('div', 'ap-card-titulo', 'La descripción cambió desde la última corrida'));
+        c.appendChild(el('p', 'ap-card-texto', 'Las corridas anteriores se hicieron con el texto de antes. La categoría ya decidida no se toca.'));
+        const f = el('div', 'ap-fila');
+        const b = boton('Volver a clasificar', 'ap-btn-primario ap-btn-reclasificar', function () { clasificar(); });
+        b.disabled = !disponible(estado) || vista.ocupado || vista.corriendo;
+        f.appendChild(b);
+        c.appendChild(f);
+        return c;
+    }
+
+    /** Sección plegada con una fila por corrida (las que da el servidor, hasta 50). */
+    function tarjetaCorridas() {
+        const lista = vista.corridas;
+        const d = el('details', 'ap-detalles ap-corridas');
+        d.open = vista.listaAbierta;
+        d.appendChild(el('summary', 'ap-detalles-titulo', 'Corridas anteriores (' + lista.length + ')'));
+        const abierta = vista.corrida && vista.corrida.id;
+        lista.forEach(function (c) {
+            const b = boton(resumenDeCorrida(c), 'ap-corrida-fila' + (c.id === abierta ? ' ap-corrida-abierta' : ''), function () { abrirCorrida(c.id); });
+            if (c.id === abierta) b.setAttribute('aria-current', 'true');
+            b.disabled = vista.ocupado || vista.corriendo;
+            d.appendChild(b);
+        });
+        d.addEventListener('toggle', function () { vista.listaAbierta = d.open; });
+        return d;
     }
 
     function tarjetaError() {
@@ -678,7 +759,7 @@
         const pid = proyectoActivo(), mia = vista;
         vista.borrador = texto;
         const bien = await escribir('PUT', '/descripcion', { descripcion_sistema: limpio });
-        if (vista !== mia || proyectoActivo() !== pid) return;   // mientras se guardaba se pasó a otro proyecto
+        if (vista !== mia || proyectoActivo() !== pid) { render(); return; }   // mientras se guardaba se pasó a otro proyecto
         if (bien) { vista.editando = false; vista.borrador = null; vista.texto = limpio; vista.huella = null; vista.aviso = null; await refresh(); return; }
         render();
     }
@@ -710,9 +791,11 @@
         if (vista !== mia) return;   // mientras tanto se pasó a otro proyecto: nada de esto es de la pantalla actual
         mia.corriendo = false;
         let corrida = null;
-        if (r && r.status === 200 && r.data && r.data.ok) corrida = corridaDesdeRespuesta(r.data);
+        try { if (r && r.status === 200 && r.data && r.data.ok) corrida = corridaDesdeRespuesta(r.data); } catch (e) { corrida = null; }
         if (corrida) corrida.huella = huella;
         else corrida = { id: null, resultado: null, decision: null, error: mensajeDeError(r ? r.status : null, r ? r.data : null) };
+        await cargarCorridas();   // con la corrida nueva ya en la lista, así se sabe si es la última con propuesta
+        if (vista !== mia) return;
         mia.corrida = corrida;
         render();
         refresh();   // la última corrida del estado cambió
@@ -723,7 +806,7 @@
         const id = corridaPendiente(estado);
         const pid = proyectoActivo();
         const S = window.VS && VS.Storage;
-        if (!id || vista.corrida || vista.corriendo || !pid || !S || typeof S.agentes !== 'function') return;
+        if (!id || descripcionCambio(estado) || vista.corrida || vista.corriendo || !pid || !S || typeof S.agentes !== 'function') return;
         const mio = pedido, mia = vista;
         let r = null;
         try { r = await S.agentes(pid, 'GET', '/agentes/corridas/' + encodeURIComponent(id)); } catch (e) { r = null; }
@@ -731,6 +814,31 @@
         const c = r && r.status === 200 && r.data && r.data.ok ? corridaDesdeRespuesta(r.data) : null;
         if (!c) return;
         mia.corrida = c;
+        render();
+    }
+
+    let pedidoLista = 0;
+
+    /** Trae la lista de corridas del proyecto (sin la salida) y redibuja. Sin lista, las tarjetas se arreglan sin ella. */
+    async function cargarCorridas() {
+        const pid = proyectoActivo();
+        const S = window.VS && VS.Storage;
+        if (!pid || !S || typeof S.agentes !== 'function' || !estado || estado.permitido !== true) return;
+        const mio = ++pedidoLista, mia = vista;
+        let r = null;
+        try { r = await S.agentes(pid, 'GET', '/agentes/corridas'); } catch (e) { r = null; }
+        if (mio !== pedidoLista || vista !== mia) return;
+        mia.corridas = r && r.status === 200 && r.data && r.data.ok && Array.isArray(r.data.corridas) ? r.data.corridas : null;
+        render();
+    }
+
+    /** Abre una corrida de la lista (completa, con su recorrido) en la tarjeta de resultado. */
+    async function abrirCorrida(id) {
+        if (vista.ocupado || vista.corriendo) return;
+        const mia = vista;
+        await traerCorrida(id, mia);
+        if (vista !== mia) return;
+        mia.formulario = null; mia.confirmacion = null; mia.aviso = null;
         render();
     }
 
@@ -859,6 +967,7 @@
         if (paso === 'no_disponible' || !disponible(estado)) nodos.push(tarjetaNoDisponible(estado.motivo_no));
         if (vista.aviso) { const a = el('p', 'ap-aviso', vista.aviso); a.setAttribute('role', 'alert'); nodos.push(a); }
         if (paso !== 'no_disponible') {
+            if (descripcionCambio(estado) && !vista.editando && (paso === 'listo' || paso === 'resultado' || paso === 'decidida' || paso === 'error')) nodos.push(tarjetaCambio());
             if (paso === 'sin_descripcion' || vista.editando) nodos.push(tarjetaDescripcion());
             else if (paso === 'sin_consentimiento') nodos.push(tarjetaConsentimiento());
             else if (paso === 'error') nodos.push(tarjetaError());
@@ -869,6 +978,7 @@
             }
             else nodos.push(tarjetaListo());
             if (estado.categoria && estado.categoria.origen) nodos.push(tarjetaCategoria());
+            if (vista.corridas && vista.corridas.length) nodos.push(tarjetaCorridas());
         }
         body.replaceChildren.apply(body, nodos);
     }
@@ -890,6 +1000,7 @@
         reconciliarPantalla();
         cargarTexto();
         cargarCorridaPendiente();
+        cargarCorridas();
     }
 
     function init() {

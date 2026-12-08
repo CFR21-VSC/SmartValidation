@@ -1053,6 +1053,27 @@ body {
 .ap-card-confirmar { border-left-color: var(--sv-dorado); }
 .ap-card-decidida { border-left-color: var(--sv-marino); }
 .ap-card-categoria { border-left-color: var(--sv-linea); }
+.ap-card-cambio { border-left-color: var(--sv-dorado); }
+.ap-corrida-anterior { font-weight: 700; color: var(--sv-marino); }
+.ap-corridas { margin-top: 0; }
+.ap-corrida-fila {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: var(--sv-t-2);
+    text-align: left;
+    color: var(--sv-texto);
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-radius: 4px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.ap-corrida-fila:disabled { opacity: 0.5; cursor: not-allowed; }
+.ap-corrida-abierta { border-color: var(--sv-marino); font-weight: 700; }
 .sys-panel-leyenda { margin-top: 4px; font-size: 11px; line-height: 1.35; color: var(--vsc-gris); }
 .sys-panel-leyenda[hidden] { display: none; }
 

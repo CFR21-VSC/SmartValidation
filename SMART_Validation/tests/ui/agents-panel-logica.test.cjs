@@ -6,10 +6,10 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
 if (etapaDeDocumento) {
@@ -146,6 +146,43 @@ if (corridaDesdeRespuesta) {
   ok(g.decision === 'modificada' && g.categoriaFinal === '4' && g.decisionUsuario === 'ana' && g.decisionMotivo === 'por alcance' && g.decisionEn === '2026-12-08T10:00:00+00:00', 'corridaDesdeRespuesta: trae los datos de la decision');
   const n = corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', categoria_propuesta: '3', salida_json: {}, decision: null } });
   ok(n.categoriaFinal === null && n.decisionUsuario === null && n.decisionMotivo === null && n.decisionEn === null, 'corridaDesdeRespuesta: sin decision, esos datos son nulos');
+}
+if (descripcionCambio) {
+  const e = (ult, sha) => ({ descripcion: { sha256: sha }, ultima_corrida: ult });
+  ok(descripcionCambio(e({ entrada_sha256: 'aaa' }, 'aaa')) === false, 'descripcionCambio: misma huella, no cambio');
+  ok(descripcionCambio(e({ entrada_sha256: 'aaa' }, 'bbb')) === true, 'descripcionCambio: huella distinta, cambio');
+  ok(descripcionCambio(e(null, 'bbb')) === false && descripcionCambio({ descripcion: { sha256: 'b' } }) === false, 'descripcionCambio: sin corrida no hay aviso');
+  ok(descripcionCambio(e({ entrada_sha256: null }, 'bbb')) === false && descripcionCambio(e({ entrada_sha256: 'aaa' }, null)) === false, 'descripcionCambio: sin huella de un lado no hay aviso');
+  ok(descripcionCambio(null) === false && descripcionCambio({}) === false, 'descripcionCambio: sin estado, falso');
+}
+if (resumenDeCorrida) {
+  const iso = new Date(2026, 11, 8, 14, 5).toISOString();   // hora local: la prueba no depende de la zona
+  ok(resumenDeCorrida({ creado_en: iso, resultado: 'propuesta', categoria_propuesta: '3', decision: 'aceptada' }) === '08/12 14:05 · Categoría 3 · aceptada', 'resumenDeCorrida: propuesta aceptada');
+  ok(resumenDeCorrida({ creado_en: iso, resultado: 'propuesta', categoria_propuesta: '3', decision: null }) === '08/12 14:05 · Categoría 3 · sin decisión', 'resumenDeCorrida: propuesta sin decision');
+  ok(resumenDeCorrida({ creado_en: iso, resultado: 'propuesta', categoria_propuesta: '4', decision: 'modificada', categoria_final: '5' }) === '08/12 14:05 · Categoría 4 · modificada' && resumenDeCorrida({ creado_en: iso, resultado: 'propuesta', categoria_propuesta: '4', decision: 'rechazada' }) === '08/12 14:05 · Categoría 4 · rechazada', 'resumenDeCorrida: modificada y rechazada');
+  ok(resumenDeCorrida({ creado_en: iso, resultado: 'requiere_humano', categoria_propuesta: null, decision: null }) === '08/12 14:05 · requiere revisión humana · sin decisión', 'resumenDeCorrida: requiere revision humana');
+  ok(resumenDeCorrida({ creado_en: iso, resultado: 'requiere_humano', categoria_propuesta: null, decision: 'modificada' }) === '08/12 14:05 · requiere revisión humana · modificada', 'resumenDeCorrida: derivacion decidida');
+  ok(resumenDeCorrida({ creado_en: iso, resultado: 'error_contrato', decision: null }) === '08/12 14:05 · error' && resumenDeCorrida({ creado_en: iso, resultado: 'error_proveedor' }) === '08/12 14:05 · error', 'resumenDeCorrida: error');
+  ok(resumenDeCorrida({ creado_en: 'basura', resultado: 'propuesta', categoria_propuesta: '3', decision: null }) === 'Categoría 3 · sin decisión', 'resumenDeCorrida: sin fecha valida no la muestra');
+}
+if (puedeDecidir) {
+  const sha = 'a1';
+  const C = (id, extra) => Object.assign({ id: id, resultado: 'propuesta', categoria: '3', decision: null, huella: sha }, extra || {});
+  const L = (...f) => f.map(([id, res, dec]) => ({ id: id, resultado: res, decision: dec || null }));
+  ok(puedeDecidir(C('r2'), sha, L(['r2', 'propuesta'], ['r1', 'propuesta'])) === true, 'puedeDecidir: la mas reciente con propuesta y la descripcion de ahora');
+  ok(puedeDecidir(C('r1'), sha, L(['r2', 'propuesta'], ['r1', 'propuesta'])) === false, 'puedeDecidir: una anterior no');
+  ok(puedeDecidir(C('r2', { huella: 'otra' }), sha, L(['r2', 'propuesta'])) === false, 'puedeDecidir: hecha con otra descripcion no');
+  ok(puedeDecidir(C('r2', { decision: 'aceptada' }), sha, L(['r2', 'propuesta'])) === false, 'puedeDecidir: ya decidida no');
+  ok(puedeDecidir(C('r2', { resultado: 'error_contrato' }), sha, L(['r2', 'error_contrato'])) === false, 'puedeDecidir: una corrida con error no');
+  ok(puedeDecidir(C('r1'), sha, L(['r3', 'error_contrato'], ['r2', 'error_contrato'], ['r1', 'propuesta'])) === true, 'puedeDecidir: los errores mas nuevos no le quitan el lugar a la ultima propuesta');
+  ok(puedeDecidir(C('r1'), sha, L(['r2', 'requiere_humano'], ['r1', 'propuesta'])) === false, 'puedeDecidir: una derivacion mas nueva es la ultima con propuesta');
+  ok(puedeDecidir(C('r2'), sha, L(['r2', 'propuesta', 'aceptada'], ['r1', 'propuesta'])) === true && puedeDecidir(C('r1'), sha, L(['r2', 'propuesta', 'aceptada'], ['r1', 'propuesta'])) === false, 'puedeDecidir: la ultima con propuesta manda aunque este decidida');
+  ok(puedeDecidir(C('r2'), sha, null) === true && puedeDecidir(C('r9'), sha, L(['r2', 'propuesta'])) === true, 'puedeDecidir: sin lista, o con la corrida recien hecha que todavia no esta en ella, se decide por la huella');
+  ok(puedeDecidir(C('r2', { huella: null }), sha, null) === true && puedeDecidir(C('r2'), null, null) === true, 'puedeDecidir: sin huella de un lado no se descarta');
+  ok(puedeDecidir(null, sha, null) === false, 'puedeDecidir: sin corrida, falso');
+}
+if (tituloDelRecorrido) {
+  ok(tituloDelRecorrido(0) === 'Recorrido' && tituloDelRecorrido(1) === 'Recorrido (1 pregunta)' && tituloDelRecorrido(5) === 'Recorrido (5 preguntas)', 'tituloDelRecorrido: sin preguntas no dice «0 preguntas»');
 }
 console.log(fallos ? 'agents-panel-logica: FALLARON ' + fallos : 'agents-panel-logica: TODO OK');
 process.exit(fallos ? 1 : 0);
