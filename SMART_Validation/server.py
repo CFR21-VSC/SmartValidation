@@ -1684,6 +1684,7 @@ def _agentes_encendidos():
     return _AI_ENABLED and config_agentes.habilitados(config._IS_PROD)
 _RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp$')
 _RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
+_RE_PROJ_AG_CORRIDA_UNO = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)$')
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
 _RE_PROJ_AG_CONSENT = re.compile(r'^/api/projects/([^/]+)/agentes/consentimiento$')
 _RE_PROJ_AG_ESTADO = re.compile(r'^/api/projects/([^/]+)/agentes/estado$')
@@ -7461,6 +7462,25 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al leer las corridas."})
         return self._send_json(200, {"ok": True, "corridas": corridas})
 
+    def _api_agentes_corrida_uno(self, proj_id, corrida_id, user):
+        """GET /api/projects/{id}/agentes/corridas/{corrida} -- una corrida completa con su salida (recorrido, respuestas,
+        citas) para que el panel muestre el razonamiento tras recargar. Permiso: leer_documentos. Las citas son fragmentos de la
+        descripcion: van solo en esta respuesta, nunca a la consola ni a la auditoria. Una corrida de otro proyecto es un 404."""
+        db = _get_db()
+        if not self._exigir(db, user, "leer_documentos", proj_id):
+            return
+        no_hay = {"ok": False, "reason": "corrida_no_encontrada", "error": "Corrida no encontrada"}
+        if not re.fullmatch(r"[0-9a-f]{32}", corrida_id):
+            return self._send_json(404, no_hay)
+        try:
+            corrida = _ag_bitacora.obtener(db, corrida_id)
+        except Exception as e:
+            print(f"[AGENTES] Error al leer la corrida: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al leer la corrida."})
+        if corrida is None or corrida["project_id"] != proj_id:
+            return self._send_json(404, no_hay)
+        return self._send_json(200, {"ok": True, "corrida": corrida})
+
     def _api_agentes_estado(self, proj_id, user):
         """GET /api/projects/{id}/agentes/estado -- lo primero que pide el panel. Permiso: ver_proyecto. `permitido` es usar_ia
         en este proyecto; `puede` suma agentes encendidos y proveedor disponible. Las secciones de trabajo (descripcion,
@@ -9223,6 +9243,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_CORRIDAS.match(path)
         if m:
             return self._api_agentes_corridas(m.group(1), user)
+        m = _RE_PROJ_AG_CORRIDA_UNO.match(path)
+        if m:
+            return self._api_agentes_corrida_uno(m.group(1), m.group(2), user)
         m = _RE_PROJ_AG_ESTADO.match(path)
         if m:
             return self._api_agentes_estado(m.group(1), user)
