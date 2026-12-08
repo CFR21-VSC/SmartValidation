@@ -124,6 +124,107 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
       await p.close();
     }
 
+    // ── Tarjetas de descripcion y consentimiento (proyecto nuevo, sin descripcion) ──
+    const TEXTO_BASE = fs.readFileSync(descripcion, 'utf8');
+    const TEXTO = '<b>x</b> ' + TEXTO_BASE;   // el HTML pegado debe verse como texto
+    const DIR_CAPTURAS = process.env.SV_CAPTURA_TARJETAS || '';
+    const sem2 = await abrir(s.base, '/index.html');
+    await esperar(2500);
+    await sem2.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'Sistema de pesadas' }).catch(() => {}));
+    await esperar(3500); await sem2.waitForLoadState('domcontentloaded');
+    const PID2 = await hasta(() => sem2.evaluate(() => window.ValidationSuite.projects.getActiveId()));
+    await sem2.close();
+    ok(!!PID2 && PID2 !== PID, 'segundo proyecto creado, sin descripcion');
+    const api = async (metodo, ruta, cuerpo) => { const r = await fetch(s.base + '/api/projects/' + PID2 + ruta, { method: metodo, headers: { 'Content-Type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined }); return { status: r.status, data: await r.json().catch(() => ({})) }; };
+    const consola = [];
+    const q = await abrir(s.base, '/index.html');
+    q.on('console', m => consola.push(m.text()));
+    await q.evaluate((k) => { localStorage.setItem(k, '0'); localStorage.setItem('smartValidation.conclusionsPanel.collapsed', '1'); }, CLAVE);   // Conclusiones cerrado: abierto a 1600 px dejaria angosta el area y cerraria Agentes
+    await q.reload({ waitUntil: 'domcontentloaded' });
+    await hasta(() => q.locator('#agentsPanelBody .ap-card-descripcion textarea').count(), 30000);
+    await hasta(() => q.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
+    await esperar(800);
+    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta la descripción', 'sin descripcion: tarjeta «Falta la descripción»');
+    ok(await txt(q, '#agentsPanelBody .ap-contador') === '0 de 200 caracteres (faltan 200)', 'sin descripcion: contador en cero');
+    ok(await q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario').isDisabled(), 'con el cuadro vacio no se puede guardar');
+    const area = q.locator('#agentsPanelBody textarea');
+    await area.fill('a'.repeat(50));
+    ok(await txt(q, '#agentsPanelBody .ap-contador') === '50 de 200 caracteres (faltan 150)', 'escribir 50 caracteres: faltan 150');
+    await area.fill('a\u{1F600}b');
+    ok(/^3 de 200 caracteres \(faltan 197\)$/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'un emoji cuenta como un caracter');
+    await area.fill('a'.repeat(8001));
+    ok(await q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario').isDisabled() && /sobran 1\)/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'sobre 8000 el boton Guardar queda bloqueado');
+    await area.fill('a'.repeat(50));
+    ok((await api('GET', '/descripcion')).data.chars === 0, 'escribir no guarda nada: la base sigue sin descripcion');
+    if (DIR_CAPTURAS) { await area.fill(TEXTO_BASE.slice(0, 50)); await q.locator('#agentsPanel').screenshot({ path: path.join(DIR_CAPTURAS, 'task-11-descripcion.png') }); await area.fill('a'.repeat(50)); }
+
+    // Sin respuesta del servidor: aviso y el cuadro conserva lo escrito.
+    await q.route('**/descripcion', (r) => r.request().method() === 'PUT' ? r.abort() : r.continue());
+    await q.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(() => q.locator('#agentsPanelBody .ap-aviso').count(), 10000);
+    ok(/No hubo respuesta/.test(await txt(q, '#agentsPanelBody .ap-aviso') || '') && await area.inputValue() === 'a'.repeat(50), 'sin respuesta del servidor: aviso y el cuadro conserva lo escrito');
+    await q.unroute('**/descripcion');
+
+    // Guardar con menos de 200 esta permitido, pero sigue en «Falta la descripción».
+    await q.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(async () => (await api('GET', '/descripcion')).data.chars === 50, 10000);
+    ok((await api('GET', '/descripcion')).data.chars === 50, 'guardar 50 caracteres queda permitido (la base tiene 50)');
+    await esperar(600);
+    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta la descripción' && await txt(q, '#agentsPanelBody .ap-contador') === '50 de 200 caracteres (faltan 150)', 'con 50 guardados sigue en «Falta la descripción»');
+
+    // Pegar la descripcion completa y guardar: pasa al consentimiento.
+    await q.locator('#agentsPanelBody textarea').fill(TEXTO);
+    await q.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(() => q.locator('#agentsPanelBody .ap-card-consentimiento').count(), 10000);
+    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta el consentimiento', 'con 300 o mas caracteres pasa a «Falta el consentimiento»');
+    const g = await api('GET', '/descripcion');
+    ok(g.data.descripcion === TEXTO.trim(), 'la base tiene la descripcion pegada');
+    const est = (await api('GET', '/agentes/estado')).data;
+    ok(await txt(q, '#agentsPanelBody .ap-card-consentimiento .ap-pre') === est.consentimiento.texto, 'el texto de consentimiento mostrado es el del servidor');
+    if (DIR_CAPTURAS) await q.locator('#agentsPanel').screenshot({ path: path.join(DIR_CAPTURAS, 'task-11-consentimiento.png') });
+    await q.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(() => q.locator('#agentsPanelBody .ap-card-listo').count(), 10000);
+    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Listo para correr', '«Acepto» lleva a «Listo para correr»');
+    const est2 = (await api('GET', '/agentes/estado')).data;
+    ok(est2.consentimiento.vigente === true && est2.consentimiento.usuario === 'dev', 'la base tiene el consentimiento con usuario dev');
+    ok(/^Se envía al proveedor de IA; aceptado el \d{1,2}\/\d{1,2}\/\d{4} por dev$/.test(await txt(q, '#agentsPanelBody .ap-consent-linea') || ''), 'la linea del consentimiento dice fecha y usuario');
+    ok(/caracteres$/.test(await txt(q, '#agentsPanelBody .ap-meta') || '') && (await txt(q, '#agentsPanelBody .ap-previa')).startsWith('<b>x</b> '), 'la vista previa muestra el HTML como texto');
+    ok(await q.locator('#agentsPanelBody b').count() === 0, 'el HTML pegado no crea elementos en el panel');
+    if (DIR_CAPTURAS) await q.locator('#agentsPanel').screenshot({ path: path.join(DIR_CAPTURAS, 'task-11-listo.png') });
+
+    // Editar y cancelar; editar y guardar con el mismo PUT.
+    await q.click('#agentsPanelBody .ap-card-listo .ap-btn-secundario');
+    await hasta(() => q.locator('#agentsPanelBody textarea').count(), 5000);
+    ok(await q.locator('#agentsPanelBody textarea').inputValue() === TEXTO.trim(), 'Editar muestra el texto guardado');
+    await q.locator('#agentsPanelBody .ap-btn-secundario').click();
+    ok(await q.locator('#agentsPanelBody .ap-card-listo').count() === 1, 'Cancelar vuelve a «Listo para correr»');
+    await q.click('#agentsPanelBody .ap-card-listo .ap-btn-secundario');
+    await q.locator('#agentsPanelBody textarea').fill(TEXTO + ' Fin.');
+    await q.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(async () => (await api('GET', '/descripcion')).data.descripcion.endsWith('Fin.'), 10000);
+    ok((await api('GET', '/descripcion')).data.descripcion.endsWith('Fin.'), 'Editar y guardar actualiza la descripcion');
+    await hasta(() => q.locator('#agentsPanelBody .ap-card-listo').count(), 10000);
+
+    // La descripcion no queda en la consola, en el almacenamiento local ni en la direccion.
+    const fraseUnica = 'planillas de papel';
+    ok(!consola.some(t => t.includes(fraseUnica)), 'la descripcion no se escribe en la consola');
+    ok(await q.evaluate((f) => !JSON.stringify(Object.assign({}, localStorage)).includes(f) && !location.href.includes(f), fraseUnica), 'la descripcion no esta en localStorage ni en la direccion');
+
+    // Retirar el consentimiento vuelve a la tarjeta de consentimiento.
+    await q.click('#agentsPanelBody .ap-card-listo .ap-btn-secundario >> nth=1');
+    await hasta(() => q.locator('#agentsPanelBody .ap-card-consentimiento').count(), 10000);
+    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta el consentimiento' && (await api('GET', '/agentes/estado')).data.consentimiento.dado === false, 'Retirar consentimiento vuelve a su tarjeta y la base queda sin consentimiento');
+    await q.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(() => q.locator('#agentsPanelBody .ap-card-listo').count(), 10000);
+
+    // Proyecto que solo vive en el navegador (fila borrada en el servidor): mensaje de sincronizar, sin excepcion.
+    execFileSync(A.PY, ['-c', "import sqlite3,sys; c=sqlite3.connect(sys.argv[1], timeout=10); c.execute('DELETE FROM projects WHERE id=?', (sys.argv[2],)); c.commit()", s.dbPath, PID2]);
+    await q.click('#agentsPanelBody .ap-card-listo .ap-btn-secundario >> nth=1');
+    await hasta(() => q.locator('#agentsPanelBody .ap-aviso').count(), 10000);
+    ok(await txt(q, '#agentsPanelBody .ap-aviso') === 'Este proyecto todavía no está en el servidor. Sincronizalo (Subir al servidor) y volvé a abrir el panel.', 'proyecto ausente del servidor: mensaje de sincronizar');
+    ok(await q.locator('#agentsPanelBody .ap-card-listo').count() === 1, 'con el proyecto ausente la tarjeta sigue en pantalla');
+    await q.close();
+
     // Agentes apagados: el panel se ve, con la tarjeta «No disponible».
     apagado = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion, AGENTES_HABILITADOS: '0' } });
     const p2 = await abrir(apagado.base, '/index.html');
@@ -131,11 +232,23 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     await p2.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'Planilla de lotes' }).catch(() => {}));
     await esperar(3500); await p2.waitForLoadState('domcontentloaded');
     ok(!!(await hasta(() => p2.evaluate(() => window.ValidationSuite.projects.getActiveId()))), 'proyecto creado en el servidor con agentes apagados');
+    const descTexto = fs.readFileSync(descripcion, 'utf8');
     await p2.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
     await p2.reload({ waitUntil: 'domcontentloaded' });
     await hasta(() => p2.locator('#agentsPanelBody .ap-nodisponible').count(), 30000);
+    await hasta(() => p2.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
+    await esperar(800);
     ok(await p2.evaluate(() => !document.getElementById('agentsPanel').hidden), 'agentes apagados: el panel se ve');
     ok(/No disponible/.test(await txt(p2, '#agentsPanelBody .ap-nodisponible') || '') && await txt(p2, '#agentsPanelBody .ap-nombre') === 'Gampi', 'agentes apagados: cabecera de Gampi y tarjeta «No disponible»');
+    // Apagados: la descripcion y el consentimiento siguen a mano (solo «Clasificar» quedara bloqueado).
+    ok(await p2.locator('#agentsPanelBody .ap-card-descripcion textarea').count() === 1, 'agentes apagados: la tarjeta de descripcion se puede usar');
+    await p2.locator('#agentsPanelBody textarea').fill(descTexto);
+    await p2.click('#agentsPanelBody .ap-btn-primario');
+    await hasta(() => p2.locator('#agentsPanelBody .ap-card-consentimiento').count(), 10000);
+    ok(await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1 && await p2.locator('#agentsPanelBody .ap-card-consentimiento').count() === 1, 'agentes apagados: guardar la descripcion pasa al consentimiento y el aviso sigue');
+    await p2.click('#agentsPanelBody .ap-card-consentimiento .ap-btn-primario');
+    await hasta(() => p2.locator('#agentsPanelBody .ap-card-listo').count(), 10000);
+    ok(await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1 && await p2.locator('#agentsPanelBody .ap-card-listo').count() === 1 && await txt(p2, '#agentsPanelBody .ap-card-listo .ap-card-titulo') === 'Descripción y consentimiento al día', 'agentes apagados: el consentimiento se puede dar y la tarjeta queda al dia (sin «Listo para correr»)');
     await p2.close();
 
     ok(errores.length === 0, 'sin errores de pagina ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));

@@ -7,9 +7,10 @@
    el usuario puede usar agentes en este proyecto; si los agentes están apagados
    o falta la clave del proveedor, se ve con el aviso «No disponible».
 
-   Esta primera versión es el esqueleto: cabecera del agente y aviso de
-   disponibilidad. Las tarjetas de trabajo se agregan debajo, una función cada una.
-   No guarda nada en el servidor y nunca muestra ni registra la descripción del sistema.
+   Tarjetas: aviso de disponibilidad, descripción del sistema y consentimiento por proyecto.
+   Con los agentes apagados (o sin clave) la descripción y el consentimiento se pueden cargar igual:
+   solo queda bloqueado el botón de clasificar (disponible(estado)). Nada se guarda sin que la persona
+   apriete el botón; la descripción nunca va a la consola, a una dirección ni al almacenamiento local.
    ════════════════════════════════════════════════════════════════════════ */
 (function () {
     'use strict';
@@ -27,10 +28,45 @@
         sin_clave: 'Falta la clave del servicio de inteligencia artificial. Pedile a quien administra que la cargue.'
     };
     const MOTIVO_GENERICO = 'Por ahora no se puede usar. Probá de nuevo más tarde.';
+    const DESC_MIN = 200;    // mismos topes que el servidor (agentes/config.py); si el estado trae los suyos, valen esos
+    const DESC_MAX = 8000;
+    const PREVIA_CHARS = 200;
+    const MSG_SIN_SERVIDOR = 'Este proyecto todavía no está en el servidor. Sincronizalo (Subir al servidor) y volvé a abrir el panel.';
 
     let panel, body, btn;
     let estado = null;        // última respuesta de /agentes/estado (data), o null si el panel no corresponde
     let pedido = 0;           // número del último pedido, para descartar respuestas viejas
+    let vista = vistaNueva(); // lo que muestra la pantalla y no es del servidor: borrador, texto cargado, aviso
+    let vistaPid = null;      // proyecto al que pertenece la vista
+
+    function vistaNueva() {
+        return { corrida: null, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false };
+    }
+
+    /** Cantidad de caracteres como los cuenta el servidor (los de más de 16 bits cuentan uno). */
+    function contarCaracteres(texto) {
+        return Array.from(String(texto)).length;
+    }
+
+    /** Si el agente se puede correr ahora (agentes encendidos, con clave y con permiso). Lo usará «Clasificar». */
+    function disponible(est) {
+        return !!est && est.puede === true;
+    }
+
+    /** Paso en el que está el proyecto. No mira `puede`: con los agentes apagados la descripción y el consentimiento siguen a mano. */
+    function calcularPaso(est, v) {
+        if (!est || est.permitido !== true || !est.descripcion || !est.consentimiento) return 'no_disponible';
+        const minimo = typeof est.descripcion.minimo === 'number' ? est.descripcion.minimo : 200;
+        if (!(est.descripcion.chars >= minimo)) return 'sin_descripcion';
+        if (est.consentimiento.vigente !== true) return 'sin_consentimiento';
+        const c = v && v.corrida;
+        if (c) {
+            if (c.error) return 'error';
+            if (c.decision) return 'decidida';
+            if (c.categoria_propuesta || c.propuesta) return 'resultado';
+        }
+        return 'listo';
+    }
 
     /** 'inicio' si no hay documento abierto; si no, el tipo en mayúsculas. */
     function etapaDeDocumento(doc) {
@@ -118,6 +154,168 @@
         return c;
     }
 
+    function boton(texto, clase, accion) {
+        const b = el('button', 'ap-btn ' + clase, texto);
+        b.type = 'button';
+        b.addEventListener('click', accion);
+        return b;
+    }
+
+    function topes() {
+        const d = (estado && estado.descripcion) || {};
+        return { min: typeof d.minimo === 'number' ? d.minimo : DESC_MIN, max: typeof d.maximo === 'number' ? d.maximo : DESC_MAX };
+    }
+
+    /** Texto del contador según lo escrito: cuánto falta, cuánto sobra o «va bien». */
+    function textoContador(n) {
+        const t = topes();
+        if (n > t.max) return n + ' caracteres: el máximo es ' + t.max + ' (sobran ' + (n - t.max) + ')';
+        if (n < t.min) return n + ' de ' + t.min + ' caracteres (faltan ' + (t.min - n) + ')';
+        return n + ' de ' + t.min + ' caracteres';
+    }
+
+    function tarjetaDescripcion() {
+        const t = topes();
+        const c = el('div', 'ap-card ap-card-descripcion');
+        c.appendChild(el('div', 'ap-card-titulo', vista.editando ? 'Descripción del sistema' : 'Falta la descripción'));
+        c.appendChild(el('p', 'ap-card-texto', 'Contá en pocas líneas qué hace el sistema, cómo se usa y qué pasa si falla. Se necesitan al menos ' + t.min + ' caracteres.'));
+        const area = el('textarea', 'ap-textarea');
+        area.rows = 9;
+        area.setAttribute('aria-label', 'Descripción del sistema');
+        area.value = vista.borrador !== null ? vista.borrador : (vista.texto || '');
+        c.appendChild(area);
+        const contador = el('div', 'ap-contador');
+        contador.setAttribute('aria-live', 'polite');
+        c.appendChild(contador);
+        const filaBotones = el('div', 'ap-fila');
+        const guardar = boton('Guardar descripción', 'ap-btn-primario', function () { guardarDescripcion(area.value); });
+        filaBotones.appendChild(guardar);
+        if (vista.editando) filaBotones.appendChild(boton('Cancelar', 'ap-btn-secundario', function () { vista.editando = false; vista.borrador = null; vista.aviso = null; render(); }));
+        c.appendChild(filaBotones);
+        const actualizar = function () {
+            const n = contarCaracteres(area.value);
+            contador.textContent = textoContador(n);
+            contador.classList.toggle('ap-contador-mal', n > t.max);
+            guardar.disabled = vista.ocupado || n === 0 || n > t.max;
+        };
+        area.addEventListener('input', function () { vista.borrador = area.value; actualizar(); });
+        actualizar();
+        return c;
+    }
+
+    function tarjetaConsentimiento() {
+        const k = estado.consentimiento;
+        const c = el('div', 'ap-card ap-card-consentimiento');
+        c.appendChild(el('div', 'ap-card-titulo', 'Falta el consentimiento'));
+        if (k.dado) c.appendChild(el('p', 'ap-card-texto', 'El texto cambió desde la última vez que aceptaste. Leelo de nuevo.'));
+        c.appendChild(el('p', 'ap-card-texto ap-pre', k.texto || ''));
+        const fila = el('div', 'ap-fila');
+        const b = boton('Acepto para este proyecto', 'ap-btn-primario', function () { darConsentimiento(); });
+        b.disabled = vista.ocupado;
+        fila.appendChild(b);
+        c.appendChild(fila);
+        return c;
+    }
+
+    function fechaCorta(iso) {
+        const d = new Date(iso);
+        return isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-AR');
+    }
+
+    function tarjetaListo() {
+        const k = estado.consentimiento;
+        const c = el('div', 'ap-card ap-card-listo');
+        c.appendChild(el('div', 'ap-card-titulo', disponible(estado) ? 'Listo para correr' : 'Descripción y consentimiento al día'));
+        const texto = vista.texto || '';
+        const previa = Array.from(texto).slice(0, PREVIA_CHARS).join('') + (contarCaracteres(texto) > PREVIA_CHARS ? '…' : '');
+        c.appendChild(el('p', 'ap-card-texto ap-previa', previa));
+        c.appendChild(el('div', 'ap-meta', estado.descripcion.chars + ' caracteres'));
+        const f1 = el('div', 'ap-fila');
+        const editar = boton('Editar', 'ap-btn-secundario', function () { vista.editando = true; vista.borrador = null; vista.aviso = null; render(); });
+        editar.disabled = vista.ocupado;
+        f1.appendChild(editar);
+        c.appendChild(f1);
+        const quien = k.usuario ? ' por ' + k.usuario : '';
+        const cuando = fechaCorta(k.en);
+        c.appendChild(el('p', 'ap-card-texto ap-consent-linea', 'Se envía al proveedor de IA; aceptado' + (cuando ? ' el ' + cuando : '') + quien));
+        const f2 = el('div', 'ap-fila');
+        const retirar = boton('Retirar consentimiento', 'ap-btn-secundario', function () { retirarConsentimiento(); });
+        retirar.disabled = vista.ocupado;
+        f2.appendChild(retirar);
+        c.appendChild(f2);
+        return c;
+    }
+
+    // Acá van las tarjetas de «Clasificar», del resultado y de la decisión (tarea siguiente).
+
+    // ── Llamadas al servidor ──────────────────────────────────────────────
+
+    function proyectoActivo() {
+        return window.ValidationSuite && ValidationSuite.projects && ValidationSuite.projects.getActiveId();
+    }
+
+    /** Mensaje para quien usa el panel según lo que contestó el servidor (null = sin respuesta o sesión vencida). */
+    function mensajeDeError(r) {
+        if (!r) return 'No hubo respuesta del servidor o se venció la sesión. Lo que escribiste sigue acá; probá de nuevo.';
+        if (r.status === 404) return MSG_SIN_SERVIDOR;
+        if (r.status === 403) return 'No tenés permiso para hacer esto en este proyecto.';
+        if (r.status === 429) return 'Hay demasiados pedidos seguidos. Esperá un momento y probá de nuevo.';
+        if (r.status === 400 && r.data && r.data.reason === 'version_distinta') return 'El texto del consentimiento cambió. Leelo de nuevo y aceptá otra vez.';
+        if (r.status === 400 && r.data && typeof r.data.error === 'string') return r.data.error;
+        return 'No se pudo completar. Probá de nuevo.';
+    }
+
+    /** Hace un pedido de escritura: bloquea los botones mientras tanto y deja el aviso si falla. Devuelve true si salió bien. */
+    async function escribir(metodo, subruta, cuerpo) {
+        const pid = proyectoActivo();
+        const S = window.VS && VS.Storage;
+        if (!pid || !S || typeof S.agentes !== 'function') { vista.aviso = mensajeDeError(null); render(); return false; }
+        vista.ocupado = true; vista.aviso = null; render();
+        let r = null;
+        try { r = await S.agentes(pid, metodo, subruta, cuerpo); } catch (e) { r = null; }
+        vista.ocupado = false;
+        const bien = !!(r && r.status === 200 && r.data && r.data.ok);
+        if (!bien) vista.aviso = mensajeDeError(r);
+        return bien;
+    }
+
+    async function guardarDescripcion(texto) {
+        if (contarCaracteres(texto) > topes().max) return;
+        vista.borrador = texto;
+        const bien = await escribir('PUT', '/descripcion', { descripcion_sistema: texto });
+        if (bien) { vista.editando = false; vista.texto = texto.trim(); vista.huella = null; vista.aviso = null; await refresh(); return; }
+        render();
+    }
+
+    async function darConsentimiento() {
+        const bien = await escribir('POST', '/agentes/consentimiento', { version: estado.consentimiento.version_actual });
+        if (bien) { await refresh(); return; }
+        render();
+        if (vista.aviso && /cambió/.test(vista.aviso)) refresh();   // la versión del texto cambió: se vuelve a pedir el texto vigente
+    }
+
+    async function retirarConsentimiento() {
+        const bien = await escribir('DELETE', '/agentes/consentimiento');
+        if (bien) { await refresh(); return; }
+        render();
+    }
+
+    /** Pide el texto de la descripción cuando hace falta (para la vista previa y para editar). Nunca lo registra. */
+    async function cargarTexto() {
+        const d = estado && estado.descripcion;
+        const pid = proyectoActivo();
+        const S = window.VS && VS.Storage;
+        if (!d || !d.presente || !pid || !S || typeof S.agentes !== 'function') return;
+        if (vista.texto !== null && vista.huella === d.sha256) return;
+        const mio = pedido;
+        let r = null;
+        try { r = await S.agentes(pid, 'GET', '/descripcion'); } catch (e) { r = null; }
+        if (mio !== pedido || !r || r.status !== 200 || !r.data || !r.data.ok) return;
+        vista.texto = r.data.descripcion || '';
+        vista.huella = r.data.sha256 || d.sha256;
+        render();
+    }
+
     // ── Dibujo ────────────────────────────────────────────────────────────
 
     function etapaActual() {
@@ -129,18 +327,21 @@
         // Solo se oculta si el usuario no tiene permiso (o no hay estado): apagado o sin clave se explican en el panel.
         if (!estado || estado.permitido !== true) { panel.hidden = true; return; }
         panel.hidden = false;
-        body.textContent = '';
         const agente = agenteDeEtapa(etapaActual());
         if (!agente) {
-            body.appendChild(el('p', 'ap-vacio', 'Esta etapa no tiene agente'));
+            body.replaceChildren(el('p', 'ap-vacio', 'Esta etapa no tiene agente'));
             return;
         }
-        body.appendChild(cabeceraAgente(agente));
-        if (estado.puede !== true) {
-            body.appendChild(tarjetaNoDisponible(estado.motivo_no));
-            return;
+        const nodos = [cabeceraAgente(agente)];
+        const paso = calcularPaso(estado, vista);
+        if (paso === 'no_disponible' || !disponible(estado)) nodos.push(tarjetaNoDisponible(estado.motivo_no));
+        if (vista.aviso) { const a = el('p', 'ap-aviso', vista.aviso); a.setAttribute('role', 'alert'); nodos.push(a); }
+        if (paso !== 'no_disponible') {
+            if (paso === 'sin_descripcion' || vista.editando) nodos.push(tarjetaDescripcion());
+            else if (paso === 'sin_consentimiento') nodos.push(tarjetaConsentimiento());
+            else nodos.push(tarjetaListo());   // listo, y por ahora también resultado, decidida y error
         }
-        // Acá van las tarjetas de trabajo del agente (descripción, consentimiento, corrida, resultado, decisión).
+        body.replaceChildren.apply(body, nodos);
     }
 
     /** Vuelve a pedir el estado al servidor y redibuja. */
@@ -148,14 +349,16 @@
         if (!panel) return;
         const mio = ++pedido;
         let r = null;
+        const pid = proyectoActivo();
         try {
-            const pid = window.ValidationSuite && ValidationSuite.projects && ValidationSuite.projects.getActiveId();
             const S = window.VS && VS.Storage;
             if (pid && S && typeof S.agentes === 'function') r = await S.agentes(pid, 'GET', '/agentes/estado');
         } catch (e) { r = null; }
         if (mio !== pedido) return;   // llegó otra respuesta más nueva
+        if (pid !== vistaPid) { vista = vistaNueva(); vistaPid = pid; }   // otro proyecto: nada del anterior queda a la vista
         estado = (r && r.status === 200 && r.data && r.data.ok) ? r.data : null;
         render();
+        cargarTexto();
     }
 
     function init() {
