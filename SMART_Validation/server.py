@@ -7654,7 +7654,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         vista, confirmar = None, False
         if decision != "rechazada":
             # lo que el usuario vio como categoria vigente (null o "" = sin categoria): el servidor lo compara con la real
-            if "categoria_vigente_vista" not in data or not (data["categoria_vigente_vista"] is None or isinstance(data["categoria_vigente_vista"], str))                     or (data["categoria_vigente_vista"] not in (None, "") and _ag_proyecto.normalizar_gamp(data["categoria_vigente_vista"]) is None):
+            if "categoria_vigente_vista" not in data or not (data["categoria_vigente_vista"] is None or (isinstance(data["categoria_vigente_vista"], str) and len(data["categoria_vigente_vista"]) <= 200)):
                 return self._send_json(400, {"ok": False, "error": "categoria_vigente_vista debe indicar la categoría que viste (o null si no tenía).", "campo": "categoria_vigente_vista"})
             vista = data["categoria_vigente_vista"]
             confirmar = data.get("confirmar_cambio", False)
@@ -7694,8 +7694,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                     return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
                 anterior = row["gamp_category"]
                 # no pisar: se evalua con la categoria leida dentro de la transaccion y ANTES de consumir la decision
-                rechazo = _ag_proyecto.evaluar_cambio(_ag_proyecto.normalizar_gamp(anterior), nuevo,
-                                                      vista=vista, confirmar=confirmar, motivo=motivo)
+                vigente = _ag_proyecto.valor_vigente(anterior)
+                if not _ag_proyecto.vista_bien_formada(vista, vigente):   # texto ilegible que no es la categoria heredada
+                    db.execute("ROLLBACK")
+                    return self._send_json(400, {"ok": False, "error": "categoria_vigente_vista debe indicar la categoría que viste (o null si no tenía).", "campo": "categoria_vigente_vista"})
+                rechazo = _ag_proyecto.evaluar_cambio(vigente, nuevo, vista=vista, confirmar=confirmar, motivo=motivo)
                 if rechazo:
                     db.execute("ROLLBACK")
                     return self._send_json(rechazo[0], rechazo[1])
@@ -7739,7 +7742,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         motivo = motivo.strip() if isinstance(motivo, str) else None
         if not (10 <= len(motivo or "") <= 500):
             return self._send_json(400, {"ok": False, "error": "El cambio exige un motivo de 10 a 500 caracteres.", "campo": "motivo"})
-        if "categoria_vigente_vista" not in data or not (vista is None or isinstance(vista, str))                 or (vista not in (None, "") and _ag_proyecto.normalizar_gamp(vista) is None):
+        if "categoria_vigente_vista" not in data or not (vista is None or (isinstance(vista, str) and len(vista) <= 200)):
             return self._send_json(400, {"ok": False, "error": "categoria_vigente_vista debe indicar la categoría que viste (o null si no tenía).", "campo": "categoria_vigente_vista"})
         nuevo = f"GAMP {cat}"
         try:
@@ -7750,7 +7753,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 db.execute("ROLLBACK")
                 return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
             anterior = row["gamp_category"]
-            vigente = _ag_proyecto.normalizar_gamp(anterior)
+            vigente = _ag_proyecto.valor_vigente(anterior)
+            if not _ag_proyecto.vista_bien_formada(vista, vigente):   # texto ilegible que no es la categoria heredada
+                db.execute("ROLLBACK")
+                return self._send_json(400, {"ok": False, "error": "categoria_vigente_vista debe indicar la categoría que viste (o null si no tenía).", "campo": "categoria_vigente_vista"})
             rechazo = _ag_proyecto.evaluar_cambio(vigente, nuevo, vista=vista, confirmar=True, motivo=motivo)
             if rechazo:
                 db.execute("ROLLBACK")

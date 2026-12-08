@@ -84,12 +84,28 @@ def normalizar_gamp(valor):
     return f"GAMP {m.group(1)}"
 
 
+def valor_vigente(crudo):
+    """Lo que cuenta como categoría en vigor para un valor guardado: «GAMP N» si se normaliza; si no, el texto heredado
+    recortado tal cual (una categoría ilegible sigue siendo una categoría y no se pisa sin confirmar). Vacío -> None."""
+    if crudo is None:
+        return None
+    texto = str(crudo).strip()
+    if not texto:
+        return None
+    return normalizar_gamp(texto) or texto
+
+
+def vista_bien_formada(vista, vigente) -> bool:
+    """La categoría que el cliente dice haber visto: vacía, normalizable o igual a la vigente (texto heredado incluido)."""
+    return valor_vigente(vista) is None or normalizar_gamp(vista) is not None or valor_vigente(vista) == vigente
+
+
 def categoria_vigente(db, project_id: str) -> dict:
     fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en FROM projects WHERE id = ?",
                       (project_id,)).fetchone()
     if not fila:
         return {"vigente": None, "origen": None, "decidida_por": None, "decidida_en": None}
-    return {"vigente": normalizar_gamp(fila[0]), "origen": fila[1], "decidida_por": fila[2], "decidida_en": fila[3]}
+    return {"vigente": valor_vigente(fila[0]), "origen": fila[1], "decidida_por": fila[2], "decidida_en": fila[3]}
 
 
 # ------------------------------------------------------------------ no pisar una categoría decidida
@@ -97,10 +113,10 @@ MOTIVO_MIN, MOTIVO_MAX = 10, 500
 
 
 def evaluar_cambio(vigente, nueva, *, vista, confirmar, motivo):
-    """Decide si se puede escribir `nueva` sobre `vigente` (ambas ya normalizadas, «GAMP N»).
+    """Decide si se puede escribir `nueva` sobre `vigente` (`valor_vigente` de lo guardado; `nueva` es «GAMP N»).
     None = se puede escribir; si no, (estado HTTP, cuerpo). `vista` es lo que el cliente dice haber visto.
     Orden: (1) lo visto ya no es lo vigente; (2) no hay nada que pisar o es la misma; (3) falta confirmación o motivo."""
-    if normalizar_gamp(vista) != vigente:
+    if valor_vigente(vista) != vigente:
         return 409, {"ok": False, "reason": "categoria_cambio", "vigente": vigente,
                      "error": "La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a intentar."}
     if vigente is None or vigente == nueva:

@@ -162,3 +162,19 @@ def test_get_proyecto_expone_el_origen_de_la_categoria(srv, guia):
     p = r.json()["project"]
     assert p["gamp_category"] == f"GAMP {cat}" and p["gamp_origen"] == f"corrida:{cid}"
     assert p["gamp_decidida_por"] == "adm_a" and p["gamp_decidida_en"].endswith("+00:00")
+
+
+def test_categoria_heredada_que_no_normaliza_cuenta_como_vigente(srv, guia):
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    poner_gamp(srv, P1, "Categoría IV")
+    cuerpo = {"decision": "aceptada", "categoria_final": cat, "categoria_vigente_vista": "Categoría IV"}
+    r = decidir(srv, P1, cid, cuerpo)
+    assert r.status_code == 409 and r.json()["reason"] == "requiere_confirmacion" and r.json()["vigente"] == "Categoría IV"
+    assert gamp_de(srv, P1) == "Categoría IV" and fila_corrida(srv, cid)["decision"] is None
+    r = decidir(srv, P1, cid, {**cuerpo, "categoria_vigente_vista": ""})
+    assert r.status_code == 409 and r.json()["reason"] == "categoria_cambio" and r.json()["vigente"] == "Categoría IV"
+    r = decidir(srv, P1, cid, {**cuerpo, "confirmar_cambio": True, "motivo": MOTIVO})
+    assert r.status_code == 200, r.text
+    assert gamp_de(srv, P1) == f"GAMP {cat}"
+    ev = [e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]
+    assert len(ev) == 1 and "anterior: Categoría IV" in ev[0]["detail"]

@@ -183,3 +183,17 @@ def test_dos_cambios_simultaneos_con_la_misma_vista_gana_uno(srv):
     ganador = next(c for c, r in resultados if r.status_code == 200)
     assert gamp_de(srv, P1) == f"GAMP {ganador['categoria']}"
     assert all(r.json()["reason"] == "categoria_cambio" for _, r in resultados if r.status_code == 409)
+
+
+def test_categoria_heredada_que_no_normaliza_exige_confirmacion_y_se_audita_cruda(srv):
+    poner_gamp(srv, P1, "Categoría IV")
+    cuerpo = {"categoria": "3", "motivo": MOTIVO, "categoria_vigente_vista": "Categoría IV"}
+    r = cambiar(srv, {**cuerpo, "categoria_vigente_vista": ""})
+    assert r.status_code == 409 and r.json()["reason"] == "categoria_cambio" and r.json()["vigente"] == "Categoría IV"
+    assert gamp_de(srv, P1) == "Categoría IV"
+    eventos = len(auditoria(srv, "agente_categoria_manual", P1))
+    r = cambiar(srv, cuerpo)
+    assert r.status_code == 200, r.text
+    assert gamp_de(srv, P1) == "GAMP 3"
+    ev = auditoria(srv, "agente_categoria_manual", P1)
+    assert len(ev) == eventos + 1 and ev[-1]["detail"].startswith("Categoría anterior: Categoría IV. ")

@@ -113,3 +113,34 @@ def test_escribir_categoria_guarda_origen_quien_y_cuando(db):
     assert tuple(fila[:3]) == ("GAMP 5", "corrida:abc", "adm_x")
     assert fila[3].endswith("+00:00") and fila[4] > 1
     assert proyecto.categoria_vigente(db, "p1")["origen"] == "corrida:abc"
+
+
+# ------------------------------------------------------------------ categoría heredada que no normaliza
+@pytest.mark.parametrize("crudo, esperado", [
+    ("Categoría IV", "Categoría IV"), ("  N/A ", "N/A"), ("GAMP 2", "GAMP 2"),      # no normaliza: vale el texto recortado
+    ("Cat 4", "GAMP 4"), ("4", "GAMP 4"),                                          # normaliza: vale «GAMP N»
+    ("", None), ("   ", None), (None, None)])                                       # vacío: no hay categoría
+def test_valor_vigente_texto_heredado_cuenta_como_vigente(crudo, esperado):
+    assert proyecto.valor_vigente(crudo) == esperado
+
+
+def test_categoria_vigente_devuelve_el_texto_heredado_recortado(db):
+    db.execute("UPDATE projects SET gamp_category = '  Categoría IV ' WHERE id = 'p1'")
+    assert proyecto.categoria_vigente(db, "p1")["vigente"] == "Categoría IV"
+    db.execute("UPDATE projects SET gamp_category = '   ' WHERE id = 'p1'")
+    assert proyecto.categoria_vigente(db, "p1")["vigente"] is None
+
+
+def test_evaluar_cambio_con_vigente_heredada():
+    r = proyecto.evaluar_cambio("Categoría IV", "GAMP 3", vista="Categoría IV", confirmar=False, motivo=None)
+    assert r[0] == 409 and r[1]["reason"] == "requiere_confirmacion" and r[1]["vigente"] == "Categoría IV"
+    r = proyecto.evaluar_cambio("Categoría IV", "GAMP 3", vista="", confirmar=True, motivo=MOTIVO_OK)
+    assert r[1]["reason"] == "categoria_cambio" and r[1]["vigente"] == "Categoría IV"
+    assert proyecto.evaluar_cambio("Categoría IV", "GAMP 3", vista=" Categoría IV ", confirmar=True, motivo=MOTIVO_OK) is None
+
+
+@pytest.mark.parametrize("vista, vigente, esperado", [
+    (None, None, True), ("", None, True), ("GAMP 4", "GAMP 4", True), ("Cat 4", "GAMP 4", True),
+    ("Categoría IV", "Categoría IV", True), ("Categoría IV", None, False), ("GAMP 2", "GAMP 4", False)])
+def test_vista_bien_formada(vista, vigente, esperado):
+    assert proyecto.vista_bien_formada(vista, vigente) is esperado
