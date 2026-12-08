@@ -11,6 +11,7 @@ Reglas para cada respuesta:
 - fundamento: una sola oración, de hasta 300 caracteres, que explica por qué esa cita lleva a esa opción. Con sin_dato puede ir vacío.
 - AL_PRACTICA y AL_ORDEN son alertas: se contestan si solo cuando la descripción lo dice y con la cita textual que lo muestra; si no hay nada de eso, contestá sin_dato (no no). No cambian cómo contestás las demás preguntas.
 - Escribí en español y no agregues texto fuera del formato pedido.
+- Si la descripción trae más de un sistema, contestá todo el formulario por el que tiene mayor adaptación (el más configurado o con más código a medida) y contestá si en AL_VARIOS con la cita que muestra que hay más de uno; no dejes Q1 ni Q2 en sin_dato por eso.
 - Q2_MIN y Q2_MAX se contestan siempre; si Q2 tiene una respuesta clara, ambas llevan esa misma opción.
 
 Formulario (identificador, pregunta y opciones permitidas; toda pregunta admite además sin_dato):

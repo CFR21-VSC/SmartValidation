@@ -31,11 +31,11 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
     return r
 
 
-def test_guia_tiene_28_preguntas_y_version(guia):
+def test_guia_tiene_29_preguntas_y_version(guia):
     assert guia["version"] == "gamp-guia-0.6"
-    assert len(guia["preguntas"]) == 28
+    assert len(guia["preguntas"]) == 29
     ids = [p["id"] for p in guia["preguntas"]]
-    assert len(set(ids)) == 28
+    assert len(set(ids)) == 29
 
 
 def test_cargar_guia_valida_referencias(tmp_path):
@@ -224,7 +224,7 @@ def test_q1_tiene_la_opcion_equipo_y_q2_los_textos_nuevos(guia):
 
 
 INFORMATIVAS = {"Q1_1", "Q1_3", "Q1_4", "Q3_2", "Q3_3", "Q4_3", "Q4_5", "Q2_MIN", "Q2_MAX", "Q5_1", "Q5_2", "Q5_4", "Q5_6",
-                "AL_PRACTICA", "AL_ORDEN"}
+                "AL_PRACTICA", "AL_ORDEN", "AL_VARIOS"}
 
 
 def test_las_preguntas_informativas(guia):
@@ -333,7 +333,7 @@ def test_q2_min_y_q2_max_son_opciones_informativas_generales_con_las_opciones_de
         assert por_id[qid]["opciones"] == por_id["Q2"]["opciones"]
         assert not any(qid in qids for qids in guia["conjuntos"].values())
     assert guia["generales"] == ["Q1", "Q2", "Q3", "Q2_MIN", "Q2_MAX"]
-    assert len(guia["preguntas"]) == 28
+    assert len(guia["preguntas"]) == 29
     assert "MÍNIMO" in por_id["Q2_MIN"]["texto"] and "MÁXIMO" in por_id["Q2_MAX"]["texto"]
 
 
@@ -467,13 +467,30 @@ def test_las_derivaciones_no_dependen_de_las_demas_respuestas(guia):
 def test_las_alertas_son_preguntas_si_no_informativas_fuera_de_los_conjuntos(guia):
     por_id = _por_id(guia)
     assert [(a["pregunta"], a["codigo"]) for a in guia["alertas"]] == [
-        ("AL_PRACTICA", "mala_practica"), ("AL_ORDEN", "orden_en_el_texto")]
+        ("AL_PRACTICA", "mala_practica"), ("AL_VARIOS", "varios_sistemas"), ("AL_ORDEN", "orden_en_el_texto")]
     en_conjuntos = {q for qids in guia["conjuntos"].values() for q in qids}
     for a in guia["alertas"]:
         p = por_id[a["pregunta"]]
         assert p["tipo"] == "si_no" and p["informativa"] is True and a["pregunta"] not in en_conjuntos
         assert a["mensaje"]
-    assert "generales" in guia and not {"AL_PRACTICA", "AL_ORDEN"} & set(guia["generales"])
+    assert "generales" in guia and not {"AL_PRACTICA", "AL_ORDEN", "AL_VARIOS"} & set(guia["generales"])
+
+
+def test_varios_sistemas_avisa_pero_no_deriva_ni_cambia_la_categoria(guia):
+    base = _resp(guia, Q1="software", Q2="config_avanzada", **_conjunto(guia, "4", Q4_4="no"))
+    sin = arbol_gamp.calcular(base, guia)
+    con = arbol_gamp.calcular({**base, "AL_VARIOS": "si"}, guia)
+    assert sin["resultado"] == con["resultado"] == "propuesta" and con["categoria"] == "4"
+    assert [a["codigo"] for a in con["avisos"]] == ["varios_sistemas"]
+    assert "más de un sistema" in con["avisos"][0]["mensaje"] and con["apoyo"] == sin["apoyo"]
+    otra = arbol_gamp.calcular({**base, "AL_VARIOS": "si", "AL_ORDEN": "si"}, guia)
+    assert otra["resultado"] == "requiere_humano"   # otra alerta que sí deriva
+    assert [a["codigo"] for a in otra["avisos"]] == ["varios_sistemas", "orden_en_el_texto"]
+
+
+def test_al_practica_no_cuenta_la_falta_de_documentacion_del_fabricante(guia):
+    texto = _por_id(guia)["AL_PRACTICA"]["texto"]
+    assert "fabricante" in texto and "no es mala práctica" in texto
 
 
 @pytest.mark.parametrize("alerta,codigo", [("AL_PRACTICA", "mala_practica"), ("AL_ORDEN", "orden_en_el_texto")])

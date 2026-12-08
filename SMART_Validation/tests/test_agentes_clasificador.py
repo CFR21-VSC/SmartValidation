@@ -491,6 +491,11 @@ def test_el_prompt_explica_la_respuesta_barata_sin_dato_y_las_alertas(guia):
     assert "{" not in previo
 
 
+def test_el_prompt_pide_contestar_por_el_sistema_de_mayor_adaptacion_si_hay_varios(guia):
+    previo = clasificador_gamp.texto_sistema(guia).split("Formulario")[0]
+    assert "más de un sistema" in previo and "mayor adaptación" in previo and "AL_VARIOS" in previo
+
+
 def test_el_reintento_recuerda_que_en_sin_dato_los_campos_van_vacios(guia):
     p = ProveedorSimulado([salida_buena(guia, Q1={"opcion": "otra"}), salida_buena(guia)])
     clasificador_gamp.clasificar(DESCRIPCION, p)

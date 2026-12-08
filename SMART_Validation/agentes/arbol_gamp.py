@@ -48,6 +48,8 @@ def validar_guia(guia: dict) -> dict:
             raise ValueError(f"una alerta no puede estar en un conjunto de apoyo: {q}")
         if not alerta.get("codigo") or not alerta.get("mensaje"):
             raise ValueError(f"la alerta {q} necesita código y mensaje")
+        if not isinstance(alerta.get("deriva", True), bool):
+            raise ValueError(f"la alerta {q} tiene un valor de deriva que no es verdadero o falso")
     return guia
 
 
@@ -123,10 +125,12 @@ def calcular(respuestas: dict, guia: dict) -> dict:
     for alerta in guia.get("alertas", []):
         if r[alerta["pregunta"]] != "si":
             continue
-        resultado["recorrido"].append(f"{alerta['pregunta']} = si → alerta {alerta['codigo']}: no cambia la categoría, "
-                                      "pero se deriva a una persona")
+        deriva = alerta.get("deriva", True)
+        resultado["recorrido"].append(f"{alerta['pregunta']} = si → alerta {alerta['codigo']}: no cambia la categoría"
+                                      + (", pero se deriva a una persona" if deriva else " ni deriva; solo avisa"))
         resultado["avisos"].append({"codigo": alerta["codigo"], "mensaje": alerta["mensaje"]})
-        resultado["resultado"] = "requiere_humano"
+        if deriva:
+            resultado["resultado"] = "requiere_humano"
     return resultado
 
 
