@@ -32,7 +32,7 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
 
 
 def test_guia_tiene_29_preguntas_y_version(guia):
-    assert guia["version"] == "gamp-guia-0.7"
+    assert guia["version"] == "gamp-guia-0.8"
     assert len(guia["preguntas"]) == 29
     ids = [p["id"] for p in guia["preguntas"]]
     assert len(set(ids)) == 29
@@ -195,7 +195,7 @@ def test_valor_invalido_levanta_error(guia):
 def test_guia_es_json_utf8_valido():
     ruta = os.path.join(os.path.dirname(arbol_gamp.__file__), "guia_gamp.json")
     with open(ruta, encoding="utf-8") as f:
-        assert json.load(f)["version"] == "gamp-guia-0.7"
+        assert json.load(f)["version"] == "gamp-guia-0.8"
 
 
 # ---------------------------------------------------------------- guía 0.3
@@ -586,3 +586,11 @@ def test_no_resta_si_se_valida_en_la_guia(guia):
 # ------------------------------------------- guía 0.7: obligatorias = las que dispara una reclasificación (D-050)
 def test_obligatorias_son_las_preguntas_de_las_reclasificaciones(guia):
     assert arbol_gamp.preguntas_obligatorias(guia) == ["Q1_2", "Q1_5", "Q3_4"]
+
+
+def test_q1_desempata_a_medida_y_equipo_con_plc(guia):
+    # D-051: un equipo o línea con PLC/HMI programado a pedido es `equipo`; la adaptación va en Q2.
+    q1 = next(p for p in guia["preguntas"] if p["id"] == "Q1")
+    textos = {o["valor"]: o["texto"] for o in q1["opciones"]}
+    assert "PLC" in textos["a_medida"] and "Q2" in textos["a_medida"]
+    assert "integrador" in textos["equipo"] and "a pedido" in textos["equipo"]

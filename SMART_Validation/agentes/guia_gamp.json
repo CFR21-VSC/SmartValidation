@@ -1,11 +1,11 @@
 {
-  "version": "gamp-guia-0.7",
+  "version": "gamp-guia-0.8",
   "preguntas": [
     {"id": "Q1", "tipo": "opcion", "texto": "¿Qué tipo de sistema es, según GAMP?", "opciones": [
       {"valor": "plataforma", "texto": "Plataforma base: la infraestructura donde funcionan otros sistemas (por ejemplo un servidor, una base de datos o un sistema operativo)."},
       {"valor": "software", "texto": "Software comercial: producto con licencia que también usan otras empresas (por ejemplo un LIMS, un ERP o un QMS comercial)."},
-      {"valor": "equipo", "texto": "Equipo o instrumento con software embebido: máquina, instrumento o equipo de planta o laboratorio cuyo software de control viene incorporado (firmware, PLC, HMI)."},
-      {"valor": "a_medida", "texto": "Sistema a medida: desarrollado específicamente para la organización (aplicación propia, sistema interno, desarrollo a pedido)."},
+      {"valor": "equipo", "texto": "Equipo o instrumento con software embebido: máquina, instrumento o equipo de planta o laboratorio cuyo software de control viene incorporado (firmware, PLC, HMI). Incluye el equipo o la línea cuyo PLC o HMI fue programado a pedido por un integrador: sigue siendo un equipo y esa programación se contesta en la pregunta de adaptación (Q2)."},
+      {"valor": "a_medida", "texto": "Sistema a medida: software desarrollado específicamente para la organización (aplicación propia, sistema interno, desarrollo a pedido). No corresponde cuando el sistema es un equipo o una línea de equipos con PLC o HMI, aunque su programa se haya escrito a pedido: eso es un equipo con software embebido y la adaptación se contesta en la pregunta Q2."},
       {"valor": "herramienta", "texto": "Herramienta de uso general: programa estándar usado sin modificaciones, aunque maneje documentos o datos GxP (por ejemplo un lector de PDF, un procesador de textos o una calculadora). Si el programa ES el sistema GxP (un gestor documental o un QMS), no es una herramienta: es software comercial. Una planilla con fórmulas o macros propias tampoco es una herramienta."},
       {"valor": "aplicacion_plataforma", "texto": "Aplicación propia armada sobre una plataforma comercial sin programar (low-code): la empresa arma pantallas, formularios y flujos con las herramientas de una plataforma comercial, sin escribir código."}
     ]},
