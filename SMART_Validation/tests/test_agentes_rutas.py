@@ -142,6 +142,13 @@ def decidir(s, pid, cid, cuerpo, usuario="adm_a", **kw):
     return ses(s, usuario).post(f"{s.base}/api/projects/{pid}/agentes/corridas/{cid}/decision", json=cuerpo, timeout=30, **kw)
 
 
+def decidir_v(s, pid, cid, cuerpo, usuario="adm_a", **kw):
+    """Como decidir, pero agrega lo que el cliente debe mandar: la categoria vigente que vio (la real, o "" si no hay)."""
+    if isinstance(cuerpo, dict) and cuerpo.get("decision") in ("aceptada", "modificada"):
+        cuerpo = {"categoria_vigente_vista": gamp_de(s, pid) or "", **cuerpo}
+    return decidir(s, pid, cid, cuerpo, usuario=usuario, **kw)
+
+
 def listar(s, pid, usuario="adm_a"):
     return ses(s, usuario).get(f"{s.base}/api/projects/{pid}/agentes/corridas", timeout=15)
 
@@ -266,10 +273,10 @@ def test_corrida_exige_usar_ia_rol_sin_permiso_403_y_admin_si(srv, corrida_http)
 def test_decision_exige_editar_datos_proyecto_rol_sin_permiso_403_y_admin_si(srv, guia):
     cid, cat = sembrar_corrida(srv, P1, guia)
     for u in ("ana_a", "aud_a"):
-        r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario=u)
+        r = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario=u)
         assert r.status_code == 403 and r.json()["reason"] == "sin_permiso", u
     assert fila_corrida(srv, cid)["decision"] is None
-    r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat})   # control positivo
+    r = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat})   # control positivo
     assert r.status_code == 200, r.text
 
 
@@ -281,13 +288,13 @@ def test_superadministrador_no_puede_correr_listar_ni_decidir(srv, guia):
     n = n_corridas(srv)
     r1 = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, usuario="sup_a")
     r2 = listar(srv, P1, "sup_a")
-    r3 = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario="sup_a")
+    r3 = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario="sup_a")
     for r in (r1, r2, r3):
         assert r.status_code in (403, 404) and r.json()["ok"] is False, r.text
     assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None and gamp_de(srv, P1) == "GAMP 3"
     # control positivo: un administrador miembro del proyecto si puede decidir la misma corrida
     assert listar(srv, P1, "adm_a").status_code == 200
-    assert decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    assert decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
     assert gamp_de(srv, P1) == f"GAMP {cat}"
 
 
@@ -304,7 +311,7 @@ def test_sin_acceso_al_proyecto_misma_respuesta_que_las_demas_rutas(srv, guia):
     n = n_corridas(srv)
     r1 = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, usuario="adm_b")
     r2 = listar(srv, P1, "adm_b")
-    r3 = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario="adm_b")
+    r3 = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, usuario="adm_b")
     for r in (r1, r2, r3):
         assert r.status_code == 404 and r.json() == NO_ENCONTRADA
     assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None
@@ -316,14 +323,14 @@ def test_sin_acceso_al_proyecto_misma_respuesta_que_las_demas_rutas(srv, guia):
 def test_corrida_de_otro_proyecto_no_se_decide_desde_este(srv, guia):
     cid_p2, cat = sembrar_corrida(srv, P2, guia)         # adm_a tiene acceso a P1 y a P2
     poner_gamp(srv, P1, "GAMP 1")
-    r = decidir(srv, P1, cid_p2, {"decision": "aceptada", "categoria_final": cat})
+    r = decidir_v(srv, P1, cid_p2, {"decision": "aceptada", "categoria_final": cat})
     assert r.status_code == 404
     assert fila_corrida(srv, cid_p2)["decision"] is None and gamp_de(srv, P1) == "GAMP 1"
     # desde su proyecto, si
-    assert decidir(srv, P2, cid_p2, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    assert decidir_v(srv, P2, cid_p2, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
     # id que no existe o mal formado: 404 (no 500, no se prueba con SQL)
     for falso in ("f" * 32, "x", "1' OR '1'='1", "../" * 3):
-        assert decidir(srv, P1, falso, {"decision": "rechazada", "categoria_final": None}).status_code == 404
+        assert decidir_v(srv, P1, falso, {"decision": "rechazada", "categoria_final": None}).status_code == 404
 
 
 # ================================================================== 3. campos extra y modelo
@@ -343,9 +350,10 @@ def test_campos_extra_se_ignoran_en_la_corrida(srv, corrida_http):
 
 
 def test_campos_extra_se_ignoran_en_la_decision(srv, guia):
+    poner_gamp(srv, P1, None)
     poner_gamp(srv, P2, None)
     cid, cat = sembrar_corrida(srv, P1, guia)
-    r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "decision_usuario": "otra_persona",
+    r = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "decision_usuario": "otra_persona",
                                "project_id": P2, "usuario": "otra_persona", "decision_en": "2000-01-01", "gamp_category": "GAMP 1"})
     assert r.status_code == 200, r.text
     f = fila_corrida(srv, cid)
@@ -359,7 +367,7 @@ def test_cuerpo_mayor_a_64kb_se_rechaza_sin_procesar(srv):
     r = correr(srv, P1, {"descripcion_sistema": "a" * 70_000})
     assert r.status_code == 413
     assert n_corridas(srv) == n                       # no se proceso ni se registro
-    r = decidir(srv, P1, "0" * 32, {"decision": "rechazada", "categoria_final": None, "motivo": "m" * 70_000})
+    r = decidir_v(srv, P1, "0" * 32, {"decision": "rechazada", "categoria_final": None, "motivo": "m" * 70_000})
     assert r.status_code == 413
 
 
@@ -488,9 +496,11 @@ def test_tope_de_gasto_agotado_429_y_sin_llamar_al_proveedor(srv_tope):
 def test_aceptada_escribe_el_formato_de_la_pantalla_y_audita_anterior_y_nuevo(srv, guia):
     poner_gamp(srv, P1, "GAMP 5")
     cid, cat = sembrar_corrida(srv, P1, guia)
-    r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "motivo": "ok"})
+    r = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "motivo": "Motivo del cambio de categoría.",
+                                 "confirmar_cambio": cat != "5"})
     assert r.status_code == 200
-    assert r.json() == {"ok": True, "corrida_id": cid, "decision": "aceptada", "categoria_final": cat, "gamp_category": f"GAMP {cat}"}
+    assert r.json() == {"ok": True, "corrida_id": cid, "decision": "aceptada", "categoria_final": cat,
+                        "gamp_category": f"GAMP {cat}", "gamp_origen": f"corrida:{cid}"}
     assert gamp_de(srv, P1) == f"GAMP {cat}"
     f = fila_corrida(srv, cid)
     assert (f["decision"], f["categoria_final"], f["decision_usuario"]) == ("aceptada", cat, "adm_a")
@@ -503,10 +513,11 @@ def test_modificada_exige_motivo_y_escribe_la_categoria_elegida(srv, guia):
     cid, cat = sembrar_corrida(srv, P1, guia)
     otra = "1" if cat != "1" else "4"
     for motivo in (None, "", "corto", "x" * 501, 7):
-        r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": motivo})
+        r = decidir_v(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": motivo})
         assert r.status_code == 400, motivo
     assert fila_corrida(srv, cid)["decision"] is None
-    r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": "El proveedor documenta la validación."})
+    poner_gamp(srv, P1, None)
+    r = decidir_v(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": "El proveedor documenta la validación."})
     assert r.status_code == 200 and gamp_de(srv, P1) == f"GAMP {otra}"
     assert fila_corrida(srv, cid)["decision_motivo"] == "El proveedor documenta la validación."
 
@@ -514,8 +525,8 @@ def test_modificada_exige_motivo_y_escribe_la_categoria_elegida(srv, guia):
 def test_rechazada_no_toca_el_proyecto_y_no_lleva_categoria(srv, guia):
     poner_gamp(srv, P1, "GAMP 4")
     cid, cat = sembrar_corrida(srv, P1, guia)
-    assert decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": cat}).status_code == 400
-    r = decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": None, "motivo": "No corresponde."})
+    assert decidir_v(srv, P1, cid, {"decision": "rechazada", "categoria_final": cat}).status_code == 400
+    r = decidir_v(srv, P1, cid, {"decision": "rechazada", "categoria_final": None, "motivo": "No corresponde."})
     assert r.status_code == 200 and r.json()["gamp_category"] is None
     assert gamp_de(srv, P1) == "GAMP 4"
     f = fila_corrida(srv, cid)
@@ -533,36 +544,39 @@ def test_aceptada_exige_la_categoria_propuesta_y_valores_validos(srv, guia):
              {"decision": "aprobada", "categoria_final": cat}, {"decision": ["aceptada"], "categoria_final": cat},
              {"decision": "modificada", "categoria_final": "9", "motivo": "m" * 20}, {}]
     for cuerpo in malos:
-        assert decidir(srv, P1, cid, cuerpo).status_code == 400, cuerpo
-    assert decidir(srv, P1, cid, [1]).status_code == 400
+        assert decidir_v(srv, P1, cid, cuerpo).status_code == 400, cuerpo
+    assert decidir_v(srv, P1, cid, [1]).status_code == 400
     assert fila_corrida(srv, cid)["decision"] is None and gamp_de(srv, P1) == "GAMP 4"
 
 
 def test_corrida_sin_propuesta_no_se_puede_decidir(srv):
     salida = bitacora.salida_entrada_invalida("descripcion_sistema", "x")
     cid, _ = sembrar_corrida(srv, P1, None, salida=salida)
-    r = decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": None})
+    r = decidir_v(srv, P1, cid, {"decision": "rechazada", "categoria_final": None})
     assert r.status_code == 400 and fila_corrida(srv, cid)["decision"] is None
 
 
 # ================================================================== 6. decisiones repetidas y simultaneas
 def test_segunda_decision_da_409_y_no_cambia_nada(srv, guia):
+    poner_gamp(srv, P1, None)
     cid, cat = sembrar_corrida(srv, P1, guia)
-    assert decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    assert decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
     antes = gamp_de(srv, P1)
     otra = "1" if cat != "1" else "4"
-    r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": "Cambio de opinión posterior."})
+    r = decidir_v(srv, P1, cid, {"decision": "modificada", "categoria_final": otra, "motivo": "Cambio de opinión posterior."})
     assert r.status_code == 409 and r.json()["ok"] is False
-    assert decidir(srv, P1, cid, {"decision": "rechazada", "categoria_final": None}).status_code == 409
+    assert decidir_v(srv, P1, cid, {"decision": "rechazada", "categoria_final": None}).status_code == 409
     assert gamp_de(srv, P1) == antes and fila_corrida(srv, cid)["decision"] == "aceptada"
     assert len([e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]) == 1
 
 
 def test_decisiones_simultaneas_gana_una_y_la_categoria_es_la_de_la_ganadora(srv, guia):
+    poner_gamp(srv, P1, None)
     cid, cat = sembrar_corrida(srv, P1, guia)
     cats = [c for c in ("1", "3", "4", "5") if c != cat]
-    cuerpos = [{"decision": "aceptada", "categoria_final": cat}] + [
-        {"decision": "modificada", "categoria_final": c, "motivo": f"Motivo suficiente para {c}."} for c in cats] * 2
+    cuerpos = [{"decision": "aceptada", "categoria_final": cat, "categoria_vigente_vista": ""}] + [
+        {"decision": "modificada", "categoria_final": c, "motivo": f"Motivo suficiente para {c}.",
+         "categoria_vigente_vista": ""} for c in cats] * 2
     resultados, barrera = [], threading.Barrier(len(cuerpos))
 
     def lanzar(cuerpo):
@@ -584,16 +598,17 @@ def test_decisiones_simultaneas_gana_una_y_la_categoria_es_la_de_la_ganadora(srv
 
 # ================================================================== CSRF
 def test_origen_ajeno_se_rechaza_en_las_tres_rutas(srv, guia):
+    poner_gamp(srv, P1, None)
     cid, cat = sembrar_corrida(srv, P1, guia)
     ajeno = {"Origin": "http://sitio-ajeno.example"}
     n = n_corridas(srv)
     r1 = correr(srv, P1, {"descripcion_sistema": DESCRIPCION}, headers=ajeno)
-    r2 = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, headers=ajeno)
+    r2 = decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, headers=ajeno)
     assert r1.status_code == 403 and r2.status_code == 403
     assert n_corridas(srv) == n and fila_corrida(srv, cid)["decision"] is None
     # control positivo con el origen propio
     propio = {"Origin": srv.base}
-    assert decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, headers=propio).status_code == 200
+    assert decidir_v(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat}, headers=propio).status_code == 200
 
 
 # ================================================================== 9. auditoria de la corrida
@@ -628,7 +643,7 @@ def test_falla_inesperada_da_json_generico_sin_traceback_y_sin_conceder_nada(srv
     finally:
         con.close()
     try:
-        respuestas = [decidir(s, P1, cid, {"decision": "aceptada", "categoria_final": cat}),
+        respuestas = [decidir_v(s, P1, cid, {"decision": "aceptada", "categoria_final": cat}),
                       listar(s, P1), correr(s, P1, {"descripcion_sistema": DESCRIPCION})]
         for r in respuestas:
             assert r.status_code == 500 and r.json()["ok"] is False
@@ -729,8 +744,8 @@ def test_si_la_auditoria_de_la_decision_falla_se_vuelve_atras_todo(srv_auditoria
     poner_gamp(s, P1, "GAMP 3")
     _renombrar(s, "audit_events", "audit_events_guardada")
     try:
-        r = decidir(s, P1, cid, {"decision": "modificada", "categoria_final": "5" if cat != "5" else "4",
-                                 "motivo": "Motivo suficientemente largo."})
+        r = decidir_v(s, P1, cid, {"decision": "modificada", "categoria_final": "5" if cat != "5" else "4",
+                                 "motivo": "Motivo suficientemente largo.", "confirmar_cambio": True})
         assert r.status_code == 500 and r.json()["ok"] is False
     finally:
         _renombrar(s, "audit_events_guardada", "audit_events")
@@ -738,7 +753,8 @@ def test_si_la_auditoria_de_la_decision_falla_se_vuelve_atras_todo(srv_auditoria
     assert f["decision"] is None and f["categoria_final"] is None and f["decision_usuario"] is None
     assert gamp_de(s, P1) == "GAMP 3"
     # control positivo: con la auditoria de vuelta, la misma decision se registra
-    assert decidir(s, P1, cid, {"decision": "aceptada", "categoria_final": cat}).status_code == 200
+    assert decidir_v(s, P1, cid, {"decision": "aceptada", "categoria_final": cat, "motivo": "Confirmo el cambio.",
+                                  "confirmar_cambio": True}).status_code == 200
 
 
 # ================================================================== AGENTES_GUION en produccion

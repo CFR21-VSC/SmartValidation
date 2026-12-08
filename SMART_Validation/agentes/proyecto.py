@@ -90,3 +90,31 @@ def categoria_vigente(db, project_id: str) -> dict:
     if not fila:
         return {"vigente": None, "origen": None, "decidida_por": None, "decidida_en": None}
     return {"vigente": normalizar_gamp(fila[0]), "origen": fila[1], "decidida_por": fila[2], "decidida_en": fila[3]}
+
+
+# ------------------------------------------------------------------ no pisar una categoría decidida
+MOTIVO_MIN, MOTIVO_MAX = 10, 500
+
+
+def evaluar_cambio(vigente, nueva, *, vista, confirmar, motivo):
+    """Decide si se puede escribir `nueva` sobre `vigente` (ambas ya normalizadas, «GAMP N»).
+    None = se puede escribir; si no, (estado HTTP, cuerpo). `vista` es lo que el cliente dice haber visto.
+    Orden: (1) lo visto ya no es lo vigente; (2) no hay nada que pisar o es la misma; (3) falta confirmación o motivo."""
+    if normalizar_gamp(vista) != vigente:
+        return 409, {"ok": False, "reason": "categoria_cambio", "vigente": vigente,
+                     "error": "La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a intentar."}
+    if vigente is None or vigente == nueva:
+        return None
+    largo = len(motivo.strip()) if isinstance(motivo, str) else 0
+    if confirmar is not True or not (MOTIVO_MIN <= largo <= MOTIVO_MAX):
+        return 409, {"ok": False, "reason": "requiere_confirmacion", "vigente": vigente, "nueva": nueva,
+                     "error": f"El proyecto ya tiene la categoría {vigente}. Cambiarla exige confirmarlo y un motivo "
+                              f"de {MOTIVO_MIN} a {MOTIVO_MAX} caracteres."}
+    return None
+
+
+def escribir_categoria(db, project_id: str, nueva: str, origen: str, usuario: str) -> None:
+    """Escribe la categoría y de dónde salió, quién la decidió y cuándo. Quien llama ya evaluó el cambio y audita."""
+    ahora = datetime.now(timezone.utc)
+    db.execute("UPDATE projects SET gamp_category = ?, gamp_origen = ?, gamp_decidida_por = ?, gamp_decidida_en = ?, "
+               "updated_at = ? WHERE id = ?", (nueva, origen, usuario, ahora.isoformat(), ahora.timestamp(), project_id))

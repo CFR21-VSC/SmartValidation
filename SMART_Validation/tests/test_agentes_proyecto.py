@@ -18,7 +18,7 @@ COLUMNAS_NUEVAS = ("descripcion_sistema", "ia_consent_usuario", "ia_consent_en",
 def db():
     con = sqlite3.connect(":memory:")
     con.row_factory = sqlite3.Row
-    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, "
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, gamp_category TEXT, "
                 + ", ".join(f"{c} TEXT" for c in COLUMNAS_NUEVAS) + ")")
     con.execute("INSERT INTO projects (id, updated_at) VALUES ('p1', 5.0)")
     yield con
@@ -67,3 +67,49 @@ def test_guardar_no_toca_updated_at(db):
 
 def test_leer_de_un_proyecto_inexistente_da_none(db):
     assert proyecto.leer_descripcion(db, "no-existe") is None
+
+
+# ------------------------------------------------------------------ no pisar una categoría decidida
+MOTIVO_OK = "El proveedor documenta la validación."
+
+
+@pytest.mark.parametrize("vigente, nueva, vista, confirmar, motivo, esperado", [
+    # (1) lo visto no es lo vigente: 409 categoria_cambio, aun con confirmación y motivo
+    ("GAMP 4", "GAMP 3", "GAMP 5", True, MOTIVO_OK, (409, "categoria_cambio")),
+    ("GAMP 4", "GAMP 3", "", True, MOTIVO_OK, (409, "categoria_cambio")),
+    (None, "GAMP 3", "GAMP 4", False, None, (409, "categoria_cambio")),
+    ("GAMP 4", "GAMP 4", "GAMP 3", False, None, (409, "categoria_cambio")),   # la regla 1 va antes que la 2
+    # (2) nada que pisar, o es la misma
+    (None, "GAMP 3", "", False, None, None),
+    (None, "GAMP 3", None, False, None, None),
+    ("GAMP 4", "GAMP 4", "4", False, None, None),
+    # (3) falta confirmación o motivo de 10 a 500 caracteres
+    ("GAMP 4", "GAMP 3", "GAMP 4", False, MOTIVO_OK, (409, "requiere_confirmacion")),
+    ("GAMP 4", "GAMP 3", "GAMP 4", True, None, (409, "requiere_confirmacion")),
+    ("GAMP 4", "GAMP 3", "GAMP 4", True, "corto", (409, "requiere_confirmacion")),
+    ("GAMP 4", "GAMP 3", "GAMP 4", True, "x" * 501, (409, "requiere_confirmacion")),
+    ("GAMP 4", "GAMP 3", "GAMP 4", True, " " * 12 + "ab", (409, "requiere_confirmacion")),   # el motivo se mide recortado
+    ("GAMP 4", "GAMP 3", "GAMP 4", "si", MOTIVO_OK, (409, "requiere_confirmacion")),         # confirmar es booleano estricto
+    # (4) todo en orden
+    ("GAMP 4", "GAMP 3", "GAMP 4", True, MOTIVO_OK, None),
+    ("GAMP 4", "GAMP 3", "Cat 4", True, "m" * 10, None),
+    ("GAMP 4", "GAMP 3", "GAMP 4", True, "m" * 500, None),
+])
+def test_evaluar_cambio_tabla_de_reglas(vigente, nueva, vista, confirmar, motivo, esperado):
+    r = proyecto.evaluar_cambio(vigente, nueva, vista=vista, confirmar=confirmar, motivo=motivo)
+    if esperado is None:
+        assert r is None
+    else:
+        assert r[0] == esperado[0] and r[1]["ok"] is False and r[1]["reason"] == esperado[1]
+        assert r[1]["vigente"] == vigente and r[1]["error"]
+        if esperado[1] == "requiere_confirmacion":
+            assert r[1]["nueva"] == nueva
+
+
+def test_escribir_categoria_guarda_origen_quien_y_cuando(db):
+    proyecto.escribir_categoria(db, "p1", "GAMP 5", "corrida:abc", "adm_x")
+    fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en, updated_at "
+                      "FROM projects WHERE id='p1'").fetchone()
+    assert tuple(fila[:3]) == ("GAMP 5", "corrida:abc", "adm_x")
+    assert fila[3].endswith("+00:00") and fila[4] > 1
+    assert proyecto.categoria_vigente(db, "p1")["origen"] == "corrida:abc"

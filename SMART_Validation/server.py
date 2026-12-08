@@ -5078,8 +5078,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not self._exigir(db, user, "ver_proyecto", proj_id):
             return
         row = db.execute(
-            "SELECT id, name, system_name, system_type, gamp_category, cliente, "
-            "partner_logo, marca_blanca, marca_blanca_nombre, " + _pcode_sel() +
+            "SELECT id, name, system_name, system_type, gamp_category, gamp_origen, gamp_decidida_por, "
+            "gamp_decidida_en, cliente, partner_logo, marca_blanca, marca_blanca_nombre, " + _pcode_sel() +
             "status, folder_path, created_by, created_at, updated_at FROM projects WHERE id=?",
             (proj_id,)
         ).fetchone()
@@ -7650,6 +7650,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"ok": False, "error": "Una corrida rechazada no lleva categoría final.", "campo": "categoria_final"})
         elif not isinstance(cat, str) or cat not in ("1", "3", "4", "5"):
             return self._send_json(400, {"ok": False, "error": "categoria_final debe ser 1, 3, 4 o 5.", "campo": "categoria_final"})
+        vista, confirmar = None, False
+        if decision != "rechazada":
+            # lo que el usuario vio como categoria vigente (null o "" = sin categoria): el servidor lo compara con la real
+            if "categoria_vigente_vista" not in data or not (data["categoria_vigente_vista"] is None or isinstance(data["categoria_vigente_vista"], str))                     or (data["categoria_vigente_vista"] not in (None, "") and _ag_proyecto.normalizar_gamp(data["categoria_vigente_vista"]) is None):
+                return self._send_json(400, {"ok": False, "error": "categoria_vigente_vista debe indicar la categoría que viste (o null si no tenía).", "campo": "categoria_vigente_vista"})
+            vista = data["categoria_vigente_vista"]
+            confirmar = data.get("confirmar_cambio", False)
+            if not isinstance(confirmar, bool):
+                return self._send_json(400, {"ok": False, "error": "confirmar_cambio debe ser verdadero o falso.", "campo": "confirmar_cambio"})
         if motivo is not None and not isinstance(motivo, str):
             return self._send_json(400, {"ok": False, "error": "motivo debe ser un texto.", "campo": "motivo"})
         motivo = motivo.strip() if isinstance(motivo, str) else None
@@ -7673,13 +7682,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         if decision == "aceptada" and (corrida["categoria_propuesta"] is None or cat != corrida["categoria_propuesta"]):
             return self._send_json(400, {"ok": False, "error": "Aceptar exige la categoría propuesta; para otra, modificar con motivo.", "campo": "categoria_final"})
         nuevo = f"GAMP {cat}" if cat else None
-        now = time.time()
         try:
             _db_rollback_quiet(db)
             db.execute("BEGIN IMMEDIATE")
-            if not _ag_bitacora.decidir(db, corrida_id, decision=decision, categoria_final=cat, usuario=user.get("u"), motivo=motivo):
-                db.execute("ROLLBACK")
-                return self._send_json(409, {"ok": False, "error": "Esta corrida ya tiene una decisión registrada."})
             anterior = None
             if nuevo:
                 row = db.execute("SELECT gamp_category FROM projects WHERE id=?", (proj_id,)).fetchone()
@@ -7687,7 +7692,18 @@ class SyncHandler(BaseHTTPRequestHandler):
                     db.execute("ROLLBACK")
                     return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
                 anterior = row["gamp_category"]
-                db.execute("UPDATE projects SET gamp_category=?, updated_at=? WHERE id=?", (nuevo, now, proj_id))
+                # no pisar: se evalua con la categoria leida dentro de la transaccion y ANTES de consumir la decision
+                rechazo = _ag_proyecto.evaluar_cambio(_ag_proyecto.normalizar_gamp(anterior), nuevo,
+                                                      vista=vista, confirmar=confirmar, motivo=motivo)
+                if rechazo:
+                    db.execute("ROLLBACK")
+                    return self._send_json(rechazo[0], rechazo[1])
+            if not _ag_bitacora.decidir(db, corrida_id, decision=decision, categoria_final=cat, usuario=user.get("u"), motivo=motivo):
+                db.execute("ROLLBACK")
+                return self._send_json(409, {"ok": False, "error": "Esta corrida ya tiene una decisión registrada."})
+            origen = f"corrida:{corrida_id}" if nuevo else None
+            if nuevo:
+                _ag_proyecto.escribir_categoria(db, proj_id, nuevo, origen, user.get("u"))
             detalle = (f"Corrida {corrida_id}: {decision}. Categoría anterior: {anterior or 'sin definir'}. "
                        f"Categoría nueva: {nuevo or 'sin cambio'}." + (f" Motivo: {motivo}" if motivo else ""))
             if not _auditar(db, user, "agente_decision", proj_id, None, detalle, self._get_client_ip()):
@@ -7699,7 +7715,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             print(f"[AGENTES] Error al registrar la decisión: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al registrar la decisión."})
         return self._send_json(200, {"ok": True, "corrida_id": corrida_id, "decision": decision,
-                                     "categoria_final": cat, "gamp_category": nuevo})
+                                     "categoria_final": cat, "gamp_category": nuevo, "gamp_origen": origen})
 
     def _api_project_set_marca_blanca(self, proj_id, user):
         """POST /api/projects/{id}/marca-blanca {marca_blanca: bool, marca_blanca_nombre: str} -- activa o apaga la marca
