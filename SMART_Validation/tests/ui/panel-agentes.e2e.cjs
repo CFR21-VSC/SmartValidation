@@ -154,6 +154,14 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     ok(/^3 de 200 caracteres \(faltan 197\)$/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'un emoji cuenta como un caracter');
     await area.fill('a'.repeat(8001));
     ok(await q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario').isDisabled() && /sobran 1\)/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'sobre 8000 el boton Guardar queda bloqueado');
+    // El contador cuenta como el servidor: sin los espacios de los extremos.
+    const botonGuardar = q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario');
+    await area.fill('a'.repeat(190) + ' '.repeat(15));
+    ok(await txt(q, '#agentsPanelBody .ap-contador') === '190 de 200 caracteres (faltan 10)', 'espacios al final no cuentan: 190 y 15 espacios dicen 190');
+    await area.fill('   \n  ');
+    ok(await botonGuardar.isDisabled() && await txt(q, '#agentsPanelBody .ap-contador') === '0 de 200 caracteres (faltan 200)', 'solo espacios: «Guardar» queda bloqueado y el contador dice 0');
+    await area.fill('a'.repeat(8000) + ' ');
+    ok(await botonGuardar.isEnabled() && !(await q.locator('#agentsPanelBody .ap-contador-mal').count()), '8000 caracteres y un espacio al final se pueden guardar');
     await area.fill('a'.repeat(50));
     ok((await api('GET', '/descripcion')).data.chars === 0, 'escribir no guarda nada: la base sigue sin descripcion');
     if (DIR_CAPTURAS) { await area.fill(TEXTO_BASE.slice(0, 50)); await q.locator('#agentsPanel').screenshot({ path: path.join(DIR_CAPTURAS, 'task-11-descripcion.png') }); await area.fill('a'.repeat(50)); }

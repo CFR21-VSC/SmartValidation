@@ -6,10 +6,10 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
 if (etapaDeDocumento) {
@@ -80,6 +80,11 @@ if (fraseDePisoYTecho) {
   ok(fraseDePisoYTecho('3', '5') === 'categoría mínima 3, máxima 5', 'frase de piso y techo distintos');
   ok(fraseDePisoYTecho('4', '4') === 'categoría 4', 'frase con piso igual al techo');
   ok(fraseDePisoYTecho(null, null) === '' && fraseDePisoYTecho('3', null) === 'categoría mínima 3', 'frase sin datos o solo piso');
+}
+if (contarRecortado) {
+  ok(contarRecortado('a'.repeat(190) + ' '.repeat(15)) === 190 && contarRecortado('  hola \n') === 4, 'contarRecortado: no cuenta los espacios de los extremos');
+  ok(contarRecortado('   \n\t ') === 0 && contarRecortado('') === 0, 'contarRecortado: solo espacios cuenta cero');
+  ok(contarRecortado(' a b ') === 3 && contarRecortado(' \u{1F600} ') === 1, 'contarRecortado: respeta los espacios del medio y los caracteres de mas de 16 bits');
 }
 if (corridaPendiente) {
   const u = (c) => est({ ultima_corrida: Object.assign({ id: 'a', resultado: 'propuesta', categoria_propuesta: '3', decision: null }, c) });

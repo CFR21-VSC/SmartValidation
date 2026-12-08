@@ -42,12 +42,17 @@
     let vistaPid = null;      // proyecto al que pertenece la vista
 
     function vistaNueva() {
-        return { corrida: null, corriendo: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false };
+        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false };
     }
 
     /** Cantidad de caracteres como los cuenta el servidor (los de más de 16 bits cuentan uno). */
     function contarCaracteres(texto) {
         return Array.from(String(texto)).length;
+    }
+
+    /** Caracteres sin los espacios de los extremos: así los cuenta el servidor antes de validar y guardar la descripción. */
+    function contarRecortado(texto) {
+        return contarCaracteres(String(texto).trim());
     }
 
     /** Si el agente se puede correr ahora (agentes encendidos, con clave y con permiso). Lo usará «Clasificar». */
@@ -263,7 +268,7 @@
         if (vista.editando) filaBotones.appendChild(boton('Cancelar', 'ap-btn-secundario', function () { vista.editando = false; vista.borrador = null; vista.aviso = null; render(); }));
         c.appendChild(filaBotones);
         const actualizar = function () {
-            const n = contarCaracteres(area.value);
+            const n = contarRecortado(area.value);
             contador.textContent = textoContador(n);
             contador.classList.toggle('ap-contador-mal', n > t.max);
             guardar.disabled = vista.ocupado || n === 0 || n > t.max;
@@ -414,15 +419,19 @@
         try { r = await S.agentes(pid, metodo, subruta, cuerpo); } catch (e) { r = null; }
         vista.ocupado = false;
         const bien = !!(r && r.status === 200 && r.data && r.data.ok);
+        vista.versionCambio = !bien && !!(r && r.status === 400 && r.data && r.data.reason === 'version_distinta');
         if (!bien) vista.aviso = mensajeDeEscritura(r);
         return bien;
     }
 
     async function guardarDescripcion(texto) {
-        if (contarCaracteres(texto) > topes().max) return;
+        const limpio = String(texto).trim();   // el servidor guarda el texto sin espacios en los extremos
+        if (limpio === '' || contarCaracteres(limpio) > topes().max) return;
+        const pid = proyectoActivo(), mia = vista;
         vista.borrador = texto;
-        const bien = await escribir('PUT', '/descripcion', { descripcion_sistema: texto });
-        if (bien) { vista.editando = false; vista.texto = texto.trim(); vista.huella = null; vista.aviso = null; await refresh(); return; }
+        const bien = await escribir('PUT', '/descripcion', { descripcion_sistema: limpio });
+        if (vista !== mia || proyectoActivo() !== pid) return;   // mientras se guardaba se pasó a otro proyecto
+        if (bien) { vista.editando = false; vista.borrador = null; vista.texto = limpio; vista.huella = null; vista.aviso = null; await refresh(); return; }
         render();
     }
 
@@ -430,7 +439,7 @@
         const bien = await escribir('POST', '/agentes/consentimiento', { version: estado.consentimiento.version_actual });
         if (bien) { await refresh(); return; }
         render();
-        if (vista.aviso && /cambió/.test(vista.aviso)) refresh();   // la versión del texto cambió: se vuelve a pedir el texto vigente
+        if (vista.versionCambio) { vista.versionCambio = false; refresh(); }   // la versión del texto cambió: se vuelve a pedir el texto vigente
     }
 
     async function retirarConsentimiento() {
