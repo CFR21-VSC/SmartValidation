@@ -1024,6 +1024,11 @@ body {
 .ap-resp { margin-top: 8px; }
 .ap-resp-titulo { font-size: var(--sv-t-2); font-weight: 700; color: var(--sv-texto); overflow-wrap: anywhere; }
 .ap-recorrido-pasos { margin-top: 12px; }
+.ap-resp-respuesta { font-size: var(--sv-t-2); color: var(--sv-marino); overflow-wrap: anywhere; }
+.ap-resp-etiqueta { font-weight: 700; }
+.ap-resp-codigo { font-size: 11px; font-weight: 400; color: var(--sv-texto-suave); }
+.ap-sindato { margin-top: 10px; }
+.ap-sindato-titulo { cursor: pointer; font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
 
 .ap-resp-cita {
     margin: 4px 0 0;

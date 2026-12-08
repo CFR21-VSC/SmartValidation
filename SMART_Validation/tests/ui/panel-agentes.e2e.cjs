@@ -284,10 +284,26 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     ok(await txt(r3, '#agentsPanelBody .ap-resultado-categoria') === 'Categoría 3', 'el resultado muestra «Categoría 3»');
     ok(await txt(r3, '#agentsPanelBody .ap-leyenda-borrador') === 'Borrador pendiente de QA', 'la leyenda fija «Borrador pendiente de QA»');
     ok(!/%|confianza/i.test(await txt(r3, '#agentsPanelBody .ap-card-resultado') || ''), 'el resultado no muestra porcentajes ni «confianza»');
-    ok(/^Recorrido \(\d+ preguntas\)$/.test(await txt(r3, '#agentsPanelBody details.ap-recorrido > summary') || '') && (await txt(r3, '#agentsPanelBody details.ap-recorrido > summary')) === 'Recorrido (' + resp3.length + ' preguntas)', 'el recorrido dice cuantas preguntas hubo (' + resp3.length + ')');
+    const guiaTextos = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'agentes', 'guia_gamp.json'), 'utf8'));
+    const enunciadoGuia = (id) => guiaTextos.preguntas.find(p => p.id === id).texto;
+    const conDato3 = resp3.filter(x => x.opcion !== 'sin_dato'), sinDato3 = resp3.filter(x => x.opcion === 'sin_dato');
+    ok(sinDato3.length > 1 && conDato3.length > 0, 'la corrida de prueba tiene respuestas con dato (' + conDato3.length + ') y varias sin dato (' + sinDato3.length + ')');
+    ok((await txt(r3, '#agentsPanelBody details.ap-recorrido > summary')) === 'Recorrido (' + conDato3.length + ' preguntas)', 'el recorrido cuenta las preguntas con dato (' + conDato3.length + ')');
     await r3.click('#agentsPanelBody details.ap-recorrido > summary');
-    ok(await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp').count() === resp3.length, 'el recorrido tiene una fila por respuesta');
-    const conCita = resp3.filter(x => x.cita);
+    ok(await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp').count() === conDato3.length, 'el recorrido tiene una fila por respuesta con dato');
+    // En palabras: el enunciado y la opcion de la guia; el codigo queda como cola chica; las de sin dato en una sola linea plegada.
+    const q1 = conDato3.find(x => x.pregunta_id === 'Q1');
+    const opQ1 = guiaTextos.preguntas.find(p => p.id === 'Q1').opciones.find(o => o.valor === q1.opcion).texto;
+    const filaQ1 = r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp').first();
+    ok((await filaQ1.locator('.ap-resp-pregunta').textContent()) === enunciadoGuia('Q1') && (await filaQ1.locator('.ap-resp-etiqueta').textContent()) === opQ1.split(':')[0].trim(), 'recorrido: la fila de Q1 dice la pregunta y la opcion en palabras de la guia');
+    ok((await filaQ1.locator('.ap-resp-codigo').textContent()).includes('Q1 / ' + q1.opcion), 'recorrido: el codigo queda como cola chica para rastrear');
+    ok(!/Q2_MIN —|config basica$/.test(await txt(r3, '#agentsPanelBody details.ap-recorrido .ap-resp-titulo') || ''), 'recorrido: el titulo de la fila ya no es un codigo');
+    ok(await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-pregunta').filter({ hasText: /^Q\d/ }).count() === 0, 'recorrido: ninguna pregunta se nombra solo por su codigo');
+    ok((await txt(r3, '#agentsPanelBody details.ap-sindato > summary')) === sinDato3.length + ' preguntas sin dato en la descripción' && await r3.evaluate(() => !document.querySelector('#agentsPanelBody details.ap-sindato').open), 'recorrido: una linea «' + sinDato3.length + ' preguntas sin dato en la descripción», plegada');
+    await r3.click('#agentsPanelBody details.ap-sindato > summary');
+    ok(await r3.locator('#agentsPanelBody details.ap-sindato li').count() === sinDato3.length && (await r3.locator('#agentsPanelBody details.ap-sindato li').first().textContent()).includes(enunciadoGuia(sinDato3[0].pregunta_id)), 'recorrido: al abrirla lista cuales son, por su enunciado');
+    if (DIR_RES) { await r3.locator('#agentsPanelBody details.ap-recorrido').scrollIntoViewIfNeeded(); await r3.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-recorrido.png') }); }
+    const conCita = conDato3.filter(x => x.cita);
     ok(conCita.length > 0 && await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-cita').count() === conCita.length && await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-cita').first().isVisible(), 'cada respuesta con cita la muestra (' + conCita.length + ')');
     if (DIR_RES) await r3.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-12-resultado.png') });
     // Al reabrir el panel, la corrida sin decision sigue a la vista (sin pedir otra).
@@ -581,7 +597,7 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
       await k1.click(sel('details.ap-recorrido > summary'));
       const conCitaK = (await corridasK()).length ? ((await K1.llamar('GET', '/agentes/corridas/' + filasId(await corridasK(), 1))).data.corrida.salida_json.respuestas || []).filter(x => x.cita).length : 0;
       ok(conCitaK > 0 && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).count() === conCitaK && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).first().isVisible(), 'corridas: la corrida vieja muestra su recorrido completo con la cita (' + conCitaK + ')');
-      if (DIR_RES) await k1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-corridas.png') });
+      if (DIR_RES) { await k1.click(sel('details.ap-recorrido > summary')); await k1.locator(sel('details.ap-corridas')).scrollIntoViewIfNeeded(); await k1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-corridas.png') }); }
       // La nueva vuelve con sus botones.
       await k1.locator(sel('.ap-corrida-fila')).nth(0).click();
       await hasta(() => k1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 15000);

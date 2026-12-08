@@ -200,6 +200,7 @@
             recorrido: lista(salida.recorrido).map(String),
             respuestas: lista(salida.respuestas),
             faltantes: lista(salida.faltantes).map(String),
+            textos: data.textos && typeof data.textos === 'object' ? data.textos : null,
             avisos: lista(salida.avisos).map(function (a) { return { codigo: a && a.codigo ? String(a.codigo) : '', mensaje: a && a.mensaje ? String(a.mensaje) : '' }; }),
             decision: decision, huella: huella,
             categoriaFinal: datos && datos.categoria_final ? String(datos.categoria_final) : null,
@@ -248,6 +249,49 @@
             return !!ultima && ultima.id === corrida.id;
         }
         return true;
+    }
+
+    function propio(obj, clave) {
+        return !!obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, clave);
+    }
+
+    /** El enunciado de la pregunta según la guía de ahora; null si la guía no la tiene (corrida hecha con otra guía). */
+    function enunciadoDePregunta(id, textos) {
+        const q = textos && propio(textos.preguntas, id) ? textos.preguntas[id] : null;
+        return q && typeof q.enunciado === 'string' && q.enunciado.trim() !== '' ? q.enunciado.trim() : null;
+    }
+
+    /**
+     * Lo que eligió el modelo, en palabras: de la guía, lo que va antes de los dos puntos del texto de la opción («Software
+     * comercial»); si no hay dos puntos, el texto entero. Las de sí o no, «Sí» y «No». Si la guía no la tiene, el código con espacios.
+     */
+    function etiquetaDeOpcion(id, opcion, textos) {
+        const o = String(opcion === null || opcion === undefined ? '' : opcion);
+        const q = textos && propio(textos.preguntas, id) ? textos.preguntas[id] : null;
+        const t = q && propio(q.opciones, o) && typeof q.opciones[o] === 'string' ? q.opciones[o].trim() : '';
+        if (t) { const i = t.indexOf(':'); return i > 0 ? t.slice(0, i).trim() : t; }
+        if (o === 'si') return 'Sí';
+        if (o === 'no') return 'No';
+        return o.replace(/_/g, ' ');
+    }
+
+    /** Separa las respuestas en las que tienen dato (con su enunciado y su opción en palabras) y las de «sin dato» (solo el enunciado). */
+    function recorridoEnPalabras(respuestas, textos) {
+        const respondidas = [], sinDato = [];
+        (Array.isArray(respuestas) ? respuestas : []).forEach(function (r) {
+            const id = String((r && r.pregunta_id) || '?');
+            const enunciado = enunciadoDePregunta(id, textos);
+            if (r && r.opcion === 'sin_dato') { sinDato.push({ id: id, enunciado: enunciado }); return; }
+            respondidas.push({ id: id, enunciado: enunciado, opcion: String((r && r.opcion) || ''),
+                etiqueta: etiquetaDeOpcion(id, r && r.opcion, textos),
+                fundamento: r && r.fundamento ? String(r.fundamento) : '', cita: r && r.cita ? String(r.cita) : '' });
+        });
+        return { respondidas: respondidas, sinDato: sinDato };
+    }
+
+    /** «3 preguntas sin dato en la descripción». */
+    function tituloSinDato(n) {
+        return n + (n === 1 ? ' pregunta sin dato en la descripción' : ' preguntas sin dato en la descripción');
     }
 
     /** «Recorrido», «Recorrido (1 pregunta)», «Recorrido (5 preguntas)». */
@@ -458,13 +502,32 @@
         return ul;
     }
 
-    /** Una respuesta del recorrido: pregunta, respuesta del modelo, fundamento y la cita textual de la descripción. */
+    /** Una respuesta del recorrido: la pregunta, lo que se eligió, el fundamento y la cita textual. El código queda chico, para rastrear. */
     function filaRespuesta(r) {
         const f = el('div', 'ap-resp');
-        f.appendChild(el('div', 'ap-resp-titulo', String(r.pregunta_id || '?') + ' — ' + String(r.opcion || '').replace(/_/g, ' ')));
-        if (r.fundamento) f.appendChild(el('p', 'ap-card-texto', String(r.fundamento)));
-        if (r.cita) f.appendChild(el('blockquote', 'ap-resp-cita', String(r.cita)));
+        f.appendChild(el('div', 'ap-resp-titulo ap-resp-pregunta', r.enunciado || r.id));
+        const resp = el('div', 'ap-resp-respuesta');
+        resp.appendChild(el('span', 'ap-resp-etiqueta', r.etiqueta));
+        resp.appendChild(el('span', 'ap-resp-codigo', ' · ' + r.id + (r.opcion ? ' / ' + r.opcion : '')));
+        f.appendChild(resp);
+        if (r.fundamento) f.appendChild(el('p', 'ap-card-texto', r.fundamento));
+        if (r.cita) f.appendChild(el('blockquote', 'ap-resp-cita', r.cita));
         return f;
+    }
+
+    /** «3 preguntas sin dato en la descripción», plegado: adentro cuáles son, por su enunciado. */
+    function detalleSinDato(sinDato) {
+        const d = el('details', 'ap-sindato');
+        d.appendChild(el('summary', 'ap-sindato-titulo', tituloSinDato(sinDato.length)));
+        const ul = el('ul', 'ap-lista');
+        sinDato.forEach(function (q) {
+            const li = el('li', 'ap-card-texto');
+            li.appendChild(el('span', '', q.enunciado || q.id));
+            if (q.enunciado) li.appendChild(el('span', 'ap-resp-codigo', ' · ' + q.id));
+            ul.appendChild(li);
+        });
+        d.appendChild(ul);
+        return d;
     }
 
     /** Resultado de la corrida. Siempre un borrador: lo que sale del modelo no se aplica solo. */
@@ -483,16 +546,18 @@
         c.appendChild(el('div', 'ap-leyenda-borrador', 'Borrador pendiente de QA'));
         const sha = estado && estado.descripcion ? estado.descripcion.sha256 : null;
         if (k.huella && sha && k.huella !== sha) c.appendChild(el('p', 'ap-card-texto ap-meta ap-corrida-anterior', 'Corrida con una descripción anterior'));
-        const n = k.respuestas.length;
+        const rec = recorridoEnPalabras(k.respuestas, k.textos);
+        const n = rec.respondidas.length;
         const pasos = [];
-        k.respuestas.forEach(function (r) { pasos.push(filaRespuesta(r)); });
+        rec.respondidas.forEach(function (r) { pasos.push(filaRespuesta(r)); });
+        if (rec.sinDato.length) pasos.push(detalleSinDato(rec.sinDato));
         if (k.recorrido.length) {
             pasos.push(el('div', 'ap-resp-titulo ap-recorrido-pasos', 'Cómo se llegó'));
             pasos.push(listaDeTextos(k.recorrido));
         }
         if (pasos.length) c.appendChild(detalles('ap-recorrido', tituloDelRecorrido(n), pasos));
         if (k.avisos.length) c.appendChild(detalles('ap-avisos', 'Avisos (' + k.avisos.length + ')', [listaDeTextos(k.avisos.map(function (a) { return a.mensaje; }))]));
-        if (k.faltantes.length) c.appendChild(detalles('ap-faltantes', 'Datos faltantes (' + k.faltantes.length + ')', [listaDeTextos(k.faltantes.map(function (q) { return 'Pregunta ' + q + ': la descripción no lo dice.'; }))]));
+        if (k.faltantes.length) c.appendChild(detalles('ap-faltantes', 'Datos faltantes (' + k.faltantes.length + ')', [listaDeTextos(k.faltantes.map(function (q) { const e = enunciadoDePregunta(q, k.textos); return e ? e + ' La descripción no lo dice.' : 'Pregunta ' + q + ': la descripción no lo dice.'; }))]));
         if (!k.decision && !vista.confirmacion) {
             if (puedeDecidir(k, sha, vista.corridas)) c.appendChild(zonaDecision(k));
             else {   // corrida para leer: la persona sale con «Cerrar»

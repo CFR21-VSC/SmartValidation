@@ -6,10 +6,10 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
 if (etapaDeDocumento) {
@@ -183,6 +183,39 @@ if (puedeDecidir) {
 }
 if (tituloDelRecorrido) {
   ok(tituloDelRecorrido(0) === 'Recorrido' && tituloDelRecorrido(1) === 'Recorrido (1 pregunta)' && tituloDelRecorrido(5) === 'Recorrido (5 preguntas)', 'tituloDelRecorrido: sin preguntas no dice «0 preguntas»');
+}
+const TEXTOS = { version_guia: 'g-1', preguntas: {
+  Q1: { enunciado: '¿Qué tipo de sistema es, según GAMP?', opciones: { software: 'Software comercial: producto con licencia que también usan otras empresas.', a_medida: 'Sistema a medida' } },
+  Q1_1: { enunciado: '¿Otros sistemas dependen de esta plataforma?', opciones: {} } } };
+if (enunciadoDePregunta) {
+  ok(enunciadoDePregunta('Q1', TEXTOS) === '¿Qué tipo de sistema es, según GAMP?', 'enunciadoDePregunta: el de la guía');
+  ok(enunciadoDePregunta('Q9', TEXTOS) === null && enunciadoDePregunta('Q1', null) === null && enunciadoDePregunta('__proto__', TEXTOS) === null && enunciadoDePregunta('constructor', TEXTOS) === null, 'enunciadoDePregunta: una pregunta que la guia no tiene (o sin textos) da null');
+}
+if (etiquetaDeOpcion) {
+  ok(etiquetaDeOpcion('Q1', 'software', TEXTOS) === 'Software comercial', 'etiquetaDeOpcion: lo que va antes de los dos puntos');
+  ok(etiquetaDeOpcion('Q1', 'a_medida', TEXTOS) === 'Sistema a medida', 'etiquetaDeOpcion: sin dos puntos, el texto entero');
+  ok(etiquetaDeOpcion('Q1_1', 'si', TEXTOS) === 'Sí' && etiquetaDeOpcion('Q1_1', 'no', TEXTOS) === 'No', 'etiquetaDeOpcion: si y no en palabras');
+  ok(etiquetaDeOpcion('Q1', 'opcion_vieja', TEXTOS) === 'opcion vieja' && etiquetaDeOpcion('Q7', 'config_basica', TEXTOS) === 'config basica' && etiquetaDeOpcion('Q1', 'software', null) === 'software', 'etiquetaDeOpcion: si la guia no la tiene cae al codigo, sin fallar');
+  ok(etiquetaDeOpcion('Q1', 'toString', TEXTOS) === 'toString' && etiquetaDeOpcion('Q1', undefined, TEXTOS) === '', 'etiquetaDeOpcion: claves raras no fallan');
+}
+if (recorridoEnPalabras) {
+  const r = recorridoEnPalabras([
+    { pregunta_id: 'Q1', opcion: 'software', fundamento: 'F1', cita: 'C1' },
+    { pregunta_id: 'Q3', opcion: 'sin_dato', fundamento: '', cita: '' },
+    { pregunta_id: 'Q1_1', opcion: 'sin_dato' },
+    { pregunta_id: 'Q9', opcion: 'raro', fundamento: '', cita: '' }], TEXTOS);
+  ok(r.respondidas.length === 2 && r.sinDato.length === 2, 'recorridoEnPalabras: separa las que tienen dato de las de sin dato');
+  ok(r.respondidas[0].enunciado === '¿Qué tipo de sistema es, según GAMP?' && r.respondidas[0].etiqueta === 'Software comercial' && r.respondidas[0].id === 'Q1' && r.respondidas[0].opcion === 'software' && r.respondidas[0].fundamento === 'F1' && r.respondidas[0].cita === 'C1', 'recorridoEnPalabras: enunciado, etiqueta, codigo, fundamento y cita');
+  ok(r.respondidas[1].enunciado === null && r.respondidas[1].etiqueta === 'raro', 'recorridoEnPalabras: pregunta u opcion que la guia no tiene, caen al codigo');
+  ok(r.sinDato[0].id === 'Q3' && r.sinDato[0].enunciado === null && r.sinDato[1].enunciado === '¿Otros sistemas dependen de esta plataforma?', 'recorridoEnPalabras: las de sin dato llevan su enunciado');
+  ok(recorridoEnPalabras(null, null).respondidas.length === 0 && recorridoEnPalabras([], TEXTOS).sinDato.length === 0, 'recorridoEnPalabras: sin respuestas no falla');
+}
+if (tituloSinDato) {
+  ok(tituloSinDato(1) === '1 pregunta sin dato en la descripción' && tituloSinDato(26) === '26 preguntas sin dato en la descripción', 'tituloSinDato');
+}
+if (corridaDesdeRespuesta) {
+  ok(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', respuestas: [], textos: TEXTOS }).textos === TEXTOS && corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', salida_json: {} }, textos: TEXTOS }).textos === TEXTOS, 'corridaDesdeRespuesta: trae los textos de la guia (corrida nueva y guardada)');
+  ok(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', respuestas: [] }).textos === null && corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', textos: 'raro' }).textos === null, 'corridaDesdeRespuesta: sin textos, null');
 }
 console.log(fallos ? 'agents-panel-logica: FALLARON ' + fallos : 'agents-panel-logica: TODO OK');
 process.exit(fallos ? 1 : 0);

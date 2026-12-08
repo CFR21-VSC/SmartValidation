@@ -65,6 +65,18 @@ def cargar_guia() -> dict:
         return validar_guia(json.load(f))
 
 
+def textos_para_panel(guia: dict = None) -> dict:
+    """Los textos de la guía vigente que el panel necesita para mostrar un recorrido en palabras: por pregunta, su enunciado y,
+    si es de opciones, el texto de cada opción. No es parte de lo que se guarda en la corrida: se arma al responder, con la
+    guía de ahora (una corrida vieja puede traer preguntas u opciones que ya no están; el panel cae al código)."""
+    guia = guia if guia is not None else cargar_guia()
+    preguntas = {}
+    for p in guia["preguntas"]:
+        preguntas[p["id"]] = {"enunciado": p["texto"],
+                              "opciones": {o["valor"]: o["texto"] for o in p.get("opciones", [])}}
+    return {"version_guia": guia["version"], "preguntas": preguntas}
+
+
 def _valores_validos(pregunta: dict) -> set:
     if pregunta["tipo"] == "opcion":
         base = {o["valor"] for o in pregunta["opciones"]}

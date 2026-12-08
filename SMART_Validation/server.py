@@ -43,7 +43,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
-from agentes import config as config_agentes, bitacora as _ag_bitacora,clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 
 try:
     import r2_adapter as _r2
@@ -1683,6 +1683,16 @@ def _agentes_encendidos():
     config._IS_PROD se lee siempre del modulo, nunca por copia."""
     return _AI_ENABLED and config_agentes.habilitados(config._IS_PROD)
 _RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp$')
+def _textos_guia_agentes():
+    """Textos de la guía vigente para que el panel muestre el recorrido en palabras (una corrida vieja puede traer códigos que
+    ya no están: el panel cae al código). Si la guía no se puede leer, None; nunca hace fallar la respuesta."""
+    try:
+        return _ag_arbol.textos_para_panel()
+    except Exception as e:
+        print(f"[AGENTES] No se pudieron leer los textos de la guía: {type(e).__name__}")
+        return None
+
+
 _RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
 _RE_PROJ_AG_CORRIDA_UNO = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)$')
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
@@ -7467,7 +7477,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                                          "corrida_id": cid})
         if salida.get("resultado") == "error_interno":
             return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente.", "corrida_id": cid})
-        return self._send_json(200, {"ok": True, "corrida_id": cid, **salida})
+        return self._send_json(200, {"ok": True, "corrida_id": cid, **salida, "textos": _textos_guia_agentes()})
 
     def _auditar_corrida(self, db, user, proj_id, cid, resultado, categoria, uso, ip):
         """Evento `agente_corrida`: que se corrio y cuanto costo. Nunca lleva el texto de la descripcion."""
@@ -7506,7 +7516,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al leer la corrida."})
         if corrida is None or corrida["project_id"] != proj_id:
             return self._send_json(404, no_hay)
-        return self._send_json(200, {"ok": True, "corrida": corrida})
+        return self._send_json(200, {"ok": True, "corrida": corrida, "textos": _textos_guia_agentes()})
 
     def _api_agentes_estado(self, proj_id, user):
         """GET /api/projects/{id}/agentes/estado -- lo primero que pide el panel. Permiso: ver_proyecto. `permitido` es usar_ia
