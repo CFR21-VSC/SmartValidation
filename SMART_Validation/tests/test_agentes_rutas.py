@@ -54,8 +54,9 @@ def _servidor(guion, **env):
     con = _con(s.db_path)   # consentimiento vigente en los dos proyectos: correr lo exige
     try:
         for p in (P1, P2):
-            con.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en=?, ia_consent_version=? WHERE id=?",
-                        (datetime.now(timezone.utc).isoformat(), proyecto.CONSENTIMIENTO_VERSION, p))
+            con.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en=?, ia_consent_version=?, "
+                        "descripcion_sistema=? WHERE id=?",
+                        (datetime.now(timezone.utc).isoformat(), proyecto.CONSENTIMIENTO_VERSION, DESCRIPCION, p))
         con.commit()
     finally:
         con.close()
@@ -125,6 +126,16 @@ def ses(s, usuario=None):
 
 def correr(s, pid, cuerpo, usuario="adm_a", **kw):
     return ses(s, usuario).post(f"{s.base}/api/projects/{pid}/agentes/clasificador-gamp", json=cuerpo, timeout=30, **kw)
+
+
+def guardar_descripcion_sql(s, pid, texto):
+    """La corrida usa la descripcion guardada en el proyecto: las pruebas la ponen por SQL."""
+    con = _con(s.db_path)
+    try:
+        con.execute("UPDATE projects SET descripcion_sistema=? WHERE id=?", (texto, pid))
+        con.commit()
+    finally:
+        con.close()
 
 
 def decidir(s, pid, cid, cuerpo, usuario="adm_a", **kw):
@@ -317,7 +328,7 @@ def test_corrida_de_otro_proyecto_no_se_decide_desde_este(srv, guia):
 
 # ================================================================== 3. campos extra y modelo
 def test_campos_extra_se_ignoran_en_la_corrida(srv, corrida_http):
-    extra = {"descripcion_sistema": DESCRIPCION, "project_id": P2, "usuario": "otra_persona", "modelo": "claude-opus-5-5",
+    extra = {"descripcion_sistema": "texto del cuerpo que el servidor debe ignorar " * 6, "project_id": P2, "usuario": "otra_persona", "modelo": "claude-opus-5-5",
              "model": "claude-opus-5-5", "costo_usd": 0, "tokens_entrada": 0, "categoria_propuesta": "1", "proveedor": "x",
              "uso": {"modelo": "claude-opus-5-5"}, "estado": "APROBADO"}
     r = correr(srv, P1, extra)
@@ -326,6 +337,7 @@ def test_campos_extra_se_ignoran_en_la_corrida(srv, corrida_http):
     f = fila_corrida(srv, j["corrida_id"])
     assert f["project_id"] == P1 and f["usuario"] == "adm_a" and f["modelo"] == "claude-sonnet-5-5"
     assert f["costo_usd"] > 0 and f["tokens_entrada"] > 0
+    assert f["entrada_sha256"] == proyecto.huella(DESCRIPCION)      # corrio con la guardada, no con la del cuerpo
     assert j["categoria_propuesta"] == corrida_http["categoria_propuesta"] != "1"
     assert j["estado"] == "BORRADOR_PENDIENTE_QA" and j["uso"]["modelo"] == "claude-sonnet-5-5"
 
@@ -351,19 +363,23 @@ def test_cuerpo_mayor_a_64kb_se_rechaza_sin_procesar(srv):
     assert r.status_code == 413
 
 
-def test_descripcion_que_no_es_texto_o_invalida_da_400_con_el_campo_y_queda_registrada(srv):
-    for malo in (123, None, ["x"], {"a": 1}, "corta"):
-        r = correr(srv, P1, {"descripcion_sistema": malo})
-        assert r.status_code == 400, malo
-        assert r.json()["ok"] is False and r.json()["campo"] == "descripcion_sistema"
-    r = correr(srv, P1, [1, 2])
-    assert r.status_code == 400
-    con = _con(srv.db_path)
+def test_descripcion_guardada_invalida_da_400_con_el_campo_y_queda_registrada(srv):
     try:
-        filas = con.execute("SELECT resultado, tokens_entrada, costo_usd, salida_json FROM agent_runs WHERE resultado='error_entrada'").fetchall()
+        for malo in ("corta", "   ", "x" * 199):
+            guardar_descripcion_sql(srv, P1, malo)
+            r = correr(srv, P1, {"descripcion_sistema": DESCRIPCION})      # el cuerpo no cuenta
+            assert r.status_code == 400, malo
+            assert r.json()["ok"] is False and r.json()["campo"] == "descripcion_sistema"
+        r = correr(srv, P1, [1, 2])
+        assert r.status_code == 400
+        con = _con(srv.db_path)
+        try:
+            filas = con.execute("SELECT resultado, tokens_entrada, costo_usd, salida_json FROM agent_runs WHERE resultado='error_entrada'").fetchall()
+        finally:
+            con.close()
+        assert len(filas) >= 3 and all(f["tokens_entrada"] == 0 and f["costo_usd"] == 0 and f["salida_json"] == "" for f in filas)
     finally:
-        con.close()
-    assert len(filas) >= 5 and all(f["tokens_entrada"] == 0 and f["costo_usd"] == 0 and f["salida_json"] == "" for f in filas)
+        guardar_descripcion_sql(srv, P1, DESCRIPCION)
 
 
 # ================================================================== errores del contrato y del proveedor
@@ -428,6 +444,7 @@ def n_eventos(s, accion):
 
 def test_entradas_invalidas_se_topan_por_usuario_y_dia(srv_invalidas):
     s = srv_invalidas
+    guardar_descripcion_sql(s, P1, "corta")
     _sembrar_invalidas(s, 29)                       # la 30 todavia se registra; la 31 no
     f0, e0 = n_corridas(s), n_eventos(s, "agente_corrida")
     r = correr(s, P1, {"descripcion_sistema": "corta"})
@@ -441,6 +458,7 @@ def test_entradas_invalidas_se_topan_por_usuario_y_dia(srv_invalidas):
     assert correr(s, P1, {"descripcion_sistema": "corta"}, usuario="ana_a").status_code == 403   # sin usar_ia: ni cuenta
     assert n_corridas(s) == f1
     # las entradas validas siguen funcionando con el tope de invalidas agotado
+    guardar_descripcion_sql(s, P1, DESCRIPCION)
     r = correr(s, P1, {"descripcion_sistema": DESCRIPCION})
     assert r.status_code == 200 and fila_corrida(s, r.json()["corrida_id"]) is not None
 
@@ -461,7 +479,9 @@ def test_tope_de_gasto_agotado_429_y_sin_llamar_al_proveedor(srv_tope):
         con.close()
     assert usados == 2 * 1000 and gasto == 2          # solo las dos corridas permitidas
     # una entrada invalida no descuenta del tope (se valida antes)
-    assert correr(srv_tope, P1, {"descripcion_sistema": "corta"}).status_code == 400
+    guardar_descripcion_sql(srv_tope, P1, "corta")
+    assert correr(srv_tope, P1, {}).status_code == 400
+    guardar_descripcion_sql(srv_tope, P1, DESCRIPCION)
 
 
 # ================================================================== decisiones: reglas
@@ -746,8 +766,9 @@ def test_servidor_en_produccion_con_guion_avisa_y_no_usa_el_simulado(guia):
         dar_acceso(s.db_path, "adm_a", P1)
         con = _con(s.db_path)
         try:
-            con.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en=?, ia_consent_version=? WHERE id=?",
-                        (datetime.now(timezone.utc).isoformat(), proyecto.CONSENTIMIENTO_VERSION, P1))
+            con.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en=?, ia_consent_version=?, "
+                        "descripcion_sistema=? WHERE id=?",
+                        (datetime.now(timezone.utc).isoformat(), proyecto.CONSENTIMIENTO_VERSION, DESCRIPCION, P1))
             con.commit()
         finally:
             con.close()

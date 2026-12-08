@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from _permisos_helper import _con, sembrar_usuario
-from test_agentes_rutas import (NO_ENCONTRADA, P1, SECRET, _servidor, auditoria, ses)
+from test_agentes_rutas import (NO_ENCONTRADA, P1, SECRET, _servidor, auditoria, guardar_descripcion_sql, ses)
 
 MARCA = "MARCA-UNICA-ZX81"
 LARGO = ("Sistema de gestión de balanzas de planta con registro de pesadas y reportes diarios. " * 6).strip()
@@ -56,6 +56,7 @@ def test_put_guarda_y_get_devuelve_texto_largo_y_huella(srv):
 
 
 def test_get_sin_descripcion_devuelve_none(srv):
+    guardar_descripcion_sql(srv, "proj_1900000302_bbbbbb", None)   # el servidor de prueba la deja cargada
     g = leer(srv, pid="proj_1900000302_bbbbbb").json()
     assert g == {"ok": True, "descripcion": None, "chars": 0, "sha256": None}
 

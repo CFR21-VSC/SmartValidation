@@ -7334,10 +7334,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         return data
 
     def _api_agente_clasificador_gamp(self, proj_id, user):
-        """POST /api/projects/{id}/agentes/clasificador-gamp {descripcion_sistema} -- corre el clasificador GAMP y registra la
+        """POST /api/projects/{id}/agentes/clasificador-gamp -- corre el clasificador GAMP y registra la
         corrida. Propone, nunca escribe en el proyecto. Permiso: usar_ia + acceso al proyecto. Mismo limite por minuto,
-        interruptor y tope de gasto que /ai/generate. Solo se lee `descripcion_sistema`; cualquier otro campo se ignora
-        (el modelo, el costo, el usuario y la categoria salen siempre del servidor)."""
+        interruptor y tope de gasto que /ai/generate. Corre sobre la descripcion guardada en el proyecto; el cuerpo
+        se ignora entero (el modelo, el costo, el usuario y la categoria salen siempre del servidor)."""
         db = _get_db()
         if not self._exigir(db, user, "usar_ia"):
             return
@@ -7362,7 +7362,15 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(data, dict):
             return self._send_json(400, {"ok": False, "error": "El cuerpo debe ser un objeto JSON.", "campo": "descripcion_sistema"})
-        descripcion = data.get("descripcion_sistema")
+        # La descripcion sale del proyecto (leida una sola vez); lo que venga en el cuerpo se ignora.
+        try:
+            descripcion = _ag_proyecto.leer_descripcion(db, proj_id)
+        except Exception as e:
+            print(f"[AGENTES] Error al leer la descripción: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente."})
+        if descripcion is None:
+            return self._send_json(400, {"ok": False, "reason": "sin_descripcion", "campo": "descripcion_sistema",
+                                         "error": "El proyecto no tiene descripción del sistema."})
         agente = _ag_clasificador.AGENTE
         try:
             texto = _ag_contrato.validar_entrada(descripcion)  # antes de descontar del tope: una entrada invalida no cuesta
