@@ -1,5 +1,5 @@
 {
-  "version": "gamp-guia-0.6",
+  "version": "gamp-guia-0.7",
   "preguntas": [
     {"id": "Q1", "tipo": "opcion", "texto": "¿Qué tipo de sistema es, según GAMP?", "opciones": [
       {"valor": "plataforma", "texto": "Plataforma base: la infraestructura donde funcionan otros sistemas (por ejemplo un servidor, una base de datos o un sistema operativo)."},

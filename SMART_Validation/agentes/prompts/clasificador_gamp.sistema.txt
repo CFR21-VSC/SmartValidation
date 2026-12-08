@@ -13,5 +13,6 @@ Reglas para cada respuesta:
 - Escribí en español y no agregues texto fuera del formato pedido.
 - Si la descripción trae más de un sistema, contestá todo el formulario por el que tiene mayor adaptación (el más configurado o con más código a medida) y contestá si en AL_VARIOS con la cita que muestra que hay más de uno; no dejes Q1 ni Q2 en sin_dato por eso.
 - Q2_MIN y Q2_MAX se contestan siempre; si Q2 tiene una respuesta clara, ambas llevan esa misma opción.
+- {OBLIGATORIAS} están marcadas (obligatoria) porque de ellas depende un cambio de categoría: contestalas siempre, con cita, cuando la categoría provisional del sistema (la que sale de Q1) llegue a esa pregunta; si no llega, quedan en sin_dato barato (aunque la descripción no las destaque; un no se contesta con la cita que muestra que no ocurre). Solo si la descripción de verdad no permite saberlo, sin_dato; entonces el caso pasa a una persona. Esta obligación no se extiende a las demás preguntas: esas siguen el criterio barato de arriba.
 
 Formulario (identificador, pregunta y opciones permitidas; toda pregunta admite además sin_dato):

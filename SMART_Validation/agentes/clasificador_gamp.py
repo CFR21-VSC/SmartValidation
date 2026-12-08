@@ -13,16 +13,19 @@ _CIERRE = re.compile(r"</\s*descripcion_sistema\s*>", re.IGNORECASE)
 
 def texto_sistema(guia: dict) -> str:
     """Plantilla fija + bloque de preguntas en el orden de la guía (determinístico para que el caché sirva)."""
+    obligatorias = arbol_gamp.preguntas_obligatorias(guia)
     with open(_RUTA_PROMPT, encoding="utf-8") as f:
         plantilla = f.read().rstrip("\n").replace("{N_PREGUNTAS}", str(len(guia["preguntas"])))
+        plantilla = plantilla.replace("{OBLIGATORIAS}", ", ".join(obligatorias))
     lineas = []
     for p in guia["preguntas"]:
         if p["tipo"] == "opcion":
-            lineas.append(f"{p['id']}: {p['texto']}")
+            lineas.append(f"{p['id']}: {p['texto']}" + (" (obligatoria)" if p["id"] in obligatorias else ""))
             for o in p["opciones"]:
                 lineas.append(f"  - {o['valor']}: {o['texto']}")
         else:
-            lineas.append(f"{p['id']}: {p['texto']} (opciones: si, no)")
+            marca = " (obligatoria)" if p["id"] in obligatorias else ""
+            lineas.append(f"{p['id']}: {p['texto']} (opciones: si, no){marca}")
     return plantilla + "\n" + "\n".join(lineas) + "\n"
 
 

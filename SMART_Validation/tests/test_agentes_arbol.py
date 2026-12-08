@@ -32,7 +32,7 @@ def _conjunto(guia, cat, valor_por_defecto=None, **fijas):
 
 
 def test_guia_tiene_29_preguntas_y_version(guia):
-    assert guia["version"] == "gamp-guia-0.6"
+    assert guia["version"] == "gamp-guia-0.7"
     assert len(guia["preguntas"]) == 29
     ids = [p["id"] for p in guia["preguntas"]]
     assert len(set(ids)) == 29
@@ -195,7 +195,7 @@ def test_valor_invalido_levanta_error(guia):
 def test_guia_es_json_utf8_valido():
     ruta = os.path.join(os.path.dirname(arbol_gamp.__file__), "guia_gamp.json")
     with open(ruta, encoding="utf-8") as f:
-        assert json.load(f)["version"] == "gamp-guia-0.6"
+        assert json.load(f)["version"] == "gamp-guia-0.7"
 
 
 # ---------------------------------------------------------------- guía 0.3
@@ -581,3 +581,8 @@ def test_no_resta_si_se_valida_en_la_guia(guia):
             p["no_resta_si"] = {"pregunta": "Z9", "respuesta": "si"}
     with pytest.raises(ValueError):
         arbol_gamp.validar_guia(mala)
+
+
+# ------------------------------------------- guía 0.7: obligatorias = las que dispara una reclasificación (D-050)
+def test_obligatorias_son_las_preguntas_de_las_reclasificaciones(guia):
+    assert arbol_gamp.preguntas_obligatorias(guia) == ["Q1_2", "Q1_5", "Q3_4"]

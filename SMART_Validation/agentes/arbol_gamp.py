@@ -53,6 +53,13 @@ def validar_guia(guia: dict) -> dict:
     return guia
 
 
+def preguntas_obligatorias(guia: dict) -> list:
+    """Las preguntas de las que depende una reclasificación (en el orden de la guía): sin su respuesta el árbol no puede
+    descartar el cambio de categoría y deriva a una persona. Se contestan siempre; el resto puede quedar en sin_dato barato."""
+    dependen = {regla["pregunta"] for regla in guia["reclasificaciones"]}
+    return [p["id"] for p in guia["preguntas"] if p["id"] in dependen]
+
+
 def cargar_guia() -> dict:
     with open(_RUTA_GUIA, encoding="utf-8") as f:
         return validar_guia(json.load(f))

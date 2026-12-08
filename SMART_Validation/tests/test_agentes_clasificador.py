@@ -306,7 +306,7 @@ def test_camino_feliz(guia):
     assert r["faltantes"] == [] and r["recorrido"]
     uso = r["uso"]
     assert uso["modelo"] == "claude-sonnet-5-5" and uso["proveedor"] == "simulado" and uso["intentos"] == 1
-    assert uso["version_guia"] == "gamp-guia-0.6"
+    assert uso["version_guia"] == "gamp-guia-0.7"
     assert re.fullmatch(r"[0-9a-f]{12}", uso["version_prompt"])
     assert uso["costo_usd"] == config.costo_usd(uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"])
     assert uso["latencia_ms"] >= 0
@@ -508,3 +508,13 @@ def test_alerta_contestada_si_con_cita_deriva_y_avisa(guia):
     r = clasificador_gamp.clasificar(texto, p)
     assert r["resultado"] == "requiere_humano" and r["categoria_propuesta"] == "3"
     assert [a["codigo"] for a in r["avisos"]] == ["mala_practica"]
+
+
+def test_el_prompt_marca_como_obligatorias_las_de_reclasificacion_y_no_otras(guia):
+    texto = clasificador_gamp.texto_sistema(guia)
+    previo, formulario = texto.split("Formulario")
+    assert "{" not in previo and "obligatoria" in previo
+    marcadas = [l.split(":")[0] for l in formulario.splitlines() if "(obligatoria)" in l]
+    assert marcadas == ["Q1_2", "Q1_5", "Q3_4"]
+    for qid in marcadas:
+        assert qid in previo
