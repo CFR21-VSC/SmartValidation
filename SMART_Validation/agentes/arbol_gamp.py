@@ -226,7 +226,8 @@ def _calcular(r: dict, guia: dict, por_id: dict) -> dict:
     for qid in contadas:
         valor = r[qid]
         if valor == SIN_DATO:
-            apoyo["sin_dato"] += 1
+            if not _no_resta(por_id[qid], r):   # D-057: la vía que no hace falta tampoco cuenta como sin dato
+                apoyo["sin_dato"] += 1
         elif valor == por_id[qid].get("apoya_en", {}).get(actual, por_id[qid]["apoya"]):
             apoyo["a_favor"] += 1
         elif _no_resta(por_id[qid], r):
