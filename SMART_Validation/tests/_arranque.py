@@ -85,18 +85,23 @@ def _tabla_users_existe(db_path):
         return False
 
 
+def _termino(proc, puerto, log_path, antes_de):
+    """El servidor murio antes de estar listo. Si fue porque otro proceso le gano el puerto (el sistema operativo
+    rechazo su bind), es el mismo caso que "dos oyentes": se reintenta con otro puerto. Vale en las dos esperas: el
+    servidor ajeno puede ganar la carrera entre elegir el puerto y abrirlo en cualquier momento."""
+    cola = _cola(log_path)
+    if "No se pudo abrir el puerto" in cola:
+        raise PuertoOcupado(f"el puerto {puerto} ya estaba tomado por otro proceso")
+    raise RuntimeError(f"server.py terminó antes de {antes_de} (código {proc.returncode}):\n" + cola)
+
+
 def esperar_listo(proc, base, puerto, db_path, log_path, timeout=45):
     """Bloquea hasta que el servidor de prueba esta listo para sembrar. Ver el encabezado del archivo."""
     fin = time.time() + timeout
     ultimo = "sin respuesta"
     while time.time() < fin:
         if proc.poll() is not None:
-            cola = _cola(log_path)
-            # server.py no pudo abrir el puerto porque otro proceso se lo quedo antes: es el mismo caso que
-            # "dos oyentes", solo que el sistema operativo rechazo el segundo. Se reintenta con otro puerto.
-            if "No se pudo abrir el puerto" in cola:
-                raise PuertoOcupado(f"el puerto {puerto} ya estaba tomado por otro proceso")
-            raise RuntimeError(f"server.py terminó antes de estar listo (código {proc.returncode}):\n" + cola)
+            _termino(proc, puerto, log_path, "estar listo")
         try:
             if requests.get(f"{base}/health", timeout=1).status_code == 200:
                 if db_path is None or _tabla_users_existe(db_path):
@@ -113,7 +118,7 @@ def esperar_listo(proc, base, puerto, db_path, log_path, timeout=45):
     # el propio aparezca entre los oyentes para saber si comparte el puerto con otro.
     while time.time() < fin:
         if proc.poll() is not None:
-            raise RuntimeError(f"server.py terminó antes de abrir el puerto (código {proc.returncode}):\n" + _cola(log_path))
+            _termino(proc, puerto, log_path, "abrir el puerto")
         estado = estado_puerto(proc.pid, puerto)
         if estado == "propio" or estado == "sin_netstat":
             return                      # sin netstat (no es Windows): alli un puerto ocupado hace fallar al servidor
