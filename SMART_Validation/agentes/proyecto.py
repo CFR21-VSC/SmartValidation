@@ -108,6 +108,19 @@ def categoria_vigente(db, project_id: str) -> dict:
     return {"vigente": valor_vigente(fila[0]), "origen": fila[1], "decidida_por": fila[2], "decidida_en": fila[3]}
 
 
+def aplicar_categoria_a_snapshot(snapshot: dict, categoria) -> None:
+    """Pone la categoría del servidor en `systemInfo.categoriaGamp` del snapshot (y en `gampCategory` si esa clave ya
+    existe). Crea `systemInfo` si falta. Con categoría None no toca nada. No muta el `systemInfo` que traía: lo copia."""
+    if categoria is None:
+        return
+    info = snapshot.get("systemInfo")
+    info = dict(info) if isinstance(info, dict) else {}
+    info["categoriaGamp"] = categoria
+    if "gampCategory" in info:
+        info["gampCategory"] = categoria
+    snapshot["systemInfo"] = info
+
+
 # ------------------------------------------------------------------ no pisar una categoría decidida
 MOTIVO_MIN, MOTIVO_MAX = 10, 500
 

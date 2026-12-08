@@ -4349,6 +4349,13 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
 
 
 
+def _categoria_de_pantalla(sys_info):
+    """Categoria GAMP que trae la pantalla en systemInfo (sin decision registrada): `categoriaGamp` y, si falta,
+    `gampCategory`/`gamp_category`. Se normaliza a «GAMP N» si se reconoce; si no, se guarda como llega."""
+    crudo = sys_info.get("categoriaGamp") or sys_info.get("gampCategory") or sys_info.get("gamp_category")
+    return _ag_proyecto.normalizar_gamp(crudo) or crudo or None
+
+
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
     """Guardado completo del snapshot (alta o actualizacion) condicionado a que la revision guardada siga siendo
     `rev_esperada` (la que se leyo antes de decidir). En PostgreSQL BEGIN IMMEDIATE no bloquea, asi que la
@@ -5635,7 +5642,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             # sin escribir nada y el cliente debe bajar la versión del servidor.
             _cur = db.execute(
                 "SELECT snapshot_json, snapshot_rev, updated_at, name, system_name, system_type, gamp_category, "
-                "cliente FROM projects WHERE id=?", (proj_id,)
+                "cliente, gamp_origen FROM projects WHERE id=?", (proj_id,)
             ).fetchone()
             _cur_snap = {}      # el snapshot guardado se parsea UNA vez (antes dos: conflicto y sellado)
             if _cur and _cur["snapshot_json"]:
@@ -5656,9 +5663,16 @@ class SyncHandler(BaseHTTPRequestHandler):
             _old_snap = _cur_snap       # solo lectura desde aqui (stamp_entities no lo muta): se reutiliza lo parseado
             _datos_proyecto = (name, sys_info.get("systemName") or sys_info.get("system_name"),
                                sys_info.get("systemType") or sys_info.get("system_type"),
-                               sys_info.get("gampCategory") or sys_info.get("gamp_category"),
+                               _categoria_de_pantalla(sys_info),
                                sys_info.get("client") or sys_info.get("cliente"))
             _code = _extract_project_code(snapshot)   # None = clave ausente/invalida: no pisa el existente
+            # Con una decision registrada (gamp_origen) manda el servidor: la columna y systemInfo.categoriaGamp del
+            # snapshot guardado quedan con la categoria vigente, sin importar lo que traiga la pantalla.
+            _gamp_vigente = _ag_proyecto.valor_vigente(_cur["gamp_category"]) if _cur else None
+            _hay_decision = bool(_cur) and _cur["gamp_origen"] is not None
+            if puede_proyecto and _hay_decision:
+                _datos_proyecto = _datos_proyecto[:3] + (_gamp_vigente,) + _datos_proyecto[4:]
+                _ag_proyecto.aplicar_categoria_a_snapshot(_snapshot_light, _gamp_vigente)
             if not puede_proyecto:
                 # Lo que el analista no puede cambiar queda como estaba guardado: las claves de proyecto del
                 # snapshot, el nombre y las columnas del proyecto (nunca lo que trae el pedido).
@@ -5752,7 +5766,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                 db.commit()
             except Exception as e:
                 print(f"[DB] Error al registrar sincronización: {type(e).__name__}")
-        resp = {"ok": True, "docs_synced": written, "docs_skipped": skipped, "updated_at": now, "rev": now}
+        resp = {"ok": True, "docs_synced": written, "docs_skipped": skipped, "updated_at": now, "rev": now,
+                "gamp_category": _ag_proyecto.valor_vigente(_datos_proyecto[3]),
+                "gamp_origen": _cur["gamp_origen"] if _cur else None}
         if not puede_proyecto:
             resp["ignorado"] = ignorado
         return self._send_json(200, resp)
@@ -5788,7 +5804,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 pass
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?", (proj_id,)
+                "SELECT snapshot_json, snapshot_rev, updated_at, gamp_category, gamp_origen FROM projects WHERE id=?",
+                (proj_id,)
             ).fetchone()
             if not row or not row["snapshot_json"] or base <= 0:
                 db.execute("ROLLBACK")
@@ -5820,6 +5837,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             cur_rev = sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], snap)
             conflicts, changed = sync_delta.apply_delta(snap, changes, base, cur_rev, now)
             new_rev = cur_rev
+            _gamp_vigente = _ag_proyecto.valor_vigente(row["gamp_category"])
+            if changed and row["gamp_origen"] is not None:
+                # con decision registrada manda el servidor: lo que traiga meta.systemInfo no cambia la categoria
+                _ag_proyecto.aplicar_categoria_a_snapshot(snap, _gamp_vigente)
             if changed:
                 # El servidor hace cumplir la jerarquía de lo finalizado (carpeta -> pruebas, protocolo ->
                 # carpetas, proyecto -> todo): un cambio que introduce una violación nueva se rechaza entero.
@@ -5875,7 +5896,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if _bridge_huella_proyecto(db, proj_id) != _huella_antes:
             _bridge_sync_project(proj_id, user, db)
         resp = {"ok": True, "rev": new_rev, "updated_at": new_rev, "conflicts": conflicts,
-                "serverChanges": server_changes}
+                "serverChanges": server_changes, "gamp_category": _gamp_vigente, "gamp_origen": row["gamp_origen"]}
         if not puede_proyecto:
             resp["ignorado"] = ignorado
         return self._send_json(200, resp)
@@ -5915,7 +5936,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not self._exigir(db, user, "leer_ejecucion", proj_id):
             return
         row = db.execute(
-            "SELECT snapshot_json, snapshot_rev, updated_at FROM projects WHERE id=?", (proj_id,)
+            "SELECT snapshot_json, snapshot_rev, updated_at, gamp_category, gamp_origen FROM projects WHERE id=?", (proj_id,)
         ).fetchone()
         if not row or not row["snapshot_json"]:
             return self._send_json(404, {"ok": False, "error": "Snapshot no disponible"})
@@ -5929,7 +5950,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         _visibles = _tipos_documento_visibles(user)          # el analista solo ve el indice de los protocolos
         if _visibles is not None:
             snapshot["packageDocs"] = [e for e in snapshot["packageDocs"] if str(e.get("type") or "").upper() in _visibles]
-        return self._send_json(200, {"ok": True, "snapshot": snapshot,
+        _gamp_vigente = _ag_proyecto.valor_vigente(row["gamp_category"])
+        if row["gamp_origen"] is not None:
+            # una copia vieja restaurada en otro navegador nace con la categoria decidida del servidor
+            _ag_proyecto.aplicar_categoria_a_snapshot(snapshot, _gamp_vigente)
+        return self._send_json(200, {"ok": True, "snapshot": snapshot, "gamp_category": _gamp_vigente,
+                                     "gamp_origen": row["gamp_origen"],
                                      "rev": sync_delta.effective_rev(row["snapshot_rev"], row["updated_at"], snapshot)})
 
     # ── Evidence images (persistencia multi-navegador) ────────────────────────
