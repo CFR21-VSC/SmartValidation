@@ -474,6 +474,17 @@
         // Sincronizar al servidor antes del reload para que aparezca en todos los navegadores
         if (global.VS && global.VS.Storage) {
             try { await global.VS.Storage.syncSnapshot(id, blankSnapshot, name); } catch (_) {}
+            // Descripción del sistema (la usan los agentes): viaja solo por PUT /descripcion, nunca en el snapshot ni en el
+            // registro del proyecto. Vacía (o solo espacios) no se manda. Si el servidor no la guarda, el proyecto queda creado
+            // y se deja una marca (solo el valor «1», sin texto) para avisarlo después de recargar.
+            const descripcion = typeof opts.descripcionSistema === 'string' ? opts.descripcionSistema.trim() : '';
+            if (descripcion && typeof global.VS.Storage.agentes === 'function') {
+                let r = null;
+                try { r = await global.VS.Storage.agentes(id, 'PUT', '/descripcion', { descripcion_sistema: descripcion }); } catch (_) { r = null; }
+                if (!(r && r.status === 200)) {
+                    try { sessionStorage.setItem('smartValidation.avisoDescripcion', '1'); } catch (_) {}
+                }
+            }
         }
         // Switch al nuevo proyecto (ver _enCambio)
         _enCambio = true;

@@ -4350,3 +4350,12 @@ body[data-rol="analyst"] #dropSuiteDoc,
 body[data-rol="analyst"] .suite-tab-btn[data-dropdown="dropSuiteDoc"] {
     display: none !important;
 }
+
+/* Descripción del sistema en el alta y la edición del proyecto */
+.campo-ancho { grid-column: 1 / -1; }
+.desc-area { width: 100%; box-sizing: border-box; min-height: 90px; resize: vertical; font: inherit; line-height: 1.4; }
+.desc-contador { margin-top: 4px; font-size: 12px; color: var(--sv-texto-suave); }
+.desc-contador-mal { color: var(--sv-error); font-weight: 700; }
+.desc-nota { margin-top: 2px; font-size: 12px; color: var(--sv-texto-suave); }
+.ep-leyenda { margin-top: 4px; font-size: 12px; color: var(--sv-texto-suave); }
+.ep-leyenda[hidden] { display: none; }

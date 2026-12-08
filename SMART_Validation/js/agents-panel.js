@@ -1084,7 +1084,17 @@
             if (!c || c.vigente !== d.categoria || c.origen !== d.origen) refresh();   // la leyenda y la tarjeta se ponen al día
         });
         setCollapsed(isCollapsedPref());
+        avisarDescripcionNoGuardada();
         refresh();
+    }
+
+    /** El alta del proyecto no pudo guardar la descripción: la marca (solo «1») se lee una vez y se borra. */
+    function avisarDescripcionNoGuardada() {
+        let marca = null;
+        try { marca = sessionStorage.getItem('smartValidation.avisoDescripcion'); sessionStorage.removeItem('smartValidation.avisoDescripcion'); } catch (e) { marca = null; }
+        if (marca === '1' && typeof window.showNotification === 'function') {
+            window.showNotification('El proyecto se creó, pero la descripción no se guardó. Cargala desde el panel de Agentes o al editar el proyecto.', 'warning', 9000);
+        }
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

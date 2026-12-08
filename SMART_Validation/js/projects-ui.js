@@ -243,6 +243,39 @@
     // ═══════════════════════════════════════════════════════════════════
     let _wizState = null;
 
+    // ── Descripción del sistema (la usan los agentes) ──────────────────
+    // Misma cuenta que hace el servidor (agentes/config.py): se cuenta el texto SIN los espacios de los extremos y un
+    // emoji vale 1. El texto nunca va a la consola, a la dirección ni al almacenamiento del navegador: viaja solo por
+    // PUT/GET /descripcion.
+    const DESCRIPCION_MAX = 8000;
+
+    function contarDescripcion(texto) {
+        return Array.from(String(texto === null || texto === undefined ? '' : texto).trim()).length;
+    }
+
+    /** Pone en `idContador` cuántos caracteres hay en `idArea` (y avisa si sobran). `extra(n)` puede sumar una frase. */
+    function actualizarContadorDescripcion(idArea, idContador, extra) {
+        const area = document.getElementById(idArea), cont = document.getElementById(idContador);
+        if (!area || !cont) return;
+        const n = contarDescripcion(area.value);
+        let t = n > DESCRIPCION_MAX ? n + ' caracteres: el máximo es ' + DESCRIPCION_MAX + ' (sobran ' + (n - DESCRIPCION_MAX) + ')' : n + ' caracteres';
+        const plus = typeof extra === 'function' ? extra(n) : '';
+        if (plus) t += '. ' + plus;
+        cont.textContent = t;
+        cont.classList.toggle('desc-contador-mal', n > DESCRIPCION_MAX);
+    }
+
+    /** Engancha el contador una sola vez (sin atributos en línea: la política de seguridad no los quiere). */
+    function enlazarContadorDescripcion(idArea, idContador, extra) {
+        const area = document.getElementById(idArea);
+        if (!area) return;
+        if (!area.dataset.contadorListo) {
+            area.dataset.contadorListo = '1';
+            area.addEventListener('input', function () { actualizarContadorDescripcion(idArea, idContador, extra); });
+        }
+        actualizarContadorDescripcion(idArea, idContador, extra);
+    }
+
     function handleProjectNew() {
         openWizard();
     }
@@ -259,7 +292,7 @@
 
         _wizState = {
             step: 1,
-            data: { name: '', cliente: '', sistemaCode: '', sistemaName: '', gampCat: '', tipoSistema: '' },
+            data: { name: '', cliente: '', sistemaCode: '', sistemaName: '', gampCat: '', tipoSistema: '', descripcion: '' },
             folderHandle: null,    // FileSystemDirectoryHandle elegido por el usuario
             folderName: null,      // nombre de la carpeta física (para display y storagePath)
             _projectsModalWasOpen: wasProjectsOpen
@@ -281,6 +314,9 @@
             }).catch(() => {});
         }
 
+        const campoDescripcion = document.getElementById('wizDescripcion');
+        if (campoDescripcion) campoDescripcion.value = '';
+        enlazarContadorDescripcion('wizDescripcion', 'wizDescripcionContador');
         renderWizardStep();
         modal.style.display = 'flex';
         // Focus al primer campo
@@ -368,6 +404,15 @@
             _wizState.data.sistemaName = document.getElementById('wizSistemaName').value.trim();
             _wizState.data.gampCat = document.getElementById('wizGampCat').value;
             _wizState.data.tipoSistema = document.getElementById('wizTipoSistema').value;
+            const campoDescripcion = document.getElementById('wizDescripcion');
+            const descripcion = campoDescripcion ? campoDescripcion.value.trim() : '';
+            if (contarDescripcion(descripcion) > DESCRIPCION_MAX) {
+                if (typeof showNotification === 'function') showNotification('La descripción del sistema es muy larga: el máximo es ' + DESCRIPCION_MAX + ' caracteres.', 'warning');
+                campoDescripcion.focus();
+                return;
+            }
+            _wizState.data.descripcion = descripcion;   // solo espacios = vacía
+            if (!descripcion && typeof showNotification === 'function') showNotification('Conviene completarla ahora: los agentes la necesitan', 'info');
         }
         if (_wizState.step < 2) _wizState.step++;
         renderWizardStep();
@@ -384,6 +429,8 @@
         if (d.sistemaCode) rows.push(['Código', '<code>' + escapeHtml(d.sistemaCode) + '</code>']);
         if (d.gampCat) rows.push(['Categoría GAMP', escapeHtml(d.gampCat)]);
         if (d.tipoSistema) rows.push(['Tipo', escapeHtml(d.tipoSistema)]);
+        const nDescripcion = contarDescripcion(d.descripcion);
+        rows.push(['Descripción', nDescripcion ? nDescripcion + ' caracteres' : 'sin completar (conviene completarla ahora: los agentes la necesitan)']);
         rows.push(['Documentos iniciales', 'HLRA · VP · URS · RA · IRA (5 templates)']);
         sumEl.innerHTML = rows.map(([label, val]) =>
             '<div class="wiz-summary-row"><div class="wiz-summary-label">' + label + '</div><div class="wiz-summary-value">' + val + '</div></div>'
@@ -437,6 +484,7 @@
                 systemInfo,
                 folderHandle: _wizState.folderHandle || null,
                 storagePath:  _wizState.folderName   || null,
+                descripcionSistema: d.descripcion || '',
             });
             // createNew() recarga la página; no llegamos acá normalmente.
         } catch (e) {
@@ -512,6 +560,16 @@
         }
     }
 
+    // Estado del cuadro de edición: la descripción como estaba al abrir (para mandar solo si cambió) y si la categoría
+    // viene de una decisión (entonces no se escribe desde acá, aunque alguien habilite el desplegable).
+    let _epDescripcionInicial = '';
+    let _epDescripcionLeida = false;
+    let _epCategoriaDecidida = false;
+
+    function _fraseVaciaDescripcion(n) {
+        return n === 0 && _epDescripcionInicial ? 'Si la dejás vacía, se mantiene la descripción guardada' : '';
+    }
+
     async function openEditProject() {
         // El analista no edita datos del proyecto (el servidor lo rechaza igual).
         if (document.body.dataset.rol === 'analyst') {
@@ -542,6 +600,34 @@
         document.getElementById('epProveedor').value   = si.proveedor      || '';
         document.getElementById('epVersion').value     = si.versionSistema || '';
 
+        // Categoría: editable salvo que el servidor diga que viene de una decisión (se vuelve a ver más abajo).
+        _epCategoriaDecidida = false;
+        document.getElementById('epGampCat').disabled = false;
+        const _leyendaCat = document.getElementById('epGampCatLeyenda');
+        if (_leyendaCat) { _leyendaCat.textContent = ''; _leyendaCat.hidden = true; }
+        // Descripción del sistema: se lee del servidor (404 = todavía no tiene)
+        _epDescripcionInicial = '';
+        _epDescripcionLeida = false;
+        const _areaDesc = document.getElementById('epDescripcion');
+        _areaDesc.value = '';
+        _areaDesc.disabled = true;
+        enlazarContadorDescripcion('epDescripcion', 'epDescripcionContador', _fraseVaciaDescripcion);
+        const _idDesc = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
+        if (_idDesc && _storage() && typeof _storage().agentes === 'function') {
+            let rd = null;
+            try { rd = await _storage().agentes(_idDesc, 'GET', '/descripcion'); } catch (_) { rd = null; }
+            if (rd && rd.status === 200 && rd.data && rd.data.ok) {
+                _epDescripcionInicial = typeof rd.data.descripcion === 'string' ? rd.data.descripcion.trim() : '';
+                _epDescripcionLeida = true;
+            } else if (rd && rd.status === 404) {
+                _epDescripcionLeida = true;   // el proyecto todavía no tiene descripción
+            }
+        }
+        _areaDesc.value = _epDescripcionInicial;
+        _areaDesc.disabled = !_epDescripcionLeida;
+        actualizarContadorDescripcion('epDescripcion', 'epDescripcionContador', _fraseVaciaDescripcion);
+        if (!_epDescripcionLeida) document.getElementById('epDescripcionContador').textContent = 'No se pudo leer la descripción ahora; por eso no se puede cambiar desde acá.';
+
         _wirePartnerLogoInput();
         _updatePartnerNamePreview();
         _epPartnerLogoBase64 = undefined;
@@ -570,6 +656,7 @@
                     document.getElementById('epMarcaBlanca').checked = _epMarcaBlancaInicial.marca_blanca;
                     document.getElementById('epMarcaBlancaNombre').value = _epMarcaBlancaInicial.marca_blanca_nombre;
                     _aplicarMarcaBlancaEnModal();
+                    _aplicarCategoriaDecididaEnModal(data.project);
                     if (data.project.partner_logo) {
                         document.getElementById('epPartnerLogoImg').src = data.project.partner_logo;
                         document.getElementById('epPartnerLogoPreview').style.display = 'block';
@@ -579,6 +666,27 @@
         }
 
         modal.style.display = 'flex';
+    }
+
+    /** Con una decisión registrada (gamp_origen) la categoría la fija el servidor: desplegable bloqueado y con su leyenda.
+     *  Una categoría heredada que no es opción del desplegable no se borra ni se cambia: se muestra como texto en la leyenda. */
+    function _aplicarCategoriaDecididaEnModal(p) {
+        const sel = document.getElementById('epGampCat'), leyenda = document.getElementById('epGampCatLeyenda');
+        if (!sel || !p || p.gamp_origen === null || p.gamp_origen === undefined || p.gamp_origen === '') return;
+        _epCategoriaDecidida = true;
+        sel.disabled = true;
+        const vigente = typeof p.gamp_category === 'string' ? p.gamp_category.trim() : '';
+        let texto = '';
+        if (vigente) {
+            if (Array.from(sel.options).some(function (o) { return o.value === vigente; })) sel.value = vigente;
+            else texto = 'Categoría registrada en el servidor: ' + vigente;
+        }
+        if (!texto) {
+            const d = p.gamp_decidida_en ? new Date(p.gamp_decidida_en) : null;
+            const fecha = d && !isNaN(d.getTime()) ? d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' }) : '';
+            texto = 'Definida por decisión' + (fecha ? ' del ' + fecha : '') + '; se cambia desde el panel de Agentes';
+        }
+        if (leyenda) { leyenda.textContent = texto; leyenda.hidden = false; }
     }
 
     function closeEditProject() {
@@ -592,6 +700,12 @@
             if (typeof showNotification === 'function') showNotification('Este proyecto se modificó en otra pestaña. Recargá esta pestaña para seguir trabajando.', 'warning');
             return;
         }
+        const _areaDescripcion = document.getElementById('epDescripcion');
+        if (_areaDescripcion && contarDescripcion(_areaDescripcion.value) > DESCRIPCION_MAX) {
+            if (typeof showNotification === 'function') showNotification('La descripción del sistema es muy larga: el máximo es ' + DESCRIPCION_MAX + ' caracteres.', 'warning');
+            _areaDescripcion.focus();
+            return;
+        }
         // Navegador sin lugar: lo vivo esta en la copia en memoria (la de disco esta vieja); se parte de esa.
         const _id0 = VS.projects.getActiveId ? VS.projects.getActiveId() : null;
         const _mem = (_storage() && _storage().getCopiaMem && _id0) ? _storage().getCopiaMem(_id0) : null;
@@ -601,7 +715,7 @@
         si.cliente        = document.getElementById('epCliente').value.trim();
         si.codigoSistema  = document.getElementById('epSistemaCode').value.trim();
         si.nombreSistema  = document.getElementById('epSistemaName').value.trim();
-        si.categoriaGamp  = document.getElementById('epGampCat').value;
+        if (!_epCategoriaDecidida) si.categoriaGamp = document.getElementById('epGampCat').value;   // con una decisión manda el servidor: acá no se escribe
         si.tipoSistema    = document.getElementById('epTipoSistema').value;
         si.empresa        = document.getElementById('epEmpresa').value.trim();
         si.proveedor      = document.getElementById('epProveedor').value.trim();
@@ -662,6 +776,25 @@
                         if (typeof showNotification === 'function') showNotification('No se pudo guardar la marca blanca (sin conexión con el servidor).', 'error');
                     }
                 }
+            }
+        }
+
+        // Descripción del sistema: solo si cambió. Vacía o con solo espacios no se manda (igual que el panel: no deja
+        // guardarla vacía), así que una descripción guardada nunca se borra sin querer. Si falla, el cuadro sigue abierto.
+        if (activeId && _epDescripcionLeida && _areaDescripcion) {
+            const nueva = _areaDescripcion.value.trim();
+            if (nueva && nueva !== _epDescripcionInicial) {
+                let rp = null;
+                try { rp = await _storage().agentes(activeId, 'PUT', '/descripcion', { descripcion_sistema: nueva }); } catch (_) { rp = null; }
+                if (!(rp && rp.status === 200 && rp.data && rp.data.ok)) {
+                    const motivo = rp && rp.status === 403 ? 'No tenés permiso para cambiarla.'
+                        : rp && rp.status === 400 && rp.data && typeof rp.data.error === 'string' ? rp.data.error
+                        : 'Probá de nuevo.';
+                    if (typeof showNotification === 'function') showNotification('No se pudo guardar la descripción del sistema. ' + motivo, 'error', 7000);
+                    return;
+                }
+                _epDescripcionInicial = nueva;
+                if (global.AgentsPanel && typeof global.AgentsPanel.refresh === 'function') global.AgentsPanel.refresh();
             }
         }
 

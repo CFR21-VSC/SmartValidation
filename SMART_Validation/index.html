@@ -1346,6 +1346,7 @@
                                 <option value="GAMP 4">GAMP 4 — Configurable</option>
                                 <option value="GAMP 5">GAMP 5 — Custom</option>
                             </select>
+                            <div id="epGampCatLeyenda" class="ep-leyenda" hidden></div>
                         </div>
                         <div>
                             <label class="wiz-label">Tipo de despliegue</label>
@@ -1368,6 +1369,12 @@
                         <div>
                             <label class="wiz-label">Versión validada</label>
                             <input type="text" id="epVersion" class="modal-themed-input">
+                        </div>
+                        <div class="campo-ancho">
+                            <label class="wiz-label" for="epDescripcion">Descripción del sistema</label>
+                            <textarea id="epDescripcion" class="modal-themed-input desc-area" rows="6" placeholder="Qué hace el sistema, cómo se usa y qué pasa si falla."></textarea>
+                            <div id="epDescripcionContador" class="desc-contador" aria-live="polite"></div>
+                            <div class="desc-nota">Es la misma que ves en el panel de Agentes: la necesitan para proponer la categoría.</div>
                         </div>
                     </div>
                     <div id="epMarcaBlancaBloque" style="grid-column:1/-1;margin-top:18px;padding-top:16px;border-top:1px solid var(--sv-linea);">
@@ -1481,6 +1488,12 @@
                                 <option value="Hybrid">Hybrid</option>
                                 <option value="Standalone">Standalone</option>
                             </select>
+                        </div>
+                        <div class="campo-ancho">
+                            <label class="wiz-label" for="wizDescripcion">Descripción del sistema (opcional)</label>
+                            <textarea id="wizDescripcion" class="modal-themed-input desc-area" rows="5" placeholder="Qué hace el sistema, cómo se usa y qué pasa si falla."></textarea>
+                            <div id="wizDescripcionContador" class="desc-contador" aria-live="polite">0 caracteres</div>
+                            <div class="desc-nota">Si queda vacía, podés completarla después: los agentes la necesitan.</div>
                         </div>
                     </div>
                     <!-- Almacenamiento: modo servidor (online) vs local (offline) -->
@@ -3910,13 +3923,13 @@
     <script src="js/storage-server.js?v=20261219b"></script>
     <script src="js/doc-store.js"></script>
     <script src="js/project-folder-fs.js"></script>
-    <script src="js/projects-manager.js?v=20261213l"></script>
+    <script src="js/projects-manager.js?v=20261220a"></script>
     <script src="js/logica-modular.js?v=20261214c"></script>
     <script src="js/gestor/desvios.js"></script>
     <script src="js/gestor/dialogos.js?v=20261214a"></script>
     <script src="js/gestor/datos-prueba.js"></script>
     <script src="js/coherencia-bloqueos.js"></script>
-    <script src="js/projects-ui.js?v=20261218a"></script>
+    <script src="js/projects-ui.js?v=20261220a"></script>
     <script src="js/auth-ui.js"></script>
     <!-- El tema de documentos va ANTES: el informe de evidencias toma de ahi colores, letra, portada, encabezado y pie -->
     <script src="js/validation-suite/core/tema-documentos.js?v=20261218a"></script>
@@ -3924,7 +3937,7 @@
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
     <script src="js/audit-trail.js?v=20261207a"></script>
     <script src="js/conclusions-panel.js?v=20261219a"></script>
-    <script src="js/agents-panel.js?v=20261219g"></script>
+    <script src="js/agents-panel.js?v=20261220a"></script>
 
     <!-- Validation Suite (modulo nuevo) -->
     <script src="js/validation-suite/core/template-base.js?v=20261218a"></script>

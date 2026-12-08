@@ -664,6 +664,185 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
       await h1.close();
     } finally { await sHum.detener(); }
 
+    // ── Tarea 15: descripcion del sistema en el alta y la edicion; categoria de solo lectura con decision ──
+    try {
+      const sAlta = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion } });
+      try {
+        const CAP_ALTA = process.env.SV_CAPTURA_ALTA || '', CAP_EDICION = process.env.SV_CAPTURA_EDICION || '';
+        const SEMILLA = 'Planilla de control de lotes con registro de pesadas y firma del analista. ';
+        const D300 = SEMILLA.repeat(6).slice(0, 299) + '.';   // 300 caracteres y sin espacios al final
+        const splashSeguro = (pg) => hasta(async () => { try { return await pg.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }); } catch (_) { return false; } }, 20000);
+        const preparar = async () => {
+          const pg = await abrir(sAlta.base, '/index.html');
+          await pg.evaluate(([k]) => { localStorage.setItem(k, '0'); localStorage.setItem('smartValidation.conclusionsPanel.collapsed', '1'); }, [CLAVE]);
+          await pg.reload({ waitUntil: 'domcontentloaded' });
+          await splashSeguro(pg); await esperar(800);
+          return pg;
+        };
+        const crearYEsperar = async (pg) => {
+          const antes = await pg.evaluate(() => window.ValidationSuite.projects.getActiveId());
+          await pg.click('#wizBtnConfirm');
+          await pg.waitForFunction((a) => { const v = window.ValidationSuite && window.ValidationSuite.projects; const id = v && v.getActiveId(); return !!id && id !== a; }, antes, { timeout: 40000 });
+          await pg.waitForLoadState('domcontentloaded'); await splashSeguro(pg); await esperar(800);
+          return pg.evaluate(() => window.ValidationSuite.projects.getActiveId());
+        };
+        const desc = async (id) => (await (await fetch(sAlta.base + '/api/projects/' + id + '/descripcion')).json());
+        const avisos = (pg) => pg.evaluate(() => Array.from(document.querySelectorAll('#notificationContainer .notification')).map(n => n.textContent));
+        const tieneAviso = async (pg, t) => !!(await hasta(async () => (await avisos(pg)).some(x => x.includes(t)), 8000, 150));
+
+        // A: alta con descripcion de 300 caracteres
+        const pa = await preparar();
+        const consolaA = []; pa.on('console', m => consolaA.push(m.text()));
+        await pa.evaluate(() => handleProjectNew());
+        await pa.fill('#wizProjectName', 'Sistema del alta');
+        ok(await pa.locator('#wizDescripcion').count() === 1 && /Descripción del sistema \(opcional\)/.test(await pa.evaluate(() => document.getElementById('wizDescripcion').closest('div').textContent)), 'alta: el asistente tiene el campo «Descripción del sistema (opcional)»');
+        ok(/Si queda vacía, podés completarla después: los agentes la necesitan\./.test(await pa.evaluate(() => document.getElementById('wizDescripcion').closest('div').textContent)), 'alta: la nota explica que se puede completar despues');
+        ok(await pa.locator('#wizGampCat').isEnabled(), 'alta: el desplegable de categoria del asistente sigue editable');
+        await pa.fill('#wizDescripcion', '😀😀😀');
+        ok(await txt(pa, '#wizDescripcionContador') === '3 caracteres', 'alta: el contador cuenta un emoji como 1');
+        await pa.fill('#wizDescripcion', '   \n  ');
+        ok(await txt(pa, '#wizDescripcionContador') === '0 caracteres', 'alta: el contador no cuenta los espacios de los extremos (solo espacios = 0)');
+        await pa.fill('#wizDescripcion', 'x'.repeat(8001));
+        ok(/sobran 1/.test(await txt(pa, '#wizDescripcionContador') || '') && await pa.locator('#wizDescripcionContador.desc-contador-mal').count() === 1, 'alta: el contador avisa cuando sobran caracteres');
+        await pa.click('#wizBtnNext');
+        ok(await pa.evaluate(() => document.getElementById('wizStep1').style.display !== 'none') && await tieneAviso(pa, 'máximo'), 'alta: con el texto demasiado largo no se pasa al resumen y se avisa');
+        await pa.fill('#wizDescripcion', D300);
+        if (CAP_ALTA) { await pa.screenshot({ path: CAP_ALTA }); }
+        ok(await txt(pa, '#wizDescripcionContador') === '300 caracteres', 'alta: el contador dice 300 caracteres');
+        await pa.click('#wizBtnNext');
+        await hasta(() => pa.evaluate(() => document.getElementById('wizStep3').style.display !== 'none'), 5000);
+        const resumen = await txt(pa, '#wizSummary');
+        ok(/Descripción\s*300 caracteres/.test(resumen || '') && !(resumen || '').includes('Planilla de control'), 'alta: el resumen dice «300 caracteres» y no muestra el texto');
+        const idA = await crearYEsperar(pa);
+        const dA = await desc(idA);
+        ok(!!idA && dA.ok && dA.descripcion === D300 && dA.chars === 300, 'alta: tras crear, GET /descripcion devuelve el texto de 300 caracteres');
+        await hasta(() => pa.locator('#agentsPanelBody .ap-card-titulo').count(), 20000);
+        ok(await txt(pa, '#agentsPanelBody .ap-card-titulo') === 'Falta el consentimiento', 'alta: el panel arranca en «Falta el consentimiento»');
+        ok(!consolaA.some(t => t.includes('Planilla de control')) && await pa.evaluate(() => !JSON.stringify(Object.assign({}, localStorage, sessionStorage)).includes('Planilla de control') && !location.href.includes('Planilla')), 'alta: la descripcion no esta en la consola, el almacenamiento del navegador ni la direccion');
+        ok(await pa.evaluate(() => sessionStorage.getItem('smartValidation.avisoDescripcion')) === null, 'alta: sin falla no queda marca de aviso');
+        await pa.close();
+
+        // B: alta sin descripcion (y con solo espacios): aviso, el alta sigue y no se manda ningun PUT
+        const pb = await preparar();
+        const putsB = []; pb.on('request', r => { if (r.method() === 'PUT' && /\/descripcion$/.test(r.url())) putsB.push(r.url()); });
+        await pb.evaluate(() => handleProjectNew());
+        await pb.fill('#wizProjectName', 'Sistema sin descripcion');
+        await pb.fill('#wizDescripcion', '   \n ');
+        await pb.click('#wizBtnNext');
+        ok(await tieneAviso(pb, 'Conviene completarla ahora: los agentes la necesitan'), 'alta sin descripcion: aparece el aviso «Conviene completarla ahora»');
+        ok(/sin completar/.test(await txt(pb, '#wizSummary') || ''), 'alta sin descripcion: el resumen dice que falta');
+        const idB = await crearYEsperar(pb);
+        const dB = await desc(idB);
+        ok(!!idB && dB.ok && dB.descripcion === null && putsB.length === 0, 'alta sin descripcion: el proyecto se crea y no se manda ningun PUT (aunque haya espacios)');
+        await hasta(() => pb.locator('#agentsPanelBody .ap-card-titulo').count(), 20000);
+        ok(await txt(pb, '#agentsPanelBody .ap-card-titulo') === 'Falta la descripción', 'alta sin descripcion: el panel arranca en «Falta la descripción»');
+        await pb.close();
+
+        // C: el PUT de la descripcion falla (500) durante el alta
+        const pc = await preparar();
+        await pc.route('**/api/projects/*/descripcion', (r) => r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"Error interno."}' }) : r.continue());
+        await pc.evaluate(() => handleProjectNew());
+        await pc.fill('#wizProjectName', 'Sistema con falla');
+        await pc.fill('#wizDescripcion', D300);
+        await pc.click('#wizBtnNext');
+        const erroresAntes = errores.length;
+        const idC = await crearYEsperar(pc);
+        ok(!!idC, 'alta con falla del PUT: el proyecto existe');
+        ok(await tieneAviso(pc, 'El proyecto se creó, pero la descripción no se guardó. Cargala desde el panel de Agentes o al editar el proyecto.'), 'alta con falla del PUT: aparece el aviso de que la descripcion no se guardo');
+        ok(await pc.evaluate(() => sessionStorage.getItem('smartValidation.avisoDescripcion')) === null, 'alta con falla del PUT: la marca de aviso se borra al leerla');
+        ok((await desc(idC)).descripcion === null && errores.length === erroresAntes, 'alta con falla del PUT: no hay descripcion guardada ni excepciones');
+        await pc.close();
+
+        // D: edicion con la descripcion y la categoria
+        const llamar = async (id, m, r, c) => { const x = await fetch(sAlta.base + '/api/projects/' + id + r, { method: m, headers: { 'Content-Type': 'application/json' }, body: c ? JSON.stringify(c) : undefined }); return { status: x.status, data: await x.json().catch(() => ({})) }; };
+        const abrirEdicion = async (id) => {
+          const pg = await abrir(sAlta.base, '/index.html');
+          await pg.evaluate(([k, pid]) => { localStorage.setItem(k, '0'); localStorage.setItem('smartValidation.conclusionsPanel.collapsed', '1'); localStorage.setItem('vscActiveProjectId', pid); }, [CLAVE, id]);
+          await pg.reload({ waitUntil: 'domcontentloaded' });
+          await hasta(() => pg.locator('#agentsPanelBody .ap-card').count(), 30000);
+          await splashSeguro(pg); await esperar(600);
+          return pg;
+        };
+        const abrirDialogo = async (pg) => {
+          await pg.evaluate(() => openEditProject());
+          await hasta(() => pg.evaluate(() => getComputedStyle(document.getElementById('modalEditProject')).display !== 'none'), 10000);
+          await esperar(600);
+        };
+        const E1 = await (async () => {   // proyecto con descripcion y consentimiento, sin decision
+          const pg = await abrir(sAlta.base, '/index.html');
+          await esperar(2500);
+          await pg.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'Sistema de edicion' }).catch(() => {}));
+          await esperar(3500); await pg.waitForLoadState('domcontentloaded');
+          const id = await hasta(() => pg.evaluate(() => window.ValidationSuite.projects.getActiveId()));
+          await pg.close();
+          await llamar(id, 'PUT', '/descripcion', { descripcion_sistema: TEXTO_BASE });
+          const e0 = (await llamar(id, 'GET', '/agentes/estado')).data;
+          await llamar(id, 'POST', '/agentes/consentimiento', { version: e0.consentimiento.version_actual });
+          return id;
+        })();
+        const pe = await abrirEdicion(E1);
+        const putsE = []; pe.on('request', r => { if (r.method() === 'PUT' && /\/descripcion$/.test(r.url())) putsE.push(r.postData()); });
+        const consolaE = []; pe.on('console', m => consolaE.push(m.text()));
+        await abrirDialogo(pe);
+        ok(await pe.locator('#epDescripcion').inputValue() === TEXTO_BASE.trim(), 'edicion: el cuadro trae la descripcion guardada');
+        ok(await pe.locator('#epGampCat').isEnabled() && await pe.locator('#epGampCatLeyenda').isHidden(), 'edicion sin decision: la categoria se puede cambiar y no hay leyenda');
+        const nuevaDesc = 'Sistema de pesadas con balanzas conectadas, registro automatico de lotes y revision por calidad. '.repeat(3).trim();
+        await pe.fill('#epDescripcion', nuevaDesc);
+        ok(await txt(pe, '#epDescripcionContador') === [...nuevaDesc].length + ' caracteres', 'edicion: el contador cuenta lo escrito');
+        await pe.selectOption('#epGampCat', 'GAMP 3');
+        await pe.evaluate(() => { window.__refrescos = 0; const o = window.AgentsPanel.refresh; window.AgentsPanel.refresh = function () { window.__refrescos++; return o.apply(this, arguments); }; });
+        await pe.click('button[onclick="saveEditProject()"]');
+        await hasta(() => pe.evaluate(() => getComputedStyle(document.getElementById('modalEditProject')).display === 'none'), 15000);
+        const dE = await desc(E1);
+        ok(dE.ok && dE.descripcion === nuevaDesc && putsE.length === 1, 'edicion: cambiar la descripcion hace un PUT y queda guardada');
+        ok(await pe.evaluate(() => window.__refrescos) >= 1, 'edicion: despues de guardar se actualiza el panel (refresh)');
+        await hasta(() => pe.evaluate((n) => { const m = document.querySelector('#agentsPanelBody .ap-card-listo .ap-meta'); return m && m.textContent.trim() === n; }, [...nuevaDesc].length + ' caracteres'), 10000);
+        ok(await txt(pe, '#agentsPanelBody .ap-card-listo .ap-meta') === [...nuevaDesc].length + ' caracteres', 'edicion: el panel muestra la descripcion nueva sin recargar');
+        ok(await pe.evaluate(() => JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}').systemInfo.categoriaGamp) === 'GAMP 3', 'edicion sin decision: la categoria elegida se guarda como hasta ahora');
+        ok(!consolaE.some(t => t.includes('pesadas')) && await pe.evaluate(() => !JSON.stringify(Object.assign({}, localStorage, sessionStorage)).includes('balanzas conectadas') && !location.href.includes('balanzas')), 'edicion: la descripcion no esta en la consola, el almacenamiento ni la direccion');
+        ok(!(await pe.evaluate(() => localStorage.getItem('vscTestsData_v3') || '')).includes('balanzas conectadas'), 'edicion: la descripcion no forma parte del snapshot del proyecto');
+
+        // Sin cambios: ningun PUT. Solo espacios con una descripcion guardada: no la borra.
+        putsE.length = 0;
+        await abrirDialogo(pe);
+        await pe.click('button[onclick="saveEditProject()"]');
+        await hasta(() => pe.evaluate(() => getComputedStyle(document.getElementById('modalEditProject')).display === 'none'), 15000);
+        ok(putsE.length === 0, 'edicion: sin tocar la descripcion no se manda ningun PUT');
+        await abrirDialogo(pe);
+        await pe.fill('#epDescripcion', '  \n  ');
+        ok(/se mantiene la descripción guardada/.test(await txt(pe, '#epDescripcionContador') || ''), 'edicion: con el cuadro vacio se avisa que la descripcion guardada se mantiene');
+        await pe.click('button[onclick="saveEditProject()"]');
+        await hasta(() => pe.evaluate(() => getComputedStyle(document.getElementById('modalEditProject')).display === 'none'), 15000);
+        ok(putsE.length === 0 && (await desc(E1)).descripcion === nuevaDesc, 'edicion: dejar el cuadro vacio o con espacios no manda PUT ni borra la descripcion');
+
+        // Falla del PUT al editar: el cuadro sigue abierto y avisa
+        await abrirDialogo(pe);
+        await pe.route('**/api/projects/*/descripcion', (r) => r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"Error interno."}' }) : r.continue());
+        await pe.fill('#epDescripcion', nuevaDesc + ' Texto agregado.');
+        await pe.click('button[onclick="saveEditProject()"]');
+        ok(await tieneAviso(pe, 'No se pudo guardar la descripción') && await pe.evaluate(() => getComputedStyle(document.getElementById('modalEditProject')).display !== 'none'), 'edicion con falla del PUT: avisa y el cuadro sigue abierto');
+        await pe.unroute('**/api/projects/*/descripcion');
+        await pe.evaluate(() => closeEditProject());
+
+        // Con decision: categoria de solo lectura, con su leyenda, y el guardado no la escribe
+        const cat = await llamar(E1, 'POST', '/agentes/categoria', { categoria: '4', motivo: 'Decision de prueba para el cuadro de edicion', categoria_vigente_vista: null });
+        ok(cat.status === 200, 'preparacion: categoria decidida por el servidor (HTTP ' + cat.status + ')');
+        await pe.reload({ waitUntil: 'domcontentloaded' });
+        await hasta(() => pe.locator('#agentsPanelBody .ap-card').count(), 30000);
+        await splashSeguro(pe); await esperar(600);
+        await abrirDialogo(pe);
+        ok(await pe.locator('#epGampCat').isDisabled() && await pe.locator('#epGampCat').inputValue() === 'GAMP 4', 'edicion con decision: la categoria esta deshabilitada y muestra la vigente');
+        if (CAP_EDICION) { await pe.screenshot({ path: CAP_EDICION }); }
+        ok(/^Definida por decisión del \d{1,2}\/\d{1,2}; se cambia desde el panel de Agentes$/.test(await txt(pe, '#epGampCatLeyenda') || ''), 'edicion con decision: la leyenda dice desde cuando y donde se cambia');
+        await pe.evaluate(() => { const s = document.getElementById('epGampCat'); s.disabled = false; s.value = 'GAMP 1'; });   // manipulacion: el guardado no debe escribirla
+        await pe.click('button[onclick="saveEditProject()"]');
+        await hasta(() => pe.evaluate(() => getComputedStyle(document.getElementById('modalEditProject')).display === 'none'), 15000);
+        ok(await pe.evaluate(() => JSON.parse(localStorage.getItem('vscTestsData_v3') || '{}').systemInfo.categoriaGamp !== 'GAMP 1' && estadoVivoDelProyecto().systemInfo.categoriaGamp === 'GAMP 4'), 'edicion con decision: aunque se manipule el desplegable, el guardado no escribe la categoria');
+        ok((await (await fetch(sAlta.base + '/api/projects/' + E1)).json()).project.gamp_category === 'GAMP 4', 'edicion con decision: en el servidor sigue «GAMP 4»');
+        await pe.close();
+      } finally { await sAlta.detener(); }
+    } catch (e) { console.log('FALLA excepcion en la tarea 15: ' + (e && e.stack || e)); fallos++; }
+
     // Agentes apagados: el panel se ve, con la tarjeta «No disponible».
     apagado = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion, AGENTES_HABILITADOS: '0' } });
     const p2 = await abrir(apagado.base, '/index.html');
