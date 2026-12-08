@@ -1,6 +1,7 @@
 """Descripción del sistema guardada en el proyecto (columna projects.descripcion_sistema).
 El texto nunca se registra: quien llama solo deja largo y huella (D-012)."""
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 
@@ -100,12 +101,68 @@ def vista_bien_formada(vista, vigente) -> bool:
     return valor_vigente(vista) is None or normalizar_gamp(vista) is not None or valor_vigente(vista) == vigente
 
 
+def categoria_de_pantalla(sys_info):
+    """Categoría GAMP que trae la pantalla en `systemInfo` (sin decisión registrada): `categoriaGamp` y, si no sirve,
+    `gampCategory`/`gamp_category`. Solo vale un texto: se recorta; vacío o de otro tipo (número, lista, objeto) no cuenta.
+    Se normaliza a «GAMP N» si se reconoce; si no, queda el texto recortado tal cual. Sin nada utilizable -> None."""
+    if not isinstance(sys_info, dict):
+        return None
+    for clave in ("categoriaGamp", "gampCategory", "gamp_category"):
+        crudo = sys_info.get(clave)
+        if isinstance(crudo, str) and crudo.strip():
+            return normalizar_gamp(crudo) or crudo.strip()
+    return None
+
+
+def _snapshot_como_dict(snapshot):
+    if isinstance(snapshot, (str, bytes)):
+        try:
+            snapshot = json.loads(snapshot)
+        except (ValueError, TypeError):
+            return {}
+    return snapshot if isinstance(snapshot, dict) else {}
+
+
+def categoria_en_vigor(columna, origen, snapshot):
+    """LA categoría vigente (la que ven las rutas de los agentes). Con decisión registrada (`origen` no nulo) manda la columna.
+    Sin decisión manda lo que la pantalla tiene en el snapshot guardado (`systemInfo.categoriaGamp`, normalizado con las
+    reglas de `categoria_de_pantalla` y `valor_vigente`): la sincronización por diferencias de antes no escribía la columna.
+    Sin snapshot, o sin categoría en él, se cae a la columna. `snapshot` es el JSON guardado (texto) o ya leído (dict)."""
+    if origen is None:
+        en_pantalla = valor_vigente(categoria_de_pantalla(_snapshot_como_dict(snapshot).get("systemInfo")))
+        if en_pantalla is not None:
+            return en_pantalla
+    return valor_vigente(columna)
+
+
 def categoria_vigente(db, project_id: str) -> dict:
-    fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en FROM projects WHERE id = ?",
-                      (project_id,)).fetchone()
+    """Solo lectura: la categoría en vigor y su decisión. No toca la base."""
+    fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en, snapshot_json "
+                      "FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not fila:
         return {"vigente": None, "origen": None, "decidida_por": None, "decidida_en": None}
-    return {"vigente": valor_vigente(fila[0]), "origen": fila[1], "decidida_por": fila[2], "decidida_en": fila[3]}
+    return {"vigente": categoria_en_vigor(fila[0], fila[1], fila[4]), "origen": fila[1],
+            "decidida_por": fila[2], "decidida_en": fila[3]}
+
+
+def leer_categoria_alineada(db, project_id: str):
+    """Para las rutas que deciden o cambian la categoría, DENTRO de su transacción y antes de evaluar el cambio. Devuelve
+    (existe, columna): el valor CRUDO de la columna después de alinearla. Sin decisión y con la columna distinta de la
+    categoría en vigor (la que la pantalla ya tenía en el snapshot), la columna se pone primero en línea con un UPDATE
+    condicionado a que siga sin decisión; así el comparar-y-escribir de `escribir_categoria` compara el valor real
+    guardado y lo que se audita como «anterior» es lo que la persona veía. Con decisión no cambia nada."""
+    fila = db.execute("SELECT gamp_category, gamp_origen, snapshot_json FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not fila:
+        return False, None
+    columna = fila[0]
+    if fila[1] is None:
+        vigente = categoria_en_vigor(columna, None, fila[2])
+        if vigente != valor_vigente(columna):
+            db.execute("UPDATE projects SET gamp_category = ? WHERE id = ? AND gamp_origen IS NULL", (vigente, project_id))
+            # se relee: si una decisión se coló entre la lectura y la alineación, el UPDATE no escribió y manda la columna
+            fila = db.execute("SELECT gamp_category FROM projects WHERE id = ?", (project_id,)).fetchone()
+            columna = fila[0] if fila else None
+    return True, columna
 
 
 def aplicar_categoria_a_snapshot(snapshot: dict, categoria) -> None:

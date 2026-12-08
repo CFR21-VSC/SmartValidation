@@ -18,7 +18,7 @@ COLUMNAS_NUEVAS = ("descripcion_sistema", "ia_consent_usuario", "ia_consent_en",
 def db():
     con = sqlite3.connect(":memory:")
     con.row_factory = sqlite3.Row
-    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, gamp_category TEXT, "
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, gamp_category TEXT, snapshot_json TEXT, "
                 + ", ".join(f"{c} TEXT" for c in COLUMNAS_NUEVAS) + ")")
     con.execute("INSERT INTO projects (id, updated_at) VALUES ('p1', 5.0)")
     yield con

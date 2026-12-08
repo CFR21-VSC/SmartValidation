@@ -4360,10 +4360,10 @@ def _reporte_nombres_visibles(db, usernames) -> dict:
 
 
 def _categoria_de_pantalla(sys_info):
-    """Categoria GAMP que trae la pantalla en systemInfo (sin decision registrada): `categoriaGamp` y, si falta,
-    `gampCategory`/`gamp_category`. Se normaliza a «GAMP N» si se reconoce; si no, se guarda como llega."""
-    crudo = sys_info.get("categoriaGamp") or sys_info.get("gampCategory") or sys_info.get("gamp_category")
-    return _ag_proyecto.normalizar_gamp(crudo) or crudo or None
+    """Categoria GAMP que trae la pantalla en systemInfo (sin decision registrada). La regla es una sola y vive en
+    agentes/proyecto.py (la usan tambien las rutas de los agentes): solo vale un texto, recortado; se normaliza a
+    «GAMP N» si se reconoce. Un valor que no es texto (objeto, lista, numero) o vacio no cuenta: None."""
+    return _ag_proyecto.categoria_de_pantalla(sys_info)
 
 
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
@@ -4394,19 +4394,21 @@ def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, s
     return cur.rowcount == 1
 
 
-def _snapshot_guardar_delta(db, proj_id, snapshot_str, now, stamp, code, rev_esperada):
+def _snapshot_guardar_delta(db, proj_id, snapshot_str, now, stamp, code, rev_esperada, gamp=None):
     """Escritura de la sincronizacion por diferencias, condicionada a la revision leida (ver
-    _snapshot_guardar_completo). Devuelve False si otra sesion se adelanto."""
+    _snapshot_guardar_completo). Devuelve False si otra sesion se adelanto.
+    `gamp` = (categoria_de_pantalla,) cuando el delta cambio `systemInfo` y quien lo envia puede editar datos de proyecto:
+    el mismo UPDATE (y por lo tanto la misma condicion de revision) pone la categoria de la pantalla en la columna, salvo
+    que haya una decision registrada (gamp_origen): esa no se pisa nunca, lo decide el propio SQL."""
     cond, cparams = _cond_rev(rev_esperada)
+    sets, valores = "snapshot_json=?, snapshot_rev=?, snapshot_stamp=?, updated_at=?", [snapshot_str, now, stamp, now]
     if _HAS_PROJECT_CODE:
-        cur = db.execute(
-            "UPDATE projects SET snapshot_json=?, snapshot_rev=?, snapshot_stamp=?, updated_at=?, "
-            "code=COALESCE(?, code) WHERE id=? AND " + cond,
-            (snapshot_str, now, stamp, now, code, proj_id) + cparams)
-    else:
-        cur = db.execute(
-            "UPDATE projects SET snapshot_json=?, snapshot_rev=?, snapshot_stamp=?, updated_at=? WHERE id=? AND " + cond,
-            (snapshot_str, now, stamp, now, proj_id) + cparams)
+        sets += ", code=COALESCE(?, code)"
+        valores.append(code)
+    if gamp is not None:
+        sets += ", gamp_category=CASE WHEN gamp_origen IS NOT NULL THEN gamp_category ELSE ? END"
+        valores.append(gamp[0])
+    cur = db.execute("UPDATE projects SET " + sets + " WHERE id=? AND " + cond, tuple(valores) + (proj_id,) + cparams)
     return cur.rowcount == 1
 
 
@@ -5858,6 +5860,16 @@ class SyncHandler(BaseHTTPRequestHandler):
             if changed and row["gamp_origen"] is not None:
                 # con decision registrada manda el servidor: lo que traiga meta.systemInfo no cambia la categoria
                 _ag_proyecto.aplicar_categoria_a_snapshot(snap, _gamp_vigente)
+            # Sin decision manda la pantalla: si el delta cambio systemInfo y quien lo envia edita datos de proyecto, la
+            # columna sigue a la pantalla en el mismo UPDATE (y con la misma condicion de revision) que guarda el snapshot.
+            _gamp_a_escribir = None
+            if changed and puede_proyecto and isinstance(snap.get("systemInfo"), dict)                     and not sync_delta._same(snap.get("systemInfo"), before.get("systemInfo")):
+                _gamp_a_escribir = (_categoria_de_pantalla(snap["systemInfo"]),)
+                if row["gamp_origen"] is None:
+                    _gamp_vigente = _ag_proyecto.valor_vigente(_gamp_a_escribir[0])
+            if _gamp_a_escribir is None and row["gamp_origen"] is None:
+                # columna que quedo atras (sincronizo solo por diferencias antes): vale la categoria del snapshot
+                _gamp_vigente = _ag_proyecto.categoria_en_vigor(row["gamp_category"], None, snap)
             if changed:
                 # El servidor hace cumplir la jerarquía de lo finalizado (carpeta -> pruebas, protocolo ->
                 # carpetas, proyecto -> todo): un cambio que introduce una violación nueva se rechaza entero.
@@ -5871,7 +5883,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     db.execute("ROLLBACK")
                     return self._send_json(413, {"ok": False, "error": "Snapshot demasiado grande (máx 5 MB)"})
                 if not _snapshot_guardar_delta(db, proj_id, snapshot_str, now, sync_delta.max_stamp(snap),
-                                               _extract_project_code(snap), row["snapshot_rev"]):
+                                               _extract_project_code(snap), row["snapshot_rev"], _gamp_a_escribir):
                     # Otra sesion guardo entre mi lectura y mi escritura: se pide un guardado completo, que
                     # compara contra la revision vigente (no se pisa nada).
                     db.execute("ROLLBACK")
@@ -7731,8 +7743,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             anterior = None
             if nuevo:
-                row = db.execute("SELECT gamp_category FROM projects WHERE id=?", (proj_id,)).fetchone()
-                if not row:
+                # la columna se alinea antes con la categoria que la pantalla ya tenia (si no hay decision): ver proyecto.py
+                existe, anterior = _ag_proyecto.leer_categoria_alineada(db, proj_id)
+                if not existe:
                     db.execute("ROLLBACK")
                     return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
                 # Solo se acepta o modifica la corrida vigente: la mas reciente del proyecto para este agente y hecha con la
@@ -7747,7 +7760,6 @@ class SyncHandler(BaseHTTPRequestHandler):
                     db.execute("ROLLBACK")
                     return self._send_json(409, {"ok": False, "reason": "corrida_desactualizada",
                                                  "error": "Esta corrida ya no es la vigente: hay otra más reciente o la descripción cambió. Volvé a clasificar."})
-                anterior = row["gamp_category"]
                 # no pisar: se evalua con la categoria leida dentro de la transaccion y ANTES de consumir la decision
                 vigente = _ag_proyecto.valor_vigente(anterior)
                 if not _ag_proyecto.vista_bien_formada(vista, vigente):   # texto ilegible que no es la categoria heredada
@@ -7805,11 +7817,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             _db_rollback_quiet(db)
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT gamp_category FROM projects WHERE id=?", (proj_id,)).fetchone()
-            if not row:
+            existe, anterior = _ag_proyecto.leer_categoria_alineada(db, proj_id)   # alinea la columna si quedo atras
+            if not existe:
                 db.execute("ROLLBACK")
                 return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
-            anterior = row["gamp_category"]
             vigente = _ag_proyecto.valor_vigente(anterior)
             if not _ag_proyecto.vista_bien_formada(vista, vigente):   # texto ilegible que no es la categoria heredada
                 db.execute("ROLLBACK")

@@ -39,8 +39,12 @@ def _fila(s, pid=P1):
 
 
 def _sin_decision(s, categoria=None):
-    _sql(s, "UPDATE projects SET gamp_category=?, gamp_origen=NULL, gamp_decidida_por=NULL, gamp_decidida_en=NULL "
-            "WHERE id=?", categoria, P1)
+    """Proyecto sin decision y con la categoria dada tanto en la columna como en la pantalla (el snapshot guardado): sin decision
+    la categoria vigente es la de la pantalla, asi que un snapshot con otra categoria de una prueba anterior la cambiaria."""
+    snap = copy.deepcopy(SNAPSHOT_MINIMO)
+    snap["systemInfo"] = {} if categoria is None else {"categoriaGamp": categoria}
+    _sql(s, "UPDATE projects SET gamp_category=?, gamp_origen=NULL, gamp_decidida_por=NULL, gamp_decidida_en=NULL, "
+            "snapshot_json=? WHERE id=?", categoria, json.dumps(snap), P1)
 
 
 def _decidir_manual(s, cat, vista):
@@ -136,13 +140,16 @@ def test_con_decision_el_delta_con_meta_systemInfo_no_la_cambia(srv):
     assert guardado["categoriaGamp"] == "GAMP 3" and guardado["nombreSistema"] == "Nuevo nombre"
 
 
-def test_sin_decision_el_delta_deja_pasar_la_pantalla_y_responde_la_columna(srv):
+def test_sin_decision_el_delta_deja_pasar_la_pantalla_y_la_escribe_en_la_columna(srv):
+    # Antes el delta no escribia la columna (y esta prueba lo afirmaba): la categoria elegida en pantalla quedaba solo en el
+    # snapshot y una decision la pisaba sin pedir confirmacion. Ahora la columna sigue a la pantalla mientras no hay decision.
     _sin_decision(srv, "GAMP 4")
     assert guardar(srv, _snap(categoriaGamp="GAMP 4")).status_code == 200
     r = delta(srv, {"systemInfo": {"categoriaGamp": "GAMP 5"}})
     assert r.status_code == 200, r.text
-    assert r.json()["gamp_category"] == "GAMP 4" and r.json()["gamp_origen"] is None   # la columna no la toca el delta
-    assert _cat_en_snapshot(srv) == "GAMP 5"
+    assert r.json()["gamp_category"] == "GAMP 5" and r.json()["gamp_origen"] is None
+    assert gamp_de(srv, P1) == "GAMP 5" and _cat_en_snapshot(srv) == "GAMP 5"
+    assert _fila(srv)["gamp_origen"] is None
 
 
 def test_get_snapshot_con_decision_devuelve_la_categoria_del_servidor(srv):
