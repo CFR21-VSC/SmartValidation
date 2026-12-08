@@ -202,6 +202,7 @@
             respuestas: lista(salida.respuestas),
             faltantes: lista(salida.faltantes).map(String),
             textos: data.textos && typeof data.textos === 'object' ? data.textos : null,
+            versionGuia: guardada ? (guardada.version_guia || null) : ((salida.uso && salida.uso.version_guia) || null),
             avisos: lista(salida.avisos).map(function (a) { return { codigo: a && a.codigo ? String(a.codigo) : '', mensaje: a && a.mensaje ? String(a.mensaje) : '' }; }),
             decision: decision, huella: huella,
             categoriaFinal: datos && datos.categoria_final ? String(datos.categoria_final) : null,
@@ -303,7 +304,17 @@
     function corridaPendiente(est) {
         const u = est && est.ultima_corrida;
         if (!u || u.decision || !u.id) return null;
-        return (u.resultado === 'propuesta' || u.resultado === 'requiere_humano') ? u.id : null;
+        return esPendienteDeDecision(u.resultado) ? u.id : null;
+    }
+
+    /**
+     * Aviso de una línea cuando la corrida se hizo con otra versión de la guía que la de los textos que se muestran (las
+     * preguntas y opciones se leen con el texto de la guía de ahora). Sin las dos versiones, o iguales, null.
+     */
+    function avisoDeVersionGuia(corrida) {
+        const x = corrida && corrida.versionGuia, y = corrida && corrida.textos && corrida.textos.version_guia;
+        if (x === null || x === undefined || y === null || y === undefined || String(x) === String(y)) return null;
+        return 'Corrida hecha con otra versión de la guía (' + String(x) + '); las preguntas se muestran con el texto de la versión actual (' + String(y) + ').';
     }
 
     /** 'inicio' si no hay documento abierto; si no, el tipo en mayúsculas. */
@@ -551,6 +562,8 @@
         c.appendChild(el('div', 'ap-leyenda-borrador', 'Borrador pendiente de QA'));
         const sha = estado && estado.descripcion ? estado.descripcion.sha256 : null;
         if (k.huella && sha && k.huella !== sha) c.appendChild(el('p', 'ap-card-texto ap-meta ap-corrida-anterior', 'Corrida con una descripción anterior'));
+        const avisoGuia = avisoDeVersionGuia(k);
+        if (avisoGuia) c.appendChild(el('p', 'ap-card-texto ap-meta ap-corrida-otra-guia', avisoGuia));
         const rec = recorridoEnPalabras(k.respuestas, k.textos);
         const n = rec.respondidas.length;
         const pasos = [];

@@ -7555,7 +7555,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if permitido:
                 texto = _ag_proyecto.leer_descripcion(db, proj_id)
                 cons = _ag_proyecto.estado_consentimiento(db, proj_id)
-                corridas = _ag_bitacora.listar(db, proj_id, 1)
+                corridas = _ag_bitacora.listar(db, proj_id, 1, agente=_ag_clasificador.AGENTE)   # la misma «ultima» que usa la decision
                 u = corridas[0] if corridas else None
                 resp["descripcion"] = {"presente": bool(texto), "chars": len(texto or ""),
                                        "sha256": _ag_proyecto.huella(texto) if texto else None,

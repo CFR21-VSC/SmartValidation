@@ -6,10 +6,10 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato', 'avisoDeVersionGuia'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
 if (etapaDeDocumento) {
@@ -218,6 +218,16 @@ if (tituloSinDato) {
 if (corridaDesdeRespuesta) {
   ok(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', respuestas: [], textos: TEXTOS }).textos === TEXTOS && corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', salida_json: {} }, textos: TEXTOS }).textos === TEXTOS, 'corridaDesdeRespuesta: trae los textos de la guia (corrida nueva y guardada)');
   ok(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', respuestas: [] }).textos === null && corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', textos: 'raro' }).textos === null, 'corridaDesdeRespuesta: sin textos, null');
+}
+if (avisoDeVersionGuia && corridaDesdeRespuesta) {
+  const T = (v) => Object.assign({}, TEXTOS, { version_guia: v });
+  const guardada = (v, tv) => corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', version_guia: v, salida_json: {} }, textos: T(tv) });
+  ok(avisoDeVersionGuia(guardada('0.9', '0.10')) === 'Corrida hecha con otra versión de la guía (0.9); las preguntas se muestran con el texto de la versión actual (0.10).', 'avisoDeVersionGuia: corrida guardada con otra version de la guia');
+  ok(avisoDeVersionGuia(guardada('0.10', '0.10')) === null, 'avisoDeVersionGuia: misma version, sin aviso');
+  ok(avisoDeVersionGuia(guardada(null, '0.10')) === null && avisoDeVersionGuia(guardada('0.9', undefined)) === null, 'avisoDeVersionGuia: sin una de las dos versiones, sin aviso');
+  ok(avisoDeVersionGuia(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', uso: { version_guia: '0.10' }, textos: T('0.10') })) === null, 'avisoDeVersionGuia: corrida nueva (uso.version_guia) con la guia de ahora, sin aviso');
+  ok(/\(0\.9\).*\(0\.10\)/.test(avisoDeVersionGuia(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', uso: { version_guia: '0.9' }, textos: T('0.10') }))), 'avisoDeVersionGuia: corrida nueva con otra version avisa con las dos');
+  ok(avisoDeVersionGuia(null) === null && avisoDeVersionGuia({}) === null, 'avisoDeVersionGuia: sin corrida no falla');
 }
 // Frase del contador de la descripcion: la misma funcion en el panel (agents-panel.js) y en el alta/edicion (projects-ui.js).
 for (const [archivo, etiqueta] of [['agents-panel.js', 'panel'], ['projects-ui.js', 'alta y edicion']]) {

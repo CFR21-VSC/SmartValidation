@@ -197,3 +197,31 @@ def test_categoria_heredada_que_no_normaliza_exige_confirmacion_y_se_audita_crud
     assert gamp_de(srv, P1) == "GAMP 3"
     ev = auditoria(srv, "agente_categoria_manual", P1)
     assert len(ev) == eventos + 1 and ev[-1]["detail"].startswith("Categoría anterior: Categoría IV. ")
+
+
+def test_si_la_escritura_comparada_no_se_aplica_da_409_y_no_escribe_ni_audita(srv):
+    """Simula en SQLite al otro escritor que en Postgres (sin bloqueo) ganaria entre la lectura y la escritura: un disparador
+    descarta el UPDATE del cambio manual, asi que el comparar-y-escribir devuelve que no se aplico (0 filas)."""
+    poner_gamp(srv, P1, "GAMP 4")
+    antes = origen_de(srv)
+    n_aud = len(auditoria(srv, "agente_categoria_manual", P1))
+    con = _con(srv.db_path)
+    try:
+        con.execute("CREATE TRIGGER t_no_se_aplica BEFORE UPDATE ON projects WHEN NEW.gamp_origen = 'manual_panel' "
+                    "BEGIN SELECT RAISE(IGNORE); END")
+        con.commit()
+    finally:
+        con.close()
+    try:
+        r = cambiar(srv, {"categoria": "3", "motivo": MOTIVO, "categoria_vigente_vista": "GAMP 4"})
+    finally:
+        con = _con(srv.db_path)
+        try:
+            con.execute("DROP TRIGGER t_no_se_aplica")
+            con.commit()
+        finally:
+            con.close()
+    assert r.status_code == 409, r.text
+    assert r.json()["reason"] == "categoria_cambio" and r.json()["vigente"] == "GAMP 4"
+    assert gamp_de(srv, P1) == "GAMP 4" and origen_de(srv) == antes
+    assert len(auditoria(srv, "agente_categoria_manual", P1)) == n_aud

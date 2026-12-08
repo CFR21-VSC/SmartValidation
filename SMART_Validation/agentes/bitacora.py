@@ -92,12 +92,19 @@ def _a_dict(fila, columnas) -> dict:
     return d
 
 
-def listar(db, project_id: str, limite: int = 50) -> list:
+def listar(db, project_id: str, limite: int = 50, agente=None) -> list:
+    """Corridas del proyecto, las más recientes primero. Con `agente`, solo las de ese agente (mismo orden que
+    `ultima_corrida_id`)."""
     columnas = [c for c in _COLUMNAS if c != "salida_json"]
     limite = max(1, min(int(limite), 500))
-    filas = db.execute(
-        f"SELECT {', '.join(columnas)} FROM agent_runs WHERE project_id = ? ORDER BY creado_en DESC, id DESC LIMIT ?",
-        (project_id, limite)).fetchall()
+    if agente is None:
+        filas = db.execute(
+            f"SELECT {', '.join(columnas)} FROM agent_runs WHERE project_id = ? ORDER BY creado_en DESC, id DESC LIMIT ?",
+            (project_id, limite)).fetchall()
+    else:
+        filas = db.execute(
+            f"SELECT {', '.join(columnas)} FROM agent_runs WHERE project_id = ? AND agente = ? "
+            "ORDER BY creado_en DESC, id DESC LIMIT ?", (project_id, agente, limite)).fetchall()
     return [_a_dict(f, columnas) for f in filas]
 
 

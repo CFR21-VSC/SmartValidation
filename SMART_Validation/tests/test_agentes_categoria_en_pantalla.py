@@ -211,3 +211,38 @@ def test_guardado_y_delta_con_categoria_que_no_es_texto_o_esta_vacia_no_fallan_n
     r = delta(srv, {"systemInfo": {"categoriaGamp": raro, "nota": "x"}})
     assert r.status_code == 200, r.text
     assert gamp_de(srv, P1) is None and r.json()["gamp_category"] is None
+
+
+# ------------------------------------------------------------------ «última corrida» es la del agente (igual que en la decisión)
+def test_estado_informa_como_ultima_corrida_la_del_clasificador_aunque_haya_otra_de_otro_agente_mas_reciente(srv, guia):   # noqa: F811
+    import time
+    from agentes import bitacora
+    from test_agentes_rutas import DESCRIPCION
+    from _permisos_helper import _con
+    cid, _ = sembrar_corrida(srv, P1, guia)
+    time.sleep(0.01)
+    con = _con(srv.db_path)
+    try:
+        otra = bitacora.registrar(con, agente="otro_agente", project_id=P1, usuario="adm_a", entrada=DESCRIPCION,
+                                  salida={"resultado": "propuesta", "categoria_propuesta": "3", "uso": {}})
+        con.commit()
+    finally:
+        con.close()
+    u = _estado(srv)["ultima_corrida"]
+    assert u["id"] == cid and u["id"] != otra
+
+
+# ------------------------------------------------------------------ contrato con la guía y versión de la guía en los textos
+def test_cada_opcion_de_la_guia_lleva_dos_puntos_con_una_etiqueta_antes(guia):   # noqa: F811
+    """El panel (etiquetaDeOpcion en agents-panel.js) toma como etiqueta lo que va antes de los dos puntos del texto de la opción;
+    sin dos puntos (o con ellos al principio) usa el texto entero. Hoy todas las opciones de la guía tienen etiqueta propia."""
+    sin = [(p["id"], o["valor"]) for p in guia["preguntas"] for o in p.get("opciones", []) if o["texto"].find(":") <= 0]
+    assert sin == [], f"opciones sin etiqueta antes de los dos puntos (el panel muestra el texto entero): {sin}"
+    assert sum(len(p.get("opciones", [])) for p in guia["preguntas"]) > 0
+
+
+def test_los_textos_para_el_panel_llevan_la_version_de_la_guia_y_la_corrida_guarda_la_suya(srv, guia):   # noqa: F811
+    cid, _ = sembrar_corrida(srv, P1, guia)
+    j = ses(srv, "adm_a").get(f"{srv.base}/api/projects/{P1}/agentes/corridas/{cid}", timeout=15).json()
+    assert j["textos"]["version_guia"] == guia["version"]
+    assert j["corrida"]["version_guia"] == guia["version"]
