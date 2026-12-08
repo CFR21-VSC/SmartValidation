@@ -4369,7 +4369,9 @@ def _categoria_de_pantalla(sys_info):
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
     """Guardado completo del snapshot (alta o actualizacion) condicionado a que la revision guardada siga siendo
     `rev_esperada` (la que se leyo antes de decidir). En PostgreSQL BEGIN IMMEDIATE no bloquea, asi que la
-    atomicidad la da el UPDATE condicionado. Devuelve False si otra sesion se adelanto (no se escribio nada)."""
+    atomicidad la da el UPDATE condicionado. Devuelve False si otra sesion se adelanto (no se escribio nada).
+    La categoria GAMP con decision registrada (gamp_origen) no se pisa nunca: lo decide el propio SQL, porque una
+    decision puede confirmarse entre la lectura del manejador y este upsert sin tocar snapshot_rev."""
     cond, cparams = _cond_rev(rev_esperada, "projects.")
     c_col, c_val, c_set = ((", code", ", ?", ", code=COALESCE(excluded.code, projects.code)")
                            if _HAS_PROJECT_CODE else ("", "", ""))
@@ -4380,7 +4382,9 @@ def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, s
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?""" + c_val + """)
         ON CONFLICT(id) DO UPDATE SET
           name=excluded.name, system_name=excluded.system_name,
-          system_type=excluded.system_type, gamp_category=excluded.gamp_category,
+          system_type=excluded.system_type,
+          gamp_category=CASE WHEN projects.gamp_origen IS NOT NULL THEN projects.gamp_category
+                             ELSE excluded.gamp_category END,
           cliente=excluded.cliente, snapshot_json=excluded.snapshot_json,
           snapshot_rev=excluded.snapshot_rev, snapshot_stamp=excluded.snapshot_stamp,
           updated_at=excluded.updated_at""" + c_set + """
@@ -5715,6 +5719,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                 _srv_rev = (sync_delta.effective_rev(_fila["snapshot_rev"], _fila["updated_at"], _sn)
                             if _fila else now)
                 return _rechazo_conflicto(_srv_rev)
+            # La categoria en vigor se relee tras el upsert: una decision confirmada en el medio manda sobre la
+            # que el manejador leyo antes.
+            _post = db.execute("SELECT gamp_category, gamp_origen FROM projects WHERE id=?", (proj_id,)).fetchone()
             if not _cur:
                 _dar_acceso_creador(db, user, proj_id, self._get_client_ip())
             db.execute("COMMIT")
@@ -5777,8 +5784,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 print(f"[DB] Error al registrar sincronización: {type(e).__name__}")
         resp = {"ok": True, "docs_synced": written, "docs_skipped": skipped, "updated_at": now, "rev": now,
-                "gamp_category": _ag_proyecto.valor_vigente(_datos_proyecto[3]),
-                "gamp_origen": _cur["gamp_origen"] if _cur else None}
+                "gamp_category": _ag_proyecto.valor_vigente(_post["gamp_category"] if _post else _datos_proyecto[3]),
+                "gamp_origen": _post["gamp_origen"] if _post else (_cur["gamp_origen"] if _cur else None)}
         if not puede_proyecto:
             resp["ignorado"] = ignorado
         return self._send_json(200, resp)

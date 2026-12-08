@@ -26,7 +26,7 @@ def _base_memoria():
     con = sqlite3.connect(":memory:", isolation_level=None)
     con.row_factory = sqlite3.Row
     con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, system_name TEXT, system_type TEXT,"
-                " gamp_category TEXT, cliente TEXT, status TEXT, snapshot_json TEXT, snapshot_rev REAL,"
+                " gamp_category TEXT, gamp_origen TEXT, cliente TEXT, status TEXT, snapshot_json TEXT, snapshot_rev REAL,"
                 " snapshot_stamp REAL, created_by TEXT, created_at REAL, updated_at REAL, code TEXT)")
     return con
 
@@ -50,6 +50,29 @@ def test_guardado_completo_alta_simultanea_solo_gana_una():
     assert server._snapshot_guardar_completo(db, "PLA-002", DATOS, '{"a":1}', 100.0, 0.0, "u1", None, None) is True
     assert server._snapshot_guardar_completo(db, "PLA-002", DATOS, '{"a":2}', 101.0, 0.0, "u2", None, None) is False
     assert db.execute("SELECT snapshot_json FROM projects WHERE id='PLA-002'").fetchone()[0] == '{"a":1}'
+
+
+def test_guardado_completo_no_pisa_una_categoria_decidida_en_el_medio():
+    """H-2: la decision llega despues de la lectura del manejador y antes del upsert (en Postgres BEGIN no bloquea);
+    el upsert, con la categoria vieja de la pantalla, no debe pisarla. Lo garantiza el SQL, no la lectura previa."""
+    db = _base_memoria()
+    assert server._snapshot_guardar_completo(db, "PLA-005", ("Planilla", None, None, "GAMP 3", None), '{"a":1}',
+                                             100.0, 0.0, "u", None, None) is True
+    # el manejador leyo rev 100.0 sin decision; ahora llega la decision (no toca snapshot_rev)
+    db.execute("UPDATE projects SET gamp_category='GAMP 5', gamp_origen='aceptada_agente', updated_at=150.0 "
+               "WHERE id='PLA-005'")
+    assert server._snapshot_guardar_completo(db, "PLA-005", ("Planilla", None, None, "GAMP 3", None), '{"a":2}',
+                                             200.0, 0.0, "u", None, 100.0) is True
+    fila = db.execute("SELECT gamp_category, gamp_origen, snapshot_json FROM projects WHERE id='PLA-005'").fetchone()
+    assert (fila["gamp_category"], fila["gamp_origen"]) == ("GAMP 5", "aceptada_agente")
+    assert fila["snapshot_json"] == '{"a":2}'      # el resto del guardado si se aplica
+
+
+def test_guardado_completo_sin_decision_toma_la_categoria_de_la_pantalla():
+    db = _base_memoria()
+    server._snapshot_guardar_completo(db, "PLA-006", ("Planilla", None, None, "GAMP 3", None), '{}', 100.0, 0.0, "u", None, None)
+    server._snapshot_guardar_completo(db, "PLA-006", ("Planilla", None, None, "GAMP 4", None), '{}', 200.0, 0.0, "u", None, 100.0)
+    assert db.execute("SELECT gamp_category FROM projects WHERE id='PLA-006'").fetchone()[0] == "GAMP 4"
 
 
 def test_guardado_delta_solo_gana_uno_con_la_misma_revision_base():
