@@ -99,7 +99,12 @@ def validar_salida(texto: str, guia: dict, descripcion: str) -> tuple[dict, list
         malos = []
         if not isinstance(opcion, str) or opcion not in opciones:
             malos.append("opcion")
-        if not isinstance(fundamento, str) or not fundamento.strip() or len(fundamento.strip()) > config.FUNDAMENTO_MAX:
+        # Con sin_dato no hay nada que fundamentar (causa de los reintentos de la corrida del 2026-12-08: el modelo
+        # dejaba el fundamento vacío en las preguntas que no aplican): puede ir vacío, pero sigue siendo un texto acotado.
+        # Toda otra respuesta exige fundamento y, abajo, cita textual verificada (D-003).
+        if not isinstance(fundamento, str) or len(fundamento.strip()) > config.FUNDAMENTO_MAX:
+            malos.append("fundamento")
+        elif not fundamento.strip() and opcion != "sin_dato":
             malos.append("fundamento")
         if not isinstance(cita, str):
             malos.append("cita")

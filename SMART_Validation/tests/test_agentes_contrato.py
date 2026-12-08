@@ -155,12 +155,45 @@ def test_opcion_si_no_no_acepta_valores_de_lista_de_otra_pregunta(guia):
     assert fallidos == ["respuestas[Q4_1].opcion"]
 
 
+CITA_Q1 = "programa de gestión de depósito de uso comercial"
+
+
 def test_fundamento_vacio_o_largo(guia):
-    s = _salida_completa(guia, Q1={"fundamento": "  "}, Q2={"fundamento": "x" * 301})
+    s = _salida_completa(guia, Q1={"opcion": "software", "cita": CITA_Q1, "fundamento": "  "},
+                         Q2={"fundamento": "x" * 301})
     _, fallidos = contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)
     assert fallidos == ["respuestas[Q1].fundamento", "respuestas[Q2].fundamento"]
     s = _salida_completa(guia, Q1={"fundamento": "x" * 300})
     assert contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)[1] == []
+
+
+def test_sin_dato_se_puede_contestar_barato_con_cita_y_fundamento_vacios(guia):
+    # causa de los reintentos de la corrida del 2026-12-08: el modelo dejaba el fundamento vacío en las preguntas que no
+    # aplican y el contrato lo rechazaba; con sin_dato no hay nada que fundamentar
+    s = _salida_completa(guia, Q1_1={"fundamento": ""}, Q1_2={"fundamento": "   "}, Q5_1={"fundamento": ""})
+    validas, fallidos = contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)
+    assert fallidos == [] and len(validas) == len(guia["preguntas"])
+    assert validas["Q1_1"] == {"pregunta_id": "Q1_1", "opcion": "sin_dato", "fundamento": "", "cita": ""}
+
+
+def test_sin_dato_sigue_rechazando_cita_y_fundamento_mal_formados(guia):
+    s = _salida_completa(guia, Q1_1={"fundamento": "x" * 301}, Q1_2={"fundamento": 5}, Q1_3={"fundamento": None},
+                         Q1_4={"cita": "programa de gestión"})
+    _, fallidos = contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)
+    assert fallidos == ["respuestas[Q1_1].fundamento", "respuestas[Q1_2].fundamento", "respuestas[Q1_3].fundamento",
+                        "respuestas[Q1_4].cita"]
+
+
+@pytest.mark.parametrize("opcion", ["software", "si", "no"])
+def test_d003_toda_respuesta_distinta_de_sin_dato_exige_cita_textual_y_fundamento(guia, opcion):
+    # no se afloja la regla: sin cita verificada o sin fundamento, falla (la 1ª pregunta de opciones y una sí/no)
+    qid = "Q1" if opcion == "software" else "Q1_2"
+    for cambio in ({"cita": ""}, {"cita": "frase que no está en la descripción"}, {"fundamento": ""}):
+        fila = {"opcion": opcion, "cita": CITA_Q1, "fundamento": "Surge del texto.", **cambio}
+        s = _salida_completa(guia, **{qid: fila})
+        _, fallidos = contrato_gamp.validar_salida(_texto(s), guia, DESCRIPCION)
+        campo = "fundamento" if "fundamento" in cambio else "cita"
+        assert fallidos == [f"respuestas[{qid}].{campo}"], (opcion, cambio)
 
 
 def test_cita_larga(guia):

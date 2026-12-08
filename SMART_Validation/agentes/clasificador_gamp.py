@@ -83,7 +83,7 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         if not fallidos:
             break
         usuario = (base + "\n\nTu respuesta anterior tuvo campos inválidos: " + ", ".join(fallidos)
-                   + f". Contestá de nuevo las {len(guia['preguntas'])} preguntas corrigiéndolos; la cita debe copiarse textual de la descripción.")
+                   + f". Contestá de nuevo las {len(guia['preguntas'])} preguntas corrigiéndolos; la cita debe copiarse textual de la descripción; con sin_dato la cita y el fundamento pueden ir vacíos.")
     else:
         return _resultado("error_contrato", uso=cerrar(), error={
             "codigo": "contrato", "mensaje": "El modelo no devolvió un formulario válido; derivar a QA.",
