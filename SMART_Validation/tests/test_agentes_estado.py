@@ -145,8 +145,8 @@ def test_categoria_vigente_normaliza_la_columna():
     con = sqlite3.connect(":memory:")
     con.row_factory = sqlite3.Row
     con.execute("CREATE TABLE projects (id TEXT, gamp_category TEXT, gamp_origen TEXT, gamp_decidida_por TEXT, "
-                "gamp_decidida_en TEXT)")
-    con.execute("INSERT INTO projects VALUES ('p1', 'Cat 4', NULL, NULL, NULL)")
+                "gamp_decidida_en TEXT, snapshot_json TEXT)")
+    con.execute("INSERT INTO projects VALUES ('p1', 'Cat 4', NULL, NULL, NULL, NULL)")
     assert proyecto.categoria_vigente(con, "p1") == {"vigente": "GAMP 4", "origen": None, "decidida_por": None,
                                                      "decidida_en": None}
     assert proyecto.categoria_vigente(con, "no-existe")["vigente"] is None
