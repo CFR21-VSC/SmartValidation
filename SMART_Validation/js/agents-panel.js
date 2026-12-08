@@ -404,12 +404,17 @@
         return { min: typeof d.minimo === 'number' ? d.minimo : DESC_MIN, max: typeof d.maximo === 'number' ? d.maximo : DESC_MAX };
     }
 
-    /** Texto del contador según lo escrito: cuánto falta, cuánto sobra o «va bien». */
+    /** Frase del contador de la descripción (la misma en el panel, el alta y la edición): cuánto falta para el mínimo,
+     *  cuántos caracteres hay (con el máximo) o cuántos sobran. */
+    function textoContadorDescripcion(n, min, max) {
+        if (n > max) return 'Sobran ' + (n - max) + ': el máximo es ' + max;
+        if (n < min) return 'Faltan ' + (min - n) + ' para el mínimo de ' + min;
+        return n + ' caracteres (máximo ' + max + ')';
+    }
+
     function textoContador(n) {
         const t = topes();
-        if (n > t.max) return n + ' caracteres: el máximo es ' + t.max + ' (sobran ' + (n - t.max) + ')';
-        if (n < t.min) return n + ' de ' + t.min + ' caracteres (faltan ' + (t.min - n) + ')';
-        return n + ' de ' + t.min + ' caracteres';
+        return textoContadorDescripcion(n, t.min, t.max);
     }
 
     function tarjetaDescripcion() {
@@ -551,10 +556,6 @@
         const pasos = [];
         rec.respondidas.forEach(function (r) { pasos.push(filaRespuesta(r)); });
         if (rec.sinDato.length) pasos.push(detalleSinDato(rec.sinDato));
-        if (k.recorrido.length) {
-            pasos.push(el('div', 'ap-resp-titulo ap-recorrido-pasos', 'Cómo se llegó'));
-            pasos.push(listaDeTextos(k.recorrido));
-        }
         if (pasos.length) c.appendChild(detalles('ap-recorrido', tituloDelRecorrido(n), pasos));
         if (k.avisos.length) c.appendChild(detalles('ap-avisos', 'Avisos (' + k.avisos.length + ')', [listaDeTextos(k.avisos.map(function (a) { return a.mensaje; }))]));
         if (k.faltantes.length) c.appendChild(detalles('ap-faltantes', 'Datos faltantes (' + k.faltantes.length + ')', [listaDeTextos(k.faltantes.map(function (q) { const e = enunciadoDePregunta(q, k.textos); return e ? e + ' La descripción no lo dice.' : 'Pregunta ' + q + ': la descripción no lo dice.'; }))]));
@@ -566,6 +567,9 @@
                 c.appendChild(fila);
             }
         }
+        // Los pasos crudos del árbol de decisión (con los códigos internos de la guía) quedan al final y plegados: la
+        // lectura de siempre es la lista de respuestas en palabras de más arriba.
+        if (k.recorrido.length) c.appendChild(detalles('ap-detalle-tecnico', 'Detalle técnico (códigos de la guía)', [listaDeTextos(k.recorrido)]));
         return c;
     }
 

@@ -10,6 +10,7 @@ const esperar = A.esperar;
 const hasta = async (f, ms = 30000, paso = 250) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await f(); if (v) return v; await esperar(paso); } return null; };
 const CAPTURA = process.env.SV_CAPTURA_AGENTES || '';
 const CLAVE = 'smartValidation.agentsPanel.collapsed';
+const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas de la tarea 16 (1700x950)
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_agentes_'));
@@ -145,21 +146,26 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     await hasta(() => q.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
     await esperar(800);
     ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta la descripción', 'sin descripcion: tarjeta «Falta la descripción»');
-    ok(await txt(q, '#agentsPanelBody .ap-contador') === '0 de 200 caracteres (faltan 200)', 'sin descripcion: contador en cero');
+    ok(await txt(q, '#agentsPanelBody .ap-contador') === 'Faltan 200 para el mínimo de 200', 'sin descripcion: contador en cero');
     ok(await q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario').isDisabled(), 'con el cuadro vacio no se puede guardar');
     const area = q.locator('#agentsPanelBody textarea');
     await area.fill('a'.repeat(50));
-    ok(await txt(q, '#agentsPanelBody .ap-contador') === '50 de 200 caracteres (faltan 150)', 'escribir 50 caracteres: faltan 150');
+    if (CAP_T16) {   // captura 1700x950 del contador de la descripcion
+      await q.setViewportSize({ width: 1700, height: 950 }); await esperar(300);
+      await q.screenshot({ path: path.join(CAP_T16, 'task-16-contador.png') });
+      await q.setViewportSize({ width: 1600, height: 900 }); await esperar(300);
+    }
+    ok(await txt(q, '#agentsPanelBody .ap-contador') === 'Faltan 150 para el mínimo de 200', 'escribir 50 caracteres: faltan 150');
     await area.fill('a\u{1F600}b');
-    ok(/^3 de 200 caracteres \(faltan 197\)$/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'un emoji cuenta como un caracter');
+    ok(/^Faltan 197 para el mínimo de 200$/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'un emoji cuenta como un caracter');
     await area.fill('a'.repeat(8001));
-    ok(await q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario').isDisabled() && /sobran 1\)/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'sobre 8000 el boton Guardar queda bloqueado');
+    ok(await q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario').isDisabled() && /^Sobran 1: el máximo es 8000$/.test(await txt(q, '#agentsPanelBody .ap-contador')), 'sobre 8000 el boton Guardar queda bloqueado');
     // El contador cuenta como el servidor: sin los espacios de los extremos.
     const botonGuardar = q.locator('#agentsPanelBody .ap-card-descripcion .ap-btn-primario');
     await area.fill('a'.repeat(190) + ' '.repeat(15));
-    ok(await txt(q, '#agentsPanelBody .ap-contador') === '190 de 200 caracteres (faltan 10)', 'espacios al final no cuentan: 190 y 15 espacios dicen 190');
+    ok(await txt(q, '#agentsPanelBody .ap-contador') === 'Faltan 10 para el mínimo de 200', 'espacios al final no cuentan: 190 y 15 espacios dicen 190');
     await area.fill('   \n  ');
-    ok(await botonGuardar.isDisabled() && await txt(q, '#agentsPanelBody .ap-contador') === '0 de 200 caracteres (faltan 200)', 'solo espacios: «Guardar» queda bloqueado y el contador dice 0');
+    ok(await botonGuardar.isDisabled() && await txt(q, '#agentsPanelBody .ap-contador') === 'Faltan 200 para el mínimo de 200', 'solo espacios: «Guardar» queda bloqueado y el contador dice 0');
     await area.fill('a'.repeat(8000) + ' ');
     ok(await botonGuardar.isEnabled() && !(await q.locator('#agentsPanelBody .ap-contador-mal').count()), '8000 caracteres y un espacio al final se pueden guardar');
     await area.fill('a'.repeat(50));
@@ -178,7 +184,7 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     await hasta(async () => (await api('GET', '/descripcion')).data.chars === 50, 10000);
     ok((await api('GET', '/descripcion')).data.chars === 50, 'guardar 50 caracteres queda permitido (la base tiene 50)');
     await esperar(600);
-    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta la descripción' && await txt(q, '#agentsPanelBody .ap-contador') === '50 de 200 caracteres (faltan 150)', 'con 50 guardados sigue en «Falta la descripción»');
+    ok(await txt(q, '#agentsPanelBody .ap-card-titulo') === 'Falta la descripción' && await txt(q, '#agentsPanelBody .ap-contador') === 'Faltan 150 para el mínimo de 200', 'con 50 guardados sigue en «Falta la descripción»');
 
     // Pegar la descripcion completa y guardar: pasa al consentimiento.
     await q.locator('#agentsPanelBody textarea').fill(TEXTO);
@@ -303,6 +309,20 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     await r3.click('#agentsPanelBody details.ap-sindato > summary');
     ok(await r3.locator('#agentsPanelBody details.ap-sindato li').count() === sinDato3.length && (await r3.locator('#agentsPanelBody details.ap-sindato li').first().textContent()).includes(enunciadoGuia(sinDato3[0].pregunta_id)), 'recorrido: al abrirla lista cuales son, por su enunciado');
     if (DIR_RES) { await r3.locator('#agentsPanelBody details.ap-recorrido').scrollIntoViewIfNeeded(); await r3.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-recorrido.png') }); }
+    // Los pasos crudos del arbol (con codigos internos) van en un detalle tecnico plegado, al final de la tarjeta.
+    const DT = '#agentsPanelBody .ap-card-resultado details.ap-detalle-tecnico';
+    ok(await r3.locator(DT).count() === 1 && (await txt(r3, DT + ' > summary')) === 'Detalle técnico (códigos de la guía)' && await r3.evaluate((q) => !document.querySelector(q).open, DT), 'detalle tecnico: un detalle plegado «Detalle técnico (códigos de la guía)»');
+    ok(await r3.evaluate((q) => { const c = document.querySelector('#agentsPanelBody .ap-card-resultado'); return c.lastElementChild === document.querySelector(q); }, DT), 'detalle tecnico: es lo ultimo de la tarjeta de resultado');
+    ok(await r3.locator('#agentsPanelBody details.ap-recorrido').getByText('Cómo se llegó').count() === 0 && !/Q\d+ = /.test(await r3.evaluate(() => { const d = document.querySelector('#agentsPanelBody details.ap-recorrido'); return d ? d.textContent : ''; })), 'detalle tecnico: el recorrido en palabras ya no trae los pasos con codigos');
+    await r3.click(DT + ' > summary');
+    ok(/Q\d+ = /.test(await txt(r3, DT) || ''), 'detalle tecnico: al abrirlo estan los pasos con sus codigos (Q1 = ...)');
+    await r3.click(DT + ' > summary');
+    if (CAP_T16) {   // captura 1700x950 de la tarjeta con el detalle plegado
+      await r3.setViewportSize({ width: 1700, height: 950 }); await esperar(400);
+      await r3.evaluate(() => { const b = document.getElementById('agentsPanelBody'); b.scrollTop = b.scrollHeight; });
+      await r3.screenshot({ path: path.join(CAP_T16, 'task-16-resultado.png') });
+      await r3.setViewportSize({ width: 1600, height: 900 }); await esperar(300);
+    }
     const conCita = conDato3.filter(x => x.cita);
     ok(conCita.length > 0 && await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-cita').count() === conCita.length && await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-cita').first().isVisible(), 'cada respuesta con cita la muestra (' + conCita.length + ')');
     if (DIR_RES) await r3.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-12-resultado.png') });
@@ -597,6 +617,12 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
       await k1.click(sel('details.ap-recorrido > summary'));
       const conCitaK = (await corridasK()).length ? ((await K1.llamar('GET', '/agentes/corridas/' + filasId(await corridasK(), 1))).data.corrida.salida_json.respuestas || []).filter(x => x.cita).length : 0;
       ok(conCitaK > 0 && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).count() === conCitaK && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).first().isVisible(), 'corridas: la corrida vieja muestra su recorrido completo con la cita (' + conCitaK + ')');
+      // A 1700x950 con varias tarjetas, el cuerpo se desplaza hasta el final y la ultima tarjeta queda por encima de la barra del boton de plegar.
+      await k1.setViewportSize({ width: 1700, height: 950 }); await esperar(400);
+      const geo = await k1.evaluate(() => { const b = document.getElementById('agentsPanelBody'); b.scrollTop = b.scrollHeight; const u = b.lastElementChild.getBoundingClientRect(), bar = document.getElementById('btnToggleAgents').getBoundingClientRect(); return { scroll: b.scrollHeight > b.clientHeight, abajo: u.bottom, barra: bar.top, n: b.children.length }; });
+      ok(geo.n >= 3 && geo.scroll && geo.abajo <= geo.barra, 'scroll del cuerpo: al llegar al final la ultima tarjeta queda por encima de la barra (' + Math.round(geo.abajo) + ' <= ' + Math.round(geo.barra) + ', ' + geo.n + ' tarjetas)');
+      if (CAP_T16) await k1.screenshot({ path: path.join(CAP_T16, 'task-16-scroll.png') });
+      await k1.setViewportSize({ width: 1600, height: 900 }); await esperar(300);
       if (DIR_RES) { await k1.click(sel('details.ap-recorrido > summary')); await k1.locator(sel('details.ap-corridas')).scrollIntoViewIfNeeded(); await k1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-14-corridas.png') }); }
       // La nueva vuelve con sus botones.
       await k1.locator(sel('.ap-corrida-fila')).nth(0).click();
@@ -699,16 +725,16 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
         ok(/Si queda vacía, podés completarla después: los agentes la necesitan\./.test(await pa.evaluate(() => document.getElementById('wizDescripcion').closest('div').textContent)), 'alta: la nota explica que se puede completar despues');
         ok(await pa.locator('#wizGampCat').isEnabled(), 'alta: el desplegable de categoria del asistente sigue editable');
         await pa.fill('#wizDescripcion', '😀😀😀');
-        ok(await txt(pa, '#wizDescripcionContador') === '3 caracteres', 'alta: el contador cuenta un emoji como 1');
+        ok(await txt(pa, '#wizDescripcionContador') === 'Faltan 197 para el mínimo de 200', 'alta: el contador cuenta un emoji como 1');
         await pa.fill('#wizDescripcion', '   \n  ');
-        ok(await txt(pa, '#wizDescripcionContador') === '0 caracteres', 'alta: el contador no cuenta los espacios de los extremos (solo espacios = 0)');
+        ok(await txt(pa, '#wizDescripcionContador') === 'Faltan 200 para el mínimo de 200', 'alta: el contador no cuenta los espacios de los extremos (solo espacios = 0)');
         await pa.fill('#wizDescripcion', 'x'.repeat(8001));
-        ok(/sobran 1/.test(await txt(pa, '#wizDescripcionContador') || '') && await pa.locator('#wizDescripcionContador.desc-contador-mal').count() === 1, 'alta: el contador avisa cuando sobran caracteres');
+        ok(/^Sobran 1: el máximo es 8000$/.test(await txt(pa, '#wizDescripcionContador') || '') && await pa.locator('#wizDescripcionContador.desc-contador-mal').count() === 1, 'alta: el contador avisa cuando sobran caracteres');
         await pa.click('#wizBtnNext');
         ok(await pa.evaluate(() => document.getElementById('wizStep1').style.display !== 'none') && await tieneAviso(pa, 'máximo'), 'alta: con el texto demasiado largo no se pasa al resumen y se avisa');
         await pa.fill('#wizDescripcion', D300);
         if (CAP_ALTA) { await pa.screenshot({ path: CAP_ALTA }); }
-        ok(await txt(pa, '#wizDescripcionContador') === '300 caracteres', 'alta: el contador dice 300 caracteres');
+        ok(await txt(pa, '#wizDescripcionContador') === '300 caracteres (máximo 8000)', 'alta: el contador dice 300 caracteres y el máximo');
         await pa.click('#wizBtnNext');
         await hasta(() => pa.evaluate(() => document.getElementById('wizStep3').style.display !== 'none'), 5000);
         const resumen = await txt(pa, '#wizSummary');
@@ -729,7 +755,7 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
         await pb.fill('#wizProjectName', 'Sistema sin descripcion');
         await pb.fill('#wizDescripcion', '   \n ');
         await pb.click('#wizBtnNext');
-        ok(await tieneAviso(pb, 'Conviene completarla ahora: los agentes la necesitan'), 'alta sin descripcion: aparece el aviso «Conviene completarla ahora»');
+        ok(await tieneAviso(pb, 'Conviene completar la descripción del sistema ahora: los agentes la necesitan.'), 'alta sin descripcion: aparece el aviso «Conviene completar la descripción del sistema ahora»');
         ok(/sin completar/.test(await txt(pb, '#wizSummary') || ''), 'alta sin descripcion: el resumen dice que falta');
         const idB = await crearYEsperar(pb);
         const dB = await desc(idB);
@@ -788,7 +814,7 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
         ok(await pe.locator('#epGampCat').isEnabled() && await pe.locator('#epGampCatLeyenda').isHidden(), 'edicion sin decision: la categoria se puede cambiar y no hay leyenda');
         const nuevaDesc = 'Sistema de pesadas con balanzas conectadas, registro automatico de lotes y revision por calidad. '.repeat(3).trim();
         await pe.fill('#epDescripcion', nuevaDesc);
-        ok(await txt(pe, '#epDescripcionContador') === [...nuevaDesc].length + ' caracteres', 'edicion: el contador cuenta lo escrito');
+        ok(await txt(pe, '#epDescripcionContador') === [...nuevaDesc].length + ' caracteres (máximo 8000)', 'edicion: el contador cuenta lo escrito');
         await pe.selectOption('#epGampCat', 'GAMP 3');
         await pe.evaluate(() => { window.__refrescos = 0; const o = window.AgentsPanel.refresh; window.AgentsPanel.refresh = function () { window.__refrescos++; return o.apply(this, arguments); }; });
         await pe.click('button[onclick="saveEditProject()"]');

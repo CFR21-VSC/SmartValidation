@@ -941,7 +941,9 @@ body {
     margin: 8px 4px;
 }
 
-.ap-body { display: flex; flex-direction: column; gap: 10px; }
+.ap-body { display: flex; flex-direction: column; gap: 10px; padding-bottom: var(--sv-e-4, 16px); }
+/* Las tarjetas no se encogen para caber: el cuerpo se desplaza completo y la ultima queda por encima de la barra. */
+.ap-body > * { flex-shrink: 0; }
 
 .ap-textarea {
     width: 100%;
@@ -1023,7 +1025,6 @@ body {
 .ap-lista { margin: 6px 0 0; padding-left: 18px; }
 .ap-resp { margin-top: 8px; }
 .ap-resp-titulo { font-size: var(--sv-t-2); font-weight: 700; color: var(--sv-texto); overflow-wrap: anywhere; }
-.ap-recorrido-pasos { margin-top: 12px; }
 .ap-resp-respuesta { font-size: var(--sv-t-2); color: var(--sv-marino); overflow-wrap: anywhere; }
 .ap-resp-etiqueta { font-weight: 700; }
 .ap-resp-codigo { font-size: 11px; font-weight: 400; color: var(--sv-texto-suave); }

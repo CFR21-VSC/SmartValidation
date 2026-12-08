@@ -219,5 +219,15 @@ if (corridaDesdeRespuesta) {
   ok(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', respuestas: [], textos: TEXTOS }).textos === TEXTOS && corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', salida_json: {} }, textos: TEXTOS }).textos === TEXTOS, 'corridaDesdeRespuesta: trae los textos de la guia (corrida nueva y guardada)');
   ok(corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', respuestas: [] }).textos === null && corridaDesdeRespuesta({ ok: true, corrida_id: 'x', resultado: 'propuesta', textos: 'raro' }).textos === null, 'corridaDesdeRespuesta: sin textos, null');
 }
+// Frase del contador de la descripcion: la misma funcion en el panel (agents-panel.js) y en el alta/edicion (projects-ui.js).
+for (const [archivo, etiqueta] of [['agents-panel.js', 'panel'], ['projects-ui.js', 'alta y edicion']]) {
+  let tcd = null;
+  try { tcd = new Function(extraerDeArchivo(path.join(SRV, 'js', archivo), ['textoContadorDescripcion']) + ' return textoContadorDescripcion;')(); }
+  catch (e) { ok(false, etiqueta + ': se puede extraer textoContadorDescripcion (' + e.message + ')'); }
+  if (!tcd) continue;
+  const filas = [[0, 'Faltan 200 para el mínimo de 200'], [50, 'Faltan 150 para el mínimo de 200'], [199, 'Faltan 1 para el mínimo de 200'], [200, '200 caracteres (máximo 8000)'],
+    [456, '456 caracteres (máximo 8000)'], [8000, '8000 caracteres (máximo 8000)'], [8001, 'Sobran 1: el máximo es 8000'], [8300, 'Sobran 300: el máximo es 8000']];
+  filas.forEach(function (f) { ok(tcd(f[0], 200, 8000) === f[1], etiqueta + ': contador con ' + f[0] + ' -> «' + f[1] + '»'); });
+}
 console.log(fallos ? 'agents-panel-logica: FALLARON ' + fallos : 'agents-panel-logica: TODO OK');
 process.exit(fallos ? 1 : 0);

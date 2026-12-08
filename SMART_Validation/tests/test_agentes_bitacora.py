@@ -123,6 +123,16 @@ def test_listar_filtra_por_proyecto_ordena_y_no_trae_salida(db):
     assert bitacora.listar(db, "P9") == []
 
 
+def test_listar_desempata_por_id_igual_que_la_corrida_vigente(db):
+    """Con el mismo instante de creacion, la lista y «la corrida mas reciente» del servidor eligen la misma."""
+    ids = [bitacora.registrar(db, agente="a", project_id="P1", usuario="u", entrada=ENTRADA, salida=_salida())
+           for _ in range(8)]
+    db.execute("UPDATE agent_runs SET creado_en = 1000.0 WHERE project_id = 'P1'")
+    filas = [f["id"] for f in bitacora.listar(db, "P1")]
+    assert filas == sorted(ids, reverse=True)
+    assert filas[0] == bitacora.ultima_corrida_id(db, "P1", "a")
+
+
 def test_obtener_inexistente(db):
     assert bitacora.obtener(db, "no-existe") is None
 

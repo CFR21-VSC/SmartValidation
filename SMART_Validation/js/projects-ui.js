@@ -253,12 +253,21 @@
         return Array.from(String(texto === null || texto === undefined ? '' : texto).trim()).length;
     }
 
+    const DESCRIPCION_MIN = 200;   // el mínimo que piden los agentes (agentes/config.py)
+
+    /** Frase del contador de la descripción: la misma que usa el panel de Agentes (agents-panel.js). */
+    function textoContadorDescripcion(n, min, max) {
+        if (n > max) return 'Sobran ' + (n - max) + ': el máximo es ' + max;
+        if (n < min) return 'Faltan ' + (min - n) + ' para el mínimo de ' + min;
+        return n + ' caracteres (máximo ' + max + ')';
+    }
+
     /** Pone en `idContador` cuántos caracteres hay en `idArea` (y avisa si sobran). `extra(n)` puede sumar una frase. */
     function actualizarContadorDescripcion(idArea, idContador, extra) {
         const area = document.getElementById(idArea), cont = document.getElementById(idContador);
         if (!area || !cont) return;
         const n = contarDescripcion(area.value);
-        let t = n > DESCRIPCION_MAX ? n + ' caracteres: el máximo es ' + DESCRIPCION_MAX + ' (sobran ' + (n - DESCRIPCION_MAX) + ')' : n + ' caracteres';
+        let t = textoContadorDescripcion(n, DESCRIPCION_MIN, DESCRIPCION_MAX);
         const plus = typeof extra === 'function' ? extra(n) : '';
         if (plus) t += '. ' + plus;
         cont.textContent = t;
@@ -412,7 +421,7 @@
                 return;
             }
             _wizState.data.descripcion = descripcion;   // solo espacios = vacía
-            if (!descripcion && typeof showNotification === 'function') showNotification('Conviene completarla ahora: los agentes la necesitan', 'info');
+            if (!descripcion && typeof showNotification === 'function') showNotification('Conviene completar la descripción del sistema ahora: los agentes la necesitan.', 'info');
         }
         if (_wizState.step < 2) _wizState.step++;
         renderWizardStep();

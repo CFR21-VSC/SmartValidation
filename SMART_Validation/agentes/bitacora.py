@@ -96,7 +96,7 @@ def listar(db, project_id: str, limite: int = 50) -> list:
     columnas = [c for c in _COLUMNAS if c != "salida_json"]
     limite = max(1, min(int(limite), 500))
     filas = db.execute(
-        f"SELECT {', '.join(columnas)} FROM agent_runs WHERE project_id = ? ORDER BY creado_en DESC LIMIT ?",
+        f"SELECT {', '.join(columnas)} FROM agent_runs WHERE project_id = ? ORDER BY creado_en DESC, id DESC LIMIT ?",
         (project_id, limite)).fetchall()
     return [_a_dict(f, columnas) for f in filas]
 
