@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import requests
 
-from tests.test_hallazgos_servidor import Srv, _free_port, SERVER_PY, ROOT
+from test_hallazgos_servidor import Srv, _free_port, SERVER_PY, ROOT
 
 CLAVE = "k" * 40
 
