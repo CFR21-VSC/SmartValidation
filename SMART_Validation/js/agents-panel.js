@@ -8,7 +8,8 @@
    o falta la clave del proveedor, se ve con el aviso «No disponible».
 
    Tarjetas: aviso de disponibilidad, descripción del sistema, consentimiento por proyecto, «Clasificar» y resultado
-   (o error) de la corrida. El resultado es siempre un borrador pendiente de QA: la decisión humana es de la tarea siguiente.
+   (o error) de la corrida. El resultado es siempre un borrador pendiente de QA hasta que una persona decide (aceptar, modificar
+   o rechazar); la categoría decidida manda sobre la ficha del sistema y se cambia a mano desde acá.
    Con los agentes apagados (o sin clave) la descripción y el consentimiento se pueden cargar igual:
    solo queda bloqueado el botón de clasificar (disponible(estado)). Nada se guarda sin que la persona
    apriete el botón; la descripción nunca va a la consola, a una dirección ni al almacenamiento local.
@@ -42,7 +43,7 @@
     let vistaPid = null;      // proyecto al que pertenece la vista
 
     function vistaNueva() {
-        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false };
+        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false, formulario: null, confirmacion: null };
     }
 
     /** Cantidad de caracteres como los cuenta el servidor (los de más de 16 bits cuentan uno). */
@@ -106,6 +107,75 @@
         return '';
     }
 
+    /** «GAMP 3» -> «3»; cualquier otro texto (o vacío) -> null. */
+    function numeroDeCategoria(texto) {
+        const m = /^GAMP ([1345])$/.exec(String(texto === null || texto === undefined ? '' : texto).trim());
+        return m ? m[1] : null;
+    }
+
+    /** Si dejar la categoría `categoria` («3») pisaría una vigente distinta: sin vigente no hay nada que confirmar. */
+    function hayQueConfirmar(vigente, categoria) {
+        if (vigente === null || vigente === undefined) return false;
+        const v = String(vigente).trim();
+        return v !== '' && v !== 'GAMP ' + categoria;
+    }
+
+    /** «Hoy: GAMP 3 → pasaría a GAMP 4». Una vigente heredada (texto libre) se muestra tal cual. */
+    function fraseDeCambio(vigente, categoria) {
+        return 'Hoy: ' + vigente + ' → pasaría a GAMP ' + categoria;
+    }
+
+    /** Motivo escrito por la persona: de 10 a 500 caracteres si es obligatorio; hasta 500 si es opcional. {ok, n, texto} */
+    function validarMotivo(texto, obligatorio) {
+        const t = String(texto === null || texto === undefined ? '' : texto).trim();
+        const n = contarCaracteres(t);
+        return { ok: n <= 500 && (!obligatorio || n >= 10), n: n, texto: t };
+    }
+
+    /** Cuerpo del pedido de decisión. Rechazar no lleva categoría, vista ni confirmación; el motivo vacío no se manda. */
+    function cuerpoDeDecision(d) {
+        const cuerpo = { decision: d.decision };
+        if (d.decision === 'rechazada') {
+            cuerpo.categoria_final = null;
+        } else {
+            cuerpo.categoria_final = String(d.categoria);
+            cuerpo.categoria_vigente_vista = d.vista === undefined || d.vista === '' ? null : d.vista;   // lo que la persona vio, tal cual
+            cuerpo.confirmar_cambio = d.confirmar === true;
+        }
+        const motivo = String(d.motivo === null || d.motivo === undefined ? '' : d.motivo).trim();
+        if (motivo) cuerpo.motivo = motivo;
+        return cuerpo;
+    }
+
+    /** Mensaje ante la respuesta de una decisión o de un cambio manual: {texto, accion, vigente}. status null = sin respuesta. */
+    function mensajeDeDecision(status, data) {
+        const d = data && typeof data === 'object' ? data : {};
+        if (status === null || status === undefined) return { texto: 'No hubo respuesta del servidor o se venció la sesión. Lo que escribiste sigue acá; probá de nuevo.', accion: 'ninguna', vigente: null };
+        if (status === 409 && (d.reason === 'categoria_cambio' || d.reason === 'requiere_confirmacion')) {
+            return { texto: 'La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a confirmar.', accion: 'recargar_categoria', vigente: typeof d.vigente === 'string' ? d.vigente : null };
+        }
+        if (status === 409) return { texto: 'Esta corrida ya tenía una decisión registrada.', accion: 'recargar_corrida', vigente: null };
+        if (status === 400 && typeof d.error === 'string') return { texto: d.error, accion: 'ninguna', vigente: null };
+        if (status === 403) return { texto: 'No tenés permiso para decidir en este proyecto.', accion: 'ninguna', vigente: null };
+        if (status === 404) return { texto: 'No se encontró el proyecto o la corrida en el servidor. Actualizá el panel.', accion: 'ninguna', vigente: null };
+        if (status === 429) return { texto: 'Hay demasiados pedidos seguidos. Esperá un momento y probá de nuevo.', accion: 'ninguna', vigente: null };
+        return { texto: 'No se pudo completar. Probá de nuevo.', accion: 'ninguna', vigente: null };
+    }
+
+    /** «Aceptar» solo existe con una propuesta (una derivación a una persona no propone categoría) y sin decisión previa. */
+    function puedeAceptar(corrida) {
+        return !!corrida && corrida.resultado === 'propuesta' && !!corrida.categoria && !corrida.decision;
+    }
+
+    /** Qué se decidió: «Aceptada: GAMP 3», «Modificada: GAMP 4» o «Rechazada». */
+    function textoDeDecision(k) {
+        const cat = k.categoriaFinal ? ': GAMP ' + k.categoriaFinal : '';
+        if (k.decision === 'aceptada') return 'Aceptada' + cat;
+        if (k.decision === 'modificada') return 'Modificada' + cat;
+        if (k.decision === 'rechazada') return 'Rechazada';
+        return '';
+    }
+
     /**
      * Una única forma interna para una corrida, venga del POST (respuesta nueva: {corrida_id, resultado, ...salida}) o del
      * GET /agentes/corridas/{id} ({corrida: {id, resultado, decision, salida_json: {...salida}}}). Devuelve null si no hay datos.
@@ -114,8 +184,8 @@
     function corridaDesdeRespuesta(data) {
         if (!data || typeof data !== 'object') return null;
         const guardada = data.corrida && typeof data.corrida === 'object' ? data.corrida : null;
-        let id, salida, decision = null, huella = null;
-        if (guardada) { id = guardada.id; salida = guardada.salida_json || {}; decision = guardada.decision || null; huella = guardada.entrada_sha256 || null; }
+        let id, salida, decision = null, huella = null, datos = null;
+        if (guardada) { id = guardada.id; salida = guardada.salida_json || {}; decision = guardada.decision || null; huella = guardada.entrada_sha256 || null; datos = guardada; }
         else if (typeof data.corrida_id === 'string' && typeof data.resultado === 'string') { id = data.corrida_id; salida = data; }
         else return null;
         const resultado = (guardada ? guardada.resultado : salida.resultado) || null;
@@ -132,6 +202,10 @@
             faltantes: lista(salida.faltantes).map(String),
             avisos: lista(salida.avisos).map(function (a) { return { codigo: a && a.codigo ? String(a.codigo) : '', mensaje: a && a.mensaje ? String(a.mensaje) : '' }; }),
             decision: decision, huella: huella,
+            categoriaFinal: datos && datos.categoria_final ? String(datos.categoria_final) : null,
+            decisionUsuario: datos && datos.decision_usuario ? String(datos.decision_usuario) : null,
+            decisionMotivo: datos && datos.decision_motivo ? String(datos.decision_motivo) : null,
+            decisionEn: datos && datos.decision_en ? String(datos.decision_en) : null,
             error: resultado.indexOf('error_') === 0 ? mensajeDeError(200, { resultado: resultado }) : null
         };
     }
@@ -365,7 +439,6 @@
         if (k.huella && estado && estado.descripcion && estado.descripcion.sha256 && k.huella !== estado.descripcion.sha256) {
             c.appendChild(el('p', 'ap-card-texto ap-meta', 'La descripción cambió después de esta corrida.'));
         }
-        if (k.decision) c.appendChild(el('p', 'ap-card-texto ap-meta', 'Decisión registrada: ' + k.decision + '.'));
         const n = k.respuestas.length;
         const pasos = [];
         k.respuestas.forEach(function (r) { pasos.push(filaRespuesta(r)); });
@@ -376,7 +449,7 @@
         if (pasos.length) c.appendChild(detalles('ap-recorrido', 'Recorrido (' + n + (n === 1 ? ' pregunta)' : ' preguntas)'), pasos));
         if (k.avisos.length) c.appendChild(detalles('ap-avisos', 'Avisos (' + k.avisos.length + ')', [listaDeTextos(k.avisos.map(function (a) { return a.mensaje; }))]));
         if (k.faltantes.length) c.appendChild(detalles('ap-faltantes', 'Datos faltantes (' + k.faltantes.length + ')', [listaDeTextos(k.faltantes.map(function (q) { return 'Pregunta ' + q + ': la descripción no lo dice.'; }))]));
-        // Acá irá la decisión humana (aceptar, modificar, rechazar): tarea siguiente.
+        if (!k.decision && !vista.confirmacion) c.appendChild(zonaDecision(k));
         return c;
     }
 
@@ -390,6 +463,181 @@
         f.appendChild(boton('Volver', 'ap-btn-secundario', function () { vista.corrida = null; render(); }));
         c.appendChild(f);
         return c;
+    }
+
+    // ── Decisión humana (aceptar, modificar, rechazar) y cambio manual de la categoría ──
+
+    const CATEGORIAS = ['1', '3', '4', '5'];
+
+    /** Texto del contador de un motivo según lo escrito. */
+    function textoContadorMotivo(n, obligatorio) {
+        if (n > 500) return n + ' caracteres: el máximo es 500 (sobran ' + (n - 500) + ')';
+        if (obligatorio && n < 10) return n + ' de 10 caracteres como mínimo (faltan ' + (10 - n) + ')';
+        return n + ' de 500 caracteres como máximo' + (obligatorio ? '' : ' (opcional)');
+    }
+
+    /** La categoría del proyecto tal como la mostró el último estado cargado (null = sin categoría). Es lo que se manda como «lo que viste». */
+    function categoriaVigenteVista() {
+        const c = estado && estado.categoria;
+        return c && typeof c.vigente === 'string' && c.vigente.trim() !== '' ? c.vigente : null;
+    }
+
+    /**
+     * Formulario de categoría y motivo. Opciones: f (objeto con categoria y motivo, se va llenando), conCategoria, obligatorio,
+     * boton (texto), clase (clase extra del botón), etiqueta(f) (texto dinámico del botón), hoy(categoria) (línea de comparación),
+     * bloqueo(f) (true = no se puede enviar), onEnviar(f), onCancelar().
+     */
+    function formularioMotivo(o) {
+        const f = o.f;
+        const c = el('div', 'ap-formulario');
+        let select = null;
+        if (o.conCategoria) {
+            select = el('select', 'ap-select-categoria');
+            select.setAttribute('aria-label', 'Categoría GAMP');
+            const vacia = el('option', '', 'Elegí una categoría');
+            vacia.value = '';
+            select.appendChild(vacia);
+            CATEGORIAS.forEach(function (n) { const op = el('option', '', 'GAMP ' + n); op.value = n; select.appendChild(op); });
+            select.value = f.categoria || '';
+            c.appendChild(select);
+        }
+        const hoy = o.hoy ? el('p', 'ap-card-texto ap-cambio') : null;
+        if (hoy) c.appendChild(hoy);
+        const area = el('textarea', 'ap-textarea ap-motivo');
+        area.rows = 3;
+        area.setAttribute('aria-label', 'Motivo');
+        area.value = f.motivo || '';
+        c.appendChild(area);
+        const contador = el('div', 'ap-contador ap-contador-motivo');
+        contador.setAttribute('aria-live', 'polite');
+        c.appendChild(contador);
+        const fila = el('div', 'ap-fila');
+        const enviar = boton(o.boton, 'ap-btn-primario ap-btn-enviar' + (o.clase ? ' ' + o.clase : ''), function () { o.onEnviar(f); });
+        const cancelar = boton('Cancelar', 'ap-btn-secundario ap-btn-cancelar', function () { o.onCancelar(); });
+        cancelar.disabled = vista.ocupado;
+        fila.appendChild(enviar);
+        fila.appendChild(cancelar);
+        c.appendChild(fila);
+        const actualizar = function () {
+            const m = validarMotivo(f.motivo, o.obligatorio);
+            contador.textContent = textoContadorMotivo(m.n, o.obligatorio);
+            contador.classList.toggle('ap-contador-mal', !m.ok);
+            if (hoy) hoy.textContent = f.categoria ? o.hoy(f.categoria) : '';
+            if (o.etiqueta) enviar.textContent = o.etiqueta(f);
+            enviar.disabled = vista.ocupado || !m.ok || (!!o.conCategoria && !f.categoria) || (o.bloqueo ? o.bloqueo(f) : false);
+        };
+        if (select) select.addEventListener('change', function () { f.categoria = select.value; actualizar(); });
+        area.addEventListener('input', function () { f.motivo = area.value; actualizar(); });
+        actualizar();
+        return c;
+    }
+
+    /** Los tres botones de la decisión, o el formulario de «Modificar» / «Rechazar» si la persona ya eligió uno. */
+    function zonaDecision(k) {
+        const f = vista.formulario;
+        if (f && f.tipo === 'modificar') {
+            return formularioMotivo({
+                f: f, conCategoria: true, obligatorio: true, boton: 'Guardar decisión',
+                etiqueta: function (x) { return hayQueConfirmar(categoriaVigenteVista(), x.categoria) ? 'Continuar' : 'Guardar decisión'; },
+                onEnviar: function (x) { decidir('modificada', x.categoria, x.motivo); },
+                onCancelar: function () { vista.formulario = null; vista.aviso = null; render(); }
+            });
+        }
+        if (f && f.tipo === 'rechazar') {
+            return formularioMotivo({
+                f: f, conCategoria: false, obligatorio: false, boton: 'Confirmar rechazo',
+                onEnviar: function (x) { decidir('rechazada', null, x.motivo); },
+                onCancelar: function () { vista.formulario = null; vista.aviso = null; render(); }
+            });
+        }
+        const z = el('div', 'ap-decision');
+        z.appendChild(el('div', 'ap-resp-titulo', 'Tu decisión'));
+        const fila = el('div', 'ap-fila');
+        const aceptar = boton('Aceptar', 'ap-btn-primario ap-btn-aceptar', function () { decidir('aceptada', k.categoria, ''); });
+        aceptar.disabled = vista.ocupado || !puedeAceptar(k);
+        const modificar = boton('Modificar', 'ap-btn-secundario ap-btn-modificar', function () { vista.formulario = { tipo: 'modificar', categoria: '', motivo: '' }; vista.aviso = null; render(); });
+        modificar.disabled = vista.ocupado;
+        const rechazar = boton('Rechazar', 'ap-btn-secundario ap-btn-rechazar', function () { vista.formulario = { tipo: 'rechazar', categoria: '', motivo: '' }; vista.aviso = null; render(); });
+        rechazar.disabled = vista.ocupado;
+        fila.appendChild(aceptar);
+        fila.appendChild(modificar);
+        fila.appendChild(rechazar);
+        z.appendChild(fila);
+        if (!puedeAceptar(k)) z.appendChild(el('p', 'ap-card-texto ap-meta', 'No hay una categoría propuesta: elegí una con «Modificar».'));
+        return z;
+    }
+
+    /** «Hoy: GAMP 3 → pasaría a GAMP 4»: la categoría ya está decidida, así que cambiarla pide confirmar con un motivo. */
+    function tarjetaConfirmar() {
+        const k = vista.confirmacion;
+        const c = el('div', 'ap-card ap-card-confirmar');
+        c.appendChild(el('div', 'ap-card-titulo', 'Confirmá el cambio'));
+        c.appendChild(el('p', 'ap-card-texto ap-cambio', fraseDeCambio(k.vigente, k.categoria)));
+        c.appendChild(el('p', 'ap-card-texto', 'El proyecto ya tiene una categoría. Para cambiarla hace falta un motivo de 10 a 500 caracteres.'));
+        c.appendChild(formularioMotivo({
+            f: k, conCategoria: false, obligatorio: true, boton: 'Confirmar cambio', clase: 'ap-btn-confirmar',
+            onEnviar: function (x) { decidir(x.decision, x.categoria, x.motivo, x); },
+            onCancelar: function () { vista.confirmacion = null; vista.aviso = null; render(); }
+        }));
+        return c;
+    }
+
+    /** Qué se decidió, quién, cuándo y por qué. */
+    function tarjetaDecidida() {
+        const k = vista.corrida;
+        const c = el('div', 'ap-card ap-card-decidida');
+        c.appendChild(el('div', 'ap-card-titulo', 'Decidida'));
+        c.appendChild(el('div', 'ap-resultado-categoria ap-decidida-que', textoDeDecision(k)));
+        const cuando = k.decisionEn ? fechaCorta(k.decisionEn) : '';
+        const quien = k.decisionUsuario ? 'Por ' + k.decisionUsuario : '';
+        const linea = quien + (cuando ? (quien ? ' el ' : 'El ') + cuando : '');
+        if (linea) c.appendChild(el('div', 'ap-meta', linea));
+        if (k.decisionMotivo) c.appendChild(el('p', 'ap-card-texto ap-decidida-motivo', 'Motivo: ' + k.decisionMotivo));
+        const fila = el('div', 'ap-fila');
+        fila.appendChild(boton('Cerrar', 'ap-btn-secundario ap-btn-cerrar', function () { vista.corrida = null; vista.aviso = null; render(); }));
+        c.appendChild(fila);
+        return c;
+    }
+
+    /** La categoría del proyecto según el servidor, cuando hay una decisión vigente; desde acá se cambia a mano. */
+    function tarjetaCategoria() {
+        const cat = estado.categoria;
+        const c = el('div', 'ap-card ap-card-categoria');
+        c.appendChild(el('div', 'ap-card-titulo', 'Categoría del proyecto'));
+        c.appendChild(el('div', 'ap-resultado-categoria ap-categoria-valor', cat.vigente || 'Sin definir'));
+        const cuando = cat.decidida_en ? fechaCorta(cat.decidida_en) : '';
+        const quien = cat.decidida_por ? 'Definida por ' + cat.decidida_por : 'Definida';
+        c.appendChild(el('div', 'ap-meta', quien + (cuando ? ' el ' + cuando : '')));
+        const f = vista.formulario;
+        if (f && f.tipo === 'cambiar') {
+            c.appendChild(formularioMotivo({
+                f: f, conCategoria: true, obligatorio: true, boton: 'Cambiar categoría',
+                hoy: function (n) { const v = categoriaVigenteVista(); return v === null ? '' : (v === 'GAMP ' + n ? 'La categoría ya es ' + v + '.' : fraseDeCambio(v, n)); },
+                bloqueo: function (x) { return categoriaVigenteVista() === 'GAMP ' + x.categoria; },
+                onEnviar: function (x) { cambiarCategoria(x); },
+                onCancelar: function () { vista.formulario = null; vista.aviso = null; render(); }
+            }));
+        } else {
+            const fila = el('div', 'ap-fila');
+            const cambiar = boton('Cambiar categoría', 'ap-btn-secundario ap-btn-cambiar', function () { vista.formulario = { tipo: 'cambiar', categoria: '', motivo: '' }; vista.aviso = null; render(); });
+            cambiar.disabled = vista.ocupado || vista.corriendo;
+            fila.appendChild(cambiar);
+            c.appendChild(fila);
+        }
+        return c;
+    }
+
+    /** Pone en la pantalla de siempre (la ficha del sistema) la categoría que quedó en el servidor. */
+    function aplicarEnPantalla(categoria, origen, info) {
+        if (typeof window.aplicarCategoriaGampDelServidor !== 'function') return;
+        window.aplicarCategoriaGampDelServidor(categoria, Object.assign({ origen: origen || null }, info || {}));
+    }
+
+    /** Con una decisión vigente manda el servidor: la ficha del sistema muestra su categoría y no se edita desde ahí. */
+    function reconciliarPantalla() {
+        const c = estado && estado.categoria;
+        if (!c || !c.origen) return;
+        aplicarEnPantalla(c.vigente, c.origen, { decidida_por: c.decidida_por, decidida_en: c.decidida_en });
     }
 
     // ── Llamadas al servidor ──────────────────────────────────────────────
@@ -456,7 +704,7 @@
         const mia = vista;
         if (!pid || !S || typeof S.agentes !== 'function') { mia.corrida = { id: null, resultado: null, decision: null, error: mensajeDeError(null, null) }; render(); return; }
         const huella = estado.descripcion ? estado.descripcion.sha256 : null;
-        mia.corriendo = true; mia.aviso = null; mia.corrida = null; render();
+        mia.corriendo = true; mia.aviso = null; mia.corrida = null; mia.formulario = null; mia.confirmacion = null; render();
         let r = null;
         try { r = await S.agentes(pid, 'POST', '/agentes/clasificador-gamp', {}, TOPE_CORRIDA_MS); } catch (e) { r = null; }
         if (vista !== mia) return;   // mientras tanto se pasó a otro proyecto: nada de esto es de la pantalla actual
@@ -502,6 +750,94 @@
         render();
     }
 
+    /** Trae la corrida completa (con su decisión) y la deja en la vista. */
+    async function traerCorrida(id, mia) {
+        const pid = proyectoActivo();
+        const S = window.VS && VS.Storage;
+        if (!id || !pid || !S || typeof S.agentes !== 'function') return;
+        let r = null;
+        try { r = await S.agentes(pid, 'GET', '/agentes/corridas/' + encodeURIComponent(id)); } catch (e) { r = null; }
+        if (vista !== mia) return;
+        const c = r && r.status === 200 && r.data && r.data.ok ? corridaDesdeRespuesta(r.data) : null;
+        if (c) mia.corrida = c;
+    }
+
+    /**
+     * Manda la decisión de la persona sobre la corrida que tiene a la vista. Si ya hay una categoría decidida y la nueva es
+     * otra, primero pasa por la tarjeta de confirmación (con motivo). `categoria_vigente_vista` es lo que la persona vio.
+     */
+    async function decidir(decision, categoria, motivo, confirmacion) {
+        if (vista.ocupado || vista.corriendo || !vista.corrida || !vista.corrida.id) return;
+        const mia = vista, k = vista.corrida, pid = proyectoActivo();
+        const S = window.VS && VS.Storage;
+        const visto = confirmacion ? confirmacion.vigente : categoriaVigenteVista();
+        if (decision !== 'rechazada' && !confirmacion && hayQueConfirmar(visto, categoria)) {
+            mia.formulario = null; mia.aviso = null;
+            mia.confirmacion = { decision: decision, categoria: String(categoria), motivo: String(motivo || ''), vigente: visto };
+            render();
+            return;
+        }
+        if (!pid || !S || typeof S.agentes !== 'function') { mia.aviso = mensajeDeDecision(null, null).texto; render(); return; }
+        const cuerpo = cuerpoDeDecision({ decision: decision, categoria: categoria, motivo: motivo, vista: visto, confirmar: !!confirmacion });
+        mia.ocupado = true; mia.aviso = null; render();
+        let r = null;
+        try { r = await S.agentes(pid, 'POST', '/agentes/corridas/' + encodeURIComponent(k.id) + '/decision', cuerpo); } catch (e) { r = null; }
+        if (vista !== mia) return;   // mientras tanto se pasó a otro proyecto
+        mia.ocupado = false;
+        if (r && r.status === 200 && r.data && r.data.ok) {
+            mia.formulario = null; mia.confirmacion = null;
+            k.decision = r.data.decision; k.categoriaFinal = r.data.categoria_final || null;   // por si no se puede releer la corrida
+            if (r.data.gamp_category) aplicarEnPantalla(r.data.gamp_category, r.data.gamp_origen, { decidida_en: new Date().toISOString() });
+            await traerCorrida(k.id, mia);
+            if (vista !== mia) return;
+            render();
+            await refresh();   // la última corrida y la categoría vigente cambiaron
+            return;
+        }
+        const m = mensajeDeDecision(r ? r.status : null, r ? r.data : null);
+        mia.aviso = m.texto;
+        if (m.accion === 'recargar_categoria') {
+            await refresh();   // trae la categoría de ahora; la comparación que sigue es contra esa
+            if (vista !== mia) return;
+            const ahora = estado && estado.categoria ? categoriaVigenteVista() : m.vigente;
+            mia.formulario = null;
+            mia.confirmacion = decision !== 'rechazada' && hayQueConfirmar(ahora, categoria)
+                ? { decision: decision, categoria: String(categoria), motivo: String(motivo || ''), vigente: ahora } : null;
+        } else if (m.accion === 'recargar_corrida') {
+            mia.formulario = null; mia.confirmacion = null;
+            await traerCorrida(k.id, mia);
+            if (vista !== mia) return;
+            await refresh();
+            if (vista !== mia) return;
+        }
+        render();
+    }
+
+    /** Cambio manual de la categoría (sin corrida): motivo obligatorio; el servidor la compara con la que la persona vio. */
+    async function cambiarCategoria(f) {
+        if (vista.ocupado) return;
+        const mia = vista, pid = proyectoActivo();
+        const S = window.VS && VS.Storage;
+        if (!pid || !S || typeof S.agentes !== 'function') { mia.aviso = mensajeDeDecision(null, null).texto; render(); return; }
+        const cuerpo = { categoria: String(f.categoria), motivo: String(f.motivo).trim(), categoria_vigente_vista: categoriaVigenteVista() };
+        mia.ocupado = true; mia.aviso = null; render();
+        let r = null;
+        try { r = await S.agentes(pid, 'POST', '/agentes/categoria', cuerpo); } catch (e) { r = null; }
+        if (vista !== mia) return;
+        mia.ocupado = false;
+        if (r && r.status === 200 && r.data && r.data.ok) {
+            mia.formulario = null;
+            if (r.data.gamp_category) aplicarEnPantalla(r.data.gamp_category, r.data.gamp_origen || 'manual_panel', { decidida_en: new Date().toISOString() });
+            render();
+            await refresh();
+            return;
+        }
+        const m = mensajeDeDecision(r ? r.status : null, r ? r.data : null);
+        mia.aviso = m.texto;
+        if (m.accion === 'recargar_categoria') { await refresh(); if (vista !== mia) return; }   // la comparación se rehace con la categoría de ahora
+        render();
+    }
+
     // ── Dibujo ────────────────────────────────────────────────────────────
 
     function etapaActual() {
@@ -526,8 +862,13 @@
             if (paso === 'sin_descripcion' || vista.editando) nodos.push(tarjetaDescripcion());
             else if (paso === 'sin_consentimiento') nodos.push(tarjetaConsentimiento());
             else if (paso === 'error') nodos.push(tarjetaError());
-            else if (paso === 'resultado' || paso === 'decidida') nodos.push(tarjetaResultado());
+            else if (paso === 'resultado' || paso === 'decidida') {
+                nodos.push(tarjetaResultado());
+                if (paso === 'decidida') nodos.push(tarjetaDecidida());
+                else if (vista.confirmacion) nodos.push(tarjetaConfirmar());
+            }
             else nodos.push(tarjetaListo());
+            if (estado.categoria && estado.categoria.origen) nodos.push(tarjetaCategoria());
         }
         body.replaceChildren.apply(body, nodos);
     }
@@ -546,6 +887,7 @@
         if (pid !== vistaPid) { vista = vistaNueva(); vistaPid = pid; }   // otro proyecto: nada del anterior queda a la vista
         estado = (r && r.status === 200 && r.data && r.data.ok) ? r.data : null;
         render();
+        reconciliarPantalla();
         cargarTexto();
         cargarCorridaPendiente();
     }
@@ -557,6 +899,14 @@
         btn = document.getElementById('btnToggleAgents');
         btn.addEventListener('click', alternar);
         window.addEventListener('vs:documento-abierto', function () { if (estado) render(); });
+        // Un guardado de la ficha terminó y el servidor dice con qué categoría quedó el proyecto: si hay una decisión, manda el servidor.
+        window.addEventListener('vs:categoria-gamp', function (ev) {
+            const d = ev && ev.detail;
+            if (!d || !d.origen || d.projectId !== proyectoActivo()) return;
+            aplicarEnPantalla(d.categoria, d.origen);
+            const c = estado && estado.categoria;
+            if (!c || c.vigente !== d.categoria || c.origen !== d.origen) refresh();   // la leyenda y la tarjeta se ponen al día
+        });
         setCollapsed(isCollapsedPref());
         refresh();
     }

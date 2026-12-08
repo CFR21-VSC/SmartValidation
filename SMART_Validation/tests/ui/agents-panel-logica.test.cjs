@@ -6,10 +6,10 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
 if (etapaDeDocumento) {
@@ -90,6 +90,62 @@ if (corridaPendiente) {
   const u = (c) => est({ ultima_corrida: Object.assign({ id: 'a', resultado: 'propuesta', categoria_propuesta: '3', decision: null }, c) });
   ok(corridaPendiente(u()) === 'a' && corridaPendiente(u({ resultado: 'requiere_humano' })) === 'a', 'corridaPendiente: propuesta o derivación sin decisión');
   ok(corridaPendiente(u({ decision: 'aceptada' })) === null && corridaPendiente(u({ resultado: 'error_contrato' })) === null && corridaPendiente(est()) === null && corridaPendiente(est({ ultima_corrida: null })) === null && corridaPendiente(null) === null, 'corridaPendiente: con decisión, con error o sin corrida no hay pendiente');
+}
+if (numeroDeCategoria) {
+  ok(numeroDeCategoria('GAMP 3') === '3' && numeroDeCategoria('GAMP 5') === '5' && numeroDeCategoria(null) === null && numeroDeCategoria('texto raro') === null && numeroDeCategoria('') === null, 'numeroDeCategoria: «GAMP N» da N; lo demas, null');
+}
+if (hayQueConfirmar) {
+  ok(hayQueConfirmar('GAMP 3', '4') === true && hayQueConfirmar('GAMP 3', '3') === false, 'hayQueConfirmar: pide confirmar solo si la vigente es distinta de la que quedaria');
+  ok(hayQueConfirmar(null, '4') === false && hayQueConfirmar('', '4') === false && hayQueConfirmar(undefined, '4') === false, 'hayQueConfirmar: sin categoria vigente no hay nada que pisar');
+  ok(hayQueConfirmar('Categoria heredada', '3') === true, 'hayQueConfirmar: un texto heredado tambien se confirma');
+}
+if (fraseDeCambio) {
+  ok(fraseDeCambio('GAMP 3', '4') === 'Hoy: GAMP 3 → pasaría a GAMP 4', 'fraseDeCambio: «Hoy: GAMP 3 → pasaría a GAMP 4»');
+  ok(fraseDeCambio('Categoria heredada', '1') === 'Hoy: Categoria heredada → pasaría a GAMP 1', 'fraseDeCambio: con texto heredado lo muestra tal cual');
+}
+if (validarMotivo) {
+  const v = (t, o) => validarMotivo(t, o);
+  ok(v('a'.repeat(9), true).ok === false && v('a'.repeat(10), true).ok === true && v('a'.repeat(500), true).ok === true && v('a'.repeat(501), true).ok === false, 'validarMotivo obligatorio: de 10 a 500');
+  ok(v('  ' + 'a'.repeat(8) + '  ', true).ok === false && v('  ' + 'a'.repeat(8) + '  ', true).n === 8, 'validarMotivo: no cuenta los espacios de los extremos');
+  ok(v('', false).ok === true && v('   ', false).ok === true && v('a'.repeat(501), false).ok === false && v('corto', false).ok === true, 'validarMotivo opcional: vacio vale, hasta 500');
+  ok(v('  hola mundo largo  ', true).texto === 'hola mundo largo', 'validarMotivo devuelve el texto recortado');
+}
+if (cuerpoDeDecision) {
+  const a = cuerpoDeDecision({ decision: 'aceptada', categoria: '3', motivo: '', vista: 'GAMP 3', confirmar: false });
+  ok(a.decision === 'aceptada' && a.categoria_final === '3' && a.categoria_vigente_vista === 'GAMP 3' && a.confirmar_cambio === false && !('motivo' in a), 'cuerpoDeDecision: aceptar manda la vista y no manda motivo vacio');
+  const m = cuerpoDeDecision({ decision: 'modificada', categoria: '4', motivo: '  cambia el alcance  ', vista: null, confirmar: true });
+  ok(m.categoria_final === '4' && m.categoria_vigente_vista === null && m.confirmar_cambio === true && m.motivo === 'cambia el alcance', 'cuerpoDeDecision: modificar manda la vista nula, confirmar y el motivo recortado');
+  const r = cuerpoDeDecision({ decision: 'rechazada', categoria: '3', motivo: 'no corresponde', vista: 'GAMP 3', confirmar: true });
+  ok(r.decision === 'rechazada' && r.categoria_final === null && !('categoria_vigente_vista' in r) && !('confirmar_cambio' in r) && r.motivo === 'no corresponde', 'cuerpoDeDecision: rechazar no manda categoria ni vista ni confirmacion');
+  const h = cuerpoDeDecision({ decision: 'aceptada', categoria: '3', motivo: '', vista: 'Categoria heredada', confirmar: false });
+  ok(h.categoria_vigente_vista === 'Categoria heredada', 'cuerpoDeDecision: una vigente heredada va como texto crudo');
+}
+if (mensajeDeDecision) {
+  const c = mensajeDeDecision(409, { reason: 'categoria_cambio', vigente: 'GAMP 5' });
+  ok(c.accion === 'recargar_categoria' && c.vigente === 'GAMP 5' && /cambió/.test(c.texto), 'mensajeDeDecision: 409 categoria_cambio recarga la categoria');
+  const q = mensajeDeDecision(409, { reason: 'requiere_confirmacion', vigente: 'GAMP 3', nueva: 'GAMP 4' });
+  ok(q.accion === 'recargar_categoria' && q.vigente === 'GAMP 3', 'mensajeDeDecision: 409 requiere_confirmacion tambien');
+  const d = mensajeDeDecision(409, { ok: false, error: 'Esta corrida ya tiene una decisión registrada.' });
+  ok(d.accion === 'recargar_corrida' && /ya tenía una decisión/.test(d.texto), 'mensajeDeDecision: 409 sin motivo es «ya tiene decision» y recarga la corrida');
+  ok(mensajeDeDecision(400, { error: 'Una modificación exige un motivo de 10 a 500 caracteres.' }).texto === 'Una modificación exige un motivo de 10 a 500 caracteres.', 'mensajeDeDecision: 400 muestra el texto del servidor');
+  ok(mensajeDeDecision(403, {}).accion === 'ninguna' && /permiso/.test(mensajeDeDecision(403, {}).texto), 'mensajeDeDecision: 403 sin permiso');
+  ok(mensajeDeDecision(404, {}).accion === 'ninguna' && /no está en el servidor|no existe|encontr/.test(mensajeDeDecision(404, {}).texto), 'mensajeDeDecision: 404');
+  ok(/No hubo respuesta/.test(mensajeDeDecision(null, null).texto) && mensajeDeDecision(null, null).accion === 'ninguna', 'mensajeDeDecision: sin respuesta');
+  ok(mensajeDeDecision(500, {}).accion === 'ninguna' && mensajeDeDecision(500, {}).texto.length > 0, 'mensajeDeDecision: otros errores, mensaje generico');
+}
+if (puedeAceptar) {
+  ok(puedeAceptar({ resultado: 'propuesta', categoria: '3', decision: null }) === true, 'puedeAceptar: propuesta con categoria');
+  ok(puedeAceptar({ resultado: 'requiere_humano', categoria: null, decision: null }) === false && puedeAceptar({ resultado: 'requiere_humano', categoria: '4', decision: null }) === false, 'puedeAceptar: una derivacion nunca se acepta');
+  ok(puedeAceptar({ resultado: 'propuesta', categoria: null, decision: null }) === false && puedeAceptar(null) === false && puedeAceptar({ resultado: 'propuesta', categoria: '3', decision: 'aceptada' }) === false, 'puedeAceptar: sin categoria, sin corrida o ya decidida no');
+}
+if (textoDeDecision) {
+  ok(textoDeDecision({ decision: 'aceptada', categoriaFinal: '3' }) === 'Aceptada: GAMP 3' && textoDeDecision({ decision: 'modificada', categoriaFinal: '4' }) === 'Modificada: GAMP 4' && textoDeDecision({ decision: 'rechazada', categoriaFinal: null }) === 'Rechazada', 'textoDeDecision: que se decidio');
+}
+if (corridaDesdeRespuesta) {
+  const g = corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', categoria_propuesta: '3', salida_json: {}, decision: 'modificada', categoria_final: '4', decision_usuario: 'ana', decision_motivo: 'por alcance', decision_en: '2026-12-08T10:00:00+00:00' } });
+  ok(g.decision === 'modificada' && g.categoriaFinal === '4' && g.decisionUsuario === 'ana' && g.decisionMotivo === 'por alcance' && g.decisionEn === '2026-12-08T10:00:00+00:00', 'corridaDesdeRespuesta: trae los datos de la decision');
+  const n = corridaDesdeRespuesta({ ok: true, corrida: { id: 'x', resultado: 'propuesta', categoria_propuesta: '3', salida_json: {}, decision: null } });
+  ok(n.categoriaFinal === null && n.decisionUsuario === null && n.decisionMotivo === null && n.decisionEn === null, 'corridaDesdeRespuesta: sin decision, esos datos son nulos');
 }
 console.log(fallos ? 'agents-panel-logica: FALLARON ' + fallos : 'agents-panel-logica: TODO OK');
 process.exit(fallos ? 1 : 0);

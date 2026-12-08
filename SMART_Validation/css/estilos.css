@@ -1035,6 +1035,27 @@ body {
     overflow-wrap: anywhere;
 }
 
+/* Decisión sobre la propuesta, confirmación del cambio y categoría del proyecto */
+.ap-decision { margin-top: 10px; border-top: 1px solid var(--sv-linea); padding-top: 8px; }
+.ap-formulario { margin-top: 8px; }
+.ap-select-categoria {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: var(--sv-t-2);
+    color: var(--sv-texto);
+    background: var(--sv-superficie);
+    border: 1px solid var(--sv-linea);
+    border-radius: 4px;
+}
+.ap-cambio { font-weight: 700; color: var(--sv-marino); overflow-wrap: anywhere; }
+.ap-card-confirmar { border-left-color: var(--sv-dorado); }
+.ap-card-decidida { border-left-color: var(--sv-marino); }
+.ap-card-categoria { border-left-color: var(--sv-linea); }
+.sys-panel-leyenda { margin-top: 4px; font-size: 11px; line-height: 1.35; color: var(--vsc-gris); }
+.sys-panel-leyenda[hidden] { display: none; }
+
 @media (max-width: 960px) {
     .right-panel { display: none; }
 }

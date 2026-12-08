@@ -396,6 +396,12 @@
     return { rev: Number(r.data.rev) || 0, updated_at: r.data.updated_at };
   }
 
+  /** Avisa a la pantalla con qué categoría GAMP quedó el proyecto en el servidor (si la respuesta la trae). Solo avisa: no toca revisiones ni conflictos. */
+  function _avisarCategoria(projectId, data) {
+    if (!data || !data.gamp_category) return;
+    try { window.dispatchEvent(new CustomEvent("vs:categoria-gamp", { detail: { projectId, categoria: data.gamp_category, origen: data.gamp_origen || null } })); } catch (_) {}
+  }
+
   function _postSnapshot(projectId, snapshot, projectName, baseRev, contentId) {
     if (_pestanaAtrasada()) return Promise.resolve({ status: 0, data: { ok: false, stale: true } });
     // Conflicto ya detectado para este proyecto: no seguir intentando hasta que el usuario
@@ -433,6 +439,7 @@
             localStorage.setItem(`_serverSyncFrom_${projectId}`, String(ts));
           } catch (_) {}
           if (r.data.rev) _saveBase(projectId, r.data.rev, _clean(snapshot), false, true);   // el contenido es el enviado: la copia ya lo tiene
+          _avisarCategoria(projectId, r.data);
         }
         return r;
       }).catch(() => null);
@@ -479,6 +486,7 @@
       if (_hasServerChanges(sc) || conflicts.length) {
         try { window.dispatchEvent(new CustomEvent("vs:server-changes", { detail: { projectId, serverChanges: sc, conflicts } })); } catch (_) {}
       }
+      _avisarCategoria(projectId, r.data);
     }
     return r;
   }

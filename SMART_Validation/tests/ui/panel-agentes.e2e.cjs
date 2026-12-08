@@ -358,6 +358,211 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     } finally { await sXssSrv.detener(); }
 
 
+    // ── Decision: aceptar, modificar, rechazar, no pisar, cambiar a mano y pantalla alineada con el servidor ──
+    const sDec = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion } });
+    try {
+      const D1 = await sembrar(sDec, 'Sistema de dosificado', TEXTO_BASE);
+      const proyecto = async (id) => ((await (await fetch(sDec.base + '/api/projects/' + id)).json()).project) || {};
+      const esperarCat = (id, cat, ms = 30000) => hasta(async () => (await proyecto(id)).gamp_category === cat, ms);
+      const MOTIVO = 'Cambia el alcance del sistema';
+      const consolaDec = [];
+      const d1 = await abrirPanel(sDec, D1.id);
+      d1.on('console', m => consolaDec.push(m.text()));
+      let snapshots = 0;
+      d1.on('request', rq => { if (rq.method() === 'POST' && /\/snapshot/.test(rq.url())) snapshots++; });
+      const sel = (c) => '#agentsPanelBody ' + c;
+      ok(await d1.evaluate(() => { const e = document.getElementById('categoriaGamp'); return !!e && !e.disabled; }) && await d1.evaluate(() => { const e = document.getElementById('categoriaGampLeyenda'); return !!e && e.hidden; }), 'decision: sin decision el selector esta habilitado y la leyenda oculta');
+
+      // 1) Clasificar: aparecen los tres botones.
+      await d1.click(sel('.ap-btn-clasificar'));
+      await hasta(() => d1.locator(sel('.ap-card-resultado')).count(), 30000);
+      ok(await d1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count() === 1 && await d1.locator(sel('.ap-card-resultado .ap-btn-modificar')).count() === 1 && await d1.locator(sel('.ap-card-resultado .ap-btn-rechazar')).count() === 1, 'decision: el resultado trae «Aceptar», «Modificar» y «Rechazar»');
+      ok(await d1.locator(sel('.ap-btn-aceptar')).isEnabled() && (await txt(d1, sel('.ap-btn-aceptar'))) === 'Aceptar', 'decision: «Aceptar» esta habilitado con una propuesta');
+      if (DIR_RES) await d1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-13-decision.png') });
+
+      // 2) Aceptar: un solo pedido aunque se apriete dos veces; botones bloqueados mientras tanto.
+      let pedidosDecision = 0;
+      await d1.route('**/decision', async (ruta) => { pedidosDecision++; await esperar(1200); await ruta.continue(); });
+      await d1.evaluate(() => { const b = document.querySelector('#agentsPanelBody .ap-btn-aceptar'); b.click(); b.click(); });
+      await esperar(300);
+      ok(await d1.locator(sel('.ap-btn-aceptar')).isDisabled() && await d1.locator(sel('.ap-btn-modificar')).isDisabled() && await d1.locator(sel('.ap-btn-rechazar')).isDisabled(), 'decision: mientras la llamada esta en vuelo los tres botones quedan bloqueados');
+      await hasta(() => d1.locator(sel('.ap-card-decidida')).count(), 30000);
+      await d1.unroute('**/decision');
+      ok(pedidosDecision === 1, 'decision: dos clics seguidos en «Aceptar» mandan un solo pedido (' + pedidosDecision + ')');
+      ok(await txt(d1, sel('.ap-card-decidida .ap-decidida-que')) === 'Aceptada: GAMP 3', 'decision: tarjeta «Decidida» dice «Aceptada: GAMP 3»');
+      ok(/^Por dev el \d{1,2}\/\d{1,2}\/\d{4}$/.test(await txt(d1, sel('.ap-card-decidida .ap-meta')) || ''), 'decision: la tarjeta «Decidida» dice quien y cuando (dd/mm/aaaa)');
+      const lee = () => d1.evaluate(() => { const e = document.getElementById('categoriaGamp'); const l = document.getElementById('categoriaGampLeyenda'); return { v: e.value, d: e.disabled, l: l.textContent, oculta: l.hidden, si: systemInfo.categoriaGamp }; });
+      await hasta(async () => (await lee()).d, 15000);
+      let pant = await lee();
+      ok(pant.v === 'GAMP 3' && pant.d === true && pant.si === 'GAMP 3' && /Definida por decisión del \d{1,2}\/\d{1,2}; se cambia desde el panel de Agentes/.test(pant.l) && !pant.oculta, 'decision: tras aceptar #categoriaGamp vale «GAMP 3», esta bloqueado y la leyenda explica por que (' + pant.l + ')');
+      let pr = await proyecto(D1.id);
+      ok(pr.gamp_category === 'GAMP 3' && /^corrida:/.test(pr.gamp_origen || ''), 'decision: el servidor tiene «GAMP 3» y gamp_origen «corrida:…»');
+      if (DIR_RES) await d1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-13-decidida.png') });
+      ok(await d1.locator(sel('.ap-card-categoria')).count() === 1 && /GAMP 3/.test(await txt(d1, sel('.ap-card-categoria .ap-categoria-valor')) || '') && await d1.locator(sel('.ap-btn-cambiar')).count() === 1, 'decision: con decision vigente aparece la tarjeta de la categoria con «Cambiar categoría»');
+
+      // 3) Recargar: sigue igual (la copia local no la pisa).
+      await d1.reload({ waitUntil: 'domcontentloaded' });
+      await hasta(() => d1.locator(sel('.ap-card')).count(), 30000);
+      await splashListo(d1);
+      await hasta(async () => (await lee()).d, 15000);
+      pant = await lee();
+      ok(pant.v === 'GAMP 3' && pant.d === true && pant.si === 'GAMP 3', 'decision: al recargar la pantalla sigue en «GAMP 3» y bloqueada');
+      ok((await proyecto(D1.id)).gamp_category === 'GAMP 3', 'decision: al recargar el servidor sigue en «GAMP 3»');
+
+      // 4) La copia local dice otra cosa: el servidor manda y la pantalla vuelve a «GAMP 3», sin ciclos de guardado.
+      let envios = 0;
+      d1.on('request', rq => { if (rq.method() === 'POST' && /\/snapshot/.test(rq.url())) envios++; });
+      await d1.evaluate(async () => { systemInfo.categoriaGamp = 'GAMP 5'; document.getElementById('categoriaGamp').value = 'GAMP 5'; await saveToStorage(); });
+      const volvio = await hasta(async () => (await lee()).v === 'GAMP 3' && (await lee()).si === 'GAMP 3', 40000);
+      ok(!!volvio, 'decision: la copia local en «GAMP 5» se corrige sola: la pantalla vuelve a «GAMP 3»');
+      ok((await proyecto(D1.id)).gamp_category === 'GAMP 3', 'decision: el servidor sigue en «GAMP 3» (la copia local no lo pisa)');
+      await esperar(2500);
+      const antes = envios;
+      await esperar(8000);
+      ok(envios === antes && antes >= 1 && antes <= 4, 'decision: sin ciclo de guardado: tras corregirse no hay mas envios en 8 s (' + antes + ' en total, ' + (envios - antes) + ' de mas)');
+      ok((await lee()).v === 'GAMP 3' && (await lee()).d === true, 'decision: la pantalla queda estable en «GAMP 3»');
+
+      // 5) Una categoria heredada que no es opcion del selector no se borra ni se cambia: se muestra como texto.
+      const hered = await d1.evaluate(() => { const e = document.getElementById('categoriaGamp'); const antes = e.value; aplicarCategoriaGampDelServidor('Categoría vieja del cliente', { origen: null }); return { antes, v: e.value, l: document.getElementById('categoriaGampLeyenda').textContent, o: document.getElementById('categoriaGampLeyenda').hidden, opciones: Array.from(e.options).map(o => o.value).join('|') }; });
+      ok(hered.v === hered.antes && /Categoría vieja del cliente/.test(hered.l) && !hered.o && !/Categoría vieja/.test(hered.opciones), 'decision: una categoria heredada fuera de las opciones se muestra como texto y no cambia el selector');
+      await d1.evaluate(() => aplicarCategoriaGampDelServidor('GAMP 3', { origen: 'corrida:x' }));
+
+      // 6) Segunda corrida: modificar a 4 pisa una categoria decidida → pide confirmar con motivo.
+      await hasta(() => d1.locator(sel('.ap-btn-clasificar')).count(), 10000);   // tras recargar, la corrida decidida ya no esta a la vista
+      await d1.click(sel('.ap-btn-clasificar'));
+      await hasta(() => d1.locator(sel('.ap-card-resultado .ap-btn-modificar')).count(), 30000);
+      await d1.click(sel('.ap-btn-modificar'));
+      await hasta(() => d1.locator(sel('.ap-formulario')).count(), 5000);
+      ok(await d1.locator(sel('.ap-formulario .ap-btn-enviar')).isDisabled(), 'decision: «Modificar» sin categoria ni motivo no se puede enviar');
+      await d1.selectOption(sel('.ap-formulario .ap-select-categoria'), '4');
+      await d1.locator(sel('.ap-formulario .ap-motivo')).fill('corto');
+      ok(await d1.locator(sel('.ap-formulario .ap-btn-enviar')).isDisabled() && /faltan 5/.test(await txt(d1, sel('.ap-formulario .ap-contador-motivo')) || ''), 'decision: con un motivo de 5 caracteres sigue bloqueado y el contador dice cuantos faltan');
+      await d1.locator(sel('.ap-formulario .ap-motivo')).fill('x'.repeat(501));
+      ok(await d1.locator(sel('.ap-formulario .ap-btn-enviar')).isDisabled() && /sobran 1/.test(await txt(d1, sel('.ap-formulario .ap-contador-motivo')) || ''), 'decision: con 501 caracteres sigue bloqueado y el contador dice cuantos sobran');
+      await d1.locator(sel('.ap-formulario .ap-motivo')).fill(MOTIVO);
+      ok(await d1.locator(sel('.ap-formulario .ap-btn-enviar')).isEnabled(), 'decision: con categoria y motivo de 10 a 500 se puede continuar');
+      let cuerpoVisto = null, pedidosM = 0;
+      await d1.route('**/decision', async (ruta) => { pedidosM++; cuerpoVisto = ruta.request().postDataJSON(); await ruta.continue(); });
+      await d1.click(sel('.ap-formulario .ap-btn-enviar'));
+      await hasta(() => d1.locator(sel('.ap-card-confirmar')).count(), 10000);
+      ok(await txt(d1, sel('.ap-card-confirmar .ap-cambio')) === 'Hoy: GAMP 3 → pasaría a GAMP 4', 'decision: aparece «Hoy: GAMP 3 → pasaría a GAMP 4»');
+      ok(pedidosM === 0, 'decision: antes de confirmar no se manda nada');
+      if (DIR_RES) await d1.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-13-confirmar.png') });
+      await d1.locator(sel('.ap-card-confirmar .ap-motivo')).fill('');
+      const confirmar = d1.locator(sel('.ap-card-confirmar .ap-btn-confirmar'));
+      ok(await confirmar.isDisabled() && (await confirmar.textContent()).trim() === 'Confirmar cambio', 'decision: «Confirmar cambio» sin motivo esta bloqueado');
+      await d1.evaluate(() => document.querySelector('#agentsPanelBody .ap-btn-confirmar').click());
+      await esperar(600);
+      ok(pedidosM === 0 && (await proyecto(D1.id)).gamp_category === 'GAMP 3', 'decision: «Confirmar cambio» sin motivo no envia nada y el servidor sigue en «GAMP 3»');
+      // Sin respuesta del servidor: aviso, botones de nuevo habilitados, nada cambia.
+      await d1.unroute('**/decision');
+      await d1.route('**/decision', (r) => r.abort());
+      await d1.locator(sel('.ap-card-confirmar .ap-motivo')).fill(MOTIVO);
+      await d1.click(sel('.ap-btn-confirmar'));
+      await hasta(() => d1.locator(sel('.ap-aviso')).count(), 10000);
+      ok(/No hubo respuesta/.test(await txt(d1, sel('.ap-aviso')) || '') && await d1.locator(sel('.ap-btn-confirmar')).isEnabled() && await d1.locator(sel('.ap-card-confirmar .ap-motivo')).inputValue() === MOTIVO, 'decision: sin respuesta del servidor: aviso y el motivo escrito se conserva');
+      await d1.unroute('**/decision');
+      await d1.route('**/decision', async (ruta) => { cuerpoVisto = ruta.request().postDataJSON(); await ruta.continue(); });
+      await d1.click(sel('.ap-btn-confirmar'));
+      await hasta(() => d1.locator(sel('.ap-card-decidida')).count(), 30000);
+      await d1.unroute('**/decision');
+      ok(cuerpoVisto && cuerpoVisto.decision === 'modificada' && cuerpoVisto.categoria_final === '4' && cuerpoVisto.categoria_vigente_vista === 'GAMP 3' && cuerpoVisto.confirmar_cambio === true && cuerpoVisto.motivo === MOTIVO, 'decision: el pedido lleva la categoria que se vio, confirmar_cambio verdadero y el motivo');
+      await esperarCat(D1.id, 'GAMP 4');
+      pr = await proyecto(D1.id);
+      ok(pr.gamp_category === 'GAMP 4' && /^corrida:/.test(pr.gamp_origen || ''), 'decision: confirmar con motivo cambia el servidor a «GAMP 4»');
+      ok(await txt(d1, sel('.ap-card-decidida .ap-decidida-que')) === 'Modificada: GAMP 4' && (await txt(d1, sel('.ap-card-decidida .ap-decidida-motivo')) || '').includes(MOTIVO), 'decision: la tarjeta «Decidida» dice «Modificada: GAMP 4» y el motivo');
+      await hasta(async () => (await lee()).v === 'GAMP 4', 15000);
+      ok((await lee()).v === 'GAMP 4' && (await lee()).d === true, 'decision: la pantalla pasa a «GAMP 4»');
+
+      // 7) Aceptar una propuesta distinta de la vigente pide confirmar; cancelar no envia; rechazar no toca el proyecto.
+      await d1.click(sel('.ap-card-decidida .ap-btn-cerrar'));
+      await d1.click(sel('.ap-btn-clasificar'));
+      await hasta(() => d1.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 30000);
+      await d1.click(sel('.ap-btn-aceptar'));
+      await hasta(() => d1.locator(sel('.ap-card-confirmar')).count(), 10000);
+      ok(await txt(d1, sel('.ap-card-confirmar .ap-cambio')) === 'Hoy: GAMP 4 → pasaría a GAMP 3' && await d1.locator(sel('.ap-btn-confirmar')).isDisabled(), 'decision: aceptar una propuesta distinta de la vigente pide confirmar con motivo');
+      await d1.click(sel('.ap-card-confirmar .ap-btn-cancelar'));
+      ok(await d1.locator(sel('.ap-card-confirmar')).count() === 0 && await d1.locator(sel('.ap-btn-aceptar')).count() === 1, 'decision: cancelar vuelve a los tres botones');
+      await d1.click(sel('.ap-btn-rechazar'));
+      await hasta(() => d1.locator(sel('.ap-formulario .ap-motivo')).count(), 5000);
+      ok(await d1.locator(sel('.ap-formulario .ap-btn-enviar')).isEnabled(), 'decision: rechazar con motivo vacio se puede enviar (el motivo es opcional)');
+      await d1.click(sel('.ap-formulario .ap-btn-enviar'));
+      await hasta(() => d1.locator(sel('.ap-card-decidida')).count(), 30000);
+      ok(await txt(d1, sel('.ap-card-decidida .ap-decidida-que')) === 'Rechazada', 'decision: la tarjeta «Decidida» dice «Rechazada»');
+      pr = await proyecto(D1.id);
+      ok(pr.gamp_category === 'GAMP 4' && (await lee()).v === 'GAMP 4', 'decision: rechazar no cambia el proyecto (servidor y pantalla siguen en «GAMP 4»)');
+
+      // 8) Cambiar categoria a mano.
+      await d1.click(sel('.ap-card-decidida .ap-btn-cerrar'));
+      await d1.click(sel('.ap-btn-cambiar'));
+      await hasta(() => d1.locator(sel('.ap-card-categoria .ap-formulario')).count(), 5000);
+      await d1.selectOption(sel('.ap-card-categoria .ap-select-categoria'), '4');
+      await d1.locator(sel('.ap-card-categoria .ap-motivo')).fill(MOTIVO);
+      ok(await d1.locator(sel('.ap-card-categoria .ap-btn-enviar')).isDisabled(), 'decision: cambiar a la misma categoria que ya tiene no se puede enviar');
+      await d1.selectOption(sel('.ap-card-categoria .ap-select-categoria'), '1');
+      ok(await txt(d1, sel('.ap-card-categoria .ap-cambio')) === 'Hoy: GAMP 4 → pasaría a GAMP 1' && await d1.locator(sel('.ap-card-categoria .ap-btn-enviar')).isEnabled(), 'decision: cambiar a mano muestra «Hoy: GAMP 4 → pasaría a GAMP 1»');
+      await d1.click(sel('.ap-card-categoria .ap-btn-enviar'));
+      await esperarCat(D1.id, 'GAMP 1');
+      pr = await proyecto(D1.id);
+      ok(pr.gamp_category === 'GAMP 1' && pr.gamp_origen === 'manual_panel', 'decision: cambiar a mano deja «GAMP 1» y gamp_origen «manual_panel»');
+      await hasta(async () => (await lee()).v === 'GAMP 1', 15000);
+      ok((await lee()).v === 'GAMP 1' && (await lee()).d === true && /GAMP 1/.test(await txt(d1, sel('.ap-card-categoria .ap-categoria-valor')) || ''), 'decision: la pantalla y la tarjeta pasan a «GAMP 1»');
+
+      // 9) Dos pestañas: la primera no pisa lo que decidio la segunda.
+      await d1.click(sel('.ap-btn-clasificar'));
+      await hasta(() => d1.locator(sel('.ap-card-resultado .ap-btn-modificar')).count(), 30000);
+      const d2 = await abrirPanel(sDec, D1.id);
+      await hasta(() => d2.locator(sel('.ap-card-resultado .ap-btn-aceptar')).count(), 30000);
+      ok(await txt(d2, sel('.ap-card-resultado .ap-resultado-categoria')) === 'Categoría 3', 'decision: la segunda pestaña ve la misma corrida pendiente');
+      await d2.click(sel('.ap-btn-aceptar'));
+      await hasta(() => d2.locator(sel('.ap-card-confirmar')).count(), 10000);
+      await d2.locator(sel('.ap-card-confirmar .ap-motivo')).fill(MOTIVO);
+      await d2.click(sel('.ap-btn-confirmar'));
+      await hasta(() => d2.locator(sel('.ap-card-decidida')).count(), 30000);
+      ok((await proyecto(D1.id)).gamp_category === 'GAMP 3', 'decision: la segunda pestaña decidio «GAMP 3»');
+      // La primera, sin recargar, ya vio «Hoy: GAMP 1»: decide modificar a 4.
+      await d1.click(sel('.ap-btn-modificar'));
+      await d1.selectOption(sel('.ap-formulario .ap-select-categoria'), '4');
+      await d1.locator(sel('.ap-formulario .ap-motivo')).fill(MOTIVO);
+      await d1.click(sel('.ap-formulario .ap-btn-enviar'));
+      await hasta(() => d1.locator(sel('.ap-card-confirmar')).count(), 10000);
+      ok(await txt(d1, sel('.ap-card-confirmar .ap-cambio')) === 'Hoy: GAMP 1 → pasaría a GAMP 4', 'decision: la primera pestaña todavia muestra «Hoy: GAMP 1»');
+      await d1.click(sel('.ap-btn-confirmar'));
+      await hasta(async () => (await txt(d1, sel('.ap-card-confirmar .ap-cambio'))) === 'Hoy: GAMP 3 → pasaría a GAMP 4', 15000);
+      ok(await txt(d1, sel('.ap-card-confirmar .ap-cambio')) === 'Hoy: GAMP 3 → pasaría a GAMP 4' && /cambió/.test(await txt(d1, sel('.ap-aviso')) || ''), 'decision: el 409 recarga y muestra la comparacion nueva «Hoy: GAMP 3 → pasaría a GAMP 4»');
+      ok((await proyecto(D1.id)).gamp_category === 'GAMP 3', 'decision: la primera pestaña no sobrescribio: el servidor sigue en «GAMP 3»');
+      // Confirma otra vez: la corrida ya tiene decision (409): se recarga la corrida y no se pisa nada.
+      await d1.click(sel('.ap-btn-confirmar'));
+      await hasta(() => d1.locator(sel('.ap-card-decidida')).count(), 15000);
+      ok(await txt(d1, sel('.ap-card-decidida .ap-decidida-que')) === 'Aceptada: GAMP 3' && /ya tenía una decisión/.test(await txt(d1, sel('.ap-aviso')) || '') && (await proyecto(D1.id)).gamp_category === 'GAMP 3', 'decision: «ya tiene decisión» recarga la corrida (la de la otra pestaña) y no pisa nada');
+      await d2.close();
+
+      // 10) Los motivos escritos no quedan en la consola, el almacenamiento local ni la direccion.
+      ok(!consolaDec.some(t => t.includes('alcance del sistema')) && await d1.evaluate((f) => !JSON.stringify(Object.assign({}, localStorage)).includes(f) && !location.href.includes(f), 'alcance del sistema'), 'decision: el motivo escrito no esta en la consola, localStorage ni la direccion');
+      await d1.close();
+    } finally { await sDec.detener(); }
+
+    // Derivacion a una persona: «Aceptar» no existe; «Modificar» elige la categoria sin confirmacion previa.
+    const guionH = path.join(tmp, 'guion_humano.json'), descH = path.join(tmp, 'desc_humano.txt');
+    execFileSync(A.PY, [path.join(__dirname, '_guion_agentes.py'), guionH, descH, '--humano']);
+    const sHum = await A.arrancar({ auth: false, env: { AGENTES_GUION: guionH } });
+    try {
+      const H1 = await sembrar(sHum, 'Sistema de registro', TEXTO_BASE);
+      const h1 = await abrirPanel(sHum, H1.id);
+      await h1.click('#agentsPanelBody .ap-btn-clasificar');
+      await hasta(() => h1.locator('#agentsPanelBody .ap-card-resultado').count(), 30000);
+      ok(await txt(h1, '#agentsPanelBody .ap-resultado-categoria') === 'Requiere revisión humana' && await h1.locator('#agentsPanelBody .ap-btn-aceptar').isDisabled(), 'derivacion: «Aceptar» esta bloqueado cuando no hay categoria propuesta');
+      ok(await h1.locator('#agentsPanelBody .ap-btn-modificar').isEnabled() && await h1.locator('#agentsPanelBody .ap-btn-rechazar').isEnabled(), 'derivacion: «Modificar» y «Rechazar» estan habilitados');
+      await h1.click('#agentsPanelBody .ap-btn-modificar');
+      await h1.selectOption('#agentsPanelBody .ap-formulario .ap-select-categoria', '5');
+      await h1.locator('#agentsPanelBody .ap-formulario .ap-motivo').fill('La persona de calidad la define como desarrollo a medida');
+      await h1.click('#agentsPanelBody .ap-formulario .ap-btn-enviar');
+      await hasta(() => h1.locator('#agentsPanelBody .ap-card-decidida').count(), 30000);
+      const prH = (await (await fetch(sHum.base + '/api/projects/' + H1.id)).json()).project;
+      ok(prH.gamp_category === 'GAMP 5' && /^corrida:/.test(prH.gamp_origen || '') && await h1.locator('#agentsPanelBody .ap-card-confirmar').count() === 0, 'derivacion: sin categoria previa, modificar la fija en «GAMP 5» sin pedir confirmacion');
+      await h1.close();
+    } finally { await sHum.detener(); }
+
     // Agentes apagados: el panel se ve, con la tarjeta «No disponible».
     apagado = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion, AGENTES_HABILITADOS: '0' } });
     const p2 = await abrir(apagado.base, '/index.html');

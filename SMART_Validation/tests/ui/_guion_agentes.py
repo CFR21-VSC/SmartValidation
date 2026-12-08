@@ -1,8 +1,9 @@
 """Escribe el guion del proveedor simulado y la descripcion de prueba para las pruebas de interfaz.
-Uso: _guion_agentes.py <ruta_guion> <ruta_descripcion> [--xss | --vacio]
+Uso: _guion_agentes.py <ruta_guion> <ruta_descripcion> [--xss | --vacio | --humano]
 El guion es la lista de una salida valida del clasificador (la de test_agentes_clasificador.py); con --xss el
 fundamento de cada respuesta lleva una etiqueta HTML y la cita de Q1 es un fragmento de la descripcion con otra etiqueta,
-para comprobar que la interfaz las muestra como texto; con --vacio el guion es una lista vacia (la primera llamada falla)."""
+para comprobar que la interfaz las muestra como texto; con --vacio el guion es una lista vacia (la primera llamada falla); con --humano la respuesta de Q2 queda sin dato y la corrida
+resulta en «requiere_humano» (derivacion, sin categoria propuesta)."""
 import json
 import os
 import sys
@@ -30,6 +31,10 @@ def main(argv):
             fila["fundamento"] = XSS
             if fila["pregunta_id"] == "Q1":
                 fila["cita"] = CITA_XSS
+    if "--humano" in argv[3:]:
+        for fila in salida["respuestas"]:
+            if fila["pregunta_id"] == "Q2":
+                fila.update({"opcion": "sin_dato", "cita": ""})
     if "--vacio" in argv[3:]:
         salida = None   # guion vacio: el proveedor simulado falla en la primera llamada
     with open(argv[1], "w", encoding="utf-8") as f:

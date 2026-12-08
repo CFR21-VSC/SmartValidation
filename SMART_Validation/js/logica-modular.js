@@ -2575,6 +2575,7 @@ async function loadFromStorage() {
             setSysVal('fechaCierre', parsed.systemInfo.fechaCierre);
             setSysVal('notasProyecto', parsed.systemInfo.notasProyecto);
             systemInfo = parsed.systemInfo;
+            _reaplicarCategoriaDelServidor();   // la copia local puede traer la categoría vieja: manda la del servidor
         }
 
         // Cargar ejecutor
@@ -2645,6 +2646,56 @@ async function vsVaciarGuardadoPendiente() {
 }
 window.vsVaciarGuardadoPendiente = vsVaciarGuardadoPendiente;
 window.estadoVivoDelProyecto = estadoVivoDelProyecto;
+
+// ── Categoría GAMP decidida en el servidor ──────────────────────────────────────────────────────────
+// Cuando el proyecto tiene una decisión de categoría (panel de Agentes), manda el servidor: la ficha del sistema muestra
+// esa categoría, queda bloqueada y una leyenda explica por qué. Sin decisión, el selector es del usuario como siempre.
+let _categoriaDelServidor = null;   // {categoria, origen, en} de la última categoría decidida que se aplicó en esta página
+
+/**
+ * Pone en la pantalla la categoría que tiene el servidor. `categoria` null o vacío no toca el valor (solo el bloqueo y la leyenda).
+ * `info`: {origen, decidida_por, decidida_en}. Con origen: selector bloqueado y leyenda «Definida por decisión del dd/mm…»; sin origen: habilitado.
+ * Una categoría heredada que no es opción del selector no se borra ni se cambia: se muestra como texto en la leyenda.
+ * Guarda solo si el valor cambió (así que repetirla no genera un ciclo de guardados); `opciones.guardar === false` no guarda nunca.
+ */
+function aplicarCategoriaGampDelServidor(categoria, info, opciones) {
+    const sel = document.getElementById('categoriaGamp');
+    const leyenda = document.getElementById('categoriaGampLeyenda');
+    const origen = info && info.origen ? String(info.origen) : null;
+    const valor = typeof categoria === 'string' ? categoria.trim() : '';
+    let en = info && info.decidida_en ? info.decidida_en : null;
+    if (origen && !en && _categoriaDelServidor && _categoriaDelServidor.origen === origen) en = _categoriaDelServidor.en;
+    let cambio = false, texto = '';
+    if (valor) {
+        const esOpcion = !!sel && Array.from(sel.options).some(function (o) { return o.value === valor; });
+        if (esOpcion) {
+            cambio = systemInfo.categoriaGamp !== valor || sel.value !== valor;
+            systemInfo.categoriaGamp = valor;
+            sel.value = valor;
+        } else {
+            texto = 'Categoría registrada en el servidor: ' + valor;
+        }
+    }
+    if (sel) sel.disabled = !!origen;
+    if (origen && !texto) {
+        const d = en ? new Date(en) : null;
+        const fecha = d && !isNaN(d.getTime()) ? d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' }) : '';
+        texto = 'Definida por decisión' + (fecha ? ' del ' + fecha : '') + '; se cambia desde el panel de Agentes';
+    }
+    if (leyenda) { leyenda.textContent = texto; leyenda.hidden = !texto; }
+    _categoriaDelServidor = origen && valor ? { categoria: valor, origen: origen, en: en } : null;
+    if (cambio) {
+        if (typeof updateSystemInfoChips === 'function') { try { updateSystemInfoChips(); } catch (_) {} }
+        if (!(opciones && opciones.guardar === false)) saveToStorage().catch(function () {});
+    }
+}
+window.aplicarCategoriaGampDelServidor = aplicarCategoriaGampDelServidor;
+
+/** Después de cargar la copia local (que puede traer la categoría vieja): vuelve a poner la del servidor, sin guardar durante la carga. */
+function _reaplicarCategoriaDelServidor() {
+    const c = _categoriaDelServidor;
+    if (c) aplicarCategoriaGampDelServidor(c.categoria, { origen: c.origen, decidida_en: c.en }, { guardar: false });
+}
 
 /**
  * Sincronizar campos del sistema en tiempo real
@@ -3241,6 +3292,7 @@ async function restoreSessionData(data) {
     setSysVal('fechaCierre', systemInfo.fechaCierre);
     setSysVal('notasProyecto', systemInfo.notasProyecto);
     setSysVal('ejecutor', executor);
+    _reaplicarCategoriaDelServidor();   // la copia que se restaura puede traer la categoría vieja: manda la del servidor
 
     await saveToStorage();
     renderTests();
