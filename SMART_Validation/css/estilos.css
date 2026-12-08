@@ -996,6 +996,45 @@ body {
 .ap-previa { margin-bottom: 2px; }
 .ap-consent-linea { margin-top: 10px; color: var(--sv-texto-suave); }
 
+.ap-card-resultado { border-left-color: var(--sv-marino); }
+.ap-card-error { border-left-color: var(--sv-error); }
+
+.ap-resultado-categoria {
+    font-size: var(--sv-t-3);
+    font-weight: 700;
+    color: var(--sv-marino);
+    margin: 2px 0 6px;
+}
+
+.ap-leyenda-borrador {
+    display: inline-block;
+    padding: 2px 8px;
+    margin-bottom: 8px;
+    font-size: var(--sv-t-2);
+    font-weight: 700;
+    color: var(--sv-marino);
+    background: var(--sv-fondo);
+    border: 1px solid var(--sv-dorado);
+    border-radius: 4px;
+}
+
+.ap-detalles { margin-top: 8px; border-top: 1px solid var(--sv-linea); padding-top: 6px; }
+.ap-detalles-titulo { cursor: pointer; font-size: var(--sv-t-2); font-weight: 700; color: var(--sv-marino); }
+.ap-lista { margin: 6px 0 0; padding-left: 18px; }
+.ap-resp { margin-top: 8px; }
+.ap-resp-titulo { font-size: var(--sv-t-2); font-weight: 700; color: var(--sv-texto); overflow-wrap: anywhere; }
+.ap-recorrido-pasos { margin-top: 12px; }
+
+.ap-resp-cita {
+    margin: 4px 0 0;
+    padding: 4px 8px;
+    font-size: var(--sv-t-2);
+    font-style: italic;
+    color: var(--sv-texto-suave);
+    border-left: 2px solid var(--sv-linea);
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 960px) {
     .right-panel { display: none; }
 }

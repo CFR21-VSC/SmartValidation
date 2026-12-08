@@ -225,6 +225,131 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     ok(await q.locator('#agentsPanelBody .ap-card-listo').count() === 1, 'con el proyecto ausente la tarjeta sigue en pantalla');
     await q.close();
 
+    // ── Clasificar y resultado ──
+    const DIR_RES = process.env.SV_CAPTURA_TARJETAS || '';
+    const splashListo = (pg) => hasta(() => pg.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
+    // Crea un proyecto en el servidor `srv` con descripcion y consentimiento, y devuelve su id.
+    const sembrar = async (srv, nombre, textoDesc) => {
+      const pg = await abrir(srv.base, '/index.html');
+      await esperar(2500);
+      await pg.evaluate((n) => window.ValidationSuite.projects.createNew({ name: n }).catch(() => {}), nombre);
+      await esperar(3500); await pg.waitForLoadState('domcontentloaded');
+      const id = await hasta(() => pg.evaluate(() => window.ValidationSuite.projects.getActiveId()));
+      await pg.close();
+      const llamar = async (m, r, c) => { const x = await fetch(srv.base + '/api/projects/' + id + r, { method: m, headers: { 'Content-Type': 'application/json' }, body: c ? JSON.stringify(c) : undefined }); return { status: x.status, data: await x.json().catch(() => ({})) }; };
+      await llamar('PUT', '/descripcion', { descripcion_sistema: textoDesc });
+      const e0 = (await llamar('GET', '/agentes/estado')).data;
+      await llamar('POST', '/agentes/consentimiento', { version: e0.consentimiento.version_actual });
+      return { id, llamar };
+    };
+    const abrirPanel = async (srv, id) => {
+      const pg = await abrir(srv.base, '/index.html');
+      await pg.evaluate(([k, pid]) => { localStorage.setItem(k, '0'); localStorage.setItem('smartValidation.conclusionsPanel.collapsed', '1'); localStorage.setItem('vscActiveProjectId', pid); }, [CLAVE, id]);
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await hasta(() => pg.locator('#agentsPanelBody .ap-card').count(), 30000);
+      await splashListo(pg); await esperar(600);
+      return pg;
+    };
+
+    const P3 = await sembrar(s, 'Sistema de balanzas', TEXTO_BASE);
+    const P4 = await sembrar(s, 'Sistema de etiquetas', TEXTO_BASE);
+    ok(!!P3.id && !!P4.id && P3.id !== P4.id, 'dos proyectos listos para clasificar (descripcion y consentimiento)');
+    const r3 = await abrirPanel(s, P3.id);
+    ok(await r3.evaluate(() => window.ValidationSuite.projects.getActiveId()) === P3.id, 'el navegador tiene abierto el proyecto de la prueba');
+    ok(await txt(r3, '#agentsPanelBody .ap-card-titulo') === 'Listo para correr', 'proyecto listo: «Listo para correr»');
+    const botonClasificar = r3.locator('#agentsPanelBody .ap-btn-clasificar');
+    ok(await botonClasificar.count() === 1 && await botonClasificar.isEnabled() && (await botonClasificar.textContent()).trim() === 'Clasificar', 'el boton «Clasificar» esta habilitado');
+    // Mientras corre: boton bloqueado con «Clasificando…»; dos clics seguidos mandan un solo pedido.
+    let pedidosPost = 0;
+    await r3.route('**/agentes/clasificador-gamp', async (ruta) => { pedidosPost++; await esperar(1500); await ruta.continue(); });
+    await r3.evaluate(() => { const b = document.querySelector('#agentsPanelBody .ap-btn-clasificar'); b.click(); b.click(); });
+    await esperar(300);
+    ok(await r3.locator('#agentsPanelBody .ap-btn-clasificar').isDisabled() && (await txt(r3, '#agentsPanelBody .ap-btn-clasificar')) === 'Clasificando…', 'mientras corre el boton queda bloqueado y dice «Clasificando…»');
+    await hasta(() => r3.locator('#agentsPanelBody .ap-card-resultado').count(), 30000);
+    await r3.unroute('**/agentes/clasificador-gamp');
+    ok(pedidosPost === 1, 'dos clics seguidos mandan un solo pedido (' + pedidosPost + ')');
+    const lista3 = (await P3.llamar('GET', '/agentes/corridas')).data.corridas || [];
+    ok(lista3.length === 1, 'la bitacora tiene una sola corrida (' + lista3.length + ')');
+    const corrida3 = (await P3.llamar('GET', '/agentes/corridas/' + lista3[0].id)).data.corrida;
+    const resp3 = corrida3.salida_json.respuestas;
+    ok(await txt(r3, '#agentsPanelBody .ap-resultado-categoria') === 'Categoría 3', 'el resultado muestra «Categoría 3»');
+    ok(await txt(r3, '#agentsPanelBody .ap-leyenda-borrador') === 'Borrador pendiente de QA', 'la leyenda fija «Borrador pendiente de QA»');
+    ok(!/%|confianza/i.test(await txt(r3, '#agentsPanelBody .ap-card-resultado') || ''), 'el resultado no muestra porcentajes ni «confianza»');
+    ok(/^Recorrido \(\d+ preguntas\)$/.test(await txt(r3, '#agentsPanelBody details.ap-recorrido > summary') || '') && (await txt(r3, '#agentsPanelBody details.ap-recorrido > summary')) === 'Recorrido (' + resp3.length + ' preguntas)', 'el recorrido dice cuantas preguntas hubo (' + resp3.length + ')');
+    await r3.click('#agentsPanelBody details.ap-recorrido > summary');
+    ok(await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp').count() === resp3.length, 'el recorrido tiene una fila por respuesta');
+    const conCita = resp3.filter(x => x.cita);
+    ok(conCita.length > 0 && await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-cita').count() === conCita.length && await r3.locator('#agentsPanelBody details.ap-recorrido .ap-resp-cita').first().isVisible(), 'cada respuesta con cita la muestra (' + conCita.length + ')');
+    if (DIR_RES) await r3.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-12-resultado.png') });
+    // Al reabrir el panel, la corrida sin decision sigue a la vista (sin pedir otra).
+    await r3.reload({ waitUntil: 'domcontentloaded' });
+    await hasta(() => r3.locator('#agentsPanelBody .ap-card-resultado').count(), 30000);
+    ok(await txt(r3, '#agentsPanelBody .ap-resultado-categoria') === 'Categoría 3' && await r3.locator('#agentsPanelBody details.ap-recorrido').count() === 1, 'al recargar, la corrida sin decision vuelve a mostrarse con su recorrido');
+    ok((((await P3.llamar('GET', '/agentes/corridas')).data.corridas) || []).length === 1, 'recargar no crea otra corrida');
+    // Cambiar de proyecto (la aplicacion recarga la pagina): el panel muestra el proyecto nuevo, sin rastro del anterior.
+    await r3.evaluate((id) => window.ValidationSuite.projects.switchTo(id).catch(() => {}), P4.id);
+    await esperar(3000); await r3.waitForLoadState('domcontentloaded');
+    await hasta(() => r3.evaluate((id) => window.ValidationSuite.projects.getActiveId() === id, P4.id), 20000);
+    await hasta(() => r3.locator('#agentsPanelBody .ap-card-listo').count(), 30000);
+    ok(await r3.locator('#agentsPanelBody .ap-card-resultado').count() === 0 && await txt(r3, '#agentsPanelBody .ap-card-titulo') === 'Listo para correr', 'al cambiar de proyecto el panel muestra «Listo para correr» y no el resultado del otro');
+    // El texto de la descripcion editado sobrevive a un redibujo del panel.
+    await r3.click('#agentsPanelBody .ap-card-listo .ap-btn-secundario');
+    await r3.locator('#agentsPanelBody textarea').fill('borrador a medio escribir');
+    await r3.evaluate(() => window.AgentsPanel.refresh());
+    await esperar(1200);
+    ok(await r3.locator('#agentsPanelBody textarea').inputValue() === 'borrador a medio escribir', 'un redibujo del panel (actualizar el estado) no pierde lo escrito en la descripcion');
+    await r3.click('#agentsPanelBody .ap-btn-secundario');
+    // Sesion vencida: la aplicacion responde con su propio salto al ingreso (el pedido llega como «sin respuesta»); la descripcion no se toca.
+    await r3.evaluate(() => { window.__saltos = 0; window.SVNav.toTop = function () { window.__saltos++; }; });
+    await r3.route('**/agentes/clasificador-gamp', (ruta) => ruta.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'no autenticado' }) }));
+    await r3.click('#agentsPanelBody .ap-btn-clasificar');
+    await hasta(() => r3.locator('#agentsPanelBody .ap-card-error').count(), 10000);
+    ok(await r3.evaluate(() => window.__saltos) >= 1, '401 simulado: la aplicacion hace su salto al ingreso (stub de SVNav.toTop)');
+    ok(await r3.locator('#agentsPanelBody .ap-card-error').count() === 1 && /^No hay conexión con el servidor\.$/.test(await txt(r3, '#agentsPanelBody .ap-card-error .ap-card-texto') || ''), '401 simulado: el panel muestra la tarjeta de error sin romperse');
+    ok((await P4.llamar('GET', '/descripcion')).data.descripcion === TEXTO_BASE.trim(), '401 simulado: la descripcion guardada no cambia');
+    await r3.unroute('**/agentes/clasificador-gamp');
+    await r3.click('#agentsPanelBody .ap-card-error .ap-btn-reintentar');
+    await hasta(() => r3.locator('#agentsPanelBody .ap-card-resultado').count(), 30000);
+    ok(await txt(r3, '#agentsPanelBody .ap-resultado-categoria') === 'Categoría 3', 'Reintentar despues del error corre y muestra el resultado');
+    await r3.close();
+
+    // Guion vacio: el proveedor falla y la tarjeta de error ofrece reintentar.
+    const guionVacio = path.join(tmp, 'guion_vacio.json'), descVacio = path.join(tmp, 'desc_vacio.txt');
+    execFileSync(A.PY, [path.join(__dirname, '_guion_agentes.py'), guionVacio, descVacio, '--vacio']);
+    const sVacio = await A.arrancar({ auth: false, env: { AGENTES_GUION: guionVacio } });
+    const sXss = await (async () => { const g = path.join(tmp, 'guion_xss.json'), d = path.join(tmp, 'desc_xss.txt'); execFileSync(A.PY, [path.join(__dirname, '_guion_agentes.py'), g, d, '--xss']); return { g, d }; })();
+    try {
+      const P5 = await sembrar(sVacio, 'Sistema de rotulado', TEXTO_BASE);
+      const r5 = await abrirPanel(sVacio, P5.id);
+      await r5.click('#agentsPanelBody .ap-btn-clasificar');
+      await hasta(() => r5.locator('#agentsPanelBody .ap-card-error').count(), 20000);
+      ok(/^El proveedor de IA no pudo completar la solicitud\.$/.test(await txt(r5, '#agentsPanelBody .ap-card-error .ap-card-texto') || '') && await r5.locator('#agentsPanelBody .ap-btn-reintentar').count() === 1, 'proveedor sin respuesta: tarjeta de error con «Reintentar»');
+      if (DIR_RES) await r5.locator('#agentsPanel').screenshot({ path: path.join(DIR_RES, 'task-12-error.png') });
+      await r5.click('#agentsPanelBody .ap-btn-reintentar');
+      await hasta(async () => (((await P5.llamar('GET', '/agentes/corridas')).data.corridas) || []).length === 2, 20000);
+      await hasta(() => r5.locator('#agentsPanelBody .ap-card-error').count(), 20000);
+      ok((((await P5.llamar('GET', '/agentes/corridas')).data.corridas) || []).length === 2 && await r5.locator('#agentsPanelBody .ap-card-error').count() === 1, 'Reintentar manda otro pedido (dos corridas) y vuelve a la tarjeta de error');
+      // Recargar con la ultima corrida con error: no queda nada pendiente, se vuelve a «Listo para correr».
+      await r5.reload({ waitUntil: 'domcontentloaded' });
+      await hasta(() => r5.locator('#agentsPanelBody .ap-card-listo').count(), 30000);
+      ok(await r5.locator('#agentsPanelBody .ap-card-listo').count() === 1 && await r5.locator('#agentsPanelBody .ap-card-error').count() === 0, 'tras recargar, una corrida con error no queda pendiente');
+      await r5.close();
+    } finally { await sVacio.detener(); }
+    const sXssSrv = await A.arrancar({ auth: false, env: { AGENTES_GUION: sXss.g } });
+    try {
+      const P6 = await sembrar(sXssSrv, 'Sistema de lotes', fs.readFileSync(sXss.d, 'utf8'));
+      const r6 = await abrirPanel(sXssSrv, P6.id);
+      await r6.click('#agentsPanelBody .ap-btn-clasificar');
+      await hasta(() => r6.locator('#agentsPanelBody .ap-card-resultado').count(), 30000);
+      await r6.click('#agentsPanelBody details.ap-recorrido > summary');
+      await esperar(500);
+      ok(await r6.evaluate(() => window.__xss === undefined), 'con etiquetas en la cita y en el fundamento no se ejecuta nada (window.__xss indefinido)');
+      ok(await r6.locator('#agentsPanelBody img').count() === 0, 'ninguna etiqueta img dentro del panel');
+      ok((await r6.locator('#agentsPanelBody .ap-resp-cita').allTextContents()).some(t => t.includes('<img src=x onerror=window.__xss=1>')), 'la cita se ve como texto literal');
+      await r6.close();
+    } finally { await sXssSrv.detener(); }
+
+
     // Agentes apagados: el panel se ve, con la tarjeta «No disponible».
     apagado = await A.arrancar({ auth: false, env: { AGENTES_GUION: guion, AGENTES_HABILITADOS: '0' } });
     const p2 = await abrir(apagado.base, '/index.html');
@@ -249,6 +374,7 @@ const CLAVE = 'smartValidation.agentsPanel.collapsed';
     await p2.click('#agentsPanelBody .ap-card-consentimiento .ap-btn-primario');
     await hasta(() => p2.locator('#agentsPanelBody .ap-card-listo').count(), 10000);
     ok(await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1 && await p2.locator('#agentsPanelBody .ap-card-listo').count() === 1 && await txt(p2, '#agentsPanelBody .ap-card-listo .ap-card-titulo') === 'Descripción y consentimiento al día', 'agentes apagados: el consentimiento se puede dar y la tarjeta queda al dia (sin «Listo para correr»)');
+    ok(await p2.locator('#agentsPanelBody .ap-card-listo .ap-btn-clasificar').count() === 1 && await p2.locator('#agentsPanelBody .ap-btn-clasificar').isDisabled(), 'agentes apagados: «Clasificar» se ve pero esta bloqueado');
     await p2.close();
 
     ok(errores.length === 0, 'sin errores de pagina ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
