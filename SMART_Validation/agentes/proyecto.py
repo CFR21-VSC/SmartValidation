@@ -125,13 +125,17 @@ def aplicar_categoria_a_snapshot(snapshot: dict, categoria) -> None:
 MOTIVO_MIN, MOTIVO_MAX = 10, 500
 
 
+def rechazo_categoria_cambio(vigente) -> dict:
+    return {"ok": False, "reason": "categoria_cambio", "vigente": vigente,
+            "error": "La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a intentar."}
+
+
 def evaluar_cambio(vigente, nueva, *, vista, confirmar, motivo):
     """Decide si se puede escribir `nueva` sobre `vigente` (`valor_vigente` de lo guardado; `nueva` es «GAMP N»).
     None = se puede escribir; si no, (estado HTTP, cuerpo). `vista` es lo que el cliente dice haber visto.
     Orden: (1) lo visto ya no es lo vigente; (2) no hay nada que pisar o es la misma; (3) falta confirmación o motivo."""
     if valor_vigente(vista) != vigente:
-        return 409, {"ok": False, "reason": "categoria_cambio", "vigente": vigente,
-                     "error": "La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a intentar."}
+        return 409, rechazo_categoria_cambio(vigente)
     if vigente is None or vigente == nueva:
         return None
     largo = len(motivo.strip()) if isinstance(motivo, str) else 0
@@ -142,8 +146,19 @@ def evaluar_cambio(vigente, nueva, *, vista, confirmar, motivo):
     return None
 
 
-def escribir_categoria(db, project_id: str, nueva: str, origen: str, usuario: str) -> None:
-    """Escribe la categoría y de dónde salió, quién la decidió y cuándo. Quien llama ya evaluó el cambio y audita."""
+def escribir_categoria(db, project_id: str, nueva: str, origen: str, usuario: str, *, anterior) -> bool:
+    """Comparar y escribir: escribe la categoría, de dónde salió, quién la decidió y cuándo SOLO si lo guardado sigue
+    siendo `anterior` (el valor CRUDO que quien llama leyó dentro de su transacción: NULL, vacío, «GAMP N» o texto heredado).
+    Devuelve True si escribió; False (sin cambiar nada) si otro la cambió entre la lectura y la escritura, y entonces quien
+    llama debe deshacer su transacción. Es lo que hace valer «no pisar» también en Postgres, donde BEGIN no bloquea.
+    Quien llama ya evaluó el cambio y audita."""
     ahora = datetime.now(timezone.utc)
-    db.execute("UPDATE projects SET gamp_category = ?, gamp_origen = ?, gamp_decidida_por = ?, gamp_decidida_en = ?, "
-               "updated_at = ? WHERE id = ?", (nueva, origen, usuario, ahora.isoformat(), ahora.timestamp(), project_id))
+    # Comparación segura con NULL y válida en SQLite y Postgres (con `= NULL` no se actualizaría nunca)
+    valores = (nueva, origen, usuario, ahora.isoformat(), ahora.timestamp(), project_id)
+    if anterior is None:
+        cur = db.execute("UPDATE projects SET gamp_category = ?, gamp_origen = ?, gamp_decidida_por = ?, "
+                         "gamp_decidida_en = ?, updated_at = ? WHERE id = ? AND gamp_category IS NULL", valores)
+    else:
+        cur = db.execute("UPDATE projects SET gamp_category = ?, gamp_origen = ?, gamp_decidida_por = ?, "
+                         "gamp_decidida_en = ?, updated_at = ? WHERE id = ? AND gamp_category = ?", (*valores, anterior))
+    return cur.rowcount == 1

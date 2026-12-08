@@ -107,12 +107,41 @@ def test_evaluar_cambio_tabla_de_reglas(vigente, nueva, vista, confirmar, motivo
 
 
 def test_escribir_categoria_guarda_origen_quien_y_cuando(db):
-    proyecto.escribir_categoria(db, "p1", "GAMP 5", "corrida:abc", "adm_x")
+    assert proyecto.escribir_categoria(db, "p1", "GAMP 5", "corrida:abc", "adm_x", anterior=None) is True
     fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en, updated_at "
                       "FROM projects WHERE id='p1'").fetchone()
     assert tuple(fila[:3]) == ("GAMP 5", "corrida:abc", "adm_x")
     assert fila[3].endswith("+00:00") and fila[4] > 1
     assert proyecto.categoria_vigente(db, "p1")["origen"] == "corrida:abc"
+
+
+# ------------------------------------------------------------------ comparar y escribir
+@pytest.mark.parametrize("guardado, anterior", [(None, None), ("GAMP 4", "GAMP 4"), ("Categoría IV", "Categoría IV"), ("", "")])
+def test_escribir_categoria_escribe_si_lo_guardado_sigue_siendo_lo_leido(db, guardado, anterior):
+    db.execute("UPDATE projects SET gamp_category = ? WHERE id='p1'", (guardado,))
+    assert proyecto.escribir_categoria(db, "p1", "GAMP 5", "manual_panel", "u", anterior=anterior) is True
+    assert db.execute("SELECT gamp_category FROM projects WHERE id='p1'").fetchone()[0] == "GAMP 5"
+
+
+@pytest.mark.parametrize("guardado, anterior", [
+    ("GAMP 3", "GAMP 4"),            # otro la cambió
+    ("GAMP 3", None),                # se la leyó vacía y alguien puso una
+    (None, "GAMP 4"),                # se la leyó con valor y alguien la borró
+    ("", None),                      # vacío no es NULL: el valor crudo manda
+    (None, ""),
+    ("Categoría IV", "GAMP 4")])
+def test_escribir_categoria_no_escribe_si_cambio_entre_la_lectura_y_la_escritura(db, guardado, anterior):
+    db.execute("UPDATE projects SET gamp_category = ? WHERE id='p1'", (guardado,))
+    antes = tuple(db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, updated_at FROM projects").fetchone())
+    assert proyecto.escribir_categoria(db, "p1", "GAMP 5", "manual_panel", "u", anterior=anterior) is False
+    assert tuple(db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, updated_at FROM projects").fetchone()) == antes
+
+
+def test_escribir_categoria_dos_escritores_con_la_misma_lectura_gana_uno_solo(db):
+    db.execute("UPDATE projects SET gamp_category = 'GAMP 4' WHERE id='p1'")
+    assert proyecto.escribir_categoria(db, "p1", "GAMP 3", "manual_panel", "a", anterior="GAMP 4") is True
+    assert proyecto.escribir_categoria(db, "p1", "GAMP 5", "manual_panel", "b", anterior="GAMP 4") is False
+    assert proyecto.categoria_vigente(db, "p1")["vigente"] == "GAMP 3"
 
 
 # ------------------------------------------------------------------ categoría heredada que no normaliza

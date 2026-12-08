@@ -178,3 +178,36 @@ def test_categoria_heredada_que_no_normaliza_cuenta_como_vigente(srv, guia):
     assert gamp_de(srv, P1) == f"GAMP {cat}"
     ev = [e for e in auditoria(srv, "agente_decision", P1) if cid in e["detail"]]
     assert len(ev) == 1 and "anterior: Categoría IV" in ev[0]["detail"]
+
+
+def test_si_la_categoria_cambia_entre_la_lectura_y_la_escritura_da_409_y_no_consume_la_decision(srv, guia):
+    """Simula en SQLite el entrelazado que en Postgres (sin bloqueo) pasaría entre dos pedidos: un disparador cambia la
+    categoría justo después de consumir la decisión y antes de escribirla. La escritura es comparar-y-escribir: no pisa,
+    deshace todo (la decisión queda sin consumir) y no deja auditoría."""
+    cid, cat = sembrar_corrida(srv, P1, guia)
+    poner_gamp(srv, P1, "GAMP 4")
+    n_aud = len(auditoria(srv, "agente_decision", P1))
+    con = _con(srv.db_path)
+    try:
+        con.execute("CREATE TRIGGER t_otro_escritor AFTER UPDATE ON agent_runs BEGIN "
+                    "UPDATE projects SET gamp_category = 'GAMP 1' WHERE id = '" + P1 + "'; END")
+        con.commit()
+    finally:
+        con.close()
+    try:
+        nueva = otra(cat, "1", "4") if cat != "4" else "3"
+        r = decidir(srv, P1, cid, {"decision": "modificada", "categoria_final": nueva, "categoria_vigente_vista": "GAMP 4",
+                                   "confirmar_cambio": True, "motivo": MOTIVO})
+    finally:
+        con = _con(srv.db_path)
+        try:
+            con.execute("DROP TRIGGER t_otro_escritor")
+            con.commit()
+        finally:
+            con.close()
+    assert r.status_code == 409, r.text
+    # el disparador corre dentro de la misma transacción, así que el ROLLBACK también deshace su cambio (un escritor real
+    # ya habría confirmado el suyo); lo que importa: se informa la categoría vigente después de deshacer, y no se pisó
+    assert r.json()["reason"] == "categoria_cambio" and r.json()["vigente"] == gamp_de(srv, P1) == "GAMP 4"
+    assert fila_corrida(srv, cid)["decision"] is None          # el ROLLBACK deshizo también el consumo de la decisión
+    assert len(auditoria(srv, "agente_decision", P1)) == n_aud

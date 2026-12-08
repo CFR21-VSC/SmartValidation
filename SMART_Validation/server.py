@@ -7732,8 +7732,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 db.execute("ROLLBACK")
                 return self._send_json(409, {"ok": False, "error": "Esta corrida ya tiene una decisión registrada."})
             origen = f"corrida:{corrida_id}" if nuevo else None
-            if nuevo:
-                _ag_proyecto.escribir_categoria(db, proj_id, nuevo, origen, user.get("u"))
+            if nuevo and not _ag_proyecto.escribir_categoria(db, proj_id, nuevo, origen, user.get("u"), anterior=anterior):
+                # otro cambió la categoría entre la lectura y la escritura: se deshace todo (la decisión queda sin consumir)
+                db.execute("ROLLBACK")
+                return self._send_json(409, _ag_proyecto.rechazo_categoria_cambio(_ag_proyecto.categoria_vigente(db, proj_id)["vigente"]))
             detalle = (f"Corrida {corrida_id}: {decision}. Categoría anterior: {anterior or 'sin definir'}. "
                        f"Categoría nueva: {nuevo or 'sin cambio'}." + (f" Motivo: {motivo}" if motivo else ""))
             if not _auditar(db, user, "agente_decision", proj_id, None, detalle, self._get_client_ip()):
@@ -7790,7 +7792,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             if vigente == nuevo:
                 db.execute("ROLLBACK")
                 return self._send_json(400, {"ok": False, "reason": "sin_cambio", "error": f"El proyecto ya tiene la categoría {nuevo}."})
-            _ag_proyecto.escribir_categoria(db, proj_id, nuevo, "manual_panel", user.get("u"))
+            if not _ag_proyecto.escribir_categoria(db, proj_id, nuevo, "manual_panel", user.get("u"), anterior=anterior):
+                db.execute("ROLLBACK")   # otro cambió la categoría entre la lectura y la escritura
+                return self._send_json(409, _ag_proyecto.rechazo_categoria_cambio(_ag_proyecto.categoria_vigente(db, proj_id)["vigente"]))
             detalle = f"Categoría anterior: {anterior or 'sin definir'}. Categoría nueva: {nuevo}. Motivo: {motivo}."
             if not _auditar(db, user, "agente_categoria_manual", proj_id, None, detalle, self._get_client_ip()):
                 db.execute("ROLLBACK")   # sin auditoria no hay cambio: falla cerrada
