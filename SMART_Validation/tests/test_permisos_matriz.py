@@ -237,6 +237,10 @@ _f("R56e", "POST", "re:_RE_PROJ_AG_GAMP", "accion", "/api/projects/{P}/agentes/c
 # La decision exige leer_documentos (el superadministrador no trabaja dentro de los proyectos) Y editar_datos_proyecto.
 _f("R56f", "POST", "re:_RE_PROJ_AG_DECISION", "accion", "/api/projects/{P}/agentes/corridas/" + "0" * 32 + "/decision",
    "leer_documentos", {"decision": "rechazada", "categoria_final": None})
+# La descripcion exige leer_documentos (el superadministrador queda afuera, D-034) ademas de ver/editar el proyecto.
+_f("R56g", "GET", "re:_RE_PROJ_DESCRIPCION", "accion", "/api/projects/{P}/descripcion", "leer_documentos")
+_f("R56h", "PUT", "re:_RE_PROJ_DESCRIPCION", "accion", "/api/projects/{P}/descripcion", "leer_documentos",
+   {"descripcion_sistema": None})
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

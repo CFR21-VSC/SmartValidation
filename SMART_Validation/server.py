@@ -43,7 +43,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
-from agentes import bitacora as _ag_bitacora, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import bitacora as _ag_bitacora, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 
 try:
     import r2_adapter as _r2
@@ -379,6 +379,14 @@ def _db_init():
         # Marca blanca del proyecto: 1 = ningun logo en los PDF, solo el nombre de texto de marca_blanca_nombre. NULL = nunca configurada.
         "ALTER TABLE projects ADD COLUMN marca_blanca INTEGER",
         "ALTER TABLE projects ADD COLUMN marca_blanca_nombre TEXT",
+        # Agentes: descripcion del sistema del proyecto, consentimiento de uso de IA y origen/decision de la categoria GAMP.
+        "ALTER TABLE projects ADD COLUMN descripcion_sistema TEXT",
+        "ALTER TABLE projects ADD COLUMN ia_consent_usuario TEXT",
+        "ALTER TABLE projects ADD COLUMN ia_consent_en TEXT",
+        "ALTER TABLE projects ADD COLUMN ia_consent_version TEXT",
+        "ALTER TABLE projects ADD COLUMN gamp_origen TEXT",
+        "ALTER TABLE projects ADD COLUMN gamp_decidida_por TEXT",
+        "ALTER TABLE projects ADD COLUMN gamp_decidida_en TEXT",
     ]:
         try:
             db.execute(_migration)
@@ -1671,6 +1679,7 @@ _AGENTES_INVALIDAS_POR_DIA = 30  # entradas invalidas que se registran por usuar
 _RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp$')
 _RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
+_RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
 _RE_PROJ_DOC_SEND_FIRMAS     = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)/send-to-firmas$')
@@ -7427,6 +7436,57 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al leer las corridas."})
         return self._send_json(200, {"ok": True, "corridas": corridas})
 
+    def _exigir_descripcion(self, db, user, accion, proj_id):
+        """Las dos rutas de la descripcion exigen ademas leer_documentos: el superadministrador no trabaja dentro de los
+        proyectos (D-034). Devuelve False si ya se respondio."""
+        return self._exigir(db, user, "leer_documentos", proj_id) and self._exigir(db, user, accion, proj_id)
+
+    def _api_proyecto_descripcion_get(self, proj_id, user):
+        """GET /api/projects/{id}/descripcion -> {ok, descripcion, chars, sha256}. Permiso: ver_proyecto + leer_documentos."""
+        db = _get_db()
+        if not self._exigir_descripcion(db, user, "ver_proyecto", proj_id):
+            return
+        try:
+            texto = _ag_proyecto.leer_descripcion(db, proj_id)
+        except Exception as e:
+            print(f"[AGENTES] Error al leer la descripción: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al leer la descripción."})
+        return self._send_json(200, {"ok": True, "descripcion": texto, "chars": len(texto or ""),
+                                     "sha256": _ag_proyecto.huella(texto) if texto else None})
+
+    def _api_proyecto_descripcion_put(self, proj_id, user):
+        """PUT /api/projects/{id}/descripcion {descripcion_sistema: str|null} -> {ok, chars, sha256}. Permiso:
+        editar_datos_proyecto + leer_documentos. La auditoria lleva largo y huella, nunca el texto."""
+        db = _get_db()
+        if not self._exigir_descripcion(db, user, "editar_datos_proyecto", proj_id):
+            return
+        data = self._leer_cuerpo_agentes({"campo": "descripcion_sistema"})
+        if data is None:
+            return
+        if not isinstance(data, dict) or "descripcion_sistema" not in data:
+            return self._send_json(400, {"ok": False, "error": "Falta descripcion_sistema.", "campo": "descripcion_sistema"})
+        try:
+            texto = _ag_proyecto.validar_descripcion(data.get("descripcion_sistema"))
+        except _ag_contrato.ErrorContrato as e:
+            return self._send_json(400, {"ok": False, "error": e.mensaje, "campo": e.campo})
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN IMMEDIATE")
+            antes = _ag_proyecto.leer_descripcion(db, proj_id)
+            _ag_proyecto.guardar_descripcion(db, proj_id, texto)
+            detalle = (f"Descripción del sistema: {len(texto or '')} caracteres (antes {len(antes or '')})."
+                       + (f" Huella {_ag_proyecto.huella(texto)[:12]}." if texto else ""))
+            if not _auditar(db, user, "proyecto_descripcion", proj_id, None, detalle, self._get_client_ip()):
+                db.execute("ROLLBACK")   # sin auditoria no se guarda: falla cerrada
+                return self._send_json(500, {"ok": False, "error": "Error interno al guardar la descripción."})
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al guardar la descripción: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar la descripción."})
+        return self._send_json(200, {"ok": True, "chars": len(texto or ""),
+                                     "sha256": _ag_proyecto.huella(texto) if texto else None})
+
     def _api_agente_decision(self, proj_id, corrida_id, user):
         """POST /api/projects/{id}/agentes/corridas/{corrida}/decision {decision, categoria_final, motivo} -- decision humana
         sobre una propuesta. aceptada/modificada escriben projects.gamp_category (formato «GAMP N», el de la pantalla) en la
@@ -9044,6 +9104,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_CORRIDAS.match(path)
         if m:
             return self._api_agentes_corridas(m.group(1), user)
+        m = _RE_PROJ_DESCRIPCION.match(path)
+        if m:
+            return self._api_proyecto_descripcion_get(m.group(1), user)
         m = _RE_PROJ_MEMBERS.match(path)
         if m:
             return self._api_project_members(m.group(1), user)
@@ -9906,6 +9969,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_DOC.match(path)
         if m:
             return self._api_doc_upsert(m.group(1), m.group(2), user)
+        m = _RE_PROJ_DESCRIPCION.match(path)
+        if m:
+            return self._api_proyecto_descripcion_put(m.group(1), user)
 
         return self._send_json(405, {"ok": False, "error": "Método no soportado para esta ruta"})
 
