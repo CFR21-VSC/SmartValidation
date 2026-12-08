@@ -277,7 +277,7 @@ def test_importar_el_paquete_no_importa_el_sdk():
 
 
 # --------------------------------------------------------- prompt
-def test_texto_sistema_es_deterministico_y_lista_las_27(guia):
+def test_texto_sistema_es_deterministico_y_lista_las_29(guia):
     a = clasificador_gamp.texto_sistema(guia)
     assert a == clasificador_gamp.texto_sistema(guia)
     for p in guia["preguntas"]:
@@ -306,7 +306,7 @@ def test_camino_feliz(guia):
     assert r["faltantes"] == [] and r["recorrido"]
     uso = r["uso"]
     assert uso["modelo"] == "claude-sonnet-5-5" and uso["proveedor"] == "simulado" and uso["intentos"] == 1
-    assert uso["version_guia"] == "gamp-guia-0.4"
+    assert uso["version_guia"] == "gamp-guia-0.5"
     assert re.fullmatch(r"[0-9a-f]{12}", uso["version_prompt"])
     assert uso["costo_usd"] == config.costo_usd(uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"])
     assert uso["latencia_ms"] >= 0
@@ -468,3 +468,40 @@ def test_la_salida_trae_piso_y_techo_y_el_prompt_explica_q2_min_max(guia):
     assert err["piso_categoria"] is None and err["techo_categoria"] is None
     assert "Q2_MIN" in clasificador_gamp.texto_sistema(guia)
     assert "siempre" in clasificador_gamp.texto_sistema(guia).split("Formulario")[0]
+
+
+# ------------------------------------------- reintentos (hallazgos H-3 y H-4) y guía 0.5
+def test_sin_dato_con_cita_y_fundamento_vacios_no_provoca_reintento(guia):
+    salida = salida_buena(guia)
+    for fila in salida["respuestas"]:
+        if fila["opcion"] == "sin_dato":
+            fila["fundamento"] = ""
+    p = ProveedorSimulado([salida])
+    r = clasificador_gamp.clasificar(DESCRIPCION, p)
+    assert r["uso"]["intentos"] == 1 and p.llamadas == 1 and r["uso"]["campos_fallidos_intento_1"] == []
+    assert r["resultado"] == "propuesta" and r["categoria_propuesta"] == "3"
+
+
+def test_el_prompt_explica_la_respuesta_barata_sin_dato_y_las_alertas(guia):
+    previo = clasificador_gamp.texto_sistema(guia).split("Formulario")[0]
+    assert "sin_dato" in previo and "vacío" in previo and "fundamento" in previo
+    assert "no aplica" in previo or "no aplican" in previo
+    for alerta in ("AL_PRACTICA", "AL_ORDEN"):
+        assert alerta in previo
+    assert "cuenta única o compartida" in clasificador_gamp.texto_sistema(guia)
+    assert "ignoralo" in previo and "marcá" in previo.lower()
+    assert "{" not in previo
+
+
+def test_el_reintento_recuerda_que_en_sin_dato_los_campos_van_vacios(guia):
+    p = ProveedorSimulado([salida_buena(guia, Q1={"opcion": "otra"}), salida_buena(guia)])
+    clasificador_gamp.clasificar(DESCRIPCION, p)
+    assert "sin_dato" in p.usuarios[1] and "vacíos" in p.usuarios[1]
+
+
+def test_alerta_contestada_si_con_cita_deriva_y_avisa(guia):
+    texto = DESCRIPCION + " Todos los usuarios ingresan con una cuenta compartida del área."
+    p = ProveedorSimulado([salida_buena(guia, AL_PRACTICA={"opcion": "si", "cita": "ingresan con una cuenta compartida del área"})])
+    r = clasificador_gamp.clasificar(texto, p)
+    assert r["resultado"] == "requiere_humano" and r["categoria_propuesta"] == "3"
+    assert [a["codigo"] for a in r["avisos"]] == ["mala_practica"]

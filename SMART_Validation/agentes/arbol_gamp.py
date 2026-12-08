@@ -10,6 +10,8 @@ SIN_DATO = "sin_dato"
 # Niveles de adaptación de Q2, de menor a mayor, y la categoría provisional que da cada uno.
 ORDEN_ADAPTACION = ["sin_mod", "config_basica", "config_avanzada", "codigo"]
 CATEGORIA_POR_ADAPTACION = {"sin_mod": "3", "config_basica": "3", "config_avanzada": "4", "codigo": "5"}
+# Categoría provisional de los tipos de sistema que no pasan por Q2 (una herramienta de uso general es 1).
+CATEGORIA_POR_TIPO = {"plataforma": "1", "a_medida": "5", "herramienta": "1"}
 
 
 def validar_guia(guia: dict) -> dict:
@@ -35,6 +37,22 @@ def validar_guia(guia: dict) -> dict:
         salvo = regla.get("salvo")
         if salvo is not None and salvo.get("pregunta") not in conocidos:
             raise ValueError(f"el salvo de una reclasificación apunta a una pregunta inexistente: {salvo.get('pregunta')}")
+    for p in guia["preguntas"]:
+        cond = p.get("no_resta_si")
+        if cond is not None and cond.get("pregunta") not in conocidos:
+            raise ValueError(f"no_resta_si apunta a una pregunta inexistente: {cond.get('pregunta')}")
+    en_conjuntos = {q for qids in guia["conjuntos"].values() for q in qids}
+    por_id = {p["id"]: p for p in guia["preguntas"]}
+    for alerta in guia.get("alertas", []):
+        q = alerta.get("pregunta")
+        if q not in conocidos:
+            raise ValueError(f"alerta sobre una pregunta inexistente: {q}")
+        if por_id[q]["tipo"] != "si_no" or not por_id[q].get("informativa"):
+            raise ValueError(f"una alerta tiene que ser una pregunta sí/no informativa: {q}")
+        if q in en_conjuntos:
+            raise ValueError(f"una alerta no puede estar en un conjunto de apoyo: {q}")
+        if not alerta.get("codigo") or not alerta.get("mensaje"):
+            raise ValueError(f"la alerta {q} necesita código y mensaje")
     return guia
 
 
@@ -77,7 +95,22 @@ AVISO_COMPONENTE_APARTE = {"codigo": "componente_aparte", "mensaje": (
     "aparte (normalmente categoría 5); la categoría informada corresponde al sistema principal.")}
 
 
+AVISO_EQUIPO_LOGICA = {"codigo": "equipo_logica_a_pedido", "mensaje": (
+    "Equipo con lógica de control escrita a pedido. Hay dos lecturas posibles: categoría 3, si el equipo se recibió "
+    "cerrado y solo se elige un formato, sin poder configurarlo ni salirse de la especificación; o categoría 5, por "
+    "ser software hecho a medida. Lo decide QA.")}
+AVISO_APLICACION_PLATAFORMA = {"codigo": "aplicacion_sobre_plataforma", "mensaje": (
+    "Aplicación propia armada sobre una plataforma comercial sin programar. La plataforma es categoría 1; la "
+    "aplicación construida encima se trata como componente de categoría 5 y se evalúa aparte.")}
+
+
+def _no_resta(pregunta: dict, r: dict) -> bool:
+    cond = pregunta.get("no_resta_si")
+    return cond is not None and r[cond["pregunta"]] == cond["respuesta"]
+
+
 def calcular(respuestas: dict, guia: dict) -> dict:
+    """Categoría, apoyo y avisos a partir de las respuestas; las alertas (preguntas que derivan) se aplican al final."""
     por_id = {p["id"]: p for p in guia["preguntas"]}
     r = {}
     for qid, p in por_id.items():
@@ -85,6 +118,18 @@ def calcular(respuestas: dict, guia: dict) -> dict:
         if valor not in _valores_validos(p):
             raise ValueError(f"valor no permitido para {qid}")
         r[qid] = valor
+    resultado = _calcular(r, guia, por_id)
+    for alerta in guia.get("alertas", []):
+        if r[alerta["pregunta"]] != "si":
+            continue
+        resultado["recorrido"].append(f"{alerta['pregunta']} = si → alerta {alerta['codigo']}: no cambia la categoría, "
+                                      "pero se deriva a una persona")
+        resultado["avisos"].append({"codigo": alerta["codigo"], "mensaje": alerta["mensaje"]})
+        resultado["resultado"] = "requiere_humano"
+    return resultado
+
+
+def _calcular(r: dict, guia: dict, por_id: dict) -> dict:
 
     recorrido: list = []
     apoyo_vacio = {"a_favor": 0, "en_contra": 0, "sin_dato": 0}
@@ -92,6 +137,10 @@ def calcular(respuestas: dict, guia: dict) -> dict:
     q1 = r["Q1"]
     if q1 == SIN_DATO:
         return _humano(None, ["Q1 sin dato → no se puede identificar el tipo de sistema"], ["Q1"], apoyo_vacio)
+    if q1 == "aplicacion_plataforma":
+        recorrido.append("Q1 = aplicacion_plataforma → la plataforma es categoría 1; la aplicación armada encima "
+                         "se trata como componente de categoría 5 y se evalúa aparte → se deriva a una persona")
+        return _humano("1", recorrido, [], apoyo_vacio, [AVISO_APLICACION_PLATAFORMA])
     if q1 in ("software", "equipo"):
         recorrido.append(f"Q1 = {q1} → se evalúa la adaptación")
         q2 = r["Q2"]
@@ -101,8 +150,12 @@ def calcular(respuestas: dict, guia: dict) -> dict:
             return _humano(None, recorrido, ["Q2"], apoyo_vacio, piso=piso, techo=techo)
         actual = CATEGORIA_POR_ADAPTACION[q2]
         recorrido.append(f"Q2 = {q2} → categoría provisional {actual}")
+        if q1 == "equipo" and q2 == "codigo":
+            recorrido.append("Equipo con lógica de control escrita a pedido: puede ser categoría 3 (equipo cerrado del que "
+                             "solo se elige un formato) o 5 (software a medida) → se deriva a una persona, sin categoría propuesta")
+            return _humano(None, recorrido, [], apoyo_vacio, [AVISO_EQUIPO_LOGICA], piso="3", techo="5")
     else:
-        actual = {"plataforma": "1", "a_medida": "5", "herramienta": "3"}[q1]
+        actual = CATEGORIA_POR_TIPO[q1]
         recorrido.append(f"Q1 = {q1} → categoría provisional {actual}")
 
     q3 = r["Q3"]
@@ -162,8 +215,10 @@ def calcular(respuestas: dict, guia: dict) -> dict:
         valor = r[qid]
         if valor == SIN_DATO:
             apoyo["sin_dato"] += 1
-        elif valor == por_id[qid]["apoya"]:
+        elif valor == por_id[qid].get("apoya_en", {}).get(actual, por_id[qid]["apoya"]):
             apoyo["a_favor"] += 1
+        elif _no_resta(por_id[qid], r):
+            continue   # una de las dos vías hacia la categoría: que no se dé la otra no pesa en contra
         else:
             apoyo["en_contra"] += 1
     recorrido.append(f"Categoría {actual}: sobre {len(contadas)} preguntas contadas, {apoyo['a_favor']} respuestas a favor, "
