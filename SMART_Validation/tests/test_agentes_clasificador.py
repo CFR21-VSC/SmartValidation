@@ -277,7 +277,7 @@ def test_importar_el_paquete_no_importa_el_sdk():
 
 
 # --------------------------------------------------------- prompt
-def test_texto_sistema_es_deterministico_y_lista_las_29(guia):
+def test_texto_sistema_es_deterministico_y_lista_todas(guia):
     a = clasificador_gamp.texto_sistema(guia)
     assert a == clasificador_gamp.texto_sistema(guia)
     for p in guia["preguntas"]:
@@ -306,7 +306,7 @@ def test_camino_feliz(guia):
     assert r["faltantes"] == [] and r["recorrido"]
     uso = r["uso"]
     assert uso["modelo"] == "claude-sonnet-5-5" and uso["proveedor"] == "simulado" and uso["intentos"] == 1
-    assert uso["version_guia"] == "gamp-guia-0.5"
+    assert uso["version_guia"] == "gamp-guia-0.6"
     assert re.fullmatch(r"[0-9a-f]{12}", uso["version_prompt"])
     assert uso["costo_usd"] == config.costo_usd(uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"])
     assert uso["latencia_ms"] >= 0
@@ -447,14 +447,12 @@ def test_la_salida_trae_avisos_y_en_errores_van_vacios(guia):
 
 
 def test_validar_salida_exige_todas_las_preguntas_de_la_guia_y_el_esquema_las_lista(guia):
-    nuevas = [p["id"] for p in guia["preguntas"] if p["id"] in ("Q4_7", "Q2_MIN", "Q2_MAX")]
-    assert "Q4_7" in nuevas
     esquema = contrato_gamp.esquema_salida(guia)
     assert esquema["properties"]["respuestas"]["items"]["properties"]["pregunta_id"]["enum"] == [p["id"] for p in guia["preguntas"]]
     s = salida_buena(guia)
-    s["respuestas"] = [f for f in s["respuestas"] if f["pregunta_id"] != "Q4_7"]
+    s["respuestas"] = [f for f in s["respuestas"] if f["pregunta_id"] != "Q4_5"]
     validas, fallidos = contrato_gamp.validar_salida(json.dumps(s), guia, DESCRIPCION)
-    assert fallidos == ["respuestas[Q4_7]"] and len(validas) == len(guia["preguntas"]) - 1
+    assert fallidos == ["respuestas[Q4_5]"] and len(validas) == len(guia["preguntas"]) - 1
 
 
 def test_la_salida_trae_piso_y_techo_y_el_prompt_explica_q2_min_max(guia):
