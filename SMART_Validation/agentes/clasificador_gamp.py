@@ -63,8 +63,10 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         uso["latencia_ms"] = int((time.perf_counter() - inicio) * 1000)
         return uso
 
+    obligatorias = arbol_gamp.preguntas_obligatorias(guia)
     usuario = base
     fallidos: list = []
+    primera = None   # (validas, calculo) del primer intento válido, por si el reintento dirigido no mejora
     for intento in (1, 2):
         uso["intentos"] = intento
         try:
@@ -72,18 +74,38 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
                                    max_tokens=config.MAX_TOKENS_SALIDA[AGENTE],
                                    esfuerzo=config.ESFUERZO_POR_AGENTE[AGENTE])
         except Exception as e:
-            codigo = getattr(e, "codigo", "otro")
-            mensaje = getattr(e, "mensaje", None) or "Falló la consulta al proveedor de IA."
             uso["tokens_entrada"] += int(getattr(e, "tokens_entrada", 0) or 0)   # lo gastado en una respuesta cortada cuenta
             uso["tokens_salida"] += int(getattr(e, "tokens_salida", 0) or 0)
+            if primera:   # el reintento dirigido es una mejora opcional: si falla, se queda el primer resultado válido
+                validas, calculo = primera
+                break
+            codigo = getattr(e, "codigo", "otro")
+            mensaje = getattr(e, "mensaje", None) or "Falló la consulta al proveedor de IA."
             return _resultado("error_proveedor", uso=cerrar(),
                               error={"codigo": codigo, "mensaje": mensaje, "campos_fallidos": []})
         uso["tokens_entrada"] += resp.tokens_entrada
         uso["tokens_salida"] += resp.tokens_salida
         validas, fallidos = contrato_gamp.validar_salida(resp.texto, guia, texto)
+        if primera:   # segunda llamada = reintento dirigido por obligatorias en sin_dato
+            if fallidos:
+                validas, calculo = primera
+            else:
+                calculo = arbol_gamp.calcular({q: f["opcion"] for q, f in validas.items()}, guia)
+            break
         if intento == 1:
             uso["campos_fallidos_intento_1"] = list(fallidos)   # qué falló al primer intento, aunque el reintento salga bien
         if not fallidos:
+            calculo = arbol_gamp.calcular({q: f["opcion"] for q, f in validas.items()}, guia)
+            sin_contestar = [q for q in calculo["faltantes"] if q in obligatorias]   # solo las que el recorrido necesitó
+            if intento == 1 and sin_contestar:
+                primera = (validas, calculo)
+                uso["campos_fallidos_intento_1"] = [f"respuestas[{q}].obligatoria_sin_dato" for q in sin_contestar]
+                usuario = (base + "\n\nDejaste sin contestar estas preguntas obligatorias: " + ", ".join(sin_contestar)
+                           + f". Contestá de nuevo las {len(guia['preguntas'])} preguntas, manteniendo lo ya contestado. "
+                           "Para esas preguntas, contestá con la cita copiada textual de la descripción si ella permite "
+                           "responderlas; confirmá sin_dato solo si de verdad no se puede saber a partir de la descripción "
+                           "(con sin_dato la cita y el fundamento pueden ir vacíos).")
+                continue
             break
         usuario = (base + "\n\nTu respuesta anterior tuvo campos inválidos: " + ", ".join(fallidos)
                    + f". Contestá de nuevo las {len(guia['preguntas'])} preguntas corrigiéndolos; la cita debe copiarse textual de la descripción; con sin_dato la cita y el fundamento pueden ir vacíos.")
@@ -92,7 +114,6 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
             "codigo": "contrato", "mensaje": "El modelo no devolvió un formulario válido; derivar a QA.",
             "campos_fallidos": fallidos})
 
-    calculo = arbol_gamp.calcular({q: f["opcion"] for q, f in validas.items()}, guia)
     return _resultado(calculo["resultado"], categoria=calculo["categoria"],
                       respuestas=[validas[p["id"]] for p in guia["preguntas"]],
                       recorrido=calculo["recorrido"], faltantes=calculo["faltantes"], apoyo=calculo["apoyo"],
