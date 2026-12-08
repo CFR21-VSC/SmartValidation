@@ -248,6 +248,8 @@ _f("R56i", "POST", "re:_RE_PROJ_AG_CONSENT", "accion", "/api/projects/{P}/agente
    {"version": "1"}, esperado=_ESP_CONSENT)
 _f("R56j", "DELETE", "re:_RE_PROJ_AG_CONSENT", "accion", "/api/projects/{P}/agentes/consentimiento", None,
    esperado=_ESP_CONSENT)
+# Estado del panel: ver_proyecto; a quien no tiene usar_ia le contesta 200 con permitido false.
+_f("R56k", "GET", "re:_RE_PROJ_AG_ESTADO", "accion", "/api/projects/{P}/agentes/estado", "ver_proyecto")
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

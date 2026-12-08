@@ -1,6 +1,7 @@
 """Descripción del sistema guardada en el proyecto (columna projects.descripcion_sistema).
 El texto nunca se registra: quien llama solo deja largo y huella (D-012)."""
 import hashlib
+import re
 from datetime import datetime, timezone
 
 from . import config
@@ -70,3 +71,22 @@ def dar_consentimiento(db, project_id: str, usuario: str, version: str) -> bool:
 def retirar_consentimiento(db, project_id: str) -> None:
     db.execute("UPDATE projects SET ia_consent_usuario = NULL, ia_consent_en = NULL, ia_consent_version = NULL "
                "WHERE id = ?", (project_id,))
+
+
+# ------------------------------------------------------------------ categoría GAMP vigente
+def normalizar_gamp(valor):
+    """«GAMP 4», «4», «Cat 4», «gamp4» -> «GAMP 4». Fuera de 1/3/4/5 (o ilegible) -> None."""
+    if valor is None:
+        return None
+    m = re.fullmatch(r"\s*(?:gamp|cat(?:egor[ií]a)?)?\s*(\d)\s*", str(valor), re.IGNORECASE)
+    if not m or m.group(1) not in ("1", "3", "4", "5"):
+        return None
+    return f"GAMP {m.group(1)}"
+
+
+def categoria_vigente(db, project_id: str) -> dict:
+    fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en FROM projects WHERE id = ?",
+                      (project_id,)).fetchone()
+    if not fila:
+        return {"vigente": None, "origen": None, "decidida_por": None, "decidida_en": None}
+    return {"vigente": normalizar_gamp(fila[0]), "origen": fila[1], "decidida_por": fila[2], "decidida_en": fila[3]}

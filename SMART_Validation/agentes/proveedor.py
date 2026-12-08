@@ -125,3 +125,13 @@ def crear_proveedor(api_key: str, es_produccion: bool):
                 raise ErrorProveedor("otro", "El guion simulado no se pudo leer.") from None
             return ProveedorSimulado(guion)
     return ProveedorAnthropic(api_key)
+
+
+def disponible(api_key: str, es_produccion: bool) -> bool:
+    """True si hay clave, o si no es producción y AGENTES_GUION apunta a un archivo. No lee el guion ni crea el proveedor."""
+    if isinstance(api_key, str) and api_key.strip():
+        return True
+    if es_produccion:
+        return False
+    ruta = os.environ.get("AGENTES_GUION", "").strip()
+    return bool(ruta) and os.path.isfile(ruta)

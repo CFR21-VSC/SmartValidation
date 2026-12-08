@@ -1686,6 +1686,7 @@ _RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp
 _RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
 _RE_PROJ_AG_CONSENT = re.compile(r'^/api/projects/([^/]+)/agentes/consentimiento$')
+_RE_PROJ_AG_ESTADO = re.compile(r'^/api/projects/([^/]+)/agentes/estado$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -7452,6 +7453,42 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al leer las corridas."})
         return self._send_json(200, {"ok": True, "corridas": corridas})
 
+    def _api_agentes_estado(self, proj_id, user):
+        """GET /api/projects/{id}/agentes/estado -- lo primero que pide el panel. Permiso: ver_proyecto. `permitido` es usar_ia
+        en este proyecto; `puede` suma agentes encendidos y proveedor disponible. Las secciones de trabajo (descripcion,
+        consentimiento, ultima_corrida, topes) solo van a quien tiene permitido; nunca se devuelve el texto de la descripcion."""
+        db = _get_db()
+        if not self._exigir(db, user, "ver_proyecto", proj_id):
+            return
+        try:
+            permitido = autorizado(db, user, "usar_ia", proj_id)
+            encendido = _agentes_encendidos()
+            hay_proveedor = _ag_proveedor.disponible(_get_api_key(), config._IS_PROD)
+            puede = permitido and encendido and hay_proveedor
+            motivo = None if puede else ("sin_permiso" if not permitido else "apagado" if not encendido else "sin_clave")
+            resp = {"ok": True, "permitido": permitido, "puede": puede, "motivo_no": motivo,
+                    "categoria": _ag_proyecto.categoria_vigente(db, proj_id)}
+            if permitido:
+                texto = _ag_proyecto.leer_descripcion(db, proj_id)
+                cons = _ag_proyecto.estado_consentimiento(db, proj_id)
+                corridas = _ag_bitacora.listar(db, proj_id, 1)
+                u = corridas[0] if corridas else None
+                resp["descripcion"] = {"presente": bool(texto), "chars": len(texto or ""),
+                                       "sha256": _ag_proyecto.huella(texto) if texto else None,
+                                       "minimo": config_agentes.DESCRIPCION_MIN, "maximo": config_agentes.DESCRIPCION_MAX}
+                resp["consentimiento"] = {"dado": cons["dado"], "vigente": cons["vigente"],
+                                          "version_actual": _ag_proyecto.CONSENTIMIENTO_VERSION,
+                                          "texto": _ag_proyecto.CONSENTIMIENTO_TEXTO,
+                                          "usuario": cons["usuario"], "en": cons["en"]}
+                resp["ultima_corrida"] = None if u is None else {
+                    "id": u["id"], "resultado": u["resultado"], "categoria_propuesta": u["categoria_propuesta"],
+                    "entrada_sha256": u["entrada_sha256"], "creado_en": u["creado_en"], "decision": u["decision"]}
+                resp["topes"] = {"por_minuto": _MAX_AI_PER_MIN, "por_usuario_dia": _AI_DAILY_LIMIT_PER_USER}
+        except Exception as e:
+            print(f"[AGENTES] Error al armar el estado: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al leer el estado de los agentes."})
+        return self._send_json(200, resp)
+
     def _exigir_descripcion(self, db, user, accion, proj_id):
         """Las dos rutas de la descripcion exigen ademas leer_documentos: el superadministrador no trabaja dentro de los
         proyectos (D-034). Devuelve False si ya se respondio."""
@@ -9178,6 +9215,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_CORRIDAS.match(path)
         if m:
             return self._api_agentes_corridas(m.group(1), user)
+        m = _RE_PROJ_AG_ESTADO.match(path)
+        if m:
+            return self._api_agentes_estado(m.group(1), user)
         m = _RE_PROJ_DESCRIPCION.match(path)
         if m:
             return self._api_proyecto_descripcion_get(m.group(1), user)
