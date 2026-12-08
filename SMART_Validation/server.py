@@ -43,7 +43,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
-from agentes import bitacora as _ag_bitacora, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import config as config_agentes, bitacora as _ag_bitacora,clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 
 try:
     import r2_adapter as _r2
@@ -1676,9 +1676,16 @@ _RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
 _RE_PROJ_MARCA_BLANCA = re.compile(r'^/api/projects/([^/]+)/marca-blanca$')
 _AGENTES_MAX_BODY = 64 * 1024   # tope del cuerpo de las rutas de agentes
 _AGENTES_INVALIDAS_POR_DIA = 30  # entradas invalidas que se registran por usuario y dia; las siguientes solo reciben el 400
+
+
+def _agentes_encendidos():
+    """AI_ENABLED y AGENTES_HABILITADOS (sin la variable: encendido fuera de produccion, apagado en produccion).
+    config._IS_PROD se lee siempre del modulo, nunca por copia."""
+    return _AI_ENABLED and config_agentes.habilitados(config._IS_PROD)
 _RE_PROJ_AG_GAMP = re.compile(r'^/api/projects/([^/]+)/agentes/clasificador-gamp$')
 _RE_PROJ_AG_CORRIDAS = re.compile(r'^/api/projects/([^/]+)/agentes/corridas$')
 _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/]+)/decision$')
+_RE_PROJ_AG_CONSENT = re.compile(r'^/api/projects/([^/]+)/agentes/consentimiento$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -7338,8 +7345,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         ip = self._get_client_ip()
         if not _rate_limit(_AI_ATTEMPTS, ip, _MAX_AI_PER_MIN):
             return self._send_json(429, {"ok": False, "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
-        if not _AI_ENABLED:
-            return self._send_json(503, {"ok": False, "error": "La generación está deshabilitada en este servidor."})
+        if not _agentes_encendidos():
+            return self._send_json(503, {"ok": False, "reason": "agentes_apagados",
+                                         "error": "La generación está deshabilitada en este servidor."})
+        try:
+            consentimiento = _ag_proyecto.estado_consentimiento(db, proj_id)
+        except Exception as e:
+            print(f"[AGENTES] Error al leer el consentimiento: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente."})
+        if not consentimiento["vigente"]:   # falla cerrada: sin consentimiento de la version actual no sale nada
+            return self._send_json(403, {"ok": False, "reason": "sin_consentimiento",
+                                         "error": "Falta el consentimiento de este proyecto para enviar la descripción del sistema."})
         data = self._leer_cuerpo_agentes({"campo": "descripcion_sistema"})
         if data is None:
             return
@@ -7486,6 +7502,64 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar la descripción."})
         return self._send_json(200, {"ok": True, "chars": len(texto or ""),
                                      "sha256": _ag_proyecto.huella(texto) if texto else None})
+
+    def _api_agente_consentimiento_dar(self, proj_id, user):
+        """POST /api/projects/{id}/agentes/consentimiento {version} -> {ok, consentimiento}. Permiso: usar_ia +
+        editar_datos_proyecto. Solo vale la version vigente del texto (400 version_distinta). La auditoria lleva
+        usuario y version, nunca texto."""
+        db = _get_db()
+        if not self._exigir(db, user, "usar_ia"):
+            return
+        if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        data = self._leer_cuerpo_agentes()
+        if data is None:
+            return
+        version = data.get("version") if isinstance(data, dict) else None
+        if not isinstance(version, str) or version != _ag_proyecto.CONSENTIMIENTO_VERSION:
+            return self._send_json(400, {"ok": False, "reason": "version_distinta", "campo": "version",
+                                         "version_actual": _ag_proyecto.CONSENTIMIENTO_VERSION,
+                                         "error": "La versión del consentimiento no es la vigente."})
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN IMMEDIATE")
+            _ag_proyecto.dar_consentimiento(db, proj_id, user.get("u"), version)
+            if not _auditar(db, user, "agente_consentimiento", proj_id, None,
+                            f"Consentimiento para enviar la descripción al proveedor de IA. Versión {version}.",
+                            self._get_client_ip()):
+                db.execute("ROLLBACK")   # sin auditoria no se guarda: falla cerrada
+                return self._send_json(500, {"ok": False, "error": "Error interno al guardar el consentimiento."})
+            estado = _ag_proyecto.estado_consentimiento(db, proj_id)
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al guardar el consentimiento: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar el consentimiento."})
+        return self._send_json(200, {"ok": True, "consentimiento": estado})
+
+    def _api_agente_consentimiento_retirar(self, proj_id, user):
+        """DELETE /api/projects/{id}/agentes/consentimiento. Permiso: usar_ia + editar_datos_proyecto. No borra corridas."""
+        db = _get_db()
+        if not self._exigir(db, user, "usar_ia"):
+            return
+        if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN IMMEDIATE")
+            anterior = _ag_proyecto.estado_consentimiento(db, proj_id)
+            _ag_proyecto.retirar_consentimiento(db, proj_id)
+            if not _auditar(db, user, "agente_consentimiento_retirado", proj_id, None,
+                            f"Consentimiento retirado. Versión {anterior['version'] or '-'}.", self._get_client_ip()):
+                db.execute("ROLLBACK")
+                return self._send_json(500, {"ok": False, "error": "Error interno al retirar el consentimiento."})
+            estado = _ag_proyecto.estado_consentimiento(db, proj_id)
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[AGENTES] Error al retirar el consentimiento: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al retirar el consentimiento."})
+        return self._send_json(200, {"ok": True, "consentimiento": estado})
 
     def _api_agente_decision(self, proj_id, corrida_id, user):
         """POST /api/projects/{id}/agentes/corridas/{corrida}/decision {decision, categoria_final, motivo} -- decision humana
@@ -9310,6 +9384,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_DECISION.match(path)
         if m:
             return self._api_agente_decision(m.group(1), m.group(2), user)
+        m = _RE_PROJ_AG_CONSENT.match(path)
+        if m:
+            return self._api_agente_consentimiento_dar(m.group(1), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)
@@ -9929,6 +10006,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_MEMBER_ONE.match(path)
         if m:
             return self._api_project_member_remove(m.group(1), m.group(2), user)
+        m = _RE_PROJ_AG_CONSENT.match(path)
+        if m:
+            return self._api_agente_consentimiento_retirar(m.group(1), user)
         m = _RE_PROJ_ID.match(path)
         if m:
             return self._api_project_delete(m.group(1), user)

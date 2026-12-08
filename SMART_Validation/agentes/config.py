@@ -15,6 +15,15 @@ CITA_MIN, CITA_MIN_PALABRAS = 15, 3             # una cita con menos que esto no
 MAX_CAMPOS_FALLIDOS = 60
 
 
+def habilitados(es_produccion: bool) -> bool:
+    """Interruptor AGENTES_HABILITADOS. Sin la variable: encendido fuera de producción, apagado en producción.
+    Un valor que no se reconoce apaga (falla cerrada)."""
+    valor = os.environ.get("AGENTES_HABILITADOS", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
 def modelo_de(agente: str) -> str:
     """El modelo de la tabla; la variable AGENTE_<AGENTE>_MODELO lo cambia solo si el valor está permitido."""
     cambio = os.environ.get(f"AGENTE_{agente.upper()}_MODELO", "").strip()

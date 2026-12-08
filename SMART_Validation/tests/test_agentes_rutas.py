@@ -14,6 +14,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ import requests
 from _permisos_helper import _con, cookie_para, dar_acceso, sembrar_proyecto, sembrar_usuario
 from test_hallazgos_servidor import Srv
 from test_agentes_clasificador import DESCRIPCION, salida_buena
-from agentes import arbol_gamp, bitacora, clasificador_gamp
+from agentes import arbol_gamp, bitacora, clasificador_gamp, proyecto
 from agentes import proveedor
 from agentes.proveedor import ProveedorSimulado
 
@@ -50,6 +51,14 @@ def _servidor(guion, **env):
     for u in ("adm_a", "ana_a", "aud_a"):
         dar_acceso(s.db_path, u, P1)
     dar_acceso(s.db_path, "adm_a", P2)
+    con = _con(s.db_path)   # consentimiento vigente en los dos proyectos: correr lo exige
+    try:
+        for p in (P1, P2):
+            con.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en=?, ia_consent_version=? WHERE id=?",
+                        (datetime.now(timezone.utc).isoformat(), proyecto.CONSENTIMIENTO_VERSION, p))
+        con.commit()
+    finally:
+        con.close()
     # adm_b: administrador sin acceso a ningun proyecto
     return s, d
 
@@ -731,10 +740,17 @@ def test_servidor_en_produccion_con_guion_avisa_y_no_usa_el_simulado(guia):
         ruta = Path(d) / "guion.json"
         ruta.write_text(json.dumps([salida_buena(guia)]), encoding="utf-8")
         s = Srv(d, ENV="production", AUTH_SECRET_KEY=SECRET, AUDIT_HMAC_KEY="h" * 40, AGENTES_GUION=str(ruta),
-                ANTHROPIC_API_KEY="")
+                ANTHROPIC_API_KEY="", AGENTES_HABILITADOS="true")   # en produccion sin la variable los agentes estan apagados
         sembrar_usuario(s.db_path, "adm_a", "admin")
         sembrar_proyecto(s.db_path, P1, "Proyecto prod", creado_por="adm_a")
         dar_acceso(s.db_path, "adm_a", P1)
+        con = _con(s.db_path)
+        try:
+            con.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en=?, ia_consent_version=? WHERE id=?",
+                        (datetime.now(timezone.utc).isoformat(), proyecto.CONSENTIMIENTO_VERSION, P1))
+            con.commit()
+        finally:
+            con.close()
         salida = s.output()
         assert salida.count("AGENTES_GUION") == 1 and "se ignora" in salida
         r = correr(s, P1, {"descripcion_sistema": DESCRIPCION})

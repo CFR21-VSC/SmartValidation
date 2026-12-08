@@ -241,6 +241,13 @@ _f("R56f", "POST", "re:_RE_PROJ_AG_DECISION", "accion", "/api/projects/{P}/agent
 _f("R56g", "GET", "re:_RE_PROJ_DESCRIPCION", "accion", "/api/projects/{P}/descripcion", "leer_documentos")
 _f("R56h", "PUT", "re:_RE_PROJ_DESCRIPCION", "accion", "/api/projects/{P}/descripcion", "leer_documentos",
    {"descripcion_sistema": None})
+# Consentir y retirar: usar_ia + editar_datos_proyecto (acción compuesta, como R56e).
+_ESP_CONSENT = {"SA": "SA", "ADM": "OK", "ADM_NO": "404", "ANA": "403", "ANA_NO": "403", "AUD": "403", "AUD_NO": "403",
+                "CLI": "401", "RARO": "403", "ANON": "401"}
+_f("R56i", "POST", "re:_RE_PROJ_AG_CONSENT", "accion", "/api/projects/{P}/agentes/consentimiento", None,
+   {"version": "1"}, esperado=_ESP_CONSENT)
+_f("R56j", "DELETE", "re:_RE_PROJ_AG_CONSENT", "accion", "/api/projects/{P}/agentes/consentimiento", None,
+   esperado=_ESP_CONSENT)
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})
