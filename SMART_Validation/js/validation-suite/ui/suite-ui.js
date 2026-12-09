@@ -30,6 +30,12 @@
         return { type: String(ctx.type).toUpperCase(), code: ctx.code || '' };
     };
 
+    /** true si el editor está a la vista (se lee del atributo, sin forzar un recálculo de estilos). */
+    global.vsEditorVisible = function () {
+        const modal = document.getElementById('modalValidationSuite');
+        return !!modal && modal.style.display === 'block';
+    };
+
     /** Avisa a otras partes de la pantalla (el panel Agentes) que cambió el documento abierto. */
     function vsAnunciarDocumento() {
         global.dispatchEvent(new CustomEvent('vs:documento-abierto', { detail: global.vsDocumentoAbierto() }));
@@ -857,6 +863,7 @@
         const modal = document.getElementById('modalValidationSuite');
         if (modal) modal.style.display = 'none';
         vsAnunciarDocumento();
+        global.dispatchEvent(new CustomEvent('vs:documento-cerrado'));
         // No limpiar el editor, asi el usuario no pierde su trabajo
     };
 

@@ -18,6 +18,8 @@
     'use strict';
 
     const STORAGE_KEY = 'smartValidation.agentsPanel.collapsed';
+    const ANCHO_MIN_EDITOR = 1100;     // ancho mínimo que se quiere para el editor de documentos con el panel abierto
+    const ANCHO_ABIERTO = 320, ANCHO_SIN_PANEL = 960;   // ancho del panel abierto; por debajo de 960 px no se ve
     const ANCHO_MIN_DOCUMENTO = 700;   // si el área de trabajo queda más angosta, abrir un panel cierra el otro
     const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -357,17 +359,48 @@
         try { return localStorage.getItem(STORAGE_KEY) !== '0'; } catch (e) { return true; }
     }
 
-    function setCollapsed(collapsed) {
+    function setCollapsed(collapsed, recordar) {
         panel.classList.toggle('collapsed', collapsed);
         btn.title = collapsed ? 'Mostrar agentes' : 'Ocultar agentes';
         btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        try { localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0'); } catch (e) { /* sin storage: no se recuerda */ }
+        if (recordar !== false) { try { localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0'); } catch (e) { /* sin storage: no se recuerda */ } }
+        sincronizarConEditor();
+    }
+
+    // ── Panel junto al editor de documentos ───────────────────────────────
+    // Con el editor abierto (pantalla ancha) el panel se pone fijo a la derecha, a pantalla completa, y el editor
+    // termina donde empieza el panel. El css mide el ancho que cede el editor según las clases vs-con-panel y vs-panel-plegado del body.
+
+    function editorAbierto() { return typeof window.vsEditorVisible === 'function' && window.vsEditorVisible(); }
+
+    function sincronizarConEditor() {
+        if (!panel) return;
+        const activo = editorAbierto() && !panel.hidden && !document.documentElement.classList.contains('sv-embed');
+        document.body.classList.toggle('vs-con-panel', activo);
+        document.body.classList.toggle('vs-panel-plegado', activo && panel.classList.contains('collapsed'));
+    }
+
+    let editorEstabaAbierto = false;
+
+    /** Al abrir el editor, si con el panel abierto le quedara poco ancho, el panel arranca plegado (sin tocar la preferencia guardada). */
+    function alCambiarEditor() {
+        const abierto = editorAbierto();
+        if (abierto && !editorEstabaAbierto && panel && !panel.hidden && window.innerWidth > ANCHO_SIN_PANEL &&
+            window.innerWidth - ANCHO_ABIERTO < ANCHO_MIN_EDITOR && !panel.classList.contains('collapsed')) setCollapsed(true, false);
+        if (!abierto && editorEstabaAbierto && panel) {
+            const plegar = isCollapsedPref();   // al cerrar vuelve a lo que el usuario dejó guardado
+            const abrirDeNuevo = !plegar && panel.classList.contains('collapsed');
+            setCollapsed(plegar, false);
+            if (abrirDeNuevo) cederEspacio();
+        }
+        editorEstabaAbierto = abierto;
+        sincronizarConEditor();
     }
 
     /** Si al abrir este panel el área de trabajo queda muy angosta, se cierra Conclusiones. */
     function cederEspacio() {
         setTimeout(function () {
-            if (panel.classList.contains('collapsed')) return;
+            if (panel.classList.contains('collapsed') || editorAbierto()) return;
             const main = document.querySelector('.app-main');
             const conclusiones = document.getElementById('conclusionsPanel');
             const botonConclusiones = document.getElementById('btnToggleConclusions');
@@ -1037,8 +1070,9 @@
 
     function render() {
         // Solo se oculta si el usuario no tiene permiso (o no hay estado): apagado o sin clave se explican en el panel.
-        if (!estado || estado.permitido !== true) { panel.hidden = true; return; }
+        if (!estado || estado.permitido !== true) { panel.hidden = true; sincronizarConEditor(); return; }
         panel.hidden = false;
+        sincronizarConEditor();
         const agente = agenteDeEtapa(etapaActual());
         if (!agente) {
             body.replaceChildren(el('p', 'ap-vacio', 'Esta etapa no tiene agente'));
@@ -1091,7 +1125,8 @@
         body = document.getElementById('agentsPanelBody');
         btn = document.getElementById('btnToggleAgents');
         btn.addEventListener('click', alternar);
-        window.addEventListener('vs:documento-abierto', function () { if (estado) render(); });
+        window.addEventListener('vs:documento-abierto', function () { alCambiarEditor(); if (estado) render(); });
+        window.addEventListener('vs:documento-cerrado', alCambiarEditor);
         // Un guardado de la ficha terminó y el servidor dice con qué categoría quedó el proyecto: si hay una decisión, manda el servidor.
         window.addEventListener('vs:categoria-gamp', function (ev) {
             const d = ev && ev.detail;

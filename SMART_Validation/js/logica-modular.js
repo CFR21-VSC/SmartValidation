@@ -532,7 +532,7 @@ function _updatePendingSyncIndicator(count, soloImagenes) {
 function _crearIndicadorPendientes() {
     const el = document.createElement('div');
     el.id = '_pendingSyncIndicator';
-    el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;cursor:pointer;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
+    el.style.cssText = 'position:fixed;bottom:20px;right:calc(20px + var(--ap-ancho-ocupado, 0px));background:var(--sv-atencion);color:var(--sv-superficie);padding:8px 14px;border-radius:20px;font-size:13px;font-weight:600;z-index:99985;cursor:pointer;box-shadow:0 2px 10px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
     el.setAttribute('role', 'button');
     el.tabIndex = 0;
     el.addEventListener('click', () => _alternarBandeja());
@@ -591,7 +591,7 @@ function _repintarBandeja(abrir) {
         panel.id = '_bandejaSalida';
         panel.setAttribute('role', 'dialog');
         panel.setAttribute('aria-label', 'Bandeja de salida: imágenes sin enviar');
-        panel.style.cssText = 'position:fixed;bottom:64px;right:20px;width:min(440px,calc(100vw - 40px));max-height:60vh;overflow:auto;background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-top:3px solid var(--sv-dorado);border-radius:8px;padding:12px 14px;font-size:13px;z-index:99986;box-shadow:0 6px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
+        panel.style.cssText = 'position:fixed;bottom:64px;right:calc(20px + var(--ap-ancho-ocupado, 0px));width:min(440px,calc(100vw - 40px));max-height:60vh;overflow:auto;background:var(--sv-superficie);color:var(--sv-texto);border:1px solid var(--sv-linea);border-top:3px solid var(--sv-dorado);border-radius:8px;padding:12px 14px;font-size:13px;z-index:99986;box-shadow:0 6px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);';
         document.body.appendChild(panel);
     }
     panel.textContent = '';
@@ -9983,7 +9983,7 @@ const AEX_IMG_OBJETIVO_BYTES = 50 * 1024;
         let aviso = null;
         if (lista.length > 20) {
             aviso = document.createElement('div');
-            aviso.style.cssText = 'position:fixed;top:16px;right:16px;z-index:100001;background:var(--sv-marino);color:var(--sv-superficie);padding:12px 18px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);border-left:4px solid var(--sv-dorado);';
+            aviso.style.cssText = 'position:fixed;top:16px;right:calc(16px + var(--ap-ancho-ocupado, 0px));z-index:100001;background:var(--sv-marino);color:var(--sv-superficie);padding:12px 18px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px color-mix(in srgb, var(--sv-marino) 35%, transparent);border-left:4px solid var(--sv-dorado);';
             aviso.textContent = 'Preparando imágenes del PDF… 0/' + lista.length;
             document.body.appendChild(aviso);
         }

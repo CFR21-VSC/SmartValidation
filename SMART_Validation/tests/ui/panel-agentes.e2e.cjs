@@ -125,6 +125,66 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await p.close();
     }
 
+    // ── El editor de documentos deja lugar al panel (pantalla ancha) ──
+    {
+      const CAP_EDITOR = process.env.SV_CAPTURA_EDITOR || '';   // carpeta de las capturas del editor con el panel
+      const p = await abrir(s.base, '/index.html');
+      await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);   // preferencia guardada: abierto
+      await p.setViewportSize({ width: 1700, height: 950 });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await hasta(() => p.evaluate(() => { const e = document.getElementById('agentsPanel'); return e && !e.hidden; }), 30000);
+      await hasta(() => p.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
+      await esperar(1500);
+      const bordes = () => p.evaluate(() => {
+        const m = document.getElementById('modalValidationSuite').getBoundingClientRect(), a = document.getElementById('agentsPanel').getBoundingClientRect();
+        return { mr: m.right, ml: m.left, mw: m.width, pl: a.left, pw: a.width, pt: a.top, pb: a.bottom, vw: window.innerWidth, vh: window.innerHeight };
+      });
+      const cerrarEditor = async () => { await p.evaluate(() => { closeValidationSuite(); vsClearEditor(); }); await esperar(500); };
+      await abrirDoc(p, 'HLRA'); await esperar(700);
+      let b = await bordes();
+      ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 320, `(editor 1700) con el panel abierto el editor termina donde empieza el panel (${b.mr} / ${b.pl}, ancho ${b.pw})`);
+      ok(b.pt <= 0 && Math.round(b.pb) === b.vh && b.pl + b.pw >= b.vw - 1, '(editor 1700) el panel ocupa todo el alto y queda pegado a la derecha');
+      ok(await p.evaluate(() => { const a = document.getElementById('agentsPanel'), r = a.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && a.contains(e); }), '(editor 1700) el panel esta por encima y recibe los clics');
+      ok(await p.evaluate(() => getComputedStyle(document.getElementById('agentsPanel')).zIndex === getComputedStyle(document.getElementById('modalValidationSuite')).zIndex), '(editor 1700) el panel esta al mismo nivel que el editor');
+      ok(await p.evaluate(() => { const r = document.getElementById('modalValidationSuite').getBoundingClientRect(); const e = document.elementFromPoint(r.right - 4, r.top + 200); return !!e && document.getElementById('modalValidationSuite').contains(e); }), '(editor 1700) en el borde del editor no se ve la aplicacion de abajo');
+      if (CAP_EDITOR) await p.screenshot({ path: path.join(CAP_EDITOR, 'editor-con-panel-abierto.png') });
+      await p.click('#btnToggleAgents'); await esperar(600);
+      b = await bordes();
+      ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 40, `(editor 1700) plegado el editor cede 40 px (${b.mr} / ${b.pl}, ancho ${b.pw})`);
+      ok(await p.evaluate((k) => localStorage.getItem(k), CLAVE) === '1', '(editor 1700) plegar a mano se recuerda');
+      if (CAP_EDITOR) await p.screenshot({ path: path.join(CAP_EDITOR, 'editor-con-panel-plegado.png') });
+      await p.click('#btnToggleAgents'); await esperar(600);
+      b = await bordes();
+      ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 320, '(editor 1700) al reabrirlo el editor vuelve a ceder 320 px');
+      await cerrarEditor();
+      ok(await p.evaluate(() => { const a = document.getElementById('agentsPanel'); return getComputedStyle(a).position !== 'fixed' && !document.body.classList.contains('vs-con-panel') && !a.classList.contains('collapsed'); }), '(editor 1700) al cerrar el editor el panel vuelve a su lugar y a su estado');
+
+      // 1300 px: con el panel abierto al editor le quedarian menos de 1100 px, el panel arranca plegado y la preferencia no cambia.
+      await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
+      await p.setViewportSize({ width: 1300, height: 900 }); await esperar(400);
+      await abrirDoc(p, 'HLRA'); await esperar(700);
+      b = await bordes();
+      ok(await p.evaluate(() => document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1300) el panel arranca plegado');
+      ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 40, '(editor 1300) el editor cede 40 px');
+      ok(await p.evaluate((k) => localStorage.getItem(k), CLAVE) === '0', '(editor 1300) la preferencia guardada no cambia');
+      await p.click('#btnToggleAgents'); await esperar(600);
+      b = await bordes();
+      ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 320, '(editor 1300) se puede abrir igual');
+      await p.click('#btnToggleAgents'); await esperar(400);
+      await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
+      await cerrarEditor();
+      ok(await p.evaluate(() => !document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1300) al cerrar vuelve a la preferencia guardada (abierto)');
+
+      // 900 px: el panel no se ve y el editor ocupa todo el ancho.
+      await p.setViewportSize({ width: 900, height: 900 }); await esperar(400);
+      await abrirDoc(p, 'HLRA'); await esperar(700);
+      b = await bordes();
+      ok(Math.round(b.ml) === 0 && Math.round(b.mw) === b.vw, `(editor 900) el editor ocupa todo el ancho (${b.mw} de ${b.vw})`);
+      ok(await p.evaluate(() => getComputedStyle(document.getElementById('agentsPanel')).display === 'none'), '(editor 900) el panel esta oculto');
+      await cerrarEditor();
+      await p.close();
+    }
+
     // ── Tarjetas de descripcion y consentimiento (proyecto nuevo, sin descripcion) ──
     const TEXTO_BASE = fs.readFileSync(descripcion, 'utf8');
     const TEXTO = '<b>x</b> ' + TEXTO_BASE;   // el HTML pegado debe verse como texto
