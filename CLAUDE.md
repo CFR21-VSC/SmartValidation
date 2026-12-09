@@ -47,6 +47,17 @@ Antes de entregar el JSON, verificar:
 
 ---
 
+## REGLA CRÍTICA — Seguridad
+
+Antes de dar por terminada cualquier tarea que toque endpoints, auth/sesiones/firmas, SQL,
+uploads/R2, frontend que llame a la API, config/.env, deploy o dependencias, aplicar el skill
+`security-checklist` (global, en `~/.claude/skills/`) en modo **review** sobre el cambio, usando el
+mapa específico de este proyecto en `.claude/security-stack.md`.
+Corregir los FAIL propios antes de entregar. Para auditoría completa del repo usar el agente
+`security-auditor` (read-only).
+
+---
+
 ## Arquitectura del sistema
 
 ```

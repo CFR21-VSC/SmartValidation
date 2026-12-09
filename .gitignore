@@ -44,3 +44,37 @@ memory/
 node_modules/
 test-results/
 playwright-report/
+
+# ── Material de clientes y evidencias (nunca va al repo) ──────────────────────
+EMARA/
+capturas/
+scratchpad_img/
+
+# ── Documentos, comprimidos, respaldos y claves (por tipo de archivo) ─────────
+# Si algún día hace falta subir uno legítimo, se agrega una excepción puntual.
+*.pdf
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.zip
+*.7z
+*.rar
+*.sql
+!SMART_Validation/suite-revision-firmas/app/schema.sql
+*.dump
+*.bak
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ── Carpetas de trabajo y proyectos ajenos ────────────────────────────────────
+.worktrees/
+.superpowers/
+.claude/skills/
+.claude/worktrees/
+cleaning-validation-suite/
+cleanup-review/
+security-review/
