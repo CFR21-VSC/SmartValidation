@@ -136,24 +136,24 @@ function showToast(msg, isError) {
 /**
  * Modo claro/oscuro — preferencia por navegador (localStorage), no por usuario del backend.
  * El valor real ya se aplica antes de este script (ver el inline <script> en el <head> de
- * cada página, que evita el flash de tema oscuro antes de que cargue api.js). Acá solo se
+ * cada página, que evita el flash de tema antes de que cargue api.js). Acá solo se
  * conecta el botón de la topbar para poder cambiarlo.
  */
 function initThemeToggle() {
     const btn = document.getElementById('theme-toggle-btn');
     if (!btn) return;
     const paint = () => {
-        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        const isLight = document.documentElement.getAttribute('data-theme') !== 'dark';
         btn.textContent = isLight ? '🌙' : '☀️';
         btn.title = isLight ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro';
     };
     btn.addEventListener('click', () => {
-        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        const isLight = document.documentElement.getAttribute('data-theme') !== 'dark';
         if (isLight) {
-            document.documentElement.removeAttribute('data-theme');
+            document.documentElement.setAttribute('data-theme', 'dark');
             try { localStorage.setItem('rf_theme', 'dark'); } catch (e) { /* modo privado / storage bloqueado */ }
         } else {
-            document.documentElement.setAttribute('data-theme', 'light');
+            document.documentElement.removeAttribute('data-theme');
             try { localStorage.setItem('rf_theme', 'light'); } catch (e) { /* modo privado / storage bloqueado */ }
         }
         paint();

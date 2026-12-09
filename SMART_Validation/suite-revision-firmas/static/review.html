@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <title>Suite de Revisión — Suite de Revisión y Firmas</title>
-<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/base.css?v=20261207">
 <style>
     /* Estilos propios de esta página — todo lo compartido vive en base.css */
     html, body { height: 100%; }
@@ -657,7 +657,7 @@
     .rv-signatures-list li { padding: 4px 0; border-bottom: 1px solid var(--border); }
     .rv-signatures-list li:last-child { border-bottom: none; }
 
-    .rv-load-modal .rf-textarea { min-height: 260px; font-family: monospace; }
+    .rv-load-modal .rf-textarea { min-height: 260px; font-family: var(--sv-mono); }
 
     /* Responsive (2026-09-23) -- primer intento (apilar las tres columnas) resultaba en el
        outline de navegación ("Estructura") ocupando casi toda la pantalla y el documento
@@ -700,7 +700,7 @@
 <body>
 
 <div class="rf-topbar">
-    <div class="rf-brand">Suite de Revisión</div>
+    <div class="rf-brand"><span class="rf-brand-logo" aria-hidden="true">SV</span><span class="rf-brand-text"><span>Suite de Revisión</span><span class="rf-brand-sub">SMART Validation</span></span></div>
     <span class="rf-badge" id="doc-badge">…</span>
     <span class="rf-badge" id="lock-badge" style="display:none; border-color: rgba(232,122,138,.4); color: var(--danger); background: rgba(232,122,138,.12);">Sellado</span>
     <div class="rf-spacer"></div>

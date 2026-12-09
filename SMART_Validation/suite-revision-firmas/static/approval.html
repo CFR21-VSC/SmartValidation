@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <title>Aprobación — Suite de Revisión y Firmas</title>
-<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/base.css?v=20261207">
 <style>
     /* Estilos propios de esta página (no tocan base.css) */
     .ap-page { height: calc(100vh - 56px); }
@@ -31,7 +31,7 @@
 </head>
 <body>
 <div class="rf-topbar">
-    <div class="rf-brand">Suite de Revisión y Firmas</div>
+    <div class="rf-brand"><span class="rf-brand-logo" aria-hidden="true">SV</span><span class="rf-brand-text"><span>Revisión y Firmas</span><span class="rf-brand-sub">SMART Validation</span></span></div>
     <span class="rf-badge" id="doc-badge">…</span>
     <div class="rf-spacer"></div>
     <a href="dashboard.html" class="rf-btn-secondary" style="text-decoration:none; display:inline-block;">Volver al dashboard</a>
