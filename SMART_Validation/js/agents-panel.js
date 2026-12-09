@@ -342,14 +342,25 @@
         return node;
     }
 
-    /** Avatar del agente: círculo con una figura geométrica simple (tres barras escalonadas para Gampi). */
+    let contadorAvatares = 0;   // cada avatar lleva sus propios degradados: los ids no se repiten aunque haya varios en la página
+
+    /** Avatar del agente: la «Gota» (mancha azul con otra dorada y lima adentro y un punto de luz). */
     function avatarSvg(agente) {
-        const svg = svgEl('svg', { viewBox: '0 0 36 36', width: 36, height: 36, 'aria-hidden': 'true', focusable: 'false' });
+        const n = ++contadorAvatares;
+        const idAzul = 'ap-av-azul-' + n, idDorado = 'ap-av-dorado-' + n;
+        const svg = svgEl('svg', { viewBox: '0 0 64 64', width: 36, height: 36, 'aria-hidden': 'true', focusable: 'false' });
         svg.setAttribute('class', 'ap-avatar-svg ' + agente.clase);
-        svg.appendChild(svgEl('circle', { cx: 18, cy: 18, r: 17, fill: 'none', stroke: 'currentColor', 'stroke-width': 1, opacity: 0.4 }));
-        [[9, 8], [15.5, 13], [22, 18]].forEach(function (b) {
-            svg.appendChild(svgEl('rect', { x: b[0], y: 27 - b[1], width: 5, height: b[1], rx: 1, fill: 'currentColor' }));
+        const defs = svgEl('defs', {});
+        [[idAzul, 0, 0, 1, 1, ['ap-av-s1', 'ap-av-s2']], [idDorado, 0, 1, 1, 0, ['ap-av-s3', 'ap-av-s4']]].forEach(function (g) {
+            const lg = svgEl('linearGradient', { id: g[0], x1: g[1], y1: g[2], x2: g[3], y2: g[4] });
+            lg.appendChild(svgEl('stop', { offset: 0, 'class': g[5][0] }));   // los colores viven en el css
+            lg.appendChild(svgEl('stop', { offset: 1, 'class': g[5][1] }));
+            defs.appendChild(lg);
         });
+        svg.appendChild(defs);
+        svg.appendChild(svgEl('path', { fill: 'url(#' + idAzul + ')', d: 'M32 4c15 0 27 10 27 26 0 17-11 30-28 30C15 60 5 48 5 33 5 16 17 4 32 4z' }));
+        svg.appendChild(svgEl('path', { fill: 'url(#' + idDorado + ')', opacity: 0.95, d: 'M40 20c8 2 12 9 10 17-2 9-10 14-19 12-8-2-12-9-9-17 3-8 10-14 18-12z' }));
+        svg.appendChild(svgEl('circle', { cx: 26, cy: 24, r: 5, 'class': 'ap-av-luz', opacity: 0.9 }));
         return svg;
     }
 

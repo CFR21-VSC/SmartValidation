@@ -901,11 +901,13 @@ body {
 .ap-avatar-svg {
     width: 36px;
     height: 36px;
-    border-radius: 50%;
-    color: var(--sv-superficie);
 }
-
-.ap-av-gampi { background: var(--drp-teal); }
+/* Colores de la «Gota» (azul de fondo, dorado a lima por dentro, punto de luz) */
+.ap-av-s1 { stop-color: #1e3a5f; }
+.ap-av-s2 { stop-color: var(--sv-marino); }
+.ap-av-s3 { stop-color: var(--sv-dorado); }
+.ap-av-s4 { stop-color: #c6d93a; }
+.ap-av-luz { fill: var(--sv-superficie); }
 
 .ap-textos { min-width: 0; }
 

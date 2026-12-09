@@ -93,7 +93,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await hasta(async () => await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi' && await p.evaluate(() => window.vsDocumentoAbierto && (window.vsDocumentoAbierto() || {}).type === 'HLRA'), 10000);
       ok(await p.evaluate(() => (window.vsDocumentoAbierto() || {}).type) === 'HLRA', `(${etiqueta}) vsDocumentoAbierto informa HLRA`);
       ok(await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi' && await txt(p, '#agentsPanelBody .ap-linea') === 'Categoría GAMP del sistema', `(${etiqueta}) con HLRA: Gampi y su linea`);
-      ok(await p.locator('#agentsPanel .ap-avatar svg').count() === 1 && await p.locator('#agentsPanel .ap-avatar svg circle').count() >= 1, `(${etiqueta}) el avatar es un svg dentro del panel`);
+      ok(await p.locator('#agentsPanel .ap-avatar svg').count() === 1 && await p.locator('#agentsPanel .ap-avatar svg path').count() === 2 && await p.locator('#agentsPanel .ap-avatar svg circle').count() === 1, `(${etiqueta}) el avatar es la gota, un svg dentro del panel`);
       ok(await p.locator('#agentsPanelBody .ap-vacio').count() === 0, `(${etiqueta}) con HLRA no aparece el aviso de etapa sin agente`);
 
       // Documento URS abierto: sin agente.
@@ -157,6 +157,12 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       b = await bordes();
       ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 320, '(editor 1700) al reabrirlo el editor vuelve a ceder 320 px');
       await cerrarEditor();
+      if (CAP_EDITOR) {   // cabecera del panel con 4 pixeles por pixel, para mirar el avatar
+        const cdp = await p.context().newCDPSession(p);
+        const r = await p.locator('#agentsPanelBody .ap-agente').boundingBox();
+        const f = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: r.x, y: r.y, width: r.width, height: r.height, scale: 6 } });
+        fs.writeFileSync(path.join(CAP_EDITOR, 'avatar-gota.png'), Buffer.from(f.data, 'base64'));
+      }
       ok(await p.evaluate(() => { const a = document.getElementById('agentsPanel'); return getComputedStyle(a).position !== 'fixed' && !document.body.classList.contains('vs-con-panel') && !a.classList.contains('collapsed'); }), '(editor 1700) al cerrar el editor el panel vuelve a su lugar y a su estado');
 
       // 1300 px: con el panel abierto al editor le quedarian menos de 1100 px, el panel arranca plegado y la preferencia no cambia.
