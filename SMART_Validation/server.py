@@ -5863,7 +5863,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             # Sin decision manda la pantalla: si el delta cambio systemInfo y quien lo envia edita datos de proyecto, la
             # columna sigue a la pantalla en el mismo UPDATE (y con la misma condicion de revision) que guarda el snapshot.
             _gamp_a_escribir = None
-            if changed and puede_proyecto and isinstance(snap.get("systemInfo"), dict)                     and not sync_delta._same(snap.get("systemInfo"), before.get("systemInfo")):
+            if changed and puede_proyecto and isinstance(snap.get("systemInfo"), dict) and not sync_delta._same(snap.get("systemInfo"), before.get("systemInfo")):
                 _gamp_a_escribir = (_categoria_de_pantalla(snap["systemInfo"]),)
                 if row["gamp_origen"] is None:
                     _gamp_vigente = _ag_proyecto.valor_vigente(_gamp_a_escribir[0])

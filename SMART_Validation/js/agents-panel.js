@@ -880,7 +880,7 @@
         if (vista !== mia) return;
         mia.corrida = corrida;
         render();
-        refresh();   // la última corrida del estado cambió
+        refresh(true);   // la última corrida del estado cambió; la lista ya se trajo arriba
     }
 
     /** Si la última corrida espera decisión y la pantalla no tiene ninguna, trae la corrida completa para mostrarla. */
@@ -1066,7 +1066,7 @@
     }
 
     /** Vuelve a pedir el estado al servidor y redibuja. */
-    async function refresh() {
+    async function refresh(sinLista) {
         if (!panel) return;
         const mio = ++pedido;
         let r = null;
@@ -1082,7 +1082,7 @@
         reconciliarPantalla();
         cargarTexto();
         cargarCorridaPendiente();
-        cargarCorridas();
+        if (sinLista !== true) cargarCorridas();   // `sinLista`: quien llama ya trajo la lista
     }
 
     function init() {

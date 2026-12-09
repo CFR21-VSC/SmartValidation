@@ -159,7 +159,7 @@ def test_con_decision_y_snapshot_atrasado_manda_la_columna(srv, guia):   # noqa:
     r = decidir(srv, P1, cid, {"decision": "aceptada", "categoria_final": cat, "categoria_vigente_vista": "GAMP 1"})
     if cat != "1":
         assert r.status_code == 409 and r.json()["reason"] == "requiere_confirmacion" and r.json()["vigente"] == "GAMP 1", r.text
-    assert gamp_de(srv, P1) in ("GAMP 1", f"GAMP {cat}")
+    assert gamp_de(srv, P1) == "GAMP 1"   # sin confirmar no se pisa; y si la propuesta ya era GAMP 1, queda igual
     assert _fila(srv)["gamp_origen"] is not None
 
 
