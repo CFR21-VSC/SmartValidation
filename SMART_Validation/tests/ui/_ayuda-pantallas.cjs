@@ -79,6 +79,7 @@ async function arrancar(opciones) {
     tmp = fs.mkdtempSync(path.join(baseTmp, 'sv_pant_'));
     dbPath = path.join(tmp, 't.db');
     const env = { ...process.env, ...(o.env || {}), DB_PATH: dbPath, DATA_DIR: tmp, DATABASE_URL: '', RESEND_API_KEY: '', PORT: String(port),
+      SV_SIN_DOTENV: '1',   // un servidor de prueba nunca lee el .env local
       FIRMAS_BASE_URL: firmasSrv ? 'http://127.0.0.1:' + firmasSrv.address().port : '', BRIDGE_API_KEY: firmasSrv ? CLAVE : '',
       FIRMA_STATUS_TTL_S: '1', FIRMA_STATUS_TTL_FALLO_S: '1' };
     delete env.ALLOW_NO_AUTH_LAN;
