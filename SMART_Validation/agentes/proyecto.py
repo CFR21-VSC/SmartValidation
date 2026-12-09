@@ -45,9 +45,9 @@ def guardar_descripcion(db, project_id: str, texto) -> None:
 
 
 # ------------------------------------------------------------------ consentimiento por proyecto (D-013)
-CONSENTIMIENTO_VERSION = "1"   # cambia cada vez que cambia el texto: un consentimiento de otra versión no vale
+CONSENTIMIENTO_VERSION = "2"   # cambia cada vez que cambia el texto: un consentimiento de otra versión no vale
 CONSENTIMIENTO_TEXTO = """\
-Al aceptar, la descripción del sistema que cargaste en este proyecto se envía al proveedor de inteligencia artificial que usa la aplicación, para que proponga la categoría GAMP. Quien acepta declara que el contrato con el cliente permite ese envío. El consentimiento vale solo para este proyecto y se puede retirar cuando quieras."""
+Al aceptar, la descripción del sistema que cargaste en este proyecto se envía al proveedor de inteligencia artificial que usa la aplicación, para que proponga la categoría GAMP. Quien acepta declara que el contrato con el cliente permite ese envío. El consentimiento vale solo para este proyecto y se puede retirar cuando quieras. Retirarlo impide nuevas clasificaciones; las ya hechas se conservan con su fundamento."""
 
 
 def estado_consentimiento(db, project_id: str) -> dict:
