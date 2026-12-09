@@ -149,16 +149,24 @@ def leer_categoria_alineada(db, project_id: str):
     """Para las rutas que deciden o cambian la categoría, DENTRO de su transacción y antes de evaluar el cambio. Devuelve
     (existe, columna): el valor CRUDO de la columna después de alinearla. Sin decisión y con la columna distinta de la
     categoría en vigor (la que la pantalla ya tenía en el snapshot), la columna se pone primero en línea con un UPDATE
-    condicionado a que siga sin decisión; así el comparar-y-escribir de `escribir_categoria` compara el valor real
+    condicionado a que siga sin decisión y con el mismo snapshot_rev que se leyó; así el comparar-y-escribir de `escribir_categoria` compara el valor real
     guardado y lo que se audita como «anterior» es lo que la persona veía. Con decisión no cambia nada."""
-    fila = db.execute("SELECT gamp_category, gamp_origen, snapshot_json FROM projects WHERE id = ?", (project_id,)).fetchone()
+    fila = db.execute("SELECT gamp_category, gamp_origen, snapshot_json, snapshot_rev FROM projects WHERE id = ?",
+                      (project_id,)).fetchone()
     if not fila:
         return False, None
     columna = fila[0]
     if fila[1] is None:
         vigente = categoria_en_vigor(columna, None, fila[2])
         if vigente != valor_vigente(columna):
-            db.execute("UPDATE projects SET gamp_category = ? WHERE id = ? AND gamp_origen IS NULL", (vigente, project_id))
+            # la condición vive en el propio SQL (vale igual en SQLite y Postgres): sin decisión Y con el mismo
+            # snapshot que se leyó; si un guardado por diferencias se coló en medio, el UPDATE no escribe
+            if fila[3] is None:
+                db.execute("UPDATE projects SET gamp_category = ? WHERE id = ? AND gamp_origen IS NULL "
+                           "AND snapshot_rev IS NULL", (vigente, project_id))
+            else:
+                db.execute("UPDATE projects SET gamp_category = ? WHERE id = ? AND gamp_origen IS NULL "
+                           "AND snapshot_rev = ?", (vigente, project_id, fila[3]))
             # se relee: si una decisión se coló entre la lectura y la alineación, el UPDATE no escribió y manda la columna
             fila = db.execute("SELECT gamp_category FROM projects WHERE id = ?", (project_id,)).fetchone()
             columna = fila[0] if fila else None

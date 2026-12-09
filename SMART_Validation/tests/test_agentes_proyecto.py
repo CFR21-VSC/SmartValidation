@@ -19,6 +19,7 @@ def db():
     con = sqlite3.connect(":memory:")
     con.row_factory = sqlite3.Row
     con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, gamp_category TEXT, snapshot_json TEXT, "
+                "snapshot_rev REAL, "
                 + ", ".join(f"{c} TEXT" for c in COLUMNAS_NUEVAS) + ")")
     con.execute("INSERT INTO projects (id, updated_at) VALUES ('p1', 5.0)")
     yield con
@@ -173,3 +174,43 @@ def test_evaluar_cambio_con_vigente_heredada():
     ("Categoría IV", "Categoría IV", True), ("Categoría IV", None, False), ("GAMP 2", "GAMP 4", False)])
 def test_vista_bien_formada(vista, vigente, esperado):
     assert proyecto.vista_bien_formada(vista, vigente) is esperado
+
+
+# ------------------------------------------------------------------ leer_categoria_alineada: la condicion vive en el SQL
+class _ConGuardadoEnMedio:
+    """Envuelve la conexion: justo antes del UPDATE que alinea, entra un guardado por diferencias (sube snapshot_rev)."""
+    def __init__(self, con):
+        self._con = con
+        self.colado = False
+
+    def execute(self, sql, params=()):
+        if sql.startswith("UPDATE projects SET gamp_category") and not self.colado:
+            self.colado = True
+            self._con.execute("UPDATE projects SET snapshot_rev = COALESCE(snapshot_rev, 0) + 1 WHERE id = 'p1'")
+        return self._con.execute(sql, params)
+
+
+def _pantalla_gamp4_columna_vieja(db, rev):
+    db.execute("UPDATE projects SET gamp_category = 'GAMP 3', snapshot_rev = ?, snapshot_json = ? WHERE id = 'p1'",
+               (rev, '{"systemInfo": {"categoriaGamp": "GAMP 4"}}'))
+
+
+def test_alinear_la_columna_con_el_mismo_snapshot_escribe(db):
+    _pantalla_gamp4_columna_vieja(db, 7.5)
+    assert proyecto.leer_categoria_alineada(db, "p1") == (True, "GAMP 4")
+    assert db.execute("SELECT gamp_category FROM projects WHERE id='p1'").fetchone()[0] == "GAMP 4"
+
+
+def test_alinear_sin_snapshot_rev_escribe(db):
+    _pantalla_gamp4_columna_vieja(db, None)
+    assert proyecto.leer_categoria_alineada(db, "p1") == (True, "GAMP 4")
+
+
+@pytest.mark.parametrize("rev", [7.5, None])
+def test_si_el_snapshot_cambio_entre_la_lectura_y_la_alineacion_no_se_escribe(db, rev):
+    _pantalla_gamp4_columna_vieja(db, rev)
+    envuelta = _ConGuardadoEnMedio(db)
+    existe, columna = proyecto.leer_categoria_alineada(envuelta, "p1")
+    assert existe is True and envuelta.colado is True
+    assert columna == "GAMP 3"   # la columna no se piso: manda lo guardado
+    assert db.execute("SELECT gamp_category FROM projects WHERE id='p1'").fetchone()[0] == "GAMP 3"
