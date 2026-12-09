@@ -36,7 +36,7 @@ def leer_descripcion(db, project_id: str):
     fila = db.execute("SELECT descripcion_sistema FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not fila:
         return None
-    return fila[0]
+    return fila["descripcion_sistema"]
 
 
 def guardar_descripcion(db, project_id: str, texto) -> None:
@@ -54,7 +54,8 @@ def estado_consentimiento(db, project_id: str) -> dict:
     """dado: hay un consentimiento guardado; vigente: además es de la versión actual del texto."""
     fila = db.execute("SELECT ia_consent_usuario, ia_consent_en, ia_consent_version FROM projects WHERE id = ?",
                       (project_id,)).fetchone()
-    usuario, en, version = (fila[0], fila[1], fila[2]) if fila else (None, None, None)
+    usuario, en, version = ((fila["ia_consent_usuario"], fila["ia_consent_en"], fila["ia_consent_version"])
+                            if fila else (None, None, None))   # por nombre: en Postgres la fila es un dict
     dado = bool(usuario) and bool(version)
     return {"dado": dado, "vigente": dado and version == CONSENTIMIENTO_VERSION,
             "usuario": usuario, "en": en, "version": version}
@@ -141,8 +142,8 @@ def categoria_vigente(db, project_id: str) -> dict:
                       "FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not fila:
         return {"vigente": None, "origen": None, "decidida_por": None, "decidida_en": None}
-    return {"vigente": categoria_en_vigor(fila[0], fila[1], fila[4]), "origen": fila[1],
-            "decidida_por": fila[2], "decidida_en": fila[3]}
+    return {"vigente": categoria_en_vigor(fila["gamp_category"], fila["gamp_origen"], fila["snapshot_json"]),
+            "origen": fila["gamp_origen"], "decidida_por": fila["gamp_decidida_por"], "decidida_en": fila["gamp_decidida_en"]}
 
 
 def leer_categoria_alineada(db, project_id: str):
@@ -155,21 +156,22 @@ def leer_categoria_alineada(db, project_id: str):
                       (project_id,)).fetchone()
     if not fila:
         return False, None
-    columna = fila[0]
-    if fila[1] is None:
-        vigente = categoria_en_vigor(columna, None, fila[2])
+    columna = fila["gamp_category"]
+    if fila["gamp_origen"] is None:
+        vigente = categoria_en_vigor(columna, None, fila["snapshot_json"])
         if vigente != valor_vigente(columna):
             # la condición vive en el propio SQL (vale igual en SQLite y Postgres): sin decisión Y con el mismo
             # snapshot que se leyó; si un guardado por diferencias se coló en medio, el UPDATE no escribe
-            if fila[3] is None:
+            rev = fila["snapshot_rev"]
+            if rev is None:
                 db.execute("UPDATE projects SET gamp_category = ? WHERE id = ? AND gamp_origen IS NULL "
                            "AND snapshot_rev IS NULL", (vigente, project_id))
             else:
                 db.execute("UPDATE projects SET gamp_category = ? WHERE id = ? AND gamp_origen IS NULL "
-                           "AND snapshot_rev = ?", (vigente, project_id, fila[3]))
+                           "AND snapshot_rev = ?", (vigente, project_id, rev))
             # se relee: si una decisión se coló entre la lectura y la alineación, el UPDATE no escribió y manda la columna
             fila = db.execute("SELECT gamp_category FROM projects WHERE id = ?", (project_id,)).fetchone()
-            columna = fila[0] if fila else None
+            columna = fila["gamp_category"] if fila else None
     return True, columna
 
 

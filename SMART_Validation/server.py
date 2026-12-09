@@ -5907,6 +5907,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                     """, (proj_id, user.get("u"),
                           "entity_finalized" if _t == "finalizada" else "entity_reopened",
                           f"{_k} {_i}: {_t}", self._get_client_ip(), now))
+            # La categoria en vigor se relee tras la escritura (como en el guardado completo): una decision confirmada
+            # entre mi lectura y mi UPDATE manda sobre la que lei (la columna ya la protege el CASE del propio SQL).
+            _post = db.execute("SELECT gamp_category, gamp_origen FROM projects WHERE id=?", (proj_id,)).fetchone()
+            if _post is not None:
+                _gamp_origen = _post["gamp_origen"]
+                if _gamp_origen is not None:
+                    _gamp_vigente = _ag_proyecto.valor_vigente(_post["gamp_category"])
+            else:
+                _gamp_origen = row["gamp_origen"]
             server_changes = sync_delta.changes_since(snap, base, exclude_rev=now if changed else None)
             # Lo que quedo en conflicto vuelve con la version vigente del servidor (aunque no haya cambiado despues de base).
             sync_delta.add_conflict_versions(snap, conflicts, server_changes)
@@ -5925,7 +5934,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         if _bridge_huella_proyecto(db, proj_id) != _huella_antes:
             _bridge_sync_project(proj_id, user, db)
         resp = {"ok": True, "rev": new_rev, "updated_at": new_rev, "conflicts": conflicts,
-                "serverChanges": server_changes, "gamp_category": _gamp_vigente, "gamp_origen": row["gamp_origen"]}
+                "serverChanges": server_changes, "gamp_category": _gamp_vigente, "gamp_origen": _gamp_origen}
         if not puede_proyecto:
             resp["ignorado"] = ignorado
         return self._send_json(200, resp)

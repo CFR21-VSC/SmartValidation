@@ -7,11 +7,8 @@ esa instancia y la borra al terminar; no toca la base de la URL. No lee `.env` n
 (proveedor simulado por AGENTES_GUION). Datos sinteticos; ningun texto de descripcion sale a la consola.
 
 Se maneja el servidor real por HTTP en subprocesos (tests/_lanzar_server_pg.py, que solo baja sslmode porque el Postgres
-de prueba no ofrece TLS y db_adapter lo exige). Dos carriles:
-  - srv_crudo: el servidor tal cual. Muestra si las rutas de agentes andan sobre Postgres (esquema, filas, rutas).
-  - srv: el mismo servidor con SV_PG_PRUEBA_FILAS_POSICIONALES=1: el lanzador deja que las filas del adaptador de
-    Postgres (RealDictRow) admitan indice entero, como sqlite3.Row. Es un ANDAMIO DE PRUEBA para poder ejercitar las
-    carreras que vienen despues de ese defecto (ver test_ruta_sin_500_en_postgres_*): no lo arregla en el producto.
+de prueba no ofrece TLS y db_adapter lo exige). El servidor corre tal cual, con las filas reales del adaptador (RealDictRow).
+Dos arranques: srv_crudo sobre la base vacia y srv, un segundo arranque sobre la base ya migrada.
 
 Las carreras se fuerzan de dos maneras, por ronda y alternadas:
   libre : Barrier que suelta los pedidos juntos.
@@ -71,10 +68,10 @@ USUARIO = "dev"    # identidad de ALLOW_NO_AUTH
 class Pg:
     """Conexion psycopg2 en autocommit con la interfaz minima de db_adapter (execute con ?, fetchone, rowcount)."""
 
-    def __init__(self, url, posicional=False):
+    def __init__(self, url):
         self.raw = psycopg2.connect(url, sslmode="disable", connect_timeout=10)
         self.raw.autocommit = True
-        self.fabrica = psycopg2.extras.DictCursor if posicional else psycopg2.extras.RealDictCursor
+        self.fabrica = psycopg2.extras.RealDictCursor
 
     def execute(self, sql, params=()):
         cur = self.raw.cursor(cursor_factory=self.fabrica)
@@ -125,8 +122,8 @@ def _puerto_libre():
 
 
 class SrvPg:
-    def __init__(self, url, tmp, guion, posicional):
-        self.url, self.tmp, self.posicional = url, tmp, posicional
+    def __init__(self, url, tmp, guion):
+        self.url, self.tmp = url, tmp
         self.ventana = []                  # instantes de los pedidos HTTP (el limite global es 200 por minuto y por IP)
         self.candado = threading.Lock()
         for _ in range(5):
@@ -146,8 +143,6 @@ class SrvPg:
                     "ALLOW_NO_AUTH": "true", "AGENTES_HABILITADOS": "true", "AGENTES_GUION": guion,
                     "ANTHROPIC_API_KEY": "", "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "SV_SIN_DOTENV": "1",
                     "PORT": str(self.port), "EVIDENCE_COMPRESS": "0"})
-        if self.posicional:
-            env["SV_PG_PRUEBA_FILAS_POSICIONALES"] = "1"
         self.log_path = os.path.join(self.tmp, f"server_{self.port}.log")
         self.log = open(self.log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen([sys.executable, "-u", str(LANZADOR), str(self.port)], cwd=str(TESTS.parent),
@@ -204,9 +199,9 @@ def guion(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def srv_crudo(url_base, guion):
-    """Primer arranque: sobre la base VACIA y sin ningun andamio."""
+    """Primer arranque: sobre la base VACIA."""
     d = tempfile.mkdtemp(prefix="sv_pg_crudo_")
-    s = SrvPg(url_base, d, guion, posicional=False)
+    s = SrvPg(url_base, d, guion)
     yield s
     s.stop()
     shutil.rmtree(d, ignore_errors=True)
@@ -214,9 +209,9 @@ def srv_crudo(url_base, guion):
 
 @pytest.fixture(scope="module")
 def srv(url_base, guion, srv_crudo):
-    """Segundo arranque sobre la misma base (migraciones ya aplicadas) con el andamio de filas posicionales."""
+    """Segundo arranque sobre la misma base (migraciones ya aplicadas)."""
     d = tempfile.mkdtemp(prefix="sv_pg_srv_")
-    s = SrvPg(url_base, d, guion, posicional=True)
+    s = SrvPg(url_base, d, guion)
     yield s
     s.stop()
     shutil.rmtree(d, ignore_errors=True)
@@ -393,7 +388,7 @@ def test_segundo_arranque_sobre_la_base_ya_migrada_es_limpio(srv, srv_crudo):
     assert requests.get(srv.base + "/health", timeout=5).status_code == 200
 
 
-# ================================================================== defecto de base: filas posicionales en Postgres
+# ================================================================== las rutas de agentes no dan 500 con las filas de Postgres
 def _sembrar_crudo(url_base):
     pg = Pg(url_base)
     try:
@@ -609,10 +604,10 @@ def test_guardado_por_diferencias_responde_la_categoria_que_quedo(srv, url_base,
 
 # ================================================================== 3. leer_categoria_alineada con otra escritura en el medio
 class PgConPausa(Pg):
-    """Pg posicional que se detiene justo antes del UPDATE de alineacion, con la transaccion abierta."""
+    """Pg que se detiene justo antes del UPDATE de alineacion, con la transaccion abierta."""
 
     def __init__(self, url, en_pausa, seguir):
-        super().__init__(url, posicional=True)
+        super().__init__(url)
         self.en_pausa, self.seguir, self.llego = en_pausa, seguir, False
 
     def execute(self, sql, params=()):
@@ -684,7 +679,7 @@ def test_alineacion_no_pisa_una_escritura_concurrente(srv, url_base, pg, caso):
 def test_alineacion_sola_alinea_la_columna_atrasada(url_base, pg):
     """Control: sin escritura concurrente la columna atrasada si se alinea (la prueba de arriba no pasa por no escribir nunca)."""
     pid, _, _ = sembrar(pg, columna="GAMP 5", snap_cat="GAMP 3", con_corrida=False)
-    c = Pg(url_base, posicional=True)
+    c = Pg(url_base)
     try:
         c.execute("BEGIN")
         assert proyecto.leer_categoria_alineada(c, pid) == (True, "GAMP 3")

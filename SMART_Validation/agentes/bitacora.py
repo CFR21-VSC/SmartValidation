@@ -112,7 +112,7 @@ def ultima_corrida_id(db, project_id: str, agente: str):
     """Id de la corrida más reciente del proyecto para ese agente (o None). Mismo orden que `listar`; el id desempata."""
     fila = db.execute("SELECT id FROM agent_runs WHERE project_id = ? AND agente = ? ORDER BY creado_en DESC, id DESC LIMIT 1",
                       (project_id, agente)).fetchone()
-    return fila[0] if fila is not None else None
+    return fila["id"] if fila is not None else None
 
 
 def obtener(db, corrida_id: str):
