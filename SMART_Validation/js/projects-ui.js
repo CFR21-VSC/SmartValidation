@@ -604,6 +604,7 @@
         document.getElementById('epSistemaCode').value = si.codigoSistema  || '';
         document.getElementById('epSistemaName').value = si.nombreSistema  || '';
         document.getElementById('epGampCat').value     = si.categoriaGamp  || '';
+        _mostrarCategoriaAnteriorEnModal(si.categoriaGamp);
         document.getElementById('epTipoSistema').value = si.tipoSistema    || '';
         document.getElementById('epEmpresa').value     = si.empresa        || '';
         document.getElementById('epProveedor').value   = si.proveedor      || '';
@@ -676,6 +677,25 @@
         modal.style.display = 'flex';
     }
 
+    /** Una categoría guardada como texto libre (de antes del desplegable) que no es opción: se agrega como una opción más,
+     *  «<valor> (valor anterior)», elegida, para que el desplegable no la muestre vacía ni el guardado la borre. */
+    function _quitarCategoriaAnteriorDelModal(sel) {
+        Array.from(sel.querySelectorAll('option[data-valor-anterior]')).forEach(function (o) { o.remove(); });
+    }
+    function _mostrarCategoriaAnteriorEnModal(guardada) {
+        const sel = document.getElementById('epGampCat');
+        if (!sel) return;
+        _quitarCategoriaAnteriorDelModal(sel);   // el desplegable se reusa entre aperturas
+        const valor = typeof guardada === 'string' ? guardada.trim() : '';
+        if (!valor || Array.from(sel.options).some(function (o) { return o.value === valor; })) return;
+        const op = document.createElement('option');
+        op.value = valor;
+        op.textContent = valor + ' (valor anterior)';
+        op.setAttribute('data-valor-anterior', '1');
+        sel.appendChild(op);
+        sel.value = valor;
+    }
+
     /** Con una decisión registrada (gamp_origen) la categoría la fija el servidor: desplegable bloqueado y con su leyenda.
      *  Una categoría heredada que no es opción del desplegable no se borra ni se cambia: se muestra como texto en la leyenda. */
     function _aplicarCategoriaDecididaEnModal(p) {
@@ -683,6 +703,7 @@
         if (!sel || !p || p.gamp_origen === null || p.gamp_origen === undefined || p.gamp_origen === '') return;
         _epCategoriaDecidida = true;
         sel.disabled = true;
+        _quitarCategoriaAnteriorDelModal(sel);   // con decisión manda el servidor: no se ofrece el valor anterior
         const vigente = typeof p.gamp_category === 'string' ? p.gamp_category.trim() : '';
         let texto = '';
         if (vigente) {
