@@ -877,7 +877,7 @@ body {
    ZONA 6 — PANEL DE AGENTES (mismo esqueleto que Conclusiones)
    ==================================================================== */
 .ap-panel { order: 4; }
-.ap-panel[hidden] { display: none; }
+.ap-panel[hidden] { display: none; }   /* .right-panel fija display: flex y taparía el atributo hidden */
 
 /* Con el editor de documentos abierto (pantalla ancha) el panel queda fijo a la derecha, a pantalla completa, al mismo nivel
    que el editor, y el editor termina donde empieza el panel. Lo pone js/agents-panel.js (clases vs-con-panel y vs-panel-plegado del body). */
@@ -887,7 +887,7 @@ body {
     body.vs-con-panel.vs-panel-plegado { --ap-ancho-ocupado: 40px; }
     body.vs-con-panel .ap-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 9999; }
     html body.vs-con-panel .vs-modal { right: var(--ap-ancho-ocupado); transition: right 0.25s ease; }
-}   /* .right-panel fija display: flex y taparía el atributo hidden */
+}
 
 .ap-agente {
     display: flex;

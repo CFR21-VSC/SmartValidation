@@ -392,12 +392,24 @@
     }
 
     let editorEstabaAbierto = false;
+    let reglaAnchoEvaluada = false;   // la regla de ancho se evalúa una vez por apertura del editor, cuando el panel se ve por primera vez
 
-    /** Al abrir el editor, si con el panel abierto le quedara poco ancho, el panel arranca plegado (sin tocar la preferencia guardada). */
+    /**
+     * Si con el panel abierto al editor le quedara poco ancho, el panel arranca plegado (sin tocar la preferencia guardada).
+     * Se evalúa al abrir un documento (o, si el panel todavía no se veía, cuando aparece) y no se reevalúa al cambiar el tamaño
+     * de la ventana con el editor abierto (límite aceptado).
+     */
+    function evaluarReglaAncho() {
+        if (reglaAnchoEvaluada || !panel || panel.hidden || !editorAbierto()) return;
+        reglaAnchoEvaluada = true;
+        if (window.innerWidth > ANCHO_SIN_PANEL && window.innerWidth - ANCHO_ABIERTO < ANCHO_MIN_EDITOR &&
+            !panel.classList.contains('collapsed')) setCollapsed(true, false);
+    }
+
     function alCambiarEditor() {
         const abierto = editorAbierto();
-        if (abierto && !editorEstabaAbierto && panel && !panel.hidden && window.innerWidth > ANCHO_SIN_PANEL &&
-            window.innerWidth - ANCHO_ABIERTO < ANCHO_MIN_EDITOR && !panel.classList.contains('collapsed')) setCollapsed(true, false);
+        if (!abierto) reglaAnchoEvaluada = false;
+        else if (!editorEstabaAbierto) { reglaAnchoEvaluada = false; evaluarReglaAncho(); }
         if (!abierto && editorEstabaAbierto && panel) {
             const plegar = isCollapsedPref();   // al cerrar vuelve a lo que el usuario dejó guardado
             const abrirDeNuevo = !plegar && panel.classList.contains('collapsed');
@@ -1083,6 +1095,7 @@
         // Solo se oculta si el usuario no tiene permiso (o no hay estado): apagado o sin clave se explican en el panel.
         if (!estado || estado.permitido !== true) { panel.hidden = true; sincronizarConEditor(); return; }
         panel.hidden = false;
+        evaluarReglaAncho();   // el editor pudo abrirse antes de que llegara el estado
         sincronizarConEditor();
         const agente = agenteDeEtapa(etapaActual());
         if (!agente) {

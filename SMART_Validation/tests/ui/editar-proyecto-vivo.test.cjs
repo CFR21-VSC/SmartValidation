@@ -3,7 +3,7 @@
 const path = require('path'), vm = require('vm'), assert = require('assert');
 const { extraerDeArchivo } = require('./_extraer-funcion.cjs');
 const ARCH = process.env.SV_FUENTE_PROYECTOS_UI || path.resolve(__dirname, '..', '..', 'js', 'projects-ui.js');
-const codigo = extraerDeArchivo(ARCH, ['openEditProject', '_mostrarCategoriaAnteriorEnModal', '_quitarCategoriaAnteriorDelModal']);
+const codigo = extraerDeArchivo(ARCH, ['openEditProject', 'saveEditProject', 'closeEditProject', '_mostrarCategoriaAnteriorEnModal', '_quitarCategoriaAnteriorDelModal', '_aplicarCategoriaDecididaEnModal']);
 
 // Desplegable de categoria de mentira: como el real, un value que no es opcion queda vacio.
 function desplegableCategoria() {
@@ -18,7 +18,7 @@ function desplegableCategoria() {
   return sel;
 }
 
-function correr({ vivo, mem, disco, proyectoServidor, categoriaPrevia }) {
+function correr({ vivo, mem, disco, proyectoServidor, categoriaPrevia, guardar }) {
   const campos = {};
   ['epName', 'epCliente', 'epSistemaCode', 'epSistemaName', 'epGampCat', 'epTipoSistema', 'epEmpresa', 'epProveedor', 'epVersion', 'epPartnerLogoFile', 'epPartnerLogoPreview', 'epPartnerLogoImg', 'epMarcaBlanca', 'epMarcaBlancaNombre', 'epMarcaBlancaAviso', 'epPartnerLogoQuitar']
     .forEach((id) => { campos[id] = { value: '', style: {}, src: '' }; });
@@ -32,18 +32,19 @@ function correr({ vivo, mem, disco, proyectoServidor, categoriaPrevia }) {
   const ctx = {
     console, JSON, Promise,
     document: { createElement: () => campos.epGampCat.crear(''), body: { dataset: {} }, getElementById: (id) => (id === 'modalEditProject' ? modal : campos[id] || null), querySelector: () => null },
-    localStorage: { getItem: () => JSON.stringify(disco) },
-    VS: { projects: { getActiveId: () => 'P1' } },
+    localStorage: { getItem: () => JSON.stringify(disco), setItem: (k, v) => { campos._escrito = JSON.parse(v); } },   // lo que el guardado escribe, para mirarlo
+    VS: { projects: { getActiveId: () => 'P1', saveCurrentToActive: async () => {}, get: async () => null } },
+    contarDescripcion: (t) => String(t).length, DESCRIPCION_MAX: 8000, showNotification() {}, setTimeout() {}, closeEditProject: undefined,
     _storage: () => ({ getCopiaMem: () => (mem ? JSON.stringify(mem) : null) }),
     // variables y ayudantes del cierre de projects-ui.js que openEditProject usa
     _epDescripcionInicial: '', _epDescripcionLeida: false, _epCategoriaDecidida: false,
     _fraseVaciaDescripcion() { return ''; }, enlazarContadorDescripcion() {}, actualizarContadorDescripcion() {},
-    _aplicarCategoriaDecididaEnModal() {}, _wirePartnerLogoInput() {}, _updatePartnerNamePreview() {}, _aplicarMarcaBlancaEnModal() {}, _epMarcaBlancaInicial: null, _epPartnerLogoBase64: undefined, fetch: async () => ({ json: async () => (proyectoServidor ? { ok: true, project: proyectoServidor } : {}) }),
+    _wirePartnerLogoInput() {}, _updatePartnerNamePreview() {}, _aplicarMarcaBlancaEnModal() {}, _epMarcaBlancaInicial: null, _epPartnerLogoBase64: undefined, fetch: async () => ({ json: async () => (proyectoServidor ? { ok: true, project: proyectoServidor } : {}) }),
   };
   ctx.global = ctx;
   if (vivo) ctx.estadoVivoDelProyecto = () => vivo;
   vm.createContext(ctx); vm.runInContext(codigo, ctx);
-  return ctx.openEditProject().then(() => campos);
+  return ctx.openEditProject().then(async () => { if (guardar) await ctx.saveEditProject(); campos._ctx = ctx; return campos; });
 }
 let fallos = 0;
 const caso = async (n, fn) => { try { await fn(); console.log('OK   ' + n); } catch (e) { console.log('FALLA ' + n + ': ' + e.message.split('\n')[0]); fallos++; } };
@@ -82,6 +83,20 @@ const caso = async (n, fn) => { try { await fn(); console.log('OK   ' + n); } ca
   await caso('sin categoria guardada: el desplegable queda vacio y sin opcion extra', async () => {
     const c = await correr({ disco: { systemInfo: {} } });
     assert.strictEqual(c.epGampCat.value, ''); assert.strictEqual(c.epGampCat.options.length, 5);
+  });
+  await caso('categoria de texto libre con decision del agente: sin «(valor anterior)», bloqueada con su leyenda y el guardado no la escribe', async () => {
+    const LIBRE = 'Cat. 4 configurado';
+    const c = await correr({ disco: { systemInfo: { categoriaGamp: LIBRE, cliente: 'DISCO' } }, guardar: true,
+      proyectoServidor: { gamp_origen: 'agente', gamp_category: LIBRE, gamp_decidida_en: '2026-12-01T10:00:00Z' } });
+    assert.strictEqual(c.epGampCat.options.filter((o) => 'data-valor-anterior' in o.attrs).length, 0);   // sin «(valor anterior)»
+    assert.strictEqual(c.epGampCat.options.length, 5);
+    assert.strictEqual(c.epGampCat.disabled, true);
+    assert.strictEqual(c.epGampCatLeyenda.hidden, false);
+    assert.strictEqual(c.epGampCatLeyenda.textContent, 'Categoría registrada en el servidor: ' + LIBRE);
+    assert.strictEqual(c._ctx._epCategoriaDecidida, true);
+    assert.ok(c._escrito, 'el guardado escribio la copia local');
+    assert.strictEqual(c._escrito.systemInfo.categoriaGamp, LIBRE);   // el desplegable estaba vacio: si se escribiera, quedaria ''
+    assert.strictEqual(c._escrito.systemInfo.cliente, 'DISCO');       // el resto de los campos si se guarda
   });
   console.log(fallos ? `\n${fallos} caso(s) fallaron` : '\nTodo OK'); process.exit(fallos ? 1 : 0);
 })();

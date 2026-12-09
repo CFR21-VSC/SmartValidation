@@ -242,3 +242,35 @@ def test_apagado_se_dice_antes_que_la_falta_de_consentimiento(srv_apagado):
     _sin_consentimiento(srv_apagado, P1)
     r = correr(srv_apagado, P1, {"descripcion_sistema": DESCRIPCION})
     assert r.status_code == 503 and r.json()["reason"] == "agentes_apagados"
+
+
+def test_consentimiento_de_version_1_se_rechaza_igual_que_sin_consentimiento(srv):
+    """Quien aceptó la versión 1 (texto viejo) debe aceptar de nuevo: el clasificador responde lo mismo que sin consentimiento."""
+    _sin_consentimiento(srv, P1)
+    sin = correr(srv, P1, {"descripcion_sistema": DESCRIPCION})
+    consentir(srv)
+    con = _con(srv.db_path)
+    try:
+        con.execute("UPDATE projects SET ia_consent_version='1' WHERE id=?", (P1,))
+        con.commit()
+    finally:
+        con.close()
+    assert _estado(srv, P1)["v"] == "1"
+    antes, n = contadores(srv), n_corridas(srv)
+    r = correr(srv, P1, {"descripcion_sistema": DESCRIPCION})
+    assert r.status_code == sin.status_code == 403
+    assert r.json() == sin.json() and r.json()["reason"] == "sin_consentimiento"
+    assert contadores(srv) == antes and n_corridas(srv) == n
+
+
+def test_retirar_el_consentimiento_deja_las_corridas_y_su_salida_intactas(srv, guia):
+    consentir(srv)
+    cid, _ = sembrar_corrida(srv, P1, guia)
+    antes = fila_corrida(srv, cid)
+    n = n_corridas(srv)
+    assert retirar(srv).status_code == 200
+    despues = fila_corrida(srv, cid)
+    assert despues == antes and despues["salida_json"]
+    assert n_corridas(srv) == n
+    r = ses(srv, "adm_a").get(f"{srv.base}/api/projects/{P1}/agentes/corridas/{cid}", timeout=15)
+    assert r.status_code == 200 and r.json()["corrida"]["salida_json"]["categoria_propuesta"]

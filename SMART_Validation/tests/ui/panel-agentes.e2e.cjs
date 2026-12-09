@@ -140,6 +140,11 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
         return { mr: m.right, ml: m.left, mw: m.width, pl: a.left, pw: a.width, pt: a.top, pb: a.bottom, vw: window.innerWidth, vh: window.innerHeight };
       });
       const cerrarEditor = async () => { await p.evaluate(() => { closeValidationSuite(); vsClearEditor(); }); await esperar(500); };
+      // Tras cerrar el editor: el body no conserva clases del panel y la preferencia guardada es la esperada.
+      const sinRastroDelEditor = async (etq, pref) => {
+        ok(await p.evaluate(() => !document.body.classList.contains('vs-con-panel') && !document.body.classList.contains('vs-panel-plegado')), etq + ': el body no tiene vs-con-panel ni vs-panel-plegado');
+        ok(await p.evaluate((k) => localStorage.getItem(k), CLAVE) === pref, etq + ': la preferencia guardada es ' + pref);
+      };
       await abrirDoc(p, 'HLRA'); await esperar(700);
       let b = await bordes();
       ok(Math.abs(b.mr - b.pl) <= 1 && Math.round(b.pw) === 320, `(editor 1700) con el panel abierto el editor termina donde empieza el panel (${b.mr} / ${b.pl}, ancho ${b.pw})`);
@@ -164,6 +169,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
         fs.writeFileSync(path.join(CAP_EDITOR, 'avatar-gota.png'), Buffer.from(f.data, 'base64'));
       }
       ok(await p.evaluate(() => { const a = document.getElementById('agentsPanel'); return getComputedStyle(a).position !== 'fixed' && !document.body.classList.contains('vs-con-panel') && !a.classList.contains('collapsed'); }), '(editor 1700) al cerrar el editor el panel vuelve a su lugar y a su estado');
+      await sinRastroDelEditor('(editor 1700) tras cerrar', '0');
 
       // 1300 px: con el panel abierto al editor le quedarian menos de 1100 px, el panel arranca plegado y la preferencia no cambia.
       await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
@@ -180,6 +186,30 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
       await cerrarEditor();
       ok(await p.evaluate(() => !document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1300) al cerrar vuelve a la preferencia guardada (abierto)');
+      await sinRastroDelEditor('(editor 1300) tras abrir y cerrar a mano', '0');
+
+      // 1300 px, plegado automatico y cierre: la preferencia guardada sigue igual y el body queda limpio.
+      await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
+      await abrirDoc(p, 'HLRA'); await esperar(700);
+      ok(await p.evaluate(() => document.getElementById('agentsPanel').classList.contains('collapsed') && document.body.classList.contains('vs-panel-plegado')), '(editor 1300) otra vez arranca plegado');
+      await cerrarEditor();
+      await sinRastroDelEditor('(editor 1300) tras el plegado automatico y el cierre', '0');
+      ok(await p.evaluate(() => !document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1300) tras el plegado automatico, al cerrar vuelve abierto');
+
+      // Plegar a mano con el editor abierto: al cerrar el editor la eleccion se mantiene.
+      await p.setViewportSize({ width: 1700, height: 950 }); await esperar(400);
+      await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
+      await abrirDoc(p, 'HLRA'); await esperar(700);
+      await p.click('#btnToggleAgents'); await esperar(500);
+      ok(await p.evaluate((k) => localStorage.getItem(k), CLAVE) === '1', '(editor 1700) plegar a mano con el editor abierto se guarda');
+      await p.evaluate(() => closeValidationSuite()); await esperar(500);
+      await sinRastroDelEditor('(editor 1700) plegado a mano y cierre', '1');
+      ok(await p.evaluate(() => document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1700) la eleccion manual (plegado) se mantiene al cerrar el editor');
+      await p.evaluate(() => vsClearEditor());
+      await p.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await hasta(() => p.evaluate(() => { const e = document.getElementById('agentsPanel'); return e && !e.hidden; }), 30000);
+      await p.setViewportSize({ width: 1300, height: 900 }); await esperar(400);
 
       // 900 px: el panel no se ve y el editor ocupa todo el ancho.
       await p.setViewportSize({ width: 900, height: 900 }); await esperar(400);
@@ -188,7 +218,34 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       ok(Math.round(b.ml) === 0 && Math.round(b.mw) === b.vw, `(editor 900) el editor ocupa todo el ancho (${b.mw} de ${b.vw})`);
       ok(await p.evaluate(() => getComputedStyle(document.getElementById('agentsPanel')).display === 'none'), '(editor 900) el panel esta oculto');
       await cerrarEditor();
+      await sinRastroDelEditor('(editor 900) tras cerrar', '0');
       await p.close();
+
+      // 1300 px con el editor abierto ANTES de que llegue /agentes/estado: al aparecer el panel se aplica la regla de ancho.
+      const t = await ctx.newPage();
+      t.on('pageerror', e => errores.push(String(e)));
+      let liberar; const compuerta = new Promise((res) => { liberar = res; });
+      let retenidos = 0;
+      await t.route('**/agentes/estado', async (ruta) => { retenidos++; await compuerta; await ruta.continue().catch(() => {}); });
+      await t.setViewportSize({ width: 1300, height: 900 });
+      await t.goto(s.base + '/index.html', { waitUntil: 'domcontentloaded' });
+      await t.evaluate(([k, pid]) => { localStorage.setItem(k, '0'); localStorage.setItem('vscActiveProjectId', pid); localStorage.setItem('smartValidation.conclusionsPanel.collapsed', '1'); }, [CLAVE, PID]);
+      await t.reload({ waitUntil: 'domcontentloaded' });
+      await t.waitForFunction(() => window.ValidationSuite && window.ValidationSuite.projects && typeof window.openValidationSuite === 'function', null, { timeout: 30000 });
+      await hasta(() => retenidos > 0, 30000);
+      ok(retenidos > 0, '(editor 1300 tardio) el estado del panel esta retenido');
+      await abrirDoc(t, 'HLRA');
+      await hasta(() => t.evaluate(() => typeof window.vsEditorVisible === 'function' && window.vsEditorVisible()), 10000);
+      ok(await t.evaluate(() => document.getElementById('agentsPanel').hidden), '(editor 1300 tardio) con el editor abierto el panel todavia esta oculto');
+      liberar();
+      await hasta(() => t.evaluate(() => !document.getElementById('agentsPanel').hidden), 30000);
+      await esperar(700);
+      ok(await t.evaluate(() => document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1300 tardio) al aparecer el panel con el editor abierto queda plegado');
+      ok(await t.evaluate((k) => localStorage.getItem(k), CLAVE) === '0', '(editor 1300 tardio) la preferencia guardada no cambia');
+      await t.evaluate(() => { closeValidationSuite(); vsClearEditor(); }); await esperar(500);
+      ok(await t.evaluate(() => !document.body.classList.contains('vs-con-panel') && !document.body.classList.contains('vs-panel-plegado')), '(editor 1300 tardio) tras cerrar el body queda limpio');
+      ok(await t.evaluate((k) => localStorage.getItem(k), CLAVE) === '0' && await t.evaluate(() => !document.getElementById('agentsPanel').classList.contains('collapsed')), '(editor 1300 tardio) tras cerrar vuelve a la preferencia (abierto)');
+      await t.close();
     }
 
     // ── Tarjetas de descripcion y consentimiento (proyecto nuevo, sin descripcion) ──
