@@ -130,6 +130,9 @@ async function crearProyecto(base, datos) {
 
     // (c)
     await p.locator('table.sv-tabla tbody tr', { hasText: 'Emara' }).first().locator('td').nth(1).click();
+    await p.waitForFunction((id) => location.hash === '#proyecto/' + id + '/ficha', idSeguro, { timeout: 5000 });
+    ok(true, '(c) hash #proyecto/<id>/ficha (la entrada del proyecto es la ficha)');
+    await p.evaluate(() => { location.hash = location.hash.replace('/ficha', '/ejecucion'); });
     await p.waitForFunction((id) => location.hash === '#proyecto/' + id + '/ejecucion', idSeguro, { timeout: 5000 });
     ok(true, '(c) hash #proyecto/<id>/ejecucion');
     await p.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
@@ -168,7 +171,8 @@ async function crearProyecto(base, datos) {
     await p.waitForSelector('table.sv-tabla tbody tr', { timeout: 8000 });
     ok(await p.locator('iframe').count() === 1 && !(await p.locator('iframe').isVisible()), '(d) en Proyectos el iframe queda oculto, no destruido');
     await p.locator('table.sv-tabla tbody tr', { hasText: 'XSS-001' }).locator('td').nth(1).click();
-    await p.waitForFunction((id) => location.hash === '#proyecto/' + id + '/ejecucion', idXss, { timeout: 5000 });
+    await p.waitForFunction((id) => location.hash === '#proyecto/' + id + '/ficha', idXss, { timeout: 5000 });
+    await p.evaluate(() => { location.hash = location.hash.replace('/ficha', '/ejecucion'); });
     await p.waitForFunction((id) => { const f = document.querySelector('iframe'); try { return f.contentWindow.SVLegacy.activeProjectId() === id; } catch (_) { return false; } }, idXss, { timeout: 40000 });
     await p.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
     ok(await p.locator('iframe').count() === 1, '(d) cambiar de proyecto reutiliza el iframe (sigue habiendo uno)');
@@ -196,8 +200,9 @@ async function crearProyecto(base, datos) {
     const destino = antes === idOtro ? idSeguro : idOtro;
     ok(await h.locator('.sv-aviso--error').count() === 0, '(h) en #proyectos/gestionar no hay aviso de error');
     await marcoH.evaluate((id) => { window.SVLegacy.switchProject(id); }, destino);
-    await h.waitForFunction((id) => location.hash === '#proyecto/' + id + '/ejecucion', destino, { timeout: 40000 });
-    ok(true, '(h) el hash del marco pasa a #proyecto/<otro id>/ejecucion');
+    await h.waitForFunction((id) => location.hash === '#proyecto/' + id + '/ficha', destino, { timeout: 40000 });
+    ok(true, '(h) el hash del marco pasa a #proyecto/<otro id>/ficha');
+    await h.evaluate(() => { location.hash = location.hash.replace('/ficha', '/ejecucion'); });
     await h.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 40000 });
     const nombreDestino = destino === idOtro ? '<img src=x onerror="window.__xss=1">' : 'Control de calidad Emara';
     await h.waitForFunction((n) => { const e = document.querySelector('nav .sv-nav__proyecto-nombre'); return e && e.innerText === n; }, nombreDestino, { timeout: 10000 });

@@ -164,7 +164,7 @@ async function crearProyecto(base, datos) {
       gestionar: '#proyectos/gestionar', planillas: '#planillas',
       'admin/usuarios': '#admin/usuarios', 'admin/auditoria': '#admin/auditoria', 'admin/auditoria-local': '#admin/auditoria-local', 'admin/configuracion': '#admin/configuracion'
     };
-    ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
+    ['ficha', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'].forEach(s => { rutas[s] = '#proyecto/' + idP + '/' + s; });
     const m = await ctx.newPage();
     m.on('pageerror', e => errores.push(String(e)));
     await m.goto(base + '/', { waitUntil: 'domcontentloaded' });
@@ -176,7 +176,7 @@ async function crearProyecto(base, datos) {
       await m.evaluate((h) => { location.hash = h; }, hash);
       await m.waitForFunction((t) => { const h = document.querySelector('h1'); return h && h.innerText === t; }, def.titulo, { timeout: 15000 });
       if (def.nativa) {
-        await m.waitForSelector('table.sv-tabla tbody tr, .sv-vacio, .sv-aviso--error, section.sv-tarjeta', { timeout: 15000 });
+        await m.waitForSelector('table.sv-tabla tbody tr, .sv-vacio, .sv-aviso--error, section.sv-tarjeta, section.sv-ficha-area', { timeout: 15000 });
         if (def.acciones.length) {
           // Pantalla nativa que conserva sus acciones clasicas en la vista "Editor clasico" (Documentos): ninguna queda inalcanzable.
           ok(!(await m.locator('iframe').isVisible()), '(c) ' + clave + ': pantalla propia del marco (la lista no muestra la pagina clasica)');

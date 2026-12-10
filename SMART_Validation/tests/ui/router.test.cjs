@@ -15,6 +15,7 @@ const assert = require('assert');
   };
   caso('vacio', '', { vista: 'proyectos' });
   caso('#proyectos', '#proyectos', { vista: 'proyectos' });
+  caso('#proyecto/abc/ficha', '#proyecto/abc/ficha', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ficha' });
   caso('#proyecto/abc/documentos', '#proyecto/abc/documentos', { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' });
   caso('#proyecto/abc (por defecto ejecucion)', '#proyecto/abc', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
   caso('seccion inexistente', '#proyecto/abc/inexistente', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });

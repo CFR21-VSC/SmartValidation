@@ -108,10 +108,10 @@ async function login(base, usuario) {
     let nav = await enlaces(ana);
     ok(nav.includes('Proyectos') && !nav.includes('Planillas') && !nav.includes('Usuarios y accesos') && !nav.includes('Auditoría') && !nav.includes('Configuración'), '(analista) sin Planillas ni Administracion: ' + nav.join(' | '));
     ok(await rol(ana) === 'Analista', '(analista) el pie dice Analista');
-    await ir(ana, '#proyecto/' + P1 + '/documentos', '/ejecucion');
+    await ir(ana, '#proyecto/' + P1 + '/documentos', '/ficha');
     nav = await enlaces(ana);
-    ok(nav.includes('Ejecución') && nav.includes('Reporte de ejecuciones') && !nav.includes('Documentos') && !nav.includes('Resumen') && !nav.includes('Firmas') && !nav.includes('Accesos'), '(analista) en un proyecto solo Ejecucion y Reporte: ' + nav.join(' | '));
-    ok((await ana.evaluate(() => location.hash)).endsWith('/ejecucion'), '(analista) #.../documentos termina en .../ejecucion');
+    ok(nav.includes('Ficha del sistema') && nav.includes('Ejecución') && nav.includes('Reporte de ejecuciones') && !nav.includes('Documentos') && !nav.includes('Resumen') && !nav.includes('Firmas') && !nav.includes('Accesos'), '(analista) en un proyecto solo Ejecucion y Reporte: ' + nav.join(' | '));
+    ok((await ana.evaluate(() => location.hash)).endsWith('/ficha'), '(analista) #.../documentos termina en .../ficha');
     await ir(ana, '#admin/usuarios', '#proyectos');
     ok(await ana.evaluate(() => location.hash) === '#proyectos', '(analista) #admin/usuarios vuelve a #proyectos');
     await ir(ana, '#planillas', '#proyectos');
@@ -152,7 +152,7 @@ async function login(base, usuario) {
     ok(await adm.evaluate(() => location.hash) === '#proyectos', '(admin) #admin/usuarios termina en #proyectos');
     await ir(adm, '#proyecto/' + P1 + '/ejecucion');
     nav = await enlaces(adm);
-    ok(['Resumen', 'Documentos', 'Ejecución', 'Reporte de ejecuciones', 'Trazabilidad', 'Libro de validación', 'Accesos', 'Auditoría del proyecto'].every(t => nav.includes(t)) && !nav.includes('Firmas'), '(admin) en un proyecto ve las 8 secciones: ' + nav.join(' | '));
+    ok(['Ficha del sistema', 'Resumen', 'Documentos', 'Ejecución', 'Reporte de ejecuciones', 'Trazabilidad', 'Libro de validación', 'Accesos', 'Auditoría del proyecto'].every(t => nav.includes(t)) && !nav.includes('Firmas'), '(admin) en un proyecto ve las 9 secciones: ' + nav.join(' | '));
     await ir(adm, '#proyecto/' + P1 + '/accesos');
     // la pantalla anterior ya tenia un h1: se espera a que cambie en vez de leerlo a los 300 ms
     const h1Accesos = await adm.waitForFunction(() => { const h = document.querySelector('h1'); return !!h && h.innerText.trim() === 'Accesos'; }, null, { timeout: 15000 }).then(() => true, () => false);

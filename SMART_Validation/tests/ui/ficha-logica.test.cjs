@@ -1,0 +1,107 @@
+// Prueba de ui/ficha-logica.js (Node puro, modulo ES sin DOM). El catalogo sale del servidor: ficha/esquema.py.
+const path = require('path');
+const fs = require('fs');
+const assert = require('assert');
+const { execFileSync } = require('child_process');
+const A = require('./_ayuda-pantallas.cjs');
+
+(async () => {
+  const fuente = fs.readFileSync(path.resolve(__dirname, '..', '..', 'ui', 'ficha-logica.js'), 'utf8');
+  const L = await import('data:text/javascript;base64,' + Buffer.from(fuente).toString('base64'));
+  const cat = JSON.parse(execFileSync(A.PY, ['-c', 'import json, ficha.esquema as e; print(json.dumps(e.catalogo()))'],
+    { cwd: A.SRV, env: { ...process.env, SV_SIN_DOTENV: '1' } }).toString('utf8'));
+  let fallos = 0;
+  const caso = (nombre, real, esperado) => {
+    try { assert.deepStrictEqual(real, esperado); console.log('OK   ' + nombre); }
+    catch (e) { console.log('FALLA ' + nombre + ': ' + JSON.stringify(real) + ' != ' + JSON.stringify(esperado)); fallos++; }
+  };
+
+  // Listas cerradas del catalogo (campos y columnas de tablas): cada una con grupo y con etiqueta para todos sus valores.
+  const cerradas = [];
+  for (const [clave, spec] of Object.entries(cat.campos)) if (spec.tipo === 'lista') cerradas.push([clave, spec.valores]);
+  for (const [lista, cols] of Object.entries(cat.listas)) for (const [col, spec] of Object.entries(cols)) if (spec.tipo === 'lista') cerradas.push([lista + '.' + col, spec.valores]);
+  const faltantesDeValores = () => {
+    const f = [];
+    for (const [clave, valores] of cerradas) {
+      const grupo = L.GRUPO_DE_CLAVE[clave];
+      if (!grupo || !L.ETIQUETAS_VALOR[grupo]) { f.push(clave + ': sin grupo'); continue; }
+      for (const v of valores) if (typeof L.ETIQUETAS_VALOR[grupo][v] !== 'string' || !L.ETIQUETAS_VALOR[grupo][v]) f.push(clave + '=' + v);
+    }
+    return f;
+  };
+  caso('hay etiqueta para cada clave del catálogo del servidor', Object.keys(cat.campos).filter((k) => !(k in L.ETIQUETAS_CAMPO)), []);
+  caso('no sobran etiquetas de campo que el servidor no conoce', Object.keys(L.ETIQUETAS_CAMPO).filter((k) => !(k in cat.campos)), []);
+  caso('hay etiqueta de columna para cada columna de las listas', Object.entries(cat.listas).flatMap(([l, cols]) => Object.keys(cols).filter((c) => !(L.ETIQUETAS_COLUMNA[l] && c in L.ETIQUETAS_COLUMNA[l])).map((c) => l + '.' + c)), []);
+  caso('hay etiqueta de valor para cada lista cerrada', faltantesDeValores(), []);
+  caso('hay etiqueta para cada estado del servidor', cat.estados.filter((e) => typeof L.etiquetaEstado(e) !== 'string' || L.etiquetaEstado(e) === 'Sin dato'), []);
+  caso('las áreas con etiqueta son 1 a 9 en orden', Object.values(L.ETIQUETAS_AREA).map((t) => t.split(' ')[0]), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+  caso('no hay área 10', Object.values(L.ETIQUETAS_AREA).some((t) => /^10\b/.test(t)), false);
+
+  caso('valor nulo se muestra Pendiente', L.textoValor('instalacion.planta', null), 'Pendiente');
+  caso('texto vacío se muestra Pendiente', L.textoValor('instalacion.planta', ''), 'Pendiente');
+  caso('lista cerrada con su etiqueta', L.textoValor('instalacion.alojamiento', 'nube_proveedor'), 'Nube del proveedor');
+  caso('lista cerrada sí/no', L.textoValor('ia.decide_gxp', 'no_se'), 'No se sabe');
+  caso('valor fuera de la lista se muestra tal cual, como texto', L.textoValor('instalacion.alojamiento', 'raro'), 'raro');
+  caso('fecha dd/mm/aaaa', L.textoValor('proveedor.evaluacion_fecha', '2026-12-10'), '10/12/2026');
+  caso('fecha de la tabla de documentos del cliente', L.textoValor('documentos_cliente.fecha', '2026-01-02'), '02/01/2026');
+  caso('número se muestra como texto', L.textoValor('roles_usuarios.cantidad', 12), '12');
+  caso('texto con marcado se queda como texto', L.textoValor('instalacion.planta', '<img src=x onerror=alert(1)>'), '<img src=x onerror=alert(1)>');
+  caso('el estado de la ficha tiene etiqueta', L.textoValor('mantenimiento.estado_validado', 'en_validacion'), 'En validación');
+
+  caso('origen editado con autor y fecha', L.textoOrigen({ tipo: 'editado', ref: null, por: 'M. Ríos', en: 1761134400 }), 'Editado por M. Ríos el 22/10/2025');
+  caso('origen editado con autor y sin fecha', L.textoOrigen({ tipo: 'editado', ref: null, por: 'M. Ríos', en: null }), 'Editado por M. Ríos');
+  caso('origen editado sin persona ni referencia: Administración', L.textoOrigen({ tipo: 'editado', ref: null, por: null, en: 1 }), 'Administración');
+  caso('origen editado sin persona y con referencia: la referencia', L.textoOrigen({ tipo: 'editado', ref: 'Decidida por M. Ríos el 2026-11-02', por: null, en: null }), 'Decidida por M. Ríos el 2026-11-02');
+  caso('origen prueba', L.textoOrigen({ tipo: 'prueba', ref: 'TC-OQ-021', por: null, en: null }), 'Prueba: TC-OQ-021');
+  caso('origen documento', L.textoOrigen({ tipo: 'documento', ref: 'Manual, p. 7', por: null, en: null }), 'Documento: Manual, p. 7');
+  caso('origen declarado', L.textoOrigen({ tipo: 'declarado', ref: 'Cliente', por: 'M. Ríos', en: 1 }), 'Declarado: Cliente');
+  caso('origen pendiente', L.textoOrigen({ tipo: 'pendiente', ref: null, por: null, en: null }), 'Pendiente');
+  caso('origen nulo', L.textoOrigen(null), 'Pendiente');
+  caso('origen de tipo desconocido', L.textoOrigen({ tipo: 'inventado', ref: 'x' }), 'Pendiente');
+
+  caso('tono: con fuente', ['prueba', 'documento', 'declarado'].map((t) => L.tonoOrigen({ tipo: t, ref: 'x' })), ['ok', 'ok', 'ok']);
+  caso('tono: editado', L.tonoOrigen({ tipo: 'editado', ref: null, por: 'x' }), 'atencion');
+  caso('tono: pendiente y nulo', [L.tonoOrigen({ tipo: 'pendiente' }), L.tonoOrigen(null)], ['pendiente', 'pendiente']);
+
+  caso('resumen de origen', L.resumenOrigen({ origen: { con_fuente: 41, total: 46 } }), '41 de 46 datos con fuente');
+  caso('resumen de origen sin datos', L.resumenOrigen(null), '0 de 0 datos con fuente');
+
+  caso('avisos conocidos en castellano, sin repetir y sin códigos', L.textosDeAvisos(['sin_firmas', 'varios_vsr', 'sin_firmas', 'varios_hlra', 'varios_urs', 'vsr_ya_no_sellado']).length, 5);
+  caso('aviso de Firmas caído', L.textosDeAvisos(['sin_firmas'])[0].startsWith('Sin conexión con la Suite de Firmas'), true);
+  caso('un aviso desconocido no se muestra', L.textosDeAvisos(['__proto__', 'constructor', 'raro', 5, null]), []);
+  caso('los avisos no traen guiones bajos', L.textosDeAvisos(['sin_firmas', 'varios_vsr', 'varios_hlra', 'varios_urs', 'vsr_ya_no_sellado']).some((t) => /_/.test(t)), false);
+
+  // agruparPorArea: sin mantenimiento (se dibuja aparte), en orden, con etiquetas y origen.
+  const ficha = {
+    areas: {
+      identificacion: { nombre_sistema: { valor: 'LIMS Aurora', origen: { tipo: 'declarado', ref: 'Alta del proyecto' } }, categoria_gamp: { valor: '4', origen: { tipo: 'editado', ref: 'Clasificación GAMP', por: null } } },
+      instalacion: { planta: { valor: null, origen: { tipo: 'pendiente', ref: null, por: null, en: null } } },
+      mantenimiento: { estado_validado: { valor: 'en_validacion', origen: { tipo: 'documento', ref: 'Estado del ciclo' } } },
+      ia: { incluye_ia: { valor: 'si', origen: { tipo: 'documento', ref: 'Manual, p. 48' } } },
+      area_inventada: { x: { valor: 'a', origen: null } },
+      proveedor: { campo_inventado: { valor: 'a', origen: null } }
+    },
+    listas: { roles_usuarios: [{ id: 'r1', datos: { rol: 'Analista', cantidad: null }, origen: { tipo: 'documento', ref: 'URS-1' } }, null] }
+  };
+  const g = L.agruparPorArea(ficha);
+  caso('agruparPorArea: áreas en orden y sin mantenimiento ni áreas ajenas', g.map((x) => x.area), ['identificacion', 'instalacion', 'ia']);
+  caso('agruparPorArea: título del área', g[0].titulo, '1 Identificación');
+  caso('agruparPorArea: fila con etiqueta, valor y origen', g[0].filas[1], { clave: 'identificacion.categoria_gamp', etiqueta: 'Categoría GAMP', valor: '4', origen: { tipo: 'editado', ref: 'Clasificación GAMP', por: null } });
+  caso('agruparPorArea: valor pendiente queda en null', g[1].filas[0].valor, null);
+  caso('agruparPorArea con entrada rota devuelve vacío', [L.agruparPorArea(null), L.agruparPorArea({}), L.agruparPorArea({ areas: 5 })], [[], [], []]);
+  const filas = L.filasDeLista(ficha, 'roles_usuarios');
+  caso('filasDeLista: una fila por objeto válido, con celdas en el orden de las columnas', filas.map((f) => f.celdas.map((c) => c.texto)), [['Analista', 'Pendiente']]);
+  caso('filasDeLista de una lista inexistente', L.filasDeLista(ficha, 'procesos'), []);
+
+  caso('conflicto de un escalar', L.textoDeConflicto('instalacion.alojamiento', 'hibrido'), 'Híbrido');
+  caso('conflicto de una lista', L.textoDeConflicto('lista:roles_usuarios', [{ rol: 'Analista' }, { rol: 'Gerente' }]), 'Analista, Gerente');
+  caso('etiqueta de un conflicto de lista', L.etiquetaDeConflicto('lista:roles_usuarios'), 'Usuarios por rol');
+  caso('etiquetas de Firmas', [L.etiquetaFirma('aprobado'), L.etiquetaFirma('raro')], ['Aprobado', 'Sin dato de Firmas']);
+  caso('fecha de sellado', [L.fechaSellado('2026-12-02T15:04:05+00:00').length, L.fechaSellado(null), L.fechaSellado('basura')], [10, '—', '—']);
+  caso('resumen de pruebas sin pruebas', L.textoResumenPruebas({ total: 0 }), 'Todavía no hay pruebas cargadas en este proyecto.');
+  caso('resumen de pruebas', L.textoResumenPruebas({ total: 5, ejecutadas: 4, pasan: 2, no_pasan: 1, con_observaciones: 1, finalizadas: 2 }),
+    '4 de 5 pruebas ejecutadas: 2 pasan, 1 no pasan, 1 con observaciones. Finalizadas: 2.');
+
+  if (fallos) { console.log(fallos + ' caso(s) con fallas'); process.exit(1); }
+  console.log('TODO OK');
+})().catch((e) => { console.log('FALLA ' + e.stack); process.exit(1); });

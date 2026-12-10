@@ -146,7 +146,7 @@ const T0 = Math.floor(Date.now() / 1000) - 86400;
     await q.context().close();
 
     // roles
-    for (const [u, destino] of [['ana', '/ejecucion$'], ['aud', '/reporte$']]) {
+    for (const [u, destino] of [['ana', '/ficha$'], ['aud', '/reporte$']]) {
       const pg = await abrir(await A.login(s1.base, u));
       await pg.goto(s1.base + '/#proyecto/' + P1 + '/resumen', { waitUntil: 'domcontentloaded' });
       await pg.waitForFunction((r) => new RegExp(r).test(location.hash), destino, { timeout: 15000 });

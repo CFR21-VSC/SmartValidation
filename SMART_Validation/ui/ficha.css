@@ -1,0 +1,132 @@
+/* Ficha del sistema (lectura). Solo usa los tokens de tokens.css. Casi sin color: ocre para lo pendiente, rojo para lo sin validar. */
+
+.sv-ficha { display: flex; flex-direction: column; gap: var(--sv-e-4); min-width: 0; }
+.sv-ficha-hoja {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sv-e-4);
+  min-width: 0;
+  max-width: 1100px;
+  padding: var(--sv-e-5);
+  background: var(--sv-superficie);
+  border: 1px solid var(--sv-linea);
+  border-radius: var(--sv-radio);
+}
+.sv-ficha-mono { font-family: var(--sv-mono); font-size: var(--sv-t-2); }
+td.sv-ficha-mono { white-space: nowrap; }
+
+/* Encabezado: codigo, nombre y sello del estado validado (doble filete) */
+.sv-ficha-id { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 260px); gap: var(--sv-e-5); align-items: end; }
+.sv-ficha-id__texto { min-width: 0; }
+.sv-ficha-codigo { font-family: var(--sv-mono); font-size: var(--sv-t-2); letter-spacing: 0.06em; color: var(--sv-marino-2); overflow-wrap: anywhere; }
+.sv-ficha-nombre { margin: var(--sv-e-1) 0; font-size: var(--sv-t-6); font-weight: 600; line-height: 1.15; color: var(--sv-texto); overflow-wrap: anywhere; }
+.sv-ficha-sub { margin: 0; color: var(--sv-texto-suave); overflow-wrap: anywhere; }
+.sv-ficha-sello { border: 1.5px solid var(--sv-marino-2); padding: 3px; }
+.sv-ficha-sello__interior { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--sv-marino-2); padding: var(--sv-e-2) var(--sv-e-3); }
+.sv-ficha-sello small { font-size: var(--sv-t-1); letter-spacing: 0.14em; text-transform: uppercase; color: var(--sv-texto-suave); }
+.sv-ficha-sello b { font-size: var(--sv-t-5); letter-spacing: 0.04em; color: var(--sv-marino-2); overflow-wrap: anywhere; }
+.sv-ficha-sello span { font-size: var(--sv-t-1); color: var(--sv-texto); overflow-wrap: anywhere; }
+.sv-ficha-sello--en_validacion b,
+.sv-ficha-sello--sin_validar b,
+.sv-ficha-sello--vencido b { color: var(--sv-atencion); }
+.sv-ficha-sello--en_validacion,
+.sv-ficha-sello--sin_validar,
+.sv-ficha-sello--vencido,
+.sv-ficha-sello--en_validacion .sv-ficha-sello__interior,
+.sv-ficha-sello--sin_validar .sv-ficha-sello__interior,
+.sv-ficha-sello--vencido .sv-ficha-sello__interior { border-color: var(--sv-atencion); }
+
+/* Tira de cinco indicadores */
+.sv-ficha-tira {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid var(--sv-texto);
+  border-bottom: 1px solid var(--sv-texto);
+  background: var(--sv-fondo);
+}
+.sv-ficha-tira__celda { display: flex; flex-direction: column; gap: 2px; padding: var(--sv-e-2) var(--sv-e-3); border-left: 1px solid var(--sv-linea); min-width: 0; }
+.sv-ficha-tira__celda:first-child { border-left: 0; }
+.sv-ficha-tira small { font-size: var(--sv-t-1); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sv-texto-suave); }
+.sv-ficha-tira b { font-size: var(--sv-t-5); font-weight: 500; overflow-wrap: anywhere; }
+.sv-ficha-tira span { font-size: var(--sv-t-1); color: var(--sv-texto-suave); overflow-wrap: anywhere; }
+
+/* Areas: caja con borde y barra llena */
+.sv-ficha-area { border: 1px solid var(--sv-linea); background: var(--sv-superficie); min-width: 0; }
+.sv-ficha-area__barra {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sv-e-2);
+  margin: 0;
+  padding: var(--sv-e-1) var(--sv-e-3);
+  background: var(--sv-marino-2);
+  color: var(--sv-superficie);
+  font-size: var(--sv-t-2);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sv-ficha-area__numero { font-family: var(--sv-mono); opacity: 0.8; }
+.sv-ficha-area__cuerpo { display: flex; flex-direction: column; gap: var(--sv-e-3); padding: var(--sv-e-2) var(--sv-e-3) var(--sv-e-3); min-width: 0; }
+.sv-ficha-subtitulo { margin: var(--sv-e-2) 0 0; font-size: var(--sv-t-1); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-marino-2); }
+
+/* Filas: rotulo a la izquierda, valor y origen a la derecha */
+.sv-ficha-filas { margin: 0; display: flex; flex-direction: column; }
+.sv-ficha-fila { display: grid; grid-template-columns: 31% minmax(0, 1fr); column-gap: var(--sv-e-3); padding: var(--sv-e-2) 0; border-bottom: 1px solid var(--sv-linea); }
+.sv-ficha-fila:last-child { border-bottom: 0; }
+.sv-ficha-fila__rotulo { padding-top: 2px; font-size: var(--sv-t-1); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sv-texto-suave); }
+.sv-ficha-fila__dato { margin: 0; min-width: 0; }
+.sv-ficha-valor { font-weight: 500; overflow-wrap: anywhere; white-space: pre-line; }
+.sv-ficha-valor--pendiente { color: var(--sv-atencion); }
+.sv-ficha-origen { margin-top: 1px; font-family: var(--sv-mono); font-size: var(--sv-t-1); color: var(--sv-texto-suave); overflow-wrap: anywhere; }
+.sv-ficha-origen--pendiente { color: var(--sv-atencion); }
+.sv-ficha-nota { margin: var(--sv-e-1) 0 0; max-width: 78ch; font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.sv-ficha-vacio { margin: 0; color: var(--sv-texto-suave); }
+
+/* Tablas con filetes finos */
+.sv-ficha-tabla-caja { overflow-x: auto; max-width: 100%; }
+.sv-ficha-tabla { width: 100%; border-collapse: collapse; font-size: var(--sv-t-2); }
+.sv-ficha-tabla th {
+  padding: 0 var(--sv-e-2) var(--sv-e-1) 0;
+  border-bottom: 1px solid var(--sv-marino-2);
+  text-align: left;
+  font-size: var(--sv-t-1);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sv-texto-suave);
+  white-space: nowrap;
+}
+.sv-ficha-tabla td { padding: var(--sv-e-1) var(--sv-e-2) var(--sv-e-1) 0; border-bottom: 1px solid var(--sv-linea); vertical-align: top; overflow-wrap: anywhere; }
+.sv-ficha-tabla tbody tr:last-child td { border-bottom: 0; }
+.sv-ficha-celda-origen { font-family: var(--sv-mono); font-size: var(--sv-t-1); color: var(--sv-texto-suave); }
+td.sv-ficha-origen--pendiente { color: var(--sv-atencion); }
+td.sv-ficha-valor--pendiente { color: var(--sv-atencion); }
+.sv-ficha-estado::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--sv-marino-2);
+  vertical-align: 1px;
+}
+.sv-ficha-estado--sin_validar { color: var(--sv-error); }
+.sv-ficha-estado--sin_validar::before { background: var(--sv-error); }
+.sv-ficha-estado--sin_definir { color: var(--sv-atencion); }
+.sv-ficha-estado--sin_definir::before { background: var(--sv-superficie); border: 1.3px solid var(--sv-atencion); }
+
+/* Conflictos e historial */
+.sv-ficha-conflictos__titulo { margin: 0 0 var(--sv-e-1); font-size: var(--sv-t-3); font-weight: 600; }
+.sv-ficha-conflictos__lista { margin: var(--sv-e-2) 0 0; padding-left: var(--sv-e-5); }
+.sv-ficha-historial { max-width: 1100px; border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); background: var(--sv-superficie); padding: var(--sv-e-2) var(--sv-e-3); }
+.sv-ficha-historial summary { cursor: pointer; font-weight: 600; }
+.sv-ficha-historial[open] summary { margin-bottom: var(--sv-e-2); }
+
+@media (max-width: 800px) {
+  .sv-ficha-hoja { padding: var(--sv-e-3); }
+  .sv-ficha-id { grid-template-columns: minmax(0, 1fr); }
+  .sv-ficha-tira { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sv-ficha-tira__celda { border-left: 0; border-bottom: 1px solid var(--sv-linea); }
+  .sv-ficha-fila { grid-template-columns: minmax(0, 1fr); }
+}

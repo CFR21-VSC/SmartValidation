@@ -19,6 +19,8 @@ export const SECCIONES = {
     acciones: ['btnSuiteProyectos', 'btnCargarPaquete', 'btnRestaurarBackup', 'btnExportarJSON'],
     principales: ['btnSuiteProyectos', 'btnCargarPaquete', 'btnRestaurarBackup']
   },
+  // Pantalla propia (ui/screens/ficha.js): primera vista del proyecto para administrador y analista.
+  ficha: { titulo: 'Ficha del sistema', acciones: [], nativa: true },
   // Pantalla propia (ui/screens/resumen.js).
   resumen: { titulo: 'Resumen', acciones: [], nativa: true },
   // Pantalla propia (ui/screens/documentos.js): la lista es nueva; estas acciones siguen en su vista "Editor clasico".

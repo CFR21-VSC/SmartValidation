@@ -240,7 +240,7 @@ async function crearProyecto(base, nombre, sistema) {
       await pg.waitForFunction((r) => new RegExp(r).test(location.hash), esperaHash, { timeout: 15000 });
       return { c, pg };
     };
-    for (const [u, destino] of [['ana', '/ejecucion$'], ['aud', '/reporte$']]) {
+    for (const [u, destino] of [['ana', '/ficha$'], ['aud', '/reporte$']]) {
       const { c, pg } = await entrar(u, '#proyecto/' + P1 + '/documentos', destino);
       ok(await pg.locator('table.sv-tabla tbody tr th').count() === 0 && (await pg.locator('#sv-nav').innerText()).indexOf('Documentos') < 0, '(' + u + ') #.../documentos lo devuelve a su sección, sin lista ni enlace en el menú');
       const rc = await pg.evaluate(async (i) => (await fetch('/api/projects/' + i + '/documents')).status, P1);

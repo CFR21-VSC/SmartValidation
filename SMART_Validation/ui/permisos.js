@@ -14,13 +14,13 @@ export function etiquetaRol(sesion) {
 
 // Acciones permitidas por identidad (miembro del proyecto, en las de proyecto). Lo que no figura, no se permite.
 const ACCIONES_SA = ['ver_proyecto', 'ver_miembros', 'administrar_accesos', 'borrar_proyecto', 'listar_proyectos',
-  'crear_proyecto', 'gestionar_usuarios', 'ver_auditoria', 'configurar_sistema'];
+  'crear_proyecto', 'gestionar_usuarios', 'ver_auditoria', 'configurar_sistema', 'ver_ficha', 'editar_ficha'];
 const ACCIONES_ADMIN = ['ver_proyecto', 'ver_miembros', 'administrar_accesos', 'editar_datos_proyecto', 'listar_documentos',
   'leer_documentos', 'escribir_documentos', 'enviar_a_firmas', 'leer_ejecucion', 'registrar_ejecucion', 'borrar_ejecuciones',
   'leer_reporte_ejecuciones', 'exportar_proyecto', 'listar_proyectos', 'crear_proyecto', 'ver_auditoria', 'configurar_sistema',
-  'usar_ia', 'usar_analitica', 'usar_captura_movil', 'usar_mapeo'];
+  'usar_ia', 'usar_analitica', 'usar_captura_movil', 'usar_mapeo', 'ver_ficha', 'editar_ficha', 'confirmar_estado_ficha'];
 const ACCIONES_ANALISTA = ['ver_proyecto', 'listar_documentos', 'leer_documentos', 'leer_ejecucion', 'registrar_ejecucion',
-  'leer_reporte_ejecuciones', 'listar_proyectos', 'usar_captura_movil'];
+  'leer_reporte_ejecuciones', 'listar_proyectos', 'usar_captura_movil', 'ver_ficha'];
 const ACCIONES_AUDITOR = ['ver_proyecto', 'leer_reporte_ejecuciones', 'listar_proyectos'];
 
 export function puede(sesion, accion) {
@@ -36,10 +36,10 @@ export function puede(sesion, accion) {
 
 export function seccionesProyecto(sesion) {
   if (!sesion) return [];
-  if (esSuper(sesion)) return ['accesos'];
+  if (esSuper(sesion)) return ['ficha', 'accesos'];
   switch (sesion.role) {
-    case 'admin': return ['resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
-    case 'analyst': return ['ejecucion', 'reporte'];
+    case 'admin': return ['ficha', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
+    case 'analyst': return ['ficha', 'ejecucion', 'reporte'];
     case 'auditor': return ['reporte'];
     default: return [];
   }
@@ -49,7 +49,7 @@ export function seccionInicialProyecto(sesion) {
   if (!sesion) return null;
   if (esSuper(sesion)) return 'accesos';
   switch (sesion.role) {
-    case 'admin': case 'analyst': return 'ejecucion';
+    case 'admin': case 'analyst': return 'ficha';
     case 'auditor': return 'reporte';
     default: return null;
   }
