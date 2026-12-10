@@ -1104,9 +1104,14 @@
         }
         const nodos = [cabeceraAgente(agente)];
         const paso = calcularPaso(estado, vista);
-        if (paso === 'no_disponible' || !disponible(estado)) nodos.push(tarjetaNoDisponible(estado.motivo_no));
+        const apagado = !disponible(estado);
+        if (paso === 'no_disponible' || apagado) nodos.push(tarjetaNoDisponible(estado.motivo_no));
         if (vista.aviso) { const a = el('p', 'ap-aviso', vista.aviso); a.setAttribute('role', 'alert'); nodos.push(a); }
-        if (paso !== 'no_disponible') {
+        if (apagado) {
+            // Sin agentes (apagados o sin clave) no hay nada que preparar: ni descripción, ni consentimiento, ni clasificar.
+            // Las corridas anteriores, si el proyecto las tiene, se siguen pudiendo leer.
+            if (vista.corridas && vista.corridas.length) nodos.push(tarjetaCorridas());
+        } else if (paso !== 'no_disponible') {
             if (descripcionCambio(estado) && !vista.editando && (paso === 'listo' || paso === 'resultado' || paso === 'decidida' || paso === 'error')) nodos.push(tarjetaCambio());
             if (paso === 'sin_descripcion' || vista.editando) nodos.push(tarjetaDescripcion());
             else if (paso === 'sin_consentimiento') nodos.push(tarjetaConsentimiento());

@@ -999,7 +999,6 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
     await p2.evaluate(() => window.ValidationSuite.projects.createNew({ name: 'Planilla de lotes' }).catch(() => {}));
     await esperar(3500); await p2.waitForLoadState('domcontentloaded');
     ok(!!(await hasta(() => p2.evaluate(() => window.ValidationSuite.projects.getActiveId()))), 'proyecto creado en el servidor con agentes apagados');
-    const descTexto = fs.readFileSync(descripcion, 'utf8');
     await p2.evaluate((k) => localStorage.setItem(k, '0'), CLAVE);
     await p2.reload({ waitUntil: 'domcontentloaded' });
     await hasta(() => p2.locator('#agentsPanelBody .ap-nodisponible').count(), 30000);
@@ -1007,16 +1006,10 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
     await esperar(800);
     ok(await p2.evaluate(() => !document.getElementById('agentsPanel').hidden), 'agentes apagados: el panel se ve');
     ok(/No disponible/.test(await txt(p2, '#agentsPanelBody .ap-nodisponible') || '') && await txt(p2, '#agentsPanelBody .ap-nombre') === 'Gampi', 'agentes apagados: cabecera de Gampi y tarjeta «No disponible»');
-    // Apagados: la descripcion y el consentimiento siguen a mano (solo «Clasificar» quedara bloqueado).
-    ok(await p2.locator('#agentsPanelBody .ap-card-descripcion textarea').count() === 1, 'agentes apagados: la tarjeta de descripcion se puede usar');
-    await p2.locator('#agentsPanelBody textarea').fill(descTexto);
-    await p2.click('#agentsPanelBody .ap-btn-primario');
-    await hasta(() => p2.locator('#agentsPanelBody .ap-card-consentimiento').count(), 10000);
-    ok(await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1 && await p2.locator('#agentsPanelBody .ap-card-consentimiento').count() === 1, 'agentes apagados: guardar la descripcion pasa al consentimiento y el aviso sigue');
-    await p2.click('#agentsPanelBody .ap-card-consentimiento .ap-btn-primario');
-    await hasta(() => p2.locator('#agentsPanelBody .ap-card-listo').count(), 10000);
-    ok(await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1 && await p2.locator('#agentsPanelBody .ap-card-listo').count() === 1 && await txt(p2, '#agentsPanelBody .ap-card-listo .ap-card-titulo') === 'Descripción y consentimiento al día', 'agentes apagados: el consentimiento se puede dar y la tarjeta queda al dia (sin «Listo para correr»)');
-    ok(await p2.locator('#agentsPanelBody .ap-card-listo .ap-btn-clasificar').count() === 1 && await p2.locator('#agentsPanelBody .ap-btn-clasificar').isDisabled(), 'agentes apagados: «Clasificar» se ve pero esta bloqueado');
+    // Apagados: solo la cabecera y la tarjeta «No disponible»; nada de descripcion, consentimiento ni clasificar.
+    ok(await p2.locator('#agentsPanelBody .ap-card').count() === 1 && await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1, 'agentes apagados: la unica tarjeta es «No disponible»');
+    ok(await p2.locator('#agentsPanelBody textarea, #agentsPanelBody .ap-card-descripcion, #agentsPanelBody .ap-card-consentimiento, #agentsPanelBody .ap-btn-clasificar, #agentsPanelBody .ap-btn-primario').count() === 0, 'agentes apagados: sin descripcion, sin consentimiento y sin boton de clasificar');
+    ok(!/Falta la descripci/.test(await txt(p2, '#agentsPanelBody') || ''), 'agentes apagados: no aparece «Falta la descripcion»');
     await p2.close();
 
     ok(errores.length === 0, 'sin errores de pagina ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
