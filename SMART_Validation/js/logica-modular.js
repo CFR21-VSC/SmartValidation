@@ -1234,14 +1234,130 @@ async function _retrySnapshotSync(payload) {
     return _avisarFalloGuardado(r);   // 409: se descarta (el aviso de conflicto pide bajar la del servidor)
 }
 
-async function _retryExecutionSync(payload) {
+// Respuesta del servidor a un envío de la ejecución de una prueba:
+//  'ok'; 'finalizado' (409 con ese motivo: la prueba o el proyecto está finalizado, reintentar nunca va a servir);
+//  'reintentar' (sin red, 5xx, 401, o cualquier otra cosa que pueda salir bien más tarde).
+function _clasificarEnvioEjecucion(status, data) {
+    const st = Number(status) || 0;
+    if (st >= 200 && st < 300) return 'ok';
+    if (st === 409 && data && data.reason === 'finalizado') return 'finalizado';
+    return 'reintentar';
+}
+
+// ¿Lo que se quiso enviar (cuerpo JSON) trae contenido distinto del que tiene el servidor? Ignora fechas, tamaños y el
+// resto de lo que se normaliza solo; compara resultado, conclusión, evidencias y los textos que escribe la persona.
+function _ejecucionRechazadaDifiere(cuerpo, exec) {
+    let b;
+    try { b = typeof cuerpo === 'string' ? JSON.parse(cuerpo) : cuerpo; } catch (_) { return true; }
+    if (!b || typeof b !== 'object') return true;
+    const s = exec || {};
+    const t = (v) => String(v == null ? '' : v).trim();
+    if (t(b.status) !== t(s.status) || t(b.notes) !== t(s.notes)) return true;
+    const ids = (a) => (Array.isArray(a) ? a.map(String) : []).sort().join('|');
+    if (ids(b.evidence_ids) !== ids(s.evidence_ids)) return true;
+    const metas = (o) => { try { const x = JSON.parse(o || ''); return Array.isArray(x && x.evidences) ? x.evidences : []; } catch (_) { return []; } };
+    const mb = metas(b.observations), ms = metas(s.observations);
+    if (mb.length !== ms.length) return true;
+    const clave = (m) => String((m && (m.uid || m.step)) == null ? '' : (m.uid || m.step));
+    const desc = (v) => { const x = t(v); return x === 'Evidencia pendiente' ? '' : x; };
+    for (const m of mb) {
+        const o = ms.find((x) => clave(x) === clave(m));
+        if (!o) return true;
+        if (desc(m.description) !== desc(o.description)) return true;
+        for (const c of ['resultado', 'observacion', 'operacion', 'usuarioPrueba', 'rolPrueba', 'criterioRef']) {
+            if (t(m[c]) !== t(o[c])) return true;
+        }
+    }
+    return false;
+}
+
+// Envía la ejecución de una prueba. Devuelve { clase, data } (ver _clasificarEnvioEjecucion); sin respuesta, 'reintentar'.
+async function _enviarEjecucion(projId, testId, cuerpo) {
     try {
         const resp = await fetch(
-            `/api/projects/${encodeURIComponent(payload.projId)}/executions/${encodeURIComponent(payload.testId)}`,
-            { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: payload.body }
+            `/api/projects/${encodeURIComponent(projId)}/executions/${encodeURIComponent(testId)}`,
+            { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: cuerpo }
         );
-        return resp.ok;
-    } catch (_) { return false; }
+        let data = null;
+        if (!resp.ok) { try { data = await resp.json(); } catch (_) { data = null; } }
+        return { clase: _clasificarEnvioEjecucion(resp.status, data), data };
+    } catch (_) { return { clase: 'reintentar', data: null }; }
+}
+
+// Lo que el servidor tiene de las ejecuciones de un proyecto (una consulta para varios rechazos seguidos).
+let _ejecucionesServidorCache = null;   // { projId, ts, promesa }
+function _ejecucionesDelServidor(projId) {
+    const c = _ejecucionesServidorCache;
+    if (c && c.projId === projId && Date.now() - c.ts < 3000) return c.promesa;
+    const promesa = (async () => {
+        const r = await fetch(`/api/projects/${encodeURIComponent(projId)}/executions?since=0`, { credentials: 'include' });
+        if (!r.ok) throw new Error('sin respuesta');
+        const d = await r.json();
+        if (!d || !d.ok || !Array.isArray(d.executions)) throw new Error('respuesta inválida');
+        return d.executions;
+    })();
+    _ejecucionesServidorCache = { projId, ts: Date.now(), promesa };
+    promesa.catch(() => { if (_ejecucionesServidorCache && _ejecucionesServidorCache.promesa === promesa) _ejecucionesServidorCache = null; });
+    return promesa;
+}
+
+// Aviso único (por tanda) de los cambios que el servidor no aceptó por estar finalizada la prueba.
+const _rechazosFinalizada = { total: 0, conCopia: 0, timer: null };
+function _avisarRechazosFinalizada(conCopia) {
+    const R = _rechazosFinalizada;
+    R.total++;
+    if (conCopia) R.conCopia++;
+    clearTimeout(R.timer);
+    R.timer = setTimeout(() => {
+        const n = R.total, k = R.conCopia;
+        R.total = 0; R.conCopia = 0; R.timer = null;
+        let msg = n === 1
+            ? 'Un cambio no se pudo enviar porque la prueba está finalizada. Se dejó la versión del servidor.'
+            : n + ' cambios no se pudieron enviar porque las pruebas están finalizadas. Se dejó la versión del servidor.';
+        if (k > 0) msg += (k === 1 ? ' Lo que habías escrito distinto quedó guardado en este navegador.' : ' Lo que habías escrito distinto en ' + k + ' de ellas quedó guardado en este navegador.');
+        showNotification(msg, 'info', 12000);
+    }, 1500);
+}
+
+// El servidor dijo que la prueba (o el proyecto) está finalizada: este cambio no se va a poder enviar nunca. Se guarda aparte lo
+// que habías escrito si difiere de lo del servidor (clave «_ejecucionesRechazadas_<proyecto>» del almacenamiento de este
+// navegador), la copia local pasa a ser la del servidor, y se avisa una vez. Devuelve true si quedó resuelto (el cambio sale
+// de la cola) y false si no se pudo consultar al servidor todavía (se reintenta).
+async function _resolverEjecucionFinalizada(projId, testId, cuerpo) {
+    let lista;
+    try { lista = await _ejecucionesDelServidor(projId); } catch (_) { return false; }
+    const exec = lista.find((e) => e && e.test_id === testId) || null;
+    const difiere = _ejecucionRechazadaDifiere(cuerpo, exec);
+    let guardada = false;
+    if (difiere) {
+        try {
+            const clave = '_ejecucionesRechazadas_' + projId;
+            let previo = {};
+            try { previo = JSON.parse(localStorage.getItem(clave) || '{}') || {}; } catch (_) { previo = {}; }
+            previo[testId] = { at: new Date().toISOString(), cuerpo: typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo) };
+            localStorage.setItem(clave, JSON.stringify(previo));
+            guardada = true;
+        } catch (_) { guardada = false; }
+    }
+    // La copia en pantalla pasa a ser la del servidor (solo si ese proyecto es el abierto).
+    try {
+        const act = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        const test = (act === projId && exec && typeof tests !== 'undefined') ? tests.find((t) => t.id === testId) : null;
+        if (test && _aplicarEjecucionServidor(test, exec, projId, true)) {
+            if (typeof renderTests === 'function') renderTests();
+            if (activeTestId === testId && typeof renderWorkArea === 'function') renderWorkArea();
+            saveToStorage().catch(() => {});
+        }
+    } catch (_) {}
+    _avisarRechazosFinalizada(guardada);
+    return true;
+}
+
+async function _retryExecutionSync(payload) {
+    const r = await _enviarEjecucion(payload.projId, payload.testId, payload.body);
+    if (r.clase === 'ok') return true;
+    if (r.clase === 'finalizado') return await _resolverEjecucionFinalizada(payload.projId, payload.testId, payload.body);
+    return false;
 }
 
 let _flushingPendingSync = false;
@@ -1372,15 +1488,18 @@ let _execPollLastTs = 0;   // timestamp del último poll exitoso
  * Envía el estado de ejecución de UN test al servidor.
  * Fire-and-forget — nunca bloquea la UI.
  */
-async function _syncTestExecution(projId, test) {
+async function _syncTestExecution(projId, test, opciones) {
     if (!projId || !test) return;
+    // Una prueba finalizada no se reenvía sola (autoguardado, abrirla en pantalla): el servidor no admite cambios y lo rechazaría
+    // para siempre. Solo se envía cuando es la propia finalización (`opciones.alFinalizar`).
+    if (test.finalized && !(opciones && opciones.alFinalizar)) return;
     const evidenceIds = (test.evidences || [])
         .filter(e => !e.isEmpty && (e.hasImage || e.image))
         .map(e => `${projId}_${evidenceImageKey(test, e)}`);
     const evidenceMeta = (test.evidences || [])
         .filter(e => !e.isEmpty)
         .map(e => {
-            if (!e.uid) e.uid = _generateEvidenceUid();  // compat: evidencia vieja sin uid
+            if (!e.uid && !_pruebaCongelada(test)) e.uid = _generateEvidenceUid();  // compat: evidencia vieja sin uid
             return {
                 uid: e.uid,
                 step: e.step,
@@ -1406,18 +1525,154 @@ async function _syncTestExecution(projId, test) {
         observations: JSON.stringify({ evidences: evidenceMeta })
     });
     for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-            const resp = await fetch(
-                `/api/projects/${encodeURIComponent(projId)}/executions/${encodeURIComponent(test.id)}`,
-                { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body }
-            );
-            if (resp.ok) return;
-        } catch (_) {}
-        if (attempt < 2) await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+        const r = await _enviarEjecucion(projId, test.id, body);
+        if (r.clase === 'ok') return;
+        // Finalizada: reintentar no sirve. No entra en la cola; se deja la versión del servidor y se avisa.
+        if (r.clase === 'finalizado') {
+            if (await _resolverEjecucionFinalizada(projId, test.id, body)) return;
+            break;
+        }
+        if (attempt < 2) await new Promise(r2 => setTimeout(r2, 1200 * (attempt + 1)));
     }
     // Los 3 intentos fallaron (sin red, server caído, etc.) -- encolar para
     // reintentar más tarde en vez de perder este resultado en silencio.
     _enqueuePendingSync('execution', `execution:${projId}:${test.id}`, { projId, testId: test.id, body });
+}
+
+/**
+ * Aplica a UNA prueba local lo que el servidor tiene de su ejecución. Devuelve true si cambió algo.
+ * `forzar`: la prueba está en pantalla pero igual se reemplaza (la del servidor manda), y se sueltan las evidencias que el servidor no tiene.
+ */
+function _aplicarEjecucionServidor(test, exec, projId2, forzar) {
+    let changed = false;
+    const isActiveTest = !forzar && test.id === activeTestId;
+        // No pisar campos de TEXTO en edición activa del usuario local (resultado,
+        // observaciones, finalizado). Las evidencias (fotos agregadas/borradas por el
+        // OTRO usuario) sí se sincronizan igual más abajo aunque sea la prueba activa —
+        // si no, dos personas mirando la misma prueba nunca se ven las fotos entre sí
+        // hasta que una de las dos cierra y reabre la prueba.
+        if (!isActiveTest) {
+            if (exec.status !== undefined && test.resultado !== exec.status) {
+                test.resultado = exec.status;
+                changed = true;
+            }
+            if (exec.notes !== undefined && test.conclusion !== exec.notes) {
+                test.conclusion = exec.notes;
+                changed = true;
+            }
+            if (exec.finalized !== undefined) {
+                const fin = !!exec.finalized;
+                if (test.finalized !== fin) { test.finalized = fin; changed = true; }
+            }
+        }
+        // Decodificar metadata de evidencias desde observations (enviado por _syncTestExecution)
+        let remoteEvidenceMeta = null;
+        if (exec.observations) {
+            try {
+                const obs = JSON.parse(exec.observations);
+                if (obs && Array.isArray(obs.evidences)) remoteEvidenceMeta = obs.evidences;
+            } catch (_) {}
+        }
+        // Merge evidence_ids: sincronizar slots (agrega nuevos, elimina los borrados)
+        //
+        // 2026-10-07: antes esto emparejaba evidencias remoto<->local por NÚMERO DE
+        // STEP -- si otra sesión reordenaba/borraba evidencias entre dos polls, el
+        // step dejaba de identificar la misma evidencia físicamente y el merge mezclaba
+        // metadata de una con la imagen de otra. Ahora empareja por `evidence.uid`
+        // (identidad estable, nunca cambia). Compat con mensajes viejos (pestaña sin
+        // este fix todavía abierta, sin uid): si el id remoto es puramente numérico se
+        // sigue interpretando como step y se empareja contra `String(e.step)` -- no
+        // rompe una pestaña vieja durante el rollout, simplemente no se beneficia de la
+        // identidad estable hasta que recargue.
+        if (Array.isArray(exec.evidence_ids)) {
+            if (!test.evidences) test.evidences = [];
+            const projPrefix = projId2 + '_';
+
+            // Construir set de identidades (uid, o step como fallback) que existen en el servidor
+            const remoteIds = new Set();
+            for (const cid of exec.evidence_ids) {
+                const localId = cid.startsWith(projPrefix) ? cid.slice(projPrefix.length) : cid;
+                const idMatch = localId.match(/_evidence_(.+)$/);
+                if (idMatch) remoteIds.add(idMatch[1]);
+            }
+            const findLocal = (id) => test.evidences.find(e => e.uid === id || String(e.step) === id);
+
+            // Agregar/actualizar slots nuevos
+            for (const cid of exec.evidence_ids) {
+                const localId = cid.startsWith(projPrefix) ? cid.slice(projPrefix.length) : cid;
+                const idMatch = localId.match(/_evidence_(.+)$/);
+                if (!idMatch) continue;
+                const remoteId = idMatch[1];
+                const meta = remoteEvidenceMeta && remoteEvidenceMeta.find(m => (m.uid || String(m.step)) === remoteId);
+                const step = meta ? meta.step : (/^\d+$/.test(remoteId) ? parseInt(remoteId, 10) : undefined);
+                let ev = findLocal(remoteId);
+                if (!ev) {
+                    ev = { uid: (meta && meta.uid) || (/^\d+$/.test(remoteId) ? undefined : remoteId),
+                           step, isEmpty: false, hasImage: true,
+                           description: meta && meta.description || undefined,
+                           resultado: meta && meta.resultado || undefined,
+                           size: meta && meta.size || undefined,
+                           dimensions: meta && meta.dimensions || undefined,
+                           captureTimestamp: meta && meta.captureTimestamp || undefined,
+                           timestamp: meta && meta.timestamp || undefined,
+                           executor: meta && meta.executor || undefined,
+                           observacion: meta && meta.observacion || undefined,
+                           operacion: meta && meta.operacion || undefined,
+                           usuarioPrueba: meta && meta.usuarioPrueba || undefined,
+                           rolPrueba: meta && meta.rolPrueba || undefined,
+                           criterioRef: meta && meta.criterioRef || undefined };
+                    test.evidences.push(ev);
+                    changed = true;
+                } else {
+                    if (!ev.uid && meta && meta.uid) { ev.uid = meta.uid; changed = true; }
+                    if (!ev.hasImage) { ev.isEmpty = false; ev.hasImage = true; changed = true; }
+                    if (meta) {
+                        // Si el captureTimestamp cambió → imagen reemplazada → invalidar cache local
+                        if (meta.captureTimestamp && ev.captureTimestamp && meta.captureTimestamp !== ev.captureTimestamp && ev.image) {
+                            const _staleId = evidenceImageKey(test, ev);
+                            ev.image = null;
+                            ev._imgLoading = false;
+                            ev._imgFailed = false;
+                            deleteImageFromDB(_staleId).catch(() => {});
+                            changed = true;
+                        }
+                        // Sobreescribir metadata con valores reales del servidor
+                        const _defDesc = ['Evidencia pendiente', ''];
+                        if (meta.description && (_defDesc.includes(ev.description || '') || meta.description !== ev.description)) { ev.description = meta.description; changed = true; }
+                        if (meta.resultado && meta.resultado !== ev.resultado) { ev.resultado = meta.resultado; changed = true; }
+                        if (meta.size && meta.size !== ev.size) { ev.size = meta.size; changed = true; }
+                        if (meta.dimensions && meta.dimensions !== ev.dimensions) { ev.dimensions = meta.dimensions; changed = true; }
+                        if (meta.captureTimestamp && meta.captureTimestamp !== ev.captureTimestamp) { ev.captureTimestamp = meta.captureTimestamp; changed = true; }
+                        if (meta.timestamp && meta.timestamp !== ev.timestamp) { ev.timestamp = meta.timestamp; changed = true; }
+                        if (meta.executor && meta.executor !== ev.executor) { ev.executor = meta.executor; changed = true; }
+                        // Campos de texto editables — sincronización bidireccional
+                        if (meta.observacion !== undefined && meta.observacion !== (ev.observacion || '')) { ev.observacion = meta.observacion; changed = true; }
+                        if (meta.operacion !== undefined && meta.operacion !== (ev.operacion || '')) { ev.operacion = meta.operacion; changed = true; }
+                        if (meta.usuarioPrueba !== undefined && meta.usuarioPrueba !== (ev.usuarioPrueba || '')) { ev.usuarioPrueba = meta.usuarioPrueba; changed = true; }
+                        if (meta.rolPrueba !== undefined && meta.rolPrueba !== (ev.rolPrueba || '')) { ev.rolPrueba = meta.rolPrueba; changed = true; }
+                        if (meta.criterioRef !== undefined && meta.criterioRef !== (ev.criterioRef || '')) { ev.criterioRef = meta.criterioRef; changed = true; }
+                    }
+                }
+            }
+
+            // Eliminar slots que ya no existen en el servidor (el otro usuario los borró)
+            // Solo si el slot no tiene imagen descargada localmente
+            const before = test.evidences.length;
+            test.evidences = test.evidences.filter(ev => {
+                if (remoteIds.has(ev.uid) || remoteIds.has(String(ev.step))) return true; // sigue existiendo en servidor
+                // Con `forzar` (prueba finalizada) manda el servidor: lo local que él no tiene se suelta (la copia rechazada se guarda aparte).
+                if (forzar) return !!ev.isEmpty;
+                if (ev.isEmpty) return true;               // placeholder local — no tocar
+                if (!ev.hasImage) return true;              // imagen capturada localmente — no tocar
+                // Slot del servidor eliminado — limpiar también IndexedDB y memoria
+                ev.image = null;
+                deleteImageFromDB(evidenceImageKey(test, ev)).catch(() => {});
+                return false;
+            });
+            if (test.evidences.length !== before) changed = true;
+        }
+
+    return changed;
 }
 
 /**
@@ -1444,130 +1699,7 @@ async function _pollTestExecutions() {
         for (const exec of data.executions) {
             const test = tests.find(t => t.id === exec.test_id);
             if (!test) continue;
-            // No pisar campos de TEXTO en edición activa del usuario local (resultado,
-            // observaciones, finalizado). Las evidencias (fotos agregadas/borradas por el
-            // OTRO usuario) sí se sincronizan igual más abajo aunque sea la prueba activa —
-            // si no, dos personas mirando la misma prueba nunca se ven las fotos entre sí
-            // hasta que una de las dos cierra y reabre la prueba.
-            const isActiveTest = test.id === activeTestId;
-            if (!isActiveTest) {
-                if (exec.status !== undefined && test.resultado !== exec.status) {
-                    test.resultado = exec.status;
-                    changed = true;
-                }
-                if (exec.notes !== undefined && test.conclusion !== exec.notes) {
-                    test.conclusion = exec.notes;
-                    changed = true;
-                }
-                if (exec.finalized !== undefined) {
-                    const fin = !!exec.finalized;
-                    if (test.finalized !== fin) { test.finalized = fin; changed = true; }
-                }
-            }
-            // Decodificar metadata de evidencias desde observations (enviado por _syncTestExecution)
-            let remoteEvidenceMeta = null;
-            if (exec.observations) {
-                try {
-                    const obs = JSON.parse(exec.observations);
-                    if (obs && Array.isArray(obs.evidences)) remoteEvidenceMeta = obs.evidences;
-                } catch (_) {}
-            }
-            // Merge evidence_ids: sincronizar slots (agrega nuevos, elimina los borrados)
-            //
-            // 2026-10-07: antes esto emparejaba evidencias remoto<->local por NÚMERO DE
-            // STEP -- si otra sesión reordenaba/borraba evidencias entre dos polls, el
-            // step dejaba de identificar la misma evidencia físicamente y el merge mezclaba
-            // metadata de una con la imagen de otra. Ahora empareja por `evidence.uid`
-            // (identidad estable, nunca cambia). Compat con mensajes viejos (pestaña sin
-            // este fix todavía abierta, sin uid): si el id remoto es puramente numérico se
-            // sigue interpretando como step y se empareja contra `String(e.step)` -- no
-            // rompe una pestaña vieja durante el rollout, simplemente no se beneficia de la
-            // identidad estable hasta que recargue.
-            if (Array.isArray(exec.evidence_ids)) {
-                if (!test.evidences) test.evidences = [];
-                const projPrefix = projId2 + '_';
-
-                // Construir set de identidades (uid, o step como fallback) que existen en el servidor
-                const remoteIds = new Set();
-                for (const cid of exec.evidence_ids) {
-                    const localId = cid.startsWith(projPrefix) ? cid.slice(projPrefix.length) : cid;
-                    const idMatch = localId.match(/_evidence_(.+)$/);
-                    if (idMatch) remoteIds.add(idMatch[1]);
-                }
-                const findLocal = (id) => test.evidences.find(e => e.uid === id || String(e.step) === id);
-
-                // Agregar/actualizar slots nuevos
-                for (const cid of exec.evidence_ids) {
-                    const localId = cid.startsWith(projPrefix) ? cid.slice(projPrefix.length) : cid;
-                    const idMatch = localId.match(/_evidence_(.+)$/);
-                    if (!idMatch) continue;
-                    const remoteId = idMatch[1];
-                    const meta = remoteEvidenceMeta && remoteEvidenceMeta.find(m => (m.uid || String(m.step)) === remoteId);
-                    const step = meta ? meta.step : (/^\d+$/.test(remoteId) ? parseInt(remoteId, 10) : undefined);
-                    let ev = findLocal(remoteId);
-                    if (!ev) {
-                        ev = { uid: (meta && meta.uid) || (/^\d+$/.test(remoteId) ? undefined : remoteId),
-                               step, isEmpty: false, hasImage: true,
-                               description: meta && meta.description || undefined,
-                               resultado: meta && meta.resultado || undefined,
-                               size: meta && meta.size || undefined,
-                               dimensions: meta && meta.dimensions || undefined,
-                               captureTimestamp: meta && meta.captureTimestamp || undefined,
-                               timestamp: meta && meta.timestamp || undefined,
-                               executor: meta && meta.executor || undefined,
-                               observacion: meta && meta.observacion || undefined,
-                               operacion: meta && meta.operacion || undefined,
-                               usuarioPrueba: meta && meta.usuarioPrueba || undefined,
-                               rolPrueba: meta && meta.rolPrueba || undefined,
-                               criterioRef: meta && meta.criterioRef || undefined };
-                        test.evidences.push(ev);
-                        changed = true;
-                    } else {
-                        if (!ev.uid && meta && meta.uid) { ev.uid = meta.uid; changed = true; }
-                        if (!ev.hasImage) { ev.isEmpty = false; ev.hasImage = true; changed = true; }
-                        if (meta) {
-                            // Si el captureTimestamp cambió → imagen reemplazada → invalidar cache local
-                            if (meta.captureTimestamp && ev.captureTimestamp && meta.captureTimestamp !== ev.captureTimestamp && ev.image) {
-                                const _staleId = evidenceImageKey(test, ev);
-                                ev.image = null;
-                                ev._imgLoading = false;
-                                ev._imgFailed = false;
-                                deleteImageFromDB(_staleId).catch(() => {});
-                                changed = true;
-                            }
-                            // Sobreescribir metadata con valores reales del servidor
-                            const _defDesc = ['Evidencia pendiente', ''];
-                            if (meta.description && (_defDesc.includes(ev.description || '') || meta.description !== ev.description)) { ev.description = meta.description; changed = true; }
-                            if (meta.resultado && meta.resultado !== ev.resultado) { ev.resultado = meta.resultado; changed = true; }
-                            if (meta.size && meta.size !== ev.size) { ev.size = meta.size; changed = true; }
-                            if (meta.dimensions && meta.dimensions !== ev.dimensions) { ev.dimensions = meta.dimensions; changed = true; }
-                            if (meta.captureTimestamp && meta.captureTimestamp !== ev.captureTimestamp) { ev.captureTimestamp = meta.captureTimestamp; changed = true; }
-                            if (meta.timestamp && meta.timestamp !== ev.timestamp) { ev.timestamp = meta.timestamp; changed = true; }
-                            if (meta.executor && meta.executor !== ev.executor) { ev.executor = meta.executor; changed = true; }
-                            // Campos de texto editables — sincronización bidireccional
-                            if (meta.observacion !== undefined && meta.observacion !== (ev.observacion || '')) { ev.observacion = meta.observacion; changed = true; }
-                            if (meta.operacion !== undefined && meta.operacion !== (ev.operacion || '')) { ev.operacion = meta.operacion; changed = true; }
-                            if (meta.usuarioPrueba !== undefined && meta.usuarioPrueba !== (ev.usuarioPrueba || '')) { ev.usuarioPrueba = meta.usuarioPrueba; changed = true; }
-                            if (meta.rolPrueba !== undefined && meta.rolPrueba !== (ev.rolPrueba || '')) { ev.rolPrueba = meta.rolPrueba; changed = true; }
-                            if (meta.criterioRef !== undefined && meta.criterioRef !== (ev.criterioRef || '')) { ev.criterioRef = meta.criterioRef; changed = true; }
-                        }
-                    }
-                }
-
-                // Eliminar slots que ya no existen en el servidor (el otro usuario los borró)
-                // Solo si el slot no tiene imagen descargada localmente
-                const before = test.evidences.length;
-                test.evidences = test.evidences.filter(ev => {
-                    if (ev.isEmpty) return true;               // placeholder local — no tocar
-                    if (!ev.hasImage) return true;              // imagen capturada localmente — no tocar
-                    if (remoteIds.has(ev.uid) || remoteIds.has(String(ev.step))) return true; // sigue existiendo en servidor
-                    // Slot del servidor eliminado — limpiar también IndexedDB y memoria
-                    ev.image = null;
-                    deleteImageFromDB(evidenceImageKey(test, ev)).catch(() => {});
-                    return false;
-                });
-                if (test.evidences.length !== before) changed = true;
-            }
+            if (_aplicarEjecucionServidor(test, exec, projId2, false)) changed = true;
         }
         _execPollLastTs = data.server_ts || _execPollLastTs;
         if (changed) {
@@ -2340,7 +2472,9 @@ function estadoVivoDelProyecto() {
         ...test,
         evidences: test.evidences.map(evidence => {
             // Copiar evidencia SIN la propiedad 'image'
-            const { image, ...evidenceWithoutImage } = evidence;
+            // Y sin el estado de carga de la imagen en pantalla (_imgLoading, _imgFailed, _imgAuto): no es contenido, y si viajara
+            // al guardar, abrir una prueba finalizada parecería un cambio y el servidor lo rechazaría.
+            const { image, _imgLoading, _imgFailed, _imgAuto, ...evidenceWithoutImage } = evidence;
             return {
                 ...evidenceWithoutImage,
                 hasImage: (!!image || !!evidence.hasImage) && !evidence.isEmpty  // Flag para saber si tiene imagen en IndexedDB (aunque no esté cargada en memoria)
@@ -2381,7 +2515,7 @@ function estadoVivoDelProyecto() {
 /**
  * Guardar todos los datos en localStorage
  */
-async function saveToStorage() {
+async function saveToStorage(opciones) {
     // Otra pestana abrio otro proyecto: guardar aca pisaria sus datos locales (clave compartida) y su proyecto en el servidor.
     try {
         if (window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.pestanaDesactualizada
@@ -2493,7 +2627,8 @@ async function saveToStorage() {
         updateDesviosBadge();
 
         // Sync granular: enviar ejecución del test activo al servidor (fire-and-forget)
-        if (activeTestId && window.ValidationSuite && window.ValidationSuite.projects) {
+        // `sinEjecucion`: solo se eligió otra prueba en pantalla, no hay nada de ella que enviar.
+        if (activeTestId && !(opciones && opciones.sinEjecucion) && window.ValidationSuite && window.ValidationSuite.projects) {
             const _execProjId = window.ValidationSuite.projects.getActiveId();
             const _execTest   = tests.find(t => t.id === activeTestId);
             if (_execProjId && _execTest) {
@@ -5038,6 +5173,7 @@ function createAutoBackup() {
                 evidences: t.evidences.map(e => {
                     const copy = { ...e };
                     delete copy.image;
+                    delete copy._imgLoading; delete copy._imgFailed; delete copy._imgAuto;
                     if (copy.hasImage === undefined && e.image) copy.hasImage = true;
                     return copy;
                 })
@@ -6754,7 +6890,7 @@ function selectTest(testId) {
     activeTestId = testId;
     renderTests(); // Re-renderizar para mostrar activo
     renderWorkArea();
-    saveToStorage();
+    saveToStorage({ sinEjecucion: true });
 
     // 2026-10-08: reparar en segundo plano las evidencias de este test que todavía no
     // tengan uid (datos de antes del fix) -- sin bloquear la apertura. Si algo cambió
@@ -7580,7 +7716,7 @@ function renderWorkArea() {
             hasImage: false,
             image: null
         }));
-        saveToStorage();
+        // Solo en memoria: abrir la prueba no es un cambio, no se guarda ni se envía hasta que la persona haga algo.
     }
 
     if (test.evidences.length === 0) {
@@ -8094,7 +8230,7 @@ function renderEvidenceItem(evidence, index, test) {
                         <div class="evidence-step">Paso #${stepNumber}</div>
                         <div class="evidence-actions">
                             <button onclick="(function(){var t=tests.find(t=>t.id==='${escapeJsAttr(test.id)}');var ev=t&&t.evidences.find(e=>e.step===${pasoNum});if(ev){ev._imgFailed=false;ev._imgLoading=false;}renderWorkArea();})()" >Reintentar</button>
-                            <button onclick="deleteEvidence(${index})">Eliminar</button>
+                            ${_pruebaCongelada(test) ? '' : `<button onclick="deleteEvidence(${index})">Eliminar</button>`}
                         </div>
                     </div>
                     <div class="evidence-placeholder" style="background:var(--vsc-gris-claro,#f0f2f5);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px;gap:8px;">
@@ -9816,7 +9952,22 @@ function createEvidenceSlot(overrides) {
  * necesitar una migración masiva aparte: cualquier evidencia vieja queda
  * compatible la primera vez que se toca.
  */
+// ¿La prueba no admite cambios? (ella, su carpeta, su protocolo o el proyecto están finalizados)
+function _pruebaCongelada(test) {
+    try {
+        if (!test) return false;
+        if (test.finalized) return true;
+        if (typeof projectData !== 'undefined' && projectData && projectData.finalized) return true;
+        const g = (typeof groups !== 'undefined' ? groups : []).find((x) => x.id === test.groupId);
+        if (g && g.finalized) return true;
+        const pr = g && typeof getProtocolOfGroup === 'function' ? getProtocolOfGroup(g) : null;
+        return !!(pr && pr.finalized);
+    } catch (_) { return false; }
+}
 function evidenceImageKey(test, evidence) {
+    // En una prueba finalizada (o de carpeta/protocolo/proyecto finalizado) no se le inventa uid a una evidencia vieja: sería un
+    // cambio en algo que el servidor no admite que cambie. Se usa la clave de siempre (por paso), que es donde está la imagen.
+    if (!evidence.uid && evidence.step != null && _pruebaCongelada(test)) return `${test.id}_evidence_${evidence.step}`;
     if (!evidence.uid) evidence.uid = _generateEvidenceUid();
     return `${test.id}_evidence_${evidence.uid}`;
 }
@@ -10144,6 +10295,7 @@ async function fetchEvidenceFromServer(test, evidence) {
 const _migratingTests = new Map();  // testId -> Promise (memoizado, no se repite por test)
 
 async function migrateTestEvidenceUids(test) {
+    if (_pruebaCongelada(test)) return;   // abrir una prueba finalizada no la modifica
     const pending = (test.evidences || []).filter(e => !e.isEmpty && !e.uid);
     if (pending.length === 0) return;
     const LOTE = 10;  // mismo criterio que precargarImagenesEvidenciaFaltantes -- no todas juntas
@@ -11450,6 +11602,7 @@ async function deleteEvidence(index) {
 
     const evidence = test.evidences[index];
     if (!evidence) return;
+    if (_pruebaCongelada(test)) { showNotification('La prueba está finalizada: no se pueden borrar evidencias. Reabrila primero.', 'error'); return; }
 
     if (!await drpConfirm(`Se eliminara la evidencia paso #${String(evidence.step).padStart(3, '0')}.`, 'Eliminar evidencia?', 'danger')) {
         return;
@@ -11968,7 +12121,7 @@ async function finalizeTest() {
     // Sync granular: Federico ve el resultado en < 5 segundos via poll
     const _finProjId = window.ValidationSuite && window.ValidationSuite.projects &&
                        window.ValidationSuite.projects.getActiveId();
-    if (_finProjId) _syncTestExecution(_finProjId, test).catch(() => {});
+    if (_finProjId) _syncTestExecution(_finProjId, test, { alFinalizar: true }).catch(() => {});
 
     showNotification(`Prueba "${test.name}" finalizada`);
 }
