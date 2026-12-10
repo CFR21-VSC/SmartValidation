@@ -7670,14 +7670,17 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _ficha_autores(db, usuarios):
-        """{usuario: nombre_para_mostrar} solo de los usuarios dados que existen y tienen nombre. Una consulta por usuario
-        (pocos por ficha); el usuario que ya no existe no aparece."""
+        """{usuario: nombre_para_mostrar} solo de los usuarios dados que existen y tienen nombre. Una sola consulta con
+        marcadores generados por cantidad (nunca se interpola un valor); el usuario que ya no existe no aparece."""
+        unicos = sorted({x for x in usuarios if isinstance(x, str) and x})
         mapa = {}
-        for u in sorted({x for x in usuarios if isinstance(x, str) and x}):
-            fila = db.execute("SELECT display_name FROM users WHERE username = ?", (u,)).fetchone()
-            nombre = fila["display_name"] if fila is not None else None
-            if isinstance(nombre, str) and nombre.strip():
-                mapa[u] = nombre.strip()
+        for i in range(0, len(unicos), 200):          # lotes: tope de parametros por consulta
+            lote = unicos[i:i + 200]
+            marcadores = ",".join("?" * len(lote))
+            for fila in db.execute(f"SELECT username, display_name FROM users WHERE username IN ({marcadores})", tuple(lote)).fetchall():
+                nombre = fila["display_name"]
+                if isinstance(nombre, str) and nombre.strip():
+                    mapa[fila["username"]] = nombre.strip()
         return mapa
 
     @staticmethod

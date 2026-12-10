@@ -486,3 +486,21 @@ export function cuerpoDeGuardado({ rev, motivo, cambios, resoluciones, propuesta
   if (motivo !== null && motivo !== undefined) cuerpo.motivo = String(motivo).trim();
   return cuerpo;
 }
+
+// Al elegir una resolucion para `clave` ('area.campo' o 'lista:nombre'), el cambio tipeado de esa misma clave se descarta:
+// el servidor rechaza cambiar y resolver un dato a la vez. Devuelve true si habia algo tipeado que se descarto.
+export function descartarCambioDe(editado, original, clave) {
+  if (typeof clave === 'string' && clave.startsWith('lista:')) {
+    const nombre = clave.slice(6);
+    if (!editado.listas || !original.listas || !(nombre in editado.listas)) return false;
+    const habia = !mismo(listaNorm(nombre, columnasDe(nombre, null), editado.listas[nombre]), listaNorm(nombre, columnasDe(nombre, null), original.listas[nombre]))
+      || (editado.listas[nombre] || []).some((f) => fuenteCompleta(f.fuente));
+    editado.listas[nombre] = copiarModelo(original.listas[nombre] || []);
+    return habia;
+  }
+  if (!editado.campos || !(clave in editado.campos)) return false;
+  const habia = !mismo(norm(editado.campos[clave]), norm(original.campos && original.campos[clave])) || fuenteCompleta(editado.fuentes && editado.fuentes[clave]);
+  editado.campos[clave] = original.campos && original.campos[clave] !== undefined ? original.campos[clave] : '';
+  if (editado.fuentes) delete editado.fuentes[clave];
+  return habia;
+}

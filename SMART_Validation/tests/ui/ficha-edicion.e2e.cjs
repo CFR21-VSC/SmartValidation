@@ -131,6 +131,8 @@ async function api(base, cookie, pid, cuerpo) {
       await p4.screenshot({ path: CAPTURA, fullPage: true });
       ok(fs.existsSync(CAPTURA), '(captura) modo edición guardado en ' + CAPTURA);
     }
+    const desborde = await p4.locator('.sv-ficha-tabla-caja').evaluateAll((n) => n.filter((x) => x.scrollWidth > x.clientWidth + 1).length);
+    ok(desborde === 0, '(1280 px) en edición ninguna tabla deja columnas fuera de vista: ' + desborde);
     await guardarBtn(p4).click();
     await p4.locator('.sv-ficha-notas').waitFor({ timeout: 15000 });
     ok(await dialogo(p4).count() === 0, '(alta) con la ficha sin guardar no se pide motivo');
@@ -151,8 +153,8 @@ async function api(base, cookie, pid, cuerpo) {
 
     // ===== quitar una fila (queda fuera de la versión nueva) =====
     await editar(p4);
-    await lista(p4, 'interfaces').locator('tbody tr').nth(1).getByRole('button', { name: /Quitar/ }).click();
-    ok(await lista(p4, 'interfaces').locator('tbody tr').count() === 1, '(listas) Quitar saca la fila del formulario');
+    await lista(p4, 'interfaces').getByRole('button', { name: /Quitar la fila 2/ }).click();
+    ok(await lista(p4, 'interfaces').locator('tbody tr[data-fila]').count() === 1, '(listas) Quitar saca la fila del formulario');
     await guardarConMotivo(p4, 'Se quita una interfaz que no corresponde.');
     ok(await p4.locator('section[data-area="interfaces"] tbody tr').count() === 1 && (await versionTxt(p4)).includes('versión 2'), '(listas) la versión nueva no trae la fila quitada');
     await p4.locator('.sv-ficha-historial summary').click();
@@ -195,6 +197,10 @@ async function api(base, cookie, pid, cuerpo) {
     await control(b, 'instalacion.planta').fill('Zárate');
     await control(b, 'ia.detalle').fill('Texto tecleado por la segunda persona.');
     await guardarConMotivo(b, 'Se corrige la planta del sistema.');
+    await guardarBtn(b).click();
+    await dialogo(b).waitFor();
+    ok(await dialogo(b).locator('textarea').inputValue() === 'Se corrige la planta del sistema.', '(409) el motivo tipeado se precarga al reabrir el diálogo');
+    await dialogo(b).locator('button', { hasText: 'Cancelar' }).click();
     ok((await b.locator('.sv-ficha-notas').innerText()).includes('Alguien guardó la ficha mientras la editabas. Tus cambios siguen acá; revisá los que quedan marcados antes de guardar de nuevo.'), '(409) aviso de que alguien guardó la ficha');
     ok(await b.locator('.sv-ficha-edicion').count() === 1 && await control(b, 'ia.detalle').inputValue() === 'Texto tecleado por la segunda persona.' && await control(b, 'instalacion.planta').inputValue() === 'Zárate', '(409) lo que la persona tecleó sigue en los campos');
     ok(await control(b, 'instalacion.area').inputValue() === 'Control de Calidad', '(409) lo que no tocó se actualizó con lo del servidor');

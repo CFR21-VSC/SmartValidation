@@ -10,7 +10,7 @@ import {
   textoDeConflicto, etiquetaFirma, fechaSellado, textoResumenPruebas,
   TIPOS_FUENTE, MOTIVO_MAX, AVISO_REVISION_CAMBIO, AVISO_PROPUESTA_CAMBIO, AVISO_AUDITORIA_PENDIENTE, MENSAJE_MOTIVO,
   modeloDeFicha, copiarModelo, armarCambios, hayCambios, motivoValido, erroresLocales, rebasar, opcionesDe, tipoDeControl,
-  resolucionesVigentes, cuerpoDeGuardado, filaVacia, columnasDe
+  resolucionesVigentes, cuerpoDeGuardado, filaVacia, columnasDe, descartarCambioDe
 } from '../ficha-logica.js';
 
 const AVISO_CONFLICTO_EDICION = 'Elegí con qué valor quedarte en cada uno. Si no elegís, el dato queda como está y el conflicto sigue.';
@@ -186,7 +186,16 @@ function botonResolucion(c, decision, texto) {
   const pintar = () => { b.setAttribute('aria-pressed', pulsado() ? 'true' : 'false'); b.classList.toggle('sv-btn--primario', pulsado()); };
   b.addEventListener('click', () => {
     if (estado.resoluciones[c.clave] === decision) delete estado.resoluciones[c.clave];
-    else estado.resoluciones[c.clave] = decision;
+    else {
+      estado.resoluciones[c.clave] = decision;
+      // el cambio tipeado de este mismo dato no puede viajar junto con la resolucion: se descarta y se avisa aca
+      if (descartarCambioDe(estado.editado, estado.original, c.clave)) {
+        const li = b.closest('li');
+        if (li && !li.querySelector('.sv-ficha-nota--descarte')) {
+          li.appendChild(el('p', { class: 'sv-ficha-nota sv-ficha-nota--descarte', role: 'status' }, 'Lo que habías tipeado en este dato se descartó: vale la resolución que elegiste.'));
+        }
+      }
+    }
     const hermanos = b.parentNode ? b.parentNode.querySelectorAll('button') : [];
     hermanos.forEach((h) => h.dispatchEvent(new CustomEvent('refrescar')));
     ed.alCambiar();
@@ -303,12 +312,15 @@ function editorLista(nombre) {
     filas().forEach((fila, i) => {
       const n = i + 1;
       const celdas = cols.map((col) => el('td', null, controlValor(nombre + '.' + col, fila.datos[col], (v) => { fila.datos[col] = v; }, (rotulos[col] || col) + ', fila ' + n)));
-      celdas.push(el('td', { class: 'sv-ficha-celda-fuente' }, controlFuente(() => fila.fuente, (v) => { fila.fuente = v || undefined; }, (ETIQUETAS_LISTA[nombre] || 'fila') + ', fila ' + n)));
-      celdas.push(el('td', null, el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', 'aria-label': 'Quitar la fila ' + n + ' de ' + (ETIQUETAS_LISTA[nombre] || 'la lista'),
-        on: { click: () => { filas().splice(i, 1); pintarFilas(); ed.alCambiar(); } } }, 'Quitar')));
-      cuerpo.appendChild(el('tr', { 'data-fila': i }, celdas));
+      cuerpo.appendChild(el('tr', { 'data-fila': i, class: 'sv-ficha-tr-valores' }, celdas));
+      // la fuente y «Quitar» van en un segundo renglon de la misma fila, para que ninguna columna quede fuera de vista
+      cuerpo.appendChild(el('tr', { 'data-fila-extra': i, class: 'sv-ficha-tr-extra' }, el('td', { colspan: cols.length },
+        el('div', { class: 'sv-ficha-fila-extra' },
+          controlFuente(() => fila.fuente, (v) => { fila.fuente = v || undefined; }, (ETIQUETAS_LISTA[nombre] || 'fila') + ', fila ' + n),
+          el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', 'aria-label': 'Quitar la fila ' + n + ' de ' + (ETIQUETAS_LISTA[nombre] || 'la lista'),
+            on: { click: () => { filas().splice(i, 1); pintarFilas(); ed.alCambiar(); } } }, 'Quitar')))));
     });
-    if (!filas().length) cuerpo.appendChild(el('tr', null, el('td', { colspan: cols.length + 2, class: 'sv-ficha-vacio' }, 'Sin filas. Agregá una con el botón de abajo.')));
+    if (!filas().length) cuerpo.appendChild(el('tr', null, el('td', { colspan: cols.length, class: 'sv-ficha-vacio' }, 'Sin filas. Agregá una con el botón de abajo.')));
     agregar.disabled = filas().length >= max;
   }
   agregar.addEventListener('click', () => { filas().push(filaVacia(nombre, ed.esquema)); pintarFilas(); ed.alCambiar();
@@ -316,7 +328,7 @@ function editorLista(nombre) {
   pintarFilas();
   return el('div', { class: 'sv-ficha-lista' + (ED.tocados.has('lista:' + nombre) ? ' sv-ficha-fila--cambiada' : ''), 'data-lista': nombre },
     el('div', { class: 'sv-ficha-tabla-caja' }, el('table', { class: 'sv-ficha-tabla sv-ficha-tabla--edicion' },
-      el('thead', null, el('tr', null, [...cols.map((c) => el('th', { scope: 'col' }, rotulos[c] || c)), el('th', { scope: 'col' }, 'Fuente (opcional)'), el('th', { scope: 'col' }, 'Fila')])), cuerpo)),
+      el('thead', null, el('tr', null, cols.map((c) => el('th', { scope: 'col' }, rotulos[c] || c)))), cuerpo)),
     el('div', { class: 'sv-ficha-lista__acciones' }, agregar,
       el('span', { class: 'sv-ficha-nota' }, 'Quitar una fila la deja afuera de la versión nueva; las versiones anteriores la conservan.')),
     ED.tocados.has('lista:' + nombre) ? el('p', { class: 'sv-ficha-nota sv-ficha-nota--cambiada' }, NOTA_CAMBIADA) : null,
@@ -351,7 +363,7 @@ export async function renderFicha(ctx) {
     cuerpo);
 
   // Estado de la pantalla. Nada de esto se guarda fuera de la memoria de la pagina.
-  const S = { datos: null, revisiones: [], errorHistorial: false, modo: 'lectura', original: null, editado: null, resoluciones: {}, tocados: new Set(), notas: [] };
+  const S = { datos: null, revisiones: [], errorHistorial: false, modo: 'lectura', original: null, editado: null, resoluciones: {}, tocados: new Set(), notas: [], motivo: '' };
   const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   let cargando = false;
   let barra = null;
@@ -490,6 +502,7 @@ export async function renderFicha(ctx) {
   }
 
   function salirEdicion() {
+    S.motivo = '';
     S.modo = 'lectura'; S.original = null; S.editado = null; S.resoluciones = {}; S.tocados = new Set();
   }
 
@@ -552,16 +565,26 @@ export async function renderFicha(ctx) {
   async function enviar(cuerpoPedido, textoExito) {
     const r = await api(base, { metodo: 'POST', cuerpo: cuerpoPedido, limiteMs: 30000 });
     salirEdicion();
-    if (!(await traer())) return;
+    let recargada;
+    try { recargada = await traer(); } catch (_) {
+      // el cambio ya esta guardado: no queda nada para reenviar; se avisa y se ofrece Actualizar
+      S.notas = [{ tono: 'atencion', texto: 'El cambio quedó guardado, pero no se pudo recargar la pantalla. Tocá «Actualizar» para ver la ficha al día.' }];
+      if (r && r.auditoria_pendiente === true) S.notas.push({ tono: 'atencion', texto: AVISO_AUDITORIA_PENDIENTE });
+      pintar();
+      return;
+    }
+    if (!recargada) return;
     S.notas = [{ tono: '', texto: textoExito + (S.datos.rev ? ' Versión ' + S.datos.rev + '.' : '') }];
     if (r && r.auditoria_pendiente === true) S.notas.push({ tono: 'atencion', texto: AVISO_AUDITORIA_PENDIENTE });
     pintar();
     titulo.focus();
   }
 
-  function campoMotivo(estadoMotivo) {
+  // El motivo tipeado vive solo en memoria (S.motivo): sobrevive a un 409 con rebase y se limpia al guardar o salir.
+  function campoMotivo() {
     const area = el('textarea', { class: 'sv-campo', rows: 4, maxlength: MOTIVO_MAX + 100, 'aria-required': 'true', name: 'motivo', autocomplete: 'off' });
-    area.addEventListener('input', () => { estadoMotivo.texto = area.value; });
+    area.value = S.motivo;
+    area.addEventListener('input', () => { S.motivo = area.value; });
     return { area, nodo: campoEtiquetado('Motivo del cambio', area, 'Entre 10 y ' + MOTIVO_MAX + ' caracteres. Queda en el historial de la ficha.') };
   }
 
@@ -574,8 +597,9 @@ export async function renderFicha(ctx) {
       nota('error', 'Revisá los datos marcados.');
       return;
     }
-    const cambios = cambiosActuales();
     const resoluciones = resolucionesActuales();
+    Object.keys(resoluciones).forEach((k) => descartarCambioDe(S.editado, S.original, k));   // nunca cambiar y resolver la misma clave
+    const cambios = cambiosActuales();
     if (!hayCambios(cambios) && !Object.keys(resoluciones).length) { nota('atencion', 'No hay cambios para guardar.'); return; }
     const armar = (motivo) => cuerpoDeGuardado({ rev: S.datos.rev, motivo, cambios, resoluciones, propuestaHash: S.datos.propuesta_hash });
     if (S.datos.rev === 0) {
@@ -587,8 +611,7 @@ export async function renderFicha(ctx) {
       }
       return;
     }
-    const m = { texto: '' };
-    const { area, nodo } = campoMotivo(m);
+    const { area, nodo } = campoMotivo();
     abrirDialogo(ctx.vista, {
       titulo: 'Guardar cambios', intro: 'Contá brevemente por qué se hace este cambio. Queda en el historial de la ficha.', campos: [nodo], textoOk: 'Guardar', primerCampo: area,
       validar: () => (motivoValido(area.value) ? null : MENSAJE_MOTIVO),
@@ -602,8 +625,7 @@ export async function renderFicha(ctx) {
   }
 
   function dialogoConfirmar() {
-    const m = { texto: '' };
-    const { area, nodo } = campoMotivo(m);
+    const { area, nodo } = campoMotivo();
     const pedirMotivo = S.datos.rev > 0;
     abrirDialogo(ctx.vista, {
       titulo: 'Confirmar estado vigente', intro: 'Firmas informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?',

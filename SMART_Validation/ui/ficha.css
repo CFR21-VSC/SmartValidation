@@ -158,11 +158,12 @@ td.sv-ficha-valor--pendiente { color: var(--sv-atencion); }
 .sv-ficha-fuente__ref { flex: 1 1 160px; width: auto; min-width: 0; }
 .sv-ficha-tabla--edicion td { vertical-align: top; }
 .sv-ficha-tabla--edicion .sv-campo,
-.sv-ficha-tabla--edicion .sv-select { min-width: 120px; }
-.sv-ficha-celda-fuente { min-width: 280px; }
-.sv-ficha-tabla--edicion td:last-child,
-.sv-ficha-tabla--edicion th:last-child { white-space: nowrap; }
-.sv-ficha-tabla--edicion .sv-ficha-fuente__rotulo { display: none; }
+.sv-ficha-tabla--edicion .sv-select { min-width: 100px; }
+.sv-ficha-tabla--edicion th { white-space: normal; }
+.sv-ficha-tr-valores td { border-bottom: 0; padding-bottom: 0; }
+.sv-ficha-tr-extra td { padding-top: var(--sv-e-1); padding-bottom: var(--sv-e-2); }
+.sv-ficha-fila-extra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sv-e-2); }
+.sv-ficha-fila-extra .sv-ficha-fuente { flex: 1 1 320px; }
 .sv-ficha-lista { display: flex; flex-direction: column; gap: var(--sv-e-2); min-width: 0; }
 .sv-ficha-lista__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-3); }
 
