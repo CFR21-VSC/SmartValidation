@@ -87,6 +87,20 @@ async function hasta(fn, ms = 15000, paso = 250) {
     ok(editables.length === 0, 'una prueba finalizada no tiene campos editables (' + JSON.stringify(editables) + ')');
     const botones = await p.evaluate(() => [...document.querySelectorAll('#workArea button')].filter((b) => !b.disabled).map((b) => b.textContent.trim().slice(0, 30)));
     ok(!botones.some((b) => /Eliminar|Editar|Cambiar|Duplicar|Mover|Insertar/.test(b)), 'una prueba finalizada no ofrece botones para cambiar o borrar evidencias (' + JSON.stringify(botones) + ')');
+    // Una edicion real en una prueba NO finalizada sigue enviandose: se edita una evidencia por el cuadro de edicion y despues se cambia de prueba
+    await p.evaluate(() => selectTest('t3')); await esperar(1500);
+    posts.length = 0;
+    await p.evaluate(() => {
+      editEvidence(0);
+      document.getElementById('editDescription').value = 'Descripcion escrita por la persona';
+      document.getElementById('editOperacion').value = 'Operacion probada';
+      return saveEditedEvidence();
+    });
+    await esperar(3000);
+    ok(posts.some((x) => /\/executions\/t3$/.test(x)), 'una edicion real de una prueba en curso manda su ejecucion (' + JSON.stringify(posts) + ')');
+    await p.evaluate(() => selectTest('t2')); await esperar(2500);
+    ok(posts.filter((x) => /\/executions\//.test(x)).length === 1, 'cambiar de prueba despues no manda otra ejecucion');
+    ok((await p.evaluate(() => tests[3].evidences[0].description)) === 'Descripcion escrita por la persona', 'lo editado sigue en la prueba');
     await ctx.close();
   } catch (err) { console.log('ERROR', err && err.stack || err); fallos++; }
   finally {

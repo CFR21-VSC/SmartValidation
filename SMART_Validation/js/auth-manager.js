@@ -304,6 +304,12 @@
             }, 'Logout: ' + sess.displayName);
         }
         writeSession(null);
+        // Las copias de cambios que el servidor rechazó (con lo que la persona había escrito) no deben quedar en un navegador compartido.
+        try {
+            const claves = [];
+            for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('_ejecucionesRechazadas_') === 0) claves.push(k); }
+            claves.forEach((k) => localStorage.removeItem(k));
+        } catch (_) {}
     }
 
     // ====================================================================

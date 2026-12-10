@@ -1284,17 +1284,23 @@ async function _enviarEjecucion(projId, testId, cuerpo) {
     } catch (_) { return { clase: 'reintentar', data: null }; }
 }
 
-// Lo que el servidor tiene de las ejecuciones de un proyecto (una consulta para varios rechazos seguidos).
+// Lo que el servidor tiene de las ejecuciones de un proyecto (una consulta para varios rechazos seguidos). Con tope de tiempo:
+// una consulta colgada no debe frenar el vaciado de la cola; al vencer cuenta como «no se pudo consultar» y se reintenta.
 let _ejecucionesServidorCache = null;   // { projId, ts, promesa }
+let _topeConsultaEjecucionesMs = 10000;
 function _ejecucionesDelServidor(projId) {
     const c = _ejecucionesServidorCache;
     if (c && c.projId === projId && Date.now() - c.ts < 3000) return c.promesa;
     const promesa = (async () => {
-        const r = await fetch(`/api/projects/${encodeURIComponent(projId)}/executions?since=0`, { credentials: 'include' });
-        if (!r.ok) throw new Error('sin respuesta');
-        const d = await r.json();
-        if (!d || !d.ok || !Array.isArray(d.executions)) throw new Error('respuesta inválida');
-        return d.executions;
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const reloj = setTimeout(() => { if (ctl) ctl.abort(); }, _topeConsultaEjecucionesMs);
+        try {
+            const r = await fetch(`/api/projects/${encodeURIComponent(projId)}/executions?since=0`, { credentials: 'include', signal: ctl ? ctl.signal : undefined });
+            if (!r.ok) throw new Error('sin respuesta');
+            const d = await r.json();
+            if (!d || !d.ok || !Array.isArray(d.executions)) throw new Error('respuesta inválida');
+            return d.executions;
+        } finally { clearTimeout(reloj); }
     })();
     _ejecucionesServidorCache = { projId, ts: Date.now(), promesa };
     promesa.catch(() => { if (_ejecucionesServidorCache && _ejecucionesServidorCache.promesa === promesa) _ejecucionesServidorCache = null; });
@@ -1302,54 +1308,125 @@ function _ejecucionesDelServidor(projId) {
 }
 
 // Aviso único (por tanda) de los cambios que el servidor no aceptó por estar finalizada la prueba.
-const _rechazosFinalizada = { total: 0, conCopia: 0, timer: null };
-function _avisarRechazosFinalizada(conCopia) {
+const _rechazosFinalizada = { total: 0, conCopia: 0, alFinalizar: 0, timer: null };
+function _avisarRechazosFinalizada(conCopia, alFinalizar) {
     const R = _rechazosFinalizada;
     R.total++;
     if (conCopia) R.conCopia++;
+    if (alFinalizar) R.alFinalizar++;
     clearTimeout(R.timer);
     R.timer = setTimeout(() => {
-        const n = R.total, k = R.conCopia;
-        R.total = 0; R.conCopia = 0; R.timer = null;
+        const n = R.total, k = R.conCopia, f = R.alFinalizar;
+        R.total = 0; R.conCopia = 0; R.alFinalizar = 0; R.timer = null;
         let msg = n === 1
             ? 'Un cambio no se pudo enviar porque la prueba está finalizada. Se dejó la versión del servidor.'
             : n + ' cambios no se pudieron enviar porque las pruebas están finalizadas. Se dejó la versión del servidor.';
+        if (f > 0) msg += ' La finalización que intentaste no se registró: ya estaba finalizado en el servidor (la prueba, su carpeta, su protocolo o el proyecto).';
         if (k > 0) msg += (k === 1 ? ' Lo que habías escrito distinto quedó guardado en este navegador.' : ' Lo que habías escrito distinto en ' + k + ' de ellas quedó guardado en este navegador.');
         showNotification(msg, 'info', 12000);
     }, 1500);
 }
 
+// Copia rechazada: «_ejecucionesRechazadas_<proyecto>» = { <prueba>: [ { at, cuerpo, imagenesLocales } ] }. Cada rechazo suma una
+// entrada (no pisa la anterior). Tope de 20 entradas por proyecto: si ya hay 20 se descarta la más vieja antes de sumar.
+// Devuelve true si quedó escrita y false si el navegador no la pudo guardar (sin lugar).
+const _TOPE_COPIAS_RECHAZADAS = 20;
+function _guardarEjecucionRechazada(projId, testId, cuerpo, imagenesLocales) {
+    try {
+        const clave = '_ejecucionesRechazadas_' + projId;
+        let previo = {};
+        try { previo = JSON.parse(localStorage.getItem(clave) || '{}') || {}; } catch (_) { previo = {}; }
+        const lista = {};
+        Object.keys(previo).forEach((t) => {
+            const v = previo[t];
+            lista[t] = Array.isArray(v) ? v.slice() : (v && typeof v === 'object' ? [v] : []);
+        });
+        const contar = () => Object.keys(lista).reduce((n, t) => n + lista[t].length, 0);
+        while (contar() >= _TOPE_COPIAS_RECHAZADAS) {
+            let mejorT = null, mejorAt = null;
+            Object.keys(lista).forEach((t) => { if (lista[t].length) { const at = String(lista[t][0].at || ''); if (mejorT === null || at < mejorAt) { mejorT = t; mejorAt = at; } } });
+            if (mejorT === null) break;
+            lista[mejorT].shift();
+        }
+        Object.keys(lista).forEach((t) => { if (!lista[t].length) delete lista[t]; });
+        (lista[testId] = lista[testId] || []).push({
+            at: new Date().toISOString(),
+            cuerpo: typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo),
+            imagenesLocales: Array.isArray(imagenesLocales) ? imagenesLocales : []
+        });
+        localStorage.setItem(clave, JSON.stringify(lista));
+        return true;
+    } catch (_) { return false; }
+}
+
+// Identidades (uid o paso) de las evidencias que el servidor tiene para una ejecución.
+function _idsEvidenciaServidor(exec, projId) {
+    const ids = new Set();
+    if (!exec || !Array.isArray(exec.evidence_ids)) return null;
+    const pref = projId + '_';
+    for (const cid of exec.evidence_ids) {
+        const local = String(cid).startsWith(pref) ? String(cid).slice(pref.length) : String(cid);
+        const m = local.match(/_evidence_(.+)$/);
+        if (m) ids.add(m[1]);
+    }
+    return ids;
+}
+
+// Evidencias de la copia local que el servidor no tiene. Cuando pasa a mandar el servidor se sueltan de la prueba; las que traen imagen
+// (en memoria o ya en IndexedDB) se anotan con su clave de IndexedDB para que sigan recuperables: la imagen nunca se borra.
+function _evidenciasLocalesSinServidor(test, exec, projId) {
+    const ids = _idsEvidenciaServidor(exec, projId);
+    if (!ids) return [];
+    const out = [];
+    for (const ev of (test.evidences || [])) {
+        if (!ev || ev.isEmpty) continue;
+        if (ids.has(ev.uid) || ids.has(String(ev.step))) continue;
+        out.push({ ev, key: evidenceImageKey(test, ev), conImagen: !!(ev.image || ev.hasImage) });
+    }
+    return out;
+}
+
 // El servidor dijo que la prueba (o el proyecto) está finalizada: este cambio no se va a poder enviar nunca. Se guarda aparte lo
-// que habías escrito si difiere de lo del servidor (clave «_ejecucionesRechazadas_<proyecto>» del almacenamiento de este
-// navegador), la copia local pasa a ser la del servidor, y se avisa una vez. Devuelve true si quedó resuelto (el cambio sale
-// de la cola) y false si no se pudo consultar al servidor todavía (se reintenta).
-async function _resolverEjecucionFinalizada(projId, testId, cuerpo) {
+// que habías escrito si difiere de lo del servidor, la copia local pasa a ser la del servidor, y se avisa una vez. Devuelve true si
+// quedó resuelto (el cambio sale de la cola) y false si todavía no se puede dar por resuelto: no se pudo consultar al servidor, o hay
+// contenido distinto que no se pudo resguardar (nunca sale de la cola un cambio con contenido propio sin su copia guardada).
+let _avisoSinResguardoDado = false;
+async function _resolverEjecucionFinalizada(projId, testId, cuerpo, alFinalizar) {
     let lista;
     try { lista = await _ejecucionesDelServidor(projId); } catch (_) { return false; }
     const exec = lista.find((e) => e && e.test_id === testId) || null;
+    // El servidor puede rechazar por estar finalizada la carpeta, el protocolo o el proyecto (o el snapshot) mientras la fila de la
+    // prueba no está finalizada: solo una fila finalizada reemplaza lo local; si no, lo local de cierre se deja como está.
+    const servidorFinal = !!(exec && exec.finalized);
+    const act = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+    const test = (act === projId && typeof tests !== 'undefined') ? tests.find((t) => t.id === testId) : null;
+    const soltadas = (servidorFinal && test) ? _evidenciasLocalesSinServidor(test, exec, projId) : [];
+    const claves = soltadas.filter((x) => x.conImagen).map((x) => x.key);
     const difiere = _ejecucionRechazadaDifiere(cuerpo, exec);
     let guardada = false;
-    if (difiere) {
-        try {
-            const clave = '_ejecucionesRechazadas_' + projId;
-            let previo = {};
-            try { previo = JSON.parse(localStorage.getItem(clave) || '{}') || {}; } catch (_) { previo = {}; }
-            previo[testId] = { at: new Date().toISOString(), cuerpo: typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo) };
-            localStorage.setItem(clave, JSON.stringify(previo));
-            guardada = true;
-        } catch (_) { guardada = false; }
+    if (difiere || claves.length) {
+        // Una imagen que solo estaba en memoria se asegura en el almacenamiento local antes de soltar la evidencia.
+        for (const x of soltadas) {
+            if (x.ev.image && typeof saveImageToDB === 'function') { try { await saveImageToDB(x.key, x.ev.image, { upload: false }); } catch (_) {} }
+        }
+        guardada = _guardarEjecucionRechazada(projId, testId, cuerpo, claves);
+        if (!guardada) {
+            if (!_avisoSinResguardoDado) {
+                _avisoSinResguardoDado = true;
+                showNotification('No se pudo resguardar en este navegador lo que habías escrito en una prueba finalizada (falta lugar). El cambio sigue pendiente y no se pierde: liberá espacio del navegador y se reintenta solo.', 'error', 12000);
+            }
+            return false;
+        }
     }
-    // La copia en pantalla pasa a ser la del servidor (solo si ese proyecto es el abierto).
+    // La copia en pantalla pasa a ser la del servidor (solo si ese proyecto es el abierto y la fila del servidor está finalizada).
     try {
-        const act = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
-        const test = (act === projId && exec && typeof tests !== 'undefined') ? tests.find((t) => t.id === testId) : null;
-        if (test && _aplicarEjecucionServidor(test, exec, projId, true)) {
+        if (test && servidorFinal && _aplicarEjecucionServidor(test, exec, projId, true)) {
             if (typeof renderTests === 'function') renderTests();
             if (activeTestId === testId && typeof renderWorkArea === 'function') renderWorkArea();
             saveToStorage().catch(() => {});
         }
     } catch (_) {}
-    _avisarRechazosFinalizada(guardada);
+    _avisarRechazosFinalizada(guardada, alFinalizar);
     return true;
 }
 
@@ -1529,7 +1606,7 @@ async function _syncTestExecution(projId, test, opciones) {
         if (r.clase === 'ok') return;
         // Finalizada: reintentar no sirve. No entra en la cola; se deja la versión del servidor y se avisa.
         if (r.clase === 'finalizado') {
-            if (await _resolverEjecucionFinalizada(projId, test.id, body)) return;
+            if (await _resolverEjecucionFinalizada(projId, test.id, body, !!(opciones && opciones.alFinalizar))) return;
             break;
         }
         if (attempt < 2) await new Promise(r2 => setTimeout(r2, 1200 * (attempt + 1)));
@@ -1546,6 +1623,8 @@ async function _syncTestExecution(projId, test, opciones) {
 function _aplicarEjecucionServidor(test, exec, projId2, forzar) {
     let changed = false;
     const isActiveTest = !forzar && test.id === activeTestId;
+    // Con `forzar` solo manda una fila del servidor finalizada, y nunca se baja la marca de finalizada de la copia local.
+    if (forzar && !exec.finalized) return false;
         // No pisar campos de TEXTO en edición activa del usuario local (resultado,
         // observaciones, finalizado). Las evidencias (fotos agregadas/borradas por el
         // OTRO usuario) sí se sincronizan igual más abajo aunque sea la prueba activa —
@@ -1562,7 +1641,7 @@ function _aplicarEjecucionServidor(test, exec, projId2, forzar) {
             }
             if (exec.finalized !== undefined) {
                 const fin = !!exec.finalized;
-                if (test.finalized !== fin) { test.finalized = fin; changed = true; }
+                if (test.finalized !== fin && !(forzar && !fin)) { test.finalized = fin; changed = true; }
             }
         }
         // Decodificar metadata de evidencias desde observations (enviado por _syncTestExecution)
@@ -6458,6 +6537,11 @@ function initDragDropGlobal() {
             showNotification('Selecciona una prueba primero', 'error');
             return;
         }
+        const _bloqueoDrop = _motivoBloqueoPrueba(tests.find(t => t.id === activeTestId));
+        if (_bloqueoDrop) {
+            showNotification(_bloqueoDrop, 'error');
+            return;
+        }
 
         const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
 
@@ -8422,16 +8506,10 @@ function handlePaste(blob) {
 
     const test = tests.find(t => t.id === activeTestId);
 
-    // Bloquear si está finalizado
-    if (test.finalized) {
-        showNotification('Prueba finalizada — no se pueden agregar evidencias', 'error');
-        return;
-    }
-    const parentGrp = groups.find(g => g.id === test.groupId);
-    const parentProto = getProtocolOfGroup(parentGrp);
-    if ((parentGrp && parentGrp.finalized) || (parentProto && parentProto.finalized) || projectData.finalized) {
-        const reason = projectData.finalized ? 'proyecto' : (parentProto && parentProto.finalized) ? 'protocolo' : 'carpeta';
-        showNotification(`Bloqueado: ${reason} finalizado`, 'error');
+    // Bloquear si está finalizado (la prueba, su carpeta, su protocolo o el proyecto)
+    const _bloqueo = _motivoBloqueoPrueba(test);
+    if (_bloqueo) {
+        showNotification(_bloqueo, 'error');
         return;
     }
 
@@ -9963,6 +10041,18 @@ function _pruebaCongelada(test) {
         const pr = g && typeof getProtocolOfGroup === 'function' ? getProtocolOfGroup(g) : null;
         return !!(pr && pr.finalized);
     } catch (_) { return false; }
+}
+// Mensaje de por qué una prueba no admite evidencias nuevas (ella, su carpeta, su protocolo o el proyecto finalizados), o null.
+function _motivoBloqueoPrueba(test) {
+    if (!test) return null;
+    if (test.finalized) return 'Prueba finalizada — no se pueden agregar evidencias';
+    const g = groups.find((x) => x.id === test.groupId);
+    const pr = g ? getProtocolOfGroup(g) : null;
+    if ((g && g.finalized) || (pr && pr.finalized) || (projectData && projectData.finalized)) {
+        const razon = (projectData && projectData.finalized) ? 'proyecto' : (pr && pr.finalized) ? 'protocolo' : 'carpeta';
+        return `Bloqueado: ${razon} finalizado`;
+    }
+    return null;
 }
 function evidenceImageKey(test, evidence) {
     // En una prueba finalizada (o de carpeta/protocolo/proyecto finalizado) no se le inventa uid a una evidencia vieja: sería un
@@ -11916,6 +12006,8 @@ function handleDropOnPlaceholder(event, index) {
 
     const evidence = test.evidences[index];
     if (!evidence || !evidence.isEmpty) return;
+    const _bloqueoSlot = _motivoBloqueoPrueba(test);
+    if (_bloqueoSlot) { showNotification(_bloqueoSlot, 'error'); return; }
 
     const files = Array.from(event.dataTransfer.files).filter(f => f.type.startsWith('image/'));
 
@@ -12091,6 +12183,11 @@ async function finalizeTest() {
     const test = tests.find(t => t.id === activeTestId);
     if (!test) return;
 
+    // Si la carpeta, el protocolo o el proyecto ya están finalizados, el servidor no va a aceptar esta finalización: se dice acá.
+    if (!test.finalized && _motivoBloqueoPrueba(test)) {
+        showNotification('No se puede finalizar la prueba: ' + _motivoBloqueoPrueba(test).replace(/^Bloqueado: /, 'el ').replace(/ finalizado$/, ' ya está finalizado') + '.', 'error');
+        return;
+    }
     if (test.evidences.filter(e => !e.isEmpty).length === 0) {
         showNotification('La prueba debe tener al menos 1 evidencia con imagen', 'error');
         return;
@@ -13434,7 +13531,7 @@ async function processMobilePhoto(photo) {
 
     const test = tests.find(t => String(t.id) === String(photo.testId));
     if (!test) throw new Error('la prueba ya no existe en este proyecto');
-    if (test.finalized) throw new Error('la prueba está finalizada');
+    { const _bq = _motivoBloqueoPrueba(test); if (_bq) throw new Error(test.finalized ? 'la prueba está finalizada' : _bq.replace(/^Bloqueado: /, 'el ').replace(/ finalizado$/, ' está finalizado')); }
 
     // Ya incorporada antes (la PC se cortó entre guardar y avisar): solo falta avisar al servidor.
     if (test.evidences.some(e => e.uid === photo.uid && !e.isEmpty)) return;
