@@ -181,3 +181,42 @@ def test_borrar_el_proyecto_borra_sus_revisiones(db):
     almacen.guardar(db, "P1", 0, ficha_vacia(), motivo=None, autor="a", campos_cambiados=[])
     db.execute("DELETE FROM projects WHERE id = 'P1'")
     assert almacen.rev_actual(db, "P1") == 0
+
+
+def test_si_la_relectura_tras_la_violacion_falla_igual_es_conflicto():
+    """En Postgres, dentro de un BEGIN la violación aborta la transacción y la relectura lanza: sigue siendo conflicto."""
+    class Falla(Exception):
+        pgcode = "23505"
+
+    class DbAbortada:
+        def execute(self, sql, params=()):
+            if sql.lstrip().startswith("INSERT"):
+                raise Falla()
+            raise RuntimeError("current transaction is aborted")
+
+    assert almacen.guardar(DbAbortada(), "P1", 0, ficha_vacia(), motivo=None, autor="a", campos_cambiados=[]) is None
+
+
+def test_integrity_error_que_no_es_de_unicidad_se_relanza(db):
+    almacen.guardar(db, "P1", 0, ficha_vacia(), motivo=None, autor="a", campos_cambiados=[])
+    with pytest.raises(sqlite3.IntegrityError):
+        almacen.guardar(db, "P1", 1, ficha_vacia(), motivo=None, autor=None, campos_cambiados=[])
+    assert almacen.rev_actual(db, "P1") == 1
+
+
+def test_not_null_nunca_se_toma_por_conflicto_aunque_la_relectura_diga_que_hay_revision():
+    class IntegrityError(sqlite3.IntegrityError):    # mismo nombre de clase que el del motor
+        sqlite_errorname = "SQLITE_CONSTRAINT_NOTNULL"
+
+    class Cur:
+        def fetchone(self):
+            return {"rev": 5}
+
+    class Db:
+        def execute(self, sql, params=()):
+            if sql.lstrip().startswith("INSERT"):
+                raise IntegrityError("NOT NULL constraint failed: ficha_revisiones.autor")
+            return Cur()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        almacen.guardar(Db(), "P1", 0, ficha_vacia(), motivo=None, autor=None, campos_cambiados=[])

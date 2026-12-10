@@ -41,10 +41,15 @@ def _serializar(datos: dict) -> str:
 
 
 def _es_violacion_unica(exc: Exception) -> bool:
-    """SQLite: IntegrityError. Postgres (psycopg2): pgcode 23505 (sin importar psycopg2 acá)."""
-    if getattr(exc, "pgcode", None) == "23505":
-        return True
-    return type(exc).__name__ in ("IntegrityError", "UniqueViolation")
+    """Solo la violación de UNIQUE cuenta (otro guardado ganó la carrera). NOT NULL, CHECK o FK nunca.
+    Postgres (psycopg2): pgcode 23505, sin importar psycopg2 acá. SQLite: código de error o mensaje UNIQUE."""
+    pgcode = getattr(exc, "pgcode", None)
+    if pgcode is not None:
+        return pgcode == "23505"
+    nombre = getattr(exc, "sqlite_errorname", None)
+    if nombre is not None:
+        return nombre in ("SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY")
+    return type(exc).__name__ in ("IntegrityError", "UniqueViolation") and "UNIQUE" in str(exc).upper()
 
 
 def rev_actual(db, project_id: str) -> int:
@@ -75,6 +80,8 @@ def listar(db, project_id: str, limite: int = 200) -> list:
 def guardar(db, project_id: str, base_rev: int, datos: dict, *, motivo, autor: str, campos_cambiados: list,
             ahora=None):
     """Agrega la revisión base_rev + 1, o devuelve None si la actual ya no es base_rev. No abre ni cierra transacción.
+    Debe llamarse SIN transacción abierta (autocommit): en Postgres una violación de unicidad dentro de un BEGIN
+    aborta la transacción. Aun así, si la relectura posterior falla, se informa conflicto (None).
     ValueError si la ficha serializada supera MAX_BYTES_FICHA."""
     datos_json = _serializar(datos)
     if len(datos_json.encode("utf-8")) > esquema.MAX_BYTES_FICHA:
@@ -87,7 +94,13 @@ def guardar(db, project_id: str, base_rev: int, datos: dict, *, motivo, autor: s
         cur = db.execute(_GUARDAR, (uuid.uuid4().hex, project_id, nueva, datos_json, huella, campos, motivo, autor,
                                     creado, project_id, int(base_rev)))
     except Exception as exc:
-        if _es_violacion_unica(exc) and rev_actual(db, project_id) >= nueva:
-            return None     # otro guardado con la misma base pasó la condición a la vez: la UNIQUE lo frenó
-        raise
+        if not _es_violacion_unica(exc):
+            raise
+        try:
+            adelantada = rev_actual(db, project_id) >= nueva
+        except Exception:
+            adelantada = True   # transacción abortada o relectura caída: la UNIQUE ya dijo que otro ganó
+        if not adelantada:
+            raise
+        return None     # otro guardado con la misma base pasó la condición a la vez
     return nueva if cur.rowcount == 1 else None
