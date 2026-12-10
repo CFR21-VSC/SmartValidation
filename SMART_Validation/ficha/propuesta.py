@@ -172,6 +172,9 @@ def armar_propuesta(entrada: dict) -> dict:
     # Datos que viven en documentos: solo si Firmas informa ese documento como aprobado (D5).
     if not firmas.get("disponible"):
         avisos.append("sin_firmas")
+    for tipo, aviso in (("HLRA", "varios_hlra"), ("URS", "varios_urs")):
+        if sum(1 for d in documentos if isinstance(d, dict) and d.get("doc_type") == tipo) > 1:
+            avisos.append(aviso)
     hlra = _documento_unico(documentos, "HLRA")
     if hlra is not None and _aprobado(firmas, "HLRA"):
         crit = criticidad_hlra(hlra.get("json_data"))
@@ -223,6 +226,16 @@ def huella_propuesta(ficha_propuesta: dict) -> str:
     listas = {n: [[_dict(x.get("datos")).get(_COLUMNA_NATURAL.get(n)), _dict(x.get("origen")).get("ref")] for x in _lista(filas) if isinstance(x, dict)]
               for n, filas in sorted(_dict(f.get("listas")).items()) if n in _COLUMNA_NATURAL}
     return huella_valor({"areas": areas, "listas": listas})
+
+
+def unir_avisos(*listas) -> list:
+    """Une listas de avisos sin repetir, en orden de aparicion."""
+    salida = []
+    for lista in listas:
+        for a in lista:
+            if a not in salida:
+                salida.append(a)
+    return salida
 
 
 def _es_automatico(dato):
@@ -280,17 +293,28 @@ def fusionar(guardada, ficha_propuesta: dict, *, vsr_sellado) -> dict:
             conflictos.append({"clave": clave, "guardado": dato_g.get("valor"), "propuesto": propuesto,
                                "origen_propuesto": copy.deepcopy(dato_p["origen"])})
 
+    # Firmas sin dato (vsr_sellado None): una propuesta vacia no prueba nada; una con filas si.
+    conocida = vsr_sellado is not None or bool(efectiva["listas"][_LISTA_CON_PROPUESTA])
     for nombre in esquema.catalogo()["listas"]:
         filas_g = [f for f in _lista(g_listas.get(nombre)) if isinstance(f, dict)]
         if nombre != _LISTA_CON_PROPUESTA:
             efectiva["listas"][nombre] = copy.deepcopy(filas_g)
             continue
         propuestas = efectiva["listas"][nombre]
-        if all(_fila_automatica(f) for f in filas_g):
-            continue                                   # R5: solo automaticas (o vacia) -> la propuesta
         col = _COLUMNA_NATURAL[nombre]
+        tocada = ("lista:" + nombre) in descartes or any(not _fila_automatica(f) for f in filas_g)
+        if not tocada and conocida:
+            continue                                   # se reemplaza por la propuesta (tambien vacia)
         efectiva["listas"][nombre] = copy.deepcopy(filas_g)
-        if propuestas and _nombres(propuestas, col) != _nombres(filas_g, col) \
+        if not conocida:
+            if filas_g:
+                avisos.append("sin_firmas")
+            continue
+        en_propuesta = _nombres(propuestas, col)
+        for fila in efectiva["listas"][nombre]:
+            if _fila_automatica(fila) and _plano(_dict(fila.get("datos")).get(col) or "") not in en_propuesta:
+                fila["origen"] = origen("pendiente")   # la fuente ya no la trae: deja de contar como comprobada
+        if _nombres(propuestas, col) - _nombres(filas_g, col) \
                 and descartes.get("lista:" + nombre) != huella_lista(nombre, propuestas):
             conflictos.append({"clave": "lista:" + nombre,
                                "guardado": [copy.deepcopy(f.get("datos")) for f in filas_g],
@@ -298,7 +322,7 @@ def fusionar(guardada, ficha_propuesta: dict, *, vsr_sellado) -> dict:
                                "origen_propuesto": copy.deepcopy(propuestas[0]["origen"])})
 
     efectiva["descartes"] = copy.deepcopy(descartes)
-    return {"efectiva": efectiva, "conflictos": conflictos, "es_propuesta": False, "avisos": avisos}
+    return {"efectiva": efectiva, "conflictos": conflictos, "es_propuesta": False, "avisos": unir_avisos(avisos)}
 
 
 def _con_fuente(origen_dato):

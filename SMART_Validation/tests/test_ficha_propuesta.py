@@ -272,11 +272,32 @@ def test_categoria_es_de_solo_lectura_y_siempre_la_vigente():
     assert f["efectiva"]["areas"]["identificacion"]["categoria_gamp"]["valor"] == "GAMP 4" and f["conflictos"] == []
 
 
-def test_listas_manuales_se_conservan_y_roles_en_conflicto_se_marcan():
-    g = guardada_con(procesos=[fila_manual({"nombre": "Liberación"})], roles=[fila_manual({"rol": "Supervisor", "cantidad": 8})])
-    f = fusionar(g, propuesta_con(roles=["Analista", "Administrador"])["ficha"], vsr_sellado=None)
+def fila_auto(rol, ref="URS-T, usuarios del sistema"):
+    return {"id": "ra" + rol[:6], "datos": {"rol": rol, "cantidad": None}, "origen": origen("documento", ref, None, None)}
+
+
+def roles_de(f):
+    return [x["datos"]["rol"] for x in f["efectiva"]["listas"]["roles_usuarios"]]
+
+
+def tipos_de(f):
+    return [x["origen"]["tipo"] for x in f["efectiva"]["listas"]["roles_usuarios"]]
+
+
+def prop_roles(*roles):
+    return propuesta_con(roles=list(roles))["ficha"]
+
+
+def test_otras_listas_manuales_se_conservan():
+    g = guardada_con(procesos=[fila_manual({"nombre": "Liberación"})])
+    f = fusionar(g, prop_roles("Analista"), vsr_sellado=False)
     assert [x["datos"]["nombre"] for x in f["efectiva"]["listas"]["procesos"]] == ["Liberación"]
-    assert [x["datos"]["rol"] for x in f["efectiva"]["listas"]["roles_usuarios"]] == ["Supervisor"]
+
+
+def test_lista_tocada_con_nombre_nuevo_en_la_propuesta_es_conflicto():
+    g = guardada_con(roles=[fila_manual({"rol": "Supervisor", "cantidad": 8})])
+    f = fusionar(g, prop_roles("Analista", "Administrador"), vsr_sellado=False)
+    assert roles_de(f) == ["Supervisor"]
     assert [c["clave"] for c in f["conflictos"]] == ["lista:roles_usuarios"]
     assert [d["rol"] for d in f["conflictos"][0]["propuesto"]] == ["Analista", "Administrador"]
     assert f["conflictos"][0]["guardado"] == [{"rol": "Supervisor", "cantidad": 8}]
@@ -284,25 +305,86 @@ def test_listas_manuales_se_conservan_y_roles_en_conflicto_se_marcan():
 
 def test_roles_con_los_mismos_nombres_no_son_conflicto():
     g = guardada_con(roles=[fila_manual({"rol": "analista", "cantidad": 3}), fila_manual({"rol": "Administrador", "cantidad": None})])
-    f = fusionar(g, propuesta_con(roles=["Analista", "Administrador"])["ficha"], vsr_sellado=None)
+    f = fusionar(g, prop_roles("Analista", "Administrador"), vsr_sellado=False)
     assert f["conflictos"] == [] and [x["datos"]["cantidad"] for x in f["efectiva"]["listas"]["roles_usuarios"]] == [3, None]
 
 
-def test_descarte_de_la_lista_de_roles_oculta_el_conflicto_hasta_que_la_propuesta_cambie():
+def test_L3_propuesta_que_ya_esta_contenida_no_es_conflicto():
+    g = guardada_con(roles=[fila_auto("A"), fila_auto("B"), fila_manual({"rol": "Supervisor", "cantidad": 1})])
+    f = fusionar(g, prop_roles("A", "B"), vsr_sellado=False)
+    assert f["conflictos"] == [] and roles_de(f) == ["A", "B", "Supervisor"] and tipos_de(f) == ["documento", "documento", "editado"]
+
+
+def test_L4_conflicto_descartado_no_reaparece_hasta_que_la_propuesta_cambie():
     from ficha.propuesta import huella_lista
     g = guardada_con(roles=[fila_manual({"rol": "Supervisor", "cantidad": 8})])
-    p = propuesta_con(roles=["Analista"])["ficha"]
+    p = prop_roles("Analista")
+    assert len(fusionar(g, p, vsr_sellado=False)["conflictos"]) == 1
     g["descartes"]["lista:roles_usuarios"] = huella_lista("roles_usuarios", p["listas"]["roles_usuarios"])
-    assert fusionar(g, p, vsr_sellado=None)["conflictos"] == []
-    assert len(fusionar(g, propuesta_con(roles=["Analista", "Otro"])["ficha"], vsr_sellado=None)["conflictos"]) == 1
+    assert fusionar(g, p, vsr_sellado=False)["conflictos"] == []
+    assert len(fusionar(g, prop_roles("Analista", "Otro"), vsr_sellado=False)["conflictos"]) == 1
 
 
-def test_lista_guardada_solo_automatica_se_reemplaza_y_vacia_toma_la_propuesta():
-    p = propuesta_con(roles=["Analista"])["ficha"]
-    auto_fila = {"id": "r1", "datos": {"rol": "Viejo", "cantidad": None}, "origen": origen("documento", "URS", None, None)}
-    for roles in ([auto_fila], []):
-        f = fusionar(guardada_con(roles=roles), p, vsr_sellado=None)
-        assert [x["datos"]["rol"] for x in f["efectiva"]["listas"]["roles_usuarios"]] == ["Analista"] and f["conflictos"] == []
+def test_L1_fila_quitada_a_mano_no_vuelve():
+    from ficha.propuesta import huella_lista
+    p = prop_roles("A", "B")
+    g = guardada_con(roles=[fila_auto("A")])
+    g["descartes"]["lista:roles_usuarios"] = huella_lista("roles_usuarios", p["listas"]["roles_usuarios"])
+    f = fusionar(g, p, vsr_sellado=False)
+    assert roles_de(f) == ["A"] and f["conflictos"] == []
+    g = guardada_con(roles=[])
+    g["descartes"]["lista:roles_usuarios"] = huella_lista("roles_usuarios", p["listas"]["roles_usuarios"])
+    f = fusionar(g, p, vsr_sellado=False)
+    assert roles_de(f) == [] and f["conflictos"] == []
+
+
+def test_L2_fila_automatica_que_la_propuesta_ya_no_trae_queda_pendiente():
+    g = guardada_con(roles=[fila_auto("A"), fila_manual({"rol": "C", "cantidad": 1})])
+    f = fusionar(g, propuesta_con()["ficha"], vsr_sellado=False)
+    assert roles_de(f) == ["A", "C"] and tipos_de(f) == ["pendiente", "editado"] and f["conflictos"] == []
+    assert indicadores(f["efectiva"])["origen"]["con_fuente"] == 0
+
+
+def test_L2_con_firmas_sin_dato_se_conserva_y_se_avisa():
+    g = guardada_con(roles=[fila_auto("A"), fila_manual({"rol": "C", "cantidad": 1})])
+    f = fusionar(g, propuesta_con()["ficha"], vsr_sellado=None)
+    assert tipos_de(f) == ["documento", "editado"] and f["avisos"] == ["sin_firmas"]
+
+
+def test_L5_lista_no_tocada_se_reemplaza_por_la_propuesta_conocida_tambien_vacia():
+    g = guardada_con(roles=[fila_auto("Viejo")])
+    assert roles_de(fusionar(g, prop_roles("Analista"), vsr_sellado=False)) == ["Analista"]
+    f = fusionar(g, propuesta_con()["ficha"], vsr_sellado=False)
+    assert roles_de(f) == [] and f["conflictos"] == []
+    assert roles_de(fusionar(guardada_con(roles=[]), prop_roles("Analista"), vsr_sellado=None)) == ["Analista"]
+
+
+def test_lista_no_tocada_con_firmas_sin_dato_se_conserva():
+    f = fusionar(guardada_con(roles=[fila_auto("Viejo")]), propuesta_con()["ficha"], vsr_sellado=None)
+    assert roles_de(f) == ["Viejo"] and f["avisos"] == ["sin_firmas"]
+
+
+def test_avisos_no_se_repiten():
+    from ficha.propuesta import unir_avisos
+    assert unir_avisos(["sin_firmas", "varios_vsr"], ["sin_firmas"], []) == ["sin_firmas", "varios_vsr"]
+    g = guardada_con(estado="vigente", roles=[fila_auto("A")])
+    assert fusionar(g, propuesta_con()["ficha"], vsr_sellado=None)["avisos"] == ["sin_firmas"]
+
+
+def test_varios_hlra_y_varios_urs():
+    h = '{"secciones": [{"tipo": "box-resultado-rai", "nivel": "ALTO"}]}'
+    p = armar_propuesta(entrada(documentos=[doc("HLRA", "A", h), doc("HLRA", "B", h), doc("URS", "U1", None), doc("URS", "U2", None)],
+                                firmas=firmas(HLRA="aprobado", URS="aprobado")))
+    assert "varios_hlra" in p["avisos"] and "varios_urs" in p["avisos"]
+    assert armar_propuesta(entrada(documentos=[doc("HLRA", "A", h)], firmas=firmas(HLRA="aprobado")))["avisos"] == []
+
+
+def test_escalar_vaciado_a_mano_con_por_se_conserva():
+    vaciado = {"valor": None, "origen": origen("editado", None, "adm_a", 1.0)}
+    g = guardada_con()
+    g["areas"]["identificacion"]["version_sistema"] = vaciado
+    f = fusionar(g, propuesta_con(version=None)["ficha"], vsr_sellado=None)
+    assert f["efectiva"]["areas"]["identificacion"]["version_sistema"] == vaciado and f["conflictos"] == []
 
 
 def test_guardada_con_forma_rara_no_rompe():
