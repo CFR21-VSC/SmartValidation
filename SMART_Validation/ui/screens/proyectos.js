@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { avanceCiclo } from '../ciclo.js';
 import { puede, nuevoProyectoNativo, seccionInicialProyecto } from '../permisos.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
+import { armarFichaDeAlta, PREGUNTAS_IA_ALTA, OPCIONES_ALTA, AVISO_FICHA_ALTA } from '../ficha-logica.js';
 
 const ESTADOS = {
   in_progress: ['En curso', 'atencion'],
@@ -214,18 +215,50 @@ export async function renderProyectos(ctx) {
     const cliente = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off' });
     const sistema = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off' });
     const gamp = el('select', { class: 'sv-select' }, CATEGORIAS_GAMP.map(([v, t]) => el('option', { value: v }, t)));
+    // Datos opcionales de la ficha del sistema (se guardan como primera revisión; todo se puede completar después).
+    const texto = (max) => el('input', { class: 'sv-campo', type: 'text', maxlength: String(max), autocomplete: 'off' });
+    const lista = (opciones, vacio) => el('select', { class: 'sv-select' },
+      [el('option', { value: '' }, vacio)].concat(opciones.map((o) => el('option', { value: o.valor }, o.etiqueta))));
+    const f = {
+      planta: texto(120), area: texto(120), proveedor: texto(200), alojamiento: lista(OPCIONES_ALTA.alojamiento, 'Sin definir'),
+      dueno_proceso: texto(200), dueno_sistema: texto(200), version: texto(80)
+    };
+    for (const [clave] of PREGUNTAS_IA_ALTA) f[clave] = lista(OPCIONES_ALTA.si_no, 'Sin responder');
+    const valoresFicha = () => Object.fromEntries(Object.entries(f).map(([k, c]) => [k, c.value]));
+    let creado = null;   // id del proyecto ya creado: si la ficha falla, reintentar no crea otro proyecto
     abrirDialogo(ctx.vista, {
       titulo: 'Nuevo proyecto',
       intro: 'Después de crearlo vas a poder elegir quién trabaja en él.',
-      campos: [campoEtiquetado('Nombre (obligatorio)', nombre), campoEtiquetado('Cliente', cliente), campoEtiquetado('Sistema', sistema), campoEtiquetado('Categoría GAMP', gamp)],
+      campos: [campoEtiquetado('Nombre (obligatorio)', nombre), campoEtiquetado('Cliente', cliente), campoEtiquetado('Sistema', sistema), campoEtiquetado('Categoría GAMP', gamp),
+        el('p', { class: 'sv-dialogo__texto' }, 'Datos de la ficha del sistema (opcionales): se pueden completar después desde la ficha.'),
+        campoEtiquetado('Planta', f.planta), campoEtiquetado('Área', f.area), campoEtiquetado('Proveedor', f.proveedor),
+        campoEtiquetado('Tipo de alojamiento', f.alojamiento),
+        campoEtiquetado('Dueño del proceso', f.dueno_proceso, 'Quién responde por el proceso que usa el sistema.'),
+        campoEtiquetado('Dueño del sistema', f.dueno_sistema, 'Quién responde por el sistema en sí.'),
+        campoEtiquetado('Versión del sistema', f.version)]
+        .concat(PREGUNTAS_IA_ALTA.map(([clave, etiqueta]) => campoEtiquetado(etiqueta, f[clave]))),
       textoOk: 'Crear proyecto',
       primerCampo: nombre,
       validar: () => (nombre.value.trim() ? null : 'Escribí el nombre del proyecto.'),
       destinoFoco: () => nuevo,
       alEnviar: async () => {
-        const r = await api('/api/projects', { metodo: 'POST', cuerpo: {
-          name: nombre.value.trim(), cliente: cliente.value.trim(), system_name: sistema.value.trim(), gamp_category: gamp.value } });
-        if (ctx.alCrearProyecto && r && typeof r.id === 'string') ctx.alCrearProyecto(r.id);
+        if (!creado) {
+          const r = await api('/api/projects', { metodo: 'POST', cuerpo: {
+            name: nombre.value.trim(), cliente: cliente.value.trim(), system_name: sistema.value.trim(), gamp_category: gamp.value } });
+          creado = r && typeof r.id === 'string' ? r.id : null;
+        }
+        // Sin ningún dato de la ficha no se hace ninguna llamada. Si falla, el proyecto ya existe: se avisa y la persona puede
+        // reintentar (solo la ficha) o cancelar y cargarla desde la pantalla de la ficha.
+        const cuerpo = creado ? armarFichaDeAlta(valoresFicha()) : null;
+        if (cuerpo) {
+          try {
+            await api('/api/projects/' + encodeURIComponent(creado) + '/ficha', { metodo: 'POST', cuerpo });
+          } catch (e) {
+            if (ctx.vigente()) await cargar();
+            throw new Error(AVISO_FICHA_ALTA);
+          }
+        }
+        if (ctx.alCrearProyecto && creado) ctx.alCrearProyecto(creado);
       }
     });
   }

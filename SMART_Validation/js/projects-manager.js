@@ -486,6 +486,24 @@
                 }
             }
         }
+        // Ficha del sistema: primeros datos del alta (revision 1). Sin ningun dato no se hace ninguna llamada. Si falla, el proyecto
+        // queda creado y se deja una marca (solo «1», sin texto) para avisarlo despues de recargar. El cuerpo lo arma ficha-logica.js,
+        // la misma funcion que usa el dialogo nativo.
+        if (opts.fichaAlta && global.VS && global.VS.Storage && typeof global.VS.Storage.ficha === 'function') {
+            let r = null;
+            try {
+                const L = await import('/ui/ficha-logica.js');
+                const cuerpo = L.armarFichaDeAlta(opts.fichaAlta);
+                if (cuerpo) {
+                    r = await global.VS.Storage.ficha(id, 'POST', '', cuerpo);
+                    if (!(r && r.status === 200)) {
+                        try { sessionStorage.setItem('smartValidation.avisoFicha', '1'); } catch (_) {}
+                    }
+                }
+            } catch (_) {
+                try { sessionStorage.setItem('smartValidation.avisoFicha', '1'); } catch (_) {}
+            }
+        }
         // Switch al nuevo proyecto (ver _enCambio)
         _enCambio = true;
         try { writeSnapshot(blankSnapshot); setActiveId(id); } catch (e) { _enCambio = false; throw e; }

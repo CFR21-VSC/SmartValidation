@@ -1166,6 +1166,7 @@
         });
         setCollapsed(isCollapsedPref());
         avisarDescripcionNoGuardada();
+        avisarFichaNoGuardada();
         refresh();
     }
 
@@ -1175,6 +1176,15 @@
         try { marca = sessionStorage.getItem('smartValidation.avisoDescripcion'); sessionStorage.removeItem('smartValidation.avisoDescripcion'); } catch (e) { marca = null; }
         if (marca === '1' && typeof window.showNotification === 'function') {
             window.showNotification('El proyecto se creó, pero la descripción no se guardó. Cargala desde el panel de Agentes o al editar el proyecto.', 'warning', 9000);
+        }
+    }
+
+    /** El alta del proyecto no pudo guardar los datos de la ficha: la marca (solo «1») se lee una vez y se borra. */
+    function avisarFichaNoGuardada() {
+        let marca = null;
+        try { marca = sessionStorage.getItem('smartValidation.avisoFicha'); sessionStorage.removeItem('smartValidation.avisoFicha'); } catch (e) { marca = null; }
+        if (marca === '1' && typeof window.showNotification === 'function') {
+            window.showNotification('El proyecto se creó, pero no se pudieron guardar los datos de la ficha. Cargalos desde la ficha.', 'warning', 9000);
         }
     }
 

@@ -242,6 +242,17 @@
     // WIZARD DE CREACIÓN DE PROYECTO (3 pasos)
     // ═══════════════════════════════════════════════════════════════════
     let _wizState = null;
+    // Campos opcionales de la ficha del sistema en el paso 1 (clave de armarFichaDeAlta -> id del control).
+    const WIZ_CAMPOS_FICHA = {
+        planta: 'wizPlanta', area: 'wizArea', proveedor: 'wizProveedor', alojamiento: 'wizAlojamiento',
+        dueno_proceso: 'wizDuenoProceso', dueno_sistema: 'wizDuenoSistema', version: 'wizVersion',
+        ia_incluye: 'wizIaIncluye', ia_decide: 'wizIaDecide', ia_cambia: 'wizIaCambia', ia_desactivable: 'wizIaDesactivable'
+    };
+    const WIZ_ROTULOS_FICHA = {
+        planta: 'Planta', area: 'Área', proveedor: 'Proveedor', alojamiento: 'Alojamiento', dueno_proceso: 'Dueño del proceso',
+        dueno_sistema: 'Dueño del sistema', version: 'Versión del sistema', ia_incluye: '¿Incluye funciones de IA?',
+        ia_decide: '¿Decide algo GxP?', ia_cambia: '¿Cambia con el uso?', ia_desactivable: '¿Se puede desactivar?'
+    };
 
     // ── Descripción del sistema (la usan los agentes) ──────────────────
     // Misma cuenta que hace el servidor (agentes/config.py): se cuenta el texto SIN los espacios de los extremos y un
@@ -325,6 +336,7 @@
 
         const campoDescripcion = document.getElementById('wizDescripcion');
         if (campoDescripcion) campoDescripcion.value = '';
+        Object.keys(WIZ_CAMPOS_FICHA).forEach(function (k) { const c = document.getElementById(WIZ_CAMPOS_FICHA[k]); if (c) c.value = ''; });
         enlazarContadorDescripcion('wizDescripcion', 'wizDescripcionContador');
         renderWizardStep();
         modal.style.display = 'flex';
@@ -421,6 +433,13 @@
                 return;
             }
             _wizState.data.descripcion = descripcion;   // solo espacios = vacía
+            // Datos opcionales de la ficha: se guardan tal cual (el texto y el desplegable); el cuerpo lo arma ficha-logica.js al crear.
+            const ficha = {};
+            Object.keys(WIZ_CAMPOS_FICHA).forEach(function (k) {
+                const c = document.getElementById(WIZ_CAMPOS_FICHA[k]);
+                ficha[k] = c ? String(c.value || '').trim() : '';
+            });
+            _wizState.data.ficha = ficha;
             if (!descripcion && typeof showNotification === 'function') showNotification('Conviene completar la descripción del sistema ahora: los agentes la necesitan.', 'info');
         }
         if (_wizState.step < 2) _wizState.step++;
@@ -440,6 +459,14 @@
         if (d.tipoSistema) rows.push(['Tipo', escapeHtml(d.tipoSistema)]);
         const nDescripcion = contarDescripcion(d.descripcion);
         rows.push(['Descripción', nDescripcion ? nDescripcion + ' caracteres' : 'sin completar (conviene completarla ahora: los agentes la necesitan)']);
+        const fichaAlta = d.ficha || {};
+        Object.keys(WIZ_ROTULOS_FICHA).forEach(function (k) {
+            if (!fichaAlta[k]) return;
+            let txt = fichaAlta[k];
+            const c = document.getElementById(WIZ_CAMPOS_FICHA[k]);
+            if (c && c.tagName === 'SELECT' && c.selectedOptions && c.selectedOptions[0]) txt = c.selectedOptions[0].textContent;
+            rows.push([WIZ_ROTULOS_FICHA[k], escapeHtml(txt)]);
+        });
         rows.push(['Documentos iniciales', 'HLRA · VP · URS · RA · IRA (5 templates)']);
         sumEl.innerHTML = rows.map(([label, val]) =>
             '<div class="wiz-summary-row"><div class="wiz-summary-label">' + label + '</div><div class="wiz-summary-value">' + val + '</div></div>'
@@ -494,6 +521,7 @@
                 folderHandle: _wizState.folderHandle || null,
                 storagePath:  _wizState.folderName   || null,
                 descripcionSistema: d.descripcion || '',
+                fichaAlta: d.ficha || null,
             });
             // createNew() recarga la página; no llegamos acá normalmente.
         } catch (e) {

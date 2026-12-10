@@ -165,6 +165,24 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('cuerpo de guardado sin motivo en el alta', Object.keys(L.cuerpoDeGuardado({ rev: 0, motivo: null, cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: 'h' })).sort(), ['base_rev', 'cambios', 'propuesta_hash', 'resoluciones']);
   caso('cuerpo de guardado con motivo recortado', L.cuerpoDeGuardado({ rev: 3, motivo: '  Dato confirmado.  ', cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: 'h' }).motivo, 'Dato confirmado.');
 
+  // Alta ampliada: una sola implementacion para el dialogo nativo y el asistente clasico.
+  const FA = { tipo: 'declarado', ref: 'Alta del proyecto' };
+  caso('alta: sin ningún dato no hay nada que mandar', [L.armarFichaDeAlta({}), L.armarFichaDeAlta(null), L.armarFichaDeAlta({ planta: '   ', ia_incluye: '' })], [null, null, null]);
+  caso('alta: solo la planta, con fuente declarada y sin origen', L.armarFichaDeAlta({ planta: 'Pilar', ia_incluye: '' }),
+    { base_rev: 0, cambios: { campos: { 'instalacion.planta': { valor: 'Pilar', fuente: FA } } } });
+  caso('alta: recorta espacios y mapea todas las claves',
+    Object.entries(L.armarFichaDeAlta({ planta: ' P ', area: ' A ', proveedor: ' Pr ', alojamiento: 'nube_proveedor', dueno_proceso: ' DP ', dueno_sistema: ' DS ',
+      version: ' 2.1 ', ia_incluye: 'si', ia_decide: 'no', ia_cambia: 'no_se', ia_desactivable: 'si' }).cambios.campos).map(([k, v]) => k + '=' + v.valor),
+    ['instalacion.planta=P', 'instalacion.area=A', 'proveedor.razon_social=Pr', 'instalacion.alojamiento=nube_proveedor', 'responsables.dueno_proceso=DP',
+      'responsables.dueno_sistema=DS', 'identificacion.version_sistema=2.1', 'ia.incluye_ia=si', 'ia.decide_gxp=no', 'ia.cambia_con_uso=no_se', 'ia.desactivable=si']);
+  caso('alta: cada clave generada existe en el catálogo del servidor y es editable',
+    Object.keys(L.armarFichaDeAlta({ planta: 'a', area: 'a', proveedor: 'a', alojamiento: 'local', dueno_proceso: 'a', dueno_sistema: 'a', version: 'a', ia_incluye: 'si', ia_decide: 'si', ia_cambia: 'si', ia_desactivable: 'si' }).cambios.campos)
+      .filter((k) => !cat.campos[k] || !cat.campos[k].editable), []);
+  caso('alta: claves desconocidas y un origen que venga en los valores se ignoran',
+    JSON.stringify(L.armarFichaDeAlta({ planta: 'Pilar', origen: { tipo: 'documento' }, por: 'x', otra: 'y' })).includes('documento'), false);
+  caso('alta: las opciones de las preguntas de IA y del alojamiento coinciden con las etiquetas', [L.OPCIONES_ALTA.alojamiento.map((o) => o.valor), L.OPCIONES_ALTA.si_no.map((o) => o.valor)],
+    [cat.campos['instalacion.alojamiento'].valores, cat.campos['ia.incluye_ia'].valores]);
+
   if (fallos) { console.log(fallos + ' caso(s) con fallas'); process.exit(1); }
   console.log('TODO OK');
 })().catch((e) => { console.log('FALLA ' + e.stack); process.exit(1); });

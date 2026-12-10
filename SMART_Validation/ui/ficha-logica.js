@@ -504,3 +504,48 @@ export function descartarCambioDe(editado, original, clave) {
   if (editado.fuentes) delete editado.fuentes[clave];
   return habia;
 }
+
+// ---- Alta del proyecto: unica implementacion, usada por el dialogo nativo y por el asistente clasico ----
+const FUENTE_ALTA = { tipo: 'declarado', ref: 'Alta del proyecto' };
+
+// Clave del formulario de alta -> campo de la ficha.
+export const CAMPOS_DE_ALTA = {
+  planta: 'instalacion.planta',
+  area: 'instalacion.area',
+  proveedor: 'proveedor.razon_social',
+  alojamiento: 'instalacion.alojamiento',
+  dueno_proceso: 'responsables.dueno_proceso',
+  dueno_sistema: 'responsables.dueno_sistema',
+  version: 'identificacion.version_sistema',
+  ia_incluye: 'ia.incluye_ia',
+  ia_decide: 'ia.decide_gxp',
+  ia_cambia: 'ia.cambia_con_uso',
+  ia_desactivable: 'ia.desactivable'
+};
+
+// Etiquetas de las preguntas de IA y opciones de las listas del formulario de alta (mismo orden que el servidor).
+export const PREGUNTAS_IA_ALTA = [
+  ['ia_incluye', '¿Incluye funciones de IA?'],
+  ['ia_decide', '¿Decide algo GxP?'],
+  ['ia_cambia', '¿Cambia con el uso?'],
+  ['ia_desactivable', '¿Se puede desactivar?']
+];
+export const OPCIONES_ALTA = {
+  alojamiento: Object.entries(ETIQUETAS_VALOR.alojamiento).map(([valor, etiqueta]) => ({ valor, etiqueta })),
+  si_no: Object.entries(ETIQUETAS_VALOR.si_no).map(([valor, etiqueta]) => ({ valor, etiqueta }))
+};
+export const AVISO_FICHA_ALTA = 'El proyecto se creó, pero no se pudieron guardar los datos de la ficha. Cargalos desde la ficha.';
+
+// `valores` usa las claves de CAMPOS_DE_ALTA. Devuelve el cuerpo de guardado de la revision 1 o null si no se cargo ningun dato.
+// Nunca manda origen: el servidor lo decide; solo va la fuente declarada «Alta del proyecto». Las respuestas sin contestar no se mandan.
+export function armarFichaDeAlta(valores) {
+  if (!valores || typeof valores !== 'object') return null;
+  const campos = {};
+  for (const [clave, campo] of Object.entries(CAMPOS_DE_ALTA)) {
+    const v = valores[clave];
+    if (typeof v !== 'string') continue;
+    const t = v.trim();
+    if (t) campos[campo] = { valor: t, fuente: { ...FUENTE_ALTA } };
+  }
+  return Object.keys(campos).length ? { base_rev: 0, cambios: { campos } } : null;
+}

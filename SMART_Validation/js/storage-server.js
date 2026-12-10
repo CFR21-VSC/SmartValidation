@@ -786,6 +786,11 @@
       return _apiFetch(metodo, `/api/projects/${encodeURIComponent(projectId)}${subruta}`, cuerpo, topeMs);
     },
 
+    /** Pedido a las rutas de la ficha del sistema: arma `/api/projects/<id>/ficha<subruta>` ("" o "/revisiones", "/propuesta"). */
+    ficha(projectId, metodo, subruta, cuerpo, topeMs) {
+      return _apiFetch(metodo, `/api/projects/${encodeURIComponent(projectId)}/ficha${subruta || ""}`, cuerpo, topeMs);
+    },
+
     /** Comprime un texto a gzip (null si el navegador no puede). Lo usa VS.Docs para los PUT de documentos. */
     gzip: _gzip,
 

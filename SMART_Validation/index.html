@@ -1496,6 +1496,66 @@
                             <div class="desc-nota">Si queda vacía, podés completarla después: los agentes la necesitan.</div>
                         </div>
                     </div>
+                    <fieldset class="wiz-ficha" style="border:0; padding:0; margin:18px 0 0 0;">
+                        <legend class="wiz-label" style="margin-bottom:4px;">Datos de la ficha del sistema (opcionales)</legend>
+                        <div class="desc-nota" style="margin-bottom:10px;">Todo esto se puede completar después desde la ficha del proyecto.</div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px 18px;">
+                            <div>
+                                <label class="wiz-label" for="wizPlanta">Planta</label>
+                                <input type="text" id="wizPlanta" class="modal-themed-input" maxlength="120" autocomplete="off">
+                            </div>
+                            <div>
+                                <label class="wiz-label" for="wizArea">Área</label>
+                                <input type="text" id="wizArea" class="modal-themed-input" maxlength="120" autocomplete="off">
+                            </div>
+                            <div>
+                                <label class="wiz-label" for="wizProveedor">Proveedor</label>
+                                <input type="text" id="wizProveedor" class="modal-themed-input" maxlength="200" autocomplete="off">
+                            </div>
+                            <div>
+                                <label class="wiz-label" for="wizAlojamiento">Tipo de alojamiento</label>
+                                <select id="wizAlojamiento" class="modal-themed-select">
+                                    <option value="">Sin definir</option>
+                                    <option value="local">En la planta</option>
+                                    <option value="nube_proveedor">Nube del proveedor</option>
+                                    <option value="nube_cliente">Nube del cliente</option>
+                                    <option value="hibrido">Híbrido</option>
+                                    <option value="otro">Otro</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="wiz-label" for="wizDuenoProceso">Dueño del proceso</label>
+                                <input type="text" id="wizDuenoProceso" class="modal-themed-input" maxlength="200" autocomplete="off" aria-describedby="wizDuenoProcesoAyuda">
+                                <div class="desc-nota" id="wizDuenoProcesoAyuda">Quién responde por el proceso que usa el sistema.</div>
+                            </div>
+                            <div>
+                                <label class="wiz-label" for="wizDuenoSistema">Dueño del sistema</label>
+                                <input type="text" id="wizDuenoSistema" class="modal-themed-input" maxlength="200" autocomplete="off" aria-describedby="wizDuenoSistemaAyuda">
+                                <div class="desc-nota" id="wizDuenoSistemaAyuda">Quién responde por el sistema en sí.</div>
+                            </div>
+                            <div>
+                                <label class="wiz-label" for="wizVersion">Versión del sistema</label>
+                                <input type="text" id="wizVersion" class="modal-themed-input" maxlength="80" autocomplete="off">
+                            </div>
+                            <div></div>
+                        <div>
+                            <label class="wiz-label" for="wizIaIncluye">¿Incluye funciones de IA?</label>
+                            <select id="wizIaIncluye" class="modal-themed-select"><option value="">Sin responder</option><option value="si">Sí</option><option value="no">No</option><option value="no_se">No se sabe</option></select>
+                        </div>
+                        <div>
+                            <label class="wiz-label" for="wizIaDecide">¿Decide algo GxP?</label>
+                            <select id="wizIaDecide" class="modal-themed-select"><option value="">Sin responder</option><option value="si">Sí</option><option value="no">No</option><option value="no_se">No se sabe</option></select>
+                        </div>
+                        <div>
+                            <label class="wiz-label" for="wizIaCambia">¿Cambia con el uso?</label>
+                            <select id="wizIaCambia" class="modal-themed-select"><option value="">Sin responder</option><option value="si">Sí</option><option value="no">No</option><option value="no_se">No se sabe</option></select>
+                        </div>
+                        <div>
+                            <label class="wiz-label" for="wizIaDesactivable">¿Se puede desactivar?</label>
+                            <select id="wizIaDesactivable" class="modal-themed-select"><option value="">Sin responder</option><option value="si">Sí</option><option value="no">No</option><option value="no_se">No se sabe</option></select>
+                        </div>
+                        </div>
+                    </fieldset>
                     <!-- Almacenamiento: modo servidor (online) vs local (offline) -->
                     <div style="grid-column:1/-1;margin-top:6px;" id="wizFolderSection">
                         <!-- Modo ONLINE: servidor disponible → mostrar confirmación, ocultar carpeta local -->
@@ -3920,16 +3980,16 @@
     </script>
     <script src="js/auth-manager.js"></script>
     <script src="js/auth-sync.js"></script>
-    <script src="js/storage-server.js?v=20261219b"></script>
+    <script src="js/storage-server.js?v=20261219c"></script>
     <script src="js/doc-store.js"></script>
     <script src="js/project-folder-fs.js"></script>
-    <script src="js/projects-manager.js?v=20261220a"></script>
+    <script src="js/projects-manager.js?v=20261220b"></script>
     <script src="js/logica-modular.js?v=20261214c"></script>
     <script src="js/gestor/desvios.js"></script>
     <script src="js/gestor/dialogos.js?v=20261214a"></script>
     <script src="js/gestor/datos-prueba.js"></script>
     <script src="js/coherencia-bloqueos.js"></script>
-    <script src="js/projects-ui.js?v=20261220c"></script>
+    <script src="js/projects-ui.js?v=20261220d"></script>
     <script src="js/auth-ui.js"></script>
     <!-- El tema de documentos va ANTES: el informe de evidencias toma de ahi colores, letra, portada, encabezado y pie -->
     <script src="js/validation-suite/core/tema-documentos.js?v=20261218a"></script>
@@ -3937,7 +3997,7 @@
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
     <script src="js/audit-trail.js?v=20261207a"></script>
     <script src="js/conclusions-panel.js?v=20261219a"></script>
-    <script src="js/agents-panel.js?v=20261220b"></script>
+    <script src="js/agents-panel.js?v=20261220c"></script>
 
     <!-- Validation Suite (modulo nuevo) -->
     <script src="js/validation-suite/core/template-base.js?v=20261218a"></script>
