@@ -2,16 +2,26 @@
 // Todo dato entra como nodo de texto. Los permisos que llegan en la respuesta solo se muestran: el servidor decide.
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
+import { abrirDialogo, campoEtiquetado, nuevoId } from '../dialogo.js';
 import { formatearFecha } from './proyectos.js';
 import {
   ETIQUETAS_AREA, ETIQUETAS_COLUMNA, textoValor, textoOrigen, nombreAutor, tonoOrigen, etiquetaEstado, resumenOrigen, agruparPorArea,
   filasDeLista, textosDeAvisos, AVISO_PROPUESTA, AVISO_CONFLICTO, NOTA_GAMP, TEXTO_MANTENIMIENTO, etiquetaDeConflicto,
-  textoDeConflicto, etiquetaFirma, fechaSellado, textoResumenPruebas
+  textoDeConflicto, etiquetaFirma, fechaSellado, textoResumenPruebas,
+  TIPOS_FUENTE, MOTIVO_MAX, AVISO_REVISION_CAMBIO, AVISO_PROPUESTA_CAMBIO, AVISO_AUDITORIA_PENDIENTE, MENSAJE_MOTIVO,
+  modeloDeFicha, copiarModelo, armarCambios, hayCambios, motivoValido, erroresLocales, rebasar, opcionesDe, tipoDeControl,
+  resolucionesVigentes, cuerpoDeGuardado, filaVacia, columnasDe
 } from '../ficha-logica.js';
 
+const AVISO_CONFLICTO_EDICION = 'Elegí con qué valor quedarte en cada uno. Si no elegís, el dato queda como está y el conflicto sigue.';
+const NOTA_CAMBIADA = 'Otra persona cambió este dato mientras editabas. Revisalo antes de guardar.';
+const ETIQUETAS_LISTA = { roles_usuarios: 'usuarios por rol', procesos: 'procesos', interfaces: 'interfaces', documentos_cliente: 'documentos del cliente' };
+const NOTA_CONFLICTO_BLOQUEA = 'Resolvé el conflicto de arriba para poder editar este dato.';
 const CLAVE_GAMP = 'identificacion.categoria_gamp';
 // Nombres para mostrar de los autores de la ficha que se esta dibujando ({usuario: nombre}); lo informa el servidor.
 let autores = {};
+// Contexto de edicion mientras se dibuja el modo edicion (null en lectura): { esquema, estado, alCambiar(), conflictos:Set, tocados:Set }.
+let ED = null;
 
 function tituloArea(area) {
   const m = /^(\d+)\s+(.*)$/.exec(ETIQUETAS_AREA[area] || '');
@@ -53,6 +63,12 @@ function sinFilas(texto) {
 }
 
 function tablaDeLista(ficha, nombre, vacio) {
+  if (ED && !ED.conflictos.has('lista:' + nombre)) return editorLista(nombre);
+  const t = tablaLectura(ficha, nombre, vacio);
+  return ED ? el('div', null, t, el('p', { class: 'sv-ficha-nota' }, NOTA_CONFLICTO_BLOQUEA)) : t;
+}
+
+function tablaLectura(ficha, nombre, vacio) {
   const filas = filasDeLista(ficha, nombre);
   if (!filas.length) return sinFilas(vacio);
   const cols = Object.values(ETIQUETAS_COLUMNA[nombre]);
@@ -113,8 +129,8 @@ function tira(datos) {
 }
 
 function areaCampos(grupo, extras) {
-  const filas = grupo.filas.map((f) => fila(f.clave, f.etiqueta, f.valor, f.origen,
-    f.clave === CLAVE_GAMP ? el('p', { class: 'sv-ficha-nota' }, NOTA_GAMP) : null));
+  const filas = grupo.filas.map((f) => (ED && editable(f.clave) ? filaEdicion(f) : fila(f.clave, f.etiqueta, f.valor, f.origen,
+    f.clave === CLAVE_GAMP ? el('p', { class: 'sv-ficha-nota' }, NOTA_GAMP) : null)));
   return areaCaja(grupo.area, el('dl', { class: 'sv-ficha-filas' }, filas), extras || null);
 }
 
@@ -152,14 +168,159 @@ function areaMantenimiento(datos) {
     el('p', { class: 'sv-ficha-nota' }, TEXTO_MANTENIMIENTO));
 }
 
+const editable = (clave) => !!(ED && ED.esquema && ED.esquema.campos && ED.esquema.campos[clave] && ED.esquema.campos[clave].editable !== false);
+
+function versionConflicto(titulo, texto, origen) {
+  return el('div', { class: 'sv-ficha-version' },
+    el('small', null, titulo),
+    el('div', { class: 'sv-ficha-version__valor' }, texto),
+    origen ? el('div', { class: 'sv-ficha-origen' }, origen) : null);
+}
+
+function botonResolucion(c, decision, texto) {
+  const ed = ED;
+  const estado = ed && ed.estado;
+  const pulsado = () => !!estado && estado.resoluciones[c.clave] === decision;
+  const b = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario sv-ficha-resolucion', 'aria-pressed': 'false', 'data-decision': decision });
+  b.textContent = texto;
+  const pintar = () => { b.setAttribute('aria-pressed', pulsado() ? 'true' : 'false'); b.classList.toggle('sv-btn--primario', pulsado()); };
+  b.addEventListener('click', () => {
+    if (estado.resoluciones[c.clave] === decision) delete estado.resoluciones[c.clave];
+    else estado.resoluciones[c.clave] = decision;
+    const hermanos = b.parentNode ? b.parentNode.querySelectorAll('button') : [];
+    hermanos.forEach((h) => h.dispatchEvent(new CustomEvent('refrescar')));
+    ed.alCambiar();
+  });
+  b.addEventListener('refrescar', pintar);
+  pintar();
+  return b;
+}
+
 function bloqueConflictos(conflictos) {
   if (!Array.isArray(conflictos) || !conflictos.length) return null;
+  const edicion = !!ED;
   return el('section', { class: 'sv-aviso sv-aviso--atencion sv-ficha-conflictos', 'aria-labelledby': 'sv-ficha-conf' },
     el('h2', { class: 'sv-ficha-conflictos__titulo', id: 'sv-ficha-conf' }, 'Datos con otro valor propuesto'),
-    el('p', { class: 'sv-ficha-nota' }, AVISO_CONFLICTO),
-    el('ul', { class: 'sv-ficha-conflictos__lista' }, conflictos.map((c) => el('li', { 'data-clave': c.clave },
+    el('p', { class: 'sv-ficha-nota' }, edicion ? AVISO_CONFLICTO_EDICION : AVISO_CONFLICTO),
+    el('ul', { class: 'sv-ficha-conflictos__lista' + (edicion ? ' sv-ficha-conflictos__lista--edicion' : '') }, conflictos.map((c) => el('li', { 'data-clave': c.clave },
       el('strong', null, etiquetaDeConflicto(c.clave)),
-      ' — guardado: ' + textoDeConflicto(c.clave, c.guardado) + '; el sistema propone: ' + textoDeConflicto(c.clave, c.propuesto)))));
+      edicion
+        ? el('div', { class: 'sv-ficha-versiones' },
+          versionConflicto('Lo que cargaste', textoDeConflicto(c.clave, c.guardado), null),
+          versionConflicto('Lo que propone el sistema, desde ' + textoOrigen(c.origen_propuesto, autores).replace(/^Pendiente$/, 'el sistema'), textoDeConflicto(c.clave, c.propuesto), null),
+          el('div', { class: 'sv-ficha-versiones__acciones' },
+            botonResolucion(c, 'mantener', 'Quedarme con lo mío'), botonResolucion(c, 'usar_propuesta', 'Usar lo del sistema')))
+        : ' — guardado: ' + textoDeConflicto(c.clave, c.guardado) + '; el sistema propone: ' + textoDeConflicto(c.clave, c.propuesto)))));
+}
+
+// ---------------------------------------------------------------------------------------------- edicion
+function nodoError(clave) {
+  return el('div', { class: 'sv-ficha-error', role: 'alert', hidden: true, 'data-error': clave });
+}
+
+// Selector de fuente (tipo + referencia) para un dato; `obtener`/`poner` leen y escriben { tipo, ref } en el modelo.
+function controlFuente(obtener, poner, etiqueta) {
+  const ed = ED;
+  const f = obtener() || { tipo: '', ref: '' };
+  const tipo = el('select', { class: 'sv-select sv-ficha-fuente__tipo', 'aria-label': 'Tipo de fuente de ' + etiqueta },
+    TIPOS_FUENTE.map((t) => el('option', { value: t.valor }, t.etiqueta)));
+  tipo.value = f.tipo || '';
+  const ref = el('input', { type: 'text', class: 'sv-campo sv-ficha-fuente__ref', maxlength: 200, 'aria-label': 'Referencia de la fuente de ' + etiqueta });
+  ref.value = f.ref || '';
+  const aplicar = () => {
+    const t = TIPOS_FUENTE.find((x) => x.valor === tipo.value) || TIPOS_FUENTE[0];
+    ref.disabled = !tipo.value;
+    ref.placeholder = t.ayuda || '';
+    if (!tipo.value) ref.value = '';
+  };
+  const guardar = () => { poner(tipo.value ? { tipo: tipo.value, ref: ref.value } : null); ed.alCambiar(); };
+  tipo.addEventListener('change', () => { aplicar(); guardar(); });
+  ref.addEventListener('input', guardar);
+  aplicar();
+  return el('div', { class: 'sv-ficha-fuente' }, el('span', { class: 'sv-ficha-fuente__rotulo' }, 'Fuente'), tipo, ref);
+}
+
+// Control de un valor (campo o celda de tabla). `clave` es 'area.campo' o 'lista.columna'.
+function controlValor(clave, valorInicial, alEscribir, etiqueta, idRotulo) {
+  const ed = ED;
+  const tipo = tipoDeControl(clave, ED.esquema);
+  const [a, b] = clave.split('.');
+  const spec = (ED.esquema.campos && ED.esquema.campos[clave]) || (ED.esquema.listas && ED.esquema.listas[a] && ED.esquema.listas[a][b]) || {};
+  let c;
+  if (tipo === 'lista') {
+    c = el('select', { class: 'sv-select' }, el('option', { value: '' }, 'Sin dato'),
+      opcionesDe(clave, ED.esquema).map((o) => el('option', { value: o.valor }, o.etiqueta)));
+  } else if (tipo === 'multilinea') {
+    c = el('textarea', { class: 'sv-campo sv-ficha-campo-largo', rows: 3, maxlength: spec.max || null });
+  } else if (tipo === 'fecha') {
+    c = el('input', { type: 'date', class: 'sv-campo' });
+  } else if (tipo === 'entero') {
+    c = el('input', { type: 'number', class: 'sv-campo', min: spec.min === undefined ? 0 : spec.min, max: spec.max || null, step: 1, inputmode: 'numeric' });
+  } else {
+    c = el('input', { type: 'text', class: 'sv-campo', maxlength: spec.max || null });
+  }
+  c.value = valorInicial === null || valorInicial === undefined ? '' : String(valorInicial);
+  if (idRotulo) c.setAttribute('aria-labelledby', idRotulo); else c.setAttribute('aria-label', etiqueta);
+  const evento = c.tagName === 'SELECT' ? 'change' : 'input';
+  c.addEventListener(evento, () => { alEscribir(c.value); ed.alCambiar(); });
+  return c;
+}
+
+function filaEdicion(f) {
+  const clave = f.clave;
+  const est = ED.estado;
+  const idRotulo = nuevoId('sv-ficha-rot');
+  const bloqueado = ED.conflictos.has(clave);
+  const cambiada = ED.tocados.has(clave);
+  return el('div', { class: 'sv-ficha-fila sv-ficha-fila--edicion' + (cambiada ? ' sv-ficha-fila--cambiada' : ''), 'data-clave': clave },
+    el('dt', { class: 'sv-ficha-fila__rotulo', id: idRotulo }, f.etiqueta),
+    el('dd', { class: 'sv-ficha-fila__dato' },
+      bloqueado
+        ? [el('div', { class: 'sv-ficha-valor' }, textoValor(clave, f.valor)), el('p', { class: 'sv-ficha-nota' }, NOTA_CONFLICTO_BLOQUEA)]
+        : [controlValor(clave, est.editado.campos[clave], (v) => { est.editado.campos[clave] = v; }, f.etiqueta, idRotulo),
+          controlFuente(() => est.editado.fuentes[clave], (v) => { if (v) est.editado.fuentes[clave] = v; else delete est.editado.fuentes[clave]; }, f.etiqueta)],
+      cambiada ? el('p', { class: 'sv-ficha-nota sv-ficha-nota--cambiada' }, NOTA_CAMBIADA) : null,
+      nodoError(clave),
+      lineaOrigen(f.origen)));
+}
+
+function editorLista(nombre) {
+  const ed = ED;
+  const est = ED.estado;
+  const cols = columnasDe(nombre, ED.esquema);
+  const rotulos = ETIQUETAS_COLUMNA[nombre] || {};
+  const max = (ED.esquema && ED.esquema.max_filas) || 60;
+  const cuerpo = el('tbody');
+  const agregar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario' }, 'Agregar fila');
+  const filas = () => est.editado.listas[nombre];
+  function pintarFilas() {
+    const previo = ED;
+    ED = ed;                       // los controles se arman con el contexto de edicion aunque se repinte fuera de pintar()
+    try { armarFilas(); } finally { ED = previo; }
+  }
+  function armarFilas() {
+    vaciar(cuerpo);
+    filas().forEach((fila, i) => {
+      const n = i + 1;
+      const celdas = cols.map((col) => el('td', null, controlValor(nombre + '.' + col, fila.datos[col], (v) => { fila.datos[col] = v; }, (rotulos[col] || col) + ', fila ' + n)));
+      celdas.push(el('td', { class: 'sv-ficha-celda-fuente' }, controlFuente(() => fila.fuente, (v) => { fila.fuente = v || undefined; }, (ETIQUETAS_LISTA[nombre] || 'fila') + ', fila ' + n)));
+      celdas.push(el('td', null, el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', 'aria-label': 'Quitar la fila ' + n + ' de ' + (ETIQUETAS_LISTA[nombre] || 'la lista'),
+        on: { click: () => { filas().splice(i, 1); pintarFilas(); ed.alCambiar(); } } }, 'Quitar')));
+      cuerpo.appendChild(el('tr', { 'data-fila': i }, celdas));
+    });
+    if (!filas().length) cuerpo.appendChild(el('tr', null, el('td', { colspan: cols.length + 2, class: 'sv-ficha-vacio' }, 'Sin filas. Agregá una con el botón de abajo.')));
+    agregar.disabled = filas().length >= max;
+  }
+  agregar.addEventListener('click', () => { filas().push(filaVacia(nombre, ed.esquema)); pintarFilas(); ed.alCambiar();
+    const ult = cuerpo.querySelector('tr:last-child input, tr:last-child select'); if (ult) ult.focus(); });
+  pintarFilas();
+  return el('div', { class: 'sv-ficha-lista' + (ED.tocados.has('lista:' + nombre) ? ' sv-ficha-fila--cambiada' : ''), 'data-lista': nombre },
+    el('div', { class: 'sv-ficha-tabla-caja' }, el('table', { class: 'sv-ficha-tabla sv-ficha-tabla--edicion' },
+      el('thead', null, el('tr', null, [...cols.map((c) => el('th', { scope: 'col' }, rotulos[c] || c)), el('th', { scope: 'col' }, 'Fuente (opcional)'), el('th', { scope: 'col' }, 'Fila')])), cuerpo)),
+    el('div', { class: 'sv-ficha-lista__acciones' }, agregar,
+      el('span', { class: 'sv-ficha-nota' }, 'Quitar una fila la deja afuera de la versión nueva; las versiones anteriores la conservan.')),
+    ED.tocados.has('lista:' + nombre) ? el('p', { class: 'sv-ficha-nota sv-ficha-nota--cambiada' }, NOTA_CAMBIADA) : null,
+    nodoError('lista:' + nombre));
 }
 
 function historial(revisiones, error) {
@@ -180,74 +341,283 @@ function historial(revisiones, error) {
 export async function renderFicha(ctx) {
   const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/ficha';
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Ficha del sistema');
-  const actualizar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => cargar() } }, 'Actualizar');
+  const acciones = el('div', { class: 'sv-cabecera__acciones sv-ficha-acciones' });
   const cuerpo = el('div', { class: 'sv-ficha' });
   vaciar(ctx.vista);
   ctx.vista.append(
     el('div', { class: 'sv-cabecera' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')),
-      actualizar),
+      acciones),
     cuerpo);
 
+  // Estado de la pantalla. Nada de esto se guarda fuera de la memoria de la pagina.
+  const S = { datos: null, revisiones: [], errorHistorial: false, modo: 'lectura', original: null, editado: null, resoluciones: {}, tocados: new Set(), notas: [] };
+  const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   let cargando = false;
-  async function cargar() {
-    if (cargando) return;
-    cargando = true;
-    try { await cargarFicha(); } finally { cargando = false; }
-  }
+  let barra = null;
 
-  async function cargarFicha() {
-    vaciar(cuerpo);
-    cuerpo.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Cargando la ficha…'));
-    let datos;
-    try {
-      datos = await api(base, { senal: ctx.senal });
-    } catch (e) {
-      if (!ctx.vigente() || (ctx.senal && ctx.senal.aborted)) return;
-      vaciar(cuerpo);
-      cuerpo.appendChild(el('div', { class: 'sv-aviso sv-aviso--error', role: 'alert' },
-        'No se pudo cargar la ficha. Probá de nuevo en un momento. ',
-        el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => cargar() } }, 'Reintentar')));
-      return;
-    }
-    autores = datos.autores && typeof datos.autores === 'object' ? datos.autores : {};
+  async function traer() {
+    const datos = await api(base, { senal: ctx.senal });
     let revisiones = [];
     let errorHistorial = false;
+    let nombres = datos.autores && typeof datos.autores === 'object' ? datos.autores : {};
     if (datos.rev > 0) {
       try {
         const h = await api(base + '/revisiones', { senal: ctx.senal });
         revisiones = h.revisiones || [];
-        autores = { ...autores, ...(h.autores && typeof h.autores === 'object' ? h.autores : {}) };
+        nombres = { ...nombres, ...(h.autores && typeof h.autores === 'object' ? h.autores : {}) };
       } catch (_) { errorHistorial = true; }
     }
-    if (!ctx.vigente() || (ctx.senal && ctx.senal.aborted)) return;
-    vaciar(cuerpo);
+    if (!vivo()) return false;
+    S.datos = datos; S.revisiones = revisiones; S.errorHistorial = errorHistorial; autores = nombres;
+    return true;
+  }
 
-    const avisos = [];
-    if (datos.es_propuesta) avisos.push(AVISO_PROPUESTA);
-    textosDeAvisos(datos.avisos).forEach((t) => avisos.push(t));
-    if (avisos.length) {
-      cuerpo.appendChild(el('div', { class: 'sv-avisos' }, avisos.map((t) => el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, t))));
-    }
-    const conflictos = bloqueConflictos(datos.conflictos);
-    if (conflictos) cuerpo.appendChild(conflictos);
+  async function cargar() {
+    if (cargando) return;
+    cargando = true;
+    try {
+      vaciar(cuerpo);
+      cuerpo.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Cargando la ficha…'));
+      let listo;
+      try { listo = await traer(); } catch (e) {
+        if (!vivo()) return;
+        vaciar(cuerpo);
+        cuerpo.appendChild(el('div', { class: 'sv-aviso sv-aviso--error', role: 'alert' },
+          'No se pudo cargar la ficha. Probá de nuevo en un momento. ',
+          el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => cargar() } }, 'Reintentar')));
+        pintarAcciones();
+        return;
+      }
+      if (!listo) return;
+      S.modo = 'lectura'; S.original = null; S.editado = null; S.resoluciones = {}; S.tocados = new Set();
+      pintar();
+    } finally { cargando = false; }
+  }
 
-    const grupos = agruparPorArea(datos.ficha);
-    const hoja = el('div', { class: 'sv-ficha-hoja' }, encabezado(datos, ctx), tira(datos));
-    const porArea = (a) => grupos.find((g) => g.area === a);
-    for (const area of Object.keys(ETIQUETAS_AREA)) {
-      if (area === 'procesos') hoja.appendChild(areaCaja('procesos', tablaDeLista(datos.ficha, 'procesos', 'Todavía no se cargó ningún proceso.')));
-      else if (area === 'interfaces') hoja.appendChild(areaCaja('interfaces', tablaDeLista(datos.ficha, 'interfaces', 'Todavía no se cargó ninguna interfaz.')));
-      else if (area === 'documentos') hoja.appendChild(areaDocumentos(datos));
-      else if (area === 'mantenimiento') hoja.appendChild(areaMantenimiento(datos));
-      else if (area === 'responsables' && porArea(area)) {
-        hoja.appendChild(areaCampos(porArea(area), [
-          el('h3', { class: 'sv-ficha-subtitulo' }, 'Usuarios por rol'),
-          tablaDeLista(datos.ficha, 'roles_usuarios', 'Todavía no hay roles de usuarios cargados.')]));
-      } else if (porArea(area)) hoja.appendChild(areaCampos(porArea(area)));
+  const puedeEditar = () => !!(S.datos && S.datos.permisos && S.datos.permisos.editar && S.datos.esquema);
+  const puedeConfirmar = () => !!(S.datos && S.datos.estado && S.datos.estado.propuesta && S.datos.permisos && S.datos.permisos.confirmar_estado && S.datos.estado.puede_confirmar);
+
+  function pintarAcciones() {
+    vaciar(acciones);
+    if (S.modo === 'edicion') return;
+    if (puedeEditar()) acciones.appendChild(el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: () => entrarEdicion() } }, 'Editar'));
+    if (puedeConfirmar()) acciones.appendChild(el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => dialogoConfirmar() } }, 'Confirmar estado vigente'));
+    acciones.appendChild(el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => { S.notas = []; cargar(); } } }, 'Actualizar'));
+  }
+
+  function notasNodos() {
+    return S.notas.length ? el('div', { class: 'sv-avisos sv-ficha-notas' }, S.notas.map((n) => el('div', { class: 'sv-aviso' + (n.tono ? ' sv-aviso--' + n.tono : ''), role: n.tono === 'error' ? 'alert' : 'status' }, n.texto))) : null;
+  }
+
+  function pintar() {
+    const datos = S.datos;
+    const edicion = S.modo === 'edicion';
+    ED = edicion ? {
+      esquema: datos.esquema, estado: S, alCambiar: refrescarBarra,
+      conflictos: new Set((datos.conflictos || []).map((c) => c.clave)), tocados: S.tocados
+    } : null;
+    try {
+      vaciar(cuerpo);
+      barra = null;
+      pintarAcciones();
+      if (edicion) { barra = barraEdicion(); cuerpo.appendChild(barra.nodo); }
+      const notas = notasNodos();
+      if (notas) cuerpo.appendChild(notas);
+      const avisos = [];
+      if (datos.es_propuesta) avisos.push(AVISO_PROPUESTA);
+      textosDeAvisos(datos.avisos).forEach((t) => avisos.push(t));
+      if (avisos.length) {
+        cuerpo.appendChild(el('div', { class: 'sv-avisos' }, avisos.map((t) => el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, t))));
+      }
+      const conflictos = bloqueConflictos(datos.conflictos);
+      if (conflictos) cuerpo.appendChild(conflictos);
+
+      const grupos = agruparPorArea(datos.ficha);
+      const hoja = el('div', { class: 'sv-ficha-hoja' }, encabezado(datos, ctx), tira(datos));
+      const porArea = (a) => grupos.find((g) => g.area === a);
+      for (const area of Object.keys(ETIQUETAS_AREA)) {
+        if (area === 'procesos') hoja.appendChild(areaCaja('procesos', tablaDeLista(datos.ficha, 'procesos', 'Todavía no se cargó ningún proceso.')));
+        else if (area === 'interfaces') hoja.appendChild(areaCaja('interfaces', tablaDeLista(datos.ficha, 'interfaces', 'Todavía no se cargó ninguna interfaz.')));
+        else if (area === 'documentos') hoja.appendChild(areaDocumentos(datos));
+        else if (area === 'mantenimiento') hoja.appendChild(areaMantenimiento(datos));
+        else if (area === 'responsables' && porArea(area)) {
+          hoja.appendChild(areaCampos(porArea(area), [
+            el('h3', { class: 'sv-ficha-subtitulo' }, 'Usuarios por rol'),
+            tablaDeLista(datos.ficha, 'roles_usuarios', 'Todavía no hay roles de usuarios cargados.')]));
+        } else if (porArea(area)) hoja.appendChild(areaCampos(porArea(area)));
+      }
+      cuerpo.appendChild(hoja);
+      cuerpo.appendChild(historial(S.revisiones, S.errorHistorial));
+    } finally { ED = null; }
+    if (edicion) refrescarBarra();
+  }
+
+  // ---- barra de edicion ----
+  function cambiosActuales() {
+    return armarCambios(S.original, S.editado, S.datos.esquema);
+  }
+  function resolucionesActuales() {
+    return resolucionesVigentes(S.resoluciones, S.datos.conflictos);
+  }
+  function barraEdicion() {
+    const texto = el('span', { class: 'sv-ficha-edicion__texto', 'aria-live': 'polite' });
+    const guardar = el('button', { type: 'button', class: 'sv-btn sv-btn--primario', on: { click: () => guardarCambios() } }, 'Guardar cambios');
+    const cancelar = el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', on: { click: () => cancelarEdicion() } }, 'Cancelar');
+    const nodo = el('div', { class: 'sv-ficha-edicion', role: 'group', 'aria-label': 'Edición de la ficha' },
+      el('strong', { class: 'sv-ficha-edicion__titulo' }, 'Editando la ficha'), texto, el('div', { class: 'sv-ficha-edicion__botones' }, cancelar, guardar));
+    return { nodo, texto, guardar };
+  }
+  function refrescarBarra() {
+    if (!barra || !S.editado) return;
+    const c = cambiosActuales();
+    const n = Object.keys(c.campos).length + Object.keys(c.listas).length;
+    const r = Object.keys(resolucionesActuales()).length;
+    const partes = [];
+    if (n) partes.push(n === 1 ? '1 dato con cambios' : n + ' datos con cambios');
+    if (r) partes.push(r === 1 ? '1 conflicto resuelto' : r + ' conflictos resueltos');
+    barra.texto.textContent = partes.length ? partes.join(' · ') + ', sin guardar.' : 'Todavía no hay cambios.';
+    barra.guardar.disabled = !(n || r);
+  }
+
+  function entrarEdicion() {
+    if (!puedeEditar()) return;
+    S.original = modeloDeFicha(S.datos.ficha, S.datos.esquema);
+    S.editado = copiarModelo(S.original);
+    S.resoluciones = {}; S.tocados = new Set(); S.notas = []; S.modo = 'edicion';
+    pintar();
+    titulo.focus();
+  }
+
+  function salirEdicion() {
+    S.modo = 'lectura'; S.original = null; S.editado = null; S.resoluciones = {}; S.tocados = new Set();
+  }
+
+  function cancelarEdicion() {
+    const c = cambiosActuales();
+    if (!hayCambios(c) && !Object.keys(resolucionesActuales()).length) { salirEdicion(); pintar(); titulo.focus(); return; }
+    abrirDialogo(ctx.vista, {
+      titulo: 'Descartar los cambios', intro: 'Hay cambios sin guardar. Si seguís, se pierden.', campos: [], textoOk: 'Descartar', peligro: true, textoCancelar: 'Seguir editando',
+      alEnviar: async () => { salirEdicion(); pintar(); titulo.focus(); }
+    });
+  }
+
+  // ---- errores del servidor ----
+  function limpiarErrores() {
+    cuerpo.querySelectorAll('.sv-ficha-error').forEach((n) => { n.hidden = true; n.textContent = ''; });
+  }
+  function marcarError(campo, texto) {
+    const n = typeof campo === 'string' ? cuerpo.querySelector('.sv-ficha-error[data-error="' + campo.replace(/["\\]/g, '') + '"]') : null;
+    if (!n) return false;
+    n.textContent = texto; n.hidden = false;
+    return true;
+  }
+  function nota(tono, texto) {
+    S.notas = [{ tono, texto }];
+    const previa = cuerpo.querySelector('.sv-ficha-notas');
+    const nueva = notasNodos();
+    if (previa && nueva) previa.replaceWith(nueva);
+    else if (previa) previa.remove();
+    else if (nueva) cuerpo.insertBefore(nueva, cuerpo.children[S.modo === 'edicion' ? 1 : 0] || null);
+  }
+
+  // Tras un 409 por otra version o por otra propuesta: se recarga y se conserva lo tecleado.
+  async function recargarYRebasar(razon) {
+    const previo = { editado: S.editado, original: S.original, resoluciones: S.resoluciones };
+    if (!(await traer())) return;
+    if (previo.editado) {
+      const nuevoModelo = modeloDeFicha(S.datos.ficha, S.datos.esquema);
+      const rb = rebasar(previo.editado, previo.original, nuevoModelo, S.datos.esquema);
+      S.original = nuevoModelo; S.editado = rb.editado; S.tocados = new Set(rb.tocadosPorOtro);
+      S.resoluciones = resolucionesVigentes(previo.resoluciones, S.datos.conflictos);
+      S.modo = 'edicion';
     }
-    cuerpo.appendChild(hoja);
-    cuerpo.appendChild(historial(revisiones, errorHistorial));
+    S.notas = [{ tono: 'atencion', texto: razon === 'propuesta' ? AVISO_PROPUESTA_CAMBIO : (previo.editado ? AVISO_REVISION_CAMBIO : 'Alguien guardó la ficha mientras tanto. Ya está actualizada: revisá y volvé a intentar.') }];
+    pintar();
+  }
+
+  // Devuelve el texto a mostrar dentro del dialogo (si se queda abierto) o null si el dialogo puede cerrarse.
+  async function resolverError(e) {
+    const d = (e && e.datos) || {};
+    if (e && e.estado === 409 && d.reason === 'revision_cambio') { await recargarYRebasar('revision'); return null; }
+    if (e && e.estado === 409 && d.reason === 'propuesta_cambio') { await recargarYRebasar('propuesta'); return null; }
+    if (e && e.estado === 409 && d.reason === 'ya_vigente') { await traer(); salirEdicion(); S.notas = [{ tono: 'atencion', texto: e.message }]; pintar(); return null; }
+    if (e && e.estado === 400 && d.campo && d.campo !== 'motivo' && marcarError(d.campo, e.message)) {
+      nota('error', 'Revisá los datos marcados: ' + e.message);
+      return null;
+    }
+    return (e && e.message) || 'No se pudo guardar la ficha.';
+  }
+
+  async function enviar(cuerpoPedido, textoExito) {
+    const r = await api(base, { metodo: 'POST', cuerpo: cuerpoPedido, limiteMs: 30000 });
+    salirEdicion();
+    if (!(await traer())) return;
+    S.notas = [{ tono: '', texto: textoExito + (S.datos.rev ? ' Versión ' + S.datos.rev + '.' : '') }];
+    if (r && r.auditoria_pendiente === true) S.notas.push({ tono: 'atencion', texto: AVISO_AUDITORIA_PENDIENTE });
+    pintar();
+    titulo.focus();
+  }
+
+  function campoMotivo(estadoMotivo) {
+    const area = el('textarea', { class: 'sv-campo', rows: 4, maxlength: MOTIVO_MAX + 100, 'aria-required': 'true', name: 'motivo', autocomplete: 'off' });
+    area.addEventListener('input', () => { estadoMotivo.texto = area.value; });
+    return { area, nodo: campoEtiquetado('Motivo del cambio', area, 'Entre 10 y ' + MOTIVO_MAX + ' caracteres. Queda en el historial de la ficha.') };
+  }
+
+  async function guardarCambios() {
+    limpiarErrores();
+    const locales = erroresLocales(S.editado);
+    const claves = Object.keys(locales);
+    if (claves.length) {
+      claves.forEach((k) => marcarError(k, locales[k]));
+      nota('error', 'Revisá los datos marcados.');
+      return;
+    }
+    const cambios = cambiosActuales();
+    const resoluciones = resolucionesActuales();
+    if (!hayCambios(cambios) && !Object.keys(resoluciones).length) { nota('atencion', 'No hay cambios para guardar.'); return; }
+    const armar = (motivo) => cuerpoDeGuardado({ rev: S.datos.rev, motivo, cambios, resoluciones, propuestaHash: S.datos.propuesta_hash });
+    if (S.datos.rev === 0) {
+      barra.guardar.disabled = true;
+      try { await enviar(armar(null), 'Cambios guardados.'); } catch (e) {
+        const texto = await resolverError(e);
+        if (texto && vivo()) nota('error', texto);
+        refrescarBarra();
+      }
+      return;
+    }
+    const m = { texto: '' };
+    const { area, nodo } = campoMotivo(m);
+    abrirDialogo(ctx.vista, {
+      titulo: 'Guardar cambios', intro: 'Contá brevemente por qué se hace este cambio. Queda en el historial de la ficha.', campos: [nodo], textoOk: 'Guardar', primerCampo: area,
+      validar: () => (motivoValido(area.value) ? null : MENSAJE_MOTIVO),
+      alEnviar: async () => {
+        try { await enviar(armar(area.value), 'Cambios guardados.'); } catch (e) {
+          const texto = await resolverError(e);
+          if (texto) throw new Error(texto);
+        }
+      }
+    });
+  }
+
+  function dialogoConfirmar() {
+    const m = { texto: '' };
+    const { area, nodo } = campoMotivo(m);
+    const pedirMotivo = S.datos.rev > 0;
+    abrirDialogo(ctx.vista, {
+      titulo: 'Confirmar estado vigente', intro: 'Firmas informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?',
+      campos: pedirMotivo ? [nodo] : [], textoOk: 'Confirmar', primerCampo: pedirMotivo ? area : null,
+      validar: () => (!pedirMotivo || motivoValido(area.value) ? null : MENSAJE_MOTIVO),
+      alEnviar: async () => {
+        const pedido = cuerpoDeGuardado({ rev: S.datos.rev, motivo: pedirMotivo ? area.value : null, cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: S.datos.propuesta_hash });
+        pedido.confirmar_estado = 'vigente';
+        try { await enviar(pedido, 'Estado confirmado: vigente.'); } catch (e) {
+          const texto = await resolverError(e);
+          if (texto) throw new Error(texto);
+        }
+      }
+    });
   }
 
   await cargar();

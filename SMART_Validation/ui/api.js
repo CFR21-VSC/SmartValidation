@@ -1,8 +1,9 @@
 // Cliente de la API del mismo origen. La sesion viaja por cookie HttpOnly; aca no se guarda nada sensible.
 export class ErrorApi extends Error {
-  constructor(estado, mensaje) {
+  constructor(estado, mensaje, datos) {
     super(mensaje || 'Error ' + estado);
     this.estado = estado;
+    this.datos = datos && typeof datos === 'object' ? datos : null;   // cuerpo de la respuesta de error (razon, campo, rev_actual)
   }
 }
 
@@ -34,7 +35,7 @@ export async function api(ruta, opciones) {
   }
   const datos = await resp.json().catch(() => ({}));
   if (!resp.ok || datos.ok === false) {
-    throw new ErrorApi(resp.status, (datos && datos.error) || 'Error ' + resp.status);
+    throw new ErrorApi(resp.status, (datos && datos.error) || 'Error ' + resp.status, datos);
   }
   return datos;
 }

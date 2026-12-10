@@ -130,10 +130,17 @@ export function nombreAutor(usuario, autores) {
 export function textoOrigen(origen, autores) {
   if (!origen || typeof origen !== 'object' || origen.tipo === 'pendiente') return 'Pendiente';
   const ref = typeof origen.ref === 'string' && origen.ref.trim() ? origen.ref.trim() : null;
+  // Con fuente declarada por una persona (o elegida por ella frente a una propuesta), se agrega quien lo cargo.
+  const quien = () => {
+    const por = nombreAutor(origen.por, autores);
+    if (!por) return '';
+    const f = fechaDeMarca(origen.en);
+    return ' · por ' + por + (f ? ' el ' + f : '');
+  };
   switch (origen.tipo) {
-    case 'prueba': return ref ? 'Prueba: ' + ref : 'Prueba';
-    case 'documento': return ref ? 'Documento: ' + ref : 'Documento';
-    case 'declarado': return ref ? 'Declarado: ' + ref : 'Declarado';
+    case 'prueba': return (ref ? 'Prueba: ' + ref : 'Prueba') + quien();
+    case 'documento': return (ref ? 'Documento: ' + ref : 'Documento') + quien();
+    case 'declarado': return (ref ? 'Declarado: ' + ref : 'Declarado') + quien();
     case 'editado': {
       const por = nombreAutor(origen.por, autores);
       if (por) {
@@ -266,4 +273,216 @@ export function textoResumenPruebas(r) {
   if (!x.total) return 'Todavía no hay pruebas cargadas en este proyecto.';
   return x.ejecutadas + ' de ' + x.total + ' pruebas ejecutadas: ' + x.pasan + ' pasan, ' + x.no_pasan + ' no pasan, '
     + x.con_observaciones + ' con observaciones. Finalizadas: ' + x.finalizadas + '.';
+}
+
+// ====================== Edicion ======================
+// Modelo editable: { campos: {clave: valor}, fuentes: {clave: {tipo, ref}}, listas: {nombre: [{id, datos, fuente?}]} }.
+// Nunca lleva origen, autor ni fecha: eso lo decide el servidor.
+
+export const TIPOS_FUENTE = [
+  { valor: '', etiqueta: 'Sin fuente' },
+  { valor: 'declarado', etiqueta: 'Declarado por…', ayuda: 'Quién lo declara' },
+  { valor: 'documento', etiqueta: 'Documento', ayuda: 'Nombre y página o cláusula' },
+  { valor: 'prueba', etiqueta: 'Prueba', ayuda: 'Código del caso, p. ej. TC-OQ-001' }
+];
+export const MOTIVO_MIN = 10;
+export const MOTIVO_MAX = 500;
+export const AVISO_REVISION_CAMBIO = 'Alguien guardó la ficha mientras la editabas. Tus cambios siguen acá; revisá los que quedan marcados antes de guardar de nuevo.';
+export const AVISO_PROPUESTA_CAMBIO = 'El sistema actualizó su propuesta mientras editabas. Tus cambios siguen acá; revisá los conflictos antes de guardar de nuevo.';
+export const AVISO_AUDITORIA_PENDIENTE = 'El cambio quedó guardado. El registro de auditoría se completará más tarde.';
+export const MENSAJE_MOTIVO = 'El motivo debe tener entre ' + MOTIVO_MIN + ' y ' + MOTIVO_MAX + ' caracteres';
+export const COLUMNAS_ENTERAS = ['roles_usuarios.cantidad'];
+
+const vacio = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+// Un valor vacio es null; el resto, su texto sin espacios en los bordes (igual que el servidor).
+const norm = (v) => (vacio(v) ? null : String(v).trim());
+const mismo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const fuenteCompleta = (f) => !!(f && typeof f === 'object' && f.tipo && norm(f.ref));
+const fuenteNorm = (f) => (fuenteCompleta(f) ? { tipo: f.tipo, ref: norm(f.ref) } : null);
+
+function datosNorm(nombre, columnas, datos) {
+  const salida = {};
+  for (const c of columnas) {
+    const v = norm(datos && datos[c]);
+    salida[c] = v !== null && COLUMNAS_ENTERAS.includes(nombre + '.' + c) && /^\d+$/.test(v) ? Number(v) : v;
+  }
+  return salida;
+}
+
+// Columnas de una lista segun el esquema del servidor (o, sin esquema, las etiquetas locales).
+export function columnasDe(nombre, esquema) {
+  const e = esquema && esquema.listas && esquema.listas[nombre];
+  return e ? Object.keys(e) : Object.keys(ETIQUETAS_COLUMNA[nombre] || {});
+}
+
+// Lista de nombres de listas editables, en el orden del esquema.
+function nombresDeListas(esquema) {
+  return esquema && esquema.listas ? Object.keys(esquema.listas) : Object.keys(ETIQUETAS_COLUMNA);
+}
+
+export function filaVacia(nombre, esquema) {
+  const datos = {};
+  for (const c of columnasDe(nombre, esquema)) datos[c] = '';
+  return { id: null, datos };
+}
+
+// Modelo editable de una ficha (solo los campos que el esquema marca como editables).
+export function modeloDeFicha(ficha, esquema) {
+  const campos = {};
+  const catalogo = esquema && esquema.campos ? esquema.campos : {};
+  for (const [clave, spec] of Object.entries(catalogo)) {
+    if (!spec || spec.editable === false) continue;
+    const [a, k] = clave.split('.');
+    const d = ficha && ficha.areas && ficha.areas[a] && ficha.areas[a][k];
+    campos[clave] = d && d.valor !== undefined && d.valor !== null ? String(d.valor) : '';
+  }
+  const listas = {};
+  for (const nombre of nombresDeListas(esquema)) {
+    const cols = columnasDe(nombre, esquema);
+    const filas = ficha && ficha.listas && Array.isArray(ficha.listas[nombre]) ? ficha.listas[nombre] : [];
+    listas[nombre] = filas.filter((f) => f && typeof f === 'object').map((f) => {
+      const datos = {};
+      for (const c of cols) datos[c] = f.datos && f.datos[c] !== undefined && f.datos[c] !== null ? String(f.datos[c]) : '';
+      return { id: typeof f.id === 'string' ? f.id : null, datos };
+    });
+  }
+  return { campos, fuentes: {}, listas };
+}
+
+export function copiarModelo(m) {
+  return JSON.parse(JSON.stringify(m));
+}
+
+function listaNorm(nombre, columnas, filas) {
+  return (Array.isArray(filas) ? filas : [])
+    .map((f) => ({ id: f && typeof f.id === 'string' ? f.id : null, datos: datosNorm(nombre, columnas, f && f.datos) }))
+    .filter((f) => Object.values(f.datos).some((v) => v !== null));
+}
+
+// Lo que cambio la persona respecto del original: { campos: {clave: {valor, fuente?}}, listas: {nombre: [{id, datos, fuente?}]} }.
+// Nunca incluye origen, autor ni fecha. `fuente` solo si la persona la completo (tipo y referencia).
+export function armarCambios(original, editado, esquema) {
+  const campos = {};
+  const listas = {};
+  const o = original || { campos: {}, listas: {} };
+  const e = editado || { campos: {}, listas: {} };
+  const fuentes = e.fuentes || {};
+  for (const clave of Object.keys(e.campos || {})) {
+    const nuevo = norm(e.campos[clave]);
+    const fuente = fuenteNorm(fuentes[clave]);
+    if (mismo(nuevo, norm(o.campos && o.campos[clave])) && !fuente) continue;
+    campos[clave] = fuente ? { valor: nuevo, fuente } : { valor: nuevo };
+  }
+  for (const nombre of Object.keys(e.listas || {})) {
+    const cols = columnasDe(nombre, esquema);
+    const antes = listaNorm(nombre, cols, o.listas && o.listas[nombre]);
+    const filas = (e.listas[nombre] || []).filter((f) => f && Object.values(datosNorm(nombre, cols, f.datos)).some((v) => v !== null));
+    const despues = listaNorm(nombre, cols, filas);
+    const conFuente = filas.some((f) => fuenteCompleta(f.fuente));
+    if (mismo(antes, despues) && !conFuente) continue;
+    listas[nombre] = filas.map((f) => {
+      const fila = { id: typeof f.id === 'string' ? f.id : null, datos: datosNorm(nombre, cols, f.datos) };
+      const fuente = fuenteNorm(f.fuente);
+      if (fuente) fila.fuente = fuente;
+      return fila;
+    });
+  }
+  return { campos, listas };
+}
+
+export function hayCambios(cambios) {
+  return !!cambios && (Object.keys(cambios.campos || {}).length > 0 || Object.keys(cambios.listas || {}).length > 0);
+}
+
+export function motivoValido(texto) {
+  if (typeof texto !== 'string') return false;
+  const n = texto.trim().length;
+  return n >= MOTIVO_MIN && n <= MOTIVO_MAX;
+}
+
+// Errores que se pueden detectar sin el servidor: una fuente con tipo pero sin referencia.
+// Devuelve { clave | 'lista:nombre': mensaje }.
+export function erroresLocales(editado) {
+  const errores = {};
+  const sinRef = (f) => !!(f && f.tipo && !norm(f.ref));
+  for (const [clave, f] of Object.entries(editado.fuentes || {})) if (sinRef(f)) errores[clave] = 'Completá la referencia de la fuente o elegí «Sin fuente».';
+  for (const [nombre, filas] of Object.entries(editado.listas || {})) {
+    if ((filas || []).some((f) => sinRef(f.fuente))) errores['lista:' + nombre] = 'Completá la referencia de la fuente o elegí «Sin fuente».';
+  }
+  return errores;
+}
+
+// Tras un 409: conserva lo que la persona toco y toma del servidor lo demas.
+// editado: lo que tiene la persona; original: la base que ella conocia; nuevo: la ficha recargada (modelos).
+// Devuelve { editado, tocadosPorOtro: [clave | 'lista:nombre'] }: claves que ella toco y que ademas cambiaron en el servidor.
+export function rebasar(editado, original, nuevo, esquema) {
+  const salida = { campos: {}, fuentes: {}, listas: {} };
+  const tocadosPorOtro = [];
+  const fuentes = editado.fuentes || {};
+  const claves = new Set([...Object.keys(editado.campos || {}), ...Object.keys(nuevo.campos || {})]);
+  for (const clave of claves) {
+    const mio = norm(editado.campos && editado.campos[clave]);
+    const base = norm(original.campos && original.campos[clave]);
+    const servidor = norm(nuevo.campos && nuevo.campos[clave]);
+    const toque = !mismo(mio, base) || fuenteCompleta(fuentes[clave]);
+    if (toque) {
+      salida.campos[clave] = editado.campos[clave] === undefined || editado.campos[clave] === null ? '' : editado.campos[clave];
+      if (fuentes[clave]) salida.fuentes[clave] = { ...fuentes[clave] };
+      if (!mismo(servidor, base) && !mismo(servidor, mio)) tocadosPorOtro.push(clave);
+    } else {
+      salida.campos[clave] = nuevo.campos[clave] === undefined || nuevo.campos[clave] === null ? '' : nuevo.campos[clave];
+    }
+  }
+  const nombres = new Set([...Object.keys(editado.listas || {}), ...Object.keys(nuevo.listas || {})]);
+  for (const nombre of nombres) {
+    const cols = columnasDe(nombre, esquema);
+    const mias = (editado.listas && editado.listas[nombre]) || [];
+    const base = listaNorm(nombre, cols, original.listas && original.listas[nombre]);
+    const toque = !mismo(listaNorm(nombre, cols, mias), base) || mias.some((f) => fuenteCompleta(f.fuente));
+    const del_servidor = (nuevo.listas && nuevo.listas[nombre]) || [];
+    if (toque) {
+      const ids = new Set(del_servidor.map((f) => f.id));
+      // una fila que la persona edito y que ya no existe en el servidor se manda como fila nueva
+      salida.listas[nombre] = mias.map((f) => ({ ...copiarModelo(f), id: f.id && ids.has(f.id) ? f.id : null }));
+      if (!mismo(listaNorm(nombre, cols, del_servidor), base) && !mismo(listaNorm(nombre, cols, del_servidor), listaNorm(nombre, cols, mias))) tocadosPorOtro.push('lista:' + nombre);
+    } else {
+      salida.listas[nombre] = copiarModelo(del_servidor);
+    }
+  }
+  return { editado: salida, tocadosPorOtro };
+}
+
+// Opciones de una lista cerrada en el orden del servidor: [{valor, etiqueta}]. `clave` es 'area.campo' o 'lista.columna'.
+export function opcionesDe(clave, esquema) {
+  let valores = null;
+  const [a, b] = String(clave).split('.');
+  if (esquema && esquema.campos && esquema.campos[clave] && esquema.campos[clave].tipo === 'lista') valores = esquema.campos[clave].valores;
+  else if (esquema && esquema.listas && esquema.listas[a] && esquema.listas[a][b] && esquema.listas[a][b].tipo === 'lista') valores = esquema.listas[a][b].valores;
+  const grupo = GRUPO_DE_CLAVE[clave];
+  if (!Array.isArray(valores)) valores = grupo ? Object.keys(ETIQUETAS_VALOR[grupo]) : [];
+  return valores.map((v) => ({ valor: v, etiqueta: grupo && Object.prototype.hasOwnProperty.call(ETIQUETAS_VALOR[grupo], v) ? ETIQUETAS_VALOR[grupo][v] : v }));
+}
+
+// Tipo de control de un campo o columna: 'texto' | 'multilinea' | 'lista' | 'fecha' | 'entero'.
+export function tipoDeControl(clave, esquema) {
+  const [a, b] = String(clave).split('.');
+  const spec = (esquema && esquema.campos && esquema.campos[clave]) || (esquema && esquema.listas && esquema.listas[a] && esquema.listas[a][b]) || null;
+  if (!spec) return CLAVES_FECHA.includes(clave) ? 'fecha' : 'texto';
+  if (spec.tipo === 'texto') return spec.multilinea ? 'multilinea' : 'texto';
+  return spec.tipo;
+}
+
+// Claves de resoluciones que siguen siendo conflictos reales en la ficha recargada.
+export function resolucionesVigentes(resoluciones, conflictos) {
+  const vivas = new Set((Array.isArray(conflictos) ? conflictos : []).map((c) => c && c.clave));
+  const salida = {};
+  for (const [k, v] of Object.entries(resoluciones || {})) if (vivas.has(k)) salida[k] = v;
+  return salida;
+}
+
+// Cuerpo del pedido de guardado. `motivo` se omite si es null (alta con revision 0).
+export function cuerpoDeGuardado({ rev, motivo, cambios, resoluciones, propuestaHash }) {
+  const cuerpo = { base_rev: rev, cambios: { campos: cambios.campos, listas: cambios.listas }, resoluciones: resoluciones || {}, propuesta_hash: propuestaHash || null };
+  if (motivo !== null && motivo !== undefined) cuerpo.motivo = String(motivo).trim();
+  return cuerpo;
 }

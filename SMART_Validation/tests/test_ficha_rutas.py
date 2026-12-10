@@ -763,6 +763,12 @@ def test_el_codigo_cliente_de_la_ficha_no_manda_texto_en_la_url():
     fuente = UI_FICHA.read_text(encoding="utf-8")
     for m in re.finditer(r"""(['"`])(/api/projects/[^'"`]*ficha[^'"`]*)\1""", fuente):
         assert "?" not in m.group(2) and "${" not in m.group(2).split("/ficha", 1)[1], m.group(2)
+    # las unicas construcciones de URL de la API: la base sin parametros y su sufijo /revisiones
+    assert re.findall(r"""['"`](/api/[^'"`]*)['"`]""", fuente) == ["/api/projects/"]
+    assert "'/ficha'" in fuente and "encodeURIComponent(ctx.proyectoId)" in fuente
+    llamadas = re.findall(r"\bapi\(([^,)]*)", fuente)
+    assert llamadas and all(x.strip() in ("base", "base + '/revisiones'") for x in llamadas), llamadas
+    assert "`" not in "".join(llamadas) and "?" not in "".join(llamadas)
     assert "localStorage" not in fuente and "sessionStorage" not in fuente
 
 

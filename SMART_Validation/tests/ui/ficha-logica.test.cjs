@@ -54,7 +54,8 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('origen editado sin persona y con referencia: la referencia', L.textoOrigen({ tipo: 'editado', ref: 'Decidida por M. Ríos el 2026-11-02', por: null, en: null }), 'Decidida por M. Ríos el 2026-11-02');
   caso('origen prueba', L.textoOrigen({ tipo: 'prueba', ref: 'TC-OQ-021', por: null, en: null }), 'Prueba: TC-OQ-021');
   caso('origen documento', L.textoOrigen({ tipo: 'documento', ref: 'Manual, p. 7', por: null, en: null }), 'Documento: Manual, p. 7');
-  caso('origen declarado', L.textoOrigen({ tipo: 'declarado', ref: 'Cliente', por: 'M. Ríos', en: 1 }), 'Declarado: Cliente');
+  caso('origen declarado sin persona', L.textoOrigen({ tipo: 'declarado', ref: 'Cliente', por: null, en: null }), 'Declarado: Cliente');
+  caso('origen declarado por una persona (carga o elección): suma quién', L.textoOrigen({ tipo: 'declarado', ref: 'Cliente', por: 'M. Ríos', en: 1761134400 }), 'Declarado: Cliente · por M. Ríos el 22/10/2025');
   caso('origen pendiente', L.textoOrigen({ tipo: 'pendiente', ref: null, por: null, en: null }), 'Pendiente');
   caso('origen nulo', L.textoOrigen(null), 'Pendiente');
   caso('origen de tipo desconocido', L.textoOrigen({ tipo: 'inventado', ref: 'x' }), 'Pendiente');
@@ -105,6 +106,59 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('resumen de pruebas sin pruebas', L.textoResumenPruebas({ total: 0 }), 'Todavía no hay pruebas cargadas en este proyecto.');
   caso('resumen de pruebas', L.textoResumenPruebas({ total: 5, ejecutadas: 4, pasan: 2, no_pasan: 1, con_observaciones: 1, finalizadas: 2 }),
     '4 de 5 pruebas ejecutadas: 2 pasan, 1 no pasan, 1 con observaciones. Finalizadas: 2.');
+
+
+  // ===== Edicion =====
+  const dato = (valor) => ({ valor, origen: { tipo: valor === null ? 'pendiente' : 'editado', ref: null, por: null, en: null } });
+  const fichaBase = (extra) => {
+    const areas = {};
+    for (const clave of Object.keys(cat.campos)) { const [a, k] = clave.split('.'); (areas[a] = areas[a] || {})[k] = dato(null); }
+    const f = { esquema: 1, areas, listas: { roles_usuarios: [], procesos: [], interfaces: [], documentos_cliente: [] }, descartes: {} };
+    for (const [clave, v] of Object.entries(extra || {})) { const [a, k] = clave.split('.'); f.areas[a][k] = dato(v); }
+    return f;
+  };
+  const M = (extra, listas) => { const m = L.modeloDeFicha(fichaBase(extra), cat); if (listas) Object.assign(m.listas, listas); return m; };
+  const con = (m, cambios) => { const c = L.copiarModelo(m); Object.assign(c.campos, cambios.campos || {}); Object.assign(c.listas, cambios.listas || {}); if (cambios.fuentes) c.fuentes = cambios.fuentes; return c; };
+  const orig = M();
+  caso('el modelo solo trae campos editables', ['identificacion.categoria_gamp', 'mantenimiento.estado_validado'].map((k) => k in orig.campos), [false, false]);
+  caso('sin cambios, cambios vacíos', L.hayCambios(L.armarCambios(orig, L.copiarModelo(orig), cat)), false);
+  caso('un campo cambiado', L.armarCambios(orig, con(orig, { campos: { 'instalacion.planta': 'Pilar' } }), cat).campos, { 'instalacion.planta': { valor: 'Pilar' } });
+  caso('espacios en los bordes no son cambio', L.hayCambios(L.armarCambios(M({ 'instalacion.planta': 'Pilar' }), con(M({ 'instalacion.planta': 'Pilar' }), { campos: { 'instalacion.planta': '  Pilar ' } }), cat)), false);
+  caso('vaciar es null', L.armarCambios(M({ 'instalacion.planta': 'Pilar' }), con(M({ 'instalacion.planta': 'Pilar' }), { campos: { 'instalacion.planta': '' } }), cat).campos['instalacion.planta'].valor, null);
+  caso('nunca manda origen', JSON.stringify(L.armarCambios(orig, con(orig, { campos: { 'instalacion.planta': 'Pilar' } }), cat)).includes('origen'), false);
+  caso('fuente completa viaja con el valor', L.armarCambios(orig, con(orig, { campos: { 'instalacion.planta': 'Pilar' }, fuentes: { 'instalacion.planta': { tipo: 'documento', ref: ' Manual, p. 3 ' } } }), cat).campos,
+    { 'instalacion.planta': { valor: 'Pilar', fuente: { tipo: 'documento', ref: 'Manual, p. 3' } } });
+  caso('fuente sin referencia no viaja y se detecta', [L.armarCambios(orig, con(orig, { fuentes: { 'instalacion.planta': { tipo: 'prueba', ref: '' } } }), cat).campos, Object.keys(L.erroresLocales(con(orig, { fuentes: { 'instalacion.planta': { tipo: 'prueba', ref: '' } } })))],
+    [{}, ['instalacion.planta']]);
+  const conProcesos = M({}, { procesos: [{ id: 'r0000aaaa', datos: { nombre: 'Carga', gxp: 'si', criticidad: '', decision: '', justificacion: '' } }] });
+  const procesoNuevo = con(conProcesos, { listas: { procesos: [...conProcesos.listas.procesos, { id: null, datos: { nombre: 'Informes', gxp: '', criticidad: '', decision: '', justificacion: '' } }] } });
+  caso('lista cambiada se manda entera con ids', L.armarCambios(conProcesos, procesoNuevo, cat).listas.procesos.map((f) => f.id), ['r0000aaaa', null]);
+  caso('lista sin cambios no se manda', Object.keys(L.armarCambios(conProcesos, L.copiarModelo(conProcesos), cat).listas), []);
+  caso('una fila vacía nueva no cuenta', Object.keys(L.armarCambios(conProcesos, con(conProcesos, { listas: { procesos: [...conProcesos.listas.procesos, L.filaVacia('procesos', cat)] } }), cat).listas), []);
+  caso('quitar una fila manda la lista sin ella', L.armarCambios(conProcesos, con(conProcesos, { listas: { procesos: [] } }), cat).listas, { procesos: [] });
+  caso('cantidad de usuarios viaja como entero', L.armarCambios(orig, con(orig, { listas: { roles_usuarios: [{ id: null, datos: { rol: 'Analista', cantidad: '12' } }] } }), cat).listas.roles_usuarios[0].datos, { rol: 'Analista', cantidad: 12 });
+  caso('motivo válido', [L.motivoValido('corto'), L.motivoValido('x'.repeat(9)), L.motivoValido('x'.repeat(10)), L.motivoValido('x'.repeat(500)), L.motivoValido('x'.repeat(501)), L.motivoValido('   x   ')], [false, false, true, true, false, false]);
+  const base = M({ 'instalacion.planta': 'Norte', 'instalacion.area': 'QA' });
+  const mia = con(base, { campos: { 'instalacion.planta': 'Pilar', 'ia.detalle': 'texto mío' } });
+  const delOtro = M({ 'instalacion.planta': 'Sur', 'instalacion.area': 'QA' });
+  const rb = L.rebasar(mia, base, delOtro, cat);
+  caso('rebasar conserva lo tecleado y marca lo que cambió el otro', rb.tocadosPorOtro, ['instalacion.planta']);
+  caso('rebasar conserva el texto de la persona', [rb.editado.campos['instalacion.planta'], rb.editado.campos['ia.detalle']], ['Pilar', 'texto mío']);
+  caso('rebasar no marca lo que solo toqué yo', rb.tocadosPorOtro.includes('ia.detalle'), false);
+  const otroArea = M({ 'instalacion.planta': 'Norte', 'instalacion.area': 'Calidad' });
+  caso('rebasar toma del servidor lo que la persona no tocó', L.rebasar(mia, base, otroArea, cat).editado.campos['instalacion.area'], 'Calidad');
+  caso('rebasar no marca si ambos pusieron lo mismo', L.rebasar(mia, base, M({ 'instalacion.planta': 'Pilar', 'instalacion.area': 'QA' }), cat).tocadosPorOtro, []);
+  const listaBase = M({}, { procesos: [{ id: 'r0000aaaa', datos: { nombre: 'Carga', gxp: '', criticidad: '', decision: '', justificacion: '' } }] });
+  const listaMia = con(listaBase, { listas: { procesos: [{ id: 'r0000aaaa', datos: { nombre: 'Carga y cálculo', gxp: '', criticidad: '', decision: '', justificacion: '' } }] } });
+  const rbl = L.rebasar(listaMia, listaBase, M({}, { procesos: [] }), cat);
+  caso('rebasar: la fila editada que el otro sacó pasa a fila nueva y la lista se marca', [rbl.editado.listas.procesos.map((f) => f.id), rbl.tocadosPorOtro], [[null], ['lista:procesos']]);
+  const cs = (clave) => ({ clave });
+  caso('resoluciones que ya no son conflicto se descartan', L.resolucionesVigentes({ 'instalacion.planta': 'mantener', 'lista:roles_usuarios': 'usar_propuesta' }, [cs('lista:roles_usuarios')]), { 'lista:roles_usuarios': 'usar_propuesta' });
+  caso('opciones en el orden del servidor, con etiqueta', L.opcionesDe('instalacion.alojamiento', cat).map((o) => o.valor), cat.campos['instalacion.alojamiento'].valores);
+  caso('opciones de una columna de lista', L.opcionesDe('procesos.gxp', cat), [{ valor: 'si', etiqueta: 'Sí' }, { valor: 'no', etiqueta: 'No' }]);
+  caso('tipos de control', ['instalacion.planta', 'ia.detalle', 'proveedor.evaluacion_fecha', 'instalacion.alojamiento', 'roles_usuarios.cantidad'].map((c) => L.tipoDeControl(c, cat)), ['texto', 'multilinea', 'fecha', 'lista', 'entero']);
+  caso('cuerpo de guardado sin motivo en el alta', Object.keys(L.cuerpoDeGuardado({ rev: 0, motivo: null, cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: 'h' })).sort(), ['base_rev', 'cambios', 'propuesta_hash', 'resoluciones']);
+  caso('cuerpo de guardado con motivo recortado', L.cuerpoDeGuardado({ rev: 3, motivo: '  Dato confirmado.  ', cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: 'h' }).motivo, 'Dato confirmado.');
 
   if (fallos) { console.log(fallos + ' caso(s) con fallas'); process.exit(1); }
   console.log('TODO OK');
