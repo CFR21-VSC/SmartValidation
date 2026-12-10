@@ -44,6 +44,7 @@ import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from ficha import almacen as _fi_almacen  # ficha del sistema: revisiones solo-agregar
 
 try:
     import r2_adapter as _r2
@@ -429,6 +430,7 @@ def _db_init():
             ON sync_sessions(created_by, project_id);
     """)
     _ag_bitacora.crear_tabla(db)  # bitácora de corridas de agentes (idempotente; SQLite y PostgreSQL)
+    _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
 
 
