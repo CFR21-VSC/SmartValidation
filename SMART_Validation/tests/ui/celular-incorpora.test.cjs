@@ -3,7 +3,7 @@
 const path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto');
 const { extraerDeArchivo } = require('./_extraer-funcion.cjs');
 const ARCH = process.env.SV_FUENTE_LOGICA || path.resolve(__dirname, '..', '..', 'js', 'logica-modular.js');
-const codigo = extraerDeArchivo(ARCH, ['_mobileAplicarFoto', 'processMobilePhoto']);
+const codigo = extraerDeArchivo(ARCH, ['_mobileAplicarFoto', 'processMobilePhoto', '_motivoBloqueoPrueba']);
 
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('contenido-de-prueba')]);
 const hex = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -11,7 +11,7 @@ const hex = (b) => crypto.createHash('sha256').update(b).digest('hex');
 function entorno(bytesBajados) {
   const test = { id: 'T1', name: 'Prueba 1', finalized: false, evidences: [{ step: 'x', uid: 'a', isEmpty: false, image: 'd' }, { step: 2, uid: 'b', isEmpty: false, image: 'd' }] };
   const ctx = {
-    tests: [test], executor: 'EJECUTOR-DE-PANTALLA', activeTestId: null, console, Math, Number, isFinite, String, Date, Promise, Object, Array, Error,
+    tests: [test], groups: [], projectData: { finalized: false }, getProtocolOfGroup: () => null, executor: 'EJECUTOR-DE-PANTALLA', activeTestId: null, console, Math, Number, isFinite, String, Date, Promise, Object, Array, Error,
     _mobileProjectId: () => 'P1',
     fetch: async () => ({ ok: true, status: 200, blob: async () => ({ arrayBuffer: async () => new Uint8Array(bytesBajados).buffer }) }),
     createEvidenceSlot: (o) => Object.assign({ uid: 'nuevo' }, o),
