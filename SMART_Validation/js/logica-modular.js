@@ -1406,10 +1406,12 @@ async function _resolverEjecucionFinalizada(projId, testId, cuerpo, alFinalizar)
     let guardada = false;
     if (difiere || claves.length) {
         // Una imagen que solo estaba en memoria se asegura en el almacenamiento local antes de soltar la evidencia.
+        let imagenesAseguradas = true;
         for (const x of soltadas) {
-            if (x.ev.image && typeof saveImageToDB === 'function') { try { await saveImageToDB(x.key, x.ev.image, { upload: false }); } catch (_) {} }
+            if (x.ev.image && typeof saveImageToDB === 'function') { try { await saveImageToDB(x.key, x.ev.image, { upload: false }); } catch (_) { imagenesAseguradas = false; } }
         }
-        guardada = _guardarEjecucionRechazada(projId, testId, cuerpo, claves);
+        // Si una imagen solo en memoria no quedó escrita, no se suelta la evidencia ni se da por resuelto el cambio.
+        guardada = imagenesAseguradas && _guardarEjecucionRechazada(projId, testId, cuerpo, claves);
         if (!guardada) {
             if (!_avisoSinResguardoDado) {
                 _avisoSinResguardoDado = true;
@@ -1426,6 +1428,7 @@ async function _resolverEjecucionFinalizada(projId, testId, cuerpo, alFinalizar)
             saveToStorage().catch(() => {});
         }
     } catch (_) {}
+    _avisoSinResguardoDado = false;   // resuelto: un fallo posterior vuelve a avisar
     _avisarRechazosFinalizada(guardada, alFinalizar);
     return true;
 }

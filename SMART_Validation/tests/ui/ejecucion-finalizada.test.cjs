@@ -231,15 +231,35 @@ const prueba = async (nombre, fn) => { try { await fn(); n++; console.log('OK   
     assert(/finalización que intentaste no se registró/.test(c.avisos[0]), c.avisos[0]);
   });
 
-  await prueba('4b: cerrar sesion borra las copias rechazadas (y solo esas)', () => {
-    const almacen = { '_ejecucionesRechazadas_P1': 'x', '_ejecucionesRechazadas_P2': 'y', 'otra': 'z', 'vscActiveSession': '{}' };
+  await prueba('4b: la copia rechazada sobrevive al cierre de sesion', () => {
+    const almacen = { '_ejecucionesRechazadas_P1': 'x', 'otra': 'z', 'vscActiveSession': '{}' };
     const ls = { getItem: (k) => (k in almacen ? almacen[k] : null), setItem: (k, v) => { almacen[k] = v; }, removeItem: (k) => { delete almacen[k]; }, key: (i) => Object.keys(almacen)[i], get length() { return Object.keys(almacen).length; } };
     const g = { console, localStorage: ls, setTimeout, clearTimeout, indexedDB: {}, crypto: {}, TextEncoder, Promise, JSON, Date, Math, Object, Array, String, Number, Error, Map, Set };
     g.window = g; g.global = g; g.self = g;
     vm.createContext(g);
     vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', '..', 'js', 'auth-manager.js'), 'utf8'), g);
     g.ValidationSuite.auth.logout();
-    assert.deepStrictEqual(Object.keys(almacen).sort(), ['otra']);
+    assert.strictEqual(almacen['_ejecucionesRechazadas_P1'], 'x');
+    assert.strictEqual(almacen['vscActiveSession'], undefined, 'la sesion si se cierra');
+  });
+
+  await prueba('1c: si una imagen solo en memoria no se pudo escribir, no se suelta la evidencia ni sale de la cola; el aviso se repite tras recuperarse', async () => {
+    const srvExec = { test_id: 't0', status: 'passed', notes: 'srv', finalized: 1, evidence_ids: ['P1_t0_evidence_a'], observations: JSON.stringify({ evidences: [{ uid: 'a', step: 1 }] }) };
+    const c = entorno((url, o) => (o && o.method === 'POST') ? rechazo() : resp(200, { ok: true, executions: [srvExec] }));
+    const local = { id: 't0', resultado: 'passed', conclusion: 'srv', finalized: true, evidences: [{ uid: 'a', step: 1, hasImage: true }, { uid: 'b', step: 2, image: 'data:image/png;base64,AAAA' }] };
+    c.tests.push(local);
+    const cu = JSON.stringify({ status: 'passed', notes: 'srv', finalized: 1, evidence_ids: ['P1_t0_evidence_a', 'P1_t0_evidence_b'], observations: JSON.stringify({ evidences: [{ uid: 'a', step: 1 }, { uid: 'b', step: 2 }] }) });
+    c.saveImageToDB = () => Promise.reject(new Error('sin lugar'));
+    assert.strictEqual(await c._retryExecutionSync({ projId: 'P1', testId: 't0', body: cu }), false);
+    assert.strictEqual(local.evidences.filter((e) => !e.isEmpty).length, 2, 'no se suelta la evidencia');
+    assert.strictEqual(c.almacen['_ejecucionesRechazadas_P1'], undefined, 'sin imagen asegurada no hay copia que sirva');
+    assert.strictEqual(c.avisos.length, 1); assert(/No se pudo resguardar/.test(c.avisos[0]));
+    await c._retryExecutionSync({ projId: 'P1', testId: 't0', body: cu });
+    assert.strictEqual(c.avisos.length, 1, 'no repite mientras sigue fallando');
+    // se recupera: queda resuelto y el aviso vuelve a estar disponible
+    c.saveImageToDB = (k) => { c.guardadas.push(k); return Promise.resolve(); };
+    assert.strictEqual(await c._retryExecutionSync({ projId: 'P1', testId: 't0', body: cu }), true);
+    assert.strictEqual(vm.runInContext('_avisoSinResguardoDado', c), false);
   });
 
   console.log(process.exitCode ? '\nHAY FALLAS' : '\nTODO OK (' + n + ')');
