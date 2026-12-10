@@ -17,7 +17,7 @@ export function abrirDialogo(host, o) {
   const dlg = el('dialog', { class: 'sv-dialogo', 'aria-labelledby': idTitulo });
 
   function refrescar() { ok.disabled = ocupado || (o.habilitado ? !o.habilitado() : false); }
-  function error(texto) { aviso.textContent = texto; aviso.hidden = false; }
+  function error(texto) { aviso.textContent = texto; aviso.hidden = false; aviso.scrollIntoView({ block: 'nearest' }); }
 
   const form = el('form', {
     class: 'sv-form', novalidate: true,

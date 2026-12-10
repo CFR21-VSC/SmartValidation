@@ -137,13 +137,34 @@ c.commit(); c.close()
     await dlg(sup).getByRole('button', { name: 'Crear proyecto' }).click();
     await sup.locator('dialog[open] .sv-aviso--error').waitFor({ state: 'visible', timeout: 15000 });
     ok(/El proyecto se creó, pero no se pudieron guardar los datos de la ficha\. Cargalos desde la ficha\./.test(await dlg(sup).locator('.sv-aviso--error').innerText()), '(SA) con un valor fuera de la lista: el diálogo avisa que el proyecto se creó y la ficha no');
+    const visible = await sup.evaluate(() => { const d = document.querySelector('dialog[open]').getBoundingClientRect(); const a = document.querySelector('dialog[open] .sv-aviso--error').getBoundingClientRect();
+      return a.height > 0 && a.top >= d.top - 1 && a.bottom <= d.bottom + 1; });
+    ok(visible, '(SA) tras la falla el aviso queda dentro del área visible del diálogo (aunque se haya pulsado el botón al final del formulario)');
+    ok(await dlg(sup).getByRole('button', { name: 'Guardar la ficha' }).count() === 1 && await dlg(sup).locator('input').first().isDisabled(), '(SA) con el proyecto ya creado el botón dice «Guardar la ficha» y el nombre queda deshabilitado');
     ok(sup.posts.length === 1 && (await proyectos('sup')).length === antes + 1, '(SA) el servidor rechazó la ficha (un solo intento) y el proyecto quedó creado');
     const idRaro = (await proyectos('sup')).find((p) => p.name === 'Proyecto con valor raro').id;
     ok((await ficha('sup', idRaro)).rev === 0, '(SA) y no se guardó ninguna revisión');
     await campo(sup, 'Tipo de alojamiento').selectOption('local');
-    await dlg(sup).getByRole('button', { name: 'Crear proyecto' }).click();
+    await dlg(sup).getByRole('button', { name: 'Guardar la ficha' }).click();
     await sup.waitForFunction(() => /^#proyecto\/[^/]+\/accesos$/.test(location.hash), null, { timeout: 20000 });
     ok((await proyectos('sup')).length === antes + 1 && (await ficha('sup', idRaro)).rev === 1, '(SA) reintentar corrige la ficha sin crear un segundo proyecto');
+    // respuesta perdida: el servidor guarda la ficha pero el cliente no ve la respuesta; el reintento (409) cuenta como alta correcta
+    await sup.goto(s.base + '/#proyectos'); await sup.waitForSelector('table.sv-tabla tbody tr', { timeout: 20000 });
+    let cortada = false;
+    await sup.route('**/api/projects/*/ficha', async (r) => {
+      if (r.request().method() === 'POST' && !cortada) { cortada = true; await r.fetch(); await r.abort(); } else await r.continue();
+    });
+    await abrirDialogoNuevo(sup);
+    await dlg(sup).locator('input').first().fill('Proyecto con respuesta perdida');
+    await campo(sup, 'Planta').fill('Pilar');
+    await dlg(sup).getByRole('button', { name: 'Crear proyecto' }).click();
+    await sup.locator('dialog[open] .sv-aviso--error').waitFor({ state: 'visible', timeout: 15000 });
+    const idPerdida = (await proyectos('sup')).find((p) => p.name === 'Proyecto con respuesta perdida').id;
+    ok((await ficha('sup', idPerdida)).rev === 1, '(SA) respuesta perdida: el servidor sí guardó la ficha pero el diálogo avisa');
+    await dlg(sup).getByRole('button', { name: 'Guardar la ficha' }).click();
+    await sup.waitForFunction(() => /^#proyecto\/[^/]+\/accesos$/.test(location.hash), null, { timeout: 20000 });
+    ok((await ficha('sup', idPerdida)).rev === 1 && (await proyectos('sup')).filter((p) => p.name === 'Proyecto con respuesta perdida').length === 1, '(SA) el reintento recibe 409, se trata como éxito, sigue al proyecto y no duplica nada');
+    await sup.unroute('**/api/projects/*/ficha');
     const almNativo = await sup.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]) + location.href);
     ok(!almNativo.includes(CANARIO) && !almNativo.includes('L. Paz') && !urls.some((u) => u.includes(CANARIO) || u.includes('Ríos') || u.includes('Pilar')), 'los valores tecleados no están en la URL ni en el almacenamiento del navegador (nativo)');
     ok(sup.errores.length === 0, 'sin excepciones en la pantalla nativa' + (sup.errores.length ? ': ' + sup.errores : ''));
@@ -201,6 +222,19 @@ c.commit(); c.close()
     const fD = await ficha('adm', idD);
     ok(fD.rev === 0 && fD.es_propuesta === true && posD.length === 0, '(clásico) sin datos nuevos: rev 0, propuesta y ningún POST …/ficha');
     await pd.context().close();
+
+    // clasico con valor fuera de la lista cerrada: 400 real del servidor
+    const pf = await preparar();
+    await pf.evaluate(() => handleProjectNew());
+    await pf.fill('#wizProjectName', 'Sistema clásico con valor raro');
+    await pf.fill('#wizPlanta', 'Pilar');
+    await pf.evaluate(() => { const sel = document.getElementById('wizAlojamiento'); const o = document.createElement('option'); o.value = 'inventado'; o.textContent = 'Inventado'; sel.appendChild(o); sel.value = 'inventado'; });
+    await pf.click('#wizBtnNext');
+    await hasta(() => pf.evaluate(() => document.getElementById('wizStep3').style.display !== 'none'), 5000);
+    const idF = await crearYEsperar(pf);
+    const avisoF = await hasta(async () => (await pf.evaluate(() => Array.from(document.querySelectorAll('#notificationContainer .notification')).map((n) => n.textContent))).some((t) => t.includes('El proyecto se creó, pero no se pudieron guardar los datos de la ficha.')), 10000, 200);
+    ok(!!idF && !!avisoF && (await ficha('adm', idF)).rev === 0, '(clásico) valor fuera de la lista: el servidor responde 400, el proyecto queda creado, aparece el aviso tras recargar y no hay revisión');
+    await pf.context().close();
 
     // clasico con falla: marca '1', aviso y marca borrada al leerla
     const pe = await preparar();

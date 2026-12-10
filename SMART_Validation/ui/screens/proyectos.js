@@ -226,7 +226,7 @@ export async function renderProyectos(ctx) {
     for (const [clave] of PREGUNTAS_IA_ALTA) f[clave] = lista(OPCIONES_ALTA.si_no, 'Sin responder');
     const valoresFicha = () => Object.fromEntries(Object.entries(f).map(([k, c]) => [k, c.value]));
     let creado = null;   // id del proyecto ya creado: si la ficha falla, reintentar no crea otro proyecto
-    abrirDialogo(ctx.vista, {
+    const d = abrirDialogo(ctx.vista, {
       titulo: 'Nuevo proyecto',
       intro: 'Después de crearlo vas a poder elegir quién trabaja en él.',
       campos: [campoEtiquetado('Nombre (obligatorio)', nombre), campoEtiquetado('Cliente', cliente), campoEtiquetado('Sistema', sistema), campoEtiquetado('Categoría GAMP', gamp),
@@ -254,8 +254,15 @@ export async function renderProyectos(ctx) {
           try {
             await api('/api/projects/' + encodeURIComponent(creado) + '/ficha', { metodo: 'POST', cuerpo });
           } catch (e) {
-            if (ctx.vigente()) await cargar();
-            throw new Error(AVISO_FICHA_ALTA);
+            // 409 de revisión: la ficha ya estaba guardada (la respuesta anterior se perdió): cuenta como alta correcta.
+            if (!(e && e.estado === 409 && e.datos && e.datos.reason === 'revision_cambio')) {
+              if (ctx.vigente()) await cargar();
+              // El proyecto ya existe: desde acá solo se reintenta la ficha.
+              [nombre, cliente, sistema, gamp].forEach((c) => { c.disabled = true; });
+              const ok = d.dlg.querySelector('button[type="submit"]');
+              if (ok) ok.textContent = 'Guardar la ficha';
+              throw new Error(AVISO_FICHA_ALTA);
+            }
           }
         }
         if (ctx.alCrearProyecto && creado) ctx.alCrearProyecto(creado);
