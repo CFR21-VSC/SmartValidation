@@ -390,7 +390,7 @@ def test_json_con_clave_repetida_nulo_o_roto_es_400(srv, crudo):
 def test_cuerpo_demasiado_grande_413(srv):
     pid = nuevo(srv)
     r = guardar_crudo(srv, pid, json.dumps({"base_rev": 0, "motivo": "x" * (130 * 1024)}))
-    assert r.status_code == 413
+    assert r.status_code == 413 and "128 KB" in r.json()["error"] and "5 MB" not in r.json()["error"]
     assert revisiones_en_base(srv, pid) == []
 
 
@@ -734,6 +734,51 @@ def test_el_codigo_cliente_de_la_ficha_no_manda_texto_en_la_url():
     assert "localStorage" not in fuente and "sessionStorage" not in fuente
 
 
+def test_claves_con_nul_o_sustitutos_que_colapsarian_al_sanear_se_rechazan(srv):
+    pid = nuevo(srv)
+    colapsa = ('{"base_rev": 0, "cambios": {"campos": {"instalacion.planta\\u0000": {"valor": "a"}, '
+               '"instalacion.planta": {"valor": "b"}}}}')
+    solo_nul = '{"base_rev": 0, "cambios": {"campos": {"instalacion.planta\\u0000": {"valor": "a"}}}}'
+    sustituto = '{"base_rev": 0, "cambios": {"campos": {"instalacion.planta\\ud800": {"valor": "a"}}}}'
+    for crudo in (colapsa, solo_nul, sustituto):
+        assert guardar_crudo(srv, pid, crudo).status_code == 400, crudo
+    assert revisiones_en_base(srv, pid) == []
+
+
+def test_con_base_vieja_la_confirmacion_no_llama_a_firmas(srv_firmas, firmas):
+    s = srv_firmas
+    pid = nuevo(s)
+    _agregar_doc(s, pid, "VSR", "VSR-001")
+    firmas.docs[pid] = [sellado("VSR")]
+    alta(s, pid, instalacion__planta="Pilar")
+    antes = len(firmas.calls)
+    r = _confirmar(s, pid, 0)                       # la revision actual es 1: la base 0 es vieja
+    assert r.status_code == 409 and r.json()["reason"] == "revision_cambio" and r.json()["rev_actual"] == 1
+    assert len(firmas.calls) == antes
+    assert len(revisiones_en_base(s, pid)) == 1
+
+
+def test_un_proyecto_eliminado_responde_el_mismo_404_que_uno_ajeno(srv_acceso):
+    """En el modelo no hay «archivado»: un proyecto que dejo de existir es lo unico que el usuario ya no puede ver."""
+    s = srv_acceso
+    pid, otro = nuevo(s), nuevo(s, miembros=("adm_b",))
+    alta(s, pid, instalacion__planta="Pilar")
+    con = _con(s.db_path)
+    try:
+        con.execute("DELETE FROM ficha_revisiones WHERE project_id = ?", (pid,))
+        con.execute("DELETE FROM project_access WHERE project_id = ?", (pid,))
+        con.execute("DELETE FROM projects WHERE id = ?", (pid,))
+        con.commit()
+    finally:
+        con.close()
+    for ruta in ("", "/revisiones", "/propuesta"):
+        for u in ("adm_a", "sa"):
+            r = leer(s, pid, ruta, u)
+            assert r.status_code == 404 and r.json() == NO_ENCONTRADA and r.json() == leer(s, otro, ruta, "adm_a").json(), (ruta, u)
+    r = guardar(s, pid, {"base_rev": 0, "cambios": campos({"instalacion.planta": "x"})})
+    assert r.status_code == 404 and r.json() == NO_ENCONTRADA
+
+
 # ------------------------------------------------------------------ auditoria
 def test_la_auditoria_lleva_claves_cantidades_y_huella_pero_nunca_valores(srv_acceso):
     s = srv_acceso
@@ -747,25 +792,44 @@ def test_la_auditoria_lleva_claves_cantidades_y_huella_pero_nunca_valores(srv_ac
     assert auditoria(srv_acceso, "ficha_estado_confirmado", pid) == []
 
 
-def test_sin_auditoria_no_hay_confirmacion_silenciosa(srv_auditoria):
-    """Sin poder auditar, la ruta responde 500 (nunca 200) y lo deja en el registro, sin texto de la ficha.
-    La revision ya quedo guardada porque `almacen.guardar` va sin transaccion (autocommit, regla de la tarea 2):
-    la prueba fija esa consecuencia para que no pase inadvertida."""
-    s = srv_auditoria
-    pid = nuevo(s)
+def _armar_falla_de_auditoria(s, fallos):
+    """Las proximas `fallos` escrituras de la auditoria de la ficha fallan (RAISE(FAIL) conserva el descuento del contador)."""
     con = sqlite3.connect(s.db_path)
     try:
-        con.execute("ALTER TABLE audit_events RENAME TO audit_events_rota")
+        con.executescript(
+            "DROP TRIGGER IF EXISTS falla_auditoria; CREATE TABLE IF NOT EXISTS falla_n (n INTEGER); DELETE FROM falla_n;")
+        con.execute("INSERT INTO falla_n VALUES (?)", (fallos,))
+        con.executescript(
+            "CREATE TRIGGER falla_auditoria BEFORE INSERT ON audit_events WHEN NEW.action = 'ficha_guardada' "
+            "AND (SELECT n FROM falla_n) > 0 BEGIN UPDATE falla_n SET n = n - 1; SELECT RAISE(FAIL, 'auditoria caida'); END;")
         con.commit()
     finally:
         con.close()
+
+
+def test_si_la_auditoria_falla_una_vez_se_reintenta_y_la_respuesta_es_normal(srv_auditoria):
+    s = srv_auditoria
+    pid = nuevo(s)
+    _armar_falla_de_auditoria(s, 1)
+    r = guardar(s, pid, {"base_rev": 0, "cambios": campos({"instalacion.planta": "Pilar"})})
+    assert r.status_code == 200 and r.json() == {"ok": True, "rev": 1}
+    assert len(auditoria(s, "ficha_guardada", pid)) == 1
+
+
+def test_si_la_auditoria_falla_dos_veces_responde_200_con_auditoria_pendiente_y_la_revision_existe(srv_auditoria):
+    s = srv_auditoria
+    pid = nuevo(s)
+    _armar_falla_de_auditoria(s, 2)
     r = guardar(s, pid, {"base_rev": 0, "cambios": campos({"instalacion.planta": f"Pilar {CANARIO}"})})
-    assert r.status_code == 500 and r.json()["ok"] is False and CANARIO not in r.text
+    assert r.status_code == 200 and r.json() == {"ok": True, "rev": 1, "auditoria_pendiente": True}
+    assert [x["rev"] for x in revisiones_en_base(s, pid)] == [1]            # la revision es el registro completo
+    assert auditoria(s, "ficha_guardada", pid) == []
     salida = s.output()
-    assert "guardada sin registro de auditoria" in salida and CANARIO not in salida and "Traceback" not in salida
-    assert [x["rev"] for x in revisiones_en_base(s, pid)] == [1]
-    # el servidor sigue sirviendo la ficha
+    linea = next(l for l in salida.splitlines() if "auditoria pendiente" in l and pid in l)
+    assert f"project_id={pid}" in linea and "rev=1" in linea and "usuario=adm_a" in linea and "accion=ficha_guardada" in linea
+    assert CANARIO not in salida and "Traceback" not in salida
     assert leer(s, pid).status_code == 200
+    _armar_falla_de_auditoria(s, 0)
 
 
 # ------------------------------------------------------------------ catalogo de acciones

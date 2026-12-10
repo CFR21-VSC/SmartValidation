@@ -4451,8 +4451,8 @@ def _sin_claves_repetidas(pares):
     """object_pairs_hook que rechaza una clave repetida (ValueError, que _read_json_body responde como JSON invalido)."""
     d = {}
     for k, v in pares:
-        if k in d:
-            raise ValueError("clave repetida")
+        if k in d or _limpiar_texto_json(k) != k:    # repetida, o con NUL/sustituto (que al sanear colapsaria con otra)
+            raise ValueError("clave repetida o con caracteres no permitidos")
         d[k] = v
     return d
 
@@ -7757,7 +7757,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not self._exigir(db, user, "editar_ficha", proj_id):
             return
         self._respondido = False
-        cuerpo = self._read_json_body(max_bytes=self._FICHA_MAX_BODY, api_errors=True, claves_unicas=True)
+        cuerpo = self._read_json_body(max_bytes=self._FICHA_MAX_BODY, api_errors=True, claves_unicas=True,
+                                       mensaje_413=f"El cuerpo supera el tamaño máximo de {self._FICHA_MAX_BODY // 1024} KB.")
         if cuerpo is None:
             if not self._respondido:
                 self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
@@ -7778,14 +7779,14 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._ficha_respuesta_error(e)
         ip = self._get_client_ip()
         try:
+            actual = _fi_almacen.leer_actual(db, proj_id)
+            rev_actual = actual["rev"] if actual else 0
+            if c["base_rev"] != rev_actual:      # una base vieja no gasta una llamada a Firmas
+                return self._send_json(409, self._ficha_cuerpo_revision_cambio(rev_actual))
             if quiere_confirmar and _firma_remoto(proj_id, fresh=True) is None:
                 # sin dato fresco de Firmas nunca se confirma (lo que sigue lee de ese mismo resultado ya guardado)
                 return self._send_json(409, {"ok": False, "reason": "firmas_no_disponible", "campo": "confirmar_estado",
                                              "error": "No se pudo consultar a Firmas. Probá de nuevo en un momento."})
-            actual = _fi_almacen.leer_actual(db, proj_id)
-            rev_actual = actual["rev"] if actual else 0
-            if c["base_rev"] != rev_actual:
-                return self._send_json(409, self._ficha_cuerpo_revision_cambio(rev_actual))
             entrada = self._ficha_reunir(db, proj_id)
             prop = _fi_propuesta.armar_propuesta(entrada)
             vsr = self._ficha_vsr_sellado(prop, entrada)
@@ -7816,15 +7817,19 @@ class SyncHandler(BaseHTTPRequestHandler):
             listado = ", ".join(campos_audit[:12]) + (f" y {len(campos_audit) - 12} más" if len(campos_audit) > 12 else "") if campos_audit else "ninguno"
             detalle = (f"Revisión {nueva}. Campos: {listado}. Motivo: {len(motivo)} caracteres. "
                        f"Huella {_fi_almacen.huella_datos(ficha)[:12]}.")
-            auditado = _auditar(db, user, "ficha_guardada", proj_id, None, detalle, ip)
-            if auditado and quiere_confirmar:
-                auditado = _auditar(db, user, "ficha_estado_confirmado", proj_id, None,
-                                    f"Revisión {nueva}. Estado: vigente.", ip)
-            if not auditado:
-                # la revision ya esta guardada (solo-agregar, sin transaccion): se avisa como error y queda en el registro
-                print(f"[FICHA] Revision {nueva} guardada sin registro de auditoria")
-                return self._send_json(500, {"ok": False, "error": "La ficha se guardó pero no se pudo registrar la auditoría. "
-                                                                   "Avisá a un administrador."})
+            # La revision guardada es el registro completo; la auditoria es secundaria: se reintenta una vez y, si
+            # vuelve a fallar, se responde 200 con auditoria_pendiente y una linea conciliable (ids, nunca texto libre).
+            filas = [("ficha_guardada", detalle)]
+            if quiere_confirmar:
+                filas.append(("ficha_estado_confirmado", f"Revisión {nueva}. Estado: vigente."))
+            pendiente = False
+            for accion, texto in filas:
+                if not (_auditar(db, user, accion, proj_id, None, texto, ip)
+                        or _auditar(db, user, accion, proj_id, None, texto, ip)):
+                    pendiente = True
+                    print(f"[FICHA] auditoria pendiente accion={accion} project_id={proj_id} rev={nueva} usuario={usuario}")
+            if pendiente:
+                return self._send_json(200, {"ok": True, "rev": nueva, "auditoria_pendiente": True})
         except _fi_esquema.ErrorFicha as e:
             return self._ficha_respuesta_error(e)
         except Exception as e:
@@ -9236,7 +9241,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     # ── Firma server-side con PIN ─────────────────────────────────────────────
 
-    def _read_json_body(self, max_bytes=None, api_errors=False, claves_unicas=False):
+    def _read_json_body(self, max_bytes=None, api_errors=False, claves_unicas=False, mensaje_413=None):
         """Lee y parsea el cuerpo JSON. max_bytes (default MAX_SESSION_BYTES) topa tanto el cuerpo tal como llega
         como el ya descomprimido. claves_unicas=True rechaza (400) un objeto con una clave repetida en cualquier nivel,
         en vez de quedarse en silencio con la ultima. api_errors=True responde con la forma de la API de documentos
@@ -9275,8 +9280,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                         self.connection.settimeout(None)
                     except Exception:
                         pass
-            return _fail(413, "too_large", "El documento supera el tamaño máximo de 5 MB." if api_errors
-                         else "Payload demasiado grande")
+            return _fail(413, "too_large", mensaje_413 or ("El documento supera el tamaño máximo de 5 MB." if api_errors
+                                                           else "Payload demasiado grande"))
         # ALTA-2: timeout en lectura para prevenir slowloris (cliente lento bloquea el thread)
         try:
             self.connection.settimeout(30)
