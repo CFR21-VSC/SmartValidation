@@ -66,6 +66,11 @@ def srv_canario():
 
 
 @pytest.fixture(scope="module")
+def srv_borrado():
+    yield from _fixture()
+
+
+@pytest.fixture(scope="module")
 def srv_carrera():
     yield from _fixture()
 
@@ -878,3 +883,62 @@ def test_las_tres_acciones_nuevas_estan_en_el_catalogo():
     assert {"ver_ficha", "editar_ficha"} <= server._ACCIONES_SUPERADMIN
     assert "ver_ficha" in server._ACCIONES_POR_ROL["analyst"] and "editar_ficha" not in server._ACCIONES_POR_ROL["analyst"]
     assert not {"ver_ficha", "editar_ficha", "confirmar_estado_ficha"} & server._ACCIONES_POR_ROL["auditor"]
+
+
+# ------------------------------------------------------------------ borrar el proyecto
+def test_borrar_el_proyecto_borra_sus_revisiones_y_la_auditoria_las_cuenta_sin_contenido(srv_borrado):
+    s = srv_borrado
+    pid = nuevo(s)
+    alta(s, pid, instalacion__planta=CANARIO)
+    r = guardar(s, pid, {"base_rev": 1, "motivo": MOTIVO, "cambios": campos({"instalacion.area": "Sala 2"})})
+    assert r.status_code == 200 and r.json()["rev"] == 2, r.text
+    assert len(revisiones_en_base(s, pid)) == 2
+    d = _ok_no_429(ses(s, "sa").delete(f"{s.base}/api/projects/{pid}", timeout=30))
+    assert d.status_code == 200, d.text
+    assert revisiones_en_base(s, pid) == []
+    [a] = sql(s, "SELECT detail FROM audit_events WHERE action = 'project_delete' AND detail LIKE ?", (f"%{pid}%",))
+    assert "2 revisiones de la ficha" in a["detail"]
+    assert CANARIO not in a["detail"] and "Sala 2" not in a["detail"] and MOTIVO not in a["detail"]
+
+
+# ------------------------------------------------------------------ alta ampliada
+IA_CLAVES = ("ia.incluye_ia", "ia.decide_gxp", "ia.cambia_con_uso", "ia.desactivable")
+
+
+def _fuente_alta(valor):
+    return {"valor": valor, "fuente": {"tipo": "declarado", "ref": "Alta del proyecto"}}
+
+
+def test_alta_con_los_campos_nuevos_y_las_cuatro_preguntas_de_ia(srv):
+    pid = nuevo(srv)
+    cambios = {"instalacion.planta": "Pilar", "instalacion.area": "Sala 2", "proveedor.razon_social": "Proveedor Ejemplo",
+               "instalacion.alojamiento": "nube_proveedor", "responsables.dueno_proceso": "M. Ríos",
+               "responsables.dueno_sistema": "L. Paz", "identificacion.version_sistema": "2.1",
+               "ia.incluye_ia": "si", "ia.decide_gxp": "no", "ia.cambia_con_uso": "no_se", "ia.desactivable": "si"}
+    r = guardar(srv, pid, {"base_rev": 0, "cambios": {"campos": {k: _fuente_alta(v) for k, v in cambios.items()}}})
+    assert r.status_code == 200 and r.json() == {"ok": True, "rev": 1}, r.text
+    g = leer(srv, pid).json()
+    for clave, valor in cambios.items():
+        a, k = clave.split(".")
+        d = dato(g["ficha"], a, k)
+        assert d["valor"] == valor and d["origen"]["tipo"] == "declarado" and d["origen"]["ref"] == "Alta del proyecto"
+        assert d["origen"]["por"] == "adm_a"
+    [r1] = revisiones_en_base(srv, pid)
+    assert r1["motivo"] == "Alta del proyecto"
+
+
+@pytest.mark.parametrize("clave", IA_CLAVES)
+def test_las_preguntas_de_ia_rechazan_cualquier_valor_fuera_de_si_no_no_se(srv, clave):
+    pid = nuevo(srv)
+    for malo in ("quizas", "Sí", "SI", True, 1):
+        r = guardar(srv, pid, {"base_rev": 0, "cambios": {"campos": {clave: _fuente_alta(malo)}}})
+        assert r.status_code == 400 and r.json()["ok"] is False and r.json()["campo"] == clave, (malo, r.text)
+    assert revisiones_en_base(srv, pid) == []
+
+
+def test_un_alta_sobre_un_proyecto_que_ya_tiene_revision_es_409(srv):
+    pid = nuevo(srv)
+    alta(srv, pid, instalacion__planta="Pilar")
+    r = guardar(srv, pid, {"base_rev": 0, "cambios": {"campos": {"instalacion.area": _fuente_alta("Sala 2")}}})
+    assert r.status_code == 409 and r.json()["reason"] == "revision_cambio", r.text
+    assert len(revisiones_en_base(srv, pid)) == 1
