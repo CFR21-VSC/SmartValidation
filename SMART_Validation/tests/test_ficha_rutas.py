@@ -333,7 +333,39 @@ def test_revisiones_descendentes_sin_el_contenido_de_la_ficha(srv):
     assert j["revisiones"][0]["campos_cambiados"] == ["instalacion.area"]
     assert len(j["revisiones"][0]["huella"]) == 64 and isinstance(j["revisiones"][0]["creado_en"], float)
     assert all("datos" not in x and "datos_json" not in x for x in j["revisiones"])
-    assert leer(srv, nuevo(srv), "/revisiones").json() == {"ok": True, "revisiones": []}
+    assert leer(srv, nuevo(srv), "/revisiones").json() == {"ok": True, "revisiones": [], "autores": {}}
+
+
+def test_autores_trae_el_nombre_solo_de_quien_figura_en_la_respuesta(srv):
+    pid = nuevo(srv)
+    alta(srv, pid, instalacion__planta="Pilar")
+    g = leer(srv, pid).json()
+    assert g["autores"] == {"adm_a": "Nombre adm_a"}
+    assert leer(srv, pid, "/revisiones").json()["autores"] == {"adm_a": "Nombre adm_a"}
+    assert leer(srv, nuevo(srv)).json()["autores"] == {}          # propuesta sin guardar: nadie figura como autor
+
+
+def test_autores_omite_al_usuario_que_ya_no_existe_y_al_superadministrador(srv):
+    sembrar_usuario(srv.db_path, "adm_temp", "admin")
+    pid = nuevo(srv, miembros=("adm_a", "adm_temp"))
+    r = guardar(srv, pid, {"base_rev": 0, "cambios": campos({"instalacion.planta": "Pilar"})}, usuario="adm_temp")
+    assert r.status_code == 200, r.text
+    assert leer(srv, pid).json()["autores"] == {"adm_temp": "Nombre adm_temp"}
+    con = _con(srv.db_path)
+    try:
+        con.execute("DELETE FROM users WHERE username = ?", ("adm_temp",))
+        con.commit()
+    finally:
+        con.close()
+    assert leer(srv, pid).json()["autores"] == {}
+    assert leer(srv, pid, "/revisiones").json()["autores"] == {}
+    pid2 = nuevo(srv)
+    r = guardar(srv, pid2, {"base_rev": 0, "cambios": campos({"instalacion.planta": "Pilar"})}, usuario="sa")
+    assert r.status_code == 200, r.text
+    for ruta in ("", "/revisiones"):
+        visto = leer(srv, pid2, ruta, "adm_a").json()
+        assert visto["autores"] == {} and "Nombre sa" not in json.dumps(visto)
+    assert leer(srv, pid2, "", "sa").json()["autores"] == {"sa": "Nombre sa"}
 
 
 def test_propuesta_devuelve_la_ficha_armada_con_su_huella(srv):

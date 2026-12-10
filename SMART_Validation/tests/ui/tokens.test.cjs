@@ -39,6 +39,8 @@ const COLORES = {
   error: '#a3321f', 'error-fondo': '#fbe6e1', neutro: '#3d4c63', 'neutro-fondo': '#e9edf2',
   'sobre-marino': '#dbe4f0', 'sobre-marino-suave': '#9db0c8',
 };
+// Token propio de la pantalla de la ficha del sistema (barra de area): se admite como unica variable extra.
+const EXTRA = { 'ficha-barra': '#1e3a5f' };
 const valorDe = (n) => {
   const m = tokens.match(new RegExp('--sv-' + n + '\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;'));
   return m ? m[1].toLowerCase() : null;
@@ -46,8 +48,13 @@ const valorDe = (n) => {
 for (const [n, v] of Object.entries(COLORES)) {
   afirmar('(c) --sv-' + n + ' = ' + v, valorDe(n) === v, String(valorDe(n)));
 }
+for (const [n, v] of Object.entries(EXTRA)) {
+  afirmar('(c) --sv-' + n + ' = ' + v + ' (token propio de la ficha)', valorDe(n) === v, String(valorDe(n)));
+}
 const definidas = (tokens.match(/--sv-[a-z0-9-]+\s*:\s*#[0-9a-fA-F]{6}\s*;/g) || []).map((d) => d.split(':')[0].trim());
-afirmar('(c) tokens.css define exactamente 18 variables de color', new Set(definidas).size === 18 && definidas.length === 18, String(definidas.length));
+const esperadas = Object.keys(COLORES).concat(Object.keys(EXTRA)).map((n) => '--sv-' + n).sort();
+afirmar('(c) tokens.css define exactamente las 18 variables de color mas el token de la ficha',
+  new Set(definidas).size === definidas.length && JSON.stringify([...definidas].sort()) === JSON.stringify(esperadas), String(definidas.length));
 
 // (d) contraste WCAG >= 4.5
 function lum(hex) {

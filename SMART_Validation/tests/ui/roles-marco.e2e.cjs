@@ -110,7 +110,7 @@ async function login(base, usuario) {
     ok(await rol(ana) === 'Analista', '(analista) el pie dice Analista');
     await ir(ana, '#proyecto/' + P1 + '/documentos', '/ficha');
     nav = await enlaces(ana);
-    ok(nav.includes('Ficha del sistema') && nav.includes('Ejecución') && nav.includes('Reporte de ejecuciones') && !nav.includes('Documentos') && !nav.includes('Resumen') && !nav.includes('Firmas') && !nav.includes('Accesos'), '(analista) en un proyecto solo Ejecucion y Reporte: ' + nav.join(' | '));
+    ok(nav.includes('Ficha del sistema') && nav.includes('Ejecución') && nav.includes('Reporte de ejecuciones') && !nav.includes('Documentos') && !nav.includes('Resumen') && !nav.includes('Firmas') && !nav.includes('Accesos'), '(analista) en un proyecto solo Ficha, Ejecucion y Reporte: ' + nav.join(' | '));
     ok((await ana.evaluate(() => location.hash)).endsWith('/ficha'), '(analista) #.../documentos termina en .../ficha');
     await ir(ana, '#admin/usuarios', '#proyectos');
     ok(await ana.evaluate(() => location.hash) === '#proyectos', '(analista) #admin/usuarios vuelve a #proyectos');

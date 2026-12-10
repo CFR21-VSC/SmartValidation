@@ -118,7 +118,16 @@ export function etiquetaEstado(valor) {
 
 const ORIGEN_CON_FUENTE = ['prueba', 'documento', 'declarado'];
 
-export function textoOrigen(origen) {
+// «Nombre (usuario)» si el servidor informo el nombre; si no, solo el usuario.
+export function nombreAutor(usuario, autores) {
+  if (typeof usuario !== 'string' || !usuario.trim()) return null;
+  const u = usuario.trim();
+  const mapa = autores && typeof autores === 'object' ? autores : {};
+  const n = Object.prototype.hasOwnProperty.call(mapa, u) && typeof mapa[u] === 'string' ? mapa[u].trim() : '';
+  return n && n !== u ? n + ' (' + u + ')' : u;
+}
+
+export function textoOrigen(origen, autores) {
   if (!origen || typeof origen !== 'object' || origen.tipo === 'pendiente') return 'Pendiente';
   const ref = typeof origen.ref === 'string' && origen.ref.trim() ? origen.ref.trim() : null;
   switch (origen.tipo) {
@@ -126,7 +135,7 @@ export function textoOrigen(origen) {
     case 'documento': return ref ? 'Documento: ' + ref : 'Documento';
     case 'declarado': return ref ? 'Declarado: ' + ref : 'Declarado';
     case 'editado': {
-      const por = typeof origen.por === 'string' && origen.por.trim() ? origen.por.trim() : null;
+      const por = nombreAutor(origen.por, autores);
       if (por) {
         const f = fechaDeMarca(origen.en);
         return 'Editado por ' + por + (f ? ' el ' + f : '');

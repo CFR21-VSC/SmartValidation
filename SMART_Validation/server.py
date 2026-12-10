@@ -7668,6 +7668,26 @@ class SyncHandler(BaseHTTPRequestHandler):
                 d["origen"]["por"] = _enmascarar_actor(d["origen"]["por"], user, nombres)
         return salida
 
+    @staticmethod
+    def _ficha_autores(db, usuarios):
+        """{usuario: nombre_para_mostrar} solo de los usuarios dados que existen y tienen nombre. Una consulta por usuario
+        (pocos por ficha); el usuario que ya no existe no aparece."""
+        mapa = {}
+        for u in sorted({x for x in usuarios if isinstance(x, str) and x}):
+            fila = db.execute("SELECT display_name FROM users WHERE username = ?", (u,)).fetchone()
+            nombre = fila["display_name"] if fila is not None else None
+            if isinstance(nombre, str) and nombre.strip():
+                mapa[u] = nombre.strip()
+        return mapa
+
+    @staticmethod
+    def _ficha_usuarios_de(ficha):
+        """Usuarios que figuran como autor (origen.por) en una ficha ya enmascarada."""
+        datos = [d for area in ficha.get("areas", {}).values() for d in area.values()]
+        datos += [f for filas in ficha.get("listas", {}).values() for f in filas]
+        return [d["origen"]["por"] for d in datos
+                if isinstance(d, dict) and isinstance(d.get("origen"), dict) and isinstance(d["origen"].get("por"), str)]
+
     def _api_ficha_get(self, proj_id, user):
         """GET /api/projects/{id}/ficha -- la ficha vigente (o la propuesta si todavia no se guardo ninguna) con sus
         conflictos, indicadores y avisos. Permiso: ver_ficha."""
@@ -7685,8 +7705,10 @@ class SyncHandler(BaseHTTPRequestHandler):
             propuesta_estado = prop["estado_propuesto"] if valor_estado != "vigente" else None
             puede_confirmar = (propuesta_estado is not None and vsr is True
                                and autorizado(db, user, "confirmar_estado_ficha", proj_id))
+            visible = self._ficha_enmascarar(efectiva, db, user)
             resp = {"ok": True, "rev": actual["rev"] if actual else 0, "es_propuesta": fus["es_propuesta"],
-                    "ficha": self._ficha_enmascarar(efectiva, db, user), "conflictos": fus["conflictos"],
+                    "ficha": visible, "autores": self._ficha_autores(db, self._ficha_usuarios_de(visible)),
+                    "conflictos": fus["conflictos"],
                     "propuesta_hash": _fi_propuesta.huella_propuesta(prop["ficha"]),
                     "indicadores": _fi_propuesta.indicadores(efectiva),
                     "documentos": prop["documentos"], "resumen_pruebas": prop["resumen_pruebas"],
@@ -7713,11 +7735,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             revs = _fi_almacen.listar(db, proj_id, 200)
             for r in revs:
                 r["autor"] = _enmascarar_actor(r["autor"], user, nombres)
+            autores = self._ficha_autores(db, [r["autor"] for r in revs])
         except Exception as e:
             _db_rollback_quiet(db)
             print(f"[FICHA] Error al leer las revisiones: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": self._FICHA_ERROR_INTERNO})
-        return self._send_json(200, {"ok": True, "revisiones": revs})
+        return self._send_json(200, {"ok": True, "revisiones": revs, "autores": autores})
 
     def _api_ficha_propuesta(self, proj_id, user):
         """GET /api/projects/{id}/ficha/propuesta -- lo que el sistema armaria hoy solo con lo que el proyecto ya sabe.

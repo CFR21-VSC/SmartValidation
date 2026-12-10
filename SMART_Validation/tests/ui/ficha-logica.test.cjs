@@ -93,6 +93,10 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('filasDeLista: una fila por objeto válido, con celdas en el orden de las columnas', filas.map((f) => f.celdas.map((c) => c.texto)), [['Analista', 'Pendiente']]);
   caso('filasDeLista de una lista inexistente', L.filasDeLista(ficha, 'procesos'), []);
 
+  caso('nombre del autor con nombre', L.nombreAutor('adm', { adm: 'Lucía Ríos' }), 'Lucía Ríos (adm)');
+  caso('nombre del autor sin nombre cae al usuario', [L.nombreAutor('adm', {}), L.nombreAutor('adm', null), L.nombreAutor('adm', { adm: '  ' }), L.nombreAutor('adm', { adm: 'adm' }), L.nombreAutor('', {})], ['adm', 'adm', 'adm', 'adm', null]);
+  caso('un usuario llamado como una propiedad del objeto no inventa nombre', L.nombreAutor('constructor', {}), 'constructor');
+  caso('el origen editado muestra nombre y usuario', L.textoOrigen({ tipo: 'editado', ref: null, por: 'adm', en: 1790000000 }, { adm: 'Lucía Ríos' }).startsWith('Editado por Lucía Ríos (adm)'), true);
   caso('conflicto de un escalar', L.textoDeConflicto('instalacion.alojamiento', 'hibrido'), 'Híbrido');
   caso('conflicto de una lista', L.textoDeConflicto('lista:roles_usuarios', [{ rol: 'Analista' }, { rol: 'Gerente' }]), 'Analista, Gerente');
   caso('etiqueta de un conflicto de lista', L.etiquetaDeConflicto('lista:roles_usuarios'), 'Usuarios por rol');

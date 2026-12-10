@@ -58,7 +58,7 @@ td.sv-ficha-mono { white-space: nowrap; }
   gap: var(--sv-e-2);
   margin: 0;
   padding: var(--sv-e-1) var(--sv-e-3);
-  background: var(--sv-marino-2);
+  background: var(--sv-ficha-barra);
   color: var(--sv-superficie);
   font-size: var(--sv-t-2);
   font-weight: 500;
@@ -79,6 +79,7 @@ td.sv-ficha-mono { white-space: nowrap; }
 .sv-ficha-valor--pendiente { color: var(--sv-atencion); }
 .sv-ficha-origen { margin-top: 1px; font-family: var(--sv-mono); font-size: var(--sv-t-1); color: var(--sv-texto-suave); overflow-wrap: anywhere; }
 .sv-ficha-origen--pendiente { color: var(--sv-atencion); }
+.sv-ficha-origen--atencion { color: var(--sv-neutro); }
 .sv-ficha-nota { margin: var(--sv-e-1) 0 0; max-width: 78ch; font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
 .sv-ficha-vacio { margin: 0; color: var(--sv-texto-suave); }
 
@@ -100,6 +101,7 @@ td.sv-ficha-mono { white-space: nowrap; }
 .sv-ficha-tabla tbody tr:last-child td { border-bottom: 0; }
 .sv-ficha-celda-origen { font-family: var(--sv-mono); font-size: var(--sv-t-1); color: var(--sv-texto-suave); }
 td.sv-ficha-origen--pendiente { color: var(--sv-atencion); }
+td.sv-ficha-origen--atencion { color: var(--sv-neutro); }
 td.sv-ficha-valor--pendiente { color: var(--sv-atencion); }
 .sv-ficha-estado::before {
   content: "";

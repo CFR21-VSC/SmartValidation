@@ -126,7 +126,7 @@ async function publicar(base, cookie, pid, cuerpo) {
     await p.locator('.sv-ficha-hoja').waitFor({ timeout: 20000 });
     ok((await p.locator('.sv-ficha-codigo').innerText()).toLowerCase().includes('versión 1 de la ficha') && !(await ficha(p).innerText()).includes('todavía no se guardó'), '(versión) "versión 1 de la ficha" y sin la leyenda de propuesta');
     const filaPlanta = p.locator('.sv-ficha-fila[data-clave="instalacion.planta"]');
-    ok((await filaPlanta.locator('.sv-ficha-valor').innerText()) === 'Pilar' && (await filaPlanta.locator('.sv-ficha-origen').innerText()).includes('Editado por adm el '), '(origen) la planta cargada muestra su origen: ' + await filaPlanta.locator('.sv-ficha-origen').innerText());
+    ok((await filaPlanta.locator('.sv-ficha-valor').innerText()) === 'Pilar' && (await filaPlanta.locator('.sv-ficha-origen').innerText()).includes('Editado por Lucía Ríos (adm) el '), '(origen) la planta cargada muestra su origen: ' + await filaPlanta.locator('.sv-ficha-origen').innerText());
     const filaAloj = p.locator('.sv-ficha-fila[data-clave="instalacion.alojamiento"]');
     ok((await filaAloj.innerText()).includes('Nube del proveedor') && (await filaAloj.innerText()).includes('Documento: Manual de instalación, p. 7'), '(origen) lista cerrada con etiqueta y fuente declarada');
     const filaProv = p.locator('.sv-ficha-fila[data-clave="proveedor.razon_social"]');
@@ -136,7 +136,7 @@ async function publicar(base, cookie, pid, cuerpo) {
     await p.locator('.sv-ficha-historial summary').click();
     ok(await p.locator('.sv-ficha-historial tbody tr').count() === 1, '(historial) una fila con la versión 1');
     const hist = (await p.locator('.sv-ficha-historial tbody tr').first().innerText()).replace(/\s+/g, ' ');
-    ok(/^1 /.test(hist) && hist.includes(' adm ') && hist.includes('Alta del proyecto'), '(historial) versión, autor y motivo: ' + hist);
+    ok(/^1 /.test(hist) && hist.includes(' Lucía Ríos (adm) ') && hist.includes('Alta del proyecto'), '(historial) versión, autor y motivo: ' + hist);
 
     // Se guarda una segunda version rica para la captura y para mirar tablas
     await publicar(s.base, cookies.adm, P1, { base_rev: 1, motivo: 'Se completan los datos del sistema.', cambios: {
@@ -197,6 +197,28 @@ async function publicar(base, cookie, pid, cuerpo) {
     ok(conf.includes('El sistema propone otro valor. Se resuelve al editar.') && conf.includes('Alojamiento') && conf.includes('guardado: En la planta; el sistema propone: Híbrido') && conf.includes('Analista, Gerente'), '(conflictos) lista de solo lectura con aviso: ' + conf);
     ok(await q.locator('.sv-ficha-conflictos button').count() === 0, '(conflictos) sin botones: se resuelven al editar (otra tarea)');
     await q.context().close();
+
+    // ===== error de carga con texto fijo, «Actualizar» sin cargas dobles, fecha sin partir =====
+    const er = await abrir('adm');
+    await er.route('**/api/projects/' + P1 + '/ficha', (route) => route.fulfill({ status: 500, json: { ok: false, error: 'DETALLE-INTERNO-77' } }));
+    await er.goto(s.base + '/#proyecto/' + P1 + '/ficha', { waitUntil: 'domcontentloaded' });
+    await er.locator('.sv-aviso--error').waitFor({ timeout: 20000 });
+    const txtError = await er.locator('.sv-aviso--error').innerText();
+    ok(txtError.includes('No se pudo cargar la ficha') && !txtError.includes('DETALLE-INTERNO-77'), '(error de carga) texto fijo, sin el mensaje del servidor: ' + txtError.replace(/\s+/g, ' '));
+    await er.context().close();
+    const dd = await abrir('adm');
+    let pedidos = 0;
+    await dd.route('**/api/projects/' + P1 + '/ficha', async (route) => { pedidos++; await A.esperar(600); await route.continue(); });
+    await abrirFicha(dd);
+    const pedidosInicio = pedidos;
+    const btnAct = dd.locator('.sv-cabecera button', { hasText: 'Actualizar' });
+    await btnAct.click(); await btnAct.click(); await btnAct.click();
+    await dd.locator('.sv-ficha-hoja').waitFor({ timeout: 20000 });
+    await A.esperar(1500);
+    ok(pedidos - pedidosInicio === 1, '(actualizar) tres clics seguidos lanzan una sola carga: ' + (pedidos - pedidosInicio));
+    const celdaFecha = area(dd, 'documentos').locator('table').nth(1).locator('tbody tr td', { hasText: '01/03/2026' }).first();
+    ok(await celdaFecha.evaluate((e) => getComputedStyle(e).whiteSpace === 'nowrap'), '(fecha) la fecha del documento del cliente no se parte');
+    await dd.context().close();
 
     // ===== Firmas caído =====
     s.firmas.modo = 'caido';

@@ -4,12 +4,14 @@ import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { formatearFecha } from './proyectos.js';
 import {
-  ETIQUETAS_AREA, ETIQUETAS_COLUMNA, textoValor, textoOrigen, tonoOrigen, etiquetaEstado, resumenOrigen, agruparPorArea,
+  ETIQUETAS_AREA, ETIQUETAS_COLUMNA, textoValor, textoOrigen, nombreAutor, tonoOrigen, etiquetaEstado, resumenOrigen, agruparPorArea,
   filasDeLista, textosDeAvisos, AVISO_PROPUESTA, AVISO_CONFLICTO, NOTA_GAMP, TEXTO_MANTENIMIENTO, etiquetaDeConflicto,
   textoDeConflicto, etiquetaFirma, fechaSellado, textoResumenPruebas
 } from '../ficha-logica.js';
 
 const CLAVE_GAMP = 'identificacion.categoria_gamp';
+// Nombres para mostrar de los autores de la ficha que se esta dibujando ({usuario: nombre}); lo informa el servidor.
+let autores = {};
 
 function tituloArea(area) {
   const m = /^(\d+)\s+(.*)$/.exec(ETIQUETAS_AREA[area] || '');
@@ -23,7 +25,7 @@ function areaCaja(area, ...hijos) {
 
 function lineaOrigen(origen) {
   return el('div', { class: 'sv-ficha-origen sv-ficha-origen--' + tonoOrigen(origen) },
-    el('span', { 'aria-hidden': 'true' }, '↳ '), textoOrigen(origen));
+    el('span', { 'aria-hidden': 'true' }, '↳ '), textoOrigen(origen, autores));
 }
 
 function fila(clave, etiqueta, valor, origen, extra) {
@@ -43,7 +45,7 @@ function tabla(columnas, filas, clase) {
 }
 
 function celdaOrigen(origen) {
-  return el('td', { class: 'sv-ficha-celda-origen sv-ficha-origen--' + tonoOrigen(origen) }, textoOrigen(origen));
+  return el('td', { class: 'sv-ficha-celda-origen sv-ficha-origen--' + tonoOrigen(origen) }, textoOrigen(origen, autores));
 }
 
 function sinFilas(texto) {
@@ -61,7 +63,8 @@ function tablaDeLista(ficha, nombre, vacio) {
         const valor = f.datos.situacion;
         return el('td', null, el('span', { class: 'sv-ficha-estado sv-ficha-estado--' + (valor === 'validada' || valor === 'sin_validar' ? valor : 'sin_definir') }, c.texto));
       }
-      return el('td', pendiente ? { class: 'sv-ficha-valor--pendiente' } : null, c.texto);
+      const clases = [pendiente ? 'sv-ficha-valor--pendiente' : '', c.clave === 'fecha' ? 'sv-ficha-mono' : ''].filter(Boolean).join(' ');
+      return el('td', clases ? { class: clases } : null, c.texto);
     }),
     celdaOrigen(f.origen)
   ]));
@@ -88,7 +91,7 @@ function encabezado(datos, ctx) {
       el('div', { class: 'sv-ficha-sello__interior' },
         el('small', null, 'Estado validado'),
         el('b', null, etiquetaEstado(estado.valor).toUpperCase()),
-        el('span', null, estado.propuesta ? 'Se propone: ' + etiquetaEstado(estado.propuesta.valor) : textoOrigen(origenEstado)))));
+        el('span', null, estado.propuesta ? 'Se propone: ' + etiquetaEstado(estado.propuesta.valor) : textoOrigen(origenEstado, autores)))));
 }
 
 function tira(datos) {
@@ -102,8 +105,8 @@ function tira(datos) {
   const o = ind.origen || {};
   return el('div', { class: 'sv-ficha-tira', role: 'group', 'aria-label': 'Indicadores de la ficha' },
     celda('Categoría GAMP', textoValor(CLAVE_GAMP, dato(gamp)), 'Se cambia desde el panel de agentes', false, dato(gamp) === null),
-    celda('Criticidad GxP', textoValor('identificacion.criticidad_gxp', dato(crit)), textoOrigen(crit && crit.origen), false, dato(crit) === null),
-    celda('Versión validada', textoValor('identificacion.version_sistema', dato(ver)), textoOrigen(ver && ver.origen), true, dato(ver) === null),
+    celda('Criticidad GxP', textoValor('identificacion.criticidad_gxp', dato(crit)), textoOrigen(crit && crit.origen, autores), false, dato(crit) === null),
+    celda('Versión validada', textoValor('identificacion.version_sistema', dato(ver)), textoOrigen(ver && ver.origen, autores), true, dato(ver) === null),
     celda('Próxima revisión', textoValor('', dato(prox)), 'Se define en la etapa de mantenimiento', true, dato(prox) === null),
     celda('Origen comprobado', (Number.isFinite(o.con_fuente) ? o.con_fuente : 0) + ' / ' + (Number.isFinite(o.total) ? o.total : 0),
       'datos con fuente', true, false, resumenOrigen(ind)));
@@ -166,7 +169,7 @@ function historial(revisiones, error) {
   else cuerpo = tabla(['Versión', 'Fecha', 'Autor', 'Motivo', 'Datos cambiados'], revisiones.map((r) => [
     el('td', { class: 'sv-ficha-mono' }, String(r.rev)),
     el('td', { class: 'sv-ficha-mono' }, formatearFecha(r.creado_en)),
-    el('td', null, r.autor || 'Administración'),
+    el('td', null, nombreAutor(r.autor, autores) || 'Administración'),
     el('td', null, r.motivo || '—'),
     el('td', { class: 'sv-ficha-mono' }, String(Array.isArray(r.campos_cambiados) ? r.campos_cambiados.length : 0))
   ]), 'sv-ficha-tabla--historial');
@@ -186,7 +189,14 @@ export async function renderFicha(ctx) {
       actualizar),
     cuerpo);
 
+  let cargando = false;
   async function cargar() {
+    if (cargando) return;
+    cargando = true;
+    try { await cargarFicha(); } finally { cargando = false; }
+  }
+
+  async function cargarFicha() {
     vaciar(cuerpo);
     cuerpo.appendChild(el('p', { class: 'sv-cargando', role: 'status' }, 'Cargando la ficha…'));
     let datos;
@@ -196,14 +206,19 @@ export async function renderFicha(ctx) {
       if (!ctx.vigente() || (ctx.senal && ctx.senal.aborted)) return;
       vaciar(cuerpo);
       cuerpo.appendChild(el('div', { class: 'sv-aviso sv-aviso--error', role: 'alert' },
-        'No se pudo cargar la ficha. ' + ((e && e.message) || '') + ' ',
+        'No se pudo cargar la ficha. Probá de nuevo en un momento. ',
         el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => cargar() } }, 'Reintentar')));
       return;
     }
+    autores = datos.autores && typeof datos.autores === 'object' ? datos.autores : {};
     let revisiones = [];
     let errorHistorial = false;
     if (datos.rev > 0) {
-      try { revisiones = (await api(base + '/revisiones', { senal: ctx.senal })).revisiones || []; } catch (_) { errorHistorial = true; }
+      try {
+        const h = await api(base + '/revisiones', { senal: ctx.senal });
+        revisiones = h.revisiones || [];
+        autores = { ...autores, ...(h.autores && typeof h.autores === 'object' ? h.autores : {}) };
+      } catch (_) { errorHistorial = true; }
     }
     if (!ctx.vigente() || (ctx.senal && ctx.senal.aborted)) return;
     vaciar(cuerpo);
