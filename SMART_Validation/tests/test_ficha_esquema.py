@@ -97,3 +97,49 @@ def test_es_pendiente_y_origen_y_ids():
     i = e.nuevo_id_fila()
     assert len(i) == 9 and i[0] == "r" and int(i[1:], 16) >= 0
     assert e.origen("documento", ref="x") == {"tipo": "documento", "ref": "x", "por": None, "en": None}
+
+
+def test_catalogo_no_comparte_estructuras_con_el_esquema():
+    cat = e.catalogo()
+    cat["campos"]["instalacion.alojamiento"]["valores"].append("en_la_luna")
+    cat["campos"]["instalacion.planta"]["max"] = 1
+    cat["listas"]["procesos"]["gxp"]["valores"].clear()
+    assert e.validar_valor("instalacion.planta", "x" * 120) == "x" * 120
+    assert e.validar_valor("instalacion.alojamiento", "local") == "local"
+    with pytest.raises(ErrorFicha): e.validar_valor("instalacion.alojamiento", "en_la_luna")
+    assert e.validar_columna("procesos", "gxp", "si") == "si"
+    assert e.catalogo()["campos"]["instalacion.alojamiento"]["valores"][-1] == "otro"
+
+
+def test_codigo_de_caso_y_fecha_solo_con_digitos_ascii():
+    with pytest.raises(ErrorFicha): e.validar_fuente({"tipo": "prueba", "ref": "TC-OQ-\u0660\u0662\u0661"})
+    with pytest.raises(ErrorFicha): e.validar_valor("proveedor.evaluacion_fecha", "\u0662\u0660\u0662\u0666-12-10")
+
+
+@pytest.mark.parametrize("malo", ["a\u202eb", "a\u200bb", "a\u200fb", "a\u2060b", "a\u2066b", "a\ufeffb", "a\u0085b", "a\u009fb"])
+def test_invisibles_y_controles_c1_se_rechazan(malo):
+    with pytest.raises(ErrorFicha): e.validar_valor("instalacion.planta", malo)
+    with pytest.raises(ErrorFicha): e.validar_valor("ia.detalle", malo)
+    with pytest.raises(ErrorFicha): e.validar_columna("procesos", "nombre", malo)
+    with pytest.raises(ErrorFicha): e.validar_fuente({"tipo": "documento", "ref": malo})
+    with pytest.raises(ErrorFicha): e.validar_motivo("motivo largo " + malo, obligatorio=True)
+
+
+def test_es_pendiente_tolera_formas_raras():
+    for raro in (None, [], "x", 5, {}, {"datos": None}, {"datos": []}, {"datos": "x"}, {"origen": "x", "valor": None}):
+        assert e.es_pendiente(raro) is True
+
+
+def test_validar_columna_texto_lista_y_fecha():
+    assert e.validar_columna("procesos", "nombre", "  Pesada ") == "Pesada"
+    assert e.validar_columna("procesos", "nombre", "  ") is None
+    with pytest.raises(ErrorFicha): e.validar_columna("procesos", "nombre", "x" * 201)
+    assert e.validar_columna("interfaces", "sentido", "ambos") == "ambos"
+    with pytest.raises(ErrorFicha): e.validar_columna("interfaces", "sentido", "otro")
+    assert e.validar_columna("documentos_cliente", "fecha", "2026-12-10") == "2026-12-10"
+    with pytest.raises(ErrorFicha): e.validar_columna("documentos_cliente", "fecha", "2026-13-01")
+
+
+def test_fuente_documento_con_ref_vacia():
+    for malo in ({"tipo": "documento", "ref": ""}, {"tipo": "documento", "ref": "   "}, {"tipo": "documento"}):
+        with pytest.raises(ErrorFicha): e.validar_fuente(malo)

@@ -3,6 +3,7 @@
 Unica fuente de las claves de la ficha. Biblioteca estandar solamente. Los mensajes de
 ErrorFicha nunca repiten el texto recibido.
 """
+import copy
 import datetime
 import hashlib
 import json
@@ -109,18 +110,20 @@ for _clave in _CAMPOS:
     if _a not in _AREAS:
         _AREAS.append(_a)
 
-_RE_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-_RE_CONTROL_SIN_SALTO = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
-_RE_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_RE_CASO = re.compile(r"^TC-[A-Z]{2,4}-\d{3}$")
+# Controles C0 y C1, invisibles y de direccion (la ficha se imprime en PDF).
+_PROHIBIDOS = "\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff"
+_RE_CONTROL = re.compile("[\x00-\x1f" + _PROHIBIDOS + "]")
+_RE_CONTROL_SIN_SALTO = re.compile("[\x00-\x09\x0b-\x1f" + _PROHIBIDOS + "]")
+_RE_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
+_RE_CASO = re.compile(r"^TC-[A-Z]{2,4}-\d{3}$", re.ASCII)
 
 
 def catalogo() -> dict:
     return {
         "esquema": 1,
         "areas": list(_AREAS),
-        "campos": {k: dict(v) for k, v in _CAMPOS.items()},
-        "listas": {n: {c: dict(s) for c, s in cols.items()} for n, cols in _LISTAS.items()},
+        "campos": copy.deepcopy(_CAMPOS),
+        "listas": copy.deepcopy(_LISTAS),
         "origenes": list(ORIGEN_TIPOS),
         "fuentes": list(FUENTE_TIPOS),
         "estados": list(ESTADOS),
@@ -149,7 +152,9 @@ def es_pendiente(dato_o_fila: dict) -> bool:
     if isinstance(org, dict) and org.get("tipo") == "pendiente":
         return True
     if "datos" in dato_o_fila:
-        datos = dato_o_fila.get("datos") or {}
+        datos = dato_o_fila.get("datos")
+        if not isinstance(datos, dict):
+            return True
         return all(v is None or v == "" for v in datos.values())
     v = dato_o_fila.get("valor")
     return v is None or v == ""
