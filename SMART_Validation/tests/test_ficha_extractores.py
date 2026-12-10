@@ -17,7 +17,7 @@ def leer(nombre):
 
 def test_hlra_del_modelo_da_baja():
     r = extractores.criticidad_hlra(leer("hlra-drp-sis-001.json"))
-    assert r["valor"] == "baja" and r["ref"].startswith("HLRA ") and r["ref"].endswith("resultado de criticidad")
+    assert r["valor"] == "baja" and r["ref"].startswith("HLRA") and "HLRA HLRA" not in r["ref"] and r["ref"].endswith("resultado de criticidad")
 
 
 def test_urs_del_modelo_da_sus_cuatro_roles():
@@ -62,6 +62,7 @@ def test_roles_limpian_y_acotan():
     assert roles[0] == "Analista" and roles.count("Analista") == 1
     assert "<script>alert(1)</script>" in roles          # se conserva como texto; la pantalla lo muestra con textContent
     assert "abc" in roles and "" not in roles and len(roles) == 30 and all(len(r) <= 120 for r in roles)
+    assert "x" * 120 not in roles and not any(r.startswith("xxx") for r in roles)   # el rol demasiado largo se descarta, no se trunca
 
 
 def test_filas_con_forma_rara_se_saltan():
@@ -80,3 +81,43 @@ def test_ref_lleva_el_codigo_del_documento_y_sin_codigo_queda_sin_el():
     assert extractores.criticidad_hlra(doc)["ref"] == "HLRA H-1, resultado de criticidad"
     del doc["document"]
     assert extractores.criticidad_hlra(doc)["ref"] == "HLRA, resultado de criticidad"
+
+
+def _roles(*celdas, titulo="USUARIOS"):
+    doc = {"secciones": [{"tipo": "tabla", "titulo": titulo, "columnas": ["Rol"], "filas": [[c] for c in celdas]}]}
+    return [r["rol"] for r in extractores.roles_urs(doc)]
+
+
+def test_blancos_dentro_de_la_celda_separan_palabras():
+    assert _roles("Administrador\n(acceso total)", "Auditor\tQA", "Jefe\r\nde Area", "A\u2028B", "C\x0bD") == [
+        "Administrador (acceso total)", "Auditor QA", "Jefe de Area", "A B", "C D"]
+    assert _roles("a\x00b\x07c", "e\u200bf") == ["abc", "ef"]
+
+
+def test_duplicados_casi_iguales_conservan_la_primera_grafia():
+    assert _roles("Analista", "analista", "ANALISTA ", "Usuario  Final", "usuario final", "Revisión", "revision") == [
+        "Analista", "Usuario Final", "Revisión"]
+
+
+def test_rol_demasiado_largo_se_descarta():
+    assert _roles("x" * 121, "y" * 120, "z" * 5000, "Ok") == ["y" * 120, "Ok"]
+
+
+def test_celda_enorme_no_se_recorre_entera():
+    assert _roles(" " * 100000 + "Analista") == []        # recortada antes de limpiar: el rol queda fuera de la ventana
+    assert _roles("Analista" + " " * 100000) == ["Analista"]
+
+
+@pytest.mark.parametrize("vacio", ["-", "--", "—", "–", "N/A", "n/a", "NA", "TBD", "s/d", "S/D", "ninguno", "Ninguna", "?", "."])
+def test_marcadores_vacios_no_son_roles(vacio):
+    assert _roles(vacio, "Analista") == ["Analista"]
+
+
+def test_titulo_con_acento_o_mayusculas_distintas():
+    assert _roles("Analista", titulo="5.2 Usuários do Sistema") == ["Analista"]
+    assert _roles("Analista", titulo="5.2 Usuarios del sistema") == ["Analista"]
+
+
+def test_ref_no_repite_el_prefijo_hlra():
+    doc = {"document": {"code": "HLRA-DRP-SIS-001"}, "secciones": [{"tipo": "box-resultado-rai", "nivel": "BAJO"}]}
+    assert extractores.criticidad_hlra(doc)["ref"] == "HLRA-DRP-SIS-001, resultado de criticidad"
