@@ -18,6 +18,7 @@ import csv
 import datetime
 import functools
 import gzip
+import copy
 import hashlib
 import hmac
 import io
@@ -44,7 +45,7 @@ import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
-from ficha import almacen as _fi_almacen  # ficha del sistema: revisiones solo-agregar
+from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
 
 try:
     import r2_adapter as _r2
@@ -467,6 +468,7 @@ ACCIONES_PROYECTO = frozenset({
     "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
     "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
     "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "borrar_proyecto", "confirmar_dictamen",
+    "ver_ficha", "editar_ficha", "confirmar_estado_ficha",
 })
 ACCIONES_GLOBALES = frozenset({
     "listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria", "configurar_sistema",
@@ -478,12 +480,13 @@ _ACCIONES_POR_ROL = {
         "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
         "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
         "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "confirmar_dictamen",
+        "ver_ficha", "editar_ficha", "confirmar_estado_ficha",
         "listar_proyectos", "crear_proyecto", "ver_auditoria", "configurar_sistema", "usar_ia",
         "usar_analitica", "usar_captura_movil", "usar_mapeo",
     }),
     "analyst": frozenset({
         "ver_proyecto", "listar_documentos", "leer_documentos", "leer_ejecucion", "registrar_ejecucion",
-        "leer_reporte_ejecuciones", "listar_proyectos", "usar_captura_movil",
+        "leer_reporte_ejecuciones", "listar_proyectos", "usar_captura_movil", "ver_ficha",
     }),
     "auditor": frozenset({"ver_proyecto", "leer_reporte_ejecuciones", "listar_proyectos"}),
 }
@@ -491,7 +494,7 @@ _ACCIONES_POR_ROL = {
 _ACCIONES_SUPERADMIN = frozenset({
     "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto",
     "borrar_proyecto", "listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria",
-    "configurar_sistema",
+    "configurar_sistema", "ver_ficha", "editar_ficha",
 })
 # Exclusivas del superadministrador (se deciden sin consultar el proyecto). administrar_accesos YA NO lo es:
 # el administrador la tiene, acotada por rol_destino.
@@ -1701,6 +1704,9 @@ _RE_PROJ_AG_DECISION = re.compile(r'^/api/projects/([^/]+)/agentes/corridas/([^/
 _RE_PROJ_AG_CONSENT = re.compile(r'^/api/projects/([^/]+)/agentes/consentimiento$')
 _RE_PROJ_AG_ESTADO = re.compile(r'^/api/projects/([^/]+)/agentes/estado$')
 _RE_PROJ_AG_CATEGORIA = re.compile(r'^/api/projects/([^/]+)/agentes/categoria$')
+_RE_PROJ_FICHA = re.compile(r'^/api/projects/([^/]+)/ficha$')
+_RE_PROJ_FICHA_REVS = re.compile(r'^/api/projects/([^/]+)/ficha/revisiones$')
+_RE_PROJ_FICHA_PROP = re.compile(r'^/api/projects/([^/]+)/ficha/propuesta$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -4439,6 +4445,16 @@ def _sanear_json(valor):
     if isinstance(valor, list):
         return [_sanear_json(v) for v in valor]
     return valor
+
+
+def _sin_claves_repetidas(pares):
+    """object_pairs_hook que rechaza una clave repetida (ValueError, que _read_json_body responde como JSON invalido)."""
+    d = {}
+    for k, v in pares:
+        if k in d:
+            raise ValueError("clave repetida")
+        d[k] = v
+    return d
 
 
 class SyncHandler(BaseHTTPRequestHandler):
@@ -7584,6 +7600,244 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al leer el estado de los agentes."})
         return self._send_json(200, resp)
 
+    # ── Ficha del sistema ────────────────────────────────────────────────────────────────────────────
+    # Rutas finas: deciden el permiso (siempre antes de leer el cuerpo o tocar la base), juntan los datos del proyecto y
+    # delegan en el paquete `ficha`. Texto libre (valores, motivo) nunca va a la consola, a la auditoria ni a la URL.
+    _FICHA_MAX_BODY = 128 * 1024
+    _RE_FICHA_CLAVE = re.compile(r"^[a-z_]{1,40}([.:][a-z_]{1,40})?$")
+    _FICHA_ERROR_INTERNO = "Error interno al leer la ficha."
+
+    def _ficha_reunir(self, db, proj_id):
+        """Junta lo que el proyecto ya sabe (solo lectura): {entrada, firmas, vsr_sellado}. Cualquier excepcion sube
+        al manejador, que responde 500 sin detalle. No registra nombres de personas ni textos del proyecto."""
+        fila = db.execute(
+            f"SELECT name, system_name, system_type, cliente, {_pcode_sel()}snapshot_json FROM projects WHERE id = ?",
+            (proj_id,)).fetchone()
+        if fila is None:
+            raise LookupError("proyecto")
+        info = _ag_proyecto._snapshot_como_dict(fila["snapshot_json"]).get("systemInfo")
+        proyecto = {"name": fila["name"], "system_name": fila["system_name"], "system_type": fila["system_type"],
+                    "cliente": fila["cliente"], "code": fila["code"] if _HAS_PROJECT_CODE else None}
+        docs = []
+        for r in db.execute("SELECT id, doc_type, code, title, version, rev FROM documents WHERE project_id = ?",
+                            (proj_id,)).fetchall():
+            tipo = str(r["doc_type"] or "").upper()
+            docs.append({"_id": r["id"], "doc_type": tipo, "code": r["code"], "title": r["title"],
+                         "version": r["version"], "rev": r["rev"], "json_data": None})
+        for d in docs:     # el contenido solo de HLRA y URS, y solo si hay uno (con varios el dato queda pendiente)
+            if d["doc_type"] in ("HLRA", "URS") and sum(1 for x in docs if x["doc_type"] == d["doc_type"]) == 1:
+                r = db.execute("SELECT json_data FROM documents WHERE id = ? AND project_id = ?",
+                               (d["_id"], proj_id)).fetchone()
+                d["json_data"] = r["json_data"] if r is not None else None
+        for d in docs:
+            del d["_id"]
+        firmas = _firma_estados(proj_id, sorted({d["doc_type"] for d in docs}))
+        firmantes = []
+        if firmas["disponible"]:
+            ok_firmantes, firmantes = _personal_firmantes_sellados(db, proj_id)
+            if not ok_firmantes:
+                firmantes = []
+        pruebas = [{"status": r["status"], "finalized": r["finalized"]} for r in db.execute(
+            "SELECT status, finalized FROM test_executions WHERE project_id = ?", (proj_id,)).fetchall()]
+        entrada = {"proyecto": proyecto, "system_info": info if isinstance(info, dict) else {},
+                   "categoria": _ag_proyecto.categoria_vigente(db, proj_id),
+                   "firmas": {"disponible": bool(firmas["disponible"]),
+                              "documentos": {t: {"estado": e.get("estado"), "sealed_at": e.get("sealed_at")}
+                                             for t, e in firmas["documentos"].items()}},
+                   "documentos": docs, "firmantes": firmantes, "pruebas": pruebas}
+        return entrada
+
+    @staticmethod
+    def _ficha_vsr_sellado(prop, entrada):
+        """True solo con exactamente un VSR aprobado segun Firmas; None si Firmas no dio dato; False en cualquier otro caso."""
+        if not entrada["firmas"]["disponible"]:
+            return None
+        return prop["estado_propuesto"] is not None
+
+    @staticmethod
+    def _ficha_enmascarar(ficha, db, user):
+        """Copia de la ficha donde el superadministrador no figura como autor (para quien no lo es)."""
+        nombres = _nombres_superadmin(db)
+        salida = copy.deepcopy(ficha)
+        if not nombres:
+            return salida
+        datos = [d for area in salida.get("areas", {}).values() for d in area.values()]
+        datos += [f for filas in salida.get("listas", {}).values() for f in filas]
+        for d in datos:
+            if isinstance(d, dict) and isinstance(d.get("origen"), dict) and "por" in d["origen"]:
+                d["origen"]["por"] = _enmascarar_actor(d["origen"]["por"], user, nombres)
+        return salida
+
+    def _api_ficha_get(self, proj_id, user):
+        """GET /api/projects/{id}/ficha -- la ficha vigente (o la propuesta si todavia no se guardo ninguna) con sus
+        conflictos, indicadores y avisos. Permiso: ver_ficha."""
+        db = _get_db()
+        if not self._exigir(db, user, "ver_ficha", proj_id):
+            return
+        try:
+            entrada = self._ficha_reunir(db, proj_id)
+            prop = _fi_propuesta.armar_propuesta(entrada)
+            actual = _fi_almacen.leer_actual(db, proj_id)
+            vsr = self._ficha_vsr_sellado(prop, entrada)
+            fus = _fi_propuesta.fusionar(actual["datos"] if actual else None, prop["ficha"], vsr_sellado=vsr)
+            efectiva = fus["efectiva"]
+            valor_estado = efectiva["areas"]["mantenimiento"]["estado_validado"].get("valor")
+            propuesta_estado = prop["estado_propuesto"] if valor_estado != "vigente" else None
+            puede_confirmar = (propuesta_estado is not None and vsr is True
+                               and autorizado(db, user, "confirmar_estado_ficha", proj_id))
+            resp = {"ok": True, "rev": actual["rev"] if actual else 0, "es_propuesta": fus["es_propuesta"],
+                    "ficha": self._ficha_enmascarar(efectiva, db, user), "conflictos": fus["conflictos"],
+                    "propuesta_hash": _fi_propuesta.huella_propuesta(prop["ficha"]),
+                    "indicadores": _fi_propuesta.indicadores(efectiva),
+                    "documentos": prop["documentos"], "resumen_pruebas": prop["resumen_pruebas"],
+                    "estado": {"valor": valor_estado, "propuesta": propuesta_estado, "puede_confirmar": puede_confirmar},
+                    "firmas": {"disponible": entrada["firmas"]["disponible"]},
+                    "avisos": _fi_propuesta.unir_avisos(prop["avisos"], fus["avisos"]),
+                    "permisos": {"editar": autorizado(db, user, "editar_ficha", proj_id),
+                                 "confirmar_estado": autorizado(db, user, "confirmar_estado_ficha", proj_id)},
+                    "esquema": _fi_esquema.catalogo()}
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[FICHA] Error al leer la ficha: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": self._FICHA_ERROR_INTERNO})
+        return self._send_json(200, resp)
+
+    def _api_ficha_revisiones(self, proj_id, user):
+        """GET /api/projects/{id}/ficha/revisiones -- historial (de la mas nueva a la mas vieja, hasta 200), sin el contenido
+        de la ficha. Permiso: ver_ficha."""
+        db = _get_db()
+        if not self._exigir(db, user, "ver_ficha", proj_id):
+            return
+        try:
+            nombres = _nombres_superadmin(db)
+            revs = _fi_almacen.listar(db, proj_id, 200)
+            for r in revs:
+                r["autor"] = _enmascarar_actor(r["autor"], user, nombres)
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[FICHA] Error al leer las revisiones: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": self._FICHA_ERROR_INTERNO})
+        return self._send_json(200, {"ok": True, "revisiones": revs})
+
+    def _api_ficha_propuesta(self, proj_id, user):
+        """GET /api/projects/{id}/ficha/propuesta -- lo que el sistema armaria hoy solo con lo que el proyecto ya sabe.
+        Permiso: ver_ficha."""
+        db = _get_db()
+        if not self._exigir(db, user, "ver_ficha", proj_id):
+            return
+        try:
+            prop = _fi_propuesta.armar_propuesta(self._ficha_reunir(db, proj_id))
+            resp = {"ok": True, "propuesta": prop, "propuesta_hash": _fi_propuesta.huella_propuesta(prop["ficha"])}
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[FICHA] Error al armar la propuesta: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": self._FICHA_ERROR_INTERNO})
+        return self._send_json(200, resp)
+
+    def _ficha_respuesta_error(self, e):
+        """ErrorFicha -> respuesta. Por el campo/mensaje: propuesta cambiada y estado sin VSR sellado son 409 (conflicto de
+        estado, no un dato mal escrito); todo lo demas es 400. El campo solo se devuelve si tiene forma de clave de la ficha."""
+        if e.campo == "propuesta_hash":
+            return self._send_json(409, {"ok": False, "reason": "propuesta_cambio", "campo": "propuesta_hash",
+                                         "error": "La propuesta cambió mientras editabas. Revisá los cambios y volvé a intentar."})
+        if e.campo == "confirmar_estado" and e.mensaje == "vsr_no_sellado":
+            return self._send_json(409, {"ok": False, "reason": "vsr_no_sellado", "campo": "confirmar_estado",
+                                         "error": "El informe de validación todavía no está aprobado en Firmas."})
+        if e.campo == "confirmar_estado" and e.mensaje == "ya_vigente":
+            return self._send_json(409, {"ok": False, "reason": "ya_vigente", "campo": "confirmar_estado",
+                                         "error": "El estado ya figura como vigente."})
+        campo = e.campo if isinstance(e.campo, str) and self._RE_FICHA_CLAVE.match(e.campo) else "cuerpo"
+        return self._send_json(400, {"ok": False, "campo": campo, "error": e.mensaje})
+
+    def _api_ficha_guardar(self, proj_id, user):
+        """POST /api/projects/{id}/ficha -- guarda una revision nueva con concurrencia optimista (base_rev). Permiso:
+        editar_ficha (y confirmar_estado_ficha si pide confirmar el estado). El origen de cada dato lo decide el servidor.
+        Auditoria: claves de campo, cantidades y huella; nunca valores ni el motivo."""
+        db = _get_db()
+        if not self._exigir(db, user, "editar_ficha", proj_id):
+            return
+        self._respondido = False
+        cuerpo = self._read_json_body(max_bytes=self._FICHA_MAX_BODY, api_errors=True, claves_unicas=True)
+        if cuerpo is None:
+            if not self._respondido:
+                self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+            return
+        quiere_confirmar = isinstance(cuerpo, dict) and cuerpo.get("confirmar_estado") is not None
+        if quiere_confirmar and not self._exigir(db, user, "confirmar_estado_ficha", proj_id):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        try:
+            c = _fi_edicion.validar_cuerpo(cuerpo)
+            es_alta = c["base_rev"] == 0
+            motivo = _fi_esquema.validar_motivo(c["motivo"], obligatorio=not es_alta)
+            if es_alta and motivo is None:
+                motivo = "Alta del proyecto"
+        except _fi_esquema.ErrorFicha as e:
+            return self._ficha_respuesta_error(e)
+        ip = self._get_client_ip()
+        try:
+            if quiere_confirmar and _firma_remoto(proj_id, fresh=True) is None:
+                # sin dato fresco de Firmas nunca se confirma (lo que sigue lee de ese mismo resultado ya guardado)
+                return self._send_json(409, {"ok": False, "reason": "firmas_no_disponible", "campo": "confirmar_estado",
+                                             "error": "No se pudo consultar a Firmas. Probá de nuevo en un momento."})
+            actual = _fi_almacen.leer_actual(db, proj_id)
+            rev_actual = actual["rev"] if actual else 0
+            if c["base_rev"] != rev_actual:
+                return self._send_json(409, self._ficha_cuerpo_revision_cambio(rev_actual))
+            entrada = self._ficha_reunir(db, proj_id)
+            prop = _fi_propuesta.armar_propuesta(entrada)
+            vsr = self._ficha_vsr_sellado(prop, entrada)
+            fus = _fi_propuesta.fusionar(actual["datos"] if actual else None, prop["ficha"], vsr_sellado=vsr)
+            ph = _fi_propuesta.huella_propuesta(prop["ficha"])
+            ahora = time.time()
+            res = _fi_edicion.aplicar(
+                fus["efectiva"], fus["conflictos"], c, usuario=usuario, ahora=ahora, es_alta=es_alta,
+                propuesta=prop["ficha"], propuesta_hash_actual=ph)
+            ficha, cambiados = res
+            campos = list(cambiados)
+            if quiere_confirmar:
+                ficha = _fi_edicion.confirmar_estado(ficha, usuario=usuario, ahora=ahora, vsr_sellado=vsr,
+                                                     estado_propuesto=prop["estado_propuesto"])
+                campos.append("mantenimiento.estado_validado")
+            elif not res.cambio and not es_alta:
+                return self._send_json(400, {"ok": False, "campo": "cambios", "error": "No hay cambios para guardar."})
+            _db_rollback_quiet(db)   # guardar va SIN transaccion abierta (autocommit): ver ficha/almacen.guardar
+            try:
+                nueva = _fi_almacen.guardar(db, proj_id, c["base_rev"], ficha, motivo=motivo, autor=usuario,
+                                            campos_cambiados=campos)
+            except ValueError:
+                return self._send_json(400, {"ok": False, "campo": "ficha",
+                                             "error": "La ficha supera el tamaño máximo permitido."})
+            if nueva is None:
+                return self._send_json(409, self._ficha_cuerpo_revision_cambio(_fi_almacen.rev_actual(db, proj_id)))
+            campos_audit = [k for k in campos if self._RE_FICHA_CLAVE.match(k)]   # solo claves de la ficha, nunca texto
+            listado = ", ".join(campos_audit[:12]) + (f" y {len(campos_audit) - 12} más" if len(campos_audit) > 12 else "") if campos_audit else "ninguno"
+            detalle = (f"Revisión {nueva}. Campos: {listado}. Motivo: {len(motivo)} caracteres. "
+                       f"Huella {_fi_almacen.huella_datos(ficha)[:12]}.")
+            auditado = _auditar(db, user, "ficha_guardada", proj_id, None, detalle, ip)
+            if auditado and quiere_confirmar:
+                auditado = _auditar(db, user, "ficha_estado_confirmado", proj_id, None,
+                                    f"Revisión {nueva}. Estado: vigente.", ip)
+            if not auditado:
+                # la revision ya esta guardada (solo-agregar, sin transaccion): se avisa como error y queda en el registro
+                print(f"[FICHA] Revision {nueva} guardada sin registro de auditoria")
+                return self._send_json(500, {"ok": False, "error": "La ficha se guardó pero no se pudo registrar la auditoría. "
+                                                                   "Avisá a un administrador."})
+        except _fi_esquema.ErrorFicha as e:
+            return self._ficha_respuesta_error(e)
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[FICHA] Error al guardar la ficha: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar la ficha."})
+        return self._send_json(200, {"ok": True, "rev": nueva})
+
+    @staticmethod
+    def _ficha_cuerpo_revision_cambio(rev_actual):
+        return {"ok": False, "reason": "revision_cambio", "rev_actual": rev_actual,
+                "error": "Alguien guardó la ficha mientras la editabas. Revisá los cambios y volvé a guardar."}
+
     def _exigir_descripcion(self, db, user, accion, proj_id):
         """Las dos rutas de la descripcion exigen ademas leer_documentos: el superadministrador no trabaja dentro de los
         proyectos (D-034). Devuelve False si ya se respondio."""
@@ -8982,9 +9236,10 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     # ── Firma server-side con PIN ─────────────────────────────────────────────
 
-    def _read_json_body(self, max_bytes=None, api_errors=False):
+    def _read_json_body(self, max_bytes=None, api_errors=False, claves_unicas=False):
         """Lee y parsea el cuerpo JSON. max_bytes (default MAX_SESSION_BYTES) topa tanto el cuerpo tal como llega
-        como el ya descomprimido. api_errors=True responde con la forma de la API de documentos
+        como el ya descomprimido. claves_unicas=True rechaza (400) un objeto con una clave repetida en cualquier nivel,
+        en vez de quedarse en silencio con la ultima. api_errors=True responde con la forma de la API de documentos
         {ok, reason, error} (413 -> too_large) y descarta (sin guardarlo) un cuerpo demasiado grande para que el
         cliente alcance a leer la respuesta."""
         limit = max_bytes or MAX_SESSION_BYTES
@@ -9048,7 +9303,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         elif _enc not in ("", "identity"):
             return _fail(415, "unsupported_encoding", "Content-Encoding no soportado")
         try:
-            datos = json.loads(raw.decode("utf-8"))
+            datos = json.loads(raw.decode("utf-8"), object_pairs_hook=_sin_claves_repetidas if claves_unicas else None)
         except (ValueError, UnicodeDecodeError):
             return _fail(400, "bad_request", "JSON inválido")
         except RecursionError:
@@ -9405,6 +9660,15 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_ESTADO.match(path)
         if m:
             return self._api_agentes_estado(m.group(1), user)
+        m = _RE_PROJ_FICHA.match(path)
+        if m:
+            return self._api_ficha_get(m.group(1), user)
+        m = _RE_PROJ_FICHA_REVS.match(path)
+        if m:
+            return self._api_ficha_revisiones(m.group(1), user)
+        m = _RE_PROJ_FICHA_PROP.match(path)
+        if m:
+            return self._api_ficha_propuesta(m.group(1), user)
         m = _RE_PROJ_DESCRIPCION.match(path)
         if m:
             return self._api_proyecto_descripcion_get(m.group(1), user)
@@ -9617,6 +9881,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_AG_CATEGORIA.match(path)
         if m:
             return self._api_agente_categoria(m.group(1), user)
+        m = _RE_PROJ_FICHA.match(path)
+        if m:
+            return self._api_ficha_guardar(m.group(1), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

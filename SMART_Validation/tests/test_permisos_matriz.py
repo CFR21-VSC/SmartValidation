@@ -258,6 +258,11 @@ _f("R56m", "POST", "re:_RE_PROJ_AG_CATEGORIA", "accion", "/api/projects/{P}/agen
              "CLI": "401", "RARO": "404", "ANON": "401"})
 # Estado del panel: ver_proyecto; a quien no tiene usar_ia le contesta 200 con permitido false.
 _f("R56k", "GET", "re:_RE_PROJ_AG_ESTADO", "accion", "/api/projects/{P}/agentes/estado", "ver_proyecto")
+# Ficha del sistema: leer (tres rutas GET) y guardar. El cuerpo vacio del POST se rechaza con 400 despues de decidir el permiso.
+_f("R56n", "GET", "re:_RE_PROJ_FICHA", "accion", "/api/projects/{P}/ficha", "ver_ficha")
+_f("R56o", "GET", "re:_RE_PROJ_FICHA_REVS", "accion", "/api/projects/{P}/ficha/revisiones", "ver_ficha")
+_f("R56p", "GET", "re:_RE_PROJ_FICHA_PROP", "accion", "/api/projects/{P}/ficha/propuesta", "ver_ficha")
+_f("R56q", "POST", "re:_RE_PROJ_FICHA", "accion", "/api/projects/{P}/ficha", "editar_ficha", {})
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})
@@ -346,6 +351,9 @@ _PROYECTO = {
     "leer_reporte_ejecuciones": ("SA", "OK", "OK",  "OK",  "OK", "404"),
     "exportar_proyecto":        ("SA", "OK", "403", "403", "OK", "404"),
     "confirmar_dictamen":       ("SA", "OK", "403", "403", "OK", "404"),   # confirmar el dictamen de un protocolo: solo administrador
+    "ver_ficha":                ("OK", "OK", "OK",  "403", "OK", "404"),   # la ficha del sistema: el auditor no la ve
+    "editar_ficha":             ("OK", "OK", "403", "403", "OK", "404"),   # el superadministrador si la edita (no trabaja en lo demas)
+    "confirmar_estado_ficha":   ("SA", "OK", "403", "403", "OK", "404"),   # confirmar «vigente»: solo administrador
     "borrar_proyecto":          ("OK", "403", "403", "403", "403", "403"),
 }
 # accion: (SA, ADM, ANA, AUD, DEV, CLI / RARO)

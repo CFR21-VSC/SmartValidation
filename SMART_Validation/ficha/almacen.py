@@ -40,6 +40,11 @@ def _serializar(datos: dict) -> str:
     return json.dumps(datos, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
+def huella_datos(datos: dict) -> str:
+    """sha256 (hex) de la ficha serializada; es la `huella` que guarda cada revisión."""
+    return hashlib.sha256(_serializar(datos).encode("utf-8")).hexdigest()
+
+
 def _es_violacion_unica(exc: Exception) -> bool:
     """Solo la violación de UNIQUE cuenta (otro guardado ganó la carrera). NOT NULL, CHECK o FK nunca.
     Postgres (psycopg2): pgcode 23505, sin importar psycopg2 acá. SQLite: código de error o mensaje UNIQUE."""
@@ -86,7 +91,7 @@ def guardar(db, project_id: str, base_rev: int, datos: dict, *, motivo, autor: s
     datos_json = _serializar(datos)
     if len(datos_json.encode("utf-8")) > esquema.MAX_BYTES_FICHA:
         raise ValueError("ficha demasiado grande")
-    huella = hashlib.sha256(datos_json.encode("utf-8")).hexdigest()
+    huella = hashlib.sha256(datos_json.encode("utf-8")).hexdigest()   # == huella_datos(datos)
     nueva = int(base_rev) + 1
     creado = datetime.now(timezone.utc).timestamp() if ahora is None else float(ahora)
     campos = json.dumps(list(campos_cambiados), ensure_ascii=False)

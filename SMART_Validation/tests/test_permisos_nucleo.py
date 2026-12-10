@@ -81,23 +81,23 @@ OK, SP, SAT, NA, SS = "ok", "sin_permiso", "superadmin_sin_tareas", "sin_acceso"
 ACC_PROYECTO = ("ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
                 "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion",
                 "registrar_ejecucion", "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto",
-                "confirmar_dictamen", "borrar_proyecto")
+                "confirmar_dictamen", "ver_ficha", "editar_ficha", "confirmar_estado_ficha", "borrar_proyecto")
 ACC_GLOBAL = ("listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria", "configurar_sistema",
               "usar_ia", "usar_analitica", "usar_captura_movil", "usar_mapeo")
 
 # Acciones de proyecto, en el orden de ACC_PROYECTO (leer_documentos SIN doc_type; administrar_accesos SIN rol_destino)
 ESPERADO_PROYECTO = {
-    "SA":  [OK, OK, OK, OK, SAT, SAT, SAT, SAT, SAT, SAT, SAT, SAT, SAT, SAT, OK],
-    "ADM": [OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, SP],
-    "DEV": [OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, SP],
-    "ANA": [OK, SP, SP, SP, OK, SP, SP, SP, OK, OK, SP, OK, SP, SP, SP],
-    "AUD": [OK, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, OK, SP, SP, SP],
+    "SA":  [OK, OK, OK, OK, SAT, SAT, SAT, SAT, SAT, SAT, SAT, SAT, SAT, SAT, OK, OK, SAT, OK],
+    "ADM": [OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, SP],
+    "DEV": [OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, SP],
+    "ANA": [OK, SP, SP, SP, OK, SP, SP, SP, OK, OK, SP, OK, SP, SP, OK, SP, SP, SP],
+    "AUD": [OK, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, OK, SP, SP, SP, SP, SP, SP],
     # no miembros, cliente (aunque tenga fila) y rol desconocido: 404 salvo la exclusiva de SA
-    "ADM_NO": [NA] * 14 + [SP],
-    "ANA_NO": [NA] * 14 + [SP],
-    "AUD_NO": [NA] * 14 + [SP],
-    "CLI":    [NA] * 14 + [SP],
-    "RARO":   [NA] * 14 + [SP],
+    "ADM_NO": [NA] * 17 + [SP],
+    "ANA_NO": [NA] * 17 + [SP],
+    "AUD_NO": [NA] * 17 + [SP],
+    "CLI":    [NA] * 17 + [SP],
+    "RARO":   [NA] * 17 + [SP],
 }
 ESPERADO_GLOBAL = {
     "SA":   [OK, OK, OK, OK, OK, SAT, SAT, SAT, SAT],

@@ -1,4 +1,4 @@
-"""Almacen de la ficha del sistema contra PostgreSQL de verdad (la carrera por HTTP se completa en la tarea 6).
+"""Almacen y rutas de la ficha del sistema contra PostgreSQL de verdad (incluida la carrera por HTTP).
 
 Se saltea entero si no esta `SV_PG_PRUEBA_URL` (URL de un Postgres local DESCARTABLE, p. ej.
 postgresql://postgres:<clave>@127.0.0.1:55432/<base>). Si esta y el host no es 127.0.0.1/localhost, aborta la sesion:
@@ -10,6 +10,7 @@ filas reales del adaptador (RealDictRow).
 import os
 import random
 import shutil
+import string
 import socket
 import subprocess
 import sys
@@ -45,6 +46,9 @@ from ficha.esquema import ficha_vacia  # noqa: E402
 
 LANZADOR = TESTS / "_lanzar_server_pg.py"
 PUERTOS_VEDADOS = {11294, 11295, 8090, 8765}
+RONDAS = int(os.environ.get("SV_PG_PRUEBA_RONDAS", "40"))
+HILOS = 4
+MOTIVO = "Dato confirmado por el cliente."
 
 
 # ------------------------------------------------------------------ acceso directo a Postgres
@@ -105,6 +109,8 @@ def _puerto_libre():
 class SrvPg:
     def __init__(self, url, tmp):
         self.url, self.tmp = url, tmp
+        self.ventana = []                  # instantes de los pedidos HTTP (el limite global es 200 por minuto y por IP)
+        self.candado = threading.Lock()
         for _ in range(5):
             try:
                 self._arrancar()
@@ -135,6 +141,26 @@ class SrvPg:
     def salida(self):
         self.log.flush()
         return Path(self.log_path).read_text(encoding="utf-8", errors="replace")
+
+    def cupo(self, n):
+        """Espera hasta que n pedidos mas entren holgados en el limite global (200/min): nunca se cuenta un 429 como resultado."""
+        while True:
+            with self.candado:
+                ahora = time.time()
+                self.ventana = [t for t in self.ventana if ahora - t < 60]
+                if len(self.ventana) + n <= 140:
+                    self.ventana.extend([ahora] * n)
+                    return
+                espera = 60 - (ahora - self.ventana[0]) + 0.2
+            time.sleep(max(0.2, espera))
+
+    def http(self, metodo, ruta, cuerpo=None):
+        r = requests.request(metodo, self.base + ruta, json=cuerpo, timeout=60)
+        try:
+            j = r.json()
+        except ValueError:
+            j = {}
+        return r.status_code, j
 
     def stop(self):
         self.proc.terminate()
@@ -226,3 +252,97 @@ def test_ocho_guardados_a_la_vez_con_la_misma_base_gana_uno(srv_crudo, url_base,
         assert not errores, errores
         assert sorted(r for r in resultados if r is not None) == [1] and resultados.count(None) == n - 1
         assert almacen.rev_actual(pg, pid) == 1
+
+
+# ------------------------------------------------------------------ la carrera por HTTP
+def _proyecto_http(pg):
+    """Proyecto con un id que las rutas aceptan (el servidor corre con ALLOW_NO_AUTH: el usuario es «dev», administrador)."""
+    pid = "proj_19%08d_%s" % (random.randint(0, 99999999), "".join(random.choices(string.ascii_lowercase, k=6)))
+    ahora = time.time() - 1000
+    pg.execute("INSERT INTO projects (id, name, system_name, status, snapshot_json, snapshot_rev, snapshot_stamp, "
+               "created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (pid, "P", "S", "in_progress", "{}", ahora, 0.0, "dev", ahora, ahora))
+    return pid
+
+
+def _bloqueados(mon):
+    return mon.uno("SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() "
+                   "AND wait_event_type = 'Lock'")["n"]
+
+
+def _disparar(srv, url_base, pid, base_rev, modo, estadistica):
+    """HILOS pedidos de guardado con la MISMA base_rev, soltados juntos. En modo «puerta» una transaccion de prueba
+    toma el candado de la tabla de revisiones (los INSERT esperan, las lecturas no): los pedidos ya LEYERON la
+    revision vieja cuando se libera, que es el orden que pone a prueba la condicion dentro del INSERT y la UNIQUE."""
+    srv.cupo(HILOS)
+    barrera = threading.Barrier(HILOS)
+    resultados, fallos = [None] * HILOS, []
+
+    def correr(i):
+        cuerpo = {"base_rev": base_rev, "cambios": {"campos": {"instalacion.area": {"valor": f"Area {i} ronda {base_rev}"}}}}
+        if base_rev:
+            cuerpo["motivo"] = MOTIVO
+        try:
+            barrera.wait(timeout=30)
+            resultados[i] = srv.http("POST", f"/api/projects/{pid}/ficha", cuerpo)
+        except BaseException as e:      # noqa: BLE001  (se informa en el assert de la ronda)
+            fallos.append(repr(e))
+
+    puerta = None
+    if modo == "puerta":
+        puerta = psycopg2.connect(url_base, sslmode="disable", connect_timeout=10)
+        puerta.autocommit = False
+        puerta.cursor().execute("LOCK TABLE ficha_revisiones IN SHARE ROW EXCLUSIVE MODE")
+    hilos = [threading.Thread(target=correr, args=(i,)) for i in range(HILOS)]
+    for h in hilos:
+        h.start()
+    if puerta is not None:
+        mon = Pg(url_base)
+        try:
+            fin = time.time() + 6
+            while time.time() < fin and _bloqueados(mon) < HILOS:
+                time.sleep(0.05)
+            estadistica["bloqueados" if _bloqueados(mon) >= HILOS else "sin_bloqueo"] += 1
+        finally:
+            mon.close()
+        time.sleep(0.15)
+        puerta.rollback()
+        puerta.close()
+    for h in hilos:
+        h.join(60)
+    assert not fallos, f"un pedido fallo en el cliente: {fallos}"
+    return resultados
+
+
+def test_carrera_por_http_cuatro_guardados_con_la_misma_base_gana_uno(srv_crudo, url_base, pg):
+    """En cada ronda exactamente un 200 y el resto 409 revision_cambio; las revisiones quedan contiguas 1..N y hay
+    una fila de auditoria por revision creada. Rondas alternadas: «libre» (Barrier) y «puerta» (todos leyeron antes de escribir)."""
+    pid = _proyecto_http(pg)
+    estadistica = {"bloqueados": 0, "sin_bloqueo": 0}
+    for ronda in range(RONDAS):
+        res = _disparar(srv_crudo, url_base, pid, ronda, "puerta" if ronda % 2 else "libre", estadistica)
+        estados = sorted(e for e, _ in res)
+        assert estados == [200] + [409] * (HILOS - 1), (ronda, res)
+        assert [j for e, j in res if e == 200] == [{"ok": True, "rev": ronda + 1}], (ronda, res)
+        assert all(j["reason"] == "revision_cambio" and j["rev_actual"] == ronda + 1 for e, j in res if e == 409), (ronda, res)
+        assert almacen.rev_actual(pg, pid) == ronda + 1
+    revs = [r["rev"] for r in pg.execute("SELECT rev FROM ficha_revisiones WHERE project_id = ? ORDER BY rev", (pid,)).fetchall()]
+    assert revs == list(range(1, RONDAS + 1))
+    assert pg.uno("SELECT COUNT(*) AS n FROM audit_events WHERE project_id = ? AND action = 'ficha_guardada'",
+                  (pid,))["n"] == RONDAS
+    assert RONDAS < 2 or estadistica["bloqueados"] >= 1, f"la puerta nunca dejo a los pedidos esperando: {estadistica}"
+    salida = srv_crudo.salida()
+    assert "Traceback" not in salida and "[FICHA] Error" not in salida, salida[-1500:]
+
+
+def test_las_rutas_de_lectura_funcionan_con_las_filas_de_postgres(srv_crudo, pg):
+    pid = _proyecto_http(pg)
+    srv_crudo.cupo(4)
+    estado, j = srv_crudo.http("GET", f"/api/projects/{pid}/ficha")
+    assert estado == 200 and j["rev"] == 0 and j["es_propuesta"] is True
+    assert j["ficha"]["areas"]["identificacion"]["nombre_sistema"]["valor"] == "S"
+    assert srv_crudo.http("POST", f"/api/projects/{pid}/ficha", {"base_rev": 0}) == (200, {"ok": True, "rev": 1})
+    estado, j = srv_crudo.http("GET", f"/api/projects/{pid}/ficha/revisiones")
+    assert estado == 200 and [r["rev"] for r in j["revisiones"]] == [1] and j["revisiones"][0]["autor"] == "dev"
+    assert srv_crudo.http("GET", f"/api/projects/{pid}/ficha/propuesta")[0] == 200
+    assert "Traceback" not in srv_crudo.salida()
