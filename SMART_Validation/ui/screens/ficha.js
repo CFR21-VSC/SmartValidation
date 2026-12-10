@@ -363,7 +363,7 @@ export async function renderFicha(ctx) {
     cuerpo);
 
   // Estado de la pantalla. Nada de esto se guarda fuera de la memoria de la pagina.
-  const S = { datos: null, revisiones: [], errorHistorial: false, modo: 'lectura', original: null, editado: null, resoluciones: {}, tocados: new Set(), notas: [], motivo: '' };
+  const S = { datos: null, revisiones: [], errorHistorial: false, modo: 'lectura', original: null, editado: null, resoluciones: {}, tocados: new Set(), notas: [], motivos: { guardar: '', confirmar: '' } };
   const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   let cargando = false;
   let barra = null;
@@ -502,7 +502,7 @@ export async function renderFicha(ctx) {
   }
 
   function salirEdicion() {
-    S.motivo = '';
+    S.motivos = { guardar: '', confirmar: '' };
     S.modo = 'lectura'; S.original = null; S.editado = null; S.resoluciones = {}; S.tocados = new Set();
   }
 
@@ -580,11 +580,11 @@ export async function renderFicha(ctx) {
     titulo.focus();
   }
 
-  // El motivo tipeado vive solo en memoria (S.motivo): sobrevive a un 409 con rebase y se limpia al guardar o salir.
-  function campoMotivo() {
+  // El motivo tipeado vive solo en memoria (S.motivos, uno por dialogo): sobrevive a un 409 con rebase y se limpia al guardar o salir.
+  function campoMotivo(clave) {
     const area = el('textarea', { class: 'sv-campo', rows: 4, maxlength: MOTIVO_MAX + 100, 'aria-required': 'true', name: 'motivo', autocomplete: 'off' });
-    area.value = S.motivo;
-    area.addEventListener('input', () => { S.motivo = area.value; });
+    area.value = S.motivos[clave];
+    area.addEventListener('input', () => { S.motivos[clave] = area.value; });
     return { area, nodo: campoEtiquetado('Motivo del cambio', area, 'Entre 10 y ' + MOTIVO_MAX + ' caracteres. Queda en el historial de la ficha.') };
   }
 
@@ -605,13 +605,18 @@ export async function renderFicha(ctx) {
     if (S.datos.rev === 0) {
       barra.guardar.disabled = true;
       try { await enviar(armar(null), 'Cambios guardados.'); } catch (e) {
-        const texto = await resolverError(e);
-        if (texto && vivo()) nota('error', texto);
-        refrescarBarra();
+        try {
+          const texto = await resolverError(e);
+          if (texto && vivo()) nota('error', texto);
+        } catch (_) {
+          if (vivo()) nota('error', 'No se pudo guardar la ficha. Tocá «Actualizar» e intentá de nuevo.');
+        }
+      } finally {
+        if (vivo()) refrescarBarra();
       }
       return;
     }
-    const { area, nodo } = campoMotivo();
+    const { area, nodo } = campoMotivo('guardar');
     abrirDialogo(ctx.vista, {
       titulo: 'Guardar cambios', intro: 'Contá brevemente por qué se hace este cambio. Queda en el historial de la ficha.', campos: [nodo], textoOk: 'Guardar', primerCampo: area,
       validar: () => (motivoValido(area.value) ? null : MENSAJE_MOTIVO),
@@ -625,14 +630,13 @@ export async function renderFicha(ctx) {
   }
 
   function dialogoConfirmar() {
-    const { area, nodo } = campoMotivo();
-    const pedirMotivo = S.datos.rev > 0;
+    const { area, nodo } = campoMotivo('confirmar');
     abrirDialogo(ctx.vista, {
       titulo: 'Confirmar estado vigente', intro: 'Firmas informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?',
-      campos: pedirMotivo ? [nodo] : [], textoOk: 'Confirmar', primerCampo: pedirMotivo ? area : null,
-      validar: () => (!pedirMotivo || motivoValido(area.value) ? null : MENSAJE_MOTIVO),
+      campos: [nodo], textoOk: 'Confirmar', primerCampo: area,
+      validar: () => (motivoValido(area.value) ? null : MENSAJE_MOTIVO),
       alEnviar: async () => {
-        const pedido = cuerpoDeGuardado({ rev: S.datos.rev, motivo: pedirMotivo ? area.value : null, cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: S.datos.propuesta_hash });
+        const pedido = cuerpoDeGuardado({ rev: S.datos.rev, motivo: area.value, cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: S.datos.propuesta_hash });
         pedido.confirmar_estado = 'vigente';
         try { await enviar(pedido, 'Estado confirmado: vigente.'); } catch (e) {
           const texto = await resolverError(e);

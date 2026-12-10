@@ -169,7 +169,7 @@ const A = require('./_ayuda-pantallas.cjs');
   const FA = { tipo: 'declarado', ref: 'Alta del proyecto' };
   caso('alta: sin ningún dato no hay nada que mandar', [L.armarFichaDeAlta({}), L.armarFichaDeAlta(null), L.armarFichaDeAlta({ planta: '   ', ia_incluye: '' })], [null, null, null]);
   caso('alta: solo la planta, con fuente declarada y sin origen', L.armarFichaDeAlta({ planta: 'Pilar', ia_incluye: '' }),
-    { base_rev: 0, cambios: { campos: { 'instalacion.planta': { valor: 'Pilar', fuente: FA } } } });
+    { base_rev: 0, motivo: 'Alta del proyecto', cambios: { campos: { 'instalacion.planta': { valor: 'Pilar', fuente: FA } } } });
   caso('alta: recorta espacios y mapea todas las claves',
     Object.entries(L.armarFichaDeAlta({ planta: ' P ', area: ' A ', proveedor: ' Pr ', alojamiento: 'nube_proveedor', dueno_proceso: ' DP ', dueno_sistema: ' DS ',
       version: ' 2.1 ', ia_incluye: 'si', ia_decide: 'no', ia_cambia: 'no_se', ia_desactivable: 'si' }).cambios.campos).map(([k, v]) => k + '=' + v.valor),

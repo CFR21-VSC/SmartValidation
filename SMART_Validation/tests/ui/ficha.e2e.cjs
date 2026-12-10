@@ -136,7 +136,7 @@ async function publicar(base, cookie, pid, cuerpo) {
     await p.locator('.sv-ficha-historial summary').click();
     ok(await p.locator('.sv-ficha-historial tbody tr').count() === 1, '(historial) una fila con la versión 1');
     const hist = (await p.locator('.sv-ficha-historial tbody tr').first().innerText()).replace(/\s+/g, ' ');
-    ok(/^1 /.test(hist) && hist.includes(' Lucía Ríos (adm) ') && hist.includes('Alta del proyecto'), '(historial) versión, autor y motivo: ' + hist);
+    ok(/^1 /.test(hist) && hist.includes(' Lucía Ríos (adm) ') && hist.includes('Primera versión de la ficha') && !hist.includes('Alta del proyecto'), '(historial) versión, autor y motivo (primer guardado sin motivo): ' + hist);
 
     // Se guarda una segunda version rica para la captura y para mirar tablas
     await publicar(s.base, cookies.adm, P1, { base_rev: 1, motivo: 'Se completan los datos del sistema.', cambios: {

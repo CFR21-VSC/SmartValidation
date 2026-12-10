@@ -200,7 +200,7 @@ def test_proyecto_sin_ficha_devuelve_la_propuesta(srv):
     assert revisiones_en_base(srv, pid) == []        # leer nunca escribe (la ficha se crea por demanda)
 
 
-def test_primer_guardado_crea_la_revision_1_sin_motivo(srv):
+def test_primer_guardado_sin_motivo_queda_como_primera_version(srv):
     pid = nuevo(srv)
     r = guardar(srv, pid, {"base_rev": 0, "cambios": {"campos": {
         "instalacion.planta": {"valor": "Pilar", "fuente": {"tipo": "declarado", "ref": "Alta del proyecto"}}}}})
@@ -210,7 +210,23 @@ def test_primer_guardado_crea_la_revision_1_sin_motivo(srv):
     assert dato(g["ficha"], "instalacion", "planta")["origen"] == {
         "tipo": "declarado", "ref": "Alta del proyecto", "por": "adm_a", "en": pytest.approx(time.time(), abs=60)}
     [r1] = revisiones_en_base(srv, pid)
-    assert r1["rev"] == 1 and r1["motivo"] == "Alta del proyecto" and r1["autor"] == "adm_a"
+    assert r1["rev"] == 1 and r1["motivo"] == "Primera versión de la ficha" and r1["autor"] == "adm_a"
+
+
+def test_alta_con_motivo_explicito_lo_guarda(srv):
+    pid = nuevo(srv)
+    r = guardar(srv, pid, {"base_rev": 0, "motivo": "Alta del proyecto", "cambios": {"campos": {
+        "instalacion.planta": {"valor": "Pilar", "fuente": {"tipo": "declarado", "ref": "Alta del proyecto"}}}}})
+    assert r.status_code == 200, r.text
+    [r1] = revisiones_en_base(srv, pid)
+    assert r1["motivo"] == "Alta del proyecto"
+
+
+def test_confirmar_estado_sin_motivo_es_400_en_rev_0(srv):
+    pid = nuevo(srv)
+    r = guardar(srv, pid, {"base_rev": 0, "confirmar_estado": "vigente"})
+    assert r.status_code == 400 and r.json()["campo"] == "motivo" and r.json()["error"] == "El motivo es obligatorio.", r.text
+    assert revisiones_en_base(srv, pid) == []
 
 
 def test_el_primer_guardado_sin_cambios_consolida_la_propuesta(srv):
@@ -830,7 +846,7 @@ def test_la_auditoria_lleva_claves_cantidades_y_huella_pero_nunca_valores(srv_ac
     [a] = auditoria(s, "ficha_guardada", pid)
     assert a["username"] == "adm_a" and a["project_id"] == pid
     assert a["detail"].startswith("Revisión 1. Campos: ") and "instalacion.planta" in a["detail"]
-    assert "ia.detalle" in a["detail"] and re.search(r"Motivo: 17 caracteres\. Huella [0-9a-f]{12}\.$", a["detail"])
+    assert "ia.detalle" in a["detail"] and re.search(r"Motivo: 27 caracteres\. Huella [0-9a-f]{12}\.$", a["detail"])
     assert "Pilar" not in a["detail"] and "algo muy particular" not in a["detail"]
     assert auditoria(srv_acceso, "ficha_estado_confirmado", pid) == []
 
@@ -915,7 +931,7 @@ def test_alta_con_los_campos_nuevos_y_las_cuatro_preguntas_de_ia(srv):
                "instalacion.alojamiento": "nube_proveedor", "responsables.dueno_proceso": "M. Ríos",
                "responsables.dueno_sistema": "L. Paz", "identificacion.version_sistema": "2.1",
                "ia.incluye_ia": "si", "ia.decide_gxp": "no", "ia.cambia_con_uso": "no_se", "ia.desactivable": "si"}
-    r = guardar(srv, pid, {"base_rev": 0, "cambios": {"campos": {k: _fuente_alta(v) for k, v in cambios.items()}}})
+    r = guardar(srv, pid, {"base_rev": 0, "motivo": "Alta del proyecto", "cambios": {"campos": {k: _fuente_alta(v) for k, v in cambios.items()}}})
     assert r.status_code == 200 and r.json() == {"ok": True, "rev": 1}, r.text
     g = leer(srv, pid).json()
     for clave, valor in cambios.items():

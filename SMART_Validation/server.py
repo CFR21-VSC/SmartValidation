@@ -7799,9 +7799,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             c = _fi_edicion.validar_cuerpo(cuerpo)
             es_alta = c["base_rev"] == 0
-            motivo = _fi_esquema.validar_motivo(c["motivo"], obligatorio=not es_alta)
-            if es_alta and motivo is None:
-                motivo = "Alta del proyecto"
+            # El servidor no inventa motivos: el alta manda el suyo; el primer guardado sin motivo queda como tal, y
+            # confirmar el estado exige siempre un motivo escrito por la persona.
+            motivo = _fi_esquema.validar_motivo(c["motivo"], obligatorio=(not es_alta) or quiere_confirmar)
+            if motivo is None:
+                motivo = "Primera versión de la ficha"
         except _fi_esquema.ErrorFicha as e:
             return self._ficha_respuesta_error(e)
         ip = self._get_client_ip()

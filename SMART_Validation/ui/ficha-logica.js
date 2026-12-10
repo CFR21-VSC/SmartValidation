@@ -506,6 +506,7 @@ export function descartarCambioDe(editado, original, clave) {
 }
 
 // ---- Alta del proyecto: unica implementacion, usada por el dialogo nativo y por el asistente clasico ----
+const MOTIVO_ALTA = 'Alta del proyecto';
 const FUENTE_ALTA = { tipo: 'declarado', ref: 'Alta del proyecto' };
 
 // Clave del formulario de alta -> campo de la ficha.
@@ -547,5 +548,5 @@ export function armarFichaDeAlta(valores) {
     const t = v.trim();
     if (t) campos[campo] = { valor: t, fuente: { ...FUENTE_ALTA } };
   }
-  return Object.keys(campos).length ? { base_rev: 0, cambios: { campos } } : null;
+  return Object.keys(campos).length ? { base_rev: 0, motivo: MOTIVO_ALTA, cambios: { campos } } : null;
 }

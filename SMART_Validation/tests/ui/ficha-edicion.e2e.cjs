@@ -338,15 +338,21 @@ async function api(base, cookie, pid, cuerpo) {
     ok(cuerpoConfirmar.confirmar_estado === 'vigente' && Object.keys(cuerpoConfirmar.cambios.campos).length === 0 && Object.keys(cuerpoConfirmar.cambios.listas).length === 0, '(estado) el pedido lleva cambios vacíos y confirmar_estado');
     await a.context().close();
 
-    // ===== estado con ficha sin guardar (rev 0): confirmar no pide motivo =====
+    // ===== estado con ficha sin guardar (rev 0): confirmar pide motivo siempre =====
     const c3 = await abrir('adm');
     await abrirFicha(c3, P3);
     await c3.locator('.sv-ficha-acciones button', { hasText: 'Confirmar estado vigente' }).click();
     await dialogo(c3).waitFor();
-    ok(await dialogo(c3).locator('textarea').count() === 0, '(estado) con la ficha sin guardar no se pide motivo');
+    ok(await dialogo(c3).locator('textarea').count() === 1, '(estado) con la ficha sin guardar también se pide motivo');
+    const postsC3 = c3.posts.length;
+    await dialogo(c3).locator('button[type="submit"]').click();
+    ok((await dialogo(c3).innerText()).includes('El motivo debe tener entre 10 y 500 caracteres') && c3.posts.length === postsC3, '(estado) sin motivo no se envía');
+    await dialogo(c3).locator('textarea').fill(MOTIVO);
     await dialogo(c3).locator('button[type="submit"]').click();
     await dialogo(c3).waitFor({ state: 'detached', timeout: 15000 });
-    ok((await c3.locator('.sv-ficha-sello').innerText()).toLowerCase().includes('vigente'), '(estado) se confirma desde una ficha sin guardar');
+    ok((await c3.locator('.sv-ficha-sello').innerText()).toLowerCase().includes('vigente'), '(estado) se confirma desde una ficha sin guardar, con motivo');
+    const revC3 = await (await fetch(s.base + '/api/projects/' + P3 + '/ficha/revisiones', { headers: { Cookie: 'smart_token=' + cookies.adm } })).json();
+    ok(JSON.stringify(revC3).includes(MOTIVO) && !JSON.stringify(revC3).includes('Alta del proyecto'), '(estado) el historial lleva el motivo escrito, no «Alta del proyecto»');
     await c3.context().close();
 
     // ===== reglas del cliente: nada de texto libre en URL ni almacenamiento =====
