@@ -251,7 +251,7 @@ def test_quitar_una_fila_automatica_escribe_el_descarte_y_pone_autor_en_lo_cambi
     ids = {f["datos"]["rol"]: f["id"] for f in ef["listas"]["roles_usuarios"]}
     nueva, cambios = aplicar(ef, cuerpo(listas={"roles_usuarios": [
         {"id": ids["Operador"], "datos": {"rol": "Operador", "cantidad": 5}},
-        {"id": ids["Revisor"], "datos": {"rol": "Revisor"}}]}), propuesta=p, ahora=8.0)
+        {"id": ids["Revisor"], "datos": {"rol": "Revisor"}}]}, propuesta_hash="h"), propuesta=p, ahora=8.0)
     assert cambios == ["lista:roles_usuarios"]
     assert nueva["descartes"]["lista:roles_usuarios"] == prop_mod.huella_lista("roles_usuarios", p["listas"]["roles_usuarios"])
     filas = {f["datos"]["rol"]: f for f in nueva["listas"]["roles_usuarios"]}
@@ -271,7 +271,7 @@ def test_fila_quitada_a_mano_no_vuelve_en_la_lectura_siguiente_con_fusionar():
     leida = prop_mod.fusionar(None, p, vsr_sellado=None)
     ef = leida["efectiva"]
     quedan = [{"id": f["id"], "datos": f["datos"]} for f in ef["listas"]["roles_usuarios"] if f["datos"]["rol"] != "Gerente"]
-    guardada, _ = aplicar(ef, cuerpo(listas={"roles_usuarios": quedan}), propuesta=p)
+    guardada, _ = aplicar(ef, cuerpo(listas={"roles_usuarios": quedan}, propuesta_hash="h"), propuesta=p)
     de_nuevo = prop_mod.fusionar(guardada, p, vsr_sellado=True)
     roles = [f["datos"]["rol"] for f in de_nuevo["efectiva"]["listas"]["roles_usuarios"]]
     assert roles == ["Operador", "Revisor"] and de_nuevo["conflictos"] == []
@@ -284,7 +284,7 @@ def test_si_la_propuesta_trae_un_rol_nuevo_tras_quitar_otro_hay_conflicto_de_lis
     p = propuesta_con_roles(["Operador", "Gerente"])
     ef = prop_mod.fusionar(None, p, vsr_sellado=None)["efectiva"]
     quedan = [{"id": f["id"], "datos": f["datos"]} for f in ef["listas"]["roles_usuarios"] if f["datos"]["rol"] == "Operador"]
-    guardada, _ = aplicar(ef, cuerpo(listas={"roles_usuarios": quedan}), propuesta=p)
+    guardada, _ = aplicar(ef, cuerpo(listas={"roles_usuarios": quedan}, propuesta_hash="h"), propuesta=p)
     p2 = propuesta_con_roles(["Operador", "Gerente", "Auditor"])
     r = prop_mod.fusionar(guardada, p2, vsr_sellado=True)
     assert [c["clave"] for c in r["conflictos"]] == ["lista:roles_usuarios"]
@@ -360,3 +360,117 @@ def test_confirmar_estado_exige_vsr_sellado_y_un_estado_propuesto():
         with pytest.raises(ErrorFicha) as x:
             edicion.confirmar_estado(ef, usuario="a", ahora=1.0, vsr_sellado=vsr, estado_propuesto=prop_)
         assert x.value.campo == "confirmar_estado"
+
+
+# ---- ronda de retoques ----
+
+def test_mismo_valor_con_fuente_distinta_es_una_edicion_real():
+    ef = efectiva_con({"instalacion.planta": ("Pilar", origen("editado", None, "adm_b", 5.0))})
+    fuente = {"tipo": "documento", "ref": "SOP-7 p. 3"}
+    r = aplicar(ef, cuerpo(campos={"instalacion.planta": {"valor": "Pilar", "fuente": fuente}}), ahora=9.0)
+    assert r[0]["areas"]["instalacion"]["planta"] == {"valor": "Pilar", "origen": {"tipo": "documento", "ref": "SOP-7 p. 3", "por": "adm_a", "en": 9.0}}
+    assert r[1] == ["instalacion.planta"] and r.cambio is True
+    # misma fuente que ya tiene: no cambia nada
+    ef2 = r[0]
+    r2 = aplicar(ef2, cuerpo(campos={"instalacion.planta": {"valor": "Pilar", "fuente": fuente}}), ahora=10.0)
+    assert r2[0] == ef2 and r2[1] == [] and r2.cambio is False
+
+
+def test_fila_igual_con_fuente_distinta_cambia_su_origen():
+    ef = efectiva_con_lista("procesos", [fila_manual({"nombre": "A"}, "r0000aaaa")])
+    fuente = {"tipo": "declarado", "ref": "Cliente"}
+    r = aplicar(ef, cuerpo(listas={"procesos": [{"id": "r0000aaaa", "datos": {"nombre": "A"}, "fuente": fuente}]}), ahora=2.0)
+    assert r[0]["listas"]["procesos"][0]["origen"] == {"tipo": "declarado", "ref": "Cliente", "por": "adm_a", "en": 2.0} and r[1] == ["lista:procesos"]
+
+
+def test_tocar_la_lista_con_propuesta_exige_la_huella_vigente():
+    p = propuesta_con_roles(["Operador"])
+    ef = copy.deepcopy(p)
+    lista = {"roles_usuarios": [{"id": ef["listas"]["roles_usuarios"][0]["id"], "datos": {"rol": "Operador", "cantidad": 2}}]}
+    for ph in (None, "vieja"):
+        with pytest.raises(ErrorFicha) as x:
+            aplicar(ef, cuerpo(listas=lista, propuesta_hash=ph), propuesta=p, hash_actual="nueva")
+        assert x.value.campo == "propuesta_hash"
+    assert aplicar(ef, cuerpo(listas=lista, propuesta_hash="nueva"), propuesta=p, hash_actual="nueva").cambio is True
+    # otras listas y escalares no la piden
+    assert aplicar(ef, cuerpo(listas={"procesos": [{"id": None, "datos": {"nombre": "A"}}]}), propuesta=p).cambio is True
+
+
+def test_huella_vieja_en_el_camino_de_listas_se_rechaza():
+    p = propuesta_con_roles(["Operador"])
+    with pytest.raises(ErrorFicha) as x:
+        aplicar(esquema.ficha_vacia(), cuerpo(resoluciones={"lista:roles_usuarios": "mantener"}, propuesta_hash="vieja"),
+                conflictos=_conflicto_lista(p), propuesta=p, hash_actual="nueva")
+    assert x.value.campo == "propuesta_hash"
+
+
+def test_usar_propuesta_con_fila_automatica_renombrada_que_conserva_el_id_agrega_la_propuesta():
+    p = propuesta_con_roles(["Operador"])
+    id_auto = p["listas"]["roles_usuarios"][0]["id"]
+    ef = esquema.ficha_vacia()
+    ef["listas"]["roles_usuarios"] = [{"id": id_auto, "datos": {"rol": "Otro nombre", "cantidad": None}, "origen": origen("editado", None, "adm_b", 1.0)}]
+    r = aplicar(ef, cuerpo(resoluciones={"lista:roles_usuarios": "usar_propuesta"}, propuesta_hash="h"), conflictos=_conflicto_lista(p), propuesta=p, ahora=6.0)
+    filas = r[0]["listas"]["roles_usuarios"]
+    assert [f["datos"]["rol"] for f in filas] == ["Otro nombre", "Operador"] and filas[1]["id"] != id_auto
+    assert len({f["id"] for f in filas}) == 2 and r[1] == ["lista:roles_usuarios"] and "lista:roles_usuarios" in r[0]["descartes"]
+
+
+def test_usar_propuesta_de_lista_que_no_agrega_nada_no_escribe_descarte_ni_cambia():
+    p = propuesta_con_roles(["Operador"])
+    ef = esquema.ficha_vacia()
+    ef["listas"]["roles_usuarios"] = [fila_manual({"rol": "OPERADOR", "cantidad": 1}, "r0000aaaa")]
+    r = aplicar(ef, cuerpo(resoluciones={"lista:roles_usuarios": "usar_propuesta"}, propuesta_hash="h"), conflictos=_conflicto_lista(p), propuesta=p)
+    assert r[0] == ef and r[1] == [] and r.cambio is False
+
+
+def test_mantener_escalar_deja_cambios_vacio_pero_marca_cambio():
+    c = [{"clave": "identificacion.version_sistema", "guardado": "a", "propuesto": "b", "origen_propuesto": origen("declarado", "x")}]
+    ef = efectiva_con({"identificacion.version_sistema": ("a", origen("editado", None, "u", 1.0))})
+    r = aplicar(ef, cuerpo(resoluciones={"identificacion.version_sistema": "mantener"}, propuesta_hash="h"), conflictos=c, propuesta=prop(version="b"))
+    assert r[1] == [] and r.cambio is True and "identificacion.version_sistema" in r[0]["descartes"]
+
+
+def test_mezcla_de_mantener_y_usar_propuesta_en_claves_distintas():
+    c = [{"clave": "identificacion.version_sistema", "guardado": "a", "propuesto": "b", "origen_propuesto": origen("declarado", "x")},
+         {"clave": "instalacion.planta", "guardado": "P1", "propuesto": "P2", "origen_propuesto": origen("declarado", "y")}]
+    ef = efectiva_con({"identificacion.version_sistema": ("a", origen("editado", None, "u", 1.0)),
+                       "instalacion.planta": ("P1", origen("editado", None, "u", 1.0))})
+    r = aplicar(ef, cuerpo(resoluciones={"identificacion.version_sistema": "mantener", "instalacion.planta": "usar_propuesta"}, propuesta_hash="h"),
+                conflictos=c, propuesta=prop(version="b"), ahora=3.0)
+    assert r[0]["areas"]["identificacion"]["version_sistema"]["valor"] == "a" and r[0]["descartes"] == {"identificacion.version_sistema": huella_valor("b")}
+    assert r[0]["areas"]["instalacion"]["planta"]["valor"] == "P2" and r[1] == ["instalacion.planta"] and r.cambio is True
+
+
+def test_cambio_es_falso_sin_cambios_y_verdadero_con_cambios():
+    assert aplicar(efectiva_vacia(), cuerpo()).cambio is False
+    assert aplicar(efectiva_vacia(), cuerpo(campos={"instalacion.planta": {"valor": "P"}})).cambio is True
+
+
+def test_confirmar_estado_ya_vigente_no_reescribe_autor_y_fecha():
+    ef = efectiva_con({"mantenimiento.estado_validado": ("vigente", origen("documento", "VSR", "adm_b", 1.0))})
+    with pytest.raises(ErrorFicha) as x:
+        edicion.confirmar_estado(ef, usuario="adm_a", ahora=9.0, vsr_sellado=True, estado_propuesto={"valor": "vigente", "ref": "VSR"})
+    assert x.value.campo == "confirmar_estado" and x.value.mensaje == "ya_vigente"
+
+
+def test_fusionar_la_fila_automatica_pendiente_recupera_su_origen_si_la_propuesta_la_vuelve_a_traer():
+    p1 = propuesta_con_roles(["Operador", "Revisor"])
+    ef = prop_mod.fusionar(None, p1, vsr_sellado=None)["efectiva"]
+    # una persona cambia la cantidad de Operador: la lista queda «tocada»
+    ids = {f["datos"]["rol"]: f["id"] for f in ef["listas"]["roles_usuarios"]}
+    g, _ = aplicar(ef, cuerpo(listas={"roles_usuarios": [{"id": ids["Operador"], "datos": {"rol": "Operador", "cantidad": 3}},
+                                                          {"id": ids["Revisor"], "datos": {"rol": "Revisor"}}]}, propuesta_hash="h"), propuesta=p1)
+    sin = prop_mod.fusionar(g, propuesta_con_roles(["Operador"]), vsr_sellado=True)["efectiva"]
+    rev = next(f for f in sin["listas"]["roles_usuarios"] if f["datos"]["rol"] == "Revisor")
+    assert rev["origen"]["tipo"] == "pendiente"
+    vuelve = prop_mod.fusionar(sin, p1, vsr_sellado=True)["efectiva"]
+    rev2 = next(f for f in vuelve["listas"]["roles_usuarios"] if f["datos"]["rol"] == "Revisor")
+    assert rev2["origen"] == next(f for f in p1["listas"]["roles_usuarios"] if f["datos"]["rol"] == "Revisor")["origen"]
+
+
+def test_filas_faltantes_compara_por_nombre_sin_acentos_ni_mayusculas_y_no_por_id():
+    p = propuesta_con_roles(["Operador", "Revisión"])
+    guardadas = [{"id": p["listas"]["roles_usuarios"][0]["id"], "datos": {"rol": "Otro", "cantidad": None}},
+                 {"id": "r0000aaaa", "datos": {"rol": "REVISION", "cantidad": None}}]
+    assert [f["datos"]["rol"] for f in prop_mod.filas_faltantes("roles_usuarios", guardadas, p["listas"]["roles_usuarios"])] == ["Operador"]
+    assert prop_mod.filas_faltantes("procesos", [], p["listas"]["roles_usuarios"]) == []

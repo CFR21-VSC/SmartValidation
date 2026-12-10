@@ -96,6 +96,14 @@ def _fuente(clave, fuente):
         raise ErrorFicha(clave, e.mensaje) from None
 
 
+def _fuente_nueva(fuente, origen_actual):
+    """True si la persona declara una fuente distinta del origen que el dato ya tiene."""
+    if fuente is None:
+        return False
+    o = origen_actual if isinstance(origen_actual, dict) else {}
+    return (o.get("tipo"), o.get("ref")) != (fuente["tipo"], fuente["ref"])
+
+
 def _norm_datos(columnas, datos):
     return {c: (None if _vacio(datos.get(c)) else datos.get(c)) for c in columnas}
 
@@ -112,8 +120,10 @@ def _aplicar_campos(nueva, campos, usuario, ahora, cambiados):
         fuente = _fuente(clave, entrada.get("fuente"))
         a, k = clave.split(".")
         actual = nueva["areas"][a][k]
-        if (_vacio(valor) and _vacio(actual.get("valor"))) or valor == actual.get("valor"):
-            continue                                    # mismo valor: conserva su origen
+        if _vacio(valor) and _vacio(actual.get("valor")):
+            continue
+        if valor == actual.get("valor") and not _fuente_nueva(fuente, actual.get("origen")):
+            continue                                    # mismo valor y misma fuente: conserva su origen
         nueva["areas"][a][k] = {"valor": valor, "origen": _origen_de(fuente, usuario, ahora)}
         cambiados.append(clave)
 
@@ -153,7 +163,8 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta):
             raise ErrorFicha(campo, "Fila repetida.")
         vistos.add(fid)
         previa = actuales[fid]
-        if _norm_datos(columnas, previa.get("datos") if isinstance(previa.get("datos"), dict) else {}) == limpios:
+        if (_norm_datos(columnas, previa.get("datos") if isinstance(previa.get("datos"), dict) else {}) == limpios
+                and not _fuente_nueva(fuente, previa.get("origen"))):
             resultado.append(copy.deepcopy(previa))     # sin cambios: conserva su origen
         else:
             resultado.append({"id": fid, "datos": limpios, "origen": _origen_de(fuente, usuario, ahora)})
@@ -164,7 +175,7 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta):
         return
     nueva["listas"][nombre] = resultado
     cambiados.append(campo)
-    if (tocadas or quitadas) and nombre == _prop._LISTA_CON_PROPUESTA:
+    if (tocadas or quitadas) and nombre == _prop.LISTA_CON_PROPUESTA:
         # Ruling L: la lista pasa a estar «tocada»; la huella de lo propuesto hoy evita el conflicto permanente.
         nueva["descartes"][campo] = _prop.huella_lista(nombre, propuesta["listas"].get(nombre, []))
 
@@ -181,21 +192,21 @@ def _resolver(nueva, conflictos, resoluciones, usuario, ahora, cambiados, propue
             if decision == "mantener":
                 nueva["descartes"][clave] = _prop.huella_lista(nombre, propuestas)
                 continue
-            col = _prop._COLUMNA_NATURAL[nombre]
-            presentes = _prop._nombres(nueva["listas"][nombre], col)
             ids = {f.get("id") for f in nueva["listas"][nombre] if isinstance(f, dict)}
             agregadas = False
-            for fila in propuestas:
-                if _prop._plano(fila["datos"].get(col) or "") in presentes or fila["id"] in ids:
-                    continue
+            for fila in _prop.filas_faltantes(nombre, nueva["listas"][nombre], propuestas):
                 org = copy.deepcopy(fila["origen"])
                 org["por"], org["en"] = usuario, ahora
-                nueva["listas"][nombre].append({"id": fila["id"], "datos": copy.deepcopy(fila["datos"]), "origen": org})
+                fid = fila["id"]
+                while fid in ids:                       # p. ej. una fila renombrada que conserva el id
+                    fid = esquema.nuevo_id_fila()
+                ids.add(fid)
+                nueva["listas"][nombre].append({"id": fid, "datos": copy.deepcopy(fila["datos"]), "origen": org})
                 agregadas = True
             if len(nueva["listas"][nombre]) > esquema.MAX_FILAS:
                 raise ErrorFicha(clave, "Demasiadas filas.")
-            nueva["descartes"][clave] = _prop.huella_lista(nombre, propuestas)
             if agregadas:
+                nueva["descartes"][clave] = _prop.huella_lista(nombre, propuestas)
                 cambiados.append(clave)
             continue
         a, k = clave.split(".")
@@ -208,10 +219,23 @@ def _resolver(nueva, conflictos, resoluciones, usuario, ahora, cambiados, propue
             cambiados.append(clave)
 
 
+class _Resultado(tuple):
+    """(ficha_nueva, campos_cambiados) con el atributo `cambio`: True si la ficha difiere de la recibida,
+    incluso cuando solo cambiaron los `descartes` (p. ej. una resolucion «mantener»)."""
+
+    def __new__(cls, ficha, cambiados, cambio):
+        r = super().__new__(cls, (ficha, cambiados))
+        r.cambio = cambio
+        return r
+
+
 def aplicar(efectiva: dict, conflictos: list, cuerpo: dict, *, usuario: str, ahora: float,
             es_alta: bool, propuesta: dict, propuesta_hash_actual: str) -> tuple:
     """Devuelve (ficha_nueva, campos_cambiados). No muta `efectiva`. Lanza ErrorFicha(campo, mensaje).
 
+    El resultado se desempaqueta como (ficha, campos_cambiados) y trae `.cambio` (bool: la ficha cambio, aunque
+    sea solo en `descartes`). Si el cuerpo trae resoluciones o toca la lista con propuesta (`roles_usuarios`),
+    `propuesta_hash` es obligatorio y debe ser el vigente (ErrorFicha("propuesta_hash")).
     `propuesta` es la ficha propuesta (`armar_propuesta(...)["ficha"]`), no el resultado completo.
     `es_alta` no cambia el origen (solo gobierna, en la ruta, si el motivo es obligatorio): sin fuente declarada
     el origen es `editado` con `ref` None; el alta manda su fuente explicita. `confirmar_estado` del cuerpo
@@ -222,7 +246,8 @@ def aplicar(efectiva: dict, conflictos: list, cuerpo: dict, *, usuario: str, aho
     for clave in resoluciones:
         if clave in campos or (clave.startswith("lista:") and clave[len("lista:"):] in listas):
             raise ErrorFicha("resoluciones", "Un dato no puede cambiarse y resolverse a la vez.")
-    if resoluciones and c["propuesta_hash"] != propuesta_hash_actual:
+    toca_automatica = _prop.LISTA_CON_PROPUESTA in listas
+    if (resoluciones or toca_automatica) and c["propuesta_hash"] != propuesta_hash_actual:
         raise ErrorFicha("propuesta_hash", "La propuesta cambio mientras se editaba.")
     nueva = copy.deepcopy(efectiva)
     nueva.setdefault("descartes", {})
@@ -231,7 +256,7 @@ def aplicar(efectiva: dict, conflictos: list, cuerpo: dict, *, usuario: str, aho
     for nombre, filas in listas.items():
         _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta)
     _resolver(nueva, conflictos, resoluciones, usuario, ahora, cambiados, propuesta)
-    return nueva, cambiados
+    return _Resultado(nueva, cambiados, nueva != efectiva)
 
 
 def confirmar_estado(efectiva: dict, *, usuario: str, ahora: float, vsr_sellado, estado_propuesto) -> dict:
@@ -239,6 +264,8 @@ def confirmar_estado(efectiva: dict, *, usuario: str, ahora: float, vsr_sellado,
     if (vsr_sellado is not True or not isinstance(estado_propuesto, dict)
             or estado_propuesto.get("valor") != "vigente" or not isinstance(estado_propuesto.get("ref"), str)):
         raise ErrorFicha("confirmar_estado", "vsr_no_sellado")
+    if efectiva["areas"]["mantenimiento"]["estado_validado"].get("valor") == "vigente":
+        raise ErrorFicha("confirmar_estado", "ya_vigente")
     nueva = copy.deepcopy(efectiva)
     nueva["areas"]["mantenimiento"]["estado_validado"] = {
         "valor": "vigente", "origen": origen("documento", estado_propuesto["ref"], usuario, ahora)}

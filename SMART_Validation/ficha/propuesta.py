@@ -13,8 +13,8 @@ from .extractores import _plano, criticidad_hlra, roles_urs
 
 ESTADOS_FIRMA = ("aprobado", "en_aprobacion", "en_revision", "no_enviado")
 _ALOJAMIENTO = {"on-premise": "local", "cloud": "nube_proveedor", "hybrid": "hibrido", "standalone": "otro"}
-_COLUMNA_NATURAL = {"roles_usuarios": "rol"}      # columna que identifica una fila de lista con propuesta
-_LISTA_CON_PROPUESTA = "roles_usuarios"
+COLUMNA_NATURAL = {"roles_usuarios": "rol"}      # columna que identifica una fila de lista con propuesta
+LISTA_CON_PROPUESTA = "roles_usuarios"
 _CON_FUENTE = esquema.FUENTE_TIPOS                # prueba, documento, declarado
 _REF_DATOS = "Datos del proyecto"
 
@@ -212,7 +212,7 @@ def armar_propuesta(entrada: dict) -> dict:
 
 def huella_lista(nombre: str, filas) -> str:
     """Huella de una lista con propuesta: sus claves naturales (para roles, los nombres) en orden, sin ids ni tiempos."""
-    col = _COLUMNA_NATURAL.get(nombre)
+    col = COLUMNA_NATURAL.get(nombre)
     return huella_valor([_dict(_dict(f).get("datos")).get(col) for f in _lista(filas)])
 
 
@@ -223,8 +223,8 @@ def huella_propuesta(ficha_propuesta: dict) -> str:
     for a, datos in sorted(_dict(f.get("areas")).items()):
         areas[a] = {k: [_dict(d).get("valor"), _dict(_dict(d).get("origen")).get("tipo"), _dict(_dict(d).get("origen")).get("ref")]
                     for k, d in sorted(_dict(datos).items())}
-    listas = {n: [[_dict(x.get("datos")).get(_COLUMNA_NATURAL.get(n)), _dict(x.get("origen")).get("ref")] for x in _lista(filas) if isinstance(x, dict)]
-              for n, filas in sorted(_dict(f.get("listas")).items()) if n in _COLUMNA_NATURAL}
+    listas = {n: [[_dict(x.get("datos")).get(COLUMNA_NATURAL.get(n)), _dict(x.get("origen")).get("ref")] for x in _lista(filas) if isinstance(x, dict)]
+              for n, filas in sorted(_dict(f.get("listas")).items()) if n in COLUMNA_NATURAL}
     return huella_valor({"areas": areas, "listas": listas})
 
 
@@ -255,6 +255,24 @@ def _fila_automatica(fila):
 def _nombres(filas, col):
     return {_plano(_dict(_dict(f).get("datos")).get(col)) for f in _lista(filas)
             if isinstance(_dict(_dict(f).get("datos")).get(col), str)}
+
+
+def filas_faltantes(nombre: str, guardadas, propuestas) -> list:
+    """Filas propuestas que la lista guardada no tiene. Una fila «falta» por su clave natural (para roles, el
+    nombre sin acentos ni mayusculas), nunca por su id. Unica definicion: la usan `fusionar` y `edicion`."""
+    col = COLUMNA_NATURAL.get(nombre)
+    if col is None:
+        return []
+    presentes = _nombres(guardadas, col)
+    vistos, faltan = set(), []
+    for f in _lista(propuestas):
+        v = _dict(_dict(f).get("datos")).get(col)
+        clave = _plano(v) if isinstance(v, str) else None
+        if clave is None or clave in presentes or clave in vistos:
+            continue
+        vistos.add(clave)
+        faltan.append(f)
+    return faltan
 
 
 def fusionar(guardada, ficha_propuesta: dict, *, vsr_sellado) -> dict:
@@ -294,14 +312,14 @@ def fusionar(guardada, ficha_propuesta: dict, *, vsr_sellado) -> dict:
                                "origen_propuesto": copy.deepcopy(dato_p["origen"])})
 
     # Firmas sin dato (vsr_sellado None): una propuesta vacia no prueba nada; una con filas si.
-    conocida = vsr_sellado is not None or bool(efectiva["listas"][_LISTA_CON_PROPUESTA])
+    conocida = vsr_sellado is not None or bool(efectiva["listas"][LISTA_CON_PROPUESTA])
     for nombre in esquema.catalogo()["listas"]:
         filas_g = [f for f in _lista(g_listas.get(nombre)) if isinstance(f, dict)]
-        if nombre != _LISTA_CON_PROPUESTA:
+        if nombre != LISTA_CON_PROPUESTA:
             efectiva["listas"][nombre] = copy.deepcopy(filas_g)
             continue
         propuestas = efectiva["listas"][nombre]
-        col = _COLUMNA_NATURAL[nombre]
+        col = COLUMNA_NATURAL[nombre]
         tocada = ("lista:" + nombre) in descartes or any(not _fila_automatica(f) for f in filas_g)
         if not tocada and conocida:
             continue                                   # se reemplaza por la propuesta (tambien vacia)
@@ -311,10 +329,17 @@ def fusionar(guardada, ficha_propuesta: dict, *, vsr_sellado) -> dict:
                 avisos.append("sin_firmas")
             continue
         en_propuesta = _nombres(propuestas, col)
+        por_nombre = {_plano(_dict(f.get("datos")).get(col)): f for f in propuestas
+                      if isinstance(_dict(f.get("datos")).get(col), str)}
         for fila in efectiva["listas"][nombre]:
-            if _fila_automatica(fila) and _plano(_dict(fila.get("datos")).get(col) or "") not in en_propuesta:
+            if not _fila_automatica(fila):
+                continue
+            clave = _plano(_dict(fila.get("datos")).get(col) or "")
+            if clave not in en_propuesta:
                 fila["origen"] = origen("pendiente")   # la fuente ya no la trae: deja de contar como comprobada
-        if _nombres(propuestas, col) - _nombres(filas_g, col) \
+            elif _dict(fila.get("origen")).get("tipo") == "pendiente":
+                fila["origen"] = copy.deepcopy(por_nombre[clave]["origen"])   # la fuente la vuelve a traer
+        if filas_faltantes(nombre, filas_g, propuestas) \
                 and descartes.get("lista:" + nombre) != huella_lista(nombre, propuestas):
             conflictos.append({"clave": "lista:" + nombre,
                                "guardado": [copy.deepcopy(f.get("datos")) for f in filas_g],
