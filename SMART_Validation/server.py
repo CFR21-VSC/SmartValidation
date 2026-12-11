@@ -3103,16 +3103,18 @@ def _involucrados_leer(crudo) -> list:
     return out
 
 
-def _personal_firmantes_sellados(db, proj_id: str):
+def _personal_firmantes_sellados(db, proj_id: str, estados=None):
     """(disponible, entradas): firmantes sellados de documentos APROBADOS cuyo tipo tiene un solo documento en Validation.
-    Misma regla que /people-book (esa ruta usa esta funcion). Cualquier duda -> (False, [])."""
+    Misma regla que /people-book (esa ruta usa esta funcion). Cualquier duda -> (False, []).
+    `estados` (opcional): el resultado de `_firma_estados` ya consultado en este mismo pedido para los mismos tipos de
+    documento; evita consultar a Firmas otra vez. Sin el, se consulta (comportamiento de siempre)."""
     try:
         rows = db.execute("SELECT doc_type FROM documents WHERE project_id=?", (proj_id,)).fetchall()
         por_tipo: dict = {}
         for r in rows:
             k = str(r["doc_type"] or "").upper()
             por_tipo[k] = por_tipo.get(k, 0) + 1
-        est = _firma_estados(proj_id, list(por_tipo))
+        est = estados if estados is not None else _firma_estados(proj_id, list(por_tipo))
         if not est["disponible"]:
             return False, []
         aprobados = {t for t, e in est["documentos"].items()
@@ -7612,7 +7614,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         """Junta lo que el proyecto ya sabe (solo lectura): {entrada, firmas, vsr_sellado}. Cualquier excepcion sube
         al manejador, que responde 500 sin detalle. No registra nombres de personas ni textos del proyecto."""
         fila = db.execute(
-            f"SELECT name, system_name, system_type, cliente, {_pcode_sel()}snapshot_json FROM projects WHERE id = ?",
+            f"SELECT name, system_name, system_type, cliente, {_pcode_sel()}snapshot_json, gamp_category, gamp_origen, "
+            "gamp_decidida_por, gamp_decidida_en FROM projects WHERE id = ?",
             (proj_id,)).fetchone()
         if fila is None:
             raise LookupError("proyecto")
@@ -7635,13 +7638,13 @@ class SyncHandler(BaseHTTPRequestHandler):
         firmas = _firma_estados(proj_id, sorted({d["doc_type"] for d in docs}))
         firmantes = []
         if firmas["disponible"]:
-            ok_firmantes, firmantes = _personal_firmantes_sellados(db, proj_id)
+            ok_firmantes, firmantes = _personal_firmantes_sellados(db, proj_id, estados=firmas)
             if not ok_firmantes:
                 firmantes = []
         pruebas = [{"test_id": r["test_id"], "status": r["status"], "finalized": r["finalized"]} for r in db.execute(
             "SELECT test_id, status, finalized FROM test_executions WHERE project_id = ?", (proj_id,)).fetchall()]
         entrada = {"proyecto": proyecto, "system_info": info if isinstance(info, dict) else {},
-                   "categoria": _ag_proyecto.categoria_vigente(db, proj_id),
+                   "categoria": _ag_proyecto.categoria_vigente(db, proj_id, fila),
                    "firmas": {"disponible": bool(firmas["disponible"]),
                               "documentos": {t: {"estado": e.get("estado"), "sealed_at": e.get("sealed_at")}
                                              for t, e in firmas["documentos"].items()}},

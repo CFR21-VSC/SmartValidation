@@ -1066,3 +1066,54 @@ def test_solo_se_verifica_la_fuente_de_lo_que_cambia_y_el_alta_declarada_no_se_a
     assert r.status_code == 200, r.text
     d = dato(leer(s, pid).json()["ficha"], "instalacion", "planta")
     assert d["origen"]["ref"] == "Libre sin codigo"
+
+
+# ------------------------------------------------------------------ una lectura del snapshot y una consulta a Firmas por pedido
+class _DbContador:
+    """Envoltorio de una base SQLite que cuenta las consultas que leen el snapshot del proyecto."""
+
+    def __init__(self, con):
+        self._con = con
+        self.lecturas_snapshot = 0
+
+    def execute(self, sql, params=()):
+        if "snapshot_json" in sql:
+            self.lecturas_snapshot += 1
+        return self._con.execute(sql, params)
+
+
+def _base_en_memoria():
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.executescript("""
+        CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, system_name TEXT, system_type TEXT, cliente TEXT, code TEXT,
+            snapshot_json TEXT, gamp_category TEXT, gamp_origen TEXT, gamp_decidida_por TEXT, gamp_decidida_en TEXT);
+        CREATE TABLE documents (id TEXT PRIMARY KEY, project_id TEXT, doc_type TEXT, code TEXT, title TEXT, version INTEGER,
+            rev INTEGER, json_data TEXT);
+        CREATE TABLE test_executions (id TEXT PRIMARY KEY, project_id TEXT, test_id TEXT, status TEXT, finalized INTEGER);
+        INSERT INTO projects (id, name, system_name, system_type, cliente, code, snapshot_json)
+            VALUES ('p1', 'P', 'S', 'T', 'C', 'X-1', '{"systemInfo": {"categoriaGamp": "4"}}');
+        INSERT INTO documents VALUES ('d1', 'p1', 'URS', 'URS-001', 'URS', 1, 1, NULL);
+        INSERT INTO test_executions VALUES ('e1', 'p1', 'TC-OQ-001', 'pass', 0);
+    """)
+    return con
+
+
+def test_reunir_lee_una_vez_el_snapshot_y_consulta_una_vez_a_firmas_sin_cache_entre_pedidos(monkeypatch):
+    import server
+    llamadas = []
+
+    def firmas_doble(proj_id, fresh=False):
+        llamadas.append(proj_id)
+        return {"URS": {"estado": "aprobado", "sealed_at": "2026-01-01T00:00:00Z", "signers_total": 1, "signers_signed": 1}}
+
+    monkeypatch.setattr(server, "_firma_remoto", firmas_doble)
+    monkeypatch.setattr(server, "_bridge_get_sealed_signers", lambda proj_id: [])
+    monkeypatch.setattr(server, "_HAS_PROJECT_CODE", True)
+    db = _DbContador(_base_en_memoria())
+    entrada = server.SyncHandler._ficha_reunir(None, db, "p1")
+    assert llamadas == ["p1"] and db.lecturas_snapshot == 1
+    assert entrada["firmas"]["disponible"] is True and entrada["firmas"]["documentos"]["URS"]["estado"] == "aprobado"
+    assert entrada["categoria"]["vigente"] is not None
+    server.SyncHandler._ficha_reunir(None, db, "p1")        # otro pedido: vuelve a leer y a consultar (nada se guarda entre pedidos)
+    assert llamadas == ["p1", "p1"] and db.lecturas_snapshot == 2

@@ -136,10 +136,13 @@ def categoria_en_vigor(columna, origen, snapshot):
     return valor_vigente(columna)
 
 
-def categoria_vigente(db, project_id: str) -> dict:
-    """Solo lectura: la categoría en vigor y su decisión. No toca la base."""
-    fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en, snapshot_json "
-                      "FROM projects WHERE id = ?", (project_id,)).fetchone()
+def categoria_vigente(db, project_id: str, fila=None) -> dict:
+    """Solo lectura: la categoría en vigor y su decisión. No toca la base. Con `fila` (una fila de `projects` que ya
+    trae gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en y snapshot_json, leída en este mismo pedido)
+    no vuelve a leer el proyecto."""
+    if fila is None:
+        fila = db.execute("SELECT gamp_category, gamp_origen, gamp_decidida_por, gamp_decidida_en, snapshot_json "
+                          "FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not fila:
         return {"vigente": None, "origen": None, "decidida_por": None, "decidida_en": None}
     return {"vigente": categoria_en_vigor(fila["gamp_category"], fila["gamp_origen"], fila["snapshot_json"]),
