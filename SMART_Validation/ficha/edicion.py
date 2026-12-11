@@ -114,8 +114,11 @@ _SEPARADORES = " ,;:(/"
 _MIN_PREFIJO = 3     # un codigo mas corto solo vale por igualdad exacta (no presta referencias por prefijo)
 
 
-def _clave_codigo(texto):
+def clave_codigo(texto):
     return unicodedata.normalize("NFKC", " ".join(texto.split())).casefold() if isinstance(texto, str) else ""
+
+
+_clave_codigo = clave_codigo
 
 
 class Conocidos:

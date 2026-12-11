@@ -681,7 +681,7 @@ def _sql_seguro(nodo):
     sql = nodo.args[0]
     if isinstance(sql, ast.Constant) and isinstance(sql.value, str):
         return True
-    if isinstance(sql, ast.Name) and sql.id == "_DDL":   # DDL fijo del modulo, sin valores variables
+    if isinstance(sql, ast.Name) and sql.id in ("_DDL", "_INSERTAR"):   # SQL fijo del modulo, sin valores variables
         return True
     if isinstance(sql, ast.JoinedStr):   # f-string: solo listas de columnas constantes o marcas "?"
         return all(ast.unparse(v.value) in _PERMITIDOS_F for v in sql.values if isinstance(v, ast.FormattedValue))
@@ -693,6 +693,7 @@ def test_todo_el_sql_nuevo_esta_parametrizado():
     leidas = 0
     for ruta, solo in ((base / "agentes" / "bitacora.py", None),
                        (base / "agentes" / "proyecto.py", None),
+                       (base / "agentes" / "lector_documentos.py", None),
                        (SERVER_PY, ("_api_agente_clasificador_gamp", "_auditar_corrida", "_api_agentes_corridas", "_api_agentes_corrida_uno", "_api_agente_decision", "_api_agente_categoria",
                                   "_api_proyecto_descripcion_get", "_api_proyecto_descripcion_put"))):
         arbol = ast.parse(ruta.read_text(encoding="utf-8"))
