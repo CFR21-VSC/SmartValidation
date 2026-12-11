@@ -1,0 +1,91 @@
+"""Borrar un proyecto borra sus corridas de agentes (agent_runs); la auditoria no se toca nunca."""
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _permisos_helper import cookie_para, sembrar_proyecto, sembrar_usuario
+from agentes import bitacora
+from test_hallazgos_servidor import Srv
+
+SECRET = "t" * 40
+P = "proj_1900000401_aaaaaa"
+Q = "proj_1900000402_bbbbbb"
+MARCA = "TEXTO-SECRETO-DEL-SISTEMA"
+
+
+class Ent:
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp(prefix="sv_borra_ag_")
+        self.srv = Srv(self.tmp, AUTH_SECRET_KEY=SECRET)
+        self.db = self.srv.db_path
+        sembrar_usuario(self.db, "sup", "admin", superadmin=True)
+        for p in (P, Q):
+            sembrar_proyecto(self.db, p, "Proyecto " + p[-6:])
+
+    def con(self):
+        c = sqlite3.connect(self.db, timeout=10, isolation_level=None)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def llamar(self, usuario, metodo, ruta):
+        h = {"Cookie": "smart_token=" + cookie_para(self.db, SECRET, usuario)["smart_token"]}
+        return requests.request(metodo, self.srv.base + ruta, headers=h, allow_redirects=False, timeout=40)
+
+    def n(self, sql, *a):
+        c = self.con()
+        try:
+            return c.execute(sql, a).fetchone()[0]
+        finally:
+            c.close()
+
+    def sembrar_corridas(self, proyecto, cuantas):
+        salida = {"estado": "BORRADOR_PENDIENTE_QA", "resultado": "propuesta", "categoria_propuesta": "4",
+                  "respuestas": [{"pregunta_id": "Q1", "opcion": "software", "fundamento": MARCA, "cita": "c"}],
+                  "error": None,
+                  "uso": {"modelo": "simulado", "proveedor": "simulado", "version_prompt": "abc123abc123",
+                          "version_guia": "g", "tokens_entrada": 10, "tokens_salida": 5, "costo_usd": 0.0,
+                          "latencia_ms": 1, "intentos": 1}}
+        c = self.con()
+        try:
+            for _ in range(cuantas):
+                bitacora.registrar(c, agente="clasificador_gamp", project_id=proyecto, usuario="sup",
+                                   entrada=MARCA, salida=salida)
+                c.execute("INSERT INTO audit_events (project_id, username, action, detail, created_at) "
+                          "VALUES (?, 'sup', 'agente_corrida', 'corrida de prueba', ?)", (proyecto, time.time()))
+        finally:
+            c.close()
+
+
+@pytest.fixture(scope="module")
+def ent():
+    e = Ent()
+    yield e
+    e.srv.stop()
+    shutil.rmtree(e.tmp, ignore_errors=True)
+
+
+def test_borrar_el_proyecto_borra_sus_corridas_y_no_las_de_otro(ent):
+    ent.sembrar_corridas(P, 2)
+    ent.sembrar_corridas(Q, 1)
+    assert ent.n("SELECT COUNT(*) FROM agent_runs WHERE project_id=?", P) == 2
+    r = ent.llamar("sup", "DELETE", f"/api/projects/{P}")
+    assert r.status_code == 200, r.text
+    assert ent.n("SELECT COUNT(*) FROM agent_runs WHERE project_id=?", P) == 0
+    assert ent.n("SELECT COUNT(*) FROM agent_runs WHERE project_id=?", Q) == 1
+    det = ent.n("SELECT detail FROM audit_events WHERE action='project_delete' ORDER BY id DESC LIMIT 1")
+    assert "2 corridas de agentes" in det
+    assert MARCA not in det
+
+
+def test_la_auditoria_de_las_corridas_no_se_borra(ent):
+    # P ya se borro en la prueba anterior: sus eventos agente_corrida siguen en audit_events
+    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action='agente_corrida'", P) == 2
+    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action='agente_corrida'", Q) == 1

@@ -5546,7 +5546,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                                     ("sesiones moviles", "sync_sessions"), ("fotos del celular", "mobile_photos"),
                                     ("ultimo proyecto", "user_last_project"),
                                     ("dictamenes confirmados", "dictamen_confirmaciones"),
-                                    ("revisiones de la ficha", "ficha_revisiones")):
+                                    ("revisiones de la ficha", "ficha_revisiones"),
+                                    ("corridas de agentes", "agent_runs")):
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
                 db.execute(f"DELETE FROM {tabla} WHERE project_id=?", (proj_id,))
