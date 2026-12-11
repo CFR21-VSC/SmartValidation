@@ -20,6 +20,7 @@ let oyentesActividad = [];
 let oyenteEstado = null;
 let oyentesFlotante = [];
 let oyentesDescarga = [];
+let oyentesFicha = [];
 let textoAbriendo = null;
 let relojLento = null;
 let seccionPedida = null; // seccion del marco que la clasica debe mostrar (se reaplica si la clasica se recarga)
@@ -34,6 +35,11 @@ export function estadoClasica() { return estado; }
 export function alPedidoFlotante(fn) { oyentesFlotante.push(fn); }
 // La clasica se esta descargando (recarga o cierre): sus ventanas flotantes quedarian huerfanas.
 export function alDescargarClasica(fn) { oyentesDescarga.push(fn); }
+// La clasica avisa que la ficha de un proyecto cambio (fn(projectId)). Devuelve la funcion que quita el oyente.
+export function alFichaCambiada(fn) {
+  oyentesFicha.push(fn);
+  return () => { oyentesFicha = oyentesFicha.filter((f) => f !== fn); };
+}
 // Responde a la clasica con un mensaje de la lista cerrada de la barra flotante (solo ordenes y estado, nunca datos).
 export function responderFlotante(ok, motivo) {
   try { if (marco && marco.contentWindow) marco.contentWindow.postMessage({ sv: 'captura-flotante-resultado', ok: ok === true, motivo: ok === true ? '' : String(motivo || 'error') }, location.origin); } catch (_) { /* la clasica ya no esta */ }
@@ -68,6 +74,11 @@ window.addEventListener('message', (e) => {
   const datos = e.data;
   if (datos && datos.sv === 'actividad') { oyentesActividad.forEach((f) => f()); return; }
   if (datos && datos.sv === 'captura-flotante') { oyentesFlotante.forEach((f) => f(datos)); return; }
+  if (datos && datos.sv === 'ficha-cambio') {
+    // Solo importa el id (una cadena corta): el aviso no trae datos de la ficha y nada de lo que trae se usa para armar HTML, direcciones ni codigo.
+    if (typeof datos.projectId === 'string' && datos.projectId.length > 0 && datos.projectId.length <= 100) oyentesFicha.slice().forEach((f) => f(datos.projectId));
+    return;
+  }
   if (!datos || datos.sv !== 'legacy-ready') return;
   aplicarSeccion();
   marcar('listo');

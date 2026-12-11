@@ -2,6 +2,7 @@
 // Todo dato entra como nodo de texto. Los permisos que llegan en la respuesta solo se muestran: el servidor decide.
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
+import { alFichaCambiada } from '../legacy-frame.js';
 import { abrirDialogo, campoEtiquetado, nuevoId } from '../dialogo.js';
 import { formatearFecha } from './proyectos.js';
 import {
@@ -668,6 +669,26 @@ export async function renderFicha(ctx) {
       }
     });
   }
+
+  // La clasica avisa (solo con el id del proyecto) que la ficha cambio, por ejemplo al dar de alta un manual desde el panel de agentes.
+  const AVISO_CAMBIO = 'La ficha cambió desde el panel de agentes.';
+  const AVISO_CAMBIO_EDICION = AVISO_CAMBIO + ' Al guardar vas a ver qué cambió.';
+  const quitarAviso = alFichaCambiada((pid) => {
+    if (pid !== ctx.proyectoId || !vivo()) return;
+    if (S.modo === 'edicion') {
+      // Sin recargar: lo tecleado se conserva y el guardado ya detecta el cambio con la version.
+      if (S.notas.some((n) => n.texto === AVISO_CAMBIO_EDICION)) return;
+      S.notas.push({ tono: 'atencion', texto: AVISO_CAMBIO_EDICION });
+      const previa = cuerpo.querySelector('.sv-ficha-notas');
+      const nueva = notasNodos();
+      if (previa && nueva) previa.replaceWith(nueva);
+      else if (nueva) cuerpo.insertBefore(nueva, cuerpo.children[1] || null);
+      return;
+    }
+    S.notas = [{ texto: AVISO_CAMBIO, tono: '' }];
+    cargar();
+  });
+  if (ctx.senal) ctx.senal.addEventListener('abort', quitarAviso, { once: true });
 
   await cargar();
   return titulo;

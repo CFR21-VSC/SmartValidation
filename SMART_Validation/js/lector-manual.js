@@ -288,6 +288,13 @@
     const estadoDe = function (r) { return r ? r.status : null; };
     const datosDe = function (r) { return r ? r.data : null; };
 
+    /** Avisa a la ventana de arriba (el marco nuevo) que la ficha del proyecto cambió. Solo lleva el id del proyecto, y solo al mismo origen. */
+    function avisarFichaCambiada(pid) {
+        try {
+            if (window.parent && window.parent !== window) window.parent.postMessage({ sv: 'ficha-cambio', projectId: String(pid) }, location.origin);
+        } catch (e) { /* sin marco que avisar: la ficha se relee al entrar a la sección */ }
+    }
+
     /** GET /ficha, arma el cuerpo y POST /ficha. Con 409 revision_cambio se reintenta una sola vez con un GET nuevo. */
     async function altaEnFicha(pid, doc, motivo) {
         for (let intento = 0; intento < 2; intento++) {
@@ -296,7 +303,7 @@
             const cuerpo = cuerpoAltaFicha(g.data, doc, motivo);
             if (cuerpo === null) return { ok: true };
             const p = await pedirFicha(pid, 'POST', cuerpo);
-            if (esOk(p)) return { ok: true };
+            if (esOk(p)) { avisarFichaCambiada(pid); return { ok: true }; }
             if (p && p.status === 409 && p.data && p.data.reason === 'revision_cambio' && intento === 0) continue;
             return { ok: false, mensaje: mensajeLector(estadoDe(p), datosDe(p)) };
         }

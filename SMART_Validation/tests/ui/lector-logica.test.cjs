@@ -92,8 +92,37 @@ if (typeof F.validarFormulario === 'function') {
   ok(F.fechaCorta(0) === '' && /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(F.fechaCorta(1790000000)), 'fecha corta de segundos epoch');
 }
 
+// avisarFichaCambiada: único canal hacia la ficha del marco nuevo. Se ejecuta con un window y un location falsos.
+{
+  let avisar = null;
+  try {
+    const cod = extraerDeArchivo(RUTA, ['avisarFichaCambiada']);
+    avisar = new Function('window', 'location', cod + '\nreturn avisarFichaCambiada;');
+    avisar({}, {});
+    ok(cod.length > 0, 'se puede extraer avisarFichaCambiada de js/lector-manual.js');
+  } catch (e) { avisar = null; ok(false, 'se puede extraer avisarFichaCambiada (' + e.message + ')'); }
+  if (avisar) {
+    const llamadas = [];
+    const padre = { postMessage: (m, o) => llamadas.push([m, o]) };
+    const dentro = { parent: padre };
+    avisar(dentro, { origin: 'http://127.0.0.1:5555' })('P1');
+    ok(llamadas.length === 1 && eq(llamadas[0][0], { sv: 'ficha-cambio', projectId: 'P1' }) && llamadas[0][1] === 'http://127.0.0.1:5555', 'con marco padre: postMessage con { sv, projectId } y el origen propio');
+    ok(llamadas[0][1] !== '*' && eq(Object.keys(llamadas[0][0]).sort(), ['projectId', 'sv']), 'el destino nunca es * y el mensaje no lleva datos de la ficha');
+    avisar(dentro, { origin: 'http://127.0.0.1:5555' })(77);
+    ok(llamadas.length === 2 && llamadas[1][0].projectId === '77', 'el id del proyecto viaja como cadena');
+    const solo = { postMessage: () => llamadas.push(['solo']) };
+    solo.parent = solo;
+    avisar(solo, { origin: 'http://127.0.0.1:5555' })('P1');
+    ok(llamadas.length === 2, 'sin marco padre (parent === window) no llama a postMessage');
+    const roto = { parent: { postMessage: () => { throw new Error('x'); } } };
+    let lanzo = false;
+    try { avisar(roto, { origin: 'http://127.0.0.1:5555' })('P1'); } catch (_) { lanzo = true; }
+    ok(!lanzo, 'si postMessage falla, el aviso no rompe el alta');
+  }
+}
+
 ok(fs.existsSync(RUTA) && A.archivosLimpios(['js/lector-manual.js', 'js/agents-panel.js']).length === 0, 'archivos limpios (sin innerHTML, estilos en línea, manejadores ni colores literales)');
 ok(fuenteLectorManual.length > 0 && !/console\.|localStorage|sessionStorage|indexedDB/.test(fuenteLectorManual), 'sin consola ni almacenamiento del navegador');
-ok(fuenteLectorManual.length > 0 && !/\beval\s*\(|new Function|document\.write|\.href\s*=|location\./.test(fuenteLectorManual), 'sin eval, new Function ni navegación armada');
+ok(fuenteLectorManual.length > 0 && !/\beval\s*\(|new Function|document\.write|\.href\s*=|location\.(?!origin\b)/.test(fuenteLectorManual), 'sin eval, new Function ni navegación armada');
 console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
 process.exit(fallos ? 1 : 0);
