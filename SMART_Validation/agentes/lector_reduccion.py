@@ -128,6 +128,22 @@ def _termina_en_numero(t: str) -> bool:
     return previo.isspace() or (previo == "." and j >= 2 and t[j - 2] == ".")
 
 
+def _con_guia_de_indice(t: str) -> bool:
+    """Termina en numero de pagina (1 a 4 cifras) precedido por una guia de 3 o mas puntos (seguidos, separados por
+    espacios o como «…»). Recorrido lineal desde el final, sin expresiones regulares."""
+    j = len(t)
+    while j > 0 and len(t) - j < 5 and t[j - 1] in _DIGITOS:
+        j -= 1
+    if not 1 <= len(t) - j <= 4:
+        return False
+    guia = 0
+    while j > 0 and t[j - 1] in ". …":
+        j -= 1
+        c = t[j]
+        guia += 1 if c == "." else 3 if c == "…" else 0
+    return guia >= 3
+
+
 class _Sec:
     __slots__ = ("g0", "g1", "titulo", "base", "numero", "fuente", "nlin", "car", "siempre", "motivo", "sc", "puntaje", "elegida", "i")
 
@@ -197,7 +213,7 @@ def reducir(entrada: dict) -> dict:
         if not 3 <= len(t) <= MAX_TITULO or t[-1] in ".,;" or not any(c.isalpha() for c in t):
             return False
         k = t.lower()
-        if k in repetidos or _RE_PAGINA.match(k) or _termina_en_numero(t):     # encabezado repetido, «Página N» o linea de indice
+        if k in repetidos or _RE_PAGINA.match(k) or _con_guia_de_indice(t):     # encabezado repetido, «Página N» o linea de indice
             return False
         h = alturas[g]
         m = _RE_NUM.match(t)

@@ -426,3 +426,11 @@ def test_el_texto_del_documento_no_sale_en_ninguna_parte_de_la_salida_salvo_titu
     r = reducir(doc(pag(1, ("Presentación", 16), (canario, 10), *relleno(10)), pag(2, *relleno(10)), pag(3, ("Roles", 16), *relleno(10)),
                     pag(4, ("Cierre", 16), *relleno(10))))
     assert canario not in json.dumps(r, ensure_ascii=False)      # la salida lleva posiciones, titulos y numeros: no el cuerpo
+
+
+def test_solo_la_linea_de_indice_con_guia_de_puntos_deja_de_ser_titulo():
+    for indice in ("1.1 Tema ..... 3", "1.1 Tema . . . . 3", "1.1 Tema … 12", "1.1 Tema.....7"):
+        r = reducir(doc(pag(1, *relleno(3), (indice, 10), *relleno(1), ("1.2 Otro ..... 4", 10), *relleno(1), ("1.3 Y otro ..... 5", 10), *relleno(3))))
+        assert r["particion"] == "bloques", indice
+    r = reducir(doc(pag(1, *relleno(3), ("Capítulo 1", 16), *relleno(3), ("2.3 Requisitos de la Parte 11", 10), *relleno(3), ("Anexo 11", 16), *relleno(3))))
+    assert r["particion"] == "titulos" and titulos(r) == ["Comienzo del documento", "Capítulo 1", "Requisitos de la Parte 11", "Anexo 11"]
