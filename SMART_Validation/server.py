@@ -7638,8 +7638,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             ok_firmantes, firmantes = _personal_firmantes_sellados(db, proj_id)
             if not ok_firmantes:
                 firmantes = []
-        pruebas = [{"status": r["status"], "finalized": r["finalized"]} for r in db.execute(
-            "SELECT status, finalized FROM test_executions WHERE project_id = ?", (proj_id,)).fetchall()]
+        pruebas = [{"test_id": r["test_id"], "status": r["status"], "finalized": r["finalized"]} for r in db.execute(
+            "SELECT test_id, status, finalized FROM test_executions WHERE project_id = ?", (proj_id,)).fetchall()]
         entrada = {"proyecto": proyecto, "system_info": info if isinstance(info, dict) else {},
                    "categoria": _ag_proyecto.categoria_vigente(db, proj_id),
                    "firmas": {"disponible": bool(firmas["disponible"]),
@@ -7647,6 +7647,18 @@ class SyncHandler(BaseHTTPRequestHandler):
                                              for t, e in firmas["documentos"].items()}},
                    "documentos": docs, "firmantes": firmantes, "pruebas": pruebas}
         return entrada
+
+    @staticmethod
+    def _ficha_casos(entrada):
+        """Codigos de los casos de prueba del proyecto (los mismos que cuenta `resumen_pruebas`), ordenados y sin repetir."""
+        return sorted({p["test_id"] for p in entrada["pruebas"] if isinstance(p.get("test_id"), str) and p["test_id"].strip()})
+
+    @classmethod
+    def _ficha_conocidos(cls, entrada):
+        """Que puede citar una fuente verificada: documentos y casos de ESTE proyecto (el cliente de la ficha se suma al aplicar)."""
+        return _fi_edicion.Conocidos(documentos=[d["code"] if isinstance(d.get("code"), str) and d["code"] else d["doc_type"]
+                                                 for d in entrada["documentos"]],
+                                     pruebas=cls._ficha_casos(entrada))
 
     @staticmethod
     def _ficha_vsr_sellado(prop, entrada):
@@ -7716,6 +7728,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "propuesta_hash": _fi_propuesta.huella_propuesta(prop["ficha"]),
                     "indicadores": _fi_propuesta.indicadores(efectiva),
                     "documentos": prop["documentos"], "resumen_pruebas": prop["resumen_pruebas"],
+                    "casos_prueba": self._ficha_casos(entrada),
                     "estado": {"valor": valor_estado, "propuesta": propuesta_estado, "puede_confirmar": puede_confirmar},
                     "firmas": {"disponible": entrada["firmas"]["disponible"]},
                     "avisos": _fi_propuesta.unir_avisos(prop["avisos"], fus["avisos"]),
@@ -7824,7 +7837,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             ahora = time.time()
             res = _fi_edicion.aplicar(
                 fus["efectiva"], fus["conflictos"], c, usuario=usuario, ahora=ahora, es_alta=es_alta,
-                propuesta=prop["ficha"], propuesta_hash_actual=ph)
+                propuesta=prop["ficha"], propuesta_hash_actual=ph, conocidos=self._ficha_conocidos(entrada))
             ficha, cambiados = res
             campos = list(cambiados)
             if quiere_confirmar:

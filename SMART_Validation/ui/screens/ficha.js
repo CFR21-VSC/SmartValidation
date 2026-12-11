@@ -236,17 +236,28 @@ function controlFuente(obtener, poner, etiqueta) {
   tipo.value = f.tipo || '';
   const ref = el('input', { type: 'text', class: 'sv-campo sv-ficha-fuente__ref', maxlength: 200, 'aria-label': 'Referencia de la fuente de ' + etiqueta });
   ref.value = f.ref || '';
+  // Para «Documento» y «Prueba» la referencia se elige entre los codigos que ya conoce el sistema (armados con nodos).
+  const idLista = nuevoId('sv-ficha-codigos');
+  const codigos = el('datalist', { id: idLista });
+  const sugerir = () => {
+    vaciar(codigos);
+    const lista = tipo.value === 'documento' || tipo.value === 'prueba' ? (ed.codigos ? ed.codigos(tipo.value) : []) : [];
+    lista.forEach((c) => codigos.appendChild(el('option', { value: c })));
+    if (lista.length) ref.setAttribute('list', idLista); else ref.removeAttribute('list');
+  };
   const aplicar = () => {
     const t = TIPOS_FUENTE.find((x) => x.valor === tipo.value) || TIPOS_FUENTE[0];
     ref.disabled = !tipo.value;
     ref.placeholder = t.ayuda || '';
     if (!tipo.value) ref.value = '';
+    sugerir();
   };
+  ref.addEventListener('focus', sugerir);
   const guardar = () => { poner(tipo.value ? { tipo: tipo.value, ref: ref.value } : null); ed.alCambiar(); };
   tipo.addEventListener('change', () => { aplicar(); guardar(); });
   ref.addEventListener('input', guardar);
   aplicar();
-  return el('div', { class: 'sv-ficha-fuente' }, el('span', { class: 'sv-ficha-fuente__rotulo' }, 'Fuente'), tipo, ref);
+  return el('div', { class: 'sv-ficha-fuente' }, el('span', { class: 'sv-ficha-fuente__rotulo' }, 'Fuente'), tipo, ref, codigos);
 }
 
 // Control de un valor (campo o celda de tabla). `clave` es 'area.campo' o 'lista.columna'.
@@ -422,11 +433,22 @@ export async function renderFicha(ctx) {
     return S.notas.length ? el('div', { class: 'sv-avisos sv-ficha-notas' }, S.notas.map((n) => el('div', { class: 'sv-aviso' + (n.tono ? ' sv-aviso--' + n.tono : ''), role: n.tono === 'error' ? 'alert' : 'status' }, n.texto))) : null;
   }
 
+  // Codigos que una fuente puede citar: los mismos que verifica el servidor (documentos del proyecto, documentos del
+  // cliente de la ficha en edicion y casos de prueba del proyecto).
+  function codigosConocidos(tipo) {
+    const d = S.datos || {};
+    const unicos = (xs) => [...new Set(xs.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))];
+    if (tipo === 'prueba') return unicos(Array.isArray(d.casos_prueba) ? d.casos_prueba : []);
+    const cliente = S.editado && S.editado.listas && Array.isArray(S.editado.listas.documentos_cliente)
+      ? S.editado.listas.documentos_cliente.map((f) => f && f.datos && f.datos.codigo) : [];
+    return unicos([...(Array.isArray(d.documentos) ? d.documentos.map((x) => x && x.codigo) : []), ...cliente]);
+  }
+
   function pintar() {
     const datos = S.datos;
     const edicion = S.modo === 'edicion';
     ED = edicion ? {
-      esquema: datos.esquema, estado: S, alCambiar: refrescarBarra,
+      esquema: datos.esquema, estado: S, alCambiar: refrescarBarra, codigos: codigosConocidos,
       conflictos: new Set((datos.conflictos || []).map((c) => c.clave)), tocados: S.tocados
     } : null;
     try {

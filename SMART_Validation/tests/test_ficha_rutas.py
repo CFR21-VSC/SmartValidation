@@ -76,6 +76,11 @@ def srv_carrera():
 
 
 @pytest.fixture(scope="module")
+def srv_fuentes():
+    yield from _fixture()
+
+
+@pytest.fixture(scope="module")
 def srv_auditoria():
     yield from _fixture()
 
@@ -958,3 +963,106 @@ def test_un_alta_sobre_un_proyecto_que_ya_tiene_revision_es_409(srv):
     r = guardar(srv, pid, {"base_rev": 0, "cambios": {"campos": {"instalacion.area": _fuente_alta("Sala 2")}}})
     assert r.status_code == 409 and r.json()["reason"] == "revision_cambio", r.text
     assert len(revisiones_en_base(srv, pid)) == 1
+
+
+# ------------------------------------------------------------------ fuente verificada (documento / prueba)
+def _caso(s, pid, test_id):
+    con = _con(s.db_path)
+    try:
+        _insertar(con, "test_executions", {"id": f"{pid}_{test_id}", "project_id": pid, "test_id": test_id,
+                                           "status": "pass", "notes": "n", "observations": "o", "evidence_ids": "[]",
+                                           "finalized": 0, "executed_by": "seed", "executed_at": time.time(),
+                                           "updated_at": time.time()})
+        con.commit()
+    finally:
+        con.close()
+
+
+def _con_fuente(clave, valor, tipo, ref):
+    return {"cambios": {"campos": {clave: {"valor": valor, "fuente": {"tipo": tipo, "ref": ref}}}}}
+
+
+def _g(s, pid, cuerpo, base=0):
+    return guardar(s, pid, dict(cuerpo, base_rev=base, motivo=MOTIVO))
+
+
+def test_fuente_prueba_existente_pasa_e_inexistente_es_400_sin_repetir_lo_tipeado(srv_fuentes):
+    s = srv_fuentes
+    pid = nuevo(s)
+    _caso(s, pid, "TC-OQ-001")
+    malo = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "prueba", "TC-OQ-077"))
+    assert malo.status_code == 400 and malo.json()["ok"] is False and malo.json()["campo"] == "instalacion.planta"
+    assert "TC-OQ-077" not in malo.text and revisiones_en_base(s, pid) == []
+    assert "casos_prueba" in leer(s, pid).json() and "TC-OQ-001" in leer(s, pid).json()["casos_prueba"]
+    ok = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "prueba", " TC-OQ-001 "))
+    assert ok.status_code == 200, ok.text
+
+
+def test_fuente_documento_del_proyecto_con_detalle_pasa_y_prefijo_enganoso_es_400(srv_fuentes):
+    s = srv_fuentes
+    pid = nuevo(s)
+    r = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "documento", "URS-0011"))
+    assert r.status_code == 400 and r.json()["campo"] == "instalacion.planta" and "Documentos del cliente" in r.json()["error"]
+    assert "URS-0011" not in r.text
+    r = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "documento", "URS-001abc"))
+    assert r.status_code == 400
+    r = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "documento", "SOP-9, p. 3"))
+    assert r.status_code == 400 and revisiones_en_base(s, pid) == []
+    r = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "documento", " urs-001, p. 7 "))
+    assert r.status_code == 200, r.text
+    d = dato(leer(s, pid).json()["ficha"], "instalacion", "planta")
+    assert d["origen"]["tipo"] == "documento" and d["origen"]["ref"] == "urs-001, p. 7"
+
+
+def test_fuente_documento_del_cliente_cargado_en_el_mismo_guardado_pasa(srv_fuentes):
+    s = srv_fuentes
+    pid = nuevo(s)
+    fila = {"id": None, "datos": {"codigo": "MAN-12", "titulo": "Manual"}, "fuente": {"tipo": "declarado", "ref": "Cliente"}}
+    cuerpo = {"cambios": {"campos": {"instalacion.planta": {"valor": "Pilar", "fuente": {"tipo": "documento", "ref": "MAN-12 p. 4"}}},
+                          "listas": {"documentos_cliente": [fila]}}}
+    r = _g(s, pid, cuerpo)
+    assert r.status_code == 200, r.text
+    # ya guardado, tambien vale en un guardado posterior
+    r = _g(s, pid, _con_fuente("instalacion.area", "Sala", "documento", "MAN-12"), base=1)
+    assert r.status_code == 200, r.text
+    # una fila quitada en el mismo guardado ya no presta su codigo
+    r = _g(s, pid, {"cambios": {"campos": {"instalacion.area": {"valor": "Sala 2", "fuente": {"tipo": "documento", "ref": "MAN-12"}}},
+                                "listas": {"documentos_cliente": []}}}, base=2)
+    assert r.status_code == 400 and r.json()["campo"] == "instalacion.area"
+
+
+def test_un_proyecto_ajeno_no_presta_sus_codigos_ni_sus_casos(srv_fuentes):
+    s = srv_fuentes
+    a, b = nuevo(s), nuevo(s)
+    _caso(s, a, "TC-PQ-009")
+    con = _con(s.db_path)
+    try:
+        con.execute("UPDATE documents SET code = ? WHERE project_id = ? AND doc_type = 'URS'", ("URS-ZZ-777", a))
+        con.commit()
+    finally:
+        con.close()
+    assert _g(s, b, _con_fuente("instalacion.planta", "Pilar", "prueba", "TC-PQ-009")).status_code == 400
+    assert _g(s, b, _con_fuente("instalacion.planta", "Pilar", "documento", "URS-ZZ-777")).status_code == 400
+    assert _g(s, a, _con_fuente("instalacion.planta", "Pilar", "documento", "URS-ZZ-777")).status_code == 200
+
+
+def test_solo_se_verifica_la_fuente_de_lo_que_cambia_y_el_alta_declarada_no_se_afecta(srv_fuentes):
+    s = srv_fuentes
+    pid = nuevo(s)
+    r = guardar(s, pid, {"base_rev": 0, "motivo": "Alta del proyecto", "cambios": {"campos": {"instalacion.planta": _fuente_alta("Pilar")}}})
+    assert r.status_code == 200, r.text
+    # una revision vieja con fuente que hoy no se podria verificar se conserva intacta si el dato no cambia
+    con = _con(s.db_path)
+    try:
+        fila = con.execute("SELECT datos_json FROM ficha_revisiones WHERE project_id = ? AND rev = 1", (pid,)).fetchone()
+        datos = json.loads(fila["datos_json"] if hasattr(fila, "keys") else fila[0])
+        datos["areas"]["instalacion"]["planta"]["origen"] = {"tipo": "documento", "ref": "Libre sin codigo", "por": "x", "en": 1.0}
+        con.execute("UPDATE ficha_revisiones SET datos_json = ? WHERE project_id = ? AND rev = 1", (json.dumps(datos), pid))
+        con.commit()
+    finally:
+        con.close()
+    r = _g(s, pid, {"cambios": {"campos": {"instalacion.planta": {"valor": "Pilar", "fuente": {"tipo": "documento", "ref": "Libre sin codigo"}},
+                                           "instalacion.area": {"valor": "Sala", "fuente": {"tipo": "declarado", "ref": "Cliente"}}}}}, base=1)
+    assert r.status_code == 200, r.text
+    d = dato(leer(s, pid).json()["ficha"], "instalacion", "planta")
+    assert d["origen"]["ref"] == "Libre sin codigo"

@@ -133,18 +133,29 @@ async function api(base, cookie, pid, cuerpo) {
     }
     const desborde = await p4.locator('.sv-ficha-tabla-caja').evaluateAll((n) => n.filter((x) => x.scrollWidth > x.clientWidth + 1).length);
     ok(desborde === 0, '(1280 px) en edición ninguna tabla deja columnas fuera de vista: ' + desborde);
+    // fuente verificada: un documento que nadie cargó se rechaza, el error aparece en ese dato y nada se guarda
+    const refPlanta = fila(p4, 'instalacion.planta').locator('.sv-ficha-fuente__ref');
+    await refPlanta.focus();
+    const ofrecidos = await fila(p4, 'instalacion.planta').locator('datalist option').evaluateAll((n) => n.map((x) => x.value));
+    ok(ofrecidos.includes('POE-CC-031') && (await refPlanta.getAttribute('list')) !== null, '(fuente) la referencia ofrece los documentos del cliente de la ficha en edición: ' + ofrecidos);
     await guardarBtn(p4).click();
+    await fila(p4, 'instalacion.planta').locator('.sv-ficha-error:not([hidden])').waitFor({ timeout: 15000 });
+    const errFuente = await fila(p4, 'instalacion.planta').locator('.sv-ficha-error').innerText();
+    ok(/Documentos del cliente/.test(errFuente) && !errFuente.includes('Manual de instalación') && await p4.locator('.sv-ficha-edicion').count() === 1, '(fuente) el servidor rechaza el documento inexistente y el error se ve en ese dato: ' + errFuente);
+    await refPlanta.fill('POE-CC-031, p. 7');
+    await guardarBtn(p4).click();
+    await p4.locator('.sv-ficha-edicion').waitFor({ state: 'detached', timeout: 15000 });
     await p4.locator('.sv-ficha-notas').waitFor({ timeout: 15000 });
     ok(await dialogo(p4).count() === 0, '(alta) con la ficha sin guardar no se pide motivo');
     ok((await p4.locator('.sv-ficha-notas').innerText()).includes('Cambios guardados. Versión 1.') && (await versionTxt(p4)).includes('versión 1'), '(alta) aviso de guardado y versión 1: ' + (await p4.locator('.sv-ficha-notas').innerText()).trim());
     ok(await p4.locator('.sv-ficha-edicion').count() === 0 && await p4.locator('.sv-ficha input, .sv-ficha select, .sv-ficha textarea').count() === 0, '(alta) vuelve a la lectura');
-    ok(JSON.parse(p4.posts[0]).base_rev === 0 && JSON.parse(p4.posts[0]).motivo === undefined && !/origen|"por"|"en"/.test(p4.posts[0]), '(alta) el pedido va con base 0, sin motivo y sin origen, autor ni fecha');
+    ok(JSON.parse(p4.posts[p4.posts.length - 1]).base_rev === 0 && JSON.parse(p4.posts[p4.posts.length - 1]).motivo === undefined && !/origen|"por"|"en"/.test(p4.posts[p4.posts.length - 1]), '(alta) el pedido va con base 0, sin motivo y sin origen, autor ni fecha');
     await p4.reload({ waitUntil: 'domcontentloaded' });
     await p4.locator('.sv-ficha-hoja').waitFor({ timeout: 20000 });
     const txt = (clave) => fila(p4, clave).innerText();
     ok((await txt('proveedor.razon_social')).includes('Aurora Software S.R.L.') && (await txt('proveedor.razon_social')).includes('Editado por Lucía Ríos (adm) el '), '(guardado) proveedor con su origen «Editado por Nombre (usuario)»');
     ok((await txt('proveedor.evaluacion')).includes('Aprobada') && (await txt('proveedor.evaluacion_fecha')).includes('02/01/2025'), '(guardado) lista cerrada y fecha');
-    ok((await txt('instalacion.alojamiento')).includes('Nube del proveedor') && (await txt('instalacion.planta')).includes('Pilar') && (await txt('instalacion.planta')).includes('Documento: Manual de instalación, p. 7'), '(guardado) alojamiento, planta y la fuente declarada');
+    ok((await txt('instalacion.alojamiento')).includes('Nube del proveedor') && (await txt('instalacion.planta')).includes('Pilar') && (await txt('instalacion.planta')).includes('Documento: POE-CC-031, p. 7'), '(guardado) alojamiento, planta y la fuente declarada');
     ok((await txt('responsables.dueno_proceso')).includes('Jefatura de Control de Calidad') && (await txt('responsables.dueno_sistema')).includes('Sistemas'), '(guardado) dueños');
     ok((await txt('ia.incluye_ia')).includes('Sí') && (await txt('ia.decide_gxp')).includes('No') && (await txt('ia.cambia_con_uso')).includes('No se sabe') && (await txt('ia.desactivable')).includes('Sí'), '(guardado) las cuatro preguntas de IA');
     ok((await p4.locator('section[data-area="procesos"]').innerText()).includes('Carga y cálculo de resultados') && (await p4.locator('section[data-area="procesos"]').innerText()).includes('Alta'), '(guardado) proceso');

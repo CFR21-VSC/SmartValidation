@@ -44,7 +44,7 @@ async function publicar(base, cookie, pid, cuerpo) {
     A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad', 'LAB-014']],
       users: [{ u: 'adm', d: 'Lucía Ríos', role: 'admin' }, { u: 'ana', d: 'Ana Paz', role: 'analyst' }, { u: 'aud', d: 'Marta Vera', role: 'auditor' }, { u: 'sup', d: 'Superusuario de prueba', role: 'admin' }],
       docs: [D('HLRA', 'HLRA-001', 'Evaluación de riesgo de alto nivel', HLRA), D('URS', 'URS-001', 'Requisitos de usuario', URS), D('VP', 'VP-001', 'Plan de validación del sistema', { secciones: [] })],
-      exec: [{ p: P1, id: 'TC-001', status: 'PASA', fin: 1 }, { p: P1, id: 'TC-002', status: 'NO PASA' }, { p: P1, id: 'TC-003', status: '' }] });
+      exec: [{ p: P1, id: 'TC-IQ-002', status: 'PASA', fin: 1 }, { p: P1, id: 'TC-OQ-033', status: 'NO PASA' }, { p: P1, id: 'TC-OQ-026', status: '' }] });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P2, 'Proyecto ajeno', 'OTRO-001']], users: [{ u: 'admb', d: 'Beto Gil', role: 'admin' }] });
     execFileSync(A.PY, ['-c', "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE users SET is_superadmin=1 WHERE username=?', (sys.argv[2],)); c.commit(); c.close()", s.dbPath, 'sup']);
     s.firmas.docs[P1] = [A.sellado('HLRA'), A.sellado('URS'), A.enAprobacion('VP')];
@@ -120,7 +120,7 @@ async function publicar(base, cookie, pid, cuerpo) {
 
     // ===== con revisiones guardadas =====
     await publicar(s.base, cookies.adm, P1, { base_rev: 0, cambios: { campos: { 'instalacion.planta': { valor: 'Pilar' }, 'proveedor.razon_social': { valor: XSS },
-      'instalacion.alojamiento': { valor: 'nube_proveedor', fuente: { tipo: 'documento', ref: 'Manual de instalación, p. 7' } } } } });
+      'instalacion.alojamiento': { valor: 'nube_proveedor', fuente: { tipo: 'documento', ref: 'URS-001, p. 7' } } } } });
     const imgsAntes = await p.locator('img').count();
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.locator('.sv-ficha-hoja').waitFor({ timeout: 20000 });
@@ -128,7 +128,7 @@ async function publicar(base, cookie, pid, cuerpo) {
     const filaPlanta = p.locator('.sv-ficha-fila[data-clave="instalacion.planta"]');
     ok((await filaPlanta.locator('.sv-ficha-valor').innerText()) === 'Pilar' && (await filaPlanta.locator('.sv-ficha-origen').innerText()).includes('Editado por Lucía Ríos (adm) el '), '(origen) la planta cargada muestra su origen: ' + await filaPlanta.locator('.sv-ficha-origen').innerText());
     const filaAloj = p.locator('.sv-ficha-fila[data-clave="instalacion.alojamiento"]');
-    ok((await filaAloj.innerText()).includes('Nube del proveedor') && (await filaAloj.innerText()).includes('Documento: Manual de instalación, p. 7'), '(origen) lista cerrada con etiqueta y fuente declarada');
+    ok((await filaAloj.innerText()).includes('Nube del proveedor') && (await filaAloj.innerText()).includes('Documento: URS-001, p. 7'), '(origen) lista cerrada con etiqueta y fuente declarada');
     const filaProv = p.locator('.sv-ficha-fila[data-clave="proveedor.razon_social"]');
     ok((await filaProv.locator('.sv-ficha-valor').innerText()) === XSS && await p.locator('img').count() === imgsAntes && await p.locator('.sv-ficha img').count() === 0, '(escape) un dato con marcado se ve como texto literal y no crea ningún img');
     ok(!(await p.evaluate(() => window.__ficha_xss === 1)), '(escape) el marcado no se ejecutó');
@@ -146,10 +146,10 @@ async function publicar(base, cookie, pid, cuerpo) {
         'instalacion.area': { valor: 'Control de Calidad', fuente: { tipo: 'declarado', ref: 'Cliente' } },
         'proveedor.razon_social': { valor: 'Aurora Software S.R.L.', fuente: { tipo: 'declarado', ref: 'Cliente' } },
         'proveedor.evaluacion': { valor: 'aprobada_con_condiciones' }, 'proveedor.evaluacion_fecha': { valor: '2025-01-02' },
-        'proveedor.soporte': { valor: 'Respuesta en 8 h hábiles', fuente: { tipo: 'documento', ref: 'Contrato, cl. 6' } },
+        'proveedor.soporte': { valor: 'Respuesta en 8 h hábiles', fuente: { tipo: 'documento', ref: 'HLRA-001, cl. 6' } },
         'responsables.dueno_proceso': { valor: 'Jefatura de Control de Calidad', fuente: { tipo: 'declarado', ref: 'Cliente' } },
         'responsables.dueno_sistema': { valor: 'Sistemas' },
-        'ia.incluye_ia': { valor: 'si', fuente: { tipo: 'documento', ref: 'Manual de usuario, p. 48' } }, 'ia.decide_gxp': { valor: 'no', fuente: { tipo: 'prueba', ref: 'TC-OQ-033' } },
+        'ia.incluye_ia': { valor: 'si', fuente: { tipo: 'documento', ref: 'VP-001, p. 48' } }, 'ia.decide_gxp': { valor: 'no', fuente: { tipo: 'prueba', ref: 'TC-OQ-033' } },
         'ia.cambia_con_uso': { valor: 'no_se' } },
       listas: {
         procesos: [{ id: null, datos: { nombre: 'Carga y cálculo de resultados', gxp: 'si', criticidad: 'alta', decision: 'Cumple / no cumple especificación', justificacion: null } },

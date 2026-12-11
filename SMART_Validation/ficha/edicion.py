@@ -104,11 +104,50 @@ def _fuente_nueva(fuente, origen_actual):
     return (o.get("tipo"), o.get("ref")) != (fuente["tipo"], fuente["ref"])
 
 
+_MSG_PRUEBA = "La prueba indicada no existe en este proyecto."
+_MSG_DOCUMENTO = ("El documento indicado no figura entre los del proyecto ni en «Documentos del cliente». "
+                  "Primero cargalo en «Documentos del cliente».")
+# Despues del codigo solo puede seguir un separador (espacio, coma, punto y coma, dos puntos, parentesis o barra):
+# «URS-001» no acepta «URS-0011», «URS-001A» ni «URS-001-2».
+_SEPARADORES = " \t,;:(/"
+
+
+def _clave_codigo(texto):
+    return " ".join(texto.split()).casefold() if isinstance(texto, str) else ""
+
+
+class Conocidos:
+    """Codigos que una fuente puede citar: documentos del proyecto, documentos del cliente de la ficha y casos de
+    prueba del proyecto. La comparacion es exacta sobre el codigo, sin mayusculas y con espacios recortados."""
+
+    def __init__(self, documentos=(), pruebas=()):
+        self.documentos = {c for c in (_clave_codigo(x) for x in documentos) if c}
+        self.pruebas = {c for c in (_clave_codigo(x) for x in pruebas) if c}
+        self.cliente = set()
+
+    def verificar(self, clave, fuente):
+        """Lanza ErrorFicha(clave, texto fijo) si la fuente `prueba` o `documento` no cita algo conocido."""
+        tipo, ref = fuente["tipo"], _clave_codigo(fuente["ref"])
+        if tipo == "prueba":
+            if ref not in self.pruebas:
+                raise ErrorFicha(clave, _MSG_PRUEBA)
+        elif tipo == "documento":
+            for codigo in self.documentos | self.cliente:
+                if ref == codigo or (ref.startswith(codigo) and ref[len(codigo)] in _SEPARADORES):
+                    return
+            raise ErrorFicha(clave, _MSG_DOCUMENTO)
+
+
+def _verificar(conocidos, clave, fuente):
+    if conocidos is not None and fuente is not None:
+        conocidos.verificar(clave, fuente)
+
+
 def _norm_datos(columnas, datos):
     return {c: (None if _vacio(datos.get(c)) else datos.get(c)) for c in columnas}
 
 
-def _aplicar_campos(nueva, campos, usuario, ahora, cambiados):
+def _aplicar_campos(nueva, campos, usuario, ahora, cambiados, conocidos=None):
     catalogo = esquema.catalogo()["campos"]
     for clave, entrada in campos.items():
         spec = catalogo.get(clave)
@@ -124,11 +163,12 @@ def _aplicar_campos(nueva, campos, usuario, ahora, cambiados):
             continue
         if valor == actual.get("valor") and not _fuente_nueva(fuente, actual.get("origen")):
             continue                                    # mismo valor y misma fuente: conserva su origen
+        _verificar(conocidos, clave, fuente)
         nueva["areas"][a][k] = {"valor": valor, "origen": _origen_de(fuente, usuario, ahora)}
         cambiados.append(clave)
 
 
-def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta):
+def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta, conocidos=None):
     campo = f"lista:{nombre}"
     columnas = esquema.catalogo()["listas"].get(nombre)
     if columnas is None:
@@ -154,6 +194,7 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta):
             while fid in ids_usados:
                 fid = esquema.nuevo_id_fila()
             ids_usados.add(fid)
+            _verificar(conocidos, campo, fuente)
             resultado.append({"id": fid, "datos": limpios, "origen": _origen_de(fuente, usuario, ahora)})
             tocadas = True
             continue
@@ -167,6 +208,7 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta):
                 and not _fuente_nueva(fuente, previa.get("origen"))):
             resultado.append(copy.deepcopy(previa))     # sin cambios: conserva su origen
         else:
+            _verificar(conocidos, campo, fuente)
             resultado.append({"id": fid, "datos": limpios, "origen": _origen_de(fuente, usuario, ahora)})
             tocadas = True
     quitadas = set(actuales) - vistos
@@ -230,7 +272,7 @@ class _Resultado(tuple):
 
 
 def aplicar(efectiva: dict, conflictos: list, cuerpo: dict, *, usuario: str, ahora: float,
-            es_alta: bool, propuesta: dict, propuesta_hash_actual: str) -> tuple:
+            es_alta: bool, propuesta: dict, propuesta_hash_actual: str, conocidos=None) -> tuple:
     """Devuelve (ficha_nueva, campos_cambiados). No muta `efectiva`. Lanza ErrorFicha(campo, mensaje).
 
     El resultado se desempaqueta como (ficha, campos_cambiados) y trae `.cambio` (bool: la ficha cambio, aunque
@@ -240,6 +282,8 @@ def aplicar(efectiva: dict, conflictos: list, cuerpo: dict, *, usuario: str, aho
     `es_alta` no cambia el origen (solo gobierna, en la ruta, si el motivo es obligatorio): sin fuente declarada
     el origen es `editado` con `ref` None; el alta manda su fuente explicita. `confirmar_estado` del cuerpo
     se acepta pero lo procesa la ruta con `confirmar_estado()`.
+    `conocidos` (`Conocidos`) hace verificar la fuente `prueba`/`documento` de lo que cambia en este guardado; con None
+    no se verifica (uso interno y pruebas de la funcion pura). La fuente `declarado` nunca se verifica.
     """
     c = validar_cuerpo(cuerpo)
     campos, listas, resoluciones = c["cambios"]["campos"], c["cambios"]["listas"], c["resoluciones"]
@@ -252,9 +296,16 @@ def aplicar(efectiva: dict, conflictos: list, cuerpo: dict, *, usuario: str, aho
     nueva = copy.deepcopy(efectiva)
     nueva.setdefault("descartes", {})
     cambiados = []
-    _aplicar_campos(nueva, campos, usuario, ahora, cambiados)
+    if conocidos is not None:
+        # documentos del cliente tal como quedan tras este guardado (las filas nuevas cuentan; las quitadas, no)
+        if "documentos_cliente" in listas:
+            filas_cliente = [f["datos"] for f in listas["documentos_cliente"]]
+        else:
+            filas_cliente = [f.get("datos") for f in nueva["listas"].get("documentos_cliente", []) if isinstance(f, dict)]
+        conocidos.cliente = {c for c in (_clave_codigo(d.get("codigo")) for d in filas_cliente if isinstance(d, dict)) if c}
+    _aplicar_campos(nueva, campos, usuario, ahora, cambiados, conocidos)
     for nombre, filas in listas.items():
-        _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta)
+        _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta, conocidos)
     _resolver(nueva, conflictos, resoluciones, usuario, ahora, cambiados, propuesta)
     return _Resultado(nueva, cambiados, nueva != efectiva)
 

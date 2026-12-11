@@ -474,3 +474,18 @@ def test_filas_faltantes_compara_por_nombre_sin_acentos_ni_mayusculas_y_no_por_i
                  {"id": "r0000aaaa", "datos": {"rol": "REVISION", "cantidad": None}}]
     assert [f["datos"]["rol"] for f in prop_mod.filas_faltantes("roles_usuarios", guardadas, p["listas"]["roles_usuarios"])] == ["Operador"]
     assert prop_mod.filas_faltantes("procesos", [], p["listas"]["roles_usuarios"]) == []
+
+
+def test_conocidos_delimita_el_codigo_y_no_acepta_prefijos_enganosos():
+    from ficha.edicion import Conocidos
+    c = Conocidos(documentos=["URS-001"], pruebas=["TC-OQ-001"])
+    for ok in ("URS-001", " urs-001 ", "URS-001, p. 7", "URS-001 p. 7", "URS-001: cap. 2"):
+        c.verificar("k", {"tipo": "documento", "ref": ok})
+    for mal in ("URS-0011", "URS-001A", "URS-001-2", "URS-00", "XURS-001", "URS-001.1"):
+        with pytest.raises(ErrorFicha):
+            c.verificar("k", {"tipo": "documento", "ref": mal})
+    c.verificar("k", {"tipo": "prueba", "ref": "TC-OQ-001"})
+    with pytest.raises(ErrorFicha) as e:
+        c.verificar("k", {"tipo": "prueba", "ref": "TC-OQ-0011"})
+    assert "TC-OQ-0011" not in e.value.mensaje
+    c.verificar("k", {"tipo": "declarado", "ref": "cualquier cosa"})
