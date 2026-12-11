@@ -10,6 +10,7 @@
   var MAX_MARCADORES = 2000;
   var MAX_NIVEL_MARCADOR = 2;      // niveles 0-based 0..2 (hasta el nivel 3)
   var MAX_TITULO_MARCADOR = 300;
+  var MAX_NODOS_VISITADOS = 20000;
 
   function limitesPorDefecto() {
     return { max_paginas: 2000, max_car_pagina: 20000, max_car_total: 2000000, max_lineas_pagina: 1000, max_car_linea: 2000 };
@@ -117,7 +118,8 @@
         texto += cur.s;
         ant = cur;
       }
-      texto = texto.replace(/[\u200b-\u200f\u2028\u2029\u2060\ufeff]/g, '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+      // mismos pasos y orden que el servidor: Cf y sustitutos sueltos fuera, controles a espacio, NFKC, colapsar y recortar
+      texto = texto.replace(/[\p{Cf}\p{Cs}]/gu, '').replace(/\p{Cc}/gu, ' ').normalize('NFKC');
       texto = texto.replace(/\s+/g, ' ').trim();
       if (!texto) continue;
       var h1 = Math.round(gr.h * 10) / 10;
@@ -142,7 +144,7 @@
       var falla = function () { promesaBiblioteca = null; rechazar(errorDeConversion('biblioteca')); };
       var listo = function () {
         var lib = window.pdfjsLib;
-        if (!lib || lib.version !== VERSION_PDFJS) return falla();
+        if (!lib || lib.version !== VERSION_PDFJS) { if (s && s.parentNode) s.parentNode.removeChild(s); return falla(); }
         fetch('lib/pdf.worker.min.js?v=' + VERSION_PDFJS, { credentials: 'same-origin' }).then(function (r) {
           if (!r.ok) throw new Error('worker');
           return r.text();
@@ -151,8 +153,9 @@
           resolver(lib);
         }).catch(falla);
       };
+      var s = null;
       if (window.pdfjsLib) return listo();
-      var s = document.createElement('script');
+      s = document.createElement('script');
       s.src = 'lib/pdf.min.js?v=' + VERSION_PDFJS;
       s.addEventListener('load', listo);
       s.addEventListener('error', function () { if (s.parentNode) s.parentNode.removeChild(s); falla(); });
@@ -179,9 +182,11 @@
     if (!Array.isArray(arbol)) return salida;
     var pila = [];
     for (var i = arbol.length - 1; i >= 0; i--) pila.push({ nodo: arbol[i], nivel: 0 });
-    while (pila.length && salida.length < MAX_MARCADORES) {
+    var visitados = 0;
+    while (pila.length && salida.length < MAX_MARCADORES && visitados < MAX_NODOS_VISITADOS) {
       var actual = pila.pop(), nodo = actual.nodo;
-      var titulo = String((nodo && nodo.title) || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITULO_MARCADOR);
+      visitados++;
+      var titulo = String((nodo && nodo.title) || '').replace(/[\p{Cf}\p{Cs}]/gu, '').replace(/\p{Cc}/gu, ' ').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, MAX_TITULO_MARCADOR).trim();
       var pagina = titulo ? await paginaDeDestino(doc, nodo.dest) : null;
       if (titulo && pagina && pagina >= 1 && pagina <= numPaginas) {
         salida.push({ titulo: titulo, pagina: pagina, nivel: Math.min(9, Math.max(0, actual.nivel)) });
@@ -208,9 +213,11 @@
     var lib = window.pdfjsLib;      // se lee de la global en cada conversion (la version ya quedo verificada al cargar)
 
     var doc;
+    var tarea = lib.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
     try {
-      doc = await lib.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 }).promise;
+      doc = await tarea.promise;
     } catch (e) {
+      try { await tarea.destroy(); } catch (e2) { /* ya liberada */ }   // si no, queda un worker vivo por intento fallido
       throw errorDeConversion(e && e.name === 'PasswordException' ? 'protegido' : 'ilegible');
     }
     try {

@@ -45,6 +45,12 @@ if (lineasDePagina) {
   ok(eq(lineasDePagina([{ str: 'sin pos', transform: [10, 0, 0, 10, NaN, 700], width: 10 }]), []), 'un ítem con posición no finita se descarta');
   ok(lineasDePagina([it('a​b\u0007c', 72, 700, 10, 20)])[0].t === 'ab c', 'se quitan ceros de ancho y controles');
 
+  // M1/M2: misma normalización que el servidor (Cf y sustitutos sueltos fuera, controles a espacio, NFKC antes de contar y partir)
+  ok(lineasDePagina([it('a\u00adb\u202ac\u2061d\u2064e', 72, 700, 10, 20)])[0].t === 'abcde', 'se quitan los caracteres de formato Unicode (Cf), no solo una lista corta');
+  ok(lineasDePagina([it('x\ud800y', 72, 700, 10, 20)])[0].t === 'xy', 'se quitan los sustitutos sueltos');
+  ok(lineasDePagina([it('\ufb01n', 72, 700, 10, 20)])[0].t === 'fin', 'NFKC: una ligadura se expande');
+  const lig = lineasDePagina([it('\ufb01'.repeat(1500), 72, 700, 10, 3000)]);
+  ok(lig.length === 2 && lig.every(l => l.t.length <= 2000) && lig.map(l => l.t).join('') === 'fi'.repeat(1500), 'las ligaduras se expanden antes de partir en 2000');
   ok(paginaConTexto([{ t: 'x'.repeat(19) }]) === false && paginaConTexto([{ t: 'x'.repeat(20) }]) === true, '20 caracteres no blancos');
   ok(paginaConTexto([{ t: 'x '.repeat(20) }]) === true && paginaConTexto([{ t: 'x '.repeat(10) }]) === false && paginaConTexto([{ t: ' '.repeat(50) }]) === false, 'los blancos no cuentan');
   ok(esEscaneado(diez(8)) === false && esEscaneado(diez(7)) === true && esEscaneado([]) === true, 'regla del 80 %');

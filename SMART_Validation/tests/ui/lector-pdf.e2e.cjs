@@ -117,6 +117,56 @@ const CANARIO = 'CANARIO-ZX81-NO-SALIR';
     ok(noPdf.codigo === 'no_es_pdf' && await q.evaluate(() => typeof window.pdfjsLib) === 'undefined', '«no_es_pdf» tampoco carga pdf.js');
     await q.close();
 
+    // I1: la tarea de carga se destruye cuando getDocument rechaza; M4: topes del arbol de marcadores (dobles de getDocument)
+    // (sin eval: la CSP lo prohibe tambien en la prueba) los dobles se eligen por nombre dentro de la pagina
+    const doble = (pagina, tipo, nodos) => pagina.evaluate(async ({ tipo, nodos }) => {
+      const lib = await window.LectorPdf.cargarBiblioteca();
+      let destruidas = 0;
+      const destroy = () => { destruidas++; return Promise.resolve(); };
+      const fabrica = {
+        password: () => ({ promise: Promise.reject(Object.assign(new Error('x'), { name: 'PasswordException' })), destroy }),
+        rechazo: () => ({ promise: Promise.reject(new Error('mal')), destroy }),
+        arbol: () => {
+          const pag = { getTextContent: async () => ({ items: [{ str: 'Texto de relleno suficiente para la pagina', transform: [10, 0, 0, 10, 72, 700], width: 200 }] }), cleanup() {} };
+          const doc = { numPages: 1, getPage: async () => pag, getOutline: async () => nodos, getDestination: async () => null, getPageIndex: async () => 0, destroy: async () => {} };
+          return { promise: Promise.resolve(doc), destroy };
+        }
+      }[tipo];
+      window.pdfjsLib = Object.create(lib, { getDocument: { value: function () { return fabrica(); } } });
+      const file = new File([new TextEncoder().encode('%PDF-1.4 doble')], 'd.pdf');
+      let res;
+      try { res = { c: await window.LectorPdf.convertir(file, {}) }; } catch (e) { res = { codigo: e.codigo }; }
+      window.pdfjsLib = lib;
+      res.destruidas = destruidas;
+      return res;
+    }, { tipo, nodos });
+    const rPass = await doble(p, 'password');
+    ok(rPass.codigo === 'protegido' && rPass.destruidas === 1, 'protegido (doble de PasswordException): se destruye la tarea de carga (' + rPass.destruidas + ')');
+    const rIleg = await doble(p, 'rechazo');
+    ok(rIleg.codigo === 'ilegible' && rIleg.destruidas === 1, 'ilegible por rechazo de getDocument: se destruye la tarea de carga (' + rIleg.destruidas + ')');
+    const arbolGrande = Array.from({ length: 25000 }, (_, i) => ({ title: i === 20500 ? 'Tarde' : (i === 5 ? 'Temprano' : ''), dest: [0], items: [] }));
+    const rTope = await doble(p, 'arbol', arbolGrande);
+    ok(!rTope.codigo && rTope.c.marcadores.length === 1 && rTope.c.marcadores[0].titulo === 'Temprano', 'el arbol de marcadores se corta a los 20.000 nodos visitados (' + JSON.stringify(rTope.c && rTope.c.marcadores) + ')');
+    const rVacio = await doble(p, 'arbol', [{ title: '\u200b\u00ad ', dest: [0] }, { title: '\ufb01n', dest: [0] }]);
+    ok(!rVacio.codigo && JSON.stringify(rVacio.c.marcadores.map(m => m.titulo)) === '["fin"]', 'un titulo vacio tras normalizar se descarta y los demas se normalizan');
+
+    // M8: archivo vacio; M6: carga fallida de la biblioteca y reintento
+    const r0 = await convertir(p, Buffer.alloc(0), 'vacio.pdf');
+    ok(r0.codigo === 'no_es_pdf', 'un archivo de 0 bytes da «no_es_pdf»');
+    const w = await abrir();
+    let bloquear = 'abortar';
+    await w.route('**/lib/pdf.min.js*', (ruta) => bloquear === 'abortar' ? ruta.abort() : bloquear === 'vacio' ? ruta.fulfill({ status: 200, contentType: 'text/javascript', body: '/* sin biblioteca */' }) : ruta.continue());
+    const intento = () => w.evaluate(async () => { try { await window.LectorPdf.cargarBiblioteca(); return { ok: true }; } catch (e) { return { codigo: e.codigo, scripts: document.querySelectorAll('script[src*="pdf.min.js"]').length }; } });
+    const f1 = await intento();
+    ok(f1.codigo === 'biblioteca' && f1.scripts === 0, 'carga abortada: «biblioteca» y sin script residual');
+    bloquear = 'vacio';
+    const f2 = await intento();
+    ok(f2.codigo === 'biblioteca' && f2.scripts === 0, 'el script carga pero no define pdfjsLib: «biblioteca» y se quita el nodo (' + f2.scripts + ')');
+    bloquear = 'pasar';
+    const f3 = await intento();
+    ok(f3.ok === true && await w.evaluate(() => document.querySelectorAll('script[src*="pdf.min.js"]').length) === 1, 'el reintento tras fallar carga la biblioteca y deja un solo script');
+    await w.close();
+
     // Consola y almacenamiento
     ok(!consola.some((m) => /Refused to/.test(m)) && errores.length === 0, 'sin errores de CSP ni de página' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
     ok(!consola.some((m) => m.includes(CANARIO)), 'el canario no aparece en ningún mensaje de consola');
