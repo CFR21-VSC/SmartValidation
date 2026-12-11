@@ -1,0 +1,12 @@
+{"version": "L-RED-0.1",
+ "apartados": {
+  "que_hace": ["descripcion general", "vision general", "introduccion", "proposito", "acerca de", "descripcion del producto", "overview", "introduction", "purpose", "about", "product description"],
+  "como": ["funcionalidad", "funcionalidades", "funciones", "modulos", "modulo", "arquitectura", "flujo de trabajo", "features", "functionality", "modules", "architecture", "workflow"],
+  "donde": ["instalacion", "requisitos de hardware", "requisitos del sistema", "requisitos de software", "alojamiento", "servidor", "nube", "despliegue", "installation", "system requirements", "hardware requirements", "hosting", "deployment", "cloud", "server"],
+  "quien": ["roles", "rol", "perfiles", "permisos", "usuarios", "administracion de usuarios", "autenticacion", "user roles", "users", "permissions", "user management", "access control", "authentication"],
+  "conexiones": ["interfaz", "interfaces", "api", "integracion", "integraciones", "importacion", "exportacion", "web service", "integration", "interface", "import", "export"],
+  "pruebas": ["pruebas", "prueba", "verificacion", "validacion", "aceptacion", "calificacion", "iq", "oq", "pq", "testing", "test", "verification", "validation", "acceptance", "qualification"],
+  "version": ["version", "release", "notas de la version", "historial de versiones", "release notes", "changelog"],
+  "ia": ["inteligencia artificial", "aprendizaje automatico", "red neuronal", "modelo predictivo", "machine learning", "artificial intelligence", "neural network"],
+  "gestion": ["registro de auditoria", "pista de auditoria", "firma electronica", "respaldo", "restauracion", "configuracion", "actualizacion", "soporte", "mantenimiento", "audit trail", "electronic signature", "backup", "restore", "configuration", "upgrade", "support", "maintenance"]},
+ "excluir_titulos": ["indice", "tabla de contenido", "tabla de contenidos", "contenido", "table of contents", "contents", "copyright", "derechos de autor", "aviso legal", "legal notice", "disclaimer", "descargo de responsabilidad", "marcas registradas", "trademarks", "glosario", "glossary", "historial de revisiones", "revision history", "document history", "licencia", "license", "acuerdo de licencia"]}

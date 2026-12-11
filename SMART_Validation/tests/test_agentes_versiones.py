@@ -4,12 +4,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agentes import arbol_gamp, clasificador_gamp, versiones  # noqa: E402
+from agentes import arbol_gamp, clasificador_gamp, lector_reduccion, versiones  # noqa: E402
 
 # Pares ya liberados: editar uno obliga a tocar este archivo y versiones.json, a la vista del revisor (C16).
 LIBERADAS = {
     ("clasificador_gamp.instrucciones", "GAMPI-INS-1", "c9e74e6b0a59"),
     ("clasificador_gamp.guia", "gamp-guia-0.10", "5414bcba55ce"),
+    ("lector.reduccion", "L-RED-0.1", "2b17c73c7893"),
 }
 
 
@@ -46,3 +47,13 @@ def test_pieza_arma_el_par():
 def test_las_versiones_liberadas_siguen_registradas():
     for pieza, legible, huella in LIBERADAS:
         assert versiones.registrada(pieza, legible, huella), (pieza, legible)
+
+
+def test_reduccion_vigente_registrada():
+    # C17: la huella cubre lector_palabras.json, lector_entrada.py y lector_reduccion.py; si se toca uno de los tres hay que
+    # volver a registrarla en versiones.json (y subir L-RED-* si cambio el comportamiento).
+    assert versiones.registrada("lector.reduccion", lector_reduccion.VERSION_LEGIBLE, lector_reduccion.huella())
+    assert lector_reduccion.version() == {"legible": "L-RED-0.1", "huella": lector_reduccion.huella()}
+    ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentes", "lector_palabras.json")
+    with open(ruta, encoding="utf-8") as f:
+        assert json.load(f)["version"] == lector_reduccion.VERSION_LEGIBLE
