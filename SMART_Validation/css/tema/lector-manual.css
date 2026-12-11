@@ -1,0 +1,84 @@
+/* Lector de manuales: tarjeta del panel de Agentes y diálogo de carga (js/lector-manual.js). Solo variables de ui/tokens.css. */
+
+.ap-lector {
+    margin-top: var(--sv-e-4);
+    padding: var(--sv-e-3);
+    border: 1px solid var(--sv-linea);
+    border-radius: var(--sv-radio);
+    background: var(--sv-superficie);
+}
+.ap-lector-titulo { font-size: var(--sv-t-3); font-weight: 700; color: var(--sv-texto); margin-bottom: var(--sv-e-2); }
+.ap-lector-texto { margin: 0 0 var(--sv-e-3); font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.ap-btn-lector { background: var(--sv-marino); color: var(--sv-superficie); }
+
+.lm-velo {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--sv-e-4);
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--sv-marino) 55%, transparent);
+}
+.lm-dialogo {
+    box-sizing: border-box;
+    width: min(920px, 100%);
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: var(--sv-e-5);
+    border-radius: var(--sv-radio);
+    background: var(--sv-superficie);
+    color: var(--sv-texto);
+    font-family: var(--sv-fuente);
+    font-size: var(--sv-t-3);
+    overflow-wrap: anywhere;
+}
+.lm-dialogo:focus { outline: none; }
+.lm-cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--sv-e-4); margin-bottom: var(--sv-e-4); }
+.lm-titulo { margin: 0; font-size: var(--sv-t-5); color: var(--sv-marino); }
+.lm-cuerpo { display: flex; flex-direction: column; gap: var(--sv-e-3); }
+
+.lm-btn {
+    padding: var(--sv-e-2) var(--sv-e-4);
+    font: inherit;
+    font-size: var(--sv-t-2);
+    font-weight: 600;
+    border-radius: var(--sv-radio);
+    border: 1px solid var(--sv-marino);
+    cursor: pointer;
+}
+.lm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.lm-btn:focus-visible, .lm-input:focus-visible, .lm-casilla:focus-visible, .lm-sec-casilla:focus-visible { outline: 2px solid var(--sv-dorado); outline-offset: 2px; }
+.lm-btn-primario { background: var(--sv-marino); color: var(--sv-superficie); }
+.lm-btn-secundario { background: var(--sv-superficie); color: var(--sv-marino); }
+.lm-fila { display: flex; flex-wrap: wrap; gap: var(--sv-e-2); }
+
+.lm-nota, .lm-estado, .lm-vacio, .lm-ayuda { margin: 0; font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.lm-aviso { margin: 0; padding: var(--sv-e-2) var(--sv-e-3); border-radius: var(--sv-radio); background: var(--sv-error-fondo); color: var(--sv-error); font-size: var(--sv-t-2); }
+.lm-aviso-lectura { margin: 0; padding: var(--sv-e-2) var(--sv-e-3); border-radius: var(--sv-radio); background: var(--sv-atencion-fondo); color: var(--sv-atencion); font-size: var(--sv-t-2); }
+.lm-aviso-ficha { margin: 0; font-size: var(--sv-t-2); color: var(--sv-atencion); }
+.lm-progreso { width: 100%; }
+
+.lm-docs, .lm-secciones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.lm-doc { padding: var(--sv-e-3); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.lm-doc-cab { font-weight: 700; }
+.lm-doc-titulo, .lm-doc-aut { font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+
+.lm-campo { display: flex; flex-direction: column; gap: var(--sv-e-1); }
+.lm-rotulo { font-size: var(--sv-t-2); font-weight: 600; }
+.lm-input { box-sizing: border-box; width: 100%; padding: var(--sv-e-2); font: inherit; font-size: var(--sv-t-3); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); }
+.lm-error { min-height: 0; font-size: var(--sv-t-1); color: var(--sv-error); }
+.lm-autorizacion .lm-rotulo-casilla { display: flex; gap: var(--sv-e-2); align-items: flex-start; font-size: var(--sv-t-2); }
+.lm-casilla { margin-top: var(--sv-e-1); }
+
+.lm-cab-doc { margin: 0; font-weight: 600; }
+.lm-contador { margin: 0; font-size: var(--sv-t-4); font-weight: 700; color: var(--sv-marino); }
+.lm-seccion { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sv-e-1) var(--sv-e-3); padding: var(--sv-e-2); border-bottom: 1px solid var(--sv-linea); }
+.lm-sec-etiqueta { display: flex; gap: var(--sv-e-2); align-items: baseline; flex: 1 1 280px; min-width: 0; }
+.lm-sec-paginas, .lm-sec-car, .lm-sec-apartado, .lm-sec-nota, .lm-sec-motivo { font-size: var(--sv-t-1); color: var(--sv-texto-suave); }
+.lm-sec-motivo { color: var(--sv-atencion); }
+.lm-descartadas { border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: var(--sv-e-2) var(--sv-e-3); }
+.lm-descartadas-titulo { cursor: pointer; font-weight: 600; font-size: var(--sv-t-2); }

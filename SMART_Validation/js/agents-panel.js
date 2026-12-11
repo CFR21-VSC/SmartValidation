@@ -63,6 +63,11 @@
         return !!est && est.puede === true;
     }
 
+    /** Si el panel muestra la tarjeta del lector de manuales (permiso `lector` del estado; sin ese dato no se muestra). */
+    function puedeVerLector(est) {
+        return !!est && est.permitido === true && !!est.lector && est.lector.permitido === true;
+    }
+
     /** Paso en el que está el proyecto. No mira `puede`: con los agentes apagados la descripción y el consentimiento siguen a mano. */
     function calcularPaso(est, v) {
         if (!est || est.permitido !== true || !est.descripcion || !est.consentimiento) return 'no_disponible';
@@ -456,6 +461,17 @@
         const c = el('div', 'ap-card ap-nodisponible');
         c.appendChild(el('div', 'ap-card-titulo', 'No disponible'));
         c.appendChild(el('p', 'ap-card-texto', MOTIVOS_NO[motivo] || MOTIVO_GENERICO));
+        return c;
+    }
+
+    /** Tarjeta «Manuales del proveedor»: anda con los agentes apagados (la carga y la selección no usan al proveedor de IA). */
+    function tarjetaLector() {
+        const c = el('div', 'ap-lector');
+        c.appendChild(el('div', 'ap-lector-titulo', 'Manuales del proveedor'));
+        c.appendChild(el('p', 'ap-lector-texto', 'Cargá el manual del proveedor y elegí qué secciones leer. La lectura con el agente llega en la próxima etapa.'));
+        c.appendChild(boton('Leer un manual', 'ap-btn-lector', function () {
+            if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo());
+        }));
         return c;
     }
 
@@ -1099,7 +1115,9 @@
         sincronizarConEditor();
         const agente = agenteDeEtapa(etapaActual());
         if (!agente) {
-            body.replaceChildren(el('p', 'ap-vacio', 'Esta etapa no tiene agente'));
+            const sinAgente = [el('p', 'ap-vacio', 'Esta etapa no tiene agente')];
+            if (puedeVerLector(estado)) sinAgente.push(tarjetaLector());
+            body.replaceChildren.apply(body, sinAgente);
             return;
         }
         const nodos = [cabeceraAgente(agente)];
@@ -1125,6 +1143,7 @@
             if (estado.categoria && estado.categoria.origen) nodos.push(tarjetaCategoria());
             if (vista.corridas && vista.corridas.length) nodos.push(tarjetaCorridas());
         }
+        if (puedeVerLector(estado)) nodos.push(tarjetaLector());
         body.replaceChildren.apply(body, nodos);
     }
 
