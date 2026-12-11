@@ -18,6 +18,7 @@ VERSION_LEGIBLE = "L-RED-0.1"
 TOPE_CARACTERES, MINIMO_POR_APARTADO, MAX_SECCION = 60000, 5000, 15000
 PAGINAS_SIEMPRE, BLOQUE_PAGINAS, CASI_VACIA = 2, 5, 200
 PESO_TITULO, PESO_CUERPO, PUNTAJE_MIN = 3, 1, 3
+MAX_SECCIONES = 2000                    # por encima, esa particion no sirve y se pasa a la siguiente
 MIN_TITULOS = 3                         # titulos o marcadores necesarios para usar esa particion
 APARTADOS = ("que_hace", "como", "donde", "quien", "conexiones", "pruebas", "version", "ia", "gestion")
 APARTADOS_CON_RESERVA = APARTADOS[:6]
@@ -48,12 +49,13 @@ def _leer(ruta: str) -> str:
         return f.read()
 
 
+@lru_cache(maxsize=1)
 def huella() -> str:
     return versiones.huella_texto(_leer(_RUTA_PALABRAS) + _leer(_RUTA_ENTRADA) + _leer(_RUTA_REDUCCION))
 
 
 def version() -> dict:
-    return versiones.pieza(VERSION_LEGIBLE, huella())
+    return versiones.pieza(VERSION_LEGIBLE, huella())    # huella() se calcula una vez por proceso
 
 
 def _plegar(s: str) -> str:
@@ -146,7 +148,7 @@ def reducir(entrada: dict) -> dict:
         off.append(len(textos))
         for l in p["lineas"]:
             textos.append(l["t"])
-            alturas.append(round(l["h"] * 2) / 2)
+            alturas.append(l["h"])
     total = len(textos)
     off.append(total)
 
@@ -174,7 +176,8 @@ def reducir(entrada: dict) -> dict:
     por_altura: dict[float, int] = {}
     for t, h in zip(textos, alturas):
         if t:
-            por_altura[h] = por_altura.get(h, 0) + len(t)
+            hr = round(h * 2) / 2                 # el redondeo a 0,5 solo sirve para hallar el tamano del cuerpo
+            por_altura[hr] = por_altura.get(hr, 0) + len(t)
     cuerpo = min(por_altura, key=lambda h: (-por_altura[h], h)) if por_altura else 10.0
     vistos: dict[str, list] = {}
     for pi in range(n):
@@ -194,7 +197,7 @@ def reducir(entrada: dict) -> dict:
         if not 3 <= len(t) <= MAX_TITULO or t[-1] in ".,;" or not any(c.isalpha() for c in t):
             return False
         k = t.lower()
-        if k in repetidos or _RE_PAGINA.match(k):
+        if k in repetidos or _RE_PAGINA.match(k) or _termina_en_numero(t):     # encabezado repetido, «Página N» o linea de indice
             return False
         h = alturas[g]
         m = _RE_NUM.match(t)
@@ -208,10 +211,10 @@ def reducir(entrada: dict) -> dict:
     avisos = []
     inicios = _inicios_por_marcadores(entrada["marcadores"], off, total, plegadas)
     particion = "marcadores"
-    if len(inicios) < MIN_TITULOS:
+    if not MIN_TITULOS <= len(inicios) <= MAX_SECCIONES:
         inicios = _inicios_por_titulos(n, off, textos, alturas, es_titulo)
         particion = "titulos"
-    if len(inicios) < MIN_TITULOS:
+    if not MIN_TITULOS <= len(inicios) <= MAX_SECCIONES:
         inicios = _inicios_por_bloques(n, off, total)
         particion = "bloques"
         avisos.append({"codigo": "sin_titulos", "mensaje": AVISO_SIN_TITULOS})
@@ -344,6 +347,8 @@ def _inicios_por_titulos(n, off, textos, alturas, es_titulo):
             else:
                 numero, titulo = _separar_numero(textos[g])
                 inicios.append([g, titulo[:MAX_TITULO], numero, True, 1])
+                if len(inicios) > MAX_SECCIONES:             # demasiados: esta particion no sirve; se corta el trabajo
+                    return [tuple(s) for s in inicios]
             ultimo = g
     return [tuple(s) for s in inicios]
 

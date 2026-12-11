@@ -5,6 +5,7 @@ Todo limite se comprueba antes de trabajar y mientras se acumula; el trabajo es 
 Los errores llevan un mensaje fijo y un campo: nunca repiten texto del documento.
 """
 import math
+from bisect import bisect_right
 import unicodedata
 
 from .lector_documentos import MAX_PAGINAS
@@ -54,14 +55,15 @@ def normalizar_linea(t: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", "".join(partes)).split())
 
 
+_INICIOS_CJK = [a for a, _ in _RANGOS_CJK]
+
+
 def _es_cjk(ch: str) -> bool:
     o = ord(ch)
     if o < 0x1100:
         return False
-    for a, b in _RANGOS_CJK:
-        if a <= o <= b:
-            return True
-    return False
+    i = bisect_right(_INICIOS_CJK, o) - 1
+    return i >= 0 and o <= _RANGOS_CJK[i][1]
 
 
 def _entero(v) -> bool:
@@ -110,7 +112,7 @@ def validar(cuerpo, paginas_esperadas: int) -> dict:
                 raise _error("paginas")
             if len(t) > MAX_CAR_LINEA:
                 raise _error("paginas", MSG_LIMITES)
-            if not math.isfinite(h) or not 0 < h <= MAX_ALTURA:
+            if not 0 < h <= MAX_ALTURA or not math.isfinite(h):     # comparar primero: un entero enorme no se convierte a float
                 raise _error("paginas")
             bruto += len(t)
             if bruto > MAX_CAR_TOTAL_BRUTO:

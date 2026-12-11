@@ -40,6 +40,8 @@ def test_marcadores_normalizados_en_la_salida():
     {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": 1001}]}], "marcadores": []},
     {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": float("nan")}]}], "marcadores": []},
     {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": float("inf")}]}], "marcadores": []},
+    {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": 10 ** 400}]}], "marcadores": []},
+    {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": -(10 ** 400)}]}], "marcadores": []},
     {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": "10"}]}], "marcadores": []},
     {"paginas": [{"n": 1, "lineas": [{"t": 5, "h": 10}]}], "marcadores": []},
     {"paginas": [{"n": 1, "lineas": [{"t": "x", "h": 10, "z": 1}]}], "marcadores": []},
@@ -149,3 +151,11 @@ def test_los_mensajes_no_repiten_el_texto():
             le.validar(cuerpo, n)
         assert canario not in str(x.value) and canario not in x.value.mensaje and canario not in repr(x.value) and canario not in x.value.campo
         assert canario not in repr(x.value.args)
+
+
+def test_cjk_se_corta_apenas_el_rechazo_es_seguro_y_es_rapido():
+    import time
+    t0 = time.monotonic()
+    with pytest.raises(le.ErrorEntrada) as x:
+        le.validar(doc(*[pag(i, *[("系" * 1000, 10)] * 20) for i in range(1, 101)]), 100)
+    assert x.value.razon == "alfabeto_no_soportado" and time.monotonic() - t0 < 5

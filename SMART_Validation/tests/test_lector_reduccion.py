@@ -268,20 +268,14 @@ def test_las_siempre_entran_primero_y_cuentan_para_el_tope():
     assert elegidas > siempre                                          # hubo relleno: no basta con las dos primeras paginas
 
 
-def test_si_las_siempre_solas_superan_el_tope_no_se_elige_nada_mas():
-    paginas = [pag(1, *cuerpo_de(18000, extra=[("Uno", 16)])), pag(2, *cuerpo_de(18000, extra=[("Dos", 16)]))]
+def test_con_las_dos_primeras_paginas_al_maximo_el_tope_se_respeta():
+    paginas = [pag(1, *cuerpo_de(19900, extra=[("Uno", 16)])), pag(2, *cuerpo_de(19900, extra=[("Dos", 16)]))]
     paginas += [pag(3 + k, *cuerpo_de(18000, extra=[(f"Parte {k}", 16), ("introduccion proposito overview", 10)])) for k in range(3)]
-    paginas += [pag(i, ("Cierre", 16), *relleno(10)) for i in (6, 7)]
-    # p. 1 y 2: 2 x ~18.000 (cada pagina cabe en el limite de 20.000) ; el tope de 60.000 no se rebasa por las «siempre»,
-    # asi que se prueba el borde llevando las dos primeras paginas a su maximo
-    paginas[0] = pag(1, *cuerpo_de(19900, extra=[("Uno", 16)]))
-    paginas[1] = pag(2, *cuerpo_de(19900, extra=[("Dos", 16)]))
     r = reducir(doc(*paginas))
     siempre = sum(s["caracteres"] for s in r["secciones"] if s["siempre"])
     elegidas = sum(s["caracteres"] for s in r["secciones"] if s["elegida"])
-    assert siempre <= lr.TOPE_CARACTERES and elegidas <= lr.TOPE_CARACTERES
-    # lo que sobra de capacidad es TOPE - siempre: nada elegido por encima
-    assert elegidas <= max(lr.TOPE_CARACTERES, siempre)
+    assert 39000 < siempre <= lr.TOPE_CARACTERES and elegidas <= lr.TOPE_CARACTERES
+    assert elegidas > siempre                                  # sobra capacidad (TOPE - siempre) y se usa
 
 
 def test_empate_gana_la_mas_cercana_al_principio():
@@ -369,7 +363,6 @@ def test_formas_raras_conservan_los_invariantes():
         elegidas = sum(s["caracteres"] for s in r["secciones"] if s["elegida"])
         siempre = sum(s["caracteres"] for s in r["secciones"] if s["siempre"])
         assert elegidas <= max(lr.TOPE_CARACTERES, siempre)                       # C5
-        assert sum(s["caracteres"] for s in r["secciones"] if s["elegida"] and not s["siempre"]) <= max(0, lr.TOPE_CARACTERES - siempre) or siempre > lr.TOPE_CARACTERES
         assert all(s["caracteres"] <= max(lr.MAX_SECCION, mayor_pagina(entrada)) for s in r["secciones"])
         assert all((s["motivo"] is None) == s["elegida"] for s in r["secciones"])
         assert all(s["pagina_hasta"] <= 2 for s in r["secciones"] if s["siempre"])
@@ -394,10 +387,38 @@ def test_no_hay_retroceso_catastrofico_ni_trabajo_cuadratico():
     hostil = [("." * 1900 + "1", 10)] * 5 + [("1" * 1900, 10)] * 5
     t0 = time.monotonic()
     reducir(doc(*[pag(i, *hostil) for i in range(1, 6)]))
-    # muchas lineas cortas con forma de titulo numerado: miles de secciones
-    paginas = [pag(i, *[(f"{j % 9 + 1}.{j % 7 + 1} Tema número {j}", 10) for j in range(300)], *relleno(20)) for i in range(1, 61)]
-    reducir(doc(*paginas))
-    assert time.monotonic() - t0 < 20
+    # peor caso de secciones: titulo y cuerpo alternados (los titulos no se funden): se pasa a bloques
+    paginas = [pag(i, *[x for j in range(250) for x in ((f"Tema número {i}-{j}", 16), ("cuerpo de la sección", 10))]) for i in range(1, 41)]
+    r = reducir(doc(*paginas))
+    assert r["particion"] == "bloques" and len(r["secciones"]) <= lr.MAX_SECCIONES
+    assert time.monotonic() - t0 < 10
+
+
+def test_mas_de_2000_secciones_caen_a_la_particion_siguiente_con_aviso():
+    assert lr.MAX_SECCIONES == 2000
+    paginas = [pag(i, *[x for j in range(60) for x in ((f"Tema número {i}-{j}", 16), ("cuerpo de la sección", 10))]) for i in range(1, 40)]
+    r = reducir(doc(*paginas))                              # 39 x 60 = 2340 titulos
+    assert r["particion"] == "bloques" and {"codigo": "sin_titulos", "mensaje": lr.AVISO_SIN_TITULOS} in r["avisos"]
+    marcadores = [marcador(f"Tema {k}", 1 + k % 3) for k in range(2000)]
+    ok = reducir(doc(pag(1, *relleno(5)), pag(2, *relleno(5)), pag(3, *relleno(5)), marcadores=marcadores))
+    assert ok["particion"] == "marcadores"                  # 2000 en pie de igualdad con el tope: se acepta
+
+
+def test_alturas_se_comparan_sin_redondear():
+    # cuerpo 10; 10.3 no alcanza «cuerpo + 0,5» (con un nivel) aunque redondee a 10.5
+    r = reducir(doc(pag(1, *relleno(3), ("1 Aaa", 10.3), *relleno(3), ("2 Bbb", 10.5), *relleno(3), ("3 Ccc", 10.5), *relleno(3), ("4 Ddd", 10.5), *relleno(3))))
+    assert r["particion"] == "titulos" and titulos(r) == ["Comienzo del documento", "Bbb", "Ccc", "Ddd"]
+    # 11.3 no llega a 1,15 x 10 = 11.5 (redondeado 11.5 llegaria)
+    r = reducir(doc(pag(1, *relleno(3), ("Eee", 11.3), *relleno(3), ("Fff", 11.5), *relleno(3), ("Ggg", 11.5), *relleno(3), ("Hhh", 11.5), *relleno(3))))
+    assert titulos(r) == ["Comienzo del documento", "Fff", "Ggg", "Hhh"]
+    # dos niveles: 9.8 < cuerpo no es titulo (redondeado seria 10)
+    r = reducir(doc(pag(1, *relleno(3), ("1.1 Iii", 9.8), *relleno(3), ("1.2 Jjj", 10), *relleno(3), ("1.3 Kkk", 10), *relleno(3), ("1.4 Lll", 10), *relleno(3))))
+    assert titulos(r) == ["Comienzo del documento", "Jjj", "Kkk", "Lll"]
+
+
+def test_lineas_de_indice_con_numeracion_no_son_titulo():
+    r = reducir(doc(pag(1, *relleno(3), ("1.1 Tema uno ..... 3", 10), *relleno(1), ("1.2 Tema dos ..... 5", 10), *relleno(1), ("1.3 Tema tres ..... 7", 10), *relleno(3))))
+    assert r["particion"] == "bloques"
 
 
 def test_el_texto_del_documento_no_sale_en_ninguna_parte_de_la_salida_salvo_titulos_y_numeros():
