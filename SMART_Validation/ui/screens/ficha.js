@@ -378,6 +378,7 @@ export async function renderFicha(ctx) {
   const S = { datos: null, revisiones: [], errorHistorial: false, modo: 'lectura', original: null, editado: null, resoluciones: {}, tocados: new Set(), notas: [], motivos: { guardar: '', confirmar: '' } };
   const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   let cargando = false;
+  let pendiente = false; // lo pone solo el aviso de la clasica si llega con una carga en curso
   let barra = null;
 
   async function traer() {
@@ -397,8 +398,8 @@ export async function renderFicha(ctx) {
     return true;
   }
 
-  async function cargar() {
-    if (cargando) return;
+  async function cargar(opciones) {
+    if (cargando) { if (opciones && opciones.encolar) pendiente = true; return; }
     cargando = true;
     try {
       vaciar(cuerpo);
@@ -416,7 +417,10 @@ export async function renderFicha(ctx) {
       if (!listo) return;
       S.modo = 'lectura'; S.original = null; S.editado = null; S.resoluciones = {}; S.tocados = new Set();
       pintar();
-    } finally { cargando = false; }
+    } finally {
+      cargando = false;
+      if (pendiente && vivo()) { pendiente = false; cargar(); }
+    }
   }
 
   const puedeEditar = () => !!(S.datos && S.datos.permisos && S.datos.permisos.editar && S.datos.esquema);
@@ -686,9 +690,9 @@ export async function renderFicha(ctx) {
       return;
     }
     S.notas = [{ texto: AVISO_CAMBIO, tono: '' }];
-    cargar();
+    cargar({ encolar: true });
   });
-  if (ctx.senal) ctx.senal.addEventListener('abort', quitarAviso, { once: true });
+  if (!ctx.senal || ctx.senal.aborted) quitarAviso(); else ctx.senal.addEventListener('abort', quitarAviso, { once: true });
 
   await cargar();
   return titulo;

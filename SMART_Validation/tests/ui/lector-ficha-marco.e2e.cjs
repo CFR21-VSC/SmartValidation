@@ -88,6 +88,11 @@ async function altaDocumento(base, pid, codigo) {
     ok(await estable() === enEdicion && !(await textoFicha()).includes('MAN-SEGUNDO'), 'en edición el aviso no recarga la ficha');
     ok(await p.locator('.sv-ficha-notas .sv-aviso--atencion').filter({ hasText: NOTA_EDICION }).count() === 1, 'la nota de edición tiene el tono de atención');
 
+    await avisoDelMarco(PID);
+    await avisoDelMarco(PID);
+    await esperar(500);
+    ok(await p.locator('.sv-ficha-notas .sv-aviso--atencion').filter({ hasText: NOTA_EDICION }).count() === 1, 'dos avisos en edición dejan una sola nota de atención');
+
     // 4) al salir de la sección y volver, un aviso dispara un solo GET (el oyente anterior se quitó).
     await p.evaluate((id) => { location.hash = '#proyecto/' + id + '/ejecucion'; }, PID);
     await p.waitForSelector('#sv-clasica[data-estado="listo"]', { timeout: 60000 });
@@ -98,6 +103,34 @@ async function altaDocumento(base, pid, codigo) {
     await avisoDelMarco(PID);
     await hasta(async () => (await textoFicha()).includes(NOTA));
     ok(await estable() === vuelta + 1, 'tras salir y volver, un aviso dispara un solo GET');
+
+    // 4b) ráfaga de tres avisos: aparece la fila nueva y hay a lo sumo dos GET.
+    await altaDocumento(s.base, PID, 'MAN-RAFAGA');
+    const antesRafaga = await estable();
+    await avisoDelMarco(PID); await avisoDelMarco(PID); await avisoDelMarco(PID);
+    ok(!!(await hasta(async () => (await textoFicha()).includes('MAN-RAFAGA'))), 'tras una ráfaga de avisos aparece la fila nueva');
+    ok(await estable() <= antesRafaga + 2, 'la ráfaga de tres avisos produce a lo sumo dos GET');
+
+    // 4c) aviso con la carga en curso: la GET en curso trae datos viejos y el aviso no se pierde.
+    let demorar = false, soltar = null, tomada = null;
+    const esperaTomada = new Promise((r) => { tomada = r; });
+    await p.route('**/api/projects/' + PID + '/ficha', async (route) => {
+      if (!demorar || route.request().method() !== 'GET') return route.continue();
+      demorar = false;
+      const vieja = await route.fetch();
+      tomada();
+      await new Promise((r) => { soltar = r; });
+      await route.fulfill({ response: vieja });
+    });
+    demorar = true;
+    await p.locator('.sv-ficha-acciones button', { hasText: 'Actualizar' }).click();
+    await esperaTomada;
+    await altaDocumento(s.base, PID, 'MAN-CARGA');
+    await avisoDelMarco(PID);
+    await esperar(300);
+    soltar();
+    ok(!!(await hasta(async () => (await textoFicha()).includes('MAN-CARGA'))), 'un aviso durante la carga no se pierde: al terminar se ve el dato nuevo');
+    await p.unroute('**/api/projects/' + PID + '/ficha');
 
     // 5) fuera de la ficha el aviso no hace nada.
     await p.evaluate((id) => { location.hash = '#proyecto/' + id + '/ejecucion'; }, PID);
