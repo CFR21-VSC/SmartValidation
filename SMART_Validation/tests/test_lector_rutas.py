@@ -469,3 +469,94 @@ def test_borrar_el_proyecto_borra_sus_manuales(srv_borrado):
     assert sql(s, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (p2,))[0]["n"] == 1
     det = sql(s, "SELECT detail FROM audit_events WHERE action = 'project_delete' ORDER BY id DESC LIMIT 1")[0]["detail"]
     assert "1 manuales del lector" in det
+
+
+# ------------------------------------------------------------------ ronda 1: concurrencia, entorno en produccion, deshacer
+
+def _manejador(monkeypatch, reducir_fn=None):
+    import server
+    h = object.__new__(server.SyncHandler)
+    h.respuestas = []
+    h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo)) or setattr(h, "_respondido", True)
+    h._exigir_lector = lambda db, user, proj: True
+    h._read_json_body = lambda **kw: {"paginas": [], "marcadores": []}
+    h._lector_codigos_en_ficha = lambda db, proj: {"man-0001"}
+    doc = {"id": "a" * 32, "codigo": "MAN-0001", "paginas": 1, "retirado": False}
+    monkeypatch.setattr(server, "_get_db", lambda: object())
+    monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda db, p, d: doc)
+    monkeypatch.setattr(server._ag_lector_entrada, "validar", lambda cuerpo, n: {"paginas": [], "marcadores": []})
+    monkeypatch.setattr(server._ag_lector_red, "reducir", reducir_fn or (lambda entrada: {"secciones": []}))
+    monkeypatch.setattr(server, "_LECTOR_ATTEMPTS", {})
+    monkeypatch.setattr(server, "_LECTOR_REDUCIR_POR_MIN", 100)
+    return server, h
+
+
+def test_con_el_semaforo_tomado_la_reduccion_da_429_ocupado_y_no_gasta_cupo(monkeypatch):
+    server, h = _manejador(monkeypatch)
+    usuario = {"u": "adm_a"}
+    tomados = [server._LECTOR_SEMAFORO.acquire(blocking=False) for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS)]
+    try:
+        assert all(tomados)
+        h._api_lector_reducir("p", "a" * 32, usuario)
+        assert h.respuestas == [(429, {"ok": False, "reason": "ocupado",
+                                       "error": "Hay otras reducciones en curso. Probá en unos segundos."})]
+        assert server._LECTOR_ATTEMPTS == {}          # el rechazo por ocupado no consume cupo por minuto
+    finally:
+        for _ in tomados:
+            server._LECTOR_SEMAFORO.release()
+    h.respuestas.clear()
+    h._api_lector_reducir("p", "a" * 32, usuario)
+    assert h.respuestas[0][0] == 200 and h.respuestas[0][1]["ok"] is True
+
+
+def test_el_semaforo_se_libera_tras_una_excepcion_en_la_reduccion(monkeypatch):
+    def rota(entrada):
+        raise RuntimeError("falla simulada")
+    server, h = _manejador(monkeypatch, rota)
+    for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS + 2):
+        h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert [e for e, _ in h.respuestas] == [500] * (server._LECTOR_REDUCIR_SIMULTANEAS + 2)
+    tomados = [server._LECTOR_SEMAFORO.acquire(blocking=False) for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS)]
+    try:
+        assert all(tomados)                           # estaban todos libres
+    finally:
+        for _ in tomados:
+            server._LECTOR_SEMAFORO.release()
+
+
+def test_el_limite_por_minuto_no_se_afloja_en_produccion():
+    import server
+    assert server._lector_reducir_por_min("25", en_produccion=True) == 6
+    assert server._lector_reducir_por_min("25", en_produccion=False) == 25
+
+
+def test_el_alta_deshace_ante_una_excepcion_y_la_siguiente_funciona(srv, monkeypatch):
+    # en proceso: base propia de SQLite con el esquema real del lector
+    import server
+    d = tempfile.mkdtemp(prefix="sv_lector_undo_")
+    con = sqlite3.connect(str(Path(d) / "x.db"), isolation_level=None)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL)")
+        con.execute("INSERT INTO projects VALUES ('p1', 1.0)")
+        LD.crear_tabla(con)
+        h = object.__new__(server.SyncHandler)
+        datos = {"codigo": "MAN-0001", "titulo": "T", "version": None, "nombre_archivo": "m.pdf", "paginas": 3,
+                 "tamano_bytes": 10, "huella_archivo": "a" * 64}
+        original = LD.registrar
+
+        def rota(db, pid, datos, *, usuario):
+            original(db, pid, datos, usuario=usuario)      # escribe y luego falla
+            raise RuntimeError("falla despues de escribir")
+        monkeypatch.setattr(LD, "registrar", rota)
+        with pytest.raises(RuntimeError):
+            h._lector_registrar(con, "p1", datos, "adm_a")
+        assert con.execute("SELECT COUNT(*) FROM lector_documentos").fetchone()[0] == 0     # se deshizo
+        assert con.in_transaction is False
+        monkeypatch.setattr(LD, "registrar", original)
+        doc = h._lector_registrar(con, "p1", datos, "adm_a")
+        assert doc["codigo"] == "MAN-0001" and con.in_transaction is False
+        assert con.execute("SELECT COUNT(*) FROM lector_documentos").fetchone()[0] == 1
+    finally:
+        con.close()
+        shutil.rmtree(d, ignore_errors=True)

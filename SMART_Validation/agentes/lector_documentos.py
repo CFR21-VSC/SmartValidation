@@ -1,8 +1,10 @@
 """Registro de los documentos del lector (tabla lector_documentos).
 
 Recibe la conexion que devuelve server._get_db() (sqlite3 o el adaptador de Postgres, con filas dict): marcadores "?",
-columnas leidas siempre por nombre. El alta es una sola sentencia INSERT ... SELECT (tope por proyecto) sin transaccion
-abierta; la unicidad del codigo la garantiza UNIQUE(project_id, codigo_clave). Este modulo no borra documentos.
+columnas leidas siempre por nombre. El alta es una sola sentencia INSERT ... SELECT (tope por proyecto), atomica por si
+sola; el llamador puede envolverla en una transaccion (el servidor lo hace para serializar por proyecto) y entonces, en
+Postgres, una violacion de unicidad aborta esa transaccion y hay que hacer rollback. La unicidad del codigo la garantiza
+UNIQUE(project_id, codigo_clave). Este modulo no borra documentos.
 Nunca registra ni imprime titulos, nombres de archivo ni contenido; los mensajes de error no repiten lo recibido.
 """
 import re
@@ -131,7 +133,8 @@ def _documento(fila) -> dict:
 
 
 def registrar(db, project_id: str, datos: dict, *, usuario: str, ahora: float | None = None) -> dict:
-    """Alta atomica. Debe llamarse SIN transaccion abierta (en Postgres una violacion de unicidad aborta el BEGIN)."""
+    """Alta atomica (una sola sentencia). Puede llamarse dentro de una transaccion del llamador; en Postgres una violacion de
+    unicidad la aborta: el llamador debe hacer rollback (no valida: llamar antes a validar_alta)."""
     ahora = datetime.now(timezone.utc).timestamp() if ahora is None else float(ahora)
     doc_id = uuid.uuid4().hex
     try:

@@ -695,7 +695,9 @@ def test_todo_el_sql_nuevo_esta_parametrizado():
                        (base / "agentes" / "proyecto.py", None),
                        (base / "agentes" / "lector_documentos.py", None),
                        (SERVER_PY, ("_api_agente_clasificador_gamp", "_auditar_corrida", "_api_agentes_corridas", "_api_agentes_corrida_uno", "_api_agente_decision", "_api_agente_categoria",
-                                  "_api_proyecto_descripcion_get", "_api_proyecto_descripcion_put"))):
+                                  "_api_proyecto_descripcion_get", "_api_proyecto_descripcion_put",
+                                  "_lector_codigos_del_proyecto", "_lector_registrar", "_api_lector_documentos_listar",
+                                  "_api_lector_documento_alta", "_api_lector_reducir"))):
         arbol = ast.parse(ruta.read_text(encoding="utf-8"))
         nodos = [arbol] if solo is None else [n for n in ast.walk(arbol) if isinstance(n, ast.FunctionDef) and n.name in solo]
         assert solo is None or len(nodos) == len(solo)

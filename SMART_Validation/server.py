@@ -1685,9 +1685,14 @@ _LECTOR_MAX_BODY = 4 * 1024 * 1024   # texto de un manual ya convertido en el na
 _LECTOR_ATTEMPTS: dict = {}
 
 
-def _lector_reducir_por_min(valor=None):
-    """Reducciones por usuario y minuto. LECTOR_REDUCIR_POR_MIN solo sirve para las pruebas: ausente, no numerico o fuera
-    de 1..100000 cae al valor seguro (6)."""
+def _lector_reducir_por_min(valor=None, en_produccion=None):
+    """Reducciones por usuario y minuto. LECTOR_REDUCIR_POR_MIN solo sirve para las pruebas: en produccion (ENV=production)
+    o contra PostgreSQL se ignora y vale siempre 6; ausente, no numerico o fuera de 1..100000 tambien cae a 6."""
+    if en_produccion is None:
+        import db_adapter  # noqa: PLC0415
+        en_produccion = bool(config._IS_PROD or db_adapter.USE_PG)
+    if en_produccion:
+        return 6
     valor = os.environ.get("LECTOR_REDUCIR_POR_MIN") if valor is None else valor
     try:
         n = int(str(valor).strip())
@@ -1697,6 +1702,8 @@ def _lector_reducir_por_min(valor=None):
 
 
 _LECTOR_REDUCIR_POR_MIN = _lector_reducir_por_min()
+_LECTOR_REDUCIR_SIMULTANEAS = 2     # reducciones al mismo tiempo en todo el servidor (un cuerpo de 4 MB ocupa cientos de MB)
+_LECTOR_SEMAFORO = threading.BoundedSemaphore(_LECTOR_REDUCIR_SIMULTANEAS)
 _LECTOR_ROTULO = "texto recibido del navegador"
 _AGENTES_INVALIDAS_POR_DIA = 30  # entradas invalidas que se registran por usuario y dia; las siguientes solo reciben el 400
 
@@ -8060,37 +8067,43 @@ class SyncHandler(BaseHTTPRequestHandler):
         usuario = user.get("u") if isinstance(user, dict) else None
         if not isinstance(usuario, str) or not usuario:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
-        if not _rate_limit(_LECTOR_ATTEMPTS, "u:" + usuario, _LECTOR_REDUCIR_POR_MIN):
-            return self._send_json(429, {"ok": False, "reason": "limite",
-                                         "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."})
+        if not _LECTOR_SEMAFORO.acquire(blocking=False):      # antes del limite por minuto: un "ocupado" no gasta cupo
+            return self._send_json(429, {"ok": False, "reason": "ocupado",
+                                         "error": "Hay otras reducciones en curso. Probá en unos segundos."})
         try:
-            doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
-            if doc is None:
-                return self._send_json(404, self._LECTOR_NO_DOC)
-            if doc["retirado"]:
-                return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
-            if _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
-                return self._send_json(409, {"ok": False, "reason": "sin_alta_en_ficha",
-                                             "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
-            self._respondido = False
-            cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
-                                           mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.")
-            if cuerpo is None:
-                if not self._respondido:
-                    self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
-                return
+            if not _rate_limit(_LECTOR_ATTEMPTS, "u:" + usuario, _LECTOR_REDUCIR_POR_MIN):
+                return self._send_json(429, {"ok": False, "reason": "limite",
+                                             "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."})
             try:
-                entrada = _ag_lector_entrada.validar(cuerpo, doc["paginas"])
-            except _ag_lector_entrada.ErrorEntrada as e:
-                if e.razon:
-                    return self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
-                return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
-            finally:
-                del cuerpo
-            salida = _ag_lector_red.reducir(entrada)
-            del entrada
-        except Exception as e:
-            return self._lector_error_interno(db, e, "al reducir el manual")
+                doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
+                if doc is None:
+                    return self._send_json(404, self._LECTOR_NO_DOC)
+                if doc["retirado"]:
+                    return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
+                if _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
+                    return self._send_json(409, {"ok": False, "reason": "sin_alta_en_ficha",
+                                                 "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
+                self._respondido = False
+                cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
+                                               mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.")
+                if cuerpo is None:
+                    if not self._respondido:
+                        self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+                    return
+                try:
+                    entrada = _ag_lector_entrada.validar(cuerpo, doc["paginas"])
+                except _ag_lector_entrada.ErrorEntrada as e:
+                    if e.razon:
+                        return self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
+                    return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
+                finally:
+                    del cuerpo
+                salida = _ag_lector_red.reducir(entrada)
+                del entrada
+            except Exception as e:
+                return self._lector_error_interno(db, e, "al reducir el manual")
+        finally:
+            _LECTOR_SEMAFORO.release()
         return self._send_json(200, {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida})
 
     @staticmethod
