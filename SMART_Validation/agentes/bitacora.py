@@ -54,6 +54,15 @@ _COLUMNAS = ["id", "agente", "project_id", "usuario", "proveedor", "modelo", "ve
              "tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json"]
 
 
+_NUEVAS = ("tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json")
+_AUSENTES: set = set()   # columnas nuevas que el último crear_tabla de este proceso no encontró (migración incompleta)
+
+
+def _activas() -> list:
+    """Columnas de _COLUMNAS que la tabla realmente tiene. Sin crear_tabla previo en el proceso, se asumen todas."""
+    return [c for c in _COLUMNAS if c not in _AUSENTES]
+
+
 def _ahora() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
@@ -106,7 +115,10 @@ def crear_tabla(db) -> None:
             db.execute("ALTER TABLE agent_runs ADD COLUMN versiones_json TEXT")
         except Exception:
             pass
-    if faltan and _faltantes(db):
+    quedan = _faltantes(db) if faltan else set()
+    _AUSENTES.clear()
+    _AUSENTES.update(quedan)
+    if quedan:
         print("[AGENTES] migración de agent_runs incompleta")
 
 
@@ -138,13 +150,17 @@ def registrar(db, *, agente: str, project_id: str, usuario: str, entrada: str, s
         uso.get("modelo_respondio"),
         json.dumps(uso["versiones"], ensure_ascii=False) if uso.get("versiones") else None,
     ]
-    marcas = ", ".join("?" for _ in _COLUMNAS)
-    db.execute(f"INSERT INTO agent_runs ({', '.join(_COLUMNAS)}) VALUES ({marcas})", tuple(valores))
+    columnas = _activas()
+    por_nombre = dict(zip(_COLUMNAS, valores))
+    marcas = ", ".join("?" for _ in columnas)
+    db.execute(f"INSERT INTO agent_runs ({', '.join(columnas)}) VALUES ({marcas})", tuple(por_nombre[c] for c in columnas))
     return corrida_id
 
 
 def _a_dict(fila, columnas) -> dict:
     d = {c: fila[c] for c in columnas}
+    for c in _NUEVAS:   # columna ausente por migración incompleta: vale None
+        d.setdefault(c, None)
     if "versiones_json" in d:
         crudo = d.pop("versiones_json")
         d["versiones"] = json.loads(crudo) if crudo else None
@@ -158,7 +174,7 @@ def _a_dict(fila, columnas) -> dict:
 def listar(db, project_id: str, limite: int = 50, agente=None) -> list:
     """Corridas del proyecto, las más recientes primero. Con `agente`, solo las de ese agente (mismo orden que
     `ultima_corrida_id`)."""
-    columnas = [c for c in _COLUMNAS if c != "salida_json"]
+    columnas = [c for c in _activas() if c != "salida_json"]
     limite = max(1, min(int(limite), 500))
     if agente is None:
         filas = db.execute(
@@ -179,8 +195,9 @@ def ultima_corrida_id(db, project_id: str, agente: str):
 
 
 def obtener(db, corrida_id: str):
-    fila = db.execute(f"SELECT {', '.join(_COLUMNAS)} FROM agent_runs WHERE id = ?", (corrida_id,)).fetchone()
-    return _a_dict(fila, _COLUMNAS) if fila is not None else None
+    columnas = _activas()
+    fila = db.execute(f"SELECT {', '.join(columnas)} FROM agent_runs WHERE id = ?", (corrida_id,)).fetchone()
+    return _a_dict(fila, columnas) if fila is not None else None
 
 
 def decidir(db, corrida_id: str, *, decision: str, categoria_final, usuario: str, motivo) -> bool:

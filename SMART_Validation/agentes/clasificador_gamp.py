@@ -97,7 +97,7 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         uso["tokens_salida"] += resp.tokens_salida
         uso["tokens_cache_escritura"] += resp.tokens_cache_escritura
         uso["tokens_cache_lectura"] += resp.tokens_cache_lectura
-        uso["modelo_respondio"] = resp.modelo_respondio
+        uso["modelo_respondio"] = resp.modelo_respondio or uso["modelo_respondio"]
         validas, fallidos = contrato_gamp.validar_salida(resp.texto, guia, texto)
         if primera:   # segunda llamada = reintento dirigido por obligatorias en sin_dato
             if fallidos:

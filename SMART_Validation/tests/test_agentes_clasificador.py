@@ -651,3 +651,32 @@ def test_uso_trae_versiones_legibles(guia):
 def test_error_de_proveedor_sin_respuesta_deja_modelo_respondio_none():
     u = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([{"_error": "conexion"}]))["uso"]
     assert u["modelo_respondio"] is None and u["tokens_cache_lectura"] == 0
+
+
+class _ConModelos:
+    """Envuelve un proveedor simulado y fija el modelo_respondio de cada respuesta, en orden."""
+    nombre = "simulado"
+
+    def __init__(self, interno, modelos):
+        self._i, self._m = interno, list(modelos)
+
+    def pedir(self, **kw):
+        r = self._i.pedir(**kw)
+        r.modelo_respondio = self._m.pop(0)
+        return r
+
+
+def test_segunda_respuesta_sin_modelo_no_pisa_el_de_la_primera(guia):
+    interno = ProveedorSimulado([salida_buena(guia, **SIN_Q3_4), salida_buena(guia)])
+    r = clasificador_gamp.clasificar(DESCRIPCION, _ConModelos(interno, ["m-primero", None]))
+    assert r["uso"]["intentos"] == 2 and r["uso"]["modelo_respondio"] == "m-primero"
+
+
+@pytest.mark.parametrize("valor,esperado", [("claude-sonnet-5-5-20261001", "claude-sonnet-5-5-20261001"),
+                                            ("x\ny", None), ("con espacio", None), ("<b>", None), ("", None),
+                                            ("a" * 101, None), (None, None), (12, None)])
+def test_anthropic_modelo_respondio_solo_si_es_un_identificador(monkeypatch, valor, esperado):
+    resp = _resp()
+    resp.model = valor
+    monkeypatch.setitem(sys.modules, "anthropic", _sdk_falso(resp))
+    assert _pedir(ProveedorAnthropic("sk-falsa")).modelo_respondio == esperado

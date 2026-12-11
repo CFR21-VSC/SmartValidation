@@ -4,6 +4,7 @@ Nunca se imprime ni se guarda la clave ni el texto del usuario.
 """
 import json
 import os
+import re
 from dataclasses import dataclass
 
 MENSAJES = {
@@ -16,6 +17,14 @@ MENSAJES = {
     "sdk_ausente": "Falta instalar el SDK del proveedor de IA.",
     "otro": "Falló la consulta al proveedor de IA.",
 }
+
+
+_RE_MODELO = re.compile(r"[A-Za-z0-9._:-]{1,100}")
+
+
+def _modelo_valido(valor):
+    """El identificador que devuelve el proveedor se guarda y audita solo si tiene forma de identificador."""
+    return valor if isinstance(valor, str) and _RE_MODELO.fullmatch(valor) else None
 
 
 class ErrorProveedor(Exception):
@@ -93,7 +102,7 @@ class ProveedorAnthropic:
         texto = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         modelo_resp = getattr(resp, "model", None)
         return Respuesta(texto, entrada, salida, resp.stop_reason, cache_esc, cache_lec,
-                         modelo_resp if isinstance(modelo_resp, str) else None)
+                         _modelo_valido(modelo_resp))
 
 
 TOKENS_SIMULADOS = (1000, 300)  # (entrada, salida) por llamada simulada

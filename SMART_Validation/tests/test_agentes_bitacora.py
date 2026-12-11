@@ -223,8 +223,11 @@ def test_base_vieja_se_migra_sin_perder_filas(tmp_path):
     con.execute(_DDL_VIEJO)
     con.execute("INSERT INTO agent_runs (id, agente, project_id, tokens_entrada, costo_usd, creado_en) "
                 "VALUES ('v1', 'clasificador_gamp', 'P1', 130, 0.01, '2026-01-01T00:00:00.000000Z')")
-    bitacora.crear_tabla(con)
-    bitacora.crear_tabla(con)   # idempotente
+    cuenta = _DbConAlterFallido(con, "nunca_coincide")
+    bitacora.crear_tabla(cuenta)
+    assert cuenta.altas == 4
+    bitacora.crear_tabla(cuenta)   # idempotente: no repite ningún ALTER
+    assert cuenta.altas == 4
     vieja = bitacora.obtener(con, "v1")
     assert vieja["tokens_entrada"] == 130 and vieja["costo_usd"] == 0.01
     assert vieja["tokens_cache_escritura"] is None and vieja["tokens_cache_lectura"] is None
@@ -255,4 +258,44 @@ def test_migracion_incompleta_avisa_sin_detalle_y_no_rompe_el_arranque(tmp_path,
     bitacora.crear_tabla(DbFalla(con))
     salida = capsys.readouterr().out
     assert "[AGENTES] migración de agent_runs incompleta" in salida and "detalle interno" not in salida
+    con.close()
+
+
+class _DbConAlterFallido:
+    """Cuenta los ALTER y hace fallar el que nombra "falla" (otra causa: permisos, bloqueo); aquí un ALTER que falla por otra causa (permisos, bloqueo)."""
+    def __init__(self, con, falla):
+        self._con, self._falla, self.altas = con, falla, 0
+
+    def execute(self, sql, params=()):
+        if sql.startswith("ALTER TABLE"):
+            self.altas += 1
+            if self._falla in sql:
+                raise RuntimeError("sin permiso")
+        return self._con.execute(sql, params)
+
+    def executescript(self, sql):
+        self._con.executescript(sql)
+
+
+@pytest.fixture()
+def _sin_ausentes():
+    yield
+    bitacora._AUSENTES.clear()
+
+
+def test_migracion_incompleta_no_rompe_registrar_obtener_ni_listar(tmp_path, _sin_ausentes):
+    con = _abrir(str(tmp_path / "i.db"))
+    con.execute(_DDL_VIEJO)
+    d = _DbConAlterFallido(con, "modelo_respondio")
+    bitacora.crear_tabla(d)
+    assert bitacora._AUSENTES == {"modelo_respondio"}
+    salida = _salida()
+    salida["uso"].update(tokens_cache_lectura=5, modelo_respondio="m-r", versiones=_VERS)
+    cid = bitacora.registrar(d, agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x", salida=salida)
+    f = bitacora.obtener(d, cid)
+    assert f["modelo_respondio"] is None and f["tokens_cache_lectura"] == 5 and f["versiones"] == _VERS
+    fila = bitacora.listar(d, "P1")[0]
+    assert fila["modelo_respondio"] is None and fila["tokens_cache_lectura"] == 5
+    bitacora.crear_tabla(con)   # al arrancar de nuevo con permisos, se recalcula y vuelven todas
+    assert bitacora._AUSENTES == set()
     con.close()
