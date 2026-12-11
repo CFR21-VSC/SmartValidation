@@ -44,7 +44,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
-from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
 
 try:
@@ -431,6 +431,7 @@ def _db_init():
             ON sync_sessions(created_by, project_id);
     """)
     _ag_bitacora.crear_tabla(db)  # bitácora de corridas de agentes (idempotente; SQLite y PostgreSQL)
+    _ag_lector_docs.crear_tabla(db)  # documentos del lector de manuales (idempotente; SQLite y PostgreSQL)
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
 
@@ -1680,6 +1681,23 @@ _RE_PROJ_PERSONAL = re.compile(r'^/api/projects/([^/]+)/personal$')
 _RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
 _RE_PROJ_MARCA_BLANCA = re.compile(r'^/api/projects/([^/]+)/marca-blanca$')
 _AGENTES_MAX_BODY = 64 * 1024   # tope del cuerpo de las rutas de agentes
+_LECTOR_MAX_BODY = 4 * 1024 * 1024   # texto de un manual ya convertido en el navegador (tambien descomprimido)
+_LECTOR_ATTEMPTS: dict = {}
+
+
+def _lector_reducir_por_min(valor=None):
+    """Reducciones por usuario y minuto. LECTOR_REDUCIR_POR_MIN solo sirve para las pruebas: ausente, no numerico o fuera
+    de 1..100000 cae al valor seguro (6)."""
+    valor = os.environ.get("LECTOR_REDUCIR_POR_MIN") if valor is None else valor
+    try:
+        n = int(str(valor).strip())
+    except (TypeError, ValueError):
+        return 6
+    return n if 1 <= n <= 100000 else 6
+
+
+_LECTOR_REDUCIR_POR_MIN = _lector_reducir_por_min()
+_LECTOR_ROTULO = "texto recibido del navegador"
 _AGENTES_INVALIDAS_POR_DIA = 30  # entradas invalidas que se registran por usuario y dia; las siguientes solo reciben el 400
 
 
@@ -1707,6 +1725,8 @@ _RE_PROJ_AG_CATEGORIA = re.compile(r'^/api/projects/([^/]+)/agentes/categoria$')
 _RE_PROJ_FICHA = re.compile(r'^/api/projects/([^/]+)/ficha$')
 _RE_PROJ_FICHA_REVS = re.compile(r'^/api/projects/([^/]+)/ficha/revisiones$')
 _RE_PROJ_FICHA_PROP = re.compile(r'^/api/projects/([^/]+)/ficha/propuesta$')
+_RE_PROJ_LECTOR_DOCS = re.compile(r'^/api/projects/([^/]+)/lector/documentos$')
+_RE_PROJ_LECTOR_REDUCIR = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/reducir$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -5547,6 +5567,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                                     ("ultimo proyecto", "user_last_project"),
                                     ("dictamenes confirmados", "dictamen_confirmaciones"),
                                     ("revisiones de la ficha", "ficha_revisiones"),
+                                    ("manuales del lector", "lector_documentos"),
                                     ("corridas de agentes", "agent_runs")):
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -7605,6 +7626,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "id": u["id"], "resultado": u["resultado"], "categoria_propuesta": u["categoria_propuesta"],
                     "entrada_sha256": u["entrada_sha256"], "creado_en": u["creado_en"], "decision": u["decision"]}
                 resp["topes"] = {"por_minuto": _MAX_AI_PER_MIN, "por_usuario_dia": _AI_DAILY_LIMIT_PER_USER}
+                resp["lector"] = {"permitido": autorizado(db, user, "editar_ficha", proj_id)}
         except Exception as e:
             print(f"[AGENTES] Error al armar el estado: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al leer el estado de los agentes."})
@@ -7892,6 +7914,184 @@ class SyncHandler(BaseHTTPRequestHandler):
             print(f"[FICHA] Error al guardar la ficha: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al guardar la ficha."})
         return self._send_json(200, {"ok": True, "rev": nueva})
+
+    # ── Lector de manuales (etapa 1): el navegador convierte el PDF; el servidor registra y reduce el texto ──────────
+    _LECTOR_ERROR_INTERNO = "Error interno del lector de manuales."
+    _LECTOR_NO_DOC = {"ok": False, "reason": "documento_no_encontrado", "error": "Documento no encontrado"}
+    _LECTOR_CONFLICTOS = {
+        "codigo_repetido": "Ya hay un documento con ese código en este proyecto.",
+        "codigo_en_ficha": "Ese código ya figura en «Documentos del cliente» de la ficha. Usá otro código para esta carga (por ejemplo, con la versión).",
+        "codigo_de_documento": "Ese código es el de un documento del proyecto. Usá otro.",
+        "tope_documentos": f"El proyecto ya tiene {_ag_lector_docs.MAX_DOCUMENTOS} manuales cargados."}
+
+    def _exigir_lector(self, db, user, proj_id) -> bool:
+        """usar_ia (global), luego acceso al proyecto, luego editar_ficha. Falla cerrada: el primero que niega responde."""
+        return (self._exigir(db, user, "usar_ia") and self._exigir(db, user, "ver_proyecto", proj_id)
+                and self._exigir(db, user, "editar_ficha", proj_id))
+
+    @staticmethod
+    def _lector_codigos_del_proyecto(db, proj_id) -> set:
+        """Claves de codigo de los documentos GxP del proyecto (documents.code y documents.doc_type)."""
+        claves = set()
+        for f in db.execute("SELECT code, doc_type FROM documents WHERE project_id = ?", (proj_id,)).fetchall():
+            for v in (f["code"], f["doc_type"]):
+                c = _fi_edicion.clave_codigo(v)
+                if c:
+                    claves.add(c)
+        return claves
+
+    @staticmethod
+    def _lector_codigos_en_ficha(db, proj_id) -> set:
+        actual = _fi_almacen.leer_actual(db, proj_id)     # None si la ficha nunca se guardo
+        return _ag_lector_docs.codigos_en_ficha(actual["datos"] if actual else None)
+
+    @staticmethod
+    def _lector_con_ficha(doc, en_ficha) -> dict:
+        return {**doc, "en_ficha": _fi_edicion.clave_codigo(doc["codigo"]) in en_ficha}
+
+    def _lector_error_interno(self, db, e, donde):
+        _db_rollback_quiet(db)
+        print(f"[LECTOR] Error {donde}: {type(e).__name__}")      # nunca el mensaje: podria traer texto del manual
+        return self._send_json(500, {"ok": False, "error": self._LECTOR_ERROR_INTERNO})
+
+    def _api_lector_documentos_listar(self, proj_id, user):
+        """GET /api/projects/{id}/lector/documentos -- documentos registrados, textos de autorizacion y limites.
+        Permisos: usar_ia, ver_proyecto, editar_ficha. Nunca devuelve texto de un manual (el servidor no lo guarda)."""
+        db = _get_db()
+        if not self._exigir_lector(db, user, proj_id):
+            return
+        try:
+            en_ficha = self._lector_codigos_en_ficha(db, proj_id)
+            docs = [self._lector_con_ficha(d, en_ficha) for d in _ag_lector_docs.listar(db, proj_id)]
+            autores = self._ficha_autores(db, [d["autorizado_por"] for d in docs])
+            resp = {"ok": True, "documentos": docs, "autores": autores,
+                    "autorizacion": {"texto": _ag_lector_docs.AUTORIZACION_TEXTO, "version": _ag_lector_docs.AUTORIZACION_VERSION},
+                    "rotulo": _LECTOR_ROTULO,
+                    "limites": {"pdf_max_bytes": _ag_lector_docs.PDF_MAX_BYTES, "max_paginas": _ag_lector_docs.MAX_PAGINAS,
+                                "tope_caracteres": _ag_lector_red.TOPE_CARACTERES,
+                                "max_car_pagina": _ag_lector_entrada.MAX_CAR_PAGINA,
+                                "max_car_total": _ag_lector_entrada.MAX_CAR_TOTAL,
+                                "motivo_min": _fi_esquema.MOTIVO_MIN, "motivo_max": _fi_esquema.MOTIVO_MAX,
+                                "max_documentos": _ag_lector_docs.MAX_DOCUMENTOS,
+                                "codigo": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$"}}
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al listar los documentos")
+        return self._send_json(200, resp)
+
+    def _lector_registrar(self, db, proj_id, datos, usuario):
+        """Alta con el tope de documentos serializado por proyecto: la fila del proyecto se toma dentro de la transaccion
+        (en SQLite BEGIN IMMEDIATE ya serializa a quien escribe; en PostgreSQL, READ COMMITTED, el COUNT de la alta no
+        bloquea y dos altas con codigos distintos pasarian el tope). Si algo falla se deshace todo."""
+        _db_rollback_quiet(db)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,))
+            doc = _ag_lector_docs.registrar(db, proj_id, datos, usuario=usuario)
+            db.execute("COMMIT")
+            return doc
+        except BaseException:
+            _db_rollback_quiet(db)
+            raise
+
+    def _api_lector_documento_alta(self, proj_id, user):
+        """POST /api/projects/{id}/lector/documentos -- da de alta un manual (datos que calculo el navegador) con la
+        autorizacion de uso. Permisos: usar_ia, ver_proyecto, editar_ficha. La auditoria lleva ids, codigo, paginas,
+        bytes y huella; nunca titulo, version ni nombre de archivo."""
+        db = _get_db()
+        if not self._exigir_lector(db, user, proj_id):
+            return
+        self._respondido = False
+        cuerpo = self._read_json_body(max_bytes=_AGENTES_MAX_BODY, api_errors=True, claves_unicas=True,
+                                       mensaje_413=f"El cuerpo supera el tamaño máximo de {_AGENTES_MAX_BODY // 1024} KB.")
+        if cuerpo is None:
+            if not self._respondido:
+                self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        try:
+            try:
+                datos = _ag_lector_docs.validar_alta(cuerpo)
+            except _ag_lector_docs.ErrorLector as e:
+                return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
+            clave = _fi_edicion.clave_codigo(datos["codigo"])
+            razon = _ag_lector_docs.conflicto_de_codigo(
+                clave, en_ficha=self._lector_codigos_en_ficha(db, proj_id),
+                del_proyecto=self._lector_codigos_del_proyecto(db, proj_id))
+            if razon is None:
+                try:
+                    doc = self._lector_registrar(db, proj_id, datos, usuario)
+                except _ag_lector_docs.ErrorLector as e:
+                    razon = e.razon if e.razon in self._LECTOR_CONFLICTOS else None
+                    if razon is None:
+                        return self._send_json(e.estado, {"ok": False, "campo": e.campo, "error": e.mensaje})
+            if razon is not None:
+                return self._send_json(409, {"ok": False, "reason": razon, "campo": "codigo",
+                                             "error": self._LECTOR_CONFLICTOS[razon]})
+            ip = self._get_client_ip()
+            filas = [("lector_autorizacion",
+                      f"Autorización de uso y envío al proveedor de IA del documento {doc['id']}, código {doc['codigo']} "
+                      f"(texto {_ag_lector_docs.AUTORIZACION_VERSION})."),
+                     ("lector_documento_alta",
+                      f"Alta del documento {doc['id']}, código {doc['codigo']}: {doc['paginas']} páginas, "
+                      f"{doc['tamano_bytes']} bytes, huella {doc['huella_archivo'][:12]} (recibida del navegador).")]
+            pendiente = False
+            for accion, texto in filas:
+                if not (_auditar(db, user, accion, proj_id, None, texto, ip)
+                        or _auditar(db, user, accion, proj_id, None, texto, ip)):
+                    pendiente = True
+                    print(f"[LECTOR] auditoria pendiente accion={accion} project_id={proj_id} documento={doc['id']} usuario={usuario}")
+            resp = {"ok": True, "documento": {**doc, "en_ficha": False}}
+            if pendiente:
+                resp["auditoria_pendiente"] = True
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al dar de alta el documento")
+        return self._send_json(200, resp)
+
+    def _api_lector_reducir(self, proj_id, documento_id, user):
+        """POST /api/projects/{id}/lector/documentos/{doc}/reducir -- reduce el texto de un manual ya registrado y dado de
+        alta en la ficha. Nada del texto se guarda, se audita ni se imprime. Limite por usuario y minuto."""
+        db = _get_db()
+        if not self._exigir_lector(db, user, proj_id):
+            return
+        if not isinstance(documento_id, str) or not re.fullmatch(r"[0-9a-f]{32}", documento_id):
+            return self._send_json(404, self._LECTOR_NO_DOC)
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not _rate_limit(_LECTOR_ATTEMPTS, "u:" + usuario, _LECTOR_REDUCIR_POR_MIN):
+            return self._send_json(429, {"ok": False, "reason": "limite",
+                                         "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."})
+        try:
+            doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
+            if doc is None:
+                return self._send_json(404, self._LECTOR_NO_DOC)
+            if doc["retirado"]:
+                return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
+            if _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
+                return self._send_json(409, {"ok": False, "reason": "sin_alta_en_ficha",
+                                             "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
+            self._respondido = False
+            cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
+                                           mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.")
+            if cuerpo is None:
+                if not self._respondido:
+                    self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+                return
+            try:
+                entrada = _ag_lector_entrada.validar(cuerpo, doc["paginas"])
+            except _ag_lector_entrada.ErrorEntrada as e:
+                if e.razon:
+                    return self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
+                return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
+            finally:
+                del cuerpo
+            salida = _ag_lector_red.reducir(entrada)
+            del entrada
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al reducir el manual")
+        return self._send_json(200, {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida})
 
     @staticmethod
     def _ficha_cuerpo_revision_cambio(rev_actual):
@@ -9356,8 +9556,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 _d = zlib.decompressobj(16 + zlib.MAX_WBITS)
                 raw = _d.decompress(raw, limit)
                 if _d.unconsumed_tail:
-                    return _fail(413, "too_large", "El documento supera el tamaño máximo de 5 MB." if api_errors
-                                 else "Payload demasiado grande")
+                    return _fail(413, "too_large", mensaje_413 or ("El documento supera el tamaño máximo de 5 MB." if api_errors
+                                                                   else "Payload demasiado grande"))
             except zlib.error:
                 return _fail(400, "bad_request", "Cuerpo comprimido inválido")
         elif _enc not in ("", "identity"):
@@ -9729,6 +9929,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_FICHA_PROP.match(path)
         if m:
             return self._api_ficha_propuesta(m.group(1), user)
+        m = _RE_PROJ_LECTOR_DOCS.match(path)
+        if m:
+            return self._api_lector_documentos_listar(m.group(1), user)
         m = _RE_PROJ_DESCRIPCION.match(path)
         if m:
             return self._api_proyecto_descripcion_get(m.group(1), user)
@@ -9944,6 +10147,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_FICHA.match(path)
         if m:
             return self._api_ficha_guardar(m.group(1), user)
+        m = _RE_PROJ_LECTOR_DOCS.match(path)
+        if m:
+            return self._api_lector_documento_alta(m.group(1), user)
+        m = _RE_PROJ_LECTOR_REDUCIR.match(path)
+        if m:
+            return self._api_lector_reducir(m.group(1), m.group(2), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

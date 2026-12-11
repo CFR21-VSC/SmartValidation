@@ -263,6 +263,11 @@ _f("R56n", "GET", "re:_RE_PROJ_FICHA", "accion", "/api/projects/{P}/ficha", "ver
 _f("R56o", "GET", "re:_RE_PROJ_FICHA_REVS", "accion", "/api/projects/{P}/ficha/revisiones", "ver_ficha")
 _f("R56p", "GET", "re:_RE_PROJ_FICHA_PROP", "accion", "/api/projects/{P}/ficha/propuesta", "ver_ficha")
 _f("R56q", "POST", "re:_RE_PROJ_FICHA", "accion", "/api/projects/{P}/ficha", "editar_ficha", {})
+# Lector de manuales: usar_ia primero (global), luego acceso al proyecto y editar_ficha; el superadministrador queda afuera.
+_f("R56r", "GET", "re:_RE_PROJ_LECTOR_DOCS", "accion", "/api/projects/{P}/lector/documentos", None, esperado=_ESP_CONSENT)
+_f("R56s", "POST", "re:_RE_PROJ_LECTOR_DOCS", "accion", "/api/projects/{P}/lector/documentos", None, {}, esperado=_ESP_CONSENT)
+_f("R56t", "POST", "re:_RE_PROJ_LECTOR_REDUCIR", "accion", "/api/projects/{P}/lector/documentos/" + "0" * 32 + "/reducir",
+   None, {}, esperado=_ESP_CONSENT)
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

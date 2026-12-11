@@ -1,0 +1,471 @@
+"""
+Rutas del lector de manuales: GET/POST /api/projects/{id}/lector/documentos y POST .../{doc}/reducir.
+server.py real en procesos aparte con base descartable, agentes apagados y sin clave de IA (el lector no los necesita).
+Datos sinteticos. Cada prueba arma sus propios proyectos y usa codigos unicos: ninguna depende del orden.
+
+El limite global del servidor es de 200 pedidos por minuto y por IP: las pruebas se reparten en varios servidores.
+Los servidores de reduccion se arrancan con LECTOR_REDUCIR_POR_MIN alto; solo `srv_limite` usa el valor por defecto (6).
+"""
+import gzip
+import itertools
+import json
+import random
+import shutil
+import sqlite3
+import string
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+import pytest
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _lector_ayudas import doc as _doc, marcador, pag, relleno
+from _permisos_helper import _con, cookie_para, dar_acceso, sembrar_proyecto, sembrar_usuario
+from agentes import lector_documentos as LD
+from test_hallazgos_servidor import Srv
+
+SECRET = "l" * 40
+CANARIO = "CANARIO-LECTOR-9921"
+NO_ENCONTRADA = {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"}
+NO_DOC = {"ok": False, "reason": "documento_no_encontrado", "error": "Documento no encontrado"}
+ROTULO = "texto recibido del navegador"
+_CONTADOR = itertools.count(1)
+
+
+# ------------------------------------------------------------------ servidores y datos
+def _servidor(**env):
+    d = tempfile.mkdtemp(prefix="sv_lector_rutas_")
+    s = Srv(d, AUTH_SECRET_KEY=SECRET, AGENTES_HABILITADOS="0", ANTHROPIC_API_KEY="", **env)
+    for u, rol in (("adm_a", "admin"), ("adm_b", "admin"), ("ana_a", "analyst"), ("aud_a", "auditor")):
+        sembrar_usuario(s.db_path, u, rol)
+    sembrar_usuario(s.db_path, "sa", "admin", superadmin=True)
+    return s, d
+
+
+def _fixture(**env):
+    s, d = _servidor(**env)
+    yield s
+    s.stop()
+    shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def srv():
+    yield from _fixture(LECTOR_REDUCIR_POR_MIN="1000")
+
+
+@pytest.fixture(scope="module")
+def srv_red():
+    yield from _fixture(LECTOR_REDUCIR_POR_MIN="1000")
+
+
+@pytest.fixture(scope="module")
+def srv_limite():
+    yield from _fixture()
+
+
+@pytest.fixture(scope="module")
+def srv_canario():
+    yield from _fixture(LECTOR_REDUCIR_POR_MIN="1000")
+
+
+@pytest.fixture(scope="module")
+def srv_borrado():
+    yield from _fixture(LECTOR_REDUCIR_POR_MIN="1000")
+
+
+def nuevo(s, miembros=("adm_a", "ana_a", "aud_a")):
+    pid = "proj_19%08d_%s" % (random.randint(0, 99999999), "".join(random.choices(string.ascii_lowercase, k=6)))
+    sembrar_proyecto(s.db_path, pid, "Proyecto " + pid[-6:], creado_por="adm_a")
+    for u in miembros:
+        dar_acceso(s.db_path, u, pid)
+    return pid
+
+
+def ses(s, usuario=None):
+    se = requests.Session()
+    if usuario:
+        se.cookies.update(cookie_para(s.db_path, SECRET, usuario))
+    return se
+
+
+def _ok_no_429(r):
+    assert r.status_code != 429 or r.json().get("reason") == "limite", "el limite global por IP corto la prueba"
+    return r
+
+
+def pedir(s, usuario, metodo, ruta, **kw):
+    return _ok_no_429(ses(s, usuario).request(metodo, s.base + ruta, timeout=60, **kw))
+
+
+def codigo_nuevo():
+    return "MAN-%04d" % next(_CONTADOR)
+
+
+def cuerpo_alta(**cambios):
+    c = {"codigo": codigo_nuevo(), "titulo": "Manual de prueba", "version": "4.2", "nombre_archivo": "manual.pdf",
+         "paginas": 12, "tamano_bytes": 34567, "huella_archivo": "a" * 64, "autorizo": True}
+    c.update(cambios)
+    return c
+
+
+def alta(s, pid, usuario="adm_a", **cambios):
+    return pedir(s, usuario, "POST", f"/api/projects/{pid}/lector/documentos", json=cuerpo_alta(**cambios))
+
+
+def listar(s, pid, usuario="adm_a"):
+    return pedir(s, usuario, "GET", f"/api/projects/{pid}/lector/documentos", )
+
+
+def alta_en_ficha(s, pid, codigo):
+    """GET /ficha y POST /ficha con la fila nueva en «Documentos del cliente», como lo hara el navegador."""
+    g = pedir(s, "adm_a", "GET", f"/api/projects/{pid}/ficha").json()
+    filas = [{"id": f["id"], "datos": f["datos"]} for f in g["ficha"]["listas"]["documentos_cliente"]]
+    filas.append({"id": None, "datos": {"codigo": codigo, "titulo": "Manual de prueba"},
+                  "fuente": {"tipo": "declarado", "ref": "Cliente"}})
+    cuerpo = {"base_rev": g["rev"], "cambios": {"listas": {"documentos_cliente": filas}}}
+    if g["rev"] > 0:
+        cuerpo["motivo"] = "Documento del cliente agregado."
+    r = pedir(s, "adm_a", "POST", f"/api/projects/{pid}/ficha", json=cuerpo)
+    assert r.status_code == 200, r.text
+
+
+def documento_listo(s, pid, paginas=12):
+    """Alta + alta en la ficha. Devuelve el id del documento."""
+    r = alta(s, pid, paginas=paginas)
+    assert r.status_code == 200, r.text
+    d = r.json()["documento"]
+    alta_en_ficha(s, pid, d["codigo"])
+    return d["id"]
+
+
+def cuerpo_reduccion(n_paginas, canario=None):
+    paginas = []
+    for n in range(1, n_paginas + 1):
+        lineas = [("%d. Descripcion general del sistema" % n, 14)] + relleno(5)
+        if canario and n == 2:
+            lineas.append((canario, 10))
+        paginas.append(pag(n, *lineas))
+    marcadores = [marcador("Descripcion general", 1)]
+    return _doc(*paginas, marcadores=marcadores)
+
+
+def reducir(s, pid, doc_id, cuerpo, usuario="adm_a", **kw):
+    return pedir(s, usuario, "POST", f"/api/projects/{pid}/lector/documentos/{doc_id}/reducir", json=cuerpo, **kw)
+
+
+def sql(s, consulta, params=()):
+    con = _con(s.db_path)
+    try:
+        return [dict(r) for r in con.execute(consulta, params).fetchall()]
+    finally:
+        con.close()
+
+
+def auditoria(s, pid):
+    return sql(s, "SELECT action, detail, username FROM audit_events WHERE project_id = ? ORDER BY id", (pid,))
+
+
+def volcado_de_todas_las_tablas(db_path):
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        partes = []
+        for (nombre,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+            for fila in con.execute('SELECT * FROM "%s"' % nombre.replace('"', '""')).fetchall():
+                partes.append(" ".join(str(v) for v in fila))
+        return "\n".join(partes)
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ alta
+def test_alta_feliz_registra_y_audita_sin_texto_libre(srv):
+    pid = nuevo(srv)
+    r = alta(srv, pid, codigo="MAN-LIMS", titulo=f"Manual {CANARIO}", version=f"v {CANARIO}",
+             nombre_archivo=f"{CANARIO}.pdf")
+    assert r.status_code == 200 and r.json()["documento"]["en_ficha"] is False, r.text
+    d = r.json()["documento"]
+    assert len(d["id"]) == 32 and d["codigo"] == "MAN-LIMS" and d["autorizado_por"] == "adm_a" and d["retirado"] is False
+    ev = auditoria(srv, pid)
+    assert [e["action"] for e in ev][-2:] == ["lector_autorizacion", "lector_documento_alta"]
+    assert CANARIO not in json.dumps(ev) and "MAN-LIMS" in ev[-1]["detail"] and "recibida del navegador" in ev[-1]["detail"]
+    assert d["id"] in ev[-2]["detail"] and LD.AUTORIZACION_VERSION in ev[-2]["detail"]
+    assert "a" * 12 in ev[-1]["detail"] and "a" * 13 not in ev[-1]["detail"]
+
+
+def test_listado_con_en_ficha_y_autorizacion(srv):
+    pid = nuevo(srv)
+    r0 = listar(srv, pid)
+    assert r0.status_code == 200 and r0.json()["documentos"] == []        # proyecto sin ficha guardada: no es un 500
+    c = codigo_nuevo()
+    assert alta(srv, pid, codigo=c).status_code == 200
+    j = listar(srv, pid).json()
+    assert [d["en_ficha"] for d in j["documentos"]] == [False]
+    alta_en_ficha(srv, pid, c.lower())            # la clave del codigo ignora mayusculas
+    j = listar(srv, pid).json()
+    assert [d["en_ficha"] for d in j["documentos"]] == [True]
+    assert j["autores"] == {"adm_a": "Nombre adm_a"} and j["rotulo"] == ROTULO
+    assert j["autorizacion"] == {"texto": LD.AUTORIZACION_TEXTO, "version": "L-AUT-1"}
+    assert j["limites"] == {"pdf_max_bytes": 50 * 1024 * 1024, "max_paginas": 2000, "tope_caracteres": 60000,
+                            "max_car_pagina": 20000, "max_car_total": 2_000_000, "motivo_min": 10, "motivo_max": 500,
+                            "max_documentos": 60, "codigo": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$"}
+    assert set(j["documentos"][0]) == {"id", "codigo", "titulo", "version", "nombre_archivo", "paginas", "tamano_bytes",
+                                       "huella_archivo", "autorizado_por", "autorizado_en", "autorizacion_version",
+                                       "retirado", "creado_en", "en_ficha"}
+
+
+@pytest.mark.parametrize("cambio,campo", [({"autorizo": False}, "autorizo"), ({"codigo": "AB"}, "codigo"),
+                                           ({"tamano_bytes": 50 * 1024 * 1024 + 1}, "tamano_bytes"),
+                                           ({"huella_archivo": "x"}, "huella_archivo"), ({"extra": 1}, "cuerpo")])
+def test_altas_invalidas_400_y_no_escriben(srv, cambio, campo):
+    pid = nuevo(srv)
+    r = alta(srv, pid, **cambio)
+    assert r.status_code == 400 and r.json()["campo"] == campo and r.json()["ok"] is False, r.text
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 0
+    assert [e["action"] for e in auditoria(srv, pid) if e["action"].startswith("lector_")] == []
+
+
+def test_cuerpo_que_no_es_objeto_es_400(srv):
+    pid = nuevo(srv)
+    for crudo in ("null", "[]", "[1]", "texto"):
+        r = pedir(srv, "adm_a", "POST", f"/api/projects/{pid}/lector/documentos", data=crudo,
+                  headers={"Content-Type": "application/json"})
+        assert r.status_code == 400 and r.json()["ok"] is False, (crudo, r.text)
+
+
+def test_claves_repetidas_400(srv):
+    pid = nuevo(srv)
+    crudo = ('{"codigo": "MAN-A1X", "codigo": "MAN-B2X", "titulo": "t", "version": "1", "nombre_archivo": "m.pdf", '
+             '"paginas": 3, "tamano_bytes": 10, "huella_archivo": "%s", "autorizo": true}' % ("a" * 64))
+    r = pedir(srv, "adm_a", "POST", f"/api/projects/{pid}/lector/documentos", data=crudo,
+              headers={"Content-Type": "application/json"})
+    assert r.status_code == 400 and r.json()["ok"] is False
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 0
+
+
+def test_cuerpo_de_alta_mayor_a_64kb_413(srv):
+    pid = nuevo(srv)
+    r = pedir(srv, "adm_a", "POST", f"/api/projects/{pid}/lector/documentos", json=cuerpo_alta(titulo="t" * (70 * 1024)))
+    assert r.status_code == 413 and r.json()["reason"] == "too_large" and "64 KB" in r.json()["error"], r.text
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 0
+
+
+def test_codigo_repetido_en_ficha_o_de_documento_409(srv):
+    pid = nuevo(srv)
+    c = codigo_nuevo()
+    assert alta(srv, pid, codigo=c).status_code == 200
+    r = alta(srv, pid, codigo=c.lower())              # mayusculas distintas: misma clave
+    assert r.status_code == 409 and r.json() == {
+        "ok": False, "reason": "codigo_repetido", "campo": "codigo",
+        "error": "Ya hay un documento con ese código en este proyecto."}, r.text
+    c2 = codigo_nuevo()
+    alta_en_ficha(srv, pid, c2)
+    r = alta(srv, pid, codigo=c2)
+    assert r.status_code == 409 and r.json()["reason"] == "codigo_en_ficha" and r.json()["error"] == (
+        "Ese código ya figura en «Documentos del cliente» de la ficha. Usá otro código para esta carga (por ejemplo, con la versión)."), r.text
+    r = alta(srv, pid, codigo="urs-001")               # code de un documento sembrado
+    assert r.status_code == 409 and r.json()["reason"] == "codigo_de_documento" and r.json()["error"] == (
+        "Ese código es el de un documento del proyecto. Usá otro."), r.text
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 1
+
+
+def test_tope_de_documentos_409(srv):
+    pid = nuevo(srv)
+    for i in range(LD.MAX_DOCUMENTOS):
+        assert alta(srv, pid, codigo="TOPE-%03d" % i).status_code == 200
+    r = alta(srv, pid)
+    assert r.status_code == 409 and r.json()["reason"] == "tope_documentos" and r.json()["campo"] == "codigo"
+    assert r.json()["error"] == "El proyecto ya tiene 60 manuales cargados."
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 60
+
+
+def test_ocho_altas_simultaneas_dejan_una(srv):
+    pid = nuevo(srv)
+    c = codigo_nuevo()
+    res = []
+
+    def una():
+        res.append(alta(srv, pid, codigo=c))
+
+    hilos = [threading.Thread(target=una) for _ in range(8)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    estados = sorted(r.status_code for r in res)
+    assert estados == [200] + [409] * 7, estados
+    assert {r.json()["reason"] for r in res if r.status_code == 409} == {"codigo_repetido"}
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 1
+
+
+# ------------------------------------------------------------------ permisos
+def test_permisos(srv):
+    pid = nuevo(srv)
+    docid = documento_listo(srv, pid)
+    rutas = [("GET", f"/api/projects/{pid}/lector/documentos"), ("POST", f"/api/projects/{pid}/lector/documentos"),
+             ("POST", f"/api/projects/{pid}/lector/documentos/{docid}/reducir")]
+    for metodo, ruta in rutas:
+        kw = {"json": {}} if metodo == "POST" else {}
+        assert pedir(srv, "ana_a", metodo, ruta, **kw).status_code == 403
+        assert pedir(srv, "aud_a", metodo, ruta, **kw).status_code == 403
+        r = pedir(srv, "sa", metodo, ruta, **kw)
+        assert r.status_code == 403 and r.json()["reason"] == "superadmin_sin_tareas"
+        assert pedir(srv, None, metodo, ruta, **kw).status_code == 401
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))[0]["n"] == 1
+
+
+def test_proyecto_ajeno_igual_que_inexistente(srv):
+    pid = nuevo(srv, miembros=("adm_a",))
+    docid = documento_listo(srv, pid)
+    for metodo, sufijo in (("GET", "/lector/documentos"), ("POST", "/lector/documentos"),
+                           ("POST", f"/lector/documentos/{docid}/reducir")):
+        kw = {"json": {}} if metodo == "POST" else {}
+        a = pedir(srv, "adm_b", metodo, f"/api/projects/{pid}{sufijo}", **kw)
+        b = pedir(srv, "adm_a", metodo, f"/api/projects/proj_no_existe_zz{sufijo}", **kw)
+        assert a.status_code == b.status_code == 404, (sufijo, a.text, b.text)
+        assert a.json() == b.json() == NO_ENCONTRADA
+
+
+def test_documento_de_otro_proyecto_igual_que_inexistente(srv_red):
+    s = srv_red
+    p1, p2 = nuevo(s, miembros=("adm_a",)), nuevo(s, miembros=("adm_a",))
+    d1 = documento_listo(s, p1)
+    d2 = documento_listo(s, p2)
+    cuerpo = cuerpo_reduccion(12)
+    assert reducir(s, p2, d2, cuerpo).status_code == 200
+    ajeno = reducir(s, p2, d1, cuerpo)
+    inexistente = reducir(s, p2, "f" * 32, cuerpo)
+    assert ajeno.status_code == inexistente.status_code == 404
+    assert ajeno.json() == inexistente.json() == NO_DOC
+    for malo in ("..%2F..%2Fx", "ABC", "A" * 32):
+        r = reducir(s, p2, malo, cuerpo)
+        assert r.status_code == 404 and r.json() == NO_DOC, (malo, r.text)
+
+
+# ------------------------------------------------------------------ reduccion
+def test_reducir_sin_alta_en_la_ficha_409(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    d = alta(s, pid).json()["documento"]          # proyecto sin ficha guardada (rev 0): no es un 500
+    r = reducir(s, pid, d["id"], cuerpo_reduccion(12))
+    assert r.status_code == 409 and r.json() == {
+        "ok": False, "reason": "sin_alta_en_ficha",
+        "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."}, r.text
+    alta_en_ficha(s, pid, d["codigo"])
+    assert reducir(s, pid, d["id"], cuerpo_reduccion(12)).status_code == 200
+
+
+def test_reducir_documento_retirado_409(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    con = _con(s.db_path)
+    try:
+        con.execute("UPDATE lector_documentos SET retirado_en = 1.0, retirado_por = 'x' WHERE id = ?", (docid,))
+        con.commit()
+    finally:
+        con.close()
+    r = reducir(s, pid, docid, cuerpo_reduccion(12))
+    assert r.status_code == 409 and r.json() == {"ok": False, "reason": "retirado", "error": "El documento fue retirado."}
+
+
+def test_reducir_feliz_con_agentes_apagados(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    r = reducir(s, pid, docid, cuerpo_reduccion(12))
+    j = r.json()
+    assert r.status_code == 200 and j["ok"] is True and j["documento_id"] == docid and j["rotulo"] == ROTULO, r.text
+    assert j["version_reduccion"]["legible"] == "L-RED-0.1" and j["tope_caracteres"] == 60000 and j["secciones"]
+    # no deja rastro: ni auditoria ni bitacora de agentes
+    assert [e["action"] for e in auditoria(s, pid) if "reduc" in e["action"]] == []
+    assert sql(s, "SELECT COUNT(*) AS n FROM agent_runs WHERE project_id = ?", (pid,))[0]["n"] == 0
+
+
+def test_reducir_acepta_gzip_y_topa_descomprimido(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    ruta = f"/api/projects/{pid}/lector/documentos/{docid}/reducir"
+    cabeceras = {"Content-Type": "application/json", "Content-Encoding": "gzip"}
+    ok = pedir(s, "adm_a", "POST", ruta, data=gzip.compress(json.dumps(cuerpo_reduccion(12)).encode()), headers=cabeceras)
+    assert ok.status_code == 200 and ok.json()["secciones"], ok.text
+    bomba = gzip.compress(b'{"paginas": "' + b"a" * (5 * 1024 * 1024) + b'"}')      # chico comprimido, > 4 MB descomprimido
+    assert len(bomba) < 100 * 1024
+    r = pedir(s, "adm_a", "POST", ruta, data=bomba, headers=cabeceras)
+    assert r.status_code == 413 and r.json()["error"] == "El texto del manual supera los 4 MB que se pueden procesar.", r.text
+    grande = pedir(s, "adm_a", "POST", ruta, data=b" " * (4 * 1024 * 1024 + 10), headers={"Content-Type": "application/json"})
+    assert grande.status_code == 413 and "4 MB" in grande.json()["error"] and "5 MB" not in grande.json()["error"]
+
+
+def test_reducir_paginas_distintas_400_y_escaneado_422(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    r = reducir(s, pid, docid, cuerpo_reduccion(11))
+    assert r.status_code == 400 and r.json()["ok"] is False and r.json()["campo"] == "paginas", r.text
+    r = reducir(s, pid, docid, {"paginas": "x"})
+    assert r.status_code == 400 and r.json()["campo"] == "cuerpo"
+    vacias = _doc(*[pag(n, ("x", 10)) for n in range(1, 13)])
+    r = reducir(s, pid, docid, vacias)
+    assert r.status_code == 422 and r.json()["reason"] == "escaneado" and r.json()["ok"] is False, r.text
+    r = pedir(s, "adm_a", "POST", f"/api/projects/{pid}/lector/documentos/{docid}/reducir", data="null",
+              headers={"Content-Type": "application/json"})
+    assert r.status_code == 400
+
+
+def test_reducir_limite_por_usuario(srv_limite):
+    s = srv_limite
+    pid = nuevo(s, miembros=("adm_a", "adm_b"))
+    docid = documento_listo(s, pid)
+    cuerpo = cuerpo_reduccion(12)
+    assert [reducir(s, pid, docid, cuerpo).status_code for _ in range(6)] == [200] * 6
+    r = reducir(s, pid, docid, cuerpo)
+    assert r.status_code == 429 and r.json() == {
+        "ok": False, "reason": "limite", "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."}
+    assert reducir(s, pid, docid, cuerpo, usuario="adm_b").status_code == 200       # otro usuario sigue
+
+
+def test_el_limite_por_minuto_viene_del_entorno_y_cae_a_6():
+    import server
+    assert server._lector_reducir_por_min("25") == 25
+    for malo in ("", "0", "-3", "abc", "1e9", "100001", " "):
+        assert server._lector_reducir_por_min(malo) == 6, malo
+
+
+def test_el_texto_del_manual_no_queda_en_ningun_lado(srv_canario):
+    s = srv_canario
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    assert reducir(s, pid, docid, cuerpo_reduccion(12, canario=CANARIO)).status_code == 200
+    mala = {"paginas": [{"n": 1, "lineas": [{"t": CANARIO * 200, "h": 10}]}], "marcadores": []}
+    assert reducir(s, pid, docid, mala).status_code == 400
+    otra = cuerpo_reduccion(12, canario=CANARIO)
+    otra["paginas"][0]["extra"] = CANARIO
+    assert reducir(s, pid, docid, otra).status_code == 400
+    assert CANARIO not in s.output()
+    assert CANARIO not in volcado_de_todas_las_tablas(s.db_path)
+
+
+def test_el_estado_del_panel_informa_el_lector(srv):
+    pid = nuevo(srv)
+    e = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
+    assert e["lector"] == {"permitido": True}
+    e = pedir(srv, "ana_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
+    assert "lector" not in e and e["permitido"] is False
+
+
+def test_borrar_el_proyecto_borra_sus_manuales(srv_borrado):
+    s = srv_borrado
+    p1, p2 = nuevo(s), nuevo(s)
+    assert alta(s, p1).status_code == 200 and alta(s, p2).status_code == 200
+    r = pedir(s, "sa", "DELETE", f"/api/projects/{p1}")
+    assert r.status_code == 200, r.text
+    assert sql(s, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (p1,))[0]["n"] == 0
+    assert sql(s, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (p2,))[0]["n"] == 1
+    det = sql(s, "SELECT detail FROM audit_events WHERE action = 'project_delete' ORDER BY id DESC LIMIT 1")[0]["detail"]
+    assert "1 manuales del lector" in det
