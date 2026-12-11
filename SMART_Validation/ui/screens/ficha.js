@@ -437,7 +437,8 @@ export async function renderFicha(ctx) {
   // cliente de la ficha en edicion y casos de prueba del proyecto).
   function codigosConocidos(tipo) {
     const d = S.datos || {};
-    const unicos = (xs) => [...new Set(xs.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))];
+    const TOPE = 2000;
+    const unicos = (xs) => [...new Set(xs.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))].slice(0, TOPE);
     if (tipo === 'prueba') return unicos(Array.isArray(d.casos_prueba) ? d.casos_prueba : []);
     const cliente = S.editado && S.editado.listas && Array.isArray(S.editado.listas.documentos_cliente)
       ? S.editado.listas.documentos_cliente.map((f) => f && f.datos && f.datos.codigo) : [];

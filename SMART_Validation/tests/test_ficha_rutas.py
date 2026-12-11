@@ -993,6 +993,7 @@ def test_fuente_prueba_existente_pasa_e_inexistente_es_400_sin_repetir_lo_tipead
     malo = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "prueba", "TC-OQ-077"))
     assert malo.status_code == 400 and malo.json()["ok"] is False and malo.json()["campo"] == "instalacion.planta"
     assert "TC-OQ-077" not in malo.text and revisiones_en_base(s, pid) == []
+    assert malo.json()["error"] == "La prueba indicada no tiene ejecución registrada en este proyecto."
     assert "casos_prueba" in leer(s, pid).json() and "TC-OQ-001" in leer(s, pid).json()["casos_prueba"]
     ok = _g(s, pid, _con_fuente("instalacion.planta", "Pilar", "prueba", " TC-OQ-001 "))
     assert ok.status_code == 200, ok.text
@@ -1117,3 +1118,10 @@ def test_reunir_lee_una_vez_el_snapshot_y_consulta_una_vez_a_firmas_sin_cache_en
     assert entrada["categoria"]["vigente"] is not None
     server.SyncHandler._ficha_reunir(None, db, "p1")        # otro pedido: vuelve a leer y a consultar (nada se guarda entre pedidos)
     assert llamadas == ["p1", "p1"] and db.lecturas_snapshot == 2
+
+
+def test_casos_prueba_solo_trae_codigos_que_la_validacion_aceptaria(srv_fuentes):
+    s = srv_fuentes
+    pid = nuevo(s)          # el proyecto sembrado ya trae un caso «t1», que no tiene forma de codigo de caso
+    _caso(s, pid, "TC-IQ-004")
+    assert leer(s, pid).json()["casos_prueba"] == ["TC-IQ-004"]

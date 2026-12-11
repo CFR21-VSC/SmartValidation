@@ -216,6 +216,11 @@ def validar_columna(lista: str, col: str, valor):
     return _validar(f"{lista}.{col}", spec, valor)
 
 
+def es_caso(ref) -> bool:
+    """True si `ref` tiene la forma de un codigo de caso de prueba (la unica definicion de esa regla)."""
+    return isinstance(ref, str) and _RE_CASO.match(ref) is not None
+
+
 def validar_fuente(fuente):
     if fuente is None:
         return None
@@ -232,7 +237,7 @@ def validar_fuente(fuente):
         raise ErrorFicha("fuente", "Referencia invalida.")
     if len(ref) > FUENTE_REF_MAX:
         raise ErrorFicha("fuente", "Referencia demasiado larga.")
-    if tipo == "prueba" and not _RE_CASO.match(ref):
+    if tipo == "prueba" and not es_caso(ref):
         raise ErrorFicha("fuente", "Codigo de caso invalido.")
     return {"tipo": tipo, "ref": ref}
 

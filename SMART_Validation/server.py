@@ -7652,14 +7652,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         return entrada
 
     @staticmethod
-    def _ficha_casos(entrada):
-        """Codigos de los casos de prueba del proyecto (los mismos que cuenta `resumen_pruebas`), ordenados y sin repetir."""
-        return sorted({p["test_id"] for p in entrada["pruebas"] if isinstance(p.get("test_id"), str) and p["test_id"].strip()})
+    def _ficha_casos(entrada, tope=None):
+        """Codigos de los casos de prueba con ejecucion registrada (los que cuenta `resumen_pruebas`) que una fuente
+        `prueba` aceptaria (misma regla que `esquema.es_caso`), ordenados y sin repetir; `tope` limita la cantidad."""
+        casos = sorted({p["test_id"].strip() for p in entrada["pruebas"]
+                        if isinstance(p.get("test_id"), str) and _fi_esquema.es_caso(p["test_id"].strip())})
+        return casos if tope is None else casos[:tope]
 
     @classmethod
     def _ficha_conocidos(cls, entrada):
         """Que puede citar una fuente verificada: documentos y casos de ESTE proyecto (el cliente de la ficha se suma al aplicar)."""
-        return _fi_edicion.Conocidos(documentos=[d["code"] if isinstance(d.get("code"), str) and d["code"] else d["doc_type"]
+        return _fi_edicion.Conocidos(documentos=[d["code"] if isinstance(d.get("code"), str) and d["code"].strip() else d["doc_type"]
                                                  for d in entrada["documentos"]],
                                      pruebas=cls._ficha_casos(entrada))
 
@@ -7731,7 +7734,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "propuesta_hash": _fi_propuesta.huella_propuesta(prop["ficha"]),
                     "indicadores": _fi_propuesta.indicadores(efectiva),
                     "documentos": prop["documentos"], "resumen_pruebas": prop["resumen_pruebas"],
-                    "casos_prueba": self._ficha_casos(entrada),
+                    "casos_prueba": self._ficha_casos(entrada, 2000),
                     "estado": {"valor": valor_estado, "propuesta": propuesta_estado, "puede_confirmar": puede_confirmar},
                     "firmas": {"disponible": entrada["firmas"]["disponible"]},
                     "avisos": _fi_propuesta.unir_avisos(prop["avisos"], fus["avisos"]),

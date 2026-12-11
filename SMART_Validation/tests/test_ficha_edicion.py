@@ -489,3 +489,32 @@ def test_conocidos_delimita_el_codigo_y_no_acepta_prefijos_enganosos():
         c.verificar("k", {"tipo": "prueba", "ref": "TC-OQ-0011"})
     assert "TC-OQ-0011" not in e.value.mensaje
     c.verificar("k", {"tipo": "declarado", "ref": "cualquier cosa"})
+
+
+def test_codigo_corto_solo_vale_por_igualdad_exacta():
+    from ficha.edicion import Conocidos
+    c = Conocidos(documentos=["A", "AB", "ABC"])
+    c.verificar("k", {"tipo": "documento", "ref": "A"})
+    c.verificar("k", {"tipo": "documento", "ref": "AB"})
+    c.verificar("k", {"tipo": "documento", "ref": "ABC (lo que sea)"})
+    for mal in ("A (lo que sea)", "A, p. 1", "AB, p. 1"):
+        with pytest.raises(ErrorFicha):
+            c.verificar("k", {"tipo": "documento", "ref": mal})
+
+
+def test_codigos_con_acentos_se_comparan_normalizados_nfc_nfd():
+    import unicodedata
+    from ficha.edicion import Conocidos
+    nfc = unicodedata.normalize("NFC", "PLAN-Ñandú-01")
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert nfc != nfd
+    Conocidos(documentos=[nfc]).verificar("k", {"tipo": "documento", "ref": nfd + ", p. 2"})
+    Conocidos(documentos=[nfd]).verificar("k", {"tipo": "documento", "ref": nfc})
+
+
+def test_mensaje_de_prueba_dice_ejecucion_registrada_y_es_caso_es_la_regla_unica():
+    from ficha.edicion import Conocidos
+    with pytest.raises(ErrorFicha) as e:
+        Conocidos(pruebas=["TC-OQ-001"]).verificar("k", {"tipo": "prueba", "ref": "TC-OQ-002"})
+    assert e.value.mensaje == "La prueba indicada no tiene ejecución registrada en este proyecto."
+    assert esquema.es_caso("TC-OQ-001") and not esquema.es_caso("t1") and not esquema.es_caso("TC-OQ-0011")

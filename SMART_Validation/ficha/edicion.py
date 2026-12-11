@@ -6,6 +6,7 @@ Los mensajes de ErrorFicha nunca repiten el texto recibido.
 """
 import copy
 import re
+import unicodedata
 
 from . import esquema
 from . import propuesta as _prop
@@ -104,16 +105,17 @@ def _fuente_nueva(fuente, origen_actual):
     return (o.get("tipo"), o.get("ref")) != (fuente["tipo"], fuente["ref"])
 
 
-_MSG_PRUEBA = "La prueba indicada no existe en este proyecto."
+_MSG_PRUEBA = "La prueba indicada no tiene ejecución registrada en este proyecto."
 _MSG_DOCUMENTO = ("El documento indicado no figura entre los del proyecto ni en «Documentos del cliente». "
                   "Primero cargalo en «Documentos del cliente».")
 # Despues del codigo solo puede seguir un separador (espacio, coma, punto y coma, dos puntos, parentesis o barra):
 # «URS-001» no acepta «URS-0011», «URS-001A» ni «URS-001-2».
-_SEPARADORES = " \t,;:(/"
+_SEPARADORES = " ,;:(/"
+_MIN_PREFIJO = 3     # un codigo mas corto solo vale por igualdad exacta (no presta referencias por prefijo)
 
 
 def _clave_codigo(texto):
-    return " ".join(texto.split()).casefold() if isinstance(texto, str) else ""
+    return unicodedata.normalize("NFKC", " ".join(texto.split())).casefold() if isinstance(texto, str) else ""
 
 
 class Conocidos:
@@ -133,7 +135,7 @@ class Conocidos:
                 raise ErrorFicha(clave, _MSG_PRUEBA)
         elif tipo == "documento":
             for codigo in self.documentos | self.cliente:
-                if ref == codigo or (ref.startswith(codigo) and ref[len(codigo)] in _SEPARADORES):
+                if ref == codigo or (len(codigo) >= _MIN_PREFIJO and ref.startswith(codigo) and ref[len(codigo)] in _SEPARADORES):
                     return
             raise ErrorFicha(clave, _MSG_DOCUMENTO)
 

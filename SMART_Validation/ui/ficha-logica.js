@@ -283,7 +283,7 @@ export const TIPOS_FUENTE = [
   { valor: '', etiqueta: 'Sin fuente' },
   { valor: 'declarado', etiqueta: 'Declarado por…', ayuda: 'Quién lo declara' },
   { valor: 'documento', etiqueta: 'Documento', ayuda: 'Código del documento y, si querés, la página' },
-  { valor: 'prueba', etiqueta: 'Prueba', ayuda: 'Código del caso, p. ej. TC-OQ-001' }
+  { valor: 'prueba', etiqueta: 'Prueba', ayuda: 'Código de un caso con ejecución registrada, p. ej. TC-OQ-001' }
 ];
 export const MOTIVO_MIN = 10;
 export const MOTIVO_MAX = 500;
