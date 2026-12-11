@@ -2,6 +2,10 @@
 
 Recibe la conexión que devuelve server._get_db() (sqlite3 o el adaptador de Postgres): marcadores "?" y
 tipos que ambos motores entienden. Nunca guarda el texto de la entrada, solo su huella y su largo.
+
+Las filas anteriores al registro exacto tienen NULL en tokens_cache_escritura, tokens_cache_lectura, modelo_respondio y
+versiones_json: NULL significa «fila anterior al registro exacto», y en ellas tokens_entrada incluye el caché y costo_usd
+se calculó con todo a precio de entrada. Cualquier suma o pantalla que lea estas columnas tiene que tolerar NULL.
 """
 import hashlib
 import json
@@ -35,22 +39,75 @@ _DDL = """CREATE TABLE IF NOT EXISTS agent_runs (
     decision_usuario    TEXT,
     decision_motivo     TEXT,
     decision_en         TEXT,
-    creado_en           TEXT NOT NULL
+    creado_en           TEXT NOT NULL,
+    tokens_cache_escritura INTEGER,
+    tokens_cache_lectura   INTEGER,
+    modelo_respondio    TEXT,
+    versiones_json      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_proyecto ON agent_runs(project_id, creado_en)"""
 
 _COLUMNAS = ["id", "agente", "project_id", "usuario", "proveedor", "modelo", "version_prompt", "version_guia",
              "entrada_sha256", "entrada_chars", "tokens_entrada", "tokens_salida", "costo_usd", "latencia_ms",
              "intentos", "resultado", "categoria_propuesta", "campos_fallidos", "salida_json", "decision",
-             "categoria_final", "decision_usuario", "decision_motivo", "decision_en", "creado_en"]
+             "categoria_final", "decision_usuario", "decision_motivo", "decision_en", "creado_en",
+             "tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json"]
 
 
 def _ahora() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _faltantes(db) -> set:
+    """Columnas nuevas que agent_runs todavía no tiene (sondeo que anda igual en SQLite y Postgres)."""
+    faltan = set()
+    try:
+        db.execute("SELECT tokens_cache_escritura FROM agent_runs LIMIT 0")
+    except Exception:
+        faltan.add("tokens_cache_escritura")
+    try:
+        db.execute("SELECT tokens_cache_lectura FROM agent_runs LIMIT 0")
+    except Exception:
+        faltan.add("tokens_cache_lectura")
+    try:
+        db.execute("SELECT modelo_respondio FROM agent_runs LIMIT 0")
+    except Exception:
+        faltan.add("modelo_respondio")
+    try:
+        db.execute("SELECT versiones_json FROM agent_runs LIMIT 0")
+    except Exception:
+        faltan.add("versiones_json")
+    return faltan
+
+
 def crear_tabla(db) -> None:
     db.executescript(_DDL)  # el adaptador de Postgres traduce REAL a DOUBLE PRECISION
+    # Migración de bases anteriores: columnas nulas, sin valor por defecto (no reescribe ni pierde filas). Solo se
+    # hace el ALTER de la columna que el sondeo dice que falta; un fallo por otra causa no tumba el arranque,
+    # se avisa en el log sin detalle. SQL literal: la guardia de SQL de las pruebas no admite armarlo con texto variable.
+    faltan = _faltantes(db)
+    if "tokens_cache_escritura" in faltan:
+        try:
+            db.execute("ALTER TABLE agent_runs ADD COLUMN tokens_cache_escritura INTEGER")
+        except Exception:
+            pass
+    if "tokens_cache_lectura" in faltan:
+        try:
+            db.execute("ALTER TABLE agent_runs ADD COLUMN tokens_cache_lectura INTEGER")
+        except Exception:
+            pass
+    if "modelo_respondio" in faltan:
+        try:
+            db.execute("ALTER TABLE agent_runs ADD COLUMN modelo_respondio TEXT")
+        except Exception:
+            pass
+    if "versiones_json" in faltan:
+        try:
+            db.execute("ALTER TABLE agent_runs ADD COLUMN versiones_json TEXT")
+        except Exception:
+            pass
+    if faltan and _faltantes(db):
+        print("[AGENTES] migración de agent_runs incompleta")
 
 
 def salida_entrada_invalida(campo: str, mensaje: str) -> dict:
@@ -77,6 +134,9 @@ def registrar(db, *, agente: str, project_id: str, usuario: str, entrada: str, s
         float(uso.get("costo_usd") or 0.0), int(uso.get("latencia_ms") or 0), int(uso.get("intentos") or 0),
         resultado, salida.get("categoria_propuesta"), json.dumps(campos, ensure_ascii=False), salida_json,
         None, None, None, None, None, _ahora(),
+        int(uso.get("tokens_cache_escritura") or 0), int(uso.get("tokens_cache_lectura") or 0),
+        uso.get("modelo_respondio"),
+        json.dumps(uso["versiones"], ensure_ascii=False) if uso.get("versiones") else None,
     ]
     marcas = ", ".join("?" for _ in _COLUMNAS)
     db.execute(f"INSERT INTO agent_runs ({', '.join(_COLUMNAS)}) VALUES ({marcas})", tuple(valores))
@@ -85,6 +145,9 @@ def registrar(db, *, agente: str, project_id: str, usuario: str, entrada: str, s
 
 def _a_dict(fila, columnas) -> dict:
     d = {c: fila[c] for c in columnas}
+    if "versiones_json" in d:
+        crudo = d.pop("versiones_json")
+        d["versiones"] = json.loads(crudo) if crudo else None
     if "campos_fallidos" in d:
         d["campos_fallidos"] = json.loads(d["campos_fallidos"] or "[]")
     if "salida_json" in d:

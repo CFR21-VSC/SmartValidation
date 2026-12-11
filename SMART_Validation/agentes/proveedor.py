@@ -21,20 +21,26 @@ MENSAJES = {
 class ErrorProveedor(Exception):
     """codigo: sin_clave | autenticacion | limite | conexion | rechazo | cortada | sdk_ausente | otro"""
 
-    def __init__(self, codigo: str, mensaje: str | None = None, *, tokens_entrada: int = 0, tokens_salida: int = 0):
+    def __init__(self, codigo: str, mensaje: str | None = None, *, tokens_entrada: int = 0, tokens_salida: int = 0,
+                 tokens_cache_escritura: int = 0, tokens_cache_lectura: int = 0):
         self.codigo = codigo if codigo in MENSAJES else "otro"
         self.mensaje = mensaje or MENSAJES[self.codigo]
         self.tokens_entrada = tokens_entrada   # lo ya gastado cuando la respuesta llegó cortada o rechazada
         self.tokens_salida = tokens_salida
+        self.tokens_cache_escritura = tokens_cache_escritura
+        self.tokens_cache_lectura = tokens_cache_lectura
         super().__init__(self.mensaje)
 
 
 @dataclass
 class Respuesta:
     texto: str
-    tokens_entrada: int
+    tokens_entrada: int            # solo usage.input_tokens (el caché va aparte)
     tokens_salida: int
     stop_reason: str
+    tokens_cache_escritura: int = 0   # usage.cache_creation_input_tokens
+    tokens_cache_lectura: int = 0     # usage.cache_read_input_tokens
+    modelo_respondio: str | None = None   # resp.model si es str
 
 
 class ProveedorAnthropic:
@@ -76,14 +82,18 @@ class ProveedorAnthropic:
             raise ErrorProveedor("otro") from None
 
         u = resp.usage
-        entrada = ((u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
-                   + (getattr(u, "cache_read_input_tokens", 0) or 0))
+        entrada = u.input_tokens or 0
+        cache_esc = getattr(u, "cache_creation_input_tokens", 0) or 0
+        cache_lec = getattr(u, "cache_read_input_tokens", 0) or 0
         salida = u.output_tokens or 0
         if resp.stop_reason not in ("end_turn", "stop_sequence"):   # nunca se valida un texto incompleto
             codigo = {"refusal": "rechazo", "max_tokens": "cortada"}.get(resp.stop_reason, "otro")
-            raise ErrorProveedor(codigo, tokens_entrada=entrada, tokens_salida=salida)
+            raise ErrorProveedor(codigo, tokens_entrada=entrada, tokens_salida=salida,
+                                 tokens_cache_escritura=cache_esc, tokens_cache_lectura=cache_lec)
         texto = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
-        return Respuesta(texto, entrada, salida, resp.stop_reason)
+        modelo_resp = getattr(resp, "model", None)
+        return Respuesta(texto, entrada, salida, resp.stop_reason, cache_esc, cache_lec,
+                         modelo_resp if isinstance(modelo_resp, str) else None)
 
 
 TOKENS_SIMULADOS = (1000, 300)  # (entrada, salida) por llamada simulada
@@ -106,9 +116,18 @@ class ProveedorSimulado:
         paso = self._guion.pop(0)
         if isinstance(paso, dict) and "_error" in paso:
             raise ErrorProveedor(paso["_error"], tokens_entrada=int(paso.get("tokens_entrada") or 0),
-                                 tokens_salida=int(paso.get("tokens_salida") or 0))
+                                 tokens_salida=int(paso.get("tokens_salida") or 0),
+                                 tokens_cache_escritura=int(paso.get("tokens_cache_escritura") or 0),
+                                 tokens_cache_lectura=int(paso.get("tokens_cache_lectura") or 0))
+        uso = {}
+        if isinstance(paso, dict) and "_respuesta" in paso:
+            uso = paso.get("_uso") or {}
+            paso = paso["_respuesta"]
         texto = paso if isinstance(paso, str) else json.dumps(paso, ensure_ascii=False)
-        return Respuesta(texto, TOKENS_SIMULADOS[0], TOKENS_SIMULADOS[1], "end_turn")
+        modelo_resp = uso.get("modelo")
+        return Respuesta(texto, TOKENS_SIMULADOS[0], TOKENS_SIMULADOS[1], "end_turn",
+                         int(uso.get("cache_escritura") or 0), int(uso.get("cache_lectura") or 0),
+                         modelo_resp if isinstance(modelo_resp, str) else modelo)
 
 
 def crear_proveedor(api_key: str, es_produccion: bool):

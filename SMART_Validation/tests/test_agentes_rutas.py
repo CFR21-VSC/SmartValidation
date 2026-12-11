@@ -620,6 +620,15 @@ def test_auditoria_de_la_corrida_sin_el_texto_del_caso(srv, corrida_http):
     assert "planillas de papel" not in ev[0]["detail"]
 
 
+def test_auditoria_de_la_corrida_lleva_cache_modelo_y_versiones(srv, corrida_http):
+    cid = corrida_http["corrida_id"]
+    ev = [e for e in auditoria(srv, "agente_corrida", P1) if cid in e["detail"]]
+    assert len(ev) == 1
+    detalle = ev[0]["detail"]
+    assert "caché lectura" in detalle and "respondió:" in detalle and "GAMPI-INS-1" in detalle
+    assert DESCRIPCION[:40] not in detalle
+
+
 # ================================================================== 8. consola sin texto ni clave
 def test_la_consola_del_servidor_no_tiene_el_texto_del_caso_ni_la_clave(srv, corrida_http):
     salida = srv.output()

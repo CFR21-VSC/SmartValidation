@@ -6,6 +6,10 @@ MODELOS = {  # USD por millón de tokens (entrada, salida). Verificar precios an
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
 }
+# Multiplicadores sobre el precio de entrada (caché de 5 minutos).
+# Precios de caché: a verificar contra la lista de precios vigente antes de desplegar.
+CACHE_ESCRITURA_X = 1.25
+CACHE_LECTURA_X = 0.10
 MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5"}
 ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000}
@@ -32,6 +36,10 @@ def modelo_de(agente: str) -> str:
     return MODELO_POR_AGENTE[agente]
 
 
-def costo_usd(modelo: str, tokens_entrada: int, tokens_salida: int) -> float:
+def costo_usd(modelo: str, tokens_entrada: int, tokens_salida: int,
+              tokens_cache_escritura: int = 0, tokens_cache_lectura: int = 0) -> float:
     precio_entrada, precio_salida = MODELOS[modelo]
-    return round((tokens_entrada * precio_entrada + tokens_salida * precio_salida) / 1_000_000, 6)
+    total = (tokens_entrada * precio_entrada + tokens_salida * precio_salida
+             + tokens_cache_escritura * precio_entrada * CACHE_ESCRITURA_X
+             + tokens_cache_lectura * precio_entrada * CACHE_LECTURA_X)
+    return round(total / 1_000_000, 6)

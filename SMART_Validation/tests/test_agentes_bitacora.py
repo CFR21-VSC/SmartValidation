@@ -187,3 +187,72 @@ def test_campos_fallidos_del_primer_intento_quedan_en_salida_json_aun_con_result
     fila = bitacora.obtener(db, cid)
     assert fila["salida_json"]["uso"]["campos_fallidos_intento_1"] == ["respuestas[Q1].cita"]
     assert fila["campos_fallidos"] == []
+
+
+_VERS = {"instrucciones": {"legible": "GAMPI-INS-1", "huella": "abcdef123456"}}
+
+
+def test_registra_cache_modelo_que_respondio_y_versiones(db):
+    salida = _salida()
+    salida["uso"].update(tokens_cache_escritura=10, tokens_cache_lectura=20, modelo_respondio="m-r", versiones=_VERS)
+    cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x", salida=salida)
+    f = bitacora.obtener(db, cid)
+    assert (f["tokens_cache_escritura"], f["tokens_cache_lectura"], f["modelo_respondio"]) == (10, 20, "m-r")
+    assert f["versiones"] == _VERS and "versiones_json" not in f
+    fila = bitacora.listar(db, "P1")[0]
+    assert fila["versiones"] == _VERS and "versiones_json" not in fila and fila["tokens_cache_lectura"] == 20
+
+
+def test_salida_sin_los_datos_nuevos_queda_en_cero_y_none(db):
+    cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x", salida=_salida())
+    f = bitacora.obtener(db, cid)
+    assert (f["tokens_cache_escritura"], f["tokens_cache_lectura"]) == (0, 0)
+    assert f["modelo_respondio"] is None and f["versiones"] is None
+
+
+_DDL_VIEJO = """CREATE TABLE agent_runs (
+    id TEXT PRIMARY KEY, agente TEXT NOT NULL, project_id TEXT NOT NULL, usuario TEXT, proveedor TEXT, modelo TEXT,
+    version_prompt TEXT, version_guia TEXT, entrada_sha256 TEXT, entrada_chars INTEGER, tokens_entrada INTEGER,
+    tokens_salida INTEGER, costo_usd REAL, latencia_ms INTEGER, intentos INTEGER, resultado TEXT,
+    categoria_propuesta TEXT, campos_fallidos TEXT, salida_json TEXT, decision TEXT, categoria_final TEXT,
+    decision_usuario TEXT, decision_motivo TEXT, decision_en TEXT, creado_en TEXT NOT NULL)"""
+
+
+def test_base_vieja_se_migra_sin_perder_filas(tmp_path):
+    con = _abrir(str(tmp_path / "vieja.db"))
+    con.execute(_DDL_VIEJO)
+    con.execute("INSERT INTO agent_runs (id, agente, project_id, tokens_entrada, costo_usd, creado_en) "
+                "VALUES ('v1', 'clasificador_gamp', 'P1', 130, 0.01, '2026-01-01T00:00:00.000000Z')")
+    bitacora.crear_tabla(con)
+    bitacora.crear_tabla(con)   # idempotente
+    vieja = bitacora.obtener(con, "v1")
+    assert vieja["tokens_entrada"] == 130 and vieja["costo_usd"] == 0.01
+    assert vieja["tokens_cache_escritura"] is None and vieja["tokens_cache_lectura"] is None
+    assert vieja["modelo_respondio"] is None and vieja["versiones"] is None
+    nueva = bitacora.registrar(con, agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x", salida=_salida())
+    f = bitacora.obtener(con, nueva)
+    assert f["tokens_cache_escritura"] == 0 and f["tokens_cache_lectura"] == 0
+    assert len(bitacora.listar(con, "P1")) == 2
+    con.close()
+
+
+def test_migracion_incompleta_avisa_sin_detalle_y_no_rompe_el_arranque(tmp_path, capsys):
+    class DbFalla:
+        """ALTER falla por otra causa (permisos, bloqueo): el arranque no se cae y el log lo dice sin detalle."""
+        def __init__(self, con):
+            self._con = con
+
+        def execute(self, sql, params=()):
+            if sql.startswith("ALTER TABLE"):
+                raise RuntimeError("detalle interno sensible")
+            return self._con.execute(sql, params)
+
+        def executescript(self, sql):
+            self._con.executescript(sql)
+
+    con = _abrir(str(tmp_path / "f.db"))
+    con.execute(_DDL_VIEJO)
+    bitacora.crear_tabla(DbFalla(con))
+    salida = capsys.readouterr().out
+    assert "[AGENTES] migración de agent_runs incompleta" in salida and "detalle interno" not in salida
+    con.close()

@@ -128,3 +128,15 @@ def test_bitacora_registrar_listar_obtener_ultima_y_decidir(db):
                             motivo=None)
     assert not bitacora.decidir(db, c1, decision=sorted(bitacora.DECISIONES)[0], categoria_final="GAMP 4",
                                 usuario="u1", motivo=None)
+
+
+def test_bitacora_con_cache_y_versiones_sobre_filas_dict(db):
+    vers = {"instrucciones": {"legible": "GAMPI-INS-1", "huella": "abcdef123456"}}
+    s = _salida()
+    s["uso"].update(tokens_cache_escritura=7, tokens_cache_lectura=9, modelo_respondio="m-r", versiones=vers)
+    cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="p1", usuario="u1", entrada="a", salida=s)
+    f = bitacora.obtener(db, cid)
+    assert (f["tokens_cache_escritura"], f["tokens_cache_lectura"], f["modelo_respondio"]) == (7, 9, "m-r")
+    assert f["versiones"] == vers and "versiones_json" not in f
+    fila = bitacora.listar(db, "p1")[0]
+    assert fila["versiones"] == vers and fila["tokens_cache_lectura"] == 9

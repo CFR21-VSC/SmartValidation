@@ -1,12 +1,14 @@
 """Orquesta el clasificador GAMP: validar entrada, consultar al modelo, validar salida, un reintento y calcular con el árbol."""
 import hashlib
+import json
 import os
 import re
 import time
 
-from . import arbol_gamp, config, contrato_gamp
+from . import arbol_gamp, config, contrato_gamp, versiones
 
 AGENTE = "clasificador_gamp"
+VERSION_INSTRUCCIONES = "GAMPI-INS-1"   # subir el número cuando cambie el texto de las instrucciones (ver versiones.json)
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "clasificador_gamp.sistema.txt")
 _CIERRE = re.compile(r"</\s*descripcion_sistema\s*>", re.IGNORECASE)
 
@@ -52,14 +54,20 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
     sistema = texto_sistema(guia)
     esquema = contrato_gamp.esquema_salida(guia)
     base = _mensaje_usuario(texto)
+    version_prompt = hashlib.sha256(sistema.encode("utf-8")).hexdigest()[:12]
     uso = {"modelo": modelo, "proveedor": getattr(proveedor, "nombre", "desconocido"),
-           "version_prompt": hashlib.sha256(sistema.encode("utf-8")).hexdigest()[:12],
+           "version_prompt": version_prompt,
            "version_guia": guia["version"], "tokens_entrada": 0, "tokens_salida": 0,
+           "tokens_cache_escritura": 0, "tokens_cache_lectura": 0, "modelo_respondio": None,
+           "versiones": {"instrucciones": versiones.pieza(VERSION_INSTRUCCIONES, version_prompt),
+                         "guia": versiones.pieza(guia["version"], versiones.huella_texto(
+                             json.dumps(guia, sort_keys=True, ensure_ascii=False)))},
            "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0, "campos_fallidos_intento_1": []}
     inicio = time.perf_counter()
 
     def cerrar():
-        uso["costo_usd"] = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"])
+        uso["costo_usd"] = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"],
+                                         uso["tokens_cache_escritura"], uso["tokens_cache_lectura"])
         uso["latencia_ms"] = int((time.perf_counter() - inicio) * 1000)
         return uso
 
@@ -76,6 +84,8 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
         except Exception as e:
             uso["tokens_entrada"] += int(getattr(e, "tokens_entrada", 0) or 0)   # lo gastado en una respuesta cortada cuenta
             uso["tokens_salida"] += int(getattr(e, "tokens_salida", 0) or 0)
+            uso["tokens_cache_escritura"] += int(getattr(e, "tokens_cache_escritura", 0) or 0)
+            uso["tokens_cache_lectura"] += int(getattr(e, "tokens_cache_lectura", 0) or 0)
             if primera:   # el reintento dirigido es una mejora opcional: si falla, se queda el primer resultado válido
                 validas, calculo = primera
                 break
@@ -85,6 +95,9 @@ def clasificar(descripcion: str, proveedor, *, modelo: str | None = None) -> dic
                               error={"codigo": codigo, "mensaje": mensaje, "campos_fallidos": []})
         uso["tokens_entrada"] += resp.tokens_entrada
         uso["tokens_salida"] += resp.tokens_salida
+        uso["tokens_cache_escritura"] += resp.tokens_cache_escritura
+        uso["tokens_cache_lectura"] += resp.tokens_cache_lectura
+        uso["modelo_respondio"] = resp.modelo_respondio
         validas, fallidos = contrato_gamp.validar_salida(resp.texto, guia, texto)
         if primera:   # segunda llamada = reintento dirigido por obligatorias en sin_dato
             if fallidos:

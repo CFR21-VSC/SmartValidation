@@ -7530,10 +7530,16 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _auditar_corrida(self, db, user, proj_id, cid, resultado, categoria, uso, ip):
         """Evento `agente_corrida`: que se corrio y cuanto costo. Nunca lleva el texto de la descripcion."""
+        vers = uso.get("versiones") or {}
+        vi, vg = vers.get("instrucciones") or {}, vers.get("guia") or {}
         if not _auditar(db, user, "agente_corrida", proj_id, None,
                         f"Corrida {cid} del clasificador GAMP: {resultado}. Categoría propuesta: {categoria or 'ninguna'}. "
-                        f"Modelo: {uso.get('modelo') or '-'}. Tokens: {uso.get('tokens_entrada', 0)}/{uso.get('tokens_salida', 0)}. "
-                        f"Costo USD: {uso.get('costo_usd', 0)}.", ip):
+                        f"Modelo: {uso.get('modelo') or '-'} (respondió: {uso.get('modelo_respondio') or '-'}). "
+                        f"Tokens entrada/salida/caché escritura/caché lectura: {uso.get('tokens_entrada', 0)}/"
+                        f"{uso.get('tokens_salida', 0)}/{uso.get('tokens_cache_escritura', 0)}/{uso.get('tokens_cache_lectura', 0)}. "
+                        f"Costo USD: {uso.get('costo_usd', 0)}. "
+                        f"Versiones: instrucciones {vi.get('legible') or '-'} ({vi.get('huella') or '-'}), "
+                        f"guía {vg.get('legible') or '-'}.", ip):
             print(f"[AGENTES] No se pudo auditar la corrida {cid}")
 
     def _api_agentes_corridas(self, proj_id, user):

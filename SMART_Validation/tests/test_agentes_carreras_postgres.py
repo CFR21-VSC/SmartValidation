@@ -737,3 +737,55 @@ def test_corrida_vigente_aceptar_la_anterior_da_409(srv, pg):
     e, j = srv.http("POST", f"/api/projects/{pid}/agentes/corridas/{nueva}/decision", cuerpo_decision("aceptada", cat), s)
     assert e == 200, (e, j)
     assert fila(pg, pid)["gamp_origen"] == f"corrida:{nueva}"
+
+
+# ================================================================== 5b. migracion de agent_runs preexistente
+def test_arranque_sobre_agent_runs_vieja_agrega_las_columnas_sin_perder_filas():
+    """Una agent_runs de antes del registro exacto (sin las 4 columnas): crear_tabla agrega solo lo que falta, dos
+    veces seguidas no falla, y la fila vieja queda con NULL en las columnas nuevas."""
+    nombre = "sv_mig_" + uuid.uuid4().hex[:10]
+    admin = psycopg2.connect(URL_PRUEBA, sslmode="disable", connect_timeout=10)
+    admin.autocommit = True
+    admin.cursor().execute(f'CREATE DATABASE "{nombre}"')
+    admin.close()
+    pg = None
+    try:
+        pg = Pg(_url_con_base(nombre))
+
+        class Adaptador:   # lo mismo que db_adapter: execute con ?, executescript que traga el error por sentencia
+            def execute(self, sql, params=()):
+                return pg.execute(sql, params)
+
+            def executescript(self, script):
+                for stmt in [s.strip() for s in script.replace("REAL", "DOUBLE PRECISION").split(";") if s.strip()]:
+                    try:
+                        pg.execute(stmt)
+                    except Exception:
+                        pass
+
+        pg.execute("CREATE TABLE agent_runs (id TEXT PRIMARY KEY, agente TEXT NOT NULL, project_id TEXT NOT NULL, "
+                   "usuario TEXT, proveedor TEXT, modelo TEXT, version_prompt TEXT, version_guia TEXT, "
+                   "entrada_sha256 TEXT, entrada_chars INTEGER, tokens_entrada INTEGER, tokens_salida INTEGER, "
+                   "costo_usd DOUBLE PRECISION, latencia_ms INTEGER, intentos INTEGER, resultado TEXT, "
+                   "categoria_propuesta TEXT, campos_fallidos TEXT, salida_json TEXT, decision TEXT, "
+                   "categoria_final TEXT, decision_usuario TEXT, decision_motivo TEXT, decision_en TEXT, "
+                   "creado_en TEXT NOT NULL)")
+        pg.execute("INSERT INTO agent_runs (id, agente, project_id, tokens_entrada, creado_en) "
+                   "VALUES ('v1', 'clasificador_gamp', 'P1', 130, '2026-01-01T00:00:00.000000Z')")
+        bitacora.crear_tabla(Adaptador())
+        bitacora.crear_tabla(Adaptador())
+        vieja = bitacora.obtener(Adaptador(), "v1")
+        assert vieja["tokens_entrada"] == 130 and vieja["tokens_cache_escritura"] is None
+        assert vieja["tokens_cache_lectura"] is None and vieja["modelo_respondio"] is None and vieja["versiones"] is None
+        cid = bitacora.registrar(Adaptador(), agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x",
+                                 salida={"resultado": "ok", "uso": {"proveedor": "x"}})
+        assert bitacora.obtener(Adaptador(), cid)["tokens_cache_escritura"] == 0
+    finally:
+        if pg is not None:
+            pg.close()
+        admin = psycopg2.connect(URL_PRUEBA, sslmode="disable", connect_timeout=10)
+        admin.autocommit = True
+        try:
+            admin.cursor().execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+        finally:
+            admin.close()

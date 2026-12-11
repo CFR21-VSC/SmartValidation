@@ -156,7 +156,7 @@ def _sdk_falso(respuesta=None, error=None):
 def _resp(texto='{"respuestas": []}', stop="end_turn", ent=100, sal=50, cc=10, cl=20, bloques=None):
     bloques = bloques or [types.SimpleNamespace(type="text", text=texto)]
     return types.SimpleNamespace(
-        content=bloques, stop_reason=stop,
+        content=bloques, stop_reason=stop, model="claude-sonnet-5-5-20261001",
         usage=types.SimpleNamespace(input_tokens=ent, output_tokens=sal,
                                     cache_creation_input_tokens=cc, cache_read_input_tokens=cl))
 
@@ -173,7 +173,8 @@ def test_anthropic_parametros_enviados_y_conteo(monkeypatch):
     monkeypatch.setitem(sys.modules, "anthropic", sdk)
     r = _pedir(ProveedorAnthropic("sk-falsa"))
     assert r.texto == '{"a": 1}'
-    assert (r.tokens_entrada, r.tokens_salida, r.stop_reason) == (130, 50, "end_turn")
+    assert (r.tokens_entrada, r.tokens_salida, r.stop_reason) == (100, 50, "end_turn")
+    assert (r.tokens_cache_escritura, r.tokens_cache_lectura, r.modelo_respondio) == (10, 20, "claude-sonnet-5-5-20261001")
     assert sdk.capturas["cliente"] == {"api_key": "sk-falsa", "timeout": 120, "max_retries": 2}
     kw = sdk.capturas["create"]
     assert kw["model"] == "claude-sonnet-5-5" and kw["max_tokens"] == 6000
@@ -223,7 +224,8 @@ def test_anthropic_corte_conserva_los_tokens_gastados(monkeypatch, stop, codigo)
     with pytest.raises(ErrorProveedor) as e:
         _pedir(ProveedorAnthropic("sk-falsa"))
     assert e.value.codigo == codigo
-    assert (e.value.tokens_entrada, e.value.tokens_salida) == (930, 6000)
+    assert (e.value.tokens_entrada, e.value.tokens_salida) == (900, 6000)
+    assert (e.value.tokens_cache_escritura, e.value.tokens_cache_lectura) == (10, 20)
 
 
 def test_anthropic_stop_sequence_se_acepta(monkeypatch):
@@ -610,3 +612,42 @@ def test_obligatoria_que_no_era_de_reclasificacion_tambien_hace_el_reintento_dir
     assert r["uso"]["campos_fallidos_intento_1"] == ["respuestas[Q4_4].obligatoria_sin_dato"]
     assert r["faltantes"] == [] and r["categoria_propuesta"] == "4"
     assert {x["pregunta_id"]: x["opcion"] for x in r["respuestas"]}["Q4_4"] == "no"
+
+
+# ---------------------------------------------------------------- costo exacto, modelo que respondió, versiones
+def test_costo_con_cache():
+    assert config.costo_usd("claude-sonnet-5-5", 1_000_000, 1_000_000) == 12.0
+    assert config.costo_usd("claude-sonnet-5-5", 0, 0, tokens_cache_escritura=1_000_000) == 2.5
+    assert config.costo_usd("claude-sonnet-5-5", 0, 0, tokens_cache_lectura=1_000_000) == 0.2
+
+
+def test_simulado_informa_cache_y_modelo(guia):
+    p = ProveedorSimulado([{"_respuesta": salida_buena(guia),
+                            "_uso": {"cache_escritura": 500, "modelo": "claude-sonnet-5-5-20261001"}}])
+    u = clasificador_gamp.clasificar(DESCRIPCION, p)["uso"]
+    assert (u["tokens_entrada"], u["tokens_cache_escritura"], u["tokens_cache_lectura"]) == (1000, 500, 0)
+    assert u["modelo_respondio"] == "claude-sonnet-5-5-20261001"
+    assert u["costo_usd"] == config.costo_usd("claude-sonnet-5-5", 1000, 300, 500, 0)
+
+
+def test_simulado_por_defecto_responde_con_el_modelo_pedido(guia):
+    u = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(guia)]))["uso"]
+    assert u["modelo_respondio"] == "claude-sonnet-5-5" and u["tokens_cache_escritura"] == 0
+
+
+def test_simulado_error_con_cache_se_suma(guia):
+    p = ProveedorSimulado([{"_error": "cortada", "tokens_entrada": 9, "tokens_salida": 3,
+                            "tokens_cache_escritura": 4, "tokens_cache_lectura": 6}])
+    u = clasificador_gamp.clasificar(DESCRIPCION, p)["uso"]
+    assert (u["tokens_cache_escritura"], u["tokens_cache_lectura"]) == (4, 6) and u["modelo_respondio"] is None
+
+
+def test_uso_trae_versiones_legibles(guia):
+    u = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([salida_buena(guia)]))["uso"]
+    assert u["versiones"]["instrucciones"] == {"legible": "GAMPI-INS-1", "huella": u["version_prompt"]}
+    assert u["versiones"]["guia"]["legible"] == guia["version"] and len(u["versiones"]["guia"]["huella"]) == 12
+
+
+def test_error_de_proveedor_sin_respuesta_deja_modelo_respondio_none():
+    u = clasificador_gamp.clasificar(DESCRIPCION, ProveedorSimulado([{"_error": "conexion"}]))["uso"]
+    assert u["modelo_respondio"] is None and u["tokens_cache_lectura"] == 0
