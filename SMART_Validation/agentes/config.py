@@ -11,9 +11,14 @@ MODELOS = {  # USD por millón de tokens (entrada, salida). Verificar precios an
 CACHE_ESCRITURA_X = 1.25
 CACHE_LECTURA_X = 0.10   # por defecto
 CACHE_LECTURA_X_POR_MODELO = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
-MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5"}
-ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low"}
-MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000}
+MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripcion": "claude-sonnet-5-5"}
+ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low"}
+MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000}
+ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240}   # segundos de espera por llamada
+# Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
+CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.5
+TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
+TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000}
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
 FUNDAMENTO_MAX, CITA_MAX = 300, 200
 CITA_MIN, CITA_MIN_PALABRAS = 15, 3             # una cita con menos que esto no sostiene una respuesta
@@ -24,6 +29,15 @@ def habilitados(es_produccion: bool) -> bool:
     """Interruptor AGENTES_HABILITADOS. Sin la variable: encendido fuera de producción, apagado en producción.
     Un valor que no se reconoce apaga (falla cerrada)."""
     valor = os.environ.get("AGENTES_HABILITADOS", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
+def lector_habilitado(es_produccion: bool) -> bool:
+    """Interruptor LECTOR_HABILITADO (misma regla que habilitados()): sin valor, encendido fuera de producción y
+    apagado en producción; un valor que no se reconoce apaga."""
+    valor = os.environ.get("LECTOR_HABILITADO", "").strip().lower()
     if not valor:
         return not es_produccion
     return valor in ("1", "true", "yes", "si", "on")
