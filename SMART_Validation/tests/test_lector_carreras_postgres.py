@@ -472,10 +472,24 @@ def test_reservas_simultaneas_no_pasan_el_tope(url_base, srv_crudo, pg):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def _servidor_reedi(url_base, prefijo):
+    d = tempfile.mkdtemp(prefix=prefijo)
+    return SrvPg(url_base, d, extra={**ENV_REEDI, "AGENTES_GUION": _guion_valido(d)}), d
+
+
+# En Postgres el cupo de lecturas por usuario y minuto es fijo (6): cada prueba que arma varias lecturas tiene su propio
+# servidor (cupo propio) y prepara como mucho 4, para no depender del orden ni de lo que corrio antes.
 @pytest.fixture(scope="module")
-def srv_reedi(url_base, srv_crudo):
-    d = tempfile.mkdtemp(prefix="sv_pgl_acepta_")
-    s = SrvPg(url_base, d, extra={**ENV_REEDI, "AGENTES_GUION": _guion_valido(d)})
+def srv_reedi_a(url_base, srv_crudo):
+    s, d = _servidor_reedi(url_base, "sv_pgl_acepta_a_")
+    yield s
+    s.stop()
+    shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def srv_reedi_b(url_base, srv_crudo):
+    s, d = _servidor_reedi(url_base, "sv_pgl_acepta_b_")
     yield s
     s.stop()
     shutil.rmtree(d, ignore_errors=True)
@@ -503,7 +517,8 @@ def _texto(marca):
     return (f"Descripcion {marca} del sistema de ejemplo del Laboratorio Ejemplo. " * 4).strip()
 
 
-def test_dos_aceptaciones_concurrentes_con_la_misma_huella_solo_una_escribe(srv_reedi, url_base, pg):
+def test_dos_aceptaciones_concurrentes_con_la_misma_huella_solo_una_escribe(srv_reedi_a, url_base, pg):
+    srv_reedi = srv_reedi_a
     """I1: en READ COMMITTED las dos leerian «sin descripcion» y la segunda pisaria a la primera sin el 409."""
     for ronda in range(4):
         pid = sembrar(pg)
@@ -517,7 +532,8 @@ def test_dos_aceptaciones_concurrentes_con_la_misma_huella_solo_una_escribe(srv_
         assert pg.uno("SELECT descripcion_sistema AS d FROM projects WHERE id = ?", (pid,))["d"] == ganador
 
 
-def test_una_aceptacion_y_un_put_concurrentes_no_pierden_el_409_debido(srv_reedi, url_base, pg):
+def test_una_aceptacion_y_un_put_concurrentes_no_pierden_el_409_debido(srv_reedi_b, url_base, pg):
+    srv_reedi = srv_reedi_b
     """I1: si el PUT se confirmo antes, la aceptacion (que vio «sin descripcion») recibe 409 descripcion_cambio; si la
     aceptacion fue primera, el PUT la ve como «antes». Nunca las dos a la vez con una descripcion perdida."""
     import re as _re
