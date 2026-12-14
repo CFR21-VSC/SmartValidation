@@ -227,10 +227,10 @@ def reducir(entrada: dict) -> dict:
     avisos = []
     inicios = _inicios_por_marcadores(entrada["marcadores"], off, total, plegadas)
     particion = "marcadores"
-    if not MIN_TITULOS <= len(inicios) <= MAX_SECCIONES:
+    if not _cabe(inicios):
         inicios = _inicios_por_titulos(n, off, textos, alturas, es_titulo)
         particion = "titulos"
-    if not MIN_TITULOS <= len(inicios) <= MAX_SECCIONES:
+    if not _cabe(inicios):
         inicios = _inicios_por_bloques(n, off, total)
         particion = "bloques"
         avisos.append({"codigo": "sin_titulos", "mensaje": AVISO_SIN_TITULOS})
@@ -325,6 +325,13 @@ def reducir(entrada: dict) -> dict:
         "resumen": {"total": len(finales), "elegidas": sum(1 for s in finales if s.elegida),
                     "caracteres_elegidos": sum(s.car for s in finales if s.elegida), "descartadas": descartadas},
     }
+
+
+def _cabe(inicios) -> bool:
+    """Una particion sirve si tiene al menos MIN_TITULOS comienzos y, contando el preambulo («Comienzo del documento»,
+    que se agrega si el primer titulo no abre el texto), no supera MAX_SECCIONES."""
+    preambulo = 1 if inicios and inicios[0][0] > 0 else 0
+    return MIN_TITULOS <= len(inicios) and len(inicios) + preambulo <= MAX_SECCIONES
 
 
 def _inicios_por_marcadores(marcadores, off, total, plegadas):

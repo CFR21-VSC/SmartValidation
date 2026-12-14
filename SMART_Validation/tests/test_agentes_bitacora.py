@@ -22,6 +22,13 @@ def _abrir(ruta):
     return db
 
 
+@pytest.fixture(autouse=True)
+def _ausentes_limpio():
+    bitacora._AUSENTES = set()
+    yield
+    bitacora._AUSENTES = set()
+
+
 @pytest.fixture()
 def db(tmp_path):
     conexion = _abrir(str(tmp_path / "t.db"))
@@ -280,7 +287,7 @@ class _DbConAlterFallido:
 @pytest.fixture()
 def _sin_ausentes():
     yield
-    bitacora._AUSENTES.clear()
+    bitacora._AUSENTES = set()
 
 
 def test_migracion_incompleta_no_rompe_registrar_obtener_ni_listar(tmp_path, _sin_ausentes):

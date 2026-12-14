@@ -10,6 +10,8 @@ import gzip
 import itertools
 import json
 import random
+import socket
+import time
 import shutil
 import sqlite3
 import string
@@ -479,7 +481,10 @@ def _manejador(monkeypatch, reducir_fn=None):
     h.respuestas = []
     h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo)) or setattr(h, "_respondido", True)
     h._exigir_lector = lambda db, user, proj: True
-    h._read_json_body = lambda **kw: {"paginas": [], "marcadores": []}
+    h.leidas = []
+    h.descartes = []
+    h._read_json_body = lambda **kw: h.leidas.append(kw) or {"paginas": [], "marcadores": []}
+    h._descartar_cuerpo = lambda *a, **kw: h.descartes.append(1)
     h._lector_codigos_en_ficha = lambda db, proj: {"man-0001"}
     doc = {"id": "a" * 32, "codigo": "MAN-0001", "paginas": 1, "retirado": False}
     monkeypatch.setattr(server, "_get_db", lambda: object())
@@ -530,7 +535,7 @@ def test_el_limite_por_minuto_no_se_afloja_en_produccion():
     assert server._lector_reducir_por_min("25", en_produccion=False) == 25
 
 
-def test_el_alta_deshace_ante_una_excepcion_y_la_siguiente_funciona(srv, monkeypatch):
+def test_el_alta_deshace_ante_una_excepcion_y_la_siguiente_funciona(monkeypatch):
     # en proceso: base propia de SQLite con el esquema real del lector
     import server
     d = tempfile.mkdtemp(prefix="sv_lector_undo_")
@@ -560,3 +565,139 @@ def test_el_alta_deshace_ante_una_excepcion_y_la_siguiente_funciona(srv, monkeyp
     finally:
         con.close()
         shutil.rmtree(d, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ tanda final: A1 (descartar el cuerpo), A2 (plazo total)
+
+def _colgar_reduccion(s, pid, doc_id, usuario="adm_a"):
+    """Abre un socket real que pide una reduccion y manda solo parte del cuerpo: el servidor toma el semaforo y queda leyendo."""
+    cookie = cookie_para(s.db_path, SECRET, usuario)["smart_token"]
+    sock = socket.create_connection(("127.0.0.1", s.port), timeout=10)
+    cab = (f"POST /api/projects/{pid}/lector/documentos/{doc_id}/reducir HTTP/1.1\r\nHost: x\r\n"
+           f"Cookie: smart_token={cookie}\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n")
+    sock.sendall(cab.encode() + b'{"paginas": [')
+    return sock
+
+
+def test_el_429_ocupado_llega_completo_aunque_el_cuerpo_sea_grande(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    doc_id = documento_listo(s, pid)
+    colgados = [_colgar_reduccion(s, pid, doc_id) for _ in range(2)]
+    try:
+        grande = b'{"paginas": [], "relleno": "' + b"x" * (3 * 1024 * 1024) + b'"}'
+        r = None
+        for _ in range(40):                       # hasta que el servidor tome los dos lugares
+            r = ses(s, "adm_a").post(s.base + f"/api/projects/{pid}/lector/documentos/{doc_id}/reducir", data=grande,
+                                     headers={"Content-Type": "application/json"}, timeout=30)
+            if r.status_code == 429:
+                break
+            time.sleep(0.25)
+        assert r.status_code == 429 and r.json()["reason"] == "ocupado", r.text
+        assert r.json()["error"] == "Hay otras reducciones en curso. Probá en unos segundos."
+    finally:
+        for c in colgados:
+            c.close()
+
+
+def test_el_404_de_un_documento_inexistente_llega_completo_con_cuerpo_grande(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    grande = b'{"paginas": [], "relleno": "' + b"x" * (1024 * 1024) + b'"}'
+    r = ses(s, "adm_a").post(s.base + f"/api/projects/{pid}/lector/documentos/{'b' * 32}/reducir", data=grande,
+                             headers={"Content-Type": "application/json"}, timeout=30)
+    assert r.status_code == 404 and r.json() == NO_DOC
+
+
+def test_las_respuestas_tempranas_descartan_el_cuerpo_y_el_camino_feliz_lo_lee(monkeypatch):
+    server, h = _manejador(monkeypatch)
+    # 404 de documento inexistente
+    monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda db, p, d: None)
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert h.respuestas[-1][0] == 404 and len(h.descartes) == 1 and h.leidas == []
+    # id mal formado
+    h._api_lector_reducir("p", "zz", {"u": "adm_a"})
+    assert h.respuestas[-1][0] == 404 and len(h.descartes) == 2
+    # retirado
+    monkeypatch.setattr(server._ag_lector_docs, "obtener",
+                        lambda db, p, d: {"id": "a" * 32, "codigo": "MAN-0001", "paginas": 1, "retirado": True})
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert h.respuestas[-1][1]["reason"] == "retirado" and len(h.descartes) == 3
+    # sin alta en la ficha
+    monkeypatch.setattr(server._ag_lector_docs, "obtener",
+                        lambda db, p, d: {"id": "a" * 32, "codigo": "MAN-0001", "paginas": 1, "retirado": False})
+    h._lector_codigos_en_ficha = lambda db, proj: set()
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert h.respuestas[-1][1]["reason"] == "sin_alta_en_ficha" and len(h.descartes) == 4
+    # limite por minuto
+    h._lector_codigos_en_ficha = lambda db, proj: {"man-0001"}
+    monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: False)
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert h.respuestas[-1][1]["reason"] == "limite" and len(h.descartes) == 5 and h.leidas == []
+    # camino feliz: lee el cuerpo con el plazo total y no lo descarta
+    monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert h.respuestas[-1][0] == 200 and len(h.descartes) == 5
+    assert h.leidas[0]["plazo_total"] == server._LECTOR_LECTURA_MAX_S == 60
+    assert h.leidas[0]["mensaje_lento"] == "La carga del texto tardó demasiado. Probá de nuevo."
+
+
+class _Conexion:
+    def settimeout(self, t):
+        self.t = t
+
+
+class _Rfile:
+    """Entrega un byte cada `pausa` segundos: un cliente que gotea."""
+    def __init__(self, pausa):
+        self.pausa, self.leidos = pausa, 0
+
+    def read1(self, n):
+        time.sleep(self.pausa)
+        self.leidos += 1
+        return b"x"
+
+    read = read1
+
+
+def _handler_lento(pausa, largo=1000):
+    import server
+    h = object.__new__(server.SyncHandler)
+    h.headers = {"Content-Length": str(largo)}
+    h.connection, h.rfile, h.respuestas = _Conexion(), _Rfile(pausa), []
+    h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo))
+    return h
+
+
+def test_un_cliente_que_gotea_pasa_el_plazo_total_y_recibe_408_lento():
+    h = _handler_lento(0.05)
+    t0 = time.monotonic()
+    r = h._read_json_body(max_bytes=4096, api_errors=True, plazo_total=0.3, mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
+    assert r is None and time.monotonic() - t0 < 2
+    assert h.respuestas == [(408, {"ok": False, "reason": "lento", "error": "La carga del texto tardó demasiado. Probá de nuevo."})]
+    assert h.rfile.leidos < 20                      # no esperó a que llegaran los 1000 bytes
+
+
+def test_la_ruta_libera_el_semaforo_si_la_lectura_vence(monkeypatch):
+    server, h = _manejador(monkeypatch)
+    h._read_json_body = lambda **kw: h._send_json(408, {"ok": False, "reason": "lento", "error": "x"}) and None
+    for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS + 2):
+        h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert [e for e, _ in h.respuestas] == [408] * (server._LECTOR_REDUCIR_SIMULTANEAS + 2)
+    tomados = [server._LECTOR_SEMAFORO.acquire(blocking=False) for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS)]
+    try:
+        assert all(tomados)
+    finally:
+        for _ in tomados:
+            server._LECTOR_SEMAFORO.release()
+
+
+def test_descartar_cuerpo_nunca_lee_mas_que_el_tope_ni_sin_plazo():
+    h = _handler_lento(0.0, largo=10 * 1024 * 1024)
+    h.rfile = type("R", (), {"leido": 0, "read1": lambda self, n: setattr(self, "leido", self.leido + n) or b"x" * n})()
+    h._descartar_cuerpo(max_bytes=1000)
+    assert h.rfile.leido == 1000 and h.close_connection is True
+    h2 = _handler_lento(0.05, largo=1000)
+    t0 = time.monotonic()
+    h2._descartar_cuerpo(max_bytes=1000, plazo=0.2)
+    assert time.monotonic() - t0 < 2 and h2.rfile.leidos < 20 and h2.close_connection is True

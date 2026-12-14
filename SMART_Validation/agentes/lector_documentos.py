@@ -68,8 +68,27 @@ class ErrorLector(Exception):
         self.razon = razon
 
 
+_TABLA_OK = True    # False si el ultimo crear_tabla de este proceso no dejo la tabla usable (ver crear_tabla)
+
+
+def tabla_disponible() -> bool:
+    return _TABLA_OK
+
+
 def crear_tabla(db) -> None:
+    global _TABLA_OK
     db.executescript(_DDL)  # idempotente; el adaptador de Postgres traduce REAL a DOUBLE PRECISION
+    # En PostgreSQL executescript puede tragarse un error: se sondea que la tabla exista. Sin detalle (podria traer datos).
+    try:
+        db.execute("SELECT id FROM lector_documentos LIMIT 0")
+        _TABLA_OK = True
+    except Exception as e:
+        _TABLA_OK = False
+        print(f"[LECTOR] la tabla lector_documentos no quedo creada ({type(e).__name__})")
+        try:
+            db.execute("ROLLBACK")
+        except Exception:
+            pass
 
 
 def _es_violacion_unica(exc: Exception) -> bool:

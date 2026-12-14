@@ -10,7 +10,7 @@ from agentes import arbol_gamp, clasificador_gamp, lector_reduccion, versiones  
 LIBERADAS = {
     ("clasificador_gamp.instrucciones", "GAMPI-INS-1", "c9e74e6b0a59"),
     ("clasificador_gamp.guia", "gamp-guia-0.10", "5414bcba55ce"),
-    ("lector.reduccion", "L-RED-0.1", "258184f2680e"),
+    ("lector.reduccion", "L-RED-0.1", "73725b7c8c97"),
 }
 
 

@@ -9,6 +9,7 @@ pocas y las que solo hacen falta como "corrida previa" se siembran con bitacora.
 """
 import ast
 import json
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -626,6 +627,9 @@ def test_auditoria_de_la_corrida_lleva_cache_modelo_y_versiones(srv, corrida_htt
     assert len(ev) == 1
     detalle = ev[0]["detail"]
     assert "caché lectura" in detalle and "respondió:" in detalle and "GAMPI-INS-1" in detalle
+    # las dos versiones (instrucciones y guia) llevan su huella entre parentesis, no solo el rotulo legible
+    assert re.search(r"instrucciones GAMPI-INS-1\S* \([0-9a-f]{8,}\)", detalle), detalle
+    assert re.search(r"guía \S+ \([0-9a-f]{8,}\)\.", detalle), detalle
     assert DESCRIPCION[:40] not in detalle
 
 

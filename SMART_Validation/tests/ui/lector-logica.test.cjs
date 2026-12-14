@@ -10,7 +10,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const RUTA = path.join(SRV, 'js', 'lector-manual.js');
 const fuenteLectorManual = fs.existsSync(RUTA) ? fs.readFileSync(RUTA, 'utf8') : '';
 const NOMBRES = ['validarFormulario', 'cuerpoAlta', 'cuerpoAltaFicha', 'cuerpoReduccion', 'estadoSeleccion', 'puedeSumar', 'formatoMiles', 'rangoPaginas',
-  'huellaCorta', 'etiquetaApartado', 'textoMotivo', 'mensajeLector', 'cabeceraDocumento', 'largoEnCaracteres', 'claveDeCodigo', 'listaDePaginasSinTexto', 'resumenDeMotivos', 'fechaCorta', 'sinPuntoFinal'];
+  'huellaCorta', 'etiquetaApartado', 'textoMotivo', 'mensajeLector', 'cabeceraDocumento', 'largoEnCaracteres', 'claveDeCodigo', 'listaDePaginasSinTexto', 'resumenDeMotivos', 'fechaCorta', 'sinPuntoFinal', 'textoCarga'];
 let F = {};
 try {
   const codigo = extraerDeArchivo(RUTA, NOMBRES);
@@ -87,6 +87,7 @@ if (typeof F.validarFormulario === 'function') {
   ok(mensajeLector(404, { reason: 'documento_no_encontrado', error: 'Documento no encontrado' }) === 'Documento no encontrado' && mensajeLector(500, { error: 'texto interno' }) === 'Error interno.' && mensajeLector(409, {}) !== '', '404, 500 y 409 sin texto');
   ok(mensajeLector(403, {}) === 'No tenés permiso para hacer esto en este proyecto.', '403 con mensaje propio');
   ok(cabeceraDocumento(doc) === 'MAN-LIMS v4.2 · 12 páginas · huella 9f3a…c1' && cabeceraDocumento({ ...doc, version: '', paginas: 1 }) === 'MAN-LIMS · 1 página · huella 9f3a…c1', 'cabecera del documento');
+  ok(F.textoCarga({ autorizado_por: 'u1', autorizado_en: 1790000000 }, { u1: 'Ana Prueba' }).startsWith('cargado por Ana Prueba el ') && F.textoCarga({ autorizado_por: 'u1' }, {}) === 'cargado por u1', 'textoCarga usa el nombre para mostrar y cae al usuario');
   ok(F.claveDeCodigo(' Man-Lims ') === F.claveDeCodigo('MAN-lims'), 'clave de código sin mayúsculas ni espacios');
   ok(F.sinPuntoFinal('Falló. ') === 'Falló' && F.sinPuntoFinal('Sin punto') === 'Sin punto' && F.sinPuntoFinal('a... ') === 'a', 'sinPuntoFinal');
   ok(F.fechaCorta(0) === '' && /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(F.fechaCorta(1790000000)), 'fecha corta de segundos epoch');

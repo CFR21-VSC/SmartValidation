@@ -680,3 +680,11 @@ def test_anthropic_modelo_respondio_solo_si_es_un_identificador(monkeypatch, val
     resp.model = valor
     monkeypatch.setitem(sys.modules, "anthropic", _sdk_falso(resp))
     assert _pedir(ProveedorAnthropic("sk-falsa")).modelo_respondio == esperado
+
+
+def test_el_simulado_solo_acepta_un_modelo_con_forma_de_identificador():
+    kw = dict(sistema="s", usuario="u", esquema={}, modelo="claude-propio", max_tokens=10, esfuerzo="low")
+    p = ProveedorSimulado([{"_respuesta": {"a": 1}, "_uso": {"modelo": "modelo con espacios <x>"}},
+                           {"_respuesta": {"a": 1}, "_uso": {"modelo": "claude-otro-1"}}])
+    assert p.pedir(**kw).modelo_respondio == "claude-propio"     # invalido: cae al pedido, igual que el proveedor real
+    assert p.pedir(**kw).modelo_respondio == "claude-otro-1"

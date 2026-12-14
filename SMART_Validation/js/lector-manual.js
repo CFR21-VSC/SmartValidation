@@ -174,6 +174,14 @@
         return d.codigo + v + ' · ' + n + ' · huella ' + huellaCorta(d.huella_archivo);
     }
 
+    /** «cargado por <nombre para mostrar> el dd/mm/aaaa hh:mm» (el nombre sale de `autores`; si falta, el usuario). */
+    function textoCarga(doc, autores) {
+        const d = doc || {};
+        const quien = (autores && typeof autores === 'object' && autores[d.autorizado_por]) || d.autorizado_por || '';
+        const cuando = fechaCorta(d.autorizado_en);
+        return 'cargado por ' + quien + (cuando ? ' el ' + cuando : '');
+    }
+
     /** Segundos desde 1970 -> «dd/mm/aaaa hh:mm» en hora local. */
     function fechaCorta(segundos) {
         if (typeof segundos !== 'number' || !(segundos > 0)) return '';
@@ -186,6 +194,8 @@
 
     const TOPE_CUERPO_BYTES = 4 * 1024 * 1024;     // mismo tope que el servidor para el texto del manual
     const TOPE_REDUCCION_MS = 120000;
+    const MSG_REDUCCION_VENCIDA = 'La reducción tardó más de lo esperado. Volvé a elegir el archivo y probá de nuevo.';
+    const AVISO_AUDITORIA_PENDIENTE = 'El cambio quedó guardado. El registro de auditoría se completará más tarde.';   // mismo texto que la ficha
     const MSG_CUERPO_GRANDE = 'El texto del manual es demasiado grande para procesarlo (más de 4 MB). Probá con un manual más corto.';
     const SELECTOR_FOCO = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]';
 
@@ -213,6 +223,7 @@
 
     function mostrar(nodos) {
         if (!S) return;
+        if (S.notaAuditoria) nodos = [nodoAviso(S.notaAuditoria)].concat(nodos);
         S.cuerpo.replaceChildren.apply(S.cuerpo, nodos);
     }
 
@@ -247,6 +258,7 @@
 
     function abrir(projectId) {
         if (S) { S.dialogo.focus(); return; }
+        if (!projectId) { notificar('Elegí un proyecto', 'warning'); return; }
         const velo = el('div', 'lm-velo');
         const dialogo = el('div', 'lm-dialogo');
         dialogo.setAttribute('role', 'dialog');
@@ -263,7 +275,7 @@
         dialogo.appendChild(cuerpo);
         velo.appendChild(dialogo);
         S = { pid: projectId, velo: velo, dialogo: dialogo, cuerpo: cuerpo, opener: document.activeElement, teclas: alTeclear,
-            datos: null, ocupado: false, form: { archivo: null, codigo: '', titulo: '', version: '', motivo: '', autorizo: false }, red: null };
+            datos: null, ocupado: false, notaAuditoria: null, form: { archivo: null, codigo: '', titulo: '', version: '', motivo: '', autorizo: false }, red: null };
         document.addEventListener('keydown', S.teclas, true);
         document.body.appendChild(velo);
         dialogo.focus();
@@ -303,7 +315,7 @@
             const cuerpo = cuerpoAltaFicha(g.data, doc, motivo);
             if (cuerpo === null) return { ok: true };
             const p = await pedirFicha(pid, 'POST', cuerpo);
-            if (esOk(p)) { avisarFichaCambiada(pid); return { ok: true }; }
+            if (esOk(p)) { avisarFichaCambiada(pid); return { ok: true, auditoria: p.data.auditoria_pendiente === true }; }
             if (p && p.status === 409 && p.data && p.data.reason === 'revision_cambio' && intento === 0) continue;
             return { ok: false, mensaje: mensajeLector(estadoDe(p), datosDe(p)) };
         }
@@ -395,7 +407,13 @@
         inArchivo.type = 'file';
         inArchivo.id = 'lmArchivo';
         inArchivo.accept = 'application/pdf';
-        inArchivo.addEventListener('change', function () { F.archivo = inArchivo.files && inArchivo.files[0] ? inArchivo.files[0] : null; tocados.archivo = true; refrescar(); });
+        inArchivo.addEventListener('change', function () {
+            F.archivo = inArchivo.files && inArchivo.files[0] ? inArchivo.files[0] : null;
+            F.autorizo = false;              // la autorizacion es por documento: otro archivo, otra casilla
+            casilla.checked = false;
+            tocados.archivo = true;
+            refrescar();
+        });
         const cArchivo = campo('Archivo PDF', inArchivo, F.archivo ? 'Elegido: ' + F.archivo.name : null, 'archivo');
         const inCodigo = entrada('lmCodigo', F.codigo, function (v) { F.codigo = v; tocados.codigo = true; refrescar(); });
         const inTitulo = entrada('lmTitulo2', F.titulo, function (v) { F.titulo = v; tocados.titulo = true; refrescar(); });
@@ -528,6 +546,7 @@
         if (S !== mia) return;
         if (c.error || cuerpoDemasiadoGrande(c.conv)) {
             mia.ocupado = false;
+            mia.form.autorizo = false;
             vistaCarga(c.error || MSG_CUERPO_GRANDE);
             return;
         }
@@ -536,13 +555,16 @@
         if (S !== mia) return;
         if (!esOk(alta) || !alta.data.documento) {
             mia.ocupado = false;
+            mia.form.autorizo = false;
             vistaCarga(mensajeLector(estadoDe(alta), datosDe(alta)));
             return;
         }
         const doc = alta.data.documento;
+        if (alta.data.auditoria_pendiente === true) mia.notaAuditoria = AVISO_AUDITORIA_PENDIENTE;
         prog.estado('Dando de alta el manual en la ficha…');
         const enFicha = await altaEnFicha(mia.pid, doc, v.motivo);
         if (S !== mia) return;
+        if (enFicha.auditoria) mia.notaAuditoria = AVISO_AUDITORIA_PENDIENTE;
         mia.form = { archivo: null, codigo: '', titulo: '', version: '', motivo: '', autorizo: false };
         mia.tocados = {};
         if (!enFicha.ok) {
@@ -558,8 +580,14 @@
         const r = await pedir(mia.pid, 'POST', '/lector/documentos/' + encodeURIComponent(doc.id) + '/reducir', cuerpoReduccion(conv), TOPE_REDUCCION_MS);
         if (S !== mia) return;
         if (!esOk(r)) {
-            irALista(mensajeLector(estadoDe(r), datosDe(r)));
+            irALista(r === null ? MSG_REDUCCION_VENCIDA : mensajeLector(estadoDe(r), datosDe(r)));
             return;
+        }
+        const autores = (mia.datos && mia.datos.autores) || {};
+        if (!autores[doc.autorizado_por]) {          // alta recien hecha: el nombre para mostrar todavia no esta en la lista cargada
+            const lista = await pedir(mia.pid, 'GET', '/lector/documentos');
+            if (S !== mia) return;
+            if (esOk(lista)) mia.datos = lista.data;
         }
         mia.ocupado = false;
         mia.red = { doc: doc, data: r.data, elegidas: new Set(r.data.secciones.filter(function (s) { return s.elegida || s.siempre; }).map(function (s) { return s.id; })) };
@@ -606,6 +634,7 @@
         const r = await altaEnFicha(mia.pid, doc, motivo);
         if (S !== mia) return;
         mia.ocupado = false;
+        if (r.auditoria) mia.notaAuditoria = AVISO_AUDITORIA_PENDIENTE;
         if (!r.ok) { irALista('No se pudo dar de alta en la ficha: ' + sinPuntoFinal(r.mensaje) + '. Reintentalo desde la lista.'); return; }
         notificar('«' + doc.codigo + '» quedó en «Documentos del cliente» de la ficha.', 'success');
         irALista(null);
@@ -640,7 +669,7 @@
     function vistaSecciones() {
         const R = S.red, d = R.data, doc = R.doc, secs = d.secciones, tope = d.tope_caracteres;
         const nodos = [];
-        nodos.push(el('p', 'lm-cab-doc', cabeceraDocumento(doc) + ' — huella calculada en tu navegador; texto recibido del navegador, el servidor no vio el PDF'));
+        nodos.push(el('p', 'lm-cab-doc', cabeceraDocumento(doc) + ' · ' + textoCarga(doc, S.datos && S.datos.autores) + ' — huella calculada en tu navegador; texto recibido del navegador, el servidor no vio el PDF'));
         const contador = el('p', 'lm-contador');
         contador.setAttribute('role', 'status');
         nodos.push(contador);

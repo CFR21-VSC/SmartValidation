@@ -1682,6 +1682,8 @@ _RE_PROJ_INVOLUCRADOS = re.compile(r'^/api/projects/([^/]+)/involucrados$')
 _RE_PROJ_MARCA_BLANCA = re.compile(r'^/api/projects/([^/]+)/marca-blanca$')
 _AGENTES_MAX_BODY = 64 * 1024   # tope del cuerpo de las rutas de agentes
 _LECTOR_MAX_BODY = 4 * 1024 * 1024   # texto de un manual ya convertido en el navegador (tambien descomprimido)
+_LECTOR_LECTURA_MAX_S = 60          # plazo TOTAL para recibir el cuerpo de una reduccion (el timeout por recv no alcanza contra un cliente que gotea)
+_LECTOR_DESCARTE_MAX_S = 10         # plazo total para descartar el cuerpo de un pedido que ya se rechazo
 _LECTOR_ATTEMPTS: dict = {}
 
 
@@ -5576,6 +5578,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                                     ("revisiones de la ficha", "ficha_revisiones"),
                                     ("manuales del lector", "lector_documentos"),
                                     ("corridas de agentes", "agent_runs")):
+                if tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible():
+                    continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
                 db.execute(f"DELETE FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -7568,7 +7572,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                         f"{uso.get('tokens_salida', 0)}/{uso.get('tokens_cache_escritura', 0)}/{uso.get('tokens_cache_lectura', 0)}. "
                         f"Costo USD: {uso.get('costo_usd', 0)}. "
                         f"Versiones: instrucciones {vi.get('legible') or '-'} ({vi.get('huella') or '-'}), "
-                        f"guía {vg.get('legible') or '-'}.", ip):
+                        f"guía {vg.get('legible') or '-'} ({vg.get('huella') or '-'}).", ip):
             print(f"[AGENTES] No se pudo auditar la corrida {cid}")
 
     def _api_agentes_corridas(self, proj_id, user):
@@ -8058,34 +8062,44 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     def _api_lector_reducir(self, proj_id, documento_id, user):
         """POST /api/projects/{id}/lector/documentos/{doc}/reducir -- reduce el texto de un manual ya registrado y dado de
-        alta en la ficha. Nada del texto se guarda, se audita ni se imprime. Limite por usuario y minuto."""
+        alta en la ficha. Nada del texto se guarda, se audita ni se imprime. Limite por usuario y minuto.
+        Toda respuesta temprana (posterior a los permisos) descarta antes el cuerpo, con tope de bytes y de tiempo: si el
+        servidor cierra con datos sin leer, el navegador puede perder la respuesta."""
         db = _get_db()
         if not self._exigir_lector(db, user, proj_id):
             return
         if not isinstance(documento_id, str) or not re.fullmatch(r"[0-9a-f]{32}", documento_id):
+            self._descartar_cuerpo()
             return self._send_json(404, self._LECTOR_NO_DOC)
         usuario = user.get("u") if isinstance(user, dict) else None
         if not isinstance(usuario, str) or not usuario:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
         if not _LECTOR_SEMAFORO.acquire(blocking=False):      # antes del limite por minuto: un "ocupado" no gasta cupo
+            self._descartar_cuerpo()
             return self._send_json(429, {"ok": False, "reason": "ocupado",
                                          "error": "Hay otras reducciones en curso. Probá en unos segundos."})
         try:
             if not _rate_limit(_LECTOR_ATTEMPTS, "u:" + usuario, _LECTOR_REDUCIR_POR_MIN):
+                self._descartar_cuerpo()
                 return self._send_json(429, {"ok": False, "reason": "limite",
                                              "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."})
             try:
                 doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
                 if doc is None:
+                    self._descartar_cuerpo()
                     return self._send_json(404, self._LECTOR_NO_DOC)
                 if doc["retirado"]:
+                    self._descartar_cuerpo()
                     return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
                 if _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
+                    self._descartar_cuerpo()
                     return self._send_json(409, {"ok": False, "reason": "sin_alta_en_ficha",
                                                  "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
                 self._respondido = False
                 cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
-                                               mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.")
+                                               mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.",
+                                               plazo_total=_LECTOR_LECTURA_MAX_S,
+                                               mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
                 if cuerpo is None:
                     if not self._respondido:
                         self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
@@ -8105,6 +8119,42 @@ class SyncHandler(BaseHTTPRequestHandler):
         finally:
             _LECTOR_SEMAFORO.release()
         return self._send_json(200, {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida})
+
+    def _descartar_cuerpo(self, max_bytes=None, plazo=None):
+        """Lee y tira el cuerpo del pedido antes de una respuesta temprana. Nunca lee mas de max_bytes (default el tope del
+        lector) ni por mas de `plazo` segundos en total; si el cuerpo es mayor o tarda, la conexion se cierra tras responder."""
+        tope = _LECTOR_MAX_BODY if max_bytes is None else max_bytes
+        plazo = _LECTOR_DESCARTE_MAX_S if plazo is None else plazo
+        try:
+            largo = int(self.headers.get("Content-Length", 0))
+        except (ValueError, TypeError, AttributeError):
+            largo = 0
+        if largo <= 0:
+            return
+        restante = min(largo, tope)
+        if largo > tope:
+            self.close_connection = True
+        limite = time.monotonic() + plazo
+        try:
+            while restante > 0:
+                falta = limite - time.monotonic()
+                if falta <= 0:
+                    self.close_connection = True
+                    break
+                self.connection.settimeout(falta)
+                lectura = self.rfile.read1 if hasattr(self.rfile, "read1") else self.rfile.read
+                trozo = lectura(min(restante, 256 * 1024))
+                if not trozo:
+                    self.close_connection = True
+                    break
+                restante -= len(trozo)
+        except Exception:
+            self.close_connection = True
+        finally:
+            try:
+                self.connection.settimeout(None)
+            except Exception:
+                pass
 
     @staticmethod
     def _ficha_cuerpo_revision_cambio(rev_actual):
@@ -9509,12 +9559,14 @@ class SyncHandler(BaseHTTPRequestHandler):
 
     # ── Firma server-side con PIN ─────────────────────────────────────────────
 
-    def _read_json_body(self, max_bytes=None, api_errors=False, claves_unicas=False, mensaje_413=None):
+    def _read_json_body(self, max_bytes=None, api_errors=False, claves_unicas=False, mensaje_413=None,
+                        plazo_total=None, mensaje_lento=None):
         """Lee y parsea el cuerpo JSON. max_bytes (default MAX_SESSION_BYTES) topa tanto el cuerpo tal como llega
         como el ya descomprimido. claves_unicas=True rechaza (400) un objeto con una clave repetida en cualquier nivel,
         en vez de quedarse en silencio con la ultima. api_errors=True responde con la forma de la API de documentos
         {ok, reason, error} (413 -> too_large) y descarta (sin guardarlo) un cuerpo demasiado grande para que el
-        cliente alcance a leer la respuesta."""
+        cliente alcance a leer la respuesta. plazo_total (segundos) topa el tiempo TOTAL de lectura del cuerpo: vencido
+        responde 408 con reason "lento" (el timeout por defecto es por cada lectura, no total)."""
         limit = max_bytes or MAX_SESSION_BYTES
 
         def _fail(status, reason, msg):
@@ -9552,9 +9604,29 @@ class SyncHandler(BaseHTTPRequestHandler):
                                                            else "Payload demasiado grande"))
         # ALTA-2: timeout en lectura para prevenir slowloris (cliente lento bloquea el thread)
         try:
-            self.connection.settimeout(30)
-            raw = self.rfile.read(length)
+            if plazo_total is None:
+                self.connection.settimeout(30)
+                raw = self.rfile.read(length)
+            else:
+                limite_t = time.monotonic() + plazo_total
+                trozos, falta = [], length
+                lectura = self.rfile.read1 if hasattr(self.rfile, "read1") else self.rfile.read
+                while falta > 0:
+                    restante_t = limite_t - time.monotonic()
+                    if restante_t <= 0:
+                        raise TimeoutError
+                    self.connection.settimeout(min(30, restante_t))
+                    trozo = lectura(min(falta, 256 * 1024))
+                    if not trozo:
+                        break
+                    trozos.append(trozo)
+                    falta -= len(trozo)
+                raw = b"".join(trozos)
+                del trozos
         except (OSError, Exception):
+            if plazo_total is not None:
+                self.close_connection = True
+                return _fail(408, "lento", mensaje_lento or "La carga tardó demasiado.")
             return _fail(408, "timeout", "Timeout leyendo request")
         finally:
             try:

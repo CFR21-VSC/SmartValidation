@@ -126,6 +126,12 @@ const CANARIO = 'CANARIO-ZX81-NO-SALIR';
       const fabrica = {
         password: () => ({ promise: Promise.reject(Object.assign(new Error('x'), { name: 'PasswordException' })), destroy }),
         rechazo: () => ({ promise: Promise.reject(new Error('mal')), destroy }),
+        lanza: () => { throw new Error('sincrono'); },
+        cjk: () => {
+          const pag = { getTextContent: async () => ({ items: [{ str: '\u6F22\u5B57'.repeat(20) + ' abcdefghij', transform: [10, 0, 0, 10, 72, 700], width: 200 }] }), cleanup() {} };
+          const doc = { numPages: 1, getPage: async () => pag, getOutline: async () => [], getDestination: async () => null, getPageIndex: async () => 0, destroy: async () => {} };
+          return { promise: Promise.resolve(doc), destroy };
+        },
         arbol: () => {
           const pag = { getTextContent: async () => ({ items: [{ str: 'Texto de relleno suficiente para la pagina', transform: [10, 0, 0, 10, 72, 700], width: 200 }] }), cleanup() {} };
           const doc = { numPages: 1, getPage: async () => pag, getOutline: async () => nodos, getDestination: async () => null, getPageIndex: async () => 0, destroy: async () => {} };
@@ -144,6 +150,10 @@ const CANARIO = 'CANARIO-ZX81-NO-SALIR';
     ok(rPass.codigo === 'protegido' && rPass.destruidas === 1, 'protegido (doble de PasswordException): se destruye la tarea de carga (' + rPass.destruidas + ')');
     const rIleg = await doble(p, 'rechazo');
     ok(rIleg.codigo === 'ilegible' && rIleg.destruidas === 1, 'ilegible por rechazo de getDocument: se destruye la tarea de carga (' + rIleg.destruidas + ')');
+    const rCjk = await doble(p, 'cjk');
+    ok(rCjk.codigo === 'alfabeto_no_soportado', 'un manual con mas del 20 % de caracteres CJK se rechaza en el navegador (' + rCjk.codigo + ')');
+    const rLanza = await doble(p, 'lanza');
+    ok(rLanza.codigo === 'ilegible', 'un getDocument que lanza en forma sincrona da «ilegible» (' + rLanza.codigo + ')');
     const arbolGrande = Array.from({ length: 25000 }, (_, i) => ({ title: i === 20500 ? 'Tarde' : (i === 5 ? 'Temprano' : ''), dest: [0], items: [] }));
     const rTope = await doble(p, 'arbol', arbolGrande);
     ok(!rTope.codigo && rTope.c.marcadores.length === 1 && rTope.c.marcadores[0].titulo === 'Temprano', 'el arbol de marcadores se corta a los 20.000 nodos visitados (' + JSON.stringify(rTope.c && rTope.c.marcadores) + ')');

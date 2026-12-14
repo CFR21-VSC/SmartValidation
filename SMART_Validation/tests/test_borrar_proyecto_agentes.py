@@ -81,11 +81,37 @@ def test_borrar_el_proyecto_borra_sus_corridas_y_no_las_de_otro(ent):
     assert ent.n("SELECT COUNT(*) FROM agent_runs WHERE project_id=?", P) == 0
     assert ent.n("SELECT COUNT(*) FROM agent_runs WHERE project_id=?", Q) == 1
     det = ent.n("SELECT detail FROM audit_events WHERE action='project_delete' ORDER BY id DESC LIMIT 1")
-    assert "2 corridas de agentes" in det
+    assert "; borrado: " in det and det.endswith(", 2 corridas de agentes")
     assert MARCA not in det
 
 
 def test_la_auditoria_de_las_corridas_no_se_borra(ent):
-    # P ya se borro en la prueba anterior: sus eventos agente_corrida siguen en audit_events
-    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action='agente_corrida'", P) == 2
-    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action='agente_corrida'", Q) == 1
+    R = "proj_1900000403_cccccc"
+    sembrar_proyecto(ent.db, R, "Proyecto cccccc")
+    ent.sembrar_corridas(R, 2)
+    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action='agente_corrida'", R) == 2
+    assert ent.llamar("sup", "DELETE", f"/api/projects/{R}").status_code == 200
+    assert ent.n("SELECT COUNT(*) FROM agent_runs WHERE project_id=?", R) == 0
+    # la auditoria sigue, y el borrado quedo anotado
+    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action='agente_corrida'", R) == 2
+    assert ent.n("SELECT COUNT(*) FROM audit_events WHERE action='project_delete' AND detail LIKE ?", f"%{R}%") == 1
+
+
+def test_borrar_un_proyecto_no_revienta_si_la_tabla_del_lector_no_se_creo(ent, monkeypatch):
+    import server
+    S = "proj_1900000404_dddddd"
+    sembrar_proyecto(ent.db, S, "Proyecto dddddd")
+    c = ent.con()
+    c.execute("DROP TABLE lector_documentos")
+    c.close()
+    h = object.__new__(server.SyncHandler)
+    h.respuestas = []
+    h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo))
+    h._exigir = lambda *a, **k: True
+    h._get_client_ip = lambda: "127.0.0.1"
+    monkeypatch.setattr(server, "_get_db", ent.con)
+    monkeypatch.setattr(server, "_borrar_objetos_de_proyecto", lambda p: (0, False))
+    monkeypatch.setattr(server._ag_lector_docs, "_TABLA_OK", False)
+    h._api_project_delete(S, {"u": "sup"})
+    assert h.respuestas == [(200, {"ok": True})]
+    assert ent.n("SELECT COUNT(*) FROM projects WHERE id=?", S) == 0

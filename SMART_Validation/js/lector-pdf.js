@@ -23,6 +23,7 @@
       protegido: 'El PDF tiene contraseña. Pedí una copia sin contraseña.',
       ilegible: 'No se pudo leer el PDF. Probá con otra copia.',
       escaneado: 'Este PDF parece escaneado. Pedí el original con texto.',
+      alfabeto_no_soportado: 'El manual está en un alfabeto que el lector todavía no procesa.',
       demasiado_texto: 'El manual tiene más texto del que se puede procesar.',
       biblioteca: 'No se pudo cargar el lector de PDF. Recargá la página.'
     };
@@ -49,6 +50,34 @@
     var con = 0;
     for (var i = 0; i < paginas.length; i++) if (paginaConTexto(paginas[i].lineas)) con++;
     return con * 100 < paginas.length * 80;
+  }
+
+  // Mismos rangos y proporcion que agentes/lector_entrada.py (_RANGOS_CJK, PROPORCION_MAX_CJK): sobre los caracteres no
+  // blancos de las lineas ya normalizadas; mas del 20 % -> el servidor respondera 422 alfabeto_no_soportado.
+  function proporcionCjk(paginas) {
+    var R = [[0x1100, 0x11FF], [0x2E80, 0x2FDF], [0x3040, 0x30FF], [0x3130, 0x318F], [0x31F0, 0x31FF], [0x3400, 0x4DBF],
+             [0x4E00, 0x9FFF], [0xA960, 0xA97F], [0xAC00, 0xD7FF], [0xF900, 0xFAFF], [0xFF66, 0xFF9F], [0x20000, 0x2FA1F]];
+    var noBlancos = 0, cjk = 0;
+    for (var i = 0; i < paginas.length; i++) {
+      var lineas = paginas[i].lineas;
+      for (var j = 0; j < lineas.length; j++) {
+        var t = String(lineas[j].t || '');
+        for (var k = 0; k < t.length; k++) {
+          var c = t.codePointAt(k);
+          if (c > 0xFFFF) k++;
+          if (c === 0x20) continue;
+          noBlancos++;
+          if (c < 0x1100) continue;
+          for (var r = 0; r < R.length; r++) if (c >= R[r][0] && c <= R[r][1]) { cjk++; break; }
+        }
+      }
+    }
+    return { cjk: cjk, noBlancos: noBlancos };
+  }
+
+  function esAlfabetoNoSoportado(paginas) {
+    var p = proporcionCjk(paginas);
+    return p.noBlancos > 0 && p.cjk * 5 > p.noBlancos;
   }
 
   function excedeTopes(paginas, limites) {
@@ -213,11 +242,12 @@
     var lib = window.pdfjsLib;      // se lee de la global en cada conversion (la version ya quedo verificada al cargar)
 
     var doc;
-    var tarea = lib.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
+    var tarea = null;
     try {
+      tarea = lib.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
       doc = await tarea.promise;
     } catch (e) {
-      try { await tarea.destroy(); } catch (e2) { /* ya liberada */ }   // si no, queda un worker vivo por intento fallido
+      try { if (tarea) await tarea.destroy(); } catch (e2) { /* ya liberada */ }   // si no, queda un worker vivo por intento fallido
       throw errorDeConversion(e && e.name === 'PasswordException' ? 'protegido' : 'ilegible');
     }
     try {
@@ -241,6 +271,7 @@
       }
       if (esEscaneado(paginas)) throw errorDeConversion('escaneado');
       if (excedeTopes(paginas, limites)) throw errorDeConversion('demasiado_texto');
+      if (esAlfabetoNoSoportado(paginas)) throw errorDeConversion('alfabeto_no_soportado');
       var marcadores = await leerMarcadores(doc, numPaginas);
       return { nombre: file.name, tamano: file.size, huella: huella, numPaginas: numPaginas, paginas: paginas, marcadores: marcadores };
     } finally {

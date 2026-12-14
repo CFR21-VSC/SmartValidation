@@ -122,15 +122,18 @@ async function altaDocumento(base, pid, codigo) {
       await new Promise((r) => { soltar = r; });
       await route.fulfill({ response: vieja });
     });
-    demorar = true;
-    await p.locator('.sv-ficha-acciones button', { hasText: 'Actualizar' }).click();
-    await esperaTomada;
-    await altaDocumento(s.base, PID, 'MAN-CARGA');
-    await avisoDelMarco(PID);
-    await esperar(300);
-    soltar();
-    ok(!!(await hasta(async () => (await textoFicha()).includes('MAN-CARGA'))), 'un aviso durante la carga no se pierde: al terminar se ve el dato nuevo');
-    await p.unroute('**/api/projects/' + PID + '/ficha');
+    try {
+      demorar = true;
+      await p.locator('.sv-ficha-acciones button', { hasText: 'Actualizar' }).click();
+      await esperaTomada;
+      await altaDocumento(s.base, PID, 'MAN-CARGA');
+      await avisoDelMarco(PID);
+      await esperar(300);
+      soltar();
+      ok(!!(await hasta(async () => (await textoFicha()).includes('MAN-CARGA'))), 'un aviso durante la carga no se pierde: al terminar se ve el dato nuevo');
+    } finally {
+      await p.unroute('**/api/projects/' + PID + '/ficha');   // aunque algo falle, la ruta no queda armada
+    }
 
     // 5) fuera de la ficha el aviso no hace nada.
     await p.evaluate((id) => { location.hash = '#proyecto/' + id + '/ejecucion'; }, PID);

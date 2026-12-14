@@ -434,3 +434,25 @@ def test_solo_la_linea_de_indice_con_guia_de_puntos_deja_de_ser_titulo():
         assert r["particion"] == "bloques", indice
     r = reducir(doc(pag(1, *relleno(3), ("Capítulo 1", 16), *relleno(3), ("2.3 Requisitos de la Parte 11", 10), *relleno(3), ("Anexo 11", 16), *relleno(3))))
     assert r["particion"] == "titulos" and titulos(r) == ["Comienzo del documento", "Capítulo 1", "Requisitos de la Parte 11", "Anexo 11"]
+
+
+def _manual_de_titulos_por_marcador(n_titulos, con_preambulo):
+    paginas, marcadores = [], []
+    for p in range(1, 41):
+        lineas = list(relleno(1)) if (p == 1 and con_preambulo) else []
+        for j in range(n_titulos // 40):
+            k = (p - 1) * (n_titulos // 40) + j
+            lineas.append((f"Tema {k:04d} del manual", 10))
+            marcadores.append(marcador(f"Tema {k:04d} del manual", p))
+        lineas += relleno(1)
+        paginas.append(pag(p, *lineas))
+    return doc(*paginas, marcadores=marcadores)
+
+
+def test_el_total_de_secciones_con_el_preambulo_nunca_supera_el_tope():
+    # 2000 titulos y un preambulo: son 2001 secciones; esa particion no sirve y se pasa a la siguiente
+    r = reducir(_manual_de_titulos_por_marcador(2000, con_preambulo=True))
+    assert r["particion"] != "marcadores" and len(r["secciones"]) <= lr.MAX_SECCIONES
+    # 2000 titulos sin preambulo (el primero abre en la primera linea): entran justos
+    ok = reducir(_manual_de_titulos_por_marcador(2000, con_preambulo=False))
+    assert ok["particion"] == "marcadores" and len(ok["secciones"]) == 2000

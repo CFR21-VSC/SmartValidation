@@ -136,7 +136,7 @@ class ProveedorSimulado:
         modelo_resp = uso.get("modelo")
         return Respuesta(texto, TOKENS_SIMULADOS[0], TOKENS_SIMULADOS[1], "end_turn",
                          int(uso.get("cache_escritura") or 0), int(uso.get("cache_lectura") or 0),
-                         modelo_resp if isinstance(modelo_resp, str) else modelo)
+                         _modelo_valido(modelo_resp) or modelo)
 
 
 def crear_proveedor(api_key: str, es_produccion: bool):

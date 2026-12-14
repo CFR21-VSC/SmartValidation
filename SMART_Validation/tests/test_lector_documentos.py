@@ -240,3 +240,64 @@ def test_crear_tabla_idempotente(db):
 
 def test_el_modulo_no_borra_documentos():
     assert "DELETE FROM LECTOR_DOCUMENTOS" not in Path(ld.__file__).read_text(encoding="utf-8").upper()
+
+
+# ------------------------------------------------------------------ tanda final: sondeo de la tabla (A6) y errores de alta (B8)
+
+class _DbQueTragaElDDL:
+    """Como el adaptador de Postgres: executescript no avisa del error y la tabla no existe."""
+    def executescript(self, sql):
+        pass
+
+    def execute(self, sql, params=()):
+        raise RuntimeError("detalle-secreto-del-manual")
+
+
+@pytest.fixture
+def restaurar_flag():
+    yield
+    ld._TABLA_OK = True
+
+
+def test_si_la_tabla_no_quedo_creada_se_avisa_sin_detalle_y_queda_marcada(capsys, restaurar_flag):
+    ld.crear_tabla(_DbQueTragaElDDL())
+    salida = capsys.readouterr().out
+    assert ld.tabla_disponible() is False
+    assert "RuntimeError" in salida and "detalle-secreto" not in salida
+
+
+def test_con_la_tabla_creada_queda_disponible(db, restaurar_flag):
+    ld._TABLA_OK = False
+    ld.crear_tabla(db)
+    assert ld.tabla_disponible() is True
+
+
+def test_registrar_sobre_un_proyecto_inexistente_no_es_codigo_repetido(archivo_db):
+    con = _con(archivo_db)
+    con.execute("PRAGMA foreign_keys = ON")
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            ld.registrar(con, "NO-EXISTE", ld.validar_alta(CUERPO_OK), usuario="adm_a")
+    finally:
+        con.close()
+
+
+def test_una_excepcion_con_pgcode_23505_es_codigo_repetido():
+    class Unica(Exception):
+        pgcode = "23505"
+
+    class Otra(Exception):
+        pgcode = "23503"
+
+    class Db:
+        def __init__(self, exc):
+            self.exc = exc
+
+        def execute(self, sql, params=()):
+            raise self.exc
+
+    with pytest.raises(ld.ErrorLector) as e:
+        ld.registrar(Db(Unica()), "P1", ld.validar_alta(CUERPO_OK), usuario="adm_a")
+    assert e.value.razon == "codigo_repetido" and e.value.estado == 409
+    with pytest.raises(Otra):
+        ld.registrar(Db(Otra()), "P1", ld.validar_alta(CUERPO_OK), usuario="adm_a")

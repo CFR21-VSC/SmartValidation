@@ -116,8 +116,8 @@ def crear_tabla(db) -> None:
         except Exception:
             pass
     quedan = _faltantes(db) if faltan else set()
-    _AUSENTES.clear()
-    _AUSENTES.update(quedan)
+    global _AUSENTES
+    _AUSENTES = set(quedan)      # una sola asignacion: un lector concurrente nunca ve el conjunto a medias
     if quedan:
         print("[AGENTES] migración de agent_runs incompleta")
 

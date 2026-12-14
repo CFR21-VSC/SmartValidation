@@ -8,12 +8,12 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const ruta = path.join(SRV, 'js', 'lector-pdf.js');
-const NOMBRES = ['lineasDePagina', 'paginaConTexto', 'esEscaneado', 'empiezaComoPdf', 'excedeTopes', 'mensajeDeConversion'];
-let lineasDePagina, paginaConTexto, esEscaneado, empiezaComoPdf, excedeTopes, mensajeDeConversion, fuente = '';
+const NOMBRES = ['lineasDePagina', 'paginaConTexto', 'esEscaneado', 'empiezaComoPdf', 'excedeTopes', 'mensajeDeConversion', 'proporcionCjk', 'esAlfabetoNoSoportado'];
+let lineasDePagina, paginaConTexto, esEscaneado, empiezaComoPdf, excedeTopes, mensajeDeConversion, esAlfabetoNoSoportado, fuente = '';
 try {
   fuente = fs.readFileSync(ruta, 'utf8');
   const codigo = extraerDeArchivo(ruta, NOMBRES);
-  ({ lineasDePagina, paginaConTexto, esEscaneado, empiezaComoPdf, excedeTopes, mensajeDeConversion } =
+  ({ lineasDePagina, paginaConTexto, esEscaneado, empiezaComoPdf, excedeTopes, mensajeDeConversion, esAlfabetoNoSoportado } =
     new Function(codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')());
 } catch (e) { ok(false, 'se pueden extraer las funciones de js/lector-pdf.js (' + e.message + ')'); }
 
@@ -65,7 +65,13 @@ if (lineasDePagina) {
   ok(excedeTopes(muchas.slice(0, 100), L) === null, 'total justo en el tope pasa');
   ok(excedeTopes([{ n: 1, lineas: [{ t: 'x'.repeat(30000) }] }], { max_car_pagina: 40000, max_car_total: 2000000, max_lineas_pagina: 1000 }) === null, 'respeta los límites que recibe');
 
-  const codigos = ['demasiado_grande', 'no_es_pdf', 'protegido', 'ilegible', 'escaneado', 'demasiado_texto', 'biblioteca'];
+  // A4: misma regla que el servidor (mas del 20 % de los caracteres no blancos en rangos CJK; la base excluye solo el espacio)
+  const cj = (n) => '\u6F22'.repeat(n), pg1 = (t) => [{ n: 1, lineas: [{ t, h: 10 }] }];
+  ok(esAlfabetoNoSoportado(pg1(cj(21) + 'a'.repeat(79))) === true && esAlfabetoNoSoportado(pg1(cj(20) + 'a'.repeat(80))) === false, 'CJK: mas del 20 % si, justo 20 % no');
+  ok(esAlfabetoNoSoportado(pg1(cj(10) + ' '.repeat(500) + 'a'.repeat(40))) === false && esAlfabetoNoSoportado(pg1(cj(10) + ' '.repeat(500) + 'a'.repeat(39))) === true, 'los espacios no cuentan en la base');
+  ok(esAlfabetoNoSoportado(pg1('\u3042\u30A2\uAC00\u{20000}a')) === true && esAlfabetoNoSoportado(pg1('\u00e1\u00f1 texto latino')) === false && esAlfabetoNoSoportado([]) === false, 'hiragana, katakana, hangul y plano 2 cuentan (un par sustituto es un caracter); texto latino y vacio no');
+  const codigos = ['demasiado_grande', 'no_es_pdf', 'protegido', 'ilegible', 'escaneado', 'demasiado_texto', 'biblioteca', 'alfabeto_no_soportado'];
+  ok(mensajeDeConversion('alfabeto_no_soportado') === 'El manual está en un alfabeto que el lector todavía no procesa.', 'mensaje de alfabeto no soportado');
   ok(mensajeDeConversion('escaneado') === 'Este PDF parece escaneado. Pedí el original con texto.', 'mensaje de escaneado');
   ok(mensajeDeConversion('demasiado_grande') === 'El PDF supera los 50 MB.' && mensajeDeConversion('biblioteca') === 'No se pudo cargar el lector de PDF. Recargá la página.', 'otros mensajes');
   ok(codigos.every(c => mensajeDeConversion(c).length > 10) && mensajeDeConversion('inexistente') === mensajeDeConversion('ilegible'), 'todos los códigos tienen mensaje y uno desconocido cae en «ilegible»');

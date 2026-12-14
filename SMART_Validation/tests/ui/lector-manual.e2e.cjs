@@ -130,6 +130,11 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     await llenar({ codigo: 'MAN-LIMS', autorizo: false });
     ok(!(await habilitado()) && /autorización/.test(await txt(p, '.lm-error[data-campo="autorizo"]') || ''), 'sin la casilla: botón deshabilitado y error de la autorización');
     ok(await txt(p, '.lm-texto-casilla') === AUT, 'la casilla lleva el texto de autorización del servidor');
+    // A3: la autorización es por documento: tildada, al cambiar de PDF vuelve a quedar sin tildar
+    await llenar({ autorizo: true });
+    ok(await habilitado() && await p.isChecked('#lmAutorizo'), 'tildada la casilla con todo completo: el botón se habilita');
+    await p.setInputFiles('#lmArchivo', { name: 'otro-manual.pdf', mimeType: 'application/pdf', buffer: pdfManualLargo('OTRO') });
+    ok(!(await p.isChecked('#lmAutorizo')) && !(await habilitado()), 'al cambiar de PDF la casilla se destilda y el botón queda deshabilitado');
     await p.click('.lm-cerrar');
 
     // PDF escaneado: no se llama al servidor.
@@ -164,7 +169,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     // Pantalla A.
     const pantalla = await txt(p, '.lm-dialogo');
     ok(/texto recibido del navegador/.test(pantalla) && !/verificado/.test(pantalla), 'pantalla A: «texto recibido del navegador» y nunca «verificado»');
-    ok(/MAN-LIMS v4\.2 · 14 páginas · huella [0-9a-f]{4}…[0-9a-f]{2} — huella calculada en tu navegador/.test(pantalla), 'pantalla A: cabecera del documento con huella corta');
+    ok(/MAN-LIMS v4\.2 · 14 páginas · huella [0-9a-f]{4}…[0-9a-f]{2} · cargado por \S.* el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} — huella calculada en tu navegador/.test(pantalla), 'pantalla A: cabecera del documento con huella corta y «cargado por … el …» (' + pantalla.slice(0, 220) + ')');
     ok(/Se leerían \d+ de \d+ secciones · [\d.]+ de 60\.000 caracteres/.test(pantalla) && /La lectura con el agente se habilita en la próxima etapa\./.test(pantalla), 'pantalla A: contador y nota de la próxima etapa');
     const van = await txt(p, '.lm-secciones-van'), noVan = await txt(p, '.lm-descartadas');
     ok(['Descripción general', 'Requisitos de instalación', 'Usuarios y roles', 'Interfaces con otros sistemas', 'Pruebas de aceptación'].every((t) => van.includes(t)), 'pantalla A: las cinco secciones del manual están elegidas (' + van.slice(0, 160) + ')');
@@ -261,6 +266,41 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     ok(!!pend && pend.en_ficha === true && await p.locator('.lm-alta-ficha').count() === 0, '«Dar de alta en la ficha» con un motivo lo resuelve (en_ficha true)');
     await p.click('.lm-cerrar');
 
+    // B2 y A5: reducción que no responde y alta con auditoría pendiente (respuestas interceptadas)
+    await p.route('**/api/projects/*/lector/documentos/*/reducir', (ruta) => ruta.abort());
+    await abrirDialogo();
+    await p.click('.lm-nuevo');
+    await llenar({ pdf: pdfManualLargo(CANARIO), nombre: 'vence.pdf', codigo: 'MAN-VENCE', titulo: 'Manual que vence', version: '5.0', motivo: 'Alta del manual que vence.', autorizo: true });
+    await p.click('.lm-enviar');
+    await hasta(() => p.locator('.lm-doc').count(), 60000);
+    ok(/La reducción tardó más de lo esperado\. Volvé a elegir el archivo y probá de nuevo\./.test(await txt(p, '.lm-aviso') || ''), 'reducir sin respuesta: aviso «La reducción tardó más de lo esperado…»');
+    await p.unroute('**/api/projects/*/lector/documentos/*/reducir');
+    await p.click('.lm-cerrar');
+    await p.route('**/api/projects/*/lector/documentos', async (ruta) => {
+      if (ruta.request().method() !== 'POST') return ruta.fallback();
+      const r = await ruta.fetch();
+      const j = await r.json();
+      j.auditoria_pendiente = true;
+      await ruta.fulfill({ response: r, json: j });
+    });
+    try {
+      await abrirDialogo();
+      await p.click('.lm-nuevo');
+      await llenar({ pdf: pdfManualLargo(CANARIO), nombre: 'audit.pdf', codigo: 'MAN-AUDIT', titulo: 'Manual con auditoría pendiente', version: '6.0', motivo: 'Alta del manual con auditoría pendiente.', autorizo: true });
+      await p.click('.lm-enviar');
+      await hasta(() => p.locator('.lm-contador').count(), 60000);
+      ok(/El cambio quedó guardado\. El registro de auditoría se completará más tarde\./.test(await txt(p, '.lm-aviso') || ''), 'auditoria_pendiente en el alta: el diálogo muestra el aviso de atención');
+      await p.click('.lm-cerrar');
+    } finally {
+      await p.unroute('**/api/projects/*/lector/documentos');
+    }
+
+    // B1: sin proyecto activo no abre y avisa
+    await p.evaluate(() => { window.__avisos = []; const o = window.showNotification; window.__o = o; window.showNotification = (t) => { window.__avisos.push(t); }; window.__g = window.ValidationSuite.projects.getActiveId; window.ValidationSuite.projects.getActiveId = () => null; });
+    await p.click('.ap-btn-lector');
+    ok(await p.locator('.lm-velo').count() === 0 && (await p.evaluate(() => window.__avisos)).includes('Elegí un proyecto'), 'sin proyecto activo: no abre el diálogo y avisa «Elegí un proyecto»');
+    await p.evaluate(() => { window.showNotification = window.__o; window.ValidationSuite.projects.getActiveId = window.__g; });
+
     // Privacidad del canario.
     const urls = pedidos.map((q) => q.u).join('\n');
     ok(!urls.includes(CANARIO) && !(await p.evaluate(() => location.href)).includes(CANARIO), 'el canario no está en ninguna URL pedida ni en location.href');
@@ -269,7 +309,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     const log = fs.readFileSync(path.join(s.tmp, 'server.log'), 'utf8');
     ok(!log.includes(CANARIO), 'el canario no está en el log del servidor');
     ok(volcado(s.dbPath, CANARIO) === '0', 'el canario no está en la base (volcada tabla por tabla)');
-    ok(volcado(s.dbPath, 'Manual de usuario') !== '0' || true, 'volcado de la base ejecutado');
+    ok(volcado(s.dbPath, 'MAN-LIMS') !== '0', 'control positivo del volcado: el código del manual sí está en la base');
     ok(await p.locator('.lm-velo').count() === 0, 'cerrar el diálogo deja el documento sin .lm-velo');
     ok(errores.length === 0, 'sin errores de página ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
 
