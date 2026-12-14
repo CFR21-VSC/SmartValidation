@@ -39,9 +39,65 @@ def leer_descripcion(db, project_id: str):
     return fila["descripcion_sistema"]
 
 
-def guardar_descripcion(db, project_id: str, texto) -> None:
-    """Guarda el texto ya recortado (o None para borrar). No toca updated_at."""
-    db.execute("UPDATE projects SET descripcion_sistema = ? WHERE id = ?", (texto, project_id))
+# ------------------------------------------------------------------ origen de la descripción
+TIPOS_ORIGEN_DESCRIPCION = ("documento", "documento_editado", "editado")
+
+
+def asegurar_columna_origen(db) -> None:
+    """Migración idempotente de projects.descripcion_origen (NULL = sin registro de origen): sondeo y, solo si falta, ALTER.
+    Un fallo no tumba el arranque; se avisa sin detalle."""
+    try:
+        db.execute("SELECT descripcion_origen FROM projects LIMIT 0")
+        return
+    except Exception:
+        pass
+    try:
+        db.execute("ALTER TABLE projects ADD COLUMN descripcion_origen TEXT")
+    except Exception as e:
+        print(f"[AGENTES] No se pudo agregar descripcion_origen: {type(e).__name__}")
+
+
+def leer_origen_descripcion(db, project_id: str):
+    """El origen guardado como dict, o None si no hay (descripción anterior al registro, borrada, ilegible o de un tipo
+    desconocido). Nunca lleva texto libre: códigos, ids, páginas, usuario y fecha."""
+    fila = db.execute("SELECT descripcion_origen FROM projects WHERE id = ?", (project_id,)).fetchone()
+    crudo = fila["descripcion_origen"] if fila else None
+    if not crudo:
+        return None
+    try:
+        origen = json.loads(crudo)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(origen, dict) or origen.get("tipo") not in TIPOS_ORIGEN_DESCRIPCION:
+        return None
+    return origen
+
+
+def guardar_descripcion(db, project_id: str, texto, origen: dict | None = None) -> None:
+    """Guarda el texto ya recortado y su origen (JSON o NULL). Con texto None se borran los dos, venga o no origen.
+    Sin `origen` el anterior se borra: un texto nuevo sin origen declarado no hereda el de otro. No toca updated_at."""
+    if texto is None:
+        origen = None
+    if origen is not None and (not isinstance(origen, dict) or origen.get("tipo") not in TIPOS_ORIGEN_DESCRIPCION):
+        raise ValueError("origen")
+    crudo = None if origen is None else json.dumps(origen, ensure_ascii=False, sort_keys=True)
+    db.execute("UPDATE projects SET descripcion_sistema = ?, descripcion_origen = ? WHERE id = ?",
+               (texto, crudo, project_id))
+
+
+def origen_editado(usuario: str, ahora: float) -> dict:
+    return {"tipo": "editado", "por": usuario, "en": ahora}
+
+
+def origen_desde_lectura(*, lectura: dict, documento: dict, ids: list, editada: bool, usuario: str, ahora: float) -> dict:
+    """Origen de una descripción armada con afirmaciones de una lectura. `paginas` son las de esas afirmaciones, únicas y
+    ordenadas. ValueError si no hay ids o alguno no es de la lectura."""
+    por_id = {a["id"]: a["pagina"] for a in ((lectura.get("salida") or {}).get("afirmaciones") or [])}
+    if not ids or any(i not in por_id for i in ids):
+        raise ValueError("ids")
+    return {"tipo": "documento_editado" if editada else "documento", "documento_id": documento["id"],
+            "codigo": documento["codigo"], "lectura_id": lectura["id"], "afirmaciones": list(ids),
+            "paginas": sorted({por_id[i] for i in ids}), "por": usuario, "en": ahora}
 
 
 # ------------------------------------------------------------------ consentimiento por proyecto (D-013)

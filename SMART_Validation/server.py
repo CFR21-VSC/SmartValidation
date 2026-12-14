@@ -405,6 +405,7 @@ def _db_init():
     except Exception:
         pass
 
+    _ag_proyecto.asegurar_columna_origen(db)  # projects.descripcion_origen (sondeo + ALTER; SQLite y PostgreSQL)
     _ensure_project_code_column(db)
     # documents pasa a ser unico por (project_id, code) en vez de por tipo; nunca lanza ni tumba el arranque
     _ensure_documents_by_code(db)
@@ -7647,7 +7648,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                 u = corridas[0] if corridas else None
                 resp["descripcion"] = {"presente": bool(texto), "chars": len(texto or ""),
                                        "sha256": _ag_proyecto.huella(texto) if texto else None,
-                                       "minimo": config_agentes.DESCRIPCION_MIN, "maximo": config_agentes.DESCRIPCION_MAX}
+                                       "minimo": config_agentes.DESCRIPCION_MIN, "maximo": config_agentes.DESCRIPCION_MAX,
+                                       "origen": _ag_proyecto.leer_origen_descripcion(db, proj_id) if texto else None}
                 resp["consentimiento"] = {"dado": cons["dado"], "vigente": cons["vigente"],
                                           "version_actual": _ag_proyecto.CONSENTIMIENTO_VERSION,
                                           "texto": _ag_proyecto.CONSENTIMIENTO_TEXTO,
@@ -8212,11 +8214,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
         try:
             texto = _ag_proyecto.leer_descripcion(db, proj_id)
+            origen = _ag_proyecto.leer_origen_descripcion(db, proj_id) if texto else None
         except Exception as e:
             print(f"[AGENTES] Error al leer la descripción: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al leer la descripción."})
         return self._send_json(200, {"ok": True, "descripcion": texto, "chars": len(texto or ""),
-                                     "sha256": _ag_proyecto.huella(texto) if texto else None})
+                                     "sha256": _ag_proyecto.huella(texto) if texto else None, "origen": origen})
 
     def _api_proyecto_descripcion_put(self, proj_id, user):
         """PUT /api/projects/{id}/descripcion {descripcion_sistema: str|null} -> {ok, chars, sha256}. Permiso:
@@ -8237,7 +8240,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             _db_rollback_quiet(db)
             db.execute("BEGIN IMMEDIATE")
             antes = _ag_proyecto.leer_descripcion(db, proj_id)
-            _ag_proyecto.guardar_descripcion(db, proj_id, texto)
+            ahora = time.time()
+            _ag_proyecto.guardar_descripcion(db, proj_id, texto,
+                                             None if texto is None else _ag_proyecto.origen_editado(user.get("u"), ahora))
             detalle = (f"Descripción del sistema: {len(texto or '')} caracteres (antes {len(antes or '')})."
                        + (f" Huella {_ag_proyecto.huella(texto)[:12]}." if texto else ""))
             if not _auditar(db, user, "proyecto_descripcion", proj_id, None, detalle, self._get_client_ip()):

@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agentes import bitacora, proyecto
 
 COLUMNAS_NUEVAS = ("descripcion_sistema", "ia_consent_usuario", "ia_consent_en", "ia_consent_version",
-                   "gamp_origen", "gamp_decidida_por", "gamp_decidida_en")
+                   "gamp_origen", "gamp_decidida_por", "gamp_decidida_en", "descripcion_origen")
 
 
 class _Cursor:

@@ -11,7 +11,7 @@ from agentes import bitacora, proyecto
 from agentes.contrato_gamp import ErrorContrato
 
 COLUMNAS_NUEVAS = ("descripcion_sistema", "ia_consent_usuario", "ia_consent_en", "ia_consent_version",
-                   "gamp_origen", "gamp_decidida_por", "gamp_decidida_en")
+                   "gamp_origen", "gamp_decidida_por", "gamp_decidida_en", "descripcion_origen")
 
 
 @pytest.fixture

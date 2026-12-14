@@ -43,7 +43,7 @@ def test_columnas_nuevas_existen(srv):
         cols = {r["name"] for r in con.execute("PRAGMA table_info(projects)")}
     finally:
         con.close()
-    for c in ("descripcion_sistema", "ia_consent_usuario", "ia_consent_en", "ia_consent_version",
+    for c in ("descripcion_sistema", "descripcion_origen", "ia_consent_usuario", "ia_consent_en", "ia_consent_version",
               "gamp_origen", "gamp_decidida_por", "gamp_decidida_en"):
         assert c in cols
 
@@ -52,13 +52,14 @@ def test_put_guarda_y_get_devuelve_texto_largo_y_huella(srv):
     r = poner(srv, {"descripcion_sistema": "  " + LARGO + "  "})
     assert r.status_code == 200 and r.json() == {"ok": True, "chars": len(LARGO), "sha256": sha(LARGO)}
     g = leer(srv).json()
-    assert g == {"ok": True, "descripcion": LARGO, "chars": len(LARGO), "sha256": sha(LARGO)}
+    assert g["ok"] is True and g["descripcion"] == LARGO and g["chars"] == len(LARGO) and g["sha256"] == sha(LARGO)
+    assert set(g) == {"ok", "descripcion", "chars", "sha256", "origen"}
 
 
 def test_get_sin_descripcion_devuelve_none(srv):
     guardar_descripcion_sql(srv, "proj_1900000302_bbbbbb", None)   # el servidor de prueba la deja cargada
     g = leer(srv, pid="proj_1900000302_bbbbbb").json()
-    assert g == {"ok": True, "descripcion": None, "chars": 0, "sha256": None}
+    assert g == {"ok": True, "descripcion": None, "chars": 0, "sha256": None, "origen": None}
 
 
 def test_put_con_espacios_o_null_borra(srv):
@@ -137,3 +138,38 @@ def test_auditoria_lleva_largo_y_huella_pero_nunca_el_texto(srv):
     assert MARCA not in todos and "anterior corto" not in todos
     leer(srv)
     assert MARCA not in srv.output()
+
+
+def test_put_guarda_el_origen_editado_y_get_lo_devuelve(srv):
+    assert poner(srv, {"descripcion_sistema": LARGO}).status_code == 200
+    o = leer(srv).json()["origen"]
+    assert o["tipo"] == "editado" and o["por"] == "adm_a" and isinstance(o["en"], float) and set(o) == {"tipo", "por", "en"}
+
+
+def test_put_que_borra_borra_el_origen(srv):
+    assert poner(srv, {"descripcion_sistema": LARGO}).status_code == 200
+    assert poner(srv, {"descripcion_sistema": None}).status_code == 200
+    assert leer(srv).json()["origen"] is None
+    con = _con(srv.db_path)
+    try:
+        assert con.execute("SELECT descripcion_origen FROM projects WHERE id=?", (P1,)).fetchone()[0] is None
+    finally:
+        con.close()
+
+
+def test_fila_vieja_sin_origen_devuelve_none(srv):
+    assert poner(srv, {"descripcion_sistema": LARGO}).status_code == 200
+    con = _con(srv.db_path)
+    try:
+        con.execute("UPDATE projects SET descripcion_origen=NULL WHERE id=?", (P1,))
+        con.commit()
+    finally:
+        con.close()
+    assert leer(srv).json()["origen"] is None
+
+
+def test_auditoria_de_la_descripcion_no_lleva_texto_ni_origen(srv):
+    assert poner(srv, {"descripcion_sistema": LARGO + " " + MARCA}).status_code == 200
+    detalles = [f["detail"] for f in auditoria(srv, "proyecto_descripcion")]
+    assert detalles and all(MARCA not in d and "editado" not in d and "adm_a" not in d for d in detalles)
+    assert detalles[-1].startswith("Descripción del sistema: ")

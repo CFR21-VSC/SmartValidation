@@ -1,5 +1,6 @@
 """Ruta de estado del panel de agentes: GET /api/projects/{id}/agentes/estado (datos sintéticos).
 Servidor real en tres variantes: normal (clave falsa), apagado y sin clave ni guion."""
+import json
 import shutil
 import sqlite3
 
@@ -164,3 +165,16 @@ def test_disponible(monkeypatch, tmp_path):
     assert proveedor.disponible("", True) is False   # en producción el guion se ignora
     monkeypatch.setenv("AGENTES_GUION", str(tmp_path / "no-existe.json"))
     assert proveedor.disponible("", False) is False
+
+
+def test_estado_trae_el_origen_de_la_descripcion(srv):
+    _guardar_descripcion(srv, TEXTO)
+    _sql(srv, "UPDATE projects SET descripcion_origen=NULL WHERE id=?", (P1,))
+    assert estado(srv).json()["descripcion"]["origen"] is None      # fila vieja: sin registro de origen
+    origen = {"tipo": "documento", "documento_id": "doc_1", "codigo": "MAN-001", "lectura_id": "lec_1",
+              "afirmaciones": ["A-01"], "paginas": [3], "por": "adm_a", "en": 1700000000.0}
+    _sql(srv, "UPDATE projects SET descripcion_origen=? WHERE id=?", (json.dumps(origen), P1))
+    assert estado(srv).json()["descripcion"]["origen"] == origen
+    _guardar_descripcion(srv, None)
+    assert estado(srv).json()["descripcion"]["origen"] is None      # sin descripción no hay origen que mostrar
+    assert estado(srv, "aud_a").json().get("descripcion") is None   # quien no trabaja no ve la sección
