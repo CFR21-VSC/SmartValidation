@@ -218,8 +218,8 @@
     }
 
     /** «Proponer la descripción cuesta ≈ USD 0,08 · saldo del proyecto USD 4,80 de 5». Sin estimación, vacío. */
-    function textoCosto(caracteres, lectura) {
-        const c = costoEstimado(caracteres, lectura);
+    function textoCosto(caracteres, lectura, costos) {
+        const c = costos && typeof costos.estimado_usd === 'number' ? costos.estimado_usd : costoEstimado(caracteres, lectura);
         if (c === null) return '';
         let t = 'Proponer la descripción cuesta ≈ USD ' + formatoUsd(c, 2);
         if (typeof lectura.saldo_usd === 'number' && typeof lectura.tope_usd === 'number') {
@@ -229,7 +229,7 @@
     }
 
     /** {ok, motivo}: si se puede pedir la propuesta ahora y, si no, por qué (texto fijo). */
-    function puedeProponer(lectura, caracteres) {
+    function puedeProponer(lectura, caracteres, costos) {
         if (!lectura) return { ok: false, motivo: 'No se pudo saber si Reedi está disponible. Volvé a la lista y reintentá.' };
         if (lectura.motivo_no === 'apagado') return { ok: false, motivo: 'Los agentes están apagados en este sistema. Pedile a quien administra que los encienda.' };
         if (lectura.motivo_no === 'sin_clave') return { ok: false, motivo: 'Falta la clave del servicio de inteligencia artificial. Pedile a quien administra que la cargue.' };
@@ -237,10 +237,39 @@
         if (lectura.motivo_no === 'tope_mal_configurado') return { ok: false, motivo: 'El tope de gasto del proyecto está mal configurado. Pedile a quien administra que lo corrija.' };
         if (lectura.encendido === false || lectura.habilitada === false) return { ok: false, motivo: 'La lectura de manuales no está habilitada en este sistema.' };
         if (!(caracteres > 0)) return { ok: false, motivo: 'Elegí al menos una sección con texto para leer.' };
-        const costo = costoEstimado(caracteres, lectura);
+        const delServidor = !!costos && typeof costos.estimado_usd === 'number';
+        const costo = delServidor ? costos.estimado_usd : costoEstimado(caracteres, lectura);
         if (costo === null) return { ok: false, motivo: 'No se pudo calcular el costo de esta lectura.' };
+        if (delServidor && typeof costos.techo_usd === 'number' && typeof lectura.saldo_usd === 'number' && lectura.saldo_usd < costos.techo_usd) {
+            return { ok: false, motivo: 'El saldo del proyecto no alcanza para reservar el máximo que puede costar esta lectura (hasta USD ' + formatoUsd(costos.techo_usd, 2) + ').' };
+        }
         if (typeof lectura.saldo_usd === 'number' && lectura.saldo_usd < costo) return { ok: false, motivo: 'El saldo del proyecto no alcanza para esta lectura.' };
         return { ok: true, motivo: '' };
+    }
+
+    /** Costos que informa el servidor para la selección guardada, solo si lo elegido en pantalla es exactamente lo guardado; si no, null (vale el cálculo local). */
+    function costosDeSeleccion(guardada, elegidas) {
+        if (!guardada || !Array.isArray(guardada.ids) || typeof guardada.estimado_usd !== 'number' || !elegidas) return null;
+        if (guardada.ids.length !== elegidas.size) return null;
+        for (let i = 0; i < guardada.ids.length; i++) if (!elegidas.has(guardada.ids[i])) return null;
+        return { estimado_usd: guardada.estimado_usd, techo_usd: typeof guardada.techo_usd === 'number' ? guardada.techo_usd : null };
+    }
+
+    /** La propuesta lista que se puede abrir: `ultima_lista` (no la esconde una fallida o en curso más nueva); con un servidor viejo, `ultima_propuesta` si está lista. */
+    function propuestaVisible(doc) {
+        if (!doc) return null;
+        if (doc.ultima_lista && typeof doc.ultima_lista.id === 'string') return doc.ultima_lista;
+        if (!('ultima_lista' in doc) && doc.ultima_propuesta && doc.ultima_propuesta.estado === 'lista') return doc.ultima_propuesta;
+        return null;
+    }
+
+    /** Aviso sobre la última lectura si está en curso o falló (null si no hay nada que decir). */
+    function textoEstadoLectura(doc) {
+        const u = doc && doc.ultima_propuesta;
+        if (!u) return '';
+        if (u.estado === 'en_curso') return 'Hay una lectura en curso de este manual.';
+        if (u.estado === 'fallida') return 'La última lectura de este manual no terminó. Lo gastado cuenta para el tope del proyecto.';
+        return '';
     }
 
     /** Cuerpo de las rutas de selección y propuesta: lo mismo que la reducción más los ids elegidos, en el orden del documento. */
@@ -316,12 +345,19 @@
     }
 
     /** De dónde salió la descripción vigente, en una frase («» si no hay origen registrado). Igual a la del panel de Agentes. */
-    function textoOrigenDescripcion(origen) {
+    function textoOrigenDescripcion(origen, manuales) {
         if (!origen || typeof origen !== 'object') return '';
         const f = typeof origen.en === 'number' && origen.en > 0 ? new Date(origen.en * 1000) : null;
         const dos = function (n) { return (n < 10 ? '0' : '') + n; };
         const cuando = f ? ' el ' + dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + '/' + f.getFullYear() : '';
         const quien = typeof origen.por === 'string' && origen.por ? origen.por : '';
+        if (origen.tipo === 'editado' && origen.previo && typeof origen.previo === 'object') {
+            const pv = origen.previo;
+            let codigo = '';
+            (Array.isArray(manuales) ? manuales : []).forEach(function (m) { if (m && m.id === pv.documento && typeof m.codigo === 'string') codigo = m.codigo; });
+            const pgs = Array.isArray(pv.paginas) && pv.paginas.length ? ' (p. ' + pv.paginas.join(', ') + ')' : '';
+            return 'Editada a mano' + (quien ? ' por ' + quien : '') + ' sobre la propuesta de Reedi' + (codigo ? ' desde ' + codigo : '') + pgs + cuando + '.';
+        }
         if (origen.tipo === 'editado') return 'Escrita a mano' + (quien ? ' por ' + quien : '') + cuando + '.';
         if (origen.tipo !== 'documento' && origen.tipo !== 'documento_editado') return '';
         const paginas = Array.isArray(origen.paginas) && origen.paginas.length ? ' (p. ' + origen.paginas.join(', ') + ')' : '';
@@ -331,8 +367,8 @@
     }
 
     /** «Descripción actual: 312 caracteres · escrita a mano por dev el 14/12/2026.» */
-    function textoDescripcionActual(chars, origen) {
-        const o = textoOrigenDescripcion(origen);
+    function textoDescripcionActual(chars, origen, manuales) {
+        const o = textoOrigenDescripcion(origen, manuales);
         return 'Descripción actual: ' + (Number(chars) || 0) + ' caracteres · ' + (o ? o.charAt(0).toLowerCase() + o.slice(1) : 'sin registro de origen.');
     }
 
@@ -359,6 +395,8 @@
         if (status === 503) {
             if (r === 'sin_proveedor') return 'Falta la clave del servicio de inteligencia artificial. Pedile a quien administra que la cargue.';
             if (r === 'tope_mal_configurado') return 'El tope de gasto del proyecto está mal configurado. Pedile a quien administra que lo corrija.';
+            if (r === 'simultaneas_mal_configuradas') return 'El límite de lecturas simultáneas está mal configurado. Pedile a quien administra que lo corrija.';
+            if (r === 'lector_ocupado') return 'Reedi está ocupado con otras lecturas; probá de nuevo en unos minutos. No se cobró nada.';
             if (r === 'agentes_apagados') return 'Los agentes están apagados en este sistema. Pedile a quien administra que los encienda.';
             if (r === 'lector_no_habilitado') return 'La lectura de manuales no está habilitada en este sistema.';
             return typeof d.error === 'string' && d.error ? d.error : 'Por ahora no se puede usar. Probá de nuevo más tarde.';
@@ -554,9 +592,10 @@
                 li.appendChild(el('p', 'lm-nota', 'Documento retirado.'));
             } else if (doc.en_ficha) {
                 fila.appendChild(boton('Elegir secciones', 'lm-btn-secundario lm-elegir', function () { pedirArchivoYReducir(doc); }));
-                if (doc.ultima_propuesta && doc.ultima_propuesta.estado === 'lista') {
-                    fila.appendChild(boton('Ver la última propuesta', 'lm-btn-secundario lm-ver-propuesta', function () { verUltimaPropuesta(doc); }));
-                }
+                const visible = propuestaVisible(doc);
+                if (visible) fila.appendChild(boton('Ver la última propuesta', 'lm-btn-secundario lm-ver-propuesta', function () { verUltimaPropuesta(doc); }));
+                const estadoLectura = textoEstadoLectura(doc);
+                if (estadoLectura) li.appendChild(el('p', 'lm-nota lm-estado-lectura', estadoLectura));
             } else {
                 li.appendChild(el('p', 'lm-aviso-ficha', 'Falta el alta en «Documentos del cliente» de la ficha'));
                 fila.appendChild(boton('Dar de alta en la ficha', 'lm-btn-secundario lm-alta-ficha', function () { vistaMotivo(doc); }));
@@ -787,7 +826,9 @@
             if (esOk(lista)) mia.datos = lista.data;
         }
         mia.ocupado = false;
-        mia.red = { doc: doc, data: r.data, conv: conv, ocupado: false, elegidas: new Set(seleccionInicial(r.data.secciones, r.data.seleccion_guardada)) };
+        const enLista = (mia.datos && Array.isArray(mia.datos.documentos) ? mia.datos.documentos : []).filter(function (x) { return x && x.id === doc.id; })[0] || doc;
+        mia.red = { doc: doc, data: r.data, conv: conv, ocupado: false, elegidas: new Set(seleccionInicial(r.data.secciones, r.data.seleccion_guardada)),
+            guardada: Array.isArray(r.data.seleccion_guardada) ? { ids: r.data.seleccion_guardada.slice(), estimado_usd: enLista.estimado_usd, techo_usd: enLista.techo_usd } : null };
         vistaSecciones(null);
     }
 
@@ -893,8 +934,9 @@
         const actualizar = function () {
             const e = estadoSeleccion(secs, R.elegidas, tope);
             contador.textContent = 'Se leerían ' + e.n + ' de ' + e.total + ' secciones · ' + formatoMiles(e.caracteres) + ' de ' + formatoMiles(tope) + ' caracteres';
-            costo.textContent = textoCosto(e.caracteres, lectura);
-            const p = puedeProponer(lectura, e.caracteres);
+            const costos = costosDeSeleccion(R.guardada, R.elegidas);
+            costo.textContent = textoCosto(e.caracteres, lectura, costos);
+            const p = puedeProponer(lectura, e.caracteres, costos);
             btnProponer.disabled = !p.ok || R.ocupado;
             btnGuardar.disabled = R.ocupado || e.n === 0;
             motivoNo.textContent = p.ok ? '' : p.motivo;
@@ -969,6 +1011,8 @@
         ocuparSeleccion(mia, false);
         if (esOk(r)) {
             notificar('La selección de secciones quedó guardada.', 'success');
+            R.guardada = { ids: Array.from(R.elegidas), estimado_usd: r.data.estimado_usd, techo_usd: r.data.techo_usd };
+            if (R.ui && R.ui.refrescar) R.ui.refrescar();
             if (r.data.auditoria_pendiente === true) avisarEnSeleccion(mia, AVISO_AUDITORIA_PENDIENTE);
             return;
         }
@@ -981,7 +1025,7 @@
         if (!R || R.ocupado) return;
         const lectura = mia.datos && mia.datos.lectura ? mia.datos.lectura : null;
         const e = estadoSeleccion(R.data.secciones, R.elegidas, R.data.tope_caracteres);
-        if (!puedeProponer(lectura, e.caracteres).ok) return;
+        if (!puedeProponer(lectura, e.caracteres, costosDeSeleccion(R.guardada, R.elegidas)).ok) return;
         R.ocupado = true;                          // antes de cualquier espera
         const p = el('p', 'lm-estado lm-leyendo', 'Reedi está leyendo las secciones elegidas…');
         p.setAttribute('role', 'status');
@@ -992,7 +1036,12 @@
         R.ocupado = false;
         const lista = await pedir(mia.pid, 'GET', '/lector/documentos');      // el saldo cambió: se trae de nuevo
         if (S !== mia || mia.red !== R) return;
-        if (esOk(lista)) { mia.datos = lista.data; avisarManuales(mia.pid, lista.data.documentos); }
+        if (esOk(lista)) {
+            mia.datos = lista.data;
+            avisarManuales(mia.pid, lista.data.documentos);
+            const nuevo = (Array.isArray(lista.data.documentos) ? lista.data.documentos : []).filter(function (x) { return x && x.id === R.doc.id; })[0];
+            if (nuevo && typeof nuevo.estimado_usd === 'number') R.guardada = { ids: Array.from(R.elegidas), estimado_usd: nuevo.estimado_usd, techo_usd: nuevo.techo_usd };   // proponer guarda la selección
+        }
         if (esOk(r) && r.data.lectura) {
             abrirPropuesta(mia, r.data.lectura, R.doc, (mia.datos && mia.datos.autores) || {}, {
                 reutilizada: r.data.reutilizada === true, auditoria: r.data.auditoria_pendiente === true,
@@ -1004,10 +1053,11 @@
 
     async function verUltimaPropuesta(doc) {
         const mia = S;
-        if (!mia || mia.ocupado || !doc.ultima_propuesta) return;
+        const visible = propuestaVisible(doc);
+        if (!mia || mia.ocupado || !visible) return;
         mia.ocupado = true;
         mostrar([el('p', 'lm-estado', 'Abriendo la propuesta…')]);
-        const r = await pedir(mia.pid, 'GET', '/lector/lecturas/' + encodeURIComponent(doc.ultima_propuesta.id));
+        const r = await pedir(mia.pid, 'GET', '/lector/lecturas/' + encodeURIComponent(visible.id));
         if (S !== mia) return;
         mia.ocupado = false;
         if (!esOk(r) || !r.data.lectura) { irALista(mensajeLector(estadoDe(r), datosDe(r))); return; }
@@ -1027,7 +1077,7 @@
             afirmaciones: lectura && lectura.salida && Array.isArray(lectura.salida.afirmaciones) ? lectura.salida.afirmaciones : [],
             marcadas: new Set(), puedeAceptar: !!desc, ocupado: false, armado: false, desactualizada: false,
             sha: desc ? (typeof desc.sha256 === 'string' ? desc.sha256 : null) : null,
-            hayDescripcion: !!desc && desc.presente === true, chars: desc ? desc.chars : 0, origen: desc ? desc.origen : null,
+            hayDescripcion: !!desc && desc.presente === true, chars: desc ? desc.chars : 0, origen: desc ? desc.origen : null, manuales: mia.datos && Array.isArray(mia.datos.documentos) ? mia.datos.documentos : [],
             min: desc && typeof desc.minimo === 'number' ? desc.minimo : 200, max: desc && typeof desc.maximo === 'number' ? desc.maximo : 8000
         };
         mia.prop = P;
@@ -1155,7 +1205,7 @@
         let verActual = null;
         if (P.hayDescripcion) {
             const actual = el('div', 'lm-actual');
-            P.nodoActual = el('p', 'lm-nota lm-actual-linea', textoDescripcionActual(P.chars, P.origen));
+            P.nodoActual = el('p', 'lm-nota lm-actual-linea', textoDescripcionActual(P.chars, P.origen, P.manuales));
             actual.appendChild(P.nodoActual);
             verActual = boton('Ver la descripción actual', 'lm-btn-secundario lm-ver-actual', function () { verDescripcionActual(mia); });
             actual.appendChild(verActual);
@@ -1200,7 +1250,7 @@
         P.chars = typeof d.chars === 'number' ? d.chars : 0;
         P.origen = d.origen || null;
         P.hayDescripcion = typeof d.descripcion === 'string' && d.descripcion.length > 0;
-        P.nodoActual.textContent = textoDescripcionActual(P.chars, P.origen);
+        P.nodoActual.textContent = textoDescripcionActual(P.chars, P.origen, P.manuales);
         P.nodoTextoActual.textContent = P.hayDescripcion ? d.descripcion : '(El proyecto ya no tiene descripción.)';
         P.nodoTextoActual.hidden = false;
         P.ui.aviso.hidden = true;

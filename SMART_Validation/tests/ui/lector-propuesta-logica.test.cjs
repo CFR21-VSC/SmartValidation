@@ -9,7 +9,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const RUTA = path.join(SRV, 'js', 'lector-manual.js');
 const NOMBRES = ['formatoMiles', 'costoEstimado', 'formatoUsd', 'textoCosto', 'puedeProponer', 'cuerpoSeleccion', 'agruparPorApartado', 'componerDescripcion',
-  'cuerpoAceptar', 'mensajePropuesta', 'mensajeLector', 'textoDescartadas', 'textoAlerta', 'seleccionInicial', 'textoContadorDescripcion', 'contarRecortado', 'textoOrigenDescripcion', 'textoDescripcionActual'];
+  'cuerpoAceptar', 'mensajePropuesta', 'mensajeLector', 'textoDescartadas', 'textoAlerta', 'seleccionInicial', 'textoContadorDescripcion', 'contarRecortado', 'textoOrigenDescripcion', 'textoDescripcionActual', 'costosDeSeleccion', 'propuestaVisible', 'textoEstadoLectura'];
 let F = {};
 try {
   F = new Function(extraerDeArchivo(RUTA, NOMBRES) + '\nreturn { ' + NOMBRES.join(', ') + ' };')();
@@ -102,6 +102,21 @@ if (typeof F.componerDescripcion === 'function') {
   ok(F.textoDescripcionActual(312, { tipo: 'editado', por: 'dev', en }) === 'Descripción actual: 312 caracteres · escrita a mano por dev el ' + cuando + '.', 'descripción actual: caracteres y origen escrita a mano');
   ok(F.textoDescripcionActual(300, { tipo: 'documento', codigo: 'MAN-LIMS', paginas: [8, 44], por: 'dev', en }) === 'Descripción actual: 300 caracteres · propuesta por Reedi desde MAN-LIMS (p. 8, 44) y aceptada por dev el ' + cuando + '.', 'descripción actual: origen documento');
   ok(F.textoDescripcionActual(250, null) === 'Descripción actual: 250 caracteres · sin registro de origen.' && F.textoOrigenDescripcion({ tipo: 'raro' }) === '', 'descripción actual: sin origen');
+
+  // Costos del servidor para la selección guardada (techo) y estado de la última lectura.
+  const guardada = { ids: ['S-01', 'S-02'], estimado_usd: 0.05, techo_usd: 4.9 };
+  ok(F.costosDeSeleccion(guardada, new Set(['S-02', 'S-01'])).estimado_usd === 0.05 && F.costosDeSeleccion(guardada, new Set(['S-01'])) === null && F.costosDeSeleccion(guardada, new Set(['S-01', 'S-02', 'S-03'])) === null && F.costosDeSeleccion(guardada, new Set(['S-01', 'S-09'])) === null && F.costosDeSeleccion(null, new Set()) === null && F.costosDeSeleccion({ ids: ['S-01'], estimado_usd: null, techo_usd: null }, new Set(['S-01'])) === null, 'costos del servidor solo si lo elegido es exactamente lo guardado');
+  const cs = F.costosDeSeleccion(guardada, new Set(['S-01', 'S-02']));
+  ok(F.textoCosto(60000, L, cs).startsWith('Proponer la descripción cuesta ≈ USD 0,05 ·') && F.textoCosto(60000, L, null).startsWith('Proponer la descripción cuesta ≈ USD 0,08 ·'), 'el estimado mostrado sale del servidor cuando existe; si no, el cálculo local');
+  ok(F.puedeProponer(L, 1000, cs).motivo === 'El saldo del proyecto no alcanza para reservar el máximo que puede costar esta lectura (hasta USD 4,90).' && F.puedeProponer(Object.assign({}, L, { saldo_usd: 5 }), 1000, cs).ok === true, 'puedeProponer compara el saldo contra el techo del servidor');
+  ok(F.puedeProponer(L, 1000, null).ok === true && F.puedeProponer(Object.assign({}, L, { saldo_usd: 0.01 }), 1000, { estimado_usd: 0.05, techo_usd: null }).motivo === 'El saldo del proyecto no alcanza para esta lectura.', 'sin techo informado vale la comparación con el estimado');
+  const lista = { id: 'a'.repeat(32), estado: 'lista' }, fallida = { id: 'b'.repeat(32), estado: 'fallida' };
+  ok(F.propuestaVisible({ ultima_lista: lista, ultima_propuesta: fallida }) === lista, '«Ver la última propuesta» usa ultima_lista aunque la más nueva sea fallida');
+  ok(F.propuestaVisible({ ultima_lista: null, ultima_propuesta: fallida }) === null && F.propuestaVisible({ ultima_propuesta: lista }) === lista && F.propuestaVisible({ ultima_propuesta: fallida }) === null, 'sin ultima_lista: null, o la propuesta si es lista (servidor viejo)');
+  ok(F.textoEstadoLectura({ ultima_propuesta: { estado: 'en_curso' } }) === 'Hay una lectura en curso de este manual.' && /no terminó/.test(F.textoEstadoLectura({ ultima_propuesta: fallida })) && F.textoEstadoLectura({ ultima_propuesta: lista }) === '' && F.textoEstadoLectura({}) === '', 'estado de la última lectura: en curso o fallida');
+  ok(F.mensajePropuesta(503, { reason: 'lector_ocupado' }, 'proponer') === 'Reedi está ocupado con otras lecturas; probá de nuevo en unos minutos. No se cobró nada.' && /simultáneas está mal configurado/.test(F.mensajePropuesta(503, { reason: 'simultaneas_mal_configuradas' }, 'proponer')), 'mensajes: 503 lector_ocupado y simultaneas_mal_configuradas');
+  const origPrevio = { tipo: 'editado', por: 'dev', en, previo: { tipo: 'documento', documento: 'd'.repeat(32), lectura: 'e'.repeat(32), paginas: [5] } };
+  ok(F.textoOrigenDescripcion(origPrevio, [{ id: 'd'.repeat(32), codigo: 'MAN-LIMS' }]) === 'Editada a mano por dev sobre la propuesta de Reedi desde MAN-LIMS (p. 5) el ' + cuando + '.' && F.textoOrigenDescripcion(origPrevio, []) === 'Editada a mano por dev sobre la propuesta de Reedi (p. 5) el ' + cuando + '.' && F.textoOrigenDescripcion(origPrevio) === 'Editada a mano por dev sobre la propuesta de Reedi (p. 5) el ' + cuando + '.', 'origen editado con previo: código solo si se resuelve con los manuales cargados');
 
   // Contador de la descripción (mismas frases que el panel).
   ok(F.textoContadorDescripcion(150, 200, 8000) === 'Faltan 50 para el mínimo de 200' && F.textoContadorDescripcion(300, 200, 8000) === '300 caracteres (máximo 8000)' && F.textoContadorDescripcion(8005, 200, 8000) === 'Sobran 5: el máximo es 8000', 'contador: faltan, caracteres y sobran');

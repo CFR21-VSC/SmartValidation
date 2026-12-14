@@ -92,18 +92,31 @@
     }
 
     /** Texto del bloque de Reedi: ofrece proponer la descripción mientras el proyecto no la tiene. */
+    function lecturaHabilitada(est) {
+        return !!est && !!est.lector && est.lector.lectura_habilitada === true;   // sin el dato (servidor viejo) cuenta como apagada
+    }
+
     function textoReedi(est) {
+        if (!lecturaHabilitada(est)) return 'Cargá el manual del proveedor y elegí qué secciones leer.';
         if (faltaDescripcion(est)) return 'Si tenés el manual del proveedor, Reedi propone la descripción del sistema con la página de cada dato. Vos la corregís y la aceptás.';
         return 'Cargá el manual del proveedor y elegí qué secciones leer.';
     }
 
     /** De dónde salió la descripción vigente, en una frase («» si no hay origen registrado). */
-    function textoOrigenDescripcion(origen) {
+    function textoOrigenDescripcion(origen, manuales) {
         if (!origen || typeof origen !== 'object') return '';
         const f = typeof origen.en === 'number' && origen.en > 0 ? new Date(origen.en * 1000) : null;
         const dos = function (n) { return (n < 10 ? '0' : '') + n; };
         const cuando = f ? ' el ' + dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + '/' + f.getFullYear() : '';
         const quien = typeof origen.por === 'string' && origen.por ? origen.por : '';
+        if (origen.tipo === 'editado' && origen.previo && typeof origen.previo === 'object') {
+            // Editada sobre la propuesta de Reedi: el código del manual solo si se puede resolver con la lista ya cargada.
+            const pv = origen.previo;
+            let codigo = '';
+            (Array.isArray(manuales) ? manuales : []).forEach(function (m) { if (m && m.id === pv.documento && typeof m.codigo === 'string') codigo = m.codigo; });
+            const pgs = Array.isArray(pv.paginas) && pv.paginas.length ? ' (p. ' + pv.paginas.join(', ') + ')' : '';
+            return 'Editada a mano' + (quien ? ' por ' + quien : '') + ' sobre la propuesta de Reedi' + (codigo ? ' desde ' + codigo : '') + pgs + cuando + '.';
+        }
         if (origen.tipo === 'editado') return 'Escrita a mano' + (quien ? ' por ' + quien : '') + cuando + '.';
         if (origen.tipo !== 'documento' && origen.tipo !== 'documento_editado') return '';
         const paginas = Array.isArray(origen.paginas) && origen.paginas.length ? ' (p. ' + origen.paginas.join(', ') + ')' : '';
@@ -585,7 +598,7 @@
             c.appendChild(ul);
         }
         c.appendChild(boton('Leer un manual', 'ap-btn-lector', function () {
-            if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo(), faltaDescripcion(estado) ? { objetivo: 'descripcion' } : undefined);
+            if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo(), faltaDescripcion(estado) && lecturaHabilitada(estado) ? { objetivo: 'descripcion' } : undefined);
         }));
         const docsEstado = lector.pid === proyectoActivo() ? lector.docs : null;
         return bloqueAgente(LECTOR, estadoDeLector(docsEstado), [c], 'ap-bloque-lector');
@@ -605,7 +618,7 @@
             if (r && r.status === 200 && r.data && r.data.ok && Array.isArray(r.data.documentos)) docs = r.data.documentos;
         }
         if (pid !== proyectoActivo()) return;
-        lector = { pid: pid, docs: docs === null ? null : docs.map(function (d) { return { codigo: d && d.codigo, paginas: d && d.paginas, retirado: !!(d && d.retirado) }; }) };
+        lector = { pid: pid, docs: docs === null ? null : docs.map(function (d) { return { id: d && d.id, codigo: d && d.codigo, paginas: d && d.paginas, retirado: !!(d && d.retirado) }; }) };
         render();
     }
 
@@ -636,8 +649,13 @@
 
     /** Línea con el origen de la descripción vigente (null si no hay origen registrado). */
     function lineaOrigen() {
-        const t = textoOrigenDescripcion(estado && estado.descripcion ? estado.descripcion.origen : null);
+        const t = textoOrigenDescripcion(estado && estado.descripcion ? estado.descripcion.origen : null, lector.pid === proyectoActivo() ? lector.docs : null);
         return t ? el('p', 'ap-card-texto ap-origen', t) : null;
+    }
+
+    /** El texto es igual al guardado (sin espacios de los extremos): no hay nada que guardar. */
+    function sinCambios(texto) {
+        return vista.texto !== null && vista.texto !== undefined && String(texto).trim() === String(vista.texto).trim();
     }
 
     function tarjetaDescripcion() {
@@ -657,7 +675,7 @@
         const filaBotones = el('div', 'ap-fila');
         const guardar = boton('Guardar descripción', 'ap-btn-primario', function () { guardarDescripcion(area.value); });
         filaBotones.appendChild(guardar);
-        if (!vista.editando && puedeVerLector(estado)) {
+        if (!vista.editando && puedeVerLector(estado) && lecturaHabilitada(estado)) {
             filaBotones.appendChild(boton('Proponer desde un manual', 'ap-btn-secundario ap-btn-proponer', function () {
                 if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo(), { objetivo: 'descripcion' });
             }));
@@ -668,7 +686,7 @@
             const n = contarRecortado(area.value);
             contador.textContent = textoContador(n);
             contador.classList.toggle('ap-contador-mal', n > t.max);
-            guardar.disabled = vista.ocupado || n === 0 || n > t.max;
+            guardar.disabled = vista.ocupado || n === 0 || n > t.max || sinCambios(area.value);
         };
         area.addEventListener('input', function () { vista.borrador = area.value; actualizar(); });
         actualizar();
