@@ -72,7 +72,14 @@ def _firmas_previas(ronda):
 
 # ─── Paridad: proyección de quien sella vs signed-render ya sellado ───────────────
 
+def _marca_proyecto(nombre, logo):
+    db = get_db()
+    db.execute("UPDATE rf_projects SET partner_name=?, partner_logo=? WHERE id='proj-1'", (nombre, logo))
+    db.commit()
+
+
 def test_proyeccion_de_quien_sella_coincide_con_la_posterior_al_sello(ronda):
+    _marca_proyecto("Marca B", "data:image/png;base64,QkJC")
     _firmas_previas(ronda)
     work = ronda["work"]
     antes = work.get(f"{BASE}/signed-render?include_pending=true")
@@ -82,6 +89,8 @@ def test_proyeccion_de_quien_sella_coincide_con_la_posterior_al_sello(ronda):
 
     a, d = antes.json()["data"], despues.json()["data"]
     assert a["document"]["status"] == d["document"]["status"] == "Aprobado"
+    assert a["_partnerBranding"] == d["_partnerBranding"] == {"name": "Marca B", "logo": "data:image/png;base64,QkJC"}
+    assert a.get("_marcaBlanca") == d.get("_marcaBlanca")
     fa, fd = _fh(antes), _fh(despues)
     assert fa["sellado"] is True and fd["sellado"] is True
     assert fa["fechaSellado"] == fd["fechaSellado"]  # solo el día; una medianoche entre medio es el único borde
@@ -176,3 +185,26 @@ def test_firma_fallida_no_deja_pdf_ni_estado_aprobado(ronda, caso):
     assert d["locked"] == 0 and d["status"] != "locked"
     assert not d["pdf_data"] and not d["pdf_hash"] and not d["json_hash"] and not d["original_stored"]
     assert json.loads(d["json_data"])["document"]["status"] == "Borrador"
+
+
+@pytest.mark.parametrize("marca_vieja,marca_actual", [
+    (("Marca A", "data:image/png;base64,QUFB"), ("Marca B", "data:image/png;base64,QkJC")),  # A fijada, ahora B
+    (("Marca A", "data:image/png;base64,QUFB"), (None, None)),                                  # A fijada, ahora sin marca
+    ((None, None), ("Marca B", "data:image/png;base64,QkJC")),                                  # sellado sin marca, ahora B
+])
+def test_marca_anticipada_es_la_actual_aunque_quede_un_snapshot_viejo(ronda, marca_vieja, marca_actual):
+    """Defensa: aunque la fila conserve un snapshot de marca de un sellado anterior
+    (branding_captured_at_signing=1), la proyección de quien sella usa la marca ACTUAL del
+    proyecto, que es la que sign_approval fija al sellar."""
+    _firmas_previas(ronda)
+    db = get_db()
+    db.execute("UPDATE rf_documents SET branding_captured_at_signing=1, branding_name_at_signing=?, "
+               "branding_logo_at_signing=? WHERE project_id='proj-1' AND doc_type='HLRA'", marca_vieja)
+    db.commit()
+    _marca_proyecto(*marca_actual)
+    work = ronda["work"]
+    antes = work.get(f"{BASE}/signed-render?include_pending=true").json()["data"]
+    assert _firmar(work, ronda["fp"], "9999", VALID_PDF_B64).status_code == 200
+    despues = work.get(f"{BASE}/signed-render").json()["data"]
+    esperado = {"name": marca_actual[0] or "", "logo": marca_actual[1]} if marca_actual[1] else None
+    assert antes.get("_partnerBranding") == despues.get("_partnerBranding") == esperado

@@ -582,7 +582,10 @@ def get_signed_render(
         sealed_str = sealed_json_string(doc["json_data"])
         data = json.loads(sealed_str)
         json_hash_final = hashlib.sha256(sealed_str.encode()).hexdigest()
-        doc = dict(doc, locked=1, locked_at=time.time(), pdf_hash=None, json_hash=json_hash_final)
+        # branding_captured_at_signing=0: sign_approval fija al sellar la marca ACTUAL del
+        # proyecto; un snapshot viejo que quedara en la fila no debe pisarla en la anticipada.
+        doc = dict(doc, locked=1, locked_at=time.time(), pdf_hash=None, json_hash=json_hash_final,
+                   branding_captured_at_signing=0)
 
     _resolve_consent_ids(db, firmas_revision, firmas_aprobacion)
     data = inject_signatures_section(data, doc, firmas_revision, firmas_aprobacion)
