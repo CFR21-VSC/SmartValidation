@@ -103,10 +103,12 @@ def test_alertas_con_tope_y_sin_duplicados():
 
 def test_cita_tolera_espacios_saltos_mayusculas_y_ligaduras():
     pags = [{"n": 2, "texto": "El LIMS Aurora gestiona muestras,\nensayos y resultados.\nMejora la eﬁciencia del proceso."}]
-    for cita in ("GESTIONA  muestras,\nensayos", "mejora la eficiencia del proceso"):
+    for cita, guardada in (("GESTIONA  muestras, ensayos", "GESTIONA muestras, ensayos"),
+                           ("mejora la eficiencia del proceso", "mejora la eficiencia del proceso"),
+                           ("Mejora la eﬁciencia del proceso", "Mejora la eficiencia del proceso")):
         v = ld.verificar(salida(af(pagina=2, cita=cita)), pags)
         assert len(v["afirmaciones"]) == 1, cita
-        assert v["afirmaciones"][0]["cita"] == cita.strip()
+        assert v["afirmaciones"][0]["cita"] == guardada   # lo guardado es lo que se comparó
 
 
 def test_la_cita_se_busca_en_el_texto_ya_neutralizado():
@@ -232,7 +234,7 @@ def test_uso_trae_versiones_y_espera():
     assert u["version_prompt"] == ld.huella_instrucciones() == u["versiones"]["instrucciones"]["huella"]
     assert u["version_guia"] is None and u["modelo"] == "claude-sonnet-5-5" and u["proveedor"] == "simulado"
     assert u["modelo_respondio"] == "claude-sonnet-5-5" and u["latencia_ms"] >= 0
-    assert p.esperas == [240] and ld.versiones_vigentes(VR) == u["versiones"]
+    assert p.esperas == [240] and p.reintentos == [0] and ld.versiones_vigentes(VR) == u["versiones"]
     assert set(u) == {"modelo", "proveedor", "version_prompt", "version_guia", "tokens_entrada", "tokens_salida",
                       "tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones", "costo_usd",
                       "latencia_ms", "intentos", "campos_fallidos_intento_1"}
@@ -316,5 +318,69 @@ def test_anthropic_pasa_la_espera_por_llamada(monkeypatch):
     sdk.Anthropic = _Cliente
     monkeypatch.setitem(sys.modules, "anthropic", sdk)
     ProveedorAnthropic("sk-falsa").pedir(sistema="S", usuario="U", esquema={}, modelo="claude-sonnet-5-5", max_tokens=10,
-                                         esfuerzo="low", espera_s=240)
-    assert visto["opciones"] == {"timeout": 240} and "timeout" not in visto["create"]
+                                         esfuerzo="low", espera_s=240, reintentos=0)
+    assert visto["opciones"] == {"timeout": 240, "max_retries": 0} and "timeout" not in visto["create"]
+
+
+@pytest.mark.parametrize("raro", ["\u202e", "\u202c", "\u200b", "\n", "\t"])
+def test_cita_con_caracteres_de_categoria_c_es_forma(raro):
+    v = ld.verificar(salida(af(cita=f"gestiona muestras,{raro} ensayos y resultados"),
+                            alertas=[{"pagina": 8, "cita": f"gestiona muestras,{raro} ensayos y resultados"}]), PAGS)
+    assert v["afirmaciones"] == [] and v["descartadas"] == {"forma": 1} and v["alertas"] == []
+
+
+@pytest.mark.parametrize("cita", [". . . . . . . .", "- - - - - - - - - - -", "s de la planta."])
+def test_citas_triviales_o_a_mitad_de_palabra_no_pasan(cita):
+    pags = [{"n": 3, "texto": "Indice . . . . . . . . . . - - - - - - - - - - - 7. Reglas de la planta."}]
+    v = ld.verificar(salida(af(pagina=3, cita=cita), alertas=[{"pagina": 3, "cita": cita}]), pags)
+    assert v["afirmaciones"] == [] and v["alertas"] == [] and sum(v["descartadas"].values()) == 1
+
+
+def test_cita_a_mitad_de_palabra_o_con_tildes():
+    pags = [{"n": 3, "texto": "La instalación del año requiere configuración previa del módulo."}]
+    ok = ld.verificar(salida(af(pagina=3, cita="La instalación del año requiere configuración")), pags)
+    assert len(ok["afirmaciones"]) == 1
+    medio = ld.verificar(salida(af(pagina=3, cita="stalación del año requiere configuración")), pags)
+    assert medio["descartadas"] == {"cita_no_encontrada": 1}
+    final = ld.verificar(salida(af(pagina=3, cita="La instalación del año requiere configuraci")), pags)
+    assert final["descartadas"] == {"cita_no_encontrada": 1}
+
+
+def test_json_anidado_en_exceso_es_json_invalido_y_conserva_el_uso():
+    hondo = "[" * 200000
+    v = ld.verificar(hondo, PAGS)
+    assert v["forma_ok"] is False and v["campos_fallidos"] == ["json"]
+    r = ld.proponer("MAN-LIMS", PAGS, ProveedorSimulado([hondo, hondo]), version_reduccion=VR)
+    assert r["resultado"] == "error_contrato" and r["uso"]["tokens_entrada"] == 2000 and r["uso"]["intentos"] == 2
+
+
+def test_claves_de_mas_en_el_nivel_superior_fuera_de_contrato():
+    s = salida(AF_OK)
+    s["criticidad"] = "alta"
+    v = ld.verificar(s, PAGS)
+    assert v["forma_ok"] is False and v["campos_fallidos"] == ["json"] and v["afirmaciones"] == []
+
+
+def test_huella_de_verificacion_cubre_los_parametros_de_cita(monkeypatch):
+    base = ld.huella_verificacion()
+    for nombre in ("CITA_MIN", "CITA_MIN_PALABRAS", "CITA_MAX"):
+        monkeypatch.setattr(config, nombre, getattr(config, nombre) + 1)
+        assert ld.huella_verificacion() != base, nombre
+        monkeypatch.undo()
+    assert ld.huella_verificacion() == base
+
+
+def test_no_hay_segundo_intento_pasado_el_plazo():
+    tiempos = iter([0, 301])
+    p = ProveedorSimulado(["no es json", salida(AF_OK)])
+    r = ld.proponer("MAN-LIMS", PAGS, p, version_reduccion=VR, reloj=lambda: next(tiempos))
+    assert r["resultado"] == "error_contrato" and p.llamadas == 1 and r["uso"]["intentos"] == 1
+    tiempos = iter([0, 300])
+    p = ProveedorSimulado(["no es json", salida(AF_OK)])
+    r = ld.proponer("MAN-LIMS", PAGS, p, version_reduccion=VR, reloj=lambda: next(tiempos))
+    assert r["resultado"] == "propuesta" and p.llamadas == 2
+
+
+def test_peor_caso_de_tiempo_queda_bajo_la_reserva():
+    espera, plazo = config.ESPERA_S_POR_AGENTE[ld.AGENTE], config.LECTOR_PLAZO_REINTENTO_S
+    assert espera + espera < 900 and plazo + espera < 900   # sin reintentos del cliente: 2 llamadas de <= espera cada una

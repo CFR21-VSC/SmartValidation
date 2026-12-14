@@ -25,6 +25,8 @@ _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts
 _DELIMITADOR = re.compile(r"<\s*/?\s*(manual|pagina)\b", re.IGNORECASE)
 _CLAVES_AFIRMACION = frozenset(("apartado", "texto", "pagina", "cita"))
 _CLAVES_ALERTA = frozenset(("pagina", "cita"))
+_CLAVES_SALIDA = frozenset(("afirmaciones", "alertas"))
+_PALABRA = re.compile(r"\w{2,}")
 _REINTENTO = ("Tu respuesta anterior no cumplió el formato o ninguna cita estaba en su página. "
               "Volvé a contestar copiando cada cita tal cual de la página que indicás.")
 MSG_CONTRATO = "El modelo no devolvió una propuesta con el formato pedido."
@@ -43,7 +45,8 @@ def huella_instrucciones() -> str:
 def huella_verificacion() -> str:
     """Cubre el esquema y este archivo: cambiar cualquier regla de la verificación cambia la huella."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + f.read())
+        parametros = json.dumps([config.CITA_MIN, config.CITA_MIN_PALABRAS, config.CITA_MAX])
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
 
 
 def versiones_vigentes(version_reduccion: dict) -> dict:
@@ -108,20 +111,39 @@ def _norm(t: str) -> str:
 
 
 def _cita(cita, pagina, textos) -> str | None:
-    """None si la cita sostiene; si no, el motivo de descarte (cita larga = forma)."""
+    """None si la cita sostiene; si no, el motivo de descarte. Cita con caracteres de categoría C o larga = forma."""
     if not isinstance(cita, str):
         return "cita_corta"
-    recortada = cita.strip()
-    if len(recortada) > config.CITA_MAX:
+    if _tiene_control(cita) or len(cita.strip()) > config.CITA_MAX:
         return "forma"
-    n = _norm(recortada)
-    if len(n) < config.CITA_MIN or len(n.split()) < config.CITA_MIN_PALABRAS:
+    n = _norm(cita)
+    if len(n) < config.CITA_MIN or len(_PALABRA.findall(n)) < config.CITA_MIN_PALABRAS:
         return "cita_corta"
-    return None if n in textos[pagina] else "cita_no_encontrada"
+    return None if _en_limites_de_palabra(n, textos[pagina]) else "cita_no_encontrada"
+
+
+def _en_limites_de_palabra(n: str, texto: str) -> bool:
+    """La cita está en el texto y empieza y termina en límite de palabra (no a mitad de una)."""
+    i = texto.find(n)
+    while i != -1:
+        fin = i + len(n)
+        if ((not (n[0].isalnum() or n[0] == "_") or i == 0 or not _es_palabra(texto[i - 1]))
+                and (not _es_palabra(n[-1]) or fin == len(texto) or not _es_palabra(texto[fin]))):
+            return True
+        i = texto.find(n, i + 1)
+    return False
+
+
+def _es_palabra(c: str) -> bool:
+    return c.isalnum() or c == "_"
+
+
+def _tiene_control(t: str) -> bool:
+    return any(unicodedata.category(c)[0] == "C" for c in t)
 
 
 def _texto_limpio(t) -> str | None:
-    if not isinstance(t, str) or any(unicodedata.category(c)[0] == "C" for c in t):
+    if not isinstance(t, str) or _tiene_control(t):
         return None
     t = " ".join(t.split())
     return t if TEXTO_MIN <= len(t) <= TEXTO_MAX else None
@@ -132,9 +154,9 @@ def verificar(texto, paginas: list[dict]) -> dict:
     vacio = {"forma_ok": False, "afirmaciones": [], "alertas": [], "descartadas": {}, "campos_fallidos": ["json"]}
     try:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
-    except ValueError:
+    except (ValueError, RecursionError):
         return vacio
-    if (not isinstance(crudo, dict) or not isinstance(crudo.get("afirmaciones"), list)
+    if (not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA or not isinstance(crudo.get("afirmaciones"), list)
             or not isinstance(crudo.get("alertas"), list)):
         return vacio
     textos = {p["n"]: _norm(_sanear(p["texto"])) for p in _paginas_validas(paginas)}
@@ -171,7 +193,7 @@ def verificar(texto, paginas: list[dict]) -> dict:
             descartar("de_mas")
             continue
         validas.append({"id": f"A-{len(validas) + 1:02d}", "apartado": a["apartado"], "texto": limpio,
-                        "pagina": a["pagina"], "cita": a["cita"].strip()})
+                        "pagina": a["pagina"], "cita": normalizar_linea(a["cita"])})
 
     alertas, vistas = [], set()
     for a in crudo["alertas"]:
@@ -183,7 +205,7 @@ def verificar(texto, paginas: list[dict]) -> dict:
         clave = (a["pagina"], _norm(a["cita"]))
         if clave not in vistas:
             vistas.add(clave)
-            alertas.append({"pagina": a["pagina"], "cita": a["cita"].strip()})
+            alertas.append({"pagina": a["pagina"], "cita": normalizar_linea(a["cita"])})
     return {"forma_ok": True, "afirmaciones": validas, "alertas": alertas, "descartadas": descartadas,
             "campos_fallidos": []}
 
@@ -195,7 +217,8 @@ def _resultado(resultado, v, uso, error=None):
             "error": error, "uso": uso}
 
 
-def proponer(codigo: str, paginas: list[dict], proveedor, *, version_reduccion: dict, modelo: str | None = None) -> dict:
+def proponer(codigo: str, paginas: list[dict], proveedor, *, version_reduccion: dict, modelo: str | None = None,
+             reloj=time.monotonic) -> dict:
     base = mensaje_usuario(codigo, paginas)   # valida código y páginas antes de gastar nada
     modelo = modelo or config.modelo_de(AGENTE)
     if modelo not in config.MODELOS:
@@ -207,6 +230,7 @@ def proponer(codigo: str, paginas: list[dict], proveedor, *, version_reduccion: 
            "tokens_cache_lectura": 0, "modelo_respondio": None, "versiones": versiones_vigentes(version_reduccion),
            "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0, "campos_fallidos_intento_1": []}
     inicio = time.perf_counter()
+    inicio_reloj = reloj()
 
     def cerrar():
         uso["costo_usd"] = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"],
@@ -216,11 +240,13 @@ def proponer(codigo: str, paginas: list[dict], proveedor, *, version_reduccion: 
 
     usuario, v = base, None
     for intento in (1, 2):
+        if intento == 2 and reloj() - inicio_reloj > config.LECTOR_PLAZO_REINTENTO_S:
+            break   # no se arranca otro intento si el primero ya consumió el plazo: la reserva vence a los 900 s
         uso["intentos"] = intento
         try:
             resp = proveedor.pedir(sistema=sistema, usuario=usuario, esquema=esquema, modelo=modelo,
                                    max_tokens=config.MAX_TOKENS_SALIDA[AGENTE], esfuerzo=config.ESFUERZO_POR_AGENTE[AGENTE],
-                                   espera_s=config.ESPERA_S_POR_AGENTE[AGENTE])
+                                   espera_s=config.ESPERA_S_POR_AGENTE[AGENTE], reintentos=0)
         except Exception as e:
             for campo in ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura"):
                 uso[campo] += int(getattr(e, campo, 0) or 0)   # lo gastado en una respuesta cortada cuenta

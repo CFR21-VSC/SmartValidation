@@ -19,6 +19,8 @@ ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240}   # 
 CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.5
 TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000}
+# El lector no inicia un segundo intento si ya pasaron tantos segundos (la reserva vence a los 900 s).
+LECTOR_PLAZO_REINTENTO_S = 300
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
 FUNDAMENTO_MAX, CITA_MAX = 300, 200
 CITA_MIN, CITA_MIN_PALABRAS = 15, 3             # una cita con menos que esto no sostiene una respuesta

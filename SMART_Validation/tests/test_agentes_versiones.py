@@ -11,6 +11,8 @@ LIBERADAS = {
     ("clasificador_gamp.instrucciones", "GAMPI-INS-1", "c9e74e6b0a59"),
     ("clasificador_gamp.guia", "gamp-guia-0.10", "5414bcba55ce"),
     ("lector.reduccion", "L-RED-0.1", "73725b7c8c97"),
+    ("lector.descripcion.instrucciones", "L-DESC-INS-0.1", "68ca005bdc20"),
+    ("lector.descripcion.verificacion", "L-DESC-VER-0.1", "405c15faae6f"),
 }
 
 
