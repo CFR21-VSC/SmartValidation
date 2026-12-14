@@ -914,7 +914,8 @@ def test_el_limite_de_lecturas_con_modelo_no_se_afloja_en_produccion():
 
 # ------------------------------------------------------------------ ronda 1 de revision
 def test_tope_de_generaciones_429_sin_reserva_ni_proveedor(srv_gen_tope):
-    """M4: con el tope de generaciones del usuario agotado no se reserva, no hay corrida y no se llama al modelo."""
+    """M4: con el tope de generaciones del usuario agotado no hay corrida ni se llama al modelo; la reserva que se alcanzo a
+    tomar se cierra sin costo (el cupo se mira con la reserva hecha) y no cuenta para el tope del proyecto."""
     s = srv_gen_tope
     pid, doc = preparar(s)
     todas = cuerpo_con_seleccion(12)
@@ -923,7 +924,9 @@ def test_tope_de_generaciones_429_sin_reserva_ni_proveedor(srv_gen_tope):
     menos = cuerpo_con_seleccion(12, ids=[i for i in todas["secciones"] if i != "s012"])
     r = ses(s, "adm_a").post(s.base + ruta(pid, f"documentos/{doc}/proponer-descripcion"), json=menos, timeout=60)
     assert r.status_code == 429 and r.json()["reason"] == "tope_generaciones" and r.json()["ok"] is False, r.text
-    assert n_filas(s, "agent_runs", pid) == corridas and n_filas(s, "lector_lecturas", pid) == lecturas
+    assert n_filas(s, "agent_runs", pid) == corridas and n_filas(s, "lector_lecturas", pid) == lecturas + 1
+    nueva = sql(s, "SELECT estado, costo_usd, corrida_id FROM lector_lecturas WHERE project_id = ? ORDER BY creado_en DESC LIMIT 1", (pid,))[0]
+    assert nueva["estado"] == "fallida" and nueva["costo_usd"] == 0 and nueva["corrida_id"] is None
     # la misma seleccion ya leida sigue reutilizandose: no gasta generacion
     assert proponer(s, pid, doc, todas).json()["reutilizada"] is True
 

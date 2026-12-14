@@ -1729,6 +1729,38 @@ def _lector_ia_por_min(valor=None, en_produccion=None):
 _LECTOR_IA_POR_MIN = _lector_ia_por_min()
 _LECTOR_REDUCIR_SIMULTANEAS = 2     # reducciones al mismo tiempo en todo el servidor (un cuerpo de 4 MB ocupa cientos de MB)
 _LECTOR_SEMAFORO = threading.BoundedSemaphore(_LECTOR_REDUCIR_SIMULTANEAS)
+_LECTOR_MODELO_LOCK = threading.Lock()
+_LECTOR_MODELO_EN_CURSO = 0         # llamadas a Reedi en vuelo en todo el servidor (tope: LECTOR_MAX_SIMULTANEAS)
+
+
+def _lector_modelo_tomar(maximo) -> bool:
+    """Lugar para una llamada a Reedi, sin esperar: False si ya hay `maximo` en vuelo."""
+    global _LECTOR_MODELO_EN_CURSO
+    with _LECTOR_MODELO_LOCK:
+        if _LECTOR_MODELO_EN_CURSO >= maximo:
+            return False
+        _LECTOR_MODELO_EN_CURSO += 1
+        return True
+
+
+def _lector_modelo_soltar() -> None:
+    global _LECTOR_MODELO_EN_CURSO
+    with _LECTOR_MODELO_LOCK:
+        _LECTOR_MODELO_EN_CURSO = max(0, _LECTOR_MODELO_EN_CURSO - 1)
+
+
+def _lector_soltar_conexion() -> None:
+    """En PostgreSQL la conexion del pedido sale del pool mientras se espera al modelo (hasta cientos de segundos); la
+    siguiente `_get_db()` toma otra. En SQLite no se toca: soltarla la cerraria."""
+    import db_adapter  # noqa: PLC0415
+    if db_adapter.USE_PG:
+        _release_db()
+
+
+def _proyecto_existe(db, proj_id) -> bool:
+    return db.execute("SELECT 1 AS n FROM projects WHERE id = ?", (proj_id,)).fetchone() is not None
+
+
 _LECTOR_ROTULO = "texto recibido del navegador"
 _AGENTES_INVALIDAS_POR_DIA = 30  # entradas invalidas que se registran por usuario y dia; las siguientes solo reciben el 400
 
@@ -7596,6 +7628,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 print(f"[AGENTES] Error interno en el clasificador: {type(e).__name__}")
                 salida = _salida_error("error_interno", "interno", "Error interno del agente.")
+            if not _proyecto_existe(db, proj_id):     # se borro mientras el modelo contestaba: sin corrida huerfana
+                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
             cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto, salida=salida)
             self._auditar_corrida(db, user, proj_id, cid, salida.get("resultado"), salida.get("categoria_propuesta"),
                                   salida.get("uso") or {}, ip)
@@ -7661,6 +7695,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al leer la corrida."})
         if corrida is None or corrida["project_id"] != proj_id:
             return self._send_json(404, no_hay)
+        if corrida["agente"] == _ag_lector_desc.AGENTE and not self._exigir_lector(db, user, proj_id):
+            return      # las corridas de Reedi se leen con los mismos permisos que la lectura que las produjo
         return self._send_json(200, {"ok": True, "corrida": corrida, "textos": _textos_guia_agentes()})
 
     def _api_agentes_estado(self, proj_id, user):
@@ -7695,7 +7731,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "id": u["id"], "resultado": u["resultado"], "categoria_propuesta": u["categoria_propuesta"],
                     "entrada_sha256": u["entrada_sha256"], "creado_en": u["creado_en"], "decision": u["decision"]}
                 resp["topes"] = {"por_minuto": _MAX_AI_PER_MIN, "por_usuario_dia": _AI_DAILY_LIMIT_PER_USER}
-                resp["lector"] = {"permitido": autorizado(db, user, "editar_ficha", proj_id)}
+                resp["lector"] = {"permitido": autorizado(db, user, "editar_ficha", proj_id),
+                                  "lectura_habilitada": bool(config_agentes.lector_habilitado(config._IS_PROD))
+                                  and self._lector_tablas_ok()}
         except Exception as e:
             print(f"[AGENTES] Error al armar el estado: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al leer el estado de los agentes."})
@@ -8023,6 +8061,11 @@ class SyncHandler(BaseHTTPRequestHandler):
         print(f"[LECTOR] Error {donde}: {type(e).__name__}")      # nunca el mensaje: podria traer texto del manual
         return self._send_json(500, {"ok": False, "error": self._LECTOR_ERROR_INTERNO})
 
+    @staticmethod
+    def _lector_resumen_propuesta(lec) -> dict:
+        return {"id": lec["id"], "estado": lec["estado"], "creado_en": lec["creado_en"],
+                "afirmaciones": len((lec["salida"] or {}).get("afirmaciones") or [])}
+
     def _api_lector_documentos_listar(self, proj_id, user):
         """GET /api/projects/{id}/lector/documentos -- documentos registrados, textos de autorizacion y limites.
         Permisos: usar_ia, ver_proyecto, editar_ficha. Nunca devuelve texto de un manual (el servidor no lo guarda)."""
@@ -8034,9 +8077,15 @@ class SyncHandler(BaseHTTPRequestHandler):
             docs = [self._lector_con_ficha(d, en_ficha) for d in _ag_lector_docs.listar(db, proj_id)]
             for d in docs:
                 ultima = _ag_lector_lect.ultima_de_documento(db, proj_id, d["id"], "descripcion") if _ag_lector_lect.tabla_disponible() else None
-                d["ultima_propuesta"] = None if ultima is None else {
-                    "id": ultima["id"], "estado": ultima["estado"], "creado_en": ultima["creado_en"],
-                    "afirmaciones": len((ultima["salida"] or {}).get("afirmaciones") or [])}
+                d["ultima_propuesta"] = None if ultima is None else self._lector_resumen_propuesta(ultima)
+                lista = None if ultima is None else (
+                    ultima if ultima["estado"] == "lista" else _ag_lector_lect.ultima_lista_de_documento(db, proj_id, d["id"], "descripcion"))
+                d["ultima_lista"] = None if lista is None else self._lector_resumen_propuesta(lista)
+                sel = _ag_lector_sel.obtener(db, proj_id, d["id"]) if _ag_lector_sel.tabla_disponible() else None
+                largo = None if sel is None else sel.get("largo_mensaje")
+                costos = _ag_lector_lect.costos(_ag_lector_desc.AGENTE, config_agentes.modelo_de(_ag_lector_desc.AGENTE), largo) \
+                    if largo is not None else {"estimado_usd": None, "techo_usd": None}
+                d["estimado_usd"], d["techo_usd"] = costos["estimado_usd"], costos["techo_usd"]
             autores = self._ficha_autores(db, [d["autorizado_por"] for d in docs])
             resp = {"ok": True, "documentos": docs, "autores": autores,
                     "autorizacion": {"texto": _ag_lector_docs.AUTORIZACION_TEXTO, "version": _ag_lector_docs.AUTORIZACION_VERSION},
@@ -8263,7 +8312,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         _db_rollback_quiet(db)
         db.execute("BEGIN IMMEDIATE")
         try:
-            db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,))
+            if db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,)).rowcount == 0:
+                raise _ag_lector_lect.ErrorLectura("sin_acceso", "Proyecto no encontrado", estado=404)   # se borro mientras tanto
             res = funcion(db)
             db.execute("COMMIT")
             return res
@@ -8368,13 +8418,14 @@ class SyncHandler(BaseHTTPRequestHandler):
             return None
         return listo
 
-    def _lector_guardar_seleccion(self, db, user, proj_id, prep, usuario, ip, siempre_auditar):
+    def _lector_guardar_seleccion(self, db, user, proj_id, prep, usuario, ip, siempre_auditar, largo_mensaje=None):
         """Guarda la seleccion (solo ids, paginas, caracteres y huellas) y deja el evento `lector_seleccion`: siempre al
         guardar desde la pantalla de seleccion; al proponer, solo si cambio. Devuelve (seleccion, auditoria_pendiente)."""
         doc, red = prep["doc"], prep["reduccion"]
         antes = _ag_lector_sel.obtener(db, proj_id, doc["id"])
         sel = _ag_lector_sel.guardar(db, proj_id, doc["id"], huella_entrada=prep["huella_entrada"],
-                                     version_reduccion=red["version_reduccion"], secciones=prep["secciones"], usuario=usuario)
+                                     version_reduccion=red["version_reduccion"], secciones=prep["secciones"], usuario=usuario,
+                                     largo_mensaje=largo_mensaje)
         cambio = (antes is None or antes["ids"] != sel["ids"] or antes["huella_entrada"] != sel["huella_entrada"]
                   or antes["version_reduccion"] != sel["version_reduccion"])
         pendiente = False
@@ -8406,14 +8457,14 @@ class SyncHandler(BaseHTTPRequestHandler):
         if prep is None:
             return
         try:
-            sel, pendiente = self._lector_guardar_seleccion(db, user, proj_id, prep, usuario, self._get_client_ip(), True)
             mensaje = _ag_lector_desc.mensaje_usuario(prep["doc"]["codigo"], prep["paginas"])
+            sel, pendiente = self._lector_guardar_seleccion(db, user, proj_id, prep, usuario, self._get_client_ip(), True,
+                                                            largo_mensaje=len(mensaje))
             modelo = config_agentes.modelo_de(_ag_lector_desc.AGENTE)
             resp = {"ok": True,
                     "seleccion": {"ids": sel["ids"], "caracteres": sel["caracteres"], "guardada_por": sel["guardada_por"],
                                   "guardada_en": sel["guardada_en"]},
-                    "estimado_usd": _ag_lector_lect.estimado_usd(_ag_lector_desc.AGENTE, modelo, len(mensaje)),
-                    "techo_usd": _ag_lector_lect.techo_usd(_ag_lector_desc.AGENTE, modelo, len(mensaje))}
+                    **_ag_lector_lect.costos(_ag_lector_desc.AGENTE, modelo, len(mensaje))}
             if pendiente:
                 resp["auditoria_pendiente"] = True
         except _ag_lector_sel.ErrorSeleccion as e:
@@ -8426,10 +8477,19 @@ class SyncHandler(BaseHTTPRequestHandler):
         """Ultimo recurso tras una falla no prevista con la reserva tomada: se cierra como fallida cobrando la reserva
         entera (no hace nada si ya estaba cerrada). Si ni eso se puede, la reserva vence sola a los 15 minutos."""
         try:
-            _ag_lector_lect.cerrar(db, lectura_id, estado="fallida", costo_usd=reserva, corrida_id=None, salida=None)
+            return _ag_lector_lect.cerrar(db, lectura_id, estado="fallida", costo_usd=reserva, corrida_id=None, salida=None)
         except Exception as e:
             _db_rollback_quiet(db)
             print(f"[LECTOR] No se pudo cerrar la lectura {lectura_id}: {type(e).__name__}")
+            return False
+
+    def _lector_anular(self, db, lectura_id):
+        """Reserva que no llego a usarse: se borra (si no se puede, vence sola a los 15 minutos)."""
+        try:
+            _ag_lector_lect.anular(db, lectura_id)
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[LECTOR] No se pudo anular la reserva {lectura_id}: {type(e).__name__}")
 
     def _auditar_corrida_lector(self, db, user, proj_id, cid, lectura_id, salida, ip) -> bool:
         """Evento `agente_corrida` de Reedi (mismo formato que el de Gampi): que se corrio y cuanto costo. Sin texto del
@@ -8466,7 +8526,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         """POST /api/projects/{id}/lector/documentos/{doc}/proponer-descripcion {paginas, marcadores, secciones} -- lee las
         secciones elegidas con el modelo y guarda la propuesta verificada (cada afirmacion con su pagina y su cita). Nunca
         escribe en el proyecto: aceptar es otro pedido. Reserva el tope de gasto antes de llamar y lo ajusta al costo real.
-        Toda respuesta anterior a leer el cuerpo lo descarta antes. Permisos: usar_ia, ver_proyecto, editar_ficha."""
+        Toda respuesta anterior a leer el cuerpo lo descarta antes. Permisos: usar_ia, ver_proyecto, editar_ficha.
+        Orden: permisos, limites, cuerpo y seleccion, reutilizacion, proveedor, LUGAR (tope global de llamadas al modelo),
+        reserva del proyecto, cupo de generaciones, modelo. El lugar se libera siempre al terminar."""
+        lugar = {"tomado": False}
+        try:
+            return self._lector_proponer(proj_id, documento_id, user, lugar)
+        finally:
+            if lugar["tomado"]:
+                _lector_modelo_soltar()
+
+    def _lector_proponer(self, proj_id, documento_id, user, lugar):
         db = _get_db()
         if not self._exigir_lector(db, user, proj_id):
             return
@@ -8494,14 +8564,20 @@ class SyncHandler(BaseHTTPRequestHandler):
             self._descartar_cuerpo()
             return self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
                                          "error": "El tope de gasto del lector está mal configurado. Avisale a quien administra el servidor."})
+        maximo = _ag_lector_lect.max_simultaneas()
+        if maximo is None:
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "simultaneas_mal_configuradas",
+                                         "error": "El tope de lecturas simultáneas está mal configurado. Avisale a quien administra el servidor."})
         prep = self._lector_preparar(db, proj_id, documento_id, usuario, "prop")
         if prep is None:
             return
         agente = _ag_lector_desc.AGENTE
         try:
             doc, paginas, reduccion = prep["doc"], prep["paginas"], prep["reduccion"]
-            _sel, pendiente_sel = self._lector_guardar_seleccion(db, user, proj_id, prep, usuario, ip, False)
             mensaje = _ag_lector_desc.mensaje_usuario(doc["codigo"], paginas)
+            _sel, pendiente_sel = self._lector_guardar_seleccion(db, user, proj_id, prep, usuario, ip, False,
+                                                                 largo_mensaje=len(mensaje))
             huella_texto = hashlib.sha256(mensaje.encode("utf-8")).hexdigest()
             modelo = config_agentes.modelo_de(agente)
             versiones = _ag_lector_desc.versiones_vigentes(reduccion["version_reduccion"])
@@ -8514,13 +8590,44 @@ class SyncHandler(BaseHTTPRequestHandler):
                 prov = _ag_proveedor.crear_proveedor(_get_api_key(), config._IS_PROD)
             except _ag_proveedor.ErrorProveedor:
                 return self._send_json(503, {"ok": False, "reason": "sin_proveedor", "error": "Servicio de IA no disponible."})
+            # Tope global de llamadas al modelo: sin esperar y ANTES de reservar, para que un "ocupado" no reserve ni gaste cupo.
+            if not _lector_modelo_tomar(maximo):
+                return self._send_json(503, {"ok": False, "reason": "lector_ocupado",
+                                             "error": "Hay varias lecturas en curso. Esperá un momento y volvé a intentar."})
+            lugar["tomado"] = True
+            reserva = _ag_lector_lect.costos(agente, modelo, len(mensaje))["techo_usd"]
+            barridas = []
+            try:
+                lectura_id = self._lector_transaccion_proyecto(
+                    db, proj_id, lambda d: _ag_lector_lect.reservar(
+                        d, proj_id, doc["id"], tipo="descripcion", clave=clave, huella_texto=huella_texto,
+                        paginas=[p["n"] for p in paginas], caracteres=_ag_lector_sel.caracteres(paginas), modelo=modelo,
+                        versiones=versiones, reserva_usd=reserva, tope=tope, usuario=usuario, barridas=barridas))
+            except _ag_lector_lect.ErrorLectura as e:
+                if e.razon == "sin_acceso":
+                    return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                if e.razon == "tope_proyecto":      # esa transaccion si se confirmo: lo cerrado por vencido queda cerrado
+                    pendiente_sel = self._lector_auditar_barridas(db, user, proj_id, doc["id"], barridas, ip) or pendiente_sel
+                if e.razon == "lectura_en_curso":
+                    previa = _ag_lector_lect.buscar_lista(db, proj_id, clave)   # la otra pestaña pudo terminar entre medio
+                    if previa is not None:
+                        return self._lector_reutilizar(db, user, proj_id, doc["id"], previa, ip)
+                return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
+            pendiente_sel = self._lector_auditar_barridas(db, user, proj_id, doc["id"], barridas, ip) or pendiente_sel
+            # Cupo diario/mensual de generaciones: recien con la reserva hecha, asi un 409 no lo gasta. Si no alcanza, la
+            # reserva se anula (no hubo lectura) y no queda fila.
             day, month = _budget_periods()
-            exhausted = _budget_take([
-                (f"ai:user:{usuario}", day, _AI_DAILY_LIMIT_PER_USER),
-                ("ai", day, _AI_DAILY_LIMIT),
-                ("ai", month, _AI_MONTHLY_LIMIT),
-            ])
+            try:
+                exhausted = _budget_take([
+                    (f"ai:user:{usuario}", day, _AI_DAILY_LIMIT_PER_USER),
+                    ("ai", day, _AI_DAILY_LIMIT),
+                    ("ai", month, _AI_MONTHLY_LIMIT),
+                ])
+            except BaseException:
+                self._lector_anular(db, lectura_id)
+                raise
             if exhausted:
+                self._lector_anular(db, lectura_id)
                 if not _budget_take([("ai:alert", day, 1)]):
                     _send_security_alert(
                         "Tope de generaciones alcanzado",
@@ -8528,28 +8635,24 @@ class SyncHandler(BaseHTTPRequestHandler):
                         f"IP <code>{_html_mod.escape(ip)}</code>). Los pedidos siguientes se rechazan hasta que cambie el período.</p>")
                 return self._send_json(429, {"ok": False, "reason": "tope_generaciones",
                                              "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
-            reserva = _ag_lector_lect.techo_usd(agente, modelo, len(mensaje))
-            try:
-                lectura_id = self._lector_transaccion_proyecto(
-                    db, proj_id, lambda d: _ag_lector_lect.reservar(
-                        d, proj_id, doc["id"], tipo="descripcion", clave=clave, huella_texto=huella_texto,
-                        paginas=[p["n"] for p in paginas], caracteres=_ag_lector_sel.caracteres(paginas), modelo=modelo,
-                        versiones=versiones, reserva_usd=reserva, tope=tope, usuario=usuario))
-            except _ag_lector_lect.ErrorLectura as e:
-                if e.razon == "lectura_en_curso":
-                    previa = _ag_lector_lect.buscar_lista(db, proj_id, clave)   # la otra pestaña pudo terminar entre medio
-                    if previa is not None:
-                        return self._lector_reutilizar(db, user, proj_id, doc["id"], previa, ip)
-                return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
         except Exception as e:
             return self._lector_error_interno(db, e, "al preparar la propuesta")
         # Desde aca hay una reserva tomada: toda falla la cierra (cobrando la reserva) y nunca queda en curso.
+        auditada = False
         try:
-            salida = _ag_lector_desc.proponer(doc["codigo"], paginas, prov, version_reduccion=reduccion["version_reduccion"],
-                                              modelo=modelo)
+            _lector_soltar_conexion()          # PostgreSQL: la conexion no queda retenida durante la espera al modelo
+            try:
+                salida = _ag_lector_desc.proponer(doc["codigo"], paginas, prov, version_reduccion=reduccion["version_reduccion"],
+                                                  modelo=modelo)
+            finally:
+                db = _get_db()
             uso = salida.get("uso") or {}
             costo = float(uso.get("costo_usd") or 0.0)
             pendiente = bool(pendiente_sel)
+            if not _proyecto_existe(db, proj_id):
+                # el proyecto se borro mientras el modelo contestaba: sin corrida ni evento huerfanos (las lecturas se fueron con el)
+                self._lector_anular(db, lectura_id)
+                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
             try:
                 cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=usuario, entrada=mensaje,
                                              salida={**salida, "categoria_propuesta": None})
@@ -8564,6 +8667,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                                              corrida_id=cid, salida=contenido)
             if self._auditar_corrida_lector(db, user, proj_id, cid, lectura_id, salida, ip):
                 pendiente = True
+            auditada = True
             gasto = _ag_lector_lect.gasto(db, proj_id)
             base = {"lectura_id": lectura_id, "corrida_id": cid, "gasto": gasto}
             if pendiente:
@@ -8584,8 +8688,26 @@ class SyncHandler(BaseHTTPRequestHandler):
                 resp["auditoria_pendiente"] = True
             return self._send_json(200, resp)
         except Exception as e:
-            self._lector_cerrar_cobrando(db, lectura_id, reserva)
+            try:
+                db = _get_db()
+            except Exception:
+                pass
+            cobrada = self._lector_cerrar_cobrando(db, lectura_id, reserva)
+            if not auditada:
+                # el evento de la corrida no llego a dejarse: queda uno equivalente, sin texto libre ni mensajes de error
+                self._lector_auditar(db, user, proj_id, lectura_id, [("agente_corrida", (
+                    f"Corrida - de Reedi (propuesta {lectura_id}): error interno. "
+                    + (f"Se cerró como fallida y se cobró la reserva entera, USD {reserva}." if cobrada
+                       else "La lectura ya estaba cerrada o no se pudo cerrar."))) ], ip)
             return self._lector_error_interno(db, e, "al proponer la descripción")
+
+    def _lector_auditar_barridas(self, db, user, proj_id, doc_id, barridas, ip) -> bool:
+        """Un evento por cada reserva vencida que la reserva nueva cerro cobrandola entera. Solo ids y montos."""
+        if not barridas:
+            return False
+        return self._lector_auditar(db, user, proj_id, doc_id, [
+            ("lector_lectura_vencida", f"Lectura {lid} del lector vencida: se cerró como fallida y se cobró la reserva entera, USD {monto}.")
+            for lid, monto in barridas], ip)
 
     def _api_lector_lectura(self, proj_id, lectura_id, user):
         """GET /api/projects/{id}/lector/lecturas/{lectura} -- relee una propuesta guardada, sin PDF ni texto del manual.
@@ -8704,7 +8826,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             detalle = (f"Descripción del sistema aceptada desde la propuesta {lec['id']} del documento {doc2['id']}, "
                        f"código {doc2['codigo']}: {len(ids)} afirmaciones (páginas {', '.join(str(p) for p in origen['paginas'])}), "
                        f"{len(texto)} caracteres, huella {huella[:12]}, "
-                       f"{'editada por la persona' if editada else 'sin cambios'}.")
+                       f"{'editada por la persona' if editada else 'sin cambios'}. "
+                       + (f"Reemplaza una descripción de {len(actual)} caracteres, huella {_ag_proyecto.huella(actual)[:12]}."
+                          if actual else "No había descripción previa."))
             if not _auditar(db, user, "lector_descripcion_aceptada", proj_id, None, detalle, ip):
                 db.execute("ROLLBACK")   # sin auditoria no se guarda: falla cerrada
                 return self._send_json(500, {"ok": False, "error": "Error interno al guardar la descripción."})
@@ -8797,8 +8921,9 @@ class SyncHandler(BaseHTTPRequestHandler):
             db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,))
             antes = _ag_proyecto.leer_descripcion(db, proj_id)
             ahora = time.time()
-            _ag_proyecto.guardar_descripcion(db, proj_id, texto,
-                                             None if texto is None else _ag_proyecto.origen_editado(user.get("u"), ahora))
+            origen = None if texto is None else _ag_proyecto.origen_al_editar(
+                _ag_proyecto.leer_origen_descripcion(db, proj_id), texto == antes, user.get("u"), ahora)
+            _ag_proyecto.guardar_descripcion(db, proj_id, texto, origen)
             detalle = (f"Descripción del sistema: {len(texto or '')} caracteres (antes {len(antes or '')})."
                        + (f" Huella {_ag_proyecto.huella(texto)[:12]}." if texto else ""))
             if not _auditar(db, user, "proyecto_descripcion", proj_id, None, detalle, self._get_client_ip()):
@@ -8919,7 +9044,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         except Exception as e:
             print(f"[AGENTES] Error al leer la corrida: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al registrar la decisión."})
-        if corrida is None or corrida["project_id"] != proj_id:   # una corrida de otro proyecto no existe desde este
+        if corrida is None or corrida["project_id"] != proj_id or corrida["agente"] != _ag_clasificador.AGENTE:
+            # una corrida de otro proyecto, o de otro agente (Reedi no decide categorias), no existe desde aca
             return self._send_json(404, no_hay)
         if corrida["resultado"] not in ("propuesta", "requiere_humano"):
             return self._send_json(400, {"ok": False, "error": "La corrida no tiene una propuesta sobre la cual decidir."})

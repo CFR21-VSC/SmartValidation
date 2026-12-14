@@ -80,7 +80,22 @@ def leer_origen_descripcion(db, project_id: str):
         return None
     if not isinstance(origen, dict) or origen.get("tipo") not in TIPOS_ORIGEN_DESCRIPCION:
         return None
+    if "previo" in origen and not (origen["tipo"] == "editado" and _previo_valido(origen["previo"])):
+        origen = {k: v for k, v in origen.items() if k != "previo"}     # forma abierta o ajena: no se muestra
     return origen
+
+
+_RE_ID_ORIGEN = re.compile(r"[0-9a-f]{32}")
+_CLAVES_PREVIO = {"tipo", "documento", "lectura", "paginas"}
+
+
+def _previo_valido(previo) -> bool:
+    """Forma cerrada del origen que tenia el texto antes de que una persona lo editara: tipo de documento, ids y paginas."""
+    return (isinstance(previo, dict) and set(previo) == _CLAVES_PREVIO
+            and previo["tipo"] in ("documento", "documento_editado")
+            and all(isinstance(previo[k], str) and _RE_ID_ORIGEN.fullmatch(previo[k]) for k in ("documento", "lectura"))
+            and isinstance(previo["paginas"], list) and len(previo["paginas"]) <= 500
+            and all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in previo["paginas"]))
 
 
 def guardar_descripcion(db, project_id: str, texto, origen: dict | None = None) -> None:
@@ -90,6 +105,8 @@ def guardar_descripcion(db, project_id: str, texto, origen: dict | None = None) 
         origen = None
     if origen is not None and (not isinstance(origen, dict) or origen.get("tipo") not in TIPOS_ORIGEN_DESCRIPCION):
         raise ValueError("origen")
+    if origen is not None and "previo" in origen and not (origen["tipo"] == "editado" and _previo_valido(origen["previo"])):
+        raise ValueError("origen")
     crudo = None if origen is None else json.dumps(origen, ensure_ascii=False, sort_keys=True)
     db.execute("UPDATE projects SET descripcion_sistema = ?, descripcion_origen = ? WHERE id = ?",
                (texto, crudo, project_id))
@@ -97,6 +114,26 @@ def guardar_descripcion(db, project_id: str, texto, origen: dict | None = None) 
 
 def origen_editado(usuario: str, ahora: float) -> dict:
     return {"tipo": "editado", "por": usuario, "en": ahora}
+
+
+def origen_al_editar(actual, mismo_texto: bool, usuario: str, ahora: float) -> dict | None:
+    """Origen que queda tras un PUT de la descripcion. Con el mismo texto no cambia nada (puede ser None). Si cambio y venia
+    de un manual, queda `editado` con `previo` (tipo, documento, lectura, paginas: ids y numeros, nunca texto); si ya era
+    `editado` con `previo`, se conserva ese; si no, `editado` a secas."""
+    if mismo_texto:
+        return actual
+    nuevo = origen_editado(usuario, ahora)
+    if isinstance(actual, dict):
+        if actual.get("tipo") in ("documento", "documento_editado"):
+            previo = {"tipo": actual["tipo"], "documento": actual.get("documento_id"), "lectura": actual.get("lectura_id"),
+                      "paginas": actual.get("paginas")}
+        elif actual.get("tipo") == "editado":
+            previo = actual.get("previo")
+        else:
+            previo = None
+        if _previo_valido(previo):
+            nuevo["previo"] = previo
+    return nuevo
 
 
 def origen_desde_lectura(*, lectura: dict, documento: dict, ids: list, editada: bool, usuario: str, ahora: float) -> dict:

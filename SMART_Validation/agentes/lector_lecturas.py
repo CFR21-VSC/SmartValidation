@@ -78,6 +78,22 @@ def tope_usd() -> float | None:
     return numero
 
 
+MAX_SIMULTANEAS_DEFECTO = 4
+MAX_SIMULTANEAS_TOPE = 64
+
+
+def max_simultaneas() -> int | None:
+    """Llamadas a Reedi al mismo tiempo en todo el servidor: LECTOR_MAX_SIMULTANEAS (vacio = 4). Entero con solo digitos,
+    de 1 a 64; cualquier otra cosa devuelve None (quien llama no lee: 503 simultaneas_mal_configuradas)."""
+    valor = os.environ.get("LECTOR_MAX_SIMULTANEAS", "").strip()
+    if not valor:
+        return MAX_SIMULTANEAS_DEFECTO
+    if re.fullmatch(r"[0-9]{1,3}", valor, re.ASCII) is None:
+        return None
+    n = int(valor)
+    return n if 1 <= n <= MAX_SIMULTANEAS_TOPE else None
+
+
 def clave(tipo: str, huella_texto: str, versiones: dict, modelo: str, esfuerzo: str) -> str:
     base = json.dumps({"tipo": tipo, "huella_texto": huella_texto, "versiones": versiones, "modelo": modelo,
                        "esfuerzo": esfuerzo}, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -94,6 +110,12 @@ def techo_usd(agente: str, modelo: str, caracteres: int) -> float:
     """Lo que se reserva: INTENTOS_MAX llamadas, texto contado con el techo de caracteres por token y salida al maximo."""
     entrada = int(caracteres / config.CAR_POR_TOKEN_TECHO) + config.TOKENS_SISTEMA_TECHO
     return INTENTOS_MAX * config.costo_usd(modelo, entrada, config.MAX_TOKENS_SALIDA[agente])
+
+
+def costos(agente: str, modelo: str, largo_mensaje: int) -> dict:
+    """UNICA cuenta del estimado (para mostrar) y del techo (lo que se reserva) a partir del largo del mensaje que se le manda
+    al modelo. La usan la seleccion, el listado y la propuesta."""
+    return {"estimado_usd": estimado_usd(agente, modelo, largo_mensaje), "techo_usd": techo_usd(agente, modelo, largo_mensaje)}
 
 
 def _es_violacion_unica(exc: Exception) -> bool:
@@ -169,8 +191,10 @@ def _ahora(ahora) -> float:
 
 
 def reservar(db, project_id, documento_id, *, tipo, clave, huella_texto, paginas: list, caracteres: int, modelo,
-             versiones: dict, reserva_usd: float, tope: float, usuario: str, ahora: float | None = None) -> str:
-    """Toma la reserva y devuelve el id de la lectura (en_curso). Ver el encabezado del modulo."""
+             versiones: dict, reserva_usd: float, tope: float, usuario: str, ahora: float | None = None,
+             barridas: list | None = None) -> str:
+    """Toma la reserva y devuelve el id de la lectura (en_curso). Ver el encabezado del modulo. Si se pasa `barridas`, se le
+    agregan (id, monto cobrado) de las reservas vencidas que esta llamada cerro, para que quien llama las deje auditadas."""
     if tipo not in TIPOS:
         raise ValueError("tipo de lectura invalido")
     if isinstance(reserva_usd, bool) or not isinstance(reserva_usd, (int, float)) \
@@ -178,6 +202,10 @@ def reservar(db, project_id, documento_id, *, tipo, clave, huella_texto, paginas
         raise ValueError("reserva invalida")
     ahora = _ahora(ahora)
     # Una reserva en_curso vieja (el servidor se reinicio o el llamado murio) se cierra cobrando la reserva entera.
+    if barridas is not None:
+        for f in db.execute("SELECT id, reserva_usd FROM lector_lecturas WHERE project_id = ? AND estado = 'en_curso' "
+                            "AND creado_en < ?", (project_id, ahora - VENCE_EN_CURSO_S)).fetchall():
+            barridas.append((f["id"], float(f["reserva_usd"])))
     db.execute("UPDATE lector_lecturas SET estado = 'fallida', costo_usd = reserva_usd, terminado_en = ? "
                "WHERE project_id = ? AND estado = 'en_curso' AND creado_en < ?",
                (ahora, project_id, ahora - VENCE_EN_CURSO_S))
@@ -227,3 +255,17 @@ def ultima_de_documento(db, project_id: str, documento_id: str, tipo: str) -> di
         f"SELECT {_COLUMNAS} FROM lector_lecturas WHERE project_id = ? AND documento_id = ? AND tipo = ? "
         "ORDER BY creado_en DESC, id DESC LIMIT 1", (project_id, documento_id, tipo)).fetchone()
     return None if fila is None else _lectura(fila)
+
+
+def ultima_lista_de_documento(db, project_id: str, documento_id: str, tipo: str) -> dict | None:
+    """La propuesta lista mas reciente del documento, aunque haya una lectura posterior fallida o en curso."""
+    fila = db.execute(
+        f"SELECT {_COLUMNAS} FROM lector_lecturas WHERE project_id = ? AND documento_id = ? AND tipo = ? AND estado = 'lista' "
+        "ORDER BY creado_en DESC, id DESC LIMIT 1", (project_id, documento_id, tipo)).fetchone()
+    return None if fila is None else _lectura(fila)
+
+
+def anular(db, lectura_id: str) -> bool:
+    """Cierra como fallida, sin costo, una reserva que no llego a usarse (el pedido se rechazo antes de llamar al modelo).
+    No se borra: el modulo nunca borra lecturas, el libro del gasto queda completo. False si ya estaba cerrada o no existe."""
+    return cerrar(db, lectura_id, estado="fallida", costo_usd=0.0, corrida_id=None, salida=None)

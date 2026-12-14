@@ -323,7 +323,7 @@ def test_arranque_crea_tablas_del_lector_etapa2(srv_crudo, pg):
     sel = {f["column_name"] for f in pg.todos(
         "SELECT column_name FROM information_schema.columns WHERE table_name = ?", ("lector_selecciones",))}
     assert sel == {"documento_id", "project_id", "huella_entrada", "version_reduccion", "huella_reduccion",
-                   "secciones_json", "caracteres", "guardada_por", "guardada_en"}
+                   "secciones_json", "caracteres", "guardada_por", "guardada_en", "largo_mensaje"}
 
 
 def _doc_listo_pg(srv, pid, paginas):

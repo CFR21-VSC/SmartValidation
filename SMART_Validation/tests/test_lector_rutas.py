@@ -217,7 +217,8 @@ def test_listado_con_en_ficha_y_autorizacion(srv):
                             "max_documentos": 60, "codigo": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$"}
     assert set(j["documentos"][0]) == {"id", "codigo", "titulo", "version", "nombre_archivo", "paginas", "tamano_bytes",
                                        "huella_archivo", "autorizado_por", "autorizado_en", "autorizacion_version",
-                                       "retirado", "creado_en", "en_ficha", "ultima_propuesta"}
+                                       "retirado", "creado_en", "en_ficha", "ultima_propuesta", "ultima_lista",
+                                       "estimado_usd", "techo_usd"}
 
 
 @pytest.mark.parametrize("cambio,campo", [({"autorizo": False}, "autorizo"), ({"codigo": "AB"}, "codigo"),
@@ -480,7 +481,7 @@ def test_el_texto_del_manual_no_queda_en_ningun_lado(srv_canario):
 def test_el_estado_del_panel_informa_el_lector(srv):
     pid = nuevo(srv)
     e = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
-    assert e["lector"] == {"permitido": True}
+    assert e["lector"] == {"permitido": True, "lectura_habilitada": True}
     e = pedir(srv, "ana_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
     assert "lector" not in e and e["permitido"] is False
 

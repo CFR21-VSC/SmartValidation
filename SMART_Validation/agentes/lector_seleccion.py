@@ -30,11 +30,12 @@ _DDL = """CREATE TABLE IF NOT EXISTS lector_selecciones (
     secciones_json    TEXT NOT NULL,
     caracteres        INTEGER NOT NULL,
     guardada_por      TEXT NOT NULL,
-    guardada_en       REAL NOT NULL
+    guardada_en       REAL NOT NULL,
+    largo_mensaje     INTEGER
 )"""
 
 _COLUMNAS = ("documento_id, huella_entrada, version_reduccion, huella_reduccion, secciones_json, caracteres, "
-             "guardada_por, guardada_en")
+             "guardada_por, guardada_en, largo_mensaje")
 
 
 class ErrorSeleccion(Exception):
@@ -123,24 +124,43 @@ def crear_tabla(db) -> None:
             db.execute("ROLLBACK")
         except Exception:
             pass
+        return
+    # Migracion idempotente de largo_mensaje (NULL = selecciones guardadas antes de registrarlo): sondeo y, si falta, ALTER.
+    try:
+        db.execute("SELECT largo_mensaje FROM lector_selecciones LIMIT 0")
+    except Exception:
+        try:
+            db.execute("ROLLBACK")
+        except Exception:
+            pass
+        try:
+            db.execute("ALTER TABLE lector_selecciones ADD COLUMN largo_mensaje INTEGER")
+        except Exception as e:
+            _TABLA_OK = False
+            print(f"[LECTOR] no se pudo agregar largo_mensaje a lector_selecciones ({type(e).__name__})")
 
 
 def guardar(db, project_id, documento_id, *, huella_entrada: str, version_reduccion: dict, secciones: list[dict],
-            usuario: str, ahora: float | None = None) -> dict:
+            usuario: str, largo_mensaje: int | None = None, ahora: float | None = None) -> dict:
+    """`largo_mensaje`: largo del mensaje que se le manda al modelo con esta seleccion (el mismo numero con el que se calcula
+    el estimado y el techo); None si quien llama no lo sabe."""
+    if largo_mensaje is not None and (isinstance(largo_mensaje, bool) or not isinstance(largo_mensaje, int) or largo_mensaje < 0):
+        raise ValueError("largo_mensaje")
     ahora = time.time() if ahora is None else ahora
     minimas = [{"id": s["id"], "pagina_desde": s["pagina_desde"], "pagina_hasta": s["pagina_hasta"],
                 "caracteres": s["caracteres"]} for s in secciones]
     db.execute(
         "INSERT INTO lector_selecciones (documento_id, project_id, huella_entrada, version_reduccion, huella_reduccion, "
-        "secciones_json, caracteres, guardada_por, guardada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "secciones_json, caracteres, guardada_por, guardada_en, largo_mensaje) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(documento_id) DO UPDATE SET huella_entrada = excluded.huella_entrada, "
         "version_reduccion = excluded.version_reduccion, huella_reduccion = excluded.huella_reduccion, "
         "secciones_json = excluded.secciones_json, caracteres = excluded.caracteres, "
-        "guardada_por = excluded.guardada_por, guardada_en = excluded.guardada_en "
+        "guardada_por = excluded.guardada_por, guardada_en = excluded.guardada_en, "
+        "largo_mensaje = excluded.largo_mensaje "
         "WHERE lector_selecciones.project_id = excluded.project_id",
         (documento_id, project_id, huella_entrada, version_reduccion["legible"],
          version_reduccion["huella"], json.dumps(minimas, ensure_ascii=False, separators=(",", ":")),
-         sum(m["caracteres"] for m in minimas), usuario, ahora))
+         sum(m["caracteres"] for m in minimas), usuario, ahora, largo_mensaje))
     guardada = obtener(db, project_id, documento_id)
     if guardada is None:        # el documento es de otro proyecto: no se toca nada y no se revela
         raise ErrorSeleccion("documento", MSG_SIN_DOCUMENTO)
@@ -156,7 +176,8 @@ def obtener(db, project_id: str, documento_id: str) -> dict | None:
     return {"ids": [s["id"] for s in secciones], "secciones": secciones, "caracteres": fila["caracteres"],
             "huella_entrada": fila["huella_entrada"],
             "version_reduccion": {"legible": fila["version_reduccion"], "huella": fila["huella_reduccion"]},
-            "guardada_por": fila["guardada_por"], "guardada_en": fila["guardada_en"]}
+            "guardada_por": fila["guardada_por"], "guardada_en": fila["guardada_en"],
+            "largo_mensaje": fila["largo_mensaje"]}
 
 
 def vigente_para(seleccion: dict | None, huella_entrada: str, version_reduccion: dict) -> list[str] | None:
