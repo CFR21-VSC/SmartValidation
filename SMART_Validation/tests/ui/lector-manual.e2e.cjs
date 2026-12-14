@@ -108,7 +108,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     await esperar(1500);   // la pantalla de bienvenida termina de cerrarse
     ok(/No disponible/.test(await txt(p, '#agentsPanelBody .ap-nodisponible') || ''), 'agentes apagados: sigue la tarjeta «No disponible»');
     ok(await txt(p, '.ap-bloque-lector .ap-nombre') === 'Reedi' && await txt(p, '.ap-bloque-lector .ap-linea') === 'Manuales del proveedor' && await txt(p, '.ap-btn-lector') === 'Leer un manual', 'agentes apagados: el bloque «Reedi · Manuales del proveedor» con «Leer un manual»');
-    ok(/Cargá el manual del proveedor y elegí qué secciones leer\. La lectura con el agente llega en la próxima etapa\./.test(await txt(p, '.ap-lector-texto') || ''), 'texto de la tarjeta');
+    ok(/^Si tenés el manual del proveedor, Reedi propone la descripción del sistema con la página de cada dato\. Vos la corregís y la aceptás\.$/.test(await txt(p, '.ap-lector-texto') || ''), 'texto de la tarjeta (proyecto sin descripción)');
     const abrirDialogo = async () => { await p.click('.ap-btn-lector'); await p.waitForSelector('.lm-dialogo'); await hasta(() => p.locator('.lm-nuevo').count()); };
     const llenar = async (o) => {
       if (o.pdf) await p.setInputFiles('#lmArchivo', { name: o.nombre || 'manual-aurora.pdf', mimeType: 'application/pdf', buffer: o.pdf });
@@ -180,7 +180,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     const pantalla = await txt(p, '.lm-dialogo');
     ok(/texto recibido del navegador/.test(pantalla) && !/verificado/.test(pantalla), 'pantalla A: «texto recibido del navegador» y nunca «verificado»');
     ok(/MAN-LIMS v4\.2 · 14 páginas · huella [0-9a-f]{4}…[0-9a-f]{2} · cargado por \S.* el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} — huella calculada en tu navegador/.test(pantalla), 'pantalla A: cabecera del documento con huella corta y «cargado por … el …» (' + pantalla.slice(0, 220) + ')');
-    ok(/Se leerían \d+ de \d+ secciones · [\d.]+ de 60\.000 caracteres/.test(pantalla) && /La lectura con el agente se habilita en la próxima etapa\./.test(pantalla), 'pantalla A: contador y nota de la próxima etapa');
+    ok(/Se leerían \d+ de \d+ secciones · [\d.]+ de 60\.000 caracteres/.test(pantalla) && !/próxima etapa/.test(pantalla) && await p.locator('.lm-guardar-sel').count() === 1 && await p.locator('.lm-proponer').isDisabled() && /Los agentes están apagados en este sistema/.test(await txt(p, '.lm-motivo-no') || ''), 'pantalla A: contador, «Guardar selección» y «Proponer» deshabilitado con su motivo (agentes apagados)');
     const van = await txt(p, '.lm-secciones-van'), noVan = await txt(p, '.lm-descartadas');
     ok(['Descripción general', 'Requisitos de instalación', 'Usuarios y roles', 'Interfaces con otros sistemas', 'Pruebas de aceptación'].every((t) => van.includes(t)), 'pantalla A: las cinco secciones del manual están elegidas (' + van.slice(0, 160) + ')');
     ok(/Aviso legal/.test(noVan) && /Índice/.test(noVan) && /índice o legal/.test(noVan) && /Secciones que NO van \(\d+\)/.test(noVan), 'pantalla A: «Aviso legal» e «Índice» en «Secciones que NO van» con «índice o legal»');

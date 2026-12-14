@@ -5,7 +5,7 @@
    Privacidad: el PDF nunca sale del navegador; solo viaja el texto ya convertido. Todo texto que viene del PDF o del servidor
    (títulos de sección, nombre de archivo, avisos) entra por nodos de texto, nunca como HTML. Nada del manual va a la consola,
    al almacenamiento del navegador, a una dirección ni a un mensaje de error. Todo vive en memoria mientras el diálogo está abierto
-   y se descarta al cerrarlo; la selección de secciones no se guarda en esta etapa.
+   y se descarta al cerrarlo. Al servidor solo viajan los ids de las secciones elegidas junto con el texto del manual (en el cuerpo del pedido).
 
    Las funciones puras (validación, cuerpos de los pedidos, selección, textos) son `function nombre(...)` sin constantes externas
    para poder probarlas aisladas (tests/ui/lector-logica.test.cjs). */
@@ -190,8 +190,160 @@
         return dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + '/' + f.getFullYear() + ' ' + dos(f.getHours()) + ':' + dos(f.getMinutes());
     }
 
+    // ── Propuesta de descripción: funciones puras ─────────────────────────
+
+    /** «1.234,50» (miles con punto, decimales con coma). */
+    function formatoUsd(n, decimales) {
+        const v = Number(n);
+        if (!isFinite(v)) return '';
+        const partes = Math.abs(v).toFixed(decimales).split('.');
+        let miles = '';
+        const e = partes[0];
+        for (let i = 0; i < e.length; i++) {
+            if (i > 0 && (e.length - i) % 3 === 0) miles += '.';
+            miles += e.charAt(i);
+        }
+        return (v < 0 ? '-' : '') + miles + (partes.length > 1 ? ',' + partes[1] : '');
+    }
+
+    /** USD esperados de una lectura de `caracteres` según `lectura.estimacion` (la que manda el servidor); 3 decimales. null sin datos. */
+    function costoEstimado(caracteres, lectura) {
+        const e = lectura && lectura.estimacion;
+        if (!e || !(e.car_por_token > 0) || typeof e.tokens_sistema !== 'number' || typeof e.tokens_salida !== 'number'
+            || typeof e.precio_entrada !== 'number' || typeof e.precio_salida !== 'number') return null;
+        const entrada = Math.floor((Number(caracteres) || 0) / e.car_por_token) + e.tokens_sistema;
+        const usd = (entrada * e.precio_entrada + e.tokens_salida * e.precio_salida) / 1000000;
+        return Math.round(usd * 1000) / 1000;
+    }
+
+    /** «Proponer la descripción cuesta ≈ USD 0,08 · saldo del proyecto USD 4,80 de 5». Sin estimación, vacío. */
+    function textoCosto(caracteres, lectura) {
+        const c = costoEstimado(caracteres, lectura);
+        if (c === null) return '';
+        let t = 'Proponer la descripción cuesta ≈ USD ' + formatoUsd(c, 2);
+        if (typeof lectura.saldo_usd === 'number' && typeof lectura.tope_usd === 'number') {
+            t += ' · saldo del proyecto USD ' + formatoUsd(lectura.saldo_usd, 2) + ' de ' + String(lectura.tope_usd).replace('.', ',');
+        }
+        return t;
+    }
+
+    /** {ok, motivo}: si se puede pedir la propuesta ahora y, si no, por qué (texto fijo). */
+    function puedeProponer(lectura, caracteres) {
+        if (!lectura) return { ok: false, motivo: 'No se pudo saber si Reedi está disponible. Volvé a la lista y reintentá.' };
+        if (lectura.motivo_no === 'apagado') return { ok: false, motivo: 'Los agentes están apagados en este sistema. Pedile a quien administra que los encienda.' };
+        if (lectura.motivo_no === 'sin_clave') return { ok: false, motivo: 'Falta la clave del servicio de inteligencia artificial. Pedile a quien administra que la cargue.' };
+        if (lectura.motivo_no === 'lector_no_habilitado') return { ok: false, motivo: 'La lectura de manuales no está habilitada en este sistema.' };
+        if (lectura.motivo_no === 'tope_mal_configurado') return { ok: false, motivo: 'El tope de gasto del proyecto está mal configurado. Pedile a quien administra que lo corrija.' };
+        if (lectura.encendido === false || lectura.habilitada === false) return { ok: false, motivo: 'La lectura de manuales no está habilitada en este sistema.' };
+        if (!(caracteres > 0)) return { ok: false, motivo: 'Elegí al menos una sección con texto para leer.' };
+        const costo = costoEstimado(caracteres, lectura);
+        if (typeof lectura.saldo_usd === 'number' && costo !== null && lectura.saldo_usd < costo) return { ok: false, motivo: 'El saldo del proyecto no alcanza para esta lectura.' };
+        return { ok: true, motivo: '' };
+    }
+
+    /** Cuerpo de las rutas de selección y propuesta: lo mismo que la reducción más los ids elegidos, en el orden del documento. */
+    function cuerpoSeleccion(conv, elegidas, secciones) {
+        const lista = Array.isArray(secciones) ? secciones : [];
+        const ids = [];
+        for (let i = 0; i < lista.length; i++) if (elegidas.has(lista[i].id)) ids.push(lista[i].id);
+        return { paginas: conv.paginas, marcadores: conv.marcadores, secciones: ids };
+    }
+
+    /** Ids con los que arranca la pantalla: la selección guardada (si vino) o la sugerida, más las que siempre van. En orden del documento. */
+    function seleccionInicial(secciones, guardada) {
+        const lista = Array.isArray(secciones) ? secciones : [];
+        const usarGuardada = Array.isArray(guardada);
+        return lista.filter(function (s) {
+            if (s.siempre) return true;
+            return usarGuardada ? guardada.indexOf(s.id) !== -1 : !!s.elegida;
+        }).map(function (s) { return s.id; });
+    }
+
+    /** Las afirmaciones por apartado, en el orden fijo de la descripción (los tres, aunque alguno quede vacío). */
+    function agruparPorApartado(afirmaciones) {
+        const orden = [['que_hace', 'Qué hace'], ['como_se_usa', 'Cómo se usa'], ['si_falla', 'Si falla']];
+        const lista = Array.isArray(afirmaciones) ? afirmaciones : [];
+        return orden.map(function (o) {
+            return { apartado: o[0], rotulo: o[1], afirmaciones: lista.filter(function (a) { return a && a.apartado === o[0]; }) };
+        });
+    }
+
+    /** Mismo texto que agentes/lector_descripcion.componer: un párrafo por apartado, cada frase con su código y página. */
+    function componerDescripcion(marcadas, codigo) {
+        const orden = [['que_hace', 'Qué hace'], ['como_se_usa', 'Cómo se usa'], ['si_falla', 'Si falla']];
+        const lista = Array.isArray(marcadas) ? marcadas : [];
+        const parrafos = [];
+        orden.forEach(function (o) {
+            const frases = [];
+            lista.forEach(function (a) {
+                if (a.apartado !== o[0]) return;
+                const t = a.texto.endsWith('.') ? a.texto.slice(0, -1) : a.texto;
+                frases.push(t + ' (' + codigo + ', p. ' + a.pagina + ').');
+            });
+            if (frases.length) parrafos.push(o[1] + ': ' + frases.join(' '));
+        });
+        return parrafos.join('\n\n');
+    }
+
+    /** Cuerpo exacto de POST …/aceptar-descripcion. shaVista = huella de la descripción que se vio (null = no había). */
+    function cuerpoAceptar(ids, texto, shaVista, reemplazar) {
+        return { afirmaciones: ids, texto: texto, descripcion_vista_sha256: typeof shaVista === 'string' ? shaVista : null, reemplazar: reemplazar === true };
+    }
+
+    function textoDescartadas(descartadas) {
+        let n = 0;
+        if (descartadas && typeof descartadas === 'object') Object.keys(descartadas).forEach(function (k) { if (typeof descartadas[k] === 'number' && descartadas[k] > 0) n += descartadas[k]; });
+        if (n === 0) return '';
+        return (n === 1 ? 'Se descartó 1 afirmación' : 'Se descartaron ' + n + ' afirmaciones') + ' porque su cita no estaba en la página indicada.';
+    }
+
+    function textoAlerta(alerta) {
+        return 'El manual trae texto que parece una orden para el agente (p. ' + alerta.pagina + '): «' + alerta.cita + '». Revisá la propuesta con más cuidado.';
+    }
+
+    /** Frase del contador de la descripción: la misma que usa el panel de Agentes. */
+    function textoContadorDescripcion(n, min, max) {
+        if (n > max) return 'Sobran ' + (n - max) + ': el máximo es ' + max;
+        if (n < min) return 'Faltan ' + (min - n) + ' para el mínimo de ' + min;
+        return n + ' caracteres (máximo ' + max + ')';
+    }
+
+    /** Caracteres sin los espacios de los extremos, como los cuenta el servidor. */
+    function contarRecortado(texto) {
+        return Array.from(String(texto === null || texto === undefined ? '' : texto).trim()).length;
+    }
+
+    /** Texto para quien usa la pantalla ante lo que contestó el servidor al proponer o aceptar la descripción (null = sin respuesta). */
+    function mensajePropuesta(status, data) {
+        const d = data && typeof data === 'object' ? data : {};
+        const r = d.reason;
+        if (status === null || status === undefined) return 'La lectura tardó más de lo esperado o se cortó la conexión. Mirá en la lista de manuales si quedó una propuesta antes de pedirla de nuevo.';
+        if (status === 409) {
+            if (r === 'lectura_en_curso') return 'Ya hay una lectura de estas secciones en curso, tal vez en otra pestaña o de otra persona. Esperá a que termine y abrí la lista de manuales.';
+            if (r === 'tope_proyecto') return 'Este proyecto llegó al tope de gasto en lecturas. No se puede pedir otra por ahora.';
+            if (r === 'lectura_vencida') return 'La lectura tardó demasiado y se cerró sola. No se muestra nada de ella. Probá de nuevo.';
+            if (r === 'descripcion_cambio') return 'Alguien cambió la descripción del proyecto mientras revisabas la propuesta. No se guardó nada. Cerrá esta pantalla y abrí la propuesta de nuevo para ver la descripción actual.';
+            if (r === 'requiere_confirmacion') return 'El proyecto ya tiene una descripción. Marcá «Reemplazar la descripción actual» para guardar esta.';
+        }
+        if (status === 422) {
+            if (r === 'sin_afirmaciones') return 'Reedi no encontró en las secciones elegidas datos para armar la descripción. Probá con otras secciones.';
+            if (r === 'error_contrato') return 'Reedi no devolvió una respuesta válida. Lo gastado cuenta para el tope del proyecto. Probá de nuevo.';
+        }
+        if (status === 429 && r === 'tope_generaciones') return 'Se alcanzó el tope de lecturas con el servicio de inteligencia artificial por hoy. Probá más tarde.';
+        if (status === 502) return 'El servicio de inteligencia artificial no pudo completar la lectura. Lo gastado cuenta para el tope del proyecto.';
+        if (status === 503) {
+            if (r === 'sin_proveedor') return 'Falta la clave del servicio de inteligencia artificial. Pedile a quien administra que la cargue.';
+            if (r === 'tope_mal_configurado') return 'El tope de gasto del proyecto está mal configurado. Pedile a quien administra que lo corrija.';
+            if (r === 'agentes_apagados') return 'Los agentes están apagados en este sistema. Pedile a quien administra que los encienda.';
+            if (r === 'lector_no_habilitado') return 'La lectura de manuales no está habilitada en este sistema.';
+            return typeof d.error === 'string' && d.error ? d.error : 'Por ahora no se puede usar. Probá de nuevo más tarde.';
+        }
+        return mensajeLector(status, data);
+    }
+
     // ── Diálogo ───────────────────────────────────────────────────────────
 
+    const TOPE_PROPUESTA_MS = 300000;
     const TOPE_CUERPO_BYTES = 4 * 1024 * 1024;     // mismo tope que el servidor para el texto del manual
     const TOPE_REDUCCION_MS = 120000;
     const MSG_REDUCCION_VENCIDA = 'La reducción tardó más de lo esperado. Volvé a elegir el archivo y probá de nuevo.';
@@ -261,7 +413,7 @@
         else if (!ev.shiftKey && document.activeElement === ultimo) { ev.preventDefault(); primero.focus(); }
     }
 
-    function abrir(projectId) {
+    function abrir(projectId, opciones) {
         if (S) { S.dialogo.focus(); return; }
         if (!projectId) { notificar('Elegí un proyecto', 'warning'); return; }
         const velo = el('div', 'lm-velo');
@@ -280,7 +432,7 @@
         dialogo.appendChild(cuerpo);
         velo.appendChild(dialogo);
         S = { pid: projectId, velo: velo, dialogo: dialogo, cuerpo: cuerpo, opener: document.activeElement, teclas: alTeclear,
-            datos: null, ocupado: false, notaAuditoria: null, form: { archivo: null, codigo: '', titulo: '', version: '', motivo: '', autorizo: false }, red: null };
+            objetivo: opciones && opciones.objetivo === 'descripcion' ? 'descripcion' : null, datos: null, ocupado: false, notaAuditoria: null, form: { archivo: null, codigo: '', titulo: '', version: '', motivo: '', autorizo: false }, red: null };
         document.addEventListener('keydown', S.teclas, true);
         document.body.appendChild(velo);
         dialogo.focus();
@@ -352,6 +504,7 @@
     function vistaLista(aviso) {
         const d = S.datos, nodos = [];
         if (aviso) nodos.push(nodoAviso(aviso));
+        if (S.objetivo === 'descripcion') nodos.push(el('p', 'lm-nota lm-objetivo', 'Elegí el manual del que Reedi va a proponer la descripción del sistema, o cargá uno nuevo.'));
         nodos.push(el('p', 'lm-nota', 'Datos y huella recibidos del navegador; el servidor no vio el PDF.'));
         const docs = Array.isArray(d.documentos) ? d.documentos : [];
         if (!docs.length) nodos.push(el('p', 'lm-vacio', 'Todavía no se cargó ningún manual en este proyecto.'));
@@ -368,6 +521,9 @@
                 li.appendChild(el('p', 'lm-nota', 'Documento retirado.'));
             } else if (doc.en_ficha) {
                 fila.appendChild(boton('Elegir secciones', 'lm-btn-secundario lm-elegir', function () { pedirArchivoYReducir(doc); }));
+                if (doc.ultima_propuesta && doc.ultima_propuesta.estado === 'lista') {
+                    fila.appendChild(boton('Ver la última propuesta', 'lm-btn-secundario lm-ver-propuesta', function () { verUltimaPropuesta(doc); }));
+                }
             } else {
                 li.appendChild(el('p', 'lm-aviso-ficha', 'Falta el alta en «Documentos del cliente» de la ficha'));
                 fila.appendChild(boton('Dar de alta en la ficha', 'lm-btn-secundario lm-alta-ficha', function () { vistaMotivo(doc); }));
@@ -598,8 +754,8 @@
             if (esOk(lista)) mia.datos = lista.data;
         }
         mia.ocupado = false;
-        mia.red = { doc: doc, data: r.data, elegidas: new Set(r.data.secciones.filter(function (s) { return s.elegida || s.siempre; }).map(function (s) { return s.id; })) };
-        vistaSecciones();
+        mia.red = { doc: doc, data: r.data, conv: conv, ocupado: false, elegidas: new Set(seleccionInicial(r.data.secciones, r.data.seleccion_guardada)) };
+        vistaSecciones(null);
     }
 
     // Documento ya registrado: se pide el mismo PDF, se compara y se reduce.
@@ -676,14 +832,17 @@
         return li;
     }
 
-    function vistaSecciones() {
+    function vistaSecciones(aviso) {
         const R = S.red, d = R.data, doc = R.doc, secs = d.secciones, tope = d.tope_caracteres;
+        const lectura = S.datos && S.datos.lectura ? S.datos.lectura : null;
         const nodos = [];
+        if (aviso) nodos.push(nodoAviso(aviso));
         nodos.push(el('p', 'lm-cab-doc', cabeceraDocumento(doc) + ' · ' + textoCarga(doc, S.datos && S.datos.autores) + ' — huella calculada en tu navegador; texto recibido del navegador, el servidor no vio el PDF'));
         const contador = el('p', 'lm-contador');
         contador.setAttribute('role', 'status');
         nodos.push(contador);
-        nodos.push(el('p', 'lm-nota', 'La lectura con el agente se habilita en la próxima etapa.'));
+        const costo = el('p', 'lm-costo');
+        nodos.push(costo);
         const aTope = el('p', 'lm-aviso lm-aviso-tope');
         aTope.setAttribute('role', 'alert');
         aTope.hidden = true;
@@ -693,10 +852,22 @@
         const sinTexto = listaDePaginasSinTexto(d.paginas_sin_texto);
         if (sinTexto) nodos.push(el('p', 'lm-aviso-lectura lm-sin-texto', sinTexto));
 
+        const btnGuardar = boton('Guardar selección', 'lm-btn-secundario lm-guardar-sel', function () { guardarSeleccion(S); });
+        const btnProponer = boton('Proponer la descripción', 'lm-btn-primario lm-proponer', function () { proponerDescripcion(S); });
+        const motivoNo = el('p', 'lm-nota lm-motivo-no');
+        const avisoAccion = el('div', 'lm-zona-aviso');   // el aviso de guardar se dibuja acá solo cuando hay algo que decir
+        R.ui = { aviso: avisoAccion, refrescar: null };
         const actualizar = function () {
             const e = estadoSeleccion(secs, R.elegidas, tope);
             contador.textContent = 'Se leerían ' + e.n + ' de ' + e.total + ' secciones · ' + formatoMiles(e.caracteres) + ' de ' + formatoMiles(tope) + ' caracteres';
+            costo.textContent = textoCosto(e.caracteres, lectura);
+            const p = puedeProponer(lectura, e.caracteres);
+            btnProponer.disabled = !p.ok || R.ocupado;
+            btnGuardar.disabled = R.ocupado || e.n === 0;
+            motivoNo.textContent = p.ok ? '' : p.motivo;
+            motivoNo.hidden = p.ok;
         };
+        R.ui.refrescar = actualizar;
         const estado = {
             elegidas: R.elegidas,
             alCambiar: function (s, casilla) {
@@ -713,11 +884,12 @@
                 }
                 aTope.hidden = true;
                 aTope.textContent = '';
+                avisoAccion.replaceChildren();
                 actualizar();
             }
         };
-        const van = secs.filter(function (s) { return s.elegida || s.siempre; });
-        const noVan = secs.filter(function (s) { return !(s.elegida || s.siempre); });
+        const van = secs.filter(function (s) { return s.elegida || s.siempre || R.elegidas.has(s.id); });
+        const noVan = secs.filter(function (s) { return !(s.elegida || s.siempre || R.elegidas.has(s.id)); });
         const ulVan = el('ul', 'lm-secciones lm-secciones-van');
         van.forEach(function (s) { ulVan.appendChild(filaSeccion(s, estado)); });
         nodos.push(ulVan);
@@ -730,11 +902,262 @@
             det.appendChild(ulNo);
             nodos.push(det);
         }
+        nodos.push(avisoAccion);
         const fila = el('div', 'lm-fila');
+        fila.appendChild(btnGuardar);
+        fila.appendChild(btnProponer);
         fila.appendChild(boton('Volver a la lista', 'lm-btn-secundario lm-volver', function () { S.red = null; irALista(null); }));
         nodos.push(fila);
+        nodos.push(motivoNo);
         mostrar(nodos);
         actualizar();
+    }
+
+    function ocuparSeleccion(mia, valor) {
+        mia.red.ocupado = valor;
+        if (mia.red.ui && mia.red.ui.refrescar) mia.red.ui.refrescar();
+    }
+
+    function avisarEnSeleccion(mia, texto) {
+        const u = mia.red && mia.red.ui;
+        if (!u || !u.aviso.isConnected) return;
+        u.aviso.replaceChildren();
+        if (texto) u.aviso.appendChild(nodoAviso(texto));
+    }
+
+    async function guardarSeleccion(mia) {
+        const R = mia && mia.red;
+        if (!R || R.ocupado) return;
+        ocuparSeleccion(mia, true);
+        avisarEnSeleccion(mia, '');
+        const r = await pedir(mia.pid, 'POST', '/lector/documentos/' + encodeURIComponent(R.doc.id) + '/seleccion', cuerpoSeleccion(R.conv, R.elegidas, R.data.secciones), TOPE_REDUCCION_MS);
+        if (S !== mia || mia.red !== R) return;
+        ocuparSeleccion(mia, false);
+        if (esOk(r)) {
+            notificar('La selección de secciones quedó guardada.', 'success');
+            if (r.data.auditoria_pendiente === true) avisarEnSeleccion(mia, AVISO_AUDITORIA_PENDIENTE);
+            return;
+        }
+        avisarEnSeleccion(mia, r === null ? 'No se pudo guardar la selección: no hay conexión con el servidor o venció la sesión.' : mensajeLector(estadoDe(r), datosDe(r)));
+    }
+
+    /** Pide la propuesta con el mismo cuerpo de la reducción. Un segundo clic no hace nada mientras el primero espera. */
+    async function proponerDescripcion(mia) {
+        const R = mia && mia.red;
+        if (!R || R.ocupado) return;
+        const lectura = mia.datos && mia.datos.lectura ? mia.datos.lectura : null;
+        const e = estadoSeleccion(R.data.secciones, R.elegidas, R.data.tope_caracteres);
+        if (!puedeProponer(lectura, e.caracteres).ok) return;
+        R.ocupado = true;                          // antes de cualquier espera
+        const p = el('p', 'lm-estado lm-leyendo', 'Reedi está leyendo las secciones elegidas…');
+        p.setAttribute('role', 'status');
+        const barra = el('progress', 'lm-progreso');
+        mostrar([p, barra]);
+        const r = await pedir(mia.pid, 'POST', '/lector/documentos/' + encodeURIComponent(R.doc.id) + '/proponer-descripcion', cuerpoSeleccion(R.conv, R.elegidas, R.data.secciones), TOPE_PROPUESTA_MS);
+        if (S !== mia || mia.red !== R) return;
+        R.ocupado = false;
+        const lista = await pedir(mia.pid, 'GET', '/lector/documentos');      // el saldo cambió: se trae de nuevo
+        if (S !== mia || mia.red !== R) return;
+        if (esOk(lista)) { mia.datos = lista.data; avisarManuales(mia.pid, lista.data.documentos); }
+        if (esOk(r) && r.data.lectura) {
+            abrirPropuesta(mia, r.data.lectura, R.doc, (mia.datos && mia.datos.autores) || {}, {
+                reutilizada: r.data.reutilizada === true, auditoria: r.data.auditoria_pendiente === true,
+                volver: function () { vistaSecciones(null); } });
+            return;
+        }
+        vistaSecciones(mensajePropuesta(estadoDe(r), datosDe(r)));
+    }
+
+    async function verUltimaPropuesta(doc) {
+        const mia = S;
+        if (!mia || mia.ocupado || !doc.ultima_propuesta) return;
+        mia.ocupado = true;
+        mostrar([el('p', 'lm-estado', 'Abriendo la propuesta…')]);
+        const r = await pedir(mia.pid, 'GET', '/lector/lecturas/' + encodeURIComponent(doc.ultima_propuesta.id));
+        if (S !== mia) return;
+        mia.ocupado = false;
+        if (!esOk(r) || !r.data.lectura) { irALista(mensajeLector(estadoDe(r), datosDe(r))); return; }
+        abrirPropuesta(mia, r.data.lectura, r.data.documento || doc, r.data.autores || {}, { reutilizada: false, auditoria: false, volver: function () { irALista(null); } });
+    }
+
+    // ── Vista de la propuesta de Reedi ────────────────────────────────────
+
+    /** Trae la huella de la descripción que se está viendo (para no pisar un cambio ajeno) y dibuja la propuesta. */
+    async function abrirPropuesta(mia, lectura, doc, autores, opc) {
+        mostrar([el('p', 'lm-estado', 'Abriendo la propuesta…')]);
+        const e = await pedir(mia.pid, 'GET', '/agentes/estado');
+        if (S !== mia) return;
+        const desc = esOk(e) && e.data.descripcion && typeof e.data.descripcion === 'object' ? e.data.descripcion : null;
+        const P = {
+            lectura: lectura, doc: doc, autores: autores, opc: opc,
+            afirmaciones: lectura && lectura.salida && Array.isArray(lectura.salida.afirmaciones) ? lectura.salida.afirmaciones : [],
+            marcadas: new Set(), puedeAceptar: !!desc, ocupado: false, armado: false, desactualizada: false,
+            sha: desc ? (typeof desc.sha256 === 'string' ? desc.sha256 : null) : null,
+            hayDescripcion: !!desc && desc.presente === true,
+            min: desc && typeof desc.minimo === 'number' ? desc.minimo : 200, max: desc && typeof desc.maximo === 'number' ? desc.maximo : 8000
+        };
+        mia.prop = P;
+        vistaPropuesta(mia);
+    }
+
+    function filaAfirmacion(a, P, alCambiar) {
+        const li = el('li', 'lm-afirmacion');
+        li.setAttribute('data-id', a.id);
+        const l = el('label', 'lm-af-etiqueta');
+        const c = el('input', 'lm-af-casilla');
+        c.type = 'checkbox';
+        c.checked = false;                         // cada afirmación arranca sin marcar
+        c.setAttribute('data-id', a.id);
+        c.addEventListener('change', function () {
+            if (c.checked) P.marcadas.add(a.id); else P.marcadas.delete(a.id);
+            alCambiar();
+        });
+        l.appendChild(c);
+        l.appendChild(el('span', 'lm-af-texto', a.texto));
+        li.appendChild(l);
+        const lado = el('div', 'lm-af-lado');
+        lado.appendChild(el('span', 'lm-af-pagina', 'p. ' + a.pagina));
+        lado.appendChild(el('span', 'lm-af-cita', '«' + a.cita + '»'));
+        li.appendChild(lado);
+        return li;
+    }
+
+    function vistaPropuesta(mia) {
+        const P = mia.prop, sal = (P.lectura && P.lectura.salida) || {};
+        const nodos = [];
+        if (P.opc && P.opc.reutilizada) nodos.push(el('p', 'lm-nota lm-reutilizada', 'Esta propuesta ya estaba hecha con las mismas secciones: no se gastó de nuevo.'));
+        if (P.opc && P.opc.auditoria) nodos.push(el('p', 'lm-nota', AVISO_AUDITORIA_PENDIENTE));
+        nodos.push(el('p', 'lm-cab-doc', cabeceraDocumento(P.doc)));
+        nodos.push(el('p', 'lm-rotulo-manual', 'Según el texto del manual ' + textoCarga(P.doc, P.autores) + ' (texto recibido del navegador; el servidor no vio el PDF).'));
+        nodos.push(el('p', 'lm-nota', 'Reedi propone; vos decidís. Revisá cada afirmación con su cita: marcá solo las que el manual respalda.'));
+        (Array.isArray(sal.alertas) ? sal.alertas : []).forEach(function (al) {
+            const a = el('p', 'lm-aviso lm-alerta', textoAlerta(al));
+            a.setAttribute('role', 'alert');
+            nodos.push(a);
+        });
+        const desc = textoDescartadas(sal.descartadas);
+        if (desc) nodos.push(el('p', 'lm-aviso-lectura lm-descartadas-prop', desc));
+        if (!P.puedeAceptar) nodos.push(nodoAviso('No se pudo leer la descripción actual del proyecto, así que por ahora no se puede aceptar. Volvé a abrir la propuesta.'));
+
+        const botonArmar = boton('Armar la descripción con las marcadas', 'lm-btn-primario lm-armar', function () { armarDescripcion(mia); });
+        const alCambiar = function () {
+            botonArmar.disabled = P.marcadas.size === 0 || !P.puedeAceptar;
+            if (P.armado) { P.desactualizada = true; ponerAvisoDesactualizada(mia); refrescarGuardar(mia); }
+        };
+        const noDice = Array.isArray(sal.no_dice) ? sal.no_dice : [];
+        agruparPorApartado(P.afirmaciones).forEach(function (g) {
+            const sec = el('section', 'lm-apartado');
+            sec.setAttribute('data-apartado', g.apartado);
+            sec.appendChild(el('h3', 'lm-apartado-titulo', g.rotulo));
+            if (g.afirmaciones.length) {
+                const ul = el('ul', 'lm-afirmaciones');
+                g.afirmaciones.forEach(function (a) { ul.appendChild(filaAfirmacion(a, P, alCambiar)); });
+                sec.appendChild(ul);
+            } else if (noDice.indexOf(g.apartado) !== -1) {
+                sec.appendChild(el('p', 'lm-nota lm-no-dice', 'El manual no dice «' + g.rotulo + '»: completalo vos.'));
+            }
+            if (g.apartado === 'si_falla') sec.appendChild(el('p', 'lm-nota lm-si-falla-nota', 'El impacto de una falla en el proceso GxP lo escribís vos: el manual no lo sabe.'));
+            nodos.push(sec);
+        });
+        const fila = el('div', 'lm-fila');
+        fila.appendChild(botonArmar);
+        fila.appendChild(boton('Volver', 'lm-btn-secundario lm-volver-prop', function () { mia.prop = null; if (P.opc && typeof P.opc.volver === 'function') P.opc.volver(); else irALista(null); }));
+        nodos.push(fila);
+        const redaccion = el('div', 'lm-redaccion');
+        redaccion.hidden = true;
+        P.redaccion = redaccion;
+        nodos.push(redaccion);
+        mostrar(nodos);
+        botonArmar.disabled = true;
+    }
+
+    function ponerAvisoDesactualizada(mia) {
+        const P = mia.prop;
+        if (P && P.nodoDesactualizada) P.nodoDesactualizada.hidden = !P.desactualizada;
+    }
+
+    function refrescarGuardar(mia) {
+        const P = mia.prop;
+        if (!P || !P.ui) return;
+        const n = contarRecortado(P.ui.area.value);
+        P.ui.contador.textContent = textoContadorDescripcion(n, P.min, P.max);
+        P.ui.contador.classList.toggle('lm-contador-mal', n > P.max);
+        const confirmado = !P.hayDescripcion || P.ui.reemplazar.checked;
+        P.ui.guardar.disabled = P.ocupado || P.desactualizada || n < P.min || n > P.max || !confirmado;
+    }
+
+    /** Arma el texto con las afirmaciones marcadas (en el orden de la propuesta) y lo deja editable. */
+    function armarDescripcion(mia) {
+        const P = mia.prop;
+        if (!P || !P.puedeAceptar || P.marcadas.size === 0) return;
+        const marcadas = P.afirmaciones.filter(function (a) { return P.marcadas.has(a.id); });
+        const texto = componerDescripcion(marcadas, P.doc.codigo);
+        P.armado = true;
+        P.desactualizada = false;
+        const caja = P.redaccion;
+        const nodos = [];
+        nodos.push(el('h3', 'lm-apartado-titulo', 'Descripción del sistema'));
+        nodos.push(el('p', 'lm-nota', 'Corregila y completala si hace falta: es tu texto. Lo que no esté en el manual (por ejemplo el impacto de una falla) lo escribís vos.'));
+        const area = el('textarea', 'lm-input lm-desc-area');
+        area.id = 'lmDescripcion';
+        area.rows = 10;
+        area.setAttribute('aria-label', 'Descripción del sistema');
+        area.value = texto;
+        nodos.push(area);
+        const contador = el('div', 'lm-desc-contador');
+        contador.setAttribute('aria-live', 'polite');
+        nodos.push(contador);
+        const desact = el('p', 'lm-aviso lm-desactualizada', 'Cambiaste las afirmaciones marcadas: armá la descripción de nuevo (se pierden las correcciones que hayas hecho en el texto).');
+        desact.hidden = true;
+        P.nodoDesactualizada = desact;
+        nodos.push(desact);
+        const reemplazar = el('input', 'lm-casilla lm-reemplazar');
+        reemplazar.type = 'checkbox';
+        reemplazar.id = 'lmReemplazar';
+        if (P.hayDescripcion) {
+            const l = el('label', 'lm-rotulo-casilla');
+            l.setAttribute('for', 'lmReemplazar');
+            l.appendChild(reemplazar);
+            l.appendChild(el('span', 'lm-texto-casilla', 'Reemplazar la descripción actual'));
+            nodos.push(l);
+        }
+        const avisoGuardar = el('p', 'lm-aviso lm-aviso-guardar');
+        avisoGuardar.setAttribute('role', 'alert');
+        avisoGuardar.hidden = true;
+        nodos.push(avisoGuardar);
+        const guardar = boton('Guardar como descripción del proyecto', 'lm-btn-primario lm-guardar-desc', function () { guardarDescripcion(mia); });
+        const fila = el('div', 'lm-fila');
+        fila.appendChild(guardar);
+        nodos.push(fila);
+        caja.replaceChildren.apply(caja, nodos);
+        caja.hidden = false;
+        P.ui = { area: area, contador: contador, reemplazar: reemplazar, guardar: guardar, aviso: avisoGuardar };
+        area.addEventListener('input', function () { refrescarGuardar(mia); });
+        reemplazar.addEventListener('change', function () { refrescarGuardar(mia); });
+        refrescarGuardar(mia);
+        area.focus();
+    }
+
+    async function guardarDescripcion(mia) {
+        const P = mia.prop;
+        if (!P || !P.ui || P.ocupado || P.ui.guardar.disabled) return;
+        const ids = P.afirmaciones.filter(function (a) { return P.marcadas.has(a.id); }).map(function (a) { return a.id; });
+        P.ocupado = true;
+        P.ui.aviso.hidden = true;
+        refrescarGuardar(mia);
+        const cuerpo = cuerpoAceptar(ids, P.ui.area.value, P.sha, P.hayDescripcion && P.ui.reemplazar.checked);
+        const r = await pedir(mia.pid, 'POST', '/lector/lecturas/' + encodeURIComponent(P.lectura.id) + '/aceptar-descripcion', cuerpo, TOPE_REDUCCION_MS);
+        if (S !== mia || mia.prop !== P) return;
+        P.ocupado = false;
+        if (esOk(r)) {
+            notificar('La descripción quedó guardada en el proyecto.' + (r.data.auditoria_pendiente === true ? ' ' + AVISO_AUDITORIA_PENDIENTE : ''), 'success');
+            if (window.AgentsPanel && typeof window.AgentsPanel.refresh === 'function') window.AgentsPanel.refresh();
+            cerrar();
+            return;
+        }
+        P.ui.aviso.textContent = r === null ? 'No se pudo guardar: no hay conexión con el servidor o venció la sesión. Probá de nuevo.' : mensajePropuesta(estadoDe(r), datosDe(r));
+        P.ui.aviso.hidden = false;
+        refrescarGuardar(mia);
     }
 
     window.LectorManual = { abrir: abrir };

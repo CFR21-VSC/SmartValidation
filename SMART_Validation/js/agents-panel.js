@@ -79,6 +79,39 @@
         return n === 0 ? 'Sin manuales' : (n === 1 ? '1 manual' : n + ' manuales');
     }
 
+    /** Solo las corridas de Gampi: la lista del servidor trae las de todos los agentes (la lectura de Reedi también queda en la bitácora). */
+    function corridasDeGampi(lista) {
+        return (Array.isArray(lista) ? lista : []).filter(function (c) { return !!c && c.agente === 'clasificador_gamp'; });
+    }
+
+    /** Si el proyecto todavía no tiene la descripción mínima. */
+    function faltaDescripcion(est) {
+        const d = est && est.descripcion;
+        const minimo = d && typeof d.minimo === 'number' ? d.minimo : 200;
+        return !d || !(d.chars >= minimo);
+    }
+
+    /** Texto del bloque de Reedi: ofrece proponer la descripción mientras el proyecto no la tiene. */
+    function textoReedi(est) {
+        if (faltaDescripcion(est)) return 'Si tenés el manual del proveedor, Reedi propone la descripción del sistema con la página de cada dato. Vos la corregís y la aceptás.';
+        return 'Cargá el manual del proveedor y elegí qué secciones leer.';
+    }
+
+    /** De dónde salió la descripción vigente, en una frase («» si no hay origen registrado). */
+    function textoOrigenDescripcion(origen) {
+        if (!origen || typeof origen !== 'object') return '';
+        const f = typeof origen.en === 'number' && origen.en > 0 ? new Date(origen.en * 1000) : null;
+        const dos = function (n) { return (n < 10 ? '0' : '') + n; };
+        const cuando = f ? ' el ' + dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + '/' + f.getFullYear() : '';
+        const quien = typeof origen.por === 'string' && origen.por ? origen.por : '';
+        if (origen.tipo === 'editado') return 'Escrita a mano' + (quien ? ' por ' + quien : '') + cuando + '.';
+        if (origen.tipo !== 'documento' && origen.tipo !== 'documento_editado') return '';
+        const paginas = Array.isArray(origen.paginas) && origen.paginas.length ? ' (p. ' + origen.paginas.join(', ') + ')' : '';
+        const desde = typeof origen.codigo === 'string' && origen.codigo ? ' desde ' + origen.codigo : '';
+        const accion = origen.tipo === 'documento_editado' ? 'corregida y aceptada' : 'aceptada';
+        return 'Propuesta por Reedi' + desde + paginas + ' y ' + accion + (quien ? ' por ' + quien : '') + cuando + '.';
+    }
+
     /** Cantidad de caracteres como los cuenta el servidor (los de más de 16 bits cuentan uno). */
     function contarCaracteres(texto) {
         return Array.from(String(texto)).length;
@@ -541,7 +574,7 @@
     /** Bloque del Lector: anda con los agentes apagados (la carga y la selección no usan al proveedor de IA). */
     function bloqueLector() {
         const c = el('div', 'ap-lector');
-        c.appendChild(el('p', 'ap-lector-texto', 'Cargá el manual del proveedor y elegí qué secciones leer. La lectura con el agente llega en la próxima etapa.'));
+        c.appendChild(el('p', 'ap-lector-texto', textoReedi(estado)));
         const docs = lector.pid === proyectoActivo() && Array.isArray(lector.docs) ? lector.docs : null;
         if (docs && docs.length) {
             const ul = el('ul', 'ap-lector-lista');
@@ -552,7 +585,7 @@
             c.appendChild(ul);
         }
         c.appendChild(boton('Leer un manual', 'ap-btn-lector', function () {
-            if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo());
+            if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo(), faltaDescripcion(estado) ? { objetivo: 'descripcion' } : undefined);
         }));
         const docsEstado = lector.pid === proyectoActivo() ? lector.docs : null;
         return bloqueAgente(LECTOR, estadoDeLector(docsEstado), [c], 'ap-bloque-lector');
@@ -601,11 +634,18 @@
         return textoContadorDescripcion(n, t.min, t.max);
     }
 
+    /** Línea con el origen de la descripción vigente (null si no hay origen registrado). */
+    function lineaOrigen() {
+        const t = textoOrigenDescripcion(estado && estado.descripcion ? estado.descripcion.origen : null);
+        return t ? el('p', 'ap-card-texto ap-origen', t) : null;
+    }
+
     function tarjetaDescripcion() {
         const t = topes();
         const c = el('div', 'ap-card ap-card-descripcion');
         c.appendChild(el('div', 'ap-card-titulo', vista.editando ? 'Descripción del sistema' : 'Falta la descripción'));
         c.appendChild(el('p', 'ap-card-texto', 'Contá en pocas líneas qué hace el sistema, cómo se usa y qué pasa si falla. Se necesitan al menos ' + t.min + ' caracteres.'));
+        if (vista.editando) { const o = lineaOrigen(); if (o) c.appendChild(o); }
         const area = el('textarea', 'ap-textarea');
         area.rows = 9;
         area.setAttribute('aria-label', 'Descripción del sistema');
@@ -617,6 +657,11 @@
         const filaBotones = el('div', 'ap-fila');
         const guardar = boton('Guardar descripción', 'ap-btn-primario', function () { guardarDescripcion(area.value); });
         filaBotones.appendChild(guardar);
+        if (!vista.editando && puedeVerLector(estado)) {
+            filaBotones.appendChild(boton('Proponer desde un manual', 'ap-btn-secundario ap-btn-proponer', function () {
+                if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo(), { objetivo: 'descripcion' });
+            }));
+        }
         if (vista.editando) filaBotones.appendChild(boton('Cancelar', 'ap-btn-secundario', function () { vista.editando = false; vista.borrador = null; vista.aviso = null; render(); }));
         c.appendChild(filaBotones);
         const actualizar = function () {
@@ -634,6 +679,8 @@
         const k = estado.consentimiento;
         const c = el('div', 'ap-card ap-card-consentimiento');
         c.appendChild(el('div', 'ap-card-titulo', 'Falta el consentimiento'));
+        const origenCons = lineaOrigen();
+        if (origenCons) c.appendChild(origenCons);
         if (k.dado) c.appendChild(el('p', 'ap-card-texto', 'El texto cambió desde la última vez que aceptaste. Leelo de nuevo.'));
         c.appendChild(el('p', 'ap-card-texto ap-pre', k.texto || ''));
         const fila = el('div', 'ap-fila');
@@ -657,6 +704,8 @@
         const previa = Array.from(texto).slice(0, PREVIA_CHARS).join('') + (contarCaracteres(texto) > PREVIA_CHARS ? '…' : '');
         c.appendChild(el('p', 'ap-card-texto ap-previa', previa));
         c.appendChild(el('div', 'ap-meta', estado.descripcion.chars + ' caracteres'));
+        const origenListo = lineaOrigen();
+        if (origenListo) c.appendChild(origenListo);
         const f0 = el('div', 'ap-fila');
         const botonClasificar = boton(vista.corriendo ? 'Clasificando…' : 'Clasificar', 'ap-btn-primario ap-btn-clasificar', function () { clasificar(); });
         botonClasificar.disabled = !disponible(estado) || vista.ocupado || vista.corriendo;
@@ -1083,7 +1132,7 @@
         let r = null;
         try { r = await S.agentes(pid, 'GET', '/agentes/corridas'); } catch (e) { r = null; }
         if (mio !== pedidoLista || vista !== mia) return;
-        mia.corridas = r && r.status === 200 && r.data && r.data.ok && Array.isArray(r.data.corridas) ? r.data.corridas : null;
+        mia.corridas = r && r.status === 200 && r.data && r.data.ok && Array.isArray(r.data.corridas) ? corridasDeGampi(r.data.corridas) : null;
         render();
     }
 

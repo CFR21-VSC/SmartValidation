@@ -80,3 +80,24 @@
 .lm-sec-motivo { color: var(--sv-atencion); }
 .lm-descartadas { border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: var(--sv-e-2) var(--sv-e-3); }
 .lm-descartadas-titulo { cursor: pointer; font-weight: 600; font-size: var(--sv-t-2); }
+
+/* Reedi: costo, propuesta de descripción y su revisión afirmación por afirmación */
+.lm-costo { margin: 0; font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.lm-costo:empty { display: none; }
+.lm-rotulo-manual { margin: 0; padding: var(--sv-e-2) var(--sv-e-3); border-left: 3px solid var(--sv-dorado); background: var(--sv-fondo); font-size: var(--sv-t-2); }
+.lm-apartado { display: flex; flex-direction: column; gap: var(--sv-e-2); padding-top: var(--sv-e-2); border-top: 1px solid var(--sv-linea); }
+.lm-apartado-titulo { margin: 0; font-size: var(--sv-t-4); color: var(--sv-marino); }
+.lm-afirmaciones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.lm-afirmacion { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sv-e-3); align-items: start; padding: var(--sv-e-2); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); }
+.lm-af-etiqueta { display: flex; gap: var(--sv-e-2); align-items: flex-start; }
+.lm-af-casilla { margin-top: var(--sv-e-1); }
+.lm-af-casilla:focus-visible { outline: 2px solid var(--sv-dorado); outline-offset: 2px; }
+.lm-af-lado { display: flex; flex-direction: column; gap: var(--sv-e-1); font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.lm-af-pagina { font-weight: 700; color: var(--sv-marino); }
+.lm-af-cita { font-style: italic; }
+.lm-desc-area { resize: vertical; }
+.lm-desc-contador { font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
+.lm-contador-mal { color: var(--sv-error); }
+.lm-redaccion { display: flex; flex-direction: column; gap: var(--sv-e-3); padding-top: var(--sv-e-3); border-top: 1px solid var(--sv-linea); }
+.lm-redaccion[hidden], .lm-aviso[hidden], .lm-aviso-lectura[hidden], .lm-nota[hidden] { display: none; }
+@media (max-width: 640px) { .lm-afirmacion { grid-template-columns: minmax(0, 1fr); } }

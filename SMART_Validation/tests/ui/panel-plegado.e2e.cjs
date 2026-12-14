@@ -75,7 +75,7 @@ const CAPTURAS = process.env.SV_CAPTURAS_PLEGADO || '';
 
     // Abrir y cerrar con el mouse; uno a la vez.
     await p.click('[data-agente="lector"] .ap-bloque-cab');
-    ok(await exp(p, 'lector') === 'true' && await visible(p, '[data-agente="lector"] .ap-btn-lector') && /Cargá el manual del proveedor/.test(await txt(p, '[data-agente="lector"] .ap-lector-texto') || ''), 'clic en Reedi: se despliega y muestra el texto y «Leer un manual»');
+    ok(await exp(p, 'lector') === 'true' && await visible(p, '[data-agente="lector"] .ap-btn-lector') && /Reedi propone la descripción del sistema/.test(await txt(p, '[data-agente="lector"] .ap-lector-texto') || ''), 'clic en Reedi: se despliega y muestra el texto y «Leer un manual»');
     await p.click('[data-agente="clasificador-gamp"] .ap-bloque-cab');
     ok(await exp(p, 'clasificador-gamp') === 'true' && await exp(p, 'lector') === 'false' && !(await visible(p, '[data-agente="lector"] .ap-btn-lector')) && await visible(p, '[data-agente="clasificador-gamp"] textarea'), 'clic en Gampi: se abre y Reedi se pliega (uno a la vez)');
     await p.click('[data-agente="clasificador-gamp"] .ap-bloque-cab');

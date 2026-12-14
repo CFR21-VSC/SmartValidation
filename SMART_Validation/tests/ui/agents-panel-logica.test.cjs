@@ -6,10 +6,10 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato', 'avisoDeVersionGuia', 'puedeVerLector', 'estadoDeGampi', 'manualesVigentes', 'estadoDeLector'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato', 'avisoDeVersionGuia', 'puedeVerLector', 'estadoDeGampi', 'manualesVigentes', 'estadoDeLector', 'textoReedi', 'faltaDescripcion', 'textoOrigenDescripcion', 'corridasDeGampi'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector, estadoDeGampi, estadoDeLector;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector, estadoDeGampi, estadoDeLector } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector, estadoDeGampi, estadoDeLector, textoReedi, textoOrigenDescripcion, corridasDeGampi;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector, estadoDeGampi, estadoDeLector, textoReedi, textoOrigenDescripcion, corridasDeGampi } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
 if (estadoDeGampi && estadoDeLector) {
@@ -29,6 +29,20 @@ if (estadoDeGampi && estadoDeLector) {
   ok(estadoDeLector([{ codigo: 'A' }]) === '1 manual', 'estado de Reedi: 1 manual');
   ok(estadoDeLector([{ codigo: 'A' }, { codigo: 'B' }, { codigo: 'C' }]) === '3 manuales', 'estado de Reedi: N manuales');
   ok(estadoDeLector([{ codigo: 'A', retirado: true }]) === 'Sin manuales' && estadoDeLector([{ codigo: 'A', retirado: true }, { codigo: 'B' }]) === '1 manual', 'estado de Reedi: los retirados no cuentan');
+}
+if (corridasDeGampi) {
+  const l = [{ id: 'r1', agente: 'lector_descripcion' }, { id: 'g1', agente: 'clasificador_gamp' }, { id: 'x' }, null];
+  ok(JSON.stringify(corridasDeGampi(l).map((c) => c.id)) === '["g1"]' && corridasDeGampi(null).length === 0, 'la lista de corridas de Gampi no incluye las lecturas de Reedi');
+}
+if (textoReedi && textoOrigenDescripcion) {
+  const sin = { descripcion: { presente: false, chars: 0, minimo: 200 } }, con = { descripcion: { presente: true, chars: 300, minimo: 200 } };
+  ok(textoReedi(sin) === 'Si tenés el manual del proveedor, Reedi propone la descripción del sistema con la página de cada dato. Vos la corregís y la aceptás.' && textoReedi(null) === textoReedi(sin) && textoReedi({ descripcion: { chars: 199, minimo: 200 } }) === textoReedi(sin), 'texto de Reedi sin descripción');
+  ok(textoReedi(con) === 'Cargá el manual del proveedor y elegí qué secciones leer.', 'texto de Reedi con descripción');
+  const en = Date.UTC(2026, 11, 20, 15, 0, 0) / 1000, cuando = (() => { const f = new Date(en * 1000); const d = (n) => (n < 10 ? '0' : '') + n; return d(f.getDate()) + '/' + d(f.getMonth() + 1) + '/' + f.getFullYear(); })();
+  ok(textoOrigenDescripcion({ tipo: 'documento', codigo: 'MAN-LIMS', paginas: [8, 44], por: 'adm_a', en }) === 'Propuesta por Reedi desde MAN-LIMS (p. 8, 44) y aceptada por adm_a el ' + cuando + '.', 'origen: documento');
+  ok(textoOrigenDescripcion({ tipo: 'documento_editado', codigo: 'MAN-LIMS', paginas: [8], por: 'adm_a', en }) === 'Propuesta por Reedi desde MAN-LIMS (p. 8) y corregida y aceptada por adm_a el ' + cuando + '.', 'origen: documento corregido');
+  ok(textoOrigenDescripcion({ tipo: 'editado', por: 'adm_a', en }) === 'Escrita a mano por adm_a el ' + cuando + '.', 'origen: escrita a mano');
+  ok(textoOrigenDescripcion(null) === '' && textoOrigenDescripcion(undefined) === '' && textoOrigenDescripcion({ tipo: 'raro' }) === '', 'origen: sin origen o desconocido -> vacío');
 }
 if (etapaDeDocumento) {
   ok(etapaDeDocumento(null) === 'inicio' && etapaDeDocumento({ type: 'hlra' }) === 'HLRA', 'etapa por documento');
