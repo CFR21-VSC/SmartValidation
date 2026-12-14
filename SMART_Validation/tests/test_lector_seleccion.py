@@ -68,13 +68,13 @@ def test_ids_invalidos():
         ls.validar_ids(r, ["s002"])
     assert e.value.razon == "siempre" and e.value.mensaje == "Las secciones de la carátula e historial van siempre."
     r2 = {"secciones": [dict(s) for s in r["secciones"]]}
-    r2["secciones"][1]["caracteres"] = lr.TOPE_CARACTERES - 100
+    r2["secciones"][1]["caracteres"] = lr.TOPE_CARACTERES - 200     # la «siempre» (100) tambien cuenta
     r2["secciones"][2]["caracteres"] = 101
     with pytest.raises(ls.ErrorSeleccion) as e:
         ls.validar_ids(r2, ["s001", "s002", "s003"])
     assert e.value.razon == "tope" and e.value.mensaje == "La selección supera el tope de 60.000 caracteres."
     assert CANARIO_TITULO not in e.value.mensaje
-    r2["secciones"][2]["caracteres"] = 100
+    r2["secciones"][2]["caracteres"] = 100                          # justo en el tope
     assert [s["id"] for s in ls.validar_ids(r2, ["s003", "s001", "s002"])] == ["s001", "s002", "s003"]   # orden de documento
 
 
@@ -180,3 +180,49 @@ def test_filas_dict(db):
     assert ls.obtener(db, P, DOC) is None
     ls.guardar(db, P, DOC, huella_entrada="a" * 64, version_reduccion=lr.version(), secciones=SECS, usuario="u")
     assert ls.obtener(db, P, DOC)["ids"] == ["s001", "s003"]
+
+
+def test_crear_tabla_avisa_si_no_quedo_creada(capsys):
+    class Muda:
+        def executescript(self, sql):
+            pass
+
+        def execute(self, sql, params=()):
+            raise RuntimeError("TextoLibreSecreto")
+
+    ls.crear_tabla(Muda())
+    salida = capsys.readouterr().out
+    assert "lector_selecciones no quedo creada (RuntimeError)" in salida and "TextoLibreSecreto" not in salida
+
+
+def test_otro_proyecto_no_pisa_la_fila(db):
+    ls.guardar(db, P, DOC, huella_entrada="a" * 64, version_reduccion=lr.version(), secciones=SECS, usuario="u", ahora=1.0)
+    antes = volcado(db)
+    with pytest.raises(ls.ErrorSeleccion) as e:
+        ls.guardar(db, "P2", DOC, huella_entrada="b" * 64, version_reduccion=lr.version(), secciones=SECS[:1],
+                   usuario="intruso", ahora=9.0)
+    assert e.value.campo == "documento" and DOC not in e.value.mensaje
+    assert volcado(db) == antes and ls.obtener(db, "P2", DOC) is None
+
+
+def _manual_grande():
+    paginas = []
+    temas = ["Descripcion general", "Funcionalidades", "Instalacion", "Roles", "Interfaces", "Pruebas"]
+    for n in range(1, 41):
+        lineas = [(f"{n}.1 {temas[n % 6]} del modulo {n}", 14)] + [("lorem ipsum dolor sit amet consectetur adipiscing elit " * 4, 10)] * 12
+        paginas.append(pag(n, *lineas))
+    return le.validar(doc(*paginas), 40)
+
+
+def test_la_propuesta_de_la_reduccion_real_pasa_y_una_mas_no():
+    entrada = _manual_grande()
+    red = lr.reducir(entrada)
+    ids = [s["id"] for s in red["secciones"] if s["elegida"]]
+    total = sum(s["caracteres"] for s in red["secciones"] if s["elegida"])
+    assert total > 0.8 * lr.TOPE_CARACTERES                                   # el texto es grande: la propuesta casi llena el tope
+    assert [s["id"] for s in ls.validar_ids(red, ids)] == ids
+    fuera = [s for s in red["secciones"] if not s["elegida"]]
+    assert fuera and total + fuera[0]["caracteres"] > lr.TOPE_CARACTERES
+    with pytest.raises(ls.ErrorSeleccion) as e:
+        ls.validar_ids(red, ids + [fuera[0]["id"]])
+    assert e.value.razon == "tope"

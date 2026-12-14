@@ -18,6 +18,7 @@ MAX_IDS = 2000
 MSG_FORMATO = "La selección no tiene el formato esperado."
 MSG_INEXISTENTES = "La selección tiene secciones que no existen en esta lectura del manual."
 MSG_SIEMPRE = "Las secciones de la carátula e historial van siempre."
+MSG_SIN_DOCUMENTO = "El documento no existe en este proyecto."
 MSG_TOPE = "La selección supera el tope de 60.000 caracteres."
 
 _DDL = """CREATE TABLE IF NOT EXISTS lector_selecciones (
@@ -37,7 +38,7 @@ _COLUMNAS = ("documento_id, huella_entrada, version_reduccion, huella_reduccion,
 
 
 class ErrorSeleccion(Exception):
-    """razon: "tope" | "siempre" | None. El mensaje nunca repite texto recibido."""
+    """campo: "cuerpo" | "secciones" | "documento". razon: "tope" | "siempre" | None. El mensaje nunca repite texto recibido."""
 
     def __init__(self, campo: str, mensaje: str, *, razon: str | None = None):
         super().__init__(mensaje)
@@ -75,7 +76,7 @@ def validar_ids(reduccion: dict, ids: list[str]) -> list[dict]:
     elegidas = [s for s in reduccion["secciones"] if s["id"] in pedidos]
     if any(s["siempre"] and s["id"] not in pedidos for s in reduccion["secciones"]):
         raise ErrorSeleccion("secciones", MSG_SIEMPRE, razon="siempre")
-    if sum(s["caracteres"] for s in elegidas if not s["siempre"]) > lector_reduccion.TOPE_CARACTERES:
+    if sum(s["caracteres"] for s in elegidas) > lector_reduccion.TOPE_CARACTERES:    # todo lo elegido, como _seleccionar
         raise ErrorSeleccion("secciones", MSG_TOPE, razon="tope")
     return elegidas
 
@@ -102,6 +103,15 @@ def caracteres(paginas: list[dict]) -> int:
 
 def crear_tabla(db) -> None:
     db.executescript(_DDL)      # idempotente
+    # En PostgreSQL executescript puede tragarse un error: se sondea que la tabla exista. Sin detalle (podria traer datos).
+    try:
+        db.execute("SELECT documento_id FROM lector_selecciones LIMIT 0")
+    except Exception as e:
+        print(f"[LECTOR] la tabla lector_selecciones no quedo creada ({type(e).__name__})")
+        try:
+            db.execute("ROLLBACK")
+        except Exception:
+            pass
 
 
 def guardar(db, project_id, documento_id, *, huella_entrada: str, version_reduccion: dict, secciones: list[dict],
@@ -112,14 +122,18 @@ def guardar(db, project_id, documento_id, *, huella_entrada: str, version_reducc
     db.execute(
         "INSERT INTO lector_selecciones (documento_id, project_id, huella_entrada, version_reduccion, huella_reduccion, "
         "secciones_json, caracteres, guardada_por, guardada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(documento_id) DO UPDATE SET project_id = excluded.project_id, huella_entrada = excluded.huella_entrada, "
+        "ON CONFLICT(documento_id) DO UPDATE SET huella_entrada = excluded.huella_entrada, "
         "version_reduccion = excluded.version_reduccion, huella_reduccion = excluded.huella_reduccion, "
         "secciones_json = excluded.secciones_json, caracteres = excluded.caracteres, "
-        "guardada_por = excluded.guardada_por, guardada_en = excluded.guardada_en",
+        "guardada_por = excluded.guardada_por, guardada_en = excluded.guardada_en "
+        "WHERE lector_selecciones.project_id = excluded.project_id",
         (documento_id, project_id, huella_entrada, version_reduccion["legible"],
          version_reduccion["huella"], json.dumps(minimas, ensure_ascii=False, separators=(",", ":")),
          sum(m["caracteres"] for m in minimas), usuario, ahora))
-    return obtener(db, project_id, documento_id)
+    guardada = obtener(db, project_id, documento_id)
+    if guardada is None:        # el documento es de otro proyecto: no se toca nada y no se revela
+        raise ErrorSeleccion("documento", MSG_SIN_DOCUMENTO)
+    return guardada
 
 
 def obtener(db, project_id: str, documento_id: str) -> dict | None:
