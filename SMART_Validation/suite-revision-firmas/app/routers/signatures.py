@@ -24,7 +24,7 @@ from ..deps import check_can_sign, check_document_access, ensure_project_active,
 from ..email_resend import send_email
 from ..security import check_pin_lockout, clear_pin_attempts, pbkdf2_verify, register_failed_pin
 from ..signature_consent import get_consent_id_for_signing
-from .documents import _content_fingerprint
+from .documents import _content_fingerprint, sealed_json_string
 
 router = APIRouter(prefix="/projects/{project_id}/documents/{doc_type}", tags=["signatures"])
 
@@ -620,13 +620,7 @@ def sign_approval(
             # "Borrador" para siempre en un documento que ya está sellado. json_hash se calcula
             # sobre este contenido YA actualizado -- así el hash guardado siempre coincide con
             # lo que hay en json_data, sin importar cuándo se vuelva a leer.
-            sealed_json_data = fresh_doc["json_data"]
-            try:
-                parsed = json.loads(sealed_json_data)
-                parsed.setdefault("document", {})["status"] = "Aprobado"
-                sealed_json_data = json.dumps(parsed, ensure_ascii=False)
-            except (ValueError, AttributeError):
-                pass  # JSON inesperado -- no bloquear el sellado por un campo cosmético
+            sealed_json_data = sealed_json_string(fresh_doc["json_data"])
             pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
             json_hash = hashlib.sha256(sealed_json_data.encode()).hexdigest()
             pdf_data_b64 = base64.b64encode(pdf_bytes).decode("ascii")

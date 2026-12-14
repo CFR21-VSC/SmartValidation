@@ -28,6 +28,7 @@ from ..deps import (
     has_sign_access, is_ownerless_private, is_project_owner, require_drp,
 )
 from ..doc_order import sort_docs
+from ..signature_consent import get_consent_id_for_signing
 from .book import (
     aplicar_marca_blanca, collect_signatures_split, fecha as _fmt_fecha, iniciales as _fmt_iniciales,
     inject_signatures_section, _resolve_consent_ids,
@@ -165,6 +166,20 @@ def _content_fingerprint(json_data_str: str) -> str:
     tiene que ser el MISMO valor que ve el cliente al leer el documento y el que se
     recalcula acá al firmar/guardar, o el chequeo de contenido cambiado da falso positivo."""
     return hashlib.sha256(json_data_str.encode("utf-8")).hexdigest()
+
+
+def sealed_json_string(json_data_str: str) -> str:
+    """El json_data tal como queda al sellar: el único cambio es document.status = "Aprobado"
+    (Ronda 20). Lo usan sign_approval (que guarda y hashea este string) y signed-render
+    (que anticipa el estado final a quien está por sellar): una sola función, para que el
+    json_hash que se anticipa sea idéntico al que se graba. Ante un JSON inesperado devuelve
+    el string sin tocar (no se bloquea el sellado por un campo cosmético)."""
+    try:
+        parsed = json.loads(json_data_str)
+        parsed.setdefault("document", {})["status"] = "Aprobado"
+        return json.dumps(parsed, ensure_ascii=False)
+    except (ValueError, AttributeError):
+        return json_data_str
 
 
 def _upsert_document(db, project_id: str, doc_type: str, json_data: dict, actor: dict,
@@ -521,9 +536,12 @@ def get_signed_render(
     firmas_split = collect_signatures_split(db, [doc["id"]])[doc["id"]]
     firmas_revision, firmas_aprobacion = firmas_split["revision"], firmas_split["aprobacion"]
 
+    # Estado final anticipado: solo para quien está por dar la firma que SELLA (ver abajo).
+    sellando = False
+    json_hash_final = None
     if include_pending:
         pending = db.execute(
-            "SELECT sig.role_label FROM rf_approval_signers sig "
+            "SELECT sig.role_label, sig.round_id, sig.sign_order FROM rf_approval_signers sig "
             "JOIN rf_approval_rounds rnd ON rnd.id = sig.round_id "
             "WHERE rnd.document_id=? AND rnd.status='open' AND sig.user_id=? AND sig.signed_at IS NULL",
             (doc["id"], user["uid"]),
@@ -534,17 +552,44 @@ def get_signed_render(
             # hay snapshot -- se lee el valor configurado ahora, en vivo, como preview de lo
             # que va a quedar congelado apenas firme de verdad).
             urow_pending = db.execute(
-                "SELECT signature_display_name FROM rf_users WHERE id=?", (user["uid"],)
+                "SELECT signature_display_name, is_superadmin FROM rf_users WHERE id=?", (user["uid"],)
             ).fetchone()
             firma_cursiva = (urow_pending["signature_display_name"] if urow_pending else None) or nombre
-            firmas_aprobacion.append({
+            firma = {
                 "rol": pending["role_label"] or "Aprobador", "nombre": nombre,
                 "iniciales": _fmt_iniciales(nombre), "firmaCursiva": firma_cursiva,
                 "fecha": _fmt_fecha(time.time()),
-            })
+            }
+            # Misma regla que sign_approval: sella quien tiene el mayor sign_order de la ronda
+            # y ya firmaron todos los anteriores; el superadmin no firma. Se decide acá, en el
+            # servidor, con datos releídos -- nada viene del cliente.
+            todos = db.execute(
+                "SELECT sign_order, signed_at FROM rf_approval_signers WHERE round_id=?",
+                (pending["round_id"],),
+            ).fetchall()
+            es_ultimo = pending["sign_order"] == max(t["sign_order"] for t in todos)
+            faltan_antes = any(t["sign_order"] < pending["sign_order"] and not t["signed_at"] for t in todos)
+            es_superadmin = bool(urow_pending["is_superadmin"]) if urow_pending else False
+            sellando = bool(es_ultimo and not faltan_antes and not es_superadmin and not doc["locked"])
+            if sellando:
+                # La conformidad que va a quedar grabada en la firma es la vigente de la
+                # persona (misma consulta que sign_approval); acá no se inventa un id, se
+                # reutiliza el mismo y _resolve_consent_ids lo rotula igual que después.
+                firma["consent_id"] = get_consent_id_for_signing(db, user["uid"])
+            firmas_aprobacion.append(firma)
+
+    if sellando:
+        sealed_str = sealed_json_string(doc["json_data"])
+        data = json.loads(sealed_str)
+        json_hash_final = hashlib.sha256(sealed_str.encode()).hexdigest()
+        doc = dict(doc, locked=1, locked_at=time.time(), pdf_hash=None, json_hash=json_hash_final)
 
     _resolve_consent_ids(db, firmas_revision, firmas_aprobacion)
     data = inject_signatures_section(data, doc, firmas_revision, firmas_aprobacion)
+    if sellando:
+        # La huella del PDF no puede ir dentro del propio PDF: el renderer lo dice en vez de
+        # imprimir una huella que no sea la real.
+        next(x for x in data["secciones"] if x.get("tipo") == "firmas-horizontales")["pdfHashEnRegistro"] = True
     # Si está sellado, usa el branding FIJADO al sellar (Ronda 18) -- no el actual del
     # proyecto. Solo en esta proyección de render -- nunca se guarda, `data` acá es lo que ya
     # devuelve inject_signatures_section (firmas incluidas "as of now"), no el documento

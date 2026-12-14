@@ -602,6 +602,10 @@
                         { text: 'Hash del contenido (SHA-256):', fontSize: TS.chico, bold: true, color: C.textSoft, margin: [0, 0, 0, 1] },
                         { text: sec.jsonHash, fontSize: TS.tabla, italics: true, color: C.text, margin: [0, 0, 0, 6] }
                     ] : []),
+                    // PDF generado en el acto de sellar: su propia huella no puede ir dentro de él.
+                    ...((!sec.pdfHash && sec.pdfHashEnRegistro) ? [
+                        { text: 'La huella (SHA-256) de este archivo PDF no puede figurar dentro del propio archivo: consta en el registro del sistema.', fontSize: TS.tabla, italics: true, color: C.textSoft, margin: [0, 0, 0, 5] }
+                    ] : []),
                     ...((sec.pdfHash || sec.jsonHash) ? [{
                         // Ronda 19 (Codex, 2026-09-20): "por eso es inmodificable" es incorrecto -- un
                         // hash no impide modificar nada, permite DETECTAR una modificación al comparar
