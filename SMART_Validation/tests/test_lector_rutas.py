@@ -383,9 +383,33 @@ def test_reducir_feliz_con_agentes_apagados(srv_red):
     j = r.json()
     assert r.status_code == 200 and j["ok"] is True and j["documento_id"] == docid and j["rotulo"] == ROTULO, r.text
     assert j["version_reduccion"]["legible"] == "L-RED-0.1" and j["tope_caracteres"] == 60000 and j["secciones"]
-    # no deja rastro: ni auditoria ni bitacora de agentes
-    assert [e["action"] for e in auditoria(s, pid) if "reduc" in e["action"]] == []
+    # deja un solo evento de auditoria (sin texto libre) y nada en la bitacora de agentes
+    ev = [e for e in auditoria(s, pid) if e["action"] == "lector_reduccion"]
+    assert len(ev) == 1 and ev[0]["username"] == "adm_a"
+    det = ev[0]["detail"]
+    assert docid in det and "12 páginas" in det and f"{len(j['secciones'])} secciones" in det
+    assert f"{j['resumen']['caracteres_elegidos']} caracteres" in det and j["version_reduccion"]["legible"] in det
+    assert "Descripcion general" not in det
     assert sql(s, "SELECT COUNT(*) AS n FROM agent_runs WHERE project_id = ?", (pid,))[0]["n"] == 0
+
+
+def test_reducir_fallida_no_deja_evento(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    r = reducir(s, pid, docid, cuerpo_reduccion(5))      # paginas distintas de las del alta
+    assert r.status_code == 400, r.text
+    assert [e for e in auditoria(s, pid) if e["action"] == "lector_reduccion"] == []
+
+
+def test_reducir_con_auditoria_caida_igual_responde_200_y_avisa(monkeypatch):
+    server, h = _manejador(monkeypatch)
+    intentos = []
+    monkeypatch.setattr(server, "_auditar", lambda *a, **k: intentos.append(a[2]) or False)
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    estado, cuerpo = h.respuestas[0]
+    assert estado == 200 and cuerpo["ok"] is True and cuerpo.get("auditoria_pendiente") is True
+    assert intentos == ["lector_reduccion", "lector_reduccion"]       # dos intentos, igual que el alta
 
 
 def test_reducir_acepta_gzip_y_topa_descomprimido(srv_red):
@@ -490,9 +514,12 @@ def _manejador(monkeypatch, reducir_fn=None):
     monkeypatch.setattr(server, "_get_db", lambda: object())
     monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda db, p, d: doc)
     monkeypatch.setattr(server._ag_lector_entrada, "validar", lambda cuerpo, n: {"paginas": [], "marcadores": []})
-    monkeypatch.setattr(server._ag_lector_red, "reducir", reducir_fn or (lambda entrada: {"secciones": []}))
+    monkeypatch.setattr(server._ag_lector_red, "reducir", reducir_fn or (lambda entrada: {"secciones": [], "version_reduccion": {"legible": "L-RED-0.1"},
+                                                                                   "resumen": {"caracteres_elegidos": 0}}))
     monkeypatch.setattr(server, "_LECTOR_ATTEMPTS", {})
     monkeypatch.setattr(server, "_LECTOR_REDUCIR_POR_MIN", 100)
+    monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)          # la base es falsa: la auditoria se prueba aparte
+    h._get_client_ip = lambda: "127.0.0.1"
     return server, h
 
 

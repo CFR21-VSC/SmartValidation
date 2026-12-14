@@ -8004,6 +8004,19 @@ class SyncHandler(BaseHTTPRequestHandler):
             _db_rollback_quiet(db)
             raise
 
+    @staticmethod
+    def _lector_auditar(db, user, proj_id, doc_id, filas, ip) -> bool:
+        """Registra los eventos del lector (accion, detalle) con un reintento. True si alguno quedo sin registrar: la
+        respuesta lo avisa y el log lleva solo ids, nunca texto libre."""
+        pendiente = False
+        usuario = user.get("u") if isinstance(user, dict) else None
+        for accion, texto in filas:
+            if not (_auditar(db, user, accion, proj_id, None, texto, ip)
+                    or _auditar(db, user, accion, proj_id, None, texto, ip)):
+                pendiente = True
+                print(f"[LECTOR] auditoria pendiente accion={accion} project_id={proj_id} documento={doc_id} usuario={usuario}")
+        return pendiente
+
     def _api_lector_documento_alta(self, proj_id, user):
         """POST /api/projects/{id}/lector/documentos -- da de alta un manual (datos que calculo el navegador) con la
         autorizacion de uso. Permisos: usar_ia, ver_proyecto, editar_ficha. La auditoria lleva ids, codigo, paginas,
@@ -8047,12 +8060,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                      ("lector_documento_alta",
                       f"Alta del documento {doc['id']}, código {doc['codigo']}: {doc['paginas']} páginas, "
                       f"{doc['tamano_bytes']} bytes, huella {doc['huella_archivo'][:12]} (recibida del navegador).")]
-            pendiente = False
-            for accion, texto in filas:
-                if not (_auditar(db, user, accion, proj_id, None, texto, ip)
-                        or _auditar(db, user, accion, proj_id, None, texto, ip)):
-                    pendiente = True
-                    print(f"[LECTOR] auditoria pendiente accion={accion} project_id={proj_id} documento={doc['id']} usuario={usuario}")
+            pendiente = self._lector_auditar(db, user, proj_id, doc["id"], filas, ip)
             resp = {"ok": True, "documento": {**doc, "en_ficha": False}}
             if pendiente:
                 resp["auditoria_pendiente"] = True
@@ -8120,7 +8128,17 @@ class SyncHandler(BaseHTTPRequestHandler):
         if temprana is not None:
             self._descartar_cuerpo()
             return self._send_json(*temprana)
-        return self._send_json(200, {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida})
+        # Evento sin texto libre: ni titulos de secciones ni texto del manual, solo codigo y numeros.
+        texto = (f"Reducción del documento {documento_id}, código {doc['codigo']}: {doc['paginas']} páginas, "
+                 f"{len(salida['secciones'])} secciones, {salida['resumen']['caracteres_elegidos']} caracteres en la "
+                 f"selección propuesta (reducción {salida['version_reduccion']['legible']}).")
+        resp = {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida}
+        try:
+            if self._lector_auditar(db, user, proj_id, documento_id, [("lector_reduccion", texto)], self._get_client_ip()):
+                resp["auditoria_pendiente"] = True
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al registrar la reducción")
+        return self._send_json(200, resp)
 
     def _descartar_cuerpo(self, max_bytes=None, plazo=None):
         """Lee y tira el cuerpo del pedido antes de una respuesta temprana. Nunca lee mas de max_bytes (default el tope del
