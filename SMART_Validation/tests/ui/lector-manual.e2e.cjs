@@ -186,6 +186,12 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     ok(/Aviso legal/.test(noVan) && /Índice/.test(noVan) && /índice o legal/.test(noVan) && /Secciones que NO van \(\d+\)/.test(noVan), 'pantalla A: «Aviso legal» e «Índice» en «Secciones que NO van» con «índice o legal»');
     ok(await p.locator('.lm-secciones-van .lm-sec-casilla:disabled:checked').count() >= 1 && /siempre se incluye \(carátula e historial\)/.test(van), 'pantalla A: las páginas 1-2 van siempre, con la casilla tildada y deshabilitada');
     ok(/p\. \d+-?\d* /.test(van) && /\d car\./.test(van) && /← /.test(van), 'pantalla A: cada sección muestra páginas, caracteres y apartado');
+    // Con los agentes apagados «Guardar selección» anda: se pulsa el botón y el servidor contesta 200.
+    const rSel = p.waitForResponse((r) => r.request().method() === 'POST' && /\/lector\/documentos\/[0-9a-f]+\/seleccion$/.test(new URL(r.url()).pathname));
+    await p.click('.lm-guardar-sel');
+    ok((await rSel).status() === 200, 'agentes apagados: «Guardar selección» pulsado, el servidor contesta 200');
+    ok(await p.locator('.lm-aviso:not(.lm-aviso-tope)').count() === 0, 'agentes apagados: guardar la selección no deja avisos de error');
+    ok(await p.evaluate(() => Array.from(document.querySelectorAll('#agentsPanelBody .ap-bloque')).map((b) => b.getAttribute('data-agente')).join(',')) === 'lector,clasificador-gamp', 'agentes apagados: Reedi va antes que Gampi');
     // Quitar y sumar cambia el contador en los caracteres de la sección.
     const lecturaContador = async () => { const t = await txt(p, '.lm-contador'); const m = /· ([\d.]+) de/.exec(t); return { n: Number(/(\d+) de \d+ secciones/.exec(t)[1]), car: Number(m[1].replace(/\./g, '')) }; };
     const fila = p.locator('.lm-secciones-van .lm-seccion', { hasText: 'Usuarios y roles' });

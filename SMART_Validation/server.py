@@ -7630,8 +7630,15 @@ class SyncHandler(BaseHTTPRequestHandler):
         db = _get_db()
         if not self._exigir(db, user, "leer_documentos", proj_id):
             return
+        # ?agente= opcional: solo agentes conocidos (lista cerrada); cualquier otro valor, repetido o vacío -> 400
+        pedidos = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("agente")
+        agente = None
+        if pedidos is not None:
+            if len(pedidos) != 1 or pedidos[0] not in (_ag_clasificador.AGENTE, _ag_lector_desc.AGENTE):
+                return self._send_json(400, {"ok": False, "campo": "agente", "error": "Agente desconocido."})
+            agente = pedidos[0]
         try:
-            corridas = _ag_bitacora.listar(db, proj_id)
+            corridas = _ag_bitacora.listar(db, proj_id, agente=agente)
         except Exception as e:
             print(f"[AGENTES] Error al listar corridas: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al leer las corridas."})

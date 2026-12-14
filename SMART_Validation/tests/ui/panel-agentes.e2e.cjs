@@ -112,6 +112,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await abrirDoc(p, 'URS');
       await hasta(() => p.locator('#agentsPanelBody .ap-vacio').count(), 10000);
       ok(await txt(p, '#agentsPanelBody .ap-vacio') === 'Esta etapa no tiene agente', `(${etiqueta}) con URS: «Esta etapa no tiene agente»`);
+      ok(await p.evaluate(() => { const h = document.getElementById('agentsPanelBody').firstElementChild; return !!h && h.getAttribute('data-agente') === 'lector'; }), `(${etiqueta}) con URS (sin agente en la etapa): Reedi va primero`);
       ok(await p.locator('#agentsPanelBody .ap-bloque-gampi, #agentsPanelBody .ap-card').count() === 0, `(${etiqueta}) con URS el panel no tiene nada mas`);
 
       // Cerrar el editor vuelve al inicio.

@@ -919,7 +919,7 @@ body {
     font-size: var(--sv-t-2);
     color: var(--sv-texto-suave);
     text-align: right;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 .ap-pliegue {
     flex: 0 0 auto;

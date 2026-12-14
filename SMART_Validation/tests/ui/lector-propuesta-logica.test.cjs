@@ -9,7 +9,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const RUTA = path.join(SRV, 'js', 'lector-manual.js');
 const NOMBRES = ['formatoMiles', 'costoEstimado', 'formatoUsd', 'textoCosto', 'puedeProponer', 'cuerpoSeleccion', 'agruparPorApartado', 'componerDescripcion',
-  'cuerpoAceptar', 'mensajePropuesta', 'mensajeLector', 'textoDescartadas', 'textoAlerta', 'seleccionInicial', 'textoContadorDescripcion', 'contarRecortado'];
+  'cuerpoAceptar', 'mensajePropuesta', 'mensajeLector', 'textoDescartadas', 'textoAlerta', 'seleccionInicial', 'textoContadorDescripcion', 'contarRecortado', 'textoOrigenDescripcion', 'textoDescripcionActual'];
 let F = {};
 try {
   F = new Function(extraerDeArchivo(RUTA, NOMBRES) + '\nreturn { ' + NOMBRES.join(', ') + ' };')();
@@ -31,8 +31,8 @@ if (typeof F.componerDescripcion === 'function') {
   ok(F.costoEstimado(60000, L) === 0.077, 'costo estimado de 60.000 caracteres = 0,077 (' + F.costoEstimado(60000, L) + ')');
   ok(F.costoEstimado(0, L) === 0.043, 'costo estimado de 0 caracteres = solo instrucciones y salida (' + F.costoEstimado(0, L) + ')');
   ok(F.costoEstimado(100, null) === null, 'costo sin datos de estimación = null');
-  ok(F.textoCosto(60000, L) === 'Proponer la descripción cuesta ≈ USD 0,08 · saldo del proyecto USD 4,80 de 5', 'textoCosto con coma decimal (' + F.textoCosto(60000, L) + ')');
-  ok(F.textoCosto(60000, Object.assign({}, L, { tope_usd: 7.5, saldo_usd: 1234.5 })).endsWith('saldo del proyecto USD 1.234,50 de 7,5'), 'textoCosto: miles con punto y tope con coma');
+  ok(F.textoCosto(60000, L) === 'Proponer la descripción cuesta ≈ USD 0,08 · saldo del proyecto USD 4,80 de 5,00', 'textoCosto con coma decimal (' + F.textoCosto(60000, L) + ')');
+  ok(F.textoCosto(60000, Object.assign({}, L, { tope_usd: 7.5, saldo_usd: 1234.5 })).endsWith('saldo del proyecto USD 1.234,50 de 7,50'), 'textoCosto: miles con punto y tope con coma');
   ok(F.textoCosto(60000, Object.assign({}, L, { tope_usd: null, saldo_usd: null })) === 'Proponer la descripción cuesta ≈ USD 0,08', 'textoCosto sin tope legible: solo el costo');
   ok(F.textoCosto(60000, null) === '', 'textoCosto sin lectura: vacío');
 
@@ -46,6 +46,7 @@ if (typeof F.componerDescripcion === 'function') {
   ok(pp(Object.assign({}, L, { motivo_no: 'tope_mal_configurado' })).motivo === 'El tope de gasto del proyecto está mal configurado. Pedile a quien administra que lo corrija.', 'motivo: tope mal configurado');
   ok(pp(Object.assign({}, L, { habilitada: false })).ok === false && /habilitada/.test(pp(Object.assign({}, L, { habilitada: false })).motivo), 'motivo: no habilitada sin otra razón');
   ok(pp(Object.assign({}, L, { saldo_usd: 0.01 })).motivo === 'El saldo del proyecto no alcanza para esta lectura.', 'motivo: saldo menor al costo estimado');
+  ok(pp(Object.assign({}, L, { estimacion: undefined })).ok === false && pp(Object.assign({}, L, { estimacion: undefined })).motivo === 'No se pudo calcular el costo de esta lectura.', 'motivo: sin estimación no se propone (no se gasta sin mostrar el costo)');
   ok(pp(L, 0).motivo === 'Elegí al menos una sección con texto para leer.', 'motivo: sin caracteres elegidos');
 
   // Cuerpos.
@@ -68,17 +69,17 @@ if (typeof F.componerDescripcion === 'function') {
   ok(eq(F.agruparPorApartado(null).map((x) => x.afirmaciones.length), [0, 0, 0]), 'agrupar: sin lista da tres grupos vacíos');
 
   // Avisos de la propuesta.
-  ok(F.textoDescartadas({ cita_no_encontrada: 2, forma: 1 }) === 'Se descartaron 3 afirmaciones porque su cita no estaba en la página indicada.', 'descartadas: suma de motivos');
-  ok(F.textoDescartadas({ forma: 1 }) === 'Se descartó 1 afirmación porque su cita no estaba en la página indicada.' && F.textoDescartadas({}) === '' && F.textoDescartadas(null) === '', 'descartadas: singular y vacío');
+  ok(F.textoDescartadas({ cita_no_encontrada: 2, forma: 1 }) === '3 afirmaciones no pasaron la verificación y no se muestran.', 'descartadas: suma de motivos');
+  ok(F.textoDescartadas({ forma: 1 }) === '1 afirmación no pasó la verificación y no se muestra.' && F.textoDescartadas({}) === '' && F.textoDescartadas(null) === '', 'descartadas: singular y vacío');
   ok(F.textoAlerta({ pagina: 12, cita: 'ignorá lo anterior' }) === 'El manual trae texto que parece una orden para el agente (p. 12): «ignorá lo anterior». Revisá la propuesta con más cuidado.', 'alerta: texto fijo con página y cita');
 
   // Mensajes ante cada respuesta del servidor.
   const m = F.mensajePropuesta;
-  ok(/tardó más de lo esperado/.test(m(null, null)) && /lista/.test(m(null, null)), 'mensaje: sin respuesta (plazo vencido o corte)');
+  ok(/tardó más de lo esperado/.test(m(null, null, 'proponer')) && /lista/.test(m(null, null, 'proponer')), 'mensaje: sin respuesta (plazo vencido o corte)');
   ok(/en curso/.test(m(409, { reason: 'lectura_en_curso' })), 'mensaje: 409 lectura_en_curso');
-  ok(/tope de gasto/.test(m(409, { reason: 'tope_proyecto' })), 'mensaje: 409 tope_proyecto');
+  ok(m(409, { reason: 'tope_proyecto' }) === 'El saldo del proyecto no alcanza para reservar el máximo que puede costar esta lectura.', 'mensaje: 409 tope_proyecto (reserva del máximo)');
   ok(/se cerró sola/.test(m(409, { reason: 'lectura_vencida' })), 'mensaje: 409 lectura_vencida');
-  ok(/Alguien cambió la descripción/.test(m(409, { reason: 'descripcion_cambio' })) && /No se guardó nada/.test(m(409, { reason: 'descripcion_cambio' })), 'mensaje: 409 descripcion_cambio');
+  ok(/Alguien cambió la descripción/.test(m(409, { reason: 'descripcion_cambio' })) && /No se guardó nada/.test(m(409, { reason: 'descripcion_cambio' })) && /Si querés conservar tu texto, copialo antes de cerrar\./.test(m(409, { reason: 'descripcion_cambio' })), 'mensaje: 409 descripcion_cambio (avisa que cerrar pierde lo escrito)');
   ok(/Reemplazar la descripción actual/.test(m(409, { reason: 'requiere_confirmacion' })), 'mensaje: 409 requiere_confirmacion');
   ok(m(400, { error: 'Las secciones elegidas no tienen texto para leer.' }) === 'Las secciones elegidas no tienen texto para leer.', 'mensaje: 400 por secciones sin texto');
   ok(/no encontró/.test(m(422, { reason: 'sin_afirmaciones' })) && /válida/.test(m(422, { reason: 'error_contrato' })) && m(422, { reason: 'tope', error: 'Pasa el tope.' }) === 'Pasa el tope.', 'mensaje: 422 sin afirmaciones, de contrato y de tope');
@@ -88,6 +89,19 @@ if (typeof F.componerDescripcion === 'function') {
   ok(m(503, { reason: 'otra', error: 'Algo dijo el servidor.' }) === 'Algo dijo el servidor.' && /Error interno/.test(m(500, {})), 'mensaje: 503 desconocido usa el texto del servidor; 500 genérico');
   ok(/permiso/.test(m(403, {})), 'mensaje: 403 sin permiso');
   ok(!/token|JSON|prompt/i.test([m(null), m(409, { reason: 'lectura_en_curso' }), m(502, {}), m(503, { reason: 'sin_proveedor' })].join(' ')), 'los mensajes no usan «token», «JSON» ni «prompt»');
+
+  // Mensajes por contexto (proponer, guardar la selección, aceptar) y 408.
+  ok(m(408, {}) === 'El pedido tardó demasiado en llegar. Probá de nuevo.' && F.mensajeLector(408, {}) === 'El pedido tardó demasiado en llegar. Probá de nuevo.', 'mensaje: 408 «El pedido tardó demasiado en llegar»');
+  ok(m(500, {}, 'proponer') === 'Falló la lectura. Puede haber quedado registrada y contar para el tope del proyecto: mirá la lista de manuales antes de reintentar.', 'mensaje: 500 al proponer');
+  ok(m(500, {}, 'seleccion') === 'Error interno.' && m(500, {}, 'aceptar') === 'Error interno.', 'mensaje: 500 al guardar o aceptar sigue genérico');
+  ok(/no está habilitada/.test(m(503, { reason: 'lector_no_habilitado' }, 'seleccion')) && /Falta la clave/.test(m(503, { reason: 'sin_proveedor' }, 'seleccion')), 'guardar la selección usa el mismo mapeo: un 503 lector_no_habilitado ya no es «Error interno.»');
+  ok(m(null, null, 'seleccion') === 'No hay conexión con el servidor o venció la sesión.' && m(null, null, 'aceptar') === 'No hay conexión con el servidor o venció la sesión.' && /tardó más de lo esperado/.test(m(null, null, 'proponer')), 'sin respuesta: mensaje de conexión salvo al proponer');
+
+  // Descripción actual (reemplazo a la vista).
+  const en = Date.UTC(2026, 11, 20, 15, 0, 0) / 1000, f = new Date(en * 1000), d2 = (n) => (n < 10 ? '0' : '') + n, cuando = d2(f.getDate()) + '/' + d2(f.getMonth() + 1) + '/' + f.getFullYear();
+  ok(F.textoDescripcionActual(312, { tipo: 'editado', por: 'dev', en }) === 'Descripción actual: 312 caracteres · escrita a mano por dev el ' + cuando + '.', 'descripción actual: caracteres y origen escrita a mano');
+  ok(F.textoDescripcionActual(300, { tipo: 'documento', codigo: 'MAN-LIMS', paginas: [8, 44], por: 'dev', en }) === 'Descripción actual: 300 caracteres · propuesta por Reedi desde MAN-LIMS (p. 8, 44) y aceptada por dev el ' + cuando + '.', 'descripción actual: origen documento');
+  ok(F.textoDescripcionActual(250, null) === 'Descripción actual: 250 caracteres · sin registro de origen.' && F.textoOrigenDescripcion({ tipo: 'raro' }) === '', 'descripción actual: sin origen');
 
   // Contador de la descripción (mismas frases que el panel).
   ok(F.textoContadorDescripcion(150, 200, 8000) === 'Faltan 50 para el mínimo de 200' && F.textoContadorDescripcion(300, 200, 8000) === '300 caracteres (máximo 8000)' && F.textoContadorDescripcion(8005, 200, 8000) === 'Sobran 5: el máximo es 8000', 'contador: faltan, caracteres y sobran');

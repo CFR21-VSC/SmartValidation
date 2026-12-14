@@ -101,3 +101,7 @@
 .lm-redaccion { display: flex; flex-direction: column; gap: var(--sv-e-3); padding-top: var(--sv-e-3); border-top: 1px solid var(--sv-linea); }
 .lm-redaccion[hidden], .lm-aviso[hidden], .lm-aviso-lectura[hidden], .lm-nota[hidden] { display: none; }
 @media (max-width: 640px) { .lm-afirmacion { grid-template-columns: minmax(0, 1fr); } }
+.lm-actual { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sv-e-2); padding: var(--sv-e-2) var(--sv-e-3); border-left: 3px solid var(--sv-atencion); background: var(--sv-atencion-fondo); }
+.lm-actual-texto { box-sizing: border-box; width: 100%; max-height: 240px; overflow: auto; margin: 0; padding: var(--sv-e-2); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--sv-t-2); background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); }
+.lm-actual-texto[hidden] { display: none; }
+.lm-titulo-prop:focus, .lm-cab-doc:focus { outline: 2px solid var(--sv-dorado); outline-offset: 2px; }

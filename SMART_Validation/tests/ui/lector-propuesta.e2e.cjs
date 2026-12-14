@@ -56,11 +56,12 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
   const guion = path.join(tmp, 'guion.json');
   fs.writeFileSync(guion, JSON.stringify([{ afirmaciones: AFIRMACIONES, alertas: [] }]), 'utf8');
   const s = await A.arrancar({ auth: false, env: { AGENTES_HABILITADOS: '1', LECTOR_HABILITADO: '1', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_REDUCIR_POR_MIN: '1000', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
-  let browser;
+  let browser, s2 = null;
   try {
     ok(true, 'servidor aislado arriba en ' + s.port);
     browser = await A.chromium.launch();
     const errores = [], consola = [], pedidos = [], respuestas = [];
+    let cur = s;                                   // servidor con el que hablan los ayudantes (el segundo bloque usa otro)
     const abrirPagina = async () => {
       const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
       const p = await ctx.newPage();
@@ -68,12 +69,12 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
       p.on('console', (m) => { consola.push(m.type() + ': ' + m.text()); if (m.type() === 'error' && !/Failed to load resource|fonts\.g/.test(m.text())) errores.push('consola: ' + m.text()); });
       p.on('request', (r) => pedidos.push({ m: r.method(), u: r.url() }));
       p.on('response', (r) => respuestas.push({ m: r.request().method(), u: r.url(), st: r.status() }));
-      await p.goto(s.base + '/index.html', { waitUntil: 'domcontentloaded' });
+      await p.goto(cur.base + '/index.html', { waitUntil: 'domcontentloaded' });
       await p.waitForFunction(() => window.ValidationSuite && window.ValidationSuite.projects && window.LectorManual, null, { timeout: 30000 });
       return p;
     };
     const txt = (p, sel) => p.evaluate((q) => { const e = document.querySelector(q); return e ? e.textContent.trim() : null; }, sel);
-    const api = (m, ruta, cuerpo) => fetch(s.base + '/api/projects/' + ruta, { method: m, headers: { 'Content-Type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined }).then((r) => r.json());
+    const api = (m, ruta, cuerpo) => fetch(cur.base + '/api/projects/' + ruta, { method: m, headers: { 'Content-Type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined }).then((r) => r.json());
     const crearProyecto = async (nombre) => {
       const sem = await abrirPagina();
       await esperar(2500);
@@ -99,10 +100,10 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
       await esperar(1500);
       return p;
     };
-    const cargarManual = async (p, codigo) => {
+    const cargarManual = async (p, codigo, titulo) => {
       await p.click('.lm-nuevo');
       await p.setInputFiles('#lmArchivo', { name: 'manual-aurora.pdf', mimeType: 'application/pdf', buffer: pdfManual() });
-      await p.fill('#lmCodigo', codigo); await p.fill('#lmTitulo2', 'Manual de usuario'); await p.fill('#lmVersion', '4.2'); await p.fill('#lmMotivo', MOTIVO);
+      await p.fill('#lmCodigo', codigo); await p.fill('#lmTitulo2', titulo || 'Manual de usuario'); await p.fill('#lmVersion', '4.2'); await p.fill('#lmMotivo', MOTIVO);
       await p.setChecked('#lmAutorizo', true);
       await p.click('.lm-enviar');
       return !!(await hasta(() => p.locator('.lm-contador').count(), 90000));
@@ -156,6 +157,8 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     pantalla = await txt(p, '.lm-dialogo');
     ok(/^.*Según el texto del manual cargado por \S.* el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} \(texto recibido del navegador; el servidor no vio el PDF\)\./s.test(pantalla) && !/verificado/.test(pantalla), 'rótulo obligatorio sobre lo que sale del manual y nunca «verificado»');
     ok(await p.locator('.lm-af-casilla').count() === 4 && await p.locator('.lm-af-casilla:checked').count() === 0, 'cuatro afirmaciones, todas sin marcar');
+    ok(await p.evaluate(() => document.activeElement && document.activeElement.classList.contains('lm-titulo-prop')), 'a11y: al aparecer la propuesta el foco va a su encabezado');
+    ok(await p.evaluate(() => Array.from(document.querySelectorAll('.lm-af-casilla')).every((c) => { const d = document.getElementById(c.getAttribute('aria-describedby')); return !!d && /p\. \d+/.test(d.textContent) && d.textContent.includes('«'); })), 'a11y: cada casilla describe su página y su cita (aria-describedby)');
     ok(!/marcar todas|seleccionar todas/i.test(pantalla), 'no hay «marcar todas»');
     const af1 = await p.locator('.lm-afirmacion[data-id="A-01"]').innerText();
     ok(/gestiona las muestras/.test(af1) && /p\. 5/.test(af1) && /«gestiona muestras, ensayos y resultados de un laboratorio»/.test(af1), 'cada afirmación lleva su página y su cita entre comillas, al lado');
@@ -169,6 +172,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     await p.check('.lm-af-casilla[data-id="A-02"]');
     await p.click('.lm-armar');
     await p.waitForSelector('.lm-desc-area');
+    ok(await p.evaluate(() => document.activeElement && document.activeElement.id === 'lmDescripcion'), 'a11y: al aparecer el texto armado el foco va al área de texto');
     const armado = await p.inputValue('.lm-desc-area');
     ok(armado.startsWith('Qué hace: El sistema LIMS Aurora gestiona') && armado.includes('(MAN-LIMS, p. 5).') && armado.includes('\n\nCómo se usa: Cada persona usuaria') && armado.includes('(MAN-LIMS, p. 7).') && !armado.includes(IMG), 'la descripción armada solo trae lo marcado, con código y página');
     ok(/\d+ caracteres \(máximo 8000\)/.test(await txt(p, '.lm-desc-contador') || '') && await p.locator('.lm-reemplazar').count() === 0, 'contador 200/8000 y sin casilla de reemplazo (el proyecto no tenía descripción)');
@@ -179,10 +183,17 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     await p.click('.lm-armar');
     ok(await p.inputValue('.lm-desc-area') === armado && await p.locator('.lm-guardar-desc').isEnabled(), 'armar de nuevo restaura el texto y habilita guardar');
     await p.fill('.lm-desc-area', armado + ' Si el sistema falla, la persona de calidad decide el impacto en el proceso.');
+    // Respuesta demorada: con el guardado en vuelo no se puede volver ni cerrar, y el resultado se atiende igual.
+    await p.route('**/aceptar-descripcion', async (ruta) => { await esperar(2500); await ruta.continue(); });
     await p.click('.lm-guardar-desc');
+    ok(await p.locator('.lm-cerrar').isDisabled() && await p.locator('.lm-volver-prop').isDisabled(), 'guardado en vuelo: «Cerrar» y «Volver» deshabilitados');
+    await p.keyboard.press('Escape');
+    ok(await p.locator('.lm-velo').count() === 1, 'guardado en vuelo: Escape no cierra el diálogo');
     ok(await hasta(async () => (await p.locator('.lm-velo').count()) === 0, 30000), 'aceptada: el diálogo se cierra');
+    await p.unroute('**/aceptar-descripcion');
 
     // Gampi destrabado sin recargar.
+    ok(!!(await hasta(() => p.evaluate(() => document.activeElement && document.activeElement.matches('[data-agente="clasificador-gamp"] .ap-bloque-cab')), 10000)), 'a11y: tras aceptar el foco queda en el encabezado del bloque de Gampi (existe tras el refresco)');
     ok(!!(await hasta(async () => await txt(p, '[data-agente="clasificador-gamp"] .ap-estado-corto') === 'Falta el consentimiento', 20000)), 'sin recargar: Gampi pasa de «Falta la descripción» a «Falta el consentimiento»');
     ok(/^Propuesta por Reedi desde MAN-LIMS \(p\. 5, 7\) y corregida y aceptada por \S+ el \d{2}\/\d{2}\/\d{4}\.$/.test(await txt(p, '.ap-card-consentimiento .ap-origen') || ''), 'el panel muestra el origen: «Propuesta por Reedi desde MAN-LIMS (p. 5, 7) y corregida y aceptada por …» (' + (await txt(p, '.ap-card-consentimiento .ap-origen')) + ')');
     ok(await p.locator('.ap-corridas').count() === 0, 'la lectura de Reedi no aparece en «Corridas anteriores» de Gampi');
@@ -191,6 +202,37 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     ok(/^Cargá el manual del proveedor y elegí qué secciones leer\.$/.test(await txt(p, '[data-agente="lector"] .ap-lector-texto') || ''), 'Reedi ya no ofrece proponer: el texto pasa a «Cargá el manual…»');
     if (await p.getAttribute('[data-agente="clasificador-gamp"] .ap-bloque-cab', 'aria-expanded') !== 'true') await p.click('[data-agente="clasificador-gamp"] .ap-bloque-cab');
     await capturar(p, 'reedi-a6-3.png');
+
+    // Corridas: una de Gampi seguida de una de Reedi (la de Reedi es la más nueva). Gampi puede decidir y su historial no la muestra.
+    const textoActual = (await api('GET', PID + '/descripcion')).descripcion;
+    const sembrar = (agente) => execFileSync(A.PY, ['-I', path.join(__dirname, '_sembrar_corrida.py'), s.dbPath, PID, agente, 'dev'], { input: Buffer.from(textoActual, 'utf8') }).toString().trim();
+    sembrar('clasificador_gamp'); await esperar(50); sembrar('lector_descripcion');
+    await p.click('.ap-card-consentimiento .ap-btn-primario');
+    ok(!!(await hasta(() => p.locator('.ap-btn-aceptar:not([disabled])').count(), 20000)), 'con una corrida de Reedi más nueva, Gampi igual puede decidir su corrida («Aceptar» disponible)');
+    ok(/\(1\)/.test(await txt(p, '.ap-corridas summary') || ''), 'el historial de Gampi cuenta solo su corrida (' + (await txt(p, '.ap-corridas summary')) + ')');
+    const filtradas = (await api('GET', PID + '/agentes/corridas?agente=clasificador_gamp')).corridas;
+    ok(filtradas.length === 1 && filtradas[0].agente === 'clasificador_gamp' && (await api('GET', PID + '/agentes/corridas')).corridas.length === 3, 'la ruta filtra por agente (1 de Gampi; 3 en total)');
+    ok(pedidos.some((q) => /\/agentes\/corridas\?agente=clasificador_gamp$/.test(q.u)), 'el panel pide las corridas con agente=clasificador_gamp');
+
+    // Estados cortos de Gampi a 320 px: ninguno se parte dentro de una palabra ni tapa el nombre.
+    const medidas = await p.evaluate(() => {
+      const cab = document.querySelector('[data-agente="clasificador-gamp"] .ap-bloque-cab'), est = cab.querySelector('.ap-estado-corto'), textos = cab.querySelector('.ap-textos');
+      const original = est.textContent;
+      const salida = { ancho: Math.round(document.getElementById('agentsPanel').getBoundingClientRect().width), filas: [] };
+      for (const t of ['Falta la descripción', 'Falta el consentimiento', 'Requiere revisión humana', 'Categoría propuesta: 5', 'No se pudo clasificar', 'Lista para clasificar']) {
+        est.textContent = t;
+        const nodo = est.firstChild, partidas = [];
+        for (const m of t.matchAll(/\S+/g)) { const r = document.createRange(); r.setStart(nodo, m.index); r.setEnd(nodo, m.index + m[0].length); if (r.getClientRects().length > 1) partidas.push(m[0]); }
+        const a = est.getBoundingClientRect(), b = textos.getBoundingClientRect();
+        salida.filas.push({ t, partidas, solapa: a.left < b.right - 1, desborda: est.scrollWidth > est.clientWidth + 1 });
+      }
+      est.textContent = original;
+      return salida;
+    });
+    ok(medidas.ancho === 320, 'el panel abierto mide 320 px (' + medidas.ancho + ')');
+    ok(medidas.filas.every((f) => f.partidas.length === 0 && !f.desborda), 'ningún estado corto se parte dentro de una palabra ni desborda: ' + medidas.filas.map((f) => f.t + (f.partidas.length ? ' [PARTIDA: ' + f.partidas.join(',') + ']' : '')).join(' | '));
+    ok(medidas.filas.every((f) => !f.solapa), 'ningún estado corto se superpone con el nombre del agente');
+    if (CAPTURAS) { await prepararCaptura(p); await p.locator('#agentsPanel').screenshot({ path: path.join(CAPTURAS, 'reedi-a6-estados.png') }); }
 
     // «Ver la última propuesta»: sin pedir el PDF, con las afirmaciones otra vez sin marcar.
     await p.click('[data-agente="lector"] .ap-bloque-cab');
@@ -202,13 +244,46 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     const nuevos = pedidos.slice(antesLectura).filter((q) => /\/api\/projects\//.test(q.u));
     ok(nuevos.some((q) => q.m === 'GET' && /\/lector\/lecturas\/[0-9a-f]+$/.test(new URL(q.u).pathname)) && !nuevos.some((q) => /\/reducir$|\/proponer-descripcion$/.test(new URL(q.u).pathname)), 'sin pedir el PDF ni volver a proponer: un GET de la lectura');
     ok(await p.locator('.lm-af-casilla:checked').count() === 0 && await p.locator('.lm-reutilizada').count() === 0, 'la propuesta releída vuelve con las afirmaciones sin marcar');
-    // Con descripción ya cargada, aceptar pide confirmar el reemplazo.
-    await p.check('.lm-af-casilla[data-id="A-01"]');
+
+    // 409 lectura_en_curso en pantalla y cómo se retoma.
+    await p.click('.lm-volver-prop'); await hasta(() => p.locator('.lm-doc').count());
+    const [selector2] = await Promise.all([p.waitForEvent('filechooser'), p.click('.lm-elegir')]);
+    await selector2.setFiles({ name: 'manual-aurora.pdf', mimeType: 'application/pdf', buffer: pdfManual() });
+    await hasta(() => p.locator('.lm-contador').count(), 60000);
+    await p.route('**/proponer-descripcion', (ruta) => ruta.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'lectura_en_curso', error: 'Hay una lectura en curso.' }) }));
+    await p.click('.lm-proponer');
+    await hasta(() => p.locator('.lm-aviso').count());
+    ok(/^Ya hay una lectura de estas secciones en curso, tal vez en otra pestaña o de otra persona\. Esperá a que termine y abrí la lista de manuales\.$/.test(await txt(p, '.lm-aviso') || '') && await p.locator('.lm-proponer').isEnabled(), '409 lectura_en_curso: mensaje claro y la selección sigue a la mano');
+    await p.unroute('**/proponer-descripcion');
+    await p.click('.lm-volver'); await hasta(() => p.locator('.lm-doc').count());
+    await p.click('.lm-ver-propuesta');
+    ok(!!(await hasta(() => p.locator('.lm-afirmacion').count(), 30000)), 'se retoma con «Ver la última propuesta»');
+
+    // Reemplazo con la descripción actual a la vista: otra persona la cambia, se la mira, se tilda y se acepta.
+    await p.check('.lm-af-casilla[data-id="A-01"]'); await p.check('.lm-af-casilla[data-id="A-02"]');
     await p.click('.lm-armar');
     await p.waitForSelector('.lm-desc-area');
-    await p.fill('.lm-desc-area', (await p.inputValue('.lm-desc-area')).padEnd(220, ' x'));
-    ok(await p.locator('.lm-reemplazar').count() === 1 && await p.locator('.lm-guardar-desc').isDisabled(), 'con descripción previa: casilla «Reemplazar la descripción actual» y guardar deshabilitado hasta tildarla');
-    await p.click('.lm-cerrar');
+    ok(/^Descripción actual: \d+ caracteres · propuesta por Reedi desde MAN-LIMS \(p\. 5, 7\) y corregida y aceptada por \S+ el \d{2}\/\d{2}\/\d{4}\.$/.test(await txt(p, '.lm-actual-linea') || ''), 'junto a la casilla: caracteres y origen de la descripción actual (' + (await txt(p, '.lm-actual-linea')) + ')');
+    ok(await p.locator('.lm-reemplazar').count() === 1 && await p.locator('.lm-guardar-desc').isDisabled(), 'sin tildar «Reemplazar la descripción actual» no se puede guardar');
+    ok(await p.locator('.lm-actual-texto').isHidden(), 'la descripción actual no se muestra hasta pedirla');
+    const otra = 'Descripción vigente escrita por otra persona con LIMS Aurora del Laboratorio Ejemplo: gestiona muestras y ensayos del laboratorio de control de calidad y se usa con cuentas personales por roles. ' + IMG;
+    await api('PUT', PID + '/descripcion', { descripcion_sistema: otra });
+    const shaOtra = (await api('GET', PID + '/descripcion')).sha256;
+    await p.click('.lm-ver-actual');
+    await hasta(() => p.locator('.lm-actual-texto:not([hidden])').count());
+    ok((await txt(p, '.lm-actual-texto')) === otra && await p.locator('.lm-dialogo img').count() === 0 && await p.evaluate(() => window.__xss === undefined), '«Ver la descripción actual»: texto plano (la etiqueta se ve literal, sin imagen)');
+    ok(/escrita a mano por/.test(await txt(p, '.lm-actual-linea') || ''), 'al verla, la línea pasa a su origen real (escrita a mano)');
+    ok(await p.locator('.lm-guardar-desc').isDisabled(), 'aun habiéndola visto, sin tildar no se puede guardar');
+    await p.check('.lm-reemplazar');
+    ok(await p.locator('.lm-guardar-desc').isEnabled(), 'tildado «Reemplazar»: se puede guardar');
+    await capturar(p, 'reedi-a6-4.png');
+    const pedidoAceptar = p.waitForRequest((q) => q.method() === 'POST' && /aceptar-descripcion$/.test(q.url()));
+    await p.click('.lm-guardar-desc');
+    const cuerpoAceptar = JSON.parse((await pedidoAceptar).postData());
+    ok(cuerpoAceptar.descripcion_vista_sha256 === shaOtra && cuerpoAceptar.reemplazar === true, 'la huella enviada es la de lo que se vio al pedir el texto, con reemplazar true');
+    ok(await hasta(async () => (await p.locator('.lm-velo').count()) === 0, 30000), 'reemplazo aceptado: el diálogo se cierra');
+    const est2 = await api('GET', PID + '/agentes/estado');
+    ok(est2.descripcion.sha256 !== shaOtra && est2.descripcion.origen && est2.descripcion.origen.tipo === 'documento' && est2.descripcion.origen.codigo === 'MAN-LIMS', 'la base tiene la descripción nueva con origen de documento');
 
     // ── Proyecto 2: la descripción cambia mientras se revisa (foco 4) ──
     const PID2 = await crearProyecto('Planilla de estabilidad');
@@ -244,12 +319,35 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     ok(volcado(s.dbPath, 'MAN-LIMS') !== '0', 'control positivo del volcado: el código del manual sí está en la base');
     ok(respuestas.filter((r) => /\/api\/projects\//.test(r.u) && r.st >= 500).length === 0, 'ninguna respuesta 5xx del servidor');
     ok(errores.length === 0, 'sin errores de página ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
+
+    // ── Segundo servidor: alertas, «no dice» y descartadas dibujadas como texto ──
+    const guion2 = path.join(tmp, 'guion2.json');
+    fs.writeFileSync(guion2, JSON.stringify([{ afirmaciones: [AFIRMACIONES[0], { apartado: 'que_hace', texto: 'Esta afirmación dice algo que no figura en la página indicada del manual.', pagina: 5, cita: 'texto que no está en ninguna página del manual' }],
+      alertas: [{ pagina: 5, cita: 'Nota: ' + IMG + ' aviso de prueba' }] }]), 'utf8');
+    s2 = await A.arrancar({ auth: false, env: { AGENTES_HABILITADOS: '1', LECTOR_HABILITADO: '1', AGENTES_GUION: guion2, ANTHROPIC_API_KEY: '', LECTOR_REDUCIR_POR_MIN: '1000', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
+    cur = s2;
+    const PID3 = await crearProyecto('Planilla de insumos');
+    p = await abrirProyectoEnPanel(PID3);
+    await p.click('[data-agente="lector"] .ap-bloque-cab');
+    await p.click('[data-agente="lector"] .ap-btn-lector');
+    await p.waitForSelector('.lm-dialogo'); await hasta(() => p.locator('.lm-nuevo').count());
+    ok(await cargarManual(p, 'MAN-LIMS', 'Manual ' + IMG), 'servidor 2: manual cargado (título con etiqueta HTML)');
+    ok(await propuestaHasta(p), 'servidor 2: propuesta a la vista');
+    ok(await p.locator('.lm-afirmacion').count() === 1 && await p.locator('.lm-alerta').count() === 1, 'una afirmación válida y una alerta');
+    ok((await txt(p, '.lm-alerta')) === 'El manual trae texto que parece una orden para el agente (p. 5): «Nota: ' + IMG + ' aviso de prueba». Revisá la propuesta con más cuidado.', 'la alerta se dibuja como texto, con la etiqueta literal');
+    ok((await txt(p, '.lm-descartadas-prop')) === '1 afirmación no pasó la verificación y no se muestra.', 'descartadas: «1 afirmación no pasó la verificación y no se muestra.»');
+    ok((await txt(p, '[data-apartado="como_se_usa"] .lm-no-dice')) === 'El manual no dice «Cómo se usa»: completalo vos.' && (await txt(p, '[data-apartado="si_falla"] .lm-no-dice')) === 'El manual no dice «Si falla»: completalo vos.', '«El manual no dice …: completalo vos.» en los dos apartados sin datos');
+    ok(await p.locator('.lm-dialogo img').count() === 0 && await p.evaluate(() => window.__xss === undefined), 'ninguna etiqueta del manual se vuelve imagen ni se ejecuta');
+    await p.click('.lm-volver-prop'); await p.click('.lm-volver'); await hasta(() => p.locator('.lm-doc').count());
+    ok((await txt(p, '.lm-doc-titulo')) === 'Manual ' + IMG && await p.locator('.lm-dialogo img').count() === 0, 'el título del manual con etiqueta se ve literal en la lista');
+    ok(errores.length === 0, 'servidor 2: sin errores de página ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
   } catch (e) {
     ok(false, 'excepción: ' + (e && e.stack || e));
   } finally {
     if (browser) await browser.close();
     const cerrado = await s.detener();
     ok(cerrado, 'servidor de prueba cerrado');
+    if (s2) ok(await s2.detener(), 'segundo servidor de prueba cerrado');
   }
   console.log(fallos ? '\n' + fallos + ' FALLA(S)' : '\nTodo OK');
   process.exit(fallos ? 1 : 0);

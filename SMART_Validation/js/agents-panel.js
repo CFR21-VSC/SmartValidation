@@ -1130,7 +1130,7 @@
         if (!pid || !S || typeof S.agentes !== 'function' || !estado || estado.permitido !== true) return;
         const mio = ++pedidoLista, mia = vista;
         let r = null;
-        try { r = await S.agentes(pid, 'GET', '/agentes/corridas'); } catch (e) { r = null; }
+        try { r = await S.agentes(pid, 'GET', '/agentes/corridas?agente=clasificador_gamp'); } catch (e) { r = null; }
         if (mio !== pedidoLista || vista !== mia) return;
         mia.corridas = r && r.status === 200 && r.data && r.data.ok && Array.isArray(r.data.corridas) ? corridasDeGampi(r.data.corridas) : null;
         render();
@@ -1265,8 +1265,9 @@
         sincronizarConEditor();
         const agente = agenteDeEtapa(etapaActual());
         if (!agente) {
-            const sinAgente = [el('p', 'ap-vacio', 'Esta etapa no tiene agente')];
-            if (puedeVerLector(estado)) sinAgente.push(bloqueLector());
+            const sinAgente = [];
+            if (puedeVerLector(estado)) sinAgente.push(bloqueLector());   // Reedi primero en las tres ramas
+            sinAgente.push(el('p', 'ap-vacio', 'Esta etapa no tiene agente'));
             body.replaceChildren.apply(body, sinAgente);
             return;
         }
@@ -1299,7 +1300,11 @@
         const bloques = [];
         if (puedeVerLector(estado)) bloques.push(bloqueLector());
         bloques.push(bloqueAgente(agente, estadoDeGampi(estado, vista), nodos, 'ap-bloque-gampi'));
+        // Si el foco estaba en la cabecera de un bloque, vuelve a la cabecera del mismo bloque tras redibujar.
+        const activo = document.activeElement;
+        const antes = activo && activo.classList && activo.classList.contains('ap-bloque-cab') && activo.closest('.ap-bloque') ? activo.closest('.ap-bloque').getAttribute('data-agente') : null;
         body.replaceChildren.apply(body, bloques);
+        if (antes) { const nuevo = body.querySelector('[data-agente="' + antes + '"] .ap-bloque-cab'); if (nuevo) nuevo.focus(); }
     }
 
     /** Vuelve a pedir el estado al servidor y redibuja. */
