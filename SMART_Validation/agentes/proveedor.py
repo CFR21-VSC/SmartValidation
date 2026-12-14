@@ -65,7 +65,7 @@ class ProveedorAnthropic:
         return "ProveedorAnthropic()"
 
     def pedir(self, *, sistema: str, usuario: str, esquema: dict, modelo: str, max_tokens: int,
-              esfuerzo: str) -> Respuesta:
+              esfuerzo: str, espera_s: int = 120) -> Respuesta:
         try:
             import anthropic
         except ImportError:
@@ -74,7 +74,7 @@ class ProveedorAnthropic:
             if self._cliente is None:
                 self._cliente = anthropic.Anthropic(api_key=self._api_key, timeout=120, max_retries=2)
             # Sin temperature, top_p, top_k, thinking.budget_tokens ni tool_choice forzado: dan 400 en estos modelos.
-            resp = self._cliente.messages.create(
+            resp = self._cliente.with_options(timeout=espera_s).messages.create(
                 model=modelo,
                 max_tokens=max_tokens,
                 system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
@@ -115,11 +115,15 @@ class ProveedorSimulado:
         self._guion = list(guion)
         self.llamadas = 0
         self.usuarios: list = []
+        self.sistemas: list = []
+        self.esperas: list = []
 
     def pedir(self, *, sistema: str, usuario: str, esquema: dict, modelo: str, max_tokens: int,
-              esfuerzo: str) -> Respuesta:
+              esfuerzo: str, espera_s: int = 120) -> Respuesta:
         self.llamadas += 1
         self.usuarios.append(usuario)
+        self.sistemas.append(sistema)
+        self.esperas.append(espera_s)
         if not self._guion:
             raise ErrorProveedor("otro", "El guion simulado se agotó.")
         paso = self._guion.pop(0)

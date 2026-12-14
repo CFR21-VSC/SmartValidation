@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agentes import arbol_gamp, clasificador_gamp, lector_reduccion, versiones  # noqa: E402
+from agentes import arbol_gamp, clasificador_gamp, lector_descripcion, lector_reduccion, versiones  # noqa: E402
 
 # Pares ya liberados: editar uno obliga a tocar este archivo y versiones.json, a la vista del revisor (C16).
 LIBERADAS = {
@@ -57,3 +57,12 @@ def test_reduccion_vigente_registrada():
     ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentes", "lector_palabras.json")
     with open(ruta, encoding="utf-8") as f:
         assert json.load(f)["version"] == lector_reduccion.VERSION_LEGIBLE
+
+
+def test_descripcion_vigente_registrada():
+    # Cambiar las instrucciones, el esquema o lector_descripcion.py obliga a subir L-DESC-* y a registrar la huella nueva.
+    assert versiones.registrada("lector.descripcion.instrucciones", lector_descripcion.VERSION_INSTRUCCIONES,
+                                lector_descripcion.huella_instrucciones())
+    assert versiones.registrada("lector.descripcion.verificacion", lector_descripcion.VERSION_VERIFICACION,
+                                lector_descripcion.huella_verificacion())
+

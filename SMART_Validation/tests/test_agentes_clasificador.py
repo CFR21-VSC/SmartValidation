@@ -135,7 +135,7 @@ def _sdk_falso(respuesta=None, error=None):
               PermissionDeniedError, RateLimitError):
         setattr(mod, c.__name__, c)
 
-    mod.capturas = {"cliente": None, "create": None}
+    mod.capturas = {"cliente": None, "create": None, "opciones": None}
 
     class _Mensajes:
         def create(self, **kw):
@@ -148,6 +148,10 @@ def _sdk_falso(respuesta=None, error=None):
         def __init__(self, **kw):
             mod.capturas["cliente"] = kw
             self.messages = _Mensajes()
+
+        def with_options(self, **kw):
+            mod.capturas["opciones"] = kw
+            return self
 
     mod.Anthropic = Anthropic
     return mod
@@ -176,6 +180,7 @@ def test_anthropic_parametros_enviados_y_conteo(monkeypatch):
     assert (r.tokens_entrada, r.tokens_salida, r.stop_reason) == (100, 50, "end_turn")
     assert (r.tokens_cache_escritura, r.tokens_cache_lectura, r.modelo_respondio) == (10, 20, "claude-sonnet-5-5-20261001")
     assert sdk.capturas["cliente"] == {"api_key": "sk-falsa", "timeout": 120, "max_retries": 2}
+    assert sdk.capturas["opciones"] == {"timeout": 120}   # la espera por llamada (120 s sin pedido distinto)
     kw = sdk.capturas["create"]
     assert kw["model"] == "claude-sonnet-5-5" and kw["max_tokens"] == 6000
     assert kw["system"] == [{"type": "text", "text": "SISTEMA", "cache_control": {"type": "ephemeral"}}]

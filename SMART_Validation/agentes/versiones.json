@@ -7,5 +7,11 @@
   },
   "lector.reduccion": {
     "L-RED-0.1": "73725b7c8c97"
+  },
+  "lector.descripcion.instrucciones": {
+    "L-DESC-INS-0.1": "6a5d5abb01fa"
+  },
+  "lector.descripcion.verificacion": {
+    "L-DESC-VER-0.1": "820209757771"
   }
 }
