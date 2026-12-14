@@ -1749,16 +1749,15 @@ def _lector_modelo_soltar() -> None:
         _LECTOR_MODELO_EN_CURSO = max(0, _LECTOR_MODELO_EN_CURSO - 1)
 
 
-def _lector_soltar_conexion() -> None:
+def _lector_soltar_conexion() -> bool:
     """En PostgreSQL la conexion del pedido sale del pool mientras se espera al modelo (hasta cientos de segundos); la
-    siguiente `_get_db()` toma otra. En SQLite no se toca: soltarla la cerraria."""
+    siguiente `_get_db()` toma otra. En SQLite no se toca: soltarla la cerraria. True si se solto (quien llama debe dejar de
+    usar su `db`: ya volvio al pool)."""
     import db_adapter  # noqa: PLC0415
     if db_adapter.USE_PG:
         _release_db()
-
-
-def _proyecto_existe(db, proj_id) -> bool:
-    return db.execute("SELECT 1 AS n FROM projects WHERE id = ?", (proj_id,)).fetchone() is not None
+        return True
+    return False
 
 
 _LECTOR_ROTULO = "texto recibido del navegador"
@@ -8484,7 +8483,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return False
 
     def _lector_anular(self, db, lectura_id):
-        """Reserva que no llego a usarse: se borra (si no se puede, vence sola a los 15 minutos)."""
+        """Reserva que no llego a usarse: se cierra como fallida a costo 0 y la fila queda (si no se puede, vence sola a los 15
+        minutos y cuenta entera)."""
         try:
             _ag_lector_lect.anular(db, lectura_id)
         except Exception as e:
@@ -8612,10 +8612,11 @@ class SyncHandler(BaseHTTPRequestHandler):
                     previa = _ag_lector_lect.buscar_lista(db, proj_id, clave)   # la otra pestaña pudo terminar entre medio
                     if previa is not None:
                         return self._lector_reutilizar(db, user, proj_id, doc["id"], previa, ip)
-                return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
+                return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje,
+                                             **({"auditoria_pendiente": True} if pendiente_sel else {})})
             pendiente_sel = self._lector_auditar_barridas(db, user, proj_id, doc["id"], barridas, ip) or pendiente_sel
             # Cupo diario/mensual de generaciones: recien con la reserva hecha, asi un 409 no lo gasta. Si no alcanza, la
-            # reserva se anula (no hubo lectura) y no queda fila.
+            # reserva se cierra como fallida a costo 0 (la fila queda; no hubo lectura).
             day, month = _budget_periods()
             try:
                 exhausted = _budget_take([
@@ -8639,13 +8640,24 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._lector_error_interno(db, e, "al preparar la propuesta")
         # Desde aca hay una reserva tomada: toda falla la cierra (cobrando la reserva) y nunca queda en curso.
         auditada = False
+        cid = None                              # id de la corrida, apenas queda registrada (para el evento de una falla posterior)
+        sin_base = False
         try:
-            _lector_soltar_conexion()          # PostgreSQL: la conexion no queda retenida durante la espera al modelo
+            soltada = _lector_soltar_conexion()      # PostgreSQL: la conexion no queda retenida durante la espera al modelo
+            if soltada:
+                db = None                            # el envoltorio viejo ya volvio al pool: no se vuelve a usar
             try:
                 salida = _ag_lector_desc.proponer(doc["codigo"], paginas, prov, version_reduccion=reduccion["version_reduccion"],
                                                   modelo=modelo)
             finally:
-                db = _get_db()
+                if soltada:
+                    try:
+                        db = _get_db()
+                    except Exception as e:
+                        db, sin_base = None, True
+                        print(f"[LECTOR] No se pudo retomar la conexion tras el modelo: {type(e).__name__}")
+            if sin_base:
+                raise RuntimeError("sin conexion")  # sin base no se cierra, ni audita, ni se deshace nada: la reserva vence sola
             uso = salida.get("uso") or {}
             costo = float(uso.get("costo_usd") or 0.0)
             pendiente = bool(pendiente_sel)
@@ -8688,6 +8700,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 resp["auditoria_pendiente"] = True
             return self._send_json(200, resp)
         except Exception as e:
+            if sin_base:
+                # PostgreSQL y no se pudo retomar la conexion: la vieja ya no es nuestra. No se toca la base; la reserva vence
+                # sola a los 15 minutos y cuenta entera. El lugar del semaforo lo libera el envoltorio.
+                return self._send_json(500, {"ok": False, "error": self._LECTOR_ERROR_INTERNO})
             try:
                 db = _get_db()
             except Exception:
@@ -8696,7 +8712,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not auditada:
                 # el evento de la corrida no llego a dejarse: queda uno equivalente, sin texto libre ni mensajes de error
                 self._lector_auditar(db, user, proj_id, lectura_id, [("agente_corrida", (
-                    f"Corrida - de Reedi (propuesta {lectura_id}): error interno. "
+                    f"Corrida {cid or '-'} de Reedi (propuesta {lectura_id}): error interno. "
                     + (f"Se cerró como fallida y se cobró la reserva entera, USD {reserva}." if cobrada
                        else "La lectura ya estaba cerrada o no se pudo cerrar."))) ], ip)
             return self._lector_error_interno(db, e, "al proponer la descripción")

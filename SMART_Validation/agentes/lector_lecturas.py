@@ -201,14 +201,14 @@ def reservar(db, project_id, documento_id, *, tipo, clave, huella_texto, paginas
             or not math.isfinite(reserva_usd) or reserva_usd <= 0:
         raise ValueError("reserva invalida")
     ahora = _ahora(ahora)
-    # Una reserva en_curso vieja (el servidor se reinicio o el llamado murio) se cierra cobrando la reserva entera.
+    # Una reserva en_curso vieja (el servidor se reinicio o el llamado murio) se cierra cobrando la reserva entera. El UPDATE
+    # devuelve lo que cerro de verdad: otro proceso pudo cerrar una entre medio y esa no se nombra.
+    cerradas = db.execute("UPDATE lector_lecturas SET estado = 'fallida', costo_usd = reserva_usd, terminado_en = ? "
+                          "WHERE project_id = ? AND estado = 'en_curso' AND creado_en < ? RETURNING id, reserva_usd",
+                          (ahora, project_id, ahora - VENCE_EN_CURSO_S)).fetchall()
     if barridas is not None:
-        for f in db.execute("SELECT id, reserva_usd FROM lector_lecturas WHERE project_id = ? AND estado = 'en_curso' "
-                            "AND creado_en < ?", (project_id, ahora - VENCE_EN_CURSO_S)).fetchall():
+        for f in cerradas:
             barridas.append((f["id"], float(f["reserva_usd"])))
-    db.execute("UPDATE lector_lecturas SET estado = 'fallida', costo_usd = reserva_usd, terminado_en = ? "
-               "WHERE project_id = ? AND estado = 'en_curso' AND creado_en < ?",
-               (ahora, project_id, ahora - VENCE_EN_CURSO_S))
     lectura_id = uuid.uuid4().hex
     try:
         cur = db.execute(_RESERVAR, (

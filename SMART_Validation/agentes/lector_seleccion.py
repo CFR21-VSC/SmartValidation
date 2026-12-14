@@ -136,8 +136,16 @@ def crear_tabla(db) -> None:
         try:
             db.execute("ALTER TABLE lector_selecciones ADD COLUMN largo_mensaje INTEGER")
         except Exception as e:
-            _TABLA_OK = False
-            print(f"[LECTOR] no se pudo agregar largo_mensaje a lector_selecciones ({type(e).__name__})")
+            # Pudo ser otro proceso agregandola a la vez: se vuelve a sondear y solo si sigue faltando la tabla no sirve.
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
+            try:
+                db.execute("SELECT largo_mensaje FROM lector_selecciones LIMIT 0")
+            except Exception:
+                _TABLA_OK = False
+                print(f"[LECTOR] no se pudo agregar largo_mensaje a lector_selecciones ({type(e).__name__})")
 
 
 def guardar(db, project_id, documento_id, *, huella_entrada: str, version_reduccion: dict, secciones: list[dict],

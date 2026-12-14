@@ -7,6 +7,7 @@ server.py real en procesos aparte (proveedor SIMULADO, base descartable) y, dond
 manejador en proceso. Datos inventados. Cada prueba arma sus proyectos.
 """
 import json
+import sqlite3
 import sys
 import threading
 import time
@@ -343,22 +344,88 @@ def test_el_proyecto_borrado_antes_de_reservar_no_deja_reserva_huerfana(monkeypa
     assert codigo == 404 and llamadas == [] and con.execute("SELECT COUNT(*) FROM lector_lecturas").fetchone()[0] == 0
 
 
+def test_hay_una_sola_proyecto_existe_y_es_la_del_nucleo_de_permisos():
+    import inspect
+    import re as _re
+    import server
+    fuente = Path(server.__file__).read_text(encoding="utf-8")
+    assert len(_re.findall(r"^def _proyecto_existe\(", fuente, _re.M)) == 1
+    codigo = inspect.getsource(server._proyecto_existe)
+    assert "_is_valid_proj_id" in codigo and "isinstance(project_id, str)" in codigo
+    assert inspect.getsourcelines(server._proyecto_existe)[1] < inspect.getsourcelines(server.decidir)[1]
+
+
 def test_gampi_tampoco_registra_la_corrida_de_un_proyecto_borrado():
     import server
-    assert hasattr(server, "_proyecto_existe")
 
     class Db:
         def __init__(self, n):
             self.n = n
+            self.consultas = 0
 
         def execute(self, sql, params):
             assert "FROM projects WHERE id = ?" in sql and params == ("p1",)
+            self.consultas += 1
             return self
 
         def fetchone(self):
             return {"n": self.n} if self.n else None
 
     assert server._proyecto_existe(Db(1), "p1") is True and server._proyecto_existe(Db(0), "p1") is False
+    nunca = Db(1)       # un id que no es de proyecto (o que no es texto) se niega sin consultar la base
+    assert server._proyecto_existe(nunca, "../x") is False and server._proyecto_existe(nunca, None) is False
+    assert nunca.consultas == 0
+
+
+def _gampi_en_proceso(monkeypatch, tmp_path, clasificar):
+    import server
+    con = sqlite3.connect(str(tmp_path / "g.db"), isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY)")
+    con.execute("INSERT INTO projects (id) VALUES ('p1')")
+    h = object.__new__(server.SyncHandler)
+    h.respuestas = []
+    h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo))
+    h._exigir = lambda *a, **k: True
+    h._get_client_ip = lambda: "127.0.0.1"
+    h._leer_cuerpo_agentes = lambda extra=None: {}
+    registradas, eventos = [], []
+    monkeypatch.setattr(server, "_get_db", lambda: con)
+    monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
+    monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
+    monkeypatch.setattr(server, "_budget_take", lambda b: None)
+    monkeypatch.setattr(server, "_get_api_key", lambda: "k")
+    monkeypatch.setattr(server, "_auditar", lambda *a, **k: eventos.append(a[2]) or True)
+    monkeypatch.setattr(server, "_textos_guia_agentes", lambda: {})
+    monkeypatch.setattr(server._ag_proyecto, "estado_consentimiento", lambda db, p: {"vigente": True})
+    monkeypatch.setattr(server._ag_proyecto, "leer_descripcion", lambda db, p: "Descripcion inventada del LIMS Aurora. " * 8)
+    monkeypatch.setattr(server._ag_contrato, "validar_entrada", lambda t: t)
+    monkeypatch.setattr(server._ag_proveedor, "crear_proveedor", lambda k, p: object())
+    monkeypatch.setattr(server._ag_clasificador, "clasificar", clasificar)
+    monkeypatch.setattr(server._ag_bitacora, "registrar", lambda *a, **k: registradas.append(1) or "c" * 32)
+    return server, h, con, registradas, eventos
+
+
+def test_gampi_con_el_proyecto_borrado_durante_la_corrida_no_deja_corrida_ni_evento(monkeypatch, tmp_path):
+    estado = {}
+
+    def borra(texto, prov):
+        estado["con"].execute("DELETE FROM projects WHERE id = 'p1'")
+        return {"resultado": "ok", "categoria_propuesta": "3", "uso": {}}
+
+    server, h, con, registradas, eventos = _gampi_en_proceso(monkeypatch, tmp_path, borra)
+    estado["con"] = con
+    h._api_agente_clasificador_gamp("p1", {"u": "adm_a"})
+    (codigo, cuerpo), = h.respuestas
+    assert codigo == 404 and cuerpo["reason"] == "sin_acceso"
+    assert registradas == [] and eventos == []
+
+
+def test_gampi_con_el_proyecto_en_pie_registra_la_corrida(monkeypatch, tmp_path):       # control positivo del anterior
+    server, h, con, registradas, eventos = _gampi_en_proceso(
+        monkeypatch, tmp_path, lambda texto, prov: {"resultado": "ok", "categoria_propuesta": "3", "uso": {}})
+    h._api_agente_clasificador_gamp("p1", {"u": "adm_a"})
+    assert h.respuestas[0][0] == 200 and registradas == [1] and eventos == ["agente_corrida"]
 
 
 # ------------------------------------------------------------------ 7 y 8. listado: ultima lista y techo
@@ -423,7 +490,6 @@ def test_un_409_por_tope_del_proyecto_no_gasta_cupo(monkeypatch, tmp_path):
 
 def test_un_409_por_lectura_en_curso_no_gasta_cupo(monkeypatch, tmp_path):
     server, h, con, doc = _en_proceso(monkeypatch, tmp_path, lambda *a, **k: _salida_propuesta())
-    original = server._ag_lector_lect.reservar
     from agentes import lector_lecturas as LL
 
     def en_curso(*a, **k):
@@ -433,7 +499,6 @@ def test_un_409_por_lectura_en_curso_no_gasta_cupo(monkeypatch, tmp_path):
     tomas = _contador_de_cupo(monkeypatch, server)
     h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
     assert h.respuestas[0][0] == 409 and tomas == []
-    del original
 
 
 def test_el_cupo_se_toma_con_la_reserva_hecha_y_si_no_alcanza_se_anula_sin_costo(monkeypatch, tmp_path):
@@ -557,3 +622,259 @@ def test_con_sqlite_no_se_cierra_la_conexion_durante_el_modelo(monkeypatch, tmp_
     monkeypatch.setattr(server, "_release_db", lambda: eventos.append("soltar"))
     h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
     assert h.respuestas[0][0] == 200 and eventos == []
+
+
+# ------------------------------------------------------------------ ronda 2
+class _Grabadora:
+    """Envuelve la conexion de SQLite y anota cada sentencia, para probar que una conexion ya devuelta no se toca."""
+    def __init__(self, con, anotaciones):
+        self._con, self.anotaciones = con, anotaciones
+
+    def execute(self, sql, *a):
+        self.anotaciones.append(sql.split()[0].upper())
+        return self._con.execute(sql, *a)
+
+    def __getattr__(self, nombre):
+        return getattr(self._con, nombre)
+
+
+def test_con_postgres_si_no_se_puede_retomar_la_conexion_no_se_toca_la_base_y_el_lugar_se_libera(monkeypatch, tmp_path):
+    import db_adapter
+    anotaciones, salidas = [], []
+    estado = {}
+
+    def modelo(*a, **k):
+        estado["despues_del_modelo"] = len(anotaciones)
+        return _salida_propuesta()
+
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, modelo)
+    grabadora = _Grabadora(con, anotaciones)
+    llamadas = []
+
+    def get_db():
+        llamadas.append(1)
+        if estado.get("soltada"):
+            raise ConnectionError("Texto libre del manual que no debe salir")
+        return grabadora
+
+    monkeypatch.setattr(db_adapter, "USE_PG", True)
+    monkeypatch.setattr(server, "_get_db", get_db)
+    monkeypatch.setattr(server, "_release_db", lambda: estado.__setitem__("soltada", True))
+    monkeypatch.setattr(server, "_db_rollback_quiet", lambda db: anotaciones.append("ROLLBACK-QUIET"))
+    monkeypatch.setattr(server, "_auditar", lambda *a, **k: salidas.append(a) or True)
+    monkeypatch.setattr(server._ag_bitacora, "registrar", lambda *a, **k: anotaciones.append("REGISTRAR") or "c" * 32)
+    h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+    (codigo, cuerpo), = h.respuestas
+    assert codigo == 500 and cuerpo["ok"] is False and "Texto libre" not in json.dumps(cuerpo)
+    assert len(anotaciones) == estado["despues_del_modelo"]            # ni una sentencia mas sobre la conexion vieja
+    assert salidas == [] or all(a[2] != "agente_corrida" for a in salidas)
+    assert server._LECTOR_MODELO_EN_CURSO == 0
+    assert con.execute("SELECT estado FROM lector_lecturas").fetchone()[0] == "en_curso"      # vence sola a los 15 minutos
+
+
+def test_con_postgres_si_el_modelo_falla_y_no_se_puede_retomar_tampoco_se_toca_la_base(monkeypatch, tmp_path):
+    import db_adapter
+    anotaciones, estado = [], {}
+
+    def rota(*a, **k):
+        estado["n"] = len(anotaciones)
+        raise RuntimeError("x")
+
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, rota)
+    grabadora = _Grabadora(con, anotaciones)
+
+    def get_db():
+        if estado.get("soltada"):
+            raise ConnectionError("x")
+        return grabadora
+
+    monkeypatch.setattr(db_adapter, "USE_PG", True)
+    monkeypatch.setattr(server, "_get_db", get_db)
+    monkeypatch.setattr(server, "_release_db", lambda: estado.__setitem__("soltada", True))
+    h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+    assert h.respuestas[0][0] == 500 and len(anotaciones) == estado["n"] and server._LECTOR_MODELO_EN_CURSO == 0
+
+
+def test_el_envoltorio_de_postgres_devuelto_al_pool_queda_inutilizable():
+    """Sin conectar a nada: db_adapter se importa en un proceso aparte con una URL de Postgres falsa y un pool de juguete."""
+    import os
+    import subprocess
+    codigo = (
+        "import db_adapter as d\n"
+        "devueltas = []\n"
+        "class Pool:\n"
+        "    def putconn(self, raw, close=False): devueltas.append(raw)\n"
+        "class Raw:\n"
+        "    autocommit = False\n"
+        "d._pg_pool = Pool()\n"
+        "c = d._PGConn(Raw())\n"
+        "c.close()\n"
+        "assert len(devueltas) == 1\n"
+        "try:\n"
+        "    c.execute('SELECT 1')\n"
+        "    raise SystemExit('uso una conexion devuelta')\n"
+        "except RuntimeError:\n"
+        "    pass\n"
+        "c.commit(); c.rollback()\n"
+        "c.close()\n"
+        "assert len(devueltas) == 1\n"
+        "print('ok')\n")
+    env = {**os.environ, "DATABASE_URL": "postgresql://u:p@127.0.0.1:1/x", "SV_SIN_DOTENV": "1"}
+    r = subprocess.run([sys.executable, "-c", codigo], cwd=str(Path(__file__).resolve().parent.parent), env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr[-500:]
+
+
+# M1
+class _DbAlter:
+    def __init__(self, sondeos):
+        self.sondeos, self.llamadas = list(sondeos), []
+
+    def executescript(self, _):
+        pass
+
+    def execute(self, sql, *a):
+        self.llamadas.append(sql)
+        if sql.startswith("ALTER"):
+            raise RuntimeError("duplicate column name")
+        if "largo_mensaje" in sql and sql.startswith("SELECT"):
+            if self.sondeos.pop(0) == "falla":
+                raise RuntimeError("no such column")
+
+
+def test_si_el_alter_falla_pero_otro_proceso_ya_agrego_la_columna_la_tabla_sigue_disponible(monkeypatch):
+    from agentes import lector_seleccion as LS
+    monkeypatch.setattr(LS, "_TABLA_OK", True)
+    db = _DbAlter(["falla", "ok"])
+    LS.crear_tabla(db)
+    assert LS.tabla_disponible() is True and sum(1 for s in db.llamadas if "largo_mensaje" in s and s.startswith("SELECT")) == 2
+
+
+def test_si_el_alter_falla_y_la_columna_sigue_sin_estar_la_tabla_no_esta_disponible(monkeypatch):
+    from agentes import lector_seleccion as LS
+    monkeypatch.setattr(LS, "_TABLA_OK", True)
+    LS.crear_tabla(_DbAlter(["falla", "falla"]))
+    assert LS.tabla_disponible() is False
+
+
+# M3
+class _DbCierraOtro:
+    """Antes del UPDATE de vencidas, 'otro proceso' cierra una de las dos reservas colgadas."""
+    def __init__(self, con, id_ajena):
+        self._con, self.id_ajena, self.hecho = con, id_ajena, False
+
+    def execute(self, sql, *a):
+        if not self.hecho and sql.startswith("UPDATE lector_lecturas SET estado = 'fallida'"):
+            self.hecho = True
+            self._con.execute("UPDATE lector_lecturas SET estado = 'lista', costo_usd = 0.01, terminado_en = 1.0 WHERE id = ?",
+                              (self.id_ajena,))
+        return self._con.execute(sql, *a)
+
+    def __getattr__(self, nombre):
+        return getattr(self._con, nombre)
+
+
+def test_el_evento_de_vencidas_nombra_solo_las_que_el_update_cerro(tmp_path):
+    from agentes import lector_lecturas as LL
+    con = sqlite3.connect(str(tmp_path / "m3.db"), isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL)")
+    con.execute("INSERT INTO projects (id, updated_at) VALUES ('p1', 1.0)")
+    from agentes import lector_documentos as LD
+    LD.crear_tabla(con)
+    LL.crear_tabla(con)
+    doc = LD.registrar(con, "p1", {"codigo": "MAN-0001", "titulo": "T", "version": None, "nombre_archivo": "m.pdf",
+                                  "paginas": 3, "tamano_bytes": 10, "huella_archivo": "a" * 64}, usuario="adm_a")
+    for i, letra in enumerate("bc"):
+        con.execute("INSERT INTO lector_lecturas (id, project_id, documento_id, tipo, clave, huella_texto, paginas_json, "
+                    "caracteres, modelo, versiones_json, estado, reserva_usd, creado_por, creado_en) "
+                    "VALUES (?, 'p1', ?, 'descripcion', ?, ?, '[]', 10, 'm', '{}', 'en_curso', 0.2, 'adm_a', ?)",
+                    (letra * 32, doc["id"], letra * 64, "d" * 64, time.time() - 3600))
+    barridas = []
+    LL.reservar(_DbCierraOtro(con, "b" * 32), "p1", doc["id"], tipo="descripcion", clave="e" * 64, huella_texto="f" * 64,
+                paginas=[1], caracteres=10, modelo="m", versiones={}, reserva_usd=0.1, tope=5.0, usuario="adm_a",
+                barridas=barridas)
+    assert barridas == [("c" * 32, 0.2)]
+
+
+# M2/M4/M5
+def test_la_rama_tope_proyecto_informa_la_auditoria_pendiente(monkeypatch, tmp_path):
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, lambda *a, **k: _salida_propuesta())
+    h._lector_guardar_seleccion = lambda *a, **k: ({}, True)
+    monkeypatch.setenv("LECTOR_TOPE_USD_PROYECTO", "0.001")
+    h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+    (codigo, cuerpo), = h.respuestas
+    assert codigo == 409 and cuerpo["reason"] == "tope_proyecto" and cuerpo["auditoria_pendiente"] is True
+
+
+def test_la_rama_tope_proyecto_sin_pendiente_no_agrega_el_campo(monkeypatch, tmp_path):
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, lambda *a, **k: _salida_propuesta())
+    monkeypatch.setenv("LECTOR_TOPE_USD_PROYECTO", "0.001")
+    h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+    assert "auditoria_pendiente" not in h.respuestas[0][1]
+
+
+def test_la_falla_tras_registrar_la_corrida_lleva_su_id_en_el_evento(monkeypatch, tmp_path):
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, lambda *a, **k: _salida_propuesta())
+    eventos = _con_eventos(monkeypatch, server)
+
+    def rota(*a, **k):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(server._ag_lector_lect, "cerrar", rota)
+    h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+    assert h.respuestas[0][0] == 500
+    fallas = [t for a, t in eventos if a == "agente_corrida"]
+    assert len(fallas) == 1 and ("Corrida " + "c" * 32) in fallas[0] and "Corrida -" not in fallas[0]
+
+
+def test_los_comentarios_del_lector_dicen_lo_que_hacen():
+    import inspect
+    import server
+    src = inspect.getsource(server.SyncHandler._lector_anular)
+    assert "se borra" not in src and "fallida" in src
+    assert "no queda fila" not in inspect.getsource(server.SyncHandler._lector_proponer)
+
+
+# permiso de GET corrida de Reedi con permisos reales
+def _handler_de_corridas(monkeypatch, tmp_path, agente):
+    import server
+    con = sqlite3.connect(str(tmp_path / "pc.db"), isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY)")
+    con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, is_active INTEGER)")
+    con.execute("CREATE TABLE project_access (user_id INTEGER, project_id TEXT)")
+    con.execute("INSERT INTO projects (id) VALUES ('p1')")
+    for i, u in enumerate(("solo_docs", "adm_a"), 1):
+        con.execute("INSERT INTO users VALUES (?, ?, 1)", (i, u))
+        con.execute("INSERT INTO project_access VALUES (?, 'p1')", (i,))
+    h = object.__new__(server.SyncHandler)
+    h.respuestas = []
+    h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo))
+    monkeypatch.setattr(server, "_get_db", lambda: con)
+    monkeypatch.setattr(server, "_textos_guia_agentes", lambda: {})
+    monkeypatch.setattr(server._ag_bitacora, "obtener", lambda db, c: {"id": c, "project_id": "p1", "agente": agente})
+    # un rol que lee documentos y NO tiene usar_ia, editar_ficha ni nada del lector (ningun rol real lo tiene)
+    monkeypatch.setitem(server._ACCIONES_POR_ROL, "solo_docs", frozenset({"ver_proyecto", "leer_documentos"}))
+    return server, h
+
+
+def test_el_permiso_de_leer_una_corrida_de_reedi_es_el_del_lector_con_permisos_reales(monkeypatch, tmp_path):
+    cid = "a" * 32
+    server, h = _handler_de_corridas(monkeypatch, tmp_path, "lector_descripcion")
+    solo_docs = {"u": "solo_docs", "r": "solo_docs"}
+    assert server.decidir(server._get_db(), solo_docs, "leer_documentos", "p1") == server.PERMITIDO
+    for accion in ("usar_ia", "editar_ficha"):
+        assert server.decidir(server._get_db(), solo_docs, accion, "p1") != server.PERMITIDO
+    h._api_agentes_corrida_uno("p1", cid, solo_docs)
+    (codigo, cuerpo), = h.respuestas
+    assert codigo == 403 and cuerpo.get("corrida") is None
+    h.respuestas.clear()                                         # control positivo: quien tiene los permisos del lector la lee
+    h._api_agentes_corrida_uno("p1", cid, {"u": "adm_a", "r": "admin"})
+    assert h.respuestas[0][0] == 200 and h.respuestas[0][1]["corrida"]["agente"] == "lector_descripcion"
+
+
+def test_la_corrida_de_gampi_la_lee_quien_solo_lee_documentos(monkeypatch, tmp_path):      # contraste: Gampi no pide el permiso del lector
+    server, h = _handler_de_corridas(monkeypatch, tmp_path, "clasificador_gamp")
+    h._api_agentes_corrida_uno("p1", "a" * 32, {"u": "solo_docs", "r": "solo_docs"})
+    assert h.respuestas[0][0] == 200

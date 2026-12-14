@@ -191,6 +191,8 @@ if USE_PG:
             self._n = 0     # sentencias ejecutadas en esta conexion (para validar el lastrowid perezoso)
 
         def _cursor(self) -> _PGCursor:
+            if self._raw is None:
+                raise RuntimeError("conexion devuelta al pool")
             return _PGCursor(
                 self._raw.cursor(cursor_factory=psycopg2.extras.RealDictCursor), self
             )
@@ -211,6 +213,8 @@ if USE_PG:
             autocommit=True means each statement is already its own transaction,
             so no rollback is needed on failure — just skip and continue.
             """
+            if self._raw is None:
+                raise RuntimeError("conexion devuelta al pool")
             self._n += 1
             adapted = _adapt_ddl(script)
             statements = [s.strip() for s in adapted.split(";") if s.strip()]
@@ -237,8 +241,13 @@ if USE_PG:
                 pass
 
         def close(self) -> None:
+            """Devuelve la conexion al pool y deja inutilizable este envoltorio: quien lo siga teniendo falla en vez de
+            usar una conexion que ya es de otro hilo. Cerrar de nuevo no hace nada."""
+            raw, self._raw = self._raw, None
+            if raw is None:
+                return
             assert _pg_pool is not None
-            _pg_pool.putconn(self._raw)
+            _pg_pool.putconn(raw)
 
     _pg_local: threading.local = threading.local()
 
