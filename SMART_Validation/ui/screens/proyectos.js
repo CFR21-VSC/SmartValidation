@@ -275,11 +275,14 @@ export async function renderProyectos(ctx) {
     const nombre = p.name || '';
     const escrito = el('input', { class: 'sv-campo', type: 'text', maxlength: '200', autocomplete: 'off', spellcheck: 'false' });
     const coincide2 = () => (nombre ? escrito.value.trim() === nombre.trim() : escrito.value.trim() === 'ELIMINAR');
+    // Cuantos manuales del lector se pierden: lo informa el servidor (mismo permiso que el borrado). Si el pedido falla, la
+    // linea no aparece y el borrado sigue igual que siempre.
+    const avisoManuales = el('p', { class: 'sv-dialogo__texto', role: 'status', hidden: true });
     const d = abrirDialogo(ctx.vista, {
       titulo: 'Eliminar proyecto',
       intro: 'Se borra el proyecto "' + (nombre || 'Sin nombre') + '" con sus documentos, ejecuciones, evidencias e imágenes. '
         + 'No se puede deshacer. El registro de auditoría se conserva.',
-      campos: [campoEtiquetado(nombre ? 'Para confirmar, escribí el nombre del proyecto' : 'Para confirmar, escribí ELIMINAR', escrito)],
+      campos: [avisoManuales, campoEtiquetado(nombre ? 'Para confirmar, escribí el nombre del proyecto' : 'Para confirmar, escribí ELIMINAR', escrito)],
       textoOk: 'Eliminar definitivamente',
       peligro: true,
       primerCampo: escrito,
@@ -291,6 +294,12 @@ export async function renderProyectos(ctx) {
       }
     });
     escrito.addEventListener('input', () => { const b = d.dlg.querySelector('button[type="submit"]'); if (b) b.disabled = !coincide2(); });
+    api('/api/projects/' + encodeURIComponent(p.id) + '/borrado-previo').then((r) => {
+      const n = r && Number.isInteger(r.manuales_lector) ? r.manuales_lector : 0;
+      if (n < 1 || !avisoManuales.isConnected) return;
+      avisoManuales.textContent = n === 1 ? 'También se borra 1 manual del lector.' : 'También se borran ' + n + ' manuales del lector.';
+      avisoManuales.hidden = false;
+    }).catch(() => {});
   }
 
   campo.addEventListener('input', pintarTabla);

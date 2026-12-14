@@ -318,6 +318,7 @@ _f("R85", "DELETE", "re:_RE_EVIDENCE_ONE", "accion", "/api/projects/{P}/evidence
 _f("R86", "DELETE", "re:_RE_EVIDENCE_BULK", "accion", "/api/projects/{P}/evidence", "borrar_ejecuciones")
 _f("R87", "DELETE", "re:_RE_PROJ_DOC", "accion", "/api/projects/{P}/documents/{T}", "escribir_documentos")
 _f("R88", "DELETE", "re:_RE_MAPEO_ONE", "accion", "/api/mapeo/projects/m1", "usar_mapeo")
+_f("R89b", "GET", "re:_RE_PROJ_BORRADO_PREVIO", "accion", "/api/projects/{P}/borrado-previo", "borrar_proyecto")
 _f("R89", "DELETE", "re:_RE_PROJ_ID", "accion", "/api/projects/{P}", "borrar_proyecto")
 _f("R90", "DELETE", "sw:/admin/", "guarda", "/admin/x")
 _f("R91", "DELETE", "re:_RE_ADMIN_ACC_P", "accion", "/admin/users/{U}/access/{P}", "administrar_accesos")

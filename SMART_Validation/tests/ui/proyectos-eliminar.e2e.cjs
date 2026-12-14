@@ -27,6 +27,17 @@ for u in spec['users']:
         c.execute("INSERT INTO project_access (user_id,project_id,access_level,granted_at) VALUES (?,?,?,?)", (uid, pid, 'write', now))
 c.commit(); c.close()
 `;
+// Manuales del lector sembrados directo en la base (el superadministrador no puede darlos de alta por la API).
+const SEMILLA_MANUALES = `
+import sqlite3, sys, json, time, uuid
+db, pid, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+c = sqlite3.connect(db, timeout=10)
+now = time.time()
+for i in range(n):
+    c.execute("INSERT INTO lector_documentos (id,project_id,codigo,codigo_clave,titulo,version,nombre_archivo,paginas,tamano_bytes,huella_archivo,autorizado_por,autorizado_en,autorizacion_texto,autorizacion_version,creado_en) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (uuid.uuid4().hex, pid, 'MAN-%03d' % i, 'man-%03d' % i, 'Manual de prueba', None, 'manual.pdf', 5, 1000, 'a' * 64, 'adm', now, 'texto', 'v1', now))
+c.commit(); c.close()
+`;
 const SPEC = {
   pass: A.PASS,
   projects: [[PX, 'Planilla de estabilidad', 'PLA-001']],
@@ -113,6 +124,40 @@ const cookieDe = (usuario) => execFileSync(A.PY, ['-c',
     ok(await sup.evaluate(() => document.activeElement && document.activeElement.tagName === 'H1'), '(SA) tras borrar el foco queda en el titulo');
     const aud = await sup.evaluate(async () => (await (await fetch('/admin/audit-events?accion=project_delete')).json()));
     ok(aud.ok && aud.eventos.some(e => e.action === 'project_delete' && /Proyecto a borrar de prueba/.test(e.detail || '')), '(SA) queda un evento project_delete en la auditoria');
+
+    // El cuadro avisa cuantos manuales del lector se borran (nada si no hay; singular con uno)
+    const sembrar = (id, n) => execFileSync(A.PY, ['-c', SEMILLA_MANUALES, s.dbPath, id, String(n)]);
+    const dlgDe = async (nombreProyecto) => {
+      await recargar(sup);
+      await fila(sup, nombreProyecto).getByRole('button', { name: 'Eliminar' }).click();
+      await sup.waitForSelector('dialog[open]', { timeout: 5000 });
+      await esperar(600);
+      return sup.locator('dialog[open]');
+    };
+    const cierra = async () => { await sup.keyboard.press('Escape'); await sup.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }); };
+    const N3 = 'Proyecto Alfa de prueba', N4 = 'Proyecto Beta de prueba';
+    const id3 = await crear(sup, N3), id4 = await crear(sup, N4);
+    sembrar(id3, 2); sembrar(id4, 1);
+    let d3 = await dlgDe(N3);
+    ok(/También se borran 2 manuales del lector\./.test(await d3.innerText()), '(SA) con dos manuales el cuadro dice "También se borran 2 manuales del lector."');
+    await cierra();
+    let d4 = await dlgDe(N4);
+    ok(/También se borra 1 manual del lector\./.test(await d4.innerText()), '(SA) con un manual el cuadro dice "También se borra 1 manual del lector." (singular)');
+    await cierra();
+    let d2 = await dlgDe(N2);
+    ok(!/manual/i.test(await d2.innerText()), '(SA) sin manuales el cuadro no menciona manuales');
+    await cierra();
+    // si el pedido del conteo falla, el cuadro funciona igual y el borrado sigue andando
+    await sup.route('**/borrado-previo', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"x"}' }));
+    let d3b = await dlgDe(N3);
+    ok(!/manual/i.test(await d3b.innerText()), '(SA) si falla el conteo no aparece la linea de manuales');
+    await d3b.locator('input').fill(N3);
+    await d3b.getByRole('button', { name: 'Eliminar definitivamente' }).click();
+    await sup.waitForSelector('dialog[open]', { state: 'detached', timeout: 15000 });
+    ok(!(await lista(sup)).includes(id3), '(SA) con el conteo caido el proyecto igual se borra');
+    await sup.unroute('**/borrado-previo');
+    const audM = await sup.evaluate(async () => (await (await fetch('/admin/audit-events?accion=project_delete')).json()));
+    ok(audM.eventos.some(e => /2 manuales del lector/.test(e.detail || '')), '(SA) el evento de borrado sigue contando los manuales');
 
     // Nombre con HTML: se muestra como texto y se puede borrar
     const NH = '<img src=x onerror=window.__xss=1>';

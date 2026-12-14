@@ -1734,6 +1734,7 @@ _RE_PROJ_AG_CATEGORIA = re.compile(r'^/api/projects/([^/]+)/agentes/categoria$')
 _RE_PROJ_FICHA = re.compile(r'^/api/projects/([^/]+)/ficha$')
 _RE_PROJ_FICHA_REVS = re.compile(r'^/api/projects/([^/]+)/ficha/revisiones$')
 _RE_PROJ_FICHA_PROP = re.compile(r'^/api/projects/([^/]+)/ficha/propuesta$')
+_RE_PROJ_BORRADO_PREVIO = re.compile(r'^/api/projects/([^/]+)/borrado-previo$')
 _RE_PROJ_LECTOR_DOCS = re.compile(r'^/api/projects/([^/]+)/lector/documentos$')
 _RE_PROJ_LECTOR_REDUCIR = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/reducir$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
@@ -5555,6 +5556,24 @@ class SyncHandler(BaseHTTPRequestHandler):
         db.commit()
         imported = [r for r in results if r.get("ok")]
         return self._send_json(200, {"ok": True, "results": results, "imported": len(imported)})
+
+    def _api_project_borrado_previo(self, proj_id, user):
+        """GET /api/projects/{id}/borrado-previo -> {ok, manuales_lector}. Lo que el cuadro de confirmacion de borrado avisa
+        que se va a perder. Mismo permiso que el borrado (borrar_proyecto, solo superadministrador): quien no puede borrar no
+        recibe el conteo. Solo cuenta; nunca devuelve titulos ni codigos."""
+        db = _get_db()
+        if not self._exigir(db, user, "borrar_proyecto", proj_id):
+            return
+        try:
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (proj_id,)).fetchone():
+                return self._send_json(404, {"ok": False, "error": "Proyecto no encontrado"})
+            n = 0
+            if _ag_lector_docs.tabla_disponible():       # igual que el borrado: sin la tabla, no hay nada que contar
+                n = _contar(db, "SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id=?", (proj_id,))
+        except Exception as e:
+            print(f"[PROYECTOS] Error al contar lo que borra el proyecto: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno."})
+        return self._send_json(200, {"ok": True, "manuales_lector": n})
 
     def _api_project_delete(self, proj_id, user):
         db = _get_db()
@@ -10036,6 +10055,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_FICHA_PROP.match(path)
         if m:
             return self._api_ficha_propuesta(m.group(1), user)
+        m = _RE_PROJ_BORRADO_PREVIO.match(path)
+        if m:
+            return self._api_project_borrado_previo(m.group(1), user)
         m = _RE_PROJ_LECTOR_DOCS.match(path)
         if m:
             return self._api_lector_documentos_listar(m.group(1), user)

@@ -497,6 +497,30 @@ def test_borrar_el_proyecto_borra_sus_manuales(srv_borrado):
     assert "1 manuales del lector" in det
 
 
+
+def test_borrado_previo_cuenta_los_manuales_solo_para_quien_puede_borrar(srv_borrado):
+    s = srv_borrado
+    p1, p2 = nuevo(s), nuevo(s)
+    ruta = lambda p: f"/api/projects/{p}/borrado-previo"
+    r = pedir(s, "sa", "GET", ruta(p1))
+    assert r.status_code == 200 and r.json() == {"ok": True, "manuales_lector": 0}, r.text
+    for _ in range(3):
+        assert alta(s, p1).status_code == 200
+    assert alta(s, p2).status_code == 200
+    assert pedir(s, "sa", "GET", ruta(p1)).json() == {"ok": True, "manuales_lector": 3}
+    assert pedir(s, "sa", "GET", ruta(p2)).json() == {"ok": True, "manuales_lector": 1}
+    # no lo ven los que no pueden borrar (aunque vean el proyecto), ni sin sesion
+    for u in ("adm_a", "ana_a", "aud_a", "adm_b"):
+        r = pedir(s, u, "GET", ruta(p1))
+        assert r.status_code in (403, 404) and "manuales_lector" not in r.text, (u, r.status_code)
+    assert requests.get(s.base + ruta(p1), timeout=30).status_code == 401
+    # proyecto inexistente: el superadministrador recibe 404, no un 0
+    assert pedir(s, "sa", "GET", ruta("proj_inexistente_000")).status_code in (400, 404)
+    # lo que dice coincide con lo que borra el servidor
+    assert pedir(s, "sa", "DELETE", f"/api/projects/{p1}").status_code == 200
+    det = sql(s, "SELECT detail FROM audit_events WHERE action = 'project_delete' ORDER BY id DESC LIMIT 1")[0]["detail"]
+    assert "3 manuales del lector" in det
+
 # ------------------------------------------------------------------ ronda 1: concurrencia, entorno en produccion, deshacer
 
 def _manejador(monkeypatch, reducir_fn=None):
