@@ -26,6 +26,17 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
     browser = await A.chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
     const errores = [];
+    // Los bloques de los agentes nacen plegados: esta prueba ejercita el trabajo de Gampi, asi que se lo despliega una vez por pagina.
+    // El plegado en si se prueba en panel-plegado.e2e.cjs.
+    await ctx.addInitScript(() => {
+      let hecho = false;
+      const mo = new MutationObserver(() => {
+        if (hecho) return;
+        const b = document.querySelector('#agentsPanelBody .ap-bloque-gampi .ap-bloque-cab');
+        if (b) { hecho = true; if (b.getAttribute('aria-expanded') !== 'true') b.click(); }
+      });
+      document.addEventListener('DOMContentLoaded', () => mo.observe(document.documentElement, { childList: true, subtree: true }));
+    });
     const abrir = async (base, url) => {
       const p = await ctx.newPage();
       p.on('pageerror', e => errores.push(String(e)));
@@ -74,7 +85,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `(${etiqueta}) sin desborde horizontal`);
 
       // Sin documento abierto: etapa «inicio», Gampi.
-      ok(await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi', `(${etiqueta}) en el inicio el agente es Gampi`);
+      ok(await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi', `(${etiqueta}) en el inicio el agente es Gampi`);
 
       if (CAPTURA && etiqueta === 'directa') {
         await hasta(() => p.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
@@ -90,9 +101,9 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
 
       // Documento HLRA abierto.
       await abrirDoc(p, 'HLRA');
-      await hasta(async () => await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi' && await p.evaluate(() => window.vsDocumentoAbierto && (window.vsDocumentoAbierto() || {}).type === 'HLRA'), 10000);
+      await hasta(async () => await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi' && await p.evaluate(() => window.vsDocumentoAbierto && (window.vsDocumentoAbierto() || {}).type === 'HLRA'), 10000);
       ok(await p.evaluate(() => (window.vsDocumentoAbierto() || {}).type) === 'HLRA', `(${etiqueta}) vsDocumentoAbierto informa HLRA`);
-      ok(await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi' && await txt(p, '#agentsPanelBody .ap-linea') === 'Categoría GAMP del sistema', `(${etiqueta}) con HLRA: Gampi y su linea`);
+      ok(await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi' && await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-linea') === 'Categoría GAMP del sistema', `(${etiqueta}) con HLRA: Gampi y su linea`);
       ok(await p.locator('#agentsPanel .ap-avatar svg').count() === 1 && await p.locator('#agentsPanel .ap-avatar svg path').count() === 2 && await p.locator('#agentsPanel .ap-avatar svg circle').count() === 1, `(${etiqueta}) el avatar es la gota, un svg dentro del panel`);
       ok(await p.locator('#agentsPanelBody .ap-vacio').count() === 0, `(${etiqueta}) con HLRA no aparece el aviso de etapa sin agente`);
 
@@ -101,12 +112,12 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await abrirDoc(p, 'URS');
       await hasta(() => p.locator('#agentsPanelBody .ap-vacio').count(), 10000);
       ok(await txt(p, '#agentsPanelBody .ap-vacio') === 'Esta etapa no tiene agente', `(${etiqueta}) con URS: «Esta etapa no tiene agente»`);
-      ok(await p.locator('#agentsPanelBody .ap-nombre, #agentsPanelBody .ap-avatar, #agentsPanelBody .ap-card').count() === 0, `(${etiqueta}) con URS el panel no tiene nada mas`);
+      ok(await p.locator('#agentsPanelBody .ap-bloque-gampi, #agentsPanelBody .ap-card').count() === 0, `(${etiqueta}) con URS el panel no tiene nada mas`);
 
       // Cerrar el editor vuelve al inicio.
       await p.evaluate(() => closeValidationSuite());
-      await hasta(async () => await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi', 10000);
-      ok(await txt(p, '#agentsPanelBody .ap-nombre') === 'Gampi', `(${etiqueta}) al cerrar el editor vuelve la etapa de inicio`);
+      await hasta(async () => await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi', 10000);
+      ok(await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi', `(${etiqueta}) al cerrar el editor vuelve la etapa de inicio`);
 
       // Regla de espacio: a 1100 px abrir Agentes cierra Conclusiones; a 1700 quedan las dos.
       await p.evaluate(() => { localStorage.setItem('smartValidation.conclusionsPanel.collapsed', '1'); });
@@ -164,7 +175,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await cerrarEditor();
       if (CAP_EDITOR) {   // cabecera del panel con 4 pixeles por pixel, para mirar el avatar
         const cdp = await p.context().newCDPSession(p);
-        const r = await p.locator('#agentsPanelBody .ap-agente').boundingBox();
+        const r = await p.locator('#agentsPanelBody .ap-bloque-gampi .ap-bloque-cab').boundingBox();
         const f = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: r.x, y: r.y, width: r.width, height: r.height, scale: 6 } });
         fs.writeFileSync(path.join(CAP_EDITOR, 'avatar-gota.png'), Buffer.from(f.data, 'base64'));
       }
@@ -742,7 +753,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       ok(conCitaK > 0 && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).count() === conCitaK && await k1.locator(sel('details.ap-recorrido .ap-resp-cita')).first().isVisible(), 'corridas: la corrida vieja muestra su recorrido completo con la cita (' + conCitaK + ')');
       // A 1700x950 con varias tarjetas, el cuerpo se desplaza hasta el final y la ultima tarjeta queda por encima de la barra del boton de plegar.
       await k1.setViewportSize({ width: 1700, height: 950 }); await esperar(400);
-      const geo = await k1.evaluate(() => { const b = document.getElementById('agentsPanelBody'); b.scrollTop = b.scrollHeight; const u = b.lastElementChild.getBoundingClientRect(), bar = document.getElementById('btnToggleAgents').getBoundingClientRect(); return { scroll: b.scrollHeight > b.clientHeight, abajo: u.bottom, barra: bar.top, n: b.children.length }; });
+      const geo = await k1.evaluate(() => { const b = document.getElementById('agentsPanelBody'); b.scrollTop = b.scrollHeight; const u = b.lastElementChild.getBoundingClientRect(), bar = document.getElementById('btnToggleAgents').getBoundingClientRect(); return { scroll: b.scrollHeight > b.clientHeight, abajo: u.bottom, barra: bar.top, n: document.querySelectorAll('#agentsPanelBody .ap-bloque-gampi .ap-bloque-cuerpo > *').length }; });
       ok(geo.n >= 3 && geo.scroll && geo.abajo <= geo.barra, 'scroll del cuerpo: al llegar al final la ultima tarjeta queda por encima de la barra (' + Math.round(geo.abajo) + ' <= ' + Math.round(geo.barra) + ', ' + geo.n + ' tarjetas)');
       if (CAP_T16) await k1.screenshot({ path: path.join(CAP_T16, 'task-16-scroll.png') });
       await k1.setViewportSize({ width: 1600, height: 900 }); await esperar(300);
@@ -1005,7 +1016,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
     await hasta(() => p2.evaluate(() => { const e = document.getElementById('splashScreen'); return !e || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('splash-removed'); }), 20000);
     await esperar(800);
     ok(await p2.evaluate(() => !document.getElementById('agentsPanel').hidden), 'agentes apagados: el panel se ve');
-    ok(/No disponible/.test(await txt(p2, '#agentsPanelBody .ap-nodisponible') || '') && await txt(p2, '#agentsPanelBody .ap-nombre') === 'Gampi', 'agentes apagados: cabecera de Gampi y tarjeta «No disponible»');
+    ok(/No disponible/.test(await txt(p2, '#agentsPanelBody .ap-nodisponible') || '') && await txt(p2, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi', 'agentes apagados: cabecera de Gampi y tarjeta «No disponible»');
     // Apagados: solo la cabecera y la tarjeta «No disponible»; nada de descripcion, consentimiento ni clasificar.
     ok(await p2.locator('#agentsPanelBody .ap-card').count() === 1 && await p2.locator('#agentsPanelBody .ap-nodisponible').count() === 1, 'agentes apagados: la unica tarjeta es «No disponible»');
     ok(await p2.locator('#agentsPanelBody textarea, #agentsPanelBody .ap-card-descripcion, #agentsPanelBody .ap-card-consentimiento, #agentsPanelBody .ap-btn-clasificar, #agentsPanelBody .ap-btn-primario').count() === 0, 'agentes apagados: sin descripcion, sin consentimiento y sin boton de clasificar');

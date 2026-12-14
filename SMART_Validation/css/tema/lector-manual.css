@@ -1,12 +1,10 @@
 /* Lector de manuales: tarjeta del panel de Agentes y diálogo de carga (js/lector-manual.js). Solo variables de ui/tokens.css. */
 
 .ap-lector {
-    margin-top: var(--sv-e-4);
-    padding: var(--sv-e-3);
-    border: 1px solid var(--sv-linea);
-    border-radius: var(--sv-radio);
-    background: var(--sv-superficie);
+    padding: 0;
 }
+.ap-lector-lista { list-style: none; margin: 0 0 var(--sv-e-3); padding: 0; font-size: var(--sv-t-2); color: var(--sv-texto); }
+.ap-lector-doc { padding: 2px 0; overflow-wrap: anywhere; }
 .ap-lector-titulo { font-size: var(--sv-t-3); font-weight: 700; color: var(--sv-texto); margin-bottom: var(--sv-e-2); }
 .ap-lector-texto { margin: 0 0 var(--sv-e-3); font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
 .ap-btn-lector { background: var(--sv-marino); color: var(--sv-superficie); }

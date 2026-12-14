@@ -27,6 +27,9 @@
         { id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }
     ];
 
+    // Segundo agente del panel: no depende de la etapa (anda con los agentes apagados). Nombre provisorio.
+    const LECTOR = { id: 'lector', nombre: 'Reedi', linea: 'Manuales del proveedor', inicial: 'R', clase: 'ap-av-lector' };
+
     const MOTIVOS_NO = {
         apagado: 'Los agentes están apagados en este sistema. Pedile a quien administra que los encienda.',
         sin_clave: 'Falta la clave del servicio de inteligencia artificial. Pedile a quien administra que la cargue.'
@@ -43,9 +46,37 @@
     let pedido = 0;           // número del último pedido, para descartar respuestas viejas
     let vista = vistaNueva(); // lo que muestra la pantalla y no es del servidor: borrador, texto cargado, aviso
     let vistaPid = null;      // proyecto al que pertenece la vista
+    let lector = { pid: null, docs: null };   // manuales del proyecto (código, páginas, retirado) según GET /lector/documentos; solo en memoria
+    let pedidoLector = 0;     // número del último pedido de manuales, para descartar respuestas viejas
+    let contadorBloques = 0;
 
     function vistaNueva() {
-        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false, formulario: null, confirmacion: null, corridas: null, listaAbierta: false };
+        return { corrida: null, corriendo: false, versionCambio: false, editando: false, borrador: null, texto: null, huella: null, aviso: null, ocupado: false, formulario: null, confirmacion: null, corridas: null, listaAbierta: false, abierto: null, autoAbierto: false };
+    }
+
+    /** Estado corto del encabezado de Gampi, sacado de lo que ya sabe el panel (sin texto libre de la persona). */
+    function estadoDeGampi(est, v) {
+        const paso = calcularPaso(est, v);
+        if (paso === 'no_disponible' || !disponible(est)) return 'No disponible';
+        if (paso === 'sin_descripcion') return 'Falta la descripción';
+        if (paso === 'sin_consentimiento') return 'Falta el consentimiento';
+        if (paso === 'error') return 'No se pudo clasificar';
+        const c = v && v.corrida;
+        if (paso === 'resultado') return c.resultado === 'propuesta' && c.categoria ? 'Categoría propuesta: ' + c.categoria : 'Requiere revisión humana';
+        if (paso === 'decidida') return textoDeDecision(c) || 'Decidida';
+        return 'Lista para clasificar';
+    }
+
+    /** Manuales que cuentan para el encabezado del Lector (los retirados no). */
+    function manualesVigentes(docs) {
+        return (Array.isArray(docs) ? docs : []).filter(function (d) { return !!d && d.retirado !== true; });
+    }
+
+    /** Estado corto del encabezado del Lector: «Sin manuales», «1 manual» o «N manuales». Sin lista (pedido fallido), null. */
+    function estadoDeLector(docs) {
+        if (!Array.isArray(docs)) return null;
+        const n = manualesVigentes(docs).length;
+        return n === 0 ? 'Sin manuales' : (n === 1 ? '1 manual' : n + ' manuales');
     }
 
     /** Cantidad de caracteres como los cuenta el servidor (los de más de 16 bits cuentan uno). */
@@ -445,16 +476,59 @@
 
     // ── Tarjetas (una función cada una; las siguientes tareas agregan las suyas) ──
 
-    function cabeceraAgente(agente) {
-        const c = el('div', 'ap-agente');
+    function avatarMonograma(agente) {
+        const m = el('div', 'ap-avatar-mono ' + agente.clase, agente.inicial);
+        m.setAttribute('aria-hidden', 'true');
+        return m;
+    }
+
+    /**
+     * Bloque plegable de un agente: el encabezado (avatar, nombre, lo que hace, estado corto, indicador) es un botón y el
+     * trabajo del agente queda dentro, oculto hasta que se despliega. Uno abierto a la vez (`vista.abierto`).
+     */
+    function bloqueAgente(agente, estadoCorto, nodos, extraClase) {
+        const n = ++contadorBloques;
+        const idCuerpo = 'ap-bloque-cuerpo-' + n, idBoton = 'ap-bloque-cab-' + n;
+        const abierto = vista.abierto === agente.id;
+        const b = el('section', 'ap-bloque' + (extraClase ? ' ' + extraClase : '') + (abierto ? ' ap-bloque-abierto' : ''));
+        b.setAttribute('data-agente', agente.id);
+        const cab = el('button', 'ap-bloque-cab');
+        cab.type = 'button';
+        cab.id = idBoton;
+        cab.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+        cab.setAttribute('aria-controls', idCuerpo);
         const av = el('div', 'ap-avatar');
-        av.appendChild(avatarSvg(agente));
-        c.appendChild(av);
+        av.appendChild(agente.inicial ? avatarMonograma(agente) : avatarSvg(agente));
+        cab.appendChild(av);
         const textos = el('div', 'ap-textos');
         textos.appendChild(el('div', 'ap-nombre', agente.nombre));
         textos.appendChild(el('div', 'ap-linea', agente.linea));
-        c.appendChild(textos);
-        return c;
+        cab.appendChild(textos);
+        if (estadoCorto) cab.appendChild(el('div', 'ap-estado-corto', estadoCorto));
+        cab.appendChild(el('span', 'ap-pliegue'));
+        cab.addEventListener('click', function () { alternarBloque(agente.id); });
+        b.appendChild(cab);
+        const cuerpo = el('div', 'ap-bloque-cuerpo');
+        cuerpo.id = idCuerpo;
+        cuerpo.setAttribute('role', 'region');
+        cuerpo.setAttribute('aria-labelledby', idBoton);
+        cuerpo.hidden = !abierto;
+        nodos.forEach(function (x) { cuerpo.appendChild(x); });
+        b.appendChild(cuerpo);
+        return b;
+    }
+
+    /** Despliega o pliega un bloque sin redibujar el panel (el foco y lo escrito se quedan donde están). */
+    function alternarBloque(id) {
+        vista.abierto = vista.abierto === id ? null : id;
+        if (!body) return;
+        body.querySelectorAll('.ap-bloque').forEach(function (b) {
+            const abre = b.getAttribute('data-agente') === vista.abierto;
+            b.classList.toggle('ap-bloque-abierto', abre);
+            const cab = b.querySelector('.ap-bloque-cab'), cuerpo = b.querySelector('.ap-bloque-cuerpo');
+            if (cab) cab.setAttribute('aria-expanded', abre ? 'true' : 'false');
+            if (cuerpo) cuerpo.hidden = !abre;
+        });
     }
 
     function tarjetaNoDisponible(motivo) {
@@ -464,15 +538,42 @@
         return c;
     }
 
-    /** Tarjeta «Manuales del proveedor»: anda con los agentes apagados (la carga y la selección no usan al proveedor de IA). */
-    function tarjetaLector() {
+    /** Bloque del Lector: anda con los agentes apagados (la carga y la selección no usan al proveedor de IA). */
+    function bloqueLector() {
         const c = el('div', 'ap-lector');
-        c.appendChild(el('div', 'ap-lector-titulo', 'Manuales del proveedor'));
         c.appendChild(el('p', 'ap-lector-texto', 'Cargá el manual del proveedor y elegí qué secciones leer. La lectura con el agente llega en la próxima etapa.'));
+        const docs = lector.pid === proyectoActivo() && Array.isArray(lector.docs) ? lector.docs : null;
+        if (docs && docs.length) {
+            const ul = el('ul', 'ap-lector-lista');
+            docs.forEach(function (d) {
+                const paginas = typeof d.paginas === 'number' ? ' · ' + (d.paginas === 1 ? '1 página' : d.paginas + ' páginas') : '';
+                ul.appendChild(el('li', 'ap-lector-doc', String(d.codigo || '') + paginas + (d.retirado === true ? ' · retirado' : '')));
+            });
+            c.appendChild(ul);
+        }
         c.appendChild(boton('Leer un manual', 'ap-btn-lector', function () {
             if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo());
         }));
-        return c;
+        const docsEstado = lector.pid === proyectoActivo() ? lector.docs : null;
+        return bloqueAgente(LECTOR, estadoDeLector(docsEstado), [c], 'ap-bloque-lector');
+    }
+
+    /** Trae la lista de manuales del proyecto para el encabezado y la lista del Lector. Sin permiso o con falla: sin estado. */
+    async function cargarLector(docsDados) {
+        const pid = proyectoActivo();
+        if (!pid || !puedeVerLector(estado)) return;
+        const mio = ++pedidoLector;
+        let docs = null;
+        if (Array.isArray(docsDados)) docs = docsDados;
+        else {
+            let r = null;
+            try { const S = window.VS && VS.Storage; if (S && typeof S.agentes === 'function') r = await S.agentes(pid, 'GET', '/lector/documentos'); } catch (e) { r = null; }
+            if (mio !== pedidoLector) return;
+            if (r && r.status === 200 && r.data && r.data.ok && Array.isArray(r.data.documentos)) docs = r.data.documentos;
+        }
+        if (pid !== proyectoActivo()) return;
+        lector = { pid: pid, docs: docs === null ? null : docs.map(function (d) { return { codigo: d && d.codigo, paginas: d && d.paginas, retirado: !!(d && d.retirado) }; }) };
+        render();
     }
 
     function boton(texto, clase, accion) {
@@ -1116,11 +1217,11 @@
         const agente = agenteDeEtapa(etapaActual());
         if (!agente) {
             const sinAgente = [el('p', 'ap-vacio', 'Esta etapa no tiene agente')];
-            if (puedeVerLector(estado)) sinAgente.push(tarjetaLector());
+            if (puedeVerLector(estado)) sinAgente.push(bloqueLector());
             body.replaceChildren.apply(body, sinAgente);
             return;
         }
-        const nodos = [cabeceraAgente(agente)];
+        const nodos = [];
         const paso = calcularPaso(estado, vista);
         const apagado = !disponible(estado);
         if (paso === 'no_disponible' || apagado) nodos.push(tarjetaNoDisponible(estado.motivo_no));
@@ -1143,8 +1244,13 @@
             if (estado.categoria && estado.categoria.origen) nodos.push(tarjetaCategoria());
             if (vista.corridas && vista.corridas.length) nodos.push(tarjetaCorridas());
         }
-        if (puedeVerLector(estado)) nodos.push(tarjetaLector());
-        body.replaceChildren.apply(body, nodos);
+        // Una propuesta esperando decisión abre a Gampi (una vez por proyecto; después manda la persona).
+        if (paso === 'resultado' && !vista.autoAbierto) { vista.autoAbierto = true; if (!vista.abierto) vista.abierto = agente.id; }
+        // Orden: Reedi primero (el manual va antes que la categoría) y Gampi después.
+        const bloques = [];
+        if (puedeVerLector(estado)) bloques.push(bloqueLector());
+        bloques.push(bloqueAgente(agente, estadoDeGampi(estado, vista), nodos, 'ap-bloque-gampi'));
+        body.replaceChildren.apply(body, bloques);
     }
 
     /** Vuelve a pedir el estado al servidor y redibuja. */
@@ -1164,6 +1270,7 @@
         reconciliarPantalla();
         cargarTexto();
         cargarCorridaPendiente();
+        cargarLector();
         if (sinLista !== true) cargarCorridas();   // `sinLista`: quien llama ya trajo la lista
     }
 
@@ -1182,6 +1289,12 @@
             aplicarEnPantalla(d.categoria, d.origen);
             const c = estado && estado.categoria;
             if (!c || c.vigente !== d.categoria || c.origen !== d.origen) refresh();   // la leyenda y la tarjeta se ponen al día
+        });
+        // El diálogo del Lector avisa cuando trae la lista (con los manuales) o cuando cambió algo (sin lista: se vuelve a pedir).
+        window.addEventListener('vs:lector-manuales', function (ev) {
+            const d = ev && ev.detail;
+            if (!d || d.projectId !== proyectoActivo()) return;
+            cargarLector(Array.isArray(d.documentos) ? d.documentos : undefined);
         });
         setCollapsed(isCollapsedPref());
         avisarDescripcionNoGuardada();

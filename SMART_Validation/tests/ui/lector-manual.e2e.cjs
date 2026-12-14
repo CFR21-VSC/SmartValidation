@@ -68,6 +68,16 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     const errores = [], consola = [], pedidos = [];
     const abrirPagina = async (ancho) => {
       const ctx = await browser.newContext({ viewport: { width: ancho || 1600, height: 900 } });
+      // Los bloques de los agentes nacen plegados: aqui se despliega el de Reedi una vez por pagina (el plegado se prueba en panel-plegado.e2e.cjs).
+      await ctx.addInitScript(() => {
+        let hecho = false;
+        const mo = new MutationObserver(() => {
+          if (hecho) return;
+          const b = document.querySelector('#agentsPanelBody .ap-bloque-lector .ap-bloque-cab');
+          if (b) { hecho = true; if (b.getAttribute('aria-expanded') !== 'true') b.click(); }
+        });
+        document.addEventListener('DOMContentLoaded', () => mo.observe(document.documentElement, { childList: true, subtree: true }));
+      });
       const p = await ctx.newPage();
       p.on('pageerror', (e) => errores.push(String(e)));
       p.on('console', (m) => { consola.push(m.type() + ': ' + m.text()); if (m.type() === 'error' && !/Failed to load resource|fonts\.g/.test(m.text())) errores.push('consola: ' + m.text()); });
@@ -97,7 +107,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
     await hasta(() => p.locator('#agentsPanelBody .ap-btn-lector').count(), 30000);
     await esperar(1500);   // la pantalla de bienvenida termina de cerrarse
     ok(/No disponible/.test(await txt(p, '#agentsPanelBody .ap-nodisponible') || ''), 'agentes apagados: sigue la tarjeta «No disponible»');
-    ok(await txt(p, '.ap-lector-titulo') === 'Manuales del proveedor' && await txt(p, '.ap-btn-lector') === 'Leer un manual', 'agentes apagados: la tarjeta «Manuales del proveedor» con «Leer un manual»');
+    ok(await txt(p, '.ap-bloque-lector .ap-nombre') === 'Reedi' && await txt(p, '.ap-bloque-lector .ap-linea') === 'Manuales del proveedor' && await txt(p, '.ap-btn-lector') === 'Leer un manual', 'agentes apagados: el bloque «Reedi · Manuales del proveedor» con «Leer un manual»');
     ok(/Cargá el manual del proveedor y elegí qué secciones leer\. La lectura con el agente llega en la próxima etapa\./.test(await txt(p, '.ap-lector-texto') || ''), 'texto de la tarjeta');
     const abrirDialogo = async () => { await p.click('.ap-btn-lector'); await p.waitForSelector('.lm-dialogo'); await hasta(() => p.locator('.lm-nuevo').count()); };
     const llenar = async (o) => {

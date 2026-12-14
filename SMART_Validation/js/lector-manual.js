@@ -227,6 +227,11 @@
         S.cuerpo.replaceChildren.apply(S.cuerpo, nodos);
     }
 
+    /** Avisa al panel de Agentes (encabezado de Reedi) que cambiaron los manuales; sin lista, el panel la vuelve a pedir. */
+    function avisarManuales(pid, documentos) {
+        try { window.dispatchEvent(new CustomEvent('vs:lector-manuales', { detail: { projectId: pid, documentos: Array.isArray(documentos) ? documentos : null } })); } catch (e) { /* sin aviso */ }
+    }
+
     function nodoAviso(texto) {
         const p = el('p', 'lm-aviso', texto);
         p.setAttribute('role', 'alert');
@@ -338,6 +343,7 @@
         }
         mia.datos = r.data;
         mia.ocupado = false;
+        avisarManuales(mia.pid, r.data.documentos);
         vistaLista(aviso);
     }
 
@@ -561,6 +567,7 @@
             return;
         }
         const doc = alta.data.documento;
+        avisarManuales(mia.pid, null);
         if (alta.data.auditoria_pendiente === true) mia.notaAuditoria = AVISO_AUDITORIA_PENDIENTE;
         prog.estado('Dando de alta el manual en la ficha…');
         const enFicha = await altaEnFicha(mia.pid, doc, v.motivo);

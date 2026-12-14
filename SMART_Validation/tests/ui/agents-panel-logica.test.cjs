@@ -6,12 +6,30 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 
 const AGENTES = [{ id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }];
-const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato', 'avisoDeVersionGuia', 'puedeVerLector'];
+const NOMBRES = ['etapaDeDocumento', 'agenteDeEtapa', 'calcularPaso', 'disponible', 'contarCaracteres', 'mensajeDeError', 'corridaDesdeRespuesta', 'fraseDePisoYTecho', 'corridaPendiente', 'contarRecortado', 'numeroDeCategoria', 'hayQueConfirmar', 'fraseDeCambio', 'validarMotivo', 'cuerpoDeDecision', 'mensajeDeDecision', 'puedeAceptar', 'textoDeDecision', 'descripcionCambio', 'resumenDeCorrida', 'puedeDecidir', 'tituloDelRecorrido', 'esPendienteDeDecision', 'propio', 'enunciadoDePregunta', 'etiquetaDeOpcion', 'recorridoEnPalabras', 'tituloSinDato', 'avisoDeVersionGuia', 'puedeVerLector', 'estadoDeGampi', 'manualesVigentes', 'estadoDeLector'];
 const codigo = extraerDeArchivo(path.join(SRV, 'js', 'agents-panel.js'), NOMBRES);
-let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector;
-try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
+let etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector, estadoDeGampi, estadoDeLector;
+try { ({ etapaDeDocumento, agenteDeEtapa, calcularPaso, disponible, contarCaracteres, mensajeDeError, corridaDesdeRespuesta, fraseDePisoYTecho, corridaPendiente, contarRecortado, numeroDeCategoria, hayQueConfirmar, fraseDeCambio, validarMotivo, cuerpoDeDecision, mensajeDeDecision, puedeAceptar, textoDeDecision, descripcionCambio, resumenDeCorrida, puedeDecidir, tituloDelRecorrido, enunciadoDePregunta, etiquetaDeOpcion, recorridoEnPalabras, tituloSinDato, avisoDeVersionGuia, puedeVerLector, estadoDeGampi, estadoDeLector } = new Function('AGENTES', codigo + '\nreturn { ' + NOMBRES.join(', ') + ' };')(AGENTES)); }
 catch (e) { ok(false, 'se pueden extraer las funciones de js/agents-panel.js (' + e.message + ')'); }
 
+if (estadoDeGampi && estadoDeLector) {
+  const e0 = { ok: true, permitido: true, puede: true, descripcion: { presente: true, chars: 300, minimo: 200 }, consentimiento: { dado: true, vigente: true } };
+  const g = (e, v) => estadoDeGampi(e, v || {});
+  ok(g(null) === 'No disponible', 'estado de Gampi: sin estado -> No disponible');
+  ok(g(Object.assign({}, e0, { puede: false, motivo_no: 'apagado' })) === 'No disponible', 'estado de Gampi: agentes apagados -> No disponible');
+  ok(g(Object.assign({}, e0, { descripcion: { presente: false, chars: 0, minimo: 200 } })) === 'Falta la descripción', 'estado de Gampi: Falta la descripción');
+  ok(g(Object.assign({}, e0, { consentimiento: { dado: false, vigente: false } })) === 'Falta el consentimiento', 'estado de Gampi: Falta el consentimiento');
+  ok(g(e0) === 'Lista para clasificar', 'estado de Gampi: Lista para clasificar');
+  ok(g(e0, { corrida: { resultado: 'propuesta', categoria: '4', decision: null } }) === 'Categoría propuesta: 4', 'estado de Gampi: Categoría propuesta: 4');
+  ok(g(e0, { corrida: { resultado: 'requiere_humano', categoria: null, decision: null } }) === 'Requiere revisión humana', 'estado de Gampi: Requiere revisión humana');
+  ok(g(e0, { corrida: { resultado: 'propuesta', categoria: '4', decision: 'aceptada', categoriaFinal: '4' } }) === 'Aceptada: GAMP 4', 'estado de Gampi: decisión tomada');
+  ok(g(e0, { corrida: { error: { texto: 'x', reintentar: true } } }) === 'No se pudo clasificar', 'estado de Gampi: error');
+  ok(estadoDeLector(null) === null && estadoDeLector(undefined) === null, 'estado de Reedi: sin lista (pedido fallido) -> sin estado');
+  ok(estadoDeLector([]) === 'Sin manuales', 'estado de Reedi: Sin manuales');
+  ok(estadoDeLector([{ codigo: 'A' }]) === '1 manual', 'estado de Reedi: 1 manual');
+  ok(estadoDeLector([{ codigo: 'A' }, { codigo: 'B' }, { codigo: 'C' }]) === '3 manuales', 'estado de Reedi: N manuales');
+  ok(estadoDeLector([{ codigo: 'A', retirado: true }]) === 'Sin manuales' && estadoDeLector([{ codigo: 'A', retirado: true }, { codigo: 'B' }]) === '1 manual', 'estado de Reedi: los retirados no cuentan');
+}
 if (etapaDeDocumento) {
   ok(etapaDeDocumento(null) === 'inicio' && etapaDeDocumento({ type: 'hlra' }) === 'HLRA', 'etapa por documento');
   ok(agenteDeEtapa('inicio').id === 'clasificador-gamp' && agenteDeEtapa('VP') && agenteDeEtapa('HLRA'), 'Gampi en inicio, HLRA y VP');

@@ -889,11 +889,63 @@ body {
     html body.vs-con-panel .vs-modal { right: var(--ap-ancho-ocupado); transition: right 0.25s ease; }
 }
 
-.ap-agente {
+/* Bloque plegable de un agente: el encabezado es un botón; el trabajo queda dentro, oculto hasta desplegar. */
+.ap-bloque {
+    border: 1px solid var(--sv-linea);
+    border-radius: 6px;
+    background: var(--sv-superficie);
+}
+.ap-bloque-cab {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 4px;
+    width: 100%;
+    padding: 8px 10px;
+    margin: 0;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.ap-bloque-cab:hover { background: var(--sv-neutro-fondo); }
+.ap-bloque-cab:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
+.ap-bloque-cab .ap-textos { flex: 1 1 auto; }
+.ap-estado-corto {
+    flex: 0 1 auto;
+    max-width: 42%;
+    font-size: var(--sv-t-2);
+    color: var(--sv-texto-suave);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+.ap-pliegue {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--sv-texto-suave);
+    border-bottom: 2px solid var(--sv-texto-suave);
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+}
+.ap-bloque-abierto .ap-pliegue { transform: rotate(-135deg); }
+@media (prefers-reduced-motion: reduce) { .ap-pliegue { transition: none; } }
+.ap-bloque-cuerpo { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+.ap-bloque-cuerpo[hidden] { display: none; }
+.ap-avatar-mono {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--sv-t-3);
+    font-weight: 700;
+    line-height: 1;
+    color: var(--sv-dorado);
+    background: linear-gradient(135deg, #1e3a5f, var(--sv-marino));
 }
 
 .ap-avatar { flex-shrink: 0; line-height: 0; }
