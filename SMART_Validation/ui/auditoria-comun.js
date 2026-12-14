@@ -46,7 +46,10 @@ export const ACCIONES = {
   admin_access_grant: 'Dio acceso a una persona',
   admin_access_revoke: 'Quitó el acceso a una persona',
   admin_audit_export: 'Exportó el registro de auditoría',
-  migracion_accesos: 'Migración de accesos del sistema'
+  migracion_accesos: 'Migración de accesos del sistema',
+  lector_autorizacion: 'Autorizó la lectura de un manual',
+  lector_documento_alta: 'Dio de alta un manual del proveedor',
+  lector_reduccion: 'Redujo un manual a secciones'
 };
 
 export function accionLegible(accion) {
