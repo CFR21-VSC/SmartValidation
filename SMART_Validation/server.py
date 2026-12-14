@@ -8144,6 +8144,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(429, {"ok": False, "reason": "ocupado",
                                          "error": "Hay otras reducciones en curso. Probá en unos segundos."})
         temprana = None          # (estado, cuerpo) de una respuesta temprana: el cuerpo se descarta con la plaza ya liberada
+        cuerpo_sin_leer = True   # un 500 anterior a leer el cuerpo tambien lo descarta
         try:
             if not _rate_limit(_LECTOR_ATTEMPTS, "u:" + usuario, _LECTOR_REDUCIR_POR_MIN):
                 temprana = (429, {"ok": False, "reason": "limite",
@@ -8164,6 +8165,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                                                        mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.",
                                                        plazo_total=_LECTOR_LECTURA_MAX_S,
                                                        mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
+                        cuerpo_sin_leer = False
                         if cuerpo is None:
                             if not self._respondido:
                                 self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
@@ -8183,6 +8185,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                             if _ag_lector_sel.tabla_disponible() else None)
                         del entrada
                 except Exception as e:
+                    if cuerpo_sin_leer:
+                        self._descartar_cuerpo()
                     return self._lector_error_interno(db, e, "al reducir el manual")
         finally:
             _LECTOR_SEMAFORO.release()
@@ -8289,6 +8293,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return None
         temprana = None
         listo = None
+        cuerpo_sin_leer = True      # un 500 anterior a leer el cuerpo lo descarta (despues ya no hay nada que descartar)
         try:
             if not _rate_limit(_LECTOR_ATTEMPTS, f"{limite}:" + usuario, _LECTOR_REDUCIR_POR_MIN):
                 temprana = (429, {"ok": False, "reason": "limite", "error": "Hiciste muchas lecturas seguidas. Esperá un minuto."})
@@ -8308,6 +8313,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                                                        mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.",
                                                        plazo_total=_LECTOR_LECTURA_MAX_S,
                                                        mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
+                        cuerpo_sin_leer = False
                         if cuerpo is None:
                             if not self._respondido:
                                 self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
@@ -8342,6 +8348,9 @@ class SyncHandler(BaseHTTPRequestHandler):
                         listo = {"doc": doc, "reduccion": reduccion, "huella_entrada": huella, "secciones": secciones,
                                  "paginas": paginas}
                 except Exception as e:
+                    # el 500 no deja el cuerpo sin leer: si falla antes de leerlo, se descarta (con su tope y su plazo)
+                    if cuerpo_sin_leer:
+                        self._descartar_cuerpo()
                     self._lector_error_interno(db, e, "al preparar la lectura")
                     return None
         finally:
@@ -8661,6 +8670,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             _db_rollback_quiet(db)
             db.execute("BEGIN IMMEDIATE")
+            # En PostgreSQL BEGIN IMMEDIATE es un BEGIN comun (READ COMMITTED): sin tomar la fila del proyecto ANTES de leer la
+            # descripcion, otra aceptacion o un PUT podrian confirmarse entre la lectura y la escritura y pisarse sin el 409.
+            db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,))
             doc2 = _ag_lector_docs.obtener(db, proj_id, doc["id"])
             if doc2 is None or doc2["retirado"]:
                 db.execute("ROLLBACK")
@@ -8774,6 +8786,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             _db_rollback_quiet(db)
             db.execute("BEGIN IMMEDIATE")
+            # misma toma de la fila que aceptar-descripcion: el PUT y la aceptacion quedan serializados en los dos sentidos
+            db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,))
             antes = _ag_proyecto.leer_descripcion(db, proj_id)
             ahora = time.time()
             _ag_proyecto.guardar_descripcion(db, proj_id, texto,

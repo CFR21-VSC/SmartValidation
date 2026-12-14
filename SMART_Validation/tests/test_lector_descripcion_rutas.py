@@ -125,6 +125,11 @@ def srv_sin_guion():
 
 
 @pytest.fixture(scope="module")
+def srv_gen_tope():
+    yield from _fixture(GUION_VALIDO, AI_DAILY_LIMIT_PER_USER="1")
+
+
+@pytest.fixture(scope="module")
 def srv_borrado():
     yield from _fixture(GUION_VALIDO)
 
@@ -299,7 +304,8 @@ def test_dos_pedidos_simultaneos_una_sola_corrida(srv):
 
     def correr(i):
         barrera.wait(timeout=30)
-        r = proponer(srv, pid, doc, cuerpo)
+        # directo con requests: `pedir` toma todo 429 que no sea «limite» por un corte del limite global
+        r = ses(srv, "adm_a").post(srv.base + ruta(pid, f"documentos/{doc}/proponer-descripcion"), json=cuerpo, timeout=120)
         res[i] = (r.status_code, r.json())
 
     hilos = [threading.Thread(target=correr, args=(i,)) for i in range(4)]
@@ -309,7 +315,7 @@ def test_dos_pedidos_simultaneos_una_sola_corrida(srv):
         h.join(timeout=120)
     assert all(x is not None for x in res)
     for estado, j in res:
-        assert estado == 200 or (estado == 409 and j["reason"] == "lectura_en_curso"), (estado, j)
+        assert estado == 200 or (estado in (409, 429) and j["reason"] in ("lectura_en_curso", "ocupado")), (estado, j)
     assert sum(1 for e, j in res if e == 200 and j["reutilizada"] is False) == 1
     assert len(corridas_del_lector(srv, pid)) == 1
     assert sql(srv, "SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ? AND estado = 'lista'", (pid,))[0]["n"] == 1
@@ -739,11 +745,17 @@ def test_un_administrador_de_otro_proyecto_no_usa_un_documento_ajeno(srv_permiso
     pb, db = preparar(s)
     lec = propuesta_lista(s, pa, da)
     cuerpo = cuerpo_con_seleccion(12)
-    assert proponer(s, pb, da, cuerpo).json()["reason"] == "documento_no_encontrado"
-    assert seleccionar(s, pb, da, cuerpo).json()["reason"] == "documento_no_encontrado"
+    assert seleccionar(s, pb, db, cuerpo).status_code == 200
+    antes = sql(s, "SELECT secciones_json, guardada_en, guardada_por FROM lector_selecciones WHERE documento_id = ?", (db,))
+    antes_a = sql(s, "SELECT secciones_json, guardada_en FROM lector_selecciones WHERE documento_id = ?", (da,))
+    menos = cuerpo_con_seleccion(12, ids=cuerpo["secciones"][:4])
+    assert proponer(s, pb, da, menos).json()["reason"] == "documento_no_encontrado"
+    assert seleccionar(s, pb, da, menos).json()["reason"] == "documento_no_encontrado"
     assert lectura(s, pb, lec["id"]).json() == NO_LECTURA
     assert aceptar(s, pb, lec["id"], cuerpo_aceptar(lec)).json() == NO_LECTURA
-    assert sql(s, "SELECT COUNT(*) AS n FROM lector_selecciones WHERE documento_id = ?", (da,))[0]["n"] == 0 or True
+    # la seleccion guardada de cada documento quedo exactamente igual (mismas secciones, mismo instante)
+    assert sql(s, "SELECT secciones_json, guardada_en, guardada_por FROM lector_selecciones WHERE documento_id = ?", (db,)) == antes
+    assert sql(s, "SELECT secciones_json, guardada_en FROM lector_selecciones WHERE documento_id = ?", (da,)) == antes_a
     assert descripcion_actual(s, pb)["d"] is None and descripcion_actual(s, pa)["d"] is None
 
 
@@ -771,8 +783,8 @@ def _en_proceso(monkeypatch, tmp_path, proponer_fn):
     from agentes import lector_documentos as LD, lector_lecturas as LL
     con = sqlite3.connect(str(tmp_path / "x.db"), isolation_level=None)
     con.row_factory = sqlite3.Row
-    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL)")
-    con.execute("INSERT INTO projects VALUES ('p1', 1.0)")
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, descripcion_sistema TEXT, descripcion_origen TEXT)")
+    con.execute("INSERT INTO projects (id, updated_at) VALUES ('p1', 1.0)")
     LD.crear_tabla(con)
     LL.crear_tabla(con)
     doc = LD.registrar(con, "p1", {"codigo": "MAN-0001", "titulo": "T", "version": None, "nombre_archivo": "m.pdf",
@@ -898,3 +910,239 @@ def test_el_limite_de_lecturas_con_modelo_no_se_afloja_en_produccion():
     assert server._lector_ia_por_min("25", en_produccion=False) == 25
     for malo in ("0", "-3", "abc", "", "100001", None):
         assert server._lector_ia_por_min(malo, en_produccion=False) == server._MAX_AI_PER_MIN, malo
+
+
+# ------------------------------------------------------------------ ronda 1 de revision
+def test_tope_de_generaciones_429_sin_reserva_ni_proveedor(srv_gen_tope):
+    """M4: con el tope de generaciones del usuario agotado no se reserva, no hay corrida y no se llama al modelo."""
+    s = srv_gen_tope
+    pid, doc = preparar(s)
+    todas = cuerpo_con_seleccion(12)
+    assert proponer(s, pid, doc, todas).status_code == 200
+    corridas, lecturas = n_filas(s, "agent_runs", pid), n_filas(s, "lector_lecturas", pid)
+    menos = cuerpo_con_seleccion(12, ids=[i for i in todas["secciones"] if i != "s012"])
+    r = ses(s, "adm_a").post(s.base + ruta(pid, f"documentos/{doc}/proponer-descripcion"), json=menos, timeout=60)
+    assert r.status_code == 429 and r.json()["reason"] == "tope_generaciones" and r.json()["ok"] is False, r.text
+    assert n_filas(s, "agent_runs", pid) == corridas and n_filas(s, "lector_lecturas", pid) == lecturas
+    # la misma seleccion ya leida sigue reutilizandose: no gasta generacion
+    assert proponer(s, pid, doc, todas).json()["reutilizada"] is True
+
+
+def test_un_error_al_preparar_descarta_el_cuerpo_solo_si_no_se_leyo(monkeypatch):
+    """M3: el 500 de preparar y el de reducir descartan el cuerpo cuando aun no se leyo (no despues: bloquearia)."""
+    from test_lector_rutas import _manejador
+
+    def rota(entrada):
+        raise RuntimeError("falla simulada")
+
+    for ruta_ in ("_api_lector_seleccion", "_api_lector_reducir"):
+        # antes de leer el cuerpo: obtener el documento falla
+        server, h = _manejador(monkeypatch)
+        monkeypatch.setattr(server._ag_lector_sel, "tabla_disponible", lambda: True)
+        monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+        getattr(h, ruta_)("p", "a" * 32, {"u": "adm_a"})
+        assert [e for e, _ in h.respuestas] == [500] and len(h.descartes) == 1, ruta_
+        # despues de leerlo: no se vuelve a leer
+        server, h = _manejador(monkeypatch, rota)
+        monkeypatch.setattr(server._ag_lector_sel, "tabla_disponible", lambda: True)
+        h._read_json_body = lambda **kw: {"paginas": [], "marcadores": [], "secciones": ["s001"]}
+        monkeypatch.setattr(server._ag_lector_sel, "separar_cuerpo", lambda c: ({"paginas": [], "marcadores": []}, ["s001"]))
+        getattr(h, ruta_)("p", "a" * 32, {"u": "adm_a"})
+        assert [e for e, _ in h.respuestas] == [500] and h.descartes == [], ruta_
+
+
+class _Espia:
+    """Conexion que anota cada sentencia que se ejecuta."""
+
+    def __init__(self, con):
+        self.con, self.sentencias = con, []
+
+    def execute(self, sql, params=()):
+        self.sentencias.append(" ".join(sql.split()))
+        return self.con.execute(sql, params)
+
+    def __getattr__(self, nombre):
+        return getattr(self.con, nombre)
+
+
+def test_aceptar_toma_el_bloqueo_de_la_fila_antes_de_leer_la_descripcion(monkeypatch, tmp_path):
+    """I1: BEGIN IMMEDIATE no serializa en Postgres; el UPDATE de la fila del proyecto tiene que ir ANTES de leer la actual."""
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, lambda *a, **k: _salida_propuesta())
+    h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+    lec = h.respuestas.pop()[1]["lectura"]
+    espia = _Espia(con)
+    monkeypatch.setattr(server, "_get_db", lambda: espia)
+    h._exigir_descripcion = lambda *a: True
+    texto = ("El sistema de ejemplo registra las corridas del laboratorio y conserva los datos cargados. " * 3).strip()
+    h._read_json_body = lambda **kw: {"afirmaciones": ["A-01"], "texto": texto, "descripcion_vista_sha256": None,
+                                      "reemplazar": False}
+    h._api_lector_aceptar_descripcion("p1", lec["id"], {"u": "adm_a"})
+    assert h.respuestas[-1][0] == 200, h.respuestas
+    s = espia.sentencias
+    i_begin = s.index("BEGIN IMMEDIATE")
+    i_toque = next(i for i, x in enumerate(s) if x.startswith("UPDATE projects SET updated_at = updated_at") and i > i_begin)
+    i_lee = next(i for i, x in enumerate(s) if "descripcion_sistema FROM projects" in x and i > i_begin)
+    i_escribe = next(i for i, x in enumerate(s) if x.startswith("UPDATE projects SET descripcion_sistema"))
+    assert i_begin < i_toque < i_lee < i_escribe
+
+
+def test_el_put_de_la_descripcion_tambien_toma_el_bloqueo_antes_de_leer(monkeypatch, tmp_path):
+    server, h, con, doc = _en_proceso(monkeypatch, tmp_path, lambda *a, **k: _salida_propuesta())
+    espia = _Espia(con)
+    monkeypatch.setattr(server, "_get_db", lambda: espia)
+    h._exigir_descripcion = lambda *a: True
+    h._leer_cuerpo_agentes = lambda extra=None: {"descripcion_sistema": "Texto inventado de la descripcion."}
+    h._api_proyecto_descripcion_put("p1", {"u": "adm_a"})
+    assert h.respuestas[-1][0] == 200, h.respuestas
+    s = espia.sentencias
+    i_begin = s.index("BEGIN IMMEDIATE")
+    i_toque = next(i for i, x in enumerate(s) if x.startswith("UPDATE projects SET updated_at = updated_at") and i > i_begin)
+    i_lee = next(i for i, x in enumerate(s) if "descripcion_sistema FROM projects" in x and i > i_begin)
+    assert i_begin < i_toque < i_lee
+
+
+# ------------------------------------------------------------------ carreras de verdad (en proceso, con el modelo detenido)
+def _en_hilos(monkeypatch, tmp_path, modelo_fn, tope):
+    """Como _en_proceso pero con base en archivo y una conexion por hilo: dos pedidos pueden estar adentro a la vez."""
+    import server
+    from agentes import lector_documentos as LD, lector_lecturas as LL
+    ruta_db = str(tmp_path / "hilos.db")
+    base = sqlite3.connect(ruta_db, isolation_level=None)
+    base.row_factory = sqlite3.Row
+    base.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL, descripcion_sistema TEXT, descripcion_origen TEXT)")
+    base.execute("INSERT INTO projects (id, updated_at) VALUES ('p1', 1.0)")
+    LD.crear_tabla(base)
+    LL.crear_tabla(base)
+    doc = LD.registrar(base, "p1", {"codigo": "MAN-0001", "titulo": "T", "version": None, "nombre_archivo": "m.pdf",
+                                   "paginas": 3, "tamano_bytes": 10, "huella_archivo": "a" * 64}, usuario="adm_a")
+    local = threading.local()
+
+    def _db():
+        if not hasattr(local, "con"):
+            local.con = sqlite3.connect(ruta_db, isolation_level=None, timeout=30)
+            local.con.row_factory = sqlite3.Row
+        return local.con
+
+    monkeypatch.setattr(server, "_get_db", _db)
+    monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
+    monkeypatch.setattr(server, "_budget_take", lambda b: None)
+    monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)
+    monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
+    monkeypatch.setattr(server._ag_proveedor, "crear_proveedor", lambda k, p: object())
+    monkeypatch.setattr(server._ag_bitacora, "registrar", lambda *a, **k: "c" * 32)
+    monkeypatch.setattr(server._ag_lector_desc, "proponer", modelo_fn)
+    monkeypatch.setenv("LECTOR_HABILITADO", "1")
+    monkeypatch.setenv("LECTOR_TOPE_USD_PROYECTO", str(tope))
+
+    def pedido(texto):
+        h = object.__new__(server.SyncHandler)
+        h.respuestas = []
+        h._send_json = lambda estado, cuerpo, comprimir=True: h.respuestas.append((estado, cuerpo))
+        h._exigir_lector = lambda db, user, proj: True
+        h._get_client_ip = lambda: "127.0.0.1"
+        h._descartar_cuerpo = lambda *a, **k: None
+        prep = {"doc": doc, "reduccion": {"version_reduccion": {"legible": "L-RED-0.1", "huella": "73725b7c8c97"}},
+                "huella_entrada": "e" * 64, "secciones": [], "paginas": [{"n": 1, "texto": texto}]}
+        h._lector_preparar = lambda db, proj, d, usuario, limite="sel": prep
+        h._lector_guardar_seleccion = lambda *a, **k: ({}, False)
+        h._api_lector_proponer("p1", doc["id"], {"u": "adm_a"})
+        return h.respuestas[-1]
+
+    return server, pedido, _db, doc
+
+
+def _modelo_detenido():
+    """Doble del modelo: cuenta las llamadas, avisa que entro y espera la señal para contestar."""
+    est = {"llamadas": 0, "dentro": threading.Semaphore(0), "soltar": threading.Event(), "candado": threading.Lock()}
+
+    def modelo(codigo, paginas, prov, **kw):
+        with est["candado"]:
+            est["llamadas"] += 1
+        est["dentro"].release()
+        assert est["soltar"].wait(timeout=60)
+        return _salida_propuesta()
+
+    return est, modelo
+
+
+def test_misma_seleccion_a_la_vez_una_sola_llamada_y_luego_se_reutiliza(monkeypatch, tmp_path):
+    """Foco 2 / M1: la reserva sigue en curso mientras llegan los demas pedidos de la misma seleccion."""
+    est, modelo = _modelo_detenido()
+    server, pedido, abrir, doc = _en_hilos(monkeypatch, tmp_path, modelo, 5)
+    primero = []
+    h1 = threading.Thread(target=lambda: primero.append(pedido("Texto inventado de la seleccion.")))
+    h1.start()
+    assert est["dentro"].acquire(timeout=30)                    # el primero ya reservo y esta con el modelo
+    otros = [pedido("Texto inventado de la seleccion.") for _ in range(3)]
+    assert [(e, c["reason"]) for e, c in otros] == [(409, "lectura_en_curso")] * 3
+    assert est["llamadas"] == 1
+    est["soltar"].set()
+    h1.join(timeout=60)
+    assert primero[0][0] == 200 and primero[0][1]["reutilizada"] is False
+    despues = pedido("Texto inventado de la seleccion.")
+    assert despues[0] == 200 and despues[1]["reutilizada"] is True and est["llamadas"] == 1
+    assert abrir().execute("SELECT COUNT(*) FROM lector_lecturas").fetchone()[0] == 1
+
+
+def test_selecciones_distintas_a_la_vez_las_reservas_no_pasan_el_tope(monkeypatch, tmp_path):
+    """Foco 2 / M1: tope 0.4 y reservas de unos 0.17: solo dos caben mientras estan en curso; el resto, 409 tope_proyecto."""
+    est, modelo = _modelo_detenido()
+    server, pedido, abrir, doc = _en_hilos(monkeypatch, tmp_path, modelo, 0.4)
+    resultados = []
+    barrera = threading.Barrier(4)
+
+    def correr(i):
+        barrera.wait(timeout=30)
+        resultados.append(pedido(f"Texto inventado numero {i} de la seleccion."))
+
+    hilos = [threading.Thread(target=correr, args=(i,)) for i in range(4)]
+    for x in hilos:
+        x.start()
+    assert est["dentro"].acquire(timeout=30) and est["dentro"].acquire(timeout=30)
+    deadline = time.time() + 30
+    while len(resultados) < 2 and time.time() < deadline:      # los dos rechazados responden sin esperar al modelo
+        time.sleep(0.05)
+    reservado = abrir().execute("SELECT COALESCE(SUM(reserva_usd), 0) FROM lector_lecturas WHERE estado = 'en_curso'").fetchone()[0]
+    assert len(resultados) == 2 and all(e == 409 and c["reason"] == "tope_proyecto" for e, c in resultados), resultados
+    assert 0 < reservado <= 0.4 and est["llamadas"] == 2
+    est["soltar"].set()
+    for x in hilos:
+        x.join(timeout=60)
+    assert sorted(e for e, _ in resultados) == [200, 200, 409, 409]
+    assert est["llamadas"] == 2
+
+
+def test_el_proveedor_lento_de_las_pruebas_de_carrera_espera_la_puerta_y_anota(monkeypatch, tmp_path):
+    """Verifica el doble que usan las pruebas de carrera contra Postgres (que aca se saltean)."""
+    import _proveedor_lento
+    from agentes import proveedor as P
+    monkeypatch.setattr(P.ProveedorSimulado, "pedir", P.ProveedorSimulado.pedir)     # se restaura al terminar
+    _proveedor_lento.instalar()
+    entradas, puerta = tmp_path / "entradas", tmp_path / "puerta"
+    monkeypatch.setenv("LECTOR_PRUEBA_ENTRADAS", str(entradas))
+    monkeypatch.setenv("LECTOR_PRUEBA_PUERTA", str(puerta))
+    prov = P.ProveedorSimulado([{"x": 1}])
+    salida = []
+    h = threading.Thread(target=lambda: salida.append(prov.pedir(sistema="s", usuario="u", esquema={}, modelo="m",
+                                                                  max_tokens=1, esfuerzo="low")))
+    h.start()
+    deadline = time.time() + 10
+    while not entradas.exists() and time.time() < deadline:
+        time.sleep(0.02)
+    assert entradas.read_text().split() == ["x"] and salida == []        # entro y esta detenido
+    puerta.write_text("")
+    h.join(timeout=10)
+    assert len(salida) == 1
+
+
+def test_las_pruebas_de_carrera_de_postgres_arman_bien_su_manual_y_su_guion(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("carreras_pg", str(Path(__file__).parent / "test_lector_carreras_postgres.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)               # sin SV_PG_PRUEBA_URL solo importa; las funciones auxiliares se pueden usar
+    cuerpo, ids, opcionales = m._cuerpo_manual()
+    assert len(cuerpo["paginas"]) == 6 and len(opcionales) >= 4 and set(opcionales) < set(ids)
+    guion = json.loads(Path(m._guion_valido(str(tmp_path))).read_text(encoding="utf-8"))
+    from agentes import lector_descripcion as ld
+    v = ld.verificar(guion[0], [{"n": 2, "texto": "lorem ipsum dolor sit amet consectetur"}])
+    assert len(v["afirmaciones"]) == 1

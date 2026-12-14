@@ -111,7 +111,8 @@ def _puerto_libre():
 
 
 class SrvPg:
-    def __init__(self, url, tmp, extra=None):
+    def __init__(self, url, tmp, extra=None, lanzador=None):
+        self.lanzador = lanzador or LANZADOR
         self.url, self.tmp = url, tmp
         self.extra = dict(extra or {})       # variables de entorno que se suman a las comunes (p. ej. agentes encendidos)
         self.ventana = []
@@ -136,7 +137,7 @@ class SrvPg:
         env.update(self.extra)
         self.log_path = os.path.join(self.tmp, f"server_{self.port}.log")
         self.log = open(self.log_path, "w", encoding="utf-8")
-        self.proc = subprocess.Popen([sys.executable, "-u", str(LANZADOR), str(self.port)], cwd=str(TESTS.parent),
+        self.proc = subprocess.Popen([sys.executable, "-u", str(self.lanzador), str(self.port)], cwd=str(TESTS.parent),
                                      env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.base = f"http://127.0.0.1:{self.port}"
         try:
@@ -342,54 +343,201 @@ def _doc_listo_pg(srv, pid, paginas):
     return r.json()["documento"]["id"]
 
 
-def test_reservas_simultaneas_no_pasan_el_tope(url_base, srv_crudo, pg):
-    """Cuatro selecciones DISTINTAS del mismo proyecto a la vez, con tope 0.5 (cada reserva ronda 0.17): ninguna pasada
-    deja gastado + reservado por encima del tope, y las que entran quedan listas con su costo real. La reserva sigue
-    serializada por la fila del proyecto (READ COMMITTED no alcanza). Proveedor simulado; sin red."""
+LANZADOR_LENTO = TESTS / "_lanzar_server_pg_lento.py"
+ENV_REEDI = {"AGENTES_HABILITADOS": "true", "LECTOR_HABILITADO": "1", "AI_DAILY_LIMIT_PER_USER": "10000",
+             "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000"}
+
+
+def _cuerpo_manual(paginas_n=6):
     from _lector_ayudas import doc as _doc, marcador, pag, relleno
     from agentes import lector_entrada, lector_reduccion
-    import json as _json
-
-    paginas = [pag(n, ("%d. Descripcion general del sistema" % n, 14), *relleno(5)) for n in range(1, 7)]
+    paginas = [pag(n, ("%d. Descripcion general del sistema" % n, 14), *relleno(5)) for n in range(1, paginas_n + 1)]
     cuerpo = _doc(*paginas, marcadores=[marcador("Descripcion general", 1)])
-    reduccion = lector_reduccion.reducir(lector_entrada.validar(cuerpo, 6))
-    ids = [s["id"] for s in reduccion["secciones"]]
-    opcionales = [s["id"] for s in reduccion["secciones"] if not s["siempre"]]
-    assert len(opcionales) >= HILOS
-    d = tempfile.mkdtemp(prefix="sv_pgl_reedi_")
-    guion = os.path.join(d, "guion.json")
-    with open(guion, "w", encoding="utf-8") as f:
+    red = lector_reduccion.reducir(lector_entrada.validar(cuerpo, paginas_n))
+    return cuerpo, [s["id"] for s in red["secciones"]], [s["id"] for s in red["secciones"] if not s["siempre"]]
+
+
+def _guion_valido(d):
+    import json as _json
+    ruta = os.path.join(d, "guion.json")
+    with open(ruta, "w", encoding="utf-8") as f:
         _json.dump([{"afirmaciones": [{"apartado": "que_hace", "texto": "El sistema de ejemplo registra las corridas del laboratorio.",
                                       "pagina": 2, "cita": "lorem ipsum dolor sit amet consectetur"}], "alertas": []}], f)
-    s = SrvPg(url_base, d, extra={"AGENTES_HABILITADOS": "true", "LECTOR_HABILITADO": "1", "AGENTES_GUION": guion,
-                                  "LECTOR_TOPE_USD_PROYECTO": "0.5", "AI_DAILY_LIMIT_PER_USER": "10000",
-                                  "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000"})
+    return ruta
+
+
+def _proponer_http(s, pid, doc, cuerpo):
+    """Un pedido de propuesta; si el servidor esta con sus dos plazas del lector ocupadas (429 ocupado) reintenta."""
+    for _ in range(100):
+        r = requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/proponer-descripcion", json=cuerpo, timeout=300)
+        try:
+            j = r.json()
+        except ValueError:
+            j = {}
+        if r.status_code == 429 and j.get("reason") == "ocupado":
+            time.sleep(0.1)
+            continue
+        return r.status_code, j
+    return 429, {"reason": "ocupado"}
+
+
+def _esperar(condicion, segundos=60):
+    limite = time.time() + segundos
+    while time.time() < limite:
+        if condicion():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _llamadas(ruta):
+    return len(open(ruta, encoding="utf-8").read().split()) if os.path.exists(ruta) else 0
+
+
+def test_misma_seleccion_a_la_vez_una_sola_llamada_y_luego_se_reutiliza(url_base, srv_crudo, pg):
+    """Foco 2: con el modelo detenido (la reserva sigue en curso) llegan tres pedidos mas de la misma seleccion: una sola
+    llamada al modelo, los demas 409 lectura_en_curso; despues se reutiliza la guardada."""
+    cuerpo, ids, _opc = _cuerpo_manual()
+    cuerpo["secciones"] = ids
+    d = tempfile.mkdtemp(prefix="sv_pgl_misma_")
+    puerta, entradas = os.path.join(d, "puerta"), os.path.join(d, "entradas")
+    s = SrvPg(url_base, d, extra={**ENV_REEDI, "AGENTES_GUION": _guion_valido(d), "LECTOR_PRUEBA_PUERTA": puerta,
+                                  "LECTOR_PRUEBA_ENTRADAS": entradas}, lanzador=LANZADOR_LENTO)
     try:
         pid = sembrar(pg)
         doc = _doc_listo_pg(s, pid, 6)
+        resultados, barrera = [], threading.Barrier(4)
 
-        def pedir_con(quitar):
-            c = dict(cuerpo)
-            c["secciones"] = [i for i in ids if i != quitar]
-            return lambda: _post(s, pid, doc, c)
+        def correr():
+            barrera.wait(timeout=30)
+            resultados.append(_proponer_http(s, pid, doc, cuerpo))
 
-        res = disparar(s, url_base, pid, [pedir_con(q) for q in opcionales[:HILOS]], "puerta")
-        for estado, j in res:
-            assert estado == 200 or (estado == 409 and j.get("reason") in ("tope_proyecto", "lectura_en_curso")), res
-        g = pg.uno("SELECT COALESCE(SUM(CASE WHEN estado = 'en_curso' THEN reserva_usd ELSE COALESCE(costo_usd, 0) END), 0) "
-                   "AS total FROM lector_lecturas WHERE project_id = ?", (pid,))["total"]
-        assert g <= 0.5 + 1e-9
-        assert pg.uno("SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ? AND estado = 'en_curso'", (pid,))["n"] == 0
-        listas = pg.uno("SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ? AND estado = 'lista'", (pid,))["n"]
-        assert listas == sum(1 for e, _ in res if e == 200) and listas >= 1
+        hilos = [threading.Thread(target=correr) for _ in range(4)]
+        for h in hilos:
+            h.start()
+        assert _esperar(lambda: _llamadas(entradas) >= 1)          # uno ya reservo y esta con el modelo
+        assert _esperar(lambda: len(resultados) >= 3)               # los otros tres contestaron sin esperar al modelo
+        assert [j.get("reason") for e, j in resultados] == ["lectura_en_curso"] * 3, resultados
+        assert _llamadas(entradas) == 1
+        open(puerta, "w").close()
+        for h in hilos:
+            h.join(timeout=120)
+        assert sorted(e for e, _ in resultados) == [200, 409, 409, 409]
+        e, j = _proponer_http(s, pid, doc, cuerpo)
+        assert e == 200 and j["reutilizada"] is True and _llamadas(entradas) == 1
+        assert pg.uno("SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ?", (pid,))["n"] == 1
     finally:
+        open(puerta, "a").close()
         s.stop()
         shutil.rmtree(d, ignore_errors=True)
 
 
-def _post(s, pid, doc, cuerpo):
-    r = requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/proponer-descripcion", json=cuerpo, timeout=300)
+def test_reservas_simultaneas_no_pasan_el_tope(url_base, srv_crudo, pg):
+    """Foco 2: cuatro selecciones DISTINTAS a la vez con tope 0.4 y reservas de unos 0.17: con el modelo detenido solo dos
+    reservas caben; las otras dos reciben 409 tope_proyecto y lo reservado nunca pasa el tope."""
+    cuerpo, ids, opcionales = _cuerpo_manual()
+    assert len(opcionales) >= HILOS
+    d = tempfile.mkdtemp(prefix="sv_pgl_tope_")
+    puerta, entradas = os.path.join(d, "puerta"), os.path.join(d, "entradas")
+    s = SrvPg(url_base, d, extra={**ENV_REEDI, "AGENTES_GUION": _guion_valido(d), "LECTOR_PRUEBA_PUERTA": puerta,
+                                  "LECTOR_PRUEBA_ENTRADAS": entradas, "LECTOR_TOPE_USD_PROYECTO": "0.4"},
+               lanzador=LANZADOR_LENTO)
+    try:
+        pid = sembrar(pg)
+        doc = _doc_listo_pg(s, pid, 6)
+        resultados, barrera = [], threading.Barrier(HILOS)
+
+        def correr(quitar):
+            c = dict(cuerpo)
+            c["secciones"] = [i for i in ids if i != quitar]
+            barrera.wait(timeout=30)
+            resultados.append(_proponer_http(s, pid, doc, c))
+
+        hilos = [threading.Thread(target=correr, args=(q,)) for q in opcionales[:HILOS]]
+        for h in hilos:
+            h.start()
+        assert _esperar(lambda: _llamadas(entradas) >= 2)
+        assert _esperar(lambda: len(resultados) >= 2)
+        reservado = pg.uno("SELECT COALESCE(SUM(reserva_usd), 0) AS n FROM lector_lecturas WHERE project_id = ? "
+                           "AND estado = 'en_curso'", (pid,))["n"]
+        assert 0 < reservado <= 0.4 + 1e-9 and _llamadas(entradas) == 2, (reservado, _llamadas(entradas))
+        assert all(e == 409 and j.get("reason") == "tope_proyecto" for e, j in resultados), resultados
+        open(puerta, "w").close()
+        for h in hilos:
+            h.join(timeout=120)
+        assert sorted(e for e, _ in resultados) == [200, 200, 409, 409] and _llamadas(entradas) == 2
+    finally:
+        open(puerta, "a").close()
+        s.stop()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def srv_reedi(url_base, srv_crudo):
+    d = tempfile.mkdtemp(prefix="sv_pgl_acepta_")
+    s = SrvPg(url_base, d, extra={**ENV_REEDI, "AGENTES_GUION": _guion_valido(d)})
+    yield s
+    s.stop()
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def _lectura_lista(s, pid):
+    cuerpo, ids, _ = _cuerpo_manual()
+    cuerpo["secciones"] = ids
+    doc = _doc_listo_pg(s, pid, 6)
+    e, j = _proponer_http(s, pid, doc, cuerpo)
+    assert e == 200, j
+    return j["lectura"]["id"]
+
+
+def _aceptar_http(s, pid, lid, texto, vista=None):
+    r = requests.post(f"{s.base}/api/projects/{pid}/lector/lecturas/{lid}/aceptar-descripcion", timeout=120,
+                      json={"afirmaciones": ["A-01"], "texto": texto, "descripcion_vista_sha256": vista, "reemplazar": False})
     try:
         return r.status_code, r.json()
     except ValueError:
         return r.status_code, {}
+
+
+def _texto(marca):
+    return (f"Descripcion {marca} del sistema de ejemplo del Laboratorio Ejemplo. " * 4).strip()
+
+
+def test_dos_aceptaciones_concurrentes_con_la_misma_huella_solo_una_escribe(srv_reedi, url_base, pg):
+    """I1: en READ COMMITTED las dos leerian «sin descripcion» y la segunda pisaria a la primera sin el 409."""
+    for ronda in range(4):
+        pid = sembrar(pg)
+        lid = _lectura_lista(srv_reedi, pid)
+        textos = [_texto("A"), _texto("B")]
+        res = disparar(srv_reedi, url_base, pid, [lambda t=t: _aceptar_http(srv_reedi, pid, lid, t) for t in textos],
+                       "puerta" if ronda % 2 else "libre")
+        assert sorted(e for e, _ in res) == [200, 409], (ronda, res)
+        assert [j.get("reason") for e, j in res if e == 409] == ["descripcion_cambio"]
+        ganador = textos[[e for e, _ in res].index(200)]
+        assert pg.uno("SELECT descripcion_sistema AS d FROM projects WHERE id = ?", (pid,))["d"] == ganador
+
+
+def test_una_aceptacion_y_un_put_concurrentes_no_pierden_el_409_debido(srv_reedi, url_base, pg):
+    """I1: si el PUT se confirmo antes, la aceptacion (que vio «sin descripcion») recibe 409 descripcion_cambio; si la
+    aceptacion fue primera, el PUT la ve como «antes». Nunca las dos a la vez con una descripcion perdida."""
+    import re as _re
+    for ronda in range(4):
+        pid = sembrar(pg)
+        lid = _lectura_lista(srv_reedi, pid)
+        t_acepta, t_put = _texto("ACEPTADA"), _texto("PUT")
+
+        def put():
+            r = requests.put(f"{srv_reedi.base}/api/projects/{pid}/descripcion", json={"descripcion_sistema": t_put}, timeout=120)
+            return r.status_code, r.json()
+
+        res = disparar(srv_reedi, url_base, pid, [lambda: _aceptar_http(srv_reedi, pid, lid, t_acepta), put],
+                       "puerta" if ronda % 2 else "libre")
+        (e_acepta, j_acepta), (e_put, _) = res
+        assert e_put == 200 and e_acepta in (200, 409), res
+        antes = int(_re.search(r"antes (\d+)", pg.uno(
+            "SELECT detail FROM audit_events WHERE project_id = ? AND action = 'proyecto_descripcion'", (pid,))["detail"]).group(1))
+        if e_acepta == 200:
+            assert antes == len(t_acepta), (ronda, res, antes)          # el PUT vino despues y vio lo aceptado
+        else:
+            assert j_acepta["reason"] == "descripcion_cambio" and antes == 0, (ronda, res, antes)
+        assert pg.uno("SELECT descripcion_sistema AS d FROM projects WHERE id = ?", (pid,))["d"] == t_put
