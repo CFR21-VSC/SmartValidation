@@ -701,3 +701,82 @@ def test_descartar_cuerpo_nunca_lee_mas_que_el_tope_ni_sin_plazo():
     t0 = time.monotonic()
     h2._descartar_cuerpo(max_bytes=1000, plazo=0.2)
     assert time.monotonic() - t0 < 2 and h2.rfile.leidos < 20 and h2.close_connection is True
+
+
+# ------------------------------------------------------------------ arreglo final 2: R1 (read1 cuenta), R2 (descarte sin plaza), R3 (413 con plazo)
+
+def test_r1_una_respuesta_422_con_cuerpo_leido_no_espera_el_descarte(srv_red):
+    s = srv_red
+    pid = nuevo(s)
+    docid = documento_listo(s, pid)
+    vacias = _doc(*[pag(n, ("x", 10), *[(" " * 1900, 10)] * 9) for n in range(1, 13)])
+    cuerpo = json.dumps(vacias).encode()
+    assert len(cuerpo) > 150 * 1024
+    t0 = time.monotonic()
+    r = ses(s, "adm_a").post(s.base + f"/api/projects/{pid}/lector/documentos/{docid}/reducir", data=cuerpo,
+                             headers={"Content-Type": "application/json"}, timeout=30)
+    dt = time.monotonic() - t0
+    assert r.status_code == 422 and r.json()["reason"] == "escaneado", r.text
+    assert dt < 1.0, dt
+
+
+def test_r1_read1_cuenta_igual_que_read():
+    import io
+    import server
+    c = server._LectorContado(io.BufferedReader(io.BytesIO(b"abcdefghij")))
+    assert c.read1(4) == b"abcd" and c.n == 4
+    assert c.read(3) == b"efg" and c.n == 7
+
+
+@pytest.mark.parametrize("rama", ["limite", "404", "retirado", "sin_alta"])
+def test_r2_el_cuerpo_se_descarta_con_la_plaza_ya_liberada(monkeypatch, rama):
+    server, h = _manejador(monkeypatch)
+    libres = []
+
+    def descarte(*a, **kw):
+        tomados = [server._LECTOR_SEMAFORO.acquire(blocking=False) for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS)]
+        for t in tomados:
+            if t:
+                server._LECTOR_SEMAFORO.release()
+        libres.append(all(tomados))
+        h.descartes.append(1)
+    h._descartar_cuerpo = descarte
+    doc = {"id": "a" * 32, "codigo": "MAN-0001", "paginas": 1, "retirado": False}
+    esperado = {"limite": (429, "limite"), "404": (404, "documento_no_encontrado"), "retirado": (409, "retirado"),
+                "sin_alta": (409, "sin_alta_en_ficha")}[rama]
+    if rama == "limite":
+        monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: False)
+    elif rama == "404":
+        monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda db, p, d: None)
+    elif rama == "retirado":
+        monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda db, p, d: {**doc, "retirado": True})
+    else:
+        h._lector_codigos_en_ficha = lambda db, proj: set()
+    h._api_lector_reducir("p", "a" * 32, {"u": "adm_a"})
+    assert libres == [True]
+    assert h.respuestas[-1][0] == esperado[0] and h.respuestas[-1][1].get("reason") == esperado[1]
+    tomados = [server._LECTOR_SEMAFORO.acquire(blocking=False) for _ in range(server._LECTOR_REDUCIR_SIMULTANEAS)]
+    try:
+        assert all(tomados)                              # liberada exactamente una vez: ni de mas ni de menos
+        assert server._LECTOR_SEMAFORO.acquire(blocking=False) is False
+    finally:
+        for t in tomados:
+            server._LECTOR_SEMAFORO.release()
+
+
+def test_r3_el_413_de_la_reduccion_descarta_con_el_plazo_total():
+    h = _handler_lento(0.05, largo=300)
+    t0 = time.monotonic()
+    r = h._read_json_body(max_bytes=100, api_errors=True, plazo_total=0.3, mensaje_413="grande")
+    assert r is None and time.monotonic() - t0 < 2
+    assert h.respuestas == [(413, {"ok": False, "reason": "too_large", "error": "grande"})]
+    assert h.rfile.leidos < 20
+
+
+def test_r3_sin_plazo_total_el_413_sigue_leyendo_con_el_tiempo_por_lectura():
+    h = _handler_lento(0.0, largo=300)
+    h.rfile = type("R", (), {"leido": 0, "read": lambda self, n: setattr(self, "leido", self.leido + n) or b"x" * n})()
+    r = h._read_json_body(max_bytes=100, api_errors=True)
+    assert r is None and h.rfile.leido == 300
+    assert h.connection.t is None                       # el timeout por lectura (30 s) se restituye
+    assert h.respuestas[0][0] == 413

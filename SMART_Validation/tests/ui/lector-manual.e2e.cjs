@@ -290,9 +290,21 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-c', [
       await p.click('.lm-enviar');
       await hasta(() => p.locator('.lm-contador').count(), 60000);
       ok(/El cambio quedó guardado\. El registro de auditoría se completará más tarde\./.test(await txt(p, '.lm-aviso') || ''), 'auditoria_pendiente en el alta: el diálogo muestra el aviso de atención');
+      await p.unroute('**/api/projects/*/lector/documentos');
+      // M1: el aviso es de esa acción; al empezar otra carga desaparece de todas las vistas
+      await p.click('.lm-volver');
+      await hasta(() => p.locator('.lm-doc').count());
+      await p.click('.lm-nuevo');
+      await llenar({ pdf: pdfManualLargo(CANARIO), nombre: 'audit2.pdf', codigo: 'MAN-AUDIT2', titulo: 'Segundo manual sin aviso', version: '6.1', motivo: 'Alta del segundo manual.', autorizo: true });
+      await p.click('.lm-enviar');
+      await hasta(() => p.locator('.lm-contador').count(), 60000);
+      ok(await p.locator('.lm-aviso:not(.lm-aviso-tope)').count() === 0 && !/auditoría se completará/.test(await txt(p, '.lm-dialogo') || ''), 'el aviso de auditoría pendiente no se arrastra a la carga siguiente');
+      await p.click('.lm-volver');
+      await hasta(() => p.locator('.lm-doc').count());
+      ok(await p.locator('.lm-aviso').count() === 0, 'ni a la lista posterior');
       await p.click('.lm-cerrar');
     } finally {
-      await p.unroute('**/api/projects/*/lector/documentos');
+      await p.unroute('**/api/projects/*/lector/documentos').catch(() => {});
     }
 
     // B1: sin proyecto activo no abre y avisa

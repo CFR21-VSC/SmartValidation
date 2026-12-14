@@ -618,7 +618,9 @@ def test_obligatoria_que_no_era_de_reclasificacion_tambien_hace_el_reintento_dir
 def test_costo_con_cache():
     assert config.costo_usd("claude-sonnet-5-5", 1_000_000, 1_000_000) == 12.0
     assert config.costo_usd("claude-sonnet-5-5", 0, 0, tokens_cache_escritura=1_000_000) == 2.5
-    assert config.costo_usd("claude-sonnet-5-5", 0, 0, tokens_cache_lectura=1_000_000) == 0.2
+    assert config.costo_usd("claude-sonnet-5-5", 0, 0, tokens_cache_lectura=1_000_000) == 0.10    # lectura x0,05
+    assert config.costo_usd("claude-opus-5-5", 0, 0, tokens_cache_lectura=1_000_000) == 0.20      # lectura x0,05
+    assert config.costo_usd("claude-haiku-5-5", 0, 0, tokens_cache_lectura=1_000_000) == 0.01     # lectura x0,10
 
 
 def test_simulado_informa_cache_y_modelo(guia):

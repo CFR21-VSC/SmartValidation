@@ -8078,46 +8078,48 @@ class SyncHandler(BaseHTTPRequestHandler):
             self._descartar_cuerpo()
             return self._send_json(429, {"ok": False, "reason": "ocupado",
                                          "error": "Hay otras reducciones en curso. Probá en unos segundos."})
+        temprana = None          # (estado, cuerpo) de una respuesta temprana: el cuerpo se descarta con la plaza ya liberada
         try:
             if not _rate_limit(_LECTOR_ATTEMPTS, "u:" + usuario, _LECTOR_REDUCIR_POR_MIN):
-                self._descartar_cuerpo()
-                return self._send_json(429, {"ok": False, "reason": "limite",
-                                             "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."})
-            try:
-                doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
-                if doc is None:
-                    self._descartar_cuerpo()
-                    return self._send_json(404, self._LECTOR_NO_DOC)
-                if doc["retirado"]:
-                    self._descartar_cuerpo()
-                    return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
-                if _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
-                    self._descartar_cuerpo()
-                    return self._send_json(409, {"ok": False, "reason": "sin_alta_en_ficha",
-                                                 "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
-                self._respondido = False
-                cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
-                                               mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.",
-                                               plazo_total=_LECTOR_LECTURA_MAX_S,
-                                               mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
-                if cuerpo is None:
-                    if not self._respondido:
-                        self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
-                    return
+                temprana = (429, {"ok": False, "reason": "limite",
+                                  "error": "Hiciste muchas reducciones seguidas. Esperá un minuto."})
+            else:
                 try:
-                    entrada = _ag_lector_entrada.validar(cuerpo, doc["paginas"])
-                except _ag_lector_entrada.ErrorEntrada as e:
-                    if e.razon:
-                        return self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
-                    return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
-                finally:
-                    del cuerpo
-                salida = _ag_lector_red.reducir(entrada)
-                del entrada
-            except Exception as e:
-                return self._lector_error_interno(db, e, "al reducir el manual")
+                    doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
+                    if doc is None:
+                        temprana = (404, self._LECTOR_NO_DOC)
+                    elif doc["retirado"]:
+                        temprana = (409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
+                    elif _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
+                        temprana = (409, {"ok": False, "reason": "sin_alta_en_ficha",
+                                          "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
+                    else:
+                        self._respondido = False
+                        cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
+                                                       mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.",
+                                                       plazo_total=_LECTOR_LECTURA_MAX_S,
+                                                       mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
+                        if cuerpo is None:
+                            if not self._respondido:
+                                self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+                            return
+                        try:
+                            entrada = _ag_lector_entrada.validar(cuerpo, doc["paginas"])
+                        except _ag_lector_entrada.ErrorEntrada as e:
+                            if e.razon:
+                                return self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
+                            return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
+                        finally:
+                            del cuerpo
+                        salida = _ag_lector_red.reducir(entrada)
+                        del entrada
+                except Exception as e:
+                    return self._lector_error_interno(db, e, "al reducir el manual")
         finally:
             _LECTOR_SEMAFORO.release()
+        if temprana is not None:
+            self._descartar_cuerpo()
+            return self._send_json(*temprana)
         return self._send_json(200, {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida})
 
     def _descartar_cuerpo(self, max_bytes=None, plazo=None):
@@ -9584,7 +9586,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         if length < 0:
             return _fail(400, "bad_request", "Content-Length inválido")
         if length > limit:
-            if api_errors and length <= 4 * limit:
+            if api_errors and length <= 4 * limit and plazo_total is not None:
+                self._descartar_cuerpo(max_bytes=length, plazo=plazo_total)    # con plazo total: sin goteo infinito
+            elif api_errors and length <= 4 * limit:
                 try:
                     self.connection.settimeout(30)
                     restante = length
@@ -10993,6 +10997,11 @@ class _LectorContado:
 
     def read(self, *a):
         d = self._f.read(*a)
+        self.n += len(d)
+        return d
+
+    def read1(self, *a):
+        d = self._f.read1(*a)
         self.n += len(d)
         return d
 

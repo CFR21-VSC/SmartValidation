@@ -539,6 +539,7 @@
         const v = Object.assign({}, mia.form);
         if (!validarFormulario(v, limitesActuales()).ok) return;
         mia.ocupado = true;                         // antes de cualquier espera: un segundo clic no hace nada
+        mia.notaAuditoria = null;                   // el aviso de una acción anterior no se arrastra a esta
         const b = mia.cuerpo.querySelector('.lm-enviar');
         if (b) b.disabled = true;
         const prog = vistaProgreso('Convirtiendo en tu navegador… El archivo no sale de tu computadora.');
@@ -611,6 +612,7 @@
     async function reducirExistente(mia, doc, archivo) {
         if (S !== mia || mia.ocupado) return;
         mia.ocupado = true;
+        mia.notaAuditoria = null;
         const prog = vistaProgreso('Convirtiendo en tu navegador… El archivo no sale de tu computadora.');
         const c = await convertirArchivo(archivo, prog);
         if (S !== mia) return;
@@ -627,6 +629,7 @@
         const mia = S;
         if (!mia || mia.ocupado) return;
         mia.ocupado = true;
+        mia.notaAuditoria = null;
         const b = mia.cuerpo.querySelector('.lm-enviar-ficha');
         if (b) b.disabled = true;
         const prog = vistaProgreso('Dando de alta el manual en la ficha…');

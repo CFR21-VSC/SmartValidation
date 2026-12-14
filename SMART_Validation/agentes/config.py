@@ -7,9 +7,10 @@ MODELOS = {  # USD por millón de tokens (entrada, salida). Verificar precios an
     "claude-opus-5-5": (4.00, 20.00),
 }
 # Multiplicadores sobre el precio de entrada (caché de 5 minutos).
-# Precios de caché: a verificar contra la lista de precios vigente antes de desplegar.
+# Precios de caché: verificado contra la lista oficial el 2026-12-14 (lectura ×0,05 en Sonnet 5.5 y Opus 5.5).
 CACHE_ESCRITURA_X = 1.25
-CACHE_LECTURA_X = 0.10
+CACHE_LECTURA_X = 0.10   # por defecto
+CACHE_LECTURA_X_POR_MODELO = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
 MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5"}
 ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000}
@@ -41,5 +42,5 @@ def costo_usd(modelo: str, tokens_entrada: int, tokens_salida: int,
     precio_entrada, precio_salida = MODELOS[modelo]
     total = (tokens_entrada * precio_entrada + tokens_salida * precio_salida
              + tokens_cache_escritura * precio_entrada * CACHE_ESCRITURA_X
-             + tokens_cache_lectura * precio_entrada * CACHE_LECTURA_X)
+             + tokens_cache_lectura * precio_entrada * CACHE_LECTURA_X_POR_MODELO.get(modelo, CACHE_LECTURA_X))
     return round(total / 1_000_000, 6)
