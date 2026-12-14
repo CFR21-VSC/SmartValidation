@@ -250,3 +250,39 @@ def test_borrar_el_proyecto_borra_sus_lecturas(archivo_db):
 
 def test_el_modulo_no_borra_lecturas():
     assert "DELETE FROM LECTOR_LECTURAS" not in Path(ll.__file__).read_text(encoding="utf-8").upper()
+
+
+@pytest.mark.parametrize("es_produccion", [True, False])
+@pytest.mark.parametrize("valor,enciende", [
+    (None, None), ("", None), ("  ", None), ("1", True), ("true", True), ("YES", True), ("si", True), ("on", True),
+    (" On ", True), ("0", False), ("false", False), ("no", False), ("off", False), ("x", False), ("talvez", False)])
+def test_lector_habilitado(monkeypatch, valor, enciende, es_produccion):
+    if valor is None:
+        monkeypatch.delenv("LECTOR_HABILITADO", raising=False)
+    else:
+        monkeypatch.setenv("LECTOR_HABILITADO", valor)
+    esperado = (not es_produccion) if enciende is None else enciende   # sin valor: solo fuera de producción
+    assert config.lector_habilitado(es_produccion) is esperado
+
+
+def _filas(db):
+    return db.execute("SELECT COUNT(*) AS n FROM lector_lecturas").fetchone()["n"]
+
+
+@pytest.mark.parametrize("cambio", [{"reserva": -0.1}, {"reserva": 0}, {"reserva": float("nan")},
+                                    {"reserva": float("inf")}, {"reserva": float("-inf")}, {"tipo": "otro"},
+                                    {"tipo": None}])
+def test_reservar_rechaza_valores_invalidos(db, cambio):
+    with pytest.raises(ValueError):
+        tx(db, lambda: ll.reservar(
+            db, P, DOC, tipo=cambio.get("tipo", "descripcion"), clave="c1", huella_texto="h" * 64, paginas=[1],
+            caracteres=10, modelo=MODELO, versiones={}, reserva_usd=cambio.get("reserva", 0.3), tope=1.0, usuario="u"))
+    assert _filas(db) == 0
+
+
+@pytest.mark.parametrize("costo", [-0.01, float("nan"), float("inf"), float("-inf")])
+def test_cerrar_rechaza_costo_invalido(db, costo):
+    lid = reservar(db)
+    with pytest.raises(ValueError):
+        ll.cerrar(db, lid, estado="lista", costo_usd=costo, corrida_id=None, salida=None)
+    assert ll.obtener(db, P, lid)["estado"] == "en_curso"

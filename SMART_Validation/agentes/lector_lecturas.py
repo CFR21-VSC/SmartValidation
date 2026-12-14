@@ -171,6 +171,11 @@ def _ahora(ahora) -> float:
 def reservar(db, project_id, documento_id, *, tipo, clave, huella_texto, paginas: list, caracteres: int, modelo,
              versiones: dict, reserva_usd: float, tope: float, usuario: str, ahora: float | None = None) -> str:
     """Toma la reserva y devuelve el id de la lectura (en_curso). Ver el encabezado del modulo."""
+    if tipo not in TIPOS:
+        raise ValueError("tipo de lectura invalido")
+    if isinstance(reserva_usd, bool) or not isinstance(reserva_usd, (int, float)) \
+            or not math.isfinite(reserva_usd) or reserva_usd <= 0:
+        raise ValueError("reserva invalida")
     ahora = _ahora(ahora)
     # Una reserva en_curso vieja (el servidor se reinicio o el llamado murio) se cierra cobrando la reserva entera.
     db.execute("UPDATE lector_lecturas SET estado = 'fallida', costo_usd = reserva_usd, terminado_en = ? "
@@ -198,6 +203,9 @@ def cerrar(db, lectura_id: str, *, estado: str, costo_usd: float, corrida_id: st
     """Cierra una lectura en_curso como lista o fallida con su costo real. False si ya estaba cerrada."""
     if estado not in ("lista", "fallida"):
         raise ValueError("estado de cierre invalido")
+    if isinstance(costo_usd, bool) or not isinstance(costo_usd, (int, float)) \
+            or not math.isfinite(costo_usd) or costo_usd < 0:
+        raise ValueError("costo invalido")
     cur = db.execute(
         "UPDATE lector_lecturas SET estado = ?, costo_usd = ?, corrida_id = ?, salida_json = ?, terminado_en = ? "
         "WHERE id = ? AND estado = 'en_curso'",
