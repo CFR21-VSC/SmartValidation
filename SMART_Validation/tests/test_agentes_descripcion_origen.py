@@ -103,3 +103,37 @@ def test_asegurar_columna_en_base_vieja_dos_veces(tmp_path):
     proyecto.guardar_descripcion(con, "p1", "nueva", proyecto.origen_editado("u", 1.0))
     assert proyecto.leer_origen_descripcion(con, "p1")["tipo"] == "editado"
     con.close()
+
+
+def test_leer_origen_sin_la_columna_devuelve_none_y_la_conexion_sigue_usable():
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, descripcion_sistema TEXT)")
+    con.execute("INSERT INTO projects (id, descripcion_sistema) VALUES ('p1', 'texto')")
+    con.commit()
+    assert proyecto.leer_origen_descripcion(con, "p1") is None
+    assert proyecto.leer_descripcion(con, "p1") == "texto"
+    with pytest.raises(Exception):     # guardar sigue fallando cerrado
+        proyecto.guardar_descripcion(con, "p1", "x", proyecto.origen_editado("u", 1.0))
+    con.close()
+
+
+@pytest.mark.parametrize("lectura,documento,ids", [
+    (LECTURA, DOC, ["A-01", "A-01"]),                                   # duplicados
+    ({"id": "l", "salida": {"afirmaciones": [{"id": "A-01"}]}}, DOC, ["A-01"]),            # sin pagina
+    ({"id": "l", "salida": {"afirmaciones": [{"pagina": 1}]}}, DOC, ["A-01"]),             # sin id
+    ({"id": "l", "salida": {"afirmaciones": [{"id": ["x"], "pagina": 1}]}}, DOC, ["A-01"]),  # id no hashable
+    (LECTURA, DOC, [["A-01"]]),                                         # id pedido no hashable
+    (LECTURA, DOC, None),
+    (LECTURA, {"id": "d"}, ["A-01"]),                                   # documento sin codigo
+    (LECTURA, None, ["A-01"]),
+    ({"salida": {"afirmaciones": []}}, DOC, ["A-01"]),                  # lectura sin id
+    ({"id": "l", "salida": None}, DOC, ["A-01"]),
+    ({"id": "l", "salida": {"afirmaciones": "x"}}, DOC, ["A-01"]),
+    ({"id": "l", "salida": {"afirmaciones": [5]}}, DOC, ["A-01"]),
+    (None, DOC, ["A-01"]),
+    ({"id": "l", "salida": {"afirmaciones": [{"id": "A-01", "pagina": "3"}]}}, DOC, ["A-01"]),  # pagina no entera
+])
+def test_origen_desde_lectura_formas_malas_dan_value_error(lectura, documento, ids):
+    with pytest.raises(ValueError):
+        proyecto.origen_desde_lectura(lectura=lectura, documento=documento, ids=ids, editada=False, usuario="u", ahora=1.0)

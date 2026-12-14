@@ -60,8 +60,18 @@ def asegurar_columna_origen(db) -> None:
 def leer_origen_descripcion(db, project_id: str):
     """El origen guardado como dict, o None si no hay (descripción anterior al registro, borrada, ilegible o de un tipo
     desconocido). Nunca lleva texto libre: códigos, ids, páginas, usuario y fecha."""
-    fila = db.execute("SELECT descripcion_origen FROM projects WHERE id = ?", (project_id,)).fetchone()
-    crudo = fila["descripcion_origen"] if fila else None
+    try:
+        fila = db.execute("SELECT descripcion_origen FROM projects WHERE id = ?", (project_id,)).fetchone()
+        crudo = fila["descripcion_origen"] if fila else None
+    except Exception:
+        # columna ausente u otro fallo de lectura: «sin registro»; en Postgres la consulta fallida aborta la transacción
+        try:
+            deshacer = getattr(db, "rollback", None)
+            if callable(deshacer):
+                deshacer()
+        except Exception:
+            pass
+        return None
     if not crudo:
         return None
     try:
@@ -92,12 +102,23 @@ def origen_editado(usuario: str, ahora: float) -> dict:
 def origen_desde_lectura(*, lectura: dict, documento: dict, ids: list, editada: bool, usuario: str, ahora: float) -> dict:
     """Origen de una descripción armada con afirmaciones de una lectura. `paginas` son las de esas afirmaciones, únicas y
     ordenadas. ValueError si no hay ids o alguno no es de la lectura."""
-    por_id = {a["id"]: a["pagina"] for a in ((lectura.get("salida") or {}).get("afirmaciones") or [])}
-    if not ids or any(i not in por_id for i in ids):
-        raise ValueError("ids")
-    return {"tipo": "documento_editado" if editada else "documento", "documento_id": documento["id"],
-            "codigo": documento["codigo"], "lectura_id": lectura["id"], "afirmaciones": list(ids),
-            "paginas": sorted({por_id[i] for i in ids}), "por": usuario, "en": ahora}
+    try:
+        if not isinstance(ids, list) or not ids or len(set(ids)) != len(ids):
+            raise ValueError("ids")
+        por_id = {}
+        for a in lectura["salida"]["afirmaciones"]:
+            if not isinstance(a["pagina"], int) or isinstance(a["pagina"], bool):
+                raise ValueError("pagina")
+            por_id[a["id"]] = a["pagina"]
+        if any(i not in por_id for i in ids):
+            raise ValueError("ids")
+        return {"tipo": "documento_editado" if editada else "documento", "documento_id": documento["id"],
+                "codigo": documento["codigo"], "lectura_id": lectura["id"], "afirmaciones": list(ids),
+                "paginas": sorted({por_id[i] for i in ids}), "por": usuario, "en": ahora}
+    except ValueError:
+        raise
+    except (KeyError, TypeError, AttributeError):
+        raise ValueError("forma") from None
 
 
 # ------------------------------------------------------------------ consentimiento por proyecto (D-013)
