@@ -110,6 +110,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
       return !!(await hasta(() => p.locator('.lm-contador').count(), 90000));
     };
     const propuestaHasta = async (p) => { await p.click('.lm-proponer'); return !!(await hasta(() => p.locator('.lm-afirmacion').count(), 60000)); };
+    let simulados503 = 0;                          // los 503 que fabrica una ruta de la prueba (no del servidor)
     const proponerPosts = () => pedidos.filter((q) => q.m === 'POST' && /\/proponer-descripcion$/.test(new URL(q.u).pathname));
 
     // ── Proyecto 1: recorrido completo ─────────────────────────────────
@@ -271,9 +272,44 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     await hasta(() => p.locator('.lm-aviso').count());
     ok(/^Ya hay una lectura de estas secciones en curso, tal vez en otra pestaña o de otra persona\. Esperá a que termine y abrí la lista de manuales\.$/.test(await txt(p, '.lm-aviso') || '') && await p.locator('.lm-proponer').isEnabled(), '409 lectura_en_curso: mensaje claro y la selección sigue a la mano');
     await p.unroute('**/proponer-descripcion');
-    await p.route('**/proponer-descripcion', (ruta) => ruta.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'lector_ocupado', error: 'ocupado' }) }));
+    await p.route('**/proponer-descripcion', (ruta) => { simulados503++; return ruta.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'lector_ocupado', error: 'ocupado' }) }); });
     await p.click('.lm-proponer');
     ok(!!(await hasta(async () => /^Reedi está ocupado con otras lecturas; probá de nuevo en unos minutos\. No se cobró nada\.$/.test(await txt(p, '.lm-aviso') || ''), 10000)), '503 lector_ocupado: «Reedi está ocupado con otras lecturas…» sin cobro');
+
+    // I-2: si proponer falla, la selección que el servidor tiene guardada no cambia (no se toma la de la pantalla como guardada).
+    const estGuardado = (await api('GET', PID + '/lector/documentos')).documentos[0].estimado_usd;
+    let modoLista = null;
+    await p.route('**/api/projects/*/lector/documentos', async (ruta) => {
+      if (ruta.request().method() !== 'GET') return ruta.continue();
+      const r = await ruta.fetch(); const j = await r.json();
+      if (modoLista && Array.isArray(j.documentos)) j.documentos.forEach(modoLista);
+      return ruta.fulfill({ response: r, json: j });
+    });
+    modoLista = (d) => { d.estimado_usd = 7.77; };
+    await p.evaluate(() => document.querySelectorAll('.lm-descartadas').forEach((d) => { d.open = true; }));
+    await p.locator('.lm-seccion', { hasText: 'Pruebas de aceptación' }).locator('.lm-sec-casilla').check();
+    await p.click('.lm-proponer');
+    ok(!!(await hasta(async () => /ocupado/.test(await txt(p, '.lm-aviso') || ''), 10000)), 'proponer con otra selección en pantalla y 503: vuelve a las secciones con el aviso');
+    ok(!/7,77/.test(await txt(p, '.lm-costo') || '') && await p.locator('.lm-seccion', { hasText: 'Pruebas de aceptación' }).locator('.lm-sec-casilla').isChecked(), 'tras la falla, la selección de la pantalla no pasa a figurar como guardada (el costo no sale del servidor)');
+    await p.locator('.lm-seccion', { hasText: 'Pruebas de aceptación' }).locator('.lm-sec-casilla').uncheck();
+    ok((await txt(p, '.lm-costo') || '').includes('≈ USD ' + estGuardado.toFixed(2).replace('.', ',') + ' ·'), 'al volver a la selección guardada, el costo es el del servidor para esa selección');
+    // M-2 / M-4: sin techo numérico del servidor, con lo elegido igual a lo guardado, no se habilita.
+    const reabrir = async () => {
+      await p.click('.lm-volver'); await hasta(() => p.locator('.lm-doc').count());
+      const [sel] = await Promise.all([p.waitForEvent('filechooser'), p.click('.lm-elegir')]);
+      await sel.setFiles({ name: 'manual-aurora.pdf', mimeType: 'application/pdf', buffer: pdfManual() });
+      await hasta(() => p.locator('.lm-contador').count(), 60000);
+    };
+    const MOTIVO_TECHO = 'No se pudo confirmar el máximo que puede costar esta lectura. Guardá la selección de nuevo o reintentá más tarde.';
+    for (const [nombre, mod] of [['null', (d) => { d.techo_usd = null; }], ['texto', (d) => { d.techo_usd = '4.9'; }], ['ausente', (d) => { delete d.techo_usd; }]]) {
+      modoLista = mod;
+      await reabrir();
+      ok(await p.locator('.lm-proponer').isDisabled() && (await txt(p, '.lm-motivo-no')) === MOTIVO_TECHO, 'techo_usd ' + nombre + ': «Proponer la descripción» queda deshabilitado con el motivo');
+    }
+    modoLista = null;
+    await p.unroute('**/api/projects/*/lector/documentos');
+    await reabrir();
+    ok(await p.locator('.lm-proponer').isEnabled(), 'con el techo del servidor otra vez a la vista, se puede proponer');
     await p.unroute('**/proponer-descripcion');
     await p.click('.lm-volver'); await hasta(() => p.locator('.lm-doc').count());
     await p.click('.lm-ver-propuesta');
@@ -337,7 +373,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     ok(!log.includes(CANARIO) && !/Existen los roles/.test(log), 'nada del manual en el log del servidor');
     ok(volcado(s.dbPath, CANARIO) === '0', 'el canario no está en la base (volcada tabla por tabla)');
     ok(volcado(s.dbPath, 'MAN-LIMS') !== '0', 'control positivo del volcado: el código del manual sí está en la base');
-    ok(respuestas.filter((r) => /\/api\/projects\//.test(r.u) && r.st >= 500 && !/proponer-descripcion$/.test(r.u)).length === 0, 'ninguna respuesta 5xx del servidor (salvo el 503 simulado a propósito)');
+    ok(respuestas.filter((r) => /\/api\/projects\//.test(r.u) && r.st >= 500).length === simulados503 && simulados503 === 2 && respuestas.filter((r) => r.st >= 500 && !/proponer-descripcion$/.test(r.u)).length === 0, 'las únicas respuestas 5xx son los ' + simulados503 + ' 503 simulados a propósito (cantidad exacta)');
     ok(errores.length === 0, 'sin errores de página ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
 
     // ── Segundo servidor: alertas, «no dice» y descartadas dibujadas como texto ──
@@ -386,6 +422,19 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     ok(await p.locator('.ap-card-descripcion .ap-btn-primario').isEnabled(), 'con el texto cambiado se puede guardar');
     await p.fill('.ap-textarea', aGuardar + '   ');
     ok(await p.locator('.ap-card-descripcion .ap-btn-primario').isDisabled(), 'volver al texto guardado (solo espacios de más) lo deshabilita de nuevo');
+    ok(await txt(p, '#ap-sin-cambios') === 'No hay cambios para guardar.' && await p.locator('.ap-card-descripcion .ap-btn-primario').getAttribute('aria-describedby') === 'ap-sin-cambios', 'deshabilitado por texto igual: se explica «No hay cambios para guardar.» y el botón la referencia (aria-describedby)');
+    await p.fill('.ap-textarea', aGuardar + ' Cambio.');
+    ok(await txt(p, '#ap-sin-cambios') === '', 'con cambios la explicación desaparece');
+    // I-1: el diálogo con la lectura apagada no promete la propuesta ni un costo; guardar la selección sigue andando.
+    await p.evaluate((pid) => window.LectorManual.abrir(pid), PID4);
+    await p.waitForSelector('.lm-dialogo'); await hasta(() => p.locator('.lm-nuevo').count());
+    ok(await cargarManual(p, 'MAN-APAGADA'), 'servidor 3: con la lectura apagada se carga el manual y aparecen las secciones');
+    ok(await p.locator('.lm-proponer').count() === 0 && !/cuesta/.test(await txt(p, '.lm-dialogo') || '') && ((await txt(p, '.lm-costo')) || '') === '', 'lectura apagada: no hay botón «Proponer la descripción» ni «cuesta ≈ USD»');
+    ok((await txt(p, '.lm-motivo-no')) === 'La lectura de manuales no está habilitada en este sistema.' && await p.locator('.lm-motivo-no').isVisible(), 'lectura apagada: una sola línea con el motivo');
+    await p.locator('.lm-secciones-van .lm-seccion', { hasText: 'Pruebas de aceptación' }).locator('.lm-sec-casilla').uncheck();
+    const rSel3 = p.waitForResponse((r) => r.request().method() === 'POST' && /\/seleccion$/.test(new URL(r.url()).pathname));
+    await p.click('.lm-guardar-sel');
+    ok((await rSel3).status() === 200 && !!(await hasta(async () => /quedó guardada/.test(await txt(p, '#notificationContainer') || ''), 10000)), 'lectura apagada: «Guardar selección» sigue funcionando');
     ok(errores.length === 0, 'servidor 3: sin errores de página ni de consola' + (errores.length ? ' ' + JSON.stringify(errores) : ''));
   } catch (e) {
     ok(false, 'excepción: ' + (e && e.stack || e));

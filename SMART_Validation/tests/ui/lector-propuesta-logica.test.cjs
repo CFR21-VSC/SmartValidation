@@ -9,7 +9,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const RUTA = path.join(SRV, 'js', 'lector-manual.js');
 const NOMBRES = ['formatoMiles', 'costoEstimado', 'formatoUsd', 'textoCosto', 'puedeProponer', 'cuerpoSeleccion', 'agruparPorApartado', 'componerDescripcion',
-  'cuerpoAceptar', 'mensajePropuesta', 'mensajeLector', 'textoDescartadas', 'textoAlerta', 'seleccionInicial', 'textoContadorDescripcion', 'contarRecortado', 'textoOrigenDescripcion', 'textoDescripcionActual', 'costosDeSeleccion', 'propuestaVisible', 'textoEstadoLectura'];
+  'cuerpoAceptar', 'mensajePropuesta', 'mensajeLector', 'textoDescartadas', 'textoAlerta', 'seleccionInicial', 'textoContadorDescripcion', 'contarRecortado', 'textoOrigenDescripcion', 'textoDescripcionActual', 'costosDeSeleccion', 'propuestaVisible', 'textoEstadoLectura', 'lecturaApagada'];
 let F = {};
 try {
   F = new Function(extraerDeArchivo(RUTA, NOMBRES) + '\nreturn { ' + NOMBRES.join(', ') + ' };')();
@@ -105,11 +105,24 @@ if (typeof F.componerDescripcion === 'function') {
 
   // Costos del servidor para la selección guardada (techo) y estado de la última lectura.
   const guardada = { ids: ['S-01', 'S-02'], estimado_usd: 0.05, techo_usd: 4.9 };
-  ok(F.costosDeSeleccion(guardada, new Set(['S-02', 'S-01'])).estimado_usd === 0.05 && F.costosDeSeleccion(guardada, new Set(['S-01'])) === null && F.costosDeSeleccion(guardada, new Set(['S-01', 'S-02', 'S-03'])) === null && F.costosDeSeleccion(guardada, new Set(['S-01', 'S-09'])) === null && F.costosDeSeleccion(null, new Set()) === null && F.costosDeSeleccion({ ids: ['S-01'], estimado_usd: null, techo_usd: null }, new Set(['S-01'])) === null, 'costos del servidor solo si lo elegido es exactamente lo guardado');
+  ok(F.costosDeSeleccion(guardada, new Set(['S-02', 'S-01'])).estimado_usd === 0.05 && F.costosDeSeleccion(guardada, new Set(['S-01'])) === null && F.costosDeSeleccion(guardada, new Set(['S-01', 'S-02', 'S-03'])) === null && F.costosDeSeleccion(guardada, new Set(['S-01', 'S-09'])) === null && F.costosDeSeleccion(null, new Set()) === null && eq(F.costosDeSeleccion({ ids: ['S-01'], estimado_usd: null, techo_usd: null }, new Set(['S-01'])), { estimado_usd: null, techo_usd: null }), 'costos del servidor solo si lo elegido es exactamente lo guardado');
   const cs = F.costosDeSeleccion(guardada, new Set(['S-01', 'S-02']));
   ok(F.textoCosto(60000, L, cs).startsWith('Proponer la descripción cuesta ≈ USD 0,05 ·') && F.textoCosto(60000, L, null).startsWith('Proponer la descripción cuesta ≈ USD 0,08 ·'), 'el estimado mostrado sale del servidor cuando existe; si no, el cálculo local');
   ok(F.puedeProponer(L, 1000, cs).motivo === 'El saldo del proyecto no alcanza para reservar el máximo que puede costar esta lectura (hasta USD 4,90).' && F.puedeProponer(Object.assign({}, L, { saldo_usd: 5 }), 1000, cs).ok === true, 'puedeProponer compara el saldo contra el techo del servidor');
-  ok(F.puedeProponer(L, 1000, null).ok === true && F.puedeProponer(Object.assign({}, L, { saldo_usd: 0.01 }), 1000, { estimado_usd: 0.05, techo_usd: null }).motivo === 'El saldo del proyecto no alcanza para esta lectura.', 'sin techo informado vale la comparación con el estimado');
+  // Falla cerrada: si lo elegido es lo guardado y el servidor no informó un techo numérico, no se habilita.
+  const motivoTecho = 'No se pudo confirmar el máximo que puede costar esta lectura. Guardá la selección de nuevo o reintentá más tarde.';
+  ok(F.puedeProponer(L, 1000, null).ok === true, 'sin selección guardada que coincida vale el cálculo local');
+  [['null', null], ['ausente', undefined], ['texto', '4.9'], ['NaN', NaN], ['Infinity', Infinity]].forEach(function (c) {
+    const r = F.puedeProponer(L, 1000, { estimado_usd: 0.05, techo_usd: c[1] });
+    ok(r.ok === false && r.motivo === motivoTecho, 'techo ' + c[0] + ' con lo elegido igual a lo guardado: no se habilita (falla cerrada)');
+  });
+  ok(F.puedeProponer(L, 1000, { estimado_usd: null, techo_usd: null }).ok === false, 'servidor viejo (sin estimado ni techo) con selección guardada: no se habilita');
+  const g2 = { ids: ['S-01'], estimado_usd: 0.05, techo_usd: '4.9' };
+  ok(F.costosDeSeleccion(g2, new Set(['S-01'])).techo_usd === null && F.puedeProponer(L, 1000, F.costosDeSeleccion(g2, new Set(['S-01']))).ok === false, 'techo_usd como texto en lo guardado cuenta como ausente');
+  // Lectura apagada: ni promesa de costo ni propuesta.
+  const apag = [['habilitada false', Object.assign({}, L, { habilitada: false })], ['motivo apagado', Object.assign({}, L, { motivo_no: 'apagado' })], ['motivo lector_no_habilitado', Object.assign({}, L, { motivo_no: 'lector_no_habilitado' })], ['encendido false', Object.assign({}, L, { encendido: false })]];
+  apag.forEach(function (c) { ok(F.lecturaApagada(c[1]) === true && F.textoCosto(60000, c[1], null) === '' && F.puedeProponer(c[1], 1000, null).ok === false, 'lectura apagada (' + c[0] + '): sin texto de costo y sin poder proponer'); });
+  ok(F.lecturaApagada(L) === false && F.lecturaApagada(Object.assign({}, L, { motivo_no: 'sin_clave' })) === false && F.lecturaApagada(null) === false, 'lectura encendida o sin clave no cuenta como apagada');
   const lista = { id: 'a'.repeat(32), estado: 'lista' }, fallida = { id: 'b'.repeat(32), estado: 'fallida' };
   ok(F.propuestaVisible({ ultima_lista: lista, ultima_propuesta: fallida }) === lista, '«Ver la última propuesta» usa ultima_lista aunque la más nueva sea fallida');
   ok(F.propuestaVisible({ ultima_lista: null, ultima_propuesta: fallida }) === null && F.propuestaVisible({ ultima_propuesta: lista }) === lista && F.propuestaVisible({ ultima_propuesta: fallida }) === null, 'sin ultima_lista: null, o la propuesta si es lista (servidor viejo)');

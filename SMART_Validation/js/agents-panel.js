@@ -93,7 +93,8 @@
 
     /** Texto del bloque de Reedi: ofrece proponer la descripción mientras el proyecto no la tiene. */
     function lecturaHabilitada(est) {
-        return !!est && !!est.lector && est.lector.lectura_habilitada === true;   // sin el dato (servidor viejo) cuenta como apagada
+        if (!est || est.puede === false || est.motivo_no === 'apagado') return false;   // agentes apagados
+        return !!est.lector && est.lector.lectura_habilitada === true;   // sin el dato (servidor viejo) cuenta como apagada
     }
 
     function textoReedi(est) {
@@ -674,6 +675,9 @@
         c.appendChild(contador);
         const filaBotones = el('div', 'ap-fila');
         const guardar = boton('Guardar descripción', 'ap-btn-primario', function () { guardarDescripcion(area.value); });
+        const sinCamb = el('p', 'ap-card-texto ap-sin-cambios');
+        sinCamb.id = 'ap-sin-cambios';
+        guardar.setAttribute('aria-describedby', 'ap-sin-cambios');
         filaBotones.appendChild(guardar);
         if (!vista.editando && puedeVerLector(estado) && lecturaHabilitada(estado)) {
             filaBotones.appendChild(boton('Proponer desde un manual', 'ap-btn-secundario ap-btn-proponer', function () {
@@ -682,11 +686,13 @@
         }
         if (vista.editando) filaBotones.appendChild(boton('Cancelar', 'ap-btn-secundario', function () { vista.editando = false; vista.borrador = null; vista.aviso = null; render(); }));
         c.appendChild(filaBotones);
+        c.appendChild(sinCamb);
         const actualizar = function () {
             const n = contarRecortado(area.value);
             contador.textContent = textoContador(n);
             contador.classList.toggle('ap-contador-mal', n > t.max);
             guardar.disabled = vista.ocupado || n === 0 || n > t.max || sinCambios(area.value);
+            sinCamb.textContent = n > 0 && n <= t.max && sinCambios(area.value) ? 'No hay cambios para guardar.' : '';
         };
         area.addEventListener('input', function () { vista.borrador = area.value; actualizar(); });
         actualizar();

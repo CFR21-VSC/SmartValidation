@@ -217,8 +217,15 @@
         return Math.round(usd * 1000) / 1000;
     }
 
+    /** Si Reedi no puede leer manuales en este sistema (agentes apagados o lectura no habilitada): no se ofrece proponer ni se promete un costo. */
+    function lecturaApagada(lectura) {
+        return !!lectura && (lectura.habilitada === false || lectura.encendido === false
+            || lectura.motivo_no === 'apagado' || lectura.motivo_no === 'lector_no_habilitado');
+    }
+
     /** «Proponer la descripción cuesta ≈ USD 0,08 · saldo del proyecto USD 4,80 de 5». Sin estimación, vacío. */
     function textoCosto(caracteres, lectura, costos) {
+        if (lecturaApagada(lectura)) return '';
         const c = costos && typeof costos.estimado_usd === 'number' ? costos.estimado_usd : costoEstimado(caracteres, lectura);
         if (c === null) return '';
         let t = 'Proponer la descripción cuesta ≈ USD ' + formatoUsd(c, 2);
@@ -240,7 +247,9 @@
         const delServidor = !!costos && typeof costos.estimado_usd === 'number';
         const costo = delServidor ? costos.estimado_usd : costoEstimado(caracteres, lectura);
         if (costo === null) return { ok: false, motivo: 'No se pudo calcular el costo de esta lectura.' };
-        if (delServidor && typeof costos.techo_usd === 'number' && typeof lectura.saldo_usd === 'number' && lectura.saldo_usd < costos.techo_usd) {
+        // Lo elegido es lo guardado: el máximo que se reserva lo informa el servidor. Sin ese número (texto, vacío o ausente) no se habilita.
+        if (costos && !(typeof costos.techo_usd === 'number' && isFinite(costos.techo_usd))) return { ok: false, motivo: 'No se pudo confirmar el máximo que puede costar esta lectura. Guardá la selección de nuevo o reintentá más tarde.' };
+        if (delServidor && typeof lectura.saldo_usd === 'number' && lectura.saldo_usd < costos.techo_usd) {
             return { ok: false, motivo: 'El saldo del proyecto no alcanza para reservar el máximo que puede costar esta lectura (hasta USD ' + formatoUsd(costos.techo_usd, 2) + ').' };
         }
         if (typeof lectura.saldo_usd === 'number' && lectura.saldo_usd < costo) return { ok: false, motivo: 'El saldo del proyecto no alcanza para esta lectura.' };
@@ -249,10 +258,11 @@
 
     /** Costos que informa el servidor para la selección guardada, solo si lo elegido en pantalla es exactamente lo guardado; si no, null (vale el cálculo local). */
     function costosDeSeleccion(guardada, elegidas) {
-        if (!guardada || !Array.isArray(guardada.ids) || typeof guardada.estimado_usd !== 'number' || !elegidas) return null;
+        if (!guardada || !Array.isArray(guardada.ids) || !elegidas) return null;
         if (guardada.ids.length !== elegidas.size) return null;
         for (let i = 0; i < guardada.ids.length; i++) if (!elegidas.has(guardada.ids[i])) return null;
-        return { estimado_usd: guardada.estimado_usd, techo_usd: typeof guardada.techo_usd === 'number' ? guardada.techo_usd : null };
+        return { estimado_usd: typeof guardada.estimado_usd === 'number' && isFinite(guardada.estimado_usd) ? guardada.estimado_usd : null,
+            techo_usd: typeof guardada.techo_usd === 'number' && isFinite(guardada.techo_usd) ? guardada.techo_usd : null };
     }
 
     /** La propuesta lista que se puede abrir: `ultima_lista` (no la esconde una fallida o en curso más nueva); con un servidor viejo, `ultima_propuesta` si está lista. */
@@ -980,7 +990,7 @@
         nodos.push(avisoAccion);
         const fila = el('div', 'lm-fila');
         fila.appendChild(btnGuardar);
-        fila.appendChild(btnProponer);
+        if (!lecturaApagada(lectura)) fila.appendChild(btnProponer);   // con la lectura apagada no se promete la propuesta
         fila.appendChild(boton('Volver a la lista', 'lm-btn-secundario lm-volver', function () { S.red = null; irALista(null); }));
         nodos.push(fila);
         nodos.push(motivoNo);
@@ -1040,7 +1050,7 @@
             mia.datos = lista.data;
             avisarManuales(mia.pid, lista.data.documentos);
             const nuevo = (Array.isArray(lista.data.documentos) ? lista.data.documentos : []).filter(function (x) { return x && x.id === R.doc.id; })[0];
-            if (nuevo && typeof nuevo.estimado_usd === 'number') R.guardada = { ids: Array.from(R.elegidas), estimado_usd: nuevo.estimado_usd, techo_usd: nuevo.techo_usd };   // proponer guarda la selección
+            if (esOk(r) && nuevo && typeof nuevo.estimado_usd === 'number') R.guardada = { ids: Array.from(R.elegidas), estimado_usd: nuevo.estimado_usd, techo_usd: nuevo.techo_usd };   // proponer guarda la selección
         }
         if (esOk(r) && r.data.lectura) {
             abrirPropuesta(mia, r.data.lectura, R.doc, (mia.datos && mia.datos.autores) || {}, {
