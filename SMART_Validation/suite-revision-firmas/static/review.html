@@ -712,7 +712,8 @@
 <div class="rv-shell" id="rv-shell">
     <div class="rv-toolbar">
         <button class="rf-btn-secondary" id="btn-push-validacion" style="display:none;">📤 Enviar a Validación</button>
-        <button class="rf-btn-secondary" id="btn-download-original" style="display:none;">⬇️ Descargar original firmado</button>
+        <button class="rf-btn-secondary" id="btn-download-final" style="display:none;" title="Baja el mismo PDF que se ve en pantalla: el documento final, sellado y con las firmas">⬇️ Descargar documento firmado</button>
+        <button class="rf-btn-secondary" id="btn-download-original" style="display:none;" title="Archivo adjuntado en el momento de sellar, cuya huella consta en el registro. En documentos sellados antes de una corrección puede mostrar «Borrador» o «Sin vínculo de conformidad»; el documento final es el de «Descargar documento firmado».">📎 Descargar PDF registrado al sellar</button>
         <button class="rf-btn-secondary" id="btn-reopen-document" style="display:none;">🔓 Reabrir para editar</button>
         <button class="rf-btn-secondary" id="btn-view-hash" style="display:none;">🔒 Ver hash del sellado</button>
         <button class="rf-btn" id="btn-sign-review">Firmar revisión</button>
@@ -909,6 +910,7 @@ let sections = [];           // [{ key, label }]
 let pdfLibsLoaded = false;
 let pdfLibsLoading = null;
 let currentPdfObjectUrl = null;
+let currentPdfBlob = null; // el mismo PDF que muestra el visor; la descarga del documento firmado baja este
 let commentsClosed = null;  // null | 'closed' (sellado / revisión cerrada / aprobación) | 'signed' (yo ya firmé mi revisión)
 let commentsClosedReason = '';
 
@@ -1080,6 +1082,7 @@ async function init() {
     document.getElementById('push-validacion-confirm').addEventListener('click', () => doPushToValidacion(true));
     document.getElementById('btn-sign-review').addEventListener('click', () => openSignModalWithConsentGate(openSignModal));
     document.getElementById('btn-download-original').addEventListener('click', downloadOriginalPdf);
+    document.getElementById('btn-download-final').addEventListener('click', downloadFinalPdf);
     document.getElementById('btn-reopen-document').addEventListener('click', reopenDocument);
     document.getElementById('btn-view-hash').addEventListener('click', () => {
         const panel = document.getElementById('hash-panel');
@@ -1167,6 +1170,7 @@ async function loadDocument() {
         document.getElementById('hash-panel-pdf').textContent = documentRow.pdf_hash || '—';
         document.getElementById('hash-panel-json').textContent = documentRow.json_hash || '—';
     }
+    document.getElementById('btn-download-final').style.display = documentRow.locked ? '' : 'none';
     document.getElementById('btn-download-original').style.display = documentRow.original_stored ? '' : 'none';
     // Reabrir: DRP siempre, o partner si tiene acceso otorgado a este documento (ya tuvo que
     // pasar check_document_access para llegar a ver este documento, así que si está viendo
@@ -1642,6 +1646,25 @@ function downloadJson() {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+// Documento final: baja exactamente el PDF que muestra la vista previa (mismo blob generado
+// con la proyección signed-render y el mismo renderer). Si la vista previa todavía no lo
+// generó, se genera por el mismo camino y se baja ese resultado.
+async function downloadFinalPdf() {
+    if (!currentPdfBlob) await renderPdfPreview();
+    if (!currentPdfBlob) {
+        showToast('No se pudo generar el documento firmado.', true);
+        return;
+    }
+    const url = URL.createObjectURL(currentPdfBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${DOC_TYPE}_${PROJECT_ID}_firmado.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 // Ronda 18: bytes exactos del PDF que se selló, servidos tal cual por el backend (nunca
 // regenerados) -- distinto del iframe de vista previa, que sigue siendo una proyección con
 // datos actuales.
@@ -1784,6 +1807,7 @@ async function renderPdfPreview() {
         const blob = await window.ValidationSuite.renderDocument(merged, { download: false });
 
         if (currentPdfObjectUrl) URL.revokeObjectURL(currentPdfObjectUrl);
+        currentPdfBlob = blob;
         currentPdfObjectUrl = URL.createObjectURL(blob);
         // #toolbar=0&navpanes=0 saca el botón de descarga/impresión del visor nativo del
         // navegador (Chrome/Edge lo respetan sobre blob: URLs). No es a prueba de balas —
