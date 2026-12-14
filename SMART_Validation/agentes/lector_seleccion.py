@@ -101,12 +101,23 @@ def caracteres(paginas: list[dict]) -> int:
     return sum(len(p["texto"]) for p in paginas)
 
 
+_TABLA_OK = True
+
+
+def tabla_disponible() -> bool:
+    """False si el sondeo del arranque no encontro la tabla (el borrado de proyectos y las rutas la saltean)."""
+    return _TABLA_OK
+
+
 def crear_tabla(db) -> None:
+    global _TABLA_OK
     db.executescript(_DDL)      # idempotente
     # En PostgreSQL executescript puede tragarse un error: se sondea que la tabla exista. Sin detalle (podria traer datos).
     try:
         db.execute("SELECT documento_id FROM lector_selecciones LIMIT 0")
+        _TABLA_OK = True
     except Exception as e:
+        _TABLA_OK = False
         print(f"[LECTOR] la tabla lector_selecciones no quedo creada ({type(e).__name__})")
         try:
             db.execute("ROLLBACK")

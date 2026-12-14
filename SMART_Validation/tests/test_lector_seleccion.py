@@ -193,6 +193,14 @@ def test_crear_tabla_avisa_si_no_quedo_creada(capsys):
     ls.crear_tabla(Muda())
     salida = capsys.readouterr().out
     assert "lector_selecciones no quedo creada (RuntimeError)" in salida and "TextoLibreSecreto" not in salida
+    assert ls.tabla_disponible() is False        # el borrado de proyectos y las rutas saltean la tabla ausente
+    ls._TABLA_OK = True
+
+
+def test_tabla_disponible_vuelve_a_true_si_la_tabla_existe(db):
+    ls._TABLA_OK = False
+    ls.crear_tabla(db)
+    assert ls.tabla_disponible() is True
 
 
 def test_otro_proyecto_no_pisa_la_fila(db):

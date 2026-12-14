@@ -44,7 +44,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
-from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
 
 try:
@@ -433,6 +433,8 @@ def _db_init():
     """)
     _ag_bitacora.crear_tabla(db)  # bitácora de corridas de agentes (idempotente; SQLite y PostgreSQL)
     _ag_lector_docs.crear_tabla(db)  # documentos del lector de manuales (idempotente; SQLite y PostgreSQL)
+    _ag_lector_lect.crear_tabla(db)  # lecturas de Reedi y reservas del tope de gasto (hija de documentos y proyectos)
+    _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
 
@@ -1705,6 +1707,26 @@ def _lector_reducir_por_min(valor=None, en_produccion=None):
 
 
 _LECTOR_REDUCIR_POR_MIN = _lector_reducir_por_min()
+
+
+def _lector_ia_por_min(valor=None, en_produccion=None):
+    """Lecturas con modelo por IP y minuto (el mismo cupo que las demas generaciones, _AI_ATTEMPTS). LECTOR_IA_POR_MIN solo
+    sirve para las pruebas: en produccion (ENV=production) o contra PostgreSQL se ignora; ausente, no numerico o fuera de
+    1..100000 tambien cae al valor comun."""
+    if en_produccion is None:
+        import db_adapter  # noqa: PLC0415
+        en_produccion = bool(config._IS_PROD or db_adapter.USE_PG)
+    if en_produccion:
+        return _MAX_AI_PER_MIN
+    valor = os.environ.get("LECTOR_IA_POR_MIN") if valor is None else valor
+    try:
+        n = int(str(valor).strip())
+    except (TypeError, ValueError):
+        return _MAX_AI_PER_MIN
+    return n if 1 <= n <= 100000 else _MAX_AI_PER_MIN
+
+
+_LECTOR_IA_POR_MIN = _lector_ia_por_min()
 _LECTOR_REDUCIR_SIMULTANEAS = 2     # reducciones al mismo tiempo en todo el servidor (un cuerpo de 4 MB ocupa cientos de MB)
 _LECTOR_SEMAFORO = threading.BoundedSemaphore(_LECTOR_REDUCIR_SIMULTANEAS)
 _LECTOR_ROTULO = "texto recibido del navegador"
@@ -1738,6 +1760,10 @@ _RE_PROJ_FICHA_PROP = re.compile(r'^/api/projects/([^/]+)/ficha/propuesta$')
 _RE_PROJ_BORRADO_PREVIO = re.compile(r'^/api/projects/([^/]+)/borrado-previo$')
 _RE_PROJ_LECTOR_DOCS = re.compile(r'^/api/projects/([^/]+)/lector/documentos$')
 _RE_PROJ_LECTOR_REDUCIR = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/reducir$')
+_RE_PROJ_LECTOR_SELECCION = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/seleccion$')
+_RE_PROJ_LECTOR_PROPONER = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/proponer-descripcion$')
+_RE_PROJ_LECTOR_LECTURA = re.compile(r'^/api/projects/([^/]+)/lector/lecturas/([^/]+)$')
+_RE_PROJ_LECTOR_ACEPTAR = re.compile(r'^/api/projects/([^/]+)/lector/lecturas/([^/]+)/aceptar-descripcion$')
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -5596,9 +5622,13 @@ class SyncHandler(BaseHTTPRequestHandler):
                                     ("ultimo proyecto", "user_last_project"),
                                     ("dictamenes confirmados", "dictamen_confirmaciones"),
                                     ("revisiones de la ficha", "ficha_revisiones"),
+                                    ("lecturas del lector", "lector_lecturas"),
+                                    ("selecciones del lector", "lector_selecciones"),
                                     ("manuales del lector", "lector_documentos"),
                                     ("corridas de agentes", "agent_runs")):
-                if tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible():
+                if ((tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible())
+                        or (tabla == "lector_lecturas" and not _ag_lector_lect.tabla_disponible())
+                        or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())):
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -7995,10 +8025,16 @@ class SyncHandler(BaseHTTPRequestHandler):
         try:
             en_ficha = self._lector_codigos_en_ficha(db, proj_id)
             docs = [self._lector_con_ficha(d, en_ficha) for d in _ag_lector_docs.listar(db, proj_id)]
+            for d in docs:
+                ultima = _ag_lector_lect.ultima_de_documento(db, proj_id, d["id"], "descripcion") if _ag_lector_lect.tabla_disponible() else None
+                d["ultima_propuesta"] = None if ultima is None else {
+                    "id": ultima["id"], "estado": ultima["estado"], "creado_en": ultima["creado_en"],
+                    "afirmaciones": len((ultima["salida"] or {}).get("afirmaciones") or [])}
             autores = self._ficha_autores(db, [d["autorizado_por"] for d in docs])
             resp = {"ok": True, "documentos": docs, "autores": autores,
                     "autorizacion": {"texto": _ag_lector_docs.AUTORIZACION_TEXTO, "version": _ag_lector_docs.AUTORIZACION_VERSION},
                     "rotulo": _LECTOR_ROTULO,
+                    "lectura": self._lector_estado_lectura(db, proj_id),
                     "limites": {"pdf_max_bytes": _ag_lector_docs.PDF_MAX_BYTES, "max_paginas": _ag_lector_docs.MAX_PAGINAS,
                                 "tope_caracteres": _ag_lector_red.TOPE_CARACTERES,
                                 "max_car_pagina": _ag_lector_entrada.MAX_CAR_PAGINA,
@@ -8141,6 +8177,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                         finally:
                             del cuerpo
                         salida = _ag_lector_red.reducir(entrada)
+                        huella_entrada = _ag_lector_sel.huella_entrada(entrada)
+                        seleccion_guardada = (_ag_lector_sel.vigente_para(
+                            _ag_lector_sel.obtener(db, proj_id, documento_id), huella_entrada, salida["version_reduccion"])
+                            if _ag_lector_sel.tabla_disponible() else None)
                         del entrada
                 except Exception as e:
                     return self._lector_error_interno(db, e, "al reducir el manual")
@@ -8153,13 +8193,508 @@ class SyncHandler(BaseHTTPRequestHandler):
         texto = (f"Reducción del documento {documento_id}, código {doc['codigo']}: {doc['paginas']} páginas, "
                  f"{len(salida['secciones'])} secciones, {salida['resumen']['caracteres_elegidos']} caracteres en la "
                  f"selección propuesta (reducción {salida['version_reduccion']['legible']}).")
-        resp = {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida}
+        resp = {"ok": True, "documento_id": documento_id, "rotulo": _LECTOR_ROTULO, **salida,
+                "huella_entrada": huella_entrada, "seleccion_guardada": seleccion_guardada}
         try:
             if self._lector_auditar(db, user, proj_id, documento_id, [("lector_reduccion", texto)], self._get_client_ip()):
                 resp["auditoria_pendiente"] = True
         except Exception as e:
             return self._lector_error_interno(db, e, "al registrar la reducción")
         return self._send_json(200, resp)
+
+    # ── Reedi (lector, etapa 2): seleccion de secciones, propuesta de descripcion, relectura y aceptacion ──────────
+    _LECTOR_NO_LECTURA = {"ok": False, "reason": "lectura_no_encontrada", "error": "Lectura no encontrada"}
+    _LECTOR_ACEPTAR_CLAVES = frozenset(("afirmaciones", "texto", "descripcion_vista_sha256", "reemplazar"))
+    _LECTOR_ACEPTAR_CORTA = "La descripción necesita al menos 200 caracteres. Completala antes de aceptar."
+    _LECTOR_ERROR_PROVEEDOR = "El servicio de IA no pudo completar la lectura. Lo gastado cuenta para el tope del proyecto."
+    _LECTOR_ERROR_CONTRATO = "El modelo no devolvió una propuesta con el formato pedido. Lo gastado cuenta para el tope del proyecto."
+    _LECTOR_SIN_AFIRMACIONES = ("Reedi no encontró en las secciones elegidas nada que pueda respaldar con una cita del manual. "
+                                "Lo gastado cuenta para el tope del proyecto. Probá con otras secciones.")
+
+    @staticmethod
+    def _lector_tablas_ok() -> bool:
+        return _ag_lector_lect.tabla_disponible() and _ag_lector_sel.tabla_disponible()
+
+    def _lector_estado_lectura(self, db, proj_id) -> dict:
+        """Lo que la pantalla necesita para decidir si ofrece leer: interruptores, modelo, tope y gasto del proyecto. Nunca
+        lleva claves ni texto del manual. `motivo_no` es el primero que impide leer (None si se puede)."""
+        agente = _ag_lector_desc.AGENTE
+        encendido = bool(_agentes_encendidos())
+        habilitada = bool(config_agentes.lector_habilitado(config._IS_PROD)) and self._lector_tablas_ok()
+        modelo = config_agentes.modelo_de(agente)
+        tope = _ag_lector_lect.tope_usd()
+        g = (_ag_lector_lect.gasto(db, proj_id) if _ag_lector_lect.tabla_disponible()
+             else {"gastado_usd": 0.0, "reservado_usd": 0.0})
+        saldo = None if tope is None else max(0.0, round(tope - g["gastado_usd"] - g["reservado_usd"], 6))
+        if not encendido:
+            motivo = "apagado"
+        elif not habilitada:
+            motivo = "lector_no_habilitado"
+        elif tope is None:
+            motivo = "tope_mal_configurado"
+        elif not _ag_proveedor.disponible(_get_api_key(), config._IS_PROD):
+            motivo = "sin_clave"
+        else:
+            motivo = None
+        p_entrada, p_salida = config_agentes.MODELOS[modelo]
+        return {"encendido": encendido, "habilitada": habilitada, "modelo": modelo, "tope_usd": tope,
+                "gastado_usd": g["gastado_usd"], "reservado_usd": g["reservado_usd"], "saldo_usd": saldo,
+                "estimacion": {"car_por_token": config_agentes.CAR_POR_TOKEN_ESTIMADO,
+                               "tokens_sistema": config_agentes.TOKENS_SISTEMA_ESTIMADO,
+                               "tokens_salida": config_agentes.TOKENS_SALIDA_TIPICOS[agente],
+                               "precio_entrada": p_entrada, "precio_salida": p_salida},
+                "motivo_no": motivo}
+
+    def _lector_transaccion_proyecto(self, db, proj_id, funcion):
+        """BEGIN IMMEDIATE + UPDATE de la fila del proyecto (serializa a los que reservan, tambien en PostgreSQL) +
+        funcion(db) + COMMIT. Ante cualquier error deshace todo, salvo que el tope rechace la reserva: ahi no se inserto
+        nada y lo que se cerro por vencido (cobrado) queda cerrado."""
+        _db_rollback_quiet(db)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute("UPDATE projects SET updated_at = updated_at WHERE id = ?", (proj_id,))
+            res = funcion(db)
+            db.execute("COMMIT")
+            return res
+        except _ag_lector_lect.ErrorLectura as e:
+            if e.razon == "tope_proyecto":
+                try:
+                    db.execute("COMMIT")
+                except Exception:
+                    _db_rollback_quiet(db)
+            else:
+                _db_rollback_quiet(db)       # PostgreSQL: la violacion de unicidad aborto la transaccion
+            raise
+        except BaseException:
+            _db_rollback_quiet(db)
+            raise
+
+    def _lector_respuesta_seleccion(self, e):
+        """Error de la seleccion -> respuesta. tope/siempre: 422 con `reason`; documento: 404; el resto 400 con `campo`."""
+        if e.razon:
+            return self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
+        if e.campo == "documento":
+            return self._send_json(404, self._LECTOR_NO_DOC)
+        return self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
+
+    def _lector_preparar(self, db, proj_id, documento_id, usuario, limite="sel"):
+        """Semaforo (2 a la vez en todo el servidor) + limite por usuario y minuto + documento (404, 409 retirado, 409
+        sin_alta_en_ficha) + cuerpo (4 MB, plazo de 60 s) + validacion + reduccion + ids elegidos + texto por pagina.
+        Devuelve {"doc","reduccion","huella_entrada","secciones","paginas"} o None si ya respondio. Libera el semaforo al
+        salir (el llamado al modelo no lo retiene). Toda respuesta anterior a leer el cuerpo lo descarta antes, ya fuera
+        del semaforo."""
+        if not _LECTOR_SEMAFORO.acquire(blocking=False):      # antes del limite por minuto: un "ocupado" no gasta cupo
+            self._descartar_cuerpo()
+            self._send_json(429, {"ok": False, "reason": "ocupado", "error": "Hay otras lecturas en curso. Probá en unos segundos."})
+            return None
+        temprana = None
+        listo = None
+        try:
+            if not _rate_limit(_LECTOR_ATTEMPTS, f"{limite}:" + usuario, _LECTOR_REDUCIR_POR_MIN):
+                temprana = (429, {"ok": False, "reason": "limite", "error": "Hiciste muchas lecturas seguidas. Esperá un minuto."})
+            else:
+                try:
+                    doc = _ag_lector_docs.obtener(db, proj_id, documento_id)
+                    if doc is None:
+                        temprana = (404, self._LECTOR_NO_DOC)
+                    elif doc["retirado"]:
+                        temprana = (409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
+                    elif _fi_edicion.clave_codigo(doc["codigo"]) not in self._lector_codigos_en_ficha(db, proj_id):
+                        temprana = (409, {"ok": False, "reason": "sin_alta_en_ficha",
+                                          "error": "Primero hay que dar de alta el documento en «Documentos del cliente» de la ficha."})
+                    else:
+                        self._respondido = False
+                        cuerpo = self._read_json_body(max_bytes=_LECTOR_MAX_BODY, api_errors=True, claves_unicas=True,
+                                                       mensaje_413="El texto del manual supera los 4 MB que se pueden procesar.",
+                                                       plazo_total=_LECTOR_LECTURA_MAX_S,
+                                                       mensaje_lento="La carga del texto tardó demasiado. Probá de nuevo.")
+                        if cuerpo is None:
+                            if not self._respondido:
+                                self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+                            return None
+                        try:
+                            parte, ids = _ag_lector_sel.separar_cuerpo(cuerpo)
+                            entrada = _ag_lector_entrada.validar(parte, doc["paginas"])
+                        except _ag_lector_sel.ErrorSeleccion as e:
+                            self._lector_respuesta_seleccion(e)
+                            return None
+                        except _ag_lector_entrada.ErrorEntrada as e:
+                            if e.razon:
+                                self._send_json(422, {"ok": False, "reason": e.razon, "error": e.mensaje})
+                            else:
+                                self._send_json(400, {"ok": False, "campo": e.campo, "error": e.mensaje})
+                            return None
+                        finally:
+                            del cuerpo
+                        reduccion = _ag_lector_red.reducir(entrada)
+                        try:
+                            secciones = _ag_lector_sel.validar_ids(reduccion, ids)
+                        except _ag_lector_sel.ErrorSeleccion as e:
+                            self._lector_respuesta_seleccion(e)
+                            return None
+                        paginas = _ag_lector_sel.paginas_de_seleccion(entrada, secciones)
+                        huella = _ag_lector_sel.huella_entrada(entrada)
+                        del entrada
+                        if not paginas:
+                            self._send_json(400, {"ok": False, "campo": "secciones",
+                                                  "error": "Las secciones elegidas no tienen texto para leer."})
+                            return None
+                        listo = {"doc": doc, "reduccion": reduccion, "huella_entrada": huella, "secciones": secciones,
+                                 "paginas": paginas}
+                except Exception as e:
+                    self._lector_error_interno(db, e, "al preparar la lectura")
+                    return None
+        finally:
+            _LECTOR_SEMAFORO.release()
+        if temprana is not None:
+            self._descartar_cuerpo()
+            self._send_json(*temprana)
+            return None
+        return listo
+
+    def _lector_guardar_seleccion(self, db, user, proj_id, prep, usuario, ip, siempre_auditar):
+        """Guarda la seleccion (solo ids, paginas, caracteres y huellas) y deja el evento `lector_seleccion`: siempre al
+        guardar desde la pantalla de seleccion; al proponer, solo si cambio. Devuelve (seleccion, auditoria_pendiente)."""
+        doc, red = prep["doc"], prep["reduccion"]
+        antes = _ag_lector_sel.obtener(db, proj_id, doc["id"])
+        sel = _ag_lector_sel.guardar(db, proj_id, doc["id"], huella_entrada=prep["huella_entrada"],
+                                     version_reduccion=red["version_reduccion"], secciones=prep["secciones"], usuario=usuario)
+        cambio = (antes is None or antes["ids"] != sel["ids"] or antes["huella_entrada"] != sel["huella_entrada"]
+                  or antes["version_reduccion"] != sel["version_reduccion"])
+        pendiente = False
+        if siempre_auditar or cambio:
+            pendiente = self._lector_auditar(
+                db, user, proj_id, doc["id"],
+                [("lector_seleccion", f"Selección del documento {doc['id']} guardada: {len(sel['ids'])} secciones, "
+                                      f"{sel['caracteres']} caracteres (reducción {sel['version_reduccion']['legible']}).")], ip)
+        return sel, pendiente
+
+    def _api_lector_seleccion(self, proj_id, documento_id, user):
+        """POST /api/projects/{id}/lector/documentos/{doc}/seleccion {paginas, marcadores, secciones} -- guarda las secciones
+        elegidas (ids, paginas, caracteres y huellas; nunca texto ni titulos). Anda con los agentes apagados. Permisos:
+        usar_ia, ver_proyecto, editar_ficha. El servidor vuelve a reducir el texto recibido y comprueba los ids."""
+        db = _get_db()
+        if not self._exigir_lector(db, user, proj_id):
+            return
+        if not isinstance(documento_id, str) or not re.fullmatch(r"[0-9a-f]{32}", documento_id):
+            self._descartar_cuerpo()
+            return self._send_json(404, self._LECTOR_NO_DOC)
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not self._lector_tablas_ok():
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "lector_no_habilitado",
+                                         "error": "La lectura con Reedi todavía no está habilitada en este servidor."})
+        prep = self._lector_preparar(db, proj_id, documento_id, usuario, "sel")
+        if prep is None:
+            return
+        try:
+            sel, pendiente = self._lector_guardar_seleccion(db, user, proj_id, prep, usuario, self._get_client_ip(), True)
+            mensaje = _ag_lector_desc.mensaje_usuario(prep["doc"]["codigo"], prep["paginas"])
+            modelo = config_agentes.modelo_de(_ag_lector_desc.AGENTE)
+            resp = {"ok": True,
+                    "seleccion": {"ids": sel["ids"], "caracteres": sel["caracteres"], "guardada_por": sel["guardada_por"],
+                                  "guardada_en": sel["guardada_en"]},
+                    "estimado_usd": _ag_lector_lect.estimado_usd(_ag_lector_desc.AGENTE, modelo, len(mensaje)),
+                    "techo_usd": _ag_lector_lect.techo_usd(_ag_lector_desc.AGENTE, modelo, len(mensaje))}
+            if pendiente:
+                resp["auditoria_pendiente"] = True
+        except _ag_lector_sel.ErrorSeleccion as e:
+            return self._lector_respuesta_seleccion(e)
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al guardar la selección")
+        return self._send_json(200, resp)
+
+    def _lector_cerrar_cobrando(self, db, lectura_id, reserva):
+        """Ultimo recurso tras una falla no prevista con la reserva tomada: se cierra como fallida cobrando la reserva
+        entera (no hace nada si ya estaba cerrada). Si ni eso se puede, la reserva vence sola a los 15 minutos."""
+        try:
+            _ag_lector_lect.cerrar(db, lectura_id, estado="fallida", costo_usd=reserva, corrida_id=None, salida=None)
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[LECTOR] No se pudo cerrar la lectura {lectura_id}: {type(e).__name__}")
+
+    def _auditar_corrida_lector(self, db, user, proj_id, cid, lectura_id, salida, ip) -> bool:
+        """Evento `agente_corrida` de Reedi (mismo formato que el de Gampi): que se corrio y cuanto costo. Sin texto del
+        manual, sin afirmaciones ni citas. True si el evento quedo sin registrar."""
+        uso = salida.get("uso") or {}
+        vers = uso.get("versiones") or {}
+        vi, vv, vr = vers.get("instrucciones") or {}, vers.get("verificacion") or {}, vers.get("reduccion") or {}
+        descartadas = sum(n for n in (salida.get("descartadas") or {}).values() if isinstance(n, int))
+        texto = (f"Corrida {cid or '-'} de Reedi (propuesta de descripción {lectura_id}): {salida.get('resultado')}. "
+                 f"Afirmaciones válidas {len(salida.get('afirmaciones') or [])}, descartadas {descartadas}, "
+                 f"alertas {len(salida.get('alertas') or [])}. "
+                 f"Modelo: {uso.get('modelo') or '-'} (respondió: {uso.get('modelo_respondio') or '-'}). "
+                 f"Tokens entrada/salida/caché escritura/caché lectura: {uso.get('tokens_entrada', 0)}/"
+                 f"{uso.get('tokens_salida', 0)}/{uso.get('tokens_cache_escritura', 0)}/{uso.get('tokens_cache_lectura', 0)}. "
+                 f"Costo USD: {uso.get('costo_usd', 0)}. "
+                 f"Versiones: instrucciones {vi.get('legible') or '-'} ({vi.get('huella') or '-'}), "
+                 f"verificación {vv.get('legible') or '-'} ({vv.get('huella') or '-'}), "
+                 f"reducción {vr.get('legible') or '-'} ({vr.get('huella') or '-'}).")
+        return self._lector_auditar(db, user, proj_id, lectura_id, [("agente_corrida", texto)], ip)
+
+    def _lector_reutilizar(self, db, user, proj_id, doc_id, previa, ip):
+        """200 con la propuesta ya guardada para la misma seleccion, texto y versiones: sin proveedor ni reserva."""
+        pendiente = self._lector_auditar(
+            db, user, proj_id, doc_id,
+            [("lector_propuesta_reutilizada",
+              f"Propuesta {previa['id']} del documento {doc_id} reutilizada: misma selección, mismo texto y mismas "
+              "versiones; no se llamó al modelo.")], ip)
+        resp = {"ok": True, "reutilizada": True, "lectura": previa, "gasto": _ag_lector_lect.gasto(db, proj_id)}
+        if pendiente:
+            resp["auditoria_pendiente"] = True
+        return self._send_json(200, resp)
+
+    def _api_lector_proponer(self, proj_id, documento_id, user):
+        """POST /api/projects/{id}/lector/documentos/{doc}/proponer-descripcion {paginas, marcadores, secciones} -- lee las
+        secciones elegidas con el modelo y guarda la propuesta verificada (cada afirmacion con su pagina y su cita). Nunca
+        escribe en el proyecto: aceptar es otro pedido. Reserva el tope de gasto antes de llamar y lo ajusta al costo real.
+        Toda respuesta anterior a leer el cuerpo lo descarta antes. Permisos: usar_ia, ver_proyecto, editar_ficha."""
+        db = _get_db()
+        if not self._exigir_lector(db, user, proj_id):
+            return
+        if not isinstance(documento_id, str) or not re.fullmatch(r"[0-9a-f]{32}", documento_id):
+            self._descartar_cuerpo()
+            return self._send_json(404, self._LECTOR_NO_DOC)
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        ip = self._get_client_ip()
+        if not _rate_limit(_AI_ATTEMPTS, ip, _LECTOR_IA_POR_MIN):
+            self._descartar_cuerpo()
+            return self._send_json(429, {"ok": False, "reason": "limite",
+                                         "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
+        if not _agentes_encendidos():
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "agentes_apagados",
+                                         "error": "La generación está deshabilitada en este servidor."})
+        if not config_agentes.lector_habilitado(config._IS_PROD) or not self._lector_tablas_ok():
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "lector_no_habilitado",
+                                         "error": "La lectura con Reedi todavía no está habilitada en este servidor."})
+        tope = _ag_lector_lect.tope_usd()
+        if tope is None:
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
+                                         "error": "El tope de gasto del lector está mal configurado. Avisale a quien administra el servidor."})
+        prep = self._lector_preparar(db, proj_id, documento_id, usuario, "prop")
+        if prep is None:
+            return
+        agente = _ag_lector_desc.AGENTE
+        try:
+            doc, paginas, reduccion = prep["doc"], prep["paginas"], prep["reduccion"]
+            _sel, pendiente_sel = self._lector_guardar_seleccion(db, user, proj_id, prep, usuario, ip, False)
+            mensaje = _ag_lector_desc.mensaje_usuario(doc["codigo"], paginas)
+            huella_texto = hashlib.sha256(mensaje.encode("utf-8")).hexdigest()
+            modelo = config_agentes.modelo_de(agente)
+            versiones = _ag_lector_desc.versiones_vigentes(reduccion["version_reduccion"])
+            clave = _ag_lector_lect.clave("descripcion", huella_texto, versiones, modelo,
+                                          config_agentes.ESFUERZO_POR_AGENTE[agente])
+            previa = _ag_lector_lect.buscar_lista(db, proj_id, clave)
+            if previa is not None:
+                return self._lector_reutilizar(db, user, proj_id, doc["id"], previa, ip)
+            try:
+                prov = _ag_proveedor.crear_proveedor(_get_api_key(), config._IS_PROD)
+            except _ag_proveedor.ErrorProveedor:
+                return self._send_json(503, {"ok": False, "reason": "sin_proveedor", "error": "Servicio de IA no disponible."})
+            day, month = _budget_periods()
+            exhausted = _budget_take([
+                (f"ai:user:{usuario}", day, _AI_DAILY_LIMIT_PER_USER),
+                ("ai", day, _AI_DAILY_LIMIT),
+                ("ai", month, _AI_MONTHLY_LIMIT),
+            ])
+            if exhausted:
+                if not _budget_take([("ai:alert", day, 1)]):
+                    _send_security_alert(
+                        "Tope de generaciones alcanzado",
+                        f"<p>Se alcanzó un tope de generación (usuario <strong>{_html_mod.escape(str(usuario))}</strong>, "
+                        f"IP <code>{_html_mod.escape(ip)}</code>). Los pedidos siguientes se rechazan hasta que cambie el período.</p>")
+                return self._send_json(429, {"ok": False, "reason": "tope_generaciones",
+                                             "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
+            reserva = _ag_lector_lect.techo_usd(agente, modelo, len(mensaje))
+            try:
+                lectura_id = self._lector_transaccion_proyecto(
+                    db, proj_id, lambda d: _ag_lector_lect.reservar(
+                        d, proj_id, doc["id"], tipo="descripcion", clave=clave, huella_texto=huella_texto,
+                        paginas=[p["n"] for p in paginas], caracteres=_ag_lector_sel.caracteres(paginas), modelo=modelo,
+                        versiones=versiones, reserva_usd=reserva, tope=tope, usuario=usuario))
+            except _ag_lector_lect.ErrorLectura as e:
+                if e.razon == "lectura_en_curso":
+                    previa = _ag_lector_lect.buscar_lista(db, proj_id, clave)   # la otra pestaña pudo terminar entre medio
+                    if previa is not None:
+                        return self._lector_reutilizar(db, user, proj_id, doc["id"], previa, ip)
+                return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al preparar la propuesta")
+        # Desde aca hay una reserva tomada: toda falla la cierra (cobrando la reserva) y nunca queda en curso.
+        try:
+            salida = _ag_lector_desc.proponer(doc["codigo"], paginas, prov, version_reduccion=reduccion["version_reduccion"],
+                                              modelo=modelo)
+            uso = salida.get("uso") or {}
+            costo = float(uso.get("costo_usd") or 0.0)
+            pendiente = bool(pendiente_sel)
+            try:
+                cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=usuario, entrada=mensaje,
+                                             salida={**salida, "categoria_propuesta": None})
+            except Exception as e:
+                _db_rollback_quiet(db)
+                print(f"[LECTOR] No se pudo registrar la corrida: {type(e).__name__}")
+                cid, pendiente = None, True
+            lista = salida["resultado"] == "propuesta"
+            contenido = {"afirmaciones": salida["afirmaciones"], "alertas": salida["alertas"],
+                         "descartadas": salida["descartadas"], "no_dice": salida["no_dice"]} if lista else None
+            cerrado = _ag_lector_lect.cerrar(db, lectura_id, estado="lista" if lista else "fallida", costo_usd=costo,
+                                             corrida_id=cid, salida=contenido)
+            if self._auditar_corrida_lector(db, user, proj_id, cid, lectura_id, salida, ip):
+                pendiente = True
+            gasto = _ag_lector_lect.gasto(db, proj_id)
+            base = {"lectura_id": lectura_id, "corrida_id": cid, "gasto": gasto}
+            if pendiente:
+                base["auditoria_pendiente"] = True
+            if not cerrado:
+                # la reserva ya se habia cerrado sola por vencida (cobrada entera): no se cobra dos veces ni se muestra nada
+                return self._send_json(409, {"ok": False, "reason": "lectura_vencida", **base,
+                                             "error": "La lectura tardó demasiado y se cerró. Lo gastado cuenta para el tope del proyecto. Volvé a intentar."})
+            resultado = salida["resultado"]
+            if resultado == "error_proveedor":
+                return self._send_json(502, {"ok": False, "reason": "error_proveedor", "error": self._LECTOR_ERROR_PROVEEDOR, **base})
+            if resultado == "error_contrato":
+                return self._send_json(422, {"ok": False, "reason": "error_contrato", "error": self._LECTOR_ERROR_CONTRATO, **base})
+            if not lista:
+                return self._send_json(422, {"ok": False, "reason": "sin_afirmaciones", "error": self._LECTOR_SIN_AFIRMACIONES, **base})
+            resp = {"ok": True, "reutilizada": False, "lectura": _ag_lector_lect.obtener(db, proj_id, lectura_id), "gasto": gasto}
+            if pendiente:
+                resp["auditoria_pendiente"] = True
+            return self._send_json(200, resp)
+        except Exception as e:
+            self._lector_cerrar_cobrando(db, lectura_id, reserva)
+            return self._lector_error_interno(db, e, "al proponer la descripción")
+
+    def _api_lector_lectura(self, proj_id, lectura_id, user):
+        """GET /api/projects/{id}/lector/lecturas/{lectura} -- relee una propuesta guardada, sin PDF ni texto del manual.
+        Permisos: usar_ia, ver_proyecto, editar_ficha. Una lectura de otro proyecto es inexistente."""
+        db = _get_db()
+        if not self._exigir_lector(db, user, proj_id):
+            return
+        if not isinstance(lectura_id, str) or not re.fullmatch(r"[0-9a-f]{32}", lectura_id):
+            return self._send_json(404, self._LECTOR_NO_LECTURA)
+        try:
+            lec = _ag_lector_lect.obtener(db, proj_id, lectura_id)
+            doc = None if lec is None else _ag_lector_docs.obtener(db, proj_id, lec["documento_id"])
+            if lec is None or doc is None:
+                return self._send_json(404, self._LECTOR_NO_LECTURA)
+            resp = {"ok": True, "lectura": lec,
+                    "documento": self._lector_con_ficha(doc, self._lector_codigos_en_ficha(db, proj_id)),
+                    "autores": self._ficha_autores(db, [doc["autorizado_por"], lec["creado_por"]]),
+                    "rotulo": _LECTOR_ROTULO}
+        except Exception as e:
+            return self._lector_error_interno(db, e, "al leer la propuesta")
+        return self._send_json(200, resp)
+
+    def _api_lector_aceptar_descripcion(self, proj_id, lectura_id, user):
+        """POST /api/projects/{id}/lector/lecturas/{lectura}/aceptar-descripcion {afirmaciones, texto,
+        descripcion_vista_sha256, reemplazar} -- la persona acepta (con los ids que marco y el texto que reviso) y recien
+        ahi la descripcion entra al proyecto, con su origen. No pisa: si otra persona guardo otra descripcion desde que se
+        vio la propuesta, 409 descripcion_cambio; si ya habia y no se confirmo, 409 requiere_confirmacion. Permisos: los de
+        las rutas del lector mas editar_datos_proyecto y leer_documentos (los mismos que PUT /descripcion)."""
+        db = _get_db()
+        if not (self._exigir_lector(db, user, proj_id) and self._exigir_descripcion(db, user, "editar_datos_proyecto", proj_id)):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not isinstance(lectura_id, str) or not re.fullmatch(r"[0-9a-f]{32}", lectura_id):
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)
+            return self._send_json(404, self._LECTOR_NO_LECTURA)
+        try:
+            lec = _ag_lector_lect.obtener(db, proj_id, lectura_id)
+            doc = None if lec is None else _ag_lector_docs.obtener(db, proj_id, lec["documento_id"])
+        except Exception as e:
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)
+            return self._lector_error_interno(db, e, "al leer la propuesta")
+        if lec is None or doc is None:
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)
+            return self._send_json(404, self._LECTOR_NO_LECTURA)
+        if lec["tipo"] != "descripcion" or lec["estado"] != "lista" or not isinstance(lec["salida"], dict):
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)
+            return self._send_json(409, {"ok": False, "reason": "lectura_no_lista", "error": "La propuesta no está lista para aceptar."})
+        if doc["retirado"]:
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)
+            return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
+        self._respondido = False
+        cuerpo = self._read_json_body(max_bytes=_AGENTES_MAX_BODY, api_errors=True, claves_unicas=True,
+                                       mensaje_413=f"El cuerpo supera el tamaño máximo de {_AGENTES_MAX_BODY // 1024} KB.")
+        if cuerpo is None:
+            if not self._respondido:
+                self._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+            return
+
+        def _400(campo, error):
+            return self._send_json(400, {"ok": False, "campo": campo, "error": error})
+
+        if not isinstance(cuerpo, dict) or set(cuerpo) != self._LECTOR_ACEPTAR_CLAVES:
+            return _400("cuerpo", "El cuerpo no tiene el formato esperado.")
+        ids, texto, vista, reemplazar = (cuerpo["afirmaciones"], cuerpo["texto"], cuerpo["descripcion_vista_sha256"],
+                                         cuerpo["reemplazar"])
+        propuestas = {a["id"] for a in lec["salida"].get("afirmaciones") or []}
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= _ag_lector_desc.MAX_AFIRMACIONES
+                or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids)):
+            return _400("afirmaciones", "Marcá al menos una afirmación de la propuesta.")
+        if any(i not in propuestas for i in ids):
+            return _400("afirmaciones", "Hay afirmaciones que no son de esta propuesta.")
+        if vista is not None and not (isinstance(vista, str) and re.fullmatch(r"[0-9a-f]{64}", vista)):
+            return _400("descripcion_vista_sha256", "La huella de la descripción vista no es válida.")
+        if not isinstance(reemplazar, bool):
+            return _400("reemplazar", "El campo reemplazar debe ser verdadero o falso.")
+        if not isinstance(texto, str):
+            return _400("texto", "La descripción debe ser un texto.")
+        try:
+            texto = _ag_proyecto.validar_descripcion(texto)
+        except _ag_contrato.ErrorContrato as e:
+            return _400("texto", e.mensaje)
+        if texto is None or len(texto) < config_agentes.DESCRIPCION_MIN:
+            return _400("texto", self._LECTOR_ACEPTAR_CORTA)
+        marcadas = [a for a in lec["salida"]["afirmaciones"] if a["id"] in set(ids)]
+        editada = texto != _ag_lector_desc.componer(marcadas, doc["codigo"]).strip()
+        ip = self._get_client_ip()
+        try:
+            _db_rollback_quiet(db)
+            db.execute("BEGIN IMMEDIATE")
+            doc2 = _ag_lector_docs.obtener(db, proj_id, doc["id"])
+            if doc2 is None or doc2["retirado"]:
+                db.execute("ROLLBACK")
+                return self._send_json(409, {"ok": False, "reason": "retirado", "error": "El documento fue retirado."})
+            actual = _ag_proyecto.leer_descripcion(db, proj_id)
+            if (_ag_proyecto.huella(actual) if actual else None) != vista:
+                db.execute("ROLLBACK")
+                return self._send_json(409, {"ok": False, "reason": "descripcion_cambio",
+                                             "error": "La descripción del proyecto cambió mientras revisabas la propuesta. Volvé a abrirla."})
+            if actual and actual != texto and reemplazar is not True:
+                db.execute("ROLLBACK")
+                return self._send_json(409, {"ok": False, "reason": "requiere_confirmacion",
+                                             "error": "El proyecto ya tiene una descripción. Confirmá que querés reemplazarla."})
+            try:
+                origen = _ag_proyecto.origen_desde_lectura(lectura=lec, documento=doc2, ids=list(ids), editada=editada,
+                                                           usuario=usuario, ahora=time.time())
+            except ValueError:
+                db.execute("ROLLBACK")
+                return _400("afirmaciones", "Hay afirmaciones que no son de esta propuesta.")
+            _ag_proyecto.guardar_descripcion(db, proj_id, texto, origen)
+            huella = _ag_proyecto.huella(texto)
+            detalle = (f"Descripción del sistema aceptada desde la propuesta {lec['id']} del documento {doc2['id']}, "
+                       f"código {doc2['codigo']}: {len(ids)} afirmaciones (páginas {', '.join(str(p) for p in origen['paginas'])}), "
+                       f"{len(texto)} caracteres, huella {huella[:12]}, "
+                       f"{'editada por la persona' if editada else 'sin cambios'}.")
+            if not _auditar(db, user, "lector_descripcion_aceptada", proj_id, None, detalle, ip):
+                db.execute("ROLLBACK")   # sin auditoria no se guarda: falla cerrada
+                return self._send_json(500, {"ok": False, "error": "Error interno al guardar la descripción."})
+            db.execute("COMMIT")
+        except Exception as e:
+            _db_rollback_quiet(db)
+            print(f"[LECTOR] Error al aceptar la descripción: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": "Error interno al guardar la descripción."})
+        return self._send_json(200, {"ok": True, "chars": len(texto), "sha256": huella, "origen": origen})
 
     def _descartar_cuerpo(self, max_bytes=None, plazo=None):
         """Lee y tira el cuerpo del pedido antes de una respuesta temprana. Nunca lee mas de max_bytes (default el tope del
@@ -10066,6 +10601,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_LECTOR_DOCS.match(path)
         if m:
             return self._api_lector_documentos_listar(m.group(1), user)
+        m = _RE_PROJ_LECTOR_LECTURA.match(path)
+        if m:
+            return self._api_lector_lectura(m.group(1), m.group(2), user)
         m = _RE_PROJ_DESCRIPCION.match(path)
         if m:
             return self._api_proyecto_descripcion_get(m.group(1), user)
@@ -10287,6 +10825,15 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_LECTOR_REDUCIR.match(path)
         if m:
             return self._api_lector_reducir(m.group(1), m.group(2), user)
+        m = _RE_PROJ_LECTOR_SELECCION.match(path)
+        if m:
+            return self._api_lector_seleccion(m.group(1), m.group(2), user)
+        m = _RE_PROJ_LECTOR_PROPONER.match(path)
+        if m:
+            return self._api_lector_proponer(m.group(1), m.group(2), user)
+        m = _RE_PROJ_LECTOR_ACEPTAR.match(path)
+        if m:
+            return self._api_lector_aceptar_descripcion(m.group(1), m.group(2), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

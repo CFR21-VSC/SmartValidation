@@ -10,7 +10,10 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
   const ESPERADOS = {
     lector_autorizacion: 'Autorizó la lectura de un manual',
     lector_documento_alta: 'Dio de alta un manual del proveedor',
-    lector_reduccion: 'Redujo un manual a secciones'
+    lector_reduccion: 'Redujo un manual a secciones',
+    lector_seleccion: 'Guardó las secciones elegidas de un manual',
+    lector_propuesta_reutilizada: 'Reutilizó una propuesta de Reedi ya guardada',
+    lector_descripcion_aceptada: 'Aceptó la descripción del sistema propuesta por Reedi'
   };
   for (const [clave, texto] of Object.entries(ESPERADOS)) {
     ok(M.esAccionConocida(clave), clave + ' es una accion conocida (sin la leyenda "Acción sin descripción")');

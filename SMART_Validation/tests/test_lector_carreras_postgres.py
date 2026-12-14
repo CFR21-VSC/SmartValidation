@@ -111,8 +111,9 @@ def _puerto_libre():
 
 
 class SrvPg:
-    def __init__(self, url, tmp):
+    def __init__(self, url, tmp, extra=None):
         self.url, self.tmp = url, tmp
+        self.extra = dict(extra or {})       # variables de entorno que se suman a las comunes (p. ej. agentes encendidos)
         self.ventana = []
         self.candado = threading.Lock()
         for _ in range(5):
@@ -132,6 +133,7 @@ class SrvPg:
                     "ALLOW_NO_AUTH": "true", "AGENTES_HABILITADOS": "false", "ANTHROPIC_API_KEY": "",
                     "FIRMAS_BASE_URL": "", "BRIDGE_API_KEY": "", "SV_SIN_DOTENV": "1", "PORT": str(self.port),
                     "EVIDENCE_COMPRESS": "0"})
+        env.update(self.extra)
         self.log_path = os.path.join(self.tmp, f"server_{self.port}.log")
         self.log = open(self.log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen([sys.executable, "-u", str(LANZADOR), str(self.port)], cwd=str(TESTS.parent),
@@ -302,3 +304,92 @@ def test_altas_simultaneas_con_codigos_distintos_respetan_el_tope(srv, url_base,
         assert estados == [200] + [409] * (HILOS - 1), (ronda, res)
         assert {j.get("reason") for e, j in res if e == 409} == {"tope_documentos"}
         assert pg.uno("SELECT COUNT(*) AS n FROM lector_documentos WHERE project_id = ?", (pid,))["n"] == 60
+
+
+# ------------------------------------------------------------------ Reedi (etapa 2): tablas y reservas del tope
+def test_arranque_crea_tablas_del_lector_etapa2(srv_crudo, pg):
+    cols = {f["column_name"]: f["data_type"] for f in pg.todos(
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = ?", ("lector_lecturas",))}
+    assert set(cols) == {"id", "project_id", "documento_id", "tipo", "clave", "huella_texto", "paginas_json", "caracteres",
+                         "modelo", "versiones_json", "estado", "reserva_usd", "costo_usd", "corrida_id", "salida_json",
+                         "creado_por", "creado_en", "terminado_en"}
+    assert cols["reserva_usd"] == "double precision" and cols["costo_usd"] == "double precision"
+    assert cols["caracteres"] == "integer" and cols["creado_en"] == "double precision"
+    unico = pg.uno("SELECT indexdef FROM pg_indexes WHERE tablename = ? AND indexname = ?",
+                   ("lector_lecturas", "uq_lector_lectura_clave"))
+    assert unico is not None and "UNIQUE" in unico["indexdef"].upper() and "estado" in unico["indexdef"]
+    assert "WHERE" in unico["indexdef"].upper()          # indice unico PARCIAL: una fallida no traba la misma clave
+    sel = {f["column_name"] for f in pg.todos(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = ?", ("lector_selecciones",))}
+    assert sel == {"documento_id", "project_id", "huella_entrada", "version_reduccion", "huella_reduccion",
+                   "secciones_json", "caracteres", "guardada_por", "guardada_en"}
+
+
+def _doc_listo_pg(srv, pid, paginas):
+    """Alta del manual y alta en «Documentos del cliente» de la ficha (identidad dev de ALLOW_NO_AUTH)."""
+    r = requests.post(f"{srv.base}/api/projects/{pid}/lector/documentos", timeout=60, json={
+        "codigo": "MAN-0001", "titulo": "Manual de prueba", "version": "1", "nombre_archivo": "m.pdf", "paginas": paginas,
+        "tamano_bytes": 1000, "huella_archivo": "b" * 64, "autorizo": True})
+    assert r.status_code == 200, r.text
+    g = requests.get(f"{srv.base}/api/projects/{pid}/ficha", timeout=60).json()
+    filas = [{"id": f["id"], "datos": f["datos"]} for f in g["ficha"]["listas"]["documentos_cliente"]]
+    filas.append({"id": None, "datos": {"codigo": "MAN-0001", "titulo": "Manual de prueba"},
+                  "fuente": {"tipo": "declarado", "ref": "Cliente"}})
+    cuerpo = {"base_rev": g["rev"], "cambios": {"listas": {"documentos_cliente": filas}}}
+    if g["rev"] > 0:
+        cuerpo["motivo"] = "Documento del cliente agregado."
+    assert requests.post(f"{srv.base}/api/projects/{pid}/ficha", json=cuerpo, timeout=60).status_code == 200
+    return r.json()["documento"]["id"]
+
+
+def test_reservas_simultaneas_no_pasan_el_tope(url_base, srv_crudo, pg):
+    """Cuatro selecciones DISTINTAS del mismo proyecto a la vez, con tope 0.5 (cada reserva ronda 0.17): ninguna pasada
+    deja gastado + reservado por encima del tope, y las que entran quedan listas con su costo real. La reserva sigue
+    serializada por la fila del proyecto (READ COMMITTED no alcanza). Proveedor simulado; sin red."""
+    from _lector_ayudas import doc as _doc, marcador, pag, relleno
+    from agentes import lector_entrada, lector_reduccion
+    import json as _json
+
+    paginas = [pag(n, ("%d. Descripcion general del sistema" % n, 14), *relleno(5)) for n in range(1, 7)]
+    cuerpo = _doc(*paginas, marcadores=[marcador("Descripcion general", 1)])
+    reduccion = lector_reduccion.reducir(lector_entrada.validar(cuerpo, 6))
+    ids = [s["id"] for s in reduccion["secciones"]]
+    opcionales = [s["id"] for s in reduccion["secciones"] if not s["siempre"]]
+    assert len(opcionales) >= HILOS
+    d = tempfile.mkdtemp(prefix="sv_pgl_reedi_")
+    guion = os.path.join(d, "guion.json")
+    with open(guion, "w", encoding="utf-8") as f:
+        _json.dump([{"afirmaciones": [{"apartado": "que_hace", "texto": "El sistema de ejemplo registra las corridas del laboratorio.",
+                                      "pagina": 2, "cita": "lorem ipsum dolor sit amet consectetur"}], "alertas": []}], f)
+    s = SrvPg(url_base, d, extra={"AGENTES_HABILITADOS": "true", "LECTOR_HABILITADO": "1", "AGENTES_GUION": guion,
+                                  "LECTOR_TOPE_USD_PROYECTO": "0.5", "AI_DAILY_LIMIT_PER_USER": "10000",
+                                  "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000"})
+    try:
+        pid = sembrar(pg)
+        doc = _doc_listo_pg(s, pid, 6)
+
+        def pedir_con(quitar):
+            c = dict(cuerpo)
+            c["secciones"] = [i for i in ids if i != quitar]
+            return lambda: _post(s, pid, doc, c)
+
+        res = disparar(s, url_base, pid, [pedir_con(q) for q in opcionales[:HILOS]], "puerta")
+        for estado, j in res:
+            assert estado == 200 or (estado == 409 and j.get("reason") in ("tope_proyecto", "lectura_en_curso")), res
+        g = pg.uno("SELECT COALESCE(SUM(CASE WHEN estado = 'en_curso' THEN reserva_usd ELSE COALESCE(costo_usd, 0) END), 0) "
+                   "AS total FROM lector_lecturas WHERE project_id = ?", (pid,))["total"]
+        assert g <= 0.5 + 1e-9
+        assert pg.uno("SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ? AND estado = 'en_curso'", (pid,))["n"] == 0
+        listas = pg.uno("SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ? AND estado = 'lista'", (pid,))["n"]
+        assert listas == sum(1 for e, _ in res if e == 200) and listas >= 1
+    finally:
+        s.stop()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _post(s, pid, doc, cuerpo):
+    r = requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/proponer-descripcion", json=cuerpo, timeout=300)
+    try:
+        return r.status_code, r.json()
+    except ValueError:
+        return r.status_code, {}

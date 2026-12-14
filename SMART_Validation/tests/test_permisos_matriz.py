@@ -268,6 +268,17 @@ _f("R56r", "GET", "re:_RE_PROJ_LECTOR_DOCS", "accion", "/api/projects/{P}/lector
 _f("R56s", "POST", "re:_RE_PROJ_LECTOR_DOCS", "accion", "/api/projects/{P}/lector/documentos", None, {}, esperado=_ESP_CONSENT)
 _f("R56t", "POST", "re:_RE_PROJ_LECTOR_REDUCIR", "accion", "/api/projects/{P}/lector/documentos/" + "0" * 32 + "/reducir",
    None, {}, esperado=_ESP_CONSENT)
+# Reedi (lector, etapa 2): las mismas condiciones que el lector (usar_ia, acceso al proyecto, editar_ficha). Aceptar la
+# descripcion suma editar_datos_proyecto y leer_documentos (los de PUT /descripcion): el orden de rechazos de las
+# identidades de la matriz es el mismo, por eso comparten el esperado.
+_f("R56u", "POST", "re:_RE_PROJ_LECTOR_SELECCION", "accion", "/api/projects/{P}/lector/documentos/" + "0" * 32 + "/seleccion",
+   None, {}, esperado=_ESP_CONSENT)
+_f("R56v", "POST", "re:_RE_PROJ_LECTOR_PROPONER", "accion", "/api/projects/{P}/lector/documentos/" + "0" * 32 + "/proponer-descripcion",
+   None, {}, esperado=_ESP_CONSENT)
+_f("R56w", "GET", "re:_RE_PROJ_LECTOR_LECTURA", "accion", "/api/projects/{P}/lector/lecturas/" + "0" * 32, None,
+   esperado=_ESP_CONSENT)
+_f("R56x", "POST", "re:_RE_PROJ_LECTOR_ACEPTAR", "accion", "/api/projects/{P}/lector/lecturas/" + "0" * 32 + "/aceptar-descripcion",
+   None, {}, esperado=_ESP_CONSENT)
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})

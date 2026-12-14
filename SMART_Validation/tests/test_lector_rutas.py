@@ -217,7 +217,7 @@ def test_listado_con_en_ficha_y_autorizacion(srv):
                             "max_documentos": 60, "codigo": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$"}
     assert set(j["documentos"][0]) == {"id", "codigo", "titulo", "version", "nombre_archivo", "paginas", "tamano_bytes",
                                        "huella_archivo", "autorizado_por", "autorizado_en", "autorizacion_version",
-                                       "retirado", "creado_en", "en_ficha"}
+                                       "retirado", "creado_en", "en_ficha", "ultima_propuesta"}
 
 
 @pytest.mark.parametrize("cambio,campo", [({"autorizo": False}, "autorizo"), ({"codigo": "AB"}, "codigo"),
@@ -540,6 +540,7 @@ def _manejador(monkeypatch, reducir_fn=None):
     monkeypatch.setattr(server._ag_lector_entrada, "validar", lambda cuerpo, n: {"paginas": [], "marcadores": []})
     monkeypatch.setattr(server._ag_lector_red, "reducir", reducir_fn or (lambda entrada: {"secciones": [], "version_reduccion": {"legible": "L-RED-0.1"},
                                                                                    "resumen": {"caracteres_elegidos": 0}}))
+    monkeypatch.setattr(server._ag_lector_sel, "tabla_disponible", lambda: False)   # la base es falsa: sin selecciones
     monkeypatch.setattr(server, "_LECTOR_ATTEMPTS", {})
     monkeypatch.setattr(server, "_LECTOR_REDUCIR_POR_MIN", 100)
     monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)          # la base es falsa: la auditoria se prueba aparte
