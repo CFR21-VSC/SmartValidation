@@ -12,18 +12,23 @@ CACHE_ESCRITURA_X = 1.25
 CACHE_LECTURA_X = 0.10   # por defecto
 CACHE_LECTURA_X_POR_MODELO = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
 MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripcion": "claude-sonnet-5-5",
-                    "lector_levantamiento": "claude-sonnet-5-5"}
-ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "lector_levantamiento": "medium"}
-MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000}
-ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300}   # segundos de espera por llamada
+                    "lector_levantamiento": "claude-sonnet-5-5",
+                    "lector_depuracion": "claude-sonnet-5-5"}
+ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "lector_levantamiento": "medium",
+                     "lector_depuracion": "medium"}
+MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000, "lector_depuracion": 16000}
+ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300, "lector_depuracion": 300}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
 # Techo 2,0 (antes 2,5): la primera medición real dio entre 2,0 y 2,9 caracteres por token (con ~55.000 caracteres,
 # 25.511 tokens de entrada contando la caché; con 2,5 el techo daba ~25.000, o sea no era un peor caso).
 CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.0
 TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
-TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000}   # por bloque
+TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000,   # por bloque
+                         "lector_depuracion": 5000}
 # Levantamiento: caracteres de texto por bloque (una llamada); una página más larga va sola.
 LEVANTAMIENTO_BLOQUE_CAR = 12000
+# Depuración: largo máximo (caracteres) del mensaje con la lista de ítems; más que eso se rechaza sin gastar (no se parte).
+DEPURACION_MAX_CAR = 150000
 # El lector no inicia un segundo intento si ya pasaron tantos segundos (la reserva vence a los 900 s).
 LECTOR_PLAZO_REINTENTO_S = 300
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres

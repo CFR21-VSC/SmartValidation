@@ -19,5 +19,11 @@
   },
   "lector.levantamiento.verificacion": {
     "L-LEV-VER-0.1": "e6963190fdef"
+  },
+  "lector.depuracion.instrucciones": {
+    "L-DEP-INS-0.1": "23ed7ba4d464"
+  },
+  "lector.depuracion.verificacion": {
+    "L-DEP-VER-0.1": "434899a73a2c"
   }
 }
