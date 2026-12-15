@@ -175,7 +175,7 @@
         }
 
         .splash-subtitulo {
-            font-family: 'Montserrat', sans-serif;
+            font-family: var(--sv-fuente);
             font-size: 14px;
             font-weight: 500;
             color: rgba(255, 255, 255, 0.9);
@@ -301,7 +301,7 @@
                       stroke-linecap="round"
                       stroke-linejoin="round" />
                 <!-- Letra alfa central (trazo, no texto; la clase conserva la animacion de entrada) -->
-                <g class="splash-vsc-text"><g transform="translate(48.800 59.200) scale(3.200)">
+                <g class="splash-vsc-text"><g transform="translate(48.800 57.600) scale(3.200)">
                         <path d="M27 6C23 17 18 27 11 27C6 27 4 22 4 16.5C4 11 7 6 11.500 6C18 6 20 17 22 22.500C23 25.500 25 27 28 26" fill="none" stroke="#FFFFFF" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round" />
                 </g></g>
                 <!-- 3 puntos verdes (IQ · OQ · PQ stages) -->
@@ -1703,7 +1703,7 @@
             <div class="auth-header">
                 <svg width="44" height="48" viewBox="0 0 200 220" style="margin-bottom: 6px;" aria-hidden="true" focusable="false">
                     <path d="M100 10 L180 40 L180 130 Q180 180 100 210 Q20 180 20 130 L20 40 Z" fill="rgba(33,59,80,0.85)" stroke="#C8921A" stroke-width="3"/>
-                    <g transform="translate(48.800 59.200) scale(3.200)"><path d="M27 6C23 17 18 27 11 27C6 27 4 22 4 16.5C4 11 7 6 11.500 6C18 6 20 17 22 22.500C23 25.500 25 27 28 26" fill="none" stroke="#FFFFFF" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/></g>
+                    <g transform="translate(48.800 57.600) scale(3.200)"><path d="M27 6C23 17 18 27 11 27C6 27 4 22 4 16.5C4 11 7 6 11.500 6C18 6 20 17 22 22.500C23 25.500 25 27 28 26" fill="none" stroke="#FFFFFF" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/></g>
                 </svg>
                 <div class="auth-title">Alfa</div>
                 <div class="auth-subtitle">Validación de sistemas</div>
@@ -3552,7 +3552,7 @@
                 <!-- Grupo 6: Suite de Revisión y Firmas (bridge) -->
                 <div class="vs-hdr-group">
                     <button id="vsBtnSendFirmas" class="vs-hdr-btn vs-btn-action" onclick="vsSendToFirmas()"
-                        style="display:none;" title="Enviar este documento a Omega">Enviar a Firmas</button>
+                        style="display:none;" title="Enviar este documento a Omega">Enviar a Omega</button>
                     <button id="vsFirmasAviso" class="vs-hdr-btn" onclick="openFirmasSuite()"
                         style="display:none; background:transparent; border:none; color:#e87a8a; font-size:11px; font-weight:600; cursor:pointer;" title="Abrir Omega"></button>
                 </div>
@@ -3777,11 +3777,11 @@
                 const note = (m, t) => { if (typeof showNotification === 'function') showNotification(m, t || 'error', 9000); else alert(m); };
                 const projId = (window.ValidationSuite && ValidationSuite.projects && ValidationSuite.projects.getActiveId && ValidationSuite.projects.getActiveId())
                     || localStorage.getItem('vscActiveProjectId');
-                if (!projId) { note('Abrí un documento del proyecto activo antes de enviarlo a Firmas.', 'warning'); return; }
+                if (!projId) { note('Abrí un documento del proyecto activo antes de enviarlo a Omega.', 'warning'); return; }
 
                 // Se guarda con el editor (VS.Docs.save, por código) solo si hay cambios; luego se envía ese mismo código.
                 const entry = typeof vsCurrentProjectEntry === 'function' ? vsCurrentProjectEntry() : null;
-                if (!entry) { note('Abrí un documento del proyecto activo antes de enviarlo a Firmas.', 'warning'); return; }
+                if (!entry) { note('Abrí un documento del proyecto activo antes de enviarlo a Omega.', 'warning'); return; }
 
                 const btn = document.getElementById('vsBtnSendFirmas');
                 const originalText = btn ? btn.textContent : '';
@@ -3799,18 +3799,18 @@
                     method: 'POST', credentials: 'include',
                 }).then(r => r.json().then(data => ({ status: r.status, data }))).catch(() => null);
                 fin();
-                if (!r || !r.data) { note('No se pudo enviar a Firmas: sin conexión con el servidor. Probá de nuevo.'); return; }
+                if (!r || !r.data) { note('No se pudo enviar a Omega: sin conexión con el servidor. Probá de nuevo.'); return; }
                 if (!r.data.ok) {
                     const reason = r.data.reason;
                     const msgs = {
-                        multi_firmas: 'No se pudo enviar «' + code + '»: hay más de un documento ' + docType + ' en el proyecto y Firmas todavía maneja uno solo por tipo.' + (r.data.first ? ' Por ahora solo se puede enviar «' + r.data.first + '».' : ''),
-                        multi_disabled: 'No se pudo enviar «' + code + '»: este proyecto no admite más de un documento ' + docType + ' en Firmas.',
+                        multi_firmas: 'No se pudo enviar «' + code + '»: hay más de un documento ' + docType + ' en el proyecto y Omega todavía maneja uno solo por tipo.' + (r.data.first ? ' Por ahora solo se puede enviar «' + r.data.first + '».' : ''),
+                        multi_disabled: 'No se pudo enviar «' + code + '»: este proyecto no admite más de un documento ' + docType + ' en Omega.',
                         aprobado: '«' + code + '» está aprobado y sellado en Omega. No se puede modificar.',
                         firmas_sin_dato: 'No se pudo confirmar con Omega el estado de «' + code + '». Probá de nuevo en unos minutos.',
                         ambiguous: 'No se pudo enviar: hay varios documentos ' + docType + ' y no se pudo elegir uno.',
                         not_found: 'No se pudo enviar «' + code + '»: el servidor no lo tiene guardado.',
                     };
-                    note(msgs[reason] || ('No se pudo enviar a Firmas: ' + (r.data.error || 'el servidor rechazó el envío') + '.'));
+                    note(msgs[reason] || ('No se pudo enviar a Omega: ' + (r.data.error || 'el servidor rechazó el envío') + '.'));
                     return;
                 }
                 note('«' + code + '» enviado a Omega.', 'success');
@@ -4003,7 +4003,7 @@
     <script src="js/doc-store.js"></script>
     <script src="js/project-folder-fs.js"></script>
     <script src="js/projects-manager.js?v=20261220b"></script>
-    <script src="js/logica-modular.js?v=20261224a"></script>
+    <script src="js/logica-modular.js?v=20261224b"></script>
     <script src="js/gestor/desvios.js"></script>
     <script src="js/gestor/dialogos.js?v=20261214a"></script>
     <script src="js/gestor/datos-prueba.js"></script>
@@ -4022,16 +4022,16 @@
 
     <!-- Validation Suite (modulo nuevo) -->
     <script src="js/validation-suite/core/template-base.js?v=20261218a"></script>
-    <script src="js/validation-suite/core/shared-renderers.js?v=20261224a"></script>
+    <script src="js/validation-suite/core/shared-renderers.js?v=20261224b"></script>
     <script src="js/validation-suite/core/document-renderer.js?v=20261224a"></script>
     <script src="js/validation-suite/core/document-validator.js?v=20261213i"></script>
     <script src="js/validation-suite/core/cross-reference.js"></script>
     <script src="js/validation-suite/core/tracer.js"></script>
     <script src="js/validation-suite/core/matrix-builder.js"></script>
     <script src="js/validation-suite/core/aex-custodia.js?v=20261212a"></script>
-    <script src="js/validation-suite/core/book-builder.js?v=20261224a"></script>
+    <script src="js/validation-suite/core/book-builder.js?v=20261224b"></script>
     <script src="js/validation-suite/core/tomo-iii.js?v=20261212d"></script>
-    <script src="js/validation-suite/core/project-folder.js?v=20261224a"></script>
+    <script src="js/validation-suite/core/project-folder.js?v=20261224b"></script>
     <script src="js/validation-suite/templates/hlra.js?v=20261213a"></script>
     <script src="js/validation-suite/templates/vp.js?v=20261213a"></script>
     <script src="js/validation-suite/templates/urs.js?v=20261213a"></script>
@@ -4056,16 +4056,16 @@
     <script src="js/validation-suite/templates/evprot.js?v=20261213b"></script>
     <script src="js/validation-suite/templates/evir.js?v=20261213b"></script>
     <script src="js/validation-suite/templates/tomo-iii-registro.js"></script>
-    <script src="js/validation-suite/templates/libro-firmas.js?v=20261224a"></script>
+    <script src="js/validation-suite/templates/libro-firmas.js?v=20261224b"></script>
     <script src="js/excel-validator/excel-parser.js"></script>
     <script src="js/excel-validator/spreadsheet-wizard.js"></script>
     <script src="js/validation-suite/ui/ncr-snippets.js"></script>
     <script src="js/validation-suite/ui/book-ui.js"></script>
-    <script src="js/validation-suite/ui/book-preview.js?v=20261224a"></script>
+    <script src="js/validation-suite/ui/book-preview.js?v=20261224b"></script>
     <script src="js/analytics-panel.js"></script>
     <script src="js/validation-suite/ui/diff-versions.js"></script>
     <script src="js/validation-suite/ui/visual-editor.js"></script>
-    <script src="js/validation-suite/ui/suite-ui.js?v=20261224a"></script>
+    <script src="js/validation-suite/ui/suite-ui.js?v=20261224b"></script>
 
 
     <!-- AI Generator -->

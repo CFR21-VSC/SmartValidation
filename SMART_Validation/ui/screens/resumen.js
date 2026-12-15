@@ -52,13 +52,13 @@ export async function renderResumen(ctx) {
     const delCiclo = docs.filter((d) => ORDEN_CICLO.includes(String(d.doc_type || '').toUpperCase()));
     const c = contarPorEstado(delCiclo, firma);
     const cuentas = [['Borrador', c.borrador], ['En revisión', c.revision], ['En aprobación', c.aprobacion], ['Aprobado', c.aprobado]];
-    if (c['sin-dato']) cuentas.push(['Sin dato de Firmas', c['sin-dato']]);
+    if (c['sin-dato']) cuentas.push(['Sin dato de Omega', c['sin-dato']]);
     return tarjeta('Documentos del ciclo', 'sv-res-doc',
       el('p', { class: 'sv-fuerte sv-cabecera-tarjeta' }, tiposConDoc + ' de ' + ORDEN_CICLO.length + ' tipos del ciclo con documento'),
       el('progress', { class: 'sv-progreso', max: ORDEN_CICLO.length, value: tiposConDoc, 'aria-label': 'Tipos del ciclo con documento' }),
       firma
         ? cifras(cuentas)
-        : [sinDato('Sin dato de Firmas: no se puede decir cuántos documentos están en revisión o aprobados.'), cifras([['Documentos del ciclo', delCiclo.length]])],
+        : [sinDato('Sin dato de Omega: no se puede decir cuántos documentos están en revisión o aprobados.'), cifras([['Documentos del ciclo', delCiclo.length]])],
       el('ul', { class: 'sv-tipos-lista' }, ORDEN_CICLO.map((t) => {
         const e = estadoDeTipo(docs, t, firma);
         return el('li', { class: 'sv-tipo-item sv-tipo-item--estado' },
@@ -95,7 +95,7 @@ export async function renderResumen(ctx) {
     const esperan = c.revision + c.aprobacion;
     return tarjeta('Firmas', 'sv-res-fir',
       cifras([['Esperando firma', esperan], ['Aprobados', c.aprobado]]),
-      c['sin-dato'] ? sinDato(c['sin-dato'] + (c['sin-dato'] === 1 ? ' documento sin dato de Firmas (hay varios del mismo tipo).' : ' documentos sin dato de Firmas (hay varios del mismo tipo).')) : null,
+      c['sin-dato'] ? sinDato(c['sin-dato'] + (c['sin-dato'] === 1 ? ' documento sin dato de Omega (hay varios del mismo tipo).' : ' documentos sin dato de Omega (hay varios del mismo tipo).')) : null,
       el('a', { class: 'sv-btn sv-btn--secundario', href: hash('documentos') }, 'Ver documentos'));
   }
 

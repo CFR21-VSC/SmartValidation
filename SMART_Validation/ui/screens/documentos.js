@@ -185,7 +185,7 @@ export async function renderDocumentos(ctx) {
     const total = n === 1 ? '1 documento' : n + ' documentos';
     if (!n) contexto.textContent = 'Sin documentos';
     else if (firmaDisponible) contexto.textContent = total + ', ' + aprobados + (aprobados === 1 ? ' aprobado' : ' aprobados');
-    else contexto.textContent = total + ', aprobados: sin dato de Firmas';
+    else contexto.textContent = total + ', aprobados: sin dato de Omega';
   }
 
   function filaDe(d) {

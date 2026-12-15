@@ -100,7 +100,7 @@ async function crearProyecto(base, datos) {
     ok((await filaSin.locator('.sv-etapas__texto').innerText()).trim() === 'Sin documentos', '(avance) proyecto sin documentos: "Sin documentos"');
     ok(/Cierre pendiente\. Sin documentos\.$/.test(await filaSin.locator('[role="img"]').getAttribute('aria-label')), '(avance) aria-label de un proyecto sin documentos');
     ok((await filaAv.locator('td').nth(5).innerText()).trim() === 'Sin personas asignadas', '(acceso) sin accesos explicitos: "Sin personas asignadas"');
-    ok(await filaAv.locator('.sv-etapas__sin-dato').count() === 0, '(firmas) con Firmas disponible no aparece "Sin dato de Firmas"');
+    ok(await filaAv.locator('.sv-etapas__sin-dato').count() === 0, '(firmas) con Firmas disponible no aparece "Sin dato de Omega"');
     // URS figura "approved" en la base local pero Firmas lo tiene en revision: no cuenta (2 aprobados, no 3)
     ok((await filaAv.locator('.sv-etapas__texto').innerText()).trim() === '2 de 4 documentos aprobados', '(firmas) el estado local "approved" de URS no cuenta como aprobado');
     // Firmas caido: la tabla sigue usable, no se afirma ninguna aprobacion y se dice por que
@@ -111,8 +111,8 @@ async function crearProyecto(base, datos) {
     await p.waitForFunction(() => document.querySelectorAll('.sv-etapas__sin-dato').length >= 1, null, { timeout: 10000 });
     const filaCaida = p.locator('table.sv-tabla tbody tr', { hasText: 'Control de calidad' });
     ok((await filaCaida.locator('.sv-etapas__texto').innerText()).trim() === '4 documentos generados', '(firmas caido) texto "4 documentos generados", sin "aprobados"');
-    ok((await filaCaida.locator('.sv-etapas__sin-dato').innerText()).trim() === 'Sin dato de Firmas', '(firmas caido) "Sin dato de Firmas" bajo la barra');
-    ok(/Sin dato de Firmas\.$/.test(await filaCaida.locator('[role="img"]').getAttribute('aria-label')), '(firmas caido) aria-label de la barra lo dice');
+    ok((await filaCaida.locator('.sv-etapas__sin-dato').innerText()).trim() === 'Sin dato de Omega', '(firmas caido) "Sin dato de Omega" bajo la barra');
+    ok(/Sin dato de Omega\.$/.test(await filaCaida.locator('[role="img"]').getAttribute('aria-label')), '(firmas caido) aria-label de la barra lo dice');
     ok(await filaCaida.locator('.sv-etapas__seg--completa').count() === 0, '(firmas caido) ninguna etapa figura completa');
     await p.fill('input[type=search]', 'emqc');
     ok(await p.locator('table.sv-tabla tbody tr').count() === 1, '(firmas caido) la tabla sigue usable: el filtro funciona');

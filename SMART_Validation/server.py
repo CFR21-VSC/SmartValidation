@@ -2854,7 +2854,7 @@ def _bridge_sync_project(proj_id: str, user, db) -> None:
                     if intento == 1:
                         time.sleep(_BRIDGE_SYNC_ESPERA_S)
                 if not result.get("ok"):
-                    print(f"[bridge] no se pudo sincronizar el proyecto '{proj_id}' con Firmas (no bloqueante, HTTP {status})")
+                    print(f"[bridge] no se pudo sincronizar el proyecto '{proj_id}' con Omega (no bloqueante, HTTP {status})")
         except BaseException:
             with _BRIDGE_SYNC_LOCK:
                 _BRIDGE_SYNC_ACTIVOS.discard(proj_id)
@@ -7923,7 +7923,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                                          "error": "La propuesta cambió mientras editabas. Revisá los cambios y volvé a intentar."})
         if e.campo == "confirmar_estado" and e.mensaje == "vsr_no_sellado":
             return self._send_json(409, {"ok": False, "reason": "vsr_no_sellado", "campo": "confirmar_estado",
-                                         "error": "El informe de validación todavía no está aprobado en Firmas."})
+                                         "error": "El informe de validación todavía no está aprobado en Omega."})
         if e.campo == "confirmar_estado" and e.mensaje == "ya_vigente":
             return self._send_json(409, {"ok": False, "reason": "ya_vigente", "campo": "confirmar_estado",
                                          "error": "El estado ya figura como vigente."})
@@ -7969,7 +7969,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if quiere_confirmar and _firma_remoto(proj_id, fresh=True) is None:
                 # sin dato fresco de Firmas nunca se confirma (lo que sigue lee de ese mismo resultado ya guardado)
                 return self._send_json(409, {"ok": False, "reason": "firmas_no_disponible", "campo": "confirmar_estado",
-                                             "error": "No se pudo consultar a Firmas. Probá de nuevo en un momento."})
+                                             "error": "No se pudo consultar a Omega. Probá de nuevo en un momento."})
             entrada = self._ficha_reunir(db, proj_id)
             prop = _fi_propuesta.armar_propuesta(entrada)
             vsr = self._ficha_vsr_sellado(prop, entrada)
@@ -9399,7 +9399,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
         if str(doc_type).upper() == "PEOPLE":
             return self._send_json(409, {"ok": False, "reason": "derivado",
-                                         "error": "El personal es un registro generado automáticamente: no se firma ni se envía a Firmas."})
+                                         "error": "El personal es un registro generado automáticamente: no se firma ni se envía a Omega."})
         multi = _multi_firmas_error(db, proj_id, doc_type, "enviar", code)
         if multi:
             return self._send_doc_result(multi)

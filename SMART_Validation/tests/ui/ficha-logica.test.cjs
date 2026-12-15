@@ -101,7 +101,7 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('conflicto de un escalar', L.textoDeConflicto('instalacion.alojamiento', 'hibrido'), 'Híbrido');
   caso('conflicto de una lista', L.textoDeConflicto('lista:roles_usuarios', [{ rol: 'Analista' }, { rol: 'Gerente' }]), 'Analista, Gerente');
   caso('etiqueta de un conflicto de lista', L.etiquetaDeConflicto('lista:roles_usuarios'), 'Usuarios por rol');
-  caso('etiquetas de Firmas', [L.etiquetaFirma('aprobado'), L.etiquetaFirma('raro')], ['Aprobado', 'Sin dato de Firmas']);
+  caso('etiquetas de Firmas', [L.etiquetaFirma('aprobado'), L.etiquetaFirma('raro')], ['Aprobado', 'Sin dato de Omega']);
   caso('fecha de sellado', [L.fechaSellado('2026-12-02T15:04:05+00:00').length, L.fechaSellado(null), L.fechaSellado('basura')], [10, '—', '—']);
   caso('resumen de pruebas sin pruebas', L.textoResumenPruebas({ total: 0 }), 'Todavía no hay pruebas cargadas en este proyecto.');
   caso('resumen de pruebas', L.textoResumenPruebas({ total: 5, ejecutadas: 4, pasan: 2, no_pasan: 1, con_observaciones: 1, finalizadas: 2 }),

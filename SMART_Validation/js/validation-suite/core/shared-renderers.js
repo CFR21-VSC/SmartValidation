@@ -631,6 +631,19 @@
     //            audit_hash?, json_hash?, username}]. Misma estética que renderFirmasHorizontal
     // (esa función no se toca). Devuelve [] si no hay firmantes.
     // ====================================================================
+    // Fecha desde la cual el titulo del bloque nombra a Omega (epoch en segundos): 2026-12-16 00:00 hora de Argentina.
+    // MOTIVO: este bloque se redibuja en vivo cada vez que se genera el PDF de un documento SELLADO. Un documento sellado antes del
+    // cambio de nombre tiene que seguir saliendo identico a su PDF registrado, asi que el titulo viejo se conserva (tambien en marca
+    // blanca, como estaba) cuando la firma mas reciente es anterior a esta fecha o no hay una fecha valida.
+    const TITULO_FIRMAS_NUEVO_DESDE = Date.parse('2026-12-16T00:00:00-03:00') / 1000;
+    const TITULO_FIRMAS_ANTERIOR = 'Firmas electrónicas (Suite de Revisión y Firmas)';
+    VS.shared.tituloFirmasSelladas = function (signers, tb, data) {
+        let ultima = 0;
+        (signers || []).forEach(f => { const n = Number(f && f.signed_at); if (isFinite(n) && n > ultima) ultima = n; });
+        if (!(ultima >= TITULO_FIRMAS_NUEVO_DESDE)) return TITULO_FIRMAS_ANTERIOR;
+        const blanca = !!(data && tb.marcaBlancaDe && tb.marcaBlancaDe(data).activa);
+        return 'Firmas electrónicas' + (blanca ? '' : ' (Omega)');
+    };
     VS.shared.renderSealedSigners = function (signers, tb, data) {
         if (!Array.isArray(signers) || signers.length === 0) return [];
         const C = tb.VS_COLORS;
@@ -660,7 +673,7 @@
             };
         };
         return [
-            ...tb.sectionTitle('Firmas electrónicas' + ((data && tb.marcaBlancaDe && tb.marcaBlancaDe(data).activa) ? '' : ' (Omega)')),
+            ...tb.sectionTitle(VS.shared.tituloFirmasSelladas(signers, tb, data)),
             ...signers.map(card)
         ];
     };

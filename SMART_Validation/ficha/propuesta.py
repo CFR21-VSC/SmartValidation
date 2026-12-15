@@ -200,7 +200,7 @@ def armar_propuesta(entrada: dict) -> dict:
         avisos.append("varios_vsr")
     elif len(vsr) == 1 and _aprobado(firmas, "VSR"):
         sellado = _dict(_dict(firmas.get("documentos")).get("VSR")).get("sealed_at")
-        ref = "VSR sellado en Firmas" + (f" el {sellado}" if isinstance(sellado, str) and sellado else "")
+        ref = "VSR sellado en Omega" + (f" el {sellado}" if isinstance(sellado, str) and sellado else "")
         estado_propuesto = {"valor": "vigente", "ref": ref}
 
     return {"ficha": ficha,

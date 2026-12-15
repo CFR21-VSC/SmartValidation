@@ -48,12 +48,12 @@ export function celdaAvance(docStatus, firma) {
   const av = avanceCiclo(docStatus, firma || { disponible: false, documentos: {} });
   const sinDato = !!firma && av.sinDatoFirmas === true;
   const descripcion = 'Avance del ciclo: ' + av.etapas.map((e) => e.nombre + ' ' + ESTADO_ETAPA[e.estado]).join(', ') + '. ' + av.texto + '.'
-    + (sinDato ? ' Sin dato de Firmas.' : '');
+    + (sinDato ? ' Sin dato de Omega.' : '');
   return el('div', { class: 'sv-etapas' },
     el('div', { class: 'sv-etapas__barra', role: 'img', 'aria-label': descripcion },
       av.etapas.map((e) => el('span', { class: 'sv-etapas__seg sv-etapas__seg--' + e.estado, title: e.nombre + ': ' + ESTADO_ETAPA[e.estado] }))),
     el('span', { class: 'sv-etapas__texto' }, av.texto),
-    sinDato ? el('div', { class: 'sv-suave sv-etapas__sin-dato' }, 'Sin dato de Firmas') : null);
+    sinDato ? el('div', { class: 'sv-suave sv-etapas__sin-dato' }, 'Sin dato de Omega') : null);
 }
 
 const FIRMAS_EN_PARALELO = 4;

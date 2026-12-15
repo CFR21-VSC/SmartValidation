@@ -39,7 +39,7 @@ export const ESTADOS = [
   { clave: 'revision', texto: 'En revisión', tono: 'atencion' },
   { clave: 'aprobacion', texto: 'En aprobación', tono: 'atencion' },
   { clave: 'aprobado', texto: 'Aprobado', tono: 'bien' },
-  { clave: 'sin-dato', texto: 'Sin dato de Firmas', tono: 'neutro' }
+  { clave: 'sin-dato', texto: 'Sin dato de Omega', tono: 'neutro' }
 ];
 const POR_CLAVE = Object.fromEntries(ESTADOS.map((e) => [e.clave, e]));
 const DESCONOCIDO = { clave: 'desconocido', texto: 'Estado no reconocido', tono: 'neutro' };

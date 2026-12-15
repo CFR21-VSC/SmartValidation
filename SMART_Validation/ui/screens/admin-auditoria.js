@@ -15,7 +15,7 @@ const GRUPOS = [
   ['project_', 'Proyectos'],
   ['snapshot_', 'Sincronización de proyectos'],
   ['doc_', 'Documentos'],
-  ['sent_to_firmas', 'Envíos a Firmas'],
+  ['sent_to_firmas', 'Envíos a Omega'],
   ['aex_', 'Anexos de evidencias (AEX)'],
   ['execution_', 'Ejecución de pruebas'],
   ['evidence_', 'Evidencias subidas, reemplazadas o borradas']

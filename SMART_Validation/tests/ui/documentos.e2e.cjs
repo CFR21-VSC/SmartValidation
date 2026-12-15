@@ -81,7 +81,7 @@ async function crearProyecto(base, nombre, sistema) {
     ok((await texto('VP-001')).includes('En aprobación') && (await texto('VP-001')).includes('1 de 3 firmas'), '(estado) VP-001 En aprobación, 1 de 3 firmas');
     ok((await texto('RA-001')).includes('En revisión'), '(estado) RA-001 En revisión');
     ok((await texto('FRS-001')).includes('Borrador'), '(estado) FRS-001 Borrador (Firmas no lo recibió)');
-    ok((await texto('URS-001')).includes('Sin dato de Firmas') && (await texto('URS-002')).includes('Sin dato de Firmas'), '(estado) dos URS: Sin dato de Firmas (Firmas identifica por tipo)');
+    ok((await texto('URS-001')).includes('Sin dato de Omega') && (await texto('URS-002')).includes('Sin dato de Omega'), '(estado) dos URS: Sin dato de Omega (Firmas identifica por tipo)');
     ok((await texto('URS-001')).includes('Especificación de requisitos de usuario') && (await texto('URS-001')).includes('Requisitos de usuario principales'), '(tipo y título) sigla, nombre legible y título');
     ok(/\b5\b/.test(await texto('URS-001')) && /\b4\b/.test(await texto('VP-001')), '(versión) muestra la rev: URS-001 = 5, VP-001 = 4');
     ok((await texto('VP-001')).includes('lucia') && /\d\d\/\d\d\/\d{4} \d\d:\d\d/.test(await texto('VP-001')), '(última modificación) fecha y quién');
@@ -105,7 +105,7 @@ async function crearProyecto(base, nombre, sistema) {
       const m = await import('/ui/documentos-datos.js');
       return [m.estadoDocumento({ firma: { estado: 'raro' } }, true).texto, m.estadoDocumento({ firma: null }, true).texto, m.estadoDocumento({ firma: { estado: 'aprobado' } }, false).texto];
     });
-    ok(raro[0] === 'Estado no reconocido' && raro[1] === 'Sin dato de Firmas' && raro[2] === 'Sin dato de Firmas', '(estado) uno desconocido tiene texto por defecto; sin Firmas nunca se afirma aprobado: ' + raro.join(' | '));
+    ok(raro[0] === 'Estado no reconocido' && raro[1] === 'Sin dato de Omega' && raro[2] === 'Sin dato de Omega', '(estado) uno desconocido tiene texto por defecto; sin Firmas nunca se afirma aprobado: ' + raro.join(' | '));
 
     // ===== filtros =====
     await p.getByLabel('Buscar').fill('urs');
@@ -116,7 +116,7 @@ async function crearProyecto(base, nombre, sistema) {
     await p.getByLabel('Estado').selectOption('aprobado');
     ok(await filas().count() === 1 && (await codigos())[0] === 'HLRA-001', '(filtro) estado Aprobado: solo HLRA-001');
     await p.getByLabel('Estado').selectOption('sin-dato');
-    ok(await filas().count() === 2, '(filtro) estado "Sin dato de Firmas": 2');
+    ok(await filas().count() === 2, '(filtro) estado "Sin dato de Omega": 2');
     await p.getByLabel('Buscar').fill('zzz');
     await p.getByText('Ningún documento coincide con los filtros').waitFor({ timeout: 5000 });
     ok(true, '(filtro) sin coincidencias: mensaje claro');
@@ -192,9 +192,9 @@ async function crearProyecto(base, nombre, sistema) {
     await p.reload({ waitUntil: 'domcontentloaded' });
     await filas().first().waitFor({ timeout: 15000 });
     const estados = await p.locator('table.sv-tabla tbody tr td:nth-child(4)').allInnerTexts();
-    ok(estados.length === 8 && estados.every(t => t.trim() === 'Sin dato de Firmas'), '(firmas caído) todas las filas dicen "Sin dato de Firmas"');
+    ok(estados.length === 8 && estados.every(t => t.trim() === 'Sin dato de Omega'), '(firmas caído) todas las filas dicen "Sin dato de Omega"');
     ok((await p.locator('.sv-aviso--atencion').innerText()).includes('Sin conexión con Omega'), '(firmas caído) aviso explícito');
-    ok((await p.locator('.sv-sub').first().innerText()).includes('aprobados: sin dato de Firmas'), '(firmas caído) el contexto no afirma aprobados');
+    ok((await p.locator('.sv-sub').first().innerText()).includes('aprobados: sin dato de Omega'), '(firmas caído) el contexto no afirma aprobados');
     s1.firmas.modo = 'ok';
 
     // ===== proyecto sin documentos =====

@@ -721,7 +721,7 @@ function _vsMotivoTexto(reason) {
         case 'invalid_code': return 'El código del documento no es válido.';
         case 'code_taken': return 'Otro documento del proyecto ya usa ese código.';
         case 'multi_disabled': return 'El proyecto no admite más de un documento de este tipo.';
-        case 'multi_firmas': return 'Hay varios documentos de este tipo y uno ya está en Firmas: hay que resolverlo allá.';
+        case 'multi_firmas': return 'Hay varios documentos de este tipo y uno ya está en Omega: hay que resolverlo allá.';
         case 'ambiguous': return 'Hay varios documentos de este tipo y no se sabe a cuál corresponde.';
         case 'network': return 'No hay conexión con el servidor.';
         case 'timeout': return 'El servidor tardó demasiado en responder.';
@@ -3573,7 +3573,7 @@ function renderPackagePanel() {
                     ${refsLine ? `<div style="font-size:10px; color:#5a5a5a; font-style:italic; margin-top:2px;">${refsLine}</div>` : ''}
                 </div>
                 <div style="display:flex; gap:2px; flex-shrink:0;">
-                    ${d.type === 'PEOPLE' ? `<span title="El personal se arma solo con las firmas de Firmas y los involucrados del proyecto; este registro escrito a mano ya no se usa." style="font-size:10px; color:#5a5a5a; font-style:italic;">generado automáticamente</span>` : `<button onclick="openProjectDocEditor('${escapeJsAttr(d.code)}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'" aria-label="Editar documento">Editar</button>`}
+                    ${d.type === 'PEOPLE' ? `<span title="El personal se arma solo con las firmas de Omega y los involucrados del proyecto; este registro escrito a mano ya no se usa." style="font-size:10px; color:#5a5a5a; font-style:italic;">generado automáticamente</span>` : `<button onclick="openProjectDocEditor('${escapeJsAttr(d.code)}')" title="Editar este doc en la Suite Validación" style="background:none; border:none; color:#1E7E34; font-size:13px; cursor:pointer; padding:2px 5px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#E8F5E9'" onmouseout="this.style.background='none'" aria-label="Editar documento">Editar</button>`}
                     ${d.type === 'PEOPLE' ? '' : `<button onclick="quitarDocDelPanel('${escapeJsAttr(d.code)}')" title="Remover este doc del paquete" style="background:none; border:none; color:#999; font-size:14px; cursor:pointer; padding:0 4px; line-height:1; border-radius:3px;" onmouseover="this.style.background='#FDECEA'; this.style.color='#A52A2A'" onmouseout="this.style.background='none'; this.style.color='#999'">×</button>`}
                 </div>
             </div>

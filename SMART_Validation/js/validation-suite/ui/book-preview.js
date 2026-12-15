@@ -372,6 +372,7 @@
      *  no responde o Firmas no esta disponible: el libro lo dice, nunca muestra firmas inventadas ni "sin firmas". */
     async function consultarFirmas(marcaBlanca) {
         const no = (motivo) => ({ consultado: false, motivo: motivo, entries: [] });
+        const bb = VS.bookBuilder;
         try {
             const pid = VS.projects && VS.projects.getActiveId && VS.projects.getActiveId();
             if (!pid) return no('no hay un proyecto activo');
@@ -383,13 +384,13 @@
             } finally { if (tope) clearTimeout(tope); }
             if (r.status === 401) return no('sin sesión activa');
             if (r.status === 403 || r.status === 404) return no('sin permiso sobre este proyecto');
-            if (!r.ok) return no('el servidor no pudo consultar a Firmas');
+            if (!r.ok) return no('el servidor no pudo consultar ' + bb.nombreFirmas(marcaBlanca, 'a'));
             const j = await r.json();
             if (!j || j.ok !== true) return no('respuesta no válida del servidor');
             if (j.disponible === false) return no(marcaBlanca ? 'el sistema de firmas no responde o no está configurado' : 'Omega no responde o no está configurada');
             return { consultado: true, motivo: '', entries: Array.isArray(j.entries) ? j.entries : [] };
         } catch (e) {
-            return no(e && e.name === 'AbortError' ? 'la consulta a Firmas tardó demasiado' : 'no se pudo consultar a Firmas');
+            return no(e && e.name === 'AbortError' ? 'la consulta ' + bb.nombreFirmas(marcaBlanca, 'a') + ' tardó demasiado' : 'no se pudo consultar ' + bb.nombreFirmas(marcaBlanca, 'a'));
         }
     }
 

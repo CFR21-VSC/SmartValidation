@@ -362,7 +362,7 @@
                 ? `ATENCION: huella no disponible en ${m.huellas.noDisponibles} archivo(s) (este navegador no pudo calcular SHA-256); esos archivos no se pueden verificar.`
                 : '',
             '',
-            '— DRP Assurance Alfa —'
+            '— DRP Assurance — Alfa —'
         ].join('\n');
     }
 

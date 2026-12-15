@@ -100,7 +100,7 @@ const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_cl
     await esperar(3500);
     ok(m2.iniciados === 4, '(2) al salir de Proyectos no se piden los 3 restantes (iniciados: ' + m2.iniciados + ')');
 
-    // (3) Firmas caido: la tabla sigue y dice "Sin dato de Firmas" en cada fila
+    // (3) Firmas caido: la tabla sigue y dice "Sin dato de Omega" en cada fila
     modoFirmas = 'caido';
     await esperar(1200);
     const c = await ctx.newPage();
@@ -108,7 +108,7 @@ const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_cl
     await c.waitForFunction(() => document.querySelectorAll('.sv-etapas__sin-dato').length === 7, null, { timeout: 15000 });
     ok(await c.locator('table.sv-tabla tbody tr').count() === 7, '(3) con Firmas caido la tabla sigue con sus 7 filas');
     ok(!/aprobados/.test(await c.locator('table.sv-tabla').innerText()), '(3) con Firmas caido no se muestra "aprobados"');
-    ok((await c.locator('.sv-etapas__sin-dato').first().innerText()).trim() === 'Sin dato de Firmas', '(3) "Sin dato de Firmas" en cada fila');
+    ok((await c.locator('.sv-etapas__sin-dato').first().innerText()).trim() === 'Sin dato de Omega', '(3) "Sin dato de Omega" en cada fila');
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { firmasSrv.close(); } catch (_) {}

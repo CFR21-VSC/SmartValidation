@@ -6,7 +6,7 @@
 <script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <title>Dashboard — Omega</title>
 <link rel="icon" type="image/svg+xml" href="img/omega-icono.svg">
-<link rel="stylesheet" href="css/base.css?v=20261224a">
+<link rel="stylesheet" href="css/base.css?v=20261224b">
 <!-- Fuente para la vista previa web de la firma cursiva (2026-09-23) -- el PDF usa la
      misma tipografía embebida como TTF en lib/vfs_fonts.js, esto es solo para que la
      previsualización en pantalla se vea igual mientras la persona tipea. -->
@@ -246,7 +246,7 @@
 <!-- Modal: Enviar corrección a Validación (dirección inversa del bridge) -->
 <div class="rf-modal-backdrop" id="push-validacion-backdrop" style="display:none;">
     <div class="rf-modal" style="width:min(640px, 92vw);">
-        <h3 id="push-validacion-title">Enviar corrección a Validación</h3>
+        <h3 id="push-validacion-title">Enviar corrección a Alfa</h3>
         <div id="push-validacion-body">
             <div class="rf-empty">Validando coherencia…</div>
         </div>
@@ -1099,7 +1099,7 @@ function renderDocumentsTable() {
             if (!sealed && currentProjectStatus() === 'active') {
                 // Con la revisión cerrada el servidor rechaza reemplazar el contenido (409): no se ofrece.
                 if (!doc.review_closed_at) actions += ` <button class="rf-btn-secondary replace-doc-btn" data-doctype="${escHtml(doc.doc_type)}">🔁 Reemplazar</button>`;
-                actions += ` <button class="rf-btn-secondary push-validacion-btn" data-doctype="${escHtml(doc.doc_type)}">📤 Enviar a Validación</button>`;
+                actions += ` <button class="rf-btn-secondary push-validacion-btn" data-doctype="${escHtml(doc.doc_type)}">📤 Enviar a Alfa</button>`;
                 actions += ` <button class="rf-btn-danger delete-doc-btn" data-doctype="${escHtml(doc.doc_type)}">Eliminar</button>`;
             }
         }
@@ -1606,7 +1606,7 @@ function renderIssuesList(issues) {
 
 async function pushToValidacion(docType) {
     pushValidacionDocType = docType;
-    document.getElementById('push-validacion-title').textContent = `Enviar corrección de ${docType} a Validación`;
+    document.getElementById('push-validacion-title').textContent = `Enviar corrección de ${docType} a Alfa`;
     document.getElementById('push-validacion-body').innerHTML = '<div class="rf-empty">Validando coherencia…</div>';
     document.getElementById('push-validacion-confirm').style.display = 'none';
     document.getElementById('push-validacion-backdrop').style.display = 'flex';
@@ -1627,7 +1627,7 @@ async function doPushToValidacion(docType, confirmed) {
     if (status === 200 && data.ok) {
         bodyEl.innerHTML = '<div style="color:var(--success); font-weight:600;">✓ Enviado y aplicado en Alfa.</div>'
             + renderIssuesList(data.issues);
-        showToast('Corrección enviada a Validación');
+        showToast('Corrección enviada a Alfa');
         return;
     }
 

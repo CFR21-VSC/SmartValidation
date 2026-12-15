@@ -317,7 +317,7 @@ async function api(base, cookie, pid, cuerpo) {
     await A.esperar(1600);
     await a.locator('.sv-ficha-acciones button', { hasText: 'Actualizar' }).click();
     await a.locator('.sv-ficha-acciones button', { hasText: 'Confirmar estado vigente' }).waitFor({ timeout: 15000 });
-    ok(true, '(estado) con el VSR sellado en Firmas aparece «Confirmar estado vigente»');
+    ok(true, '(estado) con el VSR sellado en Omega aparece «Confirmar estado vigente»');
     s.firmas.modo = 'caido';
     await A.esperar(1600);
     await a.locator('.sv-ficha-acciones button', { hasText: 'Actualizar' }).click();
@@ -331,15 +331,15 @@ async function api(base, cookie, pid, cuerpo) {
     // 409 simulado: el servidor dice que el VSR ya no está sellado; el estado mostrado no cambia
     await a.route('**/api/projects/' + P1 + '/ficha', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
-      return route.fulfill({ status: 409, json: { ok: false, reason: 'vsr_no_sellado', campo: 'confirmar_estado', error: 'El informe de validación todavía no está aprobado en Firmas.' } });
+      return route.fulfill({ status: 409, json: { ok: false, reason: 'vsr_no_sellado', campo: 'confirmar_estado', error: 'El informe de validación todavía no está aprobado en Omega.' } });
     });
     await a.locator('.sv-ficha-acciones button', { hasText: 'Confirmar estado vigente' }).click();
     await dialogo(a).waitFor();
-    ok((await dialogo(a).innerText()).includes('Firmas informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?'), '(estado) el diálogo pregunta con el texto de Firmas');
+    ok((await dialogo(a).innerText()).includes('Omega informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?'), '(estado) el diálogo pregunta con el texto de Omega');
     await dialogo(a).locator('textarea').fill(MOTIVO);
     await dialogo(a).locator('button[type="submit"]').click();
     await dialogo(a).locator('.sv-aviso--error').waitFor({ state: 'visible' });
-    ok((await dialogo(a).locator('.sv-aviso--error').innerText()).includes('todavía no está aprobado en Firmas') && (await a.locator('.sv-ficha-sello').innerText()).toLowerCase().includes('en validación'), '(estado) 409 vsr_no_sellado: aviso en español y el estado mostrado no cambia');
+    ok((await dialogo(a).locator('.sv-aviso--error').innerText()).includes('todavía no está aprobado en Omega') && (await a.locator('.sv-ficha-sello').innerText()).toLowerCase().includes('en validación'), '(estado) 409 vsr_no_sellado: aviso en español y el estado mostrado no cambia');
     await a.unroute('**/api/projects/' + P1 + '/ficha');
     await dialogo(a).locator('button[type="submit"]').click();
     await dialogo(a).waitFor({ state: 'detached', timeout: 15000 });

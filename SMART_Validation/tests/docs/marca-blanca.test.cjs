@@ -127,7 +127,7 @@ async function correr(raiz, nombre) {
       const dbl = await defin(true), dnm = await defin(false);
       c.ok(!/Omega|Alfa|Suite de Firmas|SMART Validation/.test(dbl), T('A definicion del libro en marca blanca (prefacio y registro de firmas): no nombra a Omega ni a Alfa'));
       c.ok(/Omega/.test(dnm) && /Alfa/.test(dnm) && !/Suite de Firmas|suite de validación/.test(dnm), T('A definicion del libro normal: el prefacio y el registro nombran a Omega y a Alfa'));
-      c.ok(/"creator":"DRP Assurance Alfa"/.test(dnm) && /"creator":"Validation Suite"/.test(dbl), T('A metadatos del libro: normal DRP Assurance Alfa; marca blanca el valor neutro de siempre'));
+      c.ok(/"creator":"DRP Assurance — Alfa"/.test(dnm) && /"creator":"Validation Suite"/.test(dbl), T('A metadatos del libro: normal DRP Assurance — Alfa; marca blanca el valor neutro de siempre'));
     }
 
     // ============ B. tres formas de activarla dan el mismo libro ============

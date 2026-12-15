@@ -226,7 +226,7 @@ async function publicar(base, cookie, pid, cuerpo) {
     const f = await abrir('adm');
     await abrirFicha(f);
     ok((await ficha(f).innerText()).includes('Sin conexión con Omega: algunos datos pueden estar incompletos'), '(Firmas caído) la ficha abre con el aviso');
-    ok((await area(f, 'documentos').innerText()).includes('Sin dato de Firmas'), '(Firmas caído) los documentos dicen "Sin dato de Firmas", nunca aprobado');
+    ok((await area(f, 'documentos').innerText()).includes('Sin dato de Omega'), '(Firmas caído) los documentos dicen "Sin dato de Omega", nunca aprobado');
     await f.context().close();
     s.firmas.modo = 'ok';
     await A.esperar(1500);

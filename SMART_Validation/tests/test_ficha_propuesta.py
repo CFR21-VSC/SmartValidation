@@ -178,7 +178,7 @@ def test_tabla_de_documentos_con_firmantes_y_estado():
 
 def test_estado_propuesto_vigente_solo_con_un_vsr_aprobado():
     uno = armar_propuesta(entrada(documentos=[doc("VSR", "VSR-1", None)], firmas=firmas(sealed_at="2026-03-14T00:00:00+00:00", VSR="aprobado")))
-    assert uno["estado_propuesto"] == {"valor": "vigente", "ref": "VSR sellado en Firmas el 2026-03-14T00:00:00+00:00"}
+    assert uno["estado_propuesto"] == {"valor": "vigente", "ref": "VSR sellado en Omega el 2026-03-14T00:00:00+00:00"}
     assert uno["ficha"]["areas"]["mantenimiento"]["estado_validado"]["valor"] == "en_validacion"
     dos = armar_propuesta(entrada(documentos=[doc("VSR", "VSR-1", None), doc("VSR", "VSR-2", None)], firmas=firmas(VSR="aprobado")))
     assert dos["estado_propuesto"] is None and "varios_vsr" in dos["avisos"]

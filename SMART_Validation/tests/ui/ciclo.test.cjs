@@ -99,7 +99,7 @@ const assert = require('assert');
   caso('con firma disponible y sin documentos: "Sin documentos"', () => {
     assert.strictEqual(avanceCiclo({}, F({})).texto, 'Sin documentos');
   });
-  caso('sin dato de Firmas: texto "N documentos generados", sinDatoFirmas, y nada aprobado aunque el estado local diga approved', () => {
+  caso('sin dato de Omega: texto "N documentos generados", sinDatoFirmas, y nada aprobado aunque el estado local diga approved', () => {
     const r = avanceCiclo({ HLRA: 'approved', VP: 'approved', URS: 'draft' }, { disponible: false, documentos: {} });
     assert.strictEqual(r.texto, '3 documentos generados'); assert.strictEqual(r.sinDatoFirmas, true);
     assert.strictEqual(r.aprobados, 0);

@@ -52,7 +52,7 @@ export async function renderPersonal(ctx) {
     el('div', { class: 'sv-cabecera' },
       el('div', { class: 'sv-cabecera__titulos' },
         el('h2', { class: 'sv-subtitulo', tabindex: '-1', id: 'sv-personal-titulo' }, ROTULO_PERSONAL),
-        el('span', { class: 'sv-sub' }, 'Registro derivado: se arma solo con las firmas selladas y los involucrados cargados. No se firma ni se envía a Firmas.')),
+        el('span', { class: 'sv-sub' }, 'Registro derivado: se arma solo con las firmas selladas y los involucrados cargados. No se firma ni se envía a Omega.')),
       el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', id: 'sv-personal-volver', on: { click: () => ctx.alCerrar() } }, 'Volver a la lista')),
     cuerpo);
 
@@ -96,7 +96,7 @@ export async function renderPersonal(ctx) {
           el('td', null, (f.roles || []).join(', ')),
           el('td', { class: 'sv-detalle' }, textoDocumentos(f.documentos))))));
     } else if (datos.disponible !== false) {
-      cuerpo.appendChild(el('p', { class: 'sv-suave' }, 'Todavía no hay firmas selladas en Firmas.'));
+      cuerpo.appendChild(el('p', { class: 'sv-suave' }, 'Todavía no hay firmas selladas en Omega.'));
     }
 
     cuerpo.appendChild(el('h3', { class: 'sv-subtitulo' }, 'Involucrados'));

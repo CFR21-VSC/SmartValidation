@@ -618,7 +618,7 @@ def test_vigente_se_confirma_solo_con_un_vsr_sellado(srv_firmas, firmas):
     g2 = leer(s, pid).json()
     assert g2["estado"]["valor"] == "vigente" and g2["estado"]["propuesta"] is None and g2["estado"]["puede_confirmar"] is False
     org = dato(g2["ficha"], "mantenimiento", "estado_validado")["origen"]
-    assert org["tipo"] == "documento" and org["por"] == "adm_a" and org["ref"].startswith("VSR sellado en Firmas")
+    assert org["tipo"] == "documento" and org["por"] == "adm_a" and org["ref"].startswith("VSR sellado en Omega")
     assert leer(s, pid, "/revisiones").json()["revisiones"][0]["campos_cambiados"] == ["mantenimiento.estado_validado"]
     # una segunda confirmacion no repite nada
     r = _confirmar(s, pid, 2)

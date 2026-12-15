@@ -6,7 +6,7 @@
 <script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <title>Revisión — Omega</title>
 <link rel="icon" type="image/svg+xml" href="img/omega-icono.svg">
-<link rel="stylesheet" href="css/base.css?v=20261224a">
+<link rel="stylesheet" href="css/base.css?v=20261224b">
 <style>
     /* Estilos propios de esta página — todo lo compartido vive en base.css */
     html, body { height: 100%; }
@@ -712,7 +712,7 @@
 
 <div class="rv-shell" id="rv-shell">
     <div class="rv-toolbar">
-        <button class="rf-btn-secondary" id="btn-push-validacion" style="display:none;">📤 Enviar a Validación</button>
+        <button class="rf-btn-secondary" id="btn-push-validacion" style="display:none;">📤 Enviar a Alfa</button>
         <button class="rf-btn-secondary" id="btn-download-final" style="display:none;" title="Baja el mismo PDF que se ve en pantalla: el documento final, sellado y con las firmas">⬇️ Descargar documento firmado</button>
         <button class="rf-btn-secondary" id="btn-download-original" style="display:none;" title="Archivo adjuntado en el momento de sellar, cuya huella consta en el registro. En documentos sellados antes de una corrección puede mostrar «Borrador» o «Sin vínculo de conformidad»; el documento final es el de «Descargar documento firmado».">📎 Descargar PDF registrado al sellar</button>
         <button class="rf-btn-secondary" id="btn-reopen-document" style="display:none;">🔓 Reabrir para editar</button>
@@ -809,7 +809,7 @@
 <!-- Modal: Enviar corrección a Validación (dirección inversa del bridge) -->
 <div class="rf-modal-backdrop" id="push-validacion-backdrop" style="display:none;">
     <div class="rf-modal" style="width:min(640px, 92vw);">
-        <h3>Enviar corrección a Validación</h3>
+        <h3>Enviar corrección a Alfa</h3>
         <div id="push-validacion-body">
             <div class="rf-empty">Validando coherencia…</div>
         </div>
@@ -1029,7 +1029,7 @@ async function doPushToValidacion(confirmed) {
     if (status === 200 && data.ok) {
         bodyEl.innerHTML = '<div style="color:var(--success); font-weight:600;">✓ Enviado y aplicado en Alfa.</div>'
             + renderIssuesList(data.issues);
-        showToast('Corrección enviada a Validación');
+        showToast('Corrección enviada a Alfa');
         return;
     }
 

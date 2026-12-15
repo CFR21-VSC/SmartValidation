@@ -72,10 +72,10 @@ const T0 = Math.floor(Date.now() / 1000) - 86400;
     const cd = tarjeta('Documentos del ciclo');
     ok(await cifra(cd, 'Borrador') === '1' && await cifra(cd, 'En revisión') === '1' && await cifra(cd, 'En aprobación') === '1' && await cifra(cd, 'Aprobado') === '1',
       '(documentos) Borrador 1, En revisión 1, En aprobación 1, Aprobado 1 (los anexos no cuentan en el ciclo)');
-    ok(await cifra(cd, 'Sin dato de Firmas') === '2', '(documentos) las dos URS aparecen como "Sin dato de Firmas"');
+    ok(await cifra(cd, 'Sin dato de Omega') === '2', '(documentos) las dos URS aparecen como "Sin dato de Omega"');
     const tipos = await cd.locator('li.sv-tipo-item').allInnerTexts();
     ok(tipos.length === 20 && tipos[0].startsWith('HLRA') && tipos[2].startsWith('URS') && tipos[19].startsWith('VSR'), '(documentos) lista corta de 20 tipos en orden oficial');
-    ok(/HLRA\s+Aprobado/.test(tipos[0]) && /DS\s+Sin crear/.test(tipos[4]) && /URS\s+Sin dato de Firmas/.test(tipos[2]), '(documentos) cada tipo con su estado en texto: ' + tipos.slice(0, 5).map(s => s.replace(/\s+/g, ' ')).join(' | '));
+    ok(/HLRA\s+Aprobado/.test(tipos[0]) && /DS\s+Sin crear/.test(tipos[4]) && /URS\s+Sin dato de Omega/.test(tipos[2]), '(documentos) cada tipo con su estado en texto: ' + tipos.slice(0, 5).map(s => s.replace(/\s+/g, ' ')).join(' | '));
     ok((await cd.getByRole('link', { name: 'Ver documentos' }).getAttribute('href')) === '#proyecto/' + P1 + '/documentos', '(documentos) enlace "Ver documentos"');
 
     // Ejecucion
@@ -117,7 +117,7 @@ const T0 = Math.floor(Date.now() / 1000) - 86400;
     await p.getByText('Sin conexión con Omega').waitFor({ timeout: 15000 });
     ok(true, '(firmas caído) la tarjeta Firmas dice "Sin conexión con Omega"');
     ok(!(await tarjeta('Documentos del ciclo').innerText()).includes('Aprobado'), '(firmas caído) los documentos no afirman aprobaciones');
-    ok((await tarjeta('Documentos del ciclo').innerText()).includes('Sin dato de Firmas'), '(firmas caído) la tarjeta de documentos lo reconoce');
+    ok((await tarjeta('Documentos del ciclo').innerText()).includes('Sin dato de Omega'), '(firmas caído) la tarjeta de documentos lo reconoce');
     s1.firmas.modo = 'ok';
 
     // error general y reintento

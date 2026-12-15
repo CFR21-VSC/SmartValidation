@@ -171,7 +171,7 @@ export const AVISOS = {
   varios_vsr: 'Hay más de un informe de cierre (VSR) en el proyecto: no se propone el estado vigente hasta que quede uno solo.',
   varios_hlra: 'Hay más de una evaluación de riesgo de alto nivel (HLRA): no se tomó la criticidad de ninguna.',
   varios_urs: 'Hay más de un documento de requisitos de usuario (URS): no se tomaron los roles de usuarios de ninguno.',
-  vsr_ya_no_sellado: 'El informe de cierre (VSR) ya no figura como aprobado en Firmas. Revisá el estado validado.'
+  vsr_ya_no_sellado: 'El informe de cierre (VSR) ya no figura como aprobado en Omega. Revisá el estado validado.'
 };
 export const AVISO_PROPUESTA = 'Esta ficha todavía no se guardó. Revisala y guardala para empezar el historial.';
 export const AVISO_CONFLICTO = 'El sistema propone otro valor. Se resuelve al editar.';
@@ -252,7 +252,7 @@ export function filasDeLista(ficha, nombre) {
 }
 
 export const ETIQUETAS_FIRMA = {
-  aprobado: 'Aprobado', en_aprobacion: 'En aprobación', en_revision: 'En revisión', no_enviado: 'No enviado', sin_dato: 'Sin dato de Firmas'
+  aprobado: 'Aprobado', en_aprobacion: 'En aprobación', en_revision: 'En revisión', no_enviado: 'No enviado', sin_dato: 'Sin dato de Omega'
 };
 
 export function etiquetaFirma(valor) {

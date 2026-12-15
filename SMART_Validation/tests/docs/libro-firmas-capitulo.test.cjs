@@ -105,7 +105,7 @@ const firma = (extra) => Object.assign({ doc_type: 'URS', round_status: 'sealed'
     c.ok(/Revisor/.test(cap) && /Aprobador/.test(cap), '4.2 con su rol');
     const plano = todo.replace(/\n/g, ''); c.ok(plano.includes(H1) && plano.includes(H2), '4.2 con la huella completa (no truncada; en la tarjeta va partida en dos renglones)');
     c.ok(!/Sin v.nculo de conformidad|Conformidad vinculada/.test(todo), '4.2 no afirma nada sobre la conformidad (ese dato no viene por este canal)');
-    c.ok(/Firmas no inform. firmas de revisi.n de este documento/.test(todo), '4.2 un documento sin revision informada lo dice como «no informadas», no como inexistentes');
+    c.ok(/Omega no inform. firmas de revisi.n de este documento/.test(todo), '4.2 un documento sin revision informada lo dice como «no informadas», no como inexistentes');
     c.ok(!/No informad/i.test(todo) && !/Hash del PDF sellado/.test(todo), '4.2 el hash del PDF que este canal no informa no se imprime (ni rótulo ni «No informado»)');
 
     // ============ 4.3 pagina 2 real ============
@@ -171,7 +171,23 @@ const firma = (extra) => Object.assign({ doc_type: 'URS', round_status: 'sealed'
     // proyecto sin documentos aprobados: disponible, pero Firmas no informa nada: se dice asi
     const vacio = await armar({ status: 200, body: { ok: true, disponible: true, entries: [] } });
     const tv = await ev((pkg, opts) => window.__textos(window.ValidationSuite.bookBuilder.buildDocDefinition(pkg, Object.assign({}, opts, { tomo: 1 })).content).join('\n'), vacio.pkg, vacio.opts);
-    c.ok(vacio.info.consultado === true && /Firmas no informa documentos aprobados/.test(tv) && !/Firmas no disponibles/.test(tv), '4.5 proyecto sin aprobados: «Firmas no informa documentos aprobados», no «no disponible»');
+    c.ok(vacio.info.consultado === true && /Omega no informa documentos aprobados/.test(tv) && !/Firmas no disponibles/.test(tv), '4.5 proyecto sin aprobados: «Omega no informa documentos aprobados», no «no disponible»');
+
+    // motivos de consultarFirmas: Omega, o la forma neutra en marca blanca (el motivo se imprime en el PDF)
+    const motivos = await ev(async () => {
+      const orig = window.fetch; const VS = window.ValidationSuite; const out = {};
+      try {
+        VS.projects = VS.projects || {}; const gid = VS.projects.getActiveId; VS.projects.getActiveId = () => 'PRJ-1';
+        window.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+        out.normal = (await VS.bookPreview.consultarFirmas(false)).motivo; out.blanca = (await VS.bookPreview.consultarFirmas(true)).motivo;
+        window.fetch = async () => { throw new Error('red'); };
+        out.redNormal = (await VS.bookPreview.consultarFirmas(false)).motivo; out.redBlanca = (await VS.bookPreview.consultarFirmas(true)).motivo;
+        VS.projects.getActiveId = gid;
+      } finally { window.fetch = orig; }
+      return out;
+    });
+    c.ok(/consultar a Omega/.test(motivos.normal) && /consultar a Omega/.test(motivos.redNormal), '4.5 motivos normales: «a Omega»');
+    c.ok(/consultar al sistema de firmas/.test(motivos.blanca) && /consultar al sistema de firmas/.test(motivos.redBlanca) && !/Omega|Firmas/.test(motivos.blanca + motivos.redBlanca), '4.5 motivos en marca blanca: forma neutra');
 
     // ============ 4.6 el Libro 1 de la Suite de Firmas no cambia ============
     const libro1 = await ev(() => {

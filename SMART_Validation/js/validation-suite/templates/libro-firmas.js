@@ -203,6 +203,7 @@
         ctx = ctx || {};
         const bb = VS.bookBuilder;
         const nf = (prep) => bb.nombreFirmas(ctx.marcaBlanca === true, prep);
+        const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
         // Un dato que Firmas no informa no se rellena con un texto: se omite (en una celda de tabla, un guion).
         const SIN = '—';
         const ahora = ctx.ahora || Date.now();
@@ -213,7 +214,7 @@
         if (!info.consultado) {
             secciones.push({
                 tipo: 'libro-firmas-aviso', titulo: 'Firmas no disponibles', nivel: 'no-disponible',
-                texto: 'Firmas no disponibles' + (info.motivo ? ': ' + info.motivo : '') + '. Este libro se generó sin las firmas electrónicas ' + nf('de') + '; no debe leerse como ausencia de firmas. Genere el libro de nuevo cuando Firmas esté disponible.'
+                texto: 'Firmas no disponibles' + (info.motivo ? ': ' + info.motivo : '') + '. Este libro se generó sin las firmas electrónicas ' + nf('de') + '; no debe leerse como ausencia de firmas. Genere el libro de nuevo cuando ' + nf() + ' esté disponible.'
             });
         } else {
             secciones.push({
@@ -244,14 +245,14 @@
                     tipo: 'libro-firmas-documento', titulo: t, tipoDocumento: t, sellado: true,
                     fechaSellado: null, pdfHash: null, jsonHash: jh,
                     firmasRevision: rev, firmasAprobacion: apr,
-                    sinRevisionTexto: 'Firmas no informó firmas de revisión de este documento.',
-                    sinAprobacionTexto: 'Firmas no informó firmas de aprobación de este documento.'
+                    sinRevisionTexto: cap(nf()) + ' no informó firmas de revisión de este documento.',
+                    sinAprobacionTexto: cap(nf()) + ' no informó firmas de aprobación de este documento.'
                 });
             });
             if (Object.keys(porTipo).length === 0) {
                 secciones.push({
                     tipo: 'libro-firmas-aviso', titulo: 'Documentos firmados', 
-                    texto: 'Firmas no informa documentos aprobados (sellados) en este proyecto: ninguno enviado a firmar o aprobado todavía.'
+                    texto: cap(nf()) + ' no informa documentos aprobados (sellados) en este proyecto: ninguno enviado a firmar o aprobado todavía.'
                 });
             }
         }

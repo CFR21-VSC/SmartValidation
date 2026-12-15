@@ -351,7 +351,7 @@ def test_aplicar_acepta_confirmar_estado_en_el_cuerpo_sin_aplicarlo():
 
 def test_confirmar_estado_exige_vsr_sellado_y_un_estado_propuesto():
     ef = efectiva_vacia()
-    ep = {"valor": "vigente", "ref": "VSR sellado en Firmas el 2026-03-14"}
+    ep = {"valor": "vigente", "ref": "VSR sellado en Omega el 2026-03-14"}
     copia = copy.deepcopy(ef)
     nueva = edicion.confirmar_estado(ef, usuario="adm_a", ahora=3.0, vsr_sellado=True, estado_propuesto=ep)
     assert nueva["areas"]["mantenimiento"]["estado_validado"] == {"valor": "vigente", "origen": {"tipo": "documento", "ref": ep["ref"], "por": "adm_a", "en": 3.0}}

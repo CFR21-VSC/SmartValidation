@@ -825,7 +825,7 @@
             ? { text: 'Registro de Firmas — Etapas NCR: firmas por etapa de los reportes de No Conformidad, si los hay.' }
             : { text: 'Registro Maestro de Firmas: matriz consolidada de las firmas electrónicas selladas de los documentos de este PDF.' };
         const libroFirmasBullet = opts.firmasInformadas
-            ? { text: 'Libro de Firmas: primer capítulo de la cascada -- las firmas de revisión y aprobación que informa ' + nombreFirmas(mbPref.activa) + ' para cada documento, con fecha y hora en hora de Argentina y huella; si Firmas no estaba disponible, el capítulo lo dice.' }
+            ? { text: 'Libro de Firmas: primer capítulo de la cascada -- las firmas de revisión y aprobación que informa ' + nombreFirmas(mbPref.activa) + ' para cada documento, con fecha y hora en hora de Argentina y huella; si ' + nombreFirmas(mbPref.activa) + ' no estaba disponible, el capítulo lo dice.' }
             : { text: 'Libro de Firmas: primer capítulo de la cascada -- declaración de conformidad de firma electrónica y firmas de cada documento sellado, con hash completo.' };
 
         let intro, alcance;
@@ -1070,7 +1070,7 @@
     // ====================================================================
     // ÍNDICE MAESTRO
     // ====================================================================
-    function buildMasterIndex(packageDocs, refDoc, info, libro) {
+    function buildMasterIndex(packageDocs, refDoc, info, libro, marcaBlanca) {
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const out = [];
@@ -1125,7 +1125,7 @@
         });
 
         out.push({
-            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha (hora de Argentina) de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas' + (info && info.consultado === false ? ' entre las que informa Firmas (Firmas no disponibles' + (info.motivo ? ': ' + info.motivo : '') + ').' : '.'),
+            text: 'Creación: primer registro del control de cambios o fecha de emisión del documento. Aprobación: fecha (hora de Argentina) de la última firma de aprobación sellada; «Sin aprobar» si el documento no tiene firmas de aprobación selladas' + (info && info.consultado === false ? ' entre las que informa ' + nombreFirmas(marcaBlanca) + ' (Firmas no disponibles' + (info.motivo ? ': ' + info.motivo : '') + ').' : '.'),
             fontSize: T.tamano.tabla, italics: true, color: C.textSoft, alignment: 'justify',
             margin: [0, 0, 0, 0]
         });
@@ -1162,7 +1162,7 @@
         if (!hayRegistroDeFirmas(packageDocs, opts)) return out;
         const motivo = (info && info.motivo) || '';
         const motivoTxt = motivo ? ': ' + motivo : '';
-        const sinFirmasTxt = noDisponible ? 'Firmas no disponibles' + motivoTxt : (informadas ? 'Sin firmas selladas informadas por Firmas' : 'Sin firmas registradas');
+        const sinFirmasTxt = noDisponible ? 'Firmas no disponibles' + motivoTxt : (informadas ? 'Sin firmas selladas informadas ' + nombreFirmas(marcaBlancaDelLibro(packageDocs, opts).activa, 'por') : 'Sin firmas registradas');
 
         out.push(...tituloPreliminar(soloNcr ? 'REGISTRO DE FIRMAS — ETAPAS NCR' : 'REGISTRO MAESTRO DE FIRMAS', 'book-pre-firmas'));
         let intro;
@@ -1405,7 +1405,7 @@
                 else { i = tomo2.indexOf(doc); if (i >= 0) clave = 'aex-' + i; }
                 return clave ? { anchor: 'book-' + clave, pagina: paginaReal[clave] != null ? paginaReal[clave] : null } : null;
             };
-            content.push(...buildMasterIndex(ordenDelLibro, refDoc, opts.firmasInformadas, fuentesLibroFirmas(allDocs)));
+            content.push(...buildMasterIndex(ordenDelLibro, refDoc, opts.firmasInformadas, fuentesLibroFirmas(allDocs), marcaBlanca));
             // 8) Registro maestro de firmas (firmas selladas de los documentos de este PDF)
             content.push(...buildMasterSignatureRegistry(allDocs, opts));
         }
@@ -1582,9 +1582,9 @@
             pageBreakBefore: pageBreakBefore,
             info: {
                 title: 'Libro de Validación' + (pkg.code ? ' — ' + pkg.code : ''),
-                author: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Alfa',
+                author: marcaBlanca ? 'Validation Suite' : 'DRP Assurance — Alfa',
                 subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
-                creator: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Alfa',
+                creator: marcaBlanca ? 'Validation Suite' : 'DRP Assurance — Alfa',
                 producer: marcaBlanca ? 'Validation Suite' : 'DRP Assurance'
             },
             defaultStyle: {

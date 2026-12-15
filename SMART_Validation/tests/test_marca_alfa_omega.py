@@ -26,6 +26,10 @@ EXCEPCIONES = [
     ("suite-revision-firmas/static/js/validation-suite/core/book-builder.js", "Validation Suite",
      "copia del anterior (metadatos neutros en marca blanca)"),
     ("js/pdf-exportacion.js", "Validation Suite", "valor neutro del creator del PDF en marca blanca"),
+    ("js/validation-suite/core/shared-renderers.js", "Suite de Revisión y Firmas",
+     "titulo de los documentos SELLADOS antes del 2026-12-16: se redibuja en vivo y tiene que seguir igual a su PDF registrado"),
+    ("suite-revision-firmas/static/js/validation-suite/core/shared-renderers.js", "Suite de Revisión y Firmas",
+     "copia del anterior (titulo de los sellados anteriores al corte)"),
     ("js/logica-modular.js", "Validation Suite",
      "se refiere al modulo interno window.ValidationSuite (el motor de documentos), no al producto"),
     ("suite-revision-firmas/app/email_resend.py", "SuiteRevisionFirmas",
@@ -89,11 +93,47 @@ def test_no_reaparecen_nombres_viejos():
     for rel in _archivos():
         for texto in _textos(rel):
             for m in VIEJOS.finditer(texto):
-                if any(rel == a and m.group(0) == t for a, t, _ in EXCEPCIONES):
+                if any(rel == a and t in texto[max(0, m.start() - 12):m.end() + 12] for a, t, _ in EXCEPCIONES):
                     continue
                 ini = max(0, m.start() - 40)
                 hallados.append("%s: ...%s..." % (rel, texto[ini:m.end() + 40].replace("\n", " ")))
     assert not hallados, "nombres viejos en textos visibles:\n" + "\n".join(hallados[:40])
+
+
+# El nombre corto «Firmas» cuando es la aplicacion tambien pasa a Omega (y «Validacion» a Alfa en Omega). Solo se tolera cuando habla de
+# las firmas como cosa: el Libro / Registro / Hoja de Firmas, «Firmas no disponibles», titulos de seccion de firmas, etc.
+CORTO = re.compile(
+    r"(?<!Libro de )(?<!Registro Maestro de )(?<!Registro de )(?<!Hoja de )(?<!Nota de )(?<!Matriz de )(?<!Tabla de )"
+    r"\bFirmas\b(?! no disponibles| de (?:revisi|aprobaci)| electr| obtenidas| pendientes| registradas| ejecutivas| internas| —)"
+    r"|\b[Ee]nviar\b[^'\"`<]{0,30}\ba Validaci[oó]n\b|\b[Ee]nviada a Validaci[oó]n\b")
+# (archivo, texto exacto) tolerados: la palabra sola como rotulo de una tarjeta o escala, no como nombre de la aplicacion
+CORTO_OK = [
+    ("ui/screens/resumen.js", "Firmas"),
+    ("js/validation-suite/ui/visual-editor.js", "Firmas"),
+    ("suite-revision-firmas/static/js/validation-suite/ui/visual-editor.js", "Firmas"),
+]
+
+
+def test_el_nombre_corto_de_la_aplicacion_ya_no_aparece():
+    hallados = []
+    for rel in _archivos():
+        if rel in ("server.py", "ficha/propuesta.py") or rel.endswith(".py"):
+            textos = _textos(rel)
+        elif rel.endswith((".js", ".html")):
+            textos = _textos(rel)
+        else:
+            continue
+        for texto in textos:
+            for m in CORTO.finditer(texto):
+                # la palabra suelta entre comillas es un rotulo ('Firmas'), no un nombre de aplicacion
+                antes, despues = texto[max(0, m.start() - 1):m.start()], texto[m.end():m.end() + 1]
+                if any(rel == a and t in texto[max(0, m.start() - 30):m.end() + 12] for a, t, _ in EXCEPCIONES):
+                    continue
+                if antes in ("'", '"') and despues in ("'", '"') and any(rel == a and m.group(0) == t for a, t in CORTO_OK):
+                    continue
+                ini = max(0, m.start() - 40)
+                hallados.append("%s: ...%s..." % (rel, texto[ini:m.end() + 40].replace("\n", " ")))
+    assert not hallados, "nombre corto viejo en textos visibles:\n" + "\n".join(hallados[:60])
 
 
 def test_las_excepciones_siguen_vigentes():

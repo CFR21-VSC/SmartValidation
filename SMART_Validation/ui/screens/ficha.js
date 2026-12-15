@@ -138,7 +138,7 @@ function areaCampos(grupo, extras) {
 function areaDocumentos(datos) {
   const docs = Array.isArray(datos.documentos) ? datos.documentos : [];
   const tablaDocs = docs.length
-    ? tabla(['Código', 'Documento', 'Versión', 'Estado en Firmas', 'Fecha', 'Firmantes'], docs.map((d) => [
+    ? tabla(['Código', 'Documento', 'Versión', 'Estado en Omega', 'Fecha', 'Firmantes'], docs.map((d) => [
       el('td', { class: 'sv-ficha-mono' }, d.codigo || '—'),
       el('td', null, [d.tipo, d.titulo].filter(Boolean).join(' · ') || '—'),
       el('td', { class: 'sv-ficha-mono' }, d.version === null || d.version === undefined ? '—' : String(d.version)),
@@ -165,7 +165,7 @@ function areaMantenimiento(datos) {
       el('dd', { class: 'sv-ficha-fila__dato' },
         el('div', { class: 'sv-ficha-valor' }, etiquetaEstado(estado.valor)),
         lineaOrigen(dato ? dato.origen : null),
-        estado.propuesta ? el('p', { class: 'sv-ficha-nota' }, 'Se propone pasar a «' + etiquetaEstado(estado.propuesta.valor) + '»: ' + (estado.propuesta.ref || 'según Firmas') + '.') : null))),
+        estado.propuesta ? el('p', { class: 'sv-ficha-nota' }, 'Se propone pasar a «' + etiquetaEstado(estado.propuesta.valor) + '»: ' + (estado.propuesta.ref || 'según Omega') + '.') : null))),
     el('p', { class: 'sv-ficha-nota' }, TEXTO_MANTENIMIENTO));
 }
 
@@ -660,7 +660,7 @@ export async function renderFicha(ctx) {
   function dialogoConfirmar() {
     const { area, nodo } = campoMotivo('confirmar');
     abrirDialogo(ctx.vista, {
-      titulo: 'Confirmar estado vigente', intro: 'Firmas informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?',
+      titulo: 'Confirmar estado vigente', intro: 'Omega informa que el informe de cierre está sellado. ¿Confirmás que el sistema queda vigente?',
       campos: [nodo], textoOk: 'Confirmar', primerCampo: area,
       validar: () => (motivoValido(area.value) ? null : MENSAJE_MOTIVO),
       alEnviar: async () => {

@@ -1403,7 +1403,7 @@
         var docCount = Array.isArray(bundle.documents) ? bundle.documents.length : 0;
         if (!confirm('¿Importar "' + projName + '" con ' + docCount + ' documentos?\n\nSe creará como proyecto nuevo en el servidor.' +
             '\n\nEste archivo trae solo documentos del paquete: no incluye pruebas, evidencias ni imágenes.' +
-            '\nLos documentos aprobados entran como borrador (la aprobación vive en Firmas).'))
+            '\nLos documentos aprobados entran como borrador (la aprobación vive en Omega).'))
             return;
         try {
             var resp = await fetch('/api/projects/import', {
