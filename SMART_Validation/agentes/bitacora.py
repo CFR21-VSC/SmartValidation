@@ -6,11 +6,15 @@ tipos que ambos motores entienden. Nunca guarda el texto de la entrada, solo su 
 Las filas anteriores al registro exacto tienen NULL en tokens_cache_escritura, tokens_cache_lectura, modelo_respondio y
 versiones_json: NULL significa «fila anterior al registro exacto», y en ellas tokens_entrada incluye el caché y costo_usd
 se calculó con todo a precio de entrada. Cualquier suma o pantalla que lea estas columnas tiene que tolerar NULL.
+motivo_error: código cerrado de la falla del proveedor (autenticacion, limite, conexion, sdk_ausente, ...) cuando
+resultado = error_proveedor; NULL en las demás corridas y en las anteriores a esta columna. Nunca el mensaje.
 """
 import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+
+from . import proveedor
 
 DECISIONES = ("aceptada", "modificada", "rechazada")
 
@@ -43,7 +47,8 @@ _DDL = """CREATE TABLE IF NOT EXISTS agent_runs (
     tokens_cache_escritura INTEGER,
     tokens_cache_lectura   INTEGER,
     modelo_respondio    TEXT,
-    versiones_json      TEXT
+    versiones_json      TEXT,
+    motivo_error        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_proyecto ON agent_runs(project_id, creado_en)"""
 
@@ -51,10 +56,10 @@ _COLUMNAS = ["id", "agente", "project_id", "usuario", "proveedor", "modelo", "ve
              "entrada_sha256", "entrada_chars", "tokens_entrada", "tokens_salida", "costo_usd", "latencia_ms",
              "intentos", "resultado", "categoria_propuesta", "campos_fallidos", "salida_json", "decision",
              "categoria_final", "decision_usuario", "decision_motivo", "decision_en", "creado_en",
-             "tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json"]
+             "tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json", "motivo_error"]
 
 
-_NUEVAS = ("tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json")
+_NUEVAS = ("tokens_cache_escritura", "tokens_cache_lectura", "modelo_respondio", "versiones_json", "motivo_error")
 _AUSENTES: set = set()   # columnas nuevas que el último crear_tabla de este proceso no encontró (migración incompleta)
 
 
@@ -86,6 +91,10 @@ def _faltantes(db) -> set:
         db.execute("SELECT versiones_json FROM agent_runs LIMIT 0")
     except Exception:
         faltan.add("versiones_json")
+    try:
+        db.execute("SELECT motivo_error FROM agent_runs LIMIT 0")
+    except Exception:
+        faltan.add("motivo_error")
     return faltan
 
 
@@ -115,11 +124,26 @@ def crear_tabla(db) -> None:
             db.execute("ALTER TABLE agent_runs ADD COLUMN versiones_json TEXT")
         except Exception:
             pass
+    if "motivo_error" in faltan:
+        try:
+            db.execute("ALTER TABLE agent_runs ADD COLUMN motivo_error TEXT")
+        except Exception:
+            pass
     quedan = _faltantes(db) if faltan else set()
     global _AUSENTES
     _AUSENTES = set(quedan)      # una sola asignacion: un lector concurrente nunca ve el conjunto a medias
     if quedan:
         print("[AGENTES] migración de agent_runs incompleta")
+
+
+def motivo_de(salida) -> str | None:
+    """Código cerrado de la falla del proveedor (nunca el mensaje): solo si el resultado es error_proveedor. Un código que
+    no está en la lista cerrada del proveedor se guarda como «otro»."""
+    if not isinstance(salida, dict) or salida.get("resultado") != "error_proveedor":
+        return None
+    error = salida.get("error")
+    codigo = error.get("codigo") if isinstance(error, dict) else None
+    return codigo if isinstance(codigo, str) and codigo in proveedor.MENSAJES else "otro"
 
 
 def salida_entrada_invalida(campo: str, mensaje: str) -> dict:
@@ -149,6 +173,7 @@ def registrar(db, *, agente: str, project_id: str, usuario: str, entrada: str, s
         int(uso.get("tokens_cache_escritura") or 0), int(uso.get("tokens_cache_lectura") or 0),
         uso.get("modelo_respondio"),
         json.dumps(uso["versiones"], ensure_ascii=False) if uso.get("versiones") else None,
+        motivo_de(salida),
     ]
     columnas = _activas()
     por_nombre = dict(zip(_COLUMNAS, valores))

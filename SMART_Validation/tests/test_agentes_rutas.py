@@ -408,6 +408,13 @@ def test_error_del_proveedor_502_generico_y_el_codigo_queda_en_la_bitacora(srv_p
     assert "limite" not in r.text.lower() and "proveedor" not in r.json()["error"].lower().replace("servicio de ia", "")
     f = fila_corrida(srv_proveedor, r.json()["corrida_id"])
     assert f["resultado"] == "error_proveedor" and json.loads(f["campos_fallidos"]) == []
+    assert f["motivo_error"] == "limite"
+    ev = [e for e in auditoria(srv_proveedor, "agente_corrida", P1) if r.json()["corrida_id"] in e["detail"]]
+    assert ev and "motivo: limite" in ev[0]["detail"]
+    ls = listar(srv_proveedor, P1).json()["corridas"]
+    assert [c["motivo_error"] for c in ls if c["id"] == r.json()["corrida_id"]] == ["limite"]
+    uno = ses(srv_proveedor, "adm_a").get(f"{srv_proveedor.base}/api/projects/{P1}/agentes/corridas/{r.json()['corrida_id']}", timeout=15).json()
+    assert uno["corrida"]["motivo_error"] == "limite"
 
 
 def test_sin_clave_503_generico_y_corrida_registrada_como_error(srv_sin_clave):
@@ -415,7 +422,9 @@ def test_sin_clave_503_generico_y_corrida_registrada_como_error(srv_sin_clave):
     assert r.status_code == 503 and r.json()["ok"] is False
     assert "clave" not in r.text.lower() and "sin_clave" not in r.text
     f = fila_corrida(srv_sin_clave, r.json()["corrida_id"])
-    assert f["resultado"] == "error_proveedor" and f["tokens_entrada"] == 0
+    assert f["resultado"] == "error_proveedor" and f["tokens_entrada"] == 0 and f["motivo_error"] == "sin_clave"
+    ev = [e for e in auditoria(srv_sin_clave, "agente_corrida", P1) if r.json()["corrida_id"] in e["detail"]]
+    assert ev and "motivo: sin_clave" in ev[0]["detail"]
 
 
 def contadores(s):
