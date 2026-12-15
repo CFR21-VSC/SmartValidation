@@ -232,9 +232,9 @@ def test_base_vieja_se_migra_sin_perder_filas(tmp_path):
                 "VALUES ('v1', 'clasificador_gamp', 'P1', 130, 0.01, '2026-01-01T00:00:00.000000Z')")
     cuenta = _DbConAlterFallido(con, "nunca_coincide")
     bitacora.crear_tabla(cuenta)
-    assert cuenta.altas == 4
+    assert cuenta.altas == 5
     bitacora.crear_tabla(cuenta)   # idempotente: no repite ningún ALTER
-    assert cuenta.altas == 4
+    assert cuenta.altas == 5
     vieja = bitacora.obtener(con, "v1")
     assert vieja["tokens_entrada"] == 130 and vieja["costo_usd"] == 0.01
     assert vieja["tokens_cache_escritura"] is None and vieja["tokens_cache_lectura"] is None
@@ -306,3 +306,70 @@ def test_migracion_incompleta_no_rompe_registrar_obtener_ni_listar(tmp_path, _si
     bitacora.crear_tabla(con)   # al arrancar de nuevo con permisos, se recalcula y vuelven todas
     assert bitacora._AUSENTES == set()
     con.close()
+
+
+# ------------------------------------------------------------------ motivo de la falla del proveedor (código cerrado)
+from agentes import clasificador_gamp, lector_descripcion, proveedor  # noqa: E402
+
+
+@pytest.mark.parametrize("codigo", sorted(proveedor.MENSAJES))
+@pytest.mark.parametrize("agente", ["clasificador_gamp", "lector_descripcion"])
+def test_motivo_error_guarda_el_codigo_cerrado(db, agente, codigo):
+    salida = _salida(resultado="error_proveedor", categoria=None)
+    salida["error"] = {"codigo": codigo, "mensaje": "TEXTO-SENSIBLE-777", "campos_fallidos": []}
+    cid = bitacora.registrar(db, agente=agente, project_id="P1", usuario="u", entrada="x", salida=salida)
+    assert bitacora.obtener(db, cid)["motivo_error"] == codigo
+    assert bitacora.listar(db, "P1")[0]["motivo_error"] == codigo
+    volcado = json.dumps([dict(r) for r in db.execute("SELECT * FROM agent_runs")], default=str)
+    assert "TEXTO-SENSIBLE-777" not in volcado
+
+
+@pytest.mark.parametrize("codigo", ["sk-ant-secreto", "", None, 7, "LIMITE", {"x": 1}])
+def test_motivo_error_desconocido_se_guarda_como_otro(db, codigo):
+    salida = _salida(resultado="error_proveedor", categoria=None)
+    salida["error"] = {"codigo": codigo, "mensaje": "m", "campos_fallidos": []}
+    cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x", salida=salida)
+    assert bitacora.obtener(db, cid)["motivo_error"] == "otro"
+    assert "sk-ant-secreto" not in json.dumps([dict(r) for r in db.execute("SELECT * FROM agent_runs")], default=str)
+
+
+def test_motivo_error_es_none_si_no_es_error_del_proveedor(db):
+    for res in ("propuesta", "error_contrato", "error_entrada", "error_interno"):
+        salida = _salida(resultado=res)
+        salida["error"] = {"codigo": "limite", "mensaje": "m", "campos_fallidos": []}
+        cid = bitacora.registrar(db, agente="clasificador_gamp", project_id="P1", usuario="u", entrada="x", salida=salida)
+        assert bitacora.obtener(db, cid)["motivo_error"] is None
+
+
+def test_base_vieja_motivo_error_queda_en_null_y_no_se_repite_el_alter(tmp_path):
+    con = _abrir(str(tmp_path / "vieja2.db"))
+    con.execute(_DDL_VIEJO)
+    con.execute("INSERT INTO agent_runs (id, agente, project_id, creado_en) VALUES ('v1', 'clasificador_gamp', 'P1', '2026-01-01T00:00:00.000000Z')")
+    bitacora.crear_tabla(con)
+    bitacora.crear_tabla(con)   # segundo proceso: el sondeo ve la columna y no repite
+    assert bitacora.obtener(con, "v1")["motivo_error"] is None
+    con.close()
+
+
+class _ProvFalla:
+    def __init__(self, exc):
+        self.exc = exc
+
+    def pedir(self, **kw):
+        raise self.exc
+
+
+@pytest.mark.parametrize("codigo", sorted(proveedor.MENSAJES))
+def test_los_dos_agentes_propagan_el_codigo_y_no_filtran_el_mensaje(db, codigo, capsys):
+    exc = proveedor.ErrorProveedor(codigo, "sk-ant-SECRETO-999 texto del manual")
+    g = clasificador_gamp.clasificar("Sistema de gestión de muestras para un laboratorio de ejemplo, con tablero y reportes diarios. " * 4,
+                                     _ProvFalla(exc))
+    paginas = [{"n": 1, "texto": "El sistema Aurora permite registrar muestras en el laboratorio de ejemplo."}]
+    r = lector_descripcion.proponer("LIB-1", paginas, _ProvFalla(exc), version_reduccion={})
+    for agente, salida in (("clasificador_gamp", g), ("lector_descripcion", r)):
+        assert salida["resultado"] == "error_proveedor" and salida["error"]["codigo"] == codigo
+        cid = bitacora.registrar(db, agente=agente, project_id="P1", usuario="u", entrada="x", salida=salida)
+        assert bitacora.obtener(db, cid)["motivo_error"] == codigo
+    assert "SECRETO" not in json.dumps([dict(r) for r in db.execute("SELECT * FROM agent_runs")], default=str)
+    cap = capsys.readouterr()
+    assert "SECRETO" not in cap.out + cap.err

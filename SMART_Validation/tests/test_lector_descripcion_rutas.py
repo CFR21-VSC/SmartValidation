@@ -422,6 +422,9 @@ def test_error_del_proveedor_cuenta_y_no_guarda_propuesta(srv_error):
     f = sql(s, "SELECT estado, costo_usd, salida_json, corrida_id FROM lector_lecturas WHERE project_id = ?", (pid,))
     assert len(f) == 1 and f[0]["estado"] == "fallida" and f[0]["salida_json"] is None and f[0]["corrida_id"] == j["corrida_id"]
     assert corridas_del_lector(s, pid)[0]["resultado"] == "error_proveedor"
+    assert corridas_del_lector(s, pid)[0]["motivo_error"] == "conexion"
+    ev = sql(s, "SELECT detail FROM audit_events WHERE action = 'agente_corrida' AND project_id = ?", (pid,))
+    assert ev and "motivo: conexion" in ev[0]["detail"]
     assert len(corridas_del_lector(s, pid)) == 1
     # la proxima vez se vuelve a leer (una fallida no se reutiliza ni traba la clave)
     assert proponer(s, pid, doc, cuerpo).status_code == 502

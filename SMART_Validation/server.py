@@ -7599,7 +7599,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             except _ag_proveedor.ErrorProveedor as e:
                 cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto,
                                              salida=_salida_error("error_proveedor", e.codigo, e.mensaje))
-                self._auditar_corrida(db, user, proj_id, cid, "error_proveedor", None, {}, ip)
+                self._auditar_corrida(db, user, proj_id, cid, "error_proveedor", None, {}, ip,
+                                      motivo=_ag_bitacora.motivo_de(_salida_error("error_proveedor", e.codigo, e.mensaje)))
                 return self._send_json(503, {"ok": False, "error": "Servicio de IA no disponible.", "corrida_id": cid})
         except Exception as e:
             _db_rollback_quiet(db)
@@ -7631,7 +7632,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
             cid = _ag_bitacora.registrar(db, agente=agente, project_id=proj_id, usuario=user.get("u"), entrada=texto, salida=salida)
             self._auditar_corrida(db, user, proj_id, cid, salida.get("resultado"), salida.get("categoria_propuesta"),
-                                  salida.get("uso") or {}, ip)
+                                  salida.get("uso") or {}, ip, motivo=_ag_bitacora.motivo_de(salida))
         except Exception as e:
             _db_rollback_quiet(db)
             print(f"[AGENTES] Error al correr el clasificador: {type(e).__name__}")
@@ -7644,12 +7645,12 @@ class SyncHandler(BaseHTTPRequestHandler):
             return self._send_json(500, {"ok": False, "error": "Error interno al correr el agente.", "corrida_id": cid})
         return self._send_json(200, {"ok": True, "corrida_id": cid, **salida, "textos": _textos_guia_agentes()})
 
-    def _auditar_corrida(self, db, user, proj_id, cid, resultado, categoria, uso, ip):
+    def _auditar_corrida(self, db, user, proj_id, cid, resultado, categoria, uso, ip, motivo=None):
         """Evento `agente_corrida`: que se corrio y cuanto costo. Nunca lleva el texto de la descripcion."""
         vers = uso.get("versiones") or {}
         vi, vg = vers.get("instrucciones") or {}, vers.get("guia") or {}
         if not _auditar(db, user, "agente_corrida", proj_id, None,
-                        f"Corrida {cid} del clasificador GAMP: {resultado}. Categoría propuesta: {categoria or 'ninguna'}. "
+                        f"Corrida {cid} del clasificador GAMP: {resultado}{f' (motivo: {motivo})' if motivo else ''}. Categoría propuesta: {categoria or 'ninguna'}. "
                         f"Modelo: {uso.get('modelo') or '-'} (respondió: {uso.get('modelo_respondio') or '-'}). "
                         f"Tokens entrada/salida/caché escritura/caché lectura: {uso.get('tokens_entrada', 0)}/"
                         f"{uso.get('tokens_salida', 0)}/{uso.get('tokens_cache_escritura', 0)}/{uso.get('tokens_cache_lectura', 0)}. "
@@ -8498,7 +8499,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         vers = uso.get("versiones") or {}
         vi, vv, vr = vers.get("instrucciones") or {}, vers.get("verificacion") or {}, vers.get("reduccion") or {}
         descartadas = sum(n for n in (salida.get("descartadas") or {}).values() if isinstance(n, int))
-        texto = (f"Corrida {cid or '-'} de Reedi (propuesta de descripción {lectura_id}): {salida.get('resultado')}. "
+        texto = (f"Corrida {cid or '-'} de Reedi (propuesta de descripción {lectura_id}): {salida.get('resultado')}"
+                 f"{f' (motivo: {_ag_bitacora.motivo_de(salida)})' if _ag_bitacora.motivo_de(salida) else ''}. "
                  f"Afirmaciones válidas {len(salida.get('afirmaciones') or [])}, descartadas {descartadas}, "
                  f"alertas {len(salida.get('alertas') or [])}. "
                  f"Modelo: {uso.get('modelo') or '-'} (respondió: {uso.get('modelo_respondio') or '-'}). "

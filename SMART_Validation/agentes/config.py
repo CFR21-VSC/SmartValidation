@@ -16,7 +16,9 @@ ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000}
 ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
-CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.5
+# Techo 2,0 (antes 2,5): la primera medición real dio entre 2,0 y 2,9 caracteres por token (con ~55.000 caracteres,
+# 25.511 tokens de entrada contando la caché; con 2,5 el techo daba ~25.000, o sea no era un peor caso).
+CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.0
 TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000}
 # El lector no inicia un segundo intento si ya pasaron tantos segundos (la reserva vence a los 900 s).

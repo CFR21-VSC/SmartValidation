@@ -94,7 +94,7 @@ def test_clave_cambia_con_cada_pieza():
 
 
 def test_techo_cubre_dos_intentos_y_es_mayor_que_el_estimado():
-    assert ll.techo_usd("lector_descripcion", MODELO, 60000) == 2 * config.costo_usd(MODELO, 27000, 8000)
+    assert ll.techo_usd("lector_descripcion", MODELO, 60000) == 2 * config.costo_usd(MODELO, 33000, 8000)
     assert ll.estimado_usd("lector_descripcion", MODELO, 60000) < ll.techo_usd("lector_descripcion", MODELO, 60000)
 
 
