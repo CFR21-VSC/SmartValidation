@@ -221,7 +221,7 @@ def test_no_se_da_acceso_a_superadmin_ni_a_cliente_400(ent):
     r = ent.llamar("sa_u", "POST", f"/admin/users/{ent.ids['sa_u']}/access", {"project_id": P3})
     assert r.status_code == 400 and "superadministrador no trabaja en proyectos" in r.json()["error"], r.text
     r = ent.llamar("sa_u", "POST", f"/admin/users/{ent.ids['cli_a']}/access", {"project_id": P3})
-    assert r.status_code == 400 and "Los clientes no entran a SMART Validation" in r.json()["error"], r.text
+    assert r.status_code == 400 and "Los clientes no entran a Alfa" in r.json()["error"], r.text
     r = ent.llamar("sa_u", "POST", f"/admin/users/{ent.ids['raro_a']}/access", {"project_id": P3})
     assert r.status_code == 400, r.text
     r = ent.llamar("sa_u", "POST", "/admin/users/00000000-0000-4000-8000-000000000000/access", {"project_id": P3})

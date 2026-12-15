@@ -68,7 +68,7 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('resumen de origen sin datos', L.resumenOrigen(null), '0 de 0 datos con fuente');
 
   caso('avisos conocidos en castellano, sin repetir y sin códigos', L.textosDeAvisos(['sin_firmas', 'varios_vsr', 'sin_firmas', 'varios_hlra', 'varios_urs', 'vsr_ya_no_sellado']).length, 5);
-  caso('aviso de Firmas caído', L.textosDeAvisos(['sin_firmas'])[0].startsWith('Sin conexión con la Suite de Firmas'), true);
+  caso('aviso de Firmas caído', L.textosDeAvisos(['sin_firmas'])[0].startsWith('Sin conexión con Omega'), true);
   caso('un aviso desconocido no se muestra', L.textosDeAvisos(['__proto__', 'constructor', 'raro', 5, null]), []);
   caso('los avisos no traen guiones bajos', L.textosDeAvisos(['sin_firmas', 'varios_vsr', 'varios_hlra', 'varios_urs', 'vsr_ya_no_sellado']).some((t) => /_/.test(t)), false);
 

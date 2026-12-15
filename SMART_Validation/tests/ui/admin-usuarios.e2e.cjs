@@ -129,7 +129,7 @@ async function login(base, usuario, clave) {
     ok((await fila(p, 'sup').innerText()).includes('Superadministrador'), '(listar) el superadministrador actual esta marcado');
     ok((await fila(p, 'adm').innerText()).includes('Administrador') && (await fila(p, 'adm').innerText()).includes('Ninguno'), '(listar) admin: rol y cantidad de proyectos "Ninguno" (ya no existe "Todos")');
     ok(!(await p.locator('tbody td').allInnerTexts()).some((t) => /Todos/.test(t)), '(listar) ninguna celda dice "Todos"');
-    ok((await fila(p, 'cli1').innerText()).includes('No entra a SMART Validation') && (await fila(p, 'cli3').innerText()).includes('No entra a SMART Validation'), '(listar) clientes: columna Proyectos dice "No entra a SMART Validation"');
+    ok((await fila(p, 'cli1').innerText()).includes('No entra a Alfa') && (await fila(p, 'cli3').innerText()).includes('No entra a Alfa'), '(listar) clientes: columna Proyectos dice "No entra a SMART Validation"');
     ok((await p.locator('select[aria-label="Filtrar por rol"] option').allInnerTexts()).join('|') === 'Todos los roles|Administrador|Analista|Auditor|Cliente — sin acceso al gestor', '(filtro) el filtro de rol ofrece los tres roles y las cuentas cliente existentes');
     ok((await fila(p, 'aud').innerText()).includes('Suspendido') && (await fila(p, 'aud').innerText()).includes('Auditor'), '(listar) auditor suspendido');
     ok(/Bloqueado hasta \d\d:\d\d/.test(await fila(p, 'cli2').innerText()), '(listar) cliente bloqueado muestra "Bloqueado hasta HH:MM"');

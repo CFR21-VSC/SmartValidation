@@ -475,7 +475,7 @@ def push_to_validacion(
     if result.get("ok"):
         log_system_event(
             user, "corrected_pushed_to_validacion",
-            f"{user['u']} envió una corrección de {doc_type} a la Suite Documental",
+            f"{user['u']} envió una corrección de {doc_type} a Alfa",
             project_id=project_id, doc_type=doc_type,
         )
     return JSONResponse(status_code=result.get("status") or 502, content=result)

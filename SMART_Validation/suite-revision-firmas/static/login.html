@@ -4,14 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>try{if(localStorage.getItem('rf_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
-<title>Ingresar — Suite de Revisión y Firmas</title>
+<title>Ingresar — Omega</title>
+<link rel="icon" type="image/svg+xml" href="img/omega-icono.svg">
 
 <!-- Google Fonts para la splash (Orbitron futurista para el monograma, Montserrat clean para tagline) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Montserrat:wght@300;500;700&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="css/base.css?v=20261207">
+<link rel="stylesheet" href="css/base.css?v=20261224a">
 <style>
     /* ════════════════════════════════════════════════════════════════════
        SPLASH INICIAL — pantalla de presentación (~4.5s, click to skip)
@@ -65,6 +66,7 @@
     }
     .splash-vsc-text {
         opacity: 0;
+        transform-box: fill-box;
         transform-origin: center;
         font-family: 'Orbitron', 'Arial Black', sans-serif;
         font-weight: 900;
@@ -147,6 +149,23 @@
         text-transform: uppercase;
     }
 
+    .splash-subtitulo {
+        font-family: 'Montserrat', sans-serif;
+        font-size: 14px;
+        font-weight: 500;
+        color: rgba(255, 255, 255, 0.9);
+        letter-spacing: 3px;
+        margin: -6px 0 16px;
+    }
+    /* Sin movimiento: todo aparece ya dibujado. */
+    @media (prefers-reduced-motion: reduce) {
+        #splashScreen *, #splashScreen::before, #splashScreen::after { animation: none !important; }
+        #splashScreen .splash-shield-stroke { stroke-dashoffset: 0; }
+        #splashScreen .splash-shield-fill, #splashScreen .splash-vsc-text, #splashScreen .splash-dot,
+        #splashScreen .splash-title-block, #splashScreen .splash-bottom { opacity: 1; }
+        #splashScreen::before, #splashScreen::after { opacity: 0; }
+    }
+
     @keyframes splashDraw { to { stroke-dashoffset: 0; } }
     @keyframes splashFadeIn { from { opacity: 0; } to { opacity: 1; } }
     @keyframes splashLogoIn {
@@ -221,7 +240,7 @@
 
 <div id="splashScreen" onclick="(function(){var s=document.getElementById('splashScreen');if(!s)return;s.classList.add('splash-fade-out');setTimeout(function(){s.classList.add('splash-removed');},650);})();">
     <div class="splash-shield-wrap">
-        <svg class="splash-shield-svg" viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg">
+        <svg class="splash-shield-svg" viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
             <path class="splash-shield-fill"
                   d="M100 18 L172 45 L172 128 Q172 175 100 200 Q28 175 28 128 L28 45 Z"
                   fill="rgba(33, 59, 80, 0.85)" />
@@ -232,11 +251,9 @@
                   stroke-width="3"
                   stroke-linecap="round"
                   stroke-linejoin="round" />
-            <text class="splash-vsc-text"
-                  x="100" y="128"
-                  text-anchor="middle"
-                  font-size="48"
-                  fill="#FFFFFF">SRF</text>
+            <g class="splash-vsc-text"><g transform="translate(48.800 59.200) scale(3.200)">
+                    <path d="M4 27H12V23.500C8 21.500 5.500 18 5.500 13.800C5.500 8.500 10 5 16 5C22 5 26.500 8.500 26.500 13.800C26.500 18 24 21.500 20 23.500V27H28" fill="none" stroke="#FFFFFF" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round" />
+            </g></g>
             <circle class="splash-dot splash-dot-1" cx="65"  cy="165" r="3.5" fill="#C8921A"/>
             <circle class="splash-dot splash-dot-2" cx="100" cy="165" r="3.5" fill="#C8921A"/>
             <circle class="splash-dot splash-dot-3" cx="135" cy="165" r="3.5" fill="#C8921A"/>
@@ -245,7 +262,8 @@
 
     <div class="splash-title-block">
         <div class="splash-brand-small">DRP Assurance</div>
-        <div class="splash-brand-big">Revisión y Firmas</div>
+        <div class="splash-brand-big">Omega</div>
+        <div class="splash-subtitulo">Revisión y firmas</div>
         <div class="splash-tagline">GxP &middot; <strong>Firma Electrónica</strong> &middot; 21 CFR Part 11 &middot; ANMAT 4159</div>
     </div>
 
@@ -359,7 +377,9 @@
 <div class="rf-center-screen">
     <div class="rf-auth-box">
         <div class="rf-card">
-            <h1>Suite de Revisión y Firmas</h1>
+            <div class="rf-card-logo" aria-hidden="true"><svg width="32" height="36" viewBox="0 0 32 36" aria-hidden="true" focusable="false"><path d="M16 2L29 7V19C29 26.500 23.500 31.500 16 34C8.500 31.500 3 26.500 3 19V7Z" fill="none" stroke="#c8921a" stroke-width="2" stroke-linejoin="round"/><g transform="translate(8.300 9.500) scale(.48)"><path d="M4 27H12V23.500C8 21.500 5.500 18 5.500 13.800C5.500 8.500 10 5 16 5C22 5 26.500 8.500 26.500 13.800C26.500 18 24 21.500 20 23.500V27H28" fill="none" stroke="#fff" stroke-width="4.600" stroke-linecap="round" stroke-linejoin="round"/></g></svg></div>
+            <h1>Omega</h1>
+            <div class="rf-card-app">Revisión y firmas</div>
             <div class="rf-subtitle">Ingresá con tu usuario y contraseña para revisar y firmar documentos GxP.</div>
 
             <form id="login-form" novalidate>

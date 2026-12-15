@@ -1,9 +1,9 @@
 @echo off
-title SMART Validation - Servidor Local
+title Alfa - Servidor Local
 cd /d "C:\Users\fjbon\OneDrive\Escritorio\SMART Validation\SMART_Validation"
 
 echo =============================================
-echo  SMART Validation - Servidor de desarrollo
+echo  Alfa - Servidor de desarrollo
 echo =============================================
 echo.
 

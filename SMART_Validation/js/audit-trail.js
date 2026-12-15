@@ -574,10 +574,10 @@ async function exportAuditTrailJSON() {
                 if (typeof ConfigStore !== 'undefined') {
                     var _cfg = ConfigStore.load();
                     if (_cfg.organizacion && _cfg.organizacion.nombre) {
-                        return _cfg.organizacion.nombre + ' — Validation Suite ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '');
+                        return _cfg.organizacion.nombre + ' — Alfa ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '');
                     }
                 }
-                return 'Validation Suite ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v3.0');
+                return 'Alfa ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v3.0');
             })(),
             format: 'GxP Audit Trail JSON',
             readonly: true,

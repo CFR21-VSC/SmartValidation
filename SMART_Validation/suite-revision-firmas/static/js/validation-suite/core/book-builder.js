@@ -376,6 +376,11 @@
         }
         return { activa: false, nombre: '' };
     }
+    // Como se nombra al sistema de firmas en el texto del PDF: Omega, o una forma neutra en marca blanca (que no nombra productos).
+    function nombreFirmas(marcaBlanca, prep) {
+        if (marcaBlanca) return ({ de: 'del', a: 'al', por: 'por el', en: 'en el', con: 'con el' }[prep] || 'el') + ' sistema de firmas';
+        return (prep ? prep + ' ' : '') + 'Omega';
+    }
     function logosDelLibro(branding, marcaBlanca) {
         if (marcaBlanca) return [];
         return branding ? [VS.templateBase.logoPrincipal(), branding.logo] : [VS.templateBase.logoPrincipal()];
@@ -811,6 +816,7 @@
     // El prefacio dice lo que contiene ESTE PDF: libro completo (Tomo I y Tomo II), solo el Tomo I (ciclo) o solo el Tomo II (anexos).
     function buildPreface(tomo1, tomo2, opts) {
         opts = opts || {};
+        const mbPref = marcaBlancaDelLibro((tomo1 || []).concat(tomo2 || []), opts);
         const tb = VS.templateBase;
         const C = tb.VS_COLORS;
         const hayT1 = tomo1.length > 0, hayT2 = tomo2.length > 0;
@@ -819,7 +825,7 @@
             ? { text: 'Registro de Firmas — Etapas NCR: firmas por etapa de los reportes de No Conformidad, si los hay.' }
             : { text: 'Registro Maestro de Firmas: matriz consolidada de las firmas electrónicas selladas de los documentos de este PDF.' };
         const libroFirmasBullet = opts.firmasInformadas
-            ? { text: 'Libro de Firmas: primer capítulo de la cascada -- las firmas de revisión y aprobación que informa la Suite de Firmas para cada documento, con fecha y hora en hora de Argentina y huella; si Firmas no estaba disponible, el capítulo lo dice.' }
+            ? { text: 'Libro de Firmas: primer capítulo de la cascada -- las firmas de revisión y aprobación que informa ' + nombreFirmas(mbPref.activa) + ' para cada documento, con fecha y hora en hora de Argentina y huella; si Firmas no estaba disponible, el capítulo lo dice.' }
             : { text: 'Libro de Firmas: primer capítulo de la cascada -- declaración de conformidad de firma electrónica y firmas de cada documento sellado, con hash completo.' };
 
         let intro, alcance;
@@ -855,7 +861,7 @@
                 fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, margin: [0, 0, 0, 8]
             },
             {
-                text: 'El libro se genera automáticamente desde el paquete documental cargado en el suite de validación, asegurando coherencia entre el contenido individual de cada documento y la consolidación final. Cualquier modificación posterior a documentos del paquete invalida esta compilación y requiere una nueva emisión del libro.',
+                text: 'El libro se genera automáticamente desde el paquete documental cargado en ' + (mbPref.activa ? 'el sistema de validación' : 'Alfa') + ', asegurando coherencia entre el contenido individual de cada documento y la consolidación final. Cualquier modificación posterior a documentos del paquete invalida esta compilación y requiere una nueva emisión del libro.',
                 fontSize: T.tamano.cuerpo, alignment: 'justify', lineHeight: 1.4, italics: true, color: C.textSoft, margin: [0, 0, 0, 16]
             },
             {
@@ -1163,7 +1169,7 @@
         if (soloNcr) {
             intro = 'Firmas internas de las etapas de los reportes de No Conformidad (registro de hallazgo, análisis de causa, plan CAPA, cierre y aprobación). No son las firmas de revisión y aprobación del documento NCR ni de los demás documentos del ciclo: esas figuran en el capítulo «Libro de Firmas».';
         } else if (informadas) {
-            intro = 'Consolidación de las firmas electrónicas selladas que la Suite de Firmas informa para los documentos de este PDF (revisión y aprobación; son las mismas del capítulo «Libro de Firmas») y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y hora (' + ZONA_AR_TEXTO + ') y el comienzo de la huella SHA-256. Un documento sin firmas informadas figura como «' + sinFirmasTxt + '».';
+            intro = 'Consolidación de las firmas electrónicas selladas que ' + nombreFirmas(marcaBlancaDelLibro(packageDocs, opts).activa) + ' informa para los documentos de este PDF (revisión y aprobación; son las mismas del capítulo «Libro de Firmas») y de las etapas de los reportes de No Conformidad. Cada fila vincula una firma con su documento, firmante, rol, fecha y hora (' + ZONA_AR_TEXTO + ') y el comienzo de la huella SHA-256. Un documento sin firmas informadas figura como «' + sinFirmasTxt + '».';
         } else if (noDisponible) {
             intro = 'Firmas no disponibles' + motivoTxt + '. Se listan solo las firmas que traen los propios documentos, si las hay; que un documento no tenga filas acá no significa que no tenga firmas.';
         } else {
@@ -1576,9 +1582,9 @@
             pageBreakBefore: pageBreakBefore,
             info: {
                 title: 'Libro de Validación' + (pkg.code ? ' — ' + pkg.code : ''),
-                author: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Validation Suite',
+                author: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Alfa',
                 subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
-                creator: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Validation Suite',
+                creator: marcaBlanca ? 'Validation Suite' : 'DRP Assurance Alfa',
                 producer: marcaBlanca ? 'Validation Suite' : 'DRP Assurance'
             },
             defaultStyle: {
@@ -1931,6 +1937,8 @@
     // ====================================================================
     // EXPORTS
     // ====================================================================
+    VS.bookBuilder.marcaBlancaDelLibro = marcaBlancaDelLibro;
+    VS.bookBuilder.nombreFirmas = nombreFirmas;
     VS.bookBuilder.generate = generate;
     VS.bookBuilder.buildDocDefinition = buildDocDefinition;
     VS.bookBuilder.stats = stats;

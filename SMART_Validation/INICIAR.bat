@@ -1,9 +1,9 @@
 @echo off
 setlocal enabledelayedexpansion
-title Gestor de Evidencias GxP — DRP Assurance Solutions
+title Alfa — DRP Assurance Solutions
 
 echo ============================================
-echo   Gestor de Evidencias GxP  v1.0.0-beta
+echo   Alfa  v1.0.0-beta
 echo   DRP Assurance Solutions
 echo ============================================
 echo.

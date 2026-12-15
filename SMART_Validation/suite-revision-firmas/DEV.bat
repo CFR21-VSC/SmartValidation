@@ -1,9 +1,9 @@
 @echo off
-title Suite de Revision y Firmas - Servidor Local
+title Omega - Servidor Local
 cd /d "%~dp0"
 
 echo =============================================
-echo  Suite de Revision y Firmas - Servidor dev
+echo  Omega - Servidor dev
 echo =============================================
 echo.
 

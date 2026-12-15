@@ -635,7 +635,7 @@
     //            audit_hash?, json_hash?, username}]. Misma estética que renderFirmasHorizontal
     // (esa función no se toca). Devuelve [] si no hay firmantes.
     // ====================================================================
-    VS.shared.renderSealedSigners = function (signers, tb) {
+    VS.shared.renderSealedSigners = function (signers, tb, data) {
         if (!Array.isArray(signers) || signers.length === 0) return [];
         const C = tb.VS_COLORS;
         const fmt = (t) => {
@@ -664,7 +664,7 @@
             };
         };
         return [
-            ...tb.sectionTitle('Firmas electrónicas (Suite de Revisión y Firmas)'),
+            ...tb.sectionTitle('Firmas electrónicas' + ((data && tb.marcaBlancaDe && tb.marcaBlancaDe(data).activa) ? '' : ' (Omega)')),
             ...signers.map(card)
         ];
     };

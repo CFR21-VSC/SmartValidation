@@ -246,7 +246,7 @@ def test_send_to_firmas_multi_type_409(env):
     assert r.status_code == 409, r.text
     j = r.json()
     assert j["ok"] is False and j["reason"] == "multi_firmas"
-    assert j["error"].startswith("La Suite de Firmas todavía recibe un documento por tipo; «PIQ-MOD02»")
+    assert j["error"].startswith("Omega todavía recibe un documento por tipo; «PIQ-MOD02»")
     assert "otro PIQ en el proyecto" in j["error"] and "solo se puede enviar «PIQ-MOD01»" in j["error"]
     g = requests.get(f"{s.base}/api/projects/{pid}/documents/PIQ/firmas-comments?code=PIQ-MOD02", timeout=20)
     assert g.status_code == 409 and g.json()["reason"] == "multi_firmas"

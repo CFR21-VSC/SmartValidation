@@ -4,8 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>document.documentElement.classList.add('rf-auth-pending');try{if(localStorage.getItem('rf_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
-<title>Dashboard — Suite de Revisión y Firmas</title>
-<link rel="stylesheet" href="css/base.css?v=20261207">
+<title>Dashboard — Omega</title>
+<link rel="icon" type="image/svg+xml" href="img/omega-icono.svg">
+<link rel="stylesheet" href="css/base.css?v=20261224a">
 <!-- Fuente para la vista previa web de la firma cursiva (2026-09-23) -- el PDF usa la
      misma tipografía embebida como TTF en lib/vfs_fonts.js, esto es solo para que la
      previsualización en pantalla se vea igual mientras la persona tipea. -->
@@ -15,7 +16,7 @@
 </head>
 <body>
 <div class="rf-topbar">
-    <div class="rf-brand"><span class="rf-brand-logo" aria-hidden="true">SV</span><span class="rf-brand-text"><span>Revisión y Firmas</span><span class="rf-brand-sub">SMART Validation</span></span></div>
+    <div class="rf-brand"><span class="rf-brand-logo" aria-hidden="true"><svg width="27" height="30" viewBox="0 0 32 36" aria-hidden="true" focusable="false"><path d="M16 2L29 7V19C29 26.500 23.500 31.500 16 34C8.500 31.500 3 26.500 3 19V7Z" fill="none" stroke="#c8921a" stroke-width="2" stroke-linejoin="round"/><g transform="translate(8.300 9.500) scale(.48)"><path d="M4 27H12V23.500C8 21.500 5.500 18 5.500 13.800C5.500 8.500 10 5 16 5C22 5 26.500 8.500 26.500 13.800C26.500 18 24 21.500 20 23.500V27H28" fill="none" stroke="#fff" stroke-width="4.600" stroke-linecap="round" stroke-linejoin="round"/></g></svg></span><span class="rf-brand-text"><span>Omega</span><span class="rf-brand-sub">DRP Assurance</span></span></div>
     <span class="rf-badge" id="user-badge">…</span>
     <div class="rf-spacer"></div>
     <button class="rf-btn-secondary" id="users-link" style="display:none;">Usuarios</button>
@@ -33,7 +34,7 @@
         <h3>Nombre del proyecto</h3>
         <div class="rf-label" style="margin-bottom:12px;">
             El identificador técnico (<code id="rename-project-id"></code>) no cambia — sigue
-            siendo el que usa la Suite Documental para encontrar este proyecto. Esto es solo el
+            siendo el que usa Alfa para encontrar este proyecto. Esto es solo el
             nombre que se muestra acá y del lado del cliente.
         </div>
         <div class="rf-field">
@@ -1624,7 +1625,7 @@ async function doPushToValidacion(docType, confirmed) {
     );
 
     if (status === 200 && data.ok) {
-        bodyEl.innerHTML = '<div style="color:var(--success); font-weight:600;">✓ Enviado y aplicado en la Suite de Validación.</div>'
+        bodyEl.innerHTML = '<div style="color:var(--success); font-weight:600;">✓ Enviado y aplicado en Alfa.</div>'
             + renderIssuesList(data.issues);
         showToast('Corrección enviada a Validación');
         return;

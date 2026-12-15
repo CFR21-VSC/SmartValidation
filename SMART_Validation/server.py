@@ -464,8 +464,8 @@ def _backfill_snapshot_stamp(db):
 ROLES_VALIDOS = ("admin", "analyst", "auditor", "client")
 ROLES_DE_TRABAJO = frozenset({"admin", "analyst", "auditor"})
 ROLES_CON_CLAVE = ROLES_DE_TRABAJO        # usan contrasena; "client" usa PIN
-_MSG_ROL_CLIENTE = ("El rol Cliente ya no se asigna: los clientes no ingresan a SMART Validation "
-                    "(su acceso es por la Suite de Firmas). Elegí admin, analyst o auditor.")
+_MSG_ROL_CLIENTE = ("El rol Cliente ya no se asigna: los clientes no ingresan a Alfa "
+                    "(su acceso es por Omega). Elegí admin, analyst o auditor.")
 TIPOS_PROTOCOLO = frozenset({"PIQ", "POQ", "PPQ", "EVPROT"})
 
 ACCIONES_PROYECTO = frozenset({
@@ -2384,7 +2384,7 @@ def _sesion_de_cliente_rechazada(handler) -> str:
         db.execute("""
             INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
             VALUES (NULL, NULL, ?, 'sesion_cliente_rechazada', ?, ?, ?)
-        """, (usuario, "Sesion de cliente rechazada: las cuentas de cliente no ingresan a SMART Validation",
+        """, (usuario, "Sesion de cliente rechazada: las cuentas de cliente no ingresan a Alfa",
               handler._get_client_ip(), now))
         db.commit()
     return usuario
@@ -2540,15 +2540,15 @@ def _email_html(title: str, body: str, cta_text: str = "", cta_url: str = "") ->
         'style="background:#fff;border-radius:6px;overflow:hidden;'
         'box-shadow:0 2px 8px rgba(0,0,0,.08);">'
         '<tr><td style="background:#1F3C56;padding:20px 28px;">'
-        '<span style="color:#fff;font-size:18px;font-weight:bold;">SMART Validation</span>'
-        '<span style="color:#a0b4c8;font-size:12px;margin-left:12px;">GxP Document Suite</span>'
+        '<span style="color:#fff;font-size:18px;font-weight:bold;">Alfa</span>'
+        '<span style="color:#a0b4c8;font-size:12px;margin-left:12px;">Validación de sistemas</span>'
         '</td></tr>'
         '<tr><td style="padding:28px;">'
         f'<h2 style="color:#1F3C56;margin:0 0 16px 0;">{_html_mod.escape(title)}</h2>'
         f'<div style="color:#333;font-size:14px;line-height:1.6;">{body}</div>'
         f'{cta_block}'
         '<hr style="border:none;border-top:1px solid #e8e8e8;margin:24px 0;">'
-        '<p style="color:#999;font-size:11px;margin:0;">Mensaje automático de SMART Validation. '
+        '<p style="color:#999;font-size:11px;margin:0;">Mensaje automático de Alfa. '
         'No respondas a este correo.</p>'
         '</td></tr></table></td></tr></table></body></html>'
     )
@@ -3554,7 +3554,7 @@ def _multi_firmas_error(db, proj_id: str, doc_type: str, verbo: str = "enviar", 
     extra = (f" Por ahora solo se puede {verbo} «{primero}», el primer {t} del proyecto."
              if code is not None and verbo in ("enviar", "consultar") else "")
     return _doc_err(409, "multi_firmas",
-                    f"La Suite de Firmas todavía recibe un documento por tipo; «{code or codes[0]}» no se puede "
+                    f"Omega todavía recibe un documento por tipo; «{code or codes[0]}» no se puede "
                     f"{verbo} mientras haya otro {t} en el proyecto.{extra}", codes=codes, first=primero)
 
 
@@ -3696,10 +3696,10 @@ def _snapshot_entry_code(db, proj_id: str, t: str, ent: dict):
 def _doc_lock_error(lock: str, label: str):
     if lock == "aprobado":
         return _doc_err(409, "aprobado",
-                        f"«{label}» está aprobado y sellado en la Suite de Firmas. No se puede modificar.")
+                        f"«{label}» está aprobado y sellado en Omega. No se puede modificar.")
     if lock == "sin_dato":
         return _doc_err(503, "firmas_sin_dato",
-                        f"No se pudo confirmar con la Suite de Firmas si «{label}» está aprobado. "
+                        f"No se pudo confirmar con Omega si «{label}» está aprobado. "
                         f"No se guardó; probá de nuevo en unos minutos.")
     return None
 
@@ -3922,7 +3922,7 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
             doc_action = "doc_create" if created else "doc_update"
         via = ""
         if action:
-            via = " vía Suite de Revisión y Firmas"
+            via = " vía Omega"
         elif source == "snapshot":
             via = " vía guardado completo"
         elif source in ("import", "folder"):
@@ -3970,7 +3970,7 @@ def _send_security_alert(subject: str, body_html: str) -> None:
         except Exception:
             pass
     if to:
-        _send_email(to, f"[SMART Validation] {subject}",
+        _send_email(to, f"[Alfa] {subject}",
                     _email_html(subject, body_html))
 
 
@@ -4807,11 +4807,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             db.execute("""
                 INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
                 VALUES (NULL, NULL, ?, 'login_cliente_rechazado', ?, ?, ?)
-            """, (username, "Ingreso rechazado: las cuentas de cliente no ingresan a SMART Validation", ip, now))
+            """, (username, "Ingreso rechazado: las cuentas de cliente no ingresan a Alfa", ip, now))
             db.commit()
             return self._send_json(403, {
                 "ok": False, "code": "cliente_sin_acceso",
-                "error": "Esta cuenta es de cliente y no ingresa a SMART Validation. El acceso de clientes es por la Suite de Firmas.",
+                "error": "Esta cuenta es de cliente y no ingresa a Alfa. El acceso de clientes es por Omega.",
             })
 
         now_login = time.time()
@@ -7282,7 +7282,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         sent = 0
         if _RESEND_API_KEY and recipients:
-            subject = f"[SMART Validation] Desvíos detectados — {project_name}"
+            subject = f"[Alfa] Desvíos detectados — {project_name}"
             for email in recipients:
                 _send_email(email, subject, _email_html(f"Desvíos de ejecución — {project_name}", body))
                 sent += 1
@@ -9413,7 +9413,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         """, (proj_id, doc_type, user.get("u"), "sent_to_firmas",
-              f"Envió '{doc_type}' a la Suite de Firmas", self._get_client_ip(), time.time()))
+              f"Envió '{doc_type}' a Omega", self._get_client_ip(), time.time()))
         db.commit()
         return self._send_json(200, {"ok": True})
 
@@ -10175,7 +10175,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": "El superadministrador no trabaja en proyectos: no necesita acceso."})
             return None
         if target["role"] == "client":
-            self._send_json(400, {"ok": False, "error": "Los clientes no entran a SMART Validation; su acceso se da en la Suite de Firmas."})
+            self._send_json(400, {"ok": False, "error": "Los clientes no entran a Alfa; su acceso se da en Omega."})
             return None
         if target["role"] not in ROLES_DE_TRABAJO:
             self._send_json(400, {"ok": False, "error": "Ese rol no trabaja en proyectos."})
@@ -10604,7 +10604,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not user:
                 if _sesion_de_cliente_rechazada(self):
                     return self._send_json(401, {"ok": False, "code": "cliente_sin_acceso",
-                                                 "error": "Las cuentas de cliente no ingresan a SMART Validation."})
+                                                 "error": "Las cuentas de cliente no ingresan a Alfa."})
                 return self._send_json(401, {"ok": False, "error": "No autenticado"})
             if user.get("__superseded"):
                 return self._send_json(401, {"ok": False, "error": "Sesión reemplazada", "code": "SUPERSEDED"})
@@ -11942,7 +11942,7 @@ def main():
     ip = get_local_ip()
     all_ips = get_all_local_ips()
     print("=" * 60)
-    print("  Gestor de Evidencias GxP - Servidor de sincronizacion")
+    print("  Alfa - Servidor de sincronizacion")
     print("=" * 60)
     print(f"  Acceso local (PC):    http://localhost:{port}")
     print(f"  Acceso LAN (celular): http://{ip}:{port}")

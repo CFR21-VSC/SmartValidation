@@ -5,7 +5,8 @@
     <meta charset="UTF-8">
     <script src="js/embed-mode.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Validation Suite v3.0 | DRP</title>
+    <title>Alfa — Validación de sistemas | DRP Assurance</title>
+    <link rel="icon" type="image/svg+xml" href="/img/alfa-icono.svg">
 
     <!-- Google Fonts para la splash (Orbitron futurista para VSC, Montserrat clean para tagline) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -90,6 +91,7 @@
         }
         .splash-vsc-text {
             opacity: 0;
+            transform-box: fill-box;
             transform-origin: center;
             font-family: 'Orbitron', 'Arial Black', sans-serif;
             font-weight: 900;
@@ -170,6 +172,23 @@
             color: rgba(255, 255, 255, 0.45);
             letter-spacing: 2px;
             text-transform: uppercase;
+        }
+
+        .splash-subtitulo {
+            font-family: 'Montserrat', sans-serif;
+            font-size: 14px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.9);
+            letter-spacing: 3px;
+            margin: -6px 0 16px;
+        }
+        /* Sin movimiento: todo aparece ya dibujado. */
+        @media (prefers-reduced-motion: reduce) {
+            #splashScreen *, #splashScreen::before, #splashScreen::after { animation: none !important; }
+            #splashScreen .splash-shield-stroke { stroke-dashoffset: 0; }
+            #splashScreen .splash-shield-fill, #splashScreen .splash-vsc-text, #splashScreen .splash-dot,
+            #splashScreen .splash-title-block, #splashScreen .splash-bottom { opacity: 1; }
+            #splashScreen::before, #splashScreen::after { opacity: 0; }
         }
 
         @keyframes splashDraw { to { stroke-dashoffset: 0; } }
@@ -268,7 +287,7 @@
 
     <div id="splashScreen" onclick="(function(){var s=document.getElementById('splashScreen');if(!s)return;s.classList.add('splash-fade-out');setTimeout(function(){s.classList.add('splash-removed');},650);})();">
         <div class="splash-shield-wrap">
-            <svg class="splash-shield-svg" viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg">
+            <svg class="splash-shield-svg" viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
                 <!-- Inner fill (aparece después del stroke) -->
                 <path class="splash-shield-fill"
                       d="M100 18 L172 45 L172 128 Q172 175 100 200 Q28 175 28 128 L28 45 Z"
@@ -281,12 +300,10 @@
                       stroke-width="3"
                       stroke-linecap="round"
                       stroke-linejoin="round" />
-                <!-- VSC monograma central (Orbitron via .splash-vsc-text class) -->
-                <text class="splash-vsc-text"
-                      x="100" y="128"
-                      text-anchor="middle"
-                      font-size="52"
-                      fill="#FFFFFF">VSC</text>
+                <!-- Letra alfa central (trazo, no texto; la clase conserva la animacion de entrada) -->
+                <g class="splash-vsc-text"><g transform="translate(48.800 59.200) scale(3.200)">
+                        <path d="M27 6C23 17 18 27 11 27C6 27 4 22 4 16.5C4 11 7 6 11.500 6C18 6 20 17 22 22.500C23 25.500 25 27 28 26" fill="none" stroke="#FFFFFF" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round" />
+                </g></g>
                 <!-- 3 puntos verdes (IQ · OQ · PQ stages) -->
                 <circle class="splash-dot splash-dot-1" cx="65"  cy="165" r="3.5" fill="#C8921A"/>
                 <circle class="splash-dot splash-dot-2" cx="100" cy="165" r="3.5" fill="#C8921A"/>
@@ -296,7 +313,8 @@
 
         <div class="splash-title-block">
             <div class="splash-brand-small" data-config="organizacion.nombre">DRP Assurance</div>
-            <div class="splash-brand-big">Validation Suite</div>
+            <div class="splash-brand-big">Alfa</div>
+            <div class="splash-subtitulo">Validación de sistemas</div>
             <div class="splash-tagline">GxP &middot; <strong>Compliance</strong> &middot; 21 CFR Part 11 &middot; ANMAT 4159</div>
         </div>
 
@@ -430,7 +448,7 @@
     <header class="app-header">
 
         <div class="app-brand">
-            <strong data-config="organizacion.nombre">DRP</strong> VALIDATION SUITE
+            <strong data-config="organizacion.nombre">DRP</strong> ALFA
             <span class="app-version">v3.0</span>
         </div>
 
@@ -443,8 +461,8 @@
             <button class="sys-chip" onclick="openEditProject()" title="Editar datos del proyecto activo — GAMP, cliente, firmantes" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.2);padding:4px 10px;">
                 <span class="sys-chip-label">Editar</span>
             </button>
-            <button class="sys-chip" onclick="openFirmasSuite()" title="Abrir Suite de Revisión y Firmas" style="background:rgba(76,175,80,0.15);border-color:rgba(76,175,80,0.4);padding:4px 12px;gap:5px;">
-                <span class="sys-chip-label" style="color:#A5D6A7;">Suite Firmas</span>
+            <button class="sys-chip" onclick="openFirmasSuite()" title="Abrir Omega (revisión y firmas)" style="background:rgba(76,175,80,0.15);border-color:rgba(76,175,80,0.4);padding:4px 12px;gap:5px;">
+                <span class="sys-chip-label" style="color:#A5D6A7;">Omega</span>
             </button>
             <button class="sys-chip sys-panel-trigger" onclick="toggleSysPanel()" title="Empresa · Sistema · Ejecutor" style="gap:6px;">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:.55;flex-shrink:0;"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
@@ -468,7 +486,7 @@
             </button>
             <button id="btnUserOptions" onclick="toggleUserMenu(event)" title="Menu de usuario" style="display:none; background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#FFF; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:11px;">▾</button>
             <div id="userOptionsMenu" style="display:none; position:fixed; top:42px; right:14px; background:#1F3C56; border:1px solid #405A75; border-radius:5px; padding:6px; min-width:200px; box-shadow:0 4px 16px rgba(0,0,0,0.4); z-index:99000;">
-                <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openFirmasSuite();" class="user-menu-item" id="menuReviewDashboard">Suite de Firmas</button>
+                <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openFirmasSuite();" class="user-menu-item" id="menuReviewDashboard">Omega</button>
                 <button onclick="document.getElementById('userOptionsMenu').style.display='none'; handleLogout();" class="user-menu-item user-menu-item-danger">→ Cerrar sesión</button>
             </div>
         </div>
@@ -1683,12 +1701,12 @@
     <div id="modalLogin" class="modal auth-modal" style="display:none;">
         <div class="auth-card">
             <div class="auth-header">
-                <svg width="44" height="48" viewBox="0 0 200 220" style="margin-bottom: 6px;">
+                <svg width="44" height="48" viewBox="0 0 200 220" style="margin-bottom: 6px;" aria-hidden="true" focusable="false">
                     <path d="M100 10 L180 40 L180 130 Q180 180 100 210 Q20 180 20 130 L20 40 Z" fill="rgba(33,59,80,0.85)" stroke="#C8921A" stroke-width="3"/>
-                    <text x="100" y="128" text-anchor="middle" font-family="Orbitron, Arial Black, sans-serif" font-weight="900" font-size="48" fill="#FFFFFF" letter-spacing="3">VSC</text>
+                    <g transform="translate(48.800 59.200) scale(3.200)"><path d="M27 6C23 17 18 27 11 27C6 27 4 22 4 16.5C4 11 7 6 11.500 6C18 6 20 17 22 22.500C23 25.500 25 27 28 26" fill="none" stroke="#FFFFFF" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/></g>
                 </svg>
-                <div class="auth-title">DRP Validation Suite</div>
-                <div class="auth-subtitle">Acceso al sistema</div>
+                <div class="auth-title">Alfa</div>
+                <div class="auth-subtitle">Validación de sistemas</div>
             </div>
 
             <form class="auth-form" onsubmit="handleLoginSubmit(event)">
@@ -3534,9 +3552,9 @@
                 <!-- Grupo 6: Suite de Revisión y Firmas (bridge) -->
                 <div class="vs-hdr-group">
                     <button id="vsBtnSendFirmas" class="vs-hdr-btn vs-btn-action" onclick="vsSendToFirmas()"
-                        style="display:none;" title="Enviar este documento a la Suite de Revisión y Firmas">Enviar a Firmas</button>
+                        style="display:none;" title="Enviar este documento a Omega">Enviar a Firmas</button>
                     <button id="vsFirmasAviso" class="vs-hdr-btn" onclick="openFirmasSuite()"
-                        style="display:none; background:transparent; border:none; color:#e87a8a; font-size:11px; font-weight:600; cursor:pointer;" title="Abrir la Suite de Revisión y Firmas"></button>
+                        style="display:none; background:transparent; border:none; color:#e87a8a; font-size:11px; font-weight:600; cursor:pointer;" title="Abrir Omega"></button>
                 </div>
 
                 <!-- Spacer + cerrar -->
@@ -3561,12 +3579,12 @@
             <!-- FIRMAS BAR: banner informativo — la firma ya no es por doc sino por rondas en Portal Firmas -->
             <div id="vsSignDocBar" style="display:none; padding:6px 16px; background:#081526; border-bottom:1px solid rgba(200,146,26,0.2); align-items:center; gap:10px; flex-wrap:wrap; font-size:12px;">
                 <span style="font-weight:700; color:#C8921A; font-size:11px;">Este documento tiene sección de firmas.</span>
-                <span style="color:#7A9AB8; font-size:11px;">La revisión y firma se gestionan desde la Suite de Revisión y Firmas.</span>
+                <span style="color:#7A9AB8; font-size:11px;">La revisión y firma se gestionan desde Omega.</span>
                 <span style="margin-left:auto; font-size:10px; color:#3A5A72; font-style:italic;">Compliance 21 CFR Part 11 · hash SHA-256</span>
                 <button type="button"
                     onclick="openFirmasSuite()"
                     style="padding:4px 14px; font-size:11px; font-weight:700; background:#C8921A; color:#0B2341; border:none; border-radius:5px; cursor:pointer;">
-                    Suite Firmas →
+                    Omega →
                 </button>
             </div>
 
@@ -3751,7 +3769,7 @@
                 if (status === 200 && data && data.firmas_url) {
                     window.open(data.firmas_url, '_blank');
                 } else {
-                    alert('No se pudo determinar la URL de la Suite de Firmas (FIRMAS_BASE_URL no configurada en el servidor).');
+                    alert('No se pudo determinar la URL de Omega (FIRMAS_BASE_URL no configurada en el servidor).');
                 }
             };
 
@@ -3787,15 +3805,15 @@
                     const msgs = {
                         multi_firmas: 'No se pudo enviar «' + code + '»: hay más de un documento ' + docType + ' en el proyecto y Firmas todavía maneja uno solo por tipo.' + (r.data.first ? ' Por ahora solo se puede enviar «' + r.data.first + '».' : ''),
                         multi_disabled: 'No se pudo enviar «' + code + '»: este proyecto no admite más de un documento ' + docType + ' en Firmas.',
-                        aprobado: '«' + code + '» está aprobado y sellado en la Suite de Firmas. No se puede modificar.',
-                        firmas_sin_dato: 'No se pudo confirmar con la Suite de Firmas el estado de «' + code + '». Probá de nuevo en unos minutos.',
+                        aprobado: '«' + code + '» está aprobado y sellado en Omega. No se puede modificar.',
+                        firmas_sin_dato: 'No se pudo confirmar con Omega el estado de «' + code + '». Probá de nuevo en unos minutos.',
                         ambiguous: 'No se pudo enviar: hay varios documentos ' + docType + ' y no se pudo elegir uno.',
                         not_found: 'No se pudo enviar «' + code + '»: el servidor no lo tiene guardado.',
                     };
                     note(msgs[reason] || ('No se pudo enviar a Firmas: ' + (r.data.error || 'el servidor rechazó el envío') + '.'));
                     return;
                 }
-                note('«' + code + '» enviado a la Suite de Revisión y Firmas.', 'success');
+                note('«' + code + '» enviado a Omega.', 'success');
                 _vsRefreshFirmasAviso();
             };
 
@@ -3805,7 +3823,7 @@
             function _vsSetFirmasAviso(pending) {
                 const aviso = document.getElementById('vsFirmasAviso');
                 if (!aviso) return;
-                aviso.textContent = pending + (pending === 1 ? ' comentario pendiente' : ' comentarios pendientes') + ' en la Suite de Firmas';
+                aviso.textContent = pending + (pending === 1 ? ' comentario pendiente' : ' comentarios pendientes') + ' en Omega';
                 aviso.style.display = pending ? '' : 'none';
             }
 
@@ -3972,7 +3990,7 @@
          pueda hidratar el snapshot del proyecto activo al localStorage antes
          de que logica-modular llame loadFromStorage() en DOMContentLoaded. -->
     <script src="js/config-store.js"></script>
-    <script src="js/setup-wizard.js"></script>
+    <script src="js/setup-wizard.js?v=20261224a"></script>
     <script>
         // Inyectar versión en todos los elementos .app-version del DOM
         document.querySelectorAll('.app-version').forEach(function(el) {
@@ -3985,7 +4003,7 @@
     <script src="js/doc-store.js"></script>
     <script src="js/project-folder-fs.js"></script>
     <script src="js/projects-manager.js?v=20261220b"></script>
-    <script src="js/logica-modular.js?v=20261214c"></script>
+    <script src="js/logica-modular.js?v=20261224a"></script>
     <script src="js/gestor/desvios.js"></script>
     <script src="js/gestor/dialogos.js?v=20261214a"></script>
     <script src="js/gestor/datos-prueba.js"></script>
@@ -3994,9 +4012,9 @@
     <script src="js/auth-ui.js"></script>
     <!-- El tema de documentos va ANTES: el informe de evidencias toma de ahi colores, letra, portada, encabezado y pie -->
     <script src="js/validation-suite/core/tema-documentos.js?v=20261218a"></script>
-    <script src="js/pdf-exportacion.js?v=20261218a"></script>
+    <script src="js/pdf-exportacion.js?v=20261224a"></script>
     <script src="js/dictamen-confirmacion.js?v=20261208a"></script>
-    <script src="js/audit-trail.js?v=20261207a"></script>
+    <script src="js/audit-trail.js?v=20261224a"></script>
     <script src="js/conclusions-panel.js?v=20261219a"></script>
     <script src="js/agents-panel.js?v=20261223a"></script>
     <script src="js/lector-pdf.js?v=20261221b"></script>
@@ -4004,16 +4022,16 @@
 
     <!-- Validation Suite (modulo nuevo) -->
     <script src="js/validation-suite/core/template-base.js?v=20261218a"></script>
-    <script src="js/validation-suite/core/shared-renderers.js?v=20261216a"></script>
-    <script src="js/validation-suite/core/document-renderer.js?v=20261218b"></script>
+    <script src="js/validation-suite/core/shared-renderers.js?v=20261224a"></script>
+    <script src="js/validation-suite/core/document-renderer.js?v=20261224a"></script>
     <script src="js/validation-suite/core/document-validator.js?v=20261213i"></script>
     <script src="js/validation-suite/core/cross-reference.js"></script>
     <script src="js/validation-suite/core/tracer.js"></script>
     <script src="js/validation-suite/core/matrix-builder.js"></script>
     <script src="js/validation-suite/core/aex-custodia.js?v=20261212a"></script>
-    <script src="js/validation-suite/core/book-builder.js?v=20261218a"></script>
+    <script src="js/validation-suite/core/book-builder.js?v=20261224a"></script>
     <script src="js/validation-suite/core/tomo-iii.js?v=20261212d"></script>
-    <script src="js/validation-suite/core/project-folder.js?v=20261212d"></script>
+    <script src="js/validation-suite/core/project-folder.js?v=20261224a"></script>
     <script src="js/validation-suite/templates/hlra.js?v=20261213a"></script>
     <script src="js/validation-suite/templates/vp.js?v=20261213a"></script>
     <script src="js/validation-suite/templates/urs.js?v=20261213a"></script>
@@ -4038,16 +4056,16 @@
     <script src="js/validation-suite/templates/evprot.js?v=20261213b"></script>
     <script src="js/validation-suite/templates/evir.js?v=20261213b"></script>
     <script src="js/validation-suite/templates/tomo-iii-registro.js"></script>
-    <script src="js/validation-suite/templates/libro-firmas.js?v=20261218a"></script>
+    <script src="js/validation-suite/templates/libro-firmas.js?v=20261224a"></script>
     <script src="js/excel-validator/excel-parser.js"></script>
     <script src="js/excel-validator/spreadsheet-wizard.js"></script>
     <script src="js/validation-suite/ui/ncr-snippets.js"></script>
     <script src="js/validation-suite/ui/book-ui.js"></script>
-    <script src="js/validation-suite/ui/book-preview.js?v=20261215b"></script>
+    <script src="js/validation-suite/ui/book-preview.js?v=20261224a"></script>
     <script src="js/analytics-panel.js"></script>
     <script src="js/validation-suite/ui/diff-versions.js"></script>
     <script src="js/validation-suite/ui/visual-editor.js"></script>
-    <script src="js/validation-suite/ui/suite-ui.js?v=20261219a"></script>
+    <script src="js/validation-suite/ui/suite-ui.js?v=20261224a"></script>
 
 
     <!-- AI Generator -->

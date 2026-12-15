@@ -604,7 +604,7 @@ def test_legacy_approved_status_blocks_put_and_delete(srv):
     antes = _rows(srv, pid)
     r = put(srv, pid, "URS", contrato("URS-DOC", extra="cambio"))
     assert r.status_code == 409 and r.json()["reason"] == "aprobado" and r.json()["ok"] is False
-    assert "«URS-DOC» está aprobado y sellado en la Suite de Firmas" in r.json()["error"]
+    assert "«URS-DOC» está aprobado y sellado en Omega" in r.json()["error"]
     assert "No se puede modificar" in r.json()["error"] and "reabr" not in r.json()["error"]
     r = requests.delete(url(srv, pid, "URS"), timeout=10)
     assert r.status_code == 409 and r.json()["reason"] == "aprobado"
@@ -642,7 +642,7 @@ def test_firmas_down_blocks_only_docs_sent_to_firmas(entorno_firmas):
     antes = _rows(s, pid)
     r = put(s, pid, "URS", contrato("URS-DOC", extra="cambio"))
     assert r.status_code == 503 and r.json()["reason"] == "firmas_sin_dato" and r.json()["ok"] is False
-    assert "No se pudo confirmar con la Suite de Firmas si «URS-DOC» está aprobado" in r.json()["error"]
+    assert "No se pudo confirmar con Omega si «URS-DOC» está aprobado" in r.json()["error"]
     assert "No se guardó" in r.json()["error"]
     assert requests.delete(url(s, pid, "URS"), timeout=10).status_code == 503
     assert _rows(s, pid) == antes
@@ -715,7 +715,7 @@ def test_bridge_wrapper_skips_lock(entorno_firmas):
     assert out["puente"]["ok"] is True and out["puente"]["changed"] is True and out["puente"]["rev"] == 2
     assert json.loads(_rows(s, pid)[0]["json_data"])["secciones"][0]["texto"] == "corregido por Firmas"
     a = _audit(s, pid, "corrected_via_firmas")
-    assert len(a) == 1 and "Suite de Revisión y Firmas" in a[0]["detail"] and a[0]["username"] == "suite-firmas"
+    assert len(a) == 1 and "vía Omega" in a[0]["detail"] and a[0]["username"] == "suite-firmas"
 
 
 def test_multi_disabled_when_server_has_no_multi_support(srv):

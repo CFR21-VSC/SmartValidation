@@ -163,10 +163,6 @@ code, pre, kbd, samp, .rf-mono { font-family: var(--sv-mono); }
     width: 30px;
     height: 30px;
     border-radius: 6px;
-    background: var(--gold);
-    color: var(--navy);
-    font-weight: 600;
-    font-size: 14px;
 }
 .rf-topbar .rf-brand-text { display: flex; flex-direction: column; }
 .rf-topbar .rf-brand-sub {
@@ -321,6 +317,23 @@ code, pre, kbd, samp, .rf-mono { font-family: var(--sv-mono); }
     font-size: 20px;
     margin: 0 0 4px;
     color: var(--text);
+}
+/* Logo de Omega sobre una caja marino fija (se lee igual en tema claro y oscuro). */
+.rf-auth-box .rf-card-logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    border-radius: 14px;
+    background: #0B2341;
+    margin-bottom: 12px;
+}
+.rf-auth-box .rf-card-app {
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 8px;
 }
 .rf-auth-box .rf-subtitle {
     color: var(--text-muted);

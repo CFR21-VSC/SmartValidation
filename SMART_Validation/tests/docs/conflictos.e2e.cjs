@@ -66,7 +66,7 @@ const RUTA_DOCS = /\/api\/projects\/[^/]+\/documents\//;
       await A.keyboard.press('Enter');
       await ventana().waitFor();
       const txt = await ventana().textContent();
-      ok(txt.includes('URS-001') && txt.includes('aprobado y sellado en la Suite de Firmas') && txt.includes('No se reintenta'), '(1a) la lista muestra el documento y por que: ' + txt.slice(0, 160));
+      ok(txt.includes('URS-001') && txt.includes('aprobado y sellado en Omega') && txt.includes('No se reintenta'), '(1a) la lista muestra el documento y por que: ' + txt.slice(0, 160));
       // Escape cierra y devuelve el foco al elemento que abrio la lista
       await A.keyboard.press('Escape');
       await ventana().waitFor({ state: 'detached' });
@@ -205,7 +205,7 @@ const RUTA_DOCS = /\/api\/projects\/[^/]+\/documents\//;
       await A.waitForSelector('#drpDialogOk'); await clic(A.locator('#drpDialogOk'));
       await hasta(async () => (await ventana().textContent()).includes('No se puede modificar'), 5000);
       const v = await ventana().textContent();
-      ok(v.includes('aprobado y sellado en la Suite de Firmas') && !v.includes('reabrir'), '(2d) el texto dice que esta sellado y no manda a reabrir');
+      ok(v.includes('aprobado y sellado en Omega') && !v.includes('reabrir'), '(2d) el texto dice que esta sellado y no manda a reabrir');
       const nombres = await ventana().locator('button').allTextContents();
       ok(!nombres.includes('Guardar la mía encima') && nombres.includes('Quedarme con la versión del servidor') && nombres.includes('Decidir después'), '(2d) "Guardar la mía encima" ya no se ofrece: ' + JSON.stringify(nombres));
       await A.unroute(RUTA_DOCS);

@@ -285,7 +285,7 @@ export async function renderDocumentos(ctx) {
       sig = datos.docs_sig == null ? null : datos.docs_sig;
       hayDatos = true;
       vaciar(avisos);
-      if (!firmaDisponible && docs.length) aviso('Sin conexión con la Suite de Firmas: no se puede afirmar qué documentos están aprobados.', 'atencion');
+      if (!firmaDisponible && docs.length) aviso('Sin conexión con Omega: no se puede afirmar qué documentos están aprobados.', 'atencion');
       pintar();
     } catch (e) {
       if (!ctx.vigente() || (ctx.senal && ctx.senal.aborted)) return;

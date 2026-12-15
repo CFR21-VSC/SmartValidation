@@ -24,6 +24,22 @@ const TITULOS_PROYECTO = {
   libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto'
 };
 
+// Logo de Alfa: la letra griega en trazo blanco dentro del escudo de DRP. Decorativo (el nombre va siempre en texto).
+function logoAlfa() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  for (const [k, v] of Object.entries({ width: '27', height: '30', viewBox: '0 0 32 36', 'aria-hidden': 'true', focusable: 'false' })) svg.setAttribute(k, v);
+  const escudo = document.createElementNS(NS, 'path');
+  for (const [k, v] of Object.entries({ d: 'M16 2L29 7V19C29 26.500 23.500 31.500 16 34C8.500 31.500 3 26.500 3 19V7Z', fill: 'none', stroke: '#c8921a', 'stroke-width': '2', 'stroke-linejoin': 'round' })) escudo.setAttribute(k, v);
+  const g = document.createElementNS(NS, 'g');
+  g.setAttribute('transform', 'translate(8.300 9.500) scale(.48)');
+  const letra = document.createElementNS(NS, 'path');
+  for (const [k, v] of Object.entries({ d: 'M27 6C23 17 18 27 11 27C6 27 4 22 4 16.5C4 11 7 6 11.500 6C18 6 20 17 22 22.500C23 25.500 25 27 28 26', fill: 'none', stroke: '#fff', 'stroke-width': '4.600', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) letra.setAttribute(k, v);
+  g.appendChild(letra);
+  svg.append(escudo, g);
+  return svg;
+}
+
 const marco = document.querySelector('.sv-marco');
 const nav = document.getElementById('sv-nav');
 const principal = document.getElementById('sv-contenido');
@@ -84,9 +100,9 @@ function renderNav(ruta, proyecto) {
   renderMigas(ruta, proyecto);
   vaciar(nav);
   nav.appendChild(el('div', { class: 'sv-nav__marca' },
-    el('div', { class: 'sv-nav__logo', 'aria-hidden': 'true' }, 'SV'),
+    el('div', { class: 'sv-nav__logo', 'aria-hidden': 'true' }, logoAlfa()),
     el('div', { class: 'sv-nav__nombre' },
-      el('span', { class: 'sv-nav__app' }, 'SMART Validation'),
+      el('span', { class: 'sv-nav__app' }, 'Alfa'),
       el('span', { class: 'sv-nav__org' }, 'DRP Assurance'))));
 
   if (ruta.vista === 'proyecto') {
@@ -161,7 +177,7 @@ function mostrarSinAcceso(ruta) {
   vaciar(vista);
   vista.append(
     el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo)),
-    el('div', { class: 'sv-aviso', role: 'note' }, 'Tu cuenta no tiene acceso a SMART Validation.'));
+    el('div', { class: 'sv-aviso', role: 'note' }, 'Tu cuenta no tiene acceso a Alfa.'));
   return titulo;
 }
 
@@ -235,14 +251,14 @@ async function enrutar() {
   }
 
   renderNav(ruta, proyecto);
-  document.title = 'SMART Validation';
+  document.title = 'Alfa';
   const aviso = avisoPendiente;
   avisoPendiente = null;
 
   if (ruta.vista === 'proyectos') {
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = 'Proyectos · SMART Validation';
+    document.title = 'Proyectos · Alfa';
     titulo = await renderProyectos({
       vista, aviso, usuario,
       alCrearProyecto: (id) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: id, seccion: 'accesos' }); },
@@ -255,19 +271,19 @@ async function enrutar() {
     // Pantalla propia del marco.
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = 'Usuarios y accesos · SMART Validation';
+    document.title = 'Usuarios y accesos · Alfa';
     titulo = await renderAdminUsuarios({ vista, usuario, vigente });
   } else if (ruta.vista === 'admin' && ruta.seccion === 'auditoria') {
     // Pantalla propia del marco: registro central del servidor (el local de este navegador sigue en 'auditoria-local').
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = 'Registro de auditoría del servidor · SMART Validation';
+    document.title = 'Registro de auditoría del servidor · Alfa';
     titulo = await renderAdminAuditoria({ vista, vigente });
   } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte' || ruta.seccion === 'auditoria' || ruta.seccion === 'ficha')) {
     // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · SMART Validation';
+    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · Alfa';
     const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx)
       : ruta.seccion === 'ficha' ? await renderFicha(ctx)
@@ -276,7 +292,7 @@ async function enrutar() {
     // Pantallas propias del marco. Documentos puede mostrar la clasica dentro de si misma (modoClasica).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · SMART Validation';
+    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · Alfa';
     const ctx = {
       vista, clasica, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null,
       modoClasica: (activo) => { if (vigente()) principal.classList.toggle('sv-contenido--clasica', activo); },
@@ -291,7 +307,7 @@ async function enrutar() {
     else clave = ruta.vista;
     const def = SECCIONES[clave] || { titulo: 'Sección', acciones: [] };
     principal.classList.toggle('sv-contenido--clasica', !def.sinClasica);
-    document.title = def.titulo + (ruta.vista === 'proyecto' ? tituloProyecto(proyecto) : '') + ' · SMART Validation';
+    document.title = def.titulo + (ruta.vista === 'proyecto' ? tituloProyecto(proyecto) : '') + ' · Alfa';
     let aviso = null;
     if (def.aviso) {
       const d = def.aviso.destino;

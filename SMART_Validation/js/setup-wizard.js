@@ -17,7 +17,7 @@
 
         // Título del documento
         if (org.nombre) {
-            document.title = 'Validation Suite | ' + org.nombre;
+            document.title = 'Alfa | ' + org.nombre;
         }
 
         // Logo en documentos (document-renderer.js usa VS.templateBase)

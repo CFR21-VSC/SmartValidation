@@ -34,7 +34,7 @@ const c = B.contadores('firmantes-render');
     c.ok(a2 === a, '(a2) con _sealedSigners vacio la definicion es identica a la de sin dato');
 
     const b = await render(Object.assign(JSON.parse(JSON.stringify(urs)), { _sealedSigners: [f1, f2] }));
-    c.ok(b.includes('Firmas electrónicas (Suite de Revisión y Firmas)'), '(b) titulo del bloque');
+    c.ok(b.includes('Firmas electrónicas (Omega)'), '(b) titulo del bloque');
     c.ok(b.includes('Ana Aprobadora') && b.includes('Beto Revisor'), '(b) ambos nombres');
     c.ok(b.includes('Ana A.'), '(b) firma en cursiva con signature_name');
     c.ok(b.includes(HASH), '(b) huella completa audit_hash');

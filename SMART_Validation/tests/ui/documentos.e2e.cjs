@@ -193,7 +193,7 @@ async function crearProyecto(base, nombre, sistema) {
     await filas().first().waitFor({ timeout: 15000 });
     const estados = await p.locator('table.sv-tabla tbody tr td:nth-child(4)').allInnerTexts();
     ok(estados.length === 8 && estados.every(t => t.trim() === 'Sin dato de Firmas'), '(firmas caído) todas las filas dicen "Sin dato de Firmas"');
-    ok((await p.locator('.sv-aviso--atencion').innerText()).includes('Sin conexión con la Suite de Firmas'), '(firmas caído) aviso explícito');
+    ok((await p.locator('.sv-aviso--atencion').innerText()).includes('Sin conexión con Omega'), '(firmas caído) aviso explícito');
     ok((await p.locator('.sv-sub').first().innerText()).includes('aprobados: sin dato de Firmas'), '(firmas caído) el contexto no afirma aprobados');
     s1.firmas.modo = 'ok';
 

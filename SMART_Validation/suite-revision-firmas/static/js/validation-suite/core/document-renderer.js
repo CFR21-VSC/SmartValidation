@@ -448,7 +448,7 @@
         //     sin él, la definición pdfMake queda idéntica a la anterior.
         const sealedBlock = (Array.isArray(data._sealedSigners) && data._sealedSigners.length > 0
             && VS.shared && VS.shared.renderSealedSigners)
-            ? VS.shared.renderSealedSigners(data._sealedSigners, tb)
+            ? VS.shared.renderSealedSigners(data._sealedSigners, tb, data)
             : [];
         if (sealedBlock.length) sealedBlock[sealedBlock.length - 1].pageBreak = 'after';
         // 4. Contenido específico del tipo de documento

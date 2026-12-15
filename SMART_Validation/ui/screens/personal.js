@@ -81,7 +81,7 @@ export async function renderPersonal(ctx) {
     const prop = Array.isArray(datos.propuestos) ? datos.propuestos : [];
     if (datos.disponible === false) {
       cuerpo.appendChild(el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note', id: 'sv-personal-sin-firmas' },
-        'Sin conexión con la Suite de Firmas: no se puede confirmar quién firmó.' +
+        'Sin conexión con Omega: no se puede confirmar quién firmó.' +
         (datos.desactualizado && datos.firmantes_a_las
           ? ' Se muestran los firmantes de la última consulta (' + formatearFecha(datos.firmantes_a_las) + '), que pueden estar desactualizados.'
           : ' Por eso no se muestra ningún firmante.')));

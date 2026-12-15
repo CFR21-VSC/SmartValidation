@@ -370,7 +370,7 @@
      *  puente, valida cada entrada y aplica el control de acceso por proyecto; el navegador no habla con Firmas).
      *  { consultado, motivo, entries }. consultado=false (con motivo breve) si no hay proyecto, no hay sesion o permiso, el servidor
      *  no responde o Firmas no esta disponible: el libro lo dice, nunca muestra firmas inventadas ni "sin firmas". */
-    async function consultarFirmas() {
+    async function consultarFirmas(marcaBlanca) {
         const no = (motivo) => ({ consultado: false, motivo: motivo, entries: [] });
         try {
             const pid = VS.projects && VS.projects.getActiveId && VS.projects.getActiveId();
@@ -386,7 +386,7 @@
             if (!r.ok) return no('el servidor no pudo consultar a Firmas');
             const j = await r.json();
             if (!j || j.ok !== true) return no('respuesta no válida del servidor');
-            if (j.disponible === false) return no('la Suite de Firmas no responde o no está configurada');
+            if (j.disponible === false) return no(marcaBlanca ? 'el sistema de firmas no responde o no está configurado' : 'Omega no responde o no está configurada');
             return { consultado: true, motivo: '', entries: Array.isArray(j.entries) ? j.entries : [] };
         } catch (e) {
             return no(e && e.name === 'AbortError' ? 'la consulta a Firmas tardó demasiado' : 'no se pudo consultar a Firmas');
@@ -489,7 +489,8 @@
             // paquete ya trae uno (el de la Suite de Firmas) ni para el Tomo II solo.
             let firmasInformadas;
             if (tomo !== 2 && !pkg.some(d => d.type === 'LIBRO_FIRMAS') && VS.libroFirmas && typeof VS.libroFirmas.armarDocDesdeFirmas === 'function') {
-                firmasInformadas = await consultarFirmas();
+                const mbLibro = VS.bookBuilder.marcaBlancaDelLibro ? VS.bookBuilder.marcaBlancaDelLibro(pkg, {}) : { activa: false };
+                firmasInformadas = await consultarFirmas(mbLibro.activa);
                 const d0 = (pkg.find(d => d && d.data && d.data.package) || {}).data || {};
                 const pk = d0.package || {};
                 const tipos = pkg.map(d => String(d.type || '').toUpperCase());
@@ -497,7 +498,7 @@
                     projectId: (VS.projects && VS.projects.getActiveId && VS.projects.getActiveId()) || '',
                     code: pk.code || '', systemName: pk.systemName || '', client: coverCfg.cliente || pk.client || '',
                     compiladoPor: await usuarioDeLaSesion(), version: coverCfg.version || pk.packageVersion || pk.version || '',
-                    ahora: Date.now(), tipos: tipos
+                    ahora: Date.now(), tipos: tipos, marcaBlanca: mbLibro.activa
                 });
                 pkg = [{ type: 'LIBRO_FIRMAS', title: 'Libro de Firmas', data: capitulo }].concat(pkg);
             }

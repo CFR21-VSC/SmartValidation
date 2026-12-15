@@ -17,7 +17,7 @@ const L = require('./_muestra-libro.cjs');
 const M = require('./_motor-pdf.cjs');
 const c = B.contadores('marca-blanca');
 // «DRP» o «Assurance» como marca; «Computer Software Assurance» es contenido regulatorio del glosario (no es marca).
-const SIN_DRP = /DRP|(?<!Software[ \n])Assurance/i;
+const SIN_DRP = /DRP|(?<!Software[ \n])Assurance|\bAlfa\b|\bOmega\b|SMART Validation/i;
 // Contenido de los documentos de muestra que menciona «DRP» como dato (no como marca): el formato de un codigo de verificacion y la
 // descripcion de la pagina 1 del reporte de un URS. Se quita antes de buscar la marca.
 const sinContenido = (t) => t.replace(/logo\s+DRP\s+Assurance/g, '').replace(/DRP-\S*/g, '');
@@ -111,6 +111,23 @@ async function correr(raiz, nombre) {
         const t = textoDeMarca(v);
         c.ok(!hayMarca(t) && v.img.every(n => n === 0) && /L\s*A\s*B\s*O\s*R\s*A\s*T\s*O\s*R\s*I\s*O/.test(v.t[0]) && /LABORATORIO DE MUESTRA/.test(v.t[v.n - 2] + v.t[v.n - 1]), T('A Libro de Firmas en marca blanca: sin «DRP», sin imagenes, con el nombre en tapa y contratapa'));
       }
+    }
+
+    // Nombres de producto (Alfa / Omega) en el texto del libro y del capitulo de firmas: en marca blanca, la forma neutra; sin ella, Omega y Alfa.
+    {
+      const info = { consultado: true, motivo: '', entries: [{ doc_type: 'URS', phase: 'approval', signed_at: 1790000000, role_label: 'Aprobador', display_name: 'Ana Aprobadora', audit_hash: 'a'.repeat(64) }] };
+      const caida = { consultado: false, motivo: 'sin respuesta', entries: [] };
+      const cap = (i, mb) => P.evaluate(({ i, mb }) => JSON.stringify(window.ValidationSuite.libroFirmas.armarDocDesdeFirmas(i, { projectId: 'p', code: 'MUE', ahora: 1790000000000, marcaBlanca: mb })), { i, mb });
+      for (const i of [info, caida]) {
+        const bl = await cap(i, true), nm = await cap(i, false);
+        c.ok(!/Omega|Alfa|Suite de Firmas|SMART/.test(bl) && /el sistema de firmas|del sistema de firmas/.test(bl), T('A capitulo de firmas en marca blanca (' + (i.consultado ? 'con firmas' : 'sin firmas') + '): forma neutra, sin Omega ni Alfa'));
+        c.ok(/Omega/.test(nm) && !/Suite de Firmas/.test(nm), T('A capitulo de firmas normal (' + (i.consultado ? 'con firmas' : 'sin firmas') + '): nombra a Omega'));
+      }
+      const defin = (mb) => huella(Object.assign({ proyecto: PROY, firmasInformadas: info }, mb ? { marcaBlanca: true, marcaBlancaNombre: 'Laboratorio de Muestra' } : {}));
+      const dbl = await defin(true), dnm = await defin(false);
+      c.ok(!/Omega|Alfa|Suite de Firmas|SMART Validation/.test(dbl), T('A definicion del libro en marca blanca (prefacio y registro de firmas): no nombra a Omega ni a Alfa'));
+      c.ok(/Omega/.test(dnm) && /Alfa/.test(dnm) && !/Suite de Firmas|suite de validación/.test(dnm), T('A definicion del libro normal: el prefacio y el registro nombran a Omega y a Alfa'));
+      c.ok(/"creator":"DRP Assurance Alfa"/.test(dnm) && /"creator":"Validation Suite"/.test(dbl), T('A metadatos del libro: normal DRP Assurance Alfa; marca blanca el valor neutro de siempre'));
     }
 
     // ============ B. tres formas de activarla dan el mismo libro ============

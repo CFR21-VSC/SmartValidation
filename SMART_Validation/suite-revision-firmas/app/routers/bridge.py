@@ -352,7 +352,7 @@ def ensure_project_endpoint(
     _apply_project_identity(db, project_id, body.project)
     db.commit()
     if created:
-        log_system_event(actor, "project_created", f"Proyecto vinculado automáticamente desde la Suite Documental", project_id=project_id)
+        log_system_event(actor, "project_created", "Proyecto vinculado automáticamente desde Alfa", project_id=project_id)
         audit_auto_owner(actor, project_id, confirmed_auto_owner(db, project_id, auto_owner), body.sender_username)
     return {"ok": True, "created": created}
 

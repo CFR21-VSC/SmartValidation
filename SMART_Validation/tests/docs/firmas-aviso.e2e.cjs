@@ -24,13 +24,13 @@ const c = B.contadores('firmas-aviso');
     await p.waitForFunction(() => { const e = document.getElementById('vsJsonEditor'); return e && /"type":\s*"URS"/.test(e.value); }, null, { timeout: 15000 });
     await p.waitForFunction(() => { const a = document.getElementById('vsFirmasAviso'); return a && a.style.display !== 'none'; }, null, { timeout: 8000 }).catch(() => {});
     const texto = await p.evaluate(() => { const a = document.getElementById('vsFirmasAviso'); return a && a.style.display !== 'none' ? a.textContent : null; });
-    c.ok(texto === '2 comentarios pendientes en la Suite de Firmas', 'el aviso muestra el numero de pendientes: ' + texto);
+    c.ok(texto === '2 comentarios pendientes en Omega', 'el aviso muestra el numero de pendientes: ' + texto);
 
     await p.evaluate(() => { window.__abiertas = []; window.open = (u) => { window.__abiertas.push(u); return null; }; });
     await p.route('**/api/config', rt => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ firmas_url: 'http://127.0.0.1:1/firmas-prueba' }) }));
     await p.evaluate(() => document.getElementById('vsFirmasAviso').click());
     await B.esperar(500);
-    c.ok((await p.evaluate(() => window.__abiertas)).join() === 'http://127.0.0.1:1/firmas-prueba', 'el clic abre la Suite de Firmas configurada');
+    c.ok((await p.evaluate(() => window.__abiertas)).join() === 'http://127.0.0.1:1/firmas-prueba', 'el clic abre Omega configurada');
 
     await p.unroute('**/api/projects/' + id + '/documents/*/firmas-comments');
     await respuesta([{ resolved: 1 }]);

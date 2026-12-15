@@ -194,7 +194,7 @@ export async function renderAdminUsuarios(ctx) {
   }
 
   function celdaProyectos(u) {
-    if (u.role === 'client') return 'No entra a SMART Validation';
+    if (u.role === 'client') return 'No entra a Alfa';
     const n = Number(u.project_count) || 0;
     return n === 0 ? 'Ninguno' : (n === 1 ? '1 proyecto' : n + ' proyectos');
   }
@@ -295,7 +295,7 @@ export async function renderAdminUsuarios(ctx) {
     crearDialogo(vista, {
       titulo: 'Nuevo usuario', primerCampo: iUsuario, textoOk: 'Crear usuario',
       campos: [campo('Usuario', iUsuario, AYUDA.usuario), campo('Nombre', iNombre, AYUDA.nombre + ' Si lo dejás vacío se usa el usuario.'),
-        campo('Correo electrónico', iEmail, AYUDA.email), campo('Rol', iRol, 'Los clientes no ingresan a SMART Validation: su acceso es por la Suite de Firmas.'), cClave],
+        campo('Correo electrónico', iEmail, AYUDA.email), campo('Rol', iRol, 'Los clientes no ingresan a Alfa: su acceso es por Omega.'), cClave],
       alEnviar: async () => {
         const rol = iRol.value;
         let m = validarUsuario(iUsuario.value); if (m) throw new ErrorCampo(m, iUsuario);
@@ -321,7 +321,7 @@ export async function renderAdminUsuarios(ctx) {
     crearDialogo(vista, {
       titulo: 'Editar a ' + u.username, primerCampo: iNombre, textoOk: 'Guardar cambios',
       campos: [campo('Nombre', iNombre, AYUDA.nombre), campo('Correo electrónico', iEmail, AYUDA.email),
-        campo('Rol', iRol, 'Cambiar el rol no cambia las credenciales. No se puede pasar una cuenta a Cliente: los clientes no ingresan a SMART Validation.')],
+        campo('Rol', iRol, 'Cambiar el rol no cambia las credenciales. No se puede pasar una cuenta a Cliente: los clientes no ingresan a Alfa.')],
       alEnviar: async () => {
         let m = validarNombre(iNombre.value, true); if (m) throw new ErrorCampo(m, iNombre);
         m = validarEmail(iEmail.value); if (m) throw new ErrorCampo(m, iEmail);

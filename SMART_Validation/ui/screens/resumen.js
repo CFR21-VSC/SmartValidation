@@ -89,7 +89,7 @@ export async function renderResumen(ctx) {
   }
 
   function tarjetaFirmas(docs, firma) {
-    if (!firma) return tarjeta('Firmas', 'sv-res-fir', el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, 'Sin conexión con la Suite de Firmas'),
+    if (!firma) return tarjeta('Firmas', 'sv-res-fir', el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, 'Sin conexión con Omega'),
       sinDato('No se puede saber qué documentos esperan firma ni cuáles están aprobados.'));
     const c = contarPorEstado(docs, firma);
     const esperan = c.revision + c.aprobacion;

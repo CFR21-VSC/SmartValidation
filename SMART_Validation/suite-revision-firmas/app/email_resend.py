@@ -83,7 +83,7 @@ def send_access_granted_email(to: str, display_name: str, project_id: str, doc_t
       <h2 style="color:#0B2341;">Nuevo documento para revisar/firmar</h2>
       <p>Hola {_esc(display_name or to)},</p>
       <p>Te dieron acceso a <strong>{_esc(doc_type)}</strong> (proyecto <strong>{_esc(project_id)}</strong>)
-         en la Suite de Revisión y Firmas.</p>
+         en Omega.</p>
       <p style="margin:24px 0;">
         <a href="{link}" style="background:#C8921A;color:#0B2341;padding:10px 20px;
            border-radius:6px;text-decoration:none;font-weight:700;">Ver documento</a>
@@ -159,27 +159,27 @@ def send_comment_resolved_email(
 def send_credentials_reset_email(to: str, display_name: str, reset_link: str) -> None:
     html = f"""
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;">
-      <h2 style="color:#0B2341;">Nuevo acceso — Suite de Revisión y Firmas</h2>
+      <h2 style="color:#0B2341;">Nuevo acceso — Omega</h2>
       <p>Hola {_esc(display_name or to)},</p>
       <p>Se generó un link nuevo para que configures tu contraseña de acceso
-         a la Suite de Revisión y Firmas. Cualquier acceso anterior con la
+         a Omega. Cualquier acceso anterior con la
          contraseña vieja ya no funciona.</p>
       <p style="margin:24px 0;">
         <a href="{reset_link}" style="background:#C8921A;color:#0B2341;padding:10px 20px;
            border-radius:6px;text-decoration:none;font-weight:700;">Configurar acceso</a>
       </p>
-      <p style="font-size:12px;color:#666;">Si no esperabas este correo, avisale a quien administra la suite.</p>
+      <p style="font-size:12px;color:#666;">Si no esperabas este correo, avisale a quien administra Omega.</p>
     </div>
     """
-    send_email(to, "Nuevo acceso — Suite de Revisión y Firmas", html)
+    send_email(to, "Nuevo acceso — Omega", html)
 
 
 def send_invite_email(to: str, display_name: str, invite_link: str) -> None:
     html = f"""
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;">
-      <h2 style="color:#0B2341;">Invitación — Suite de Revisión y Firmas</h2>
+      <h2 style="color:#0B2341;">Invitación — Omega</h2>
       <p>Hola {_esc(display_name or to)},</p>
-      <p>Fuiste invitado a revisar y firmar documentos en la Suite de Revisión y Firmas.</p>
+      <p>Fuiste invitado a revisar y firmar documentos en Omega.</p>
       <p style="margin:24px 0;">
         <a href="{invite_link}" style="background:#C8921A;color:#0B2341;padding:10px 20px;
            border-radius:6px;text-decoration:none;font-weight:700;">Activar mi cuenta</a>
@@ -187,4 +187,4 @@ def send_invite_email(to: str, display_name: str, invite_link: str) -> None:
       <p style="font-size:12px;color:#666;">Si no esperabas este correo, podés ignorarlo.</p>
     </div>
     """
-    send_email(to, "Invitación — Suite de Revisión y Firmas", html)
+    send_email(to, "Invitación — Omega", html)

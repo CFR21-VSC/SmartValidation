@@ -715,7 +715,7 @@ window._vsHandleDocsPull = function (pid, rep) {
 /** Textos para el usuario por `reason` (nunca se decide por el texto que manda el servidor). */
 function _vsMotivoTexto(reason) {
     switch (reason) {
-        case 'aprobado': return 'Está aprobado y sellado en la Suite de Firmas. No se puede modificar.';
+        case 'aprobado': return 'Está aprobado y sellado en Omega. No se puede modificar.';
         case 'too_large': return 'Es demasiado grande para el servidor.';
         case 'type_mismatch': return 'El tipo del documento no coincide con el del documento que ya existe en el servidor con ese código.';
         case 'invalid_code': return 'El código del documento no es válido.';
@@ -725,7 +725,7 @@ function _vsMotivoTexto(reason) {
         case 'ambiguous': return 'Hay varios documentos de este tipo y no se sabe a cuál corresponde.';
         case 'network': return 'No hay conexión con el servidor.';
         case 'timeout': return 'El servidor tardó demasiado en responder.';
-        case 'firmas_sin_dato': return 'No se pudo confirmar con la Suite de Firmas si está aprobado.';
+        case 'firmas_sin_dato': return 'No se pudo confirmar con Omega si está aprobado.';
         case 'unauthorized': return 'La sesión venció.';
         case 'conflict': return 'Otra persona lo guardó mientras lo editabas.';
         case 'not_found': return 'Otra persona lo borró del servidor.';
@@ -938,7 +938,7 @@ window.vsAbrirConflicto = async function (pid, entry, opts) {
             nodos.push(_vsParrafo('Si aceptás el borrado, tu versión se descarga antes como archivo de rescate y el documento se quita de este proyecto.'));
         } else if (aprobado) {
             tituloVentana = 'El documento está aprobado';
-            nodos.push(_vsParrafo('Este documento está aprobado y sellado en la Suite de Firmas. No se puede modificar. Tu versión sigue en este navegador: podés descargarla para no perderla.'));
+            nodos.push(_vsParrafo('Este documento está aprobado y sellado en Omega. No se puede modificar. Tu versión sigue en este navegador: podés descargarla para no perderla.'));
             if (quien || cuando) nodos.push(_vsParrafo(`Versión del servidor: guardada${quien ? ' por ' + quien : ''}${cuando ? ' el ' + _vsFechaHora(cuando) : ''}.`));
             botones = [
                 { texto: 'Descargar lo que escribí', valor: 'descargar', clase: 'drp-dialog-btn-ok' },
@@ -9069,7 +9069,7 @@ function updateCaptureSessionBanner() {
         botonPip.textContent = llevada ? 'Traer de vuelta' : 'Llevar a la otra ventana';
         botonPip.disabled = !soporte;
         botonPip.title = !soporte ? CAPTURA_AYUDA_SIN_SOPORTE
-            : (llevada ? 'Volver a mostrar la barra en SMART Validation' : 'Llevar esta barra a una ventana que flota sobre las demás, para capturar desde otra pantalla');
+            : (llevada ? 'Volver a mostrar la barra en Alfa' : 'Llevar esta barra a una ventana que flota sobre las demás, para capturar desde otra pantalla');
     }
     const ayuda = document.getElementById('csb-ayuda');
     if (ayuda) {
@@ -12642,7 +12642,7 @@ function exportToExcel() {
     const data = [];
 
     // Headers
-    data.push(['MATRIZ DE TRAZABILIDAD - GESTOR DE EVIDENCIAS']);
+    data.push(['MATRIZ DE TRAZABILIDAD - ALFA']);
     data.push([]);
     data.push(['Empresa:', systemInfo.empresa || '']);
     data.push(['Sistema:', systemInfo.nombreSistema || '']);

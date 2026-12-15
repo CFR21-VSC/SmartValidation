@@ -116,7 +116,7 @@ async function crearProyecto(base, nombre, sistema) {
     await p.locator('.sv-entrada-personal').waitFor();
     await p.getByRole('button', { name: 'Ver el personal' }).click();
     await p.locator('#sv-personal-sin-firmas').waitFor({ timeout: 15000 });
-    ok((await p.locator('#sv-personal-sin-firmas').innerText()).includes('Sin conexión con la Suite de Firmas') && await p.locator('tr[data-firmante]').count() >= 0, '(firmas caido) aviso explicito, no se afirma "sin firmas"');
+    ok((await p.locator('#sv-personal-sin-firmas').innerText()).includes('Sin conexión con Omega') && await p.locator('tr[data-firmante]').count() >= 0, '(firmas caido) aviso explicito, no se afirma "sin firmas"');
     ok(!(await p.getByText('Todavía no hay firmas selladas en Firmas.').count()), '(firmas caido) no dice que no hay firmas');
     s1.firmas.modo = 'ok';
 

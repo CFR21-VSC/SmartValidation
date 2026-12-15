@@ -114,7 +114,7 @@ const c = B.contadores('Editor Task 10');
       const antes = await tituloEntrada(pg, COD);
       await editarTitulo(pg, 'TITULO-APROBADO');
       await guardar(pg);
-      c.ok(await hayAviso(st, 'aprobado y sellado en la Suite de Firmas'), '(d) aviso "aprobado en la Suite de Firmas": ' + JSON.stringify(await st.avisos()));
+      c.ok(await hayAviso(st, 'aprobado y sellado en Omega'), '(d) aviso "aprobado en Omega": ' + JSON.stringify(await st.avisos()));
       c.ok(await tituloEntrada(pg, COD) === 'TITULO-APROBADO' && antes !== 'TITULO-APROBADO', '(d) lo escrito queda en la copia local (bloqueado, en la lista de no guardados), no se pierde');
       c.ok(await tituloEditor(pg) === 'TITULO-APROBADO', '(d) el editor conserva lo escrito');
       await pg.unroute(RUTA_URS);

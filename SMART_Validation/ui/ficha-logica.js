@@ -167,7 +167,7 @@ export function resumenOrigen(ind) {
 }
 
 export const AVISOS = {
-  sin_firmas: 'Sin conexión con la Suite de Firmas: algunos datos pueden estar incompletos',
+  sin_firmas: 'Sin conexión con Omega: algunos datos pueden estar incompletos',
   varios_vsr: 'Hay más de un informe de cierre (VSR) en el proyecto: no se propone el estado vigente hasta que quede uno solo.',
   varios_hlra: 'Hay más de una evaluación de riesgo de alto nivel (HLRA): no se tomó la criticidad de ninguna.',
   varios_urs: 'Hay más de un documento de requisitos de usuario (URS): no se tomaron los roles de usuarios de ninguno.',

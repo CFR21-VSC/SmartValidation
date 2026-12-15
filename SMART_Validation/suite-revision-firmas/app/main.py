@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Suite de Revisión y Firmas", lifespan=lifespan)
+app = FastAPI(title="Omega", lifespan=lifespan)
 
 
 # Misma política que _add_sec_headers en server.py (Suite de Validación), que usa el mismo

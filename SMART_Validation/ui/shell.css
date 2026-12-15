@@ -29,10 +29,7 @@ body { overflow: hidden; }
 .sv-nav__logo {
   display: flex; align-items: center; justify-content: center;
   width: 30px; height: 30px;
-  border-radius: var(--sv-radio);
-  background: var(--sv-dorado);
-  color: var(--sv-marino);
-  font-weight: 600;
+  flex-shrink: 0;
 }
 .sv-nav__nombre { display: flex; flex-direction: column; line-height: 1.2; }
 .sv-nav__app { font-weight: 600; color: var(--sv-superficie); }

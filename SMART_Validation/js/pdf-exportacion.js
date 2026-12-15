@@ -339,7 +339,7 @@ function _pdfDocDefinition(content, o) {
                 anchoUtil: PDF_ANCHO_UTIL
             });
         },
-        info: { title: o.titulo || 'Informe de evidencias', author: org, creator: _pdfMarcaBlanca.activa ? 'Validation Suite' : 'SMART Validation' }
+        info: { title: o.titulo || 'Informe de evidencias', author: org, creator: _pdfMarcaBlanca.activa ? 'Validation Suite' : 'Alfa' }
     };
     if (conPortada) {
         def.background = PDF_TEMA.copyrightPortada(PDF_TEMA.textoCopyright(anio, org), PDF_CONFIG.pageMargins);
@@ -3233,13 +3233,15 @@ function buildProjectSignaturesPage(exportData) {
                         PDF_TEMA.td('Confidencial - GxP', { bold: true }),
                         _pdfRotuloFicha('Generado por:'),
                         PDF_TEMA.td((function () {
+                            // Marca blanca: solo el nombre de la marca blanca (sin producto ni DRP).
+                            if (_pdfMarcaBlanca.activa) return _pdfMarcaBlanca.nombre || '—';
                             if (typeof ConfigStore !== 'undefined') {
                                 var _cfg = ConfigStore.load();
                                 if (_cfg.organizacion && _cfg.organizacion.nombre) {
-                                    return _cfg.organizacion.nombre + ' — Validation Suite ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '');
+                                    return _cfg.organizacion.nombre + ' — Alfa ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '');
                                 }
                             }
-                            return 'Validation Suite ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v3.0');
+                            return 'Alfa ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v3.0');
                         })())
                     ]
                 ]

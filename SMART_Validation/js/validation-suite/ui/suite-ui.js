@@ -432,9 +432,9 @@
         const c = '«' + (code || 'el documento') + '»';
         switch (r && r.reason) {
             case 'aprobado':
-                return c + ' está aprobado y sellado en la Suite de Firmas. No se puede modificar. Lo que escribiste queda en la lista de documentos sin guardar, donde podés descargarlo.';
+                return c + ' está aprobado y sellado en Omega. No se puede modificar. Lo que escribiste queda en la lista de documentos sin guardar, donde podés descargarlo.';
             case 'firmas_sin_dato':
-                return 'No se guardó ' + c + ': no se pudo confirmar con la Suite de Firmas si está aprobado. Tus cambios siguen en pantalla; probá de nuevo en unos minutos.';
+                return 'No se guardó ' + c + ': no se pudo confirmar con Omega si está aprobado. Tus cambios siguen en pantalla; probá de nuevo en unos minutos.';
             case 'code_taken':
                 return 'No se guardó ' + c + ': el código ya lo usa otro documento del proyecto. Elegí otro código; tus cambios siguen en pantalla.';
             case 'network':
