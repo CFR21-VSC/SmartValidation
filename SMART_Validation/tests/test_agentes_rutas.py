@@ -647,7 +647,7 @@ def test_la_consola_del_servidor_no_tiene_el_texto_del_caso_ni_la_clave(srv, cor
     salida = srv.output()
     assert len(salida) > 0
     # control positivo: la captura funciona (el servidor imprime su encabezado al arrancar)
-    assert "Gestor de Evidencias GxP" in salida
+    assert "Alfa - Servidor de sincronizacion" in salida
     for fragmento in ("programa de gestión de depósito", "planillas de papel", "parámetros estándar", DESCRIPCION[:40], CLAVE_FALSA, "sk-ant"):
         assert fragmento not in salida, fragmento
     assert CLAVE_FALSA not in json.dumps(corrida_http)
