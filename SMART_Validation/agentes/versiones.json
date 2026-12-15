@@ -13,5 +13,11 @@
   },
   "lector.descripcion.verificacion": {
     "L-DESC-VER-0.1": "405c15faae6f"
+  },
+  "lector.levantamiento.instrucciones": {
+    "L-LEV-INS-0.1": "849b5629b743"
+  },
+  "lector.levantamiento.verificacion": {
+    "L-LEV-VER-0.1": "e6963190fdef"
   }
 }
