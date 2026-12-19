@@ -14,7 +14,7 @@ from . import config, lector_descripcion as ld, lector_levantamiento as ll, lect
 from .lector_entrada import normalizar_linea
 
 AGENTE = "lector_depuracion"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-DEP-INS-0.2", "L-DEP-VER-0.2"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-DEP-INS-0.3", "L-DEP-VER-0.3"
 TEMAS = ("restauracion_base", "frecuencia_respaldo", "retencion_respaldo", "ubicacion_respaldo", "usuarios_ingreso",
          "roles_perfiles", "permisos_por_rol", "registro_auditoria")
 ROTULOS_TEMAS = {"restauracion_base": "Restauración de la base de datos completa", "frecuencia_respaldo": "Frecuencia del respaldo",

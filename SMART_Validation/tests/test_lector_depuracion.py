@@ -179,7 +179,7 @@ def test_prompt_define_cada_tema_con_lo_que_no_cuenta():
         assert "SÍ cuenta" in linea and "NO cuenta" in linea
     audit = next(x for x in texto.splitlines() if x.startswith("- registro_auditoria: "))
     assert "historial de valores" in audit and "no puede editar" in audit
-    assert dp.VERSION_INSTRUCCIONES == "L-DEP-INS-0.2" and dp.VERSION_VERIFICACION == "L-DEP-VER-0.2"
+    assert dp.VERSION_INSTRUCCIONES == "L-DEP-INS-0.3" and dp.VERSION_VERIFICACION == "L-DEP-VER-0.3"
 
 
 def test_tema_declarado_se_marca_para_confirmar():

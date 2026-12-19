@@ -14,11 +14,11 @@ from . import config, lector_descripcion as ld, lector_lecturas, versiones
 from .lector_entrada import normalizar_linea
 
 AGENTE = "lector_levantamiento"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-LEV-INS-0.1", "L-LEV-VER-0.1"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-LEV-INS-0.2", "L-LEV-VER-0.2"
 TIPOS = ("requisitos_sistema", "funciones", "respaldo_restauracion", "accesos_roles")
 ROTULOS = {"requisitos_sistema": "Requerimientos del sistema", "funciones": "Funciones del sistema",
            "respaldo_restauracion": "Respaldo y restauración", "accesos_roles": "Sectores, permisos, roles y perfiles"}
-NOMBRE_MIN, NOMBRE_MAX, DETALLE_MIN, DETALLE_MAX, SECCION_MAX = 3, 120, 20, 400, 150
+NOMBRE_MIN, NOMBRE_MAX, DETALLE_MIN, DETALLE_MAX, SECCION_MAX = 3, 120, 20, 300, 150
 CITAS_MIN, CITAS_MAX, CITAS_MAX_UNION, MAX_ALERTAS, MAX_ALERTAS_TOTAL = 1, 3, 10, 5, 20
 MOTIVOS_DESCARTE = ("forma", "tipo", "nombre", "detalle", "sin_cita_valida")
 

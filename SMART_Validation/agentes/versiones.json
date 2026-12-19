@@ -15,17 +15,21 @@
     "L-DESC-VER-0.1": "405c15faae6f"
   },
   "lector.levantamiento.instrucciones": {
-    "L-LEV-INS-0.1": "849b5629b743"
+    "L-LEV-INS-0.1": "849b5629b743",
+    "L-LEV-INS-0.2": "fe3ef4256f77"
   },
   "lector.levantamiento.verificacion": {
-    "L-LEV-VER-0.1": "e6963190fdef"
+    "L-LEV-VER-0.1": "e6963190fdef",
+    "L-LEV-VER-0.2": "1977c6664ab7"
   },
   "lector.depuracion.instrucciones": {
     "L-DEP-INS-0.1": "23ed7ba4d464",
-    "L-DEP-INS-0.2": "f79d6cfb5b38"
+    "L-DEP-INS-0.2": "f79d6cfb5b38",
+    "L-DEP-INS-0.3": "1a7cce0a686a"
   },
   "lector.depuracion.verificacion": {
     "L-DEP-VER-0.1": "434899a73a2c",
-    "L-DEP-VER-0.2": "d998b7722888"
+    "L-DEP-VER-0.2": "d998b7722888",
+    "L-DEP-VER-0.3": "fcc30ab12247"
   }
 }
