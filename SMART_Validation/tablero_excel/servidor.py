@@ -1,6 +1,6 @@
 """Rutas del tablero (logica del manejador HTTP). server.py solo las despacha.
 
-  GET /api/projects/{id}/tablero-excel            descarga el libro (permiso exportar_proyecto)
+  GET /api/projects/{id}/tablero-excel            descarga el libro (permiso emitir_tablero: administrador y analista del proyecto)
   GET /api/projects/{id}/tablero-excel/verificar  ?sha256=<64 hex> | ?emision=EMI-AAAAMMDD-XXXXXXXX
 
 Decision sobre el cierre de la validacion: SE PERMITE emitir antes de que el informe final este aprobado, y el libro
@@ -20,7 +20,7 @@ import urllib.parse
 from . import carga, emision
 
 _CONCURRENTES = threading.BoundedSemaphore(2)      # el armado usa CPU: no mas de dos a la vez
-ACCION = "exportar_proyecto"
+ACCION = "emitir_tablero"
 
 
 def _json(h, estado, cuerpo, extra=None):

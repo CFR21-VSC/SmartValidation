@@ -294,10 +294,10 @@ _f("R56z5", "POST", "re:_RE_LEV_DECISIONES", "accion", _LV + "levantamientos/" +
 # Mapi (mapeador): leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha (como el lector).
 _f("R56m1", "GET", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador", "ver_ficha")
 _f("R56m2", "POST", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador/turno", None, {}, esperado=_ESP_CONSENT)
-# Tablero Excel: exportar_proyecto (se decide antes de leer nada).
-_f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "exportar_proyecto")
+# Tablero Excel: emitir_tablero (se decide antes de leer nada).
+_f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "emitir_tablero")
 _f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,
-   "exportar_proyecto")
+   "emitir_tablero")
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})
@@ -386,6 +386,7 @@ _PROYECTO = {
     "borrar_ejecuciones":       ("SA", "OK", "403", "403", "OK", "404"),
     "leer_reporte_ejecuciones": ("SA", "OK", "OK",  "OK",  "OK", "404"),
     "exportar_proyecto":        ("SA", "OK", "403", "403", "OK", "404"),
+    "emitir_tablero":           ("SA", "OK", "OK",  "403", "OK", "404"),   # tablero Excel: administrador y analista
     "confirmar_dictamen":       ("SA", "OK", "403", "403", "OK", "404"),   # confirmar el dictamen de un protocolo: solo administrador
     "ver_ficha":                ("OK", "OK", "OK",  "403", "OK", "404"),   # la ficha del sistema: el auditor no la ve
     "editar_ficha":             ("OK", "OK", "403", "403", "OK", "404"),   # el superadministrador si la edita (no trabaja en lo demas)

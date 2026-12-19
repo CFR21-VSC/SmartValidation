@@ -1,7 +1,7 @@
 """Rutas del tablero de trazabilidad: GET /api/projects/{id}/tablero-excel y .../verificar.
 
-server.py real en un proceso aparte, con base descartable. Permiso: `exportar_proyecto` (administrador miembro del
-proyecto); analista, auditor, cliente, ajeno y sin sesion quedan afuera. La descarga deja la huella en audit_events.
+server.py real en un proceso aparte, con base descartable. Permiso: `emitir_tablero` (administrador o analista miembro del
+proyecto); auditor, cliente, ajeno y sin sesion quedan afuera. La descarga deja la huella en audit_events.
 """
 import hashlib
 import io
@@ -146,7 +146,7 @@ def test_cada_descarga_es_una_emision_nueva(entorno):
     assert a.headers["X-Tablero-Sha256"] != b.headers["X-Tablero-Sha256"]
 
 
-@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("anl", 403), ("aud", 403), ("cread", 401), ("sin_sesion", 401)])
+@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("anl", 200), ("aud", 403), ("cread", 401), ("sin_sesion", 401)])
 def test_permisos_por_rol(entorno, rol, esperado):
     s, ses = entorno
     n0 = len(_eventos(s))
@@ -198,7 +198,7 @@ def test_verificar_rechaza_entradas_invalidas(entorno, params):
     assert r.status_code == 400 and r.json()["ok"] is False
 
 
-@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("anl", 403), ("aud", 403), ("cread", 401), ("sin_sesion", 401), ("adm2", 404)])
+@pytest.mark.parametrize("rol,esperado", [("adm", 200), ("anl", 200), ("aud", 403), ("cread", 401), ("sin_sesion", 401), ("adm2", 404)])
 def test_verificar_mismos_permisos(entorno, rol, esperado):
     s, ses = entorno
     r = ses[rol].get(f"{s.base}/api/projects/{PA}/tablero-excel/verificar", params={"sha256": "a" * 64}, timeout=15)

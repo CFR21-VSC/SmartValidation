@@ -478,6 +478,7 @@ ACCIONES_PROYECTO = frozenset({
     "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
     "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "borrar_proyecto", "confirmar_dictamen",
     "ver_ficha", "editar_ficha", "confirmar_estado_ficha",
+    "emitir_tablero",   # tablero de trazabilidad en Excel: administrador y analista del proyecto
 })
 ACCIONES_GLOBALES = frozenset({
     "listar_proyectos", "crear_proyecto", "gestionar_usuarios", "ver_auditoria", "configurar_sistema",
@@ -489,13 +490,13 @@ _ACCIONES_POR_ROL = {
         "ver_proyecto", "ver_miembros", "administrar_accesos", "editar_datos_proyecto", "listar_documentos",
         "leer_documentos", "escribir_documentos", "enviar_a_firmas", "leer_ejecucion", "registrar_ejecucion",
         "borrar_ejecuciones", "leer_reporte_ejecuciones", "exportar_proyecto", "confirmar_dictamen",
-        "ver_ficha", "editar_ficha", "confirmar_estado_ficha",
+        "ver_ficha", "editar_ficha", "confirmar_estado_ficha", "emitir_tablero",
         "listar_proyectos", "crear_proyecto", "ver_auditoria", "configurar_sistema", "usar_ia",
         "usar_analitica", "usar_captura_movil", "usar_mapeo",
     }),
     "analyst": frozenset({
         "ver_proyecto", "listar_documentos", "leer_documentos", "leer_ejecucion", "registrar_ejecucion",
-        "leer_reporte_ejecuciones", "listar_proyectos", "usar_captura_movil", "ver_ficha",
+        "leer_reporte_ejecuciones", "listar_proyectos", "usar_captura_movil", "ver_ficha", "emitir_tablero",
     }),
     "auditor": frozenset({"ver_proyecto", "leer_reporte_ejecuciones", "listar_proyectos"}),
 }
@@ -5376,7 +5377,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
 
     # >>> TABLERO-EXCEL: la logica vive en tablero_excel/servidor.py; aca solo se arman las ayudas del servidor
     def _api_tablero_excel(self, proj_id, user, verificar=False):
-        """GET /api/projects/{id}/tablero-excel[/verificar] -- libro de trazabilidad bloqueado (permiso exportar_proyecto)."""
+        """GET /api/projects/{id}/tablero-excel[/verificar] -- libro de trazabilidad bloqueado (permiso emitir_tablero)."""
         from tablero_excel import servidor as _te
         A = {"code_sel": _pcode_sel(), "nombres_sa": _nombres_superadmin, "enmascarar": _enmascarar_actor,
              "doc_content": _doc_content, "row_code": _row_code,

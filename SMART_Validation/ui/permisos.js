@@ -18,9 +18,10 @@ const ACCIONES_SA = ['ver_proyecto', 'ver_miembros', 'administrar_accesos', 'bor
 const ACCIONES_ADMIN = ['ver_proyecto', 'ver_miembros', 'administrar_accesos', 'editar_datos_proyecto', 'listar_documentos',
   'leer_documentos', 'escribir_documentos', 'enviar_a_firmas', 'leer_ejecucion', 'registrar_ejecucion', 'borrar_ejecuciones',
   'leer_reporte_ejecuciones', 'exportar_proyecto', 'listar_proyectos', 'crear_proyecto', 'ver_auditoria', 'configurar_sistema',
-  'usar_ia', 'usar_analitica', 'usar_captura_movil', 'usar_mapeo', 'ver_ficha', 'editar_ficha', 'confirmar_estado_ficha'];
+  'usar_ia', 'usar_analitica', 'usar_captura_movil', 'usar_mapeo', 'ver_ficha', 'editar_ficha', 'confirmar_estado_ficha',
+  'emitir_tablero'];
 const ACCIONES_ANALISTA = ['ver_proyecto', 'listar_documentos', 'leer_documentos', 'leer_ejecucion', 'registrar_ejecucion',
-  'leer_reporte_ejecuciones', 'listar_proyectos', 'usar_captura_movil', 'ver_ficha'];
+  'leer_reporte_ejecuciones', 'listar_proyectos', 'usar_captura_movil', 'ver_ficha', 'emitir_tablero'];
 const ACCIONES_AUDITOR = ['ver_proyecto', 'leer_reporte_ejecuciones', 'listar_proyectos'];
 
 export function puede(sesion, accion) {

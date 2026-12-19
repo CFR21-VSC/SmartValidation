@@ -1,5 +1,5 @@
 /* Tablero de trazabilidad (Excel): boton junto al AEX, en la pagina clasica.
- * Pide al servidor GET /api/projects/{id}/tablero-excel (mismo permiso que exportar el proyecto) y baja el libro.
+ * Pide al servidor GET /api/projects/{id}/tablero-excel (permiso propio: administrador y analista del proyecto) y baja el libro.
  * El libro lo arma el servidor; aca no se arma ni se interpreta nada. Los textos son propios (nada del servidor entra
  * como marcado). Sin recursos externos. */
 (function () {
@@ -7,13 +7,6 @@
 
   const ID_BOTON = 'btnTableroExcel';
   let enCurso = false;
-
-  // El analista no tiene este permiso (el servidor igual lo rechaza): se oculta el boton.
-  try {
-    const st = document.createElement('style');
-    st.textContent = 'body[data-rol="analyst"] #' + ID_BOTON + '{display:none !important}';
-    document.head.appendChild(st);
-  } catch (_) { /* solo ordena la pantalla */ }
 
   function aviso(texto, tipo, ms) {
     if (typeof window.showNotification === 'function') window.showNotification(texto, tipo || 'info', ms || 7000);
