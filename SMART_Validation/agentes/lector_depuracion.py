@@ -14,13 +14,14 @@ from . import config, lector_descripcion as ld, lector_levantamiento as ll, lect
 from .lector_entrada import normalizar_linea
 
 AGENTE = "lector_depuracion"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-DEP-INS-0.1", "L-DEP-VER-0.1"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-DEP-INS-0.2", "L-DEP-VER-0.2"
 TEMAS = ("restauracion_base", "frecuencia_respaldo", "retencion_respaldo", "ubicacion_respaldo", "usuarios_ingreso",
          "roles_perfiles", "permisos_por_rol", "registro_auditoria")
 ROTULOS_TEMAS = {"restauracion_base": "Restauración de la base de datos completa", "frecuencia_respaldo": "Frecuencia del respaldo",
                  "retencion_respaldo": "Retención de los respaldos", "ubicacion_respaldo": "Ubicación de los respaldos",
                  "usuarios_ingreso": "Usuarios e ingreso con contraseña", "roles_perfiles": "Roles y perfiles",
                  "permisos_por_rol": "Permisos por rol", "registro_auditoria": "Registro de auditoría (audit trail)"}
+ROTULO_CONFIRMAR = "Confirmar"   # todo tema dado por declarado lo sostienen ítems que una persona tiene que confirmar
 SIN_MODULO = "Sin módulo"
 NOMBRE_MIN, NOMBRE_MAX, MODULO_MAX = 3, 120, 80
 MOTIVOS_DESCARTE = ("forma", "id_inexistente", "id_repetido", "grupo_mezclado", "grupo_chico", "nombre", "tema")
@@ -255,14 +256,15 @@ def fusionar(items: list[dict], v: dict) -> dict:
     decl = {}
     for t in TEMAS:
         if t not in v["declaraciones"]:
-            decl[t] = {"rotulo": ROTULOS_TEMAS[t], "estado": "sin_respuesta", "ids": []}
+            decl[t] = {"rotulo": ROTULOS_TEMAS[t], "estado": "sin_respuesta", "ids": [], "confirmar": False}
         else:
             ids = []
             for x in v["declaraciones"][t]:
                 if final(x) not in ids:
                     ids.append(final(x))
             ids.sort(key=lambda x: pos[x])
-            decl[t] = {"rotulo": ROTULOS_TEMAS[t], "estado": "con_ids" if ids else "vacio", "ids": ids}
+            decl[t] = {"rotulo": ROTULOS_TEMAS[t], "estado": "con_ids" if ids else "vacio", "ids": ids,
+                       "confirmar": bool(ids)}   # el rótulo «Confirmar» (ROTULO_CONFIRMAR) lo muestra la hoja junto a cada ítem
     return {"items": salida, "modulos": [{"nombre": n, "ids": modulos[n]} for n in orden], "declaraciones": decl}
 
 

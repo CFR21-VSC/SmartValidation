@@ -169,3 +169,22 @@ def test_el_error_no_copia_texto():
     p = ProveedorSimulado([{"_error": "otro"}])
     r = dp.depurar("MAN-LIMS", [dict(mk(1), nombre=f"Funcion {CANARIO}")], p)
     assert CANARIO not in json.dumps(r["error"]) and CANARIO not in json.dumps(r["declaraciones"])
+
+
+def test_prompt_define_cada_tema_con_lo_que_no_cuenta():
+    texto = dp.texto_sistema()
+    assert "ante la duda, el tema queda vacío" in texto and "falso «declarado»" in texto
+    for t in dp.TEMAS:
+        linea = next(x for x in texto.splitlines() if x.startswith("- " + t + ": "))
+        assert "SÍ cuenta" in linea and "NO cuenta" in linea
+    audit = next(x for x in texto.splitlines() if x.startswith("- registro_auditoria: "))
+    assert "historial de valores" in audit and "no puede editar" in audit
+    assert dp.VERSION_INSTRUCCIONES == "L-DEP-INS-0.2" and dp.VERSION_VERIFICACION == "L-DEP-VER-0.2"
+
+
+def test_tema_declarado_se_marca_para_confirmar():
+    v = dp.verificar(salida(decl=[{"tema": "roles_perfiles", "ids": ["L-003"]}, {"tema": "frecuencia_respaldo", "ids": []}]), ITEMS)
+    f = dp.fusionar(ITEMS, v)["declaraciones"]
+    assert f["roles_perfiles"]["confirmar"] is True and f["roles_perfiles"]["ids"] == ["L-003"]
+    assert f["frecuencia_respaldo"]["confirmar"] is False and f["registro_auditoria"]["confirmar"] is False
+    assert dp.ROTULO_CONFIRMAR == "Confirmar"
