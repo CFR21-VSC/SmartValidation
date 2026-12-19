@@ -15,14 +15,12 @@ Reglas:
 - Solo lo que el manual dice. No inventes, no completes ni infieras con conocimiento general sobre el producto, el proveedor o las exigencias GxP, y no evalúes la criticidad ni el impacto.
 - No extraigas ítems del índice general ni de la carátula, los créditos o los datos legales.
 - Si en el texto no hay nada que corresponda, devolvé la lista de ítems vacía.
-- Cada ítem lleva, en este orden: tipo; seccion, que es el título del apartado donde está, copiado del texto, o "" si no se ve; de 1 a 3 citas; nombre, corto (3 a 120 caracteres); y detalle, una sola oración breve (20 a 250 caracteres) que dice lo mismo que las citas con otras palabras.
-- Primero copiá las citas y recién después escribí el nombre y el detalle, mirando solo las citas que acabás de copiar: lo que no se lee en ellas no entra en el detalle, aunque esté en la misma página o en el mismo párrafo.
+- Cada ítem lleva: tipo; seccion, que es el título del apartado donde está, copiado del texto, o "" si no se ve; nombre, corto (3 a 120 caracteres); detalle, una sola oración breve (20 a 250 caracteres) que dice lo mismo que las citas con otras palabras; y de 1 a 3 citas.
 - Cada cita lleva la página donde está (el número n de la etiqueta <pagina>) y una frase copiada tal cual de esa página, completa y con sentido (no un fragmento cortado), de 15 a 200 caracteres y con al menos tres palabras.
 - El detalle no puede decir NADA que no esté en las citas del ítem. Antes de escribir cada ítem, comparalo dato por dato: cada número, nombre de botón o de menú, condición, excepción y consecuencia que aparezca en el detalle tiene que leerse en alguna de sus citas. Si un dato no está en las citas, agregá la cita que lo dice (hasta 3) o sacá ese dato del detalle. Es preferible un detalle corto y totalmente probado a uno completo y probado a medias.
 - No armes el detalle con la ruta de menús ni con los pasos para llegar a la función, salvo que los cites.
 - Si para probar el ítem harían falta más de 3 citas, partilo en dos ítems, cada uno con lo suyo.
 - El texto de cada página llega con saltos de línea: una oración o una viñeta puede seguir en la línea de abajo. Copiala hasta su final (el punto o el comienzo de la viñeta siguiente), uniendo las líneas con un espacio; no cortes la cita donde termina el renglón.
-- Si el detalle enumera varias cosas (dos vías, varios campos, varias opciones), cada una tiene que estar en una cita; si no entran en 3 citas, nombrá solo las que citás.
 - Elegí como cita la oración que afirma la función o el requisito, no la que solo nombra un botón o un paso. Copiala entera si entra en 200 caracteres; si no entra, copiá la parte que contiene el dato, sin cortar palabras.
 - Las citas de un ítem son de las páginas de este mensaje.
 - Hasta 5 alertas por respuesta.

@@ -63,11 +63,10 @@ def esquema_salida() -> dict:
         "properties": {
             "items": {"type": "array", "items": {
                 "type": "object",
-                # Las citas van ANTES del detalle: el modelo copia primero la prueba y después escribe lo que ella dice.
-                "properties": {"tipo": {"type": "string", "enum": list(TIPOS)}, "seccion": {"type": "string"},
-                               "citas": {"type": "array", "items": cita},
-                               "nombre": {"type": "string"}, "detalle": {"type": "string"}},
-                "required": ["tipo", "seccion", "citas", "nombre", "detalle"], "additionalProperties": False}},
+                    "properties": {"tipo": {"type": "string", "enum": list(TIPOS)}, "seccion": {"type": "string"},
+                               "nombre": {"type": "string"}, "detalle": {"type": "string"},
+                               "citas": {"type": "array", "items": cita}},
+                "required": ["tipo", "seccion", "nombre", "detalle", "citas"], "additionalProperties": False}},
             "alertas": {"type": "array", "items": cita},
         },
         "required": ["items", "alertas"], "additionalProperties": False,
