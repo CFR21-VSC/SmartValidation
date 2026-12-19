@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from agentes import config
 
-TIPOS = ("descripcion",)                 # B suma "completa"
+TIPOS = ("descripcion", "levantamiento", "depuracion")   # los dos ultimos: bloques del levantamiento (REEDI-PANTALLA)
 ESTADOS = ("en_curso", "lista", "fallida")
 TOPE_USD_DEFECTO, TOPE_USD_MAX, VENCE_EN_CURSO_S, INTENTOS_MAX = 5.0, 1000.0, 900, 2
 _EPS = 1e-9                              # tolerancia de coma flotante al comparar contra el tope

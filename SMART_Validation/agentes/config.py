@@ -55,6 +55,15 @@ def lector_habilitado(es_produccion: bool) -> bool:
     return valor in ("1", "true", "yes", "si", "on")
 
 
+def lector_levantar_habilitado(es_produccion: bool) -> bool:
+    """Interruptor LECTOR_LEVANTAR_HABILITADO (misma regla que lector_habilitado()). Solo cuenta si ademas esta encendido
+    LECTOR_HABILITADO: quien llama exige los dos."""
+    valor = os.environ.get("LECTOR_LEVANTAR_HABILITADO", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
 def modelo_de(agente: str) -> str:
     """El modelo de la tabla; la variable AGENTE_<AGENTE>_MODELO lo cambia solo si el valor está permitido."""
     cambio = os.environ.get(f"AGENTE_{agente.upper()}_MODELO", "").strip()
