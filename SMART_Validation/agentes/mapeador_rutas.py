@@ -7,6 +7,8 @@ vinculado en cada llamada, nunca por copia.
 Permisos: leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha (como el lector). Nunca se
 registra ni audita texto libre (respuesta de la persona, salida del modelo): solo ids, codigos y conteos.
 """
+import json
+import os
 import re
 
 from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
@@ -21,7 +23,28 @@ ACCIONES_POST = ("turno", "editar", "confirmar", "cerrar", "reabrir", "deshacer"
 MAX_OPS_EDICION = 20
 # Fuente de las «funciones conocidas» de Reedi: [{id, nombre, pagina}]. Hoy no hay tabla de levantamientos; otra linea
 # puede reemplazar esta funcion sin tocar el resto. Debe devolver una lista (vacia si no hay datos).
-FUNCIONES_PROVIDER = lambda db, proj_id: []   # noqa: E731
+EDICIONES_POR_MIN = 600     # limite propio y holgado de las rutas sin modelo (el cupo de IA por minuto es solo de `turno`)
+_EDIT_ATTEMPTS: dict = {}
+_MSG_NO_HABILITADO = "El mapeador de procesos no está habilitado en este servidor."
+
+
+def _funciones_simuladas(db, proj_id) -> list:
+    """Solo fuera de produccion y con MAPEADOR_FUNCIONES_SIMULADAS (ruta a un JSON con una lista de {id, nombre, pagina}):
+    permite probar el vinculo con las funciones de Reedi sin la tabla real."""
+    if _S is not None and _S.config._IS_PROD:
+        return []
+    ruta = os.environ.get("MAPEADOR_FUNCIONES_SIMULADAS", "").strip()
+    if not ruta:
+        return []
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            lista = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return lista if isinstance(lista, list) else []
+
+
+FUNCIONES_PROVIDER = _funciones_simuladas
 
 
 def vincular(modulo_servidor) -> None:
@@ -76,6 +99,15 @@ class MapeadorRutas:
             return self._mp_escribir(proj_id, accion, user)
         self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
 
+    @staticmethod
+    def _mp_activo() -> bool:
+        """Interruptores: agentes encendidos, MAPEADOR_HABILITADO y tablas creadas."""
+        S = _S
+        return bool(S._agentes_encendidos() and config.mapeador_habilitado(S.config._IS_PROD) and alm.tabla_disponible())
+
+    def _mp_no_habilitado(self):
+        return self._send_json(503, {"ok": False, "reason": "mapeador_no_habilitado", "error": _MSG_NO_HABILITADO})
+
     # ── lectura ────────────────────────────────────────────────────────────────────────────────────────────────
     def _mp_cargar(self, db, proj_id):
         """(rev, mapa) vigente o (0, mapa vacio). ValueError si lo guardado no se puede leer."""
@@ -109,12 +141,11 @@ class MapeadorRutas:
         db = S._get_db()
         if not self._exigir(db, user, "ver_ficha", proj_id):
             return
+        if not self._mp_activo():
+            return self._mp_no_habilitado()
         try:
             if accion == "revisiones":
-                return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id) if alm.tabla_disponible() else []})
-            if not alm.tabla_disponible():
-                return self._send_json(503, {"ok": False, "reason": "mapeador_no_habilitado",
-                                             "error": "El mapeador de procesos no está disponible en este servidor."})
+                return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id)})
             rev, mapa = self._mp_cargar(db, proj_id)
             funciones = _funciones(db, proj_id)
             if accion == "contrato":
@@ -130,6 +161,8 @@ class MapeadorRutas:
             resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor,
                     "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
                     "turno_en_curso": alm.en_curso(db, proj_id), "funciones_conocidas": len(funciones),
+                    "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
+                                       "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},
                     "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
                     "estimado_usd": costos["estimado_usd"], "techo_usd": costos["techo_usd"],
                     "limites": {"turnos": mm.MAX_TURNOS, "respuesta": mm.RESPUESTA_MAX, "pasos": mm.MAX_PASOS}}
@@ -182,16 +215,14 @@ class MapeadorRutas:
         usuario = user.get("u") if isinstance(user, dict) else None
         if not isinstance(usuario, str) or not usuario:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
-        if not alm.tabla_disponible() or not config.mapeador_habilitado(S.config._IS_PROD):
+        if not self._mp_activo():
             self._descartar_cuerpo()
-            return self._send_json(503, {"ok": False, "reason": "mapeador_no_habilitado",
-                                         "error": "El mapeador de procesos todavía no está habilitado en este servidor."})
-        if accion == "turno" and not S._agentes_encendidos():
-            self._descartar_cuerpo()
-            return self._send_json(503, {"ok": False, "reason": "agentes_apagados",
-                                         "error": "La generación está deshabilitada en este servidor."})
+            return self._mp_no_habilitado()
         ip = self._get_client_ip()
-        if not S._rate_limit(S._AI_ATTEMPTS, ip, S._LECTOR_IA_POR_MIN):
+        # Solo `turno` (llama al modelo) consume el cupo de IA por minuto; las demas rutas tienen su propio limite holgado.
+        limite_ok = (S._rate_limit(S._AI_ATTEMPTS, ip, S._LECTOR_IA_POR_MIN) if accion == "turno"
+                     else S._rate_limit(_EDIT_ATTEMPTS, ip, EDICIONES_POR_MIN))
+        if not limite_ok:
             self._descartar_cuerpo()
             return self._send_json(429, {"ok": False, "reason": "limite",
                                          "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
@@ -284,10 +315,13 @@ class MapeadorRutas:
                 return self._send_json(409, {"ok": False, "reason": "nada_que_deshacer",
                                              "error": "Solo se puede deshacer el último turno, y solo si no hubo cambios después."})
             previa = alm.leer_rev(db, proj_id, rev - 1)
-            nuevo = previa["mapa"]
+            nuevo = dict(previa["mapa"], turnos=ult["mapa"]["turnos"])    # el contador de turnos nunca baja: deshacer no da turnos gratis
             tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
         if nuevo is None:
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        if nuevo == mapa and accion != "deshacer":
+            # la operacion no cambio nada: no se agrega una revision vacia
+            return self._send_json(200, {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "sin_cambios": True})
         S._db_rollback_quiet(db)
         nueva = alm.guardar(db, proj_id, rev, nuevo, tipo=tipo, turno=nuevo.get("turnos"), autor=usuario)
         if nueva is None:
@@ -304,6 +338,14 @@ class MapeadorRutas:
         if (texto is None) == (opcion is None) or (texto is not None and not isinstance(texto, str)) \
                 or (opcion is not None and (isinstance(opcion, bool) or not isinstance(opcion, int))):
             return self._send_json(400, {"ok": False, "campo": "respuesta", "error": "Mandá tu respuesta escrita o una opción."})
+        try:
+            consentimiento = S._ag_proyecto.estado_consentimiento(db, proj_id)
+        except Exception as e:
+            print(f"[MAPEADOR] Error al leer el consentimiento: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        if not consentimiento["vigente"]:      # falla cerrada: sin consentimiento de la version actual no sale nada al proveedor
+            return self._send_json(403, {"ok": False, "reason": "sin_consentimiento",
+                                         "error": "Falta el consentimiento de este proyecto para enviar datos al proveedor de IA."})
         tope, maximo = tope_usd(), max_simultaneas()
         if tope is None:
             return self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
@@ -374,7 +416,7 @@ class MapeadorRutas:
             alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
             return self._send_json(429, {"ok": False, "reason": "tope_generaciones",
                                          "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
-        cid, sin_base = None, False
+        cid, sin_base, costo_real = None, False, None
         try:
             soltada = S._lector_soltar_conexion()
             if soltada:
@@ -391,6 +433,7 @@ class MapeadorRutas:
                 raise RuntimeError("sin conexion")   # la reserva vence sola y cuenta entera
             uso = salida["uso"]
             costo = float(uso.get("costo_usd") or 0.0)
+            costo_real = costo
             if not S._proyecto_existe(db, proj_id):
                 alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
                 return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
@@ -438,7 +481,11 @@ class MapeadorRutas:
             if not sin_base:
                 try:
                     db = S._get_db()
-                    alm.cerrar_turno(db, tid, estado="fallida", costo_usd=reserva)
+                    if cid is not None:
+                        # la corrida ya quedo registrada con su costo real: se cierra el turno con esa corrida (sin sumarlo dos veces)
+                        alm.cerrar_turno(db, tid, estado="fallida", costo_usd=costo_real or 0.0, corrida_id=cid)
+                    else:
+                        alm.cerrar_turno(db, tid, estado="fallida", costo_usd=reserva)
                 except Exception:
                     pass
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})

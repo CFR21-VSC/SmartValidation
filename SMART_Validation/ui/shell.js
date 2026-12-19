@@ -56,6 +56,7 @@ let ticket = 0;
 let controlRuta = null; // cancela los pedidos en segundo plano de la pantalla anterior
 let avisoPendiente = null;
 let primeraVez = true;
+let mapeadorActivo = false;   // MAPEADOR: lo informa el servidor (agentes/estado); sin dato, la seccion no se muestra
 let rutaActual = null;
 let idAlEntrar = null;
 
@@ -114,7 +115,7 @@ function renderNav(ruta, proyecto) {
         proyecto && (proyecto.code || proyecto.system_name) ? el('span', { class: 'sv-nav__codigo' }, proyecto.code || proyecto.system_name) : null,
         el('span', { class: 'sv-nav__proyecto-nombre' }, (proyecto && proyecto.name) || 'Proyecto'),
         proyecto && proyecto.local ? el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Solo en este equipo') : null)));
-    const secciones = seccionesProyecto(usuario);
+    const secciones = seccionesProyecto(usuario).filter((s) => s !== 'mapa' || mapeadorActivo);   // MAPEADOR
     if (secciones.length) {
       nav.appendChild(el('div', { class: 'sv-nav__grupo', role: 'group', 'aria-labelledby': 'sv-nav-secciones' },
         el('span', { class: 'sv-nav__titulo', id: 'sv-nav-secciones' }, 'Secciones'),
@@ -249,6 +250,17 @@ async function enrutar() {
       }
     }
     if (!vigente()) return;
+    // MAPEADOR: el interruptor del servidor decide si la seccion existe; ante cualquier falla queda oculta.
+    mapeadorActivo = false;
+    try {
+      const est = await api('/api/projects/' + encodeURIComponent(ruta.proyectoId) + '/agentes/estado', { senal });
+      mapeadorActivo = !!(est && est.mapeador && est.mapeador.habilitado);
+    } catch (_) { mapeadorActivo = false; }
+    if (!vigente()) return;
+    if (ruta.seccion === 'mapa' && !mapeadorActivo) {
+      location.hash = buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: seccionInicial() });
+      return;
+    }
   }
 
   renderNav(ruta, proyecto);

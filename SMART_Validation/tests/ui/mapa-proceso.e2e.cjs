@@ -45,6 +45,12 @@ const esperar = A.esperar;
     const p = await abrir('adm');
     await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
     await p.locator('.sv-mapa-chat').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-nav a:has-text("Mapa del proceso")').count()) === 1, 'con el interruptor encendido la seccion aparece en el menu');
+    ok((await p.locator('.sv-mapa-chat textarea').isDisabled()) && (await p.locator('button:has-text("Ver y dar el consentimiento")').count()) === 1,
+      'sin consentimiento no se puede conversar y la pantalla ofrece darlo');
+    await p.click('button:has-text("Ver y dar el consentimiento")');
+    await p.click('dialog button:has-text("Doy el consentimiento")');
+    await p.locator('.sv-mapa-chat textarea:enabled').waitFor({ timeout: 20000 });
     ok((await p.locator('.sv-mapa-burbuja--mapi').first().textContent()).includes('qué proceso querés mapear'), 'Mapi abre preguntando qué proceso mapear');
     await p.fill('.sv-mapa-chat textarea', 'Recibimos la muestra en recepcion y la anotamos en la planilla');
     await p.click('.sv-mapa-chat__botones .sv-btn--primario');

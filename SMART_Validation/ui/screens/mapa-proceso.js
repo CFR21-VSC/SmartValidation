@@ -35,13 +35,20 @@ export async function renderMapaProceso(ctx) {
 
   async function llamar(ruta, cuerpoPedido) {
     try {
-      const r = await api(base + '/' + ruta, { metodo: 'POST', cuerpo: { rev: S.datos.rev, ...cuerpoPedido }, limiteMs: 150000, senal: ctx.senal });
+      const r = await api(base + '/' + ruta, { metodo: 'POST', cuerpo: { rev: S.datos.rev, ...cuerpoPedido }, limiteMs: 200000,   // peor caso del servidor: 45 s del primer intento + 120 s del segundo
+         senal: ctx.senal });
       if (!vivo()) return null;
+      if (r.sin_cambios) avisar('No hubo nada para cambiar: el mapa ya estaba así.', 'atencion');
       if (r.mapa) { S.datos.rev = r.rev; S.datos.mapa = r.mapa; S.datos.huecos = r.huecos; }
       if (r.auditoria_pendiente) avisar('Se guardó, pero el registro de auditoría quedó pendiente. Avisale a quien administra el servidor.', 'atencion');
       return r;
     } catch (e) {
       if (!vivo()) return null;
+      if (e.estado === 0 && ruta === 'turno') {
+        // Se acabo la espera: el servidor puede haber aplicado el turno o no. Se vuelve a leer el estado real.
+        try { await recargar(); } catch (_) { /* queda el aviso */ }
+        throw new Error('La respuesta tardó demasiado. Se muestra el estado actual del mapa: revisá si el turno se aplicó antes de repetirlo.');
+      }
       if (e.estado === 409 && e.datos && (e.datos.reason === 'conflicto_rev' || e.datos.reason === 'turno_en_curso')) await recargar();
       throw new Error(mensajeDeError(e));
     }
@@ -71,7 +78,8 @@ export async function renderMapaProceso(ctx) {
     const enviar = el('button', { type: 'button', class: 'sv-btn sv-btn--primario' }, 'Enviar');
     const deshacer = el('button', { type: 'button', class: 'sv-btn sv-btn--discreto' }, 'Deshacer el último turno');
     const opciones = el('div', { class: 'sv-mapa-chat__opciones' });
-    const puede = permiteEditar() && m.estado !== 'cerrado' && !d.turno_en_curso;
+    const consent = d.consentimiento || { vigente: true };
+    const puede = permiteEditar() && consent.vigente && m.estado !== 'cerrado' && !d.turno_en_curso;
     const abierta = m.pregunta_abierta;
     if (puede && abierta && abierta.opciones) {
       abierta.opciones.forEach((txt, i) => opciones.appendChild(
@@ -89,6 +97,7 @@ export async function renderMapaProceso(ctx) {
     const motivo = d.motor.motivo_no;
     return el('section', { class: 'sv-mapa-chat', 'aria-labelledby': 'sv-mapa-chat-t' },
       el('h2', { id: 'sv-mapa-chat-t', class: 'sv-mapa__subtitulo' }, 'Conversación con ' + d.motor.nombre_agente),
+      !consent.vigente ? bloqueConsentimiento(consent) : null,
       motivo ? el('p', { class: 'sv-aviso sv-aviso--atencion' }, MOTIVOS_NO[motivo] || 'Por ahora no se puede conversar con el agente.') : null,
       !d.puede_editar ? el('p', { class: 'sv-sub' }, 'Tu rol puede ver el mapa pero no modificarlo.') : null,
       m.estado === 'cerrado' ? el('p', { class: 'sv-sub' }, 'El mapa está cerrado. Reabrilo para seguir conversando.') : null,
@@ -98,6 +107,34 @@ export async function renderMapaProceso(ctx) {
         + formatoUsd(d.motor.saldo_usd) + ' de ' + formatoUsd(d.motor.tope_usd) + '. Turno ' + Math.min(m.turnos + 1, d.limites.turnos)
         + ' de ' + d.limites.turnos + '.'),
       el('p', { class: 'sv-sub' }, 'Mapi propone y ordena; lo que no dijiste vos queda marcado como «propuesto» hasta que lo confirmes.'));
+  }
+
+  // Mismo consentimiento que Gampi: se da una vez por proyecto y alcanza a todos los agentes. El servidor lo verifica en cada turno.
+  function bloqueConsentimiento(consent) {
+    const boton = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: abrirConsentimiento } }, 'Ver y dar el consentimiento');
+    boton.disabled = !consent.puede_darlo;
+    return el('div', { class: 'sv-aviso sv-aviso--atencion' },
+      el('p', null, 'Para conversar con Mapi hace falta el consentimiento del proyecto para enviar lo que escribas al proveedor de IA. Podés editar el mapa a mano sin él.'),
+      consent.puede_darlo ? boton : el('p', { class: 'sv-sub' }, 'Pedile a quien administra el proyecto que lo dé.'));
+  }
+
+  async function abrirConsentimiento() {
+    let est;
+    try { est = await api('/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/agentes/estado', { senal: ctx.senal }); } catch (e) { avisar(mensajeDeError(e), 'error'); return; }
+    if (!vivo()) return;
+    const c = est && est.consentimiento;
+    if (!c) { avisar('No se pudo leer el texto del consentimiento.', 'error'); return; }
+    abrirDialogo(ctx.vista, {
+      titulo: 'Consentimiento para enviar datos al proveedor de IA',
+      intro: c.texto || '',
+      campos: [], textoOk: 'Doy el consentimiento',
+      alEnviar: async () => {
+        try {
+          await api('/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/agentes/consentimiento', { metodo: 'POST', cuerpo: { version: c.version_actual }, senal: ctx.senal });
+        } catch (e) { throw new Error(mensajeDeError(e)); }
+        await recargar();
+      }
+    });
   }
 
   function burbuja(de, texto) {

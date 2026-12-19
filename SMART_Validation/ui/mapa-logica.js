@@ -24,6 +24,9 @@ const ERRORES = {
   propuestos_sin_confirmar: 'Primero confirmá o corregí lo que propuso Mapi en este paso.',
   campo_vacio: 'Al paso le falta quién, dónde o dato. Completalo o marcalo como pendiente.',
   sin_cambios: 'No se pudo aplicar ningún cambio. Revisá que quién sea un rol o sector, no una persona.',
+  sin_consentimiento: 'Falta el consentimiento del proyecto para enviar datos al proveedor de IA. Quien administre el proyecto puede darlo desde acá.',
+  mapeador_no_habilitado: 'El mapa del proceso no está habilitado en este servidor.',
+  limite: 'Hiciste muchas consultas seguidas. Esperá un minuto y probá de nuevo.',
   mapa_ilegible: 'El mapa guardado no se pudo leer. Avisale a quien administra el servidor.'
 };
 

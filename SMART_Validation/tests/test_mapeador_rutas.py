@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _permisos_helper import sembrar_usuario
 from test_hallazgos_servidor import Srv
-from test_lector_rutas import SECRET, nuevo, pedir, sql, auditoria
+from test_lector_rutas import SECRET, nuevo as _nuevo, pedir, sql, auditoria
+from agentes.proyecto import CONSENTIMIENTO_VERSION
 
 CANARIO = "CANARIO-MAPI-5521"
 BASE = "/api/projects/{p}/mapeador"
@@ -32,13 +33,27 @@ def op(**kw):
 RESP = {"operaciones": [
     op(op="agregar_paso", paso="n1", valor="Recibir la muestra", fuente="persona", cita="recibimos la muestra"),
     op(op="modificar_paso", paso="n1", campo="quien", valor="Recepción", fuente="persona", cita="recepcion"),
-    op(op="modificar_paso", paso="n1", campo="donde", valor="Planilla de ingreso", fuera_sistema=True, fuente="persona", cita="planilla"),
+    op(op="modificar_paso", paso="n1", campo="donde", valor="Planilla", fuera_sistema=True, fuente="persona", cita="en la planilla"),
     op(op="modificar_paso", paso="n1", campo="dato", valor="Datos de la muestra", accion_dato="crea", fuente="propuesto"),
     op(op="marcar_fin", paso="n1"),
 ],
     "pregunta": {"texto": "¿Quién confirma la recepción?", "sobre_paso": "n1", "campo": "quien", "opciones": ["Calidad", "Producción"]},
     "resumen_para_confirmar": "La muestra se recibe en Recepción."}
 TEXTO1 = f"Recibimos la muestra en recepcion y la anotamos en la planilla {CANARIO}"
+
+
+def nuevo(s, consentimiento=True):
+    """Proyecto nuevo con el consentimiento de envio al proveedor ya dado (como exige Gampi), salvo que se pida lo contrario."""
+    pid = _nuevo(s)
+    if consentimiento:
+        con = __import__("_permisos_helper")._con(s.db_path)
+        try:
+            con.execute("UPDATE projects SET ia_consent_usuario = 'adm_a', ia_consent_en = '2026-12-19T10:00:00+00:00', ia_consent_version = ? "
+                        "WHERE id = ?", (CONSENTIMIENTO_VERSION, pid))
+            con.commit()
+        finally:
+            con.close()
+    return pid
 
 
 def _tid():
@@ -84,6 +99,23 @@ def srv_agentes_apagados():
 @pytest.fixture(scope="module")
 def srv_tope():
     yield from _fix([RESP], LECTOR_TOPE_USD_PROYECTO="0.0001")
+
+
+@pytest.fixture(scope="module")
+def srv_limite():
+    yield from _fix([RESP], LECTOR_IA_POR_MIN="1")
+
+
+FUNCIONES = [{"id": "F-01", "nombre": "Alta de muestra", "pagina": 12}, {"id": "F-02", "nombre": "Emisión de informe", "pagina": 30}]
+
+
+@pytest.fixture(scope="module")
+def srv_funciones():
+    d = tempfile.mkdtemp(prefix="sv_mapi_fun_")
+    ruta = Path(d) / "funciones.json"
+    ruta.write_text(json.dumps(FUNCIONES), encoding="utf-8")
+    yield from _fix([RESP], MAPEADOR_FUNCIONES_SIMULADAS=str(ruta))
+    shutil.rmtree(d, ignore_errors=True)
 
 
 @pytest.fixture(scope="module")
@@ -271,7 +303,7 @@ def test_deshacer_solo_el_ultimo_turno(srv):
     assert turno(srv, pid, 1).status_code == 200
     r = post(srv, pid, "deshacer", {"rev": 2})
     assert r.status_code == 200 and r.json()["rev"] == 3 and [p["id"] for p in r.json()["mapa"]["pasos"]] == ["P1"]
-    assert r.json()["mapa"]["turnos"] == 0
+    assert r.json()["mapa"]["turnos"] == 1          # el contador de turnos nunca baja: deshacer no da turnos gratis
     assert post(srv, pid, "deshacer", {"rev": 3}).json()["reason"] == "nada_que_deshacer"
     assert len(sql(srv, "SELECT 1 FROM mapeador_revisiones WHERE project_id = ?", (pid,))) == 3      # solo agrega
     assert len(sql(srv, "SELECT 1 FROM agent_runs WHERE project_id = ?", (pid,))) == 1              # el gasto no se devuelve
@@ -298,7 +330,7 @@ def test_contrato_y_csv(srv):
 # ── interruptores, tope y fallas del modelo ──────────────────────────────────────────────────────────────
 def test_interruptor_apagado(srv_apagado):
     pid = nuevo(srv_apagado)
-    assert estado(srv_apagado, pid).json()["motor"]["motivo_no"] == "mapeador_no_habilitado"
+    assert estado(srv_apagado, pid).status_code == 503 and estado(srv_apagado, pid).json()["reason"] == "mapeador_no_habilitado"
     for ruta, c in (("turno", {"rev": 0, "turno_id": _tid(), "texto": "a"}), ("editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "x"}]})):
         r = post(srv_apagado, pid, ruta, c)
         assert r.status_code == 503 and r.json()["reason"] == "mapeador_no_habilitado"
@@ -307,10 +339,18 @@ def test_interruptor_apagado(srv_apagado):
 
 def test_agentes_apagados(srv_agentes_apagados):
     pid = nuevo(srv_agentes_apagados)
-    assert estado(srv_agentes_apagados, pid).json()["motor"]["motivo_no"] == "apagado"
-    r = turno(srv_agentes_apagados, pid, 0)
-    assert r.status_code == 503 and r.json()["reason"] == "agentes_apagados"
-    assert post(srv_agentes_apagados, pid, "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "x"}]}).status_code == 200   # edicion a mano no usa IA
+    for u in ("adm_a", "ana_a"):
+        for ruta in ("", "/revisiones", "/contrato", "/contrato.csv", "/tabla.csv"):
+            r = pedir(srv_agentes_apagados, u, "GET", BASE.format(p=pid) + ruta)
+            assert r.status_code == 503 and r.json()["reason"] == "mapeador_no_habilitado", (u, ruta)
+    for ruta, c in (("turno", {"rev": 0, "turno_id": _tid(), "texto": "a"}), ("editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "x"}]}),
+                    ("cerrar", {"rev": 0}), ("confirmar", {"rev": 0, "paso": "P1", "accion": "paso"}), ("deshacer", {"rev": 0}), ("reabrir", {"rev": 0})):
+        r = post(srv_agentes_apagados, pid, ruta, c)
+        assert r.status_code == 503 and r.json()["reason"] == "mapeador_no_habilitado", ruta
+    assert pedir(srv_agentes_apagados, "aud_a", "GET", BASE.format(p=pid)).status_code == 403          # el permiso se decide antes
+    assert sql(srv_agentes_apagados, "SELECT COUNT(*) AS n FROM mapeador_revisiones")[0]["n"] == 0
+    est = pedir(srv_agentes_apagados, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
+    assert est["mapeador"] == {"habilitado": False}
 
 
 def test_tope_del_proyecto(srv_tope):
@@ -354,13 +394,15 @@ def test_error_del_proveedor(srv_error):
     assert estado(srv_error, pid).json()["rev"] == 0
 
 
-def test_proyecto_borrado_borra_el_mapa(srv):
-    pid = nuevo(srv)
-    turno(srv, pid, 0)
-    r = pedir(srv, "adm_a", "DELETE", f"/api/projects/{pid}")
-    if r.status_code in (200, 204):
-        assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (pid,))[0]["n"] == 0
-        assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_turnos WHERE project_id = ?", (pid,))[0]["n"] == 0
+def test_proyecto_borrado_borra_el_mapa_y_sus_turnos(srv):
+    pid, otro = nuevo(srv), nuevo(srv)
+    assert turno(srv, pid, 0).status_code == 200 and turno(srv, otro, 0).status_code == 200
+    r = pedir(srv, "sa", "DELETE", f"/api/projects/{pid}")
+    assert r.status_code == 200, r.text
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (pid,))[0]["n"] == 0
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_turnos WHERE project_id = ?", (pid,))[0]["n"] == 0
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (otro,))[0]["n"] == 1      # el de otro proyecto sigue
+    assert any(a["action"] == "agente_corrida" for a in auditoria(srv, pid))                                       # la auditoria no se borra
 
 
 def test_e2e_corto_conversacion(srv):
@@ -376,3 +418,79 @@ def test_e2e_corto_conversacion(srv):
     assert not [h for h in r["huecos"] if h["bloqueante"]], r["huecos"]
     r = post(srv, pid, "cerrar", {"rev": r["rev"]})
     assert r.status_code == 200
+
+
+# ── revision independiente ────────────────────────────────────────────────────────────────────────────────────
+def test_solo_turno_consume_el_cupo_de_ia_por_minuto(srv_limite):
+    pid = nuevo(srv_limite)
+    assert turno(srv_limite, pid, 0).status_code == 200
+    r = turno(srv_limite, pid, 1)
+    assert r.status_code == 429 and r.json()["reason"] == "limite"
+    rev = 1
+    for i in range(8):        # las ediciones manuales siguen andando: no usan el cupo de IA
+        r = post(srv_limite, pid, "editar", {"rev": rev, "operaciones": [{"op": "agregar_paso", "valor": f"Paso manual {i}"}]})
+        assert r.status_code == 200, r.text
+        rev = r.json()["rev"]
+    assert post(srv_limite, pid, "confirmar", {"rev": rev, "paso": "P1", "accion": "campos"}).status_code == 200
+
+
+def test_turno_exige_el_consentimiento_de_gampi(srv):
+    pid = nuevo(srv, consentimiento=False)
+    e = estado(srv, pid).json()
+    assert e["consentimiento"] == {"vigente": False, "puede_darlo": True}
+    r = turno(srv, pid, 0)
+    assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento"
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_turnos WHERE project_id = ?", (pid,))[0]["n"] == 0
+    assert sql(srv, "SELECT COUNT(*) AS n FROM agent_runs WHERE project_id = ?", (pid,))[0]["n"] == 0
+    assert post(srv, pid, "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "Paso a mano"}]}).status_code == 200   # a mano no envia nada
+    r = pedir(srv, "adm_a", "POST", f"/api/projects/{pid}/agentes/consentimiento", json={"version": CONSENTIMIENTO_VERSION})   # el mismo camino que Gampi
+    assert r.status_code == 200
+    assert estado(srv, pid).json()["consentimiento"]["vigente"] is True
+    assert turno(srv, pid, 1).status_code == 200
+
+
+def test_operacion_sin_cambios_no_crea_revision(srv):
+    pid = nuevo(srv)
+    assert turno(srv, pid, 0).status_code == 200
+    antes = sql(srv, "SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (pid,))[0]["n"]
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "marcar_inicio", "paso": "P1"}]})      # P1 ya es el inicio
+    assert r.status_code == 200 and r.json()["sin_cambios"] is True and r.json()["rev"] == 1
+    r = post(srv, pid, "confirmar", {"rev": 1, "paso": "P1", "accion": "reabrir"})                        # ya estaba en borrador
+    assert r.status_code == 200 and r.json()["sin_cambios"] is True
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (pid,))[0]["n"] == antes
+    assert not [a for a in auditoria(srv, pid) if a["action"] in ("mapeador_edicion", "mapeador_confirmacion")]
+
+
+def test_deshacer_no_da_turnos_gratis(srv):
+    pid = nuevo(srv)
+    post(srv, pid, "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "Paso base"}]})
+    r = turno(srv, pid, 1).json()
+    assert r["mapa"]["turnos"] == 1
+    d = post(srv, pid, "deshacer", {"rev": r["rev"]}).json()
+    assert d["mapa"]["turnos"] == 1                                  # no vuelve a 0
+    r2 = post(srv, pid, "turno", {"rev": d["rev"], "turno_id": _tid(), "texto": TEXTO1}).json()
+    assert r2["mapa"]["turnos"] == 2
+
+
+def test_con_funciones_conocidas_cobertura_y_vinculo(srv_funciones):
+    pid = nuevo(srv_funciones)
+    assert estado(srv_funciones, pid).json()["funciones_conocidas"] == 2
+    assert turno(srv_funciones, pid, 0).status_code == 200
+    r = post(srv_funciones, pid, "editar", {"rev": 1, "operaciones": [{"op": "vincular_funcion", "paso": "P1", "funcion_id": "F-99"}]})
+    assert r.status_code == 422 and r.json()["descartadas"] == {"funcion_desconocida": 1}
+    r = post(srv_funciones, pid, "editar", {"rev": 1, "operaciones": [{"op": "vincular_funcion", "paso": "P1", "funcion_id": "F-01"}]})
+    assert r.status_code == 200 and r.json()["mapa"]["pasos"][0]["funciones"][0]["id"] == "F-01"
+    post(srv_funciones, pid, "confirmar", {"rev": 2, "paso": "P1", "accion": "campos"})
+    post(srv_funciones, pid, "confirmar", {"rev": 3, "paso": "P1", "accion": "paso"})
+    c = pedir(srv_funciones, "adm_a", "GET", BASE.format(p=pid) + "/contrato").json()["contrato"]
+    assert c["pasos"][0]["funciones"] == ["F-01"] and c["cobertura_manual"]["pasos_sin_funcion"] == []
+    assert [f["id"] for f in c["cobertura_manual"]["funciones_sin_paso"]] == ["F-02"]
+    assert pedir(srv_funciones, "adm_a", "GET", BASE.format(p=pid) + "/contrato.csv").status_code == 200
+
+
+def test_el_peor_caso_del_servidor_cabe_en_la_espera_de_la_interfaz():
+    from agentes import config, mapeador_conversacion as conv
+    peor = conv.PLAZO_REINTENTO_S + config.ESPERA_S_POR_AGENTE["mapeador"]
+    interfaz_ms = int(next(l for l in (Path(__file__).resolve().parent.parent / "ui" / "screens" / "mapa-proceso.js").read_text(encoding="utf-8").splitlines()
+                           if "limiteMs:" in l).split("limiteMs:")[1].split(",")[0])
+    assert peor * 1000 < interfaz_ms

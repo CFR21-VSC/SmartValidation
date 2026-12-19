@@ -18,6 +18,7 @@ CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)
 _CLAVES_SALIDA = frozenset(("operaciones", "pregunta", "resumen_para_confirmar"))
 _CLAVES_PREGUNTA = frozenset(("texto", "sobre_paso", "campo", "opciones"))
 MAX_HUECOS_EN_MENSAJE, FICHA_MAX, FUNCIONES_MAX = 8, 3000, 60
+PLAZO_REINTENTO_S = 45      # no se arranca el segundo intento si el primero ya tardo tanto: peor caso del turno = 45 + 120 s
 _REINTENTO = "Tu respuesta anterior no cumplió el formato pedido. Volvé a contestar solo con el objeto JSON."
 MSG_CONTRATO = "El modelo no devolvió una respuesta con el formato pedido."
 
@@ -147,7 +148,10 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
                 "degradadas": 0, "uso": cerrar(), "error": error, **extra}
 
     msg, v = base, None
+    inicio_reloj = reloj()
     for intento in (1, 2):
+        if intento == 2 and reloj() - inicio_reloj > PLAZO_REINTENTO_S:
+            break
         uso["intentos"] = intento
         try:
             resp = proveedor.pedir(sistema=sistema, usuario=msg, esquema=esquema, modelo=modelo,

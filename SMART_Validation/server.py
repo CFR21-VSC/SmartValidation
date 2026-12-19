@@ -7720,6 +7720,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
             motivo = None if puede else ("sin_permiso" if not permitido else "apagado" if not encendido else "sin_clave")
             resp = {"ok": True, "permitido": permitido, "puede": puede, "motivo_no": motivo,
                     "categoria": _ag_proyecto.categoria_vigente(db, proj_id)}
+            resp["mapeador"] = {"habilitado": bool(self._mp_activo())}   # MAPEADOR: lo usa la interfaz para mostrar u ocultar la seccion
             if permitido:
                 texto = _ag_proyecto.leer_descripcion(db, proj_id)
                 cons = _ag_proyecto.estado_consentimiento(db, proj_id)
