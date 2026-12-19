@@ -1,0 +1,30 @@
+/* Personajes de los agentes (js/personajes.js, dibujos en img/personajes/). Compartido por la pagina clasica y el marco nuevo. */
+.pj { position: relative; display: inline-block; flex-shrink: 0; line-height: 0; vertical-align: middle; }
+.pj-img { display: block; width: 100%; height: auto; user-select: none; }
+.pj-chico { width: 36px; height: 36px; }
+.pj-mediano { width: 88px; }
+.pj-grande { width: 160px; }
+.pj-puntos { display: none; }
+
+/* «Pensando»: solo en el mediano, tres puntitos a un costado de la cabeza. */
+.pj-mediano.pj-pensando .pj-puntos {
+    display: flex;
+    gap: 4px;
+    position: absolute;
+    top: 2px;
+    right: -34px;
+    padding: 4px 6px;
+    border-radius: 10px;
+    background: var(--sv-superficie, #fff);
+    border: 1px solid var(--sv-linea, #d9dee6);
+    line-height: 0;
+}
+.pj-puntos i { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--sv-marino, #0b2341); opacity: 0.55; }
+@media (prefers-reduced-motion: no-preference) {
+    .pj-mediano.pj-pensando .pj-puntos i { animation: pj-punto 1.2s ease-in-out infinite; }
+    .pj-mediano.pj-pensando .pj-puntos i:nth-child(2) { animation-delay: 0.2s; }
+    .pj-mediano.pj-pensando .pj-puntos i:nth-child(3) { animation-delay: 0.4s; }
+    .pj-mediano.pj-pensando .pj-img { animation: pj-balanceo 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+}
+@keyframes pj-punto { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@keyframes pj-balanceo { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }

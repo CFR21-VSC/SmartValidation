@@ -4,6 +4,7 @@
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
+import '/js/personajes.js';   // el mismo código de los personajes que usa la página clásica (define window.Personajes)
 import { dibujar } from '../mapa-diagrama.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
@@ -110,7 +111,9 @@ export async function renderMapaProceso(ctx) {
     deshacer.hidden = !(permiteEditar() && d.puede_deshacer) || S.ocupado;
     const motivo = d.motor.motivo_no;
     return el('section', { class: 'sv-mapa-chat', 'aria-labelledby': 'sv-mapa-chat-t' },
-      el('h2', { id: 'sv-mapa-chat-t', class: 'sv-mapa__subtitulo' }, 'Conversación con ' + d.motor.nombre_agente),
+      el('div', { class: 'sv-mapa-chat__cab' },
+        window.Personajes.crear('mapi', 'mediano', { decorativo: true, pensando: S.ocupado }),
+        el('h2', { id: 'sv-mapa-chat-t', class: 'sv-mapa__subtitulo' }, 'Conversación con ' + d.motor.nombre_agente)),
       !consent.vigente ? bloqueConsentimiento(consent) : null,
       motivo ? el('p', { class: 'sv-aviso sv-aviso--atencion' }, MOTIVOS_NO[motivo] || 'Por ahora no se puede conversar con el agente.') : null,
       !d.puede_editar ? el('p', { class: 'sv-sub' }, 'Tu rol puede ver el mapa pero no modificarlo.') : null,
@@ -224,7 +227,9 @@ export async function renderMapaProceso(ctx) {
       type: 'button', role: 'tab', class: 'sv-mapa__pestana', 'aria-selected': S.pestana === k ? 'true' : 'false',
       on: { click: () => { S.pestana = k; if (k === 'revisiones') S.revisiones = null; dibujarTodo(); } } }, t)));
     let vista;
-    if (d.mapa.pasos.length === 0 && S.pestana !== 'revisiones') vista = el('p', { class: 'sv-sub' }, 'Todavía no hay pasos. Empezá contándole a ' + d.motor.nombre_agente + ' el proceso, o agregá un paso a mano.');
+    if (d.mapa.pasos.length === 0 && S.pestana !== 'revisiones') vista = el('div', { class: 'sv-mapa-vacio-estado' },
+      window.Personajes.crear('mapi', 'grande', { decorativo: true }),
+      el('p', { class: 'sv-sub' }, 'Todavía no hay pasos. Empezá contándole a ' + d.motor.nombre_agente + ' el proceso, o agregá un paso a mano.'));
     else if (S.pestana === 'diagrama') vista = el('div', { class: 'sv-mapa__diagrama' }, dibujar(d.mapa, (id) => { S.elegido = id; dibujarTodo(); }),
       leyenda());
     else if (S.pestana === 'tabla') vista = tabla();

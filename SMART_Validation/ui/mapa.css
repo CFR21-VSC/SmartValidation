@@ -75,3 +75,9 @@
 .sv-mapa-cambios__lista li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-2); overflow-wrap: anywhere; }
 .sv-mapa-cambios .sv-mapa__subtitulo { margin: var(--sv-e-2) 0; }
 .sv-mapa-consumo { font-variant-numeric: tabular-nums; }
+
+/* Mapi (personaje en css/personajes.css): junto al título de la conversación y, grande, cuando todavía no hay mapa */
+.sv-mapa-chat__cab { display: flex; align-items: center; gap: 44px; margin-bottom: var(--sv-e-2); }
+.sv-mapa-chat__cab .sv-mapa__subtitulo { margin: 0; }
+.sv-mapa-vacio-estado { display: flex; flex-direction: column; align-items: center; gap: var(--sv-e-3, 12px); padding: var(--sv-e-5, 24px) var(--sv-e-3, 12px); text-align: center; }
+.sv-mapa-vacio-estado p { margin: 0; max-width: 40ch; }

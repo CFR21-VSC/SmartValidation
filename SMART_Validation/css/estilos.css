@@ -934,32 +934,11 @@ body {
 @media (prefers-reduced-motion: reduce) { .ap-pliegue { transition: none; } }
 .ap-bloque-cuerpo { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 10px; }
 .ap-bloque-cuerpo[hidden] { display: none; }
-.ap-avatar-mono {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: var(--sv-t-3);
-    font-weight: 700;
-    line-height: 1;
-    color: var(--sv-dorado);
-    background: linear-gradient(135deg, #1e3a5f, var(--sv-marino));
-}
-
 .ap-avatar { flex-shrink: 0; line-height: 0; }
 
-.ap-avatar-svg {
-    width: 36px;
-    height: 36px;
-}
-/* Colores de la «Gota» (azul de fondo, dorado a lima por dentro, punto de luz) */
-.ap-av-s1 { stop-color: #1e3a5f; }
-.ap-av-s2 { stop-color: var(--sv-marino); }
-.ap-av-s3 { stop-color: var(--sv-dorado); }
-.ap-av-s4 { stop-color: #c6d93a; }
-.ap-av-luz { fill: var(--sv-superficie); }
+/* Al desplegar un agente: su personaje mediano junto a lo que hace (personajes en css/personajes.css) */
+.ap-presentacion { display: flex; align-items: center; gap: 40px; padding: 4px 18px 4px 0; }
+.ap-presentacion-texto { margin: 0; font-size: var(--sv-t-2); color: var(--sv-texto-suave); overflow-wrap: anywhere; }
 
 .ap-textos { min-width: 0; }
 

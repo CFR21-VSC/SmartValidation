@@ -104,7 +104,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await hasta(async () => await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi' && await p.evaluate(() => window.vsDocumentoAbierto && (window.vsDocumentoAbierto() || {}).type === 'HLRA'), 10000);
       ok(await p.evaluate(() => (window.vsDocumentoAbierto() || {}).type) === 'HLRA', `(${etiqueta}) vsDocumentoAbierto informa HLRA`);
       ok(await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-nombre') === 'Gampi' && await txt(p, '#agentsPanelBody .ap-bloque-gampi .ap-linea') === 'Categoría GAMP del sistema', `(${etiqueta}) con HLRA: Gampi y su linea`);
-      ok(await p.locator('#agentsPanel .ap-avatar svg').count() === 1 && await p.locator('#agentsPanel .ap-avatar svg path').count() === 2 && await p.locator('#agentsPanel .ap-avatar svg circle').count() === 1, `(${etiqueta}) el avatar es la gota, un svg dentro del panel`);
+      ok(await p.locator('#agentsPanel .ap-bloque-gampi .ap-avatar .pj-chico img[src="/img/personajes/gampi-chico.svg"]').count() === 1 && await p.locator('#agentsPanel .ap-bloque-gampi .ap-presentacion .pj-mediano img[src="/img/personajes/gampi.svg"]').count() === 1, `(${etiqueta}) Gampi: personaje chico en el encabezado y mediano al desplegar`);
       ok(await p.locator('#agentsPanelBody .ap-vacio').count() === 0, `(${etiqueta}) con HLRA no aparece el aviso de etapa sin agente`);
 
       // Documento URS abierto: sin agente.
@@ -524,7 +524,7 @@ const CAP_T16 = process.env.SV_CAPTURA_T16 || '';   // carpeta de las capturas d
       await r6.click('#agentsPanelBody details.ap-recorrido > summary');
       await esperar(500);
       ok(await r6.evaluate(() => window.__xss === undefined), 'con etiquetas en la cita y en el fundamento no se ejecuta nada (window.__xss indefinido)');
-      ok(await r6.locator('#agentsPanelBody img').count() === 0, 'ninguna etiqueta img dentro del panel');
+      ok(await r6.locator('#agentsPanelBody img:not(.pj-img)').count() === 0, 'ninguna etiqueta img ajena a los personajes dentro del panel');
       ok((await r6.locator('#agentsPanelBody .ap-resp-cita').allTextContents()).some(t => t.includes('<img src=x onerror=window.__xss=1>')), 'la cita se ve como texto literal');
       await r6.close();
     } finally { await sXssSrv.detener(); }

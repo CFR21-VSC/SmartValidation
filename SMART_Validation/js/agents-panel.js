@@ -21,14 +21,15 @@
     const ANCHO_MIN_EDITOR = 1100;     // ancho mínimo que se quiere para el editor de documentos con el panel abierto
     const ANCHO_ABIERTO = 320, ANCHO_SIN_PANEL = 960;   // ancho del panel abierto; por debajo de 960 px no se ve
     const ANCHO_MIN_DOCUMENTO = 700;   // si el área de trabajo queda más angosta, abrir un panel cierra el otro
-    const SVG_NS = 'http://www.w3.org/2000/svg';
 
     const AGENTES = [
-        { id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], clase: 'ap-av-gampi' }
+        { id: 'clasificador-gamp', nombre: 'Gampi', linea: 'Categoría GAMP del sistema', etapas: ['inicio', 'HLRA', 'VP'], personaje: 'gampi',
+          hace: 'Lee la descripción del sistema y propone una categoría GAMP. Vos decidís si la aceptás.' }
     ];
 
     // Segundo agente del panel: no depende de la etapa (anda con los agentes apagados). Nombre provisorio.
-    const LECTOR = { id: 'lector', nombre: 'Reedi', linea: 'Manuales del proveedor', inicial: 'R', clase: 'ap-av-lector' };
+    const LECTOR = { id: 'lector', nombre: 'Reedi', linea: 'Manuales del proveedor', personaje: 'reedi',
+        hace: 'Lee los manuales del proveedor y te muestra lo que dicen, con la página de donde sale.' };
 
     const MOTIVOS_NO = {
         apagado: 'Los agentes están apagados en este sistema. Pedile a quien administra que los encienda.',
@@ -419,34 +420,6 @@
         return node;
     }
 
-    function svgEl(tag, atributos) {
-        const node = document.createElementNS(SVG_NS, tag);
-        Object.keys(atributos).forEach(function (k) { node.setAttribute(k, String(atributos[k])); });
-        return node;
-    }
-
-    let contadorAvatares = 0;   // cada avatar lleva sus propios degradados: los ids no se repiten aunque haya varios en la página
-
-    /** Avatar del agente: la «Gota» (mancha azul con otra dorada y lima adentro y un punto de luz). */
-    function avatarSvg(agente) {
-        const n = ++contadorAvatares;
-        const idAzul = 'ap-av-azul-' + n, idDorado = 'ap-av-dorado-' + n;
-        const svg = svgEl('svg', { viewBox: '0 0 64 64', width: 36, height: 36, 'aria-hidden': 'true', focusable: 'false' });
-        svg.setAttribute('class', 'ap-avatar-svg ' + agente.clase);
-        const defs = svgEl('defs', {});
-        [[idAzul, 0, 0, 1, 1, ['ap-av-s1', 'ap-av-s2']], [idDorado, 0, 1, 1, 0, ['ap-av-s3', 'ap-av-s4']]].forEach(function (g) {
-            const lg = svgEl('linearGradient', { id: g[0], x1: g[1], y1: g[2], x2: g[3], y2: g[4] });
-            lg.appendChild(svgEl('stop', { offset: 0, 'class': g[5][0] }));   // los colores viven en el css
-            lg.appendChild(svgEl('stop', { offset: 1, 'class': g[5][1] }));
-            defs.appendChild(lg);
-        });
-        svg.appendChild(defs);
-        svg.appendChild(svgEl('path', { fill: 'url(#' + idAzul + ')', d: 'M32 4c15 0 27 10 27 26 0 17-11 30-28 30C15 60 5 48 5 33 5 16 17 4 32 4z' }));
-        svg.appendChild(svgEl('path', { fill: 'url(#' + idDorado + ')', opacity: 0.95, d: 'M40 20c8 2 12 9 10 17-2 9-10 14-19 12-8-2-12-9-9-17 3-8 10-14 18-12z' }));
-        svg.appendChild(svgEl('circle', { cx: 26, cy: 24, r: 5, 'class': 'ap-av-luz', opacity: 0.9 }));
-        return svg;
-    }
-
     // ── Preferencia de plegado ────────────────────────────────────────────
 
     function isCollapsedPref() {
@@ -523,12 +496,6 @@
 
     // ── Tarjetas (una función cada una; las siguientes tareas agregan las suyas) ──
 
-    function avatarMonograma(agente) {
-        const m = el('div', 'ap-avatar-mono ' + agente.clase, agente.inicial);
-        m.setAttribute('aria-hidden', 'true');
-        return m;
-    }
-
     /**
      * Bloque plegable de un agente: el encabezado (avatar, nombre, lo que hace, estado corto, indicador) es un botón y el
      * trabajo del agente queda dentro, oculto hasta que se despliega. Uno abierto a la vez (`vista.abierto`).
@@ -545,7 +512,7 @@
         cab.setAttribute('aria-expanded', abierto ? 'true' : 'false');
         cab.setAttribute('aria-controls', idCuerpo);
         const av = el('div', 'ap-avatar');
-        av.appendChild(agente.inicial ? avatarMonograma(agente) : avatarSvg(agente));
+        av.appendChild(window.Personajes.crear(agente.personaje, 'chico', { decorativo: true }));   // el nombre ya está al lado en texto
         cab.appendChild(av);
         const textos = el('div', 'ap-textos');
         textos.appendChild(el('div', 'ap-nombre', agente.nombre));
@@ -560,6 +527,10 @@
         cuerpo.setAttribute('role', 'region');
         cuerpo.setAttribute('aria-labelledby', idBoton);
         cuerpo.hidden = !abierto;
+        const presentacion = el('div', 'ap-presentacion');
+        presentacion.appendChild(window.Personajes.crear(agente.personaje, 'mediano', { decorativo: true, pensando: agente.id === 'clasificador-gamp' && vista.corriendo }));
+        presentacion.appendChild(el('p', 'ap-presentacion-texto', agente.hace));
+        cuerpo.appendChild(presentacion);
         nodos.forEach(function (x) { cuerpo.appendChild(x); });
         b.appendChild(cuerpo);
         return b;
