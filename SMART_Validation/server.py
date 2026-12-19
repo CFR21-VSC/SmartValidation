@@ -46,6 +46,7 @@ import image_opt  # optimización sin pérdida de imágenes de evidencia + huell
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from agentes import mapeador_almacen as _mp_almacen, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
+from agentes import redactor_urs_almacen as _rur_almacen  # REDACTOR-URS: redactor de URS
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
@@ -439,6 +440,7 @@ def _db_init():
     _ag_lector_lect.crear_tabla(db)  # lecturas de Reedi y reservas del tope de gasto (hija de documentos y proyectos)
     _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
     _mp_almacen.crear_tabla(db)      # MAPEADOR: revisiones del mapa y libro de turnos
+    _rur_almacen.crear_tablas(db)    # REDACTOR-URS: trabajos, propuestas y libro de reservas
     _ag_lector_lev.crear_tablas(db)  # REEDI-PANTALLA: levantamientos del manual, su texto mientras se puede continuar y las decisiones
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
@@ -5697,12 +5699,16 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
                                     ("manuales del lector", "lector_documentos"),
                                     ("revisiones del mapeador", "mapeador_revisiones"),   # MAPEADOR
                                     ("turnos del mapeador", "mapeador_turnos"),           # MAPEADOR
+                                    ("propuestas del redactor de URS", "redactor_urs_propuestas"),   # REDACTOR-URS (hijas antes del trabajo)
+                                    ("reservas del redactor de URS", "redactor_urs_reservas"),
+                                    ("trabajos del redactor de URS", "redactor_urs_trabajos"),
                                     ("corridas de agentes", "agent_runs")):
                 if ((tabla.startswith("lector_levantamiento") and not _ag_lector_lev.tabla_disponible())   # REEDI-PANTALLA
                         or (tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible())
                         or (tabla == "lector_lecturas" and not _ag_lector_lect.tabla_disponible())
                         or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())
-                        or (tabla.startswith("mapeador_") and not _mp_almacen.tabla_disponible())):   # MAPEADOR
+                        or (tabla.startswith("mapeador_") and not _mp_almacen.tabla_disponible())   # MAPEADOR
+                        or (tabla.startswith("redactor_urs_") and not _rur_almacen.tabla_disponible())):   # REDACTOR-URS
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))

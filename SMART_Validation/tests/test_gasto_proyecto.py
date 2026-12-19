@@ -129,3 +129,24 @@ def test_la_cadena_vacia_del_modelo_vale_como_no_aplica():
     assert r["forma_ok"] is True
     assert r["pregunta"] is None or r["pregunta"]["sobre_paso"] is None
     assert all(o.get("cita") is None and o.get("motivo") is None for o in r["operaciones"])
+
+
+def test_suma_el_libro_del_redactor_de_urs(db):
+    from agentes import redactor_urs_almacen as ra
+    ra.crear_tablas(db)
+    db.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, creado_por, creado_en) "
+               "VALUES ('r1', 'p1', 't', 'k1', 'fallida', 0.3, 0.3, 'u', 1.0)")                       # sin corrida: cuenta
+    db.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, corrida_id, creado_por, creado_en) "
+               "VALUES ('r2', 'p1', 't', 'k2', 'lista', 0.5, 0.5, 'a', 'u', 1.0)")                    # con corrida: ya esta en agent_runs
+    db.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, creado_por, creado_en) "
+               "VALUES ('r3', 'p1', 't', 'k3', 'en_curso', 0.4, 'u', 1.0)")
+    g = gasto_proyecto.gasto_total(db, "p1")
+    assert g["gastado_usd"] == pytest.approx(0.3) and g["reservado_usd"] == pytest.approx(0.4)
+    with pytest.raises(ErrorLectura):                                                                # frena a los otros agentes
+        alm.reservar(db, "p1", clave=uuid.uuid4().hex, reserva_usd=4.4, tope=5.0, usuario="ana")
+
+
+def test_sin_las_tablas_del_redactor_no_las_consulta(db):
+    from agentes import redactor_urs_almacen as ra
+    assert ra.tabla_disponible() is False                  # lo fija conftest: la base minima de esta prueba no las tiene
+    assert gasto_proyecto.gasto_total(db, "p1") == {"gastado_usd": 0.0, "reservado_usd": 0.0}
