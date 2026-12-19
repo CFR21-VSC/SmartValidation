@@ -24,7 +24,7 @@ const esperar = A.esperar;
 (async () => {
   let s = null, browser = null;
   try {
-    const malos = A.archivosLimpios(['ui/mapa-logica.js', 'ui/mapa-diagrama.js', 'ui/screens/mapa-proceso.js']);
+    const malos = A.archivosLimpios(['ui/mapa-logica.js', 'ui/mapa-diagrama.js', 'ui/mapa-exportar.js', 'ui/screens/mapa-proceso.js']);
     ok(malos.length === 0, 'archivos nuevos sin innerHTML, style=, .style., onclick=, alert(, confirm(, prompt( ni colores literales' + (malos.length ? ': ' + malos : ''));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_mapa_'));
     const guion = path.join(tmp, 'guion.json');
@@ -56,12 +56,39 @@ const esperar = A.esperar;
     await p.click('.sv-mapa-chat__botones .sv-btn--primario');
     await p.locator('svg.sv-mapa-svg [data-paso="P1"]').waitFor({ timeout: 20000 });
     ok((await p.locator('svg.sv-mapa-svg [data-paso]').count()) === 2, 'el diagrama dibuja los dos pasos');
+    const vis = await p.evaluate(() => {
+      const lista = document.querySelector('.sv-mapa-chat__lista'), ult = lista.lastElementChild, a = ult.getBoundingClientRect(), l = lista.getBoundingClientRect();
+      return { dentro: a.top >= l.top - 1 && a.bottom <= l.bottom + 1, enVentana: a.top >= 0 && a.bottom <= window.innerHeight, foco: document.activeElement === document.querySelector('.sv-mapa-chat textarea'), y: window.scrollY, vacia: document.querySelector('.sv-mapa-chat textarea').value === '' };
+    });
+    ok(vis.dentro && vis.enVentana, 'despues del turno la ultima pregunta de Mapi esta a la vista ' + JSON.stringify(vis));
+    ok(vis.foco && vis.vacia, 'el foco queda en el campo de respuesta, vacio, y la pagina no saltó ' + JSON.stringify(vis));
     ok((await p.locator('.sv-mapa-nodo--fuera').count()) === 1, 'el paso fuera del sistema tiene su marca propia');
     ok((await p.locator('.sv-mapa-chat__opciones button').count()) === 2, 'la pregunta de Mapi ofrece sus opciones');
     ok(await p.evaluate(() => window.__xss === undefined), 'el texto con etiqueta HTML no se ejecuta');
     await p.click('svg.sv-mapa-svg [data-paso="P2"]');
     ok(await p.locator('.sv-mapa-detalle').count() === 1, 'al elegir un paso se ve su detalle con el origen de cada dato');
     ok((await p.locator('.sv-mapa-detalle').textContent()).includes('Propuesto por Mapi: falta confirmar'), 'lo propuesto por Mapi se marca como pendiente de confirmar');
+    // exportar: cada boton produce su descarga
+    const bajar = async (texto) => { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.click('.sv-mapa__exportar >> text="' + texto + '"')]); return dl; };
+    const leer = async (dl) => fs.readFileSync(await dl.path());
+    const dsvg = await bajar('Diagrama (SVG)');
+    ok(/^LAB-014_mapa_\d{4}-\d{2}-\d{2}\.svg$/.test(dsvg.suggestedFilename()), 'el SVG se llama con el codigo del proyecto y la fecha: ' + dsvg.suggestedFilename());
+    const xml = (await leer(dsvg)).toString('utf8');
+    const analizado = await p.evaluate((t) => { const d = new DOMParser().parseFromString(t, 'image/svg+xml'); return { error: !!d.querySelector('parsererror'), pasos: d.querySelectorAll('[data-paso]').length, externos: /https?:\/\/(?!www\.w3\.org)/.test(t), scripts: d.querySelectorAll('script').length, relleno: d.querySelector('[data-paso] rect, [data-paso] polygon').getAttribute('fill') }; }, xml);
+    ok(!analizado.error && analizado.pasos === 2 && !analizado.externos && analizado.scripts === 0 && /^rgb/.test(analizado.relleno), 'el SVG parsea como XML, tiene los pasos, estilos en linea y ningun recurso externo ' + JSON.stringify(analizado));
+    const dpng = await bajar('Diagrama (PNG)');
+    const png = await leer(dpng);
+    ok(dpng.suggestedFilename().endsWith('.png') && png.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'el PNG empieza con la firma PNG');
+    ok((await bajar('Tabla (CSV)')).suggestedFilename().endsWith('.csv') && (await bajar('Para agentes (CSV)')).suggestedFilename().endsWith('.csv'), 'los dos CSV se siguen descargando');
+    await p.evaluate(() => { window.__imprimio = 0; window.print = () => { window.__imprimio += 1; window.dispatchEvent(new Event('beforeprint')); }; });
+    await p.click('.sv-mapa__exportar button:has-text("Imprimir")');
+    const imp = await p.evaluate(() => ({ n: window.__imprimio, cab: document.querySelector('.sv-mapa-impresion__cab').textContent, borrador: !!document.querySelector('.sv-mapa-impresion__borrador'), pasos: document.querySelectorAll('.sv-mapa-impresion [data-paso]').length, filas: document.querySelectorAll('.sv-mapa-impresion tbody tr').length }));
+    ok(imp.n === 1 && imp.cab.includes('LAB-014') && imp.borrador && imp.pasos === 2 && imp.filas === 2, 'la vista de impresion trae encabezado, Borrador, diagrama y tabla ' + JSON.stringify(imp));
+    await p.emulateMedia({ media: 'print' });
+    ok(!(await p.locator('.sv-mapa-chat').isVisible()) && await p.locator('.sv-mapa-impresion').isVisible(), 'al imprimir se oculta la pantalla y se ve la vista de impresion');
+    await p.emulateMedia({ media: 'screen' });
+    await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    ok((await p.locator('svg.sv-mapa-svg [data-paso]').count()) === 2, 'tras imprimir el diagrama no queda duplicado');
     if (process.env.SV_CAPTURA_MAPA) await p.screenshot({ path: process.env.SV_CAPTURA_MAPA });
     await p.click('button:has-text("Tabla de 5 columnas")');
     ok((await p.locator('.sv-mapa__tabla tbody tr').count()) === 2, 'la tabla de 5 columnas lista los pasos');

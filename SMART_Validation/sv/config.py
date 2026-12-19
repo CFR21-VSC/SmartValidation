@@ -116,5 +116,9 @@ _AI_ENABLED               = os.environ.get("AI_ENABLED", "true").strip().lower()
 _AI_DAILY_LIMIT           = _env_int("AI_DAILY_LIMIT", 60)            # generaciones/día, todo el sistema
 _AI_DAILY_LIMIT_PER_USER  = _env_int("AI_DAILY_LIMIT_PER_USER", 30)   # generaciones/día por usuario
 _AI_MONTHLY_LIMIT         = _env_int("AI_MONTHLY_LIMIT", 400)         # generaciones/mes, todo el sistema
+# Turnos del mapeador de procesos (Mapi): cupos propios; no descuentan de los de generacion de documentos (AI_*).
+MAPEADOR_TURNOS_DIA_USUARIO = _env_int("MAPEADOR_TURNOS_DIA_USUARIO", 300)   # turnos/dia por usuario
+MAPEADOR_TURNOS_DIA         = _env_int("MAPEADOR_TURNOS_DIA", 1000)          # turnos/dia, todo el sistema
+MAPEADOR_TURNOS_MES         = _env_int("MAPEADOR_TURNOS_MES", 10000)         # turnos/mes, todo el sistema
 _EMAIL_DAILY_LIMIT        = _env_int("EMAIL_DAILY_LIMIT", 200)        # emails/día, todo el sistema
 _NOTIFY_DAILY_LIMIT_PER_USER = _env_int("NOTIFY_DAILY_LIMIT_PER_USER", 20)  # avisos de desvíos/día por usuario

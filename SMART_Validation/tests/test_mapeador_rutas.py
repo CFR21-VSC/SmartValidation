@@ -494,3 +494,149 @@ def test_el_peor_caso_del_servidor_cabe_en_la_espera_de_la_interfaz():
     interfaz_ms = int(next(l for l in (Path(__file__).resolve().parent.parent / "ui" / "screens" / "mapa-proceso.js").read_text(encoding="utf-8").splitlines()
                            if "limiteMs:" in l).split("limiteMs:")[1].split(",")[0])
     assert peor * 1000 < interfaz_ms
+
+
+# ── cupos propios de Mapi, cambios del turno, sugerencias y volver a una revision ────────────────────────────────
+RESP_SUG = {"operaciones": [op(op="modificar_paso", paso="P1", campo="quien", valor="Deposito central", fuente="propuesto"),
+                            op(op="agregar_paso", paso="n1", valor="Archivar el registro", despues_de="P1", fuente="propuesto")],
+            "pregunta": None, "resumen_para_confirmar": "Creo que quien es Deposito central."}
+
+
+@pytest.fixture(scope="module")
+def srv_sug():
+    yield from _fix([RESP_SUG])
+
+
+@pytest.fixture(scope="module")
+def srv_cupo_usuario():
+    yield from _fix([RESP], MAPEADOR_TURNOS_DIA_USUARIO="2")
+
+
+@pytest.fixture(scope="module")
+def srv_cupo_dia():
+    yield from _fix([RESP], MAPEADOR_TURNOS_DIA="1")
+
+
+@pytest.fixture(scope="module")
+def srv_cupo_mes():
+    yield from _fix([RESP], MAPEADOR_TURNOS_MES="1")
+
+
+def turno_crudo(s, pid, rev, usuario="adm_a"):
+    """Como `turno`, pero sin el atajo que exige que un 429 sea el limite por minuto (aca se prueban otros 429)."""
+    from test_lector_rutas import ses
+    return ses(s, usuario).request("POST", s.base + BASE.format(p=pid) + "/turno", timeout=60,
+                                   json={"rev": rev, "turno_id": _tid(), "texto": TEXTO1})
+
+
+def _contador(s, clave):
+    f = sql(s, "SELECT COALESCE(SUM(n), 0) AS n FROM usage_counters WHERE counter_key = ?", (clave,))
+    return int(f[0]["n"])
+
+
+def test_el_turno_no_descuenta_de_los_cupos_de_documentos_y_usa_los_propios(srv):
+    pid = nuevo(srv)
+    antes = (_contador(srv, "ai"), _contador(srv, "ai:user:adm_a"), _contador(srv, "mapa"), _contador(srv, "mapa:user:adm_a"))
+    assert turno(srv, pid, 0).status_code == 200
+    assert (_contador(srv, "ai"), _contador(srv, "ai:user:adm_a")) == antes[:2]
+    assert _contador(srv, "mapa") == antes[2] + 2 and _contador(srv, "mapa:user:adm_a") == antes[3] + 1      # dia y mes del sistema, y el del usuario
+    e = estado(srv, pid).json()
+    assert e["turnos_uso"] == {"hoy": antes[3] + 1, "limite_dia": 300} and e["limites"]["turnos"] == 300
+
+
+def test_tope_de_turnos_por_usuario_dice_cual_y_cuando_se_renueva(srv_cupo_usuario):
+    s = srv_cupo_usuario
+    pid = nuevo(s)
+    assert turno(s, pid, 0).status_code == 200
+    r = post(s, pid, "editar", {"rev": 1, "operaciones": [{"op": "quitar_paso", "paso": "P1"}]})
+    assert turno_crudo(s, pid, r.json()["rev"]).status_code == 200
+    r = turno_crudo(s, pid, 3)
+    assert r.status_code == 429 and r.json()["reason"] == "tope_turnos_usuario"
+    assert "tu tope" in r.json()["error"] and "mañana" in r.json()["error"] and "adm_" not in r.json()["error"]
+
+
+def test_tope_de_turnos_del_sistema_por_dia_y_por_mes(srv_cupo_dia, srv_cupo_mes):
+    for s, motivo, palabra in ((srv_cupo_dia, "tope_turnos_sistema_dia", "hoy"), (srv_cupo_mes, "tope_turnos_sistema_mes", "mes")):
+        pid = nuevo(s)
+        assert turno(s, pid, 0).status_code == 200
+        r = turno_crudo(s, pid, 1)
+        assert r.status_code == 429 and r.json()["reason"] == motivo and palabra in r.json()["error"]
+        assert sql(s, "SELECT COUNT(*) AS n FROM mapeador_turnos WHERE project_id = ? AND estado = 'en_curso'", (pid,))[0]["n"] == 0   # la reserva se libero
+
+
+def test_sugerencia_no_toca_lo_cargado_y_se_acepta_o_descarta_a_mano(srv_sug):
+    s = srv_sug
+    pid = nuevo(s)
+    r = post(s, pid, "editar", {"rev": 0, "operaciones": [
+        {"op": "agregar_paso", "valor": "Recibir la muestra"},
+        {"op": "modificar_paso", "paso": "P1", "campo": "quien", "valor": "Recepción"}]})
+    assert r.status_code == 200
+    j = turno(s, pid, r.json()["rev"], texto="no se, quiza otra cosa").json()
+    assert j["sugeridas"] == 1 and j["mapa"]["pasos"][0]["quien"]["v"] == "Recepción"      # lo previo queda
+    assert [p["id"] for p in j["mapa"]["pasos"]] == ["P1", "P2"]                               # lo nuevo si se agrega
+    sg = j["mapa"]["sugerencias"]
+    assert len(sg) == 1 and sg[0]["id"] == "S1" and sg[0]["antes"] == "Recepción" and sg[0]["valor"] == "Deposito central"
+    assert j["mapa"]["cambios"]["agregados"] == ["P2"] and j["mapa"]["cambios"]["items"] == []
+    # el contrato para los redactores no incluye las sugerencias
+    cont = pedir(s, "adm_a", "GET", BASE.format(p=pid) + "/contrato").json()["contrato"]
+    assert "Deposito central" not in json.dumps(cont, ensure_ascii=False)
+    a = post(s, pid, "aceptar_sugerencia", {"rev": j["rev"], "sugerencia": "S1"})
+    assert a.status_code == 200, a.text
+    p1 = a.json()["mapa"]["pasos"][0]["quien"]
+    assert p1["v"] == "Deposito central" and p1["o"]["t"] == "persona" and a.json()["mapa"]["sugerencias"] == []
+    assert post(s, pid, "aceptar_sugerencia", {"rev": a.json()["rev"], "sugerencia": "S1"}).status_code == 404
+    assert post(s, pid, "aceptar_sugerencia", {"rev": a.json()["rev"], "sugerencia": "x; DROP"}).status_code == 400
+    # descartar
+    e = post(s, pid, "editar", {"rev": a.json()["rev"], "operaciones": [{"op": "modificar_paso", "paso": "P1", "campo": "quien", "valor": "Compras"}]})
+    j2 = turno(s, pid, e.json()["rev"], texto="otra vez").json()
+    assert j2["mapa"]["sugerencias"] and j2["mapa"]["pasos"][0]["quien"]["v"] == "Compras"
+    d = post(s, pid, "descartar_sugerencia", {"rev": j2["rev"], "sugerencia": j2["mapa"]["sugerencias"][0]["id"]})
+    assert d.status_code == 200 and d.json()["mapa"]["sugerencias"] == []
+    assert not [x for x in auditoria(s, pid) if "Deposito" in json.dumps(x, ensure_ascii=False)]       # sin texto libre en auditoria
+
+
+def test_volver_a_una_revision_crea_una_nueva_sin_borrar_historia(srv):
+    pid = nuevo(srv)
+    assert turno(srv, pid, 0).status_code == 200
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "agregar_paso", "valor": "Otro paso"}]})
+    r2 = post(srv, pid, "editar", {"rev": 2, "operaciones": [{"op": "agregar_paso", "valor": "Y otro mas"}]})
+    assert r.status_code == 200 and r2.status_code == 200 and len(r2.json()["mapa"]["pasos"]) == 3
+    v = post(srv, pid, "restaurar", {"rev": 3, "desde": 1})
+    assert v.status_code == 200 and v.json()["rev"] == 4 and [p["id"] for p in v.json()["mapa"]["pasos"]] == ["P1"]
+    assert v.json()["mapa"]["turnos"] >= 1
+    n = sql(srv, "SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (pid,))[0]["n"]
+    assert n == 4                                                                 # nada se borro
+    for malo in (0, 9, True, "1"):
+        assert post(srv, pid, "restaurar", {"rev": 4, "desde": malo}).status_code == 400
+    assert post(srv, pid, "restaurar", {"rev": 4, "desde": 2}, "ana_a").status_code == 403
+
+
+RESP_COR = {"operaciones": [op(op="modificar_paso", paso="P1", campo="quien", valor="Supervisor de planta", fuente="persona",
+                               cita="en realidad lo hace el supervisor de planta")],
+            "pregunta": None, "resumen_para_confirmar": "Corregí quién hace el paso 1."}
+
+
+@pytest.fixture(scope="module")
+def srv_cor():
+    yield from _fix([RESP_COR])
+
+
+def test_correccion_de_la_persona_se_aplica_queda_registrada_y_se_deshace_por_item(srv_cor):
+    s = srv_cor
+    pid = nuevo(s)
+    r = post(s, pid, "editar", {"rev": 0, "operaciones": [
+        {"op": "agregar_paso", "valor": "Recibir la muestra"},
+        {"op": "modificar_paso", "paso": "P1", "campo": "quien", "valor": "Recepción"}]})
+    j = turno(s, pid, r.json()["rev"], texto="perdon, en realidad lo hace el supervisor de planta").json()
+    assert j["mapa"]["pasos"][0]["quien"]["v"] == "Supervisor de planta" and j["sugeridas"] == 0
+    assert j["cambios_aplicados"] == [{"paso": "P1", "tipo": "quien"}]
+    it = j["mapa"]["cambios"]["items"][0]
+    assert it["id"] == "C1" and it["antes"] == "Recepción" and it["despues"] == "Supervisor de planta"
+    d = post(s, pid, "deshacer_cambio", {"rev": j["rev"], "cambio": "C1"})
+    assert d.status_code == 200 and d.json()["mapa"]["pasos"][0]["quien"]["v"] == "Recepción"
+    assert d.json()["mapa"]["cambios"]["items"] == []
+    assert post(s, pid, "deshacer_cambio", {"rev": d.json()["rev"], "cambio": "C1"}).status_code == 404
+    assert post(s, pid, "deshacer_cambio", {"rev": d.json()["rev"], "cambio": "../x"}).status_code == 400
+    assert post(s, pid, "deshacer_cambio", {"rev": d.json()["rev"], "cambio": "C1"}, "ana_a").status_code == 403
+    texto_audit = json.dumps(auditoria(s, pid), ensure_ascii=False)
+    assert "Supervisor" not in texto_audit and "Recepción" not in texto_audit

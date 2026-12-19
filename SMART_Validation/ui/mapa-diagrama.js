@@ -134,12 +134,12 @@ export function descripcionNodo(n) {
 }
 
 // Devuelve un <svg>. alElegir(id) se llama al hacer clic o Enter sobre un paso.
-export function dibujar(mapa, alElegir) {
+export function dibujar(mapa, alElegir, sufijoId = '') {
   const L = disenar(mapa);
   const raiz = svg('svg', { class: 'sv-mapa-svg', viewBox: `0 0 ${L.ancho} ${L.alto}`, width: L.ancho, height: L.alto, role: 'group',
     'aria-label': 'Diagrama del proceso' });
   const defs = svg('defs');
-  const marca = svg('marker', { id: 'sv-flecha', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+  const marca = svg('marker', { id: 'sv-flecha' + sufijoId, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
   marca.appendChild(svg('path', { d: 'M0 0 L10 5 L0 10 z', class: 'sv-mapa-flecha' }));
   defs.appendChild(marca);
   raiz.appendChild(defs);
@@ -150,7 +150,7 @@ export function dibujar(mapa, alElegir) {
     raiz.appendChild(g);
   });
   for (const a of L.aristas) {
-    raiz.appendChild(svg('path', { class: 'sv-mapa-arista', d: a.d, 'marker-end': 'url(#sv-flecha)' }));
+    raiz.appendChild(svg('path', { class: 'sv-mapa-arista', d: a.d, 'marker-end': 'url(#sv-flecha' + sufijoId + ')' }));
     if (a.etiqueta) raiz.appendChild(svg('text', { class: 'sv-mapa-arista__etiqueta', x: a.lx, y: a.ly, 'text-anchor': 'middle' }, partirTexto(a.etiqueta, 18, 1)[0]));
   }
   for (const n of L.nodos) {

@@ -17,7 +17,7 @@ from . import mapeador_modelo as mm
 from .lector_lecturas import ErrorLectura, _es_violacion_unica, tope_usd  # noqa: F401  (tope_usd: mismo tope del proyecto)
 
 AGENTE = "mapeador"
-TIPOS_REV = ("inicio", "turno", "edicion", "confirmacion", "cierre", "reapertura", "deshacer")
+TIPOS_REV = ("inicio", "turno", "edicion", "confirmacion", "cierre", "reapertura", "deshacer", "restauracion", "cambio", "sugerencia")
 VENCE_EN_CURSO_S, INTENTOS_MAX = 900, 2
 _EPS = 1e-9
 RE_CLAVE = re.compile(r"[0-9a-f]{32}", re.ASCII)

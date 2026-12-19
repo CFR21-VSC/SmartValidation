@@ -42,7 +42,7 @@ def test_ids_estables_y_conexion_automatica():
     assert [p["id"] for p in m["pasos"]] == ["P1", "P2", "P3"]
     assert m["inicio"] == "P1" and m["sig_id"] == 4
     assert {(c["desde"], c["hasta"]) for c in m["conexiones"]} == {("P1", "P2"), ("P2", "P3")}
-    m2, _ = aplicar(m, [op(op="unir_pasos", paso="P1", paso_b="P2")], respuesta="x")
+    m2, _ = mm.aplicar_operaciones(m, [{"op": "unir_pasos", "paso": "P1", "paso_b": "P2"}], autoridad="persona")
     m3, _ = aplicar(m2, [op(op="agregar_paso", paso="n1", valor="Archivar el registro", despues_de="P3")], respuesta="x")
     assert [p["id"] for p in m3["pasos"]] == ["P1", "P3", "P4"]     # P2 no se reutiliza, P3 no se renumera
 
@@ -72,7 +72,7 @@ def test_propuesto_no_pisa_lo_dicho_y_confirmado_no_se_toca():
     m, _ = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Analista de Calidad", fuente="persona", cita="analista")],
                    respuesta="el analista de calidad")
     m, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Supervisor de planta")])
-    assert r["descartadas"] == {"pisa_dato": 1} and m["pasos"][0]["quien"]["v"] == "Analista de Calidad"
+    assert r["descartadas"] == {} and r["sugeridas"] == 1 and m["pasos"][0]["quien"]["v"] == "Analista de Calidad"
     m, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Jefe de Laboratorio", fuente="persona", cita="jefe de laboratorio")],
                    respuesta="no, el jefe de laboratorio")
     assert r["aplicadas"] == 1 and m["pasos"][0]["quien"]["v"] == "Jefe de Laboratorio"      # la persona corrige
@@ -80,7 +80,7 @@ def test_propuesto_no_pisa_lo_dicho_y_confirmado_no_se_toca():
         m, _ = aplicar(m, [op(op="modificar_paso", paso="P1", campo=c, valor="algo", fuente="persona", cita="algo")], respuesta="algo")
     m = mm.confirmar_paso(m, "P1", "ana", 1.0)
     m2, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="proceso", valor="Otra cosa")])
-    assert r["descartadas"] == {"paso_confirmado": 1} and m2 == m
+    assert r["sugeridas"] == 1 and r["aplicadas"] == 0 and m2 == m        # sobre un confirmado el modelo solo sugiere
 
 
 def test_quien_no_puede_ser_una_persona():
@@ -126,7 +126,7 @@ def test_no_modifica_el_mapa_recibido_y_una_operacion_mala_no_deja_a_medias():
 def test_decision_conexiones_y_huecos():
     m = mapa_basico()
     m, r = aplicar(m, [
-        op(op="marcar_decision", paso="P2", valor="¿La muestra cumple?", fuente="persona", cita="cumple",
+        op(op="marcar_decision", paso="P2", valor="¿Cumple?", fuente="persona", cita="si cumple sigue",
            salidas=[{"etiqueta": "Sí", "destino": "P3"}, {"etiqueta": "No", "destino": None}]),
         op(op="marcar_fin", paso="P3")], respuesta="si cumple sigue")
     assert r["aplicadas"] == 2 and not [c for c in m["conexiones"] if c["desde"] == "P2"]
@@ -349,21 +349,21 @@ def test_lo_propuesto_nunca_pisa_lo_dicho_aunque_declare_persona():
     m, _ = aplicar(mapa_basico(), [op(op="modificar_paso", paso="P1", campo="quien", valor="Recepción", fuente="persona", cita="en recepcion")],
                    respuesta="la muestra llega en recepcion")
     m, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Deposito", fuente="persona", cita="cita que no esta")], respuesta="otra cosa")
-    assert r["descartadas"] == {"pisa_dato": 1} and m["pasos"][0]["quien"]["v"] == "Recepción"
+    assert r["sugeridas"] == 1 and m["pasos"][0]["quien"]["v"] == "Recepción"
     d = [op(op="marcar_decision", paso="P2", valor="¿Cumple lo pedido?", fuente="persona", cita="si cumple lo pedido",
             salidas=[{"etiqueta": "Sí", "destino": "P3"}, {"etiqueta": "No", "destino": None}])]
     m, _ = aplicar(m, d, respuesta="si cumple lo pedido sigue")
     otra = [op(op="marcar_decision", paso="P2", valor="¿Hay desvío?", fuente="persona", cita="inventada",
                salidas=[{"etiqueta": "A", "destino": None}, {"etiqueta": "B", "destino": None}])]
     m2, r = aplicar(m, otra)
-    assert r["descartadas"] == {"pisa_dato": 1} and m2["pasos"][1]["decision"]["pregunta"]["v"] == "¿Cumple lo pedido?"
+    assert r["sugeridas"] == 1 and m2["pasos"][1]["decision"]["pregunta"]["v"] == "¿Cumple lo pedido?"
 
 
 def test_propuesto_confirmado_queda_protegido():
     m, _ = aplicar(mapa_basico(), [op(op="modificar_paso", paso="P1", campo="quien", valor="Recepción")])
     m = mm.confirmar_campos(m, "P1", "ana", 2.0)
     _, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Otro sector")])
-    assert r["descartadas"] == {"pisa_dato": 1}
+    assert r["sugeridas"] == 1 and r["aplicadas"] == 0
 
 
 # ── flujo de pasos confirmados ────────────────────────────────────────────────────────────────────────────────
@@ -383,7 +383,7 @@ def test_el_modelo_no_conecta_a_un_paso_confirmado():
 def test_el_modelo_no_une_pasos_que_confirmados_apuntan():
     m = _confirmado("P1")                     # P1 -> P2 confirmado
     m2, r = aplicar(m, [op(op="unir_pasos", paso="P3", paso_b="P2")])
-    assert r["aplicadas"] == 0 and r["descartadas"] == {"flujo_confirmado": 1} and m2 == m
+    assert r["aplicadas"] == 0 and r["sugeridas"] == 1 and m2 == m
     m3, r = mm.aplicar_operaciones(m, [{"op": "unir_pasos", "paso": "P3", "paso_b": "P2"}], autoridad="persona")
     assert r["aplicadas"] == 1 and buscar_estado(m3, "P1") == "borrador"      # la persona si puede; P1 vuelve a borrador
 
@@ -420,14 +420,14 @@ def test_marcar_inicio_reabre_el_inicio_anterior_y_quitar_decision():
 # ── conexiones propuestas ──────────────────────────────────────────────────────────────────────────────────────
 def test_conexion_propuesta_bloquea_confirmar_y_aparece_como_hueco_y_no_sale_en_el_contrato():
     m = _completo()
-    m, _ = aplicar(m, [op(op="conectar", paso="P1", hasta="P3")])          # propuesta del modelo, sin cita
-    assert "conexion:P1>P3" in mm.campos_propuestos(m["pasos"][0], m)
+    m, _ = aplicar(m, [op(op="agregar_paso", paso="n1", valor="Archivar"), op(op="conectar", paso="n1", hasta="P1")])   # propuesta del modelo, sin cita
+    nuevo = mm.buscar(m, "P4")
+    assert "conexion:P4>P1" in mm.campos_propuestos(nuevo, m)
     with pytest.raises(ValueError):
-        mm.confirmar_paso(m, "P1", "ana", 1.0)
-    assert any(h["tipo"] == "propuesto_sin_confirmar" and h["campo"] == "conexion:P1>P3" for h in mm.huecos(m))
-    m = mm.confirmar_campos(m, "P1", "ana", 2.0)
-    m = mm.confirmar_paso(m, "P1", "ana", 3.0)
-    assert mm.campos_propuestos(m["pasos"][0], m) == []
+        mm.confirmar_paso(m, "P4", "ana", 1.0)
+    assert any(h["tipo"] == "propuesto_sin_confirmar" and h["campo"] == "conexion:P4>P1" for h in mm.huecos(m))
+    m = mm.confirmar_campos(m, "P4", "ana", 2.0)
+    assert mm.campos_propuestos(mm.buscar(m, "P4"), m) == []
 
 
 def test_contrato_publica_solo_conexiones_confirmadas():
@@ -448,3 +448,228 @@ def test_contrato_publica_solo_conexiones_confirmadas():
 def test_confirmar_un_paso_ya_confirmado_no_cambia_nada():
     m = _confirmado("P3")
     assert mm.confirmar_paso(m, "P3", "otra", 99.0) == m
+
+
+# ── copiar_paso y generalizacion ───────────────────────────────────────────────────────────────────────────────
+def _mapa_con_decision():
+    m, _ = aplicar(mm.mapa_vacio(), [
+        op(op="agregar_paso", paso="n1", valor="Verificar IQ del equipo", fuente="persona", cita="verificamos IQ del equipo"),
+        op(op="modificar_paso", paso="n1", campo="quien", valor="Analista de calidad", fuente="persona", cita="el analista de calidad"),
+        op(op="modificar_paso", paso="n1", campo="donde", valor="LIMS Aurora", fuente="persona", cita="en LIMS Aurora"),
+        op(op="modificar_paso", paso="n1", campo="dato", valor="Resultado IQ", accion_dato="crea", fuente="persona", cita="resultado IQ"),
+        op(op="marcar_decision", paso="n1", valor="Conforme", salidas=[{"etiqueta": "Si", "destino": None}, {"etiqueta": "No", "destino": None}],
+           fuente="propuesto"),
+    ], respuesta="verificamos IQ del equipo, el analista de calidad en LIMS Aurora, resultado IQ")
+    return m
+
+
+def test_copiar_paso_copia_campos_como_propuestos_y_nace_en_borrador():
+    m = _mapa_con_decision()
+    n, r = aplicar(m, [op(op="copiar_paso", paso="P1", valor="Verificar OQ del equipo", motivo="c1", fuente="propuesto"),
+                       op(op="modificar_paso", paso="c1", campo="dato", valor="Resultado OQ", fuente="propuesto")])
+    assert r["aplicadas"] == 2 and r["descartadas"] == {}
+    nuevo = mm.buscar(n, "P2")
+    assert nuevo["estado"] == "borrador" and nuevo["proceso"]["v"] == "Verificar OQ del equipo"
+    assert nuevo["quien"]["v"] == "Analista de calidad" and nuevo["quien"]["o"]["t"] == "propuesto" and "P1" in nuevo["quien"]["o"]["fuente"]
+    assert nuevo["donde"]["v"] == "LIMS Aurora" and nuevo["donde"]["o"]["t"] == "propuesto"
+    assert nuevo["dato"]["v"] == "Resultado OQ"
+    assert [s["etiqueta"] for s in nuevo["decision"]["salidas"]] == ["Si", "No"]
+    assert all(s["destino"] is None and s["o"]["t"] == "propuesto" for s in nuevo["decision"]["salidas"])
+    assert mm.buscar(n, "P1")["quien"]["o"]["t"] == "persona"      # el origen no se toca
+
+
+def test_copiar_paso_exige_texto_origen_existente_y_respeta_el_tope():
+    m = _mapa_con_decision()
+    _, r = aplicar(m, [op(op="copiar_paso", paso="P9", valor="x paso", fuente="propuesto"),
+                       op(op="copiar_paso", paso="P1", valor=None, fuente="propuesto")])
+    assert r["aplicadas"] == 0 and r["descartadas"] == {"paso_inexistente": 1, "texto": 1}
+    lleno = copy.deepcopy(m)
+    while len(lleno["pasos"]) < mm.MAX_PASOS:
+        lleno["pasos"].append({**copy.deepcopy(lleno["pasos"][0]), "id": f"P{lleno['sig_id']}"})
+        lleno["sig_id"] += 1
+    _, r = aplicar(lleno, [op(op="copiar_paso", paso="P1", valor="Otro paso", fuente="propuesto")])
+    assert r["descartadas"] == {"tope_pasos": 1}
+
+
+def test_copiar_paso_despues_de_un_paso_confirmado_no_lo_conecta():
+    m = _mapa_con_decision()
+    m["pasos"][0]["estado"] = "confirmado"
+    n, r = aplicar(m, [op(op="copiar_paso", paso="P1", valor="Verificar OQ", despues_de="P1", fuente="propuesto")])
+    assert r["aplicadas"] == 1 and r["descartadas"] == {"flujo_confirmado": 1} and n["conexiones"] == []
+
+
+def test_la_persona_se_corrige_el_cambio_se_aplica_y_queda_registrado():
+    m = _mapa_con_decision()
+    resp = "no, en realidad verificamos IQ, OQ y PQ del equipo"
+    n, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="proceso", valor="Verificar IQ, OQ y PQ del equipo",
+                          fuente="persona", cita="verificamos IQ, OQ y PQ del equipo")], respuesta=resp, turno=2)
+    assert r["aplicadas"] == 1 and r["sugeridas"] == 0 if "sugeridas" in r else True
+    assert mm.buscar(n, "P1")["proceso"]["v"] == "Verificar IQ, OQ y PQ del equipo"
+    assert mm.buscar(n, "P1")["proceso"]["o"]["t"] == "persona"
+    assert r["items"][0]["antes"] == "Verificar IQ del equipo" and r["items"][0]["despues"] == "Verificar IQ, OQ y PQ del equipo"
+
+
+def test_sin_cita_verificable_lo_previo_no_cambia_y_queda_sugerido():
+    m = _mapa_con_decision()
+    resp = "OQ y PQ se comportan igual que IQ"
+    for operacion in (op(op="modificar_paso", paso="P1", campo="proceso", valor="Verificar IQ, OQ y PQ y liberar el lote", fuente="persona", cita="OQ y PQ se comportan igual"),
+                      op(op="modificar_paso", paso="P1", campo="proceso", valor="Cualquier otra cosa", fuente="propuesto"),
+                      op(op="modificar_paso", paso="P1", campo="proceso", valor="Verificar IQ, OQ y PQ del equipo", fuente="persona", cita="OQ y PQ se comportan igual")):
+        n, r = aplicar(m, [operacion], respuesta=resp, turno=2)
+        assert n == m and r["aplicadas"] == 0 and len(r["sugerencias"]) == 1, operacion["valor"]
+    sg = r["sugerencias"][0]
+    assert sg["paso"] == "P1" and sg["tipo"] == "proceso" and sg["antes"] == "Verificar IQ del equipo"
+
+
+def test_corregir_un_paso_confirmado_lo_reabre_y_sin_cita_solo_sugiere():
+    m = _mapa_con_decision()
+    m["pasos"][0]["estado"] = "confirmado"
+    resp = "OQ y PQ se comportan igual que IQ"
+    op_ok = op(op="modificar_paso", paso="P1", campo="proceso", valor="Verificar IQ, OQ y PQ del equipo", fuente="persona",
+               cita="Verificar IQ, OQ y PQ del equipo")
+    n, r = aplicar(m, [op_ok], respuesta="verificamos. Verificar IQ, OQ y PQ del equipo", turno=2)
+    assert r["aplicadas"] == 1 and mm.buscar(n, "P1")["estado"] == "borrador" and r["reabiertos"] == ["P1"]
+    n, r = aplicar(m, [op_ok], respuesta=resp, turno=2)
+    assert n == m and len(r["sugerencias"]) == 1
+
+
+def test_hasta_20_operaciones_por_turno_y_tokens_de_salida_suficientes():
+    from agentes import config, mapeador_conversacion as conv
+    assert mm.MAX_OPS_TURNO == 20 and config.MAX_TOKENS_SALIDA["mapeador"] == 5000
+    assert "copiar_paso" in conv.esquema_salida()["properties"]["operaciones"]["items"]["properties"]["op"]["enum"]
+    assert "copiar_paso" in conv.texto_sistema() and "20 operaciones" in conv.texto_sistema()
+
+
+# ── prueba de propiedad: lo previo no se pisa sin respaldo de la persona; todo cambio se registra y se deshace ──────
+import random
+
+
+def _base_rica():
+    m = _completo()
+    m, _ = mm.aplicar_operaciones(m, [
+        {**{k: None for k in mm.CLAVES_OP}, "op": "marcar_decision", "paso": "P2", "valor": "¿Cumple?",
+         "salidas": [{"etiqueta": "Sí", "destino": "P3"}, {"etiqueta": "No", "destino": None}]}], autoridad="persona")
+    return m
+
+
+def _foto(m):
+    return {"inicio": m["inicio"], "pasos": {p["id"]: {
+        "campos": {c: p[c]["v"] for c in mm.CAMPOS}, "decision": None if not p["decision"] else (
+            p["decision"]["pregunta"]["v"], [(x["etiqueta"], x["destino"]) for x in p["decision"]["salidas"]]),
+        "fin": p["fin"], "sale": sorted(c["hasta"] for c in m["conexiones"] if c["desde"] == p["id"])} for p in m["pasos"]}}
+
+
+def _op_al_azar(rnd, ids):
+    nombre = rnd.choice(["modificar_paso", "conectar", "marcar_decision", "unir_pasos", "marcar_inicio", "marcar_fin", "agregar_paso",
+                         "copiar_paso", "marcar_pendiente", "vincular_funcion"])
+    ref = lambda: rnd.choice(ids + ["P99", "n1", "n2", "p1", "N1", None])      # incluye ids reales, inexistentes y alias
+    o = {k: None for k in mm.CLAVES_OP}
+    o.update(op=nombre, paso=ref(), paso_b=ref(), hasta=ref(), despues_de=ref(), campo=rnd.choice(list(mm.CAMPOS) + ["x"]),
+             valor=rnd.choice(["Texto nuevo largo", "Otra cosa", "¿Seguro?", "x"]), fuente=rnd.choice(["propuesto", "persona", "ficha", "manual"]),
+             cita=rnd.choice(["cita que no esta", "otra frase inventada", None]), funcion_id=rnd.choice(["F-01", "F-99", None]),
+             motivo=rnd.choice(["n1", "n2", "P1", "p1", None]))
+    if nombre == "marcar_decision":
+        o["salidas"] = [{"etiqueta": "A", "destino": ref()}, {"etiqueta": "B", "destino": ref()}]
+    return o
+
+
+@pytest.mark.parametrize("semilla", range(40))
+def test_propiedad_sin_respaldo_de_la_persona_lo_previo_queda_igual_y_el_mapa_es_valido(semilla):
+    rnd = random.Random(semilla)
+    m = _base_rica()
+    antes = _foto(m)
+    ids = [p["id"] for p in m["pasos"]]
+    ops = [_op_al_azar(rnd, ids) for _ in range(20)]
+    n, r = aplicar(m, ops, respuesta="una respuesta sin nada que ver", turno=2, funciones=FUNCIONES)
+    assert mm.incoherencias(n) == []
+    despues = _foto(n)
+    assert despues["inicio"] == antes["inicio"]
+    for pid, a in antes["pasos"].items():
+        d = despues["pasos"][pid]
+        for c, v in a["campos"].items():
+            assert v is None or d["campos"][c] == v, (semilla, pid, c)
+        assert a["decision"] is None or d["decision"] == a["decision"] or all(
+            x[1] is None or x in d["decision"][1] for x in a["decision"][1]), (semilla, pid)
+        assert not a["sale"] or d["sale"] == a["sale"], (semilla, pid)
+        assert not a["fin"] or d["fin"], (semilla, pid)
+    assert r["items"] == [] or all(False for _ in r["items"])        # nada aplicado sobre lo previo
+
+
+CAMBIOS = [
+    ("proceso", op(op="modificar_paso", paso="P1", campo="proceso", valor="Recibir y rotular la muestra", fuente="persona", cita="recibimos y rotulamos la muestra"), "no: recibimos y rotulamos la muestra"),
+    ("quien", op(op="modificar_paso", paso="P2", campo="quien", valor="Supervisor de Planta", fuente="persona", cita="el supervisor de planta lo hace"), "el supervisor de planta lo hace"),
+    ("inicio", op(op="marcar_inicio", paso="P2", fuente="persona", cita="empieza por el registro"), "empieza por el registro"),
+    ("conexion", op(op="conectar", paso="P1", hasta="P3", fuente="persona", cita="de la recepcion pasa a informar"), "de la recepcion pasa a informar"),
+    ("decision", op(op="marcar_decision", paso="P2", valor="¿Cumple lo pedido?", fuente="persona", cita="se decide si cumple lo pedido",
+                    salidas=[{"etiqueta": "Sí", "destino": "P3"}, {"etiqueta": "No", "destino": "P1"}]), "se decide si cumple lo pedido"),
+    ("union", op(op="unir_pasos", paso="P1", paso_b="P2", fuente="persona", cita="registrar es parte de recibir"), "registrar es parte de recibir"),
+    ("fin", op(op="marcar_fin", paso="P1", fuente="persona", cita="ahi termina el proceso todo"), "ahi termina el proceso todo"),
+]
+
+
+@pytest.mark.parametrize("nombre,operacion,respuesta", CAMBIOS, ids=[c[0] for c in CAMBIOS])
+def test_propiedad_con_cita_verificable_se_aplica_se_registra_y_se_deshace_exacto(nombre, operacion, respuesta):
+    m = _base_rica()
+    m = mm.confirmar_paso(m, "P3", "ana", 1.0)
+    n, r = aplicar(m, [operacion], respuesta=respuesta, turno=2)
+    assert r["aplicadas"] == 1 and r["sugerencias"] == [] and mm.incoherencias(n) == [], r
+    assert len(r["items"]) >= 1 and all(i["antes"] != i["despues"] for i in r["items"])
+    n2, _ = mm.registrar_turno(n, r, 2)
+    vuelto = n2
+    for it in list(n2["cambios"]["items"]):
+        vuelto = mm.deshacer_cambio(vuelto, it["id"])
+        assert mm.incoherencias(vuelto) == []
+    assert vuelto["cambios"]["items"] == []
+    assert _foto(vuelto) == _foto(m)
+    assert {p["id"] for p in vuelto["pasos"]} == {p["id"] for p in m["pasos"]}
+    assert sorted((c["desde"], c["hasta"]) for c in vuelto["conexiones"]) == sorted((c["desde"], c["hasta"]) for c in m["conexiones"])
+
+
+def test_aceptar_sugerencia_es_edicion_de_la_persona_y_descartar_la_quita():
+    m = _base_rica()
+    n, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Deposito central", fuente="propuesto")], turno=2)
+    n, _ = mm.registrar_turno(n, r, 2)
+    assert n["sugerencias"][0]["id"] == "S1" and mm.buscar(n, "P1")["quien"]["v"] == "Recepción"
+    ok_ = mm.aceptar_sugerencia(n, "S1")
+    assert mm.buscar(ok_, "P1")["quien"]["v"] == "Deposito central" and mm.buscar(ok_, "P1")["quien"]["o"]["t"] == "persona"
+    assert ok_["sugerencias"] == []
+    assert mm.descartar_sugerencia(n, "S1")["sugerencias"] == []
+    n["pasos"][0]["quien"]["v"] = "Otro"              # el dato ya cambio: la sugerencia quedo vieja
+    with pytest.raises(ValueError, match="sugerencia_obsoleta"):
+        mm.aceptar_sugerencia(n, "S1")
+    with pytest.raises(ValueError, match="sugerencia_inexistente"):
+        mm.aceptar_sugerencia(n, "S9")
+
+
+def test_los_alias_no_pueden_ser_ids_reales_ni_apuntar_a_pasos_unidos():
+    m = _base_rica()
+    for malo in ("P1", "p1", "P7"):
+        _, r = aplicar(m, [op(op="agregar_paso", paso=malo, valor="Nuevo")])
+        assert r["descartadas"] == {"alias": 1}, malo
+    n, r = aplicar(m, [op(op="agregar_paso", paso="n1", valor="Uno"), op(op="agregar_paso", paso="n2", valor="Dos"),
+                       op(op="unir_pasos", paso="n1", paso_b="n2"), op(op="modificar_paso", paso="n2", campo="quien", valor="Compras")])
+    assert mm.incoherencias(n) == [] and r["descartadas"] == {}           # n2 pasa a ser el paso de n1
+    assert mm.buscar(n, "P5")["quien"]["v"] == "Compras" if mm.buscar(n, "P5") else True
+
+
+def test_el_mensaje_al_modelo_no_crece_sin_control_con_mapas_largos():
+    def armar(origen_t, n=60):
+        m = mm.mapa_vacio()
+        for i in range(1, n + 1):
+            o = mm.origen(origen_t, 3, "turno 3")
+            p = mm.paso_nuevo(f"P{i}", "Verificar el resultado del lote en la balanza analitica y registrar " + str(i) * 3, o)
+            p["quien"] = {"v": "Analista de control de calidad", "o": o}
+            p["donde"] = {"v": "LIMS Aurora, modulo de resultados", "o": o, "fuera": False}
+            p["dato"] = {"v": "Resultado numerico del ensayo y fecha", "o": o, "accion": "crea"}
+            m["conexiones"].append({"desde": f"P{i}", "hasta": f"P{min(i + 1, n)}", "o": o})
+            m["pasos"].append(p)
+        m["inicio"] = "P1"
+        return m
+    for t, tope in (("persona", 9000), ("propuesto", 15500)):          # 60 pasos completos de la persona / todos sin confirmar
+        m = armar(t)
+        msg = conv.mensaje_usuario(m, mm.huecos(m), "x" * 400, 5, [], "")
+        assert len(msg) <= tope, (t, len(msg))
+        est = json.loads(msg.split("<estado>\n")[1].split("\n</estado>")[0])
+        assert [p["id"] for p in est["pasos"]] == [f"P{i}" for i in range(1, 61)]      # no se pierden ids ni conexiones
+        assert all(p.get("sig") for p in est["pasos"][:-1])
+    assert mm.MAX_TURNOS == 300

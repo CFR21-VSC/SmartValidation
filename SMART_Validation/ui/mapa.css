@@ -50,3 +50,21 @@
 .sv-mapa-nodo:focus-visible { outline: none; }
 .sv-mapa-nodo__id { font: 600 10px var(--sv-fuente); fill: var(--sv-texto-suave); }
 .sv-mapa-nodo__texto { font: 12px var(--sv-fuente); fill: var(--sv-texto); }
+
+/* Exportar */
+.sv-mapa__exportar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-2); }
+.sv-mapa__exportar-titulo { font-size: 0.8rem; font-weight: 600; color: var(--sv-texto-suave); }
+.sv-mapa-burbuja--pensando p { color: var(--sv-texto-suave); font-style: italic; }
+
+/* Impresion: encabezado, diagrama y tabla de pasos, sin menus ni controles */
+.sv-mapa-impresion { display: none; }
+@media print {
+  .sv-mapa-solo-pantalla { display: none; }
+  .sv-mapa-impresion { display: block; }
+  .sv-mapa-impresion__cab h1 { font-size: 1.3rem; margin: 0 0 var(--sv-e-2); }
+  .sv-mapa-impresion__cab p { margin: 0 0 2px; }
+  .sv-mapa-impresion__borrador { font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; color: var(--sv-atencion); }
+  .sv-mapa-impresion__diagrama { margin: var(--sv-e-3) 0; break-inside: avoid; }
+  .sv-mapa-impresion__diagrama .sv-mapa-svg { max-width: 100%; height: auto; }
+  .sv-mapa-impresion .sv-mapa__tabla { overflow: visible; border: 0; }
+}

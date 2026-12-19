@@ -17,7 +17,7 @@ MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripci
 ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "lector_levantamiento": "medium",
                        "lector_depuracion": "medium", "mapeador": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000, "lector_depuracion": 16000,
-                     "mapeador": 3000}
+                     "mapeador": 5000}
 ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300, "lector_depuracion": 300,
                        "mapeador": 120}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.

@@ -5,6 +5,7 @@ import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 import { dibujar } from '../mapa-diagrama.js';
+import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
   NOMBRE_CAMPO, MOTIVOS_NO, mensajeDeError, textoOrigen, tonoOrigen, etiquetaHueco, resumenHuecos, fraseSalidas, textoDato,
   formatoUsd, idDeTurno
@@ -17,15 +18,16 @@ export async function renderMapaProceso(ctx) {
   const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Mapa del proceso');
   const acciones = el('div', { class: 'sv-cabecera__acciones' });
-  const aviso = el('div', { class: 'sv-aviso', role: 'status', hidden: true });
-  const cuerpo = el('div', { class: 'sv-mapa' });
+  const aviso = el('div', { class: 'sv-aviso sv-mapa-solo-pantalla', role: 'status', hidden: true });
+  const impresion = el('section', { class: 'sv-mapa-impresion', 'aria-hidden': 'true' });
+  const cuerpo = el('div', { class: 'sv-mapa sv-mapa-solo-pantalla' });
   vaciar(ctx.vista);
   ctx.vista.append(
-    el('div', { class: 'sv-cabecera' },
+    el('div', { class: 'sv-cabecera sv-mapa-solo-pantalla' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')), acciones),
-    aviso, cuerpo);
+    aviso, cuerpo, impresion);
 
-  const S = { datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false };
+  const S = { datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
 
   function avisar(texto, tipo) {
     aviso.className = 'sv-aviso' + (tipo ? ' sv-aviso--' + tipo : '');
@@ -71,9 +73,11 @@ export async function renderMapaProceso(ctx) {
     const inicial = m.pasos.length === 0 ? PRIMERA : null;
     if (inicial) lista.appendChild(burbuja('mapi', inicial));
     for (const x of S.mensajes) lista.appendChild(burbuja(x.de, x.texto));
-    if (m.pregunta_abierta && !S.mensajes.some((x) => x.de === 'mapi' && x.texto === m.pregunta_abierta.texto)) {
+    if (m.pregunta_abierta && !S.ocupado && !S.mensajes.some((x) => x.de === 'mapi' && x.texto === m.pregunta_abierta.texto)) {
       lista.appendChild(burbuja('mapi', m.pregunta_abierta.texto));
     }
+    if (S.ocupado) lista.appendChild(el('li', { class: 'sv-mapa-burbuja sv-mapa-burbuja--mapi sv-mapa-burbuja--pensando', role: 'status' },
+      el('span', { class: 'sv-mapa-burbuja__quien' }, d.motor.nombre_agente), el('p', null, 'Pensando…')));
     const caja = el('textarea', { class: 'sv-campo', rows: 3, maxlength: d.limites.respuesta, 'aria-label': 'Tu respuesta' });
     const enviar = el('button', { type: 'button', class: 'sv-btn sv-btn--primario' }, 'Enviar');
     const deshacer = el('button', { type: 'button', class: 'sv-btn sv-btn--discreto' }, 'Deshacer el último turno');
@@ -160,6 +164,8 @@ export async function renderMapaProceso(ctx) {
         r = await llamar('turno', { turno_id: idDeTurno(), ...parte });
       } catch (e) { S.mensajes.pop(); throw e; }
       if (!r) return;
+      S.vaciarCaja = true;
+      S.enfocar = true;
       if (r.resumen_para_confirmar) S.mensajes.push({ de: 'mapi', texto: r.resumen_para_confirmar });
       if (r.pregunta) S.mensajes.push({ de: 'mapi', texto: r.pregunta.texto });
       else S.mensajes.push({ de: 'mapi', texto: 'Por ahora no tengo más preguntas. Revisá el mapa y confirmá los pasos.' });
@@ -210,9 +216,51 @@ export async function renderMapaProceso(ctx) {
       : el('button', { type: 'button', class: 'sv-btn sv-btn--primario', disabled: !edita || d.huecos.some((h) => h.bloqueante),
         title: d.huecos.some((h) => h.bloqueante) ? 'Hay huecos que impiden cerrar' : null,
         on: { click: () => accion(async () => { await llamar('cerrar', {}); }) } }, 'Cerrar el mapa');
-    return el('div', { class: 'sv-mapa__acciones' }, agregar, cerrar,
-      enlaceDescarga('Descargar tabla (CSV)', 'tabla.csv'), enlaceDescarga('Para agentes (CSV)', 'contrato.csv'),
+    const hayPasos = d.mapa.pasos.length > 0;
+    const exportar = el('div', { class: 'sv-mapa__exportar', role: 'group', 'aria-label': 'Exportar' },
+      el('span', { class: 'sv-mapa__exportar-titulo' }, 'Exportar'),
+      el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: !hayPasos, on: { click: () => exportarDiagrama('svg') } }, 'Diagrama (SVG)'),
+      el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: !hayPasos, on: { click: () => exportarDiagrama('png') } }, 'Diagrama (PNG)'),
+      el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: !hayPasos, on: { click: () => window.print() } }, 'Imprimir / PDF'),
+      enlaceDescarga('Tabla (CSV)', 'tabla.csv'), enlaceDescarga('Para agentes (CSV)', 'contrato.csv'),
       el('a', { class: 'sv-btn sv-btn--discreto', href: base + '/contrato', target: '_blank', rel: 'noopener' }, 'Para agentes (JSON)'));
+    return el('div', { class: 'sv-mapa__acciones' }, agregar, cerrar, exportar);
+  }
+
+  function codigoProyecto() {
+    const p = ctx.proyecto || {};
+    return p.code || p.system_name || ctx.proyectoId;
+  }
+
+  // El SVG se arma aparte (con los estilos resueltos del documento) y se descarga tal como se ve en pantalla.
+  async function exportarDiagrama(formato) {
+    const sitio = el('div', { hidden: true });
+    document.body.appendChild(sitio);
+    try {
+      const vivo = dibujar(S.datos.mapa, null, '-exp');
+      sitio.appendChild(vivo);
+      const titulo = 'Mapa del proceso · ' + codigoProyecto();
+      const svg = svgAutocontenido(vivo, titulo);
+      if (formato === 'svg') descargarSvg(svg, nombreArchivo(codigoProyecto(), 'mapa', 'svg'));
+      else descargar(await svgAPng(svg), nombreArchivo(codigoProyecto(), 'mapa', 'png'));
+    } catch (e) {
+      avisar(e && e.message ? e.message : 'No se pudo exportar el diagrama.', 'error');
+    } finally { sitio.remove(); }
+  }
+
+  // Vista de impresion (solo se ve al imprimir): encabezado, diagrama y tabla de pasos.
+  function vistaImpresion() {
+    const d = S.datos, p = ctx.proyecto || {};
+    const cerrado = d.mapa.estado === 'cerrado';
+    if (!d.mapa.pasos.length) return [];
+    return [
+      el('header', { class: 'sv-mapa-impresion__cab' },
+        el('h1', null, 'Mapa del proceso'),
+        el('p', null, [codigoProyecto(), p.name].filter(Boolean).join(' · ')),
+        el('p', null, 'Fecha: ' + new Date().toISOString().slice(0, 10) + ' · Revisión ' + d.rev + ' · ' + (cerrado ? 'Mapa cerrado' : 'Mapa abierto')),
+        cerrado ? null : el('p', { class: 'sv-mapa-impresion__borrador' }, 'Borrador')),
+      el('div', { class: 'sv-mapa-impresion__diagrama' }, dibujar(d.mapa, null, '-imp')),
+      tabla()];
   }
 
   function tabla() {
@@ -343,11 +391,41 @@ export async function renderMapaProceso(ctx) {
   }
 
   // ── armado ──────────────────────────────────────────────────────────────────────────────────────────────
+  // Se vuelve a dibujar sin que la pagina salte: se conservan el scroll de la pagina y de cada area con scroll (tabla,
+  // diagrama, conversacion), lo escrito en la caja de respuesta y el foco. La conversacion queda en su ultima pregunta.
   function dibujarTodo() {
     if (!vivo()) return;
-    vaciar(cuerpo);
-    cuerpo.append(panelChat(), panelMapa());
+    const area = ctx.vista.closest('main') || document.scrollingElement;
+    const pos = { y: area ? area.scrollTop : 0, vy: window.scrollY };
+    const viejos = [...cuerpo.querySelectorAll('.sv-mapa__diagrama, .sv-mapa__tabla, .sv-mapa-derecha')].map((n) => [n.className, n.scrollTop, n.scrollLeft]);
+    const cajaVieja = cuerpo.querySelector('.sv-mapa-chat textarea');
+    const teniaFoco = !!cajaVieja && document.activeElement === cajaVieja;
+    if (cajaVieja && !cajaVieja.disabled) S.borrador = cajaVieja.value;
+    if (S.vaciarCaja) { S.borrador = ''; S.vaciarCaja = false; }
+    cuerpo.replaceChildren(panelChat(), panelMapa());
+    const caja = cuerpo.querySelector('.sv-mapa-chat textarea');
+    if (caja) {
+      caja.value = S.borrador;
+      if (S.enfocar || teniaFoco) {
+        if (!caja.disabled) caja.focus({ preventScroll: true });
+        S.enfocar = false;
+      }
+    }
+    const lista = cuerpo.querySelector('.sv-mapa-chat__lista');
+    if (lista) lista.scrollTop = lista.scrollHeight;       // dentro de su propio cuadro: no mueve la pagina
+    const nuevos = [...cuerpo.querySelectorAll('.sv-mapa__diagrama, .sv-mapa__tabla, .sv-mapa-derecha')];
+    nuevos.forEach((n, i) => { const v = viejos.find((x) => x[0] === n.className); if (v) { n.scrollTop = v[1]; n.scrollLeft = v[2]; } });
+    if (area) area.scrollTop = pos.y;
+    window.scrollTo(window.scrollX, pos.vy);
   }
+
+  // La vista de impresion se arma recien al imprimir (tambien con Ctrl+P) y se vacia despues: no duplica el diagrama en pantalla.
+  const antes = () => { if (S.datos && vivo()) impresion.replaceChildren(...vistaImpresion()); };
+  const despues = () => impresion.replaceChildren();
+  window.addEventListener('beforeprint', antes);
+  window.addEventListener('afterprint', despues);
+  const quitar = () => { window.removeEventListener('beforeprint', antes); window.removeEventListener('afterprint', despues); };
+  if (ctx.senal) ctx.senal.addEventListener('abort', quitar, { once: true });
 
   try {
     S.datos = await api(base, { senal: ctx.senal });

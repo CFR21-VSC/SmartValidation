@@ -14,11 +14,11 @@ ACCIONES_DATO = ("entra", "crea", "modifica", "sale")
 FUENTES_MODELO = ("persona", "ficha", "manual", "propuesto")
 ORIGENES = ("persona", "ficha", "manual", "propuesto", "pendiente")
 OPS_MODELO = ("agregar_paso", "modificar_paso", "unir_pasos", "conectar", "marcar_decision", "marcar_inicio",
-              "marcar_fin", "marcar_pendiente", "vincular_funcion")
+              "marcar_fin", "marcar_pendiente", "vincular_funcion", "copiar_paso")
 OPS_PERSONA = OPS_MODELO + ("quitar_paso", "desconectar", "quitar_decision", "desvincular_funcion")
 CLAVES_OP = ("op", "paso", "paso_b", "campo", "valor", "accion_dato", "fuera_sistema", "despues_de", "hasta", "salidas",
              "fuente", "cita", "funcion_id", "motivo")
-MAX_PASOS, MAX_SALIDAS, MAX_SALIDAS_SIMPLES, MAX_TURNOS, MAX_OPS_TURNO = 60, 8, 3, 40, 12
+MAX_PASOS, MAX_SALIDAS, MAX_SALIDAS_SIMPLES, MAX_TURNOS, MAX_OPS_TURNO = 60, 8, 3, 300, 20
 TEXTO_MAX, ETIQUETA_MAX, RESPUESTA_MAX, CITA_MIN = 200, 80, 1500, 3
 
 _RE_ID = re.compile(r"P[1-9][0-9]{0,2}", re.ASCII)
@@ -142,6 +142,8 @@ def _resolver(mapa, alias, ref, obligatorio=True):
     if not isinstance(ref, str):
         raise _Descarte("referencia")
     if ref in alias:
+        if buscar(mapa, alias[ref]) is None:         # el alias apunta a un paso que ya no existe (unido en este turno)
+            raise _Descarte("paso_inexistente")
         return alias[ref]
     if _RE_ID.fullmatch(ref) and buscar(mapa, ref) is not None:
         return ref
@@ -198,7 +200,9 @@ def _origen_de_op(op, ctx, valor=None):
 
 def _poner(paso, campo, valor, o, ctx, extra=None):
     actual = paso[campo]
-    if ctx["autoridad"] != "persona":
+    if ctx.get("libera") and paso["estado"] == "confirmado":
+        paso["estado"], paso["confirmado_por"], paso["confirmado_en"] = "borrador", None, None
+    if ctx["autoridad"] != "persona" and not ctx.get("libera"):
         if paso["estado"] == "confirmado":
             raise _Descarte("paso_confirmado")
         previo = actual.get("o")
@@ -222,31 +226,53 @@ def _texto(op, maximo=TEXTO_MAX):
     return t
 
 
+def _copiar_campos(src, dst, ctx):
+    """Copia quien, donde, dato y decision del paso origen al nuevo como «propuesto» (la persona los confirma o corrige).
+    La decision se copia con sus etiquetas y sin destinos. No se copian conexiones, funciones ni estado."""
+    def o_copia():
+        return origen("propuesto", ctx["turno"], f"copiado de {src['id']}")
+    for c in ("quien", "donde", "dato"):
+        if src[c]["v"] is not None:
+            dst[c] = {k: v for k, v in copy.deepcopy(src[c]).items()}
+            dst[c]["o"] = o_copia()
+    d = src.get("decision")
+    if d:
+        dst["decision"] = {"pregunta": {"v": d["pregunta"]["v"], "o": o_copia()},
+                           "salidas": [{"etiqueta": x["etiqueta"], "destino": None, "o": o_copia()} for x in d["salidas"]]}
+
+
 def _aplicar_inner(mapa, op, ctx, alias):
     nombre = op.get("op")
     if nombre not in (OPS_PERSONA if ctx["autoridad"] == "persona" else OPS_MODELO):
         raise _Descarte("operacion")
     if ctx["autoridad"] != "persona" and mapa.get("estado") == "cerrado":
         raise _Descarte("mapa_cerrado")
-    if nombre == "agregar_paso":
+    if nombre in ("agregar_paso", "copiar_paso"):
         if len(mapa["pasos"]) >= MAX_PASOS:
             raise _Descarte("tope_pasos")
-        nom = op.get("paso")
-        if nom is not None and (not isinstance(nom, str) or not _RE_ALIAS.fullmatch(nom) or _RE_ID.fullmatch(nom)
+        copia = nombre == "copiar_paso"
+        nom = op.get("motivo") if copia else op.get("paso")      # el alias de un paso copiado viaja en «motivo»
+        if nom is not None and (not isinstance(nom, str) or not _RE_ALIAS.fullmatch(nom) or _RE_ID.fullmatch(nom.upper())
                                 or nom in alias):
             raise _Descarte("alias")
+        origen_id = _resolver(mapa, alias, op.get("paso")) if copia else None
         texto = _texto(op)
         o, degradado = _origen_de_op(op, ctx, texto)
         despues = _resolver(mapa, alias, op.get("despues_de"), False)
         pid = f"P{mapa['sig_id']}"
         mapa["sig_id"] += 1
         paso = paso_nuevo(pid, texto, o)
+        if copia:
+            _copiar_campos(buscar(mapa, origen_id), paso, ctx)
         if despues:
             i = next(k for k, p in enumerate(mapa["pasos"]) if p["id"] == despues)
             mapa["pasos"].insert(i + 1, paso)
             previo = buscar(mapa, despues)
             if ctx["autoridad"] != "persona" and previo["estado"] == "confirmado":
                 ctx["avisos"].append("flujo_confirmado")      # el paso se crea, pero sin conectarlo a uno confirmado
+            elif ctx["autoridad"] != "persona" and despues in ctx["previos"] and (
+                    previo["decision"] or previo["fin"] or any(c["desde"] == despues for c in mapa["conexiones"])):
+                ctx["avisos"].append("pisaria_flujo")          # el paso se crea, pero no se toca el flujo de un paso previo
             elif not previo["decision"] and not previo["fin"] and sum(c["desde"] == despues for c in mapa["conexiones"]) < MAX_SALIDAS_SIMPLES:
                 mapa["conexiones"].append({"desde": despues, "hasta": pid, "o": copy.deepcopy(o)})
         else:
@@ -258,7 +284,7 @@ def _aplicar_inner(mapa, op, ctx, alias):
         return degradado
     pid = _resolver(mapa, alias, op.get("paso"))
     paso = buscar(mapa, pid)
-    if nombre not in ("quitar_paso",) and ctx["autoridad"] != "persona" and paso["estado"] == "confirmado":
+    if nombre not in ("quitar_paso",) and ctx["autoridad"] != "persona" and not ctx.get("libera") and paso["estado"] == "confirmado":
         raise _Descarte("paso_confirmado")
     if nombre == "modificar_paso":
         campo = op.get("campo")
@@ -288,7 +314,7 @@ def _aplicar_inner(mapa, op, ctx, alias):
         if otro_id == pid:
             raise _Descarte("mismo_paso")
         otro = buscar(mapa, otro_id)
-        if ctx["autoridad"] != "persona" and otro["estado"] == "confirmado":
+        if ctx["autoridad"] != "persona" and not ctx.get("libera") and otro["estado"] == "confirmado":
             raise _Descarte("paso_confirmado")
         for c in CAMPOS:
             if paso[c]["v"] is None and otro[c]["v"] is not None:
@@ -301,6 +327,9 @@ def _aplicar_inner(mapa, op, ctx, alias):
                 paso["funciones"].append(f)
         mapa["pasos"] = [p for p in mapa["pasos"] if p["id"] != otro_id]
         _redirigir(mapa, otro_id, pid)
+        for k, v in alias.items():
+            if v == otro_id:
+                alias[k] = pid
         return False
     if nombre == "conectar":
         hasta = _resolver(mapa, alias, op.get("hasta"))
@@ -332,13 +361,13 @@ def _aplicar_inner(mapa, op, ctx, alias):
             etiquetas.add(norm(et))
             salidas.append({"etiqueta": et, "destino": _resolver(mapa, alias, s["destino"], False), "o": copy.deepcopy(o)})
         previa = (paso["decision"] or {}).get("pregunta", {}).get("o")
-        if ctx["autoridad"] != "persona" and previa and o["t"] != "persona" and (
+        if ctx["autoridad"] != "persona" and not ctx.get("libera") and previa and o["t"] != "persona" and (
                 previa["t"] in ("persona", "ficha", "manual") or (previa["t"] == "propuesto" and previa.get("confirmado"))):
             raise _Descarte("pisa_dato")
         paso["decision"] = {"pregunta": {"v": pregunta, "o": o}, "salidas": salidas}
         paso["fin"] = False
         mapa["conexiones"] = [c for c in mapa["conexiones"] if c["desde"] != pid]
-        if ctx["autoridad"] == "persona" and paso["estado"] == "confirmado":
+        if (ctx["autoridad"] == "persona" or ctx.get("libera")) and paso["estado"] == "confirmado":
             paso["estado"], paso["confirmado_por"], paso["confirmado_en"] = "borrador", None, None
         return degradado
     if nombre == "marcar_inicio":
@@ -421,6 +450,7 @@ def _aplicar_una(mapa, op, ctx, alias):
     confirmado (o cuyo flujo cambia) lo devuelve a borrador para que una persona lo vuelva a confirmar."""
     nombre = op.get("op")
     persona = ctx["autoridad"] == "persona"
+    libre = persona or bool(ctx.get("libera"))
     p_ref = op.get("paso") if isinstance(op.get("paso"), str) else None
     b_ref = op.get("paso_b") if isinstance(op.get("paso_b"), str) else None
     pid = alias.get(p_ref, p_ref)
@@ -428,18 +458,18 @@ def _aplicar_una(mapa, op, ctx, alias):
     tocar = []
     if nombre == "unir_pasos" and otro and buscar(mapa, otro) is not None:
         refs = _referentes(mapa, otro)
-        if not persona and any(buscar(mapa, r)["estado"] == "confirmado" for r in refs):
+        if not libre and any(buscar(mapa, r)["estado"] == "confirmado" for r in refs):
             raise _Descarte("flujo_confirmado")
         tocar += refs
     if nombre == "quitar_paso" and pid and buscar(mapa, pid) is not None:
         tocar += _referentes(mapa, pid)
     if nombre == "marcar_inicio" and mapa["inicio"]:
         tocar.append(mapa["inicio"])
-    if nombre == "agregar_paso" and isinstance(op.get("despues_de"), str):
+    if nombre in ("agregar_paso", "copiar_paso") and isinstance(op.get("despues_de"), str):
         tocar.append(alias.get(op["despues_de"], op["despues_de"]))
     degradado = _aplicar_inner(mapa, op, ctx, alias)
-    if persona:
-        if nombre not in ("agregar_paso", "quitar_paso") and pid:
+    if libre:
+        if nombre not in ("agregar_paso", "copiar_paso", "quitar_paso") and pid:
             tocar.append(pid)
         _reabrir(mapa, tocar)
     return degradado
@@ -461,7 +491,184 @@ def _redirigir(mapa, viejo, nuevo):
         mapa["inicio"] = nuevo
 
 
-def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, respuesta="", ficha="", funciones=None):
+def incoherencias(mapa) -> list:
+    """Problemas de integridad del mapa (lista de codigos, vacia si esta bien): ids repetidos, conexiones o salidas a pasos
+    que no existen, inicio inexistente, conexiones repetidas, conexiones saliendo de una decision o de un final."""
+    out = []
+    ids = [p["id"] for p in mapa["pasos"]]
+    conj = set(ids)
+    if len(conj) != len(ids):
+        out.append("ids_repetidos")
+    if mapa.get("inicio") is not None and mapa["inicio"] not in conj:
+        out.append("inicio_inexistente")
+    vistos = set()
+    for c in mapa["conexiones"]:
+        if c["desde"] not in conj or c["hasta"] not in conj:
+            out.append("conexion_huerfana")
+        if (c["desde"], c["hasta"]) in vistos:
+            out.append("conexion_repetida")
+        vistos.add((c["desde"], c["hasta"]))
+    for p in mapa["pasos"]:
+        d = p.get("decision")
+        if d and any(x.get("destino") is not None and x["destino"] not in conj for x in d["salidas"]):
+            out.append("salida_huerfana")
+        if d and any(c["desde"] == p["id"] for c in mapa["conexiones"]):
+            out.append("decision_con_conexion")
+        if p.get("fin") and any(c["desde"] == p["id"] for c in mapa["conexiones"]):
+            out.append("final_con_conexion")
+    return sorted(set(out))
+
+
+def _salidas_de(mapa, pid):
+    p = buscar(mapa, pid)
+    return (frozenset(c["hasta"] for c in mapa["conexiones"] if c["desde"] == pid),
+            None if not p or not p["decision"] else tuple((x["etiqueta"], x["destino"]) for x in p["decision"]["salidas"]))
+
+
+_PROTEGE = ("pisa_dato", "paso_confirmado", "flujo_confirmado")
+_CAMBIA_ALGO = ("modificar_paso", "marcar_decision", "conectar", "unir_pasos", "marcar_inicio", "marcar_fin")
+MAX_SUGERENCIAS = 30
+
+
+def _txt_aristas(mapa, pid):
+    return ", ".join(sorted(f"{pid}>{c['hasta']}" for c in mapa["conexiones"] if c["desde"] == pid)) or None
+
+
+def _cambios_previos(base, nuevo, previos) -> list:
+    """Cambios sobre lo que ya tenia valor o flujo antes del turno (pasos en `previos`). Llenar un campo vacio, completar un
+    destino que faltaba o conectar un paso sin salida NO son cambios. Cada cambio: {paso, tipo, antes, despues}."""
+    out = []
+    if base["inicio"] is not None and nuevo["inicio"] != base["inicio"]:
+        out.append({"paso": base["inicio"], "tipo": "inicio", "antes": base["inicio"], "despues": nuevo["inicio"]})
+    for p in base["pasos"]:
+        if p["id"] not in previos:
+            continue
+        q = buscar(nuevo, p["id"])
+        if q is None:
+            out.append({"paso": p["id"], "tipo": "union", "antes": p["id"], "despues": None})
+            continue
+        for c in CAMPOS:
+            if p[c]["v"] is not None and q[c]["v"] != p[c]["v"]:
+                out.append({"paso": p["id"], "tipo": c, "antes": p[c]["v"], "despues": q[c]["v"]})
+        d0, d1 = p["decision"], q["decision"]
+        if d0:
+            if not d1 or d1["pregunta"]["v"] != d0["pregunta"]["v"]:
+                out.append({"paso": p["id"], "tipo": "decision", "antes": d0["pregunta"]["v"], "despues": d1["pregunta"]["v"] if d1 else None})
+            elif [x["etiqueta"] for x in d0["salidas"]] != [x["etiqueta"] for x in d1["salidas"]] or any(
+                    x0["destino"] is not None and x1["destino"] != x0["destino"] for x0, x1 in zip(d0["salidas"], d1["salidas"])):
+                out.append({"paso": p["id"], "tipo": "decision", "antes": d0["pregunta"]["v"], "despues": d1["pregunta"]["v"]})
+        out0 = {c["hasta"] for c in base["conexiones"] if c["desde"] == p["id"]}
+        out1 = {c["hasta"] for c in nuevo["conexiones"] if c["desde"] == p["id"]}
+        if (out0 and out1 != out0) or (p["fin"] and not q["fin"]):
+            out.append({"paso": p["id"], "tipo": "flujo", "antes": _txt_aristas(base, p["id"]), "despues": _txt_aristas(nuevo, p["id"])})
+    return out
+
+
+def _estructura(p) -> tuple:
+    return (p["decision"], p["fin"], p["estado"], p["funciones"], [p[c] for c in CAMPOS])
+
+
+def _restaurar_de(base, nuevo, previos, cambios) -> tuple:
+    """(items, ) del registro de cambios con lo necesario para deshacer cada uno exactamente."""
+    items = []
+    estructurales = [c for c in cambios if c["tipo"] not in CAMPOS]
+    for c in cambios:
+        if c["tipo"] in CAMPOS:
+            p = buscar(base, c["paso"])
+            items.append({**c, "restaurar": {"campo": c["tipo"], "objeto": copy.deepcopy(p[c["tipo"]])}})
+    if estructurales:
+        tocados = {c["paso"] for c in estructurales}
+        for p in base["pasos"]:
+            if p["id"] in previos:
+                q = buscar(nuevo, p["id"])
+                if q is None or _estructura(p) != _estructura(q):
+                    tocados.add(p["id"])
+        orden = [p["id"] for p in base["pasos"]]
+        snap = {i: {"paso": copy.deepcopy(buscar(base, i)), "indice": orden.index(i)} for i in sorted(tocados) if buscar(base, i)}
+        items.append({**estructurales[0], "restaurar": {
+            "pasos": snap, "conexiones": [copy.deepcopy(c) for c in base["conexiones"] if c["desde"] in snap or c["hasta"] in snap],
+            "inicio": base["inicio"], "con_inicio": any(c["tipo"] == "inicio" for c in estructurales)}})
+    return items
+
+
+def _autoriza(op, ctx, alias) -> bool:
+    """¿La persona respalda este cambio sobre lo ya cargado? (a) es el campo exacto de la pregunta abierta; o (b) la operacion
+    declara fuente «persona» y la verificacion de origen la sostiene con la ultima respuesta (valor o cita literal)."""
+    nombre = op.get("op")
+    ref = op.get("paso") if isinstance(op.get("paso"), str) else None
+    pid = alias.get(ref, ref)
+    ab_paso, ab_campo = ctx["abierta"]
+    if pid is not None and pid == ab_paso and ((nombre == "modificar_paso" and op.get("campo") == ab_campo)
+                                               or (nombre == "marcar_decision" and ab_campo == "decision")):
+        return True
+    if op.get("fuente") != "persona":
+        return False
+    valor = limpiar(op.get("valor")) if nombre in ("modificar_paso", "marcar_decision") else None
+    if nombre in ("modificar_paso", "marcar_decision") and valor is None:
+        return False
+    return sostiene(valor, ctx["respuesta"], op.get("cita"))
+
+
+def _tipo_de(op) -> str:
+    n = op.get("op")
+    if n == "modificar_paso" and op.get("campo") in CAMPOS:
+        return op["campo"]
+    return {"marcar_decision": "decision", "unir_pasos": "union", "marcar_inicio": "inicio"}.get(n, "flujo")
+
+
+def _sugerencia_de(op, alias, base, cambios) -> dict:
+    """Cambio sugerido por el modelo sobre lo ya cargado (no se aplica). La operacion se guarda con ids reales para que la
+    persona pueda aceptarla despues como edicion propia."""
+    r = {k: op.get(k) for k in CLAVES_OP}
+    for k in ("paso", "paso_b", "despues_de", "hasta"):
+        if isinstance(r[k], str):
+            r[k] = alias.get(r[k], r[k])
+    if isinstance(r["salidas"], list):
+        r["salidas"] = [{"etiqueta": x.get("etiqueta"), "destino": alias.get(x.get("destino"), x.get("destino"))} if isinstance(x, dict) else x
+                        for x in r["salidas"]]
+    pid = r["paso"] if isinstance(r["paso"], str) and _RE_ID.fullmatch(r["paso"]) else None
+    antes = cambios[0]["antes"] if cambios else None
+    if antes is None and pid and buscar(base, pid):
+        p = buscar(base, pid)
+        if op.get("op") == "modificar_paso" and op.get("campo") in CAMPOS:
+            antes = p[op["campo"]]["v"]
+        elif op.get("op") == "marcar_decision" and p["decision"]:
+            antes = p["decision"]["pregunta"]["v"]
+    return {"paso": pid, "tipo": _tipo_de(op), "antes": antes, "valor": limpiar(op.get("valor")), "op": r}
+
+
+def _aplicar_modelo(base, op, ctx, alias):
+    """Aplica una operacion del modelo. Devuelve (trabajo, degradado, cambios_con_restaurar, sugerencia, alias2).
+    Lo que ya tenia valor o flujo solo cambia si la persona lo respalda (ver _autoriza); si no, queda como sugerencia."""
+    nombre = op.get("op")
+    protegido, intento = False, None
+    for libera in (False, True):
+        trabajo, alias2 = copy.deepcopy(base), dict(alias)
+        ctx["libera"] = libera
+        try:
+            degradado = _aplicar_una(trabajo, op, ctx, alias2)
+        except _Descarte as e:
+            ctx["libera"] = False
+            if libera or e.motivo not in _PROTEGE:
+                raise
+            protegido = True
+            if not _autoriza(op, ctx, alias):
+                return None, False, [], _sugerencia_de(op, alias, base, []), alias
+            continue
+        ctx["libera"] = False
+        cambios = _cambios_previos(base, trabajo, ctx["previos"])
+        if libera:
+            break
+        if not cambios and not protegido:
+            return trabajo, degradado, [], None, alias2
+        if not _autoriza(op, ctx, alias):
+            return None, False, [], _sugerencia_de(op, alias, base, cambios), alias
+        # autorizado: se vuelve a aplicar con la mano libre (reabre los pasos confirmados que toca)
+    items = _restaurar_de(base, trabajo, ctx["previos"], cambios)
+    return trabajo, degradado, items, None, alias2
+
+
+def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, respuesta="", ficha="", funciones=None, abierta=None):
     """Aplica las operaciones validas sobre una COPIA del mapa. Devuelve (mapa_nuevo, {"aplicadas": n, "descartadas":
     {motivo: n}, "degradadas": n}). `degradadas`: aplicadas cuyo origen declarado no se pudo verificar (quedan «propuesto»).
     autoridad="persona" es la edicion directa: sin modelo, origen siempre «persona»."""
@@ -470,24 +677,55 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
            "funciones": {f["id"]: f for f in (funciones or [])}}
     res = {"aplicadas": 0, "descartadas": {}, "degradadas": 0}
     ctx["avisos"] = []
+    ctx["previos"] = {p["id"] for p in mapa["pasos"]}
+    ab = abierta if isinstance(abierta, dict) else {}
+    ctx["abierta"] = (ab.get("sobre_paso"), ab.get("campo"))
     alias = {}
+    cambios_turno, sugeridas = [], []
+    base_pasos = {p["id"] for p in mapa["pasos"]}
     for op in operaciones if isinstance(operaciones, list) else []:
         trabajo = copy.deepcopy(nuevo)
+        items, alias2 = [], None
         try:
             if not isinstance(op, dict) or any(k not in CLAVES_OP for k in op):
                 raise _Descarte("forma")
             if autoridad != "persona" and set(op) != set(CLAVES_OP):
                 raise _Descarte("forma")
-            degradado = _aplicar_una(trabajo, op, ctx, alias)
+            if autoridad == "persona":
+                degradado = _aplicar_una(trabajo, op, ctx, alias)
+            else:
+                trabajo, degradado, items, sug, alias2 = _aplicar_modelo(nuevo, op, ctx, alias)
+                if sug is not None:
+                    sugeridas.append(sug)
+                    res["sugeridas"] = res.get("sugeridas", 0) + 1
+                    ctx["avisos"] = []
+                    continue
+            if set(incoherencias(trabajo)) - set(incoherencias(nuevo)):
+                raise _Descarte("mapa_incoherente")
         except _Descarte as e:
+            ctx["libera"] = False
+            ctx["avisos"] = []
             res["descartadas"][e.motivo] = res["descartadas"].get(e.motivo, 0) + 1
             continue
         nuevo = trabajo
+        if alias2 is not None:
+            alias.update(alias2)
+        cambios_turno += items
         for motivo in ctx["avisos"]:
             res["descartadas"][motivo] = res["descartadas"].get(motivo, 0) + 1
         ctx["avisos"] = []
         res["aplicadas"] += 1
         res["degradadas"] += 1 if degradado else 0
+    if autoridad != "persona":
+        for i, it in enumerate(cambios_turno, 1):
+            it["id"] = f"C{i}"
+            it["turno"] = turno
+        res["items"] = cambios_turno
+        res["sugerencias"] = sugeridas
+        res["agregados"] = [p["id"] for p in nuevo["pasos"] if p["id"] not in base_pasos]
+        res["reabiertos"] = [p["id"] for p in mapa["pasos"] if p["estado"] == "confirmado" and buscar(nuevo, p["id"])
+                             and buscar(nuevo, p["id"])["estado"] != "confirmado"]
+        res["cambios"] = [{"paso": c["paso"], "tipo": c["tipo"]} for c in cambios_turno][:20]
     res["alias"] = alias
     return nuevo, res
 
@@ -676,3 +914,89 @@ def pregunta_de_hueco(hueco) -> dict | None:
     texto, paso, campo = textos[t]
     opciones = ["Entra", "Se crea", "Se modifica", "Sale"] if t == "sin_accion_dato" else None
     return {"texto": texto, "sobre_paso": paso, "campo": campo, "opciones": opciones}
+
+
+# ── cambios del turno y sugerencias (los resuelve una persona) ──────────────────────────────────────────────────
+def registrar_turno(mapa, res, turno) -> dict:
+    """Guarda en el mapa lo que el modelo cambio en este turno (con lo necesario para deshacer cada cambio) y suma sus
+    sugerencias pendientes (sin repetir, con tope). `res` es lo que devolvio aplicar_operaciones del modelo."""
+    nuevo = copy.deepcopy(mapa)
+    nuevo["cambios"] = {"turno": turno, "agregados": res.get("agregados", []), "reabiertos": res.get("reabiertos", []),
+                        "items": res.get("items", [])}
+    pend = list(nuevo.get("sugerencias") or [])
+    de_mas = 0
+    for sg in res.get("sugerencias", []):
+        if any(x["op"] == sg["op"] for x in pend):
+            continue
+        if len(pend) >= MAX_SUGERENCIAS:
+            de_mas += 1
+            continue
+        n = int(nuevo.get("sig_sug") or 1)
+        nuevo["sig_sug"] = n + 1
+        pend.append({"id": f"S{n}", "turno": turno, **sg})
+    nuevo["sugerencias"] = pend
+    return nuevo, de_mas
+
+
+def _validar_o_error(antes, despues):
+    if set(incoherencias(despues)) - set(incoherencias(antes)):
+        raise ValueError("mapa_invalido")
+    return despues
+
+
+def deshacer_cambio(mapa, cambio_id) -> dict:
+    """Restaura un cambio aplicado por el modelo en el ultimo turno al estado anterior exacto. ValueError con codigo:
+    cambio_inexistente | cambio_obsoleto (lo tocaron despues) | mapa_invalido."""
+    reg = mapa.get("cambios") or {}
+    item = next((x for x in reg.get("items", []) if x.get("id") == cambio_id), None)
+    if item is None:
+        raise ValueError("cambio_inexistente")
+    nuevo = copy.deepcopy(mapa)
+    r = item["restaurar"]
+    if "campo" in r:
+        p = buscar(nuevo, item["paso"])
+        if p is None or p[r["campo"]]["v"] != item["despues"]:
+            raise ValueError("cambio_obsoleto")
+        p[r["campo"]] = copy.deepcopy(r["objeto"])
+    else:
+        snap = r["pasos"]
+        ids = set(snap)
+        conex = [c for c in nuevo["conexiones"] if c["desde"] not in ids and c["hasta"] not in ids]
+        pasos = [p for p in nuevo["pasos"] if p["id"] not in ids]
+        for i in sorted(snap, key=lambda k: snap[k]["indice"]):
+            pasos.insert(min(snap[i]["indice"], len(pasos)), copy.deepcopy(snap[i]["paso"]))
+        nuevo["pasos"] = pasos
+        nuevo["conexiones"] = conex + copy.deepcopy(r["conexiones"])
+        if r.get("con_inicio"):
+            nuevo["inicio"] = r["inicio"]
+        _validar_o_error(mapa, nuevo)
+    nuevo["cambios"] = dict(reg, items=[x for x in reg["items"] if x["id"] != cambio_id])
+    return nuevo
+
+
+def _sugerencia(mapa, sid):
+    s = next((x for x in mapa.get("sugerencias") or [] if x.get("id") == sid), None)
+    if s is None:
+        raise ValueError("sugerencia_inexistente")
+    return s
+
+
+def aceptar_sugerencia(mapa, sid, funciones=None) -> dict:
+    """La persona acepta un cambio sugerido: se aplica como edicion suya (origen persona). ValueError: sugerencia_inexistente |
+    sugerencia_obsoleta (el dato ya cambio o el paso no existe) | mapa_invalido."""
+    s = _sugerencia(mapa, sid)
+    p = buscar(mapa, s["paso"]) if s.get("paso") else None
+    if s.get("paso") and p is None:
+        raise ValueError("sugerencia_obsoleta")
+    if s["tipo"] in CAMPOS and p is not None and s.get("antes") is not None and p[s["tipo"]]["v"] != s["antes"]:
+        raise ValueError("sugerencia_obsoleta")
+    nuevo, res = aplicar_operaciones(mapa, [s["op"]], autoridad="persona", funciones=funciones)
+    if res["aplicadas"] == 0:
+        raise ValueError("mapa_invalido" if "mapa_incoherente" in res["descartadas"] else "sugerencia_obsoleta")
+    nuevo["sugerencias"] = [x for x in nuevo.get("sugerencias") or [] if x["id"] != sid]
+    return nuevo
+
+
+def descartar_sugerencia(mapa, sid) -> dict:
+    _sugerencia(mapa, sid)
+    return dict(mapa, sugerencias=[x for x in mapa["sugerencias"] if x["id"] != sid])

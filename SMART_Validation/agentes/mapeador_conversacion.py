@@ -60,27 +60,67 @@ def esquema_salida() -> dict:
         "resumen_para_confirmar": nul_str}}
 
 
-def _vista_mapa(mapa) -> dict:
-    """El mapa como lo ve el modelo: valores y tipo de origen, sin metadatos de personas."""
-    def f(c):
-        o = c.get("o") or {}
-        return {"v": c["v"], "origen": o.get("t")}
+_LETRA_ORIGEN = {"persona": "P", "ficha": "F", "manual": "M", "propuesto": "p", "pendiente": "?"}
+VISTA_TEXTO_MAX, VISTA_TEXTO_CONFIRMADO_MAX, VISTA_ESTADO_MAX = 90, 50, 11000
+
+
+def _corto(t, n):
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def _vista_mapa(mapa, tope_texto=VISTA_TEXTO_MAX) -> dict:
+    """El mapa como lo ve el modelo, compacto (el mensaje crece con los pasos): sin metadatos de personas ni claves vacias.
+    Cada campo con valor es [texto, origen] (P persona, F ficha, M manual, p propuesto, ? pendiente); lo que falta va en
+    «falta». Las conexiones salen de cada paso en «sig». Un paso confirmado o ya completo con datos de la persona se manda resumido (solo proceso, conexiones y decision)."""
     pasos = []
     for p in mapa["pasos"]:
         d = p["decision"]
-        pasos.append({"id": p["id"], "estado": p["estado"], "fin": p["fin"], "proceso": f(p["proceso"]), "quien": f(p["quien"]),
-                      "donde": {**f(p["donde"]), "fuera_sistema": p["donde"].get("fuera", False)},
-                      "dato": {**f(p["dato"]), "accion": p["dato"].get("accion")},
-                      "decision": None if not d else {"pregunta": d["pregunta"]["v"], "salidas": [
-                          {"etiqueta": s["etiqueta"], "destino": s["destino"]} for s in d["salidas"]]},
-                      "funciones": [x["id"] for x in p["funciones"]]})
-    return {"inicio": mapa["inicio"], "estado": mapa["estado"], "pasos": pasos,
-            "conexiones": [{"desde": c["desde"], "hasta": c["hasta"]} for c in mapa["conexiones"]]}
+        conf = p["estado"] == "confirmado"
+        asentado = conf or (all(p[c]["v"] is not None and (p[c].get("o") or {}).get("t") in ("persona", "ficha", "manual")
+                                for c in ("proceso", "quien", "donde", "dato"))
+                            and p["id"] != (mapa.get("pregunta_abierta") or {}).get("sobre_paso"))
+        lim = min(VISTA_TEXTO_CONFIRMADO_MAX, tope_texto) if asentado else tope_texto
+        v = {"id": p["id"]}
+        if conf:
+            v["c"] = 1
+        falta = []
+        for c in ("proceso", "quien", "donde", "dato"):
+            cam = p[c]
+            if cam["v"] is None:
+                falta.append(c + ("?" if (cam.get("o") or {}).get("t") == "pendiente" else ""))
+                continue
+            if asentado and c != "proceso":
+                continue
+            v[c] = [_corto(cam["v"], lim), _LETRA_ORIGEN.get((cam.get("o") or {}).get("t"), "?")]
+        if falta:
+            v["falta"] = falta
+        if p["donde"].get("fuera"):
+            v["fuera"] = 1
+        if p["dato"].get("accion") and not asentado:
+            v["acc"] = p["dato"]["accion"]
+        if p["fin"]:
+            v["fin"] = 1
+        sig = [c["hasta"] for c in mapa["conexiones"] if c["desde"] == p["id"]]
+        if sig:
+            v["sig"] = sig
+        if d:
+            v["dec"] = [_corto(d["pregunta"]["v"], lim), [[x["etiqueta"], x["destino"]] for x in d["salidas"]]]
+        if p["funciones"]:
+            v["fn"] = [x["id"] for x in p["funciones"]]
+        pasos.append(v)
+    out = {"inicio": mapa["inicio"], "estado": mapa["estado"], "pasos": pasos}
+    if mapa.get("sugerencias"):
+        out["sugerencias_pendientes"] = len(mapa["sugerencias"])
+    return out
 
 
 def mensaje_usuario(mapa, lista_huecos, respuesta: str, turno: int, funciones=None, ficha: str = "") -> str:
     """Todo dato no confiable (mapa, respuesta, ficha, funciones) con los delimitadores neutralizados."""
-    est = mm.neutralizar(json.dumps(_vista_mapa(mapa), ensure_ascii=False, separators=(",", ":")))
+    for tope in (VISTA_TEXTO_MAX, 60, 40, 28):       # si el estado pasa de ~12.000 caracteres se acortan los textos (no ids ni conexiones)
+        est = json.dumps(_vista_mapa(mapa, tope), ensure_ascii=False, separators=(",", ":"))
+        if len(est) <= VISTA_ESTADO_MAX:
+            break
+    est = mm.neutralizar(est)
     hs = "\n".join(f"- {h['id']}: {h['texto']}" for h in lista_huecos[:MAX_HUECOS_EN_MENSAJE]) or "(ninguno)"
     prio = lista_huecos[0]["id"] if lista_huecos else "(ninguno)"
     fs = mm.neutralizar(json.dumps([{"id": x["id"], "nombre": x.get("nombre"), "pagina": x.get("pagina")}
@@ -166,7 +206,7 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
 
     def salida(resultado, error=None, **extra):
         return {"resultado": resultado, "mapa": mapa, "pregunta": None, "resumen": None, "aplicadas": 0, "descartadas": {},
-                "degradadas": 0, "uso": cerrar(), "error": error, **extra}
+                "degradadas": 0, "cambios": [], "sugeridas": 0, "uso": cerrar(), "error": error, **extra}
 
     msg, v = base, None
     inicio_reloj = reloj()
@@ -195,7 +235,10 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
     if not v["forma_ok"]:
         return salida("error_contrato", {"codigo": "contrato", "mensaje": MSG_CONTRATO})
     nuevo, res = mm.aplicar_operaciones(mapa, v["operaciones"], autoridad="modelo", turno=numero, respuesta=respuesta,
-                                        ficha=ficha, funciones=funciones)
+                                        ficha=ficha, funciones=funciones, abierta=mapa.get("pregunta_abierta"))
+    nuevo, de_mas = mm.registrar_turno(nuevo, res, numero)
+    if de_mas:
+        res["descartadas"]["sugerencias_de_mas"] = de_mas
     desc = dict(v["descartadas"])
     for k, n in res["descartadas"].items():
         desc[k] = desc.get(k, 0) + n
@@ -213,4 +256,4 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
         bloq = [h for h in pendientes if h["bloqueante"]]
         pregunta = mm.pregunta_de_hueco(bloq[0] if bloq else None)
     return {"resultado": "ok", "mapa": nuevo, "pregunta": pregunta, "resumen": v["resumen"], "aplicadas": res["aplicadas"],
-            "descartadas": desc, "degradadas": res["degradadas"], "uso": cerrar(), "error": None}
+            "descartadas": desc, "degradadas": res["degradadas"], "cambios": res["cambios"], "sugeridas": res.get("sugeridas", 0), "uso": cerrar(), "error": None}

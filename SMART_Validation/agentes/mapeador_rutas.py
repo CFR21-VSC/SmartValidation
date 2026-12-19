@@ -19,7 +19,8 @@ from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
 _S = None
 ETIQUETA_ERROR = "Error interno del mapeador de procesos."
 ACCIONES_GET = ("estado", "revisiones", "contrato", "contrato.csv", "tabla.csv")
-ACCIONES_POST = ("turno", "editar", "confirmar", "cerrar", "reabrir", "deshacer")
+ACCIONES_POST = ("turno", "editar", "confirmar", "cerrar", "reabrir", "deshacer", "deshacer_cambio", "aceptar_sugerencia",
+                 "descartar_sugerencia", "restaurar")
 MAX_OPS_EDICION = 20
 # Fuente de las «funciones conocidas» de Reedi: [{id, nombre, pagina}]. Hoy no hay tabla de levantamientos; otra linea
 # puede reemplazar esta funcion sin tocar el resto. Debe devolver una lista (vacia si no hay datos).
@@ -99,6 +100,33 @@ def _ficha_texto(db, proj_id) -> str:
         return ""
 
 
+def _limites_turnos(S) -> dict:
+    c = S.config
+    return {"usuario_dia": c.MAPEADOR_TURNOS_DIA_USUARIO, "sistema_dia": c.MAPEADOR_TURNOS_DIA, "sistema_mes": c.MAPEADOR_TURNOS_MES}
+
+
+def _usados(db, clave, periodo) -> int:
+    try:
+        f = db.execute("SELECT n FROM usage_counters WHERE period = ? AND counter_key = ?", (periodo, clave)).fetchone()
+    except Exception:
+        return 0
+    return int(f["n"]) if f else 0
+
+
+def _mensaje_tope_turnos(db, usuario, dia, mes, lim, clave):
+    """(motivo, mensaje) del tope de turnos alcanzado: dice cual y cuando se renueva, sin datos de otros usuarios."""
+    if clave == "error":
+        return "contador_no_disponible", "No se pudo contar el uso de turnos. Probá de nuevo en un momento."
+    if clave == f"mapa:user:{usuario}":
+        return "tope_turnos_usuario", (f"Llegaste a tu tope de {lim['usuario_dia']} turnos de Mapi por hoy. "
+                                       "Se renueva mañana a las 00:00 (hora UTC); mientras tanto podés editar el mapa a mano.")
+    if _usados(db, "mapa", dia) >= lim["sistema_dia"]:
+        return "tope_turnos_sistema_dia", (f"El sistema llegó al tope de {lim['sistema_dia']} turnos de Mapi por hoy. "
+                                           "Se renueva mañana a las 00:00 (hora UTC). Avisale al administrador si lo necesitás antes.")
+    return "tope_turnos_sistema_mes", (f"El sistema llegó al tope de {lim['sistema_mes']} turnos de Mapi de este mes. "
+                                       "Se renueva el primer día del mes próximo. Avisale al administrador si lo necesitás antes.")
+
+
 class MapeadorRutas:
     # ── despacho ───────────────────────────────────────────────────────────────────────────────────────────────
     def _api_mapeador(self, proj_id, accion, user, metodo):
@@ -174,8 +202,10 @@ class MapeadorRutas:
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
                                        "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},
                     "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
+                    "turnos_uso": {"hoy": _usados(db, f"mapa:user:{user.get('u')}", S._budget_periods()[0]),
+                                   "limite_dia": _limites_turnos(S)["usuario_dia"]},
                     "estimado_usd": costos["estimado_usd"], "techo_usd": costos["techo_usd"],
-                    "limites": {"turnos": mm.MAX_TURNOS, "respuesta": mm.RESPUESTA_MAX, "pasos": mm.MAX_PASOS}}
+                    "limites": {"turnos": mm.MAX_TURNOS, "sugerencias": mm.MAX_SUGERENCIAS, "respuesta": mm.RESPUESTA_MAX, "pasos": mm.MAX_PASOS}}
         except ValueError:
             return self._send_json(500, {"ok": False, "reason": "mapa_ilegible",
                                          "error": "El mapa guardado no se pudo leer. Avisale a quien administra el servidor."})
@@ -237,7 +267,9 @@ class MapeadorRutas:
             return self._send_json(429, {"ok": False, "reason": "limite",
                                          "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
         claves = {"turno": ("rev", "turno_id", "texto", "opcion"), "editar": ("rev", "operaciones"),
-                  "confirmar": ("rev", "paso", "accion")}.get(accion, ("rev",))
+                  "confirmar": ("rev", "paso", "accion"), "deshacer_cambio": ("rev", "cambio"),
+                  "aceptar_sugerencia": ("rev", "sugerencia"), "descartar_sugerencia": ("rev", "sugerencia"),
+                  "restaurar": ("rev", "desde")}.get(accion, ("rev",))
         data = self._mp_cuerpo(claves)
         if data is None:
             return
@@ -280,7 +312,7 @@ class MapeadorRutas:
                                          "error": "Mapi está procesando una respuesta. Esperá a que termine."})
         ahora = S.time.time()
         tipo, nuevo, detalle, extra = None, None, "", None
-        if accion != "reabrir" and accion != "deshacer" and mapa["estado"] == "cerrado":
+        if accion not in ("reabrir", "deshacer", "restaurar") and mapa["estado"] == "cerrado":
             return self._send_json(409, {"ok": False, "reason": "mapa_cerrado", "error": "El mapa está cerrado. Reabrilo para editarlo."})
         if accion == "editar":
             ops = data.get("operaciones")
@@ -319,6 +351,36 @@ class MapeadorRutas:
                 return self._send_json(409, {"ok": False, "reason": "no_cerrado", "error": "El mapa no está cerrado."})
             nuevo = dict(mapa, estado="abierto")
             tipo, detalle = "reapertura", "reapertura del mapa"
+        elif accion in ("deshacer_cambio", "aceptar_sugerencia", "descartar_sugerencia"):
+            ref = data.get("cambio" if accion == "deshacer_cambio" else "sugerencia")
+            if not isinstance(ref, str) or not re.fullmatch(r"[CS][0-9]{1,6}", ref):
+                return self._send_json(400, {"ok": False, "error": "El pedido no tiene el formato esperado."})
+            try:
+                if accion == "deshacer_cambio":
+                    nuevo, tipo, detalle = mm.deshacer_cambio(mapa, ref), "cambio", f"se deshizo el cambio {ref}"
+                elif accion == "aceptar_sugerencia":
+                    nuevo, tipo, detalle = mm.aceptar_sugerencia(mapa, ref, _funciones(db, proj_id)), "sugerencia", f"se aceptó la sugerencia {ref}"
+                else:
+                    nuevo, tipo, detalle = mm.descartar_sugerencia(mapa, ref), "sugerencia", f"se descartó la sugerencia {ref}"
+            except ValueError as e:
+                codigo = str(e)
+                msg = {"cambio_inexistente": "Ese cambio ya no está.", "sugerencia_inexistente": "Esa sugerencia ya no está.",
+                       "cambio_obsoleto": "Ese dato se modificó después; no se puede deshacer solo este cambio.",
+                       "sugerencia_obsoleta": "La sugerencia quedó vieja: el paso o el dato ya cambió.",
+                       "mapa_invalido": "Aplicarlo dejaría el mapa inconsistente."}.get(codigo)
+                if msg is None:
+                    raise
+                return self._send_json(409 if codigo.endswith(("obsoleto", "obsoleta")) else 404 if codigo.endswith("inexistente") else 422,
+                                       {"ok": False, "reason": codigo, "error": msg})
+        elif accion == "restaurar":
+            desde = data.get("desde")
+            if isinstance(desde, bool) or not isinstance(desde, int) or not 1 <= desde <= rev:
+                return self._send_json(400, {"ok": False, "campo": "desde", "error": "La revisión elegida no existe."})
+            elegida = alm.leer_rev(db, proj_id, desde)
+            if elegida is None:
+                return self._send_json(404, {"ok": False, "reason": "revision_inexistente", "error": "La revisión elegida no existe."})
+            nuevo = dict(elegida["mapa"], turnos=max(mapa["turnos"], elegida["mapa"].get("turnos", 0)))
+            tipo, detalle = "restauracion", f"se volvió a la revisión {desde}"
         else:  # deshacer
             ult = alm.leer_actual(db, proj_id) if rev else None
             if not ult or ult["tipo"] != "turno" or rev < 2:
@@ -329,7 +391,7 @@ class MapeadorRutas:
             tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
         if nuevo is None:
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
-        if nuevo == mapa and accion != "deshacer":
+        if nuevo == mapa and accion not in ("deshacer", "restaurar"):
             # la operacion no cambio nada: no se agrega una revision vacia
             return self._send_json(200, {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "sin_cambios": True})
         S._db_rollback_quiet(db)
@@ -417,15 +479,16 @@ class MapeadorRutas:
             return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
         day, month = S._budget_periods()
         try:
-            agotado = S._budget_take([(f"ai:user:{usuario}", day, S._AI_DAILY_LIMIT_PER_USER), ("ai", day, S._AI_DAILY_LIMIT),
-                                      ("ai", month, S._AI_MONTHLY_LIMIT)])
+            lim = _limites_turnos(S)
+            agotado = S._budget_take([(f"mapa:user:{usuario}", day, lim["usuario_dia"]), ("mapa", day, lim["sistema_dia"]),
+                                      ("mapa", month, lim["sistema_mes"])])
         except BaseException:
             alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
             raise
         if agotado:
             alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
-            return self._send_json(429, {"ok": False, "reason": "tope_generaciones",
-                                         "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
+            reason, msg = _mensaje_tope_turnos(db, usuario, day, month, lim, agotado)
+            return self._send_json(429, {"ok": False, "reason": reason, "error": msg})
         cid, sin_base, costo_real = None, False, None
         try:
             soltada = S._lector_soltar_conexion()
@@ -485,7 +548,7 @@ class MapeadorRutas:
             return self._send_json(200, {"ok": True, "rev": guardada, "mapa": nuevo, "huecos": mm.huecos(nuevo),
                                          "pregunta": salida["pregunta"], "resumen_para_confirmar": salida["resumen"],
                                          "aplicadas": salida["aplicadas"], "descartadas": salida["descartadas"],
-                                         "degradadas": salida["degradadas"], **base})
+                                         "degradadas": salida["degradadas"], "cambios_aplicados": salida.get("cambios", []), "sugeridas": salida.get("sugeridas", 0), **base})
         except Exception as e:
             print(f"[MAPEADOR] Error en el turno: {type(e).__name__}")
             if not sin_base:
