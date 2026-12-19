@@ -45,6 +45,7 @@ import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import mapeador_almacen as _mp_almacen, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
 
 try:
@@ -435,6 +436,7 @@ def _db_init():
     _ag_lector_docs.crear_tabla(db)  # documentos del lector de manuales (idempotente; SQLite y PostgreSQL)
     _ag_lector_lect.crear_tabla(db)  # lecturas de Reedi y reservas del tope de gasto (hija de documentos y proyectos)
     _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
+    _mp_almacen.crear_tabla(db)      # MAPEADOR: revisiones del mapa y libro de turnos
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
 
@@ -1795,6 +1797,7 @@ _RE_PROJ_LECTOR_SELECCION = re.compile(r'^/api/projects/([^/]+)/lector/documento
 _RE_PROJ_LECTOR_PROPONER = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/proponer-descripcion$')
 _RE_PROJ_LECTOR_LECTURA = re.compile(r'^/api/projects/([^/]+)/lector/lecturas/([^/]+)$')
 _RE_PROJ_LECTOR_ACEPTAR = re.compile(r'^/api/projects/([^/]+)/lector/lecturas/([^/]+)/aceptar-descripcion$')
+_RE_PROJ_MAPEADOR = re.compile(r'^/api/projects/([^/]+)/mapeador(?:/([a-z0-9.]+))?$')  # MAPEADOR
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -4547,7 +4550,7 @@ def _sin_claves_repetidas(pares):
     return d
 
 
-class SyncHandler(BaseHTTPRequestHandler):
+class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR: mezcla de rutas
     """Handler que sirve archivos estaticos + endpoints /sync/*"""
 
     # SEC-FIX-DOS001: timeout en lectura de headers (anti-Slowloris)
@@ -5656,10 +5659,13 @@ class SyncHandler(BaseHTTPRequestHandler):
                                     ("lecturas del lector", "lector_lecturas"),
                                     ("selecciones del lector", "lector_selecciones"),
                                     ("manuales del lector", "lector_documentos"),
+                                    ("revisiones del mapeador", "mapeador_revisiones"),   # MAPEADOR
+                                    ("turnos del mapeador", "mapeador_turnos"),           # MAPEADOR
                                     ("corridas de agentes", "agent_runs")):
                 if ((tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible())
                         or (tabla == "lector_lecturas" and not _ag_lector_lect.tabla_disponible())
-                        or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())):
+                        or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())
+                        or (tabla.startswith("mapeador_") and not _mp_almacen.tabla_disponible())):   # MAPEADOR
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))
@@ -10769,6 +10775,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_LECTOR_LECTURA.match(path)
         if m:
             return self._api_lector_lectura(m.group(1), m.group(2), user)
+        m = _RE_PROJ_MAPEADOR.match(path)  # MAPEADOR
+        if m:
+            return self._api_mapeador(m.group(1), m.group(2), user, "GET")
         m = _RE_PROJ_DESCRIPCION.match(path)
         if m:
             return self._api_proyecto_descripcion_get(m.group(1), user)
@@ -10999,6 +11008,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_LECTOR_ACEPTAR.match(path)
         if m:
             return self._api_lector_aceptar_descripcion(m.group(1), m.group(2), user)
+        m = _RE_PROJ_MAPEADOR.match(path)  # MAPEADOR
+        if m:
+            return self._api_mapeador(m.group(1), m.group(2), user, "POST")
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)
@@ -12014,6 +12026,9 @@ def main():
     except KeyboardInterrupt:
         print("\nServidor detenido.")
         server.server_close()
+
+
+_mp_rutas.vincular(sys.modules[__name__])  # MAPEADOR: las rutas buscan las funciones del servidor en este modulo
 
 
 if __name__ == "__main__":

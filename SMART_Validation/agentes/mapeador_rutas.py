@@ -1,0 +1,444 @@
+"""Rutas de Mapi (mapeador de procesos) para SyncHandler, como mezcla de metodos.
+
+server.py solo engancha: `SyncHandler(..., MapeadorRutas)`, `vincular(sys.modules[__name__])`, la expresion regular y el
+despacho `_api_mapeador`. La logica vive aca. Las funciones del servidor (permisos, auditoria, topes) se buscan en el modulo
+vinculado en cada llamada, nunca por copia.
+
+Permisos: leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha (como el lector). Nunca se
+registra ni audita texto libre (respuesta de la persona, salida del modelo): solo ids, codigos y conteos.
+"""
+import re
+
+from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
+from . import mapeador_modelo as mm
+from . import bitacora, proveedor as prov_mod
+from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
+
+_S = None
+ETIQUETA_ERROR = "Error interno del mapeador de procesos."
+ACCIONES_GET = ("estado", "revisiones", "contrato", "contrato.csv", "tabla.csv")
+ACCIONES_POST = ("turno", "editar", "confirmar", "cerrar", "reabrir", "deshacer")
+MAX_OPS_EDICION = 20
+# Fuente de las «funciones conocidas» de Reedi: [{id, nombre, pagina}]. Hoy no hay tabla de levantamientos; otra linea
+# puede reemplazar esta funcion sin tocar el resto. Debe devolver una lista (vacia si no hay datos).
+FUNCIONES_PROVIDER = lambda db, proj_id: []   # noqa: E731
+
+
+def vincular(modulo_servidor) -> None:
+    global _S
+    _S = modulo_servidor
+
+
+def _funciones(db, proj_id) -> list:
+    try:
+        lista = FUNCIONES_PROVIDER(db, proj_id)
+    except Exception:
+        return []
+    out = []
+    for f in lista if isinstance(lista, list) else []:
+        if isinstance(f, dict) and isinstance(f.get("id"), str) and mm._RE_FUNCION.fullmatch(f["id"]):
+            out.append({"id": f["id"], "nombre": mm.limpiar(f.get("nombre"), 120), "pagina": f["pagina"] if isinstance(f.get("pagina"), int) else None})
+    return out
+
+
+def _hojas(obj, salida, nivel=0):
+    if len(salida) >= 200 or nivel > 8:
+        return
+    if isinstance(obj, dict):
+        v = obj.get("valor")
+        if isinstance(v, str) and v.strip():
+            salida.append(v.strip()[:200])
+        for k in obj:
+            if k != "valor":
+                _hojas(obj[k], salida, nivel + 1)
+    elif isinstance(obj, list):
+        for x in obj[:100]:
+            _hojas(x, salida, nivel + 1)
+
+
+def _ficha_texto(db, proj_id) -> str:
+    try:
+        actual = _S._fi_almacen.leer_actual(db, proj_id)
+        hojas = []
+        _hojas(actual["datos"] if actual else None, hojas)
+        return "\n".join(hojas)[:conv.FICHA_MAX]
+    except Exception:
+        return ""
+
+
+class MapeadorRutas:
+    # ── despacho ───────────────────────────────────────────────────────────────────────────────────────────────
+    def _api_mapeador(self, proj_id, accion, user, metodo):
+        accion = accion or "estado"
+        if metodo == "GET" and accion in ACCIONES_GET:
+            return self._mp_leer(proj_id, accion, user)
+        if metodo == "POST" and accion in ACCIONES_POST:
+            return self._mp_escribir(proj_id, accion, user)
+        self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
+
+    # ── lectura ────────────────────────────────────────────────────────────────────────────────────────────────
+    def _mp_cargar(self, db, proj_id):
+        """(rev, mapa) vigente o (0, mapa vacio). ValueError si lo guardado no se puede leer."""
+        a = alm.leer_actual(db, proj_id)
+        return (0, mm.mapa_vacio()) if a is None else (a["rev"], a["mapa"])
+
+    def _mp_motor(self, db, proj_id) -> dict:
+        S = _S
+        encendido = bool(S._agentes_encendidos())
+        habilitado = bool(config.mapeador_habilitado(S.config._IS_PROD)) and alm.tabla_disponible()
+        modelo = config.modelo_de(conv.AGENTE)
+        tope = tope_usd()
+        g = alm.gasto(db, proj_id) if alm.tabla_disponible() else {"gastado_usd": 0.0, "reservado_usd": 0.0}
+        saldo = None if tope is None else max(0.0, round(tope - g["gastado_usd"] - g["reservado_usd"], 6))
+        if not encendido:
+            motivo = "apagado"
+        elif not habilitado:
+            motivo = "mapeador_no_habilitado"
+        elif tope is None:
+            motivo = "tope_mal_configurado"
+        elif not S._ag_proveedor.disponible(S._get_api_key(), S.config._IS_PROD):
+            motivo = "sin_clave"
+        else:
+            motivo = None
+        return {"encendido": encendido, "habilitado": habilitado, "modelo": modelo, "tope_usd": tope,
+                "gastado_usd": g["gastado_usd"], "reservado_usd": g["reservado_usd"], "saldo_usd": saldo, "motivo_no": motivo,
+                "nombre_agente": conv.NOMBRE_AGENTE}
+
+    def _mp_leer(self, proj_id, accion, user):
+        S = _S
+        db = S._get_db()
+        if not self._exigir(db, user, "ver_ficha", proj_id):
+            return
+        try:
+            if accion == "revisiones":
+                return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id) if alm.tabla_disponible() else []})
+            if not alm.tabla_disponible():
+                return self._send_json(503, {"ok": False, "reason": "mapeador_no_habilitado",
+                                             "error": "El mapeador de procesos no está disponible en este servidor."})
+            rev, mapa = self._mp_cargar(db, proj_id)
+            funciones = _funciones(db, proj_id)
+            if accion == "contrato":
+                return self._send_json(200, {"ok": True, "contrato": mct.para_agentes(mapa, rev, funciones or None)})
+            if accion == "contrato.csv":
+                return self._mp_csv(mct.csv_contrato(mct.para_agentes(mapa, rev, funciones or None)), f"mapa-proceso-contrato-r{rev}.csv")
+            if accion == "tabla.csv":
+                return self._mp_csv(mct.csv_cinco_columnas(mapa), f"mapa-proceso-r{rev}.csv")
+            motor = self._mp_motor(db, proj_id)
+            largo = len(conv.mensaje_usuario(mapa, mm.huecos(mapa), "x" * 400, mapa["turnos"] + 1, funciones, "")) + 800
+            costos = alm.costos(motor["modelo"], largo)
+            ultimo = alm.leer_actual(db, proj_id) if rev else None
+            resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor,
+                    "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
+                    "turno_en_curso": alm.en_curso(db, proj_id), "funciones_conocidas": len(funciones),
+                    "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
+                    "estimado_usd": costos["estimado_usd"], "techo_usd": costos["techo_usd"],
+                    "limites": {"turnos": mm.MAX_TURNOS, "respuesta": mm.RESPUESTA_MAX, "pasos": mm.MAX_PASOS}}
+        except ValueError:
+            return self._send_json(500, {"ok": False, "reason": "mapa_ilegible",
+                                         "error": "El mapa guardado no se pudo leer. Avisale a quien administra el servidor."})
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al leer: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        return self._send_json(200, resp)
+
+    def _mp_csv(self, texto, nombre):
+        S = _S
+        body = ("﻿" + texto).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="{nombre}"')
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        S._send_cors_headers(self)
+        S._add_sec_headers(self)
+        self.end_headers()
+        self.wfile.write(body)
+
+    # ── escritura ──────────────────────────────────────────────────────────────────────────────────────────────
+    def _mp_exigir_escritura(self, db, user, proj_id) -> bool:
+        return (self._exigir(db, user, "usar_ia") and self._exigir(db, user, "ver_proyecto", proj_id)
+                and self._exigir(db, user, "editar_ficha", proj_id))
+
+    def _mp_cuerpo(self, claves):
+        """Cuerpo JSON objeto con solo las claves permitidas; None si ya se respondio."""
+        data = self._leer_cuerpo_agentes()
+        if data is None:
+            return None
+        if not isinstance(data, dict) or set(data) - set(claves):
+            self._send_json(400, {"ok": False, "error": "El cuerpo no tiene el formato esperado."})
+            return None
+        rev = data.get("rev")
+        if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0 or rev > 10**9:
+            self._send_json(400, {"ok": False, "campo": "rev", "error": "Falta la revisión del mapa que estás viendo."})
+            return None
+        return data
+
+    def _mp_escribir(self, proj_id, accion, user):
+        S = _S
+        db = S._get_db()
+        if not self._mp_exigir_escritura(db, user, proj_id):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not alm.tabla_disponible() or not config.mapeador_habilitado(S.config._IS_PROD):
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "mapeador_no_habilitado",
+                                         "error": "El mapeador de procesos todavía no está habilitado en este servidor."})
+        if accion == "turno" and not S._agentes_encendidos():
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "agentes_apagados",
+                                         "error": "La generación está deshabilitada en este servidor."})
+        ip = self._get_client_ip()
+        if not S._rate_limit(S._AI_ATTEMPTS, ip, S._LECTOR_IA_POR_MIN):
+            self._descartar_cuerpo()
+            return self._send_json(429, {"ok": False, "reason": "limite",
+                                         "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
+        claves = {"turno": ("rev", "turno_id", "texto", "opcion"), "editar": ("rev", "operaciones"),
+                  "confirmar": ("rev", "paso", "accion")}.get(accion, ("rev",))
+        data = self._mp_cuerpo(claves)
+        if data is None:
+            return
+        try:
+            if accion == "turno":
+                return self._mp_turno(db, proj_id, user, usuario, ip, data)
+            return self._mp_sin_modelo(db, proj_id, user, usuario, ip, accion, data)
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error en {accion}: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+
+    def _mp_auditar(self, db, user, proj_id, accion, detalle, ip):
+        S = _S
+        if not (S._auditar(db, user, accion, proj_id, None, detalle, ip) or S._auditar(db, user, accion, proj_id, None, detalle, ip)):
+            print(f"[MAPEADOR] auditoria pendiente accion={accion} project_id={proj_id}")
+            return True
+        return False
+
+    def _mp_responder_guardado(self, db, proj_id, user, ip, rev, mapa, tipo, accion_audit, detalle, extra=None):
+        """Respuesta comun tras guardar una revision."""
+        pend = self._mp_auditar(db, user, proj_id, accion_audit, f"Mapa de proceso r{rev}: {detalle}", ip)
+        resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), **(extra or {})}
+        if pend:
+            resp["auditoria_pendiente"] = True
+        return self._send_json(200, resp)
+
+    def _mp_sin_modelo(self, db, proj_id, user, usuario, ip, accion, data):
+        """editar | confirmar | cerrar | reabrir | deshacer: sin modelo, una sola revision nueva condicionada a la vigente."""
+        S = _S
+        try:
+            rev, mapa = self._mp_cargar(db, proj_id)
+        except ValueError:
+            return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado no se pudo leer."})
+        if data["rev"] != rev:
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": rev,
+                                         "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+        if alm.en_curso(db, proj_id):
+            return self._send_json(409, {"ok": False, "reason": "turno_en_curso",
+                                         "error": "Mapi está procesando una respuesta. Esperá a que termine."})
+        ahora = S.time.time()
+        tipo, nuevo, detalle, extra = None, None, "", None
+        if accion != "reabrir" and accion != "deshacer" and mapa["estado"] == "cerrado":
+            return self._send_json(409, {"ok": False, "reason": "mapa_cerrado", "error": "El mapa está cerrado. Reabrilo para editarlo."})
+        if accion == "editar":
+            ops = data.get("operaciones")
+            if not isinstance(ops, list) or not ops or len(ops) > MAX_OPS_EDICION:
+                return self._send_json(400, {"ok": False, "campo": "operaciones", "error": "Las operaciones no tienen el formato esperado."})
+            funciones = _funciones(db, proj_id)
+            nuevo, res = mm.aplicar_operaciones(mapa, ops, autoridad="persona", funciones=funciones)
+            if res["aplicadas"] == 0:
+                return self._send_json(422, {"ok": False, "reason": "sin_cambios", "descartadas": res["descartadas"],
+                                             "error": "No se pudo aplicar ningún cambio."})
+            tipo, detalle, extra = "edicion", f"edición directa, {res['aplicadas']} cambios, {sum(res['descartadas'].values())} descartados", {
+                "aplicadas": res["aplicadas"], "descartadas": res["descartadas"]}
+        elif accion == "confirmar":
+            pid, que = data.get("paso"), data.get("accion")
+            if not isinstance(pid, str) or not mm._RE_ID.fullmatch(pid) or que not in ("campos", "paso", "reabrir"):
+                return self._send_json(400, {"ok": False, "error": "El pedido de confirmación no tiene el formato esperado."})
+            if mm.buscar(mapa, pid) is None:
+                return self._send_json(404, {"ok": False, "reason": "paso_inexistente", "error": "El paso no existe."})
+            try:
+                nuevo = (mm.confirmar_campos(mapa, pid, usuario, ahora) if que == "campos"
+                         else mm.confirmar_paso(mapa, pid, usuario, ahora) if que == "paso" else mm.reabrir_paso(mapa, pid))
+            except ValueError as e:
+                msg = {"propuestos_sin_confirmar": "Primero confirmá o corregí lo que propuso el agente en este paso.",
+                       "campo_vacio": "Al paso le falta quién, dónde o dato. Completalo o marcalo como pendiente."}.get(str(e), "No se pudo confirmar.")
+                return self._send_json(422, {"ok": False, "reason": str(e), "error": msg})
+            tipo, detalle = "confirmacion", f"{que} {pid}"
+        elif accion == "cerrar":
+            bloq = [h for h in mm.huecos(mapa) if h["bloqueante"]]
+            if bloq:
+                return self._send_json(422, {"ok": False, "reason": "huecos_bloqueantes", "huecos": bloq,
+                                             "error": "Todavía hay huecos que impiden cerrar el mapa."})
+            nuevo = dict(mapa, estado="cerrado")
+            tipo, detalle = "cierre", "cierre del mapa"
+        elif accion == "reabrir":
+            if mapa["estado"] != "cerrado":
+                return self._send_json(409, {"ok": False, "reason": "no_cerrado", "error": "El mapa no está cerrado."})
+            nuevo = dict(mapa, estado="abierto")
+            tipo, detalle = "reapertura", "reapertura del mapa"
+        else:  # deshacer
+            ult = alm.leer_actual(db, proj_id) if rev else None
+            if not ult or ult["tipo"] != "turno" or rev < 2:
+                return self._send_json(409, {"ok": False, "reason": "nada_que_deshacer",
+                                             "error": "Solo se puede deshacer el último turno, y solo si no hubo cambios después."})
+            previa = alm.leer_rev(db, proj_id, rev - 1)
+            nuevo = previa["mapa"]
+            tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
+        if nuevo is None:
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        S._db_rollback_quiet(db)
+        nueva = alm.guardar(db, proj_id, rev, nuevo, tipo=tipo, turno=nuevo.get("turnos"), autor=usuario)
+        if nueva is None:
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id),
+                                         "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+        return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, tipo, f"mapeador_{tipo}", detalle, extra)
+
+    # ── turno con modelo ──────────────────────────────────────────────────────────────────────────────────────
+    def _mp_turno(self, db, proj_id, user, usuario, ip, data):
+        S = _S
+        turno_id, texto, opcion = data.get("turno_id"), data.get("texto"), data.get("opcion")
+        if not isinstance(turno_id, str) or alm.RE_CLAVE.fullmatch(turno_id) is None:
+            return self._send_json(400, {"ok": False, "campo": "turno_id", "error": "Falta el identificador del turno."})
+        if (texto is None) == (opcion is None) or (texto is not None and not isinstance(texto, str)) \
+                or (opcion is not None and (isinstance(opcion, bool) or not isinstance(opcion, int))):
+            return self._send_json(400, {"ok": False, "campo": "respuesta", "error": "Mandá tu respuesta escrita o una opción."})
+        tope, maximo = tope_usd(), max_simultaneas()
+        if tope is None:
+            return self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
+                                         "error": "El tope de gasto está mal configurado. Avisale a quien administra el servidor."})
+        if maximo is None:
+            return self._send_json(503, {"ok": False, "reason": "simultaneas_mal_configuradas",
+                                         "error": "El tope de llamadas simultáneas está mal configurado."})
+        try:
+            rev, mapa = self._mp_cargar(db, proj_id)
+        except ValueError:
+            return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado no se pudo leer."})
+        if data["rev"] != rev:
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": rev,
+                                         "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+        if mapa["estado"] == "cerrado":
+            return self._send_json(409, {"ok": False, "reason": "mapa_cerrado", "error": "El mapa está cerrado. Reabrilo para seguir."})
+        if mapa["turnos"] >= mm.MAX_TURNOS:
+            return self._send_json(409, {"ok": False, "reason": "limite_turnos",
+                                         "error": f"Se alcanzó el máximo de {mm.MAX_TURNOS} turnos de este mapa."})
+        if opcion is not None:
+            abierta = mapa.get("pregunta_abierta") or {}
+            ops_ = abierta.get("opciones") or []
+            if not 0 <= opcion < len(ops_):
+                return self._send_json(400, {"ok": False, "campo": "opcion", "error": "Esa opción no existe."})
+            texto = ops_[opcion]
+        respuesta = mm.sanear_respuesta(texto)
+        if respuesta is None:
+            return self._send_json(400, {"ok": False, "campo": "respuesta",
+                                         "error": f"La respuesta debe tener entre 1 y {mm.RESPUESTA_MAX} caracteres."})
+        try:
+            prov = S._ag_proveedor.crear_proveedor(S._get_api_key(), S.config._IS_PROD)
+        except prov_mod.ErrorProveedor:
+            return self._send_json(503, {"ok": False, "reason": "sin_proveedor", "error": "Servicio de IA no disponible."})
+        numero = mapa["turnos"] + 1
+        funciones, ficha = _funciones(db, proj_id), _ficha_texto(db, proj_id)
+        mensaje = conv.mensaje_usuario(mapa, mm.huecos(mapa), respuesta, numero, funciones, ficha)
+        modelo = config.modelo_de(conv.AGENTE)
+        reserva = alm.costos(modelo, len(mensaje))["techo_usd"]
+        if not S._lector_modelo_tomar(maximo):
+            return self._send_json(503, {"ok": False, "reason": "mapeador_ocupado",
+                                         "error": "Hay varias consultas en curso. Esperá un momento y volvé a intentar."})
+        try:
+            return self._mp_turno_tomado(db, proj_id, user, usuario, ip, rev, mapa, numero, respuesta, turno_id, prov, modelo,
+                                         reserva, tope, funciones, ficha, mensaje)
+        finally:
+            S._lector_modelo_soltar()
+
+    def _mp_turno_tomado(self, db, proj_id, user, usuario, ip, rev, mapa, numero, respuesta, turno_id, prov, modelo, reserva, tope,
+                         funciones, ficha, mensaje):
+        S = _S
+        barridas = []
+        try:
+            tid = self._lector_transaccion_proyecto(
+                db, proj_id, lambda d: alm.reservar(d, proj_id, clave=turno_id, reserva_usd=reserva, tope=tope, usuario=usuario,
+                                                    barridas=barridas))
+        except ErrorLectura as e:
+            if e.razon == "sin_acceso":
+                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+            return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
+        day, month = S._budget_periods()
+        try:
+            agotado = S._budget_take([(f"ai:user:{usuario}", day, S._AI_DAILY_LIMIT_PER_USER), ("ai", day, S._AI_DAILY_LIMIT),
+                                      ("ai", month, S._AI_MONTHLY_LIMIT)])
+        except BaseException:
+            alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
+            raise
+        if agotado:
+            alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
+            return self._send_json(429, {"ok": False, "reason": "tope_generaciones",
+                                         "error": "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."})
+        cid, sin_base = None, False
+        try:
+            soltada = S._lector_soltar_conexion()
+            if soltada:
+                db = None
+            try:
+                salida = conv.turno(mapa, respuesta, prov, numero=numero, modelo=modelo, funciones=funciones, ficha=ficha)
+            finally:
+                if soltada:
+                    try:
+                        db = S._get_db()
+                    except Exception:
+                        db, sin_base = None, True
+            if sin_base:
+                raise RuntimeError("sin conexion")   # la reserva vence sola y cuenta entera
+            uso = salida["uso"]
+            costo = float(uso.get("costo_usd") or 0.0)
+            if not S._proyecto_existe(db, proj_id):
+                alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)
+                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+            registro = {"resultado": {"ok": "propuesta"}.get(salida["resultado"], salida["resultado"]), "uso": uso,
+                        "error": salida["error"], "categoria_propuesta": None,
+                        "resumen_aplicacion": {"aplicadas": salida["aplicadas"], "degradadas": salida["degradadas"],
+                                               "descartadas": salida["descartadas"]}}
+            try:
+                cid = bitacora.registrar(db, agente=conv.AGENTE, project_id=proj_id, usuario=usuario, entrada=mensaje, salida=registro)
+            except Exception as e:
+                S._db_rollback_quiet(db)
+                print(f"[MAPEADOR] No se pudo registrar la corrida: {type(e).__name__}")
+            ok = salida["resultado"] == "ok"
+            guardada = None
+            if ok:
+                nuevo = dict(salida["mapa"], turnos=numero)
+                nuevo["pregunta_abierta"] = salida["pregunta"]
+                guardada = alm.guardar(db, proj_id, rev, nuevo, tipo="turno", turno=numero, autor=usuario)
+            cerrado = alm.cerrar_turno(db, tid, estado="lista" if ok else "fallida", costo_usd=costo, corrida_id=cid)
+            pend = self._mp_auditar(db, user, proj_id, "agente_corrida",
+                                    f"Corrida {cid or '-'} de {conv.NOMBRE_AGENTE}: {salida['resultado']}. Modelo: {uso.get('modelo') or '-'}. "
+                                    f"Tokens entrada/salida: {uso.get('tokens_entrada', 0)}/{uso.get('tokens_salida', 0)}. "
+                                    f"Costo USD: {costo}. Operaciones aplicadas/descartadas: {salida['aplicadas']}/"
+                                    f"{sum(salida['descartadas'].values())}.", ip)
+            base = {"corrida_id": cid, "gasto": alm.gasto(db, proj_id)}
+            if pend:
+                base["auditoria_pendiente"] = True
+            if salida["resultado"] == "error_proveedor":
+                return self._send_json(502, {"ok": False, "reason": "error_proveedor", **base,
+                                             "error": "El servicio de IA no pudo completar la consulta. Lo gastado cuenta para el tope."})
+            if salida["resultado"] == "error_contrato":
+                return self._send_json(422, {"ok": False, "reason": "error_contrato", **base, "error": conv.MSG_CONTRATO + " Lo gastado cuenta para el tope."})
+            if guardada is None or not cerrado:
+                return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id), **base,
+                                             "error": "El mapa cambió mientras Mapi pensaba y no se aplicó. Volvé a responder."})
+            self._mp_auditar(db, user, proj_id, "mapeador_turno",
+                             f"Mapa de proceso r{guardada}: turno {numero}, {salida['aplicadas']} operaciones aplicadas, "
+                             f"{sum(salida['descartadas'].values())} descartadas, {salida['degradadas']} sin origen verificable.", ip)
+            return self._send_json(200, {"ok": True, "rev": guardada, "mapa": nuevo, "huecos": mm.huecos(nuevo),
+                                         "pregunta": salida["pregunta"], "resumen_para_confirmar": salida["resumen"],
+                                         "aplicadas": salida["aplicadas"], "descartadas": salida["descartadas"],
+                                         "degradadas": salida["degradadas"], **base})
+        except Exception as e:
+            print(f"[MAPEADOR] Error en el turno: {type(e).__name__}")
+            if not sin_base:
+                try:
+                    db = S._get_db()
+                    alm.cerrar_turno(db, tid, estado="fallida", costo_usd=reserva)
+                except Exception:
+                    pass
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
