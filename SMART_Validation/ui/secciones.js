@@ -35,7 +35,7 @@ export const SECCIONES = {
     acciones: [
       'btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba',
       'btnCapturarPantalla', 'btnSubirImagen', 'btnImportarFotos', 'btnSubirCarpeta', 'btnInsertarTabla', 'btnEvidenciaVacia', VAL + ':5',
-      'btnCargarSesion', 'btnGuardarSesion', 'btnExportarAex', 'btnActualizarInforme',
+      'btnCargarSesion', 'btnGuardarSesion', 'btnExportarAex', 'btnTableroExcel', 'btnActualizarInforme',
       'btnExportarPDF', 'btnExportarExcel', 'btnExportarJSON', VAL + ':13',
       'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto', 'btnReabrirProyecto'
     ],

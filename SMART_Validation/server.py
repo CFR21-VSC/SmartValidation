@@ -1813,6 +1813,10 @@ _RE_EVIDENCE_HISTORIA = re.compile(r'^/api/projects/([^/]+)/evidence-historia$')
 _RE_EVIDENCE_ONE  = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)$')
 _RE_EVIDENCE_FILE = re.compile(r'^/api/projects/([^/]+)/evidence/([^/]+)/file$')
 _RE_AEX_REGISTRO  = re.compile(r'^/api/projects/([^/]+)/aex-registro$')
+# >>> TABLERO-EXCEL (linea tablero-excel): rutas del tablero de trazabilidad en Excel
+_RE_TABLERO_EXCEL = re.compile(r'^/api/projects/([^/]+)/tablero-excel$')
+_RE_TABLERO_EXCEL_VERIFICAR = re.compile(r'^/api/projects/([^/]+)/tablero-excel/verificar$')
+# <<< TABLERO-EXCEL
 _RE_EVIDENCE_BATCH_PROJ = re.compile(r'^/api/projects/([^/]+)/evidence/batch$')
 _RE_EXECUTIONS    = re.compile(r'^/api/projects/([^/]+)/executions$')
 _RE_EXECUTION_ONE = re.compile(r'^/api/projects/([^/]+)/executions/([^/]+)$')
@@ -5356,6 +5360,21 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    # >>> TABLERO-EXCEL: la logica vive en tablero_excel/servidor.py; aca solo se arman las ayudas del servidor
+    def _api_tablero_excel(self, proj_id, user, verificar=False):
+        """GET /api/projects/{id}/tablero-excel[/verificar] -- libro de trazabilidad bloqueado (permiso exportar_proyecto)."""
+        from tablero_excel import servidor as _te
+        A = {"code_sel": _pcode_sel(), "nombres_sa": _nombres_superadmin, "enmascarar": _enmascarar_actor,
+             "doc_content": _doc_content, "row_code": _row_code,
+             "firma_remoto": _firma_remoto, "firma_estados": _firma_estados, "docs_for_engine": _docs_for_engine, "motor": _llamar_motor,
+             "sanear": _reporte_sanear, "leer_observaciones": _reporte_leer_observaciones,
+             "nombres_visibles": _reporte_nombres_visibles, "auditar": _auditar,
+             "ip": lambda h: h._get_client_ip(), "sec_headers": _add_sec_headers,
+             "log": lambda t: sys.stderr.write(t + "\n")}
+        db = _get_db()
+        return (_te.verificar if verificar else _te.descargar)(self, db, proj_id, user, A)
+    # <<< TABLERO-EXCEL
 
     def _api_project_import(self, user):
         """Importa un proyecto desde un bundle JSON exportado. Crea proyecto y documentos nuevos."""
@@ -10731,6 +10750,14 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
         m = _RE_PROJ_EXPORT.match(path)
         if m:
             return self._api_project_export(m.group(1), user)
+        # >>> TABLERO-EXCEL
+        m = _RE_TABLERO_EXCEL.match(path)
+        if m:
+            return self._api_tablero_excel(m.group(1), user, verificar=False)
+        m = _RE_TABLERO_EXCEL_VERIFICAR.match(path)
+        if m:
+            return self._api_tablero_excel(m.group(1), user, verificar=True)
+        # <<< TABLERO-EXCEL
         m = _RE_PROJ_FOLDER_SCAN.match(path)
         if m:
             return self._api_project_folder_scan(m.group(1), user)
