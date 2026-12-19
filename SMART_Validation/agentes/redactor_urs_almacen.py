@@ -371,8 +371,9 @@ def filas_de(db, trabajo_id) -> list:
         f"SELECT {_COLUMNAS_PROP} FROM redactor_urs_propuestas WHERE trabajo_id = ? ORDER BY tanda, orden", (trabajo_id,)).fetchall()]
 
 
-def propuesta(db, project_id, trabajo_id, *, grupo=None, desde=0, limite=LIMITE_DEFECTO) -> dict:
-    """Pagina de filas (en orden de tanda) y conteos por grupo y por estado, mas lo pendiente de confirmar."""
+def propuesta(db, project_id, trabajo_id, *, grupo=None, tanda=None, desde=0, limite=LIMITE_DEFECTO) -> dict:
+    """Pagina de filas (en orden de tanda) y conteos por grupo y por estado, mas lo pendiente de confirmar. Filtra por grupo o
+    por tanda (la ruta usa la tanda: el nombre de un grupo es texto del manual y no viaja en la URL)."""
     desde, limite = max(0, int(desde)), max(1, min(int(limite), LIMITE_MAX))
     if db.execute("SELECT 1 AS x FROM redactor_urs_trabajos WHERE id = ? AND project_id = ?", (trabajo_id, project_id)).fetchone() is None:
         return {"filas": [], "total": 0, "total_filtrado": 0, "desde": desde, "limite": limite, "grupos": [], "estados": {},
@@ -382,15 +383,17 @@ def propuesta(db, project_id, trabajo_id, *, grupo=None, desde=0, limite=LIMITE_
     for r in todas:
         g = grupos.get(r["grupo"])
         if g is None:
-            g = grupos[r["grupo"]] = {"grupo": r["grupo"], "clase": r["clase"], "total": 0, "por_estado": {e: 0 for e in ESTADOS_PROPUESTA},
-                                      "pendientes": 0}
+            g = grupos[r["grupo"]] = {"grupo": r["grupo"], "clase": r["clase"], "tandas": [], "total": 0,
+                                      "por_estado": {e: 0 for e in ESTADOS_PROPUESTA}, "pendientes": 0}
             orden_grupos.append(r["grupo"])
+        if r["tanda"] not in g["tandas"]:
+            g["tandas"].append(r["tanda"])
         g["total"] += 1
         g["por_estado"][r["estado"]] += 1
         estados[r["estado"]] += 1
         if r["estado"] != "descartado" and (r["estado"] == "propuesto" or not r["tipo_confirmado"] or not r["criticidad_confirmada"]):
             g["pendientes"] += 1
-    elegidas = [r for r in todas if grupo is None or r["grupo"] == grupo]
+    elegidas = [r for r in todas if (grupo is None or r["grupo"] == grupo) and (tanda is None or r["tanda"] == tanda)]
     return {"filas": elegidas[desde:desde + limite], "total": len(todas), "total_filtrado": len(elegidas), "desde": desde,
             "limite": limite, "grupos": [grupos[g] for g in orden_grupos], "estados": estados,
             "pendientes": pendientes_de_confirmar(db, trabajo_id)}

@@ -159,9 +159,9 @@ def origen_desde_lectura(*, lectura: dict, documento: dict, ids: list, editada: 
 
 
 # ------------------------------------------------------------------ consentimiento por proyecto (D-013)
-CONSENTIMIENTO_VERSION = "2"   # cambia cada vez que cambia el texto: un consentimiento de otra versión no vale
+CONSENTIMIENTO_VERSION = "3"   # cambia cada vez que cambia el texto: un consentimiento de otra versión no vale
 CONSENTIMIENTO_TEXTO = """\
-Al aceptar, la descripción del sistema que cargaste en este proyecto se envía al proveedor de inteligencia artificial que usa la aplicación, para que proponga la categoría GAMP. Quien acepta declara que el contrato con el cliente permite ese envío. El consentimiento vale solo para este proyecto y se puede retirar cuando quieras. Retirarlo impide nuevas clasificaciones; las ya hechas se conservan con su fundamento."""
+Al aceptar, se envían al proveedor de inteligencia artificial que usa la aplicación los datos de este proyecto que cada agente necesita: la descripción del sistema (para proponer la categoría GAMP y leer los manuales), el mapa del proceso confirmado, la ficha del sistema, las funciones y exigencias que se levantaron de los manuales y procedimientos, y el HLRA y el VP (para redactar documentos como el URS). Quien acepta declara que el contrato con el cliente permite ese envío. El consentimiento vale solo para este proyecto y se puede retirar cuando quieras. Retirarlo impide nuevos envíos; lo ya hecho se conserva con su fundamento."""
 
 
 def estado_consentimiento(db, project_id: str) -> dict:

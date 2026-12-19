@@ -40,8 +40,8 @@ _BAN_DURATION = 3600  # 1 hora
 _BUDGET_LOCK = threading.Lock()
 
 
-def _budget_take(budgets: list) -> "str | None":
-    """Consume una unidad de cada presupuesto [(counter_key, period, limit), ...] de forma
+def _budget_take(budgets: list, n: int = 1) -> "str | None":
+    """Consume `n` unidades (una por defecto) de cada presupuesto [(counter_key, period, limit), ...] de forma
     atómica: o entran todos o no se descuenta ninguno. Devuelve None si pasó, o el
     counter_key del presupuesto agotado. Ante un error de base NO deja pasar (devuelve
     "error"): si no se puede contar, no se gasta."""
@@ -52,13 +52,13 @@ def _budget_take(budgets: list) -> "str | None":
                 row = db.execute(
                     "SELECT n FROM usage_counters WHERE period=? AND counter_key=?", (period, key)
                 ).fetchone()
-                if (row["n"] if row else 0) >= limit:
+                if (row["n"] if row else 0) + n > limit:
                     return key
             for key, period, _limit in budgets:
                 db.execute(
-                    "INSERT INTO usage_counters (period, counter_key, n) VALUES (?,?,1) "
-                    "ON CONFLICT(period, counter_key) DO UPDATE SET n = usage_counters.n + 1",
-                    (period, key),
+                    "INSERT INTO usage_counters (period, counter_key, n) VALUES (?,?,?) "
+                    "ON CONFLICT(period, counter_key) DO UPDATE SET n = usage_counters.n + ?",
+                    (period, key, n, n),
                 )
             return None
         except Exception as exc:

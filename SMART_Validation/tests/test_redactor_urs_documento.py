@@ -314,3 +314,18 @@ def test_base_sin_tablas_de_requisitos_las_crea_y_refresca_el_resumen():
     assert ids_de(doc, do.TITULO_FUNCIONALES) == ["URS-001"] and ids_de(doc, do.TITULO_NO_FUNCIONALES) == ["URS-NF-001"]
     assert doc["document"]["extras"]["Documentos fuente"] == "MAN-LIMS-001 v1.0 | SOP-USO-LIMS-001"
     assert "TOTAL: 2 URS" in json.dumps(secciones(doc, do.TITULO_RESUMEN)[0], ensure_ascii=False)
+
+
+def test_existentes_de_lee_ids_grupo_y_texto_sin_numeracion():
+    from agentes import redactor_urs_documento as d
+    doc = {"secciones": [
+        {"tipo": "tabla", "titulo": "REQUERIMIENTOS FUNCIONALES", "columnas": [], "filas": [
+            {"subheader": "7.1 Muestras"}, [{"text": "URS-001"}, "MAN pág. 3", "registrar cada muestra con su código", "M", "ALTO"],
+            {"subheader": "7.2 Respaldo"}, [{"text": "URS-002"}, "MAN pág. 5", "copiar la base todos los días", "D", "MEDIO"]]},
+        {"tipo": "tabla", "alcanceRequisitos": "fuera-del-alcance", "filas": [
+            [{"text": "URS-010"}, "x", "algo fuera del alcance", "D", "MEDIO"]]},
+        {"tipo": "texto", "texto": "no es una tabla"}]}
+    assert d.existentes_de(doc) == [{"id": "URS-001", "grupo": "Muestras", "texto": "registrar cada muestra con su código"},
+                                    {"id": "URS-002", "grupo": "Respaldo", "texto": "copiar la base todos los días"},
+                                    {"id": "URS-010", "grupo": "", "texto": "algo fuera del alcance"}]
+    assert d.existentes_de(None) == [] and d.existentes_de({}) == []

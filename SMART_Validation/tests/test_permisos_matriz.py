@@ -294,6 +294,17 @@ _f("R56z5", "POST", "re:_RE_LEV_DECISIONES", "accion", _LV + "levantamientos/" +
 # Mapi (mapeador): leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha (como el lector).
 _f("R56m1", "GET", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador", "ver_ficha")
 _f("R56m2", "POST", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador/turno", None, {}, esperado=_ESP_CONSENT)
+# Redactor de URS: leer = ver_ficha; estimar, crear, cancelar, reanudar y revisar = usar_ia + ver_proyecto + editar_ficha (como Mapi y el lector).
+_RU = "/api/projects/{P}/redactor-urs/"
+_f("R56r1", "GET", "re:_RE_RUR_PRECOND", "accion", _RU + "precondiciones", "ver_ficha")
+_f("R56r2", "POST", "re:_RE_RUR_ESTIMAR", "accion", _RU + "estimar", None, {}, esperado=_ESP_CONSENT)
+_f("R56r3", "GET", "re:_RE_RUR_TRABAJOS", "accion", _RU + "trabajos", "ver_ficha")
+_f("R56r4", "POST", "re:_RE_RUR_TRABAJOS", "accion", _RU + "trabajos", None, {}, esperado=_ESP_CONSENT)
+_f("R56r5", "GET", "re:_RE_RUR_UNO", "accion", _RU + "trabajos/" + "0" * 32, "ver_ficha")
+_f("R56r6", "GET", "re:_RE_RUR_PROPUESTA", "accion", _RU + "trabajos/" + "0" * 32 + "/propuesta", "ver_ficha")
+_f("R56r7", "POST", "re:_RE_RUR_CANCELAR", "accion", _RU + "trabajos/" + "0" * 32 + "/cancelar", None, {}, esperado=_ESP_CONSENT)
+_f("R56r8", "POST", "re:_RE_RUR_REANUDAR", "accion", _RU + "trabajos/" + "0" * 32 + "/reanudar", None, {}, esperado=_ESP_CONSENT)
+_f("R56r9", "POST", "re:_RE_RUR_REVISION", "accion", _RU + "trabajos/" + "0" * 32 + "/revision", None, {}, esperado=_ESP_CONSENT)
 # Tablero Excel: emitir_tablero (se decide antes de leer nada).
 _f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "emitir_tablero")
 _f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,

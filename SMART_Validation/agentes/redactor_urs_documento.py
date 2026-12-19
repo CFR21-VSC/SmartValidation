@@ -229,6 +229,15 @@ def _recorrer(doc: dict):
                 yield sec, f, grupo, _es_fuera(sec)
 
 
+def existentes_de(doc) -> list:
+    """[{id, grupo, texto}] de los requisitos que ya tiene un URS (los de tablas fuera de alcance incluidos), en orden de aparicion.
+    El grupo es el subencabezado sin su numeracion; solo lectura: sirve para que el modelo no repita lo que ya esta."""
+    if not isinstance(doc, dict):
+        return []
+    return [{"id": _txt(f[0]).upper(), "grupo": _RE_PREFIJO_GRUPO.sub("", g).strip() if g else "",
+             "texto": _txt(f[2]) if len(f) > 2 else ""} for _s, f, g, _x in _recorrer(doc)]
+
+
 def ids_del_documento(doc: dict) -> set:
     return {_txt(f[0]).upper() for _s, f, _g, _x in _recorrer(doc)}
 

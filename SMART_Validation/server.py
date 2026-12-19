@@ -46,7 +46,7 @@ import image_opt  # optimización sin pérdida de imágenes de evidencia + huell
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from agentes import mapeador_almacen as _mp_almacen, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
-from agentes import redactor_urs_almacen as _rur_almacen  # REDACTOR-URS: redactor de URS
+from agentes import redactor_urs_almacen as _rur_almacen, redactor_urs_rutas as _rur_rutas  # REDACTOR-URS: redactor de URS
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
@@ -1814,6 +1814,15 @@ _RE_LEV_RESULTADO = _lev_rutas.RE_RESULTADO
 _RE_LEV_DECISIONES = _lev_rutas.RE_DECISIONES
 _RE_LEV_EXPORTAR = _lev_rutas.RE_EXPORTAR
 _RE_PROJ_MAPEADOR = re.compile(r'^/api/projects/([^/]+)/mapeador(?:/([a-z0-9._]+))?$')  # MAPEADOR
+# REDACTOR-URS: patrones del redactor de URS (los mismos de agentes/redactor_urs_rutas.py)
+_RE_RUR_PRECOND = _rur_rutas.RE_PRECOND
+_RE_RUR_ESTIMAR = _rur_rutas.RE_ESTIMAR
+_RE_RUR_TRABAJOS = _rur_rutas.RE_TRABAJOS
+_RE_RUR_UNO = _rur_rutas.RE_UNO
+_RE_RUR_PROPUESTA = _rur_rutas.RE_PROPUESTA
+_RE_RUR_CANCELAR = _rur_rutas.RE_CANCELAR
+_RE_RUR_REANUDAR = _rur_rutas.RE_REANUDAR
+_RE_RUR_REVISION = _rur_rutas.RE_REVISION
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -4570,7 +4579,7 @@ def _sin_claves_repetidas(pares):
     return d
 
 
-class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR: mezcla de rutas
+class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTPRequestHandler):  # MAPEADOR y REDACTOR-URS: mezcla de rutas
     """Handler que sirve archivos estaticos + endpoints /sync/*"""
 
     # SEC-FIX-DOS001: timeout en lectura de headers (anti-Slowloris)
@@ -7781,6 +7790,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
                     "id": u["id"], "resultado": u["resultado"], "categoria_propuesta": u["categoria_propuesta"],
                     "entrada_sha256": u["entrada_sha256"], "creado_en": u["creado_en"], "decision": u["decision"]}
                 resp["topes"] = {"por_minuto": _MAX_AI_PER_MIN, "por_usuario_dia": _AI_DAILY_LIMIT_PER_USER}
+                resp["redactor_urs"] = {"habilitado": bool(_rur_rutas.activo(sys.modules[__name__]))}   # REDACTOR-URS: lo usa la interfaz
                 resp["lector"] = {"permitido": autorizado(db, user, "editar_ficha", proj_id),
                                   "lectura_habilitada": bool(config_agentes.lector_habilitado(config._IS_PROD))
                                   and self._lector_tablas_ok(),
@@ -10847,6 +10857,19 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
         m = _RE_PROJ_MAPEADOR.match(path)  # MAPEADOR
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "GET")
+        # REDACTOR-URS: rutas de lectura (el permiso se decide en cada una, antes de leer nada)
+        m = _RE_RUR_PRECOND.match(path)
+        if m:
+            return self._rur_precondiciones(m.group(1), user)
+        m = _RE_RUR_TRABAJOS.match(path)
+        if m:
+            return self._rur_trabajos_get(m.group(1), user)
+        m = _RE_RUR_UNO.match(path)
+        if m:
+            return self._rur_uno(m.group(1), m.group(2), user)
+        m = _RE_RUR_PROPUESTA.match(path)
+        if m:
+            return self._rur_propuesta(m.group(1), m.group(2), user)
         m = _RE_PROJ_DESCRIPCION.match(path)
         if m:
             return self._api_proyecto_descripcion_get(m.group(1), user)
@@ -11096,6 +11119,22 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
         m = _RE_PROJ_MAPEADOR.match(path)  # MAPEADOR
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "POST")
+        # REDACTOR-URS: rutas que gastan o cambian (permiso, interruptor y consentimiento antes de leer el cuerpo)
+        m = _RE_RUR_ESTIMAR.match(path)
+        if m:
+            return self._rur_estimar(m.group(1), user)
+        m = _RE_RUR_TRABAJOS.match(path)
+        if m:
+            return self._rur_trabajos_post(m.group(1), user)
+        m = _RE_RUR_CANCELAR.match(path)
+        if m:
+            return self._rur_cancelar(m.group(1), m.group(2), user)
+        m = _RE_RUR_REANUDAR.match(path)
+        if m:
+            return self._rur_reanudar(m.group(1), m.group(2), user)
+        m = _RE_RUR_REVISION.match(path)
+        if m:
+            return self._rur_revision(m.group(1), m.group(2), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)
@@ -12082,6 +12121,7 @@ def main():
         _bootstrap_superadmin()
         _migrar_accesos_explicitos(_get_db())   # despues de marcar al superadministrador (no recibe filas)
         _lev_rutas.al_arrancar(_get_db(), sys.modules[__name__])   # REEDI-PANTALLA: lo que quedo a medias pasa a parcial
+        _rur_rutas.al_arrancar(_get_db(), sys.modules[__name__])   # REDACTOR-URS: idem
         db = _get_db()
         n_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
         if _dba.USE_PG:
@@ -12115,6 +12155,7 @@ def main():
 
 
 _mp_rutas.vincular(sys.modules[__name__])  # MAPEADOR: las rutas buscan las funciones del servidor en este modulo
+_rur_rutas.vincular(sys.modules[__name__])  # REDACTOR-URS: idem
 
 
 if __name__ == "__main__":
