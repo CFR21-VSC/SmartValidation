@@ -16,14 +16,14 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.1"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.2"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 CRITICIDADES = ("CRITICO", "ALTO", "MEDIO")
 MOTIVOS_DESCARTE = ("forma", "clase", "grupo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "largo",
-                    "duplicado", "existente", "tema", "hlra_ref", "nota_ref", "contiene_id")
+                    "duplicado", "existente", "tema", "hlra_ref", "nota_ref", "contiene_id", "norma_citada")
 TEXTO_MIN, TEXTO_MAX = 20, 300
 ORIGENES_MIN, ORIGENES_MAX = 1, 3
 SIMILITUD_DUPLICADO = 0.9
@@ -38,6 +38,14 @@ _CLAVES_REQ = frozenset(("clase", "grupo", "texto", "origenes", "tipo_propuesto"
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _RE_CIFRA = re.compile(r"\d+(?:[.,]\d+)*")
 _RE_INFINITIVO = re.compile(r"[a-záéíóúñ]+(?:ar|er|ir|ír)\b")
+# sustantivos y adjetivos comunes que terminan como un infinitivo pero no lo son
+_NO_INFINITIVOS = frozenset((
+    "primer", "tercer", "postrer", "cualquier", "lugar", "mujer", "taller", "hogar", "azúcar", "azucar", "cáncer", "cancer",
+    "carácter", "caracter", "mar", "par", "bar", "radar", "avatar", "pilar", "lunar", "solar", "polar", "pulgar", "collar", "dólar",
+    "dolar", "militar", "particular", "singular", "similar", "popular", "peculiar", "familiar", "titular", "elixir", "ayer", "cadáver",
+    "cadaver", "líder", "lider", "mártir", "martir", "poder", "haber", "placer", "deber", "ser", "mester", "alcázar", "escalar"))
+_RE_NORMA = re.compile(r"\b(?:CFR|ANMAT|GAMP|ICH|PIC/S|(?:EU\s*)?GMP|(?:Annex|Anexo)\s*\d+|ISO\s*\d{3,}|Part\s*11|"
+                       r"Disposici[oó]n\s*\d+|(?:OMS|WHO)\s*TRS|TRS\s*\d+)", re.IGNORECASE)
 _RE_ID = re.compile(r"\b(?:URS|FRS|TC|RA|COMP)(?:-[A-Z]{1,3})?-\d{1,4}\b", re.IGNORECASE)
 _RE_GAP = re.compile(r"GAP-\d{1,4}", re.ASCII)
 _RE_VP = re.compile(r"VP:([1-9]\d{0,2})", re.ASCII)
@@ -95,6 +103,13 @@ def _attr(t) -> str:
     return re.sub(r'["<>&]', "", _sanear(t))
 
 
+def _pag(v) -> str:
+    try:
+        return str(int(v))
+    except (TypeError, ValueError):
+        return ""
+
+
 def _por_ref(paquete: dict) -> dict:
     return {i["ref"]: (d, i) for d in paquete["documentos"] for i in d["items"]}
 
@@ -112,9 +127,9 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
         for r in refs:
             i = por_ref[r][1]
             cuerpo = [_sanear(i["nombre"]), _sanear(i["detalle"])]
-            cuerpo += [f'<cita pagina="{int(c["pagina"])}">{_sanear(c["cita"])}</cita>' for c in i["citas"]]
+            cuerpo += [f'<cita pagina="{_pag(c.get("pagina"))}">{_sanear(c["cita"])}</cita>' for c in i["citas"]]
             partes.append(f'<item ref="{_attr(r)}" tipo="{_attr(i["tipo"])}" seccion="{_attr(i["seccion"])}" '
-                          f'pagina="{int(i["pagina"])}">\n' + "\n".join(cuerpo) + "\n</item>")
+                          f'pagina="{_pag(i.get("pagina"))}">\n' + "\n".join(cuerpo) + "\n</item>")
         partes.append("</fuente>")
     for pid in tanda["pasos"]:
         p = pasos.get(pid)
@@ -170,9 +185,69 @@ def estimar(paquete: dict, tandas: list, modelo: str | None = None, saldo_usd: f
 
 # ── Verificacion ─────────────────────────────────────────────────────────
 
+_MILES = re.compile(r"[1-9]\d{0,2}(?:[.,]\d{3})+")
+_UNIDAD = re.compile(r"\s?(%|[^\W\d_]+)")
+_SIN_UNIDAD = frozenset(("y", "o", "e", "u", "a", "al", "de", "del", "la", "el", "los", "las", "lo", "en", "con", "por", "para", "que", "se",
+                         "un", "una", "uno", "sin", "tras", "si", "no", "ni", "es", "son", "su", "sus", "como", "hasta", "desde", "ya",
+                         "mas", "menos", "x", "veces", "vez"))
+_UNIDADES_NUM = {"cero": 0, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+                 "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18,
+                 "diecinueve": 19, "veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70,
+                 "ochenta": 80, "noventa": 90, "cien": 100, "ciento": 100, "mil": 1000, "doble": 2, "triple": 3, "docena": 12}
+_DECENAS = ("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa")
+_UNO_A_NUEVE = {"uno": 1, "un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9}
+_RE_COMPUESTO = re.compile(r"\b(" + "|".join(_DECENAS) + r")\s+y\s+(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b")
+_RE_UNO_ESPECIAL = re.compile(r"\b(?:un|una|uno)\s+(?:vez|sol[oa])\b")
+_RE_PALABRA_NUM = re.compile(r"\b(?:" + "|".join(sorted(_UNIDADES_NUM, key=len, reverse=True)) + r"|medio|media)\b")
+
+
+def _sin_acentos(t: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+
+
+def _num(tok: str) -> str:
+    """Un numero escrito con puntos y comas, en una sola forma: «1.000» y «1000» valen lo mismo; «99,9» y «99.9» tambien."""
+    if _MILES.fullmatch(tok):
+        return re.sub(r"[.,]", "", tok)
+    if "," in tok and "." in tok:
+        k = max(tok.rfind(","), tok.rfind("."))
+        return re.sub(r"[.,]", "", tok[:k]) + "." + re.sub(r"[.,]", "", tok[k + 1:])
+    return tok.replace(",", ".")
+
+
+def _unidad(t: str, fin: int):
+    m = _UNIDAD.match(t, fin)
+    if m is None:
+        return None
+    u = _sin_acentos(m.group(1).casefold())
+    if u in _SIN_UNIDAD:
+        return None
+    return u if u == "%" or len(u) <= 3 else u.rstrip("s")
+
+
+def figuras_de(texto) -> tuple:
+    """(cifras, palabras): cifras = {(numero, unidad|None)} escritas con digitos; palabras = {palabra numerica normalizada: su
+    valor} (cuarenta y ocho -> 48, doble -> 2, «una vez» -> 1)."""
+    if not isinstance(texto, str):
+        return frozenset(), {}
+    cifras, palabras = set(), {}
+    for m in _RE_CIFRA.finditer(texto):
+        cifras.add((_num(m.group(0)), _unidad(texto, m.end())))
+    t = _sin_acentos(texto.casefold())
+    for m in _RE_COMPUESTO.finditer(t):
+        palabras[m.group(0)] = str(_UNIDADES_NUM[m.group(1)] + _UNO_A_NUEVE[m.group(2)])
+    t = _RE_COMPUESTO.sub(" ", t)
+    for m in _RE_UNO_ESPECIAL.finditer(t):
+        palabras[" ".join(m.group(0).split())] = "1"
+    for m in _RE_PALABRA_NUM.finditer(t):
+        w = m.group(0)
+        palabras[w] = "0.5" if w in ("medio", "media") else str(_UNIDADES_NUM[w])
+    return frozenset(cifras), palabras
+
+
 def cifras_de(texto) -> frozenset:
-    """Numeros literales de un texto, con la coma decimal normalizada a punto."""
-    return frozenset(m.group(0).replace(",", ".") for m in _RE_CIFRA.finditer(texto)) if isinstance(texto, str) else frozenset()
+    """Numeros escritos con cifras en un texto, en una sola forma (coma decimal como punto, sin separador de miles)."""
+    return frozenset(_num(m.group(0)) for m in _RE_CIFRA.finditer(texto)) if isinstance(texto, str) else frozenset()
 
 
 def _norm(t: str) -> str:
@@ -196,14 +271,35 @@ def _valor_ficha(ficha: dict, ref: str):
     return v.get(campo) if isinstance(v, dict) else None
 
 
-def _cifras_del_origen(o: dict, paquete: dict) -> frozenset:
+def _texto_del_origen(o: dict, paquete: dict) -> str:
+    """Solo el texto que respalda cifras: el detalle y las citas del item (no su nombre), los campos de texto del paso del mapa
+    (no su id ni los ids de destino) y el valor de la ficha."""
     if o["tipo"] == "manual":
         i = _por_ref(paquete)[o["ref"]][1]
-        return cifras_de(" ".join([i["nombre"], i["detalle"]] + [c["cita"] for c in i["citas"]]))
+        return " ".join([str(i["detalle"] or "")] + [str(c["cita"] or "") for c in i["citas"]])
     if o["tipo"] == "mapa":
         p = next(p for p in paquete["mapa"]["pasos"] if p["id"] == o["ref"])
-        return cifras_de(json.dumps({k: p.get(k) for k in ("proceso", "quien", "donde", "dato", "decision")}, ensure_ascii=False))
-    return cifras_de(_texto_de_ficha(_valor_ficha(paquete["ficha"], o["ref"])))
+        d = p.get("decision") or {}
+        partes = [p.get(k) for k in ("proceso", "quien", "donde", "dato")] + [d.get("pregunta")]
+        partes += [s.get("etiqueta") for s in d.get("salidas") or [] if isinstance(s, dict)]
+        return " ".join(x for x in partes if isinstance(x, str))
+    return _texto_de_ficha(_valor_ficha(paquete["ficha"], o["ref"]))
+
+
+def _cifras_ok(texto: str, origenes: list, paquete: dict) -> bool:
+    """Cada cifra del texto (con su unidad cuando la trae) y cada numero en letras estan en alguno de los origenes citados: un
+    numero en letras vale si el origen trae la misma palabra o su numero; una cifra, si el origen la trae igual o en letras."""
+    cifras_o, palabras_o = set(), {}
+    for o in origenes:
+        c, w = figuras_de(_texto_del_origen(o, paquete))
+        cifras_o |= c
+        palabras_o.update(w)
+    valores_o = {n for n, _u in cifras_o} | set(palabras_o.values())
+    cifras_t, palabras_t = figuras_de(texto)
+    for n, u in cifras_t:
+        if not (any(n == n2 and (u is None or u2 is None or u == u2) for n2, u2 in cifras_o) or n in palabras_o.values()):
+            return False
+    return all(w in palabras_o or v in valores_o for w, v in palabras_t.items())
 
 
 def _motivo_ref(o: dict, tanda: dict, paquete: dict):
@@ -222,6 +318,11 @@ def _motivo_ref(o: dict, tanda: dict, paquete: dict):
     return None if tanda["clase"] == "no_funcional" else "ref_fuera_de_tanda"
 
 
+def _es_infinitivo(t: str) -> bool:
+    m = _RE_INFINITIVO.match(t.casefold())
+    return m is not None and m.group(0) not in _NO_INFINITIVOS
+
+
 def _motivo_texto(texto, origenes: list, paquete: dict):
     """Forma, largo, ausencia de identificadores y cifras con origen. Devuelve el motivo de descarte o None."""
     if not isinstance(texto, str) or ld._tiene_control(texto):
@@ -231,10 +332,11 @@ def _motivo_texto(texto, origenes: list, paquete: dict):
         return "largo"
     if _RE_ID.search(t):
         return "contiene_id"
-    if _RE_INFINITIVO.match(t.casefold()) is None:
+    if _RE_NORMA.search(t):
+        return "norma_citada"
+    if not _es_infinitivo(t):
         return "forma"
-    permitidas = frozenset().union(*(_cifras_del_origen(o, paquete) for o in origenes)) if origenes else frozenset()
-    if not cifras_de(t) <= permitidas:
+    if not _cifras_ok(t, origenes, paquete):
         return "cifra_sin_origen"
     return None
 
@@ -261,7 +363,33 @@ def _nota_valida(nota: str, paquete: dict) -> bool:
 
 
 def _parecido(a: str, b: str) -> bool:
-    return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= SIMILITUD_DUPLICADO
+    """Casi el mismo texto. Dos textos con distinto conjunto de cifras nunca lo son («tras 3 intentos» y «tras 5 intentos»)."""
+    if cifras_de(a) != cifras_de(b):
+        return False
+    na, nb = _norm(a), _norm(b)
+    if na == nb:
+        return True
+    sm = difflib.SequenceMatcher(None, na, nb)
+    return (sm.real_quick_ratio() >= SIMILITUD_DUPLICADO and sm.quick_ratio() >= SIMILITUD_DUPLICADO
+            and sm.ratio() >= SIMILITUD_DUPLICADO)
+
+
+def descartar_repetidos(requisitos: list, previos, existentes) -> tuple:
+    """Pasada global al unir tandas: descarta los requisitos casi iguales a uno ya aceptado en otra tanda (`previos`, textos), a
+    otro de esta lista o a cualquier requisito del URS existente (`existentes`, textos). Devuelve (aceptados, {motivo: n})."""
+    descartados, aceptados, vistos = {}, [], [t for t in previos if isinstance(t, str)]
+    ya = [t for t in existentes if isinstance(t, str)]
+    for r in requisitos:
+        if any(_parecido(r["texto"], x) for x in vistos):
+            motivo = "duplicado"
+        elif any(_parecido(r["texto"], x) for x in ya):
+            motivo = "existente"
+        else:
+            vistos.append(r["texto"])
+            aceptados.append(r)
+            continue
+        descartados[motivo] = descartados.get(motivo, 0) + 1
+    return aceptados, descartados
 
 
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
@@ -278,7 +406,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     aceptados, normas = [], []
     hlra_refs = {f["ref"] for f in paquete["hlra"]["funciones"]}
     clase_tanda = "no_funcional" if tanda["clase"] == "no_funcional" else "funcional"
-    existentes = [_norm(e["texto"]) for e in tanda.get("existentes") or [] if isinstance(e.get("texto"), str)]
+    existentes = [e["texto"] for e in tanda.get("existentes") or [] if isinstance(e.get("texto"), str)]
 
     def descartar(motivo):
         descartados[motivo] = descartados.get(motivo, 0) + 1
@@ -307,14 +435,13 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             descartar(motivo)
             continue
         limpio = " ".join(r["texto"].split())
-        n = _norm(limpio)
-        if any(_parecido(n, x) for x in normas):
+        if any(_parecido(limpio, x) for x in normas):
             descartar("duplicado")
             continue
-        if any(_parecido(n, x) for x in existentes):
+        if any(_parecido(limpio, x) for x in existentes):
             descartar("existente")
             continue
-        normas.append(n)
+        normas.append(limpio)
         aceptados.append({**r, "texto": limpio, "origenes": [dict(o) for o in r["origenes"]], "tanda": tanda["id"]})
     return {"forma_ok": True, "requisitos": aceptados, "descartados": descartados}
 
@@ -352,6 +479,16 @@ def redactar_tanda(tanda: dict, paquete: dict, proveedor, *, modelo: str, tope_u
     if lector_lecturas.techo_usd(AGENTE, modelo, len(base)) > tope_usd + _EPS:
         return cerrar("tope", error="tope")
     usuario, contrato_reintentado, conexion_reintentada = base, False, False
+
+    def hay_lugar(siguiente: str) -> bool:
+        """Otra llamada solo si el techo la contempla (nunca mas de INTENTOS_MAX) y lo gastado mas lo que puede costar entra en el tope."""
+        if uso["intentos"] >= lector_lecturas.INTENTOS_MAX:
+            return False
+        gastado = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"], uso["tokens_cache_escritura"],
+                                   uso["tokens_cache_lectura"])
+        una = lector_lecturas.techo_usd(AGENTE, modelo, len(siguiente)) / lector_lecturas.INTENTOS_MAX
+        return gastado + una <= tope_usd + _EPS
+
     while True:
         uso["intentos"] += 1
         try:
@@ -363,7 +500,7 @@ def redactar_tanda(tanda: dict, paquete: dict, proveedor, *, modelo: str, tope_u
                 uso[campo] += int(getattr(e, campo, 0) or 0)
             c = getattr(e, "codigo", "otro")
             c = c if isinstance(c, str) else "otro"
-            if c == "conexion" and not conexion_reintentada:
+            if c == "conexion" and not conexion_reintentada and hay_lugar(usuario):
                 conexion_reintentada = True
                 continue
             return cerrar("error_proveedor", error=c)
@@ -373,7 +510,8 @@ def redactar_tanda(tanda: dict, paquete: dict, proveedor, *, modelo: str, tope_u
         v = verificar(resp.texto, tanda, paquete)
         if v["forma_ok"]:
             return cerrar("redactado", v["requisitos"], v["descartados"])
-        if contrato_reintentado:
+        reintento = base + "\n\n" + _REINTENTO
+        if contrato_reintentado or not hay_lugar(reintento):
             return cerrar("error_contrato", error="contrato")
         contrato_reintentado = True
-        usuario = base + "\n\n" + _REINTENTO
+        usuario = reintento

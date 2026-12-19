@@ -25,8 +25,9 @@ from test_hallazgos_servidor import Srv
 from test_lector_rutas import SECRET, auditoria, nuevo, pedir, sql
 
 CANARIO = "CANARIO-REDACTOR-7741"
-D8 = "dddddddd"
+DOC = "{DOC}"                      # marcador del id del documento (el ref lleva el id completo): sembrar() lo reemplaza en el guion
 TEXTO_REQ = "Registrar cada muestra recibida con su código único"
+SUFIJOS = (" en la recepción del lote", " luego de terminar el análisis", " antes de liberar el producto terminado")
 
 
 def ruta(pid, resto):
@@ -34,8 +35,8 @@ def ruta(pid, resto):
 
 
 def salida_tanda(k):
-    return {"requisitos": [{"clase": "funcional", "grupo": f"Módulo {k}", "texto": f"{TEXTO_REQ} número {'abc'[k - 1]}",
-                            "origenes": [{"tipo": "manual", "ref": f"{D8}:aaaa00000000000{k}"}], "tipo_propuesto": "M",
+    return {"requisitos": [{"clase": "funcional", "grupo": f"Módulo {k}", "texto": f"{TEXTO_REQ}{SUFIJOS[k - 1]}",
+                            "origenes": [{"tipo": "manual", "ref": f"{DOC}:aaaa00000000000{k}"}], "tipo_propuesto": "M",
                             "criticidad_propuesta": "ALTO", "tema": "ninguno", "hlra_ref": "", "nota_ref": ""}]}
 
 
@@ -51,6 +52,7 @@ def _servidor(guion, **env):
             "AGENTES_GUION": str(ruta_guion), "AI_DAILY_LIMIT_PER_USER": "10000", "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000"}
     base.update(env)
     s = Srv(d, AUTH_SECRET_KEY=SECRET, **base)
+    s.ruta_guion, s.guion = ruta_guion, guion
     for u, rol in (("adm_a", "admin"), ("adm_b", "admin"), ("ana_a", "analyst"), ("aud_a", "auditor")):
         sembrar_usuario(s.db_path, u, rol)
     sembrar_usuario(s.db_path, "sa", "admin", superadmin=True)
@@ -90,7 +92,8 @@ def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimi
     con = _con(s.db_path)
     con.isolation_level = None
     try:
-        doc_id = D8 + uuid.uuid4().hex[:24]
+        doc_id = uuid.uuid4().hex
+        s.ruta_guion.write_text(json.dumps(s.guion).replace(DOC, doc_id), encoding="utf-8")      # el guion lleva el id de este documento
         if categoria:
             con.execute("UPDATE projects SET gamp_category = 'GAMP 4', gamp_origen = 'persona' WHERE id = ?", (pid,))
         if consentimiento:

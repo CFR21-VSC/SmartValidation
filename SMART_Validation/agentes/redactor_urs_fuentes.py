@@ -13,7 +13,7 @@ from . import lector_documentos, lector_levantamientos as lv, mapeador_almacen, 
 
 FALTANTES = ("mapa_inexistente", "mapa_sin_cerrar", "sin_levantamiento_listo", "sin_items_usa",
              "categoria_sin_decidir", "hlra_faltante")            # bloquean
-AVISOS = ("vp_faltante", "items_sin_decidir", "ficha_vacia", "funcion_del_mapa_sin_item")   # solo se informan
+AVISOS = ("vp_faltante", "items_sin_decidir", "ficha_vacia", "funcion_del_mapa_sin_item", "item_clave_repetida")   # solo se informan
 
 TEXTO_MAX = 300
 MAX_LIMITACIONES, MAX_GAPS, MAX_FUNCIONES_HLRA = 30, 60, 60
@@ -159,14 +159,18 @@ def items_por_documento(db, project_id: str) -> list:
         if not res:
             continue
         decs, _ = lv.decisiones_efectivas(res, lv.decisiones(db, lev["id"]))
-        d8 = doc["id"][:8]
-        items, por_id = [], {}
+        items, por_id, vistas, repetidas = [], {}, {}, 0
         for it in lv.items_de(res):
             clave = it.get("clave")
             if not isinstance(clave, str) or not clave:
                 continue
             d = decs.get(clave) or {}
-            ref = f"{d8}:{clave}"
+            ref = f"{doc['id']}:{clave}"
+            if clave in vistas:                  # misma clave dos veces: se queda la primera (la decision tambien es una sola)
+                repetidas += 1
+                por_id[it.get("id")] = vistas[clave]
+                continue
+            vistas[clave] = ref
             por_id[it.get("id")] = ref
             items.append({"ref": ref, "clave": clave, "tipo": it.get("tipo"), "modulo": it.get("modulo"),
                           "nombre": it.get("nombre"), "detalle": it.get("detalle"),
@@ -183,7 +187,7 @@ def items_por_documento(db, project_id: str) -> list:
                     decl[tema] = refs
         salida.append({"documento_id": doc["id"], "codigo": doc["codigo"], "sigla": sigla_de_codigo(doc["codigo"]),
                        "titulo": doc["titulo"], "version": doc["version"], "levantamiento_id": lev["id"],
-                       "items": items, "declaraciones": decl})
+                       "items": items, "declaraciones": decl, **({"claves_repetidas": repetidas} if repetidas else {})})
     return salida
 
 
@@ -224,6 +228,8 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     vp = vp_de_documento(docs_motor.get("VP"))
     if vp is None:
         avisos.append("vp_faltante")
+    if any(d.get("claves_repetidas") for d in documentos):
+        avisos.append("item_clave_repetida")
     sin_decidir = sum(1 for d in documentos for i in d["items"] if i["decision"] == "sin_decidir")
     if sin_decidir:
         avisos.append("items_sin_decidir")

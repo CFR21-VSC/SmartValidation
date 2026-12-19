@@ -242,7 +242,7 @@ def test_versiones_registradas():
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
     assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.1"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.1"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.2"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -278,3 +278,139 @@ def test_ningun_error_ni_resultado_copia_texto_libre():
     prov = ProveedorSimulado([{"_error": "otro"}])
     res = mo.redactar_tanda(TANDA, PAQUETE, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
     assert "Registra cada acceso" not in json.dumps(res, ensure_ascii=False)
+
+
+# ── Hallazgos de revision T1-T4 ──────────────────────────────────────────
+
+def _caso(detalle, citas=(), nombre="Nombre"):
+    item = it("d1:x", nombre, detalle, citas=citas)
+    paq = {**PAQUETE, "documentos": [{**PAQUETE["documentos"][0], "items": [item]}]}
+    return paq, {**TANDA, "items": ["d1:x"]}
+
+
+def _motivos(texto, detalle, **kw):
+    paq, t = _caso(detalle, **kw)
+    r = mo.verificar(salida(req(texto, ["d1:x"])), t, paq)
+    return r["descartados"] if not r["requisitos"] else {}
+
+
+def test_numeros_en_letras_exigen_origen():
+    assert _motivos("expirar la sesión a las cuarenta y ocho horas", "Expira a las cuarenta y ocho horas.") == {}
+    assert _motivos("expirar la sesión a las cuarenta y ocho horas", "Expira a las 48 horas.") == {}
+    assert _motivos("expirar la sesión a las 48 horas", "Expira a las cuarenta y ocho horas.") == {}
+    assert _motivos("expirar la sesión a las cuarenta y ocho horas", "Expira a las 24 horas.") == {"cifra_sin_origen": 1}
+    assert _motivos("exigir doble verificación en cada alta", "Se registra el alta.") == {"cifra_sin_origen": 1}
+    assert _motivos("exigir doble verificación en cada alta", "Requiere doble verificación en el alta.") == {}
+    assert _motivos("generar el reporte una vez por día en el sistema", "Genera el reporte.") == {"cifra_sin_origen": 1}
+    assert _motivos("generar el reporte una vez por día en el sistema", "Genera el reporte una vez por día.") == {}
+    assert _motivos("registrar cada alta con un usuario del sistema", "Registra el alta.") == {}      # «un» suelto no es cifra
+
+
+def test_la_unidad_tambien_cuenta():
+    assert _motivos("expirar la sesión tras 30 minutos de inactividad", "Expira a los 30 segundos.") == {"cifra_sin_origen": 1}
+    assert _motivos("expirar la sesión tras 30 minutos de inactividad", "Expira a los 30 minutos.") == {}
+    assert _motivos("expirar la sesión tras 30 minuto de inactividad", "Expira a los 30 minutos.") == {}      # singular y plural
+
+
+def test_formatos_de_numero_equivalentes_y_versiones_distintas():
+    assert _motivos("almacenar hasta 1.000 muestras por lote", "Admite 1000 muestras.") == {}
+    assert _motivos("almacenar hasta 1000 muestras por lote", "Admite 1.000 muestras.") == {}
+    assert _motivos("garantizar una disponibilidad de 99,9 % del sistema", "Disponibilidad de 99.9% mensual.") == {}
+    assert _motivos("cifrar la transmisión con TLS 1.3 entre las partes", "Usa TLS 1.2 para la transmisión.") == {"cifra_sin_origen": 1}
+    assert _motivos("cifrar la transmisión con TLS 1.2 entre las partes", "Usa TLS 1.2 para la transmisión.") == {}
+
+
+def test_la_cifra_vale_si_esta_en_cualquiera_de_los_origenes_citados():
+    item2 = it("d1:y", "Otro", "Reintenta 3 veces.")
+    paq = {**PAQUETE, "documentos": [{**PAQUETE["documentos"][0], "items": [it("d1:x", "N", "Bloquea."), item2]}]}
+    t = {**TANDA, "items": ["d1:x", "d1:y"]}
+    assert len(mo.verificar(salida(req("bloquear la cuenta tras 3 veces seguidas", ["d1:x", "d1:y"])), t, paq)["requisitos"]) == 1
+    assert mo.verificar(salida(req("bloquear la cuenta tras 3 veces seguidas", ["d1:x"])), t, paq)["descartados"] == {"cifra_sin_origen": 1}
+
+
+def test_el_id_de_paso_no_habilita_cifras_y_el_nombre_tampoco():
+    paso3 = {**PASO, "id": "P3"}
+    paq = {**PAQUETE, "mapa": {"rev": 1, "pasos": [paso3]}}
+    t = {**TANDA, "pasos": ["P3"], "items": []}
+    r = req("recibir las muestras en el paso 3 del proceso", [], origenes=[{"tipo": "mapa", "ref": "P3"}])
+    assert mo.verificar(salida(r), t, paq)["descartados"] == {"cifra_sin_origen": 1}
+    con_decision = {**paso3, "decision": {"pregunta": "¿Hay más de 7 muestras?", "salidas": [{"etiqueta": "Sí, 7 o más", "destino": "P4"}]}}
+    paq2 = {**PAQUETE, "mapa": {"rev": 1, "pasos": [con_decision]}}
+    ok = req("separar el lote si hay más de 7 muestras", [], origenes=[{"tipo": "mapa", "ref": "P3"}])
+    assert len(mo.verificar(salida(ok), t, paq2)["requisitos"]) == 1
+    assert _motivos("bloquear la cuenta tras 5 intentos fallidos", "Bloquea la cuenta.", nombre="Bloqueo tras 5 intentos") == {"cifra_sin_origen": 1}
+
+
+def test_citas_normativas_escritas_por_el_modelo_se_descartan():
+    for texto in ("registrar cada acceso según 21 CFR Part 11 en el sistema", "registrar cada acceso según ANMAT en el sistema",
+                  "registrar cada acceso según el Annex 11 en el sistema", "registrar cada acceso según el Anexo 6 del sistema",
+                  "registrar cada acceso según GAMP en el sistema", "registrar cada acceso según ISO 9001 en el sistema",
+                  "registrar cada acceso según ICH Q9 en el sistema", "registrar cada acceso según la Disposición 4159 vigente",
+                  "registrar cada acceso según EU GMP en el sistema", "registrar cada acceso según PIC/S en el sistema",
+                  "registrar cada acceso según OMS TRS 996 en el sistema"):
+        assert _motivos(texto, "Registra el acceso 21 11 6 4159 9001 996.") == {"norma_citada": 1}, texto
+    assert "norma_citada" in mo.MOTIVOS_DESCARTE
+    r = req("registrar cada acceso según la norma", ["d1:acceso"])
+    assert mo.verificar_texto_editado("registrar cada acceso según 21 CFR Part 11", r, TANDA, PAQUETE) == "norma_citada"
+
+
+def test_descartar_repetidos_entre_tandas_y_contra_todo_lo_existente():
+    nuevos = [{**req("registrar cada acceso al sistema")}, {**req("permitir el alta de muestras con su código")},
+              {**req("consultar cada muestra por su código")}]
+    ok, desc = mo.descartar_repetidos(nuevos, previos=["Registrar cada acceso al sistema."],
+                                      existentes=["permitir el alta de muestras con su código"])
+    assert [r["texto"] for r in ok] == ["consultar cada muestra por su código"] and desc == {"duplicado": 1, "existente": 1}
+    ok, desc = mo.descartar_repetidos([nuevos[0], dict(nuevos[0])], previos=[], existentes=[])
+    assert len(ok) == 1 and desc == {"duplicado": 1}
+
+
+def test_dos_textos_con_cifras_distintas_no_son_duplicados():
+    detalle = "Bloquea tras 3 intentos o tras 5 intentos."
+    paq, t = _caso(detalle)
+    r = mo.verificar(salida(req("bloquear la cuenta tras 3 intentos fallidos consecutivos", ["d1:x"]),
+                            req("bloquear la cuenta tras 5 intentos fallidos consecutivos", ["d1:x"])), t, paq)
+    assert len(r["requisitos"]) == 2 and r["descartados"] == {}
+    ok, desc = mo.descartar_repetidos([req("bloquear la cuenta tras 5 intentos fallidos consecutivos")], [],
+                                      ["bloquear la cuenta tras 3 intentos fallidos consecutivos"])
+    assert len(ok) == 1 and desc == {}
+
+
+def test_el_infinitivo_excluye_sustantivos_comunes():
+    for texto in ("primer acceso del usuario al sistema se registra", "lugar de almacenamiento definido para la muestra",
+                  "taller de capacitación para los usuarios nuevos", "hogar digital de las muestras del laboratorio"):
+        assert _motivos(texto, "Registra el acceso.") == {"forma": 1}, texto
+
+
+def test_tercer_intento_nunca_se_hace():
+    prov = ProveedorSimulado([{"_error": "conexion"}, "no json", salida(req("registrar cada acceso al sistema", ["d1:acceso"]))])
+    res = mo.redactar_tanda(TANDA, PAQUETE, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
+    assert prov.llamadas == 2 and res["resultado"] == "error_contrato" and res["uso"]["intentos"] == 2
+    prov = ProveedorSimulado(["no json", "tampoco", salida()])
+    mo.redactar_tanda(TANDA, PAQUETE, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
+    assert prov.llamadas == 2
+
+
+def test_no_se_reintenta_si_lo_gastado_deja_sin_lugar_en_el_tope():
+    prov = ProveedorSimulado([{"_error": "conexion", "tokens_entrada": 2_000_000}, salida()])
+    res = mo.redactar_tanda(TANDA, PAQUETE, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
+    assert prov.llamadas == 1 and res["resultado"] == "error_proveedor" and res["error"] == {"codigo": "conexion"}
+
+
+def test_pagina_ausente_no_tira_la_tanda():
+    item = {**it("d1:x", "N", "Registra.", citas=[(None, "cita sin página")]), "pagina": None}
+    paq = {**PAQUETE, "documentos": [{**PAQUETE["documentos"][0], "items": [item]}]}
+    m = mo.mensaje_usuario({**TANDA, "items": ["d1:x"]}, paq)
+    assert "cita sin página" in m
+
+
+def test_verificar_y_el_resto_no_copian_texto_libre():
+    secreto = "texto-secreto-zeta"
+    malo = req(f"registrar {secreto} con 99 intentos del sistema", ["d1:acceso"])
+    r = mo.verificar(salida(malo, req("registrar algo", ["d1:nope"])), TANDA, PAQUETE)
+    assert secreto not in json.dumps(r["descartados"], ensure_ascii=False) and r["requisitos"] == []
+    assert set(r["descartados"]) <= set(mo.MOTIVOS_DESCARTE)
+    ok, desc = mo.descartar_repetidos([req(f"registrar {secreto} en el sistema")], [], [f"registrar {secreto} en el sistema"])
+    assert secreto not in json.dumps(desc) and desc == {"existente": 1}
+    prov = ProveedorSimulado([salida(malo)])
+    res = mo.redactar_tanda(TANDA, PAQUETE, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
+    assert secreto not in json.dumps({k: v for k, v in res.items() if k != "requisitos"}, ensure_ascii=False)

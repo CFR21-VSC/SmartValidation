@@ -217,7 +217,7 @@ def test_resumen_suma_exacta_y_extras_coinciden():
     assert r["mandatory"] + r["desirable"] == r["total"] == r["critical"] + r["high"] + r["medium"]
     assert (r["mandatory"], r["desirable"], r["high"], r["medium"]) == (4, 1, 4, 1)
     assert r["identified"] == 5 and r["outOfScope"] == 0 and r["outOfScopeIds"] == []
-    assert r["functionalIds"] == ["URS-001", "URS-002", "URS-003", "URS-004"] or sorted(r["functionalIds"]) == ["URS-001", "URS-002", "URS-003", "URS-004"]
+    assert r["functionalIds"] == ["URS-001", "URS-002", "URS-003", "URS-004"]
     assert out["documento"]["requirementsSummary"] == r == do.resumen_de(out["documento"])
 
 
@@ -263,8 +263,7 @@ def test_documento_nuevo_lleva_portada_control_de_cambios_y_marco():
     assert "ANMAT 4159/2023" in d["normativeFramework"] and d["extras"]["Documentos fuente"] == "MAN-LIMS-001 | SOP-USO-LIMS-001"
     assert doc["package"]["systemName"] == "LIMS Aurora" and doc["controlCambios"][0]["autor"] == "Persona Ejemplo"
     assert "mapa del proceso" in texto_de(doc, "PROPÓSITO")
-    assert "Control de acceso" in json.dumps(secciones(doc, "LEYENDA DE LA TABLA DE REQUERIMIENTOS")[0], ensure_ascii=False) or \
-        "Control de acceso" in json.dumps(doc["secciones"], ensure_ascii=False)
+    assert "Control de acceso" in json.dumps(doc["secciones"], ensure_ascii=False)
 
 
 def test_fuera_de_alcance_va_a_tabla_marcada_con_su_id():
@@ -329,3 +328,72 @@ def test_existentes_de_lee_ids_grupo_y_texto_sin_numeracion():
                                     {"id": "URS-002", "grupo": "Respaldo", "texto": "copiar la base todos los días"},
                                     {"id": "URS-010", "grupo": "", "texto": "algo fuera del alcance"}]
     assert d.existentes_de(None) == [] and d.existentes_de({}) == []
+
+
+# ── Hallazgos de revision T1-T4 ──────────────────────────────────────────
+
+def test_ids_no_funcionales_crecen_de_arriba_hacia_abajo_aunque_los_temas_se_intercalen():
+    reqs = [nf("n1", "cifrar la transmisión entre el cliente y el servidor", tema="cifrado_transmision"),
+            nf("n2", "registrar cada acción en un historial de auditoría", tema="auditoria"),
+            nf("n3", "usar una conexión cifrada para todo el tráfico", tema="cifrado_transmision"),
+            nf("n4", "conservar el historial de auditoría de cada usuario", tema="auditoria")]
+    doc = armar(reqs)["documento"]
+    ids = ids_de(doc, do.TITULO_NO_FUNCIONALES)
+    assert ids == sorted(ids) == ["URS-NF-001", "URS-NF-002", "URS-NF-003", "URS-NF-004"]
+
+
+def test_numerar_no_exige_next_id_de_una_clase_que_no_se_usa():
+    assert do.numerar([rq("a")], {"URS": {"nextId": "URS-003"}}, set()) == {"a": "URS-003"}
+    assert do.numerar([nf("b")], {"URS-NF": {"nextId": "URS-NF-002"}}, set()) == {"b": "URS-NF-002"}
+    with pytest.raises(do.ErrorDocumento):
+        do.numerar([nf("b")], {"URS": {"nextId": "URS-003"}}, set())
+
+
+def test_la_nota_del_vp_no_duplica_el_punto_final():
+    paq = copy.deepcopy(PAQUETE)
+    paq["vp"]["limitaciones"] = ["El respaldo corre fuera del sistema."]
+    out = do.armar([rq("r1", nota="VP:1")], paq, inventario=inv(), base=None, meta=META)
+    texto = filas_de_datos(out["documento"], do.TITULO_FUNCIONALES)[0][2]
+    assert texto.endswith("sistema.)") and ".." not in texto
+
+
+def test_documentos_fuente_solo_los_que_originaron_un_requisito():
+    doc = armar([rq("r1")])["documento"]                       # solo d1 (MAN)
+    assert doc["document"]["extras"]["Documentos fuente"] == "MAN-LIMS-001"
+    doc = armar([rq("r1"), rq("r2", origenes=[{"tipo": "mapa", "ref": "P7"}, {"tipo": "manual", "ref": "d2:c"}])])["documento"]
+    assert doc["document"]["extras"]["Documentos fuente"] == "MAN-LIMS-001 | SOP-USO-LIMS-001"
+
+
+def test_pagina_ausente_no_tira_el_armado():
+    paq = copy.deepcopy(PAQUETE)
+    paq["documentos"][0]["items"][0]["pagina"] = None
+    out = do.armar([rq("r1")], paq, inventario=inv(), base=None, meta=META)
+    fuente = filas_de_datos(out["documento"], do.TITULO_FUNCIONALES)[0][1]["text"]
+    assert fuente == "MAN §4.2" and "None" not in fuente
+
+
+def test_agregar_a_un_urs_con_otros_titulos_usa_sus_tablas_en_vez_de_crear_otras():
+    base = {"schemaVersion": "1.0", "type": "URS", "document": {"extras": {}}, "secciones": [
+        {"tipo": "tabla", "titulo": "7. Requisitos de usuario", "columnas": list(do._COLUMNAS_REQ), "filas": [
+            {"subheader": "7.1 Muestras"}, [{"text": "URS-001"}, "MAN pág. 3", "registrar cada muestra con su código", "M", "ALTO"]]},
+        {"tipo": "tabla", "titulo": "8. Requisitos de sistema", "columnas": list(do._COLUMNAS_REQ), "filas": [
+            {"subheader": "8.1 Auditoría"}, [{"text": "URS-NF-001"}, "ANMAT Pto.9", "registrar cada acción en el historial", "M", "ALTO"]]},
+        {"tipo": "tabla", "titulo": "Fuera", "alcanceRequisitos": "fuera-del-alcance", "columnas": [], "filas": [
+            [{"text": "URS-009"}, "x", "algo fuera del alcance", "D", "MEDIO"]]}]}
+    out = armar([rq("r1", "consultar cada muestra por su código"), nf("r2", "conservar el historial de cada usuario")], base=base,
+                inventario=inv(urs="URS-002", nf="URS-NF-002", existing=["URS-001", "URS-009", "URS-NF-001"]))
+    tablas = [s for s in out["documento"]["secciones"] if s.get("tipo") == "tabla" and not do._es_fuera(s) and s.get("filas")
+              and any(isinstance(f, list) and do._RE_ID.fullmatch(do._txt(f[0])) for f in s["filas"])]
+    assert [s["titulo"] for s in tablas] == ["7. Requisitos de usuario", "8. Requisitos de sistema"]
+    assert [do._txt(f[0]) for f in tablas[0]["filas"] if isinstance(f, list)] == ["URS-001", "URS-002"]
+    assert [do._txt(f[0]) for f in tablas[1]["filas"] if isinstance(f, list)] == ["URS-NF-001", "URS-NF-002"]
+
+
+def test_los_errores_del_armado_no_copian_texto_de_los_requisitos():
+    secreto = "texto-secreto-zeta"
+    for malo in ({**rq("r1", f"registrar {secreto}"), "origenes": [{"tipo": "manual", "ref": "no:existe"}]},
+                 {**rq("r1", f"registrar {secreto}", tema="auditoria")}, {**rq("r1", f"registrar {secreto}"), "tipo": "X"},
+                 nf("r1", f"registrar {secreto}", tema="inventado")):
+        with pytest.raises(do.ErrorDocumento) as e:
+            armar([malo])
+        assert secreto not in str(e.value) and secreto not in repr(e.value) and e.value.razon in str(e.value)

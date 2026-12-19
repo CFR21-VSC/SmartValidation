@@ -122,3 +122,32 @@ def test_refs_de_tanda():
 
 def test_particion_estable_ante_la_misma_entrada():
     assert ta.particionar(PAQUETE_CON_DECLARACION_Y_MODULO) == ta.particionar(PAQUETE_CON_DECLARACION_Y_MODULO)
+
+
+def test_tanda_de_mapa_grande_se_parte_y_el_grupo_visible_es_pasos_del_proceso():
+    pasos = [{**paso(f"P{n}"), "proceso": "x" * 900} for n in range(1, 60)]
+    p = paquete([it("d1:aaaa")], pasos=pasos)
+    t = ta.particionar(p)
+    mapa = [x for x in t if x["clase"] == "mapa"]
+    assert len(mapa) >= 2 and {x["grupo"] for x in mapa} == {"Pasos del proceso"} == {ta.GRUPO_MAPA}
+    assert sorted(q for x in mapa for q in x["pasos"]) == sorted(f"P{n}" for n in range(1, 60))
+    ta.verificar_particion(t, p)
+
+
+def test_tanda_no_funcional_grande_se_parte_sin_repetir_items():
+    items = [it(f"d1:n{n:03d}", modulo="Sin módulo", detalle="x" * 600) for n in range(80)]
+    p = paquete(items, declaraciones={"registro_auditoria": [i["ref"] for i in items]}, ficha={"ia": {"incluye_ia": "no"}})
+    t = ta.particionar(p)
+    nfs = [x for x in t if x["clase"] == "no_funcional"]
+    assert len(nfs) >= 2 and sorted(r for x in nfs for r in x["items"]) == sorted(i["ref"] for i in items)
+    ta.verificar_particion(t, p)
+
+
+def test_un_paso_perdido_se_detecta():
+    p = paquete([it("d1:aaaa")], pasos=[paso("P1", ["d1:aaaa"]), paso("P2"), paso("P3", fuera=True)])
+    t = ta.particionar(p)
+    ta.verificar_particion(t, p)
+    for x in t:
+        x["pasos"] = [q for q in x["pasos"] if q != "P2"]
+    with pytest.raises(ValueError, match="paso_perdido"):
+        ta.verificar_particion(t, p)

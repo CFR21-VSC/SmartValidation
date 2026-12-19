@@ -20,6 +20,7 @@ from test_agentes_filas_dict import DbDict  # noqa: E402
 P = "P1"
 MODELO = "claude-sonnet-5-5"
 TEXTO_DEL_REQUISITO = "Registrar cada muestra recibida con su código único de laboratorio"
+SUFIJOS = (" en la recepción del lote", " luego de terminar el análisis", " antes de liberar el producto terminado")
 TEXTO_DEL_MANUAL = "Detalle secreto del manual sobre el ingreso de muestras"
 
 
@@ -44,7 +45,7 @@ def tandas(n=3):
 
 def salida_ok(tanda_id, hlra_ref=""):
     i = int(tanda_id[1:])
-    return {"requisitos": [{"clase": "funcional", "grupo": f"Módulo {i}", "texto": TEXTO_DEL_REQUISITO + f" número {'abc'[i - 1]}",
+    return {"requisitos": [{"clase": "funcional", "grupo": f"Módulo {i}", "texto": TEXTO_DEL_REQUISITO + SUFIJOS[i - 1],
                             "origenes": [{"tipo": "manual", "ref": _item(i)["ref"]}], "tipo_propuesto": "M",
                             "criticidad_propuesta": "ALTO", "tema": "ninguno", "hlra_ref": hlra_ref, "nota_ref": ""}]}
 
@@ -286,3 +287,17 @@ def test_recuperar_cola_en_curso_con_mi_token_se_cierra(tmp):
     assert t["estado"] == "error" and t["error_codigo"] == "interno"
     f = m.con.execute("SELECT estado, costo_usd FROM redactor_urs_reservas WHERE id = ?", (r,)).fetchone()
     assert f["estado"] == "fallida" and f["costo_usd"] == 0.3
+
+
+def test_repetidos_entre_tandas_y_contra_todo_el_urs_existente_se_descartan(tmp):
+    repetido = salida_ok("T01")
+    t2 = salida_ok("T02")
+    t2["requisitos"][0]["texto"] = repetido["requisitos"][0]["texto"]                    # igual al de la tanda 1
+    plan = tandas()
+    plan[0]["existentes"] = [{"id": "URS-001", "texto": TEXTO_DEL_REQUISITO + SUFIJOS[2]}]      # existente de OTRO grupo que T03
+    m = Mundo(tmp, [repetido, t2, salida_ok("T03")], plan=plan)
+    assert m.t.ejecutar(m.crear_en_curso()) == "listo"
+    assert [f["texto"] for f in al.filas_de(m.db, m.tid)] == [repetido["requisitos"][0]["texto"]]
+    t = al.obtener(m.db, P, m.tid)
+    assert t["descartados"] == {"duplicado": 1, "existente": 1}
+    assert [p["requisitos"] for p in t["progreso"]] == [1, 0, 0]

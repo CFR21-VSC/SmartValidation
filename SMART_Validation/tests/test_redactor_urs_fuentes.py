@@ -206,9 +206,9 @@ def test_item_y_declaraciones_con_ref_de_documento_y_decision_efectiva():
     r = fu.reunir(mundo_ok().db, P, DOCS_OK)
     man = next(d for d in r["paquete"]["documentos"] if d["sigla"] == "MAN")
     it = next(i for i in man["items"] if i["clave"] == "aaaa000000000001")
-    assert it["ref"] == "aaaaaaaa:aaaa000000000001" and it["decision"] == "usa" and it["seccion"] == "4.2" and it["pagina"] == 3
+    assert it["ref"] == DOC_MAN + ":aaaa000000000001" and it["decision"] == "usa" and it["seccion"] == "4.2" and it["pagina"] == 3
     assert it["citas"] == [{"pagina": 3, "cita": "Cita de Alta de muestras en el manual."}]
-    assert man["declaraciones"] == {"roles_perfiles": ["aaaaaaaa:aaaa000000000001"]}
+    assert man["declaraciones"] == {"roles_perfiles": [DOC_MAN + ":aaaa000000000001"]}
     assert man["titulo"] == "Titulo" and man["version"] is None and man["codigo"] == "MAN-LIMS-001"
 
 
@@ -216,7 +216,7 @@ def test_funciones_del_mapa_se_resuelven_a_refs_y_las_huerfanas_avisan():
     m = mundo_ok()
     paq = fu.reunir(m.db, P, DOCS_OK)["paquete"]
     p1 = next(p for p in paq["mapa"]["pasos"] if p["id"] == "P1")
-    assert p1["funciones"] == ["aaaaaaaa:aaaa000000000001"]
+    assert p1["funciones"] == [DOC_MAN + ":aaaa000000000001"]
     m2 = Mundo()
     m2.categoria()
     m2.documento(DOC_MAN, "MAN-LIMS-001")
@@ -277,3 +277,26 @@ def test_huella_estable_y_sensible_al_contenido():
     paq = fu.reunir(mundo_ok().db, P, DOCS_OK)["paquete"]
     assert fu.huella_paquete(paq) == fu.huella_paquete(json.loads(json.dumps(paq))) != fu.huella_paquete({**paq, "gamp": "5"})
     assert len(fu.huella_paquete(paq)) == 64
+
+
+def test_clave_repetida_en_un_documento_se_queda_con_la_primera_y_avisa():
+    m = Mundo()
+    m.categoria()
+    m.documento(DOC_MAN, "MAN-LIMS-001")
+    primero, repetido = item("aaaa000000000001", "Alta de muestras"), item("aaaa000000000001", "Alta de muestras (otra vez)")
+    repetido["id"] = "L-otro"
+    m.levantamiento("1" * 32, DOC_MAN, [primero, repetido], {"aaaa000000000001": "usa"},
+                    declaraciones={"roles_perfiles": {"ids": ["L-otro"]}})
+    m.mapa(pasos=[("P1", "Recibir la muestra", ["F:aaaa000000000001"], False)])
+    m.ficha(ficha_con_personas())
+    r = fu.reunir(m.db, P, DOCS_OK)
+    items = r["paquete"]["documentos"][0]["items"]
+    assert r["ok"] and [i["ref"] for i in items] == [DOC_MAN + ":aaaa000000000001"] and items[0]["nombre"] == "Alta de muestras"
+    assert "item_clave_repetida" in r["avisos"] and "item_clave_repetida" in fu.AVISOS
+    assert r["paquete"]["documentos"][0]["declaraciones"] == {"roles_perfiles": [DOC_MAN + ":aaaa000000000001"]}
+    from agentes import redactor_urs_tandas as ta
+    ta.verificar_particion(ta.particionar(r["paquete"]), r["paquete"])      # no aborta con item_repetido
+
+
+def test_sin_claves_repetidas_no_hay_aviso():
+    assert "item_clave_repetida" not in fu.reunir(mundo_ok().db, P, DOCS_OK)["avisos"]

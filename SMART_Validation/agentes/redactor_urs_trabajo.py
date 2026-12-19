@@ -182,6 +182,7 @@ class Trabajador:
         hechas = {p["tanda"] for p in progreso if p.get("resultado") == "redactado"}
         gastado, techo = trabajo["gastado_usd"], trabajo["techo_usd"]
         pendientes = [t for t in trabajo["plan"] if t["id"] not in hechas]
+        existentes_texto = [e["texto"] for t in trabajo["plan"] for e in t.get("existentes") or [] if isinstance(e.get("texto"), str)]
         self._aud(trabajo, "redactor_urs_marcha", f"Trabajo {tid} en marcha: {len(pendientes)} tandas por redactar, {len(hechas)} ya hechas.")
         try:
             prov = self._crear_proveedor()
@@ -257,6 +258,13 @@ class Trabajador:
             db = self._get_db()          # la conexion de antes no se reutiliza
             costo = float(res["uso"].get("costo_usd") or 0.0)
             ok = res["resultado"] == "redactado"
+            if ok:
+                # pasada global: contra lo ya propuesto en las otras tandas y contra todo el URS existente (no solo el del grupo)
+                previos = [f["texto"] for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"]]
+                res["requisitos"], extra = mod.descartar_repetidos(res["requisitos"], previos, existentes_texto)
+                res["descartados"] = dict(res["descartados"])
+                for motivo, k in extra.items():
+                    res["descartados"][motivo] = res["descartados"].get(motivo, 0) + k
             cod = (res.get("error") or {}).get("codigo") or "otro"
             if not ok and costo <= 0 and res["resultado"] != "tope" and cod in CODIGOS_SIN_COSTO:
                 costo = reserva             # no hay forma de saber si se cursó: se cobra la reserva

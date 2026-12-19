@@ -7,7 +7,7 @@ para el alcance excluido).
 SIN_MODULO = "Sin módulo"                      # el mismo valor que lector_depuracion.SIN_MODULO
 TANDA_MAX_CAR = 20000                          # caracteres de datos por tanda; un modulo mas grande se parte en partes
 GRUPO_OTRAS = "Otras funciones"
-GRUPO_MAPA = "Pasos del proceso sin función documentada"
+GRUPO_MAPA = "Pasos del proceso"
 GRUPO_NF = "Requisitos no funcionales"
 _SOBRECARGA_ITEM = 120
 
@@ -15,6 +15,26 @@ _SOBRECARGA_ITEM = 120
 def _largo_item(i: dict) -> int:
     return (len(i.get("nombre") or "") + len(i.get("detalle") or "") + _SOBRECARGA_ITEM
             + sum(len(c.get("cita") or "") for c in i.get("citas") or []))
+
+
+def _largo_paso(p: dict) -> int:
+    return _SOBRECARGA_ITEM + sum(len(str(p.get(k) or "")) for k in ("proceso", "quien", "donde", "dato")) + len(
+        str((p.get("decision") or {}).get("pregunta") or ""))
+
+
+def _partir(elementos: list, largo) -> list:
+    """Parte una lista en trozos de a lo sumo TANDA_MAX_CAR caracteres (al menos un elemento por trozo), sin cambiar el orden."""
+    trozos, actual, suma = [], [], 0
+    for e in elementos:
+        n = largo(e)
+        if actual and suma + n > TANDA_MAX_CAR:
+            trozos.append(actual)
+            actual, suma = [], 0
+        actual.append(e)
+        suma += n
+    if actual:
+        trozos.append(actual)
+    return trozos
 
 
 def _items_usa(paquete: dict) -> list:
@@ -83,10 +103,12 @@ def particionar(paquete: dict, existentes=None) -> list:
             partes[k]["pasos"].append(p["id"])
 
     tandas = [{"clase": "funcional", **x} for x in partes]
-    if pasos_mapa:
-        tandas.append({"clase": "mapa", "grupo": GRUPO_MAPA, "items": [], "pasos": pasos_mapa})
+    por_id = {p["id"]: p for p in paquete["mapa"]["pasos"]}
+    for trozo in _partir(pasos_mapa, lambda pid: _largo_paso(por_id[pid])):
+        tandas.append({"clase": "mapa", "grupo": GRUPO_MAPA, "items": [], "pasos": trozo})
     if nf_items or paquete.get("ficha") or paquete["hlra"].get("gaps"):
-        tandas.append({"clase": "no_funcional", "grupo": GRUPO_NF, "items": [i["ref"] for i in nf_items], "pasos": []})
+        for trozo in _partir(nf_items, _largo_item) or [[]]:
+            tandas.append({"clase": "no_funcional", "grupo": GRUPO_NF, "items": [i["ref"] for i in trozo], "pasos": []})
     for n, t in enumerate(tandas, 1):
         t["id"] = f"T{n:02d}"
         t["existentes"] = _existentes(existentes, t["grupo"], nf=t["clase"] == "no_funcional")
@@ -94,7 +116,7 @@ def particionar(paquete: dict, existentes=None) -> list:
 
 
 def verificar_particion(tandas: list, paquete: dict) -> None:
-    """ValueError («item_repetido», «paso_repetido» o «item_perdido»); nunca copia texto de las fuentes."""
+    """ValueError («item_repetido», «paso_repetido», «item_perdido» o «paso_perdido»); nunca copia texto de las fuentes."""
     vistos = set()
     for t in tandas:
         for r in t.get("items") or []:
@@ -109,3 +131,5 @@ def verificar_particion(tandas: list, paquete: dict) -> None:
             pasos.add(p)
     if any(i["ref"] not in vistos for i in _items_usa(paquete)):
         raise ValueError("item_perdido")
+    if any(not p.get("fuera_sistema") and p["id"] not in pasos for p in paquete["mapa"]["pasos"]):
+        raise ValueError("paso_perdido")

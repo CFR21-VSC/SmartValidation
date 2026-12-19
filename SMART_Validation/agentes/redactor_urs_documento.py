@@ -145,7 +145,12 @@ def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno") -> str:
                 raise ErrorDocumento("origen_inexistente")
             doc, it = por_ref[o["ref"]]
             m = _RE_SECCION.match(it.get("seccion") or "")
-            partes.append(f"{doc['sigla']} §{m.group(1)} (pág. {it['pagina']})" if m else f"{doc['sigla']} pág. {it['pagina']}")
+            pag = it.get("pagina")
+            pag = pag if isinstance(pag, int) and not isinstance(pag, bool) else None
+            if m:
+                partes.append(f"{doc['sigla']} §{m.group(1)}" + (f" (pág. {pag})" if pag is not None else ""))
+            else:
+                partes.append(f"{doc['sigla']} pág. {pag}" if pag is not None else str(doc["sigla"]))
         elif o["tipo"] == "mapa":
             if not any(p["id"] == o["ref"] for p in paquete["mapa"]["pasos"]):
                 raise ErrorDocumento("origen_inexistente")
@@ -174,21 +179,28 @@ def _numero(nextid: str, prefijo: str) -> int:
     return int(m.group(2))
 
 
+def _grupo_de(r: dict) -> str:
+    """El grupo con que sale en el documento: el del tema en los no funcionales, el del requisito en los funcionales."""
+    return grupo_de_tema(r["tema"]) if r["clase"] == "no_funcional" else r["grupo"].strip()
+
+
 def _orden_estable(requisitos: list) -> list:
-    """Por clase (funcionales primero) y, dentro de cada una, por grupo en orden de aparicion; conserva el orden de tanda."""
+    """Por clase (funcionales primero) y, dentro de cada una, por grupo (el mismo con que se arma la tabla) en orden de
+    aparicion; conserva el orden de tanda. Asi los ids crecen de arriba hacia abajo en cada tabla."""
     primera = {}
     for r in requisitos:
-        primera.setdefault((r["clase"], r["grupo"]), len(primera))
-    return sorted(requisitos, key=lambda r: (r["clase"] != "funcional", primera[(r["clase"], r["grupo"])]))
+        primera.setdefault((r["clase"], _grupo_de(r)), len(primera))
+    return sorted(requisitos, key=lambda r: (r["clase"] != "funcional", primera[(r["clase"], _grupo_de(r))]))
 
 
 def numerar(requisitos: list, inventario: dict, ocupados) -> dict:
     """{req_id: «URS-0NN» | «URS-NF-0NN»} desde nextId de a 1 en orden estable; nunca un id de `ocupados`."""
     ocupados = set(ocupados or ())
     ids, siguiente = {}, {}
+    usadas = {r["clase"] for r in requisitos}
     for clase, prefijo in (("funcional", "URS"), ("no_funcional", "URS-NF")):
-        n = _numero((inventario.get(prefijo) or {}).get("nextId"), prefijo)
-        siguiente[clase] = (prefijo, n)
+        if clase in usadas:
+            siguiente[clase] = (prefijo, _numero((inventario.get(prefijo) or {}).get("nextId"), prefijo))
     for r in _orden_estable(requisitos):
         prefijo, n = siguiente[r["clase"]]
         while f"{prefijo}-{n:03d}" in ocupados:
@@ -302,7 +314,7 @@ def _nota(r: dict, paquete: dict) -> str:
     m = re.fullmatch(r"VP:([1-9]\d{0,2})", nota)
     lim = (paquete.get("vp") or {}).get("limitaciones") or []
     if m and int(m.group(1)) <= len(lim):
-        return f" (Limitación declarada en el VP: {lim[int(m.group(1)) - 1][:NOTA_VP_MAX]}.)"
+        return f" (Limitación declarada en el VP: {lim[int(m.group(1)) - 1][:NOTA_VP_MAX].rstrip(' .;:,')}.)"
     return ""
 
 
@@ -310,7 +322,7 @@ def _filas_con_grupos(requisitos: list, ids: dict, paquete: dict, prefijo_seccio
     """[subheader, fila, ...] de un conjunto de requisitos, agrupados en orden de aparicion."""
     grupos, orden = {}, []
     for r in _orden_estable(requisitos):
-        g = grupo_de_tema(r["tema"]) if r["clase"] == "no_funcional" else r["grupo"].strip()
+        g = _grupo_de(r)
         if g not in grupos:
             grupos[g] = []
             orden.append(g)
@@ -368,7 +380,14 @@ def _unir_documentos_fuente(extras: dict, codigos: list) -> None:
     extras["Documentos fuente"] = " | ".join(actual)
 
 
-def _refrescar(documento: dict, paquete: dict) -> dict:
+def _codigos_usados(requisitos: list, paquete: dict) -> list:
+    """Codigos de los documentos que originaron al menos un requisito, en el orden del paquete."""
+    por_ref = _item_por_ref(paquete)
+    usados = {por_ref[o["ref"]][0]["codigo"] for r in requisitos for o in r["origenes"] if o["tipo"] == "manual" and o["ref"] in por_ref}
+    return [d["codigo"] for d in paquete["documentos"] if d["codigo"] in usados]
+
+
+def _refrescar(documento: dict, paquete: dict, codigos: list) -> dict:
     """Recalcula desde las tablas: requirementsSummary, el total de `extras`, los documentos fuente y el resumen estadistico."""
     res = resumen_de(documento)
     documento["requirementsSummary"] = res
@@ -376,18 +395,26 @@ def _refrescar(documento: dict, paquete: dict) -> dict:
     extras["Total de requerimientos"] = (f"{res['total']} requerimientos ({res['functional']} Funcionales + "
                                          f"{res['nonFunctional']} No Funcionales)"
                                          + (f"; {res['outOfScope']} fuera del alcance de esta versión" if res["outOfScope"] else ""))
-    _unir_documentos_fuente(extras, [d["codigo"] for d in paquete["documentos"]])
+    _unir_documentos_fuente(extras, codigos)
     for sec in documento.get("secciones") or []:
         if isinstance(sec, dict) and sec.get("tipo") == "tabla" and _norm(sec.get("titulo")) == _norm(TITULO_RESUMEN):
             sec["filas"] = [_stack_resumen(res, _por_modulo(documento))]
     return documento
 
 
-def _tabla_por_titulo(doc: dict, titulo: str):
+def _tabla_de_requisitos(doc: dict, titulo: str, no_funcional: bool):
+    """La tabla donde ya estan los requisitos de esa clase (por las filas con id URS / URS-NF, sin mirar el titulo y sin contar las
+    marcadas fuera de alcance); si no tiene filas todavia, la de ese titulo."""
+    por_titulo = None
     for s in doc.get("secciones") or []:
-        if isinstance(s, dict) and s.get("tipo") == "tabla" and not _es_fuera(s) and _norm(s.get("titulo")) == _norm(titulo):
-            return s
-    return None
+        if not isinstance(s, dict) or s.get("tipo") != "tabla" or _es_fuera(s):
+            continue
+        for f in s.get("filas") or []:
+            if isinstance(f, list) and f and _RE_ID.fullmatch(_txt(f[0]).upper()) and _txt(f[0]).upper().startswith("URS-NF-") == no_funcional:
+                return s
+        if por_titulo is None and _norm(s.get("titulo")) == _norm(titulo):
+            por_titulo = s
+    return por_titulo
 
 
 def _insertar_en_base(tabla: dict, requisitos: list, ids: dict, paquete: dict, prefijo_seccion: int) -> None:
@@ -395,8 +422,7 @@ def _insertar_en_base(tabla: dict, requisitos: list, ids: dict, paquete: dict, p
     filas = tabla.setdefault("filas", [])
     grupos = {}
     for r in _orden_estable(requisitos):
-        g = grupo_de_tema(r["tema"]) if r["clase"] == "no_funcional" else r["grupo"].strip()
-        grupos.setdefault(g, []).append(r)
+        grupos.setdefault(_grupo_de(r), []).append(r)
     for g, rs in grupos.items():
         nuevas = [_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]), r["texto"].strip() + _nota(r, paquete),
                         r["tipo"], r["criticidad"]) for r in rs]
@@ -574,7 +600,7 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
     if base is None:
         doc = _documento_nuevo(paquete, meta, nombre)
         doc["secciones"] = _secciones_nuevas(requisitos, paquete, ids, meta, nombre)
-        return _cierre(doc, paquete, ids)
+        return _cierre(doc, paquete, ids, requisitos)
     doc = copy.deepcopy(base)
     en_alcance = [r for r in requisitos if not r["fuera_alcance"]]
     fuera = [r for r in requisitos if r["fuera_alcance"]]
@@ -582,7 +608,7 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
         rs = [r for r in en_alcance if r["clase"] == clase]
         if not rs:
             continue
-        tabla = _tabla_por_titulo(doc, titulo)
+        tabla = _tabla_de_requisitos(doc, titulo, clase == "no_funcional")
         if tabla is None:
             tabla = _tabla_req(titulo, [], [50, 80, 220, 30, 75] if clase == "funcional" else [55, 80, 215, 30, 75])
             doc.setdefault("secciones", []).append(tabla)
@@ -596,9 +622,9 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
         secs.insert(pos, _tabla_req(TITULO_FUERA_AGREGADOS, filas, [50, 80, 220, 30, 75], marca=True,
                                     intro=f"Los siguientes {len(fuera)} requisitos se agregan fuera del alcance de esta versión. "
                                           "Conservan su identificador y su texto."))
-    return _cierre(doc, paquete, ids)
+    return _cierre(doc, paquete, ids, requisitos)
 
 
-def _cierre(doc: dict, paquete: dict, ids: dict) -> dict:
-    _refrescar(doc, paquete)
+def _cierre(doc: dict, paquete: dict, ids: dict, requisitos: list) -> dict:
+    _refrescar(doc, paquete, _codigos_usados(requisitos, paquete))
     return {"documento": doc, "ids": ids, "resumen": doc["requirementsSummary"]}
