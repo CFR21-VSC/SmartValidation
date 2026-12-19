@@ -38,7 +38,10 @@ MENSAJES_ERROR = {
     "sin_proveedor": "El servicio de IA no está disponible.",
     "interno": "Hubo un error interno. Lo ya leído está guardado.",
     "tope_mal_configurado": "El tope de gasto del lector está mal configurado.",
-    "sin_texto": "El texto del manual ya no está guardado: hay que empezar de nuevo.",
+    "sin_texto": "El texto del manual ya no está guardado: hay que empezar de nuevo con el PDF.",
+    "maximo": "Se llegó al costo máximo que se había confirmado. Lo ya leído está guardado: se puede continuar confirmando un máximo nuevo.",
+    "tope_bloque": "Un bloque costó más de lo previsto y se frenó. Lo ya leído está guardado: se puede continuar.",
+    "colgado": "La lectura dejó de dar señales y se cortó. Lo ya leído está guardado: se puede continuar.",
 }
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar la lectura de un bloque."
 ROTULOS_DECISION = {"usa": "Se usa en el proceso", "no_usa": "No se usa", "incorrecto": "Incorrecto"}
@@ -53,7 +56,9 @@ def trabajador(S) -> Trabajador:
         if _trabajador is None:
             _trabajador = Trabajador(
                 S._get_db, S._release_db, lambda: S._ag_proveedor.crear_proveedor(S._get_api_key(), S.config._IS_PROD),
-                lambda db, usuario, accion, pid, texto: S._auditar(db, usuario, accion, pid, None, texto, None))
+                lambda db, usuario, accion, pid, texto: S._auditar(db, usuario, accion, pid, None, texto, None),
+                tomar_lugar=lambda: S._lector_modelo_tomar(llec.max_simultaneas() or llec.MAX_SIMULTANEAS_DEFECTO),
+                soltar_lugar=S._lector_modelo_soltar)
         return _trabajador
 
 
@@ -64,7 +69,10 @@ def al_arrancar(db, S) -> None:
     try:
         for lid, pid in lv.recuperar_al_arrancar(db):
             S._auditar(db, "sistema", "lector_levantamiento_recuperado", pid, None,
-                       f"Levantamiento {lid} quedó a medias por un reinicio del servidor: pasó a parcial, se puede continuar.", None)
+                       f"Levantamiento {lid} quedó a medias por un reinicio del servidor: pasó a parcial (o a cancelado si ya se había pedido).", None)
+        for lid, pid in lv.vencer_textos(db):
+            S._auditar(db, "sistema", "lector_levantamiento_texto_vencido", pid, None,
+                       f"Levantamiento {lid}: se borró el texto guardado (más de 7 días sin continuar).", None)
     except Exception as e:
         print(f"[LECTOR] No se pudieron recuperar los levantamientos a medias: {type(e).__name__}")
 
@@ -125,7 +133,8 @@ def resumen(lev: dict) -> dict:
             "error": None if not lev["error_codigo"] else {"codigo": lev["error_codigo"], "mensaje": _mensaje_error(lev["error_codigo"])},
             "progreso": prog, "creado_por": lev["creado_por"], "creado_en": lev["creado_en"],
             "actualizado_en": lev["actualizado_en"], "terminado_en": lev["terminado_en"],
-            "puede": {"cancelar": activo, "continuar": lev["estado"] in lv.CONTINUABLES,
+            "con_texto": lev["con_texto"], "reanudado_por": lev["reanudado_por"],
+            "puede": {"cancelar": activo, "continuar": lev["estado"] in lv.CONTINUABLES and lev["con_texto"],
                       "decidir": lev["estado"] in ("listo", "parcial", "tope", "error", "cancelado")}}
 
 
@@ -146,8 +155,33 @@ def _auditar(h, S, db, user, pid, accion, texto):
 
 def _saldo(S, db, pid):
     tope = llec.tope_usd()
-    g = S._ag_lector_lect.gasto(db, pid)
+    g = lv.gasto_proyecto(db, pid)      # UNICO punto de «cuanto lleva gastado el proyecto» de este modulo
     return tope, (None if tope is None else max(0.0, round(tope - g["gastado_usd"] - g["reservado_usd"], 6)))
+
+
+def _tomar_cupo(S, usuario, n: int):
+    """Descuenta `n` generaciones de los cupos diario por usuario, diario global y mensual global (los mismos que la propuesta
+    de descripcion), todas o ninguna. Devuelve None si alcanzo o el nombre del cupo agotado."""
+    from sv import limites as _lim
+    dia, mes = S._budget_periods()
+    presupuestos = [(f"ai:user:{usuario}", dia, S._AI_DAILY_LIMIT_PER_USER), ("ai", dia, S._AI_DAILY_LIMIT),
+                    ("ai", mes, S._AI_MONTHLY_LIMIT)]
+    with _lim._BUDGET_LOCK:
+        try:
+            db = S._get_db()
+            for clave, periodo, limite in presupuestos:
+                f = db.execute("SELECT n FROM usage_counters WHERE period = ? AND counter_key = ?", (periodo, clave)).fetchone()
+                if (f["n"] if f else 0) + n > limite:
+                    return clave
+            for clave, periodo, _l in presupuestos:
+                db.execute("INSERT INTO usage_counters (period, counter_key, n) VALUES (?, ?, ?) "
+                           "ON CONFLICT(period, counter_key) DO UPDATE SET n = usage_counters.n + ?", (periodo, clave, n, n))
+            return None
+        except Exception:
+            return "error"      # si no se puede contar, no se gasta
+
+
+MSG_CUPO = "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."
 
 
 # ── Preparar el texto (estimar e iniciar) ─────────────────────────────────
@@ -254,7 +288,7 @@ def estimar(h, S, user, pid, doc_id):
     try:
         est, tope, saldo, modelo, versiones, clave = _calcular(S, db, pid, prep)
         previo = lambda estados: lv.buscar_por_clave(db, pid, doc_id, clave, estados)   # noqa: E731
-        hay = {k: (None if (x := previo(e)) is None else x["id"]) for k, e in
+        hay = {k: (None if (x := previo(e)) is None or (k == "continuable" and not x["con_texto"]) else x["id"]) for k, e in
                (("en_marcha", lv.ACTIVOS), ("continuable", lv.CONTINUABLES), ("listo", ("listo",)))}
         sin_texto = sum(1 for p in prep["paginas"] if not p["texto"].strip())
         return h._send_json(200, {"ok": True, **est, "tope_usd": tope, "saldo_usd": saldo, "modelo": modelo,
@@ -297,7 +331,7 @@ def iniciar(h, S, user, pid, doc_id):
         for estados, razon, msg in ((lv.ACTIVOS, "levantamiento_en_curso", "Ya hay un levantamiento en marcha para este manual."),
                                     (lv.CONTINUABLES, "hay_parcial", "Este manual ya tiene un levantamiento a medias: se puede continuar sin volver a pagar lo leído.")):
             otro = lv.buscar_por_clave(db, pid, doc_id, clave, estados)
-            if otro is not None:
+            if otro is not None and (estados is lv.ACTIVOS or otro["con_texto"]):
                 return h._send_json(409, {"ok": False, "reason": razon, "error": msg, "levantamiento_id": otro["id"]})
         if abs(float(prep["confirmo"]) - est["maximo_usd"]) > 0.00051:
             return h._send_json(409, {"ok": False, "reason": "estimado_cambio", "estimado": est,
@@ -314,6 +348,9 @@ def iniciar(h, S, user, pid, doc_id):
             return h._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
         except lv.ErrorLevantamiento as e:
             return _error(h, e)
+        if _tomar_cupo(S, usuario, est["bloques"] + 1) is not None:     # un cupo por bloque y uno por la depuracion
+            lv.pedir_cancelacion(db, pid, lev_id)
+            return h._send_json(429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO})
         pendiente = _auditar(h, S, db, user, pid, "lector_levantamiento_inicio",
                              f"Levantamiento {lev_id} del documento {doc_id} puesto en cola: {len(prep['paginas'])} páginas, "
                              f"{est['bloques']} bloques, estimado USD {est['estimado_usd']}, máximo USD {est['maximo_usd']}.")
@@ -379,29 +416,65 @@ def cancelar(h, S, user, pid, lid):
 
 
 def reanudar(h, S, user, pid, lid):
+    """POST .../levantamientos/{id}/reanudar {confirmo_maximo_usd?} -- continua desde el primer bloque sin leer. Lo que falta
+    se estima de nuevo: sin `confirmo_maximo_usd` (o con uno distinto al del servidor) responde 409 con el estimado para que la
+    pantalla lo muestre; con el maximo confirmado, vuelve a la cola."""
     db = S._get_db()
     if not _puerta(h, S, db, user, pid, True, True):
         return
-    h._descartar_cuerpo()
     usuario = _usuario(user)
     if usuario is None:
+        h._descartar_cuerpo()
         return h._send_json(401, {"ok": False, "error": "No autenticado"})
     if not S._rate_limit(S._AI_ATTEMPTS, h._get_client_ip(), S._LECTOR_IA_POR_MIN):
+        h._descartar_cuerpo()
         return h._send_json(429, {"ok": False, "reason": "limite", "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
+    h._respondido = False
+    if (h.headers.get("Content-Length") or "0").strip() == "0":
+        cuerpo = {}          # sin cuerpo = sin confirmacion: responde el estimado para confirmar
+    else:
+        cuerpo = h._read_json_body(max_bytes=S._AGENTES_MAX_BODY, api_errors=True, claves_unicas=True,
+                                   mensaje_413=f"El cuerpo supera el tamaño máximo de {S._AGENTES_MAX_BODY // 1024} KB.")
+    if cuerpo is None:
+        if not h._respondido:
+            h._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El cuerpo debe ser un objeto JSON."})
+        return
     try:
         lev = _lev_o_404(h, S, db, pid, lid)
         if lev is None:
             return
+        if not isinstance(cuerpo, dict) or not set(cuerpo) <= {"confirmo_maximo_usd"}:
+            return h._send_json(400, {"ok": False, "campo": "cuerpo", "error": "El pedido no tiene los campos esperados."})
+        confirmo = cuerpo.get("confirmo_maximo_usd")
+        if confirmo is not None and (isinstance(confirmo, bool) or not isinstance(confirmo, (int, float)) or confirmo != confirmo
+                                     or confirmo < 0):
+            return h._send_json(400, {"ok": False, "campo": "confirmo_maximo_usd", "error": "Falta confirmar el máximo."})
         if lev["estado"] not in lv.CONTINUABLES:
             return h._send_json(409, {"ok": False, "reason": "no_continuable", "error": "Este levantamiento no se puede continuar.",
                                       "levantamiento": resumen(lev)})
-        if lv.cargar_texto(db, lid) is None:
+        paginas = lv.cargar_texto(db, lid)
+        if paginas is None:
             return h._send_json(409, {"ok": False, "reason": "sin_texto", "error": MENSAJES_ERROR["sin_texto"]})
         tope, saldo = _saldo(S, db, pid)
         if tope is None:
             return h._send_json(503, {"ok": False, "reason": "tope_mal_configurado", "error": MENSAJES_ERROR["tope_mal_configurado"]})
+        doc = ldocs.obtener(db, pid, lev["documento_id"])
+        if doc is None:
+            return h._send_json(404, h._LECTOR_NO_DOC)
+        leidas = set(((lv.cargar_resultado(db, pid, lid) or {}).get("resultado") or {}).get("leidas") or [])
+        est = lv.estimar_total(doc["codigo"], [p for p in paginas if p["n"] not in leidas], lev["modelo"], saldo)
+        if confirmo is None:
+            return h._send_json(409, {"ok": False, "reason": "falta_confirmar", "estimado": est, "saldo_usd": saldo,
+                                      "error": "Confirmá el costo máximo de lo que falta leer para continuar."})
+        if abs(float(confirmo) - est["maximo_usd"]) > 0.00051:
+            return h._send_json(409, {"ok": False, "reason": "estimado_cambio", "estimado": est, "saldo_usd": saldo,
+                                      "error": "El costo máximo cambió desde que lo viste. Revisalo y confirmá de nuevo."})
+        if saldo is None or saldo < est["estimado_usd"]:
+            return h._send_json(409, {"ok": False, "reason": "saldo_insuficiente", "saldo_usd": saldo, "estimado": est,
+                                      "error": "Al proyecto no le queda tope de gasto para terminar este levantamiento. Avisale a quien administra el servidor."})
         try:
-            cambio = transaccion_proyecto(db, pid, lambda d: lv.reencolar(d, pid, lid))
+            cambio = transaccion_proyecto(db, pid, lambda d: lv.reencolar(
+                d, pid, lid, usuario, round(lev["gastado_usd"] + est["maximo_usd"], 4)))
         except lv.ErrorLevantamiento as e:
             return _error(h, e)
         except llec.ErrorLectura:
@@ -409,8 +482,12 @@ def reanudar(h, S, user, pid, lid):
         if not cambio:
             return h._send_json(409, {"ok": False, "reason": "no_continuable", "error": "Este levantamiento no se puede continuar.",
                                       "levantamiento": resumen(lv.obtener(db, pid, lid))})
+        if _tomar_cupo(S, usuario, est["bloques"] + 1) is not None:
+            lv.desencolar(db, pid, lid)
+            return h._send_json(429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO})
         _auditar(h, S, db, user, pid, "lector_levantamiento_reanudar",
-                 f"Levantamiento {lid} del documento {lev['documento_id']} reanudado desde el bloque {lev['bloques_hechos'] + 1}.")
+                 f"Levantamiento {lid} del documento {lev['documento_id']} reanudado desde el bloque {lev['bloques_hechos'] + 1}: "
+                 f"{est['bloques']} bloques por leer, máximo USD {est['maximo_usd']}.")
         trabajador(S).despertar()
         h._send_json(202, {"ok": True, "levantamiento": resumen(lv.obtener(db, pid, lid))})
     except Exception as e:
@@ -498,11 +575,14 @@ def decidir(h, S, user, pid, lid):
         res = lv.cargar_resultado(db, pid, lid) or {}
         if datos["clave"] not in {i["clave"] for i in lv.items_de(res)}:
             return h._send_json(404, {"ok": False, "reason": "item_no_encontrado", "error": "Ese ítem no está en el levantamiento."})
+        antes = (lv.decisiones(db, lid).get(datos["clave"]) or {}).get("decision", "sin_decidir")
         lv.guardar_decision(db, pid, lid, datos, usuario)
         pendiente = _auditar(h, S, db, user, pid, "lector_levantamiento_decision",
-                             f"Levantamiento {lid}: ítem {datos['clave']} marcado como {datos['decision']}.")
+                             f"Levantamiento {lid}: ítem {datos['clave']} de {antes} a {datos['decision']}.")
         decs = lv.decisiones(db, lid)
-        resp = {"ok": True, "clave": datos["clave"], "decision": decs.get(datos["clave"]), "decididos": len(decs)}
+        presentes = {i["clave"] for i in lv.items_de(res)}
+        resp = {"ok": True, "clave": datos["clave"], "decision": decs.get(datos["clave"]),
+                "decididos": sum(1 for c in decs if c in presentes)}
         if pendiente:
             resp["auditoria_pendiente"] = True
         h._send_json(200, resp)
@@ -553,7 +633,7 @@ def exportar(h, S, user, pid, lid):
             return
         res = lv.cargar_resultado(db, pid, lid) or {}
         items = lv.items_de(res)
-        decs = lv.decisiones(db, lid)
+        decs, _avisos = lv.decisiones_efectivas(res, lv.decisiones(db, lid))
         doc = ldocs.obtener(db, pid, lev["documento_id"])
         nombre = "levantamiento-" + (doc["codigo"] if doc and re.fullmatch(r"[A-Za-z0-9._-]{3,40}", doc["codigo"]) else "manual") + ".csv"
         cuerpo = ("﻿" + csv_de(items, decs)).encode("utf-8")

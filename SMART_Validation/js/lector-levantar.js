@@ -83,13 +83,28 @@
         return 'Gastado hasta ahora: USD ' + formatoUsd(lev.gastado_usd || 0, 3) + ' de un estimado de USD ' + formatoUsd(lev.estimado_usd || 0, 2) + '.';
     }
 
+    /** Un levantamiento a medias cuyo texto ya no está guardado no se puede continuar (hay que volver a elegir el PDF). */
+    function sinTexto(lev) { return lev && lev.puede && lev.puede.continuar === false && lev.con_texto === false; }
+
+    /** Lo que falta leer para continuar, con su costo máximo (la persona lo confirma antes de seguir). */
+    function textoReanudar(est) {
+        const n = est && typeof est.bloques === 'number' ? est.bloques : 0;
+        return 'Falta leer ' + n + (n === 1 ? ' bloque' : ' bloques') + ' y ordenar el resultado. Costo estimado de lo que falta: USD '
+            + formatoUsd(est.estimado_usd, 3) + '. Máximo posible: USD ' + formatoUsd(est.maximo_usd, 2) + '.';
+    }
+
     /** Lo que significa cada estado final, en palabras. */
     function textoEstadoFinal(lev) {
         const e = lev.error && lev.error.mensaje ? ' ' + lev.error.mensaje : '';
         switch (lev.estado) {
             case 'listo': return 'Reedi terminó de leer el manual.';
-            case 'tope': return 'Reedi se detuvo porque el tope de gasto del proyecto no alcanzaba para el próximo bloque. Queda lo ya levantado; se puede continuar cuando haya saldo.';
-            case 'parcial': return 'La lectura quedó a medias.' + e + ' Queda lo ya levantado; se puede continuar desde el primer bloque no leído sin volver a pagar lo leído.';
+            case 'tope':
+                if (sinTexto(lev)) return 'Reedi se detuvo.' + e;
+                return lev.error && lev.error.mensaje ? 'Reedi se detuvo.' + e
+                    : 'Reedi se detuvo porque el tope de gasto del proyecto no alcanzaba para el próximo bloque. Queda lo ya levantado; se puede continuar cuando haya saldo.';
+            case 'parcial':
+                if (sinTexto(lev)) return 'La lectura quedó a medias.' + e + ' Queda lo ya levantado.';
+                return 'La lectura quedó a medias.' + e + ' Queda lo ya levantado; se puede continuar desde el primer bloque no leído sin volver a pagar lo leído.';
             case 'error': return 'La lectura no pudo empezar.' + e;
             case 'cancelado': return 'La lectura se canceló. Queda lo ya levantado.';
             case 'en_cola': return 'En espera: hay otra lectura en marcha.';
@@ -114,7 +129,7 @@
             if (!d) return;
             if (d.estado === 'sin_respuesta') mudos.push(d.rotulo || t);
             else if (d.estado === 'vacio') vacios.push(d.rotulo || t);
-            else if (Array.isArray(d.items) && d.items.length) con.push({ rotulo: d.rotulo || t, items: d.items });
+            else if (Array.isArray(d.items) && d.items.length) con.push({ rotulo: d.rotulo || t, items: d.items, confirmar: d.confirmar === true });
         });
         return { vacios: vacios, mudos: mudos, con: con };
     }
@@ -458,7 +473,40 @@
         mia.ocupado = false;
         if (S !== mia) return;
         if (esOk(r)) { vistaAvance(id); return; }
-        irALista(mensajeServidor(r && r.status, r && r.data));
+        const d = r && r.data;
+        if (r && r.status === 409 && d && (d.reason === 'falta_confirmar' || d.reason === 'estimado_cambio') && d.estimado) {
+            vistaConfirmarReanudar(id, d.estimado, d.reason === 'estimado_cambio' ? d.error : null);
+            return;
+        }
+        irALista(mensajeServidor(r && r.status, d));
+    }
+
+    function vistaConfirmarReanudar(id, est, aviso) {
+        const nodos = [encabezado('Continuar la lectura')];
+        if (aviso) nodos.push(nodoAviso(aviso));
+        nodos.push(el('p', 'lv-costo', textoReanudar(est)));
+        const saldo = textoSaldo(est);
+        if (saldo) nodos.push(el('p', 'lm-nota lv-saldo', saldo));
+        nodos.push(el('p', 'lm-nota', 'Lo ya leído no se vuelve a pagar.'));
+        const fila = el('div', 'lm-fila');
+        const b = boton('Confirmar y continuar (máximo USD ' + formatoUsd(est.maximo_usd, 2) + ')', 'lm-btn-primario lv-empezar', async function () {
+            const mia = S;
+            if (!mia || mia.ocupado) return;
+            mia.ocupado = true;
+            b.disabled = true;
+            const r = await pedir('POST', '/levantamientos/' + encodeURIComponent(id) + '/reanudar', { confirmo_maximo_usd: est.maximo_usd });
+            mia.ocupado = false;
+            if (S !== mia) return;
+            if (esOk(r)) { vistaAvance(id); return; }
+            const d = r && r.data;
+            if (r && r.status === 409 && d && d.reason === 'estimado_cambio' && d.estimado) { vistaConfirmarReanudar(id, d.estimado, d.error); return; }
+            irALista(mensajeServidor(r && r.status, d));
+        });
+        fila.appendChild(b);
+        fila.appendChild(boton('Volver a la lista', 'lm-btn-secundario lv-volver', function () { irALista(null); }));
+        nodos.push(fila);
+        mostrar(nodos);
+        enfocar(S.cuerpo.querySelector('.lv-vista-titulo'));
     }
 
     // ── Avance ────────────────────────────────────────────────────────────
@@ -565,6 +613,7 @@
             det.appendChild(el('summary', undefined, 'Dónde está lo que sí encontró'));
             d.con.forEach(function (t) {
                 det.appendChild(el('p', 'lv-donde-tema', t.rotulo));
+                if (t.confirmar) det.appendChild(el('p', 'lm-nota lv-a-confirmar', 'A confirmar: Reedi lo dio por declarado en el manual; revisalo en las páginas citadas antes de usarlo.'));
                 const ul = el('ul');
                 t.items.forEach(function (x) { ul.appendChild(el('li', undefined, x.nombre + ' (p. ' + x.pagina + ')')); });
                 det.appendChild(ul);
@@ -673,6 +722,10 @@
         nodos.push(fila);
         nodos.push(el('p', 'lm-contador lv-contador', 'Decididos: ' + b.decididos + ' de ' + b.total + ' · Costo real: USD ' + formatoUsd(lev.gastado_usd, 3)));
         if (b.depuracion && b.depuracion.resultado === 'depurado') nodos.push(el('p', 'lm-nota lv-agrupados', textoDepuracion(b.depuracion)));
+        if (Array.isArray(b.avisos_decision) && b.avisos_decision.length) {
+            nodos.push(nodoAviso('Al ordenar la lista se juntaron ítems repetidos que tenían decisiones distintas. En estos quedó la decisión del ítem que se conservó; revisalos: '
+                + b.avisos_decision.map(function (a) { return a.nombre; }).join(', ') + '.'));
+        }
         nodos.push(cuadroDeclaraciones(b));
         nodos.push(tablaCobertura(b.cobertura));
         nodos.push(el('p', 'lm-nota', 'Los ítems van en el orden del manual (por página). Para cada uno marcá si se usa en el proceso: solo lo que se usa pasará al requerimiento de usuario.'));
@@ -807,7 +860,7 @@
     if (typeof window !== 'undefined') window.LectorLevantar = { abrir: abrir };
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = { formatoUsd: formatoUsd, textoEstimado: textoEstimado, textoProgreso: textoProgreso, textoEstadoFinal: textoEstadoFinal,
-            textoDepuracion: textoDepuracion, resumenDeclaraciones: resumenDeclaraciones, cuerpoDecision: cuerpoDecision,
+            textoDepuracion: textoDepuracion, textoReanudar: textoReanudar, sinTexto: sinTexto, resumenDeclaraciones: resumenDeclaraciones, cuerpoDecision: cuerpoDecision,
             errorDeDecision: errorDeDecision, consulta: consulta, mensajeServidor: mensajeServidor, textoPaginas: textoPaginas };
     }
 }());

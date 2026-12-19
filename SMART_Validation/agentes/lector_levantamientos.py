@@ -29,6 +29,8 @@ DECISIONES = ("usa", "no_usa", "incorrecto", "sin_decidir")
 MOTIVO_MIN, MOTIVO_MAX, NOTA_MAX = 5, 200, 300
 LIMITE_MAX, LIMITE_DEFECTO = 200, 100
 MAX_LISTA = 20
+VENCE_EN_CURSO_S = 3600          # un en_curso sin latido (ni un intento al modelo) en una hora se da por colgado
+VENCE_TEXTO_S = 7 * 24 * 3600    # el texto guardado de un levantamiento a medias se borra a los 7 dias
 _RE_ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _RE_CLAVE = re.compile(r"[0-9a-f]{16}", re.ASCII)
 _RE_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f  ]")
@@ -57,7 +59,9 @@ _DDL = """CREATE TABLE IF NOT EXISTS lector_levantamientos (
     creado_por     TEXT NOT NULL,
     creado_en      REAL NOT NULL,
     actualizado_en REAL NOT NULL,
-    terminado_en   REAL
+    terminado_en   REAL,
+    duenio         TEXT,
+    reanudado_por  TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_lector_lev_activo ON lector_levantamientos(project_id, documento_id) WHERE estado IN ('en_cola', 'en_curso');
 CREATE INDEX IF NOT EXISTS idx_lector_lev_doc ON lector_levantamientos(project_id, documento_id, creado_en);
@@ -80,7 +84,8 @@ CREATE TABLE IF NOT EXISTS lector_levantamiento_decisiones (
 
 _COLUMNAS = ("id, project_id, documento_id, clave, huella_texto, paginas, caracteres, modelo, versiones_json, estado, "
              "bloques_total, bloques_hechos, estimado_usd, techo_usd, gastado_usd, cancelar, error_codigo, progreso_json, "
-             "creado_por, creado_en, actualizado_en, terminado_en")
+             "creado_por, creado_en, actualizado_en, terminado_en, duenio, reanudado_por, "
+             "(SELECT COUNT(*) FROM lector_levantamiento_textos t WHERE t.levantamiento_id = lector_levantamientos.id) AS con_texto")
 
 
 class ErrorLevantamiento(Exception):
@@ -101,6 +106,7 @@ def tabla_disponible() -> bool:
 def crear_tablas(db) -> None:
     global _TABLA_OK
     db.executescript(_DDL)   # idempotente; el adaptador de Postgres traduce REAL a DOUBLE PRECISION
+    _asegurar_columnas(db)
     try:
         for t in ("lector_levantamientos", "lector_levantamiento_textos", "lector_levantamiento_decisiones"):
             db.execute(f"SELECT 1 FROM {t} LIMIT 0")   # nombres constantes de arriba
@@ -112,6 +118,26 @@ def crear_tablas(db) -> None:
             db.execute("ROLLBACK")
         except Exception:
             pass
+
+
+def _asegurar_columnas(db) -> None:
+    """Una base creada antes de que existieran `duenio` y `reanudado_por` las recibe aca (aditivo, idempotente)."""
+    for col in ("duenio", "reanudado_por"):
+        try:
+            db.execute(f"SELECT {col} FROM lector_levantamientos LIMIT 0")   # nombres constantes de arriba
+        except Exception:
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
+            try:
+                db.execute(f"ALTER TABLE lector_levantamientos ADD COLUMN {col} TEXT")
+            except Exception as e:
+                print(f"[LECTOR] no se pudo agregar la columna {col} ({type(e).__name__})")
+                try:
+                    db.execute("ROLLBACK")
+                except Exception:
+                    pass
 
 
 def ahora() -> float:
@@ -157,7 +183,7 @@ def borrar_texto(db, levantamiento_id: str) -> None:
 def estimar_total(codigo: str, paginas: list[dict], modelo: str, saldo_usd) -> dict:
     """Estimado y maximo del manual completo (levantamiento por bloques + depuracion). `maximo_usd` es lo mas que puede
     costar de verdad: el techo teorico (dos intentos por bloque) acotado por lo que le queda al proyecto."""
-    lev = ll.estimar(codigo, paginas, modelo)
+    lev = ll.estimar(codigo, paginas, modelo) if paginas else {"bloques": 0, "estimado_usd": 0.0, "techo_usd": 0.0}
     bloques = lev["bloques"]
     largo_dep = min(config.DEPURACION_MAX_CAR, 1100 + 14 * bloques * 260)
     dep = lector_lecturas.costos(ldep.AGENTE, modelo, largo_dep)
@@ -192,7 +218,19 @@ def _fila(f) -> dict:
             "estimado_usd": float(f["estimado_usd"]), "techo_usd": float(f["techo_usd"]), "gastado_usd": float(f["gastado_usd"]),
             "cancelar": bool(int(f["cancelar"])), "error_codigo": f["error_codigo"], "progreso": json.loads(f["progreso_json"]),
             "creado_por": f["creado_por"], "creado_en": float(f["creado_en"]), "actualizado_en": float(f["actualizado_en"]),
-            "terminado_en": None if f["terminado_en"] is None else float(f["terminado_en"])}
+            "terminado_en": None if f["terminado_en"] is None else float(f["terminado_en"]),
+            "duenio": f["duenio"], "reanudado_por": f["reanudado_por"], "con_texto": int(f["con_texto"] or 0) > 0}
+
+
+def usuario_de(lev: dict) -> str:
+    """Quien responde por lo que gasta el trabajador ahora: quien reanudo (si hubo) o quien lo inicio."""
+    return lev.get("reanudado_por") or lev["creado_por"]
+
+
+def gasto_proyecto(db, project_id: str) -> dict:
+    """UNICO punto donde este modulo (y sus rutas) preguntan cuanto lleva gastado el proyecto: {"gastado_usd","reservado_usd"}.
+    Hoy es el libro del lector; para sumar el gasto de otros agentes se cambia solo esta funcion."""
+    return lector_lecturas.gasto(db, project_id)
 
 
 def obtener(db, project_id: str, levantamiento_id: str):
@@ -247,21 +285,34 @@ def crear(db, project_id, documento_id, *, paginas: list[dict], clave: str, huel
         raise ErrorLevantamiento("levantamiento_en_curso", "Ya hay un levantamiento en marcha para este manual.") from None
     db.execute("INSERT INTO lector_levantamiento_textos (levantamiento_id, project_id, paginas_z) VALUES (?, ?, ?)",
                (lev_id, project_id, _comprimir(paginas)))
+    # Un solo texto guardado por manual: el de los levantamientos anteriores (no activos) ya no hace falta.
+    db.execute("DELETE FROM lector_levantamiento_textos WHERE levantamiento_id IN (SELECT id FROM lector_levantamientos "
+               "WHERE project_id = ? AND documento_id = ? AND id <> ? AND estado NOT IN ('en_cola', 'en_curso'))",
+               (project_id, documento_id, lev_id))
     return lev_id
 
 
-def reencolar(db, project_id: str, levantamiento_id: str) -> bool:
+def reencolar(db, project_id: str, levantamiento_id: str, usuario: str | None = None, techo_usd: float | None = None) -> bool:
     """parcial/tope/error -> en_cola (reanudar). False si ya no estaba en ese estado; violacion de unicidad si otro activo."""
     try:
         cur = db.execute(
             "UPDATE lector_levantamientos SET estado = 'en_cola', cancelar = 0, error_codigo = NULL, terminado_en = NULL, "
-            "actualizado_en = ? WHERE id = ? AND project_id = ? AND estado IN ('parcial', 'tope', 'error')",
-            (ahora(), levantamiento_id, project_id))
+            "duenio = NULL, reanudado_por = COALESCE(?, reanudado_por), techo_usd = COALESCE(?, techo_usd), actualizado_en = ? "
+            "WHERE id = ? AND project_id = ? AND estado IN ('parcial', 'tope', 'error') "
+            "AND EXISTS (SELECT 1 FROM lector_levantamiento_textos x WHERE x.levantamiento_id = lector_levantamientos.id)",
+            (usuario, None if techo_usd is None else float(techo_usd), ahora(), levantamiento_id, project_id))
     except Exception as exc:
         if not _es_violacion_unica(exc):
             raise
         raise ErrorLevantamiento("levantamiento_en_curso", "Ya hay un levantamiento en marcha para este manual.") from None
     return cur.rowcount == 1
+
+
+def desencolar(db, project_id: str, levantamiento_id: str) -> bool:
+    """en_cola -> parcial (se deshace un reanudar que no consiguio cupo)."""
+    return db.execute("UPDATE lector_levantamientos SET estado = 'parcial', terminado_en = ?, actualizado_en = ? "
+                      "WHERE id = ? AND project_id = ? AND estado = 'en_cola'",
+                      (ahora(), ahora(), levantamiento_id, project_id)).rowcount == 1
 
 
 def pedir_cancelacion(db, project_id: str, levantamiento_id: str) -> str | None:
@@ -278,58 +329,116 @@ def pedir_cancelacion(db, project_id: str, levantamiento_id: str) -> str | None:
     return None
 
 
-def tomar_siguiente(db):
-    """Pasa el mas viejo en_cola a en_curso si no hay otro en_curso en todo el servidor. Una sola sentencia atomica.
-    Devuelve el levantamiento o None."""
+def vencer_colgados(db, ahora_t: float | None = None) -> list:
+    """Un en_curso cuyo ultimo latido (actualizado_en: cada bloque y cada intento al modelo) es de hace mas de
+    VENCE_EN_CURSO_S se da por colgado: pasa a parcial (codigo 'colgado') y la cola sigue. Devuelve [(id, project_id)]."""
+    t = ahora() if ahora_t is None else ahora_t
+    filas = db.execute("UPDATE lector_levantamientos SET estado = 'parcial', error_codigo = 'colgado', cancelar = 0, duenio = NULL, "
+                       "terminado_en = ?, actualizado_en = ? WHERE estado = 'en_curso' AND actualizado_en < ? "
+                       "RETURNING id, project_id", (t, t, t - VENCE_EN_CURSO_S)).fetchall()
+    return [(f["id"], f["project_id"]) for f in filas]
+
+
+def tomar_siguiente(db, duenio: str | None = None):
+    """Pasa el mas viejo en_cola a en_curso (marcandolo con el token `duenio` del trabajador) si no hay otro en_curso en todo
+    el servidor. Una sola sentencia atomica. Antes libera a los colgados. Devuelve el levantamiento o None."""
     t = ahora()
+    vencer_colgados(db, t)
     f = db.execute(
-        "UPDATE lector_levantamientos SET estado = 'en_curso', actualizado_en = ? WHERE id = ("
+        "UPDATE lector_levantamientos SET estado = 'en_curso', duenio = ?, actualizado_en = ? WHERE id = ("
         "SELECT id FROM lector_levantamientos WHERE estado = 'en_cola' ORDER BY creado_en, id LIMIT 1) "
         "AND estado = 'en_cola' AND NOT EXISTS (SELECT 1 FROM lector_levantamientos WHERE estado = 'en_curso') "
-        "RETURNING id", (t,)).fetchone()
+        "RETURNING id", (duenio, t)).fetchone()
     return None if f is None else obtener_por_id(db, f["id"])
 
 
-def hay_cancelacion(db, levantamiento_id: str) -> bool:
-    f = db.execute("SELECT cancelar FROM lector_levantamientos WHERE id = ?", (levantamiento_id,)).fetchone()
-    return f is not None and bool(int(f["cancelar"]))
+def en_curso_de(db, duenio: str) -> list:
+    """Los en_curso que marco este trabajador (si esta ocioso, son restos de un cierre que fallo)."""
+    return [obtener_por_id(db, f["id"]) for f in db.execute(
+        "SELECT id FROM lector_levantamientos WHERE estado = 'en_curso' AND duenio = ?", (duenio,)).fetchall()]
+
+
+def latido(db, levantamiento_id: str, duenio: str | None = None) -> bool:
+    """Marca que el trabajo sigue vivo (actualizado_en = ahora). False si la fila ya no es del trabajador."""
+    return db.execute("UPDATE lector_levantamientos SET actualizado_en = ? WHERE id = ? AND estado = 'en_curso' "
+                      "AND (? IS NULL OR duenio = ?)", (ahora(), levantamiento_id, duenio, duenio)).rowcount == 1
+
+
+def situacion(db, levantamiento_id: str, duenio: str | None = None) -> str:
+    """'sigo' (hay que seguir), 'cancelar' (la persona lo pidio) o 'perdido' (la fila ya no esta en_curso o ya no es de este
+    trabajador: hay que dejar de gastar y de escribir)."""
+    f = db.execute("SELECT cancelar, estado, duenio FROM lector_levantamientos WHERE id = ?", (levantamiento_id,)).fetchone()
+    if f is None or f["estado"] != "en_curso" or (duenio is not None and f["duenio"] != duenio):
+        return "perdido"
+    return "cancelar" if bool(int(f["cancelar"])) else "sigo"
+
+
+def hay_cancelacion(db, levantamiento_id: str, duenio: str | None = None) -> bool:
+    """True si hay que parar: se pidio cancelar, o la fila ya no esta en_curso (o ya no es de este trabajador)."""
+    return situacion(db, levantamiento_id, duenio) != "sigo"
+
+
+def refrescar_reserva(db, lectura_id: str) -> None:
+    """Una reserva del libro de un trabajo vivo no vence: se renueva su fecha en cada intento al modelo."""
+    db.execute("UPDATE lector_lecturas SET creado_en = ? WHERE id = ? AND estado = 'en_curso'", (ahora(), lectura_id))
 
 
 def guardar_avance(db, levantamiento_id: str, *, bloques_total: int, bloques_hechos: int, gastado_usd: float, progreso: list,
-                   resultado: dict) -> None:
-    db.execute("UPDATE lector_levantamientos SET bloques_total = ?, bloques_hechos = ?, gastado_usd = ?, progreso_json = ?, "
-               "resultado_json = ?, actualizado_en = ? WHERE id = ? AND estado = 'en_curso'",
-               (int(bloques_total), int(bloques_hechos), float(gastado_usd), json.dumps(progreso, ensure_ascii=False),
-                json.dumps(resultado, ensure_ascii=False), ahora(), levantamiento_id))
+                   resultado: dict, duenio: str | None = None) -> bool:
+    """Guarda el avance solo si la fila sigue en_curso (y es de este trabajador). False = hay que dejar de trabajar."""
+    return db.execute(
+        "UPDATE lector_levantamientos SET bloques_total = ?, bloques_hechos = ?, gastado_usd = ?, progreso_json = ?, "
+        "resultado_json = ?, actualizado_en = ? WHERE id = ? AND estado = 'en_curso' AND (? IS NULL OR duenio = ?)",
+        (int(bloques_total), int(bloques_hechos), float(gastado_usd), json.dumps(progreso, ensure_ascii=False),
+         json.dumps(resultado, ensure_ascii=False), ahora(), levantamiento_id, duenio, duenio)).rowcount == 1
 
 
 def finalizar(db, levantamiento_id: str, *, estado: str, error_codigo: str | None, gastado_usd: float,
-              depuracion: dict | None = None) -> bool:
-    """en_curso -> estado final. listo y cancelado borran el texto. False si ya no estaba en_curso."""
+              depuracion: dict | None = None, duenio: str | None = None) -> bool:
+    """en_curso -> estado final. listo y cancelado borran el texto. False si ya no estaba en_curso (o no era de este
+    trabajador)."""
     if estado not in ("listo", "parcial", "tope", "error", "cancelado"):
         raise ValueError("estado")
     t = ahora()
     cur = db.execute(
         "UPDATE lector_levantamientos SET estado = ?, error_codigo = ?, gastado_usd = ?, depuracion_json = COALESCE(?, depuracion_json), "
-        "terminado_en = ?, actualizado_en = ?, cancelar = 0 WHERE id = ? AND estado = 'en_curso'",
+        "terminado_en = ?, actualizado_en = ?, cancelar = 0, duenio = NULL WHERE id = ? AND estado = 'en_curso' "
+        "AND (? IS NULL OR duenio = ?)",
         (estado, error_codigo, float(gastado_usd), None if depuracion is None else json.dumps(depuracion, ensure_ascii=False),
-         t, t, levantamiento_id))
+         t, t, levantamiento_id, duenio, duenio))
     if cur.rowcount == 1 and estado in ("listo", "cancelado"):
         borrar_texto(db, levantamiento_id)
     return cur.rowcount == 1
 
 
 def recuperar_al_arrancar(db) -> list:
-    """Tras un reinicio, lo que quedo en_curso o en_cola pasa a parcial (se puede continuar; no se relanza solo). Las
-    reservas abiertas del libro de ese trabajo se cierran cobrando la reserva entera (el llamado pudo haberse cursado).
-    Devuelve [(id, project_id)] de los levantamientos tocados, para dejar el evento."""
+    """Tras un reinicio, lo que quedo en_curso o en_cola pasa a parcial (se puede continuar; no se relanza solo), salvo lo que
+    ya tenia pedida la cancelacion: eso queda cancelado y se borra su texto. Las reservas abiertas del libro de ese trabajo se
+    cierran cobrando la reserva entera (el llamado pudo haberse cursado). Devuelve [(id, project_id)] de lo tocado."""
     t = ahora()
     tocados = db.execute(
-        "UPDATE lector_levantamientos SET estado = 'parcial', error_codigo = 'reinicio', cancelar = 0, terminado_en = ?, "
-        "actualizado_en = ? WHERE estado IN ('en_curso', 'en_cola') RETURNING id, project_id", (t, t)).fetchall()
+        "UPDATE lector_levantamientos SET estado = CASE WHEN cancelar = 1 THEN 'cancelado' ELSE 'parcial' END, "
+        "error_codigo = CASE WHEN cancelar = 1 THEN NULL ELSE 'reinicio' END, cancelar = 0, duenio = NULL, terminado_en = ?, "
+        "actualizado_en = ? WHERE estado IN ('en_curso', 'en_cola') RETURNING id, project_id, estado", (t, t)).fetchall()
+    for f in tocados:
+        if f["estado"] == "cancelado":
+            borrar_texto(db, f["id"])
     db.execute("UPDATE lector_lecturas SET estado = 'fallida', costo_usd = reserva_usd, terminado_en = ? "
                "WHERE estado = 'en_curso' AND tipo IN ('levantamiento', 'depuracion')", (t,))
     return [(f["id"], f["project_id"]) for f in tocados]
+
+
+def vencer_textos(db, ahora_t: float | None = None) -> list:
+    """Borra el texto guardado de los levantamientos a medias (parcial, tope, error) sin movimiento hace VENCE_TEXTO_S: ya no
+    se pueden continuar (hay que empezar de nuevo con el PDF). Los marca con el codigo 'sin_texto'. Devuelve [(id, project_id)]."""
+    t = ahora() if ahora_t is None else ahora_t
+    filas = db.execute(
+        "UPDATE lector_levantamientos SET error_codigo = 'sin_texto' WHERE estado IN ('parcial', 'tope', 'error') "
+        "AND actualizado_en < ? AND EXISTS (SELECT 1 FROM lector_levantamiento_textos x WHERE x.levantamiento_id = "
+        "lector_levantamientos.id) RETURNING id, project_id", (t - VENCE_TEXTO_S,)).fetchall()
+    for f in filas:
+        borrar_texto(db, f["id"])
+    return [(f["id"], f["project_id"]) for f in filas]
 
 
 # ── Resultado ─────────────────────────────────────────────────────────────
@@ -407,10 +516,34 @@ def guardar_decision(db, project_id: str, levantamiento_id: str, datos: dict, us
         (levantamiento_id, project_id, datos["clave"], datos["decision"], datos["motivo"], datos["nota"], usuario, ahora()))
 
 
+def decisiones_efectivas(res: dict, decs: dict):
+    """Las decisiones tal como valen sobre los items que se muestran. Si la depuracion absorbio items repetidos en otro, la
+    decision del absorbido pasa al que lo absorbe cuando este no tiene una. Si el que absorbe ya tenia una distinta, vale la
+    suya y se avisa. Devuelve (decisiones, avisos[{clave, nombre}]); no escribe nada."""
+    dep = res.get("depuracion") or {}
+    absorbidos = dep.get("absorbidos") if dep.get("resultado") == "depurado" else None
+    if not absorbidos:
+        return decs, []
+    ef, avisos = dict(decs), []
+    nombres = {i["clave"]: i["nombre"] for i in dep.get("items") or [] if "clave" in i}
+    for clave_abs, clave_sobrev in absorbidos.items():
+        d = decs.get(clave_abs)
+        if d is None or clave_sobrev not in nombres:
+            continue
+        propia = decs.get(clave_sobrev)
+        if propia is None and clave_sobrev not in ef:
+            ef[clave_sobrev] = {**d, "heredada": True}
+        elif (propia or ef[clave_sobrev])["decision"] != d["decision"]:
+            if not any(a["clave"] == clave_sobrev for a in avisos):
+                avisos.append({"clave": clave_sobrev, "nombre": nombres[clave_sobrev]})
+    return ef, avisos
+
+
 def vista_resultado(res: dict, decs: dict, *, tipo=None, modulo=None, decision=None, desde=0, limite=LIMITE_DEFECTO) -> dict:
     """Pagina de items (en orden de pagina) segun los filtros, con la decision de cada uno, y lo que la pantalla necesita
     aparte: conteos, modulos, declaraciones con sus items, cobertura y alertas. Los filtros no alteran el orden."""
     items = items_de(res)
+    decs, avisos = decisiones_efectivas(res, decs)
     por_clave = {i["id"]: i for i in items}
     conteos = {"tipo": {}, "modulo": {}, "decision": {"usa": 0, "no_usa": 0, "incorrecto": 0, "sin_decidir": 0}}
     for i in items:
@@ -432,7 +565,7 @@ def vista_resultado(res: dict, decs: dict, *, tipo=None, modulo=None, decision=N
     for tema, v in ((dep.get("declaraciones") if dep.get("resultado") == "depurado" else None) or {}).items():
         if not isinstance(v, dict):
             continue
-        decl[tema] = {"rotulo": v.get("rotulo"), "estado": v.get("estado"),
+        decl[tema] = {"rotulo": v.get("rotulo"), "estado": v.get("estado"), "confirmar": bool(v.get("confirmar")),
                       "items": [{"id": x, "clave": por_clave[x]["clave"], "nombre": por_clave[x]["nombre"],
                                  "pagina": por_clave[x]["pagina"]} for x in (v.get("ids") or []) if x in por_clave]}
     r = res.get("resultado") or {}
@@ -443,4 +576,4 @@ def vista_resultado(res: dict, decs: dict, *, tipo=None, modulo=None, decision=N
             "depuracion": {"resultado": dep.get("resultado"), "error": dep.get("error"),
                            "agrupados": dep.get("agrupados")} if dep else None,
             "cobertura": r.get("cobertura"), "alertas": r.get("alertas") or [], "descartados": r.get("descartados") or {},
-            "citas_incompletas": r.get("citas_incompletas", 0)}
+            "citas_incompletas": r.get("citas_incompletas", 0), "avisos_decision": avisos}

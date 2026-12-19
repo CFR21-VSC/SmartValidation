@@ -23,7 +23,7 @@ from _lector_ayudas import doc as _doc, marcador, pag, cuerpo_de
 from _permisos_helper import sembrar_usuario
 from agentes import lector_entrada as lent, lector_levantamiento as ll, lector_levantamientos as lv, lector_lecturas as llec
 from test_hallazgos_servidor import Srv
-from test_lector_rutas import SECRET, auditoria, documento_listo, nuevo, pedir, sql
+from test_lector_rutas import SECRET, auditoria, documento_listo, nuevo, pedir, sql, ses
 
 CANARIO = "CANARIO-LEVANTAR-5531"
 MODELO = "claude-sonnet-5-5"
@@ -68,7 +68,8 @@ def _servidor(guion, **env):
     ruta = Path(d) / "guion.json"
     ruta.write_text(json.dumps(guion), encoding="utf-8")
     base = {"AGENTES_HABILITADOS": "1", "LECTOR_HABILITADO": "1", "LECTOR_LEVANTAR_HABILITADO": "1",
-            "LECTOR_REDUCIR_POR_MIN": "1000", "LECTOR_IA_POR_MIN": "1000", "ANTHROPIC_API_KEY": "", "AGENTES_GUION": str(ruta)}
+            "LECTOR_REDUCIR_POR_MIN": "1000", "LECTOR_IA_POR_MIN": "1000", "ANTHROPIC_API_KEY": "", "AGENTES_GUION": str(ruta),
+            "AI_DAILY_LIMIT_PER_USER": "10000", "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000"}
     base.update(env)
     s = Srv(d, AUTH_SECRET_KEY=SECRET, **base)
     s.guion_ruta, s.env = ruta, base
@@ -157,6 +158,18 @@ def esperar(s, pid, lid, finales=("listo", "parcial", "tope", "error", "cancelad
             return j
         time.sleep(0.15)
     raise AssertionError("el levantamiento no termino a tiempo")
+
+
+def reanudar(s, pid, lid, confirmo="auto", usuario="adm_a"):
+    """Reanudar como lo hace la pantalla: primero sin confirmar (el servidor responde lo que falta y su maximo), despues con
+    ese maximo confirmado."""
+    url = ruta(pid, f"levantamientos/{lid}/reanudar")
+    if confirmo == "auto":
+        r = pedir(s, usuario, "POST", url)
+        if r.status_code != 409 or r.json().get("reason") != "falta_confirmar":
+            return r
+        confirmo = r.json()["estimado"]["maximo_usd"]
+    return pedir(s, usuario, "POST", url, json={"confirmo_maximo_usd": confirmo})
 
 
 def preparar(s, paginas=3):
@@ -252,6 +265,8 @@ def test_decisiones_con_motivo_obligatorio_quien_y_cuando(srv):
     assert pedir(srv, "adm_a", "POST", url, json={"clave": clave, "decision": "sin_decidir"}).json()["decididos"] == 0
     detalles = " ".join(a["detail"] for a in auditoria(srv, pid) if a["action"] == "lector_levantamiento_decision")
     assert "No usa esta" not in detalles and "El cliente no usa" not in detalles and "Ver con calidad" not in detalles and clave in detalles
+    # B3: el evento lleva el valor anterior y el nuevo (solo codigos)
+    assert f"{clave} de sin_decidir a no_usa" in detalles and f"{clave} de no_usa a usa" in detalles and f"{clave} de usa a sin_decidir" in detalles
 
 
 def test_exportar_csv_protegido_contra_formulas(srv_formulas):
@@ -411,8 +426,14 @@ def test_error_a_mitad_parcial_y_reanudar_desde_el_primer_bloque_no_leido(srv_er
     assert "limite" not in fin["error"]["mensaje"].lower() or True
     assert fin["puede"]["continuar"] is True
     s.guion_ruta.write_text(json.dumps([bloque(2), bloque(3), DEP]), encoding="utf-8")
-    r = pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar"))
+    r0 = pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar"))       # M1: sin confirmar no arranca
+    assert r0.status_code == 409 and r0.json()["reason"] == "falta_confirmar" and r0.json()["estimado"]["bloques"] == 2
+    assert estado(s, pid, lid).json()["levantamiento"]["estado"] == "parcial"
+    r1 = reanudar(s, pid, lid, confirmo=r0.json()["estimado"]["maximo_usd"] + 1.0)
+    assert r1.status_code == 409 and r1.json()["reason"] == "estimado_cambio"
+    r = reanudar(s, pid, lid)
     assert r.status_code == 202, r.text
+    assert r.json()["levantamiento"]["reanudado_por"] == "adm_a"                          # B1
     fin = esperar(s, pid, lid)
     assert fin["estado"] == "listo" and fin["bloques_hechos"] == 3
     res = resultado(s, pid, lid).json()
@@ -510,3 +531,82 @@ def test_el_listado_de_levantamientos_y_filtro_por_documento(srv):
     assert [x["id"] for x in lista] == [lid] and "items" not in lista[0]
     assert pedir(srv, "adm_a", "GET", ruta(pid, f"levantamientos?documento={doc}")).json()["levantamientos"][0]["id"] == lid
     assert pedir(srv, "adm_a", "GET", ruta(pid, "levantamientos?documento=zz")).status_code == 400
+
+
+# ------------------------------------------------------------------ correcciones de la revision
+def _crudo(s, metodo, url, **kw):
+    """Como `pedir`, pero deja pasar un 429 que no es el limite por IP (aca se prueba justamente el cupo)."""
+    return ses(s, "adm_a").request(metodo, s.base + url, timeout=60, **kw)
+
+
+def _pedidos_de_cupo(s, usuario="adm_a"):
+    dia = time.strftime("%Y-%m-%d", time.gmtime())
+    f = sql(s, "SELECT n FROM usage_counters WHERE period = ? AND counter_key = ?", (dia, f"ai:user:{usuario}"))
+    return f[0]["n"] if f else 0
+
+
+@pytest.fixture(scope="module")
+def srv_cupo():
+    yield from _fixture([bloque(1), {"_error": "limite", "tokens_entrada": 100, "tokens_salida": 10}], AI_DAILY_LIMIT_PER_USER="4")
+
+
+def test_A1_iniciar_y_reanudar_descuentan_el_cupo_por_bloque_y_dan_429_si_no_alcanza(srv_cupo):
+    s = srv_cupo
+    pid, doc = preparar(s)
+    # 3 bloques + la depuracion = 4 generaciones: justo el cupo diario del usuario (4)
+    r = iniciar(s, pid, doc)
+    assert r.status_code == 202, r.text
+    lid = r.json()["levantamiento"]["id"]
+    assert _pedidos_de_cupo(s) == 4
+    fin = esperar(s, pid, lid)
+    assert fin["estado"] == "parcial"
+    # otro manual: ya no queda cupo -> 429 y el levantamiento no queda en marcha
+    pid2, doc2 = preparar(s)
+    e2 = estimar(s, pid2, doc2).json()
+    r2 = _crudo(s, "POST", ruta(pid2, f"documentos/{doc2}/levantar"), json={**cuerpo_lev(), "confirmo_maximo_usd": e2["maximo_usd"]})
+    assert r2.status_code == 429 and r2.json()["reason"] == "tope_generaciones", r2.text
+    assert sql(s, "SELECT estado FROM lector_levantamientos WHERE project_id = ?", (pid2,))[0]["estado"] == "cancelado"
+    assert sql(s, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE project_id = ?", (pid2,))[0]["n"] == 0
+    assert _pedidos_de_cupo(s) == 4                                         # el rechazo no gasta cupo
+    # reanudar necesita 2 bloques + depuracion = 3 mas: tampoco alcanza
+    e3 = pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar")).json()["estimado"]
+    r3 = _crudo(s, "POST", ruta(pid, f"levantamientos/{lid}/reanudar"), json={"confirmo_maximo_usd": e3["maximo_usd"]})
+    assert r3.status_code == 429 and r3.json()["reason"] == "tope_generaciones", r3.text
+    assert estado(s, pid, lid).json()["levantamiento"]["estado"] == "parcial"      # se deshizo: sigue parcial
+    assert _pedidos_de_cupo(s) == 4
+
+
+def test_B6_un_parcial_sin_texto_no_es_continuable_y_permite_empezar_de_nuevo(srv_error):
+    s = srv_error
+    pid, doc, lid = correr(s)
+    fin = esperar(s, pid, lid)
+    assert fin["estado"] == "parcial" and fin["puede"]["continuar"] is True and fin["con_texto"] is True
+    # iniciar el mismo texto con un parcial que tiene texto: hay_parcial
+    assert iniciar(s, pid, doc).json()["reason"] == "hay_parcial"
+    sql_exec = __import__("sqlite3").connect(s.db_path, timeout=10)
+    try:
+        sql_exec.execute("DELETE FROM lector_levantamiento_textos WHERE levantamiento_id = ?", (lid,))
+        sql_exec.execute("UPDATE lector_levantamientos SET error_codigo = 'sin_texto' WHERE id = ?", (lid,))
+        sql_exec.commit()
+    finally:
+        sql_exec.close()
+    est = estado(s, pid, lid).json()["levantamiento"]
+    assert est["puede"]["continuar"] is False and est["con_texto"] is False
+    assert "empezar de nuevo" in est["error"]["mensaje"]
+    r = reanudar(s, pid, lid)
+    assert r.status_code == 409 and r.json()["reason"] == "sin_texto"
+    r2 = iniciar(s, pid, doc)
+    assert r2.status_code == 202, r2.text                                   # se puede empezar de nuevo
+    esperar(s, pid, r2.json()["levantamiento"]["id"])
+    s.guion_ruta.write_text(json.dumps([bloque(1), {"_error": "limite"}]), encoding="utf-8")
+
+
+def test_M1_reanudar_con_maximo_de_menos_o_sin_saldo_no_arranca(srv_error):
+    s = srv_error
+    pid, doc, lid = correr(s)
+    esperar(s, pid, lid)
+    r = pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar"), json={"confirmo_maximo_usd": "mucho"})
+    assert r.status_code == 400
+    r = pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar"), json={"otra": 1})
+    assert r.status_code == 400
+    assert estado(s, pid, lid).json()["levantamiento"]["estado"] == "parcial"

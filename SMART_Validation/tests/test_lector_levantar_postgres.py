@@ -56,13 +56,24 @@ def _doc(s, pid, codigo, paginas=3):
     return r.json()["documento"]["id"]
 
 
+def _con_espera(f):
+    """El servidor atiende dos cuerpos a la vez y limita por minuto: un 429 «ocupado» o «limite» se reintenta (no cuenta como respuesta)."""
+    for _ in range(60):
+        r = f()
+        if r.status_code == 429 and r.json().get("reason") in ("ocupado", "limite"):
+            time.sleep(0.3 if r.json()["reason"] == "ocupado" else 4.0)    # «limite»: ventana de un minuto del servidor
+            continue
+        return r
+    return r
+
+
 def _iniciar(s, pid, doc):
     c = cuerpo_lev()
-    e = requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/levantar/estimar", json=c, timeout=120)
+    e = _con_espera(lambda: requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/levantar/estimar", json=c, timeout=120))
     if e.status_code != 200:
         return e.status_code, e.json()
     c["confirmo_maximo_usd"] = e.json()["maximo_usd"]
-    r = requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/levantar", json=c, timeout=120)
+    r = _con_espera(lambda: requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/levantar", json=c, timeout=120))
     return r.status_code, r.json()
 
 
@@ -98,8 +109,8 @@ def test_inicios_simultaneos_del_mismo_manual_solo_uno_arranca(srv_lev, url_base
     estados = sorted(e for e, _ in res)
     assert estados.count(202) == 1, res
     for e, j in res:
-        if e != 202:
-            assert e == 409 and j.get("reason") in ("levantamiento_en_curso", "reutilizado"), (e, j)
+        if e != 202:       # los demas: 409 «ya hay uno en marcha», o 200 «reutilizado» si el primero ya termino
+            assert (e == 409 and j.get("reason") in ("levantamiento_en_curso", "hay_parcial")) or (e == 200 and j.get("reutilizado")), (e, j)
     _esperar_fin(pg, pid)
     assert pg.uno("SELECT COUNT(*) AS n FROM lector_levantamientos WHERE project_id = ?", (pid,))["n"] == 1
 

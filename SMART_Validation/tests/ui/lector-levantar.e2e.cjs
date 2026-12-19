@@ -128,6 +128,7 @@ const DEP = { repetidos: [], modulos: [{ nombre: 'Muestras', ids: ['L-001', 'L-0
     const nombres = await p.evaluate(() => Array.from(document.querySelectorAll('.lv-item')).map((e) => e.querySelector('.lv-item-nombre').firstChild.textContent));
     ok(JSON.stringify(nombres) === JSON.stringify(['Registro de muestras', 'Requisitos del servidor', 'Roles de usuario', 'Intercambio de archivos']), 'ítems en orden de página (' + nombres.join(' | ') + ')');
     ok(/Qué no encontró Reedi en el manual/.test(await txt(p, '.lv-falto-titulo') || '') && /No se encontró en lo levantado: Frecuencia del respaldo\. Confirmalo en el manual antes de citarlo\./.test(await txt(p, '.lv-vacios') || ''), 'cuadro «Qué no encontró Reedi» con el aviso de confirmar en el manual');
+    ok(/A confirmar/.test(await p.evaluate(() => { const d = document.querySelector('.lv-donde'); if (d) d.open = true; return d ? d.textContent : ''; })), 'lo declarado muestra «A confirmar»');
     ok(/Sin respuesta de Reedi \(no significa que falten en el manual\)/.test(await txt(p, '.lv-mudos') || ''), '«sin respuesta» separado de «no encontró»');
     ok(/Decididos: 0 de 4/.test(await txt(p, '.lv-contador') || ''), 'contador de decididos');
     ok(await p.locator('.lv-item').first().locator('blockquote').innerText().then((t) => /^p\. 5: Permite registrar/.test(t)), 'cada ítem muestra su cita con la página');
