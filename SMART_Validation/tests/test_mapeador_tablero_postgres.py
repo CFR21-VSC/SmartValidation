@@ -51,7 +51,8 @@ def _ruta(s, pid, resto=""):
     return f"{s.base}/api/projects/{pid}/mapeador" + resto
 
 
-def _turno(s, pid, rev, texto=TEXTO1):
+def _turno(s, pid, rev, texto=None):
+    texto = TEXTO1 if texto is None else texto      # TEXTO1 solo se importa cuando hay base de prueba
     for _ in range(20):
         r = requests.post(_ruta(s, pid, "/turno"), json={"rev": rev, "turno_id": uuid.uuid4().hex, "texto": texto}, timeout=120)
         try:

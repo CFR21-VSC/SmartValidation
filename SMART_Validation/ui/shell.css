@@ -19,7 +19,7 @@ body { overflow: hidden; }
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--sv-e-4);
+  gap: var(--sv-e-3);   /* el menú del proyecto tiene 9 secciones: tiene que entrar en 720 px de alto */
   padding: var(--sv-e-4) var(--sv-e-3);
   background: var(--sv-marino);
   color: var(--sv-sobre-marino);
@@ -45,7 +45,7 @@ body { overflow: hidden; }
 .sv-nav__item {
   display: flex;
   align-items: center;
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 var(--sv-e-3);
   border-radius: var(--sv-radio);
   color: var(--sv-sobre-marino);
