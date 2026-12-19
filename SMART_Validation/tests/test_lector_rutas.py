@@ -481,7 +481,7 @@ def test_el_texto_del_manual_no_queda_en_ningun_lado(srv_canario):
 def test_el_estado_del_panel_informa_el_lector(srv):
     pid = nuevo(srv)
     e = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
-    assert e["lector"] == {"permitido": True, "lectura_habilitada": True}
+    assert e["lector"] == {"permitido": True, "lectura_habilitada": True, "levantar_habilitado": True}
     e = pedir(srv, "ana_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
     assert "lector" not in e and e["permitido"] is False
 

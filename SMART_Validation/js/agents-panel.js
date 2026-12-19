@@ -601,6 +601,12 @@
         c.appendChild(boton('Leer un manual', 'ap-btn-lector', function () {
             if (window.LectorManual && typeof window.LectorManual.abrir === 'function') window.LectorManual.abrir(proyectoActivo(), faltaDescripcion(estado) && lecturaHabilitada(estado) ? { objetivo: 'descripcion' } : undefined);
         }));
+        // REEDI-PANTALLA: «Levantar el manual» solo se ofrece si el servidor lo informa habilitado (sin el dato, no se promete nada).
+        if (estado && estado.lector && estado.lector.levantar_habilitado === true && lecturaHabilitada(estado)) {
+            c.appendChild(boton('Levantar el manual', 'ap-btn-levantar', function () {
+                if (window.LectorLevantar && typeof window.LectorLevantar.abrir === 'function') window.LectorLevantar.abrir(proyectoActivo());
+            }));
+        }
         const docsEstado = lector.pid === proyectoActivo() ? lector.docs : null;
         return bloqueAgente(LECTOR, estadoDeLector(docsEstado), [c], 'ap-bloque-lector');
     }
