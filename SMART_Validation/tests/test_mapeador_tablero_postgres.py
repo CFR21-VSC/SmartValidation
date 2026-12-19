@@ -208,7 +208,7 @@ def test_tablero_excel_emite_audita_y_verifica(srv, pg):
     assert r.status_code == 200, r.text[:300]
     assert r.content[:2] == b"PK"
     sha = hashlib.sha256(r.content).hexdigest()
-    assert r.headers.get("X-Tablero-Sha256") == sha or r.headers.get("X-Tablero-Sha256")
+    assert r.headers.get("X-Tablero-Sha256") == sha
     ev = pg.todos("SELECT detail FROM audit_events WHERE project_id = ? AND action = 'tablero_excel_emitido'", (pid,))
     assert len(ev) == 1
     v = requests.get(f"{srv.base}/api/projects/{pid}/tablero-excel/verificar", params={"sha256": r.headers["X-Tablero-Sha256"]}, timeout=60)
