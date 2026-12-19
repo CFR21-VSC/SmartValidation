@@ -1,0 +1,15 @@
+{
+  "_nota": "tema (lista cerrada del contrato del modelo) -> norma y punto del catalogo normativo (solo normas confirmadas) y grupo del requisito no funcional en el URS. La revisa Federico antes de liberar.",
+  "control_acceso":        {"norma": "ar-anmat-4159-anexo6", "punto": "12", "grupo": "Seguridad y control de acceso"},
+  "contrasenas":           {"norma": "ar-anmat-4159-anexo6", "punto": "12", "grupo": "Seguridad y control de acceso"},
+  "sesion":                {"norma": "ar-anmat-4159-anexo6", "punto": "12", "grupo": "Seguridad y control de acceso"},
+  "segregacion_funciones": {"norma": "ar-anmat-4159-anexo6", "punto": "12", "grupo": "Seguridad y control de acceso"},
+  "cifrado_transmision":   {"norma": "ar-anmat-4159-anexo6", "punto": "12", "grupo": "Seguridad y control de acceso"},
+  "auditoria":             {"norma": "ar-anmat-4159-anexo6", "punto": "9",  "grupo": "Compliance regulatorio — Audit trail"},
+  "firma_electronica":     {"norma": "ar-anmat-4159-anexo6", "punto": "14", "grupo": "Compliance regulatorio — Firma electrónica"},
+  "integridad_datos":      {"norma": "ar-anmat-4159-anexo6", "punto": "5",  "grupo": "Integridad de datos"},
+  "validacion_entrada":    {"norma": "ar-anmat-4159-anexo6", "punto": "6",  "grupo": "Integridad de datos"},
+  "respaldo_restauracion": {"norma": "ar-anmat-4159-anexo6", "punto": "7.2", "grupo": "Backup y recuperación"},
+  "disponibilidad":        {"norma": "ar-anmat-4159-anexo6", "punto": "16", "grupo": "Disponibilidad y continuidad"},
+  "desempeno":             {"norma": "ar-anmat-4159-anexo6", "punto": "4",  "grupo": "Desempeño"}
+}

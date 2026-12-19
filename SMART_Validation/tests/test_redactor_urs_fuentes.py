@@ -209,6 +209,7 @@ def test_item_y_declaraciones_con_ref_de_documento_y_decision_efectiva():
     assert it["ref"] == "aaaaaaaa:aaaa000000000001" and it["decision"] == "usa" and it["seccion"] == "4.2" and it["pagina"] == 3
     assert it["citas"] == [{"pagina": 3, "cita": "Cita de Alta de muestras en el manual."}]
     assert man["declaraciones"] == {"roles_perfiles": ["aaaaaaaa:aaaa000000000001"]}
+    assert man["titulo"] == "Titulo" and man["version"] is None and man["codigo"] == "MAN-LIMS-001"
 
 
 def test_funciones_del_mapa_se_resuelven_a_refs_y_las_huerfanas_avisan():

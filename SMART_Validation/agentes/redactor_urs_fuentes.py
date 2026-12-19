@@ -182,7 +182,8 @@ def items_por_documento(db, project_id: str) -> list:
                 if refs:
                     decl[tema] = refs
         salida.append({"documento_id": doc["id"], "codigo": doc["codigo"], "sigla": sigla_de_codigo(doc["codigo"]),
-                       "levantamiento_id": lev["id"], "items": items, "declaraciones": decl})
+                       "titulo": doc["titulo"], "version": doc["version"], "levantamiento_id": lev["id"],
+                       "items": items, "declaraciones": decl})
     return salida
 
 
