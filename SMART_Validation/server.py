@@ -1800,6 +1800,16 @@ _RE_PROJ_LECTOR_SELECCION = re.compile(r'^/api/projects/([^/]+)/lector/documento
 _RE_PROJ_LECTOR_PROPONER = re.compile(r'^/api/projects/([^/]+)/lector/documentos/([^/]+)/proponer-descripcion$')
 _RE_PROJ_LECTOR_LECTURA = re.compile(r'^/api/projects/([^/]+)/lector/lecturas/([^/]+)$')
 _RE_PROJ_LECTOR_ACEPTAR = re.compile(r'^/api/projects/([^/]+)/lector/lecturas/([^/]+)/aceptar-descripcion$')
+# REEDI-PANTALLA: patrones de «Levantar el manual» (los mismos de lector_levantar_rutas.py)
+_RE_LEV_ESTIMAR = _lev_rutas.RE_ESTIMAR
+_RE_LEV_INICIAR = _lev_rutas.RE_INICIAR
+_RE_LEV_LISTA = _lev_rutas.RE_LISTA
+_RE_LEV_UNO = _lev_rutas.RE_UNO
+_RE_LEV_CANCELAR = _lev_rutas.RE_CANCELAR
+_RE_LEV_REANUDAR = _lev_rutas.RE_REANUDAR
+_RE_LEV_RESULTADO = _lev_rutas.RE_RESULTADO
+_RE_LEV_DECISIONES = _lev_rutas.RE_DECISIONES
+_RE_LEV_EXPORTAR = _lev_rutas.RE_EXPORTAR
 _RE_PROJ_MAPEADOR = re.compile(r'^/api/projects/([^/]+)/mapeador(?:/([a-z0-9.]+))?$')  # MAPEADOR
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
@@ -10809,8 +10819,18 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
         if m:
             return self._api_project_borrado_previo(m.group(1), user)
         # REEDI-PANTALLA: «Levantar el manual» (rutas en lector_levantar_rutas.py)
-        if _lev_rutas.despachar(self, sys.modules[__name__], "GET", path, user):
-            return
+        m = _RE_LEV_LISTA.match(path)
+        if m:
+            return _lev_rutas.listar(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_UNO.match(path)
+        if m:
+            return _lev_rutas.estado(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_RESULTADO.match(path)
+        if m:
+            return _lev_rutas.resultado(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_EXPORTAR.match(path)
+        if m:
+            return _lev_rutas.exportar(self, sys.modules[__name__], user, *m.groups())
         m = _RE_PROJ_LECTOR_DOCS.match(path)
         if m:
             return self._api_lector_documentos_listar(m.group(1), user)
@@ -11036,8 +11056,21 @@ class SyncHandler(_mp_rutas.MapeadorRutas, BaseHTTPRequestHandler):  # MAPEADOR:
         if m:
             return self._api_ficha_guardar(m.group(1), user)
         # REEDI-PANTALLA: «Levantar el manual» (rutas en lector_levantar_rutas.py)
-        if _lev_rutas.despachar(self, sys.modules[__name__], "POST", path, user):
-            return
+        m = _RE_LEV_ESTIMAR.match(path)
+        if m:
+            return _lev_rutas.estimar(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_INICIAR.match(path)
+        if m:
+            return _lev_rutas.iniciar(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_CANCELAR.match(path)
+        if m:
+            return _lev_rutas.cancelar(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_REANUDAR.match(path)
+        if m:
+            return _lev_rutas.reanudar(self, sys.modules[__name__], user, *m.groups())
+        m = _RE_LEV_DECISIONES.match(path)
+        if m:
+            return _lev_rutas.decidir(self, sys.modules[__name__], user, *m.groups())
         m = _RE_PROJ_LECTOR_DOCS.match(path)
         if m:
             return self._api_lector_documento_alta(m.group(1), user)

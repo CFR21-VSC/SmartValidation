@@ -279,6 +279,25 @@ _f("R56w", "GET", "re:_RE_PROJ_LECTOR_LECTURA", "accion", "/api/projects/{P}/lec
    esperado=_ESP_CONSENT)
 _f("R56x", "POST", "re:_RE_PROJ_LECTOR_ACEPTAR", "accion", "/api/projects/{P}/lector/lecturas/" + "0" * 32 + "/aceptar-descripcion",
    None, {}, esperado=_ESP_CONSENT)
+# Levantar el manual (Reedi, REEDI-PANTALLA): las mismas condiciones que el lector (usar_ia, acceso, editar_ficha) y, despues,
+# el interruptor LECTOR_LEVANTAR_HABILITADO (503 si esta apagado: no cuenta como rechazo de permiso).
+_LV = "/api/projects/{P}/lector/"
+_f("R56y1", "GET", "re:_RE_LEV_LISTA", "accion", _LV + "levantamientos", None, esperado=_ESP_CONSENT)
+_f("R56y2", "GET", "re:_RE_LEV_UNO", "accion", _LV + "levantamientos/" + "0" * 32, None, esperado=_ESP_CONSENT)
+_f("R56y3", "GET", "re:_RE_LEV_RESULTADO", "accion", _LV + "levantamientos/" + "0" * 32 + "/resultado", None, esperado=_ESP_CONSENT)
+_f("R56y4", "GET", "re:_RE_LEV_EXPORTAR", "accion", _LV + "levantamientos/" + "0" * 32 + "/exportar", None, esperado=_ESP_CONSENT)
+_f("R56z1", "POST", "re:_RE_LEV_ESTIMAR", "accion", _LV + "documentos/" + "0" * 32 + "/levantar/estimar", None, {}, esperado=_ESP_CONSENT)
+_f("R56z2", "POST", "re:_RE_LEV_INICIAR", "accion", _LV + "documentos/" + "0" * 32 + "/levantar", None, {}, esperado=_ESP_CONSENT)
+_f("R56z3", "POST", "re:_RE_LEV_CANCELAR", "accion", _LV + "levantamientos/" + "0" * 32 + "/cancelar", None, {}, esperado=_ESP_CONSENT)
+_f("R56z4", "POST", "re:_RE_LEV_REANUDAR", "accion", _LV + "levantamientos/" + "0" * 32 + "/reanudar", None, {}, esperado=_ESP_CONSENT)
+_f("R56z5", "POST", "re:_RE_LEV_DECISIONES", "accion", _LV + "levantamientos/" + "0" * 32 + "/decisiones", None, {}, esperado=_ESP_CONSENT)
+# Mapi (mapeador): leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha (como el lector).
+_f("R56m1", "GET", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador", "ver_ficha")
+_f("R56m2", "POST", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador/turno", None, {}, esperado=_ESP_CONSENT)
+# Tablero Excel: exportar_proyecto (se decide antes de leer nada).
+_f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "exportar_proyecto")
+_f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,
+   "exportar_proyecto")
 _f("R57", "POST", "re:_RE_PROJ_FOLDER", "accion", "/api/projects/{P}/folder", "escribir_documentos",
    {"path": "no-existe-zz"})
 _f("R58", "POST", "re:_RE_PROJ_FOLDER_IMPORT", "accion", "/api/projects/{P}/folder-import", "escribir_documentos", {})
