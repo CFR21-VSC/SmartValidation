@@ -62,6 +62,7 @@ const MAPA_ESPERADO = {
   "btnCargarSesion": "Cargar sesión",
   "btnGuardarSesion": "Guardar sesión",
   "btnExportarAex": "Exportar AEX (suite)",
+  "btnTableroExcel": "Tablero de trazabilidad (Excel)",
   "btnActualizarInforme": "Actualizar Informe desde ejecución",
   "btnExportarPDF": "Exportar informe (PDF)",
   "btnExportarExcel": "Exportar Excel",
