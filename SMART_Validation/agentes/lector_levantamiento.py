@@ -14,7 +14,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, versiones
 from .lector_entrada import normalizar_linea
 
 AGENTE = "lector_levantamiento"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-LEV-INS-0.2", "L-LEV-VER-0.2"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "L-LEV-INS-0.3", "L-LEV-VER-0.3"
 TIPOS = ("requisitos_sistema", "funciones", "respaldo_restauracion", "accesos_roles")
 ROTULOS = {"requisitos_sistema": "Requerimientos del sistema", "funciones": "Funciones del sistema",
            "respaldo_restauracion": "Respaldo y restauración", "accesos_roles": "Sectores, permisos, roles y perfiles"}
@@ -63,10 +63,11 @@ def esquema_salida() -> dict:
         "properties": {
             "items": {"type": "array", "items": {
                 "type": "object",
+                # Las citas van ANTES del detalle: el modelo copia primero la prueba y después escribe lo que ella dice.
                 "properties": {"tipo": {"type": "string", "enum": list(TIPOS)}, "seccion": {"type": "string"},
-                               "nombre": {"type": "string"}, "detalle": {"type": "string"},
-                               "citas": {"type": "array", "items": cita}},
-                "required": ["tipo", "seccion", "nombre", "detalle", "citas"], "additionalProperties": False}},
+                               "citas": {"type": "array", "items": cita},
+                               "nombre": {"type": "string"}, "detalle": {"type": "string"}},
+                "required": ["tipo", "seccion", "citas", "nombre", "detalle"], "additionalProperties": False}},
             "alertas": {"type": "array", "items": cita},
         },
         "required": ["items", "alertas"], "additionalProperties": False,
@@ -125,6 +126,41 @@ def _limpio(t, minimo: int, maximo: int) -> str | None:
     return t if minimo <= len(t) <= maximo else None
 
 
+_FIN_ORACION = ".;:!?"
+_VINETAS = "\u25cf\u2022\u25aa\u25e6\u2023\u2043"
+
+
+def completar_cita(cita: str, visible: str, norm: str) -> str:
+    """Si la cita quedó cortada en un salto de línea (termina sin cierre de oración), la extiende con el texto literal
+    que sigue en la página hasta el fin de la oración o la próxima viñeta, sin pasar de config.CITA_MAX. `visible` es el
+    texto saneado de la página en una sola línea y `norm` el mismo texto normalizado. Ante cualquier duda no toca nada."""
+    if len(norm) != len(visible) or not cita or cita[-1] in _FIN_ORACION:
+        return cita
+    n = ld._norm(cita)
+    i = norm.find(n)
+    if i == -1 or norm.find(n, i + 1) != -1:
+        return cita      # ausente o ambigua: no se adivina cuál es
+    fin = i + len(n)
+    tope = min(len(visible), i + config.CITA_MAX)
+    j = fin
+    def cierra(k):       # un signo de cierre seguido de espacio o del final (no el punto de «0.96»)
+        return visible[k] in _FIN_ORACION and (k + 1 == len(visible) or visible[k + 1] == " ")
+    while j < tope and not cierra(j) and visible[j] not in _VINETAS:
+        j += 1
+    if j >= len(visible):
+        nuevo_fin = len(visible)                     # la página termina ahí
+    elif j < tope and visible[j] in _VINETAS:
+        nuevo_fin = j                                # empieza otra viñeta
+    elif j < tope:
+        nuevo_fin = j + 1                            # cierre de oración (incluye el signo)
+    else:
+        return cita                                  # no hay cierre dentro del largo permitido
+    extendida = visible[i:nuevo_fin].strip()
+    if nuevo_fin <= fin or len(extendida) > config.CITA_MAX or ld._cita(extendida, 0, {0: norm}):
+        return cita
+    return extendida
+
+
 def verificar(texto, paginas: list[dict], previos: str = "") -> dict:
     """Valida la forma y comprueba cada cita contra el texto saneado de su página. `previos` es el texto normalizado de los
     bloques anteriores (para aceptar una sección que viene de un bloque previo)."""
@@ -136,7 +172,8 @@ def verificar(texto, paginas: list[dict], previos: str = "") -> dict:
     if (not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA or not isinstance(crudo["items"], list)
             or not isinstance(crudo["alertas"], list)):
         return vacio
-    textos = {p["n"]: ld._norm(ld._sanear(p["texto"])) for p in ld._paginas_validas(paginas)}
+    planos = {p["n"]: " ".join(ld._sanear(p["texto"]).split()) for p in ld._paginas_validas(paginas)}
+    textos = {n: ld._norm(t) for n, t in planos.items()}
     visible = previos + "\n" + "\n".join(textos.values())
     descartados: dict = {}
     incompletas = 0
@@ -167,11 +204,12 @@ def verificar(texto, paginas: list[dict], previos: str = "") -> dict:
                     or ld._cita(c["cita"], c["pagina"], textos)):
                 perdio = True
                 continue
-            clave = (c["pagina"], ld._norm(c["cita"]))
+            completa = completar_cita(normalizar_linea(c["cita"]), planos[c["pagina"]], textos[c["pagina"]])
+            clave = (c["pagina"], ld._norm(completa))
             if clave in vistas:
                 continue   # la misma cita dos veces no suma ni cuenta como perdida
             vistas.add(clave)
-            validas.append({"pagina": c["pagina"], "cita": normalizar_linea(c["cita"]),
+            validas.append({"pagina": c["pagina"], "cita": completa,
                             "pos": textos[c["pagina"]].find(clave[1])})
         if not validas:
             descartar("sin_cita_valida")

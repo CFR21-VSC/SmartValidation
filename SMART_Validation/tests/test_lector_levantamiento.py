@@ -274,3 +274,38 @@ def test_el_texto_del_manual_no_aparece_en_errores():
     p = ProveedorSimulado([{"_error": "otro"}])
     r = ll.levantar("MAN-LIMS", [pag(1, f"El sistema permite {CANARIO} hacer cosas")], p)
     assert CANARIO not in json.dumps(r["error"]) and CANARIO not in json.dumps(r["cobertura"])
+
+
+# ── Cita cortada en el salto de línea ──────────────────────────────────────
+
+def _plano(t):
+    from agentes import lector_descripcion as ld
+    v = " ".join(ld._sanear(t).split())
+    return v, ld._norm(v)
+
+
+def test_completar_cita_extiende_hasta_la_vineta_siguiente_o_el_punto():
+    from agentes import lector_levantamiento as lev
+    v, n = _plano("\u25cf Importar datos de proyectos desde\nformularios Excel\n\u25cf Editar normas de\nlaboratorio\n"
+                  "El ajuste da un valor de\n0.96 en la tabla. Otra frase distinta.")
+    assert lev.completar_cita("\u25cf Importar datos de proyectos desde", v, n) == "\u25cf Importar datos de proyectos desde formularios Excel"
+    assert lev.completar_cita("El ajuste da un valor de", v, n) == "El ajuste da un valor de 0.96 en la tabla."
+
+
+def test_completar_cita_no_toca_la_completa_la_ambigua_ni_la_que_no_cierra():
+    from agentes import lector_levantamiento as lev
+    v, n = _plano("Una frase entera y cerrada. La palabra clave aparece y la palabra clave aparece otra vez sin fin " + "x " * 150)
+    assert lev.completar_cita("Una frase entera y cerrada.", v, n) == "Una frase entera y cerrada."
+    assert lev.completar_cita("la palabra clave aparece", v, n) == "la palabra clave aparece"
+    assert lev.completar_cita("aparece otra vez sin fin", v, n) == "aparece otra vez sin fin"
+
+
+def test_verificar_devuelve_la_cita_completada_y_literal():
+    import json
+    from agentes import lector_levantamiento as lev
+    paginas = [{"n": 1, "texto": "Funciones\n\u25cf Importar datos de proyectos desde\nformularios Excel\n\u25cf Otra cosa del menu\n"}]
+    crudo = {"items": [{"tipo": "funciones", "seccion": "", "nombre": "Importar proyectos",
+                        "detalle": "Permite importar datos de proyectos desde formularios Excel.",
+                        "citas": [{"pagina": 1, "cita": "\u25cf Importar datos de proyectos desde"}]}], "alertas": []}
+    r = lev.verificar(json.dumps(crudo), paginas)
+    assert r["items"][0]["citas"][0]["cita"] == "\u25cf Importar datos de proyectos desde formularios Excel"
