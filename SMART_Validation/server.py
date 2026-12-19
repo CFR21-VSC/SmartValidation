@@ -44,7 +44,8 @@ from urllib.parse import urlparse, parse_qs, quote
 import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
-from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
+import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
 
 try:
@@ -435,6 +436,7 @@ def _db_init():
     _ag_lector_docs.crear_tabla(db)  # documentos del lector de manuales (idempotente; SQLite y PostgreSQL)
     _ag_lector_lect.crear_tabla(db)  # lecturas de Reedi y reservas del tope de gasto (hija de documentos y proyectos)
     _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
+    _ag_lector_lev.crear_tablas(db)  # REEDI-PANTALLA: levantamientos del manual, su texto mientras se puede continuar y las decisiones
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
 
@@ -5653,11 +5655,15 @@ class SyncHandler(BaseHTTPRequestHandler):
                                     ("ultimo proyecto", "user_last_project"),
                                     ("dictamenes confirmados", "dictamen_confirmaciones"),
                                     ("revisiones de la ficha", "ficha_revisiones"),
+                                    ("decisiones del levantamiento", "lector_levantamiento_decisiones"),   # REEDI-PANTALLA
+                                    ("textos del levantamiento", "lector_levantamiento_textos"),
+                                    ("levantamientos del lector", "lector_levantamientos"),
                                     ("lecturas del lector", "lector_lecturas"),
                                     ("selecciones del lector", "lector_selecciones"),
                                     ("manuales del lector", "lector_documentos"),
                                     ("corridas de agentes", "agent_runs")):
-                if ((tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible())
+                if ((tabla.startswith("lector_levantamiento") and not _ag_lector_lev.tabla_disponible())   # REEDI-PANTALLA
+                        or (tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible())
                         or (tabla == "lector_lecturas" and not _ag_lector_lect.tabla_disponible())
                         or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())):
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
@@ -7733,7 +7739,10 @@ class SyncHandler(BaseHTTPRequestHandler):
                 resp["topes"] = {"por_minuto": _MAX_AI_PER_MIN, "por_usuario_dia": _AI_DAILY_LIMIT_PER_USER}
                 resp["lector"] = {"permitido": autorizado(db, user, "editar_ficha", proj_id),
                                   "lectura_habilitada": bool(config_agentes.lector_habilitado(config._IS_PROD))
-                                  and self._lector_tablas_ok()}
+                                  and self._lector_tablas_ok(),
+                                  "levantar_habilitado": bool(config_agentes.lector_habilitado(config._IS_PROD))   # REEDI-PANTALLA
+                                  and bool(config_agentes.lector_levantar_habilitado(config._IS_PROD))
+                                  and self._lector_tablas_ok() and _ag_lector_lev.tabla_disponible()}
         except Exception as e:
             print(f"[AGENTES] Error al armar el estado: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": "Error interno al leer el estado de los agentes."})
@@ -8298,6 +8307,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             motivo = None
         p_entrada, p_salida = config_agentes.MODELOS[modelo]
         return {"encendido": encendido, "habilitada": habilitada, "modelo": modelo, "tope_usd": tope,
+                "levantar_habilitado": habilitada and bool(config_agentes.lector_levantar_habilitado(config._IS_PROD)) and _ag_lector_lev.tabla_disponible(),   # REEDI-PANTALLA
                 "gastado_usd": g["gastado_usd"], "reservado_usd": g["reservado_usd"], "saldo_usd": saldo,
                 "estimacion": {"car_por_token": config_agentes.CAR_POR_TOKEN_ESTIMADO,
                                "tokens_sistema": config_agentes.TOKENS_SISTEMA_ESTIMADO,
@@ -10763,6 +10773,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_BORRADO_PREVIO.match(path)
         if m:
             return self._api_project_borrado_previo(m.group(1), user)
+        # REEDI-PANTALLA: «Levantar el manual» (rutas en lector_levantar_rutas.py)
+        if _lev_rutas.despachar(self, sys.modules[__name__], "GET", path, user):
+            return
         m = _RE_PROJ_LECTOR_DOCS.match(path)
         if m:
             return self._api_lector_documentos_listar(m.group(1), user)
@@ -10984,6 +10997,9 @@ class SyncHandler(BaseHTTPRequestHandler):
         m = _RE_PROJ_FICHA.match(path)
         if m:
             return self._api_ficha_guardar(m.group(1), user)
+        # REEDI-PANTALLA: «Levantar el manual» (rutas en lector_levantar_rutas.py)
+        if _lev_rutas.despachar(self, sys.modules[__name__], "POST", path, user):
+            return
         m = _RE_PROJ_LECTOR_DOCS.match(path)
         if m:
             return self._api_lector_documento_alta(m.group(1), user)
@@ -11984,6 +12000,7 @@ def main():
         _migrate_to_unified_users()
         _bootstrap_superadmin()
         _migrar_accesos_explicitos(_get_db())   # despues de marcar al superadministrador (no recibe filas)
+        _lev_rutas.al_arrancar(_get_db(), sys.modules[__name__])   # REEDI-PANTALLA: lo que quedo a medias pasa a parcial
         db = _get_db()
         n_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
         if _dba.USE_PG:
