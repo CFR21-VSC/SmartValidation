@@ -38,8 +38,8 @@ export function seccionesProyecto(sesion) {
   if (!sesion) return [];
   if (esSuper(sesion)) return ['ficha', 'accesos'];
   switch (sesion.role) {
-    case 'admin': return ['ficha', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
-    case 'analyst': return ['ficha', 'ejecucion', 'reporte'];
+    case 'admin': return ['ficha', 'mapa', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
+    case 'analyst': return ['ficha', 'mapa', 'ejecucion', 'reporte'];
     case 'auditor': return ['reporte'];
     default: return [];
   }

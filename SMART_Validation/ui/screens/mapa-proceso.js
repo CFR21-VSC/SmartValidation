@@ -1,0 +1,325 @@
+// Pantalla «Mapa del proceso» (Mapi): conversacion a la izquierda, mapa (diagrama, tabla, huecos) a la derecha.
+// Todo dato entra como nodo de texto. Los permisos y el estado que llegan del servidor solo se muestran: el servidor decide.
+// La conversacion vive solo en la memoria de la pagina: nada de lo que escribe la persona se guarda en el navegador.
+import { el, vaciar } from '../dom.js';
+import { api } from '../api.js';
+import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
+import { dibujar } from '../mapa-diagrama.js';
+import {
+  NOMBRE_CAMPO, MOTIVOS_NO, mensajeDeError, textoOrigen, tonoOrigen, etiquetaHueco, resumenHuecos, fraseSalidas, textoDato,
+  formatoUsd, idDeTurno
+} from '../mapa-logica.js';
+
+const PRIMERA = 'Contame qué proceso querés mapear y con qué paso empieza. Con tus palabras alcanza: yo te voy preguntando lo que falte.';
+
+export async function renderMapaProceso(ctx) {
+  const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador';
+  const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
+  const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Mapa del proceso');
+  const acciones = el('div', { class: 'sv-cabecera__acciones' });
+  const aviso = el('div', { class: 'sv-aviso', role: 'status', hidden: true });
+  const cuerpo = el('div', { class: 'sv-mapa' });
+  vaciar(ctx.vista);
+  ctx.vista.append(
+    el('div', { class: 'sv-cabecera' },
+      el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')), acciones),
+    aviso, cuerpo);
+
+  const S = { datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false };
+
+  function avisar(texto, tipo) {
+    aviso.className = 'sv-aviso' + (tipo ? ' sv-aviso--' + tipo : '');
+    aviso.textContent = texto || '';
+    aviso.hidden = !texto;
+  }
+
+  async function llamar(ruta, cuerpoPedido) {
+    try {
+      const r = await api(base + '/' + ruta, { metodo: 'POST', cuerpo: { rev: S.datos.rev, ...cuerpoPedido }, limiteMs: 150000, senal: ctx.senal });
+      if (!vivo()) return null;
+      if (r.mapa) { S.datos.rev = r.rev; S.datos.mapa = r.mapa; S.datos.huecos = r.huecos; }
+      if (r.auditoria_pendiente) avisar('Se guardó, pero el registro de auditoría quedó pendiente. Avisale a quien administra el servidor.', 'atencion');
+      return r;
+    } catch (e) {
+      if (!vivo()) return null;
+      if (e.estado === 409 && e.datos && (e.datos.reason === 'conflicto_rev' || e.datos.reason === 'turno_en_curso')) await recargar();
+      throw new Error(mensajeDeError(e));
+    }
+  }
+
+  async function recargar() {
+    S.datos = await api(base, { senal: ctx.senal });
+    if (!vivo()) return;
+    dibujarTodo();
+  }
+
+  function permiteEditar() {
+    return !!(S.datos.puede_editar && S.datos.motor.habilitado);
+  }
+
+  // ── conversacion ────────────────────────────────────────────────────────────────────────────────────────
+  function panelChat() {
+    const d = S.datos, m = d.mapa;
+    const lista = el('ol', { class: 'sv-mapa-chat__lista', 'aria-live': 'polite' });
+    const inicial = m.pasos.length === 0 ? PRIMERA : null;
+    if (inicial) lista.appendChild(burbuja('mapi', inicial));
+    for (const x of S.mensajes) lista.appendChild(burbuja(x.de, x.texto));
+    if (m.pregunta_abierta && !S.mensajes.some((x) => x.de === 'mapi' && x.texto === m.pregunta_abierta.texto)) {
+      lista.appendChild(burbuja('mapi', m.pregunta_abierta.texto));
+    }
+    const caja = el('textarea', { class: 'sv-campo', rows: 3, maxlength: d.limites.respuesta, 'aria-label': 'Tu respuesta' });
+    const enviar = el('button', { type: 'button', class: 'sv-btn sv-btn--primario' }, 'Enviar');
+    const deshacer = el('button', { type: 'button', class: 'sv-btn sv-btn--discreto' }, 'Deshacer el último turno');
+    const opciones = el('div', { class: 'sv-mapa-chat__opciones' });
+    const puede = permiteEditar() && m.estado !== 'cerrado' && !d.turno_en_curso;
+    const abierta = m.pregunta_abierta;
+    if (puede && abierta && abierta.opciones) {
+      abierta.opciones.forEach((txt, i) => opciones.appendChild(
+        el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => responder({ opcion: i }, txt) } }, txt)));
+    }
+    enviar.addEventListener('click', () => {
+      const t = caja.value.trim();
+      if (t) responder({ texto: t }, t);
+    });
+    deshacer.addEventListener('click', async () => {
+      await accion(async () => { await llamar('deshacer', {}); S.mensajes.push({ de: 'mapi', texto: 'Deshice el último turno.' }); });
+    });
+    for (const b of [caja, enviar]) b.disabled = !puede || S.ocupado;
+    deshacer.hidden = !(permiteEditar() && d.puede_deshacer) || S.ocupado;
+    const motivo = d.motor.motivo_no;
+    return el('section', { class: 'sv-mapa-chat', 'aria-labelledby': 'sv-mapa-chat-t' },
+      el('h2', { id: 'sv-mapa-chat-t', class: 'sv-mapa__subtitulo' }, 'Conversación con ' + d.motor.nombre_agente),
+      motivo ? el('p', { class: 'sv-aviso sv-aviso--atencion' }, MOTIVOS_NO[motivo] || 'Por ahora no se puede conversar con el agente.') : null,
+      !d.puede_editar ? el('p', { class: 'sv-sub' }, 'Tu rol puede ver el mapa pero no modificarlo.') : null,
+      m.estado === 'cerrado' ? el('p', { class: 'sv-sub' }, 'El mapa está cerrado. Reabrilo para seguir conversando.') : null,
+      lista, opciones,
+      el('div', { class: 'sv-mapa-chat__entrada' }, caja, el('div', { class: 'sv-mapa-chat__botones' }, enviar, deshacer)),
+      el('p', { class: 'sv-sub' }, 'Costo estimado por respuesta: ' + formatoUsd(d.estimado_usd) + '. Saldo del proyecto para agentes: '
+        + formatoUsd(d.motor.saldo_usd) + ' de ' + formatoUsd(d.motor.tope_usd) + '. Turno ' + Math.min(m.turnos + 1, d.limites.turnos)
+        + ' de ' + d.limites.turnos + '.'),
+      el('p', { class: 'sv-sub' }, 'Mapi propone y ordena; lo que no dijiste vos queda marcado como «propuesto» hasta que lo confirmes.'));
+  }
+
+  function burbuja(de, texto) {
+    return el('li', { class: 'sv-mapa-burbuja sv-mapa-burbuja--' + de },
+      el('span', { class: 'sv-mapa-burbuja__quien' }, de === 'mapi' ? S.datos.motor.nombre_agente : 'Vos'), el('p', null, texto));
+  }
+
+  async function accion(fn) {
+    if (S.ocupado) return;
+    S.ocupado = true;
+    avisar('');
+    dibujarTodo();
+    try { await fn(); } catch (e) { avisar(e.message, 'error'); }
+    S.ocupado = false;
+    if (vivo()) dibujarTodo();
+  }
+
+  async function responder(parte, textoVisible) {
+    await accion(async () => {
+      S.mensajes.push({ de: 'persona', texto: textoVisible });
+      let r;
+      try {
+        r = await llamar('turno', { turno_id: idDeTurno(), ...parte });
+      } catch (e) { S.mensajes.pop(); throw e; }
+      if (!r) return;
+      if (r.resumen_para_confirmar) S.mensajes.push({ de: 'mapi', texto: r.resumen_para_confirmar });
+      if (r.pregunta) S.mensajes.push({ de: 'mapi', texto: r.pregunta.texto });
+      else S.mensajes.push({ de: 'mapi', texto: 'Por ahora no tengo más preguntas. Revisá el mapa y confirmá los pasos.' });
+      const n = Object.values(r.descartadas || {}).reduce((a, b) => a + b, 0);
+      if (n || r.degradadas) avisar((n ? n + ' cambio(s) propuestos por Mapi no se aplicaron por no cumplir las reglas. ' : '')
+        + (r.degradadas ? r.degradadas + ' dato(s) quedaron como «propuestos» porque no se pudo comprobar de dónde salieron.' : ''), 'atencion');
+    });
+  }
+
+  // ── mapa ────────────────────────────────────────────────────────────────────────────────────────────────
+  function panelMapa() {
+    const d = S.datos;
+    const pestanas = [['diagrama', 'Diagrama'], ['tabla', 'Tabla de 5 columnas'], ['huecos', 'Huecos (' + d.huecos.filter((h) => h.bloqueante).length + ')']];
+    const barra = el('div', { class: 'sv-mapa__pestanas', role: 'tablist' }, pestanas.map(([k, t]) => el('button', {
+      type: 'button', role: 'tab', class: 'sv-mapa__pestana', 'aria-selected': S.pestana === k ? 'true' : 'false',
+      on: { click: () => { S.pestana = k; dibujarTodo(); } } }, t)));
+    let vista;
+    if (d.mapa.pasos.length === 0) vista = el('p', { class: 'sv-sub' }, 'Todavía no hay pasos. Empezá contándole a ' + d.motor.nombre_agente + ' el proceso, o agregá un paso a mano.');
+    else if (S.pestana === 'diagrama') vista = el('div', { class: 'sv-mapa__diagrama' }, dibujar(d.mapa, (id) => { S.elegido = id; dibujarTodo(); }),
+      leyenda());
+    else if (S.pestana === 'tabla') vista = tabla();
+    else vista = listaHuecos();
+    return el('section', { class: 'sv-mapa-derecha', 'aria-labelledby': 'sv-mapa-der-t' },
+      el('h2', { id: 'sv-mapa-der-t', class: 'sv-mapa__subtitulo' }, 'Mapa'),
+      el('p', { class: 'sv-sub' }, resumenHuecos(d.huecos) + (d.mapa.estado === 'cerrado' ? ' · Mapa cerrado (revisión ' + d.rev + ')' : ' · Revisión ' + d.rev)),
+      barraAcciones(), barra, vista, detalle());
+  }
+
+  function leyenda() {
+    return el('ul', { class: 'sv-mapa-leyenda' },
+      el('li', null, el('span', { class: 'sv-mapa-leyenda__muestra sv-mapa-leyenda__muestra--dentro' }), 'En el sistema'),
+      el('li', null, el('span', { class: 'sv-mapa-leyenda__muestra sv-mapa-leyenda__muestra--fuera' }), 'Fuera del sistema (papel, planilla, otro sistema)'),
+      el('li', null, el('span', { class: 'sv-mapa-leyenda__muestra sv-mapa-leyenda__muestra--rombo' }), 'Decisión'),
+      el('li', null, el('span', { class: 'sv-mapa-leyenda__muestra sv-mapa-leyenda__muestra--propuesto' }), 'Tiene algo propuesto sin confirmar'),
+      el('li', null, el('span', { class: 'sv-mapa-leyenda__muestra sv-mapa-leyenda__muestra--confirmado' }), 'Paso confirmado'));
+  }
+
+  function enlaceDescarga(texto, ruta) {
+    return el('a', { class: 'sv-btn sv-btn--discreto', href: base + '/' + ruta, download: '' }, texto);
+  }
+
+  function barraAcciones() {
+    const d = S.datos, edita = permiteEditar() && !S.ocupado;
+    const agregar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: !edita || d.mapa.estado === 'cerrado',
+      on: { click: () => dialogoPaso(null) } }, 'Agregar paso');
+    const cerrar = d.mapa.estado === 'cerrado'
+      ? el('button', { type: 'button', class: 'sv-btn', disabled: !edita, on: { click: () => accion(async () => { await llamar('reabrir', {}); }) } }, 'Reabrir el mapa')
+      : el('button', { type: 'button', class: 'sv-btn sv-btn--primario', disabled: !edita || d.huecos.some((h) => h.bloqueante),
+        title: d.huecos.some((h) => h.bloqueante) ? 'Hay huecos que impiden cerrar' : null,
+        on: { click: () => accion(async () => { await llamar('cerrar', {}); }) } }, 'Cerrar el mapa');
+    return el('div', { class: 'sv-mapa__acciones' }, agregar, cerrar,
+      enlaceDescarga('Descargar tabla (CSV)', 'tabla.csv'), enlaceDescarga('Para agentes (CSV)', 'contrato.csv'),
+      el('a', { class: 'sv-btn sv-btn--discreto', href: base + '/contrato', target: '_blank', rel: 'noopener' }, 'Para agentes (JSON)'));
+  }
+
+  function tabla() {
+    const d = S.datos;
+    const cab = ['Paso', 'Proceso', 'Quién', 'Dónde', 'Dato', 'Decisión', 'Estado'];
+    const celda = (campo, texto) => el('td', null, texto || el('span', { class: 'sv-mapa-vacio' }, 'falta'),
+      campo && campo.o ? el('div', { class: 'sv-mapa-origen sv-mapa-origen--' + tonoOrigen(campo.o) }, textoOrigen(campo.o)) : null);
+    return el('div', { class: 'sv-mapa__tabla' }, el('table', { class: 'sv-tabla' },
+      el('thead', null, el('tr', null, cab.map((c) => el('th', { scope: 'col' }, c)))),
+      el('tbody', null, d.mapa.pasos.map((p) => el('tr', { class: S.elegido === p.id ? 'sv-tabla__destacada' : null },
+        el('th', { scope: 'row' }, el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', on: { click: () => { S.elegido = p.id; dibujarTodo(); } } }, p.id)),
+        celda(p.proceso, p.proceso.v),
+        celda(p.quien, p.quien.v),
+        celda(p.donde, p.donde.v ? p.donde.v + (p.donde.fuera ? ' (fuera del sistema)' : '') : null),
+        celda(p.dato, textoDato(p)),
+        el('td', null, p.decision ? fraseSalidas(p) : el('span', { class: 'sv-sub' }, '—')),
+        el('td', null, p.estado === 'confirmado' ? 'Confirmado' : 'Sin confirmar', p.fin ? ' · Final' : '', d.mapa.inicio === p.id ? ' · Inicio' : ''))))));
+  }
+
+  function listaHuecos() {
+    const hs = S.datos.huecos;
+    if (!hs.length) return el('p', { class: 'sv-aviso sv-aviso--bien' }, 'No falta nada.');
+    return el('ul', { class: 'sv-mapa__huecos' }, hs.map((h) => el('li', { class: 'sv-mapa-hueco sv-mapa-hueco--' + (h.bloqueante ? 'falta' : 'aviso') },
+      el('strong', null, etiquetaHueco(h) + ': '), h.texto, h.paso ? el('button', { type: 'button', class: 'sv-btn sv-btn--discreto',
+        on: { click: () => { S.elegido = h.paso; dibujarTodo(); } } }, 'Ver ' + h.paso) : null)));
+  }
+
+  // ── detalle de un paso ───────────────────────────────────────────────────────────────────────────────────
+  function detalle() {
+    const p = S.datos.mapa.pasos.find((x) => x.id === S.elegido);
+    if (!p) return null;
+    const edita = permiteEditar() && !S.ocupado && S.datos.mapa.estado !== 'cerrado';
+    const filas = ['proceso', 'quien', 'donde', 'dato'].map((c) => el('div', { class: 'sv-mapa-detalle__fila' },
+      el('dt', null, NOMBRE_CAMPO[c]), el('dd', null,
+        el('div', null, (c === 'dato' ? textoDato(p) : c === 'donde' && p.donde.v ? p.donde.v + (p.donde.fuera ? ' (fuera del sistema)' : '') : p[c].v) || el('span', { class: 'sv-mapa-vacio' }, 'falta')),
+        el('div', { class: 'sv-mapa-origen sv-mapa-origen--' + tonoOrigen(p[c].o) }, textoOrigen(p[c].o)))));
+    filas.push(el('div', { class: 'sv-mapa-detalle__fila' }, el('dt', null, NOMBRE_CAMPO.decision),
+      el('dd', null, p.decision ? fraseSalidas(p) : el('span', { class: 'sv-sub' }, 'En este paso no se decide nada'),
+        p.decision ? el('div', { class: 'sv-mapa-origen sv-mapa-origen--' + tonoOrigen(p.decision.pregunta.o) }, textoOrigen(p.decision.pregunta.o)) : null)));
+    const boton = (txt, fn, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--secundario'), disabled: !edita, on: { click: fn } }, txt);
+    const ed = (ops) => accion(async () => { await llamar('editar', { operaciones: ops }); });
+    const conf = (a) => accion(async () => { await llamar('confirmar', { paso: p.id, accion: a }); });
+    const hayPropuestos = S.datos.huecos.some((h) => h.paso === p.id && h.tipo === 'propuesto_sin_confirmar');
+    return el('section', { class: 'sv-mapa-detalle', 'aria-label': 'Paso ' + p.id },
+      el('h3', { class: 'sv-mapa__subtitulo' }, 'Paso ' + p.id + (p.estado === 'confirmado' ? ' · confirmado por ' + (p.confirmado_por || 'una persona') : ' · sin confirmar')),
+      el('dl', { class: 'sv-mapa-detalle__lista' }, filas),
+      p.funciones.length ? el('p', { class: 'sv-sub' }, 'Funciones del manual vinculadas: ' + p.funciones.map((f) => f.id).join(', ')) : null,
+      el('div', { class: 'sv-mapa__acciones' },
+        boton('Editar', () => dialogoPaso(p)),
+        boton(p.decision ? 'Editar la decisión' : 'Agregar una decisión', () => dialogoDecision(p)),
+        hayPropuestos ? boton('Confirmar lo propuesto', () => conf('campos'), 'sv-btn--primario') : null,
+        p.estado === 'confirmado' ? boton('Reabrir el paso', () => conf('reabrir')) : boton('Confirmar el paso', () => conf('paso'), hayPropuestos ? 'sv-btn--secundario' : 'sv-btn--primario'),
+        boton('Marcar como inicio', () => ed([{ op: 'marcar_inicio', paso: p.id }])),
+        p.decision ? null : boton(p.fin ? 'Ya es un final' : 'Marcar como final', () => ed([{ op: 'marcar_fin', paso: p.id }])),
+        boton('Quitar el paso', () => abrirDialogo(ctx.vista, { titulo: 'Quitar el paso ' + p.id, intro: 'Se quitan también sus conexiones con los otros pasos.',
+          campos: [], textoOk: 'Quitar', peligro: true, alEnviar: async () => { await llamar('editar', { operaciones: [{ op: 'quitar_paso', paso: p.id }] }); S.elegido = null; dibujarTodo(); } }), 'sv-btn--peligro')));
+  }
+
+  function selectPasos(excluir, vacio) {
+    const s = el('select', { class: 'sv-campo' }, el('option', { value: '' }, vacio));
+    for (const p of S.datos.mapa.pasos) if (p.id !== excluir) s.appendChild(el('option', { value: p.id }, p.id + ' · ' + (p.proceso.v || '').slice(0, 40)));
+    return s;
+  }
+
+  function dialogoPaso(p) {
+    const f = (v, max) => el('input', { class: 'sv-campo', type: 'text', maxlength: max || 200, value: v || '' });
+    const proceso = f(p && p.proceso.v), quien = f(p && p.quien.v), donde = f(p && p.donde.v), dato = f(p && p.dato.v);
+    const fuera = el('input', { type: 'checkbox' });
+    fuera.checked = !!(p && p.donde.fuera);
+    const accionDato = el('select', { class: 'sv-campo' }, el('option', { value: '' }, 'Sin aclarar'),
+      [['entra', 'Entra'], ['crea', 'Se crea'], ['modifica', 'Se modifica'], ['sale', 'Sale']].map(([v, t]) => el('option', { value: v }, t)));
+    accionDato.value = (p && p.dato.accion) || '';
+    const despues = p ? null : selectPasos(null, 'Al principio / sin paso anterior');
+    return abrirDialogo(ctx.vista, {
+      titulo: p ? 'Editar el paso ' + p.id : 'Agregar un paso',
+      intro: 'Lo que escribas acá queda como «cargado a mano». Quién es un rol o sector, nunca el nombre de una persona.',
+      campos: [campoEtiquetado('Qué se hace', proceso), campoEtiquetado('Quién (rol o sector)', quien), campoEtiquetado('Dónde (sistema, módulo o pantalla)', donde),
+        el('label', { class: 'sv-etiqueta' }, fuera, ' Se hace fuera del sistema (papel, planilla, otro sistema)'),
+        campoEtiquetado('Dato (qué entra, se crea, se modifica o sale)', dato), campoEtiquetado('Qué pasa con el dato', accionDato),
+        despues ? campoEtiquetado('Viene después de', despues) : null],
+      textoOk: 'Guardar', primerCampo: proceso,
+      validar: () => (proceso.value.trim() ? null : 'Escribí qué se hace en este paso.'),
+      alEnviar: async () => {
+        const ops = [];
+        const val = (x) => x.value.trim();
+        if (!p) {
+          ops.push({ op: 'agregar_paso', paso: 'nuevo', valor: val(proceso), despues_de: despues.value || null });
+          if (val(quien)) ops.push({ op: 'modificar_paso', paso: 'nuevo', campo: 'quien', valor: val(quien) });
+          if (val(donde)) ops.push({ op: 'modificar_paso', paso: 'nuevo', campo: 'donde', valor: val(donde), fuera_sistema: fuera.checked });
+          if (val(dato)) ops.push({ op: 'modificar_paso', paso: 'nuevo', campo: 'dato', valor: val(dato), accion_dato: accionDato.value || null });
+        } else {
+          if (val(proceso) !== (p.proceso.v || '')) ops.push({ op: 'modificar_paso', paso: p.id, campo: 'proceso', valor: val(proceso) });
+          if (val(quien) && val(quien) !== (p.quien.v || '')) ops.push({ op: 'modificar_paso', paso: p.id, campo: 'quien', valor: val(quien) });
+          if (val(donde) && (val(donde) !== (p.donde.v || '') || fuera.checked !== !!p.donde.fuera)) ops.push({ op: 'modificar_paso', paso: p.id, campo: 'donde', valor: val(donde), fuera_sistema: fuera.checked });
+          if (val(dato) && (val(dato) !== (p.dato.v || '') || (accionDato.value || null) !== (p.dato.accion || null))) ops.push({ op: 'modificar_paso', paso: p.id, campo: 'dato', valor: val(dato), accion_dato: accionDato.value || null });
+        }
+        if (!ops.length) return;
+        const r = await llamar('editar', { operaciones: ops });
+        if (r && r.descartadas && Object.keys(r.descartadas).length) avisar('Algunos cambios no se aplicaron: revisá que quién sea un rol o sector.', 'atencion');
+        dibujarTodo();
+      }
+    });
+  }
+
+  function dialogoDecision(p) {
+    const pregunta = el('input', { class: 'sv-campo', type: 'text', maxlength: 200, value: p.decision ? p.decision.pregunta.v : '' });
+    const filas = [];
+    for (let i = 0; i < 4; i++) {
+      const s0 = p.decision && p.decision.salidas[i];
+      const et = el('input', { class: 'sv-campo', type: 'text', maxlength: 80, value: s0 ? s0.etiqueta : '' });
+      const dest = selectPasos(p.id, 'Todavía no sé a qué paso lleva');
+      if (s0 && s0.destino) dest.value = s0.destino;
+      filas.push({ et, dest });
+    }
+    return abrirDialogo(ctx.vista, {
+      titulo: 'Decisión del paso ' + p.id,
+      intro: 'Escribí la pregunta y al menos dos salidas posibles (por ejemplo «Sí» y «No»), y a qué paso lleva cada una.',
+      campos: [campoEtiquetado('Pregunta que se decide', pregunta),
+        ...filas.map((f, i) => el('div', { class: 'sv-mapa-salida' }, campoEtiquetado('Salida ' + (i + 1), f.et), campoEtiquetado('Lleva al paso', f.dest)))],
+      textoOk: 'Guardar la decisión', primerCampo: pregunta,
+      validar: () => (!pregunta.value.trim() ? 'Escribí la pregunta.' : filas.filter((f) => f.et.value.trim()).length < 2 ? 'Hacen falta al menos dos salidas.' : null),
+      alEnviar: async () => {
+        const salidas = filas.filter((f) => f.et.value.trim()).map((f) => ({ etiqueta: f.et.value.trim(), destino: f.dest.value || null }));
+        await llamar('editar', { operaciones: [{ op: 'marcar_decision', paso: p.id, valor: pregunta.value.trim(), salidas }] });
+        dibujarTodo();
+      }
+    });
+  }
+
+  // ── armado ──────────────────────────────────────────────────────────────────────────────────────────────
+  function dibujarTodo() {
+    if (!vivo()) return;
+    vaciar(cuerpo);
+    cuerpo.append(panelChat(), panelMapa());
+  }
+
+  try {
+    S.datos = await api(base, { senal: ctx.senal });
+  } catch (e) {
+    if (!vivo()) return titulo;
+    cuerpo.appendChild(el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, mensajeDeError(e)));
+    return titulo;
+  }
+  if (!vivo()) return titulo;
+  dibujarTodo();
+  return titulo;
+}

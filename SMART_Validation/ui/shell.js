@@ -16,11 +16,12 @@ import { renderReporteEjecuciones } from './screens/reporte-ejecuciones.js';
 import { renderDocumentos } from './screens/documentos.js';
 import { renderResumen } from './screens/resumen.js';
 import { renderFicha } from './screens/ficha.js';
+import { renderMapaProceso } from './screens/mapa-proceso.js';   // MAPEADOR
 import { etiquetaRol, puede, seccionesProyecto, seccionInicialProyecto, navegacionGeneral, accionesClasicas } from './permisos.js';
 
 const TITULOS_ADMIN = { usuarios: 'Usuarios y accesos', auditoria: 'Auditoría', configuracion: 'Configuración' };
 const TITULOS_PROYECTO = {
-  ficha: 'Ficha del sistema', resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
+  ficha: 'Ficha del sistema', mapa: 'Mapa del proceso', resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
   libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto'
 };
 
@@ -279,7 +280,7 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Registro de auditoría del servidor · Alfa';
     titulo = await renderAdminAuditoria({ vista, vigente });
-  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte' || ruta.seccion === 'auditoria' || ruta.seccion === 'ficha')) {
+  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte' || ruta.seccion === 'auditoria' || ruta.seccion === 'ficha' || ruta.seccion === 'mapa')) {
     // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
@@ -287,6 +288,7 @@ async function enrutar() {
     const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx)
       : ruta.seccion === 'ficha' ? await renderFicha(ctx)
+      : ruta.seccion === 'mapa' ? await renderMapaProceso(ctx)   // MAPEADOR
       : ruta.seccion === 'auditoria' ? await renderProyectoAuditoria(ctx) : await renderReporteEjecuciones(ctx);
   } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'documentos' || ruta.seccion === 'resumen')) {
     // Pantallas propias del marco. Documentos puede mostrar la clasica dentro de si misma (modoClasica).

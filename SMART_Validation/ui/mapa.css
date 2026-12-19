@@ -1,0 +1,52 @@
+/* Mapa del proceso (Mapi). Solo clases; los colores salen de tokens.css. Sin estilos en linea (CSP). */
+.sv-mapa { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: var(--sv-e-4, 16px); align-items: start; }
+@media (max-width: 960px) { .sv-mapa { grid-template-columns: 1fr; } }
+.sv-mapa__subtitulo { font-size: 1rem; margin: 0 0 var(--sv-e-2); color: var(--sv-texto); }
+.sv-mapa-chat, .sv-mapa-derecha { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: var(--sv-e-4, 16px); }
+.sv-mapa-chat__lista { list-style: none; margin: 0 0 var(--sv-e-3, 12px); padding: 0; max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.sv-mapa-burbuja { border-radius: var(--sv-radio); padding: var(--sv-e-2) var(--sv-e-3, 12px); max-width: 92%; }
+.sv-mapa-burbuja p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sv-mapa-burbuja__quien { font-size: 0.75rem; color: var(--sv-texto-suave); }
+.sv-mapa-burbuja--mapi { background: var(--sv-fondo); border: 1px solid var(--sv-linea); align-self: flex-start; }
+.sv-mapa-burbuja--persona { background: var(--sv-marino); color: var(--sv-superficie); align-self: flex-end; }
+.sv-mapa-burbuja--persona .sv-mapa-burbuja__quien { color: var(--sv-sobre-marino); }
+.sv-mapa-chat__opciones, .sv-mapa-chat__botones, .sv-mapa__acciones { display: flex; flex-wrap: wrap; gap: var(--sv-e-2); margin: var(--sv-e-2) 0; }
+.sv-mapa-chat__entrada textarea { width: 100%; box-sizing: border-box; }
+.sv-mapa__pestanas { display: flex; gap: 2px; border-bottom: 1px solid var(--sv-linea); margin: var(--sv-e-3, 12px) 0; }
+.sv-mapa__pestana { background: none; border: 0; border-bottom: 3px solid transparent; padding: var(--sv-e-2) var(--sv-e-3, 12px); cursor: pointer; font: inherit; color: var(--sv-texto-suave); }
+.sv-mapa__pestana[aria-selected="true"] { color: var(--sv-texto); border-bottom-color: var(--sv-dorado); font-weight: 600; }
+.sv-mapa__diagrama, .sv-mapa__tabla { overflow: auto; max-width: 100%; border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); }
+.sv-mapa__diagrama .sv-mapa-svg { display: block; }
+.sv-mapa__huecos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.sv-mapa-hueco { border-left: 4px solid var(--sv-linea); background: var(--sv-fondo); padding: var(--sv-e-2) var(--sv-e-3, 12px); display: flex; gap: var(--sv-e-2); align-items: center; flex-wrap: wrap; }
+.sv-mapa-hueco--falta { border-left-color: var(--sv-atencion); background: var(--sv-atencion-fondo); }
+.sv-mapa-vacio { color: var(--sv-error); font-style: italic; }
+.sv-mapa-origen { font-size: 0.75rem; color: var(--sv-texto-suave); }
+.sv-mapa-origen--atencion { color: var(--sv-atencion); font-weight: 600; }
+.sv-mapa-origen--vacio { color: var(--sv-error); }
+.sv-mapa-detalle { margin-top: var(--sv-e-4, 16px); border-top: 2px solid var(--sv-marino); padding-top: var(--sv-e-3, 12px); }
+.sv-mapa-detalle__lista { margin: 0; }
+.sv-mapa-detalle__fila { display: grid; grid-template-columns: 110px 1fr; gap: var(--sv-e-2); padding: 4px 0; border-bottom: 1px solid var(--sv-linea); }
+.sv-mapa-detalle__fila dt { font-weight: 600; } .sv-mapa-detalle__fila dd { margin: 0; overflow-wrap: anywhere; }
+.sv-mapa-salida { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sv-e-2); }
+.sv-mapa-leyenda { list-style: none; display: flex; flex-wrap: wrap; gap: var(--sv-e-3, 12px); margin: 0; padding: var(--sv-e-2) var(--sv-e-3, 12px); font-size: 0.8125rem; color: var(--sv-texto-suave); }
+.sv-mapa-leyenda__muestra { display: inline-block; width: 16px; height: 12px; margin-right: 6px; vertical-align: middle; border: 2px solid var(--sv-ficha-barra); background: var(--sv-neutro-fondo); }
+.sv-mapa-leyenda__muestra--fuera { border-color: var(--sv-atencion); background: var(--sv-atencion-fondo); border-style: dashed; }
+.sv-mapa-leyenda__muestra--rombo { transform: rotate(45deg) scale(0.8); }
+.sv-mapa-leyenda__muestra--propuesto { border-style: dotted; border-color: var(--sv-dorado); }
+.sv-mapa-leyenda__muestra--confirmado { border-width: 3px; border-color: var(--sv-bien); }
+/* Diagrama (SVG) */
+.sv-mapa-carril--a { fill: var(--sv-superficie); } .sv-mapa-carril--b { fill: var(--sv-fondo); }
+.sv-mapa-carril__nombre { font: 600 12px var(--sv-fuente); fill: var(--sv-marino); }
+.sv-mapa-arista { fill: none; stroke: var(--sv-texto-suave); stroke-width: 1.5; }
+.sv-mapa-flecha { fill: var(--sv-texto-suave); }
+.sv-mapa-arista__etiqueta { font: 11px var(--sv-fuente); fill: var(--sv-texto); paint-order: stroke; stroke: var(--sv-superficie); stroke-width: 3px; }
+.sv-mapa-nodo { cursor: pointer; }
+.sv-mapa-nodo .sv-mapa-forma { fill: var(--sv-neutro-fondo); stroke: var(--sv-ficha-barra); stroke-width: 1.5; }
+.sv-mapa-nodo--fuera .sv-mapa-forma { fill: var(--sv-atencion-fondo); stroke: var(--sv-atencion); stroke-dasharray: 6 3; }
+.sv-mapa-nodo--confirmado .sv-mapa-forma { stroke-width: 3; stroke: var(--sv-bien); }
+.sv-mapa-nodo--propuesto .sv-mapa-forma { stroke: var(--sv-dorado); stroke-dasharray: 2 3; }
+.sv-mapa-nodo:focus-visible .sv-mapa-forma, .sv-mapa-nodo:hover .sv-mapa-forma { stroke-width: 3.5; }
+.sv-mapa-nodo:focus-visible { outline: none; }
+.sv-mapa-nodo__id { font: 600 10px var(--sv-fuente); fill: var(--sv-texto-suave); }
+.sv-mapa-nodo__texto { font: 12px var(--sv-fuente); fill: var(--sv-texto); }

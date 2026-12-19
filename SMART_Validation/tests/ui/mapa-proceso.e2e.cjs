@@ -1,0 +1,77 @@
+// Prueba e2e corta de la pantalla «Mapa del proceso» (#proyecto/<id>/mapa): login real, base aislada y proveedor SIMULADO
+// (AGENTES_GUION); nunca el proveedor real. Datos inventados. El servidor se detiene siempre al terminar.
+const fs = require('fs'), path = require('path'), os = require('os');
+const A = require('./_ayuda-pantallas.cjs');
+
+let fallos = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
+const P1 = '11111111-1111-4111-8111-111111111111';
+const K = ['op', 'paso', 'paso_b', 'campo', 'valor', 'accion_dato', 'fuera_sistema', 'despues_de', 'hasta', 'salidas', 'fuente', 'cita', 'funcion_id', 'motivo'];
+const op = (o) => ({ ...Object.fromEntries(K.map((k) => [k, null])), fuente: 'propuesto', ...o });
+const RESP = {
+  operaciones: [
+    op({ op: 'agregar_paso', paso: 'n1', valor: 'Recibir la muestra', fuente: 'persona', cita: 'recibimos la muestra' }),
+    op({ op: 'modificar_paso', paso: 'n1', campo: 'quien', valor: 'Recepción', fuente: 'persona', cita: 'recepcion' }),
+    op({ op: 'modificar_paso', paso: 'n1', campo: 'donde', valor: 'Planilla de ingreso', fuera_sistema: true, fuente: 'persona', cita: 'planilla' }),
+    op({ op: 'modificar_paso', paso: 'n1', campo: 'dato', valor: 'Datos de la muestra', accion_dato: 'crea' }),
+    op({ op: 'agregar_paso', paso: 'n2', valor: 'Revisar el resultado <img src=x onerror=window.__xss=1>', despues_de: 'n1' }),
+    op({ op: 'marcar_fin', paso: 'n2' })],
+  pregunta: { texto: '¿Quién revisa el resultado?', sobre_paso: 'n2', campo: 'quien', opciones: ['Calidad', 'Producción'] },
+  resumen_para_confirmar: 'La muestra se recibe en Recepción.'
+};
+const esperar = A.esperar;
+
+(async () => {
+  let s = null, browser = null;
+  try {
+    const malos = A.archivosLimpios(['ui/mapa-logica.js', 'ui/mapa-diagrama.js', 'ui/screens/mapa-proceso.js']);
+    ok(malos.length === 0, 'archivos nuevos sin innerHTML, style=, .style., onclick=, alert(, confirm(, prompt( ni colores literales' + (malos.length ? ': ' + malos : ''));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_mapa_'));
+    const guion = path.join(tmp, 'guion.json');
+    fs.writeFileSync(guion, JSON.stringify([RESP]), 'utf8');
+    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
+    A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad', 'LAB-014']],
+      users: [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [P1] }, { u: 'ana', d: 'Analista', role: 'analyst', projects: [P1] }], docs: [], exec: [] });
+    browser = await A.chromium.launch();
+    const abrir = async (u) => {
+      const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+      await c.addCookies([{ name: 'smart_token', value: await A.login(s.base, u), url: s.base }]);
+      const pg = await c.newPage();
+      pg.errores = [];
+      pg.on('pageerror', (e) => pg.errores.push(String(e)));
+      pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|fonts\.g/.test(m.text())) pg.errores.push(m.text()); });
+      return pg;
+    };
+    const p = await abrir('adm');
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-mapa-chat').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-mapa-burbuja--mapi').first().textContent()).includes('qué proceso querés mapear'), 'Mapi abre preguntando qué proceso mapear');
+    await p.fill('.sv-mapa-chat textarea', 'Recibimos la muestra en recepcion y la anotamos en la planilla');
+    await p.click('.sv-mapa-chat__botones .sv-btn--primario');
+    await p.locator('svg.sv-mapa-svg [data-paso="P1"]').waitFor({ timeout: 20000 });
+    ok((await p.locator('svg.sv-mapa-svg [data-paso]').count()) === 2, 'el diagrama dibuja los dos pasos');
+    ok((await p.locator('.sv-mapa-nodo--fuera').count()) === 1, 'el paso fuera del sistema tiene su marca propia');
+    ok((await p.locator('.sv-mapa-chat__opciones button').count()) === 2, 'la pregunta de Mapi ofrece sus opciones');
+    ok(await p.evaluate(() => window.__xss === undefined), 'el texto con etiqueta HTML no se ejecuta');
+    await p.click('svg.sv-mapa-svg [data-paso="P2"]');
+    ok(await p.locator('.sv-mapa-detalle').count() === 1, 'al elegir un paso se ve su detalle con el origen de cada dato');
+    ok((await p.locator('.sv-mapa-detalle').textContent()).includes('Propuesto por Mapi: falta confirmar'), 'lo propuesto por Mapi se marca como pendiente de confirmar');
+    if (process.env.SV_CAPTURA_MAPA) await p.screenshot({ path: process.env.SV_CAPTURA_MAPA });
+    await p.click('button:has-text("Tabla de 5 columnas")');
+    ok((await p.locator('.sv-mapa__tabla tbody tr').count()) === 2, 'la tabla de 5 columnas lista los pasos');
+    await p.click('button:has-text("Huecos")');
+    ok((await p.locator('.sv-mapa-hueco--falta').count()) > 0, 'la lista de huecos muestra lo que falta');
+    ok(await p.locator('button:has-text("Cerrar el mapa")').isDisabled(), 'no se puede cerrar el mapa con huecos');
+    ok(p.errores.length === 0, 'sin errores de la página ni de la consola' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
+    const pa = await abrir('ana');
+    await pa.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await pa.locator('.sv-mapa-chat').waitFor({ timeout: 20000 });
+    ok(await pa.locator('.sv-mapa-chat textarea').isDisabled(), 'el analista ve el mapa pero no puede conversar ni editar');
+    ok(pa.errores.length === 0, 'sin errores para el analista');
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    if (s) ok(await s.detener(), 'el servidor de prueba se detuvo');
+  }
+  if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
+  console.log('TODO OK');
+})();
