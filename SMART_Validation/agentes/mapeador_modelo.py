@@ -148,17 +148,46 @@ def _resolver(mapa, alias, ref, obligatorio=True):
     raise _Descarte("paso_inexistente")
 
 
+_PARADAS = frozenset(("para", "como", "este", "esta", "esto", "desde", "hasta", "entre", "sobre", "luego", "cada", "todo",
+                      "toda", "todos", "tambien", "donde", "cuando", "hace", "hacer", "con", "los", "las", "una", "uno"))
+CITA_MIN_VERIFICABLE, CITA_MIN_PALABRAS = 12, 2
+
+
+def _raices(t) -> set:
+    """Raices (4 letras) de las palabras significativas: tolera conjugaciones y plurales («recibir» ~ «recibimos»)."""
+    return {w[:4] for w in re.findall(r"[a-z0-9]{4,}", norm(t)) if w not in _PARADAS}
+
+
+def sostiene(valor, fuente, cita) -> bool:
+    """¿La fuente (respuesta de la persona o ficha) sostiene este valor? Dos caminos, nada mas:
+    (A) el valor normalizado (4 caracteres o mas) esta contenido en la fuente; o
+    (B) la cita (12 caracteres o mas, 2 palabras o mas) esta literal en la fuente Y contiene las raices de todas las palabras
+        significativas del valor. Con valor None (conexiones) solo rige lo literal de la cita. Una cita real pero ajena al
+        valor, o un valor sin respaldo, no alcanzan."""
+    nf = norm(fuente)
+    if valor is not None:
+        nv = norm(valor)
+        if len(nv) >= 4 and nv in nf:
+            return True
+    c = norm(cita) if isinstance(cita, str) else ""
+    if len(c) < CITA_MIN_VERIFICABLE or len(c.split()) < CITA_MIN_PALABRAS or c not in nf:
+        return False
+    if valor is None:
+        return True
+    rv = _raices(valor)
+    return bool(rv) and rv <= _raices(c)
+
+
 def _origen_de_op(op, ctx, valor=None):
-    """Origen del dato segun la fuente que declara el modelo y lo que el codigo puede comprobar."""
+    """Origen del dato segun la fuente que declara el modelo y lo que el codigo puede comprobar (ver `sostiene`)."""
     if ctx["autoridad"] == "persona":
         return origen("persona", None, "edición directa"), False
     fuente = op.get("fuente")
     if fuente not in FUENTES_MODELO:
         raise _Descarte("fuente")
-    cita = norm(op.get("cita")) if isinstance(op.get("cita"), str) else ""
-    if fuente == "persona" and len(cita) >= CITA_MIN and cita in norm(ctx["respuesta"]):
+    if fuente == "persona" and sostiene(valor, ctx["respuesta"], op.get("cita")):
         return origen("persona", ctx["turno"], f"turno {ctx['turno']}"), False
-    if fuente == "ficha" and len(cita) >= CITA_MIN and cita in norm(ctx["ficha"]):
+    if fuente == "ficha" and sostiene(valor, ctx["ficha"], op.get("cita")):
         return origen("ficha", None, "ficha del sistema"), False
     if fuente == "manual":
         f = ctx["funciones"].get(op.get("funcion_id"))
@@ -173,7 +202,7 @@ def _poner(paso, campo, valor, o, ctx, extra=None):
         if paso["estado"] == "confirmado":
             raise _Descarte("paso_confirmado")
         previo = actual.get("o")
-        if (actual.get("v") is not None and previo and previo["t"] in ("persona", "ficha", "manual")
+        if (actual.get("v") is not None and previo and (previo["t"] in ("persona", "ficha", "manual") or (previo["t"] == "propuesto" and previo.get("confirmado")))
                 and norm(actual["v"]) != norm(valor) and o["t"] != "persona"):
             raise _Descarte("pisa_dato")
         if actual.get("v") is not None and norm(actual["v"]) == norm(valor) and previo and previo["t"] != "propuesto" \
@@ -193,7 +222,7 @@ def _texto(op, maximo=TEXTO_MAX):
     return t
 
 
-def _aplicar_una(mapa, op, ctx, alias):
+def _aplicar_inner(mapa, op, ctx, alias):
     nombre = op.get("op")
     if nombre not in (OPS_PERSONA if ctx["autoridad"] == "persona" else OPS_MODELO):
         raise _Descarte("operacion")
@@ -207,7 +236,7 @@ def _aplicar_una(mapa, op, ctx, alias):
                                 or nom in alias):
             raise _Descarte("alias")
         texto = _texto(op)
-        o, degradado = _origen_de_op(op, ctx)
+        o, degradado = _origen_de_op(op, ctx, texto)
         despues = _resolver(mapa, alias, op.get("despues_de"), False)
         pid = f"P{mapa['sig_id']}"
         mapa["sig_id"] += 1
@@ -216,7 +245,9 @@ def _aplicar_una(mapa, op, ctx, alias):
             i = next(k for k, p in enumerate(mapa["pasos"]) if p["id"] == despues)
             mapa["pasos"].insert(i + 1, paso)
             previo = buscar(mapa, despues)
-            if not previo["decision"] and not previo["fin"] and sum(c["desde"] == despues for c in mapa["conexiones"]) < MAX_SALIDAS_SIMPLES:
+            if ctx["autoridad"] != "persona" and previo["estado"] == "confirmado":
+                ctx["avisos"].append("flujo_confirmado")      # el paso se crea, pero sin conectarlo a uno confirmado
+            elif not previo["decision"] and not previo["fin"] and sum(c["desde"] == despues for c in mapa["conexiones"]) < MAX_SALIDAS_SIMPLES:
                 mapa["conexiones"].append({"desde": despues, "hasta": pid, "o": copy.deepcopy(o)})
         else:
             mapa["pasos"].append(paso)
@@ -290,7 +321,7 @@ def _aplicar_una(mapa, op, ctx, alias):
         sal = op.get("salidas")
         if not isinstance(sal, list) or not 2 <= len(sal) <= MAX_SALIDAS:
             raise _Descarte("salidas")
-        o, degradado = _origen_de_op(op, ctx)
+        o, degradado = _origen_de_op(op, ctx, pregunta)
         salidas, etiquetas = [], set()
         for s in sal:
             if not isinstance(s, dict) or set(s) != {"etiqueta", "destino"}:
@@ -300,6 +331,10 @@ def _aplicar_una(mapa, op, ctx, alias):
                 raise _Descarte("salidas")
             etiquetas.add(norm(et))
             salidas.append({"etiqueta": et, "destino": _resolver(mapa, alias, s["destino"], False), "o": copy.deepcopy(o)})
+        previa = (paso["decision"] or {}).get("pregunta", {}).get("o")
+        if ctx["autoridad"] != "persona" and previa and o["t"] != "persona" and (
+                previa["t"] in ("persona", "ficha", "manual") or (previa["t"] == "propuesto" and previa.get("confirmado"))):
+            raise _Descarte("pisa_dato")
         paso["decision"] = {"pregunta": {"v": pregunta, "o": o}, "salidas": salidas}
         paso["fin"] = False
         mapa["conexiones"] = [c for c in mapa["conexiones"] if c["desde"] != pid]
@@ -365,6 +400,51 @@ def _aplicar_una(mapa, op, ctx, alias):
     raise _Descarte("operacion")
 
 
+def _referentes(mapa, pid) -> list:
+    """Pasos cuyas conexiones o salidas de decision llevan a `pid`."""
+    ids = {c["desde"] for c in mapa["conexiones"] if c["hasta"] == pid}
+    for p in mapa["pasos"]:
+        if any(x.get("destino") == pid for x in (p["decision"] or {}).get("salidas", [])):
+            ids.add(p["id"])
+    return sorted(ids)
+
+
+def _reabrir(mapa, ids) -> None:
+    for i in ids:
+        p = buscar(mapa, i)
+        if p is not None and p["estado"] == "confirmado":
+            p["estado"], p["confirmado_por"], p["confirmado_en"] = "borrador", None, None
+
+
+def _aplicar_una(mapa, op, ctx, alias):
+    """Aplica una operacion. El modelo nunca altera el flujo de un paso confirmado; una edicion directa que toca un paso
+    confirmado (o cuyo flujo cambia) lo devuelve a borrador para que una persona lo vuelva a confirmar."""
+    nombre = op.get("op")
+    persona = ctx["autoridad"] == "persona"
+    p_ref = op.get("paso") if isinstance(op.get("paso"), str) else None
+    b_ref = op.get("paso_b") if isinstance(op.get("paso_b"), str) else None
+    pid = alias.get(p_ref, p_ref)
+    otro = alias.get(b_ref, b_ref)
+    tocar = []
+    if nombre == "unir_pasos" and otro and buscar(mapa, otro) is not None:
+        refs = _referentes(mapa, otro)
+        if not persona and any(buscar(mapa, r)["estado"] == "confirmado" for r in refs):
+            raise _Descarte("flujo_confirmado")
+        tocar += refs
+    if nombre == "quitar_paso" and pid and buscar(mapa, pid) is not None:
+        tocar += _referentes(mapa, pid)
+    if nombre == "marcar_inicio" and mapa["inicio"]:
+        tocar.append(mapa["inicio"])
+    if nombre == "agregar_paso" and isinstance(op.get("despues_de"), str):
+        tocar.append(alias.get(op["despues_de"], op["despues_de"]))
+    degradado = _aplicar_inner(mapa, op, ctx, alias)
+    if persona:
+        if nombre not in ("agregar_paso", "quitar_paso") and pid:
+            tocar.append(pid)
+        _reabrir(mapa, tocar)
+    return degradado
+
+
 def _redirigir(mapa, viejo, nuevo):
     vistos, conex = set(), []
     for c in mapa["conexiones"]:
@@ -389,6 +469,7 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
     ctx = {"autoridad": autoridad, "turno": turno, "respuesta": respuesta or "", "ficha": ficha or "",
            "funciones": {f["id"]: f for f in (funciones or [])}}
     res = {"aplicadas": 0, "descartadas": {}, "degradadas": 0}
+    ctx["avisos"] = []
     alias = {}
     for op in operaciones if isinstance(operaciones, list) else []:
         trabajo = copy.deepcopy(nuevo)
@@ -402,6 +483,9 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
             res["descartadas"][e.motivo] = res["descartadas"].get(e.motivo, 0) + 1
             continue
         nuevo = trabajo
+        for motivo in ctx["avisos"]:
+            res["descartadas"][motivo] = res["descartadas"].get(motivo, 0) + 1
+        ctx["avisos"] = []
         res["aplicadas"] += 1
         res["degradadas"] += 1 if degradado else 0
     res["alias"] = alias
@@ -409,17 +493,36 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
 
 
 # ── confirmacion (solo personas) ────────────────────────────────────────────────────────────────────────────────
-def campos_propuestos(paso) -> list:
-    """Campos (y vinculos) cuyo origen es «propuesto» y todavia nadie confirmo."""
+def campos_propuestos(paso, mapa=None) -> list:
+    """Campos, vinculos y (si se pasa el mapa) conexiones salientes cuyo origen es «propuesto» y todavia nadie confirmo."""
     out = []
     for c in CAMPOS:
         o = paso[c].get("o")
         if paso[c]["v"] is not None and o and o["t"] == "propuesto" and not o.get("confirmado"):
             out.append(c)
     d = paso.get("decision")
-    if d and d["pregunta"]["o"]["t"] == "propuesto" and not d["pregunta"]["o"].get("confirmado"):
+    if d and (sin_confirmar(d["pregunta"]["o"]) or any(sin_confirmar(x["o"]) for x in d["salidas"])):
         out.append("decision")
     out += [f"funcion:{f['id']}" for f in paso["funciones"] if f["o"]["t"] == "propuesto" and not f["o"].get("confirmado")]
+    if mapa is not None:
+        out += [f"conexion:{c['desde']}>{c['hasta']}" for c in mapa["conexiones"]
+                if c["desde"] == paso["id"] and c["o"]["t"] == "propuesto" and not c["o"].get("confirmado")]
+    return out
+
+
+def sin_confirmar(o) -> bool:
+    return bool(o) and o["t"] == "propuesto" and not o.get("confirmado")
+
+
+def aristas_publicables(mapa) -> list:
+    """Como `aristas`, pero sin las conexiones ni salidas de decision propuestas por el agente que nadie confirmo."""
+    ids = {p["id"] for p in mapa["pasos"]}
+    out = [(c["desde"], c["hasta"], None) for c in mapa["conexiones"]
+           if c["desde"] in ids and c["hasta"] in ids and not sin_confirmar(c["o"])]
+    for p in mapa["pasos"]:
+        d = p.get("decision")
+        if d and not sin_confirmar(d["pregunta"]["o"]):
+            out += [(p["id"], s["destino"], s["etiqueta"]) for s in d["salidas"] if s.get("destino") in ids and not sin_confirmar(s["o"])]
     return out
 
 
@@ -454,8 +557,10 @@ def confirmar_paso(mapa, pid, usuario, ahora) -> dict:
     paso = buscar(mapa, pid)
     if paso is None:
         raise ValueError("paso")
-    if campos_propuestos(paso):
+    if campos_propuestos(paso, mapa):
         raise ValueError("propuestos_sin_confirmar")
+    if paso["estado"] == "confirmado":
+        return mapa      # ya estaba confirmado: nada cambia (ni se vuelve a sellar con otra fecha)
     for c in CAMPOS:
         if paso[c]["v"] is None and not (paso[c]["o"] and paso[c]["o"]["t"] == "pendiente"):
             raise ValueError("campo_vacio")
@@ -538,7 +643,7 @@ def huecos(mapa) -> list:
                     h(tipo, f"El paso {n} no tiene {'' if campo == 'dato' else ''}{ROTULO[campo]}.", n, campo)
         if p["dato"]["v"] is not None and p["dato"].get("accion") is None:
             h("sin_accion_dato", f"En el paso {n} falta aclarar si el dato entra, se crea, se modifica o sale.", n, "dato")
-        for c in campos_propuestos(p):
+        for c in campos_propuestos(p, mapa):
             h("propuesto_sin_confirmar", f"En el paso {n} hay algo propuesto por el agente que nadie confirmó.", n, c)
         if p["estado"] != "confirmado":
             h("sin_confirmar", f"El paso {n} todavía no fue confirmado por una persona.", n)

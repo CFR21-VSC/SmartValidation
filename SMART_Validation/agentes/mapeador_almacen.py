@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from agentes import config
 
+from . import gasto_proyecto
 from . import mapeador_modelo as mm
 from .lector_lecturas import ErrorLectura, _es_violacion_unica, tope_usd  # noqa: F401  (tope_usd: mismo tope del proyecto)
 
@@ -145,35 +146,9 @@ def costos(modelo: str, largo_mensaje: int) -> dict:
             "techo_usd": INTENTOS_MAX * config.costo_usd(modelo, ent_techo, config.MAX_TOKENS_SALIDA[AGENTE])}
 
 
-def _tabla_existe(db, nombre_sonda) -> bool:
-    try:
-        db.execute(nombre_sonda)
-        return True
-    except Exception:
-        try:
-            db.execute("ROLLBACK")
-        except Exception:
-            pass
-        return False
-
-
 def gasto(db, project_id) -> dict:
-    """Gasto del proyecto de TODOS los agentes: corridas registradas (agent_runs) + lo reservado en curso del lector y de
-    Mapi + lo gastado por Mapi que no llego a registrarse como corrida. SQL literal (sin armarlo con texto variable)."""
-    g = float(db.execute("SELECT COALESCE(SUM(costo_usd), 0) AS s FROM agent_runs WHERE project_id = ?", (project_id,)).fetchone()["s"])
-    g += float(db.execute("SELECT COALESCE(SUM(COALESCE(costo_usd, 0)), 0) AS s FROM mapeador_turnos WHERE project_id = ? "
-                          "AND estado <> 'en_curso' AND corrida_id IS NULL", (project_id,)).fetchone()["s"])
-    r = float(db.execute("SELECT COALESCE(SUM(reserva_usd), 0) AS s FROM mapeador_turnos WHERE project_id = ? AND estado = 'en_curso'",
-                         (project_id,)).fetchone()["s"])
-    try:
-        r += float(db.execute("SELECT COALESCE(SUM(reserva_usd), 0) AS s FROM lector_lecturas WHERE project_id = ? "
-                              "AND estado = 'en_curso'", (project_id,)).fetchone()["s"])
-    except Exception:
-        try:
-            db.execute("ROLLBACK")
-        except Exception:
-            pass
-    return {"gastado_usd": g, "reservado_usd": r}
+    """Gasto del proyecto de todos los agentes (ver gasto_proyecto)."""
+    return gasto_proyecto.gasto_total(db, project_id)
 
 
 def reservar(db, project_id, *, clave: str, reserva_usd: float, tope: float, usuario: str, ahora=None, barridas=None) -> str:

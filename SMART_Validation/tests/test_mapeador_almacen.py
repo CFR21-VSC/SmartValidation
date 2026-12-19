@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agentes import bitacora, mapeador_almacen as alm, mapeador_modelo as mm
+from agentes import bitacora, lector_lecturas, mapeador_almacen as alm, mapeador_modelo as mm
 from agentes.lector_lecturas import ErrorLectura
 
 
@@ -20,6 +20,7 @@ def db():
     c.execute("INSERT INTO projects VALUES ('p1', 0)")
     bitacora.crear_tabla(c)
     alm.crear_tabla(c)
+    lector_lecturas.crear_tabla(c)
     return c
 
 

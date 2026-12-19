@@ -45,7 +45,8 @@ def para_agentes(mapa, rev, funciones_conocidas=None) -> dict:
     por_id = {p["id"]: p for p in mapa["pasos"]}
     conf = {i for i in orden if por_id[i]["estado"] == "confirmado"}
     siguientes = {}
-    for d, h, et in mm.aristas(mapa):
+    publicables = mm.aristas_publicables(mapa)
+    for d, h, et in publicables:
         if d in conf and h in conf:
             siguientes.setdefault(d, []).append(h)
     pasos, sin_conf, proponer = [], [], []
@@ -55,7 +56,7 @@ def para_agentes(mapa, rev, funciones_conocidas=None) -> dict:
         if pid not in conf:
             sin_conf.append(pid)
             continue
-        propios = set(mm.campos_propuestos(p))
+        propios = set(mm.campos_propuestos(p, mapa))
         for c in propios:
             proponer.append({"paso": pid, "campo": c})
         ok = lambda f, nombre: None if nombre in propios else f["v"]   # noqa: E731 (un propuesto sin confirmar no sale)
@@ -84,7 +85,7 @@ def para_agentes(mapa, rev, funciones_conocidas=None) -> dict:
         "formato": FORMATO_CONTRATO, "rev": rev, "estado_mapa": mapa["estado"],
         "generado_de": {"confirmado_por": sorted(x for x in confirmadores if x), "ultima_confirmacion": ultima},
         "pasos": pasos,
-        "conexiones": [{"desde": d, "hasta": h, "etiqueta": et} for d, h, et in mm.aristas(mapa) if d in conf and h in conf],
+        "conexiones": [{"desde": d, "hasta": h, "etiqueta": et} for d, h, et in publicables if d in conf and h in conf],
         "propuestos_sin_confirmar": proponer, "pasos_sin_confirmar": sin_conf,
         "huecos_pendientes": [{"tipo": x["tipo"], "paso": x["paso"], "campo": x["campo"], "bloqueante": x["bloqueante"]}
                               for x in mm.huecos(mapa)],

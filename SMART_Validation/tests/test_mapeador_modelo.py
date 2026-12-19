@@ -30,8 +30,8 @@ def aplicar(mapa, ops, **kw):
 def mapa_basico():
     m, r = aplicar(mm.mapa_vacio(), [
         op(op="agregar_paso", paso="n1", valor="Recibir la muestra", fuente="persona", cita="recibimos la muestra"),
-        op(op="agregar_paso", paso="n2", valor="Registrar la muestra", despues_de="n1", fuente="persona", cita="registramos"),
-        op(op="agregar_paso", paso="n3", valor="Informar resultado", despues_de="n2", fuente="persona", cita="informamos"),
+        op(op="agregar_paso", paso="n2", valor="Registrar", despues_de="n1", fuente="persona", cita="luego registramos"),
+        op(op="agregar_paso", paso="n3", valor="Informar", despues_de="n2", fuente="persona", cita="y informamos"),
     ], respuesta="Primero recibimos la muestra, luego registramos y informamos")
     assert r["aplicadas"] == 3
     return m
@@ -62,7 +62,7 @@ def test_origen_ficha_y_manual():
     assert o["t"] == "manual" and o["pagina"] == 12
     m, r = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", valor="Alta", fuente="manual", funcion_id="F-99")], funciones=FUNCIONES)
     assert m["pasos"][0]["proceso"]["o"]["t"] == "propuesto" and r["degradadas"] == 1
-    m, _ = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", valor="Alta", fuente="ficha", cita="usa el LIMS Aurora")],
+    m, _ = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", valor="LIMS Aurora", fuente="ficha", cita="usa el LIMS Aurora")],
                    ficha="El laboratorio usa el LIMS Aurora para registrar")
     assert m["pasos"][0]["proceso"]["o"]["t"] == "ficha"
 
@@ -156,7 +156,7 @@ def _completo():
                 op(op="modificar_paso", paso=pid, campo="donde", valor="LIMS Aurora", fuente="persona", cita="dato x123"),
                 op(op="modificar_paso", paso=pid, campo="dato", valor="Muestra", accion_dato="crea", fuente="persona", cita="dato x123")]
     ops.append(op(op="marcar_fin", paso="P3"))
-    m, r = aplicar(m, ops, respuesta="dato x123")
+    m, r = aplicar(m, ops, respuesta="recepcion; analista de calidad; jefe de calidad; lims aurora; muestra; dato x123")
     assert r["aplicadas"] == len(ops)
     return m
 
@@ -314,3 +314,137 @@ def test_esquema_cerrado():
     assert e["additionalProperties"] is False and set(e["required"]) == {"operaciones", "pregunta", "resumen_para_confirmar"}
     item = e["properties"]["operaciones"]["items"]
     assert set(item["required"]) == set(mm.CLAVES_OP) and item["additionalProperties"] is False
+
+
+# ── revision independiente: origen verificable ────────────────────────────────────────────────────────────────
+RESPUESTA = "Primero recibimos la muestra en recepcion y despues la pesamos en la balanza"
+
+
+@pytest.mark.parametrize("valor,cita,esperado", [
+    ("Recibir la muestra", "recibimos la muestra", "persona"),            # parafrasis corta: mismas raices
+    ("Pesar en la balanza", "la pesamos en la balanza", "persona"),          # conjugacion distinta
+    ("recepcion", "x", "persona"),                                        # el valor esta contenido: la cita no importa
+    ("Aprobar el lote", "recibimos la muestra", "propuesto"),             # valor inventado con cita real ajena
+    ("Recibir la muestra", "rec", "propuesto"),                           # cita de 3 caracteres
+    ("Recibir la muestra", "recibimos", "propuesto"),                     # una sola palabra / menos de 12
+    ("Recibir la muestra", "esto no lo dijo nadie", "propuesto"),         # cita que no esta en la fuente
+    ("Autorizar el despacho", "la pesamos en la balanza", "propuesto"),   # sinonimo sin respaldo
+    ("Pesar la muestra y firmar", "la pesamos en la balanza", "propuesto"),   # parte del valor sin respaldo
+    ("Si", "recibimos la muestra", "propuesto"),                          # valor sin palabras significativas
+])
+def test_origen_persona_exige_que_la_fuente_sostenga_el_valor(valor, cita, esperado):
+    m, _ = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", valor=valor, fuente="persona", cita=cita)], respuesta=RESPUESTA)
+    assert m["pasos"][0]["proceso"]["o"]["t"] == esperado
+
+
+def test_origen_ficha_con_la_misma_regla():
+    ficha = "El analista carga el resultado en la planilla de estabilidad"
+    m, _ = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", valor="Cargar el resultado", fuente="ficha", cita="carga el resultado en la planilla")], ficha=ficha)
+    assert m["pasos"][0]["proceso"]["o"]["t"] == "ficha"
+    m, _ = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", valor="Liberar el producto", fuente="ficha", cita="carga el resultado en la planilla")], ficha=ficha)
+    assert m["pasos"][0]["proceso"]["o"]["t"] == "propuesto"
+
+
+def test_lo_propuesto_nunca_pisa_lo_dicho_aunque_declare_persona():
+    m, _ = aplicar(mapa_basico(), [op(op="modificar_paso", paso="P1", campo="quien", valor="Recepción", fuente="persona", cita="en recepcion")],
+                   respuesta="la muestra llega en recepcion")
+    m, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Deposito", fuente="persona", cita="cita que no esta")], respuesta="otra cosa")
+    assert r["descartadas"] == {"pisa_dato": 1} and m["pasos"][0]["quien"]["v"] == "Recepción"
+    d = [op(op="marcar_decision", paso="P2", valor="¿Cumple lo pedido?", fuente="persona", cita="si cumple lo pedido",
+            salidas=[{"etiqueta": "Sí", "destino": "P3"}, {"etiqueta": "No", "destino": None}])]
+    m, _ = aplicar(m, d, respuesta="si cumple lo pedido sigue")
+    otra = [op(op="marcar_decision", paso="P2", valor="¿Hay desvío?", fuente="persona", cita="inventada",
+               salidas=[{"etiqueta": "A", "destino": None}, {"etiqueta": "B", "destino": None}])]
+    m2, r = aplicar(m, otra)
+    assert r["descartadas"] == {"pisa_dato": 1} and m2["pasos"][1]["decision"]["pregunta"]["v"] == "¿Cumple lo pedido?"
+
+
+def test_propuesto_confirmado_queda_protegido():
+    m, _ = aplicar(mapa_basico(), [op(op="modificar_paso", paso="P1", campo="quien", valor="Recepción")])
+    m = mm.confirmar_campos(m, "P1", "ana", 2.0)
+    _, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="quien", valor="Otro sector")])
+    assert r["descartadas"] == {"pisa_dato": 1}
+
+
+# ── flujo de pasos confirmados ────────────────────────────────────────────────────────────────────────────────
+def _confirmado(pid="P3"):
+    m = _completo()
+    return mm.confirmar_paso(m, pid, "ana", 5.0)
+
+
+def test_el_modelo_no_conecta_a_un_paso_confirmado():
+    m = _confirmado("P3")
+    m["pasos"][2]["fin"] = False
+    m2, r = aplicar(m, [op(op="agregar_paso", valor="Paso nuevo", despues_de="P3")])
+    assert r["aplicadas"] == 1 and r["descartadas"] == {"flujo_confirmado": 1}
+    assert len(m2["pasos"]) == 4 and not [c for c in m2["conexiones"] if c["desde"] == "P3"]
+
+
+def test_el_modelo_no_une_pasos_que_confirmados_apuntan():
+    m = _confirmado("P1")                     # P1 -> P2 confirmado
+    m2, r = aplicar(m, [op(op="unir_pasos", paso="P3", paso_b="P2")])
+    assert r["aplicadas"] == 0 and r["descartadas"] == {"flujo_confirmado": 1} and m2 == m
+    m3, r = mm.aplicar_operaciones(m, [{"op": "unir_pasos", "paso": "P3", "paso_b": "P2"}], autoridad="persona")
+    assert r["aplicadas"] == 1 and buscar_estado(m3, "P1") == "borrador"      # la persona si puede; P1 vuelve a borrador
+
+
+def buscar_estado(m, pid):
+    return mm.buscar(m, pid)["estado"]
+
+
+@pytest.mark.parametrize("operacion", [
+    {"op": "conectar", "paso": "P1", "hasta": "P3"}, {"op": "desconectar", "paso": "P1", "hasta": "P2"},
+    {"op": "marcar_fin", "paso": "P1"}, {"op": "marcar_inicio", "paso": "P1"},
+    {"op": "vincular_funcion", "paso": "P1", "funcion_id": "F-01"},
+    {"op": "marcar_decision", "paso": "P1", "valor": "¿Ok?", "salidas": [{"etiqueta": "Sí", "destino": "P2"}, {"etiqueta": "No", "destino": "P3"}]}])
+def test_edicion_directa_sobre_paso_confirmado_lo_vuelve_a_borrador(operacion):
+    m = _completo()
+    for pid in ("P1", "P2", "P3"):
+        m = mm.confirmar_paso(m, pid, "ana", 5.0)
+    m2, r = mm.aplicar_operaciones(m, [operacion], autoridad="persona", funciones=FUNCIONES)
+    assert r["aplicadas"] == 1
+    p = mm.buscar(m2, "P1")
+    assert p["estado"] == "borrador" and p["confirmado_por"] is None and p["confirmado_en"] is None
+
+
+def test_marcar_inicio_reabre_el_inicio_anterior_y_quitar_decision():
+    m = _completo()
+    for pid in ("P1", "P2", "P3"):
+        m = mm.confirmar_paso(m, pid, "ana", 5.0)
+    m2, _ = mm.aplicar_operaciones(m, [{"op": "marcar_inicio", "paso": "P2"}], autoridad="persona")
+    assert buscar_estado(m2, "P1") == "borrador" and buscar_estado(m2, "P2") == "borrador" and buscar_estado(m2, "P3") == "confirmado"
+    m3, _ = mm.aplicar_operaciones(m, [{"op": "quitar_paso", "paso": "P2"}], autoridad="persona")
+    assert buscar_estado(m3, "P1") == "borrador"      # su conexion apuntaba al paso quitado
+
+
+# ── conexiones propuestas ──────────────────────────────────────────────────────────────────────────────────────
+def test_conexion_propuesta_bloquea_confirmar_y_aparece_como_hueco_y_no_sale_en_el_contrato():
+    m = _completo()
+    m, _ = aplicar(m, [op(op="conectar", paso="P1", hasta="P3")])          # propuesta del modelo, sin cita
+    assert "conexion:P1>P3" in mm.campos_propuestos(m["pasos"][0], m)
+    with pytest.raises(ValueError):
+        mm.confirmar_paso(m, "P1", "ana", 1.0)
+    assert any(h["tipo"] == "propuesto_sin_confirmar" and h["campo"] == "conexion:P1>P3" for h in mm.huecos(m))
+    m = mm.confirmar_campos(m, "P1", "ana", 2.0)
+    m = mm.confirmar_paso(m, "P1", "ana", 3.0)
+    assert mm.campos_propuestos(m["pasos"][0], m) == []
+
+
+def test_contrato_publica_solo_conexiones_confirmadas():
+    m = _completo()
+    for pid in ("P1", "P2", "P3"):
+        m = mm.confirmar_paso(m, pid, "ana", 5.0)
+    m["conexiones"].append({"desde": "P1", "hasta": "P3", "o": mm.origen("propuesto", 2)})     # forzada: sin confirmar
+    c = mc.para_agentes(m, 1)
+    assert c["pasos"][0]["siguientes"] == ["P2"] and {(x["desde"], x["hasta"]) for x in c["conexiones"]} == {("P1", "P2"), ("P2", "P3")}
+    d = mm.buscar(m, "P2")
+    d["decision"] = {"pregunta": {"v": "¿Cumple?", "o": mm.origen("persona", 1)}, "salidas": [
+        {"etiqueta": "Sí", "destino": "P3", "o": mm.origen("persona", 1)}, {"etiqueta": "No", "destino": "P1", "o": mm.origen("propuesto", 2)}]}
+    c = mc.para_agentes(m, 1)
+    p2 = next(p for p in c["pasos"] if p["id"] == "P2")
+    assert p2["decision"] is None and {"paso": "P2", "campo": "decision"} in c["propuestos_sin_confirmar"]
+
+
+def test_confirmar_un_paso_ya_confirmado_no_cambia_nada():
+    m = _confirmado("P3")
+    assert mm.confirmar_paso(m, "P3", "otra", 99.0) == m
