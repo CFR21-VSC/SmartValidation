@@ -113,8 +113,8 @@ def test_el_esquema_del_mapeador_respeta_los_limites_del_proveedor():
 
 
 def test_los_esquemas_de_los_demas_agentes_respetan_los_limites_del_proveedor():
-    from agentes import lector_levantamiento, lector_depuracion, lector_descripcion
-    for m in (lector_levantamiento, lector_depuracion, lector_descripcion):
+    from agentes import lector_levantamiento, lector_depuracion, lector_descripcion, redactor_urs_modelo
+    for m in (lector_levantamiento, lector_depuracion, lector_descripcion, redactor_urs_modelo):
         assert _uniones(m.esquema_salida()) <= 16, m.__name__
 
 

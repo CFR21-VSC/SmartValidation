@@ -1,0 +1,379 @@
+"""Redactor de URS: contrato con el modelo, mensaje, verificacion de cada requisito y orquestacion de una tanda.
+
+El modelo devuelve requisitos sueltos con su origen; este modulo los verifica contra las fuentes de la tanda (referencias,
+cifras literales, forma, listas cerradas, duplicados) y descarta lo que no pasa, contando por motivo. Numerar, citar normas
+y armar el documento es del codigo (redactor_urs_documento). Los datos de las fuentes van al modelo saneados y delimitados
+como dato, nunca como instruccion. Ningun mensaje, motivo ni error copia texto de las fuentes ni del modelo.
+"""
+import difflib
+import json
+import os
+import re
+import time
+import unicodedata
+
+from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_tandas as ta, versiones
+from .lector_entrada import normalizar_linea
+
+AGENTE = "redactor_urs"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.1"
+TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
+         "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
+CLASES = ("funcional", "no_funcional")
+TIPOS_ORIGEN = ("manual", "mapa", "ficha")
+CRITICIDADES = ("CRITICO", "ALTO", "MEDIO")
+MOTIVOS_DESCARTE = ("forma", "clase", "grupo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "largo",
+                    "duplicado", "existente", "tema", "hlra_ref", "nota_ref", "contiene_id")
+TEXTO_MIN, TEXTO_MAX = 20, 300
+ORIGENES_MIN, ORIGENES_MAX = 1, 3
+SIMILITUD_DUPLICADO = 0.9
+_EPS = 1e-9
+
+_RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_urs.sistema.txt")
+_DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|grupos|fuente|item|cita|paso|ficha|hlra|funcion|gap|vp|limitacion|existente)\b",
+                          re.IGNORECASE)
+_CLAVES_SALIDA = frozenset(("requisitos",))
+_CLAVES_REQ = frozenset(("clase", "grupo", "texto", "origenes", "tipo_propuesto", "criticidad_propuesta", "tema", "hlra_ref",
+                         "nota_ref"))
+_CLAVES_ORIGEN = frozenset(("tipo", "ref"))
+_RE_CIFRA = re.compile(r"\d+(?:[.,]\d+)*")
+_RE_INFINITIVO = re.compile(r"[a-záéíóúñ]+(?:ar|er|ir|ír)\b")
+_RE_ID = re.compile(r"\b(?:URS|FRS|TC|RA|COMP)(?:-[A-Z]{1,3})?-\d{1,4}\b", re.IGNORECASE)
+_RE_GAP = re.compile(r"GAP-\d{1,4}", re.ASCII)
+_RE_VP = re.compile(r"VP:([1-9]\d{0,2})", re.ASCII)
+_REINTENTO = "Tu respuesta anterior no cumplió el formato pedido. Volvé a contestar con la estructura exacta."
+MSG_CONTRATO = "El modelo no devolvió requisitos con el formato pedido."
+MSG_PROVEEDOR = "Falló la consulta al proveedor de IA."
+
+
+def texto_sistema() -> str:
+    with open(_RUTA_PROMPT, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
+def huella_instrucciones() -> str:
+    return versiones.huella_texto(texto_sistema())
+
+
+def huella_verificacion() -> str:
+    """Cubre el esquema, los parametros y este archivo."""
+    with open(os.path.abspath(__file__), encoding="utf-8") as f:
+        parametros = json.dumps([TEXTO_MIN, TEXTO_MAX, ORIGENES_MIN, ORIGENES_MAX, SIMILITUD_DUPLICADO, ta.TANDA_MAX_CAR])
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
+
+
+def versiones_vigentes() -> dict:
+    return {"instrucciones": versiones.pieza(VERSION_INSTRUCCIONES, huella_instrucciones()),
+            "verificacion": versiones.pieza(VERSION_VERIFICACION, huella_verificacion())}
+
+
+def esquema_salida() -> dict:
+    """Sin uniones: «ninguno» (tema) y la cadena vacia (hlra_ref, nota_ref) reemplazan al nulo."""
+    origen = {"type": "object", "properties": {"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": {"type": "string"}},
+              "required": ["tipo", "ref"], "additionalProperties": False}
+    req = {"type": "object",
+           "properties": {"clase": {"type": "string", "enum": list(CLASES)}, "grupo": {"type": "string"},
+                          "texto": {"type": "string"}, "origenes": {"type": "array", "items": origen},
+                          "tipo_propuesto": {"type": "string", "enum": ["M", "D"]},
+                          "criticidad_propuesta": {"type": "string", "enum": list(CRITICIDADES)},
+                          "tema": {"type": "string", "enum": list(TEMAS)}, "hlra_ref": {"type": "string"},
+                          "nota_ref": {"type": "string"}},
+           "required": sorted(_CLAVES_REQ), "additionalProperties": False}
+    return {"type": "object", "properties": {"requisitos": {"type": "array", "items": req}},
+            "required": ["requisitos"], "additionalProperties": False}
+
+
+# ── Mensaje ──────────────────────────────────────────────────────────────
+
+def _sanear(t) -> str:
+    """Una linea sin caracteres de formato ni de control y con los delimitadores del mensaje neutralizados."""
+    plano = " ".join(normalizar_linea("" if t is None else str(t)).split())
+    return _DELIMITADOR.sub(lambda m: "\u2039" + m.group(0)[1:], plano)
+
+
+def _attr(t) -> str:
+    return re.sub(r'["<>&]', "", _sanear(t))
+
+
+def _por_ref(paquete: dict) -> dict:
+    return {i["ref"]: (d, i) for d in paquete["documentos"] for i in d["items"]}
+
+
+def mensaje_usuario(tanda: dict, paquete: dict) -> str:
+    por_ref = _por_ref(paquete)
+    pasos = {p["id"]: p for p in paquete["mapa"]["pasos"]}
+    partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}">',
+              f'<grupos>\n{_sanear(tanda["grupo"])}\n</grupos>']
+    for d in paquete["documentos"]:
+        refs = [r for r in tanda["items"] if r in por_ref and por_ref[r][0] is d]
+        if not refs:
+            continue
+        partes.append(f'<fuente codigo="{_attr(d["codigo"])}" sigla="{_attr(d["sigla"])}">')
+        for r in refs:
+            i = por_ref[r][1]
+            cuerpo = [_sanear(i["nombre"]), _sanear(i["detalle"])]
+            cuerpo += [f'<cita pagina="{int(c["pagina"])}">{_sanear(c["cita"])}</cita>' for c in i["citas"]]
+            partes.append(f'<item ref="{_attr(r)}" tipo="{_attr(i["tipo"])}" seccion="{_attr(i["seccion"])}" '
+                          f'pagina="{int(i["pagina"])}">\n' + "\n".join(cuerpo) + "\n</item>")
+        partes.append("</fuente>")
+    for pid in tanda["pasos"]:
+        p = pasos.get(pid)
+        if p is None:
+            continue
+        lineas = [f"proceso: {_sanear(p['proceso'])}", f"quien: {_sanear(p['quien'])}", f"donde: {_sanear(p['donde'])}"]
+        if p.get("dato"):
+            lineas.append(f"dato: {_sanear(p['dato'])}" + (f" ({_sanear(p['dato_accion'])})" if p.get("dato_accion") else ""))
+        d = p.get("decision")
+        if d:
+            lineas.append("decision: " + _sanear(d["pregunta"]) + " -> " + "; ".join(
+                f"{_sanear(s['etiqueta'])}" for s in d["salidas"]))
+        partes.append(f'<paso id="{_attr(pid)}">\n' + "\n".join(lineas) + "\n</paso>")
+    if tanda["clase"] == "no_funcional" and paquete.get("ficha"):
+        lineas = []
+        for k, v in paquete["ficha"].items():
+            if isinstance(v, dict):
+                lineas += [f"{k}.{c}: {_sanear(x)}" for c, x in v.items()]
+            else:
+                lineas += [f"{k}: " + _sanear(json.dumps(fila, ensure_ascii=False, sort_keys=True)) for fila in v]
+        partes.append("<ficha>\n" + "\n".join(lineas) + "\n</ficha>")
+    hl = paquete["hlra"]
+    lineas = [f'<funcion ref="{_attr(f["ref"])}" criticidad="{_attr(f["criticidad"] or "sin dato")}">{_sanear(f["funcion"])}</funcion>'
+              for f in hl["funciones"]]
+    if tanda["clase"] == "no_funcional":
+        lineas += [f'<gap id="{_attr(g["id"])}" severidad="{_attr(g["severidad"])}">{_sanear(g["titulo"])}</gap>' for g in hl["gaps"]]
+    if lineas:
+        partes.append("<hlra>\n" + "\n".join(lineas) + "\n</hlra>")
+    if paquete.get("vp") and paquete["vp"]["limitaciones"]:
+        partes.append("<vp>\n" + "\n".join(f'<limitacion ref="VP:{n}">{_sanear(t)}</limitacion>'
+                                           for n, t in enumerate(paquete["vp"]["limitaciones"], 1)) + "\n</vp>")
+    for e in tanda.get("existentes") or []:
+        partes.append(f'<existente id="{_attr(e["id"])}">{_sanear(e["texto"])}</existente>')
+    partes.append("</tanda>")
+    return "\n".join(partes)
+
+
+def estimar(paquete: dict, tandas: list, modelo: str | None = None, saldo_usd: float | None = None) -> dict:
+    """Estimado (para mostrar) y techo (conservador, dos intentos por tanda) de redactar todo; `maximo_usd` es el techo
+    acotado por lo que le queda al proyecto (como lector_levantamientos.estimar_total)."""
+    modelo = modelo or config.modelo_de(AGENTE)
+    if modelo not in config.MODELOS:
+        raise ValueError("modelo no permitido")
+    estimado = techo = 0.0
+    for t in tandas:
+        c = lector_lecturas.costos(AGENTE, modelo, len(mensaje_usuario(t, paquete)))
+        estimado += c["estimado_usd"]
+        techo += c["techo_usd"]
+    estimado, techo = round(estimado, 4), round(techo, 4)
+    maximo = techo if saldo_usd is None else round(min(techo, saldo_usd), 4)
+    return {"tandas": len(tandas), "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": maximo}
+
+
+# ── Verificacion ─────────────────────────────────────────────────────────
+
+def cifras_de(texto) -> frozenset:
+    """Numeros literales de un texto, con la coma decimal normalizada a punto."""
+    return frozenset(m.group(0).replace(",", ".") for m in _RE_CIFRA.finditer(texto)) if isinstance(texto, str) else frozenset()
+
+
+def _norm(t: str) -> str:
+    base = unicodedata.normalize("NFKD", t.casefold())
+    sin = "".join(c for c in base if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w\s]", " ", sin).split())
+
+
+def _texto_de_ficha(valor) -> str:
+    return json.dumps(valor, ensure_ascii=False, sort_keys=True)
+
+
+def _valor_ficha(ficha: dict, ref: str):
+    """El valor del grupo de la ficha («ia») o de uno de sus campos («ia.detalle»); None si no existe."""
+    grupo, _, campo = ref.partition(".")
+    v = ficha.get(grupo)
+    if v is None:
+        return None
+    if not campo:
+        return v
+    return v.get(campo) if isinstance(v, dict) else None
+
+
+def _cifras_del_origen(o: dict, paquete: dict) -> frozenset:
+    if o["tipo"] == "manual":
+        i = _por_ref(paquete)[o["ref"]][1]
+        return cifras_de(" ".join([i["nombre"], i["detalle"]] + [c["cita"] for c in i["citas"]]))
+    if o["tipo"] == "mapa":
+        p = next(p for p in paquete["mapa"]["pasos"] if p["id"] == o["ref"])
+        return cifras_de(json.dumps({k: p.get(k) for k in ("proceso", "quien", "donde", "dato", "decision")}, ensure_ascii=False))
+    return cifras_de(_texto_de_ficha(_valor_ficha(paquete["ficha"], o["ref"])))
+
+
+def _motivo_ref(o: dict, tanda: dict, paquete: dict):
+    """None si el origen existe y es de esta tanda; si no, ref_inexistente o ref_fuera_de_tanda."""
+    ref = o["ref"]
+    if o["tipo"] == "manual":
+        if ref in ta.refs_de_tanda(tanda):
+            return None
+        return "ref_fuera_de_tanda" if ref in _por_ref(paquete) else "ref_inexistente"
+    if o["tipo"] == "mapa":
+        if ref in (tanda.get("pasos") or []):
+            return None
+        return "ref_fuera_de_tanda" if any(p["id"] == ref for p in paquete["mapa"]["pasos"]) else "ref_inexistente"
+    if _valor_ficha(paquete.get("ficha") or {}, ref) is None:
+        return "ref_inexistente"
+    return None if tanda["clase"] == "no_funcional" else "ref_fuera_de_tanda"
+
+
+def _motivo_texto(texto, origenes: list, paquete: dict):
+    """Forma, largo, ausencia de identificadores y cifras con origen. Devuelve el motivo de descarte o None."""
+    if not isinstance(texto, str) or ld._tiene_control(texto):
+        return "forma"
+    t = " ".join(texto.split())
+    if not TEXTO_MIN <= len(t) <= TEXTO_MAX:
+        return "largo"
+    if _RE_ID.search(t):
+        return "contiene_id"
+    if _RE_INFINITIVO.match(t.casefold()) is None:
+        return "forma"
+    permitidas = frozenset().union(*(_cifras_del_origen(o, paquete) for o in origenes)) if origenes else frozenset()
+    if not cifras_de(t) <= permitidas:
+        return "cifra_sin_origen"
+    return None
+
+
+def _forma_req(r) -> bool:
+    if not isinstance(r, dict) or set(r) != _CLAVES_REQ:
+        return False
+    o = r["origenes"]
+    return (all(isinstance(r[k], str) for k in ("clase", "grupo", "texto", "tipo_propuesto", "criticidad_propuesta", "tema",
+                                                "hlra_ref", "nota_ref"))
+            and isinstance(o, list) and ORIGENES_MIN <= len(o) <= ORIGENES_MAX
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and x["tipo"] in TIPOS_ORIGEN and isinstance(x["ref"], str)
+                    and x["ref"] for x in o)
+            and r["tipo_propuesto"] in ("M", "D") and r["criticidad_propuesta"] in CRITICIDADES)
+
+
+def _nota_valida(nota: str, paquete: dict) -> bool:
+    if nota == "":
+        return True
+    if _RE_GAP.fullmatch(nota):
+        return any(g["id"] == nota for g in paquete["hlra"]["gaps"])
+    m = _RE_VP.fullmatch(nota)
+    return bool(m) and bool(paquete.get("vp")) and 1 <= int(m.group(1)) <= len(paquete["vp"]["limitaciones"])
+
+
+def _parecido(a: str, b: str) -> bool:
+    return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= SIMILITUD_DUPLICADO
+
+
+def verificar(texto, tanda: dict, paquete: dict) -> dict:
+    """{"forma_ok", "requisitos": [Req], "descartados": {motivo: n}}. Un requisito descartado cuenta un solo motivo (el
+    primero que falla). Req = lo del esquema, con el texto en una linea, y «tanda»: id de la tanda."""
+    vacio = {"forma_ok": False, "requisitos": [], "descartados": {}}
+    try:
+        crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
+    except (ValueError, RecursionError):
+        return vacio
+    if not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA or not isinstance(crudo["requisitos"], list):
+        return vacio
+    descartados: dict = {}
+    aceptados, normas = [], []
+    hlra_refs = {f["ref"] for f in paquete["hlra"]["funciones"]}
+    clase_tanda = "no_funcional" if tanda["clase"] == "no_funcional" else "funcional"
+    existentes = [_norm(e["texto"]) for e in tanda.get("existentes") or [] if isinstance(e.get("texto"), str)]
+
+    def descartar(motivo):
+        descartados[motivo] = descartados.get(motivo, 0) + 1
+
+    for r in crudo["requisitos"]:
+        if not _forma_req(r):
+            descartar("forma")
+            continue
+        if r["clase"] not in CLASES or r["clase"] != clase_tanda:
+            descartar("clase")
+            continue
+        if _norm(r["grupo"]) != _norm(tanda["grupo"]):
+            descartar("grupo")
+            continue
+        if r["tema"] not in TEMAS or (r["clase"] == "no_funcional") == (r["tema"] == "ninguno"):
+            descartar("tema")
+            continue
+        motivo = next((m for m in (_motivo_ref(o, tanda, paquete) for o in r["origenes"]) if m), None)
+        if motivo is None:
+            motivo = _motivo_texto(r["texto"], r["origenes"], paquete)
+        if motivo is None and r["hlra_ref"] != "" and r["hlra_ref"] not in hlra_refs:
+            motivo = "hlra_ref"
+        if motivo is None and not _nota_valida(r["nota_ref"], paquete):
+            motivo = "nota_ref"
+        if motivo is not None:
+            descartar(motivo)
+            continue
+        limpio = " ".join(r["texto"].split())
+        n = _norm(limpio)
+        if any(_parecido(n, x) for x in normas):
+            descartar("duplicado")
+            continue
+        if any(_parecido(n, x) for x in existentes):
+            descartar("existente")
+            continue
+        normas.append(n)
+        aceptados.append({**r, "texto": limpio, "origenes": [dict(o) for o in r["origenes"]], "tanda": tanda["id"]})
+    return {"forma_ok": True, "requisitos": aceptados, "descartados": descartados}
+
+
+def verificar_texto_editado(texto, req: dict, tanda: dict, paquete: dict):
+    """Misma forma, largo, cifras y ausencia de ids que verificar(): el motivo de descarte o None si el texto vale."""
+    return _motivo_texto(texto, req["origenes"], paquete)
+
+
+# ── Orquestacion ─────────────────────────────────────────────────────────
+
+def _cero_uso():
+    return {"tokens_entrada": 0, "tokens_salida": 0, "tokens_cache_escritura": 0, "tokens_cache_lectura": 0}
+
+
+def redactar_tanda(tanda: dict, paquete: dict, proveedor, *, modelo: str, tope_usd: float, reloj=time.monotonic) -> dict:
+    """Una tanda: pide, verifica (un reintento ante forma invalida o corte de conexion) y devuelve
+    {"resultado": redactado|error_contrato|error_proveedor|tope, "requisitos", "descartados", "uso", "error": {"codigo"}|None}."""
+    if modelo not in config.MODELOS:
+        raise ValueError("modelo no permitido")
+    base = mensaje_usuario(tanda, paquete)
+    sistema, esquema = texto_sistema(), esquema_salida()
+    uso = {"modelo": modelo, "proveedor": getattr(proveedor, "nombre", "desconocido"),
+           "version_prompt": versiones.huella_texto(sistema), "version_guia": None, **_cero_uso(), "modelo_respondio": None,
+           "versiones": versiones_vigentes(), "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0}
+    inicio = reloj()
+
+    def cerrar(resultado, requisitos=(), descartados=None, error=None):
+        uso["costo_usd"] = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"], uso["tokens_cache_escritura"],
+                                            uso["tokens_cache_lectura"])
+        uso["latencia_ms"] = int((reloj() - inicio) * 1000)
+        return {"resultado": resultado, "requisitos": list(requisitos), "descartados": descartados or {}, "uso": uso,
+                "error": {"codigo": error} if error else None}
+
+    if lector_lecturas.techo_usd(AGENTE, modelo, len(base)) > tope_usd + _EPS:
+        return cerrar("tope", error="tope")
+    usuario, contrato_reintentado, conexion_reintentada = base, False, False
+    while True:
+        uso["intentos"] += 1
+        try:
+            resp = proveedor.pedir(sistema=sistema, usuario=usuario, esquema=esquema, modelo=modelo,
+                                   max_tokens=config.MAX_TOKENS_SALIDA[AGENTE], esfuerzo=config.ESFUERZO_POR_AGENTE[AGENTE],
+                                   espera_s=config.ESPERA_S_POR_AGENTE[AGENTE], reintentos=0)
+        except Exception as e:
+            for campo in _cero_uso():
+                uso[campo] += int(getattr(e, campo, 0) or 0)
+            c = getattr(e, "codigo", "otro")
+            c = c if isinstance(c, str) else "otro"
+            if c == "conexion" and not conexion_reintentada:
+                conexion_reintentada = True
+                continue
+            return cerrar("error_proveedor", error=c)
+        for campo in _cero_uso():
+            uso[campo] += getattr(resp, campo)
+        uso["modelo_respondio"] = resp.modelo_respondio or uso["modelo_respondio"]
+        v = verificar(resp.texto, tanda, paquete)
+        if v["forma_ok"]:
+            return cerrar("redactado", v["requisitos"], v["descartados"])
+        if contrato_reintentado:
+            return cerrar("error_contrato", error="contrato")
+        contrato_reintentado = True
+        usuario = base + "\n\n" + _REINTENTO

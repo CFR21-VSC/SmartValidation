@@ -13,20 +13,21 @@ CACHE_LECTURA_X = 0.10   # por defecto
 CACHE_LECTURA_X_POR_MODELO = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
 MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripcion": "claude-sonnet-5-5",
                      "lector_levantamiento": "claude-sonnet-5-5",
-                     "lector_depuracion": "claude-sonnet-5-5", "mapeador": "claude-sonnet-5-5"}
+                     "lector_depuracion": "claude-sonnet-5-5", "mapeador": "claude-sonnet-5-5",
+                     "redactor_urs": "claude-sonnet-5-5"}
 ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "lector_levantamiento": "medium",
-                       "lector_depuracion": "medium", "mapeador": "low"}
+                       "lector_depuracion": "medium", "mapeador": "low", "redactor_urs": "medium"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000, "lector_depuracion": 16000,
-                     "mapeador": 5000}
+                     "mapeador": 5000, "redactor_urs": 16000}
 ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300, "lector_depuracion": 300,
-                       "mapeador": 120}   # segundos de espera por llamada
+                       "mapeador": 120, "redactor_urs": 300}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
 # Techo 2,0 (antes 2,5): la primera medición real dio entre 2,0 y 2,9 caracteres por token (con ~55.000 caracteres,
 # 25.511 tokens de entrada contando la caché; con 2,5 el techo daba ~25.000, o sea no era un peor caso).
 CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.0
 TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000,   # por bloque
-                         "lector_depuracion": 5000, "mapeador": 1500}
+                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000}
 # Levantamiento: caracteres de texto por bloque (una llamada); una página más larga va sola.
 LEVANTAMIENTO_BLOQUE_CAR = 12000
 # Depuración: largo máximo (caracteres) del mensaje con la lista de ítems; más que eso se rechaza sin gastar (no se parte).
@@ -70,6 +71,15 @@ def lector_levantar_habilitado(es_produccion: bool) -> bool:
     """Interruptor LECTOR_LEVANTAR_HABILITADO (misma regla que lector_habilitado()). Solo cuenta si ademas esta encendido
     LECTOR_HABILITADO: quien llama exige los dos."""
     valor = os.environ.get("LECTOR_LEVANTAR_HABILITADO", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
+def redactor_urs_habilitado(es_produccion: bool) -> bool:
+    """Interruptor REDACTOR_URS_HABILITADO (misma regla que lector_habilitado()): sin valor, encendido fuera de producción
+    y apagado en producción; un valor que no se reconoce apaga."""
+    valor = os.environ.get("REDACTOR_URS_HABILITADO", "").strip().lower()
     if not valor:
         return not es_produccion
     return valor in ("1", "true", "yes", "si", "on")
