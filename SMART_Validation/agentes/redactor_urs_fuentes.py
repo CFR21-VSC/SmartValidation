@@ -1,0 +1,263 @@
+"""Redactor de URS: lectura de las fuentes y precondiciones. Funcion pura sobre datos ya leidos.
+
+No llama al modelo ni escribe. Junta mapa confirmado, levantamientos de manuales y SOP (con la decision efectiva de la
+persona), HLRA, VP, ficha y categoria GAMP en un `paquete` que consumen la particion en tandas y el contrato del modelo.
+Los codigos de faltantes y avisos son cerrados: ningun mensaje repite texto de las fuentes.
+"""
+import hashlib
+import json
+import re
+import unicodedata
+
+from . import lector_documentos, lector_levantamientos as lv, mapeador_almacen, mapeador_contrato, proyecto
+
+FALTANTES = ("mapa_inexistente", "mapa_sin_cerrar", "sin_levantamiento_listo", "sin_items_usa",
+             "categoria_sin_decidir", "hlra_faltante")            # bloquean
+AVISOS = ("vp_faltante", "items_sin_decidir", "ficha_vacia", "funcion_del_mapa_sin_item")   # solo se informan
+
+TEXTO_MAX = 300
+MAX_LIMITACIONES, MAX_GAPS, MAX_FUNCIONES_HLRA = 30, 60, 60
+_RE_SIGLA = re.compile(r"(MAN|SOP)(?=[-_. ]|$)")
+_RE_SUBSIGLA = re.compile(r"[-_. ]([A-Z]{2,6})(?=[-_. ])")
+_RE_GAP = re.compile(r"GAP-\d{1,4}", re.ASCII)
+_RE_DIGITO_GAMP = re.compile(r"[345]")
+_CRITICIDAD = {"critica": "CRITICO", "critico": "CRITICO", "alta": "ALTO", "alto": "ALTO", "media": "MEDIO", "medio": "MEDIO"}
+_FICHA_IA = ("incluye_ia", "decide_gxp", "cambia_con_uso", "desactivable", "detalle")
+_FICHA_INSTALACION = ("planta", "area", "alojamiento", "alojamiento_detalle")
+_COLS_ROLES, _COLS_INTERFACES = ("rol", "cantidad"), ("nombre", "sentido", "datos", "situacion")
+
+
+def _norm(t) -> str:
+    if not isinstance(t, str):
+        return ""
+    base = unicodedata.normalize("NFKD", t)
+    return " ".join("".join(c for c in base if not unicodedata.combining(c)).casefold().split())
+
+
+def _texto(v, maximo=TEXTO_MAX) -> str:
+    """Texto de una celda ({"text": ...} o valor suelto), de una linea y acotado."""
+    if isinstance(v, dict):
+        v = v.get("text")
+    if v is None or isinstance(v, (dict, list, bool)):
+        return ""
+    t = " ".join(str(v).split())
+    return t[:maximo]
+
+
+def sigla_de_codigo(codigo) -> str:
+    """Origen del documento por el prefijo de su codigo: MAN, SOP-<tipo> (o SOP); cualquier otro sale como DOC."""
+    if not isinstance(codigo, str):
+        return "DOC"
+    c = codigo.strip().upper()
+    m = _RE_SIGLA.match(c)
+    if m is None:
+        return "DOC"
+    if m.group(1) == "MAN":
+        return "MAN"
+    s = _RE_SUBSIGLA.match(c, m.end())
+    return "SOP-" + s.group(1) if s else "SOP"
+
+
+# ── HLRA, VP, ficha ──────────────────────────────────────────────────────────
+
+def _secciones(doc) -> list:
+    s = doc.get("secciones") if isinstance(doc, dict) else None
+    return [x for x in s if isinstance(x, dict)] if isinstance(s, list) else []
+
+
+def hlra_de_documento(hlra) -> dict:
+    """{"funciones":[{ref:H1.., funcion, criticidad CRITICO|ALTO|MEDIO|None}], "gaps":[{id, titulo, severidad, norma}]}."""
+    funciones, gaps = [], []
+    for s in _secciones(hlra):
+        if s.get("tipo") == "tabla" and _norm(s.get("titulo")) == _norm("FUNCIONES CRÍTICAS GxP") and not funciones:
+            cols = [_norm(c) for c in s.get("columnas") or [] if isinstance(c, str)]
+            i_f = next((k for k, c in enumerate(cols) if c.startswith("funcion")), 0)
+            i_c = next((k for k, c in enumerate(cols) if c.startswith("criticidad")), 2)
+            for fila in s.get("filas") or []:
+                if not isinstance(fila, list) or len(fila) <= max(i_f, i_c) or len(funciones) >= MAX_FUNCIONES_HLRA:
+                    continue
+                nombre = _texto(fila[i_f])
+                if nombre:
+                    funciones.append({"ref": f"H{len(funciones) + 1}", "funcion": nombre,
+                                      "criticidad": _CRITICIDAD.get(_norm(_texto(fila[i_c])))})
+        elif s.get("tipo") == "tarjeta-gap" and len(gaps) < MAX_GAPS:
+            gid = s.get("id")
+            if isinstance(gid, str) and _RE_GAP.fullmatch(gid):
+                gaps.append({"id": gid, "titulo": _texto(s.get("titulo")), "severidad": _texto(s.get("severidad"), 40),
+                             "norma": _texto(s.get("norma"))})
+    return {"funciones": funciones, "gaps": gaps}
+
+
+def vp_de_documento(vp):
+    """{"limitaciones":[str]} (exclusiones del alcance y notas del VP) o None si no hay VP."""
+    if not isinstance(vp, dict):
+        return None
+    out = []
+    for s in _secciones(vp):
+        if s.get("tipo") == "lista-incluido-excluido":
+            textos = s.get("excluido")
+        elif s.get("tipo") in ("caja-nota", "caja-justificacion"):
+            textos = s.get("parrafos")
+        else:
+            continue
+        for t in textos if isinstance(textos, list) else []:
+            t = _texto(t)
+            if t and len(out) < MAX_LIMITACIONES:
+                out.append(t)
+    return {"limitaciones": out}
+
+
+def ficha_para_redactor(datos) -> dict:
+    """Solo roles, interfaces, bloque de IA e instalacion, sin nombres de personas ni campos vacios. {} si no hay nada."""
+    if not isinstance(datos, dict):
+        return {}
+    areas = datos.get("areas") if isinstance(datos.get("areas"), dict) else {}
+    listas = datos.get("listas") if isinstance(datos.get("listas"), dict) else {}
+
+    def area(nombre, claves):
+        a = areas.get(nombre) if isinstance(areas.get(nombre), dict) else {}
+        out = {}
+        for k in claves:
+            d = a.get(k)
+            v = d.get("valor") if isinstance(d, dict) else None
+            if isinstance(v, str) and v.strip():
+                out[k] = _texto(v, 500)
+        return out
+
+    def filas(nombre, cols):
+        out = []
+        for f in listas.get(nombre) if isinstance(listas.get(nombre), list) else []:
+            d = f.get("datos") if isinstance(f, dict) and isinstance(f.get("datos"), dict) else {}
+            fila = {}
+            for c in cols:
+                v = d.get(c)
+                if isinstance(v, int) and not isinstance(v, bool):
+                    fila[c] = v
+                elif isinstance(v, str) and v.strip():
+                    fila[c] = _texto(v)
+            if fila:
+                out.append(fila)
+        return out
+
+    res = {"instalacion": area("instalacion", _FICHA_INSTALACION), "ia": area("ia", _FICHA_IA),
+           "roles_usuarios": filas("roles_usuarios", _COLS_ROLES), "interfaces": filas("interfaces", _COLS_INTERFACES)}
+    return {k: v for k, v in res.items() if v}
+
+
+# ── levantamientos ───────────────────────────────────────────────────────────
+
+def items_por_documento(db, project_id: str) -> list:
+    """Un levantamiento 'listo' (el mas reciente) por documento no retirado, con sus items y la decision efectiva."""
+    if not lv.tabla_disponible():
+        return []
+    salida = []
+    for doc in lector_documentos.listar(db, project_id):
+        if doc["retirado"]:
+            continue
+        lev = next((x for x in lv.listar(db, project_id, doc["id"]) if x["estado"] == "listo"), None)
+        res = lv.cargar_resultado(db, project_id, lev["id"]) if lev else None
+        if not res:
+            continue
+        decs, _ = lv.decisiones_efectivas(res, lv.decisiones(db, lev["id"]))
+        d8 = doc["id"][:8]
+        items, por_id = [], {}
+        for it in lv.items_de(res):
+            clave = it.get("clave")
+            if not isinstance(clave, str) or not clave:
+                continue
+            d = decs.get(clave) or {}
+            ref = f"{d8}:{clave}"
+            por_id[it.get("id")] = ref
+            items.append({"ref": ref, "clave": clave, "tipo": it.get("tipo"), "modulo": it.get("modulo"),
+                          "nombre": it.get("nombre"), "detalle": it.get("detalle"),
+                          "citas": [{"pagina": c.get("pagina"), "cita": c.get("cita")} for c in it.get("citas") or []
+                                    if isinstance(c, dict)],
+                          "seccion": it.get("seccion") or "", "pagina": it.get("pagina"),
+                          "decision": d.get("decision") or "sin_decidir", "motivo": d.get("motivo")})
+        dep = res.get("depuracion") or {}
+        decl = {}
+        if dep.get("resultado") == "depurado":
+            for tema, v in (dep.get("declaraciones") or {}).items():
+                refs = [por_id[x] for x in (v.get("ids") if isinstance(v, dict) else None) or [] if x in por_id]
+                if refs:
+                    decl[tema] = refs
+        salida.append({"documento_id": doc["id"], "codigo": doc["codigo"], "sigla": sigla_de_codigo(doc["codigo"]),
+                       "levantamiento_id": lev["id"], "items": items, "declaraciones": decl})
+    return salida
+
+
+# ── reunir ───────────────────────────────────────────────────────────────────
+
+def _gamp(cat: dict):
+    v = cat.get("vigente")
+    if cat.get("origen") is None or v is None:
+        return None
+    m = _RE_DIGITO_GAMP.search(str(v))
+    return m.group(0) if m else str(v)
+
+
+def reunir(db, project_id: str, documentos_motor: dict) -> dict:
+    """{"ok", "faltantes", "avisos", "paquete"}. `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
+    faltantes, avisos = [], []
+    docs_motor = documentos_motor if isinstance(documentos_motor, dict) else {}
+    try:
+        actual = mapeador_almacen.leer_actual(db, project_id)
+    except ValueError:
+        actual = None
+    if actual is None:
+        faltantes.append("mapa_inexistente")
+    elif actual["mapa"].get("estado") != "cerrado":
+        faltantes.append("mapa_sin_cerrar")
+    documentos = items_por_documento(db, project_id)
+    usa = [i for d in documentos for i in d["items"] if i["decision"] == "usa"]
+    if not documentos:
+        faltantes.append("sin_levantamiento_listo")
+    elif not usa:
+        faltantes.append("sin_items_usa")
+    cat = proyecto.categoria_vigente(db, project_id)
+    gamp = _gamp(cat)
+    if gamp is None:
+        faltantes.append("categoria_sin_decidir")
+    if not isinstance(docs_motor.get("HLRA"), dict):
+        faltantes.append("hlra_faltante")
+    vp = vp_de_documento(docs_motor.get("VP"))
+    if vp is None:
+        avisos.append("vp_faltante")
+    sin_decidir = sum(1 for d in documentos for i in d["items"] if i["decision"] == "sin_decidir")
+    if sin_decidir:
+        avisos.append("items_sin_decidir")
+    from ficha import almacen as ficha_almacen   # import local: ficha importa de agentes (evita ciclo al cargar)
+    actual_ficha = ficha_almacen.leer_actual(db, project_id)
+    ficha = ficha_para_redactor(actual_ficha["datos"] if actual_ficha else None)
+    if not ficha:
+        avisos.append("ficha_vacia")
+    if faltantes:
+        return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
+
+    # funciones del mapa: «F:<clave>» -> ref del primer documento que tiene ese item «usa» de tipo funciones
+    por_clave = {}
+    for d in documentos:
+        for i in d["items"]:
+            if i["decision"] == "usa" and i["tipo"] == "funciones":
+                por_clave.setdefault("F:" + i["clave"], i["ref"])
+    conocidas = [{"id": k, "nombre": None, "pagina": None} for k in por_clave]
+    contrato = mapeador_contrato.para_agentes(actual["mapa"], actual["rev"], conocidas)
+    pasos, huerfana = [], False
+    for p in contrato["pasos"]:
+        refs = [por_clave[f] for f in p["funciones"] if f in por_clave]
+        huerfana = huerfana or len(refs) != len(p["funciones"])
+        pasos.append({"id": p["id"], "orden": p["orden"], "proceso": p["proceso"], "quien": p["quien"], "donde": p["donde"],
+                      "fuera_sistema": p["fuera_sistema"], "dato": p["dato"], "dato_accion": p["dato_accion"],
+                      "decision": p["decision"], "siguientes": p["siguientes"], "es_inicio": p["es_inicio"],
+                      "es_fin": p["es_fin"], "funciones": refs})
+    if huerfana:
+        avisos.append("funcion_del_mapa_sin_item")
+    paquete = {"mapa": {"rev": actual["rev"], "pasos": pasos}, "documentos": documentos,
+               "hlra": hlra_de_documento(docs_motor["HLRA"]), "vp": vp, "ficha": ficha, "gamp": gamp,
+               "sin_decidir": sin_decidir}
+    return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
+
+
+def huella_paquete(paquete: dict) -> str:
+    """sha256 hex del JSON canonico del paquete."""
+    return hashlib.sha256(json.dumps(paquete, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8")).hexdigest()
