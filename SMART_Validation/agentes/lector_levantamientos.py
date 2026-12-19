@@ -229,8 +229,32 @@ def usuario_de(lev: dict) -> str:
 
 def gasto_proyecto(db, project_id: str) -> dict:
     """UNICO punto donde este modulo (y sus rutas) preguntan cuanto lleva gastado el proyecto: {"gastado_usd","reservado_usd"}.
-    Hoy es el libro del lector; para sumar el gasto de otros agentes se cambia solo esta funcion."""
+    Es el total de TODOS los agentes (el tope es uno por proyecto)."""
     return lector_lecturas.gasto(db, project_id)
+
+
+def funciones_en_uso(db, project_id: str, limite: int = 400) -> list:
+    """Funciones del sistema que una persona marco «se usa» en el ultimo levantamiento terminado del proyecto, en orden de
+    pagina: [{id, nombre, pagina}]. El id es «F:<clave del item>» (estable entre exportaciones). Solo lectura. La usa el
+    mapeador de procesos para vincular cada paso con una funcion del manual."""
+    if not tabla_disponible():
+        return []
+    for lev in listar(db, project_id):
+        if lev.get("estado") != "listo":
+            continue
+        res = cargar_resultado(db, project_id, lev["id"])
+        if not res:
+            continue
+        decs, _ = decisiones_efectivas(res, decisiones(db, lev["id"]))
+        out = []
+        for it in items_de(res):
+            d = decs.get(it.get("clave"))
+            if it.get("tipo") == "funciones" and d and d.get("decision") == "usa":
+                out.append({"id": "F:" + it["clave"], "nombre": it["nombre"], "pagina": it.get("pagina")})
+                if len(out) >= limite:
+                    break
+        return out          # solo el mas reciente terminado: no se mezclan manuales
+    return []
 
 
 def obtener(db, project_id: str, levantamiento_id: str):

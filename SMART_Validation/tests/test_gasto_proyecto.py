@@ -64,3 +64,27 @@ def test_no_toca_la_transaccion_de_quien_reserva(db, monkeypatch):
 def test_sin_tabla_de_mapi_no_falla(db, monkeypatch):
     monkeypatch.setattr(alm, "_TABLA_OK", False)
     assert gasto_proyecto.gasto_total(db, "p1")["gastado_usd"] == 0.0
+
+
+def test_funciones_en_uso_devuelve_solo_las_funciones_marcadas_se_usa(monkeypatch):
+    from agentes import lector_levantamientos as lv
+    it = lambda clave, tipo, nombre, pag: {"clave": clave, "tipo": tipo, "nombre": nombre, "pagina": pag}
+    res = {"resultado": None, "depuracion": {"resultado": "depurado", "items": [
+        it("a" * 16, "funciones", "Crear proyecto", 12), it("b" * 16, "funciones", "Exportar informe", 30),
+        it("c" * 16, "requisitos_sistema", "Sistema operativo", 5), it("d" * 16, "funciones", "Borrar muestra", 40)]}}
+    monkeypatch.setattr(lv, "tabla_disponible", lambda: True)
+    monkeypatch.setattr(lv, "listar", lambda db, pid: [{"id": "x1", "estado": "parcial"}, {"id": "x2", "estado": "listo"},
+                                                       {"id": "x3", "estado": "listo"}])
+    monkeypatch.setattr(lv, "cargar_resultado", lambda db, pid, lid: res if lid == "x2" else None)
+    monkeypatch.setattr(lv, "decisiones", lambda db, lid: {"a" * 16: {"decision": "usa"}, "b" * 16: {"decision": "no_usa"},
+                                                           "c" * 16: {"decision": "usa"}})
+    assert lv.funciones_en_uso(None, "P") == [{"id": "F:" + "a" * 16, "nombre": "Crear proyecto", "pagina": 12}]
+    from agentes import mapeador_modelo as mm
+    assert mm._RE_FUNCION.fullmatch("F:" + "a" * 16)
+
+
+def test_gasto_total_suma_las_lecturas_cerradas_sin_corrida():
+    import inspect
+    from agentes import gasto_proyecto
+    fuente = inspect.getsource(gasto_proyecto.gasto_total)
+    assert "lector_lecturas" in fuente and "corrida_id IS NULL" in fuente

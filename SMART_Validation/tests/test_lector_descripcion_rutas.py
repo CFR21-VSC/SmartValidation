@@ -330,7 +330,7 @@ def test_una_reserva_vencida_se_cierra_y_no_traba_la_misma_seleccion(srv):
     con = _con(srv.db_path)
     try:     # la lectura lista pasa a «en curso» vieja (hace una hora): la reserva quedo colgada
         con.execute("UPDATE lector_lecturas SET estado = 'en_curso', costo_usd = NULL, salida_json = NULL, "
-                    "reserva_usd = 0.2, creado_en = ? WHERE id = ?", (time.time() - 3600, lec["id"]))
+                    "reserva_usd = 0.2, corrida_id = NULL, creado_en = ? WHERE id = ?", (time.time() - 3600, lec["id"]))
         con.commit()
     finally:
         con.close()
@@ -338,7 +338,8 @@ def test_una_reserva_vencida_se_cierra_y_no_traba_la_misma_seleccion(srv):
     assert r.status_code == 200 and r.json()["reutilizada"] is False and r.json()["lectura"]["id"] != lec["id"], r.text
     vieja = sql(srv, "SELECT estado, costo_usd FROM lector_lecturas WHERE id = ?", (lec["id"],))[0]
     assert vieja["estado"] == "fallida" and vieja["costo_usd"] == pytest.approx(0.2)
-    assert r.json()["gasto"]["gastado_usd"] == pytest.approx(0.2 + 0.005)
+    # El gasto es el del proyecto entero: la reserva cobrada (sin corrida) + las dos corridas registradas en agent_runs.
+    assert r.json()["gasto"]["gastado_usd"] == pytest.approx(0.2 + 0.005 + 0.005)
 
 
 def test_tope_agotado_cierra_las_vencidas_igual(srv_tope_bajo):

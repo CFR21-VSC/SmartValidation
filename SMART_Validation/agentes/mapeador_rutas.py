@@ -44,7 +44,17 @@ def _funciones_simuladas(db, proj_id) -> list:
     return lista if isinstance(lista, list) else []
 
 
-FUNCIONES_PROVIDER = _funciones_simuladas
+def _funciones_del_proyecto(db, proj_id) -> list:
+    """Funciones que una persona marco «se usa» en el levantamiento del manual (Reedi). Las simuladas, solo fuera de
+    produccion, tienen prioridad para las pruebas."""
+    sim = _funciones_simuladas(db, proj_id)
+    if sim:
+        return sim
+    from . import lector_levantamientos     # import tardio: modulo de otro agente
+    return lector_levantamientos.funciones_en_uso(db, proj_id)
+
+
+FUNCIONES_PROVIDER = _funciones_del_proyecto
 
 
 def vincular(modulo_servidor) -> None:

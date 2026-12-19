@@ -98,3 +98,19 @@ def live_server():
     log_file.close()
     # tmp_data_dir se deja para inspección manual si algo falló; es temporal
     # del sistema, no vive dentro del repo.
+
+
+# Las pruebas unitarias del libro de Reedi arman una base minima (sin agent_runs ni las tablas del mapeador): ahi el gasto
+# es solo el del libro. El total compartido entre agentes se prueba en test_gasto_proyecto y en las pruebas de rutas.
+_SOLO_LIBRO_DEL_LECTOR = ("test_lector_lecturas", "test_lector_levantar_trabajo", "test_lector_tanda_final")
+
+
+@pytest.fixture(autouse=True)
+def _gasto_solo_del_libro_en_pruebas_unitarias(request, monkeypatch):
+    modulo = request.module.__name__.rsplit(".", 1)[-1]
+    # En test_lector_descripcion_rutas, las pruebas con servidor real (fixture srv) usan el total compartido; las que llaman
+    # al manejador en proceso con una base minima, solo el libro.
+    if modulo in _SOLO_LIBRO_DEL_LECTOR or (modulo == "test_lector_descripcion_rutas" and "srv" not in request.fixturenames):
+        from agentes import lector_lecturas
+        monkeypatch.setattr(lector_lecturas, "gasto", lector_lecturas.gasto_lector)
+    yield

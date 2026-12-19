@@ -159,12 +159,17 @@ _GASTO = (
 _RESERVAR = (
     "INSERT INTO lector_lecturas (id, project_id, documento_id, tipo, clave, huella_texto, paginas_json, caracteres, "
     "modelo, versiones_json, estado, reserva_usd, creado_por, creado_en) "
-    "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_curso', ?, ?, ? "
-    "WHERE (SELECT COALESCE(SUM(CASE WHEN estado = 'en_curso' THEN reserva_usd ELSE COALESCE(costo_usd, 0) END), 0) "
-    "FROM lector_lecturas WHERE project_id = ?) + ? <= ?")
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_curso', ?, ?, ?)")
 
 
 def gasto(db, project_id: str) -> dict:
+    """Gasto del proyecto en TODOS los agentes (Gampi, Reedi, Mapi): el tope es uno solo por proyecto."""
+    from . import gasto_proyecto     # import tardio: gasto_proyecto importa este modulo
+    return gasto_proyecto.gasto_total(db, project_id)
+
+
+def gasto_lector(db, project_id: str) -> dict:
+    """Solo el libro del lector (para mostrar cuanto de lo gastado es de Reedi)."""
     fila = db.execute(_GASTO, (project_id,)).fetchone()
     return {"gastado_usd": float(fila["gastado"]), "reservado_usd": float(fila["reservado"])}
 
@@ -209,20 +214,22 @@ def reservar(db, project_id, documento_id, *, tipo, clave, huella_texto, paginas
     if barridas is not None:
         for f in cerradas:
             barridas.append((f["id"], float(f["reserva_usd"])))
+    # El tope es del proyecto entero (todos los agentes). Quien llama ya tiene la transaccion serializada (BEGIN IMMEDIATE
+    # en SQLite, cerrojo del proyecto en PostgreSQL), igual que el libro de turnos del mapeador.
+    g = gasto(db, project_id)
+    if g["gastado_usd"] + g["reservado_usd"] + float(reserva_usd) > float(tope) + _EPS:
+        raise ErrorLectura("tope_proyecto", f"Este proyecto llegó al tope de gasto de los agentes (USD {tope}). "
+                                            "Avisale a quien administra el servidor.")
     lectura_id = uuid.uuid4().hex
     try:
-        cur = db.execute(_RESERVAR, (
+        db.execute(_RESERVAR, (
             lectura_id, project_id, documento_id, tipo, clave, huella_texto, json.dumps(list(paginas)), int(caracteres),
-            modelo, json.dumps(versiones, sort_keys=True, ensure_ascii=True), float(reserva_usd), usuario, ahora,
-            project_id, float(reserva_usd), float(tope) + _EPS))
+            modelo, json.dumps(versiones, sort_keys=True, ensure_ascii=True), float(reserva_usd), usuario, ahora))
     except Exception as exc:
         if not _es_violacion_unica(exc):
             raise
         raise ErrorLectura("lectura_en_curso",
                            "Ya hay una lectura igual en curso. Esperá y volvé a abrir la propuesta.") from None
-    if cur.rowcount != 1:
-        raise ErrorLectura("tope_proyecto", f"Este proyecto llegó al tope de gasto del lector (USD {tope}). "
-                                            "Avisale a quien administra el servidor.")
     return lectura_id
 
 
