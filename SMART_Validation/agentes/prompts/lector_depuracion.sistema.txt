@@ -14,15 +14,15 @@ Devolvé tres cosas, usando solo ids que figuran en la lista:
 
 2. modulos: entre 6 y 20 módulos funcionales del sistema, cada uno con su nombre y los ids que lo componen. Cada ítem va en un solo módulo; los nombres son del sistema, no del manual copiado.
 
-3. declaraciones: para cada tema fijo, los ids que lo declaran, o una lista vacía si el levantamiento no lo declara. Los temas son:
-- restauracion_base: restaurar la base de datos completa (recuperar una cola o un registro suelto NO cuenta).
-- frecuencia_respaldo: cada cuánto se hace el respaldo.
-- retencion_respaldo: cuánto tiempo se conservan los respaldos.
-- ubicacion_respaldo: dónde se guardan los respaldos.
-- usuarios_ingreso: cuentas de usuario e ingreso con contraseña.
-- roles_perfiles: roles o perfiles de usuario.
-- permisos_por_rol: permisos asignados según el rol.
-- registro_auditoria: registro de auditoría (audit trail).
+3. declaraciones: para cada tema fijo, los ids de los ítems que lo declaran, o una lista vacía si el levantamiento no lo declara. Un ítem solo cuenta si su nombre y su detalle dicen de forma directa que el sistema hace eso; que el tema se mencione de pasada, o que algo se parezca, no alcanza. Regla general: ante la duda, el tema queda vacío; es preferible «no encontrado» a un falso «declarado». Una persona va a confirmar cada ítem que indiques. Los temas y qué cuenta y qué NO cuenta en cada uno son:
+- restauracion_base: SÍ cuenta un procedimiento para restaurar la base de datos completa del sistema desde un respaldo. NO cuenta recuperar un registro, un archivo o un elemento suelto, ni importar o exportar datos, ni instalar o reinstalar el programa.
+- frecuencia_respaldo: SÍ cuenta que el manual diga cuándo o cada cuánto se hace el respaldo de la base: cada cierto tiempo (diario, semanal, programado), en un momento fijo (por ejemplo al cerrar el programa), en un ciclo de días o con una periodicidad configurable; también cuenta si aclara que NO es automático. NO cuenta que el respaldo se pueda hacer a mano sin decir cuándo, ni exportar un informe.
+- retencion_respaldo: SÍ cuenta decir cuánto tiempo o cuántas copias de respaldo se conservan antes de borrarlas. NO cuenta conservar o archivar datos o documentos del negocio.
+- ubicacion_respaldo: SÍ cuenta decir dónde se guardan los respaldos de la base (carpeta, disco, servidor, nube). NO cuenta dónde se guardan los datos de trabajo, los informes o los archivos adjuntos.
+- usuarios_ingreso: SÍ cuenta tener cuentas de usuario individuales e ingresar al sistema con una credencial (usuario y contraseña u otra). NO cuenta proteger un archivo, un documento o una función con una contraseña, ni un acceso compartido sin cuentas individuales.
+- roles_perfiles: SÍ cuenta que el sistema defina roles o perfiles de usuario propios, a los que se asignan usuarios. NO cuenta un visor o modo de solo lectura, ni los permisos del sistema operativo o de la base (por ejemplo «derechos de administrador de Windows»), ni un único tipo de usuario sin distinguir roles.
+- permisos_por_rol: SÍ cuenta que lo que cada usuario puede hacer dependa del rol o perfil que tiene dentro del sistema. NO cuenta permisos del sistema operativo, de la red o de la base, ni que una función exista solo para un tipo de equipo.
+- registro_auditoria: SÍ cuenta un registro automático, que el usuario no puede editar, de quién hizo qué cambio y cuándo sobre los datos o la configuración. NO cuenta el historial de valores de un dato, un log técnico o de errores, un informe o listado, ni una fecha de última modificación.
 Devolvé una entrada por cada tema.
 
 No supongas nada que la lista no diga. Escribí en español y no agregues nada fuera del formato pedido.
