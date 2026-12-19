@@ -1,6 +1,6 @@
 """Modelo -> libro de openpyxl: hojas, indicadores, graficos nativos y formato.
 
-Identidad visual de los documentos DRP: azul #1e3a5f y #0B2341, dorado #C8921A solo como acento, Calibri. Sin formulas
+Identidad visual DRP (folleto y tapas de libros): azul oscuro #203B4F dominante, verde lima #BFDF37 solo como acento, Calibri. Sin formulas
 (salvo las reglas de formato condicional), sin macros, sin vinculos externos. Todo texto que empieza con = + - @ o
 tabulacion se escribe como texto literal.
 """
@@ -8,8 +8,12 @@ import re
 import time
 
 from openpyxl import Workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.chart import BarChart, LineChart, PieChart, Reference
 from openpyxl.chart.label import DataLabelList
+from openpyxl.chart.text import RichText
+from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -18,12 +22,22 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 
 from .modelo import (CRITICIDADES, FASES, NIVELES, R_CONFORME, R_NA, R_NO, R_OBS, R_PEND, R_CURSO, SIN_DATO)
 
-AZUL, NAVY, DORADO = "1E3A5F", "0B2341", "C8921A"
-GRIS_TXT, GRIS_LINEA, BANDA = "44546A", "D9DEE5", "F3F6FA"
+# Paleta DRP (la del folleto y las tapas de los libros: tema-documentos.js, caratulaLibro). Todo color del libro sale de aca.
+NAVY = "203B4F"          # azul oscuro DRP: portada y bandas de titulo (dominante)
+AZUL = "2F5573"          # azul medio de la misma familia: encabezados de tabla y bandas de seccion
+AZUL_SUAVE = "5F829C"    # azul claro de la familia: series secundarias de los graficos
+LIMA = "BFDF37"          # verde lima DRP: acento (filetes, realce de tarjetas, pestanas). NUNCA para un estado
+SUBTEXTO = "C3D0DC"      # texto secundario sobre el azul oscuro
+BANDA = "EEF3F7"         # tinte muy claro de la familia: rayado de filas y fondo de tarjetas
+GRIS_TXT, GRIS_LINEA = "465B6E", "D3DCE5"      # gris azulado: textos secundarios, lineas, titulos y ejes de graficos
+TEXTO, LINK, BLANCO = "1B2B38", "1D5A93", "FFFFFF"
+# Semantica de estados (distinguible sin conocer la marca): verde / ambar / rojo / gris; el lima no participa.
 VERDE, VERDE_F = "1B5E20", "DCEFDC"
 AMBAR, AMBAR_F = "7A4F00", "FFF0C7"
 ROJO, ROJO_F = "8B1A1A", "F8D7D7"
-GRIS_F = "E7EAEE"
+GRIS_F = "E6EBF0"
+OBS_T, OBS_F = "2F5A2A", "E3F1DE"                     # conforme con observaciones
+G_OK, G_OBS, G_NO, G_PEND, G_NA, G_CURSO, G_OTRO = "2E7D32", "6FAF63", "C62828", "E0A100", "9AA5B1", "6C8EAD", "607D8B"
 
 HOJAS = {"tablero": "Tablero", "traz": "Trazabilidad", "casos": "Casos de prueba", "evid": "Evidencias", "riesgos": "Riesgos",
          "desvios": "Desvíos", "docs": "Documentos", "huecos": "Huecos", "leer": "Cómo leer este libro",
@@ -31,10 +45,10 @@ HOJAS = {"tablero": "Tablero", "traz": "Trazabilidad", "casos": "Casos de prueba
 HEAD_ROW = 5
 MAX_CELDA = 800
 
-F_BASE = Font(name="Calibri", size=10, color="1F2933")
-F_NEG = Font(name="Calibri", size=10, bold=True, color="1F2933")
-F_ENC = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-F_LINK = Font(name="Calibri", size=10, color="1F4E9E", underline="single")
+F_BASE = Font(name="Calibri", size=10, color=TEXTO)
+F_NEG = Font(name="Calibri", size=10, bold=True, color=TEXTO)
+F_ENC = Font(name="Calibri", size=10, bold=True, color=BLANCO)
+F_LINK = Font(name="Calibri", size=10, color=LINK, underline="single")
 THIN = Side(style="thin", color=GRIS_LINEA)
 B_FILA = Border(bottom=THIN)
 B_CAJA = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
@@ -152,22 +166,24 @@ def _marca(ws, ctx, fila, ult_col):
 def _titulo(ws, ctx, titulo, subtitulo, ult_col):
     ws.sheet_view.showGridLines = False
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ult_col)
-    poner(ws, 1, 1, titulo, font=Font(name="Calibri", size=16, bold=True, color="FFFFFF"), fill=NAVY,
+    poner(ws, 1, 1, titulo, font=Font(name="Calibri", size=16, bold=True, color=BLANCO), fill=NAVY,
           align=Alignment(vertical="center", indent=1))
     for c in range(2, ult_col + 1):
         ws.cell(row=1, column=c).fill = _fill(NAVY)
     ws.row_dimensions[1].height = 30
+    for c in range(1, min(3, ult_col) + 1):          # filete corto lima bajo el titulo
+        ws.cell(row=1, column=c).border = Border(bottom=Side(style="thick", color=LIMA))
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ult_col)
     poner(ws, 2, 1, subtitulo, font=Font(name="Calibri", size=10, italic=True, color=GRIS_TXT),
           align=Alignment(vertical="center", indent=1))
     _marca(ws, ctx, 3, ult_col)
-    ws.sheet_properties.tabColor = DORADO if ctx.m.preliminar else AZUL
+    ws.sheet_properties.tabColor = LIMA
 
 
 # ── reglas de formato condicional (color + texto) ────────────────────────────
 
 ESTILOS = {
-    "resultado": {R_CONFORME: (VERDE_F, VERDE), R_OBS: ("EAF4D3", "3B5B0B"), R_NO: (ROJO_F, ROJO), R_PEND: (AMBAR_F, AMBAR), R_CURSO: (AMBAR_F, AMBAR),
+    "resultado": {R_CONFORME: (VERDE_F, VERDE), R_OBS: (OBS_F, OBS_T), R_NO: (ROJO_F, ROJO), R_PEND: (AMBAR_F, AMBAR), R_CURSO: (AMBAR_F, AMBAR),
                   R_NA: (GRIS_F, GRIS_TXT), "Otro resultado": (GRIS_F, GRIS_TXT), "Sin caso": (ROJO_F, ROJO),
                   "Fuera del alcance": (GRIS_F, GRIS_TXT)},
     "nivel": {"ALTO": (ROJO_F, ROJO), "MEDIO": (AMBAR_F, AMBAR), "BAJO": (VERDE_F, VERDE)},
@@ -485,7 +501,7 @@ def hoja_leer(wb, ctx):
     def parrafo(txt, negrita=False, alto=None, color=None, fill=None):
         r = fila[0]
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ancho)
-        poner(ws, r, 1, txt, font=Font(name="Calibri", size=10, bold=negrita, color=color or "1F2933"), fill=fill,
+        poner(ws, r, 1, txt, font=Font(name="Calibri", size=10, bold=negrita, color=color or TEXTO), fill=fill,
               align=Alignment(vertical="top", wrap_text=True), maximo=3000)
         ws.row_dimensions[r].height = alto or max(16, 14 * (len(txt) // 150 + 1))
         fila[0] += 1
@@ -494,7 +510,7 @@ def hoja_leer(wb, ctx):
         fila[0] += 1
         r = fila[0]
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ancho)
-        poner(ws, r, 1, t, font=Font(name="Calibri", size=12, bold=True, color="FFFFFF"), fill=AZUL, align=Alignment(vertical="center", indent=1))
+        poner(ws, r, 1, t, font=Font(name="Calibri", size=12, bold=True, color=BLANCO), fill=AZUL, align=Alignment(vertical="center", indent=1))
         ws.row_dimensions[r].height = 22
         fila[0] += 1
 
@@ -545,7 +561,7 @@ def hoja_leer(wb, ctx):
             "(ruta de verificación de emisiones del proyecto). Si la huella no figura, el archivo fue modificado o no salió de Alfa.")
     parrafo("La huella no puede estar dentro del propio archivo (se calcula después). Por eso el libro lleva solo el identificador de la emisión: "
             f"{ctx.emision}.")
-    ws.sheet_properties.tabColor = GRIS_TXT
+    ws.sheet_properties.tabColor = AZUL
     _imprimir(ws, ctx, HOJAS["leer"], ancho, fila[0], horizontal=False, repetir=False)
     return ws
 
@@ -582,7 +598,7 @@ def _apoyo(wb, ctx):
         bloque("evid", ["Evidencias por caso", "Casos"], g["evid_por_caso"])
     bloque("avance", ["Día", "Casos ejecutados ese día", "Acumulado"], g["avance"])
     ws.sheet_state = "hidden"
-    ws.sheet_properties.tabColor = GRIS_TXT
+    ws.sheet_properties.tabColor = AZUL
     return ws, bloques
 
 
@@ -598,14 +614,24 @@ def _etiquetas(valor=True, porcentaje=False):
     return d
 
 
+def _cp(tam, negrita=False):
+    return CharacterProperties(sz=tam, b=negrita, solidFill=GRIS_TXT)
+
+
 def _titulo_chart(ch, texto):
     ch.title = texto
     ch.title.overlay = False
+    for par in ch.title.tx.rich.p:                    # titulo en el gris azulado de la familia
+        par.pPr = ParagraphProperties(defRPr=_cp(1100, True))
+        for run in par.r or []:
+            run.rPr = _cp(1100, True)
 
 
 def _ejes(ch, titulo_x=None, titulo_y=None):
     ch.x_axis.delete = False
     ch.y_axis.delete = False
+    for eje in (ch.x_axis, ch.y_axis):
+        eje.txPr = RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=_cp(900)), endParaRPr=_cp(900))])
     if ch.legend is not None:
         ch.legend.position = "b"
         ch.legend.overlay = False
@@ -626,7 +652,7 @@ def _graficos(wsa, bloques):
     if "cobertura" in bloques:
         ch = BarChart(); ch.type = "bar"; ch.grouping = "stacked"; ch.overlap = 100
         _titulo_chart(ch, "Cobertura de requisitos por criticidad")
-        for col, color in ((2, AZUL), (3, "C62828")):
+        for col, color in ((2, NAVY), (3, G_NO)):
             ch.add_data(ref("cobertura", col), titles_from_data=True)
             _estilo_serie(ch.series[-1], color)
         ch.set_categories(cats("cobertura")); _ejes(ch, None, "Requisitos")
@@ -635,16 +661,16 @@ def _graficos(wsa, bloques):
         ch = BarChart(); ch.type = "col"; ch.grouping = "stacked"; ch.overlap = 100
         _titulo_chart(ch, "Resultado de los casos por fase (IQ / OQ / PQ)")
         f, n, nc = bloques["fase"]
-        colores = {"Conforme": "2E7D32", "Conforme con observaciones": "9CCC65", "No conforme": "C62828", "Pendiente": "E0A100", "No aplica": "9E9E9E", "En curso": "5B8DB8"}
+        colores = {"Conforme": G_OK, "Conforme con observaciones": G_OBS, "No conforme": G_NO, "Pendiente": G_PEND, "No aplica": G_NA, "En curso": G_CURSO}
         for col in range(2, nc + 1):
             ch.add_data(Reference(wsa, min_col=col, min_row=f, max_row=f + n), titles_from_data=True)
-            _estilo_serie(ch.series[-1], colores.get(str(wsa.cell(row=f, column=col).value), "607D8B"))
+            _estilo_serie(ch.series[-1], colores.get(str(wsa.cell(row=f, column=col).value), G_OTRO))
         ch.set_categories(cats("fase")); _ejes(ch, "Fase de calificación", "Casos")
         out.append(ch)
     if "riesgos" in bloques:
         ch = BarChart(); ch.type = "col"; ch.grouping = "clustered"
         _titulo_chart(ch, "Riesgos por nivel: antes y después de la mitigación")
-        for col, color in ((2, NAVY), (3, DORADO)):
+        for col, color in ((2, NAVY), (3, LIMA)):
             ch.add_data(ref("riesgos", col), titles_from_data=True)
             _estilo_serie(ch.series[-1], color)
         ch.dataLabels = _etiquetas()
@@ -660,19 +686,19 @@ def _graficos(wsa, bloques):
         for i in range(n):
             pt = DataPoint(idx=i)
             e = wsa.cell(row=f + 1 + i, column=1).value
-            pt.graphicalProperties.solidFill = {"Abierto": "C62828", "Cerrado": "2E7D32"}.get(e, "E0A100")
+            pt.graphicalProperties.solidFill = {"Abierto": G_NO, "Cerrado": G_OK}.get(e, G_PEND)
             ch.series[0].dPt.append(pt)
         out.append(ch)
     if "evid" in bloques:
         ch = BarChart(); ch.type = "col"; ch.grouping = "clustered"
         _titulo_chart(ch, "Distribución: evidencias por caso de prueba")
-        ch.add_data(ref("evid", 2), titles_from_data=True); _estilo_serie(ch.series[0], AZUL)
+        ch.add_data(ref("evid", 2), titles_from_data=True); _estilo_serie(ch.series[0], AZUL_SUAVE)
         ch.dataLabels = _etiquetas()
         ch.set_categories(cats("evid")); _ejes(ch, "Evidencias por caso", "Cantidad de casos"); ch.legend = None
         out.append(ch)
     if "avance" in bloques:
         ch = LineChart(); _titulo_chart(ch, "Avance de la ejecución (casos acumulados)")
-        ch.add_data(ref("avance", 3), titles_from_data=True); _estilo_serie(ch.series[0], AZUL)
+        ch.add_data(ref("avance", 3), titles_from_data=True); _estilo_serie(ch.series[0], NAVY)
         ch.set_categories(cats("avance")); _ejes(ch, "Día de ejecución", "Casos ejecutados"); ch.legend = None
         out.append(ch)
     return out
@@ -689,18 +715,26 @@ def hoja_tablero(wb, ctx, wsa, bloques):
     ws.sheet_view.showGridLines = False
     for c in range(1, ncol + 1):
         ws.column_dimensions[L(c)].width = 13.5
-    # banda de marca
+    # banda de marca (como la tapa DRP): azul oscuro amplio, filete corto lima, titulo blanco con una palabra en lima
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncol)
-    poner(ws, 1, 1, "TABLERO DE TRAZABILIDAD DE LA VALIDACIÓN", font=Font(name="Calibri", size=20, bold=True, color="FFFFFF"), fill=NAVY,
-          align=Alignment(vertical="center", indent=1))
-    for c in range(2, ncol + 1):
+    ws.cell(row=1, column=1).value = CellRichText(
+        TextBlock(InlineFont(rFont="Calibri", sz=24, b=True, color=BLANCO), "TABLERO DE TRAZABILIDAD DE LA "),
+        TextBlock(InlineFont(rFont="Calibri", sz=24, b=True, color=LIMA), "VALIDACIÓN"))
+    ws.cell(row=1, column=1).alignment = Alignment(vertical="center", indent=1)
+    for c in range(1, ncol + 1):
         ws.cell(row=1, column=c).fill = _fill(NAVY)
-    ws.row_dimensions[1].height = 40
+        if c <= 2:                                    # filete corto lima sobre el titulo
+            ws.cell(row=1, column=c).border = Border(top=Side(style="thick", color=LIMA))
+    ws.row_dimensions[1].height = 58
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncol)
     poner(ws, 2, 1, (ctx.org + " · " if ctx.org else "") + "Copia controlada: libro bloqueado, verificable contra el registro de auditoría de Alfa",
-          font=Font(name="Calibri", size=10, italic=True, color=DORADO), fill=NAVY, align=Alignment(vertical="center", indent=1))
+          font=Font(name="Calibri", size=10, italic=True, color=SUBTEXTO), fill=NAVY, align=Alignment(vertical="center", indent=1))
     for c in range(2, ncol + 1):
         ws.cell(row=2, column=c).fill = _fill(NAVY)
+    ws.row_dimensions[2].height = 22
+    ws.row_dimensions[4].height = 4                   # franja lima fina al pie del bloque de titulo
+    for c in range(1, ncol + 1):
+        ws.cell(row=4, column=c).fill = _fill(LIMA)
     _marca(ws, ctx, 3, ncol)
     # datos del proyecto
     info = [("Proyecto", f"{m.meta['nombre']}" + (f"  ({m.meta['codigo']})" if m.meta["codigo"] else "")), ("Sistema", m.meta["sistema"]),
@@ -725,6 +759,9 @@ def hoja_tablero(wb, ctx, wsa, bloques):
         poner(ws, fila, c0, etiqueta, font=Font(name="Calibri", size=9, bold=True, color=GRIS_TXT), fill=fondo,
               align=Alignment(horizontal="center", vertical="center", wrap_text=True))
         ws.cell(row=fila, column=c0 + 1).fill = _fill(fondo)
+        for cc in (c0, c0 + 1):
+            ws.cell(row=fila, column=cc).border = Border(top=Side(style="thick", color=LIMA), left=THIN if cc == c0 else None,
+                                                        right=THIN if cc == c0 + 1 else None)
         poner(ws, fila + 1, c0, valor, font=Font(name="Calibri", size=22 if not isinstance(valor, str) or len(valor) < 8 else 12, bold=True, color=tinta),
               fill=fondo, align=Alignment(horizontal="center", vertical="center"), fmt="0%" if pct and not isinstance(valor, str) else None)
         for rr in (fila + 1, fila + 2):
@@ -757,7 +794,7 @@ def hoja_tablero(wb, ctx, wsa, bloques):
     r += 2
     # gráficos
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
-    poner(ws, r, 1, "GRÁFICOS", font=Font(name="Calibri", size=12, bold=True, color="FFFFFF"), fill=AZUL, align=Alignment(vertical="center", indent=1))
+    poner(ws, r, 1, "GRÁFICOS", font=Font(name="Calibri", size=12, bold=True, color=BLANCO), fill=AZUL, align=Alignment(vertical="center", indent=1))
     r += 1
     graficos = _graficos(wsa, bloques)
     if not graficos:
@@ -770,7 +807,7 @@ def hoja_tablero(wb, ctx, wsa, bloques):
         r += ((len(graficos) + 1) // 2) * 17 + 1
     # documentos
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
-    poner(ws, r, 1, "ESTADO DE CADA DOCUMENTO", font=Font(name="Calibri", size=12, bold=True, color="FFFFFF"), fill=AZUL, align=Alignment(vertical="center", indent=1))
+    poner(ws, r, 1, "ESTADO DE CADA DOCUMENTO", font=Font(name="Calibri", size=12, bold=True, color=BLANCO), fill=AZUL, align=Alignment(vertical="center", indent=1))
     r += 1
     cab = [("Tipo", 1, 1), ("Código", 2, 4), ("Versión", 5, 5), ("Estado en Alfa", 6, 7), ("Estado en Omega", 8, 10), ("Sellado el", 11, 12)]
     for t, a, b in cab:
@@ -803,7 +840,7 @@ def hoja_tablero(wb, ctx, wsa, bloques):
             _reglas(ws, f"{L(col)}{ini}:{L(col)}{r - 1}", ini, col, fam)
     ws.freeze_panes = "A5"
     _imprimir(ws, ctx, "Tablero", ncol, r, horizontal=False, repetir=False)
-    ws.sheet_properties.tabColor = DORADO if m.preliminar else NAVY
+    ws.sheet_properties.tabColor = LIMA
     ws.page_setup.fitToHeight = 0
     return ws
 
