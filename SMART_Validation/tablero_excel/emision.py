@@ -9,6 +9,7 @@ import io
 import re
 import secrets
 import time
+from datetime import datetime
 
 from . import libro, modelo, proteccion
 
@@ -37,14 +38,19 @@ class Emision:
         self.nombre_archivo, self.segundos = nombre_archivo, segundos
 
 
+def _dia_ar(ahora):
+    """AAAAMMDD en hora de Argentina (UTC-3), la misma que muestra el libro."""
+    return datetime.fromtimestamp(ahora, modelo.TZ_AR).strftime("%Y%m%d")
+
+
 def _id_emision(ahora):
-    dia = time.strftime("%Y%m%d", time.gmtime(ahora))
+    dia = _dia_ar(ahora)
     return f"EMI-{dia}-{secrets.token_hex(4).upper()}"
 
 
 def _nombre_archivo(m, ahora):
     base = re.sub(r"[^A-Za-z0-9_-]+", "-", m.meta["codigo"] or m.meta["nombre"] or "proyecto").strip("-")[:40] or "proyecto"
-    return f"Tablero-trazabilidad-{base}-{time.strftime('%Y%m%d', time.gmtime(ahora))}.xlsx"
+    return f"Tablero-trazabilidad-{base}-{_dia_ar(ahora)}.xlsx"
 
 
 def organizacion(meta):
@@ -55,21 +61,32 @@ def organizacion(meta):
     return ORG_DRP
 
 
-def emitir(entrada, *, limite_s=LIMITE_SEGUNDOS, max_bytes=MAX_BYTES):
+def emitir(entrada, *, limite_s=LIMITE_SEGUNDOS, max_bytes=MAX_BYTES, plazo=None):
+    """`plazo`: instante limite (time.monotonic) compartido con la carga; sin el, corre desde ahora `limite_s`."""
     inicio = time.monotonic()
+    limite = plazo if plazo is not None else inicio + limite_s
+
+    def _vencido():
+        if time.monotonic() > limite:
+            raise EmisionError("tiempo_agotado", "El armado del tablero superó el tiempo máximo.")
     ahora = entrada.get("ahora") if isinstance(entrada, dict) and isinstance(entrada.get("ahora"), (int, float)) else time.time()
     entrada = {**(entrada if isinstance(entrada, dict) else {}), "ahora": ahora}
+    _vencido()
     m = modelo.armar_modelo(entrada)
+    _vencido()
     emision_id = _id_emision(ahora)
     try:
-        wb = libro.construir_libro(m, emision_id, organizacion(m.meta), limite=inicio + limite_s)
+        wb = libro.construir_libro(m, emision_id, organizacion(m.meta), limite=limite)
     except libro.PlazoVencido:
         raise EmisionError("tiempo_agotado", "El armado del tablero superó el tiempo máximo.")
     clave = proteccion.generar_clave()
+    _vencido()
     proteccion.proteger(wb, clave)
     del clave                                   # nadie la conoce: no se guarda, no se muestra, no se registra
+    _vencido()
     buf = io.BytesIO()
     wb.save(buf)
+    _vencido()
     datos = buf.getvalue()
     if len(datos) > max_bytes:
         raise EmisionError("demasiado_grande", "El tablero resultó demasiado grande.")

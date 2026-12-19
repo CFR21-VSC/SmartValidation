@@ -16,7 +16,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.hyperlink import Hyperlink
 
-from .modelo import (CRITICIDADES, FASES, NIVELES, R_CONFORME, R_NA, R_NO, R_OBS, R_PEND, SIN_DATO)
+from .modelo import (CRITICIDADES, FASES, NIVELES, R_CONFORME, R_NA, R_NO, R_OBS, R_PEND, R_CURSO, SIN_DATO)
 
 AZUL, NAVY, DORADO = "1E3A5F", "0B2341", "C8921A"
 GRIS_TXT, GRIS_LINEA, BANDA = "44546A", "D9DEE5", "F3F6FA"
@@ -63,8 +63,11 @@ class Ctx:
 
 # ── escritura segura ─────────────────────────────────────────────────────────
 
+_PROHIBIDOS = re.compile("[\ud800-\udfff\ufffe\uffff]")      # sustitutos sueltos y no-caracteres: rompen el XML o el guardado
+
+
 def limpio(v, maximo=MAX_CELDA):
-    s = ILLEGAL_CHARACTERS_RE.sub(" ", "" if v is None else str(v))
+    s = _PROHIBIDOS.sub(" ", ILLEGAL_CHARACTERS_RE.sub(" ", "" if v is None else str(v)))
     return s[:maximo - 1] + "…" if len(s) > maximo else s
 
 
@@ -164,7 +167,7 @@ def _titulo(ws, ctx, titulo, subtitulo, ult_col):
 # ── reglas de formato condicional (color + texto) ────────────────────────────
 
 ESTILOS = {
-    "resultado": {R_CONFORME: (VERDE_F, VERDE), R_OBS: ("EAF4D3", "3B5B0B"), R_NO: (ROJO_F, ROJO), R_PEND: (AMBAR_F, AMBAR),
+    "resultado": {R_CONFORME: (VERDE_F, VERDE), R_OBS: ("EAF4D3", "3B5B0B"), R_NO: (ROJO_F, ROJO), R_PEND: (AMBAR_F, AMBAR), R_CURSO: (AMBAR_F, AMBAR),
                   R_NA: (GRIS_F, GRIS_TXT), "Otro resultado": (GRIS_F, GRIS_TXT), "Sin caso": (ROJO_F, ROJO),
                   "Fuera del alcance": (GRIS_F, GRIS_TXT)},
     "nivel": {"ALTO": (ROJO_F, ROJO), "MEDIO": (AMBAR_F, AMBAR), "BAJO": (VERDE_F, VERDE)},
@@ -294,6 +297,7 @@ def hoja_trazabilidad(wb, ctx):
         Col("Casos OQ", 13, lambda q: q["casos"]["OQ"] or "Sin caso", enlace=lambda q: _al(ctx, "casos", q["casos"]["OQ"])),
         Col("Casos PQ", 13, lambda q: q["casos"]["PQ"] or "Sin caso", enlace=lambda q: _al(ctx, "casos", q["casos"]["PQ"])),
         Col("Resultado global", 16, lambda q: q["resultado"], "resultado", True),
+        Col("Casos finalizados", 12, lambda q: f"{q['n_finalizados']} de {q['n_casos']}", centro=True),
         Col("Evidencias", 10, lambda q: q["n_evid"], centro=True, numero=True),
         Col("Desvío(s) NCR", 13, lambda q: q["desvios"] or "Ninguno", enlace=lambda q: _al(ctx, "desvios", q["desvios"])),
         Col("Deriva de", 28, lambda q: ("Fuente: " + q["fuente"]) if q["fuente"] else SIN_DATO),
@@ -308,9 +312,10 @@ def _donde_evidencia(c):
     if not c.get("test_id"):
         return "Esta prueba no está cargada en Alfa (sin ejecución registrada)."
     base = f"Alfa → Ejecución → prueba «{c['id']}»"
+    falta = f" Faltan {c['n_evid_faltan']} referenciada(s) que no están guardadas." if c.get("n_evid_faltan") else ""
     if not c["n_evid"]:
-        return base + ": sin evidencias."
-    return base + f": {c['n_evid']} evidencia(s). Ver la hoja «Evidencias» (filtrar por este caso)."
+        return base + ": sin evidencias guardadas." + falta
+    return base + f": {c['n_evid']} evidencia(s) guardada(s). Ver la hoja «Evidencias» (filtrar por este caso)." + falta
 
 
 def hoja_casos(wb, ctx):
@@ -326,9 +331,11 @@ def hoja_casos(wb, ctx):
         Col("Criticidad (nivel de riesgo)", 12, lambda c: c["criticidad"], "nivel", True),
         Col("Resultado", 16, lambda c: c["resultado"], "resultado", True),
         Col("De dónde sale el resultado", 22, lambda c: c["fuente_resultado"]),
+        Col("Finalizada", 11, lambda c: "Sí" if c["finalizada"] else "No", centro=True),
         Col("Ejecutó", 18, lambda c: c["ejecutor"] or SIN_DATO),
         Col("Fecha y hora de ejecución", 16, lambda c: c["fecha_ejec"] or SIN_DATO),
         Col("Evidencias", 10, lambda c: c["n_evid"], centro=True, numero=True),
+        Col("Evidencias que faltan", 12, lambda c: c["n_evid_faltan"], centro=True, numero=True),
         Col("Dónde encontrar la evidencia", 40, _donde_evidencia, enlace=lambda c: _al(ctx, "evid", ctx.filas["primera_evid"].get(c["id"], ""))),
         Col("Desvío asociado", 13, lambda c: c["desvios"] or "Ninguno", enlace=lambda c: _al(ctx, "desvios", c["desvios"])),
         Col("Dónde está definido el caso", 40, lambda c: c["donde"] or ("Solo en Alfa (no figura en un protocolo)" if c.get("solo_alfa") else SIN_DATO)),
@@ -520,14 +527,14 @@ def hoja_leer(wb, ctx):
     seccion("4. Columnas que conviene entender")
     for t in ("Deriva de: de dónde sale el dato (fuente del requisito, requisitos y riesgo de un caso).",
               "Dónde está: documento, sección y fila donde se puede ver el dato original, o la ruta dentro de Alfa para la evidencia.",
-              "Resultado: sale de la ejecución cargada en Alfa; si no la hay, del proyecto guardado; si no, del informe (IIQ/IOQ/IPQ). La columna «De dónde sale el resultado» lo dice. «Resultado global» de un requisito es el peor de sus casos.",
+              "Resultado: si hay una ejecución cargada en Alfa, manda ella; solo si no la hay se usa el proyecto guardado y, en su defecto, el informe (IIQ/IOQ/IPQ). Un caso con datos guardados pero sin finalizar (reabierto o guardado automáticamente) figura «En curso» y no cuenta como ejecutado ni como conforme. La columna «De dónde sale el resultado» lo dice. «Resultado global» de un requisito es el peor de sus casos.",
               "% conforme = casos conformes (con o sin observaciones) sobre casos ejecutados. % ejecutado = casos con resultado sobre casos totales.",
               "Criticidad de un caso: nivel del riesgo que cubre (ALTO, MEDIO o BAJO); si no tiene riesgo, el nivel que declara el protocolo.",
               "Los IDs azules son enlaces: llevan a la fila del mismo elemento en otra hoja. Si la celda tiene varios IDs, el enlace va al primero."):
         parrafo(t)
     seccion("5. Cómo usar los filtros")
     parrafo("Cada hoja de datos tiene filtros en el encabezado (flecha de cada columna). Elegí los valores que querés ver; para volver, borrá el filtro. "
-            "Los encabezados y la primera columna quedan fijos al desplazarte. Podés ajustar el ancho de las columnas.")
+            "Los encabezados y la primera columna quedan fijos al desplazarte. No se pueden ocultar filas ni columnas ni cambiar su ancho: el libro se muestra siempre completo.")
     parrafo("No se puede ordenar: Excel solo permite ordenar celdas desbloqueadas, y este libro está bloqueado. Las filas ya vienen ordenadas por ID.")
     seccion("6. Copia controlada: qué protege y qué no")
     parrafo("Este libro sale bloqueado con una contraseña que se generó al azar al emitirlo y que nadie conoce ni se guardó: las hojas y la estructura "
@@ -566,7 +573,7 @@ def _apoyo(wb, ctx):
     g = m.graficos
     bloque("cobertura", ["Criticidad", "Con caso", "Sin caso"], g["cobertura"])
     if g["resultado_fase"]:
-        series = [("Conforme", 1), ("Conforme con observaciones", 2), ("No conforme", 3), ("Pendiente", 4), ("No aplica", 5)]
+        series = [("Conforme", 1), ("Conforme con observaciones", 2), ("No conforme", 3), ("Pendiente", 4), ("No aplica", 5), ("En curso", 6)]
         usadas = [(n, i) for n, i in series if any(f[i] for f in g["resultado_fase"])]
         bloque("fase", ["Fase"] + [n for n, _ in usadas], [[f[0]] + [f[i] for _, i in usadas] for f in g["resultado_fase"]])
     bloque("riesgos", ["Nivel", "Inicial", "Residual"], g["riesgos"])
@@ -628,7 +635,7 @@ def _graficos(wsa, bloques):
         ch = BarChart(); ch.type = "col"; ch.grouping = "stacked"; ch.overlap = 100
         _titulo_chart(ch, "Resultado de los casos por fase (IQ / OQ / PQ)")
         f, n, nc = bloques["fase"]
-        colores = {"Conforme": "2E7D32", "Conforme con observaciones": "9CCC65", "No conforme": "C62828", "Pendiente": "E0A100", "No aplica": "9E9E9E"}
+        colores = {"Conforme": "2E7D32", "Conforme con observaciones": "9CCC65", "No conforme": "C62828", "Pendiente": "E0A100", "No aplica": "9E9E9E", "En curso": "5B8DB8"}
         for col in range(2, nc + 1):
             ch.add_data(Reference(wsa, min_col=col, min_row=f, max_row=f + n), titles_from_data=True)
             _estilo_serie(ch.series[-1], colores.get(str(wsa.cell(row=f, column=col).value), "607D8B"))
@@ -646,7 +653,7 @@ def _graficos(wsa, bloques):
     if "desvios" in bloques:
         ch = PieChart(); _titulo_chart(ch, "Desvíos por estado")
         ch.add_data(ref("desvios", 2), titles_from_data=True); ch.set_categories(cats("desvios"))
-        ch.dataLabels = _etiquetas(True, True)
+        ch.dataLabels = _etiquetas(True, False)
         ch.legend.position = "b"; ch.width, ch.height = 15.0, 7.8
         from openpyxl.chart.series import DataPoint
         f, n, _ = bloques["desvios"]
@@ -741,6 +748,7 @@ def hoja_tablero(wb, ctx, wsa, bloques):
     r += 4
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
     poner(ws, r, 1, f"Huecos detectados: {k['huecos']} ({k['huecos_criticos']} críticos) · Casos sin evidencia: {k['casos_sin_evidencia']} · "
+                    f"Casos en curso (sin finalizar): {k['en_curso']} · Evidencias referenciadas que faltan: {k['evidencias_faltan']} · "
                     "Detalle en las hojas «Huecos» y «Observaciones del armado».", font=Font(name="Calibri", size=10, bold=True, color=GRIS_TXT),
           align=Alignment(vertical="center", indent=1))
     ws.row_dimensions[r].height = 22

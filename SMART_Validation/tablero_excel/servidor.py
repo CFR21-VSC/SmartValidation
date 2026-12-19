@@ -14,6 +14,7 @@ fuera de `emision.emitir`.
 """
 import re
 import threading
+import time
 import urllib.parse
 
 from . import carga, emision
@@ -46,14 +47,19 @@ def descargar(h, db, proj_id, user, A):
         return _json(h, 503, {"ok": False, "reason": "ocupado", "error": "Se están armando otros tableros. Probá de nuevo en un momento."})
     try:
         try:
-            entrada = carga.cargar_entrada(db, proj_id, user, A)
+            plazo = time.monotonic() + emision.LIMITE_SEGUNDOS      # un solo reloj para carga, modelo, libro y guardado
+            entrada = carga.cargar_entrada(db, proj_id, user, A, plazo=plazo)
             if entrada is None:
                 return _json(h, 404, {"ok": False, "error": "Proyecto no encontrado"})
-            em = emision.emitir(entrada)
+            em = emision.emitir(entrada, plazo=plazo)
         except emision.EmisionError as e:
-            estado = 504 if e.codigo == "tiempo_agotado" else 413
-            return _json(h, estado, {"ok": False, "reason": e.codigo, "error": (
-                "El tablero tardó demasiado en armarse." if estado == 504 else "El tablero resultó demasiado grande para emitirse.")})
+            estado = {"tiempo_agotado": 504, "demasiado_grande": 413, "snapshot_demasiado_grande": 413,
+                      "snapshot_ilegible": 422}.get(e.codigo, 500)
+            texto = {"tiempo_agotado": "El tablero tardó demasiado en armarse.",
+                     "demasiado_grande": "El tablero resultó demasiado grande para emitirse.",
+                     "snapshot_demasiado_grande": "El proyecto guardado en Alfa es demasiado grande para armar el tablero. No se generó el libro.",
+                     "snapshot_ilegible": "El proyecto guardado en Alfa no se pudo leer. No se generó el libro."}.get(e.codigo, "No se pudo armar el tablero.")
+            return _json(h, estado, {"ok": False, "reason": e.codigo, "error": texto})
         except Exception as e:                       # nunca traceback ni texto del proyecto al cliente ni al registro
             A["log"](f"[tablero] no se pudo armar: {type(e).__name__}")
             return _json(h, 500, {"ok": False, "error": "No se pudo armar el tablero."})

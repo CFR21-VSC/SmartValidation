@@ -5363,8 +5363,8 @@ class SyncHandler(BaseHTTPRequestHandler):
         """GET /api/projects/{id}/tablero-excel[/verificar] -- libro de trazabilidad bloqueado (permiso exportar_proyecto)."""
         from tablero_excel import servidor as _te
         A = {"code_sel": _pcode_sel(), "nombres_sa": _nombres_superadmin, "enmascarar": _enmascarar_actor,
-             "heal": _heal_null_codes, "doc_content": _doc_content, "row_code": _row_code,
-             "firma_estados": _firma_estados, "docs_for_engine": _docs_for_engine, "motor": _llamar_motor,
+             "doc_content": _doc_content, "row_code": _row_code,
+             "firma_remoto": _firma_remoto, "firma_estados": _firma_estados, "docs_for_engine": _docs_for_engine, "motor": _llamar_motor,
              "sanear": _reporte_sanear, "leer_observaciones": _reporte_leer_observaciones,
              "nombres_visibles": _reporte_nombres_visibles, "auditar": _auditar,
              "ip": lambda h: h._get_client_ip(), "sec_headers": _add_sec_headers,

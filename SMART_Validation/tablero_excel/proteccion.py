@@ -34,16 +34,16 @@ def calcular_hash(clave, sal, vueltas=VUELTAS):
 
 
 def proteger(wb, clave):
-    """Protege todas las hojas y la estructura del libro con `clave`. Permite seleccionar celdas, usar el filtro
-    automatico y cambiar el ancho de las columnas. No permite editar, insertar, borrar ni ordenar (ordenar exige
-    celdas desbloqueadas, es decir editables)."""
+    """Protege todas las hojas y la estructura del libro con `clave`. Permite seleccionar celdas y usar el filtro
+    automatico. No permite editar, insertar, borrar, ordenar, ocultar filas o columnas ni cambiar su ancho (en Excel,
+    el ancho y el ocultar comparten el mismo permiso; se bloquean los dos)."""
     sal = secrets.token_bytes(16)
     hash_b64 = calcular_hash(clave, sal)
     sal_b64 = base64.b64encode(sal).decode("ascii")
     for ws in wb.worksheets:
         ws.protection = SheetProtection(
             sheet=True, objects=True, scenarios=True,
-            formatCells=True, formatColumns=False, formatRows=False,
+            formatCells=True, formatColumns=True, formatRows=True,
             insertColumns=True, insertRows=True, insertHyperlinks=True,
             deleteColumns=True, deleteRows=True,
             selectLockedCells=False, selectUnlockedCells=False,

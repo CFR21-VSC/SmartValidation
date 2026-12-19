@@ -105,14 +105,18 @@ def entrada_sintetica(n_req=40, n_casos=80, n_evid=120, firmas="parcial", proyec
     docs.append({"tipo": "VSR", "codigo": "VSR-SINT-001", "estado": "draft", "rev": 1, "actualizado": ahora - 100, "actualizado_por": "admin",
                  "contenido": _doc("VSR", "VSR-SINT-001", [{"tipo": "texto", "titulo": "CONCLUSIÓN", "bloques": []}])})
     firmas_d = {"disponible": firmas != "sin", "documentos": {}}
+    hash_vsr = None
     if firmas == "parcial":
         firmas_d["documentos"] = {"URS": {"estado": "aprobado", "sealed_at": "2026-05-01T12:00:00Z", "signers_total": 3, "signers_signed": 3},
                                   "RA": {"estado": "en_revision", "sealed_at": None, "signers_total": 2, "signers_signed": 1},
                                   "VSR": {"estado": "en_aprobacion", "sealed_at": None, "signers_total": 3, "signers_signed": 1}}
     elif firmas == "cerrado":
         firmas_d["documentos"] = {"VSR": {"estado": "aprobado", "sealed_at": "2026-06-01T12:00:00Z", "signers_total": 3, "signers_signed": 3}}
+        firmas_d["fresca"] = True
+        hash_vsr = "ab" * 32
     proyecto = {"id": PROYECTO, "codigo": "SINT-001", "nombre": "Proyecto sintético", "sistema": "Sistema Sintético", "tipo": "Software",
                 "gamp": "GAMP 4", "cliente": "Cliente de prueba S.A.", "estado": "in_progress", "marca_blanca": False, "marca_blanca_nombre": ""}
     proyecto.update(proyecto_extra or {})
     return {"proyecto": proyecto, "documentos": docs, "firmas": firmas_d, "pruebas": pruebas, "ejecuciones": ejecuciones,
-            "evidencias": evidencias, "pack": None, "emisor": "Admin de Prueba", "ahora": ahora}
+            "evidencias": evidencias, "pack": None, "emisor": "Admin de Prueba", "ahora": ahora,
+            "vsr_hash_alfa": hash_vsr, "vsr_hash_omega": hash_vsr}

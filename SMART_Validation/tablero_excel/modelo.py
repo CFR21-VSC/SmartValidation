@@ -35,13 +35,14 @@ FASES = ("IQ", "OQ", "PQ")
 
 R_CONFORME, R_OBS, R_NO, R_NA, R_PEND, R_OTRO = ("Conforme", "Conforme con observaciones", "No conforme",
                                                  "No aplica", "Pendiente", "Otro resultado")
-RESULTADOS = (R_CONFORME, R_OBS, R_NO, R_NA, R_PEND, R_OTRO)
+R_CURSO = "En curso"          # hay trabajo guardado pero la ejecucion no esta finalizada: no cuenta como ejecutado
+RESULTADOS = (R_CONFORME, R_OBS, R_NO, R_NA, R_PEND, R_OTRO, R_CURSO)
 NIVELES = ("ALTO", "MEDIO", "BAJO")
 CRITICIDADES = ("CRÍTICO", "ALTO", "MEDIO", "BAJO")
 
 # ── utilidades de texto ──────────────────────────────────────────────────────
 
-_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_CTRL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
 
 def texto(v, maximo=MAX_TEXTO):
@@ -393,26 +394,34 @@ def _vincular_pruebas(mo, entrada, casos, m):
 
 
 def _resolver_resultados(casos):
+    """Resultado de cada caso. Si hay una ejecucion en Alfa, ESA manda: ni el proyecto guardado ni el informe pueden
+    convertir en conforme un caso que en Alfa esta vacio, pendiente o sin finalizar. Una ejecucion con resultado pero
+    sin finalizar (reabierta o autoguardada) es «En curso», no un resultado."""
     for c in casos:
         e = c.get("ejec") or {}
         p = c.get("prueba") or {}
         res, fuente, who, fecha = R_PEND, "Sin ejecutar", "", ""
-        st = texto(e.get("status"), 60)
-        if st and normalizar_resultado(st) != R_PEND:
-            res, fuente = normalizar_resultado(st), "Ejecución en Alfa"
-            who, fecha = texto(e.get("executed_by_name") or e.get("executed_by"), 80), fecha_hora(e.get("executed_at"))
+        quien = texto(e.get("executed_by_name") or e.get("executed_by"), 80)
+        if e:
+            st = texto(e.get("status"), 60)
+            res_st = normalizar_resultado(st) if st else R_PEND
+            fin = bool(e.get("finalized"))
+            hay_trabajo = bool(res_st != R_PEND or e.get("pasos") or e.get("evidence_ids"))
+            if res_st != R_PEND and fin:
+                res, fuente, who, fecha = res_st, "Ejecución en Alfa", quien, fecha_hora(e.get("executed_at"))
+            elif hay_trabajo and not fin:
+                res, fuente, who, fecha = R_CURSO, "En curso en Alfa (sin finalizar)", quien, fecha_hora(e.get("executed_at"))
         elif p.get("finalized") is True and normalizar_resultado(p.get("resultado")) != R_PEND:
             res, fuente = normalizar_resultado(p.get("resultado")), "Proyecto guardado en Alfa"
             fecha = fecha_hora(p.get("finalizedDate"))
         elif c.get("estado_informe") and normalizar_resultado(c["estado_informe"]) != R_PEND:
             res, fuente = normalizar_resultado(c["estado_informe"]), "Informe " + c["informe"]
             who, fecha = c.get("ejecutor_informe", ""), c.get("fecha_informe", "")
-        elif st or e.get("pasos") or e.get("evidence_ids"):
-            fuente = "En curso en Alfa"
-            who, fecha = texto(e.get("executed_by_name") or e.get("executed_by"), 80), fecha_hora(e.get("executed_at"))
+        elif p.get("resultado") and normalizar_resultado(p.get("resultado")) != R_PEND:
+            res, fuente = R_CURSO, "En curso en Alfa (sin finalizar)"
         c["resultado"], c["fuente_resultado"] = res, fuente
         c["ejecutor"], c["fecha_ejec"] = who, fecha
-        c["finalizada"] = bool(e.get("finalized")) or p.get("finalized") is True
+        c["finalizada"] = res not in (R_PEND, R_CURSO)
         ea = e.get("executed_at")
         c["epoch"] = ea if isinstance(ea, (int, float)) and not isinstance(ea, bool) else None
 
@@ -490,14 +499,30 @@ def _asociar_evidencias(entrada, casos):
     for c in casos:
         mis = por_caso.get(c["id"], [])
         c["evidencias"] = [e["id"] for e in mis]
-        c["n_evid"] = len(mis)
-        c["n_evid_faltan"] = sum(1 for e in mis if not e["almacen"])
+        c["n_evid"] = sum(1 for e in mis if e["almacen"])            # solo las que existen en el almacen
+        c["n_evid_faltan"] = sum(1 for e in mis if not e["almacen"])  # referenciadas pero ausentes: se cuentan aparte
     return lista
 
 
+_ESTADOS_CERRADOS = {"CERRADO", "CERRADA", "VERIFICADO", "VERIFICADA", "COMPLETADO", "COMPLETADA", "CERRADO Y VERIFICADO",
+                     "CERRADA Y VERIFICADA", "CERRADO/VERIFICADO", "CERRADA/VERIFICADA", "CLOSED", "VERIFIED", "COMPLETED"}
+_ESTADOS_ABIERTOS = {"ABIERTO", "ABIERTA", "PENDIENTE", "EN PROCESO", "EN CURSO", "EN IMPLEMENTACION", "IMPLEMENTADO",
+                     "IMPLEMENTADA", "OPEN", "PENDING", "IN PROGRESS"}
+
+
+def _estado_norm(capa_estado):
+    return re.sub(r"\s+", " ", sin_tildes(texto(capa_estado, 80)).upper().replace(".", " ")).strip()
+
+
 def _cerrada(capa_estado):
-    e = sin_tildes(capa_estado).upper()
-    return any(k in e for k in ("VERIFICAD", "CERRAD", "COMPLETAD"))
+    """Cerrado SOLO si el estado normalizado es exactamente uno de la lista: «No cerrada», «No verificada» o un
+    valor desconocido NO son cierre."""
+    return _estado_norm(capa_estado) in _ESTADOS_CERRADOS
+
+
+def _reconocida(capa_estado):
+    e = _estado_norm(capa_estado)
+    return e in _ESTADOS_CERRADOS or e in _ESTADOS_ABIERTOS
 
 
 def _leer_desvios(mo, docs, m):
@@ -506,22 +531,34 @@ def _leer_desvios(mo, docs, m):
         capas = {}
         for r in _leer(mo, doc, "NCR", "capas"):
             capas.setdefault(r.texto("ncId"), r)
+        sin_id = 0
         for r in _leer(mo, doc, "NCR", "hallazgos"):
             nid = r.id_crudo[:60]
-            if not nid or nid in vistos:
-                continue
+            if not nid:
+                sin_id += 1
+                nid = f"{SIN_DATO} {sin_id}"
+                m.obs("Hallazgo sin ID", _donde(doc, r), f"Un hallazgo de {doc['codigo']} no tiene ID: se lista como «{nid}» y se cuenta como abierto.")
+            elif nid in vistos:
+                k = 2
+                while f"{nid} (repetido {k})"[:60] in vistos:
+                    k += 1
+                m.obs("Hallazgo con ID repetido", _donde(doc, r), f"El ID {nid} figura más de una vez en {doc['codigo']}: se lista aparte como «{nid} (repetido {k})» y se cuenta como abierto.")
+                nid = f"{nid} (repetido {k})"[:60]
             vistos.add(nid)
-            capa = capas.get(nid)
+            anomalo = nid.startswith(SIN_DATO + " ") or nid.endswith(")") and " (repetido " in nid
+            capa = None if anomalo else capas.get(nid)
             capa_estado = capa.texto("estadoCapa") if capa else ""
             limit = r.valor("limitacionAceptada") is True
-            if capa is not None and _cerrada(capa_estado):
+            if anomalo:
+                estado = "Abierto"           # sin ID propio no se puede ligar a una CAPA: no se da por cerrado
+            elif capa is not None and _cerrada(capa_estado):
                 estado = "Cerrado"
             elif limit:
                 estado = "Aceptado como limitación"
             else:
                 estado = "Abierto"
-                if capa_estado and not any(k in sin_tildes(capa_estado).upper() for k in ("ABIERT", "PENDIENTE", "PROCESO", "CURSO", "IMPLEMENT")):
-                    m.obs("Estado de CAPA no reconocido", nid, f"«{capa_estado[:40]}»: se cuenta como abierto hasta que se lea como cerrado o verificado.")
+                if capa_estado and not _reconocida(capa_estado):
+                    m.obs("Estado de CAPA no reconocido", nid, f"«{capa_estado[:40]}»: se cuenta como abierto hasta que figure como cerrado o verificado.")
             out.append({"id": nid, "tipo": texto(r.valor("tipo"), 40), "criticidad": texto(r.valor("criticidad"), 40) or SIN_DATO,
                         "casos": _refs(mo, r.valor("tcRef", ""), ("TC-IQ", "TC-OQ", "TC-PQ")),
                         "origen": texto(r.valor("docOrigen"), 80), "descripcion": texto(r.valor("descripcion")),
@@ -533,14 +570,23 @@ def _leer_desvios(mo, docs, m):
         for doc in docs.get("VSR", []):
             for r in _leer(mo, doc, "VSR", "hallazgos"):
                 nid = r.id_crudo[:60]
-                if not nid or nid in vistos:
-                    continue
+                anomalo = not nid or nid in vistos
+                if anomalo:
+                    k = 1
+                    base = nid or SIN_DATO
+                    while f"{base} (repetido {k})"[:60] in vistos:
+                        k += 1
+                    nid = f"{base} (repetido {k})"[:60]
+                    m.obs("Hallazgo sin ID o con ID repetido", _donde(doc, r),
+                          f"Un hallazgo de {doc['codigo']} no tiene ID propio: se lista como «{nid}» y se cuenta como abierto.")
                 vistos.add(nid)
                 est = r.texto("estado")
+                if est and not _reconocida(est):
+                    m.obs("Estado de hallazgo no reconocido", nid, f"«{est[:40]}»: se cuenta como abierto hasta que figure como cerrado o verificado.")
                 out.append({"id": nid, "tipo": "", "criticidad": texto(r.valor("criticidad"), 40) or SIN_DATO,
                             "casos": _refs(mo, r.valor("tcRef", ""), ("TC-IQ", "TC-OQ", "TC-PQ")), "origen": doc["codigo"],
                             "descripcion": texto(r.valor("descripcion")), "apertura": "", "capa_estado": est or SIN_DATO, "cierre": "",
-                            "responsable": "", "estado": "Cerrado" if _cerrada(est) else "Abierto", "doc": doc["codigo"],
+                            "responsable": "", "estado": "Cerrado" if (_cerrada(est) and not anomalo) else "Abierto", "doc": doc["codigo"],
                             "donde": _donde(doc, r)})
     return out
 
@@ -589,23 +635,77 @@ def _documentos(entrada, docs):
     return filas
 
 
-def _preliminar(documentos):
+def _epoch(v):
+    """Segundos desde 1970 de un numero (segundos o milisegundos) o de un texto ISO 8601; None si no se entiende."""
+    try:
+        if isinstance(v, bool) or v is None or v == "":
+            return None
+        if isinstance(v, (int, float)):
+            x = float(v)
+            return x / 1000.0 if x > 1e11 else x
+        t = str(v).strip().replace("Z", "+00:00")
+        d = datetime.fromisoformat(t)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return d.timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _sin_finalizar(entrada):
+    n = 0
+    for e in entrada.get("ejecuciones") or []:
+        if not isinstance(e, dict) or e.get("finalized"):
+            continue
+        st = texto(e.get("status"), 60)
+        if (st and normalizar_resultado(st) != R_PEND) or e.get("pasos") or e.get("evidence_ids"):
+            n += 1
+    return n
+
+
+def _preliminar(documentos, entrada=None):
+    """DEFINITIVO solo si TODO esto se cumple; si no, PRELIMINAR con el motivo (que va en la portada):
+    1) un unico VSR aprobado y sellado segun Omega, consultado en el momento de emitir (sin cache);
+    2) la huella sellada en Omega coincide con el VSR actual de Alfa (si no se puede comparar, no se afirma);
+    3) ninguna ejecucion sin finalizar;
+    4) ninguna ejecucion ni evidencia modificada despues del sellado."""
+    entrada = entrada if isinstance(entrada, dict) else {}
     vsr = [d for d in documentos if d["tipo"] == "VSR"]
     if not vsr:
         return True, "Sin informe final de validación (VSR) cargado."
     if len(vsr) > 1:
         return True, "Hay varios informes finales (VSR): no se puede confirmar cuál rige."
     e = vsr[0]["estado_omega"]
-    if e == "Aprobado y sellado":
-        return False, ""
     if e.startswith("Sin dato"):
         return True, "No se pudo confirmar en Omega que el informe final (VSR) esté aprobado."
-    return True, f"El informe final (VSR) no está aprobado: {e.lower()}."
+    if e != "Aprobado y sellado":
+        return True, f"El informe final (VSR) no está aprobado: {e.lower()}."
+    firmas = entrada.get("firmas") if isinstance(entrada.get("firmas"), dict) else {}
+    if firmas.get("fresca") is not True:
+        return True, "El estado del VSR en Omega no se consultó en el momento de emitir el tablero."
+    h_omega, h_alfa = entrada.get("vsr_hash_omega"), entrada.get("vsr_hash_alfa")
+    if not (isinstance(h_omega, str) and h_omega and isinstance(h_alfa, str) and h_alfa):
+        return True, "No se pudo comparar el VSR de Alfa con el que se selló en Omega."
+    if h_omega.lower() != h_alfa.lower():
+        return True, "El VSR de Alfa no coincide con el que se selló en Omega (cambió después del sellado)."
+    n = _sin_finalizar(entrada)
+    if n:
+        return True, f"Hay {n} ejecución(es) de prueba sin finalizar."
+    sello = _epoch(vsr[0].get("sellado"))
+    if sello is None:
+        return True, "No se pudo confirmar la fecha de sellado del VSR."
+    for lista, clave, que in ((entrada.get("ejecuciones"), "actualizada", "una ejecución"),
+                              (entrada.get("evidencias"), "actualizada", "una evidencia")):
+        for x in lista or []:
+            t = _epoch(x.get(clave)) if isinstance(x, dict) else None
+            if t is not None and t > sello + 1:
+                return True, f"Se modificó {que} después del sellado del VSR."
+    return False, ""
 
 
 # ── trazabilidad, huecos, indicadores ────────────────────────────────────────
 
-_PEOR = {R_NO: 5, R_OTRO: 4, R_PEND: 3, R_OBS: 2, R_CONFORME: 1, R_NA: 0}
+_PEOR = {R_NO: 6, R_OTRO: 5, R_CURSO: 4, R_PEND: 3, R_OBS: 2, R_CONFORME: 1, R_NA: 0}
 
 
 def _resultado_global(cs):
@@ -653,6 +753,7 @@ def _armar_trazabilidad(reqs, frs, riesgos, casos, desvios, fuera):
         q["casos"] = {f: [c["id"] for c in cs if c["fase"] == f] for f in FASES}
         q["otros_casos"] = [c["id"] for c in cs if c["fase"] not in FASES]
         q["n_casos"] = len(cs)
+        q["n_finalizados"] = sum(1 for c in cs if c.get("finalizada"))
         q["resultado"] = "Fuera del alcance" if q["fuera_alcance"] else _resultado_global(cs)
         q["n_evid"] = sum(c.get("n_evid", 0) for c in cs)
         ds = []
@@ -706,10 +807,13 @@ def _huecos(m, reqs, riesgos, casos, evidencias, pack, fuera):
                 "Prueba en Alfa sin caso en protocolo ni requisito asociado." if c.get("solo_alfa") else "El caso no cita ningún requisito (URS).",
                 c["protocolo"])
         if c["n_evid"] == 0 and c["resultado"] != R_NA:
-            ejecutado = c["resultado"] != R_PEND
+            ejecutado = c["resultado"] not in (R_PEND, R_CURSO)
             add("Caso sin evidencia", "Crítico" if ejecutado else "Menor", c["id"],
                 f"Caso con resultado «{c['resultado']}» y ninguna evidencia asociada." if ejecutado else "Todavía sin evidencia (caso pendiente).",
                 c["protocolo"])
+        if c["resultado"] == R_CURSO:
+            add("Ejecución sin finalizar", "Mayor", c["id"],
+                "La prueba tiene datos guardados pero no está finalizada (reabierta o guardada automáticamente): no cuenta como ejecutada.", c["protocolo"])
         if c["resultado"] == R_NO and not c["desvios"]:
             add("Caso no conforme sin desvío", "Crítico", c["id"], "El caso no pasó y ningún desvío (NCR) lo cita.", c["protocolo"])
         if c.get("n_evid_faltan"):
@@ -744,7 +848,7 @@ def _huecos(m, reqs, riesgos, casos, evidencias, pack, fuera):
 def _kpis(m):
     reqs, riesgos, casos, evidencias, desvios, huecos = m.requisitos, m.riesgos, m.casos, m.evidencias, m.desvios, m.huecos
     n = len(casos)
-    ejec = [c for c in casos if c["resultado"] != R_PEND]
+    ejec = [c for c in casos if c["resultado"] not in (R_PEND, R_CURSO)]
     conf = [c for c in ejec if c["resultado"] in (R_CONFORME, R_OBS)]
     m.kpis = {
         "requisitos": len(reqs), "requisitos_alcance": sum(1 for q in reqs if not q["fuera_alcance"]),
@@ -752,9 +856,11 @@ def _kpis(m):
         "casos": n, "ejecutados": len(ejec), "conformes": len(conf),
         "no_conformes": sum(1 for c in casos if c["resultado"] == R_NO),
         "pendientes": sum(1 for c in casos if c["resultado"] == R_PEND),
+        "en_curso": sum(1 for c in casos if c["resultado"] == R_CURSO),
         "pct_ejecutado": (len(ejec) / n) if n else None,
         "pct_conforme": (len(conf) / len(ejec)) if ejec else None,
-        "evidencias": len(evidencias), "casos_sin_evidencia": sum(1 for c in casos if c["n_evid"] == 0),
+        "evidencias": sum(1 for e in evidencias if e["almacen"]),
+        "evidencias_faltan": sum(1 for e in evidencias if e["caso"] and not e["almacen"]), "casos_sin_evidencia": sum(1 for c in casos if c["n_evid"] == 0),
         "desvios": len(desvios), "desvios_abiertos": sum(1 for d in desvios if d["estado"] == "Abierto"),
         "desvios_cerrados": sum(1 for d in desvios if d["estado"] == "Cerrado"),
         "sin_cobertura": sum(1 for x in huecos if x["tipo"] == "Requisito sin ningún caso de prueba"),
@@ -773,10 +879,14 @@ def _kpis(m):
         if cs:
             por_fase.append((f, sum(1 for c in cs if c["resultado"] == R_CONFORME), sum(1 for c in cs if c["resultado"] == R_OBS),
                              sum(1 for c in cs if c["resultado"] == R_NO),
-                             sum(1 for c in cs if c["resultado"] in (R_PEND, R_OTRO)), sum(1 for c in cs if c["resultado"] == R_NA)))
+                             sum(1 for c in cs if c["resultado"] in (R_PEND, R_OTRO)), sum(1 for c in cs if c["resultado"] == R_NA),
+                             sum(1 for c in cs if c["resultado"] == R_CURSO)))
     g["resultado_fase"] = por_fase
     if any(r["rr"] is not None and r["nivel_res"] != SIN_DATO for r in riesgos):
         g["riesgos"] = [(nv, sum(1 for r in riesgos if r["nivel"] == nv), sum(1 for r in riesgos if r["nivel_res"] == nv)) for nv in NIVELES]
+        sin_rr = sum(1 for r in riesgos if r["rr"] is None or r["nivel_res"] == SIN_DATO)
+        if sin_rr:                                  # sin RR no es «mitigado»: va en su propia categoria
+            g["riesgos"].append((SIN_DATO, sum(1 for r in riesgos if r["nivel"] == SIN_DATO), sin_rr))
     else:
         g["riesgos"] = []
     g["desvios"] = [(e, sum(1 for d in desvios if d["estado"] == e)) for e in ("Abierto", "Cerrado", "Aceptado como limitación")
@@ -819,7 +929,7 @@ def armar_modelo(entrada):
     else:
         docs = _docs_por_tipo(entrada, m)
         m.documentos = _documentos(entrada, docs)
-        m.preliminar, m.motivo_preliminar = _preliminar(m.documentos)
+        m.preliminar, m.motivo_preliminar = _preliminar(m.documentos, entrada)
         for t in ("URS", "RA", "POQ"):
             if t not in docs:
                 m.obs("Documento faltante", t, f"El proyecto no tiene un documento {t}: lo que depende de él queda en «{SIN_DATO}».")

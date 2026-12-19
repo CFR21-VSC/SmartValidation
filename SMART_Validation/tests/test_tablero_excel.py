@@ -170,7 +170,7 @@ def test_columnas_de_trazabilidad_y_casos(em):
                 "Ejecutó", "Fecha y hora de ejecución", "Evidencias", "Dónde encontrar la evidencia", "Desvío asociado"):
         assert col in enc, col
     fila = [c.value for c in wb["Trazabilidad"][libro.HEAD_ROW + 1]]
-    assert fila[0] == "URS-001" and "RA-001" in fila[6] and fila[15].startswith("URS-SINT-001")
+    assert fila[0] == "URS-001" and "RA-001" in fila[6] and fila[16].startswith("URS-SINT-001")
 
 
 def test_tablero_portada(em, m):
@@ -258,7 +258,7 @@ def test_proteccion_en_todas_las_hojas_y_en_el_libro(em):
         assert p.sheet is True and p.objects is True and p.scenarios is True, ws.title
         assert p.algorithmName == "SHA-512" and p.hashValue and p.saltValue, ws.title
         assert p.password is None                       # nada del esquema viejo, debil
-        assert p.autoFilter is False and p.selectLockedCells is False and p.formatColumns is False
+        assert p.autoFilter is False and p.selectLockedCells is False and p.formatColumns is True and p.formatRows is True
         assert p.insertRows and p.deleteRows and p.formatCells and p.sort
     # ninguna celda desbloqueada: nada es editable
     for ws in wb:
