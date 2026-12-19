@@ -88,3 +88,44 @@ def test_gasto_total_suma_las_lecturas_cerradas_sin_corrida():
     from agentes import gasto_proyecto
     fuente = inspect.getsource(gasto_proyecto.gasto_total)
     assert "lector_lecturas" in fuente and "corrida_id IS NULL" in fuente
+
+
+def _uniones(esq, n=0):
+    """Cuenta parametros con tipo union (lista de tipos o anyOf) y avisa de enum junto a una lista de tipos."""
+    if isinstance(esq, dict):
+        if isinstance(esq.get("type"), list):
+            assert "enum" not in esq, "el proveedor rechaza enum con tipo lista: usar anyOf"
+            n += 1
+        if "anyOf" in esq:
+            n += 1
+        for v in esq.values():
+            n = _uniones(v, n)
+    elif isinstance(esq, list):
+        for v in esq:
+            n = _uniones(v, n)
+    return n
+
+
+def test_el_esquema_del_mapeador_respeta_los_limites_del_proveedor():
+    """El 19/12/2026 produccion dio 502: el proveedor rechaza enum con tipo ["string","null"] y mas de 16 uniones."""
+    from agentes import mapeador_conversacion as conv
+    assert _uniones(conv.esquema_salida()) <= 16
+
+
+def test_los_esquemas_de_los_demas_agentes_respetan_los_limites_del_proveedor():
+    from agentes import lector_levantamiento, lector_depuracion, lector_descripcion
+    for m in (lector_levantamiento, lector_depuracion, lector_descripcion):
+        assert _uniones(m.esquema_salida()) <= 16, m.__name__
+
+
+def test_la_cadena_vacia_del_modelo_vale_como_no_aplica():
+    from agentes import mapeador_conversacion as conv, mapeador_modelo as mm
+    op = {k: None for k in mm.CLAVES_OP}
+    op.update({"op": "agregar_paso", "campo": None, "valor": "Recibir la muestra", "fuente": mm.FUENTES_MODELO[0],
+               "paso_b": "", "despues_de": "", "hasta": "", "cita": "", "funcion_id": "", "motivo": ""})
+    crudo = {"operaciones": [op], "pregunta": {"texto": "¿Quién la recibe?", "sobre_paso": "", "campo": None, "opciones": None},
+             "resumen_para_confirmar": None}
+    r = conv.validar_salida(crudo, mm.mapa_vacio())
+    assert r["forma_ok"] is True
+    assert r["pregunta"] is None or r["pregunta"]["sobre_paso"] is None
+    assert all(o.get("cita") is None and o.get("motivo") is None for o in r["operaciones"])

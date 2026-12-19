@@ -34,22 +34,30 @@ def versiones_vigentes() -> dict:
 
 def esquema_salida() -> dict:
     nul_str = {"type": ["string", "null"]}
+
+    # El proveedor admite hasta 16 parametros con tipo union (null incluido): los textos opcionales van como cadena, y la
+    # cadena vacia significa «no aplica» (validar_salida la convierte en None).
+    opc = {"type": "string", "description": "Cadena vacía si no aplica."}
+
+    def enum_o_nulo(valores):      # el proveedor rechaza un enum con tipo ["string", "null"]: hay que separarlo
+        return {"anyOf": [{"type": "string", "enum": list(valores)}, {"type": "null"}]}
     op = {"type": "object", "additionalProperties": False, "required": list(mm.CLAVES_OP), "properties": {
-        "op": {"type": "string", "enum": list(mm.OPS_MODELO)}, "paso": nul_str, "paso_b": nul_str,
-        "campo": {"type": ["string", "null"], "enum": list(mm.CAMPOS) + [None]}, "valor": nul_str,
-        "accion_dato": {"type": ["string", "null"], "enum": list(mm.ACCIONES_DATO) + [None]},
-        "fuera_sistema": {"type": ["boolean", "null"]}, "despues_de": nul_str, "hasta": nul_str,
+        "op": {"type": "string", "enum": list(mm.OPS_MODELO)}, "paso": nul_str, "paso_b": opc,
+        "campo": enum_o_nulo(mm.CAMPOS), "valor": nul_str,
+        "accion_dato": enum_o_nulo(mm.ACCIONES_DATO),
+        "fuera_sistema": {"type": ["boolean", "null"]}, "despues_de": opc, "hasta": opc,
         "salidas": {"type": ["array", "null"], "items": {
             "type": "object", "additionalProperties": False, "required": ["etiqueta", "destino"],
-            "properties": {"etiqueta": {"type": "string"}, "destino": nul_str}}},
-        "fuente": {"type": "string", "enum": list(mm.FUENTES_MODELO)}, "cita": nul_str, "funcion_id": nul_str,
-        "motivo": nul_str}}
-    pregunta = {"type": ["object", "null"], "additionalProperties": False, "required": sorted(_CLAVES_PREGUNTA), "properties": {
-        "texto": {"type": "string"}, "sobre_paso": nul_str,
-        "campo": {"type": ["string", "null"], "enum": list(CAMPOS_PREGUNTA) + [None]},
+            "properties": {"etiqueta": {"type": "string"}, "destino": opc}}},
+        "fuente": {"type": "string", "enum": list(mm.FUENTES_MODELO)}, "cita": opc, "funcion_id": opc,
+        "motivo": opc}}
+    pregunta = {"type": "object", "additionalProperties": False, "required": sorted(_CLAVES_PREGUNTA), "properties": {
+        "texto": {"type": "string"}, "sobre_paso": opc,
+        "campo": enum_o_nulo(CAMPOS_PREGUNTA),
         "opciones": {"type": ["array", "null"], "items": {"type": "string"}}}}
     return {"type": "object", "additionalProperties": False, "required": sorted(_CLAVES_SALIDA), "properties": {
-        "operaciones": {"type": "array", "items": op}, "pregunta": pregunta, "resumen_para_confirmar": nul_str}}
+        "operaciones": {"type": "array", "items": op}, "pregunta": {"anyOf": [pregunta, {"type": "null"}]},
+        "resumen_para_confirmar": nul_str}}
 
 
 def _vista_mapa(mapa) -> dict:
@@ -82,6 +90,9 @@ def mensaje_usuario(mapa, lista_huecos, respuesta: str, turno: int, funciones=No
             f"<funciones>\n{fs}\n</funciones>\n<ficha>\n{fi}\n</ficha>\n<respuesta turno=\"{turno}\">\n{respuesta}\n</respuesta>")
 
 
+_OPCIONALES_OP = ("paso_b", "despues_de", "hasta", "cita", "funcion_id", "motivo")
+
+
 def _id_o_alias(v) -> bool:
     return v is None or (isinstance(v, str) and len(v) <= 16)
 
@@ -97,6 +108,16 @@ def validar_salida(texto, mapa) -> dict:
         return vacio
     desc = {}
     ops = crudo["operaciones"]
+    for o in ops:                      # cadena vacia = «no aplica» en los textos opcionales del esquema
+        if isinstance(o, dict):
+            for k in _OPCIONALES_OP:
+                if o.get(k) == "":
+                    o[k] = None
+            for sal in o.get("salidas") or []:
+                if isinstance(sal, dict) and sal.get("destino") == "":
+                    sal["destino"] = None
+    if isinstance(crudo.get("pregunta"), dict) and crudo["pregunta"].get("sobre_paso") == "":
+        crudo["pregunta"]["sobre_paso"] = None
     if len(ops) > mm.MAX_OPS_TURNO:
         desc["de_mas"] = len(ops) - mm.MAX_OPS_TURNO
         ops = ops[:mm.MAX_OPS_TURNO]
