@@ -1,6 +1,7 @@
 // Textos y reglas de presentacion del mapa de proceso. Modulo puro (sin DOM): solo muestra; el servidor decide.
 
 export const NOMBRE_CAMPO = { proceso: 'Qué se hace', quien: 'Quién', donde: 'Dónde', dato: 'Dato', decision: 'Decisión' };
+export const NOMBRE_TIPO = { ...NOMBRE_CAMPO, flujo: 'Flujo', inicio: 'Inicio', union: 'Unión de pasos' };
 export const ACCION_DATO = { entra: 'entra', crea: 'se crea', modifica: 'se modifica', sale: 'sale' };
 
 export const MOTIVOS_NO = {
@@ -27,6 +28,8 @@ const ERRORES = {
   sin_consentimiento: 'Falta el consentimiento del proyecto para enviar datos al proveedor de IA. Quien administre el proyecto puede darlo desde acá.',
   mapeador_no_habilitado: 'El mapa del proceso no está habilitado en este servidor.',
   limite: 'Hiciste muchas consultas seguidas. Esperá un minuto y probá de nuevo.',
+  cambio_obsoleto: 'Ese dato se modificó después; ya no se puede deshacer solo este cambio.',
+  sugerencia_obsoleta: 'La sugerencia quedó vieja: el paso o el dato ya cambió.',
   mapa_ilegible: 'El mapa guardado no se pudo leer. Avisale a quien administra el servidor.'
 };
 
@@ -84,4 +87,30 @@ export function idDeTurno() {
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// «P2 · Qué se hace: antes «x» → ahora «y»». Los textos son datos: quien llama los muestra como texto, nunca como HTML.
+export function textoCambio(c) {
+  const t = NOMBRE_TIPO[c.tipo] || 'Dato';
+  const f = (v) => (v === null || v === undefined || v === '' ? '(vacío)' : '«' + v + '»');
+  return (c.paso || '—') + ' · ' + t + ': antes ' + f(c.antes) + ' → ahora ' + f(c.despues);
+}
+
+export function textoSugerencia(s) {
+  const t = NOMBRE_TIPO[s.tipo] || 'Dato';
+  const f = (v) => (v === null || v === undefined || v === '' ? '(vacío)' : '«' + v + '»');
+  if (s.valor) return (s.paso || '—') + ' · ' + t + ': hoy ' + f(s.antes) + ' → sugiere ' + f(s.valor);
+  return (s.paso || '—') + ' · ' + t + ': Mapi sugiere cambiarlo' + (s.antes ? ' (hoy ' + f(s.antes) + ')' : '');
+}
+
+// Aviso tras un turno: lo que se aplico de lo ya cargado y lo que quedo como sugerencia. Solo ids y conteos.
+export function avisoDeTurno(r) {
+  const partes = [];
+  const sug = r.sugeridas || 0;
+  if (sug) partes.push('Mapi quiso cambiar ' + sug + (sug === 1 ? ' dato ya cargado y no se aplicó' : ' datos ya cargados y no se aplicaron')
+    + '. Si corresponde, aceptalo en «Sugerencias de Mapi» o editalo a mano.');
+  const cam = r.cambios_aplicados || [];
+  if (cam.length) partes.push('Según lo que dijiste, Mapi corrigió ' + cam.length + (cam.length === 1 ? ' dato' : ' datos') + ' ya cargados ('
+    + [...new Set(cam.map((c) => c.paso).filter(Boolean))].join(', ') + '). Podés deshacer cada cambio abajo.');
+  return partes.join(' ');
 }

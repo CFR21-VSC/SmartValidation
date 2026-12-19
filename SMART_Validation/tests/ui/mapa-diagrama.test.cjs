@@ -85,6 +85,14 @@ const paso = (id, proceso, quien, extra) => ({
     assert.strictEqual(L.mensajeDeError({ message: 'x' }), 'x');
     assert.ok(L.formatoUsd(0.0042).startsWith('USD 0,004'));
   });
+  caso('textos de cambios y sugerencias: ids y valores, aviso del turno con conteos', () => {
+    assert.strictEqual(L.textoCambio({ paso: 'P2', tipo: 'proceso', antes: 'Recibir', despues: 'Recibir y rotular' }), 'P2 · Qué se hace: antes «Recibir» → ahora «Recibir y rotular»');
+    assert.ok(L.textoCambio({ paso: 'P1', tipo: 'flujo', antes: null, despues: 'P1>P3' }).includes('(vacío)'));
+    assert.ok(L.textoSugerencia({ paso: 'P1', tipo: 'quien', antes: 'Recepción', valor: 'Depósito' }).includes('sugiere «Depósito»'));
+    const av = L.avisoDeTurno({ sugeridas: 2, cambios_aplicados: [{ paso: 'P1', tipo: 'quien' }] });
+    assert.ok(av.includes('Mapi quiso cambiar 2 datos ya cargados y no se aplicaron') && av.includes('corrigió 1 dato'));
+    assert.strictEqual(L.avisoDeTurno({}), '');
+  });
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
   process.exit(fallos ? 1 : 0);
 })();

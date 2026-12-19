@@ -68,3 +68,10 @@
   .sv-mapa-impresion__diagrama .sv-mapa-svg { max-width: 100%; height: auto; }
   .sv-mapa-impresion .sv-mapa__tabla { overflow: visible; border: 0; }
 }
+
+.sv-mapa-cambios { margin: var(--sv-e-2) 0; border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: var(--sv-e-2) var(--sv-e-3, 12px); }
+.sv-mapa-cambios summary { cursor: pointer; font-weight: 600; }
+.sv-mapa-cambios__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sv-e-2); }
+.sv-mapa-cambios__lista li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-2); overflow-wrap: anywhere; }
+.sv-mapa-cambios .sv-mapa__subtitulo { margin: var(--sv-e-2) 0; }
+.sv-mapa-consumo { font-variant-numeric: tabular-nums; }

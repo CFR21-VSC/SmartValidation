@@ -8,7 +8,7 @@ import { dibujar } from '../mapa-diagrama.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
   NOMBRE_CAMPO, MOTIVOS_NO, mensajeDeError, textoOrigen, tonoOrigen, etiquetaHueco, resumenHuecos, fraseSalidas, textoDato,
-  formatoUsd, idDeTurno
+  formatoUsd, idDeTurno, textoCambio, textoSugerencia, avisoDeTurno
 } from '../mapa-logica.js';
 
 const PRIMERA = 'Contame qué proceso querés mapear y con qué paso empieza. Con tus palabras alcanza: yo te voy preguntando lo que falte.';
@@ -27,7 +27,7 @@ export async function renderMapaProceso(ctx) {
       el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')), acciones),
     aviso, cuerpo, impresion);
 
-  const S = { datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
+  const S = { revisiones: null, datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
 
   function avisar(texto, tipo) {
     aviso.className = 'sv-aviso' + (tipo ? ' sv-aviso--' + tipo : '');
@@ -54,6 +54,16 @@ export async function renderMapaProceso(ctx) {
       if (e.estado === 409 && e.datos && (e.datos.reason === 'conflicto_rev' || e.datos.reason === 'turno_en_curso')) await recargar();
       throw new Error(mensajeDeError(e));
     }
+  }
+
+  // Tras un turno se vuelve a leer lo que cambia con el gasto (gastado, turnos de hoy), sin tocar el mapa ni la conversacion.
+  async function refrescarMotor() {
+    try {
+      const nuevo = await api(base, { senal: ctx.senal });
+      if (!vivo()) return;
+      S.datos.motor = nuevo.motor; S.datos.turnos_uso = nuevo.turnos_uso; S.datos.estimado_usd = nuevo.estimado_usd;
+      S.datos.puede_deshacer = nuevo.puede_deshacer;
+    } catch (_) { /* se muestra lo ultimo conocido */ }
   }
 
   async function recargar() {
@@ -107,9 +117,11 @@ export async function renderMapaProceso(ctx) {
       m.estado === 'cerrado' ? el('p', { class: 'sv-sub' }, 'El mapa está cerrado. Reabrilo para seguir conversando.') : null,
       lista, opciones,
       el('div', { class: 'sv-mapa-chat__entrada' }, caja, el('div', { class: 'sv-mapa-chat__botones' }, enviar, deshacer)),
-      el('p', { class: 'sv-sub' }, 'Costo estimado por respuesta: ' + formatoUsd(d.estimado_usd) + '. Saldo del proyecto para agentes: '
-        + formatoUsd(d.motor.saldo_usd) + ' de ' + formatoUsd(d.motor.tope_usd) + '. Turno ' + Math.min(m.turnos + 1, d.limites.turnos)
-        + ' de ' + d.limites.turnos + '.'),
+      bloqueCambios(),
+      el('p', { class: 'sv-sub sv-mapa-consumo' }, 'Turnos de hoy: ' + ((d.turnos_uso && d.turnos_uso.hoy) || 0) + ' de ' + ((d.turnos_uso && d.turnos_uso.limite_dia) || '—')
+        + ' · Gastado en este proyecto: ' + formatoUsd(d.motor.gastado_usd) + ' de ' + formatoUsd(d.motor.tope_usd)),
+      el('p', { class: 'sv-sub' }, 'Costo estimado por respuesta: ' + formatoUsd(d.estimado_usd) + '. Turno ' + Math.min(m.turnos + 1, d.limites.turnos)
+        + ' de ' + d.limites.turnos + ' de este mapa.'),
       el('p', { class: 'sv-sub' }, 'Mapi propone y ordena; lo que no dijiste vos queda marcado como «propuesto» hasta que lo confirmes.'));
   }
 
@@ -141,6 +153,33 @@ export async function renderMapaProceso(ctx) {
     });
   }
 
+  // «Cambios de este turno» y «Sugerencias de Mapi»: aparte de la conversacion, sin tapar la ultima pregunta.
+  function bloqueCambios() {
+    const d = S.datos, m = d.mapa;
+    const cam = m.cambios && m.cambios.turno === m.turnos ? m.cambios : null;
+    const sug = m.sugerencias || [];
+    const hay = (cam && (cam.agregados.length || cam.items.length || (cam.reabiertos || []).length)) || sug.length;
+    if (!hay) return null;
+    const edita = permiteEditar() && !S.ocupado && m.estado !== 'cerrado';
+    const boton = (texto, fn, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--discreto'), disabled: !edita, on: { click: fn } }, texto);
+    const partes = [];
+    if (cam) {
+      const filas = [];
+      if (cam.agregados.length) filas.push(el('li', null, 'Pasos agregados: ' + cam.agregados.join(', ')));
+      if ((cam.reabiertos || []).length) filas.push(el('li', null, 'Volvieron a borrador por una corrección: ' + cam.reabiertos.join(', ')));
+      for (const it of cam.items) filas.push(el('li', null, el('span', null, textoCambio(it)),
+        boton('Deshacer este cambio', () => accion(async () => { await llamar('deshacer_cambio', { cambio: it.id }); }))));
+      if (filas.length) partes.push(el('div', null, el('h3', { class: 'sv-mapa__subtitulo' }, 'Cambios de este turno'), el('ul', { class: 'sv-mapa-cambios__lista' }, filas)));
+    }
+    if (sug.length) {
+      partes.push(el('div', null, el('h3', { class: 'sv-mapa__subtitulo' }, 'Sugerencias de Mapi'),
+        el('ul', { class: 'sv-mapa-cambios__lista' }, sug.map((x) => el('li', null, el('span', null, textoSugerencia(x)),
+          boton('Aceptar', () => accion(async () => { await llamar('aceptar_sugerencia', { sugerencia: x.id }); }), 'sv-btn--secundario'),
+          boton('Descartar', () => accion(async () => { await llamar('descartar_sugerencia', { sugerencia: x.id }); })))))));
+    }
+    return el('details', { class: 'sv-mapa-cambios', open: true }, el('summary', null, 'Cambios y sugerencias'), ...partes);
+  }
+
   function burbuja(de, texto) {
     return el('li', { class: 'sv-mapa-burbuja sv-mapa-burbuja--' + de },
       el('span', { class: 'sv-mapa-burbuja__quien' }, de === 'mapi' ? S.datos.motor.nombre_agente : 'Vos'), el('p', null, texto));
@@ -169,24 +208,27 @@ export async function renderMapaProceso(ctx) {
       if (r.resumen_para_confirmar) S.mensajes.push({ de: 'mapi', texto: r.resumen_para_confirmar });
       if (r.pregunta) S.mensajes.push({ de: 'mapi', texto: r.pregunta.texto });
       else S.mensajes.push({ de: 'mapi', texto: 'Por ahora no tengo más preguntas. Revisá el mapa y confirmá los pasos.' });
-      const n = Object.values(r.descartadas || {}).reduce((a, b) => a + b, 0);
-      if (n || r.degradadas) avisar((n ? n + ' cambio(s) propuestos por Mapi no se aplicaron por no cumplir las reglas. ' : '')
+      const n = Object.entries(r.descartadas || {}).filter(([k]) => k !== 'sugerencias_de_mas').reduce((a, [, b]) => a + b, 0);
+      const aviso1 = avisoDeTurno(r);
+      if (n || r.degradadas || aviso1) avisar((aviso1 ? aviso1 + ' ' : '') + (n ? n + ' cambio(s) propuestos por Mapi no se aplicaron por no cumplir las reglas. ' : '')
         + (r.degradadas ? r.degradadas + ' dato(s) quedaron como «propuestos» porque no se pudo comprobar de dónde salieron.' : ''), 'atencion');
+      await refrescarMotor();
     });
   }
 
   // ── mapa ────────────────────────────────────────────────────────────────────────────────────────────────
   function panelMapa() {
     const d = S.datos;
-    const pestanas = [['diagrama', 'Diagrama'], ['tabla', 'Tabla de 5 columnas'], ['huecos', 'Huecos (' + d.huecos.filter((h) => h.bloqueante).length + ')']];
+    const pestanas = [['diagrama', 'Diagrama'], ['tabla', 'Tabla de 5 columnas'], ['huecos', 'Huecos (' + d.huecos.filter((h) => h.bloqueante).length + ')'], ['revisiones', 'Revisiones']];
     const barra = el('div', { class: 'sv-mapa__pestanas', role: 'tablist' }, pestanas.map(([k, t]) => el('button', {
       type: 'button', role: 'tab', class: 'sv-mapa__pestana', 'aria-selected': S.pestana === k ? 'true' : 'false',
-      on: { click: () => { S.pestana = k; dibujarTodo(); } } }, t)));
+      on: { click: () => { S.pestana = k; if (k === 'revisiones') S.revisiones = null; dibujarTodo(); } } }, t)));
     let vista;
-    if (d.mapa.pasos.length === 0) vista = el('p', { class: 'sv-sub' }, 'Todavía no hay pasos. Empezá contándole a ' + d.motor.nombre_agente + ' el proceso, o agregá un paso a mano.');
+    if (d.mapa.pasos.length === 0 && S.pestana !== 'revisiones') vista = el('p', { class: 'sv-sub' }, 'Todavía no hay pasos. Empezá contándole a ' + d.motor.nombre_agente + ' el proceso, o agregá un paso a mano.');
     else if (S.pestana === 'diagrama') vista = el('div', { class: 'sv-mapa__diagrama' }, dibujar(d.mapa, (id) => { S.elegido = id; dibujarTodo(); }),
       leyenda());
     else if (S.pestana === 'tabla') vista = tabla();
+    else if (S.pestana === 'revisiones') vista = listaRevisiones();
     else vista = listaHuecos();
     return el('section', { class: 'sv-mapa-derecha', 'aria-labelledby': 'sv-mapa-der-t' },
       el('h2', { id: 'sv-mapa-der-t', class: 'sv-mapa__subtitulo' }, 'Mapa'),
@@ -278,6 +320,25 @@ export async function renderMapaProceso(ctx) {
         celda(p.dato, textoDato(p)),
         el('td', null, p.decision ? fraseSalidas(p) : el('span', { class: 'sv-sub' }, '—')),
         el('td', null, p.estado === 'confirmado' ? 'Confirmado' : 'Sin confirmar', p.fin ? ' · Final' : '', d.mapa.inicio === p.id ? ' · Inicio' : ''))))));
+  }
+
+  // Revisiones: cada guardado queda; «Volver a esta revisión» agrega una revisión nueva con ese contenido (no borra historia).
+  function listaRevisiones() {
+    if (!S.revisiones) {
+      api(base + '/revisiones', { senal: ctx.senal }).then((r) => { S.revisiones = r.revisiones || []; if (vivo()) dibujarTodo(); })
+        .catch((e) => { S.revisiones = []; avisar(mensajeDeError(e), 'error'); if (vivo()) dibujarTodo(); });
+      return el('p', { class: 'sv-sub' }, 'Cargando revisiones…');
+    }
+    const edita = permiteEditar() && !S.ocupado;
+    const TIPOS = { inicio: 'Inicio', turno: 'Turno con Mapi', edicion: 'Edición a mano', confirmacion: 'Confirmación', cierre: 'Cierre', reapertura: 'Reapertura',
+      deshacer: 'Deshacer turno', restauracion: 'Volver a una revisión', cambio: 'Cambio deshecho', sugerencia: 'Sugerencia resuelta' };
+    return el('ul', { class: 'sv-mapa__huecos' }, S.revisiones.map((r) => el('li', { class: 'sv-mapa-hueco sv-mapa-hueco--aviso' },
+      el('strong', null, 'Revisión ' + r.rev + ': '), (TIPOS[r.tipo] || r.tipo) + (r.turno ? ' (turno ' + r.turno + ')' : '') + ' · ' + new Date(r.creado_en * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+      r.rev === S.datos.rev ? el('span', { class: 'sv-sub' }, ' · es la vigente')
+        : el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: !edita, on: { click: () => abrirDialogo(ctx.vista, {
+          titulo: 'Volver a la revisión ' + r.rev, intro: 'Se crea una revisión nueva con el contenido de la ' + r.rev + '. No se borra nada del historial.',
+          campos: [], textoOk: 'Volver a esta revisión',
+          alEnviar: async () => { await llamar('restaurar', { desde: r.rev }); S.revisiones = null; dibujarTodo(); } }) } }, 'Volver a esta revisión'))));
   }
 
   function listaHuecos() {
