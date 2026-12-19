@@ -427,7 +427,7 @@ def hoja_documentos(wb, ctx):
         Col("Estado en Alfa", 16, lambda d: d["estado_alfa"], "alfa", True),
         Col("Estado en Omega", 24, lambda d: d["estado_omega"], "omega", True),
         Col("Sellado el", 18, lambda d: d["sellado"] or "—", centro=True),
-        Col("Firmas", 10, lambda d: d["firmantes"] or "—", centro=True),
+        Col("Firmantes", 11, lambda d: d["firmantes"] or "—", centro=True),
         Col("Última modificación", 16, lambda d: d["modificado"] or SIN_DATO, centro=True),
         Col("Modificó", 16, lambda d: d["modificado_por"] or SIN_DATO),
         Col("Recibe de", 18, lambda d: d["recibe_de"] or SIN_DATO),
