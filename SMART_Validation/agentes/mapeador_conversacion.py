@@ -1,0 +1,191 @@
+"""Un turno de Mapi: arma el mensaje (datos no confiables delimitados), llama al modelo, valida su salida de esquema
+cerrado y aplica las operaciones validas. El modelo no escribe en la base ni decide la completitud.
+
+Ninguna etiqueta, motivo ni error copia texto de la persona ni del modelo: solo codigos y conteos.
+"""
+import json
+import os
+import time
+
+from . import config, versiones
+from . import mapeador_modelo as mm
+
+AGENTE = "mapeador"
+VERSION_INSTRUCCIONES = "MAPI-INS-0.1"
+NOMBRE_AGENTE = "Mapi"            # nombre provisorio: se cambia aca
+_RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "mapeador.sistema.txt")
+CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)
+_CLAVES_SALIDA = frozenset(("operaciones", "pregunta", "resumen_para_confirmar"))
+_CLAVES_PREGUNTA = frozenset(("texto", "sobre_paso", "campo", "opciones"))
+MAX_HUECOS_EN_MENSAJE, FICHA_MAX, FUNCIONES_MAX = 8, 3000, 60
+_REINTENTO = "Tu respuesta anterior no cumplió el formato pedido. Volvé a contestar solo con el objeto JSON."
+MSG_CONTRATO = "El modelo no devolvió una respuesta con el formato pedido."
+
+
+def texto_sistema() -> str:
+    with open(_RUTA_PROMPT, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
+def versiones_vigentes() -> dict:
+    return {"instrucciones": versiones.pieza(VERSION_INSTRUCCIONES, versiones.huella_texto(texto_sistema()))}
+
+
+def esquema_salida() -> dict:
+    nul_str = {"type": ["string", "null"]}
+    op = {"type": "object", "additionalProperties": False, "required": list(mm.CLAVES_OP), "properties": {
+        "op": {"type": "string", "enum": list(mm.OPS_MODELO)}, "paso": nul_str, "paso_b": nul_str,
+        "campo": {"type": ["string", "null"], "enum": list(mm.CAMPOS) + [None]}, "valor": nul_str,
+        "accion_dato": {"type": ["string", "null"], "enum": list(mm.ACCIONES_DATO) + [None]},
+        "fuera_sistema": {"type": ["boolean", "null"]}, "despues_de": nul_str, "hasta": nul_str,
+        "salidas": {"type": ["array", "null"], "items": {
+            "type": "object", "additionalProperties": False, "required": ["etiqueta", "destino"],
+            "properties": {"etiqueta": {"type": "string"}, "destino": nul_str}}},
+        "fuente": {"type": "string", "enum": list(mm.FUENTES_MODELO)}, "cita": nul_str, "funcion_id": nul_str,
+        "motivo": nul_str}}
+    pregunta = {"type": ["object", "null"], "additionalProperties": False, "required": sorted(_CLAVES_PREGUNTA), "properties": {
+        "texto": {"type": "string"}, "sobre_paso": nul_str,
+        "campo": {"type": ["string", "null"], "enum": list(CAMPOS_PREGUNTA) + [None]},
+        "opciones": {"type": ["array", "null"], "items": {"type": "string"}}}}
+    return {"type": "object", "additionalProperties": False, "required": sorted(_CLAVES_SALIDA), "properties": {
+        "operaciones": {"type": "array", "items": op}, "pregunta": pregunta, "resumen_para_confirmar": nul_str}}
+
+
+def _vista_mapa(mapa) -> dict:
+    """El mapa como lo ve el modelo: valores y tipo de origen, sin metadatos de personas."""
+    def f(c):
+        o = c.get("o") or {}
+        return {"v": c["v"], "origen": o.get("t")}
+    pasos = []
+    for p in mapa["pasos"]:
+        d = p["decision"]
+        pasos.append({"id": p["id"], "estado": p["estado"], "fin": p["fin"], "proceso": f(p["proceso"]), "quien": f(p["quien"]),
+                      "donde": {**f(p["donde"]), "fuera_sistema": p["donde"].get("fuera", False)},
+                      "dato": {**f(p["dato"]), "accion": p["dato"].get("accion")},
+                      "decision": None if not d else {"pregunta": d["pregunta"]["v"], "salidas": [
+                          {"etiqueta": s["etiqueta"], "destino": s["destino"]} for s in d["salidas"]]},
+                      "funciones": [x["id"] for x in p["funciones"]]})
+    return {"inicio": mapa["inicio"], "estado": mapa["estado"], "pasos": pasos,
+            "conexiones": [{"desde": c["desde"], "hasta": c["hasta"]} for c in mapa["conexiones"]]}
+
+
+def mensaje_usuario(mapa, lista_huecos, respuesta: str, turno: int, funciones=None, ficha: str = "") -> str:
+    """Todo dato no confiable (mapa, respuesta, ficha, funciones) con los delimitadores neutralizados."""
+    est = mm.neutralizar(json.dumps(_vista_mapa(mapa), ensure_ascii=False, separators=(",", ":")))
+    hs = "\n".join(f"- {h['id']}: {h['texto']}" for h in lista_huecos[:MAX_HUECOS_EN_MENSAJE]) or "(ninguno)"
+    prio = lista_huecos[0]["id"] if lista_huecos else "(ninguno)"
+    fs = mm.neutralizar(json.dumps([{"id": x["id"], "nombre": x.get("nombre"), "pagina": x.get("pagina")}
+                                    for x in (funciones or [])[:FUNCIONES_MAX]], ensure_ascii=False, separators=(",", ":")))
+    fi = mm.neutralizar((ficha or "")[:FICHA_MAX])
+    return (f"<estado>\n{est}\n</estado>\n<huecos>\n{hs}\n</huecos>\n<hueco_prioritario>{prio}</hueco_prioritario>\n"
+            f"<funciones>\n{fs}\n</funciones>\n<ficha>\n{fi}\n</ficha>\n<respuesta turno=\"{turno}\">\n{respuesta}\n</respuesta>")
+
+
+def _id_o_alias(v) -> bool:
+    return v is None or (isinstance(v, str) and len(v) <= 16)
+
+
+def validar_salida(texto, mapa) -> dict:
+    """Forma de la salida del modelo. Devuelve {forma_ok, operaciones, pregunta, resumen, descartadas}."""
+    vacio = {"forma_ok": False, "operaciones": [], "pregunta": None, "resumen": None, "descartadas": {}}
+    try:
+        crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
+    except (ValueError, RecursionError):
+        return vacio
+    if not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA or not isinstance(crudo["operaciones"], list):
+        return vacio
+    desc = {}
+    ops = crudo["operaciones"]
+    if len(ops) > mm.MAX_OPS_TURNO:
+        desc["de_mas"] = len(ops) - mm.MAX_OPS_TURNO
+        ops = ops[:mm.MAX_OPS_TURNO]
+    pregunta = None
+    p = crudo["pregunta"]
+    if isinstance(p, dict) and set(p) == _CLAVES_PREGUNTA:
+        texto_p = mm.limpiar(p["texto"], 300)
+        sp, campo, op_ = p["sobre_paso"], p["campo"], p["opciones"]
+        opciones = None
+        if isinstance(op_, list):
+            ls = [mm.limpiar(x, 80) for x in op_]
+            opciones = ls if 2 <= len(ls) <= 6 and all(ls) and len({mm.norm(x) for x in ls}) == len(ls) else None
+        if (texto_p and len(texto_p) >= 5 and (sp is None or (isinstance(sp, str) and len(sp) <= 16))
+                and (campo is None or campo in CAMPOS_PREGUNTA)):
+            pregunta = {"texto": texto_p, "sobre_paso": sp, "campo": campo, "opciones": opciones}
+        else:
+            desc["pregunta"] = 1
+    elif p is not None:
+        desc["pregunta"] = 1
+    resumen = mm.limpiar(crudo["resumen_para_confirmar"], 400) if isinstance(crudo["resumen_para_confirmar"], str) else None
+    return {"forma_ok": True, "operaciones": ops, "pregunta": pregunta, "resumen": resumen, "descartadas": desc}
+
+
+def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funciones=None, ficha: str = "",
+          reloj=time.monotonic) -> dict:
+    """Corre un turno. `respuesta` ya viene saneada (mm.sanear_respuesta). Devuelve:
+    {resultado: ok | error_proveedor | error_contrato, mapa, pregunta, resumen, aplicadas, descartadas, degradadas, uso, error}.
+    El mapa devuelto es una copia nueva; nunca se modifica el recibido."""
+    modelo = modelo or config.modelo_de(AGENTE)
+    if modelo not in config.MODELOS:
+        raise ValueError("modelo no permitido")
+    lista = mm.huecos(mapa)
+    base = mensaje_usuario(mapa, lista, respuesta, numero, funciones, ficha)
+    sistema, esquema = texto_sistema(), esquema_salida()
+    uso = {"modelo": modelo, "proveedor": getattr(proveedor, "nombre", "desconocido"),
+           "version_prompt": versiones.huella_texto(sistema), "version_guia": None, "tokens_entrada": 0, "tokens_salida": 0,
+           "tokens_cache_escritura": 0, "tokens_cache_lectura": 0, "modelo_respondio": None,
+           "versiones": versiones_vigentes(), "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0}
+    inicio = time.perf_counter()
+
+    def cerrar():
+        uso["costo_usd"] = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"],
+                                         uso["tokens_cache_escritura"], uso["tokens_cache_lectura"])
+        uso["latencia_ms"] = int((time.perf_counter() - inicio) * 1000)
+        return uso
+
+    def salida(resultado, error=None, **extra):
+        return {"resultado": resultado, "mapa": mapa, "pregunta": None, "resumen": None, "aplicadas": 0, "descartadas": {},
+                "degradadas": 0, "uso": cerrar(), "error": error, **extra}
+
+    msg, v = base, None
+    for intento in (1, 2):
+        uso["intentos"] = intento
+        try:
+            resp = proveedor.pedir(sistema=sistema, usuario=msg, esquema=esquema, modelo=modelo,
+                                   max_tokens=config.MAX_TOKENS_SALIDA[AGENTE], esfuerzo=config.ESFUERZO_POR_AGENTE[AGENTE],
+                                   espera_s=config.ESPERA_S_POR_AGENTE[AGENTE], reintentos=0)
+        except Exception as e:
+            for c in ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura"):
+                uso[c] += int(getattr(e, c, 0) or 0)
+            cod = getattr(e, "codigo", "otro")
+            return salida("error_proveedor", {"codigo": cod if isinstance(cod, str) else "otro"})
+        uso["tokens_entrada"] += resp.tokens_entrada
+        uso["tokens_salida"] += resp.tokens_salida
+        uso["tokens_cache_escritura"] += resp.tokens_cache_escritura
+        uso["tokens_cache_lectura"] += resp.tokens_cache_lectura
+        uso["modelo_respondio"] = resp.modelo_respondio or uso["modelo_respondio"]
+        v = validar_salida(resp.texto, mapa)
+        if v["forma_ok"]:
+            break
+        msg = base + "\n\n" + _REINTENTO
+    if not v["forma_ok"]:
+        return salida("error_contrato", {"codigo": "contrato", "mensaje": MSG_CONTRATO})
+    nuevo, res = mm.aplicar_operaciones(mapa, v["operaciones"], autoridad="modelo", turno=numero, respuesta=respuesta,
+                                        ficha=ficha, funciones=funciones)
+    desc = dict(v["descartadas"])
+    for k, n in res["descartadas"].items():
+        desc[k] = desc.get(k, 0) + n
+    # La pregunta la formula el modelo; si no hay o no sirve y quedan huecos, la formula el codigo desde el hueco prioritario.
+    pregunta = v["pregunta"]
+    if pregunta is not None and pregunta["sobre_paso"] is not None:
+        real = res["alias"].get(pregunta["sobre_paso"], pregunta["sobre_paso"])
+        if mm.buscar(nuevo, real) is None:
+            desc["pregunta"] = desc.get("pregunta", 0) + 1
+            pregunta = None
+        else:
+            pregunta = {**pregunta, "sobre_paso": real}
+    pendientes = mm.huecos(nuevo)
+    if pregunta is None:
+        bloq = [h for h in pendientes if h["bloqueante"]]
+        pregunta = mm.pregunta_de_hueco(bloq[0] if bloq else None)
+    return {"resultado": "ok", "mapa": nuevo, "pregunta": pregunta, "resumen": v["resumen"], "aplicadas": res["aplicadas"],
+            "descartadas": desc, "degradadas": res["degradadas"], "uso": cerrar(), "error": None}

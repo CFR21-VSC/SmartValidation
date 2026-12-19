@@ -11,16 +11,16 @@ MODELOS = {  # USD por millón de tokens (entrada, salida). Verificar precios an
 CACHE_ESCRITURA_X = 1.25
 CACHE_LECTURA_X = 0.10   # por defecto
 CACHE_LECTURA_X_POR_MODELO = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
-MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripcion": "claude-sonnet-5-5"}
-ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low"}
-MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000}
-ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240}   # segundos de espera por llamada
+MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripcion": "claude-sonnet-5-5", "mapeador": "claude-sonnet-5-5"}
+ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "mapeador": "low"}
+MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "mapeador": 3000}
+ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "mapeador": 120}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
 # Techo 2,0 (antes 2,5): la primera medición real dio entre 2,0 y 2,9 caracteres por token (con ~55.000 caracteres,
 # 25.511 tokens de entrada contando la caché; con 2,5 el techo daba ~25.000, o sea no era un peor caso).
 CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.0
 TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
-TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000}
+TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "mapeador": 1500}
 # El lector no inicia un segundo intento si ya pasaron tantos segundos (la reserva vence a los 900 s).
 LECTOR_PLAZO_REINTENTO_S = 300
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
@@ -42,6 +42,15 @@ def lector_habilitado(es_produccion: bool) -> bool:
     """Interruptor LECTOR_HABILITADO (misma regla que habilitados()): sin valor, encendido fuera de producción y
     apagado en producción; un valor que no se reconoce apaga."""
     valor = os.environ.get("LECTOR_HABILITADO", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
+def mapeador_habilitado(es_produccion: bool) -> bool:
+    """Interruptor MAPEADOR_HABILITADO (misma regla que lector_habilitado): sin valor, encendido fuera de producción y
+    apagado en producción; un valor que no se reconoce apaga."""
+    valor = os.environ.get("MAPEADOR_HABILITADO", "").strip().lower()
     if not valor:
         return not es_produccion
     return valor in ("1", "true", "yes", "si", "on")
