@@ -579,8 +579,7 @@ def _documento_nuevo(paquete: dict, meta: dict, nombre: str) -> dict:
                      "normativeFramework": MARCO_NORMATIVO,
                      "extras": {"Total de requerimientos": "", "Documentos fuente": ""}},
         "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"],
-                            "descripcion": "Versión inicial en borrador, redactada con asistencia de IA a partir de la documentación del "
-                                           "sistema y del mapa del proceso; cada requerimiento fue revisado y confirmado por una persona."}],
+                            "descripcion": "Versión inicial."}],
         "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""}
                                for r in ("Redactor (Validador)", "Revisor (Process Owner)", "Aprobador (Gerente QA)")],
         "trazabilidad": {"recibeDe": ["HLRA", "VP"], "alimentaA": ["RRM", "MTR", "POQ"]}}

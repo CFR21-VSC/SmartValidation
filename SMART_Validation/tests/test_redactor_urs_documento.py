@@ -397,3 +397,11 @@ def test_los_errores_del_armado_no_copian_texto_de_los_requisitos():
         with pytest.raises(do.ErrorDocumento) as e:
             armar([malo])
         assert secreto not in str(e.value) and secreto not in repr(e.value) and e.value.razon in str(e.value)
+
+
+def test_el_documento_no_declara_asistencia_de_ia_ni_revision_humana():
+    import inspect
+    from agentes import redactor_urs_documento as _d
+    fuente = inspect.getsource(_d).lower()
+    for frase in ("asistencia de ia", "inteligencia artificial", "revisado y confirmado por una persona", "generado por ia"):
+        assert frase not in fuente
