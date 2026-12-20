@@ -118,6 +118,12 @@ const cargar = (f) => import('data:text/javascript;base64,' + Buffer.from(fs.rea
       assert.doesNotMatch(t, /#[0-9a-fA-F]{3,8}\b/, f + ' color literal');
     }
   });
+  caso('el diálogo y el armado de nodos pintan todo texto del servidor como texto, no como HTML', () => {
+    for (const f of ['dialogo.js', 'dom.js']) {
+      const t = fs.readFileSync(path.join(RAIZ, 'ui', f), 'utf8');
+      assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/, f);
+    }
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.3"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.4"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -47,8 +47,11 @@ _NO_INFINITIVOS = frozenset((
     "carácter", "caracter", "mar", "par", "bar", "radar", "avatar", "pilar", "lunar", "solar", "polar", "pulgar", "collar", "dólar",
     "dolar", "militar", "particular", "singular", "similar", "popular", "peculiar", "familiar", "titular", "elixir", "ayer", "cadáver",
     "cadaver", "líder", "lider", "mártir", "martir", "poder", "haber", "placer", "deber", "ser", "mester", "alcázar", "escalar"))
-_RE_NORMA = re.compile(r"\b(?:CFR|ANMAT|GAMP|ICH|PIC/S|(?:EU\s*)?GMP|(?:Annex|Anexo)\s*\d+|ISO\s*\d{3,}|Part\s*11|"
-                       r"Disposici[oó]n\s*\d+|(?:OMS|WHO)\s*TRS|TRS\s*\d+)", re.IGNORECASE)
+_RE_NORMA = re.compile(r"\b(?:CFR|ANMAT|GAMP|ICH|PIC/S|(?:EU\s*)?GMP|(?:Annex|Anexo)\s*11|ISO\s*\d{3,}|Part\s*11|"
+                       r"Disposici[oó]n\s*\d+|Disp(?:\.|\s)\s*N?[°º]?\s*\d{1,5}\s*/\s*\d{2,4}|USP|BPF|(?:OMS|WHO)\s*TRS|TRS\s*\d+)",
+                       re.IGNORECASE)
+_RE_ANEXO = re.compile(r"\b(?:Annex|Anexo)\s*\d+", re.IGNORECASE)
+_RE_MARCO_ANEXO = re.compile(r"\b(?:EU|UE|ANMAT|GMP)\b", re.IGNORECASE)
 _RE_ID = re.compile(r"\b(?:URS|FRS|TC|RA|COMP)(?:-[A-Z]{1,3})?-\d{1,4}\b", re.IGNORECASE)
 _RE_GAP = re.compile(r"GAP-\d{1,4}", re.ASCII)
 _RE_VP = re.compile(r"VP:([1-9]\d{0,2})", re.ASCII)
@@ -193,15 +196,35 @@ _UNIDAD = re.compile(r"\s?(%|[^\W\d_]+)")
 _SIN_UNIDAD = frozenset(("y", "o", "e", "u", "a", "al", "de", "del", "la", "el", "los", "las", "lo", "en", "con", "por", "para", "que", "se",
                          "un", "una", "uno", "sin", "tras", "si", "no", "ni", "es", "son", "su", "sus", "como", "hasta", "desde", "ya",
                          "mas", "menos", "x", "veces", "vez"))
-_UNIDADES_NUM = {"cero": 0, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
-                 "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18,
-                 "diecinueve": 19, "veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70,
-                 "ochenta": 80, "noventa": 90, "cien": 100, "ciento": 100, "mil": 1000, "doble": 2, "triple": 3, "docena": 12}
-_DECENAS = ("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa")
+# Unidades de la lista cerrada, normalizadas a una sola forma (el texto ya viene sin acentos y en minuscula).
+_EQUIV_UNIDADES = {"min": ("min", "mins", "minuto", "minutos"), "h": ("h", "hs", "hr", "hrs", "hora", "horas"),
+                   "s": ("s", "seg", "segs", "segundo", "segundos"), "ms": ("ms", "milisegundo", "milisegundos"),
+                   "d": ("d", "dia", "dias"), "sem": ("semana", "semanas"), "mes": ("mes", "meses"), "ano": ("ano", "anos"),
+                   "mb": ("mb", "megabyte", "megabytes"), "gb": ("gb", "gigabyte", "gigabytes"), "kb": ("kb", "kilobyte", "kilobytes"),
+                   "tb": ("tb", "terabyte", "terabytes"), "%": ("%",)}
+_CANON_UNIDAD = {forma: canon for canon, formas in _EQUIV_UNIDADES.items() for forma in formas}
+_UNIDAD = re.compile(r"\s?(%|por\s+ciento\b|[^\W\d_]+)")
+_UNIDAD_LISTA = re.compile(r"\s+(%|[^\W\d_]+)")
+_SIN_UNIDAD = frozenset(("y", "o", "e", "u", "a", "al", "de", "del", "la", "el", "los", "las", "lo", "en", "con", "por", "para", "que", "se",
+                         "un", "una", "uno", "sin", "tras", "si", "no", "ni", "es", "son", "su", "sus", "como", "hasta", "desde", "ya",
+                         "mas", "menos", "x", "veces", "vez", "entre", "segun", "sobre", "bajo", "ante", "hacia", "mediante", "durante", "cada",
+                         "pero", "cuando", "donde", "tanto", "cual"))
 _UNO_A_NUEVE = {"uno": 1, "un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9}
-_RE_COMPUESTO = re.compile(r"\b(" + "|".join(_DECENAS) + r")\s+y\s+(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b")
-_RE_UNO_ESPECIAL = re.compile(r"\b(?:un|una|uno)\s+(?:vez|sol[oa])\b")
-_RE_PALABRA_NUM = re.compile(r"\b(?:" + "|".join(sorted(_UNIDADES_NUM, key=len, reverse=True)) + r"|medio|media)\b")
+_PALABRAS_NUM = {"cero": (0, "u"), "diez": (10, "e"), "once": (11, "e"), "doce": (12, "e"), "trece": (13, "e"), "catorce": (14, "e"),
+                 "quince": (15, "e"), "dieciseis": (16, "e"), "diecisiete": (17, "e"), "dieciocho": (18, "e"), "diecinueve": (19, "e"),
+                 "veinte": (20, "d"), "veintiun": (21, "e"), "veintiuno": (21, "e"), "veintiuna": (21, "e"), "veintidos": (22, "e"),
+                 "veintitres": (23, "e"), "veinticuatro": (24, "e"), "veinticinco": (25, "e"), "veintiseis": (26, "e"),
+                 "veintisiete": (27, "e"), "veintiocho": (28, "e"), "veintinueve": (29, "e"), "treinta": (30, "d"), "cuarenta": (40, "d"),
+                 "cincuenta": (50, "d"), "sesenta": (60, "d"), "setenta": (70, "d"), "ochenta": (80, "d"), "noventa": (90, "d"),
+                 "cien": (100, "c"), "ciento": (100, "c"), "mil": (1000, "m"), "millon": (1000000, "M"), "millones": (1000000, "M")}
+_PALABRAS_NUM.update({k: (v, "u") for k, v in _UNO_A_NUEVE.items()})
+for _c, _v in (("doscientos", 200), ("trescientos", 300), ("cuatrocientos", 400), ("quinientos", 500), ("seiscientos", 600),
+               ("setecientos", 700), ("ochocientos", 800), ("novecientos", 900)):
+    _PALABRAS_NUM[_c] = _PALABRAS_NUM[_c[:-2] + "as"] = (_v, "c")
+_MULTIPLOS = {"doble": 2, "triple": 3, "docena": 12}
+_DECENAS = ("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa", "veinte")
+_RE_TOKEN_NUM = re.compile(r"\b(?:" + "|".join(sorted([*_PALABRAS_NUM, *_MULTIPLOS, "medio", "media", "y"], key=len, reverse=True)) + r")\b")
+_RE_UNA_VEZ = re.compile(r"\buna\s+vez\s+(?:por|al|cada)\s+([^\W\d_]+)")
 
 
 def _sin_acentos(t: str) -> str:
@@ -218,34 +241,102 @@ def _num(tok: str) -> str:
     return tok.replace(",", ".")
 
 
+def _canon_unidad(palabra: str):
+    u = _sin_acentos(palabra.casefold())
+    if u in _SIN_UNIDAD:
+        return None
+    if u in _CANON_UNIDAD:
+        return _CANON_UNIDAD[u]
+    return u if len(u) <= 3 else u.rstrip("s")
+
+
 def _unidad(t: str, fin: int):
     m = _UNIDAD.match(t, fin)
     if m is None:
         return None
-    u = _sin_acentos(m.group(1).casefold())
-    if u in _SIN_UNIDAD:
+    if m.group(1).startswith("por"):
+        return "%"
+    return _canon_unidad(m.group(1))
+
+
+def _unidad_de_lista(t: str, fin: int):
+    """La unidad que sigue, solo si es de la lista cerrada («media hora», «una hora»); None si no."""
+    m = _UNIDAD_LISTA.match(t, fin)
+    if m is None:
         return None
-    return u if u == "%" or len(u) <= 3 else u.rstrip("s")
+    u = _sin_acentos(m.group(1).casefold())
+    return _CANON_UNIDAD.get(u)
 
 
-def figuras_de(texto) -> tuple:
-    """(cifras, palabras): cifras = {(numero, unidad|None)} escritas con digitos; palabras = {palabra numerica normalizada: su
-    valor} (cuarenta y ocho -> 48, doble -> 2, «una vez» -> 1)."""
+def _valor_de_corrida(tokens: list) -> int:
+    total = cur = 0
+    for v, tipo in tokens:
+        if tipo == "m":
+            total += max(cur, 1) * 1000
+            cur = 0
+        elif tipo == "M":
+            total += max(cur, 1) * 1000000
+            cur = 0
+        else:
+            cur += v
+    return total + cur
+
+
+def _palabras_numericas(t: str) -> list:
+    """[(valor, unidad|None)] de los numeros en letras de `t` (sin acentos, en minuscula). Corridas como «treinta y cinco» o
+    «dos mil quinientos» valen un numero; «un/una/uno», «medio/media» solo cuentan delante de una unidad de la lista."""
+    t = re.sub(r"\bpor\s+ciento\b", "%", t)                      # «por ciento» no es «ciento»
+    out, toks = [], list(_RE_TOKEN_NUM.finditer(t))
+    i = 0
+    while i < len(toks):
+        w = toks[i].group(0)
+        if w in _MULTIPLOS:
+            out.append((str(_MULTIPLOS[w]), None))
+            i += 1
+        elif w in ("medio", "media"):
+            u = _unidad_de_lista(t, toks[i].end())
+            if u:
+                out.append(("0.5", u))
+            i += 1
+        elif w in _PALABRAS_NUM:
+            corrida, j = [_PALABRAS_NUM[w]], i
+            while j + 1 < len(toks) and not t[toks[j].end():toks[j + 1].start()].strip():
+                sig = toks[j + 1].group(0)
+                if sig == "y" and j + 2 < len(toks) and toks[j].group(0) in _DECENAS and toks[j + 2].group(0) in _UNO_A_NUEVE \
+                        and not t[toks[j + 1].end():toks[j + 2].start()].strip():
+                    corrida.append(_PALABRAS_NUM[toks[j + 2].group(0)])
+                    j += 2
+                elif sig in _PALABRAS_NUM:
+                    corrida.append(_PALABRAS_NUM[sig])
+                    j += 1
+                else:
+                    break
+            fin = toks[j].end()
+            suelto = len(corrida) == 1 and w in ("un", "una", "uno")
+            u = _unidad(t, fin)
+            if suelto:
+                u = _unidad_de_lista(t, fin)
+                if u:
+                    out.append(("1", u))
+            else:
+                out.append((str(_valor_de_corrida(corrida)), u))
+            i = j + 1
+        else:
+            i += 1                                              # una «y» suelta
+    for m in _RE_UNA_VEZ.finditer(t):
+        if m.group(1) in _CANON_UNIDAD:
+            out.append(("1", None))
+    return out
+
+
+def figuras_de(texto) -> frozenset:
+    """{(numero, unidad|None)}: las cifras escritas con digitos y los numeros en letras (cuarenta y ocho -> 48, doble -> 2,
+    «media hora» -> 0.5 h), con la unidad que les sigue normalizada (min/minutos, h/hs/horas, % / por ciento)."""
     if not isinstance(texto, str):
-        return frozenset(), {}
-    cifras, palabras = set(), {}
-    for m in _RE_CIFRA.finditer(texto):
-        cifras.add((_num(m.group(0)), _unidad(texto, m.end())))
-    t = _sin_acentos(texto.casefold())
-    for m in _RE_COMPUESTO.finditer(t):
-        palabras[m.group(0)] = str(_UNIDADES_NUM[m.group(1)] + _UNO_A_NUEVE[m.group(2)])
-    t = _RE_COMPUESTO.sub(" ", t)
-    for m in _RE_UNO_ESPECIAL.finditer(t):
-        palabras[" ".join(m.group(0).split())] = "1"
-    for m in _RE_PALABRA_NUM.finditer(t):
-        w = m.group(0)
-        palabras[w] = "0.5" if w in ("medio", "media") else str(_UNIDADES_NUM[w])
-    return frozenset(cifras), palabras
+        return frozenset()
+    figuras = {(_num(m.group(0)), _unidad(texto, m.end())) for m in _RE_CIFRA.finditer(texto)}
+    figuras.update(_palabras_numericas(_sin_acentos(texto.casefold())))
+    return frozenset(figuras)
 
 
 def cifras_de(texto) -> frozenset:
@@ -290,19 +381,13 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
 
 
 def _cifras_ok(texto: str, origenes: list, paquete: dict) -> bool:
-    """Cada cifra del texto (con su unidad cuando la trae) y cada numero en letras estan en alguno de los origenes citados: un
-    numero en letras vale si el origen trae la misma palabra o su numero; una cifra, si el origen la trae igual o en letras."""
-    cifras_o, palabras_o = set(), {}
+    """Cada numero del texto (cifra o letras) esta en alguno de los origenes citados, con la misma unidad cuando el texto trae
+    una. Un numero del origen sin unidad no habilita el mismo numero con cualquier unidad: solo con la que el origen le ponga en
+    otra aparicion. Un numero del texto sin unidad vale con cualquier aparicion del origen."""
+    del_origen = set()
     for o in origenes:
-        c, w = figuras_de(_texto_del_origen(o, paquete))
-        cifras_o |= c
-        palabras_o.update(w)
-    valores_o = {n for n, _u in cifras_o} | set(palabras_o.values())
-    cifras_t, palabras_t = figuras_de(texto)
-    for n, u in cifras_t:
-        if not (any(n == n2 and (u is None or u2 is None or u == u2) for n2, u2 in cifras_o) or n in palabras_o.values()):
-            return False
-    return all(w in palabras_o or v in valores_o for w, v in palabras_t.items())
+        del_origen |= figuras_de(_texto_del_origen(o, paquete))
+    return all(any(n == n2 and (u is None or u == u2) for n2, u2 in del_origen) for n, u in figuras_de(texto))
 
 
 def _motivo_ref(o: dict, tanda: dict, paquete: dict):
@@ -335,7 +420,7 @@ def _motivo_texto(texto, origenes: list, paquete: dict):
         return "largo"
     if _RE_ID.search(t):
         return "contiene_id"
-    if _RE_NORMA.search(t):
+    if _RE_NORMA.search(t) or (_RE_ANEXO.search(t) and _RE_MARCO_ANEXO.search(t)):
         return "norma_citada"
     if not _es_infinitivo(t):
         return "forma"

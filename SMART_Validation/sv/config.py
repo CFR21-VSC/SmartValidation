@@ -125,5 +125,6 @@ REDACTOR_URS_TANDAS_DIA_USUARIO = _env_int("REDACTOR_URS_TANDAS_DIA_USUARIO", 20
 REDACTOR_URS_TANDAS_DIA         = _env_int("REDACTOR_URS_TANDAS_DIA", 600)           # tandas/dia, todo el sistema
 REDACTOR_URS_TANDAS_MES         = _env_int("REDACTOR_URS_TANDAS_MES", 6000)          # tandas/mes, todo el sistema
 REDACTOR_URS_REVISIONES_POR_MIN = _env_int("REDACTOR_URS_REVISIONES_POR_MIN", 120)   # decisiones y cancelaciones/min por IP
+REDACTOR_URS_GUARDADOS_POR_MIN  = _env_int("REDACTOR_URS_GUARDADOS_POR_MIN", 6)      # guardados del URS/min por IP (el guardado llama al motor)
 _EMAIL_DAILY_LIMIT        = _env_int("EMAIL_DAILY_LIMIT", 200)        # emails/día, todo el sistema
 _NOTIFY_DAILY_LIMIT_PER_USER = _env_int("NOTIFY_DAILY_LIMIT_PER_USER", 20)  # avisos de desvíos/día por usuario

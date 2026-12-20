@@ -49,7 +49,8 @@ def _servidor(guion, **env):
     ruta_guion = Path(d) / "guion.json"
     ruta_guion.write_text(json.dumps(guion), encoding="utf-8")
     base = {"AGENTES_HABILITADOS": "1", "REDACTOR_URS_HABILITADO": "1", "LECTOR_IA_POR_MIN": "1000", "ANTHROPIC_API_KEY": "",
-            "AGENTES_GUION": str(ruta_guion), "AI_DAILY_LIMIT_PER_USER": "10000", "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000"}
+            "AGENTES_GUION": str(ruta_guion), "AI_DAILY_LIMIT_PER_USER": "10000", "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000",
+            "REDACTOR_URS_GUARDADOS_POR_MIN": "1000"}
     base.update(env)
     s = Srv(d, AUTH_SECRET_KEY=SECRET, **base)
     s.ruta_guion, s.guion = ruta_guion, guion
@@ -95,6 +96,11 @@ def srv_cupo_corto():
 @pytest.fixture(scope="module")
 def srv_limite_revision():
     yield from _fixture(GUION_OK, REDACTOR_URS_REVISIONES_POR_MIN="3")
+
+
+@pytest.fixture(scope="module")
+def srv_limite_guardado():
+    yield from _fixture(GUION_OK, REDACTOR_URS_GUARDADOS_POR_MIN="2")
 
 
 @pytest.fixture(scope="module")
@@ -670,7 +676,7 @@ def test_guardar_en_modo_agregar_suma_al_urs_existente_sin_renumerar(srv):
     pid = proyecto_listo(srv)
     tid = listo_y_aceptado(srv, pid)
     r = guardar_req(srv, pid, tid)
-    assert r.status_code == 200 and r.json()["documento"]["creado"] is False and r.json()["documento"]["rev"] == 2
+    assert r.status_code == 200 and r.json()["documento"]["creado"] is False and r.json()["documento"]["rev"] == 2      # el URS sembrado ya estaba en rev 1
     assert r.json()["ids"] == ["URS-001", "URS-002", "URS-003"]
     pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=FRS").json()
     assert pack["validReferenceIds"]["allUrsIds"] == ["URS-001", "URS-002", "URS-003"]
@@ -713,7 +719,7 @@ def test_guardar_con_el_urs_cambiado_409_y_no_pisa(srv):
     assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
 
 
-def test_guardar_con_bloqueos_del_motor_no_escribe_y_lista_solo_codigos(srv):
+def test_guardar_con_bloqueos_que_el_proyecto_ya_traia_guarda_y_los_informa_como_aviso_solo_con_codigos(srv):
     pid = proyecto_listo(srv)
     tid = listo_y_aceptado(srv, pid)
     con = sqlite3.connect(srv.db_path)
@@ -724,10 +730,21 @@ def test_guardar_con_bloqueos_del_motor_no_escribe_y_lista_solo_codigos(srv):
     con.commit()
     con.close()
     r = guardar_req(srv, pid, tid)
-    assert r.status_code == 409 and r.json()["reason"] == "bloqueos_de_coherencia" and r.json()["blockingIssues"], r.text
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["avisos_previos"] and j["total_avisos_previos"] == len(j["avisos_previos"])
     assert all(set(b) <= {"tipo", "documento", "valor", "code", "id", "bucket", "severity", "docType", "fromDoc", "toDoc", "tcId", "type"}
-               for b in r.json()["blockingIssues"]) and "repetido" not in r.text and TEXTO_REQ not in r.text
-    assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
+               for b in j["avisos_previos"]) and "repetido" not in r.text and TEXTO_REQ not in r.text
+
+
+def test_guardar_tiene_su_propio_limite_por_minuto(srv_limite_guardado):
+    s = srv_limite_guardado
+    pid = proyecto_listo(s)
+    tid = listo_y_aceptado(s, pid, aceptar=False)
+    estados = [guardar_req(s, pid, tid).status_code for _ in range(2)]
+    assert estados == [409, 409]                                   # faltan confirmaciones: llegan al guardado
+    r = guardar_req(s, pid, tid)
+    assert r.status_code == 429 and r.json()["reason"] == "limite"
 
 
 def test_guardar_permisos_y_apagado(srv, srv_apagado):
@@ -758,4 +775,4 @@ def test_dos_guardados_a_la_vez_escriben_una_sola_vez(srv):
     with cf.ThreadPoolExecutor(2) as ex:
         resultados = list(ex.map(lambda _: guardar_req(srv, pid, tid), range(2)))
     assert sorted(r.status_code for r in resultados) == [200, 409]
-    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 2
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 2      # el URS sembrado estaba en rev 1: una sola escritura (modo agregar) lo deja en 2

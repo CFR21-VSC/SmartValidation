@@ -219,6 +219,10 @@ class Trabajador:
             if lugar == "cancelar":
                 final = "cancelado"
                 break
+            if not self._consentimiento(self._get_db(), pid):       # se vuelve a mirar: pudo retirarse mientras esperaba lugar
+                self._soltar_lugar()
+                final, error = "parcial", "sin_consentimiento"
+                break
             tope = lector_lecturas.tope_usd()
             barridas = []
             try:
@@ -260,7 +264,7 @@ class Trabajador:
             ok = res["resultado"] == "redactado"
             if ok:
                 # pasada global: contra lo ya propuesto en las otras tandas y contra todo el URS existente (no solo el del grupo)
-                previos = [f["texto"] for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"]]
+                previos = [f["texto"] for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
                 res["requisitos"], extra = mod.descartar_repetidos(res["requisitos"], previos, existentes_texto)
                 res["descartados"] = dict(res["descartados"])
                 for motivo, k in extra.items():

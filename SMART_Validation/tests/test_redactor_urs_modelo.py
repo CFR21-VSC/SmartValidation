@@ -242,7 +242,7 @@ def test_versiones_registradas():
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
     assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.1"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.3"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.4"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -343,11 +343,13 @@ def test_el_id_de_paso_no_habilita_cifras_y_el_nombre_tampoco():
 
 def test_citas_normativas_escritas_por_el_modelo_se_descartan():
     for texto in ("registrar cada acceso según 21 CFR Part 11 en el sistema", "registrar cada acceso según ANMAT en el sistema",
-                  "registrar cada acceso según el Annex 11 en el sistema", "registrar cada acceso según el Anexo 6 del sistema",
+                  "registrar cada acceso según el Annex 11 en el sistema", "registrar cada acceso según el Anexo 11 del sistema",
                   "registrar cada acceso según GAMP en el sistema", "registrar cada acceso según ISO 9001 en el sistema",
                   "registrar cada acceso según ICH Q9 en el sistema", "registrar cada acceso según la Disposición 4159 vigente",
                   "registrar cada acceso según EU GMP en el sistema", "registrar cada acceso según PIC/S en el sistema",
-                  "registrar cada acceso según OMS TRS 996 en el sistema"):
+                  "registrar cada acceso según OMS TRS 996 en el sistema", "registrar cada acceso según el Anexo 6 de la ANMAT",
+                  "registrar cada acceso según el Anexo 6 de la EU en el sistema", "registrar cada acceso según Disp. 4159/2023 vigente",
+                  "registrar cada acceso según la USP en el sistema", "registrar cada acceso según las BPF en el sistema"):
         assert _motivos(texto, "Registra el acceso 21 11 6 4159 9001 996.") == {"norma_citada": 1}, texto
     assert "norma_citada" in mo.MOTIVOS_DESCARTE
     r = req("registrar cada acceso según la norma", ["d1:acceso"])
@@ -427,3 +429,58 @@ def test_verificar_y_el_resto_no_copian_texto_libre():
     prov = ProveedorSimulado([salida(malo)])
     res = mo.redactar_tanda(TANDA, PAQUETE, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
     assert secreto not in json.dumps({k: v for k, v in res.items() if k != "requisitos"}, ensure_ascii=False)
+
+
+# ── Revision final: cifras con unidad, equivalencias y normas (R-URS-VER-0.4) ─────────────
+
+def test_numeros_en_letras_hasta_99_y_mayores():
+    for letras, cifra in (("veintiún", "21"), ("veintinueve", "29"), ("treinta y cinco", "35"), ("noventa y nueve", "99"),
+                          ("cien", "100"), ("doscientos", "200"), ("quinientas", "500"), ("dos mil", "2000"), ("un millón", "1000000")):
+        assert _motivos(f"almacenar hasta {letras} registros por lote", f"Admite {cifra} registros.") == {}, letras
+        assert _motivos(f"almacenar hasta {cifra} registros por lote", f"Admite {letras} registros.") == {}, letras
+        assert _motivos(f"almacenar hasta {letras} registros por lote", "Admite 7 registros.") == {"cifra_sin_origen": 1}, letras
+
+
+def test_la_unidad_se_compara_tambien_entre_cifra_y_palabra():
+    assert _motivos("exigir 2 horas entre cada intento", "Requiere dos firmas.") == {"cifra_sin_origen": 1}
+    assert _motivos("exigir dos firmas en cada alta", "Requiere 2 firmas.") == {}
+    assert _motivos("conservar los datos durante cinco años", "Admite 5 usuarios.") == {"cifra_sin_origen": 1}
+    assert _motivos("conservar los datos durante 5 años", "Se conservan cinco años.") == {}
+
+
+def test_cifra_sin_unidad_en_el_origen_no_es_comodin():
+    assert _motivos("expirar la sesión tras 30 minutos de inactividad", "Expira a los 30.") == {"cifra_sin_origen": 1}
+    assert _motivos("expirar la sesión tras 30 de inactividad", "Expira a los 30.") == {}
+    assert _motivos("expirar la sesión tras 30 minutos de inactividad", "Expira a los 30. Pasados 30 minutos se cierra.") == {}
+
+
+def test_unidades_equivalentes_se_normalizan():
+    for texto, origen in (("expirar la sesión tras 30 minutos de inactividad", "Expira a los 30 min."),
+                          ("expirar la sesión tras 30 min de inactividad", "Expira a los 30 minutos."),
+                          ("bloquear la cuenta durante dos horas completas", "Bloquea 2 hs."),
+                          ("bloquear la cuenta durante 2 h completas", "Bloquea dos horas."),
+                          ("responder en menos de 5 segundos al usuario", "Responde en 5 seg."),
+                          ("garantizar una disponibilidad de 99 % del sistema", "Disponibilidad de 99 por ciento."),
+                          ("garantizar una disponibilidad de 99 por ciento del sistema", "Disponibilidad de 99%."),
+                          ("conservar los respaldos durante 7 días corridos", "Conserva 7 d."),
+                          ("limitar el adjunto a 5 MB por cada carga", "Limita a 5 megabytes.")):
+        assert _motivos(texto, origen) == {}, texto
+    assert _motivos("limitar el adjunto a 5 GB por cada carga", "Limita a 5 MB.") == {"cifra_sin_origen": 1}
+
+
+def test_medio_y_un_solo_cuentan_delante_de_una_unidad_de_la_lista():
+    for texto in ("expirar la sesión tras media hora de inactividad", "expirar la sesión tras una hora de inactividad",
+                  "expirar la sesión tras un día de inactividad", "expirar la sesión tras medio minuto de inactividad"):
+        assert _motivos(texto, "Expira la sesión.") == {"cifra_sin_origen": 1}, texto
+    assert _motivos("expirar la sesión tras media hora de inactividad", "Expira tras media hora.") == {}
+    assert _motivos("expirar la sesión tras una hora de inactividad", "Expira tras 1 hora.") == {}
+    for texto in ("registrar cada alta por medio de un formulario del sistema", "registrar cada alta con prioridad media en el sistema",
+                  "registrar cada alta una vez aprobado el pedido del cliente", "registrar cada alta con un usuario del sistema",
+                  "registrar cada alta con una firma del responsable"):
+        assert _motivos(texto, "Registra el alta.") == {}, texto
+
+
+def test_anexo_a_secas_no_es_norma_y_gxp_tampoco():
+    assert _motivos("registrar cada acceso según el Anexo 6 del sistema", "Registra el acceso 6.") == {}
+    assert _motivos("registrar cada acceso en un sistema GxP del laboratorio", "Registra el acceso.") == {}
+    assert _motivos("registrar cada acceso según el Anexo 11 del sistema", "Registra el acceso 11.") == {"norma_citada": 1}

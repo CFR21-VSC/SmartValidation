@@ -188,7 +188,7 @@ def test_tope_del_proyecto_frena_y_no_llama(tmp):
 
 
 def test_consentimiento_retirado_frena_antes_de_la_tanda(tmp):
-    m = Mundo(tmp, [salida_ok("T01"), salida_ok("T02")], consentimiento=[True, False])    # vigente en la 1.a, retirado en la 2.a
+    m = Mundo(tmp, [salida_ok("T01"), salida_ok("T02")], consentimiento=[True, True, True, False])    # dos miradas por tanda: vigente en la 1.a, retirado en la 2.a
     assert m.t.ejecutar(m.crear_en_curso()) == "parcial" and m.error() == "sin_consentimiento" and m.prov.llamadas == 1
 
 
@@ -301,3 +301,47 @@ def test_repetidos_entre_tandas_y_contra_todo_el_urs_existente_se_descartan(tmp)
     t = al.obtener(m.db, P, m.tid)
     assert t["descartados"] == {"duplicado": 1, "existente": 1}
     assert [p["requisitos"] for p in t["progreso"]] == [1, 0, 0]
+
+
+# ── Revision final ───────────────────────────────────────────────────────
+
+def test_consentimiento_retirado_mientras_espera_lugar_no_reserva_ni_llama(tmp):
+    """Se vuelve a mirar justo antes de reservar: si se retiro mientras esperaba lugar, no hay reserva ni llamada y el lugar se suelta."""
+    lugares = {"tomados": 0, "soltados": 0}
+
+    def tomar():
+        lugares["tomados"] += 1
+        return True
+
+    def soltar():
+        lugares["soltados"] += 1
+
+    m = Mundo(tmp, [salida_ok("T01")], consentimiento=[True, False], tomar_lugar=tomar, soltar_lugar=soltar)
+    assert m.t.ejecutar(m.crear_en_curso()) == "parcial" and m.error() == "sin_consentimiento"
+    assert m.prov.llamadas == 0 and m.reservas_por_tanda() == {} and lugares["tomados"] == lugares["soltados"] == 1
+
+
+def test_repetido_de_una_fila_descartada_por_la_persona_no_se_pierde(tmp):
+    """`previos` solo trae lo que sigue en pie: una fila que la persona descarto no hace «duplicado» a la de la tanda siguiente."""
+    t1 = salida_ok("T01")
+    t2 = salida_ok("T02")
+    t2["requisitos"][0]["texto"] = t1["requisitos"][0]["texto"]
+    m = Mundo(tmp, [t1, {"_error": "limite"}, t2])
+    assert m.t.ejecutar(m.crear_en_curso()) == "parcial"
+    primera = al.filas_de(m.db, m.tid)[0]["id"]
+    assert al.decidir(m.db, P, m.tid, [primera], {"decision": "descartar"}, "adm") == 1
+    m.reencolar()
+    assert m.t.procesar_cola() == 1
+    vivas = [f for f in al.filas_de(m.db, m.tid) if f["estado"] != "descartado"]
+    assert [f["tanda"] for f in vivas] == ["T02"]
+
+
+def test_repetido_de_una_fila_viva_sigue_siendo_duplicado(tmp):
+    t1 = salida_ok("T01")
+    t2 = salida_ok("T02")
+    t2["requisitos"][0]["texto"] = t1["requisitos"][0]["texto"]
+    m = Mundo(tmp, [t1, {"_error": "limite"}, t2])
+    assert m.t.ejecutar(m.crear_en_curso()) == "parcial"
+    m.reencolar()
+    assert m.t.procesar_cola() == 1
+    assert [f["tanda"] for f in al.filas_de(m.db, m.tid)] == ["T01"]

@@ -80,6 +80,7 @@ _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."
 
 
 _REV_ATTEMPTS: dict = {}
+_GUARDADO_ATTEMPTS: dict = {}
 _CACHE_FUENTES: dict = {}
 _CACHE_FUENTES_S, _CACHE_FUENTES_MAX = 5.0, 8
 
@@ -557,9 +558,10 @@ class RedactorUrsRutas:
             return self._rur_error_interno(db, e, "al crear el trabajo")
 
     # ── cancelar, reanudar ──────────────────────────────────────────────────────────────────────────────────────
-    def _rur_limite_edicion(self) -> bool:
-        """Limite por minuto de lo que no gasta pero escribe (decisiones, cancelar). False si ya respondio 429."""
-        if _S._rate_limit(_REV_ATTEMPTS, self._get_client_ip(), _S.config.REDACTOR_URS_REVISIONES_POR_MIN):
+    def _rur_limite_edicion(self, tabla=None, maximo=None) -> bool:
+        """Limite por minuto de lo que no gasta pero escribe (decisiones, cancelar; el guardado trae el suyo). False si ya respondio 429."""
+        if _S._rate_limit(_REV_ATTEMPTS if tabla is None else tabla, self._get_client_ip(),
+                          _S.config.REDACTOR_URS_REVISIONES_POR_MIN if maximo is None else maximo):
             return True
         self._descartar_cuerpo()
         self._send_json(429, {"ok": False, "reason": "limite", "error": MSG_LIMITE})
@@ -684,24 +686,25 @@ class RedactorUrsRutas:
             return self._send_json(400, {"ok": False, "campo": "decision", "error": "La decisión no es válida."})
         datos = {k: data[k] for k in ("decision", "texto", "tipo", "criticidad") if k in data}
         try:
-            t = self._rur_trabajo(db, pid, tid)
-            if t is None:
-                return
-            if t["guardado_en"] is not None:
-                return self._send_json(409, {"ok": False, "reason": "ya_guardado", "error": "El URS de este trabajo ya se guardó."})
-            if t["estado"] in alm.ACTIVOS:
-                return self._send_json(409, {"ok": False, "reason": "en_marcha", "error": "El trabajo todavía está en marcha."})
-            filas = {f["id"]: f for f in alm.filas_de(db, tid)}
-            if any(i not in filas for i in ids):
-                return self._send_json(404, {"ok": False, "reason": "requisito_no_encontrado", "error": "Algún requisito no existe."})
-            if datos["decision"] == "editar" and len(ids) == 1:
-                error = self._rur_verificar_texto(db, pid, t, filas[ids[0]], datos.get("texto"))
-                if error is not None:
-                    return self._send_json(error[0], error[1])
-            n = alm.decidir(db, pid, tid, ids, datos, usuario)
-            self._rur_auditar(db, user, pid, "redactor_urs_revision", f"Trabajo {tid}: decisión {datos['decision']} sobre {n} requisito(s).")
-            return self._send_json(200, {"ok": True, "tocadas": n, "pendientes": alm.pendientes_de_confirmar(db, tid),
-                                         "trabajo": resumen(alm.obtener(db, pid, tid))})
+            with gu._cerrojo_de(pid):       # el mismo cerrojo del guardado: una decision no se cuela entre su lectura y su escritura
+                t = self._rur_trabajo(db, pid, tid)
+                if t is None:
+                    return
+                if t["guardado_en"] is not None:
+                    return self._send_json(409, {"ok": False, "reason": "ya_guardado", "error": "El URS de este trabajo ya se guardó."})
+                if t["estado"] in alm.ACTIVOS:
+                    return self._send_json(409, {"ok": False, "reason": "en_marcha", "error": "El trabajo todavía está en marcha."})
+                filas = {f["id"]: f for f in alm.filas_de(db, tid)}
+                if any(i not in filas for i in ids):
+                    return self._send_json(404, {"ok": False, "reason": "requisito_no_encontrado", "error": "Algún requisito no existe."})
+                if datos["decision"] == "editar" and len(ids) == 1:
+                    error = self._rur_verificar_texto(db, pid, t, filas[ids[0]], datos.get("texto"))
+                    if error is not None:
+                        return self._send_json(error[0], error[1])
+                n = alm.decidir(db, pid, tid, ids, datos, usuario)
+                self._rur_auditar(db, user, pid, "redactor_urs_revision", f"Trabajo {tid}: decisión {datos['decision']} sobre {n} requisito(s).")
+                return self._send_json(200, {"ok": True, "tocadas": n, "pendientes": alm.pendientes_de_confirmar(db, tid),
+                                             "trabajo": resumen(alm.obtener(db, pid, tid))})
         except alm.ErrorRedactor as e:
             cuerpo = ({"ok": False, "campo": e.extra.get("campo", e.razon), "reason": e.razon, "error": e.mensaje} if e.estado == 400
                       else {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
@@ -740,7 +743,7 @@ class RedactorUrsRutas:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
         if not habilitado(S):
             return self._rur_apagado(True)
-        if not self._rur_limite_edicion():
+        if not self._rur_limite_edicion(_GUARDADO_ATTEMPTS, _S.config.REDACTOR_URS_GUARDADOS_POR_MIN):
             return
         data = self._rur_cuerpo(("confirmo_total",))
         if data is None:

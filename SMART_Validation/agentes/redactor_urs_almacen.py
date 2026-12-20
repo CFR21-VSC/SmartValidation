@@ -8,6 +8,7 @@ leidas por nombre. Tres tablas aditivas:
   redactor_urs_reservas    libro de reservas del tope de gasto compartido (se suma en gasto_proyecto.gasto_total).
 Nada de este modulo imprime ni audita texto libre; los errores llevan un codigo cerrado.
 """
+import hashlib
 import json
 import math
 import re
@@ -407,6 +408,13 @@ def pendientes_de_confirmar(db, trabajo_id) -> dict:
         "COALESCE(SUM(CASE WHEN estado = 'propuesto' THEN 1 ELSE 0 END), 0) AS sin_decidir "
         "FROM redactor_urs_propuestas WHERE trabajo_id = ? AND estado <> 'descartado'", (trabajo_id,)).fetchone()
     return {"sin_tipo": int(f["sin_tipo"]), "sin_criticidad": int(f["sin_criticidad"]), "sin_decidir": int(f["sin_decidir"])}
+
+
+def huella_revision(db, trabajo_id) -> str:
+    """Huella de lo que decide el guardado: estado, texto final, tipo y criticidad confirmados de cada fila y los pendientes."""
+    filas = [[f["id"], f["estado"], f["texto"], f["tipo_confirmado"], f["criticidad_confirmada"]] for f in filas_de(db, trabajo_id)]
+    cuerpo = json.dumps([filas, pendientes_de_confirmar(db, trabajo_id)], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(cuerpo.encode("utf-8")).hexdigest()
 
 
 def _texto_editado(t):

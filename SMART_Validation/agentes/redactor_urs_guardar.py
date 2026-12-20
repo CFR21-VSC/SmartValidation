@@ -30,11 +30,17 @@ _CERROJOS_LOCK = threading.Lock()
 
 
 def _cerrojo_de(project_id: str):
+    """El cerrojo del proyecto: lo toman el guardado y las decisiones de la revision (una decision no se cuela entre la
+    lectura del guardado y su escritura)."""
     with _CERROJOS_LOCK:
         c = _CERROJOS.get(project_id)
         if c is None:
             c = _CERROJOS[project_id] = threading.Lock()
         return c
+
+
+def _clave_bloqueo(seguro: dict) -> tuple:
+    return tuple(sorted(seguro.items()))
 
 
 def _error(status: int, reason: str, **extra) -> dict:
@@ -95,7 +101,8 @@ def meta_de(documentos: dict, project_id: str, usuario: str, datos_proyecto, aho
 
 def guardar(db, project_id: str, trabajo_id: str, usuario: str, ip: str, *, confirmo_total, leer_documentos, leer_fuentes, leer_urs,
             calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto=None, ahora=None) -> dict:
-    """ok: {"ok": True, "documento": {"code","rev","creado"}, "agregados": n, "ids": [...], "fuera_de_alcance": k}
+    """ok: {"ok": True, "documento": {"code","rev","creado"}, "agregados": n, "ids": [...], "fuera_de_alcance": k,
+    y, si el proyecto ya traia bloqueos del motor, "avisos_previos": [{ids y codigos}], "total_avisos_previos": n}
     error: {"ok": False, "status": int, "reason": str, **extra} (reason de RAZONES, nunca texto libre).
 
     leer_documentos(db, pid) -> {TIPO: contrato}; leer_fuentes(db, pid) -> reunir(); leer_urs(db, pid) -> None | {"rev", "contenido"} |
@@ -118,6 +125,7 @@ def _guardar(db, pid, tid, usuario, ip, confirmo_total, leer_documentos, leer_fu
         return _error(409, "en_marcha")
     if t["estado"] != "listo":
         return _error(409, "no_listo")
+    huella_revision = alm.huella_revision(db, tid)            # lo que se lee desde aca se vuelve a comparar antes de escribir
     pendientes = alm.pendientes_de_confirmar(db, tid)         # se cuenta aca: lo que diga la pantalla no vale
     if any(pendientes.values()):
         return _error(409, "faltan_confirmaciones", **pendientes)
@@ -144,6 +152,7 @@ def _guardar(db, pid, tid, usuario, ip, confirmo_total, leer_documentos, leer_fu
     estado, pack = calcular_pack(pid, documentos, "URS")
     if estado != 200 or not isinstance(pack, dict) or not isinstance(pack.get("idInventory"), dict):
         return _error(503, "motor_no_disponible")
+    previos = {_clave_bloqueo(b) for b in _bloqueos_seguros(pack.get("blockingIssues"))}     # lo que el proyecto ya traia
     ahora = ahora or _ahora()
     meta = {} if base is not None else meta_de(documentos, pid, usuario, datos_proyecto(db, pid) if datos_proyecto else None, ahora)
     try:
@@ -155,9 +164,12 @@ def _guardar(db, pid, tid, usuario, ip, confirmo_total, leer_documentos, leer_fu
     estado2, pack2 = calcular_pack(pid, despues, "URS")
     if estado2 != 200 or not isinstance(pack2, dict):
         return _error(503, "motor_no_disponible")
-    bloqueos = pack2.get("blockingIssues")
-    if isinstance(bloqueos, list) and bloqueos:
-        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(bloqueos), total_bloqueos=len(bloqueos))
+    # Frena solo lo que el armado agrega: un bloqueo que el proyecto ya tenia (mismo codigo e ids) se informa como aviso.
+    bloqueos_todos = pack2.get("blockingIssues") if isinstance(pack2.get("blockingIssues"), list) else []
+    nuevos = [b for b in bloqueos_todos if not isinstance(b, dict) or _clave_bloqueo(_bloqueos_seguros([b])[0]) not in previos]
+    avisos = [b for b in _bloqueos_seguros(bloqueos_todos) if _clave_bloqueo(b) in previos]
+    if nuevos:
+        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(nuevos), total_bloqueos=len(nuevos))
     antes_a, despues_a = analizar(pid, documentos), analizar(pid, despues)
     if not isinstance(antes_a, dict) or not isinstance(despues_a, dict):
         return _error(503, "motor_no_disponible")
@@ -167,6 +179,9 @@ def _guardar(db, pid, tid, usuario, ip, confirmo_total, leer_documentos, leer_fu
                 if not (isinstance(c, dict) and c.get("bucket") == "gaps")]
     if criticos:
         return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(criticos), total_bloqueos=len(criticos))
+    # Ultima mirada: si una decision cambio filas o pendientes desde el principio, lo que se armo ya no es lo que la persona vio.
+    if alm.huella_revision(db, tid) != huella_revision:
+        return _error(409, "total_distinto", total=len([f for f in alm.filas_de(db, tid) if f["estado"] in ESTADOS_QUE_ENTRAN]))
     r = escribir(db, pid, "URS", armado["documento"], expected_rev=rev_esperada)
     if not isinstance(r, dict) or not r.get("ok"):
         razon = (r or {}).get("reason") if isinstance(r, dict) else None
@@ -189,8 +204,11 @@ def _guardar(db, pid, tid, usuario, ip, confirmo_total, leer_documentos, leer_fu
     auditar(db, usuario, "redactor_urs_guardar", pid,
             f"Trabajo {tid}: URS guardado como borrador (rev {r['rev']}, {'creado' if r.get('created') else 'actualizado'}), "
             f"{len(filas)} requisito(s), {fuera} fuera de alcance. Ids: {muestra}.")
-    return {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
-            "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera}
+    salida = {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
+              "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera}
+    if avisos:
+        salida["avisos_previos"], salida["total_avisos_previos"] = avisos, len(avisos)
+    return salida
 
 
 def _ahora():

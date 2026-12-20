@@ -108,7 +108,7 @@ def test_sin_requisitos_aceptados_no_guarda(db, fk):
 def test_guardar_con_bloqueos_no_escribe(db, fk):
     tid, _ = trabajo(db, 3)
     bloqueo = {"tipo": "id_duplicado", "documento": "URS", "valor": "URS-003", "sugerencia": None, "issue": TEXTO}
-    r = guardar(db, tid, fk, calcular_pack=lambda pid, docs, para: (200, {"idInventory": inv(), "blockingIssues": [bloqueo]}))
+    r = guardar(db, tid, fk, calcular_pack=lambda pid, docs, para: (200, {"idInventory": inv(), "blockingIssues": [bloqueo] if "URS" in docs else []}))
     assert r["status"] == 409 and r["reason"] == "bloqueos_de_coherencia" and fk.escribir.llamadas == 0
     assert r["blockingIssues"] == [{"tipo": "id_duplicado", "documento": "URS", "valor": "URS-003"}]
     assert "CANARIO" not in json.dumps(r)                      # nunca el texto del hallazgo ni el de los requisitos
@@ -321,3 +321,96 @@ def test_razones_cerradas_cubren_todo_lo_que_devuelve():
     fuente = inspect.getsource(gu)
     usadas = set(__import__("re").findall(r'_error\(\d+, "([a-z_]+)"', fuente))
     assert usadas <= set(gu.RAZONES)
+
+
+# ── Revision final ───────────────────────────────────────────────────────
+
+def test_bloqueo_preexistente_no_frena_y_se_informa_como_aviso_sin_texto(db, fk):
+    tid, _ = trabajo(db, 3)
+    previo = {"tipo": "id_duplicado", "documento": "URS", "valor": "URS-003", "issue": TEXTO}
+    r = guardar(db, tid, fk, calcular_pack=lambda pid, docs, para: (200, {"idInventory": inv(), "blockingIssues": [previo]}))
+    assert r["ok"] is True and fk.escribir.llamadas == 1
+    assert r["avisos_previos"] == [{"tipo": "id_duplicado", "documento": "URS", "valor": "URS-003"}] and r["total_avisos_previos"] == 1
+    assert "CANARIO" not in json.dumps(r)
+
+
+def test_un_bloqueo_nuevo_junto_a_uno_preexistente_frena_solo_por_el_nuevo(db, fk):
+    tid, _ = trabajo(db, 3)
+    previo = {"tipo": "id_duplicado", "documento": "URS", "valor": "URS-003", "issue": TEXTO}
+    nuevo = {"tipo": "ref_inexistente", "documento": "URS", "valor": "URS-004", "issue": TEXTO}
+    r = guardar(db, tid, fk, calcular_pack=lambda pid, docs, para: (200, {"idInventory": inv(), "blockingIssues": [previo] + ([nuevo] if "URS" in docs else [])}))
+    assert r["reason"] == "bloqueos_de_coherencia" and r["blockingIssues"] == [{"tipo": "ref_inexistente", "documento": "URS", "valor": "URS-004"}]
+    assert r["total_bloqueos"] == 1 and fk.escribir.llamadas == 0
+
+
+@pytest.mark.parametrize("intercalada", ("descartar", "criticidad", "pendiente"))
+def test_decision_intercalada_entre_la_lectura_y_la_escritura_no_escribe(db, fk, intercalada):
+    tid, ids = trabajo(db, 3)
+    cambios = {"descartar": {"decision": "descartar"}, "criticidad": {"decision": "aceptar", "tipo": "M", "criticidad": "MEDIO"},
+               "pendiente": {"decision": "pendiente"}}
+    hecho = []
+
+    def analizar(pid, docs):
+        if not hecho:                                   # justo despues de la primera lectura: otra persona decide
+            hecho.append(al.decidir(db, "P1", tid, [ids[0]], cambios[intercalada], "otra"))
+        return {"gaps": [], "coherenceIssues": [], "cascadeIssues": []}
+
+    r = guardar(db, tid, fk, analizar=analizar)
+    assert hecho == [1] and r["status"] == 409 and r["reason"] == "total_distinto" and fk.escribir.llamadas == 0
+    assert al.obtener(db, "P1", tid)["guardado_en"] is None
+
+
+def test_decision_sobre_un_trabajo_ya_guardado_se_rechaza(db, fk):
+    tid, ids = trabajo(db, 3)
+    assert guardar(db, tid, fk)["ok"]
+    with pytest.raises(al.ErrorRedactor) as e:
+        al.decidir(db, "P1", tid, [ids[0]], {"decision": "descartar"}, "otra")
+    assert e.value.razon == "ya_guardado"
+
+
+def test_la_ruta_de_revision_toma_el_cerrojo_del_guardado():
+    import inspect
+    from agentes import redactor_urs_rutas as rutas
+    fuente = inspect.getsource(rutas.RedactorUrsRutas._rur_revision)
+    assert "_cerrojo_de" in fuente
+
+
+def test_expected_rev_real_urs_creado_entre_la_lectura_y_la_escritura(tmp_path):
+    """Con el _doc_write verdadero del servidor (base descartable): un URS que aparece entre la lectura y la escritura da 409
+    `urs_cambio` y no se pisa."""
+    import subprocess
+    codigo = (
+        "import json, sys, sqlite3\n"
+        "sys.path.insert(0, 'tests')\n"
+        "import server\n"
+        "server._db_init()\n"
+        "db = server._get_db()\n"
+        "db.execute(\"INSERT INTO projects (id, name) VALUES ('P1', 'Proyecto de prueba')\")\n"
+        "db.commit() if hasattr(db, 'commit') else None\n"
+        "from agentes import redactor_urs_almacen as al\n"
+        "al.crear_tablas(db)\n"
+        "from test_redactor_urs_guardar import trabajo, Fakes\n"
+        "from agentes import redactor_urs_guardar as gu\n"
+        "tid, _ = trabajo(db, 3)\n"
+        "fk = Fakes()\n"
+        "ajeno = {'type': 'URS', 'document': {'code': 'URS-AJENO'}, 'secciones': []}\n"
+        "def doc_write(d, p, tipo, payload, expected_rev=None):\n"
+        "    return server._doc_write(d, p, tipo, payload, code=None, expected_rev=expected_rev, username='adm', ip='ip', source='api', requested_status='draft')\n"
+        "def leer_docs(d, p):\n"
+        "    if not fk.docs.get('_ya'):\n"
+        "        fk.docs['_ya'] = True\n"
+        "        r = doc_write(d, p, 'URS', ajeno)\n"
+        "        assert r.get('ok'), r\n"
+        "    return {}\n"
+        "r = gu.guardar(db, 'P1', tid, 'adm', 'ip', confirmo_total=3, **fk.kw(leer_documentos=leer_docs, escribir=doc_write))\n"
+        "fila = db.execute(\"SELECT rev, json_data FROM documents WHERE project_id = 'P1' AND doc_type = 'URS'\").fetchone()\n"
+        "print(json.dumps({'reason': r.get('reason'), 'status': r.get('status'), 'rev': fila['rev'], 'code': json.loads(fila['json_data'])['document']['code']}))\n")
+    import os
+    import sys
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = {**os.environ, "DATA_DIR": str(tmp_path), "DB_PATH": str(tmp_path / "t.db"), "DATABASE_URL": "", "FIRMAS_BASE_URL": "",
+           "BRIDGE_API_KEY": "", "PORT": "1", "SV_SIN_DOTENV": "1"}
+    p = subprocess.run([sys.executable, "-c", codigo], cwd=raiz, env=env, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 0, p.stdout[-1500:] + p.stderr[-1500:]
+    out = json.loads(p.stdout.strip().splitlines()[-1])
+    assert out == {"reason": "urs_cambio", "status": 409, "rev": 1, "code": "URS-AJENO"}

@@ -71,7 +71,7 @@ class Trabajador:
     def __init__(self, get_db, release_db, crear_proveedor, auditar, *, espera_s: float = 300.0, tomar_lugar=None,
                  soltar_lugar=None, espera_lugar_s: float = 0.5, consentimiento_vigente=None):
         # consentimiento_vigente(db, pid) -> bool: se mira antes de CADA llamada al modelo; sin el, el trabajo queda parcial.
-        self._consentimiento = consentimiento_vigente or (lambda db, pid: True)
+        self._consentimiento = consentimiento_vigente or (lambda db, pid: False)      # falla cerrado
         self._get_db, self._release_db, self._crear_proveedor, self._auditar = get_db, release_db, crear_proveedor, auditar
         self._espera_s = espera_s
         self._tomar_lugar = tomar_lugar or (lambda: True)       # lugar entre las llamadas simultaneas al modelo del servidor
@@ -300,6 +300,10 @@ class Trabajador:
                 return lugar
             if lugar == "cancelar":
                 final = "cancelado"
+                break
+            if not self._consentimiento(self._get_db(), pid):      # se vuelve a mirar: pudo retirarse mientras esperaba lugar
+                self._soltar_lugar()
+                final, error = ("parcial" if hechos else "error"), "sin_consentimiento"
                 break
             barridas = []
             try:

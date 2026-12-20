@@ -46,6 +46,7 @@ DEP_OK = {"repetidos": [], "modulos": [{"nombre": "Muestras", "ids": ["L-001"]}]
 
 class Mundo:
     def __init__(self, ruta, guion, tope=None, **kw_trabajador):
+        kw_trabajador.setdefault("consentimiento_vigente", lambda db, pid: True)     # el defecto del trabajador falla cerrado
         self.con = sqlite3.connect(ruta, timeout=30, isolation_level=None)
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA foreign_keys = ON")
@@ -678,7 +679,7 @@ def test_consentimiento_retirado_a_mitad_deja_parcial_sin_gastar_mas(tmp_path):
 
     def consent(db, pid):
         llamadas.append(pid)
-        if len(llamadas) == 2:            # se retira despues del primer bloque
+        if len(llamadas) == 3:            # se retira despues del primer bloque (dos miradas por bloque)
             vigente["v"] = False
         return vigente["v"]
 
@@ -701,5 +702,28 @@ def test_sin_consentimiento_desde_el_inicio_no_reserva_ni_llama(tmp_path):
         assert m.correr() == "error"
         assert m.get(lid)["error_codigo"] == "sin_consentimiento"
         assert m.con.execute("SELECT COUNT(*) AS n FROM lector_lecturas").fetchone()["n"] == 0
+    finally:
+        m.con.close()
+
+
+def test_consentimiento_por_defecto_falla_cerrado():
+    from agentes.lector_levantar_trabajo import Trabajador as T
+    t = T(lambda: None, lambda: None, lambda: None, lambda *a: True)
+    assert t._consentimiento(None, "P") is False
+
+
+def test_consentimiento_retirado_mientras_espera_lugar_no_reserva_ni_llama(tmp_path):
+    vigente, soltados = {"n": 0}, []
+
+    def consent(db, pid):
+        vigente["n"] += 1
+        return vigente["n"] < 2           # la 1.a mirada pasa; la de justo antes de reservar ya no
+
+    m = Mundo(str(tmp_path / "c3.db"), [bloque(0), bloque(1), bloque(2), DEP_OK], consentimiento_vigente=consent,
+              soltar_lugar=lambda: soltados.append(1))
+    try:
+        lid = m.crear()
+        assert m.correr() == "error" and m.get(lid)["error_codigo"] == "sin_consentimiento"
+        assert m.con.execute("SELECT COUNT(*) AS n FROM lector_lecturas").fetchone()["n"] == 0 and soltados == [1]
     finally:
         m.con.close()
