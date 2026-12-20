@@ -669,3 +669,37 @@ def test_B6_sin_texto_no_es_continuable_y_el_resumen_lo_dice(mundo):
     assert mundo.get(lid)["con_texto"] is True
     lv.borrar_texto(mundo.db, lid)
     assert mundo.get(lid)["con_texto"] is False and lv.reencolar(mundo.db, P, lid) is False
+
+
+def test_consentimiento_retirado_a_mitad_deja_parcial_sin_gastar_mas(tmp_path):
+    """I-2: el trabajador mira el consentimiento antes de CADA llamada al modelo; sin el, queda parcial y no gasta."""
+    vigente = {"v": True}
+    llamadas = []
+
+    def consent(db, pid):
+        llamadas.append(pid)
+        if len(llamadas) == 2:            # se retira despues del primer bloque
+            vigente["v"] = False
+        return vigente["v"]
+
+    m = Mundo(str(tmp_path / "c.db"), [bloque(0), bloque(1), bloque(2), DEP_OK], consentimiento_vigente=consent)
+    try:
+        lid = m.crear()
+        assert m.correr() == "parcial"
+        lev = m.get(lid)
+        assert lev["estado"] == "parcial" and lev["error_codigo"] == "sin_consentimiento" and lev["bloques_hechos"] == 1
+        filas = m.con.execute("SELECT estado FROM lector_lecturas").fetchall()
+        assert [f["estado"] for f in filas] == ["lista"]                  # una sola reserva: la del primer bloque
+    finally:
+        m.con.close()
+
+
+def test_sin_consentimiento_desde_el_inicio_no_reserva_ni_llama(tmp_path):
+    m = Mundo(str(tmp_path / "c2.db"), [bloque(0), bloque(1), bloque(2), DEP_OK], consentimiento_vigente=lambda db, pid: False)
+    try:
+        lid = m.crear()
+        assert m.correr() == "error"
+        assert m.get(lid)["error_codigo"] == "sin_consentimiento"
+        assert m.con.execute("SELECT COUNT(*) AS n FROM lector_lecturas").fetchone()["n"] == 0
+    finally:
+        m.con.close()

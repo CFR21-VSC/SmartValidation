@@ -242,7 +242,7 @@ def test_versiones_registradas():
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
     assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.1"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.2"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.3"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -373,6 +373,19 @@ def test_dos_textos_con_cifras_distintas_no_son_duplicados():
     ok, desc = mo.descartar_repetidos([req("bloquear la cuenta tras 5 intentos fallidos consecutivos")], [],
                                       ["bloquear la cuenta tras 3 intentos fallidos consecutivos"])
     assert len(ok) == 1 and desc == {}
+
+
+def test_una_palabra_distinta_en_un_texto_largo_no_es_duplicado():
+    """Duplicado = mismo contenido: crear y eliminar usuarios son requisitos distintos aunque el resto sea igual."""
+    a = "permitir crear usuarios con su nombre, su rol asignado y su estado inicial dentro del sistema de gestión del laboratorio"
+    b = "permitir eliminar usuarios con su nombre, su rol asignado y su estado inicial dentro del sistema de gestión del laboratorio"
+    assert not mo._parecido(a, b)
+    ok, desc = mo.descartar_repetidos([req(b)], [a], [a])
+    assert len(ok) == 1 and desc == {}
+    # lo que si es lo mismo: igualdad tras normalizar, o solo cambian palabras vacias
+    assert mo._parecido(a, a.upper() + ".")
+    assert mo._parecido(a, a.replace("dentro del sistema", "dentro del  sistema,"))
+    assert mo._parecido(a, a.replace("con su nombre", "con el nombre"))
 
 
 def test_el_infinitivo_excluye_sustantivos_comunes():

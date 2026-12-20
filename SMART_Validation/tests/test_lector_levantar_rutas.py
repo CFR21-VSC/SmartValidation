@@ -23,7 +23,7 @@ from _lector_ayudas import doc as _doc, marcador, pag, cuerpo_de
 from _permisos_helper import sembrar_usuario
 from agentes import lector_entrada as lent, lector_levantamiento as ll, lector_levantamientos as lv, lector_lecturas as llec
 from test_hallazgos_servidor import Srv
-from test_lector_rutas import SECRET, auditoria, documento_listo, nuevo, pedir, sql, ses
+from test_lector_rutas import SECRET, auditoria, dar_consentimiento, documento_listo, nuevo, pedir, sql, ses
 
 CANARIO = "CANARIO-LEVANTAR-5531"
 MODELO = "claude-sonnet-5-5"
@@ -441,6 +441,29 @@ def test_error_a_mitad_parcial_y_reanudar_desde_el_primer_bloque_no_leido(srv_er
     assert sql(s, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE levantamiento_id = ?", (lid,))[0]["n"] == 0
     assert pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar")).status_code == 409   # ya listo
     s.guion_ruta.write_text(json.dumps([bloque(1), {"_error": "limite"}]), encoding="utf-8")
+
+
+def test_I2_iniciar_y_reanudar_sin_consentimiento_403_y_cero_gasto(srv_error):
+    s = srv_error
+    pid, doc = preparar(s)
+    e = estimar(s, pid, doc, cuerpo_lev())             # estimar no gasta: no exige consentimiento
+    assert e.status_code == 200
+    dar_consentimiento(s, pid, None)
+    assert estimar(s, pid, doc, cuerpo_lev()).status_code == 200
+    r = iniciar(s, pid, doc, confirmo=e.json()["maximo_usd"])
+    assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento", r.text
+    assert sql(s, "SELECT COUNT(*) AS n FROM lector_levantamientos WHERE project_id = ?", (pid,))[0]["n"] == 0
+    dar_consentimiento(s, pid, True)
+    pid2, doc2, lid = correr(s)                         # con consentimiento: queda parcial (el guion falla en el 2.o bloque)
+    assert esperar(s, pid2, lid)["estado"] == "parcial"
+    n_lect = sql(s, "SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ?", (pid2,))[0]["n"]
+    dar_consentimiento(s, pid2, "1")                    # version vieja: no vale
+    for cuerpo in (None, {"confirmo_maximo_usd": 1.0}):
+        rr = pedir(s, "adm_a", "POST", ruta(pid2, f"levantamientos/{lid}/reanudar"), json=cuerpo) if cuerpo else \
+            pedir(s, "adm_a", "POST", ruta(pid2, f"levantamientos/{lid}/reanudar"))
+        assert rr.status_code == 403 and rr.json()["reason"] == "sin_consentimiento", rr.text
+    assert sql(s, "SELECT COUNT(*) AS n FROM lector_lecturas WHERE project_id = ?", (pid2,))[0]["n"] == n_lect
+    assert estado(s, pid2, lid).json()["levantamiento"]["estado"] == "parcial"
 
 
 def test_cancelar_y_reanudar_sin_estado_que_lo_permita(srv):

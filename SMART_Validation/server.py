@@ -8602,6 +8602,21 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
             if lugar["tomado"]:
                 _lector_modelo_soltar()
 
+    def _lector_consentimiento(self, db, proj_id) -> bool:
+        """True si el proyecto tiene el consentimiento vigente para enviar datos al proveedor de IA; si no (o si no se puede
+        leer), responde 403 `sin_consentimiento` (o 500) y devuelve False. El cuerpo sin leer lo descarta el servidor al
+        responder cualquier error."""
+        try:
+            vigente = bool(_ag_proyecto.estado_consentimiento(db, proj_id)["vigente"])
+        except Exception as e:
+            print(f"[LECTOR] Error al leer el consentimiento: {type(e).__name__}")
+            self._send_json(500, {"ok": False, "error": "Error interno del lector."})
+            return False
+        if not vigente:
+            self._send_json(403, {"ok": False, "reason": "sin_consentimiento",
+                                  "error": "Falta el consentimiento de este proyecto para enviar datos al proveedor de IA."})
+        return vigente
+
     def _lector_proponer(self, proj_id, documento_id, user, lugar):
         db = _get_db()
         if not self._exigir_lector(db, user, proj_id):
@@ -8625,6 +8640,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
             self._descartar_cuerpo()
             return self._send_json(503, {"ok": False, "reason": "lector_no_habilitado",
                                          "error": "La lectura con Reedi todavía no está habilitada en este servidor."})
+        if not self._lector_consentimiento(db, proj_id):    # falla cerrada: sin consentimiento vigente no sale nada al proveedor
+            return
         tope = _ag_lector_lect.tope_usd()
         if tope is None:
             self._descartar_cuerpo()

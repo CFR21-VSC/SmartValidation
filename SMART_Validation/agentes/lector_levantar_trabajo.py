@@ -69,7 +69,9 @@ CODIGOS_SIN_COSTO = ("conexion", "otro")   # un llamado que fallo asi puede habe
 
 class Trabajador:
     def __init__(self, get_db, release_db, crear_proveedor, auditar, *, espera_s: float = 300.0, tomar_lugar=None,
-                 soltar_lugar=None, espera_lugar_s: float = 0.5):
+                 soltar_lugar=None, espera_lugar_s: float = 0.5, consentimiento_vigente=None):
+        # consentimiento_vigente(db, pid) -> bool: se mira antes de CADA llamada al modelo; sin el, el trabajo queda parcial.
+        self._consentimiento = consentimiento_vigente or (lambda db, pid: True)
         self._get_db, self._release_db, self._crear_proveedor, self._auditar = get_db, release_db, crear_proveedor, auditar
         self._espera_s = espera_s
         self._tomar_lugar = tomar_lugar or (lambda: True)       # lugar entre las llamadas simultaneas al modelo del servidor
@@ -285,6 +287,9 @@ class Trabajador:
             if sit == "cancelar":
                 final = "cancelado"
                 break
+            if not self._consentimiento(db, pid):      # consentimiento retirado a mitad del trabajo: no sale nada mas
+                final, error = ("parcial" if hechos else "error"), "sin_consentimiento"
+                break
             largo = len(ll._mensaje(codigo, bloque))
             reserva = lector_lecturas.techo_usd(ll.AGENTE, modelo, largo)
             if gastado + reserva > techo + _EPS:      # lo que la persona confirmo como maximo no se pasa
@@ -366,6 +371,8 @@ class Trabajador:
         if final is None and sit == "cancelar":
             final = "cancelado"
         dep = None
+        if final is None and not self._consentimiento(db, pid):
+            final, error = "parcial", "sin_consentimiento"
         if final is None:
             dep, costo_dep = self._depurar(lev, codigo, r, prov, gastado, techo)
             gastado = round(gastado + costo_dep, 6)

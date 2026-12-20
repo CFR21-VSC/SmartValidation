@@ -184,6 +184,19 @@ def test_editar_guarda_el_texto_en_una_sola_fila(db):
     assert e.value.razon == "texto" and e.value.estado == 400
 
 
+def test_aceptar_o_fuera_de_alcance_no_borra_el_texto_editado_y_pendiente_si(db):
+    tid, ids = sembrar_propuestas(db, n=1)
+    nuevo = "Registrar cada muestra con su código único y su fecha."
+    al.decidir(db, "P1", tid, ids, {"decision": "editar", "texto": nuevo, "tipo": "M", "criticidad": "ALTO"}, "adm")
+    for decision in ("aceptar", "fuera_alcance", "aceptar"):
+        al.decidir(db, "P1", tid, ids, {"decision": decision}, "adm")
+        f = al.filas_de(db, tid)[0]
+        assert f["texto"] == nuevo and f["editado"] is True, decision
+    al.decidir(db, "P1", tid, ids, {"decision": "pendiente"}, "adm")
+    f = al.filas_de(db, tid)[0]
+    assert f["editado"] is False and f["texto"] == f["texto_original"] and f["estado"] == "propuesto"
+
+
 def test_decision_y_valores_cerrados(db):
     tid, ids = sembrar_propuestas(db, n=1)
     for datos in ({"decision": "borrar"}, {"decision": "aceptar", "tipo": "X", "criticidad": "ALTO"},

@@ -466,7 +466,7 @@ def decidir(db, project_id, trabajo_id, ids: list, datos: dict, usuario: str) ->
         else:
             nuevo = {"aceptar": "aceptado", "editar": "editado", "fuera_alcance": "fuera_alcance"}[decision]
             cur = db.execute(
-                "UPDATE redactor_urs_propuestas SET estado = ?, texto_editado = ?, tipo_confirmado = ?, criticidad_confirmada = ?, "
+                "UPDATE redactor_urs_propuestas SET estado = ?, texto_editado = COALESCE(?, texto_editado), tipo_confirmado = ?, criticidad_confirmada = ?, "
                 "decidido_por = ?, decidido_en = ? WHERE id = ? AND trabajo_id = ?",
                 (nuevo, texto, tipo or f["tipo_confirmado"], crit or f["criticidad_confirmada"], usuario, t_ahora, f["id"], trabajo_id))
         n += cur.rowcount

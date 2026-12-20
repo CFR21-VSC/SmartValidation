@@ -120,5 +120,10 @@ _AI_MONTHLY_LIMIT         = _env_int("AI_MONTHLY_LIMIT", 400)         # generaci
 MAPEADOR_TURNOS_DIA_USUARIO = _env_int("MAPEADOR_TURNOS_DIA_USUARIO", 300)   # turnos/dia por usuario
 MAPEADOR_TURNOS_DIA         = _env_int("MAPEADOR_TURNOS_DIA", 1000)          # turnos/dia, todo el sistema
 MAPEADOR_TURNOS_MES         = _env_int("MAPEADOR_TURNOS_MES", 10000)         # turnos/mes, todo el sistema
+# Tandas del redactor de URS: cupos propios (un URS tiene muchas tandas); no descuentan de los de generacion de documentos (AI_*).
+REDACTOR_URS_TANDAS_DIA_USUARIO = _env_int("REDACTOR_URS_TANDAS_DIA_USUARIO", 200)   # tandas/dia por usuario
+REDACTOR_URS_TANDAS_DIA         = _env_int("REDACTOR_URS_TANDAS_DIA", 600)           # tandas/dia, todo el sistema
+REDACTOR_URS_TANDAS_MES         = _env_int("REDACTOR_URS_TANDAS_MES", 6000)          # tandas/mes, todo el sistema
+REDACTOR_URS_REVISIONES_POR_MIN = _env_int("REDACTOR_URS_REVISIONES_POR_MIN", 120)   # decisiones y cancelaciones/min por IP
 _EMAIL_DAILY_LIMIT        = _env_int("EMAIL_DAILY_LIMIT", 200)        # emails/día, todo el sistema
 _NOTIFY_DAILY_LIMIT_PER_USER = _env_int("NOTIFY_DAILY_LIMIT_PER_USER", 20)  # avisos de desvíos/día por usuario

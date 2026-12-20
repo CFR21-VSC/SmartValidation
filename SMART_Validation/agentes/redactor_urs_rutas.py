@@ -11,6 +11,7 @@ La ruta de guardado del documento no esta aca: la agrega la etapa del guardado.
 """
 import re
 import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 from . import config, lector_lecturas as llec, redactor_urs_almacen as alm, redactor_urs_documento as doc
@@ -39,21 +40,76 @@ MSG_APAGADO = "El redactor de URS todavía no está habilitado en este servidor.
 MSG_INTERNO = "Error interno del redactor de URS."
 MSG_NO_ENCONTRADO = {"ok": False, "reason": "trabajo_no_encontrado", "error": "Trabajo no encontrado"}
 MSG_LIMITE = "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."
-MSG_CUPO = "Se alcanzó el tope de generaciones del período. Avisale al administrador del sistema."
+MSG_CUPO = "Se alcanzó el tope de tandas del redactor de URS del período. Avisale al administrador del sistema."
 MENSAJES_ERROR = {
     "reinicio": "El servidor se reinició mientras se redactaba. Lo ya redactado está guardado: se puede continuar.",
     "contrato": "El modelo no devolvió una respuesta con el formato pedido en una de las tandas.",
     "sin_proveedor": "El servicio de IA no está disponible.",
     "interno": "Hubo un error interno. Lo ya redactado está guardado.",
     "tope_mal_configurado": "El tope de gasto está mal configurado.",
+    "modelo_mal_configurado": "El modelo del redactor de URS está mal configurado en el servidor. Avisale a quien administra el servidor.",
     "maximo": "Se llegó al costo máximo que se había confirmado. Lo ya redactado está guardado: se puede continuar confirmando un máximo nuevo.",
     "tope_proyecto": "El proyecto llegó al tope de gasto de los agentes.",
     "tope_tanda": "Una tanda costaba más de lo previsto y no se pidió. Lo ya redactado está guardado.",
     "colgado": "La redacción dejó de dar señales y se cortó. Lo ya redactado está guardado: se puede continuar.",
     "sin_consentimiento": "Falta el consentimiento vigente del proyecto para enviar datos al proveedor de IA.",
+    "urs_cambio": "El URS cambió mientras se redactaba. Hay que empezar un trabajo nuevo sobre la versión actual.",
     "fuentes_cambiaron": "Las fuentes (mapa, levantamientos, HLRA, VP o ficha) cambiaron mientras se redactaba. Hay que empezar de nuevo.",
 }
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."
+
+
+_REV_ATTEMPTS: dict = {}
+_CACHE_FUENTES: dict = {}
+_CACHE_FUENTES_S, _CACHE_FUENTES_MAX = 5.0, 8
+
+
+def limites_tandas(S) -> dict:
+    c = S.config
+    return {"usuario_dia": c.REDACTOR_URS_TANDAS_DIA_USUARIO, "sistema_dia": c.REDACTOR_URS_TANDAS_DIA, "sistema_mes": c.REDACTOR_URS_TANDAS_MES}
+
+
+def tomar_cupo(S, usuario, n: int):
+    """Descuenta `n` tandas de los contadores propios del redactor (no de los de generacion de documentos). None = pasó; si no, la
+    clave del contador agotado (o 'error' si no se pudo contar)."""
+    hoy, mes = S._budget_periods()
+    lim = limites_tandas(S)
+    return S._budget_take([(f"redactor_urs:user:{usuario}", hoy, lim["usuario_dia"]), ("redactor_urs", hoy, lim["sistema_dia"]),
+                           ("redactor_urs", mes, lim["sistema_mes"])], n=max(1, int(n)))
+
+
+def devolver_cupo(S, db, usuario, n: int) -> None:
+    """Devuelve lo que tomó `tomar_cupo` cuando el trabajo no llegó a crearse. Nunca deja un contador en negativo."""
+    hoy, mes = S._budget_periods()
+    n = max(1, int(n))
+    for clave, periodo in ((f"redactor_urs:user:{usuario}", hoy), ("redactor_urs", hoy), ("redactor_urs", mes)):
+        try:
+            db.execute("UPDATE usage_counters SET n = CASE WHEN n >= ? THEN n - ? ELSE 0 END WHERE period = ? AND counter_key = ?",
+                       (n, n, periodo, clave))
+        except Exception as e:
+            print(f"[REDACTOR-URS] no se pudo devolver el cupo ({type(e).__name__})")
+
+
+def respuesta_sin_cupo(clave):
+    if clave == "error":
+        return 503, {"ok": False, "reason": "contador_no_disponible", "error": "No se pudo contar el uso de tandas. Probá de nuevo en un momento."}
+    return 429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO}
+
+
+def fuentes_en_cache(S, db, pid) -> dict:
+    """leer_fuentes con una memoria de unos segundos, solo para lo que se muestra (propuesta y cobertura). Lo que decide algo
+    (crear, reanudar, verificar un texto, guardar) siempre lee de nuevo."""
+    ahora = time.monotonic()
+    with _cerrojo:
+        hit = _CACHE_FUENTES.get(pid)
+        if hit is not None and ahora - hit[0] < _CACHE_FUENTES_S:
+            return hit[1]
+    res = leer_fuentes(S, db, pid)
+    with _cerrojo:
+        if len(_CACHE_FUENTES) >= _CACHE_FUENTES_MAX:
+            _CACHE_FUENTES.pop(min(_CACHE_FUENTES, key=lambda k: _CACHE_FUENTES[k][0]), None)
+        _CACHE_FUENTES[pid] = (ahora, res)
+    return res
 
 
 def vincular(modulo_servidor) -> None:
@@ -233,6 +289,10 @@ class RedactorUrsRutas:
     def _rur_calcular(self, db, pid, modo):
         """Fuentes, plan, estimado y clave del trabajo. Devuelve un dict o None si ya respondio (con un codigo cerrado)."""
         S = _S
+        modelo = config.modelo_de(mod.AGENTE)
+        if modelo not in config.MODELOS:      # configuracion del servidor, no un dato de la persona: 503 con codigo cerrado
+            self._send_json(503, {"ok": False, "reason": "modelo_mal_configurado", "error": MENSAJES_ERROR["modelo_mal_configurado"]})
+            return None
         tope, saldo = self._rur_saldo(db, pid)
         if tope is None:
             self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
@@ -258,7 +318,6 @@ class RedactorUrsRutas:
             print("[REDACTOR-URS] la particion en tandas no cumple un item, una tanda")
             self._send_json(500, {"ok": False, "reason": "particion_invalida", "error": MSG_INTERNO})
             return None
-        modelo = config.modelo_de(mod.AGENTE)
         est = mod.estimar(paquete, tandas, modelo, saldo)
         versiones = mod.versiones_vigentes()
         huella = fu.huella_paquete(paquete)
@@ -363,7 +422,7 @@ class RedactorUrsRutas:
                 return
             p = alm.propuesta(db, pid, tid, tanda=tanda, desde=nums["desde"], limite=nums["limite"])
             cobertura, fuentes_ok = None, False
-            res = leer_fuentes(S, db, pid)
+            res = fuentes_en_cache(S, db, pid)
             if res["ok"] and fu.huella_paquete(res["paquete"]) == t["huella_fuentes"]:
                 fuentes_ok = True
                 paquete = res["paquete"]
@@ -409,8 +468,6 @@ class RedactorUrsRutas:
                          for t in c["tandas"]],
                 "urs": None if c["base"] is None else {"rev": c["base"]["rev"], "requisitos": len(c["base"]["existentes"])},
                 "existente": hay, "hay_otro_en_marcha": bool(otro), "consentimiento": {"vigente": bool(cons["vigente"])}})
-        except ValueError:
-            return self._send_json(400, {"ok": False, "campo": "modelo", "error": "El modelo no es válido."})
         except Exception as e:
             return self._rur_error_interno(db, e, "al estimar")
 
@@ -452,20 +509,22 @@ class RedactorUrsRutas:
             if c["saldo"] is None or c["saldo"] < est["estimado_usd"]:
                 return self._send_json(409, {"ok": False, "reason": "saldo_insuficiente", "saldo_usd": c["saldo"], "estimado": est,
                                              "error": "Al proyecto no le queda tope de gasto para este trabajo. Avisale a quien administra el servidor."})
+            n_tandas = max(1, len(c["tandas"]))
+            sin_cupo = tomar_cupo(S, usuario, n_tandas)      # antes de crear: si el trabajo no se crea, se devuelve
+            if sin_cupo is not None:
+                return self._send_json(*respuesta_sin_cupo(sin_cupo))
             try:
                 tid = transaccion_proyecto(db, pid, lambda d: alm.crear(
                     d, pid, clave=c["clave"], huella_fuentes=c["huella"], modo=modo, base_rev=c["base_rev"], modelo=c["modelo"],
                     versiones=c["versiones"], plan=c["tandas"], estimado_usd=est["estimado_usd"], techo_usd=est["maximo_usd"],
                     usuario=usuario))
-            except llec.ErrorLectura:
-                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
-            except alm.ErrorRedactor as e:
-                return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
-            hoy, mes = S._budget_periods()
-            if S._budget_take([(f"ai:user:{usuario}", hoy, S._AI_DAILY_LIMIT_PER_USER), ("ai", hoy, S._AI_DAILY_LIMIT),
-                               ("ai", mes, S._AI_MONTHLY_LIMIT)], n=max(1, len(c["tandas"]))) is not None:
-                alm.pedir_cancelacion(db, pid, tid)
-                return self._send_json(429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO})
+            except BaseException as e:
+                devolver_cupo(S, db, usuario, n_tandas)
+                if isinstance(e, llec.ErrorLectura):
+                    return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                if isinstance(e, alm.ErrorRedactor):
+                    return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
+                raise
             pend = self._rur_auditar(db, user, pid, "redactor_urs_inicio",
                                      f"Trabajo {tid} en cola: modo {modo}, {len(c['tandas'])} tandas, estimado USD {est['estimado_usd']}, "
                                      f"máximo USD {est['maximo_usd']}.")
@@ -474,12 +533,18 @@ class RedactorUrsRutas:
             if pend:
                 resp["auditoria_pendiente"] = True
             return self._send_json(202, resp)
-        except ValueError:
-            return self._send_json(400, {"ok": False, "campo": "modelo", "error": "El modelo no es válido."})
         except Exception as e:
             return self._rur_error_interno(db, e, "al crear el trabajo")
 
     # ── cancelar, reanudar ──────────────────────────────────────────────────────────────────────────────────────
+    def _rur_limite_edicion(self) -> bool:
+        """Limite por minuto de lo que no gasta pero escribe (decisiones, cancelar). False si ya respondio 429."""
+        if _S._rate_limit(_REV_ATTEMPTS, self._get_client_ip(), _S.config.REDACTOR_URS_REVISIONES_POR_MIN):
+            return True
+        self._descartar_cuerpo()
+        self._send_json(429, {"ok": False, "reason": "limite", "error": MSG_LIMITE})
+        return False
+
     def _rur_cancelar(self, pid, tid, user):
         S = _S
         db = S._get_db()
@@ -487,6 +552,8 @@ class RedactorUrsRutas:
             return
         if not habilitado(S):
             return self._rur_apagado(True)
+        if not self._rur_limite_edicion():
+            return
         self._descartar_cuerpo()
         try:
             t = self._rur_trabajo(db, pid, tid)
@@ -519,11 +586,15 @@ class RedactorUrsRutas:
             t = self._rur_trabajo(db, pid, tid)
             if t is None:
                 return
+            if not self._rur_consentimiento(db, pid):      # antes que cualquier otra puerta: sin consentimiento no se gasta
+                return
             if t["estado"] not in alm.CONTINUABLES or t["guardado_en"] is not None:
                 return self._send_json(409, {"ok": False, "reason": "no_continuable", "error": "Este trabajo no se puede continuar.",
                                              "trabajo": resumen(t)})
-            if not self._rur_consentimiento(db, pid):
-                return
+            if t["modo"] == "agregar":
+                fila, err = S._doc_resolve(db, pid, "URS", None)
+                if err or fila is None or int(fila["rev"]) != t["base_rev"]:
+                    return self._send_json(409, {"ok": False, "reason": "urs_cambio", "error": MENSAJES_ERROR["urs_cambio"]})
             tope, saldo = self._rur_saldo(db, pid)
             if tope is None:
                 return self._send_json(503, {"ok": False, "reason": "tope_mal_configurado", "error": MENSAJES_ERROR["tope_mal_configurado"]})
@@ -542,20 +613,23 @@ class RedactorUrsRutas:
             if saldo is None or saldo < est["estimado_usd"]:
                 return self._send_json(409, {"ok": False, "reason": "saldo_insuficiente", "saldo_usd": saldo, "estimado": est,
                                              "error": "Al proyecto no le queda tope de gasto para terminar este trabajo. Avisale a quien administra el servidor."})
+            n_tandas = max(1, len(faltan))
+            sin_cupo = tomar_cupo(S, usuario, n_tandas)
+            if sin_cupo is not None:
+                return self._send_json(*respuesta_sin_cupo(sin_cupo))
             try:
                 cambio = transaccion_proyecto(db, pid, lambda d: alm.reencolar(d, pid, tid, usuario, round(t["gastado_usd"] + est["maximo_usd"], 4)))
-            except alm.ErrorRedactor as e:
-                return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
-            except llec.ErrorLectura:
-                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+            except BaseException as e:
+                devolver_cupo(S, db, usuario, n_tandas)
+                if isinstance(e, alm.ErrorRedactor):
+                    return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
+                if isinstance(e, llec.ErrorLectura):
+                    return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                raise
             if not cambio:
+                devolver_cupo(S, db, usuario, n_tandas)
                 return self._send_json(409, {"ok": False, "reason": "no_continuable", "error": "Este trabajo no se puede continuar.",
                                              "trabajo": resumen(alm.obtener(db, pid, tid))})
-            hoy, mes = S._budget_periods()
-            if S._budget_take([(f"ai:user:{usuario}", hoy, S._AI_DAILY_LIMIT_PER_USER), ("ai", hoy, S._AI_DAILY_LIMIT),
-                               ("ai", mes, S._AI_MONTHLY_LIMIT)], n=max(1, len(faltan))) is not None:
-                alm.desencolar(db, pid, tid)
-                return self._send_json(429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO})
             self._rur_auditar(db, user, pid, "redactor_urs_reanudar",
                               f"Trabajo {tid} reanudado: {len(faltan)} tandas por redactar, máximo USD {est['maximo_usd']}.")
             trabajador(S).despertar()
@@ -577,6 +651,8 @@ class RedactorUrsRutas:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
         if not habilitado(S):
             return self._rur_apagado(True)
+        if not self._rur_limite_edicion():
+            return
         data = self._rur_cuerpo(("ids", "decision"), ("texto", "tipo", "criticidad"))
         if data is None:
             return

@@ -166,6 +166,7 @@
     function mensajeServidor(status, data) {
         if (status === null || status === undefined) return 'No hay conexión con el servidor o venció la sesión.';
         const texto = data && typeof data.error === 'string' && data.error ? data.error : null;
+        if (status === 403 && data && data.reason === 'sin_consentimiento') return 'Falta el consentimiento de este proyecto para enviar datos al proveedor de IA. Pedile a quien administra el proyecto que lo dé.';
         if (status === 403) return 'No tenés permiso para hacer esto en este proyecto.';
         if (status === 408) return 'El pedido tardó demasiado en llegar. Probá de nuevo.';
         if (status === 429) return texto || 'Hay demasiados pedidos seguidos. Esperá un momento y probá de nuevo.';

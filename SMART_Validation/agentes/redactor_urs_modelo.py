@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.2"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.3"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -26,7 +26,10 @@ MOTIVOS_DESCARTE = ("forma", "clase", "grupo", "ref_inexistente", "ref_fuera_de_
                     "duplicado", "existente", "tema", "hlra_ref", "nota_ref", "contiene_id", "norma_citada")
 TEXTO_MIN, TEXTO_MAX = 20, 300
 ORIGENES_MIN, ORIGENES_MAX = 1, 3
-SIMILITUD_DUPLICADO = 0.9
+SIMILITUD_DUPLICADO = 0.97
+# Solo articulos, preposiciones y conjunciones comunes: «no», «sin», «solo» o los verbos cambian el requisito y cuentan.
+PALABRAS_VACIAS = frozenset(("el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a", "en", "y", "e", "o", "u",
+                             "con", "su", "sus", "por", "para", "que", "se", "lo", "le", "les"))
 _EPS = 1e-9
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_urs.sistema.txt")
@@ -66,7 +69,7 @@ def huella_instrucciones() -> str:
 def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
-        parametros = json.dumps([TEXTO_MIN, TEXTO_MAX, ORIGENES_MIN, ORIGENES_MAX, SIMILITUD_DUPLICADO, ta.TANDA_MAX_CAR])
+        parametros = json.dumps([TEXTO_MIN, TEXTO_MAX, ORIGENES_MIN, ORIGENES_MAX, SIMILITUD_DUPLICADO, sorted(PALABRAS_VACIAS), ta.TANDA_MAX_CAR])
         return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
 
 
@@ -362,13 +365,21 @@ def _nota_valida(nota: str, paquete: dict) -> bool:
     return bool(m) and bool(paquete.get("vp")) and 1 <= int(m.group(1)) <= len(paquete["vp"]["limitaciones"])
 
 
+def _palabras_de_contenido(normalizado: str) -> frozenset:
+    return frozenset(w for w in normalizado.split() if w not in PALABRAS_VACIAS)
+
+
 def _parecido(a: str, b: str) -> bool:
-    """Casi el mismo texto. Dos textos con distinto conjunto de cifras nunca lo son («tras 3 intentos» y «tras 5 intentos»)."""
+    """Mismo contenido: igualdad tras normalizar, o casi igual (>= SIMILITUD_DUPLICADO) y con las mismas palabras de contenido.
+    Dos textos con distinto conjunto de cifras o de palabras de contenido nunca lo son («tras 3 intentos» y «tras 5 intentos»;
+    «crear usuarios» y «eliminar usuarios»)."""
     if cifras_de(a) != cifras_de(b):
         return False
     na, nb = _norm(a), _norm(b)
     if na == nb:
         return True
+    if _palabras_de_contenido(na) != _palabras_de_contenido(nb):    # una palabra distinta («crear» y «eliminar») es otro requisito
+        return False
     sm = difflib.SequenceMatcher(None, na, nb)
     return (sm.real_quick_ratio() >= SIMILITUD_DUPLICADO and sm.quick_ratio() >= SIMILITUD_DUPLICADO
             and sm.ratio() >= SIMILITUD_DUPLICADO)

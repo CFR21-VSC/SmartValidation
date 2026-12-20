@@ -22,7 +22,7 @@ from _permisos_helper import _con, _insertar, sembrar_usuario
 from agentes import (lector_levantamientos as lv, mapeador_almacen as alm_mapa, mapeador_modelo as mm, proyecto,
                      redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_urs_rutas as rutas)
 from test_hallazgos_servidor import Srv
-from test_lector_rutas import SECRET, auditoria, nuevo, pedir, sql
+from test_lector_rutas import SECRET, auditoria, nuevo, pedir, ses, sql
 
 CANARIO = "CANARIO-REDACTOR-7741"
 DOC = "{DOC}"                      # marcador del id del documento (el ref lleva el id completo): sembrar() lo reemplaza en el guion
@@ -79,6 +79,22 @@ def srv_apagado():
 @pytest.fixture(scope="module")
 def srv_raro():
     yield from _fixture(GUION_OK, REDACTOR_URS_HABILITADO="quizas")
+
+
+@pytest.fixture(scope="module")
+def srv_cupo_propio():
+    """El cupo de generaciones de documentos (AI_*) es de 1; el del redactor es propio y alcanza para un URS de varias tandas."""
+    yield from _fixture(GUION_OK, AI_DAILY_LIMIT_PER_USER="1", AI_DAILY_LIMIT="1", AI_MONTHLY_LIMIT="1")
+
+
+@pytest.fixture(scope="module")
+def srv_cupo_corto():
+    yield from _fixture(GUION_OK, REDACTOR_URS_TANDAS_DIA_USUARIO="2")
+
+
+@pytest.fixture(scope="module")
+def srv_limite_revision():
+    yield from _fixture(GUION_OK, REDACTOR_URS_REVISIONES_POR_MIN="3")
 
 
 @pytest.fixture(scope="module")
@@ -281,7 +297,7 @@ def test_recorrido_completo_crea_redacta_y_deja_la_propuesta_para_revisar(srv):
     p = pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}/propuesta"))
     j = p.json()
     assert p.status_code == 200 and j["total"] == 3 and j["fuentes_vigentes"] is True and len(j["grupos"]) == 3
-    assert "cita" not in json.dumps({k: v for k, v in j.items() if k != "filas"}).lower() or True
+    assert not any("cita" in f for f in j["filas"]) and "citas" not in j and "cita" not in j["trabajo"]
     assert "El sistema permite" not in p.text and "Detalle inventado" not in p.text
     assert all(f["fuente"].startswith("MAN") for f in j["filas"]) and j["filas"][0]["criticidad_origen"] == "agente"
     assert j["cobertura"]["total_funciones"] == 0 and j["pendientes"] == {"sin_tipo": 3, "sin_criticidad": 3, "sin_decidir": 3}
@@ -349,12 +365,13 @@ def test_otro_proyecto_es_404_sin_revelar_existencia(srv):
         assert pedir(srv, "adm_a", "POST", ruta(otro, resto), json={}).status_code == 404
     assert pedir(srv, "adm_a", "POST", ruta(otro, f"trabajos/{tid}/revision"), json={"ids": ["0" * 32], "decision": "descartar"}).status_code == 404
     assert pedir(srv, "adm_a", "GET", ruta(pid, "trabajos/no-es-un-id")).status_code == 404
-    assert pedir(srv, "adm_b", "GET", ruta(pid, f"trabajos/{tid}")).status_code in (403, 404)
+    assert pedir(srv, "adm_b", "GET", ruta(pid, f"trabajos/{tid}")).status_code == 404
 
 
 def test_permisos_por_rol(srv):
     pid = proyecto_listo(srv)
-    assert pedir(srv, "aud_a", "GET", ruta(pid, "precondiciones")).status_code == 403 or True
+    r = pedir(srv, "aud_a", "GET", ruta(pid, "precondiciones"))
+    assert r.status_code == 403 and r.json()["reason"] == "sin_permiso"
     for usuario in ("ana_a", "aud_a"):
         r = pedir(srv, usuario, "POST", ruta(pid, "estimar"), json={"modo": "agregar"})
         assert r.status_code == 403
@@ -385,13 +402,22 @@ def test_trabajo_parcial_pide_confirmar_y_reanuda_a_la_cola(srv_parcial):
     ok = pedir(srv_parcial, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/reanudar"), json={"confirmo_maximo_usd": sin.json()["estimado"]["maximo_usd"]})
     assert ok.status_code == 202 and ok.json()["trabajo"]["reanudado_por"] == "adm_a"
     esperar(srv_parcial, pid, tid)        # termina (con otro final: el guion simulado vuelve a empezar), pero nunca queda en curso
-    # reanudar retirado el consentimiento: 403 antes de gastar
+
+
+def test_reanudar_sin_consentimiento_403_y_cero_reservas_nuevas(srv_parcial):
+    pid = proyecto_listo(srv_parcial)
+    tid = crear(srv_parcial, pid).json()["trabajo"]["id"]
+    assert esperar(srv_parcial, pid, tid)["estado"] == "parcial"
+    reservas = sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"]
     con = sqlite3.connect(srv_parcial.db_path)
     con.execute("UPDATE projects SET ia_consent_version = NULL WHERE id = ?", (pid,))
     con.commit()
     con.close()
-    rr = pedir(srv_parcial, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/reanudar"), json={})
-    assert rr.status_code in (403, 409)
+    for cuerpo in ({}, {"confirmo_maximo_usd": 1.0}):
+        rr = pedir(srv_parcial, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/reanudar"), json=cuerpo)
+        assert rr.status_code == 403 and rr.json()["reason"] == "sin_consentimiento"
+    assert sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"] == reservas
+    assert sql(srv_parcial, "SELECT estado FROM redactor_urs_trabajos WHERE id = ?", (tid,))[0]["estado"] == "parcial"
 
 
 def test_cancelar_en_cola_y_reanudar_cancelado_no_continua(srv):
@@ -427,3 +453,178 @@ def test_el_servidor_con_la_tabla_ausente_responde_503_sin_500(monkeypatch):
     assert rutas.habilitado(S) is True
     S.config._IS_PROD = True
     assert rutas.habilitado(S) is False            # produccion sin variable: apagado
+
+
+def test_modelo_mal_configurado_503_con_codigo_cerrado_y_no_400(monkeypatch):
+    """M-4: un modelo fuera de la tabla es un error del servidor, no de la persona."""
+    class H(rutas.RedactorUrsRutas):
+        def __init__(self):
+            self.salida = []
+
+        def _send_json(self, estado, cuerpo, comprimir=True):
+            self.salida.append((estado, cuerpo))
+
+    monkeypatch.setattr(rutas.config, "modelo_de", lambda agente: "modelo-que-no-existe")
+    h = H()
+    assert h._rur_calcular(object(), "p", "nuevo") is None
+    estado, cuerpo = h.salida[0]
+    assert estado == 503 and cuerpo["reason"] == "modelo_mal_configurado" and "modelo-que-no-existe" not in json.dumps(cuerpo)
+
+
+# ------------------------------------------------------------------ cupo propio de tandas (M-1, M-5)
+def contador(s, clave):
+    f = sql(s, "SELECT COALESCE(SUM(n), 0) AS n FROM usage_counters WHERE counter_key = ?", (clave,))
+    return int(f[0]["n"])
+
+
+def test_un_urs_de_varias_tandas_no_depende_del_cupo_de_documentos(srv_cupo_propio):
+    s = srv_cupo_propio
+    pid = proyecto_listo(s)
+    r = crear(s, pid)
+    assert r.status_code == 202, r.text
+    esperar(s, pid, r.json()["trabajo"]["id"])
+    assert contador(s, "redactor_urs:user:adm_a") == 3 and contador(s, "redactor_urs") == 6      # dia y mes
+    assert contador(s, "ai:user:adm_a") == 0 and contador(s, "ai") == 0
+
+
+def test_sin_cupo_de_tandas_429_sin_crear_nada_ni_gastar_cupo(srv_cupo_corto):
+    s = srv_cupo_corto                               # 2 tandas por dia y el URS tiene 3
+    pid = proyecto_listo(s)
+    maximo = estimar(s, pid).json()["maximo_usd"]
+    r = ses(s, "adm_a").post(s.base + ruta(pid, "trabajos"), json={"modo": "agregar", "confirmo_maximo_usd": maximo}, timeout=60)
+    assert r.status_code == 429 and r.json()["reason"] == "tope_generaciones"
+    assert n_trabajos(s, pid) == 0 and contador(s, "redactor_urs:user:adm_a") == 0
+
+
+def test_tomar_y_devolver_cupo_con_mas_de_una_tanda():
+    class C:
+        REDACTOR_URS_TANDAS_DIA_USUARIO, REDACTOR_URS_TANDAS_DIA, REDACTOR_URS_TANDAS_MES = 5, 10, 100
+
+    con = sqlite3.connect(":memory:", isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE usage_counters (period TEXT, counter_key TEXT, n INTEGER, PRIMARY KEY (period, counter_key))")
+
+    class S:
+        config = C
+
+        @staticmethod
+        def _budget_periods():
+            return "2026-12-19", "2026-12"
+
+        @staticmethod
+        def _budget_take(presupuestos, n=1):
+            for k, p, lim in presupuestos:
+                f = con.execute("SELECT n FROM usage_counters WHERE period = ? AND counter_key = ?", (p, k)).fetchone()
+                if (f["n"] if f else 0) + n > lim:
+                    return k
+            for k, p, _l in presupuestos:
+                con.execute("INSERT INTO usage_counters VALUES (?, ?, ?) ON CONFLICT(period, counter_key) DO UPDATE SET n = n + ?", (p, k, n, n))
+            return None
+
+    def n(k, p):
+        f = con.execute("SELECT n FROM usage_counters WHERE period = ? AND counter_key = ?", (p, k)).fetchone()
+        return f["n"] if f else 0
+
+    assert rutas.tomar_cupo(S, "u", 4) is None and n("redactor_urs:user:u", "2026-12-19") == 4
+    assert rutas.tomar_cupo(S, "u", 2) == "redactor_urs:user:u" and n("redactor_urs:user:u", "2026-12-19") == 4   # no entra: nada se descuenta
+    rutas.devolver_cupo(S, con, "u", 4)
+    assert n("redactor_urs:user:u", "2026-12-19") == 0 and n("redactor_urs", "2026-12-19") == 0 and n("redactor_urs", "2026-12") == 0
+    rutas.devolver_cupo(S, con, "u", 3)                 # nunca negativo
+    assert n("redactor_urs:user:u", "2026-12-19") == 0
+
+
+def test_si_el_trabajo_no_se_crea_se_devuelve_el_cupo(monkeypatch):
+    llamadas = []
+
+    class H(rutas.RedactorUrsRutas):
+        def __init__(self):
+            self.salida = []
+            self.headers = {}
+
+        def _send_json(self, estado, cuerpo, comprimir=True):
+            self.salida.append((estado, cuerpo))
+
+        def _rur_puerta_gasto(self, db, user, pid):
+            return "adm"
+
+        def _rur_cuerpo(self, obligatorias, opcionales=(), vacio_ok=False):
+            return {"modo": "agregar", "confirmo_maximo_usd": 0.5}
+
+        def _rur_consentimiento(self, db, pid):
+            return True
+
+        def _rur_calcular(self, db, pid, modo):
+            return {"clave": "k", "huella": "h", "base_rev": 1, "modelo": "m", "versiones": {}, "tandas": [{}, {}, {}],
+                    "est": {"maximo_usd": 0.5, "estimado_usd": 0.2}, "saldo": 5.0}
+
+    class S:
+        @staticmethod
+        def _get_db():
+            return object()
+
+    def crear_falla(db, pid, funcion):
+        raise rutas.alm.ErrorRedactor("trabajo_en_curso", "Ya hay un trabajo en marcha.")
+
+    monkeypatch.setattr(rutas, "_S", S)
+    monkeypatch.setattr(rutas, "tomar_cupo", lambda S_, u, n: llamadas.append(("toma", u, n)))
+    monkeypatch.setattr(rutas, "devolver_cupo", lambda S_, db, u, n: llamadas.append(("devuelve", u, n)))
+    monkeypatch.setattr(rutas, "transaccion_proyecto", crear_falla)
+    monkeypatch.setattr(rutas.alm, "buscar_por_clave", lambda *a, **k: None)
+    h = H()
+    h._rur_trabajos_post("p", {"u": "adm"})
+    assert llamadas == [("toma", "adm", 3), ("devuelve", "adm", 3)]
+    assert h.salida[0][0] == 409 and h.salida[0][1]["reason"] == "trabajo_en_curso"
+
+
+# ------------------------------------------------------------------ reanudar con el URS cambiado (M-3)
+def test_reanudar_en_modo_agregar_con_el_urs_cambiado_409_urs_cambio(srv_parcial):
+    pid = proyecto_listo(srv_parcial)
+    tid = crear(srv_parcial, pid).json()["trabajo"]["id"]
+    assert esperar(srv_parcial, pid, tid)["estado"] == "parcial"
+    n0 = sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"]
+    con = sqlite3.connect(srv_parcial.db_path)
+    con.execute("UPDATE documents SET rev = rev + 1 WHERE project_id = ? AND doc_type = 'URS'", (pid,))
+    con.commit()
+    con.close()
+    r = pedir(srv_parcial, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/reanudar"), json={"confirmo_maximo_usd": 1.0})
+    assert r.status_code == 409 and r.json()["reason"] == "urs_cambio", r.text
+    assert sql(srv_parcial, "SELECT estado FROM redactor_urs_trabajos WHERE id = ?", (tid,))[0]["estado"] == "parcial"
+    assert sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"] == n0
+
+
+# ------------------------------------------------------------------ limite por minuto y cuerpo descartado (M-6, M-7)
+def test_revision_y_cancelar_tienen_limite_por_minuto(srv_limite_revision):
+    s = srv_limite_revision
+    pid = proyecto_listo(s)
+    tid = crear(s, pid).json()["trabajo"]["id"]
+    esperar(s, pid, tid)
+    estados = [pedir(s, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/revision"), json={"ids": ["0" * 32], "decision": "descartar"}).status_code
+               for _ in range(3)]
+    assert estados == [404, 404, 404]
+    r = ses(s, "adm_a").post(s.base + ruta(pid, f"trabajos/{tid}/revision"), json={"ids": ["0" * 32], "decision": "descartar"}, timeout=30)
+    assert r.status_code == 429 and r.json()["reason"] == "limite"
+    r = ses(s, "adm_a").post(s.base + ruta(pid, f"trabajos/{tid}/cancelar"), json={}, timeout=30)
+    assert r.status_code == 429 and r.json()["reason"] == "limite"
+
+
+def test_un_rechazo_previo_a_leer_el_cuerpo_lo_descarta_y_la_conexion_sigue_sirviendo(srv):
+    pid = proyecto_listo(srv)
+    se = ses(srv, "ana_a")                                   # analista: no puede redactar
+    grande = {"modo": "agregar", "relleno": "x" * 60000}
+    for resto in ("estimar", "trabajos"):
+        r = se.post(srv.base + ruta(pid, resto), json=grande, timeout=30)
+        assert r.status_code == 403
+        assert se.get(srv.base + ruta(pid, "trabajos"), timeout=30).status_code in (200, 403)    # misma conexion, sin quedar trabada
+
+
+def test_propuesta_no_relee_las_fuentes_en_cada_pedido(monkeypatch):
+    cuenta = []
+    monkeypatch.setattr(rutas, "leer_fuentes", lambda S, db, pid: cuenta.append(pid) or {"ok": True, "paquete": {}})
+    monkeypatch.setattr(rutas, "_CACHE_FUENTES", {})
+    for _ in range(3):
+        rutas.fuentes_en_cache(None, None, "p1")
+    rutas.fuentes_en_cache(None, None, "p2")
+    assert cuenta == ["p1", "p2"]
+    monkeypatch.setattr(rutas, "_CACHE_FUENTES_S", 0.0)
+    rutas.fuentes_en_cache(None, None, "p1")
+    assert cuenta == ["p1", "p2", "p1"]

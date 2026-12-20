@@ -136,8 +136,23 @@ def alta_en_ficha(s, pid, codigo):
     assert r.status_code == 200, r.text
 
 
-def documento_listo(s, pid, paginas=12):
-    """Alta + alta en la ficha. Devuelve el id del documento."""
+def dar_consentimiento(s, pid, version=None):
+    """Deja el consentimiento de IA del proyecto vigente (o de la `version` dada; None la retira)."""
+    from agentes import proyecto
+    con = sqlite3.connect(s.db_path, timeout=10)
+    try:
+        v = proyecto.CONSENTIMIENTO_VERSION if version is True else version
+        con.execute("UPDATE projects SET ia_consent_usuario = 'adm_a', ia_consent_en = '2026-01-01T00:00:00+00:00', "
+                    "ia_consent_version = ? WHERE id = ?", (v, pid))
+        con.commit()
+    finally:
+        con.close()
+
+
+def documento_listo(s, pid, paginas=12, consentimiento=True):
+    """Consentimiento vigente + alta + alta en la ficha. Devuelve el id del documento."""
+    if consentimiento:
+        dar_consentimiento(s, pid, True)
     r = alta(s, pid, paginas=paginas)
     assert r.status_code == 200, r.text
     d = r.json()["documento"]
@@ -537,6 +552,7 @@ def _manejador(monkeypatch, reducir_fn=None):
     h._lector_codigos_en_ficha = lambda db, proj: {"man-0001"}
     doc = {"id": "a" * 32, "codigo": "MAN-0001", "paginas": 1, "retirado": False}
     monkeypatch.setattr(server, "_get_db", lambda: object())
+    monkeypatch.setattr(server._ag_proyecto, "estado_consentimiento", lambda db, p: {"vigente": True})   # la base es falsa
     monkeypatch.setattr(server._ag_lector_docs, "obtener", lambda db, p, d: doc)
     monkeypatch.setattr(server._ag_lector_entrada, "validar", lambda cuerpo, n: {"paginas": [], "marcadores": []})
     monkeypatch.setattr(server._ag_lector_red, "reducir", reducir_fn or (lambda entrada: {"secciones": [], "version_reduccion": {"legible": "L-RED-0.1"},

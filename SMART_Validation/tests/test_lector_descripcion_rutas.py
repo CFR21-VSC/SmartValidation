@@ -24,8 +24,8 @@ from _lector_ayudas import doc as _doc, marcador, pag, relleno, cuerpo_de
 from _permisos_helper import _con, sembrar_usuario
 from agentes import lector_entrada, lector_reduccion, proyecto as ag_proyecto
 from test_hallazgos_servidor import Srv
-from test_lector_rutas import (SECRET, alta, alta_en_ficha, auditoria, cuerpo_alta, cuerpo_reduccion, documento_listo,
-                               nuevo, pedir, ses, sql)
+from test_lector_rutas import (SECRET, alta, alta_en_ficha, auditoria, cuerpo_alta, cuerpo_reduccion, dar_consentimiento,
+                               documento_listo, nuevo, pedir, ses, sql)
 
 CANARIO = "CANARIO-REEDI-4417"
 RUTA_LECTOR = "/api/projects/{p}/lector"
@@ -392,6 +392,7 @@ def test_nada_llama_al_proveedor_si_no_corresponde(srv, srv_apagado, srv_no_habi
     sin_gasto(srv, pid2, 404, "documento_no_encontrado", base, doc)
     # sin alta en la ficha
     pid3 = nuevo(srv)
+    dar_consentimiento(srv, pid3, True)
     d3 = alta(srv, pid3, paginas=12).json()["documento"]["id"]
     sin_gasto(srv, pid3, 409, "sin_alta_en_ficha", base, d3)
     # documento retirado
@@ -408,6 +409,16 @@ def test_nada_llama_al_proveedor_si_no_corresponde(srv, srv_apagado, srv_no_habi
         p, d = preparar(s)
         r = sin_gasto(s, p, estado, razon, cuerpo_con_seleccion(12), d)
         assert "CANARIO" not in r.text
+
+
+def test_proponer_sin_consentimiento_403_y_no_llama_al_proveedor(srv):
+    """I-2: sin consentimiento vigente del proyecto (nunca dado, retirado o de version vieja) no sale nada al proveedor."""
+    pid, doc = preparar(srv)
+    for version in (None, "1"):
+        dar_consentimiento(srv, pid, version)
+        r = proponer(srv, pid, doc, cuerpo_con_seleccion(12))
+        assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento", r.text
+        assert n_filas(srv, "agent_runs", pid) == 0 and n_filas(srv, "lector_lecturas", pid) == 0
 
 
 def test_error_del_proveedor_cuenta_y_no_guarda_propuesta(srv_error):
@@ -805,6 +816,7 @@ def _en_proceso(monkeypatch, tmp_path, proponer_fn):
     h._lector_guardar_seleccion = lambda *a, **k: ({}, False)
     monkeypatch.setattr(server, "_get_db", lambda: con)
     monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
+    monkeypatch.setattr(server._ag_proyecto, "estado_consentimiento", lambda db, p: {"vigente": True})   # la base es falsa
     monkeypatch.setattr(server, "_budget_take", lambda b: None)
     monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)
     monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
@@ -1032,6 +1044,7 @@ def _en_hilos(monkeypatch, tmp_path, modelo_fn, tope):
 
     monkeypatch.setattr(server, "_get_db", _db)
     monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
+    monkeypatch.setattr(server._ag_proyecto, "estado_consentimiento", lambda db, p: {"vigente": True})   # la base es falsa
     monkeypatch.setattr(server, "_budget_take", lambda b: None)
     monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)
     monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)

@@ -42,6 +42,7 @@ MENSAJES_ERROR = {
     "maximo": "Se llegó al costo máximo que se había confirmado. Lo ya leído está guardado: se puede continuar confirmando un máximo nuevo.",
     "tope_bloque": "Un bloque costó más de lo previsto y se frenó. Lo ya leído está guardado: se puede continuar.",
     "colgado": "La lectura dejó de dar señales y se cortó. Lo ya leído está guardado: se puede continuar.",
+    "sin_consentimiento": "Falta el consentimiento vigente del proyecto para enviar datos al proveedor de IA.",
 }
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar la lectura de un bloque."
 ROTULOS_DECISION = {"usa": "Se usa en el proceso", "no_usa": "No se usa", "incorrecto": "Incorrecto"}
@@ -57,6 +58,7 @@ def trabajador(S) -> Trabajador:
             _trabajador = Trabajador(
                 S._get_db, S._release_db, lambda: S._ag_proveedor.crear_proveedor(S._get_api_key(), S.config._IS_PROD),
                 lambda db, usuario, accion, pid, texto: S._auditar(db, usuario, accion, pid, None, texto, None),
+                consentimiento_vigente=lambda db, pid: bool(S._ag_proyecto.estado_consentimiento(db, pid)["vigente"]),
                 tomar_lugar=lambda: S._lector_modelo_tomar(llec.max_simultaneas() or llec.MAX_SIMULTANEAS_DEFECTO),
                 soltar_lugar=S._lector_modelo_soltar)
         return _trabajador
@@ -320,6 +322,8 @@ def iniciar(h, S, user, pid, doc_id):
         h._descartar_cuerpo()
         return h._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
                                   "error": "El tope de gasto del lector está mal configurado. Avisale a quien administra el servidor."})
+    if not h._lector_consentimiento(db, pid):
+        return
     prep = _preparar(h, S, db, pid, doc_id, usuario, True)
     if prep is None:
         return
@@ -449,6 +453,8 @@ def reanudar(h, S, user, pid, lid):
         if confirmo is not None and (isinstance(confirmo, bool) or not isinstance(confirmo, (int, float)) or confirmo != confirmo
                                      or confirmo < 0):
             return h._send_json(400, {"ok": False, "campo": "confirmo_maximo_usd", "error": "Falta confirmar el máximo."})
+        if not h._lector_consentimiento(db, pid):     # antes de estimar o gastar nada; el proyecto ya se sabe propio
+            return
         if lev["estado"] not in lv.CONTINUABLES:
             return h._send_json(409, {"ok": False, "reason": "no_continuable", "error": "Este levantamiento no se puede continuar.",
                                       "levantamiento": resumen(lev)})

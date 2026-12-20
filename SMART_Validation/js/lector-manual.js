@@ -158,6 +158,7 @@
         const texto = data && typeof data.error === 'string' && data.error ? data.error : null;
         if (status === 400 || status === 404 || status === 409 || status === 413 || status === 422) return texto || 'No se pudo completar. Revisá los datos y probá de nuevo.';
         if (status === 408) return 'El pedido tardó demasiado en llegar. Probá de nuevo.';
+        if (status === 403 && data && data.reason === 'sin_consentimiento') return 'Falta el consentimiento de este proyecto para enviar datos al proveedor de IA. Pedile a quien administra el proyecto que lo dé.';
         if (status === 403) return 'No tenés permiso para hacer esto en este proyecto.';
         if (status === 429) return texto || 'Hay demasiados pedidos seguidos. Esperá un momento y probá de nuevo.';
         return 'Error interno.';
