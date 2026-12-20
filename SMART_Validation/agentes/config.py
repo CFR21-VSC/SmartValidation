@@ -87,6 +87,23 @@ def redactor_urs_habilitado(es_produccion: bool) -> bool:
     return valor in ("1", "true", "yes", "si", "on")
 
 
+def redactor_habilitado(es_produccion: bool, tipo: str) -> bool:
+    """Interruptor por documento. REDACTORES_HABILITADOS (lista separada por comas, sin distinguir mayusculas; NINGUNO apaga todo)
+    manda. Un nombre que no esta en TIPOS_REDACTOR apaga todo (falla cerrada). Sin lista: URS sigue a REDACTOR_URS_HABILITADO y los
+    demas quedan encendidos fuera de produccion y apagados en produccion."""
+    if tipo not in TIPOS_REDACTOR:
+        return False
+    valor = os.environ.get("REDACTORES_HABILITADOS", "").strip()
+    if not valor:
+        return redactor_urs_habilitado(es_produccion) if tipo == "URS" else not es_produccion
+    nombres = [x.strip().upper() for x in valor.split(",")]
+    if nombres == ["NINGUNO"]:
+        return False
+    if any(n not in TIPOS_REDACTOR for n in nombres):
+        return False
+    return tipo in nombres
+
+
 def modelo_de(agente: str) -> str:
     """El modelo de la tabla; la variable AGENTE_<AGENTE>_MODELO lo cambia solo si el valor está permitido."""
     cambio = os.environ.get(f"AGENTE_{agente.upper()}_MODELO", "").strip()

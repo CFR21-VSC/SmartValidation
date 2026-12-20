@@ -143,23 +143,15 @@ def leer_fuentes(S, db, pid) -> dict:
     return fu.reunir(db, pid, S._docs_for_engine(db, pid))
 
 
-def trabajador(S) -> Trabajador:
-    global _trabajador
-    with _cerrojo:
-        if _trabajador is None:
-            _trabajador = Trabajador(
-                S._get_db, S._release_db, lambda: S._ag_proveedor.crear_proveedor(S._get_api_key(), S.config._IS_PROD),
-                lambda db, usuario, accion, pid, texto: S._auditar(db, usuario, accion, pid, None, texto, None),
-                lambda db, pid: leer_fuentes(S, db, pid),
-                lambda db, pid: bool(S._ag_proyecto.estado_consentimiento(db, pid)["vigente"]),
-                tomar_lugar=lambda: S._lector_modelo_tomar(llec.max_simultaneas() or llec.MAX_SIMULTANEAS_DEFECTO),
-                soltar_lugar=S._lector_modelo_soltar)
-        return _trabajador
+def trabajador(S):
+    """El trabajador es uno solo para todos los tipos (vive en redactor_base_rutas)."""
+    from . import redactor_base_rutas as br
+    return br.trabajador(S)
 
 
 def habilitado(S) -> bool:
-    """Interruptor REDACTOR_URS_HABILITADO (apagado por defecto en produccion) y tablas creadas."""
-    return bool(config.redactor_urs_habilitado(S.config._IS_PROD) and alm.tabla_disponible())
+    """Interruptor del tipo URS (la lista REDACTORES_HABILITADOS manda; si no existe, REDACTOR_URS_HABILITADO) y tablas creadas."""
+    return bool(config.redactor_habilitado(S.config._IS_PROD, "URS") and alm.tabla_disponible())
 
 
 def activo(S) -> bool:

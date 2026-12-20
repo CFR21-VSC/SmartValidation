@@ -117,7 +117,7 @@ PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="URS", modos=("nuevo", "agregar"), una_tanda=False,
     decisiones=("aceptar", "editar", "descartar", "fuera_alcance", "pendiente"),
     documentos_arriba=("HLRA", "VP"), frenan_al_guardar=(), documentos_vecinos=(),
-    razon_cambio="urs_cambio", razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM,
+    razon_cambio="urs_cambio", razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, confirmar_sueltos=("tipo", "criticidad"),
     campos_documento=lambda paquete=None: (), aplica=lambda gamp, hlra=None: aplica_por_categoria("URS", gamp),
     fuentes=fu.reunir, base_de=base_de, tandas=ta.particionar, verificar_particion=ta.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,

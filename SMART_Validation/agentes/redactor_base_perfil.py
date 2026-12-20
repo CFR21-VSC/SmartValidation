@@ -106,6 +106,7 @@ class Perfil:
     razon_cambio: str = "documento_cambio"
     razon_aprobado: str = "documento_aprobado"
     campos_item: tuple = ()                # tuple[CampoConfirmar]
+    confirmar_sueltos: tuple = ()          # nombres de campos_item que la ruta de revision acepta tambien sueltos en el cuerpo (alias URS)
     campos_documento: Callable = _sin_campos    # (paquete) -> tuple[CampoConfirmar]
     aplica: Callable = _aplica_por_defecto      # (gamp, hlra) -> dict como aplica_por_categoria
     fuentes: Callable = _ninguno           # (db, pid, documentos_motor) -> {"ok","faltantes","avisos","paquete"}

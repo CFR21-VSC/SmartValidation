@@ -47,6 +47,7 @@ import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from agentes import mapeador_almacen as _mp_almacen, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
 from agentes import redactor_urs_almacen as _rur_almacen, redactor_urs_rutas as _rur_rutas  # REDACTOR-URS: redactor de URS
+from agentes import redactor_base_rutas as _red_rutas  # REDACTORES: rutas genericas por tipo
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
@@ -1825,6 +1826,18 @@ _RE_RUR_CANCELAR = _rur_rutas.RE_CANCELAR
 _RE_RUR_REANUDAR = _rur_rutas.RE_REANUDAR
 _RE_RUR_REVISION = _rur_rutas.RE_REVISION
 _RE_RUR_GUARDAR = _rur_rutas.RE_GUARDAR
+# REDACTORES: rutas genericas /redactor/{TIPO}/... (el tipo de un trabajo sale del trabajo, no de la ruta)
+_RE_RED_ESTADO = _red_rutas.RE_ESTADO
+_RE_RED_PRECOND = _red_rutas.RE_PRECOND
+_RE_RED_ESTIMAR = _red_rutas.RE_ESTIMAR
+_RE_RED_TRABAJOS = _red_rutas.RE_TRABAJOS
+_RE_RED_UNO = _red_rutas.RE_UNO
+_RE_RED_PROPUESTA = _red_rutas.RE_PROPUESTA
+_RE_RED_CANCELAR = _red_rutas.RE_CANCELAR
+_RE_RED_REANUDAR = _red_rutas.RE_REANUDAR
+_RE_RED_REVISION = _red_rutas.RE_REVISION
+_RE_RED_CONFIRMACIONES = _red_rutas.RE_CONFIRMACIONES
+_RE_RED_GUARDAR = _red_rutas.RE_GUARDAR
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -4581,7 +4594,7 @@ def _sin_claves_repetidas(pares):
     return d
 
 
-class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTPRequestHandler):  # MAPEADOR y REDACTOR-URS: mezcla de rutas
+class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, _red_rutas.RedactorRutas, BaseHTTPRequestHandler):  # MAPEADOR y REDACTOR-URS: mezcla de rutas
     """Handler que sirve archivos estaticos + endpoints /sync/*"""
 
     # SEC-FIX-DOS001: timeout en lectura de headers (anti-Slowloris)
@@ -7797,6 +7810,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
                     "entrada_sha256": u["entrada_sha256"], "creado_en": u["creado_en"], "decision": u["decision"]}
                 resp["topes"] = {"por_minuto": _MAX_AI_PER_MIN, "por_usuario_dia": _AI_DAILY_LIMIT_PER_USER}
                 resp["redactor_urs"] = {"habilitado": bool(_rur_rutas.activo(sys.modules[__name__]))}   # REDACTOR-URS: lo usa la interfaz
+                resp["redactores"] = {t: bool(_red_rutas.activo(sys.modules[__name__], t)) for t in config_agentes.TIPOS_REDACTOR}
                 resp["lector"] = {"permitido": autorizado(db, user, "editar_ficha", proj_id),
                                   "lectura_habilitada": bool(config_agentes.lector_habilitado(config._IS_PROD))
                                   and self._lector_tablas_ok(),
@@ -10881,6 +10895,21 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "GET")
         # REDACTOR-URS: rutas de lectura (el permiso se decide en cada una, antes de leer nada)
+        m = _RE_RED_ESTADO.match(path)
+        if m:
+            return self._red_estado(m.group(1), user)
+        m = _RE_RED_PRECOND.match(path)
+        if m:
+            return self._red_precondiciones(m.group(1), m.group(2), user)
+        m = _RE_RED_TRABAJOS.match(path)
+        if m:
+            return self._red_trabajos_get(m.group(1), m.group(2), user)
+        m = _RE_RED_UNO.match(path)
+        if m:
+            return self._red_uno(m.group(1), m.group(2), m.group(3), user)
+        m = _RE_RED_PROPUESTA.match(path)
+        if m:
+            return self._red_propuesta(m.group(1), m.group(2), m.group(3), user)
         m = _RE_RUR_PRECOND.match(path)
         if m:
             return self._rur_precondiciones(m.group(1), user)
@@ -11098,6 +11127,27 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "POST")
         # REDACTOR-URS: rutas que gastan o cambian (permiso, interruptor y consentimiento antes de leer el cuerpo)
+        m = _RE_RED_ESTIMAR.match(path)
+        if m:
+            return self._red_estimar(m.group(1), m.group(2), user)
+        m = _RE_RED_TRABAJOS.match(path)
+        if m:
+            return self._red_trabajos_post(m.group(1), m.group(2), user)
+        m = _RE_RED_CANCELAR.match(path)
+        if m:
+            return self._red_cancelar(m.group(1), m.group(2), m.group(3), user)
+        m = _RE_RED_REANUDAR.match(path)
+        if m:
+            return self._red_reanudar(m.group(1), m.group(2), m.group(3), user)
+        m = _RE_RED_REVISION.match(path)
+        if m:
+            return self._red_revision(m.group(1), m.group(2), m.group(3), user)
+        m = _RE_RED_CONFIRMACIONES.match(path)
+        if m:
+            return self._red_confirmaciones(m.group(1), m.group(2), m.group(3), user)
+        m = _RE_RED_GUARDAR.match(path)
+        if m:
+            return self._red_guardar(m.group(1), m.group(2), m.group(3), user)
         m = _RE_RUR_ESTIMAR.match(path)
         if m:
             return self._rur_estimar(m.group(1), user)
@@ -12098,6 +12148,7 @@ def main():
 
 _mp_rutas.vincular(sys.modules[__name__])  # MAPEADOR: las rutas buscan las funciones del servidor en este modulo
 _rur_rutas.vincular(sys.modules[__name__])  # REDACTOR-URS: idem
+_red_rutas.vincular(sys.modules[__name__])  # REDACTORES: idem
 
 
 if __name__ == "__main__":

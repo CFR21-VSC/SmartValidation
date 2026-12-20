@@ -305,6 +305,21 @@ _f("R56r8", "POST", "re:_RE_RUR_REANUDAR", "accion", _RU + "trabajos/" + "0" * 3
 _f("R56r9", "POST", "re:_RE_RUR_REVISION", "accion", _RU + "trabajos/" + "0" * 32 + "/revision", None, {}, esperado=_ESP_CONSENT)
 # Guardar el URS: los de redactar mas escribir_documentos (el analista y el auditor no); sin consentimiento (no sale nada al proveedor).
 _f("R56r10", "POST", "re:_RE_RUR_GUARDAR", "accion", _RU + "trabajos/" + "0" * 32 + "/guardar", None, {}, esperado=_ESP_CONSENT)
+# Redactores genericos /redactor/{TIPO}/...: mismos permisos que el alias de URS.
+_RG = "/api/projects/{P}/redactor/"
+_RGT = _RG + "FRS/"
+_f("R57g1", "GET", "re:_RE_RED_ESTADO", "accion", _RG + "estado", "ver_ficha")
+_f("R57g2", "GET", "re:_RE_RED_PRECOND", "accion", _RGT + "precondiciones", "ver_ficha")
+_f("R57g3", "POST", "re:_RE_RED_ESTIMAR", "accion", _RGT + "estimar", None, {}, esperado=_ESP_CONSENT)
+_f("R57g4", "GET", "re:_RE_RED_TRABAJOS", "accion", _RGT + "trabajos", "ver_ficha")
+_f("R57g5", "POST", "re:_RE_RED_TRABAJOS", "accion", _RGT + "trabajos", None, {}, esperado=_ESP_CONSENT)
+_f("R57g6", "GET", "re:_RE_RED_UNO", "accion", _RGT + "trabajos/" + "0" * 32, "ver_ficha")
+_f("R57g7", "GET", "re:_RE_RED_PROPUESTA", "accion", _RGT + "trabajos/" + "0" * 32 + "/propuesta", "ver_ficha")
+_f("R57g8", "POST", "re:_RE_RED_CANCELAR", "accion", _RGT + "trabajos/" + "0" * 32 + "/cancelar", None, {}, esperado=_ESP_CONSENT)
+_f("R57g9", "POST", "re:_RE_RED_REANUDAR", "accion", _RGT + "trabajos/" + "0" * 32 + "/reanudar", None, {}, esperado=_ESP_CONSENT)
+_f("R57g10", "POST", "re:_RE_RED_REVISION", "accion", _RGT + "trabajos/" + "0" * 32 + "/revision", None, {}, esperado=_ESP_CONSENT)
+_f("R57g11", "POST", "re:_RE_RED_CONFIRMACIONES", "accion", _RGT + "trabajos/" + "0" * 32 + "/confirmaciones", None, {}, esperado=_ESP_CONSENT)
+_f("R57g12", "POST", "re:_RE_RED_GUARDAR", "accion", _RGT + "trabajos/" + "0" * 32 + "/guardar", None, {}, esperado=_ESP_CONSENT)
 # Tablero Excel: emitir_tablero (se decide antes de leer nada).
 _f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "emitir_tablero")
 _f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,
