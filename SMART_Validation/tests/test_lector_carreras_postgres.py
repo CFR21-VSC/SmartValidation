@@ -49,6 +49,7 @@ TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 sys.path.insert(0, str(TESTS.parent))
 import _arranque  # noqa: E402
+from agentes import proyecto as _ag_proyecto  # noqa: E402
 
 RONDAS = int(os.environ.get("SV_PG_PRUEBA_RONDAS_LECTOR", "10"))
 HILOS = 4
@@ -208,9 +209,11 @@ def sembrar(pg, documentos=0):
     pid = "proj_19%08d_%s" % (random.randint(0, 99999999), "".join(random.choices(string.ascii_lowercase, k=6)))
     ahora = time.time() - 1000
     pg.execute("INSERT INTO projects (id, name, system_name, status, snapshot_json, snapshot_rev, snapshot_stamp, "
-               "created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+               "created_by, created_at, updated_at, ia_consent_usuario, ia_consent_en, ia_consent_version) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (pid, "P", "S", "in_progress", '{"systemInfo": {}, "tests": [], "groups": [], "protocols": []}',
-                ahora, 0.0, USUARIO, ahora, ahora))
+                ahora, 0.0, USUARIO, ahora, ahora, USUARIO, "2026-01-01T00:00:00+00:00",
+                _ag_proyecto.CONSENTIMIENTO_VERSION))
     for i in range(documentos):
         c = "SEM-%03d" % i
         pg.execute("INSERT INTO lector_documentos (id, project_id, codigo, codigo_clave, titulo, version, nombre_archivo, "
