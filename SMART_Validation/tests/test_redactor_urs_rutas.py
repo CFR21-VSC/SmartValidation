@@ -628,3 +628,134 @@ def test_propuesta_no_relee_las_fuentes_en_cada_pedido(monkeypatch):
     monkeypatch.setattr(rutas, "_CACHE_FUENTES_S", 0.0)
     rutas.fuentes_en_cache(None, None, "p1")
     assert cuenta == ["p1", "p2", "p1"]
+
+
+# ------------------------------------------------------------------ guardar (T9)
+def listo_y_aceptado(s, pid, modo="agregar", aceptar=True):
+    """Redacta (3 requisitos) y, si se pide, los acepta con tipo y criticidad confirmados. Devuelve el id del trabajo."""
+    tid = crear(s, pid, modo=modo).json()["trabajo"]["id"]
+    assert esperar(s, pid, tid)["estado"] == "listo"
+    if aceptar:
+        ids = [f["id"] for f in pedir(s, "adm_a", "GET", ruta(pid, f"trabajos/{tid}/propuesta")).json()["filas"]]
+        r = pedir(s, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/revision"), json={"ids": ids, "decision": "aceptar", "tipo": "M", "criticidad": "ALTO"})
+        assert r.status_code == 200, r.text
+    return tid
+
+
+def guardar_req(s, pid, tid, total=3, usuario="adm_a", **extra):
+    return pedir(s, usuario, "POST", ruta(pid, f"trabajos/{tid}/guardar"), json={"confirmo_total": total, **extra})
+
+
+def test_guardado_real_crea_urs_que_el_motor_lee(srv):
+    pid = proyecto_listo(srv, urs=False)
+    tid = listo_y_aceptado(srv, pid, modo="nuevo")
+    r = guardar_req(srv, pid, tid)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["ok"] and j["ids"] == ["URS-001", "URS-002", "URS-003"] and j["documento"]["creado"] is True and j["trabajo"]["guardado"] is True
+    d = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/documents/URS").json()
+    assert TEXTO_REQ[0].lower() + TEXTO_REQ[1:] in json.dumps(d, ensure_ascii=False) and "URS-003" in json.dumps(d)
+    assert sql(srv, "SELECT status FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["status"] == "draft"
+    pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=FRS").json()
+    assert pack["validReferenceIds"]["allUrsIds"] == ["URS-001", "URS-002", "URS-003"] and pack["blockingIssues"] == []
+    # idempotente: el segundo pedido no escribe de nuevo
+    r2 = guardar_req(srv, pid, tid)
+    assert r2.status_code == 409 and r2.json()["reason"] == "ya_guardado"
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 1
+    acc = [a for a in auditoria(srv, pid) if a["action"] == "redactor_urs_guardar"]
+    assert len(acc) == 1 and "URS-001" in acc[0]["detail"] and TEXTO_REQ not in json.dumps(auditoria(srv, pid)) and acc[0]["username"] == "adm_a"
+
+
+def test_guardar_en_modo_agregar_suma_al_urs_existente_sin_renumerar(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    r = guardar_req(srv, pid, tid)
+    assert r.status_code == 200 and r.json()["documento"]["creado"] is False and r.json()["documento"]["rev"] == 2
+    assert r.json()["ids"] == ["URS-001", "URS-002", "URS-003"]
+    pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=FRS").json()
+    assert pack["validReferenceIds"]["allUrsIds"] == ["URS-001", "URS-002", "URS-003"]
+
+
+def test_guardar_exige_confirmacion_en_el_servidor_ruta(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid, aceptar=False)
+    r = guardar_req(srv, pid, tid)
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_confirmaciones" and r.json()["sin_decidir"] == 3
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 1
+    assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
+
+
+def test_guardar_total_distinto_cuerpo_invalido_y_no_encontrado(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    r = guardar_req(srv, pid, tid, total=7)
+    assert r.status_code == 409 and r.json()["reason"] == "total_distinto" and r.json()["total"] == 3
+    for cuerpo in ({}, {"confirmo_total": True}, {"confirmo_total": "3"}, {"confirmo_total": -1}, {"confirmo_total": 3, "otro": 1},
+                   {"confirmo_total": 3, "texto": CANARIO}):
+        rr = pedir(srv, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/guardar"), json=cuerpo)
+        assert rr.status_code == 400 and CANARIO not in rr.text, cuerpo
+    assert pedir(srv, "adm_a", "POST", ruta(pid, f"trabajos/{'0' * 32}/guardar"), json={"confirmo_total": 3}).status_code == 404
+    otro = proyecto_listo(srv)
+    assert guardar_req(srv, otro, tid).status_code == 404
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 1
+
+
+def test_guardar_con_el_urs_cambiado_409_y_no_pisa(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    con = sqlite3.connect(srv.db_path)
+    con.execute("UPDATE documents SET rev = rev + 1 WHERE project_id = ? AND doc_type = 'URS'", (pid,))
+    con.commit()
+    con.close()
+    r = guardar_req(srv, pid, tid)
+    assert r.status_code == 409 and r.json()["reason"] == "urs_cambio"
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 2
+    assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
+
+
+def test_guardar_con_bloqueos_del_motor_no_escribe_y_lista_solo_codigos(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    con = sqlite3.connect(srv.db_path)
+    con.execute("UPDATE documents SET json_data = ? WHERE project_id = ? AND doc_type = 'URS'",
+                (json.dumps({"type": "URS", "document": {"code": "URS-X"}, "secciones": [{"tipo": "tabla", "titulo": "REQUISITOS FUNCIONALES",
+                 "columnas": ["URS-ID", "Fuente", "Req", "Tipo", "Criticidad"],
+                 "filas": [["URS-001", "x", "primero", "M", "ALTO"], ["URS-001", "x", "repetido", "M", "ALTO"]]}]}), pid))
+    con.commit()
+    con.close()
+    r = guardar_req(srv, pid, tid)
+    assert r.status_code == 409 and r.json()["reason"] == "bloqueos_de_coherencia" and r.json()["blockingIssues"], r.text
+    assert all(set(b) <= {"tipo", "documento", "valor", "code", "id", "bucket", "severity", "docType", "fromDoc", "toDoc", "tcId", "type"}
+               for b in r.json()["blockingIssues"]) and "repetido" not in r.text and TEXTO_REQ not in r.text
+    assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
+
+
+def test_guardar_permisos_y_apagado(srv, srv_apagado):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    for u in ("ana_a", "aud_a"):
+        assert guardar_req(srv, pid, tid, usuario=u).status_code == 403
+    assert guardar_req(srv, pid, tid, usuario="adm_b").status_code == 404           # administrador sin acceso al proyecto
+    pid2 = proyecto_listo(srv_apagado)
+    r = guardar_req(srv_apagado, pid2, "0" * 32)
+    assert r.status_code == 503 and r.json()["reason"] == "redactor_urs_no_habilitado"
+
+
+def test_guardar_no_pide_consentimiento_pero_si_el_interruptor(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    con = sqlite3.connect(srv.db_path)
+    con.execute("UPDATE projects SET ia_consent_version = NULL WHERE id = ?", (pid,))      # nada sale al proveedor al guardar
+    con.commit()
+    con.close()
+    assert guardar_req(srv, pid, tid).status_code == 200
+
+
+def test_dos_guardados_a_la_vez_escriben_una_sola_vez(srv):
+    import concurrent.futures as cf
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    with cf.ThreadPoolExecutor(2) as ex:
+        resultados = list(ex.map(lambda _: guardar_req(srv, pid, tid), range(2)))
+    assert sorted(r.status_code for r in resultados) == [200, 409]
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == 2

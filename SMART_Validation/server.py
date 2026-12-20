@@ -1823,6 +1823,7 @@ _RE_RUR_PROPUESTA = _rur_rutas.RE_PROPUESTA
 _RE_RUR_CANCELAR = _rur_rutas.RE_CANCELAR
 _RE_RUR_REANUDAR = _rur_rutas.RE_REANUDAR
 _RE_RUR_REVISION = _rur_rutas.RE_REVISION
+_RE_RUR_GUARDAR = _rur_rutas.RE_GUARDAR
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -11152,6 +11153,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
         m = _RE_RUR_REVISION.match(path)
         if m:
             return self._rur_revision(m.group(1), m.group(2), user)
+        m = _RE_RUR_GUARDAR.match(path)
+        if m:
+            return self._rur_guardar(m.group(1), m.group(2), user)
         m = _RE_PROJ_FOLDER.match(path)
         if m:
             return self._api_project_set_folder(m.group(1), user)

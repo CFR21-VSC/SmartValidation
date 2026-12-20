@@ -7,7 +7,8 @@ vinculado en cada llamada, nunca por copia.
 Permisos: leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha (como el lector). Cada ruta decide
 el permiso antes de leer el cuerpo. Redactar exige consentimiento vigente del proyecto y agentes encendidos. Nunca se registra ni
 audita texto libre (requisitos, citas, salida del modelo): solo ids, codigos y conteos. Los errores llevan un codigo cerrado.
-La ruta de guardado del documento no esta aca: la agrega la etapa del guardado.
+Guardar el URS (`guardar`): ademas escribir_documentos y el interruptor encendido; no necesita consentimiento (no se envia nada al
+proveedor). El armado, el freno del motor y la escritura estan en redactor_urs_guardar (las funciones del servidor se inyectan).
 """
 import re
 import threading
@@ -15,7 +16,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from . import config, lector_lecturas as llec, redactor_urs_almacen as alm, redactor_urs_documento as doc
-from . import redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_urs_tandas as ta
+from . import redactor_urs_fuentes as fu, redactor_urs_guardar as gu, redactor_urs_modelo as mod, redactor_urs_tandas as ta
 from .redactor_urs_trabajo import Trabajador
 from .lector_levantar_trabajo import transaccion_proyecto
 
@@ -29,12 +30,14 @@ RE_PROPUESTA = re.compile(_P + r"trabajos/" + _ID + r"/propuesta$")
 RE_CANCELAR = re.compile(_P + r"trabajos/" + _ID + r"/cancelar$")
 RE_REANUDAR = re.compile(_P + r"trabajos/" + _ID + r"/reanudar$")
 RE_REVISION = re.compile(_P + r"trabajos/" + _ID + r"/revision$")
+RE_GUARDAR = re.compile(_P + r"trabajos/" + _ID + r"/guardar$")
 
 _S = None
 _trabajador = None
 _cerrojo = threading.Lock()
 _RE_TANDA = re.compile(r"T\d{2,3}", re.ASCII)
 _RE_ENTERO = re.compile(r"[0-9]{1,7}", re.ASCII)
+MAX_TOTAL_GUARDAR = 10 ** 6
 MAX_IDS_REVISION = 50
 MSG_APAGADO = "El redactor de URS todavía no está habilitado en este servidor."
 MSG_INTERNO = "Error interno del redactor de URS."
@@ -55,6 +58,23 @@ MENSAJES_ERROR = {
     "sin_consentimiento": "Falta el consentimiento vigente del proyecto para enviar datos al proveedor de IA.",
     "urs_cambio": "El URS cambió mientras se redactaba. Hay que empezar un trabajo nuevo sobre la versión actual.",
     "fuentes_cambiaron": "Las fuentes (mapa, levantamientos, HLRA, VP o ficha) cambiaron mientras se redactaba. Hay que empezar de nuevo.",
+}
+MENSAJES_GUARDAR = {
+    "trabajo_no_encontrado": "Trabajo no encontrado.",
+    "en_marcha": "El trabajo todavía está en marcha.",
+    "no_listo": "Solo se guarda un trabajo que terminó de redactarse.",
+    "ya_guardado": "El URS de este trabajo ya se guardó.",
+    "faltan_confirmaciones": "Falta decidir o confirmar el tipo y la criticidad de algunos requisitos.",
+    "total_distinto": "La cantidad de requisitos cambió respecto de lo que viste. Revisá la propuesta y volvé a intentar.",
+    "urs_cambio": "El URS cambió desde que empezó el trabajo. Hay que empezar un trabajo nuevo sobre la versión actual.",
+    "urs_aprobado": "El URS está aprobado y no se puede modificar.",
+    "fuentes_cambiaron": MENSAJES_ERROR["fuentes_cambiaron"],
+    "bloqueos_de_coherencia": "El motor de análisis encontró problemas de coherencia con este URS. No se guardó nada.",
+    "motor_no_disponible": "El motor de análisis no está disponible: no se guardó nada. Probá de nuevo en un momento.",
+    "sin_requisitos": "No hay ningún requisito aceptado para guardar.",
+    "documento_invalido": "No se pudo armar el documento con los requisitos aceptados.",
+    "firmas_sin_dato": "No se pudo confirmar con Omega si el URS está aprobado. No se guardó; probá de nuevo en unos minutos.",
+    "error_escritura": "No se pudo guardar el URS.",
 }
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."
 
@@ -705,3 +725,61 @@ class RedactorUrsRutas:
             return 400, {"ok": False, "campo": "texto", "reason": motivo,
                          "error": "El texto no cumple la forma pedida o trae cifras que no están en la fuente."}
         return None
+
+    # ── guardar ─────────────────────────────────────────────────────────────────────────────────────────────────
+    def _rur_guardar(self, pid, tid, user):
+        """POST .../trabajos/{id}/guardar {confirmo_total} -- arma el URS, lo pasa por el motor y lo escribe como borrador. Permisos:
+        los del redactor mas escribir_documentos. No necesita consentimiento (no sale nada al proveedor) pero si el interruptor."""
+        S = _S
+        db = S._get_db()
+        if not (self._rur_escritura(db, user, pid) and self._exigir(db, user, "escribir_documentos", pid)):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            self._descartar_cuerpo()
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not habilitado(S):
+            return self._rur_apagado(True)
+        if not self._rur_limite_edicion():
+            return
+        data = self._rur_cuerpo(("confirmo_total",))
+        if data is None:
+            return
+        total = data["confirmo_total"]
+        if isinstance(total, bool) or not isinstance(total, int) or not 0 <= total <= MAX_TOTAL_GUARDAR:
+            return self._send_json(400, {"ok": False, "campo": "confirmo_total", "error": "Falta la cantidad de requisitos que viste."})
+        ip = self._get_client_ip()
+        try:
+            if self._rur_trabajo(db, pid, tid) is None:
+                return
+
+            def leer_urs(d, p):
+                fila, err = S._doc_resolve(d, p, "URS", None)
+                if err:
+                    return {"ambiguo": True}
+                if fila is None:
+                    return None
+                contenido = S._doc_content(fila)
+                return {"rev": int(fila["rev"]), "contenido": contenido} if isinstance(contenido, dict) else {"ambiguo": True}
+
+            def datos_proyecto(d, p):
+                f = d.execute("SELECT system_name, cliente FROM projects WHERE id = ?", (p,)).fetchone()
+                return {"system_name": f["system_name"], "cliente": f["cliente"]} if f else {}
+
+            r = gu.guardar(
+                db, pid, tid, usuario, ip, confirmo_total=total, leer_documentos=S._docs_for_engine,
+                leer_fuentes=lambda d, p: leer_fuentes(S, d, p), leer_urs=leer_urs, datos_proyecto=datos_proyecto,
+                calcular_pack=lambda p, docs, para: S._llamar_motor("POST", "/coherence-pack",
+                                                                    {"projectId": p, "documents": docs, "generatingFor": para}),
+                analizar=S._call_analytics_analyze, diferencias=S._diff_new_issues,
+                escribir=lambda d, p, tipo, payload, expected_rev=None: S._doc_write(
+                    d, p, tipo, payload, code=None, expected_rev=expected_rev, username=usuario, ip=ip, source="api",
+                    requested_status="draft"),
+                auditar=lambda d, u, accion, p, texto: self._rur_auditar(d, user, p, accion, texto))
+            if not r["ok"]:
+                cuerpo = {k: v for k, v in r.items() if k != "status"}
+                cuerpo["error"] = MENSAJES_GUARDAR.get(r["reason"], MENSAJES_GUARDAR["error_escritura"])
+                return self._send_json(r["status"], cuerpo)
+            return self._send_json(200, {**r, "trabajo": resumen(alm.obtener(db, pid, tid))})
+        except Exception as e:
+            return self._rur_error_interno(db, e, "al guardar")

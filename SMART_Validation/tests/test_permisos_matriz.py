@@ -305,6 +305,8 @@ _f("R56r6", "GET", "re:_RE_RUR_PROPUESTA", "accion", _RU + "trabajos/" + "0" * 3
 _f("R56r7", "POST", "re:_RE_RUR_CANCELAR", "accion", _RU + "trabajos/" + "0" * 32 + "/cancelar", None, {}, esperado=_ESP_CONSENT)
 _f("R56r8", "POST", "re:_RE_RUR_REANUDAR", "accion", _RU + "trabajos/" + "0" * 32 + "/reanudar", None, {}, esperado=_ESP_CONSENT)
 _f("R56r9", "POST", "re:_RE_RUR_REVISION", "accion", _RU + "trabajos/" + "0" * 32 + "/revision", None, {}, esperado=_ESP_CONSENT)
+# Guardar el URS: los de redactar mas escribir_documentos (el analista y el auditor no); sin consentimiento (no sale nada al proveedor).
+_f("R56r10", "POST", "re:_RE_RUR_GUARDAR", "accion", _RU + "trabajos/" + "0" * 32 + "/guardar", None, {}, esperado=_ESP_CONSENT)
 # Tablero Excel: emitir_tablero (se decide antes de leer nada).
 _f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "emitir_tablero")
 _f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,
