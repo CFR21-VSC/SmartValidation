@@ -114,7 +114,7 @@ def test_reservas_vencidas_se_cierran_cobrando_la_reserva(db):
     al.cerrar_reserva(db, al.reservar(db, "P1", "t1", clave="b", reserva_usd=0.1, tope=5, usuario="adm", barridas=barridas),
                       estado="lista", costo_usd=0.1)
     assert barridas == [(r, 0.4)]
-    fila = db.execute("SELECT estado, costo_usd FROM redactor_urs_reservas WHERE id = ?", (r,)).fetchone()
+    fila = db.execute("SELECT estado, costo_usd FROM redactor_reservas WHERE id = ?", (r,)).fetchone()
     assert fila["estado"] == "fallida" and fila["costo_usd"] == 0.4
 
 
@@ -323,7 +323,7 @@ def test_borrar_proyecto_borra_las_tres_tablas(db):
     tid, ids = sembrar_propuestas(db, n=2)
     r = al.reservar(db, "P1", tid, clave="a", reserva_usd=0.1, tope=5, usuario="adm")
     al.cerrar_reserva(db, r, estado="lista", costo_usd=0.1)
-    tablas = ("redactor_urs_propuestas", "redactor_urs_reservas", "redactor_urs_trabajos")
+    tablas = ("redactor_items", "redactor_reservas", "redactor_trabajos")
     assert all(db.execute(f"SELECT COUNT(*) AS n FROM {t} WHERE project_id = ?", ("P1",)).fetchone()["n"] > 0 for t in tablas)
     for t in tablas:     # el mismo orden de server.py: hijas antes que el trabajo
         db.execute(f"DELETE FROM {t} WHERE project_id = ?", ("P1",))
@@ -334,8 +334,8 @@ def test_borrar_proyecto_borra_las_tres_tablas(db):
 def test_borrar_el_proyecto_arrastra_trabajos_y_propuestas_por_cascada(db):
     sembrar_propuestas(db, n=2)
     db.execute("DELETE FROM projects WHERE id = 'P1'")
-    assert db.execute("SELECT COUNT(*) AS n FROM redactor_urs_trabajos").fetchone()["n"] == 0
-    assert db.execute("SELECT COUNT(*) AS n FROM redactor_urs_propuestas").fetchone()["n"] == 0
+    assert db.execute("SELECT COUNT(*) AS n FROM redactor_trabajos").fetchone()["n"] == 0
+    assert db.execute("SELECT COUNT(*) AS n FROM redactor_items").fetchone()["n"] == 0
 
 
 def test_dos_creaciones_simultaneas_una_sola_gana(tmp_path):

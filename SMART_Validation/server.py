@@ -440,7 +440,8 @@ def _db_init():
     _ag_lector_lect.crear_tabla(db)  # lecturas de Reedi y reservas del tope de gasto (hija de documentos y proyectos)
     _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
     _mp_almacen.crear_tabla(db)      # MAPEADOR: revisiones del mapa y libro de turnos
-    _rur_almacen.crear_tablas(db)    # REDACTOR-URS: trabajos, propuestas y libro de reservas
+    _rur_almacen.crear_tablas(db)    # REDACTORES: trabajos, items y libro de reservas (genericos, con tipo)
+    _rur_almacen.migrar_desde_urs(db)   # copia lo de redactor_urs_* si hubiera (idempotente; antes de recuperar_al_arrancar)
     _ag_lector_lev.crear_tablas(db)  # REEDI-PANTALLA: levantamientos del manual, su texto mientras se puede continuar y las decisiones
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
@@ -5709,16 +5710,20 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
                                     ("manuales del lector", "lector_documentos"),
                                     ("revisiones del mapeador", "mapeador_revisiones"),   # MAPEADOR
                                     ("turnos del mapeador", "mapeador_turnos"),           # MAPEADOR
-                                    ("propuestas del redactor de URS", "redactor_urs_propuestas"),   # REDACTOR-URS (hijas antes del trabajo)
-                                    ("reservas del redactor de URS", "redactor_urs_reservas"),
-                                    ("trabajos del redactor de URS", "redactor_urs_trabajos"),
+                                    ("items de los redactores", "redactor_items"),   # REDACTORES (hijas antes del trabajo)
+                                    ("reservas de los redactores", "redactor_reservas"),
+                                    ("trabajos de los redactores", "redactor_trabajos"),
+                                    ("propuestas del redactor de URS (version anterior)", "redactor_urs_propuestas"),
+                                    ("reservas del redactor de URS (version anterior)", "redactor_urs_reservas"),
+                                    ("trabajos del redactor de URS (version anterior)", "redactor_urs_trabajos"),
                                     ("corridas de agentes", "agent_runs")):
                 if ((tabla.startswith("lector_levantamiento") and not _ag_lector_lev.tabla_disponible())   # REEDI-PANTALLA
                         or (tabla == "lector_documentos" and not _ag_lector_docs.tabla_disponible())
                         or (tabla == "lector_lecturas" and not _ag_lector_lect.tabla_disponible())
                         or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())
                         or (tabla.startswith("mapeador_") and not _mp_almacen.tabla_disponible())   # MAPEADOR
-                        or (tabla.startswith("redactor_urs_") and not _rur_almacen.tabla_disponible())):   # REDACTOR-URS
+                        or (tabla.startswith("redactor_") and not tabla.startswith("redactor_urs_") and not _rur_almacen.tabla_disponible())
+                        or (tabla.startswith("redactor_urs_") and not _rur_almacen.legado_disponible())):   # REDACTORES; las viejas solo si existen
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
                 # tabla viene de la tupla constante de arriba
                 conteo[etiqueta] = _contar(db, f"SELECT COUNT(*) AS n FROM {tabla} WHERE project_id=?", (proj_id,))

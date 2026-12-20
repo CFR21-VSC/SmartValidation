@@ -118,8 +118,9 @@ def _gasto_solo_del_libro_en_pruebas_unitarias(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _libro_del_redactor_solo_si_la_prueba_lo_crea(monkeypatch):
-    """Las pruebas unitarias arman bases minimas sin las tablas del redactor de URS: ahi el gasto compartido no las consulta.
-    Quien las crea (redactor_urs_almacen.crear_tablas) las enciende dentro de su propia prueba; al terminar se restituye."""
-    from agentes import redactor_urs_almacen
-    monkeypatch.setattr(redactor_urs_almacen, "_TABLA_OK", False)
+    """Las pruebas unitarias arman bases minimas sin las tablas de los redactores: ahi el gasto compartido no las consulta.
+    Quien las crea (redactor_base_almacen.crear_tablas) las enciende dentro de su propia prueba; al terminar se restituye."""
+    from agentes import redactor_base_almacen
+    monkeypatch.setattr(redactor_base_almacen, "_TABLA_OK", False)
+    monkeypatch.setattr(redactor_base_almacen, "_LEGADO_OK", False)
     yield

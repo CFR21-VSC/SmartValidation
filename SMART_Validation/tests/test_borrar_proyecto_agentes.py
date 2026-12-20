@@ -102,20 +102,19 @@ def test_borrar_el_proyecto_borra_las_tablas_del_redactor_de_urs(ent):
     sembrar_proyecto(ent.db, T, "Proyecto eeeeee")
     c = ent.con()
     try:
-        c.execute("INSERT INTO redactor_urs_trabajos (id, project_id, clave, huella_fuentes, modo, modelo, versiones_json, estado, plan_json, "
+        c.execute("INSERT INTO redactor_trabajos (id, project_id, clave, huella_fuentes, modo, modelo, versiones_json, estado, plan_json, "
                   "tandas_total, tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, progreso_json, descartados_json, "
                   "creado_por, creado_en, actualizado_en) VALUES ('t1', ?, 'k', 'h', 'nuevo', 'm', '{}', 'listo', '[]', 0, 0, 0, 0, 0, 0, "
                   "'[]', '{}', 'sup', 1.0, 1.0)", (T,))
-        c.execute("INSERT INTO redactor_urs_propuestas (id, trabajo_id, project_id, tanda, orden, clase, grupo, texto, origenes_json, "
-                  "tipo_propuesto, criticidad_propuesta, tema, nota_ref, estado) VALUES ('p1', 't1', ?, 'T01', 0, 'funcional', 'g', ?, '[]', "
-                  "'M', 'ALTO', 'ninguno', '', 'propuesto')", (T, MARCA))
-        c.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, creado_por, creado_en) "
+        c.execute("INSERT INTO redactor_items (id, trabajo_id, project_id, tipo, tanda, orden, clase, grupo, texto, origenes_json, "
+                  "campos_json, estado) VALUES ('p1', 't1', ?, 'URS', 'T01', 0, 'funcional', 'g', ?, '[]', '{}', 'propuesto')", (T, MARCA))
+        c.execute("INSERT INTO redactor_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, creado_por, creado_en) "
                   "VALUES ('r1', ?, 't1', 'k', 'lista', 0.1, 0.1, 'sup', 1.0)", (T,))
     finally:
         c.close()
     r = ent.llamar("sup", "DELETE", f"/api/projects/{T}")
     assert r.status_code == 200, r.text
-    for tabla in ("redactor_urs_trabajos", "redactor_urs_propuestas", "redactor_urs_reservas"):
+    for tabla in ("redactor_trabajos", "redactor_items", "redactor_reservas"):
         assert ent.n(f"SELECT COUNT(*) FROM {tabla} WHERE project_id=?", T) == 0
     det = ent.n("SELECT detail FROM audit_events WHERE action='project_delete' ORDER BY id DESC LIMIT 1")
     assert MARCA not in det

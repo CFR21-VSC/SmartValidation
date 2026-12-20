@@ -1,0 +1,100 @@
+"""El almacen comun de los redactores contra PostgreSQL de verdad (indices por (proyecto, tipo), reserva unica, migracion desde redactor_urs_*).
+
+Se saltea si no esta SV_PG_PRUEBA_URL (Postgres local DESCARTABLE; solo 127.0.0.1/localhost). Crea su propia base y la borra."""
+import os
+import sys
+import threading
+import uuid
+from urllib.parse import urlparse
+
+import pytest
+
+URL = os.environ.get("SV_PG_PRUEBA_URL", "").strip()
+pytestmark = pytest.mark.skipif(not URL, reason="SV_PG_PRUEBA_URL no definida (Postgres de prueba descartable)")
+if URL and (urlparse(URL).hostname or "") not in ("127.0.0.1", "localhost"):
+    pytest.exit("SV_PG_PRUEBA_URL no apunta a 127.0.0.1/localhost", returncode=2)
+psycopg2 = pytest.importorskip("psycopg2") if URL else None
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agentes import redactor_base_almacen as ba  # noqa: E402
+
+KW = dict(clave="k" * 64, huella_fuentes="h" * 64, modo="nuevo", base_rev=None, modelo="m", versiones={}, plan=[{"id": "T01"}],
+          estimado_usd=0.1, techo_usd=1.0, usuario="adm")
+
+
+class Pg:
+    def __init__(self, url):
+        import psycopg2.extras
+        self.raw = psycopg2.connect(url, sslmode="disable", connect_timeout=10)
+        self.raw.autocommit = True
+        self._f = psycopg2.extras.RealDictCursor
+
+    def execute(self, sql, params=()):
+        cur = self.raw.cursor(cursor_factory=self._f)
+        cur.execute(sql.replace("?", "%s"), params)
+        return cur
+
+    def close(self):
+        self.raw.close()
+
+
+@pytest.fixture
+def base(monkeypatch):
+    from agentes import lector_lecturas, mapeador_almacen
+    monkeypatch.setattr(lector_lecturas, "_TABLA_OK", False)      # base minima: solo el libro del redactor
+    monkeypatch.setattr(mapeador_almacen, "_TABLA_OK", False)
+    nombre = "sv_rba_" + uuid.uuid4().hex[:10]
+    admin = psycopg2.connect(URL, sslmode="disable")
+    admin.autocommit = True
+    admin.cursor().execute(f"CREATE DATABASE {nombre}")
+    p = urlparse(URL)
+    url = p._replace(path="/" + nombre).geturl()
+    c = Pg(url)
+    c.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at DOUBLE PRECISION)")
+    c.execute("INSERT INTO projects VALUES ('P1', 1.0)")
+    c.execute("CREATE TABLE agent_runs (id TEXT PRIMARY KEY, project_id TEXT, costo_usd DOUBLE PRECISION)")
+    for sentencia in ba._DDL.replace(" REAL", " DOUBLE PRECISION").split(";"):
+        if sentencia.strip():
+            c.execute(sentencia)
+    ba._TABLA_OK = True
+    yield url
+    c.close()
+    admin.cursor().execute(f"DROP DATABASE IF EXISTS {nombre} WITH (FORCE)")
+    admin.close()
+
+
+def test_indices_unicos_por_proyecto_y_tipo_y_reserva_en_curso(base):
+    c = Pg(base)
+    u = ba.crear(c, "P1", tipo="URS", **KW)
+    h = ba.crear(c, "P1", tipo="HLRA", **{**KW, "clave": "otra"})
+    with pytest.raises(ba.ErrorRedactor) as e:
+        ba.crear(c, "P1", tipo="URS", **{**KW, "clave": "tercera"})
+    assert e.value.razon == "trabajo_en_curso"
+    ba.reservar(c, "P1", u, clave="a", reserva_usd=0.2, tope=5.0, usuario="adm")
+    with pytest.raises(ba.ErrorRedactor) as e:
+        ba.reservar(c, "P1", h, clave="b", reserva_usd=0.2, tope=5.0, usuario="adm")
+    assert e.value.razon == "reserva_en_curso"
+    c.close()
+
+
+def test_migracion_dos_veces_y_flujo_generico(base):
+    c = Pg(base)
+    for sentencia in ba.DDL_LEGADO_URS.replace(" REAL", " DOUBLE PRECISION").split(";"):
+        if sentencia.strip():
+            c.execute(sentencia)
+    c.execute("INSERT INTO redactor_urs_trabajos (id, project_id, clave, huella_fuentes, modo, modelo, versiones_json, estado, plan_json, "
+              "tandas_total, tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, progreso_json, descartados_json, creado_por, "
+              "creado_en, actualizado_en) VALUES ('a', 'P1', 'k', 'h', 'nuevo', 'm', '{}', 'listo', '[]', 1, 1, 0.1, 1.0, 0, 0, '[]', '{}', "
+              "'adm', 1.0, 1.0)")
+    c.execute("INSERT INTO redactor_urs_propuestas (id, trabajo_id, project_id, tanda, orden, clase, grupo, texto, origenes_json, "
+              "tipo_propuesto, criticidad_propuesta, tema, nota_ref, estado, tipo_confirmado, criticidad_confirmada, decidido_en) "
+              "VALUES ('b', 'a', 'P1', 'T01', 0, 'funcional', 'g', 'texto', '[]', 'M', 'ALTO', 'ninguno', '', 'aceptado', 'M', 'ALTO', 5.5)")
+    c.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, creado_por, creado_en) "
+              "VALUES ('c', 'P1', 'a', 'x', 'fallida', 0.3, 0.3, 'adm', 1.0)")
+    assert ba.migrar_desde_urs(c) == {"trabajos": 1, "items": 1, "reservas": 1}
+    assert ba.migrar_desde_urs(c) == {"trabajos": 0, "items": 0, "reservas": 0}
+    assert ba.legado_disponible() is True
+    (it,) = ba.filas_de(c, "a")
+    assert it["confirmado"] == {"tipo": "M", "criticidad": "ALTO"} and it["decidido_en"] == 5.5
+    assert ba.gasto(c, "P1")["gastado_usd"] == pytest.approx(0.3)
+    c.close()

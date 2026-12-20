@@ -134,11 +134,11 @@ def test_la_cadena_vacia_del_modelo_vale_como_no_aplica():
 def test_suma_el_libro_del_redactor_de_urs(db):
     from agentes import redactor_urs_almacen as ra
     ra.crear_tablas(db)
-    db.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, creado_por, creado_en) "
+    db.execute("INSERT INTO redactor_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, creado_por, creado_en) "
                "VALUES ('r1', 'p1', 't', 'k1', 'fallida', 0.3, 0.3, 'u', 1.0)")                       # sin corrida: cuenta
-    db.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, corrida_id, creado_por, creado_en) "
+    db.execute("INSERT INTO redactor_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, corrida_id, creado_por, creado_en) "
                "VALUES ('r2', 'p1', 't', 'k2', 'lista', 0.5, 0.5, 'a', 'u', 1.0)")                    # con corrida: ya esta en agent_runs
-    db.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, creado_por, creado_en) "
+    db.execute("INSERT INTO redactor_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, creado_por, creado_en) "
                "VALUES ('r3', 'p1', 't', 'k3', 'en_curso', 0.4, 'u', 1.0)")
     g = gasto_proyecto.gasto_total(db, "p1")
     assert g["gastado_usd"] == pytest.approx(0.3) and g["reservado_usd"] == pytest.approx(0.4)

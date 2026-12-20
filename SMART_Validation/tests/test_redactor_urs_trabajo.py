@@ -98,7 +98,7 @@ class Mundo:
         if self._cancelar_tras == n:
             al.pedir_cancelacion(self.db, P, self.tid)
         if self._robar_tras == n:
-            self.con.execute("UPDATE redactor_urs_trabajos SET duenio = 'otro' WHERE id = ?", (self.tid,))
+            self.con.execute("UPDATE redactor_trabajos SET duenio = 'otro' WHERE id = ?", (self.tid,))
 
     def leer_fuentes(self, db, pid):
         v = self.huellas.pop(0) if self.huellas else ""
@@ -128,13 +128,13 @@ class Mundo:
 
     def reservas_por_tanda(self):
         out = {}
-        for f in self.con.execute("SELECT clave FROM redactor_urs_reservas").fetchall():
+        for f in self.con.execute("SELECT clave FROM redactor_reservas").fetchall():
             tanda = f["clave"].split(":")[1]
             out[tanda] = out.get(tanda, 0) + 1
         return out
 
     def reserva_cerrada_cobrada_entera(self):
-        f = self.con.execute("SELECT estado, reserva_usd, costo_usd FROM redactor_urs_reservas").fetchone()
+        f = self.con.execute("SELECT estado, reserva_usd, costo_usd FROM redactor_reservas").fetchone()
         return f["estado"] == "fallida" and abs(f["costo_usd"] - f["reserva_usd"]) < 1e-9
 
 
@@ -219,7 +219,7 @@ def test_error_del_proveedor_cobra_la_reserva_si_no_hay_costo(tmp):
 def test_error_con_costo_cobra_solo_lo_real(tmp):
     m = Mundo(tmp, [{"_error": "limite", "tokens_entrada": 1000, "tokens_salida": 100}])
     m.t.ejecutar(m.crear_en_curso())
-    f = m.con.execute("SELECT costo_usd, reserva_usd FROM redactor_urs_reservas").fetchone()
+    f = m.con.execute("SELECT costo_usd, reserva_usd FROM redactor_reservas").fetchone()
     assert 0 < f["costo_usd"] < f["reserva_usd"] * 0.1
 
 
@@ -250,7 +250,7 @@ def test_corrida_registrada_con_huella_y_tamano_sin_texto(tmp):
     fila = m.con.execute("SELECT entrada_sha256, entrada_chars, salida_json, agente FROM agent_runs WHERE agente = 'redactor_urs'").fetchone()
     assert fila["agente"] == "redactor_urs" and len(fila["entrada_sha256"]) == 64 and fila["entrada_chars"] > 0
     assert TEXTO_DEL_REQUISITO not in (fila["salida_json"] or "") and "requisitos" in json.loads(fila["salida_json"])
-    r = m.con.execute("SELECT corrida_id, estado FROM redactor_urs_reservas").fetchone()
+    r = m.con.execute("SELECT corrida_id, estado FROM redactor_reservas").fetchone()
     assert r["estado"] == "lista" and r["corrida_id"]
 
 
@@ -285,7 +285,7 @@ def test_recuperar_cola_en_curso_con_mi_token_se_cierra(tmp):
     assert m.t.procesar_cola() == 0                  # el resto se cierra al arrancar la vuelta
     t = al.obtener(m.db, P, tid)
     assert t["estado"] == "error" and t["error_codigo"] == "interno"
-    f = m.con.execute("SELECT estado, costo_usd FROM redactor_urs_reservas WHERE id = ?", (r,)).fetchone()
+    f = m.con.execute("SELECT estado, costo_usd FROM redactor_reservas WHERE id = ?", (r,)).fetchone()
     assert f["estado"] == "fallida" and f["costo_usd"] == 0.3
 
 

@@ -16,7 +16,7 @@ if URL and (urlparse(URL).hostname or "") not in ("127.0.0.1", "localhost"):
 psycopg2 = pytest.importorskip("psycopg2") if URL else None
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agentes import redactor_urs_almacen as al  # noqa: E402
+from agentes import redactor_base_almacen as ba, redactor_urs_almacen as al  # noqa: E402
 
 KW = dict(clave="k" * 64, huella_fuentes="h" * 64, modo="nuevo", base_rev=None, modelo="m", versiones={}, plan=[{"id": "T01"}],
           estimado_usd=0.1, techo_usd=1.0, usuario="adm")
@@ -53,10 +53,10 @@ def base(monkeypatch):
     c.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at DOUBLE PRECISION)")
     c.execute("INSERT INTO projects VALUES ('P1', 1.0)")
     c.execute("CREATE TABLE agent_runs (id TEXT PRIMARY KEY, project_id TEXT, costo_usd DOUBLE PRECISION)")
-    for sentencia in al._DDL.replace(" REAL", " DOUBLE PRECISION").split(";"):
+    for sentencia in ba._DDL.replace(" REAL", " DOUBLE PRECISION").split(";"):
         if sentencia.strip():
             c.execute(sentencia)
-    al._TABLA_OK = True
+    ba._TABLA_OK = True
     yield url
     c.close()
     admin.cursor().execute(f"DROP DATABASE IF EXISTS {nombre} WITH (FORCE)")

@@ -195,7 +195,7 @@ def esperar(s, pid, tid, finales=("listo", "parcial", "tope", "error", "cancelad
 
 
 def n_trabajos(s, pid):
-    return sql(s, "SELECT COUNT(*) AS n FROM redactor_urs_trabajos WHERE project_id = ?", (pid,))[0]["n"]
+    return sql(s, "SELECT COUNT(*) AS n FROM redactor_trabajos WHERE project_id = ?", (pid,))[0]["n"]
 
 
 # ------------------------------------------------------------------ interruptor y consentimiento
@@ -336,7 +336,7 @@ def test_doble_post_con_el_mismo_maximo_una_sola_reserva(srv):
     assert a.status_code == 202 and (b.status_code, b.json().get("reason")) in ((409, "trabajo_en_curso"), (200, None))
     assert n_trabajos(srv, pid) == 1
     esperar(srv, pid, a.json()["trabajo"]["id"])
-    assert sql(srv, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"] == 3
+    assert sql(srv, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE project_id = ?", (pid,))[0]["n"] == 3
 
 
 def test_revision_edita_con_verificacion_de_cifras(srv):
@@ -414,7 +414,7 @@ def test_reanudar_sin_consentimiento_403_y_cero_reservas_nuevas(srv_parcial):
     pid = proyecto_listo(srv_parcial)
     tid = crear(srv_parcial, pid).json()["trabajo"]["id"]
     assert esperar(srv_parcial, pid, tid)["estado"] == "parcial"
-    reservas = sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"]
+    reservas = sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE project_id = ?", (pid,))[0]["n"]
     con = sqlite3.connect(srv_parcial.db_path)
     con.execute("UPDATE projects SET ia_consent_version = NULL WHERE id = ?", (pid,))
     con.commit()
@@ -422,8 +422,8 @@ def test_reanudar_sin_consentimiento_403_y_cero_reservas_nuevas(srv_parcial):
     for cuerpo in ({}, {"confirmo_maximo_usd": 1.0}):
         rr = pedir(srv_parcial, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/reanudar"), json=cuerpo)
         assert rr.status_code == 403 and rr.json()["reason"] == "sin_consentimiento"
-    assert sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"] == reservas
-    assert sql(srv_parcial, "SELECT estado FROM redactor_urs_trabajos WHERE id = ?", (tid,))[0]["estado"] == "parcial"
+    assert sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE project_id = ?", (pid,))[0]["n"] == reservas
+    assert sql(srv_parcial, "SELECT estado FROM redactor_trabajos WHERE id = ?", (tid,))[0]["estado"] == "parcial"
 
 
 def test_cancelar_en_cola_y_reanudar_cancelado_no_continua(srv):
@@ -448,7 +448,7 @@ def test_resumen_no_trae_texto_y_los_errores_son_cerrados():
 
 
 def test_el_servidor_con_la_tabla_ausente_responde_503_sin_500(monkeypatch):
-    from agentes import redactor_urs_almacen as al
+    from agentes import redactor_base_almacen as al
 
     class S:
         class config:
@@ -587,15 +587,15 @@ def test_reanudar_en_modo_agregar_con_el_urs_cambiado_409_urs_cambio(srv_parcial
     pid = proyecto_listo(srv_parcial)
     tid = crear(srv_parcial, pid).json()["trabajo"]["id"]
     assert esperar(srv_parcial, pid, tid)["estado"] == "parcial"
-    n0 = sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"]
+    n0 = sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE project_id = ?", (pid,))[0]["n"]
     con = sqlite3.connect(srv_parcial.db_path)
     con.execute("UPDATE documents SET rev = rev + 1 WHERE project_id = ? AND doc_type = 'URS'", (pid,))
     con.commit()
     con.close()
     r = pedir(srv_parcial, "adm_a", "POST", ruta(pid, f"trabajos/{tid}/reanudar"), json={"confirmo_maximo_usd": 1.0})
     assert r.status_code == 409 and r.json()["reason"] == "urs_cambio", r.text
-    assert sql(srv_parcial, "SELECT estado FROM redactor_urs_trabajos WHERE id = ?", (tid,))[0]["estado"] == "parcial"
-    assert sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_urs_reservas WHERE project_id = ?", (pid,))[0]["n"] == n0
+    assert sql(srv_parcial, "SELECT estado FROM redactor_trabajos WHERE id = ?", (tid,))[0]["estado"] == "parcial"
+    assert sql(srv_parcial, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE project_id = ?", (pid,))[0]["n"] == n0
 
 
 # ------------------------------------------------------------------ limite por minuto y cuerpo descartado (M-6, M-7)
