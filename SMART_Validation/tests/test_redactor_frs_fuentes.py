@@ -163,3 +163,14 @@ def test_no_muta_los_documentos_del_motor():
     antes = copy.deepcopy(d)
     reunir(mundo_frs_ok(), d)
     assert d == antes
+
+
+def test_nombre_del_sistema_sale_de_la_ficha_si_el_proyecto_no_lo_trae():
+    from ficha import almacen as fa
+    m = mundo_frs_ok()
+    m.con.execute("UPDATE projects SET system_name = NULL WHERE id = ?", (P,))
+    actual = fa.leer_actual(m.db, P)
+    datos = copy.deepcopy(actual["datos"])
+    datos.setdefault("areas", {}).setdefault("identificacion", {})["nombre_sistema"] = {"valor": "LIMS Ficha", "origen": {"tipo": "declarado"}}
+    fa.guardar(m.db, P, actual["rev"], datos, motivo=None, autor="adm", campos_cambiados=[])
+    assert reunir(m)["paquete"]["sistema"]["nombre"] == "LIMS Ficha"

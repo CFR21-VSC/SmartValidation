@@ -116,6 +116,11 @@ def _ficha_valor(datos, area: str, campo: str) -> str:
     return " ".join(v.split())[:200] if isinstance(v, str) and v.strip() else ""
 
 
+def nombre_sistema(datos_proyecto: dict, datos_ficha) -> str:
+    """El nombre del sistema: el del proyecto si lo trae y, si no, el de la ficha (identificacion.nombre_sistema); «» si ninguno."""
+    return datos_proyecto.get("system_name") or _ficha_valor(datos_ficha, "identificacion", "nombre_sistema")
+
+
 def ficha_para_hlra(datos) -> dict:
     """Extracto de la ficha propio del HLRA (el del URS no se toca): identificacion, proveedor, instalacion, IA, estado de validacion, roles,
     interfaces y los procesos. Sin nombres de personas ni campos vacios. {} si no hay nada."""
@@ -207,7 +212,7 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     if faltantes:
         return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
     datos = _datos_proyecto(db, project_id)
-    sistema = {"nombre": datos.get("system_name", ""), "version": _ficha_valor(datos_ficha, "identificacion", "version_sistema"),
+    sistema = {"nombre": nombre_sistema(datos, datos_ficha), "version": _ficha_valor(datos_ficha, "identificacion", "version_sistema"),
                "cliente": datos.get("cliente", ""), "proveedor": _ficha_valor(datos_ficha, "proveedor", "razon_social"),
                "codigo": codigo_de(project_id), "dueno_proceso": _ficha_valor(datos_ficha, "responsables", "dueno_proceso")}
     paquete = {"sistema": sistema, "descripcion": " ".join(descripcion.split()), "gamp": gamp, "arbol": arbol, "ficha": ficha,

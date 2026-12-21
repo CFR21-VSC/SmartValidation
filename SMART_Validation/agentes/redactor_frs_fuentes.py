@@ -114,7 +114,7 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     if faltantes:
         return {"ok": False, "faltantes": faltantes, "avisos": avisos, "detalle": detalle, "paquete": None}
     datos = fh._datos_proyecto(db, project_id)
-    sistema = {"nombre": datos.get("system_name", ""), "cliente": datos.get("cliente", ""),
+    sistema = {"nombre": fh.nombre_sistema(datos, datos_ficha), "cliente": datos.get("cliente", ""),
                "version": fh._ficha_valor(datos_ficha, "identificacion", "version_sistema"),
                "proveedor": fh._ficha_valor(datos_ficha, "proveedor", "razon_social"), "codigo": codigo_de(urs["codigo"], project_id)}
     paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "documentos": documentos, "mapa": mapa or {"pasos": []}, "ficha": ficha,

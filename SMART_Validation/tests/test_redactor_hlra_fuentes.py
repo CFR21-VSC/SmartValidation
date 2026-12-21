@@ -244,3 +244,17 @@ def test_arbol_sin_dato_no_se_muestra_y_texto_corto():
     a = reunir(m)["paquete"]["arbol"]
     respuestas = [x["respuesta"] for x in a["preguntas"]]
     assert "Software comercial" in respuestas and not any(len(r) > 120 for r in respuestas)
+
+
+def test_nombre_del_sistema_sale_de_la_ficha_si_el_proyecto_no_lo_trae():
+    """Regresion de la corrida real: projects.system_name vacio y el nombre solo en la ficha dejaba «Nombre Comercial» en «—»."""
+    from ficha import almacen as fa
+    m = mundo_hlra_ok()
+    m.con.execute("UPDATE projects SET system_name = NULL WHERE id = ?", (P,))
+    f = {"esquema": 1, "areas": {"identificacion": {"nombre_sistema": {"valor": "LIMS Ficha", "origen": {"tipo": "declarado"}}}},
+         "listas": {}, "descartes": {}}
+    actual = fa.leer_actual(m.db, P)
+    fa.guardar(m.db, P, actual["rev"], f, motivo=None, autor="adm", campos_cambiados=[])
+    assert reunir(m)["paquete"]["sistema"]["nombre"] == "LIMS Ficha"
+    m.con.execute("UPDATE projects SET system_name = 'Del Proyecto' WHERE id = ?", (P,))
+    assert reunir(m)["paquete"]["sistema"]["nombre"] == "Del Proyecto"
