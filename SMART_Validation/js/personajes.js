@@ -1,11 +1,11 @@
-// Personajes de los agentes (Gampi, Reedi, Mapi). UNA sola fuente para las dos interfaces:
+// Personajes de los agentes (Gampi, Reedi, Mapi, Requi, Riski). UNA sola fuente para las dos interfaces:
 //  - los dibujos son archivos estaticos en img/personajes/ (un .svg completo y otro compacto por agente);
 //  - este archivo arma el elemento y lo expone como global (`window.Personajes`, pagina clasica) y como
 //    `module.exports` (pruebas). El marco nuevo (ui/, modulos ES) lo carga con `import '/js/personajes.js'` y usa el global.
 // Sin innerHTML ni estilos en linea (CSP): el tamano sale de las clases de css/personajes.css.
 (function (raiz) {
     'use strict';
-    var AGENTES = { gampi: 'Gampi', reedi: 'Reedi', mapi: 'Mapi' };
+    var AGENTES = { gampi: 'Gampi', reedi: 'Reedi', mapi: 'Mapi', requi: 'Requi', riski: 'Riski' };
     // chico: encabezado plegado (usa la variante compacta); mediano: junto a la conversacion; grande: estados vacios.
     var TAMANOS = { chico: { px: 36, archivo: '-chico' }, mediano: { px: 88, archivo: '' }, grande: { px: 160, archivo: '' } };
 

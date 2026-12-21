@@ -15,8 +15,8 @@ function nodo(tag) {
 global.document = { createElement: nodo };
 const P = require(path.join(SRV, 'js', 'personajes.js'));
 
-const IDS = ['gampi', 'reedi', 'mapi'], TAMS = ['chico', 'mediano', 'grande'];
-const NOMBRES = { gampi: 'Gampi', reedi: 'Reedi', mapi: 'Mapi' };
+const IDS = ['gampi', 'reedi', 'mapi', 'requi', 'riski'], TAMS = ['chico', 'mediano', 'grande'];
+const NOMBRES = { gampi: 'Gampi', reedi: 'Reedi', mapi: 'Mapi', requi: 'Requi', riski: 'Riski' };
 for (const id of IDS) for (const t of TAMS) {
   const c = P.crear(id, t), img = c.children[0];
   const archivo = path.join(SRV, 'img', 'personajes', path.basename(img.src));

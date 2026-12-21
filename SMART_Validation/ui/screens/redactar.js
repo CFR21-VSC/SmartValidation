@@ -3,6 +3,7 @@
 // sale de lo que manda el servidor y de la tabla de ui/redactar-logica.js; acá no hay ramas por tipo.
 // Todo dato del servidor entra como nodo de texto. Lo que se ve de permisos y estado solo se muestra: el servidor decide cada paso.
 // Nada del texto de los documentos se guarda en el navegador (ni almacenamiento, ni URL, ni consola): vive solo en la memoria de la página.
+import '/js/personajes.js';   // el mismo código de los personajes que usan las otras pantallas (define window.Personajes)
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { abrirDialogo } from '../dialogo.js';
@@ -11,7 +12,7 @@ import {
   PASOS, ROTULO_PASO, TEXTO_MIN, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, descriptorDe, unidadDe, rotuloClase, estadoDeDocumento, avisosDeEstado, avisoDeDocumento,
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
-  estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA
+  estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -369,14 +370,21 @@ export async function renderRedactar(ctx) {
         const e = estadoDeDocumento(d);
         const avisos = avisosDeEstado(d);
         const activo = d.tipo === S.tipo;
+        const pj = personaje(d.tipo, 'chico');
         return el('li', null, el('button', { type: 'button', class: 'sv-redactar-doc' + (activo ? ' sv-redactar-doc--activo' : '') + (e.ofrece ? '' : ' sv-redactar-doc--apagado'),
           'aria-pressed': activo ? 'true' : 'false', disabled: !e.ofrece, dataset: { doc: d.tipo }, on: { click: () => elegir(d.tipo) } },
-        el('span', { class: 'sv-redactar-doc__nombre' }, ROTULO_DOC[d.tipo] || d.tipo),
+        el('span', { class: 'sv-redactar-doc__cab' }, pj, el('span', { class: 'sv-redactar-doc__nombre' }, ROTULO_DOC[d.tipo] || d.tipo)),
         el('span', { class: 'sv-redactar-doc__titulo' }, NOMBRE_DOC[d.tipo] || ''),
         el('span', { class: 'sv-pildora sv-pildora--' + e.clase }, e.etiqueta),
         e.motivo ? el('span', { class: 'sv-redactar-doc__nota sv-sub' }, e.motivo) : null,
         ...avisos.map((a) => el('span', { class: 'sv-redactar-doc__nota sv-redactar-doc__aviso' }, a))));
       }))));
+  }
+
+  // Quién redacta el documento (decorativo: el nombre del documento ya está al lado en texto). Sin el dibujo la pantalla se ve igual.
+  function personaje(t, tamano, pensando) {
+    const id = personajeDe(t);
+    return id && window.Personajes ? window.Personajes.crear(id, tamano, { decorativo: true, pensando: !!pensando }) : null;
   }
 
   function pintarError(e) {
@@ -394,13 +402,19 @@ export async function renderRedactar(ctx) {
     const f = F();
     if (!S.tipo) cuerpo.appendChild(el('p', { class: 'sv-sub', role: 'status' }, S.docs.length ? 'Elegí un documento para empezar.' : 'No hay ningún documento para redactar en este servidor.'));
     else if (f.cargando) cuerpo.appendChild(el('p', { class: 'sv-sub', role: 'status' }, 'Cargando…'));
-    else cuerpo.append(...[pasos(), f.guardado ? panelGuardado() : null, panelRequisitos(), panelEstimar(), panelAvance(), panelRevision()].filter(Boolean));
+    else cuerpo.append(...[encabezadoDoc(), pasos(), f.guardado ? panelGuardado() : null, panelRequisitos(), panelEstimar(), panelAvance(), panelRevision()].filter(Boolean));
     if (S.foco) {
       const n = cuerpo.querySelector('[data-foco="' + S.foco.replace(/[^A-Za-z0-9_-]/g, '') + '"]');
       if (n) n.focus({ preventScroll: true });
       S.foco = null;
     }
     if (area) area.scrollTop = y;
+  }
+
+  function encabezadoDoc() {
+    const pj = personaje(S.tipo, 'mediano', S.ocupado || (F().trabajo && intervaloDeConsulta(F().trabajo) !== null));
+    if (!pj) return null;
+    return el('div', { class: 'sv-redactar-encabezado' }, pj, el('h2', { class: 'sv-redactor__subtitulo' }, (ROTULO_DOC[S.tipo] || '') + ' · ' + (NOMBRE_DOC[S.tipo] || '')));
   }
 
   function pasoActual() {

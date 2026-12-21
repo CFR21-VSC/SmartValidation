@@ -78,3 +78,8 @@
 .sv-redactar-doc-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sv-e-3); margin: var(--sv-e-3) 0; }
 .sv-redactar-doc-nota { margin: var(--sv-e-1) 0 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .sv-redactar-doc { width: 100%; } }
+
+/* Personajes de quienes redactan (css/personajes.css pone el tamaño) */
+.sv-redactar-doc__cab { display: flex; align-items: center; gap: var(--sv-e-2); }
+.sv-redactar-encabezado { display: flex; align-items: center; gap: 44px; }
+.sv-redactar-encabezado .sv-redactor__subtitulo { margin: 0; }
