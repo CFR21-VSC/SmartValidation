@@ -71,7 +71,7 @@ for (const f of fs.readdirSync(FIXTURES).filter((x) => x.endsWith('.json')).sort
   const d = JSON.parse(fs.readFileSync(path.join(FIXTURES, f), 'utf8'));
   if (d && d.type && Array.isArray(d.secciones)) casos.push([f, d]);
 }
-for (const [arg, def] of [[2, 'sv_urs_numeracion.json'], [3, 'sv_hlra_numeracion.json']]) {
+for (const [arg, def] of [[2, 'sv_urs_numeracion.json'], [3, 'sv_hlra_numeracion.json'], [4, 'sv_frs_numeracion.json']]) {
   const ruta = process.argv[arg] || path.join(os.tmpdir(), def);
   if (!fs.existsSync(ruta)) { console.log('AVISO: no esta ' + ruta + ' (lo genera tests/test_redactor_numeracion_documentos.py): se omiten esos documentos'); continue; }
   for (const [n, d] of Object.entries(JSON.parse(fs.readFileSync(ruta, 'utf8')))) casos.push([def.replace('sv_', '').replace('_numeracion.json', '') + ':' + n, d]);

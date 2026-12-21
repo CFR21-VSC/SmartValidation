@@ -2,7 +2,7 @@
 // la copia de Omega, para cada fixture de tests/fixtures/ y los URS y HLRA armados por los redactores (carpeta temporal; los genera
 // tests/test_redactor_numeracion_documentos.py). Aplica ademas el filtro que review.html de Omega usa al guardar (quita document/package/
 // controlCambios/matrizAprobaciones si el original no los traia). Sin servidor: scripts en una pagina en blanco. Un solo Chromium, se cierra siempre.
-// Uso: node tests/ui/omega-editor-ida-vuelta.e2e.cjs [urs.json] [hlra.json]
+// Uso: node tests/ui/omega-editor-ida-vuelta.e2e.cjs [urs.json] [hlra.json] [frs.json]
 const fs = require('fs'), os = require('os'), path = require('path');
 const N = require('./_numeracion.cjs');
 const { chromium } = require(path.resolve(__dirname, '..', '_playwright.cjs'));
@@ -12,7 +12,7 @@ for (const f of fs.readdirSync(FIX).filter((x) => x.endsWith('.json')).sort()) {
   const d = JSON.parse(fs.readFileSync(path.join(FIX, f), 'utf8'));
   if (d && d.type && Array.isArray(d.secciones)) casos.push([f, d]);
 }
-for (const [arg, def, pre] of [[2, 'sv_urs_numeracion.json', 'urs:'], [3, 'sv_hlra_numeracion.json', 'hlra:']]) {
+for (const [arg, def, pre] of [[2, 'sv_urs_numeracion.json', 'urs:'], [3, 'sv_hlra_numeracion.json', 'hlra:'], [4, 'sv_frs_numeracion.json', 'frs:']]) {
   const ruta = process.argv[arg] || path.join(os.tmpdir(), def);
   if (!fs.existsSync(ruta)) { console.log('AVISO: no esta ' + ruta); continue; }
   for (const [n, d] of Object.entries(JSON.parse(fs.readFileSync(ruta, 'utf8')))) casos.push([pre + n, d]);

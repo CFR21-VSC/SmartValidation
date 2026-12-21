@@ -12,7 +12,9 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) f
 const rutaUrs = process.argv[2] || path.join(os.tmpdir(), 'sv_urs_numeracion.json');
 const rutaHlra = process.argv[3] || path.join(os.tmpdir(), 'sv_hlra_numeracion.json');
 const urs = JSON.parse(fs.readFileSync(rutaUrs, 'utf8')).gamp4_completo;
+const rutaFrs = process.argv[4] || path.join(os.tmpdir(), 'sv_frs_numeracion.json');
 const hlra = JSON.parse(fs.readFileSync(rutaHlra, 'utf8')).tres_brechas;
+const frs = JSON.parse(fs.readFileSync(rutaFrs, 'utf8')).gamp4_completo;
 const T0 = Math.floor(Date.now() / 1000) - 86400;
 
 (async () => {
@@ -27,7 +29,8 @@ const T0 = Math.floor(Date.now() / 1000) - 86400;
     await fetch(base + '/api/projects/' + id + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ snapshot: snap, projectName: 'Proyecto de prueba', baseRev: 0 }) });
     A.sembrar(s1.dbPath, { projects: [], docs: [
       { p: id, t: 'HLRA', code: hlra.document.code, title: hlra.document.titleEs, rev: 1, at: T0 - 2000, json: hlra },
-      { p: id, t: 'URS', code: urs.document.code, title: urs.document.titleEs, rev: 1, at: T0 - 1000, json: urs }] });
+      { p: id, t: 'URS', code: urs.document.code, title: urs.document.titleEs, rev: 1, at: T0 - 1000, json: urs },
+      { p: id, t: 'FRS', code: frs.document.code, title: frs.document.titleEs, rev: 1, at: T0, json: frs }] });
 
     browser = await A.chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -38,9 +41,9 @@ const T0 = Math.floor(Date.now() / 1000) - 86400;
     const marco = () => p.frames().find((f) => f !== p.mainFrame());
     await p.goto(base + '/#proyecto/' + id + '/documentos', { waitUntil: 'domcontentloaded' });
     await p.locator('table.sv-tabla tbody tr').first().waitFor({ timeout: 15000 });
-    ok(await p.locator('table.sv-tabla tbody tr').count() === 2, '(lista) la pantalla Documentos muestra los 2 documentos armados por los redactores');
+    ok(await p.locator('table.sv-tabla tbody tr').count() === 3, '(lista) la pantalla Documentos muestra los 3 documentos armados por los redactores');
 
-    for (const [doc, tipo] of [[urs, 'URS'], [hlra, 'HLRA']]) {
+    for (const [doc, tipo] of [[urs, 'URS'], [hlra, 'HLRA'], [frs, 'FRS']]) {
       const codigo = doc.document.code;
       await fila(codigo).getByRole('button', { name: 'Abrir' }).click();
       await marco() || await p.waitForFunction(() => document.querySelector('iframe'), null, { timeout: 60000 });

@@ -6,7 +6,7 @@ const VSDIR = path.join(__dirname, '..', '..', 'js', 'validation-suite');
 // Omega (la Suite de Firmas) trae su propia copia del renderer: tambien se prueba el documento contra ella.
 const VSDIR_OMEGA = path.join(__dirname, '..', '..', 'suite-revision-firmas', 'static', 'js', 'validation-suite');
 const ARCHIVOS = ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/_iq-shared.js',
-  'templates/urs.js', 'templates/hlra.js', 'core/document-validator.js', 'core/tracer.js'];
+  'templates/urs.js', 'templates/hlra.js', 'templates/frs.js', 'core/document-validator.js', 'core/tracer.js'];
 
 function cargar(dir) {
   dir = dir || VSDIR;

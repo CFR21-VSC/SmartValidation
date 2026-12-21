@@ -20,7 +20,7 @@ async function puertoLibre() {
 
 const SEMILLA = [
   'import sqlite3, sys, json, os, hashlib, time, uuid',
-  'db, spec = sys.argv[1], json.loads(sys.argv[2])',
+  'db, spec = sys.argv[1], json.loads(sys.stdin.buffer.read().decode("utf-8"))',
   'def h(p):',
   '    salt = os.urandom(16)',
   "    return 'pbkdf2_sha256$1000$%s$%s' % (salt.hex(), hashlib.pbkdf2_hmac('sha256', p.encode(), salt, 1000).hex())",
@@ -40,7 +40,7 @@ const SEMILLA = [
   '    c.execute("INSERT INTO test_executions (id,project_id,test_id,status,notes,observations,evidence_ids,finalized,executed_by,executed_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (e[\'p\'] + \'_\' + e[\'id\'], e[\'p\'], e[\'id\'], e[\'status\'], \'\', \'\', \'[]\', e.get(\'fin\', 0), \'maria\', now, now))',
   'c.commit(); c.close()'
 ].join('\n');
-const sembrar = (dbPath, spec) => execFileSync(PY, ['-c', SEMILLA, dbPath, JSON.stringify(spec)]);
+const sembrar = (dbPath, spec) => execFileSync(PY, ['-c', SEMILLA, dbPath], { input: JSON.stringify(spec) });   // por la entrada estandar: en Windows los argumentos topan en ~32 KB
 
 // Entradas que "devuelve" Firmas.
 const sellado = (t) => ({ doc_type: t, status: 'locked', locked: true, review_closed: true, approval_round: 'sealed', sealed_at: '2026-12-02T15:04:05+00:00', json_hash: 'a'.repeat(64), signers_total: 2, signers_signed: 2 });

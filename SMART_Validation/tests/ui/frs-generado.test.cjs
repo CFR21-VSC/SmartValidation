@@ -28,6 +28,33 @@ for (const [app, VS] of Object.entries(VSS)) {
     });
   }
 
+  for (const [nombre, doc] of Object.entries(docs)) {
+    t(`[${app}] FRS ${nombre}: se renderiza, la numeracion va 1..K y 6.n cuelga de la seccion de requerimientos`, () => {
+      const ev = N.eventos(VS.armarContenidoDocumento(clon(doc)), VS);
+      const r = N.verificarNumeracion(ev, N.titulados(doc), nombre);
+      const sec6 = r.principales.find((x) => /^6\.\s/.test(x));
+      assert.ok(/REQUERIMIENTOS FUNCIONALES/.test(sec6), nombre + ': ' + sec6);
+      const de6 = r.subs.filter((x) => /^6\.\d/.test(x));
+      assert.ok(de6.length >= 1, nombre + ': sin subtitulos 6.n');
+      assert.ok(!JSON.stringify(VS.renderers.FRS(clon(doc))).includes('desconocido'));
+    });
+    t(`[${app}] FRS ${nombre}: las tablas con widths suman 455 y la de requisitos tiene cinco columnas`, () => {
+      for (const s of doc.secciones.filter((x) => x.tipo === 'tabla' && x.widths)) {
+        assert.strictEqual(s.widths.reduce((a, b) => a + b, 0), 455, s.titulo);
+        assert.strictEqual(s.widths.length, s.columnas.length, s.titulo);
+        s.filas.forEach((f) => { if (Array.isArray(f)) assert.strictEqual(f.length, s.columnas.length, s.titulo); });
+      }
+      assert.strictEqual(tabla(doc, 'REQUERIMIENTOS FUNCIONALES').columnas.length, 5);
+    });
+  }
+  t(`[${app}] FRS: el renderer deja las filas {subheader} y respeta compact`, () => {
+    const d = clon(docs.gamp4_completo);
+    const sec = tabla(d, 'REQUERIMIENTOS FUNCIONALES');
+    assert.ok(sec.filas.some((f) => f && !Array.isArray(f) && f.subheader), 'el documento trae filas subheader');
+    const salida = JSON.stringify(VS.renderers.FRS(d));
+    assert.ok(salida.includes(sec.filas.find((f) => f && f.subheader).subheader.replace(/^\d+\.\d+\s*/, '')));
+  });
+
   t(`[${app}] FRS: el fixture frs-lims-medicorp.json no tiene errores`, () => {
     const v = VS.validators.FRS(fixture);
     assert.strictEqual(JSON.stringify(v.errors), '[]');

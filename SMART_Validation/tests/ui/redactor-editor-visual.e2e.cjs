@@ -7,9 +7,10 @@ const N = require('./_numeracion.cjs');
 const { chromium } = require(path.resolve(__dirname, '..', '_playwright.cjs'));
 const rutaUrs = process.argv[2] || path.join(os.tmpdir(), 'sv_urs_numeracion.json');
 const rutaHlra = process.argv[3] || path.join(os.tmpdir(), 'sv_hlra_numeracion.json');
-const URS = JSON.parse(fs.readFileSync(rutaUrs, 'utf8')), HLRA = JSON.parse(fs.readFileSync(rutaHlra, 'utf8'));
-const casos = [['URS', URS.gamp4_completo], ['URS (agregar sobre existente)', URS.agregar_sobre_existente], ['HLRA con 3 brechas', HLRA.tres_brechas], ['HLRA sin brechas', HLRA.sin_brechas]];
-const ARCHIVOS = ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/_iq-shared.js', 'templates/urs.js', 'templates/hlra.js', 'ui/visual-editor.js'];
+const rutaFrs = process.argv[4] || path.join(os.tmpdir(), 'sv_frs_numeracion.json');
+const URS = JSON.parse(fs.readFileSync(rutaUrs, 'utf8')), HLRA = JSON.parse(fs.readFileSync(rutaHlra, 'utf8')), FRS = JSON.parse(fs.readFileSync(rutaFrs, 'utf8'));
+const casos = [['URS', URS.gamp4_completo], ['URS (agregar sobre existente)', URS.agregar_sobre_existente], ['HLRA con 3 brechas', HLRA.tres_brechas], ['HLRA sin brechas', HLRA.sin_brechas], ['FRS GAMP 4', FRS.gamp4_completo], ['FRS GAMP 5 sin interfaces', FRS.sin_interfaces]];
+const ARCHIVOS = ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/_iq-shared.js', 'templates/urs.js', 'templates/hlra.js', 'templates/frs.js', 'ui/visual-editor.js'];
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 const diferencias = (a, b, ruta, out) => {
