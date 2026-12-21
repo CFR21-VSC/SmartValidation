@@ -98,3 +98,25 @@ def test_migracion_dos_veces_y_flujo_generico(base):
     assert it["confirmado"] == {"tipo": "M", "criticidad": "ALTO"} and it["decidido_en"] == 5.5
     assert ba.gasto(c, "P1")["gastado_usd"] == pytest.approx(0.3)
     c.close()
+
+
+def test_migracion_con_un_activo_viejo_y_otro_nuevo_del_mismo_proyecto_no_viola_los_indices(base):
+    c = Pg(base)
+    for sentencia in ba.DDL_LEGADO_URS.replace(" REAL", " DOUBLE PRECISION").split(";"):
+        if sentencia.strip():
+            c.execute(sentencia)
+    c.execute("INSERT INTO redactor_urs_trabajos (id, project_id, clave, huella_fuentes, modo, modelo, versiones_json, estado, plan_json, "
+              "tandas_total, tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, progreso_json, descartados_json, creado_por, "
+              "creado_en, actualizado_en, duenio) VALUES ('a', 'P1', 'k', 'h', 'nuevo', 'm', '{}', 'en_curso', '[]', 1, 0, 0.1, 1.0, 0, 0, "
+              "'[]', '{}', 'adm', 1.0, 1.0, 'x')")
+    c.execute("INSERT INTO redactor_urs_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, creado_por, creado_en) "
+              "VALUES ('c', 'P1', 'a', 'x', 'en_curso', 0.3, 'adm', 1.0)")
+    nuevo = ba.crear(c, "P1", tipo="URS", **KW)
+    ba.reservar(c, "P1", nuevo, clave="nueva", reserva_usd=0.2, tope=5.0, usuario="adm")
+    assert ba.migrar_desde_urs(c) == {"trabajos": 1, "items": 0, "reservas": 1}
+    viejo = c.execute("SELECT estado, error_codigo, duenio FROM redactor_trabajos WHERE id = 'a'").fetchone()
+    assert viejo["estado"] == "parcial" and viejo["error_codigo"] == "reinicio" and viejo["duenio"] is None
+    r = c.execute("SELECT estado, costo_usd, terminado_en FROM redactor_reservas WHERE id = 'c'").fetchone()
+    assert r["estado"] == "fallida" and r["costo_usd"] == pytest.approx(0.3) and r["terminado_en"] is not None
+    assert ba.migrar_desde_urs(c) == {"trabajos": 0, "items": 0, "reservas": 0}
+    c.close()
