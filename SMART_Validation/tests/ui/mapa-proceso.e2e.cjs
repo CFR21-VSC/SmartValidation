@@ -29,7 +29,7 @@ const esperar = A.esperar;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_mapa_'));
     const guion = path.join(tmp, 'guion.json');
     fs.writeFileSync(guion, JSON.stringify([RESP]), 'utf8');
-    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
+    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', MAPEADOR_PROCESOS_HABILITADO: '0', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad', 'LAB-014']],
       users: [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [P1] }, { u: 'ana', d: 'Analista', role: 'analyst', projects: [P1] }], docs: [], exec: [] });
     browser = await A.chromium.launch();

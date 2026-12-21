@@ -81,3 +81,14 @@
 .sv-mapa-chat__cab .sv-mapa__subtitulo { margin: 0; }
 .sv-mapa-vacio-estado { display: flex; flex-direction: column; align-items: center; gap: var(--sv-e-3, 12px); padding: var(--sv-e-5, 24px) var(--sv-e-3, 12px); text-align: center; }
 .sv-mapa-vacio-estado p { margin: 0; max-width: 40ch; }
+
+/* ── Procesos del sistema (lista del proyecto) ── */
+.sv-procs { display: flex; flex-direction: column; gap: 1rem; }
+.sv-procs__resumen { margin: 0; font-weight: 600; color: var(--sv-texto); }
+.sv-procs__avisos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.sv-procs__nombre { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sv-procs__acciones { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.sv-procs__agregar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: .75rem 1rem; }
+.sv-procs__lateral { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: .75rem 1rem; }
+.sv-procs__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
+.sv-procs__lista li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

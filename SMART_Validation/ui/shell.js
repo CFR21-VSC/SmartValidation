@@ -17,11 +17,13 @@ import { renderDocumentos } from './screens/documentos.js';
 import { renderResumen } from './screens/resumen.js';
 import { renderFicha } from './screens/ficha.js';
 import { renderMapaProceso } from './screens/mapa-proceso.js';   // MAPEADOR
+import { renderListaProcesos } from './screens/mapa-procesos.js';   // MAPEADOR: lista de procesos (nivel 1)
 import { renderRedactar } from './screens/redactar.js';   // REDACTORES
 import { etiquetaRol, puede, seccionesProyecto, seccionInicialProyecto, navegacionGeneral, accionesClasicas } from './permisos.js';
 
 const TITULOS_ADMIN = { usuarios: 'Usuarios y accesos', auditoria: 'Auditoría', configuracion: 'Configuración' };
 const ETIQUETAS_MENU = { redactar: 'Redactar' };   // el menú usa una etiqueta corta; el título de la pantalla es el de TITULOS_PROYECTO
+const TITULO_PROCESOS = 'Procesos del sistema';   // con el interruptor de procesos encendido, «Mapa del proceso» pasa a ser la lista de procesos
 const TITULOS_PROYECTO = {
   ficha: 'Ficha del sistema', mapa: 'Mapa del proceso', redactar: 'Redactar documentos', resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
   libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto'
@@ -123,7 +125,7 @@ function renderNav(ruta, proyecto) {
     if (secciones.length) {
       nav.appendChild(el('div', { class: 'sv-nav__grupo', role: 'group', 'aria-labelledby': 'sv-nav-secciones' },
         el('span', { class: 'sv-nav__titulo', id: 'sv-nav-secciones' }, 'Secciones'),
-        secciones.map((s) => enlace(ETIQUETAS_MENU[s] || TITULOS_PROYECTO[s], buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s))));
+        secciones.map((s) => enlace((s === 'mapa' && procesosActivo) ? TITULO_PROCESOS : (ETIQUETAS_MENU[s] || TITULOS_PROYECTO[s]), buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s))));
     }
   } else {
     const general = navegacionGeneral(usuario);
@@ -304,13 +306,13 @@ async function enrutar() {
     // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
-    document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · Alfa';
+    document.title = (ruta.seccion === 'mapa' && procesosActivo ? TITULO_PROCESOS : TITULOS_PROYECTO[ruta.seccion]) + tituloProyecto(proyecto) + ' · Alfa';
     // `proceso`: codigo del proceso de la ruta (solo con el interruptor de procesos encendido; si no, null y rutas viejas).
     const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null,
                   proceso: procesosActivo && ruta.seccion === 'mapa' ? (ruta.proceso || null) : null, procesosActivo };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx)
       : ruta.seccion === 'ficha' ? await renderFicha(ctx)
-      : ruta.seccion === 'mapa' ? await renderMapaProceso(ctx)   // MAPEADOR
+      : ruta.seccion === 'mapa' ? await (procesosActivo && !ctx.proceso ? renderListaProcesos(ctx) : renderMapaProceso(ctx))   // MAPEADOR: con varios procesos, primero la lista
       : ruta.seccion === 'redactar' ? await renderRedactar(ctx)   // REDACTORES
       : ruta.seccion === 'auditoria' ? await renderProyectoAuditoria(ctx) : await renderReporteEjecuciones(ctx);
   } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'documentos' || ruta.seccion === 'resumen')) {

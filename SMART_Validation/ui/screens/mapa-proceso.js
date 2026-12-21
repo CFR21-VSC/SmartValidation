@@ -15,7 +15,8 @@ import {
 const PRIMERA = 'Contame qué proceso querés mapear y con qué paso empieza. Con tus palabras alcanza: yo te voy preguntando lo que falte.';
 
 export async function renderMapaProceso(ctx) {
-  const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador';
+  // Con el interruptor de procesos encendido, la ruta lleva el codigo del proceso; apagado (ctx.proceso nulo), las rutas de siempre.
+  const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador' + (ctx.proceso ? '/procesos/' + encodeURIComponent(ctx.proceso) : '');
   const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Mapa del proceso');
   const acciones = el('div', { class: 'sv-cabecera__acciones' });
