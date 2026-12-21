@@ -510,7 +510,7 @@ class RedactorRutas:
                 "faltantes": res["faltantes"], "avisos": res["avisos"], "sin_decidir": sin_decidir, "documento": documento,
                 "consentimiento": {"vigente": bool(cons["vigente"]), "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", pid)},
                 "puede_redactar": S.autorizado(db, user, "usar_ia") and S.autorizado(db, user, "editar_ficha", pid),
-                "modelo": config.modelo_de(perfil.agente), "modos": list(perfil.modos),
+                "modelo": config.modelo_de(perfil.agente), "modos": list(perfil.modos), "decisiones": list(perfil.decisiones),
                 **_campos_publicos(perfil, res["paquete"] if res["ok"] else None)}
             if tipo == "URS":
                 salida["urs"] = documento
