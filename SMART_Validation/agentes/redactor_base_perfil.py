@@ -133,6 +133,8 @@ class Perfil:
     mensajes: dict | None = None           # textos propios que pisan los de la base ({codigo: "texto con {doc}"}); None = los de la base
     campos_item: tuple = ()                # tuple[CampoConfirmar]
     confirmar_sueltos: tuple = ()          # nombres de campos_item que la ruta de revision acepta tambien sueltos en el cuerpo (alias URS)
+    campos_editables: tuple = ()           # nombres de campos de texto de `campos` que la persona puede corregir al editar (lista cerrada)
+    verificar_campos_editados: Callable = _ninguno    # (campos, item, tanda, paquete) -> motivo|None
     campos_documento: Callable = _sin_campos    # (paquete) -> tuple[CampoConfirmar]
     aplica: Callable = _aplica_por_defecto      # (gamp, hlra) -> dict como aplica_por_categoria
     fuentes: Callable = _ninguno           # (db, pid, documentos_motor) -> {"ok","faltantes","avisos","paquete"}

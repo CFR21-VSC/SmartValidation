@@ -622,13 +622,22 @@ def _verificar_confirmar(perfil, confirmar, paquete=None):
     return dict(confirmar)
 
 
+def _verificar_campos_editados(perfil, campos):
+    """Los campos de texto que la persona corrige al editar: dict no vacio, nombres de la lista cerrada del perfil y valores str cortos
+    y sin caracteres de control. Su verificacion de fondo la hace el servidor con las fuentes (perfil.verificar_campos_editados)."""
+    if (not isinstance(campos, dict) or not campos or not set(campos) <= set(perfil.campos_editables)
+            or any(not isinstance(v, str) or len(v) > TEXTO_MAX or _RE_CONTROL.search(v) for v in campos.values())):
+        raise ErrorRedactor("campos", "Los datos corregidos no son válidos.", estado=400, campo="campos")
+    return {k: " ".join(v.split()) for k, v in campos.items()}
+
+
 def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario: str, *, paquete=None) -> int:
     """Aplica una decision a los items `ids` del trabajo. Devuelve cuantos toco (0 si no son del trabajo y proyecto).
     Toda decision que no sea descartar ni volver a pendiente exige los campos de item confirmados (del cuerpo o ya guardados):
     todo o nada. datos: {"decision", "texto"?, "confirmar"?: {campo: valor}}. `paquete` resuelve las opciones vivas de los campos
     (sin el, un campo de lista viva no acepta ningun valor). Una decision que el perfil no declara es 400 `decision`."""
     decision = datos.get("decision") if isinstance(datos, dict) else None
-    if (not isinstance(datos, dict) or not set(datos) <= {"decision", "texto", "confirmar"}
+    if (not isinstance(datos, dict) or not set(datos) <= {"decision", "texto", "confirmar", "campos"}
             or not isinstance(decision, str) or decision not in perfil.decisiones or decision not in _APLICABLES):
         raise ErrorRedactor("decision", "La decisión no es válida.", estado=400, campo="decision")
     if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or RE_ID.fullmatch(i) is None for i in ids) \
@@ -655,6 +664,11 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
         texto = _texto_editado(datos.get("texto"), perfil.texto_max)
     elif datos.get("texto") is not None:
         raise ErrorRedactor("texto", "Solo la edición lleva texto.", estado=400, campo="texto")
+    campos = None
+    if datos.get("campos") is not None:
+        if decision != "editar":
+            raise ErrorRedactor("campos", "Solo la edición lleva datos corregidos.", estado=400, campo="campos")
+        campos = _verificar_campos_editados(perfil, datos["campos"])
     if decision not in ("descartar", "pendiente"):
         for f in filas:
             hay = {**f["confirmado"], **confirmar}
@@ -670,10 +684,13 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
                              "WHERE id = ? AND trabajo_id = ?", (usuario, t_ahora, f["id"], trabajo_id))
         else:
             nuevo = _ESTADO_POR_DECISION[decision]
+            confirmado = {**f["confirmado"], **confirmar}
+            if campos:          # lo corregido va en `confirmado` (se borra al volver a pendiente) y el armado lo pone sobre lo propuesto
+                confirmado["campos"] = {**(confirmado.get("campos") if isinstance(confirmado.get("campos"), dict) else {}), **campos}
             cur = db.execute(
                 "UPDATE redactor_items SET estado = ?, texto_editado = COALESCE(?, texto_editado), confirmado_json = ?, "
                 "decidido_por = ?, decidido_en = ? WHERE id = ? AND trabajo_id = ?",
-                (nuevo, texto, _json({**f["confirmado"], **confirmar}), usuario, t_ahora, f["id"], trabajo_id))
+                (nuevo, texto, _json(confirmado), usuario, t_ahora, f["id"], trabajo_id))
         n += cur.rowcount
     return n
 

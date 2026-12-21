@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.1", "R-FRS-VER-0.1"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.2"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -26,6 +26,8 @@ MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexisten
                     "contiene_id", "norma_citada", "duplicado")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
 LARGO_POR_CLASE = {c: LARGO_TEXTO for c in CLASES}
+CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
+EDITABLES_POR_CLASE = {"interfaz": ("protocolo",), "desempeno": ("rotulo",), "error": ("rotulo", "notificacion")}
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_frs.sistema.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|urs|fuente_urs|fuente|item|cita|paso|interfaz|roles|hlra|funcion|sistema|gamp)\b", re.IGNORECASE)
@@ -38,6 +40,7 @@ _RE_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 _RE_PRODUCTO_VERSION = re.compile(r"\b[A-Z][A-Za-z]+\s?\d+(?:\.\d+)+")
 _RE_ACENTO_GRAVE = re.compile(r"`([^`]{1,80})`")
 _RE_PUERTO = re.compile(r":\d{2,5}\b")
+_RE_ACRONIMO = re.compile(r"\b[A-Z]{2,6}\b")
 _RE_INTERFAZ_REF = re.compile(r"interfaces\.\d{1,3}", re.ASCII)
 
 
@@ -174,17 +177,34 @@ def _plano(t: str) -> str:
 
 def _tecnicos_ok(texto: str, base: str) -> bool:
     """Toda ocurrencia de un identificador tecnico (CamelCase, snake_case, producto con version, texto entre acentos graves, puerto)
-    esta literal en la base."""
+    o de un acronimo (2 a 6 letras mayusculas: PDF, SFTP, LDAP...) esta literal en la base; el acronimo, como palabra completa."""
     base = _plano(base)
     for patron in (_RE_CAMEL, _RE_SNAKE, _RE_PRODUCTO_VERSION, _RE_PUERTO):
         if any(_plano(m.group(0)) not in base for m in patron.finditer(texto)):
             return False
+    if any(re.search(r"(?<!\w)" + re.escape(m.group(0)) + r"(?!\w)", base, re.IGNORECASE) is None for m in _RE_ACRONIMO.finditer(texto)):
+        return False
     return all(_plano(m.group(1)) in base for m in _RE_ACENTO_GRAVE.finditer(texto))
 
 
 def _cifras_ok(texto: str, base: str) -> bool:
     del_origen = um.figuras_de(base)
     return all(any(n == n2 and (u is None or u == u2) for n2, u2 in del_origen) for n, u in um.figuras_de(texto))
+
+
+def _palabra_en(valor: str, base: str) -> bool:
+    """El valor (sin acentos ni mayusculas ni puntuacion) aparece en la base como palabra o frase completa, no dentro de otra palabra."""
+    v = um._norm(valor)
+    return bool(v) and re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", um._norm(base)) is not None
+
+
+def campos_vigentes(item: dict) -> dict:
+    """Los campos del item con lo que la persona corrigio (guardado en `confirmado["campos"]`) por encima de lo que propuso el modelo."""
+    base = dict(item.get("campos") or {})
+    editados = (item.get("confirmado") or {}).get("campos")
+    if isinstance(editados, dict):
+        base.update({k: v for k, v in editados.items() if k in CAMPOS_EDITABLES and isinstance(v, str)})
+    return base
 
 
 def _sin_id_ni_norma(t: str):
@@ -294,7 +314,7 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     if not _largos_ok(r):
         return "largo"
     piezas = [_plano(r[k]) for k in ("texto", "rotulo", "notificacion") if r[k].strip()]
-    motivo = next((m for m in (_sin_id_ni_norma(t) for t in piezas) if m), None)
+    motivo = next((m for m in (_sin_id_ni_norma(t) for t in piezas + ([_plano(r["protocolo"])] if r["protocolo"].strip() else [])) if m), None)
     if motivo:
         return motivo
     motivo = _motivo_urs(r["urs_origen"], tanda, paquete)
@@ -310,11 +330,19 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     motivo = _motivo_con_origen(piezas, base)
     if motivo:
         return motivo
-    if r["protocolo"].strip() and um._norm(r["protocolo"]) not in um._norm(base):
+    if r["protocolo"].strip() and not _palabra_en(r["protocolo"], base):
         return "protocolo_sin_origen"
     if r["clase"] == "desempeno" and not um.figuras_de(_plano(r["texto"])):
         return "desempeno_sin_cifra"
     return None
+
+
+def _fusionar_urs(item: dict, urs_ids: list) -> None:
+    """Suma al item que se queda los URS de origen de su duplicado (hasta URS_MAX), en orden y sin repetir."""
+    actuales = item["campos"]["urs_origen"]
+    for u in urs_ids:
+        if u not in actuales and len(actuales) < URS_MAX:
+            actuales.append(u)
 
 
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
@@ -334,14 +362,17 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         motivo = _motivo(r, tanda, paquete, ctx)
         if motivo is None:
             previos = vistos.setdefault(r["clase"], [])
-            if any(um._parecido(_plano(r["texto"]), x) for x in previos):
+            igual = next((it for t, it in previos if um._parecido(_plano(r["texto"]), t)), None)
+            if igual is not None:
                 motivo = "duplicado"
+                _fusionar_urs(igual, r["urs_origen"])        # el URS del repetido no pierde su trazabilidad
             else:
-                previos.append(_plano(r["texto"]))
+                previos.append((_plano(r["texto"]), None))      # el item se completa abajo
         if motivo is not None:
             descartados[motivo] = descartados.get(motivo, 0) + 1
             continue
         items.append(_item_de(r, tanda))
+        vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
     return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
 
 
@@ -370,15 +401,46 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
 def repetidos(items: list, previos, existentes) -> tuple:
     """Pasada global al unir tandas: descarta lo casi igual a un requisito ya aceptado en otra tanda (`previos`, textos) o a otro de esta
     lista. Devuelve (aceptados, {"duplicado": n} o {}). `existentes` no se usa: esta version no agrega a un FRS guardado."""
-    vistos = [_plano(p) for p in previos or [] if isinstance(p, str)]
+    vistos = [(_plano(p), None) for p in previos or [] if isinstance(p, str)]
     aceptados, n = [], 0
     for it in items:
-        if any(um._parecido(it["texto"], x) for x in vistos):
+        igual = next(((t, x) for t, x in vistos if um._parecido(it["texto"], t)), None)
+        if igual is not None:
             n += 1
+            if igual[1] is not None and igual[1]["clase"] == it["clase"]:
+                _fusionar_urs(igual[1], it["campos"]["urs_origen"])       # contra lo de otras tandas solo hay texto: se descarta
             continue
-        vistos.append(it["texto"])
+        vistos.append((it["texto"], it))
         aceptados.append(it)
     return aceptados, ({"duplicado": n} if n else {})
+
+
+def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
+    """Motivo cerrado o None: lo que la persona corrige en protocolo, rotulo o notificacion pasa por las mismas verificaciones que el
+    texto (forma, largo, sin ids ni normas, valores tecnicos, cifras y acronimos con origen, protocolo como palabra de una fuente)."""
+    if not isinstance(campos, dict) or not campos or not set(campos) <= set(CAMPOS_EDITABLES):
+        return "forma"
+    if any(not isinstance(v, str) or ld._tiene_control(v) for v in campos.values()):
+        return "forma"
+    if any(k not in EDITABLES_POR_CLASE.get(item.get("clase"), ()) for k in campos):
+        return "campos_de_clase"
+    nuevos = {**campos_vigentes(item), **{k: _plano(v) for k, v in campos.items()}}
+    r = {"clase": item["clase"], "texto": item.get("texto") or "", **{k: nuevos.get(k, "") for k in CAMPOS_EDITABLES}}
+    if not _campos_de_clase_ok(r):
+        return "campos_de_clase"
+    if not _largos_ok(r):
+        return "largo"
+    editadas = [r[k] for k in campos if r[k]]
+    motivo = next((m for m in (_sin_id_ni_norma(t) for t in editadas) if m), None)
+    if motivo:
+        return motivo
+    base = _base(nuevos.get("urs_origen") or [], item.get("origenes") or [], paquete)
+    motivo = _motivo_con_origen([r[k] for k in campos if k != "protocolo" and r[k]], base)
+    if motivo:
+        return motivo
+    if "protocolo" in campos and r["protocolo"] and not _palabra_en(r["protocolo"], base):
+        return "protocolo_sin_origen"
+    return None
 
 
 def campos_ok(c) -> bool:

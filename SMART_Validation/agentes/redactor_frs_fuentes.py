@@ -11,9 +11,10 @@ from . import mapeador_almacen, mapeador_contrato, proyecto
 from . import redactor_frs_urs as fu_urs, redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
 
 FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "categoria_sin_decidir", "categoria_fuera_de_matriz",
-             "frs_no_aplica_gamp", "hlra_no_aplica", "frs_existente")                                   # bloquean
-AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir", "urs_sin_dato",
+             "frs_no_aplica_gamp", "hlra_no_aplica", "frs_existente", "urs_sin_dato", "gamp_distinto_del_urs")      # bloquean
+AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir",
           "urs_repetidos", "item_clave_repetida")                                         # solo informan
+MAX_IDS_DETALLE = 20
 GAMP_CON_FRS = ("4", "5")
 _RE_SANEAR = re.compile(r"[^A-Za-z0-9._\-]")
 _COLS_PASO = ("id", "proceso", "quien", "donde", "dato", "dato_accion", "decision", "fuera_sistema")
@@ -51,8 +52,9 @@ def _mapa(db, project_id: str):
 
 
 def reunir(db, project_id: str, documentos_motor: dict) -> dict:
-    """{"ok", "faltantes", "avisos", "paquete"}. `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
-    faltantes, avisos = [], []
+    """{"ok", "faltantes", "avisos", "detalle", "paquete"}. `detalle` da, por faltante que lo necesita, solo ids de URS y conteos (nunca
+    texto). `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
+    faltantes, avisos, detalle = [], [], {}
     docs_motor = documentos_motor if isinstance(documentos_motor, dict) else {}
     urs = fu_urs.urs_de_documento(docs_motor.get("URS")) if isinstance(docs_motor.get("URS"), dict) else None
     if urs is None:
@@ -63,7 +65,10 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
         if not urs["requisitos"]:
             faltantes.append("urs_sin_requisitos")
         if urs["sin_dato"]:
-            avisos.append("urs_sin_dato")
+            # un URS en alcance sin tipo o criticidad legible frena: dejarlo fuera en silencio dejaria un hueco de trazabilidad
+            faltantes.append("urs_sin_dato")
+            validos = [i for i in urs["sin_dato"] if fu_urs.RE_ID_URS.fullmatch(i)]
+            detalle["urs_sin_dato"] = {"ids": validos[:MAX_IDS_DETALLE], "otros": len(urs["sin_dato"]) - len(validos[:MAX_IDS_DETALLE])}
         if urs["repetidos"]:
             avisos.append("urs_repetidos")
     gamp = fu._gamp(proyecto.categoria_vigente(db, project_id))
@@ -73,6 +78,8 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
         faltantes.append("categoria_fuera_de_matriz")
     elif gamp not in GAMP_CON_FRS:
         faltantes.append("frs_no_aplica_gamp")
+    elif urs is not None and urs["gamp"] and urs["gamp"] != gamp:
+        faltantes.append("gamp_distinto_del_urs")        # el URS guardado declara otra categoria que la vigente del proyecto
     if isinstance(docs_motor.get("FRS"), dict):
         faltantes.append("frs_existente")        # en esta version un proyecto con FRS no lo vuelve a redactar
     hlra = docs_motor.get("HLRA") if isinstance(docs_motor.get("HLRA"), dict) else None
@@ -105,14 +112,14 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     if not ficha:
         avisos.append("ficha_vacia")
     if faltantes:
-        return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
+        return {"ok": False, "faltantes": faltantes, "avisos": avisos, "detalle": detalle, "paquete": None}
     datos = fh._datos_proyecto(db, project_id)
     sistema = {"nombre": datos.get("system_name", ""), "cliente": datos.get("cliente", ""),
                "version": fh._ficha_valor(datos_ficha, "identificacion", "version_sistema"),
                "proveedor": fh._ficha_valor(datos_ficha, "proveedor", "razon_social"), "codigo": codigo_de(urs["codigo"], project_id)}
     paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "documentos": documentos, "mapa": mapa or {"pasos": []}, "ficha": ficha,
                "hlra": {"existe": hlra is not None, "funciones": fu.hlra_de_documento(hlra)["funciones"] if hlra else []}, "sin_decidir": sin_decidir}
-    return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
+    return {"ok": True, "faltantes": [], "avisos": avisos, "detalle": detalle, "paquete": paquete}
 
 
 def huella_paquete(paquete: dict) -> str:

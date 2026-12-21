@@ -64,13 +64,19 @@ def _rango_de_grupos(urs: dict) -> dict:
     return rango
 
 
+def _clave_tanda(t) -> tuple:
+    """Las tandas T01..T99, T100..: por largo y despues por texto, para que T100 no quede antes de T11."""
+    t = t if isinstance(t, str) else ""
+    return (len(t), t)
+
+
 def _orden_numeracion(items: list, urs: dict) -> list:
     """Funcionales por grupo del URS (y, dentro, por tanda y orden) y despues las interfaces por tanda y orden."""
     rango = _rango_de_grupos(urs)
     pos = {id(it): k for k, it in enumerate(items)}
 
     def clave(it):
-        return (it.get("tanda") or "", it.get("orden") if isinstance(it.get("orden"), int) else 0, pos[id(it)])
+        return (_clave_tanda(it.get("tanda")), it.get("orden") if isinstance(it.get("orden"), int) else 0, pos[id(it)])
     funcionales = sorted((i for i in items if i["clase"] == "funcional"), key=lambda i: (rango.get(i["grupo"], len(rango)),) + clave(i))
     interfaces = sorted((i for i in items if i["clase"] == "interfaz"), key=clave)
     return funcionales + interfaces
@@ -100,6 +106,9 @@ def numerar(items: list, urs: dict, inventario: dict, ocupados=()) -> dict:
 def _texto(t: str) -> str:
     """Sin «El sistema implementará/debe…» al inicio y con la primera letra en minuscula (como el URS)."""
     t = _RE_PREFIJO_SISTEMA.sub("", str(t).strip(), count=1).strip()
+    primera = re.match(r"[^\W\d_]+", t)
+    if primera and len(primera.group(0)) >= 2 and primera.group(0).isupper():
+        return t                                  # una sigla inicial (SMS, API, LDAP) no se altera
     return t[:1].lower() + t[1:]
 
 
@@ -223,7 +232,7 @@ def _filas_interfaz(ordenados: list, ids: dict, urs: dict) -> list:
 def _ordenados_por_tanda(items: list, clase: str) -> list:
     pos = {id(i): k for k, i in enumerate(items)}
     return sorted((i for i in items if i["clase"] == clase),
-                  key=lambda i: (i.get("tanda") or "", i.get("orden") if isinstance(i.get("orden"), int) else 0, pos[id(i)]))
+                  key=lambda i: (_clave_tanda(i.get("tanda")), i.get("orden") if isinstance(i.get("orden"), int) else 0, pos[id(i)]))
 
 
 def _tabla(titulo: str, columnas: list, widths: list, filas: list, intro: str = None, compact: bool = False) -> dict:
@@ -236,8 +245,14 @@ def _tabla(titulo: str, columnas: list, widths: list, filas: list, intro: str = 
     return t
 
 
-def _criterios(hay_interfaces: bool, gamp4: bool) -> list:
-    filas = [("Cada URS en alcance, funcional o no funcional, tiene al menos 1 FRS con identificador propio asociado", "Matriz de Trazabilidad URS↔FRS"),
+def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = ()) -> list:
+    """El primer criterio dice en su columna de verificacion lo que es cierto hoy: si algun URS en alcance quedo sin FRS, lo nombra."""
+    verif = "Matriz de Trazabilidad URS↔FRS"
+    if sin_frs:
+        ids = [r["id"] for r in sin_frs]
+        verif = (f"Pendiente: {len(ids)} URS en alcance sin FRS ({', '.join(ids[:MAX_URS_EN_ALCANCE])}" + (", …" if len(ids) > MAX_URS_EN_ALCANCE else "")
+                 + "). Matriz de Trazabilidad URS↔FRS")
+    filas = [("Cada URS en alcance, funcional o no funcional, tiene al menos 1 FRS con identificador propio asociado", verif),
              ("Cada FRS es verificable mediante un test case en el POQ", "Trazabilidad FRS↔TC en MTR"),
              ("Cada FRS describe QUÉ debe hacer el sistema (no CÓMO)", "Revisión de redacción"),
              ("Cada FRS de criticidad CRÍTICA tiene criterios de aceptación cuantitativos", "Revisión Process Owner + QA")]
@@ -358,7 +373,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         secs.append(_tabla(TITULO_ERRORES, ["Tipo de error", "Comportamiento esperado", "Notificación"], [140, 200, 115],
                            [[e["campos"]["rotulo"], e["texto"], e["campos"]["notificacion"]] for e in errores],
                            intro="Comportamiento esperado del sistema ante condiciones de error."))
-    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4)))
+    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"])))
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("hlra") or {}).get("existe"):
         referencias.append(["HLRA del paquete de validación", "High Level Risk Assessment"])
@@ -379,6 +394,9 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
     if base is not None:
         raise ErrorDocumento("modo_no_soportado")
     items = copy.deepcopy(items)
+    for i in items:
+        if isinstance(i, dict) and isinstance(i.get("campos"), dict):
+            i["campos"] = mod.campos_vigentes(i)         # lo que la persona corrigio en protocolo, rotulo o notificacion
     _validar(items)
     urs = paquete["urs"]
     ocupados = set()

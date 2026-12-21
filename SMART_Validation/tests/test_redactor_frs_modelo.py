@@ -328,3 +328,96 @@ def test_versiones_registradas():
     vv = mod.versiones_vigentes()
     assert versiones.registrada("redactor_frs.instrucciones", mod.VERSION_INSTRUCCIONES, vv["instrucciones"]["huella"])
     assert versiones.registrada("redactor_frs.verificacion", mod.VERSION_VERIFICACION, vv["verificacion"]["huella"])
+
+
+# ── Correcciones de la revision: protocolo como palabra, acronimos, duplicados que fusionan, campos editados ──────
+
+def _iface(**kw):
+    return req("interfaz", "envío del aviso de baja de cada muestra hacia el Sistema de planta", ("URS-002",), [FICHA], **kw)
+
+
+def test_el_protocolo_vale_solo_como_palabra_completa_de_una_fuente():
+    p = copy.deepcopy(PAQUETE)
+    p["urs"]["requisitos"][1]["texto"] = "dar de baja una muestra con consulta rápida del estado y avisar al sistema de planta"
+    assert motivo_de(_iface(protocolo="API"), paquete=p) == "protocolo_sin_origen"       # «api» esta dentro de «rápida»
+    assert motivo_de(_iface(protocolo="SO"), paquete=p) == "protocolo_sin_origen"
+    p["documentos"][0]["items"][1]["detalle"] = "La baja se avisa por API REST al sistema de planta."
+    ok = solo([req("interfaz", "envío del aviso de baja de cada muestra hacia el Sistema de planta", ("URS-002",),
+                   [FICHA, {"tipo": "manual", "ref": "d1:i2"}], protocolo="api rest")], paquete=p)
+    assert ok["items"] and ok["items"][0]["campos"]["protocolo"] == "api rest"
+
+
+def test_el_protocolo_tambien_pasa_por_la_verificacion_de_ids_y_normas():
+    p = copy.deepcopy(PAQUETE)
+    p["documentos"][0]["items"][1]["detalle"] = "Se cumple 21 CFR Part 11 y el FRS-002 del sistema de planta."
+    refs = [FICHA, {"tipo": "manual", "ref": "d1:i2"}]
+    mk = lambda proto: req("interfaz", "envío del aviso de baja de cada muestra hacia el Sistema de planta", ("URS-002",), refs, protocolo=proto)  # noqa: E731
+    assert motivo_de(mk("21 CFR Part 11"), paquete=p) == "norma_citada"
+    assert motivo_de(mk("FRS-002"), paquete=p) == "contiene_id"
+
+
+def test_un_acronimo_tecnico_exige_base_literal_como_palabra():
+    t = "emisión del informe de cada muestra en formato PDF para el analista"
+    assert motivo_de(req(texto=t)) == "valor_tecnico_sin_origen"
+    for sigla in ("SFTP", "LDAP", "XML"):
+        assert motivo_de(req(texto=f"envío de cada muestra por {sigla} al servidor de la planta")) == "valor_tecnico_sin_origen", sigla
+    p = copy.deepcopy(PAQUETE)
+    p["documentos"][0]["items"][0]["detalle"] = "El informe de cada muestra se emite en PDF."
+    assert solo([req(texto=t, origenes=[{"tipo": "manual", "ref": "d1:i1"}])], paquete=p)["items"]
+    p["documentos"][0]["items"][0]["detalle"] = "El informe de cada muestra se emite en pdfs."       # contenido en otra palabra: no vale
+    assert motivo_de(req(texto=t, origenes=[{"tipo": "manual", "ref": "d1:i1"}]), paquete=p) == "valor_tecnico_sin_origen"
+    assert mod.verificar_texto_editado(t, {"clase": "funcional", "origenes": [], "campos": {"urs_origen": ["URS-001"], "protocolo": "",
+                                                                                          "rotulo": "", "notificacion": ""}}, T01, PAQUETE) \
+        == "valor_tecnico_sin_origen"
+
+
+def test_un_duplicado_fusiona_su_urs_en_el_que_queda():
+    v = solo([req(urs=("URS-001",)), req(texto="Registro de cada muestra con su código único.", urs=("URS-002",))])
+    assert len(v["items"]) == 1 and v["descartados"] == {"duplicado": 1}
+    assert v["items"][0]["campos"]["urs_origen"] == ["URS-001", "URS-002"]
+    mismo = solo([req(urs=("URS-001", "URS-002")), req(texto="Registro de cada muestra con su código único.", urs=("URS-002", "URS-001"))])
+    assert mismo["items"][0]["campos"]["urs_origen"] == ["URS-001", "URS-002"]
+    a, b = solo([req(urs=("URS-001",))])["items"][0], solo([req(texto="Registro de cada muestra con su código único.", urs=("URS-002",))])["items"][0]
+    out, desc = mod.repetidos([a, b], [], [])
+    assert len(out) == 1 and desc == {"duplicado": 1} and out[0]["campos"]["urs_origen"] == ["URS-001", "URS-002"]
+
+
+def _item_editable(clase, **campos):
+    base = {"urs_origen": ["URS-002"], "protocolo": "", "rotulo": "", "notificacion": ""}
+    return {"clase": clase, "texto": "envío del aviso de baja hacia el Sistema de planta", "origenes": [dict(FICHA)], "confirmado": {},
+            "campos": {**base, **campos}}
+
+
+def test_la_persona_corrige_protocolo_rotulo_y_notificacion_con_las_mismas_verificaciones():
+    iface = _item_editable("interfaz")
+    assert mod.verificar_campos_editados({"protocolo": "REST"}, iface, T01, PAQUETE) == "protocolo_sin_origen"
+    assert mod.verificar_campos_editados({"protocolo": ""}, iface, T01, PAQUETE) is None            # volver a «A definir»
+    assert mod.verificar_campos_editados({"protocolo": "21 CFR Part 11"}, iface, T01, PAQUETE) == "norma_citada"
+    assert mod.verificar_campos_editados({"rotulo": "Otro"}, iface, T01, PAQUETE) == "campos_de_clase"
+    assert mod.verificar_campos_editados({"nombre": "x"}, iface, T01, PAQUETE) == "forma"
+    assert mod.verificar_campos_editados({}, iface, T01, PAQUETE) == "forma"
+    assert mod.verificar_campos_editados({"protocolo": 3}, iface, T01, PAQUETE) == "forma"
+    p = copy.deepcopy(PAQUETE)
+    p["documentos"][0]["items"][1]["detalle"] = "Se avisa por REST."
+    iface["origenes"].append({"tipo": "manual", "ref": "d1:i2"})
+    assert mod.verificar_campos_editados({"protocolo": "REST"}, iface, T01, p) is None
+    des = _item_editable("desempeno", urs_origen=["URS-NF-002"], rotulo="Tiempo de respuesta")
+    des["origenes"] = []
+    assert mod.verificar_campos_editados({"rotulo": "Latencia de 9 segundos"}, des, T04, PAQUETE) == "cifra_sin_origen"
+    assert mod.verificar_campos_editados({"rotulo": ""}, des, T04, PAQUETE) == "campos_de_clase"
+    assert mod.verificar_campos_editados({"rotulo": "Tiempo de consulta"}, des, T04, PAQUETE) is None
+    err = _item_editable("error", rotulo="Código duplicado", notificacion="Al analista, en pantalla")
+    err["origenes"] = []
+    assert mod.verificar_campos_editados({"notificacion": "Al analista por SMS"}, err, T01, PAQUETE) == "valor_tecnico_sin_origen"
+    assert mod.verificar_campos_editados({"notificacion": ""}, err, T01, PAQUETE) == "campos_de_clase"
+    assert mod.verificar_campos_editados({"rotulo": "Código duplicado en FRS-001"}, err, T01, PAQUETE) == "contiene_id"
+    assert mod.verificar_campos_editados({"protocolo": "REST"}, _item_editable("funcional"), T01, PAQUETE) == "campos_de_clase"
+
+
+def test_los_campos_vigentes_ponen_lo_corregido_sobre_lo_propuesto():
+    it = _item_editable("interfaz")
+    assert mod.campos_vigentes(it)["protocolo"] == ""
+    it["confirmado"] = {"campos": {"protocolo": "REST", "urs_origen": ["URS-001"], "otro": "x"}}
+    v = mod.campos_vigentes(it)
+    assert v["protocolo"] == "REST" and v["urs_origen"] == ["URS-002"] and "otro" not in v           # solo los tres campos editables
+    assert it["campos"]["protocolo"] == ""                                                           # no muta el original

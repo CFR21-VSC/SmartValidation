@@ -32,6 +32,11 @@ def srv_lista():
 
 
 @pytest.fixture(scope="module")
+def srv_tope():
+    yield from _fixture(guion_frs(), LECTOR_TOPE_USD_PROYECTO="0.001")
+
+
+@pytest.fixture(scope="module")
 def srv_cupo():
     yield from _fixture(guion_frs(), REDACTOR_URS_TANDAS_DIA_USUARIO="2")
 
@@ -329,3 +334,72 @@ def test_cupo_y_tope_son_compartidos(srv_cupo):
                                     timeout=60)
     assert c.status_code == 429 and c.json()["reason"] == "tope_generaciones", c.text
     assert n_trabajos(srv_cupo, pid) == 0
+
+
+def test_el_tope_de_gasto_del_proyecto_frena_antes_de_gastar(srv_tope):
+    """El tope en dolares del proyecto es de todos los lectores y redactores: con un saldo que no alcanza no se crea ni reserva nada."""
+    pid = listo(srv_tope)
+    antes = huella_de_gasto(srv_tope, pid)
+    e = estimar(srv_tope, pid)
+    assert e.status_code == 200 and e.json()["alcanza"] is False and e.json()["tope_usd"] == 0.001
+    c = pedir(srv_tope, "adm_a", "POST", rf(pid, "trabajos"), json={"modo": "nuevo", "confirmo_maximo_usd": e.json()["maximo_usd"]})
+    assert c.status_code == 409 and c.json()["reason"] == "saldo_insuficiente", c.text
+    assert huella_de_gasto(srv_tope, pid) == antes and n_trabajos(srv_tope, pid) == 0
+
+
+def test_un_urs_en_alcance_sin_dato_frena_con_su_id_y_sin_gastar(srv):
+    pid = listo(srv, urs=False)
+    doc = urs_doc()
+    doc["secciones"][1]["filas"][4][4] = {"text": "???"}               # la criticidad de URS-003 no se lee
+    sembrar_documento(srv, pid, "URS", doc)
+    antes = huella_de_gasto(srv, pid)
+    p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
+    assert p["listo"] is False and p["faltantes"] == ["urs_sin_dato"] and p["detalle"] == {"urs_sin_dato": {"ids": ["URS-003"], "otros": 0}}
+    r = estimar(srv, pid)
+    assert r.status_code == 409 and r.json()["faltantes"] == ["urs_sin_dato"] and r.json()["detalle"]["urs_sin_dato"]["ids"] == ["URS-003"]
+    assert "bloquear la cuenta" not in r.text
+    est = estado(srv, pid)["FRS"]
+    assert est["listo"] is False and est["detalle"]["urs_sin_dato"]["ids"] == ["URS-003"]
+    assert huella_de_gasto(srv, pid) == antes and n_trabajos(srv, pid) == 0
+
+
+def test_la_persona_corrige_el_protocolo_y_la_metrica_y_llega_al_documento(srv):
+    pid, tid = hasta_listo(srv)
+    filas = propuesta(srv, pid, tid)["filas"]
+    iface = next(f for f in filas if f["clase"] == "interfaz")
+    desemp = next(f for f in filas if f["clase"] == "desempeno")
+    ok = [f["id"] for f in filas if f["id"] not in (iface["id"], desemp["id"])]
+    assert decidir(srv, pid, tid, ok).status_code == 200
+    antes = propuesta(srv, pid, tid)["filas"]
+    # lo que no esta en una fuente, lo que no corresponde a la clase y lo que no es del perfil se rechaza sin tocar nada
+    for cuerpo, campo in (({"protocolo": "REST"}, "campos"), ({"rotulo": "Otro"}, "campos"), ({"nombre": "x"}, "campos"), ({"protocolo": "21 CFR Part 11"}, "campos")):
+        r = decidir(srv, pid, tid, [iface["id"]], "editar", texto=iface["texto"], campos=cuerpo)
+        assert r.status_code == 400 and r.json()["campo"] == campo, (cuerpo, r.text)
+    r = decidir(srv, pid, tid, [iface["id"]], "aceptar", campos={"protocolo": ""})
+    assert r.status_code == 400 and r.json()["campo"] == "campos"                          # solo la edicion lleva datos corregidos
+    r = decidir(srv, pid, tid, [f["id"] for f in filas[:2]], "editar", texto=iface["texto"], campos={"protocolo": ""})
+    assert r.status_code == 400 and r.json()["campo"] == "ids"                              # se edita un requisito por vez
+    assert propuesta(srv, pid, tid)["filas"] == antes
+    r = decidir(srv, pid, tid, [iface["id"]], "editar", texto=iface["texto"], campos={"protocolo": "baja"})   # palabra de URS-002
+    assert r.status_code == 200, r.text
+    r = decidir(srv, pid, tid, [desemp["id"]], "editar", texto=desemp["texto"], campos={"rotulo": "Tiempo de consulta"})
+    assert r.status_code == 200, r.text
+    nuevas = {f["id"]: f for f in propuesta(srv, pid, tid)["filas"]}
+    assert nuevas[iface["id"]]["campos"]["protocolo"] == "baja" and nuevas[desemp["id"]]["campos"]["rotulo"] == "Tiempo de consulta"
+    g = guardar(srv, pid, tid, len(filas))
+    assert g.status_code == 200, g.text
+    doc = json.loads(sql(srv, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["json_data"])
+    tabla = {x.get("titulo"): x for x in doc["secciones"]}
+    assert tabla["REQUERIMIENTOS DE INTERFAZ"]["filas"][0][3]["text"] == "baja"
+    assert tabla["REQUERIMIENTOS DE PERFORMANCE"]["filas"][0][0] == "Tiempo de consulta"
+    assert all("Tiempo de consulta" not in x["detail"] and "protocolo" not in x["detail"] for x in auditoria(srv, pid))      # solo ids y conteos
+
+
+def test_volver_a_pendiente_deshace_lo_corregido(srv):
+    pid, tid = hasta_listo(srv)
+    iface = next(f for f in propuesta(srv, pid, tid)["filas"] if f["clase"] == "interfaz")
+    assert decidir(srv, pid, tid, [iface["id"]], "editar", texto=iface["texto"], campos={"protocolo": "baja"}).status_code == 200
+    assert next(f for f in propuesta(srv, pid, tid)["filas"] if f["id"] == iface["id"])["campos"]["protocolo"] == "baja"
+    assert decidir(srv, pid, tid, [iface["id"]], "pendiente").status_code == 200
+    f = next(f for f in propuesta(srv, pid, tid)["filas"] if f["id"] == iface["id"])
+    assert f["campos"]["protocolo"] == "" and f["estado"] == "propuesto" and f["texto"] == f["texto_original"]

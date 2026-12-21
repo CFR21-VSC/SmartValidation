@@ -67,8 +67,20 @@ def test_faltantes_cerrados():
 def test_gamp_5_aplica():
     m = mundo_frs_ok()
     m.categoria("GAMP 5")
-    r = reunir(m)
+    d = docs_ok()
+    d["URS"]["document"]["gampCategory"] = "GAMP 5"
+    r = reunir(m, d)
     assert r["ok"] is True and r["paquete"]["gamp"] == "5"
+
+
+def test_urs_guardado_con_otra_categoria_que_el_proyecto_frena():
+    m = mundo_frs_ok()
+    m.categoria("GAMP 5")                      # el URS guardado dice GAMP 4
+    _solo(m, "gamp_distinto_del_urs")
+    m = mundo_frs_ok()                         # un URS que no declara categoria legible no se compara
+    d = docs_ok()
+    d["URS"]["document"]["gampCategory"] = "sin dato"
+    assert reunir(m, d)["ok"] is True
 
 
 def test_hlra_que_dice_obligatorio_no_frena():
@@ -96,14 +108,21 @@ def test_mapa_sin_cerrar_solo_avisa():
     assert r["ok"] and "mapa_faltante" in r["avisos"] and r["paquete"]["mapa"]["pasos"] == []
 
 
-def test_urs_sin_dato_y_repetidos_avisan():
-    d = urs_doc(extra_funcionales=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "hacer algo con la muestra", "M", "ALTO"),
-                                   _fila_urs("URS-001", "MAN §1 (pág. 1)", "repetido de otro texto cualquiera", "M", "ALTO")])
-    d["secciones"][1]["filas"][-2][4] = {"text": "???"}
+def test_urs_en_alcance_sin_tipo_o_criticidad_frena_y_nombra_los_ids():
+    d = urs_doc(extra_funcionales=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "hacer algo con la muestra", "M", "ALTO")])
+    d["secciones"][1]["filas"][-1][4] = {"text": "???"}
     r = reunir(mundo_frs_ok(), {"URS": d})
-    assert r["ok"] and {"urs_sin_dato", "urs_repetidos"} <= set(r["avisos"])
-    ids = fu_urs.ids_en_alcance(r["paquete"]["urs"])
-    assert "URS-005" not in ids and ids.count("URS-001") == 1
+    assert r["ok"] is False and r["faltantes"] == ["urs_sin_dato"] and r["paquete"] is None
+    assert r["detalle"] == {"urs_sin_dato": {"ids": ["URS-005"], "otros": 0}}
+    assert "hacer algo" not in json.dumps(r)                 # nombra el id, nunca el texto
+    assert "urs_sin_dato" not in ff.AVISOS and "urs_sin_dato" in ff.FALTANTES
+
+
+def test_urs_repetidos_avisan():
+    d = urs_doc(extra_funcionales=[_fila_urs("URS-001", "MAN §1 (pág. 1)", "repetido de otro texto cualquiera", "M", "ALTO")])
+    r = reunir(mundo_frs_ok(), {"URS": d})
+    assert r["ok"] and "urs_repetidos" in r["avisos"]
+    assert fu_urs.ids_en_alcance(r["paquete"]["urs"]).count("URS-001") == 1
 
 
 def test_items_sin_decidir_cuentan_y_no_viajan():

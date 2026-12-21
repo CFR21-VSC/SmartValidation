@@ -57,7 +57,7 @@ def columna_fuente(origenes: list, paquete: dict) -> str:
 
 
 def fila_publica(item: dict, paquete) -> dict:
-    campos = dict(item["campos"])
+    campos = mod.campos_vigentes(item)
     fila = {"id": item["id"], "tanda": item["tanda"], "orden": item["orden"], "clase": item["clase"], "grupo": item["grupo"],
             "texto": item["texto"], "texto_original": item.get("texto_original", item["texto"]), "editado": bool(item.get("editado")),
             "origenes": item["origenes"], "campos": campos, "confirmado": item.get("confirmado") or {}, "estado": item["estado"],
@@ -98,6 +98,7 @@ PERFIL = Perfil(
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado",
     largos={c: (20, 300) for c in mod.CLASES}, texto_max=300, mensajes=MENSAJES,
     campos_item=(), campos_documento=lambda paquete=None: (),
+    campos_editables=mod.CAMPOS_EDITABLES, verificar_campos_editados=mod.verificar_campos_editados,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
     fuentes=ff.reunir, base_de=base_de, tandas=tn.particionar, verificar_particion=tn.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,

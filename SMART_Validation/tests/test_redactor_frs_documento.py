@@ -404,3 +404,41 @@ def test_pasa_el_pack_de_coherencia_sin_bloqueos():
     assert not pack.get("blockingIssues")
     assert not pack.get("sequenceGaps")
     assert pack["idInventory"]["FRS"]["nextId"] == "FRS-006" and pack["idInventory"]["FRS-IF"]["nextId"] == "FRS-IF-002"
+
+
+# ── Correcciones de la revision ──────────────────────────────────────────────
+
+def test_el_texto_no_altera_una_sigla_inicial_y_baja_la_inicial_de_una_palabra_comun():
+    f = lambda t: dfr.fila_requisito("FRS-001", ["URS-001"], t, "M", "ALTO")[2]      # noqa: E731
+    assert f("SMS de alerta al analista por cada baja") == "SMS de alerta al analista por cada baja"
+    assert f("API de planta para consultar el estado") == "API de planta para consultar el estado"
+    assert f("Registro de cada muestra con su código") == "registro de cada muestra con su código"
+    assert f("El sistema implementará Registro de cada muestra") == "registro de cada muestra"
+    assert f("A partir de la baja, aviso al analista") == "a partir de la baja, aviso al analista"
+
+
+def test_el_primer_criterio_nombra_los_urs_en_alcance_sin_frs():
+    completo = seccion(doc_escenario(), "CRITERIOS DE ACEPTACIÓN DEL FRS")["filas"][0]
+    assert completo[2] == "Matriz de Trazabilidad URS↔FRS"
+    sin_003 = [i for i in items_escenario() if "bloqueo de la cuenta" not in i["texto"]]
+    fila = seccion(armar(sin_003)["documento"], "CRITERIOS DE ACEPTACIÓN DEL FRS")["filas"][0]
+    assert fila[2].startswith("Pendiente: 1 URS en alcance sin FRS (URS-003)")
+
+
+def test_lo_que_la_persona_corrigio_llega_al_documento():
+    items = items_escenario()
+    interfaz = next(i for i in items if i["clase"] == "interfaz")
+    desempeno = next(i for i in items if i["clase"] == "desempeno")
+    interfaz["confirmado"] = {"campos": {"protocolo": "REST"}}
+    desempeno["confirmado"] = {"campos": {"rotulo": "Tiempo de consulta"}}
+    doc = armar(items)["documento"]
+    assert seccion(doc, "REQUERIMIENTOS DE INTERFAZ")["filas"][0][3]["text"] == "REST"
+    assert seccion(doc, "REQUERIMIENTOS DE PERFORMANCE")["filas"][0][0] == "Tiempo de consulta"
+    assert interfaz["campos"]["protocolo"] == ""                           # no muta la entrada
+
+
+def test_mas_de_99_tandas_se_ordenan_por_numero():
+    mk = lambda tanda, n: {"id": f"f{n}", "tanda": tanda, "orden": 0, "clase": "funcional", "grupo": "Registro de muestras", "texto": "x" * 25}   # noqa: E731
+    items = [mk("T100", 1), mk("T11", 2), mk("T02", 3)]
+    ids = dfr.numerar(items, URS, inventario())
+    assert ids == {"f3": "FRS-001", "f2": "FRS-002", "f1": "FRS-003"}

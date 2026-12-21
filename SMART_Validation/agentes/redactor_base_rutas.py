@@ -419,7 +419,7 @@ class RedactorRutas:
         res = leer_fuentes(S, db, pid, tipo)
         if not res["ok"]:
             self._send_json(409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"], "avisos": res["avisos"],
-                                  "error": MSG_PRECONDICIONES.format(doc=tipo)})
+                                  "detalle": res.get("detalle") or {}, "error": MSG_PRECONDICIONES.format(doc=tipo)})
             return None
         paquete = res["paquete"]
         base, error = perfil.base_de(S, db, pid, modo)
@@ -475,11 +475,12 @@ class RedactorRutas:
                 hab = habilitado(S, tipo)
                 bloqueo = (cierre or bq.del_documento(S, db, pid, perfil.documento)) if hab else None
                 el = {"tipo": tipo, "habilitado": hab, "aplica": perfil.aplica(gamp, None), "listo": False, "faltantes": [], "avisos": [],
-                      "trabajo": None, "documento": None, "desactualizado": [], "consentimiento": {"vigente": cons}, "bloqueo": bloqueo}
+                      "detalle": {}, "trabajo": None, "documento": None, "desactualizado": [], "consentimiento": {"vigente": cons}, "bloqueo": bloqueo}
                 if hab:
                     if bloqueo is None:      # bloqueado: no se calcula lo que solo sirve para redactar (lo ya propuesto se puede seguir viendo)
                         res = fuentes_en_cache(S, db, pid, tipo)
                         el["listo"], el["faltantes"], el["avisos"] = bool(res["ok"]), list(res["faltantes"]), list(res["avisos"])
+                        el["detalle"] = res.get("detalle") or {}
                     ult = alm.listar(db, pid, 1, tipo=tipo)
                     if ult:
                         el["trabajo"] = {"id": ult[0]["id"], "estado": ult[0]["estado"], "guardado": ult[0]["guardado_en"] is not None}
@@ -529,7 +530,8 @@ class RedactorRutas:
             documento = {"existe": row is not None or bool(err), "rev": None if row is None else int(row["rev"]), "ambiguo": bool(err)}
             salida = {
                 "ok": True, "tipo": tipo, "habilitado": True, "agentes_encendidos": bool(S._agentes_encendidos()), "listo": bool(res["ok"]),
-                "faltantes": res["faltantes"], "avisos": res["avisos"], "sin_decidir": sin_decidir, "documento": documento,
+                "faltantes": res["faltantes"], "avisos": res["avisos"], "detalle": res.get("detalle") or {}, "sin_decidir": sin_decidir,
+                "documento": documento,
                 "consentimiento": {"vigente": bool(cons["vigente"]), "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", pid)},
                 "puede_redactar": S.autorizado(db, user, "usar_ia") and S.autorizado(db, user, "editar_ficha", pid),
                 "modelo": config.modelo_de(perfil.agente), "modos": list(perfil.modos), "decisiones": list(perfil.decisiones),
@@ -867,7 +869,7 @@ class RedactorRutas:
             perfil = self._red_perfil(tipo, True)
             if perfil is None:
                 return
-            data = self._red_cuerpo(("ids", "decision"), ("texto", "confirmar") + tuple(perfil.confirmar_sueltos))
+            data = self._red_cuerpo(("ids", "decision"), ("texto", "confirmar", "campos") + tuple(perfil.confirmar_sueltos))
             if data is None:
                 return
             ids = data["ids"]
@@ -876,7 +878,7 @@ class RedactorRutas:
                 return self._send_json(400, {"ok": False, "campo": "ids", "error": "Los requisitos elegidos no son válidos."})
             if not isinstance(data["decision"], str) or data["decision"] not in perfil.decisiones:
                 return self._send_json(400, {"ok": False, "campo": "decision", "error": "La decisión no es válida."})
-            datos = {k: data[k] for k in ("decision", "texto", "confirmar") if k in data}
+            datos = {k: data[k] for k in ("decision", "texto", "confirmar", "campos") if k in data}
             por_nombre = {c.nombre: c for c in perfil.campos_item}
             paquete_rev = None
             if (datos.get("confirmar") or any(data.get(k) is not None for k in perfil.confirmar_sueltos)) \
@@ -912,7 +914,7 @@ class RedactorRutas:
                 if any(i not in filas for i in ids):
                     return self._send_json(404, {"ok": False, "reason": "requisito_no_encontrado", "error": "Algún requisito no existe."})
                 if datos["decision"] == "editar" and len(ids) == 1:
-                    error = self._red_verificar_texto(db, pid, t, perfil, filas[ids[0]], datos.get("texto"))
+                    error = self._red_verificar_texto(db, pid, t, perfil, filas[ids[0]], datos.get("texto"), datos.get("campos"))
                     if error is not None:
                         return self._send_json(error[0], error[1])
                 n = alm.decidir(db, perfil, pid, tid, ids, datos, usuario, paquete=paquete_rev)
@@ -927,8 +929,9 @@ class RedactorRutas:
         except Exception as e:
             return self._red_error_interno(db, e, "al decidir", tipo)
 
-    def _red_verificar_texto(self, db, pid, t, perfil, fila, texto):
-        """(estado, cuerpo) si el texto editado no vale; None si vale. Contra las fuentes vigentes: sin ellas no se puede verificar."""
+    def _red_verificar_texto(self, db, pid, t, perfil, fila, texto, campos=None):
+        """(estado, cuerpo) si el texto editado (o los datos corregidos del item, si el perfil los admite) no valen; None si valen. Contra
+        las fuentes vigentes: sin ellas no se puede verificar."""
         res = leer_fuentes(_S, db, pid, t["tipo"])
         if not res["ok"]:
             return 409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
@@ -941,6 +944,17 @@ class RedactorRutas:
         if motivo is not None:
             return 400, {"ok": False, "campo": "texto", "reason": motivo,
                          "error": "El texto no cumple la forma pedida o trae cifras que no están en la fuente."}
+        if campos is not None:
+            try:
+                motivo = (perfil.verificar_campos_editados(alm._verificar_campos_editados(perfil, campos), fila, tanda, res["paquete"])
+                          if perfil.campos_editables else "forma")
+            except alm.ErrorRedactor:
+                motivo = "forma"
+            except (KeyError, StopIteration, TypeError):
+                return 409, {"ok": False, "reason": "fuentes_cambiaron", "error": MENSAJES_ERROR["fuentes_cambiaron"]}
+            if motivo is not None:
+                return 400, {"ok": False, "campo": "campos", "reason": motivo,
+                             "error": "Los datos corregidos no cumplen la forma pedida o no están en la fuente."}
         return None
 
     def _red_confirmaciones(self, pid, tipo, tid, user):
