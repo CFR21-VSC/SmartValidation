@@ -55,3 +55,78 @@ def test_el_lector_del_redactor_lee_funciones_brechas_y_documentos_aplicables():
     assert [g["id"] for g in leido["gaps"]] == ["GAP-001", "GAP-002", "GAP-003"]
     docs = fu.docs_aplicables_de_hlra(hlra)
     assert len(docs) == 21 and docs["HLRA"]["estado"] == "Obligatorio"
+
+
+# ── FRS ─────────────────────────────────────────────────────────────────────
+
+def _ids_con_fila(doc):
+    import re
+    return sorted({m for s in doc["secciones"] if s.get("tipo") == "tabla" for f in s.get("filas") or [] if isinstance(f, list)
+                   for m in re.findall(r"FRS(?:-IF)?-\d{3}", f[0]["text"] if isinstance(f[0], dict) else str(f[0]))})
+
+
+def test_el_lector_del_motor_lee_los_ids_y_la_celda_urs_origen():
+    for nombre, doc in tn.casos_frs().items():
+        v = lector.leer(doc, "FRS")
+        leidos = sorted(r.canonico for r in v.registros("requisitos"))
+        assert leidos == _ids_con_fila(doc), nombre
+        assert [p.tipo for p in v.problemas] == [], nombre
+        assert all(r.texto("descripcion") for r in v.registros("requisitos")), nombre
+        primero = next(r for r in v.registros("requisitos") if r.canonico == "FRS-002")
+        assert "URS-001" in primero.texto("urs") and "URS-002" in primero.texto("urs")
+
+
+def test_con_el_separador_coma_del_fixture_el_resultado_es_el_mismo():
+    doc = tn.casos_frs()["gamp4_completo"]
+    coma = __import__("copy").deepcopy(doc)
+    for s in coma["secciones"]:
+        for f in s.get("filas") or []:
+            if isinstance(f, list) and isinstance(f[1], dict) and " | " in f[1].get("text", ""):
+                f[1]["text"] = f[1]["text"].replace(" | ", ", ")
+    a, b = lector.leer(doc, "FRS"), lector.leer(coma, "FRS")
+    assert [(r.canonico, r.texto("urs").replace(", ", " | ")) for r in b.registros("requisitos")] == [(r.canonico, r.texto("urs")) for r in a.registros("requisitos")]
+    assert [p.tipo for p in b.problemas] == []
+
+
+def test_el_pack_de_coherencia_reconoce_los_ids_del_frs():
+    urs, frs = tn.casos_urs()["gamp4_completo"], tn.casos_frs()["gamp4_completo"]
+    pack = pack_de_coherencia.build_coherence_pack({"URS": urs, "FRS": frs}, "P1", "RA")
+    res = tu.do.resumen_de(urs)
+    assert set(pack["validReferenceIds"]["allUrsIds"]) >= set(res["functionalIds"] + res["nonFunctionalIds"])
+    assert pack["idInventory"]["FRS"]["nextId"] == "FRS-006" and pack["idInventory"]["FRS-IF"]["nextId"] == "FRS-IF-002"
+    assert not pack.get("sequenceGaps") and not pack.get("blockingIssues")
+
+
+def test_cada_urs_de_origen_existe_en_el_urs_guardado():
+    """Control propio: el motor no valida hoy que la celda «URS Origen» apunte a un URS que existe."""
+    from _frs_helper import urs_doc
+    urs = urs_doc()
+    pack = pack_de_coherencia.build_coherence_pack({"URS": urs, "FRS": tn.casos_frs()["gamp4_completo"]}, "P1", "RA")
+    validos = set(pack["validReferenceIds"]["allUrsIds"])
+    import re
+    citados = {m for s in tn.casos_frs()["gamp4_completo"]["secciones"] if s.get("tipo") == "tabla" and s.get("titulo") in ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ")
+               for f in s["filas"] if isinstance(f, list) and len(f) > 1 for m in re.findall(r"URS(?:-NF)?-\d{3}", f[1]["text"])}
+    assert citados and citados <= validos, citados - validos
+
+
+def test_cascade_checker_con_frs():
+    casc = importlib.import_module(motor.__name__ + ".cascade_checker")
+    frs = tn.casos_frs()["gamp4_completo"]
+    vp = {"document": {"gampCategory": "GAMP 4", "code": "VP-P1"}, "package": {}, "secciones": []}
+
+    def con_hlra(estado):
+        return {"document": {"gampCategory": "GAMP 4", "code": "HLRA-P1"}, "package": {},
+                "secciones": [{"tipo": "tabla-docs-aplicables", "filas": [{"documento": "FRS (Especificación funcional)", "estado": estado, "aplicacion": "x"}]}]}
+    sobre_frs = lambda docs: [i for i in casc.check_cascade(docs) if "FRS" in (i.issue or "") or getattr(i, "toDoc", "") == "FRS"]    # noqa: E731
+    assert sobre_frs({"HLRA": con_hlra("Obligatorio"), "VP": vp, "FRS": frs}) == []
+    assert len(sobre_frs({"HLRA": con_hlra("No aplica"), "VP": vp, "FRS": frs})) == 1
+    assert sobre_frs({"HLRA": con_hlra("No aplica"), "VP": vp}) == []
+
+
+def test_el_urs_guardado_y_el_frs_comparten_el_conteo():
+    import re
+    for nombre, doc in tn.casos_frs().items():
+        v = lector.leer(doc, "FRS")
+        total = len(list(v.registros("requisitos")))
+        declarado = int(re.match(r"(\d+)", doc["document"]["extras"]["Total de FRS"]).group(1))
+        assert total == declarado, nombre

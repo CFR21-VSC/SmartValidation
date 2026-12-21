@@ -1,6 +1,7 @@
-"""Numeracion de las secciones y subsecciones de los documentos que arman los redactores (URS y HLRA), con la misma regla que el
+"""Numeracion de las secciones y subsecciones de los documentos que arman los redactores (URS, HLRA y FRS), con la misma regla que el
 renderer (agentes/numeracion_secciones.py). Documentos armados por el codigo, no escritos a mano; datos inventados.
-Tambien escribe los JSON que lee la prueba de Node con el renderer real (tests/ui/urs-generado.test.cjs y hlra-generado.test.cjs)."""
+Tambien escribe los JSON que lee la prueba de Node con el renderer real (tests/ui/urs-generado.test.cjs, hlra-generado.test.cjs y
+frs-generado.test.cjs)."""
 import copy
 import json
 import os
@@ -14,7 +15,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
 sys.path.insert(0, RAIZ)
 
-from agentes import numeracion_secciones as nu, redactor_hlra_documento as hdo, redactor_urs_documento as udo  # noqa: E402
+from agentes import numeracion_secciones as nu, redactor_frs_documento as fdo, redactor_frs_modelo as fmod, redactor_hlra_documento as hdo  # noqa: E402
+from agentes import redactor_urs_documento as udo  # noqa: E402
+import test_redactor_frs_documento as tf  # noqa: E402
 import test_redactor_hlra_documento as th  # noqa: E402
 import test_redactor_urs_documento as tu  # noqa: E402
 
@@ -151,12 +154,56 @@ def test_hlra_con_brechas_corren_las_secciones_siguientes_y_el_urs_cita_la_real(
     assert [g["seccion"] for g in fu.hlra_de_documento(doc)["gaps"]] == [13, 14, 15]
 
 
+# ── FRS ─────────────────────────────────────────────────────────────────────
+
+def _items_con_error():
+    """Los items del escenario mas un manejo de errores (que agrega la seccion 9 antes de los criterios)."""
+    from _frs_helper import req
+    nuevo = fmod.verificar({"requisitos": [req("error", "bloqueo de la sesión y aviso al usuario del motivo", ("URS-003",), rotulo="Sesión vencida",
+                                                notificacion="Al usuario, en pantalla")]}, tf.TANDAS[1], tf.PAQUETE)["items"]
+    assert len(nuevo) == 1
+    return tf.items_escenario() + [{**nuevo[0], "id": "filaerr", "orden": 9, "estado": "aceptado"}]
+
+
+def casos_frs():
+    sin_if = [i for i in tf.items_escenario() if i["clase"] != "interfaz"]
+    solo_func = [i for i in tf.items_escenario() if i["clase"] == "funcional"]
+    p5 = tf.paquete_frs(gamp="5")
+    return {"gamp4_completo": tf.armar()["documento"], "gamp5_completo": tf.armar(paquete=p5)["documento"],
+            "sin_interfaces": tf.armar(items=sin_if)["documento"], "con_errores": tf.armar(items=_items_con_error())["documento"],
+            "solo_funcionales": tf.armar(items=solo_func)["documento"]}
+
+
+@pytest.mark.parametrize("nombre", list(casos_frs()))
+def test_frs_los_subtitulos_cuelgan_de_su_seccion(nombre):
+    doc = casos_frs()[nombre]
+    por = verificar(doc)
+    assert por[2] == [1, 2] and por[6] == [1, 2, 3, 4]       # Registro de muestras, Accesos, Auditoría y Desempeño (los URS no funcionales)
+    assert nu.numero_por_titulo(doc, fdo.TITULO_FUNCIONALES) == 6
+    texto = json.dumps(doc, ensure_ascii=False)
+    assert "\x00" not in texto and "\\u0000" not in texto
+    assert "6.1 Registro de muestras" in texto and "6.4 Desempeño" in texto
+
+
+def test_frs_las_secciones_opcionales_corren_la_numeracion_sin_saltos():
+    casos = casos_frs()
+    titulos = lambda d: [t for t in (s.get("titulo") for s in d["secciones"]) if t]    # noqa: E731
+    nums = lambda d: {s.get("titulo"): n for s, n in nu.secciones_numeradas(d)}          # noqa: E731
+    base, err, sin_if = nums(casos["gamp4_completo"]), nums(casos["con_errores"]), nums(casos["sin_interfaces"])
+    assert base[fdo.TITULO_DESEMPENO] == 8 and base[fdo.TITULO_CRITERIOS] == 9 and base["REFERENCIAS"] == 10
+    assert err[fdo.TITULO_ERRORES] == 9 and err[fdo.TITULO_CRITERIOS] == 10 and err["REFERENCIAS"] == 11
+    assert sin_if[fdo.TITULO_DESEMPENO] == 7 and sin_if[fdo.TITULO_CRITERIOS] == 8
+    # la verificacion de los criterios nombra la seccion de interfaces con su numero real, y no la nombra si no hay interfaces
+    crit = lambda d: json.dumps(next(s for s in d["secciones"] if s.get("titulo") == fdo.TITULO_CRITERIOS), ensure_ascii=False)    # noqa: E731
+    assert "Sección 7" in crit(casos["gamp4_completo"]) and "Sección" not in crit(casos["sin_interfaces"])
+
+
 # ── JSON para Node ──────────────────────────────────────────────────────────
 
 def test_escribe_los_json_para_la_prueba_de_javascript():
     carpeta = os.environ.get("SV_NUMERACION_DIR") or tempfile.gettempdir()
     os.makedirs(carpeta, exist_ok=True)
-    for nombre, docs in (("sv_urs_numeracion.json", casos_urs()), ("sv_hlra_numeracion.json", casos_hlra())):
+    for nombre, docs in (("sv_urs_numeracion.json", casos_urs()), ("sv_hlra_numeracion.json", casos_hlra()), ("sv_frs_numeracion.json", casos_frs())):
         base = tu.base_con_7_y_una_fuera()
         if nombre.startswith("sv_urs"):
             docs = dict(docs, agregar_sobre_existente=_urs([tu.rq("a1", "registrar la baja de usuarios", grupo="Usuarios"),
