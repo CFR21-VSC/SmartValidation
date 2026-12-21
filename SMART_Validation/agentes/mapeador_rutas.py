@@ -12,7 +12,7 @@ import os
 import re
 
 from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
-from . import mapeador_modelo as mm, redactor_base_bloqueo as bq
+from . import mapeador_modelo as mm, mapeador_procesos as mp, redactor_base_bloqueo as bq
 from . import bitacora, proveedor as prov_mod
 from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
 
@@ -61,6 +61,11 @@ FUNCIONES_PROVIDER = _funciones_del_proyecto
 def vincular(modulo_servidor) -> None:
     global _S
     _S = modulo_servidor
+
+
+def _rotulo(proceso) -> str:
+    """Encabezado del detalle de auditoria: el codigo del proceso solo si no es PR1 (los textos de PR1 no cambian)."""
+    return "Mapa de proceso" if proceso == mp.PRIMERO else f"Mapa de proceso {proceso}"
 
 
 def _funciones(db, proj_id) -> list:
@@ -129,12 +134,13 @@ def _mensaje_tope_turnos(db, usuario, dia, mes, lim, clave):
 
 class MapeadorRutas:
     # ── despacho ───────────────────────────────────────────────────────────────────────────────────────────────
-    def _api_mapeador(self, proj_id, accion, user, metodo):
+    def _api_mapeador(self, proj_id, accion, user, metodo, proceso=None):
+        """`proceso` None = ruta vieja (alias del proceso unico); un codigo PRn = ruta del proceso."""
         accion = accion or "estado"
         if metodo == "GET" and accion in ACCIONES_GET:
-            return self._mp_leer(proj_id, accion, user)
+            return self._mp_leer(proj_id, accion, user, proceso)
         if metodo == "POST" and accion in ACCIONES_POST:
-            return self._mp_escribir(proj_id, accion, user)
+            return self._mp_escribir(proj_id, accion, user, proceso)
         self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
 
     @staticmethod
@@ -147,9 +153,37 @@ class MapeadorRutas:
         return self._send_json(503, {"ok": False, "reason": "mapeador_no_habilitado", "error": _MSG_NO_HABILITADO})
 
     # ── lectura ────────────────────────────────────────────────────────────────────────────────────────────────
-    def _mp_cargar(self, db, proj_id):
+    def _mp_error_proceso(self, e):
+        """ErrorProcesos -> respuesta con codigo cerrado y texto fijo (nunca texto de la persona)."""
+        return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": mp.MENSAJES.get(e.razon, "No se pudo completar la operación.")})
+
+    def _mp_resolver(self, db, proj_id, proceso, escribir, usuario=None):
+        """Codigo del proceso sobre el que actua el pedido, o None si ya respondio (404 / 409). Sin codigo (ruta vieja): el unico
+        proceso activo, o PR1 si el proyecto todavia no tiene lista; con dos o mas, 409 proceso_requerido. Para escribir el
+        proceso tiene que estar activo, y el PR1 de un proyecto sin fila se persiste."""
+        try:
+            lista = mp.leer_lista(db, proj_id)
+            filas = {p["codigo"]: p for p in lista["procesos"]}
+            if proceso is None:
+                codigo = mp.resolver_alias(db, proj_id)
+                if escribir and (not filas or filas[codigo]["virtual"]):
+                    mp.asegurar_primero(db, proj_id, usuario or "sistema")
+            else:
+                codigo = proceso
+                if mp.RE_CODIGO.fullmatch(codigo) is None or codigo not in filas:
+                    raise mp.ErrorProcesos("proceso_inexistente", 404)
+                if escribir:
+                    if filas[codigo]["virtual"]:
+                        mp.asegurar_primero(db, proj_id, usuario or "sistema")
+                    mp.exigir_activo(db, proj_id, codigo)
+            return codigo
+        except mp.ErrorProcesos as e:
+            self._mp_error_proceso(e)
+            return None
+
+    def _mp_cargar(self, db, proj_id, proceso=mp.PRIMERO):
         """(rev, mapa) vigente o (0, mapa vacio). ValueError si lo guardado no se puede leer."""
-        a = alm.leer_actual(db, proj_id)
+        a = alm.leer_actual(db, proj_id, proceso=proceso)
         return (0, mm.mapa_vacio()) if a is None else (a["rev"], a["mapa"])
 
     def _mp_motor(self, db, proj_id) -> dict:
@@ -174,7 +208,7 @@ class MapeadorRutas:
                 "gastado_usd": g["gastado_usd"], "reservado_usd": g["reservado_usd"], "saldo_usd": saldo, "motivo_no": motivo,
                 "nombre_agente": conv.NOMBRE_AGENTE}
 
-    def _mp_leer(self, proj_id, accion, user):
+    def _mp_leer(self, proj_id, accion, user, proceso=None):
         S = _S
         db = S._get_db()
         if not self._exigir(db, user, "ver_ficha", proj_id):
@@ -182,24 +216,29 @@ class MapeadorRutas:
         if not self._mp_activo():
             return self._mp_no_habilitado()
         try:
+            codigo = self._mp_resolver(db, proj_id, proceso, False)
+            if codigo is None:
+                return
+            sufijo = "" if codigo == mp.PRIMERO else f"-{codigo}"       # el nombre del archivo de PR1 no cambia
             if accion == "revisiones":
-                return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id)})
-            rev, mapa = self._mp_cargar(db, proj_id)
+                return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id, proceso=codigo)})
+            rev, mapa = self._mp_cargar(db, proj_id, codigo)
             funciones = _funciones(db, proj_id)
             if accion == "contrato":
                 return self._send_json(200, {"ok": True, "contrato": mct.para_agentes(mapa, rev, funciones or None)})
             if accion == "contrato.csv":
-                return self._mp_csv(mct.csv_contrato(mct.para_agentes(mapa, rev, funciones or None)), f"mapa-proceso-contrato-r{rev}.csv")
+                return self._mp_csv(mct.csv_contrato(mct.para_agentes(mapa, rev, funciones or None)), f"mapa-proceso-contrato{sufijo}-r{rev}.csv")
             if accion == "tabla.csv":
-                return self._mp_csv(mct.csv_cinco_columnas(mapa), f"mapa-proceso-r{rev}.csv")
+                return self._mp_csv(mct.csv_cinco_columnas(mapa), f"mapa-proceso{sufijo}-r{rev}.csv")
             motor = self._mp_motor(db, proj_id)
             largo = len(conv.mensaje_usuario(mapa, mm.huecos(mapa), "x" * 400, mapa["turnos"] + 1, funciones, "")) + 800
             costos = alm.costos(motor["modelo"], largo)
-            ultimo = alm.leer_actual(db, proj_id) if rev else None
+            ultimo = alm.leer_actual(db, proj_id, proceso=codigo) if rev else None
             bloqueo = bq.del_proyecto(S, db, proj_id)         # solo un codigo: la pantalla deshabilita las acciones y dice el motivo
             resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor, "bloqueo": bloqueo,
                     "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
-                    "turno_en_curso": alm.en_curso(db, proj_id), "funciones_conocidas": len(funciones),
+                    "turno_en_curso": alm.en_curso(db, proj_id), "turno_en_curso_proceso": alm.en_curso(db, proj_id, proceso=codigo),
+                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones),
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
                                        "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},
                     "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
@@ -215,6 +254,14 @@ class MapeadorRutas:
             print(f"[MAPEADOR] Error al leer: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
         return self._send_json(200, resp)
+
+    @staticmethod
+    def _mp_ficha_proceso(db, proj_id, codigo) -> dict:
+        """{codigo, nombre, nombre_provisorio, estado} del proceso (PR1 sin fila: el provisorio de siempre)."""
+        for p in mp.leer_lista(db, proj_id)["procesos"]:
+            if p["codigo"] == codigo:
+                return {"codigo": codigo, "nombre": p["nombre"], "nombre_provisorio": p["nombre_provisorio"], "estado": p["estado"]}
+        return {"codigo": codigo, "nombre": mp.NOMBRE_PROVISORIO, "nombre_provisorio": True, "estado": "activo"}
 
     def _mp_csv(self, texto, nombre):
         S = _S
@@ -248,7 +295,7 @@ class MapeadorRutas:
             return None
         return data
 
-    def _mp_escribir(self, proj_id, accion, user):
+    def _mp_escribir(self, proj_id, accion, user, proceso=None):
         S = _S
         db = S._get_db()
         if not self._mp_exigir_escritura(db, user, proj_id):
@@ -271,6 +318,16 @@ class MapeadorRutas:
             self._descartar_cuerpo()
             return self._send_json(429, {"ok": False, "reason": "limite",
                                          "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
+        try:
+            codigo = self._mp_resolver(db, proj_id, proceso, True, usuario)
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al resolver el proceso: {type(e).__name__}")
+            self._descartar_cuerpo()
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        if codigo is None:
+            self._descartar_cuerpo()
+            return
         claves = {"turno": ("rev", "turno_id", "texto", "opcion"), "editar": ("rev", "operaciones"),
                   "confirmar": ("rev", "paso", "accion"), "deshacer_cambio": ("rev", "cambio"),
                   "aceptar_sugerencia": ("rev", "sugerencia"), "descartar_sugerencia": ("rev", "sugerencia"),
@@ -280,8 +337,8 @@ class MapeadorRutas:
             return
         try:
             if accion == "turno":
-                return self._mp_turno(db, proj_id, user, usuario, ip, data)
-            return self._mp_sin_modelo(db, proj_id, user, usuario, ip, accion, data)
+                return self._mp_turno(db, proj_id, user, usuario, ip, data, codigo)
+            return self._mp_sin_modelo(db, proj_id, user, usuario, ip, accion, data, codigo)
         except Exception as e:
             S._db_rollback_quiet(db)
             print(f"[MAPEADOR] Error en {accion}: {type(e).__name__}")
@@ -294,25 +351,25 @@ class MapeadorRutas:
             return True
         return False
 
-    def _mp_responder_guardado(self, db, proj_id, user, ip, rev, mapa, tipo, accion_audit, detalle, extra=None):
+    def _mp_responder_guardado(self, db, proj_id, user, ip, rev, mapa, tipo, accion_audit, detalle, extra=None, proceso=mp.PRIMERO):
         """Respuesta comun tras guardar una revision."""
-        pend = self._mp_auditar(db, user, proj_id, accion_audit, f"Mapa de proceso r{rev}: {detalle}", ip)
+        pend = self._mp_auditar(db, user, proj_id, accion_audit, f"{_rotulo(proceso)} r{rev}: {detalle}", ip)
         resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), **(extra or {})}
         if pend:
             resp["auditoria_pendiente"] = True
         return self._send_json(200, resp)
 
-    def _mp_sin_modelo(self, db, proj_id, user, usuario, ip, accion, data):
+    def _mp_sin_modelo(self, db, proj_id, user, usuario, ip, accion, data, proceso=mp.PRIMERO):
         """editar | confirmar | cerrar | reabrir | deshacer: sin modelo, una sola revision nueva condicionada a la vigente."""
         S = _S
         try:
-            rev, mapa = self._mp_cargar(db, proj_id)
+            rev, mapa = self._mp_cargar(db, proj_id, proceso)
         except ValueError:
             return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado no se pudo leer."})
         if data["rev"] != rev:
             return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": rev,
                                          "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
-        if alm.en_curso(db, proj_id):
+        if alm.en_curso(db, proj_id, proceso=proceso):      # un turno de OTRO proceso no frena esta edicion
             return self._send_json(409, {"ok": False, "reason": "turno_en_curso",
                                          "error": "Mapi está procesando una respuesta. Esperá a que termine."})
         ahora = S.time.time()
@@ -381,18 +438,18 @@ class MapeadorRutas:
             desde = data.get("desde")
             if isinstance(desde, bool) or not isinstance(desde, int) or not 1 <= desde <= rev:
                 return self._send_json(400, {"ok": False, "campo": "desde", "error": "La revisión elegida no existe."})
-            elegida = alm.leer_rev(db, proj_id, desde)
+            elegida = alm.leer_rev(db, proj_id, desde, proceso=proceso)
             if elegida is None:
                 return self._send_json(404, {"ok": False, "reason": "revision_inexistente", "error": "La revisión elegida no existe."})
             nuevo = dict(elegida["mapa"], turnos=max(mapa["turnos"], elegida["mapa"].get("turnos", 0)),
                          sig_id=max(mapa["sig_id"], elegida["mapa"]["sig_id"]))      # el siguiente id de paso nunca baja
             tipo, detalle = "restauracion", f"se volvió a la revisión {desde}"
         else:  # deshacer
-            ult = alm.leer_actual(db, proj_id) if rev else None
-            if not ult or ult["tipo"] != "turno" or rev < 2:
+            ult = alm.leer_actual(db, proj_id, proceso=proceso) if rev else None
+            previa = alm.leer_anterior(db, proj_id, rev, proceso=proceso) if ult else None
+            if not ult or ult["tipo"] != "turno" or previa is None:
                 return self._send_json(409, {"ok": False, "reason": "nada_que_deshacer",
                                              "error": "Solo se puede deshacer el último turno, y solo si no hubo cambios después."})
-            previa = alm.leer_rev(db, proj_id, rev - 1)
             nuevo = dict(previa["mapa"], turnos=ult["mapa"]["turnos"], sig_id=max(mapa["sig_id"], previa["mapa"]["sig_id"]))    # el contador de turnos nunca baja: deshacer no da turnos gratis
             tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
         if nuevo is None:
@@ -401,14 +458,14 @@ class MapeadorRutas:
             # la operacion no cambio nada: no se agrega una revision vacia
             return self._send_json(200, {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "sin_cambios": True})
         S._db_rollback_quiet(db)
-        nueva = alm.guardar(db, proj_id, rev, nuevo, tipo=tipo, turno=nuevo.get("turnos"), autor=usuario)
+        nueva = alm.guardar(db, proj_id, rev, nuevo, tipo=tipo, turno=nuevo.get("turnos"), autor=usuario, proceso=proceso)
         if nueva is None:
-            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id),
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso),
                                          "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
-        return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, tipo, f"mapeador_{tipo}", detalle, extra)
+        return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, tipo, f"mapeador_{tipo}", detalle, extra, proceso)
 
     # ── turno con modelo ──────────────────────────────────────────────────────────────────────────────────────
-    def _mp_turno(self, db, proj_id, user, usuario, ip, data):
+    def _mp_turno(self, db, proj_id, user, usuario, ip, data, proceso=mp.PRIMERO):
         S = _S
         turno_id, texto, opcion = data.get("turno_id"), data.get("texto"), data.get("opcion")
         if not isinstance(turno_id, str) or alm.RE_CLAVE.fullmatch(turno_id) is None:
@@ -432,7 +489,7 @@ class MapeadorRutas:
             return self._send_json(503, {"ok": False, "reason": "simultaneas_mal_configuradas",
                                          "error": "El tope de llamadas simultáneas está mal configurado."})
         try:
-            rev, mapa = self._mp_cargar(db, proj_id)
+            rev, mapa = self._mp_cargar(db, proj_id, proceso)
         except ValueError:
             return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado no se pudo leer."})
         if data["rev"] != rev:
@@ -467,18 +524,24 @@ class MapeadorRutas:
                                          "error": "Hay varias consultas en curso. Esperá un momento y volvé a intentar."})
         try:
             return self._mp_turno_tomado(db, proj_id, user, usuario, ip, rev, mapa, numero, respuesta, turno_id, prov, modelo,
-                                         reserva, tope, funciones, ficha, mensaje)
+                                         reserva, tope, funciones, ficha, mensaje, proceso)
         finally:
             S._lector_modelo_soltar()
 
     def _mp_turno_tomado(self, db, proj_id, user, usuario, ip, rev, mapa, numero, respuesta, turno_id, prov, modelo, reserva, tope,
-                         funciones, ficha, mensaje):
+                         funciones, ficha, mensaje, proceso=mp.PRIMERO):
         S = _S
         barridas = []
+
+        def tomar(d):
+            mp.exigir_activo(d, proj_id, proceso)       # dentro de la misma transaccion: un archivado concurrente no deja un turno huerfano
+            return alm.reservar(d, proj_id, clave=turno_id, reserva_usd=reserva, tope=tope, usuario=usuario, barridas=barridas,
+                                proceso=proceso)
+
         try:
-            tid = self._lector_transaccion_proyecto(
-                db, proj_id, lambda d: alm.reservar(d, proj_id, clave=turno_id, reserva_usd=reserva, tope=tope, usuario=usuario,
-                                                    barridas=barridas))
+            tid = self._lector_transaccion_proyecto(db, proj_id, tomar)
+        except mp.ErrorProcesos as e:
+            return self._mp_error_proceso(e)
         except ErrorLectura as e:
             if e.razon == "sin_acceso":
                 return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
@@ -530,10 +593,10 @@ class MapeadorRutas:
             if ok:
                 nuevo = dict(salida["mapa"], turnos=numero)
                 nuevo["pregunta_abierta"] = salida["pregunta"]
-                guardada = alm.guardar(db, proj_id, rev, nuevo, tipo="turno", turno=numero, autor=usuario)
+                guardada = alm.guardar(db, proj_id, rev, nuevo, tipo="turno", turno=numero, autor=usuario, proceso=proceso)
             cerrado = alm.cerrar_turno(db, tid, estado="lista" if ok else "fallida", costo_usd=costo, corrida_id=cid)
             pend = self._mp_auditar(db, user, proj_id, "agente_corrida",
-                                    f"Corrida {cid or '-'} de {conv.NOMBRE_AGENTE}: {salida['resultado']}. Modelo: {uso.get('modelo') or '-'}. "
+                                    f"Corrida {cid or '-'} de {conv.NOMBRE_AGENTE}{'' if proceso == mp.PRIMERO else ' (' + proceso + ')'}: {salida['resultado']}. Modelo: {uso.get('modelo') or '-'}. "
                                     f"Tokens entrada/salida: {uso.get('tokens_entrada', 0)}/{uso.get('tokens_salida', 0)}. "
                                     f"Costo USD: {costo}. Operaciones aplicadas/descartadas: {salida['aplicadas']}/"
                                     f"{sum(salida['descartadas'].values())}.", ip)
@@ -546,10 +609,10 @@ class MapeadorRutas:
             if salida["resultado"] == "error_contrato":
                 return self._send_json(422, {"ok": False, "reason": "error_contrato", **base, "error": conv.MSG_CONTRATO + " Lo gastado cuenta para el tope."})
             if guardada is None or not cerrado:
-                return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id), **base,
+                return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso), **base,
                                              "error": "El mapa cambió mientras Mapi pensaba y no se aplicó. Volvé a responder."})
             self._mp_auditar(db, user, proj_id, "mapeador_turno",
-                             f"Mapa de proceso r{guardada}: turno {numero}, {salida['aplicadas']} operaciones aplicadas, "
+                             f"{_rotulo(proceso)} r{guardada}: turno {numero}, {salida['aplicadas']} operaciones aplicadas, "
                              f"{sum(salida['descartadas'].values())} descartadas, {salida['degradadas']} sin origen verificable.", ip)
             return self._send_json(200, {"ok": True, "rev": guardada, "mapa": nuevo, "huecos": mm.huecos(nuevo),
                                          "pregunta": salida["pregunta"], "resumen_para_confirmar": salida["resumen"],

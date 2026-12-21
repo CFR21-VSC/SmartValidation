@@ -168,6 +168,27 @@ _CAMPOS = {"agregar": {"nombre"}, "renombrar": {"codigo", "nombre"}, "archivar":
 _ESTADO = {"proceso_inexistente": 404, "area_inexistente": 422, "nombre_invalido": 422, "orden_invalido": 422, "operacion_invalida": 422}
 
 
+# Texto fijo por razon (nunca texto de la persona): lo que ve quien recibe el error.
+MENSAJES = {
+    "proceso_inexistente": "Ese proceso no existe.",
+    "proceso_archivado": "Ese proceso está archivado. Restauralo para trabajar en él.",
+    "proceso_fuera_alcance": "Ese proceso está fuera del alcance de la validación. Volvé a activarlo para trabajar en él.",
+    "proceso_no_activo": "Ese proceso todavía no está activo.",
+    "proceso_requerido": "Este proyecto tiene varios procesos: elegí uno.",
+    "conflicto_lista": "La lista de procesos cambió desde que la abriste. Se muestra la versión actual.",
+    "nombre_invalido": "El nombre debe tener entre 1 y 80 caracteres y no puede llevar caracteres de control.",
+    "nombre_repetido": "Ya hay otro proceso con ese nombre.",
+    "limite_procesos": "Se alcanzó el máximo de procesos activos del proyecto.",
+    "limite_areas": "Se alcanzó el máximo de áreas del proyecto.",
+    "area_inexistente": "Esa área no existe.",
+    "area_repetida": "Ya hay otra área con ese nombre.",
+    "ya_activo": "Ese proceso ya está activo.",
+    "turno_en_curso": "Mapi está procesando una respuesta de ese proceso. Esperá a que termine.",
+    "orden_invalido": "El orden no incluye exactamente los procesos vigentes.",
+    "operacion_invalida": "El pedido no tiene el formato esperado.",
+}
+
+
 def _error(razon: str) -> ErrorProcesos:
     return ErrorProcesos(razon, _ESTADO.get(razon, 409))
 
