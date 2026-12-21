@@ -3,15 +3,18 @@
 // de tabla. Node puro: sin navegador ni servidor.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const VSDIR = path.join(__dirname, '..', '..', 'js', 'validation-suite');
+// Omega (la Suite de Firmas) trae su propia copia del renderer: tambien se prueba el documento contra ella.
+const VSDIR_OMEGA = path.join(__dirname, '..', '..', 'suite-revision-firmas', 'static', 'js', 'validation-suite');
 const ARCHIVOS = ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/_iq-shared.js',
-  'templates/urs.js', 'templates/hlra.js', 'core/document-validator.js'];
+  'templates/urs.js', 'templates/hlra.js', 'core/document-validator.js', 'core/tracer.js'];
 
-function cargar() {
+function cargar(dir) {
+  dir = dir || VSDIR;
   const sb = { console, JSON, Math, Number, String, parseInt, isFinite, Set, Map, WeakSet, Date, Array, Object, RegExp, Intl, setTimeout };
   sb.window = sb;
   sb.document = { createElement: () => ({}) };
   vm.createContext(sb);
-  for (const rel of ARCHIVOS) vm.runInContext(fs.readFileSync(path.join(VSDIR, rel), 'utf8'), sb, { filename: rel });
+  for (const rel of ARCHIVOS) { if (fs.existsSync(path.join(dir, rel))) vm.runInContext(fs.readFileSync(path.join(dir, rel), 'utf8'), sb, { filename: rel }); }
   return sb.ValidationSuite;
 }
 
@@ -79,4 +82,16 @@ function titulados(doc) {
   return n;
 }
 
-module.exports = { VSDIR, cargar, eventos, verificarNumeracion, titulados };
+module.exports = { VSDIR, VSDIR_OMEGA, cargar, eventos, verificarNumeracion, titulados };
+
+// Numero que el mapa lateral del editor debe mostrar en cada seccion (o null), escrito aparte de la regla del renderer.
+function numerosEsperados(doc) {
+  let n = 0;
+  return (doc.secciones || []).map((s) => {
+    if (s.tipo === 'tabla-firmas-final' && doc.type !== 'AEX') return null;
+    if (typeof s.numero === 'number') { n = s.numero; return n; }
+    if (s.tipo === 'subseccion' || ('numero' in s && s.numero === null) || !s.titulo) return null;
+    return ++n;
+  });
+}
+module.exports.numerosEsperados = numerosEsperados;

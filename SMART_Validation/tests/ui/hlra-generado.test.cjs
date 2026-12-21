@@ -50,9 +50,10 @@ for (const [nombre, doc] of Object.entries(docs)) {
     assert.ok(JSON.stringify(VS.renderers.HLRA(doc)).includes('FC-01'));
   });
 }
-for (const [nombre, doc] of Object.entries(Object.assign({}, docs, docsNum))) {
-  t(`${nombre}: encabezados 1..K, subsecciones 2.1/2.2 entre el 2 y el 3, sin tipos desconocidos`, () => {
-    const ev = N.eventos(VS.armarContenidoDocumento(doc), VS);
+const VS_OMEGA = N.cargar(N.VSDIR_OMEGA);
+for (const [app, VSx] of [['Alfa', VS], ['Omega', VS_OMEGA]]) for (const [nombre, doc] of Object.entries(Object.assign({}, docs, docsNum))) {
+  t(`[${app}] ${nombre}: encabezados 1..K, subsecciones 2.1/2.2 entre el 2 y el 3, sin tipos desconocidos`, () => {
+    const ev = N.eventos(VSx.armarContenidoDocumento(doc), VSx);
     const r = N.verificarNumeracion(ev, N.titulados(doc), nombre);
     assert.deepStrictEqual(r.subs.map((x) => x.slice(0, 3)), ['2.1', '2.2']);
     // cada tarjeta de brecha consume un numero (su titulo se imprime como encabezado): las secciones siguientes corren en la misma cantidad
