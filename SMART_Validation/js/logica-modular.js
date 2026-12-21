@@ -12567,7 +12567,7 @@ function validateSystemInfo() {
     if (!ejecutorVal) missing.push('Ejecutor');
 
     if (missing.length > 0) {
-        drpAlert('Campos faltantes:\n\n' + missing.map(m => '• ' + m).join('\n') + '\n\nCompletá toda la información del sistema antes de exportar.', 'Campos obligatorios', 'warning');
+        drpAlert('Campos faltantes:\n\n' + missing.map(m => '• ' + m).join('\n') + '\n\nCompletalos en «Contexto del sistema» (o en Editar proyecto) y volvé a exportar.', 'Campos obligatorios', 'warning');
         return false;
     }
 
