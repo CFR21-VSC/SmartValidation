@@ -591,11 +591,13 @@ export function filasCobertura(c) {
     const funcionales = sin.filter((u) => !u.id.startsWith('URS-NF-'));
     const total = Number.isInteger(c.total_urs) ? c.total_urs : 0;
     const ifs = (Array.isArray(c.interfaces_sin_frs) ? c.interfaces_sin_frs : []).filter((i) => i && typeof i.nombre === 'string').map((i) => i.nombre);
-    return { resumen: 'Cobertura: ' + sin.length + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.',
+    const totalSin = Number.isInteger(c.total_sin_frs) && c.total_sin_frs >= sin.length ? c.total_sin_frs : sin.length;
+    return { resumen: 'Cobertura: ' + totalSin + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.',
       listas: [{ titulo: 'URS sin FRS (' + funcionales.length + ')', items: funcionales.map(etiqueta) },
         { titulo: 'URS no funcionales sin FRS (' + nf.length + ')', items: nf.map(etiqueta) },
         { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }],
-      notas: Number.isInteger(c.frs_sin_origen_documental) ? ['Requisitos sin respaldo en un manual: ' + c.frs_sin_origen_documental + '.'] : [] };
+      notas: (totalSin > sin.length ? ['Se muestran los primeros ' + sin.length + ' de ' + totalSin + ' requisitos sin FRS; el documento los lista todos.'] : [])
+        .concat(Number.isInteger(c.frs_sin_origen_documental) ? ['Requisitos sin respaldo en un manual: ' + c.frs_sin_origen_documental + '.'] : []) };
   }
   const sinFuncion = Array.isArray(c.items_usa_sin_funcion_critica) ? c.items_usa_sin_funcion_critica.length : 0;
   const sinCita = (Array.isArray(c.documentos_sin_cita) ? c.documentos_sin_cita : []).map((d) => String(d.codigo) + (d.sigla ? ' (' + d.sigla + ')' : ''));
