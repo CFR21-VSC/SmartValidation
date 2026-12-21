@@ -81,7 +81,8 @@ def srv(url_base):
 
 
 def test_arranque_crea_las_tablas_del_mapeador_y_siguen_las_del_levantamiento(srv, pg):
-    for t in ("mapeador_revisiones", "mapeador_turnos", "lector_levantamientos", "lector_levantamiento_textos",
+    for t in ("mapeador_revisiones", "mapeador_turnos", "mapeador_procesos", "mapeador_areas", "mapeador_procesos_lista",
+              "lector_levantamientos", "lector_levantamiento_textos",
               "lector_levantamiento_decisiones"):
         assert pg.uno("SELECT to_regclass(?) AS t", (t,))["t"] == t
 
@@ -183,6 +184,7 @@ def test_borrar_proyecto_con_mapa_no_deja_filas(srv, url_base, pg):
     e, j = _turno(srv, pid, 0)
     assert e == 200, j
     assert pg.uno("SELECT COUNT(*) AS n FROM mapeador_revisiones WHERE project_id = ?", (pid,))["n"] == 1
+    assert pg.uno("SELECT COUNT(*) AS n FROM mapeador_procesos WHERE project_id = ?", (pid,))["n"] == 1          # el alias persiste PR1
     # borrar un proyecto es solo del superadministrador: segundo servidor, con auth real, sobre la misma base
     from _permisos_helper import _pbkdf2, PW_PRUEBA
     ahora = time.time()
@@ -199,7 +201,7 @@ def test_borrar_proyecto_con_mapa_no_deja_filas(srv, url_base, pg):
         s.stop()
         shutil.rmtree(d, ignore_errors=True)
     assert r.status_code == 200, r.text
-    for t in ("mapeador_revisiones", "mapeador_turnos"):
+    for t in ("mapeador_revisiones", "mapeador_turnos", "mapeador_procesos", "mapeador_areas", "mapeador_procesos_lista"):
         assert pg.uno(f"SELECT COUNT(*) AS n FROM {t} WHERE project_id = ?", (pid,))["n"] == 0
 
 

@@ -144,12 +144,104 @@ class MapeadorRutas:
         self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
 
     def _api_mapeador_procesos(self, proj_id, resto, user, metodo):
-        """/mapeador/procesos/...: `PRn/<accion>` actua sobre ese proceso (las mismas acciones de siempre); cualquier otra forma, 404.
-        El codigo se valida con una lista cerrada antes de tocar la base."""
+        """/mapeador/procesos: la lista (GET) y su edicion (POST editar); `PRn/<accion>` actua sobre ese proceso (las mismas acciones
+        de siempre). Cualquier otra forma, 404. El codigo se valida con una lista cerrada antes de tocar la base."""
         partes = resto.split("/") if resto else []
+        if not partes and metodo == "GET":
+            return self._mp_lista(proj_id, user)
+        if partes == ["editar"] and metodo == "POST":
+            return self._mp_procesos_editar(proj_id, user)
         if len(partes) == 2 and partes[1] and mp.RE_CODIGO.fullmatch(partes[0]):
             return self._api_mapeador(proj_id, partes[1], user, metodo, proceso=partes[0])
         self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
+
+    @staticmethod
+    def _mp_vista(db, proj_id) -> dict:
+        return mp.vista_lista(db, proj_id, max_activos=config.mapeador_procesos_max())
+
+    def _mp_lista(self, proj_id, user):
+        """GET procesos: la lista con el estado de cada mapa, calculado por codigo. Permiso ver_ficha."""
+        S = _S
+        db = S._get_db()
+        if not self._exigir(db, user, "ver_ficha", proj_id):
+            return
+        if not self._mp_activo():
+            return self._mp_no_habilitado()
+        if not self._mp_procesos_activo():
+            return self._mp_procesos_no_habilitados()
+        try:
+            resp = {"ok": True, **self._mp_vista(db, proj_id), "motor": self._mp_motor(db, proj_id),
+                    "bloqueo": bq.del_proyecto(S, db, proj_id),
+                    "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia")}
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al leer los procesos: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        return self._send_json(200, resp)
+
+    def _mp_procesos_editar(self, proj_id, user):
+        """POST procesos/editar {version, operaciones}: altas, renombres, archivado, orden, areas. Sin modelo. Todo o nada, con
+        version de la lista (409 conflicto_lista si cambio). Permiso: usar_ia + ver_proyecto + editar_ficha."""
+        S = _S
+        db = S._get_db()
+        if not self._mp_exigir_escritura(db, user, proj_id):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not self._mp_activo():
+            self._descartar_cuerpo()
+            return self._mp_no_habilitado()
+        if not self._mp_procesos_activo():
+            self._descartar_cuerpo()
+            return self._mp_procesos_no_habilitados()
+        cierre = bq.del_proyecto(S, db, proj_id, fresh=True)
+        if cierre is not None:
+            self._descartar_cuerpo()
+            return self._send_json(bq.ESTADO_HTTP[cierre], {"ok": False, "reason": cierre, "error": bq.mensaje(cierre)})
+        ip = self._get_client_ip()
+        if not S._rate_limit(_EDIT_ATTEMPTS, ip, EDICIONES_POR_MIN):
+            self._descartar_cuerpo()
+            return self._send_json(429, {"ok": False, "reason": "limite",
+                                         "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
+        data = self._leer_cuerpo_agentes()
+        if data is None:
+            return
+        version, ops = (data.get("version"), data.get("operaciones")) if isinstance(data, dict) else (None, None)
+        if (not isinstance(data, dict) or set(data) != {"version", "operaciones"} or isinstance(version, bool) or not isinstance(version, int)
+                or not 0 <= version <= 10**9 or not isinstance(ops, list) or not 1 <= len(ops) <= mp.OPERACIONES_MAX):
+            return self._send_json(400, {"ok": False, "error": "El cuerpo no tiene el formato esperado."})
+        try:
+            res = self._lector_transaccion_proyecto(
+                db, proj_id, lambda d: mp.aplicar(d, proj_id, version, ops, usuario=usuario, max_activos=config.mapeador_procesos_max()))
+        except mp.ErrorProcesos as e:
+            extra = {}
+            if e.razon == "conflicto_lista":
+                try:
+                    extra = self._mp_vista(db, proj_id)         # la lista vigente, para que la pantalla se actualice
+                except Exception:
+                    S._db_rollback_quiet(db)
+            return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": mp.MENSAJES.get(e.razon, "No se pudo completar la operación."), **extra})
+        except ErrorLectura as e:
+            if e.razon == "sin_acceso":
+                return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+            return self._send_json(409, {"ok": False, "reason": e.razon, "error": e.mensaje})
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al editar los procesos: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        # Auditoria: solo acciones y codigos (PRn / ARn), nunca nombres.
+        cambios = "; ".join(f"{a['op']} {a['codigo']}" if a["codigo"] else a["op"] for a in res["aplicadas"])
+        pend = self._mp_auditar(db, user, proj_id, "mapeador_procesos", f"Procesos del mapa v{res['version']}: {cambios}", ip)
+        try:
+            resp = {"ok": True, "aplicadas": res["aplicadas"], **self._mp_vista(db, proj_id)}
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al leer los procesos: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        if pend:
+            resp["auditoria_pendiente"] = True
+        return self._send_json(200, resp)
 
     @staticmethod
     def _mp_procesos_activo() -> bool:

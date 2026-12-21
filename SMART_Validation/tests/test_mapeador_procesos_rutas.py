@@ -252,6 +252,11 @@ def test_permisos_por_subruta(srv):
         for accion, cuerpo in cuerpos.items():
             r = postp(srv, pid, "PR1", accion, cuerpo, u)
             assert _clase(r) == escritura, (u, accion, r.status_code, r.text[:120])
+    # la lista y su edicion: mismos permisos
+    for u, lectura, escritura in casos:
+        assert _clase(pedir(srv, u, "GET", BASE.format(p=pid) + "/procesos")) == lectura, (u, "lista")
+        r = pedir(srv, u, "POST", BASE.format(p=pid) + "/procesos/editar", json={"version": 0, "operaciones": [{"op": "agregar", "nombre": "x"}]})
+        assert _clase(r) == escritura, (u, "editar", r.status_code, r.text[:120])
     # el consentimiento solo lo exige el turno (que llama al modelo): las demas escrituras no
     r = postp(srv, pid, "PR1", "turno", {"rev": 0, "turno_id": uuid.uuid4().hex, "texto": "hola"})
     assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento"
@@ -387,3 +392,120 @@ def test_deshacer_y_restaurar_en_el_segundo_proceso(srv):
     assert d.status_code == 200 and [p["proceso"]["v"] for p in d.json()["mapa"]["pasos"]] == ["b1"]
     assert postp(srv, pid, "PR2", "restaurar", {"rev": 4, "desde": 2}).status_code == 404          # la 2 es de PR1
     assert postp(srv, pid, "PR2", "restaurar", {"rev": 4, "desde": 3}).status_code == 200
+
+
+# ── la lista de procesos: GET procesos y POST procesos/editar ──────────────────────────────────────────────────
+LISTA = BASE + "/procesos"
+
+
+def lista(s, pid, usuario="adm_a"):
+    return pedir(s, usuario, "GET", LISTA.format(p=pid))
+
+
+def editar_lista(s, pid, version, *ops, usuario="adm_a"):
+    return pedir(s, usuario, "POST", LISTA.format(p=pid) + "/editar", json={"version": version, "operaciones": list(ops)})
+
+
+def test_lista_vacia_y_con_migrados_por_http(srv):
+    pid = nuevo(srv)
+    j = lista(srv, pid).json()
+    assert j["ok"] and j["version"] == 0 and j["procesos"] == [] and j["avisos"] == [] and j["puede_editar"] is True
+    assert j["limites"] == {"procesos_max": 60, "areas_max": 20, "nombre_max": 80} and j["motor"]["habilitado"]
+    sembrar_rev(srv, pid, 1, "PR1", mapa=mapa_con("a"))                                  # un mapa de antes de los procesos
+    j = lista(srv, pid).json()
+    assert [(p["codigo"], p["nombre"], p["nombre_provisorio"], p["rev"], p["pasos"]) for p in j["procesos"]] == [("PR1", "Proceso 1", True, 1, 1)]
+    assert {a["codigo"] for a in j["avisos"]} == {"proceso_sin_mapa_confirmado", "nombre_provisorio"}
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_procesos WHERE project_id = ?", (pid,))[0]["n"] == 0        # leer no escribe
+
+
+def test_editar_agrega_renombra_archiva_reordena_y_audita_sin_nombres(srv):
+    pid = nuevo(srv)
+    r = editar_lista(srv, pid, 0, {"op": "agregar", "nombre": f"Recepcion {CANARIO}"}, {"op": "agregar", "nombre": "Estabilidades"},
+                     {"op": "agregar", "nombre": "Reclamos"})
+    assert r.status_code == 200 and r.json()["version"] == 1 and [a["codigo"] for a in r.json()["aplicadas"]] == ["PR1", "PR2", "PR3"], r.text
+    assert [p["nombre"] for p in r.json()["procesos"]] == [f"Recepcion {CANARIO}", "Estabilidades", "Reclamos"]
+    r = editar_lista(srv, pid, 1, {"op": "renombrar", "codigo": "PR2", "nombre": f"Estabilidades {CANARIO}-2"}, {"op": "archivar", "codigo": "PR3"},
+                     {"op": "reordenar", "codigos": ["PR2", "PR1"]})
+    assert r.status_code == 200 and r.json()["version"] == 2
+    assert [p["codigo"] for p in r.json()["procesos"]] == ["PR2", "PR1"] and [p["codigo"] for p in r.json()["archivados"]] == ["PR3"]
+    assert lista(srv, pid).json()["version"] == 2
+    acc = [a for a in auditoria(srv, pid) if a["action"] == "mapeador_procesos"]
+    assert [a["detail"] for a in acc] == ["Procesos del mapa v1: agregar PR1; agregar PR2; agregar PR3",
+                                          "Procesos del mapa v2: renombrar PR2; archivar PR3; reordenar"]
+    assert CANARIO not in json.dumps(auditoria(srv, pid)) and "Estabilidades" not in json.dumps(auditoria(srv, pid))
+    assert estado(srv, pid).status_code == 409                                  # dos activos: la ruta vieja pide el proceso
+
+
+def test_conflicto_lista_devuelve_la_lista_vigente(srv):
+    pid = nuevo(srv)
+    assert editar_lista(srv, pid, 0, {"op": "agregar", "nombre": "Uno"}).status_code == 200
+    r = editar_lista(srv, pid, 0, {"op": "agregar", "nombre": "Otro"})
+    assert r.status_code == 409 and r.json()["reason"] == "conflicto_lista" and r.json()["version"] == 1
+    assert [p["codigo"] for p in r.json()["procesos"]] == ["PR1"]
+
+
+def test_todo_o_nada_por_http(srv):
+    pid = nuevo(srv)
+    editar_lista(srv, pid, 0, {"op": "agregar", "nombre": "Uno"})
+    antes = lista(srv, pid).json()
+    r = editar_lista(srv, pid, 1, {"op": "agregar", "nombre": "Dos"}, {"op": "renombrar", "codigo": "PR1", "nombre": "Nuevo"}, {"op": "archivar", "codigo": "PR7"})
+    assert r.status_code == 404 and r.json()["reason"] == "proceso_inexistente"
+    assert lista(srv, pid).json() == antes
+    assert sql(srv, "SELECT COUNT(*) AS n FROM audit_events WHERE project_id = ? AND action = 'mapeador_procesos'", (pid,))[0]["n"] == 1
+    for malo, estado_http, razon in (({"op": "agregar", "nombre": ""}, 422, "nombre_invalido"), ({"op": "agregar", "nombre": "Uno"}, 409, "nombre_repetido"),
+                                    ({"op": "inventada"}, 422, "operacion_invalida"), ({"op": "restaurar", "codigo": "PR1"}, 409, "ya_activo"),
+                                    ({"op": "proceso_area", "codigo": "PR1", "area": "AR9"}, 422, "area_inexistente")):
+        r = editar_lista(srv, pid, 1, malo)
+        assert (r.status_code, r.json()["reason"]) == (estado_http, razon), (malo, r.text)
+
+
+def test_cuerpo_de_editar_validado(srv):
+    pid = nuevo(srv)
+    antes = _huella(srv, pid)
+    for cuerpo in ({}, {"version": 0}, {"operaciones": []}, {"version": 0, "operaciones": []}, {"version": -1, "operaciones": [{"op": "agregar", "nombre": "x"}]},
+                   {"version": True, "operaciones": [{"op": "agregar", "nombre": "x"}]}, {"version": "0", "operaciones": [{"op": "agregar", "nombre": "x"}]},
+                   {"version": 0, "operaciones": "x"}, {"version": 0, "operaciones": [{"op": "agregar", "nombre": "x"}] * 61},
+                   {"version": 0, "operaciones": [{"op": "agregar", "nombre": "x"}], "extra": 1}, [1, 2], "texto", None):
+        r = pedir(srv, "adm_a", "POST", LISTA.format(p=pid) + "/editar", json=cuerpo)
+        assert r.status_code == 400, (cuerpo if not isinstance(cuerpo, dict) or len(str(cuerpo)) < 80 else "grande", r.text)
+    r = pedir(srv, "adm_a", "POST", LISTA.format(p=pid) + "/editar", data=b"no es json", headers={"Content-Type": "application/json"})
+    assert r.status_code == 400
+    assert sql(srv, "SELECT COUNT(*) AS n FROM mapeador_procesos WHERE project_id = ?", (pid,))[0]["n"] == 0
+
+
+def test_proyecto_cerrado_bloquea_editar_procesos(srv):
+    pid = nuevo(srv)
+    editar_lista(srv, pid, 0, {"op": "agregar", "nombre": "Uno"})
+    w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    r = editar_lista(srv, pid, 1, {"op": "agregar", "nombre": "Dos"})
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado"
+    j = lista(srv, pid).json()                                                  # la lectura sigue abierta
+    assert j["version"] == 1 and j["bloqueo"] == "proyecto_cerrado" and len(j["procesos"]) == 1
+
+
+def test_archivar_con_turno_en_curso_http_409(srv):
+    pid = nuevo(srv)
+    editar_lista(srv, pid, 0, {"op": "agregar", "nombre": "Uno"}, {"op": "agregar", "nombre": "Dos"})
+    w(srv, "INSERT INTO mapeador_turnos (id, project_id, clave, estado, reserva_usd, creado_por, creado_en, proceso) "
+           "VALUES ('t9', ?, ?, 'en_curso', 0.1, 'adm_a', ?, 'PR1')", (pid, uuid.uuid4().hex, time.time()))
+    r = editar_lista(srv, pid, 1, {"op": "archivar", "codigo": "PR1"})
+    assert r.status_code == 409 and r.json()["reason"] == "turno_en_curso"
+    assert lista(srv, pid).json()["procesos"][0]["turno_en_curso"] is True
+    assert editar_lista(srv, pid, 1, {"op": "archivar", "codigo": "PR2"}).status_code == 200
+
+
+def test_editar_con_procesos_apagado_503(srv_procesos_off):
+    pid = nuevo(srv_procesos_off)
+    assert lista(srv_procesos_off, pid).status_code == 503
+    r = editar_lista(srv_procesos_off, pid, 0, {"op": "agregar", "nombre": "Uno"})
+    assert r.status_code == 503 and r.json()["reason"] == "procesos_no_habilitados"
+
+
+def test_estados_de_la_lista_por_http(srv):
+    pid = nuevo(srv)
+    editar_lista(srv, pid, 0, *[{"op": "agregar", "nombre": f"P{i}"} for i in range(4)])
+    sembrar_rev(srv, pid, 1, "PR2", mapa=mapa_con("a"))
+    j = lista(srv, pid).json()
+    assert {p["codigo"]: p["estado_mapa"] for p in j["procesos"]} == {"PR1": "sin_mapa", "PR2": "en_conversacion", "PR3": "sin_mapa", "PR4": "sin_mapa"}
+    assert next(p for p in j["procesos"] if p["codigo"] == "PR2")["rev"] == 1
+    assert {"proceso_sin_mapa_confirmado", "redactores_usan_solo_pr1"} <= {a["codigo"] for a in j["avisos"]}

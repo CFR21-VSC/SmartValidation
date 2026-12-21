@@ -5717,6 +5717,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                                     ("lecturas del lector", "lector_lecturas"),
                                     ("selecciones del lector", "lector_selecciones"),
                                     ("manuales del lector", "lector_documentos"),
+                                    ("areas de procesos del mapeador", "mapeador_areas"),             # MAPEADOR
+                                    ("versiones de la lista de procesos", "mapeador_procesos_lista"),   # MAPEADOR
+                                    ("procesos del mapeador", "mapeador_procesos"),                     # MAPEADOR
                                     ("revisiones del mapeador", "mapeador_revisiones"),   # MAPEADOR
                                     ("turnos del mapeador", "mapeador_turnos"),           # MAPEADOR
                                     ("items de los redactores", "redactor_items"),   # REDACTORES (hijas antes del trabajo)

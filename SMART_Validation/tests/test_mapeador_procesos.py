@@ -365,3 +365,106 @@ def test_resolver_alias(db):
     ap(db, 3, {"op": "archivar", "codigo": "PR2"})
     with pytest.raises(mp.ErrorProcesos):
         mp.resolver_alias(db, "p1")                                              # lista no vacia sin activos
+
+
+# ── vista de la lista (T9) ──────────────────────────────────────────────────────────────────────────────────────
+def mapa_json(estado="abierto", pasos=0, listo=False):
+    """Mapa guardado. `listo`: un paso confirmado, con inicio y fin y sin huecos bloqueantes."""
+    m = mm.mapa_vacio()
+    m["estado"] = estado
+    o = mm.origen("persona", confirmado=True)
+    for i in range(1, pasos + 1):
+        p = mm.paso_nuevo(f"P{i}", f"Paso {i}", o)
+        if listo:
+            p.update(estado="confirmado", confirmado_por="ana", confirmado_en=2.0, fin=True)
+            p["quien"] = {"v": "Analista", "o": o}
+            p["donde"] = {"v": "LIMS", "o": o, "fuera": False}
+            p["dato"] = {"v": "Muestra", "o": o, "accion": "crea"}
+        m["pasos"].append(p)
+        m["sig_id"] += 1
+    if pasos:
+        m["inicio"] = "P1"
+    return json.dumps(m, sort_keys=True)
+
+
+def sembrar_rev(db, rev, proceso, mapa, pid="p1"):
+    db.execute("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en, proceso) "
+               "VALUES (?, ?, ?, ?, 'edicion', 0, 'seed', 1.0, ?)", (uuid.uuid4().hex, pid, rev, mapa, proceso))
+
+
+class Contador:
+    """Cuenta los execute de una conexion."""
+
+    def __init__(self, c):
+        self._c, self.n = c, 0
+
+    def execute(self, *a, **k):
+        self.n += 1
+        return self._c.execute(*a, **k)
+
+    def __getattr__(self, nombre):
+        return getattr(self._c, nombre)
+
+
+def test_lista_de_60_procesos_usa_un_numero_fijo_de_consultas(db):
+    ap(db, 0, *[{"op": "agregar", "nombre": f"Proceso numero {i}"} for i in range(60)])
+    for i in range(1, 61):
+        sembrar_rev(db, i, f"PR{i}", mapa_json(pasos=i % 3))
+    c = Contador(db)
+    v = mp.vista_lista(c, "p1", max_activos=60)
+    assert len(v["procesos"]) == 60 and c.n <= 8, c.n
+    c2 = Contador(db)
+    mp.vista_lista(c2, "p2", max_activos=60)
+    assert c2.n <= c.n + 1                       # con o sin procesos casi el mismo numero: no hay una consulta por proceso
+
+
+def test_estado_por_proceso_sale_del_codigo(db):
+    ap(db, 0, *[{"op": "agregar", "nombre": n} for n in ("Sin mapa", "Conversando", "Listo", "Cerrado", "Vacio", "Ilegible")])
+    sembrar_rev(db, 1, "PR2", mapa_json(pasos=2))
+    sembrar_rev(db, 2, "PR3", mapa_json(pasos=1, listo=True))
+    sembrar_rev(db, 3, "PR4", mapa_json(estado="cerrado", pasos=1, listo=True))
+    sembrar_rev(db, 4, "PR5", mapa_json())
+    sembrar_rev(db, 5, "PR6", '{"formato": 9}')
+    v = mp.vista_lista(db, "p1", max_activos=60)
+    por = {p["codigo"]: p for p in v["procesos"]}
+    assert {c: p["estado_mapa"] for c, p in por.items()} == {"PR1": "sin_mapa", "PR2": "en_conversacion", "PR3": "listo_para_cerrar",
+                                                              "PR4": "cerrado", "PR5": "en_conversacion", "PR6": "sin_mapa"}
+    assert por["PR2"]["pasos"] == 2 and por["PR2"]["huecos_bloqueantes"] > 0 and por["PR3"]["huecos_bloqueantes"] == 0
+    assert por["PR3"]["rev"] == 2 and por["PR1"]["rev"] == 0 and por["PR6"]["mapa_ilegible"] and not por["PR2"]["mapa_ilegible"]
+    assert v["resumen"] == {"activos": 6, "cerrados": 1, "fuera_de_alcance": 0}
+
+
+def test_resumen_por_area(db):
+    ap(db, 0, {"op": "area_agregar", "nombre": "Finanzas"}, {"op": "area_agregar", "nombre": "Compras"},
+       *[{"op": "agregar", "nombre": f"P{i}"} for i in range(5)])
+    ap(db, 1, {"op": "proceso_area", "codigo": "PR1", "area": "AR1"}, {"op": "proceso_area", "codigo": "PR2", "area": "AR1"},
+       {"op": "proceso_area", "codigo": "PR3", "area": "AR2"}, {"op": "fuera_alcance", "codigo": "PR5"})
+    sembrar_rev(db, 1, "PR1", mapa_json(estado="cerrado", pasos=1, listo=True))
+    sembrar_rev(db, 2, "PR3", mapa_json(estado="cerrado", pasos=1, listo=True))
+    v = mp.vista_lista(db, "p1", max_activos=60)
+    assert [(a["codigo"], a["nombre"], a["activos"], a["cerrados"]) for a in v["areas"]] == [("AR1", "Finanzas", 2, 1), ("AR2", "Compras", 1, 1)]
+    assert v["resumen"] == {"activos": 4, "cerrados": 2, "fuera_de_alcance": 1}
+    assert [p["codigo"] for p in v["fuera_de_alcance"]] == ["PR5"] and v["archivados"] == []
+    ap(db, 2, {"op": "area_archivar", "area": "AR1"})
+    assert [a["codigo"] for a in mp.vista_lista(db, "p1", max_activos=60)["areas"]] == ["AR2"]
+
+
+def test_avisos_cerrados_sin_texto(db):
+    ap(db, 0, {"op": "agregar", "nombre": "Canario secreto uno"}, {"op": "agregar", "nombre": "Canario secreto dos"})
+    v = mp.vista_lista(db, "p1", max_activos=60)
+    assert {a["codigo"] for a in v["avisos"]} == {"proceso_sin_mapa_confirmado", "redactores_usan_solo_pr1"}
+    assert [a for a in v["avisos"] if a["codigo"] == "redactores_usan_solo_pr1"][0]["procesos"] == ["PR2"]
+    assert "Canario" not in json.dumps(v["avisos"])
+    for a in v["avisos"]:
+        assert set(a) == {"codigo", "procesos"} and a["codigo"] in mp.AVISOS
+    ap(db, 1, {"op": "archivar", "codigo": "PR2"})
+    assert "redactores_usan_solo_pr1" not in {a["codigo"] for a in mp.vista_lista(db, "p1", max_activos=60)["avisos"]}
+
+
+def test_lista_vacia_y_con_migrados(antes):
+    alm.crear_tabla(antes)
+    v = mp.vista_lista(antes, "p2", max_activos=60)
+    assert v["version"] == 0 and v["procesos"] == [] and v["avisos"] == [] and v["resumen"] == {"activos": 0, "cerrados": 0, "fuera_de_alcance": 0}
+    v = mp.vista_lista(antes, "p1", max_activos=60)
+    assert [p["codigo"] for p in v["procesos"]] == ["PR1"] and v["procesos"][0]["nombre_provisorio"] is True
+    assert {a["codigo"] for a in v["avisos"]} == {"proceso_sin_mapa_confirmado", "nombre_provisorio"}

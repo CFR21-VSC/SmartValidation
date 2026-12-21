@@ -161,9 +161,10 @@ def leer_anterior(db, project_id, rev, *, proceso=PRIMERO):
     return None if f is None else _revision(f)
 
 
-def leer_actuales(db, project_id) -> dict:
+def leer_actuales(db, project_id, ilegibles=None) -> dict:
     """{codigo: {rev, mapa, tipo, turno, autor, creado_en}} con la vigente de cada proceso, en una sola consulta (la lista de
-    decenas de procesos no hace una consulta por proceso). Un mapa ilegible deja la clave ausente."""
+    decenas de procesos no hace una consulta por proceso). Un mapa ilegible deja la clave ausente y, si se pasa una lista,
+    se anota ahi su codigo."""
     filas = db.execute("SELECT r.proceso, r.rev, r.mapa_json, r.tipo, r.turno, r.autor, r.creado_en FROM mapeador_revisiones r "
                        "JOIN (SELECT proceso, MAX(rev) AS rev FROM mapeador_revisiones WHERE project_id = ? GROUP BY proceso) v "
                        "ON v.proceso = r.proceso AND v.rev = r.rev WHERE r.project_id = ?", (project_id, project_id)).fetchall()
@@ -172,7 +173,8 @@ def leer_actuales(db, project_id) -> dict:
         try:
             salida[f["proceso"]] = _revision(f)
         except (ValueError, TypeError):
-            continue
+            if ilegibles is not None:
+                ilegibles.append(f["proceso"])
     return salida
 
 
@@ -278,6 +280,13 @@ def en_curso(db, project_id, ahora=None, *, proceso=None) -> bool:
                           (project_id, ahora - VENCE_EN_CURSO_S)).fetchone() is not None
     return db.execute("SELECT 1 AS x FROM mapeador_turnos WHERE project_id = ? AND proceso = ? AND estado = 'en_curso' "
                       "AND creado_en >= ?", (project_id, _proceso(proceso), ahora - VENCE_EN_CURSO_S)).fetchone() is not None
+
+
+def procesos_en_curso(db, project_id, ahora=None) -> set:
+    """Codigos de los procesos con un turno en curso (no vencido), en una sola consulta."""
+    ahora = _ahora() if ahora is None else float(ahora)
+    return {f["proceso"] for f in db.execute("SELECT proceso FROM mapeador_turnos WHERE project_id = ? AND estado = 'en_curso' "
+                                             "AND creado_en >= ?", (project_id, ahora - VENCE_EN_CURSO_S)).fetchall()}
 
 
 def cerrar_turno(db, turno_id, *, estado: str, costo_usd: float, corrida_id=None) -> bool:

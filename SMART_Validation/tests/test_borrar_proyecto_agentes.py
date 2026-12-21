@@ -120,6 +120,29 @@ def test_borrar_el_proyecto_borra_las_tablas_del_redactor_de_urs(ent):
     assert MARCA not in det
 
 
+def test_borrar_proyecto_deja_cero_filas_de_procesos(ent):
+    U = "proj_1900000406_ffffff"
+    sembrar_proyecto(ent.db, U, "Proyecto ffffff")
+    c = ent.con()
+    try:
+        c.execute("INSERT INTO mapeador_procesos (id, project_id, codigo, nombre, nombre_norm, orden, estado, origen, creado_por, creado_en) "
+                  "VALUES ('u:PR1', ?, 'PR1', ?, 'x', 1, 'activo', 'persona', 'sup', 1.0)", (U, MARCA))
+        c.execute("INSERT INTO mapeador_areas (id, project_id, codigo, nombre, nombre_norm, orden, estado, creado_por, creado_en) "
+                  "VALUES ('u:AR1', ?, 'AR1', ?, 'x', 1, 'activa', 'sup', 1.0)", (U, MARCA))
+        c.execute("INSERT INTO mapeador_procesos_lista (project_id, version, sig_codigo, sig_area, actualizado_en) VALUES (?, 1, 2, 2, 1.0)", (U,))
+        c.execute("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en, proceso) "
+                  "VALUES ('u1', ?, 1, '{}', 'edicion', 0, 'sup', 1.0, 'PR1')", (U,))
+    finally:
+        c.close()
+    r = ent.llamar("sup", "DELETE", f"/api/projects/{U}")
+    assert r.status_code == 200, r.text
+    for tabla in ("mapeador_procesos", "mapeador_areas", "mapeador_procesos_lista", "mapeador_revisiones"):
+        assert ent.n(f"SELECT COUNT(*) FROM {tabla} WHERE project_id=?", U) == 0, tabla
+    det = ent.n("SELECT detail FROM audit_events WHERE action='project_delete' ORDER BY id DESC LIMIT 1")
+    assert "1 procesos del mapeador" in det and MARCA not in det
+
+
+
 def test_borrar_un_proyecto_no_revienta_si_la_tabla_del_lector_no_se_creo(ent, monkeypatch):
     import server
     S = "proj_1900000404_dddddd"
@@ -138,4 +161,3 @@ def test_borrar_un_proyecto_no_revienta_si_la_tabla_del_lector_no_se_creo(ent, m
     h._api_project_delete(S, {"u": "sup"})
     assert h.respuestas == [(200, {"ok": True})]
     assert ent.n("SELECT COUNT(*) FROM projects WHERE id=?", S) == 0
-

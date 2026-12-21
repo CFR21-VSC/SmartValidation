@@ -293,8 +293,8 @@ _f("R56z5", "POST", "re:_RE_LEV_DECISIONES", "accion", _LV + "levantamientos/" +
 _f("R56m1", "GET", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador", "ver_ficha")
 _f("R56m2", "POST", "re:_RE_PROJ_MAPEADOR", "accion", "/api/projects/{P}/mapeador/turno", None, {}, esperado=_ESP_CONSENT)
 # Mapi por proceso (/mapeador/procesos/PRn/accion): los mismos permisos y el mismo orden de rechazos que las rutas viejas.
-_f("R56m3", "GET", "re:_RE_PROJ_MAPEADOR_PROC", "accion", "/api/projects/{P}/mapeador/procesos/PR1/estado", "ver_ficha")
-_f("R56m4", "POST", "re:_RE_PROJ_MAPEADOR_PROC", "accion", "/api/projects/{P}/mapeador/procesos/PR1/turno", None, {}, esperado=_ESP_CONSENT)
+_f("R56m3", "GET", "re:_RE_PROJ_MAPEADOR_PROC", "accion", "/api/projects/{P}/mapeador/procesos", "ver_ficha")
+_f("R56m4", "POST", "re:_RE_PROJ_MAPEADOR_PROC", "accion", "/api/projects/{P}/mapeador/procesos/editar", None, {}, esperado=_ESP_CONSENT)
 # Redactores genericos /redactor/{TIPO}/...: leer = ver_ficha; estimar, crear, cancelar, reanudar y revisar = usar_ia + ver_proyecto +
 # editar_ficha (como Mapi y el lector); guardar ademas escribir_documentos, sin consentimiento. Las rutas viejas /redactor-urs/ ya no existen.
 _RG = "/api/projects/{P}/redactor/"

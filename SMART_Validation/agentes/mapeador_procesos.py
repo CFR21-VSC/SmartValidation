@@ -435,3 +435,53 @@ def resolver_alias(db, project_id) -> str:
     if len(activos) != 1:
         raise ErrorProcesos("proceso_requerido", 409)
     return activos[0]
+
+
+# ── vista de la lista ─────────────────────────────────────────────────────────────────────────────────────────
+AVISOS = ("proceso_sin_mapa_confirmado", "nombre_provisorio", "redactores_usan_solo_pr1")
+
+
+def vista_lista(db, project_id, *, max_activos: int) -> dict:
+    """Todo lo que muestra el nivel 1 de la pantalla, calculado por codigo y con un numero FIJO de consultas (no una por proceso):
+    la lista y sus areas, la revision vigente de cada proceso y los turnos en curso. Nunca lleva texto de las fuentes: solo
+    nombres de procesos y areas (texto de la persona) y codigos. Los avisos son codigos cerrados."""
+    lista = leer_lista(db, project_id)
+    ilegibles: list = []
+    actuales = alm.leer_actuales(db, project_id, ilegibles)
+    en_curso = alm.procesos_en_curso(db, project_id)
+    areas_f = db.execute("SELECT codigo, nombre, orden, estado FROM mapeador_areas WHERE project_id = ? AND estado = 'activa'",
+                         (project_id,)).fetchall()
+    filas = []
+    for p in lista["procesos"]:
+        a = actuales.get(p["codigo"])
+        huecos = mm.huecos(a["mapa"]) if a else []
+        filas.append({"codigo": p["codigo"], "nombre": p["nombre"], "nombre_provisorio": p["nombre_provisorio"], "orden": p["orden"],
+                      "estado": p["estado"], "origen": p["origen"], "area": p["area"],
+                      "estado_mapa": estado_mapa(a["mapa"] if a else None, huecos), "rev": a["rev"] if a else 0,
+                      "pasos": len(a["mapa"]["pasos"]) if a else 0,
+                      "huecos_bloqueantes": sum(1 for h in huecos if h["bloqueante"]),
+                      "turno_en_curso": p["codigo"] in en_curso, "mapa_ilegible": p["codigo"] in ilegibles})
+    activos = [f for f in filas if f["estado"] in ("activo", "propuesto")]
+    areas = [{"codigo": a["codigo"], "nombre": a["nombre"], "orden": int(a["orden"]), "estado": a["estado"],
+              "activos": sum(1 for f in activos if f["area"] == a["codigo"]),
+              "cerrados": sum(1 for f in activos if f["area"] == a["codigo"] and f["estado_mapa"] == "cerrado")}
+             for a in sorted(areas_f, key=lambda x: (x["orden"], int(x["codigo"][2:])))]
+    avisos = []
+    sin_mapa = [f["codigo"] for f in activos if f["estado"] == "activo" and f["estado_mapa"] != "cerrado"]
+    if sin_mapa:
+        avisos.append({"codigo": "proceso_sin_mapa_confirmado", "procesos": sin_mapa})
+    provisorios = [f["codigo"] for f in filas if f["nombre_provisorio"] and f["estado"] != "archivado"]
+    if provisorios:
+        avisos.append({"codigo": "nombre_provisorio", "procesos": provisorios})
+    if sum(1 for f in activos if f["estado"] == "activo") >= 2:
+        avisos.append({"codigo": "redactores_usan_solo_pr1", "procesos": [f["codigo"] for f in activos if f["estado"] == "activo" and f["codigo"] != PRIMERO]})
+    return {"version": lista["version"],
+            "procesos": [f for f in filas if f["estado"] in ("activo", "propuesto")],
+            "fuera_de_alcance": [f for f in filas if f["estado"] == "fuera_alcance"],
+            "archivados": [f for f in filas if f["estado"] == "archivado"],
+            "areas": areas,
+            "resumen": {"activos": sum(1 for f in activos if f["estado"] == "activo"),
+                        "cerrados": sum(1 for f in activos if f["estado_mapa"] == "cerrado"),
+                        "fuera_de_alcance": sum(1 for f in filas if f["estado"] == "fuera_alcance")},
+            "avisos": avisos,
+            "limites": {"procesos_max": max_activos, "areas_max": config.AREAS_MAX, "nombre_max": NOMBRE_MAX}}
