@@ -86,3 +86,42 @@ def mundo_frs_ok():
     m.mapa(pasos=[("P1", "Recibir la muestra", ["F:" + CLAVES[0]], False), ("P2", "Archivar el informe", [], True)])
     m.ficha(ficha_frs())
     return m
+
+
+# ── paquete del escenario (lo que arma `redactor_frs_fuentes.reunir`, sin base) ─────────────────────
+
+def _item_doc(ref, clave, nombre, modulo, detalle, seccion, pagina, tipo="funciones"):
+    return {"ref": ref, "clave": clave, "tipo": tipo, "modulo": modulo, "nombre": nombre, "detalle": detalle,
+            "citas": [{"pagina": pagina, "cita": f"Cita de {nombre} en el manual."}], "seccion": seccion, "pagina": pagina,
+            "decision": "usa", "motivo": None}
+
+
+def paquete_frs(urs_extra=(), sin_dato=(), gamp="4"):
+    d = urs_doc(extra_funcionales=urs_extra)
+    for fila in d["secciones"][1]["filas"]:
+        if isinstance(fila, list) and fila[0]["text"] in sin_dato:
+            fila[4] = {"text": "???"}
+    return {
+        "sistema": {"nombre": "Sistema Ejemplo", "cliente": "Cliente Ejemplo", "version": "2.0", "proveedor": "Proveedor Ejemplo",
+                    "codigo": "FRS-P1"},
+        "gamp": gamp, "urs": fu_urs.urs_de_documento(d),
+        "documentos": [{"documento_id": "d1", "codigo": "MAN-X-001", "sigla": "MAN", "titulo": "Manual de uso", "version": "1",
+                        "levantamiento_id": "l1", "items": [
+                            _item_doc("d1:i1", "i1", "Alta de muestra", "Registro de muestras",
+                                      "Se registra cada muestra con un código único.", "4.2", 3),
+                            _item_doc("d1:i2", "i2", "Baja de muestra", "Registro de muestras",
+                                      "La baja exige un motivo y se avisa al sistema de planta.", "4.5", 6),
+                            _item_doc("d1:i3", "i3", "Bloqueo de cuenta", "Accesos", "Bloquea la cuenta tras 5 intentos fallidos.", "3.1", 2)]}],
+        "mapa": {"pasos": [{"id": "P1", "proceso": "Recibir la muestra", "quien": "Analista", "donde": "Sistema Ejemplo", "dato": "muestra",
+                            "dato_accion": "crea", "decision": None, "fuera_sistema": False},
+                           {"id": "P2", "proceso": "Archivar el informe", "quien": "Analista", "donde": "Archivo", "dato": "informe",
+                            "dato_accion": "lee", "decision": None, "fuera_sistema": True}]},
+        "ficha": {"interfaces": [{"ref": "interfaces.1", "nombre": "Sistema de planta", "sentido": "entrante", "datos": "resultados",
+                                  "situacion": "activa"}], "roles_usuarios": [{"rol": "Analista", "cantidad": 4}]},
+        "hlra": {"funciones": [{"ref": "H1", "funcion": "Registro de muestras", "criticidad": "CRITICO"},
+                               {"ref": "H2", "funcion": "Reportes", "criticidad": "MEDIO"}]},
+        "sin_decidir": 0}
+
+
+def inventario(nf=1, if_=1):
+    return {"FRS": {"nextId": f"FRS-{nf:03d}", "existing": []}, "FRS-IF": {"nextId": f"FRS-IF-{if_:03d}", "existing": []}}
