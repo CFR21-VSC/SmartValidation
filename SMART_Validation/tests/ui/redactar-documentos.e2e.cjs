@@ -9,6 +9,9 @@ let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 const PU = '11111111-1111-4111-8111-111111111111';   // URS listo, sin URS previo
 const PH = '22222222-2222-4222-8222-222222222222';   // HLRA listo (GAMP 4), con un VP anterior
+const PF = '44444444-4444-4444-8444-444444444444';   // FRS listo (GAMP 4, URS guardado, ficha con una interfaz)
+const PG = '55555555-5555-4555-8555-555555555555';   // FRS: categoria GAMP 3 (no aplica)
+const PS = '66666666-6666-4666-8666-666666666666';   // FRS: sin URS guardado
 const PX = '33333333-3333-4333-8333-333333333333';   // HLRA listo pero que ya tiene HLRA; el VP es anterior
 const CAPTURAS = process.env.SV_CAPTURA_DIR || '';
 const py = (script, ...args) => execFileSync(A.PY, ['-I', path.join(__dirname, script), ...args], { stdio: 'pipe' });
@@ -21,8 +24,8 @@ async function memoriaLibreGb() {
 }
 const envServidor = (guion, extra) => ({ AGENTES_HABILITADOS: '1', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000',
   AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', ...extra });
-const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PU, PH, PX] }, { u: 'adm2', d: 'Otro administrador', role: 'admin', projects: [PU, PH, PX] }];   // una sola sesión por usuario
-const proyectos = [[PU, 'Planilla de estabilidad', 'LAB-014'], [PH, 'Sistema de muestras', 'LAB-015'], [PX, 'Sistema con HLRA', 'LAB-016']];
+const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PU, PH, PX, PF, PG, PS] }, { u: 'adm2', d: 'Otro administrador', role: 'admin', projects: [PU, PH, PX, PF, PG, PS] }];   // una sola sesión por usuario
+const proyectos = [[PU, 'Planilla de estabilidad', 'LAB-014'], [PH, 'Sistema de muestras', 'LAB-015'], [PX, 'Sistema con HLRA', 'LAB-016'], [PF, 'Sistema de requisitos', 'LAB-017'], [PG, 'Planilla simple', 'LAB-018'], [PS, 'Sistema sin URS', 'LAB-019']];
 const ir = async (p, base, pid, doc) => { await p.goto('about:blank'); await p.goto(base + '/#proyecto/' + pid + '/redactar' + (doc ? '?doc=' + doc : ''), { waitUntil: 'domcontentloaded' }); };
 
 async function abrirPagina(browser, s, usuario) {
@@ -51,7 +54,7 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
   const malos = A.archivosLimpios(['ui/redactar-logica.js', 'ui/screens/redactar.js']);
   ok(malos.length === 0, 'archivos nuevos sin innerHTML, style=, .style., onclick=, alert(, confirm(, prompt( ni colores literales' + (malos.length ? ': ' + malos : ''));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_red_'));
-  const vivo = path.join(tmp, 'guion.json'), gUrs = path.join(tmp, 'urs.json'), gHlra = path.join(tmp, 'hlra.json'), gX = path.join(tmp, 'x.json');
+  const vivo = path.join(tmp, 'guion.json'), gUrs = path.join(tmp, 'urs.json'), gHlra = path.join(tmp, 'hlra.json'), gX = path.join(tmp, 'x.json'), gFrs = path.join(tmp, 'frs.json');
   const siembra = () => { py('_sembrar_redactor_urs.py', s.dbPath, PU, gUrs); py('_sembrar_redactor_hlra.py', s.dbPath, PX, gX, '--con-hlra', '--vp-viejo'); py('_sembrar_redactor_hlra.py', s.dbPath, PH, gHlra, '--vp-viejo'); };
   try {
     // ── 1. solo el URS encendido: el selector no ofrece el HLRA ──────────────────────────────────────────────
@@ -282,6 +285,76 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     ok(await p.evaluate(() => [...document.querySelectorAll('.sv-redactar-doc')].every((b) => b.disabled)), 'con el proyecto cerrado todos los redactores quedan deshabilitados');
     ok(/El proyecto está cerrado/.test(await p.locator('.sv-redactar-doc[data-doc="HLRA"]').innerText()) && /Elegí un documento|Elegí/.test(await p.locator('main').innerText()), 'con el proyecto cerrado el motivo está a la vista');
     ok(p.errores.length === 0, 'sin errores de la página ni de la consola' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
+    await p.context().close();
+
+    // ── 3. FRS (con HLRA y URS encendidos también): el orden del servidor es HLRA, URS, FRS ───────────────────────
+    ok(await s.detener(), 'el servidor con URS y HLRA se detuvo'); s = null;
+    s = await A.arrancar({ auth: true, env: envServidor(vivo, { REDACTORES_HABILITADOS: 'HLRA,URS,FRS' }) });
+    A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
+    py('_sembrar_redactor_frs.py', s.dbPath, PF, gFrs);
+    py('_sembrar_redactor_frs.py', s.dbPath, PG, path.join(tmp, 'g3.json'), '--gamp3');
+    py('_sembrar_redactor_frs.py', s.dbPath, PS, path.join(tmp, 'gs.json'), '--sin-urs');
+    fs.copyFileSync(gFrs, vivo);
+    p = await abrirPagina(browser, s, 'adm');
+    await ir(p, s.base, PF, 'FRS');
+    await p.locator('.sv-redactar-doc--activo').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-redactar-doc__nombre').allInnerTexts()).join(',') === 'HLRA,URS,FRS', 'FRS: el selector muestra HLRA, URS y FRS en el orden del servidor');
+    ok((await docElegido(p)) === 'FRS', 'FRS: ?doc=FRS abre con el FRS elegido');
+    await p.locator('button:has-text("Estimar costo")').waitFor({ timeout: 20000 });
+    const reqPanel = await p.locator('.sv-redactor-panel').first().innerText();
+    ok(/URS guardado/.test(reqPanel) && /Categoría GAMP/.test(reqPanel) && (await p.locator('.sv-redactor-req-previo--falta').count()) === 0, 'FRS: «Requisitos previos» muestra el URS guardado y la categoría, sin faltantes');
+    await p.click('button:has-text("Estimar costo")');
+    await p.locator('button:has-text("Confirmar máximo y redactar")').waitFor({ timeout: 20000 });
+    await p.click('button:has-text("Confirmar máximo y redactar")');
+    await p.locator('.sv-redactor-req').first().waitFor({ timeout: 60000 });
+    const clF = await p.locator('.sv-redactor-grupo__cab .sv-pildora').allInnerTexts();
+    ok(['Funcional', 'Interfaz', 'Desempeño'].every((c) => clF.includes(c)), 'FRS: la propuesta trae funcionales, interfaces y desempeño: ' + clF.join(', '));
+    const txtF = await p.locator('main').innerText();
+    ok(/URS de origen/.test(txtF) && /Criticidad heredada/.test(txtF) && /Tipo heredado/.test(txtF), 'FRS: cada requisito muestra su URS de origen y lo heredado del URS');
+    ok((await p.locator('.sv-redactor-req select').count()) === 0, 'FRS: no se pide tipo ni criticidad (los hereda el código del URS)');
+    ok(await p.locator('button:has-text("Guardar FRS")').isDisabled(), 'FRS: guardar queda deshabilitado con pendientes');
+    const gI = p.locator('section.sv-redactor-grupo:has(.sv-pildora:text-is("Interfaz"))').first();
+    ok(/Protocolo/.test(await gI.innerText()) && /A definir/.test(await gI.innerText()), 'FRS: la interfaz muestra el protocolo vacío como «A definir»');
+    const filaI = gI.locator('.sv-redactor-req').first();
+    await filaI.locator('button:has-text("Editar")').click();
+    ok((await filaI.locator('input[type="text"]').count()) === 1 && (await filaI.locator('textarea').count()) === 1, 'FRS: al editar una interfaz aparece el texto y el protocolo');
+    await filaI.locator('input[type="text"]').fill('SFTP');
+    await filaI.locator('button:has-text("Guardar texto")').click();
+    await p.waitForTimeout(1500);
+    ok(/protocolo|sigla|origen|Editado/i.test(await filaI.innerText()), 'FRS: un protocolo que no está en ninguna fuente se rechaza con un mensaje claro (o queda editado si la fuente lo cita)');
+    const nF = await p.locator('section.sv-redactor-grupo').count();
+    for (let i = 0; i < nF; i++) {
+      const filas = p.locator('section.sv-redactor-grupo').nth(i).locator('.sv-redactor-req');
+      for (let k = 0, m = await filas.count(); k < m; k++) {
+        if ((await filas.nth(k).locator('.sv-pildora:has-text("Aceptado")').count()) === 0 && (await filas.nth(k).locator('.sv-pildora:has-text("Editado")').count()) === 0) {
+          if (await filas.nth(k).locator('button:has-text("Aceptar")').count()) await elegirYAceptar(filas.nth(k)); else await filas.nth(k).locator('button:has-text("Cancelar")').click().then(() => elegirYAceptar(filas.nth(k)));
+        }
+      }
+    }
+    const cob = await p.locator('main').innerText();
+    ok(/URS-NF/.test(cob), 'FRS: la cobertura lista los URS no funcionales');
+    if (CAPTURAS) { await p.screenshot({ path: path.join(CAPTURAS, 'pantalla-frs-revision.png'), fullPage: true }); }
+    await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar FRS$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
+    await p.click('button:has-text("Guardar FRS")');
+    await p.click('dialog button:has-text("Guardar FRS")');
+    await p.locator('h2:text("FRS guardado")').waitFor({ timeout: 30000 });
+    ok(/FRS-001/.test(await p.locator('.sv-redactor-panel--bien').innerText()), 'FRS: se guardó con sus ids');
+    ok(/^#proyecto\/[^/]+\/documentos\?doc=FRS/.test(await p.locator('[data-foco="abrir"]').getAttribute('href')), 'FRS: «Abrir en Documentos» apunta al FRS');
+    const docF = await p.evaluate(async (pid) => { const r = await fetch('/api/projects/' + pid + '/documents/FRS'); return { st: r.status, t: await r.text() }; }, PF);
+    ok(docF.st === 200 && /FRS-001/.test(docF.t) && !/asistencia de IA|revisado por una persona/i.test(docF.t), 'FRS: el documento existe y no dice «asistencia de IA»');
+    const almF = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length, h: location.hash + location.search }));
+    ok(almF.l === 0 && almF.s === 0 && almF.h === '#proyecto/' + PF + '/redactar?doc=FRS', 'FRS: sin almacenamiento del navegador y solo el tipo en la dirección');
+    // GAMP 3: no aplica; sin URS: faltante
+    await ir(p, s.base, PG, 'FRS');
+    await p.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
+    const fG = p.locator('.sv-redactar-doc[data-doc="FRS"]');
+    ok(await fG.isDisabled() && /No aplica para esta categoría/.test(await fG.innerText()), 'FRS: con GAMP 3 el FRS no se ofrece y dice por qué');
+    await ir(p, s.base, PS, 'FRS');
+    await p.locator('.sv-redactor-req-previo--falta').first().waitFor({ timeout: 20000 });
+    ok(/URS/.test(await p.locator('.sv-redactor-req-previo--falta').first().innerText()) && (await p.locator('button:has-text("Estimar costo")').count()) === 0, 'FRS: sin URS guardado lo dice y no deja estimar');
+    await p.setViewportSize({ width: 720, height: 900 });
+    ok(await p.evaluate(() => { const n = document.querySelector('.sv-nav'); return !n || n.scrollWidth <= n.clientWidth; }), 'FRS: el menú cabe a 720 px con tres documentos');
+    ok(p.errores.length === 0, 'FRS: sin errores de la página ni de la consola' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
     await p.context().close();
   } finally {
     if (browser) await browser.close().catch(() => {});

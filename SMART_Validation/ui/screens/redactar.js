@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector
+  valorInicialDeSelector, camposEditablesDe, camposCambiados
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -658,13 +658,20 @@ export async function renderRedactar(ctx) {
       const cuenta = el('span', { class: 'sv-sub', 'aria-live': 'off' }, '');
       const actualizar = () => { const l = caja.value.split(/\s+/).filter(Boolean).join(' ').length; cuenta.textContent = rango ? l + ' caracteres (entre ' + rango.min + ' y ' + rango.max + ')' : l + ' caracteres'; };
       caja.addEventListener('input', actualizar); actualizar();
-      hijos.push(el('div', { class: 'sv-redactor-edicion' }, caja, cuenta,
+      // datos que el servidor deja corregir además del texto (protocolo, métrica, notificación…): lista cerrada por clase del descriptor
+      const extras = camposEditablesDe(S.tipo, fl).map((e) => {
+        const entrada = el('input', { type: 'text', class: 'sv-campo', maxlength: 300, 'aria-label': e.rotulo + ' del' + etiqueta, dataset: { foco: foco + '-' + e.clave, campo: e.clave } });
+        entrada.value = e.valor;
+        return { e, entrada, nodo: el('label', { class: 'sv-redactor-etiqueta' }, e.rotulo + ' ', entrada) };
+      });
+      hijos.push(el('div', { class: 'sv-redactor-edicion' }, caja, cuenta, extras.map((x) => x.nodo),
         f.errorFila && f.errorFila.id === fl.id ? el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto) : null,
         el('div', { class: 'sv-redactor-acciones' },
           el('button', { type: 'button', class: 'sv-btn sv-btn--primario', disabled: S.ocupado, 'aria-label': 'Guardar texto del' + etiqueta, on: { click: async () => {
             const tx = caja.value.split(/\s+/).filter(Boolean).join(' ');
             if (rango && (tx.length < rango.min || tx.length > rango.max)) { f.errorFila = { id: fl.id, texto: mensajeLargo(rango) }; pintar(foco + '-texto'); return; }
-            const ok = await decidir([fl.id], 'editar', { texto: tx }, foco + '-Editar');
+            const cambios = camposCambiados(S.tipo, fl, Object.fromEntries(extras.map((x) => [x.e.clave, x.entrada.value])));
+            const ok = await decidir([fl.id], 'editar', { texto: tx, ...(Object.keys(cambios).length ? { campos: cambios } : {}) }, foco + '-Editar');
             if (ok) { f.editando = null; pintar(foco + '-Editar'); }
           } } }, 'Guardar texto'),
           el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: S.ocupado, 'aria-label': 'Cancelar la edición del' + etiqueta, on: { click: () => { f.editando = null; f.errorFila = null; pintar(foco + '-Editar'); } } }, 'Cancelar edición'))));

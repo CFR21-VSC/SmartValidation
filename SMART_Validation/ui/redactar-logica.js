@@ -127,13 +127,39 @@ export const DOCUMENTOS = {
     // dónde está la sugerencia del agente para cada dato del documento (propuesta_doc)
     sugerencias: { S: ['S'], P: ['P'], D: ['D'], ctx_proceso: ['contexto', 'Proceso'], ctx_dato: ['contexto', 'Dato GxP'], ctx_impacto: ['contexto', 'Impacto'],
       ctx_proveedor: ['contexto', 'Proveedor'], ctx_servicio: ['contexto', 'Servicio'] }
+  },
+  FRS: {
+    unidad: ['requisito', 'requisitos'],
+    confirmacion: '',       // sin datos para confirmar por elemento: cada uno se decide y su tipo y criticidad los hereda el código del URS
+    propuestos: {},
+    // [rotulo, clave del dato, forma, texto si está vacío]: el origen y lo heredado se ven siempre; el protocolo vacío se ve como «A definir»
+    detalle: {
+      funcional: [['URS de origen', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
+      interfaz: [['URS de origen', 'urs_origen'], ['Protocolo', 'protocolo', null, 'A definir'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
+      desempeno: [['Métrica', 'rotulo'], ['URS de origen', 'urs_origen']],
+      error: [['Tipo de error', 'rotulo'], ['Notificación', 'notificacion'], ['URS de origen', 'urs_origen']]
+    },
+    // lo que la persona puede corregir además del texto (el servidor lo verifica igual que el texto): [clave, rotulo] por clase
+    editables: { interfaz: [['protocolo', 'Protocolo']], desempeno: [['rotulo', 'Métrica']], error: [['rotulo', 'Tipo de error'], ['notificacion', 'Notificación']] },
+    requisitos: [
+      ['urs', 'URS guardado del proyecto', ['urs_faltante', 'urs_ambiguo', 'urs_sin_requisitos', 'urs_sin_dato'], 'documentos'],
+      ['gamp', 'Categoría GAMP 4 o 5 decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz', 'frs_no_aplica_gamp', 'gamp_distinto_del_urs', 'hlra_no_aplica'], 'ficha'],
+      ['sin_frs', 'El proyecto todavía no tiene FRS', ['frs_existente'], 'documentos']
+    ],
+    avisos: {
+      hlra_faltante: 'No hay HLRA: el FRS se redacta igual, sin ese contexto.',
+      levantamiento_faltante: 'No hay un levantamiento del manual: el FRS parte solo del URS.',
+      mapa_faltante: 'No hay un mapa del proceso cerrado: el FRS se redacta sin ese contexto.',
+      urs_repetidos: 'El URS tiene ids repetidos: se usa la primera aparición de cada uno.',
+      ficha_vacia: 'La ficha del sistema está casi vacía: las interfaces van a ser pocas.'
+    }
   }
 };
 export const descriptorDe = (tipo) => ({ ...DEFECTO, ...(Object.hasOwn(DOCUMENTOS, tipo) ? DOCUMENTOS[tipo] : {}) });
 export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
-  funcional: 'Funcional', no_funcional: 'No funcional', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha',
+  funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha',
   alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
@@ -212,8 +238,24 @@ const FALTANTES = {
   descripcion_faltante: 'Falta la descripción del sistema, o no tiene el largo pedido. Cargala en la Ficha del sistema.',
   gampi_sin_corrida_aceptada: 'Falta una corrida de Gampi aceptada que respalde la categoría GAMP actual. Aceptala en la Ficha del sistema.',
   hlra_faltante: 'Falta el HLRA del proyecto. Se carga en «Documentos».',
-  hlra_existente: 'El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.'
+  hlra_existente: 'El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.',
+  urs_faltante: 'Falta el URS del proyecto. Se carga en «Documentos» o se redacta primero.',
+  urs_ambiguo: 'El proyecto tiene más de un URS: no se puede elegir cuál usar.',
+  urs_sin_requisitos: 'El URS del proyecto no tiene ningún requisito en alcance.',
+  urs_sin_dato: 'Hay requisitos del URS sin tipo o criticidad legible. Corregilos en el URS.',
+  frs_no_aplica_gamp: 'El FRS no aplica para GAMP 3.',
+  gamp_distinto_del_urs: 'El URS guardado declara otra categoría GAMP que la del proyecto. Actualizá el URS o la categoría.',
+  hlra_no_aplica: 'El HLRA del proyecto dice que el FRS no aplica.',
+  frs_existente: 'El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.'
 };
+const RE_ID_URS = /^URS(?:-NF)?-\d{3,4}$/;
+// Los ids de requisitos que el servidor nombra en `detalle` (solo ids con forma de URS: nunca texto libre), de a lo sumo 20.
+export function idsDeDetalle(detalle, codigo) {
+  const d = detalle && typeof detalle === 'object' && Object.hasOwn(detalle, codigo) && detalle[codigo] && typeof detalle[codigo] === 'object' ? detalle[codigo] : null;
+  const ids = d && Array.isArray(d.ids) ? d.ids.filter((x) => typeof x === 'string' && RE_ID_URS.test(x)).slice(0, 20) : [];
+  const otros = d && Number.isInteger(d.otros) && d.otros > 0 ? d.otros : 0;
+  return { ids, otros };
+}
 const AVISOS = {
   vp_faltante: 'No hay Plan de Validación (VP): el documento se redacta igual, pero sin ese contexto.',
   items_sin_decidir: 'Hay ítems del levantamiento sin decidir: no entran al documento hasta que se decidan.',
@@ -228,9 +270,13 @@ const LOCALES = {
   ambiguo: 'El proyecto tiene más de un documento de este tipo: no se puede elegir cuál usar.',
   generico: 'Falta un dato del proyecto. Revisá la Ficha del sistema.'
 };
-export function textoFaltante(codigo, tipo) {
+export function textoFaltante(codigo, tipo, detalle) {
   if (typeof codigo !== 'string') return LOCALES.generico;
-  if (Object.hasOwn(FALTANTES, codigo)) return FALTANTES[codigo];
+  if (Object.hasOwn(FALTANTES, codigo)) {
+    const { ids, otros } = idsDeDetalle(detalle, codigo);
+    const nombres = ids.length ? ' (' + ids.join(', ') + (otros ? ' y ' + otros + ' más' : '') + ')' : '';
+    return nombres ? FALTANTES[codigo].replace(/\.$/, '') + nombres + '.' : FALTANTES[codigo];
+  }
   if (Object.hasOwn(LOCALES, codigo)) return LOCALES[codigo];
   return LOCALES.generico;
 }
@@ -248,10 +294,10 @@ export function filasRequisitos(pre, tipo) {
   const filas = descriptorDe(tipo).requisitos.map(([clave, rotulo, codigos, destino]) => {
     codigos.forEach((c) => conocidos.add(c));
     const c = codigos.find((x) => falt.includes(x));
-    return { clave, rotulo, ok: !c, detalle: c ? textoFaltante(c, tipo) : '', destino: c ? destino : null };
+    return { clave, rotulo, ok: !c, detalle: c ? textoFaltante(c, tipo, pre && pre.detalle) : '', destino: c ? destino : null };
   });
   for (const c of falt) {
-    if (!conocidos.has(c)) { conocidos.add(c); filas.push({ clave: 'otro-' + filas.length, rotulo: 'Otro dato del proyecto', ok: false, detalle: textoFaltante(c, tipo), destino: null }); }
+    if (!conocidos.has(c)) { conocidos.add(c); filas.push({ clave: 'otro-' + filas.length, rotulo: 'Otro dato del proyecto', ok: false, detalle: textoFaltante(c, tipo, pre && pre.detalle), destino: null }); }
   }
   const cons = !!(pre && pre.consentimiento && pre.consentimiento.vigente === true);
   const doc = pre && pre.documento ? pre.documento : {};
@@ -332,10 +378,29 @@ export function detalleDeFila(tipo, fila) {
   const lista = descriptorDe(tipo).detalle[fila && fila.clase] || [];
   const c = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
   const salida = [];
-  for (const [rotulo, clave, forma] of lista) {
+  for (const [rotulo, clave, forma, vacio] of lista) {
     const v = c[clave];
     if (forma === 'si') { if (v === true) salida.push({ rotulo, texto: null }); }
+    else if (Array.isArray(v)) { const ids = v.filter((x) => typeof x === 'string' && x.trim()).slice(0, 20); if (ids.length) salida.push({ rotulo, texto: ids.join(', ') }); }
     else if (typeof v === 'string' && v.trim()) salida.push({ rotulo, texto: v });
+    else if (typeof vacio === 'string' && (v === '' || v === undefined)) salida.push({ rotulo, texto: vacio });
+  }
+  return salida;
+}
+
+// Lo que la persona puede corregir de una fila además del texto: [{clave, rotulo, valor}] según la clase (lista cerrada del descriptor).
+export function camposEditablesDe(tipo, fila) {
+  const d = descriptorDe(tipo).editables;
+  const lista = d && fila && typeof fila.clase === 'string' && Object.hasOwn(d, fila.clase) ? d[fila.clase] : [];
+  const c = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
+  return lista.map(([clave, rotulo]) => ({ clave, rotulo, valor: typeof c[clave] === 'string' ? c[clave] : '' }));
+}
+// Solo lo que cambió respecto de lo que ya tiene la fila, con espacios normalizados: {clave: texto} (vacío si no cambió nada).
+export function camposCambiados(tipo, fila, valores) {
+  const salida = {};
+  for (const e of camposEditablesDe(tipo, fila)) {
+    const v = valores && typeof valores[e.clave] === 'string' ? valores[e.clave].split(/\s+/).filter(Boolean).join(' ') : e.valor;
+    if (v !== e.valor) salida[e.clave] = v;
   }
   return salida;
 }
@@ -446,6 +511,20 @@ export function filasCobertura(c) {
       listas: [{ titulo: 'Funciones en uso sin requisito (' + (c.total_funciones || 0) + ')', items: (c.funciones_sin_requisito || []).map((i) => String(i.nombre)) },
         { titulo: 'Pasos del mapa sin requisito (' + (c.total_pasos || 0) + ')', items: (c.pasos_sin_requisito || []).map((i) => i.id + ' · ' + i.proceso) }] };
   }
+  if (Array.isArray(c.urs_sin_frs)) {          // requisitos del URS que ningún FRS con id cita, y las interfaces de la ficha sin requisito
+    const ETQ = { M: 'obligatorio', D: 'deseable' }, CRIT = { CRITICO: 'crítica', ALTO: 'alta', MEDIO: 'media' };
+    const sin = c.urs_sin_frs.filter((u) => u && typeof u.id === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(u.id));
+    const etiqueta = (u) => u.id + (Object.hasOwn(ETQ, u.tipo) ? ' · ' + ETQ[u.tipo] : '') + (Object.hasOwn(CRIT, u.criticidad) ? ' · criticidad ' + CRIT[u.criticidad] : '');
+    const nf = sin.filter((u) => u.id.startsWith('URS-NF-'));
+    const funcionales = sin.filter((u) => !u.id.startsWith('URS-NF-'));
+    const total = Number.isInteger(c.total_urs) ? c.total_urs : 0;
+    const ifs = (Array.isArray(c.interfaces_sin_frs) ? c.interfaces_sin_frs : []).filter((i) => i && typeof i.nombre === 'string').map((i) => i.nombre);
+    return { resumen: 'Cobertura: ' + sin.length + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.',
+      listas: [{ titulo: 'URS sin FRS (' + funcionales.length + ')', items: funcionales.map(etiqueta) },
+        { titulo: 'URS no funcionales sin FRS (' + nf.length + ')', items: nf.map(etiqueta) },
+        { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }],
+      notas: Number.isInteger(c.frs_sin_origen_documental) ? ['Requisitos sin respaldo en un manual: ' + c.frs_sin_origen_documental + '.'] : [] };
+  }
   const sinFuncion = Array.isArray(c.items_usa_sin_funcion_critica) ? c.items_usa_sin_funcion_critica.length : 0;
   const sinCita = (Array.isArray(c.documentos_sin_cita) ? c.documentos_sin_cita : []).map((d) => String(d.codigo) + (d.sigla ? ' (' + d.sigla + ')' : ''));
   return { resumen: 'Cobertura: ' + (Number.isInteger(c.total_items_usa) ? c.total_items_usa : 0) + ' función(es) del manual en uso, ' + sinFuncion + ' sin ninguna función crítica que las cite.',
@@ -457,7 +536,10 @@ const MOTIVOS = {
   ref_inexistente: 'fuente inexistente', ref_fuera_de_tanda: 'fuente de otra tanda', forma: 'forma incorrecta', largo: 'largo fuera de rango',
   contiene_id: 'llevaba identificadores', norma_citada: 'citaba normas', cifra_sin_origen: 'cifra sin origen', duplicado: 'repetido',
   existente: 'ya estaba en el URS', hlra_ref: 'referencia al HLRA inexistente', nota_ref: 'nota inexistente',
-  documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente'
+  documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente',
+  clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
+  urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
+  desempeno_sin_cifra: 'desempeño sin cifra'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {
@@ -481,6 +563,8 @@ const ERRORES = (doc, u) => ({
   urs_ambiguo: 'El proyecto tiene más de un URS: no se puede elegir cuál usar.',
   hlra_existente: 'El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.',
   hlra_ambiguo: 'El proyecto tiene más de un HLRA: no se puede elegir cuál usar.',
+  frs_existente: 'El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.',
+  frs_ambiguo: 'El proyecto tiene más de un FRS: no se puede elegir cuál usar.',
   modelo_mal_configurado: 'El modelo del redactor está mal configurado en el servidor. Avisale a quien administra el servidor.',
   tope_mal_configurado: 'El tope de gasto está mal configurado. Avisale a quien administra el servidor.',
   particion_invalida: 'No se pudo repartir el trabajo en tandas. Avisale a quien administra el servidor.',
@@ -537,6 +621,8 @@ const ERRORES_TEXTO = (largo) => ({
   norma_citada: 'El texto no puede citar normas: las pone el sistema.',
   id_o_norma: 'El texto no puede llevar identificadores ni citar normas: las pone el sistema.',
   cifra_sin_origen: 'El texto trae una cifra que no está en la fuente.',
+  valor_tecnico_sin_origen: 'El texto trae un valor técnico o una sigla que no está en la fuente.',
+  desempeno_sin_cifra: 'El objetivo de desempeño tiene que llevar una cifra.',
   ref_inexistente: 'La fuente del elemento ya no existe.',
   ref_fuera_de_tanda: 'La fuente del elemento ya no corresponde.',
   documento_no_aplica: 'El texto nombra un documento que no aplica a este proyecto según su categoría GAMP.'
@@ -550,7 +636,13 @@ export function mensajeDeError(reason, campo, tipo) {
   const desc = descriptorDe(tipo);
   const doc = ROTULO_DOC[tipo] || 'documento';
   const textos = ERRORES_TEXTO(mensajeLargo(null));
+  const textosCampos = { ...textos, forma: 'El dato corregido no tiene la forma pedida. Revisalo y volvé a intentar.', largo: 'El dato corregido no tiene el largo pedido.',
+    campos_de_clase: 'Ese dato no se puede corregir en este tipo de requisito.',
+    protocolo_sin_origen: 'El protocolo no figura como palabra en ninguna fuente del requisito: se deja «A definir» o se completa después en Documentos.',
+    cifra_sin_origen: 'El dato corregido trae una cifra que no está en la fuente.', valor_tecnico_sin_origen: 'El dato corregido trae un valor técnico o una sigla que no está en la fuente.',
+    contiene_id: 'El dato corregido no puede llevar identificadores.', norma_citada: 'El dato corregido no puede citar normas: las pone el sistema.' };
   if (campo === 'texto') return typeof reason === 'string' && Object.hasOwn(textos, reason) ? textos[reason] : textos.texto;
+  if (campo === 'campos') return Object.hasOwn(textosCampos, reason) ? textosCampos[reason] : textosCampos.forma;
   if (campo === 'confirmacion') return desc.confirmacion || 'Falta confirmar los datos del elemento.';
   if (campo === 'campo' || campo === 'valores') return 'Alguna confirmación no es válida. Revisá los valores elegidos.';
   if (campo === 'ids') return 'Los elementos elegidos no son válidos.';
@@ -581,7 +673,7 @@ export function mensajeDeErrorApi(e, tipo, camposItem, camposDoc) {
     const partes = textosPendientes(d, camposItem, camposDoc);
     if (partes.length) m += ' Quedan: ' + partes.join(', ') + '.';
   } else if (reason === 'faltan_precondiciones' && Array.isArray(d.faltantes) && d.faltantes.length) {
-    m += ' ' + [...new Set(d.faltantes.map((c) => textoFaltante(c, tipo)))].slice(0, 6).join(' ');
+    m += ' ' + [...new Set(d.faltantes.map((c) => textoFaltante(c, tipo, d.detalle)))].slice(0, 6).join(' ');
   } else if (reason === 'bloqueos_de_coherencia') {
     const ids = idsDeBloqueos(d.blockingIssues);
     if (ids.length) m += ' Hallazgos del motor: ' + ids.join(', ') + '.';

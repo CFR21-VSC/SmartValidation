@@ -209,6 +209,88 @@ const UI = path.join(RAIZ, 'ui');
         ['consola', /console\./], ['eval', /\beval\s*\(|new Function/], ['alert', /\b(alert|confirm|prompt)\s*\(/]]) assert.ok(!re.test(t), f + ': ' + n);
     }
   });
+  // ── FRS ──
+  caso('FRS: GAMP 3 no se ofrece («No aplica») y con GAMP 4 o 5 y un trabajo guardado dice «Guardado»', () => {
+    const e = L.estadoDeDocumento({ tipo: 'FRS', aplica: { valor: 'no', motivo: 'categoria' } });
+    assert.strictEqual(e.ofrece, false); assert.strictEqual(e.etiqueta, 'No aplica');
+    assert.strictEqual(L.estadoDeDocumento({ tipo: 'FRS', aplica: { valor: 'si' }, trabajo: { estado: 'listo', guardado: true } }).etiqueta, 'Guardado');
+  });
+  caso('FRS: el descriptor es solo datos (unidad, clases, editables, previos, avisos)', () => {
+    const d = L.descriptorDe('FRS');
+    assert.strictEqual(d.unidad[1], 'requisitos'); assert.strictEqual(L.unidadDe('FRS', 1), 'requisito');
+    assert.deepStrictEqual(Object.keys(d.detalle), ['funcional', 'interfaz', 'desempeno', 'error']);
+    assert.deepStrictEqual(Object.keys(d.editables), ['interfaz', 'desempeno', 'error']);
+    for (const c of ['interfaz', 'desempeno', 'error']) assert.ok(L.rotuloClase(c) !== 'Elementos', c);
+    assert.strictEqual(L.rotuloClase('interfaz'), 'Interfaz'); assert.strictEqual(L.rotuloClase('desempeno'), 'Desempeño'); assert.strictEqual(L.rotuloClase('error'), 'Manejo de errores');
+    assert.deepStrictEqual(L.controlesDeConfirmacion([], { clase: 'funcional' }, 'FRS'), []);          // sin datos que confirmar por elemento
+    assert.strictEqual(L.grupoSeConfirmaJunto([], 'funcional'), true);
+  });
+  caso('FRS: cada faltante y aviso nuevo tiene texto y nunca el código crudo', () => {
+    for (const c of ['urs_faltante', 'urs_ambiguo', 'urs_sin_requisitos', 'urs_sin_dato', 'frs_no_aplica_gamp', 'gamp_distinto_del_urs', 'hlra_no_aplica', 'frs_existente']) {
+      const t = L.textoFaltante(c, 'FRS'); assert.ok(t.length > 15 && !t.includes('_'), c);
+    }
+    assert.match(L.textoFaltante('frs_no_aplica_gamp', 'FRS'), /no aplica para GAMP 3/);
+    for (const c of ['hlra_faltante', 'levantamiento_faltante', 'mapa_faltante', 'urs_repetidos', 'ficha_vacia']) { const t = L.textoAviso(c, 'FRS'); assert.ok(t && !t.includes('_'), c); }
+    assert.ok(L.mensajeDeError('frs_existente', null, 'FRS').length > 15 && L.mensajeDeError('frs_ambiguo', null, 'FRS').length > 15);
+  });
+  caso('FRS: «urs_sin_dato» nombra los ids que manda el servidor y descarta lo que no es un id de URS', () => {
+    const detalle = { urs_sin_dato: { ids: ['URS-003', 'URS-NF-002', '<b>x</b>', 'cualquier texto'], otros: 2 } };
+    const t = L.textoFaltante('urs_sin_dato', 'FRS', detalle);
+    assert.match(t, /URS-003, URS-NF-002 y 2 más/); assert.doesNotMatch(t, /<|cualquier/);
+    assert.deepStrictEqual(L.idsDeDetalle(detalle, 'urs_sin_dato').ids, ['URS-003', 'URS-NF-002']);
+    assert.deepStrictEqual(L.idsDeDetalle(null, 'urs_sin_dato'), { ids: [], otros: 0 });
+    assert.deepStrictEqual(L.idsDeDetalle({ __proto__: { urs_sin_dato: { ids: ['URS-001'] } } }, 'urs_sin_dato').ids, []);
+    const f = L.filasRequisitos({ faltantes: ['urs_sin_dato'], detalle, consentimiento: { vigente: true }, documento: {} }, 'FRS');
+    assert.match(f.find((x) => x.clave === 'urs').detalle, /URS-003/);
+  });
+  caso('FRS: las filas de requisitos previos marcan solo la del faltante', () => {
+    const f = L.filasRequisitos({ faltantes: ['urs_faltante'], consentimiento: { vigente: true }, documento: {} }, 'FRS');
+    assert.strictEqual(f.find((x) => x.clave === 'urs').ok, false); assert.strictEqual(f.find((x) => x.clave === 'urs').rotulo, 'URS guardado del proyecto');
+    assert.strictEqual(f.find((x) => x.clave === 'gamp').ok, true); assert.strictEqual(f.find((x) => x.clave === 'sin_frs').ok, true);
+    const g = L.filasRequisitos({ faltantes: ['frs_no_aplica_gamp'], consentimiento: { vigente: true }, documento: {} }, 'FRS');
+    assert.strictEqual(g.find((x) => x.clave === 'gamp').ok, false); assert.strictEqual(g.find((x) => x.clave === 'urs').ok, true);
+    assert.strictEqual(L.filasRequisitos({ faltantes: ['frs_existente'], consentimiento: { vigente: true }, documento: {} }, 'FRS').find((x) => x.clave === 'sin_frs').ok, false);
+  });
+  caso('FRS: el detalle de una fila une los URS de origen, muestra lo heredado y dice «A definir» si falta el protocolo', () => {
+    const fila = { clase: 'interfaz', campos: { urs_origen: ['URS-001', 'URS-002'], protocolo: '', tipo_heredado: 'M', criticidad_heredada: 'CRITICO' } };
+    const d = L.detalleDeFila('FRS', fila);
+    assert.deepStrictEqual(d.map((x) => x.rotulo + ': ' + x.texto), ['URS de origen: URS-001, URS-002', 'Protocolo: A definir', 'Tipo heredado: M', 'Criticidad heredada: CRITICO']);
+    assert.strictEqual(L.detalleDeFila('FRS', { ...fila, campos: { ...fila.campos, protocolo: 'REST' } })[1].texto, 'REST');
+    assert.deepStrictEqual(L.detalleDeFila('FRS', { clase: 'error', campos: { urs_origen: ['URS-003'], rotulo: 'Sesión vencida', notificacion: 'Al usuario' } }).map((x) => x.rotulo),
+      ['Tipo de error', 'Notificación', 'URS de origen']);
+    assert.deepStrictEqual(L.detalleDeFila('HLRA', { clase: 'funcion', campos: { impacto: '' } }), []);        // los otros documentos siguen igual
+  });
+  caso('FRS: lo que se puede corregir sale del descriptor y solo viaja lo que cambió', () => {
+    const fila = { clase: 'interfaz', campos: { protocolo: 'REST' } };
+    assert.deepStrictEqual(L.camposEditablesDe('FRS', fila), [{ clave: 'protocolo', rotulo: 'Protocolo', valor: 'REST' }]);
+    assert.deepStrictEqual(L.camposEditablesDe('FRS', { clase: 'funcional', campos: {} }), []);
+    assert.deepStrictEqual(L.camposEditablesDe('URS', fila), []);
+    assert.deepStrictEqual(L.camposCambiados('FRS', fila, { protocolo: '  REST ' }), {});
+    assert.deepStrictEqual(L.camposCambiados('FRS', fila, { protocolo: 'SOAP   v2', otro: 'x' }), { protocolo: 'SOAP v2' });
+    assert.deepStrictEqual(L.camposCambiados('FRS', fila, { protocolo: '' }), { protocolo: '' });
+    assert.deepStrictEqual(L.camposCambiados('FRS', { clase: 'error', campos: { rotulo: 'A', notificacion: 'B' } }, { notificacion: 'C' }), { notificacion: 'C' });
+  });
+  caso('FRS: la cobertura muestra los URS (y los no funcionales) sin FRS y las interfaces sin requisito', () => {
+    const c = { urs_sin_frs: [{ id: 'URS-003', tipo: 'D', criticidad: 'MEDIO' }, { id: 'URS-NF-001', tipo: 'M', criticidad: 'CRITICO' }, { id: '<x>', tipo: 'M' }],
+      total_urs: 5, urs_obligatorios_sin_frs: 1, urs_nf_sin_frs: 1, interfaces_sin_frs: [{ ref: 'interfaces.1', nombre: 'Sistema de planta' }], frs_sin_origen_documental: 2 };
+    const d = L.filasCobertura(c);
+    assert.match(d.resumen, /2 de 5 requisito\(s\) del URS sin FRS \(1 obligatorio\(s\)\)/);
+    assert.deepStrictEqual(d.listas.map((l) => l.titulo), ['URS sin FRS (1)', 'URS no funcionales sin FRS (1)', 'Interfaces de la ficha sin requisito (1)']);
+    assert.deepStrictEqual(d.listas[0].items, ['URS-003 · deseable · criticidad media']); assert.deepStrictEqual(d.listas[1].items, ['URS-NF-001 · obligatorio · criticidad crítica']);
+    assert.deepStrictEqual(d.listas[2].items, ['Sistema de planta']); assert.match(d.notas[0], /2/);
+    assert.match(L.filasCobertura({ ...c, urs_sin_frs: [], interfaces_sin_frs: [] }).resumen, /0 de 5/);
+  });
+  caso('FRS: los errores de datos corregidos y de texto tienen mensaje propio y los descartes nuevos nombre', () => {
+    assert.match(L.mensajeDeError('protocolo_sin_origen', 'campos', 'FRS'), /protocolo no figura/);
+    assert.match(L.mensajeDeError('campos_de_clase', 'campos', 'FRS'), /no se puede corregir/);
+    assert.match(L.mensajeDeError('algo_raro', 'campos', 'FRS'), /no tiene la forma pedida/);
+    assert.match(L.mensajeDeError('valor_tecnico_sin_origen', 'texto', 'FRS'), /sigla/);
+    assert.match(L.mensajeDeError('desempeno_sin_cifra', 'texto', 'FRS'), /cifra/);
+    const d = L.descartesPorMotivo({ valor_tecnico_sin_origen: 2, protocolo_sin_origen: 1, urs_fuera_de_tanda: 1, otra_cosa: 1 });
+    assert.deepStrictEqual(d.map((x) => x.texto).sort(), ['URS de otra tanda', 'otro motivo', 'protocolo sin origen', 'valor técnico o sigla sin origen']);
+    const e = L.mensajeDeErrorApi({ estado: 409, datos: { reason: 'faltan_precondiciones', faltantes: ['urs_sin_dato'], detalle: { urs_sin_dato: { ids: ['URS-007'], otros: 0 } } } }, 'FRS');
+    assert.match(e, /URS-007/);
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();
