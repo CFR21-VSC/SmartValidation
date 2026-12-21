@@ -96,12 +96,30 @@ def test_un_paso_fuera_del_sistema_o_ausente_del_mapa_no_va_al_contexto():
     assert ta.contexto_de_tanda(ta.particionar(p2)[0], p2)["pasos"] == []
 
 
-def test_interfaz_que_ningun_urs_nombra_queda_sin_tanda():
+def test_interfaz_que_ningun_urs_nombra_igual_va_a_una_tanda():
+    """Regresion de la corrida real: la interfaz de la ficha no se nombraba en ningun URS y el FRS salio sin FRS-IF."""
     p = _p()
-    p["ficha"]["interfaces"][0]["nombre"] = "Otro sistema externo"
-    assert ta.interfaces_sin_tanda(p) == [{"ref": "interfaces.1", "nombre": "Otro sistema externo"}]
-    assert all(ta.contexto_de_tanda(t, p)["interfaces"] == [] for t in ta.particionar(p))
-    assert ta.interfaces_sin_tanda(_p()) == []
+    p["ficha"]["interfaces"][0].update(nombre="Otro sistema externo", datos="Archivos de datos")
+    p["urs"]["requisitos"][1]["texto"] = "importar los archivos de datos recibidos"
+    t = ta.particionar(p)
+    assert ta.interfaces_sin_tanda(p) == []
+    assert [ta.contexto_de_tanda(x, p)["interfaces"] for x in t] == [["interfaces.1"], [], [], []]
+
+
+def test_interfaz_sin_ninguna_coincidencia_va_a_la_primera_tanda_funcional():
+    p = _p()
+    p["ficha"]["interfaces"][0].update(nombre="Otro sistema externo", datos="")
+    t = ta.particionar(p)
+    assert ta.interfaces_sin_tanda(p) == []
+    assert ta.contexto_de_tanda(t[0], p)["interfaces"] == ["interfaces.1"] and all(ta.contexto_de_tanda(x, p)["interfaces"] == [] for x in t[1:])
+
+
+def test_interfaz_por_coincidencia_de_datos_prefiere_la_tanda_que_mas_las_nombra():
+    p = _p()
+    p["ficha"]["interfaces"][0].update(nombre="Otro sistema externo", datos="Cuentas de acceso")
+    p["urs"]["requisitos"][2]["texto"] = "bloquear cuentas de acceso tras intentos fallidos"
+    t = ta.particionar(p)
+    assert ta.contexto_de_tanda(t[1], p)["interfaces"] == ["interfaces.1"] and ta.contexto_de_tanda(t[0], p)["interfaces"] == []
 
 
 def test_interfaz_con_empate_va_a_la_primera_tanda():

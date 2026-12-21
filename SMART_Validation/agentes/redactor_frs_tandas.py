@@ -6,6 +6,8 @@ sin id no cuenta como cobertura). Los URS fuera de alcance o sin dato no se mand
 (items del levantamiento, pasos del mapa, interfaces de la ficha, funciones criticas del HLRA) solo ayuda a redactar: el origen valido
 de un requisito es siempre un URS de su tanda.
 """
+import re
+
 from . import redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_tandas as ta
 
 CONTEXTO_MAX_CAR = 12000
@@ -65,10 +67,18 @@ def urs_de_tanda(tanda: dict, paquete: dict) -> list:
     return [por_id[i] for i in tanda.get("items") or [] if i in por_id]
 
 
+def _palabras(texto) -> set:
+    """Palabras de 4 o mas letras (sin acentos ni mayusculas) para comparar una interfaz con el texto de los URS."""
+    return {w for w in re.findall(r"[a-z0-9]{4,}", fu._norm(texto))}
+
+
 def _reparto_interfaces(paquete: dict, tandas: list) -> dict:
-    """{ref_de_interfaz: id_de_tanda}: cada interfaz va a la tanda cuyos URS (texto o fuente) mas la nombran; empate: la primera;
-    si ningun URS la nombra, no va a ninguna."""
+    """{ref_de_interfaz: id_de_tanda}: cada interfaz va a la tanda cuyos URS (texto o fuente) mas la nombran; empate: la primera.
+    Si ningun URS la nombra, va a la tanda funcional cuyos URS mas comparten palabras con el nombre y los datos de la interfaz
+    (empate o ninguna: la primera tanda funcional), para que la ficha nunca quede fuera del redactor sin aviso. Una interfaz sin nombre
+    no va a ninguna."""
     reparto = {}
+    funcionales = [t for t in tandas if t.get("clase") == "funcional"] or tandas
     for i in (paquete.get("ficha") or {}).get("interfaces") or []:
         nombre = fu._norm(i.get("nombre"))
         if not nombre:
@@ -78,6 +88,13 @@ def _reparto_interfaces(paquete: dict, tandas: list) -> dict:
             n = sum(1 for r in urs_de_tanda(t, paquete) if nombre in fu._norm((r.get("texto") or "") + " " + (r.get("fuente") or "")))
             if n > cuenta:
                 mejor, cuenta = t["id"], n
+        if mejor is None and funcionales:
+            claves = _palabras(f"{i.get('nombre') or ''} {i.get('datos') or ''}")
+            mejor = funcionales[0]["id"]
+            for t in funcionales:
+                n = sum(len(claves & _palabras((r.get("texto") or "") + " " + (r.get("fuente") or ""))) for r in urs_de_tanda(t, paquete))
+                if n > cuenta:
+                    mejor, cuenta = t["id"], n
         if mejor is not None:
             reparto[i["ref"]] = mejor
     return reparto
