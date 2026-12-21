@@ -255,15 +255,23 @@ def migrar_desde_urs(db) -> dict:
         return vacio
     _LEGADO_OK = True
     n = dict(vacio)
+    t = _ahora()
+    # Lo que la version vieja dejo vivo (en_cola o en_curso) entra ya detenido, como lo deja la recuperacion de un reinicio: asi no choca
+    # con un trabajo activo o una reserva en curso que la tabla nueva ya tenga para el mismo proyecto (indices unicos).
+    activo_viejo = "o.estado IN ('en_curso', 'en_cola')"
     n["trabajos"] = db.execute(
         "INSERT INTO redactor_trabajos (id, project_id, clave, huella_fuentes, modo, base_rev, modelo, versiones_json, estado, plan_json, "
         "tandas_total, tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, error_codigo, progreso_json, descartados_json, "
         "creado_por, creado_en, actualizado_en, terminado_en, duenio, reanudado_por, guardado_en, guardado_rev, tipo) "
-        "SELECT o.id, o.project_id, o.clave, o.huella_fuentes, o.modo, o.base_rev, o.modelo, o.versiones_json, o.estado, o.plan_json, "
-        "o.tandas_total, o.tandas_hechas, o.estimado_usd, o.techo_usd, o.gastado_usd, o.cancelar, o.error_codigo, o.progreso_json, "
-        "o.descartados_json, o.creado_por, o.creado_en, o.actualizado_en, o.terminado_en, o.duenio, o.reanudado_por, o.guardado_en, "
+        "SELECT o.id, o.project_id, o.clave, o.huella_fuentes, o.modo, o.base_rev, o.modelo, o.versiones_json, "
+        f"CASE WHEN {activo_viejo} THEN (CASE WHEN o.cancelar = 1 THEN 'cancelado' ELSE 'parcial' END) ELSE o.estado END, o.plan_json, "
+        "o.tandas_total, o.tandas_hechas, o.estimado_usd, o.techo_usd, o.gastado_usd, "
+        f"CASE WHEN {activo_viejo} THEN 0 ELSE o.cancelar END, "
+        f"CASE WHEN {activo_viejo} THEN (CASE WHEN o.cancelar = 1 THEN NULL ELSE 'reinicio' END) ELSE o.error_codigo END, o.progreso_json, "
+        f"o.descartados_json, o.creado_por, o.creado_en, o.actualizado_en, CASE WHEN {activo_viejo} THEN ? ELSE o.terminado_en END, "
+        f"CASE WHEN {activo_viejo} THEN NULL ELSE o.duenio END, o.reanudado_por, o.guardado_en, "
         "o.guardado_rev, 'URS' FROM redactor_urs_trabajos o "
-        "WHERE NOT EXISTS (SELECT 1 FROM redactor_trabajos n WHERE n.id = o.id)").rowcount
+        "WHERE NOT EXISTS (SELECT 1 FROM redactor_trabajos n WHERE n.id = o.id)", (t,)).rowcount
     pendientes = db.execute(
         "SELECT p.id, p.trabajo_id, p.project_id, p.tanda, p.orden, p.clase, p.grupo, p.texto, p.origenes_json, p.tipo_propuesto, "
         "p.criticidad_propuesta, p.criticidad_hlra, p.tema, p.nota_ref, p.estado, p.texto_editado, p.tipo_confirmado, "
@@ -281,10 +289,12 @@ def migrar_desde_urs(db) -> dict:
              _json(campos), p["estado"], p["texto_editado"], _json(confirmado), p["decidido_por"], p["decidido_en"], p["urs_id"])).rowcount
     n["reservas"] = db.execute(
         "INSERT INTO redactor_reservas (id, project_id, trabajo_id, clave, estado, reserva_usd, costo_usd, corrida_id, creado_por, "
-        "creado_en, terminado_en) SELECT o.id, o.project_id, o.trabajo_id, o.clave, o.estado, o.reserva_usd, o.costo_usd, o.corrida_id, "
-        "o.creado_por, o.creado_en, o.terminado_en FROM redactor_urs_reservas o "
-        "WHERE NOT EXISTS (SELECT 1 FROM redactor_reservas n WHERE n.id = o.id OR (n.project_id = o.project_id AND n.clave = o.clave))"
-    ).rowcount
+        "creado_en, terminado_en) SELECT o.id, o.project_id, o.trabajo_id, o.clave, "
+        "CASE WHEN o.estado = 'en_curso' THEN 'fallida' ELSE o.estado END, o.reserva_usd, "
+        "CASE WHEN o.estado = 'en_curso' THEN o.reserva_usd ELSE o.costo_usd END, o.corrida_id, "
+        "o.creado_por, o.creado_en, CASE WHEN o.estado = 'en_curso' THEN ? ELSE o.terminado_en END FROM redactor_urs_reservas o "
+        "WHERE NOT EXISTS (SELECT 1 FROM redactor_reservas n WHERE n.id = o.id OR (n.project_id = o.project_id AND n.clave = o.clave))",
+        (t,)).rowcount
     return n
 
 
@@ -538,7 +548,7 @@ def _pendientes(perfil, filas: list, confirmaciones: dict, paquete=None) -> dict
     for c in perfil.campos_item:
         out[f"sin_{c.nombre}"] = sum(1 for f in vivos if c.se_exige_a(f["clase"]) and c.nombre not in f["confirmado"])
     for c in _campos_doc(perfil, paquete):
-        out[f"sin_doc_{c.nombre}"] = 0 if c.nombre in confirmaciones and c.valido(confirmaciones[c.nombre]) else 1
+        out[f"sin_doc_{c.nombre}"] = 0 if c.nombre in confirmaciones and c.valido(confirmaciones[c.nombre], paquete) else 1
     return out
 
 
@@ -589,37 +599,42 @@ def huella_revision(db, perfil, trabajo_id, *, paquete=None) -> str:
     return hashlib.sha256(cuerpo.encode("utf-8")).hexdigest()
 
 
-def _texto_editado(t):
+_ESTADO_POR_DECISION = {"aceptar": "aceptado", "editar": "editado", "fuera_alcance": "fuera_alcance"}
+_APLICABLES = tuple(_ESTADO_POR_DECISION) + ("descartar", "pendiente")      # las unicas que sabe aplicar esta funcion
+
+
+def _texto_editado(t, maximo=TEXTO_MAX):
     if not isinstance(t, str) or _RE_CONTROL.search(t):
         raise ErrorRedactor("texto", "El texto no es válido.", estado=400, campo="texto")
     t = " ".join(t.split())
-    if not TEXTO_MIN <= len(t) <= TEXTO_MAX:
-        raise ErrorRedactor("texto", f"El texto tiene que tener entre {TEXTO_MIN} y {TEXTO_MAX} caracteres.", estado=400, campo="texto")
+    if not TEXTO_MIN <= len(t) <= maximo:
+        raise ErrorRedactor("texto", f"El texto tiene que tener entre {TEXTO_MIN} y {maximo} caracteres.", estado=400, campo="texto")
     return t
 
 
-def _verificar_confirmar(perfil, confirmar):
+def _verificar_confirmar(perfil, confirmar, paquete=None):
     if confirmar is None:
         return {}
     por_nombre = {c.nombre: c for c in perfil.campos_item}
-    if not isinstance(confirmar, dict) or any(not isinstance(k, str) or k not in por_nombre or not por_nombre[k].valido(v)
+    if not isinstance(confirmar, dict) or any(not isinstance(k, str) or k not in por_nombre or not por_nombre[k].valido(v, paquete)
                                               for k, v in confirmar.items()):
         raise ErrorRedactor("confirmacion", "La confirmación no es válida.", estado=400, campo="confirmacion")
     return dict(confirmar)
 
 
-def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario: str) -> int:
+def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario: str, *, paquete=None) -> int:
     """Aplica una decision a los items `ids` del trabajo. Devuelve cuantos toco (0 si no son del trabajo y proyecto).
     Toda decision que no sea descartar ni volver a pendiente exige los campos de item confirmados (del cuerpo o ya guardados):
-    todo o nada. datos: {"decision", "texto"?, "confirmar"?: {campo: valor}}."""
+    todo o nada. datos: {"decision", "texto"?, "confirmar"?: {campo: valor}}. `paquete` resuelve las opciones vivas de los campos
+    (sin el, un campo de lista viva no acepta ningun valor). Una decision que el perfil no declara es 400 `decision`."""
+    decision = datos.get("decision") if isinstance(datos, dict) else None
     if (not isinstance(datos, dict) or not set(datos) <= {"decision", "texto", "confirmar"}
-            or datos.get("decision") not in perfil.decisiones):
+            or not isinstance(decision, str) or decision not in perfil.decisiones or decision not in _APLICABLES):
         raise ErrorRedactor("decision", "La decisión no es válida.", estado=400, campo="decision")
     if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or RE_ID.fullmatch(i) is None for i in ids) \
             or len(set(ids)) != len(ids):
         raise ErrorRedactor("ids", "Los requisitos elegidos no son válidos.", estado=400, campo="ids")
-    decision = datos["decision"]
-    confirmar = _verificar_confirmar(perfil, datos.get("confirmar"))
+    confirmar = _verificar_confirmar(perfil, datos.get("confirmar"), paquete)
     t = db.execute("SELECT estado, guardado_en, tipo FROM redactor_trabajos WHERE id = ? AND project_id = ?", (trabajo_id, project_id)).fetchone()
     if t is None:
         return 0
@@ -637,7 +652,7 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
     if decision == "editar":
         if len(ids) != 1:
             raise ErrorRedactor("ids", "Solo se edita un requisito por vez.", estado=400, campo="ids")
-        texto = _texto_editado(datos.get("texto"))
+        texto = _texto_editado(datos.get("texto"), perfil.texto_max)
     elif datos.get("texto") is not None:
         raise ErrorRedactor("texto", "Solo la edición lleva texto.", estado=400, campo="texto")
     if decision not in ("descartar", "pendiente"):
@@ -654,7 +669,7 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
             cur = db.execute("UPDATE redactor_items SET estado = 'descartado', decidido_por = ?, decidido_en = ? "
                              "WHERE id = ? AND trabajo_id = ?", (usuario, t_ahora, f["id"], trabajo_id))
         else:
-            nuevo = {"aceptar": "aceptado", "editar": "editado", "fuera_alcance": "fuera_alcance"}[decision]
+            nuevo = _ESTADO_POR_DECISION[decision]
             cur = db.execute(
                 "UPDATE redactor_items SET estado = ?, texto_editado = COALESCE(?, texto_editado), confirmado_json = ?, "
                 "decidido_por = ?, decidido_en = ? WHERE id = ? AND trabajo_id = ?",
@@ -668,7 +683,7 @@ def confirmar_documento(db, perfil, project_id, trabajo_id, valores: dict, usuar
     ErrorRedactor 400 `campo`. Devuelve las confirmaciones vigentes, o None si el trabajo no es de este proyecto."""
     por_nombre = {c.nombre: c for c in _campos_doc(perfil, paquete)}
     if (not isinstance(valores, dict) or not valores or any(not isinstance(k, str) or k not in por_nombre for k in valores)
-            or any(not por_nombre[k].valido(v) for k, v in valores.items())):
+            or any(not por_nombre[k].valido(v, paquete) for k, v in valores.items())):
         raise ErrorRedactor("campo", "Alguna confirmación no es válida.", estado=400)
     t = obtener(db, project_id, trabajo_id)
     if t is None:

@@ -48,7 +48,7 @@ def _redactar(tanda, paquete, proveedor, *, modelo, tope_usd, reloj=None):
 
 
 PERFIL = Perfil(
-    tipo="HLRA", agente=AGENTE, documento="HLRA", modos=("nuevo",), una_tanda=True,
+    tipo="HLRA", agente=AGENTE, documento="HLRA", modos=("nuevo",),
     decisiones=("aceptar", "editar", "descartar", "pendiente"), campos_item=(CampoConfirmar("S", "S", "entero", minimo=1, maximo=5),),
     campos_documento=lambda paquete=None: (CampoConfirmar("P", "P", "entero", minimo=1, maximo=3),),
     texto_sistema=lambda: "Sistema de prueba HLRA", esquema_salida=lambda: {"type": "object", "properties": {}},

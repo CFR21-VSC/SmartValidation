@@ -17,6 +17,9 @@ from . import config
 TIPOS = config.TIPOS_REDACTOR
 RE_NOMBRE_CAMPO = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,30}")
 _CATEGORIAS = ("3", "4", "5")
+DECISIONES_CONOCIDAS = ("aceptar", "editar", "descartar", "fuera_alcance", "pendiente")   # las que el almacen sabe aplicar
+MAX_ELEMENTOS_MULTIPLE = 100       # tope de elementos de un valor de lista
+TEXTO_MAX_DEFECTO, TEXTO_MAX_TOPE = 300, 2000
 
 
 class ErrorPerfil(ValueError):
@@ -29,17 +32,42 @@ class ErrorPerfil(ValueError):
 
 @dataclass(frozen=True)
 class CampoConfirmar:
+    """Un dato que la persona confirma en el servidor. `opciones` es una tupla fija o una funcion `opciones(paquete)` que da la lista
+    viva (ids de URS, de FRS, de componentes...): sin paquete una lista viva no vale (falla cerrada). Con `multiple` el valor es
+    una lista sin repetidos y cada elemento tiene que estar entre las opciones."""
     nombre: str
     rotulo: str
     tipo: str                      # "opcion" | "entero"
-    opciones: tuple = ()           # tipo "opcion": valores permitidos (str)
+    opciones: object = ()          # tipo "opcion": tupla de str o callable(paquete) -> tupla de str
     minimo: int | None = None      # tipo "entero": rango incluido
     maximo: int | None = None
     clases: tuple = ()             # solo campos de item: a que clases de item se exige ((): a todas)
+    multiple: bool = False         # tipo "opcion": el valor es una lista de opciones
+    mensaje: str = ""              # texto del 400 cuando el valor no vale (vacio: el generico con el rotulo)
 
-    def valido(self, valor) -> bool:
+    @property
+    def dinamico(self) -> bool:
+        return callable(self.opciones)
+
+    def opciones_de(self, paquete=None) -> tuple:
+        """Las opciones vigentes. Una lista viva sin paquete, que falla o que no es una lista de str da (): nada vale."""
+        if not callable(self.opciones):
+            return tuple(self.opciones)
+        if paquete is None:
+            return ()
+        try:
+            r = self.opciones(paquete)
+        except Exception:
+            return ()
+        return tuple(r) if isinstance(r, (list, tuple)) and all(isinstance(x, str) for x in r) else ()
+
+    def valido(self, valor, paquete=None) -> bool:
         if self.tipo == "opcion":
-            return isinstance(valor, str) and valor in self.opciones
+            opciones = self.opciones_de(paquete)
+            if self.multiple:
+                return (isinstance(valor, list) and 1 <= len(valor) <= MAX_ELEMENTOS_MULTIPLE and len(set(map(str, valor))) == len(valor)
+                        and all(isinstance(v, str) and v in opciones for v in valor))
+            return isinstance(valor, str) and valor in opciones
         if self.tipo == "entero":
             if isinstance(valor, bool) or not isinstance(valor, int):
                 return False
@@ -49,9 +77,9 @@ class CampoConfirmar:
     def se_exige_a(self, clase) -> bool:
         return not self.clases or clase in self.clases
 
-    def publico(self) -> dict:
-        return {"nombre": self.nombre, "rotulo": self.rotulo, "tipo": self.tipo, "opciones": list(self.opciones),
-                "minimo": self.minimo, "maximo": self.maximo, "clases": list(self.clases)}
+    def publico(self, paquete=None) -> dict:
+        return {"nombre": self.nombre, "rotulo": self.rotulo, "tipo": self.tipo, "opciones": list(self.opciones_de(paquete)),
+                "minimo": self.minimo, "maximo": self.maximo, "clases": list(self.clases), "multiple": self.multiple}
 
 
 _TODAS = {"3": "si", "4": "si", "5": "si"}
@@ -84,10 +112,6 @@ def _ninguno(*_a, **_k):
     raise NotImplementedError
 
 
-def _sin_avisos(meta) -> list:
-    return []
-
-
 def _sin_cambio(items, paquete=None):
     return items
 
@@ -98,13 +122,14 @@ class Perfil:
     agente: str                    # clave de config/bitacora/gasto ("redactor_urs")
     documento: str                 # doc_type guardado
     modos: tuple = ("nuevo",)
-    una_tanda: bool = False
     decisiones: tuple = ("aceptar", "editar", "descartar", "pendiente")
     documentos_arriba: tuple = ()          # tipos de `documents` que lee; su revision se guarda en el trabajo
     frenan_al_guardar: tuple = ()          # subconjunto: si cambio, guardar -> 409 desactualizado
     documentos_vecinos: tuple = ()         # tipos de abajo que solo se miran para avisar
     razon_cambio: str = "documento_cambio"
     razon_aprobado: str = "documento_aprobado"
+    texto_max: int = TEXTO_MAX_DEFECTO     # largo maximo de un texto editado por la persona (el minimo es el de la base)
+    mensajes: dict | None = None           # textos propios que pisan los de la base ({codigo: "texto con {doc}"}); None = los de la base
     campos_item: tuple = ()                # tuple[CampoConfirmar]
     confirmar_sueltos: tuple = ()          # nombres de campos_item que la ruta de revision acepta tambien sueltos en el cuerpo (alias URS)
     campos_documento: Callable = _sin_campos    # (paquete) -> tuple[CampoConfirmar]
@@ -127,7 +152,6 @@ class Perfil:
     armar: Callable = _ninguno             # (items, paquete, *, inventario, base, meta, confirmaciones) -> {"documento","ids"}
     cobertura: Callable = _ninguno         # (items, paquete) -> dict
     meta_de: Callable = None               # (documentos, pid, usuario, datos_proyecto, ahora) -> portada de un documento nuevo
-    avisos_cruzados: Callable = _sin_avisos    # (meta) -> list de codigos
     versiones_vigentes: Callable = _ninguno    # () -> {"instrucciones": {...}, "verificacion": {...}}
     avisos_cruzados: object = None         # callable(meta {tipo: {rev,estado,actualizado_en}|None|{ambiguo}}) -> [codigos]; mira documento + vecinos
     usa_propuesta_doc: bool = False        # el guardado le pasa a `armar` lo que propuso el modelo a nivel documento (kw `propuesta`)

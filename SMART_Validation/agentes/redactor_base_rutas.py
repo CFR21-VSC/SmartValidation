@@ -48,9 +48,10 @@ MAX_TOTAL_GUARDAR = 10 ** 6
 MAX_IDS_REVISION = 50
 MSG_APAGADO_URS = "El redactor de URS todavía no está habilitado en este servidor."
 MSG_INTERNO = "Error interno del redactor de {doc}."
+MSG_INTERNO_GENERAL = "Error interno de los redactores."
 MSG_NO_ENCONTRADO = {"ok": False, "reason": "trabajo_no_encontrado", "error": "Trabajo no encontrado"}
 MSG_LIMITE = "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."
-MSG_CUPO = "Se alcanzó el tope de tandas del redactor de URS del período. Avisale al administrador del sistema."
+MSG_CUPO = "Se alcanzó el tope de tandas del redactor de {doc} del período. Avisale al administrador del sistema."
 # Los mensajes llevan {doc}: para URS dan el texto de siempre.
 MENSAJES_ERROR = {
     "reinicio": "El servidor se reinició mientras se redactaba. Lo ya redactado está guardado: se puede continuar.",
@@ -107,8 +108,10 @@ _CACHE_FUENTES: dict = {}
 _CACHE_FUENTES_S, _CACHE_FUENTES_MAX = 5.0, 8
 
 
-def _msg(tabla: dict, codigo, tipo: str, defecto=None):
-    texto = tabla.get(codigo, defecto)
+def _msg(tabla: dict, codigo, tipo: str, defecto=None, perfil=None):
+    """El texto del codigo con {doc} = el tipo. Un perfil puede pisarlo con sus `mensajes`; los de los otros tipos no cambian."""
+    propios = getattr(perfil, "mensajes", None) or {}
+    texto = propios.get(codigo, tabla.get(codigo, defecto))
     return None if texto is None else texto.format(doc=tipo)
 
 
@@ -138,10 +141,10 @@ def devolver_cupo(S, db, usuario, n: int) -> None:
             print(f"[REDACTOR] no se pudo devolver el cupo ({type(e).__name__})")
 
 
-def respuesta_sin_cupo(clave):
+def respuesta_sin_cupo(clave, tipo="URS"):
     if clave == "error":
         return 503, {"ok": False, "reason": "contador_no_disponible", "error": "No se pudo contar el uso de tandas. Probá de nuevo en un momento."}
-    return 429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO}
+    return 429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO.format(doc=tipo)}
 
 
 def leer_fuentes(S, db, pid, tipo="URS") -> dict:
@@ -258,11 +261,12 @@ def _numero(valor) -> bool:
 
 
 def _campos_publicos(perfil, paquete=None) -> dict:
+    """Los campos que la pantalla pide confirmar; las opciones vivas (ids de otros documentos) salen del paquete si se lo conoce."""
     try:
-        doc = [c.publico() for c in perfil.campos_documento(paquete if paquete is not None else {})]
+        doc = [c.publico(paquete) for c in perfil.campos_documento(paquete if paquete is not None else {})]
     except Exception:
         doc = []
-    return {"campos_item": [c.publico() for c in perfil.campos_item], "campos_documento": doc}
+    return {"campos_item": [c.publico(paquete) for c in perfil.campos_item], "campos_documento": doc}
 
 
 def _pide_paquete_para_pendientes(perfil) -> bool:
@@ -305,10 +309,11 @@ class RedactorRutas:
             self._red_sin_perfil(tipo, cuerpo)
             return None
 
-    def _red_error_interno(self, db, e, donde, tipo="URS"):
+    def _red_error_interno(self, db, e, donde, tipo=None):
+        """500 con el documento del tipo; sin tipo (el estado de todos los documentos) el mensaje no nombra ninguno."""
         _S._db_rollback_quiet(db)
         print(f"[REDACTOR] Error {donde}: {type(e).__name__}")     # nunca el mensaje: podria traer texto de las fuentes
-        return self._send_json(500, {"ok": False, "error": MSG_INTERNO.format(doc=tipo)})
+        return self._send_json(500, {"ok": False, "error": MSG_INTERNO_GENERAL if tipo is None else MSG_INTERNO.format(doc=tipo)})
 
     def _red_auditar(self, db, user, pid, accion, detalle) -> bool:
         S = _S
@@ -679,7 +684,7 @@ class RedactorRutas:
             n_tandas = max(1, len(c["tandas"]))
             sin_cupo = tomar_cupo(S, usuario, n_tandas)      # antes de crear: si el trabajo no se crea, se devuelve
             if sin_cupo is not None:
-                return self._send_json(*respuesta_sin_cupo(sin_cupo))
+                return self._send_json(*respuesta_sin_cupo(sin_cupo, tipo))
             try:
                 tid = transaccion_proyecto(db, pid, lambda d: alm.crear(
                     d, pid, tipo=tipo, clave=c["clave"], huella_fuentes=c["huella"], modo=modo, base_rev=c["base_rev"], modelo=c["modelo"],
@@ -792,7 +797,7 @@ class RedactorRutas:
             n_tandas = max(1, len(faltan))
             sin_cupo = tomar_cupo(S, usuario, n_tandas)
             if sin_cupo is not None:
-                return self._send_json(*respuesta_sin_cupo(sin_cupo))
+                return self._send_json(*respuesta_sin_cupo(sin_cupo, tipo))
             try:
                 cambio = transaccion_proyecto(db, pid, lambda d: alm.reencolar(d, pid, tid, usuario, round(t["gastado_usd"] + est["maximo_usd"], 4)))
             except BaseException as e:
@@ -848,11 +853,23 @@ class RedactorRutas:
                 return self._send_json(400, {"ok": False, "campo": "decision", "error": "La decisión no es válida."})
             datos = {k: data[k] for k in ("decision", "texto", "confirmar") if k in data}
             por_nombre = {c.nombre: c for c in perfil.campos_item}
+            paquete_rev = None
+            if (datos.get("confirmar") or any(data.get(k) is not None for k in perfil.confirmar_sueltos)) \
+                    and any(c.dinamico for c in perfil.campos_item):
+                # las opciones vivas (ids de otros documentos) se resuelven con las fuentes de ahora, que tienen que ser las del trabajo
+                res = leer_fuentes(S, db, pid, tipo)
+                if not res["ok"]:
+                    return self._send_json(409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
+                                                 "error": "Faltan datos del proyecto para confirmar."})
+                if fu.huella_paquete(res["paquete"]) != t["huella_fuentes"]:
+                    return self._send_json(409, {"ok": False, "reason": "fuentes_cambiaron", "error": MENSAJES_ERROR["fuentes_cambiaron"]})
+                paquete_rev = res["paquete"]
             for k in perfil.confirmar_sueltos:
                 if data.get(k) is None:
                     continue
-                if not por_nombre[k].valido(data[k]):
-                    return self._send_json(400, {"ok": False, "campo": k, "reason": k, "error": f"El valor de «{por_nombre[k].rotulo}» no es válido."})
+                if not por_nombre[k].valido(data[k], paquete_rev):
+                    return self._send_json(400, {"ok": False, "campo": k, "reason": k, "error": por_nombre[k].mensaje
+                                                 or f"El valor de «{por_nombre[k].rotulo}» no es válido."})
                 datos.setdefault("confirmar", {})
                 if not isinstance(datos["confirmar"], dict):
                     return self._send_json(400, {"ok": False, "campo": "confirmacion", "reason": "confirmacion",
@@ -873,7 +890,7 @@ class RedactorRutas:
                     error = self._red_verificar_texto(db, pid, t, perfil, filas[ids[0]], datos.get("texto"))
                     if error is not None:
                         return self._send_json(error[0], error[1])
-                n = alm.decidir(db, perfil, pid, tid, ids, datos, usuario)
+                n = alm.decidir(db, perfil, pid, tid, ids, datos, usuario, paquete=paquete_rev)
                 self._red_auditar(db, user, pid, f"{perfil.agente}_revision", f"Trabajo {tid}: decisión {datos['decision']} sobre {n} requisito(s).")
                 paquete = self._red_paquete_vigente(S, db, pid, t) if _pide_paquete_para_pendientes(perfil) else None
                 return self._send_json(200, {"ok": True, "tocadas": n, "pendientes": alm.pendientes_de_confirmar(db, perfil, tid, paquete=paquete),
@@ -997,7 +1014,7 @@ class RedactorRutas:
                 datos_proyecto=datos_proyecto, meta_de=perfil.meta_de)
             if not r["ok"]:
                 cuerpo = {k: v for k, v in r.items() if k != "status"}
-                cuerpo["error"] = _msg(MENSAJES_GUARDAR, r["reason"], tipo, MENSAJES_GUARDAR["error_escritura"])
+                cuerpo["error"] = _msg(MENSAJES_GUARDAR, r["reason"], tipo, MENSAJES_GUARDAR["error_escritura"], perfil)
                 return self._send_json(r["status"], cuerpo)
             return self._send_json(200, {**r, "trabajo": resumen(alm.obtener(db, pid, tid))})
         except Exception as e:

@@ -7,8 +7,13 @@ from . import redactor_urs_documento as doc, redactor_urs_fuentes as fu, redacto
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "URS"
-CAMPOS_ITEM = (CampoConfirmar("tipo", "Tipo", "opcion", ("M", "D")),
-               CampoConfirmar("criticidad", "Criticidad", "opcion", ("CRITICO", "ALTO", "MEDIO")))
+CAMPOS_ITEM = (CampoConfirmar("tipo", "Tipo", "opcion", ("M", "D"), mensaje="El tipo no es válido."),
+               CampoConfirmar("criticidad", "Criticidad", "opcion", ("CRITICO", "ALTO", "MEDIO"), mensaje="La criticidad no es válida."))
+# Los textos de siempre del redactor de URS, que hablan de «requisitos» (los de la base hablan de «elementos»).
+MENSAJES = {"faltan_confirmaciones": "Falta decidir o confirmar el tipo y la criticidad de algunos requisitos.",
+            "total_distinto": "La cantidad de requisitos cambió respecto de lo que viste. Revisá la propuesta y volvé a intentar.",
+            "sin_requisitos": "No hay ningún requisito aceptado para guardar.",
+            "documento_invalido": "No se pudo armar el documento con los requisitos aceptados."}
 _CLAVES_CAMPOS = ("tipo_propuesto", "criticidad_propuesta", "criticidad_hlra", "tema", "nota_ref")
 
 
@@ -120,10 +125,10 @@ def meta_de(documentos, pid, usuario, datos_proyecto, ahora):
 
 
 PERFIL = Perfil(
-    tipo=TIPO, agente=mod.AGENTE, documento="URS", modos=("nuevo", "agregar"), una_tanda=False,
+    tipo=TIPO, agente=mod.AGENTE, documento="URS", modos=("nuevo", "agregar"),
     decisiones=("aceptar", "editar", "descartar", "fuera_alcance", "pendiente"),
     documentos_arriba=("HLRA", "VP"), frenan_al_guardar=(), documentos_vecinos=(),
-    razon_cambio="urs_cambio", razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
+    razon_cambio="urs_cambio", mensajes=MENSAJES, razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
     campos_documento=lambda paquete=None: (), aplica=lambda gamp, hlra=None: aplica_por_categoria("URS", gamp),
     fuentes=fu.reunir, base_de=base_de, tandas=ta.particionar, verificar_particion=ta.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,

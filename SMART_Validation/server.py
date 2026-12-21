@@ -442,7 +442,11 @@ def _db_init():
     _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
     _mp_almacen.crear_tabla(db)      # MAPEADOR: revisiones del mapa y libro de turnos
     _rur_almacen.crear_tablas(db)    # REDACTORES: trabajos, items y libro de reservas (genericos, con tipo)
-    _rur_almacen.migrar_desde_urs(db)   # copia lo de redactor_urs_* si hubiera (idempotente; antes de recuperar_al_arrancar)
+    try:
+        _rur_almacen.migrar_desde_urs(db)   # copia lo de redactor_urs_* si hubiera (idempotente; antes de recuperar_al_arrancar)
+    except Exception as _e_mig:   # una falla de la copia no tira el arranque; nunca se imprime el mensaje (podria traer texto)
+        print(f"[REDACTORES] no se pudo migrar lo de la version anterior ({type(_e_mig).__name__})")
+        _db_rollback_quiet(db)
     _ag_lector_lev.crear_tablas(db)  # REEDI-PANTALLA: levantamientos del manual, su texto mientras se puede continuar y las decisiones
     _fi_almacen.crear_tabla(db)  # revisiones de la ficha del sistema (idempotente; SQLite y PostgreSQL)
     _backfill_snapshot_stamp(db)
@@ -12113,7 +12117,7 @@ def main():
         _bootstrap_superadmin()
         _migrar_accesos_explicitos(_get_db())   # despues de marcar al superadministrador (no recibe filas)
         _lev_rutas.al_arrancar(_get_db(), sys.modules[__name__])   # REEDI-PANTALLA: lo que quedo a medias pasa a parcial
-        _rur_rutas.al_arrancar(_get_db(), sys.modules[__name__])   # REDACTOR-URS: idem
+        _red_rutas.al_arrancar(_get_db(), sys.modules[__name__])   # REDACTORES: idem (audita con el tipo real de cada trabajo)
         db = _get_db()
         n_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
         if _dba.USE_PG:

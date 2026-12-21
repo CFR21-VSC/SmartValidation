@@ -3,7 +3,7 @@ traducen a `tipo_no_disponible`)."""
 import threading
 
 from . import config
-from .redactor_base_perfil import RE_NOMBRE_CAMPO, TIPOS, CampoConfirmar, Perfil
+from .redactor_base_perfil import (DECISIONES_CONOCIDAS, RE_NOMBRE_CAMPO, TEXTO_MAX_TOPE, TIPOS, CampoConfirmar, Perfil)
 
 _PERFILES: dict = {}
 _cerrojo = threading.Lock()
@@ -16,6 +16,13 @@ def _validar(perfil) -> None:
         raise ValueError("tipo")
     if perfil.agente not in config.MODELO_POR_AGENTE:
         raise ValueError("agente")
+    if (not isinstance(perfil.decisiones, tuple) or not perfil.decisiones or len(set(perfil.decisiones)) != len(perfil.decisiones)
+            or any(d not in DECISIONES_CONOCIDAS for d in perfil.decisiones)):
+        raise ValueError("decisiones")
+    if not set(perfil.frenan_al_guardar) <= set(perfil.documentos_arriba):
+        raise ValueError("frenan")
+    if isinstance(perfil.texto_max, bool) or not isinstance(perfil.texto_max, int) or not 20 < perfil.texto_max <= TEXTO_MAX_TOPE:
+        raise ValueError("texto_max")
     campos = list(perfil.campos_item)
     try:
         campos += list(perfil.campos_documento({}))
@@ -24,6 +31,10 @@ def _validar(perfil) -> None:
     nombres = []
     for c in campos:
         if not isinstance(c, CampoConfirmar) or not RE_NOMBRE_CAMPO.fullmatch(c.nombre) or c.tipo not in ("opcion", "entero"):
+            raise ValueError("campo")
+        if c.multiple and c.tipo != "opcion":
+            raise ValueError("campo")
+        if c.tipo == "opcion" and not (callable(c.opciones) or isinstance(c.opciones, tuple)):
             raise ValueError("campo")
         nombres.append(c.nombre)
     if len(set(nombres)) != len(nombres):

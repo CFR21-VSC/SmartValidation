@@ -138,7 +138,7 @@ def avisos_cruzados(meta: dict) -> list:
 
 
 PERFIL = Perfil(
-    tipo=TIPO, agente=mod.AGENTE, documento="HLRA", modos=("nuevo",), una_tanda=True,
+    tipo=TIPO, agente=mod.AGENTE, documento="HLRA", modos=("nuevo",),
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=(), frenan_al_guardar=(), documentos_vecinos=("VP",),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM,

@@ -82,10 +82,11 @@ def test_migracion_sin_tablas_viejas_no_hace_nada(db):
     assert ba.legado_disponible() is False
 
 
-def test_trabajo_en_curso_migrado_pasa_a_parcial(con, db):
+def test_trabajo_en_curso_migrado_entra_ya_como_parcial(con, db):
+    """Lo vivo de la version vieja entra detenido (como lo deja un reinicio): no choca con los indices unicos ni queda para recuperar."""
     sembrar_legado(con, estado_trabajo="en_curso", estado_reserva="en_curso")
     ba.migrar_desde_urs(db)
-    assert ba.recuperar_al_arrancar(db) == [("a" * 32, "P1")]
+    assert ba.recuperar_al_arrancar(db) == []
     t = ba.obtener(db, "P1", "a" * 32)
     assert t["estado"] == "parcial" and t["error_codigo"] == "reinicio"
     r = con.execute("SELECT estado, reserva_usd, costo_usd FROM redactor_reservas").fetchone()
