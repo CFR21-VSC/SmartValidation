@@ -11,14 +11,19 @@ from . import arbol_gamp, bitacora, clasificador_gamp, config, proyecto
 from . import redactor_urs_fuentes as fu
 
 FALTANTES = ("descripcion_faltante", "categoria_sin_decidir", "categoria_fuera_de_matriz", "sin_levantamiento_listo",
-             "gampi_sin_corrida_aceptada")                                    # bloquean
-AVISOS = ("items_sin_decidir", "ficha_vacia", "item_clave_repetida", "hlra_existente")      # solo informan
+             "gampi_sin_corrida_aceptada", "hlra_existente")                  # bloquean
+AVISOS = ("items_sin_decidir", "ficha_vacia", "item_clave_repetida")      # solo informan
 GAMP_CON_MATRIZ = ("3", "4", "5")
 DECISIONES_EN_USO = ("usa", "sin_decidir")
 CORRIDAS_A_MIRAR = 50
 _RE_PREGUNTA = re.compile(r"\bQ\d+(?:_\d+)?\b")
 _RE_SANEAR = re.compile(r"[^A-Za-z0-9._\-]")
 _FICHA_IDENT = {"version": "version_sistema"}
+_FICHA_AREAS = {"identificacion": ("funcion_gxp", "criticidad_gxp", "codigo_sistema", "version_sistema"),
+                "proveedor": ("razon_social", "evaluacion", "soporte"),
+                "instalacion": ("planta", "area", "alojamiento", "alojamiento_detalle"),
+                "ia": fu._FICHA_IA, "mantenimiento": ("estado_validado",)}
+_COLS_PROCESOS = ("nombre", "gxp", "criticidad", "decision", "justificacion")
 
 
 def _lista_a_respuestas(crudo):
@@ -61,6 +66,8 @@ def arbol_de_corrida(respuestas: dict, guia: dict, categoria: str) -> dict:
     conjunto de la categoria) con el texto de la guia y de la opcion elegida. Sin cita ni fundamento. ValueError si la corrida no
     es compatible con la guia vigente."""
     calculo = arbol_gamp.calcular(respuestas, guia)
+    if str(calculo.get("categoria")) != categoria:       # la corrida no da la categoria vigente con la guia de hoy: no respalda el HLRA
+        raise ValueError("categoria distinta")
     por_id = {p["id"]: p for p in guia["preguntas"]}
     ids = {"Q1", "Q3"}
     if respuestas.get("Q1") in ("software", "equipo"):
@@ -82,6 +89,35 @@ def _ficha_valor(datos, area: str, campo: str) -> str:
     d = a.get(campo)
     v = d.get("valor") if isinstance(d, dict) else None
     return " ".join(v.split())[:200] if isinstance(v, str) and v.strip() else ""
+
+
+def ficha_para_hlra(datos) -> dict:
+    """Extracto de la ficha propio del HLRA (el del URS no se toca): identificacion, proveedor, instalacion, IA, estado de validacion, roles,
+    interfaces y los procesos. Sin nombres de personas ni campos vacios. {} si no hay nada."""
+    base = fu.ficha_para_redactor(datos)
+    areas = datos.get("areas") if isinstance(datos, dict) and isinstance(datos.get("areas"), dict) else {}
+    listas = datos.get("listas") if isinstance(datos, dict) and isinstance(datos.get("listas"), dict) else {}
+    out = {}
+    for area, claves in _FICHA_AREAS.items():
+        a = areas.get(area) if isinstance(areas.get(area), dict) else {}
+        vals = {}
+        for k in claves:
+            d = a.get(k)
+            v = d.get("valor") if isinstance(d, dict) else None
+            if isinstance(v, str) and v.strip():
+                vals[k] = fu._texto(v, 500)
+        if vals:
+            out[area] = vals
+    out.update({k: v for k, v in base.items() if k in ("roles_usuarios", "interfaces")})
+    procesos = []
+    for f in listas.get("procesos") if isinstance(listas.get("procesos"), list) else []:
+        d = f.get("datos") if isinstance(f, dict) and isinstance(f.get("datos"), dict) else {}
+        fila = {c: fu._texto(d[c]) for c in _COLS_PROCESOS if isinstance(d.get(c), str) and d[c].strip()}
+        if fila.get("nombre"):
+            procesos.append(fila)
+    if procesos:
+        out["procesos"] = procesos[:30]
+    return out
 
 
 def _datos_proyecto(db, project_id: str) -> dict:
@@ -139,11 +175,11 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     from ficha import almacen as ficha_almacen   # import local: ficha importa de agentes (evita ciclo al cargar)
     actual_ficha = ficha_almacen.leer_actual(db, project_id)
     datos_ficha = actual_ficha["datos"] if actual_ficha else None
-    ficha = fu.ficha_para_redactor(datos_ficha)
+    ficha = ficha_para_hlra(datos_ficha)
     if not ficha:
         avisos.append("ficha_vacia")
     if isinstance(docs_motor.get("HLRA"), dict):
-        avisos.append("hlra_existente")
+        faltantes.append("hlra_existente")        # en esta version un proyecto con HLRA no lo vuelve a redactar
     if faltantes:
         return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
     datos = _datos_proyecto(db, project_id)

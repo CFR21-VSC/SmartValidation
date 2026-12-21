@@ -59,7 +59,7 @@ def test_faltantes_cerrados():
     m.con.execute("DELETE FROM agent_runs")
     _solo(m, "gampi_sin_corrida_aceptada")
     assert set(fh.FALTANTES) == {"descripcion_faltante", "categoria_sin_decidir", "categoria_fuera_de_matriz",
-                                 "sin_levantamiento_listo", "gampi_sin_corrida_aceptada"}
+                                 "sin_levantamiento_listo", "gampi_sin_corrida_aceptada", "hlra_existente"}
 
 
 def test_solo_items_sin_decidir_no_alcanza():
@@ -98,8 +98,60 @@ def test_avisos():
     r = reunir(m)
     assert "items_sin_decidir" in r["avisos"] and r["paquete"]["sin_decidir"] == 1
     m = mundo_hlra_ok()
-    r = fh.reunir(m.db, P, {"HLRA": {"secciones": []}})
-    assert "hlra_existente" in r["avisos"] and set(r["avisos"]) <= set(fh.AVISOS)
+    assert set(reunir(m)["avisos"]) <= set(fh.AVISOS) and "hlra_existente" not in fh.AVISOS
+
+
+def test_hlra_existente_bloquea_como_faltante():
+    r = fh.reunir(mundo_hlra_ok().db, P, {"HLRA": {"secciones": []}})
+    assert r["ok"] is False and r["faltantes"] == ["hlra_existente"] and r["paquete"] is None and "hlra_existente" not in r["avisos"]
+    assert fh.reunir(mundo_hlra_ok().db, P, {"VP": {"secciones": []}})["ok"] is True
+
+
+def test_corrida_que_no_da_la_categoria_vigente_con_la_guia_de_hoy_no_sirve():
+    m = mundo_hlra_ok()
+    m.con.execute("DELETE FROM agent_runs")
+    m.gampi(categoria="4", respuestas={"Q1": "software", "Q2": "config_basica", "Q3": "sin_dato"})      # las respuestas dan 3, no 4
+    _solo(m, "gampi_sin_corrida_aceptada")
+    m = mundo_hlra_ok()
+    m.con.execute("DELETE FROM agent_runs")
+    m.gampi(categoria="4")           # control: las respuestas que dan 4
+    assert reunir(m)["ok"] is True
+
+
+def test_la_ficha_del_hlra_trae_identificacion_proveedor_procesos_y_estado():
+    from ficha import almacen as fa
+    m = mundo_hlra_ok()
+    f = {"esquema": 1, "areas": {
+        "identificacion": {"funcion_gxp": {"valor": "Gestiona resultados de laboratorio", "origen": {"tipo": "declarado"}},
+                           "criticidad_gxp": {"valor": "alta", "origen": {"tipo": "declarado"}},
+                           "codigo_sistema": {"valor": "SIS-007", "origen": {"tipo": "declarado"}},
+                           "version_sistema": {"valor": "2.4", "origen": {"tipo": "declarado"}},
+                           "cliente": {"valor": "Cliente Ejemplo", "origen": {"tipo": "declarado"}}},
+        "proveedor": {"razon_social": {"valor": "Proveedor Ejemplo SA", "origen": {"tipo": "declarado"}},
+                      "evaluacion": {"valor": "aprobada_con_condiciones", "origen": {"tipo": "declarado"}},
+                      "soporte": {"valor": "Soporte en horario de oficina", "origen": {"tipo": "declarado"}}},
+        "instalacion": {"alojamiento": {"valor": "nube_proveedor", "origen": {"tipo": "declarado"}},
+                        "alojamiento_detalle": {"valor": "Región sur del proveedor", "origen": {"tipo": "declarado"}}},
+        "mantenimiento": {"estado_validado": {"valor": "en_validacion", "origen": {"tipo": "documento"}}},
+        "responsables": {"dueno_proceso": {"valor": "Persona Ejemplo", "origen": {"tipo": "declarado"}}}},
+        "listas": {"procesos": [{"datos": {"nombre": "Recepción de muestras", "gxp": "si", "criticidad": "alta",
+                                           "decision": "Se incluye", "justificacion": "Afecta la trazabilidad"}},
+                                {"datos": {"gxp": "si"}}]}, "descartes": {}}
+    actual = fa.leer_actual(m.db, P)
+    fa.guardar(m.db, P, actual["rev"], f, motivo=None, autor="adm", campos_cambiados=[])
+    ficha = reunir(m)["paquete"]["ficha"]
+    assert ficha["identificacion"] == {"funcion_gxp": "Gestiona resultados de laboratorio", "criticidad_gxp": "alta",
+                                       "codigo_sistema": "SIS-007", "version_sistema": "2.4"}
+    assert ficha["proveedor"] == {"razon_social": "Proveedor Ejemplo SA", "evaluacion": "aprobada_con_condiciones",
+                                  "soporte": "Soporte en horario de oficina"}
+    assert ficha["instalacion"]["alojamiento_detalle"] == "Región sur del proveedor" and ficha["mantenimiento"] == {"estado_validado": "en_validacion"}
+    assert ficha["procesos"] == [{"nombre": "Recepción de muestras", "gxp": "si", "criticidad": "alta", "decision": "Se incluye",
+                                  "justificacion": "Afecta la trazabilidad"}]
+    assert "responsables" not in ficha and "Persona Ejemplo" not in json.dumps(ficha, ensure_ascii=False)       # sin nombres de personas
+    from agentes import redactor_urs_fuentes as fu
+    assert "procesos" not in fu.ficha_para_redactor(actual["datos"]) and "proveedor" not in fu.ficha_para_redactor(f)    # el extracto del URS no cambia
+    from agentes import redactor_hlra_modelo as mod
+    assert mod.p_sugerida("4", ficha["proveedor"]["evaluacion"]) == 2
 
 
 def test_ficha_vacia_avisa():

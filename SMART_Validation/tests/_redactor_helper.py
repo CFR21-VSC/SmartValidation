@@ -14,6 +14,15 @@ RESPUESTAS = [{"pregunta_id": "Q1", "opcion": "software", "fundamento": "f" * 20
               {"pregunta_id": "Q2", "opcion": "config_avanzada", "fundamento": "f" * 20, "cita": "c" * 20}]
 
 
+def respuestas_de(cat):
+    """Las respuestas del arbol que dan esa categoria con la guia vigente (el HLRA vuelve a calcularla)."""
+    q1, q2 = {"3": ("software", "config_basica"), "4": ("software", "config_avanzada"), "5": ("a_medida", None)}[cat]
+    r = [{"pregunta_id": "Q1", "opcion": q1, "fundamento": "f" * 20, "cita": "c" * 20}]
+    if q2:
+        r.append({"pregunta_id": "Q2", "opcion": q2, "fundamento": "f" * 20, "cita": "c" * 20})
+    return r
+
+
 def o(k, doc=DOC1):
     return {"tipo": "manual", "ref": f"{doc}:aaaa00000000000{k}"}
 
@@ -31,6 +40,11 @@ def salida_hlra(**cambios):
                       "control": "Definir un procedimiento que registre cada verificación del respaldo.",
                       "impacto": "Posible pérdida de datos GxP sin que se detecte.", "severidad": "mayor", "tema": "respaldo_restauracion",
                       "contradiccion": False, "origenes": [o(3)]}],
+         "estrategia": [{"texto": t, "origenes": [o(k)]} for k, t in (
+             (1, "Se verifica el registro de muestras con casos de prueba del sistema"), (2, "Se verifica el control de acceso con roles definidos"),
+             (3, "Se compensa el respaldo con un procedimiento de verificación periódica"))],
+         "conclusion": [{"texto": "El sistema es viable de validar con un enfoque proporcional al riesgo: las funciones críticas se verifican "
+                                  "y la brecha del respaldo se compensa con un control documentado.", "origenes": [o(1), o(3)]}],
          "contexto": [{"factor": f, "nivel": "Media", "descripcion": f"Descripción del factor {f.lower()} del caso concreto."}
                       for f in ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")],
          "indice": {"S": {"valor": 4, "justificacion": "Un fallo afecta registros GxP críticos del laboratorio."},
@@ -61,7 +75,7 @@ def sembrar_hlra(s, pid, *, descripcion=True, categoria="GAMP 4", gampi=True, co
                         "ia_consent_version = ? WHERE id = ?", (consentimiento, pid))
         if gampi:
             cid = bitacora.registrar(con, agente="clasificador_gamp", project_id=pid, usuario="adm_a", entrada="x",
-                                     salida={"resultado": "propuesta", "categoria_propuesta": categoria[-1], "uso": {}, "respuestas": RESPUESTAS})
+                                     salida={"resultado": "propuesta", "categoria_propuesta": categoria[-1], "uso": {}, "respuestas": respuestas_de(categoria[-1])})
             bitacora.decidir(con, cid, decision="aceptada", categoria_final=categoria[-1], usuario="adm_a", motivo=None)
         if levantamiento:
             con.execute(
