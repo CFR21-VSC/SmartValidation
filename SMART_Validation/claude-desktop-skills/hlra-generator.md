@@ -348,19 +348,21 @@ escala (el renderer y el motor avisan si no coinciden).
 
 > **Nota de scope**: listar las funciones críticas a nivel de nombre + criticidad (máx. 8-10 filas). Los test cases de verificación detallados (pasos, criterios de aceptación, evidencias) van en **PIQ** / **POQ**. No escribir aquí procedimientos de testing.
 
-Header `"Verif. OQ"` (corto).
+Header `"Verif. OQ"` (corto). La primera columna es el **ID** estable de la función (`FC-01`, `FC-02`, … en orden): es visible, sobrevive a reordenar o borrar filas en el editor y es lo que los documentos siguientes (URS, RA) usan para referirse a la función. Un HLRA anterior sin esa columna se sigue leyendo (los lectores numeran por posición como `H1`, `H2`…); en un HLRA nuevo la columna es obligatoria.
 
 ```json
 {
   "tipo": "tabla",
   "titulo": "FUNCIONES CRÍTICAS GxP",
-  "columnas": ["Función", "Impacto GxP", "Criticidad", "Verif. OQ"],
-  "widths": [125, 195, 70, 65],
+  "columnas": ["ID", "Función", "Impacto GxP", "Criticidad", "Verif. OQ"],
+  "widths": [30, 110, 160, 80, 75],
   "filas": [
-    ["<función>", "<impacto>", "Crítica | Alta | Media", "Sí | No"]
+    ["FC-01", "<función>", "<impacto>", "Crítica | Alta | Media", "Sí | No"]
   ]
 }
 ```
+
+`Verif. OQ` es `Sí` solo cuando la criticidad es `Crítica`.
 
 ### 13. HALLAZGOS Y BRECHAS (opcional — `tipo: "tarjeta-gap"`)
 
@@ -404,7 +406,7 @@ Header `"Verif. OQ"` (corto).
 
 ### 15. DOCUMENTOS DE LA VALIDACIÓN (`tipo: "tabla"`)
 
-Lista los documentos que se generarán en el proceso. **INCLUIR SIEMPRE las 20 filas**. Omitir solo los documentos con `estado: "No aplica"` en la sección 8. No usar `...`.
+Lista los documentos que se generarán en el proceso: una fila por cada documento de la sección 8 cuyo `estado` no sea `"No aplica"`, renumeradas de 1 a n en el mismo orden. La sección 8, en cambio, lleva siempre las 20 filas. No usar `...`.
 
 ```json
 {
@@ -539,7 +541,7 @@ Si solo es local: `"ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5"`
 6. **No usar siglas inconsistentes**: siempre IRO (no RAI) para el índice de riesgo operativo.
 7. **Status del documento** debe ser uno de: `"Borrador"`, `"En revisión"`, `"Aprobado"`.
 8. **`type: "HLRA"` siempre en mayúsculas.**
-9. **La sección 8 SIEMPRE contiene los 20 documentos**, en el orden de la matriz de gobernanza. No acortar con `...`. No omitir ningún documento.
+9. **La sección 8 SIEMPRE contiene los 20 documentos** (la sección 15 solo los que no son «No aplica»), en el orden de la matriz de gobernanza. No acortar con `...`. No omitir ningún documento.
 10. **Tríada de calificación inseparable**: si PIQ es Obligatorio → IIQ y RIQ también son Obligatorio. Si POQ es Obligatorio → IOQ y ROQ también. Si PPQ es No aplica → IPQ y RPQ también. Nunca marcar solo el Protocolo sin los correspondientes Informe y Reporte.
 11. **Siglas canónicas en filas de la sección 8**: usar exactamente `PIQ`, `IIQ`, `RIQ`, `POQ`, `IOQ`, `ROQ`, `PPQ`, `IPQ`, `RPQ`, `NCR`, `VSR`. No usar nombres alternativos ni legacy.
 12. **`document.escalaRiesgo: "v2"`** en todo HLRA nuevo. El IRO se puntúa con S, P y D de `_escala-de-riesgo.md`; los seis factores anteriores son solo contexto (`entradas`) y no se multiplican.

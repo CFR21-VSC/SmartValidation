@@ -8,7 +8,7 @@ Item canonico por clase (campos propuestos por el modelo; `confirmado` lo fija l
   brecha:   campos {"titulo", "control", "impacto", "severidad", "tema", "contradiccion"}
   alcance_incluido / alcance_excluido: campos {}
 """
-from . import redactor_base_modelo as bm, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
+from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "HLRA"
@@ -53,6 +53,10 @@ def fila_publica(item: dict, paquete) -> dict:
             "decidido_por": item.get("decidido_por"), "decidido_en": item.get("decidido_en"), "doc_id": item.get("doc_id")}
 
 
+def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None, propuesta=None) -> dict:
+    return doc.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, propuesta=propuesta)
+
+
 def _no_hecho(*_a, **_k):
     raise NotImplementedError
 
@@ -67,4 +71,4 @@ PERFIL = Perfil(
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=_no_hecho, cobertura=_no_hecho, versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, meta_de=doc.meta_de, cobertura=_no_hecho, versiones_vigentes=mod.versiones_vigentes)
