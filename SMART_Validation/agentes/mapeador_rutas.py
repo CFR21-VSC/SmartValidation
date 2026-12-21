@@ -12,7 +12,7 @@ import os
 import re
 
 from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
-from . import mapeador_modelo as mm
+from . import mapeador_modelo as mm, redactor_base_bloqueo as bq
 from . import bitacora, proveedor as prov_mod
 from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
 
@@ -196,7 +196,8 @@ class MapeadorRutas:
             largo = len(conv.mensaje_usuario(mapa, mm.huecos(mapa), "x" * 400, mapa["turnos"] + 1, funciones, "")) + 800
             costos = alm.costos(motor["modelo"], largo)
             ultimo = alm.leer_actual(db, proj_id) if rev else None
-            resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor,
+            bloqueo = bq.del_proyecto(S, db, proj_id)         # solo un codigo: la pantalla deshabilita las acciones y dice el motivo
+            resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor, "bloqueo": bloqueo,
                     "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
                     "turno_en_curso": alm.en_curso(db, proj_id), "funciones_conocidas": len(funciones),
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
@@ -258,6 +259,10 @@ class MapeadorRutas:
         if not self._mp_activo():
             self._descartar_cuerpo()
             return self._mp_no_habilitado()
+        cierre = bq.del_proyecto(S, db, proj_id, fresh=True)     # proyecto cerrado (o sin saber): no se escribe ni se gasta; la lectura sigue abierta
+        if cierre is not None:
+            self._descartar_cuerpo()
+            return self._send_json(bq.ESTADO_HTTP[cierre], {"ok": False, "reason": cierre, "error": bq.mensaje(cierre)})
         ip = self._get_client_ip()
         # Solo `turno` (llama al modelo) consume el cupo de IA por minuto; las demas rutas tienen su propio limite holgado.
         limite_ok = (S._rate_limit(S._AI_ATTEMPTS, ip, S._LECTOR_IA_POR_MIN) if accion == "turno"
@@ -379,7 +384,8 @@ class MapeadorRutas:
             elegida = alm.leer_rev(db, proj_id, desde)
             if elegida is None:
                 return self._send_json(404, {"ok": False, "reason": "revision_inexistente", "error": "La revisión elegida no existe."})
-            nuevo = dict(elegida["mapa"], turnos=max(mapa["turnos"], elegida["mapa"].get("turnos", 0)))
+            nuevo = dict(elegida["mapa"], turnos=max(mapa["turnos"], elegida["mapa"].get("turnos", 0)),
+                         sig_id=max(mapa["sig_id"], elegida["mapa"]["sig_id"]))      # el siguiente id de paso nunca baja
             tipo, detalle = "restauracion", f"se volvió a la revisión {desde}"
         else:  # deshacer
             ult = alm.leer_actual(db, proj_id) if rev else None
@@ -387,7 +393,7 @@ class MapeadorRutas:
                 return self._send_json(409, {"ok": False, "reason": "nada_que_deshacer",
                                              "error": "Solo se puede deshacer el último turno, y solo si no hubo cambios después."})
             previa = alm.leer_rev(db, proj_id, rev - 1)
-            nuevo = dict(previa["mapa"], turnos=ult["mapa"]["turnos"])    # el contador de turnos nunca baja: deshacer no da turnos gratis
+            nuevo = dict(previa["mapa"], turnos=ult["mapa"]["turnos"], sig_id=max(mapa["sig_id"], previa["mapa"]["sig_id"]))    # el contador de turnos nunca baja: deshacer no da turnos gratis
             tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
         if nuevo is None:
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})

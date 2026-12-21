@@ -640,3 +640,91 @@ def test_correccion_de_la_persona_se_aplica_queda_registrada_y_se_deshace_por_it
     assert post(s, pid, "deshacer_cambio", {"rev": d.json()["rev"], "cambio": "C1"}, "ana_a").status_code == 403
     texto_audit = json.dumps(auditoria(s, pid), ensure_ascii=False)
     assert "Supervisor" not in texto_audit and "Recepción" not in texto_audit
+
+
+# ── proyecto cerrado y ids de paso (Mapi) ────────────────────────────────────────────────────────────────
+def _sql_w(s, consulta, args=()):
+    import sqlite3
+    con = sqlite3.connect(s.db_path)
+    con.execute(consulta, args)
+    con.commit()
+    con.close()
+
+
+CUERPOS_ESCRITURA = {"turno": {"rev": 0, "turno_id": "t" * 32, "texto": "Recibimos la muestra"}, "editar": {"rev": 0, "operaciones": []},
+                     "confirmar": {"rev": 0, "paso": "P1", "accion": "paso"}, "cerrar": {"rev": 0}, "reabrir": {"rev": 0},
+                     "deshacer": {"rev": 0}, "deshacer_cambio": {"rev": 0, "cambio": "C1"},
+                     "aceptar_sugerencia": {"rev": 0, "sugerencia": "S1"}, "descartar_sugerencia": {"rev": 0, "sugerencia": "S1"},
+                     "restaurar": {"rev": 0, "desde": 0}}
+
+
+def _huella(s, pid):
+    return [sql(s, f"SELECT COUNT(*) AS n FROM {t} WHERE project_id = ?", (pid,))[0]["n"]
+            for t in ("mapeador_revisiones", "mapeador_turnos", "agent_runs")]
+
+
+@pytest.mark.parametrize("accion", sorted(CUERPOS_ESCRITURA))
+def test_proyecto_cerrado_bloquea_cada_escritura_de_mapi(srv, accion):
+    pid = nuevo(srv)
+    _sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    antes = _huella(srv, pid)
+    r = post(srv, pid, accion, CUERPOS_ESCRITURA[accion])
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    assert _huella(srv, pid) == antes
+    assert estado(srv, pid).status_code == 200            # la lectura sigue abierta
+
+
+@pytest.mark.parametrize("como", ["archived", "finalized", "completed", "vsr"])
+def test_cada_estado_cerrado_bloquea_el_turno(srv, como):
+    pid = nuevo(srv)
+    if como == "vsr":
+        _sql_w(srv, "INSERT INTO documents (id, project_id, doc_type, code, title, version, rev, status, json_data, created_by, created_at, "
+                    "updated_at) VALUES (?, ?, 'VSR', 'VSR-001', 'VSR', 1, 1, 'approved', '{}', 'seed', 1, 1)", (f"{pid}_VSR", pid))
+    else:
+        _sql_w(srv, "UPDATE projects SET status = ? WHERE id = ?", (como, pid))
+    antes = _huella(srv, pid)
+    r = post(srv, pid, "turno", CUERPOS_ESCRITURA["turno"])
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado"
+    assert _huella(srv, pid) == antes
+
+
+def test_proyecto_cerrado_se_lee_igual_y_el_bloqueo_precede_al_cuerpo_y_al_ritmo(srv):
+    pid = nuevo(srv)
+    _sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    for ruta in ("", "/revisiones"):
+        assert pedir(srv, "adm_a", "GET", BASE.format(p=pid) + ruta).status_code in (200, 404)
+    assert estado(srv, pid).status_code == 200
+    # un cuerpo malformado no cambia la respuesta: se bloquea antes de leerlo, y la conexion sigue usable
+    r = pedir(srv, "adm_a", "POST", BASE.format(p=pid) + "/turno", data=b"no es json", headers={"Content-Type": "application/json"})
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado"
+    assert estado(srv, pid).status_code == 200
+
+
+def test_ids_de_paso_no_se_reutilizan_al_deshacer(srv):
+    pid = nuevo(srv)
+    post(srv, pid, "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "Paso base"}]})
+    r = turno(srv, pid, 1).json()                     # el turno agrega P2
+    ids = [p["id"] for p in r["mapa"]["pasos"]]
+    assert ids == ["P1", "P2"]
+    d = post(srv, pid, "deshacer", {"rev": r["rev"]}).json()
+    assert [p["id"] for p in d["mapa"]["pasos"]] == ["P1"] and d["mapa"]["sig_id"] >= 3
+    e = post(srv, pid, "editar", {"rev": d["rev"], "operaciones": [{"op": "agregar_paso", "valor": "Otro paso"}]}).json()
+    assert [p["id"] for p in e["mapa"]["pasos"]] == ["P1", "P3"]
+
+
+def test_ids_de_paso_no_se_reutilizan_al_restaurar(srv):
+    pid = nuevo(srv)
+    rev = 0
+    for v in ("uno", "dos", "tres"):
+        rev = post(srv, pid, "editar", {"rev": rev, "operaciones": [{"op": "agregar_paso", "valor": v}]}).json()["rev"]
+    r = post(srv, pid, "restaurar", {"rev": rev, "desde": 1}).json()          # la revision con solo P1
+    assert [p["id"] for p in r["mapa"]["pasos"]] == ["P1"] and r["mapa"]["sig_id"] == 4
+    e = post(srv, pid, "editar", {"rev": r["rev"], "operaciones": [{"op": "agregar_paso", "valor": "cuatro"}]}).json()
+    assert [p["id"] for p in e["mapa"]["pasos"]] == ["P1", "P4"]
+
+
+def test_estado_informa_el_bloqueo_por_proyecto_cerrado(srv):
+    pid = nuevo(srv)
+    assert estado(srv, pid).json()["bloqueo"] is None
+    _sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    assert estado(srv, pid).json()["bloqueo"] == "proyecto_cerrado"

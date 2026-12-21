@@ -8,7 +8,7 @@ import '/js/personajes.js';   // el mismo código de los personajes que usa la p
 import { dibujar } from '../mapa-diagrama.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
-  NOMBRE_CAMPO, MOTIVOS_NO, mensajeDeError, textoOrigen, tonoOrigen, etiquetaHueco, resumenHuecos, fraseSalidas, textoDato,
+  NOMBRE_CAMPO, MOTIVOS_NO, mensajeDeError, textoBloqueo, textoOrigen, tonoOrigen, etiquetaHueco, resumenHuecos, fraseSalidas, textoDato,
   formatoUsd, idDeTurno, textoCambio, textoSugerencia, avisoDeTurno
 } from '../mapa-logica.js';
 
@@ -74,7 +74,7 @@ export async function renderMapaProceso(ctx) {
   }
 
   function permiteEditar() {
-    return !!(S.datos.puede_editar && S.datos.motor.habilitado);
+    return !!(S.datos.puede_editar && S.datos.motor.habilitado && !S.datos.bloqueo);
   }
 
   // ── conversacion ────────────────────────────────────────────────────────────────────────────────────────
@@ -116,6 +116,7 @@ export async function renderMapaProceso(ctx) {
         el('h2', { id: 'sv-mapa-chat-t', class: 'sv-mapa__subtitulo' }, 'Conversación con ' + d.motor.nombre_agente)),
       !consent.vigente ? bloqueConsentimiento(consent) : null,
       motivo ? el('p', { class: 'sv-aviso sv-aviso--atencion' }, MOTIVOS_NO[motivo] || 'Por ahora no se puede conversar con el agente.') : null,
+      d.bloqueo ? el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status' }, textoBloqueo(d.bloqueo)) : null,
       !d.puede_editar ? el('p', { class: 'sv-sub' }, 'Tu rol puede ver el mapa pero no modificarlo.') : null,
       m.estado === 'cerrado' ? el('p', { class: 'sv-sub' }, 'El mapa está cerrado. Reabrilo para seguir conversando.') : null,
       lista, opciones,

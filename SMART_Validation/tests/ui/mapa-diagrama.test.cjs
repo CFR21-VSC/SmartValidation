@@ -26,6 +26,13 @@ const paso = (id, proceso, quien, extra) => ({
       paso('P6', 'Paso suelto', null)]
   };
 
+  caso('el proyecto cerrado se explica con palabras y sin bloqueo no hay texto', () => {
+    assert.ok(/cerrado/.test(L.textoBloqueo('proyecto_cerrado')));
+    assert.ok(/cerrado/.test(L.mensajeDeError({ datos: { reason: 'proyecto_cerrado' } })));
+    assert.ok(L.textoBloqueo('estado_sin_dato').length > 0 && L.textoBloqueo('otro_codigo').length > 0);
+    assert.strictEqual(L.textoBloqueo(null), '');
+  });
+
   caso('columnas por distancia desde el inicio; los inalcanzables van despues', () => {
     const c = D.columnas(mapa);
     assert.deepStrictEqual([c.get('P1'), c.get('P2'), c.get('P3'), c.get('P4'), c.get('P5')], [0, 1, 2, 2, 3]);

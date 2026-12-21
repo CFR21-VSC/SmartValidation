@@ -30,8 +30,16 @@ const ERRORES = {
   limite: 'Hiciste muchas consultas seguidas. Esperá un minuto y probá de nuevo.',
   cambio_obsoleto: 'Ese dato se modificó después; ya no se puede deshacer solo este cambio.',
   sugerencia_obsoleta: 'La sugerencia quedó vieja: el paso o el dato ya cambió.',
+  proyecto_cerrado: 'El proyecto está cerrado: el mapa se puede ver, pero ya no se modifica.',
+  estado_sin_dato: 'No se pudo confirmar el estado del proyecto. Probá de nuevo en unos minutos.',
+  firmas_sin_dato: 'No se pudo confirmar el estado del proyecto con Omega. Probá de nuevo en unos minutos.',
   mapa_ilegible: 'El mapa guardado no se pudo leer. Avisale a quien administra el servidor.'
 };
+
+// Motivo (en palabras) por el que el servidor bloquea las escrituras del mapa; '' si no hay bloqueo.
+export function textoBloqueo(codigo) {
+  return codigo && ERRORES[codigo] ? ERRORES[codigo] : (codigo ? 'Por ahora no se puede modificar el mapa.' : '');
+}
 
 export function mensajeDeError(e) {
   const razon = e && e.datos && e.datos.reason;
