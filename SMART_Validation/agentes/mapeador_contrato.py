@@ -89,7 +89,10 @@ def para_agentes(mapa, rev, funciones_conocidas=None) -> dict:
         "propuestos_sin_confirmar": proponer, "pasos_sin_confirmar": sin_conf,
         "huecos_pendientes": [{"tipo": x["tipo"], "paso": x["paso"], "campo": x["campo"], "bloqueante": x["bloqueante"]}
                               for x in mm.huecos(mapa)],
-        "cobertura_manual": {"pasos_sin_funcion": sin_funcion, "funciones_sin_paso": sin_paso}}
+        "cobertura_manual": {"pasos_sin_funcion": sin_funcion, "funciones_sin_paso": sin_paso},
+        # aditivo: pasos retirados (id, motivo, revision base, huella). Nunca su texto; quien no la conoce, la ignora.
+        "retirados": [{"id": r["id"], "motivo": r["motivo"], "rev_base": r["rev_base"], "huella": r["huella"],
+                       "reemplazado_por": list(r["reemplazado_por"])} for r in (mapa.get("retirados") or [])]}
 
 
 def _celda(v) -> str:
