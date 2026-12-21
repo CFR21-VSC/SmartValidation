@@ -9,7 +9,7 @@ import json
 import re
 import unicodedata
 
-from . import lector_documentos, lector_levantamientos as lv, mapeador_almacen, mapeador_contrato, proyecto
+from . import numeracion_secciones, lector_documentos, lector_levantamientos as lv, mapeador_almacen, mapeador_contrato, proyecto
 
 FALTANTES = ("mapa_inexistente", "mapa_sin_cerrar", "sin_levantamiento_listo", "sin_items_usa",
              "categoria_sin_decidir", "hlra_faltante")            # bloquean
@@ -92,9 +92,10 @@ def _refs_de_funciones(filas: list, i_id) -> list:
 
 
 def hlra_de_documento(hlra) -> dict:
-    """{"funciones":[{ref, funcion, criticidad CRITICO|ALTO|MEDIO|None}], "gaps":[{id, titulo, severidad, norma}]}. El ref es el id de
+    """{"funciones":[{ref, funcion, criticidad CRITICO|ALTO|MEDIO|None}], "gaps":[{id, titulo, severidad, norma, seccion}] (seccion: el numero que el renderer le da a la tarjeta en el HLRA, o None)}. El ref es el id de
     la columna ID (FC-NN) si el HLRA la tiene; si no, H1.. por posicion."""
     funciones, gaps = [], []
+    numero = {id(s): n for s, n in numeracion_secciones.secciones_numeradas(_secciones(hlra), "HLRA") if isinstance(s, dict)}
     for s in _secciones(hlra):
         if s.get("tipo") == "tabla" and _norm(s.get("titulo")) == _norm("FUNCIONES CRÍTICAS GxP") and not funciones:
             cols = [_norm(c) for c in s.get("columnas") or [] if isinstance(c, str)]
@@ -113,7 +114,7 @@ def hlra_de_documento(hlra) -> dict:
             gid = s.get("id")
             if isinstance(gid, str) and _RE_GAP.fullmatch(gid):
                 gaps.append({"id": gid, "titulo": _texto(s.get("titulo")), "severidad": _texto(s.get("severidad"), 40),
-                             "norma": _texto(s.get("norma"))})
+                             "norma": _texto(s.get("norma")), "seccion": numero.get(id(s))})
     return {"funciones": funciones, "gaps": gaps}
 
 

@@ -50,7 +50,7 @@ PAQUETE = {
     "hlra": {"funciones": [{"ref": "H1", "funcion": "Control de acceso", "criticidad": "CRITICO"},
                            {"ref": "H2", "funcion": "Registro de muestras", "criticidad": "ALTO"},
                            {"ref": "H3", "funcion": "Reportes", "criticidad": None}],
-             "gaps": [{"id": "GAP-002", "titulo": "Sin firma electrónica nativa", "severidad": "MAYOR", "norma": "Norma ejemplo Punto 14"}]},
+             "gaps": [{"id": "GAP-002", "titulo": "Sin firma electrónica nativa", "severidad": "MAYOR", "norma": "Norma ejemplo Punto 14", "seccion": 13}]},
     "vp": {"limitaciones": ["El respaldo corre fuera del sistema."]},
     "ficha": {"roles_usuarios": [{"rol": "Analista", "cantidad": 4}], "interfaces": [{"nombre": "Equipo HPLC", "sentido": "entrada"}]},
     "gamp": "4", "sin_decidir": 0}
@@ -223,7 +223,7 @@ def test_resumen_suma_exacta_y_extras_coinciden():
 
 def test_exclusiones_desde_gaps_y_excluido_desde_no_usa():
     doc = armar(REQS_5)["documento"]
-    assert "GAP-002" in texto_de(doc, "EXCLUSIONES EXPLÍCITAS") and "HLRA §10" in texto_de(doc, "EXCLUSIONES EXPLÍCITAS")
+    assert "GAP-002" in texto_de(doc, "EXCLUSIONES EXPLÍCITAS") and "HLRA §13" in texto_de(doc, "EXCLUSIONES EXPLÍCITAS")
     alc = texto_de(doc, "ALCANCE")
     assert "Reportes mensuales" in alc and "no se usa en el laboratorio" in alc
     assert "Muestras" in alc and "Analista" in alc
@@ -253,7 +253,7 @@ def test_funcionales_en_subheaders_numerados_por_grupo():
 def test_nota_de_gap_y_de_vp_se_agrega_como_nota_de_codigo():
     doc = armar([rq("r1", nota="GAP-002"), rq("r2", "registrar cada baja de muestra", nota="VP:1"), rq("r3", "consultar cada muestra", nota="GAP-777")])["documento"]
     textos = [f[2] for f in filas_de_datos(doc, do.TITULO_FUNCIONALES)]
-    assert textos[0].endswith("(Ver HLRA §10 GAP-002.)") and "El respaldo corre fuera del sistema" in textos[1] and textos[2] == "consultar cada muestra"
+    assert textos[0].endswith("(Ver HLRA §13 GAP-002.)") and "El respaldo corre fuera del sistema" in textos[1] and textos[2] == "consultar cada muestra"
 
 
 def test_documento_nuevo_lleva_portada_control_de_cambios_y_marco():

@@ -11,10 +11,11 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import sys
 import threading
 
-from . import redactor_urs_documento as udoc
+from . import numeracion_secciones, redactor_urs_documento as udoc
 
 RAZONES = ("indice_invalido", "categoria_sin_matriz", "sin_funciones", "tema_desconocido", "norma_no_confirmada",
            "confirmacion_faltante", "modo_no_soportado", "motor_no_disponible", "catalogo_no_disponible", "norma_sin_etiqueta")
@@ -163,6 +164,15 @@ def _sec_alcance(nombre: str, version: str, incluidos: list, excluidos: list) ->
     return {"tipo": "lista-incluido-excluido", "titulo": "ALCANCE", "subIncluido": "2.1 Incluido en el análisis",
             "incluido": [sistema] + incluidos + [f"Marco normativo: {MARCO}"], "subExcluido": "2.2 Excluido del análisis",
             "excluido": excluidos or ["Sin exclusiones declaradas en las fuentes del análisis."]}
+
+
+def _numerar_subtitulos(secciones: list) -> None:
+    """El «N.M» de los subtitulos sale de la posicion real de la seccion que los contiene (misma regla que el renderer)."""
+    for sec, n in numeracion_secciones.secciones_numeradas(secciones, "HLRA"):
+        if isinstance(sec, dict) and sec.get("tipo") == "lista-incluido-excluido" and n is not None:
+            for clave in ("subIncluido", "subExcluido"):
+                if sec.get(clave):
+                    sec[clave] = re.sub(r"^\s*\d+\.(\d+)", lambda m: f"{n}.{m.group(1)}", sec[clave])
 
 
 def _sec_responsabilidades() -> dict:
@@ -390,6 +400,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
             (f"Se identificaron {len(brechas)} brecha(s), cada una con su control compensatorio." if brechas
              else "No se identificaron brechas en las fuentes del análisis.")]},
         _sec_referencias(paquete)]
+    _numerar_subtitulos(secciones)
     pkg = {"code": codigo[len("HLRA-"):], "systemName": sis["nombre"], "systemVersion": sis["version"], "systemSubtitle": "",
            "client": sis["cliente"], "vendor": sis["proveedor"], "qmsLabel": "Sistema de Gestión de Calidad GxP",
            "normativeFramework": MARCO_PAQUETE}

@@ -1,0 +1,168 @@
+"""Numeracion de las secciones y subsecciones de los documentos que arman los redactores (URS y HLRA), con la misma regla que el
+renderer (agentes/numeracion_secciones.py). Documentos armados por el codigo, no escritos a mano; datos inventados.
+Tambien escribe los JSON que lee la prueba de Node con el renderer real (tests/ui/urs-generado.test.cjs y hlra-generado.test.cjs)."""
+import copy
+import json
+import os
+import sys
+import tempfile
+
+import pytest
+
+os.environ.setdefault("SV_SIN_DOTENV", "1")
+AQUI = os.path.dirname(os.path.abspath(__file__))
+RAIZ = os.path.dirname(AQUI)
+sys.path.insert(0, RAIZ)
+
+from agentes import numeracion_secciones as nu, redactor_hlra_documento as hdo, redactor_urs_documento as udo  # noqa: E402
+import test_redactor_hlra_documento as th  # noqa: E402
+import test_redactor_urs_documento as tu  # noqa: E402
+
+
+def verificar(doc):
+    """N.M de cada subtitulo: N es la seccion que lo contiene y las M van 1, 2, 3... por seccion, sin saltos ni repetidos."""
+    por_seccion = {}
+    for contenedor, texto in nu.subtitulos_de(doc):
+        partes = nu.partes_de_subtitulo(texto)
+        assert partes is not None, f"subtitulo sin N.M: {texto!r}"
+        assert contenedor is not None and partes[0] == contenedor, f"{texto!r} cuelga de la seccion {contenedor}"
+        por_seccion.setdefault(contenedor, []).append(partes[1])
+    for n, ms in por_seccion.items():
+        assert ms == list(range(1, len(ms) + 1)), f"seccion {n}: {ms}"
+    return por_seccion
+
+
+# ── la regla ────────────────────────────────────────────────────────────────
+
+def test_la_regla_es_la_del_renderer():
+    secs = [{"tipo": "texto", "titulo": "A"}, {"tipo": "subseccion", "titulo": "1.1 x"}, {"tipo": "tabla"},
+            {"tipo": "caja-nota", "titulo": "B"}, {"tipo": "tabla", "titulo": "C", "numero": None},
+            {"tipo": "tabla-firmas-final", "titulo": "X"}, {"tipo": "tabla", "titulo": "D"}, {"tipo": "tabla", "titulo": "E", "numero": 9},
+            {"tipo": "tabla", "titulo": "F"}]
+    assert [n for _s, n in nu.secciones_numeradas(secs, "URS")] == [1, None, None, 2, None, 3, 9, 10]
+    assert [n for _s, n in nu.secciones_numeradas(secs, "AEX")] == [1, None, None, 2, None, 3, 4, 9, 10]
+    assert nu.numero_por_titulo(secs, "D") == 3 and nu.partes_de_subtitulo("5.12 Algo") == (5, 12) and nu.partes_de_subtitulo("Algo") is None
+
+
+# ── URS ─────────────────────────────────────────────────────────────────────
+
+def _urs(reqs, gamp="4", **kw):
+    p = copy.deepcopy(tu.PAQUETE)
+    p["gamp"] = gamp
+    return udo.armar(reqs, p, inventario=kw.pop("inventario", tu.inv()), base=kw.pop("base", None), meta=tu.META)["documento"]
+
+
+FUNC = [tu.rq("r1"), tu.rq("r2", "dar de baja una muestra con su motivo", origenes=[{"tipo": "manual", "ref": "d1:b"}]),
+        tu.rq("r3", "registrar cada acceso al sistema", grupo="Accesos", origenes=[{"tipo": "manual", "ref": "d2:c"}]),
+        tu.rq("r4", "consultar una muestra por su código", grupo="Reportes", tipo="D")]
+NF = [tu.nf("n1"), tu.nf("n2", "conservar la información durante el plazo legal", tema="auditoria")]
+FUERA = [tu.rq("f1", "exportar los reportes mensuales al formato definido", grupo="Reportes", fuera=True)]
+
+
+def casos_urs():
+    return {"gamp3_completo": _urs(FUNC + NF + FUERA, "3"), "gamp4_completo": _urs(FUNC + NF + FUERA, "4"),
+            "gamp5_completo": _urs(FUNC + NF + FUERA, "5"), "sin_no_funcionales": _urs(FUNC), "con_fuera_sin_nf": _urs(FUNC + FUERA),
+            "solo_no_funcionales": _urs(NF)}
+
+
+@pytest.mark.parametrize("nombre", list(casos_urs()))
+def test_urs_nuevo_los_subtitulos_cuelgan_de_su_seccion(nombre):
+    doc = casos_urs()[nombre]
+    por = verificar(doc)
+    assert {2, 5} <= set(por) and por[5] == [1, 2, 3] and por[2] == [1, 2]
+    n_func = nu.numero_por_titulo(doc, udo.TITULO_FUNCIONALES)
+    assert n_func == 7 and nu.numero_por_titulo(doc, udo.TITULO_NO_FUNCIONALES) == 8
+    texto = json.dumps(doc, ensure_ascii=False)
+    assert "\x00" not in texto and "\\u0000" not in texto
+    assert f"sección {n_func}" in texto
+    if nombre != "solo_no_funcionales":
+        assert 7 in por
+
+
+def test_urs_agregar_sobre_un_urs_existente():
+    base = tu.base_con_7_y_una_fuera()
+    verificar(base)
+    # agregar a las tablas existentes, con un modulo nuevo y requisitos fuera de alcance (se inserta otra tabla)
+    out = _urs([tu.rq("a1", "registrar la baja de usuarios", grupo="Usuarios"), tu.rq("a2", "controlar el acceso", grupo="Accesos",
+                origenes=[{"tipo": "manual", "ref": "d2:c"}]), tu.rq("a3", "exportar los reportes semanales", grupo="Reportes", fuera=True)],
+               base=base, inventario=tu.inv("URS-009"))
+    verificar(out)
+    # un URS existente que no tiene tabla de no funcionales: se crea al final y sus grupos cuelgan de su numero real
+    sin_nf = copy.deepcopy(base)
+    out2 = _urs([tu.nf("m1"), tu.nf("m2", "conservar la información durante el plazo legal"), tu.rq("m3", "registrar otra operación"),
+                 tu.rq("m4", "otra operación fuera", grupo="Reportes", fuera=True)], base=sin_nf, inventario=tu.inv("URS-009"))
+    por = verificar(out2)
+    n_nf = nu.numero_por_titulo(out2, udo.TITULO_NO_FUNCIONALES)
+    assert n_nf in por and por[n_nf] == [1]
+    # el numero real de la tabla se calcula con la estructura FINAL: la tabla fuera de alcance que se inserta antes no lo corre
+    assert nu.numero_por_titulo(out2, udo.TITULO_FUERA_AGREGADOS) is not None
+
+
+def test_urs_agregar_donde_la_tabla_esta_en_otra_posicion():
+    """Un URS cuya tabla de funcionales no es la 7 (se le agrego una seccion antes): el grupo nuevo cuelga de la posicion real."""
+    base = tu.base_con_7_y_una_fuera()
+    base["secciones"].insert(0, {"tipo": "texto", "titulo": "ANTECEDENTES", "contenido": "x"})
+    out = _urs([tu.rq("z1", "registrar una operación nueva", grupo="Calidad")], base=base, inventario=tu.inv("URS-009"))
+    n = nu.numero_por_titulo(out, udo.TITULO_FUNCIONALES)
+    nuevos = [f["subheader"] for f in next(s for s in out["secciones"] if s.get("titulo") == udo.TITULO_FUNCIONALES)["filas"]
+              if isinstance(f, dict) and "Calidad" in f["subheader"]]
+    assert n == 8 and nuevos and nuevos[0].startswith("8.")
+
+
+def test_la_referencia_al_gap_usa_la_seccion_real_del_hlra():
+    doc = _urs([tu.rq("r1", "x registrar", nota="GAP-002"), tu.rq("r2", "otro registrar", grupo="Accesos")])
+    assert "HLRA §13 GAP-002" in json.dumps(doc, ensure_ascii=False)
+    p = copy.deepcopy(tu.PAQUETE)
+    p["hlra"]["gaps"][0].pop("seccion")
+    d = udo.armar([tu.rq("r1", "x registrar", nota="GAP-002")], p, inventario=tu.inv(), base=None, meta=tu.META)["documento"]
+    texto = json.dumps(d, ensure_ascii=False)
+    assert "HLRA GAP-002" in texto and "§10" not in texto
+
+
+# ── HLRA ────────────────────────────────────────────────────────────────────
+
+def _hlra(items=None, gamp="4", **pq):
+    return th.armar(items, gamp=gamp, **pq)["documento"]
+
+
+def items_con(n_brechas):
+    its = th.items_base(n_brechas)
+    return its
+
+
+def casos_hlra():
+    sin_excluido = [i for i in th.items_base(1) if i["clase"] != "alcance_excluido"]
+    return {"gamp3": _hlra(th.items_base(1), "3", ppq="Opcional"), "gamp4": _hlra(), "gamp5": _hlra(gamp="5"), "sin_brechas": _hlra(th.items_base(0)),
+            "tres_brechas": _hlra(th.items_base(3)), "sin_alcance_excluido": _hlra(sin_excluido), "gamp5_sin_brechas": _hlra(th.items_base(0), "5")}
+
+
+@pytest.mark.parametrize("nombre", list(casos_hlra()))
+def test_hlra_los_subtitulos_cuelgan_de_alcance(nombre):
+    doc = casos_hlra()[nombre]
+    assert verificar(doc) == {2: [1, 2]}
+    assert nu.numero_por_titulo(doc, "ALCANCE") == 2
+
+
+def test_hlra_con_brechas_corren_las_secciones_siguientes_y_el_urs_cita_la_real():
+    doc = casos_hlra()["tres_brechas"]
+    nums = {s.get("id") or s.get("titulo"): n for s, n in nu.secciones_numeradas(doc)}
+    assert [nums[f"GAP-00{k}"] for k in (1, 2, 3)] == [13, 14, 15] and nums["ESTRATEGIA DE VALIDACIÓN"] == 16
+    from agentes import redactor_urs_fuentes as fu
+    assert [g["seccion"] for g in fu.hlra_de_documento(doc)["gaps"]] == [13, 14, 15]
+
+
+# ── JSON para Node ──────────────────────────────────────────────────────────
+
+def test_escribe_los_json_para_la_prueba_de_javascript():
+    carpeta = os.environ.get("SV_NUMERACION_DIR") or tempfile.gettempdir()
+    os.makedirs(carpeta, exist_ok=True)
+    for nombre, docs in (("sv_urs_numeracion.json", casos_urs()), ("sv_hlra_numeracion.json", casos_hlra())):
+        base = tu.base_con_7_y_una_fuera()
+        if nombre.startswith("sv_urs"):
+            docs = dict(docs, agregar_sobre_existente=_urs([tu.rq("a1", "registrar la baja de usuarios", grupo="Usuarios"),
+                                                           tu.rq("a3", "exportar los reportes semanales", grupo="Reportes", fuera=True)],
+                                                          base=base, inventario=tu.inv("URS-009")))
+        ruta = os.path.join(carpeta, nombre)
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump(docs, f, ensure_ascii=False)
+        print("RUTA_JSON=" + ruta)

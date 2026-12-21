@@ -15,6 +15,8 @@ import sys
 import threading
 import unicodedata
 
+from . import numeracion_secciones
+
 CRITICIDAD_COLOR = {"CRITICO": "#C0392B", "ALTO": "#E67E22", "MEDIO": "#717D8A"}
 CRITICIDAD_ROTULO = {"CRITICO": "CRÍTICO", "ALTO": "ALTO", "MEDIO": "MEDIO"}
 ETIQUETA_NORMA = {"ar-anmat-4159-anexo6": "ANMAT Pto.{p}", "eu-gmp-anexo11-2011": "EU Annex 11 §{p}", "us-fda-21cfr11": "21 CFR {p}"}
@@ -307,10 +309,17 @@ def _validar(requisitos: list) -> None:
         vistos.add(r["req_id"])
 
 
+def _ref_gap(g: dict) -> str:
+    """«HLRA §13 GAP-001»: el numero es la posicion real de la tarjeta en el HLRA; sin dato se cita solo el id (no se inventa)."""
+    n = g.get("seccion")
+    return f"HLRA §{n} {g['id']}" if isinstance(n, int) and not isinstance(n, bool) else f"HLRA {g['id']}"
+
+
 def _nota(r: dict, paquete: dict) -> str:
     nota = r.get("nota_ref") or ""
-    if re.fullmatch(r"GAP-\d{1,4}", nota) and any(g["id"] == nota for g in paquete["hlra"]["gaps"]):
-        return f" (Ver HLRA §10 {nota}.)"
+    gap = next((g for g in paquete["hlra"]["gaps"] if g["id"] == nota), None) if re.fullmatch(r"GAP-\d{1,4}", nota) else None
+    if gap:
+        return f" (Ver {_ref_gap(gap)}.)"
     m = re.fullmatch(r"VP:([1-9]\d{0,2})", nota)
     lim = (paquete.get("vp") or {}).get("limitaciones") or []
     if m and int(m.group(1)) <= len(lim):
@@ -438,19 +447,51 @@ def _insertar_en_base(tabla: dict, requisitos: list, ids: dict, paquete: dict, p
             filas[fin:fin] = nuevas
 
 
-def _prefijo_seccion(tabla: dict, defecto: int) -> int:
-    for f in tabla.get("filas") or []:
-        if isinstance(f, dict) and "subheader" in f:
-            m = re.match(r"\s*(\d+)\.", str(f["subheader"]))
-            if m:
-                return int(m.group(1))
-    return defecto
+def _prefijo_seccion(doc: dict, tabla: dict) -> int:
+    """Numero que el renderer le da a la seccion de la tabla: de ahi cuelga el «N.M» de sus subencabezados."""
+    n = numeracion_secciones.numero_de(doc, tabla)
+    if n is None:
+        raise ErrorDocumento("requisito_invalido")
+    return n
 
 
 # ── Secciones de texto (solo en un documento nuevo) ──────────────────────────
 
 def _lista_texto(xs: list) -> str:
     return "; ".join(xs)
+
+
+_SEC = "\x00SEC"       # marca del numero de seccion; _numerar_subtitulos la reemplaza por la posicion real
+
+
+def _numerar_subtitulos(secs: list) -> None:
+    """Reemplaza las marcas por el numero real de la seccion contenedora (misma regla que el renderer): el «N.M» de
+    ALCANCE, de los subencabezados de cada tabla de requisitos y las referencias a la seccion de requerimientos funcionales."""
+    nums = numeracion_secciones.secciones_numeradas(secs, "URS")
+    n_func = next(n for sec, n in nums if isinstance(sec, dict) and sec.get("titulo") == TITULO_FUNCIONALES)
+    for sec, n in nums:
+        if not isinstance(sec, dict) or n is None:
+            continue
+        if sec.get("tipo") == "lista-incluido-excluido":
+            for clave in ("subIncluido", "subExcluido"):
+                if sec.get(clave):
+                    sec[clave] = re.sub(r"^\s*\d+\.(\d+)", lambda m: f"{n}.{m.group(1)}", sec[clave])
+        for f in sec.get("filas") or []:
+            if isinstance(f, dict) and isinstance(f.get("subheader"), str):
+                f["subheader"] = f["subheader"].replace(_SEC, str(n))
+    _reemplazar(secs, "\x00FUNC", str(n_func))
+
+
+def _reemplazar(x, marca: str, valor: str):
+    if isinstance(x, list):
+        for i, v in enumerate(x):
+            x[i] = _reemplazar(v, marca, valor)
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            x[k] = _reemplazar(v, marca, valor)
+    elif isinstance(x, str):
+        return x.replace(marca, valor)
+    return x
 
 
 def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, nombre: str) -> list:
@@ -485,7 +526,7 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
         ["Requerimiento (D)", "Desirable — Deseable. El sistema debería cumplirlo. Fallo = NC menor o desviación aceptable."],
         ["Criticidad CRÍTICA / ALTA / MEDIA", "Impacto que tiene sobre la calidad, la integridad de los datos o la seguridad del paciente que el requerimiento falle."],
         ["Trazabilidad", "Vinculación de cada requerimiento con su caso de prueba y con el resultado de la ejecución."]]
-    definiciones += [[g, f"Módulo funcional del sistema; agrupa los requerimientos de su apartado de la sección 7."] for g in modulos]
+    definiciones += [[g, f"Módulo funcional del sistema; agrupa los requerimientos de su apartado de la sección \x00FUNC."] for g in modulos]
 
     roles = [[x.get("rol", "—"), (f"{x['cantidad']} usuarios" if x.get("cantidad") is not None else "—"),
               "Según la ficha del sistema"] for x in ficha.get("roles_usuarios") or []] or [["—", "No declarado en la ficha del sistema", "—"]]
@@ -503,7 +544,7 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
 
     exclusiones = [[g["titulo"], "Hallazgo del HLRA" + (f" ({g['severidad']})" if g.get("severidad") else "")
                     + (f"; norma: {g['norma']}" if g.get("norma") else "") + ". El control compensatorio figura en el HLRA.",
-                    f"HLRA §10 {g['id']}"] for g in hl["gaps"]] or [["Ninguna", "El HLRA no registra hallazgos que excluyan funcionalidad.", "HLRA"]]
+                    _ref_gap(g)] for g in hl["gaps"]] or [["Ninguna", "El HLRA no registra hallazgos que excluyan funcionalidad.", "HLRA"]]
 
     referencias = [[f"{d['codigo']}" + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
                    for d in paquete["documentos"]]
@@ -532,7 +573,7 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
         {"tipo": "texto", "titulo": "CONTEXTO DEL SISTEMA", "contenido": "Descripción general del sistema bajo validación, sus usuarios e integraciones."},
         {"tipo": "subseccion", "titulo": "5.1 Descripción General",
          "intro": f"{nombre[:1].upper() + nombre[1:]} se valida bajo la categoría GAMP {paquete['gamp']}. Su funcionalidad se agrupa en: "
-                  + (_lista_texto(modulos) if modulos else "los apartados de la sección 7") + "."},
+                  + (_lista_texto(modulos) if modulos else "los apartados de la sección \x00FUNC") + "."},
         {"tipo": "subseccion", "titulo": "5.2 Usuarios del Sistema"},
         {"tipo": "tabla", "columnas": ["Rol", "Perfil", "Acciones principales"], "widths": [110, 165, 180], "filas": roles},
         {"tipo": "subseccion", "titulo": "5.3 Integraciones con Otros Sistemas", "intro": integraciones},
@@ -542,10 +583,10 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
              ["Criticidad", "CRÍTICO | ALTO | MEDIO", "Impacto en seguridad/integridad GxP si el requerimiento falla"],
              ["Fuente", "MAN §X.X | SOP-USO §X.X | SOP-ADM §X.X | Mapa Pn | Ficha", "Sección exacta del documento fuente que respalda el requerimiento"]]},
         {"tipo": "tabla", "noHeader": True, "compact": True, "widths": [120, 335], "filas": leyenda_crit},
-        _tabla_req(TITULO_FUNCIONALES, _filas_con_grupos(funcionales, ids, paquete, 7), [50, 80, 220, 30, 75],
+        _tabla_req(TITULO_FUNCIONALES, _filas_con_grupos(funcionales, ids, paquete, _SEC), [50, 80, 220, 30, 75],
                    intro="Todos los requerimientos listados a continuación fueron extraídos de la documentación del sistema "
                          f"({_lista_texto(codigos)}) y del mapa del proceso confirmado. La fuente exacta se indica en la columna 'Fuente'."),
-        _tabla_req(TITULO_NO_FUNCIONALES, _filas_con_grupos(nfs, ids, paquete, 8), [55, 80, 215, 30, 75])]
+        _tabla_req(TITULO_NO_FUNCIONALES, _filas_con_grupos(nfs, ids, paquete, _SEC), [55, 80, 215, 30, 75])]
     if fuera:
         secs.append(_tabla_req(TITULO_FUERA, [
             _fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]), r["texto"].strip() + _nota(r, paquete), r["tipo"],
@@ -563,6 +604,7 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
             ["5", "100% de los URS con resultado PASA al finalizar la OQ → Sistema APROBADO para producción", "ROQ — Informe Final"]]},
         {"tipo": "tabla", "titulo": TITULO_RESUMEN, "columnas": ["Por tipo", "Por criticidad", "Por módulo"], "widths": [140, 120, 195], "filas": []},
         {"tipo": "tabla", "titulo": "REFERENCIAS", "columnas": ["Código / Referencia", "Título"], "widths": [180, 275], "filas": referencias}]
+    _numerar_subtitulos(secs)
     return secs
 
 
@@ -603,7 +645,10 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
     doc = copy.deepcopy(base)
     en_alcance = [r for r in requisitos if not r["fuera_alcance"]]
     fuera = [r for r in requisitos if r["fuera_alcance"]]
-    for clase, titulo, defecto in (("funcional", TITULO_FUNCIONALES, 7), ("no_funcional", TITULO_NO_FUNCIONALES, 8)):
+    # 1) se ubican (o se crean al final) las tablas de requisitos; 2) se agrega la de fuera de alcance; 3) recien con la estructura
+    # definitiva se numeran los subencabezados nuevos (agregar una tabla antes corre el numero de las que le siguen).
+    destinos = []
+    for clase, titulo in (("funcional", TITULO_FUNCIONALES), ("no_funcional", TITULO_NO_FUNCIONALES)):
         rs = [r for r in en_alcance if r["clase"] == clase]
         if not rs:
             continue
@@ -611,7 +656,7 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
         if tabla is None:
             tabla = _tabla_req(titulo, [], [50, 80, 220, 30, 75] if clase == "funcional" else [55, 80, 215, 30, 75])
             doc.setdefault("secciones", []).append(tabla)
-        _insertar_en_base(tabla, rs, ids, paquete, _prefijo_seccion(tabla, defecto))
+        destinos.append((tabla, rs))
     if fuera:
         filas = [_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]), r["texto"].strip() + _nota(r, paquete),
                        r["tipo"], r["criticidad"]) for r in _orden_estable(fuera)]
@@ -621,6 +666,8 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
         secs.insert(pos, _tabla_req(TITULO_FUERA_AGREGADOS, filas, [50, 80, 220, 30, 75], marca=True,
                                     intro=f"Los siguientes {len(fuera)} requisitos se agregan fuera del alcance de esta versión. "
                                           "Conservan su identificador y su texto."))
+    for tabla, rs in destinos:
+        _insertar_en_base(tabla, rs, ids, paquete, _prefijo_seccion(doc, tabla))
     return _cierre(doc, paquete, ids, requisitos)
 
 
