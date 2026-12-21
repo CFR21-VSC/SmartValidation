@@ -11,7 +11,7 @@ from . import mapeador_almacen, mapeador_contrato, proyecto
 from . import redactor_frs_urs as fu_urs, redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
 
 FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "categoria_sin_decidir", "categoria_fuera_de_matriz",
-             "frs_no_aplica_gamp", "hlra_no_aplica")                                   # bloquean
+             "frs_no_aplica_gamp", "hlra_no_aplica", "frs_existente")                                   # bloquean
 AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir", "urs_sin_dato",
           "urs_repetidos", "item_clave_repetida")                                         # solo informan
 GAMP_CON_FRS = ("4", "5")
@@ -73,6 +73,8 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
         faltantes.append("categoria_fuera_de_matriz")
     elif gamp not in GAMP_CON_FRS:
         faltantes.append("frs_no_aplica_gamp")
+    if isinstance(docs_motor.get("FRS"), dict):
+        faltantes.append("frs_existente")        # en esta version un proyecto con FRS no lo vuelve a redactar
     hlra = docs_motor.get("HLRA") if isinstance(docs_motor.get("HLRA"), dict) else None
     if hlra is None:
         avisos.append("hlra_faltante")

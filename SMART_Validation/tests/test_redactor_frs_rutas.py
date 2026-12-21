@@ -1,0 +1,331 @@
+"""Rutas del redactor de FRS (por las rutas genericas /redactor/FRS/...): recorrido completo, previos, desactualizado, bloqueos tempranos,
+permisos e interruptor. Servidor real en procesos aparte con base descartable y proveedor SIMULADO (AGENTES_GUION): sin red ni clave real.
+Datos inventados."""
+import json
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _frs_helper import guion_frs, sembrar_frs, urs_doc  # noqa: E402
+from _redactor_helper import sembrar_documento  # noqa: E402
+from test_lector_rutas import auditoria, nuevo, pedir, ses, sql  # noqa: E402
+from test_redactor_urs_rutas import _fixture  # noqa: E402
+
+
+def rf(pid, resto, tipo="FRS"):
+    return f"/api/projects/{pid}/redactor/{tipo}/{resto}"
+
+
+@pytest.fixture(scope="module")
+def srv():
+    yield from _fixture(guion_frs())
+
+
+@pytest.fixture(scope="module")
+def srv_lista():
+    yield from _fixture(guion_frs(), REDACTORES_HABILITADOS="URS", REDACTOR_URS_HABILITADO="1")
+
+
+@pytest.fixture(scope="module")
+def srv_cupo():
+    yield from _fixture(guion_frs(), REDACTOR_URS_TANDAS_DIA_USUARIO="2")
+
+
+def listo(s, **kw):
+    pid = nuevo(s)
+    sembrar_frs(s, pid, **kw)
+    return pid
+
+
+def sql_w(s, consulta, args=()):
+    con = sqlite3.connect(s.db_path)
+    con.execute(consulta, args)
+    con.commit()
+    con.close()
+
+
+def n_trabajos(s, pid):
+    return sql(s, "SELECT COUNT(*) AS n FROM redactor_trabajos WHERE project_id = ?", (pid,))[0]["n"]
+
+
+def huella_de_gasto(s, pid):
+    return (n_trabajos(s, pid), sql(s, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE project_id = ?", (pid,))[0]["n"],
+            sql(s, "SELECT period, counter_key, n FROM usage_counters WHERE counter_key LIKE 'redactor%' ORDER BY period, counter_key"))
+
+
+def estimar(s, pid, usuario="adm_a"):
+    return pedir(s, usuario, "POST", rf(pid, "estimar"), json={"modo": "nuevo"})
+
+
+def crear(s, pid, usuario="adm_a"):
+    e = estimar(s, pid, usuario)
+    assert e.status_code == 200, e.text
+    c = pedir(s, usuario, "POST", rf(pid, "trabajos"), json={"modo": "nuevo", "confirmo_maximo_usd": e.json()["maximo_usd"]})
+    assert c.status_code == 202, c.text
+    return c.json()["trabajo"]["id"]
+
+
+def esperar(s, pid, tid, plazo=40):
+    fin = time.time() + plazo
+    while time.time() < fin:
+        t = pedir(s, "adm_a", "GET", rf(pid, f"trabajos/{tid}")).json()["trabajo"]
+        if t["estado"] in ("listo", "parcial", "tope", "error", "cancelado"):
+            return t
+        time.sleep(0.2)
+    raise AssertionError("el trabajo no termino a tiempo")
+
+
+def propuesta(s, pid, tid):
+    r = pedir(s, "adm_a", "GET", rf(pid, f"trabajos/{tid}/propuesta?limite=100"))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def decidir(s, pid, tid, ids, decision="aceptar", **extra):
+    return pedir(s, "adm_a", "POST", rf(pid, f"trabajos/{tid}/revision"), json={"ids": ids, "decision": decision, **extra})
+
+
+def aceptar_todo(s, pid, tid):
+    filas = propuesta(s, pid, tid)["filas"]
+    r = decidir(s, pid, tid, [f["id"] for f in filas])
+    assert r.status_code == 200, r.text
+    return filas
+
+
+def guardar(s, pid, tid, total, usuario="adm_a"):
+    return pedir(s, usuario, "POST", rf(pid, f"trabajos/{tid}/guardar"), json={"confirmo_total": total})
+
+
+def hasta_listo(s, **kw):
+    pid = listo(s, **kw)
+    tid = crear(s, pid)
+    t = esperar(s, pid, tid)
+    assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
+    return pid, tid
+
+
+def estado(s, pid):
+    r = pedir(s, "adm_a", "GET", f"/api/projects/{pid}/redactor/estado")
+    assert r.status_code == 200, r.text
+    return {d["tipo"]: d for d in r.json()["documentos"]}
+
+
+def test_recorrido_completo_frs(srv):
+    pid = listo(srv)
+    p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
+    assert p["listo"] is True and p["faltantes"] == [] and p["tipo"] == "FRS" and p["modos"] == ["nuevo"]
+    assert p["campos_item"] == [] and p["campos_documento"] == []
+    assert p["largos"] == {c: [20, 300] for c in ("funcional", "interfaz", "desempeno", "error")}
+    e = estimar(srv, pid).json()
+    assert e["tandas"] == 4
+    tid = crear(srv, pid)
+    t = esperar(srv, pid, tid)
+    assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
+    pr = propuesta(srv, pid, tid)
+    assert len(pr["filas"]) == 7 and sorted({f["clase"] for f in pr["filas"]}) == ["desempeno", "funcional", "interfaz"]
+    assert all("fuente" in f and f["campos"]["tipo_heredado"] in ("M", "D") for f in pr["filas"])
+    assert pr["cobertura"]["urs_sin_frs"] == [] and pr["cobertura"]["total_urs"] == 5
+    assert "MAN-LIMS-001" in " ".join(f["fuente"] for f in pr["filas"])
+    filas = aceptar_todo(srv, pid, tid)
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["documento"]["creado"] is True and sorted(j["ids"]) == ["FRS-001", "FRS-002", "FRS-003", "FRS-004", "FRS-005", "FRS-IF-001"]
+    fila = sql(srv, "SELECT json_data, status FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]
+    assert fila["status"] == "draft"
+    contenido = json.loads(fila["json_data"])
+    assert len(contenido["secciones"]) == 10
+    assert contenido["document"]["extras"]["Total de FRS"] == "6 requerimientos funcionales (5 funcionales + 1 de interfaz)"
+    from agentes import redactor_frs_documento as dfr
+    assert [x["id"] for x in dfr.frs_de_documento(contenido)["requisitos"]] == ["FRS-001", "FRS-002", "FRS-003", "FRS-004", "FRS-005", "FRS-IF-001"]
+
+
+def test_sin_urs_frena_antes_de_gastar(srv):
+    pid = listo(srv, urs=False)
+    antes = huella_de_gasto(srv, pid)
+    p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
+    assert p["listo"] is False and "urs_faltante" in p["faltantes"]
+    r = estimar(srv, pid)
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_precondiciones" and r.json()["faltantes"] == ["urs_faltante"]
+    r = pedir(srv, "adm_a", "POST", rf(pid, "trabajos"), json={"modo": "nuevo", "confirmo_maximo_usd": 1.0})
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_precondiciones"
+    assert huella_de_gasto(srv, pid) == antes and n_trabajos(srv, pid) == 0
+
+
+def test_gamp_3_frena_antes_de_gastar(srv):
+    pid = listo(srv)
+    sql_w(srv, "UPDATE projects SET gamp_category = 'GAMP 3' WHERE id = ?", (pid,))
+    antes = huella_de_gasto(srv, pid)
+    r = estimar(srv, pid)
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_precondiciones" and r.json()["faltantes"] == ["frs_no_aplica_gamp"]
+    d = estado(srv, pid)["FRS"]
+    assert d["aplica"] == {"valor": "no", "motivo": "categoria"} and d["listo"] is False
+    assert huella_de_gasto(srv, pid) == antes
+
+
+def test_urs_cambio_frena_con_desactualizado(srv):
+    pid, tid = hasta_listo(srv)
+    filas = aceptar_todo(srv, pid, tid)
+    nuevo_urs = urs_doc(extra_funcionales=[])
+    nuevo_urs["secciones"][0]["bloques"][0]["texto"] = "Texto editado."          # cambia el contenido y la revision del URS
+    sql_w(srv, "UPDATE documents SET json_data = ?, rev = rev + 1, updated_at = ? WHERE project_id = ? AND doc_type = 'URS'",
+          (json.dumps(nuevo_urs), time.time() + 5, pid))
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 409 and r.json()["reason"] == "desactualizado" and r.json()["documentos"] == ["URS"], r.text
+    assert estado(srv, pid)["FRS"]["desactualizado"] == ["URS"]
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["n"] == 0
+
+
+def test_urs_fuera_de_alcance_nunca_llega_al_proveedor(srv):
+    pid, tid = hasta_listo(srv)
+    pr = propuesta(srv, pid, tid)
+    texto = json.dumps(pr, ensure_ascii=False)
+    assert "URS-004" not in texto
+    from agentes import redactor_frs_modelo as mod, redactor_frs_tandas as tn
+    from _frs_helper import paquete_frs
+    paquete = paquete_frs()
+    for t in tn.particionar(paquete):
+        assert "URS-004" not in mod.mensaje_usuario(t, paquete)
+
+
+def test_frs_existente_409(srv):
+    pid = listo(srv)
+    sembrar_documento(srv, pid, "FRS", {"docType": "FRS", "secciones": []})
+    antes = huella_de_gasto(srv, pid)
+    p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
+    assert p["listo"] is False and p["faltantes"] == ["frs_existente"]
+    for ruta, cuerpo in (("estimar", {"modo": "nuevo"}), ("trabajos", {"modo": "nuevo", "confirmo_maximo_usd": 1.0})):
+        r = pedir(srv, "adm_a", "POST", rf(pid, ruta), json=cuerpo)
+        assert r.status_code == 409 and r.json()["reason"] == "faltan_precondiciones" and r.json()["faltantes"] == ["frs_existente"], r.text
+    assert huella_de_gasto(srv, pid) == antes
+
+
+def test_proyecto_cerrado_y_frs_firmado_bloquean_sin_gastar(srv):
+    pid, tid = hasta_listo(srv)
+    antes = huella_de_gasto(srv, pid)
+    sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    est = estado(srv, pid)
+    assert est["FRS"]["bloqueo"] == "proyecto_cerrado" and est["FRS"]["listo"] is False
+    for metodo, ruta, cuerpo in (("GET", "precondiciones", None), ("POST", "estimar", {"modo": "nuevo"}),
+                                 ("POST", "trabajos", {"modo": "nuevo", "confirmo_maximo_usd": 1.0}),
+                                 ("POST", f"trabajos/{tid}/reanudar", {"confirmo_maximo_usd": 1.0})):
+        r = pedir(srv, "adm_a", metodo, rf(pid, ruta), **({} if cuerpo is None else {"json": cuerpo}))
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (ruta, r.status_code, r.text)
+    assert huella_de_gasto(srv, pid) == antes
+    # un FRS aprobado bloquea solo al FRS: el URS sigue ofreciendose en otro proyecto
+    pid2 = listo(srv)
+    sembrar_documento(srv, pid2, "FRS", {"docType": "FRS", "secciones": []})
+    sql_w(srv, "UPDATE documents SET status = 'approved' WHERE project_id = ? AND doc_type = 'FRS'", (pid2,))
+    antes2 = huella_de_gasto(srv, pid2)
+    est2 = estado(srv, pid2)
+    assert est2["FRS"]["bloqueo"] == "documento_firmado" and est2["URS"]["bloqueo"] is None
+    for metodo, ruta, cuerpo in (("GET", "precondiciones", None), ("POST", "estimar", {"modo": "nuevo"}),
+                                 ("POST", "trabajos", {"modo": "nuevo", "confirmo_maximo_usd": 1.0})):
+        r = pedir(srv, "adm_a", metodo, rf(pid2, ruta), **({} if cuerpo is None else {"json": cuerpo}))
+        assert r.status_code == 409 and r.json()["reason"] == "documento_firmado", (ruta, r.status_code, r.text)
+    assert huella_de_gasto(srv, pid2) == antes2
+
+
+def test_guardar_dos_veces_409_ya_guardado(srv):
+    pid, tid = hasta_listo(srv)
+    filas = aceptar_todo(srv, pid, tid)
+    assert guardar(srv, pid, tid, len(filas)).status_code == 200
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 409 and r.json()["reason"] == "ya_guardado", r.text
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["n"] == 1
+
+
+def test_guardar_sin_decidir_algo_frena(srv):
+    pid, tid = hasta_listo(srv)
+    filas = propuesta(srv, pid, tid)["filas"]
+    assert decidir(srv, pid, tid, [f["id"] for f in filas[1:]]).status_code == 200
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_confirmaciones" and r.json()["sin_decidir"] == 1, r.text
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["n"] == 0
+
+
+def test_descartar_un_item_cambia_los_ids_y_la_cobertura(srv):
+    pid, tid = hasta_listo(srv)
+    filas = propuesta(srv, pid, tid)["filas"]
+    uno = next(f for f in filas if f["campos"]["urs_origen"] == ["URS-003"])
+    assert decidir(srv, pid, tid, [uno["id"]], "descartar").status_code == 200
+    assert decidir(srv, pid, tid, [f["id"] for f in filas if f["id"] != uno["id"]]).status_code == 200
+    assert [u["id"] for u in propuesta(srv, pid, tid)["cobertura"]["urs_sin_frs"]] == ["URS-003"]
+    r = guardar(srv, pid, tid, len(filas) - 1)               # el descartado no cuenta en lo que se guarda
+    assert r.status_code == 200, r.text
+    assert sorted(r.json()["ids"]) == ["FRS-001", "FRS-002", "FRS-003", "FRS-004", "FRS-IF-001"]
+
+
+def test_el_frs_guardado_pasa_el_freno_del_motor_y_lo_lee_el_motor(srv):
+    pid, tid = hasta_listo(srv)
+    filas = aceptar_todo(srv, pid, tid)
+    assert guardar(srv, pid, tid, len(filas)).status_code == 200
+    pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=RA").json()
+    assert not pack.get("blockingIssues") and not pack.get("sequenceGaps")
+    assert pack["idInventory"]["FRS"]["nextId"] == "FRS-006" and pack["idInventory"]["FRS-IF"]["nextId"] == "FRS-IF-002"
+
+
+def test_sin_texto_libre_en_auditoria(srv):
+    pid, tid = hasta_listo(srv)
+    filas = aceptar_todo(srv, pid, tid)
+    guardar(srv, pid, tid, len(filas))
+    ev = [e for e in auditoria(srv, pid) if e["action"].startswith("redactor_frs_")]
+    assert {e["action"] for e in ev} >= {"redactor_frs_inicio", "redactor_frs_revision", "redactor_frs_guardar"}
+    texto = " ".join(e["detail"] for e in ev)
+    for tabu in ("código único", "bloqueo de la cuenta", "auditoría durante", "Tiempo de respuesta", "sistema de planta"):
+        assert tabu not in texto
+    assert "FRS-001" in texto or "FRS-IF-001" in texto
+
+
+def test_permisos_frs(srv):
+    from _permisos_helper import dar_acceso, sembrar_usuario
+    pid, tid = hasta_listo(srv)
+    sembrar_usuario(srv.db_path, "cli_a", "client")
+    dar_acceso(srv.db_path, "cli_a", pid)
+    dar_acceso(srv.db_path, "ana_a", pid)
+    escrituras = ((rf(pid, "estimar"), {"modo": "nuevo"}), (rf(pid, "trabajos"), {"modo": "nuevo", "confirmo_maximo_usd": 1.0}),
+                  (rf(pid, f"trabajos/{tid}/revision"), {"ids": ["a" * 32], "decision": "aceptar"}),
+                  (rf(pid, f"trabajos/{tid}/guardar"), {"confirmo_total": 1}))
+    lecturas = (rf(pid, "precondiciones"), rf(pid, f"trabajos/{tid}"), rf(pid, f"trabajos/{tid}/propuesta"))
+    esperado_escritura = {"aud_a": 403, "ana_a": 403, "sa": 403, "cli_a": 401, "adm_b": 404}
+    esperado_lectura = {"aud_a": 403, "ana_a": 200, "sa": 200, "cli_a": 401, "adm_b": 404}
+    for u, codigo in esperado_escritura.items():
+        assert [pedir(srv, u, "POST", r, json=c).status_code for r, c in escrituras] == [codigo] * 4, u
+    for u, codigo in esperado_lectura.items():
+        assert [pedir(srv, u, "GET", r).status_code for r in lecturas] == [codigo] * 3, u
+    assert n_trabajos(srv, pid) == 1
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["n"] == 0
+
+
+def test_tipo_no_coincide_con_el_trabajo(srv):
+    pid, tid = hasta_listo(srv)
+    r = pedir(srv, "adm_a", "GET", rf(pid, f"trabajos/{tid}", tipo="URS"))
+    assert r.status_code in (404, 409)
+    assert pedir(srv, "adm_a", "GET", rf(pid, f"trabajos/{tid}")).json()["trabajo"]["tipo"] == "FRS"
+
+
+def test_frs_apagado_por_lista(srv_lista):
+    pid = listo(srv_lista)
+    for metodo, ruta, cuerpo in (("GET", "precondiciones", None), ("POST", "estimar", {"modo": "nuevo"}),
+                                 ("POST", "trabajos", {"modo": "nuevo", "confirmo_maximo_usd": 1.0})):
+        r = pedir(srv_lista, "adm_a", metodo, rf(pid, ruta), **({"json": cuerpo} if cuerpo else {}))
+        assert r.status_code == 503 and r.json()["reason"] == "redactor_no_habilitado", ruta
+    assert n_trabajos(srv_lista, pid) == 0
+    est = estado(srv_lista, pid)
+    assert est["URS"]["habilitado"] is True and est["FRS"]["habilitado"] is False
+
+
+def test_cupo_y_tope_son_compartidos(srv_cupo):
+    """El cupo de tandas del dia es por usuario y de todos los redactores: dos tandas ya gastadas en un proyecto agotan el FRS (4 tandas)."""
+    pid = listo(srv_cupo)
+    r = estimar(srv_cupo, pid)
+    assert r.status_code == 200
+    c = ses(srv_cupo, "adm_a").post(srv_cupo.base + rf(pid, "trabajos"), json={"modo": "nuevo", "confirmo_maximo_usd": r.json()["maximo_usd"]},
+                                    timeout=60)
+    assert c.status_code == 429 and c.json()["reason"] == "tope_generaciones", c.text
+    assert n_trabajos(srv_cupo, pid) == 0

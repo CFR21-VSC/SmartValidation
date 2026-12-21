@@ -152,3 +152,71 @@ def salida_frs(tanda="T01", **cambios):
     s = {"requisitos": salidas_por_tanda()[tanda]}
     s.update(cambios)
     return s
+
+
+# ── siembra para el servidor real (rutas): proyecto listo para el redactor de FRS ───────────────────
+
+def guion_frs():
+    """El guion del proveedor simulado: una salida por tanda del escenario, con los ids de documento como marcador `{DOC}`."""
+    marca = {"d1:i2": "{DOC}:aaaa000000000002", "d1:i3": "{DOC}:aaaa000000000003", "d1:i1": "{DOC}:aaaa000000000001"}
+    salidas = []
+    for k in ("T01", "T02", "T03", "T04"):
+        reqs = copy.deepcopy(salidas_por_tanda()[k])
+        for r in reqs:
+            for o in r["origenes"]:
+                o["ref"] = marca.get(o["ref"], o["ref"])
+        salidas.append({"requisitos": reqs})
+    return salidas
+
+
+def sembrar_frs(s, pid, *, urs=True, ficha=True, categoria=True, **kw):
+    """Proyecto con categoria, consentimiento, levantamiento con tres funciones «usa», mapa cerrado y HLRA (como el del URS), mas el URS
+    guardado del escenario y la ficha con una interfaz. `urs=False` deja el proyecto sin URS."""
+    from ficha import almacen as ficha_almacen
+    from _permisos_helper import _con
+    from _redactor_helper import sembrar_documento
+    from test_redactor_urs_rutas import sembrar
+    sembrar(s, pid, urs=False, categoria=categoria, items=0, **kw)
+    _sembrar_levantamiento(s, pid)
+    if urs:
+        sembrar_documento(s, pid, "URS", urs_doc())
+    if ficha:
+        con = _con(s.db_path)
+        con.isolation_level = None
+        try:
+            ficha_almacen.guardar(con, pid, 0, ficha_frs(), motivo=None, autor="adm", campos_cambiados=[])
+        finally:
+            con.close()
+
+
+def _sembrar_levantamiento(s, pid):
+    """Levantamiento listo con las tres funciones «usa» del escenario (seccion y pagina como las que cita el URS) y el guion con su id."""
+    import uuid
+    from _permisos_helper import _con
+    from agentes import lector_levantamientos as lv
+    con = _con(s.db_path)
+    con.isolation_level = None
+    try:
+        doc_id = uuid.uuid4().hex
+        s.ruta_guion.write_text(json.dumps(s.guion).replace("{DOC}", doc_id), encoding="utf-8")
+        con.execute(
+            "INSERT INTO lector_documentos (id, project_id, codigo, codigo_clave, titulo, nombre_archivo, paginas, tamano_bytes, "
+            "huella_archivo, autorizado_por, autorizado_en, autorizacion_texto, autorizacion_version, creado_en) "
+            "VALUES (?, ?, 'MAN-LIMS-001', 'man-lims-001', 'Manual', 'm.pdf', 12, 10, ?, 'adm', 1.0, 'x', 'v', 1.0)", (doc_id, pid, "h" * 64))
+        datos = ((1, "Alta de muestra", "Registro de muestras", "4.2", 3, "Se registra cada muestra con un código único."),
+                 (2, "Baja de muestra", "Registro de muestras", "4.5", 6, "La baja exige un motivo y se avisa al sistema de planta."),
+                 (3, "Bloqueo de cuenta", "Accesos", "3.1", 2, "Bloquea la cuenta tras 5 intentos fallidos."))
+        its = [{"id": f"L-{k}", "clave": f"aaaa00000000000{k}", "tipo": "funciones", "nombre": nombre, "modulo": modulo, "pagina": pag,
+                "paginas": [pag], "seccion": sec, "detalle": detalle, "citas": [{"pagina": pag, "cita": f"El sistema permite: {nombre}."}],
+                "apariciones": []} for k, nombre, modulo, sec, pag, detalle in datos]
+        dep = {"resultado": "depurado", "items": its, "modulos": [], "declaraciones": {}}
+        lev = uuid.uuid4().hex
+        con.execute(
+            "INSERT INTO lector_levantamientos (id, project_id, documento_id, clave, huella_texto, paginas, caracteres, modelo, "
+            "versiones_json, estado, bloques_total, bloques_hechos, estimado_usd, techo_usd, gastado_usd, cancelar, progreso_json, "
+            "resultado_json, depuracion_json, creado_por, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, 12, 10, 'm', '{}', 'listo', 1, 1, "
+            "0, 0, 0, 0, '[]', ?, ?, 'adm', 1.0, 1.0)", (lev, pid, doc_id, "k" + lev, "h" * 64, json.dumps({"items": []}), json.dumps(dep)))
+        for it in its:
+            lv.guardar_decision(con, pid, lev, {"clave": it["clave"], "decision": "usa", "motivo": None, "nota": None}, "adm")
+    finally:
+        con.close()

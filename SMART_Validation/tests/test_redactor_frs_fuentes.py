@@ -59,6 +59,9 @@ def test_faltantes_cerrados():
     d["HLRA"] = {"secciones": [{"tipo": "tabla-docs-aplicables", "filas": [
         {"documento": "FRS (Especificación funcional)", "estado": "No aplica", "aplicacion": "x"}]}]}
     _solo(mundo_frs_ok(), "hlra_no_aplica", d)
+    d = docs_ok()
+    d["FRS"] = {"docType": "FRS", "secciones": []}
+    _solo(mundo_frs_ok(), "frs_existente", d)
 
 
 def test_gamp_5_aplica():
