@@ -7,7 +7,7 @@ Item canonico: clase funcional|interfaz|desempeno|error; campos exactos {"urs_or
 """
 from . import redactor_frs_documento as dfr, redactor_frs_fuentes as ff, redactor_frs_modelo as mod, redactor_frs_tandas as tn
 from . import redactor_base_modelo as bm
-from . import redactor_urs_documento as udoc
+from . import redactor_frs_autoverificar as autov, redactor_urs_documento as udoc
 from .redactor_base_perfil import ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "FRS"
@@ -104,4 +104,4 @@ PERFIL = Perfil(
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=armar, meta_de=dfr.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, autoverificacion=autov.DECLARACION, meta_de=dfr.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)

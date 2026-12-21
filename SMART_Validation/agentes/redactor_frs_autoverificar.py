@@ -1,0 +1,180 @@
+"""Autoverificacion del FRS: lo que este tipo declara a la base comun (redactor_base_autoverificar). Todo se recalcula desde el FRS
+armado y desde el URS GUARDADO del proyecto (su JSON), no desde el paquete ni con las funciones del armador."""
+import re
+
+from .redactor_base_autoverificar import Afirmacion, Declaracion, _h, generico
+
+_ORDEN = {"MEDIO": 0, "ALTO": 1, "CRITICO": 2}
+_CRIT = {"critico": "CRITICO", "critica": "CRITICO", "alto": "ALTO", "alta": "ALTO", "medio": "MEDIO", "media": "MEDIO"}
+_RE_URS = re.compile(r"(?<![A-Za-z0-9])(URS(?:-NF)?-\d{3,4})(?![A-Za-z0-9])")
+COLS_ORIGEN = ("urs origen", "justificacion / origen")
+T_FUNC, T_IF, T_DES, T_ERR, T_CRIT = ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ", "REQUERIMIENTOS DE PERFORMANCE",
+                                      "MANEJO DE ERRORES Y EXCEPCIONES", "CRITERIOS DE ACEPTACIÓN DEL FRS")
+
+
+def _crit(c):
+    g = generico()
+    return _CRIT.get(g._norm(g._texto_celda(c)), "")
+
+
+def urs_guardado(ctx) -> dict:
+    """{id: {"tipo","crit","nf","en_alcance","legible"}} leido del JSON del URS guardado (filas con un id URS en la primera celda)."""
+    g = generico()
+    cache = ctx.setdefault("_urs", None)
+    if cache is not None:
+        return cache
+    doc = (ctx["documentos"] or {}).get("URS")
+    out = {}
+    for s in (doc.get("secciones") if isinstance(doc, dict) else None) or []:
+        if not isinstance(s, dict) or s.get("tipo") != "tabla":
+            continue
+        fuera = g._norm(s.get("alcanceRequisitos")) == "fuera-del-alcance"
+        for f in s.get("filas") or []:
+            if isinstance(f, list) and f and re.fullmatch(r"URS(?:-NF)?-\d{3,4}", g._texto_celda(f[0]).upper()):
+                ident = g._texto_celda(f[0]).upper()
+                tipo = g._texto_celda(f[3]).upper() if len(f) > 3 else ""
+                crit = _crit(f[4]) if len(f) > 4 else ""
+                out[ident] = {"tipo": tipo, "crit": crit, "nf": ident.startswith("URS-NF-"), "en_alcance": not fuera,
+                              "legible": tipo in ("M", "D") and bool(crit)}
+    ctx["_urs"] = out
+    return out
+
+
+def _tablas(ctx, titulo=None, col0=None):
+    g = generico()
+    for s, cont, _n in g._ubicaciones(ctx["doc"]):
+        if isinstance(s, dict) and s.get("tipo") == "tabla" and (titulo is None or g._norm(s.get("titulo")) == g._norm(titulo)):
+            if col0 is None or (s.get("columnas") and g._norm(s["columnas"][0]) in col0):
+                yield s, cont
+
+
+def _filas_frs(ctx):
+    """[(id, ids_urs, fila, columnas, seccion)] de las filas de requisitos del FRS (funcionales y de interfaz)."""
+    g = generico()
+    out = []
+    for s, cont in _tablas(ctx, col0=("frs-id", "frs-if-id")):
+        for f in s.get("filas") or []:
+            if isinstance(f, list) and f:
+                out.append((g._texto_celda(f[0]).upper(), _RE_URS.findall(g._texto_celda(f[1]).upper() if len(f) > 1 else ""), f, cont))
+    return out
+
+
+def _citados_en_origen(ctx) -> set:
+    return {u for _i, urs, _f, _c in _filas_frs(ctx) for u in urs}
+
+
+def _en_alcance(ctx) -> set:
+    return {i for i, d in urs_guardado(ctx).items() if d["en_alcance"]}
+
+
+# ── 6. calculos ──────────────────────────────────────────────────────────────
+
+def calculos(ctx):
+    out, g, urs = [], generico(), urs_guardado(ctx)
+    if not urs:
+        return [("fuente_ausente", "URS")]
+    for i, d in urs.items():
+        if d["en_alcance"] and not d["legible"]:
+            out.append(("urs_ilegible", i))
+    alcance = _en_alcance(ctx)
+    for ident, origen, fila, cont in _filas_frs(ctx):
+        if not origen:
+            out.append(("fila_sin_urs_origen", ident))
+            continue
+        if any(u not in urs for u in origen):
+            continue                                    # la referencia inexistente la informa `ref_inexistente`
+        for u in origen:
+            if u not in alcance:
+                out.append(("urs_fuera_de_alcance", u))
+        tipo = "M" if any(urs[u]["tipo"] == "M" for u in origen) else "D"
+        crit = max((urs[u]["crit"] for u in origen), key=lambda c: _ORDEN.get(c, -1))
+        if len(fila) == 5:
+            if not ident.startswith("FRS-IF-") and g._texto_celda(fila[3]).upper() != tipo:
+                out.append(("herencia_tipo", ident))
+            if _crit(fila[4]) != crit:
+                out.append(("herencia_criticidad", ident))
+    for s, cont in _tablas(ctx, titulo=T_DES):
+        for k, f in enumerate(s.get("filas") or [], 1):
+            if isinstance(f, list) and len(f) == 3:
+                for u in _RE_URS.findall(g._texto_celda(f[2]).upper()):
+                    if u not in alcance:
+                        out.append(("urs_fuera_de_alcance", u))
+    d = ctx["doc"].get("document") or {}
+    esperado = f"{(urs_doc(ctx).get('document') or {}).get('code', '')} v{(urs_doc(ctx).get('document') or {}).get('version', '')}".strip()
+    if (d.get("extras") or {}).get("Documento base (URS)") != esperado:
+        out.append(("documento_base", "extras"))
+    return out
+
+
+def urs_doc(ctx) -> dict:
+    d = (ctx["documentos"] or {}).get("URS")
+    return d if isinstance(d, dict) else {}
+
+
+# ── 8. nada en alcance queda fuera en silencio ───────────────────────────────
+
+def completitud(ctx):
+    out, g = [], generico()
+    alcance = _en_alcance(ctx)
+    citados = _citados_en_origen(ctx)
+    sin = sorted(alcance - citados)
+    declarados = set()
+    for s, cont in _tablas(ctx, titulo=T_CRIT):
+        for f in s.get("filas") or []:
+            if isinstance(f, list) and len(f) == 3 and g._texto_celda(f[2]).startswith("Pendiente:"):
+                m = re.search(r"\(([^)]*)\)", g._texto_celda(f[2]))
+                declarados = set(_RE_URS.findall((m.group(1) if m else "").upper()))
+    for u in sin:
+        if u not in declarados:
+            out.append(("urs_en_alcance_fuera_en_silencio", u))
+    for u in sorted(declarados & citados):
+        out.append(("cobertura_declarada_falsa", u))
+    ids_fila = {i for i, _u, _f, _c in _filas_frs(ctx)}
+    for ident in ctx["ids"].values():
+        if ident.upper() not in ids_fila:
+            out.append(("fila_ausente", ident))
+    por_clase = {}
+    for it in ctx["items"]:
+        por_clase[it.get("clase")] = por_clase.get(it.get("clase"), 0) + 1
+    for clase, titulo in (("desempeno", T_DES), ("error", T_ERR)):
+        filas = sum(len([f for f in (s.get("filas") or []) if isinstance(f, list)]) for s, _c in _tablas(ctx, titulo=titulo))
+        if filas != por_clase.get(clase, 0):
+            out.append(("conteo_distinto", clase))
+    return out
+
+
+# ── 5. afirmaciones ──────────────────────────────────────────────────────────
+
+def _n_frs(ctx):
+    todos = {i for i, _u, _f, _c in _filas_frs(ctx)}
+    return sum(1 for i in todos if not i.startswith("FRS-IF-")), sum(1 for i in todos if i.startswith("FRS-IF-"))
+
+
+def _totales_urs(ctx):
+    urs = urs_guardado(ctx)
+    ent = [d for d in urs.values() if d["en_alcance"]]
+    nf = sum(1 for d in ent if d["nf"])
+    return len(ent) - nf, nf, len(ent)
+
+
+AFIRMACIONES = (
+    Afirmacion("total_frs", r"^(\d+) requerimientos funcionales \((\d+) funcionales \+ (\d+) de interfaz\)$",
+               lambda ctx, s: (sum(_n_frs(ctx)), *_n_frs(ctx))),
+    Afirmacion("total_urs", r"^(\d+) URS funcionales \+ (\d+) URS no funcionales = (\d+) URS$", lambda ctx, s: _totales_urs(ctx)),
+    Afirmacion("frs_generados", r"^(\d+) FRS; (\d+) de (\d+) URS con al menos un requisito$",
+               lambda ctx, s: (sum(_n_frs(ctx)), len(_en_alcance(ctx) & _citados_en_origen(ctx)), len(_en_alcance(ctx)))),
+    Afirmacion("ratio_urs_frs", r"^1:(\d+\.\d)$",
+               lambda ctx, s: (f"{sum(_n_frs(ctx)) / len(_en_alcance(ctx)):.1f}" if _en_alcance(ctx) else "",)),
+    Afirmacion("urs_fuera_de_alcance_total", r"^(\d+) requisito\(s\) de usuario fuera del alcance del URS de referencia",
+               lambda ctx, s: (sum(1 for d in urs_guardado(ctx).values() if not d["en_alcance"]),)),
+    Afirmacion("pendientes_total", r"^Pendiente: (\d+) URS en alcance sin FRS",
+               lambda ctx, s: (len(_en_alcance(ctx) - _citados_en_origen(ctx)),)),
+    Afirmacion("interfaces_total", r"^Interfaces con otros sistemas: (\d+) requerimiento\(s\) de interfaz\.$", lambda ctx, s: (_n_frs(ctx)[1],)),
+)
+
+DECLARACION = Declaracion(
+    prefijos=(("FRS", None), ("FRS-IF", None)),
+    refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
+    afirmaciones=AFIRMACIONES, calculos=(calculos,), completitud=(completitud,),
+    menciones=((r"^Sección (\d+)$", T_IF),),
+    ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))

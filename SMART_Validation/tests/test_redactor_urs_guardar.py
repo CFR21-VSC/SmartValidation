@@ -40,6 +40,13 @@ def escritura_ok(db, pid, tipo, payload, expected_rev=None):
             "changed": True, "created": not expected_rev}
 
 
+def hlra_guardado():
+    """El HLRA guardado del proyecto, el que el PAQUETE de prueba dice: la brecha GAP-002 es la tarjeta de la seccion 13."""
+    secs = [{"tipo": "texto", "titulo": f"SECCION {n}", "bloques": [{"texto": "x"}]} for n in range(1, 13)]
+    secs.append({"tipo": "tarjeta-gap", "id": "GAP-002", "titulo": "Sin firma electrónica nativa"})
+    return {"type": "HLRA", "secciones": secs}
+
+
 class Fakes:
     """Las dependencias del servidor; cada una cuenta cuantas veces la llamaron."""
 
@@ -51,7 +58,7 @@ class Fakes:
         self.eventos = []
         self.analizar = Espia(lambda pid, docs: {"gaps": [], "coherenceIssues": [], "cascadeIssues": []})
         self.diferencias = Espia(lambda a, d: copy.deepcopy(SIN_DIF))
-        self.docs = {}
+        self.docs = {"HLRA": hlra_guardado()}
 
     def kw(self, **cambios):
         base = dict(leer_documentos=lambda db, pid: self.docs, leer_fuentes=lambda db, pid: {"ok": True, "paquete": PAQUETE},
@@ -389,7 +396,7 @@ def test_expected_rev_real_urs_creado_entre_la_lectura_y_la_escritura(tmp_path):
         "db.commit() if hasattr(db, 'commit') else None\n"
         "from agentes import redactor_urs_almacen as al\n"
         "al.crear_tablas(db)\n"
-        "from test_redactor_urs_guardar import trabajo, Fakes\n"
+        "from test_redactor_urs_guardar import trabajo, Fakes, hlra_guardado\n"
         "from agentes import redactor_urs_guardar as gu\n"
         "tid, _ = trabajo(db, 3)\n"
         "fk = Fakes()\n"
@@ -401,7 +408,7 @@ def test_expected_rev_real_urs_creado_entre_la_lectura_y_la_escritura(tmp_path):
         "        fk.docs['_ya'] = True\n"
         "        r = doc_write(d, p, 'URS', ajeno)\n"
         "        assert r.get('ok'), r\n"
-        "    return {}\n"
+        "    return {'HLRA': hlra_guardado()}\n"
         "r = gu.guardar(db, 'P1', tid, 'adm', 'ip', confirmo_total=3, **fk.kw(leer_documentos=leer_docs, escribir=doc_write))\n"
         "fila = db.execute(\"SELECT rev, json_data FROM documents WHERE project_id = 'P1' AND doc_type = 'URS'\").fetchone()\n"
         "print(json.dumps({'reason': r.get('reason'), 'status': r.get('status'), 'rev': fila['rev'], 'code': json.loads(fila['json_data'])['document']['code']}))\n")

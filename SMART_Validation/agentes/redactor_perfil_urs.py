@@ -4,6 +4,7 @@ Adapta los requisitos planos de hoy a items canonicos (`campos`: tipo y criticid
 `confirmado`: tipo y criticidad que fijo la persona) y de vuelta. Nada de este modulo toca la base ni la red.
 """
 from . import redactor_urs_documento as doc, redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_urs_tandas as ta
+from . import redactor_urs_autoverificar as autov
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "URS"
@@ -134,4 +135,4 @@ PERFIL = Perfil(
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.descartar_repetidos, enriquecer=enriquecer, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=armar, cobertura=cobertura, avisos_cruzados=lambda meta: [], versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, autoverificacion=autov.DECLARACION, cobertura=cobertura, avisos_cruzados=lambda meta: [], versiones_vigentes=mod.versiones_vigentes)

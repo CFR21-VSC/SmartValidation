@@ -1,0 +1,538 @@
+"""Autoverificacion de los redactores: cada comprobacion rompe a mano un documento bien armado (HLRA, URS y FRS; GAMP 3/4/5 donde aplica) y
+exige el hallazgo exacto; los documentos que hoy arman los tres perfiles pasan sin hallazgos. Datos inventados, sin proveedor ni .env."""
+import copy
+import json
+import os
+import re
+import sys
+
+import pytest
+
+os.environ.setdefault("SV_SIN_DOTENV", "1")
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(AQUI))
+sys.path.insert(0, AQUI)
+
+import _autoverificar_helper as H  # noqa: E402
+from agentes import numeracion_secciones as nu, redactor_base_autoverificar as av  # noqa: E402
+
+G = av.generico()
+CASOS = H.todos()
+
+
+def hallazgos(c, doc=None, **kw):
+    return {(h["codigo"], h["donde"]) for h in H.verificar(c, **({"doc": doc} if doc is not None else {}), **kw)}
+
+
+def codigos(c, doc=None, **kw):
+    return {h["codigo"] for h in H.verificar(c, **({"doc": doc} if doc is not None else {}), **kw)}
+
+
+def sec(doc, titulo):
+    return next(s for s in doc["secciones"] if s.get("titulo") == titulo)
+
+
+def filas(doc, titulo):
+    return [f for f in sec(doc, titulo)["filas"] if isinstance(f, list)]
+
+
+def celda(c):
+    return c.get("text") if isinstance(c, dict) else c
+
+
+def poner_texto(c, nuevo):
+    if isinstance(c, dict):
+        c["text"] = nuevo
+        return c
+    return nuevo
+
+
+def reemplazar_en_doc(doc, viejo, nuevo):
+    """Cambia `viejo` por `nuevo` en cada cadena del documento; devuelve cuantas veces cambio algo."""
+    n = [0]
+
+    def rec(x):
+        if isinstance(x, str):
+            if viejo in x:
+                n[0] += 1
+            return x.replace(viejo, nuevo)
+        if isinstance(x, list):
+            return [rec(v) for v in x]
+        if isinstance(x, dict):
+            return {k: rec(v) for k, v in x.items()}
+        return x
+    nuevo_doc = rec(doc)
+    assert n[0], viejo
+    return nuevo_doc
+
+
+# ── controles positivos ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("nombre", list(CASOS))
+def test_los_documentos_que_arman_hoy_los_perfiles_pasan_sin_hallazgos(nombre):
+    assert H.verificar(CASOS[nombre]) == []
+
+
+def test_sin_perfil_declarado_solo_corren_las_genericas():
+    from agentes.redactor_base_perfil import Perfil
+    c = CASOS["frs_gamp4"]
+    assert av.autoverificar(Perfil(tipo="X", agente="x", documento="X"), c["documento"]) == []
+
+
+# ── 1. estructura ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("nombre", ["frs_gamp4", "urs_gamp4", "hlra_gamp4"])
+def test_estructura_rota_a_mano(nombre):
+    c = CASOS[nombre]
+    tabla = next(i for i, s in enumerate(c["documento"]["secciones"]) if s.get("tipo") == "tabla" and s.get("columnas") and len(s["filas"]) > 1)
+    n = G.numeradas(c["documento"]["secciones"], c["documento"]["type"])[tabla][1]
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][tabla]["filas"][0] = [x for x in d["secciones"][tabla]["filas"][0]][:-1]
+    assert ("tabla_fila_celdas", f"{n} fila 1") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][tabla]["widths"] = d["secciones"][tabla]["widths"] + [10]
+    assert ("tabla_widths", str(n)) in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][tabla]["filas"][0][0] = None
+    assert ("celda_invalida", f"{n} fila 1") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][tabla]["filas"][0][1] = {"color": "red"}
+    assert ("celda_invalida", f"{n} fila 1") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][tabla]["filas"][0][1] = {"text": None}
+    assert ("celda_invalida", f"{n} fila 1") in hallazgos(c, d)
+    for basura in ("undefined", "[object Object]", "None", "nan"):
+        d = copy.deepcopy(c["documento"])
+        d["secciones"][0]["bloques" if "bloques" in d["secciones"][0] else "titulo"] = [{"texto": f"valor {basura} aqui"}] if "bloques" in d["secciones"][0] else f"X {basura}"
+        assert ("texto_basura", "1") in hallazgos(c, d), basura
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][0]["tipo"] = "grafico-inventado"
+    assert ("seccion_tipo_desconocido", "1") in hallazgos(c, d)
+
+
+def test_la_lista_de_tipos_del_motor_es_la_de_los_renderers_reales():
+    """Si un template suma o saca un tipo de seccion, esta prueba falla hasta actualizar TIPOS_SECCION."""
+    base = os.path.join(os.path.dirname(AQUI), "js", "validation-suite", "templates")
+    for tipo, permitidos in G.TIPOS_SECCION.items():
+        with open(os.path.join(base, tipo.lower() + ".js"), encoding="utf-8") as f:
+            fuente = f.read()
+        en_js = set(re.findall(r"case '([a-z0-9-]+)':\s*(?:contentBlock|titleBlock)\s*=", fuente))
+        assert en_js == set(permitidos), (tipo, sorted(en_js ^ set(permitidos)))
+
+
+# ── 2. numeracion y menciones ────────────────────────────────────────────────
+
+def test_la_numeracion_del_motor_es_la_de_agentes_en_todos_los_documentos_y_fixtures():
+    docs = [c["documento"] for c in CASOS.values()]
+    carpeta = os.path.join(AQUI, "fixtures")
+    for nombre in os.listdir(carpeta):
+        if nombre.endswith(".json") and not nombre.endswith("-drp-sis-001.json"):
+            with open(os.path.join(carpeta, nombre), encoding="utf-8") as f:
+                j = json.load(f)
+            docs += [j] if isinstance(j, dict) and isinstance(j.get("secciones"), list) else []
+    assert len(docs) > len(CASOS)
+    for d in docs:
+        mio = [(id(s), n) for s, n in G.numeradas(d.get("secciones"), d.get("type"))]
+        suyo = [(id(s), n) for s, n in nu.secciones_numeradas(d.get("secciones"), d.get("type"))]
+        assert mio == suyo
+        assert [(c, t) for c, t in G.subtitulos(d)] == [(c, t) for c, t in nu.subtitulos_de(d)]
+
+
+def test_cambiar_7_2_por_8_2_y_mover_una_seccion():
+    c = CASOS["frs_gamp4"]
+    d = reemplazar_en_doc(c["documento"], "6.2 Accesos", "7.2 Accesos")
+    assert ("subtitulo_otra_seccion", "7.2") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    k = next(i for i, s in enumerate(d["secciones"]) if s.get("titulo") == "REQUERIMIENTOS DE INTERFAZ")
+    d["secciones"].insert(2, d["secciones"].pop(k))                      # la tabla de interfaces antes: los «6.M» ya no cuelgan del 6
+    assert "subtitulo_otra_seccion" in codigos(c, d) and "mencion_seccion_otro_titulo" in codigos(c, d)
+    d = copy.deepcopy(c["documento"])
+    d["secciones"][1]["numero"] = 9
+    assert "numeracion_salto" in codigos(c, d)
+
+
+def test_subtitulos_literales_y_desordenados():
+    c = CASOS["frs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    t = next(s for s in d["secciones"] if s.get("titulo") == "REQUERIMIENTOS FUNCIONALES")
+    k = next(i for i, f in enumerate(t["filas"]) if isinstance(f, dict))
+    t["filas"][k]["subheader"] = "N.1 Registro de muestras"
+    assert "subtitulo_sin_numero" in codigos(c, d)
+    d2 = reemplazar_en_doc(c["documento"], "6.3 ", "6.5 ")
+    assert ("subtitulo_orden", "6") in hallazgos(c, d2)
+    d3 = copy.deepcopy(c["documento"])
+    next(s for s in d3["secciones"] if s.get("titulo") == "ALCANCE")["subIncluido"] = "\x00SEC.1 Incluido"
+    assert "marca_sin_resolver" in codigos(c, d3)
+
+
+def test_mencion_de_seccion_apunta_a_otro_titulo_o_a_ninguno():
+    c = CASOS["frs_gamp4"]
+    d = reemplazar_en_doc(c["documento"], "Sección 7", "Sección 6")
+    assert ("mencion_seccion_otro_titulo", "9 -> 6") in hallazgos(c, d)
+    d = reemplazar_en_doc(c["documento"], "Sección 7", "Sección 40")
+    assert any(h[0] == "mencion_seccion_inexistente" for h in hallazgos(c, d))
+    cu = CASOS["urs_gamp4"]
+    d = reemplazar_en_doc(cu["documento"], "sección 7", "sección 8")
+    assert "mencion_seccion_otro_titulo" in codigos(cu, d)
+
+
+def test_la_referencia_hlra_n_apunta_a_la_seccion_real_del_hlra_guardado():
+    c = CASOS["urs_con_nota_gap"]
+    hl = c["documentos"]["HLRA"]
+    n = next(n for s, n in G.numeradas(hl["secciones"], "HLRA") if s.get("id") == "GAP-002")
+    assert f"HLRA §{n} GAP-002" in json.dumps(c["documento"], ensure_ascii=False)
+    d = reemplazar_en_doc(c["documento"], f"HLRA §{n} GAP-002", "HLRA §10 GAP-002")
+    assert ("mencion_externa_inexistente", f"11 -> 10 GAP-002") in {(a, b) for a, b in hallazgos(c, d)} or \
+        any(a == "mencion_externa_inexistente" for a, _b in hallazgos(c, d))
+    d = reemplazar_en_doc(c["documento"], f"HLRA §{n} GAP-002", f"HLRA §{n} GAP-003")
+    assert "mencion_externa_inexistente" in codigos(c, d)
+
+
+# ── 3. identificadores ───────────────────────────────────────────────────────
+
+def _cambiar_id(doc, viejo, nuevo):
+    n = 0
+    for s in doc["secciones"]:
+        for f in s.get("filas") or []:
+            if isinstance(f, list) and f and celda(f[0]) == viejo:
+                f[0] = poner_texto(f[0], nuevo)
+                n += 1
+        if s.get("id") == viejo:
+            s["id"] = nuevo
+            n += 1
+    assert n == 1, (viejo, n)
+
+
+@pytest.mark.parametrize("nombre,viejo,salto,otro", [("frs_gamp4", "FRS-003", "FRS-007", "FRS-001"), ("urs_gamp4", "URS-003", "URS-009", "URS-001"),
+                                                     ("hlra_gamp4", "FC-02", "FC-05", "FC-01"), ("hlra_tres_brechas", "GAP-002", "GAP-007", "GAP-001")])
+def test_id_saltado_duplicado_y_de_formato_roto(nombre, viejo, salto, otro):
+    c = CASOS[nombre]
+    d = copy.deepcopy(c["documento"])
+    _cambiar_id(d, viejo, salto)
+    assert "id_secuencia" in codigos(c, d)
+    d = copy.deepcopy(c["documento"])
+    _cambiar_id(d, viejo, otro)
+    assert ("id_duplicado", otro) in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    _cambiar_id(d, viejo, re.sub(r"-0*(\d)$", r"-\1", viejo))
+    assert "id_formato" in codigos(c, d)
+
+
+def test_un_id_que_ya_existia_en_el_proyecto_y_el_inventario_roto():
+    c = CASOS["frs_gamp4"]
+    inv = copy.deepcopy(c["inventario"])
+    inv["FRS"]["existing"] = ["FRS-002"]
+    assert ("id_preexistente", "FRS-002") in hallazgos(c, inventario=inv)
+    assert ("inventario_invalido", "FRS") in hallazgos(c, inventario={"FRS": {"nextId": "URS-001"}, "FRS-IF": c["inventario"]["FRS-IF"]})
+    inv = copy.deepcopy(c["inventario"])
+    inv["FRS"]["nextId"] = "FRS-002"                       # el inventario dice que se arranca en 2 y el documento arranca en 1
+    assert "id_secuencia" in codigos(c, inventario=inv)
+
+
+def test_ids_asignados_que_no_estan_o_filas_que_nadie_asigno():
+    c = CASOS["frs_gamp4"]
+    ids = dict(c["ids"])
+    ids["extra"] = "FRS-009"
+    assert ("id_asignado_ausente", "FRS-009") in hallazgos(c, ids=ids)
+    ids = dict(c["ids"])
+    k = next(k for k, v in ids.items() if v == "FRS-002")
+    del ids[k]
+    assert ("id_sin_item", "FRS-002") in hallazgos(c, ids=ids)
+
+
+def test_agregar_a_un_urs_existente_deja_intacto_lo_previo_y_no_reusa_ids():
+    c = CASOS["urs_agregar"]
+    assert H.verificar(c) == []
+    d = copy.deepcopy(c["documento"])
+    f = next(f for s in d["secciones"] if s.get("tipo") == "tabla" for f in s.get("filas") or [] if isinstance(f, list) and celda(f[0]) == "URS-002")
+    f[2] = "texto cambiado de una fila previa"
+    assert ("fila_previa_alterada", "URS-002") in hallazgos(c, d)
+    inv = copy.deepcopy(c["inventario"])
+    inv["URS"]["existing"] = ["URS-009"]
+    assert ("id_preexistente", "URS-009") in hallazgos(c, inventario=inv)
+
+
+# ── 4. referencias ───────────────────────────────────────────────────────────
+
+def test_referencias_a_ids_fantasma_y_fuera_de_alcance():
+    c = CASOS["frs_gamp4"]
+    d = reemplazar_en_doc(c["documento"], "URS-003", "URS-099")
+    assert ("ref_inexistente", "URS-099") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    f = filas(d, "REQUERIMIENTOS FUNCIONALES")[0]
+    f[1] = {"text": "URS-004", "italics": True}
+    assert ("urs_fuera_de_alcance", "URS-004") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    sec(d, "PROPÓSITO")["bloques"].append({"texto": "ver FRS-090"})
+    assert ("ref_inexistente", "FRS-090") in hallazgos(c, d)
+    cu = CASOS["urs_con_nota_gap"]
+    d = reemplazar_en_doc(cu["documento"], "GAP-002", "GAP-009")
+    assert ("ref_inexistente", "GAP-009") in hallazgos(cu, d)
+    ch = CASOS["hlra_gamp4"]
+    d = copy.deepcopy(ch["documento"])
+    sec(d, "PROPÓSITO")["bloques"].append({"texto": "ver FC-09 y GAP-004"})
+    assert {("ref_inexistente", "FC-09"), ("ref_inexistente", "GAP-004")} <= hallazgos(ch, d)
+
+
+# ── 5. afirmaciones ──────────────────────────────────────────────────────────
+
+def test_frase_con_un_total_distinto_se_detecta():
+    c = CASOS["frs_gamp4"]
+    for viejo, nuevo, cod in (("5 requerimientos funcionales (4 funcionales + 1 de interfaz)", "6 requerimientos funcionales (5 funcionales + 1 de interfaz)", "total_frs"),
+                              ("= 5 URS", "= 6 URS", "total_urs"), ("3 de 5 URS", "5 de 5 URS", "frs_generados"), ("1:1.0", "1:2.0", "ratio_urs_frs")):
+        try:
+            d = reemplazar_en_doc(c["documento"], viejo, nuevo)
+        except AssertionError:
+            continue
+        assert cod in codigos(c, d), (viejo, cod, H.verificar(c, doc=d))
+    texto = json.dumps(c["documento"], ensure_ascii=False)
+    assert "funcionales +" in texto
+
+
+def test_afirmaciones_del_frs_una_por_una():
+    c = CASOS["frs_gamp4"]
+    extras = c["documento"]["document"]["extras"]["Total de FRS"]
+    m = re.fullmatch(r"(\d+) requerimientos funcionales \((\d+) funcionales \+ (\d+) de interfaz\)", extras)
+    d = copy.deepcopy(c["documento"])
+    d["document"]["extras"]["Total de FRS"] = f"{int(m.group(1)) + 1} requerimientos funcionales ({m.group(2)} funcionales + {m.group(3)} de interfaz)"
+    assert ("total_frs", "0") in hallazgos(c, d)
+    ref = sec(c["documento"], "REFERENCIA AL URS")["filas"]
+    for campo, patron, cod in (("Total URS de origen", r"= (\d+) URS", "total_urs"), ("FRS generados", r"; (\d+) de", "frs_generados")):
+        v = next(f["valor"] for f in ref if f["campo"] == campo)
+        d = copy.deepcopy(c["documento"])
+        for f in sec(d, "REFERENCIA AL URS")["filas"]:
+            if f["campo"] == campo:
+                f["valor"] = re.sub(patron, lambda mm: mm.group(0).replace(mm.group(1), str(int(mm.group(1)) + 1)), v)
+        assert cod in codigos(c, d), cod
+    d = copy.deepcopy(c["documento"])
+    for f in sec(d, "REFERENCIA AL URS")["filas"]:
+        if f["campo"] == "Ratio URS:FRS":
+            f["valor"] = "1:9.9"
+    assert "ratio_urs_frs" in codigos(c, d)
+    d = copy.deepcopy(c["documento"])
+    d["document"]["extras"]["Documento base (URS)"] = "URS-OTRO v9.9"
+    assert ("documento_base", "extras") in hallazgos(c, d)
+    d = reemplazar_en_doc(c["documento"], "fuera del alcance del URS de referencia", "fuera del alcance del URS de referencia")
+    m2 = re.search(r"(\d+) requisito\(s\) de usuario fuera", json.dumps(c["documento"], ensure_ascii=False))
+    d = reemplazar_en_doc(c["documento"], f"{m2.group(1)} requisito(s) de usuario fuera", f"{int(m2.group(1)) + 3} requisito(s) de usuario fuera")
+    assert "urs_fuera_de_alcance_total" in codigos(c, d)
+
+
+def test_afirmaciones_del_urs_y_del_hlra():
+    c = CASOS["urs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    d["document"]["extras"]["Total de requerimientos"] = re.sub(r"^\d+", lambda m: str(int(m.group(0)) + 1), d["document"]["extras"]["Total de requerimientos"])
+    assert "total_requerimientos" in codigos(c, d)
+    d = reemplazar_en_doc(c["documento"], "Mandatory (M):", "Mandatory (M): 9 |")
+    d = copy.deepcopy(c["documento"])
+    d["requirementsSummary"]["total"] += 1
+    assert ("resumen_distinto", "total") in hallazgos(c, d)
+    d = reemplazar_en_doc(c["documento"], "Los siguientes", "Los siguientes 40 y 2 —") if False else copy.deepcopy(c["documento"])
+    tfuera = next(s for s in d["secciones"] if s.get("alcanceRequisitos") == "fuera-del-alcance")
+    tfuera["intro"] = tfuera["intro"].replace("Los siguientes 1", "Los siguientes 4")
+    assert "filas_de_la_tabla" in codigos(c, d)
+    ch = CASOS["hlra_gamp4"]
+    d = reemplazar_en_doc(ch["documento"], "Se identificaron 1 brecha(s)", "Se identificaron 2 brecha(s)")
+    assert "brechas_total" in codigos(ch, d)
+    d = reemplazar_en_doc(ch["documento"], "queda categorizado como GAMP 4", "queda categorizado como GAMP 5")
+    assert "gamp_conclusion" in codigos(ch, d)
+
+
+# ── 6. calculos ──────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("nombre", ["hlra_gamp3", "hlra_gamp4", "hlra_gamp5"])
+def test_indice_y_nivel_del_hlra_recalculados(nombre):
+    c = CASOS[nombre]
+    d = copy.deepcopy(c["documento"])
+    next(s for s in d["secciones"] if s["tipo"] == "box-resultado-rai")["nivel"] = "ALTO"
+    assert ("iro_nivel", "box-resultado-rai") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    box = next(s for s in d["secciones"] if s["tipo"] == "box-resultado-rai")
+    box["calculo"] = re.sub(r"= \d+", "= 99", box["calculo"])
+    assert ("iro_indice", "box-resultado-rai") in hallazgos(c, d) and "iro_calculo" in codigos(c, d)
+    d = copy.deepcopy(c["documento"])
+    next(s for s in d["secciones"] if s["tipo"] == "formula-rai")["factores"][0]["valor"] += 1
+    assert ("iro_factores", "formula-rai") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    nivel = next(s for s in d["secciones"] if s["tipo"] == "box-resultado-rai")["nivel"]
+    d = reemplazar_en_doc(d, f"con nivel de riesgo {nivel}", "con nivel de riesgo BAJO" if nivel != "BAJO" else "con nivel de riesgo ALTO")
+    assert "iro_nivel_frase" in codigos(c, d)
+
+
+@pytest.mark.parametrize("nombre", ["hlra_gamp3", "hlra_gamp4", "hlra_gamp5"])
+def test_estados_de_documentos_y_triada_del_hlra(nombre):
+    c = CASOS[nombre]
+    d = copy.deepcopy(c["documento"])
+    filas_docs = next(s for s in d["secciones"] if s["tipo"] == "tabla-docs-aplicables")["filas"]
+    piq = next(f for f in filas_docs if f["documento"].startswith("PIQ"))
+    piq["estado"] = "Opcional"
+    assert {("estado_documento", "PIQ"), ("triada_inseparable", "PIQ")} <= hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    ipq = next(f for f in next(s for s in d["secciones"] if s["tipo"] == "tabla-docs-aplicables")["filas"] if f["documento"].startswith("IPQ"))
+    ipq["estado"] = "Obligatorio" if ipq["estado"] != "Obligatorio" else "No aplica"
+    assert ("triada_inseparable", "IPQ") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    t = sec(d, "Documentos de la Validación")
+    t["filas"].pop()
+    assert "documentos_de_la_validacion" in codigos(c, d)
+
+
+def test_herencia_del_frs_desde_el_urs_guardado():
+    c = CASOS["frs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    f = filas(d, "REQUERIMIENTOS FUNCIONALES")[0]
+    f[4]["text"] = "MEDIO"
+    assert ("herencia_criticidad", celda(f[0])) in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    f = filas(d, "REQUERIMIENTOS FUNCIONALES")[0]
+    f[3]["text"] = "D"
+    assert ("herencia_tipo", celda(f[0])) in hallazgos(c, d)
+    urs = copy.deepcopy(c["documentos"]["URS"])           # el URS guardado cambia (criticidad de URS-003): el FRS armado ya no hereda lo mismo
+    for s in urs["secciones"]:
+        for fila in s.get("filas") or []:
+            if isinstance(fila, list) and celda(fila[0]) == "URS-003":
+                fila[4]["text"] = "CRÍTICO"
+    assert any(h[0] == "herencia_criticidad" for h in hallazgos(c, documentos={"URS": urs}))
+    urs2 = copy.deepcopy(c["documentos"]["URS"])
+    for s in urs2["secciones"]:
+        for fila in s.get("filas") or []:
+            if isinstance(fila, list) and celda(fila[0]) == "URS-002":
+                fila[4]["text"] = "???"
+    assert ("urs_ilegible", "URS-002") in hallazgos(c, documentos={"URS": urs2})
+    assert ("fuente_ausente", "URS") in hallazgos(c, documentos={})
+
+
+def test_celdas_de_tipo_y_criticidad_del_urs():
+    c = CASOS["urs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    f = filas(d, "REQUERIMIENTOS FUNCIONALES")[0]
+    f[3]["text"] = "X"
+    assert ("celda_tipo_o_criticidad", celda(f[0])) in hallazgos(c, d)
+
+
+# ── 7. frases y normas ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("nombre", ["frs_gamp4", "urs_gamp4", "hlra_gamp4"])
+def test_frases_prohibidas_y_normas_fuera_del_catalogo(nombre):
+    c = CASOS[nombre]
+    for frase in ("Redactado con asistencia de IA.", "Este documento fue generado por IA", "Revisado por una persona.", "revisado y confirmado por una persona",
+                  "documento redactado por inteligencia artificial"):
+        d = copy.deepcopy(c["documento"])
+        sec(d, "PROPÓSITO")["bloques"].append({"texto": frase})
+        assert ("frase_prohibida", "1") in hallazgos(c, d), frase
+    for norma, cod in (("según ISO 9001", "norma_no_tabulada"), ("según 21 CFR Part 820", "norma_no_tabulada"), ("según ICH Q10", "norma_no_tabulada"),
+                       ("ANMAT 4159/2024", "norma_no_tabulada"), ("ANMAT Pto.99", "norma_punto_inexistente"), ("EU Annex 15", "norma_no_tabulada"),
+                       ("21 CFR 11.9999", "norma_punto_inexistente"), ("ANMAT Anexo 5", "norma_no_tabulada")):
+        d = copy.deepcopy(c["documento"])
+        sec(d, "PROPÓSITO")["bloques"].append({"texto": norma})
+        assert (cod, "1") in hallazgos(c, d), norma
+    d = copy.deepcopy(c["documento"])
+    d["document"]["normativeFramework"] += " | ISO 13485"
+    assert ("norma_no_tabulada", "0") in hallazgos(c, d)
+
+
+def test_una_norma_del_catalogo_no_es_hallazgo():
+    c = CASOS["frs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    sec(d, "PROPÓSITO")["bloques"].append({"texto": "según ANMAT 4159/2023 Anexo 6, 21 CFR Part 11 y 21 CFR 11.10, EU GMP Annex 11, ICH Q9(R1) y GAMP 5"})
+    assert H.verificar(c, doc=d) == []
+
+
+# ── 8. nada queda fuera en silencio ──────────────────────────────────────────
+
+def test_un_urs_en_alcance_sin_frs_ni_aviso_es_hallazgo():
+    c = CASOS["frs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    t = sec(d, "REQUERIMIENTOS FUNCIONALES")
+    k = next(i for i, f in enumerate(t["filas"]) if isinstance(f, list) and celda(f[0]) == "FRS-003")
+    del t["filas"][k]
+    hs = hallazgos(c, d)
+    assert ("urs_en_alcance_fuera_en_silencio", "URS-003") in hs and ("fila_ausente", "FRS-003") in hs
+    d = copy.deepcopy(c["documento"])
+    crit = sec(d, "CRITERIOS DE ACEPTACIÓN DEL FRS")
+    crit["filas"][0][2] = "Pendiente: 1 URS en alcance sin FRS (URS-001). Matriz de Trazabilidad URS↔FRS"
+    hs = hallazgos(c, d)
+    assert ("cobertura_declarada_falsa", "URS-001") in hs and "pendientes_total" in {a for a, _ in hs}
+
+
+def test_con_el_aviso_explicito_el_urs_sin_frs_pasa():
+    items = [i for i in H.tf.items_escenario() if "bloqueo de la cuenta" not in i["texto"]]
+    c = H.caso_frs(items)
+    assert H.verificar(c) == [], H.verificar(c)
+    assert "Pendiente:" in json.dumps(c["documento"], ensure_ascii=False)
+
+
+def test_conteos_de_hlra_y_gaps_del_urs_sin_exclusion():
+    c = CASOS["hlra_tres_brechas"]
+    d = copy.deepcopy(c["documento"])
+    k = next(i for i, s in enumerate(d["secciones"]) if s.get("tipo") == "tarjeta-gap")
+    del d["secciones"][k]
+    assert ("conteo_distinto", "brecha") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    t = sec(d, "FUNCIONES CRÍTICAS GxP")
+    t["filas"].pop()
+    assert ("conteo_distinto", "funcion") in hallazgos(c, d)
+    d = copy.deepcopy(c["documento"])
+    f = sec(d, "FUNCIONES CRÍTICAS GxP")["filas"][0]
+    f[3] = "Media" if f[3] != "Media" else "Alta"
+    assert ("funcion_criticidad", "FC-01") in hallazgos(c, d)
+    cu = CASOS["urs_con_nota_gap"]
+    d = copy.deepcopy(cu["documento"])
+    t = sec(d, "EXCLUSIONES EXPLÍCITAS")
+    t["filas"] = [f for f in t["filas"] if "GAP-002" not in json.dumps(f, ensure_ascii=False)]
+    assert ("gap_sin_exclusion", "GAP-002") in hallazgos(cu, d)
+
+
+# ── el recuento de frases con numero: cada frase nueva con un digito tiene que estar declarada ──────────────────
+
+@pytest.mark.parametrize("nombre", list(CASOS))
+def test_no_hay_frases_con_numero_sin_declarar_en_los_armadores(nombre):
+    c = CASOS[nombre]
+    textos = [i.get("texto") for i in c["items"] if isinstance(i, dict)] + [r.get("texto") for r in c.get("reqs", [])]
+    sin = av.numeros_sin_declarar(c["documento"], H.PERFILES[c["tipo"]].autoverificacion, textos + ["usuario1"], c["base"])
+    assert sin == [], sin
+
+
+def test_la_prueba_de_frases_sin_declarar_atrapa_una_frase_nueva():
+    c = CASOS["frs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    sec(d, "PROPÓSITO")["bloques"].append({"texto": "Se cubren 12 funciones adicionales."})
+    textos = [i.get("texto") for i in c["items"]]
+    assert av.numeros_sin_declarar(d, H.PERFILES["FRS"].autoverificacion, textos) == [(1, "Se cubren 12 funciones adicionales.")]
+
+
+# ── el enchufe del motor: las mismas comprobaciones como avisos ─────────────────────────────────────────────────
+
+def test_el_motor_las_publica_como_avisos_del_paquete():
+    ruta = os.path.join(os.path.dirname(os.path.dirname(AQUI)), "analytics-service")
+    sys.path.insert(0, ruta)
+    from app import motor
+    c = CASOS["frs_gamp4"]
+    d = reemplazar_en_doc(c["documento"], "6.2 Accesos", "7.2 Accesos")
+    estado, r = motor.responder("POST", "/analyze", {"projectId": "p", "documents": {"FRS": d, "URS": c["documentos"]["URS"]}})
+    assert estado == 200
+    tipos = {h["tipo"] for h in r["coherenciaPaquete"]["hallazgos"]}
+    assert "autoverificacion_subtitulo_otra_seccion" in tipos
+    estado, r = motor.responder("POST", "/analyze", {"projectId": "p", "documents": {"FRS": c["documento"], "URS": c["documentos"]["URS"]}})
+    codigo = c["documento"]["document"]["code"]
+    assert not [h for h in r["coherenciaPaquete"]["hallazgos"] if h["tipo"].startswith("autoverificacion_") and codigo in h["documentos"]]
+
+
+def test_hlra_con_gampi_modificada_de_punta_a_punta_pasa_la_autoverificacion():
+    """Abstencion de Gampi + «Modificar»: fuentes -> paquete -> documento armado -> autoverificacion, sin hallazgos y con el texto fijo."""
+    from _hlra_helper import mundo_hlra_ok, P
+    from agentes import redactor_hlra_documento as hdo, redactor_hlra_fuentes as fh
+    import test_redactor_hlra_documento as th
+    m = mundo_hlra_ok()
+    m.con.execute("DELETE FROM agent_runs")
+    m.gampi(decision="modificada", categoria=None, final="4", resultado="requiere_humano", respuestas={"Q1": "sin_dato"})
+    r = fh.reunir(m.db, P, {})
+    assert r["ok"] is True
+    conf = th.conf()
+    items = th.items_base(1)
+    a = hdo.armar(items, r["paquete"], inventario={}, base=None, meta={"fecha": "Diciembre 2026", "autor": "usuario1", "anio": 2026},
+                  confirmaciones=conf, propuesta=th.PROPUESTA)
+    c = {"tipo": "HLRA", "documento": a["documento"], "paquete": r["paquete"], "inventario": {}, "base": None, "items": items, "ids": a["ids"],
+         "documentos": {}, "confirmaciones": conf}
+    assert H.verificar(c) == []
+    assert "definida por el responsable de la validación; el árbol de decisión no fue concluyente" in json.dumps(a["documento"], ensure_ascii=False)

@@ -23,6 +23,35 @@ export function idsDeBloqueos(lista) {
   return vistos;
 }
 
+// Autoverificación del servidor: códigos cerrados -> frase legible. Un código que no está acá sale como «inconsistencia» sin repetir el código.
+const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
+  seccion_tipo_desconocido: 'una sección con un tipo que el documento no dibuja', tabla_fila_celdas: 'una fila de tabla con celdas de más o de menos',
+  tabla_widths: 'anchos de tabla que no coinciden con las columnas', celda_invalida: 'una celda vacía o sin texto', texto_basura: 'un texto roto («undefined», «None» o similar)',
+  numeracion_salto: 'secciones numeradas con un salto', subtitulo_otra_seccion: 'un subtítulo «N.M» bajo otra sección', subtitulo_orden: 'subtítulos «N.M» fuera de orden',
+  subtitulo_sin_numero: 'un subtítulo sin su número', marca_sin_resolver: 'una marca interna sin reemplazar', mencion_seccion_inexistente: 'una mención a una sección que no existe',
+  mencion_seccion_otro_titulo: 'una mención a una sección que tiene otro título', mencion_externa_inexistente: 'una mención a una sección de otro documento que no existe',
+  id_formato: 'un identificador con formato incorrecto', id_duplicado: 'un identificador repetido', id_secuencia: 'identificadores que saltan un número',
+  id_preexistente: 'un identificador que ya existía en el proyecto', id_asignado_ausente: 'un identificador asignado que no figura en el documento',
+  id_sin_item: 'un identificador del documento que no corresponde a ningún elemento', inventario_invalido: 'el inventario de identificadores del proyecto no es válido',
+  ref_inexistente: 'una referencia a un identificador que no existe', urs_fuera_de_alcance: 'una referencia a un URS fuera de alcance',
+  norma_no_tabulada: 'una norma que no está en el catálogo normativo', norma_punto_inexistente: 'un punto de norma que el catálogo no tiene',
+  frase_prohibida: 'una frase que no puede ir en el documento', fila_previa_alterada: 'una fila previa del documento que cambió',
+  herencia_tipo: 'un tipo (M/D) distinto del que hereda de sus URS', herencia_criticidad: 'una criticidad distinta de la que hereda de sus URS',
+  urs_en_alcance_fuera_en_silencio: 'un URS en alcance que quedó sin requisito y sin aviso', cobertura_declarada_falsa: 'una cobertura declarada que no es cierta',
+  fila_ausente: 'un elemento aceptado que no figura en el documento', conteo_distinto: 'una cantidad de elementos que no coincide con lo aceptado',
+  iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
+  gamp_distinto: 'una categoría GAMP distinta de la del proyecto', estado_documento: 'el estado de un documento de la validación no corresponde a la categoría',
+  triada_inseparable: 'una tríada de documentos con estados distintos', funcion_criticidad: 'una criticidad de función distinta de la confirmada',
+  gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse'
+});
+export function textoHallazgoAutoverificacion(h) {
+  if (!h || typeof h !== 'object' || typeof h.codigo !== 'string') return '';
+  let t = Object.hasOwn(HALLAZGOS_AUTOVERIFICACION, h.codigo) ? HALLAZGOS_AUTOVERIFICACION[h.codigo]
+    : /^(?:afirmacion_|total_|resumen_|frs_generados|ratio_|pendientes_|interfaces_|brechas_|iro_|filas_de_|documento_base|celda_)/.test(h.codigo) ? 'una cifra o dato que no coincide con el recuento real' : 'una inconsistencia';
+  if (typeof h.donde === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}$/.test(h.donde) && h.donde !== '0') t += ' (' + (/^\d+(?:\.\d+)?$/.test(h.donde) ? 'sección ' : '') + h.donde + ')';
+  return t;
+}
+
 const ESTADOS = {
   en_cola: ['En cola', 'neutro'], en_curso: ['Redactando', 'atencion'], listo: ['Listo para revisar', 'bien'], parcial: ['A medias', 'atencion'],
   tope: ['Frenado por el tope de gasto', 'atencion'], error: ['Con error', 'error'], cancelado: ['Cancelado', 'neutro']
@@ -593,6 +622,7 @@ const ERRORES = (doc, u) => ({
   motor_no_disponible: 'El motor de análisis no está disponible: no se guardó nada. Probá de nuevo en un momento.',
   sin_requisitos: 'No hay ningún elemento aceptado para guardar.',
   documento_invalido: 'No se pudo armar el documento con lo aceptado.',
+  autoverificacion: 'El sistema encontró una inconsistencia en el ' + doc + ' armado y no lo guardó. Nada se escribió.',
   firmas_sin_dato: 'No se pudo confirmar con Omega si el ' + doc + ' está aprobado. No se guardó; probá de nuevo en unos minutos.',
   proyecto_cerrado: 'El proyecto está cerrado: ya no se redactan documentos.',
   documento_firmado: 'El ' + doc + ' ya está firmado o aprobado: no se puede volver a redactar.',
@@ -679,6 +709,9 @@ export function mensajeDeErrorApi(e, tipo, camposItem, camposDoc) {
   } else if (reason === 'bloqueos_de_coherencia') {
     const ids = idsDeBloqueos(d.blockingIssues);
     if (ids.length) m += ' Hallazgos del motor: ' + ids.join(', ') + '.';
+  } else if (reason === 'autoverificacion') {
+    const lista = [...new Set((Array.isArray(d.hallazgos) ? d.hallazgos : []).slice(0, 40).map(textoHallazgoAutoverificacion).filter(Boolean))];
+    if (lista.length) m += ' Encontró: ' + lista.slice(0, 8).join('; ') + (lista.length > 8 ? '; y ' + (lista.length - 8) + ' más' : '') + '.';
   } else if (reason === 'total_distinto' && Number.isInteger(d.total)) {
     m += ' Ahora son ' + d.total + '.';
   } else if (reason === 'estimado_cambio' && d.estimado && typeof d.estimado.maximo_usd === 'number') {

@@ -1,0 +1,125 @@
+"""Autoverificacion del URS: lo que este tipo declara a la base comun (redactor_base_autoverificar). Recuenta desde las tablas del documento
+final (no desde `requirementsSummary` ni con las funciones del armador) y lee el HLRA GUARDADO para las brechas."""
+import re
+
+from .redactor_base_autoverificar import Afirmacion, Declaracion, generico
+
+T_FUNC, T_NF, T_EXCL = "REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS NO FUNCIONALES", "EXCLUSIONES EXPLÍCITAS"
+_RE_ID = re.compile(r"URS(?:-NF)?-\d{3,4}")
+_CRIT = {"critico": "CRITICO", "critica": "CRITICO", "alto": "ALTO", "alta": "ALTO", "medio": "MEDIO", "media": "MEDIO"}
+
+
+def filas_req(ctx):
+    """[(id, fila, fuera, seccion)] de las filas de requisitos (primera celda con id URS) de las tablas del documento."""
+    g = generico()
+    cache = ctx.get("_filas_urs")
+    if cache is not None:
+        return cache
+    out = []
+    for s, cont, _n in g._ubicaciones(ctx["doc"]):
+        if isinstance(s, dict) and s.get("tipo") == "tabla":
+            fuera = g._norm(s.get("alcanceRequisitos")) == "fuera-del-alcance"
+            for f in s.get("filas") or []:
+                if isinstance(f, list) and f and _RE_ID.fullmatch(g._texto_celda(f[0]).upper()):
+                    out.append((g._texto_celda(f[0]).upper(), f, fuera, s))
+    ctx["_filas_urs"] = out
+    return out
+
+
+def recuento(ctx) -> dict:
+    g = generico()
+    r = {"fun": 0, "nf": 0, "fuera": 0, "M": 0, "D": 0, "CRITICO": 0, "ALTO": 0, "MEDIO": 0}
+    for ident, f, fuera, _s in filas_req(ctx):
+        if fuera:
+            r["fuera"] += 1
+            continue
+        r["nf" if ident.startswith("URS-NF-") else "fun"] += 1
+        t = g._texto_celda(f[3]).upper() if len(f) > 3 else ""
+        r["M"] += t == "M"
+        r["D"] += t == "D"
+        c = _CRIT.get(g._norm(g._texto_celda(f[4]))) if len(f) > 4 else None
+        if c:
+            r[c] += 1
+    r["total"] = r["fun"] + r["nf"]
+    return r
+
+
+def _filas_de_la_seccion(sec):
+    return sum(1 for f in sec.get("filas") or [] if isinstance(f, list))
+
+
+def calculos(ctx):
+    out, g, r = [], generico(), recuento(ctx)
+    res = ctx["doc"].get("requirementsSummary") or {}
+    esperado = {"total": r["total"], "functional": r["fun"], "nonFunctional": r["nf"], "mandatory": r["M"], "desirable": r["D"],
+                "critical": r["CRITICO"], "high": r["ALTO"], "medium": r["MEDIO"], "outOfScope": r["fuera"], "identified": r["total"] + r["fuera"]}
+    for k, v in esperado.items():
+        if res.get(k) != v:
+            out.append(("resumen_distinto", k))
+    ids_f = sorted(i for i, _f, fuera, _s in filas_req(ctx) if not fuera and not i.startswith("URS-NF-"))
+    if sorted(res.get("functionalIds") or []) != ids_f:
+        out.append(("resumen_distinto", "functionalIds"))
+    for ident, f, _fuera, _s in filas_req(ctx):
+        if len(f) < 5 or g._texto_celda(f[3]).upper() not in ("M", "D") or g._norm(g._texto_celda(f[4])) not in _CRIT:
+            out.append(("celda_tipo_o_criticidad", ident))
+        if not g._texto_celda(f[1]) or not g._texto_celda(f[2]):
+            out.append(("fila_sin_fuente_o_texto", ident))
+    # el resumen estadistico: los modulos suman el total
+    for s, cont, _n in g._ubicaciones(ctx["doc"]):
+        if isinstance(s, dict) and g._norm(s.get("titulo")) == g._norm("RESUMEN ESTADÍSTICO DE REQUERIMIENTOS"):
+            textos = list(g._cadenas(s.get("filas")))
+            modulos = [int(m.group(1)) for t in textos for m in [re.fullmatch(r"(?!TOTAL|CR|ALTO|MEDIO|Mandatory|Desirable|Total|No funcionales).+?: (\d+)", t)] if m]
+            if modulos and sum(modulos) != r["total"]:
+                out.append(("resumen_distinto", "modulos"))
+    return out
+
+
+def _gaps_guardados(ctx):
+    h = (ctx["documentos"] or {}).get("HLRA")
+    return [s["id"] for s in (h.get("secciones") if isinstance(h, dict) else None) or []
+            if isinstance(s, dict) and s.get("tipo") == "tarjeta-gap" and isinstance(s.get("id"), str)]
+
+
+def completitud(ctx):
+    out, g = [], generico()
+    ids_fila = {i for i, _f, _x, _s in filas_req(ctx)}
+    for ident in ctx["ids"].values():
+        if ident.upper() not in ids_fila:
+            out.append(("fila_ausente", ident))
+    if ctx["base"] is None:
+        for s, _c, _n in g._ubicaciones(ctx["doc"]):
+            if isinstance(s, dict) and g._norm(s.get("titulo")) == g._norm(T_EXCL):
+                citados = {m for t in g._cadenas(s.get("filas")) for m in re.findall(r"GAP-\d{3,4}", t)}
+                out += [("gap_sin_exclusion", gid) for gid in _gaps_guardados(ctx) if gid not in citados]
+    fuera_items = sum(1 for i in ctx["items"] if i.get("estado") == "fuera_alcance")
+    if ctx["base"] is None and fuera_items != recuento(ctx)["fuera"]:
+        out.append(("conteo_distinto", "fuera_alcance"))
+    return out
+
+
+def _por_seccion(ctx, sec):
+    return sum(1 for _i, f, _x, s in filas_req(ctx) if s is sec)
+
+
+AFIRMACIONES = (
+    Afirmacion("total_requerimientos",
+               r"^(\d+) requerimientos \((\d+) Funcionales \+ (\d+) No Funcionales\)(?:; (\d+) fuera del alcance de esta versión)?$",
+               lambda ctx, s: (recuento(ctx)["total"], recuento(ctx)["fun"], recuento(ctx)["nf"], recuento(ctx)["fuera"] or None)),
+    Afirmacion("filas_de_la_tabla", r"^Los siguientes (\d+) requisitos se (?:retiran del alcance|agregan fuera del alcance)",
+               lambda ctx, s: (_filas_de_la_seccion(s),)),
+    Afirmacion("resumen_mandatory", r"^Mandatory \(M\): (\d+)$", lambda ctx, s: (recuento(ctx)["M"],)),
+    Afirmacion("resumen_desirable", r"^Desirable \(D\): (\d+)$", lambda ctx, s: (recuento(ctx)["D"],)),
+    Afirmacion("resumen_funcionales", r"^Total funcionales: (\d+)$", lambda ctx, s: (recuento(ctx)["fun"],)),
+    Afirmacion("resumen_no_funcionales", r"^No funcionales: (\d+) \(NF\)$", lambda ctx, s: (recuento(ctx)["nf"],)),
+    Afirmacion("resumen_total", r"^TOTAL: (\d+) URS$", lambda ctx, s: (recuento(ctx)["total"],)),
+    Afirmacion("resumen_critico", r"^CRÍTICO: (\d+)$", lambda ctx, s: (recuento(ctx)["CRITICO"],)),
+    Afirmacion("resumen_alto", r"^ALTO: (\d+)$", lambda ctx, s: (recuento(ctx)["ALTO"],)),
+    Afirmacion("resumen_medio", r"^MEDIO: (\d+)$", lambda ctx, s: (recuento(ctx)["MEDIO"],)),
+)
+
+DECLARACION = Declaracion(
+    prefijos=(("URS", None), ("URS-NF", None)),
+    refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
+    afirmaciones=AFIRMACIONES, calculos=(calculos,), completitud=(completitud,),
+    menciones=((r"\bsección (\d+)", T_FUNC),),
+    ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))

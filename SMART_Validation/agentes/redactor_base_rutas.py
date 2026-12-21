@@ -87,6 +87,7 @@ MENSAJES_GUARDAR = {
     "motor_no_disponible": "El motor de análisis no está disponible: no se guardó nada. Probá de nuevo en un momento.",
     "sin_requisitos": "No hay ningún elemento aceptado para guardar.",
     "documento_invalido": "No se pudo armar el documento con lo aceptado.",
+    "autoverificacion": "El sistema encontró una inconsistencia en el {doc} armado y no lo guardó. Nada se escribió.",
     "firmas_sin_dato": "No se pudo confirmar con Omega si el {doc} está aprobado. No se guardó; probá de nuevo en unos minutos.",
     "error_escritura": "No se pudo guardar el {doc}.",
 }

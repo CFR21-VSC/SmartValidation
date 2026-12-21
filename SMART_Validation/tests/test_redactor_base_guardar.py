@@ -23,7 +23,8 @@ SIN_DIF = {"CRITICO": [], "MAYOR": [], "MENOR": []}
 
 
 def _armar(items, paquete, *, inventario, base, meta, confirmaciones):
-    return {"documento": {"docType": "HLRA", "n": len(items), "confirmaciones": confirmaciones},
+    return {"documento": {"type": "HLRA", "n": len(items), "confirmaciones": confirmaciones,
+                          "secciones": [{"tipo": "texto", "titulo": "PROPÓSITO", "bloques": [{"texto": "Texto fijo."}]}]},
             "ids": {f["id"]: f"HLRA-{i + 1:03d}" for i, f in enumerate(items)}}
 
 
@@ -191,3 +192,46 @@ def test_revisiones_helpers():
     assert rv.a_guardar({"URS": rev(3), "VP": None, "X": {"ambiguo": True}}) == {"URS": 3, "VP": None, "X": None}
     assert rv.desactualizados({"URS": 3}, {"URS": rev(3)}) == []
     assert rv.desactualizados({"URS": 3}, {"URS": rev(4, "approved")}) == [{"documento": "URS", "rev_leida": 3, "rev_actual": 4}]
+
+
+# ── autoverificacion obligatoria antes de guardar ───────────────────────────────────────────────────────────────
+
+class _Decl:
+    """Declaracion minima: un calculo que siempre encuentra algo (lo que sea que el perfil declare entra como hallazgo)."""
+    prefijos, refs, afirmaciones, completitud, menciones, ignorables = (), {}, (), (), (), ()
+
+    def __init__(self, calculo):
+        self.calculos = (calculo,)
+
+
+def test_si_la_autoverificacion_encuentra_algo_no_se_guarda_nada_y_se_audita_sin_texto_libre(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = dataclasses.replace(PERFIL, autoverificacion=_Decl(lambda ctx: [("total_frs", "FRS-001"), ("herencia_tipo", "FRS-002"), ("id_secuencia", "TEXTO LIBRE DEL CLIENTE")]))
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil)
+    assert r["ok"] is False and r["status"] == 422 and r["reason"] == "autoverificacion"
+    assert r["total_hallazgos"] == 5                                                       # los 3 de arriba y los 2 ids que el armador de mentira asigna sin escribirlos
+    assert {"codigo": "total_frs", "donde": "FRS-001"} in r["hallazgos"] and {"codigo": "herencia_tipo", "donde": "FRS-002"} in r["hallazgos"]
+    assert {"codigo": "id_secuencia", "donde": "0"} in r["hallazgos"]                  # un `donde` que no es id ni numero no sale
+    assert m.escrito == [] and m.llamadas_pack == 1                                      # nada escrito y ni siquiera el segundo pack
+    assert ba.obtener(db, "P1", tid)["guardado_en"] is None                              # el trabajo sigue sin guardar: la revision no sube
+    assert len(m.eventos) == 1 and m.eventos[0][2] == "redactor_urs_autoverificacion"
+    texto = m.eventos[0][4]
+    assert "total_frs x1" in texto and "TEXTO LIBRE" not in texto and "FRS-001" not in texto
+    assert {h["codigo"] for h in r["hallazgos"]} >= {"id_asignado_ausente"}
+
+
+def test_una_falla_de_la_propia_verificacion_tampoco_guarda(db):
+    def roto(ctx):
+        raise RuntimeError("TEXTO LIBRE")
+    tid = listo(db, revisiones={"URS": 3})
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=dataclasses.replace(PERFIL, autoverificacion=_Decl(roto)))
+    assert r["reason"] == "autoverificacion" and r["hallazgos"] == [{"codigo": "autoverificacion_fallo", "donde": "0"}] and m.escrito == []
+
+
+def test_un_documento_sin_secciones_no_se_guarda(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = dataclasses.replace(PERFIL, armar=lambda items, paquete, **kw: {"documento": {"docType": "HLRA"}, "ids": {}})
+    m = Mundo(arriba=rev(3))
+    assert m.guardar(db, tid, perfil=perfil)["reason"] == "autoverificacion" and m.escrito == []

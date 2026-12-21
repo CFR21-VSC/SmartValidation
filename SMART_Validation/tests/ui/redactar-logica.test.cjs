@@ -47,6 +47,14 @@ const UI = path.join(RAIZ, 'ui');
     for (const c of ['codigo_inventado', '<img src=x onerror=1>', '__proto__', undefined, 7]) {
       const t = L.textoFaltante(c, 'HLRA'); assert.ok(t.length > 10 && !t.includes('codigo_inventado') && !t.includes('<')); }
   });
+  caso('la autoverificación del servidor dice que hubo una inconsistencia y lista códigos legibles, nunca el código ni texto libre', () => {
+    const m = L.mensajeDeErrorApi({ estado: 422, datos: { reason: 'autoverificacion', hallazgos: [{ codigo: 'id_secuencia', donde: 'FRS-004' }, { codigo: 'subtitulo_otra_seccion', donde: '7.2' },
+      { codigo: 'total_frs', donde: '0' }, { codigo: '<img src=x>', donde: 'x y <b>' }, { codigo: 'codigo_raro', donde: 'hola mundo' }] } }, 'FRS');
+    assert.ok(/encontró una inconsistencia/.test(m) && /no lo guardó/.test(m), m);
+    assert.ok(/identificadores que saltan un número \(FRS-004\)/.test(m) && /subtítulo «N.M» bajo otra sección \(sección 7.2\)/.test(m) && /cifra o dato que no coincide/.test(m), m);
+    assert.ok(!/id_secuencia|total_frs|codigo_raro|<img|hola mundo/.test(m), m);
+    assert.ok(/inconsistencia en el FRS armado/.test(L.mensajeDeError('autoverificacion', null, 'FRS')));
+  });
   caso('los tres faltantes de Gampi dicen cosas distintas y ninguno manda a aceptar lo imposible', () => {
     const t = ['gampi_sin_corrida_aceptada', 'gampi_sin_decidir', 'gampi_categoria_cambio'].map((c) => L.textoFaltante(c, 'HLRA'));
     assert.strictEqual(new Set(t).size, 3);

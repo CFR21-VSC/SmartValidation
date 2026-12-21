@@ -1,0 +1,241 @@
+"""Redactores: autoverificacion determinista y obligatoria del documento armado, antes de guardarlo (comun a todos los perfiles).
+
+Se llama desde redactor_base_guardar despues de `armar` y antes de escribir. Recalcula todo desde el documento FINAL y desde las
+fuentes (el paquete y los documentos guardados del proyecto); no reutiliza las funciones con que el armador calculo cada dato. Si
+encuentra algo, el documento NO se guarda: la ruta responde 422 `autoverificacion` con una lista de {codigo, donde}. `donde` es un id,
+un numero de seccion o «seccion N fila K»: nunca texto del documento.
+
+Comprobaciones: (1) estructura, (2) numeracion y menciones, (3) ids con formato, sin duplicados, en secuencia desde el inventario y sin
+chocar con los que ya existian, (4) referencias a ids que existen (y estan en alcance si el perfil lo declara), (5) afirmaciones con un
+numero comparadas con el recuento real, (6) calculos y herencias, (7) frases prohibidas y normas fuera del catalogo, (8) nada de lo que esta
+en alcance queda fuera en silencio. Lo especifico de cada tipo lo aporta el perfil como datos (`Declaracion`), sin ramas por tipo aca.
+
+Las comprobaciones genericas viven en analytics-service/app/autoverificacion.py (funciones puras que tambien usa el analisis del motor).
+"""
+import importlib
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+from . import redactor_hlra_documento as _hd
+
+MAX_HALLAZGOS = 60
+_RE_ID = re.compile(r"(?<![A-Za-z0-9])((?:URS-NF|URS|FRS-IF|FRS|RA|TC-IQ|TC-OQ|TC-PQ|COMP|FC|GAP)-\d{2,4})(?![A-Za-z0-9])")
+
+
+def generico():
+    """El modulo de comprobaciones genericas del motor, cargado como lo hace el HLRA con riesgo.py (una sola vez)."""
+    _hd._motor()
+    return importlib.import_module("smart_motor_hlra.autoverificacion")
+
+
+def riesgo():
+    _hd._motor()
+    return importlib.import_module("smart_motor_hlra.riesgo")
+
+
+@dataclass(frozen=True)
+class Afirmacion:
+    """Una frase con numeros que el armador escribe. `patron`: regex cuyos grupos son lo que la frase afirma; `recuento(ctx, seccion)`:
+    la tupla con lo que de verdad hay (mismo orden que los grupos; un grupo opcional ausente es None). Se compara texto contra texto."""
+    codigo: str
+    patron: str
+    recuento: Callable
+
+
+@dataclass(frozen=True)
+class Declaracion:
+    """Lo que un tipo de documento aporta a la autoverificacion."""
+    prefijos: tuple = ()            # ids que el documento crea: (prefijo, inicio|None). None = desde nextId del inventario
+    refs: dict = field(default_factory=dict)       # familia de id citable -> tipo de documento guardado donde se define (None = en este mismo)
+    afirmaciones: tuple = ()        # tuple[Afirmacion]
+    calculos: tuple = ()            # callables ctx -> [(codigo, donde)]: valores derivados recalculados
+    completitud: tuple = ()         # callables ctx -> [(codigo, donde)]: nada en alcance queda fuera en silencio
+    menciones: tuple = ()           # ((regex con un grupo numerico, titulo esperado de la seccion),) para «seccion N» de un texto fijo
+    ignorables: tuple = ()          # regex de textos fijos con digitos que NO son afirmaciones (solo para la prueba de «frases sin declarar»)
+
+
+def _h(codigo, donde):
+    return {"codigo": codigo, "donde": str(donde)}
+
+
+def _num(ident: str) -> int:
+    return int(ident.rsplit("-", 1)[1])
+
+
+def ids_de_familia(doc: dict, familia: str) -> list:
+    """Ids DEFINIDOS por el documento (primera celda de las tablas, `id` de las tarjetas) de una familia (URS / URS-NF / FRS / FRS-IF / FC / GAP)."""
+    g = generico()
+    return [i.upper() for i, _c, _k in g.ids_definidos(doc) if g.familia_de(i.upper()) == familia]
+
+
+def _secuencia(decl_prefijo, nuevos: list, inventario: dict) -> list:
+    prefijo, inicio = decl_prefijo
+    out = []
+    ent = (inventario or {}).get(prefijo) if isinstance(inventario, dict) else None
+    existentes = {_num(x) for x in (ent or {}).get("existing") or [] if isinstance(x, str) and re.fullmatch(r"[A-Z-]+-\d+", x)}
+    if inicio is None:
+        nxt = (ent or {}).get("nextId")
+        m = re.fullmatch(re.escape(prefijo) + r"-(\d{1,5})", nxt if isinstance(nxt, str) else "")
+        if not m:
+            return [_h("inventario_invalido", prefijo)]
+        n = int(m.group(1))
+    else:
+        n, existentes = inicio, set()
+    for ident in sorted(nuevos, key=_num):
+        while n in existentes:
+            n += 1
+        if _num(ident) != n:
+            out.append(_h("id_secuencia", ident))
+            break
+        n += 1
+    return out
+
+
+def _ids_citados_con_donde(g, doc):
+    return g.ids_citados(doc)
+
+
+def autoverificar(perfil, documento, *, paquete=None, inventario=None, base=None, items=None, ids=None, documentos=None,
+                  confirmaciones=None) -> list:
+    """Lista de {"codigo", "donde"} (vacia si el documento esta bien). Nunca lanza: una falla de la propia verificacion es un hallazgo
+    `autoverificacion_fallo` (se frena el guardado: ante la duda no se escribe)."""
+    decl = getattr(perfil, "autoverificacion", None)
+    try:
+        return _autoverificar(decl, documento, paquete or {}, inventario or {}, base, items or [], ids or {}, documentos or {}, confirmaciones or {})
+    except Exception as e:      # noqa: BLE001
+        print(f"[REDACTOR] la autoverificacion fallo ({type(e).__name__})")
+        return [_h("autoverificacion_fallo", "0")]
+
+
+def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos, confirmaciones) -> list:
+    g = generico()
+    ctx = {"doc": doc, "paquete": paquete, "inventario": inventario, "base": base, "items": items, "ids": ids, "documentos": documentos,
+           "confirmaciones": confirmaciones, "g": g}
+    out = []
+    # genericas (1, 2, 3 formato, 7); lo que el documento base ya traia no se le imputa a este armado
+    ajenos = {k: v for k, v in documentos.items() if isinstance(v, dict)}
+    previos = {(h["codigo"], h["donde"]) for h in g.verificar_documento(base, documentos=ajenos)} if isinstance(base, dict) else set()
+    out += [h for h in g.verificar_documento(doc, documentos=ajenos) if (h["codigo"], h["donde"]) not in previos]
+    if decl is None:
+        return out[:MAX_HALLAZGOS]
+    definidos = {i.upper() for i, _c, _k in g.ids_definidos(doc)}
+    previos_ids = {i.upper() for i, _c, _k in g.ids_definidos(base)} if isinstance(base, dict) else set()
+    # 3. ids: duplicados en todo el documento, secuencia desde el inventario, sin chocar con los existentes
+    for pref in decl.prefijos:
+        fam = pref[0]
+        todos = ids_de_familia(doc, fam)
+        previos_f = [i.upper() for i, _c, _k in g.ids_definidos(base)] if isinstance(base, dict) else []
+        for ident in sorted({x for x in todos if todos.count(x) > 1 and todos.count(x) > previos_f.count(x)}):
+            out.append(_h("id_duplicado", ident))
+        nuevos = sorted({x for x in todos if x not in previos_ids}, key=_num)
+        existentes = {x.upper() for x in ((inventario.get(fam) or {}).get("existing") or []) if isinstance(x, str)} - previos_ids
+        for ident in nuevos:
+            if ident in existentes:
+                out.append(_h("id_preexistente", ident))
+        out += _secuencia(pref, [x for x in nuevos if x not in existentes], inventario)
+    asignados = {v.upper() for v in ids.values() if isinstance(v, str)}
+    for ident in sorted(asignados - definidos):
+        out.append(_h("id_asignado_ausente", ident))
+    familias_nuevas = {p[0] for p in decl.prefijos}
+    for ident in sorted(x for x in definidos - previos_ids if g.familia_de(x) in familias_nuevas and x not in asignados and not isinstance(base, dict)):
+        out.append(_h("id_sin_item", ident))
+    # 4. referencias
+    out += _referencias(decl, ctx, definidos)
+    # 2. menciones con titulo (solo en un documento nuevo: el texto de un base no es de este armado)
+    if base is None:
+        titulos = g.titulos_numerados(doc)
+        for patron, titulo in decl.menciones:
+            for sec, cont, _n in g._con_portada(doc):
+                for t in g._cadenas(sec):
+                    for m in re.finditer(patron, t):
+                        n = int(m.group(1))
+                        if g._norm(titulos.get(n)) != g._norm(titulo):
+                            out.append(_h("mencion_seccion_otro_titulo", f"{cont} -> {n}"))
+    # 5. afirmaciones
+    for a in decl.afirmaciones:
+        rx = re.compile(a.patron)
+        for sec, cont, _n in g._con_portada(doc):
+            for t in g._cadenas(sec):
+                for m in rx.finditer(t):
+                    esperado = tuple(None if v is None else str(v) for v in a.recuento(ctx, sec))
+                    if tuple(m.groups()) != esperado:
+                        out.append(_h(a.codigo, cont))
+    # 6 y 8. calculos y completitud que declara el perfil; lo previo de un documento base queda intacto
+    for fn in tuple(decl.calculos) + tuple(decl.completitud):
+        out += [_h(c, d) for c, d in fn(ctx)]
+    if isinstance(base, dict):
+        out += _base_intacta(g, base, doc)
+    vistos, unicos = set(), []
+    for h in out:
+        k = (h["codigo"], h["donde"])
+        if k not in vistos:
+            vistos.add(k)
+            unicos.append(h)
+    return unicos[:MAX_HALLAZGOS]
+
+
+def _referencias(decl, ctx, definidos) -> list:
+    g, doc, documentos = ctx["g"], ctx["doc"], ctx["documentos"]
+    out, vistos = [], set()
+    universos = {}
+    for fam, tipo in decl.refs.items():
+        if tipo is None:
+            universos[fam] = set(definidos)
+        else:
+            guardado = documentos.get(tipo)
+            universos[fam] = definidos | ({i.upper() for i, _c, _k in g.ids_definidos(guardado)} if isinstance(guardado, dict) else set())
+    for ident, cont in g.ids_citados(doc):
+        fam = g.familia_de(ident)
+        if fam in universos and ident not in universos[fam] and ident not in vistos:
+            vistos.add(ident)
+            out.append(_h("ref_inexistente", ident))
+    return out
+
+
+def _base_intacta(g, base: dict, doc: dict) -> list:
+    """Todo id que ya estaba en el documento base sigue con su fila exacta."""
+    def filas(d):
+        r = {}
+        for s in d.get("secciones") or []:
+            if isinstance(s, dict):
+                for f in s.get("filas") or []:
+                    if isinstance(f, list) and f and g._RE_PARECE_ID.match(g._texto_celda(f[0])):
+                        r[g._texto_celda(f[0]).upper()] = f
+        return r
+    antes, despues = filas(base), filas(doc)
+    return [_h("fila_previa_alterada", i) for i, f in antes.items() if despues.get(i) != f]
+
+
+# ── apoyo para las pruebas: numeros de los textos fijos que ninguna afirmacion declara ──────────────────────────
+
+_RE_NEUTRO = [re.compile(p) for p in (
+    r"\b4159/\d{4}\b",
+    r"(?<![A-Za-z0-9])(?:URS-NF|URS|FRS-IF|FRS|RA|TC-IQ|TC-OQ|TC-PQ|COMP|FC|GAP)-\d{2,4}", r"\b\d+\.\d+\b", r"§\s*\d+", r"\bv\d+(?:\.\d+)*",
+    r"GAMP\s*\d", r"\b(?:19|20)\d{2}\b", r"\b4159/\d{4}\b", r"\b21 CFR\b|\bPart 11\b|\bAnnex 11\b|\bICH Q9\b|\bR1\b", r"\d+\.ª|\d+da\b", r"#[0-9A-Fa-f]{6}",
+    r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d{2,4}\b", r"\bv\d+\b", r"[Ss]ección \d+", r"\bPto\.\s*\d+", r"Anexo \d+", r"pág\. \d+", r"§\s*\d+(?:\.\d+)*", r"\bP\d+\b", r"\bQ\d+\b", r"\bPage \d+", r"^\d{1,2}$", r"\bOQ\b|\bIQ\b|\bPQ\b")]
+
+
+def numeros_sin_declarar(doc: dict, decl: Declaracion, textos_usuario: Optional[list] = None, base: Optional[dict] = None) -> list:
+    """[(seccion, texto)] de cada cadena del documento que tiene un digito que no es un id, un «N.M», una norma, una version ni un ano, que no
+    contiene texto del usuario y que ninguna afirmacion del perfil (ni sus `ignorables`) declara. Una frase nueva con un numero aparece aca."""
+    g = generico()
+    usuario = [g._norm(t)[:25] for t in (textos_usuario or []) if isinstance(t, str) and t.strip()]
+    declaradas = [re.compile(a.patron) for a in decl.afirmaciones] + [re.compile(p) for p in decl.ignorables]
+    previas = set(g._cadenas(base)) if isinstance(base, dict) else set()
+    out = []
+    for sec, cont, _n in g._con_portada(doc):
+        for t in g._cadenas(sec):
+            if t in previas:
+                continue
+            if not any(c.isdigit() for c in t) or any(u and u in g._norm(t) for u in usuario):
+                continue
+            resto = t
+            for rx in _RE_NEUTRO:
+                resto = rx.sub(" ", resto)
+            if not any(c.isdigit() for c in resto):
+                continue
+            if any(d.search(t) for d in declaradas):
+                continue
+            out.append((cont, t))
+    return out

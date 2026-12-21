@@ -11,11 +11,11 @@ import re
 import threading
 import weakref
 
-from . import redactor_base_almacen as alm, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
+from . import redactor_base_almacen as alm, redactor_base_autoverificar as av, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 
 RAZONES = ("trabajo_no_encontrado", "en_marcha", "no_listo", "ya_guardado", "faltan_confirmaciones", "total_distinto", "urs_cambio",
            "documento_cambio", "urs_aprobado", "documento_aprobado", "desactualizado", "fuentes_cambiaron", "bloqueos_de_coherencia",
-           "motor_no_disponible", "sin_requisitos", "documento_invalido", "firmas_sin_dato", "error_escritura")
+           "motor_no_disponible", "sin_requisitos", "documento_invalido", "autoverificacion", "firmas_sin_dato", "error_escritura")
 ESTADOS_QUE_ENTRAN = ("aceptado", "editado", "fuera_alcance")
 MAX_BLOQUEOS = 20
 MAX_IDS_AUDITORIA = 12
@@ -43,6 +43,14 @@ def _clave_bloqueo(seguro: dict) -> tuple:
 
 def _error(status: int, reason: str, **extra) -> dict:
     return {"ok": False, "status": status, "reason": reason, **extra}
+
+
+_DONDE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}|\d{1,3} fila \d{1,4}|\d{1,3} -> \d{1,3}(?: [A-Z]+-\d{2,4})?")
+
+
+def _seguro_donde(d) -> str:
+    """`donde` es un id, un numero de seccion o «seccion fila»: lo que no tiene esa forma se manda como «0»."""
+    return d if isinstance(d, str) and _DONDE.fullmatch(d) else "0"
 
 
 def _bloqueos_seguros(items) -> list:
@@ -137,6 +145,18 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         if type(e).__name__ != "ErrorDocumento":
             raise
         return _error(422, "documento_invalido")
+    # Autoverificacion obligatoria: el documento armado se recalcula desde si mismo y desde las fuentes; ante cualquier hallazgo no se guarda.
+    hallazgos = av.autoverificar(perfil, armado["documento"], paquete=paquete, inventario=pack["idInventory"], base=base, items=filas,
+                                 ids=armado["ids"], documentos=documentos, confirmaciones=t.get("confirmaciones") or {})
+    if hallazgos:
+        cuenta = {}
+        for h in hallazgos:
+            cuenta[h["codigo"]] = cuenta.get(h["codigo"], 0) + 1
+        auditar(db, usuario, f"{perfil.agente}_autoverificacion", pid,
+                f"Trabajo {tid}: la autoverificacion rechazo el {perfil.tipo} armado ({len(hallazgos)} hallazgo(s): "
+                + ", ".join(f"{c} x{n}" for c, n in sorted(cuenta.items())) + "). No se guardo nada.")
+        return _error(422, "autoverificacion", hallazgos=[{"codigo": h["codigo"], "donde": _seguro_donde(h["donde"])} for h in hallazgos[:av.MAX_HALLAZGOS]],
+                      total_hallazgos=len(hallazgos))
     # Freno propio del redactor: el guardado normal no frena las actualizaciones, este si.
     despues = {**documentos, perfil.documento: armado["documento"]}
     estado2, pack2 = calcular_pack(pid, despues, perfil.documento)
