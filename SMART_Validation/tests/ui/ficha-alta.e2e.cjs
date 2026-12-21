@@ -206,8 +206,32 @@ c.commit(); c.close()
     const fC = await ficha('adm', idC);
     const malosC = Object.entries(esperado).filter(([k, v]) => { const [a, c] = k.split('.'); const d = fC.ficha.areas[a][c]; return d.valor !== v || d.origen.tipo !== 'declarado' || d.origen.ref !== 'Alta del proyecto' || d.origen.por !== 'adm'; }).map(([k]) => k);
     ok(fC.rev === 1 && fC.es_propuesta === false && malosC.length === 0, '(clásico) tras la recarga la ficha tiene los mismos 11 datos, declarados, con el administrador como autor' + (malosC.length ? ': ' + malosC : ''));
-    const almC = await pc.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]) + location.href);
-    ok(!almC.includes(CANARIO) && !almC.includes('L. Paz') && !almC.includes('Proveedor Ejemplo') && !urls.some((u) => u.includes(CANARIO)), '(clásico) los valores tecleados no están en la URL ni en el almacenamiento del navegador');
+    // Excepción explícita: proveedor y versión viven en systemInfo (localStorage vscTestsData_v3); todo lo demás, y la URL, siguen limpios.
+    const volcado = () => pc.evaluate(() => {
+      let proveedor, version;
+      const filas = Object.entries(localStorage).map(([k, v]) => {
+        let o = null; try { o = JSON.parse(v); } catch (_) { /* no es JSON */ }
+        const dueno = o && typeof o === 'object' ? (o.systemInfo ? o : (o.snap && o.snap.systemInfo ? o.snap : null)) : null;   // copia de trabajo o copia base (_baseSnap_*)
+        if (!dueno) return [k, v];
+        if (k === 'vscTestsData_v3') { proveedor = dueno.systemInfo.proveedor; version = dueno.systemInfo.versionSistema; }
+        dueno.systemInfo.proveedor = ''; dueno.systemInfo.versionSistema = '';   // única excepción permitida
+        return [k, JSON.stringify(o)];
+      });
+      return { texto: JSON.stringify([filas, Object.entries(sessionStorage)]) + location.href, proveedor, version };
+    });
+    const vC = await volcado();
+    const otros = [CANARIO, 'L. Paz', 'Sala 2', 'M. Ríos', 'Proveedor Ejemplo'];
+    ok(otros.every((t) => !vC.texto.includes(t)) && !urls.some((u) => u.includes(CANARIO) || u.includes('Proveedor') || u.includes('Ejemplo')), '(clásico) los valores tecleados no están en la URL ni en el almacenamiento del navegador (salvo proveedor y versión dentro de systemInfo)');
+    ok(vC.proveedor === 'Proveedor Ejemplo' && vC.version === '2.1', '(clásico) proveedor y versión quedaron en systemInfo (localStorage vscTestsData_v3)');
+    const exp = await pc.evaluate(() => { let msg = ''; const antes = window.drpAlert; window.drpAlert = (m) => { msg = String(m); }; document.getElementById('empresa').value = 'Empresa Ejemplo'; document.getElementById('ejecutor').value = 'Ejecutor Ejemplo'; const r = window.validateSystemInfo(); window.drpAlert = antes; return { r, msg, prov: document.getElementById('proveedor').value, ver: document.getElementById('versionSistema').value }; });
+    ok(!/Proveedor/.test(exp.msg) && exp.prov === 'Proveedor Ejemplo' && exp.ver === '2.1', '(clásico) alta con proveedor: exportar no pide Proveedor y el formulario muestra proveedor y versión');
+    // un valor ya cargado en el formulario no se pisa con el de la ficha al reabrir
+    await pc.fill('#proveedor', 'Proveedor del formulario');
+    await esperar(3500);
+    await pc.reload({ waitUntil: 'domcontentloaded' });
+    await hasta(() => pc.evaluate(() => window.ValidationSuite && window.ValidationSuite.projects && document.getElementById('proveedor') && document.getElementById('proveedor').value !== ''), 20000);
+    await esperar(2500);
+    ok(await pc.evaluate(() => document.getElementById('proveedor').value) === 'Proveedor del formulario', '(clásico) un proveedor ya cargado en el formulario no se pisa con el de la ficha');
     ok(await pc.evaluate(() => sessionStorage.getItem('smartValidation.avisoFicha')) === null, '(clásico) sin falla no queda marca de aviso');
     await pc.context().close();
 
@@ -221,6 +245,16 @@ c.commit(); c.close()
     const idD = await crearYEsperar(pd);
     const fD = await ficha('adm', idD);
     ok(fD.rev === 0 && fD.es_propuesta === true && posD.length === 0, '(clásico) sin datos nuevos: rev 0, propuesta y ningún POST …/ficha');
+    // proyecto viejo: proveedor y versión solo en la ficha -> al abrir se completan en el formulario
+    ok(await pd.evaluate(() => document.getElementById('proveedor').value) === '', '(clásico) proyecto sin proveedor: el formulario arranca vacío');
+    const rp = await pd.evaluate(([id]) => window.VS.Storage.ficha(id, 'POST', '', { base_rev: 0, motivo: 'Carga de prueba', cambios: { campos: {
+      'proveedor.razon_social': { valor: 'Proveedor Viejo', fuente: { tipo: 'declarado', ref: 'Alta del proyecto' } },
+      'identificacion.version_sistema': { valor: '7.0', fuente: { tipo: 'declarado', ref: 'Alta del proyecto' } } } } }), [idD]);
+    ok(rp && rp.status === 200, '(clásico) la ficha del proyecto viejo recibe proveedor y versión');
+    await pd.reload({ waitUntil: 'domcontentloaded' });
+    const completo = await hasta(() => pd.evaluate(() => document.getElementById('proveedor') && document.getElementById('proveedor').value === 'Proveedor Viejo'), 20000);
+    ok(!!completo && await pd.evaluate(() => document.getElementById('versionSistema').value) === '7.0', '(clásico) proyecto viejo: proveedor y versión se completan desde la ficha al abrir');
+    ok(await pd.evaluate(() => { let m = ''; const a = window.drpAlert; window.drpAlert = (x) => { m = String(x); }; document.getElementById('empresa').value = 'E'; document.getElementById('ejecutor').value = 'X'; const r = window.validateSystemInfo(); window.drpAlert = a; return !/Proveedor/.test(m); }), '(clásico) proyecto viejo: exportar no pide Proveedor');
     await pd.context().close();
 
     // clasico con valor fuera de la lista cerrada: 400 real del servidor

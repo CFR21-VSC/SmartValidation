@@ -511,8 +511,9 @@
             const systemInfo = {
                 empresa: '', cliente: d.cliente, nombreSistema: d.sistemaName,
                 codigoSistema: d.sistemaCode || ('SYS-' + Date.now().toString().slice(-6)),
-                versionSistema: '', categoriaGamp: d.gampCat, tipoSistema: d.tipoSistema,
-                proveedor: '', revisor: '', aprobador: '', auditor: '',
+                // Proveedor y versión se copian también al formulario (los pide la exportación); ningún otro dato de la ficha.
+                versionSistema: (d.ficha && d.ficha.version) || '', categoriaGamp: d.gampCat, tipoSistema: d.tipoSistema,
+                proveedor: (d.ficha && d.ficha.proveedor) || '', revisor: '', aprobador: '', auditor: '',
                 fechaInicio: '', fechaCierre: '', notasProyecto: ''
             };
             await VS.projects.createNew({

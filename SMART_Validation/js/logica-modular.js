@@ -2043,6 +2043,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     // Cargar datos guardados
     await loadFromStorage();
+    completarSistemaDesdeFicha();   // sin esperar: si la ficha no responde, queda el comportamiento de siempre
 
     // Bulk sync: subir imágenes locales al servidor (primera vez por proyecto)
     // Se ejecuta en background para no bloquear la UI
@@ -2912,6 +2913,35 @@ window.aplicarCategoriaGampDelServidor = aplicarCategoriaGampDelServidor;
 function _reaplicarCategoriaDelServidor() {
     const c = _categoriaDelServidor;
     if (c) aplicarCategoriaGampDelServidor(c.categoria, { origen: c.origen, decidida_en: c.en }, { guardar: false });
+}
+
+/**
+ * Proveedor y versión del formulario: si están vacíos y la ficha guardada del proyecto (no una propuesta) los tiene,
+ * se completan desde ahí. Nunca pisa un valor ya cargado. Sin ficha o sin red no hace nada.
+ */
+async function completarSistemaDesdeFicha() {
+    try {
+        const pid = _vsProyectoActivo();
+        const st = window.VS && window.VS.Storage;
+        if (!pid || !st || typeof st.ficha !== 'function') return;
+        const campos = [['proveedor', 'proveedor', 'razon_social'], ['versionSistema', 'identificacion', 'version_sistema']];
+        const vacios = campos.filter(([id]) => { const el = document.getElementById(id); return el && !el.value.trim(); });
+        if (!vacios.length) return;
+        const r = await st.ficha(pid, 'GET', '');
+        const f = r && r.status === 200 && r.data && r.data.ok && r.data.es_propuesta === false ? r.data.ficha : null;
+        if (!f || !f.areas) return;
+        let cambio = false;
+        vacios.forEach(([id, area, campo]) => {
+            const el = document.getElementById(id);
+            const d = f.areas[area] && f.areas[area][campo];
+            const v = d && typeof d.valor === 'string' ? d.valor.trim() : '';
+            if (!el || !v || el.value.trim() || _vsProyectoActivo() !== pid) return;   // el usuario pudo tipear mientras tanto
+            el.value = v;
+            systemInfo[id] = v;
+            cambio = true;
+        });
+        if (cambio) await saveToStorage();
+    } catch (_) { /* sin ficha: se pide el dato como siempre */ }
 }
 
 /**
