@@ -16,7 +16,11 @@ function cargar() {
   return sb.ValidationSuite;
 }
 const VS = cargar();
+const N = require('./_numeracion.cjs');
 const docs = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+// segundo archivo (opcional): los HLRA de la prueba de numeracion (tests/test_redactor_numeracion_documentos.py), con 0 a 3 brechas y sin alcance excluido
+const ruta2 = process.argv[3] || path.join(os.tmpdir(), 'sv_hlra_numeracion.json');
+const docsNum = fs.existsSync(ruta2) ? JSON.parse(fs.readFileSync(ruta2, 'utf8')) : {};
 const tests = [];
 const t = (n, f) => tests.push([n, f]);
 
@@ -44,6 +48,17 @@ for (const [nombre, doc] of Object.entries(docs)) {
     assert.strictEqual(fc.columnas[0], 'ID');
     fc.filas.forEach((f, i) => assert.strictEqual(f[0], 'FC-' + String(i + 1).padStart(2, '0')));
     assert.ok(JSON.stringify(VS.renderers.HLRA(doc)).includes('FC-01'));
+  });
+}
+for (const [nombre, doc] of Object.entries(Object.assign({}, docs, docsNum))) {
+  t(`${nombre}: encabezados 1..K, subsecciones 2.1/2.2 entre el 2 y el 3, sin tipos desconocidos`, () => {
+    const ev = N.eventos(VS.armarContenidoDocumento(doc), VS);
+    const r = N.verificarNumeracion(ev, N.titulados(doc), nombre);
+    assert.deepStrictEqual(r.subs.map((x) => x.slice(0, 3)), ['2.1', '2.2']);
+    // cada tarjeta de brecha consume un numero (su titulo se imprime como encabezado): las secciones siguientes corren en la misma cantidad
+    const brechas = doc.secciones.filter((x) => x.tipo === 'tarjeta-gap').length;
+    const est = r.principales.find((x) => /ESTRATEGIA DE VALIDACI/i.test(x));
+    assert.strictEqual(parseInt(est, 10), 13 + brechas, nombre + ': ' + est);
   });
 }
 t('la tabla de documentos aplicables trae las 20 siglas y la fila de anexos de evidencias, y se renderiza', () => {
