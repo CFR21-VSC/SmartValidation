@@ -47,10 +47,8 @@ const diferencias = (a, b, ruta, out) => {
         ok(!r.hallado, `[${app}] ${nombre}: sin «desconocido», [object, undefined ni NaN` + (r.hallado ? ': ' + r.hallado : ''));
         const dif = [];
         diferencias(doc.secciones, r.salida.secciones, 'secciones', dif);
-        // lo que se guardaria al abrir y volcar sin tocar nada: en Alfa el JSON es identico; la copia de Omega es anterior y puede agregar
-        // campos vacios o pasar `contenido` a `bloques`, que se informan (INFO) pero no cambian el PDF
-        if (app === 'Alfa') ok(dif.length === 0, `[${app}] ${nombre}: abrir y volcar sin tocar nada devuelve las mismas secciones` + (dif.length ? ' -> ' + dif.join(' | ') : ''));
-        else if (dif.length) console.log(`INFO [${app}] ${nombre}: el volcado difiere del original: ${dif.join(' | ')}`);
+        // lo que se guardaria al abrir y volcar sin tocar nada: el JSON es identico con el editor de Alfa y con el de la copia de Omega
+        ok(dif.length === 0, `[${app}] ${nombre}: abrir y volcar sin tocar nada devuelve las mismas secciones` + (dif.length ? ' -> ' + dif.join(' | ') : ''));
         ok(r.mismoPdf, `[${app}] ${nombre}: el PDF del documento volcado sin tocar nada es el mismo`);
       }
       ok(errores.length === 0, `[${app}] sin errores de JavaScript` + (errores.length ? ': ' + errores.join(' | ') : ''));
