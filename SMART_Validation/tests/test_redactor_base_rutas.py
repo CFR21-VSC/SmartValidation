@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from test_redactor_urs_rutas import (_fixture, GUION_OK, esperar, n_trabajos, proyecto_listo, srv, srv_apagado, ruta,  # noqa: F401
-                                     pedir, sql)
+from test_redactor_urs_rutas import (_fixture, GUION_OK, crear, esperar, n_trabajos, proyecto_listo, srv, srv_apagado, ruta,  # noqa: F401
+                                     srv_limite_guardado, srv_limite_revision, pedir, sql)
 import pytest
 from _redactor_helper import DESC, salida_hlra, sembrar_hlra  # noqa: E402
 from test_lector_rutas import auditoria, ses  # noqa: E402
@@ -235,3 +235,54 @@ def test_cuerpo_con_claves_de_mas_400_sin_eco(srv):
     pid = proyecto_listo(srv)
     r = pedir(srv, "adm_a", "POST", rg(pid, "URS", "estimar"), json={"modo": "agregar", "extra": "CANARIO-ECO-9"})
     assert r.status_code == 400 and "CANARIO-ECO-9" not in r.text
+
+
+# ── una sola memoria y un solo juego de limites entre el alias redactor-urs/... y la ruta generica ──
+
+def test_la_memoria_de_fuentes_es_una_sola_entre_alias_y_generica(monkeypatch):
+    from agentes import redactor_base_rutas as base, redactor_urs_rutas as alias
+    cuenta = []
+    lectura = lambda S, db, pid, *tipo: cuenta.append(pid) or {"ok": True, "paquete": {}}    # noqa: E731
+    monkeypatch.setattr(base, "leer_fuentes", lectura)
+    monkeypatch.setattr(alias, "leer_fuentes", lectura)
+    monkeypatch.setattr(base, "_CACHE_FUENTES", {})
+    monkeypatch.setattr(alias, "_CACHE_FUENTES", base._CACHE_FUENTES)
+    alias.fuentes_en_cache(None, None, "p1")
+    base.fuentes_en_cache(None, None, "p1", "URS")
+    alias.fuentes_en_cache(None, None, "p1")
+    assert cuenta == ["p1"]
+
+
+def test_el_alias_y_la_generica_comparten_los_mismos_limites_y_memoria():
+    from agentes import redactor_base_rutas as base, redactor_urs_rutas as alias
+    assert alias._REV_ATTEMPTS is base._REV_ATTEMPTS and alias._GUARDADO_ATTEMPTS is base._GUARDADO_ATTEMPTS
+    assert alias._CACHE_FUENTES is base._CACHE_FUENTES and alias._cerrojo is base._cerrojo
+
+
+def test_el_limite_de_revisiones_y_cancelaciones_es_uno_solo_entre_alias_y_ruta_generica(srv_limite_revision):
+    s = srv_limite_revision                       # 3 por minuto por IP
+    pid = proyecto_listo(s)
+    tid = crear(s, pid).json()["trabajo"]["id"]
+    esperar(s, pid, tid)
+    rev = {"ids": ["0" * 32], "decision": "descartar"}
+    pedidos = [("revision", ruta(pid, f"trabajos/{tid}/revision"), rev), ("revision", rg(pid, "URS", f"trabajos/{tid}/revision"), rev),
+               ("cancelar", ruta(pid, f"trabajos/{tid}/cancelar"), {})]
+    estados = [ses(s, "adm_a").post(s.base + r, json=c, timeout=60).status_code for _n, r, c in pedidos]
+    assert estados == [404, 404, 409]                          # el alias y la generica gastaron el mismo cupo de 3
+    for _n, r, c in (pedidos[1], pedidos[0], pedidos[2]):
+        resp = ses(s, "adm_a").post(s.base + r, json=c, timeout=60)
+        assert resp.status_code == 429 and resp.json()["reason"] == "limite", r
+
+
+def test_el_limite_de_guardados_es_uno_solo_entre_alias_y_ruta_generica(srv_limite_guardado):
+    s = srv_limite_guardado                       # 2 por minuto por IP
+    pid = proyecto_listo(s)
+    tid = crear(s, pid).json()["trabajo"]["id"]
+    esperar(s, pid, tid)
+    cuerpo = {"confirmo_total": 0}
+    primeros = [ses(s, "adm_a").post(s.base + r, json=cuerpo, timeout=60).status_code
+                for r in (ruta(pid, f"trabajos/{tid}/guardar"), rg(pid, "URS", f"trabajos/{tid}/guardar"))]
+    assert 429 not in primeros
+    for r in (ruta(pid, f"trabajos/{tid}/guardar"), rg(pid, "URS", f"trabajos/{tid}/guardar")):
+        resp = ses(s, "adm_a").post(s.base + r, json=cuerpo, timeout=60)
+        assert resp.status_code == 429 and resp.json()["reason"] == "limite", r

@@ -11,11 +11,10 @@ Guardar el URS (`guardar`): ademas escribir_documentos y el interruptor encendid
 proveedor). El armado, el freno del motor y la escritura estan en redactor_urs_guardar (las funciones del servidor se inyectan).
 """
 import re
-import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from . import config, lector_lecturas as llec, redactor_urs_almacen as alm, redactor_urs_documento as doc
+from . import config, lector_lecturas as llec, redactor_base_rutas as br, redactor_urs_almacen as alm, redactor_urs_documento as doc
 from . import redactor_urs_fuentes as fu, redactor_urs_guardar as gu, redactor_urs_modelo as mod, redactor_urs_tandas as ta
 from .redactor_urs_trabajo import Trabajador
 from .lector_levantar_trabajo import transaccion_proyecto
@@ -34,7 +33,6 @@ RE_GUARDAR = re.compile(_P + r"trabajos/" + _ID + r"/guardar$")
 
 _S = None
 _trabajador = None
-_cerrojo = threading.Lock()
 _RE_TANDA = re.compile(r"T\d{2,3}", re.ASCII)
 _RE_ENTERO = re.compile(r"[0-9]{1,7}", re.ASCII)
 MAX_TOTAL_GUARDAR = 10 ** 6
@@ -79,10 +77,13 @@ MENSAJES_GUARDAR = {
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."
 
 
-_REV_ATTEMPTS: dict = {}
-_GUARDADO_ATTEMPTS: dict = {}
-_CACHE_FUENTES: dict = {}
-_CACHE_FUENTES_S, _CACHE_FUENTES_MAX = 5.0, 8
+# Un solo juego de limites por minuto y una sola memoria de fuentes: son los de las rutas genericas (mismos objetos), de modo que
+# alternar entre `redactor-urs/...` y `redactor/URS/...` no duplica el limite ni la memoria.
+_REV_ATTEMPTS = br._REV_ATTEMPTS
+_GUARDADO_ATTEMPTS = br._GUARDADO_ATTEMPTS
+_CACHE_FUENTES = br._CACHE_FUENTES
+_cerrojo = br._cerrojo
+_CACHE_FUENTES_S, _CACHE_FUENTES_MAX = br._CACHE_FUENTES_S, br._CACHE_FUENTES_MAX
 
 
 def limites_tandas(S) -> dict:
@@ -122,14 +123,14 @@ def fuentes_en_cache(S, db, pid) -> dict:
     (crear, reanudar, verificar un texto, guardar) siempre lee de nuevo."""
     ahora = time.monotonic()
     with _cerrojo:
-        hit = _CACHE_FUENTES.get(pid)
+        hit = _CACHE_FUENTES.get((pid, "URS"))
         if hit is not None and ahora - hit[0] < _CACHE_FUENTES_S:
             return hit[1]
     res = leer_fuentes(S, db, pid)
     with _cerrojo:
         if len(_CACHE_FUENTES) >= _CACHE_FUENTES_MAX:
             _CACHE_FUENTES.pop(min(_CACHE_FUENTES, key=lambda k: _CACHE_FUENTES[k][0]), None)
-        _CACHE_FUENTES[pid] = (ahora, res)
+        _CACHE_FUENTES[(pid, "URS")] = (ahora, res)
     return res
 
 
@@ -145,7 +146,6 @@ def leer_fuentes(S, db, pid) -> dict:
 
 def trabajador(S):
     """El trabajador es uno solo para todos los tipos (vive en redactor_base_rutas)."""
-    from . import redactor_base_rutas as br
     return br.trabajador(S)
 
 
@@ -157,18 +157,6 @@ def habilitado(S) -> bool:
 def activo(S) -> bool:
     """Lo que ve la interfaz: agentes encendidos + interruptor + tablas."""
     return bool(S._agentes_encendidos() and habilitado(S))
-
-
-def al_arrancar(db, S) -> None:
-    """Recupera lo que quedo a medias por un reinicio: pasa a parcial (sin relanzarse solo) y deja un evento por cada uno."""
-    if not alm.tabla_disponible():
-        return
-    try:
-        for tid, pid in alm.recuperar_al_arrancar(db):
-            S._auditar(db, "sistema", "redactor_urs_recuperado", pid, None,
-                       f"Trabajo {tid} quedó a medias por un reinicio del servidor: pasó a parcial (o a cancelado si ya se había pedido).", None)
-    except Exception as e:
-        print(f"[REDACTOR-URS] No se pudieron recuperar los trabajos a medias: {type(e).__name__}")
 
 
 def _mensaje_error(codigo):
