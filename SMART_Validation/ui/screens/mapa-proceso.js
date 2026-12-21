@@ -18,6 +18,7 @@ const PRIMERA = 'Contame qué proceso querés mapear y con qué paso empieza. Co
 export async function renderMapaProceso(ctx) {
   // Con el interruptor de procesos encendido, la ruta lleva el codigo del proceso; apagado (ctx.proceso nulo), las rutas de siempre.
   const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador' + (ctx.proceso ? '/procesos/' + encodeURIComponent(ctx.proceso) : '');
+  const baseLeer = ctx.proceso ? base + '/estado' : base;   // por proceso la lectura es PRn/estado; la ruta vieja lee en la raiz
   const vivo = () => ctx.vigente() && !(ctx.senal && ctx.senal.aborted);
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Mapa del proceso');
   const acciones = el('div', { class: 'sv-cabecera__acciones' });
@@ -63,7 +64,7 @@ export async function renderMapaProceso(ctx) {
   // Tras un turno se vuelve a leer lo que cambia con el gasto (gastado, turnos de hoy), sin tocar el mapa ni la conversacion.
   async function refrescarMotor() {
     try {
-      const nuevo = await api(base, { senal: ctx.senal });
+      const nuevo = await api(baseLeer, { senal: ctx.senal });
       if (!vivo()) return;
       S.datos.motor = nuevo.motor; S.datos.turnos_uso = nuevo.turnos_uso; S.datos.estimado_usd = nuevo.estimado_usd;
       S.datos.puede_deshacer = nuevo.puede_deshacer;
@@ -71,7 +72,7 @@ export async function renderMapaProceso(ctx) {
   }
 
   async function recargar() {
-    S.datos = await api(base, { senal: ctx.senal });
+    S.datos = await api(baseLeer, { senal: ctx.senal });
     if (!vivo()) return;
     dibujarTodo();
   }
@@ -525,7 +526,7 @@ export async function renderMapaProceso(ctx) {
   if (ctx.senal) ctx.senal.addEventListener('abort', quitar, { once: true });
 
   try {
-    S.datos = await api(base, { senal: ctx.senal });
+    S.datos = await api(baseLeer, { senal: ctx.senal });
   } catch (e) {
     if (!vivo()) return titulo;
     cuerpo.appendChild(el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, mensajeDeError(e)));

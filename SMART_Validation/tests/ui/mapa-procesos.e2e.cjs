@@ -8,17 +8,17 @@ const P1 = '11111111-1111-4111-8111-111111111111';
 const XSS = 'Control <img src=x onerror=window.__xss=1>';
 
 (async () => {
-  let s = null, browser = null;
+  let s = null, browser = null, p = null;
   try {
     const malos = A.archivosLimpios(['ui/mapa-procesos-logica.js', 'ui/screens/mapa-procesos.js']);
     ok(malos.length === 0, 'archivos nuevos limpios' + (malos.length ? ': ' + malos : ''));
     s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', MAPEADOR_PROCESOS_HABILITADO: '1', ANTHROPIC_API_KEY: '' } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad', 'LAB-014']],
-      users: [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [P1] }], docs: [], exec: [] });
+      users: [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [P1] }, { u: 'ana', d: 'Analista', role: 'analyst', projects: [P1] }], docs: [], exec: [] });
     browser = await A.chromium.launch();
     const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await c.addCookies([{ name: 'smart_token', value: await A.login(s.base, 'adm'), url: s.base }]);
-    const p = await c.newPage();
+    p = await c.newPage();
     p.errores = [];
     p.on('pageerror', (e) => p.errores.push(String(e)));
     await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
@@ -76,14 +76,56 @@ const XSS = 'Control <img src=x onerror=window.__xss=1>';
     await p.selectOption('.sv-procs__barra select', 'PR2');
     await p.waitForFunction(() => /mapa\/PR2$/.test(location.hash), null, { timeout: 20000 });
     ok(true, 'el selector cambia de proceso');
-    await p.click('button[role=tab]:has-text("Revisiones"), .sv-mapa button:has-text("Revisiones")');
+    await p.locator('.sv-mapa button:has-text("Revisiones")').first().click();
+    await p.locator('text=pueden tener saltos').waitFor({ timeout: 20000 }).catch(() => {});
     ok((await p.locator('text=pueden tener saltos').count()) === 1, 'la pestana de revisiones avisa que los numeros se comparten');
     await p.click('.sv-procs__barra a:has-text("Procesos")');
     await p.locator('.sv-procs').waitFor({ timeout: 20000 });
     ok(true, 'la barra vuelve a la lista');
+    // proceso archivado: el mapa se ve pero no se edita
+    const leer = () => p.evaluate(async (pid) => (await fetch('/api/projects/' + pid + '/mapeador/procesos', { credentials: 'same-origin' })).json(), P1);
+    v = await leer();
+    r = await post({ version: v.version, operaciones: [{ op: 'archivar', codigo: 'PR5' }] });
+    ok(r.ok === true, 'se archiva PR5');
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa/PR5', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-mapa-chat').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-mapa-chat textarea').isDisabled()) && (await p.locator('.sv-procs__barra').textContent()).includes('archivado'), 'un proceso archivado se ve en solo lectura con su aviso');
+    // dos pestañas: la segunda tiene la lista vieja y recibe el aviso de conflicto con la lista vigente
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__agregar input').first().waitFor({ timeout: 20000 });
+    const p2 = await c.newPage();
+    await p2.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await p2.locator('.sv-procs__agregar input').first().waitFor({ timeout: 20000 });
+    v = await leer();
+    await post({ version: v.version, operaciones: [{ op: 'agregar', nombre: 'Alta desde otra pestana' }] });
+    await p2.fill('.sv-procs__agregar input', 'Alta en la pestana vieja');
+    await p2.click('.sv-procs__agregar button[type=submit]');
+    await p2.locator('.sv-aviso:has-text("cambió desde que la abriste")').waitFor({ timeout: 20000 });
+    ok((await p2.locator('tr:has-text("Alta desde otra pestana")').count()) === 1 && (await p2.locator('tr:has-text("Alta en la pestana vieja")').count()) === 0, 'conflicto de lista: se muestra la lista vigente y no se guarda lo viejo');
+    await p2.close();
+    // tope de procesos activos
+    v = await leer();
+    const activos = v.procesos.filter((x) => x.estado === 'activo').length;
+    r = await post({ version: v.version, operaciones: Array.from({ length: 60 - activos }, (_, i) => ({ op: 'agregar', nombre: 'Relleno ' + (i + 1) })) });
+    ok(r.ok === true, 'la lista llega a 60 procesos activos');
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__agregar input').first().waitFor({ timeout: 20000 });
+    await p.fill('.sv-procs__agregar input', 'Uno de mas');
+    await p.click('.sv-procs__agregar button[type=submit]');
+    await p.locator('.sv-aviso--error:has-text("máximo de procesos")').waitFor({ timeout: 20000 });
+    ok(true, 'pasado el tope aparece el mensaje del maximo');
+    // analista: ve la lista sin controles de edicion
+    const ca = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await ca.addCookies([{ name: 'smart_token', value: await A.login(s.base, 'ana'), url: s.base }]);
+    const pa = await ca.newPage();
+    await pa.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await pa.locator('.sv-procs tr[data-proceso]').first().waitFor({ timeout: 20000 });
+    ok((await pa.locator('.sv-procs__agregar, .sv-procs button:has-text("Archivar"), .sv-procs input[type=checkbox]').count()) === 0, 'el analista ve la lista sin controles de edicion');
+    await ca.close();
     ok(p.errores.length === 0, 'sin errores de consola' + (p.errores.length ? ': ' + p.errores : ''));
   } catch (e) {
     ok(false, 'excepcion: ' + e.message);
+    if (p) { try { console.log('HASH', await p.evaluate(() => location.hash)); console.log('TEXTO', (await p.locator('main').innerText()).slice(0, 600)); console.log('ERRORES', p.errores); } catch (_) {} }
   } finally {
     if (browser) await browser.close();
     if (s) await s.detener();
