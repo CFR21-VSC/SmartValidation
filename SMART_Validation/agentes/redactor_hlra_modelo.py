@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.2"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.3"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -25,7 +25,7 @@ RANGOS = {"S": (1, 5), "P": (1, 3), "D": (1, 3)}
 P_SUGERIDA = {"3": 1, "4": 2, "5": 3}
 EVALUACION_SUBE_P = ("sin_evaluar", "no_aprobada")          # un proveedor sin evaluar o no aprobado sube la P sugerida un punto (maximo 3)
 MAX_FUNCIONES, MAX_PROCESOS, MAX_BRECHAS, MAX_ALCANCE = 10, 7, 12, 8
-MIN_ESTRATEGIA, MAX_ESTRATEGIA = 3, 6
+MIN_ESTRATEGIA, MAX_ESTRATEGIA = doc.MIN_ESTRATEGIA, 6
 CLASES = ("alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha", "estrategia", "conclusion")
 GRUPOS = {"alcance_incluido": "Alcance incluido", "alcance_excluido": "Alcance excluido", "proceso": "Procesos GxP impactados",
           "funcion": "Funciones críticas GxP", "brecha": "Hallazgos y brechas", "estrategia": "Estrategia de validación",
@@ -38,6 +38,9 @@ MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "
 TIPOS_ORIGEN = ("manual", "ficha", "descripcion")
 TEMAS = um.TEMAS
 LARGO_NOMBRE, LARGO_TITULO, LARGO_TEXTO, LARGO_CONCLUSION = (5, 120), (8, 120), (20, 300), (60, 600)
+# largo del texto que la persona puede editar en cada clase (el servidor lo publica y la pantalla lo usa; la brecha se edita por su descripcion)
+LARGO_POR_CLASE = {"proceso": LARGO_NOMBRE, "funcion": LARGO_NOMBRE, "brecha": LARGO_TEXTO, "alcance_incluido": LARGO_TEXTO,
+                   "alcance_excluido": LARGO_TEXTO, "estrategia": LARGO_TEXTO, "conclusion": LARGO_CONCLUSION}
 ORIGENES_MIN, ORIGENES_MAX = 1, 3
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_hlra.sistema.txt")
@@ -54,6 +57,16 @@ _RE_DOCUMENTOS = re.compile(
     r"\b(?:URS|FRS|TC|IQ|OQ|PQ|PIQ|POQ|PPQ|IIQ|IOQ|IPQ|RIQ|ROQ|RPQ|casos?\s+de\s+prueba|"
     r"protocolos?\s+de\s+(?:calificaci[oó]n|instalaci[oó]n|operaci[oó]n|desempe[ñn]o|performance))\b", re.IGNORECASE)
 _RE_SIGLA_DOC = re.compile(r"\b(?:FRS|DS|PPQ|IPQ|RPQ|PQ)\b")
+# los mismos documentos nombrados completos (sin distinguir mayusculas): cuentan como su sigla
+_RE_NOMBRE_DOC = re.compile(
+    r"(?P<FRS>especificaci[oó]n\s+de\s+requerimientos\s+funcionales|\bfrs\b)|(?P<DS>especificaci[oó]n\s+de\s+dise[ñn]o)|"
+    r"(?P<PQ>(?:protocolos?\s+de\s+)?calificaci[oó]n\s+de\s+(?:desempe[ñn]o|performance))", re.IGNORECASE)
+
+
+def siglas_nombradas(texto: str) -> list:
+    """Siglas de los documentos (FRS, DS, PPQ, IPQ, RPQ, PQ) que el texto nombra, por sigla en mayuscula o por su nombre completo."""
+    t = " ".join(str(texto).split())
+    return list(dict.fromkeys(_RE_SIGLA_DOC.findall(t) + [m.lastgroup for m in _RE_NOMBRE_DOC.finditer(t)]))
 
 
 def texto_sistema() -> str:
@@ -402,7 +415,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     sin_doc = no_aplican(paquete.get("gamp"))
 
     def sin_documentos_ajenos(r):
-        return "documento_no_aplica" if any(m in sin_doc for m in _RE_SIGLA_DOC.findall(r["texto"])) else None
+        return "documento_no_aplica" if any(m in sin_doc for m in siglas_nombradas(r["texto"])) else None
 
     for clase, largo in (("estrategia", LARGO_TEXTO), ("conclusion", LARGO_CONCLUSION)):
         aceptados, vistos = [], []
@@ -461,10 +474,10 @@ def _documento(crudo: dict, todo: str, descartar):
 def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     """Misma forma, largo, cifras y ausencia de ids y normas que verificar(): el motivo de descarte o None si el texto vale."""
     clase = item.get("clase")
-    largo = LARGO_NOMBRE if clase in ("proceso", "funcion") else LARGO_CONCLUSION if clase == "conclusion" else LARGO_TEXTO
+    largo = LARGO_POR_CLASE.get(clase, LARGO_TEXTO)
     motivo = _motivo_texto(texto, largo, _base_de_origenes(item["origenes"], paquete))
     if motivo is None and clase in ("estrategia", "conclusion") and any(
-            m in no_aplican(paquete.get("gamp")) for m in _RE_SIGLA_DOC.findall(" ".join(texto.split()))):
+            m in no_aplican(paquete.get("gamp")) for m in siglas_nombradas(texto)):
         return "documento_no_aplica"
     return motivo
 

@@ -344,6 +344,10 @@ def test_estrategia_y_conclusion_aceptadas_reemplazan_la_plantilla():
     con = next(s for s in secs if s["titulo"] == "CONCLUSIÓN")["parrafos"]
     assert con[1] == "El sistema es viable de validar con un enfoque proporcional al riesgo." and len(con) == len(con0) + 1
     assert con[0] == con0[0] and con[2:] == con0[1:]                 # la categoria, el IRO y las brechas siguen siendo del codigo
+    # una estrategia con menos de tres viñetas aceptadas no es una estrategia: sale la plantilla (como al proponer)
+    for n in (1, 2):
+        pocas = armar(items_base() + [item(30 + k, "estrategia", f"Se verifica el punto numero {k} de la estrategia con pruebas") for k in range(n)])
+        assert next(s for s in pocas["documento"]["secciones"] if s["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]["bullets"] == est0
     # descartados (no entran a armar): queda la plantilla fija
     assert next(s for s in armar(items_base())["documento"]["secciones"] if s["titulo"] == "CONCLUSIÓN")["parrafos"] == con0
 

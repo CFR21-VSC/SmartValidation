@@ -146,7 +146,14 @@ def test_guardar_sin_confirmar_sigue_frenado(srv):
     assert j["sin_doc_S"] == j["sin_doc_P"] == j["sin_doc_D"] == 1 and j["sin_criticidad"] == 2 and j["sin_doc_juicio_ppq"] == 1
     assert j["sin_doc_juicio_ds"] == 1 and j["sin_doc_ctx_proceso"] == 1
     assert j["sin_criticidad_proceso"] == 1 and j["sin_severidad"] == 1 and j["sin_decidir"] == 4
-    # decidir una funcion, un proceso o una brecha sin su valor confirmado no se acepta; con un valor de otra clase tampoco alcanza
+    # confirmar el campo de OTRA clase no alcanza: el servidor exige el propio de cada una
+    ajeno = {"funcion": ("severidad", "mayor"), "proceso": ("criticidad", "CRITICO"), "brecha": ("criticidad_proceso", "Alta")}
+    for clase, (campo, valor) in ajeno.items():
+        r = decidir(srv, pid, tid, ids[clase], confirmar={campo: valor})
+        assert r.status_code == 400 and r.json().get("campo") == "confirmacion", (clase, r.text)
+    j = guardar(srv, pid, tid, len(filas)).json()
+    assert j["sin_criticidad"] == 2 and j["sin_criticidad_proceso"] == 1 and j["sin_severidad"] == 1 and j["sin_decidir"] == 4
+    # decidir una funcion, un proceso o una brecha sin su valor confirmado no se acepta
     for clase, campo, valor in (("funcion", "criticidad", "CRITICO"), ("proceso", "criticidad_proceso", "Media"), ("brecha", "severidad", "menor")):
         assert decidir(srv, pid, tid, ids[clase]).status_code == 400, clase
         assert decidir(srv, pid, tid, ids[clase], confirmar={campo: "inventada"}).status_code == 400, clase
@@ -208,7 +215,7 @@ def test_hlra_ambiguo_tambien_frena_antes_de_gastar(srv):
     p = pedir(srv, "adm_a", "GET", rh(pid, "precondiciones")).json()
     assert p["listo"] is False and p["documento"]["ambiguo"] is True and p["documento"]["existe"] is True
     r = pedir(srv, "adm_a", "POST", rh(pid, "estimar"), json={"modo": "nuevo"})
-    assert r.status_code == 409 and r.json()["reason"] in ("faltan_precondiciones", "hlra_ambiguo"), r.text
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_precondiciones" and r.json()["faltantes"] == ["hlra_existente"], r.text
     assert n_trabajos(srv, pid) == 0
 
 
@@ -341,3 +348,35 @@ def test_los_campos_de_item_publicos_exigen_severidad_y_criticidad_de_proceso():
     assert publicos["criticidad"]["clases"] == ["funcion"] and publicos["criticidad"]["opciones"] == ["CRITICO", "ALTO", "MEDIO"]
     assert publicos["criticidad_proceso"]["clases"] == ["proceso"] and publicos["criticidad_proceso"]["opciones"] == ["Alta", "Media", "Baja"]
     assert publicos["severidad"]["clases"] == ["brecha"] and publicos["severidad"]["opciones"] == ["menor", "mayor", "critico", "info"]
+
+
+def test_la_pantalla_recibe_el_largo_de_cada_clase_del_servidor(srv):
+    """M2: el rango de largo del texto editable sale del perfil y viaja en precondiciones y en la propuesta; el servidor rechaza lo que no cumple."""
+    from agentes import redactor_hlra_modelo as mh
+    pid, tid = hasta_listo(srv)
+    pre = pedir(srv, "adm_a", "GET", rh(pid, "precondiciones")).json()["largos"]
+    pro = propuesta(srv, pid, tid)["largos"]
+    esperado = {c: list(r) for c, r in mh.LARGO_POR_CLASE.items()}
+    assert pre == pro == esperado
+    assert pre["funcion"] == [5, 120] and pre["proceso"] == [5, 120] and pre["conclusion"] == [60, 600] and pre["brecha"] == [20, 300]
+    filas = propuesta(srv, pid, tid)["filas"]
+    fun = next(f for f in filas if f["clase"] == "funcion")
+    largo = "Registrar cada muestra recibida con su codigo unico en el sistema " * 3          # 200 caracteres: pasa en una brecha, no en una funcion
+    r = decidir(srv, pid, tid, [fun["id"]], "editar", texto=largo, confirmar={"criticidad": "CRITICO"})
+    assert r.status_code == 400 and r.json()["reason"] == "largo", r.text
+    from agentes import redactor_perfil_urs as pu
+    assert pu.PERFIL.largos == {"funcional": (20, 300), "no_funcional": (20, 300)}
+
+
+def test_gamp_3_informa_todos_los_pendientes_del_documento(srv):
+    """Con GAMP 3 el guardado sin confirmar nada cuenta S, P, D, los cinco factores de contexto y el juicio de PPQ (no el de DS)."""
+    pid = listo(srv, categoria="GAMP 3")
+    tid = crear(srv, pid)
+    assert esperar(srv, pid, tid)["estado"] == "listo"
+    filas = propuesta(srv, pid, tid)["filas"]
+    j = guardar(srv, pid, tid, len(filas)).json()
+    assert j["reason"] == "faltan_confirmaciones"
+    docs = {k for k in j if k.startswith("sin_doc_")}
+    assert docs == {"sin_doc_S", "sin_doc_P", "sin_doc_D", "sin_doc_ctx_proceso", "sin_doc_ctx_dato", "sin_doc_ctx_impacto",
+                    "sin_doc_ctx_proveedor", "sin_doc_ctx_servicio", "sin_doc_juicio_ppq"}, sorted(docs)
+    assert all(j[k] == 1 for k in docs)

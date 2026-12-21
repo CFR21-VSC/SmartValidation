@@ -183,6 +183,8 @@ def test_el_maximo_confirmado_se_redondea_hacia_arriba():
     from agentes import redactor_base_modelo as bm
     assert bm.redondear_arriba(0.12341) == 0.1235 and bm.redondear_arriba(0.1234) == 0.1234 and bm.redondear_arriba(0.12340000000001) == 0.1234
     assert bm.redondear_arriba(0.0) == 0.0 and bm.redondear_arriba(1.00001) == 1.0001
+    # un valor apenas por encima de un escalon (4e-7 de escalon) sube al siguiente: nunca queda por debajo de lo que puede costar
+    assert bm.redondear_arriba(0.12340004) == 0.1235 and bm.redondear_arriba(0.12340000004) == 0.1235 and bm.redondear_arriba(5.00000004) == 5.0001
     e = bm.estimar_generico(PERFIL, PAQUETE, PLAN, MODELO)
     bruto = sum(lector_lecturas.costos(PERFIL.agente, MODELO, len(PERFIL.mensaje_usuario(t, PAQUETE)))["techo_usd"] for t in PLAN)
     assert e["techo_usd"] >= bruto - 1e-9 and e["techo_usd"] - bruto < 0.0001 + 1e-9 and e["maximo_usd"] == e["techo_usd"]

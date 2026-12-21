@@ -25,6 +25,7 @@ _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agost
 CAMPO_CONTEXTO = {"Proceso": "ctx_proceso", "Dato GxP": "ctx_dato", "Impacto": "ctx_impacto", "Proveedor": "ctx_proveedor",
                   "Servicio": "ctx_servicio"}
 ESTADOS_JUICIO = ("No aplica", "Opcional")
+MIN_ESTRATEGIA = 3     # menos viñetas aceptadas no son una estrategia: sale la plantilla de la categoria (igual que al proponer)
 CRITICIDAD_ROTULO = {"CRITICO": "Crítica", "ALTO": "Alta", "MEDIO": "Media"}
 CRITICIDADES_PROCESO = ("Alta", "Media", "Baja")        # lo que la persona confirma por proceso (la propuesta del modelo va en minuscula)
 ANEXOS_ETIQUETA = "Anexos de evidencias de IQ y OQ"
@@ -376,10 +377,11 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
         {"tipo": "tabla", "titulo": "FUNCIONES CRÍTICAS GxP", "columnas": ["ID", "Función", "Impacto GxP", "Criticidad", "Verif. OQ"],
          "widths": list(ANCHOS_FUNCIONES), "filas": filas_fc}]
     secciones += brechas
+    estrategia = [x["texto"] for x in por_clase.get("estrategia", [])]
     secciones += [
         {"tipo": "texto", "titulo": "ESTRATEGIA DE VALIDACIÓN", "bloques": [{"subtitulo": "Enfoque General", "texto": (
             f"La estrategia se define según la categoría GAMP {gamp} ({cat['nombre']}) y el nivel de riesgo operativo calculado."),
-            "bullets": [x["texto"] for x in por_clase.get("estrategia", [])] or list(cat["estrategia"])}]},
+            "bullets": estrategia if len(estrategia) >= MIN_ESTRATEGIA else list(cat["estrategia"])}]},
         _sec_documentos(estados, codigo[len("HLRA-"):]),
         {"tipo": "caja-conclusion", "titulo": "CONCLUSIÓN", "parrafos": [
             f"El sistema {nombre} queda categorizado como GAMP {gamp} — {cat['nombre']}.",

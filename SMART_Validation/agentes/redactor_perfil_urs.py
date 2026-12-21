@@ -128,7 +128,7 @@ PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="URS", modos=("nuevo", "agregar"),
     decisiones=("aceptar", "editar", "descartar", "fuera_alcance", "pendiente"),
     documentos_arriba=("HLRA", "VP"), frenan_al_guardar=(), documentos_vecinos=(),
-    razon_cambio="urs_cambio", mensajes=MENSAJES, razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
+    razon_cambio="urs_cambio", mensajes=MENSAJES, razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, largos={"funcional": (mod.TEXTO_MIN, mod.TEXTO_MAX), "no_funcional": (mod.TEXTO_MIN, mod.TEXTO_MAX)}, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
     campos_documento=lambda paquete=None: (), aplica=lambda gamp, hlra=None: aplica_por_categoria("URS", gamp),
     fuentes=fu.reunir, base_de=base_de, tandas=ta.particionar, verificar_particion=ta.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,

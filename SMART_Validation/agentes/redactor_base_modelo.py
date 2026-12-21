@@ -15,9 +15,10 @@ _EPS = 1e-9
 
 def redondear_arriba(x: float, decimales: int = 4) -> float:
     """El maximo que la persona confirma se redondea hacia arriba (nunca por debajo de lo que puede costar); el gasto se compara sin redondear.
-    El redondeo previo a 6 decimales solo quita el ruido de la coma flotante."""
+    Solo se descuenta el ruido de la coma flotante (1e-9): un valor un poco por encima de un escalon (n + 4e-7) sube al siguiente,
+    nunca queda por debajo de lo que puede costar."""
     k = 10 ** decimales
-    return math.ceil(round(x * k, 6)) / k
+    return math.ceil(x * k - 1e-9) / k
 _REINTENTO = "Tu respuesta anterior no cumplió el formato pedido. Volvé a contestar con la estructura exacta."
 _CAMPOS_USO = ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura")
 

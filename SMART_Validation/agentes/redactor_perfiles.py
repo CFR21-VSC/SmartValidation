@@ -23,6 +23,11 @@ def _validar(perfil) -> None:
         raise ValueError("frenan")
     if isinstance(perfil.texto_max, bool) or not isinstance(perfil.texto_max, int) or not 20 < perfil.texto_max <= TEXTO_MAX_TOPE:
         raise ValueError("texto_max")
+    if perfil.largos is not None:
+        if not isinstance(perfil.largos, dict) or any(
+                not isinstance(c, str) or not isinstance(r, tuple) or len(r) != 2 or any(isinstance(n, bool) or not isinstance(n, int) for n in r)
+                or not 1 <= r[0] <= r[1] <= TEXTO_MAX_TOPE for c, r in perfil.largos.items()):
+            raise ValueError("largos")
     campos = list(perfil.campos_item)
     try:
         campos += list(perfil.campos_documento({}))

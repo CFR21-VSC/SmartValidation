@@ -129,6 +129,7 @@ class Perfil:
     razon_cambio: str = "documento_cambio"
     razon_aprobado: str = "documento_aprobado"
     texto_max: int = TEXTO_MAX_DEFECTO     # largo maximo de un texto editado por la persona (el minimo es el de la base)
+    largos: dict | None = None             # {clase: (minimo, maximo)} del texto de cada clase; la pantalla lo muestra y valida con estos numeros
     mensajes: dict | None = None           # textos propios que pisan los de la base ({codigo: "texto con {doc}"}); None = los de la base
     campos_item: tuple = ()                # tuple[CampoConfirmar]
     confirmar_sueltos: tuple = ()          # nombres de campos_item que la ruta de revision acepta tambien sueltos en el cuerpo (alias URS)

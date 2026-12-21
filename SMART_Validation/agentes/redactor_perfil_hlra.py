@@ -148,7 +148,7 @@ PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="HLRA", modos=("nuevo",),
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=(), frenan_al_guardar=(), documentos_vecinos=("VP",),
-    razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM, texto_max=mod.LARGO_CONCLUSION[1],
+    razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM, texto_max=mod.LARGO_CONCLUSION[1], largos=mod.LARGO_POR_CLASE,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("HLRA", gamp),
     campos_documento=campos_documento, usa_propuesta_doc=True, avisos_cruzados=avisos_cruzados,
     fuentes=fh.reunir, base_de=base_de, tandas=mod.tandas, verificar_particion=mod.verificar_particion,

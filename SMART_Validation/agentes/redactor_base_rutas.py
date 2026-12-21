@@ -266,7 +266,8 @@ def _campos_publicos(perfil, paquete=None) -> dict:
         doc = [c.publico(paquete) for c in perfil.campos_documento(paquete if paquete is not None else {})]
     except Exception:
         doc = []
-    return {"campos_item": [c.publico(paquete) for c in perfil.campos_item], "campos_documento": doc}
+    largos = {c: [r[0], r[1]] for c, r in (perfil.largos or {}).items()}
+    return {"campos_item": [c.publico(paquete) for c in perfil.campos_item], "campos_documento": doc, "largos": largos}
 
 
 def _pide_paquete_para_pendientes(perfil) -> bool:
