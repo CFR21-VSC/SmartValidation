@@ -7,6 +7,8 @@ persona: nunca va a logs, auditoria ni URLs (se usa el codigo).
 """
 import re
 
+from agentes import config
+
 from . import mapeador_almacen as alm
 from . import mapeador_modelo as mm
 
@@ -151,3 +153,264 @@ def asegurar_primero(db, project_id, usuario, ahora=None) -> str:
         db.execute("INSERT INTO mapeador_procesos_lista (project_id, version, sig_codigo, sig_area, actualizado_en) "
                    "VALUES (?, 1, 2, 1, ?) ON CONFLICT DO NOTHING", (project_id, ahora))
     return PRIMERO
+
+
+# ── operaciones sobre la lista ────────────────────────────────────────────────────────────────────────────────
+OPERACIONES = ("agregar", "renombrar", "archivar", "restaurar", "reordenar", "fuera_alcance", "activar",
+               "area_agregar", "area_renombrar", "area_archivar", "proceso_area")   # E2 suma tres mas
+OPERACIONES_MAX = 60          # alcanza para una seleccion multiple sobre toda la lista
+NOMBRE_MAX = 80
+RE_AREA = re.compile(r"AR[1-9][0-9]{0,2}", re.ASCII)
+_CAMPOS = {"agregar": {"nombre"}, "renombrar": {"codigo", "nombre"}, "archivar": {"codigo"}, "restaurar": {"codigo"},
+           "reordenar": {"codigos"}, "fuera_alcance": {"codigo"}, "activar": {"codigo"}, "area_agregar": {"nombre"},
+           "area_renombrar": {"area", "nombre"}, "area_archivar": {"area"}, "proceso_area": {"codigo", "area"}}
+# Un proceso con estas razones: cerradas. 404 = no existe; 422 = la operacion esta mal formada; el resto, 409 (choca con el estado).
+_ESTADO = {"proceso_inexistente": 404, "area_inexistente": 422, "nombre_invalido": 422, "orden_invalido": 422, "operacion_invalida": 422}
+
+
+def _error(razon: str) -> ErrorProcesos:
+    return ErrorProcesos(razon, _ESTADO.get(razon, 409))
+
+
+def _nombre(valor) -> tuple:
+    """(nombre limpio, norm). El nombre es texto corto de la persona: sin control ni formato, 1 a 80 caracteres."""
+    limpio = mm.limpiar(valor, NOMBRE_MAX)
+    if limpio is None:
+        raise _error("nombre_invalido")
+    limpio = mm.neutralizar(limpio)
+    return limpio, mm.norm(limpio)
+
+
+def exigir_activo(db, project_id, codigo) -> None:
+    """ErrorProcesos si el proceso no existe (404 proceso_inexistente) o no se puede escribir (409). Para llamar DENTRO de la
+    transaccion que reserva el turno o guarda, asi un archivado concurrente no deja un turno huerfano."""
+    if not isinstance(codigo, str) or RE_CODIGO.fullmatch(codigo) is None:
+        raise _error("proceso_inexistente")
+    f = db.execute("SELECT estado FROM mapeador_procesos WHERE project_id = ? AND codigo = ?", (project_id, codigo)).fetchone()
+    if f is None:
+        raise _error("proceso_inexistente")
+    if f["estado"] != "activo":
+        raise _error({"archivado": "proceso_archivado", "fuera_alcance": "proceso_fuera_alcance"}.get(f["estado"], "proceso_no_activo"))
+
+
+def estado_mapa(mapa, huecos) -> str:
+    """sin_mapa | en_conversacion | listo_para_cerrar | cerrado, calculado por codigo (nunca por el modelo)."""
+    if mapa is None:
+        return "sin_mapa"
+    if mapa.get("estado") == "cerrado":
+        return "cerrado"
+    if not mapa.get("pasos") or any(h.get("bloqueante") for h in huecos or ()):
+        return "en_conversacion"
+    return "listo_para_cerrar"
+
+
+def _cargar(db, project_id):
+    lista = db.execute("SELECT version, sig_codigo, sig_area FROM mapeador_procesos_lista WHERE project_id = ?", (project_id,)).fetchone()
+    procesos = {f["codigo"]: dict(f) for f in db.execute(
+        "SELECT codigo, nombre, nombre_norm, nombre_provisorio, orden, area, estado, origen, archivado_en FROM mapeador_procesos "
+        "WHERE project_id = ?", (project_id,)).fetchall()}
+    areas = {f["codigo"]: dict(f) for f in db.execute(
+        "SELECT codigo, nombre, nombre_norm, orden, estado FROM mapeador_areas WHERE project_id = ?", (project_id,)).fetchall()}
+    return lista, procesos, areas
+
+
+def aplicar(db, project_id, version_esperada, operaciones, *, usuario, max_activos, funciones=None, ahora=None) -> dict:
+    """Aplica todas las operaciones o ninguna. Valida contra el estado en memoria (la primera falla corta con su razon), luego
+    reclama la version de la lista con un UPDATE condicional (0 filas = otro cambio ganó: conflicto_lista) y recien entonces
+    escribe. Corre dentro de la transaccion del llamador, que la deshace ante un ErrorProcesos. Devuelve la version nueva y
+    [{op, codigo}] (codigo del proceso o area; nunca nombres)."""
+    from .mapeador_almacen import _ahora
+    ahora = _ahora() if ahora is None else float(ahora)
+    if not isinstance(version_esperada, int) or isinstance(version_esperada, bool) or version_esperada < 0:
+        raise _error("operacion_invalida")
+    if not isinstance(operaciones, list) or not 1 <= len(operaciones) <= OPERACIONES_MAX:
+        raise _error("operacion_invalida")
+    if any(not isinstance(o, dict) or o.get("op") not in OPERACIONES or set(o) - {"op"} != _CAMPOS[o["op"]] for o in operaciones):
+        raise _error("operacion_invalida")
+    visto = leer_lista(db, project_id)
+    if visto["version"] != version_esperada:
+        raise _error("conflicto_lista")
+    if any(p["virtual"] for p in visto["procesos"]):
+        asegurar_primero(db, project_id, usuario, ahora)         # el PR1 de un proyecto anterior a la lista pasa a ser una fila
+    lista, procesos, areas = _cargar(db, project_id)
+    version = int(lista["version"]) if lista else 0               # tras persistir PR1 la version de la base pasa de 0 a 1
+    if visto["version"] == 0 and any(p["virtual"] for p in visto["procesos"]):
+        version_esperada = version
+    sig_codigo = int(lista["sig_codigo"]) if lista else 1
+    sig_area = int(lista["sig_area"]) if lista else 1
+    nuevos_p, tocados_p, nuevas_a, tocadas_a, aplicadas = [], set(), [], set(), []
+
+    def vivos():
+        return [p for p in procesos.values() if p["estado"] != "archivado"]
+
+    def activos():
+        return sum(1 for p in procesos.values() if p["estado"] == "activo")
+
+    def proceso(codigo, *, escribible=True):
+        if not isinstance(codigo, str) or RE_CODIGO.fullmatch(codigo) is None or codigo not in procesos:
+            raise _error("proceso_inexistente")
+        if escribible and procesos[codigo]["estado"] == "archivado":
+            raise _error("proceso_archivado")
+        return procesos[codigo]
+
+    def sin_repetir(norm, excepto=None):
+        if any(p["nombre_norm"] == norm and p["codigo"] != excepto for p in vivos()):
+            raise _error("nombre_repetido")
+
+    def sin_turno(codigo):
+        from . import mapeador_almacen
+        if mapeador_almacen.en_curso(db, project_id, ahora, proceso=codigo):
+            raise _error("turno_en_curso")
+
+    def area(codigo):
+        if not isinstance(codigo, str) or RE_AREA.fullmatch(codigo) is None or codigo not in areas or areas[codigo]["estado"] != "activa":
+            raise _error("area_inexistente")
+        return areas[codigo]
+
+    for o in operaciones:
+        op = o["op"]
+        codigo = None
+        if op == "agregar":
+            nombre, norm = _nombre(o["nombre"])
+            sin_repetir(norm)
+            if activos() >= max_activos or RE_CODIGO.fullmatch(f"PR{sig_codigo}") is None:
+                raise _error("limite_procesos")
+            codigo = f"PR{sig_codigo}"
+            sig_codigo += 1
+            p = {"codigo": codigo, "nombre": nombre, "nombre_norm": norm, "nombre_provisorio": 0,
+                 "orden": 1 + max([x["orden"] for x in procesos.values()] or [0]), "area": None, "estado": "activo",
+                 "origen": "persona", "archivado_en": None}
+            procesos[codigo] = p
+            nuevos_p.append(codigo)
+        elif op == "renombrar":
+            p = proceso(o["codigo"])
+            nombre, norm = _nombre(o["nombre"])
+            sin_repetir(norm, p["codigo"])
+            p.update(nombre=nombre, nombre_norm=norm, nombre_provisorio=0)
+            codigo = p["codigo"]
+            tocados_p.add(codigo)
+        elif op == "archivar":
+            p = proceso(o["codigo"])
+            sin_turno(p["codigo"])
+            p.update(estado="archivado", archivado_en=ahora)
+            codigo = p["codigo"]
+            tocados_p.add(codigo)
+        elif op == "restaurar":
+            p = proceso(o["codigo"], escribible=False)
+            if p["estado"] != "archivado":
+                raise _error("ya_activo" if p["estado"] == "activo" else "operacion_invalida")
+            sin_repetir(p["nombre_norm"], p["codigo"])
+            if activos() >= max_activos:
+                raise _error("limite_procesos")
+            p.update(estado="activo", archivado_en=None)
+            codigo = p["codigo"]
+            tocados_p.add(codigo)
+        elif op == "reordenar":
+            codigos = o["codigos"]
+            esperado = {p["codigo"] for p in vivos()}
+            if not isinstance(codigos, list) or any(not isinstance(c, str) for c in codigos) or len(set(codigos)) != len(codigos) \
+                    or set(codigos) != esperado:
+                raise _error("orden_invalido")
+            for n, c in enumerate(codigos, 1):
+                if procesos[c]["orden"] != n:
+                    procesos[c]["orden"] = n
+                    tocados_p.add(c)
+        elif op == "fuera_alcance":
+            p = proceso(o["codigo"])
+            if p["estado"] != "activo":
+                raise _error("operacion_invalida")
+            sin_turno(p["codigo"])
+            p["estado"] = "fuera_alcance"
+            codigo = p["codigo"]
+            tocados_p.add(codigo)
+        elif op == "activar":
+            p = proceso(o["codigo"])
+            if p["estado"] == "activo":
+                raise _error("ya_activo")
+            if p["estado"] != "fuera_alcance":
+                raise _error("operacion_invalida")
+            if activos() >= max_activos:
+                raise _error("limite_procesos")
+            p["estado"] = "activo"
+            codigo = p["codigo"]
+            tocados_p.add(codigo)
+        elif op == "area_agregar":
+            nombre, norm = _nombre(o["nombre"])
+            if any(a["nombre_norm"] == norm and a["estado"] == "activa" for a in areas.values()):
+                raise _error("area_repetida")
+            if sum(1 for a in areas.values() if a["estado"] == "activa") >= config.AREAS_MAX or RE_AREA.fullmatch(f"AR{sig_area}") is None:
+                raise _error("limite_areas")
+            codigo = f"AR{sig_area}"
+            sig_area += 1
+            areas[codigo] = {"codigo": codigo, "nombre": nombre, "nombre_norm": norm, "estado": "activa",
+                             "orden": 1 + max([a["orden"] for a in areas.values()] or [0])}
+            nuevas_a.append(codigo)
+        elif op == "area_renombrar":
+            a = area(o["area"])
+            nombre, norm = _nombre(o["nombre"])
+            if any(x["nombre_norm"] == norm and x["estado"] == "activa" and x["codigo"] != a["codigo"] for x in areas.values()):
+                raise _error("area_repetida")
+            a.update(nombre=nombre, nombre_norm=norm)
+            codigo = a["codigo"]
+            tocadas_a.add(codigo)
+        elif op == "area_archivar":
+            a = area(o["area"])
+            a["estado"] = "archivada"
+            for p in procesos.values():
+                if p["area"] == a["codigo"]:
+                    p["area"] = None
+                    tocados_p.add(p["codigo"])
+            codigo = a["codigo"]
+            tocadas_a.add(codigo)
+        else:  # proceso_area
+            p = proceso(o["codigo"])
+            destino = o["area"]
+            if destino is not None:
+                area(destino)
+            p["area"] = destino
+            codigo = p["codigo"]
+            tocados_p.add(codigo)
+        aplicadas.append({"op": op, "codigo": codigo})
+
+    # Todo validado. Se reclama la version (si otro cambio gano, 0 filas) y recien despues se escribe.
+    if lista is None:
+        db.execute("INSERT INTO mapeador_procesos_lista (project_id, version, sig_codigo, sig_area, actualizado_en) "
+                   "VALUES (?, 0, 1, 1, ?) ON CONFLICT DO NOTHING", (project_id, ahora))
+    n = db.execute("UPDATE mapeador_procesos_lista SET version = version + 1, sig_codigo = ?, sig_area = ?, actualizado_en = ? "
+                   "WHERE project_id = ? AND version = ?", (sig_codigo, sig_area, ahora, project_id, version_esperada)).rowcount
+    if n != 1:
+        raise _error("conflicto_lista")
+    for c in nuevas_a:
+        a = areas[c]
+        db.execute("INSERT INTO mapeador_areas (id, project_id, codigo, nombre, nombre_norm, orden, estado, creado_por, creado_en) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (f"{project_id}:{c}", project_id, c, a["nombre"], a["nombre_norm"],
+                                                              a["orden"], a["estado"], str(usuario), ahora))
+    for c in sorted(tocadas_a - set(nuevas_a)):
+        a = areas[c]
+        db.execute("UPDATE mapeador_areas SET nombre = ?, nombre_norm = ?, estado = ? WHERE project_id = ? AND codigo = ?",
+                   (a["nombre"], a["nombre_norm"], a["estado"], project_id, c))
+    for c in nuevos_p:
+        p = procesos[c]
+        db.execute("INSERT INTO mapeador_procesos (id, project_id, codigo, nombre, nombre_norm, nombre_provisorio, orden, area, estado, "
+                   "origen, creado_por, creado_en, archivado_en) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'persona', ?, ?, ?)",
+                   (f"{project_id}:{c}", project_id, c, p["nombre"], p["nombre_norm"], p["orden"], p["area"], p["estado"],
+                    str(usuario), ahora, p["archivado_en"]))
+    for c in sorted(tocados_p - set(nuevos_p)):
+        p = procesos[c]
+        db.execute("UPDATE mapeador_procesos SET nombre = ?, nombre_norm = ?, nombre_provisorio = ?, orden = ?, area = ?, estado = ?, "
+                   "archivado_en = ? WHERE project_id = ? AND codigo = ?",
+                   (p["nombre"], p["nombre_norm"], int(p["nombre_provisorio"]), p["orden"], p["area"], p["estado"], p["archivado_en"],
+                    project_id, c))
+    return {"version": version_esperada + 1, "aplicadas": aplicadas}
+
+
+def resolver_alias(db, project_id) -> str:
+    """Proceso al que apuntan las rutas viejas (sin codigo): el unico activo; sin lista, PR1. Con 2 o mas activos, o ninguno
+    activo en una lista no vacia: ErrorProcesos('proceso_requerido', 409)."""
+    procesos = leer_lista(db, project_id)["procesos"]
+    if not procesos:
+        return PRIMERO
+    activos = [p["codigo"] for p in procesos if p["estado"] == "activo"]
+    if len(activos) != 1:
+        raise ErrorProcesos("proceso_requerido", 409)
+    return activos[0]
