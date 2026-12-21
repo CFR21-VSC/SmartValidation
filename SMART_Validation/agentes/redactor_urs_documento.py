@@ -28,7 +28,6 @@ TITULO_FUERA = "REQUISITOS FUERA DEL ALCANCE DE ESTA VERSIÓN"
 TITULO_FUERA_AGREGADOS = "REQUISITOS FUERA DEL ALCANCE — AGREGADOS EN ESTA REVISIÓN"
 TITULO_RESUMEN = "RESUMEN ESTADÍSTICO DE REQUERIMIENTOS"
 MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
-MAX_EXCLUIDOS = 40
 NOTA_VP_MAX = 140
 _COLUMNAS_REQ = ["URS-ID", "Fuente", "El sistema DEBERÁ...", "Tipo", "Criticidad"]
 _RE_ID = re.compile(r"URS(?:-NF)?-\d{3,4}", re.ASCII)
@@ -512,9 +511,6 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
         for i in d["items"]:
             if i["decision"] == "no_usa":
                 excluidos.append(f"{i['nombre']} — {i['motivo']}" if i.get("motivo") else str(i["nombre"]))
-    resto = len(excluidos) - MAX_EXCLUIDOS
-    excluidos = excluidos[:MAX_EXCLUIDOS] + ([f"Otras {resto} funciones que la documentación describe y que no se usan (ver el levantamiento)."]
-                                             if resto > 0 else [])
     incluido = [f"Módulos del sistema: {_lista_texto(modulos)}." if modulos else "Funcionalidad descrita en la documentación del sistema."]
     if nfs:
         incluido.append("Requerimientos no funcionales: " + _lista_texto(list(dict.fromkeys(grupo_de_tema(r["tema"]) for r in nfs))) + ".")

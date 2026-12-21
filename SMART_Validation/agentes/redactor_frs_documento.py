@@ -188,7 +188,29 @@ _CLAVES_PAQUETE = ("code", "systemName", "systemVersion", "systemSubtitle", "cli
 _SEC, _IF = "\x00SEC", "\x00IF"                  # marcas del numero de seccion; _numerar_subtitulos las reemplaza por la posicion real
 _COLS_FUNCIONALES = ["FRS-ID", "URS Origen", "El sistema implementará...", "Tipo", "Criticidad"]
 _COLS_INTERFAZ = ["FRS-IF-ID", "URS Origen", "Interfaz", "Protocolo", "Criticidad"]
-MAX_URS_EN_ALCANCE = 20
+_RE_ID_URS = re.compile(r"^(URS(?:-NF)?-)(\d+)$")
+MIN_RANGO = 3        # desde cuantos ids consecutivos se escribe «URS-021 a URS-034»
+
+
+def _rangos_urs(ids: list) -> str:
+    """TODOS los ids, sin truncar: los consecutivos del mismo tipo (URS-0NN o URS-NF-0NN), de a MIN_RANGO o mas, como «URS-021 a URS-034»;
+    el resto uno por uno. Orden: funcionales y despues no funcionales, por numero."""
+    partes = []
+    for ident in ids:
+        m = _RE_ID_URS.match(ident)
+        partes.append((m.group(1), int(m.group(2)), len(m.group(2)), ident) if m else ("~", 0, 0, ident))
+    partes.sort(key=lambda x: (x[0] != "URS-", x[0], x[1], x[3]))
+    out, i = [], 0
+    while i < len(partes):
+        j = i
+        while j + 1 < len(partes) and partes[j][0] != "~" and partes[j + 1][0] == partes[j][0] and partes[j + 1][1] == partes[j][1] + 1:
+            j += 1
+        if j - i + 1 >= MIN_RANGO:
+            out.append(f"{partes[i][3]} a {partes[j][3]}")
+        else:
+            out += [p[3] for p in partes[i:j + 1]]
+        i = j + 1
+    return ", ".join(out)
 
 
 def _validar(items: list) -> None:
@@ -250,8 +272,7 @@ def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = ()) -> list:
     verif = "Matriz de Trazabilidad URS↔FRS"
     if sin_frs:
         ids = [r["id"] for r in sin_frs]
-        verif = (f"Pendiente: {len(ids)} URS en alcance sin FRS ({', '.join(ids[:MAX_URS_EN_ALCANCE])}" + (", …" if len(ids) > MAX_URS_EN_ALCANCE else "")
-                 + "). Matriz de Trazabilidad URS↔FRS")
+        verif = (f"Pendiente: {len(ids)} URS en alcance sin FRS ({_rangos_urs(ids)}). Matriz de Trazabilidad URS↔FRS")
     filas = [("Cada URS en alcance, funcional o no funcional, tiene al menos 1 FRS con identificador propio asociado", verif),
              ("Cada FRS es verificable mediante un test case en el POQ", "Trazabilidad FRS↔TC en MTR"),
              ("Cada FRS describe QUÉ debe hacer el sistema (no CÓMO)", "Revisión de redacción"),
@@ -312,8 +333,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     excluido = []
     fuera = urs.get("fuera_de_alcance") or []
     if fuera:
-        excluido.append(f"{len(fuera)} requisito(s) de usuario fuera del alcance del URS de referencia ({', '.join(fuera[:MAX_URS_EN_ALCANCE])}"
-                        + (", …" if len(fuera) > MAX_URS_EN_ALCANCE else "") + ").")
+        excluido.append(f"{len(fuera)} requisito(s) de usuario fuera del alcance del URS de referencia ({_rangos_urs(fuera)}).")
     excluido.append("Infraestructura subyacente del sistema (servidores, red y copias de seguridad): se cubre con la calificación de la infraestructura (IRA).")
     if gamp4:
         excluido.append("Customizaciones del código fuente del proveedor: no se admiten en un sistema configurado (GAMP 4).")

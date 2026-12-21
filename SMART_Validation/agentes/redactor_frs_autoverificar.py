@@ -113,6 +113,19 @@ def urs_doc(ctx) -> dict:
 
 # ── 8. nada en alcance queda fuera en silencio ───────────────────────────────
 
+_RE_RANGO_URS = re.compile(r"(?<![A-Za-z0-9])(URS(?:-NF)?-)(\d{3,4})\s+A\s+(URS(?:-NF)?-)(\d{3,4})(?![A-Za-z0-9])")
+
+
+def ids_declarados(texto: str) -> set:
+    """Los ids que la lista declara, completa: los sueltos y los rangos «URS-021 a URS-034» (mismo tipo y ancho, hasta 5000 ids)."""
+    texto = texto.upper()
+    ids = set()
+    for pre, a, pre2, b in _RE_RANGO_URS.findall(texto):
+        if pre == pre2 and int(a) <= int(b) and int(b) - int(a) < 5000:
+            ids |= {f"{pre}{n:0{len(a)}d}" for n in range(int(a), int(b) + 1)}
+    return ids | set(_RE_URS.findall(texto))
+
+
 def completitud(ctx):
     out, g = [], generico()
     alcance = _en_alcance(ctx)
@@ -123,7 +136,10 @@ def completitud(ctx):
         for f in s.get("filas") or []:
             if isinstance(f, list) and len(f) == 3 and g._texto_celda(f[2]).startswith("Pendiente:"):
                 m = re.search(r"\(([^)]*)\)", g._texto_celda(f[2]))
-                declarados = set(_RE_URS.findall((m.group(1) if m else "").upper()))
+                declarados = ids_declarados(m.group(1) if m else "")
+                n = re.match(r"Pendiente: (\d+) URS", g._texto_celda(f[2]))
+                if n and int(n.group(1)) != len(declarados):
+                    out.append(("cobertura_declarada_falsa", "total_pendientes"))
     for u in sin:
         if u not in declarados:
             out.append(("urs_en_alcance_fuera_en_silencio", u))

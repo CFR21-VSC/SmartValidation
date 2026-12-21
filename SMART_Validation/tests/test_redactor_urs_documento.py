@@ -405,3 +405,14 @@ def test_el_documento_no_declara_asistencia_de_ia_ni_revision_humana():
     fuente = inspect.getsource(_d).lower()
     for frase in ("asistencia de ia", "inteligencia artificial", "revisado y confirmado por una persona", "generado por ia"):
         assert frase not in fuente
+
+
+def test_el_alcance_lista_todas_las_funciones_excluidas_sin_truncar():
+    import copy
+    p = copy.deepcopy(PAQUETE)
+    p["documentos"][0]["items"] += [it(f"d1:x{n}", f"Función no usada {n}", decision="no_usa", motivo="no se usa") for n in range(60)]
+    reqs = [rq("b1", "registrar la operación de muestras", grupo="Muestras")]
+    doc = do.armar(reqs, p, inventario=inv(), base=None, meta=META)["documento"]
+    sec = next(s for s in doc["secciones"] if s.get("tipo") == "lista-incluido-excluido")
+    texto = " ".join(sec["excluido"])
+    assert all(f"Función no usada {n}" in texto for n in range(60)) and "Otras" not in texto and "…" not in texto
