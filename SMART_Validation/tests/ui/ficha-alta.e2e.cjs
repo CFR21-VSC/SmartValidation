@@ -230,13 +230,13 @@ c.commit(); c.close()
     ok(vC.proveedor === 'Proveedor Ejemplo' && vC.version === '2.1', '(clásico) proveedor y versión quedaron en systemInfo (localStorage vscTestsData_v3)');
     const exp = await pc.evaluate(() => { let msg = ''; const antes = window.drpAlert; window.drpAlert = (m) => { msg = String(m); }; document.getElementById('empresa').value = 'Empresa Ejemplo'; document.getElementById('ejecutor').value = 'Ejecutor Ejemplo'; const r = window.validateSystemInfo(); window.drpAlert = antes; return { r, msg, prov: document.getElementById('proveedor').value, ver: document.getElementById('versionSistema').value }; });
     ok(!/Proveedor/.test(exp.msg) && exp.prov === 'Proveedor Ejemplo' && exp.ver === '2.1', '(clásico) alta con proveedor: exportar no pide Proveedor y el formulario muestra proveedor y versión');
-    // un valor ya cargado en el formulario no se pisa con el de la ficha al reabrir
-    await pc.fill('#proveedor', 'Proveedor del formulario');
+    // la ficha guardada es la verdad: un proveedor distinto en el formulario se reemplaza por el de la ficha al reabrir
+    await pc.evaluate(async () => { document.getElementById('proveedor').value = 'Proveedor del formulario'; systemInfo.proveedor = 'Proveedor del formulario'; await saveToStorage(); });
     await esperar(3500);
     await pc.reload({ waitUntil: 'domcontentloaded' });
-    await hasta(() => pc.evaluate(() => window.ValidationSuite && window.ValidationSuite.projects && document.getElementById('proveedor') && document.getElementById('proveedor').value !== ''), 20000);
-    await esperar(2500);
-    ok(await pc.evaluate(() => document.getElementById('proveedor').value) === 'Proveedor del formulario', '(clásico) un proveedor ya cargado en el formulario no se pisa con el de la ficha');
+    await hasta(() => pc.evaluate(() => window.ValidationSuite && window.ValidationSuite.projects && document.getElementById('proveedor') && document.getElementById('proveedor').value === 'Proveedor Ejemplo'), 20000);
+    await esperar(1500);
+    ok(await pc.evaluate(() => document.getElementById('proveedor').value) === 'Proveedor Ejemplo', '(clásico) la ficha guardada gana: un proveedor distinto en el formulario vuelve al de la ficha al reabrir');
     ok(await pc.evaluate(() => sessionStorage.getItem('smartValidation.avisoFicha')) === null, '(clásico) sin falla no queda marca de aviso');
     await pc.context().close();
 

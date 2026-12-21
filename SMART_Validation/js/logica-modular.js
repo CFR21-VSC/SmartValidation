@@ -2043,7 +2043,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     // Cargar datos guardados
     await loadFromStorage();
-    completarSistemaDesdeFicha();   // sin esperar: si la ficha no responde, queda el comportamiento de siempre
+    if (_crearEspejoFicha()) window.SVFichaEspejo.activo.traer();   // sin esperar: si la ficha no responde, queda el comportamiento de siempre
 
     // Bulk sync: subir imágenes locales al servidor (primera vez por proyecto)
     // Se ejecuta en background para no bloquear la UI
@@ -2916,32 +2916,25 @@ function _reaplicarCategoriaDelServidor() {
 }
 
 /**
- * Proveedor y versión del formulario: si están vacíos y la ficha guardada del proyecto (no una propuesta) los tiene,
- * se completan desde ahí. Nunca pisa un valor ya cargado. Sin ficha o sin red no hace nada.
+ * Proveedor y versión del formulario son el espejo de la ficha del proyecto (js/ficha-espejo.js): la ficha guardada es la
+ * verdad. Sin ficha guardada, sin permiso o sin red el formulario sigue como siempre.
  */
-async function completarSistemaDesdeFicha() {
-    try {
-        const pid = _vsProyectoActivo();
-        const st = window.VS && window.VS.Storage;
-        if (!pid || !st || typeof st.ficha !== 'function') return;
-        const campos = [['proveedor', 'proveedor', 'razon_social'], ['versionSistema', 'identificacion', 'version_sistema']];
-        const vacios = campos.filter(([id]) => { const el = document.getElementById(id); return el && !el.value.trim(); });
-        if (!vacios.length) return;
-        const r = await st.ficha(pid, 'GET', '');
-        const f = r && r.status === 200 && r.data && r.data.ok && r.data.es_propuesta === false ? r.data.ficha : null;
-        if (!f || !f.areas) return;
-        let cambio = false;
-        vacios.forEach(([id, area, campo]) => {
-            const el = document.getElementById(id);
-            const d = f.areas[area] && f.areas[area][campo];
-            const v = d && typeof d.valor === 'string' ? d.valor.trim() : '';
-            if (!el || !v || el.value.trim() || _vsProyectoActivo() !== pid) return;   // el usuario pudo tipear mientras tanto
-            el.value = v;
-            systemInfo[id] = v;
-            cambio = true;
-        });
-        if (cambio) await saveToStorage();
-    } catch (_) { /* sin ficha: se pide el dato como siempre */ }
+function _crearEspejoFicha() {
+    const E = window.SVFichaEspejo;
+    if (!E || typeof E.crear !== 'function') return null;
+    const espejo = E.crear({
+        proyectoActivo: _vsProyectoActivo,
+        ficha: (pid, metodo, sub, cuerpo) => {
+            const st = window.VS && window.VS.Storage;
+            return st && typeof st.ficha === 'function' ? st.ficha(pid, metodo, sub, cuerpo) : null;
+        },
+        leer: (id) => { const el = document.getElementById(id); return el ? el.value : ''; },
+        escribir: (id, v) => { const el = document.getElementById(id); if (el) el.value = v; systemInfo[id] = v; },
+        guardar: () => saveToStorage(),
+        avisar: (t) => { if (typeof showNotification === 'function') showNotification(t, 'warning'); }
+    });
+    E.activo = espejo;
+    return espejo;
 }
 
 /**
@@ -2971,6 +2964,17 @@ function syncSystemFields() {
             _guardadoDiferidoTimer = setTimeout(() => { _guardadoDiferidoTimer = null; saveToStorage(); }, 2000);
         });
     });
+
+    // Los campos que son espejo de la ficha se guardan en ella al salir del campo (no en cada tecla).
+    const espejo = window.SVFichaEspejo && window.SVFichaEspejo.activo;
+    if (espejo) {
+        espejo.pares.forEach(p => {
+            const input = document.getElementById(p.id);
+            if (!input) return;
+            input.addEventListener('focus', () => espejo.alEntrar(p.id));
+            input.addEventListener('change', () => espejo.alCambiar(p.id));
+        });
+    }
 }
 
 /**

@@ -245,6 +245,11 @@
     // Seccion del marco en la que esta la clasica (ver SECCIONES). Cierra las ventanas de la seccion anterior.
     setSection: fijarSeccion,
     closeAll: cerrarTodo,
+    // Vuelve a leer la ficha del proyecto (proveedor y versión del formulario son su espejo): el marco lo pide al mostrar la clásica.
+    refrescarFicha: function () {
+      try { var E = window.SVFichaEspejo && window.SVFichaEspejo.activo; if (E) return E.traer(); } catch (_) {}
+      return null;
+    },
     activeProjectId: proyectoActivo,
     // Promesa con el nombre del proyecto activo (de IndexedDB) o null.
     activeProjectName: function () {

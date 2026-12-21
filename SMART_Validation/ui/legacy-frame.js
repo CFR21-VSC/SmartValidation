@@ -110,6 +110,8 @@ function aplicarSeccion() {
   const L = legacy();
   if (!L || !seccionPedida || typeof L.setSection !== 'function') return;
   try { L.setSection(seccionPedida); } catch (_) { /* la clasica sigue funcionando sin el ajuste */ }
+  // La ficha pudo cambiar en su pantalla: proveedor y version del formulario clasico son su espejo.
+  try { if (typeof L.refrescarFicha === 'function') L.refrescarFicha(); } catch (_) { /* sin espejo: queda lo que mostraba */ }
 }
 
 export function fijarSeccion(clave) {
