@@ -71,6 +71,16 @@ const XSS = 'Control <img src=x onerror=window.__xss=1>';
     await p.click('tr[data-proceso="PR1"] a:has-text("Mapear")');
     await p.locator('.sv-mapa-chat').waitFor({ timeout: 20000 });
     ok(/mapa\/PR1$/.test(await p.evaluate(() => location.hash)), 'Mapear abre #proyecto/<id>/mapa/PR1');
+    await p.locator('.sv-procs__barra:not([hidden]) select').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-procs__barra').textContent()).includes('PR1'), 'el mapa de un proceso muestra la barra con su codigo');
+    await p.selectOption('.sv-procs__barra select', 'PR2');
+    await p.waitForFunction(() => /mapa\/PR2$/.test(location.hash), null, { timeout: 20000 });
+    ok(true, 'el selector cambia de proceso');
+    await p.click('button[role=tab]:has-text("Revisiones"), .sv-mapa button:has-text("Revisiones")');
+    ok((await p.locator('text=pueden tener saltos').count()) === 1, 'la pestana de revisiones avisa que los numeros se comparten');
+    await p.click('.sv-procs__barra a:has-text("Procesos")');
+    await p.locator('.sv-procs').waitFor({ timeout: 20000 });
+    ok(true, 'la barra vuelve a la lista');
     ok(p.errores.length === 0, 'sin errores de consola' + (p.errores.length ? ': ' + p.errores : ''));
   } catch (e) {
     ok(false, 'excepcion: ' + e.message);

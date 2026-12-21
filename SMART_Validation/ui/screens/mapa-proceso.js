@@ -5,6 +5,7 @@ import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 import '/js/personajes.js';   // el mismo código de los personajes que usa la página clásica (define window.Personajes)
+import { buildHash } from '../router.js';
 import { dibujar } from '../mapa-diagrama.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
@@ -23,11 +24,12 @@ export async function renderMapaProceso(ctx) {
   const aviso = el('div', { class: 'sv-aviso sv-mapa-solo-pantalla', role: 'status', hidden: true });
   const impresion = el('section', { class: 'sv-mapa-impresion', 'aria-hidden': 'true' });
   const cuerpo = el('div', { class: 'sv-mapa sv-mapa-solo-pantalla' });
+  const barra = el('nav', { class: 'sv-procs__barra sv-mapa-solo-pantalla', 'aria-label': 'Proceso del mapa', hidden: true });
   vaciar(ctx.vista);
   ctx.vista.append(
     el('div', { class: 'sv-cabecera sv-mapa-solo-pantalla' },
       el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')), acciones),
-    aviso, cuerpo, impresion);
+    barra, aviso, cuerpo, impresion);
 
   const S = { revisiones: null, datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
 
@@ -74,8 +76,34 @@ export async function renderMapaProceso(ctx) {
     dibujarTodo();
   }
 
+  // Un proceso archivado o fuera de alcance se ve pero no se edita (el servidor tambien lo rechaza).
+  function procesoEditable() {
+    return !ctx.proceso || !S.datos.proceso || S.datos.proceso.estado === 'activo';
+  }
+
   function permiteEditar() {
-    return !!(S.datos.puede_editar && S.datos.motor.habilitado && !S.datos.bloqueo);
+    return !!(S.datos.puede_editar && S.datos.motor.habilitado && !S.datos.bloqueo && procesoEditable());
+  }
+
+  const irAProceso = (codigo) => { location.hash = buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'mapa', proceso: codigo }); };
+
+  // Nivel 2: «← Procesos · PRn · Nombre» y un selector de los procesos activos. El nombre entra como texto, nunca como marcado.
+  function dibujarBarra(lista) {
+    if (!ctx.proceso || !S.datos || !S.datos.proceso) { barra.hidden = true; return; }
+    const pr = S.datos.proceso;
+    const hijos = [
+      el('a', { class: 'sv-btn sv-btn--discreto', href: buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'mapa' }) }, '← Procesos'),
+      el('strong', null, pr.codigo), el('span', null, pr.nombre)];
+    const activos = lista && Array.isArray(lista.procesos) ? lista.procesos : [];
+    if (activos.length > 1) {
+      const sel = el('select', { class: 'sv-campo', 'aria-label': 'Cambiar de proceso', on: { change: (ev) => irAProceso(ev.target.value) } },
+        activos.map((x) => el('option', { value: x.codigo, selected: x.codigo === pr.codigo }, x.codigo + ' · ' + x.nombre)));
+      hijos.push(sel);
+    }
+    if (pr.estado !== 'activo') hijos.push(el('span', { class: 'sv-aviso sv-aviso--atencion', role: 'status' },
+      pr.estado === 'archivado' ? 'Este proceso está archivado: el mapa se puede ver pero no modificar.' : 'Este proceso no está activo: el mapa se puede ver pero no modificar.'));
+    barra.replaceChildren(...hijos);
+    barra.hidden = false;
   }
 
   // ── conversacion ────────────────────────────────────────────────────────────────────────────────────────
@@ -337,15 +365,16 @@ export async function renderMapaProceso(ctx) {
       return el('p', { class: 'sv-sub' }, 'Cargando revisiones…');
     }
     const edita = permiteEditar() && !S.ocupado;
+    const nota = ctx.proceso ? el('p', { class: 'sv-sub' }, 'Los números de revisión se comparten con los demás procesos y pueden tener saltos.') : null;
     const TIPOS = { inicio: 'Inicio', turno: 'Turno con Mapi', edicion: 'Edición a mano', confirmacion: 'Confirmación', cierre: 'Cierre', reapertura: 'Reapertura',
       deshacer: 'Deshacer turno', restauracion: 'Volver a una revisión', cambio: 'Cambio deshecho', sugerencia: 'Sugerencia resuelta' };
-    return el('ul', { class: 'sv-mapa__huecos' }, S.revisiones.map((r) => el('li', { class: 'sv-mapa-hueco sv-mapa-hueco--aviso' },
+    return el('div', null, nota, el('ul', { class: 'sv-mapa__huecos' }, S.revisiones.map((r) => el('li', { class: 'sv-mapa-hueco sv-mapa-hueco--aviso' },
       el('strong', null, 'Revisión ' + r.rev + ': '), (TIPOS[r.tipo] || r.tipo) + (r.turno ? ' (turno ' + r.turno + ')' : '') + ' · ' + new Date(r.creado_en * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
       r.rev === S.datos.rev ? el('span', { class: 'sv-sub' }, ' · es la vigente')
         : el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: !edita, on: { click: () => abrirDialogo(ctx.vista, {
           titulo: 'Volver a la revisión ' + r.rev, intro: 'Se crea una revisión nueva con el contenido de la ' + r.rev + '. No se borra nada del historial.',
           campos: [], textoOk: 'Volver a esta revisión',
-          alEnviar: async () => { await llamar('restaurar', { desde: r.rev }); S.revisiones = null; dibujarTodo(); } }) } }, 'Volver a esta revisión'))));
+          alEnviar: async () => { await llamar('restaurar', { desde: r.rev }); S.revisiones = null; dibujarTodo(); } }) } }, 'Volver a esta revisión')))));
   }
 
   function listaHuecos() {
@@ -504,5 +533,11 @@ export async function renderMapaProceso(ctx) {
   }
   if (!vivo()) return titulo;
   dibujarTodo();
+  if (ctx.proceso) {
+    // La lista de procesos activos alimenta el selector; si falla, la barra queda sin selector (no es critica).
+    let lista = null;
+    try { lista = await api('/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador/procesos', { senal: ctx.senal }); } catch (_) { /* sin selector */ }
+    if (vivo()) dibujarBarra(lista);
+  }
   return titulo;
 }
