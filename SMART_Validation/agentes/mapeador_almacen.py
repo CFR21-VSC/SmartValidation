@@ -110,18 +110,28 @@ def _ahora() -> float:
 
 
 # ── revisiones ──────────────────────────────────────────────────────────────────────────────────────────────────
-def rev_actual(db, project_id) -> int:
-    f = db.execute("SELECT COALESCE(MAX(rev), 0) AS rev FROM mapeador_revisiones WHERE project_id = ?", (project_id,)).fetchone()
+# `rev` es un contador del PROYECTO (UNIQUE(project_id, rev)): la vigente de un proceso es la de mayor `rev` con ese `proceso`
+# y sus numeros pueden tener saltos. Todas las funciones reciben `proceso` por nombre, con PR1 por defecto: los redactores
+# (que llaman sin `proceso`) siguen leyendo solo PR1.
+PRIMERO = "PR1"
+_RE_PROCESO = re.compile(r"PR[1-9][0-9]{0,2}", re.ASCII)
+
+
+def _proceso(proceso) -> str:
+    if not isinstance(proceso, str) or _RE_PROCESO.fullmatch(proceso) is None:
+        raise ValueError("proceso invalido")
+    return proceso
+
+
+def rev_actual(db, project_id, *, proceso=PRIMERO) -> int:
+    f = db.execute("SELECT COALESCE(MAX(rev), 0) AS rev FROM mapeador_revisiones WHERE project_id = ? AND proceso = ?",
+                   (project_id, _proceso(proceso))).fetchone()
     return int(f["rev"]) if f is not None else 0
 
 
-def leer_actual(db, project_id):
-    """{rev, mapa, tipo, autor, creado_en} de la ultima revision, o None si todavia no hay mapa. Un mapa guardado que no
-    tiene la forma esperada se trata como ilegible (ValueError): nunca se muestra ni se usa."""
-    f = db.execute("SELECT rev, mapa_json, tipo, turno, autor, creado_en FROM mapeador_revisiones WHERE project_id = ? "
-                   "ORDER BY rev DESC LIMIT 1", (project_id,)).fetchone()
-    if f is None:
-        return None
+def _revision(f) -> dict:
+    """Fila -> {rev, mapa, tipo, turno, autor, creado_en}. Un mapa guardado que no tiene la forma esperada es ilegible
+    (ValueError): nunca se muestra ni se usa."""
     mapa = json.loads(f["mapa_json"])
     if not mm.valido(mapa):
         raise ValueError("mapa ilegible")
@@ -129,46 +139,89 @@ def leer_actual(db, project_id):
             "creado_en": float(f["creado_en"])}
 
 
-def leer_rev(db, project_id, rev):
+def leer_actual(db, project_id, *, proceso=PRIMERO):
+    """{rev, mapa, tipo, autor, creado_en} de la ultima revision del proceso, o None si todavia no hay mapa."""
+    f = db.execute("SELECT rev, mapa_json, tipo, turno, autor, creado_en FROM mapeador_revisiones WHERE project_id = ? AND proceso = ? "
+                   "ORDER BY rev DESC LIMIT 1", (project_id, _proceso(proceso))).fetchone()
+    return None if f is None else _revision(f)
+
+
+def leer_rev(db, project_id, rev, *, proceso=PRIMERO):
+    """La revision `rev` solo si es de ese proceso: no se lee ni se restaura la de otro."""
     f = db.execute("SELECT rev, mapa_json, tipo, turno, autor, creado_en FROM mapeador_revisiones "
-                   "WHERE project_id = ? AND rev = ?", (project_id, int(rev))).fetchone()
-    if f is None:
-        return None
-    mapa = json.loads(f["mapa_json"])
-    if not mm.valido(mapa):
-        raise ValueError("mapa ilegible")
-    return {"rev": int(f["rev"]), "mapa": mapa, "tipo": f["tipo"], "turno": f["turno"], "autor": f["autor"],
-            "creado_en": float(f["creado_en"])}
+                   "WHERE project_id = ? AND proceso = ? AND rev = ?", (project_id, _proceso(proceso), int(rev))).fetchone()
+    return None if f is None else _revision(f)
 
 
-def listar(db, project_id, limite=100) -> list:
+def leer_anterior(db, project_id, rev, *, proceso=PRIMERO):
+    """La mayor revision del proceso menor que `rev` (para «deshacer»), o None."""
+    f = db.execute("SELECT rev, mapa_json, tipo, turno, autor, creado_en FROM mapeador_revisiones "
+                   "WHERE project_id = ? AND proceso = ? AND rev < ? ORDER BY rev DESC LIMIT 1",
+                   (project_id, _proceso(proceso), int(rev))).fetchone()
+    return None if f is None else _revision(f)
+
+
+def leer_actuales(db, project_id) -> dict:
+    """{codigo: {rev, mapa, tipo, turno, autor, creado_en}} con la vigente de cada proceso, en una sola consulta (la lista de
+    decenas de procesos no hace una consulta por proceso). Un mapa ilegible deja la clave ausente."""
+    filas = db.execute("SELECT r.proceso, r.rev, r.mapa_json, r.tipo, r.turno, r.autor, r.creado_en FROM mapeador_revisiones r "
+                       "JOIN (SELECT proceso, MAX(rev) AS rev FROM mapeador_revisiones WHERE project_id = ? GROUP BY proceso) v "
+                       "ON v.proceso = r.proceso AND v.rev = r.rev WHERE r.project_id = ?", (project_id, project_id)).fetchall()
+    salida = {}
+    for f in filas:
+        try:
+            salida[f["proceso"]] = _revision(f)
+        except (ValueError, TypeError):
+            continue
+    return salida
+
+
+def listar(db, project_id, limite=100, *, proceso=PRIMERO) -> list:
     limite = max(1, min(int(limite), 500))
-    filas = db.execute("SELECT rev, tipo, turno, autor, creado_en FROM mapeador_revisiones WHERE project_id = ? "
-                       "ORDER BY rev DESC LIMIT ?", (project_id, limite)).fetchall()
+    filas = db.execute("SELECT rev, tipo, turno, autor, creado_en FROM mapeador_revisiones WHERE project_id = ? AND proceso = ? "
+                       "ORDER BY rev DESC LIMIT ?", (project_id, _proceso(proceso), limite)).fetchall()
     return [{"rev": int(f["rev"]), "tipo": f["tipo"], "turno": f["turno"], "autor": f["autor"],
              "creado_en": float(f["creado_en"])} for f in filas]
 
 
-_GUARDAR = ("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en) "
-            "SELECT ?, ?, ?, ?, ?, ?, ?, ? "
-            "WHERE (SELECT COALESCE(MAX(rev), 0) FROM mapeador_revisiones WHERE project_id = ?) = ?")
+# Un solo INSERT condicional: (a) la vigente del proceso es rev_esperada, (b) el proceso se puede escribir (esta activo; PR1 sin
+# fila es el de un proyecto anterior a la lista y tambien se escribe) y (c) toma el siguiente numero libre del proyecto.
+_GUARDAR = ("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en, proceso) "
+            "SELECT ?, ?, (SELECT COALESCE(MAX(rev), 0) + 1 FROM mapeador_revisiones WHERE project_id = ?), ?, ?, ?, ?, ?, ? "
+            "WHERE (SELECT COALESCE(MAX(rev), 0) FROM mapeador_revisiones WHERE project_id = ? AND proceso = ?) = ? "
+            "AND (EXISTS (SELECT 1 FROM mapeador_procesos WHERE project_id = ? AND codigo = ? AND estado = 'activo') "
+            "OR (? = 'PR1' AND NOT EXISTS (SELECT 1 FROM mapeador_procesos WHERE project_id = ? AND codigo = 'PR1'))) "
+            "RETURNING rev")
 
 
-def guardar(db, project_id, rev_esperada: int, mapa: dict, *, tipo: str, turno, autor: str) -> int | None:
-    """Agrega la revision rev_esperada+1 solo si la vigente es rev_esperada (un unico INSERT condicional). Devuelve la
-    revision nueva o None si otro guardado gano. En Postgres una violacion de unicidad aborta la transaccion: quien llama
-    hace rollback (por eso se devuelve None tambien en ese caso)."""
+def _rollback(db) -> None:
+    try:
+        db.execute("ROLLBACK")
+    except Exception:
+        pass
+
+
+def guardar(db, project_id, rev_esperada: int, mapa: dict, *, tipo: str, turno, autor: str, proceso=PRIMERO) -> int | None:
+    """Agrega una revision del proceso solo si su vigente es rev_esperada y el proceso esta activo. Devuelve el numero nuevo
+    (el siguiente del proyecto: puede tener saltos) o None si otro guardado gano o el proceso no se puede escribir.
+    Si dos procesos toman el mismo numero a la vez gana uno por la unicidad; el otro hace rollback (en Postgres la violacion
+    aborta la transaccion) y reintenta UNA vez; si vuelve a perder devuelve None."""
     if tipo not in TIPOS_REV or not isinstance(rev_esperada, int) or isinstance(rev_esperada, bool) or rev_esperada < 0:
         raise ValueError("revision invalida")
-    nueva = rev_esperada + 1
-    try:
-        cur = db.execute(_GUARDAR, (uuid.uuid4().hex, project_id, nueva, json.dumps(mapa, ensure_ascii=False, sort_keys=True),
-                                    tipo, turno, autor, _ahora(), project_id, rev_esperada))
-    except Exception as exc:
-        if not _es_violacion_unica(exc):
-            raise
-        return None
-    return nueva if cur.rowcount == 1 else None
+    proceso = _proceso(proceso)
+    mapa_json = json.dumps(mapa, ensure_ascii=False, sort_keys=True)
+    for intento in (1, 2):
+        try:
+            cur = db.execute(_GUARDAR, (uuid.uuid4().hex, project_id, project_id, mapa_json, tipo, turno, autor, _ahora(), proceso,
+                                        project_id, proceso, rev_esperada, project_id, proceso, proceso, project_id))
+        except Exception as exc:
+            if not _es_violacion_unica(exc):
+                raise
+            _rollback(db)
+            continue
+        f = cur.fetchone()
+        return int(f["rev"]) if f is not None else None
+    return None
 
 
 # ── costos y tope compartido ────────────────────────────────────────────────────────────────────────────────────
@@ -185,9 +238,13 @@ def gasto(db, project_id) -> dict:
     return gasto_proyecto.gasto_total(db, project_id)
 
 
-def reservar(db, project_id, *, clave: str, reserva_usd: float, tope: float, usuario: str, ahora=None, barridas=None) -> str:
+def reservar(db, project_id, *, clave: str, reserva_usd: float, tope: float, usuario: str, ahora=None, barridas=None,
+             proceso=PRIMERO) -> str:
     """Toma el turno (cerrojo + reserva). Debe llamarse DENTRO de la transaccion serializada del proyecto. Cierra como
-    fallidas (cobrando la reserva) las vencidas. Razones: turno_repetido, turno_en_curso, tope_proyecto."""
+    fallidas (cobrando la reserva) las vencidas. Razones: turno_repetido, turno_en_curso, tope_proyecto. El cerrojo es del
+    PROYECTO (un turno en curso aunque sea de otro proceso); `proceso` queda en el registro. Que el proceso este activo lo
+    verifica quien llama (mapeador_procesos.exigir_activo) dentro de la misma transaccion."""
+    proceso = _proceso(proceso)
     if isinstance(reserva_usd, bool) or not isinstance(reserva_usd, (int, float)) or not math.isfinite(reserva_usd) or reserva_usd <= 0:
         raise ValueError("reserva invalida")
     ahora = _ahora() if ahora is None else float(ahora)
@@ -204,8 +261,8 @@ def reservar(db, project_id, *, clave: str, reserva_usd: float, tope: float, usu
                                             "Avisale a quien administra el servidor.")
     turno_id = uuid.uuid4().hex
     try:
-        db.execute("INSERT INTO mapeador_turnos (id, project_id, clave, estado, reserva_usd, creado_por, creado_en) "
-                   "VALUES (?, ?, ?, 'en_curso', ?, ?, ?)", (turno_id, project_id, clave, float(reserva_usd), usuario, ahora))
+        db.execute("INSERT INTO mapeador_turnos (id, project_id, clave, estado, reserva_usd, creado_por, creado_en, proceso) "
+                   "VALUES (?, ?, ?, 'en_curso', ?, ?, ?, ?)", (turno_id, project_id, clave, float(reserva_usd), usuario, ahora, proceso))
     except Exception as exc:
         if not _es_violacion_unica(exc):
             raise
@@ -213,10 +270,14 @@ def reservar(db, project_id, *, clave: str, reserva_usd: float, tope: float, usu
     return turno_id
 
 
-def en_curso(db, project_id, ahora=None) -> bool:
+def en_curso(db, project_id, ahora=None, *, proceso=None) -> bool:
+    """Hay un turno en curso (no vencido) en el proyecto; con `proceso`, solo si es de ese proceso."""
     ahora = _ahora() if ahora is None else float(ahora)
-    return db.execute("SELECT 1 AS x FROM mapeador_turnos WHERE project_id = ? AND estado = 'en_curso' AND creado_en >= ?",
-                      (project_id, ahora - VENCE_EN_CURSO_S)).fetchone() is not None
+    if proceso is None:
+        return db.execute("SELECT 1 AS x FROM mapeador_turnos WHERE project_id = ? AND estado = 'en_curso' AND creado_en >= ?",
+                          (project_id, ahora - VENCE_EN_CURSO_S)).fetchone() is not None
+    return db.execute("SELECT 1 AS x FROM mapeador_turnos WHERE project_id = ? AND proceso = ? AND estado = 'en_curso' "
+                      "AND creado_en >= ?", (project_id, _proceso(proceso), ahora - VENCE_EN_CURSO_S)).fetchone() is not None
 
 
 def cerrar_turno(db, turno_id, *, estado: str, costo_usd: float, corrida_id=None) -> bool:
