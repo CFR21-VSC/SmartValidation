@@ -129,4 +129,5 @@ class Perfil:
     meta_de: Callable = None               # (documentos, pid, usuario, datos_proyecto, ahora) -> portada de un documento nuevo
     avisos_cruzados: Callable = _sin_avisos    # (meta) -> list de codigos
     versiones_vigentes: Callable = _ninguno    # () -> {"instrucciones": {...}, "verificacion": {...}}
+    avisos_cruzados: object = None         # callable(meta {tipo: {rev,estado,actualizado_en}|None|{ambiguo}}) -> [codigos]; mira documento + vecinos
     usa_propuesta_doc: bool = False        # el guardado le pasa a `armar` lo que propuso el modelo a nivel documento (kw `propuesta`)

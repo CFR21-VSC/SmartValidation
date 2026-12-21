@@ -126,13 +126,24 @@ def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, 
     return doc.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, propuesta=propuesta)
 
 
+def avisos_cruzados(meta: dict) -> list:
+    """«vp_desactualizado» si el VP existe y es anterior al HLRA guardado (el VP se redactó con otro HLRA)."""
+    hlra, vp = (meta or {}).get("HLRA"), (meta or {}).get("VP")
+    if not isinstance(hlra, dict) or not isinstance(vp, dict) or hlra.get("ambiguo") or vp.get("ambiguo"):
+        return []
+    try:
+        return ["vp_desactualizado"] if float(vp["actualizado_en"]) < float(hlra["actualizado_en"]) else []
+    except (KeyError, TypeError, ValueError):
+        return []
+
+
 PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="HLRA", modos=("nuevo",), una_tanda=True,
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=(), frenan_al_guardar=(), documentos_vecinos=("VP",),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("HLRA", gamp),
-    campos_documento=campos_documento, usa_propuesta_doc=True,
+    campos_documento=campos_documento, usa_propuesta_doc=True, avisos_cruzados=avisos_cruzados,
     fuentes=fh.reunir, base_de=base_de, tandas=mod.tandas, verificar_particion=mod.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,

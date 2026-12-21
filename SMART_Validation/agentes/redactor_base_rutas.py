@@ -469,6 +469,14 @@ class RedactorRutas:
                     d = leer_documento(S, db, pid, perfil.documento)
                     if d is not None:
                         el["documento"] = {"rev": None, "estado": "ambiguo"} if d.get("ambiguo") else {"rev": d["rev"], "estado": d["estado"]}
+                el["avisos_cruzados"] = []
+                if hab and perfil.avisos_cruzados is not None:
+                    try:
+                        meta = revs.revisiones_de(db, pid, (perfil.documento,) + tuple(perfil.documentos_vecinos),
+                                                  lambda d_, p_, t_: leer_documento(S, d_, p_, t_))
+                        el["avisos_cruzados"] = [c for c in perfil.avisos_cruzados(meta) if isinstance(c, str)]
+                    except Exception:
+                        pass
                 docs.append(el)
             return self._send_json(200, {"ok": True, "documentos": docs})
         except Exception as e:

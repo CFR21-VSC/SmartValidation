@@ -253,3 +253,26 @@ def test_hlra_apagado_por_lista(srv_lista):
     estado = pedir(srv_lista, "adm_a", "GET", f"/api/projects/{pid}/redactor/estado").json()["documentos"]
     por_tipo = {d["tipo"]: d for d in estado}
     assert por_tipo["URS"]["habilitado"] is True and por_tipo["HLRA"]["habilitado"] is False
+
+
+def test_aviso_vp_desactualizado_es_funcion_pura():
+    from agentes import redactor_perfil_hlra as ph
+    f = ph.avisos_cruzados
+    assert f({"HLRA": {"actualizado_en": 20.0}, "VP": {"actualizado_en": 10.0}}) == ["vp_desactualizado"]
+    assert f({"HLRA": {"actualizado_en": 10.0}, "VP": {"actualizado_en": 20.0}}) == []
+    assert f({"HLRA": {"actualizado_en": 10.0}, "VP": None}) == [] and f({"HLRA": None, "VP": {"actualizado_en": 1.0}}) == []
+    assert f({"HLRA": {"ambiguo": True}, "VP": {"actualizado_en": 1.0}}) == [] and f({}) == [] and f(None) == []
+    assert f({"HLRA": {"actualizado_en": "x"}, "VP": {"actualizado_en": 1.0}}) == []
+
+
+def test_guardar_avisa_si_el_vp_es_anterior_y_el_estado_lo_muestra(srv):
+    pid, tid = hasta_listo(srv)
+    sembrar_documento(srv, pid, "VP", {"docType": "VP", "secciones": []}, actualizado=time.time() - 3600)
+    filas = aceptar_todo(srv, pid, tid)
+    assert confirmar(srv, pid, tid).status_code == 200
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 200, r.text
+    assert r.json()["avisos"] == ["vp_desactualizado"]
+    est = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/redactor/estado").json()["documentos"]
+    assert next(d for d in est if d["tipo"] == "HLRA")["avisos_cruzados"] == ["vp_desactualizado"]
+    assert next(d for d in est if d["tipo"] == "URS")["avisos_cruzados"] == []

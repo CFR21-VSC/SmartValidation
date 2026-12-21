@@ -183,10 +183,23 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
             f"Trabajo {tid}: {perfil.tipo} guardado como borrador (rev {r['rev']}, {'creado' if r.get('created') else 'actualizado'}), "
             f"{len(filas)} requisito(s), {fuera} fuera de alcance. Ids: {muestra}.")
     salida = {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
-              "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera, "avisos": []}
+              "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera,
+              "avisos": _avisos_cruzados(db, perfil, pid, leer_documento)}
     if avisos:
         salida["avisos_previos"], salida["total_avisos_previos"] = avisos, len(avisos)
     return salida
+
+
+def _avisos_cruzados(db, perfil, pid, leer_documento) -> list:
+    """Codigos cerrados que el perfil saca de mirar el documento recien guardado junto a sus vecinos (p. ej. un VP anterior al HLRA).
+    Nunca frena ni rompe el guardado: ante cualquier problema, sin avisos."""
+    if perfil.avisos_cruzados is None:
+        return []
+    try:
+        meta = revs.revisiones_de(db, pid, (perfil.documento,) + tuple(perfil.documentos_vecinos), leer_documento)
+        return [c for c in perfil.avisos_cruzados(meta) if isinstance(c, str)]
+    except Exception:
+        return []
 
 
 def _ahora():
