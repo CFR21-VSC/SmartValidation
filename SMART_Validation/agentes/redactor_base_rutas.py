@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen as alm, redactor_perfiles
 from . import redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import transaccion_proyecto
+from .redactor_base_modelo import redondear_arriba
 from .redactor_base_trabajo import Trabajador
 
 _ID = r"([^/]+)"
@@ -799,7 +800,7 @@ class RedactorRutas:
             if sin_cupo is not None:
                 return self._send_json(*respuesta_sin_cupo(sin_cupo, tipo))
             try:
-                cambio = transaccion_proyecto(db, pid, lambda d: alm.reencolar(d, pid, tid, usuario, round(t["gastado_usd"] + est["maximo_usd"], 4)))
+                cambio = transaccion_proyecto(db, pid, lambda d: alm.reencolar(d, pid, tid, usuario, redondear_arriba(t["gastado_usd"] + est["maximo_usd"])))
             except BaseException as e:
                 devolver_cupo(S, db, usuario, n_tandas)
                 if isinstance(e, alm.ErrorRedactor):

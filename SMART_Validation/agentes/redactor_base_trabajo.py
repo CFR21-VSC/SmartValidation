@@ -231,7 +231,7 @@ class Trabajador:
             paquete = fuentes["paquete"]
             mensaje = perfil.mensaje_usuario(tanda, paquete)
             reserva = lector_lecturas.techo_usd(perfil.agente, modelo, len(mensaje))
-            if round(gastado + reserva, 4) > techo + _EPS:      # lo que la persona confirmo como maximo no se pasa
+            if gastado + reserva > techo:      # lo que la persona confirmo como maximo no se pasa (comparacion exacta, sin redondeo)
                 final, error = "tope", "maximo"
                 break
             lugar = self._lugar(tid)

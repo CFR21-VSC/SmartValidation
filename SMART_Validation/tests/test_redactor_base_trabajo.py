@@ -47,10 +47,10 @@ class Mundo:
                             lambda db, pid: self.consentimiento.pop(0) if self.consentimiento else True,
                             tipo_habilitado=tipo_habilitado, **kw)
 
-    def crear(self, tipo="HLRA", proyecto="P1", clave=None, plan=None):
+    def crear(self, tipo="HLRA", proyecto="P1", clave=None, plan=None, techo=5.0):
         self.tid = ba.crear(self.db, proyecto, tipo=tipo, clave=clave or f"c{tipo}{proyecto}", huella_fuentes=fu.huella_paquete(PAQUETE),
                             modo="nuevo", base_rev=None, modelo=MODELO, versiones=PERFIL.versiones_vigentes(), plan=plan or PLAN,
-                            estimado_usd=0.1, techo_usd=5.0, usuario="adm")
+                            estimado_usd=0.1, techo_usd=techo, usuario="adm")
         return self.tid
 
     def en_curso(self, **kw):
@@ -162,3 +162,28 @@ def test_un_error_del_perfil_cierra_el_trabajo_sin_filtrar_texto(tmp, capsys):
     assert t["estado"] in ("error", "parcial") and t["error_codigo"] == "interno"
     assert MARCA not in capsys.readouterr().out
     assert m.n("redactor_reservas") == 1 and m.con.execute("SELECT estado FROM redactor_reservas").fetchone()["estado"] in ("lista", "fallida")
+
+
+def _reserva_de_la_tanda():
+    return lector_lecturas.techo_usd(PERFIL.agente, MODELO, len(PERFIL.mensaje_usuario(PLAN[0], PAQUETE)))
+
+
+def test_el_tope_del_trabajo_se_compara_sin_redondear(tmp):
+    """Lo confirmado como maximo no se pasa ni por una fraccion: con el maximo exacto corre; un pelo por debajo, no gasta."""
+    reserva = _reserva_de_la_tanda()
+    m = Mundo(tmp, [salida()])
+    assert m.t.ejecutar(m.en_curso(techo=reserva)) == "listo" and m.prov.llamadas == 1
+    m = Mundo(str(tmp) + "2", [salida()])
+    assert m.t.ejecutar(m.en_curso(techo=reserva - 1e-7)) == "tope"       # antes (redondeo a 4 decimales y margen de 1e-6) pasaba
+    t = ba.obtener(m.db, "P1", m.tid)
+    assert t["estado"] == "tope" and t["error_codigo"] == "maximo" and m.prov.llamadas == 0 and m.n("redactor_reservas") == 0
+
+
+def test_el_maximo_confirmado_se_redondea_hacia_arriba():
+    from agentes import redactor_base_modelo as bm
+    assert bm.redondear_arriba(0.12341) == 0.1235 and bm.redondear_arriba(0.1234) == 0.1234 and bm.redondear_arriba(0.12340000000001) == 0.1234
+    assert bm.redondear_arriba(0.0) == 0.0 and bm.redondear_arriba(1.00001) == 1.0001
+    e = bm.estimar_generico(PERFIL, PAQUETE, PLAN, MODELO)
+    bruto = sum(lector_lecturas.costos(PERFIL.agente, MODELO, len(PERFIL.mensaje_usuario(t, PAQUETE)))["techo_usd"] for t in PLAN)
+    assert e["techo_usd"] >= bruto - 1e-9 and e["techo_usd"] - bruto < 0.0001 + 1e-9 and e["maximo_usd"] == e["techo_usd"]
+    assert bm.estimar_generico(PERFIL, PAQUETE, PLAN, MODELO, saldo_usd=0.0)["maximo_usd"] == 0.0

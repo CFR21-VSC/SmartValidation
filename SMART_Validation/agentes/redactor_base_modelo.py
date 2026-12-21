@@ -5,11 +5,19 @@ conexion, techo por intento), parametrizado por el perfil. El URS sigue usando e
 (R-URS-VER-0.4): queda una duplicacion a limpiar cuando haya una version nueva del URS por otra razon.
 El modelo nunca recibe nada que el perfil no haya armado; este modulo no registra ni devuelve texto libre.
 """
+import math
 import time
 
 from . import config, lector_lecturas, versiones
 
 _EPS = 1e-9
+
+
+def redondear_arriba(x: float, decimales: int = 4) -> float:
+    """El maximo que la persona confirma se redondea hacia arriba (nunca por debajo de lo que puede costar); el gasto se compara sin redondear.
+    El redondeo previo a 6 decimales solo quita el ruido de la coma flotante."""
+    k = 10 ** decimales
+    return math.ceil(round(x * k, 6)) / k
 _REINTENTO = "Tu respuesta anterior no cumplió el formato pedido. Volvé a contestar con la estructura exacta."
 _CAMPOS_USO = ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura")
 
@@ -25,7 +33,7 @@ def estimar_generico(perfil, paquete: dict, tandas: list, modelo=None, saldo_usd
         c = lector_lecturas.costos(perfil.agente, modelo, len(perfil.mensaje_usuario(t, paquete)))
         estimado += c["estimado_usd"]
         techo += c["techo_usd"]
-    estimado, techo = round(estimado, 4), round(techo, 4)
+    estimado, techo = round(estimado, 4), redondear_arriba(techo)
     maximo = techo if saldo_usd is None else round(min(techo, saldo_usd), 4)
     return {"tandas": len(tandas), "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": maximo}
 
