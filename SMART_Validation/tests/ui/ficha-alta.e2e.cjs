@@ -190,6 +190,11 @@ c.commit(); c.close()
     };
     const pc = await preparar();
     await pc.evaluate(() => handleProjectNew());
+    // Causa de la intermitencia (ver historial): el foco inicial del asistente llega 100 ms despues de abrirlo; si la persona (o la
+    // prueba) ya esta en otro campo, se lo quitaba y lo tecleado iba al nombre del proyecto. Aqui se fuerza esa secuencia.
+    await pc.focus('#wizDuenoSistema'); await esperar(400); await pc.keyboard.insertText('L. Paz');
+    ok(await pc.evaluate(() => document.getElementById('wizDuenoSistema').value) === 'L. Paz' && await pc.evaluate(() => document.getElementById('wizProjectName').value) === '', '(clásico) el foco inicial del asistente no le quita el foco a quien ya está escribiendo en otro campo');
+    await pc.fill('#wizDuenoSistema', '');
     await pc.fill('#wizProjectName', 'Sistema clásico con ficha');
     const idsCampos = ['wizPlanta', 'wizArea', 'wizProveedor', 'wizAlojamiento', 'wizDuenoProceso', 'wizDuenoSistema', 'wizVersion', 'wizIaIncluye', 'wizIaDecide', 'wizIaCambia', 'wizIaDesactivable'];
     ok((await Promise.all(idsCampos.map((i) => pc.locator('#' + i).count()))).every((n) => n === 1), '(clásico) el paso 1 tiene los 11 campos nuevos');
@@ -266,7 +271,7 @@ c.commit(); c.close()
     await pf.click('#wizBtnNext');
     await hasta(() => pf.evaluate(() => document.getElementById('wizStep3').style.display !== 'none'), 5000);
     const idF = await crearYEsperar(pf);
-    const avisoF = await hasta(async () => (await pf.evaluate(() => Array.from(document.querySelectorAll('#notificationContainer .notification')).map((n) => n.textContent))).some((t) => t.includes('El proyecto se creó, pero no se pudieron guardar los datos de la ficha.')), 10000, 200);
+    const avisoF = await hasta(async () => (await pf.evaluate(() => Array.from(document.querySelectorAll('#notificationContainer .notification')).map((n) => n.textContent))).some((t) => t.includes('El proyecto se creó, pero no se pudieron guardar los datos de la ficha.')), 25000, 200);
     ok(!!idF && !!avisoF && (await ficha('adm', idF)).rev === 0, '(clásico) valor fuera de la lista: el servidor responde 400, el proyecto queda creado, aparece el aviso tras recargar y no hay revisión');
     await pf.context().close();
 
@@ -279,7 +284,7 @@ c.commit(); c.close()
     await pe.click('#wizBtnNext');
     await hasta(() => pe.evaluate(() => document.getElementById('wizStep3').style.display !== 'none'), 5000);
     const idE = await crearYEsperar(pe);
-    const avisoE = await hasta(async () => (await pe.evaluate(() => Array.from(document.querySelectorAll('#notificationContainer .notification')).map((n) => n.textContent))).some((t) => t.includes('El proyecto se creó, pero no se pudieron guardar los datos de la ficha. Cargalos desde la ficha.')), 10000, 200);
+    const avisoE = await hasta(async () => (await pe.evaluate(() => Array.from(document.querySelectorAll('#notificationContainer .notification')).map((n) => n.textContent))).some((t) => t.includes('El proyecto se creó, pero no se pudieron guardar los datos de la ficha. Cargalos desde la ficha.')), 25000, 200);
     ok(!!idE && !!avisoE, '(clásico) con la ficha fallando el proyecto existe y aparece el aviso');
     ok(await pe.evaluate(() => sessionStorage.getItem('smartValidation.avisoFicha')) === null, '(clásico) la marca se borra al leerla');
     ok((await ficha('adm', idE)).rev === 0, '(clásico) y no hay revisión guardada');

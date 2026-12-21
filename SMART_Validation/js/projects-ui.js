@@ -343,7 +343,10 @@
         // Focus al primer campo
         setTimeout(() => {
             const n = document.getElementById('wizProjectName');
-            if (n) n.focus();
+            // Si la persona ya está escribiendo en otro campo del asistente, el foco inicial no se lo quita
+            // (le mandaba el resto de lo tecleado al nombre del proyecto).
+            const a = document.activeElement;
+            if (n && !(a && a !== n && modal.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))) n.focus();
         }, 100);
     }
 
