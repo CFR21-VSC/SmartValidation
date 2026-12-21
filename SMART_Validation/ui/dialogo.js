@@ -60,7 +60,7 @@ export function abrirDialogo(host, o) {
   dlg.showModal();
   const primero = o.primerCampo || dlg.querySelector('input, select, button');
   if (primero) primero.focus();
-  return { dlg, error };
+  return { dlg, error, refrescar };
 }
 
 // Campo con etiqueta visible: el nombre accesible es solo la etiqueta.

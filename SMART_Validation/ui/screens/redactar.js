@@ -362,23 +362,26 @@ export async function renderRedactar(ctx) {
 
   // El sistema encontró una inconsistencia: nunca es un callejón. Cada hallazgo se puede corregir (si el código sabe cómo), se vuelve a revisar
   // cancelando, o se guarda igual con una confirmación explícita; lo que se acepta es exactamente la lista que se ve y queda registrado.
-  function abrirAutoverificacion(f, cont, datos) {
+  function abrirAutoverificacion(f, cont, datos, corregidas = []) {
     if (!vivo() || S.f !== f) return;
     const v = hallazgosDeAutoverificacion(datos);
     const ruta = 'trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar';
-    const confirmar = el('input', { type: 'checkbox', dataset: { foco: 'guardar-igual' } });
+    let refrescarOk = () => {};
+    const confirmar = el('input', { type: 'checkbox', dataset: { foco: 'guardar-igual' }, on: { change: () => refrescarOk() } });
     const botones = [];
     let dlg = null;
     let avisarError = () => {};
-    const reabrir = (e) => { if (dlg) dlg.close(); setTimeout(() => abrirAutoverificacion(f, cont, e.datos), 0); };
+    // Lo corregido se manda de nuevo en cada pedido: el documento se arma otra vez desde cero y la corrección no queda guardada hasta que se guarda.
+    const reabrir = (e, c = corregidas) => { if (dlg) dlg.close(); setTimeout(() => abrirAutoverificacion(f, cont, e.datos, c), 0); };
     async function corregir(h, boton) {
       botones.forEach((b) => { b.disabled = true; });
       try {
-        const r = await post(ruta, cuerpoDeGuardar(cont.total_guardar, { corregir: [h] }), f);
+        const todas = [...corregidas, h];
+        const r = await post(ruta, cuerpoDeGuardar(cont.total_guardar, { corregir: todas }), f);
         if (dlg) dlg.close();
         terminarGuardado(f, r);
       } catch (e) {
-        if (esAutoverificacion(e)) { reabrir(e); return; }
+        if (esAutoverificacion(e)) { reabrir(e, [...corregidas, h]); return; }
         botones.forEach((b) => { b.disabled = false; });
         avisarError(mensaje(e, f) || mensajeDeError(null, null, f.tipo));
       }
@@ -400,22 +403,23 @@ export async function renderRedactar(ctx) {
         ? 'Podés volver a revisar, aplicar la corrección propuesta donde la hay, o guardarlo igual: se guarda tal como está y quedan registradas estas ' + v.hallazgos.length + ' inconsistencia(s).'
         : TEXTO_SIN_SALIDA),
       campos, textoOk: v.salteable ? 'Guardar igual' : 'Entendido', textoCancelar: 'Volver a revisar',
-      validar: () => (v.salteable && !confirmar.checked ? 'Marcá la confirmación para guardar igual.' : null),
+      habilitado: () => !v.salteable || confirmar.checked,
+      primerCampo: v.salteable ? confirmar : null,
       destinoFoco: () => cuerpo.querySelector('[data-foco="guardado"], [data-foco="guardar"]') || titulo,
       alEnviar: async () => {
         if (!v.salteable) return;
         botones.forEach((b) => { b.disabled = true; });
         try {
-          terminarGuardado(f, await post(ruta, cuerpoDeGuardar(cont.total_guardar, { aceptados: v.hallazgos }), f));
+          terminarGuardado(f, await post(ruta, cuerpoDeGuardar(cont.total_guardar, { aceptados: v.hallazgos, corregir: corregidas }), f));
         } catch (e) {
-          if (esAutoverificacion(e)) { setTimeout(() => abrirAutoverificacion(f, cont, e.datos), 0); return; }
+          if (esAutoverificacion(e)) { reabrir(e); return; }
           botones.forEach((b) => { b.disabled = false; });
           if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(f); } catch (_) { /* se muestra lo anterior */ } if (vivo() && S.f === f) pintar(); }
           throw new Error(mensaje(e, f) || mensajeDeError(null, null, f.tipo));
         }
       }
     });
-    dlg = abierto.dlg; avisarError = abierto.error;
+    dlg = abierto.dlg; avisarError = abierto.error; refrescarOk = abierto.refrescar;
   }
 
   // ── selector ────────────────────────────────────────────────────────────────────────────────────────────────
