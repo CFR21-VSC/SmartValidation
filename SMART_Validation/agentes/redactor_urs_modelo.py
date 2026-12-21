@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.5"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.6"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -48,9 +48,9 @@ _NO_INFINITIVOS = frozenset((
     "dolar", "militar", "particular", "singular", "similar", "popular", "peculiar", "familiar", "titular", "elixir", "ayer", "cadáver",
     "cadaver", "líder", "lider", "mártir", "martir", "poder", "haber", "placer", "deber", "ser", "mester", "alcázar", "escalar"))
 _RE_NORMA = re.compile(r"\b(?:CFR|ANMAT|GAMP|ICH|PIC/S|(?:EU\s*)?GMP|(?:Annex|Anexo)\s*11|ISO\s*\d{3,}|Part\s*11|"
-                       r"Disposici[oó]n\s*\d+|Disp(?:\.|\s)\s*N?[°º]?\s*\d{1,5}\s*/\s*\d{2,4}|USP|BPF|(?:OMS|WHO)\s*TRS|TRS\s*\d+)",
+                       r"Disposici[oó]n\s*\d+|Disp(?:\.|\s)\s*N?[°º]?\s*\d{1,5}\s*/\s*\d{2,4}|USP|BPF|(?:OMS|WHO)\s*TRS|TRS\s*\d+)(?!\w)",
                        re.IGNORECASE)
-_RE_ANEXO = re.compile(r"\b(?:Annex|Anexo)\s*\d+", re.IGNORECASE)
+_RE_ANEXO = re.compile(r"\b(?:Annex|Anexo)\s*\d+(?!\w)", re.IGNORECASE)
 _RE_MARCO_ANEXO = re.compile(r"\b(?:EU|UE|ANMAT|GMP)\b", re.IGNORECASE)
 _RE_ID = re.compile(r"\b(?:URS|FRS|TC|RA|COMP)(?:-[A-Z]{1,3})?-\d{1,4}\b", re.IGNORECASE)
 _RE_GAP = re.compile(r"GAP-\d{1,4}", re.ASCII)
@@ -406,6 +406,36 @@ def _motivo_ref(o: dict, tanda: dict, paquete: dict):
     return None if tanda["clase"] == "no_funcional" else "ref_fuera_de_tanda"
 
 
+def _menciones_norma(t: str) -> list:
+    """Cada mencion de una norma que el filtro reconoce en el texto (el patron de normas y, si trae anexo con marco, ambos)."""
+    ms = [m.group(0) for m in _RE_NORMA.finditer(t)]
+    if _RE_ANEXO.search(t) and _RE_MARCO_ANEXO.search(t):
+        ms += [m.group(0) for m in _RE_ANEXO.finditer(t)] + [m.group(0) for m in _RE_MARCO_ANEXO.finditer(t)]
+    return ms
+
+
+def norma_sin_fuente(t: str, fuente: str) -> bool:
+    """True si el texto cita una norma que no aparece literal (sin mayusculas ni acentos, como palabra completa) en la fuente que cita.
+    Una mencion que la propia fuente trae (el nombre de una funcion, un paso del mapa, un URS) no cuenta como norma citada."""
+    f = _norm(fuente or "")
+    return any(re.search(r"(?<!\w)" + re.escape(_norm(m)) + r"(?!\w)", f) is None for m in _menciones_norma(t) if _norm(m))
+
+
+def fuente_norma(origenes: list, paquete: dict, texto_origen=None, extra: str = "") -> str:
+    """Lo que dice cada origen citado, con el nombre del item del manual incluido, para decidir si una mencion viene de la fuente.
+    Un origen que no existe se ignora (otro control lo descarta)."""
+    texto_origen = texto_origen or _texto_del_origen
+    partes = [extra]
+    for o in origenes if isinstance(origenes, list) else []:
+        try:
+            partes.append(texto_origen(o, paquete))
+            if o.get("tipo") == "manual":
+                partes.append(str(_por_ref(paquete)[o["ref"]][1].get("nombre") or ""))
+        except (KeyError, StopIteration, TypeError, AttributeError):
+            continue
+    return " ".join(p for p in partes if p)
+
+
 def _es_infinitivo(t: str) -> bool:
     m = _RE_INFINITIVO.match(t.casefold())
     return m is not None and m.group(0) not in _NO_INFINITIVOS
@@ -420,7 +450,7 @@ def _motivo_texto(texto, origenes: list, paquete: dict):
         return "largo"
     if _RE_ID.search(t):
         return "contiene_id"
-    if _RE_NORMA.search(t) or (_RE_ANEXO.search(t) and _RE_MARCO_ANEXO.search(t)):
+    if norma_sin_fuente(t, fuente_norma(origenes, paquete)):
         return "norma_citada"
     if not _es_infinitivo(t):
         return "forma"

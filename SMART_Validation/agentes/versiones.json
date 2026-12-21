@@ -42,7 +42,8 @@
     "R-URS-VER-0.2": "3673ef32c1d5",
     "R-URS-VER-0.3": "7f52973d44bd",
     "R-URS-VER-0.4": "d92126d8adc4",
-    "R-URS-VER-0.5": "f0970f767dfc"
+    "R-URS-VER-0.5": "f0970f767dfc",
+    "R-URS-VER-0.6": "b407974060f0"
   },
   "redactor_hlra.instrucciones": {
     "R-HLRA-INS-0.1": "02ef28a85dbb",
@@ -54,7 +55,8 @@
     "R-HLRA-VER-0.3": "e7abed96ee59",
     "R-HLRA-VER-0.4": "766baa50ec9a",
     "R-HLRA-VER-0.5": "8242db62decb",
-    "R-HLRA-VER-0.6": "cd09547f6816"
+    "R-HLRA-VER-0.6": "cd09547f6816",
+    "R-HLRA-VER-0.7": "676f6ecbff16"
   },
   "redactor_frs.instrucciones": {
     "R-FRS-INS-0.1": "dd4f2e46f32a",
@@ -62,6 +64,7 @@
   },
   "redactor_frs.verificacion": {
     "R-FRS-VER-0.1": "37325d99b117",
-    "R-FRS-VER-0.2": "767ce2705294"
+    "R-FRS-VER-0.2": "767ce2705294",
+    "R-FRS-VER-0.3": "579d10306205"
   }
 }

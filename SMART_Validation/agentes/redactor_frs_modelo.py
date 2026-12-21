@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.2"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.3"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -207,10 +207,17 @@ def campos_vigentes(item: dict) -> dict:
     return base
 
 
-def _sin_id_ni_norma(t: str):
+def _fuente_norma(urs_ids: list, origenes: list, paquete: dict) -> str:
+    """La base de un requisito (texto de los URS que cita y de sus origenes) mas el nombre de los items del manual que cita."""
+    por_id = fu_urs.por_id(paquete["urs"])
+    extra = " ".join(por_id[i]["texto"] for i in urs_ids if i in por_id)
+    return um.fuente_norma(origenes, paquete, _texto_del_origen, extra)
+
+
+def _sin_id_ni_norma(t: str, fuente: str = ""):
     if um._RE_ID.search(t) or um._RE_GAP.search(t) or _RE_ID_PROPIO.search(t):
         return "contiene_id"
-    if um._RE_NORMA.search(t) or (um._RE_ANEXO.search(t) and um._RE_MARCO_ANEXO.search(t)):
+    if um.norma_sin_fuente(t, fuente):
         return "norma_citada"
     return None
 
@@ -314,7 +321,8 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     if not _largos_ok(r):
         return "largo"
     piezas = [_plano(r[k]) for k in ("texto", "rotulo", "notificacion") if r[k].strip()]
-    motivo = next((m for m in (_sin_id_ni_norma(t) for t in piezas + ([_plano(r["protocolo"])] if r["protocolo"].strip() else [])) if m), None)
+    fuente = _fuente_norma(r["urs_origen"] if isinstance(r["urs_origen"], list) else [], r["origenes"], paquete)
+    motivo = next((m for m in (_sin_id_ni_norma(t, fuente) for t in piezas + ([_plano(r["protocolo"])] if r["protocolo"].strip() else [])) if m), None)
     if motivo:
         return motivo
     motivo = _motivo_urs(r["urs_origen"], tanda, paquete)
@@ -385,7 +393,7 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     largo = LARGO_POR_CLASE.get(item.get("clase"), LARGO_TEXTO)
     if not largo[0] <= len(t) <= largo[1]:
         return "largo"
-    motivo = _sin_id_ni_norma(t)
+    motivo = _sin_id_ni_norma(t, _fuente_norma((item.get("campos") or {}).get("urs_origen") or [], item.get("origenes") or [], paquete))
     if motivo:
         return motivo
     campos = item.get("campos") or {}
@@ -431,7 +439,8 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
     if not _largos_ok(r):
         return "largo"
     editadas = [r[k] for k in campos if r[k]]
-    motivo = next((m for m in (_sin_id_ni_norma(t) for t in editadas) if m), None)
+    motivo = next((m for m in (_sin_id_ni_norma(t, _fuente_norma(nuevos.get("urs_origen") or [], item.get("origenes") or [], paquete))
+                               for t in editadas) if m), None)
     if motivo:
         return motivo
     base = _base(nuevos.get("urs_origen") or [], item.get("origenes") or [], paquete)

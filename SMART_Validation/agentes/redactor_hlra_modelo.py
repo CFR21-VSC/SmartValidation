@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.6"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.7"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -255,7 +255,11 @@ def _motivo_ref(o: dict, tanda: dict, paquete: dict):
     return None if um._valor_ficha(paquete.get("ficha") or {}, ref) is not None else "ref_inexistente"
 
 
-def _motivo_texto(texto, largo: tuple, base: str, documentos: bool = False):
+def _fuente_norma(origenes: list, paquete: dict) -> str:
+    return um.fuente_norma(origenes, paquete, _texto_del_origen)
+
+
+def _motivo_texto(texto, largo: tuple, base: str, documentos: bool = False, fuente_norma: str = ""):
     """Forma, largo, ausencia de documentos futuros (si se pide), de identificadores y de normas, y cifras con origen."""
     if not isinstance(texto, str) or ld._tiene_control(texto):
         return "forma"
@@ -266,7 +270,7 @@ def _motivo_texto(texto, largo: tuple, base: str, documentos: bool = False):
         return "control_alude_a_documentos"
     if um._RE_ID.search(t) or um._RE_GAP.search(t) or _RE_ID_H.search(t):
         return "id_o_norma"
-    if um._RE_NORMA.search(t) or (um._RE_ANEXO.search(t) and um._RE_MARCO_ANEXO.search(t)):
+    if um.norma_sin_fuente(t, fuente_norma):
         return "id_o_norma"
     if not _cifras_ok(t, base):
         return "cifra_sin_origen"
@@ -337,7 +341,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         if motivo is None:
             base = _base_de_origenes(r["origenes"], paquete)
             for campo, largo, docs in textos:
-                motivo = _motivo_texto(r[campo], largo, base, docs)
+                motivo = _motivo_texto(r[campo], largo, base, docs, _fuente_norma(r["origenes"], paquete))
                 if motivo:
                     break
         if motivo is not None:
@@ -481,7 +485,7 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     """Misma forma, largo, cifras y ausencia de ids y normas que verificar(): el motivo de descarte o None si el texto vale."""
     clase = item.get("clase")
     largo = LARGO_POR_CLASE.get(clase, LARGO_TEXTO)
-    motivo = _motivo_texto(texto, largo, _base_de_origenes(item["origenes"], paquete))
+    motivo = _motivo_texto(texto, largo, _base_de_origenes(item["origenes"], paquete), False, _fuente_norma(item["origenes"], paquete))
     if motivo is None and clase in ("estrategia", "conclusion") and any(
             m in no_aplican(paquete.get("gamp")) for m in siglas_nombradas(texto)):
         return "documento_no_aplica"

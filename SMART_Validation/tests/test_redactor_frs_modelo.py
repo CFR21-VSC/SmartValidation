@@ -349,7 +349,7 @@ def test_el_protocolo_vale_solo_como_palabra_completa_de_una_fuente():
 
 def test_el_protocolo_tambien_pasa_por_la_verificacion_de_ids_y_normas():
     p = copy.deepcopy(PAQUETE)
-    p["documentos"][0]["items"][1]["detalle"] = "Se cumple 21 CFR Part 11 y el FRS-002 del sistema de planta."
+    p["documentos"][0]["items"][1]["detalle"] = "Se avisa el FRS-002 del sistema de planta."
     refs = [FICHA, {"tipo": "manual", "ref": "d1:i2"}]
     mk = lambda proto: req("interfaz", "envío del aviso de baja de cada muestra hacia el Sistema de planta", ("URS-002",), refs, protocolo=proto)  # noqa: E731
     assert motivo_de(mk("21 CFR Part 11"), paquete=p) == "norma_citada"
