@@ -6,7 +6,7 @@ import { api } from '../api.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 import { buildHash } from '../router.js';
 import { textoBloqueo } from '../mapa-logica.js';
-import { ETIQUETA_ESTADO_MAPA, textoAviso, resumenLista, validarNombre, mensajeDeErrorProcesos, ordenSinMover, NOMBRE_MAX } from '../mapa-procesos-logica.js';
+import { ETIQUETA_ESTADO_MAPA, textoAviso, resumenLista, validarNombre, mensajeDeErrorProcesos, ordenSinMover, agruparPorArea, filtrar, operacionesMasivas, NOMBRE_MAX, MASIVAS_MAX } from '../mapa-procesos-logica.js';
 
 export async function renderListaProcesos(ctx) {
   const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador/procesos';
@@ -14,12 +14,19 @@ export async function renderListaProcesos(ctx) {
   const titulo = el('h1', { class: 'sv-titulo', tabindex: '-1' }, 'Procesos del sistema');
   const aviso = el('div', { class: 'sv-aviso', role: 'status', hidden: true });
   const cuerpo = el('div', { class: 'sv-procs' });
+  // Zonas que se redibujan por separado: el filtro y la barra de seleccion no se reconstruyen al escribir o tildar (se perderia el foco).
+  const zonaSup = el('div', { class: 'sv-procs__zona' });
+  const zonaFiltro = el('div', { class: 'sv-procs__filtro', hidden: true });
+  const zonaMasiva = el('div', { class: 'sv-procs__masiva', hidden: true, role: 'region', 'aria-label': 'Acciones sobre los procesos elegidos' });
+  const zonaLista = el('div', { class: 'sv-procs__zona' });
+  const zonaInf = el('div', { class: 'sv-procs__zona' });
+  cuerpo.append(zonaSup, zonaFiltro, zonaMasiva, zonaLista, zonaInf);
   vaciar(ctx.vista);
   ctx.vista.append(
     el('div', { class: 'sv-cabecera' }, el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || ''))),
     aviso, cuerpo);
 
-  const S = { datos: null, ocupado: false };
+  const S = { datos: null, ocupado: false, texto: '', estado: '', sel: new Set(), cerrados: new Set() };   // todo en memoria: nada va al navegador
 
   function avisar(texto, tipo) {
     aviso.className = 'sv-aviso' + (tipo ? ' sv-aviso--' + tipo : '');
@@ -103,13 +110,21 @@ export async function renderListaProcesos(ctx) {
     const edita = puedeEditar() && !S.ocupado;
     const boton = (texto, fn, etiqueta, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--discreto'), 'aria-label': etiqueta, disabled: !edita, on: { click: fn } }, texto);
     const estadoMapa = ETIQUETA_ESTADO_MAPA[p.estado_mapa] || 'Sin mapa';
+    const areas = S.datos.areas || [];
+    const selArea = (edita && areas.length) ? el('select', { class: 'sv-campo sv-procs__area', 'aria-label': 'Área de ' + p.codigo, on: { change: (ev) => aplicar([{ op: 'proceso_area', codigo: p.codigo, area: ev.target.value || null }]) } },
+      el('option', { value: '' }, 'Sin área'),
+      areas.filter((a) => a.estado === 'activa').map((a) => el('option', { value: a.codigo, selected: a.codigo === p.area }, a.nombre))) : null;
+    const marca = edita ? el('input', { type: 'checkbox', 'aria-label': 'Elegir ' + p.codigo, checked: S.sel.has(p.codigo),
+      on: { change: (ev) => { if (ev.target.checked) S.sel.add(p.codigo); else S.sel.delete(p.codigo); dibujarMasiva(); } } }) : null;
     return el('tr', { dataset: { proceso: p.codigo } },
+      puedeEditar() ? el('td', null, marca) : null,
       el('th', { scope: 'row' }, p.codigo),
       el('td', { class: 'sv-procs__nombre' }, p.nombre,
         p.nombre_provisorio ? el('span', { class: 'sv-pildora sv-pildora--atencion' }, 'Nombre provisorio') : null,
         p.mapa_ilegible ? el('span', { class: 'sv-pildora sv-pildora--atencion' }, 'Mapa ilegible') : null),
       el('td', null, String(p.pasos)),
       el('td', null, String(p.huecos_bloqueantes)),
+      areas.length ? el('td', null, selArea || (areas.find((a) => a.codigo === p.area) || { nombre: 'Sin área' }).nombre) : null,
       el('td', null, el('span', { class: 'sv-pildora sv-pildora--' + (p.estado_mapa === 'cerrado' ? 'bien' : 'neutro') }, estadoMapa),
         p.turno_en_curso ? el('span', { class: 'sv-sub' }, ' · Mapi está procesando una respuesta') : null),
       el('td', { class: 'sv-procs__acciones' },
@@ -122,9 +137,101 @@ export async function renderListaProcesos(ctx) {
   }
 
   function tablaProcesos(procesos) {
+    const hayAreas = (S.datos.areas || []).length > 0;
+    const cab = [puedeEditar() ? '' : null, 'Código', 'Nombre', 'Pasos', 'Huecos que impiden cerrar', hayAreas ? 'Área' : null, 'Estado del mapa', 'Acciones'];
     return el('div', { class: 'sv-mapa__tabla' }, el('table', { class: 'sv-tabla' },
-      el('thead', null, el('tr', null, ['Código', 'Nombre', 'Pasos', 'Huecos que impiden cerrar', 'Estado del mapa', 'Acciones'].map((c) => el('th', { scope: 'col' }, c)))),
+      el('thead', null, el('tr', null, cab.filter((c) => c !== null).map((c) => el('th', { scope: 'col' }, c || el('span', { class: 'sv-solo-lector' }, 'Elegir'))))),
       el('tbody', null, procesos.map((p, i) => filaProceso(p, i, procesos.length)))));
+  }
+
+  // Grupos por area, plegables, con "N de M cerrados". Sin areas: la lista plana de siempre.
+  function dibujarLista() {
+    const d = S.datos;
+    if (!d) return;
+    const vista = filtrar(d.procesos, { texto: S.texto, estado: S.estado });
+    const hayAreas = (d.areas || []).some((a) => a.estado === 'activa');
+    if (!d.procesos.length) {
+      zonaLista.replaceChildren(el('p', { class: 'sv-sub' }, 'Todavía no hay procesos en este proyecto. ' + (puedeEditar() ? 'Armá la lista a mano: agregá cada proceso del sistema con su nombre.' : '')));
+      return;
+    }
+    if (!vista.length) { zonaLista.replaceChildren(el('p', { class: 'sv-sub', role: 'status' }, 'Ningún proceso coincide con la búsqueda.')); return; }
+    if (!hayAreas) { zonaLista.replaceChildren(tablaProcesos(vista)); return; }
+    const grupos = agruparPorArea(vista, d.areas.filter((a) => a.estado === 'activa')).filter((g) => g.procesos.length);
+    zonaLista.replaceChildren(...grupos.map((g) => {
+      const clave = g.area ? g.area.codigo : '-';
+      return el('details', { class: 'sv-procs__grupo', open: !S.cerrados.has(clave), dataset: { area: clave },
+        on: { toggle: (ev) => { if (ev.target.open) S.cerrados.delete(clave); else S.cerrados.add(clave); } } },
+        el('summary', null, el('strong', null, g.area ? g.area.nombre : 'Sin área'), el('span', { class: 'sv-sub' }, ' · ' + g.resumen)),
+        tablaProcesos(g.procesos));
+    }));
+  }
+
+  function dibujarFiltro() {
+    const d = S.datos;
+    zonaFiltro.hidden = !(d && d.procesos.length > 1);
+    if (zonaFiltro.hidden || zonaFiltro.childElementCount) return;   // se arma una sola vez: conserva el foco al escribir
+    const q = el('input', { type: 'search', class: 'sv-campo', maxlength: NOMBRE_MAX, autocomplete: 'off', 'aria-label': 'Buscar un proceso por nombre o código',
+      on: { input: (ev) => { S.texto = ev.target.value; dibujarLista(); } } });
+    const est = el('select', { class: 'sv-campo', 'aria-label': 'Filtrar por estado del mapa', on: { change: (ev) => { S.estado = ev.target.value; dibujarLista(); } } },
+      el('option', { value: '' }, 'Todos los estados'),
+      Object.keys(ETIQUETA_ESTADO_MAPA).map((k) => el('option', { value: k }, ETIQUETA_ESTADO_MAPA[k])));
+    zonaFiltro.append(campoEtiquetado('Buscar', q), campoEtiquetado('Estado del mapa', est));
+  }
+
+  // Barra de acciones masivas: una sola solicitud (todo o nada) con las operaciones de cada proceso elegido.
+  function enviarMasiva(accion, area) {
+    let ops;
+    try { ops = operacionesMasivas(accion, [...S.sel], area); } catch (_) { avisar('Elegí entre 1 y ' + MASIVAS_MAX + ' procesos.', 'error'); return; }
+    accion_(ops);
+  }
+  const accion_ = (ops) => accion(async () => { await escribir(ops); S.sel.clear(); });
+
+  function dibujarMasiva() {
+    const d = S.datos;
+    const hay = !!d && puedeEditar() && S.sel.size > 0;
+    zonaMasiva.hidden = !hay;
+    if (!hay) { zonaMasiva.replaceChildren(); return; }
+    const areas = (d.areas || []).filter((a) => a.estado === 'activa');
+    const sel = el('select', { class: 'sv-campo', 'aria-label': 'Área para los procesos elegidos' },
+      el('option', { value: '' }, 'Sin área'), areas.map((a) => el('option', { value: a.codigo }, a.nombre)));
+    const b = (t, fn, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--secundario'), disabled: S.ocupado, on: { click: fn } }, t);
+    zonaMasiva.replaceChildren(
+      el('strong', null, S.sel.size + (S.sel.size === 1 ? ' proceso elegido' : ' procesos elegidos')),
+      areas.length ? [sel, b('Asignar área', () => enviarMasiva('asignar_area', sel.value || null))] : null,
+      b('Fuera de alcance', () => enviarMasiva('fuera_alcance')),
+      b('Archivar', () => abrirDialogo(ctx.vista, { titulo: 'Archivar ' + S.sel.size + ' procesos',
+        intro: 'Salen de la lista de trabajo. Sus mapas y su historial no se borran y se pueden restaurar.', campos: [], textoOk: 'Archivar', peligro: true,
+        alEnviar: async () => { let ops; try { ops = operacionesMasivas('archivar', [...S.sel]); } catch (_) { throw new Error('Elegí entre 1 y ' + MASIVAS_MAX + ' procesos.'); } await escribir(ops); S.sel.clear(); dibujar(); } }), 'sv-btn--peligro'),
+      b('Quitar la selección', () => { S.sel.clear(); dibujar(); }, 'sv-btn--discreto'));
+  }
+
+  // Administrador de areas: agregar, renombrar y archivar (los procesos de un area archivada quedan sin area).
+  function seccionAreas() {
+    if (!puedeEditar() && !(S.datos.areas || []).length) return null;
+    const areas = (S.datos.areas || []).filter((a) => a.estado === 'activa');
+    const edita = puedeEditar() && !S.ocupado;
+    const campo = el('input', { class: 'sv-campo', type: 'text', maxlength: NOMBRE_MAX, autocomplete: 'off' });
+    const alta = edita ? el('form', { class: 'sv-procs__agregar', novalidate: true, on: { submit: (ev) => {
+      ev.preventDefault();
+      const v = validarNombre(campo.value);
+      if (!v.ok) { avisar(v.motivo, 'error'); campo.focus(); return; }
+      aplicar([{ op: 'area_agregar', nombre: v.valor }]);
+    } } }, campoEtiquetado('Área nueva', campo, 'Agrupa procesos en la lista. Hasta ' + NOMBRE_MAX + ' caracteres.'),
+      el('button', { type: 'submit', class: 'sv-btn sv-btn--secundario' }, 'Agregar área')) : null;
+    return el('details', { class: 'sv-procs__lateral' }, el('summary', null, el('strong', null, 'Áreas (' + areas.length + ')')),
+      el('ul', { class: 'sv-procs__lista' }, areas.map((a) => el('li', { dataset: { area: a.codigo } },
+        el('strong', null, a.codigo), ' ', a.nombre, el('span', { class: 'sv-sub' }, ' · ' + a.cerrados + ' de ' + a.activos + ' cerrados'),
+        edita ? [el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', 'aria-label': 'Renombrar el área ' + a.codigo, on: { click: () => dialogoArea(a) } }, 'Renombrar'),
+          el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', 'aria-label': 'Archivar el área ' + a.codigo, on: { click: () => aplicar([{ op: 'area_archivar', area: a.codigo }]) } }, 'Archivar')] : null))),
+      alta);
+  }
+
+  function dialogoArea(a) {
+    const campo = el('input', { class: 'sv-campo', type: 'text', maxlength: NOMBRE_MAX, value: a.nombre });
+    return abrirDialogo(ctx.vista, { titulo: 'Renombrar el área ' + a.codigo, campos: [campoEtiquetado('Nombre del área', campo, 'Hasta ' + NOMBRE_MAX + ' caracteres.')],
+      textoOk: 'Guardar el nombre', primerCampo: campo,
+      validar: () => { const v = validarNombre(campo.value); return v.ok ? null : v.motivo; },
+      alEnviar: async () => { await escribir([{ op: 'area_renombrar', area: a.codigo, nombre: validarNombre(campo.value).valor }]); dibujar(); } });
   }
 
   function formularioAgregar() {
@@ -156,22 +263,25 @@ export async function renderListaProcesos(ctx) {
     if (!vivo() || !S.datos) return;
     const d = S.datos;
     const y = window.scrollY;
-    const hijos = [];
-    hijos.push(el('p', { class: 'sv-procs__resumen' }, resumenLista(d)));
-    if (d.bloqueo) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status' }, textoBloqueo(d.bloqueo)));
-    if (d.motor && !d.motor.habilitado) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion' }, 'El mapeador de procesos no está habilitado en este servidor.'));
-    if (!d.puede_editar) hijos.push(el('p', { class: 'sv-sub' }, 'Tu rol puede ver la lista de procesos pero no modificarla.'));
-    if (d.avisos && d.avisos.length) hijos.push(el('ul', { class: 'sv-procs__avisos', 'aria-label': 'Avisos' }, d.avisos.map((a) => el('li', { class: 'sv-aviso sv-aviso--atencion' }, textoAviso(a)))));
-    if (!d.procesos.length) {
-      hijos.push(el('p', { class: 'sv-sub' }, 'Todavía no hay procesos en este proyecto. '
-        + (puedeEditar() ? 'Armá la lista a mano: agregá cada proceso del sistema con su nombre.' : '')));
-    } else hijos.push(tablaProcesos(d.procesos));
-    hijos.push(formularioAgregar());
-    hijos.push(seccionLateral('Archivados', d.archivados || [], 'Restaurar', 'restaurar'));
-    cuerpo.replaceChildren(...hijos.filter(Boolean));
+    const sup = [];
+    sup.push(el('p', { class: 'sv-procs__resumen' }, resumenLista(d)));
+    if (d.bloqueo) sup.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status' }, textoBloqueo(d.bloqueo)));
+    if (d.motor && !d.motor.habilitado) sup.push(el('p', { class: 'sv-aviso sv-aviso--atencion' }, 'El mapeador de procesos no está habilitado en este servidor.'));
+    if (!d.puede_editar) sup.push(el('p', { class: 'sv-sub' }, 'Tu rol puede ver la lista de procesos pero no modificarla.'));
+    if (d.avisos && d.avisos.length) sup.push(el('ul', { class: 'sv-procs__avisos', 'aria-label': 'Avisos' }, d.avisos.map((a) => el('li', { class: 'sv-aviso sv-aviso--atencion' }, textoAviso(a)))));
+    zonaSup.replaceChildren(...sup);
+    // la seleccion solo vale para procesos que siguen en la lista
+    const vigentes = new Set(d.procesos.map((p) => p.codigo));
+    for (const c of [...S.sel]) if (!vigentes.has(c)) S.sel.delete(c);
+    dibujarFiltro();
+    dibujarMasiva();
+    dibujarLista();
+    zonaInf.replaceChildren(...[formularioAgregar(), seccionAreas(),
+      seccionLateral('Fuera de alcance', d.fuera_de_alcance || [], 'Volver a activar', 'activar'),
+      seccionLateral('Archivados', d.archivados || [], 'Restaurar', 'restaurar')].filter(Boolean));
     if (S.enfocarAgregar) {
       S.enfocarAgregar = false;
-      const campo = cuerpo.querySelector('.sv-procs__agregar input');
+      const campo = zonaInf.querySelector('.sv-procs__agregar input');
       if (campo) campo.focus({ preventScroll: true });
     }
     window.scrollTo(window.scrollX, y);
