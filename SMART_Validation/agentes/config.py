@@ -28,8 +28,12 @@ ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lec
 # 25.511 tokens de entrada contando la caché; con 2,5 el techo daba ~25.000, o sea no era un peor caso).
 CAR_POR_TOKEN_ESTIMADO, CAR_POR_TOKEN_TECHO = 3.5, 2.0
 TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
+# Supuestos propios de un agente para el estimado (el techo no cambia). El HLRA es una sola llamada con todo el manual y un sistema largo:
+# la corrida real de 2026-12-21 dio 132.283 caracteres de mensaje por 58.916 tokens (2,25 por token) y 4.983 de sistema; salida 5.167.
+CAR_POR_TOKEN_ESTIMADO_POR_AGENTE = {"redactor_hlra": 2.25}
+TOKENS_SISTEMA_ESTIMADO_POR_AGENTE = {"redactor_hlra": 5000}
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000,   # por bloque
-                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 4000, "redactor_frs": 6000}
+                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 5200, "redactor_frs": 6000}
 # Levantamiento: caracteres de texto por bloque (una llamada); una página más larga va sola.
 LEVANTAMIENTO_BLOQUE_CAR = 12000
 # Depuración: largo máximo (caracteres) del mensaje con la lista de ítems; más que eso se rechaza sin gastar (no se parte).

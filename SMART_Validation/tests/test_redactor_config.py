@@ -27,3 +27,18 @@ def test_interruptor_matriz(monkeypatch, lista, urs, prod, tipo, esperado):
         else:
             monkeypatch.setenv(k, v)
     assert config.redactor_habilitado(prod, tipo) is esperado
+
+
+def test_estimado_del_hlra_con_la_medicion_real_queda_cerca_del_costo_real():
+    """Corrida real del HLRA: mensaje de 132283 caracteres, 63899 tokens de entrada (con el sistema), 5167 de salida, costo USD 0,182."""
+    from agentes import config, lector_lecturas as ll
+    e = ll.estimado_usd("redactor_hlra", "claude-sonnet-5-5", 132283)
+    assert 0.16 <= e <= 0.20
+    assert ll.techo_usd("redactor_hlra", "claude-sonnet-5-5", 132283) > 2 * 0.182
+
+
+def test_el_estimado_de_urs_y_frs_no_cambia():
+    from agentes import lector_lecturas as ll
+    m = "claude-sonnet-5-5"
+    assert ll.estimado_usd("redactor_urs", m, 10000) == round((int(10000 / 3.5) + 1500) * 2 / 1e6 + 6000 * 10 / 1e6, 6)
+    assert ll.estimado_usd("redactor_frs", m, 10000) == round((int(10000 / 3.5) + 1500) * 2 / 1e6 + 6000 * 10 / 1e6, 6)

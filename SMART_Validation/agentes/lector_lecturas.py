@@ -102,7 +102,8 @@ def clave(tipo: str, huella_texto: str, versiones: dict, modelo: str, esfuerzo: 
 
 def estimado_usd(agente: str, modelo: str, caracteres: int) -> float:
     """Costo esperado de una llamada, para mostrar."""
-    entrada = int(caracteres / config.CAR_POR_TOKEN_ESTIMADO) + config.TOKENS_SISTEMA_ESTIMADO
+    entrada = (int(caracteres / config.CAR_POR_TOKEN_ESTIMADO_POR_AGENTE.get(agente, config.CAR_POR_TOKEN_ESTIMADO))
+               + config.TOKENS_SISTEMA_ESTIMADO_POR_AGENTE.get(agente, config.TOKENS_SISTEMA_ESTIMADO))
     return config.costo_usd(modelo, entrada, config.TOKENS_SALIDA_TIPICOS[agente])
 
 
