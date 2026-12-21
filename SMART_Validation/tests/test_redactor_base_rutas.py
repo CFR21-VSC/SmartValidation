@@ -50,7 +50,7 @@ def test_tipo_fuera_de_la_lista_cerrada_no_existe(srv):
 
 def test_tipo_sin_perfil_registrado_404_y_no_gasta(srv):
     pid = proyecto_listo(srv)
-    r = pedir(srv, "adm_a", "POST", rg(pid, "FRS", "estimar"), json={"modo": "nuevo"})
+    r = pedir(srv, "adm_a", "POST", rg(pid, "DS", "estimar"), json={"modo": "nuevo"})
     assert r.status_code == 404 and r.json()["reason"] == "tipo_no_disponible" and n_trabajos(srv, pid) == 0
 
 
@@ -62,8 +62,8 @@ def test_el_tipo_sale_del_trabajo_y_no_de_la_ruta(srv):
     tid = c.json()["trabajo"]["id"]
     esperar(srv, pid, tid)
     assert sql(srv, "SELECT tipo FROM redactor_trabajos WHERE id = ?", (tid,))[0]["tipo"] == "URS"
-    r = pedir(srv, "adm_a", "GET", rg(pid, "FRS", f"trabajos/{tid}"))
-    assert r.status_code == 409 and r.json()["reason"] == "tipo_no_coincide"       # el trabajo manda, aunque FRS no tenga perfil todavia
+    r = pedir(srv, "adm_a", "GET", rg(pid, "DS", f"trabajos/{tid}"))
+    assert r.status_code == 409 and r.json()["reason"] == "tipo_no_coincide"       # el trabajo manda, aunque DS no tenga perfil todavia
     assert pedir(srv, "adm_a", "GET", rg(pid, "URS", f"trabajos/{tid}")).json()["trabajo"]["tipo"] == "URS"
 
 
