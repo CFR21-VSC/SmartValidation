@@ -54,5 +54,6 @@ def olvidar(tipo: str) -> None:
 
 
 def cargar_por_defecto() -> None:
-    from . import redactor_perfil_urs
+    from . import redactor_perfil_hlra, redactor_perfil_urs
     registrar(redactor_perfil_urs.PERFIL)
+    registrar(redactor_perfil_hlra.PERFIL)

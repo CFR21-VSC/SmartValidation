@@ -42,5 +42,11 @@
     "R-URS-VER-0.2": "3673ef32c1d5",
     "R-URS-VER-0.3": "7f52973d44bd",
     "R-URS-VER-0.4": "d92126d8adc4"
+  },
+  "redactor_hlra.instrucciones": {
+    "R-HLRA-INS-0.1": "02ef28a85dbb"
+  },
+  "redactor_hlra.verificacion": {
+    "R-HLRA-VER-0.1": "9974cdabc0c3"
   }
 }

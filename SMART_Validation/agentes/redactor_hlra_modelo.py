@@ -1,0 +1,418 @@
+"""Redactor de HLRA: contrato con el modelo, mensaje y verificacion de lo que devuelve (una sola tanda).
+
+El modelo devuelve alcance, procesos, funciones criticas, brechas y propuestas de factores e indice; este modulo lo verifica contra las
+fuentes (referencias, cifras literales, forma, listas cerradas, duplicados) y descarta lo que no pasa, contando por motivo. Numerar,
+citar normas, calcular el indice y el nivel y armar el documento es del codigo (redactor_hlra_documento). Los datos de las fuentes van
+al modelo saneados y delimitados como dato, nunca como instruccion. Ningun mensaje, motivo ni error copia texto de las fuentes ni del
+modelo. Reutiliza (sin editarlas) las funciones de verificacion de redactor_urs_modelo.
+"""
+import json
+import os
+import re
+from types import SimpleNamespace
+
+from . import config, lector_descripcion as ld, redactor_base_modelo as bm, versiones
+from . import redactor_urs_modelo as um
+
+AGENTE, TIPO = "redactor_hlra", "HLRA"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.1", "R-HLRA-VER-0.1"
+SEVERIDADES = ("menor", "mayor", "critico", "info")
+CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
+FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
+NIVELES = ("Baja", "Media", "Alta")
+INFORMA_A = {"Proceso": "S", "Dato GxP": "S", "Impacto": "S", "GAMP": "P", "Proveedor": "P", "Servicio": "D"}
+RANGOS = {"S": (1, 5), "P": (1, 3), "D": (1, 3)}
+MAX_FUNCIONES, MAX_PROCESOS, MAX_BRECHAS, MAX_ALCANCE = 10, 7, 12, 8
+CLASES = ("alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha")
+GRUPOS = {"alcance_incluido": "Alcance incluido", "alcance_excluido": "Alcance excluido", "proceso": "Procesos GxP impactados",
+          "funcion": "Funciones críticas GxP", "brecha": "Hallazgos y brechas"}
+TOPES = {"alcance_incluido": MAX_ALCANCE, "alcance_excluido": MAX_ALCANCE, "proceso": MAX_PROCESOS, "funcion": MAX_FUNCIONES,
+         "brecha": MAX_BRECHAS}
+MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "id_o_norma",
+                    "control_alude_a_documentos", "brecha_sin_item", "contradiccion_sin_dos_documentos", "severidad", "tema",
+                    "verif_oq", "duplicado")
+TIPOS_ORIGEN = ("manual", "ficha", "descripcion")
+TEMAS = um.TEMAS
+LARGO_NOMBRE, LARGO_TITULO, LARGO_TEXTO = (5, 120), (8, 120), (20, 300)
+ORIGENES_MIN, ORIGENES_MAX = 1, 3
+
+_RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_hlra.sistema.txt")
+_DELIMITADOR = re.compile(r"<\s*/?\s*(descripcion|gamp|arbol|sistema|pregunta)\b", re.IGNORECASE)
+_CLAVES_SALIDA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice"))
+_CLAVES = {"alcance": frozenset(("texto", "origenes")), "proceso": frozenset(("proceso", "funcion_sistema", "criticidad", "origenes")),
+           "funcion": frozenset(("funcion", "impacto", "criticidad", "verif_oq", "origenes")),
+           "brecha": frozenset(("titulo", "descripcion", "control", "impacto", "severidad", "tema", "contradiccion", "origenes")),
+           "contexto": frozenset(("factor", "nivel", "descripcion")), "indice": frozenset(("valor", "justificacion"))}
+_CLAVES_ORIGEN = frozenset(("tipo", "ref"))
+_RE_ID_H = re.compile(r"\b(?:H|FC)-?\d{1,3}\b", re.IGNORECASE)
+_RE_DOCUMENTOS = re.compile(r"\b(?:URS|FRS|TC|PIQ|POQ|PPQ|IIQ|IOQ|IPQ|RIQ|ROQ|RPQ|casos?\s+de\s+prueba|protocolos?)\b", re.IGNORECASE)
+
+
+def texto_sistema() -> str:
+    with open(_RUTA_PROMPT, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
+def huella_instrucciones() -> str:
+    return versiones.huella_texto(texto_sistema())
+
+
+def huella_verificacion() -> str:
+    """Cubre el esquema, los parametros y este archivo."""
+    with open(os.path.abspath(__file__), encoding="utf-8") as f:
+        parametros = json.dumps([LARGO_NOMBRE, LARGO_TITULO, LARGO_TEXTO, ORIGENES_MIN, ORIGENES_MAX, sorted(TOPES.items()),
+                                 um.SIMILITUD_DUPLICADO])
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
+
+
+def versiones_vigentes() -> dict:
+    return {"instrucciones": versiones.pieza(VERSION_INSTRUCCIONES, huella_instrucciones()),
+            "verificacion": versiones.pieza(VERSION_VERIFICACION, huella_verificacion())}
+
+
+def _obj(props: dict) -> dict:
+    return {"type": "object", "properties": props, "required": sorted(props), "additionalProperties": False}
+
+
+def esquema_salida() -> dict:
+    """Sin uniones: ningun tipo anulable ni anyOf; las opciones van en enum de cadenas o de enteros."""
+    cad = {"type": "string"}
+    origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
+    origenes = {"type": "array", "items": origen}
+
+    def lista(props):
+        return {"type": "array", "items": _obj(props)}
+
+    def valor(maximo):
+        return _obj({"valor": {"type": "integer", "enum": list(range(1, maximo + 1))}, "justificacion": cad})
+
+    props = {
+        "alcance_incluido": lista({"texto": cad, "origenes": origenes}),
+        "alcance_excluido": lista({"texto": cad, "origenes": origenes}),
+        "procesos": lista({"proceso": cad, "funcion_sistema": cad, "criticidad": {"type": "string", "enum": list(CRIT_PROCESO)},
+                           "origenes": origenes}),
+        "funciones": lista({"funcion": cad, "impacto": cad, "criticidad": {"type": "string", "enum": list(CRIT_FUNCION)},
+                            "verif_oq": {"type": "string", "enum": ["si", "no"]}, "origenes": origenes}),
+        "brechas": lista({"titulo": cad, "descripcion": cad, "control": cad, "impacto": cad,
+                          "severidad": {"type": "string", "enum": list(SEVERIDADES)}, "tema": {"type": "string", "enum": list(TEMAS)},
+                          "contradiccion": {"type": "boolean"}, "origenes": origenes}),
+        "contexto": lista({"factor": {"type": "string", "enum": list(FACTORES_CONTEXTO)},
+                           "nivel": {"type": "string", "enum": list(NIVELES)}, "descripcion": cad}),
+        "indice": _obj({"S": valor(5), "P": valor(3), "D": valor(3)}),
+    }
+    return _obj(props)
+
+
+# ── Mensaje ──────────────────────────────────────────────────────────────
+
+def _san(t) -> str:
+    """Una linea sin caracteres de formato ni de control y con los delimitadores del mensaje (los del URS y los propios) neutralizados."""
+    plano = um._sanear(t)
+    return _DELIMITADOR.sub(lambda m: "‹" + m.group(0)[1:], plano)
+
+
+def _attr(t) -> str:
+    return re.sub(r'["<>&]', "", _san(t))
+
+
+def mensaje_usuario(tanda: dict, paquete: dict) -> str:
+    por_ref = um._por_ref(paquete)
+    s = paquete["sistema"]
+    partes = [f'<tanda id="{_attr(tanda["id"])}" clase="hlra" grupo="HLRA">',
+              "<sistema>\n" + "\n".join(f"{k}: {_san(s.get(k))}" for k in ("nombre", "version", "cliente", "proveedor") if s.get(k))
+              + "\n</sistema>",
+              f"<gamp>{_san(paquete['gamp'])}</gamp>",
+              f"<descripcion>\n{_san(paquete['descripcion'])}\n</descripcion>"]
+    arbol = paquete.get("arbol") or {}
+    if arbol.get("preguntas"):
+        partes.append("<arbol>\n" + "\n".join(f"{_san(p['pregunta'])} -> {_san(p['respuesta'])}" for p in arbol["preguntas"])
+                      + f"\nConclusion: {_san(arbol.get('conclusion'))}\n</arbol>")
+    for d in paquete["documentos"]:
+        refs = [r for r in tanda["items"] if r in por_ref and por_ref[r][0] is d]
+        if not refs:
+            continue
+        partes.append(f'<fuente codigo="{_attr(d["codigo"])}" sigla="{_attr(d["sigla"])}">')
+        for r in refs:
+            i = por_ref[r][1]
+            cuerpo = [_san(i["nombre"]), _san(i["detalle"])]
+            cuerpo += [f'<cita pagina="{um._pag(c.get("pagina"))}">{_san(c["cita"])}</cita>' for c in i["citas"]]
+            partes.append(f'<item ref="{_attr(r)}" tipo="{_attr(i["tipo"])}" seccion="{_attr(i["seccion"])}" '
+                          f'pagina="{um._pag(i.get("pagina"))}">\n' + "\n".join(cuerpo) + "\n</item>")
+        partes.append("</fuente>")
+    if paquete.get("ficha"):
+        lineas = []
+        for k, v in paquete["ficha"].items():
+            if isinstance(v, dict):
+                lineas += [f"{k}.{c}: {_san(x)}" for c, x in v.items()]
+            else:
+                lineas += [f"{k}: " + _san(json.dumps(fila, ensure_ascii=False, sort_keys=True)) for fila in v]
+        partes.append("<ficha>\n" + "\n".join(lineas) + "\n</ficha>")
+    partes.append("</tanda>")
+    return "\n".join(partes)
+
+
+def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
+    return bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo, saldo_usd)
+
+
+def tandas(paquete: dict, existentes=None) -> list:
+    """Una sola tanda con todos los items del paquete, en el orden de los documentos."""
+    return [{"id": "T01", "clase": "hlra", "grupo": "HLRA", "items": [i["ref"] for d in paquete["documentos"] for i in d["items"]],
+             "pasos": [], "existentes": []}]
+
+
+def verificar_particion(tandas_: list, paquete: dict) -> None:
+    refs = [i["ref"] for d in paquete["documentos"] for i in d["items"]]
+    if len(tandas_) != 1 or sorted(tandas_[0].get("items") or []) != sorted(refs) or len(set(refs)) != len(refs):
+        raise ValueError("particion invalida")
+
+
+# ── Verificacion ─────────────────────────────────────────────────────────
+
+def _doc_de(ref: str) -> str:
+    return ref.split(":", 1)[0]
+
+
+def _texto_del_origen(o: dict, paquete: dict) -> str:
+    """Solo el texto que respalda cifras: el detalle y las citas del item (no su nombre), el valor de la ficha o la descripcion."""
+    if o["tipo"] == "manual":
+        i = um._por_ref(paquete)[o["ref"]][1]
+        return " ".join([str(i["detalle"] or "")] + [str(c["cita"] or "") for c in i["citas"]])
+    if o["tipo"] == "ficha":
+        return um._texto_de_ficha(um._valor_ficha(paquete.get("ficha") or {}, o["ref"]))
+    return paquete["descripcion"]
+
+
+def _texto_de_todo(paquete: dict) -> str:
+    """Todo lo que respalda cifras en el paquete: detalle y citas de cada item, la ficha y la descripcion."""
+    partes = [_texto_del_origen({"tipo": "manual", "ref": r}, paquete) for r in um._por_ref(paquete)]
+    return " ".join(partes + [um._texto_de_ficha(paquete.get("ficha") or {}), paquete["descripcion"]])
+
+
+def _cifras_ok(texto: str, base: str) -> bool:
+    del_origen = um.figuras_de(base)
+    return all(any(n == n2 and (u is None or u == u2) for n2, u2 in del_origen) for n, u in um.figuras_de(texto))
+
+
+def _motivo_ref(o: dict, tanda: dict, paquete: dict):
+    ref = o["ref"]
+    if o["tipo"] == "manual":
+        if ref in tanda["items"]:
+            return None
+        return "ref_fuera_de_tanda" if ref in um._por_ref(paquete) else "ref_inexistente"
+    if o["tipo"] == "descripcion":
+        return None if ref == "D" else "ref_inexistente"
+    return None if um._valor_ficha(paquete.get("ficha") or {}, ref) is not None else "ref_inexistente"
+
+
+def _motivo_texto(texto, largo: tuple, base: str, documentos: bool = False):
+    """Forma, largo, ausencia de documentos futuros (si se pide), de identificadores y de normas, y cifras con origen."""
+    if not isinstance(texto, str) or ld._tiene_control(texto):
+        return "forma"
+    t = " ".join(texto.split())
+    if not largo[0] <= len(t) <= largo[1]:
+        return "largo"
+    if documentos and _RE_DOCUMENTOS.search(t):
+        return "control_alude_a_documentos"
+    if um._RE_ID.search(t) or um._RE_GAP.search(t) or _RE_ID_H.search(t):
+        return "id_o_norma"
+    if um._RE_NORMA.search(t) or (um._RE_ANEXO.search(t) and um._RE_MARCO_ANEXO.search(t)):
+        return "id_o_norma"
+    if not _cifras_ok(t, base):
+        return "cifra_sin_origen"
+    return None
+
+
+def _base_de_origenes(origenes: list, paquete: dict) -> str:
+    return " ".join(_texto_del_origen(o, paquete) for o in origenes)
+
+
+def _forma_origenes(o) -> bool:
+    return (isinstance(o, list) and ORIGENES_MIN <= len(o) <= ORIGENES_MAX
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and x["tipo"] in TIPOS_ORIGEN and isinstance(x["ref"], str)
+                    and x["ref"] for x in o))
+
+
+def _cadenas(r: dict, *claves) -> bool:
+    return all(isinstance(r.get(k), str) for k in claves)
+
+
+def _forma(r, clase: str) -> bool:
+    """Forma exacta de un elemento de la clase («alcance», «proceso», «funcion», «brecha»)."""
+    if not isinstance(r, dict) or set(r) != _CLAVES[clase] or not _forma_origenes(r["origenes"]):
+        return False
+    if clase == "alcance":
+        return _cadenas(r, "texto")
+    if clase == "proceso":
+        return _cadenas(r, "proceso", "funcion_sistema", "criticidad") and r["criticidad"] in CRIT_PROCESO
+    if clase == "funcion":
+        return (_cadenas(r, "funcion", "impacto", "criticidad", "verif_oq") and r["criticidad"] in CRIT_FUNCION
+                and r["verif_oq"] in ("si", "no"))
+    return _cadenas(r, "titulo", "descripcion", "control", "impacto", "severidad", "tema") and isinstance(r["contradiccion"], bool)
+
+
+def _un_entero(v, minimo, maximo) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and minimo <= v <= maximo
+
+
+def verificar(texto, tanda: dict, paquete: dict) -> dict:
+    """{"forma_ok", "items": [item canonico sin id], "documento": {"contexto", "S", "P", "D"}, "descartados": {motivo: n}}.
+    Un elemento descartado cuenta un solo motivo (el primero que falla)."""
+    vacio = {"forma_ok": False, "items": [], "documento": {}, "descartados": {}}
+    try:
+        crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
+    except (ValueError, RecursionError):
+        return vacio
+    if not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA:
+        return vacio
+    if any(not isinstance(crudo[k], list) for k in ("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto")):
+        return vacio
+    descartados: dict = {}
+
+    def descartar(motivo, n=1):
+        descartados[motivo] = descartados.get(motivo, 0) + n
+
+    items: list = []
+    todo = _texto_de_todo(paquete)
+
+    def revisar(r, clase_forma, textos, extra=None):
+        """Verifica un elemento; devuelve el item o None (ya contado el descarte)."""
+        if not _forma(r, clase_forma):
+            descartar("forma")
+            return None
+        motivo = next((m for m in (_motivo_ref(o, tanda, paquete) for o in r["origenes"]) if m), None)
+        if motivo is None and extra is not None:
+            motivo = extra(r)
+        if motivo is None:
+            base = _base_de_origenes(r["origenes"], paquete)
+            for campo, largo, docs in textos:
+                motivo = _motivo_texto(r[campo], largo, base, docs)
+                if motivo:
+                    break
+        if motivo is not None:
+            descartar(motivo)
+            return None
+        return True
+
+    def tope(lista_aceptada, clase):
+        if len(lista_aceptada) > TOPES[clase]:
+            descartar("largo", len(lista_aceptada) - TOPES[clase])
+            return lista_aceptada[:TOPES[clase]]
+        return lista_aceptada
+
+    def limpio(t):
+        return " ".join(t.split())
+
+    def duplicado(vistos, t):
+        if any(um._parecido(t, x) for x in vistos):
+            descartar("duplicado")
+            return True
+        vistos.append(t)
+        return False
+
+    for clase in ("alcance_incluido", "alcance_excluido"):
+        aceptados, vistos = [], []
+        for r in crudo[clase]:
+            if revisar(r, "alcance", [("texto", LARGO_TEXTO, False)]) and not duplicado(vistos, limpio(r["texto"])):
+                aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": limpio(r["texto"]), "campos": {},
+                                  "origenes": [dict(o) for o in r["origenes"]]})
+        items += tope(aceptados, clase)
+
+    aceptados, vistos = [], []
+    for r in crudo["procesos"]:
+        if revisar(r, "proceso", [("proceso", LARGO_NOMBRE, False), ("funcion_sistema", LARGO_TEXTO, False)]) \
+                and not duplicado(vistos, limpio(r["proceso"])):
+            aceptados.append({"clase": "proceso", "grupo": GRUPOS["proceso"], "texto": limpio(r["proceso"]),
+                              "campos": {"funcion_sistema": limpio(r["funcion_sistema"]), "criticidad_propuesta": r["criticidad"]},
+                              "origenes": [dict(o) for o in r["origenes"]]})
+    items += tope(aceptados, "proceso")
+
+    def verif_oq_ok(r):
+        return "verif_oq" if r["verif_oq"] == "si" and r["criticidad"] != "critica" else None
+
+    aceptados, vistos = [], []
+    for r in crudo["funciones"]:
+        if revisar(r, "funcion", [("funcion", LARGO_NOMBRE, False), ("impacto", LARGO_TEXTO, False)], verif_oq_ok) \
+                and not duplicado(vistos, limpio(r["funcion"])):
+            crit = {"critica": "CRITICO", "alta": "ALTO", "media": "MEDIO"}[r["criticidad"]]
+            aceptados.append({"clase": "funcion", "grupo": GRUPOS["funcion"], "texto": limpio(r["funcion"]),
+                              "campos": {"impacto": limpio(r["impacto"]), "criticidad_propuesta": crit,
+                                         "verif_oq": "Sí" if r["verif_oq"] == "si" else "No"},
+                              "origenes": [dict(o) for o in r["origenes"]]})
+    items += tope(aceptados, "funcion")
+
+    def brecha_ok(r):
+        if r["severidad"] not in SEVERIDADES:
+            return "severidad"
+        if r["tema"] not in TEMAS:
+            return "tema"
+        if any(o["tipo"] != "manual" for o in r["origenes"]):
+            return "brecha_sin_item"
+        if r["contradiccion"] and (len(r["origenes"]) < 2 or len({_doc_de(o["ref"]) for o in r["origenes"]}) < 2):
+            return "contradiccion_sin_dos_documentos"
+        return None
+
+    aceptados, vistos = [], []
+    for r in crudo["brechas"]:
+        # la severidad y el tema se miran antes que los textos: un valor fuera de lista no se arregla con el reintento
+        if isinstance(r, dict) and _forma(r, "brecha") and (r["severidad"] not in SEVERIDADES or r["tema"] not in TEMAS):
+            descartar("severidad" if r["severidad"] not in SEVERIDADES else "tema")
+            continue
+        if revisar(r, "brecha", [("titulo", LARGO_TITULO, False), ("descripcion", LARGO_TEXTO, False),
+                                           ("control", LARGO_TEXTO, True), ("impacto", LARGO_TEXTO, True)], brecha_ok) \
+                and not duplicado(vistos, limpio(r["titulo"]) + " " + limpio(r["descripcion"])):
+            aceptados.append({"clase": "brecha", "grupo": GRUPOS["brecha"], "texto": limpio(r["descripcion"]),
+                              "campos": {"titulo": limpio(r["titulo"]), "control": limpio(r["control"]), "impacto": limpio(r["impacto"]),
+                                         "severidad": r["severidad"], "tema": r["tema"], "contradiccion": r["contradiccion"]},
+                              "origenes": [dict(o) for o in r["origenes"]]})
+    items += tope(aceptados, "brecha")
+    for it in items:
+        it["tanda"] = tanda["id"]
+
+    forma_ok = bool(any(i["clase"] == "funcion" for i in items))
+    documento = _documento(crudo, todo, descartar)
+    if documento is None:
+        forma_ok = False
+        documento = {}
+    return {"forma_ok": forma_ok, "items": items if forma_ok else [], "documento": documento, "descartados": descartados}
+
+
+def _documento(crudo: dict, todo: str, descartar):
+    """Lo que se propone a nivel documento: factores de contexto y S, P, D. None si la forma no cierra (dispara el reintento)."""
+    contexto, vistos = {}, set()
+    for c in crudo["contexto"]:
+        if not isinstance(c, dict) or set(c) != _CLAVES["contexto"] or not _cadenas(c, "factor", "nivel", "descripcion"):
+            return None
+        if c["factor"] not in FACTORES_CONTEXTO or c["factor"] in vistos or c["nivel"] not in NIVELES:
+            return None
+        vistos.add(c["factor"])
+        motivo = _motivo_texto(c["descripcion"], LARGO_TEXTO, todo)
+        if motivo:
+            descartar(motivo)
+        contexto[c["factor"]] = {"nivel": c["nivel"], "descripcion": "" if motivo else " ".join(c["descripcion"].split())}
+    if vistos != set(FACTORES_CONTEXTO):
+        return None
+    indice = crudo["indice"]
+    if not isinstance(indice, dict) or set(indice) != {"S", "P", "D"}:
+        return None
+    doc = {"contexto": contexto}
+    for v, (lo, hi) in RANGOS.items():
+        x = indice[v]
+        if not isinstance(x, dict) or set(x) != _CLAVES["indice"] or not _un_entero(x["valor"], lo, hi) or not isinstance(x["justificacion"], str):
+            return None
+        motivo = _motivo_texto(x["justificacion"], LARGO_TEXTO, todo)
+        if motivo:
+            descartar(motivo)
+        doc[v] = {"valor": x["valor"], "justificacion": "" if motivo else " ".join(x["justificacion"].split())}
+    return doc
+
+
+def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
+    """Misma forma, largo, cifras y ausencia de ids y normas que verificar(): el motivo de descarte o None si el texto vale."""
+    largo = LARGO_NOMBRE if item.get("clase") in ("proceso", "funcion") else LARGO_TEXTO
+    return _motivo_texto(texto, largo, _base_de_origenes(item["origenes"], paquete))
+
+
+def repetidos(items: list, previos, existentes) -> tuple:
+    """Una sola tanda: los duplicados ya se descartaron en verificar()."""
+    return items, {}

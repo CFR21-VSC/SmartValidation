@@ -1,0 +1,51 @@
+{
+  "_nota": "tema (lista cerrada del contrato del modelo del HLRA) -> norma y punto del catalogo normativo (solo normas confirmadas). Archivo propio del HLRA: lo revisa Federico antes de liberar.",
+  "control_acceso": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "12"
+  },
+  "contrasenas": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "12"
+  },
+  "sesion": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "12"
+  },
+  "segregacion_funciones": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "12"
+  },
+  "cifrado_transmision": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "12"
+  },
+  "auditoria": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "9"
+  },
+  "firma_electronica": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "14"
+  },
+  "integridad_datos": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "5"
+  },
+  "validacion_entrada": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "6"
+  },
+  "respaldo_restauracion": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "7.2"
+  },
+  "disponibilidad": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "16"
+  },
+  "desempeno": {
+    "norma": "ar-anmat-4159-anexo6",
+    "punto": "4"
+  }
+}
