@@ -374,46 +374,6 @@
     font-weight: 600 !important;
 }
 
-/* Ventana de la clave de API (no usa la clase .modal) */
-#modalApiKey { background: color-mix(in srgb, var(--sv-marino) 55%, transparent) !important; font-family: var(--sv-fuente); }
-#modalApiKey > div {
-    background: var(--sv-superficie) !important;
-    color: var(--sv-texto);
-    border: 1px solid var(--sv-linea) !important;
-    border-top: 3px solid var(--sv-dorado) !important;
-    border-radius: 8px !important;
-    box-shadow: 0 16px 40px color-mix(in srgb, var(--sv-marino) 28%, transparent) !important;
-}
-#modalApiKey h3 { color: var(--sv-marino) !important; font-size: var(--sv-t-5) !important; font-weight: 600 !important; border: 0; padding: 0; }
-#modalApiKey h3 + button { color: var(--sv-texto-suave) !important; }
-#modalApiKey h3 + button:hover { color: var(--sv-marino) !important; }
-#modalApiKey label { color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
-#modalApiKey #apiKeyCurrentStatus {
-    background: var(--sv-neutro-fondo) !important;
-    color: var(--sv-texto) !important;
-    font-size: var(--sv-t-2) !important;
-}
-#modalApiKey #apiKeyCurrentStatus[style*="165, 214, 167"] { background: var(--sv-bien-fondo) !important; color: var(--sv-bien) !important; }
-#modalApiKey #apiKeyCurrentStatus[style*="229, 115, 115"] { background: var(--sv-error-fondo) !important; color: var(--sv-error) !important; }
-#modalApiKey #apiKeyCurrentStatus code,
-#modalApiKey code { background: var(--sv-superficie) !important; color: var(--sv-texto); border: 1px solid var(--sv-linea); }
-#modalApiKey #apiKeyInput {
-    background: var(--sv-superficie) !important;
-    border: 1px solid var(--sv-linea) !important;
-    color: var(--sv-texto) !important;
-    font-family: var(--sv-mono) !important;
-}
-#modalApiKey #apiKeyInput:focus { outline: 2px solid var(--sv-marino); outline-offset: 1px; border-color: var(--sv-marino) !important; }
-#modalApiKey button[onclick="saveApiKey()"] {
-    background: var(--sv-marino) !important; color: var(--sv-superficie) !important; border: 1px solid var(--sv-marino) !important;
-}
-#modalApiKey button[onclick="pingApiKey()"] {
-    background: var(--sv-superficie) !important; color: var(--sv-texto) !important; border: 1px solid var(--sv-linea) !important; font-size: var(--sv-t-3) !important;
-}
-#modalApiKey button:focus-visible { outline: 2px solid var(--sv-marino); outline-offset: 2px; }
-#modalApiKey #apiKeyFeedback { color: var(--sv-texto); }
-#modalApiKey #apiKeyFeedback ~ div { border-top-color: var(--sv-linea) !important; color: var(--sv-texto-suave) !important; font-size: var(--sv-t-2) !important; }
-
 /* Titulos dentro de cabeceras armadas con div (sin borde propio) y controles nativos */
 .modal-content div > h3 { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
 .modal-content input[type="radio"],
@@ -425,8 +385,7 @@
 /* Los atributos style="" de los modales usan var(--vsc-*) del tema viejo: dentro de las
    ventanas se re-mapean a los tokens nuevos (no cambia nada fuera de ellas). */
 .modal,
-.drp-dialog-overlay,
-#modalApiKey {
+.drp-dialog-overlay {
     --vsc-azul: var(--sv-marino);
     --vsc-azul-medio: var(--sv-marino-2);
     --vsc-verde: var(--sv-dorado);

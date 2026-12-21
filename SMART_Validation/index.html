@@ -483,9 +483,6 @@
             </button>
             <span class="app-save-badge" id="saveStatus">Guardado</span>
             <span class="app-date" id="appDate"></span>
-            <button id="btnApiKeyConfig" onclick="openApiKeyModal()" title="Configurar API Key de Anthropic" style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2); color:#FFF; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:11px;" class="api-key-btn">
-                <span id="apiKeyStatusDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#888;margin-right:5px;vertical-align:middle;"></span>API Key
-            </button>
             <button id="btnUserOptions" onclick="toggleUserMenu(event)" title="Menu de usuario" style="display:none; background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#FFF; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:11px;">▾</button>
             <div id="userOptionsMenu" style="display:none; position:fixed; top:42px; right:14px; background:#1F3C56; border:1px solid #405A75; border-radius:5px; padding:6px; min-width:200px; box-shadow:0 4px 16px rgba(0,0,0,0.4); z-index:99000;">
                 <button onclick="document.getElementById('userOptionsMenu').style.display='none'; openFirmasSuite();" class="user-menu-item" id="menuReviewDashboard">Omega</button>
@@ -942,10 +939,6 @@
                     <button class="sp-item sp-item-primary sys-panel-trigger" onclick="toggleSysPanel()" title="Configurar empresa, sistema, ejecutor y período del proyecto">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
                         Contexto del sistema
-                    </button>
-                    <button class="sp-item" onclick="openApiKeyModal()" title="Configurar API Key de Anthropic">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-                        API Key Anthropic
                     </button>
                 </div>
 
@@ -4645,116 +4638,6 @@
     <!-- Configuración de cliente — muestra wizard en primer uso, aplica branding si ya hay config -->
     <script>
     if (typeof SetupWizard !== 'undefined') SetupWizard.init();
-    </script>
-
-    <!-- ══ MODAL API KEY CONFIG (Bloque 4) ══════════════════════════════ -->
-    <div id="modalApiKey" style="display:none; position:fixed; inset:0; background:#050E1E; z-index:9100; align-items:center; justify-content:center;">
-        <div style="background:#0B1829; border:1px solid rgba(200,146,26,0.2); border-top:2px solid rgba(200,146,26,0.55); border-radius:10px; padding:28px 32px; width:460px; max-width:95vw; box-shadow:0 24px 64px rgba(0,0,0,0.6);">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-                <h3 style="color:#C8921A; margin:0; font-size:15px; font-weight:700;">Configurar API Key de Anthropic</h3>
-                <button onclick="closeApiKeyModal()" style="background:none; border:none; color:#5A7A96; cursor:pointer; font-size:18px;">✕</button>
-            </div>
-
-            <div id="apiKeyCurrentStatus" style="background:#0F1E2C; border-radius:5px; padding:12px 14px; margin-bottom:18px; font-size:12px; color:#8898A8;">
-                Verificando estado...
-            </div>
-
-            <label style="display:block; color:#AFBDC8; font-size:11px; font-weight:700; letter-spacing:0.5px; margin-bottom:6px;">NUEVA API KEY</label>
-            <input id="apiKeyInput" type="password"
-                placeholder="sk-ant-api03-..."
-                style="width:100%; box-sizing:border-box; background:#0F1E2C; border:1px solid #2E4A63; border-radius:5px; color:#EAF1F8; padding:10px 12px; font-size:13px; font-family:monospace; margin-bottom:14px;"
-            />
-
-            <div style="display:flex; gap:8px; margin-bottom:18px;">
-                <button onclick="saveApiKey()" style="flex:1; background:#C8921A; border:none; color:#0B2341; padding:9px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:700;">Guardar key</button>
-                <button onclick="pingApiKey()" style="background:#1F3C56; border:1px solid #2E4A63; color:#AFBDC8; padding:9px 16px; border-radius:5px; cursor:pointer; font-size:12px;">Probar conexión</button>
-            </div>
-
-            <div id="apiKeyFeedback" style="font-size:12px; min-height:18px;"></div>
-
-            <div style="margin-top:18px; padding-top:14px; border-top:1px solid #1F3C56; font-size:11px; color:#586574; line-height:1.7;">
-                La key se guarda en el archivo <code style="background:#0F1E2C; padding:1px 5px; border-radius:3px;">.env</code> de la carpeta de la app.<br>
-                Obtenela en <strong>console.anthropic.com</strong> → API Keys.
-            </div>
-        </div>
-    </div>
-
-    <script>
-    // ── API Key Modal ────────────────────────────────────────────────────
-    async function openApiKeyModal() {
-        document.getElementById('modalApiKey').style.display = 'flex';
-        document.getElementById('apiKeyFeedback').textContent = '';
-        await refreshApiKeyStatus();
-    }
-    function closeApiKeyModal() {
-        document.getElementById('modalApiKey').style.display = 'none';
-    }
-
-    async function refreshApiKeyStatus() {
-        const statusEl = document.getElementById('apiKeyCurrentStatus');
-        const dot = document.getElementById('apiKeyStatusDot');
-        try {
-            const r = await fetch('/ai/status');
-            const d = await r.json();
-            if (d.key_found) {
-                statusEl.innerHTML = '&#10003;&nbsp; Key configurada &nbsp;<code style="background:#1F3C56;padding:1px 6px;border-radius:3px;">' + d.key_prefix + '</code>&nbsp;···&nbsp;<code style="background:#1F3C56;padding:1px 6px;border-radius:3px;">' + d.key_suffix + '</code>&nbsp;&nbsp;<span style="color:#586574;">(' + d.source + ')</span>';
-                statusEl.style.color = '#A5D6A7';
-                if (dot) { dot.style.background = '#27AE60'; dot.title = 'API key configurada'; }
-            } else {
-                statusEl.innerHTML = '&#9888;&nbsp; No hay API key configurada. La generación con IA no va a funcionar.';
-                statusEl.style.color = '#E57373';
-                if (dot) { dot.style.background = '#E74C3C'; dot.title = 'Sin API key'; }
-            }
-        } catch (e) {
-            statusEl.innerHTML = 'No se pudo conectar con el servidor local.';
-            statusEl.style.color = '#E57373';
-        }
-    }
-
-    async function saveApiKey() {
-        const key = document.getElementById('apiKeyInput').value.trim();
-        const fb = document.getElementById('apiKeyFeedback');
-        if (!key) { fb.style.color = '#E57373'; fb.textContent = 'Ingresá la API key primero.'; return; }
-        fb.style.color = '#AFBDC8'; fb.textContent = 'Guardando...';
-        try {
-            const r = await fetch('/ai/key', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ key }) });
-            const d = await r.json();
-            if (d.ok) {
-                fb.style.color = '#A5D6A7'; fb.textContent = '✓ Key guardada correctamente. Reiniciá el servidor para que tome efecto si ya estaba corriendo.';
-                document.getElementById('apiKeyInput').value = '';
-                await refreshApiKeyStatus();
-            } else {
-                fb.style.color = '#E57373'; fb.textContent = '✗ ' + (d.error || 'Error desconocido');
-            }
-        } catch (e) {
-            fb.style.color = '#E57373'; fb.textContent = 'Error de conexión con el servidor local.';
-        }
-    }
-
-    async function pingApiKey() {
-        const fb = document.getElementById('apiKeyFeedback');
-        fb.style.color = '#AFBDC8'; fb.textContent = 'Probando conexión con Anthropic...';
-        try {
-            const r = await fetch('/ai/ping');
-            const d = await r.json();
-            if (d.ok) {
-                fb.style.color = '#A5D6A7'; fb.textContent = '✓ Conexión OK — ' + (d.models_count || '?') + ' modelos disponibles.';
-            } else {
-                fb.style.color = '#E57373'; fb.textContent = '✗ ' + (d.error || d.anthropic_error || 'Key inválida o sin crédito');
-            }
-        } catch (e) {
-            fb.style.color = '#E57373'; fb.textContent = 'No se pudo conectar con el servidor local.';
-        }
-    }
-
-    // Cargar estado del dot al arrancar
-    (function() {
-        const dot = document.getElementById('apiKeyStatusDot');
-        fetch('/ai/status').then(r => r.json()).then(d => {
-            if (dot) dot.style.background = d.key_found ? '#27AE60' : '#E74C3C';
-            if (dot) dot.title = d.key_found ? 'API key configurada' : 'Sin API key — click para configurar';
-        }).catch(() => {});
-    })();
     </script>
 
     <!-- ═══════════════════════════════════════════════════

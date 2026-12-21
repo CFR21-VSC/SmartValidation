@@ -10961,51 +10961,6 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
             if m:
                 return self._admin_user_get(m.group(1), user)
 
-        # ── Rutas protegidas ─────────────────────────────────────────────────
-        if path == "/ai/status":
-            # A-5: solo quien configura el sistema puede ver el estado/prefijo de la API key
-            if not self._exigir(_get_db(), user, "configurar_sistema"):
-                return
-            key = _get_api_key()
-            if key:
-                return self._send_json(200, {
-                    "ok": True,
-                    "key_found": True,
-                    "key_prefix": key[:16] + "...",
-                    "key_suffix": "..." + key[-4:],
-                    "key_length": len(key),
-                    "source": "env_var" if os.environ.get("ANTHROPIC_API_KEY") else "dotenv_file"
-                })
-            else:
-                return self._send_json(200, {"ok": False, "key_found": False})
-
-        if path == "/ai/ping":
-            if not self._exigir(_get_db(), user, "configurar_sistema"):
-                return
-            key = _get_api_key()
-            if not key:
-                return self._send_json(500, {"ok": False, "error": "No API key"})
-            # Test real contra Anthropic: listar modelos (GET, sin body)
-            req = urllib.request.Request(
-                "https://api.anthropic.com/v1/models",
-                headers={
-                    "x-api-key": key,
-                    "anthropic-version": ANTHROPIC_VERSION,
-                },
-                method="GET",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    return self._send_json(200, {"ok": True, "models_count": len(data.get("data", []))})
-            except urllib.error.HTTPError as e:
-                # VULN-06: no exponer respuesta interna de Anthropic
-                print(f"[AI] /ai/ping HTTP error: {e.code} {e.read().decode('utf-8', errors='replace')[:200]}")
-                return self._send_json(200, {"ok": False, "http_status": e.code})
-            except Exception as e:
-                print(f"[AI] /ai/ping error: {e}")
-                return self._send_json(200, {"ok": False, "error": "No se pudo contactar el servicio de IA."})
-
         # ── Archivos estáticos ────────────────────────────────────────────────
         # En producción: proteger la app principal detrás del auth del servidor.
         # Sin esto, en Railway un usuario sin cookie recibe index.html pero todas
@@ -11305,45 +11260,6 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _rur_rutas.RedactorUrsRutas, BaseHTTP
             except Exception as e:
                 print(f"[AI] Error interno en /ai/generate: {e}")
                 return self._send_json(500, {"ok": False, "error": "Error interno al generar. Intentá nuevamente."})
-
-        if path == "/ai/key":
-            # C-3: solo quien configura el sistema puede cambiar la API key; deshabilitado en producción
-            if not self._exigir(_get_db(), user, "configurar_sistema"):
-                return
-            if config._IS_PROD:
-                return self._send_json(403, {"ok": False, "error": "Operación no disponible en producción"})
-            data = self._read_json_body()
-            if data is None:
-                return
-            new_key = re.sub(r"[\r\n\x00]+", "", (data.get("key") or "").strip())
-            if not new_key:
-                return self._send_json(400, {"ok": False, "error": "Campo 'key' requerido"})
-            if not new_key.startswith("sk-ant-"):
-                return self._send_json(400, {"ok": False, "error": "La API key debe comenzar con sk-ant-"})
-            env_path = os.path.join(ROOT_DIR, ".env")
-            try:
-                # Preservar otras variables del .env si existen
-                lines = []
-                key_written = False
-                if os.path.isfile(env_path):
-                    with open(env_path, "r", encoding="utf-8") as f:
-                        for line in f:
-                            if line.startswith("ANTHROPIC_API_KEY="):
-                                lines.append(f"ANTHROPIC_API_KEY={new_key}\n")
-                                key_written = True
-                            else:
-                                lines.append(line)
-                if not key_written:
-                    lines.append(f"ANTHROPIC_API_KEY={new_key}\n")
-                with open(env_path, "w", encoding="utf-8") as f:
-                    f.writelines(lines)
-                return self._send_json(200, {
-                    "ok": True,
-                    "message": "API key guardada en .env"
-                })
-            except Exception as e:
-                print(f"[ENV] Error al escribir .env: {e}")
-                return self._send_json(500, {"ok": False, "error": "No se pudo guardar la configuración."})
 
         if path == "/sync/session":
             # PC sube la sesion al activar modo movil

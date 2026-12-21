@@ -158,7 +158,6 @@
     intentar(function () { if (typeof window.closeDossierPanel === 'function') window.closeDossierPanel(); });
     intentar(function () { if (typeof window.closeComparisonMatrix === 'function') window.closeComparisonMatrix(); });
     intentar(function () { if (typeof window.closeValidationSuite === 'function') window.closeValidationSuite(); });
-    intentar(function () { if (typeof window.closeApiKeyModal === 'function') window.closeApiKeyModal(); });
     intentar(function () { var a = document.getElementById('auditTrailViewerModal'); if (a) a.remove(); });
     intentar(function () { var c = document.getElementById('customModal'); if (c) c.remove(); });
     intentar(function () { var p = document.getElementById('sysInfoPanel'); if (p) p.classList.remove('open'); });

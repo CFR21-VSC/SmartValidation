@@ -32,7 +32,6 @@
 
 /* Chips de la cabecera: proyecto, ajustes, firmas, empresa, usuario */
 .app-header .sys-chip,
-.app-header .api-key-btn,
 .app-header #btnUserOptions {
     box-sizing: border-box;
     min-height: 32px;
@@ -49,7 +48,6 @@
     transition: background 0.12s, border-color 0.12s;
 }
 .app-header .sys-chip:hover,
-.app-header .api-key-btn:hover,
 .app-header #btnUserOptions:hover,
 .app-header .proj-chip:hover,
 .app-header .user-session-chip:hover {
@@ -58,7 +56,6 @@
     color: var(--sv-superficie) !important;
 }
 .app-header .sys-chip:focus-visible,
-.app-header .api-key-btn:focus-visible,
 .app-header #btnUserOptions:focus-visible {
     outline: 2px solid var(--sv-dorado);
     outline-offset: 2px;

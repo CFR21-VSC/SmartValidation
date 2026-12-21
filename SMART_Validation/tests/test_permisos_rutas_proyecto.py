@@ -363,8 +363,6 @@ def test_analitica_y_mapeo_por_rol(ent):
     assert ent.llamar("adm_a", "GET", "/api/mapeo/projects").status_code == 200
     r = ent.llamar("ana_a", "POST", "/api/analytics/coherence-pack", {})
     assert (r.status_code, r.json()["reason"]) == (403, "sin_permiso")
-    for u in ("ana_a", "aud_a"):
-        assert ent.llamar(u, "GET", "/ai/status").status_code == 403
 
 
 def test_aex_registro_por_rol(ent):

@@ -201,8 +201,6 @@ _f("R38", "GET", "==/admin/audit-events", "accion", "/admin/audit-events", "ver_
 _f("R39", "GET", "==/admin/audit-events/export", "accion", "/admin/audit-events/export", "ver_auditoria")
 _f("R39b", "GET", "==/admin/evidence/storage-status", "accion", "/admin/evidence/storage-status", "gestionar_usuarios")
 _f("R40", "GET", "re:_RE_ADMIN_USER_ID", "accion", "/admin/users/{U}", "gestionar_usuarios")
-_f("R41", "GET", "==/ai/status", "accion", "/ai/status", "configurar_sistema")
-_f("R42", "GET", "==/ai/ping", "accion", "/ai/ping", "configurar_sistema")
 _f("R44", "GET", "re:_RE_PROJ_MEMBERS", "accion", "/api/projects/{P}/members", "ver_miembros")      # nueva (Task 11)
 _f("R44b", "GET", "re:_RE_PROJ_MEMBERS_CAND", "accion", "/api/projects/{P}/members/candidatos",
    "administrar_accesos")                                                                            # nueva (Task 11)
@@ -347,7 +345,6 @@ _f("R80", "POST", "re:_RE_ADMIN_ACCESS", "accion", "/admin/users/{U}/access", "a
 _f("R80b", "POST", "re:_RE_PROJ_MEMBERS", "accion", "/api/projects/{P}/members", "administrar_accesos",
    {"user_id": "{U}"})                                                                               # nueva (Task 11)
 _f("R81", "POST", "==/ai/generate", "accion", "/ai/generate", "usar_ia", {})
-_f("R82", "POST", "==/ai/key", "accion", "/ai/key", "configurar_sistema", {"key": ""})   # clave vacia: nunca escribe .env
 _f("R83", "POST", "==/sync/session", "accion", "/sync/session", "registrar_ejecucion",
    {"session_data": {"x": 1}, "project_id": "{P}"})
 _f("R97b", "POST", "re:_RE_DICTAMEN_ONE", "accion", "/api/projects/{P}/dictamenes/protocol_x", "confirmar_dictamen",
