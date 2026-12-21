@@ -17,10 +17,11 @@ function cargar() {
 }
 const VS = cargar();
 const N = require('./_numeracion.cjs');
-const docs = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+const { leerGenerado } = require('./_sello.cjs');      // falla si el JSON es viejo o de otro arbol
+const docs = leerGenerado(ruta);
 // segundo archivo (opcional): los HLRA de la prueba de numeracion (tests/test_redactor_numeracion_documentos.py), con 0 a 3 brechas y sin alcance excluido
 const ruta2 = process.argv[3] || path.join(os.tmpdir(), 'sv_hlra_numeracion.json');
-const docsNum = fs.existsSync(ruta2) ? JSON.parse(fs.readFileSync(ruta2, 'utf8')) : {};
+const docsNum = fs.existsSync(ruta2) ? leerGenerado(ruta2) : {};
 const tests = [];
 const t = (n, f) => tests.push([n, f]);
 

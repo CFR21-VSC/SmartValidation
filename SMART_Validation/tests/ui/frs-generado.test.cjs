@@ -6,7 +6,8 @@ const fs = require('fs'), os = require('os'), path = require('path'), assert = r
 const N = require('./_numeracion.cjs');
 const ruta = process.argv[2] || path.join(os.tmpdir(), 'sv_frs_numeracion.json');
 const VSS = { Alfa: N.cargar(), Omega: N.cargar(N.VSDIR_OMEGA) };
-const docs = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+const { leerGenerado } = require('./_sello.cjs');      // falla si el JSON es viejo o de otro arbol
+const docs = leerGenerado(ruta);
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'frs-lims-medicorp.json'), 'utf8'));
 const clon = (o) => JSON.parse(JSON.stringify(o));
 const tests = [];
