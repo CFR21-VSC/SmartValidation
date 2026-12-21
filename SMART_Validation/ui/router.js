@@ -4,6 +4,9 @@ export const SECCIONES_PROYECTO = ['ficha', 'mapa', 'redactar', 'resumen', 'docu
 export const TIPOS_REDACTAR = ['URS', 'FRS', 'DS', 'RA', 'HLRA', 'IRA'];
 export const SECCIONES_ADMIN = ['usuarios', 'auditoria', 'auditoria-local', 'configuracion'];
 
+// Codigo de un proceso del mapa (PR1, PR2...): el hash lleva siempre el codigo, nunca el nombre.
+const RE_PROCESO = /^PR[1-9][0-9]{0,2}$/;
+
 function decodificar(texto) {
   try { return decodeURIComponent(texto); } catch (_) { return null; }
 }
@@ -34,6 +37,7 @@ export function parseRoute(hash) {
     const seccion = SECCIONES_PROYECTO.includes(partes[2]) ? partes[2] : 'ejecucion';
     let doc = seccion === 'documentos' ? leerDoc(consulta) : null;
     if (seccion === 'redactar') { doc = leerDoc(consulta); if (!TIPOS_REDACTAR.includes(doc)) doc = null; }
+    if (seccion === 'mapa' && partes.length === 4 && RE_PROCESO.test(partes[3])) return { vista: 'proyecto', proyectoId: id, seccion, proceso: partes[3] };
     return doc ? { vista: 'proyecto', proyectoId: id, seccion, doc } : { vista: 'proyecto', proyectoId: id, seccion };
   }
   if (vista === 'planillas') return { vista: 'planillas' };
@@ -49,6 +53,7 @@ export function buildHash(ruta) {
     case 'gestionar': return '#proyectos/gestionar';
     case 'proyecto':
       return '#proyecto/' + encodeURIComponent(ruta.proyectoId) + '/' + (ruta.seccion || 'ejecucion')
+        + (ruta.seccion === 'mapa' && typeof ruta.proceso === 'string' && RE_PROCESO.test(ruta.proceso) ? '/' + ruta.proceso : '')
         + (ruta.doc && (ruta.seccion === 'documentos' || ruta.seccion === 'redactar') ? '?doc=' + encodeURIComponent(ruta.doc) : '');
     case 'planillas': return '#planillas';
     case 'admin': return '#admin/' + (ruta.seccion || 'usuarios');

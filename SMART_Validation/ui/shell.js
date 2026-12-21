@@ -59,6 +59,7 @@ let controlRuta = null; // cancela los pedidos en segundo plano de la pantalla a
 let avisoPendiente = null;
 let primeraVez = true;
 let mapeadorActivo = false;   // MAPEADOR: lo informa el servidor (agentes/estado); sin dato, la seccion no se muestra
+let procesosActivo = false;   // MAPEADOR: varios procesos por proyecto (interruptor aparte); apagado, la pantalla de siempre
 let redactarActivo = false;   // REDACTORES: igual, por agentes/estado (alguno de los tipos encendido)
 let rutaActual = null;
 let idAlEntrar = null;
@@ -255,12 +256,14 @@ async function enrutar() {
     if (!vigente()) return;
     // MAPEADOR: el interruptor del servidor decide si la seccion existe; ante cualquier falla queda oculta.
     mapeadorActivo = false;
+    procesosActivo = false;
     redactarActivo = false;
     try {
       const est = await api('/api/projects/' + encodeURIComponent(ruta.proyectoId) + '/agentes/estado', { senal });
       mapeadorActivo = !!(est && est.mapeador && est.mapeador.habilitado);
+      procesosActivo = mapeadorActivo && !!(est.mapeador.procesos);
       redactarActivo = !!(est && est.redactores && typeof est.redactores === 'object' && Object.values(est.redactores).some((v) => v === true));
-    } catch (_) { mapeadorActivo = false; redactarActivo = false; }
+    } catch (_) { mapeadorActivo = false; procesosActivo = false; redactarActivo = false; }
     if (!vigente()) return;
     if ((ruta.seccion === 'mapa' && !mapeadorActivo) || (ruta.seccion === 'redactar' && !redactarActivo)) {
       location.hash = buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: seccionInicial() });
@@ -302,7 +305,9 @@ async function enrutar() {
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
     document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · Alfa';
-    const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null };
+    // `proceso`: codigo del proceso de la ruta (solo con el interruptor de procesos encendido; si no, null y rutas viejas).
+    const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null,
+                  proceso: procesosActivo && ruta.seccion === 'mapa' ? (ruta.proceso || null) : null, procesosActivo };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx)
       : ruta.seccion === 'ficha' ? await renderFicha(ctx)
       : ruta.seccion === 'mapa' ? await renderMapaProceso(ctx)   // MAPEADOR
