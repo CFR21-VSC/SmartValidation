@@ -113,11 +113,17 @@ def base_de(S, db, pid, modo):
     return {"rev": int(row["rev"]), "existentes": doc.existentes_de(S._doc_content(row))}, None
 
 
+def meta_de(documentos, pid, usuario, datos_proyecto, ahora):
+    """Portada de un URS nuevo (vive en redactor_urs_guardar; se importa al usarla porque ese modulo importa este perfil)."""
+    from . import redactor_urs_guardar
+    return redactor_urs_guardar.meta_de(documentos, pid, usuario, datos_proyecto, ahora)
+
+
 PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="URS", modos=("nuevo", "agregar"), una_tanda=False,
     decisiones=("aceptar", "editar", "descartar", "fuera_alcance", "pendiente"),
     documentos_arriba=("HLRA", "VP"), frenan_al_guardar=(), documentos_vecinos=(),
-    razon_cambio="urs_cambio", razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, confirmar_sueltos=("tipo", "criticidad"),
+    razon_cambio="urs_cambio", razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
     campos_documento=lambda paquete=None: (), aplica=lambda gamp, hlra=None: aplica_por_categoria("URS", gamp),
     fuentes=fu.reunir, base_de=base_de, tandas=ta.particionar, verificar_particion=ta.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,

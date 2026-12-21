@@ -126,5 +126,6 @@ class Perfil:
     fila_publica: Callable = _ninguno      # (item, paquete|None) -> dict que viaja al navegador
     armar: Callable = _ninguno             # (items, paquete, *, inventario, base, meta, confirmaciones) -> {"documento","ids"}
     cobertura: Callable = _ninguno         # (items, paquete) -> dict
+    meta_de: Callable = None               # (documentos, pid, usuario, datos_proyecto, ahora) -> portada de un documento nuevo
     avisos_cruzados: Callable = _sin_avisos    # (meta) -> list de codigos
     versiones_vigentes: Callable = _ninguno    # () -> {"instrucciones": {...}, "verificacion": {...}}

@@ -1,0 +1,192 @@
+"""Redactores: guardado generico del documento como borrador, con confirmacion verificada en el servidor y freno del motor.
+
+Funcion con las dependencias del servidor inyectadas (no importa server.py): leer documentos, fuentes y revisiones, calcular el pack
+de coherencia, analizar, diferenciar, escribir y auditar. Pasos: trabajo detenido y no guardado, nada pendiente de confirmar (se
+cuenta en el servidor), total que vio la persona, fuentes sin cambios, documentos de arriba sin cambios (`desactualizado`), documento
+propio sin cambios, armado por codigo desde `nextId` del pack, freno del motor (bloqueos del pack o hallazgos criticos nuevos de
+coherencia y cascada; motor caido = no se guarda) y escritura por la unica via (`_doc_write`) como borrador, con la revision esperada.
+Un cerrojo por proyecto serializa dos pedidos a la vez. Nunca devuelve ni audita texto libre: solo ids, codigos y conteos.
+"""
+import re
+import threading
+import weakref
+
+from . import redactor_base_almacen as alm, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
+
+RAZONES = ("trabajo_no_encontrado", "en_marcha", "no_listo", "ya_guardado", "faltan_confirmaciones", "total_distinto", "urs_cambio",
+           "documento_cambio", "urs_aprobado", "documento_aprobado", "desactualizado", "fuentes_cambiaron", "bloqueos_de_coherencia",
+           "motor_no_disponible", "sin_requisitos", "documento_invalido", "firmas_sin_dato", "error_escritura")
+ESTADOS_QUE_ENTRAN = ("aceptado", "editado", "fuera_alcance")
+MAX_BLOQUEOS = 20
+MAX_IDS_AUDITORIA = 12
+_TOKEN = re.compile(r"[A-Za-z0-9_.\-]{1,60}")
+_DOCUMENTOS = re.compile(r"[A-Za-z0-9_.\-]{1,40}(?:, [A-Za-z0-9_.\-]{1,40}){0,7}")
+_ID_DE_DOCUMENTO = re.compile(r"[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,6}){0,2}-\d{1,4}")
+_CLAVES_TOKEN = ("tipo", "type", "code", "id", "bucket", "severity", "docType", "fromDoc", "toDoc", "tcId")
+_CERROJOS = weakref.WeakValueDictionary()
+_CERROJOS_LOCK = threading.Lock()
+
+
+def _cerrojo_de(project_id: str):
+    """El cerrojo del proyecto: lo toman el guardado y las decisiones de la revision (una decision no se cuela entre la
+    lectura del guardado y su escritura)."""
+    with _CERROJOS_LOCK:
+        c = _CERROJOS.get(project_id)
+        if c is None:
+            c = _CERROJOS[project_id] = threading.Lock()
+        return c
+
+
+def _clave_bloqueo(seguro: dict) -> tuple:
+    return tuple(sorted(seguro.items()))
+
+
+def _error(status: int, reason: str, **extra) -> dict:
+    return {"ok": False, "status": status, "reason": reason, **extra}
+
+
+def _bloqueos_seguros(items) -> list:
+    """De cada hallazgo del motor deja solo campos cerrados (ids y codigos). El texto del hallazgo puede citar documentos del
+    cliente: no sale."""
+    out = []
+    for it in (items if isinstance(items, list) else [])[:MAX_BLOQUEOS]:
+        if not isinstance(it, dict):
+            continue
+        s = {k: it[k] for k in _CLAVES_TOKEN if isinstance(it.get(k), str) and _TOKEN.fullmatch(it[k])}
+        if isinstance(it.get("documento"), str) and _DOCUMENTOS.fullmatch(it["documento"]):
+            s["documento"] = it["documento"]
+        if isinstance(it.get("valor"), str) and _ID_DE_DOCUMENTO.fullmatch(it["valor"]):
+            s["valor"] = it["valor"]
+        out.append(s)
+    return out
+
+
+
+def guardar(db, perfil, project_id: str, trabajo_id: str, usuario: str, ip: str, *, confirmo_total, leer_documentos, leer_fuentes,
+            leer_documento, calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto=None, ahora=None, meta_de=None) -> dict:
+    """ok: {"ok": True, "documento": {"code","rev","creado"}, "agregados": n, "ids": [...], "fuera_de_alcance": k, "avisos": [codigos]
+    y, si el proyecto ya traia bloqueos del motor, "avisos_previos": [{ids y codigos}], "total_avisos_previos": n}
+    error: {"ok": False, "status": int, "reason": str, **extra} (reason de RAZONES, nunca texto libre).
+
+    leer_documentos(db, pid) -> {TIPO: contrato} (solo para el pack); leer_fuentes(db, pid) -> fuentes del perfil;
+    leer_documento(db, pid, tipo[, con_contenido]) -> None | {"rev","estado",...,["contenido"]} | {"ambiguo": True}, leido de `documents`;
+    calcular_pack(pid, documentos, para) -> (estado_http, pack); analizar(pid, documentos) -> dict | None;
+    diferencias(antes, despues) -> {"CRITICO": [...], ...}; escribir(db, pid, tipo, payload, expected_rev=) -> resultado de _doc_write;
+    auditar(db, usuario, accion, pid, texto); datos_proyecto(db, pid) -> {"system_name", "cliente"};
+    meta_de(documentos, pid, usuario, datos, ahora) -> portada de un documento nuevo; ahora: datetime (UTC)."""
+    with _cerrojo_de(project_id):
+        return _guardar(db, perfil, project_id, trabajo_id, usuario, confirmo_total, leer_documentos, leer_fuentes, leer_documento,
+                        calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto, ahora, meta_de)
+
+
+def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, leer_fuentes, leer_documento, calcular_pack, analizar,
+             diferencias, escribir, auditar, datos_proyecto, ahora, meta_de) -> dict:
+    t = alm.obtener(db, pid, tid)                # dentro del cerrojo: lo que otro pedido acaba de guardar ya se ve
+    if t is None:
+        return _error(404, "trabajo_no_encontrado")
+    if t["guardado_en"] is not None:
+        return _error(409, "ya_guardado", guardado_rev=t["guardado_rev"])
+    if t["estado"] in alm.ACTIVOS:
+        return _error(409, "en_marcha")
+    if t["estado"] != "listo":
+        return _error(409, "no_listo")
+    fuentes = leer_fuentes(db, pid)
+    paquete = fuentes["paquete"] if fuentes.get("ok") else None
+    huella_revision = alm.huella_revision(db, perfil, tid, paquete=paquete)     # lo que se lee desde aca se vuelve a comparar antes de escribir
+    pendientes = alm.pendientes_de_confirmar(db, perfil, tid, paquete=paquete)  # se cuenta aca: lo que diga la pantalla no vale
+    if any(pendientes.values()):
+        return _error(409, "faltan_confirmaciones", **pendientes)
+    filas = [f for f in alm.filas_de(db, tid) if f["estado"] in ESTADOS_QUE_ENTRAN]
+    if not filas:
+        return _error(409, "sin_requisitos")
+    if isinstance(confirmo_total, bool) or not isinstance(confirmo_total, int) or confirmo_total != len(filas):
+        return _error(409, "total_distinto", total=len(filas))
+    if paquete is None or fu.huella_paquete(paquete) != t["huella_fuentes"]:
+        return _error(409, "fuentes_cambiaron")
+    frenan = tuple(perfil.frenan_al_guardar)
+    if frenan:
+        cambiados = revs.desactualizados({k: (t.get("revisiones") or {}).get(k) for k in frenan},
+                                         revs.revisiones_de(db, pid, frenan, leer_documento))
+        if cambiados:
+            return _error(409, "desactualizado", documentos=[c["documento"] for c in cambiados])
+    actual = leer_documento(db, pid, perfil.documento, True)
+    if actual is not None and actual.get("ambiguo"):
+        return _error(409, perfil.razon_cambio)
+    if t["modo"] == "agregar":
+        if actual is None or actual["rev"] != t["base_rev"]:
+            return _error(409, perfil.razon_cambio)
+        base, rev_esperada = actual["contenido"], t["base_rev"]
+    else:
+        if actual is not None:
+            return _error(409, perfil.razon_cambio)
+        base, rev_esperada = None, 0                         # 0 = «no existe todavia»: _doc_write no pisa a quien lo creo antes
+    documentos = leer_documentos(db, pid)
+    estado, pack = calcular_pack(pid, documentos, perfil.documento)
+    if estado != 200 or not isinstance(pack, dict) or not isinstance(pack.get("idInventory"), dict):
+        return _error(503, "motor_no_disponible")
+    previos = {_clave_bloqueo(b) for b in _bloqueos_seguros(pack.get("blockingIssues"))}     # lo que el proyecto ya traia
+    ahora = ahora or _ahora()
+    meta = {}
+    if base is None and meta_de is not None:
+        meta = meta_de(documentos, pid, usuario, datos_proyecto(db, pid) if datos_proyecto else None, ahora)
+    try:
+        armado = perfil.armar(filas, paquete, inventario=pack["idInventory"], base=base, meta=meta, confirmaciones=t.get("confirmaciones") or {})
+    except Exception as e:
+        if type(e).__name__ != "ErrorDocumento":
+            raise
+        return _error(422, "documento_invalido")
+    # Freno propio del redactor: el guardado normal no frena las actualizaciones, este si.
+    despues = {**documentos, perfil.documento: armado["documento"]}
+    estado2, pack2 = calcular_pack(pid, despues, perfil.documento)
+    if estado2 != 200 or not isinstance(pack2, dict):
+        return _error(503, "motor_no_disponible")
+    # Frena solo lo que el armado agrega: un bloqueo que el proyecto ya tenia (mismo codigo e ids) se informa como aviso.
+    bloqueos_todos = pack2.get("blockingIssues") if isinstance(pack2.get("blockingIssues"), list) else []
+    nuevos = [b for b in bloqueos_todos if not isinstance(b, dict) or _clave_bloqueo(_bloqueos_seguros([b])[0]) not in previos]
+    avisos = [b for b in _bloqueos_seguros(bloqueos_todos) if _clave_bloqueo(b) in previos]
+    if nuevos:
+        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(nuevos), total_bloqueos=len(nuevos))
+    antes_a, despues_a = analizar(pid, documentos), analizar(pid, despues)
+    if not isinstance(antes_a, dict) or not isinstance(despues_a, dict):
+        return _error(503, "motor_no_disponible")
+    # `gaps` es la trazabilidad hacia abajo (sin caso de prueba, riesgo sin mitigante): un documento recien escrito siempre la tiene
+    # incompleta porque los protocolos vienen despues, asi que no frena. Si frenan la coherencia y la cascada entre documentos.
+    criticos = [c for c in ((diferencias(antes_a, despues_a) or {}).get("CRITICO") or [])
+                if not (isinstance(c, dict) and c.get("bucket") == "gaps")]
+    if criticos:
+        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(criticos), total_bloqueos=len(criticos))
+    # Ultima mirada: si una decision cambio filas o pendientes desde el principio, lo que se armo ya no es lo que la persona vio.
+    if alm.huella_revision(db, perfil, tid, paquete=paquete) != huella_revision:
+        return _error(409, "total_distinto", total=len([f for f in alm.filas_de(db, tid) if f["estado"] in ESTADOS_QUE_ENTRAN]))
+    r = escribir(db, pid, perfil.documento, armado["documento"], expected_rev=rev_esperada)
+    if not isinstance(r, dict) or not r.get("ok"):
+        razon = (r or {}).get("reason") if isinstance(r, dict) else None
+        status = (r or {}).get("status") if isinstance(r, dict) else None
+        if razon == "conflict":
+            return _error(409, perfil.razon_cambio)
+        if razon == "aprobado":
+            return _error(409, perfil.razon_aprobado)
+        if razon == "firmas_sin_dato":
+            return _error(503, "firmas_sin_dato")
+        return _error(status if isinstance(status, int) and 400 <= status < 600 else 500, "error_escritura")
+    ids = armado["ids"]
+    try:
+        alm.marcar_guardado(db, tid, rev=int(r["rev"]), ids=ids)
+    except Exception as e:
+        print(f"[REDACTOR] el documento se escribio pero no se pudo marcar el trabajo ({type(e).__name__})")
+    asignados = sorted(ids.values())
+    muestra = ", ".join(asignados[:MAX_IDS_AUDITORIA]) + (f" y {len(asignados) - MAX_IDS_AUDITORIA} más" if len(asignados) > MAX_IDS_AUDITORIA else "")
+    fuera = sum(1 for f in filas if f["estado"] == "fuera_alcance")
+    auditar(db, usuario, f"{perfil.agente}_guardar", pid,
+            f"Trabajo {tid}: {perfil.tipo} guardado como borrador (rev {r['rev']}, {'creado' if r.get('created') else 'actualizado'}), "
+            f"{len(filas)} requisito(s), {fuera} fuera de alcance. Ids: {muestra}.")
+    salida = {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
+              "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera, "avisos": []}
+    if avisos:
+        salida["avisos_previos"], salida["total_avisos_previos"] = avisos, len(avisos)
+    return salida
+
+
+def _ahora():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)

@@ -19,7 +19,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen as alm, redactor_perfiles
-from . import redactor_urs_fuentes as fu, redactor_urs_guardar as gu
+from . import redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import transaccion_proyecto
 from .redactor_base_trabajo import Trabajador
 
@@ -419,9 +419,11 @@ class RedactorRutas:
         versiones = perfil.versiones_vigentes()
         huella = fu.huella_paquete(paquete)
         base_rev = None if base is None else base["rev"]
+        revisiones = revs.a_guardar(revs.revisiones_de(db, pid, tuple(perfil.documentos_arriba), lambda d, p, t: leer_documento(S, d, p, t)))
         clave = llec.clave(perfil.agente, huella, versiones, modelo, f"{config.ESFUERZO_POR_AGENTE[perfil.agente]}/{modo}/{base_rev}")
         return {"paquete": paquete, "avisos": res["avisos"], "tandas": tandas, "est": est, "tope": tope, "saldo": saldo, "modelo": modelo,
-                "versiones": versiones, "huella": huella, "base": base, "base_rev": base_rev, "clave": clave, "modo": modo}
+                "versiones": versiones, "huella": huella, "base": base, "base_rev": base_rev, "clave": clave, "modo": modo,
+                "revisiones": revisiones}
 
     @staticmethod
     def _red_modo(perfil, valor):
@@ -454,6 +456,14 @@ class RedactorRutas:
                     ult = alm.listar(db, pid, 1, tipo=tipo)
                     if ult:
                         el["trabajo"] = {"id": ult[0]["id"], "estado": ult[0]["estado"], "guardado": ult[0]["guardado_en"] is not None}
+                    if ult and ult[0]["guardado_en"] is None and perfil.frenan_al_guardar:
+                        leidas = (alm.obtener(db, pid, ult[0]["id"]) or {}).get("revisiones") or {}
+                        el["desactualizado"] = [c["documento"] for c in revs.desactualizados(
+                            {k: leidas.get(k) for k in perfil.frenan_al_guardar},
+                            revs.revisiones_de(db, pid, tuple(perfil.frenan_al_guardar), lambda d_, p_, t_: leer_documento(S, d_, p_, t_)))]
+                    el["arriba"] = {k: (None if v is None else ({"ambiguo": True} if v.get("ambiguo") else {"rev": v["rev"], "estado": v["estado"]}))
+                                    for k, v in revs.revisiones_de(db, pid, tuple(perfil.documentos_arriba),
+                                                                    lambda d_, p_, t_: leer_documento(S, d_, p_, t_)).items()}
                     d = leer_documento(S, db, pid, perfil.documento)
                     if d is not None:
                         el["documento"] = {"rev": None, "estado": "ambiguo"} if d.get("ambiguo") else {"rev": d["rev"], "estado": d["estado"]}
@@ -959,26 +969,22 @@ class RedactorRutas:
             perfil = self._red_perfil(tipo)
             if perfil is None:
                 return
-            if tipo != "URS":
-                return self._red_sin_perfil(tipo)
-
-            def leer_urs(d, p):
-                return leer_documento(S, d, p, "URS", con_contenido=True)
-
             def datos_proyecto(d, p):
                 f = d.execute("SELECT system_name, cliente FROM projects WHERE id = ?", (p,)).fetchone()
                 return {"system_name": f["system_name"], "cliente": f["cliente"]} if f else {}
 
             r = gu.guardar(
-                db, pid, tid, usuario, ip, confirmo_total=total, leer_documentos=S._docs_for_engine,
-                leer_fuentes=lambda d, p: leer_fuentes(S, d, p, tipo), leer_urs=leer_urs, datos_proyecto=datos_proyecto,
+                db, perfil, pid, tid, usuario, ip, confirmo_total=total, leer_documentos=S._docs_for_engine,
+                leer_fuentes=lambda d, p: leer_fuentes(S, d, p, tipo),
+                leer_documento=lambda d, p, tp, con=False: leer_documento(S, d, p, tp, con_contenido=con),
                 calcular_pack=lambda p, docs, para: S._llamar_motor("POST", "/coherence-pack",
                                                                     {"projectId": p, "documents": docs, "generatingFor": para}),
                 analizar=S._call_analytics_analyze, diferencias=S._diff_new_issues,
                 escribir=lambda d, p, tp, payload, expected_rev=None: S._doc_write(
                     d, p, tp, payload, code=None, expected_rev=expected_rev, username=usuario, ip=ip, source="api",
                     requested_status="draft"),
-                auditar=lambda d, u, accion, p, texto: self._red_auditar(d, user, p, accion, texto))
+                auditar=lambda d, u, accion, p, texto: self._red_auditar(d, user, p, accion, texto),
+                datos_proyecto=datos_proyecto, meta_de=perfil.meta_de)
             if not r["ok"]:
                 cuerpo = {k: v for k, v in r.items() if k != "status"}
                 cuerpo["error"] = _msg(MENSAJES_GUARDAR, r["reason"], tipo, MENSAJES_GUARDAR["error_escritura"])
