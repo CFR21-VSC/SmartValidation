@@ -101,14 +101,14 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         return _error(409, "sin_requisitos")
     if isinstance(confirmo_total, bool) or not isinstance(confirmo_total, int) or confirmo_total != len(filas):
         return _error(409, "total_distinto", total=len(filas))
-    if paquete is None or fu.huella_paquete(paquete) != t["huella_fuentes"]:
-        return _error(409, "fuentes_cambiaron")
     frenan = tuple(perfil.frenan_al_guardar)
     if frenan:
         cambiados = revs.desactualizados({k: (t.get("revisiones") or {}).get(k) for k in frenan},
                                          revs.revisiones_de(db, pid, frenan, leer_documento))
         if cambiados:
             return _error(409, "desactualizado", documentos=[c["documento"] for c in cambiados])
+    if paquete is None or fu.huella_paquete(paquete) != t["huella_fuentes"]:
+        return _error(409, "fuentes_cambiaron")
     actual = leer_documento(db, pid, perfil.documento, True)
     if actual is not None and actual.get("ambiguo"):
         return _error(409, perfil.razon_cambio)

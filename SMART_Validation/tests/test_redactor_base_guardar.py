@@ -103,6 +103,23 @@ def test_desactualizado_bloquea(db):
     assert r["status"] == 409 and r["reason"] == "desactualizado" and r["documentos"] == ["URS"] and m.escrito == []
 
 
+def test_desactualizado_se_dice_aunque_tambien_cambiaron_las_fuentes(db, monkeypatch):
+    tid = listo(db, revisiones={"URS": 3})
+    monkeypatch.setattr(bg.fu, "huella_paquete", lambda p: "x" * 64)       # las fuentes tambien cambiaron
+    m = Mundo(arriba=rev(4))
+    r = m.guardar(db, tid)
+    assert r["status"] == 409 and r["reason"] == "desactualizado" and r["documentos"] == ["URS"] and m.escrito == []
+
+
+def test_sin_frenos_el_orden_es_el_de_siempre(db, monkeypatch):
+    tid = listo(db, revisiones={"URS": 3})
+    monkeypatch.setattr(bg.fu, "huella_paquete", lambda p: "x" * 64)
+    p = dataclasses.replace(PERFIL, frenan_al_guardar=())
+    m = Mundo(arriba=rev(4))
+    r = m.guardar(db, tid, perfil=p)
+    assert r["status"] == 409 and r["reason"] == "fuentes_cambiaron" and m.escrito == []
+
+
 @pytest.mark.parametrize("antes,ahora", [(None, rev(2)), (2, None), (2, {"ambiguo": True})])
 def test_desactualizado_aparece_o_desaparece_el_documento_de_arriba(db, antes, ahora):
     tid = listo(db, revisiones={"URS": antes})
