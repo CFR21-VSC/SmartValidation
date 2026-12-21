@@ -306,7 +306,7 @@ HLRA_V3 = {
          'columnas': ['Proceso GxP', 'Función del sistema', 'Criticidad']},
         {'clave': 'funciones', 'tipo': 'tabla', 'padre': None, 'obligatoria': True,
          'titulos': ['FUNCIONES CRITICAS GxP'],
-         'columnas': ['Función', 'Impacto GxP', 'Criticidad', 'Verif. OQ']},
+         'columnas': ['ID', 'Función', 'Impacto GxP', 'Criticidad', 'Verif. OQ']},
         # REPETIBLE: 0..N ocurrencias, cada una con su id de dominio.
         {'clave': 'gaps', 'tipo': 'tarjeta-gap', 'padre': None, 'obligatoria': False,
          'repetible': True, 'idOcurrencia': 'id'},
