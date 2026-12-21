@@ -1,0 +1,225 @@
+// Prueba e2e de la pantalla «Redactar documentos» (#proyecto/<id>/redactar): login real, base aislada y proveedor SIMULADO (AGENTES_GUION);
+// nunca el proveedor real ni los puertos reservados. Datos inventados. Los servidores de prueba se detienen siempre al terminar.
+// Una cosa pesada por vez: primero un servidor con solo el URS encendido, se lo detiene, y recién después el de URS y HLRA.
+const fs = require('fs'), path = require('path'), os = require('os');
+const { execFileSync } = require('child_process');
+const A = require('./_ayuda-pantallas.cjs');
+
+let fallos = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
+const PU = '11111111-1111-4111-8111-111111111111';   // URS listo, sin URS previo
+const PH = '22222222-2222-4222-8222-222222222222';   // HLRA listo (GAMP 4), con un VP anterior
+const PX = '33333333-3333-4333-8333-333333333333';   // HLRA listo pero que ya tiene HLRA; el VP es anterior
+const CAPTURAS = process.env.SV_CAPTURA_DIR || '';
+const py = (script, ...args) => execFileSync(A.PY, ['-I', path.join(__dirname, script), ...args], { stdio: 'pipe' });
+
+async function memoriaLibreGb() {
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-Command', '(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory'], { encoding: 'utf8' });
+    return Number(out.trim()) / 1048576;
+  } catch (_) { return 99; }
+}
+const envServidor = (guion, extra) => ({ AGENTES_HABILITADOS: '1', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000',
+  AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', ...extra });
+const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PU, PH, PX] }, { u: 'adm2', d: 'Otro administrador', role: 'admin', projects: [PU, PH, PX] }];   // una sola sesión por usuario
+const proyectos = [[PU, 'Planilla de estabilidad', 'LAB-014'], [PH, 'Sistema de muestras', 'LAB-015'], [PX, 'Sistema con HLRA', 'LAB-016']];
+const ir = async (p, base, pid, doc) => { await p.goto('about:blank'); await p.goto(base + '/#proyecto/' + pid + '/redactar' + (doc ? '?doc=' + doc : ''), { waitUntil: 'domcontentloaded' }); };
+
+async function abrirPagina(browser, s, usuario) {
+  const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  await c.addCookies([{ name: 'smart_token', value: await A.login(s.base, usuario), url: s.base }]);
+  const pg = await c.newPage();
+  pg.errores = [];
+  pg.on('pageerror', (e) => pg.errores.push(String(e)));
+  pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|fonts\.g/.test(m.text())) pg.errores.push(m.text()); });
+  return pg;
+}
+const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__nombre').innerText();
+
+(async () => {
+  let s = null, browser = null;
+  const libre = await memoriaLibreGb();
+  if (libre < 8) { console.log('FALLA memoria libre insuficiente para abrir un navegador: ' + libre.toFixed(1) + ' GB (se piden 8)'); process.exit(1); }
+  ok(true, 'memoria libre suficiente: ' + libre.toFixed(1) + ' GB');
+  const malos = A.archivosLimpios(['ui/redactar-logica.js', 'ui/screens/redactar.js']);
+  ok(malos.length === 0, 'archivos nuevos sin innerHTML, style=, .style., onclick=, alert(, confirm(, prompt( ni colores literales' + (malos.length ? ': ' + malos : ''));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_red_'));
+  const vivo = path.join(tmp, 'guion.json'), gUrs = path.join(tmp, 'urs.json'), gHlra = path.join(tmp, 'hlra.json'), gX = path.join(tmp, 'x.json');
+  const siembra = () => { py('_sembrar_redactor_urs.py', s.dbPath, PU, gUrs); py('_sembrar_redactor_hlra.py', s.dbPath, PX, gX, '--con-hlra', '--vp-viejo'); py('_sembrar_redactor_hlra.py', s.dbPath, PH, gHlra, '--vp-viejo'); };
+  try {
+    // ── 1. solo el URS encendido: el selector no ofrece el HLRA ──────────────────────────────────────────────
+    s = await A.arrancar({ auth: true, env: envServidor(vivo, { REDACTORES_HABILITADOS: 'URS' }) });
+    A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
+    siembra();
+    browser = await A.chromium.launch();
+    let p = await abrirPagina(browser, s, 'adm');
+    await ir(p, s.base, PU, 'HLRA');
+    await p.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-redactar-doc').count()) === 1 && (await docElegido(p)) === 'URS', 'con REDACTORES_HABILITADOS=URS el selector muestra solo URS, aunque se pida ?doc=HLRA');
+    ok((await p.locator('.sv-nav a:has-text("Redactar")').count()) === 1, 'el menú dice «Redactar»');
+    await p.close();
+    await p.context().close();
+    ok(await s.detener(), 'el servidor con solo URS se detuvo'); s = null;
+
+    // ── 2. URS y HLRA encendidos ─────────────────────────────────────────────────────────────────────────────
+    s = await A.arrancar({ auth: true, env: envServidor(vivo, { REDACTORES_HABILITADOS: 'URS,HLRA' }) });
+    A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
+    siembra();
+    p = await abrirPagina(browser, s, 'adm');
+
+    // selector con los dos; el alias viejo abre el URS; ?doc=HLRA abre el HLRA
+    await ir(p, s.base, PH);
+    await p.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-redactar-doc').count()) === 2, 'con REDACTORES_HABILITADOS=URS,HLRA el selector muestra los dos');
+    ok((await p.locator('h1').innerText()).trim() === 'Redactar documentos', 'el título es «Redactar documentos»');
+    ok((await docElegido(p)) === 'URS', 'sin ?doc se elige el primero que se puede redactar (URS)');
+    ok(/Sin empezar/.test(await p.locator('.sv-redactar-doc').nth(1).innerText()), 'cada documento muestra su estado («Sin empezar»)');
+    if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await p.screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-selector.png') }); }
+    await p.goto('about:blank'); await p.goto(s.base + '/#proyecto/' + PH + '/redactor-urs', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-redactar-doc--activo').waitFor({ timeout: 20000 });
+    ok((await docElegido(p)) === 'URS', 'la dirección vieja .../redactor-urs abre «Redactar documentos» con el URS elegido');
+    await ir(p, s.base, PH, 'HLRA');
+    await p.locator('.sv-redactar-doc--activo').waitFor({ timeout: 20000 });
+    ok((await docElegido(p)) === 'HLRA', '?doc=HLRA abre con el HLRA elegido');
+    await p.setViewportSize({ width: 720, height: 900 });
+    ok(await p.evaluate(() => { const n = document.querySelector('.sv-nav'); return !n || n.scrollWidth <= n.clientWidth; }), 'el menú del proyecto cabe a 720 px');
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'la pantalla no se desborda a 720 px');
+    await p.setViewportSize({ width: 1400, height: 900 });
+
+    // no aplica: el servidor no trae ningún caso hoy (URS y HLRA aplican siempre), se simula en la respuesta de estado
+    const pn = await abrirPagina(browser, s, 'adm2');
+    await pn.route('**/redactor/estado', async (r) => {
+      const resp = await r.fetch(); const j = await resp.json();
+      for (const d of j.documentos) if (d.tipo === 'HLRA') d.aplica = { valor: 'no', motivo: 'categoria' };
+      await r.fulfill({ response: resp, json: j });
+    });
+    await ir(pn, s.base, PH, 'HLRA');
+    await pn.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
+    const hl = pn.locator('.sv-redactar-doc[data-doc="HLRA"]');
+    ok(await hl.isDisabled() && /No aplica para esta categoría/.test(await hl.innerText()), 'un documento que no aplica por la categoría GAMP no se ofrece y dice por qué');
+    ok((await docElegido(pn)) === 'URS', 'si el pedido por ?doc no se puede redactar, se elige otro');
+    await pn.context().close();
+
+    // HLRA que ya existe: faltante hlra_existente y aviso del VP en el selector
+    await ir(p, s.base, PX, 'HLRA');
+    await p.locator('.sv-redactor-req-previo--falta').first().waitFor({ timeout: 20000 }).catch(async (e) => { console.log('DIAGNOSTICO: ' + (await p.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 600)); throw e; });
+    ok(/ya tiene un HLRA/.test(await p.locator('.sv-redactor-panel').first().innerText()), 'con un HLRA ya guardado, «Requisitos previos» lo dice (faltante hlra_existente)');
+    ok((await p.locator('button:has-text("Estimar costo")').count()) === 0, 'con hlra_existente no se ofrece estimar');
+    ok(/Revisá si el VP sigue vigente: es anterior a este HLRA\./.test(await p.locator('.sv-redactar-doc[data-doc="HLRA"]').innerText()), 'el aviso del VP aparece en el selector');
+
+    // ── URS completo ──────────────────────────────────────────────────────────────────────────────────────────
+    fs.copyFileSync(gUrs, vivo);
+    await ir(p, s.base, PU, 'URS');
+    await p.locator('button:has-text("Estimar costo")').waitFor({ timeout: 20000 });
+    await p.click('button:has-text("Estimar costo")');
+    await p.locator('button:has-text("Confirmar máximo y redactar")').waitFor({ timeout: 20000 });
+    await p.click('button:has-text("Confirmar máximo y redactar")');
+    await p.locator('.sv-redactor-req').first().waitFor({ timeout: 60000 });
+    ok((await p.locator('.sv-redactor-req').count()) === 3, 'URS: la propuesta trae 3 requisitos');
+    ok((await p.locator('.sv-redactor-req').first().locator('select').count()) === 2, 'URS: cada requisito pide tipo y criticidad');
+    ok(await p.locator('button:has-text("Guardar URS")').isDisabled(), 'URS: guardar queda deshabilitado con pendientes');
+    ok(/Pendientes de decidir/.test(await p.locator('.sv-redactor-motivos').innerText()) || /sin decidir/.test(await p.locator('.sv-redactor-motivos').innerText()), 'URS: dice qué falta');
+    ok((await p.locator('.sv-redactar-doc-panel').count()) === 0, 'URS: no hay confirmaciones de documento');
+    for (let i = 0; i < 3; i++) {
+      const g = p.locator('section.sv-redactor-grupo').nth(i);
+      await g.locator('button:has-text("Confirmar todos")').click();
+      await g.locator('.sv-pildora:has-text("Aceptado")').first().waitFor({ timeout: 15000 });
+    }
+    await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar URS$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
+    await p.click('button:has-text("Guardar URS")');
+    await p.click('dialog button:has-text("Guardar URS")');
+    await p.locator('h2:text("URS guardado")').waitFor({ timeout: 30000 });
+    ok(/URS-001/.test(await p.locator('.sv-redactor-panel--bien').innerText()), 'URS: se guardó con sus ids');
+    await p.locator('.sv-redactar-doc[data-doc="URS"] .sv-pildora:has-text("Guardado")').waitFor({ timeout: 20000 });
+    ok(true, 'URS: el selector pasa a «Guardado»');
+
+    // ── HLRA completo ─────────────────────────────────────────────────────────────────────────────────────────
+    fs.copyFileSync(gHlra, vivo);
+    await ir(p, s.base, PH, 'HLRA');
+    await p.locator('button:has-text("Estimar costo")').waitFor({ timeout: 20000 });
+    ok(/GAMP 4|Categoría GAMP/.test(await p.locator('.sv-redactor-panel').first().innerText()) && (await p.locator('.sv-redactor-req-previo--falta').count()) === 0, 'HLRA: con todo en orden no falta nada');
+    ok(/Revisá si el VP/.test(await p.locator('.sv-redactor-panel').first().innerText()) === false, 'HLRA: sin HLRA guardado todavía no hay aviso del VP');
+    await p.click('button:has-text("Estimar costo")');
+    await p.locator('button:has-text("Confirmar máximo y redactar")').waitFor({ timeout: 20000 });
+    ok(/Tandas\s*1/.test(await p.locator('.sv-redactor-datos').innerText()), 'HLRA: la estimación es de una sola tanda');
+    await p.click('button:has-text("Confirmar máximo y redactar")');
+    await p.locator('.sv-redactor-req').first().waitFor({ timeout: 60000 });
+    const clases = await p.locator('.sv-redactor-grupo__cab .sv-pildora').allInnerTexts();
+    ok(['Proceso', 'Función crítica', 'Brecha', 'Estrategia', 'Conclusión'].every((c) => clases.includes(c)), 'HLRA: la propuesta trae procesos, funciones, brechas, estrategia y conclusión: ' + clases.join(', '));
+    ok((await p.locator('.sv-redactar-doc-panel').count()) === 1 && /Confirmaciones del documento/.test(await p.locator('.sv-redactar-doc-panel').innerText()), 'HLRA: hay un panel «Confirmaciones del documento»');
+    ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: guardar está deshabilitado con pendientes');
+    const m0 = await p.locator('.sv-redactor-motivos').innerText();
+    ok(/sin decidir/.test(m0) && /falta confirmar «Severidad \(S\)»/.test(m0), 'HLRA: dice cuáles son los pendientes (' + m0.replace(/\s+/g, ' ').slice(0, 160) + '…)');
+    const grupo = (clase) => p.locator('section.sv-redactor-grupo:has(.sv-pildora:text-is("' + clase + '"))');
+    // controles por clase
+    const rotulosDe = async (clase) => (await grupo(clase).first().locator('.sv-redactor-req').first().locator('label').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+    ok((await rotulosDe('Función crítica')).some((t) => /^Criticidad /.test(t)) && (await rotulosDe('Proceso')).some((t) => /Criticidad del proceso/.test(t)) && (await rotulosDe('Brecha')).some((t) => /Severidad de la brecha/.test(t)), 'HLRA: función, proceso y brecha piden su propia confirmación');
+    ok((await grupo('Estrategia').first().locator('.sv-redactor-req').first().locator('select').count()) === 0, 'HLRA: la estrategia no pide confirmar nada por elemento');
+    ok(/Impacto/.test(await grupo('Brecha').first().innerText()) && /Control propuesto/.test(await grupo('Brecha').first().innerText()), 'HLRA: la brecha muestra impacto y control propuesto');
+    // brecha: cambiar la severidad y aceptar
+    const filaBrecha = grupo('Brecha').first().locator('.sv-redactor-req').first();
+    await filaBrecha.locator('select').selectOption('critico');
+    await filaBrecha.locator('button:has-text("Aceptar")').click();
+    await filaBrecha.locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
+    ok((await filaBrecha.locator('select').inputValue()) === 'critico' && /confirmado/.test(await filaBrecha.innerText()), 'HLRA: la severidad elegida queda confirmada');
+    if (CAPTURAS) { await p.setViewportSize({ width: 1400, height: 1600 }); await p.locator('section[aria-labelledby="sv-rur-rev"]').screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-revision-hlra.png') }); await p.setViewportSize({ width: 1400, height: 900 }); }
+    // el resto, por grupo
+    const n = await p.locator('section.sv-redactor-grupo').count();
+    for (let i = 0; i < n; i++) {
+      const g = p.locator('section.sv-redactor-grupo').nth(i);
+      if (await g.locator('button:has-text("Confirmar todos"):not([disabled])').count()) {
+        await g.locator('button:has-text("Confirmar todos")').click();
+        await g.locator('.sv-pildora:has-text("Propuesto")').first().waitFor({ state: 'detached', timeout: 15000 });
+      }
+    }
+    ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: con todo decidido, sigue bloqueado por las confirmaciones del documento');
+    const m1 = await p.locator('.sv-redactor-motivos').innerText();
+    ok(!/sin decidir/.test(m1) && /falta confirmar «Severidad \(S\)»/.test(m1) && /Especificación de diseño/.test(m1), 'HLRA: ahora los pendientes son solo los del documento');
+    // editar la conclusión: corto se rechaza en pantalla
+    const filaConc = grupo('Conclusión').first().locator('.sv-redactor-req').first();
+    await filaConc.locator('button:has-text("Editar")').click();
+    await filaConc.locator('textarea').fill('Muy corto');
+    await filaConc.locator('button:has-text("Guardar texto")').click();
+    ok(/entre 20 y 600/.test(await filaConc.locator('[role="alert"]').innerText()), 'HLRA: un texto demasiado corto se rechaza con un mensaje claro');
+    await filaConc.locator('textarea').fill('El sistema es viable de validar con un enfoque proporcional al riesgo, porque sus funciones críticas se verifican y la brecha del respaldo se compensa con un control documentado.');
+    await filaConc.locator('button:has-text("Guardar texto")').click();
+    await filaConc.locator('.sv-pildora:has-text("Editado")').waitFor({ timeout: 15000 });
+    ok(true, 'HLRA: la conclusión se edita y queda aceptada');
+    // confirmaciones del documento: un error cerrado del servidor y después el éxito
+    await p.route('**/confirmaciones', (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'campo', campo: 'campo', error: 'x' }) }), { times: 1 });
+    await p.click('button:has-text("Confirmar los datos del documento")');
+    await p.locator('.sv-redactar-doc-panel [role="alert"]').waitFor({ timeout: 15000 });
+    ok(/confirmación no es válida/.test(await p.locator('.sv-redactar-doc-panel [role="alert"]').innerText()) && !/>x</.test(await p.locator('.sv-redactar-doc-panel').innerText()), 'HLRA: un 400 de confirmaciones se explica sin mostrar el texto crudo');
+    ok(/Sugerencia del agente: 4/.test(await p.locator('.sv-redactar-doc-panel').innerText()) && /sugiere P = 2/.test(await p.locator('.sv-redactar-doc-panel').innerText()), 'HLRA: se muestran las sugerencias (S del agente y P por categoría)');
+    await p.click('button:has-text("Confirmar los datos del documento")');
+    await p.waitForFunction(() => !/falta confirmar «Severidad \(S\)»/.test((document.querySelector('.sv-redactor-motivos') || { textContent: '' }).textContent), null, { timeout: 15000 });
+    const m2 = await p.locator('.sv-redactor-motivos').innerText();
+    ok(/Protocolo, informe y reporte de PQ/.test(m2) && /Especificación de diseño/.test(m2), 'HLRA: confirmar lo sugerido deja pendientes solo los juicios de PQ y DS, que no traen sugerencia');
+    ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: sigue bloqueado hasta que se elijan los juicios');
+    await p.locator('select[aria-label="Protocolo, informe y reporte de PQ"]').selectOption('No aplica');
+    await p.locator('select[aria-label="Especificación de diseño (DS)"]').selectOption('Opcional');
+    await p.click('button:has-text("Confirmar los datos del documento")');
+    await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar HLRA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
+    ok(true, 'HLRA: con todo confirmado, Guardar HLRA se habilita');
+    ok((await p.locator('.sv-redactor-motivos').count()) === 0, 'HLRA: ya no quedan pendientes a la vista');
+    await p.click('button:has-text("Guardar HLRA")');
+    await p.click('dialog button:has-text("Guardar HLRA")');
+    await p.locator('h2:text("HLRA guardado")').waitFor({ timeout: 30000 });
+    const exito = await p.locator('.sv-redactor-panel--bien').innerText();
+    ok(/borrador/.test(exito) && /Revisá si el VP sigue vigente: es anterior a este HLRA\./.test(exito), 'HLRA: tras guardar avisa que el VP es anterior');
+    const doc = await p.evaluate(async (pid) => { const r = await fetch('/api/projects/' + pid + '/documents/HLRA'); return { st: r.status, t: await r.text() }; }, PH);
+    ok(doc.st === 200 && /enfoque proporcional al riesgo, porque/.test(doc.t), 'HLRA: el documento existe en el servidor con la conclusión editada');
+    const alm = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length }));
+    ok(alm.l === 0 && alm.s === 0, 'localStorage y sessionStorage quedan vacíos');
+    ok(!/redactor|requisito|conclusion/i.test((await p.evaluate(() => location.href)).replace(/redactar\?doc=HLRA/, '')), 'ningún texto de los documentos viaja en la dirección');
+    ok(!/asistencia de IA|revisado por una persona/i.test(await p.locator('body').innerText()) && !/asistencia de IA|revisado por una persona/i.test(doc.t), 'ni la pantalla ni el documento dicen «asistencia de IA» ni «revisado por una persona»');
+    ok(p.errores.length === 0, 'sin errores de la página ni de la consola' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
+    await p.context().close();
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    if (s) ok(await s.detener(), 'el servidor de prueba se detuvo');
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
+  console.log('TODO OK');
+})();
