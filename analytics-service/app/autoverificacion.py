@@ -17,7 +17,7 @@ from . import normativa
 CODIGOS = ("seccion_tipo_desconocido", "tabla_fila_celdas", "tabla_widths", "celda_invalida", "texto_basura", "numeracion_salto",
            "subtitulo_otra_seccion", "subtitulo_orden", "subtitulo_sin_numero", "marca_sin_resolver", "mencion_seccion_inexistente",
            "mencion_seccion_otro_titulo", "mencion_externa_inexistente", "id_formato", "id_duplicado", "ref_inexistente",
-           "norma_no_tabulada", "norma_punto_inexistente", "frase_prohibida")
+           "norma_no_tabulada", "norma_punto_inexistente", "frase_prohibida", "autoverificacion_fallo")
 MAX_HALLAZGOS = 200
 # Texto legible de cada codigo (fijo: nunca lleva texto del documento). Lo usan el analisis del motor y la pantalla de los redactores.
 DESCRIPCIONES = {
@@ -40,6 +40,7 @@ DESCRIPCIONES = {
     "norma_no_tabulada": "se cita una norma que no esta en el catalogo normativo",
     "norma_punto_inexistente": "se cita un punto de una norma que el catalogo no tiene",
     "frase_prohibida": "hay una frase que no puede ir en un documento (autoria por IA o revision por una persona)",
+    "autoverificacion_fallo": "una comprobacion de la verificacion no pudo completarse (el documento puede estar mal formado)",
 }
 
 # Tipos de seccion que dibuja cada plantilla (los `case` de templates/<tipo>.js). Una prueba compara estas listas con el JS.
@@ -427,11 +428,14 @@ def verificar_documento(doc: Any, *, documentos: Optional[dict] = None, universo
     if not isinstance(doc, dict) or not isinstance(doc.get("secciones"), list):
         return [_h("seccion_tipo_desconocido", 0)]
     out = []
-    for fn in (lambda: verificar_estructura(doc), lambda: verificar_numeracion(doc, documentos), lambda: verificar_ids(doc),
-               lambda: verificar_referencias(doc, universo or (), familias) if (universo is not None or familias is not None) else [],
-               lambda: verificar_normas(doc), lambda: verificar_frases(doc)):
+    comprobaciones = (("verificar_estructura", lambda: verificar_estructura(doc)), ("verificar_numeracion", lambda: verificar_numeracion(doc, documentos)),
+                      ("verificar_ids", lambda: verificar_ids(doc)),
+                      ("verificar_referencias", lambda: verificar_referencias(doc, universo or (), familias)
+                       if (universo is not None or familias is not None) else []),
+                      ("verificar_normas", lambda: verificar_normas(doc)), ("verificar_frases", lambda: verificar_frases(doc)))
+    for nombre, fn in comprobaciones:
         try:
             out.extend(fn())
-        except Exception:  # noqa: BLE001 - una comprobacion rota no tira las demas ni inventa un hallazgo
-            continue
+        except Exception:  # noqa: BLE001 - una comprobacion rota no tira las demas, pero no desaparece: queda un hallazgo con su nombre
+            out.append(_h("autoverificacion_fallo", nombre))
     return _unicos(out)[:MAX_HALLAZGOS]

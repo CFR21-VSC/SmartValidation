@@ -375,7 +375,7 @@ def test_todo_codigo_de_todo_perfil_tiene_salida_ningun_bucle(db):
         m = Mundo(arriba=rev(3))
         r = m.guardar(db, tid, perfil=perfil)
         vistos = [(h["codigo"], h["donde"]) for h in r["hallazgos"]]
-        assert r["status"] == 422 and r["salteable"] is True and (c, "1") in vistos or c == "autoverificacion_fallo", c
+        assert r["status"] == 422 and r["salteable"] is True and ((c, "1") in vistos or c == "autoverificacion_fallo"), c
         assert m.guardar(db, tid, perfil=perfil, aceptados=vistos)["ok"] is True, c
 
 

@@ -55,3 +55,16 @@ def test_insertar_una_tabla_en_el_medio_no_imputa_lo_viejo_a_lo_nuevo():
     doc["secciones"].insert(1, tabla("NUEVA", [["URS-003", "MAN", "una fila limpia del sistema"]]))
     cods, hs = codigos(base, doc)
     assert not (cods & {"texto_basura", "norma_no_tabulada", "frase_prohibida"}), hs
+
+
+def test_una_comprobacion_que_lanza_deja_un_hallazgo_con_su_nombre_y_sin_texto():
+    g = av.generico()
+    doc = {"type": "URS", "secciones": [{"tipo": "texto", "titulo": "A", "contenido": "ver sección 9 «Inexistente»"},
+                                        {"tipo": "caja-nota", "titulo": "SECRETO-DEL-DOCUMENTO", "filas": 5}]}
+    hs = g.verificar_documento(doc)
+    fallos = [h for h in hs if h["codigo"] == "autoverificacion_fallo"]
+    assert fallos and all(h["donde"].startswith("verificar_") for h in fallos), hs
+    assert "SECRETO" not in str(hs)
+    assert "autoverificacion_fallo" in g.CODIGOS and "autoverificacion_fallo" in g.DESCRIPCIONES
+    assert not [h for h in g.verificar_documento({"type": "URS", "secciones": [{"tipo": "texto", "titulo": "A", "contenido": "ok"}]})
+                if h["codigo"] == "autoverificacion_fallo"]
