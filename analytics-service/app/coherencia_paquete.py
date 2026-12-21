@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any, Callable, Optional
 
 from . import identificadores as ident
+from . import autoverificacion as autoverif
 from . import normativa
 from .lector import FALTANTE, TIPO_INCORRECTO, leer
 from . import alcance as alc
@@ -1052,6 +1053,27 @@ def verificar_campos_segun_esquema(paquete: list, ctx: _Contexto) -> list:
     return out
 
 
+def verificar_autoverificacion(paquete: list, ctx: _Contexto) -> list:
+    """Las comprobaciones genericas de autoverificacion.py (estructura, numeracion, ids con formato, referencias, normas, frases) como AVISOS
+    de cada documento. Los redactores las usan para frenar el guardado; por la via general solo avisan y no bajan la nota."""
+    por_tipo = {d.tipo.upper(): d.data for d in paquete}
+    universo = set()
+    for d in paquete:
+        try:
+            universo |= {i.upper() for i, _c, _k in autoverif.ids_definidos(d.data)}
+        except Exception:  # noqa: BLE001
+            continue
+
+    def por_doc(d):
+        grupos: dict = {}
+        for h in autoverif.verificar_documento(d.data, documentos=por_tipo, universo=universo):
+            grupos.setdefault(h['codigo'], []).append(h['donde'])
+        return [_h('autoverificacion_' + cod, 'INFO', [d.etiqueta], _unir(sorted(set(ds)), _MAX_UBICACIONES), f'{len(ds)} vez/veces',
+                   'Sin este problema', f'En {d.etiqueta}: {autoverif.DESCRIPCIONES.get(cod, cod)} ({len(ds)} vez/veces; en {_unir(sorted(set(ds)), 5)}). '
+                   'Revisalo antes de aprobar.') for cod, ds in grupos.items()]
+    return _por_documento('autoverificacion generica', paquete, ctx, por_doc)
+
+
 VERIFICACIONES = (
     ('version y categoria GAMP', verificar_version_y_gamp),
     ('citas normativas', verificar_citas),
@@ -1064,6 +1086,7 @@ VERIFICACIONES = (
     ('MTR contra vinculos', verificar_mtr),
     ('orden de fechas', verificar_orden_fechas),
     ('campos segun el esquema', verificar_campos_segun_esquema),
+    ('autoverificacion generica', verificar_autoverificacion),
 )
 
 NO_VERIFICADO = (
