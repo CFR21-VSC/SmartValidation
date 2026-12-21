@@ -183,3 +183,27 @@ def test_guardar_en_proyecto_cerrado_409_sin_escribir_y_abierto_si_guarda(srv):
     assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
     sql_w(srv, "UPDATE projects SET status = 'in_progress' WHERE id = ?", (pid,))        # control positivo
     assert guardar_req(srv, pid, tid).status_code == 200
+
+
+def test_guardar_igual_y_corregir_no_saltan_el_cierre_y_el_pedido_valida_forma_y_tamano(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    rev = sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"]
+    lista = [{"codigo": "total_frs", "donde": "1"}]
+    sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    for extra in ({"autoverificacion_aceptada": lista}, {"corregir": lista}, {"autoverificacion_aceptada": lista, "corregir": lista}):
+        r = guardar_req(srv, pid, tid, **extra)
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == rev
+    sql_w(srv, "UPDATE projects SET status = 'in_progress' WHERE id = ?", (pid,))
+    malos = ("todo", [["total_frs", "1"]], [{"codigo": "total_frs"}], [{"codigo": "Total Frs", "donde": "1"}],
+             [{"codigo": "total_frs", "donde": "texto libre del documento"}], [{"codigo": "total_frs", "donde": "1", "extra": 1}],
+             lista * 201)
+    for campo in ("autoverificacion_aceptada", "corregir"):
+        for malo in malos:
+            r = guardar_req(srv, pid, tid, **{campo: malo})
+            assert r.status_code == 400 and r.json()["campo"] == campo, (campo, malo, r.text)
+    assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
+    # un documento bien armado no tiene hallazgos: una lista aceptada que sobra no cambia nada y no deja rastro
+    r = guardar_req(srv, pid, tid, autoverificacion_aceptada=lista)
+    assert r.status_code == 200 and "autoverificacion_aceptada" not in r.json(), r.text

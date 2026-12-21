@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, camposEditablesDe, camposCambiados
+  valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, salidasDeHallazgo, TEXTO_SIN_SALIDA
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -338,19 +338,84 @@ export async function renderRedactar(ctx) {
       destinoFoco: () => cuerpo.querySelector('[data-foco="guardado"], [data-foco="guardar"]') || titulo,
       alEnviar: async () => {
         try {
-          const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar', { confirmo_total: cont.total_guardar }, f);
-          if (!vivo() || S.f !== f) return;
-          f.guardado = r; f.trabajo = null; f.ultimo = r.trabajo || null; f.prop = null; f.editando = null;
-          avisar('El ' + rot() + ' se guardó como borrador.', 'bien');
-          pintar('guardado');
-          refrescarSelector();
+          const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar', cuerpoDeGuardar(cont.total_guardar), f);
+          terminarGuardado(f, r);
         } catch (e) {
+          if (esAutoverificacion(e)) { setTimeout(() => abrirAutoverificacion(f, cont, e.datos), 0); return; }
           const texto = mensaje(e, f);
           if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(f); } catch (_) { /* se muestra lo anterior */ } if (vivo() && S.f === f) pintar(); }
           throw new Error(texto || mensajeDeError(null, null, f.tipo));
         }
       }
     });
+  }
+
+  function terminarGuardado(f, r) {
+    if (!vivo() || S.f !== f) return;
+    f.guardado = r; f.trabajo = null; f.ultimo = r.trabajo || null; f.prop = null; f.editando = null;
+    avisar('El ' + rot() + ' se guardó como borrador.' + (r.total_autoverificacion_aceptada ? ' Quedó registrado que se guardó con ' + r.total_autoverificacion_aceptada + ' inconsistencia(s) aceptada(s).' : ''), 'bien');
+    pintar('guardado');
+    refrescarSelector();
+  }
+
+  const esAutoverificacion = (e) => !!e && e.estado === 422 && !!e.datos && e.datos.reason === 'autoverificacion';
+
+  // El sistema encontró una inconsistencia: nunca es un callejón. Cada hallazgo se puede corregir (si el código sabe cómo), se vuelve a revisar
+  // cancelando, o se guarda igual con una confirmación explícita; lo que se acepta es exactamente la lista que se ve y queda registrado.
+  function abrirAutoverificacion(f, cont, datos) {
+    if (!vivo() || S.f !== f) return;
+    const v = hallazgosDeAutoverificacion(datos);
+    const ruta = 'trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar';
+    const confirmar = el('input', { type: 'checkbox', dataset: { foco: 'guardar-igual' } });
+    const botones = [];
+    let dlg = null;
+    let avisarError = () => {};
+    const reabrir = (e) => { if (dlg) dlg.close(); setTimeout(() => abrirAutoverificacion(f, cont, e.datos), 0); };
+    async function corregir(h, boton) {
+      botones.forEach((b) => { b.disabled = true; });
+      try {
+        const r = await post(ruta, cuerpoDeGuardar(cont.total_guardar, { corregir: [h] }), f);
+        if (dlg) dlg.close();
+        terminarGuardado(f, r);
+      } catch (e) {
+        if (esAutoverificacion(e)) { reabrir(e); return; }
+        botones.forEach((b) => { b.disabled = false; });
+        avisarError(mensaje(e, f) || mensajeDeError(null, null, f.tipo));
+      }
+    }
+    const items = v.hallazgos.map((h) => {
+      const boton = h.correccion ? el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', dataset: { corregir: h.codigo }, on: { click: () => corregir(h) } }, 'Aplicar corrección') : null;
+      if (boton) botones.push(boton);
+      return el('li', { dataset: { hallazgo: h.codigo } }, h.texto || 'una inconsistencia',
+        h.correccion ? [' ', el('span', { class: 'sv-sub' }, textoCorreccion(h)), ' ', boton] : null);
+    });
+    const campos = [el('ul', { class: 'sv-redactor__lista', dataset: { hallazgos: 'autoverificacion' } }, items)];
+    if (v.salteable) {
+      campos.push(el('label', { class: 'sv-etiqueta sv-etiqueta--casilla' }, confirmar,
+        ' Entiendo que el ' + rot() + ' se guarda igual con esto, y que queda registrado en el documento y en la auditoría.'));
+    }
+    const abierto = abrirDialogo(ctx.vista, {
+      titulo: 'El sistema encontró una inconsistencia',
+      intro: (v.nuevos ? 'Apareció algo que no habías visto: revisalo de nuevo. ' : '') + 'El ' + rot() + ' armado no se guardó. ' + (v.salteable
+        ? 'Podés volver a revisar, aplicar la corrección propuesta donde la hay, o guardarlo igual: se guarda tal como está y quedan registradas estas ' + v.hallazgos.length + ' inconsistencia(s).'
+        : TEXTO_SIN_SALIDA),
+      campos, textoOk: v.salteable ? 'Guardar igual' : 'Entendido', textoCancelar: 'Volver a revisar',
+      validar: () => (v.salteable && !confirmar.checked ? 'Marcá la confirmación para guardar igual.' : null),
+      destinoFoco: () => cuerpo.querySelector('[data-foco="guardado"], [data-foco="guardar"]') || titulo,
+      alEnviar: async () => {
+        if (!v.salteable) return;
+        botones.forEach((b) => { b.disabled = true; });
+        try {
+          terminarGuardado(f, await post(ruta, cuerpoDeGuardar(cont.total_guardar, { aceptados: v.hallazgos }), f));
+        } catch (e) {
+          if (esAutoverificacion(e)) { setTimeout(() => abrirAutoverificacion(f, cont, e.datos), 0); return; }
+          botones.forEach((b) => { b.disabled = false; });
+          if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(f); } catch (_) { /* se muestra lo anterior */ } if (vivo() && S.f === f) pintar(); }
+          throw new Error(mensaje(e, f) || mensajeDeError(null, null, f.tipo));
+        }
+      }
+    });
+    dlg = abierto.dlg; avisarError = abierto.error;
   }
 
   // ── selector ────────────────────────────────────────────────────────────────────────────────────────────────

@@ -55,6 +55,30 @@ const UI = path.join(RAIZ, 'ui');
     assert.ok(!/id_secuencia|total_frs|codigo_raro|<img|hola mundo/.test(m), m);
     assert.ok(/inconsistencia en el FRS armado/.test(L.mensajeDeError('autoverificacion', null, 'FRS')));
   });
+  caso('hallazgos de la autoverificación: se limpian, cada uno tiene salida y el pedido de «Guardar igual» lleva la lista exacta', () => {
+    const d = { reason: 'autoverificacion', salteable: true, hallazgos: [{ codigo: 'total_frs', donde: '3', correccion: { a: '12' } },
+      { codigo: 'id_secuencia', donde: 'FRS-004' }, { codigo: '<img>', donde: 'x' }, { codigo: 'iro_nivel', donde: 'texto libre', correccion: { a: '<script>' } }, null] };
+    const r = L.hallazgosDeAutoverificacion(d);
+    assert.deepStrictEqual(r.hallazgos.map((h) => [h.codigo, h.donde, h.correccion]), [['total_frs', '3', '12'], ['id_secuencia', 'FRS-004', null], ['iro_nivel', '0', null]]);
+    assert.strictEqual(r.salteable, true);
+    assert.ok(r.hallazgos.every((h) => L.salidasDeHallazgo(h, r.salteable).includes('guardar_igual') && L.salidasDeHallazgo(h, r.salteable).includes('volver')));
+    assert.deepStrictEqual(L.salidasDeHallazgo(r.hallazgos[0], true), ['volver', 'guardar_igual', 'corregir']);
+    assert.deepStrictEqual(L.salidasDeHallazgo(r.hallazgos[1], true), ['volver', 'guardar_igual']);
+    assert.deepStrictEqual(L.salidasDeHallazgo(r.hallazgos[1], false), ['volver']);        // el documento que no se dibuja solo se puede volver a revisar
+    assert.strictEqual(L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'a_b', donde: '1' }], salteable: false }).salteable, false);
+    assert.strictEqual(L.hallazgosDeAutoverificacion({ hallazgos: [], nuevos: 2 }).nuevos, 2);
+    assert.match(L.textoCorreccion(r.hallazgos[0]), /Corrección propuesta: 12\./);
+    assert.strictEqual(L.textoCorreccion(r.hallazgos[1]), '');
+    // lo que se manda: nunca textos, nunca una lista vacía como «aceptar todo»
+    assert.deepStrictEqual(L.cuerpoDeGuardar(5, { aceptados: r.hallazgos }), { confirmo_total: 5, autoverificacion_aceptada: [{ codigo: 'total_frs', donde: '3' },
+      { codigo: 'id_secuencia', donde: 'FRS-004' }, { codigo: 'iro_nivel', donde: '0' }] });
+    assert.deepStrictEqual(L.cuerpoDeGuardar(5, { corregir: [r.hallazgos[0]] }), { confirmo_total: 5, corregir: [{ codigo: 'total_frs', donde: '3' }] });
+    assert.deepStrictEqual(L.cuerpoDeGuardar(5, { aceptados: [] }), { confirmo_total: 5 });
+    assert.deepStrictEqual(L.cuerpoDeGuardar(5), { confirmo_total: 5 });
+    assert.ok(L.cuerpoDeGuardar(1, { aceptados: Array.from({ length: 500 }, () => ({ codigo: 'a_b', donde: '1' })) }).autoverificacion_aceptada.length <= 200);
+    assert.match(L.mensajeDeError(null, 'autoverificacion_aceptada', 'FRS'), /no es válida/);
+    assert.ok(L.TEXTO_SIN_SALIDA.length > 30);
+  });
   caso('los tres faltantes de Gampi dicen cosas distintas y ninguno manda a aceptar lo imposible', () => {
     const t = ['gampi_sin_corrida_aceptada', 'gampi_sin_decidir', 'gampi_categoria_cambio'].map((c) => L.textoFaltante(c, 'HLRA'));
     assert.strictEqual(new Set(t).size, 3);

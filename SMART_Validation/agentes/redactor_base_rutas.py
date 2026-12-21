@@ -1023,12 +1023,16 @@ class RedactorRutas:
             return self._red_apagado(tipo, True)
         if not self._red_limite_edicion(_GUARDADO_ATTEMPTS, _S.config.REDACTOR_URS_GUARDADOS_POR_MIN):
             return
-        data = self._red_cuerpo(("confirmo_total",))
+        data = self._red_cuerpo(("confirmo_total",), ("autoverificacion_aceptada", "corregir"))
         if data is None:
             return
         total = data["confirmo_total"]
         if isinstance(total, bool) or not isinstance(total, int) or not 0 <= total <= MAX_TOTAL_GUARDAR:
             return self._send_json(400, {"ok": False, "campo": "confirmo_total", "error": "Falta la cantidad de requisitos que viste."})
+        aceptados, corregir = (gu.normalizar_hallazgos(data.get(k)) for k in ("autoverificacion_aceptada", "corregir"))
+        for campo, valor in (("autoverificacion_aceptada", aceptados), ("corregir", corregir)):
+            if valor is None:
+                return self._send_json(400, {"ok": False, "campo": campo, "error": "La lista de hallazgos no tiene la forma esperada."})
         ip = self._get_client_ip()
         try:
             if self._red_trabajo(db, pid, tid, tipo) is None:
@@ -1054,7 +1058,7 @@ class RedactorRutas:
                     d, p, tp, payload, code=None, expected_rev=expected_rev, username=usuario, ip=ip, source="api",
                     requested_status="draft"),
                 auditar=lambda d, u, accion, p, texto: self._red_auditar(d, user, p, accion, texto),
-                datos_proyecto=datos_proyecto, meta_de=perfil.meta_de)
+                datos_proyecto=datos_proyecto, meta_de=perfil.meta_de, aceptados=aceptados, corregir=corregir)
             if not r["ok"]:
                 cuerpo = {k: v for k, v in r.items() if k != "status"}
                 cuerpo["error"] = _msg(MENSAJES_GUARDAR, r["reason"], tipo, MENSAJES_GUARDAR["error_escritura"], perfil)

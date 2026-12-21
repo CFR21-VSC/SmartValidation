@@ -48,10 +48,13 @@ def calculos(ctx):
     if any(f.get(v) != conf.get(v) for v in ("S", "P", "D")):
         out.append(("iro_factores", "formula-rai"))
     for s, _c in _secs(ctx, "box-resultado-rai"):
-        if s.get("calculo") != f"{f['S']} × {f['P']} × {f['D']} = {r['indice']}":
+        correcto = f"{f['S']} × {f['P']} × {f['D']} = {r['indice']}"
+        if s.get("calculo") != correcto:
             out.append(("iro_indice", "box-resultado-rai"))
+            ctx["fixes"][("iro_indice", "box-resultado-rai")] = {"a": correcto, "aplicar": [("campo", "box-resultado-rai", "calculo", correcto)]}
         if s.get("nivel") != r["nivel"]:
             out.append(("iro_nivel", "box-resultado-rai"))
+            ctx["fixes"][("iro_nivel", "box-resultado-rai")] = {"a": str(r["nivel"]), "aplicar": [("campo", "box-resultado-rai", "nivel", r["nivel"])]}
     if not _secs(ctx, "box-resultado-rai"):
         out.append(("iro_sin_resultado", "box-resultado-rai"))
     # categoria GAMP: la del paquete en la portada, en la caja de resultado y en la conclusion
@@ -141,7 +144,7 @@ AFIRMACIONES = (
                lambda ctx, s: (lambda f, r: (f.get("S"), f.get("P"), f.get("D"), r["indice"]))(*_iro(ctx))),
     Afirmacion("iro_nivel_frase", r"con nivel de riesgo (\w+)\.$", lambda ctx, s: (_iro(ctx)[1]["nivel"],)),
     Afirmacion("brechas_total", r"^Se identificaron (\d+) brecha\(s\), cada una con su control compensatorio\.$", lambda ctx, s: (_tarjetas(ctx),)),
-    Afirmacion("gamp_conclusion", r"^El sistema .+ queda categorizado como GAMP (\d) — ", lambda ctx, s: (_gamp(ctx),)),
+    Afirmacion("gamp_conclusion", r"^El sistema .+ queda categorizado como GAMP (\d) — ", lambda ctx, s: (_gamp(ctx),), corregible=False),
 )
 
 DECLARACION = Declaracion(

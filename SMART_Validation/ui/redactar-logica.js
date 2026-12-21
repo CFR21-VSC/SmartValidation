@@ -52,6 +52,47 @@ export function textoHallazgoAutoverificacion(h) {
   return t;
 }
 
+const RE_CODIGO_HALLAZGO = /^[a-z][a-z0-9_]{0,60}$/;
+const RE_DONDE_HALLAZGO = /^(?:[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}|\d{1,3} fila \d{1,4}|\d{1,3} -> \d{1,3}(?: [A-Z]+-\d{2,4})?)$/;
+const RE_CORRECCION = /^[A-Za-z0-9 ×=.,/\-]{1,40}$/;
+const MAX_HALLAZGOS_PEDIDO = 200;
+
+// Los hallazgos de una respuesta 422 `autoverificacion`, ya limpios: solo código y dónde con la forma que el servidor acepta, la frase legible
+// y, si el servidor propuso una corrección determinista, su valor. `salteable` es false solo si el documento no se puede dibujar.
+export function hallazgosDeAutoverificacion(d) {
+  const lista = d && Array.isArray(d.hallazgos) ? d.hallazgos : [];
+  const out = [];
+  for (const h of lista.slice(0, MAX_HALLAZGOS_PEDIDO)) {
+    if (!h || typeof h !== 'object' || typeof h.codigo !== 'string' || !RE_CODIGO_HALLAZGO.test(h.codigo)) continue;
+    const donde = typeof h.donde === 'string' && RE_DONDE_HALLAZGO.test(h.donde) ? h.donde : '0';
+    const c = h.correccion && typeof h.correccion === 'object' && typeof h.correccion.a === 'string' && RE_CORRECCION.test(h.correccion.a) ? h.correccion.a : null;
+    out.push({ codigo: h.codigo, donde, texto: textoHallazgoAutoverificacion({ codigo: h.codigo, donde }), correccion: c });
+  }
+  return { hallazgos: out, salteable: !(d && d.salteable === false), nuevos: d && Number.isInteger(d.nuevos) && d.nuevos > 0 ? d.nuevos : 0 };
+}
+
+// Lo que se manda de vuelta: la lista EXACTA que la persona vio (sin textos) para «Guardar igual», o solo el hallazgo cuya corrección eligió.
+export function listaDeHallazgos(hallazgos) {
+  return (Array.isArray(hallazgos) ? hallazgos : []).slice(0, MAX_HALLAZGOS_PEDIDO).map((h) => ({ codigo: h.codigo, donde: h.donde }));
+}
+export function cuerpoDeGuardar(total, { aceptados, corregir } = {}) {
+  const c = { confirmo_total: total };
+  if (Array.isArray(aceptados) && aceptados.length) c.autoverificacion_aceptada = listaDeHallazgos(aceptados);
+  if (Array.isArray(corregir) && corregir.length) c.corregir = listaDeHallazgos(corregir);
+  return c;
+}
+export function textoCorreccion(h) {
+  return h && h.correccion ? 'Corrección propuesta: ' + h.correccion + '.' : '';
+}
+// ¿Cada hallazgo tiene al menos una salida? «Guardar igual» (si es salteable) y «Volver a revisar» siempre; la corrección es extra.
+export function salidasDeHallazgo(h, salteable) {
+  const s = ['volver'];
+  if (salteable) s.push('guardar_igual');
+  if (h && h.correccion) s.push('corregir');
+  return s;
+}
+export const TEXTO_SIN_SALIDA = 'Este documento no se puede dibujar tal como quedó armado, así que no se puede guardar igual. Volvé a revisar lo aceptado o cancelá.';
+
 const ESTADOS = {
   en_cola: ['En cola', 'neutro'], en_curso: ['Redactando', 'atencion'], listo: ['Listo para revisar', 'bien'], parcial: ['A medias', 'atencion'],
   tope: ['Frenado por el tope de gasto', 'atencion'], error: ['Con error', 'error'], cancelado: ['Cancelado', 'neutro']
@@ -681,6 +722,7 @@ export function mensajeDeError(reason, campo, tipo) {
   if (campo === 'decision') return 'La decisión no es válida.';
   if (campo === 'modo') return 'El modo no es válido.';
   if (campo === 'confirmo_maximo_usd') return 'Falta confirmar el costo máximo.';
+  if (campo === 'autoverificacion_aceptada' || campo === 'corregir') return 'La lista de inconsistencias que se mandó no es válida. Volvé a revisar y probá de nuevo.';
   if (campo === 'confirmo_total') return 'Falta la cantidad de ' + desc.unidad[1] + ' que viste.';
   const errores = ERRORES(doc, desc.unidad[1]);
   if (tipo === 'URS') {

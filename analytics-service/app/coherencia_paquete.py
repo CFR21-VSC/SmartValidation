@@ -1068,7 +1068,18 @@ def verificar_autoverificacion(paquete: list, ctx: _Contexto) -> list:
         grupos: dict = {}
         for h in autoverif.verificar_documento(d.data, documentos=por_tipo, universo=universo):
             grupos.setdefault(h['codigo'], []).append(h['donde'])
-        return [_h('autoverificacion_' + cod, 'INFO', [d.etiqueta], _unir(sorted(set(ds)), _MAX_UBICACIONES), f'{len(ds)} vez/veces',
+        # Hallazgos que la persona decidio guardar igual al redactar: saltear es una decision registrada, no un silencio.
+        aceptados = d.data.get('autoverificacion_aceptada') if isinstance(d.data, dict) else None
+        aceptados = [x for x in (aceptados if isinstance(aceptados, list) else []) if isinstance(x, dict)
+                     and isinstance(x.get('codigo'), str) and re.fullmatch(r'[a-z][a-z0-9_]{0,60}', x['codigo'])][:50]
+        extra = []
+        if aceptados:
+            cods = sorted({x['codigo'] for x in aceptados})
+            ubic = _unir([str(x.get('donde'))[:40] for x in aceptados], _MAX_UBICACIONES)
+            extra.append(_h('autoverificacion_aceptada', 'INFO', [d.etiqueta], ubic, f'{len(aceptados)} aceptado(s)', 'Sin inconsistencias',
+                            f'En {d.etiqueta} se guardó igual, por decisión de la persona, con {len(aceptados)} inconsistencia(s) de autoverificación '
+                            f'({", ".join(cods[:8])}; en {_unir([str(x.get("donde"))[:40] for x in aceptados], 5)}). Revisalas antes de aprobar.'))
+        return extra + [_h('autoverificacion_' + cod, 'INFO', [d.etiqueta], _unir(sorted(set(ds)), _MAX_UBICACIONES), f'{len(ds)} vez/veces',
                    'Sin este problema', f'En {d.etiqueta}: {autoverif.DESCRIPCIONES.get(cod, cod)} ({len(ds)} vez/veces; en {_unir(sorted(set(ds)), 5)}). '
                    'Revisalo antes de aprobar.') for cod, ds in grupos.items()]
     return _por_documento('autoverificacion generica', paquete, ctx, por_doc)

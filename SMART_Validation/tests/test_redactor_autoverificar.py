@@ -536,3 +536,112 @@ def test_hlra_con_gampi_modificada_de_punta_a_punta_pasa_la_autoverificacion():
          "documentos": {}, "confirmaciones": conf}
     assert H.verificar(c) == []
     assert "definida por el responsable de la validación; el árbol de decisión no fue concluyente" in json.dumps(a["documento"], ensure_ascii=False)
+
+
+# ── correcciones deterministas: se proponen, se aplican, se vuelve a verificar y no queda nada ───────────────────
+
+def _ver(c, doc):
+    kw = {k: v for k, v in c.items() if k not in ("tipo", "documento", "reqs")}
+    return av.verificar(H.PERFILES[c["tipo"]], doc, **kw)
+
+
+def _corregir_y_reverificar(c, d):
+    hs, fixes = _ver(c, d)
+    assert hs and fixes, hs
+    d2 = av.aplicar_correcciones(d, list(fixes.values()))
+    assert d2 is not d and _ver(c, d2)[0] == [], _ver(c, d2)[0]
+    return hs, fixes, d2
+
+
+def test_hlra_indice_y_nivel_mal_calculados_traen_correccion_y_quedan_limpios():
+    for nombre in ("hlra_gamp3", "hlra_gamp4", "hlra_gamp5"):
+        c = CASOS[nombre]
+        d = copy.deepcopy(c["documento"])
+        box = next(s for s in d["secciones"] if s["tipo"] == "box-resultado-rai")
+        box["calculo"] = re.sub(r"= \d+", "= 99", box["calculo"])
+        box["nivel"] = "BAJO" if box["nivel"] != "BAJO" else "ALTO"
+        hs, fixes, d2 = _corregir_y_reverificar(c, d)
+        assert ("iro_indice", "box-resultado-rai") in fixes and ("iro_nivel", "box-resultado-rai") in fixes
+        assert fixes[("iro_nivel", "box-resultado-rai")]["a"] in ("CRITICO", "ALTO", "MEDIO", "BAJO")
+
+
+def test_cifra_declarada_mal_trae_la_cifra_real_y_aplicarla_deja_el_documento_limpio():
+    c = CASOS["frs_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    vistos = [(s, t) for s in d["secciones"] for t in __import__("agentes.redactor_base_autoverificar", fromlist=["x"]).generico()._cadenas(s)]
+    declaradas = [a for a in H.PERFILES["FRS"].autoverificacion.afirmaciones if a.corregible]
+    # tomar una frase real que alguna afirmacion declara y cambiar su primer numero
+    for a in declaradas:
+        rx = re.compile(a.patron)
+        hit = next(((s, t, rx.search(t)) for s, t in vistos if rx.search(t)), None)
+        if hit:
+            s, t, m = hit
+            ini, fin = m.span(1)
+            d = reemplazar_en_doc(d, t, t[:ini] + str(int(m.group(1)) + 7) + t[fin:])
+            hs, fixes, d2 = _corregir_y_reverificar(c, d)
+            assert any(k[0] == a.codigo for k in fixes)
+            return
+    pytest.fail("ninguna afirmacion corregible tiene frase en el documento")
+
+
+def test_mencion_a_seccion_con_otro_numero_se_corrige_al_numero_del_titulo_que_dice():
+    c = CASOS["frs_gamp4"]
+    d = reemplazar_en_doc(c["documento"], "Sección 7", "Sección 6")
+    hs, fixes, d2 = _corregir_y_reverificar(c, d)
+    assert fixes[("mencion_seccion_otro_titulo", "9 -> 6")]["a"] == "7"
+    d = reemplazar_en_doc(c["documento"], "Sección 7", "Sección 40")
+    hs, fixes, d2 = _corregir_y_reverificar(c, d)
+    assert any(k[0] == "mencion_seccion_inexistente" for k in fixes)
+
+
+def test_lo_regulatorio_y_lo_sin_calculo_determinista_no_traen_correccion():
+    c = CASOS["hlra_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    next(s for s in d["secciones"] if s["tipo"] == "formula-rai")["factores"][0]["valor"] += 1        # factor distinto de lo confirmado
+    d["document"]["gampCategory"] = "GAMP 3 - otra"
+    for s in d["secciones"]:
+        if s["tipo"] == "tabla-docs-aplicables":
+            s["filas"][0]["estado"] = "No aplica"                                                      # estado de documento
+    hs, fixes = _ver(c, d)
+    cod = {h["codigo"] for h in hs}
+    assert {"iro_factores", "gamp_distinto", "estado_documento"} <= cod
+    assert not [k for k in fixes if k[0] in ("iro_factores", "gamp_distinto", "estado_documento", "funcion_criticidad", "triada_inseparable")]
+    # la frase de la categoria GAMP es regulatoria: no se corrige sola aunque sea una cifra
+    d = copy.deepcopy(c["documento"])
+    antes = next(t for s in d["secciones"] for t in av.generico()._cadenas(s) if re.search(r"queda categorizado como GAMP \d — ", t))
+    d = reemplazar_en_doc(d, antes, re.sub(r"GAMP \d — ", "GAMP 3 — ", antes))
+    hs, fixes = _ver(c, d)
+    assert "gamp_conclusion" in {h["codigo"] for h in hs} and not [k for k in fixes if k[0] == "gamp_conclusion"]
+    # estructura rota: sin correccion inventada
+    d = copy.deepcopy(CASOS["frs_gamp4"]["documento"])
+    d["secciones"][2]["filas"][0] = d["secciones"][2]["filas"][0][:-1] if d["secciones"][2].get("filas") else None
+    hs, fixes = _ver(CASOS["frs_gamp4"], d)
+    assert not [k for k in fixes if k[0] in ("tabla_fila_celdas", "id_secuencia", "ref_inexistente", "celda_invalida")]
+
+
+def test_la_correccion_publica_solo_lleva_cifras_y_palabras_cerradas():
+    for nombre, c in CASOS.items():
+        d = reemplazar_en_doc(c["documento"], "Sección 7", "Sección 40") if nombre == "frs_gamp4" else c["documento"]
+        for k, f in _ver(c, d)[1].items():
+            assert re.fullmatch(r"[A-Za-z0-9 ×=.,/\-]{1,40}", f["a"]), (nombre, k)
+
+
+def test_los_hallazgos_aceptados_se_ven_despues_como_aviso_del_analisis_sin_penalizar():
+    ruta = os.path.join(os.path.dirname(os.path.dirname(AQUI)), "analytics-service")
+    sys.path.insert(0, ruta)
+    from app import motor
+    c = CASOS["frs_gamp4"]
+    codigo = c["documento"]["document"]["code"]
+
+    def avisos(doc):
+        estado, r = motor.responder("POST", "/analyze", {"projectId": "p", "documents": {"FRS": doc, "URS": c["documentos"]["URS"]}})
+        assert estado == 200
+        return r, [h for h in r["coherenciaPaquete"]["hallazgos"] if h["tipo"] == "autoverificacion_aceptada" and codigo in h["documentos"]]
+    base, ninguno = avisos(c["documento"])
+    assert ninguno == []
+    d = {**copy.deepcopy(c["documento"]), av.CLAVE_ACEPTADOS: [{"codigo": "total_frs", "donde": "3", "fecha": "2026-12-21"},
+                                                                  {"codigo": "TEXTO LIBRE", "donde": "x"}, "basura"]}
+    r, vistos = avisos(d)
+    assert len(vistos) == 1 and vistos[0]["severidad"] == "INFO" and "total_frs" in vistos[0]["mensaje"] and "1 inconsistencia" in vistos[0]["mensaje"]
+    assert "TEXTO LIBRE" not in json.dumps(vistos)
+    assert r["coherenciaPaquete"].get("score") == base["coherenciaPaquete"].get("score")

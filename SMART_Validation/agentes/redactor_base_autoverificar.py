@@ -12,6 +12,7 @@ en alcance queda fuera en silencio. Lo especifico de cada tipo lo aporta el perf
 
 Las comprobaciones genericas viven en analytics-service/app/autoverificacion.py (funciones puras que tambien usa el analisis del motor).
 """
+import copy
 import importlib
 import re
 from dataclasses import dataclass, field
@@ -19,7 +20,9 @@ from typing import Callable, Optional
 
 from . import redactor_hlra_documento as _hd
 
-MAX_HALLAZGOS = 60
+MAX_HALLAZGOS = 200
+CLAVE_ACEPTADOS = "autoverificacion_aceptada"     # hallazgos que la persona decidio guardar igual (se ven despues en el analisis del motor)
+_RE_CORRECCION = re.compile(r"[A-Za-z0-9 ×=.,/\-]{1,40}")
 _RE_ID = re.compile(r"(?<![A-Za-z0-9])((?:URS-NF|URS|FRS-IF|FRS|RA|TC-IQ|TC-OQ|TC-PQ|COMP|FC|GAP)-\d{2,4})(?![A-Za-z0-9])")
 
 
@@ -41,6 +44,7 @@ class Afirmacion:
     codigo: str
     patron: str
     recuento: Callable
+    corregible: bool = True         # False si la cifra es un valor regulatorio (categoria, criticidad, severidad): nunca se corrige sola
 
 
 @dataclass(frozen=True)
@@ -96,29 +100,60 @@ def _ids_citados_con_donde(g, doc):
     return g.ids_citados(doc)
 
 
-def autoverificar(perfil, documento, *, paquete=None, inventario=None, base=None, items=None, ids=None, documentos=None,
-                  confirmaciones=None) -> list:
+def autoverificar(perfil, documento, **kw) -> list:
     """Lista de {"codigo", "donde"} (vacia si el documento esta bien). Nunca lanza: una falla de la propia verificacion es un hallazgo
     `autoverificacion_fallo` (se frena el guardado: ante la duda no se escribe)."""
+    return verificar(perfil, documento, **kw)[0]
+
+
+def verificar(perfil, documento, *, paquete=None, inventario=None, base=None, items=None, ids=None, documentos=None, confirmaciones=None):
+    """(hallazgos, correcciones). correcciones: {(codigo, donde): {"a": valor correcto, "aplicar": [pasos]}} solo donde el codigo calcula
+    una correccion determinista; los valores regulatorios nunca tienen. Nunca lanza."""
     decl = getattr(perfil, "autoverificacion", None)
     try:
         return _autoverificar(decl, documento, paquete or {}, inventario or {}, base, items or [], ids or {}, documentos or {}, confirmaciones or {})
     except Exception as e:      # noqa: BLE001
         print(f"[REDACTOR] la autoverificacion fallo ({type(e).__name__})")
-        return [_h("autoverificacion_fallo", "0")]
+        return [_h("autoverificacion_fallo", "0")], {}
+
+
+def aplicar_correcciones(documento: dict, correcciones: list) -> dict:
+    """Copia del documento con los pasos aplicados. Paso ("texto", viejo, nuevo): toda cadena igual a `viejo` pasa a `nuevo`;
+    ("campo", tipo_de_seccion, clave, nuevo): esa clave de las secciones de ese tipo."""
+    doc = copy.deepcopy(documento)
+    textos = {p[1]: p[2] for c in correcciones for p in c["aplicar"] if p[0] == "texto"}
+    campos = [p for c in correcciones for p in c["aplicar"] if p[0] == "campo"]
+
+    def rec(x, prof=0):
+        if prof > 12:
+            return x
+        if isinstance(x, str):
+            return textos.get(x, x)
+        if isinstance(x, dict):
+            for k in list(x):
+                x[k] = rec(x[k], prof + 1)
+            for _t, tipo, clave, nuevo in campos:
+                if x.get("tipo") == tipo and clave in x:
+                    x[clave] = nuevo
+            return x
+        if isinstance(x, list):
+            return [rec(v, prof + 1) for v in x]
+        return x
+    return rec(doc)
 
 
 def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos, confirmaciones) -> list:
     g = generico()
+    fixes = {}
     ctx = {"doc": doc, "paquete": paquete, "inventario": inventario, "base": base, "items": items, "ids": ids, "documentos": documentos,
-           "confirmaciones": confirmaciones, "g": g}
+           "confirmaciones": confirmaciones, "g": g, "fixes": fixes}
     out = []
     # genericas (1, 2, 3 formato, 7); lo que el documento base ya traia no se le imputa a este armado
     ajenos = {k: v for k, v in documentos.items() if isinstance(v, dict)}
     previos = {(h["codigo"], h["donde"]) for h in g.verificar_documento(base, documentos=ajenos)} if isinstance(base, dict) else set()
     out += [h for h in g.verificar_documento(doc, documentos=ajenos) if (h["codigo"], h["donde"]) not in previos]
     if decl is None:
-        return out[:MAX_HALLAZGOS]
+        return _cerrar(out, fixes, g, doc)
     definidos = {i.upper() for i, _c, _k in g.ids_definidos(doc)}
     previos_ids = {i.upper() for i, _c, _k in g.ids_definidos(base)} if isinstance(base, dict) else set()
     # 3. ids: duplicados en todo el documento, secuencia desde el inventario, sin chocar con los existentes
@@ -152,6 +187,10 @@ def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos,
                         n = int(m.group(1))
                         if g._norm(titulos.get(n)) != g._norm(titulo):
                             out.append(_h("mencion_seccion_otro_titulo", f"{cont} -> {n}"))
+                            otros = [k for k, v in titulos.items() if g._norm(v) == g._norm(titulo)]
+                            if len(otros) == 1:
+                                for cod in ("mencion_seccion_otro_titulo",) + (() if n in titulos else ("mencion_seccion_inexistente",)):
+                                    _fijar(fixes, (cod, f"{cont} -> {n}"), str(otros[0]), t, m.span(1), str(otros[0]))
     # 5. afirmaciones
     for a in decl.afirmaciones:
         rx = re.compile(a.patron)
@@ -161,6 +200,8 @@ def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos,
                     esperado = tuple(None if v is None else str(v) for v in a.recuento(ctx, sec))
                     if tuple(m.groups()) != esperado:
                         out.append(_h(a.codigo, cont))
+                        if a.corregible and all((e is None) == (v is None) for e, v in zip(esperado, m.groups())):
+                            _fijar_grupos(fixes, (a.codigo, str(cont)), t, m, esperado)
     # 6 y 8. calculos y completitud que declara el perfil; lo previo de un documento base queda intacto
     for fn in tuple(decl.calculos) + tuple(decl.completitud):
         out += [_h(c, d) for c, d in fn(ctx)]
@@ -172,7 +213,52 @@ def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos,
         if k not in vistos:
             vistos.add(k)
             unicos.append(h)
-    return unicos[:MAX_HALLAZGOS]
+    return _cerrar(unicos, fixes, g, doc)
+
+
+def _cerrar(hallazgos: list, fixes: dict, g, doc) -> tuple:
+    """Recorta, suma las correcciones de las menciones genericas y deja solo las de hallazgos que existen."""
+    try:
+        _fix_menciones(g, doc, fixes)
+    except Exception:      # noqa: BLE001 - sin correccion propuesta, el hallazgo igual se informa
+        pass
+    hallazgos = hallazgos[:MAX_HALLAZGOS]
+    claves = {(h["codigo"], h["donde"]) for h in hallazgos}
+    return hallazgos, {k: v for k, v in fixes.items() if k in claves and _RE_CORRECCION.fullmatch(v["a"])}
+
+
+def _fijar(fixes: dict, clave: tuple, a: str, texto: str, span: tuple, nuevo: str) -> None:
+    f = fixes.setdefault(clave, {"a": a, "aplicar": []})
+    f["aplicar"].append(("texto", texto, texto[:span[0]] + nuevo + texto[span[1]:]))
+
+
+def _fijar_grupos(fixes: dict, clave: tuple, texto: str, m, esperado: tuple) -> None:
+    nuevo = texto
+    for i in range(len(esperado), 0, -1):
+        if esperado[i - 1] is not None and m.group(i) is not None:
+            a, b = m.span(i)
+            nuevo = nuevo[:a] + esperado[i - 1] + nuevo[b:]
+    f = fixes.setdefault(clave, {"a": " / ".join(e for e in esperado if e is not None), "aplicar": []})
+    f["aplicar"].append(("texto", texto, nuevo))
+
+
+def _fix_menciones(g, doc: dict, fixes: dict) -> None:
+    """«sección N» a una sección que no existe o que tiene otro titulo: si el titulo que dice el texto es el de UNA sola seccion, el numero
+    correcto es ese. Si no hay una sola, no se propone nada."""
+    titulos = g.titulos_numerados(doc)
+    for s, cont, _n in g._con_portada(doc):
+        for t in g._cadenas(s):
+            for m in g._RE_MENCION.finditer(t[:20000]):
+                if (m.group("doc") or "").upper() not in ("", str(doc.get("type") or "").upper()):
+                    continue
+                n = int(m.group("n"))
+                citado = g._RE_TITULO_CITADO.match(m.group("resto") or "")
+                if not citado or (n in titulos and g._norm(citado.group(1)) == g._norm(titulos[n])):
+                    continue
+                otros = [k for k, v in titulos.items() if g._norm(v) == g._norm(citado.group(1))]
+                if len(otros) == 1:
+                    for cod in ("mencion_seccion_otro_titulo",) + (() if n in titulos else ("mencion_seccion_inexistente",)):
+                        _fijar(fixes, (cod, f"{cont} -> {n}"), str(otros[0]), t, m.span("n"), str(otros[0]))
 
 
 def _referencias(decl, ctx, definidos) -> list:

@@ -40,6 +40,7 @@ class Mundo:
     def __init__(self, arriba=None, propio=None, bloqueos_antes=(), bloqueos_despues=None, huella_ok=True):
         self.docs = {"URS": arriba, "HLRA": propio}
         self.escrito = []
+        self.payloads = []
         self.leidas = []
         self.eventos = []
         self.bloqueos_antes, self.bloqueos_despues = list(bloqueos_antes), bloqueos_despues
@@ -60,14 +61,15 @@ class Mundo:
 
     def escribir(self, db, pid, tipo, payload, expected_rev=None):
         self.escrito.append((tipo, expected_rev))
+        self.payloads.append(payload)
         return {"ok": True, "code": "HLRA-X", "rev": (expected_rev or 0) + 1, "created": not expected_rev}
 
-    def guardar(self, db, tid, total=2, perfil=PERFIL, paquete=PAQUETE, huella="h" * 64):
+    def guardar(self, db, tid, total=2, perfil=PERFIL, paquete=PAQUETE, huella="h" * 64, **kw):
         return bg.guardar(
             db, perfil, "P1", tid, "adm", "1.1.1.1", confirmo_total=total, leer_documentos=lambda d, p: {"URS": {}},
             leer_fuentes=lambda d, p: {"ok": True, "paquete": paquete}, leer_documento=self.leer_documento,
             calcular_pack=self.pack, analizar=lambda p, d: {}, diferencias=lambda a, b: {"CRITICO": self.criticos},
-            escribir=self.escribir, auditar=lambda *a: self.eventos.append(a) or True, ahora=AHORA)
+            escribir=self.escribir, auditar=lambda *a: self.eventos.append(a) or True, ahora=AHORA, **kw)
 
 
 @pytest.fixture(autouse=True)
@@ -235,3 +237,165 @@ def test_un_documento_sin_secciones_no_se_guarda(db):
     perfil = dataclasses.replace(PERFIL, armar=lambda items, paquete, **kw: {"documento": {"docType": "HLRA"}, "ids": {}})
     m = Mundo(arriba=rev(3))
     assert m.guardar(db, tid, perfil=perfil)["reason"] == "autoverificacion" and m.escrito == []
+
+
+# ── salidas de la autoverificacion: guardar igual y corregir (nunca un bucle sin salida) ─────────────────────────────
+
+import re as _re  # noqa: E402
+from agentes import redactor_base_autoverificar as _av  # noqa: E402
+
+
+def _cierto(ctx, s):
+    return (len(ctx["items"]),)
+
+
+def _perfil_con(texto, *, corregible=True, calculo=None, extra=()):
+    """Perfil cuyo armador escribe `texto` y que declara una afirmacion «Se aceptaron N requisitos.» (N = items)."""
+    def armar(items, paquete, *, inventario, base, meta, confirmaciones):
+        d = _armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones)
+        d["documento"]["secciones"][0]["bloques"].append({"texto": texto})
+        d["documento"]["secciones"] += list(extra)
+        d["ids"] = {}
+        return d
+    decl = _av.Declaracion(afirmaciones=(_av.Afirmacion("total_filas", r"Se aceptaron (\d+) requisitos\.", _cierto, corregible=corregible),),
+                           calculos=(calculo,) if calculo else ())
+    return dataclasses.replace(PERFIL, armar=armar, autoverificacion=decl)
+
+
+def _guardar_texto(m, db, tid, perfil, **kw):
+    return m.guardar(db, tid, perfil=perfil, **kw)
+
+
+def test_hallazgo_con_correccion_determinista_la_ofrece_y_aplicarla_rearma_y_guarda_sin_hallazgos(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.")
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil)
+    assert r["status"] == 422 and r["salteable"] is True
+    assert r["hallazgos"] == [{"codigo": "total_filas", "donde": "1", "correccion": {"a": "2"}}]
+    assert m.escrito == []
+    r2 = m.guardar(db, tid, perfil=perfil, corregir=[("total_filas", "1")])
+    assert r2["ok"] is True and "autoverificacion_aceptada" not in r2          # corregido: no hace falta saltear nada
+    texto = m.payloads[0]["secciones"][0]["bloques"][-1]["texto"]
+    assert texto == "Se aceptaron 2 requisitos." and _av.CLAVE_ACEPTADOS not in m.payloads[0]
+    assert [e[2] for e in m.eventos] == ["redactor_urs_autoverificacion", "redactor_urs_autoverificacion_corregida", "redactor_urs_guardar"]
+    assert "9 requisitos" not in m.eventos[1][4] and "Se aceptaron" not in m.eventos[1][4]
+
+
+def test_un_valor_regulatorio_no_trae_correccion_y_pedirla_no_hace_nada(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.", corregible=False)
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil, corregir=[("total_filas", "1")])
+    assert r["status"] == 422 and r["hallazgos"] == [{"codigo": "total_filas", "donde": "1"}] and m.escrito == []
+    assert all(not e[2].endswith("_corregida") for e in m.eventos)
+
+
+def test_guardar_igual_con_la_lista_exacta_guarda_deja_rastro_en_el_documento_y_audita_sin_texto_libre(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.", corregible=False)
+    m = Mundo(arriba=rev(3))
+    assert m.guardar(db, tid, perfil=perfil)["status"] == 422 and m.escrito == []
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[("total_filas", "1")])
+    assert r["ok"] is True and r["autoverificacion_aceptada"] == [{"codigo": "total_filas", "donde": "1"}] and r["total_autoverificacion_aceptada"] == 1
+    doc = m.payloads[0]
+    assert doc[_av.CLAVE_ACEPTADOS] == [{"codigo": "total_filas", "donde": "1", "fecha": "2026-12-19"}]
+    assert doc["secciones"][0]["bloques"][-1]["texto"] == "Se aceptaron 9 requisitos."      # lo escrito es lo armado, sin tocar
+    acept = [e for e in m.eventos if e[2] == "redactor_urs_autoverificacion_aceptada"]
+    assert len(acept) == 1 and acept[0][1] == "adm" and "total_filas x1" in acept[0][4] and "9 requisitos" not in acept[0][4]
+    assert ba.obtener(db, "P1", tid)["guardado_en"] is not None
+
+
+@pytest.mark.parametrize("aceptados", [None, [], [("otro_codigo", "1")], [("total_filas", "2")]])
+def test_aceptacion_en_blanco_o_que_no_cubre_el_hallazgo_se_rechaza(db, aceptados):
+    tid = listo(db, revisiones={"URS": 3})
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=_perfil_con("Se aceptaron 9 requisitos.", corregible=False), aceptados=aceptados)
+    assert r["status"] == 422 and r["reason"] == "autoverificacion" and m.escrito == []
+    assert ba.obtener(db, "P1", tid)["guardado_en"] is None
+
+
+def test_aceptacion_parcial_con_dos_hallazgos_se_rechaza_y_dice_cuantos_son_nuevos(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.", corregible=False, calculo=lambda ctx: [("herencia_tipo", "FRS-002")])
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[("total_filas", "1")])
+    assert r["status"] == 422 and r["nuevos"] == 1 and m.escrito == []
+    assert {h["codigo"] for h in r["hallazgos"]} == {"total_filas", "herencia_tipo"}
+    ok = m.guardar(db, tid, perfil=perfil, aceptados=[("total_filas", "1"), ("herencia_tipo", "FRS-002")])
+    assert ok["ok"] is True and ok["total_autoverificacion_aceptada"] == 2
+
+
+def test_un_hallazgo_nuevo_despues_de_aceptar_se_rechaza(db):
+    """La persona vio y acepto un hallazgo; antes de reenviar, otro aparece (las fuentes o la propuesta cambiaron): no se guarda."""
+    tid = listo(db, revisiones={"URS": 3})
+    estado = {"extra": False}
+    perfil = _perfil_con("Se aceptaron 9 requisitos.", corregible=False, calculo=lambda ctx: [("herencia_tipo", "FRS-002")] if estado["extra"] else [])
+    m = Mundo(arriba=rev(3))
+    vistos = m.guardar(db, tid, perfil=perfil)["hallazgos"]
+    estado["extra"] = True
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[(h["codigo"], h["donde"]) for h in vistos])
+    assert r["status"] == 422 and r["nuevos"] == 1 and m.escrito == []
+    assert m.guardar(db, tid, perfil=perfil, aceptados=[(h["codigo"], h["donde"]) for h in r["hallazgos"]])["ok"] is True
+
+
+def test_documento_sin_secciones_no_es_salteable_ni_aceptando_todo(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = dataclasses.replace(PERFIL, armar=lambda items, paquete, **kw: {"documento": {"docType": "HLRA"}, "ids": {}})
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil)
+    assert r["status"] == 422 and r["salteable"] is False
+    r2 = m.guardar(db, tid, perfil=perfil, aceptados=[(h["codigo"], h["donde"]) for h in r["hallazgos"]])
+    assert r2["status"] == 422 and r2["salteable"] is False and m.escrito == []
+
+
+def test_la_falla_de_la_propia_verificacion_se_puede_guardar_igual(db):
+    def roto(ctx):
+        raise RuntimeError("TEXTO LIBRE")
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = dataclasses.replace(PERFIL, autoverificacion=_Decl(roto))
+    m = Mundo(arriba=rev(3))
+    assert m.guardar(db, tid, perfil=perfil)["hallazgos"] == [{"codigo": "autoverificacion_fallo", "donde": "0"}]
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[("autoverificacion_fallo", "0")])
+    assert r["ok"] is True and m.payloads[0][_av.CLAVE_ACEPTADOS][0]["codigo"] == "autoverificacion_fallo"
+
+
+def test_todo_codigo_de_todo_perfil_tiene_salida_ningun_bucle(db):
+    """Para cada codigo que el motor o un perfil puede emitir, el hallazgo se rechaza la primera vez y se guarda igual la segunda."""
+    import glob
+    codigos = set(_av.generico().CODIGOS) | {"id_secuencia", "id_preexistente", "id_asignado_ausente", "id_sin_item", "inventario_invalido", "fila_previa_alterada",
+                                             "autoverificacion_fallo"}
+    for f in glob.glob(os.path.join(os.path.dirname(AQUI), "agentes", "redactor_*_autoverificar.py")):
+        codigos |= set(_re.findall(r'\("([a-z][a-z_]{3,40})", ', open(f, encoding="utf-8").read()))
+        codigos |= set(_re.findall(r'Afirmacion\("([a-z][a-z_]{3,40})"', open(f, encoding="utf-8").read()))
+    assert len(codigos) > 40
+    for c in sorted(codigos):
+        tid = listo(db, revisiones={"URS": 3})
+        perfil = dataclasses.replace(PERFIL, autoverificacion=_Decl(lambda ctx, c=c: [(c, "1")]))
+        m = Mundo(arriba=rev(3))
+        r = m.guardar(db, tid, perfil=perfil)
+        vistos = [(h["codigo"], h["donde"]) for h in r["hallazgos"]]
+        assert r["status"] == 422 and r["salteable"] is True and (c, "1") in vistos or c == "autoverificacion_fallo", c
+        assert m.guardar(db, tid, perfil=perfil, aceptados=vistos)["ok"] is True, c
+
+
+def test_normalizar_hallazgos_valida_forma_tamano_y_donde():
+    n = bg.normalizar_hallazgos
+    assert n(None) == [] and n([]) == [] and n([{"codigo": "total_frs", "donde": "FRS-001"}, {"codigo": "x_y", "donde": "12 -> 3"}]) == [("total_frs", "FRS-001"), ("x_y", "12 -> 3")]
+    for malo in ("x", {"codigo": "a", "donde": "1"}, [["a", "1"]], [{"codigo": "a"}], [{"codigo": "a", "donde": "1", "x": 1}], [{"codigo": "A b", "donde": "1"}],
+                 [{"codigo": "a_b", "donde": "texto libre del documento"}], [{"codigo": "a_b", "donde": 1}], [{"codigo": "a_b", "donde": "1"}] * (_av.MAX_HALLAZGOS + 1),
+                 [{"codigo": "a" * 70, "donde": "1"}]):
+        assert n(malo) is None, malo
+    assert n([{"codigo": "a_b", "donde": "1"}] * _av.MAX_HALLAZGOS) is not None
+
+
+def test_agregar_conserva_lo_aceptado_antes_y_suma_lo_nuevo(db):
+    """En modo agregar, la base ya traia un hallazgo aceptado en otra sesion: queda y se suma el de ahora, sin duplicar."""
+    previo = {"codigo": "total_filas", "donde": "1", "fecha": "2026-01-01"}
+    tid = listo(db, revisiones={"URS": 3}, modo="agregar", base_rev=4)
+    perfil = _perfil_con("Se aceptaron 9 requisitos.", corregible=False)
+    m = Mundo(arriba=rev(3), propio={"rev": 4, "estado": "draft", "contenido": {"type": "HLRA", "secciones": [], _av.CLAVE_ACEPTADOS: [previo]}})
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[("total_filas", "1")])
+    assert r["ok"] is True
+    regs = m.payloads[0][_av.CLAVE_ACEPTADOS]
+    assert regs[0] == previo and len(regs) == 1            # el mismo hallazgo no se duplica; el anterior queda con su fecha

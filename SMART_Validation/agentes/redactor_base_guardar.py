@@ -48,6 +48,25 @@ def _error(status: int, reason: str, **extra) -> dict:
 _DONDE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}|\d{1,3} fila \d{1,4}|\d{1,3} -> \d{1,3}(?: [A-Z]+-\d{2,4})?")
 
 
+_CODIGO = re.compile(r"[a-z][a-z0-9_]{0,60}")
+
+
+def normalizar_hallazgos(x):
+    """Lista de {codigo, donde} que manda la pantalla (los hallazgos aceptados o a corregir) -> [(codigo, donde)], o None si la forma,
+    el tamano o algun `donde` no es valido (el mismo filtro con que se manda). Nunca se acepta nada en blanco ni un «todo»."""
+    if x is None:
+        return []
+    if not isinstance(x, list) or len(x) > av.MAX_HALLAZGOS:
+        return None
+    out = []
+    for h in x:
+        if not isinstance(h, dict) or set(h) != {"codigo", "donde"} or not isinstance(h["codigo"], str) or not isinstance(h["donde"], str) \
+                or not _CODIGO.fullmatch(h["codigo"]) or not _DONDE.fullmatch(h["donde"]):
+            return None
+        out.append((h["codigo"], h["donde"]))
+    return out
+
+
 def _seguro_donde(d) -> str:
     """`donde` es un id, un numero de seccion o «seccion fila»: lo que no tiene esa forma se manda como «0»."""
     return d if isinstance(d, str) and _DONDE.fullmatch(d) else "0"
@@ -71,7 +90,8 @@ def _bloqueos_seguros(items) -> list:
 
 
 def guardar(db, perfil, project_id: str, trabajo_id: str, usuario: str, ip: str, *, confirmo_total, leer_documentos, leer_fuentes,
-            leer_documento, calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto=None, ahora=None, meta_de=None) -> dict:
+            leer_documento, calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto=None, ahora=None, meta_de=None,
+            aceptados=None, corregir=None) -> dict:
     """ok: {"ok": True, "documento": {"code","rev","creado"}, "agregados": n, "ids": [...], "fuera_de_alcance": k, "avisos": [codigos]
     y, si el proyecto ya traia bloqueos del motor, "avisos_previos": [{ids y codigos}], "total_avisos_previos": n}
     error: {"ok": False, "status": int, "reason": str, **extra} (reason de RAZONES, nunca texto libre).
@@ -81,14 +101,17 @@ def guardar(db, perfil, project_id: str, trabajo_id: str, usuario: str, ip: str,
     calcular_pack(pid, documentos, para) -> (estado_http, pack); analizar(pid, documentos) -> dict | None;
     diferencias(antes, despues) -> {"CRITICO": [...], ...}; escribir(db, pid, tipo, payload, expected_rev=) -> resultado de _doc_write;
     auditar(db, usuario, accion, pid, texto); datos_proyecto(db, pid) -> {"system_name", "cliente"};
-    meta_de(documentos, pid, usuario, datos, ahora) -> portada de un documento nuevo; ahora: datetime (UTC)."""
+    meta_de(documentos, pid, usuario, datos, ahora) -> portada de un documento nuevo; ahora: datetime (UTC).
+    aceptados / corregir: [(codigo, donde)] (ver normalizar_hallazgos). `corregir` aplica las correcciones deterministas que el codigo
+    propuso para esos hallazgos y vuelve a verificar. `aceptados` es la lista exacta que la persona vio y decidio guardar igual: se guarda
+    solo si lo que se encuentra ahora esta contenido en ella (uno nuevo = 422 otra vez) y queda registrado en el documento y en la auditoria."""
     with _cerrojo_de(project_id):
         return _guardar(db, perfil, project_id, trabajo_id, usuario, confirmo_total, leer_documentos, leer_fuentes, leer_documento,
-                        calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto, ahora, meta_de)
+                        calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto, ahora, meta_de, aceptados, corregir)
 
 
 def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, leer_fuentes, leer_documento, calcular_pack, analizar,
-             diferencias, escribir, auditar, datos_proyecto, ahora, meta_de) -> dict:
+             diferencias, escribir, auditar, datos_proyecto, ahora, meta_de, aceptados, corregir) -> dict:
     t = alm.obtener(db, pid, tid)                # dentro del cerrojo: lo que otro pedido acaba de guardar ya se ve
     if t is None:
         return _error(404, "trabajo_no_encontrado")
@@ -145,18 +168,60 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         if type(e).__name__ != "ErrorDocumento":
             raise
         return _error(422, "documento_invalido")
-    # Autoverificacion obligatoria: el documento armado se recalcula desde si mismo y desde las fuentes; ante cualquier hallazgo no se guarda.
-    hallazgos = av.autoverificar(perfil, armado["documento"], paquete=paquete, inventario=pack["idInventory"], base=base, items=filas,
-                                 ids=armado["ids"], documentos=documentos, confirmaciones=t.get("confirmaciones") or {})
-    if hallazgos:
+    # Autoverificacion obligatoria: el documento armado se recalcula desde si mismo y desde las fuentes; ante cualquier hallazgo no se guarda
+    # salvo que la persona haya decidido guardarlo igual sabiendo exactamente cuales eran (nunca en blanco).
+    def verificar(doc):
+        return av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=filas, ids=armado["ids"],
+                            documentos=documentos, confirmaciones=t.get("confirmaciones") or {})
+
+    def conteo(hs):
         cuenta = {}
-        for h in hallazgos:
+        for h in hs:
             cuenta[h["codigo"]] = cuenta.get(h["codigo"], 0) + 1
-        auditar(db, usuario, f"{perfil.agente}_autoverificacion", pid,
-                f"Trabajo {tid}: la autoverificacion rechazo el {perfil.tipo} armado ({len(hallazgos)} hallazgo(s): "
-                + ", ".join(f"{c} x{n}" for c, n in sorted(cuenta.items())) + "). No se guardo nada.")
-        return _error(422, "autoverificacion", hallazgos=[{"codigo": h["codigo"], "donde": _seguro_donde(h["donde"])} for h in hallazgos[:av.MAX_HALLAZGOS]],
-                      total_hallazgos=len(hallazgos))
+        return ", ".join(f"{c} x{n}" for c, n in sorted(cuenta.items()))
+
+    def clave(h):
+        return h["codigo"], _seguro_donde(h["donde"])
+    hallazgos, fixes = verificar(armado["documento"])
+    if hallazgos and corregir:
+        pedidas = set(corregir)
+        aplicar = [fixes[(h["codigo"], h["donde"])] for h in hallazgos if clave(h) in pedidas and (h["codigo"], h["donde"]) in fixes]
+        if aplicar:
+            corregido = av.aplicar_correcciones(armado["documento"], aplicar)
+            antes = hallazgos
+            armado = {**armado, "documento": corregido}
+            hallazgos, fixes = verificar(corregido)
+            restan = {clave(h) for h in hallazgos}
+            quedaron = [h for h in antes if clave(h) not in restan]
+            auditar(db, usuario, f"{perfil.agente}_autoverificacion_corregida", pid,
+                    f"Trabajo {tid}: se aplico la correccion propuesta a {len(aplicar)} hallazgo(s) de autoverificacion del {perfil.tipo}"
+                    + (f" ({conteo(quedaron)})" if quedaron else "") + ".")
+    aceptada = []
+    if hallazgos:
+        sin_salida = not isinstance(armado["documento"].get("secciones"), list)     # un documento que no se puede dibujar no se guarda igual
+        vistos = {clave(h) for h in hallazgos}
+        if not sin_salida and aceptados and vistos <= set(aceptados):
+            aceptada = [{"codigo": c, "donde": d} for c, d in sorted(vistos)]
+            auditar(db, usuario, f"{perfil.agente}_autoverificacion_aceptada", pid,
+                    f"Trabajo {tid}: la persona decidio guardar el {perfil.tipo} igual, con {len(hallazgos)} hallazgo(s) de autoverificacion ({conteo(hallazgos)}).")
+        else:
+            auditar(db, usuario, f"{perfil.agente}_autoverificacion", pid,
+                    f"Trabajo {tid}: la autoverificacion rechazo el {perfil.tipo} armado ({len(hallazgos)} hallazgo(s): {conteo(hallazgos)}). No se guardo nada.")
+            publicos = []
+            for h in hallazgos[:av.MAX_HALLAZGOS]:
+                p = {"codigo": h["codigo"], "donde": _seguro_donde(h["donde"])}
+                fx = fixes.get((h["codigo"], h["donde"]))
+                if fx:
+                    p["correccion"] = {"a": fx["a"]}
+                publicos.append(p)
+            extra = {"nuevos": len(vistos - set(aceptados))} if aceptados else {}
+            return _error(422, "autoverificacion", hallazgos=publicos, total_hallazgos=len(hallazgos), salteable=not sin_salida, **extra)
+    if aceptada:
+        previas = [x for x in ((base or {}).get(av.CLAVE_ACEPTADOS) or []) if isinstance(x, dict)] if isinstance(base, dict) else []
+        ya = {(x.get("codigo"), x.get("donde")) for x in previas}
+        fecha = (ahora or _ahora()).date().isoformat()
+        registro = (previas + [{"codigo": a["codigo"], "donde": a["donde"], "fecha": fecha} for a in aceptada if (a["codigo"], a["donde"]) not in ya])[:av.MAX_HALLAZGOS]
+        armado = {**armado, "documento": {**armado["documento"], av.CLAVE_ACEPTADOS: registro}}
     # Freno propio del redactor: el guardado normal no frena las actualizaciones, este si.
     despues = {**documentos, perfil.documento: armado["documento"]}
     estado2, pack2 = calcular_pack(pid, despues, perfil.documento)
@@ -205,6 +270,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     salida = {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
               "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera,
               "avisos": _avisos_cruzados(db, perfil, pid, leer_documento)}
+    if aceptada:
+        salida["autoverificacion_aceptada"], salida["total_autoverificacion_aceptada"] = aceptada, len(aceptada)
     if avisos:
         salida["avisos_previos"], salida["total_avisos_previos"] = avisos, len(avisos)
     return salida
