@@ -1108,6 +1108,82 @@
     VS.validatorHelpers.validateQualificationDocument = validateQualificationDocument;
 
     // ====================================================================
+    // VALIDADOR: FRS (requerimientos funcionales y de interfaz)
+    // Autocontenido: ids unicos y bien formados, cada fila con al menos un URS de origen (separado por " | " o ", "), FRS-IF solo en la tabla
+    // de interfaces y FRS-NNN solo en la de requisitos, widths que suman 455 y el total declarado en extras igual a las filas con id.
+    // Los mensajes llevan ids y conteos, nunca el texto de un requisito.
+    // ====================================================================
+    function celdaTexto(c) {
+        if (c == null) return '';
+        if (typeof c === 'string' || typeof c === 'number') return String(c);
+        if (Array.isArray(c)) return c.map(celdaTexto).join('');
+        return celdaTexto(c.text);
+    }
+    function sinAcentos(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
+    // Los ids de URS de una celda, sea cual sea el separador (« | », «, », espacios).
+    function ursDeCelda(valor) {
+        const m = celdaTexto(valor).toUpperCase().match(/URS-(?:NF-)?\d{3,4}/g);
+        return m ? m.filter(function (x, i) { return m.indexOf(x) === i; }) : [];
+    }
+    VS.validators.FRS = function validateFRS(data) {
+        const report = { valid: true, errors: [], warnings: [], info: [], summary: { total: 0, funcionales: 0, interfaces: 0, ursReferenciados: 0 } };
+        function err(msg, ctx)  { report.errors.push({ msg, ctx });  report.valid = false; }
+        function warn(msg, ctx) { report.warnings.push({ msg, ctx }); }
+        if (!data || data.type !== 'FRS') { err('El documento no es de tipo FRS (type).', 'type'); return report; }
+        const tablas = (data.secciones || []).filter(function (x) { return x && x.tipo === 'tabla' && Array.isArray(x.filas); });
+        const titulo = function (x) { return sinAcentos(x.titulo); };
+        const tReq = tablas.find(function (x) { return titulo(x) === 'REQUERIMIENTOS FUNCIONALES'; });
+        const tIf = tablas.find(function (x) { return titulo(x) === 'REQUERIMIENTOS DE INTERFAZ'; });
+        tablas.forEach(function (x) {
+            if (Array.isArray(x.widths)) {
+                const suma = x.widths.reduce(function (a, n) { return a + (Number(n) || 0); }, 0);
+                if (suma !== 455) err('La tabla "' + (x.titulo || '') + '" tiene widths que suman ' + suma + ' (tienen que sumar 455).', 'widths');
+            }
+        });
+        if (!tReq) { err('Falta la seccion de requerimientos funcionales (tabla "REQUERIMIENTOS FUNCIONALES").', 'REQUERIMIENTOS FUNCIONALES'); }
+        const vistos = {};
+        const urs = {};
+        function leer(tabla, esInterfaz) {
+            (tabla.filas || []).forEach(function (f) {
+                if (!Array.isArray(f)) return;
+                const id = celdaTexto(f[0]).trim().toUpperCase();
+                if (!id) return;
+                if (!ID_PATTERNS.FRS.test(id)) { err('Id de FRS con formato invalido: "' + id.slice(0, 20) + '".', 'FRS-ID'); return; }
+                if (vistos[id]) { err('Id de FRS duplicado: ' + id + '.', id); return; }
+                vistos[id] = true;
+                const esIf = id.indexOf('FRS-IF-') === 0;
+                if (esIf && !esInterfaz) err(id + ' es de interfaz y esta en la tabla de requerimientos funcionales.', id);
+                if (!esIf && esInterfaz) err(id + ' es un requerimiento funcional y esta en la tabla de interfaces.', id);
+                if (esIf) report.summary.interfaces++; else report.summary.funcionales++;
+                const origen = ursDeCelda(f[1]);
+                if (!origen.length) err(id + ' no tiene ningun URS de origen en la columna "URS Origen".', id);
+                origen.forEach(function (u) { urs[u] = true; });
+                if (!celdaTexto(f[2]).trim()) warn(id + ' no tiene texto.', id);
+                if (!esInterfaz) {
+                    const tipo = celdaTexto(f[3]).trim().toUpperCase();
+                    if (tipo !== 'M' && tipo !== 'D') warn(id + ' tiene un tipo fuera de M o D.', id);
+                }
+                const crit = sinAcentos(celdaTexto(f[4])).trim();
+                if (['CRITICO', 'ALTO', 'MEDIO'].indexOf(crit) < 0) warn(id + ' tiene una criticidad fuera de CRITICO, ALTO o MEDIO.', id);
+            });
+        }
+        if (tReq) leer(tReq, false);
+        if (tIf) leer(tIf, true);
+        report.summary.total = report.summary.funcionales + report.summary.interfaces;
+        report.summary.ursReferenciados = Object.keys(urs).length;
+        const decl = ((data.document || {}).extras || {})['Total de FRS'];
+        if (decl != null && decl !== '') {
+            const m = String(decl).match(/^\s*(\d+)[^(]*\(\s*(\d+)\s+funcionales?\s*\+\s*(\d+)\s+de\s+interfaz/i);
+            if (!m) warn('"Total de FRS" de extras no tiene la forma "N requerimientos funcionales (F funcionales + I de interfaz)".', 'extras');
+            else if (Number(m[1]) !== report.summary.total || Number(m[2]) !== report.summary.funcionales || Number(m[3]) !== report.summary.interfaces) {
+                err('"Total de FRS" declara ' + m[1] + ' (' + m[2] + ' + ' + m[3] + ') y las tablas tienen ' + report.summary.total + ' (' + report.summary.funcionales + ' + ' + report.summary.interfaces + ').', 'extras');
+            }
+        }
+        report.info.push({ msg: report.summary.total + ' FRS (' + report.summary.funcionales + ' funcionales y ' + report.summary.interfaces + ' de interfaz) que citan ' + report.summary.ursReferenciados + ' URS.' });
+        return report;
+    };
+
+    // ====================================================================
     // API GENERAL: VS.validateDocument(data)
     // ====================================================================
     VS.validateDocument = function (data) {
