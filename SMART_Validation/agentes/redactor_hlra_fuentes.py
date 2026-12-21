@@ -11,11 +11,13 @@ from . import arbol_gamp, bitacora, clasificador_gamp, config, proyecto
 from . import redactor_urs_fuentes as fu
 
 FALTANTES = ("descripcion_faltante", "categoria_sin_decidir", "categoria_fuera_de_matriz", "sin_levantamiento_listo",
-             "gampi_sin_corrida_aceptada", "hlra_existente")                  # bloquean
+             "gampi_sin_corrida_aceptada", "gampi_sin_decidir", "gampi_categoria_cambio", "hlra_existente")      # bloquean
 AVISOS = ("items_sin_decidir", "ficha_vacia", "item_clave_repetida")      # solo informan
 GAMP_CON_MATRIZ = ("3", "4", "5")
 DECISIONES_EN_USO = ("usa", "sin_decidir")
 CORRIDAS_A_MIRAR = 50
+DECISIONES_DE_PERSONA = ("aceptada", "modificada")     # una decision de la persona vale igual sea cual sea: la categoria es suya
+RESULTADOS_CON_SALIDA = ("propuesta", "requiere_humano")       # corridas con respuestas (las de error no traen nada)
 _RE_PREGUNTA = re.compile(r"\bQ\d+(?:_\d+)?\b")
 _RE_SANEAR = re.compile(r"[^A-Za-z0-9._\-]")
 _FICHA_IDENT = {"version": "version_sistema"}
@@ -37,20 +39,26 @@ def _lista_a_respuestas(crudo):
 
 
 def corrida_aceptada_de_gampi(db, project_id: str, categoria: str):
-    """La corrida de Gampi mas reciente que una persona acepto y cuya categoria final es `categoria`: {"id", "respuestas": {Q: opcion}}.
-    None si no hay (o si la corrida no trae sus respuestas)."""
+    """La corrida de Gampi mas reciente que una PERSONA decidio (aceptada o modificada) y cuya categoria final es `categoria`:
+    {"id", "decision", "respuestas": {Q: opcion}}. Si no hay: {"falta": codigo} con el codigo cerrado de lo que falta:
+      gampi_sin_corrida_aceptada  no hay ninguna corrida con resultado;
+      gampi_sin_decidir           hay corridas pero ninguna decidida (o solo rechazadas);
+      gampi_categoria_cambio      hay una decision de la persona, pero con otra categoria final que la de hoy (se cambio despues).
+    El motivo que escribio la persona no se lee nunca."""
     try:
-        corridas = bitacora.listar(db, project_id, CORRIDAS_A_MIRAR, agente=clasificador_gamp.AGENTE)
+        corridas = [c for c in bitacora.listar(db, project_id, CORRIDAS_A_MIRAR, agente=clasificador_gamp.AGENTE)
+                    if c.get("resultado") in RESULTADOS_CON_SALIDA]
         for c in corridas:
-            if (c.get("decision") == "aceptada" and str(c.get("categoria_final")) == categoria
-                    and c.get("resultado") == "propuesta"):
+            if c.get("decision") in DECISIONES_DE_PERSONA and str(c.get("categoria_final")) == categoria:
                 completa = bitacora.obtener(db, c["id"]) or {}
                 salida = completa.get("salida_json") if isinstance(completa.get("salida_json"), dict) else {}
-                respuestas = _lista_a_respuestas(salida.get("respuestas"))
-                return {"id": c["id"], "respuestas": respuestas} if respuestas else None
+                return {"id": c["id"], "decision": c["decision"], "respuestas": _lista_a_respuestas(salida.get("respuestas"))}
+        if any(c.get("decision") in DECISIONES_DE_PERSONA for c in corridas):
+            return {"falta": "gampi_categoria_cambio"}
+        return {"falta": "gampi_sin_decidir" if corridas else "gampi_sin_corrida_aceptada"}
     except Exception as e:
         print(f"[REDACTOR-HLRA] no se pudo leer la corrida de Gampi ({type(e).__name__})")
-    return None
+    return {"falta": "gampi_sin_corrida_aceptada"}
 
 
 def _texto_opcion(pregunta: dict, valor: str) -> str:
@@ -62,25 +70,42 @@ def _texto_opcion(pregunta: dict, valor: str) -> str:
 
 
 def arbol_de_corrida(respuestas: dict, guia: dict, categoria: str) -> dict:
-    """{"preguntas": [{"pregunta", "respuesta"}], "conclusion"}: las preguntas que el calculo recorrio (las del recorrido y las del
-    conjunto de la categoria) con el texto de la guia y de la opcion elegida. Sin cita ni fundamento. ValueError si la corrida no
-    es compatible con la guia vigente."""
-    calculo = arbol_gamp.calcular(respuestas, guia)
-    if str(calculo.get("categoria")) != categoria:       # la corrida no da la categoria vigente con la guia de hoy: no respalda el HLRA
-        raise ValueError("categoria distinta")
+    """{"preguntas": [{"pregunta", "respuesta"}], "conclusion", "decidida_por_persona"[, "motivo_arbol"]}. Si el calculo de hoy con
+    las respuestas de la corrida da `categoria`: las preguntas que recorrio (las del recorrido y las del conjunto de la categoria),
+    con el texto de la guia y de la opcion elegida, y la conclusion «GAMP N». Si no la da (el arbol se abstuvo o llega a otra categoria,
+    o la corrida no trae respuestas) la categoria es de la persona: van las preguntas respondidas como contexto, `conclusion` es None y
+    `decidida_por_persona` es True. Nunca la cita, el fundamento ni el motivo de la decision."""
     por_id = {p["id"]: p for p in guia["preguntas"]}
-    ids = {"Q1", "Q3"}
-    if respuestas.get("Q1") in ("software", "equipo"):
-        ids.add("Q2")
-    for linea in calculo["recorrido"]:
-        ids.update(_RE_PREGUNTA.findall(linea))
-    ids.update(guia["conjuntos"].get(categoria, []))
+    try:
+        calculo = arbol_gamp.calcular(respuestas, guia) if respuestas else None
+    except ValueError:
+        calculo = None
+    if calculo is not None and str(calculo.get("categoria")) == categoria:
+        ids = {"Q1", "Q3"}
+        if respuestas.get("Q1") in ("software", "equipo"):
+            ids.add("Q2")
+        for linea in calculo["recorrido"]:
+            ids.update(_RE_PREGUNTA.findall(linea))
+        ids.update(guia["conjuntos"].get(categoria, []))
+        preguntas = []
+        for p in guia["preguntas"]:
+            valor = respuestas.get(p["id"], arbol_gamp.SIN_DATO)
+            if p["id"] in ids and p["id"] in por_id and valor != arbol_gamp.SIN_DATO:
+                preguntas.append({"pregunta": p["texto"], "respuesta": _texto_opcion(p, valor)})
+        if preguntas:
+            return {"preguntas": preguntas, "conclusion": f"GAMP {categoria}", "decidida_por_persona": False}
     preguntas = []
     for p in guia["preguntas"]:
-        valor = respuestas.get(p["id"], arbol_gamp.SIN_DATO)
-        if p["id"] in ids and p["id"] in por_id and valor != arbol_gamp.SIN_DATO:
-            preguntas.append({"pregunta": p["texto"], "respuesta": _texto_opcion(p, valor)})
-    return {"preguntas": preguntas, "conclusion": f"GAMP {categoria}"}
+        valor = (respuestas or {}).get(p["id"], arbol_gamp.SIN_DATO)
+        try:
+            ok = valor != arbol_gamp.SIN_DATO
+            if ok:
+                preguntas.append({"pregunta": p["texto"], "respuesta": _texto_opcion(p, valor)})
+        except Exception:
+            continue
+    otra = calculo is not None and calculo.get("categoria") is not None
+    return {"preguntas": preguntas, "conclusion": None, "decidida_por_persona": True,
+            "motivo_arbol": "otra_categoria" if otra else "sin_conclusion"}
 
 
 def _ficha_valor(datos, area: str, campo: str) -> str:
@@ -159,14 +184,13 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     arbol = None
     if gamp in GAMP_CON_MATRIZ:
         corrida = corrida_aceptada_de_gampi(db, project_id, gamp)
-        if corrida is not None:
+        if "falta" in corrida:
+            faltantes.append(corrida["falta"])
+        else:
             try:
                 arbol = arbol_de_corrida(corrida["respuestas"], arbol_gamp.cargar_guia(), gamp)
             except (ValueError, KeyError, OSError):
-                arbol = None
-        if arbol is None or not arbol["preguntas"]:
-            arbol = None
-            faltantes.append("gampi_sin_corrida_aceptada")
+                faltantes.append("gampi_sin_corrida_aceptada")
     if any(d.get("claves_repetidas") for d in crudos):
         avisos.append("item_clave_repetida")
     sin_decidir = sum(1 for d in documentos for i in d["items"] if i["decision"] == "sin_decidir")

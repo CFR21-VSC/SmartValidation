@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.5"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.6"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -153,9 +153,11 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
               f"<sin_documentos>{', '.join(sorted(no_aplican(paquete['gamp']))) or 'ninguno'}</sin_documentos>",
               f"<descripcion>\n{_san(paquete['descripcion'])}\n</descripcion>"]
     arbol = paquete.get("arbol") or {}
-    if arbol.get("preguntas"):
+    if arbol.get("preguntas") or arbol.get("decidida_por_persona"):
+        conclusion = ("sin conclusion del arbol; la categoria la definio el responsable de la validacion" if arbol.get("decidida_por_persona")
+                      else _san(arbol.get("conclusion")))
         partes.append("<arbol>\n" + "\n".join(f"{_san(p['pregunta'])} -> {_san(p['respuesta'])}" for p in arbol["preguntas"])
-                      + f"\nConclusion: {_san(arbol.get('conclusion'))}\n</arbol>")
+                      + f"\nConclusion: {conclusion}\n</arbol>")
     for d in paquete["documentos"]:
         refs = [r for r in tanda["items"] if r in por_ref and por_ref[r][0] is d]
         if not refs:

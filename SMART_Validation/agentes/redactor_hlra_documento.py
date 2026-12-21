@@ -224,7 +224,7 @@ def _sec_descripcion(s: dict, paquete: dict) -> dict:
     if isinstance(detalle, str) and detalle.strip():
         hosting = detalle.strip() if hosting == "—" else f"{hosting} — {detalle.strip()}"
     preguntas = (paquete.get("arbol") or {}).get("preguntas") or []
-    tipo = preguntas[0]["respuesta"] if preguntas else "—"
+    tipo = preguntas[0]["respuesta"] if preguntas else "A completar"
     ident = ficha.get("identificacion") or {}
     codigo = ident.get("codigo_sistema") if isinstance(ident.get("codigo_sistema"), str) and ident.get("codigo_sistema").strip() \
         else s["codigo"][len("HLRA-"):]
@@ -238,13 +238,25 @@ def _sec_descripcion(s: dict, paquete: dict) -> dict:
     return {"tipo": "tabla-info", "titulo": "DESCRIPCIÓN DEL SISTEMA", "filas": [{"campo": c, "valor": x} for c, x in filas]}
 
 
+TEXTO_DECIDIDA = {"sin_conclusion": "Categoría GAMP {gamp} definida por el responsable de la validación; el árbol de decisión no fue concluyente.",
+                  "otra_categoria": "Categoría GAMP {gamp} definida por el responsable de la validación; el árbol de decisión llegó a otra categoría."}
+A_COMPLETAR = "A completar por el responsable de la validación en Documentos."
+
+
 def _sec_arbol(arbol: dict, gamp: str, cat: dict) -> dict:
     preguntas = [dict(p) for p in arbol["preguntas"]]
-    preguntas.append({"pregunta": "¿Conclusión?", "respuesta": f"GAMP {gamp} — {cat['nombre']}"})
-    return {"tipo": "arbol-decision-gamp", "titulo": "CATEGORIZACIÓN GAMP",
-            "intro": "Se aplicó el árbol de decisión de categorización GAMP 5 a la descripción del sistema. Cada respuesta corresponde a la "
-                     "corrida de clasificación cuya categoría quedó decidida para el proyecto.",
-            "preguntas": preguntas}
+    if arbol.get("decidida_por_persona"):
+        # La categoria la decidio la persona y el arbol no la concluyo: el documento no afirma lo contrario ni inventa razones.
+        fijo = TEXTO_DECIDIDA.get(arbol.get("motivo_arbol"), TEXTO_DECIDIDA["sin_conclusion"]).format(gamp=gamp)
+        preguntas.append({"pregunta": "Justificación de la categoría", "respuesta": f"{fijo} {A_COMPLETAR}"})
+        preguntas.append({"pregunta": "¿Conclusión?", "respuesta": f"GAMP {gamp} — {cat['nombre']} (decidida por el responsable)"})
+        intro = ("Se aplicó el árbol de decisión de categorización GAMP 5 a la descripción del sistema. Las respuestas corresponden a la "
+                 "corrida de clasificación; la categoría no surge del árbol sino de la decisión del responsable de la validación.")
+    else:
+        preguntas.append({"pregunta": "¿Conclusión?", "respuesta": f"GAMP {gamp} — {cat['nombre']}"})
+        intro = ("Se aplicó el árbol de decisión de categorización GAMP 5 a la descripción del sistema. Cada respuesta corresponde a la "
+                 "corrida de clasificación cuya categoría quedó decidida para el proyecto.")
+    return {"tipo": "arbol-decision-gamp", "titulo": "CATEGORIZACIÓN GAMP", "intro": intro, "preguntas": preguntas}
 
 
 def _entradas(contexto: dict, gamp: str, cat: dict) -> list:

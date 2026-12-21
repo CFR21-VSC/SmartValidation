@@ -120,7 +120,7 @@ export const DOCUMENTOS = {
     },
     requisitos: [
       ['descripcion', 'Descripción del sistema', ['descripcion_faltante'], 'ficha'], ['gamp', 'Categoría GAMP decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz'], 'ficha'],
-      ['gampi', 'Corrida de Gampi aceptada para esa categoría', ['gampi_sin_corrida_aceptada'], 'ficha'], REQ_COMUNES[0],
+      ['gampi', 'Corrida de Gampi decidida por una persona para esa categoría', ['gampi_sin_corrida_aceptada', 'gampi_sin_decidir', 'gampi_categoria_cambio'], 'ficha'], REQ_COMUNES[0],
       ['sin_hlra', 'El proyecto todavía no tiene HLRA', ['hlra_existente'], 'documentos']
     ],
     avisos: { ficha_vacia: 'La ficha del sistema está casi vacía: el HLRA va a tener menos detalle.' },
@@ -236,7 +236,9 @@ const FALTANTES = {
   categoria_sin_decidir: 'Falta decidir la categoría GAMP del sistema (Ficha del sistema).',
   categoria_fuera_de_matriz: 'La categoría GAMP del sistema no es de las que cubre este redactor (3, 4 y 5).',
   descripcion_faltante: 'Falta la descripción del sistema, o no tiene el largo pedido. Cargala en la Ficha del sistema.',
-  gampi_sin_corrida_aceptada: 'Falta una corrida de Gampi aceptada que respalde la categoría GAMP actual. Aceptala en la Ficha del sistema.',
+  gampi_sin_corrida_aceptada: 'No hay ninguna corrida de Gampi para este sistema. Corré Gampi en la Ficha del sistema y decidí la categoría (Aceptar o Modificar).',
+  gampi_sin_decidir: 'Hay una corrida de Gampi sin decidir (o rechazada). En la Ficha del sistema decidí la categoría con Aceptar o Modificar.',
+  gampi_categoria_cambio: 'La categoría GAMP de la ficha se cambió después de la decisión sobre la corrida de Gampi. Volvé a decidirla con una corrida de Gampi (Aceptar o Modificar) que dé la categoría actual.',
   hlra_faltante: 'Falta el HLRA del proyecto. Se carga en «Documentos».',
   hlra_existente: 'El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.',
   urs_faltante: 'Falta el URS del proyecto. Se carga en «Documentos» o se redacta primero.',

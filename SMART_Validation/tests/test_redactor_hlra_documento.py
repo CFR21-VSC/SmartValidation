@@ -384,3 +384,36 @@ def test_descripcion_con_datos_de_la_ficha():
     assert filas["URL de Acceso"] == filas["Disponibilidad SLA"] == "—"
     sin = {f["campo"]: f["valor"] for f in next(s for s in armar()["documento"]["secciones"] if s["tipo"] == "tabla-info")["filas"]}
     assert sin["Código de Inventario"] == "P1" and sin["Estado"] == "—" and sin["Hosting"] == "—"
+
+
+# ── categoria decidida por la persona (abstencion o propuesta distinta con «Modificar») ──────────────────
+
+def _armar_decidida(motivo_arbol="sin_conclusion", preguntas=()):
+    p = paquete()
+    p["gamp"] = "4"
+    p["arbol"] = {"preguntas": [dict(x) for x in preguntas], "conclusion": None, "decidida_por_persona": True, "motivo_arbol": motivo_arbol}
+    return do.armar(items_base(), p, inventario={}, base=None, meta={"fecha": "Diciembre 2026", "autor": "usuario1", "anio": 2026},
+                    confirmaciones=conf(), propuesta=PROPUESTA)["documento"]
+
+
+def test_categoria_decidida_por_la_persona_lleva_el_texto_fijo_y_deja_la_justificacion_a_completar():
+    for motivo, frase in (("sin_conclusion", "no fue concluyente"), ("otra_categoria", "llegó a otra categoría")):
+        doc = _armar_decidida(motivo, [{"pregunta": "¿Es software?", "respuesta": "Sí"}])
+        arbol = next(s for s in doc["secciones"] if s["tipo"] == "arbol-decision-gamp")
+        just = next(p for p in arbol["preguntas"] if p["pregunta"] == "Justificación de la categoría")
+        assert "definida por el responsable de la validación" in just["respuesta"] and frase in just["respuesta"]
+        assert "A completar por el responsable" in just["respuesta"]
+        assert arbol["preguntas"][-1]["pregunta"] == "¿Conclusión?" and "decidida por el responsable" in arbol["preguntas"][-1]["respuesta"]
+        assert "no surge del árbol" in arbol["intro"] and "cuya categoría quedó decidida" not in arbol["intro"]
+
+
+def test_sin_preguntas_el_tipo_de_sistema_no_queda_en_raya():
+    doc = _armar_decidida()
+    desc = next(s for s in doc["secciones"] if s["titulo"] == "DESCRIPCIÓN DEL SISTEMA")
+    assert {"campo": "Tipo de Sistema", "valor": "A completar"} in desc["filas"]
+
+
+def test_arbol_concluyente_sigue_igual_que_antes():
+    doc = armar()["documento"]
+    arbol = next(s for s in doc["secciones"] if s["tipo"] == "arbol-decision-gamp")
+    assert "cuya categoría quedó decidida" in arbol["intro"] and all(p["pregunta"] != "Justificación de la categoría" for p in arbol["preguntas"])

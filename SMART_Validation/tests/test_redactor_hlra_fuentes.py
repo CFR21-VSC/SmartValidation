@@ -59,7 +59,8 @@ def test_faltantes_cerrados():
     m.con.execute("DELETE FROM agent_runs")
     _solo(m, "gampi_sin_corrida_aceptada")
     assert set(fh.FALTANTES) == {"descripcion_faltante", "categoria_sin_decidir", "categoria_fuera_de_matriz",
-                                 "sin_levantamiento_listo", "gampi_sin_corrida_aceptada", "hlra_existente"}
+                                 "sin_levantamiento_listo", "gampi_sin_corrida_aceptada", "gampi_sin_decidir",
+                                 "gampi_categoria_cambio", "hlra_existente"}
 
 
 def test_solo_items_sin_decidir_no_alcanza():
@@ -72,20 +73,78 @@ def test_solo_items_sin_decidir_no_alcanza():
     _solo(m, "sin_levantamiento_listo")
 
 
-def test_corrida_modificada_o_rechazada_no_sirve():
-    for decision in ("modificada", "rechazada", None):
-        m = mundo_hlra_ok()
-        m.con.execute("DELETE FROM agent_runs")
+def _sin_corridas(m):
+    m.con.execute("DELETE FROM agent_runs")
+    return m
+
+
+def test_corrida_rechazada_o_sin_decidir_no_sirve_y_dice_que_hay_que_decidir():
+    for decision in ("rechazada", None):
+        m = _sin_corridas(mundo_hlra_ok())
         m.gampi(decision=decision)
-        _solo(m, "gampi_sin_corrida_aceptada")
-    m = mundo_hlra_ok()
-    m.con.execute("DELETE FROM agent_runs")
-    m.gampi(categoria="5", final="5")             # aceptada pero de otra categoria que la vigente
-    _solo(m, "gampi_sin_corrida_aceptada")
-    m = mundo_hlra_ok()
-    m.con.execute("DELETE FROM agent_runs")
-    m.gampi(resultado="requiere_humano")
-    _solo(m, "gampi_sin_corrida_aceptada")
+        _solo(m, "gampi_sin_decidir")
+
+
+def test_la_categoria_cambiada_despues_de_la_decision_vuelve_a_faltar_con_su_codigo():
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(categoria="5", final="5")             # decidida (aceptada) pero de otra categoria que la vigente
+    _solo(m, "gampi_categoria_cambio")
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(decision="modificada", categoria="3", final="5")
+    _solo(m, "gampi_categoria_cambio")
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi()
+    assert reunir(m)["ok"] is True
+    m.categoria("GAMP 5")                          # se cambia a mano en la ficha despues de la decision
+    _solo(m, "gampi_categoria_cambio")
+
+
+def test_sin_ninguna_corrida_sigue_el_codigo_de_siempre():
+    _solo(_sin_corridas(mundo_hlra_ok()), "gampi_sin_corrida_aceptada")
+
+
+def test_abstencion_y_modificar_habilita_y_el_arbol_queda_como_decidido_por_la_persona():
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(decision="modificada", categoria=None, final="4", resultado="requiere_humano",
+            respuestas={"Q1": "software", "Q2": "config_basica", "Q3": "sin_dato"})
+    r = reunir(m)
+    assert r["ok"] is True, r["faltantes"]
+    a = r["paquete"]["arbol"]
+    assert a["decidida_por_persona"] is True and a["conclusion"] is None and a["motivo_arbol"] == "otra_categoria"
+    assert a["preguntas"]
+
+
+def test_abstencion_sin_conclusion_y_sin_respuestas_habilita_con_arbol_vacio():
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(decision="modificada", categoria=None, final="4", resultado="requiere_humano", respuestas={"Q1": "sin_dato"})
+    r = reunir(m)
+    assert r["ok"] is True
+    a = r["paquete"]["arbol"]
+    assert a["decidida_por_persona"] is True and a["conclusion"] is None and a["motivo_arbol"] == "sin_conclusion"
+
+
+def test_propuesta_distinta_y_modificar_habilita():
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(decision="modificada", categoria="3", final="4", respuestas={"Q1": "software", "Q2": "config_basica", "Q3": "sin_dato"})
+    r = reunir(m)
+    assert r["ok"] is True and r["paquete"]["arbol"]["decidida_por_persona"] is True and r["paquete"]["arbol"]["motivo_arbol"] == "otra_categoria"
+
+
+def test_aceptar_con_el_arbol_concluyente_sigue_como_hoy():
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(decision="modificada", categoria="4", final="4")        # la persona modifico pero final == lo que concluye el arbol
+    a = reunir(m)["paquete"]["arbol"]
+    assert a["decidida_por_persona"] is False and a["conclusion"] == "GAMP 4"
+    m = _sin_corridas(mundo_hlra_ok())
+    m.gampi(resultado="requiere_humano")                            # alerta que deriva a una persona, pero con la categoria decidida
+    assert reunir(m)["ok"] is True
+
+
+def test_el_motivo_de_la_decision_no_entra_al_paquete():
+    m = _sin_corridas(mundo_hlra_ok())
+    cid = m.gampi(decision="modificada", categoria=None, final="4", resultado="requiere_humano", respuestas={"Q1": "sin_dato"})
+    m.con.execute("UPDATE agent_runs SET decision_motivo = ? WHERE id = ?", ("MOTIVO-LIBRE-SECRETO de la persona", cid))
+    assert "MOTIVO-LIBRE-SECRETO" not in json.dumps(reunir(m)["paquete"], ensure_ascii=False)
 
 
 def test_no_exige_mapa_ni_urs_ni_vp():
@@ -107,15 +166,15 @@ def test_hlra_existente_bloquea_como_faltante():
     assert fh.reunir(mundo_hlra_ok().db, P, {"VP": {"secciones": []}})["ok"] is True
 
 
-def test_corrida_que_no_da_la_categoria_vigente_con_la_guia_de_hoy_no_sirve():
-    m = mundo_hlra_ok()
-    m.con.execute("DELETE FROM agent_runs")
+def test_corrida_aceptada_que_no_da_la_categoria_vigente_con_la_guia_de_hoy_queda_como_decidida_por_la_persona():
+    m = _sin_corridas(mundo_hlra_ok())
     m.gampi(categoria="4", respuestas={"Q1": "software", "Q2": "config_basica", "Q3": "sin_dato"})      # las respuestas dan 3, no 4
-    _solo(m, "gampi_sin_corrida_aceptada")
-    m = mundo_hlra_ok()
-    m.con.execute("DELETE FROM agent_runs")
+    r = reunir(m)
+    assert r["ok"] is True and r["paquete"]["arbol"]["decidida_por_persona"] is True
+    m = _sin_corridas(mundo_hlra_ok())
     m.gampi(categoria="4")           # control: las respuestas que dan 4
-    assert reunir(m)["ok"] is True
+    r = reunir(m)
+    assert r["ok"] is True and r["paquete"]["arbol"]["decidida_por_persona"] is False
 
 
 def test_la_ficha_del_hlra_trae_identificacion_proveedor_procesos_y_estado():

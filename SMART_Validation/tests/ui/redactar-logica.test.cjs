@@ -40,12 +40,18 @@ const UI = path.join(RAIZ, 'ui');
   });
   caso('cada faltante conocido tiene texto y uno desconocido o raro da el genérico, nunca el código', () => {
     for (const c of ['mapa_inexistente', 'mapa_sin_cerrar', 'sin_levantamiento_listo', 'sin_items_usa', 'categoria_sin_decidir', 'hlra_faltante', 'descripcion_faltante',
-      'categoria_fuera_de_matriz', 'gampi_sin_corrida_aceptada', 'hlra_existente']) {
+      'categoria_fuera_de_matriz', 'gampi_sin_corrida_aceptada', 'gampi_sin_decidir', 'gampi_categoria_cambio', 'hlra_existente']) {
       const t = L.textoFaltante(c, 'HLRA');
       assert.ok(t && t.length > 10 && !t.includes('_'), c);
     }
     for (const c of ['codigo_inventado', '<img src=x onerror=1>', '__proto__', undefined, 7]) {
       const t = L.textoFaltante(c, 'HLRA'); assert.ok(t.length > 10 && !t.includes('codigo_inventado') && !t.includes('<')); }
+  });
+  caso('los tres faltantes de Gampi dicen cosas distintas y ninguno manda a aceptar lo imposible', () => {
+    const t = ['gampi_sin_corrida_aceptada', 'gampi_sin_decidir', 'gampi_categoria_cambio'].map((c) => L.textoFaltante(c, 'HLRA'));
+    assert.strictEqual(new Set(t).size, 3);
+    assert.ok(/Corré Gampi/.test(t[0]) && /sin decidir/.test(t[1]) && /se cambió/.test(t[2]));
+    assert.ok(t.every((x) => /Modificar|Aceptar/.test(x)));
   });
   caso('un faltante que ninguna fila conoce suma una fila propia', () => {
     const f = L.filasRequisitos({ faltantes: ['codigo_nuevo'], consentimiento: { vigente: true }, documento: {} }, 'HLRA');
