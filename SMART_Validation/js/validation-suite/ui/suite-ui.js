@@ -1023,8 +1023,14 @@
         if (secciones.length === 0) {
             html.push('<div class="vs-sidebar-empty" style="padding: 14px; font-size: 11px;">Sin secciones</div>');
         } else {
+            // El numero del mapa es el que el renderer le da a la seccion en el PDF (mismo contador): las subsecciones y las tablas sin
+            // titulo no consumen numero. Antes era la posicion en la lista, y el mapa saltaba (tras 5.1, 5.2, 5.3 seguia el 9 y no el 6).
+            const _VS = global.ValidationSuite;
+            const numerador = (_VS && _VS.shared && _VS.shared.createSectionNumberer) ? _VS.shared.createSectionNumberer() : null;
             secciones.forEach((sec, idx) => {
-                const num = sec.numero != null ? sec.numero : (idx + 1);
+                // 'tabla-firmas-final' es un tipo retirado: el renderer lo descarta antes de numerar (salvo el AEX)
+                const sinNumerar = !!(sec && sec.tipo === 'tabla-firmas-final' && data.type !== 'AEX');
+                const num = sinNumerar ? null : (numerador ? numerador(sec) : (sec.numero != null ? sec.numero : (idx + 1)));
                 const titulo = sec.titulo || `(${sec.tipo || 'sin tipo'})`;
                 const tipo = (sec.tipo || '').replace('-', ' ');
                 let searchKey;
