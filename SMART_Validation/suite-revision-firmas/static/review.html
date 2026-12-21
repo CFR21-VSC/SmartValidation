@@ -200,6 +200,19 @@
        a propósito, igual que en el original.
        ============================================================ */
     .vs-visual-editor {
+        /* Tokens de color que el editor de Alfa lee con var(--sv-*) (ui/tokens.css de Alfa). Omega
+           no carga ese archivo: sin estos valores los distintivos y las cifras quedarian sin color.
+           Mismos valores que Alfa, fijos como el resto de la hoja. */
+        --sv-marino: #0b2341;
+        --sv-marino-2: #17365e;
+        --sv-dorado: #c8921a;
+        --sv-superficie: #ffffff;
+        --sv-texto: #0b2341;
+        --sv-bien: #17623c;
+        --sv-bien-fondo: #e3f3ea;
+        --sv-atencion: #7a4f00;
+        --sv-error: #a3321f;
+        --sv-neutro: #3d4c63;
         --vsc-azul: #0B2341;
         --vsc-gris: #8a94a3;
         --vsc-gris-claro: #e3e6ea;
@@ -1314,7 +1327,7 @@ let visualEditorScriptLoading = null;
 function ensureVisualEditorLoaded() {
     if (visualEditorScriptLoaded) return Promise.resolve();
     if (visualEditorScriptLoading) return visualEditorScriptLoading;
-    visualEditorScriptLoading = loadScript('js/validation-suite/ui/visual-editor.js').then(() => {
+    visualEditorScriptLoading = loadScript('js/validation-suite/ui/visual-editor.js?v=20261221a').then(() => {
         visualEditorScriptLoaded = true;
     });
     return visualEditorScriptLoading;
@@ -1758,7 +1771,7 @@ async function ensurePdfLibsLoaded() {
         'js/validation-suite/templates/ipq.js',
         'js/validation-suite/templates/ncr.js',
         'js/validation-suite/templates/vsr.js',
-        'js/validation-suite/templates/aex.js',
+        'js/validation-suite/templates/aex.js?v=20261221a',
         'js/validation-suite/templates/evra.js',
         'js/validation-suite/templates/evprot.js',
         'js/validation-suite/templates/evir.js',

@@ -81,6 +81,24 @@
         return txt.trim();
     }
 
+    // Escribe out[key] solo si el valor del formulario difiere de lo que el documento ya tenia (un campo ausente equivale a '').
+    // Asi abrir y volcar sin tocar nada no agrega campos vacios ni reescribe valores que no eran texto (listas, numeros).
+    function _textoDe(v) { return v === undefined || v === null ? '' : (Array.isArray(v) ? v.join(',') : String(v)); }
+    function setIfChanged(out, key, value) {
+        if (_textoDe(out[key]) !== value) out[key] = value;
+    }
+
+    // Igual que setIfChanged para texto multilinea: el editor lo lee recortado y con saltos normalizados,
+    // asi que se compara contra el original con el mismo criterio.
+    function setIfChangedMultiline(out, key, value) {
+        if (_textoDe(out[key]).split(String.fromCharCode(13)).join('').trim() !== value) out[key] = value;
+    }
+    // Un campo que el documento ya tenia y el usuario vacio se conserva con valor vacio (no se elimina la clave).
+    function setTextoOpcional(obj, key, value) {
+        if (value) obj[key] = value;
+        else if (Object.prototype.hasOwnProperty.call(obj, key)) obj[key] = '';
+    }
+
     function makeAddBtn(label, onClick) {
         return el('button', {
             className: 've-mini-btn',
@@ -295,7 +313,7 @@
         const bar = el('div', { className: 've-section-approval-bar' });
 
         // Badge "APROBADA" (visible solo cuando approved)
-        const badge = el('span', { className: 've-section-approved-badge', text: '🔒 APROBADA' });
+        const badge = el('span', { className: 've-section-approved-badge', text: 'APROBADA' });
         if (sec.approvedAt) {
             const ts = new Date(sec.approvedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
             badge.title = 'Aprobado: ' + ts + (sec.approvedBy ? ' por ' + sec.approvedBy : '');
@@ -305,7 +323,7 @@
         // Botón aprobar / reabrir
         const btn = el('button', { attrs: { type: 'button' } });
         btn.className = sec.approved ? 'btn-reopen-section' : 'btn-approve-section';
-        btn.textContent = sec.approved ? '🔓 Reabrir sección' : '✓ Aprobar sección';
+        btn.textContent = sec.approved ? 'Reabrir sección' : '✓ Aprobar sección';
 
         btn.addEventListener('click', function () {
             // Leer el estado actual desde _rawSection (fuente de verdad)
@@ -328,10 +346,10 @@
                 wrap._rawSection.approvedBy  = userName || 'Usuario';
                 wrap._rawSection.reopenReason = null;
 
-                badge.textContent = '🔒 APROBADA';
+                badge.textContent = 'APROBADA';
                 badge.title = 'Aprobado: ' + new Date(now).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + ' por ' + (userName || 'Usuario');
                 btn.className = 'btn-reopen-section';
-                btn.textContent = '🔓 Reabrir sección';
+                btn.textContent = 'Reabrir sección';
                 _applySectionApprovedState(wrap, true);
             } else {
                 // --- REABRIR ---
@@ -347,7 +365,7 @@
                 wrap._rawSection.approvedBy   = null;
                 wrap._rawSection.reopenReason = reason.trim();
 
-                badge.textContent = '🔒 APROBADA';
+                badge.textContent = 'APROBADA';
                 badge.title = '';
                 btn.className = 'btn-approve-section';
                 btn.textContent = '✓ Aprobar sección';
@@ -475,6 +493,7 @@
 
     function renderBloque(b) {
         const block = el('div', { className: 've-bloque' });
+        block._rawBloque = b;   // el bloque original: conserva los campos que el editor no muestra
         block.appendChild(el('div', {
             className: 've-bloque-subtitulo',
             contentEditable: true,
@@ -688,9 +707,9 @@
         // y formato legacy: campos[].{label, value}
         let filas;
         if (Array.isArray(sec.filas) && sec.filas.length > 0 && sec.filas[0].campo !== undefined) {
-            filas = sec.filas.map(f => ({ label: f.campo || '', value: f.valor != null ? f.valor : '' }));
+            filas = sec.filas.map(f => ({ label: f.campo || '', value: f.valor != null ? f.valor : '', raw: f }));
         } else if (Array.isArray(sec.campos)) {
-            filas = sec.campos.map(c => ({ label: c.label || '', value: c.value != null ? c.value : '' }));
+            filas = sec.campos.map(c => ({ label: c.label || '', value: c.value != null ? c.value : '', raw: c }));
         } else {
             filas = [];
         }
@@ -702,6 +721,7 @@
 
     function renderInfoCampo(c) {
         const row = el('div', { className: 've-info-row' });
+        row._rawFila = c.raw || null;   // la fila original: conserva boldValor, colorValor y todo lo que el editor no muestra
         row.appendChild(el('input', { className: 've-info-key', attrs: { type: 'text', value: c.label || '', placeholder: 'Etiqueta' } }));
         row.appendChild(el('span', { className: 've-info-sep', text: ':' }));
         row.appendChild(el('input', { className: 've-info-value', attrs: { type: 'text', value: c.value != null ? c.value : '', placeholder: 'Valor' } }));
@@ -818,18 +838,18 @@
     function _tcNivelInfo(tc) {
         if (tc && tc.nivel) {
             var s = String(tc.nivel).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-            if (s.indexOf('CRITIC') >= 0) return { nivel: 'CRÍTICO', color: '#7B1F1F', verif: 'Exhaustiva' };
-            if (s.indexOf('ALTO') >= 0) return { nivel: 'ALTO', color: '#C0392B', verif: 'Exhaustiva' };
-            if (s.indexOf('MEDIO') >= 0) return { nivel: 'MEDIO', color: '#E67E22', verif: 'Estándar' };
-            if (s.indexOf('BAJO') >= 0) return { nivel: 'BAJO', color: '#27AE60', verif: 'Básica' };
+            if (s.indexOf('CRITIC') >= 0) return { nivel: 'CRÍTICO', color: 'var(--sv-error)', verif: 'Exhaustiva' };
+            if (s.indexOf('ALTO') >= 0) return { nivel: 'ALTO', color: 'var(--sv-error)', verif: 'Exhaustiva' };
+            if (s.indexOf('MEDIO') >= 0) return { nivel: 'MEDIO', color: 'var(--sv-atencion)', verif: 'Estándar' };
+            if (s.indexOf('BAJO') >= 0) return { nivel: 'BAJO', color: 'var(--sv-bien)', verif: 'Básica' };
         }
         // Sin nivel declarado: el nivel sale del indice (raScore) con VS.riskScale y la escala que declara
         // el documento (_escalaRiesgoDoc, se fija en render()). Los cortes no estan aca.
         var n = parseInt(tc && tc.raScore, 10);
         var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
         var nivel = (!isNaN(n) && n >= 1 && rs) ? rs.nivelIra(n, _escalaRiesgoDoc) : null;
-        if (!nivel) return { nivel: '—', color: '#717D8A', verif: '—' };
-        return { nivel: nivel, color: _COLOR_NIVEL_HEX[nivel], verif: { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' }[nivel] };
+        if (!nivel) return { nivel: '—', color: 'var(--sv-neutro)', verif: '—' };
+        return { nivel: nivel, color: _COLOR_NIVEL_VAR[nivel], verif: { BAJO: 'Básica', MEDIO: 'Estándar', ALTO: 'Exhaustiva' }[nivel] };
     }
 
     function _tcMetaRow(label, value, color) {
@@ -1053,15 +1073,15 @@
             const exec = card.querySelector('.ve-tc-ejecucion');
             if (exec) {
                 const sel = exec.querySelector('[data-field="estado"]');
-                if (sel) base.estado = sel.value;
+                if (sel && sel.value !== String(base.estado || 'PENDIENTE').toUpperCase()) base.estado = sel.value;
+                // Cada caja se compara contra lo que el TC tenia: igual = no se toca (ni se agrega si no existia),
+                // distinto = se guarda lo que hay en pantalla, incluido el vacio (el usuario borro el contenido).
                 const rr = exec.querySelector('[data-field="resultadoReal"]');
-                if (rr) { const v = readEditableMultiline(rr); if (v) base.resultadoReal = v; }
-                const co = exec.querySelector('[data-field="criterioObservado"]');
-                if (co && co.value) base.criterioObservado = co.value;
-                const exe = exec.querySelector('[data-field="ejecutor"]');
-                if (exe && exe.value) base.ejecutor = exe.value;
-                const fecha = exec.querySelector('[data-field="fechaEjecucion"]');
-                if (fecha && fecha.value) base.fechaEjecucion = fecha.value;
+                if (rr) setIfChangedMultiline(base, 'resultadoReal', readEditableMultiline(rr));
+                ['criterioObservado', 'ejecutor', 'fechaEjecucion'].forEach(k => {
+                    const inp = exec.querySelector('[data-field="' + k + '"]');
+                    if (inp) setIfChanged(base, k, inp.value);
+                });
             }
             newTcs.push(base);
         });
@@ -1122,7 +1142,7 @@
         sel.dataset.field = 'decision';
         const cur = String(sec.decision || 'PENDIENTE').toUpperCase();
         [
-            { val: 'APROBADO',                   label: '✔ SISTEMA VALIDADO Y AUTORIZADO' },
+            { val: 'APROBADO',                   label: 'SISTEMA VALIDADO Y AUTORIZADO' },
             { val: 'APROBADO CON CONDICIONES',    label: '⚠ SISTEMA VALIDADO CON CONDICIONES' },
             { val: 'PENDIENTE',                   label: '◌ PENDIENTE / EN CURSO' },
             { val: 'RECHAZADO',                   label: '✖ VALIDACIÓN NO COMPLETADA' }
@@ -1136,6 +1156,7 @@
             }
             sel.appendChild(o);
         });
+        sel.dataset.initial = sel.value;   // la decision que se muestra al abrir: si no cambia, no se reescribe
         decRow.appendChild(sel);
         body.appendChild(decRow);
 
@@ -1162,11 +1183,11 @@
 
     function serializeVsrDecisionBody(out, secEl) {
         const sel = secEl.querySelector('[data-field="decision"]');
-        if (sel) out.decision = sel.value;
+        if (sel && sel.value !== sel.dataset.initial) out.decision = sel.value;
         const tf = secEl.querySelector('[data-field="textoFormal"]');
-        if (tf) { const v = readEditableMultiline(tf); if (v) out.textoFormal = v; else delete out.textoFormal; }
+        if (tf) { const v = readEditableMultiline(tf); if (v !== _textoDe(out.textoFormal).trim()) setTextoOpcional(out, 'textoFormal', v); }
         const val = secEl.querySelector('[data-field="validez"]');
-        if (val) { if (val.value) out.validez = val.value; else delete out.validez; }
+        if (val && val.value !== _textoDe(out.validez)) setTextoOpcional(out, 'validez', val.value);
     }
 
     // Calcula anchos porcentuales para columnas de tablas dinámicas según nombre/clave camelCase
@@ -1240,15 +1261,15 @@
     // BAJO/MEDIO/ALTO — misma funcion y colores que templates/ra.js (VS.riskScale), para que
     // el editor visual y el PDF final coincidan al mostrar un mismo puntaje.
     // Los umbrales NO estan aca: salen de VS.riskScale (templates/ra.js), segun la escala que
-    // declara el documento (document.escalaRiesgo, sin campo = v1). _escalaRiesgoDoc se fija en render().
+    // declara el RA (document.escalaRiesgo, sin campo = v1). _escalaRiesgoDoc se fija en render().
     var _escalaRiesgoDoc = 'v1';
     var _docActual = null;   // documento que se esta mostrando (se fija en render())
-    var _COLOR_NIVEL_HEX = { BAJO: '#27AE60', MEDIO: '#E67E22', ALTO: '#C0392B' };
+    var _COLOR_NIVEL_VAR = { BAJO: 'var(--sv-bien)', MEDIO: 'var(--sv-atencion)', ALTO: 'var(--sv-error)' };
     function _nivelRiesgo(score, s) {
         var rs = global.ValidationSuite && global.ValidationSuite.riskScale;
         var nivel = rs ? rs.nivelDeIndice(score, _escalaRiesgoDoc, s) : null;
-        if (!nivel) return { nivel: '—', color: '#717D8A' };
-        return { nivel: nivel, color: _COLOR_NIVEL_HEX[nivel] };
+        if (!nivel) return { nivel: '—', color: 'var(--sv-neutro)' };
+        return { nivel: nivel, color: _COLOR_NIVEL_VAR[nivel] };
     }
 
     // Matriz FMEA (tabla-fmea) -- columnas fijas y conocidas (no inferidas como en
@@ -1420,9 +1441,9 @@
     function renderDiagramaArquitecturaBody(sec, body) {
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var capas = Array.isArray(sec.capas) ? sec.capas : [];
-        var COLORS = { primary: '#0B2341', secondary: '#1a56a0', accent: '#C8921A' };
+        var COLORS = { primary: 'var(--sv-marino)', secondary: 'var(--sv-marino-2)', accent: 'var(--sv-dorado)' };
         capas.forEach(function (c, i) {
-            var color = COLORS[c.color] || c.color || '#717D8A';
+            var color = COLORS[c.color] || c.color || 'var(--sv-neutro)';
             var box = el('div', { className: 've-capa-box' });
             var head = el('div', { className: 've-capa-head', attrs: { style: 'background:' + color + ';' } });
             head.appendChild(el('span', { text: c.nombre || '', attrs: { style: 'font-weight:700;' } }));
@@ -1486,14 +1507,14 @@
             });
         }
         var row = el('div', { className: 've-rai-row' });
-        var left = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--vsc-azul);color:#fff;' } });
-        if (sec.labelCalculo) left.appendChild(el('div', { className: 've-escala-titulo', text: sec.labelCalculo, attrs: { style: 'color:#fff;' } }));
+        var left = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--vsc-azul);color:var(--sv-superficie);' } });
+        if (sec.labelCalculo) left.appendChild(el('div', { className: 've-escala-titulo', text: sec.labelCalculo, attrs: { style: 'color:var(--sv-superficie);' } }));
         left.appendChild(el('div', { text: sec.calculo || '', attrs: { style: 'font-size:15px;font-weight:700;' } }));
         row.appendChild(left);
-        var right = el('div', { className: 've-rai-box', attrs: { style: 'background:#EAF7EE;' } });
+        var right = el('div', { className: 've-rai-box', attrs: { style: 'background:var(--sv-bien-fondo);' } });
         right.appendChild(el('div', { className: 've-escala-titulo', text: 'NIVEL DE RIESGO' }));
         right.appendChild(el('div', { text: sec.nivel || '', attrs: { style: 'font-size:16px;font-weight:700;color:' + _nivelColor(sec.nivel) + ';' } }));
-        if (sec.rangos) right.appendChild(el('div', { text: sec.rangos, attrs: { style: 'font-size:11px;font-style:italic;color:#666;margin-top:4px;' } }));
+        if (sec.rangos) right.appendChild(el('div', { text: sec.rangos, attrs: { style: 'font-size:11px;font-style:italic;color:var(--sv-texto);margin-top:4px;' } }));
         row.appendChild(right);
         body.appendChild(row);
         _readOnlyNote(body);
@@ -1525,14 +1546,14 @@
         { resultado: 'NO PASA', color: 'fail', significado: 'No cumplió el criterio de aceptación.', impacto: 'Alto.', accion: 'Abrir NCR, definir CAPA.' },
         { resultado: 'NO APLICA', color: 'neutral', significado: 'El test case no aplica al contexto de ejecución.', impacto: 'Ninguno.', accion: 'Justificar y documentar.' },
     ];
-    var _DECISIONES_TC_COLORS = { pass: '#27AE60', passObs: '#E67E22', fail: '#C0392B', neutral: '#717D8A' };
+    var _DECISIONES_TC_COLORS = { pass: 'var(--sv-bien)', passObs: 'var(--sv-atencion)', fail: 'var(--sv-error)', neutral: 'var(--sv-neutro)' };
     function renderTablaDecisionesTcBody(sec, body) {
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var tieneFilas = Array.isArray(sec.filas) && sec.filas.length;
         var filas = tieneFilas ? sec.filas : _DECISIONES_TC_DEFAULT;
         if (!tieneFilas) body.appendChild(el('div', { className: 've-smart-note', text: 'No hay filas propias en el JSON -- se muestra la tabla de referencia estándar (la misma que usa el PDF por default).' }));
         var cols = [
-            { key: 'resultado', label: 'Resultado', width: 22, render: function (f) { return _badgeSpan(f.resultado, _DECISIONES_TC_COLORS[f.color] || '#717D8A'); } },
+            { key: 'resultado', label: 'Resultado', width: 22, render: function (f) { return _badgeSpan(f.resultado, _DECISIONES_TC_COLORS[f.color] || 'var(--sv-neutro)'); } },
             { key: 'significado', label: 'Significado', width: 34 }, { key: 'impacto', label: 'Impacto', width: 22 }, { key: 'accion', label: 'Acción', width: 22 },
         ];
         body.appendChild(_buildSmartTable(cols, filas));
@@ -1547,8 +1568,8 @@
         fases.forEach(function (f) {
             var cell = el('div', { className: 've-cronologia-cell' });
             cell.appendChild(el('div', { text: f.codigo || '', attrs: { style: 'font-size:16px;font-weight:700;color:var(--vsc-azul);' } }));
-            if (f.label) cell.appendChild(el('div', { text: f.label, attrs: { style: 'font-size:11px;color:#666;' } }));
-            if (f.cierre) cell.appendChild(el('div', { text: f.cierre, attrs: { style: 'font-size:11px;color:#666;' } }));
+            if (f.label) cell.appendChild(el('div', { text: f.label, attrs: { style: 'font-size:11px;color:var(--sv-texto);' } }));
+            if (f.cierre) cell.appendChild(el('div', { text: f.cierre, attrs: { style: 'font-size:11px;color:var(--sv-texto);' } }));
             if (f.estado) cell.appendChild(_badgeSpan(f.estado, _estadoColor(f.estado)));
             row.appendChild(cell);
         });
@@ -1563,9 +1584,9 @@
         var cerradas = h.filter(function (x) { return /CERR/.test(String(x.estado || '').toUpperCase()); }).length;
         var criticas = h.filter(function (x) { return /CRITIC/.test(String(x.criticidad || '').toUpperCase()); }).length;
         body.appendChild(_kpiGrid([
-            { label: 'Total', value: h.length }, { label: 'Cerradas', value: cerradas, color: '#27AE60' },
-            { label: 'Abiertas', value: h.length - cerradas, color: (h.length - cerradas) ? '#C0392B' : '#27AE60' },
-            { label: 'Críticas', value: criticas, color: criticas ? '#C0392B' : '#27AE60' },
+            { label: 'Total', value: h.length }, { label: 'Cerradas', value: cerradas, color: 'var(--sv-bien)' },
+            { label: 'Abiertas', value: h.length - cerradas, color: (h.length - cerradas) ? 'var(--sv-error)' : 'var(--sv-bien)' },
+            { label: 'Críticas', value: criticas, color: criticas ? 'var(--sv-error)' : 'var(--sv-bien)' },
         ]));
         var cols = [
             { key: 'id', label: 'NC-ID', width: 8 }, { key: 'criticidad', label: 'Criticidad', width: 10, render: function (x) { return x.criticidad ? _badgeSpan(x.criticidad, _nivelColor(x.criticidad)) : ''; } },
@@ -1610,7 +1631,7 @@
             { key: 'desc', label: 'Descripción / Procedimiento', width: 30, render: function (t) {
                 var wrap = el('div');
                 if (t.descripcion) wrap.appendChild(el('div', { text: t.descripcion, attrs: { style: 'font-weight:700;margin-bottom:3px;' } }));
-                if (t.procedimiento) wrap.appendChild(el('div', { text: t.procedimiento, attrs: { style: 'white-space:pre-wrap;color:#666;' } }));
+                if (t.procedimiento) wrap.appendChild(el('div', { text: t.procedimiento, attrs: { style: 'white-space:pre-wrap;color:var(--sv-texto);' } }));
                 return wrap;
             } },
             { key: 'entradas', label: 'Entradas', width: 13 }, { key: 'resultadoEsperado', label: 'Resultado esperado', width: 17 },
@@ -1699,10 +1720,10 @@
     // pero a partir de la etiqueta ya calculada (varios tipos la traen hecha, no el score).
     function _nivelColor(nivel) {
         var s = String(nivel || '').toUpperCase();
-        if (s.indexOf('ALTO') >= 0 || s.indexOf('CRITIC') >= 0) return '#C0392B';
-        if (s.indexOf('MEDIO') >= 0 || s.indexOf('MAYOR') >= 0) return '#E67E22';
-        if (s.indexOf('BAJO') >= 0 || s.indexOf('MENOR') >= 0) return '#27AE60';
-        return '#717D8A';
+        if (s.indexOf('ALTO') >= 0 || s.indexOf('CRITIC') >= 0) return 'var(--sv-error)';
+        if (s.indexOf('MEDIO') >= 0 || s.indexOf('MAYOR') >= 0) return 'var(--sv-atencion)';
+        if (s.indexOf('BAJO') >= 0 || s.indexOf('MENOR') >= 0) return 'var(--sv-bien)';
+        return 'var(--sv-neutro)';
     }
 
     // Color genérico por estado/decisión -- heurística por regex, cubre los vocabularios
@@ -1718,11 +1739,11 @@
         // negación genérico (es neutral, no una falla) y ANTES del de PEND/APLIC (que matchea
         // "APLIC" suelto).
         var s = String(v || '').toUpperCase();
-        if (/\bN\/A\b|NO\s+APLICA/.test(s)) return '#717D8A';
-        if (/OBSERVA|\bOBS\b|MEDIO|EN\s*CURSO|\bCURSO\b|PENDIENTE/.test(s)) return '#E67E22';
-        if (/\bNO\s+(APROB\w*|PASA\w*|CUMPL\w*|VALID\w*)|\bFALL\w*|\bFAIL\b|ABIERT\w*|CRITIC\w*|RECHAZ\w*/.test(s)) return '#C0392B';
-        if (/\bPASA\b|\bPASS\b|APROB\w*|CERR\w*|CUMPL\w*|VERIF\w*|VALID\w*/.test(s)) return '#27AE60';
-        return '#717D8A';
+        if (/\bN\/A\b|NO\s+APLICA/.test(s)) return 'var(--sv-neutro)';
+        if (/OBSERVA|\bOBS\b|MEDIO|EN\s*CURSO|\bCURSO\b|PENDIENTE/.test(s)) return 'var(--sv-atencion)';
+        if (/\bNO\s+(APROB\w*|PASA\w*|CUMPL\w*|VALID\w*)|\bFALL\w*|\bFAIL\b|ABIERT\w*|CRITIC\w*|RECHAZ\w*/.test(s)) return 'var(--sv-error)';
+        if (/\bPASA\b|\bPASS\b|APROB\w*|CERR\w*|CUMPL\w*|VERIF\w*|VALID\w*/.test(s)) return 'var(--sv-bien)';
+        return 'var(--sv-neutro)';
     }
 
     function _badgeSpan(text, color) {
@@ -1847,16 +1868,16 @@
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var k = sec.kpis || {};
         var fila1 = [
-            ['TCs Ejecutados', k.totalTcsEjecutados], ['PASS', k.pass, '#27AE60'], ['FAIL', k.fail, '#C0392B'],
-            ['OBS', k.obs, '#E67E22'], ['N/A', k.na], ['Cobertura', k.cobertura != null ? k.cobertura + '%' : null],
+            ['TCs Ejecutados', k.totalTcsEjecutados], ['PASS', k.pass, 'var(--sv-bien)'], ['FAIL', k.fail, 'var(--sv-error)'],
+            ['OBS', k.obs, 'var(--sv-atencion)'], ['N/A', k.na], ['Cobertura', k.cobertura != null ? k.cobertura + '%' : null],
         ].filter(function (r) { return r[1] != null; }).map(function (r) { return { label: r[0], value: r[1], color: r[2] }; });
         if (fila1.length) body.appendChild(_kpiGrid(fila1));
         var fila2 = [
-            ['Negativos', k.negativos], ['Negativos FAIL', k.negativosFail, k.negativosFail ? '#C0392B' : null],
-            ['Críticas abiertas', k.criticasAbiertas, k.criticasAbiertas ? '#C0392B' : '#27AE60'],
+            ['Negativos', k.negativos], ['Negativos FAIL', k.negativosFail, k.negativosFail ? 'var(--sv-error)' : null],
+            ['Críticas abiertas', k.criticasAbiertas, k.criticasAbiertas ? 'var(--sv-error)' : 'var(--sv-bien)'],
             ['Estado global', k.estadoGlobal, k.estadoGlobal ? _estadoColor(k.estadoGlobal) : null],
             ['Hallazgos', k.hallazgosTotal], ['Hallazgos cerrados', k.hallazgosCerrados],
-            ['Hallazgos abiertos', k.hallazgosAbiertos, k.hallazgosAbiertos ? '#C0392B' : '#27AE60'],
+            ['Hallazgos abiertos', k.hallazgosAbiertos, k.hallazgosAbiertos ? 'var(--sv-error)' : 'var(--sv-bien)'],
         ].filter(function (r) { return r[1] != null; }).map(function (r) { return { label: r[0], value: r[1], color: r[2] }; });
         if (fila2.length) body.appendChild(_kpiGrid(fila2));
         if (sec.fundamento) body.appendChild(el('div', { className: 've-smart-intro', text: sec.fundamento, attrs: { style: 'margin-top:10px;' } }));
@@ -1955,8 +1976,57 @@
             { key: 'descripcion', label: 'Descripción', width: 38 }, { key: 'fechaApertura', label: 'F. Apertura', width: 12 },
         ];
         body.appendChild(_buildSmartTable(cols, sec.hallazgos, 'Sin hallazgos registrados.'));
+        // Limitación aceptada: lo único editable de esta sección (el resto se edita en modo JSON)
+        var hs = Array.isArray(sec.hallazgos) ? sec.hallazgos : [];
+        if (hs.length) {
+            body.appendChild(el('div', { className: 've-escala-titulo', text: 'Limitación aceptada (para el dictamen del informe)' }));
+            body.appendChild(el('div', { className: 've-smart-note', text: 'Marcala solo si el problema no se puede corregir y se acepta con una justificación. El informe de pruebas la cuenta como aceptada únicamente si el hallazgo está cerrado y la justificación no está vacía.' }));
+            hs.forEach(function (h, i) { body.appendChild(_ncrLimitacionCard(h, i)); });
+        }
         body.appendChild(_buildFirmasTable(sec));
         _readOnlyNote(body);
+    }
+
+    function _ncrLimitacionCard(h, i) {
+        var card = el('div', { className: 've-ncr-card', dataset: { ncrLimIdx: String(i) } });
+        var chk = el('input', { attrs: { type: 'checkbox', 'data-ncr-lim': 'si' } });
+        chk.checked = !!(h && h.limitacionAceptada === true);
+        var etiqueta = el('label', { className: 've-ncr-card-title', attrs: { style: 'display:flex;gap:8px;align-items:center;cursor:pointer;' } }, [
+            chk, el('span', { text: ((h && h.id) || 'Hallazgo ' + (i + 1)) + ': limitación aceptada' })
+        ]);
+        card.appendChild(etiqueta);
+        var campos = el('div', { attrs: { style: 'display:' + (chk.checked ? 'block' : 'none') + ';margin-top:6px;' } });
+        var just = el('textarea', { attrs: { rows: '2', maxlength: '2000', 'data-ncr-lim': 'justificacion', placeholder: 'Justificación (obligatoria): por qué no se puede corregir y por qué se acepta', style: 'width:100%;box-sizing:border-box;' } });
+        just.value = (h && h.justificacionLimitacion) || '';
+        var ctrl = el('textarea', { attrs: { rows: '2', maxlength: '2000', 'data-ncr-lim': 'control', placeholder: 'Control compensatorio (opcional): qué se hace para cubrir el riesgo', style: 'width:100%;box-sizing:border-box;margin-top:6px;' } });
+        ctrl.value = (h && h.controlCompensatorio) || '';
+        campos.appendChild(just);
+        campos.appendChild(ctrl);
+        card.appendChild(campos);
+        chk.addEventListener('change', function () { campos.style.display = chk.checked ? 'block' : 'none'; });
+        return card;
+    }
+
+    // Vuelca la limitación aceptada de cada hallazgo. Un hallazgo que no se tocó queda exactamente como estaba.
+    function serializeNcrRegistroBody(out, secEl) {
+        if (!Array.isArray(out.hallazgos)) return;
+        secEl.querySelectorAll('[data-ncr-lim-idx]').forEach(function (card) {
+            var h = out.hallazgos[Number(card.dataset.ncrLimIdx)];
+            if (!h || typeof h !== 'object') return;
+            var si = card.querySelector('[data-ncr-lim="si"]').checked;
+            var just = card.querySelector('[data-ncr-lim="justificacion"]').value.trim();
+            var ctrl = card.querySelector('[data-ncr-lim="control"]').value.trim();
+            var era = h.limitacionAceptada === true;
+            if (si) {
+                h.limitacionAceptada = true;
+                if (just || h.justificacionLimitacion != null) h.justificacionLimitacion = just;
+                if (ctrl) h.controlCompensatorio = ctrl; else if (h.controlCompensatorio != null) h.controlCompensatorio = '';
+            } else if (era) {
+                h.limitacionAceptada = false;
+                delete h.justificacionLimitacion;
+                delete h.controlCompensatorio;
+            }
+        });
     }
 
     function renderNcrAnalisisCausaBody(sec, body) {
@@ -1985,7 +2055,7 @@
                 var flagsRow = el('div', { className: 've-ncr-flags' });
                 flags.forEach(function (f) {
                     var text = f[2] ? (f[0] + ': ' + (f[1] ? 'Sí' : 'No')) : (f[0] + ': ' + f[1]);
-                    var color = f[2] ? (f[1] ? '#C0392B' : '#27AE60') : '#717D8A';
+                    var color = f[2] ? (f[1] ? 'var(--sv-error)' : 'var(--sv-bien)') : 'var(--sv-neutro)';
                     flagsRow.appendChild(_badgeSpan(text, color));
                 });
                 card.appendChild(flagsRow);
@@ -2027,12 +2097,12 @@
         if (sec.intro) body.appendChild(el('div', { className: 've-smart-intro', text: sec.intro }));
         var r = sec.resumen || {};
         var items = [
-            ['Total NCs', r.totalNcs], ['NCs Cerradas', r.ncCerradas, '#27AE60'], ['NCs Abiertas', r.ncAbiertas, r.ncAbiertas ? '#C0392B' : '#27AE60'],
+            ['Total NCs', r.totalNcs], ['NCs Cerradas', r.ncCerradas, 'var(--sv-bien)'], ['NCs Abiertas', r.ncAbiertas, r.ncAbiertas ? 'var(--sv-error)' : 'var(--sv-bien)'],
             ['NCs Críticas', r.ncCriticas], ['Críticas cerradas', r.criticasCerradas], ['Días prom. cierre', r.diasPromedioCierre],
         ].filter(function (x) { return x[1] != null; }).map(function (x) { return { label: x[0], value: x[1], color: x[2] }; });
         if (items.length) body.appendChild(_kpiGrid(items));
         if (r.factorSistemico != null) {
-            body.appendChild(_badgeSpan('Factor sistémico: ' + (r.factorSistemico ? 'Sí' : 'No'), r.factorSistemico ? '#E67E22' : '#27AE60'));
+            body.appendChild(_badgeSpan('Factor sistémico: ' + (r.factorSistemico ? 'Sí' : 'No'), r.factorSistemico ? 'var(--sv-atencion)' : 'var(--sv-bien)'));
         }
         if (r.decisionFinal) {
             var color = _estadoColor(r.decisionFinal);
@@ -2102,7 +2172,7 @@
         ];
         body.appendChild(_buildSmartTable(cols, rows));
         var estado = tot.FAIL > 0 ? (fase + ' NO APROBADA') : (tot.OBS > 0 ? (fase + ' APROBADA CON OBSERVACIONES') : (fase + ' APROBADA'));
-        var color = tot.FAIL > 0 ? '#C0392B' : (tot.OBS > 0 ? '#E67E22' : '#27AE60');
+        var color = tot.FAIL > 0 ? 'var(--sv-error)' : (tot.OBS > 0 ? 'var(--sv-atencion)' : 'var(--sv-bien)');
         var box = el('div', { className: 've-decision-box', attrs: { style: 'border-color:' + color + ';color:' + color + ';margin-top:10px;' } });
         box.appendChild(el('div', { className: 've-decision-text', text: estado }));
         body.appendChild(box);
@@ -2191,13 +2261,18 @@
     function serializeHeader(data, container) {
         const titleEl = container.querySelector('.ve-doc-title');
         if (titleEl) {
-            data.document = data.document || {};
-            data.document.titleEs = readEditableText(titleEl);
+            const t = readEditableText(titleEl);
+            if (_textoDe(data.document && data.document.titleEs) !== t) {
+                data.document = data.document || {};
+                data.document.titleEs = t;
+            }
         }
         container.querySelectorAll('.ve-field-input').forEach(inp => {
             const field = inp.dataset.field;
             if (!field) return;
             const [parent, key] = field.split('.');
+            const actual = data[parent] && data[parent][key];
+            if (_textoDe(actual) === inp.value) return;   // sin cambios: no se agrega ni se reescribe
             data[parent] = data[parent] || {};
             data[parent][key] = inp.value;
         });
@@ -2222,7 +2297,7 @@
                 tr.querySelectorAll('td[data-cc-field]').forEach(td => { obj[td.dataset.ccField] = readEditableMultiline(td); });
                 if (Object.values(obj).some(v => v)) rows.push(obj);
             });
-            data.controlCambios = rows;
+            if (rows.length || Array.isArray(data.controlCambios)) data.controlCambios = rows;
         }
         // Matriz de aprobaciones
         const maBlock = container.querySelector('[data-header-block="matrizAprobaciones"]');
@@ -2237,7 +2312,7 @@
                 }
                 if (Object.values(obj).some(v => v)) rows.push(obj);
             });
-            data.matrizAprobaciones = rows;
+            if (rows.length || Array.isArray(data.matrizAprobaciones)) data.matrizAprobaciones = rows;
         }
     }
 
@@ -2248,7 +2323,7 @@
 
         // Título común
         const titEl = secEl.querySelector(':scope > .ve-section-title');
-        if (titEl) out.titulo = readEditableText(titEl);
+        if (titEl) setIfChanged(out, 'titulo', readEditableText(titEl));
 
         switch (tipo) {
             case 'texto':                    serializeTextoBody(out, secEl); break;
@@ -2269,6 +2344,7 @@
             case 'tabla-test-case':           serializeTablaTCBody(out, secEl); break;
             case 'vsr-decision-final':
             case 'vsr-portada-final':         serializeVsrDecisionBody(out, secEl); break;
+            case 'ncr-registro-hallazgos':    serializeNcrRegistroBody(out, secEl); break;
             // tabla-fmea, tabla-norma, etc.: solo lectura — _rawSection preserva los datos
             default: /* fallback: dejamos out tal como vino de _rawSection */ break;
         }
@@ -2290,14 +2366,22 @@
                     if (t) bullets.push(t);
                 });
             }
-            const obj = {};
-            if (sub) obj.subtitulo = sub;
-            if (tex) obj.texto = tex;
-            if (bullets.length) obj.bullets = bullets;
-            if (Object.keys(obj).length) bloques.push(obj);
+            const raw = bEl._rawBloque && typeof bEl._rawBloque === 'object' ? bEl._rawBloque : null;
+            const obj = raw ? JSON.parse(JSON.stringify(raw)) : {};
+            if (!raw || _textoDe(raw.subtitulo) !== sub) setTextoOpcional(obj, 'subtitulo', sub);
+            if (!raw || _textoDe(raw.texto) !== tex) setTextoOpcional(obj, 'texto', tex);
+            if (!raw || JSON.stringify(raw.bullets || []) !== JSON.stringify(bullets)) { if (bullets.length) obj.bullets = bullets; else delete obj.bullets; }
+            if (raw || Object.keys(obj).length) bloques.push(obj);
         });
+        // Documento con "contenido"/"texto" suelto: si el usuario no cambio el texto, queda como estaba.
+        if (!Array.isArray(out.bloques)) {
+            const suelto = out.contenido || out.texto || '';
+            const inicial = suelto ? [{ texto: suelto }] : [];
+            if (JSON.stringify(inicial) === JSON.stringify(bloques)) return;
+        } else if (JSON.stringify(out.bloques) === JSON.stringify(bloques)) {
+            return;
+        }
         out.bloques = bloques;
-        // Si había un campo legacy "contenido" o "texto" suelto, lo limpiamos
         delete out.contenido;
         delete out.texto;
     }
@@ -2312,8 +2396,8 @@
                 const t = readEditableText(li.querySelector('.ve-bullet-text'));
                 if (t) items.push(t);
             });
-            out[key] = items;
-            if (subtit) out[subKey] = subtit; else delete out[subKey];
+            if (items.length || Array.isArray(out[key])) out[key] = items;
+            if (_textoDe(out[subKey]) !== subtit) setTextoOpcional(out, subKey, subtit);
         });
     }
 
@@ -2382,19 +2466,27 @@
     function serializeTablaInfoBody(out, secEl) {
         const list = secEl.querySelector('[data-collection="campos"]');
         if (!list) return;
+        // Formato canonico filas[].{campo, valor}; el legacy campos[].{label, value} se escribe de vuelta como legacy.
+        const canonico = Array.isArray(out.filas) && out.filas.length > 0 && out.filas[0].campo !== undefined;
+        const legacy = !canonico && Array.isArray(out.campos);
+        const kEtq = legacy ? 'label' : 'campo', kVal = legacy ? 'value' : 'valor';
         const filas = [];
         list.querySelectorAll(':scope > .ve-info-row').forEach(row => {
             const campo = (row.querySelector('.ve-info-key') || {}).value || '';
             const valor = (row.querySelector('.ve-info-value') || {}).value || '';
-            if (campo.trim() || valor.trim()) filas.push({ campo, valor });
+            const raw = row._rawFila && typeof row._rawFila === 'object' ? row._rawFila : null;
+            if (!raw && !campo.trim() && !valor.trim()) return;
+            const fila = Object.assign({}, raw || {});
+            if (!raw || _textoDe(raw[kEtq]) !== campo) fila[kEtq] = campo;
+            if (!raw || _textoDe(raw[kVal]) !== valor) fila[kVal] = valor;
+            filas.push(fila);
         });
-        out.filas = filas;
-        delete out.campos; // eliminar key legacy si existía
+        if (legacy) out.campos = filas; else if (filas.length || Array.isArray(out.filas)) out.filas = filas;
     }
 
     function serializeArbolGampBody(out, secEl) {
         const introEl = secEl.querySelector('[data-field="intro"]');
-        if (introEl) out.intro = readEditableMultiline(introEl);
+        if (introEl) setIfChanged(out, 'intro', readEditableMultiline(introEl));
         const list = secEl.querySelector('[data-collection="preguntas"]');
         if (!list) return;
         const preguntas = [];
@@ -2408,12 +2500,12 @@
 
     function serializeCajaResultadoBody(out, secEl) {
         const inp = secEl.querySelector('[data-field="subtitulo"]');
-        if (inp) out.subtitulo = inp.value;
+        if (inp) setIfChanged(out, 'subtitulo', inp.value);
     }
 
     function serializeTablaFirmasFinalBody(out, secEl) {
         const introEl = secEl.querySelector('[data-field="intro"]');
-        if (introEl) out.intro = readEditableMultiline(introEl);
+        if (introEl) setIfChanged(out, 'intro', readEditableMultiline(introEl));
         const roles = [];
         secEl.querySelectorAll('.ve-role-input').forEach(function(inp) {
             if (inp.value.trim()) roles.push(inp.value.trim());
@@ -2425,13 +2517,13 @@
     function serializeTarjetaGapBody(out, secEl) {
         secEl.querySelectorAll('.ve-gap-input').forEach(function(inp) {
             var key = inp.dataset.gapField;
-            if (key) out[key] = inp.value;
+            if (key) setIfChanged(out, key, inp.value);
         });
     }
 
     function serializeTablaDocsBody(out, secEl) {
         const introEl = secEl.querySelector('[data-field="intro"]');
-        if (introEl) out.intro = readEditableMultiline(introEl);
+        if (introEl) setIfChanged(out, 'intro', readEditableMultiline(introEl));
         var COLS = ['documento', 'estado', 'aplicacion'];
         var filas = [];
         secEl.querySelectorAll('.ve-tabla-docs tbody > tr').forEach(function(tr) {
@@ -2447,8 +2539,7 @@
 
     function serializeSubseccionBody(out, secEl) {
         const intro = readEditableMultiline(secEl.querySelector('.ve-subseccion-intro'));
-        if (intro) out.intro = intro;
-        else delete out.intro;
+        if (intro !== _textoDe(out.intro).trim()) setTextoOpcional(out, 'intro', intro);   // sin cambios no se toca; vaciado queda ''
     }
 
     function serializeCajaBody(out, secEl) {
@@ -2459,6 +2550,8 @@
             const t = readEditableMultiline(row.querySelector('.ve-parrafo-text'));
             if (t) parrafos.push(t);
         });
+        const inicial = Array.isArray(out.parrafos) ? out.parrafos : ((out.contenido || out.texto) ? [out.contenido || out.texto] : []);
+        if (JSON.stringify(inicial) === JSON.stringify(parrafos)) return;   // sin cambios: queda como estaba
         out.parrafos = parrafos;
         delete out.contenido;
         delete out.texto;
