@@ -1021,6 +1021,9 @@ class RedactorRutas:
             perfil = self._red_perfil(tipo)
             if perfil is None:
                 return
+            cierre = bq.del_proyecto(S, db, pid, fresh=True)      # proyecto cerrado (o sin saber): no se escribe; el documento firmado lo frena la escritura
+            if cierre is not None:
+                return self._send_json(bq.ESTADO_HTTP[cierre], {"ok": False, "reason": cierre, "error": bq.mensaje(cierre, tipo)})
             def datos_proyecto(d, p):
                 f = d.execute("SELECT system_name, cliente FROM projects WHERE id = ?", (p,)).fetchone()
                 return {"system_name": f["system_name"], "cliente": f["cliente"]} if f else {}

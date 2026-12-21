@@ -170,3 +170,16 @@ def test_modulo_ningun_codigo_sin_status_ni_mensaje():
     assert set(bq.ESTADO_HTTP) == set(bq.MENSAJES)
     assert all(c < 600 for c in bq.ESTADO_HTTP.values())
     assert "asistencia" not in " ".join(bq.MENSAJES.values()).lower()
+
+
+def test_guardar_en_proyecto_cerrado_409_sin_escribir_y_abierto_si_guarda(srv):
+    pid = proyecto_listo(srv)
+    tid = listo_y_aceptado(srv, pid)
+    rev = sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"]
+    sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    r = guardar_req(srv, pid, tid)
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    assert sql(srv, "SELECT rev FROM documents WHERE project_id = ? AND doc_type = 'URS'", (pid,))[0]["rev"] == rev
+    assert pedir(srv, "adm_a", "GET", ruta(pid, f"trabajos/{tid}")).json()["trabajo"]["guardado"] is False
+    sql_w(srv, "UPDATE projects SET status = 'in_progress' WHERE id = ?", (pid,))        # control positivo
+    assert guardar_req(srv, pid, tid).status_code == 200
