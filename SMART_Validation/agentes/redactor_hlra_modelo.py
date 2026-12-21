@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.4"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.5"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -100,7 +100,9 @@ def esquema_salida() -> dict:
     elemento) y la conclusion (a lo sumo un parrafo) son listas como el alcance."""
     cad = {"type": "string"}
     origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
-    origenes = {"type": "array", "items": origen}
+    # El origen se define una sola vez y se referencia: repetido en cada lista, el proveedor rechaza el esquema por gramatica demasiado
+    # grande (400, comprobado con una llamada real el 2026-12-21).
+    origenes = {"type": "array", "items": {"$ref": "#/$defs/origen"}}
 
     def lista(props):
         return {"type": "array", "items": _obj(props)}
@@ -124,7 +126,9 @@ def esquema_salida() -> dict:
         "estrategia": lista({"texto": cad, "origenes": origenes}),
         "conclusion": lista({"texto": cad, "origenes": origenes}),
     }
-    return _obj(props)
+    esquema = _obj(props)
+    esquema["$defs"] = {"origen": origen}
+    return esquema
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────

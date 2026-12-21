@@ -101,6 +101,17 @@ def test_el_esquema_respeta_los_limites_del_proveedor():
     assert _uniones(esq) == 0 and "campo_norma" not in json.dumps(esq) and "norma" not in esq["properties"]["brechas"]["items"]["properties"]
 
 
+def test_el_origen_se_define_una_vez_y_el_esquema_no_crece():
+    """El proveedor real rechazo (400, gramatica demasiado grande) el esquema con el objeto de origen repetido en cada lista. Va una sola
+    definicion referenciada, y el tamano del esquema queda acotado para que un campo nuevo no lo vuelva a pasar sin una llamada real."""
+    esq = mod.esquema_salida()
+    texto = json.dumps(esq)
+    assert set(esq["$defs"]) == {"origen"} and texto.count('"#/$defs/origen"') == 7
+    cuerpo = json.dumps({k: v for k, v in esq.items() if k != "$defs"})
+    assert '"ref": {"type": "string"}' not in cuerpo           # ningun origen en linea
+    assert len(texto) <= 4200, len(texto)
+
+
 def test_salida_valida_se_acepta_y_arma_items_canonicos():
     v = ver(salida())
     assert v["forma_ok"] is True and v["descartados"] == {}
