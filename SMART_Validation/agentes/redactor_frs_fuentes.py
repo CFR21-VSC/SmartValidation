@@ -1,0 +1,118 @@
+"""Redactor de FRS: lectura de las fuentes y precondiciones. Funcion pura sobre datos ya leidos.
+
+El FRS parte del URS guardado (su contenido, no el resumen del motor): sin URS no se redacta, y en GAMP 3 tampoco (el FRS no aplica; se
+frena aca, en el servidor, aunque la pantalla ya lo oculte). El levantamiento de los manuales, el mapa cerrado, el HLRA y la ficha solo
+enriquecen: su ausencia informa pero no bloquea. Los codigos de faltantes y avisos son cerrados: ningun mensaje repite texto de las
+fuentes. De la ficha solo viajan roles e interfaces, sin nombres de personas.
+"""
+import re
+
+from . import mapeador_almacen, mapeador_contrato, proyecto
+from . import redactor_frs_urs as fu_urs, redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
+
+FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "categoria_sin_decidir", "categoria_fuera_de_matriz",
+             "frs_no_aplica_gamp", "hlra_no_aplica")                                   # bloquean
+AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir", "urs_sin_dato",
+          "urs_repetidos", "item_clave_repetida")                                         # solo informan
+GAMP_CON_FRS = ("4", "5")
+_RE_SANEAR = re.compile(r"[^A-Za-z0-9._\-]")
+_COLS_PASO = ("id", "proceso", "quien", "donde", "dato", "dato_accion", "decision", "fuera_sistema")
+
+
+def _urs_ambiguo(docs_motor: dict) -> bool:
+    return any(isinstance(k, str) and k != "URS" and (k.lower() == "urs" or k.lower().startswith("urs-")) for k in docs_motor)
+
+
+def codigo_de(codigo_urs: str, project_id: str) -> str:
+    """«FRS-» + el sufijo del codigo del URS (URS-P1 -> FRS-P1); sin un codigo de URS utilizable, el id del proyecto saneado."""
+    m = re.fullmatch(r"URS-([A-Za-z0-9._\-]{1,70})", codigo_urs or "")
+    return "FRS-" + (m.group(1) if m else _RE_SANEAR.sub("-", project_id)[:70])
+
+
+def _ficha(datos) -> dict:
+    """Roles e interfaces de la ficha (la interfaz lleva su ref `interfaces.N` por posicion); nada mas."""
+    base = fu.ficha_para_redactor(datos)
+    interfaces = []
+    for fila in base.get("interfaces") or []:
+        if isinstance(fila.get("nombre"), str) and fila["nombre"].strip():
+            interfaces.append({"ref": f"interfaces.{len(interfaces) + 1}", **{k: fila.get(k, "") for k in ("nombre", "sentido", "datos", "situacion")}})
+    return {k: v for k, v in (("interfaces", interfaces), ("roles_usuarios", list(base.get("roles_usuarios") or []))) if v}
+
+
+def _mapa(db, project_id: str):
+    try:
+        actual = mapeador_almacen.leer_actual(db, project_id)
+    except ValueError:
+        return None
+    if actual is None or actual["mapa"].get("estado") != "cerrado":
+        return None
+    contrato = mapeador_contrato.para_agentes(actual["mapa"], actual["rev"], None)
+    return {"pasos": [{k: p.get(k) for k in _COLS_PASO} for p in contrato["pasos"]]}
+
+
+def reunir(db, project_id: str, documentos_motor: dict) -> dict:
+    """{"ok", "faltantes", "avisos", "paquete"}. `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
+    faltantes, avisos = [], []
+    docs_motor = documentos_motor if isinstance(documentos_motor, dict) else {}
+    urs = fu_urs.urs_de_documento(docs_motor.get("URS")) if isinstance(docs_motor.get("URS"), dict) else None
+    if urs is None:
+        faltantes.append("urs_faltante")
+    else:
+        if _urs_ambiguo(docs_motor):
+            faltantes.append("urs_ambiguo")
+        if not urs["requisitos"]:
+            faltantes.append("urs_sin_requisitos")
+        if urs["sin_dato"]:
+            avisos.append("urs_sin_dato")
+        if urs["repetidos"]:
+            avisos.append("urs_repetidos")
+    gamp = fu._gamp(proyecto.categoria_vigente(db, project_id))
+    if gamp is None:
+        faltantes.append("categoria_sin_decidir")
+    elif gamp not in fh.GAMP_CON_MATRIZ:
+        faltantes.append("categoria_fuera_de_matriz")
+    elif gamp not in GAMP_CON_FRS:
+        faltantes.append("frs_no_aplica_gamp")
+    hlra = docs_motor.get("HLRA") if isinstance(docs_motor.get("HLRA"), dict) else None
+    if hlra is None:
+        avisos.append("hlra_faltante")
+    else:
+        aplica = (fu.docs_aplicables_de_hlra(hlra) or {}).get("FRS")
+        if aplica is not None and fu._norm(aplica.get("estado")) == "no aplica":
+            faltantes.append("hlra_no_aplica")
+    crudos = fu.items_por_documento(db, project_id)
+    documentos = []
+    for d in crudos:
+        items = [i for i in d["items"] if i["decision"] == "usa"]
+        if items:
+            documentos.append({k: v for k, v in d.items() if k not in ("items", "declaraciones", "claves_repetidas")} | {"items": items})
+    if not documentos:
+        avisos.append("levantamiento_faltante")
+    if any(d.get("claves_repetidas") for d in crudos):
+        avisos.append("item_clave_repetida")
+    sin_decidir = sum(1 for d in crudos for i in d["items"] if i["decision"] == "sin_decidir")
+    if sin_decidir:
+        avisos.append("items_sin_decidir")
+    mapa = _mapa(db, project_id)
+    if mapa is None:
+        avisos.append("mapa_faltante")
+    from ficha import almacen as ficha_almacen   # import local: ficha importa de agentes (evita ciclo al cargar)
+    actual_ficha = ficha_almacen.leer_actual(db, project_id)
+    datos_ficha = actual_ficha["datos"] if actual_ficha else None
+    ficha = _ficha(datos_ficha)
+    if not ficha:
+        avisos.append("ficha_vacia")
+    if faltantes:
+        return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
+    datos = fh._datos_proyecto(db, project_id)
+    sistema = {"nombre": datos.get("system_name", ""), "cliente": datos.get("cliente", ""),
+               "version": fh._ficha_valor(datos_ficha, "identificacion", "version_sistema"),
+               "proveedor": fh._ficha_valor(datos_ficha, "proveedor", "razon_social"), "codigo": codigo_de(urs["codigo"], project_id)}
+    paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "documentos": documentos, "mapa": mapa or {"pasos": []}, "ficha": ficha,
+               "hlra": {"funciones": fu.hlra_de_documento(hlra)["funciones"] if hlra else []}, "sin_decidir": sin_decidir}
+    return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
+
+
+def huella_paquete(paquete: dict) -> str:
+    """sha256 hex del JSON canonico del paquete (la misma cuenta que el URS)."""
+    return fu.huella_paquete(paquete)

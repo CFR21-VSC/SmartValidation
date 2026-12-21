@@ -50,3 +50,39 @@ def urs_doc(extra_funcionales=(), extra_fuera=()):
 
 def urs_guardado():
     return fu_urs.urs_de_documento(urs_doc())
+
+
+# ── mundo con base (fuentes) ─────────────────────────────────────────────────
+
+from _hlra_helper import DOC_MAN, MundoHlra, P, ficha_con_personas, item  # noqa: E402
+
+CLAVES = ("aaaa000000000001", "aaaa000000000002", "aaaa000000000003")
+
+
+def ficha_frs():
+    f = ficha_con_personas()
+    f["listas"]["interfaces"] = [{"id": "r2", "datos": {"nombre": "Sistema de planta", "sentido": "entrante", "datos": "resultados",
+                                                         "situacion": "activa"}}]
+    return f
+
+
+def docs_ok():
+    return {"URS": urs_doc()}
+
+
+def mundo_frs_ok():
+    """Proyecto GAMP 4 con levantamiento listo (tres items «usa»), mapa cerrado (P1, P2), ficha con una interfaz y el URS del escenario
+    (el URS va aparte, en `docs_ok()`: lo pasa el llamador como documento del motor)."""
+    m = MundoHlra()
+    m.categoria()
+    m.descripcion()
+    m.documento(DOC_MAN, "MAN-X-001")
+    items = [item(CLAVES[0], "Alta de muestra", modulo="Registro de muestras", detalle="Se registra cada muestra con un código único."),
+             item(CLAVES[1], "Baja de muestra", modulo="Registro de muestras", seccion="4.5", pagina=6,
+                  detalle="La baja exige un motivo y se avisa al sistema de planta."),
+             item(CLAVES[2], "Bloqueo de cuenta", modulo="Accesos", seccion="3.1", pagina=2,
+                  detalle="Bloquea la cuenta tras 5 intentos fallidos.")]
+    m.levantamiento("1" * 32, DOC_MAN, items, {c: "usa" for c in CLAVES})
+    m.mapa(pasos=[("P1", "Recibir la muestra", ["F:" + CLAVES[0]], False), ("P2", "Archivar el informe", [], True)])
+    m.ficha(ficha_frs())
+    return m
