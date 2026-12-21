@@ -26,7 +26,7 @@ Generador del documento **FRS (Functional Requirements Specification / Especific
 
 ## Principio fundamental
 
-**Cada FRS debe estar trazado a uno o más URS de origen**. La trazabilidad URS → FRS es bidireccional y se materializa en la columna `URS Origen` de la tabla principal. **NO se permiten FRS huérfanos** (sin URS de origen). Si surge una necesidad técnica sin URS, primero se actualiza el URS.
+**Cada FRS debe estar trazado a uno o más URS de origen**. La trazabilidad URS → FRS es bidireccional y se materializa en la columna `URS Origen` de la tabla principal. Varios URS de origen se separan con « | » (el motor también lee la coma). En la tabla de interfaces, la columna `Protocolo` es el protocolo de la interfaz (no el tipo M/D); si ninguna fuente lo dice, «A definir». **NO se permiten FRS huérfanos** (sin URS de origen). Si surge una necesidad técnica sin URS, primero se actualiza el URS.
 
 ## Diferencia clave URS vs FRS
 
@@ -336,14 +336,14 @@ Sección dedicada a las interfaces externas (críticas en GAMP 4/5). Misma estru
 
 IDs de interfaces: `FRS-IF-001`, `FRS-IF-002`, etc. Distinguir prefijo del FRS regular para facilitar trazabilidad.
 
-### 9. REQUERIMIENTOS DE PFRSORMANCE
+### 9. REQUERIMIENTOS DE PERFORMANCE
 
 Tabla cuantitativa con métricas concretas. **Cada métrica DEBE tener un objetivo numérico**.
 
 ```json
 {
   "tipo": "tabla",
-  "titulo": "REQUERIMIENTOS DE PFRSORMANCE",
+  "titulo": "REQUERIMIENTOS DE PERFORMANCE",
   "intro": "Cuantificación de tiempos de respuesta y capacidad esperada del sistema en condiciones operativas normales.",
   "columnas": ["Métrica", "Objetivo", "Justificación / Origen"],
   "widths": [165, 120, 170],

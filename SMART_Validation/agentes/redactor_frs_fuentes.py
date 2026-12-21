@@ -109,7 +109,7 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
                "version": fh._ficha_valor(datos_ficha, "identificacion", "version_sistema"),
                "proveedor": fh._ficha_valor(datos_ficha, "proveedor", "razon_social"), "codigo": codigo_de(urs["codigo"], project_id)}
     paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "documentos": documentos, "mapa": mapa or {"pasos": []}, "ficha": ficha,
-               "hlra": {"funciones": fu.hlra_de_documento(hlra)["funciones"] if hlra else []}, "sin_decidir": sin_decidir}
+               "hlra": {"existe": hlra is not None, "funciones": fu.hlra_de_documento(hlra)["funciones"] if hlra else []}, "sin_decidir": sin_decidir}
     return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
 
 

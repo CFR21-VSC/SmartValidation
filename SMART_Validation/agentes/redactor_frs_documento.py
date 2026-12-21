@@ -6,10 +6,12 @@ renderer (templates/frs.js), el validador y el motor, calcula los totales y la c
 de cada seccion (numeracion_secciones). Nada se inventa: el protocolo que ninguna fuente dio sale «A definir» y las secciones de
 desempeño y de errores se omiten si no hay ninguna fila. Los errores llevan un codigo cerrado y nunca repiten texto de los requisitos.
 """
+import copy
 import re
 
-from . import redactor_frs_urs as fu_urs
-from .redactor_urs_documento import AZUL, CRITICIDAD_COLOR, CRITICIDAD_ROTULO, GRIS
+from . import numeracion_secciones, redactor_frs_modelo as mod, redactor_frs_urs as fu_urs
+from .redactor_urs_documento import (AZUL, CRITICIDAD_COLOR, CRITICIDAD_ROTULO, GRIS, _criticidad_de_celda, _lista_texto, _norm,
+                                     _RE_PREFIJO_GRUPO, _txt)
 
 RAZONES = ("inventario_invalido", "item_invalido", "urs_inexistente", "sin_items", "herencia_sin_dato", "modo_no_soportado")
 ORDEN_CRITICIDAD = ("MEDIO", "ALTO", "CRITICO")
@@ -120,3 +122,387 @@ def fila_requisito(ident: str, urs_ids: list, texto: str, tipo: str, crit: str) 
 
 def fila_interfaz(ident: str, urs_ids: list, texto: str, protocolo: str, crit: str) -> list:
     return [_celda_id(ident), _celda_urs(urs_ids), _texto(texto), {"text": (protocolo or "").strip() or A_DEFINIR, "fontSize": 9}, _celda_crit(crit)]
+
+
+# ── Cobertura ────────────────────────────────────────────────────────────────
+
+def _vivos(items: list) -> list:
+    return [i for i in items if i.get("estado") != "descartado"]
+
+
+def urs_cubiertos(items: list) -> set:
+    """Los URS que cita al menos un requisito con id propio (funcional o de interfaz) que no se descarto. Una fila de desempeño o de
+    errores no tiene id y no cuenta como cobertura."""
+    return {u for i in _vivos(items) if i.get("clase") in ("funcional", "interfaz") for u in (i.get("campos") or {}).get("urs_origen") or []}
+
+
+def cobertura_de(items: list, paquete: dict) -> dict:
+    """Informa, no bloquea. Un URS en alcance (funcional o no funcional) cuenta como cubierto si lo cita un FRS con id propio."""
+    urs = paquete["urs"]
+    cubiertos = urs_cubiertos(items)
+    sin = [r for r in urs.get("requisitos") or [] if r["id"] not in cubiertos]
+    vivos = _vivos(items)
+    con_id = [i for i in vivos if i.get("clase") in ("funcional", "interfaz")]
+    return {"urs_sin_frs": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in sin[:200]],
+            "total_urs": len(urs.get("requisitos") or []),
+            "urs_obligatorios_sin_frs": sum(1 for r in sin if r["tipo"] == "M"),
+            "urs_nf_sin_frs": sum(1 for r in sin if r["clase"] == "no_funcional"),
+            "interfaces_sin_frs": _interfaces_sin_frs(vivos, paquete),
+            "frs_sin_origen_documental": sum(1 for i in con_id if not i.get("origenes"))}
+
+
+def _nombra(item: dict, ref: str, nombre: str) -> bool:
+    return any(o.get("tipo") == "ficha" and o.get("ref") == ref for o in item.get("origenes") or []) or (
+        bool(nombre) and _norm(nombre) in _norm(item.get("texto")))
+
+
+def _interfaces_cubiertas(items: list, paquete: dict) -> list:
+    ifs = [i for i in items if i.get("clase") == "interfaz"]
+    return [f for f in (paquete.get("ficha") or {}).get("interfaces") or [] if any(_nombra(i, f["ref"], f.get("nombre") or "") for i in ifs)]
+
+
+def _interfaces_sin_frs(vivos: list, paquete: dict) -> list:
+    cubiertas = {f["ref"] for f in _interfaces_cubiertas(vivos, paquete)}
+    return [{"ref": f["ref"], "nombre": f.get("nombre") or ""} for f in (paquete.get("ficha") or {}).get("interfaces") or [] if f["ref"] not in cubiertas]
+
+
+# ── Armado ───────────────────────────────────────────────────────────────────
+
+TITULO_FUNCIONALES = "REQUERIMIENTOS FUNCIONALES"
+TITULO_INTERFAZ = "REQUERIMIENTOS DE INTERFAZ"
+TITULO_DESEMPENO = "REQUERIMIENTOS DE PERFORMANCE"
+TITULO_ERRORES = "MANEJO DE ERRORES Y EXCEPCIONES"
+TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
+MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
+_MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
+_CLAVES_PAQUETE = ("code", "systemName", "systemVersion", "systemSubtitle", "client", "qmsLabel", "year")
+_SEC, _IF = "\x00SEC", "\x00IF"                  # marcas del numero de seccion; _numerar_subtitulos las reemplaza por la posicion real
+_COLS_FUNCIONALES = ["FRS-ID", "URS Origen", "El sistema implementará...", "Tipo", "Criticidad"]
+_COLS_INTERFAZ = ["FRS-IF-ID", "URS Origen", "Interfaz", "Protocolo", "Criticidad"]
+MAX_URS_EN_ALCANCE = 20
+
+
+def _validar(items: list) -> None:
+    vistos = set()
+    for i in items:
+        if (not isinstance(i, dict) or not isinstance(i.get("id"), str) or i["id"] in vistos or i.get("clase") not in mod.CLASES
+                or not isinstance(i.get("grupo"), str) or not isinstance(i.get("texto"), str) or not i["texto"].strip()
+                or not isinstance(i.get("origenes"), list) or not mod.campos_ok(i.get("campos"))):
+            raise ErrorDocumento("item_invalido")
+        vistos.add(i["id"])
+
+
+def _ordenar_urs(ids: list, urs: dict) -> list:
+    orden = {r["id"]: k for k, r in enumerate(urs.get("requisitos") or [])}
+    return sorted(dict.fromkeys(ids), key=lambda i: (orden.get(i, len(orden)), i))
+
+
+def _filas_funcionales(ordenados: list, ids: dict, urs: dict) -> list:
+    filas, grupo, n = [], None, 0
+    for it in ordenados:
+        if it["clase"] != "funcional":
+            continue
+        if it["grupo"] != grupo:
+            grupo, n = it["grupo"], n + 1
+            filas.append({"subheader": f"{_SEC}.{n} {grupo.strip() or 'Otras funciones'}"})
+        urs_ids = _ordenar_urs(it["campos"]["urs_origen"], urs)
+        h = heredar(urs_ids, urs)
+        filas.append(fila_requisito(ids[it["id"]], urs_ids, it["texto"], h["tipo"], h["criticidad"]))
+    return filas
+
+
+def _filas_interfaz(ordenados: list, ids: dict, urs: dict) -> list:
+    filas = []
+    for it in ordenados:
+        if it["clase"] == "interfaz":
+            urs_ids = _ordenar_urs(it["campos"]["urs_origen"], urs)
+            filas.append(fila_interfaz(ids[it["id"]], urs_ids, it["texto"], it["campos"]["protocolo"], heredar(urs_ids, urs)["criticidad"]))
+    return filas
+
+
+def _ordenados_por_tanda(items: list, clase: str) -> list:
+    pos = {id(i): k for k, i in enumerate(items)}
+    return sorted((i for i in items if i["clase"] == clase),
+                  key=lambda i: (i.get("tanda") or "", i.get("orden") if isinstance(i.get("orden"), int) else 0, pos[id(i)]))
+
+
+def _tabla(titulo: str, columnas: list, widths: list, filas: list, intro: str = None, compact: bool = False) -> dict:
+    t = {"tipo": "tabla", "titulo": titulo}
+    if intro is not None:
+        t["intro"] = intro
+    if compact:
+        t["compact"] = True
+    t.update({"columnas": columnas, "widths": widths, "filas": filas})
+    return t
+
+
+def _criterios(hay_interfaces: bool, gamp4: bool) -> list:
+    filas = [("Cada URS en alcance, funcional o no funcional, tiene al menos 1 FRS con identificador propio asociado", "Matriz de Trazabilidad URS↔FRS"),
+             ("Cada FRS es verificable mediante un test case en el POQ", "Trazabilidad FRS↔TC en MTR"),
+             ("Cada FRS describe QUÉ debe hacer el sistema (no CÓMO)", "Revisión de redacción"),
+             ("Cada FRS de criticidad CRÍTICA tiene criterios de aceptación cuantitativos", "Revisión Process Owner + QA")]
+    if hay_interfaces:
+        filas.append(("Las interfaces externas (FRS-IF-XXX) tienen protocolo y frecuencia definidos", f"Sección {_IF}"))
+    if gamp4:
+        filas.append(("El proveedor confirma la capacidad del producto para implementar todos los FRS", "Acta de revisión técnica con el proveedor"))
+    filas.append(("FRS aprobado antes de iniciar la generación del Design Specification (DS)", "Firmas finales"))
+    return [[str(n), c, v] for n, (c, v) in enumerate(filas, 1)]
+
+
+def _numerar_subtitulos(secs: list) -> None:
+    """Reemplaza las marcas por el numero real de la seccion contenedora (misma regla que el renderer): el «N.M» de ALCANCE y de los
+    subencabezados de la tabla de funcionales, y la referencia a la seccion de interfaces."""
+    nums = numeracion_secciones.secciones_numeradas(secs, "FRS")
+    n_if = next((n for sec, n in nums if isinstance(sec, dict) and sec.get("titulo") == TITULO_INTERFAZ), None)
+    for sec, n in nums:
+        if not isinstance(sec, dict):
+            continue
+        if n is not None:
+            for clave in ("subIncluido", "subExcluido"):
+                if isinstance(sec.get(clave), str):
+                    sec[clave] = sec[clave].replace(_SEC, str(n))
+            for f in sec.get("filas") or []:
+                if isinstance(f, dict) and isinstance(f.get("subheader"), str):
+                    f["subheader"] = f["subheader"].replace(_SEC, str(n))
+        for f in sec.get("filas") or []:
+            if isinstance(f, list) and len(f) == 3 and isinstance(f[2], str) and _IF in f[2]:
+                f[2] = f[2].replace(_IF, str(n_if)) if n_if is not None else f[2].replace(f"Sección {_IF}", "Documento")
+
+
+def _documentos_citados(items: list, paquete: dict) -> list:
+    refs = {o["ref"] for i in items for o in i["origenes"] if o.get("tipo") == "manual"}
+    return [d for d in paquete.get("documentos") or [] if any(x["ref"] in refs for x in d["items"])]
+
+
+def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict) -> list:
+    urs, gamp4 = paquete["urs"], str(paquete["gamp"]) == "4"
+    ficha = paquete.get("ficha") or {}
+    funcionales = [i for i in ordenados if i["clase"] == "funcional"]
+    n_f, n_if = len(funcionales), sum(1 for i in ordenados if i["clase"] == "interfaz")
+    grupos = list(dict.fromkeys(i["grupo"].strip() or "Otras funciones" for i in funcionales))
+    desempeno = _ordenados_por_tanda(items, "desempeno")
+    errores = _ordenados_por_tanda(items, "error")
+    total_urs, cubiertos = cob["total_urs"], cob["total_urs"] - len(cob["urs_sin_frs"])
+    nf = sum(1 for r in urs["requisitos"] if r["clase"] == "no_funcional")
+    n_total = n_f + n_if
+    codigo_urs = f"{urs['codigo']} v{urs['version']}".strip()
+
+    incluido = [f"Módulos del sistema: {_lista_texto(grupos)}." if grupos else "Funcionalidad descrita en el URS del sistema."]
+    if n_if:
+        nombres = [f["nombre"] for f in _interfaces_cubiertas([i for i in items if i["clase"] == "interfaz"], paquete) if f.get("nombre")]
+        incluido.append("Interfaces con otros sistemas: " + _lista_texto(nombres) + "." if nombres
+                        else f"Interfaces con otros sistemas: {n_if} requerimiento(s) de interfaz.")
+    if ficha.get("roles_usuarios"):
+        incluido.append("Roles de usuario: " + _lista_texto([x["rol"] for x in ficha["roles_usuarios"] if x.get("rol")]) + ".")
+    excluido = []
+    fuera = urs.get("fuera_de_alcance") or []
+    if fuera:
+        excluido.append(f"{len(fuera)} requisito(s) de usuario fuera del alcance del URS de referencia ({', '.join(fuera[:MAX_URS_EN_ALCANCE])}"
+                        + (", …" if len(fuera) > MAX_URS_EN_ALCANCE else "") + ").")
+    excluido.append("Infraestructura subyacente del sistema (servidores, red y copias de seguridad): se cubre con la calificación de la infraestructura (IRA).")
+    if gamp4:
+        excluido.append("Customizaciones del código fuente del proveedor: no se admiten en un sistema configurado (GAMP 4).")
+
+    responsabilidades = [
+        ["Process Owner", "Validar que cada FRS refleje el comportamiento esperado según el URS."],
+        ["Validador", "Descomponer los URS en FRS verificables y confirmar su trazabilidad."],
+        ["Revisor Técnico / IT", "Verificar la viabilidad técnica, las dependencias y la coordinación con el proveedor."],
+        ["QA / Revisor Regulatorio", "Validar que los FRS de cumplimiento cubran los requisitos regulatorios aplicables."]]
+    if gamp4:
+        responsabilidades.append(["Proveedor (Vendor)", "Confirmar la capacidad del producto para implementar cada FRS."])
+    definiciones = [["FRS (Functional Requirement Specification)", "Requerimiento técnico verificable que describe una función específica del sistema."],
+                    ["URS-FRS Trazabilidad", "Vínculo bidireccional entre cada URS y los FRS que lo implementan."],
+                    ["Configuración GxP", "Parámetros configurables del sistema que afectan funciones relevantes para GxP."]]
+    if gamp4:
+        definiciones.append(["Vendor", "Proveedor del software comercial."])
+    definiciones += [["Audit Trail", "Registro electrónico cronológico no modificable de las acciones sobre los datos."],
+                     ["TC — Test Case", "Caso de prueba del protocolo de calificación operacional (POQ) que verifica el cumplimiento de uno o más FRS."]]
+    if n_if:
+        definiciones.append(["FRS-IF", "Requerimiento de interfaz: describe el intercambio de datos con otro sistema."])
+
+    ratio = f"1:{n_total / total_urs:.1f}" if total_urs else "—"
+    referencia = {"tipo": "tabla-info", "titulo": "REFERENCIA AL URS", "labelWidth": 170,
+                  "intro": f"Este FRS deriva del documento {codigo_urs}. Los datos clave del URS que guían las decisiones técnicas de este documento son:",
+                  "filas": [{"campo": "URS de referencia", "valor": codigo_urs, "boldValor": True, "colorValor": "primary"},
+                            {"campo": "Total URS de origen", "valor": f"{total_urs - nf} URS funcionales + {nf} URS no funcionales = {total_urs} URS"},
+                            {"campo": "FRS generados", "valor": f"{n_total} FRS; {cubiertos} de {total_urs} URS con al menos un requisito",
+                             "boldValor": True, "colorValor": "accent"},
+                            {"campo": "Ratio URS:FRS", "valor": ratio},
+                            {"campo": "Categoría GAMP", "valor": f"GAMP {paquete['gamp']}"},
+                            {"campo": "Trazabilidad bidireccional",
+                             "valor": "Cada FRS referencia su URS de origen. Cada URS lista sus FRS asociados (en MTR)."}]}
+
+    secs = [
+        {"tipo": "texto", "titulo": "PROPÓSITO", "bloques": [
+            {"texto": f"El presente documento especifica los requerimientos funcionales (FRS) de {nombre}. Traduce cada requerimiento de usuario (URS) en "
+                      "requerimientos técnicos verificables que describen QUÉ funciones debe ejecutar el sistema y no CÓMO las implementa."},
+            {"texto": "Sirve como entrada directa para la especificación de diseño (DS) y para el protocolo de calificación operacional (POQ). La "
+                      "trazabilidad URS → FRS → caso de prueba es bidireccional: cada FRS indica el URS que lo origina en la columna «URS Origen»."}]},
+        {"tipo": "lista-incluido-excluido", "titulo": "ALCANCE", "subIncluido": f"{_SEC}.1 Incluido", "incluido": incluido,
+         "subExcluido": f"{_SEC}.2 Excluido", "excluido": excluido},
+        {"tipo": "tabla", "titulo": "RESPONSABILIDADES", "columnas": ["Rol", "Responsabilidad en este FRS"], "widths": [160, 295],
+         "filas": responsabilidades},
+        {"tipo": "tabla", "titulo": "DEFINICIONES", "columnas": ["Término", "Definición"], "widths": [125, 330], "filas": definiciones},
+        referencia,
+        _tabla(TITULO_FUNCIONALES, _COLS_FUNCIONALES, [50, 70, 230, 30, 75], _filas_funcionales(ordenados, ids, urs), compact=True,
+               intro="Cada FRS describe una función técnica específica del sistema y se refiere a los URS de origen de la columna «URS Origen». "
+                     "El tipo y la criticidad son los de esos URS.")]
+    if n_if:
+        secs.append(_tabla(TITULO_INTERFAZ, _COLS_INTERFAZ, [60, 70, 175, 80, 70], _filas_interfaz(ordenados, ids, urs), compact=True,
+                           intro="Interfaces externas del sistema. El protocolo que ninguna fuente documenta figura como «A definir»."))
+    if desempeno:
+        secs.append(_tabla(TITULO_DESEMPENO, ["Métrica", "Objetivo", "Justificación / Origen"], [165, 120, 170],
+                           [[d["campos"]["rotulo"], d["texto"], SEPARADOR_URS.join(_ordenar_urs(d["campos"]["urs_origen"], urs))] for d in desempeno],
+                           intro="Cuantificación de la capacidad y los tiempos esperados del sistema, con el URS no funcional que los origina."))
+    if errores:
+        secs.append(_tabla(TITULO_ERRORES, ["Tipo de error", "Comportamiento esperado", "Notificación"], [140, 200, 115],
+                           [[e["campos"]["rotulo"], e["texto"], e["campos"]["notificacion"]] for e in errores],
+                           intro="Comportamiento esperado del sistema ante condiciones de error."))
+    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4)))
+    referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
+    if (paquete.get("hlra") or {}).get("existe"):
+        referencias.append(["HLRA del paquete de validación", "High Level Risk Assessment"])
+    referencias += [[d["codigo"] + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
+                    for d in _documentos_citados(items, paquete)]
+    referencias += [["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"],
+                    ["ISPE GAMP 5 (2.ª edición)", "A Risk-Based Approach to Compliant GxP Computerized Systems"],
+                    ["ICH Q9(R1)", "Quality Risk Management"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures"],
+                    ["EU GMP Annex 11", "Computerised Systems"]]
+    secs.append({"tipo": "tabla", "titulo": "REFERENCIAS", "columnas": ["Código / Referencia", "Título"], "widths": [180, 275], "filas": referencias})
+    _numerar_subtitulos(secs)
+    return secs
+
+
+def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict, confirmaciones=None) -> dict:
+    """{"documento", "ids": {item_id: id}}. `items`: los requisitos aceptados o editados (canonicos, con id de fila). Sin `base`: esta
+    version no agrega a un FRS existente. No muta ninguna entrada."""
+    if base is not None:
+        raise ErrorDocumento("modo_no_soportado")
+    items = copy.deepcopy(items)
+    _validar(items)
+    urs = paquete["urs"]
+    ocupados = set()
+    for prefijo in ("FRS", "FRS-IF"):
+        ocupados |= set(((inventario or {}).get(prefijo) or {}).get("existing") or [])
+    if not any(i["clase"] in ("funcional", "interfaz") for i in items):
+        raise ErrorDocumento("sin_items")
+    ids = numerar(items, urs, inventario, ocupados)
+    ordenados = _orden_numeracion([i for i in items if i["clase"] in ("funcional", "interfaz")], urs)
+    n_f = sum(1 for i in ordenados if i["clase"] == "funcional")
+    n_if = len(ordenados) - n_f
+    pkg = {"code": "", "systemName": "", "systemVersion": "", "systemSubtitle": "", "client": "", "qmsLabel": "Sistema de Gestión de Calidad GxP",
+           "year": None}
+    pkg.update(meta.get("package") or {})
+    nombre = pkg.get("systemName") or (paquete.get("sistema") or {}).get("nombre") or "el sistema"
+    cob = cobertura_de(items, paquete)
+    roles = ["Validador", "Process Owner", "Revisor Técnico / IT", "Jefe de Validaciones", "Gerente QA"]
+    if str(paquete["gamp"]) == "4":
+        roles.append("Proveedor (Vendor)")
+    doc = {
+        "schemaVersion": "1.0", "type": "FRS", "package": pkg,
+        "document": {"code": meta["codigo"], "titleEs": "ESPECIFICACIÓN DE REQUERIMIENTOS FUNCIONALES",
+                     "titleEn": "FUNCTIONAL REQUIREMENTS SPECIFICATION (FRS)", "headerTitle": "Especificación de Requerimientos Funcionales (FRS)",
+                     "version": meta["version"], "issueDate": meta["fecha"], "status": "Borrador", "processOwner": meta["proceso_owner"],
+                     "gampCategory": f"GAMP {paquete['gamp']}", "normativeFramework": MARCO_NORMATIVO,
+                     "extras": {"Documento base (URS)": f"{urs['codigo']} v{urs['version']}".strip(),
+                                "Total de FRS": f"{n_f + n_if} requerimientos funcionales ({n_f} funcionales + {n_if} de interfaz)",
+                                "Tipo de Validación": ("Prospectiva — Sistema configurado por proveedor" if str(paquete["gamp"]) == "4"
+                                                       else "Prospectiva — Custom")}},
+        "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"], "descripcion": "Versión inicial."}],
+        "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""} for r in roles],
+        "trazabilidad": {"recibeDe": ["URS"], "alimentaA": ["DS", "POQ", "MTR"]},
+        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob)}
+    return {"documento": doc, "ids": ids}
+
+
+def meta_de(documentos, pid, usuario, datos_proyecto, ahora) -> dict:
+    """Portada de un FRS nuevo, desde el URS guardado (codigo FRS-<sufijo>, responsable y datos del paquete) y la ficha del proyecto.
+    Nada del modelo."""
+    urs = (documentos or {}).get("URS") if isinstance((documentos or {}).get("URS"), dict) else {}
+    paquete = urs.get("package") if isinstance(urs.get("package"), dict) else {}
+    seccion = urs.get("document") if isinstance(urs.get("document"), dict) else {}
+    pkg = {k: paquete[k] for k in _CLAVES_PAQUETE if isinstance(paquete.get(k), (str, int)) and not isinstance(paquete.get(k), bool)}
+    datos = datos_proyecto or {}
+    for clave, campo in (("systemName", "system_name"), ("client", "cliente")):
+        v = datos.get(campo)
+        if not pkg.get(clave) and isinstance(v, str) and 0 < len(v) <= 200 and re.fullmatch(r"[A-Za-z0-9._\- ]+", v):
+            pkg[clave] = v
+    m = re.fullmatch(r"URS-([A-Za-z0-9._\-]{1,70})", seccion.get("code") if isinstance(seccion.get("code"), str) else "")
+    codigo = f"FRS-{m.group(1)}" if m else "FRS-" + re.sub(r"[^A-Za-z0-9._\-]", "-", pid)[:70]
+    owner = seccion.get("processOwner") if isinstance(seccion.get("processOwner"), str) else ""
+    return {"codigo": codigo[:80], "version": "1.0", "fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario, "proceso_owner": owner,
+            "package": pkg}
+
+
+# ── Lector del FRS guardado (lo que el DS lee) ───────────────────────────────
+
+_RE_ID_FRS = re.compile(r"FRS(?:-IF)?-\d{3,4}", re.ASCII)
+_RE_GAMP = re.compile(r"GAMP\s*([345])\b", re.IGNORECASE)
+_TITULOS_DESEMPENO = (_norm(TITULO_DESEMPENO), _norm("REQUERIMIENTOS DE DESEMPEÑO"))
+GRUPO_INTERFACES = "Interfaces"
+
+
+def frs_de_documento(doc) -> dict:
+    """Lee el FRS guardado (el JSON, no el resumen del motor): {"codigo","version","gamp","requisitos": [{"id","clase","grupo","urs","texto","tipo",
+    "criticidad","protocolo"}], "desempeno": [{"rotulo","objetivo","urs"}], "errores": [{"rotulo","comportamiento","notificacion"}], "grupos",
+    "interfaces", "repetidos", "ignoradas"}. Lee los ids de «URS Origen» por patron (acepta « | » y «, »). Una fila de la tabla de
+    requisitos sin un id valido no entra y se cuenta en `ignoradas`. El tipo de una interfaz queda vacio: su tabla no lo trae. No lanza."""
+    salida = {"codigo": "", "version": "", "gamp": "", "requisitos": [], "desempeno": [], "errores": [], "grupos": [], "interfaces": [],
+              "repetidos": 0, "ignoradas": 0}
+    if not isinstance(doc, dict):
+        return salida
+    try:
+        d = doc.get("document") if isinstance(doc.get("document"), dict) else {}
+        salida["codigo"], salida["version"] = _txt(d.get("code"))[:80], _txt(d.get("version"))[:20]
+        m = _RE_GAMP.search(_txt(d.get("gampCategory")))
+        salida["gamp"] = m.group(1) if m else ""
+        vistos = set()
+        for sec in doc.get("secciones") or []:
+            if not isinstance(sec, dict) or sec.get("tipo") != "tabla" or not isinstance(sec.get("filas"), list):
+                continue
+            titulo = _norm(sec.get("titulo"))
+            cols = [_norm(c) for c in sec.get("columnas") or [] if isinstance(c, str)]
+            if titulo in (_norm(TITULO_FUNCIONALES), _norm(TITULO_INTERFAZ)) or (cols and cols[0] in ("frs-id", "frs-if-id")):
+                _leer_requisitos(sec, salida, vistos)
+            elif titulo in _TITULOS_DESEMPENO:
+                for f in sec["filas"]:
+                    if isinstance(f, list) and len(f) >= 2 and _txt(f[0]):
+                        salida["desempeno"].append({"rotulo": _txt(f[0]), "objetivo": _txt(f[1]),
+                                                    "urs": list(dict.fromkeys(fu_urs.RE_ID_URS.findall(_txt(f[2]).upper() if len(f) > 2 else "")))})
+            elif titulo == _norm(TITULO_ERRORES):
+                for f in sec["filas"]:
+                    if isinstance(f, list) and len(f) >= 2 and _txt(f[0]):
+                        salida["errores"].append({"rotulo": _txt(f[0]), "comportamiento": _txt(f[1]), "notificacion": _txt(f[2]) if len(f) > 2 else ""})
+        salida["grupos"] = list(dict.fromkeys(r["grupo"] for r in salida["requisitos"] if r["clase"] == "funcional" and r["grupo"]))
+        salida["interfaces"] = [r["id"] for r in salida["requisitos"] if r["clase"] == "interfaz"]
+    except Exception:
+        return {"codigo": "", "version": "", "gamp": "", "requisitos": [], "desempeno": [], "errores": [], "grupos": [], "interfaces": [],
+                "repetidos": 0, "ignoradas": 0}
+    return salida
+
+
+def _leer_requisitos(sec: dict, salida: dict, vistos: set) -> None:
+    grupo = ""
+    for f in sec["filas"]:
+        if isinstance(f, dict) and "subheader" in f:
+            grupo = _RE_PREFIJO_GRUPO.sub("", str(f["subheader"])).strip()
+            continue
+        if not isinstance(f, list) or not f:
+            continue
+        ident = _txt(f[0]).upper()
+        if not _RE_ID_FRS.fullmatch(ident):
+            salida["ignoradas"] += 1
+            continue
+        if ident in vistos:
+            salida["repetidos"] += 1
+            continue
+        vistos.add(ident)
+        es_if = ident.startswith("FRS-IF-")
+        celda3 = _txt(f[3]) if len(f) > 3 else ""
+        salida["requisitos"].append({
+            "id": ident, "clase": "interfaz" if es_if else "funcional", "grupo": GRUPO_INTERFACES if es_if else grupo,
+            "urs": list(dict.fromkeys(fu_urs.RE_ID_URS.findall(_txt(f[1]).upper() if len(f) > 1 else ""))),
+            "texto": _txt(f[2]) if len(f) > 2 else "",
+            "tipo": "" if es_if else (celda3.upper() if celda3.upper() in ("M", "D") else ""),
+            "criticidad": _criticidad_de_celda(f[4]) if len(f) > 4 else "",
+            "protocolo": "" if not es_if or _norm(celda3) == _norm(A_DEFINIR) else celda3})

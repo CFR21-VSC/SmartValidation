@@ -26,7 +26,7 @@ def test_proyecto_completo_arma_el_paquete():
                                          "datos": "resultados", "situacion": "activa"}]
     assert [d["codigo"] for d in p["documentos"]] == ["MAN-X-001"] and len(p["documentos"][0]["items"]) == 3
     assert [x["id"] for x in p["mapa"]["pasos"]] == ["P1", "P2"] and p["mapa"]["pasos"][1]["fuera_sistema"] is True
-    assert p["hlra"] == {"funciones": []}
+    assert p["hlra"] == {"existe": False, "funciones": []}
 
 
 def test_con_hlra_trae_las_funciones():
@@ -34,7 +34,7 @@ def test_con_hlra_trae_las_funciones():
     d["HLRA"] = {"secciones": [{"tipo": "tabla", "titulo": "FUNCIONES CRÍTICAS GxP", "columnas": ["Función", "Impacto GxP", "Criticidad", "Verif. OQ"],
                                 "filas": [["Registro de muestras", "Trazabilidad", "Crítica", "Sí"]]}]}
     r = reunir(mundo_frs_ok(), d)
-    assert r["ok"] and r["paquete"]["hlra"]["funciones"] == [{"ref": "H1", "funcion": "Registro de muestras", "criticidad": "CRITICO"}]
+    assert r["ok"] and r["paquete"]["hlra"] == {"existe": True, "funciones": [{"ref": "H1", "funcion": "Registro de muestras", "criticidad": "CRITICO"}]}
     assert "hlra_faltante" not in r["avisos"]
 
 

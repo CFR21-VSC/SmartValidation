@@ -118,7 +118,7 @@ def paquete_frs(urs_extra=(), sin_dato=(), gamp="4"):
                             "dato_accion": "lee", "decision": None, "fuera_sistema": True}]},
         "ficha": {"interfaces": [{"ref": "interfaces.1", "nombre": "Sistema de planta", "sentido": "entrante", "datos": "resultados",
                                   "situacion": "activa"}], "roles_usuarios": [{"rol": "Analista", "cantidad": 4}]},
-        "hlra": {"funciones": [{"ref": "H1", "funcion": "Registro de muestras", "criticidad": "CRITICO"},
+        "hlra": {"existe": True, "funciones": [{"ref": "H1", "funcion": "Registro de muestras", "criticidad": "CRITICO"},
                                {"ref": "H2", "funcion": "Reportes", "criticidad": "MEDIO"}]},
         "sin_decidir": 0}
 
