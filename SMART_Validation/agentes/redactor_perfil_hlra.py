@@ -4,9 +4,10 @@ documento exacto que leen el renderer, el validador y el motor. Nada de este mod
 
 Item canonico por clase (campos propuestos por el modelo; `confirmado` lo fija la persona):
   funcion:  campos {"impacto", "criticidad_propuesta" CRITICO|ALTO|MEDIO, "verif_oq" Sí|No}; confirmado {"criticidad"}
-  proceso:  campos {"funcion_sistema", "criticidad_propuesta" alta|media|baja}
-  brecha:   campos {"titulo", "control", "impacto", "severidad", "tema", "contradiccion"}
-  alcance_incluido / alcance_excluido: campos {}
+  proceso:  campos {"funcion_sistema", "criticidad_propuesta" alta|media|baja}; confirmado {"criticidad_proceso" Alta|Media|Baja}
+  brecha:   campos {"titulo", "control", "impacto", "severidad" (propuesta), "tema", "contradiccion"}; confirmado {"severidad"}
+  alcance_incluido / alcance_excluido / estrategia (una vineta por item) / conclusion (un parrafo): campos {}
+La severidad de cada brecha y la criticidad de cada proceso y de cada funcion las fija la persona: sin ellas el guardado no sigue.
 """
 from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
 from . import redactor_urs_documento as udoc
@@ -14,9 +15,15 @@ from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_po
 
 TIPO = "HLRA"
 CRITICIDADES = ("CRITICO", "ALTO", "MEDIO")
-CAMPOS_ITEM = (CampoConfirmar("criticidad", "Criticidad", "opcion", CRITICIDADES, clases=("funcion",)),)
+CAMPOS_ITEM = (CampoConfirmar("criticidad", "Criticidad", "opcion", CRITICIDADES, clases=("funcion",)),
+               CampoConfirmar("criticidad_proceso", "Criticidad del proceso", "opcion", doc.CRITICIDADES_PROCESO, clases=("proceso",)),
+               CampoConfirmar("severidad", "Severidad de la brecha", "opcion", mod.SEVERIDADES, clases=("brecha",)))
+FICHA_ROTULO = {"identificacion": "identificación", "proveedor": "proveedor", "instalacion": "instalación", "ia": "IA",
+                "mantenimiento": "estado de validación", "roles_usuarios": "roles", "interfaces": "interfaces", "procesos": "procesos"}
+AVISOS_CRUZADOS_TEXTO = {"vp_desactualizado": "Revisá si el VP sigue vigente: es anterior a este HLRA."}
 _CLAVES = {"funcion": ("impacto", "criticidad_propuesta", "verif_oq"), "proceso": ("funcion_sistema", "criticidad_propuesta"),
-           "brecha": ("titulo", "control", "impacto", "severidad", "tema", "contradiccion"), "alcance_incluido": (), "alcance_excluido": ()}
+           "brecha": ("titulo", "control", "impacto", "severidad", "tema", "contradiccion"), "alcance_incluido": (), "alcance_excluido": (),
+           "estrategia": (), "conclusion": ()}
 
 
 def campos_de_item(item: dict) -> dict:
@@ -62,7 +69,7 @@ def columna_fuente(origenes: list, paquete: dict) -> str:
             partes.append(texto)
         elif o["tipo"] == "ficha":
             grupo = o["ref"].partition(".")[0]
-            partes.append("Ficha: " + udoc.FICHA_ROTULO.get(grupo, grupo))
+            partes.append("Ficha: " + FICHA_ROTULO.get(grupo, udoc.FICHA_ROTULO.get(grupo, grupo)))
         elif o["tipo"] == "descripcion":
             partes.append("Descripción del sistema")
     unicos = []
@@ -141,7 +148,7 @@ PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="HLRA", modos=("nuevo",),
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=(), frenan_al_guardar=(), documentos_vecinos=("VP",),
-    razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM,
+    razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM, texto_max=mod.LARGO_CONCLUSION[1],
     aplica=lambda gamp, hlra=None: aplica_por_categoria("HLRA", gamp),
     campos_documento=campos_documento, usa_propuesta_doc=True, avisos_cruzados=avisos_cruzados,
     fuentes=fh.reunir, base_de=base_de, tandas=mod.tandas, verificar_particion=mod.verificar_particion,

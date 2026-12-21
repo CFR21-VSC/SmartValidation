@@ -66,13 +66,18 @@ def decidir(s, pid, tid, ids, decision="aceptar", **extra):
     return pedir(s, "adm_a", "POST", rh(pid, f"trabajos/{tid}/revision"), json={"ids": ids, "decision": decision, **extra})
 
 
-def aceptar_todo(s, pid, tid, criticidad="CRITICO"):
+CONFIRMA_POR_CLASE = {"funcion": "criticidad", "proceso": "criticidad_proceso", "brecha": "severidad"}
+
+
+def aceptar_todo(s, pid, tid, criticidad="CRITICO", proceso="Alta", severidad="mayor"):
+    """Acepta todo: la criticidad de cada funcion y de cada proceso y la severidad de cada brecha las fija la persona."""
     filas = propuesta(s, pid, tid)["filas"]
-    resto = [f["id"] for f in filas if f["clase"] != "funcion"]
-    funciones = [f["id"] for f in filas if f["clase"] == "funcion"]
-    assert decidir(s, pid, tid, resto).status_code == 200
-    r = decidir(s, pid, tid, funciones, confirmar={"criticidad": criticidad})
-    assert r.status_code == 200, r.text
+    valores = {"funcion": criticidad, "proceso": proceso, "brecha": severidad}
+    sueltos = [f["id"] for f in filas if f["clase"] not in valores]
+    assert decidir(s, pid, tid, sueltos).status_code == 200
+    for clase, valor in valores.items():
+        r = decidir(s, pid, tid, [f["id"] for f in filas if f["clase"] == clase], confirmar={CONFIRMA_POR_CLASE[clase]: valor})
+        assert r.status_code == 200, r.text
     return filas
 
 
@@ -101,7 +106,8 @@ def test_recorrido_completo_hlra(srv):
     t = esperar(srv, pid, tid)
     assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
     pr = propuesta(srv, pid, tid)
-    assert {f["clase"] for f in pr["filas"]} == {"alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha"}
+    assert {f["clase"] for f in pr["filas"]} == {"alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha", "estrategia",
+                                                  "conclusion"}
     assert pr["propuesta_doc"]["S"]["valor"] == 4 and pr["propuesta_doc"]["P_sugerida"] == 2 and pr["cobertura"]["total_items_usa"] == 3
     assert all(f["fuente"] for f in pr["filas"]) and "MAN-LIMS-001" in pr["filas"][0]["fuente"]
     filas = aceptar_todo(srv, pid, tid)
@@ -112,6 +118,11 @@ def test_recorrido_completo_hlra(srv):
     assert j["documento"]["creado"] is True and sorted(j["ids"]) == ["FC-01", "FC-02", "GAP-001"] and j["avisos"] == []
     contenido = json.loads(sql(srv, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["json_data"])
     assert len(contenido["secciones"]) == 17 and contenido["document"]["escalaRiesgo"] == "v2"
+    est = next(x for x in contenido["secciones"] if x["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]["bullets"]
+    assert est[0] == "Se verifica el registro de muestras con casos de prueba del sistema" and len(est) == 3
+    assert next(x for x in contenido["secciones"] if x["titulo"] == "CONCLUSIÓN")["parrafos"][1].startswith("El sistema es viable")
+    assert next(x for x in contenido["secciones"] if x["titulo"] == "PROCESOS GxP IMPACTADOS")["filas"][0][2] == "Alta"
+    assert next(x for x in contenido["secciones"] if x["tipo"] == "tarjeta-gap")["severidad"] == "mayor"
     fc = next(s for s in contenido["secciones"] if s["titulo"] == "FUNCIONES CRÍTICAS GxP")
     assert [f[0] for f in fc["filas"]] == ["FC-01", "FC-02"]
     # el motor lo lee y el redactor de URS lo toma como fuente con los ids FC-NN
@@ -127,18 +138,22 @@ def test_recorrido_completo_hlra(srv):
 def test_guardar_sin_confirmar_sigue_frenado(srv):
     pid, tid = hasta_listo(srv)
     filas = propuesta(srv, pid, tid)["filas"]
-    assert decidir(srv, pid, tid, [f["id"] for f in filas if f["clase"] != "funcion"]).status_code == 200
+    ids = {c: [x["id"] for x in filas if x["clase"] == c] for c in ("funcion", "proceso", "brecha")}
+    assert decidir(srv, pid, tid, [f["id"] for f in filas if f["clase"] not in ids]).status_code == 200
     r = guardar(srv, pid, tid, len(filas))
     assert r.status_code == 409 and r.json()["reason"] == "faltan_confirmaciones"
     j = r.json()
     assert j["sin_doc_S"] == j["sin_doc_P"] == j["sin_doc_D"] == 1 and j["sin_criticidad"] == 2 and j["sin_doc_juicio_ppq"] == 1
     assert j["sin_doc_juicio_ds"] == 1 and j["sin_doc_ctx_proceso"] == 1
-    # decidir una funcion sin criticidad no se acepta
-    f = [x["id"] for x in filas if x["clase"] == "funcion"]
-    assert decidir(srv, pid, tid, f).status_code == 400
-    assert decidir(srv, pid, tid, f, confirmar={"criticidad": "CRITICO"}).status_code == 200
+    assert j["sin_criticidad_proceso"] == 1 and j["sin_severidad"] == 1 and j["sin_decidir"] == 4
+    # decidir una funcion, un proceso o una brecha sin su valor confirmado no se acepta; con un valor de otra clase tampoco alcanza
+    for clase, campo, valor in (("funcion", "criticidad", "CRITICO"), ("proceso", "criticidad_proceso", "Media"), ("brecha", "severidad", "menor")):
+        assert decidir(srv, pid, tid, ids[clase]).status_code == 400, clase
+        assert decidir(srv, pid, tid, ids[clase], confirmar={campo: "inventada"}).status_code == 400, clase
+        assert decidir(srv, pid, tid, ids[clase], confirmar={campo: valor}).status_code == 200, clase
     r = guardar(srv, pid, tid, len(filas))
-    assert r.json()["sin_criticidad"] == 0 and r.json()["sin_doc_S"] == 1
+    j = r.json()
+    assert j["sin_criticidad"] == j["sin_criticidad_proceso"] == j["sin_severidad"] == 0 and j["sin_doc_S"] == 1
     assert confirmar(srv, pid, tid, {"S": 4, "P": 2, "D": 2}).status_code == 200
     r = guardar(srv, pid, tid, len(filas))
     assert r.status_code == 409 and r.json()["sin_doc_S"] == 0 and r.json()["sin_doc_ctx_dato"] == 1
@@ -167,10 +182,33 @@ def test_hlra_existente_409(srv):
     pid = listo(srv)
     sembrar_documento(srv, pid, "HLRA", {"docType": "HLRA", "secciones": []})
     p = pedir(srv, "adm_a", "GET", rh(pid, "precondiciones")).json()
-    assert p["listo"] is True and "hlra_existente" in p["avisos"] and p["documento"]["existe"] is True
+    assert p["listo"] is False and p["faltantes"] == ["hlra_existente"] and "hlra_existente" not in p["avisos"]
+    assert p["documento"]["existe"] is True
     for ruta, cuerpo in (("estimar", {"modo": "nuevo"}), ("trabajos", {"modo": "nuevo", "confirmo_maximo_usd": 1.0})):
         r = pedir(srv, "adm_a", "POST", rh(pid, ruta), json=cuerpo)
-        assert r.status_code == 409 and r.json()["reason"] == "hlra_existente", r.text
+        assert r.status_code == 409 and r.json()["reason"] == "faltan_precondiciones" and r.json()["faltantes"] == ["hlra_existente"], r.text
+    est = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/redactor/estado").json()["documentos"]
+    assert next(d for d in est if d["tipo"] == "HLRA")["listo"] is False
+    assert n_trabajos(srv, pid) == 0
+
+
+def test_hlra_ambiguo_tambien_frena_antes_de_gastar(srv):
+    """Dos HLRA en el proyecto: no se elige uno; el redactor no estima ni crea ningun trabajo."""
+    from _permisos_helper import _con, _insertar
+    pid = listo(srv)
+    sembrar_documento(srv, pid, "HLRA", {"docType": "HLRA", "secciones": []})
+    con = _con(srv.db_path)
+    try:
+        _insertar(con, "documents", {"id": f"{pid}_HLRA2", "project_id": pid, "doc_type": "HLRA", "code": "HLRA-002", "title": "HLRA", "version": 1,
+                                     "rev": 1, "status": "draft", "created_by": "seed", "created_at": 1.0, "updated_at": 1.0,
+                                     "json_data": json.dumps({"docType": "HLRA", "secciones": []})})
+        con.commit()
+    finally:
+        con.close()
+    p = pedir(srv, "adm_a", "GET", rh(pid, "precondiciones")).json()
+    assert p["listo"] is False and p["documento"]["ambiguo"] is True and p["documento"]["existe"] is True
+    r = pedir(srv, "adm_a", "POST", rh(pid, "estimar"), json={"modo": "nuevo"})
+    assert r.status_code == 409 and r.json()["reason"] in ("faltan_precondiciones", "hlra_ambiguo"), r.text
     assert n_trabajos(srv, pid) == 0
 
 
@@ -226,14 +264,26 @@ def test_sin_texto_libre_en_auditoria(srv):
 
 
 def test_permisos_hlra(srv):
+    """Valores exactos por rol. Todo lo que cambia o gasta pide usar_ia + editar_ficha y guardar ademas escribir_documentos: solo el
+    administrador del proyecto tiene las tres. El analista tiene ver_ficha y nada mas; el superadministrador tiene editar_ficha pero no
+    usar_ia (la mitad del par); un cliente con acceso no tiene sesion de Alfa (401: el rol ya no se asigna) y quien no es del proyecto no lo ve."""
+    from _permisos_helper import dar_acceso, sembrar_usuario
     pid, tid = hasta_listo(srv)
-    for u in ("aud_a",):
-        assert pedir(srv, u, "POST", rh(pid, "estimar"), json={"modo": "nuevo"}).status_code == 403
-        assert pedir(srv, u, "POST", rh(pid, f"trabajos/{tid}/confirmaciones"), json={"valores": {"S": 3}}).status_code == 403
-        assert pedir(srv, u, "POST", rh(pid, f"trabajos/{tid}/revision"), json={"ids": ["a" * 32], "decision": "aceptar"}).status_code == 403
-        assert guardar(srv, pid, tid, 1, usuario=u).status_code == 403
-    assert pedir(srv, "adm_b", "GET", rh(pid, "precondiciones")).status_code in (403, 404)       # sin acceso al proyecto
-    assert pedir(srv, "adm_b", "POST", rh(pid, "estimar"), json={"modo": "nuevo"}).status_code in (403, 404)
+    sembrar_usuario(srv.db_path, "cli_a", "client")
+    dar_acceso(srv.db_path, "cli_a", pid)
+    dar_acceso(srv.db_path, "ana_a", pid)
+    escrituras = ((rh(pid, "estimar"), {"modo": "nuevo"}), (rh(pid, "trabajos"), {"modo": "nuevo", "confirmo_maximo_usd": 1.0}),
+                  (rh(pid, f"trabajos/{tid}/revision"), {"ids": ["a" * 32], "decision": "aceptar"}),
+                  (rh(pid, f"trabajos/{tid}/confirmaciones"), {"valores": {"S": 3}}), (rh(pid, f"trabajos/{tid}/guardar"), {"confirmo_total": 1}))
+    lecturas = (rh(pid, "precondiciones"), rh(pid, f"trabajos/{tid}"), rh(pid, f"trabajos/{tid}/propuesta"))
+    esperado_escritura = {"aud_a": 403, "ana_a": 403, "sa": 403, "cli_a": 401, "adm_b": 404}
+    esperado_lectura = {"aud_a": 403, "ana_a": 200, "sa": 200, "cli_a": 401, "adm_b": 404}
+    for u, codigo in esperado_escritura.items():
+        assert [pedir(srv, u, "POST", r, json=c).status_code for r, c in escrituras] == [codigo] * 5, u
+    for u, codigo in esperado_lectura.items():
+        assert [pedir(srv, u, "GET", r).status_code for r in lecturas] == [codigo] * 3, u
+    assert n_trabajos(srv, pid) == 1                     # el del arranque: ninguno de estos pedidos creo, gasto ni guardo nada
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 0
 
 
 def test_tipo_no_coincide_con_el_trabajo(srv):
@@ -276,3 +326,18 @@ def test_guardar_avisa_si_el_vp_es_anterior_y_el_estado_lo_muestra(srv):
     est = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/redactor/estado").json()["documentos"]
     assert next(d for d in est if d["tipo"] == "HLRA")["avisos_cruzados"] == ["vp_desactualizado"]
     assert next(d for d in est if d["tipo"] == "URS")["avisos_cruzados"] == []
+
+
+def test_el_texto_del_aviso_del_vp_pide_revisar_y_no_afirma():
+    from agentes import redactor_perfil_hlra as ph
+    texto = ph.AVISOS_CRUZADOS_TEXTO["vp_desactualizado"]
+    assert set(ph.AVISOS_CRUZADOS_TEXTO) == {"vp_desactualizado"} and "revisá si el vp sigue vigente" in texto.lower()
+    assert "desactualizado" not in texto.lower()
+
+
+def test_los_campos_de_item_publicos_exigen_severidad_y_criticidad_de_proceso():
+    from agentes import redactor_perfil_hlra as ph
+    publicos = {c.nombre: c.publico() for c in ph.PERFIL.campos_item}
+    assert publicos["criticidad"]["clases"] == ["funcion"] and publicos["criticidad"]["opciones"] == ["CRITICO", "ALTO", "MEDIO"]
+    assert publicos["criticidad_proceso"]["clases"] == ["proceso"] and publicos["criticidad_proceso"]["opciones"] == ["Alta", "Media", "Baja"]
+    assert publicos["severidad"]["clases"] == ["brecha"] and publicos["severidad"]["opciones"] == ["menor", "mayor", "critico", "info"]

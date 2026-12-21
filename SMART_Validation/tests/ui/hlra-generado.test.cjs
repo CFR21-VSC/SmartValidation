@@ -46,6 +46,14 @@ for (const [nombre, doc] of Object.entries(docs)) {
     assert.ok(JSON.stringify(VS.renderers.HLRA(doc)).includes('FC-01'));
   });
 }
+t('la tabla de documentos aplicables trae las 20 siglas y la fila de anexos de evidencias, y se renderiza', () => {
+  for (const doc of Object.values(docs)) {
+    const tabla = doc.secciones.find((s) => s.tipo === 'tabla-docs-aplicables');
+    assert.strictEqual(tabla.filas.length, 21);
+    assert.strictEqual(tabla.filas[20].documento, 'Anexos de evidencias de IQ y OQ');
+    assert.ok(JSON.stringify(VS.renderers.HLRA(doc)).includes('Anexos de evidencias de IQ y OQ'));
+  }
+});
 t('el documento trae las secciones del skill (con o sin brechas)', () => {
   assert.strictEqual(docs.gamp4.secciones.length, 17);
   assert.strictEqual(docs.sin_brechas.secciones.length, 16);

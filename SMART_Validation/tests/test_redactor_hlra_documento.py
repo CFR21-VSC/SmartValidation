@@ -35,15 +35,18 @@ def funcion(i, nombre, crit="CRITICO", impacto="Evita el uso no autorizado del s
     return item(i, "funcion", nombre, {"impacto": impacto, "criticidad_propuesta": crit, "verif_oq": "Sí"}, {"criticidad": crit})
 
 
-def brecha(i, tema="auditoria", sev="mayor"):
+def brecha(i, tema="auditoria", sev="mayor", propuesta=None):
+    """`sev` es lo que confirma la persona; `propuesta` lo que habia propuesto el modelo (por defecto lo mismo)."""
     return item(i, "brecha", "El manual y el procedimiento no coinciden en la frecuencia del respaldo.",
                 {"titulo": "Respaldo con frecuencia distinta", "control": "Definir una sola frecuencia de respaldo documentada.",
-                 "impacto": "Posible pérdida de datos entre respaldos.", "severidad": sev, "tema": tema, "contradiccion": True})
+                 "impacto": "Posible pérdida de datos entre respaldos.", "severidad": propuesta or sev, "tema": tema, "contradiccion": True},
+                {"severidad": sev})
 
 
 def items_base(n_brechas=1):
     its = [item(1, "alcance_incluido", "Registro de muestras y control de acceso"), item(2, "alcance_excluido", "Infraestructura del proveedor"),
-           item(3, "proceso", "Recepción de muestras", {"funcion_sistema": "Registra cada muestra recibida con código", "criticidad_propuesta": "alta"}),
+           item(3, "proceso", "Recepción de muestras", {"funcion_sistema": "Registra cada muestra recibida con código", "criticidad_propuesta": "alta"},
+                {"criticidad_proceso": "Alta"}),
            funcion(4, "Control de acceso"), funcion(5, "Registro de muestras", "ALTO", "Garantiza la trazabilidad de cada muestra")]
     its += [brecha(6 + k) for k in range(n_brechas)]
     return its
@@ -136,15 +139,17 @@ def test_el_juicio_faltante_o_invalido_falla():
     assert e.value.razon == "categoria_sin_matriz"
 
 
-def test_las_veinte_filas_y_el_orden():
+def test_las_veinte_filas_mas_la_de_anexos_y_el_orden():
     doc = armar(ppq="No aplica", ds="No aplica")["documento"]
     s8 = next(s for s in doc["secciones"] if s["tipo"] == "tabla-docs-aplicables")
-    assert [f["documento"].split(" ")[0] for f in s8["filas"]] == SIGLAS and len(s8["filas"]) == 20
+    assert [f["documento"].split(" ")[0] for f in s8["filas"]] == SIGLAS + ["Anexos"] and len(s8["filas"]) == 21
+    assert s8["filas"][-1] == {"documento": "Anexos de evidencias de IQ y OQ", "estado": "Obligatorio", "aplicacion": do.ANEXOS_APLICACION}
     assert all(f["estado"] in ("Obligatorio", "No aplica", "Opcional") and f["aplicacion"] for f in s8["filas"])
     s15 = next(s for s in doc["secciones"] if s["titulo"] == "Documentos de la Validación")
     quedan = [x for x in SIGLAS if x not in ("DS", "PPQ", "IPQ", "RPQ")]
     assert [f[1].split("-")[0] for f in s15["filas"]] == quedan and [f[0] for f in s15["filas"]] == [str(n) for n in range(1, len(quedan) + 1)]
     assert all(f[3] == "" for f in s15["filas"]) and sum(s15["widths"]) == 455
+    assert not any("Anexos" in f[2] for f in s15["filas"])          # los anexos no son un documento del paquete
 
 
 def test_no_aplica_es_coherente_con_el_cascade():
@@ -284,6 +289,11 @@ def test_el_lector_del_motor_lee_los_gaps():
     doc = armar(items_base(2))["documento"]
     secs = [s for s in doc["secciones"] if s["tipo"] == "tarjeta-gap"]
     assert len(secs) == 2 and all(s["id"].startswith("GAP-") and s["norma"] and s["descripcion"] and s["control"] for s in secs)
+    leido = fu.hlra_de_documento(doc)            # el lector real que usan los demas redactores
+    assert [g["id"] for g in leido["gaps"]] == ["GAP-001", "GAP-002"]
+    assert all(g["severidad"] == "mayor" and g["norma"] and g["titulo"] for g in leido["gaps"])
+    assert [f["ref"] for f in leido["funciones"]] == ["FC-01", "FC-02"] and [f["criticidad"] for f in leido["funciones"]] == ["CRITICO", "ALTO"]
+    assert fu.docs_aplicables_de_hlra(doc)["PPQ"]["estado"] == "No aplica" and len(fu.docs_aplicables_de_hlra(doc)) == 21
 
 
 def test_escribe_el_json_para_la_prueba_de_javascript():
@@ -293,3 +303,80 @@ def test_escribe_el_json_para_la_prueba_de_javascript():
         json.dump({"gamp3": armar(gamp="3", ppq="Opcional")["documento"], "gamp4": armar()["documento"], "gamp5": armar(gamp="5")["documento"],
                    "sin_brechas": armar(items_base(0))["documento"]}, f, ensure_ascii=False)
     print("RUTA_JSON=" + ruta)
+
+
+def test_la_severidad_de_la_brecha_la_fija_la_persona():
+    its = items_base(0) + [brecha(9, sev="critico", propuesta="menor")]
+    g = next(x for x in armar(its)["documento"]["secciones"] if x["tipo"] == "tarjeta-gap")
+    assert g["severidad"] == "critico" and g["severidadLabel"] == do.matriz()["severidad_etiqueta"]["critico"]
+    for malo in ({}, {"severidad": "gravisima"}, {"severidad": None}):
+        its[-1]["confirmado"] = malo                     # la propuesta del modelo sola no alcanza
+        with pytest.raises(do.ErrorDocumento) as e:
+            armar(its)
+        assert e.value.razon == "confirmacion_faltante"
+    assert tuple(do.matriz()["severidad_etiqueta"]) == ("menor", "mayor", "critico", "info")
+
+
+def test_la_criticidad_del_proceso_la_fija_la_persona():
+    its = items_base()
+    its[2]["confirmado"] = {"criticidad_proceso": "Baja"}          # propuesta alta, la persona la baja
+    tabla = next(s for s in armar(its)["documento"]["secciones"] if s["titulo"] == "PROCESOS GxP IMPACTADOS")
+    assert tabla["filas"] == [["Recepción de muestras", "Registra cada muestra recibida con código", "Baja"]]
+    for malo in ({}, {"criticidad_proceso": "alta"}, {"criticidad_proceso": "Crítica"}):
+        its[2]["confirmado"] = malo
+        with pytest.raises(do.ErrorDocumento) as e:
+            armar(its)
+        assert e.value.razon == "confirmacion_faltante"
+
+
+def test_estrategia_y_conclusion_aceptadas_reemplazan_la_plantilla():
+    base = armar()["documento"]["secciones"]
+    est0 = next(s for s in base if s["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]["bullets"]
+    con0 = next(s for s in base if s["titulo"] == "CONCLUSIÓN")["parrafos"]
+    its = items_base() + [item(20, "estrategia", "Se verifica cada función crítica con casos de prueba"),
+                          item(21, "estrategia", "Se compensa el respaldo con un procedimiento"),
+                          item(22, "estrategia", "Se apoya en el testing del proveedor para lo estándar"),
+                          item(23, "conclusion", "El sistema es viable de validar con un enfoque proporcional al riesgo.")]
+    secs = armar(its)["documento"]["secciones"]
+    est = next(s for s in secs if s["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]
+    assert est["bullets"] == ["Se verifica cada función crítica con casos de prueba", "Se compensa el respaldo con un procedimiento",
+                              "Se apoya en el testing del proveedor para lo estándar"] and est["bullets"] != est0
+    con = next(s for s in secs if s["titulo"] == "CONCLUSIÓN")["parrafos"]
+    assert con[1] == "El sistema es viable de validar con un enfoque proporcional al riesgo." and len(con) == len(con0) + 1
+    assert con[0] == con0[0] and con[2:] == con0[1:]                 # la categoria, el IRO y las brechas siguen siendo del codigo
+    # descartados (no entran a armar): queda la plantilla fija
+    assert next(s for s in armar(items_base())["documento"]["secciones"] if s["titulo"] == "CONCLUSIÓN")["parrafos"] == con0
+
+
+def test_definiciones_con_terminos_propios_del_sistema():
+    its = items_base()
+    for f in its:
+        if f["clase"] == "funcion":
+            f["origenes"] = [{"tipo": "manual", "ref": "d1:i1"}]
+    p = paquete()
+    p["gamp"] = "4"
+    p["documentos"][0]["items"][0]["modulo"] = "Control de acceso"
+    p["documentos"][0]["items"][0]["ref"] = "d1:i1"
+    p["arbol"]["conclusion"] = "GAMP 4"
+    d = do.armar(its, p, inventario={}, base=None, meta={}, confirmaciones=conf(), propuesta={})["documento"]
+    filas = next(s for s in d["secciones"] if s["titulo"] == "DEFINICIONES")["filas"]
+    terminos = [f[0] for f in filas]
+    assert terminos[:3] == ["GAMP 5", "HLRA", "IRO"] and "GAP" in terminos
+    assert terminos[6:] == ["Control de acceso", "Registro de muestras"]         # el modulo y la funcion con el mismo nombre no se repiten
+    assert filas[-1][1] == "Función crítica FC-02 del sistema; criticidad alta."
+    sin = next(s for s in armar()["documento"]["secciones"] if s["titulo"] == "DEFINICIONES")["filas"]
+    assert len(sin) == 6 + 2 and sin[6][1] == "Función crítica FC-01 del sistema; criticidad crítica."
+
+
+def test_descripcion_con_datos_de_la_ficha():
+    p = paquete()
+    p["gamp"] = "4"
+    p["ficha"].update({"identificacion": {"codigo_sistema": "SIS-007"}, "mantenimiento": {"estado_validado": "en_validacion"},
+                       "instalacion": {"alojamiento": "nube_proveedor", "alojamiento_detalle": "Región sur del proveedor"}})
+    d = do.armar(items_base(), p, inventario={}, base=None, meta={}, confirmaciones=conf(), propuesta={})["documento"]
+    filas = {f["campo"]: f["valor"] for f in next(s for s in d["secciones"] if s["tipo"] == "tabla-info")["filas"]}
+    assert filas["Código de Inventario"] == "SIS-007" and filas["Estado"] == "En validación"
+    assert filas["Hosting"] == "Nube del proveedor — Región sur del proveedor"
+    assert filas["URL de Acceso"] == filas["Disponibilidad SLA"] == "—"
+    sin = {f["campo"]: f["valor"] for f in next(s for s in armar()["documento"]["secciones"] if s["tipo"] == "tabla-info")["filas"]}
+    assert sin["Código de Inventario"] == "P1" and sin["Estado"] == "—" and sin["Hosting"] == "—"

@@ -26,7 +26,15 @@ CAMPO_CONTEXTO = {"Proceso": "ctx_proceso", "Dato GxP": "ctx_dato", "Impacto": "
                   "Servicio": "ctx_servicio"}
 ESTADOS_JUICIO = ("No aplica", "Opcional")
 CRITICIDAD_ROTULO = {"CRITICO": "Crítica", "ALTO": "Alta", "MEDIO": "Media"}
-ROTULO_PROCESO = {"alta": "Alta", "media": "Media", "baja": "Baja"}
+CRITICIDADES_PROCESO = ("Alta", "Media", "Baja")        # lo que la persona confirma por proceso (la propuesta del modelo va en minuscula)
+ANEXOS_ETIQUETA = "Anexos de evidencias de IQ y OQ"
+ANEXOS_APLICACION = ("Los anexos de IQ y OQ se generan desde el gestor de evidencias con el formato vigente; no se guardan como "
+                     "documento del paquete")
+ESTADO_ROTULO = {"sin_validar": "Sin validar", "en_validacion": "En validación", "vigente": "Vigente",
+                 "vigente_con_observaciones": "Vigente con observaciones", "vencido": "Vencido", "suspendido": "Suspendido"}
+HOSTING_ROTULO = {"local": "Local (on-premise)", "nube_proveedor": "Nube del proveedor", "nube_cliente": "Nube del cliente",
+                  "hibrido": "Híbrido", "otro": "Otro"}
+MAX_TERMINOS_PROPIOS = 10
 ANCHOS_FUNCIONES = [30, 110, 160, 80, 75]
 MARCO = "ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5 | 21 CFR Part 11 | EU GMP Annex 11"
 MARCO_PAQUETE = "ANMAT 4159/2023 | 21 CFR Part 11 | EU Annex 11 | ICH Q9"
@@ -164,29 +172,58 @@ def _sec_responsabilidades() -> dict:
         ["IT / Administrador del Sistema", "Proveer información técnica"]]}
 
 
-def _sec_definiciones(gamp: str, cat: dict) -> dict:
-    return {"tipo": "tabla", "titulo": "DEFINICIONES", "columnas": ["Término", "Definición"], "widths": [80, 375], "filas": [
+def _terminos_propios(funciones: list, ids: dict, paquete: dict) -> list:
+    """Terminos del sistema tomados por el codigo de los modulos de los items que respaldan las funciones criticas y de las propias
+    funciones (id FC y criticidad confirmada). Sin duplicados ni texto del modelo: solo nombres que ya estan en las fuentes y en el documento."""
+    por_ref = {i["ref"]: i for d in paquete["documentos"] for i in d["items"]}
+    modulos = []
+    for f in funciones:
+        for o in f.get("origenes") or []:
+            m = (por_ref.get(o.get("ref")) or {}).get("modulo") if o.get("tipo") == "manual" else None
+            if isinstance(m, str) and m.strip():
+                m = " ".join(m.split())
+                if m not in modulos:
+                    modulos.append(m)
+    filas = [[m, "Módulo del sistema descrito en la documentación levantada."] for m in modulos]
+    filas += [[f["texto"], f"Función crítica {ids[f['id']]} del sistema; criticidad {CRITICIDAD_ROTULO[f['confirmado']['criticidad']].lower()}."]
+              for f in funciones]
+    vistos, unicos = set(), []
+    for t, d in filas:
+        if t.casefold() not in vistos:
+            vistos.add(t.casefold())
+            unicos.append([t, d])
+    return unicos[:MAX_TERMINOS_PROPIOS]
+
+
+def _sec_definiciones(gamp: str, cat: dict, propios: list = ()) -> dict:
+    return {"tipo": "tabla", "titulo": "DEFINICIONES", "columnas": ["Término", "Definición"], "widths": [110, 345], "filas": [
         ["GAMP 5", "Good Automated Manufacturing Practice — guía de validación de sistemas computarizados basada en riesgo"],
         ["HLRA", "High Level Risk Assessment — análisis de criticidad y calificación del sistema"],
         ["IRO", "Índice de Riesgo Operativo — S × P × D con la escala de riesgo única; resultado BAJO, MEDIO o ALTO"],
         [f"GAMP {gamp}", f"{cat['nombre']} — {cat['definicion']}"],
         ["GxP", "Conjunto de regulaciones de buenas prácticas (manufactura, laboratorio, distribución) aplicables al sistema"],
-        ["GAP", "Brecha regulatoria que requiere un control compensatorio"]]}
+        ["GAP", "Brecha regulatoria que requiere un control compensatorio"]] + [list(x) for x in propios]}
 
 
 def _sec_descripcion(s: dict, paquete: dict) -> dict:
     ficha = paquete.get("ficha") or {}
     aloj = (ficha.get("instalacion") or {}).get("alojamiento")
-    hosting = {"local": "Local (on-premise)", "nube_proveedor": "Nube del proveedor", "nube_cliente": "Nube del cliente",
-               "hibrido": "Híbrido", "otro": "Otro"}.get(aloj, "—") if isinstance(aloj, str) else "—"
+    detalle = (ficha.get("instalacion") or {}).get("alojamiento_detalle")
+    hosting = HOSTING_ROTULO.get(aloj, "—") if isinstance(aloj, str) else "—"
+    if isinstance(detalle, str) and detalle.strip():
+        hosting = detalle.strip() if hosting == "—" else f"{hosting} — {detalle.strip()}"
     preguntas = (paquete.get("arbol") or {}).get("preguntas") or []
     tipo = preguntas[0]["respuesta"] if preguntas else "—"
+    ident = ficha.get("identificacion") or {}
+    codigo = ident.get("codigo_sistema") if isinstance(ident.get("codigo_sistema"), str) and ident.get("codigo_sistema").strip() \
+        else s["codigo"][len("HLRA-"):]
+    estado = ESTADO_ROTULO.get((ficha.get("mantenimiento") or {}).get("estado_validado"), "—")
 
     def v(x):
         return x if x else "—"
-    filas = [("Nombre Comercial", v(s["nombre"])), ("Cliente", v(s["cliente"])), ("Código de Inventario", s["codigo"][len("HLRA-"):]),
+    filas = [("Nombre Comercial", v(s["nombre"])), ("Cliente", v(s["cliente"])), ("Código de Inventario", codigo),
              ("Vendor / Proveedor", v(s["proveedor"])), ("Versión Validada", v(s["version"])), ("Tipo de Sistema", tipo),
-             ("URL de Acceso", "—"), ("Hosting", hosting), ("Disponibilidad SLA", "—"), ("Estado", "—")]
+             ("URL de Acceso", "—"), ("Hosting", hosting), ("Disponibilidad SLA", "—"), ("Estado", estado)]
     return {"tipo": "tabla-info", "titulo": "DESCRIPCIÓN DEL SISTEMA", "filas": [{"campo": c, "valor": x} for c, x in filas]}
 
 
@@ -230,7 +267,8 @@ def _sec_formula(contexto: dict, valores: dict, propuesta: dict, gamp: str, cat:
 def _sec_documentos_aplicables(estados: list, gamp: str, cat: dict) -> dict:
     etiquetas = {d["sigla"]: d["etiqueta"] for d in matriz()["documentos"]}
     return {"tipo": "tabla-docs-aplicables", "titulo": "Implicaciones para la Validación", "intro": cat["intro_docs"],
-            "filas": [{"documento": etiquetas[sigla], "estado": estado, "aplicacion": texto} for sigla, estado, texto in estados]}
+            "filas": [{"documento": etiquetas[sigla], "estado": estado, "aplicacion": texto} for sigla, estado, texto in estados]
+            + [{"documento": ANEXOS_ETIQUETA, "estado": "Obligatorio", "aplicacion": ANEXOS_APLICACION}]}
 
 
 def _sec_documentos(estados: list, codigo: str) -> dict:
@@ -298,10 +336,19 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
             raise ErrorDocumento("confirmacion_faltante")
         ids[f["id"]] = f"FC-{k:02d}"
         filas_fc.append([ids[f["id"]], f["texto"], f["campos"]["impacto"], CRITICIDAD_ROTULO[crit], "Sí" if crit == "CRITICO" else "No"])
-    procesos = [[x["texto"], x["campos"]["funcion_sistema"], ROTULO_PROCESO[x["campos"]["criticidad_propuesta"]]] for x in por_clase.get("proceso", [])]
+    procesos = []
+    for x in por_clase.get("proceso", []):
+        crit_p = (x.get("confirmado") or {}).get("criticidad_proceso")       # la propuesta del modelo no vale sin la confirmacion
+        if crit_p not in CRITICIDADES_PROCESO:
+            raise ErrorDocumento("confirmacion_faltante")
+        procesos.append([x["texto"], x["campos"]["funcion_sistema"], crit_p])
     brechas = []
+    severidades = tuple(m["severidad_etiqueta"])
     for k, b in enumerate(por_clase.get("brecha", []), 1):
-        c = b["campos"]
+        c = dict(b["campos"])
+        c["severidad"] = (b.get("confirmado") or {}).get("severidad")        # idem: la severidad la confirma la persona
+        if c["severidad"] not in severidades:
+            raise ErrorDocumento("confirmacion_faltante")
         ids[b["id"]] = f"GAP-{k:03d}"
         brechas.append({"tipo": "tarjeta-gap", "id": ids[b["id"]], "titulo": c["titulo"], "severidad": c["severidad"],
                         "severidadLabel": m["severidad_etiqueta"][c["severidad"]], "norma": cita_norma(c["tema"]),
@@ -316,7 +363,8 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
         _sec_proposito(nombre),
         _sec_alcance(nombre, sis["version"], [x["texto"] for x in por_clase.get("alcance_incluido", [])],
                      [x["texto"] for x in por_clase.get("alcance_excluido", [])]),
-        _sec_responsabilidades(), _sec_definiciones(gamp, cat), _sec_descripcion(sis, paquete),
+        _sec_responsabilidades(), _sec_definiciones(gamp, cat, _terminos_propios(funciones, ids, paquete)),
+        _sec_descripcion(sis, paquete),
         _sec_arbol(paquete["arbol"], gamp, cat),
         {"tipo": "caja-resultado", "titulo": f"GAMP {gamp} — {cat['nombre']}", "subtitulo": cat["subtitulo"], "icono": "✓", "color": "primary"},
         _sec_documentos_aplicables(estados, gamp, cat),
@@ -331,10 +379,11 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
     secciones += [
         {"tipo": "texto", "titulo": "ESTRATEGIA DE VALIDACIÓN", "bloques": [{"subtitulo": "Enfoque General", "texto": (
             f"La estrategia se define según la categoría GAMP {gamp} ({cat['nombre']}) y el nivel de riesgo operativo calculado."),
-            "bullets": list(cat["estrategia"])}]},
+            "bullets": [x["texto"] for x in por_clase.get("estrategia", [])] or list(cat["estrategia"])}]},
         _sec_documentos(estados, codigo[len("HLRA-"):]),
         {"tipo": "caja-conclusion", "titulo": "CONCLUSIÓN", "parrafos": [
             f"El sistema {nombre} queda categorizado como GAMP {gamp} — {cat['nombre']}.",
+            *[x["texto"] for x in por_clase.get("conclusion", [])[:1]],
             f"El IRO calculado es {s} × {p} × {d} = {indice}, con nivel de riesgo {nivel}.",
             (f"Se identificaron {len(brechas)} brecha(s), cada una con su control compensatorio." if brechas
              else "No se identificaron brechas en las fuentes del análisis.")]},
