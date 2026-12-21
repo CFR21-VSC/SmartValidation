@@ -20,6 +20,8 @@ CLAVES_OP = ("op", "paso", "paso_b", "campo", "valor", "accion_dato", "fuera_sis
              "fuente", "cita", "funcion_id", "motivo")
 MAX_PASOS, MAX_SALIDAS, MAX_SALIDAS_SIMPLES, MAX_TURNOS, MAX_OPS_TURNO = 60, 8, 3, 300, 20
 TEXTO_MAX, ETIQUETA_MAX, RESPUESTA_MAX, CITA_MIN = 200, 80, 1500, 3
+MOTIVOS_RETIRO = ("quitado", "reemplazado", "descartado")
+MAX_ID, MAX_RETIRADOS = 999, 600           # el id mas alto que _RE_ID acepta; tope de la lista de retirados
 
 _RE_ID = re.compile(r"P[1-9][0-9]{0,2}", re.ASCII)
 _RE_ALIAS = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,15}", re.ASCII)
@@ -111,9 +113,59 @@ def valido(mapa) -> bool:
     try:
         return (isinstance(mapa, dict) and mapa.get("formato") == FORMATO and isinstance(mapa["pasos"], list)
                 and isinstance(mapa["conexiones"], list) and isinstance(mapa["sig_id"], int)
-                and all(isinstance(p, dict) and _RE_ID.fullmatch(str(p.get("id"))) for p in mapa["pasos"]))
+                and all(isinstance(p, dict) and _RE_ID.fullmatch(str(p.get("id"))) for p in mapa["pasos"])
+                and ("retirados" not in mapa or _retirados_validos(mapa["retirados"])))
     except (KeyError, TypeError):
         return False
+
+
+_RE_HUELLA = re.compile(r"[0-9a-f]{64}", re.ASCII)
+
+
+def _num_id(pid) -> int:
+    return int(str(pid)[1:]) if _RE_ID.fullmatch(str(pid)) else 0
+
+
+def ids_usados(mapa) -> set:
+    """Ids de los pasos presentes y de los retirados: ninguno de ellos se vuelve a asignar."""
+    return {p["id"] for p in mapa["pasos"]} | {r["id"] for r in (mapa.get("retirados") or [])}
+
+
+def sig_id_seguro(mapa) -> int:
+    """Siguiente numero de paso que nunca coincide con un id presente o retirado (aunque sig_id guardado haya quedado atras)."""
+    return max(int(mapa["sig_id"]), max((_num_id(i) for i in ids_usados(mapa)), default=0) + 1)
+
+
+def retirar(mapa, paso, *, motivo, rev_base, reemplazado_por=()) -> None:
+    """Registra un paso retirado (solo agregar): id, motivo, revision base y huella del contenido; nunca su texto. `paso` es
+    el dict del paso, que se retira ANTES de borrarlo."""
+    from .mapeador_huella import huella_paso
+    if motivo not in MOTIVOS_RETIRO:
+        raise ValueError("motivo_retiro")
+    lista = mapa.setdefault("retirados", [])
+    if any(r["id"] == paso["id"] for r in lista):
+        return
+    lista.append({"id": paso["id"], "rev_base": int(rev_base), "motivo": motivo, "huella": huella_paso(paso),
+                  "reemplazado_por": [x for x in reemplazado_por if isinstance(x, str) and _RE_ID.fullmatch(x)]})
+    if len(lista) > MAX_RETIRADOS:
+        del lista[: len(lista) - MAX_RETIRADOS]
+
+
+def _retirados_validos(lista) -> bool:
+    if not isinstance(lista, list) or len(lista) > MAX_RETIRADOS:
+        return False
+    vistos = set()
+    for r in lista:
+        if not isinstance(r, dict) or set(r) != {"id", "rev_base", "motivo", "huella", "reemplazado_por"}:
+            return False
+        if not _RE_ID.fullmatch(str(r["id"])) or r["id"] in vistos or r["motivo"] not in MOTIVOS_RETIRO:
+            return False
+        if not isinstance(r["rev_base"], int) or isinstance(r["rev_base"], bool) or not _RE_HUELLA.fullmatch(str(r["huella"])):
+            return False
+        if not isinstance(r["reemplazado_por"], list) or any(not _RE_ID.fullmatch(str(x)) for x in r["reemplazado_por"]):
+            return False
+        vistos.add(r["id"])
+    return True
 
 
 def aristas(mapa) -> list:
@@ -259,8 +311,11 @@ def _aplicar_inner(mapa, op, ctx, alias):
         texto = _texto(op)
         o, degradado = _origen_de_op(op, ctx, texto)
         despues = _resolver(mapa, alias, op.get("despues_de"), False)
-        pid = f"P{mapa['sig_id']}"
-        mapa["sig_id"] += 1
+        n_id = sig_id_seguro(mapa)
+        if n_id > MAX_ID:
+            raise _Descarte("tope_ids")
+        pid = f"P{n_id}"
+        mapa["sig_id"] = n_id + 1
         paso = paso_nuevo(pid, texto, o)
         if copia:
             _copiar_campos(buscar(mapa, origen_id), paso, ctx)
@@ -399,6 +454,7 @@ def _aplicar_inner(mapa, op, ctx, alias):
         return False
     # solo la persona (edicion directa)
     if nombre == "quitar_paso":
+        retirar(mapa, paso, motivo="quitado", rev_base=ctx.get("rev_base", 0))
         mapa["pasos"] = [p for p in mapa["pasos"] if p["id"] != pid]
         mapa["conexiones"] = [c for c in mapa["conexiones"] if pid not in (c["desde"], c["hasta"])]
         for p in mapa["pasos"]:
@@ -499,6 +555,10 @@ def incoherencias(mapa) -> list:
     conj = set(ids)
     if len(conj) != len(ids):
         out.append("ids_repetidos")
+    if conj & {r["id"] for r in (mapa.get("retirados") or [])}:
+        out.append("id_reutilizado")
+    if isinstance(mapa.get("sig_id"), int) and mapa["sig_id"] < max((_num_id(i) for i in ids_usados(mapa)), default=0) + 1:
+        out.append("sig_id_bajo")
     if mapa.get("inicio") is not None and mapa["inicio"] not in conj:
         out.append("inicio_inexistente")
     vistos = set()
@@ -668,12 +728,12 @@ def _aplicar_modelo(base, op, ctx, alias):
     return trabajo, degradado, items, None, alias2
 
 
-def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, respuesta="", ficha="", funciones=None, abierta=None):
+def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, respuesta="", ficha="", funciones=None, abierta=None, rev_base=0):
     """Aplica las operaciones validas sobre una COPIA del mapa. Devuelve (mapa_nuevo, {"aplicadas": n, "descartadas":
     {motivo: n}, "degradadas": n}). `degradadas`: aplicadas cuyo origen declarado no se pudo verificar (quedan «propuesto»).
     autoridad="persona" es la edicion directa: sin modelo, origen siempre «persona»."""
     nuevo = copy.deepcopy(mapa)
-    ctx = {"autoridad": autoridad, "turno": turno, "respuesta": respuesta or "", "ficha": ficha or "",
+    ctx = {"autoridad": autoridad, "turno": turno, "respuesta": respuesta or "", "ficha": ficha or "", "rev_base": rev_base,
            "funciones": {f["id"]: f for f in (funciones or [])}}
     res = {"aplicadas": 0, "descartadas": {}, "degradadas": 0}
     ctx["avisos"] = []

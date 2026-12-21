@@ -673,3 +673,71 @@ def test_el_mensaje_al_modelo_no_crece_sin_control_con_mapas_largos():
         assert [p["id"] for p in est["pasos"]] == [f"P{i}" for i in range(1, 61)]      # no se pierden ids ni conexiones
         assert all(p.get("sig") for p in est["pasos"][:-1])
     assert mm.MAX_TURNOS == 300
+
+
+# ── E1b / B1: pasos retirados, sig_id seguro y tope de ids ─────────────────────────────────────────────────────
+def test_quitar_paso_registra_el_retiro_sin_texto():
+    m = mapa_basico()
+    n, r = mm.aplicar_operaciones(m, [{"op": "quitar_paso", "paso": "P3"}], autoridad="persona", rev_base=7)
+    assert r["aplicadas"] == 1
+    (ret,) = n["retirados"]
+    assert ret["id"] == "P3" and ret["motivo"] == "quitado" and ret["rev_base"] == 7 and len(ret["huella"]) == 64
+    assert ret["reemplazado_por"] == []
+    assert "Informar" not in json.dumps(ret)                       # ni una clave con el texto del paso
+    assert mm.valido(n)
+
+
+def test_agregar_despues_de_quitar_nunca_reusa_el_id():
+    m = mapa_basico()
+    m, _ = mm.aplicar_operaciones(m, [{"op": "quitar_paso", "paso": "P3"}], autoridad="persona")
+    m, r = aplicar(m, [op(op="agregar_paso", paso="n1", valor="Archivar el registro", despues_de="P2")], respuesta="x")
+    assert r["aplicadas"] == 1
+    assert [p["id"] for p in m["pasos"]] == ["P1", "P2", "P4"]
+    # aunque sig_id guardado hubiera quedado atras, el id retirado no vuelve
+    m["sig_id"] = 1
+    assert mm.sig_id_seguro(m) == 5 and "P3" not in {p["id"] for p in m["pasos"]}
+
+
+def test_mapa_viejo_sin_retirados_sigue_siendo_valido_y_se_normaliza_al_leer():
+    m = mapa_basico()
+    assert "retirados" not in m and mm.valido(m)
+    m["sig_id"] = 2                                                # mapa viejo con el contador atrasado
+    assert mm.sig_id_seguro(m) == 4
+    import sqlite3
+    from agentes import mapeador_almacen as alm
+    f = {"rev": 1, "mapa_json": json.dumps(m), "tipo": "edicion", "turno": 1, "autor": "x", "creado_en": 1.0}
+    assert alm._revision(f)["mapa"]["sig_id"] == 4
+    assert json.loads(f["mapa_json"])["sig_id"] == 2               # la fila guardada no cambia
+
+
+def test_id_presente_y_retirado_es_incoherente():
+    m = mapa_basico()
+    m["retirados"] = [{"id": "P2", "rev_base": 1, "motivo": "quitado", "huella": "a" * 64, "reemplazado_por": []}]
+    assert "id_reutilizado" in mm.incoherencias(m)
+    m2 = mapa_basico()
+    m2["sig_id"] = 2
+    assert "sig_id_bajo" in mm.incoherencias(m2)
+
+
+def test_valido_rechaza_retirados_mal_formados():
+    base = {"id": "P9", "rev_base": 1, "motivo": "quitado", "huella": "a" * 64, "reemplazado_por": []}
+    for malo in ("x", [{**base, "motivo": "otro"}], [{**base, "huella": "zz"}], [{**base, "id": "X1"}], [base, base],
+                 [{**base, "reemplazado_por": ["nope"]}], [{**base, "texto": "no"}], [base] * 3 + ["y"]):
+        m = mapa_basico()
+        m["retirados"] = malo
+        assert not mm.valido(m), malo
+    m = mapa_basico()
+    m["retirados"] = [{**base, "id": f"P{i}"} for i in range(1, mm.MAX_RETIRADOS + 2)]
+    assert not mm.valido(m)
+    m["retirados"] = [base]
+    assert mm.valido(m)
+
+
+def test_tope_de_ids_999_descarta_con_tope_ids_y_el_mapa_sigue_legible():
+    m = mapa_basico()
+    m["sig_id"] = 999
+    m, r = aplicar(m, [op(op="agregar_paso", paso="n1", valor="El paso 999", despues_de="P3")], respuesta="x")
+    assert r["aplicadas"] == 1 and m["pasos"][-1]["id"] == "P999" and m["sig_id"] == 1000
+    m, r = aplicar(m, [op(op="agregar_paso", paso="n1", valor="Uno mas")], respuesta="x")
+    assert r["aplicadas"] == 0 and r["descartadas"] == {"tope_ids": 1}
+    assert mm.valido(m)

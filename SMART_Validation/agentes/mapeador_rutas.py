@@ -494,7 +494,7 @@ class MapeadorRutas:
             if not isinstance(ops, list) or not ops or len(ops) > MAX_OPS_EDICION:
                 return self._send_json(400, {"ok": False, "campo": "operaciones", "error": "Las operaciones no tienen el formato esperado."})
             funciones = _funciones(db, proj_id)
-            nuevo, res = mm.aplicar_operaciones(mapa, ops, autoridad="persona", funciones=funciones)
+            nuevo, res = mm.aplicar_operaciones(mapa, ops, autoridad="persona", funciones=funciones, rev_base=rev)
             if res["aplicadas"] == 0:
                 return self._send_json(422, {"ok": False, "reason": "sin_cambios", "descartadas": res["descartadas"],
                                              "error": "No se pudo aplicar ningún cambio."})

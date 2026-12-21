@@ -135,6 +135,7 @@ def _revision(f) -> dict:
     mapa = json.loads(f["mapa_json"])
     if not mm.valido(mapa):
         raise ValueError("mapa ilegible")
+    mapa["sig_id"] = mm.sig_id_seguro(mapa)      # mapas viejos: el siguiente id nunca coincide con uno usado (no se escribe)
     return {"rev": int(f["rev"]), "mapa": mapa, "tipo": f["tipo"], "turno": f["turno"], "autor": f["autor"],
             "creado_en": float(f["creado_en"])}
 
