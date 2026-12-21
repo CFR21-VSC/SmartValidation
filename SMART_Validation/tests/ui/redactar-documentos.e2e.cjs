@@ -162,7 +162,14 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await filaBrecha.locator('button:has-text("Aceptar")').click();
     await filaBrecha.locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
     ok((await filaBrecha.locator('select').inputValue()) === 'critico' && /confirmado/.test(await filaBrecha.innerText()), 'HLRA: la severidad elegida queda confirmada');
-    if (CAPTURAS) { await p.setViewportSize({ width: 1400, height: 1600 }); await p.locator('section[aria-labelledby="sv-rur-rev"]').screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-revision-hlra.png') }); await p.setViewportSize({ width: 1400, height: 900 }); }
+    if (CAPTURAS) {
+      await p.setViewportSize({ width: 1400, height: 1000 });
+      await p.locator('.sv-redactar-doc-panel').scrollIntoViewIfNeeded();
+      await p.screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-revision-hlra.png') });
+      await grupo('Brecha').first().scrollIntoViewIfNeeded();
+      await p.screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-revision-hlra-items.png') });
+      await p.setViewportSize({ width: 1400, height: 900 });
+    }
     // el resto, por grupo
     const n = await p.locator('section.sv-redactor-grupo').count();
     for (let i = 0; i < n; i++) {
