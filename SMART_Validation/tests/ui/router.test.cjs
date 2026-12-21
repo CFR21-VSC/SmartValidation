@@ -20,7 +20,10 @@ const assert = require('assert');
   caso('#proyecto/abc (por defecto ejecucion)', '#proyecto/abc', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
   caso('seccion inexistente', '#proyecto/abc/inexistente', { vista: 'proyecto', proyectoId: 'abc', seccion: 'ejecucion' });
   caso('id codificado', '#proyecto/a%2Fb/libro', { vista: 'proyecto', proyectoId: 'a/b', seccion: 'libro' });
-  caso('#proyecto/abc/redactor-urs', '#proyecto/abc/redactor-urs', { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactor-urs' });
+  caso('redactor-urs es un alias de redactar con el URS', '#proyecto/abc/redactor-urs', { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactar', doc: 'URS' });
+  caso('#proyecto/abc/redactar', '#proyecto/abc/redactar', { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactar' });
+  caso('redactar con documento', '#proyecto/abc/redactar?doc=HLRA', { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactar', doc: 'HLRA' });
+  caso('redactar con documento que no existe se ignora', '#proyecto/abc/redactar?doc=XYZ', { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactar' });
   caso('#proyecto/abc/reporte', '#proyecto/abc/reporte', { vista: 'proyecto', proyectoId: 'abc', seccion: 'reporte' });
   caso('#admin (por defecto usuarios)', '#admin', { vista: 'admin', seccion: 'usuarios' });
   caso('#admin/configuracion', '#admin/configuracion', { vista: 'admin', seccion: 'configuracion' });
@@ -40,7 +43,7 @@ const assert = require('assert');
     { vista: 'proyecto', proyectoId: 'abc', seccion: 'documentos' },
     { vista: 'proyecto', proyectoId: 'a/b c?#', seccion: 'libro' },
     { vista: 'proyecto', proyectoId: 'abc', seccion: 'reporte' },
-    { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactor-urs' },
+    { vista: 'proyecto', proyectoId: 'abc', seccion: 'redactar', doc: 'HLRA' },
     { vista: 'proyecto', proyectoId: 'a/b c?#', seccion: 'documentos', doc: 'URS-002 &?#' },
     { vista: 'admin', seccion: 'auditoria' }, { vista: 'admin', seccion: 'usuarios' }
   ];

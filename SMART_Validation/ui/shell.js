@@ -17,12 +17,13 @@ import { renderDocumentos } from './screens/documentos.js';
 import { renderResumen } from './screens/resumen.js';
 import { renderFicha } from './screens/ficha.js';
 import { renderMapaProceso } from './screens/mapa-proceso.js';   // MAPEADOR
-import { renderRedactorUrs } from './screens/redactor-urs.js';   // REDACTOR-URS
+import { renderRedactar } from './screens/redactar.js';   // REDACTORES
 import { etiquetaRol, puede, seccionesProyecto, seccionInicialProyecto, navegacionGeneral, accionesClasicas } from './permisos.js';
 
 const TITULOS_ADMIN = { usuarios: 'Usuarios y accesos', auditoria: 'Auditoría', configuracion: 'Configuración' };
+const ETIQUETAS_MENU = { redactar: 'Redactar' };   // el menú usa una etiqueta corta; el título de la pantalla es el de TITULOS_PROYECTO
 const TITULOS_PROYECTO = {
-  ficha: 'Ficha del sistema', mapa: 'Mapa del proceso', 'redactor-urs': 'Redactar URS', resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
+  ficha: 'Ficha del sistema', mapa: 'Mapa del proceso', redactar: 'Redactar documentos', resumen: 'Resumen', documentos: 'Documentos', ejecucion: 'Ejecución', reporte: 'Reporte de ejecuciones', trazabilidad: 'Trazabilidad',
   libro: 'Libro de validación', accesos: 'Accesos', auditoria: 'Auditoría del proyecto'
 };
 
@@ -58,7 +59,7 @@ let controlRuta = null; // cancela los pedidos en segundo plano de la pantalla a
 let avisoPendiente = null;
 let primeraVez = true;
 let mapeadorActivo = false;   // MAPEADOR: lo informa el servidor (agentes/estado); sin dato, la seccion no se muestra
-let redactorUrsActivo = false;   // REDACTOR-URS: igual, por agentes/estado
+let redactarActivo = false;   // REDACTORES: igual, por agentes/estado (alguno de los tipos encendido)
 let rutaActual = null;
 let idAlEntrar = null;
 
@@ -117,11 +118,11 @@ function renderNav(ruta, proyecto) {
         proyecto && (proyecto.code || proyecto.system_name) ? el('span', { class: 'sv-nav__codigo' }, proyecto.code || proyecto.system_name) : null,
         el('span', { class: 'sv-nav__proyecto-nombre' }, (proyecto && proyecto.name) || 'Proyecto'),
         proyecto && proyecto.local ? el('span', { class: 'sv-pildora sv-pildora--neutro' }, 'Solo en este equipo') : null)));
-    const secciones = seccionesProyecto(usuario).filter((s) => (s !== 'mapa' || mapeadorActivo) && (s !== 'redactor-urs' || redactorUrsActivo));   // MAPEADOR, REDACTOR-URS
+    const secciones = seccionesProyecto(usuario).filter((s) => (s !== 'mapa' || mapeadorActivo) && (s !== 'redactar' || redactarActivo));   // MAPEADOR, REDACTORES
     if (secciones.length) {
       nav.appendChild(el('div', { class: 'sv-nav__grupo', role: 'group', 'aria-labelledby': 'sv-nav-secciones' },
         el('span', { class: 'sv-nav__titulo', id: 'sv-nav-secciones' }, 'Secciones'),
-        secciones.map((s) => enlace(TITULOS_PROYECTO[s], buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s))));
+        secciones.map((s) => enlace(ETIQUETAS_MENU[s] || TITULOS_PROYECTO[s], buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: s }), ruta.seccion === s))));
     }
   } else {
     const general = navegacionGeneral(usuario);
@@ -254,14 +255,14 @@ async function enrutar() {
     if (!vigente()) return;
     // MAPEADOR: el interruptor del servidor decide si la seccion existe; ante cualquier falla queda oculta.
     mapeadorActivo = false;
-    redactorUrsActivo = false;
+    redactarActivo = false;
     try {
       const est = await api('/api/projects/' + encodeURIComponent(ruta.proyectoId) + '/agentes/estado', { senal });
       mapeadorActivo = !!(est && est.mapeador && est.mapeador.habilitado);
-      redactorUrsActivo = !!(est && est.redactor_urs && est.redactor_urs.habilitado);
-    } catch (_) { mapeadorActivo = false; redactorUrsActivo = false; }
+      redactarActivo = !!(est && est.redactores && typeof est.redactores === 'object' && Object.values(est.redactores).some((v) => v === true));
+    } catch (_) { mapeadorActivo = false; redactarActivo = false; }
     if (!vigente()) return;
-    if ((ruta.seccion === 'mapa' && !mapeadorActivo) || (ruta.seccion === 'redactor-urs' && !redactorUrsActivo)) {
+    if ((ruta.seccion === 'mapa' && !mapeadorActivo) || (ruta.seccion === 'redactar' && !redactarActivo)) {
       location.hash = buildHash({ vista: 'proyecto', proyectoId: ruta.proyectoId, seccion: seccionInicial() });
       return;
     }
@@ -296,16 +297,16 @@ async function enrutar() {
     ocultarClasica();
     document.title = 'Registro de auditoría del servidor · Alfa';
     titulo = await renderAdminAuditoria({ vista, vigente });
-  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte' || ruta.seccion === 'auditoria' || ruta.seccion === 'ficha' || ruta.seccion === 'mapa' || ruta.seccion === 'redactor-urs')) {
+  } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'accesos' || ruta.seccion === 'reporte' || ruta.seccion === 'auditoria' || ruta.seccion === 'ficha' || ruta.seccion === 'mapa' || ruta.seccion === 'redactar')) {
     // Pantallas propias del marco (provisorias hasta las Tasks 12 y 13).
     principal.classList.remove('sv-contenido--clasica');
     ocultarClasica();
     document.title = TITULOS_PROYECTO[ruta.seccion] + tituloProyecto(proyecto) + ' · Alfa';
-    const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal };
+    const ctx = { vista, proyectoId: ruta.proyectoId, proyecto, usuario, vigente, senal, doc: ruta.doc || null };
     titulo = ruta.seccion === 'accesos' ? await renderProyectoAccesos(ctx)
       : ruta.seccion === 'ficha' ? await renderFicha(ctx)
       : ruta.seccion === 'mapa' ? await renderMapaProceso(ctx)   // MAPEADOR
-      : ruta.seccion === 'redactor-urs' ? await renderRedactorUrs(ctx)   // REDACTOR-URS
+      : ruta.seccion === 'redactar' ? await renderRedactar(ctx)   // REDACTORES
       : ruta.seccion === 'auditoria' ? await renderProyectoAuditoria(ctx) : await renderReporteEjecuciones(ctx);
   } else if (ruta.vista === 'proyecto' && (ruta.seccion === 'documentos' || ruta.seccion === 'resumen')) {
     // Pantallas propias del marco. Documentos puede mostrar la clasica dentro de si misma (modoClasica).

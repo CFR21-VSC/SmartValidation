@@ -1,0 +1,477 @@
+// Lógica pura de la pantalla «Redactar documentos»: sin DOM ni red. La pantalla es la misma para todos los documentos: lo que cambia
+// de uno a otro (requisitos previos, campos a confirmar, textos) sale de lo que manda el servidor y de la tabla DOCUMENTOS de acá abajo.
+// Los textos son fijos: un código del servidor que no esté en las listas cerradas nunca se muestra crudo (puede traer texto de las
+// fuentes); se usa el mensaje genérico.
+import {
+  PASOS, ROTULO_PASO, MENSAJE_GENERICO, TEXTO_MIN, MAX_IDS, INTERVALO_MS, estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd,
+  descartesPorMotivo as descartesBase, idsDeBloqueos, resumenTanda, etiquetaOrigen
+} from './redactor-urs-logica.js';
+
+export { PASOS, ROTULO_PASO, MENSAJE_GENERICO, TEXTO_MIN, MAX_IDS, INTERVALO_MS, estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, etiquetaOrigen };
+
+export const ROTULO_DOC = { URS: 'URS', FRS: 'FRS', DS: 'DS', RA: 'RA', HLRA: 'HLRA', IRA: 'IRA' };
+export const NOMBRE_DOC = {
+  URS: 'Especificación de requerimientos de usuario', FRS: 'Especificación de requerimientos funcionales', DS: 'Especificación de diseño',
+  RA: 'Análisis de riesgos', HLRA: 'Análisis de riesgos de alto nivel', IRA: 'Análisis de riesgos de infraestructura'
+};
+const COLOR = { URS: 'requi', FRS: 'requi', DS: 'requi', RA: 'riski', HLRA: 'riski', IRA: 'riski' };   // quién lo redacta (para el dibujo)
+export const personajeDe = (tipo) => (Object.hasOwn(COLOR, tipo) ? COLOR[tipo] : null);
+
+// Lo propio de cada documento: cómo se llama cada elemento, dónde está lo que propuso el agente, qué mostrar de cada clase y qué pide
+// antes de empezar. Un documento que no figura acá usa DEFECTO: la pantalla sigue andando con lo que mande el servidor.
+const DEFECTO = { unidad: ['elemento', 'elementos'], propuestos: {}, detalle: {}, textoMax: 600, requisitos: [], avisos: {}, largo: null, confirmacion: null };
+const REQ_COMUNES = [
+  ['levantamiento', 'Levantamiento del manual terminado', ['sin_levantamiento_listo'], 'ficha'],
+  ['gamp', 'Categoría GAMP decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz'], 'ficha']
+];
+export const DOCUMENTOS = {
+  URS: {
+    unidad: ['requisito', 'requisitos'], textoMax: 300, confirmacion: 'Falta confirmar el tipo y la criticidad del requisito.',
+    largo: 'El texto tiene que tener entre ' + TEXTO_MIN + ' y 300 caracteres.',
+    propuestos: { tipo: ['tipo_propuesto'], criticidad: ['criticidad_propuesta'] },
+    requisitos: [
+      ['mapa', 'Mapa del proceso cerrado', ['mapa_inexistente', 'mapa_sin_cerrar'], 'mapa'],
+      REQ_COMUNES[0], ['items', 'Funciones en uso decididas en el levantamiento', ['sin_items_usa'], 'ficha'],
+      ['gamp', 'Categoría GAMP decidida', ['categoria_sin_decidir'], 'ficha'], ['hlra', 'HLRA del proyecto', ['hlra_faltante'], 'documentos']
+    ],
+    avisos: { ficha_vacia: 'La ficha del sistema está casi vacía: los requisitos no funcionales van a ser pocos.' }
+  },
+  HLRA: {
+    textoMax: 600, confirmacion: 'Falta confirmar los datos del elemento.',
+    largo: 'El texto tiene que tener entre ' + TEXTO_MIN + ' y 600 caracteres, según el elemento.',
+    propuestos: { criticidad: ['criticidad_propuesta'], criticidad_proceso: ['criticidad_propuesta'], severidad: ['severidad'] },
+    detalle: {
+      funcion: [['Impacto', 'impacto'], ['Verificación en OQ propuesta', 'verif_oq']],
+      proceso: [['Función del sistema', 'funcion_sistema']],
+      brecha: [['Impacto', 'impacto'], ['Control propuesto', 'control'], ['Contradice a otro documento', 'contradiccion', 'si']]
+    },
+    requisitos: [
+      ['descripcion', 'Descripción del sistema', ['descripcion_faltante'], 'ficha'], ['gamp', 'Categoría GAMP decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz'], 'ficha'],
+      ['gampi', 'Corrida de Gampi aceptada para esa categoría', ['gampi_sin_corrida_aceptada'], 'ficha'], REQ_COMUNES[0],
+      ['sin_hlra', 'El proyecto todavía no tiene HLRA', ['hlra_existente'], 'documentos']
+    ],
+    avisos: { ficha_vacia: 'La ficha del sistema está casi vacía: el HLRA va a tener menos detalle.' },
+    // dónde está la sugerencia del agente para cada dato del documento (propuesta_doc)
+    sugerencias: { S: ['S'], P: ['P'], D: ['D'], ctx_proceso: ['contexto', 'Proceso'], ctx_dato: ['contexto', 'Dato GxP'], ctx_impacto: ['contexto', 'Impacto'],
+      ctx_proveedor: ['contexto', 'Proveedor'], ctx_servicio: ['contexto', 'Servicio'] }
+  }
+};
+export const descriptorDe = (tipo) => ({ ...DEFECTO, ...(Object.hasOwn(DOCUMENTOS, tipo) ? DOCUMENTOS[tipo] : {}) });
+export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
+
+export const CLASES = {
+  funcional: 'Funcional', no_funcional: 'No funcional', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha',
+  alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión'
+};
+export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
+
+// ── lo que mira el selector ─────────────────────────────────────────────────────────────────────────────────────
+export function mensajeDeAplica(aplica) {
+  const a = aplica && typeof aplica === 'object' ? aplica : {};
+  if (a.valor === 'no') return 'No aplica para esta categoría GAMP.';
+  if (a.valor === 'opcional') return 'Es opcional para esta categoría GAMP.';
+  if (a.valor === 'desconocido' || a.motivo === 'categoria_sin_decidir') return 'Falta decidir la categoría GAMP del sistema (Ficha del sistema).';
+  return '';
+}
+
+const ACTIVOS = ['en_cola', 'en_curso', 'listo'];
+const PARCIALES = ['parcial', 'tope', 'error', 'cancelado'];
+// {tipo, etiqueta, clase: 'bien'|'atencion'|'neutro', aplica, ofrece, motivo}. `e` es un elemento de `documentos` de /redactor/estado.
+export function estadoDeDocumento(e) {
+  const tipo = e && typeof e.tipo === 'string' ? e.tipo : '';
+  const aplica = e && e.aplica && typeof e.aplica === 'object' ? e.aplica : { valor: 'desconocido', motivo: 'categoria_sin_decidir' };
+  const base = { tipo, aplica: aplica.valor === 'si' || aplica.valor === 'opcional', motivo: mensajeDeAplica(aplica) };
+  if (aplica.valor === 'no') return { ...base, etiqueta: 'No aplica', clase: 'neutro', ofrece: false };
+  if (aplica.valor !== 'si' && aplica.valor !== 'opcional') return { ...base, etiqueta: 'Falta la categoría', clase: 'atencion', ofrece: false };
+  const opcional = aplica.valor === 'opcional' ? ' (opcional)' : '';
+  const t = e.trabajo && typeof e.trabajo === 'object' ? e.trabajo : null;
+  let r;
+  if (t && t.guardado) r = ['Guardado', 'bien'];
+  else if (t && ACTIVOS.includes(t.estado)) r = ['En curso', 'atencion'];
+  else if (t && PARCIALES.includes(t.estado)) r = ['Parcial', 'atencion'];
+  else r = ['Sin empezar', 'neutro'];
+  return { ...base, etiqueta: r[0] + opcional, clase: r[1], ofrece: true };
+}
+
+const AVISOS_DOC = {
+  desactualizado: (t) => 'Un documento del que parte este ' + t + ' cambió desde que se empezó el trabajo: conviene empezar uno nuevo.',
+  vp_desactualizado: (t) => 'Revisá si el VP sigue vigente: es anterior a este ' + t + '.'
+};
+export function avisoDeDocumento(codigo, tipo) {
+  return typeof codigo === 'string' && Object.hasOwn(AVISOS_DOC, codigo) ? AVISOS_DOC[codigo](ROTULO_DOC[tipo] || 'documento') : null;
+}
+// Avisos del documento en el selector: los cruzados (VP) y, si el trabajo en marcha quedó atrás, el de desactualizado.
+export function avisosDeEstado(e) {
+  if (!e) return [];
+  const c = [...(Array.isArray(e.avisos_cruzados) ? e.avisos_cruzados : [])];
+  if (Array.isArray(e.desactualizado) && e.desactualizado.length) c.push('desactualizado');
+  return c.map((x) => avisoDeDocumento(x, e.tipo)).filter(Boolean);
+}
+
+// ── requisitos previos ──────────────────────────────────────────────────────────────────────────────────────────
+const FALTANTES = {
+  mapa_inexistente: 'Todavía no hay un mapa del proceso. Armalo en «Mapa del proceso».',
+  mapa_sin_cerrar: 'El mapa del proceso está sin cerrar. Cerralo en «Mapa del proceso» cuando esté completo.',
+  sin_levantamiento_listo: 'No hay un levantamiento del manual terminado. Hacelo en la Ficha del sistema.',
+  sin_items_usa: 'En el levantamiento no hay ninguna función marcada como «se usa». Decidilas en la Ficha del sistema.',
+  categoria_sin_decidir: 'Falta decidir la categoría GAMP del sistema (Ficha del sistema).',
+  categoria_fuera_de_matriz: 'La categoría GAMP del sistema no es de las que cubre este redactor (3, 4 y 5).',
+  descripcion_faltante: 'Falta la descripción del sistema, o no tiene el largo pedido. Cargala en la Ficha del sistema.',
+  gampi_sin_corrida_aceptada: 'Falta una corrida de Gampi aceptada que respalde la categoría GAMP actual. Aceptala en la Ficha del sistema.',
+  hlra_faltante: 'Falta el HLRA del proyecto. Se carga en «Documentos».',
+  hlra_existente: 'El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.'
+};
+const AVISOS = {
+  vp_faltante: 'No hay Plan de Validación (VP): el documento se redacta igual, pero sin ese contexto.',
+  items_sin_decidir: 'Hay ítems del levantamiento sin decidir: no entran al documento hasta que se decidan.',
+  ficha_vacia: 'La ficha del sistema está casi vacía: el documento va a tener menos detalle.',
+  funcion_del_mapa_sin_item: 'Hay funciones del mapa que no figuran en el levantamiento del manual.',
+  item_clave_repetida: 'Hay ítems repetidos en el levantamiento: se usa uno solo de cada uno.'
+};
+const LOCALES = {
+  consentimiento: 'Falta el consentimiento del proyecto para enviar datos al proveedor de IA.',
+  agentes_apagados: 'Los agentes están apagados en este servidor.',
+  sin_permiso: 'Tu cuenta no puede redactar este documento en este proyecto.',
+  ambiguo: 'El proyecto tiene más de un documento de este tipo: no se puede elegir cuál usar.',
+  generico: 'Falta un dato del proyecto. Revisá la Ficha del sistema.'
+};
+export function textoFaltante(codigo, tipo) {
+  if (typeof codigo !== 'string') return LOCALES.generico;
+  if (Object.hasOwn(FALTANTES, codigo)) return FALTANTES[codigo];
+  if (Object.hasOwn(LOCALES, codigo)) return LOCALES[codigo];
+  return LOCALES.generico;
+}
+export function textoAviso(codigo, tipo) {
+  const d = descriptorDe(tipo);
+  if (typeof codigo !== 'string') return null;
+  if (Object.hasOwn(d.avisos, codigo)) return d.avisos[codigo];
+  return Object.hasOwn(AVISOS, codigo) ? AVISOS[codigo] : null;
+}
+
+// Filas de «Requisitos previos»: [{clave, rotulo, ok, detalle, destino}]. Todo faltante que ninguna fila conoce suma una fila propia.
+export function filasRequisitos(pre, tipo) {
+  const falt = pre && Array.isArray(pre.faltantes) ? pre.faltantes.filter((c) => typeof c === 'string') : [];
+  const conocidos = new Set();
+  const filas = descriptorDe(tipo).requisitos.map(([clave, rotulo, codigos, destino]) => {
+    codigos.forEach((c) => conocidos.add(c));
+    const c = codigos.find((x) => falt.includes(x));
+    return { clave, rotulo, ok: !c, detalle: c ? textoFaltante(c, tipo) : '', destino: c ? destino : null };
+  });
+  for (const c of falt) {
+    if (!conocidos.has(c)) { conocidos.add(c); filas.push({ clave: 'otro-' + filas.length, rotulo: 'Otro dato del proyecto', ok: false, detalle: textoFaltante(c, tipo), destino: null }); }
+  }
+  const cons = !!(pre && pre.consentimiento && pre.consentimiento.vigente === true);
+  const doc = pre && pre.documento ? pre.documento : {};
+  filas.push({ clave: 'consentimiento', rotulo: 'Consentimiento para enviar datos al proveedor de IA', ok: cons, detalle: cons ? '' : LOCALES.consentimiento, destino: null });
+  filas.push({ clave: 'ambiguo', rotulo: (ROTULO_DOC[tipo] || 'Documento') + ' del proyecto sin ambigüedad', ok: !doc.ambiguo, detalle: doc.ambiguo ? LOCALES.ambiguo : '', destino: null });
+  return filas;
+}
+
+export function avisosDe(pre, tipo) {
+  const a = pre && Array.isArray(pre.avisos) ? pre.avisos : [];
+  return a.map((c) => {
+    const t = textoAviso(c, tipo);
+    if (!t) return null;
+    const n = c === 'items_sin_decidir' && Number.isInteger(pre.sin_decidir) && pre.sin_decidir > 0 ? ' (' + pre.sin_decidir + ')' : '';
+    return t.replace(/\.$/, '') + n + '.';
+  }).filter(Boolean);
+}
+
+// ¿Se puede ofrecer redactar? Falla cerrada: todo tiene que estar en orden.
+export function puedeRedactar(pre, tipo) {
+  if (!pre || pre.listo !== true || pre.agentes_encendidos !== true || pre.puede_redactar !== true) return false;
+  return filasRequisitos(pre, tipo).every((f) => f.ok);
+}
+
+// Modo del trabajo: «agregar» si ya existe el documento y el perfil lo permite (no renumera lo existente), «nuevo» si no; null si no hay modo posible.
+export function modoSegun(pre) {
+  const d = pre && pre.documento;
+  const modos = pre && Array.isArray(pre.modos) ? pre.modos : [];
+  if (!d || d.ambiguo) return null;
+  if (d.existe) return modos.includes('agregar') ? 'agregar' : null;
+  return modos.includes('nuevo') ? 'nuevo' : null;
+}
+
+// ── confirmaciones por elemento ─────────────────────────────────────────────────────────────────────────────────
+const ROTULO_OPCION = {
+  tipo: { M: 'Obligatorio (M)', D: 'Deseable (D)' },
+  criticidad: { CRITICO: 'Crítica', ALTO: 'Alta', MEDIO: 'Media' },
+  severidad: { menor: 'Menor', mayor: 'Mayor', critico: 'Crítica', info: 'Informativa' }
+};
+export function rotuloOpcion(nombre, valor) {
+  return Object.hasOwn(ROTULO_OPCION, nombre) && Object.hasOwn(ROTULO_OPCION[nombre], valor) ? ROTULO_OPCION[nombre][valor] : String(valor);
+}
+
+const igual = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+function confirmadoDe(fila, nombre) {
+  const c = fila && fila.confirmado && typeof fila.confirmado === 'object' ? fila.confirmado : {};
+  if (typeof c[nombre] === 'string') return c[nombre];
+  const plano = fila ? fila[nombre + '_confirmado'] ?? fila[nombre + '_confirmada'] : null;
+  return typeof plano === 'string' ? plano : null;
+}
+// Lo que propuso el agente para ese campo, llevado a una de las opciones (la propuesta puede venir en minúscula).
+export function propuestoDe(tipo, fila, campo) {
+  const claves = descriptorDe(tipo).propuestos[campo.nombre] || [campo.nombre + '_propuesto', campo.nombre + '_propuesta'];
+  const campos = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
+  for (const k of claves) {
+    const v = campos[k] ?? (fila ? fila[k] : undefined);
+    const op = typeof v === 'string' ? (campo.opciones || []).find((o) => igual(o, v)) : undefined;
+    if (op !== undefined) return op;
+  }
+  return null;
+}
+export const seExigeA = (campo, clase) => !Array.isArray(campo.clases) || !campo.clases.length || campo.clases.includes(clase);
+
+// [{nombre, rotulo, tipo, opciones, valor, confirmado: bool, propuesto}] de los campos que se piden a esta fila (según su clase).
+// `valor` es lo ya confirmado o, si no hay, lo que propuso el agente.
+export function controlesDeConfirmacion(campos, fila, tipo) {
+  const lista = Array.isArray(campos) ? campos : [];
+  return lista.filter((c) => c && typeof c.nombre === 'string' && seExigeA(c, fila && fila.clase)).map((c) => {
+    const conf = confirmadoDe(fila, c.nombre);
+    const prop = propuestoDe(tipo, fila, c);
+    return { nombre: c.nombre, rotulo: c.rotulo, tipo: c.tipo, opciones: Array.isArray(c.opciones) ? c.opciones : [],
+      valor: conf || prop || null, confirmado: !!conf, propuesto: prop };
+  });
+}
+
+// Texto de la fila que no es el requisito mismo: [{rotulo, texto|null}] según la clase (impacto, control propuesto…).
+export function detalleDeFila(tipo, fila) {
+  const lista = descriptorDe(tipo).detalle[fila && fila.clase] || [];
+  const c = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
+  const salida = [];
+  for (const [rotulo, clave, forma] of lista) {
+    const v = c[clave];
+    if (forma === 'si') { if (v === true) salida.push({ rotulo, texto: null }); }
+    else if (typeof v === 'string' && v.trim()) salida.push({ rotulo, texto: v });
+  }
+  return salida;
+}
+
+// Una fila está pendiente si no se decidió o le falta confirmar algo de lo que se le exige (los descartados no cuentan).
+export function filaPendiente(f, campos) {
+  if (!f || f.estado === 'descartado') return false;
+  if (f.estado === 'propuesto') return true;
+  return (Array.isArray(campos) ? campos : []).some((c) => seExigeA(c, f.clase) && !confirmadoDe(f, c.nombre));
+}
+
+// [{grupo, clase, tandas, filas, pendientes}] en el orden en que aparece cada grupo.
+export function agruparPropuesta(filas, campos) {
+  const grupos = [], por = new Map();
+  for (const f of Array.isArray(filas) ? filas : []) {
+    const clave = String(f.clase) + '\u0000' + String(f.grupo);
+    let g = por.get(clave);
+    if (!g) { g = { grupo: f.grupo, clase: f.clase, tandas: [], filas: [], pendientes: 0 }; por.set(clave, g); grupos.push(g); }
+    if (!g.tandas.includes(f.tanda)) g.tandas.push(f.tanda);
+    g.filas.push(f);
+    if (filaPendiente(f, campos)) g.pendientes += 1;
+  }
+  return grupos;
+}
+
+// ── confirmaciones del documento ────────────────────────────────────────────────────────────────────────────────
+function sugerenciaDe(tipo, nombre, propuestaDoc) {
+  const ruta = (descriptorDe(tipo).sugerencias || {})[nombre];
+  if (!ruta || !propuestaDoc || typeof propuestaDoc !== 'object') return null;
+  let x = propuestaDoc;
+  for (const k of ruta) { x = x && typeof x === 'object' ? x[k] : undefined; }
+  if (!x || typeof x !== 'object') return null;
+  const valor = Number.isInteger(x.valor) ? x.valor : typeof x.nivel === 'string' ? x.nivel : null;
+  const nota = typeof x.justificacion === 'string' ? x.justificacion : typeof x.descripcion === 'string' ? x.descripcion : '';
+  return valor === null ? null : { valor, nota };
+}
+// [{nombre, rotulo, tipo, opciones, minimo, maximo, valor, confirmado, sugerido, nota, extra}]. `valor`: lo confirmado o, si no, lo sugerido.
+export function controlesDeDocumento(campos, propuestaDoc, confirmaciones, tipo) {
+  const conf = confirmaciones && typeof confirmaciones === 'object' ? confirmaciones : {};
+  return (Array.isArray(campos) ? campos : []).filter((c) => c && typeof c.nombre === 'string').map((c) => {
+    const s = sugerenciaDe(tipo, c.nombre, propuestaDoc);
+    const confirmado = Object.hasOwn(conf, c.nombre);
+    const sugerido = s && (c.tipo === 'entero' ? Number.isInteger(s.valor) : (c.opciones || []).includes(s.valor)) ? s.valor : null;
+    let extra = '';
+    if (c.nombre === 'P' && propuestaDoc && Number.isInteger(propuestaDoc.P_sugerida)) extra = 'Por la categoría GAMP y el proveedor, el sistema sugiere P = ' + propuestaDoc.P_sugerida + '.';
+    return { nombre: c.nombre, rotulo: c.rotulo, tipo: c.tipo, opciones: Array.isArray(c.opciones) ? c.opciones : [], minimo: c.minimo, maximo: c.maximo,
+      valor: confirmado ? conf[c.nombre] : sugerido, confirmado, sugerido, nota: s ? s.nota : '', extra };
+  });
+}
+export function opcionesDeEntero(c) {
+  const salida = [];
+  if (Number.isInteger(c.minimo) && Number.isInteger(c.maximo)) for (let i = c.minimo; i <= c.maximo && salida.length < 50; i++) salida.push(i);
+  return salida;
+}
+
+// ── lo pendiente y los contadores ───────────────────────────────────────────────────────────────────────────────
+const PENDIENTE = {
+  sin_decidir: 'sin decidir', sin_tipo: 'sin tipo confirmado', sin_criticidad: 'sin criticidad confirmada',
+  sin_criticidad_proceso: 'sin criticidad de proceso confirmada', sin_severidad: 'sin severidad de brecha confirmada'
+};
+const rotuloMinuscula = (r) => (typeof r === 'string' && r ? r.charAt(0).toLowerCase() + r.slice(1) : 'dato');
+// ['3 sin decidir', 'falta confirmar «Severidad (S)»', …] a partir del conteo de pendientes (todo lo que sea > 0).
+export function textosPendientes(pendientes, camposItem, camposDoc) {
+  const p = pendientes && typeof pendientes === 'object' ? pendientes : {};
+  const itemPorNombre = new Map((Array.isArray(camposItem) ? camposItem : []).map((c) => [c.nombre, c.rotulo]));
+  const docPorNombre = new Map((Array.isArray(camposDoc) ? camposDoc : []).map((c) => [c.nombre, c.rotulo]));
+  const salida = [];
+  let otros = 0;
+  for (const [k, n] of Object.entries(p)) {
+    if (!Number.isInteger(n) || n <= 0) continue;
+    if (Object.hasOwn(PENDIENTE, k)) salida.push(n + ' ' + PENDIENTE[k]);
+    else if (k.startsWith('sin_doc_')) {
+      const r = docPorNombre.get(k.slice(8));
+      if (typeof r === 'string') salida.push('falta confirmar «' + r + '»'); else otros += 1;
+    } else if (k.startsWith('sin_') && itemPorNombre.has(k.slice(4))) salida.push(n + ' sin ' + rotuloMinuscula(itemPorNombre.get(k.slice(4))) + ' confirmada');
+    else otros += 1;
+  }
+  if (otros) salida.push(otros + ' dato(s) más sin confirmar');
+  return salida;
+}
+
+// El guardado exige todos los pendientes en cero; el servidor lo vuelve a exigir.
+export function puedeGuardar(pendientes) {
+  if (!pendientes || typeof pendientes !== 'object') return false;
+  const v = Object.values(pendientes);
+  return v.length > 0 && v.every((n) => n === 0);
+}
+
+// Totales a mostrar: aceptados (aceptados + editados), pendientes, descartados, fuera de alcance, y el total que confirma el guardado.
+export function contadores(estados) {
+  const e = estados && typeof estados === 'object' ? estados : {};
+  const n = (k) => (Number.isInteger(e[k]) ? e[k] : 0);
+  const aceptados = n('aceptado') + n('editado');
+  return { aceptados, pendientes: n('propuesto'), descartados: n('descartado'), fuera: n('fuera_alcance'), total_guardar: aceptados + n('fuera_alcance') };
+}
+// Sin confirmar por campo de elemento: [{nombre, rotulo, n}] (n sale de `sin_<campo>` de los pendientes).
+export function sinConfirmarPorCampo(pendientes, camposItem) {
+  const p = pendientes && typeof pendientes === 'object' ? pendientes : {};
+  return (Array.isArray(camposItem) ? camposItem : []).map((c) => ({ nombre: c.nombre, rotulo: c.rotulo, n: Number.isInteger(p['sin_' + c.nombre]) ? p['sin_' + c.nombre] : 0 }));
+}
+
+// ── cobertura (informa, no bloquea) ─────────────────────────────────────────────────────────────────────────────
+// [{titulo, items: [texto]}] más una línea resumen; null si no hay cobertura.
+export function filasCobertura(c) {
+  if (!c || typeof c !== 'object') return null;
+  if (Number.isInteger(c.total_funciones) || Number.isInteger(c.total_pasos)) {
+    return { resumen: 'Cobertura: ' + (c.total_funciones || 0) + ' función(es) en uso y ' + (c.total_pasos || 0) + ' paso(s) del mapa sin requisito.',
+      listas: [{ titulo: 'Funciones en uso sin requisito (' + (c.total_funciones || 0) + ')', items: (c.funciones_sin_requisito || []).map((i) => String(i.nombre)) },
+        { titulo: 'Pasos del mapa sin requisito (' + (c.total_pasos || 0) + ')', items: (c.pasos_sin_requisito || []).map((i) => i.id + ' · ' + i.proceso) }] };
+  }
+  const sinFuncion = Array.isArray(c.items_usa_sin_funcion_critica) ? c.items_usa_sin_funcion_critica.length : 0;
+  const sinCita = (Array.isArray(c.documentos_sin_cita) ? c.documentos_sin_cita : []).map((d) => String(d.codigo) + (d.sigla ? ' (' + d.sigla + ')' : ''));
+  return { resumen: 'Cobertura: ' + (Number.isInteger(c.total_items_usa) ? c.total_items_usa : 0) + ' función(es) del manual en uso, ' + sinFuncion + ' sin ninguna función crítica que las cite.',
+    listas: [{ titulo: 'Documentos del manual que ningún elemento cita (' + sinCita.length + ')', items: sinCita }],
+    notas: Number.isInteger(c.funciones_sin_verif_oq) ? ['Funciones sin verificación en OQ propuesta: ' + c.funciones_sin_verif_oq + '.'] : [] };
+}
+
+const MOTIVOS_EXTRA = { documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente' };
+export function descartesPorMotivo(d) {
+  return descartesBase(d).map((x) => (x.texto === 'otro motivo' && Object.hasOwn(MOTIVOS_EXTRA, x.motivo) ? { ...x, texto: MOTIVOS_EXTRA[x.motivo] } : x));
+}
+
+// ── errores ─────────────────────────────────────────────────────────────────────────────────────────────────────
+const ERRORES = (doc, u) => ({
+  redactor_no_habilitado: 'Los redactores todavía no están habilitados en este servidor.',
+  redactor_urs_no_habilitado: 'El redactor de ' + doc + ' todavía no está habilitado en este servidor.',
+  agentes_apagados: 'La generación con IA está apagada en este servidor.',
+  sin_consentimiento: 'Falta el consentimiento del proyecto para enviar datos al proveedor de IA. Quien administra el proyecto lo puede dar desde la Ficha o el Mapa del proceso.',
+  limite: 'Demasiadas solicitudes seguidas. Esperá un momento y volvé a intentar.',
+  tope_generaciones: 'Se alcanzó el tope de tandas de los redactores del período. Avisale a quien administra el sistema.',
+  contador_no_disponible: 'No se pudo contar el uso de tandas. Probá de nuevo en un momento.',
+  faltan_precondiciones: 'Faltan datos del proyecto para redactar el ' + doc + '. Revisá los requisitos previos.',
+  urs_existente: 'El proyecto ya tiene un URS: se le pueden agregar requisitos (modo agregar).',
+  sin_urs_base: 'El proyecto no tiene un URS al que agregar.',
+  urs_ambiguo: 'El proyecto tiene más de un URS: no se puede elegir cuál usar.',
+  hlra_existente: 'El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.',
+  hlra_ambiguo: 'El proyecto tiene más de un HLRA: no se puede elegir cuál usar.',
+  modelo_mal_configurado: 'El modelo del redactor está mal configurado en el servidor. Avisale a quien administra el servidor.',
+  tope_mal_configurado: 'El tope de gasto está mal configurado. Avisale a quien administra el servidor.',
+  particion_invalida: 'No se pudo repartir el trabajo en tandas. Avisale a quien administra el servidor.',
+  trabajo_no_encontrado: 'No se encontró el trabajo. Puede que se haya reiniciado la pantalla: recargala.',
+  trabajo_en_curso: 'Ya hay un trabajo de redacción en marcha para este proyecto.',
+  hay_parcial: 'Ya hay un trabajo a medias con estas mismas fuentes: se puede continuar sin volver a pagar lo redactado.',
+  estimado_cambio: 'El costo máximo cambió desde que lo viste. Revisalo y confirmá de nuevo.',
+  saldo_insuficiente: 'Al proyecto no le queda tope de gasto para este trabajo. Avisale a quien administra el servidor.',
+  no_activo: 'Este trabajo ya no está en marcha.',
+  no_continuable: 'Este trabajo no se puede continuar.',
+  falta_confirmar: 'Confirmá el costo máximo de lo que falta redactar para continuar.',
+  urs_cambio: 'El URS cambió desde que empezó el trabajo. Hay que empezar un trabajo nuevo sobre la versión actual.',
+  documento_cambio: 'El ' + doc + ' cambió desde que empezó el trabajo. Hay que empezar un trabajo nuevo sobre la versión actual.',
+  desactualizado: 'Un documento del que parte este ' + doc + ' cambió desde que empezó el trabajo. Hay que empezar un trabajo nuevo.',
+  fuentes_cambiaron: 'Las fuentes (mapa, levantamientos, HLRA, VP o ficha) cambiaron mientras tanto. Hay que empezar un trabajo nuevo.',
+  ya_guardado: 'El ' + doc + ' de este trabajo ya se guardó.',
+  en_marcha: 'El trabajo todavía está en marcha.',
+  no_listo: 'Solo se guarda un trabajo que terminó de redactarse.',
+  faltan_confirmaciones: 'Falta decidir o confirmar algunos datos de la propuesta.',
+  total_distinto: 'La cantidad de ' + u + ' cambió respecto de lo que viste. Revisá la propuesta y volvé a intentar.',
+  urs_aprobado: 'El URS está aprobado y no se puede modificar.',
+  documento_aprobado: 'El ' + doc + ' está aprobado y no se puede modificar.',
+  bloqueos_de_coherencia: 'El motor de análisis encontró problemas de coherencia con este ' + doc + '. No se guardó nada.',
+  motor_no_disponible: 'El motor de análisis no está disponible: no se guardó nada. Probá de nuevo en un momento.',
+  sin_requisitos: 'No hay ningún elemento aceptado para guardar.',
+  documento_invalido: 'No se pudo armar el documento con lo aceptado.',
+  firmas_sin_dato: 'No se pudo confirmar con Omega si el ' + doc + ' está aprobado. No se guardó; probá de nuevo en unos minutos.',
+  error_escritura: 'No se pudo guardar el ' + doc + '.',
+  requisito_no_encontrado: 'Algún elemento ya no existe. Recargá la propuesta.',
+  sin_acceso: 'No se encontró el proyecto o no tenés acceso.',
+  filtros: 'No se pudo leer la propuesta con esos filtros.'
+});
+const ERRORES_TEXTO = (largo) => ({
+  texto: 'El texto no es válido.',
+  forma: 'El texto no tiene la forma pedida. Revisalo y volvé a intentar.',
+  largo,
+  contiene_id: 'El texto no puede llevar identificadores.',
+  norma_citada: 'El texto no puede citar normas: las pone el sistema.',
+  cifra_sin_origen: 'El texto trae una cifra que no está en la fuente.',
+  ref_inexistente: 'La fuente del elemento ya no existe.',
+  ref_fuera_de_tanda: 'La fuente del elemento ya no corresponde.',
+  documento_no_aplica: 'El texto nombra un documento que no aplica a este proyecto según su categoría GAMP.'
+});
+const POR_ESTADO = { 401: 'Tu sesión venció. Ingresá de nuevo.', 403: 'Tu cuenta no tiene permiso para esta acción.', 404: 'No se encontró lo pedido.',
+  429: 'Demasiadas solicitudes seguidas. Esperá un momento y volvé a intentar.', 503: 'El servicio no está disponible por ahora. Probá de nuevo en un momento.',
+  500: 'Hubo un error interno. Probá de nuevo en un momento.' };
+
+// Mensaje fijo para un código cerrado del servidor (`reason`) y, si hace falta desambiguar, el `campo`.
+export function mensajeDeError(reason, campo, tipo) {
+  const desc = descriptorDe(tipo);
+  const doc = ROTULO_DOC[tipo] || 'documento';
+  const largo = desc.largo || 'El texto no tiene el largo pedido.';
+  const textos = ERRORES_TEXTO(largo);
+  if (campo === 'texto') return typeof reason === 'string' && Object.hasOwn(textos, reason) ? textos[reason] : textos.texto;
+  if (campo === 'confirmacion') return desc.confirmacion || 'Falta confirmar los datos del elemento.';
+  if (campo === 'campo' || campo === 'valores') return 'Alguna confirmación no es válida. Revisá los valores elegidos.';
+  if (campo === 'ids') return 'Los elementos elegidos no son válidos.';
+  if (campo === 'decision') return 'La decisión no es válida.';
+  if (campo === 'modo') return 'El modo no es válido.';
+  if (campo === 'confirmo_maximo_usd') return 'Falta confirmar el costo máximo.';
+  if (campo === 'confirmo_total') return 'Falta la cantidad de ' + desc.unidad[1] + ' que viste.';
+  const errores = ERRORES(doc, desc.unidad[1]);
+  if (tipo === 'URS') {
+    errores.faltan_confirmaciones = 'Falta decidir o confirmar el tipo y la criticidad de algunos requisitos.';
+    errores.sin_requisitos = 'No hay ningún requisito aceptado para guardar.';
+    errores.documento_invalido = 'No se pudo armar el documento con los requisitos aceptados.';
+    errores.requisito_no_encontrado = 'Algún requisito ya no existe. Recargá la propuesta.';
+  }
+  if (typeof reason === 'string' && Object.hasOwn(errores, reason)) return errores[reason];
+  return MENSAJE_GENERICO;
+}
+
+// Mensaje para un ErrorApi (estado, datos.reason, datos.campo). Agrega los conteos y los ids cerrados que mandó el servidor.
+export function mensajeDeErrorApi(e, tipo, camposItem, camposDoc) {
+  if (!e) return MENSAJE_GENERICO;
+  if (e.estado === 0) return typeof e.message === 'string' && /cancelado/i.test(e.message) ? '' : 'No se pudo conectar con el servidor. Probá de nuevo.';
+  const d = e.datos || {};
+  const reason = typeof d.reason === 'string' ? d.reason : null;
+  let m = reason || d.campo ? mensajeDeError(reason, typeof d.campo === 'string' ? d.campo : null, tipo) : (POR_ESTADO[e.estado] || MENSAJE_GENERICO);
+  if (m === MENSAJE_GENERICO && !reason && POR_ESTADO[e.estado]) m = POR_ESTADO[e.estado];
+  if (reason === 'faltan_confirmaciones') {
+    const partes = textosPendientes(d, camposItem, camposDoc);
+    if (partes.length) m += ' Quedan: ' + partes.join(', ') + '.';
+  } else if (reason === 'faltan_precondiciones' && Array.isArray(d.faltantes) && d.faltantes.length) {
+    m += ' ' + [...new Set(d.faltantes.map((c) => textoFaltante(c, tipo)))].slice(0, 6).join(' ');
+  } else if (reason === 'bloqueos_de_coherencia') {
+    const ids = idsDeBloqueos(d.blockingIssues);
+    if (ids.length) m += ' Hallazgos del motor: ' + ids.join(', ') + '.';
+  } else if (reason === 'total_distinto' && Number.isInteger(d.total)) {
+    m += ' Ahora son ' + d.total + '.';
+  } else if (reason === 'estimado_cambio' && d.estimado && typeof d.estimado.maximo_usd === 'number') {
+    m += ' Nuevo máximo: ' + formatoUsd(d.estimado.maximo_usd) + '.';
+  }
+  return m;
+}

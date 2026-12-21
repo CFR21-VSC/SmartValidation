@@ -1,4 +1,4 @@
-// Prueba e2e de la pantalla «Redactar URS» (#proyecto/<id>/redactor-urs): login real, base aislada y proveedor SIMULADO (AGENTES_GUION);
+// Prueba e2e del flujo del URS dentro de la pantalla «Redactar documentos» (#proyecto/<id>/redactor-urs, alias de redactar con el URS elegido): login real, base aislada y proveedor SIMULADO (AGENTES_GUION);
 // nunca el proveedor real ni los puertos reservados. Datos inventados. Los servidores de prueba se detienen siempre al terminar.
 // Una cosa pesada por vez: primero el servidor con el redactor apagado, se lo detiene, y recién después el encendido.
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -46,28 +46,28 @@ async function abrirPagina(browser, s, usuario) {
   const libre = await memoriaLibreGb();
   if (libre < 8) { console.log('FALLA memoria libre insuficiente para abrir un navegador: ' + libre.toFixed(1) + ' GB (se piden 8)'); process.exit(1); }
   ok(true, 'memoria libre suficiente: ' + libre.toFixed(1) + ' GB');
-  const malos = A.archivosLimpios(['ui/redactor-urs-logica.js', 'ui/screens/redactor-urs.js']);
+  const malos = A.archivosLimpios(['ui/redactar-logica.js', 'ui/screens/redactar.js']);
   ok(malos.length === 0, 'archivos nuevos sin innerHTML, style=, .style., onclick=, alert(, confirm(, prompt( ni colores literales' + (malos.length ? ': ' + malos : ''));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_rur_'));
   const guionReal = path.join(tmp, 'guion.json'), guionAux = path.join(tmp, 'aux.json');
   try {
     // ── 1. redactor apagado: la sección no existe ────────────────────────────────────────────────────────────
-    s = await A.arrancar({ auth: true, env: envServidor(guionReal, { REDACTOR_URS_HABILITADO: '0' }) });
+    s = await A.arrancar({ auth: true, env: envServidor(guionReal, { REDACTORES_HABILITADOS: 'NINGUNO' }) });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
     sembrarProyecto(s.dbPath, P1, guionReal);
     browser = await A.chromium.launch();
     let p = await abrirPagina(browser, s, 'adm');
     await p.goto(s.base + '/#proyecto/' + P1 + '/ficha', { waitUntil: 'domcontentloaded' });
     await p.locator('.sv-nav__item:has-text("Mapa del proceso"), .sv-nav__item:has-text("Resumen")').first().waitFor({ timeout: 20000 });
-    ok((await p.locator('.sv-nav a:has-text("Redactar URS")').count()) === 0, 'con el redactor apagado la entrada no está en el menú');
+    ok((await p.locator('.sv-nav a:has-text("Redactar")').count()) === 0, 'con el redactor apagado la entrada no está en el menú');
     await ir(p, s.base, P1);
-    await p.waitForFunction(() => !location.hash.includes('redactor-urs'), null, { timeout: 20000 });
-    ok(!(await p.evaluate(() => location.hash)).includes('redactor-urs'), 'entrar directo por la dirección con el redactor apagado devuelve a otra sección');
+    await p.waitForFunction(() => !/redactor/.test(location.hash), null, { timeout: 20000 });
+    ok(!/redactor/.test(await p.evaluate(() => location.hash)), 'entrar directo por la dirección con el redactor apagado devuelve a otra sección');
     await p.context().close();
     ok(await s.detener(), 'el servidor con el redactor apagado se detuvo'); s = null;
 
     // ── 2. redactor encendido ─────────────────────────────────────────────────────────────────────────────────
-    s = await A.arrancar({ auth: true, env: envServidor(guionReal, { REDACTOR_URS_HABILITADO: '1' }) });
+    s = await A.arrancar({ auth: true, env: envServidor(guionReal, { REDACTORES_HABILITADOS: 'URS' }) });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
     sembrarProyecto(s.dbPath, P2, guionAux, '--incompleto');
     sembrarProyecto(s.dbPath, P3, guionAux, '--con-urs');
@@ -78,8 +78,8 @@ async function abrirPagina(browser, s, usuario) {
     // requisitos faltantes
     await ir(p, s.base, P2);
     await p.locator('.sv-redactor-panel').first().waitFor({ timeout: 20000 });
-    ok((await p.locator('.sv-nav a:has-text("Redactar URS")').count()) === 1, 'con el redactor encendido la entrada aparece en el menú del administrador');
-    ok((await p.locator('h1').innerText()).trim() === 'Redactar URS', 'el título es «Redactar URS»');
+    ok((await p.locator('.sv-nav a:has-text("Redactar")').count()) === 1, 'con el redactor encendido la entrada aparece en el menú del administrador');
+    ok((await p.locator('h1').innerText()).trim() === 'Redactar documentos', 'el título es «Redactar documentos»');
     const faltas = await p.locator('.sv-redactor-req-previo--falta').count();
     ok(faltas >= 4, 'el proyecto incompleto muestra lo que falta (' + faltas + ' requisitos en falta)');
     const textoReq = await p.locator('.sv-redactor-panel').first().innerText();
@@ -103,7 +103,7 @@ async function abrirPagina(browser, s, usuario) {
     ok((await p.locator('.sv-redactor-req-previo--falta').count()) === 0 && (await p.locator('.sv-redactor-pasos [aria-current="step"]').innerText()).includes('Estimar'), 'con todo en orden el paso actual es «Estimar y confirmar»');
     ok(/crear desde cero/.test(await p.locator('.sv-redactor-panel:has(h2:text("Estimar y confirmar"))').innerText()), 'sin URS previo dice que se crea desde cero');
     // error con mensaje claro: límite por minuto (429), una sola vez
-    await p.route('**/redactor-urs/estimar', (r) => r.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'limite', error: 'x' }) }), { times: 1 });
+    await p.route('**/redactor/URS/estimar', (r) => r.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'limite', error: 'x' }) }), { times: 1 });
     await p.click('button:has-text("Estimar costo")');
     await p.locator('.sv-aviso--error:has-text("Demasiadas solicitudes")').waitFor({ timeout: 10000 });
     ok(true, 'un 429 muestra «Demasiadas solicitudes» en lugar del texto crudo');
@@ -153,7 +153,7 @@ async function abrirPagina(browser, s, usuario) {
       body: JSON.stringify({ ok: false, reason: 'bloqueos_de_coherencia', blockingIssues: [{ code: 'BROKEN_REF', id: 'URS-002' }, { code: 'GAP_SEQ', valor: 'URS-003' }], total_bloqueos: 2, error: 'x' }) }), { times: 1 });
     await p.click('button:has-text("Guardar URS")');
     await p.locator('dialog').waitFor({ timeout: 10000 });
-    ok(/3 requisito\(s\)/.test(await p.locator('dialog').innerText()), 'el diálogo de guardado confirma el total (3 requisitos)');
+    ok(/3 requisitos/.test(await p.locator('dialog').innerText()), 'el diálogo de guardado confirma el total (3 requisitos)');
     await p.click('dialog button:has-text("Guardar URS")');
     await p.locator('dialog [role="alert"]').waitFor({ timeout: 15000 });
     const err = await p.locator('dialog [role="alert"]').innerText();
@@ -184,9 +184,9 @@ async function abrirPagina(browser, s, usuario) {
     const pa = await abrirPagina(browser, s, 'ana');
     await pa.goto(s.base + '/#proyecto/' + P1 + '/ficha', { waitUntil: 'domcontentloaded' });
     await pa.locator('.sv-nav__item:has-text("Ficha del sistema")').waitFor({ timeout: 20000 });
-    ok((await pa.locator('.sv-nav a:has-text("Redactar URS")').count()) === 0, 'el analista no ve la entrada «Redactar URS»');
+    ok((await pa.locator('.sv-nav a:has-text("Redactar")').count()) === 0, 'el analista no ve la entrada «Redactar»');
     await pa.goto(s.base + '/#proyecto/' + P1 + '/redactor-urs', { waitUntil: 'domcontentloaded' });
-    await pa.waitForFunction(() => !location.hash.includes('redactor-urs'), null, { timeout: 20000 });
+    await pa.waitForFunction(() => !/redactor/.test(location.hash), null, { timeout: 20000 });
     ok(true, 'el analista que entra por la dirección es devuelto a otra sección');
     ok(pa.errores.length === 0, 'sin errores para el analista');
   } finally {

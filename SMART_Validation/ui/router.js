@@ -1,5 +1,7 @@
 // Rutas del marco por hash. Funciones puras: sin DOM.
-export const SECCIONES_PROYECTO = ['ficha', 'mapa', 'redactor-urs', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
+export const SECCIONES_PROYECTO = ['ficha', 'mapa', 'redactar', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
+// Documentos que se pueden redactar (los mismos tipos del servidor): lo que va en `?doc=` de la sección «redactar».
+export const TIPOS_REDACTAR = ['URS', 'FRS', 'DS', 'RA', 'HLRA', 'IRA'];
 export const SECCIONES_ADMIN = ['usuarios', 'auditoria', 'auditoria-local', 'configuracion'];
 
 function decodificar(texto) {
@@ -27,8 +29,11 @@ export function parseRoute(hash) {
   if (vista === 'proyecto') {
     const id = partes[1] ? decodificar(partes[1]) : null;
     if (!id) return { vista: 'proyectos' };
+    // 'redactor-urs' es el nombre de antes de la pantalla «Redactar documentos»: abre esa pantalla con el URS elegido.
+    if (partes[2] === 'redactor-urs') return { vista: 'proyecto', proyectoId: id, seccion: 'redactar', doc: 'URS' };
     const seccion = SECCIONES_PROYECTO.includes(partes[2]) ? partes[2] : 'ejecucion';
-    const doc = seccion === 'documentos' ? leerDoc(consulta) : null;
+    let doc = seccion === 'documentos' ? leerDoc(consulta) : null;
+    if (seccion === 'redactar') { doc = leerDoc(consulta); if (!TIPOS_REDACTAR.includes(doc)) doc = null; }
     return doc ? { vista: 'proyecto', proyectoId: id, seccion, doc } : { vista: 'proyecto', proyectoId: id, seccion };
   }
   if (vista === 'planillas') return { vista: 'planillas' };
@@ -44,7 +49,7 @@ export function buildHash(ruta) {
     case 'gestionar': return '#proyectos/gestionar';
     case 'proyecto':
       return '#proyecto/' + encodeURIComponent(ruta.proyectoId) + '/' + (ruta.seccion || 'ejecucion')
-        + (ruta.doc && ruta.seccion === 'documentos' ? '?doc=' + encodeURIComponent(ruta.doc) : '');
+        + (ruta.doc && (ruta.seccion === 'documentos' || ruta.seccion === 'redactar') ? '?doc=' + encodeURIComponent(ruta.doc) : '');
     case 'planillas': return '#planillas';
     case 'admin': return '#admin/' + (ruta.seccion || 'usuarios');
     default: return '#proyectos';
