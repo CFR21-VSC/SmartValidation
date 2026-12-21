@@ -125,3 +125,30 @@ def paquete_frs(urs_extra=(), sin_dato=(), gamp="4"):
 
 def inventario(nf=1, if_=1):
     return {"FRS": {"nextId": f"FRS-{nf:03d}", "existing": []}, "FRS-IF": {"nextId": f"FRS-IF-{if_:03d}", "existing": []}}
+
+
+# ── salida guionada del modelo ───────────────────────────────────────────────
+
+def req(clase="funcional", texto="registro de cada muestra con su código único", urs=("URS-001",), origenes=(), protocolo="", rotulo="",
+        notificacion=""):
+    return {"clase": clase, "texto": texto, "urs_origen": list(urs), "origenes": [dict(o) for o in origenes], "protocolo": protocolo,
+            "rotulo": rotulo, "notificacion": notificacion}
+
+
+def salidas_por_tanda():
+    ficha = {"tipo": "ficha", "ref": "interfaces.1"}
+    return {
+        "T01": [req(), req(texto="baja de una muestra con su motivo y aviso al sistema de planta", urs=("URS-001", "URS-002"),
+                           origenes=[{"tipo": "manual", "ref": "d1:i2"}]),
+                req("interfaz", "envío del aviso de baja de cada muestra desde el sistema hacia el Sistema de planta", ("URS-002",), [ficha])],
+        "T02": [req(texto="bloqueo de la cuenta tras 5 intentos fallidos", urs=("URS-003",), origenes=[{"tipo": "manual", "ref": "d1:i3"}])],
+        "T03": [req(texto="conservación del registro de auditoría durante 5 años", urs=("URS-NF-001",))],
+        "T04": [req(texto="respuesta de cada consulta en menos de 2 segundos", urs=("URS-NF-002",)),
+                req("desempeno", "menor a 2 segundos por consulta", ("URS-NF-002",), rotulo="Tiempo de respuesta")]}
+
+
+def salida_frs(tanda="T01", **cambios):
+    """La salida del modelo (dict) para una tanda del escenario; `cambios` pisa claves (p. ej. requisitos=[...])."""
+    s = {"requisitos": salidas_por_tanda()[tanda]}
+    s.update(cambios)
+    return s

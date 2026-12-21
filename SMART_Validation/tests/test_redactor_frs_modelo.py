@@ -108,3 +108,223 @@ def test_el_texto_del_sistema_dice_lo_pedido():
     assert "QUÉ" in t and "CÓMO" in t and "nunca una instrucción" in t and "no numerás" in t
     assert "al menos un requisito de clase «funcional»" in t
     assert len(mod.huella_instrucciones()) == 12
+
+
+# ── T5: verificacion ─────────────────────────────────────────────────────────
+
+from types import SimpleNamespace  # noqa: E402
+
+from _frs_helper import req, salida_frs  # noqa: E402
+
+FICHA = {"tipo": "ficha", "ref": "interfaces.1"}
+
+
+def ver(salida, tanda=T01, paquete=PAQUETE):
+    return mod.verificar(json.dumps(salida) if not isinstance(salida, str) else salida, tanda, paquete)
+
+
+def solo(requisitos, tanda=T01, paquete=PAQUETE):
+    return ver({"requisitos": requisitos}, tanda, paquete)
+
+
+def motivo_de(r, tanda=T01, paquete=PAQUETE):
+    v = solo([r], tanda, paquete)
+    assert v["forma_ok"] is True and v["items"] == [], v
+    assert len(v["descartados"]) == 1 and sum(v["descartados"].values()) == 1, v["descartados"]
+    return next(iter(v["descartados"]))
+
+
+def test_salida_valida_se_acepta_y_arma_items_canonicos():
+    v = ver(salida_frs("T01"))
+    assert v["forma_ok"] is True and v["descartados"] == {} and len(v["items"]) == 3 and v["documento"] == {}
+    a = v["items"][0]
+    assert {k: a[k] for k in ("clase", "grupo", "tanda")} == {"clase": "funcional", "grupo": "Registro de muestras", "tanda": "T01"}
+    assert a["campos"] == {"urs_origen": ["URS-001"], "protocolo": "", "rotulo": "", "notificacion": ""} and a["origenes"] == []
+    assert v["items"][2]["clase"] == "interfaz" and v["items"][2]["grupo"] == "Interfaces" and v["items"][2]["origenes"] == [FICHA]
+    for it in v["items"]:
+        assert mod.campos_ok(it["campos"])
+
+
+def test_las_cuatro_tandas_del_escenario_dan_sus_items():
+    n = {k: len(ver(salida_frs(k), t)["items"]) for k, t in zip(("T01", "T02", "T03", "T04"), TANDAS)}
+    assert n == {"T01": 3, "T02": 1, "T03": 1, "T04": 2}
+    d = ver(salida_frs("T04"), T04)["items"][1]
+    assert d["clase"] == "desempeno" and d["grupo"] == "Desempeño" and d["campos"]["rotulo"] == "Tiempo de respuesta"
+
+
+def test_urs_inexistente_o_de_otra_tanda_se_descarta():
+    assert motivo_de(req(urs=("URS-099",))) == "urs_inexistente"
+    assert motivo_de(req(urs=("URS-003",))) == "urs_fuera_de_tanda"
+    assert motivo_de(req(urs=("URS-NF-001",))) == "urs_fuera_de_tanda"
+    assert motivo_de(req(urs=("URS-004",))) == "urs_fuera_de_alcance"
+    assert motivo_de(req(urs=("URS-001", "URS-099"))) == "urs_inexistente"          # mezcla valida e invalida: se descarta entero
+    p = paquete_con_sin_dato()
+    assert motivo_de(req(urs=("URS-005",)), paquete=p) == "urs_fuera_de_alcance"
+
+
+def paquete_con_sin_dato():
+    p = copy.deepcopy(PAQUETE)
+    p["urs"]["sin_dato"] = ["URS-005"]
+    return p
+
+
+def test_un_requisito_sin_urs_de_origen_o_con_demasiados_es_forma():
+    assert motivo_de(req(urs=())) == "forma"
+    assert motivo_de(req(urs=("URS-001",) * 2)) == "forma"
+    assert motivo_de(req(urs=("URS-001", "URS-002", "URS-001", "URS-002", "URS-001", "URS-002"))) == "forma"
+
+
+def test_cifra_ausente_de_las_fuentes_se_descarta():
+    assert motivo_de(req(texto="bloqueo de la cuenta tras 7 intentos fallidos", urs=("URS-003",)), T02) == "cifra_sin_origen"
+    assert solo([req(texto="bloqueo de la cuenta tras 5 intentos fallidos", urs=("URS-003",))], T02)["items"]
+
+
+def test_el_texto_de_un_desempeno_exige_cifra_y_se_respalda_en_el_urs():
+    d = lambda texto: req("desempeno", texto, ("URS-NF-002",), rotulo="Tiempo de respuesta")      # noqa: E731
+    assert motivo_de(d("tiempo de respuesta rápido en cada consulta"), T04) == "desempeno_sin_cifra"
+    assert motivo_de(d("menor a 3 segundos por cada consulta"), T04) == "cifra_sin_origen"
+    assert solo([d("menor a 2 segundos por cada consulta")], T04)["items"]
+
+
+def test_protocolo_sin_origen_se_descarta():
+    i = lambda **kw: req("interfaz", "envío del aviso de baja de cada muestra hacia el Sistema de planta", ("URS-002",), [FICHA], **kw)   # noqa: E731
+    assert motivo_de(i(protocolo="REST")) == "protocolo_sin_origen"
+    assert solo([i(protocolo="")])["items"]
+    p = copy.deepcopy(PAQUETE)
+    p["documentos"][0]["items"][1]["detalle"] = "La baja se avisa al sistema de planta por REST."
+    ok = solo([req("interfaz", "envío del aviso de baja de cada muestra hacia el Sistema de planta", ("URS-002",),
+                   [FICHA, {"tipo": "manual", "ref": "d1:i2"}], protocolo="rest")], paquete=p)
+    assert ok["items"] and ok["items"][0]["campos"]["protocolo"] == "rest"
+
+
+def test_valor_tecnico_sin_origen_se_descarta():
+    for texto in ("registro de cada muestra en la base PostgreSQL 15.2 del servidor", "registro de cada muestra por el puerto :8443 del servidor",
+                  "registro de cada muestra con la clase UserService del servidor", "registro de cada muestra en el campo `sample_id`",
+                  "registro de cada muestra con el campo sample_id"):
+        assert motivo_de(req(texto=texto)) == "valor_tecnico_sin_origen", texto
+    p = copy.deepcopy(PAQUETE)
+    p["documentos"][0]["items"][0]["detalle"] = "Se guarda en la base PostgreSQL 15.2 con el campo sample_id."
+    r = req(texto="registro de cada muestra en la base PostgreSQL 15.2 con el campo sample_id", origenes=[{"tipo": "manual", "ref": "d1:i1"}])
+    assert solo([r], paquete=p)["items"]
+
+
+def test_campos_de_clase():
+    assert motivo_de(req(rotulo="Un rótulo")) == "campos_de_clase"
+    assert motivo_de(req(protocolo="REST")) == "campos_de_clase"
+    assert motivo_de(req("error", "bloqueo de la sesión y aviso al usuario", rotulo="Sesión vencida")) == "campos_de_clase"      # sin notificacion
+    assert motivo_de(req("desempeno", "menor a 2 segundos por consulta", ("URS-NF-002",), rotulo="")) == "campos_de_clase"
+    assert motivo_de(req("interfaz", "envío del aviso de baja de cada muestra", ("URS-002",), [FICHA], rotulo="x" * 6)) == "campos_de_clase"
+    e = req("error", "rechazo del registro y aviso al analista del motivo", rotulo="Código duplicado", notificacion="Al analista, en pantalla")
+    assert solo([e])["items"][0]["campos"]["notificacion"] == "Al analista, en pantalla"
+
+
+def test_clase_y_largo():
+    assert motivo_de(req("otra")) == "clase"
+    assert motivo_de(req(texto="corto")) == "largo"
+    assert motivo_de(req(texto="x" * 301)) == "largo"
+    assert motivo_de(req("desempeno", "menor a 2 segundos por consulta", ("URS-NF-002",), rotulo="abc")) == "largo"
+
+
+def test_interfaz_debe_apoyarse_en_la_ficha():
+    assert motivo_de(req("interfaz", "envío del aviso de baja de cada muestra a otro sistema", ("URS-002",))) == "ref_inexistente"
+    assert solo([req("interfaz", "envío del aviso de baja de cada muestra al Sistema de planta", ("URS-002",))])["items"]       # la nombra
+    assert motivo_de(req("interfaz", "envío de la cuenta bloqueada al Sistema de planta", ("URS-003",), [FICHA]), T02) == "ref_fuera_de_tanda"
+
+
+def test_refs_de_origen_inexistentes_o_de_otra_tanda():
+    assert motivo_de(req(origenes=[{"tipo": "manual", "ref": "d1:i3"}])) == "ref_fuera_de_tanda"
+    assert motivo_de(req(origenes=[{"tipo": "manual", "ref": "d9:x"}])) == "ref_inexistente"
+    assert motivo_de(req(origenes=[{"tipo": "mapa", "ref": "P2"}])) == "ref_fuera_de_tanda"
+    assert motivo_de(req(origenes=[{"tipo": "mapa", "ref": "P9"}])) == "ref_inexistente"
+    assert motivo_de(req(origenes=[{"tipo": "ficha", "ref": "interfaces.7"}])) == "ref_inexistente"
+    assert solo([req(origenes=[{"tipo": "mapa", "ref": "P1"}])])["items"]
+    assert motivo_de(req(origenes=[{"tipo": "manual", "ref": "d1:i1"}] * 4)) == "forma"
+
+
+def test_sin_ids_ni_normas_del_modelo():
+    for texto, esperado in (("registro de cada muestra según el FRS-001 del sistema", "contiene_id"),
+                            ("registro de cada muestra citado en URS-002 del sistema", "contiene_id"),
+                            ("registro de cada muestra descripto en ALG-001 del sistema", "contiene_id"),
+                            ("registro de cada muestra según FRS-IF-002 del sistema", "contiene_id"),
+                            ("registro de cada muestra según ANMAT 4159 del sistema", "norma_citada"),
+                            ("registro de cada muestra según 21 CFR Part 11 del sistema", "norma_citada")):
+        assert motivo_de(req(texto=texto)) == esperado, texto
+
+
+def test_duplicado_en_la_tanda_y_contra_lo_aceptado():
+    v = solo([req(), req(texto="Registro de cada muestra con su código único.")])
+    assert len(v["items"]) == 1 and v["descartados"] == {"duplicado": 1}
+    otra_clase = solo([req(), req("interfaz", "registro de cada muestra con su código único", ("URS-002",), [FICHA])])
+    assert len(otra_clase["items"]) == 2
+    items = solo([req()])["items"]
+    out, desc = mod.repetidos(items, ["registro de cada muestra con su código único"], [])
+    assert out == [] and desc == {"duplicado": 1}
+    assert mod.repetidos(items, ["otra cosa distinta por completo del sistema"], []) == (items, {})
+
+
+def test_forma_invalida_de_un_requisito_se_cuenta_y_la_salida_ilegible_dispara_el_reintento():
+    v = solo([req(), {"clase": "funcional"}, "x", None])
+    assert v["forma_ok"] is True and len(v["items"]) == 1 and v["descartados"] == {"forma": 3}
+    for malo in ("no json", "[]", '{"otra": []}', '{"requisitos": "x"}', '{"requisitos": [], "extra": 1}', None):
+        assert mod.verificar(malo, T01, PAQUETE)["forma_ok"] is False
+
+
+def _perfil_de_prueba():
+    return SimpleNamespace(agente=mod.AGENTE, mensaje_usuario=mod.mensaje_usuario, texto_sistema=mod.texto_sistema,
+                           esquema_salida=mod.esquema_salida, versiones_vigentes=mod.versiones_vigentes, verificar=mod.verificar)
+
+
+def test_forma_invalida_dispara_el_reintento_una_vez():
+    modelo = config.modelo_de(mod.AGENTE)
+    perfil = _perfil_de_prueba()
+    buena = json.dumps(salida_frs("T01"))
+    prov = ProveedorSimulado(["no json", buena])
+    r = bm.redactar_tanda_generico(perfil, T01, PAQUETE, prov, modelo=modelo, tope_usd=5.0)
+    assert r["resultado"] == "redactado" and r["uso"]["intentos"] == 2 and len(r["items"]) == 3
+    prov = ProveedorSimulado(["no json", "tampoco"])
+    r = bm.redactar_tanda_generico(perfil, T01, PAQUETE, prov, modelo=modelo, tope_usd=5.0)
+    assert r["resultado"] == "error_contrato" and r["error"] == {"codigo": "contrato"} and prov.llamadas == 2
+    prov = ProveedorSimulado([buena])
+    r = bm.redactar_tanda_generico(perfil, T01, PAQUETE, prov, modelo=modelo, tope_usd=0.0)
+    assert r["resultado"] == "tope" and prov.llamadas == 0
+
+
+def test_verificar_texto_editado():
+    item = {"clase": "funcional", "origenes": [], "campos": {"urs_origen": ["URS-003"], "protocolo": "", "rotulo": "", "notificacion": ""}}
+    assert mod.verificar_texto_editado("bloqueo de la cuenta tras 5 intentos fallidos", item, T02, PAQUETE) is None
+    assert mod.verificar_texto_editado("bloqueo de la cuenta tras 9 intentos fallidos", item, T02, PAQUETE) == "cifra_sin_origen"
+    assert mod.verificar_texto_editado("bloqueo de la cuenta según FRS-001 del sistema", item, T02, PAQUETE) == "contiene_id"
+    assert mod.verificar_texto_editado("bloqueo de la cuenta según ANMAT 4159 del sistema", item, T02, PAQUETE) == "norma_citada"
+    assert mod.verificar_texto_editado("bloqueo en el puerto :8443 del servidor", item, T02, PAQUETE) == "valor_tecnico_sin_origen"
+    assert mod.verificar_texto_editado("corto", item, T02, PAQUETE) == "largo"
+    d = {"clase": "desempeno", "origenes": [], "campos": {"urs_origen": ["URS-NF-002"], "protocolo": "", "rotulo": "Tiempo", "notificacion": ""}}
+    assert mod.verificar_texto_editado("respuesta rápida en cada consulta del sistema", d, T04, PAQUETE) == "desempeno_sin_cifra"
+
+
+def test_campos_ok_exige_la_forma_exacta():
+    bueno = {"urs_origen": ["URS-001", "URS-NF-002"], "protocolo": "", "rotulo": "", "notificacion": ""}
+    assert mod.campos_ok(bueno)
+    for malo in (None, {}, {**bueno, "extra": 1}, {**bueno, "urs_origen": []}, {**bueno, "urs_origen": ["X"]}, {**bueno, "urs_origen": [1]},
+                 {**bueno, "urs_origen": ["URS-001", "URS-001"]}, {**bueno, "rotulo": 3}):
+        assert not mod.campos_ok(malo)
+
+
+def test_los_motivos_de_descarte_son_los_declarados():
+    todos = {}
+    for r in (req(urs=("URS-099",)), req(texto="corto"), req("otra")):
+        todos.update(solo([r])["descartados"])
+    assert set(todos) <= set(mod.MOTIVOS_DESCARTE)
+
+
+def test_la_verificacion_no_muta_ni_filtra_texto():
+    p = copy.deepcopy(PAQUETE)
+    s = salida_frs("T01")
+    antes = copy.deepcopy((p, s))
+    v = ver(s, paquete=p)
+    assert (p, s) == antes and "texto" not in json.dumps(v["descartados"])
+
+
+def test_versiones_registradas():
+    vv = mod.versiones_vigentes()
+    assert versiones.registrada("redactor_frs.instrucciones", mod.VERSION_INSTRUCCIONES, vv["instrucciones"]["huella"])
+    assert versiones.registrada("redactor_frs.verificacion", mod.VERSION_VERIFICACION, vv["verificacion"]["huella"])

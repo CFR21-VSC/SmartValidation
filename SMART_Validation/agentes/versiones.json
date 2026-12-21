@@ -54,5 +54,11 @@
     "R-HLRA-VER-0.3": "e7abed96ee59",
     "R-HLRA-VER-0.4": "766baa50ec9a",
     "R-HLRA-VER-0.5": "8242db62decb"
+  },
+  "redactor_frs.instrucciones": {
+    "R-FRS-INS-0.1": "dd4f2e46f32a"
+  },
+  "redactor_frs.verificacion": {
+    "R-FRS-VER-0.1": "37325d99b117"
   }
 }

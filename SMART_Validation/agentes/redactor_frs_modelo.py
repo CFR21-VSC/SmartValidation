@@ -136,3 +136,253 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
 
 def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
     return bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo, saldo_usd)
+
+
+# ── Verificacion ─────────────────────────────────────────────────────────
+
+def _ficha_valor(paquete: dict, ref: str):
+    """El valor de la ficha de un ref `interfaces.N` (la interfaz con ese ref) o `roles_usuarios`; None si no existe."""
+    ficha = paquete.get("ficha") or {}
+    if ref == "roles_usuarios":
+        return ficha.get("roles_usuarios") or None
+    return next((i for i in ficha.get("interfaces") or [] if i.get("ref") == ref), None)
+
+
+def _texto_del_origen(o: dict, paquete: dict) -> str:
+    """Solo el texto que respalda cifras y valores: detalle y citas del item (no su nombre), los datos del paso del mapa y los valores
+    de la interfaz o de los roles de la ficha."""
+    if o["tipo"] == "manual":
+        i = um._por_ref(paquete)[o["ref"]][1]
+        return " ".join([str(i["detalle"] or "")] + [str(c["cita"] or "") for c in i["citas"]])
+    if o["tipo"] == "mapa":
+        return um._texto_del_origen(o, paquete)
+    v = _ficha_valor(paquete, o["ref"])
+    if isinstance(v, dict):
+        return " ".join(str(x) for k, x in v.items() if k != "ref")
+    return json.dumps(v, ensure_ascii=False, sort_keys=True)
+
+
+def _base(urs_ids: list, origenes: list, paquete: dict) -> str:
+    """Lo que respalda un requisito: el texto de los URS que cita y lo que dicen los origenes que cita."""
+    por_id = fu_urs.por_id(paquete["urs"])
+    return " ".join([por_id[i]["texto"] for i in urs_ids if i in por_id] + [_texto_del_origen(o, paquete) for o in origenes])
+
+
+def _plano(t: str) -> str:
+    return " ".join(str(t).split())
+
+
+def _tecnicos_ok(texto: str, base: str) -> bool:
+    """Toda ocurrencia de un identificador tecnico (CamelCase, snake_case, producto con version, texto entre acentos graves, puerto)
+    esta literal en la base."""
+    base = _plano(base)
+    for patron in (_RE_CAMEL, _RE_SNAKE, _RE_PRODUCTO_VERSION, _RE_PUERTO):
+        if any(_plano(m.group(0)) not in base for m in patron.finditer(texto)):
+            return False
+    return all(_plano(m.group(1)) in base for m in _RE_ACENTO_GRAVE.finditer(texto))
+
+
+def _cifras_ok(texto: str, base: str) -> bool:
+    del_origen = um.figuras_de(base)
+    return all(any(n == n2 and (u is None or u == u2) for n2, u2 in del_origen) for n, u in um.figuras_de(texto))
+
+
+def _sin_id_ni_norma(t: str):
+    if um._RE_ID.search(t) or um._RE_GAP.search(t) or _RE_ID_PROPIO.search(t):
+        return "contiene_id"
+    if um._RE_NORMA.search(t) or (um._RE_ANEXO.search(t) and um._RE_MARCO_ANEXO.search(t)):
+        return "norma_citada"
+    return None
+
+
+def _motivo_con_origen(piezas: list, base: str):
+    """Valores tecnicos y cifras de los textos (el texto principal y, si los hay, el rotulo y la notificacion) con origen en la base."""
+    for t in piezas:
+        if not _tecnicos_ok(t, base):
+            return "valor_tecnico_sin_origen"
+    for t in piezas:
+        if not _cifras_ok(t, base):
+            return "cifra_sin_origen"
+    return None
+
+
+def _forma_origenes(o) -> bool:
+    return (isinstance(o, list) and len(o) <= ORIGENES_MAX
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and isinstance(x["tipo"], str) and x["tipo"] in TIPOS_ORIGEN
+                    and isinstance(x["ref"], str) and 0 < len(x["ref"]) <= 80 for x in o))
+
+
+def _forma(r) -> bool:
+    return (isinstance(r, dict) and set(r) == _CLAVES and all(isinstance(r[k], str) for k in ("clase", "texto", "protocolo", "rotulo", "notificacion"))
+            and isinstance(r["urs_origen"], list) and 1 <= len(r["urs_origen"]) <= URS_MAX
+            and all(isinstance(x, str) and 0 < len(x) <= 20 for x in r["urs_origen"]) and len(set(r["urs_origen"])) == len(r["urs_origen"])
+            and _forma_origenes(r["origenes"]))
+
+
+def _campos_de_clase_ok(r: dict) -> bool:
+    vacio = lambda *claves: all(not r[k].strip() for k in claves)      # noqa: E731
+    lleno = lambda *claves: all(r[k].strip() for k in claves)          # noqa: E731
+    c = r["clase"]
+    if c == "funcional":
+        return vacio("protocolo", "rotulo", "notificacion")
+    if c == "interfaz":
+        return vacio("rotulo", "notificacion")
+    if c == "desempeno":
+        return lleno("rotulo") and vacio("protocolo", "notificacion")
+    return lleno("rotulo", "notificacion") and vacio("protocolo")
+
+
+def _largos_ok(r: dict) -> bool:
+    def dentro(t, rango, opcional=False):
+        n = len(_plano(t))
+        return (opcional and n == 0) or rango[0] <= n <= rango[1]
+    return (dentro(r["texto"], LARGO_TEXTO) and dentro(r["rotulo"], LARGO_ROTULO, True) and dentro(r["notificacion"], LARGO_NOTIFICACION, True)
+            and dentro(r["protocolo"], LARGO_PROTOCOLO, True))
+
+
+def _motivo_urs(ids: list, tanda: dict, paquete: dict):
+    urs = paquete["urs"]
+    for i in ids:
+        if i in urs.get("fuera_de_alcance", ()) or i in urs.get("sin_dato", ()):
+            return "urs_fuera_de_alcance"
+        if i not in fu_urs.por_id(urs):
+            return "urs_inexistente"
+        if i not in (tanda.get("items") or ()):
+            return "urs_fuera_de_tanda"
+    return None
+
+
+def _motivo_ref(o: dict, ctx: dict, paquete: dict):
+    ref = o["ref"]
+    if o["tipo"] == "manual":
+        if ref in ctx["items"]:
+            return None
+        return "ref_fuera_de_tanda" if ref in um._por_ref(paquete) else "ref_inexistente"
+    if o["tipo"] == "mapa":
+        if ref in ctx["pasos"]:
+            return None
+        return "ref_fuera_de_tanda" if any(p["id"] == ref for p in (paquete.get("mapa") or {}).get("pasos") or []) else "ref_inexistente"
+    if _ficha_valor(paquete, ref) is None:
+        return "ref_inexistente"
+    if ref == "roles_usuarios":
+        return None if ctx["roles"] else "ref_fuera_de_tanda"
+    return None if ref in ctx["interfaces"] else "ref_fuera_de_tanda"
+
+
+def _nombra_interfaz(texto: str, ctx: dict, paquete: dict) -> bool:
+    t = um._norm(texto)
+    return any(um._norm(i["nombre"]) in t for i in (paquete.get("ficha") or {}).get("interfaces") or [] if i["ref"] in ctx["interfaces"] and i.get("nombre"))
+
+
+def _item_de(r: dict, tanda: dict) -> dict:
+    clase = r["clase"]
+    return {"tanda": tanda["id"], "clase": clase, "grupo": tanda["grupo"] if clase == "funcional" else GRUPOS[clase], "texto": _plano(r["texto"]),
+            "origenes": [dict(o) for o in r["origenes"]],
+            "campos": {"urs_origen": list(r["urs_origen"]), "protocolo": _plano(r["protocolo"]), "rotulo": _plano(r["rotulo"]),
+                       "notificacion": _plano(r["notificacion"])}}
+
+
+def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
+    """El primer motivo de descarte de un requisito, o None. En este orden: forma, clase, campos de clase, largo, ids y normas,
+    URS de la tanda, referencias documentales, interfaz de la ficha, valores tecnicos y cifras con origen, protocolo, desempeño con cifra."""
+    if not _forma(r) or any(ld._tiene_control(r[k]) for k in ("texto", "protocolo", "rotulo", "notificacion")):
+        return "forma"
+    if r["clase"] not in CLASES:
+        return "clase"
+    if not _campos_de_clase_ok(r):
+        return "campos_de_clase"
+    if not _largos_ok(r):
+        return "largo"
+    piezas = [_plano(r[k]) for k in ("texto", "rotulo", "notificacion") if r[k].strip()]
+    motivo = next((m for m in (_sin_id_ni_norma(t) for t in piezas) if m), None)
+    if motivo:
+        return motivo
+    motivo = _motivo_urs(r["urs_origen"], tanda, paquete)
+    if motivo:
+        return motivo
+    motivo = next((m for m in (_motivo_ref(o, ctx, paquete) for o in r["origenes"]) if m), None)
+    if motivo:
+        return motivo
+    if r["clase"] == "interfaz" and not (any(o["tipo"] == "ficha" and _RE_INTERFAZ_REF.fullmatch(o["ref"]) for o in r["origenes"])
+                                         or _nombra_interfaz(r["texto"], ctx, paquete)):
+        return "ref_inexistente"
+    base = _base(r["urs_origen"], r["origenes"], paquete)
+    motivo = _motivo_con_origen(piezas, base)
+    if motivo:
+        return motivo
+    if r["protocolo"].strip() and um._norm(r["protocolo"]) not in um._norm(base):
+        return "protocolo_sin_origen"
+    if r["clase"] == "desempeno" and not um.figuras_de(_plano(r["texto"])):
+        return "desempeno_sin_cifra"
+    return None
+
+
+def verificar(texto, tanda: dict, paquete: dict) -> dict:
+    """{"forma_ok", "items": [item canonico sin id], "documento": {}, "descartados": {motivo: n}}. Un requisito descartado cuenta un
+    solo motivo (el primero que falla). `forma_ok` es False solo si la salida entera no se puede leer (dispara el reintento)."""
+    vacio = {"forma_ok": False, "items": [], "documento": {}, "descartados": {}}
+    try:
+        crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
+    except (ValueError, RecursionError):
+        return vacio
+    if not isinstance(crudo, dict) or set(crudo) != {"requisitos"} or not isinstance(crudo["requisitos"], list):
+        return vacio
+    descartados: dict = {}
+    ctx = tf.contexto_de_tanda(tanda, paquete)
+    items, vistos = [], {}
+    for r in crudo["requisitos"]:
+        motivo = _motivo(r, tanda, paquete, ctx)
+        if motivo is None:
+            previos = vistos.setdefault(r["clase"], [])
+            if any(um._parecido(_plano(r["texto"]), x) for x in previos):
+                motivo = "duplicado"
+            else:
+                previos.append(_plano(r["texto"]))
+        if motivo is not None:
+            descartados[motivo] = descartados.get(motivo, 0) + 1
+            continue
+        items.append(_item_de(r, tanda))
+    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
+
+
+def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
+    """Largo, ausencia de ids y normas, valores tecnicos y cifras con origen (y, en un desempeño, la cifra): el motivo de descarte o
+    None si el texto que edito la persona vale."""
+    if not isinstance(texto, str) or ld._tiene_control(texto):
+        return "forma"
+    t = _plano(texto)
+    largo = LARGO_POR_CLASE.get(item.get("clase"), LARGO_TEXTO)
+    if not largo[0] <= len(t) <= largo[1]:
+        return "largo"
+    motivo = _sin_id_ni_norma(t)
+    if motivo:
+        return motivo
+    campos = item.get("campos") or {}
+    base = _base(campos.get("urs_origen") or [], item.get("origenes") or [], paquete)
+    motivo = _motivo_con_origen([t], base)
+    if motivo:
+        return motivo
+    if item.get("clase") == "desempeno" and not um.figuras_de(t):
+        return "desempeno_sin_cifra"
+    return None
+
+
+def repetidos(items: list, previos, existentes) -> tuple:
+    """Pasada global al unir tandas: descarta lo casi igual a un requisito ya aceptado en otra tanda (`previos`, textos) o a otro de esta
+    lista. Devuelve (aceptados, {"duplicado": n} o {}). `existentes` no se usa: esta version no agrega a un FRS guardado."""
+    vistos = [_plano(p) for p in previos or [] if isinstance(p, str)]
+    aceptados, n = [], 0
+    for it in items:
+        if any(um._parecido(it["texto"], x) for x in vistos):
+            n += 1
+            continue
+        vistos.append(it["texto"])
+        aceptados.append(it)
+    return aceptados, ({"duplicado": n} if n else {})
+
+
+def campos_ok(c) -> bool:
+    """Forma exacta de `campos` de un item (lo usa el perfil): los URS de origen (ids con forma de URS), protocolo, rotulo y notificacion."""
+    return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS and all(isinstance(c[k], str) for k in ("protocolo", "rotulo", "notificacion"))
+            and isinstance(c["urs_origen"], list) and 1 <= len(c["urs_origen"]) <= URS_MAX
+            and all(isinstance(x, str) and fu_urs.RE_ID_URS.fullmatch(x) for x in c["urs_origen"]) and len(set(c["urs_origen"])) == len(c["urs_origen"]))
