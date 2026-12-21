@@ -9,6 +9,7 @@ Item canonico por clase (campos propuestos por el modelo; `confirmado` lo fija l
   alcance_incluido / alcance_excluido: campos {}
 """
 from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
+from . import redactor_urs_documento as udoc
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "HLRA"
@@ -46,19 +47,83 @@ def verificar(texto, tanda, paquete) -> dict:
     return mod.verificar(texto, tanda, paquete)
 
 
+def columna_fuente(origenes: list, paquete: dict) -> str:
+    """Armada por el codigo desde los origenes: «MAN-X-001 v1 §4.2 pág. 37», «Ficha: instalación», «Descripción del sistema»."""
+    por_ref = {i["ref"]: (d, i) for d in paquete["documentos"] for i in d["items"]}
+    partes = []
+    for o in origenes:
+        if o["tipo"] == "manual" and o["ref"] in por_ref:
+            d, it = por_ref[o["ref"]]
+            m = udoc._RE_SECCION.match(it.get("seccion") or "")
+            pag = it.get("pagina")
+            texto = str(d["codigo"]) + (f" v{d['version']}" if d.get("version") else "")
+            texto += f" §{m.group(1)}" if m else ""
+            texto += f" pág. {pag}" if isinstance(pag, int) and not isinstance(pag, bool) else ""
+            partes.append(texto)
+        elif o["tipo"] == "ficha":
+            grupo = o["ref"].partition(".")[0]
+            partes.append("Ficha: " + udoc.FICHA_ROTULO.get(grupo, grupo))
+        elif o["tipo"] == "descripcion":
+            partes.append("Descripción del sistema")
+    unicos = []
+    for x in partes:
+        if x not in unicos:
+            unicos.append(x)
+    return " | ".join(unicos)
+
+
 def fila_publica(item: dict, paquete) -> dict:
-    return {"id": item["id"], "tanda": item["tanda"], "orden": item["orden"], "clase": item["clase"], "grupo": item["grupo"],
+    fila = {"id": item["id"], "tanda": item["tanda"], "orden": item["orden"], "clase": item["clase"], "grupo": item["grupo"],
             "texto": item["texto"], "texto_original": item.get("texto_original", item["texto"]), "editado": bool(item.get("editado")),
             "origenes": item["origenes"], "campos": item["campos"], "confirmado": item.get("confirmado") or {}, "estado": item["estado"],
             "decidido_por": item.get("decidido_por"), "decidido_en": item.get("decidido_en"), "doc_id": item.get("doc_id")}
+    if paquete is not None:
+        try:
+            fila["fuente"] = columna_fuente(item["origenes"], paquete)
+        except Exception:
+            fila["fuente"] = ""
+    return fila
+
+
+def campos_documento(paquete=None) -> tuple:
+    """S, P, D y los cinco factores de contexto siempre; el juicio de la tabla de documentos segun la categoria GAMP (PPQ en 3 y 4, DS en 4).
+    Con el paquete vacio (el registro lo pide asi) solo vienen los fijos."""
+    gamp = (paquete or {}).get("gamp") if isinstance(paquete, dict) else None
+    campos = [CampoConfirmar("S", "Severidad (S)", "entero", minimo=1, maximo=5), CampoConfirmar("P", "Probabilidad (P)", "entero", minimo=1, maximo=3),
+              CampoConfirmar("D", "Detectabilidad (D)", "entero", minimo=1, maximo=3)]
+    campos += [CampoConfirmar(nombre, f"Factor de contexto: {factor}", "opcion", mod.NIVELES) for factor, nombre in doc.CAMPO_CONTEXTO.items()]
+    if gamp in ("3", "4"):
+        campos.append(CampoConfirmar("juicio_ppq", "Protocolo, informe y reporte de PQ", "opcion", doc.ESTADOS_JUICIO))
+    if gamp == "4":
+        campos.append(CampoConfirmar("juicio_ds", "Especificación de diseño (DS)", "opcion", doc.ESTADOS_JUICIO))
+    return tuple(campos)
+
+
+def base_de(S, db, pid, modo):
+    """(None, codigo_de_error): un proyecto que ya tiene HLRA no lo vuelve a redactar en esta version (cambiaria los ids que otros
+    documentos ya referencian)."""
+    row, err = S._doc_resolve(db, pid, "HLRA", None)
+    if err:
+        return None, "hlra_ambiguo"
+    return None, ("hlra_existente" if row is not None else None)
+
+
+def cobertura(items: list, paquete: dict) -> dict:
+    """Informa, no bloquea: items «usa» que ninguna funcion critica cita, documentos sin ninguna cita y funciones sin verificacion en OQ."""
+    vivos = [f for f in items if f["estado"] != "descartado"]
+    citados = {o["ref"] for f in vivos for o in f["origenes"] if o["tipo"] == "manual"}
+    citados_por_funcion = {o["ref"] for f in vivos if f["clase"] == "funcion" for o in f["origenes"] if o["tipo"] == "manual"}
+    usa = [i["ref"] for d in paquete["documentos"] for i in d["items"] if i["decision"] == "usa"]
+    sin_funcion = [{"ref": r} for r in usa if r not in citados_por_funcion]
+    sin_cita = [{"codigo": d["codigo"], "sigla": d["sigla"]} for d in paquete["documentos"] if not any(i["ref"] in citados for i in d["items"])]
+    sin_oq = sum(1 for f in vivos if f["clase"] == "funcion"
+                 and (f.get("confirmado") or {}).get("criticidad", f["campos"]["criticidad_propuesta"]) != "CRITICO")
+    return {"items_usa_sin_funcion_critica": sin_funcion[:200], "total_items_usa": len(usa), "documentos_sin_cita": sin_cita,
+            "funciones_sin_verif_oq": sin_oq}
 
 
 def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None, propuesta=None) -> dict:
     return doc.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, propuesta=propuesta)
-
-
-def _no_hecho(*_a, **_k):
-    raise NotImplementedError
 
 
 PERFIL = Perfil(
@@ -67,8 +132,9 @@ PERFIL = Perfil(
     documentos_arriba=(), frenan_al_guardar=(), documentos_vecinos=("VP",),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado", campos_item=CAMPOS_ITEM,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("HLRA", gamp),
-    fuentes=fh.reunir, base_de=_no_hecho, tandas=mod.tandas, verificar_particion=mod.verificar_particion,
+    campos_documento=campos_documento, usa_propuesta_doc=True,
+    fuentes=fh.reunir, base_de=base_de, tandas=mod.tandas, verificar_particion=mod.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=armar, meta_de=doc.meta_de, cobertura=_no_hecho, versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, meta_de=doc.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)

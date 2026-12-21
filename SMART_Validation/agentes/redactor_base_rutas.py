@@ -93,6 +93,8 @@ MENSAJES_BASE = {
     "urs_existente": "El proyecto ya tiene un URS: se le pueden agregar requisitos (modo agregar).",
     "sin_urs_base": "El proyecto no tiene un URS al que agregar.",
     "urs_ambiguo": "El proyecto tiene más de un URS: no se puede elegir cuál usar.",
+    "hlra_existente": "El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.",
+    "hlra_ambiguo": "El proyecto tiene más de un HLRA: no se puede elegir cuál usar.",
 }
 _MENSAJE_BASE_GENERICO = "El proyecto no está en condiciones de redactar este documento."
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."

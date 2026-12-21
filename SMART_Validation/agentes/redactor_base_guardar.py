@@ -130,7 +130,9 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     if base is None and meta_de is not None:
         meta = meta_de(documentos, pid, usuario, datos_proyecto(db, pid) if datos_proyecto else None, ahora)
     try:
-        armado = perfil.armar(filas, paquete, inventario=pack["idInventory"], base=base, meta=meta, confirmaciones=t.get("confirmaciones") or {})
+        extra = {"propuesta": t.get("propuesta_doc") or {}} if perfil.usa_propuesta_doc else {}
+        armado = perfil.armar(filas, paquete, inventario=pack["idInventory"], base=base, meta=meta, confirmaciones=t.get("confirmaciones") or {},
+                              **extra)
     except Exception as e:
         if type(e).__name__ != "ErrorDocumento":
             raise

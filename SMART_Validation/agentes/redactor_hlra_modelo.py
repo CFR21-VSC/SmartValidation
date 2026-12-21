@@ -22,6 +22,7 @@ FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio") 
 NIVELES = ("Baja", "Media", "Alta")
 INFORMA_A = {"Proceso": "S", "Dato GxP": "S", "Impacto": "S", "GAMP": "P", "Proveedor": "P", "Servicio": "D"}
 RANGOS = {"S": (1, 5), "P": (1, 3), "D": (1, 3)}
+P_SUGERIDA = {"3": 1, "4": 2, "5": 3}
 MAX_FUNCIONES, MAX_PROCESOS, MAX_BRECHAS, MAX_ALCANCE = 10, 7, 12, 8
 CLASES = ("alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha")
 GRUPOS = {"alcance_incluido": "Alcance incluido", "alcance_excluido": "Alcance excluido", "proceso": "Procesos GxP impactados",
@@ -374,6 +375,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     if documento is None:
         forma_ok = False
         documento = {}
+    elif paquete.get("gamp") in P_SUGERIDA:
+        documento["P_sugerida"] = P_SUGERIDA[paquete["gamp"]]        # sugerencia del codigo por categoria; la persona confirma
     return {"forma_ok": forma_ok, "items": items if forma_ok else [], "documento": documento, "descartados": descartados}
 
 
